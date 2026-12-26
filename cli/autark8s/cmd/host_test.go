@@ -369,26 +369,6 @@ esac
 	}
 }
 
-func TestWipeRunsOnTheNamedHostsWhateverIsForwarded(t *testing.T) {
-	root, runs := hostProject(t, "a", "b")
-	for _, limit := range [][]string{{"--limit", "all"}, {"--limit=all"}, {"-l", "all"}, {"-lall"}} {
-		args := append([]string{"--project", root, "host", "wipe", "a", "--apply", "--"}, limit...)
-		if _, err := runIn(t, noTerminal(), args...); err == nil || !strings.Contains(err.Error(), "name the hosts before --") {
-			t.Errorf("%q: %v", limit, err)
-		}
-	}
-	if got := playbookRuns(t, runs); len(got) != 0 {
-		t.Fatalf("a refused run reached the playbook: %q", got)
-	}
-	// Ansible also takes an abbreviated option, and its last limit wins.
-	if _, err := runIn(t, noTerminal(), "--project", root, "host", "wipe", "a", "--apply", "--", "--lim", "all", "--diff"); err != nil {
-		t.Fatal(err)
-	}
-	if got := playbookRuns(t, runs); !slices.Equal(got, []string{"autark8s.host.wipe --lim all --diff --limit a"}) {
-		t.Errorf("ran %q", got)
-	}
-}
-
 func TestWipeNeverAsksAndErasesOnlyWithApply(t *testing.T) {
 	root, runs := hostProject(t, "a", "b")
 	if _, err := runIn(t, interact.AsTerminal(strings.NewReader("a\n")), "--project", root, "host", "wipe"); err == nil || !strings.Contains(err.Error(), "missing <host>") {
@@ -401,7 +381,7 @@ func TestWipeNeverAsksAndErasesOnlyWithApply(t *testing.T) {
 	if strings.Contains(out, "[y/N]") {
 		t.Errorf("asked: %q", out)
 	}
-	if got := playbookRuns(t, runs); !slices.Equal(got, []string{"autark8s.host.wipe --check --limit a,b"}) {
+	if got := playbookRuns(t, runs); !slices.Equal(got, []string{"autark8s.host.wipe --limit a,b --check"}) {
 		t.Fatalf("the preview ran %q", got)
 	}
 	if _, err := runIn(t, noTerminal(), "--project", root, "host", "wipe", "a", "--apply"); err != nil {

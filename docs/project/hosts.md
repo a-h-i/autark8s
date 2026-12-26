@@ -30,7 +30,7 @@ The inventory includes all hosts. The CLI passes the requested names to Ansible 
 
 - Set `ANSIBLE_INVENTORY` to a nonempty source to bypass generation and its checks. Requested host names still need project files. Check that the source points those names at the intended machines and supplies the required variables.
 - The CLI sets `ANSIBLE_INVENTORY_ENABLED` to `yaml` for generated inventory and `script` for a custom source. These environment defaults take precedence over `ansible.cfg`. An explicit environment value wins. For generated inventory it must include `yaml`, `ansible.builtin.yaml` or `ansible.legacy.yaml`, for example `script,yaml`.
-- Everything after `--` goes to `ansible-playbook` unchanged. Extra variables such as `-e name=value` can override inventory values. A forwarded `-i` or `--limit` can change the targets Ansible uses without changing the CLI's generation checks. `host wipe` refuses a forwarded `--limit`.
+- Everything after `--` goes to `ansible-playbook` unchanged. Extra variables such as `-e name=value` can override inventory values. A forwarded `-i` or `--limit` can change the targets Ansible uses without changing the CLI's generation checks.
 
 ## `host configure`
 
