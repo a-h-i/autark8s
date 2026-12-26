@@ -30,7 +30,7 @@ Each rule is here with its reason, so that a case the rule did not foresee can s
 - **Leave the machine out:** its name, user, folders and locale, and the order in which it lists files. `go build -trimpath` drops the folders; an archive's files are sorted and get a fixed owner.
 - **Pin what goes in,** by version and checksum or by digest. What can't be pinned, such as a distribution's packages in a build image, is named where the build is described.
 - **Sign last.** A signature may hold a time, so builds are compared before it.
-- **Show it by building twice and comparing,** where that is cheap. [`scripts/build-release`](../../scripts/build-release) with its test, and [`packaging/check-unit`](../../packaging/check-unit), are the examples to follow.
+- **Show it by building twice and comparing,** where that is cheap. The CLI archive packing of [`scripts/build-release`](../../scripts/build-release) with its test, and [`packaging/check-unit`](../../packaging/check-unit), are the examples to follow.
 
 Not every build is there yet. A new one starts this way, and an existing one is brought closer when a change touches it. One that can't be reproduced says why.
 
