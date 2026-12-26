@@ -88,7 +88,7 @@ A project's cluster has a folder of its own, so two projects with a cluster of t
 - **An existing secret:** `sops edit <file>`, which decrypts it into an editor and encrypts it again on save. Never open the file in an editor and add a key yourself: the new value would be plain text.
 - **A value changed by a script:** `sops set`, never `yq -i`, which would write it in plain text.
 - **Code that needs one value** takes that one key, with `sops decrypt --extract '["<key>"]' <file>`, from its output, as `autark8s cluster sync` takes the Kubernetes CA certificate.
-- **An Ansible task that takes a secret** sets `no_log: true` and passes the value in a module's arguments or on `stdin`. Never on a command line, in `copy` with `content` (which writes a temporary file on the workstation), or in a `debug`. The storage role's `ops/format_luks.yml` is the example.
+- **An Ansible task that takes a secret** sets `no_log: true` and passes the value in a module's arguments or on `stdin`. Never on a command line, in `copy` with `content` (which writes a temporary file on the workstation), or in a `debug`. The storage role's `add_passphrase.yml` and `keep_luks.yml` are the examples.
 - **`ansible-inventory --list` prints secrets.** The inventory decrypts `ansible/inventory/host_vars/*.sops.yaml` into each host's variables. To read one variable that isn't secret: `ansible <host> -m ansible.builtin.debug -a var=<name>`.
 - **A value that isn't secret** can stay readable in an encrypted file: SOPS doesn't encrypt a key that ends in `_unencrypted`. The file's integrity check still covers it, so it too is changed with `sops edit`.
 
