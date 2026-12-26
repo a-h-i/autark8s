@@ -1,0 +1,7 @@
+component: Fixed
+kind: cli
+body: |-
+  When a call to Hetzner Robot fails, the `autark8s hetzner` commands now say why: the name can't be resolved, no connection, a certificate that is not trusted, a timeout, a broken connection, or Robot's own answer. They also tell an accounts file that can't be decrypted from one with no username or password, and a vSwitch cancellation that could not be checked from one that Robot does not show.
+custom:
+  Title: |-
+    A failed Hetzner Robot call says why it failed.
