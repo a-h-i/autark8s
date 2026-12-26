@@ -84,7 +84,7 @@ func journey(repo string, seed uint64, keep bool) (err error) {
 
 	old, latest, next, err := makeProjects(m, repo, folder, filepath.Join(downloads, "clis"), r)
 	if err != nil {
-		return err
+		return errors.Join(err, m.checkHosts())
 	}
 	edits, err := pick(seed, []string{old.root, latest.root, next.root})
 	if err != nil {

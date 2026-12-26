@@ -217,6 +217,23 @@ func TestSyncTakeoverStopsOnARecordThatDiffersWithTheStateAndDNSTFUntouched(t *t
 	}
 }
 
+func TestSyncTakeoverStopsOnAMoveTheStateHasNotTaken(t *testing.T) {
+	p, fake := newTakeoverProject(t)
+	p.answer(t, "state.json", strings.Replace(takeoverState, `"mode":"managed","type":"azurerm_dns_a_record"`, `"module":"module.cluster","mode":"managed","type":"azurerm_dns_a_record"`, 1))
+	before := zones(t, fake)
+	out, err := p.sync(t, noTerminal(), "--apply")
+	if err == nil {
+		t.Fatalf("took over a state with an unapplied move:\n%s", out)
+	}
+	contains(t, err.Error(), "the state holds module.cluster.azurerm_dns_a_record.api, which it moves to azurerm_dns_a_record.api", "`autark8s cluster tofu ci -- apply`")
+	if calls := p.calls(t); slices.Contains(calls, "tofu:state-rm") || slices.Contains(calls, "tofu:apply") {
+		t.Errorf("ran %v", calls)
+	}
+	if !reflect.DeepEqual(zones(t, fake), before) || p.read(t, "tofu/clusters/ci/dns.tf") != takeoverDNSTF {
+		t.Error("the refused takeover changed the DNS or dns.tf")
+	}
+}
+
 func TestSyncFinishesATakeoverCutAfterAdoptionBeforeTheStateRemove(t *testing.T) {
 	p, fake := newTakeoverProject(t)
 	// As a run cut between adoption and the state rm leaves it.

@@ -2804,11 +2804,20 @@ raw_note() {
   done
 }
 
-@test "release-notes names an Action on a note that is not Breaking" {
-  note_file odd Changed cli "A title." "do this"
+@test "release-notes names an Action on an Added and on a Notes note" {
+  note_file odd Added cli "A title." "do this"
+  note_file other Notes general "Another title." "do that"
   run autark8s_check --root "$fx" --only release-notes
   [ "$status" -eq 1 ]
-  [[ $output == *"docs/releases/unreleased/odd.yaml: only a Breaking note has custom.Action"* ]]
+  [[ $output == *"docs/releases/unreleased/odd.yaml: only a Breaking, Changed or Fixed note has custom.Action"* ]]
+  [[ $output == *"docs/releases/unreleased/other.yaml: only a Breaking, Changed or Fixed note has custom.Action"* ]]
+}
+
+@test "release-notes accepts an Action on a Changed and on a Fixed note" {
+  note_file changed Changed cli "A title." "do this"
+  note_file fixed Fixed cli "Another title." "do that"
+  run autark8s_check --root "$fx" --only release-notes
+  [ "$status" -eq 0 ]
 }
 
 @test "release-notes names a key outside the known set, at the top and under custom" {

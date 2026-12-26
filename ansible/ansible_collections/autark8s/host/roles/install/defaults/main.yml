@@ -28,3 +28,7 @@ install_jump_tries: 3
 install_jump_poll: 5
 # Seconds over which a read of the installer is tried again, once the install has ended.
 install_read_wait: 60
+# Seconds a wipe may go without any progress on any drive.
+install_wipe_wait: 1800
+# How many times to look, install_jump_poll seconds apart, whether a wiped server has powered off.
+install_poweroff_tries: 60

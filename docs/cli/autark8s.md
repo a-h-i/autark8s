@@ -811,7 +811,7 @@ Check that this workstation is ready to work on the project
 
 Checks this workstation for a role, and prints a header per role, then one `OK` or `FAIL` line per check, with how to fix each failure. `repo`, the default, is for editing the project and running `autark8s check`: bash 5, mise and the project's tools at their pinned versions, `mise.lock`, and git's `origin`. `admin` adds what decrypting secrets and reaching hosts and clusters needs: your age key, where decrypted files go, `xorriso`, `ssh-keygen` and `ssh-keyscan`.
 
-It changes nothing. With `--fix` it first fixes the workstation's tools, and refuses to run as root: `mise self-update` when mise is older than the project needs, `mise lock` when `mise.lock` is missing, which writes it in the project, and `mise install --locked`. What needs root or an age key, it names the command or page for. A fix that fails is printed, and the checks still run.
+It changes nothing. With `--fix` it first fixes the workstation's tools, and refuses to run as root: `mise self-update` when mise is older than the project needs, `mise lock` when `mise.lock` is missing, which writes it in the project and needs the project's `uv`, installed first, and `mise install --locked`. What needs root or an age key, it names the command or page for. A fix that fails is printed, and the checks still run.
 
 ```text
 autark8s doctor [repo|admin] [flags]
@@ -1447,6 +1447,7 @@ Describe, install and run the project's hosts
 * [autark8s host reboot](#autark8s-host-reboot)	 - Reboot hosts one after another, unlocking each
 * [autark8s host unlock](#autark8s-host-unlock)	 - Unlock the encrypted root of rebooted hosts
 * [autark8s host update](#autark8s-host-update)	 - Update every package of hosts
+* [autark8s host wipe](#autark8s-host-wipe)	 - Erase every drive of hosts and power them off, without asking
 
 ## autark8s host add
 
@@ -1849,6 +1850,48 @@ autark8s host update <host>... [-- <ansible-playbook args>] [flags]
 ```text
       --apply   make the change without asking; outside a terminal the change is made only with it
   -h, --help    help for update
+```
+
+**Options inherited from parent commands**
+
+```text
+      --project string   a folder inside the project to work on (default ".")
+```
+
+**SEE ALSO**
+
+* [autark8s host](#autark8s-host)	 - Describe, install and run the project's hosts
+
+## autark8s host wipe
+
+Erase every drive of hosts and power them off, without asking
+
+**Synopsis**
+
+Erases every drive of each host, from whatever Linux it runs, its installed system or a provider's rescue system, and tells it to power off. Nothing is installed. **Nothing on the drives can be recovered.**
+
+**It never asks,** unlike the other host commands. Without `--apply` it changes nothing: it lists, per host, every drive of the server, what it holds and the VMs that run there. With `--apply` it erases them at once, running VMs included.
+
+Every drive the server has is overwritten from start to end, those its host file doesn't name too, which takes hours on a large hard disk. It refuses a server whose SSH key isn't the host's. A host with a drive that could not be erased, or that is missing, stays on, and the command fails and names the drive.
+
+Each host is named by its file in `topology/hosts/`. Arguments after `--` go to `ansible-playbook` as they are.
+
+```text
+autark8s host wipe <host>... [-- <ansible-playbook args>] [flags]
+```
+
+**Examples**
+
+```text
+  autark8s host wipe host-1
+  autark8s host wipe host-1 host-2 --apply
+```
+
+**Options**
+
+```text
+      --apply   make the change, without asking; without it nothing is changed
+  -h, --help    help for wipe
 ```
 
 **Options inherited from parent commands**

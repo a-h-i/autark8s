@@ -30,7 +30,7 @@ A single check shows the ten best scored listings, records sightings and alerts 
 autark8s hetzner auction watch --once
 ```
 
-macOS uses `open` and `afplay`. Linux uses `xdg-open` and the first available player from `pw-play`, `paplay` and `aplay`. If the freedesktop sound file is missing or no player is available, Linux uses the terminal bell.
+macOS uses `open` and `afplay`. Linux uses `xdg-open` and `pw-play`, or `paplay` if that is not installed. If the freedesktop sound file is missing or neither player is available, Linux uses the terminal bell.
 
 To keep watching, omit `--once`. Press Ctrl+C to stop.
 

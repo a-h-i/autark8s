@@ -159,7 +159,7 @@ tree_ansible() {
   shift 2
   case $playbook in
     host | storage) verb=configure ;;
-    install | update | reboot) verb=$playbook ;;
+    install | update | reboot | wipe) verb=$playbook ;;
     *) vm_die "no host verb runs the playbook $playbook" ;;
   esac
   while (($#)); do

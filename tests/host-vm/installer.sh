@@ -3,7 +3,7 @@
 # License, v. 2.0. If a copy of the MPL was not distributed with this
 # file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-# Sourced by tests/host-vm/image, tests/host-vm/install and tests/host-vm/jump after vm.sh, tree.sh and repo.sh: installs the fixture's
+# Sourced by tests/host-vm/image, tests/host-vm/install, tests/host-vm/jump and tests/host-vm/wipe after vm.sh, tree.sh and repo.sh: installs the fixture's
 # host on the VM with the install playbook, as a person installs a server.
 # The caller sets root, here, cache and HOST_VM_STATE, and picks the VM's shape with vm_variant.
 #   install_tree_info           sets installer_tree (AlmaLinux's BaseOS tree, or $HOST_VM_TREE) and treeinfo (its .treeinfo)
@@ -15,6 +15,8 @@
 #                               install_accept_new_host_key, and opens the installed system's root with `autark8s host unlock`
 #   install_play <log> [options...] [-- ansible-playbook args...]  the install playbook through `autark8s host install`,
 #                               with those options, against whatever system the VM runs now
+#   install_wipe <log> [options...]  the wipe playbook through `autark8s host wipe`, in the same way
+#   install_guest               starts a VM on the installed host, through libvirt
 #   install_check               tests/host-vm/check-install, on the VM, with the passphrase the tree's SOPS file holds
 #   install_power_off           shuts the installed system down and waits for QEMU to end
 # The install's log is $HOST_VM_STATE/install.log. Meanwhile a login as root with an empty password is tried
@@ -120,9 +122,13 @@ empty_password_login() {
     2>/dev/null </dev/null || true
 }
 
-install_play() {
-  local log=$1 state=$HOST_VM_STATE options=() packages
-  shift
+install_play() { install_run_playbook install "$@"; }
+
+install_wipe() { install_run_playbook wipe "$@"; }
+
+install_run_playbook() {
+  local playbook=$1 log=$2 state=$HOST_VM_STATE options=() packages
+  shift 2
   while (($#)) && [[ $1 != -- ]]; do
     options+=("$1")
     shift
@@ -139,7 +145,7 @@ install_tree: $installer_tree
 install_installer_args: console=ttyS0,115200
 install_system_args: console=ttyS0,115200 plymouth.enable=0
 VARS
-  tree_exec "$state/tree-head" ansible install "$HOST_VM_NAME" "${options[@]}" -- \
+  tree_exec "$state/tree-head" ansible "$playbook" "$HOST_VM_NAME" "${options[@]}" -- \
     -e "@$(tree_vars "$state/tree-head")" -e "@$state/install-connection.yml" "${packages[@]}" "$@" >"$log" 2>&1
 }
 
@@ -188,6 +194,18 @@ install_host() {
     cat "$state/unlock.log" >&2; exit 1
   }
   vm_wait_ssh 300
+}
+
+install_guest() {
+  vm_say "starting a VM on the host, through libvirt"
+  vm_ssh 'virsh -c qemu:///system create /dev/stdin && sleep 3 && pgrep -x qemu-kvm >/dev/null' >&2 <<'XML' || vm_die "no VM started on the host"
+<domain type='qemu'>
+  <name>host-vm-guest</name>
+  <memory unit='MiB'>64</memory>
+  <vcpu>1</vcpu>
+  <os><type arch='x86_64' machine='q35'>hvm</type></os>
+</domain>
+XML
 }
 
 install_check() {
