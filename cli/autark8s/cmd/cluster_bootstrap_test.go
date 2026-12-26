@@ -94,3 +94,21 @@ func TestBootstrapRefusesAPhaseItDoesNotHave(t *testing.T) {
 		t.Error(err)
 	}
 }
+
+func TestBootstrapWithOnlySecurityAppliesThePoliciesAndNothingElse(t *testing.T) {
+	root, changes := bootstrapProject(t)
+	out, err := run(t, "--project", root, "cluster", "bootstrap", "ci", "--only", "security", "--apply")
+	if err != nil {
+		t.Fatalf("%v\n%s", err, out)
+	}
+	raw, err := os.ReadFile(changes)
+	if err != nil {
+		t.Fatal(err)
+	}
+	contains(t, string(raw), "kind: CiliumClusterwideNetworkPolicy")
+	for _, other := range []string{"helm", "kind: FluxInstance"} {
+		if strings.Contains(string(raw), other) {
+			t.Errorf("--only security also applied %q", other)
+		}
+	}
+}
