@@ -1,7 +1,7 @@
 component: Fixed
 kind: cli
 body: |-
-  It passed with the key in `~/.config/sops/age`, where sops doesn't look on macOS, so the next `sops edit` failed. It now checks the path sops uses, and names the `SOPS_AGE_KEY_FILE` line to add when your key is in `~/.config`.
+  With neither `SOPS_AGE_KEY_FILE` nor `XDG_CONFIG_HOME` set, it passed a key in `~/.config/sops/age`, where sops doesn't look on macOS, so `sops edit` then failed. It now names the `SOPS_AGE_KEY_FILE` line to add. On Linux too, it says so when `SOPS_AGE_KEY_FILE` names a file that isn't there.
 custom:
   Title: |-
-    On macOS, `autark8s doctor admin` finds an age key that sops can't.
+    On macOS, `autark8s doctor admin` no longer passes an age key that sops can't find.

@@ -228,14 +228,18 @@ func (d Doctor) ageKey() string {
 	return filepath.Join(config, "sops", "age", "keys.txt")
 }
 
-// ageKeyFix says how to give sops the admin's age key: on macOS, one in ~/.config needs only the variable that names it.
+// ageKeyFix says how to give sops the admin's age key when there is none at ageKey.
 func (d Doctor) ageKeyFix() string {
+	const makeOne = "make it as docs/runbooks/set-up-a-workstation.md says (4. Your age key)"
+	if d.Env.Get("SOPS_AGE_KEY_FILE") != "" {
+		return "correct or unset SOPS_AGE_KEY_FILE, which names this path; if you have no key yet, " + makeOne
+	}
 	if goos == "darwin" {
 		if _, err := os.Stat(filepath.Join(d.Env.Get("HOME"), ".config", "sops", "age", "keys.txt")); err == nil {
 			return "sops doesn't read your key in ~/.config on macOS: add `export SOPS_AGE_KEY_FILE=~/.config/sops/age/keys.txt` to your shell's profile, and open a new terminal"
 		}
 	}
-	return "make it as docs/runbooks/set-up-a-workstation.md says (4. Your age key)"
+	return makeOne
 }
 
 // Fix runs what fixes the workstation's tools: mise self-update when mise is too old for the project, mise lock when

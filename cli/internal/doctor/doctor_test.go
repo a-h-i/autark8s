@@ -237,13 +237,15 @@ func TestTheAdminRoleLooksForTheKeyWhereSopsDoes(t *testing.T) {
 		ok                   bool
 		fix                  string
 	}{
-		"Linux":                             {goos: "linux", key: inConfig, want: inConfig, ok: true},
-		"macOS":                             {goos: "darwin", key: inLibrary, want: inLibrary, ok: true},
-		"macOS, the key in ~/.config":       {goos: "darwin", key: inConfig, want: inLibrary, fix: "export SOPS_AGE_KEY_FILE=~/.config/sops/age/keys.txt"},
-		"macOS, no key":                     {goos: "darwin", want: inLibrary, fix: "make it as docs/runbooks/set-up-a-workstation.md says"},
-		"macOS with XDG_CONFIG_HOME":        {goos: "darwin", key: "xdg/sops/age/keys.txt", xdg: "xdg", want: "xdg/sops/age/keys.txt", ok: true},
-		"macOS with SOPS_AGE_KEY_FILE":      {goos: "darwin", key: inConfig, file: inConfig, want: inConfig, ok: true},
-		"macOS, SOPS_AGE_KEY_FILE is wrong": {goos: "darwin", key: inConfig, file: "none.txt", want: "none.txt", fix: "export SOPS_AGE_KEY_FILE=~/.config/sops/age/keys.txt"},
+		"Linux":                           {goos: "linux", key: inConfig, want: inConfig, ok: true},
+		"macOS":                           {goos: "darwin", key: inLibrary, want: inLibrary, ok: true},
+		"macOS, the key in ~/.config":     {goos: "darwin", key: inConfig, want: inLibrary, fix: "export SOPS_AGE_KEY_FILE=~/.config/sops/age/keys.txt"},
+		"macOS, no key":                   {goos: "darwin", want: inLibrary, fix: "make it as docs/runbooks/set-up-a-workstation.md says"},
+		"macOS with XDG_CONFIG_HOME":      {goos: "darwin", key: "xdg/sops/age/keys.txt", xdg: "xdg", want: "xdg/sops/age/keys.txt", ok: true},
+		"macOS with SOPS_AGE_KEY_FILE":    {goos: "darwin", key: inConfig, file: inConfig, want: inConfig, ok: true},
+		"SOPS_AGE_KEY_FILE names no file": {goos: "linux", key: inConfig, file: "none.txt", want: "none.txt", fix: "correct or unset SOPS_AGE_KEY_FILE"},
+		"macOS, it names no file":         {goos: "darwin", key: inConfig, file: "none.txt", want: "none.txt", fix: "correct or unset SOPS_AGE_KEY_FILE"},
+		"macOS, it and XDG_CONFIG_HOME":   {goos: "darwin", key: inConfig, xdg: ".config", file: "none.txt", want: "none.txt", fix: "correct or unset SOPS_AGE_KEY_FILE"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			m := newFakeMise(t)
