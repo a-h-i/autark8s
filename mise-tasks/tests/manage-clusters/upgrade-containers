@@ -14,6 +14,7 @@
 #MISE   "tests/scripts/answer_yes.py",
 #MISE   "tests/scripts/talos_containers.bash",
 #MISE   "tests/scripts/test_host.bash",
+#MISE   "!@gitignore",
 #MISE ]
 #MISE outputs=[".cache/test-notes/manage-clusters-upgrade-containers"]
 #MISE output="summary"
@@ -33,8 +34,10 @@ load ../../../tests/scripts/talos_containers
 
 # No BATS_TEST_TIMEOUT: every wait here has a limit of its own, and bats 1.14 on bash 5.3 holds a failed test's report
 # back until that timeout. The containers of a killed run end by themselves.
-# The limits, here and in the test, leave room for the nightly's traced run, which takes about three times as long.
-containers_timeout=7200
+# Every wait's limit, and the containers' own, is four times as long under the nightly's trace.
+slower=1
+[ -z "${TRACED:-}${TRACED_WRITE:-}" ] || slower=4
+containers_timeout=$((1800 * slower))
 
 # The Kubernetes version the cluster starts on, an earlier patch, and the fixture's minor it was chosen for.
 upgrade_from=v1.37.3
@@ -67,23 +70,16 @@ teardown() {
   podman network rm -f "$name" >/dev/null 2>&1 || true
 }
 
-# print_what_nodes_say: the log of each node whose Talos API does not answer, and what hit the machine's inotify limit.
+# print_what_nodes_say: the log of each node whose Talos API does not answer, and the cluster's pods.
 print_what_nodes_say() {
-  local node said
+  local node
   for node in "${nodes[@]}"; do
     [ -f "$BATS_TEST_TMPDIR/$node.log" ] || continue
-    if [ -n "$talosconfig" ] && answers "$node" >/dev/null 2>&1; then
-      said=$(talos -n "$net.${octet[$node]}" logs kubelet 2>&1 | grep -i 'too many open files' | tail -n 1)
-      [ -z "$said" ] || echo "== $node's kubelet: $said"
-    else
-      echo "== $node does not answer; the end of its podman logs:"
-      tail -n 80 "$BATS_TEST_TMPDIR/$node.log" | cut -c1-400
-    fi
+    [ -n "$talosconfig" ] && answers "$node" >/dev/null 2>&1 && continue
+    echo "== $node does not answer; the end of its podman logs:"
+    tail -n 80 "$BATS_TEST_TMPDIR/$node.log" | cut -c1-400
   done
-  [ -n "${kubeconfig:-}" ] || return 0
-  kube -n kube-system get pods -o wide || true
-  said=$(kube -n kube-system logs -l tier=node --tail=200 --prefix 2>&1 | grep -i 'too many open files' | tail -n 5)
-  [ -z "$said" ] || printf '== pods on the nodes:\n%s\n' "$said"
+  [ -z "${kubeconfig:-}" ] || kube -n kube-system get pods -o wide || true
 }
 
 # starts_earlier <version>: true when $upgrade_from was chosen for the minor of that version and is before it.
@@ -146,7 +142,7 @@ answers() { talos -n "$net.${octet[$1]}" get hostname; }
 
 # eventually <seconds> <command...>: tries the command until it passes.
 eventually() {
-  local end=$((SECONDS + $1))
+  local end=$((SECONDS + $1 * slower))
   shift
   until "$@" >"$BATS_TEST_TMPDIR/last" 2>&1; do
     ((SECONDS < end)) || {
@@ -203,12 +199,12 @@ is_on() {
   diff <(cluster_on "$1" | sort) <(sort <<<"$now")
 }
 
-# step_lines: talosctl's output without what changes between two runs: addresses and versions, the manifests' objects,
-# and the lines that say it is still waiting.
+# step_lines: talosctl's output without what changes between two runs: addresses and versions, the manifests' objects and
+# their diffs, and the lines about waiting or a failed watch.
 step_lines() {
-  tr -d '\r' | sed -E 's/[0-9]+(\.[0-9]+){3}/IP/g; s/v?[0-9]+\.[0-9]+\.[0-9]+/V/g' \
-    | awk '/^waiting for kubernetes/ { manifests = 0 } manifests { next } /^updating manifests/ { manifests = 1 }
-      /: (waiting, |pod is not ready)/ { next } NF'
+  tr -d '\r' | sed -E 's/[0-9]+(\.[0-9]+){3}/IP/g; s/v?[0-9]+\.[0-9]+\.[0-9]+/V/g; /^ [<>] ([a-z]+ )?[A-Z][A-Za-z]+\//d' \
+    | awk '/^--- a\// { diff = 1 } diff { diff = length > 0; next }
+      /: (waiting, |pod is not ready)|kubernetes endpoint watch error/ { next } NF'
 }
 
 # same_steps <run of the recording> <output>: compares the step lines, and shows where they differ.
@@ -234,22 +230,22 @@ same_steps() {
   start_proxy
   talosconfig=$(there autark8s cluster talosconfig small)
   for node in "${nodes[@]}"; do
-    eventually 600 answers "$node"
+    eventually 60 answers "$node"
   done
-  eventually 300 talos -n "$net.10" bootstrap
-  eventually 900 fetch_kubeconfig
-  eventually 1200 is_on "$upgrade_from"
-  eventually 600 kube -n kube-system wait --for=condition=Ready pod --all --timeout=5s
+  eventually 60 talos -n "$net.10" bootstrap
+  eventually 60 fetch_kubeconfig
+  eventually 300 is_on "$upgrade_from"
+  eventually 180 kube -n kube-system wait --for=condition=Ready pod --all --timeout=5s
 
-  run there timeout 3600 python3 -P "$repo/tests/scripts/answer_yes.py" "$question" autark8s cluster upgrade small
+  run there timeout $((900 * slower)) python3 -P "$repo/tests/scripts/answer_yes.py" "$question" autark8s cluster upgrade small
   printf '%s\n' "$output"
   [ "$status" -eq 0 ] || {
-    echo "cluster upgrade ended with $status; machine limit: $(cat /proc/sys/fs/inotify/max_user_instances) inotify instances per user"
+    echo "cluster upgrade ended with $status"
     return 1
   }
 
   # kube-proxy's pods are replaced after the command ends.
-  eventually 600 is_on "$version"
+  eventually 120 is_on "$version"
   dry=$(awk -v question="$question" 'index($0, question) { exit } /^automatically detected/ { on = 1 } on' <<<"$output")
   upgrade=$(awk -v question="$question" 'index($0, question) { on = 1; next } on { print } on && /^done\r?$/ { exit }' <<<"$output")
   same_steps dry-run "$dry"

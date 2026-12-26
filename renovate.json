@@ -2,7 +2,7 @@
   "$schema": "https://docs.renovatebot.com/renovate-schema.json",
   "extends": ["config:recommended"],
   "mise": { "managerFilePatterns": ["/^cli/internal/project/starter/mise/autark8s\\.toml$/"] },
-  "ignorePaths": ["**/node_modules/**", "**/.mise/locks/**", "tests/scripts/**", "tofu/**/tests/**"],
+  "ignorePaths": ["**/node_modules/**", "**/.mise/locks/**", "tests/scripts/fixtures/**", "tofu/**/tests/**"],
   "minimumReleaseAge": "3 days",
   "minimumReleaseAgeBehaviour": "timestamp-optional",
   "osvVulnerabilityAlerts": true,
