@@ -12,40 +12,7 @@ What is wanted and why is in [#1435](https://github.com/a-h-i/autark8s/issues/14
 
 ## How a command gets its completion
 
-A new package, `cli/autark8s/cmd/completion/`, beside `flags/`, `interact/` and `report/`. `cli/README.md` gets its line in the layout and under "Where code goes". It holds:
-
-- **A kind:** a typed value that lists the names of one sort. Iteration 1 has one, `completion.Cluster`, whose lister is `topology.Clusters`.
-- **`completion.Names(kind)`:** returns the function Cobra calls on Tab, which offers that kind's names for the command's first argument.
-
-A command sets it as its `ValidArgsFunction`, and nothing else in the command changes:
-
-```go
-// cluster sync
-Use:               "sync <cluster>",
-Args:              cobra.MaximumNArgs(1),
-ValidArgsFunction: completion.Names(completion.Cluster),
-
-// cluster patch add, which has a second argument of its own
-Use:               "add <cluster> [<name>]",
-Args:              cobra.RangeArgs(1, 2),
-ValidArgsFunction: completion.Names(completion.Cluster),
-```
-
-`Use`, `Args`, `clusterName` and the check that the cluster exists stay as they are. A misspelled kind does not compile. A command that lacks the line fails the test of iteration 1, which goes through all eight.
-
-### What Tab does
-
-1. It finds the project with `flags.ProjectRoot`, the function the command uses: `--project` when it is on the line, else the working folder, upwards. `AUTARK8S_PROJECT` is not read, because the command does not read it.
-2. It lists the kind's names. For clusters that lists one folder and opens no file.
-3. It offers them, and tells the shell not to add file names.
-
-- **Outside a project,** or when the names can't be listed, it offers nothing and prints no error.
-- **After the cluster,** Tab does what it does today: file names, which `cluster tofu <cluster> -- plan -out ...` needs.
-- **It never calls `clusterName`, `open` or `tool.For`.** So it reaches no prompt, `mise env`, decryption, network, runtime folder or RAM disk.
-
-One thing an adopter sees change: where a cluster belongs, Tab no longer offers file names.
-
-### What a later iteration adds
+As [the project model](../../the-project-model.md#the-shell-completes-a-projects-names) says. What follows is what the other iterations add to it.
 
 None of this is built before the iteration that uses it, and the lines that commands already have stay valid.
 
@@ -60,17 +27,7 @@ None of this is built before the iteration that uses it, and the lines that comm
 
 ## Which cluster
 
-Four places in a project name clusters, and they can differ while a cluster is being added or removed.
-
-| Set                                            | Who means it                                                                                                          | In iteration 1                             |
-| ---------------------------------------------- | --------------------------------------------------------------------------------------------------------------------- | ------------------------------------------ |
-| `topology/clusters/<cluster>.yaml`             | `cluster talosconfig`, `runtime-folder`, `kubeconfig`, `tofu`, `sync`, `bootstrap`, `patch add`, `prove public-reply` | Yes: `completion.Cluster`                  |
-| `kubernetes/<cluster>/`                        | `cluster component add`                                                                                               | No: iteration 4 moves it to the topology's |
-| `kubernetes/<cluster>/<cluster>.autark8s.yaml` | checks and `update`, never an argument                                                                                | No                                         |
-| `clusters.<cluster>` in `autark8s.yaml`        | settings, never an argument                                                                                           | No                                         |
-
-- **One kind is enough for iteration 1:** its eight commands all mean the topology file.
-- **`cluster add` takes a new name,** so nothing is offered.
+`completion.Cluster` lists the topology's clusters. `cluster component add` takes a folder under `kubernetes/` instead, so it has no completion until iteration 4 moves it to the topology's. `cluster add` takes a new name, so nothing is offered.
 
 ## Flags stay where they are
 
@@ -78,21 +35,14 @@ Flags work before, between and after the names today, for the commands and for c
 
 ## Iterations
 
-Each ships alone in a patch release, [delivery included](decisions.md#delivery-ships-in-a-patch-release-second). After the first, none needs another, so the order can change.
+Each ships alone in a patch release, [delivery included](decisions.md#delivery-ships-in-a-patch-release-second). None needs another, so the order can change. Iteration 1, cluster names, is built.
 
-1. **Cluster names.** Tab offers the project's clusters in the eight commands above, for whoever loads `autark8s completion <shell>`. It holds the package with the cluster kind, and one line on each command. [Scenarios](iterations/1-cluster-names-scenarios.md).
 2. **Delivery.** Completion works in an adopter's shell inside a project, through mise. [Its design](#delivery-through-mise).
 3. **Host names.** Tab offers hosts, one or several, in the `host` commands and the `hetzner host` commands that take one. It adds the list of a project's hosts, which nothing has today.
 4. **`cluster component add`.** Tab offers the topology's clusters, then the component. The command takes only those clusters. Today it takes any folder under `kubernetes/`, and writes into one that is no cluster ([#1439](https://github.com/a-h-i/autark8s/issues/1439)). A release note says that a cluster with no topology file is refused.
 5. **Flag values.** Tab offers what `--cluster`, `--host`, `--node`, `--pool`, `--role` and `--only` take.
 6. **The other names.** Tab offers vSwitches, admins and OpenTofu roots.
 7. **A choice in place of the question.** A forgotten name is picked from the list, several for `host configure`.
-
-### Watch, in iteration 1
-
-- **It builds on `main` after [#1394](https://github.com/a-h-i/autark8s/pull/1394) merges,** which changes `kubeconfig` and `talosconfig` in `access.go`.
-- **`docs/cli/autark8s.md` must not change.** `mise run check:cli-docs` shows it.
-- **A release note** says what Tab offers, and that `autark8s completion <shell>` loads it until delivery ships.
 
 ### Delivery through mise
 
@@ -131,9 +81,4 @@ Not tried by the spike, and to be settled before or in the build:
 
 ## Calls made without the maintainer
 
-1. The package is named `completion`, for what it does.
-2. `min_version` goes to 2026.12.18, not to 2026.12.9, as the spike advises.
-
-## Left to the builder
-
-The names inside the package, and how the test's cases are laid out.
+1. `min_version` goes to 2026.12.18, not to 2026.12.9, as the spike advises.

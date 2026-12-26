@@ -11,6 +11,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 	"syscall"
 	"testing"
@@ -318,5 +319,50 @@ func TestAFailedCommandPrintsAConfigThatReachesNothing(t *testing.T) {
 		if stdout.String() != c.prints || !strings.Contains(stderr.String(), c.says) {
 			t.Errorf("%v: stdout %q, stderr %q", c.args, stdout.String(), stderr.String())
 		}
+	}
+}
+
+func TestTabOffersTheClustersOfTheProject(t *testing.T) {
+	root, other, record := t.TempDir(), project(t), filepath.Join(t.TempDir(), "mise-calls")
+	write(t, filepath.Join(root, "autark8s.yaml"), "{}\n", 0o644)
+	write(t, filepath.Join(root, "mise.toml"), "[tools]\ntalosctl = \"1.10.0\"\n", 0o644)
+	write(t, filepath.Join(root, "topology", "clusters", "ci.yaml"), "{}\n", 0o644)
+	write(t, filepath.Join(root, "topology", "clusters", "production.yaml"), "{}\n", 0o644)
+	stubs := map[string]string{"mise": `echo "$@" >>` + record}
+	nested := filepath.Join(root, "topology", "clusters")
+	// tab asks what a shell asks on Tab, from dir, with line as the words after autark8s and AUTARK8S_PROJECT naming the other project.
+	tab := func(dir string, line ...string) {
+		t.Helper()
+		want := ":4\n"
+		switch {
+		case slices.Contains(line, "--project"):
+			want = "c\n" + want
+		case dir == nested:
+			want = "ci\nproduction\n" + want
+		}
+		cmd, runtimeDir := command(t, "", stubs)
+		cmd.Dir, cmd.Args = dir, append([]string{binary, "__complete"}, line...)
+		cmd.Env = append(cmd.Env, "AUTARK8S_PROJECT="+other)
+		var stdout, stderr strings.Builder
+		cmd.Stdout, cmd.Stderr = &stdout, &stderr
+		if err := cmd.Run(); err != nil {
+			t.Fatal(err)
+		}
+		if stdout.String() != want || stderr.String() != "Completion ended with directive: ShellCompDirectiveNoFileComp\n" {
+			t.Errorf("%v: stdout %q, want %q, stderr %q", line, stdout.String(), want, stderr.String())
+		}
+		if made, err := os.ReadDir(runtimeDir); err != nil || len(made) != 0 {
+			t.Errorf("%v: made %v in the runtime folder, %v", line, made, err)
+		}
+	}
+	outside := t.TempDir()
+	for _, command := range []string{"talosconfig", "runtime-folder", "kubeconfig", "tofu", "sync", "bootstrap", "patch add", "prove public-reply"} {
+		line := append(append([]string{"cluster"}, strings.Fields(command)...), "")
+		tab(nested, line...)
+		tab(nested, append([]string{"--project", other}, line...)...)
+		tab(outside, line...)
+	}
+	if calls, err := os.ReadFile(record); !errors.Is(err, os.ErrNotExist) {
+		t.Errorf("mise was run: %q, %v", calls, err)
 	}
 }

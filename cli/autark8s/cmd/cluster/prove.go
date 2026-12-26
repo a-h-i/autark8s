@@ -7,6 +7,7 @@ package cluster
 import (
 	"github.com/spf13/cobra"
 
+	"github.com/a-h-i/autark8s/cli/autark8s/cmd/completion"
 	"github.com/a-h-i/autark8s/cli/autark8s/cmd/interact"
 	"github.com/a-h-i/autark8s/cli/internal/access"
 	"github.com/a-h-i/autark8s/cli/internal/prove"
@@ -30,8 +31,9 @@ func provePublicReplyCommand() *cobra.Command {
 			"Captures 10 s on each one's `enp1s0` (node NIC) and `enp2s0` (way-out NIC) with `talosctl pcap` while curling the hostname, and prints `PASS` when the SYN reaches the lease holder, " +
 			"every reply on an `enp1s0` goes to the MAC the SYN came from, and no `enp2s0` saw the address. Otherwise it prints one line naming what failed and exits 1.\n\n" +
 			"It reaches the cluster with an admin kubeconfig and a talosconfig whose certificate lasts an hour, made for this run and removed after it, so it needs your age key. Changes nothing on the cluster.",
-		Example: "  autark8s cluster prove public-reply ci grafana.example.org",
-		Args:    cobra.ExactArgs(2),
+		Example:           "  autark8s cluster prove public-reply ci grafana.example.org",
+		Args:              cobra.ExactArgs(2),
+		ValidArgsFunction: completion.Names(completion.Cluster),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			defer interact.Interruptible(cmd)()
 			cluster, hostname := args[0], args[1]

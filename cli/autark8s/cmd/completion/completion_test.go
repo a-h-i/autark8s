@@ -1,0 +1,47 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+package completion
+
+import (
+	"errors"
+	"os"
+	"path/filepath"
+	"slices"
+	"testing"
+
+	"github.com/spf13/cobra"
+
+	"github.com/a-h-i/autark8s/cli/autark8s/cmd/flags"
+)
+
+func TestNames(t *testing.T) {
+	root := t.TempDir()
+	if err := os.WriteFile(filepath.Join(root, "autark8s.yaml"), nil, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	listed := func(string) ([]string, error) { return []string{"ci"}, nil }
+	unlisted := func(string) ([]string, error) { return []string{"ci"}, errors.New("unreadable") }
+	for _, c := range []struct {
+		name      string
+		kind      Kind
+		args      []string
+		offers    []string
+		directive cobra.ShellCompDirective
+	}{
+		{"the first argument", listed, nil, []string{"ci"}, cobra.ShellCompDirectiveNoFileComp},
+		{"past the first argument", listed, []string{"ci"}, nil, cobra.ShellCompDirectiveDefault},
+		{"names that can't be listed", unlisted, nil, nil, cobra.ShellCompDirectiveNoFileComp},
+	} {
+		cmd := &cobra.Command{}
+		flags.AddProject(cmd)
+		if err := cmd.ParseFlags([]string{"--project", root}); err != nil {
+			t.Fatal(err)
+		}
+		offers, directive := Names(c.kind)(cmd, c.args, "")
+		if !slices.Equal(offers, c.offers) || directive != c.directive {
+			t.Errorf("%s: %q, %d", c.name, offers, directive)
+		}
+	}
+}

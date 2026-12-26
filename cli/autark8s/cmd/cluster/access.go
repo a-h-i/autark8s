@@ -14,6 +14,7 @@ import (
 
 	"github.com/spf13/cobra"
 
+	"github.com/a-h-i/autark8s/cli/autark8s/cmd/completion"
 	"github.com/a-h-i/autark8s/cli/autark8s/cmd/flags"
 	"github.com/a-h-i/autark8s/cli/autark8s/cmd/interact"
 	"github.com/a-h-i/autark8s/cli/autark8s/cmd/tofu"
@@ -57,9 +58,10 @@ func talosconfigCommand() *cobra.Command {
 			"and writes it as `talosconfig` in the cluster's runtime folder (`autark8s cluster runtime-folder`), which only you can read. Prints its path. " +
 			"When it fails, it prints `/dev/null` in place of the path, so `talosctl` given it reaches no cluster.\n\n" +
 			"It needs your age key. The runtime folder is in memory: `XDG_RUNTIME_DIR` on tmpfs; on macOS, `XDG_RUNTIME_DIR` on a RAM disk, else the RAM disk at `/Volumes/autark8s-runtime`, which it makes when it is missing.",
-		Example:     "  talosctl --talosconfig \"$(autark8s cluster talosconfig ci)\" dmesg",
-		Args:        cobra.MaximumNArgs(1),
-		Annotations: map[string]string{OnFailure: os.DevNull},
+		Example:           "  talosctl --talosconfig \"$(autark8s cluster talosconfig ci)\" dmesg",
+		Args:              cobra.MaximumNArgs(1),
+		ValidArgsFunction: completion.Names(completion.Cluster),
+		Annotations:       map[string]string{OnFailure: os.DevNull},
 		RunE: func(cmd *cobra.Command, args []string) error {
 			defer interact.Interruptible(cmd)()
 			if hours < 1 {
@@ -101,8 +103,9 @@ func runtimeFolderCommand() *cobra.Command {
 		Long: "Prints the path of the cluster's runtime folder, where the commands write its decrypted files, and makes the folder, which only you can read, when it is missing. " +
 			"It needs no age key.\n\n" +
 			"The runtime folder is in memory: `XDG_RUNTIME_DIR` on tmpfs; on macOS, `XDG_RUNTIME_DIR` on a RAM disk, else the RAM disk at `/Volumes/autark8s-runtime`, which it makes when it is missing.",
-		Example: "  folder=\"$(autark8s cluster runtime-folder ci)\" &&\n    ls -l \"$folder\"",
-		Args:    cobra.MaximumNArgs(1),
+		Example:           "  folder=\"$(autark8s cluster runtime-folder ci)\" &&\n    ls -l \"$folder\"",
+		Args:              cobra.MaximumNArgs(1),
+		ValidArgsFunction: completion.Names(completion.Cluster),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			defer interact.Interruptible(cmd)()
 			cluster, err := clusterName(cmd, args)
@@ -136,9 +139,10 @@ func kubeconfigCommand() *cobra.Command {
 			"When it fails, with or without `--oidc`, it prints `export KUBECONFIG=/dev/null`, so the `eval` leaves the shell on no cluster.\n\n" +
 			"With `--oidc`, writes a kubeconfig that signs in through the OpenID Connect provider in `talos/oidc.yaml`, with kubelogin, to " +
 			"`autark8s/<project-name>/<path-hash>/<cluster>/kubeconfig-oidc` under `${XDG_CONFIG_HOME:-~/.config}`, so each project's folder has its own. It holds no secret and needs no age key.",
-		Example:     "  eval \"$(autark8s cluster kubeconfig ci)\"\n  eval \"$(autark8s cluster kubeconfig ci --oidc)\"",
-		Args:        cobra.MaximumNArgs(1),
-		Annotations: map[string]string{OnFailure: exportKubeconfig(os.DevNull)},
+		Example:           "  eval \"$(autark8s cluster kubeconfig ci)\"\n  eval \"$(autark8s cluster kubeconfig ci --oidc)\"",
+		Args:              cobra.MaximumNArgs(1),
+		ValidArgsFunction: completion.Names(completion.Cluster),
+		Annotations:       map[string]string{OnFailure: exportKubeconfig(os.DevNull)},
 		RunE: func(cmd *cobra.Command, args []string) error {
 			defer interact.Interruptible(cmd)()
 			cluster, err := clusterName(cmd, args)
@@ -206,7 +210,8 @@ func tofuCommand() *cobra.Command {
 			"and a Talos client certificate, valid 2 hours, made for the run. " +
 			"For the daily work, `autark8s cluster sync` plans and applies; this is for everything else.\n\n" +
 			"It exits with tofu's own code. A path in the arguments is relative to the root's folder.",
-		Example: "  autark8s cluster tofu ci -- plan -detailed-exitcode\n  autark8s cluster tofu ci -- state list",
+		Example:           "  autark8s cluster tofu ci -- plan -detailed-exitcode\n  autark8s cluster tofu ci -- state list",
+		ValidArgsFunction: completion.Names(completion.Cluster),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			return tofu.Run(cmd, args, func(projectRoot, cluster string) (string, error) {
 				_, err := topology.ReadCluster(projectRoot, cluster)

@@ -9,6 +9,7 @@ import (
 
 	"github.com/spf13/cobra"
 
+	"github.com/a-h-i/autark8s/cli/autark8s/cmd/completion"
 	"github.com/a-h-i/autark8s/cli/autark8s/cmd/interact"
 	"github.com/a-h-i/autark8s/cli/internal/access"
 	"github.com/a-h-i/autark8s/cli/internal/bootstrap"
@@ -31,8 +32,9 @@ func bootstrapCommand() *cobra.Command {
 			"Flux checks the repository's host with the SSH host keys of `repo.known_hosts`, or, for github.com without any, with GitHub's keys from this release. " +
 			"For another host without a key the command stops before it reaches the cluster: `autark8s repo host-keys` fetches them. The keys are added to the Secret `flux-system`, whose other keys stay.\n\n" +
 			"In a terminal it shows what it would do and asks; elsewhere it changes nothing without `--apply`. It needs your age key, and waits up to 5 minutes for the cluster's API.",
-		Example: "  autark8s cluster bootstrap ci\n  autark8s cluster bootstrap ci --only security --apply",
-		Args:    cobra.MaximumNArgs(1),
+		Example:           "  autark8s cluster bootstrap ci\n  autark8s cluster bootstrap ci --only security --apply",
+		Args:              cobra.MaximumNArgs(1),
+		ValidArgsFunction: completion.Names(completion.Cluster),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			defer interact.Interruptible(cmd)()
 			phases := bootstrap.Phases
