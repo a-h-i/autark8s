@@ -233,8 +233,12 @@ func TestSyncRefusesAnAddedNodeWhileTheGapIsOpen(t *testing.T) {
 				}
 			}
 			p.refused(t, refusal("v1.37.3", "v1.37.4", c.gives))
-			if slices.Contains(p.asked(t), "10.32.7.14") {
+			asked := p.asked(t)
+			if slices.Contains(asked, "10.32.7.14") {
 				t.Error("it asked the node that is not made yet")
+			}
+			if !slices.Contains(asked, worker1) {
+				t.Errorf("it did not ask a node that exists, replaced or not: asked %v", asked)
 			}
 		})
 	}
