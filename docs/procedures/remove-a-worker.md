@@ -58,7 +58,14 @@ kubectl get nodes
      - `PersistentVolumeClaim`: `<worker>`, if its volume counts or `kubectl get storageclass` shows `topolvm.io` for its class.
      - `LogicalVolume`: `<worker>`.
 
-2. For each that counts, move the data away by its app's own means, or agree to lose it. The lists can't show `hostPath` data, or every volume made by hand: look, and decide. To see which StorageClasses only `<worker>` offered, check `git diff` after step 1 for removed classes in `kubernetes/<cluster>/controllers/generated/storage-classes.yaml` and check whether any app or PVC uses them. **Stop if an app needs a class that only this worker offered.**
+2. For each that counts, move the data away by its app's own means, or agree to lose it. The lists can't show `hostPath` data, or every volume made by hand: look, and decide.
+   - **Check whether only `<worker>` offered a StorageClass:** assuming step 1's commit is still the latest one, inspect it:
+
+     ```sh
+     git show HEAD -- kubernetes/<cluster>/controllers/generated/storage-classes.yaml
+     ```
+
+     Check whether any app or PVC uses a removed class. **Stop if an app needs a class that only this worker offered.**
 
 ## 4. Drain it
 
