@@ -233,11 +233,14 @@ elif cmd == "rm -rf /run/autark8s-install; test ! -e /run/autark8s-install || ex
 elif cmd == "true":
     pass
 elif cmd == "cat /run/autark8s-wipe.json":
-    # What the wipe has done to the drives its kickstart names: $STUB_WIPE_FAILED could not be erased.
-    ids = json.loads(re.search(r"^main\((\{.*\})\)$", open(state("ks.cfg")).read(), re.M).group(1))
-    failed = {"state": "failed", "error": "[Errno 5] Input/output error"}
-    drives = {did: failed if did == env("STUB_WIPE_FAILED") else {"state": "discarded"} for did in ids}
-    print(json.dumps({"ended": env("STUB_WIPE") != "never", "problems": [], "luks": ["/dev/md127"], "drives": drives}))
+    # What the wipe has done to every disk of the server: $STUB_WIPE_FAILED could not be erased.
+    links = [line.split() for line in observed["by-id"]["stdout"].splitlines()]
+    disks = [disk["name"] for disk in json.loads(observed["lsblk"]["stdout"])["blockdevices"]]
+    drives = {disk: {"state": "overwritten", "ids": [name for name, target in links if target == disk]} for disk in disks}
+    for drive in drives.values():
+        if env("STUB_WIPE_FAILED") in drive["ids"]:
+            drive.update(state="failed", error="[Errno 5] Input/output error")
+    print(json.dumps({"ended": env("STUB_WIPE") != "never", "problems": [], "drives": drives}))
 elif cmd == "systemctl poweroff":
     mark("poweroff" if env("STUB_POWEROFF") == "ignored" else "off")
     sys.exit(255)

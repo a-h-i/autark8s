@@ -23,7 +23,13 @@
 ### The wipe asks nothing beyond `--apply`
 
 - **Decided (Ahmed, 2026-12-25):** without `--apply` it previews, and with it it erases: no prompt and no further safety check.
-- **Kept from the install,** because it is there: the check of the server's SSH key and of its hardware against the host file.
+- **Kept from the install,** because it is there: the check of the server's SSH key, and of what the jump needs.
+- **Not kept (Ahmed, 2026-12-26):** the check of the drives against the host file. The server is given back, so everything on it goes, and a host with a dead drive can be wiped. A drive of the host file that is missing is named, and the command fails after erasing the others.
+
+### Overwriting is the only method
+
+- **Decided (Ahmed, 2026-12-26):** every drive is overwritten with zeros from start to end, for the fewest ways to fail. There is no discard, and no step for the LUKS keys: the headers go with the rest.
+- **Cost:** time. A large hard disk takes hours, and an SSD no longer takes the short way.
 
 ### `HostSilent` gets a line, not a step
 

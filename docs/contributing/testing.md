@@ -47,7 +47,7 @@ Nothing in CI reaches a real host or cluster: a change to what one runs is trust
 
 - **What a mocked provider or a stubbed tool does.** A mock or a stub shows the shape of a change, not what the real provider, kernel or tool does with it: a libvirt attribute's canonical form, a firewall rule against real packets. The real thing runs only in the live and VM tests above.
 - **The manifests on a cluster.** The checks build and validate every overlay a fixture cluster lists, and run none of them in CI. By hand, `tests/e2e/run cluster` applies the small cluster's platform manifests through Flux on Talos VMs, and the ADI bridge's live test applies its own in kind.
-- **A wipe of real drives.** The VM test reads a wiped disk from outside, and QEMU's drives forget what they discard. What a real SSD keeps in spare cells, a hard disk's hours, and a server that doesn't power off are shown nowhere.
+- **A wipe of real drives.** The VM test reads a wiped disk from outside. What a real SSD keeps in spare cells, a hard disk's hours, and a server that doesn't power off are shown nowhere.
 - **A real server's install.** The install VM test is the only real run of the install's jump, install and reboot. A server's firmware, its rescue system and its network are proven only on a real server.
   - The BIOS variants have virtio drives: CI's SeaBIOS can't boot from NVMe, so an NVMe drive on BIOS is installed nowhere.
   - A test mirror has two drives, and an unencrypted root is installed nowhere.

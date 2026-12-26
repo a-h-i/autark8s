@@ -1,7 +1,7 @@
 component: Added
 kind: host
 body: |-
-  It works at any provider, from the host's own system or from a rescue system, and ends with the server off. Without `--apply` it only shows what it would erase. With `--apply` it erases at once: unlike the other `autark8s host` commands, it never asks. It refuses a server whose SSH key or hardware isn't the host's.
+  It works at any provider, from the host's own system or from a rescue system, overwrites every drive the server has, and then powers it off. Without `--apply` it only shows what it would erase. With `--apply` it erases at once: unlike the other `autark8s host` commands, it never asks. It refuses a server whose SSH key isn't the host's.
 custom:
   Title: |-
     `autark8s host wipe` erases every drive of a host before you give the server back.

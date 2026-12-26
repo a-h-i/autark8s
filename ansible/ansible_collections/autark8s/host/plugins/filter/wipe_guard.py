@@ -5,15 +5,17 @@
 """Judges whether a server may be wiped, and says what its drives hold, from the install's observation of it."""
 
 from ansible_collections.autark8s.host.plugins.filter.install_guard import Guard, _mounts, _walk
+from ansible_collections.autark8s.host.plugins.plugin_utils.wipe_follow import drive_name
 
 GUARDS = {"G2", "G3", "G5"}
 CONTAINERS = ("linux_raid_member", "LVM2_member")
 
 
 class WipeGuard(Guard):
-    """The install's guard without what only a new system needs: its system drives and its passphrase."""
+    """The install's guard for a run that erases every disk: it asks for no system drive, no passphrase and no drive of the host file."""
 
     run_name = "wipe"
+    optional = ("wipefs", "pvs")
 
     def run(self):
         self.g2()
@@ -33,17 +35,27 @@ class WipeGuard(Guard):
             "facts": self.facts(),
         }
 
-    def _drives(self):
-        """Returns every drive of the host file the server has, as [{id, device, gib, bytes, holds}]."""
-        drives = []
-        for did in self.d.get("hardware_drives") or []:
-            device = (self.links or {}).get(did)
-            disk = (self.disks or {}).get(device)
-            if disk:
-                size = disk.get("size") or 0
-                drives.append(
-                    {"id": did, "device": device, "gib": size // 2**30, "bytes": size, "holds": self._holds(disk)}
+    def _drive_problems(self):
+        """Returns nothing: every disk goes; one that is only on the server, or only in the host file, is a note."""
+        named = {did: (self.links or {}).get(did) for did in self.d.get("hardware_drives") or []}
+        for disk in self.disks or {}:
+            if disk not in named.values():
+                self.notes.append(f"the disk {disk} isn't in the host file: it is erased too")
+        for did, device in named.items():
+            if self.links is not None and not device:
+                self.notes.append(
+                    f"the drive {did} isn't on the server: the others are erased, and the wipe then fails"
                 )
+        return []
+
+    def _drives(self):
+        """Returns every disk of the server, as [{id, device, gib, holds}]."""
+        drives = []
+        for device, disk in (self.disks or {}).items():
+            ids = [did for did, target in (self.links or {}).items() if target == device]
+            name = drive_name(device, ids, self.d.get("hardware_drives") or [])
+            gib = (disk.get("size") or 0) // 2**30
+            drives.append({"id": name, "device": device, "gib": gib, "holds": self._holds(disk)})
         return drives
 
     def _holds(self, disk):

@@ -8,7 +8,6 @@ import json
 
 READ = "cat /run/autark8s-wipe.json"
 ARGUMENTS = ("ssh", "drives", "wait", "poll")
-ERASED = ("discarded", "overwritten")
 # Seconds between two reports of a drive's progress; a change of its state is reported at once.
 REPORT_EVERY = 600
 
@@ -20,8 +19,8 @@ def check_arguments(args):
     ssh, drives = args["ssh"], args["drives"]
     if not isinstance(ssh, list) or len(ssh) < 2:
         raise ValueError("ssh must be a list: the ssh command, its options and the host")
-    if not isinstance(drives, list) or not drives:
-        raise ValueError("drives must be a list of at least one drive")
+    if not isinstance(drives, list):
+        raise ValueError("drives must be a list")
     return [str(a) for a in ssh], [str(d) for d in drives], float(args["wait"]), float(args["poll"])
 
 
@@ -29,33 +28,40 @@ def read_status(text):
     """Returns the status in the text, or none when it isn't one."""
     try:
         status = json.loads(text)
-        states = {did: drive["state"] for did, drive in status["drives"].items()}
+        drives = [(drive["state"], drive["ids"]) for drive in status["drives"].values()]
     except (ValueError, TypeError, KeyError, AttributeError):
         return None
-    lists = all(isinstance(status.get(name), list) for name in ("problems", "luks"))
-    complete = lists and isinstance(status.get("ended"), bool)
-    return status if complete and all(isinstance(s, str) for s in states.values()) else None
+    complete = isinstance(status.get("ended"), bool) and isinstance(status.get("problems"), list)
+    return status if complete and all(isinstance(s, str) and isinstance(i, list) for s, i in drives) else None
 
 
-def judge(drives, status):
-    """Returns {erased, luks, problems}: how each drive was erased, the LUKS volumes whose key was, and what went wrong."""
-    held = status["drives"] if status else {}
-    problems = [str(p) for p in status["problems"]] if status else []
-    erased = {}
-    for did in drives:
-        drive = held.get(did) or {"state": "not reported"}
-        if drive["state"] in ERASED:
-            erased[did] = drive["state"]
+def drive_name(device, ids, declared):
+    """Returns what a disk is called: its id in the host file, or else its first by-id name, or else its device."""
+    return next((did for did in declared if did in ids), min(ids, default=device))
+
+
+def judge(declared, status):
+    """Returns {erased, problems}: the disks that were overwritten, and everything that keeps the wipe from being one."""
+    if not status or not status["drives"]:
+        return {"erased": [], "problems": [*(status or {}).get("problems", []), "no disk is known to be erased"]}
+    erased, problems, seen = [], [str(p) for p in status["problems"]], set()
+    for device, drive in status["drives"].items():
+        name = drive_name(device, drive["ids"], declared)
+        seen.update(drive["ids"])
+        if drive["state"] == "overwritten":
+            erased.append(name)
         elif drive["state"] == "failed":
-            problems.append(f"{did} was not erased: {drive.get('error') or 'no reason given'}")
+            problems.append(f"{name} was not erased: {drive.get('error') or 'no reason given'}")
         else:
-            problems.append(f"{did} is not known to be erased: {drive['state']}")
-    return {"erased": erased, "luks": status["luks"] if status else [], "problems": problems}
+            problems.append(f"{name} is not known to be erased: {drive['state']}")
+    missing = [did for did in declared if did not in seen]
+    problems += [f"{did} was not erased: the host file names it, and the installer did not see it" for did in missing]
+    return {"erased": erased, "problems": problems}
 
 
-def _progress(did, drive):
+def _progress(name, drive):
     done, size = drive.get("done"), drive.get("size")
-    return f"{did} {drive['state']}" + (f", {100 * done // size}%" if done and size else "")
+    return f"{name} {drive['state']}" + (f", {100 * done // size}%" if drive["state"] == "overwriting" and size else "")
 
 
 def follow(ssh, drives, wait, poll, run, now, sleep, show):
@@ -71,10 +77,11 @@ def follow(ssh, drives, wait, poll, run, now, sleep, show):
         elif latest != status:
             status, changed = latest, now()
         if latest:
-            states = {did: drive["state"] for did, drive in latest["drives"].items()}
-            if states != shown or now() - shown_at >= REPORT_EVERY:
+            states = {device: drive["state"] for device, drive in latest["drives"].items()}
+            if states and (states != shown or now() - shown_at >= REPORT_EVERY):
                 shown, shown_at = states, now()
-                show("; ".join(_progress(did, drive) for did, drive in latest["drives"].items()))
+                named = [(drive_name(dev, drive["ids"], drives), drive) for dev, drive in latest["drives"].items()]
+                show("; ".join(_progress(name, drive) for name, drive in named))
             if latest["ended"]:
                 return judge(drives, latest)
         if now() - changed >= wait:

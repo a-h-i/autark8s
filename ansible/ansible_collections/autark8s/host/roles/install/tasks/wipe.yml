@@ -3,7 +3,7 @@
 - name: Follow the wipe
   autark8s.host.wipe_follow:
     ssh: "{{ install_ssh }}"
-    drives: "{{ install_verdict.targets | map(attribute='id') | list }}"
+    drives: "{{ install_declared.hardware_drives }}"
     wait: "{{ install_wipe_wait }}"
     poll: "{{ install_jump_poll }}"
   delegate_to: localhost
@@ -13,11 +13,11 @@
   ansible.builtin.assert:
     that:
       - install_wipe_end.problems | length == 0
-      - install_wipe_end.erased | length == install_verdict.targets | length
+      - install_wipe_end.erased | length > 0
     fail_msg: |-
       {{ inventory_hostname }} is not wiped:
       {{ install_wipe_end.problems | join('\n') }}
-      Erased: {{ install_wipe_end.erased | dict2items | map(attribute='key') | join(', ') or 'no drive that is known' }}.
+      Erased: {{ install_wipe_end.erased | join(', ') or 'no drive that is known' }}.
       The server stays on, in the installer, in memory: its old system is gone. Look at it with ssh root@{{ ansible_host }}, or run
       autark8s host wipe {{ inventory_hostname }} --apply -- -e install_accept_new_host_key=true
       again, which trusts the key it shows.
@@ -54,11 +54,4 @@
   ansible.builtin.debug:
     msg:
       - "Every drive of {{ inventory_hostname }} was erased. The server was told to power off and no longer answers. Check at the provider that it is off."
-      - >-
-        {{ install_wipe_end.erased | dict2items | map(attribute='key')
-        | zip(install_wipe_end.erased.values() | map('extract', install_wipe_how)) | map('join', ': ') | list }}
-      - "LUKS volumes whose key was erased first: {{ install_wipe_end.luks | join(', ') or 'none was found' }}."
-  vars:
-    install_wipe_how:
-      discarded: discarded, and read back in full as empty
-      overwritten: overwritten from start to end, as a discard did not empty it
+      - "Overwritten from start to end: {{ install_wipe_end.erased | join(', ') }}."

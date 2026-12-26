@@ -104,14 +104,12 @@ autark8s host wipe <host>... --apply      # erases it at once
 ```
 
 - **It never asks,** in a terminal either. `--apply` is the only yes, and it ends the VMs that run on the host.
-- The preview lists, per host, every drive and what it holds, the running VMs, and the data that isn't encrypted.
-- It refuses a server whose SSH key isn't the one `known_hosts` holds for the host, or whose drives, uplink MAC or address aren't those of its host file.
+- **It erases every drive the server has,** those its host file doesn't name too. The preview lists them, with what each holds, the running VMs, and the data that isn't encrypted.
+- It refuses a server whose SSH key isn't the one `known_hosts` holds for the host, or that has no network card with the host file's uplink MAC and address: the installer needs both.
 - It starts from the installed system or from a rescue system, and jumps into AlmaLinux's installer as [`host install`](#host-install) does. It needs the same tools on the server, and no passphrase.
-- It erases the LUKS keys first. Then each drive, all at the same time, is discarded, and read back in full. Where that doesn't leave it empty, it is overwritten from start to end.
-- A disk or a size that the preview didn't show is refused in the installer too: another disk ends the wipe with nothing erased, and a drive of another size is not erased, and named as a failure. Its LUKS key is gone by then.
-- Overwriting a large hard disk takes hours, and so can reading a large drive back. The run prints how far each drive is every ten minutes, and gives up only when no drive moved for 30 minutes (`-- -e install_wipe_wait=<seconds>`).
+- Each drive is overwritten with zeros from start to end, all at the same time. That takes hours on a large hard disk. The run prints how far each drive is every ten minutes, and gives up only when no drive moved for 30 minutes (`-- -e install_wipe_wait=<seconds>`).
+- A drive that can't be erased doesn't stop the others, and neither does a drive of the host file that is missing, such as a dead one. The command then names it and fails, and the server stays on, in the installer.
 - The command knows only that the server no longer answers. Check at the provider that it is off.
 - If the command is interrupted after the jump, the wipe goes on, and the server stays on when it ends.
-- A drive that can't be erased doesn't stop the others. The command then names it and fails, and the server stays on, in the installer.
 
-**What it can't promise:** an SSD can keep old copies of data in cells no command reaches. For encrypted data that is no loss, as its key is gone. The preview names what was never encrypted.
+**What it can't promise:** an SSD can keep old copies of data in cells no command reaches. Data that was encrypted stays unreadable there without its passphrase. The preview names what was never encrypted.

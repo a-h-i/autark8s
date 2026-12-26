@@ -21,7 +21,7 @@ systemctl restart anaconda-sshd.service
 
 import time
 
-main({{ install_verdict.targets | items2dict(key_name='id', value_name='bytes') | to_json }})
+main()
 while True:
     time.sleep(3600)
 %end

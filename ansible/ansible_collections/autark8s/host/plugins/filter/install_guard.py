@@ -116,12 +116,15 @@ def _links(text):
 class Observation:
     """The raw outputs, read with every failure, blank and missing key recorded as an error naming its command."""
 
-    def __init__(self, observed, declared, errors):
+    def __init__(self, observed, declared, errors, optional=()):
         self.cmds = (observed or {}).get("commands") or {}
+        self.optional = optional
         self.declared = declared
         self.errors = errors
 
     def _fail(self, key, why):
+        if key in self.optional:
+            return
         err = (
             ((self.cmds.get(key) or {}).get("stderr") or "").strip().splitlines()
             if isinstance(self.cmds.get(key), dict)
@@ -179,6 +182,8 @@ class Guard:
 
     # What the run is called in the notes and warnings.
     run_name = "install"
+    # The observations a run can do without.
+    optional = ()
 
     def __init__(self, observed, declared):
         self.d = declared or {}
@@ -191,7 +196,7 @@ class Guard:
         self.erases = []
         self.packages = []
         self.package_manager = None
-        o = Observation(observed, self.d, self.errors)
+        o = Observation(observed, self.d, self.errors, self.optional)
         self.uplink = None
         self.root = o.text("root")
         self.tools = o.text("tools")
@@ -299,7 +304,8 @@ class Guard:
             )
         return [t for t in missing if t not in tools]
 
-    def g3(self):
+    def _drive_problems(self):
+        """Returns how the server's disks differ from the host file's."""
         p = []
         drives = self.d.get("hardware_drives") or []
         if not drives:
@@ -319,6 +325,10 @@ class Guard:
             for disk in self.disks:
                 if disk not in seen:
                     p.append(f"the disk {disk} isn't in the host file's hardware.drives")
+        return p
+
+    def g3(self):
+        p = self._drive_problems()
         mac = (self.d.get("uplink_mac") or "").lower()
         if not mac:
             p.append("the host file has no hardware.uplink.mac")

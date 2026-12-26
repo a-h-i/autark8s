@@ -1825,9 +1825,9 @@ Erase every drive of hosts and power them off, without asking
 
 Erases every drive of each host, from whatever Linux it runs, its installed system or a provider's rescue system, and tells it to power off. Nothing is installed. **Nothing on the drives can be recovered.**
 
-**It never asks,** unlike the other host commands. Without `--apply` it changes nothing: it lists, per host, the drives it would erase, what they hold and the VMs that run there. With `--apply` it erases them at once, running VMs included.
+**It never asks,** unlike the other host commands. Without `--apply` it changes nothing: it lists, per host, every drive of the server, what it holds and the VMs that run there. With `--apply` it erases them at once, running VMs included.
 
-It refuses a server whose SSH key or hardware isn't the host's. Each drive is discarded and read back in full, or overwritten from start to end where a discard doesn't empty it, which takes hours on a large hard disk. A host with a drive that could not be erased stays on, and the command fails and names the drive.
+Every drive the server has is overwritten from start to end, those its host file doesn't name too, which takes hours on a large hard disk. It refuses a server whose SSH key isn't the host's. A host with a drive that could not be erased, or that is missing, stays on, and the command fails and names the drive.
 
 Each host is named by its file in `topology/hosts/`. Arguments after `--` go to `ansible-playbook` as they are.
 

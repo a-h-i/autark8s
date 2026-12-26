@@ -8,14 +8,12 @@
 # Runs `autark8s host wipe` against a throwaway VM that the install and the host
 # playbook set up (tests/host-vm/fixture/variants/wipe.yaml): a mirrored, encrypted
 # system, two encrypted volume groups and one that isn't, and a running VM.
-# One drive refuses a discard, and one takes it and keeps its data.
+# The host file doesn't name the drive of the unencrypted one when the wipe runs.
 #   - Known text is written where no encryption hides it, and every disk image, read
 #     from outside, must fail the check that a wiped one passes.
 #   - The preview must name every drive and the VM, and the host must run on.
-#   - The key of each of the three LUKS volumes must be said to be erased.
 #   - After --apply QEMU must have ended by the power off, and every image must
-#     hold nothing but zeros. The two drives must be said to be overwritten, and
-#     the image of the one that refuses must be written from start to end.
+#     hold nothing but zeros, written from start to end.
 # A failed run keeps its logs in .cache/host-vm/wipe/wipe.<id>/ (or under
 # $HOST_VM_CACHE). Needs what tests/host-vm/install needs; no root.
 set -euo pipefail
@@ -82,13 +80,9 @@ host_state() {
 vm_variant wipe
 install_tree_info
 install_setup
-# NVMe drives of QEMU take a discard; discard=ignore makes this one keep its data all the same.
-for n in "${!vm_drives[@]}"; do
-  [[ ${vm_drives[n]} != file=*/data0.qcow2,* ]] || vm_drives[n]=${vm_drives[n]/discard=unmap/discard=ignore}
-done
 qemu-img create -q -f qcow2 "$state/plain.qcow2" 2G
 vm_drives+=(-drive "file=$state/plain.qcow2,if=none,id=plain,format=qcow2"
-  -device "virtio-blk-pci,drive=plain,serial=VMPLAIN001,discard=off,write-zeroes=off")
+  -device "virtio-blk-pci,drive=plain,serial=VMPLAIN001")
 install_packages
 install_host alma
 vm_say "setting the host up with autark8s host configure"
@@ -118,6 +112,8 @@ for image in system1 system2 plain; do
   vm_say "before the wipe, read from outside, $image holds the known text $count times"
 done
 
+mise -C "$HOST_VM_TOOLS" exec -- yq -i 'del(.storage.volume_groups.plain) | del(.hardware.drives[] | select(.id == "virtio-VMPLAIN001"))' \
+  "$state/tree-head/topology/hosts/$HOST_VM_NAME.yaml"
 vm_say "the preview, on the running host"
 before=$(host_state)
 install_wipe "$state/preview.log" || {
@@ -130,6 +126,7 @@ for id in "${ids[@]}"; do
   said "$state/preview.log" "\"id\": \"$id\""
 done
 said "$state/preview.log" "volume group plain"
+said "$state/preview.log" "isn't in the host file: it is erased too"
 said "$state/preview.log" "1 VM runs on the server (qemu-kvm): the wipe ends it"
 said "$state/preview.log" "not encrypted: "
 said "$state/preview.log" "run autark8s host wipe $HOST_VM_NAME --apply"
@@ -143,14 +140,9 @@ install_wipe "$state/wipe.log" --apply || {
 }
 vm_say "the wipe: done in $((SECONDS - started)) seconds"
 said "$state/wipe.log" "Every drive of $HOST_VM_NAME was erased. The server was told to power off and no longer answers."
-keys=$(sed -n 's/.*whose key was erased first: \(.*\)\..*/\1/p' "$state/wipe.log" | tr , '\n' | wc -l)
-[[ $keys == 3 ]] || vm_die "the keys of $keys LUKS volumes were erased, not the system's, vms' and data's ($state/wipe.log)"
-vm_say "the keys of the three LUKS volumes were erased first"
-for id in "${ids[0]}" "${ids[1]}" "${ids[3]}"; do
-  said "$state/wipe.log" "$id: discarded, and read back in full"
-done
-for id in "${ids[2]}" "${ids[4]}"; do
-  said "$state/wipe.log" "$id: overwritten from start to end"
+overwritten=$(grep -F "Overwritten from start to end: " "$state/wipe.log")
+for id in "${ids[@]}"; do
+  [[ $overwritten == *"$id"* ]] || vm_die "$id is not said to be overwritten ($state/wipe.log)"
 done
 for ((n = 0; n < 60; n++)); do
   kill -0 "$qemu" 2>/dev/null || break
@@ -162,8 +154,10 @@ for image in "${images[@]}"; do
   holds_nothing "$image" || vm_die "$image still holds data after the wipe"
   vm_say "after the wipe, read from outside, $image holds nothing but zeros, and the known text $(marks "$image") times"
 done
-unwritten=$(qemu-img map --output=json "$state/plain.qcow2" | python3 -I -c 'import json, sys; print(sum(e["length"] for e in json.load(sys.stdin) if not e["present"]))')
-[[ $unwritten == 0 ]] || vm_die "$unwritten bytes of the drive that refuses a discard were never written"
-vm_say "the drive that refuses a discard was written from start to end"
+for image in "${images[@]}"; do
+  unwritten=$(qemu-img map --output=json "$state/$image.qcow2" | python3 -I -c 'import json, sys; print(sum(e["length"] for e in json.load(sys.stdin) if not e["present"]))')
+  [[ $unwritten == 0 ]] || vm_die "$unwritten bytes of $image were never written"
+done
+vm_say "every drive was written from start to end"
 passed=true
 vm_say "passed"

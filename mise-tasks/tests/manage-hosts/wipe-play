@@ -66,12 +66,11 @@ not_wiped() {
   [ ! -s "$log/ssh-unexpected" ] || {
     cat "$log/ssh-unexpected"; return 1
   }
-  drives=$(jq -c '.drives | map_values(.size)' "$gfx/host-1-installed.json" | sed 's/:/: /g; s/,/, /g')
-  grep -qxF "main($drives)" "$STUB_SERVER/ks.cfg"
+  grep -qxF "main()" "$STUB_SERVER/ks.cfg"
   [ -e "$STUB_SERVER/off" ]
   [ ! -e "$STUB_SERVER/released" ]
-  [[ "$output" == *"host-1: $first discarded; $second discarded"* ]]
-  [[ "$output" == *"Every drive of host-1 was erased. The server was told to power off and no longer answers. Check at the provider that it is off."*"whose key was erased first: /dev/md127."* ]]
+  [[ "$output" == *"$first overwritten"* ]]
+  [[ "$output" == *"Every drive of host-1 was erased. The server was told to power off and no longer answers. Check at the provider that it is off."*"Overwritten from start to end: "*"$first"* ]]
   [ "$(snapshot)" = "$before" ]
   [ "$(cd "$fx" && find topology ansible/inventory autark8s.yaml -type f -exec sha256sum {} +)" = "$project" ]
   if ls "$TMPDIR"/*.known_hosts* >/dev/null 2>&1; then
@@ -91,14 +90,29 @@ not_wiped() {
   [[ "$output" != *"$sentinel"* ]]
 }
 
-@test "a server with another drive than the host file's is refused, in the preview and for real" {
-  scenario host-1-rescue ".drives.\"nvme-ANOTHER\" = .drives.\"$second\" | del(.drives.\"$second\")"
-  for args in --check ""; do
-    # shellcheck disable=SC2086 # an empty word is no argument
-    wipe $args
-    not_wiped
-    [[ "$output" == *"G3 hardware: the drive $second isn't on the server"*"Nothing was erased."* ]]
-  done
+@test "a disk the host file doesn't name is in the preview, and is erased" {
+  yq -i "del(.hardware.drives[] | select(.id == \"$second\"))" "$fx/topology/hosts/host-1.yaml"
+  scenario host-1-rescue
+  wipe --check
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"\"id\": \"$second\""*"isn't in the host file: it is erased too"* ]]
+  nothing_destructive
+  wipe
+  [ "$status" -eq 0 ]
+  [ -e "$STUB_SERVER/off" ]
+  [[ "$output" == *"Overwritten from start to end: "*"$second"* ]]
+}
+
+@test "a drive of the host file that is missing is named, the others are erased, and the run fails" {
+  scenario host-1-rescue "del(.drives.\"$second\") | .extra_by_id = []"
+  wipe --check
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"the drive $second isn't on the server: the others are erased, and the wipe then fails"* ]]
+  wipe
+  [ "$status" -ne 0 ]
+  [ -e "$STUB_SERVER/jumped" ]
+  [ ! -e "$STUB_SERVER/off" ]
+  [[ "$output" == *"$second was not erased: the host file names it, and the installer did not see it"*"Erased: $first."* ]]
 }
 
 @test "a server that answers with another SSH key is refused, in the preview and for real" {

@@ -1,4 +1,4 @@
-# The machine of tests/host-vm/wipe (tests/host-vm/vm.sh): the uefi-mirror variant with one more drive, which refuses a discard as a hard disk does and holds an unencrypted volume group.
+# The machine of tests/host-vm/wipe (tests/host-vm/vm.sh): the uefi-mirror variant with one more drive, which holds an unencrypted volume group.
 name: vm-1
 region: fsn1.hetzner
 address: 10.0.2.15

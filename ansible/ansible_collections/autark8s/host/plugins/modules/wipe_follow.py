@@ -21,7 +21,7 @@ options:
     elements: str
     required: true
   drives:
-    description: The by-id name of every drive that must be erased.
+    description: The by-id name of every drive the host file names; one the installer did not see is a problem.
     type: list
     elements: str
     required: true
@@ -41,7 +41,7 @@ EXAMPLES = r"""
 - name: Follow the wipe
   autark8s.host.wipe_follow:
     ssh: "{{ install_ssh }}"
-    drives: "{{ install_verdict.targets | map(attribute='id') | list }}"
+    drives: "{{ hardware_drives }}"
     wait: 1800
     poll: 5
   delegate_to: localhost
@@ -50,11 +50,7 @@ EXAMPLES = r"""
 
 RETURN = r"""
 erased:
-  description: How each erased drive was erased, C(discarded) or C(overwritten).
-  type: dict
-  returned: always
-luks:
-  description: The LUKS volumes whose key was erased, by the name the installer gave them.
+  description: The disks that were overwritten from start to end.
   type: list
   elements: str
   returned: always

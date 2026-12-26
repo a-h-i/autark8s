@@ -103,7 +103,6 @@ def test_every_drive_is_a_target_with_what_it_holds():
             "id": A,
             "device": DEV_A,
             "gib": 512,
-            "bytes": 512 * GIB,
             "holds": [
                 "gpt",
                 "ext4 on /dev/nvme0n1p2",
@@ -117,7 +116,6 @@ def test_every_drive_is_a_target_with_what_it_holds():
             "id": B,
             "device": DEV_B,
             "gib": 512,
-            "bytes": 512 * GIB,
             "holds": [
                 "gpt",
                 "LVM2_member on /dev/sda1",
@@ -127,6 +125,28 @@ def test_every_drive_is_a_target_with_what_it_holds():
             ],
         },
     ]
+
+
+def test_a_disk_the_host_file_does_not_name_is_a_target_and_said():
+    links = f"wwn-2 {DEV_B}\n{A} {DEV_A}\n{B} {DEV_B}\n{B}-part1 {DEV_B}1\n"
+    verdict = wipe_guard(observed(**{"by-id": links}), declared(hardware_drives=[A]))
+    assert verdict["ok"], verdict["errors"]
+    assert [t["id"] for t in verdict["targets"]] == [A, B]
+    assert f"the disk {DEV_B} isn't in the host file: it is erased too" in verdict["notes"]
+
+
+def test_a_host_with_a_dead_system_drive_can_be_wiped():
+    dead = {"rc": 1, "stdout": "", "stderr": "wipefs: error: /dev/disk/by-id/nvme-A: probing initialization failed"}
+    alive = {
+        "lsblk": {"blockdevices": [DISK_B]},
+        "by-id": f"{B} {DEV_B}\n",
+        "wipefs": dead,
+        "pvs": {"rc": 5, "stdout": ""},
+    }
+    verdict = wipe_guard(observed(**alive), declared())
+    assert verdict["ok"], verdict["errors"]
+    assert [t["id"] for t in verdict["targets"]] == [B]
+    assert f"the drive {A} isn't on the server: the others are erased, and the wipe then fails" in verdict["notes"]
 
 
 def test_only_what_no_luks_volume_holds_is_named_as_unencrypted():
@@ -158,8 +178,6 @@ def test_running_vms_are_named_and_refuse_nothing():
 @pytest.mark.parametrize(
     ("changes", "host", "said"),
     [
-        ({"by-id": f"{A} {DEV_A}\n"}, {}, f"the drive {B} isn't on the server"),
-        ({}, {"hardware_drives": [A]}, f"the disk {DEV_B} isn't in the host file's hardware.drives"),
         ({}, {"uplink_mac": "aa:bb:cc:dd:ee:99"}, "no physical NIC has the permanent MAC aa:bb:cc:dd:ee:99"),
         ({}, {"ansible_host": "198.51.100.99"}, "doesn't hold the host's address 198.51.100.99"),
         ({"kexec": "kexec_load_disabled 1\nchecked"}, {}, "the kernel has kexec switched off"),
@@ -171,7 +189,7 @@ def test_a_server_that_is_not_the_hosts_or_cannot_jump_is_refused(changes, host,
     assert any(said in e for e in verdict["errors"]), verdict["errors"]
 
 
-COMMANDS = [c["key"] for c in install_commands(declared())]
+COMMANDS = [c["key"] for c in install_commands(declared()) if c["key"] not in ("wipefs", "pvs")]
 # Any text is an answer to these, and a server with no VM prints no process.
 FREE_TEXT = ("root", "by-id", "nics", "resolv", "processes")
 UNREADABLE = (
