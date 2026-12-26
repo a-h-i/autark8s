@@ -23,7 +23,7 @@ import (
 	"github.com/a-h-i/autark8s/cli/autark8s/cmd/interact"
 )
 
-// The acceptance tests of scenarios 2, 4, 5 and 13 of
+// The acceptance tests of scenarios 2, 4, 5 and 13, and of what `cluster add` writes in scenario 1, of
 // design/plans/observability-from-the-project/iterations/1-alloy-follows-the-ingest-scenarios.md.
 // Whoever builds the iteration does not change this file.
 
@@ -45,8 +45,8 @@ var (
 // ingestProject is a project's folder, and the CLI built from this source, which `autark8s check` runs in turn.
 type ingestProject struct{ root, cli string }
 
-// newIngestProject makes a project with no ingest and the clusters, ready for `autark8s check`. A cluster of withCredential has
-// its writer's credential file.
+// newIngestProject makes a project with no ingest and the clusters, ready for `autark8s check`. Each cluster lists the signals
+// metrics, logs and audit. A cluster of withCredential has its writer's credential file.
 func newIngestProject(t *testing.T, clusters []string, withCredential ...string) ingestProject {
 	t.Helper()
 	needTools(t)
@@ -90,6 +90,9 @@ func newIngestProject(t *testing.T, clusters []string, withCredential ...string)
 	for _, cluster := range clusters {
 		p.must(t, ingestClusterArgs(cluster)...)
 		p.fill(t, "tofu/clusters/"+cluster+"/backend.sops.yaml", `["access_key_id"]`, `["secret_access_key"]`)
+		p.edit(t, topology(cluster), func(c map[string]any) {
+			c["telemetry"] = map[string]any{"signals": []any{"metrics", "logs", "audit"}}
+		})
 	}
 	for _, cluster := range withCredential {
 		p.must(t, "secret", "new", "--k8s-secret", "alloy/alloy-ingest", p.credential(cluster), "username", "password")
@@ -107,6 +110,15 @@ func (p ingestProject) path(rel string) string { return filepath.Join(p.root, re
 // credential is where the cluster's writer has its credential.
 func (ingestProject) credential(cluster string) string {
 	return "kubernetes/" + cluster + "/controllers/" + credentialFile
+}
+
+// topology is the cluster's topology file, which lists its signals.
+func topology(cluster string) string { return "topology/clusters/" + cluster + ".yaml" }
+
+// statesNoSignals takes the signals out of the cluster's topology file, by hand.
+func (p ingestProject) statesNoSignals(t *testing.T, cluster string) {
+	t.Helper()
+	p.edit(t, topology(cluster), func(c map[string]any) { delete(c, "telemetry") })
 }
 
 // own is the kustomization of the cluster's controllers, which its people edit.
@@ -351,9 +363,21 @@ func (p ingestProject) listsAlloy(t *testing.T, cluster string) {
 	})
 }
 
+// Scenario 1, the file: a new cluster lists the signals it sends once the project has an ingest.
+func TestObservabilityAcceptanceANewClusterListsItsSignals(t *testing.T) {
+	p := newIngestProject(t, nil)
+	p.must(t, ingestClusterArgs("demo")...)
+	got := readYAML(t, p.path(topology("demo")))["telemetry"]
+	if want := map[string]any{"signals": []any{"metrics", "logs", "audit"}}; !reflect.DeepEqual(got, want) {
+		t.Errorf("the topology file of a new cluster states the telemetry %v, want %v", got, want)
+	}
+}
+
 // Scenario 2: I state the project's ingest.
 func TestObservabilityAcceptanceStateTheIngest(t *testing.T) {
-	project := newIngestProject(t, []string{"mon", "ci"}, "ci")
+	project := newIngestProject(t, []string{"mon", "ci", "quiet"}, "ci", "quiet")
+	project.statesNoSignals(t, "quiet")
+	const quietStatesNone = `(?i)\bquiet\b.*\bsignals?\b|\bsignals?\b.*\bquiet\b`
 	hostsToConfigure := `(?i)configure.*\bhosts?\b|\bhosts?\b.*configure`
 	missingCredential := regexp.QuoteMeta(project.credential("mon"))
 	for name, c := range map[string]struct {
@@ -391,12 +415,14 @@ func TestObservabilityAcceptanceStateTheIngest(t *testing.T) {
 			if err != nil {
 				t.Fatalf("yes: %s", out)
 			}
-			names(t, out, c.left...)
+			names(t, out, append(c.left, quietStatesNone)...)
 			p.states(t, c.ingest)
 			p.sendsTo(t, c.url)
 			p.runs(t, "mon", c.mon)
 			p.runs(t, "ci", remoteAlloy)
+			p.runs(t, "quiet", noAlloy)
 			p.passesCheck(t)
+			names(t, p.must(t, "cluster", "sync", "quiet", "--files-only"), quietStatesNone)
 		})
 	}
 }
@@ -460,7 +486,14 @@ func TestObservabilityAcceptanceDroppingBreaksNothing(t *testing.T) {
 		"an addition, and a sync after the cluster sends no signal": {
 			func(t *testing.T, p ingestProject) {
 				p.hasOwnFilter(t, "ci")
-				p.edit(t, "topology/clusters/ci.yaml", func(c map[string]any) { c["telemetry"] = map[string]any{"signals": []any{}} })
+				p.edit(t, topology("ci"), func(c map[string]any) { c["telemetry"] = map[string]any{"signals": []any{}} })
+			},
+			[]string{"cluster", "sync", "ci", "--files-only"}, []string{`\bci\b`, ownFilter},
+		},
+		"an addition, and a sync after the cluster's signals are taken out": {
+			func(t *testing.T, p ingestProject) {
+				p.hasOwnFilter(t, "ci")
+				p.statesNoSignals(t, "ci")
 			},
 			[]string{"cluster", "sync", "ci", "--files-only"}, []string{`\bci\b`, ownFilter},
 		},
@@ -487,6 +520,7 @@ func TestObservabilityAcceptanceDroppingBreaksNothing(t *testing.T) {
 func TestObservabilityAcceptanceAProjectThatHasNotMoved(t *testing.T) {
 	project := newIngestProject(t, []string{"ci"}, "ci")
 	project.listsNoAlloy(t, "ci")
+	project.statesNoSignals(t, "ci")
 	const today = "https://observability." + ingestZone
 	baseURL := func(t *testing.T, p ingestProject) {
 		t.Helper()
