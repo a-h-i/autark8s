@@ -15,7 +15,7 @@ If one has, the old VM can bring the old cluster back beside the new one, and wr
 
 **Ask everyone who can run a recovery,** and have them begin none until you are done. If one has begun, or you can't be sure, stop, whatever the cluster says below: don't start `<vm>`, and ask for help.
 
-Then use the shell from [a control plane has failed](control-plane-failed.md#1-does-etcd-name-a-leader) and ask each control plane that runs. If none does, go to step 2.
+Open the shell from [a control plane has failed](control-plane-failed.md#1-does-etcd-name-a-leader): this step and step 4 use it. Then ask each control plane that runs. If none does, go to step 2.
 
 ```sh
 talosctl -n <ip> service etcd
@@ -38,9 +38,9 @@ talosctl -n <ip> etcd members
 The first line here that fits any of them is yours:
 
 1. **`PHASE` is `joining`, or on Talos 1.14 `STATE` is `Preparing`:** its etcd has no data, so a recovery may have begun. Don't start `<vm>`, and ask for help.
-2. **Different nonzero IDs under `LEADER`:** two clusters may run at once. Don't start `<vm>`, and go to [an old VM came back](#an-old-vm-came-back).
+2. **Different nonzero IDs under `LEADER`, still there after a minute:** two clusters may run at once. Don't start `<vm>`, and go to [an old VM came back](#an-old-vm-came-back).
 3. **A nonzero ID under `LEADER`, and `<vm>` is not among the members:** the cluster went on without it. Don't start `<vm>`, and ask for help.
-4. **A timeout or another error from a running control plane** (other than `etcdserver: no leader`, or `get etcdmembershipstatus` on Talos 1.14)**:** it can't show that `<vm>` is still a member. Don't start `<vm>`, and ask for help.
+4. **A timeout or another error from a running control plane (other than `etcdserver: no leader`, or `get etcdmembershipstatus` on Talos 1.14), still there after a minute:** it can't show that `<vm>` is still a member. Don't start `<vm>`, and ask for help.
 5. **The same nonzero ID under `LEADER`, and `<vm>` is among the members:** go on.
 6. **`etcdserver: no leader`, or all zeros under `LEADER`:** the cluster can't tell you. Go on.
 
