@@ -189,8 +189,8 @@ The forms that work with both:
 
 - no `sed -i`: write to a temp file and copy it back;
 - `paste -sd, -`, with the `-`, and `base64 --decode`, not `-d`;
-- `stat -c %a` exists only in GNU: try it first and fall back to `stat -f %Lp`;
-- `wc -l` pads its count with spaces on macOS: use it in `$((...))`, never in a string;
+- prefer a single-form `ls -l` check for file modes (for example, `[[ $(ls -l "$key") == -rw-------* ]]`); `stat -c %a` exists only in GNU, so use `stat -c %a "$file" 2>/dev/null || stat -f %Lp "$file"` only when the octal mode is required;
+- `wc -l` and `wc -c` pad their counts with spaces on macOS: use them in `$((...))` or with numeric `-eq`, never in a string;
 - `/var` is a symlink to `/private/var` on macOS: a test that compares paths builds its fixture from `$(cd "$BATS_TEST_TMPDIR" && pwd -P)`.
 
 The `macos` job is the only proof on BSD tools: no local command stands in for a Mac. [Its workflow](../../.github/workflows/macos.yaml) runs on every pull request and push to `main` and `release/**`. To run one file of tests on a pushed branch: `gh workflow run macos.yaml --ref <branch> -f tests=mise-tasks/tests/<flow>/<name>`.
