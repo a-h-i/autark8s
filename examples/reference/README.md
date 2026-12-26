@@ -10,6 +10,7 @@ A project holds only what is its own. The platform's parts (the Kubernetes bases
 reference/
 ├── autark8s.yaml                the project's settings
 ├── mise.toml                    the tool pins and the autark8s tools
+├── .mise/autark8s.toml          the platform-managed tool pins written by `autark8s update`
 ├── .sops.yaml                   who can decrypt what
 ├── accounts/                    provider credentials, encrypted
 ├── topology/
