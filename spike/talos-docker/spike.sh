@@ -157,7 +157,7 @@ agents() {
 cilium_as_is() {
   helm_cilium
   t "chart applied with no change"
-  kubectl -n kube-system rollout status daemonset/cilium --timeout=100s || true
+  kubectl -n kube-system rollout status daemonset/cilium --timeout=60s || true
   agents
 }
 
@@ -175,8 +175,7 @@ cilium() {
   agent cilium-dbg status --verbose | grep -E '^(Kube|Cilium|Routing|Masq|Encryption|Host firewall|Attach|IPAM|Controller|Cluster health|Proxy)|Devices|Direct Routing|Socket LB|Mode|XDP|Status:' || true
   agent cilium-dbg encrypt status || true
   echo "eBPF programs: $(agent bpftool prog show | grep -c '^[0-9]*:')  maps: $(agent bpftool map show | grep -c '^[0-9]*:')"
-  agent bpftool net show | head -20
-  agent cat /proc/sys/net/core/bpf_jit_enable /host/proc/sys/kernel/unprivileged_bpf_disabled || true
+  agent bpftool net show | sed -n 1,20p
 }
 
 # agent <command>: in the worker's Cilium agent.
@@ -328,7 +327,7 @@ layer() {
   flux install --components=source-controller,kustomize-controller,helm-controller --export \
     | yq 'select(.kind != "Namespace")' | kubectl apply --server-side -f - >/dev/null
   kubectl -n flux-system wait deployment --all --for=condition=Available --timeout=180s || {
-    kubectl -n flux-system describe pods | tail -40
+    kubectl -n flux-system describe pods | tail -40 || true
     return 1
   }
   t "Flux's controllers run"

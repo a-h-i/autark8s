@@ -16,6 +16,7 @@ jobs:
     env:
       WORK: /dev/shm/tdspike
       MEM: 6g
+      MISE_EXEC_AUTO_INSTALL: "false"
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -39,17 +40,23 @@ jobs:
       - name: Question 2, Cilium with no change
         run: mise x -- spike/talos-docker/spike.sh cilium_as_is
       - name: Question 2, Cilium with the changed values
+        id: cilium
         run: mise x -- spike/talos-docker/spike.sh cilium
       - run: mise x -- spike/talos-docker/spike.sh sysctls after-cilium
       - name: Questions 3 and 4, Services, pods and policy
+        if: ${{ !cancelled() && steps.cilium.outcome == 'success' }}
         run: mise x -- spike/talos-docker/spike.sh network
       - name: Question 5, Talos's firewall with Cilium
+        if: ${{ !cancelled() && steps.cilium.outcome == 'success' }}
         run: mise x -- spike/talos-docker/spike.sh firewall
       - name: Question 6, the controllers layer
+        if: ${{ !cancelled() && steps.cilium.outcome == 'success' }}
         run: mise x -- spike/talos-docker/spike.sh layer
       - name: Question 8, cost
+        if: ${{ !cancelled() && steps.cilium.outcome == 'success' }}
         run: mise x -- spike/talos-docker/spike.sh cost
       - name: Question 7, Alloy
+        if: ${{ !cancelled() && steps.cilium.outcome == 'success' }}
         run: mise x -- spike/talos-docker/spike.sh alloy
       - name: What went wrong
         if: failure()
