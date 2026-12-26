@@ -68,10 +68,10 @@ load ../../../tests/scripts/e2e_run
   source "$repo/tests/e2e/move.sh"
   E2E_WORK=$BATS_TEST_TMPDIR M_CLUSTER=small M_OLD=small-cp-1 M_OLD_HOST=small-host
   e2e_runbook() { cat "$BATS_TEST_TMPDIR/sync"; }
-  # plan <host> <VM> <running>: a sync's plan, coloured as OpenTofu's, that changes this VM and then the worker's.
+  # plan <host> <VM> <running>: a sync's plan, coloured as OpenTofu's, that changes this VM and then starts the worker's.
   plan() {
     printf '\033[1m  # module.host["%s"].module.vm["%s"].libvirt_domain.this\033[0m will be updated in-place\n      \033[33m~\033[0m running = %s\n' \
-      "$1" "$2" "$3" small-host-2 small-worker-1 "true -> false" >"$BATS_TEST_TMPDIR/sync"
+      "$1" "$2" "$3" small-host-2 small-worker-1 "false -> true" >"$BATS_TEST_TMPDIR/sync"
   }
   plan small-host small-cp-1 "false -> true"
   run e2e_move_hazard
