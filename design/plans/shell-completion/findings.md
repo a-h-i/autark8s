@@ -40,6 +40,19 @@ From a separate spike on 2026-12-26, on Linux x86_64, with real Tab presses in b
 - **From mise's registry, not tried:** with `experimental` it also completes `uv`, `talosctl`, `sops`, `yq`, `gitleaks`, `cosign`, `flux2`, `kubectl`, `helm` and `kustomize`.
 - **bash needs bash-completion,** whichever way the script is delivered. Without it Cobra's script fails on Tab.
 
+## The planned file, in containers
+
+Run on 2026-12-26 in Debian 13 containers, with the CLI built from `main` at `e58d0476` as the project's `autark8s`, and the file of [the design](design.md#delivery-through-mise) added by hand.
+
+- **In a project that `autark8s init --checkout` made,** at mise 2026.12.18, a real Tab after `autark8s cluster sync` offered the project's clusters in bash, zsh and fish. A container took under a minute.
+- **zsh without `compinit`** completes too.
+- **bash without bash-completion** prints `_get_comp_words_by_ref: command not found`, then offers file names.
+- **fish with `mise activate --shims`** offers file names only.
+- **`mise.toml` wins over the file.** `experimental = false` there, or `autark8s = false` under its `[completions]`, turns the completion off.
+- **An older mise under the new `min_version`:** 2026.12.5 and 2026.12.9 refuse `mise ls`, `lock`, `env` and `exec` in the project with `mise version 2026.12.18 is required, but you are using ...`. In an activated shell the prompt shows it too, with "Run `mise self-update`". So `mise exec ... -- autark8s update --continue` and `--abort` are refused until mise is newer.
+- **What `experimental` gates,** read in mise's source at 2026.12.18: most features need their own setting, table or command as well. By itself it turns on the registry's completions, lets registry names resolve to experimental backends (`src/registry.rs`), and on Windows changes the install layout (`settings.toml`, `install_layout`).
+- **`mise lock` writes the same `mise.lock`** for the tools of `examples/reference` with the file and without it, and no second lock file. Only the digest of ansible-core's `uv.lock` differed, which holds the time of the run.
+
 ## Not checked
 
 - **macOS.**
