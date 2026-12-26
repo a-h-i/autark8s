@@ -1,4 +1,4 @@
-Status: draft
+Status: approved 2026-12-26
 
 # A cluster's Alloy follows the stated ingest
 
@@ -170,6 +170,8 @@ Iteration 1 of [the plan](../design.md#1-a-clusters-alloy-follows-the-stated-ing
 - **The words of each message:** the builder's. A scenario fixes what a message must name.
 
 ## Left open by the design
+
+The maintainer approved each recommendation below with the scenarios, and [the design](../design.md) now has them.
 
 - **O1. Who lists the credential in what Flux applies** (2, 4, 8). Today `component add` for the remote writer does, and it now refuses. `generated/` can't: tried, kustomize refuses a file outside the folder it builds. Left listed on a cluster without Alloy, the Secret has no namespace: tried, the build has the Secret in `alloy` and no such Namespace, and no check that reads manifests fails. That Flux then fails is expected, not tried.
   - **Recommended:** `cluster sync` writes the entry in the cluster's own kustomization while it derives the remote writer, and takes it out otherwise, as it does for the DNS bridge's secrets. The file stays.
