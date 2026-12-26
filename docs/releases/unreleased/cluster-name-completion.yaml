@@ -1,7 +1,7 @@
 component: Added
 kind: cli
 body: |-
-  In a project, Tab offers the cluster names in `topology/clusters/`, for the project `--project` names when it is on the line. It does so after these `cluster` commands: `bootstrap`, `kubeconfig`, `patch add`, `prove public-reply`, `runtime-folder`, `sync`, `talosconfig` and `tofu`.
+  In a project, Tab offers the cluster names in `topology/clusters/`, for the project `--project` names when it is on the line. It does so after these `cluster` commands: `bootstrap`, `kubeconfig`, `patch add`, `prove public-reply`, `runtime-folder`, `sync`, `talosconfig`, `tofu` and `upgrade`.
 custom:
   Title: |-
     Tab offers your project's cluster names.
