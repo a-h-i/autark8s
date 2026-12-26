@@ -38,6 +38,9 @@ func (ClusterIssuers) Apply(env Env) ([]string, error) {
 	if err != nil {
 		return nil, err
 	}
+	if len(certs.Issuers) == 0 {
+		return nil, nil
+	}
 	var changed []string
 	for _, e := range entries {
 		files, err := migrateClusterIssuers(env.Root, e.Cluster, certs)
@@ -63,32 +66,25 @@ func migrateClusterIssuers(root, cluster string, certs project.Certificates) ([]
 	if !strings.HasPrefix(string(raw), clusterSyncHeader) {
 		return nil, fmt.Errorf("%s is not as autark8s wrote it: restore it or run `autark8s cluster sync %s --files-only`", patchRel, cluster)
 	}
-	hasSolvers := len(certs.Issuers) > 0
-	var solvers []entail.DNS01Solver
-	if hasSolvers {
-		solvers, err = parseLegacySolvers(raw, patchRel, cluster)
-		if err != nil {
-			return nil, err
-		}
-	}
-
-	kustomizationRel := path.Join(genDir, "kustomization.yaml")
-	kustomizationBytes, err := entail.RenderConfigsKustomization(hasSolvers)
+	solvers, err := parseLegacySolvers(raw, patchRel, cluster)
 	if err != nil {
 		return nil, err
 	}
-	var changed []string
-	if hasSolvers {
-		issuersRel := path.Join(genDir, "clusterissuers.yaml")
-		issuersBytes, err := entail.RenderClusterIssuers(certs, solvers)
-		if err != nil {
-			return nil, err
-		}
-		if err := os.WriteFile(filepath.Join(root, issuersRel), issuersBytes, 0o644); err != nil {
-			return nil, err
-		}
-		changed = append(changed, issuersRel)
+
+	issuersRel := path.Join(genDir, "clusterissuers.yaml")
+	issuersBytes, err := entail.RenderClusterIssuers(certs, solvers)
+	if err != nil {
+		return nil, err
 	}
+	kustomizationRel := path.Join(genDir, "kustomization.yaml")
+	kustomizationBytes, err := entail.RenderConfigsKustomization(true)
+	if err != nil {
+		return nil, err
+	}
+	if err := os.WriteFile(filepath.Join(root, issuersRel), issuersBytes, 0o644); err != nil {
+		return nil, err
+	}
+	changed := []string{issuersRel}
 	if err := os.WriteFile(filepath.Join(root, kustomizationRel), kustomizationBytes, 0o644); err != nil {
 		return changed, err
 	}

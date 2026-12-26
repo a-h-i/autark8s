@@ -559,8 +559,9 @@ func refuseMissingWriters(root, own string) error {
 // listEntry is an entry of one of a kustomization's lists.
 type listEntry struct{ list, entry string }
 
-// platformDNS are the platform's parts the generated kustomizations list once a cluster writes DNS through the bridge,
-// which its own kustomizations must not list too; a prefix stands for each provider's Component.
+// platformExternalDNS, platformBridge, and platformIssuer are the platform parts that generated kustomizations
+// bring once a cluster writes DNS (and, for the bridge and issuer, declares ACME issuers); a prefix stands for each
+// provider's Component.
 var (
 	platformExternalDNS = []listEntry{
 		{"resources", "../../autark8s/controllers/external-dns"},
@@ -575,23 +576,20 @@ var (
 	}
 )
 
+type ownedList struct {
+	file  string
+	parts []listEntry
+}
+
 // refuseOwnDNS refuses what the cluster's own kustomizations list that the generated ones bring.
 func (p *Plan) refuseOwnDNS(controllers, configs string, hasSolvers bool) error {
-	ownLists := []struct {
-		file  string
-		parts []listEntry
-	}{{controllers, platformExternalDNS}}
+	controllersParts := slices.Clone(platformExternalDNS)
 	if hasSolvers {
-		ownLists = append(ownLists,
-			struct {
-				file  string
-				parts []listEntry
-			}{controllers, platformBridge},
-			struct {
-				file  string
-				parts []listEntry
-			}{configs, platformIssuer},
-		)
+		controllersParts = append(controllersParts, platformBridge...)
+	}
+	ownLists := []ownedList{{controllers, controllersParts}}
+	if hasSolvers {
+		ownLists = append(ownLists, ownedList{configs, platformIssuer})
 	}
 	for _, own := range ownLists {
 		for _, part := range own.parts {

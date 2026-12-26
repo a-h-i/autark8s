@@ -9,7 +9,7 @@ The [outline](outline.md) says what is wanted, [findings](findings.md) what the 
 - One fact says where the project's telemetry goes, and a project that does not state it sends nothing.
 - Each cluster states which signals it sends, and Alloy, those signals and the writer follow in files a command writes. A person can no longer write a cluster whose Alloy has nowhere to send.
 - Stating, changing and dropping the ingest are one command each, and so is changing a cluster's signals. A hand edit does the same.
-- A project on v0.2 moves over with `autark8s update`, and its clusters apply the same manifests. One that has not moved is stopped and pointed to the update, as [certificate issuers](../certificate-issuers/design.md) has it.
+- A project on v0.2 moves over with `autark8s update`, and its clusters apply the same manifests. One that has not moved is stopped and pointed to the update, as [certificate issuers](../../dns.md#5-what-the-cluster-runs) has it.
 
 ## Architecture
 

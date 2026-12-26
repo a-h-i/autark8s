@@ -88,47 +88,52 @@ func TestClusterIssuersMigratesLegacyPatchToExactEntailOutput(t *testing.T) {
 	}
 }
 
-func TestClusterIssuersHandlesNoPatchAndNoIssuers(t *testing.T) {
+func TestClusterIssuersSkipsWithoutIssuersOrLegacyPatch(t *testing.T) {
 	t.Parallel()
 	root := t.TempDir()
 	write(t, root, "autark8s.yaml", "dns: { infra: { zone: infra.example.com } }\n")
 	writeClusterEntry(t, root, "empty")
 	writeClusterEntry(t, root, "legacy")
 	write(t, root, "kubernetes/legacy/configs/generated/clusterissuer-patch.yaml", legacyPatch)
-	write(t, root, "kubernetes/legacy/configs/generated/kustomization.yaml", "stale\n")
 
 	changed, err := (update.ClusterIssuers{}).Apply(update.Env{Root: root})
 	if err != nil {
 		t.Fatal(err)
 	}
-	wantChanged := []string{
-		"kubernetes/legacy/configs/generated/kustomization.yaml",
-		"kubernetes/legacy/configs/generated/clusterissuer-patch.yaml",
+	if len(changed) != 0 {
+		t.Fatalf("changed = %v, want none when certificates.issuers is absent", changed)
 	}
-	if !slices.Equal(changed, wantChanged) {
-		t.Fatalf("changed = %v, want %v", changed, wantChanged)
-	}
-	wantKust, err := entail.RenderConfigsKustomization(false)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if got := read(t, root, "kubernetes/legacy/configs/generated/kustomization.yaml"); got != string(wantKust) {
-		t.Errorf("kustomization.yaml = %q, want %q", got, wantKust)
+	if _, err := os.Stat(filepath.Join(root, "kubernetes/legacy/configs/generated/clusterissuer-patch.yaml")); err != nil {
+		t.Errorf("legacy patch should be left for cluster sync: %v", err)
 	}
 	if _, err := os.Stat(filepath.Join(root, "kubernetes/empty/configs/generated/kustomization.yaml")); err == nil {
 		t.Error("cluster without legacy patch should not be touched")
 	}
 }
 
-func TestClusterIssuersRefusesModifiedLegacyPatch(t *testing.T) {
+func TestClusterIssuersRefusesModifiedOrUnexpectedLegacyPatch(t *testing.T) {
 	t.Parallel()
-	root := t.TempDir()
-	write(t, root, "autark8s.yaml", "certificates:\n  issuers:\n    letsencrypt-dns01:\n      acme:\n        server: https://acme-v02.api.letsencrypt.org/directory\n        challenge: dns01\n")
-	writeClusterEntry(t, root, "obs")
-	write(t, root, "kubernetes/obs/configs/generated/clusterissuer-patch.yaml", "# hand edited\n[]\n")
+	for name, tc := range map[string]struct{ body, want string }{
+		"modified header": {
+			"# hand edited\n[]\n",
+			"not as autark8s wrote it",
+		},
+		"unexpected patch op": {
+			strings.Replace(legacyPatch, "- op: add", "- op: replace", 1),
+			"unexpected patch (replace /spec/acme/solvers/-)",
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			root := t.TempDir()
+			write(t, root, "autark8s.yaml", "certificates:\n  issuers:\n    letsencrypt-dns01:\n      acme:\n        server: https://acme-v02.api.letsencrypt.org/directory\n        challenge: dns01\n")
+			writeClusterEntry(t, root, "obs")
+			write(t, root, "kubernetes/obs/configs/generated/clusterissuer-patch.yaml", tc.body)
 
-	_, err := (update.ClusterIssuers{}).Apply(update.Env{Root: root})
-	if err == nil || !strings.Contains(err.Error(), "not as autark8s wrote it") {
-		t.Fatalf("got %v, want hand-edited refusal", err)
+			_, err := (update.ClusterIssuers{}).Apply(update.Env{Root: root})
+			if err == nil || !strings.Contains(err.Error(), tc.want) {
+				t.Fatalf("got %v, want %q", err, tc.want)
+			}
+		})
 	}
 }

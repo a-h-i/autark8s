@@ -50,6 +50,7 @@ In `autark8s.yaml`, once for every cluster:
 - external-dns touches only the zones the cluster writes (excluding any zone below it held at another provider), or `<cluster>.<dns.infra.zone>` in an infra zone it shares, and marks each record with a TXT record that holds `<cluster>-<provider>`. [Adding an app](../runbooks/add-an-app.md) says how a cluster takes a name outside that domain.
 - The ingest's default name, `observability.<dns.infra.zone>`, gets a record and a certificate only when it is in a zone the observability cluster writes: name the cluster `observability` (with `dns.infra.provider` stated), or set `observability.base_remote_url` to a name in a zone it writes, one of its `dns.app_zones` or under `<cluster>.<dns.infra.zone>`.
 - Any `https://` ACME directory URL is accepted (including Let's Encrypt staging or a private ACME server). Legacy `v0.1` clusters listing `configs/letsencrypt-dns01` remain on Let's Encrypt's production server and require `letsencrypt-dns01.acme.email`.
+- The apps autark8s ships take their certificates from the issuer named `letsencrypt-dns01`, so keep that name (its `server` may be any ACME directory) or patch their `issuerRef`.
 
 ## 3. Write the credentials
 
