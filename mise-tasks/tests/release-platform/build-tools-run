@@ -1,0 +1,43 @@
+#!/usr/bin/env -S scripts/traced bats
+#MISE description="Tests for images/*-build-tools/run"
+#MISE sources=[
+#MISE   "scripts/traced",
+#MISE   "images/alma-build-tools/Dockerfile",
+#MISE   "images/alma-build-tools/run",
+#MISE ]
+#MISE outputs=[".cache/test-notes/release-platform-build-tools-run"]
+#MISE output="summary"
+#MISE cache={enabled=true, command_inputs=["scripts/test-capabilities"]}
+# shellcheck shell=bats
+# This Source Code Form is subject to the terms of the Mozilla Public
+# License, v. 2.0. If a copy of the MPL was not distributed with this
+# file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+# Tests for how images/alma-build-tools/run, which each other build image's folder links to, builds with a stub podman.
+
+setup() {
+  repo=$(cd "$BATS_TEST_DIRNAME/../../.." && pwd -P)
+  mkdir "$BATS_TEST_TMPDIR/bin"
+  export CALLS=$BATS_TEST_TMPDIR/calls IMAGE_RUNTIME=podman
+  cat >"$BATS_TEST_TMPDIR/bin/podman" <<'STUB'
+#!/usr/bin/env bash
+echo "$*" >>"$CALLS"
+[[ -z ${BUILD_ERROR:-} ]] || { echo "$BUILD_ERROR" >&2; exit 125; }
+STUB
+  chmod +x "$BATS_TEST_TMPDIR/bin/podman"
+  PATH=$BATS_TEST_TMPDIR/bin:$PATH
+}
+
+@test "a build that fails is tried once, and says why" {
+  BUILD_ERROR="Error: the first failure" run "$repo/images/alma-build-tools/run" --build
+  [ "$status" -ne 0 ]
+  [ "$output" = "Error: the first failure" ]
+  [ "$(grep -c '^build ' "$CALLS")" -eq 1 ]
+}
+
+@test "a build pulls only a base that is missing, and prints the image's name" {
+  run "$repo/images/alma-build-tools/run" --build
+  [ "$status" -eq 0 ]
+  [ "$output" = autark8s-alma-build-tools:10 ]
+  [[ $(cat "$CALLS") == "build --pull=missing "* ]]
+}
