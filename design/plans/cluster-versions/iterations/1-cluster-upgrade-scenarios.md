@@ -39,7 +39,7 @@ Iteration 1 of [the plan](../design.md#iterations): the dry run, then the upgrad
 
 ### What it refuses
 
-Only the versions `talosctl` refuses ([decision](../decisions.md#the-command-refuses-only-the-versions-talosctl-refuses)). A lower patch and the next minor go through, and the dry run shows them first.
+Only the versions `talosctl` refuses ([decision](../../../kubernetes-upgrades.md#one-command-upgrades)). A lower patch and the next minor go through, and the dry run shows them first.
 
 **A version Kubernetes can't be upgraded to**
 
@@ -77,7 +77,7 @@ kube-proxy is the exception. `talosctl` prints `starting update` for it on each 
 
 - **Given** a `talosctl` whose dry run succeeds without printing a step the command knows, such as one the adopter pinned
 - **When** I run the upgrade, with or without `--apply`
-- **Then** it shows the dry run, says it can't follow this `talosctl`'s steps, and fails before it asks or upgrades ([decision](../decisions.md#a-talosctl-the-command-cant-read-stops-it))
+- **Then** it shows the dry run, says it can't follow this `talosctl`'s steps, and fails before it asks or upgrades ([decision](../../../kubernetes-upgrades.md#the-limit))
 - **Level:** a Go test. The output of the pinned `talosctl` is recorded once from the live run and kept as test data. The `upgrade` stage runs the pinned one itself, so a bump that changes the lines fails there. The recording alone can't show that
 
 **An interrupted upgrade carries on when run again**
@@ -115,7 +115,7 @@ Read in review, against the live run.
 - **The dry run is not free of effects:** it pulls the new images onto every node and applies each control plane's machine config again.
 - **What was run:** patch upgrades within 1.37. Another minor was not run, and several components the platform ships don't list 1.38 yet. The version is the operator's choice.
 - **With one control plane** the API doesn't answer while its API server restarts.
-- **When it stops:** run it again. When the dry run then says `kubelet is not healthy` for a node ([`kubelet.go#L90`](https://github.com/siderolabs/talos/blob/v1.15.0/pkg/cluster/kubernetes/kubelet.go#L90), source read, not run), how to look at that kubelet, and to ask for help. It has no repair ([decision](../decisions.md#the-page-has-no-repair-of-a-dead-kubelet)).
+- **When it stops:** run it again. When the dry run then says `kubelet is not healthy` for a node ([`kubelet.go#L90`](https://github.com/siderolabs/talos/blob/v1.15.0/pkg/cluster/kubernetes/kubelet.go#L90), source read, not run), how to look at that kubelet, and to ask for help. It has no repair ([decision](../../../kubernetes-upgrades.md#not-offered)).
 
 **The release notes** are two ([decision](../decisions.md#the-change-to-sync-is-changed-not-breaking)):
 

@@ -1,6 +1,6 @@
 # Cluster versions: plan
 
-A plan, not a description of the repo: nothing here is built yet.
+A plan, not a description of the repo: what is built is described in [the design page](../../kubernetes-upgrades.md).
 
 **Goal:** an adopter moves a running cluster to a newer Kubernetes version by changing its file and running one command. Talos upgrades follow.
 

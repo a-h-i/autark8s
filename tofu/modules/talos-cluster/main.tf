@@ -3,7 +3,7 @@
 # file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 # Applies each node's config when it changes (the node is not read), handles
-# Talos upgrades, and bootstraps etcd and Kubernetes. The Talos client
+# Talos upgrades, and bootstraps etcd and Kubernetes. It does not upgrade Kubernetes. The Talos client
 # certificate and the drain kubeconfig are write-only, so neither reaches state.
 
 # Orders the nodes after their VMs.
@@ -43,4 +43,9 @@ resource "talos_cluster" "this" {
   client_configuration_wo = var.client_configuration
 
   depends_on = [talos_machine.this]
+
+  # `autark8s cluster upgrade` upgrades Kubernetes; a change here must not.
+  lifecycle {
+    ignore_changes = [kubernetes_version]
+  }
 }

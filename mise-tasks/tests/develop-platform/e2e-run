@@ -611,6 +611,22 @@ STUB
   [ "$status" -eq 1 ]
 }
 
+@test "upgrade accepts its six breaks and refuses the cluster and host breaks" {
+  require_cluster_tools
+  for step in sync dryrun interrupt resume again settled; do
+    run env STUB_NO_CLUSTER=1 "$repo/tests/e2e/run" upgrade --break "$step"
+    [ "$status" -eq 1 ]
+    [[ "$output" == *"upgrade stage needs DNS, registry and OIDC users"* ]]
+  done
+  for step in etcd nodes vms; do
+    run "$repo/tests/e2e/run" upgrade --break "$step"
+    [ "$status" -eq 1 ]
+    [[ "$output" == *"usage:"* ]]
+  done
+  run rg -q "namespace create" "$STUB_LOG"
+  [ "$status" -eq 1 ]
+}
+
 @test "move accepts its eight breaks and refuses the cluster and host breaks" {
   require_cluster_tools
   for step in etcd nodes flux api disk gone settled replace; do
@@ -1578,5 +1594,28 @@ STUB
   [ "$status" -eq 1 ]
   [[ "$output" == *"vSwitch support"* ]]
   run rg -q "namespace create" "$STUB_LOG"
+  [ "$status" -eq 1 ]
+}
+
+@test "upgrade reads each component's version, and takes a dry run that shows every change and no other" {
+  source "$repo/tests/e2e/upgrade.sh"
+  nodes='{"items":['
+  pods='{"items":['
+  for node in small-cp-1 small-cp-2 small-cp-3 small-worker-1; do
+    nodes+='{"metadata":{"name":"'$node'"},"status":{"nodeInfo":{"kubeletVersion":"v1.37.4"}}},'
+  done
+  for node in small-cp-1 small-cp-2 small-cp-3; do
+    for component in kube-apiserver kube-controller-manager kube-scheduler; do
+      pods+='{"metadata":{"ownerReferences":[{"kind":"Node"}]},"spec":{"nodeName":"'$node'","containers":[{"name":"'$component'","image":"registry.k8s.io/'$component':v1.37.4"}]}},'
+    done
+  done
+  pods+='{"metadata":{},"spec":{"nodeName":"small-cp-1","containers":[{"name":"cilium","image":"cilium:v1"}]}}]}'
+  nodes=${nodes%,}']}'
+  [[ $(e2e_upgrade_lines "$nodes" "$pods") == "$(e2e_upgrade_expected v1.37.4)" ]]
+  [[ $(e2e_upgrade_lines "${nodes/v1.37.4/v1.37.3}" "$pods") != "$(e2e_upgrade_expected v1.37.4)" ]]
+
+  out=$(yq -r '.runs."dry-run".stdout' "$repo/cli/internal/upgrade/testdata/talosctl-upgrade-k8s.yaml")
+  e2e_upgrade_changes "$out"
+  run e2e_upgrade_changes "$(grep -v '^ > update kubelet' <<<"$out")"
   [ "$status" -eq 1 ]
 }

@@ -1,0 +1,7 @@
+component: Added
+kind: cli
+body: |-
+  It shows `talosctl`'s dry run, asks, and upgrades the cluster to the `kubernetes_version` of its topology file, one component and one node at a time ([upgrading Kubernetes](https://github.com/a-h-i/autark8s/blob/main/docs/procedures/upgrade-kubernetes.md)). A cluster on v1.37.3 can now move to v1.37.4.
+custom:
+  Title: |-
+    `autark8s cluster upgrade` upgrades a running cluster's Kubernetes.
