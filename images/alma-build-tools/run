@@ -69,8 +69,8 @@ case $runtime in
     ;;
   podman)
     build=(-q --build-arg RELEASE="$release" "${target[@]}" -t "$image" -f "$here/Dockerfile" "$repo")
-    # podman asks the registry for a base it has, at every build, unless told not to pull; Docker Hub limits that.
-    podman build --pull=never "${build[@]}" >/dev/null 2>&1 || podman build "${build[@]}" >/dev/null
+    # missing: podman asks no registry for a base it has; Docker Hub limits that.
+    podman build --pull=missing "${build[@]}" >/dev/null
     # label=disable: on SELinux hosts the mounted checkout is unreadable otherwise.
     user=(--userns=keep-id --security-opt label=disable)
     [[ -z $as_root ]] || user=(--security-opt label=disable)
