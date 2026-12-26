@@ -1,0 +1,25 @@
+# A cluster: its versions, the hosts it runs on, and its nodes.
+name: ci
+# Unique per cluster: Cilium's cluster ID, pods in 10.(128+id).0.0/16 and nodes in 10.32.<id>.0/24.
+id: 3
+requirements:
+  data: internal
+talos_version: v1.15.0
+kubernetes_version: v1.37.4
+extensions: [siderolabs/qemu-guest-agent]
+api_hostname: k8s.ci.infra.example.com
+# Every host the cluster may run VMs on.
+hosts: [ryzen-8700]
+node_pools:
+  controlplane:
+    role: controlplane
+    nodes:
+      ci-cp-1:
+        host: ryzen-8700
+        vcpu: 2
+        cpu_pool: shared
+        cpu_shares: 1024
+        memory_mib: 6144
+        storage_pool: vms
+        system_disk_gib: 20
+        ip_last_octet: 10

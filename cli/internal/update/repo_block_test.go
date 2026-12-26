@@ -54,6 +54,7 @@ func TestTheUpdateMovesTheRepositoryIntoTheProjectFile(t *testing.T) {
 	if _, err := os.Stat(filepath.Join(root, automationPath)); err == nil {
 		t.Error("wrote image automation settings the project does not have")
 	}
+	toStatedIngest(t, root)
 	autark8s(t, "--project", root, "cluster", "sync", "a", "--check")
 }
 
@@ -73,6 +74,7 @@ func TestTheUpdateMovesTheImageAutomationsSettings(t *testing.T) {
 	if got := read(t, root, repoVarsPath); strings.Contains(got, "IMAGE_AUTOMATION") || !strings.Contains(got, "  REPO_URL: https://git.example.com/o/p.git\n") {
 		t.Errorf("rendered\n%s", got)
 	}
+	toStatedIngest(t, root)
 	autark8s(t, "--project", root, "cluster", "sync", "a", "--check")
 }
 

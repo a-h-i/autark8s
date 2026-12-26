@@ -215,6 +215,6 @@ You don't set these. `autark8s cluster sync` writes both into each cluster's `ku
 - **`DNS_DOMAIN`** builds the names Grafana and Radar answer on, `grafana.<cluster>.<DNS_DOMAIN>` and `radar.<cluster>.<DNS_DOMAIN>`. Sync makes their records and certificates only with `dns.infra.provider`.
 - **`ACME_EMAIL`** is the address Let's Encrypt writes to about the issuer's account.
 
-The ingest's default address, `https://observability.<dns.infra.zone>`, comes from `dns.infra.zone` itself when `observability.base_remote_url` is not stated. That name needs a cluster named `observability`, or another one in `observability.base_remote_url` ([the ingest](../concepts/the-observability-ingest.md)).
+The address of an ingest that is a cluster of the project, `https://<cluster>.<dns.infra.zone>`, comes from `dns.infra.zone` too, unless `observability.ingest` gives it a `url` ([Project settings](settings.md#observabilityingest)).
 
 A new project has no `kubernetes/settings/dns-vars.yaml`; `check` and `sync` refuse one that sets `DNS_DOMAIN` or `ACME_EMAIL`, and say which lines to remove. A project from v0.1 keeps the file for `AWS_REGION` while a cluster lists v0.1's Route 53 entries.

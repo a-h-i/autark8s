@@ -66,3 +66,6 @@ node_pools:
           data_disks: { ssd: { gib: 100, storage_pool: vms } },
           ip_last_octet: 23,
         }
+# What the cluster sends to the project's ingest, observability.ingest in autark8s.yaml. In a project with none it runs no Alloy.
+telemetry:
+  signals: [metrics, logs, audit]

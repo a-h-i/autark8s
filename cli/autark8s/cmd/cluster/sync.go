@@ -30,10 +30,12 @@ func syncCommand() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "sync <cluster>",
 		Short: "Bring a cluster in line with its topology",
-		Long: "Renders the files that follow from the topology: the cluster's `cluster-vars.yaml` and `lb-pools.yaml`, `observability-vars.yaml` and `repo-vars.yaml` in `kubernetes/settings/`, " +
+		Long: "Renders the files that follow from the topology: the cluster's `cluster-vars.yaml` and `lb-pools.yaml`, `generated/observability-vars.yaml` and `repo-vars.yaml` in `kubernetes/settings/`, " +
 			"and `kubernetes/<cluster>/controllers/generated/`, which lists TopoLVM with its storage classes while a node has a data disk, " +
-			"and trust-manager with the project's roots while `trust.roots` in `autark8s.yaml` names one. " +
+			"trust-manager with the project's roots while `trust.roots` in `autark8s.yaml` names one, " +
+			"and Alloy with the signals and the writer that `observability.ingest` in `autark8s.yaml` and `telemetry.signals` in the cluster's topology file give it. " +
 			"While it does, the cluster's `controllers/kustomization.yaml` and `apps/kustomization.yaml` list the Component that points the platform's callers at the bundle. " +
+			"A cluster that writes to another's ingest, or to one outside the project, runs Alloy once it has its credential, `controllers/" + entail.CredentialFile + "`, which sync then lists in its `controllers/kustomization.yaml`. A cluster that lists Alloy there itself gets none from sync. " +
 			"It also writes `talos/<cluster>/kubernetes-ca.crt` from the cluster's Talos secrets, decrypting the certificate only, so a run after a CA rotation brings it up to date. " +
 			"Then shows what would change in them, the cluster's DNS, and OpenTofu's plan for the cluster's VMs.\n\n" +
 			"The DNS is what `dns` in `autark8s.yaml` and in the cluster's topology file state: the cluster's infra zone `<cluster>.<dns.infra.zone>` with its delegation and the record of `api_hostname`, the app zones in its `dns.app_zones`, and the grants of its `dns.writers`. " +
@@ -104,6 +106,7 @@ func checkFiles(cluster string, files entail.Plan) error {
 
 func writeFiles(cmd *cobra.Command, env tool.Env, cluster string, files entail.Plan) error {
 	nameUnwritten(cmd, cluster, files)
+	nameAlloy(cmd, cluster, files)
 	if len(files.Changes) == 0 {
 		fmt.Fprintf(cmd.OutOrStdout(), "%s's files match its topology\n", cluster)
 		return nil
@@ -120,6 +123,13 @@ func writeFiles(cmd *cobra.Command, env tool.Env, cluster string, files entail.P
 func nameUnwritten(cmd *cobra.Command, cluster string, files entail.Plan) {
 	for _, p := range files.Unwritten {
 		fmt.Fprintf(cmd.OutOrStdout(), "dns: no external-dns or DNS-01 solver for %s: it has no kubernetes/%s/controllers/"+entail.WriterFile+" with its writer's credentials\n", p, cluster, p)
+	}
+}
+
+// nameAlloy says what keeps the cluster from the Alloy the project's ingest would give it.
+func nameAlloy(cmd *cobra.Command, cluster string, files entail.Plan) {
+	for _, line := range report.Alloy(cluster, files.Alloy) {
+		fmt.Fprintln(cmd.OutOrStdout(), "alloy: "+line)
 	}
 }
 
@@ -170,6 +180,7 @@ func (s sync) run() error {
 		fmt.Fprintf(out, "would %s %s\n", c.Action, c.Path)
 	}
 	nameUnwritten(s.cmd, s.cluster, s.files)
+	nameAlloy(s.cmd, s.cluster, s.files)
 	tk, err := s.readTakeover()
 	if err != nil {
 		return s.withoutPlan(err)

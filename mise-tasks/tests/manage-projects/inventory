@@ -271,8 +271,15 @@ CLUSTER
   [ "$(yq -p json '[.hosts.hosts.ab.clusters[].name] | join(",")' <<<"$output")" = c3 ]
 }
 
-@test "generated inventory gives every host the ingest URL from observability.base_remote_url" {
-  printf 'observability:\n  base_remote_url: https://ingest.example.com\n' >"$fx/autark8s.yaml"
+@test "generated inventory gives every host the address of the ingest that is a cluster" {
+  printf 'observability:\n  ingest: { cluster: mon }\ndns:\n  infra:\n    zone: infra.example.com\n' >"$fx/autark8s.yaml"
+  run generated_inventory
+  [ "$status" -eq 0 ]
+  [ "$(jq -r '.hosts.vars.alloy_ingest_url_unencrypted' <<<"$output")" = https://mon.infra.example.com ]
+}
+
+@test "generated inventory gives every host the ingest's own address" {
+  printf 'observability:\n  ingest: { cluster: mon, url: https://ingest.example.com }\n' >"$fx/autark8s.yaml"
   run generated_inventory
   [ "$status" -eq 0 ]
   [ "$(jq -r '.hosts.vars.alloy_ingest_url_unencrypted' <<<"$output")" = https://ingest.example.com ]
@@ -411,7 +418,7 @@ bad_roots() {
     run autark8s check --project "$repo/fixture-projects/forgejo" --root "$fx" --only trust-roots
     [ "$status" -ne 0 ]
     check=$(grep -o "bad/.*" <<<"$output")
-    printf 'observability:\n  base_remote_url: https://ingest.example.com\ndns:\n  infra:\n    zone: example.com\n' >>"$fx/autark8s.yaml"
+    printf 'observability:\n  ingest: { url: https://ingest.example.com }\ndns:\n  infra:\n    zone: example.com\n' >>"$fx/autark8s.yaml"
     run "$BATS_FILE_TMPDIR/autark8s" cluster sync c1 --check
     [ "$status" -ne 0 ]
     cli=$(grep -o "bad/.*" <<<"$output")

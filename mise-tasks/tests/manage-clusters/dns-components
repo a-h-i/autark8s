@@ -147,7 +147,7 @@ generated_dns() {
   [ "$status" -eq 0 ] || {
     echo "$output"; return 1
   }
-  autark8s cluster component add web infra:alloy:write-local >/dev/null
+  autark8s observability set --cluster web --apply >/dev/null
   autark8s secret new dns/main.sops.yaml access_key_id secret_access_key >/dev/null
   autark8s secret new --k8s-secret external-dns/dns-main kubernetes/web/controllers/dns-main.sops.yaml access_key_id secret_access_key >/dev/null
   run autark8s cluster sync web --files-only
@@ -169,6 +169,14 @@ generated_dns() {
 
 @test "the reference project is on the stated way: no v0.1 DNS entry, no difference from sync, and its layers build" {
   copy_project reference
+  # The reference project takes a release's update once the release is out: it states its ingest here, as the update does, and
+  # its settings follow.
+  yq -i '.observability.ingest.cluster = "observability"' autark8s.yaml
+  autark8s cluster sync ci --files-only >/dev/null
+  run diff -rq "$repo/examples/reference/kubernetes" kubernetes
+  ! grep -qvE '^$|kubernetes/settings' <<<"$output" || {
+    echo "a sync changes: $output"; return 1
+  }
   local c
   for c in ci observability production; do
     [ "$(v01_entries "$c")" = "" ] || {

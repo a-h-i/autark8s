@@ -32,7 +32,7 @@ var (
 func freshAlerts(t *testing.T) map[string]string {
 	t.Helper()
 	root := newProject(t, pinned, "a")
-	autark8s(t, "--project", root, "cluster", "component", "add", "a", "app:lgtm")
+	addLGTM(t, root, "a")
 	out := map[string]string{}
 	for _, f := range alertFiles {
 		out[f] = read(t, root, alertsDir+f)
@@ -44,7 +44,7 @@ func freshAlerts(t *testing.T) map[string]string {
 func alertsProject(t *testing.T, from string, edit func(string) string) string {
 	t.Helper()
 	root := newProject(t, from, "a")
-	autark8s(t, "--project", root, "cluster", "component", "add", "a", "app:lgtm")
+	addLGTM(t, root, "a")
 	files := map[string]string{}
 	for _, f := range alertFiles {
 		files[alertsDir+f] = edit(oldLinks.Replace(read(t, root, alertsDir+f)))

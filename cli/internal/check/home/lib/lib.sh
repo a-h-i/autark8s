@@ -74,13 +74,13 @@ cluster_builds() {
 }
 
 # cluster_substitute <cluster>: stdin with ${VARS} replaced as the layers' postBuild does, from the
-# cluster's cluster-vars.yaml and the settings in kubernetes/settings/*-vars.yaml. Extra arguments go to
+# cluster's cluster-vars.yaml and the settings in kubernetes/settings/{,generated/}*-vars.yaml. Extra arguments go to
 # `flux envsubst`, such as --strict. An object that opts out
 # (kustomize.toolkit.fluxcd.io/substitute: disabled) comes out as it went in.
 cluster_substitute() {
   local c=$1 vars=() f built kept opts_out='.metadata.annotations["kustomize.toolkit.fluxcd.io/substitute"] == "disabled"'
   shift
-  for f in "kubernetes/$c/cluster-vars.yaml" kubernetes/settings/*-vars.yaml; do
+  for f in "kubernetes/$c/cluster-vars.yaml" kubernetes/settings/{,generated/}*-vars.yaml; do
     [[ -f $f ]] || continue
     mapfile -d '' -t -O "${#vars[@]}" vars < <(yq -0 '.data | to_entries | .[] | .key + "=" + .value' "$f")
   done

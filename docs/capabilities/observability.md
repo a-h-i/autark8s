@@ -24,7 +24,7 @@ See every cluster's and every host's metrics, logs and traces in one Grafana, wi
 
 ## How it works
 
-- **The ingest's address** is `observability.base_remote_url` of `autark8s.yaml`, else `https://observability.<dns.infra.zone>` ([Project settings](../project/settings.md#observabilitybase_remote_url), [DNS and certificates](dns-and-certificates.md)). The observability cluster's listener and certificate take its host. The default name needs a cluster named `observability`, or another name in `observability.base_remote_url` ([DNS and certificates](dns-and-certificates.md)).
+- **The ingest** is the one address everything sends to. The project states it in `observability.ingest` of `autark8s.yaml` ([Project settings](../project/settings.md#observabilityingest)), and each cluster's Alloy follows from it. The observability cluster's listener and certificate take its host, which has to be a name the cluster writes ([DNS and certificates](dns-and-certificates.md)).
 - **Tenants:** each cluster is a tenant, named after it, and the hosts share the tenant `hosts`. A tenant has its own alerts, sent to its own receiver: a Slack channel by default.
 - **A tenant may hold 150,000 series,** Mimir's default. Past it, Mimir drops the tenant's new series and the writer sees no error. `MimirTenantNearSeriesLimit` warns at 80% for 15 minutes. A cluster whose pods come and go, such as CI runners, makes new series with each pod. To raise one tenant's limit, add a patch of Mimir's `HelmRelease` to `patches` in the observability cluster's `apps/lgtm/kustomization.yaml`:
 
@@ -50,10 +50,14 @@ See every cluster's and every host's metrics, logs and traces in one Grafana, wi
 
 The cluster needs the shared Gateway, `infra:envoy-gateway`, with DNS and certificates first ([DNS and certificates](dns-and-certificates.md)), and volumes, from a data disk on its nodes. The ingest's sign-in runs on the shared Gateway, so a gateway of your own doesn't take its place.
 
+Name the cluster as the project's ingest, then add the stack to it:
+
 ```sh
-autark8s cluster component add <cluster> infra:alloy:write-local
+autark8s observability set --cluster <cluster>
 autark8s cluster component add <cluster> app:lgtm
 ```
+
+`observability set` gives the cluster an Alloy that writes to the stores beside it, and gives each other cluster one that sends here as soon as it has its credential (step 6).
 
 Radar is optional. To add it:
 
@@ -108,15 +112,17 @@ It asks for the password and prints the line.
 
 ### The clusters
 
-Every other cluster adds the writer and a credential:
+Every other cluster needs a credential, and runs no Alloy until it has one. Make the file, fill it in with the `sops edit` command it prints, and sync:
 
 ```sh
-autark8s cluster component add <cluster> infra:alloy:write-remote
 autark8s secret new --k8s-secret alloy/alloy-ingest kubernetes/<cluster>/controllers/alloy/alloy-ingest.sops.yaml username password
+autark8s cluster sync <cluster>
 ```
 
 - `username` is the cluster's name, which the ingest takes as its tenant. `password` is a random one, such as `openssl rand -hex 32`, and its hash goes into `ingest-htpasswd` (above).
-- The address needs no setting of the cluster's own: Alloy sends to `OBSERVABILITY_REMOTE_URL` of `kubernetes/settings/observability-vars.yaml`, which `autark8s cluster sync` writes.
+- **What it sends** is what its topology file lists in [`telemetry.signals`](../project/topology.md#telemetrysignals-what-a-cluster-sends). `autark8s cluster add` writes `metrics`, `logs` and `audit`; add `traces` for a cluster whose apps send them. A cluster that lists none runs no Alloy.
+- **An addition of the cluster's own,** such as a `metrics-drop.alloy`, goes in its `controllers/kustomization.yaml` and applies over what sync writes. Take it out before you take the cluster's Alloy away: the commands stop and name it.
+- **A cluster with a writer of its own** lists the platform's Alloy itself, `../../autark8s/controllers/alloy` and its components, in `controllers/kustomization.yaml`. Sync then writes none for it, and says so.
 
 ### The hosts
 
@@ -127,9 +133,16 @@ autark8s secret new ansible/inventory/group_vars/hosts.sops.yaml alloy_ingest_pa
 ```
 
 - **`alloy_ingest_password`** is the one password all hosts share, for the user `hosts`.
-- **The address** is `observability.base_remote_url` of `autark8s.yaml`, else `https://observability.<dns.infra.zone>` ([Project settings](../project/settings.md#observabilitybase_remote_url)). An `alloy_ingest_url_unencrypted` key in the file takes its place.
+- **The address** is the ingest's, or `https://observability.<dns.infra.zone>` in a project that states none. An `alloy_ingest_url_unencrypted` key in the file takes its place.
 - Change the file with `sops edit`, never in an editor: its integrity check covers the readable value too.
 - **An ingest whose certificate a private CA signed:** name the CA's root in `trust.roots` of `autark8s.yaml` ([Project settings](../project/settings.md#trustroots)); the host run puts it in each host's trust store, which Alloy reads.
+
+### Another ingest, or none
+
+- **Move it:** `autark8s observability set --cluster <other>` or `--url <url>` shows the old and the new address and writes every cluster's files.
+- **Stop sending:** `autark8s observability unset`. Take LGTM out first: its listener needs the ingest's name. The credentials' files stay in the project. A host goes on sending.
+
+Each command ends with what is left for you, such as the hosts to configure.
 
 ## 7. Dashboards
 

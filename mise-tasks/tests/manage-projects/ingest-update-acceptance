@@ -1,0 +1,240 @@
+#!/usr/bin/env -S scripts/traced bats
+#MISE description="Acceptance tests for the update of a v0.2 project to a stated ingest"
+#MISE sources=[
+#MISE   "scripts/traced",
+#MISE   "adi/**",
+#MISE   "cli/**",
+#MISE   "go.work",
+#MISE   "kubernetes/**",
+#MISE   "scripts/capture-inventory.sh",
+#MISE   "scripts/lib/lib.sh",
+#MISE   "tests/scripts/fixtures/ingest-update/**",
+#MISE   "!@gitignore",
+#MISE ]
+#MISE outputs=[".cache/test-notes/manage-projects-ingest-update-acceptance"]
+#MISE output="summary"
+#MISE cache={enabled=true, command_inputs=["scripts/test-capabilities"]}
+# shellcheck shell=bats
+# This Source Code Form is subject to the terms of the Mozilla Public
+# License, v. 2.0. If a copy of the MPL was not distributed with this
+# file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+# Scenario 10 of design/plans/observability-from-the-project/iterations/1-alloy-follows-the-ingest-scenarios.md: the update
+# states the ingest a v0.2 project has today, and no cluster changes. Whoever builds the iteration does not change this file.
+# Its row on a v0.1 project is the update journey's.
+
+setup_file() {
+  local repo fixture overlay
+  repo=$(cd "$BATS_TEST_DIRNAME/../../.." && pwd -P)
+  fixture=$repo/tests/scripts/fixtures/ingest-update
+  overlay=$BATS_FILE_TMPDIR/overlay.json
+  jq -n --arg at "$repo/cli/tests/ingestupdate/main.go" --arg is "$fixture/update/main.go" '{Replace: {($at): $is}}' >"$overlay"
+  cd "$repo/cli" || return
+  go build -trimpath -buildvcs=false -o "$BATS_FILE_TMPDIR/bin/autark8s" ./autark8s
+  go build -trimpath -buildvcs=false -overlay "$overlay" -o "$BATS_FILE_TMPDIR/bin/update-project" ./tests/ingestupdate
+}
+
+setup() {
+  repo=$(cd "$BATS_TEST_DIRNAME/../../.." && pwd -P)
+  fixture=$repo/tests/scripts/fixtures/ingest-update
+  unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_PREFIX
+  PATH=$BATS_FILE_TMPDIR/bin:$PATH
+  export AUTARK8S_PLATFORM=$repo/kubernetes GIT_CONFIG_GLOBAL=/dev/null
+  export KUBECONFORM_CACHE=${KUBECONFORM_CACHE:-$repo/.cache/kubeconform}
+  project=$(cd "$BATS_TEST_TMPDIR" && pwd -P)/project
+  cp -R "$fixture/project" "$project"
+  cd "$project" || return
+  # shellcheck source=../../../scripts/lib/lib.sh
+  source "$repo/scripts/lib/lib.sh"
+  # shellcheck source=../../../scripts/capture-inventory.sh
+  source "$repo/scripts/capture-inventory.sh"
+  # The signals each cluster's topology file states after the update, as signals prints them. A test changes its own.
+  declare -gA stated
+  stated=([observability]='["audit","logs","metrics"]' [obs]='["audit","logs","metrics"]' [ci]='["audit","logs","metrics"]')
+}
+
+# own <cluster>: the kustomization of the cluster's controllers, which its people edit.
+own() { echo "kubernetes/$1/controllers/kustomization.yaml"; }
+
+# has_local_writer <cluster>: the cluster has the entries of infra:alloy:write-local, and no credential.
+has_local_writer() {
+  yq -i '(.components[] | select(. == "*/alloy/write/remote")) |= sub("remote$", "local") | del(.resources[] | select(. == "alloy/alloy-ingest.sops.yaml"))' "$(own "$1")"
+  rm -r "kubernetes/$1/controllers/alloy"
+}
+
+# has_signals <cluster> <signal>...: the cluster lists these signals of the platform's and no other.
+has_signals() {
+  local file signal
+  file=$(own "$1")
+  shift
+  yq -i 'del(.components[] | select(. == "*/alloy/signals/*"))' "$file"
+  for signal in "$@"; do
+    signal=$signal yq -i '.components += ["../../autark8s/controllers/alloy/signals/" + strenv(signal)]' "$file"
+  done
+}
+
+# has_no_alloy <cluster>: a person has taken the cluster's Alloy entries out, and left the credential file.
+has_no_alloy() {
+  yq -i 'del(.resources[] | select(. == "*/controllers/alloy" or . == "alloy/alloy-ingest.sops.yaml")) | del(.components[] | select(. == "*/controllers/alloy/*"))
+    | del(.components | select(length == 0))' "$(own "$1")"
+}
+
+# has_base_url <url>: the project states where it sends, and its settings file follows.
+has_base_url() {
+  url=$1 yq -i '.observability.base_remote_url = strenv(url)' autark8s.yaml
+  url=$1 yq -i '.data.OBSERVABILITY_REMOTE_URL = strenv(url) | .data.OBSERVABILITY_REMOTE_HOST = (strenv(url) | sub("^https://", "") | sub("/.*", ""))' \
+    kubernetes/settings/observability-vars.yaml
+}
+
+# has_comments: a person's own comments, above and beside lines of the files the update writes to.
+has_comments() {
+  yq -i '.repo head_comment = "mine: above a setting" | .dns.infra.zone line_comment = "mine: beside a setting"' autark8s.yaml
+  local cluster
+  for cluster in observability obs ci; do
+    yq -i '.hosts line_comment = "mine: beside the hosts"' "topology/clusters/$cluster.yaml"
+    yq -i '(.resources[] | select(. == "*/metrics-server")) line_comment = "mine: beside an entry"' "$(own "$cluster")"
+  done
+  yq -i '(.resources[] | select(. == "repo-vars.yaml")) line_comment = "mine: beside a file"' kubernetes/settings/kustomization.yaml
+}
+
+comments() { grep -rnoh '# mine: .*' autark8s.yaml topology kubernetes | sed 's/^[0-9]*://' | sort; }
+
+# manifests: every object each cluster and the shared settings build, one a line, sorted. The release a cluster pins is left out.
+manifests() {
+  local tree folder
+  tree=$(mktemp -d "$BATS_TEST_TMPDIR/tree.XXXXXX")
+  REPO_ROOT=$project compose_cluster "$tree" || return 1
+  for folder in settings {observability,obs,ci}{,/controllers,/configs,/apps}; do
+    kustomize build "$tree/kubernetes/$folder" >"$tree/built.yaml" || return 1
+    echo "== $folder"
+    yq -N -o=json -I=0 'select(.kind == "OCIRepository") |= del(.spec.ref) | sort_keys(..)' "$tree/built.yaml" | LC_ALL=C sort
+  done
+  rm -r -- "$tree"
+}
+
+# hosts_address: where the hosts' Alloy sends. The CLI takes its tools from PATH while the project has no mise.toml.
+hosts_address() {
+  mv mise.toml "$BATS_TEST_TMPDIR/mise.toml"
+  capture_inventory "$BATS_FILE_TMPDIR/bin/autark8s" "$project" | yq '.hosts.vars.alloy_ingest_url_unencrypted'
+  mv "$BATS_TEST_TMPDIR/mise.toml" mise.toml
+}
+
+# update_states <ingest>: the update states the ingest, given as JSON, and the signals in stated, and leaves what the project runs and says as it was.
+update_states() {
+  local cluster address before=$BATS_TEST_TMPDIR/before after=$BATS_TEST_TMPDIR/after
+  has_comments
+  git init -q
+  git config user.name ada
+  git config user.email ada@example.com
+  git add -A
+  git commit -qm "A v0.2 project"
+  manifests >"$before"
+  comments >"$before.comments"
+  [ "$(wc -l <"$before.comments")" -eq 9 ]
+  address=$(hosts_address)
+  [[ $address == https://* ]]
+
+  run update-project "$project"
+  [ "$status" -eq 0 ] || {
+    echo "$output"; return 1
+  }
+  run yq -o=json -I=0 '.observability | sort_keys(..)' autark8s.yaml
+  [ "$output" = "{\"ingest\":$1}" ] || {
+    echo "the project states observability: $output"
+    echo "expected: {\"ingest\":$1}"; return 1
+  }
+  for cluster in "${!stated[@]}"; do
+    [ "$(signals "$cluster")" = "${stated[$cluster]}" ] || {
+      echo "$cluster states the signals $(signals "$cluster"), expected ${stated[$cluster]}"; return 1
+    }
+  done
+  manifests >"$after"
+  diff "$before" "$after"
+  comments >"$after.comments"
+  diff "$before.comments" "$after.comments"
+  [ "$(hosts_address)" = "$address" ]
+
+  # Without mise.toml the CLI runs its tools from PATH, not the project's pins.
+  git rm -q mise.toml
+  git commit -qm "Take the tools from PATH"
+  # tofu-validate fetches the modules and the providers.
+  run autark8s check --skip tofu-validate
+  [ "$status" -eq 0 ] || {
+    echo "$output"; return 1
+  }
+  for cluster in observability obs ci; do
+    run autark8s cluster sync "$cluster" --files-only
+    [ "$status" -eq 0 ] || {
+      echo "$output"; return 1
+    }
+  done
+  run git status --porcelain
+  [ -z "$output" ] || {
+    echo "a sync changed: $output"; return 1
+  }
+}
+
+# signals <cluster>: the signals its topology file states, sorted, or null.
+signals() { yq -o=json -I=0 '.telemetry.signals | select(. != null) |= sort' "topology/clusters/$1.yaml"; }
+
+@test "the cluster observability has the local writer: the ingest is that cluster" {
+  has_local_writer observability
+  update_states '{"cluster":"observability"}'
+}
+
+@test "a cluster of another name has the local writer: the ingest is that cluster, at the address of today" {
+  has_local_writer obs
+  update_states '{"cluster":"obs","url":"https://observability.infra.example.com"}'
+}
+
+@test "a local writer and a base_remote_url: the ingest is that cluster, at the old address" {
+  has_local_writer obs
+  has_base_url https://telemetry.example.net/acme
+  update_states '{"cluster":"obs","url":"https://telemetry.example.net/acme"}'
+}
+
+@test "a local writer and a base_remote_url that is the cluster's own address: the ingest is that cluster" {
+  has_local_writer obs
+  has_base_url https://obs.infra.example.com
+  update_states '{"cluster":"obs"}'
+}
+
+@test "no local writer: the ingest is the address of today" {
+  update_states '{"url":"https://observability.infra.example.com"}'
+}
+
+@test "no local writer and a base_remote_url: the ingest is the old address" {
+  has_base_url https://telemetry.example.net/acme
+  update_states '{"url":"https://telemetry.example.net/acme"}'
+}
+
+@test "clusters with fewer signals and with traces state the ones they have" {
+  has_local_writer observability
+  has_signals observability metrics logs audit traces
+  has_signals ci metrics
+  stated[observability]='["audit","logs","metrics","traces"]'
+  stated[ci]='["metrics"]'
+  update_states '{"cluster":"observability"}'
+}
+
+@test "a cluster with no Alloy entries gets nothing written, and still runs no Alloy" {
+  has_local_writer observability
+  has_no_alloy ci
+  stated[ci]=null
+  update_states '{"cluster":"observability"}'
+  # update_states commits the v0.2 project first.
+  git diff --exit-code "$(git rev-list --max-parents=0 HEAD)" -- topology/clusters/ci.yaml
+}
+
+@test "a cluster's own metrics filter stays in its own kustomization" {
+  has_local_writer observability
+  cp -R "$fixture/metrics-drop" kubernetes/ci/controllers/alloy-metrics-drop
+  yq -i '.components += ["alloy-metrics-drop"]' "$(own ci)"
+  update_states '{"cluster":"observability"}'
+  [ "$(yq '[.components[] | select(. == "alloy-metrics-drop")] | length' "$(own ci)")" -eq 1 ]
+  run yq '.resources + .components | .[] | select(. == "*autark8s/controllers/alloy*")' "$(own ci)"
+  [ -z "$output" ] || {
+    echo "the cluster still lists the platform's Alloy itself: $output"; return 1
+  }
+  diff -r "$fixture/metrics-drop" kubernetes/ci/controllers/alloy-metrics-drop
+}

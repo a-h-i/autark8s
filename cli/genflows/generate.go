@@ -6,7 +6,9 @@ package main
 
 import (
 	"bytes"
+	"errors"
 	"fmt"
+	"io"
 	"maps"
 	"os"
 	"os/exec"
@@ -19,6 +21,8 @@ import (
 
 	"github.com/a-h-i/autark8s/cli/autark8s/cmd"
 	"github.com/a-h-i/autark8s/cli/internal/platform"
+	"github.com/a-h-i/autark8s/cli/internal/release"
+	"github.com/a-h-i/autark8s/cli/internal/update"
 )
 
 const (
@@ -204,9 +208,16 @@ func runScenario(root string, sc Scenario, catalog componentCatalog) (Flow, erro
 	if err := os.CopyFS(repoDir, os.DirFS(filepath.Join(root, "examples", "reference"))); err != nil {
 		return Flow{}, fmt.Errorf("copy reference project: %w", err)
 	}
+	pins, err := os.ReadFile(filepath.Join(repoDir, "mise.toml"))
+	if err != nil {
+		return Flow{}, err
+	}
 	// Remove mise.toml so tool.For stays offline on os.Environ() instead of invoking mise env on an untrusted temp path.
 	_ = os.Remove(filepath.Join(repoDir, "mise.toml"))
 
+	if err := takeLaterSteps(repoDir, pins); err != nil {
+		return Flow{}, fmt.Errorf("update the reference project's files: %w", err)
+	}
 	if err := applySetup(repoDir, sc.Setup); err != nil {
 		return Flow{}, fmt.Errorf("apply setup: %w", err)
 	}
@@ -304,6 +315,41 @@ func runScenario(root string, sc Scenario, catalog componentCatalog) (Flow, erro
 			},
 		},
 	}, nil
+}
+
+var pinnedRelease = regexp.MustCompile(`(?s)\[tools\.autark8s\]\n[^\[]*?version = "v?(\d+\.\d+\.\d+)"`)
+
+// takeLaterSteps runs the update steps of the versions after the reference project's release on its files: the project moves
+// only once a release is out, and the CLI here is ahead of it.
+func takeLaterSteps(repoDir string, pins []byte) error {
+	m := pinnedRelease.FindSubmatch(pins)
+	if m == nil {
+		return errors.New("no release of autark8s in the reference project's mise.toml")
+	}
+	at := "v" + string(m[1])
+	snapshots := update.Registered()
+	var later []string
+	for tag := range snapshots {
+		if compareTags(tag, at) > 0 {
+			later = append(later, tag)
+		}
+	}
+	slices.SortFunc(later, compareTags)
+	for _, tag := range later {
+		for _, step := range snapshots[tag].Steps {
+			if _, err := step.Apply(update.Env{Root: repoDir, Version: tag, From: at, Out: io.Discard}); err != nil {
+				return fmt.Errorf("%s: %w", tag, err)
+			}
+		}
+		at = tag
+	}
+	return nil
+}
+
+func compareTags(a, b string) int {
+	x, _, _ := release.ParseTag(a)
+	y, _, _ := release.ParseTag(b)
+	return slices.Compare(x[:], y[:])
 }
 
 func execCLI(repoDir string, args []string) (string, error) {

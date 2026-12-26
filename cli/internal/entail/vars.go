@@ -94,13 +94,14 @@ type patchEntry struct {
 	Path string `yaml:"path"`
 }
 
-func generatedKustomization(withTopoLVM, withRoots bool, dns bridged) any {
+func generatedKustomization(withTopoLVM, withRoots bool, dns bridged, alloy alloyParts) any {
 	k := struct {
 		APIVersion         string           `yaml:"apiVersion"`
 		Kind               string           `yaml:"kind"`
 		Resources          []string         `yaml:"resources"`
 		ConfigMapGenerator []generatorEntry `yaml:"configMapGenerator,omitempty"`
 		Patches            []patchEntry     `yaml:"patches,omitempty"`
+		Components         []string         `yaml:"components,omitempty"`
 	}{APIVersion: "kustomize.config.k8s.io/v1beta1", Kind: "Kustomization", Resources: []string{}}
 	if withTopoLVM {
 		k.Resources, k.Patches = []string{topolvm, classesFile}, []patchEntry{{nodesFile}}
@@ -111,5 +112,8 @@ func generatedKustomization(withTopoLVM, withRoots bool, dns bridged) any {
 	resources, generators, patches := dnsKustomization(dns)
 	k.Resources = append(k.Resources, resources...)
 	k.ConfigMapGenerator, k.Patches = generators, append(k.Patches, patches...)
+	if k.Components = alloy.components(); len(k.Components) > 0 {
+		k.Resources = append(k.Resources, platformAlloy)
+	}
 	return k
 }

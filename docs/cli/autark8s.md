@@ -36,6 +36,7 @@ A command works on the nearest folder, from the working folder upwards, that hol
 * [autark8s hetzner](#autark8s-hetzner)	 - Manage Hetzner Robot resources and browse the Server Auction
 * [autark8s host](#autark8s-host)	 - Describe, install and run the project's hosts
 * [autark8s init](#autark8s-init)	 - Make a folder an autark8s project
+* [autark8s observability](#autark8s-observability)	 - Say where the project's telemetry goes
 * [autark8s repo](#autark8s-repo)	 - Say where the project's repository is, and which SSH host keys its Git host has
 * [autark8s secret](#autark8s-secret)	 - Make the project's secrets files, and keep them encrypted to the right keys
 * [autark8s tofu](#autark8s-tofu)	 - Run OpenTofu in one of the project's roots
@@ -401,9 +402,6 @@ Components:
 - `app:radar`: Radar: a view of the cluster's resources and their health, behind single sign-on
 - `app:zot`: Zot: a pull-through cache of the registries the cluster pulls from
 - `infra:actions-runner-controller`: Actions Runner Controller: the controller for GitHub Actions runner sets, with its metrics
-- `infra:alloy:traces`: Alloy takes OpenTelemetry traces and logs from the cluster's pods, on each node
-- `infra:alloy:write-local`: Alloy writes metrics and logs to the backends in this cluster: for the cluster that runs them
-- `infra:alloy:write-remote`: Alloy writes metrics and logs to the observability cluster's ingest address, with a credential
 - `infra:cert-manager:selfsigned`: A self-signed issuer, for a cluster that serves nothing to the outside
 - `infra:cloudnative-pg`: CloudNativePG: the Postgres operator, with its clusters' metrics and alerts
 - `infra:envoy-gateway`: Envoy Gateway: the cluster's Gateway for HTTPS routes, on addresses from its load-balancer pool
@@ -639,7 +637,7 @@ Bring a cluster in line with its topology
 
 **Synopsis**
 
-Renders the files that follow from the topology: the cluster's `cluster-vars.yaml` and `lb-pools.yaml`, `observability-vars.yaml` and `repo-vars.yaml` in `kubernetes/settings/`, and `kubernetes/<cluster>/controllers/generated/`, which lists TopoLVM with its storage classes while a node has a data disk, and trust-manager with the project's roots while `trust.roots` in `autark8s.yaml` names one. While it does, the cluster's `controllers/kustomization.yaml` and `apps/kustomization.yaml` list the Component that points the platform's callers at the bundle. It also writes `talos/<cluster>/kubernetes-ca.crt` from the cluster's Talos secrets, decrypting the certificate only, so a run after a CA rotation brings it up to date. Then shows what would change in them, the cluster's DNS, and OpenTofu's plan for the cluster's VMs.
+Renders the files that follow from the topology: the cluster's `cluster-vars.yaml` and `lb-pools.yaml`, `generated/observability-vars.yaml` and `repo-vars.yaml` in `kubernetes/settings/`, and `kubernetes/<cluster>/controllers/generated/`, which lists TopoLVM with its storage classes while a node has a data disk, trust-manager with the project's roots while `trust.roots` in `autark8s.yaml` names one, and Alloy with the signals and the writer that `observability.ingest` in `autark8s.yaml` and `telemetry.signals` in the cluster's topology file give it. While it does, the cluster's `controllers/kustomization.yaml` and `apps/kustomization.yaml` list the Component that points the platform's callers at the bundle. A cluster that writes to another's ingest, or to one outside the project, runs Alloy once it has its credential, `controllers/alloy/alloy-ingest.sops.yaml`, which sync then lists in its `controllers/kustomization.yaml`. A cluster that lists Alloy there itself gets none from sync. It also writes `talos/<cluster>/kubernetes-ca.crt` from the cluster's Talos secrets, decrypting the certificate only, so a run after a CA rotation brings it up to date. Then shows what would change in them, the cluster's DNS, and OpenTofu's plan for the cluster's VMs.
 
 The DNS is what `dns` in `autark8s.yaml` and in the cluster's topology file state: the cluster's infra zone `<cluster>.<dns.infra.zone>` with its delegation and the record of `api_hostname`, the app zones in its `dns.app_zones`, and the grants of its `dns.writers`. Each provider's driver, `autark8s-dns-<driver>`, makes them with the credentials of `dns.providers.<name>.credentials`, decrypted into memory. It writes a TXT marker beside each record it makes, and changes or deletes only the records its markers say are the cluster's. It never deletes a zone, and it refuses an OpenTofu plan that deletes a DNS resource it didn't make; apply that by hand with `autark8s cluster tofu <cluster> -- apply`. Where a driver lacks a capability, the dry run says what it does in its place. The DNS is made before the files are written and the plan applied.
 
@@ -1946,6 +1944,112 @@ autark8s init [directory] [flags]
 **SEE ALSO**
 
 * [autark8s](#autark8s)	 - Create and maintain autark8s projects
+
+## autark8s observability
+
+Say where the project's telemetry goes
+
+**Options**
+
+```text
+  -h, --help   help for observability
+```
+
+**Options inherited from parent commands**
+
+```text
+      --project string   a folder inside the project to work on (default ".")
+```
+
+**SEE ALSO**
+
+* [autark8s](#autark8s)	 - Create and maintain autark8s projects
+* [autark8s observability set](#autark8s-observability-set)	 - Send the project's telemetry to a cluster of it, or to an address
+* [autark8s observability unset](#autark8s-observability-unset)	 - Stop sending the clusters' telemetry
+
+## autark8s observability set
+
+Send the project's telemetry to a cluster of it, or to an address
+
+**Synopsis**
+
+Sets `observability.ingest` in `autark8s.yaml`, where every host and cluster of the project sends its metrics, logs and traces, and writes the files of every cluster that follow from it, as `autark8s cluster sync <cluster> --files-only` does.
+
+`--cluster` names the cluster of the project that is the ingest; it need not exist yet. Its address is `https://<cluster>.<dns.infra.zone>`, unless `--url` gives another. `--url` alone is an ingest outside the project. The command states the whole ingest: a `--url` you leave out is taken out.
+
+A cluster runs Alloy when its topology file lists what it sends in `telemetry.signals`, as `autark8s cluster add` writes it. The ingest's own cluster runs it with the local writer. Any other runs it with the remote writer once it has its credential file, `controllers/alloy/alloy-ingest.sops.yaml`, and runs none until then. A cluster whose own kustomization lists Alloy is left as it is.
+
+It stops before it changes a file when a cluster would lose an Alloy that its own kustomization adds to. In a terminal it asks before it writes; elsewhere it writes nothing without `--apply`. It ends with what is left for you.
+
+```text
+autark8s observability set [flags]
+```
+
+**Examples**
+
+```text
+  autark8s observability set --cluster observability
+  autark8s observability set --cluster mon --url https://observability.infra.example.com
+  autark8s observability set --url https://telemetry.example.com
+```
+
+**Options**
+
+```text
+      --apply            make the change without asking; outside a terminal the change is made only with it
+      --cluster string   the cluster of the project that is the ingest
+  -h, --help             help for set
+      --url string       the ingest's address, https://<host>[/<path>]; with --cluster, in place of the cluster's own name
+```
+
+**Options inherited from parent commands**
+
+```text
+      --project string   a folder inside the project to work on (default ".")
+```
+
+**SEE ALSO**
+
+* [autark8s observability](#autark8s-observability)	 - Say where the project's telemetry goes
+
+## autark8s observability unset
+
+Stop sending the clusters' telemetry
+
+**Synopsis**
+
+Takes `observability.ingest` out of `autark8s.yaml`, and Alloy with its credential out of what every cluster applies. The credential files stay in the project, so stating the ingest again brings each cluster back as it was.
+
+It stops before it changes a file while a cluster needs Alloy or the ingest's name, and says what to take out first: an addition of the cluster's own to Alloy, Alloy in the cluster's own kustomization, or LGTM. It changes no host: a host that sends goes on sending.
+
+In a terminal it asks before it writes; elsewhere it writes nothing without `--apply`.
+
+```text
+autark8s observability unset [flags]
+```
+
+**Examples**
+
+```text
+  autark8s observability unset
+```
+
+**Options**
+
+```text
+      --apply   make the change without asking; outside a terminal the change is made only with it
+  -h, --help    help for unset
+```
+
+**Options inherited from parent commands**
+
+```text
+      --project string   a folder inside the project to work on (default ".")
+```
+
+**SEE ALSO**
+
+* [autark8s observability](#autark8s-observability)	 - Say where the project's telemetry goes
 
 ## autark8s repo
 

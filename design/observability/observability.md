@@ -60,7 +60,7 @@ How every cluster and host is observed: one observability cluster that all of th
 ## 4. Access
 
 - **Grafana:** `grafana.<cluster>.<zone>`. People sign in through the OpenID Connect provider, whose roles set their Grafana role ([sign-in and roles](../sign-in-and-roles.md)).
-- **Ingest:** writers push to `observability.<zone>`, on only the paths they use:
+- **Ingest:** writers push to the ingest's host, on only the paths they use:
   - Loki's push and rules paths, passed on as they are;
   - Mimir's push and rules paths, and Tempo's traces path, each under a prefix that is removed.
 - **Both hostnames are served like all ingress** ([ingress.md](../ingress.md)).
@@ -90,6 +90,37 @@ How every cluster and host is observed: one observability cluster that all of th
 - **Series that churn without telling anyone anything are dropped** at the source, before they are sent. On every cluster: the node exporter's series for the CNI's per-pod interfaces, one per pod.
 - **A cluster can drop more of its own.** The metrics and traces components each ship a file of drop rules that drops nothing: `metrics-drop.alloy` for per-pod series, `traces-drop.alloy` for spans. A cluster replaces either with its own file, in a component listed after the signal's.
   - The example: `ci` keeps only a few series of its runner pods, since each runs one job and goes (`examples/reference/kubernetes/ci/controllers/alloy-metrics-drop/`).
+
+### What decides a cluster's Alloy
+
+One fact of the project, `observability.ingest`, says where telemetry goes. The cluster's `telemetry.signals` say what it sends. `autark8s cluster sync` derives the rest into `controllers/generated/`, as it does for storage and DNS:
+
+| The cluster                                              | What is derived                                              |
+| -------------------------------------------------------- | ------------------------------------------------------------ |
+| is in a project with no ingest, or states no signals     | no Alloy                                                     |
+| is the ingest's                                          | Alloy, its signals and the local writer                      |
+| is another, and has its credential file                  | Alloy, its signals and the remote writer                     |
+| is another, without that file                            | no Alloy, and the command names the file                     |
+| lists the platform's Alloy itself, in a project with one | nothing: it is the way out for a cluster with its own writer |
+
+- **Why derived, not picked:** Alloy without a writer crash-loops and holds its Flux layer back. A person who picks the writer by hand can write such a cluster; a derived one always has somewhere to send.
+- **No ingest means no Alloy,** not an Alloy that collects and sends nothing, which would cost memory on every node for nothing anyone can look at.
+- **A missing credential means no Alloy** for the same reason: a pod without its Secret never starts, and the layer never becomes Ready.
+- **The credential's entry is in the cluster's own kustomization,** since `generated/` can't list a file outside its folder. Sync adds the entry and takes it out; the file stays.
+- **The named cluster need not exist yet,** as hosts and clusters are set up before the cluster behind the ingest.
+- **The settings file keeps both its keys with no ingest,** empty: the Flux layers require the ConfigMap, and the `substitution` check a key for every variable.
+- **Alloy is not taken from what needs it.** A cluster's own addition to a derived Alloy, a patch or a `metrics-drop.alloy`, doesn't build without Alloy, and LGTM's listener needs the ingest's name. A command that would remove either stops before it writes, and names what to take out first. It looks at every cluster, since the settings file is shared. A cluster that never had a derived Alloy loses nothing, so an agent of its own in a namespace called `alloy` is left alone.
+- **A part of the platform's Alloy in the cluster's own kustomization counts as Alloy listed by hand,** so no second writer or signal is derived beside it. Where one is derived already, the sync stops and names the part.
+- **An agent of a cluster's own keeps the credential it lists.** A sync takes the credential's entry out of a cluster that runs no Alloy, but not while the cluster has things of its own in the namespace `alloy`.
+- **The update leaves a cluster whose own config would win over the platform's.** Kustomize runs a kustomization's generators before its components, so from `generated/` the platform's signals and writer come first, and a generator of the cluster's own on `alloy-node` or `alloy-rules` comes last. One that replaces the ConfigMap, or merges a signal's or the writer's file, could stop its telemetry. So could a patch for Alloy in a component of its own that is listed before the platform's last one. Drop rules of its own may start to apply.
+- **Signals are opt-in.** `cluster add` writes `[metrics, logs, audit]`, and the update writes what each cluster it moves sends today. A topology file without `telemetry.signals` means no signals, so a cluster that ran no Alloy before the update stays without it. The commands name such a cluster while the project has an ingest; `signals: []` says it is meant. No absent key switches something on, as with the ingest, and a cluster's file shows what it sends.
+  - Rejected: `metrics`, `logs` and `audit` when the key is missing. A cluster whose Alloy entries a person had taken out would get Alloy from the first sync after the update.
+  - Rejected: a required key. A project that has not run the update would fail its schema in every cluster file, and could be stopped at a host command such as `host unlock`.
+- **A project that states no ingest and still has v0.2's setup** (`base_remote_url`, or a cluster that lists Alloy) is refused by `check`, `cluster sync`, `cluster add` and the `observability` commands, and pointed to `autark8s update`. A sync would empty the address its clusters send to.
+- **Rejected: `cluster add` writes the remote writer with a generated credential.** A new project would send to an ingest it doesn't have.
+- **Rejected: a base Alloy whose writer has no endpoint,** or Alloy arriving with a writer component. Either stops the crash loop and leaves the choice of a writer to a hand edit on every cluster.
+- **Rejected: the ingest follows from the cluster that has LGTM.** It would hide a setting of the whole project in one cluster's component, and an ingest outside the project has none.
+- **Rejected: signals as components a person lists.** They break the build when the ingest goes, and stating one later would mean adding them on every cluster.
 
 ## 7. What runs on a host
 

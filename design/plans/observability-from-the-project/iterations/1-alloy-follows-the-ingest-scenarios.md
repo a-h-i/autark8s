@@ -1,5 +1,7 @@
 Status: approved 2026-12-26
 
+Amended 2026-12-26 for opt-in signals, as the maintainer decided.
+
 # A cluster's Alloy follows the stated ingest
 
 Iteration 1 of [the plan](../design.md#1-a-clusters-alloy-follows-the-stated-ingest).
@@ -17,12 +19,13 @@ Iteration 1 of [the plan](../design.md#1-a-clusters-alloy-follows-the-stated-ing
 - **Given** a project from `autark8s init` that states no ingest, with an installed host
 - **When** I run `autark8s cluster add demo`, add a worker and the state bucket's credentials, and run `autark8s cluster sync demo` and `autark8s cluster bootstrap demo`
 - **Then** `autark8s check` passes, all five Flux layers are Ready, the cluster runs no Alloy, and no command asked me for a writer or a credential for the cluster
+- **And** `cluster add` wrote `telemetry.signals: [metrics, logs, audit]` into the topology file of `demo`: what it sends once the project has an ingest
 
 ### B. Stating, changing and dropping the ingest
 
 **2 ★ I state the project's ingest (O1, O2)**
 
-- **Given** a project with no ingest, whose clusters `mon` and `ci` run no Alloy, and `ci` has its credential file
+- **Given** a project with no ingest, whose clusters `mon` and `ci` list metrics, logs and audit and run no Alloy, and `ci` has its credential file
 - **When** I run `autark8s observability set` as below, and say yes to the change it shows
 - **Then** every cluster's files follow in that one run, `autark8s check` passes, and the command ends with what is left for me to do
 
@@ -33,6 +36,7 @@ Iteration 1 of [the plan](../design.md#1-a-clusters-alloy-follows-the-stated-ing
 | `--url https://telemetry.other.com`  | that address           | the same                                              | Alloy with the remote writer | the hosts                                  |
 
 - **And** each Alloy sends metrics, logs and audit
+- **And** a cluster `quiet`, which has a credential file and no `telemetry.signals`, still runs no Alloy, and what is left for me names it and that it states no signals; a sync of `quiet` says so too
 - **And** when I say no, or run it outside a terminal without `--apply`, nothing is written
 
 **3 I change the ingest (O3)**
@@ -67,7 +71,7 @@ Iteration 1 of [the plan](../design.md#1-a-clusters-alloy-follows-the-stated-ing
 | Alloy listed by hand                                        | The project would count as one that has not moved, and be refused |
 | the LGTM stack                                              | Its listener and certificate would have no name                   |
 
-- **And** the first row holds for every command that would take that cluster's Alloy away: a sync after `signals: []`, and an `observability set` that leaves it without a credential
+- **And** the first row holds for every command that would take that cluster's Alloy away: a sync after `signals: []` or after the key is taken out, and an `observability set` that leaves it without a credential
 
 **6 A hand edit does the same**
 
@@ -83,17 +87,18 @@ Iteration 1 of [the plan](../design.md#1-a-clusters-alloy-follows-the-stated-ing
 - **When** I write `telemetry.signals` in its topology file and sync the cluster
 - **Then** it sends what the list says, and no other cluster changes
 
-| The list                         | The cluster                                                         |
-| -------------------------------- | ------------------------------------------------------------------- |
-| is missing                       | sends metrics, logs and audit                                       |
-| `[metrics, logs]`                | sends those two                                                     |
-| `[metrics, logs, audit, traces]` | also takes its pods' traces and sends them                          |
-| `[]`                             | runs no Alloy, the ingest's own cluster too                         |
-| has a name that is no signal     | is refused by `check` and the sync, which names it; no file changes |
+| The list                                             | The cluster                                                                  |
+| ---------------------------------------------------- | ---------------------------------------------------------------------------- |
+| is missing                                           | sends nothing and runs no Alloy, and the sync says that it states no signals |
+| `[metrics, logs, audit]`, as `cluster add` writes it | sends those three                                                            |
+| `[metrics, logs]`                                    | sends those two                                                              |
+| `[metrics, logs, audit, traces]`                     | also takes its pods' traces and sends them                                   |
+| `[]`                                                 | runs no Alloy, the ingest's own cluster too                                  |
+| has a name that is no signal                         | is refused by `check` and the sync, which names it; no file changes          |
 
 **8 A cluster without a credential waits for it (O1)**
 
-- **Given** a project with an ingest, and a cluster that is not the ingest's and has no credential file, such as one just made by `autark8s cluster add`
+- **Given** a project with an ingest, and a cluster that lists its signals, is not the ingest's and has no credential file, such as one just made by `autark8s cluster add`
 - **When** I sync the cluster
 - **Then** it runs no Alloy, its Flux layers are Ready, and the sync names the file it lacks
 - **And** once I have made that file with `autark8s secret new` and synced again, the cluster runs Alloy with that credential, with no other edit of mine
@@ -103,7 +108,7 @@ Iteration 1 of [the plan](../design.md#1-a-clusters-alloy-follows-the-stated-ing
 - **Given** a project with an ingest, and a cluster whose own kustomization lists Alloy, with a writer of its own
 - **When** I sync the cluster, or state another ingest
 - **Then** its Alloy, signals and writer stay as I wrote them, and the command says that it derives none for this cluster
-- **And** once I take my entries out and sync, the cluster gets what the ingest and its signals say
+- **And** once I take my entries out, list its signals in its topology file and sync, the cluster gets what the ingest and those signals say
 
 ### D. Updating a v0.2 project
 
@@ -114,21 +119,22 @@ Iteration 1 of [the plan](../design.md#1-a-clusters-alloy-follows-the-stated-ing
 - **Then** the project states its ingest as below, my comments are kept, each cluster and the shared settings build the same manifests as before from the same platform release, and the hosts send to the same address
 - **And** `autark8s check` passes, and a sync of each cluster changes nothing
 
-| The v0.2 project                                            | States afterwards                                                         |
-| ----------------------------------------------------------- | ------------------------------------------------------------------------- |
-| The cluster `observability` has the local writer            | `ingest: { cluster: observability }`                                      |
-| The cluster `obs` has the local writer                      | `ingest: { cluster: obs, url: https://observability.<zone> }`             |
-| One local writer, and a `base_remote_url`                   | that cluster, with the old address as `url` where it is not the cluster's |
-| No local writer, whether or not anything answers            | `ingest: { url: <the address it sends to> }`                              |
-| A cluster with fewer signals than the three, or with traces | also that cluster's `telemetry.signals`                                   |
-| A cluster with a metrics filter of its own                  | the filter stays in the cluster's own kustomization                       |
-| A v0.1 project, updated in one go                           | the same as one updated by way of the latest release                      |
+| The v0.2 project                                                   | States afterwards                                                                                        |
+| ------------------------------------------------------------------ | -------------------------------------------------------------------------------------------------------- |
+| The cluster `observability` has the local writer                   | `ingest: { cluster: observability }`                                                                     |
+| The cluster `obs` has the local writer                             | `ingest: { cluster: obs, url: https://observability.<zone> }`                                            |
+| One local writer, and a `base_remote_url`                          | that cluster, with the old address as `url` where it is not the cluster's                                |
+| No local writer, whether or not anything answers                   | `ingest: { url: <the address it sends to> }`                                                             |
+| Any cluster whose Alloy the update moves                           | also that cluster's `telemetry.signals`: the ones it has today, be they the three, fewer, or with traces |
+| A cluster with no Alloy entries, with or without a credential file | nothing for that cluster: its topology file is as it was, and it still runs no Alloy                     |
+| A cluster with a metrics filter of its own                         | the filter stays in the cluster's own kustomization                                                      |
+| A v0.1 project, updated in one go                                  | the same as one updated by way of the latest release                                                     |
 
 **11 A cluster the update can't describe keeps its entries (O7)**
 
 - **Given** a v0.2 project where one cluster has a writer of its own, both writers, no writer, or a writer other than the one its ingest and credential would give it
 - **When** I run `autark8s update`
-- **Then** that cluster's files keep its Alloy entries and it builds the same manifests, the other clusters are moved, and the update names the cluster, what it found, and how to let it follow the ingest
+- **Then** that cluster's files keep its Alloy entries and it builds the same manifests, the other clusters are moved, and the update names the cluster, what it found, and how to let it follow the ingest, its signals to list included, as the update writes none for it
 
 **12 Two clusters could be the ingest**
 
@@ -212,9 +218,7 @@ The maintainer approved each recommendation below with the scenarios, and [the d
 - **P3. The journey stopped on GitHub's request limit** (403, 2026-12-26), not on a difference. The first cut's author saw it pass on this branch. It also needs a new `tests/update-journey/make/` script, as the last one adds the components scenario 14 refuses.
 - **P4. A live `autark8s update` waits for a release candidate.** Scenarios 10 to 12 are proven on files, which is all the update changes.
 
-- **P5. A level between the files and the dev platform, in CI: a kind cluster.** Today no test applies a cluster's manifests, so 1 and 8 are shown only by the live run. [The ADI bridge's live run](../../../../adi/bridge/live/run) makes a kind cluster with Flux's controllers, Cilium in default deny and HelmReleases to Ready, in about twelve minutes and with docker; a run of that shape holds 1 and 8.
-  - **Not the Talos nodes in rootless podman:** Cilium can't run in them, as the kernel refuses eBPF in a rootless container ([findings](../findings.md#a-cluster-in-rootless-containers)), and a cluster's controllers layer holds Cilium. They stay for tests that need Talos and the Kubernetes API alone.
-  - **Alloy's own start is not promised in kind either:** its DaemonSet runs in the node's network namespace and reads the node's paths. That a cluster is Ready without Alloy, and stays Ready while a writer waits for its credential, needs neither.
+- **P5. A kind cluster in CI could hold 1 and 8; it is not built, as the dev platform shows them** (the maintainer, 2026-12-26).
 
 **Shown at acceptance:** the live run of 1 and 8, the comparison of 10 with the journey's report, and the output of `observability set`, `observability unset` and one refusal as an adopter reads them.
 

@@ -154,6 +154,13 @@ func git(t *testing.T, root string, args ...string) string {
 // testRepo is the repository newProject's project syncs from.
 const testRepo = "ssh://git@github.com/example-org/example-project"
 
+// addLGTM makes the cluster the project's ingest, and adds LGTM to it.
+func addLGTM(t *testing.T, root, cluster string) {
+	t.Helper()
+	autark8s(t, "--project", root, "observability", "set", "--cluster", cluster, "--apply")
+	autark8s(t, "--project", root, "cluster", "component", "add", cluster, "app:lgtm")
+}
+
 // newProject renders a project pinned to tools with a cluster for each name and commits the result. The first cluster's OCIRepository pins a digest; its modules are by tag.
 func newProject(t *testing.T, tools string, clusters ...string) string {
 	t.Helper()

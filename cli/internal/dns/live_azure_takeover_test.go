@@ -123,7 +123,7 @@ moved {
 		t.Fatal(err)
 	}
 	p := newCommandProject(t,
-		fmt.Sprintf("observability: { base_remote_url: https://ingest.example.com/acme }\nrepo: { url: \"ssh://git@github.com/o/p\" }\n"+
+		fmt.Sprintf("observability: { ingest: { url: https://ingest.example.com/acme } }\nrepo: { url: \"ssh://git@github.com/o/p\" }\n"+
 			"dns: { infra: { zone: %[1]s, provider: azure },\n"+
 			"providers: { azure: { driver: azure, credentials: dns/azure.sops.yaml, settings: { subscription_id: %[2]q, resource_group: %[3]q } } },\n"+
 			"zones: { %[1]s: { provider: azure }, %[4]s: { provider: azure, parent: %[1]s } } }\n", parent, subscription, group, app),
