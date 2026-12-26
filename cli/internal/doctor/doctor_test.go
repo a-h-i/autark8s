@@ -203,7 +203,9 @@ func TestTheAdminRoleNamesTheKeyAndWhatInstallsAMissingTool(t *testing.T) {
 	write(t, release, "ID=ubuntu\nID_LIKE=debian\n", 0o644)
 	was := osRelease
 	osRelease = release
-	t.Cleanup(func() { osRelease = was })
+	wasOS := goos
+	goos = "linux"
+	t.Cleanup(func() { osRelease, goos = was, wasOS })
 
 	groups := Doctor{Env: tool.Plain(m.root)}.Diagnose(context.Background(), Admin)
 	if len(groups) != 2 || !strings.HasPrefix(groups[1].Title, "admin: ") {
@@ -221,10 +223,51 @@ func TestTheAdminRoleNamesTheKeyAndWhatInstallsAMissingTool(t *testing.T) {
 		t.Errorf("ssh-keyscan: %+v", l)
 	}
 
-	wasOS := goos
 	goos = "darwin"
-	t.Cleanup(func() { goos = wasOS })
 	if l := lines(Doctor{Env: tool.Plain(m.root)}.Diagnose(context.Background(), Admin))["xorriso is installed (OpenTofu builds config ISOs with it)"]; l.Fix != "brew install xorriso" {
 		t.Errorf("macOS: %+v", l)
+	}
+}
+
+func TestTheAdminRoleLooksForTheKeyWhereSopsDoes(t *testing.T) {
+	const inConfig, inLibrary = ".config/sops/age/keys.txt", "Library/Application Support/sops/age/keys.txt"
+	for name, c := range map[string]struct {
+		goos, key, xdg, file string
+		want                 string
+		ok                   bool
+		fix                  string
+	}{
+		"Linux":                           {goos: "linux", key: inConfig, want: inConfig, ok: true},
+		"macOS":                           {goos: "darwin", key: inLibrary, want: inLibrary, ok: true},
+		"macOS, the key in ~/.config":     {goos: "darwin", key: inConfig, want: inLibrary, fix: "export SOPS_AGE_KEY_FILE=~/.config/sops/age/keys.txt"},
+		"macOS, no key":                   {goos: "darwin", want: inLibrary, fix: "make it as docs/runbooks/set-up-a-workstation.md says"},
+		"macOS with XDG_CONFIG_HOME":      {goos: "darwin", key: "xdg/sops/age/keys.txt", xdg: "xdg", want: "xdg/sops/age/keys.txt", ok: true},
+		"macOS with SOPS_AGE_KEY_FILE":    {goos: "darwin", key: inConfig, file: inConfig, want: inConfig, ok: true},
+		"SOPS_AGE_KEY_FILE names no file": {goos: "linux", key: inConfig, file: "none.txt", want: "none.txt", fix: "correct or unset SOPS_AGE_KEY_FILE"},
+		"macOS, it names no file":         {goos: "darwin", key: inConfig, file: "none.txt", want: "none.txt", fix: "correct or unset SOPS_AGE_KEY_FILE"},
+		"macOS, it and XDG_CONFIG_HOME":   {goos: "darwin", key: inConfig, xdg: ".config", file: "none.txt", want: "none.txt", fix: "correct or unset SOPS_AGE_KEY_FILE"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			m := newFakeMise(t)
+			home := os.Getenv("HOME")
+			if c.key != "" {
+				write(t, filepath.Join(home, c.key), "key", 0o600)
+			}
+			if c.xdg != "" {
+				t.Setenv("XDG_CONFIG_HOME", filepath.Join(home, c.xdg))
+			}
+			if c.file != "" {
+				t.Setenv("SOPS_AGE_KEY_FILE", filepath.Join(home, c.file))
+			}
+			was := goos
+			goos = c.goos
+			t.Cleanup(func() { goos = was })
+
+			what := "admin age key at " + filepath.Join(home, c.want)
+			line, found := lines(Doctor{Env: tool.Plain(m.root)}.Diagnose(context.Background(), Admin))[what]
+			if !found || line.OK != c.ok || !c.ok && !strings.Contains(line.Fix, c.fix) {
+				t.Errorf("%q: found %v, %+v", what, found, line)
+			}
+		})
 	}
 }

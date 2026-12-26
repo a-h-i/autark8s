@@ -152,7 +152,7 @@ func (d Doctor) tools(ctx context.Context) ([]miseTool, error) {
 func (d Doctor) admin(ctx context.Context) []Line {
 	key := d.ageKey()
 	_, err := os.Stat(key)
-	lines := []Line{{OK: err == nil, What: "admin age key at " + key, Fix: "make it as docs/runbooks/set-up-a-workstation.md says (4. Your age key)"}}
+	lines := []Line{{OK: err == nil, What: "admin age key at " + key, Fix: d.ageKeyFix()}}
 	switch where, toMake, err := runtimedir.Where(ctx, d.Env); {
 	case err != nil:
 		lines = append(lines, Line{What: "decrypted files go in memory: " + err.Error(), Fix: "use a session whose XDG_RUNTIME_DIR is /run/user/<uid> on tmpfs, as systemd makes it"})
@@ -218,10 +218,28 @@ func (d Doctor) ageKey() string {
 		return f
 	}
 	config := d.Env.Get("XDG_CONFIG_HOME")
-	if config == "" {
+	switch {
+	case config != "":
+	case goos == "darwin":
+		config = filepath.Join(d.Env.Get("HOME"), "Library", "Application Support")
+	default:
 		config = filepath.Join(d.Env.Get("HOME"), ".config")
 	}
 	return filepath.Join(config, "sops", "age", "keys.txt")
+}
+
+// ageKeyFix says how to give sops the admin's age key when there is none at ageKey.
+func (d Doctor) ageKeyFix() string {
+	const makeOne = "make it as docs/runbooks/set-up-a-workstation.md says (4. Your age key)"
+	if d.Env.Get("SOPS_AGE_KEY_FILE") != "" {
+		return "correct or unset SOPS_AGE_KEY_FILE, which names this path; if you have no key yet, " + makeOne
+	}
+	if goos == "darwin" {
+		if _, err := os.Stat(filepath.Join(d.Env.Get("HOME"), ".config", "sops", "age", "keys.txt")); err == nil {
+			return "sops doesn't read your key in ~/.config on macOS: add `export SOPS_AGE_KEY_FILE=~/.config/sops/age/keys.txt` to your shell's profile, and open a new terminal"
+		}
+	}
+	return makeOne
 }
 
 // Fix runs what fixes the workstation's tools: mise self-update when mise is too old for the project, mise lock when

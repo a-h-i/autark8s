@@ -113,10 +113,10 @@ setup() {
   if [[ "$output" == *"  FAIL  "* ]]; then [ "$status" -eq 1 ]; else [ "$status" -eq 0 ]; fi
 }
 
-@test "doctor admin reports a missing admin age key, says how to make it, and exits 1" {
+@test "doctor admin reports a missing admin age key, says how to fix it, and exits 1" {
   run autark8s doctor admin
   [ "$status" -eq 1 ]
-  [[ "$output" == *$'\n'"  FAIL  admin age key at $SOPS_AGE_KEY_FILE"$'\n'"        fix: make it as docs/runbooks/set-up-a-workstation.md says"* ]]
+  [[ "$output" == *$'\n'"  FAIL  admin age key at $SOPS_AGE_KEY_FILE"$'\n'"        fix: correct or unset SOPS_AGE_KEY_FILE, "*"make it as docs/runbooks/set-up-a-workstation.md says"* ]]
 }
 
 @test "doctor admin runs the repo and admin groups in that order" {
