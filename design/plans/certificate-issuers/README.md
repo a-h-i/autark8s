@@ -13,3 +13,4 @@ A plan, not a description of the repo.
 | [decisions.md](decisions.md)                                                                             | What was decided, why, and what was rejected                |
 | [findings.md](findings.md)                                                                               | Verified facts from the code and dependencies               |
 | [iterations/1-schema-reader-and-update-scenarios.md](iterations/1-schema-reader-and-update-scenarios.md) | The acceptance scenarios for Iteration 1                    |
+| [iterations/2-render-clusterissuers-scenarios.md](iterations/2-render-clusterissuers-scenarios.md)       | The acceptance scenarios for Iteration 2                    |

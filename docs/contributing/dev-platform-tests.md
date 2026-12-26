@@ -118,7 +118,7 @@ Each judgement has a break, a step that fails with a message that names it.
 
 It also judges, without a break of its own: the join (two voting members at one raft index, the new node's control plane pods Ready, both addresses in each node's static hosts, the proxy on the new host with the old host as a backup) and the DNS records (only the new host's address).
 
-With the old control plane reset and still in the topology, it reads sync's dry run and prints a `finding:` line saying whether the plan starts the VM again. It applies nothing.
+With the old control plane reset and still in the topology, it reads sync's dry run, and fails unless the plan starts the VM again, as the runbook warns. It applies nothing.
 
 The etcd snapshot stays in the run's runtime folder and goes with it, unless `--keep`.
 
@@ -155,7 +155,7 @@ Each judgement has a break, a step that fails with a message that names it.
 
 It also judges, without a break of its own: the join (four voting members at one raft index, the new node's control plane pods Ready, every control plane's address in each node's static hosts, each host's proxy with its own control plane and the other hosts as backups) and the DNS records (the three remaining hosts' addresses).
 
-With the old control plane reset and still in the topology, it prints the same `finding:` line as `move`. The first apply of the join fails with `connection refused` when the new VM boots slowly; the stage then waits a minute, applies again and prints a `finding:` at the end of the run.
+With the old control plane reset and still in the topology, it judges sync's dry run as `move` does. The first apply of the join fails with `connection refused` when the new VM boots slowly; the stage then waits a minute, applies again and prints a `finding:` at the end of the run.
 
 ### The `lost3` stage
 
