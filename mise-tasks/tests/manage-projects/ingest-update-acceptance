@@ -48,6 +48,9 @@ setup() {
   source "$repo/scripts/lib/lib.sh"
   # shellcheck source=../../../scripts/capture-inventory.sh
   source "$repo/scripts/capture-inventory.sh"
+  # The signals each cluster's topology file states after the update, as signals prints them. A test changes its own.
+  declare -gA stated
+  stated=([observability]='["audit","logs","metrics"]' [obs]='["audit","logs","metrics"]' [ci]='["audit","logs","metrics"]')
 }
 
 # own <cluster>: the kustomization of the cluster's controllers, which its people edit.
@@ -68,6 +71,12 @@ has_signals() {
   for signal in "$@"; do
     signal=$signal yq -i '.components += ["../../autark8s/controllers/alloy/signals/" + strenv(signal)]' "$file"
   done
+}
+
+# has_no_alloy <cluster>: a person has taken the cluster's Alloy entries out, and left the credential file.
+has_no_alloy() {
+  yq -i 'del(.resources[] | select(. == "*/controllers/alloy" or . == "alloy/alloy-ingest.sops.yaml")) | del(.components[] | select(. == "*/controllers/alloy/*"))
+    | del(.components | select(length == 0))' "$(own "$1")"
 }
 
 # has_base_url <url>: the project states where it sends, and its settings file follows.
@@ -110,7 +119,7 @@ hosts_address() {
   mv "$BATS_TEST_TMPDIR/mise.toml" mise.toml
 }
 
-# update_states <ingest>: the update states the ingest, given as JSON, and leaves what the project runs and says as it was.
+# update_states <ingest>: the update states the ingest, given as JSON, and the signals in stated, and leaves what the project runs and says as it was.
 update_states() {
   local cluster address before=$BATS_TEST_TMPDIR/before after=$BATS_TEST_TMPDIR/after
   has_comments
@@ -134,6 +143,11 @@ update_states() {
     echo "the project states observability: $output"
     echo "expected: {\"ingest\":$1}"; return 1
   }
+  for cluster in "${!stated[@]}"; do
+    [ "$(signals "$cluster")" = "${stated[$cluster]}" ] || {
+      echo "$cluster states the signals $(signals "$cluster"), expected ${stated[$cluster]}"; return 1
+    }
+  done
   manifests >"$after"
   diff "$before" "$after"
   comments >"$after.comments"
@@ -194,13 +208,22 @@ signals() { yq -o=json -I=0 '.telemetry.signals | select(. != null) |= sort' "to
   update_states '{"url":"https://telemetry.example.net/acme"}'
 }
 
-@test "clusters with fewer signals and with traces state theirs" {
+@test "clusters with fewer signals and with traces state the ones they have" {
   has_local_writer observability
   has_signals observability metrics logs audit traces
   has_signals ci metrics
+  stated[observability]='["audit","logs","metrics","traces"]'
+  stated[ci]='["metrics"]'
   update_states '{"cluster":"observability"}'
-  [ "$(signals observability)" = '["audit","logs","metrics","traces"]' ]
-  [ "$(signals ci)" = '["metrics"]' ]
+}
+
+@test "a cluster with no Alloy entries gets nothing written, and still runs no Alloy" {
+  has_local_writer observability
+  has_no_alloy ci
+  stated[ci]=null
+  update_states '{"cluster":"observability"}'
+  # update_states commits the v0.2 project first.
+  git diff --exit-code "$(git rev-list --max-parents=0 HEAD)" -- topology/clusters/ci.yaml
 }
 
 @test "a cluster's own metrics filter stays in its own kustomization" {
