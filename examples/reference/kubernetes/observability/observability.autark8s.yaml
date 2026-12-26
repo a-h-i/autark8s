@@ -8,8 +8,8 @@ spec:
   interval: 1h
   url: oci://ghcr.io/a-h-i/autark8s/kubernetes
   ref:
-    tag: v0.2.2
-    digest: sha256:122bb864700d60362d098eb041d684b7a522316877c8abc65bd426cf014bc2fd
+    tag: v0.2.3
+    digest: sha256:d2cb9bf90e64733f5c086665c255c2d797c8beca14dea62ecd859bb3ba961be2
   # Flux takes the release only with a valid cosign signature from the platform's release workflow.
   verify:
     provider: cosign
