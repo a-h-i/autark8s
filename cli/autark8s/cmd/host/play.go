@@ -11,6 +11,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"slices"
 	"strings"
 
 	"github.com/spf13/cobra"
@@ -31,6 +32,8 @@ type playVerb struct {
 	install bool
 	// neverAsks makes a run without --apply end after the dry run.
 	neverAsks bool
+	// ownLimit refuses a forwarded limit: the run is on the named hosts, whatever the arguments say.
+	ownLimit bool
 }
 
 var playVerbs = []playVerb{
@@ -66,11 +69,11 @@ var playVerbs = []playVerb{
 		example: "  autark8s host reboot host-1\n  autark8s host reboot host-1 host-2 --apply",
 	},
 	{
-		name: "wipe", playbook: "wipe", neverAsks: true,
+		name: "wipe", playbook: "wipe", neverAsks: true, ownLimit: true,
 		short: "Erase every drive of hosts and power them off, without asking",
-		long: "Erases every drive of each host, from whatever Linux it runs, its installed system or a provider's rescue system, and powers it off. Nothing is installed. **Nothing on the drives can be recovered.**\n\n" +
+		long: "Erases every drive of each host, from whatever Linux it runs, its installed system or a provider's rescue system, and tells it to power off. Nothing is installed. **Nothing on the drives can be recovered.**\n\n" +
 			"**It never asks,** unlike the other host commands. Without `--apply` it changes nothing: it lists, per host, the drives it would erase, what they hold and the VMs that run there. With `--apply` it erases them at once, running VMs included.\n\n" +
-			"It refuses a server whose SSH key or hardware isn't the host's. Each drive is discarded, or overwritten from start to end where a discard doesn't empty it, which takes hours on a large hard disk. " +
+			"It refuses a server whose SSH key or hardware isn't the host's. Each drive is discarded and read back in full, or overwritten from start to end where a discard doesn't empty it, which takes hours on a large hard disk. " +
 			"A host with a drive that could not be erased stays on, and the command fails and names the drive.",
 		example: "  autark8s host wipe host-1\n  autark8s host wipe host-1 host-2 --apply",
 	},
@@ -91,6 +94,9 @@ func playCommand(v playVerb) *cobra.Command {
 			hosts, extra := args, []string(nil)
 			if dash := cmd.ArgsLenAtDash(); dash >= 0 {
 				hosts, extra = args[:dash], args[dash:]
+			}
+			if v.ownLimit && slices.ContainsFunc(extra, isLimit) {
+				return errors.New("--limit can't be forwarded: name the hosts before --")
 			}
 			session := interact.New(cmd)
 			if len(hosts) == 0 && v.neverAsks {
@@ -120,6 +126,10 @@ func playCommand(v playVerb) *cobra.Command {
 	return cmd
 }
 
+func isLimit(arg string) bool {
+	return arg == "--limit" || strings.HasPrefix(arg, "--limit=") || strings.HasPrefix(arg, "-l")
+}
+
 func checkHosts(root string, hosts []string) error {
 	for _, h := range hosts {
 		if project.CheckHostName(h) != nil {
@@ -137,7 +147,7 @@ func runPlay(cmd *cobra.Command, session *interact.Session, v playVerb, env tool
 	root := env.Root()
 	out := cmd.OutOrStdout()
 	play := func(check bool, args []string) error {
-		p := ansible.Play{Playbook: v.playbook, Hosts: hosts, Check: check, Args: args}
+		p := ansible.Play{Playbook: v.playbook, Hosts: hosts, Check: check, Args: args, LimitLast: v.ownLimit}
 		var written []string
 		if v.install && !check {
 			p.Yes = true

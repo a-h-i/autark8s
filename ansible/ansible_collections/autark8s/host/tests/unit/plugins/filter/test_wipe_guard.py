@@ -103,6 +103,7 @@ def test_every_drive_is_a_target_with_what_it_holds():
             "id": A,
             "device": DEV_A,
             "gib": 512,
+            "bytes": 512 * GIB,
             "holds": [
                 "gpt",
                 "ext4 on /dev/nvme0n1p2",
@@ -116,6 +117,7 @@ def test_every_drive_is_a_target_with_what_it_holds():
             "id": B,
             "device": DEV_B,
             "gib": 512,
+            "bytes": 512 * GIB,
             "holds": [
                 "gpt",
                 "LVM2_member on /dev/sda1",

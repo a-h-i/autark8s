@@ -234,7 +234,7 @@ elif cmd == "true":
     pass
 elif cmd == "cat /run/autark8s-wipe.json":
     # What the wipe has done to the drives its kickstart names: $STUB_WIPE_FAILED could not be erased.
-    ids = json.loads(re.search(r"^main\((\[.*\])\)$", open(state("ks.cfg")).read(), re.M).group(1))
+    ids = json.loads(re.search(r"^main\((\{.*\})\)$", open(state("ks.cfg")).read(), re.M).group(1))
     failed = {"state": "failed", "error": "[Errno 5] Input/output error"}
     drives = {did: failed if did == env("STUB_WIPE_FAILED") else {"state": "discarded"} for did in ids}
     print(json.dumps({"ended": env("STUB_WIPE") != "never", "problems": [], "luks": ["/dev/md127"], "drives": drives}))

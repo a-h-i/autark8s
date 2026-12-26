@@ -28,6 +28,7 @@ class Server:
         self.calls = []
         self.fails = {}
         self.luks = []
+        self.others = []
         spec = importlib.util.spec_from_file_location("wipe_drives", SCRIPT)
         self.wipe = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(self.wipe)
@@ -63,17 +64,22 @@ class Server:
         out = ""
         if argv[:2] == ("lsblk", "-dno"):
             out = "disk\n"
+        elif argv[:2] == ("lsblk", "-dnpo"):
+            out = "".join(f"{line}\n" for line in [*(f"{path} disk" for path in self.answers), *self.others])
         elif argv[0] == "lsblk":
             out = "/dev/sda \n" + "".join(f"{v} crypto_LUKS\n" for v in self.luks)
         rc, err = self.fails.get(" ".join(argv), (0, ""))
         return subprocess.CompletedProcess(argv, rc, out, err)
 
     def followed(self, drives):
-        """Wipes the drives and returns what the workstation makes of the status the wipe left."""
-        self.wipe.main(drives)
+        """Wipes the drives, of the size the preview saw or the one given, and returns what the workstation makes of the status."""
+        sizes = drives if isinstance(drives, dict) else dict.fromkeys(drives, SIZE)
+        self.wipe.main(sizes)
         text = (self.folder / "status.json").read_text()
         self.shown = []
-        return follow(["ssh", "host"], drives, 1, 1, lambda argv: (0, text, ""), lambda: 0, None, self.shown.append)
+        return follow(
+            ["ssh", "host"], list(sizes), 1, 1, lambda argv: (0, text, ""), lambda: 0, None, self.shown.append
+        )
 
 
 @pytest.fixture
@@ -95,10 +101,66 @@ def test_a_drive_a_discard_does_not_empty_is_overwritten(server, discard):
     assert not any(path.read_bytes())
 
 
-@pytest.mark.parametrize("place", [0, 100, 20 * MIB - 4 * MIB, SIZE - 7])
-def test_data_a_discard_left_is_found_at_the_edges_and_in_the_sample(server, place):
-    server.drive("a", discard="lies", at=[place])
+@pytest.mark.parametrize("place", [0, 100, 20 * MIB, SIZE - 7])
+def test_data_a_discard_left_is_found_wherever_it_is(server, place):
+    path = server.drive("a", discard="lies", at=[place])
     assert server.followed(["a"])["erased"] == {"a": "overwritten"}
+    assert not any(path.read_bytes())
+
+
+def test_a_drive_of_another_size_than_in_the_preview_is_named_and_not_touched(server):
+    empty, smaller = server.drive("empty"), server.drive("smaller")
+    empty.write_bytes(b"")
+    server.drive("a")
+    verdict = server.followed({"empty": SIZE, "none": SIZE, "smaller": 2 * SIZE, "a": SIZE})
+    assert verdict["erased"] == {"a": "discarded"}
+    assert verdict["problems"] == [
+        f"empty was not erased: it has 0 bytes here, and had {SIZE} in the preview",
+        "none was not erased: it isn't on the server",
+        f"smaller was not erased: it has {SIZE} bytes here, and had {2 * SIZE} in the preview",
+    ]
+    assert b"PATTERN" in smaller.read_bytes()
+
+
+def test_a_drive_that_never_showed_a_size_is_not_erased(server):
+    server.drive("a").write_bytes(b"")
+    verdict = server.followed({"a": 0})
+    assert verdict["erased"] == {}
+    assert verdict["problems"] == ["a was not erased: it has 0 bytes here, and had 0 in the preview"]
+
+
+def test_a_drive_that_cannot_be_read_to_its_end_is_not_erased(server, monkeypatch):
+    server.drive("a")
+    real = server.wipe.os
+    short = lambda fd, length, at: real.pread(fd, length, at)[:-1] if at else real.pread(fd, length, at)
+    monkeypatch.setattr(server.wipe, "os", types.SimpleNamespace(**{**vars(real), "pread": short}))
+    verdict = server.followed(["a"])
+    assert verdict["erased"] == {}
+    assert verdict["problems"] == [
+        f"a was not erased: only {16 * MIB - 1} of {16 * MIB} bytes could be read at {16 * MIB}"
+    ]
+
+
+def test_a_disk_that_is_no_target_ends_the_wipe_before_anything_is_touched(server):
+    path = server.drive("a")
+    server.luks = ["/dev/sdz1"]
+    server.others = ["/dev/sdz disk", "/dev/zram0 disk", "/dev/loop0 loop", "/dev/sr0 rom"]
+    verdict = server.followed(["a"])
+    assert verdict["erased"] == {} and verdict["luks"] == []
+    assert (
+        verdict["problems"][0]
+        == "the wipe stopped: the disk /dev/sdz is on the server and was not in the preview; nothing was erased"
+    )
+    assert [c for c in server.calls if c.split()[0] in ("cryptsetup", "vgchange", "mdadm")] == []
+    assert b"PATTERN" in path.read_bytes()
+
+
+def test_disks_that_cannot_be_listed_end_the_wipe_before_anything_is_touched(server):
+    path = server.drive("a")
+    server.fails = {"lsblk -dnpo NAME,TYPE": (1, "lsblk: failed to access sysfs directory\n")}
+    verdict = server.followed(["a"])
+    assert verdict["problems"][0].startswith("the wipe stopped: the disks could not be listed: lsblk: failed")
+    assert b"PATTERN" in path.read_bytes()
 
 
 @pytest.mark.parametrize(

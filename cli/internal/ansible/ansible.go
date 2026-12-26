@@ -29,6 +29,8 @@ type Play struct {
 	Yes bool
 	// Args go to ansible-playbook as they are.
 	Args []string
+	// LimitLast puts the limit after Args, so that no argument can replace it.
+	LimitLast bool
 	// BeforeRun writes host variables after inventory preflight.
 	BeforeRun func() error
 }
@@ -88,14 +90,22 @@ func Run(ctx context.Context, env tool.Env, p Play, stdout, stderr io.Writer) (e
 	}
 	env = env.With("AUTARK8S_PROJECT", root)
 
-	args := []string{"autark8s.host." + p.Playbook, "--limit", strings.Join(p.Hosts, ",")}
+	limit := []string{"--limit", strings.Join(p.Hosts, ",")}
+	args := []string{"autark8s.host." + p.Playbook}
+	if !p.LimitLast {
+		args = append(args, limit...)
+	}
 	if p.Yes {
 		args = append(args, "-e", `{"autark8s_yes": true}`)
 	}
 	if p.Check {
 		args = append(args, "--check")
 	}
-	cmd := env.Command(ctx, "ansible-playbook", append(args, p.Args...)...)
+	args = append(args, p.Args...)
+	if p.LimitLast {
+		args = append(args, limit...)
+	}
+	cmd := env.Command(ctx, "ansible-playbook", args...)
 	// Paths in Args are relative to the caller's folder.
 	cmd.Dir, cmd.Stdout, cmd.Stderr = "", stdout, stderr
 	if err := ctx.Err(); err != nil {

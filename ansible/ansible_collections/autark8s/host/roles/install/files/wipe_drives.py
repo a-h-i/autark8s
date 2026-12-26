@@ -9,6 +9,7 @@ Runs in AlmaLinux's installer, which has Python's standard library and neither b
 
 import concurrent.futures
 import fcntl
+import functools
 import json
 import os
 import struct
@@ -28,9 +29,9 @@ SAMPLE = 1 << 16
 class Status:
     """What the workstation reads while the drives are erased; every change replaces the file."""
 
-    def __init__(self, ids):
+    def __init__(self, sizes):
         self.lock = threading.Lock()
-        drives = {did: {"state": "waiting"} for did in ids}
+        drives = {did: {"state": "waiting"} for did in sizes}
         self.state = {"ended": False, "problems": [], "luks": [], "drives": drives}
         self._change(lambda: None)
 
@@ -58,9 +59,20 @@ def call(*argv):
     return subprocess.run(argv, capture_output=True, text=True, check=False)
 
 
+def refuse_other_disks(ids):
+    """Raises when the installer has a disk that is none of the targets, or can't list them; zram is memory."""
+    listed = call("lsblk", "-dnpo", "NAME,TYPE")
+    if listed.returncode != 0:
+        raise OSError(f"the disks could not be listed: {listed.stderr.strip()}; nothing was erased")
+    disks = [name for name, kind in map(str.split, listed.stdout.splitlines()) if kind == "disk"]
+    targets = {os.path.realpath(BY_ID + did) for did in ids}
+    others = [disk for disk in disks if disk not in targets and not disk.startswith("/dev/zram")]
+    if others:
+        raise OSError(f"the disk {', '.join(others)} is on the server and was not in the preview; nothing was erased")
+
+
 def release_drives(status):
     """Erases the key of every LUKS volume, then takes down what holds the drives: volume groups and arrays."""
-    call("udevadm", "settle")
     # An array that lacks a member, or a volume group on one, can hide a LUKS volume until it is started.
     call("mdadm", "--incremental", "--run", "--scan")
     call("vgchange", "-ay")
@@ -99,32 +111,54 @@ def each_piece(fd, size, request, progress):
     os.fsync(fd)
 
 
-def reads_empty(fd, size):
+def is_zero(fd, start, length):
+    """Says whether this part of the drive holds only zeros; raises when it can't be read whole."""
+    data = os.pread(fd, length, start)
+    if len(data) != length:
+        raise OSError(f"only {len(data)} of {length} bytes could be read at {start}")
+    return data == bytes(length)
+
+
+def all_zero(fd, size, progress):
+    """Reads the drive from its start, and says whether it holds only zeros; stops at the first part that doesn't."""
+    for start in range(0, size, EDGE):
+        if start % PIECE == 0:
+            progress(done=start, size=size)
+        if not is_zero(fd, start, min(EDGE, size - start)):
+            return False
+    return True
+
+
+def sample_is_zero(fd, size):
     """Says whether the drive's first and last 16 MiB, and a sample of every 16 MiB between, hold only zeros."""
-    reads = [(0, EDGE), (max(size - EDGE, 0), EDGE)] + [(at, SAMPLE) for at in range(EDGE, size, EDGE)]
-    return not any(any(os.pread(fd, length, at)) for at, length in reads)
+    edge = min(EDGE, size)
+    samples = [(at, min(SAMPLE, size - at)) for at in range(EDGE, size, EDGE)]
+    return all(is_zero(fd, at, length) for at, length in [(0, edge), (size - edge, edge), *samples])
 
 
-def discard(fd, size, progress):
-    """Discards the drive, and says whether it did: a drive can refuse, or take the request and keep its data."""
+def discard(fd, size, show):
+    """Discards the drive, and says whether it is empty: a drive can refuse, or take the request and keep its data."""
     try:
-        each_piece(fd, size, BLKDISCARD, progress)
+        each_piece(fd, size, BLKDISCARD, functools.partial(show, "discarding"))
     except OSError:
         return False
-    return reads_empty(fd, size)
+    return all_zero(fd, size, functools.partial(show, "reading back"))
 
 
-def erase(did, status):
+def erase(did, expected, status):
     """Erases one drive and records how, or why it failed; never raises, so the other drives go on."""
+    show = functools.partial(status.drive, did)
     try:
         fd = open_drive(did)
         try:
             size = os.lseek(fd, 0, os.SEEK_END)
-            if discard(fd, size, lambda **at: status.drive(did, "discarding", **at)):
+            if size == 0 or size != expected:
+                raise OSError(f"it has {size} bytes here, and had {expected} in the preview")
+            if discard(fd, size, show):
                 status.drive(did, "discarded")
                 return
-            each_piece(fd, size, BLKZEROOUT, lambda **at: status.drive(did, "overwriting", **at))
-            if not reads_empty(fd, size):
+            each_piece(fd, size, BLKZEROOUT, functools.partial(show, "overwriting"))
+            if not sample_is_zero(fd, size):
                 raise OSError("it still holds data after it was overwritten")
             status.drive(did, "overwritten")
         finally:
@@ -133,12 +167,15 @@ def erase(did, status):
         status.drive(did, "failed", error=str(error))
 
 
-def main(ids):
-    status = Status(ids)
+def main(sizes):
+    """Erases the drives of a {by-id name: size in bytes}, unless the server has another disk."""
+    status = Status(sizes)
     try:
+        call("udevadm", "settle")
+        refuse_other_disks(sizes)
         release_drives(status)
-        with concurrent.futures.ThreadPoolExecutor(len(ids)) as pool:
-            list(pool.map(lambda did: erase(did, status), ids))
+        with concurrent.futures.ThreadPoolExecutor(len(sizes)) as pool:
+            list(pool.map(lambda did: erase(did, sizes[did], status), sizes))
     except Exception as error:
         status.problem(f"the wipe stopped: {error}")
     status.end()

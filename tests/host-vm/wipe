@@ -142,12 +142,12 @@ install_wipe "$state/wipe.log" --apply || {
   vm_fail "the wipe failed ($state/wipe.log)"
 }
 vm_say "the wipe: done in $((SECONDS - started)) seconds"
-said "$state/wipe.log" "Every drive of $HOST_VM_NAME was erased, and the server is off"
+said "$state/wipe.log" "Every drive of $HOST_VM_NAME was erased. The server was told to power off and no longer answers."
 keys=$(sed -n 's/.*whose key was erased first: \(.*\)\..*/\1/p' "$state/wipe.log" | tr , '\n' | wc -l)
 [[ $keys == 3 ]] || vm_die "the keys of $keys LUKS volumes were erased, not the system's, vms' and data's ($state/wipe.log)"
 vm_say "the keys of the three LUKS volumes were erased first"
 for id in "${ids[0]}" "${ids[1]}" "${ids[3]}"; do
-  said "$state/wipe.log" "$id: discarded"
+  said "$state/wipe.log" "$id: discarded, and read back in full"
 done
 for id in "${ids[2]}" "${ids[4]}"; do
   said "$state/wipe.log" "$id: overwritten from start to end"

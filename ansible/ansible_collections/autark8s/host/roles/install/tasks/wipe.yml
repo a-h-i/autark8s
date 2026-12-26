@@ -53,12 +53,12 @@
 - name: Say what was erased
   ansible.builtin.debug:
     msg:
-      - "Every drive of {{ inventory_hostname }} was erased, and the server is off: it was told to power off and no longer answers."
+      - "Every drive of {{ inventory_hostname }} was erased. The server was told to power off and no longer answers. Check at the provider that it is off."
       - >-
         {{ install_wipe_end.erased | dict2items | map(attribute='key')
         | zip(install_wipe_end.erased.values() | map('extract', install_wipe_how)) | map('join', ': ') | list }}
       - "LUKS volumes whose key was erased first: {{ install_wipe_end.luks | join(', ') or 'none was found' }}."
   vars:
     install_wipe_how:
-      discarded: discarded, and reads empty
+      discarded: discarded, and read back in full as empty
       overwritten: overwritten from start to end, as a discard did not empty it

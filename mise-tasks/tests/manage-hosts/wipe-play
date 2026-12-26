@@ -66,11 +66,12 @@ not_wiped() {
   [ ! -s "$log/ssh-unexpected" ] || {
     cat "$log/ssh-unexpected"; return 1
   }
-  grep -qxF "main([\"$first\", \"$second\"])" "$STUB_SERVER/ks.cfg"
+  drives=$(jq -c '.drives | map_values(.size)' "$gfx/host-1-installed.json" | sed 's/:/: /g; s/,/, /g')
+  grep -qxF "main($drives)" "$STUB_SERVER/ks.cfg"
   [ -e "$STUB_SERVER/off" ]
   [ ! -e "$STUB_SERVER/released" ]
   [[ "$output" == *"host-1: $first discarded; $second discarded"* ]]
-  [[ "$output" == *"Every drive of host-1 was erased, and the server is off"*"whose key was erased first: /dev/md127."* ]]
+  [[ "$output" == *"Every drive of host-1 was erased. The server was told to power off and no longer answers. Check at the provider that it is off."*"whose key was erased first: /dev/md127."* ]]
   [ "$(snapshot)" = "$before" ]
   [ "$(cd "$fx" && find topology ansible/inventory autark8s.yaml -type f -exec sha256sum {} +)" = "$project" ]
   if ls "$TMPDIR"/*.known_hosts* >/dev/null 2>&1; then

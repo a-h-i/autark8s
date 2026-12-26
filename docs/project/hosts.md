@@ -30,7 +30,7 @@ The inventory includes all hosts. The CLI passes the requested names to Ansible 
 
 - Set `ANSIBLE_INVENTORY` to a nonempty source to bypass generation and its checks. Requested host names still need project files. Check that the source points those names at the intended machines and supplies the required variables.
 - The CLI sets `ANSIBLE_INVENTORY_ENABLED` to `yaml` for generated inventory and `script` for a custom source. These environment defaults take precedence over `ansible.cfg`. An explicit environment value wins. For generated inventory it must include `yaml`, `ansible.builtin.yaml` or `ansible.legacy.yaml`, for example `script,yaml`.
-- Everything after `--` goes to `ansible-playbook` unchanged. Extra variables such as `-e name=value` can override inventory values. A forwarded `-i` or `--limit` can change the targets Ansible uses without changing the CLI's generation checks.
+- Everything after `--` goes to `ansible-playbook` unchanged. Extra variables such as `-e name=value` can override inventory values. A forwarded `-i` or `--limit` can change the targets Ansible uses without changing the CLI's generation checks. `host wipe` refuses a forwarded `--limit`.
 
 ## `host configure`
 
@@ -107,8 +107,10 @@ autark8s host wipe <host>... --apply      # erases it at once
 - The preview lists, per host, every drive and what it holds, the running VMs, and the data that isn't encrypted.
 - It refuses a server whose SSH key isn't the one `known_hosts` holds for the host, or whose drives, uplink MAC or address aren't those of its host file.
 - It starts from the installed system or from a rescue system, and jumps into AlmaLinux's installer as [`host install`](#host-install) does. It needs the same tools on the server, and no passphrase.
-- It erases the LUKS keys first. Then each drive, all at the same time, is discarded, or overwritten from start to end where a discard doesn't leave it empty.
-- Overwriting a large hard disk takes hours. The run prints how far each drive is every ten minutes, and gives up only when no drive moved for 30 minutes (`-- -e install_wipe_wait=<seconds>`).
+- It erases the LUKS keys first. Then each drive, all at the same time, is discarded, and read back in full. Where that doesn't leave it empty, it is overwritten from start to end.
+- A disk or a size that the preview didn't show is refused in the installer too: another disk ends the wipe with nothing erased, and a drive of another size is not erased, and named as a failure. Its LUKS key is gone by then.
+- Overwriting a large hard disk takes hours, and so can reading a large drive back. The run prints how far each drive is every ten minutes, and gives up only when no drive moved for 30 minutes (`-- -e install_wipe_wait=<seconds>`).
+- The command knows only that the server no longer answers. Check at the provider that it is off.
 - If the command is interrupted after the jump, the wipe goes on, and the server stays on when it ends.
 - A drive that can't be erased doesn't stop the others. The command then names it and fails, and the server stays on, in the installer.
 

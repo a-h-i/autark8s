@@ -34,14 +34,16 @@ class WipeGuard(Guard):
         }
 
     def _drives(self):
-        """Returns every drive of the host file the server has, as [{id, device, gib, holds}]."""
+        """Returns every drive of the host file the server has, as [{id, device, gib, bytes, holds}]."""
         drives = []
         for did in self.d.get("hardware_drives") or []:
             device = (self.links or {}).get(did)
             disk = (self.disks or {}).get(device)
             if disk:
-                gib = (disk.get("size") or 0) // 2**30
-                drives.append({"id": did, "device": device, "gib": gib, "holds": self._holds(disk)})
+                size = disk.get("size") or 0
+                drives.append(
+                    {"id": did, "device": device, "gib": size // 2**30, "bytes": size, "holds": self._holds(disk)}
+                )
         return drives
 
     def _holds(self, disk):
