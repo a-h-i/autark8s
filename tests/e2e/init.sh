@@ -24,7 +24,7 @@ e2e_init_project() {
   mkdir -p "$p/trust"
   e2e_ca_pem >"$p/$E2E_ROOT_FILE"
   yq -i ".trust.roots = [\"$E2E_ROOT_FILE\"]" "$p/autark8s.yaml"
-  yq -i '.collections[0].name = "dist/autark8s-host-0.0.0.tar.gz"' "$p/ansible/requirements.yml"
+  yq -i '.collections[0].name = "dist/autark8s-host-0.0.0.tar.gz" | .collections[0].name style=""' "$p/ansible/requirements.yml"
   autark8s-dev bucket add "$E2E_BUCKET" --namespace "$E2E_NS" >/dev/null
   git -C "$p" add -A
 }
