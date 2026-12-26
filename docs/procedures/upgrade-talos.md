@@ -31,14 +31,14 @@ Each node is drained, upgraded and rebooted. Upgrade one node per apply, with `-
 
    For those, suspend Flux (`flux suspend kustomization --all -n flux-system`, and `flux suspend helmrelease <name> -n <namespace>` for a chart's own objects), then delete the budget or webhook, or turn the PDB off. The pods stop while their node reboots.
 
-4. **Replace the ISOs, then upgrade one node at a time,** the control plane first:
+4. **Replace each host's ISO, then upgrade one node at a time,** the control plane first. Run the `talos_iso` target once per host:
 
    ```sh
    autark8s cluster tofu <cluster> -- apply -target='module.host["<host>"].libvirt_volume.talos_iso'
    autark8s cluster tofu <cluster> -- apply -target='module.cluster.module.talos_cluster.talos_machine.this["<node>"]'
    ```
 
-   Before the next node, wait until every node is schedulable and every pod is ready again: `kubectl get nodes -o wide`, `kubectl get pods -A`.
+   The first `talos_machine` apply also replaces `terraform_data.config_iso` for every VM in the cluster, and fails if any host can't write its ISO. Before the next node, wait until every node is schedulable and every pod is ready again: `kubectl get nodes -o wide`, `kubectl get pods -A`.
 
 5. **Resume Flux,** if step 3 suspended it. It puts back what was deleted.
 

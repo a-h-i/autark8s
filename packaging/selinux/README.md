@@ -30,7 +30,7 @@ make check DIST=alma    # the policy with the modules grants what each .checks f
 make clean
 ```
 
-`packaging/selinux/delta REF [DIST [RELEASE]]`, from the repository's root, writes what this checkout changes in the policy against a git ref, such as `main`: `sediff` of the policy with REF's modules against it with this checkout's, into `build/delta-<dist><release>.txt`. CI keeps both reports with the packages, in the artifacts `selinux-<dist><release>` of a run whose check passed.
+`packaging/selinux/delta REF [DIST [RELEASE]]`, from the repository's root, writes what this checkout changes in the policy against a git ref, such as `main`: `sediff` of the policy with REF's modules against it with this checkout's, into `build/delta-<dist><release>.txt`. In CI, the run's artifact `selinux-<dist><release>` holds the packages and `sediff.txt` when the check passed, and on a pull request also `delta-<dist><release>.txt`.
 
 `make diff` and `make check` load the modules into copies of the release's policy store in `build/`, never into the running system's.
 
