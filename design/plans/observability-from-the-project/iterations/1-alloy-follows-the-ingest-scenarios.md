@@ -210,6 +210,11 @@ Iteration 1 of [the plan](../design.md#1-a-clusters-alloy-follows-the-stated-ing
 - **P3. The journey stopped on GitHub's request limit** (403, 2026-12-26), not on a difference. The first cut's author saw it pass on this branch. It also needs a new `tests/update-journey/make/` script, as the last one adds the components scenario 14 refuses.
 - **P4. A live `autark8s update` waits for a release candidate.** Scenarios 10 to 12 are proven on files, which is all the update changes.
 
+- **P5. A level between the files and the dev platform, in CI.** Today no test applies a cluster's manifests: 1 and 8 are shown only by the live run. Two ways to hold them in CI, to be chosen when the first is known:
+  - **Talos nodes in rootless podman,** as [kubeconfig-containers](../../../../mise-tasks/tests/manage-clusters/kubeconfig-containers) starts them from `images/talos-test-node`. It shows the Kubernetes API today and runs no pod. A spike of the Kubernetes upgrade plan is finding out whether nodes and ordinary pods reach Ready there; a spike of this plan's own would then have Flux apply a cluster's derived manifests. Preferred where it holds: the same nodes could later carry tests of Cilium's settings and policies with Talos machine configs, without a VM.
+  - **A kind cluster,** as [the ADI bridge's live run](../../../../adi/bridge/live/run) makes one: Flux's controllers, Cilium in default deny and HelmReleases to Ready, in about twelve minutes and with docker. It is the fallback, and enough for 1 and 8.
+  - **Either way Alloy's own start is not promised:** its DaemonSet runs in the node's network namespace and reads the node's paths. That a cluster is Ready without Alloy, and stays Ready while a writer waits for its credential, needs neither.
+
 **Shown at acceptance:** the live run of 1 and 8, the comparison of 10 with the journey's report, and the output of `observability set`, `observability unset` and one refusal as an adopter reads them.
 
 ## Where the acceptance tests live
