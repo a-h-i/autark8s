@@ -170,6 +170,8 @@ func TestAConfigThatWouldWinOverThePlatformsKeepsTheClusterAsItIs(t *testing.T) 
 	t.Parallel()
 	const node = "the platform's alloy-node"
 	component := func(config string) string { return "kind: Component\n" + config }
+	const patched = "ours patches the platform's Alloy"
+	const env = "\n    patch: |\n      - { op: add, path: /spec/values/alloy/extraEnv, value: [] }\n"
 	for name, c := range map[string]struct {
 		components string
 		ours       string // the component in the folder ours
@@ -183,6 +185,14 @@ func TestAConfigThatWouldWinOverThePlatformsKeepsTheClusterAsItIs(t *testing.T) 
 		"a component between the platform's":      {threeSignals + "  - ours\n" + remoteWriter, component(ownConfig("alloy-node", "merge", "write.alloy")), node},
 		"a component of a component":              {"  - ours\n" + threeSignals + remoteWriter, component("components: [more]\n"), node},
 		"a component after the platform's":        {threeSignals + remoteWriter + "  - ours\n", component(ownConfig("alloy-node", "replace", "node.alloy")), ""},
+		"a patch of the release":                  {"  - ours\n" + threeSignals + remoteWriter, component("patches:\n  - path: release.yaml\n"), patched},
+		"a patch aimed at the release":            {"  - ours\n" + threeSignals + remoteWriter, component("patches:\n  - target: { kind: HelmRelease, name: alloy }" + env), patched},
+		"a patch aimed at every release":          {"  - ours\n" + threeSignals + remoteWriter, component("patches:\n  - target: { kind: HelmRelease }" + env), patched},
+		"a patch in the old list":                 {"  - ours\n" + threeSignals + remoteWriter, component("patchesStrategicMerge: [release.yaml]\n"), patched},
+		"a JSON patch in the old list":            {"  - ours\n" + threeSignals + remoteWriter, component("patchesJson6902:\n  - { target: { kind: HelmRelease, name: alloy, namespace: alloy }, path: p.yaml }\n"), patched},
+		"a patch of another release":              {"  - ours\n" + threeSignals + remoteWriter, component("patches:\n  - target: { kind: HelmRelease, name: cilium }" + env), ""},
+		"a patch after the platform's":            {threeSignals + remoteWriter + "  - ours\n", component("patches:\n  - path: release.yaml\n"), ""},
+		"a patch of the cluster's own":            {threeSignals + remoteWriter + "patches:\n  - target: { kind: HelmRelease, name: alloy }" + env, "", ""},
 		"drop rules":                              {threeSignals + remoteWriter + ownConfig("alloy-node", "merge", "metrics-drop.alloy"), "", ""},
 		"a file the platform does not have":       {threeSignals + remoteWriter + ownConfig("alloy-node", "merge", "ours.alloy"), "", ""},
 		"a signal the cluster does not send":      {threeSignals + remoteWriter + ownConfig("alloy-node", "merge", "traces.alloy"), "", ""},
@@ -196,6 +206,7 @@ func TestAConfigThatWouldWinOverThePlatformsKeepsTheClusterAsItIs(t *testing.T) 
 				}
 			}
 			write(t, root, "kubernetes/ci/controllers/ours/kustomization.yaml", c.ours)
+			write(t, root, "kubernetes/ci/controllers/ours/release.yaml", "kind: HelmRelease\nmetadata: { name: alloy, namespace: alloy }\nspec: { values: { alloy: { extraEnv: [] } } }\n")
 			write(t, root, "kubernetes/ci/controllers/ours/more/kustomization.yaml", component(ownConfig("alloy-node", "replace", "node.alloy")))
 			before := read(t, root, ownFile("ci"))
 			out, _, err := stateIngest(t, root)

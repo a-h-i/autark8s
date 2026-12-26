@@ -355,7 +355,7 @@ func (c alloyOf) follow(env Env, ingest project.Ingest) ([]string, error) {
 			return nil, err
 		}
 		if config != "" {
-			why = "its own config for the platform's " + config + " would win over the platform's in generated/, and its telemetry could stop; take that config out too"
+			why = config + " in generated/, and its telemetry could stop; take that out too"
 		}
 	}
 	if why != "" {
