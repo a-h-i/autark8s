@@ -1,6 +1,6 @@
 # Design
 
-Status: draft
+Status: approved 2026-12-26
 
 What is wanted and why is in [#1435](https://github.com/a-h-i/autark8s/issues/1435). Why it is built this way is in [decisions.md](decisions.md), and the runs it rests on are in [findings.md](findings.md).
 
@@ -78,7 +78,7 @@ Flags work before, between and after the names today, for the commands and for c
 
 ## Iterations
 
-Each ships alone in a patch release, except perhaps delivery ([question 1](questions.md)). After the first, none needs another, so the order can change.
+Each ships alone in a patch release, [delivery included](decisions.md#delivery-ships-in-a-patch-release-second). After the first, none needs another, so the order can change.
 
 1. **Cluster names.** Tab offers the project's clusters in the eight commands above, for whoever loads `autark8s completion <shell>`. It holds the package with the cluster kind, and one line on each command. [Scenarios](iterations/1-cluster-names-scenarios.md).
 2. **Delivery.** Completion works in an adopter's shell inside a project, through mise. [Its design](#delivery-through-mise).
@@ -113,7 +113,7 @@ mise loads a tool's completion itself when a project's config declares it under 
 
 What an adopter meets:
 
-- **An older mise is refused** in the project until they upgrade it, so the release note says so. [Question 1](questions.md) is which release may carry that.
+- **An older mise is refused** in the project until they upgrade it, so the release note says so and names the version.
 - **`experimental = true` turns on every experimental feature of mise in the project.** Tab then also completes other tools that mise's registry has completions for, such as `kubectl` and `helm`.
 - **With shims, nothing completes.** There, `mise completion <shell> --tool autark8s --install` does it once by hand.
 - **The shell needs its own completion set up:** bash needs bash-completion. That zsh needs `compinit` was seen with the enter hook only. The set-up page says what holds.

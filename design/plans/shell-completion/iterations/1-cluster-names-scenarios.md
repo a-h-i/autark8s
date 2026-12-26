@@ -1,4 +1,4 @@
-Status: draft
+Status: approved 2026-12-26
 
 # Cluster names: scenarios
 
