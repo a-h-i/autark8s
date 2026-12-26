@@ -91,7 +91,7 @@ Designed when it is reached: `cluster sync` makes a writer's credential when the
 
 ## Calls made without the maintainer
 
-1. **The key turns derivation on, and a project without it is as today.** The first draft made "unset" mean no ingest and had the update write the key; three reviews showed a project that has not moved would lose its URL.
+1. **The key turns derivation on, and a project without it is as today.** The first draft made "unset" mean no ingest and had the update write the key; three reviews showed a project that has not moved would lose its URL. [Certificate issuers](../certificate-issuers/decisions.md) chose the other way for its key, where no file is shared between clusters.
 2. **`init` writes `ingest: none`.**
 3. **With no ingest, no Alloy runs,** on clusters or on hosts. The alternative is an Alloy that collects and sends nothing, which costs memory on every node for nothing a person can look at.
 4. **"None" comes first, and derivation second.** The first closes the reported bugs with no migration; the second carries the migration.
