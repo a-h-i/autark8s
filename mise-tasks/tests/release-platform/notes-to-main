@@ -131,6 +131,46 @@ origin() { git -C "$BATS_TEST_TMPDIR/origin.git" "$@"; }
   [ "$(origin diff --no-renames --name-status main release-notes/v0.10.1)" = "$(printf 'D\tdocs/releases/unreleased/fix-a.yaml\nA\tdocs/releases/v0.10.1.md\nA\tdocs/releases/v0.10.1/fix-a.yaml')" ]
 }
 
+# journey_scripts: tag v0.0.7 has the scripts 01-same.sh and 02-changed.sh; main has both in unreleased, the second changed since, and 03-next.sh.
+journey_scripts() {
+  local journey=tests/update-journey
+  git checkout --quiet -b prepare v0.0.4
+  mkdir -p "$journey/v0.0.7"
+  echo "echo same" >"$journey/v0.0.7/01-same.sh"
+  echo "echo released" >"$journey/v0.0.7/02-changed.sh"
+  chmod +x "$journey"/v0.0.7/*
+  echo "# v0.0.7" >docs/releases/v0.0.7.md
+  git add docs tests
+  git commit --quiet -m "Prepare v0.0.7"
+  git tag v0.0.7
+  git checkout --quiet main
+  mkdir -p "$journey/unreleased"
+  echo "echo same" >"$journey/unreleased/01-same.sh"
+  echo "echo changed since" >"$journey/unreleased/02-changed.sh"
+  echo "echo next" >"$journey/unreleased/03-next.sh"
+  chmod +x "$journey"/unreleased/*
+  git add tests
+  git commit --quiet -m "Steps of the update"
+  git push --quiet origin main
+}
+
+@test "moves the tag's update journey scripts out of unreleased, but for one that main has changed since" {
+  journey_scripts
+  run "$repo/scripts/notes-to-main" v0.0.7
+  [ "$status" -eq 0 ]
+  [ "$(origin diff --no-renames --name-status main release-notes/v0.0.7)" = "$(printf 'A\tdocs/releases/v0.0.7.md\nD\ttests/update-journey/unreleased/01-same.sh\nA\ttests/update-journey/v0.0.7/01-same.sh\nA\ttests/update-journey/v0.0.7/02-changed.sh')" ]
+  [[ $(origin ls-tree release-notes/v0.0.7 tests/update-journey/v0.0.7/01-same.sh) == 100755* ]]
+  grep -qF 'scripts of v0.0.7 come along in `tests/update-journey/v0.0.7/`' "$GH_LOG"
+}
+
+@test "leaves the update journey's unreleased scripts when a newer line has a release branch" {
+  journey_scripts
+  origin branch release/v0.10 main
+  run "$repo/scripts/notes-to-main" v0.0.7
+  [ "$status" -eq 0 ]
+  [ "$(origin diff --no-renames --name-status main release-notes/v0.0.7 -- tests)" = "$(printf 'A\ttests/update-journey/v0.0.7/01-same.sh\nA\ttests/update-journey/v0.0.7/02-changed.sh')" ]
+}
+
 @test "starts from main as origin has it now, not as it was fetched" {
   git clone --quiet "$BATS_TEST_TMPDIR/origin.git" "$BATS_TEST_TMPDIR/other" 2>/dev/null
   git -C "$BATS_TEST_TMPDIR/other" commit --quiet --allow-empty -m "merged since"

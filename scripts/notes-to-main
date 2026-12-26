@@ -7,10 +7,11 @@
 #
 # Opens, and never merges, a pull request into main that adds the notes of <tag>, a release whose
 # notes were prepared on its line's release/vX.Y branch: from a branch release-notes/<tag> pushed to
-# origin, one commit on main's tip that adds docs/releases/<tag>.md and the note files in
-# docs/releases/<tag>/ as they are at the tag. When no newer line has a release/vX.Y branch on origin,
-# it also deletes from docs/releases/unreleased/ the files of the same names that main has. For an
-# older line it leaves them: the newer line's next release has yet to carry them.
+# origin, one commit on main's tip that adds docs/releases/<tag>.md, the note files in
+# docs/releases/<tag>/ and the update journey's scripts in tests/update-journey/<tag>/ as they are at the tag.
+# When no newer line has a release/vX.Y branch on origin, it also deletes from docs/releases/unreleased/ the files of
+# the same names that main has, and from tests/update-journey/unreleased/ the scripts that are the same on main. For an
+# older line it leaves both: the newer line's next release has yet to carry them.
 # Prints the pull request's URL.
 # It opens none, saying why, for a candidate (vX.Y.Z-rc.N) or when main already has the file. When
 # the branch already exists on origin it pushes nothing, and prints the branch's pull request, any
@@ -40,6 +41,7 @@ if [[ $tag == *-rc.* ]]; then
   exit 0
 fi
 notes=docs/releases/$tag.md
+journey=tests/update-journey
 head=release-notes/$tag
 
 git rev-parse --verify --quiet "refs/tags/$tag^{commit}" >/dev/null || fail "no tag $tag in this repo"
@@ -74,6 +76,14 @@ else
       git update-index --force-remove "docs/releases/unreleased/${path##*/}"
     fi
   done < <(git ls-tree -r "$tag" -- "docs/releases/$tag/" | sed 's/\t/ /')
+  while read -r mode _ object path; do
+    git update-index --add --cacheinfo "$mode,$object,$path"
+    script=$journey/unreleased/${path##*/}
+    # One that main has changed since is the next version's.
+    if [[ $line == "$newest" && $(git rev-parse --verify --quiet "$main:$script") == "$object" ]]; then
+      git update-index --force-remove "$script"
+    fi
+  done < <(git ls-tree -r "$tag" -- "$journey/$tag/" | sed 's/\t/ /')
   commit=$(git commit-tree "$(git write-tree)" -p "$main" -m "$title")
   git push --quiet origin "$commit:refs/heads/$head" || fail "could not push $head to origin"
 fi
@@ -82,6 +92,9 @@ if [[ $line == "$newest" ]]; then
   unreleased="It deletes from \`docs/releases/unreleased\` the note files $tag moved into \`docs/releases/$tag/\`."
 else
   unreleased="It leaves \`docs/releases/unreleased\` as it is: \`$newest\` is a newer line, and its next release has yet to carry those notes."
+fi
+if git cat-file -e "$tag:$journey/$tag" 2>/dev/null; then
+  unreleased+=" The update journey's scripts of $tag come along in \`$journey/$tag/\`."
 fi
 body="Adds the notes of $tag, released from \`$line\`, so \`main\` holds every release's notes. $unreleased
 
