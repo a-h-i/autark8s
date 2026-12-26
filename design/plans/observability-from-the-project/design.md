@@ -26,7 +26,7 @@ observability:
   ingest: { url: https://telemetry.example.com }
 ```
 
-- **The named cluster need not exist yet.** The others send to an address that is not up, and `autark8s check` says so.
+- **The named cluster need not exist yet.** The others send to an address that is not up, and `observability set` and `cluster sync` say so. `autark8s check` passes.
 - **`observability.base_remote_url` goes.** The update folds it into `ingest.url`, and a project with both is refused.
 - **`alloy_ingest_url_unencrypted` stays** the hosts' own override, in their `group_vars`.
 
@@ -53,9 +53,9 @@ autark8s.yaml: observability.ingest ────> the host inventory ─> the ho
 | is any other, and has no credential file      | no Alloy, and `cluster sync` names the file |
 
 - **The platform's paths stay.** `kubernetes/controllers/alloy/` and its components are listed from `generated/`, and nothing under them moves.
-- **The writer's credential is a file a person makes,** at `controllers/alloy/alloy-ingest.sops.yaml` as today. A writer without one is not derived, as a DNS provider without its writer file is not served: an Alloy with no credential would keep the layer from becoming Ready.
+- **The writer's credential is a file a person makes,** at `controllers/alloy/alloy-ingest.sops.yaml` as today. A writer without one is not derived, as a DNS provider without its writer file is not served: an Alloy with no credential would keep the layer from becoming Ready. `cluster sync` lists the file in the cluster's own kustomization while it derives the remote writer and takes the entry out otherwise, as it does for the DNS bridge's secrets: `generated/` can't list a file outside its folder. The file itself stays.
 - **A cluster that lists `controllers/alloy` itself is left alone** in a project with an ingest: `cluster sync` derives no Alloy for it and says so. It is the way out for a cluster the fact can't describe, such as one with a writer of its own.
-- **The cluster's own additions stay in its own kustomization:** a `metrics-drop.alloy`, a patch. They apply over `generated/` ([tried](findings.md#tried)) and need an Alloy to add to, so a command that would take Alloy away names them first.
+- **The cluster's own additions stay in its own kustomization:** a `metrics-drop.alloy`, a patch. They apply over `generated/` ([tried](findings.md#tried)) and need an Alloy to add to. A command that would take a cluster's Alloy away stops before it writes, and names the cluster and what to take out first: such an addition, Alloy listed by hand, or LGTM, whose listener and certificate need the ingest's name.
 - **`observability-vars.yaml` moves to `kubernetes/settings/generated/`,** as [the rule for derived files](../../the-project-model.md#what-follows-from-the-model) has it for a part that changes. It keeps both keys, empty with no ingest: both Flux layers require the ConfigMap.
 - **The fact is the project's, a sync is one cluster's.** After the fact changes, the `cluster-files` check names each cluster whose files are behind.
 
@@ -70,15 +70,15 @@ autark8s.yaml: observability.ingest ────> the host inventory ─> the ho
 | stop sending                      | `autark8s observability unset`                                     |
 | change what a cluster sends       | `autark8s cluster signal add <cluster> <signal>`, `remove`, `list` |
 
-- **`observability set` and `unset`** work as `autark8s repo set` does: they write the key, derive every cluster's files, show what would change, and write on a yes or `--apply`. They end with what is left for a person: the hosts to configure, a writer with no credential, an ingest cluster with no LGTM, an LGTM left on a cluster that is no longer the ingest's.
+- **`observability set` and `unset`** work as `autark8s repo set` does: they write the key, derive every cluster's files, show what would change, and write on a yes or `--apply`. `set` states the whole ingest, so a `url` it is not given goes, and it shows the old and the new address before the yes. They end with what is left for a person: the hosts to configure after `set`, a writer with no credential, an ingest cluster that is missing or has no LGTM, an LGTM left on a cluster that is no longer the ingest's. Until iteration 3 `unset` says that the hosts go on sending, and asks for nothing.
 - **`cluster signal`** writes the list in the cluster's topology file and derives that cluster's files.
 - **`cluster add`** derives the new cluster's Alloy with its other files.
-- **`cluster component add`:** `infra:alloy:write-local`, `write-remote` and `traces` refuse and name the command that replaces them. `app:lgtm` refuses on a cluster that is not the ingest's.
+- **`cluster component add`:** `infra:alloy:write-local` and `write-remote` refuse and name `observability set`; `traces` refuses and names the list in the cluster's topology file, and from iteration 2 the command. `app:lgtm` refuses on a cluster that is not the ingest's.
 - **`alloy-syntax`** keeps refusing what Alloy would refuse.
 
 ### A project that has not moved
 
-A command that would change its files refuses, and names both `autark8s update` and what to do by hand, since the update does nothing on a project that pins the release already. A project has not moved when it states no ingest and:
+A command that would change its files refuses, and names both `autark8s update` and what to do by hand, since the update does nothing on a project that pins the release already. By hand: state `observability.ingest` and remove `base_remote_url`, or with no ingest remove each cluster's Alloy entries and its credential's entry, then sync each cluster. A project has not moved when it states no ingest and:
 
 - it still has `observability.base_remote_url`, or a cluster's own kustomization lists `controllers/alloy`: `autark8s check`, `cluster sync`, `cluster add` and the `observability` commands refuse;
 - `ansible/inventory/group_vars/hosts.sops.yaml` has the key `alloy_ingest_password`: `host install`, `host configure` and `host update` refuse, from iteration 3. sops leaves key names in clear, so no secret is read. `host unlock` and `host reboot` never refuse.
@@ -88,8 +88,8 @@ A command that would change its files refuses, and names both `autark8s update` 
 One release, and it states what the project does today:
 
 1. **The fact.** A cluster with `write/local` gives `ingest: { cluster }`, with the `url` the project sends to today when that differs from the cluster's own name. Without one, `ingest: { url }` at today's address. `base_remote_url` is removed.
-2. **Each cluster whose Alloy entries are all the platform's,** with one writer: the entries leave its kustomization and `generated/` gains them, in the bytes `cluster sync` would write. Signals other than the three of the default are written to its topology file.
-3. **Any other cluster** keeps its entries, and the step says what it found: a writer of its own, both writers, no writer.
+2. **Each cluster whose Alloy entries are all the platform's,** with the writer the fact gives it: the entries leave its kustomization and `generated/` gains them, in the bytes `cluster sync` would write. Signals other than the three of the default are written to its topology file.
+3. **Any other cluster** keeps its entries, so that its manifests do not change, and the step says what it found and how to let the cluster follow the ingest: a writer of its own, both writers, a remote writer with no credential file, the second of two local writers, or no writer. The last is the cluster of #639: it goes on crash-looping until its Alloy entries are taken out and it is synced.
 4. **`observability-vars.yaml`** moves, and the settings kustomization lists `generated`.
 
 A project with two `write/local` clusters is stopped at the first step, as nothing says which is the ingest. A person whose project has no ingest runs `autark8s observability unset` afterwards; the release note says so.
@@ -99,8 +99,9 @@ A project with two `write/local` clusters is stopped at the first step, as nothi
 ### 1. A cluster's Alloy follows the stated ingest
 
 - **Outcome:** a cluster made by `cluster add` needs no Alloy edit to sync, with an ingest or without. A project states, changes and drops its ingest with one command. A v0.2 project is moved by `autark8s update` and builds the same manifests. Closes #639 and #416.
+- **Scenarios:** [approved 2026-12-26](iterations/1-alloy-follows-the-ingest-scenarios.md).
 - **Holds:** the ingest key and the signals key, their schemas and readers; the derivation; `observability set` and `unset`; the update; the cluster-side refusals; the component names refusing; the fixtures moved by the update; the quickstart without its writer step; the settings, capability and tenant pages.
-- **Shown by:** a test that runs the update on the fixtures and compares `kustomize build` of every cluster before and after, and the update journey, whose ingest cluster is named `obs`. On the dev platform, a project from `init`, `host add` and `cluster add`, with the worker the quickstart still adds by hand: every Flux layer is Ready with no Alloy, and after `observability set --url` and a credential the cluster runs Alloy.
+- **Shown by:** a test that runs the update on small v0.2 projects of its own and compares `kustomize build` of every cluster before and after, and the update journey, whose ingest cluster is named `obs`. On the dev platform, a project from `init`, `host add` and `cluster add`, with the worker the quickstart still adds by hand: every Flux layer is Ready with no Alloy, and after `observability set --url` and a credential the cluster runs Alloy.
 - **Watch:** hosts are as today until iteration 3: they send to the stated address, or to today's default without one, and still need their password. The update's steps are frozen with the release, so they add entries and do not call the rendering `cluster sync` uses. The order of resources changes, so the comparison sorts. A v0.1 project updated in one go states its domain after the steps run. A live update waits for a release candidate, and the reference project moves after the release is out. The end-to-end stage copies a fixture that has a writer, so the dev platform run needs a stage that starts from `init`.
 
 ### 2. A cluster's signals by command
