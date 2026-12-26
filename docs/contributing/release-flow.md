@@ -8,7 +8,7 @@ A release is a tag, `vX.Y.Z`, or `vX.Y.Z-rc.N` for a candidate. A candidate is a
 
 Release versions are decoupled from GitHub milestones. Milestones track outcomes; versions signal what shipped and what changed.
 
-- **`v0.X.Y` (patch):** cut when a fix, security fix, dependency update or non-breaking feature is ready. Nothing breaking.
+- **`v0.X.Y` (patch):** cut when a fix, security fix, dependency update or non-breaking feature is ready. Nothing [breaking](changes.md#what-it-says-about-itself).
 - **`v0.X.0` (minor):** change-boxed. Cut when a coherent breaking change or user-facing capability is ready and proven live, with its release notes and an `autark8s update` snapshot if a project needs changes beyond moving pins.
 - **`v1.0.0`:** cut when the stability bar is met, regardless of milestone number: CLI commands and project config format settled, and a full deploy and upgrade path covered across the supported setup.
 
