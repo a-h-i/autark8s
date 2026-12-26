@@ -11,4 +11,4 @@ A plan, not a description of the repo: it holds what is not built yet. How compl
 | [design.md](design.md)                                                   | How a command gets its completion, and the iterations                                    |
 | [decisions.md](decisions.md)                                             | The decisions in force                                                                   |
 | [findings.md](findings.md)                                               | What the runs showed: flag positions, what Cobra gives, and how mise delivers completion |
-| [iterations/2-delivery-scenarios.md](iterations/2-delivery-scenarios.md) | The scenarios of iteration 2, to be approved                                             |
+| [iterations/2-delivery-scenarios.md](iterations/2-delivery-scenarios.md) | The scenarios of iteration 2                                                             |
