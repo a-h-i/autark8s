@@ -115,8 +115,8 @@ The cluster is `small`: it runs v1.37.3, and its file says v1.37.4, unless a sce
   small runs Kubernetes v1.37.3 and its file says v1.37.4: a sync does not upgrade it, run `autark8s cluster upgrade small`
   ```
 
-- **And** it is printed once: at the end of a dry run, or after the apply. The sync succeeds and no Kubernetes component restarts
-- **Level:** live; a Go test for its place in both
+- **And** it is printed once: at the end of a dry run, after a no, or after the apply. After an apply that failed it is not printed, so the error comes last. The sync succeeds and no Kubernetes component restarts
+- **Level:** live; a Go test for its place in the three, and for its absence after a failed apply
 
 **7. A sync that touches no machine config and no node stays as it is**
 

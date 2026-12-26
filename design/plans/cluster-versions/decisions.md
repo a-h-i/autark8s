@@ -69,8 +69,8 @@ The gap is the time between a change of `kubernetes_version` and the end of `aut
 
 ### The line is printed once, as the last thing
 
-- **Decided (line lead, 2026-12-26):** at the end of a dry run, or after the apply.
-- **Why:** it is what to do next, and OpenTofu's output would bury it anywhere else.
+- **Decided (line lead, 2026-12-26):** at the end of a dry run, after a no, or after the apply. Not after an apply that failed.
+- **Why:** it is what to do next, and OpenTofu's output would bury it anywhere else. After a failed apply, the error comes last.
 - **Rejected:** before the question and again after the apply.
 
 ## Scope
