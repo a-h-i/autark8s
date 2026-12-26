@@ -41,18 +41,18 @@ These are plain Cobra fields and calls. Nothing rewrites a command after it is m
 Use:  "sync <cluster>",
 Args: cobra.MaximumNArgs(1),
 RunE: func(cmd *cobra.Command, args []string) error {
-	cluster, err := clusterName(cmd, args)
-	// ...
-	env, err := open(cmd, cluster) // topology.ReadCluster, then tool.For
+    cluster, err := clusterName(cmd, args)
+    // ...
+    env, err := open(cmd, cluster) // topology.ReadCluster, then tool.For
 
 // after
 Use:               "sync " + argument.Cluster.Usage(),
 Args:              cobra.MaximumNArgs(1),
 ValidArgsFunction: argument.Cluster.Complete,
 RunE: func(cmd *cobra.Command, args []string) error {
-	cluster, err := argument.Cluster.Name(cmd, args)
-	// ...
-	env, err := open(cmd, cluster) // argument.Cluster.Check, topology.ReadCluster, then tool.For
+    cluster, err := argument.Cluster.Name(cmd, args)
+    // ...
+    env, err := open(cmd, cluster) // argument.Cluster.Check, topology.ReadCluster, then tool.For
 ```
 
 `cluster patch add`, which has a second argument of its own and does not ask:
@@ -61,16 +61,16 @@ RunE: func(cmd *cobra.Command, args []string) error {
 // before
 Use:  "add <cluster> [<name>]",
 Args: cobra.RangeArgs(1, 2),
-	p.Cluster = args[0]
+    p.Cluster = args[0]
 
 // after
 Use:               "add " + argument.Cluster.Usage() + " [<name>]",
 Args:              cobra.RangeArgs(1, 2),
 ValidArgsFunction: argument.Cluster.Complete,
-	p.Cluster = args[0]
-	if err := argument.Cluster.Check(root, p.Cluster); err != nil {
-		return err
-	}
+    p.Cluster = args[0]
+    if err := argument.Cluster.Check(root, p.Cluster); err != nil {
+        return err
+    }
 ```
 
 **Turned down:** one call that takes the finished command and sets its usage, completion and check. It can't be half used, but it edits `Use` as text and hides three Cobra fields from whoever reads the command. The test of iteration 1 goes through every command, so one that lacks its completion fails there.
