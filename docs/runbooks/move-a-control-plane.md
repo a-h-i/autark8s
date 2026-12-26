@@ -6,7 +6,7 @@
 - **You lose** the old VM, not the cluster's state. The API should stay up: retry a request that fails around the reset.
 - **Time:** 20 minutes with one control plane, 30 with three, in one sitting.
 
-**Only for** a control plane that is the cluster's only one on its host, and a new host that runs none of its control planes. The project's DNS must be managed: `dns.infra.provider` is set in `autark8s.yaml`. The old host's other VMs aren't covered, and `<new-host>` running other exclusive-CPU VMs wasn't run.
+**Only for** a control plane that is the cluster's only one on its host, and a new host that runs none of its control planes. The project's DNS must be managed: `dns.infra.provider` is set in `autark8s.yaml`. The old host's other VMs aren't covered. A new host that already runs exclusive-CPU VMs of this cluster was not run: stop and ask for help.
 
 ```mermaid
 flowchart TB
