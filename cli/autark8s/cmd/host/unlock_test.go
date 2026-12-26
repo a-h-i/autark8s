@@ -82,6 +82,22 @@ func TestUnlockUnlocksEachHostAtItsAddress(t *testing.T) {
 	}
 }
 
+func TestUnlockGivesSSHTheOptionsAfterTheDashes(t *testing.T) {
+	root, sshLog := unlockProject(t)
+	if out, err := runHost(t, "--project", root, "host", "unlock", "host-a", "--", "-J", "jump.example.com"); err != nil {
+		t.Fatalf("%v\n%s", err, out)
+	}
+	raw, err := os.ReadFile(sshLog)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, line := range strings.Split(strings.TrimSpace(string(raw)), "\n") {
+		if !strings.Contains(line, " -J jump.example.com ") {
+			t.Errorf("ssh ran without the options: %s", line)
+		}
+	}
+}
+
 func TestUnlockRefusesAHostWithoutAFileOrAPassphraseBeforeConnecting(t *testing.T) {
 	root, sshLog := unlockProject(t)
 	for host, want := range map[string]string{"host-z": "no host file for host-z", "host-b": "no passphrase for host-b"} {

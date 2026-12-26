@@ -138,3 +138,28 @@ func TestRepoHostKeysShowsAndRenewsAChangedKey(t *testing.T) {
 		t.Errorf("wrote\n%s", got)
 	}
 }
+
+func TestRepoHostKeysOfAHostWithNoKeyYetAreAllNew(t *testing.T) {
+	root := repoProject(t, forgeKey)
+	writeFile(t, filepath.Join(root, "autark8s.yaml"), projectFile(t, root)+"repo:\n  url: "+forge+"\n")
+	out, err := run(t, "--project", root, "repo", "host-keys", "--apply")
+	if err != nil {
+		t.Fatalf("%v\n%s", err, out)
+	}
+	contains(t, out, "new keys of [git.example.com]:2222")
+	if strings.Contains(out, "no longer has") {
+		t.Errorf("names a key that was never there:\n%s", out)
+	}
+	contains(t, projectFile(t, root), forgeKey)
+}
+
+func TestRepoHostKeysOfARepositoryOverHTTPSAsksNoHost(t *testing.T) {
+	root := repoProject(t, forgeKey)
+	stubTool(t, "ssh-keyscan", "#!/bin/sh\nexit 9\n")
+	writeFile(t, filepath.Join(root, "autark8s.yaml"), projectFile(t, root)+"repo:\n  url: https://git.example.com/o/p\n")
+	before := projectFile(t, root)
+	out, err := run(t, "--project", root, "repo", "host-keys", "--apply")
+	if err != nil || out != "https://git.example.com/o/p is read over HTTPS, which uses no SSH host key\n" || projectFile(t, root) != before {
+		t.Errorf("%v, printed %q", err, out)
+	}
+}
