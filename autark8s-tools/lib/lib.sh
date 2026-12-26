@@ -108,6 +108,20 @@ settings_dir() {
   echo kubernetes/settings
 }
 
+# read_vars <file>...: set the array flux_vars to the entries of each file that exists, as key=value.
+# Returns 1, with flux_vars incomplete, on a file yq can't read whole.
+read_vars() {
+  local f
+  flux_vars=()
+  for f; do
+    [[ -f $f ]] || continue
+    mapfile -d '' -t -O "${#flux_vars[@]}" flux_vars < <(yq -0 -N '.data | to_entries | .[] | .key + "=" + .value' "$f")
+    wait "$!" || {
+      echo "$f: its variables can't be read" >&2; return 1
+    }
+  done
+}
+
 # flux_clusters: the clusters of the project in the current folder that Flux runs, one per line:
 # those with a kubernetes/<cluster>/<cluster>.autark8s.yaml.
 flux_clusters() {
