@@ -17,7 +17,7 @@ ssh root@<ip> 'systemctl is-system-running; cat /proc/mdstat; vgs; virsh pool-li
 Under each volume group:
 
 - **The device:** a GPT partition named after the volume group, a whole drive, or the mirror `/dev/md/<array>`, named in `/etc/mdadm.conf`. On the system array, the mirror `/dev/md/<volume group>` of a partition named after the volume group on each system drive.
-- **When encrypted:** a LUKS volume labelled with the volume group's name, with two keys: the keyfile `/etc/luks/<volume group>.key` (mode 0600) and the host's passphrase. `/etc/crypttab` lists it between `# BEGIN storage role` and `# END storage role`, with `nofail`.
+- **When encrypted:** a LUKS volume labelled with the volume group's name, with two keys: the keyfile `/etc/luks/<volume group>.key` (64 bytes, mode 0600) and the host's passphrase. `/etc/crypttab` lists it between `# BEGIN storage role` and `# END storage role`, with `nofail`.
 - **The boot order:** libvirt's daemons start after the volumes (`/etc/systemd/system/virtqemud.service.d/`), and the kernel command line has `rd.luks.uuid=<the root's LUKS id>`, so the initramfs asks only for the root. Below, `rd.luks.uuid` prints one per installed kernel, and `luks2` prints `1` per encrypted device.
 
 ```sh
@@ -78,10 +78,10 @@ The plan refuses before any change, and names the command and the device. On a r
 
 - **What it reads doesn't add up:** a command failed or printed nothing, or two tools disagree about a device. Run the named command by hand. When udev was still probing, a second run is enough.
 
-- **A keyfile isn't 64 bytes** (`/etc/luks/<volume group>.key holds <n> bytes, not the 64 random bytes this role writes`). An earlier run failed while it wrote the keyfile, on a full root for one, and left it short or empty. cryptsetup takes any file as a key: if a run before this refusal existed formatted the volume with that file, or added it as a key, the volume opens for anyone with a file of the same bytes. Give the volume a new keyfile, on the host:
+- **A keyfile isn't 64 bytes** (`/etc/luks/<volume group>.key holds <n> bytes, not the 64 random bytes this role writes`). An earlier run failed while it wrote the keyfile, on a full root for one, and left it short or empty; any size other than 64 bytes (short, empty, or larger) is refused the same way. cryptsetup takes any file as a key: if a run before this refusal existed formatted the volume with that file, or added it as a key, the volume opens for anyone with a file of the same bytes. Give the volume a new keyfile, on the host:
 
   1. **Find the volume's device:** `mdadm --assemble --scan`, which assembles an array the volume may be on, then `blkid -L <volume group>`. If that prints nothing, no volume was formatted: delete the file and go to step 4.
-  2. **Check that the host's passphrase opens the volume,** typing what `autark8s host passphrase <host>` prints:
+  2. **Check that the host's passphrase opens the volume,** typing what `autark8s host passphrase <host>` (on your workstation) prints:
 
      ```sh
      cryptsetup open --test-passphrase <device>
@@ -102,7 +102,7 @@ The plan refuses before any change, and names the command and the device. On a r
 
      `No key available with this passphrase` from `luksRemoveKey` means the file was never a key of the volume: delete it all the same.
 
-  4. **Run `autark8s host configure <host> --apply` again:** it opens the volume with the passphrase and writes a new keyfile.
+  4. **Run `autark8s host configure <host> --apply` again:** it writes a new 64-byte keyfile, opens a closed volume with the passphrase and adds the keyfile to it (or formats a volume that does not exist yet).
 
 A real run finds each device again right before it changes it: a partition by its number on the drive's `/dev/disk/by-id` name, with the GUID and the start of the plan, and an array, a LUKS volume or a physical volume by its UUID on that partition. Before removing one it also checks that nothing is mounted or open on it, and that it isn't the root's, `/boot` or the volume group `system`. A check that fails stops the run there, names what it found, and leaves that device as it was. Run again for a new plan.
 
@@ -141,7 +141,7 @@ ssh root@<ip> 'cat /proc/mdstat; cat /etc/mdadm.conf; systemctl is-active mdmoni
 
 ## Causes seen
 
-- **`degraded` after a reboot, with a volume group missing:** its LUKS volume didn't open. `journalctl -b -u "systemd-cryptsetup@*"` says why; the keyfile or its `crypttab` line is missing. `autark8s host configure <host> --apply` writes both again.
+- **`degraded` after a reboot, with a volume group missing:** its LUKS volume didn't open. `journalctl -b -u "systemd-cryptsetup@*"` says why; the keyfile or its `crypttab` line is missing. `autark8s host configure <host> --apply` writes both again (if the keyfile exists and isn't 64 bytes, it refuses until you follow the keyfile refusal steps above).
 - **A host installed over an older install asks for the old volume's passphrase at boot:** see [host-boot-and-unlock.md](host-boot-and-unlock.md).
 
 ## Checking the passphrase stays off the host's disk
