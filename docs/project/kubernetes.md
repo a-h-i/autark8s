@@ -17,14 +17,15 @@ kubernetes/
     ├── lb-pools.yaml            generated: one entry per public address block of the cluster
     ├── controllers/             CRDs, operators and controllers
     │   ├── adi-bridge-tsig.sops.yaml
-    │   │                        generated: TSIG keys for each DNS provider the cluster writes to
+    │   │                        generated: TSIG keys for each DNS provider, when DNS writer files and certificates.issuers exist
     │   └── generated/           generated: TopoLVM and its storage classes, while a node has a data disk;
     │                            trust-manager and your roots, while autark8s.yaml names one;
-    │                            the ADI bridge and external-dns-<provider>, while the cluster has DNS writer files
+    │                            external-dns-<provider> and bridge.yaml, while the cluster has DNS writer files;
+    │                            the RFC 2136 ADI bridge, when certificates.issuers is also declared
     ├── configs/                 cluster-wide resources: issuers, the Gateway, alerts, RBAC
     │   ├── adi-bridge-tsig.sops.yaml
     │   │                        generated: the same TSIG keys for cert-manager's solvers
-    │   └── generated/           generated: letsencrypt-dns01 and its solvers, while the cluster has DNS writer files
+    │   └── generated/           generated: clusterissuers.yaml and its ADI network policy, when DNS writer files and certificates.issuers exist
     └── apps/                    the apps the cluster runs
 ```
 
@@ -38,7 +39,7 @@ autark8s cluster sync <cluster> --files-only
 
 - `cluster add` pins the CLI's own release. `--tag @AUTARK8S_TAG@` pins another; `--artifact <oci:// address>` takes the same release from a mirror.
 - It pins the release's content as well as its tag: it reads the digest of autark8s's own release and verifies its signature. For a mirror or a fork, give the digest with `--digest sha256:...`.
-- `cluster-vars.yaml`, which holds `CLUSTER_NAME`, `NODE_CIDR`, `DNS_DOMAIN` and `ACME_EMAIL`, `lb-pools.yaml`, `controllers/generated/`, `configs/generated/` and the `adi-bridge-tsig.sops.yaml` files come from the cluster's topology file, its vSwitch file and its hosts' files, from `trust.roots`, `dns` (`dns.infra.zone`) and `certificates.issuers.letsencrypt-dns01.acme.email` in `autark8s.yaml`, and from the cluster's `dns` and `controllers/dns-<provider>.sops.yaml` writer files. While `trust.roots` names a root, `cluster sync` also lists the trusted roots' callers under `components:` in `controllers/kustomization.yaml` and `apps/kustomization.yaml`, and takes the lines out when it names none ([Trusted roots](../capabilities/trusted-roots.md)); `kubernetes/settings/observability-vars.yaml` comes from `observability.base_remote_url` or `dns.infra.zone` of `autark8s.yaml`, and `kubernetes/settings/repo-vars.yaml` from its `repo.url`. The `cluster-files` check fails while one is out of date.
+- `cluster-vars.yaml`, which holds `CLUSTER_NAME`, `NODE_CIDR`, `DNS_DOMAIN` and (when `certificates.issuers.letsencrypt-dns01.acme.email` is set) `ACME_EMAIL`, `lb-pools.yaml`, `controllers/generated/`, `configs/generated/` and the `adi-bridge-tsig.sops.yaml` files come from the cluster's topology file, its vSwitch file and its hosts' files, from `trust.roots`, `dns` (`dns.infra.zone`) and `certificates.issuers` in `autark8s.yaml`, and from the cluster's `dns` and `controllers/dns-<provider>.sops.yaml` writer files. While `trust.roots` names a root, `cluster sync` also lists the trusted roots' callers under `components:` in `controllers/kustomization.yaml` and `apps/kustomization.yaml`, and takes the lines out when it names none ([Trusted roots](../capabilities/trusted-roots.md)); `kubernetes/settings/observability-vars.yaml` comes from `observability.base_remote_url` or `dns.infra.zone` of `autark8s.yaml`, and `kubernetes/settings/repo-vars.yaml` from its `repo.url`. The `cluster-files` check fails while one is out of date.
 - `--files-only` runs no OpenTofu, leaves `kubernetes-ca.crt` as it is, and makes no DNS, so it works in the [`repo` role](../concepts/admin-and-repo-roles.md#repo) (the DNS providers' drivers must be installed, and an age key is needed only when updating existing TSIG files). Without it, `autark8s cluster sync <cluster>` plans the files, the cluster's DNS, `talos/<cluster>/kubernetes-ca.crt` and OpenTofu's plan for the cluster's VMs; on your yes, or with `--apply`, it applies the DNS, writes the files and then applies the OpenTofu plan ([OpenTofu](opentofu.md#running-a-root)).
 
 ## How the platform and your files meet

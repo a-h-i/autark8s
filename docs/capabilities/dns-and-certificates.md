@@ -6,7 +6,7 @@ Serve a cluster's apps over HTTPS at names in your own DNS zone, with no record 
 
 - [Envoy Gateway](https://gateway.envoyproxy.io), an implementation of Kubernetes' Gateway API. It is the cluster's shared Gateway, which the apps autark8s ships attach to.
 - [external-dns](https://kubernetes-sigs.github.io/external-dns/). It writes a DNS record for each route, through the ADI bridge and your provider's driver.
-- [cert-manager](https://cert-manager.io). It gets and renews a certificate from [Let's Encrypt](https://letsencrypt.org) for each name.
+- [cert-manager](https://cert-manager.io). It gets and renews a certificate from each declared ACME server ([Let's Encrypt](https://letsencrypt.org) by default) for each name.
 
 **Use it when** a cluster serves anything that people or other systems reach by name. Most clusters do, and [Observability](observability.md) needs it on the cluster that holds the stack.
 
@@ -22,7 +22,7 @@ Serve a cluster's apps over HTTPS at names in your own DNS zone, with no record 
 
 - **One Gateway by default:** autark8s gives a cluster one shared Gateway, so its apps are reached, named and given certificates the same way. It is Envoy Gateway's, on addresses from the cluster's load-balancer pool, which come from its vSwitch file ([Topology](../project/topology.md#vswitchesnameyaml-one-per-vswitch)).
 - **external-dns** writes the records of the cluster's HTTPRoutes into your DNS zone, through the provider's driver.
-- **cert-manager's** ClusterIssuer `letsencrypt-dns01` proves each name to Let's Encrypt with a TXT record in the same zone, through the same driver, so no name has to be reachable first.
+- **cert-manager's** `ClusterIssuer`s (one per issuer in `certificates.issuers`, `letsencrypt-dns01` by default) prove each name to the ACME server with a TXT record in the same zone, through the same driver, so no name has to be reachable first.
 - **An app** brings its own `ListenerSet` and certificate, in a namespace with the label `autark8s.org/gateway-attach: "true"` ([Adding an app](../runbooks/add-an-app.md)).
 - **Your own gateways:** the shared Gateway is a default, not the only way in. A cluster can run gateways, ingress controllers and traffic policies of your own beside it, or leave `infra:envoy-gateway` out. The apps autark8s ships attach to the shared Gateway, so a cluster without it reaches them another way.
 
@@ -36,20 +36,20 @@ autark8s cluster component add <cluster> infra:envoy-gateway
 
 `autark8s cluster sync` writes the cluster's external-dns, the ADI bridge and the issuer from what `autark8s.yaml` states ([DNS](../project/dns.md#the-clusters-records-and-certificates)); there is no component to add for them. A cluster that serves nothing to the outside takes `infra:cert-manager:selfsigned` and no writer file.
 
-## 2. State the domain and the ACME address
+## 2. State the domain and the ACME issuers
 
 In `autark8s.yaml`, once for every cluster:
 
-| Setting                                             | Set it to                                                                                                                                                                                | Used by                                                                                        |
-| --------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------- |
-| `dns.infra.zone`                                    | The name of your zone (`infra.example.com`). The platform's own names are under `<cluster>.<dns.infra.zone>`; an app's name is free ([the convention](../../design/ingress.md#5-names)). | The names of the platform's apps, the ingest's default name (`observability.<dns.infra.zone>`) |
-| `certificates.issuers.letsencrypt-dns01.acme.email` | An address you read: Let's Encrypt writes to it about the account and expiring certificates                                                                                              | The ClusterIssuer `letsencrypt-dns01`                                                          |
+| Setting                            | Set it to                                                                                                                                                                                | Used by                                                                                        |
+| ---------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------- |
+| `dns.infra.zone`                   | The name of your zone (`infra.example.com`). The platform's own names are under `<cluster>.<dns.infra.zone>`; an app's name is free ([the convention](../../design/ingress.md#5-names)). | The names of the platform's apps, the ingest's default name (`observability.<dns.infra.zone>`) |
+| `certificates.issuers.<name>.acme` | One or more named ACME DNS-01 issuers (`server`, optional `email`, `challenge: dns01`); `autark8s init` writes `letsencrypt-dns01`                                                       | `configs/generated/clusterissuers.yaml` (`ClusterIssuer/<name>`)                               |
 
-`autark8s cluster sync` writes them to each cluster's `cluster-vars.yaml` as `DNS_DOMAIN` and `ACME_EMAIL`, which Flux substitutes wherever a manifest says `${DNS_DOMAIN}` or `${ACME_EMAIL}`, your own apps' included. Never set either by hand: `check` and `cluster sync` refuse a `kubernetes/settings/dns-vars.yaml` that sets one. A project with a cluster must state `dns.infra.zone`, and a cluster with a Let's Encrypt issuer needs `certificates.issuers.letsencrypt-dns01.acme.email`; a cluster with only the self-signed issuer needs neither the issuer's address nor a provider. A cluster's `api_hostname` is below `<cluster>.<dns.infra.zone>`.
+`autark8s cluster sync` writes `dns.infra.zone` as `DNS_DOMAIN` and, when `certificates.issuers.letsencrypt-dns01.acme.email` is set, writes `ACME_EMAIL` to each cluster's `cluster-vars.yaml`, which Flux substitutes wherever a manifest says `${DNS_DOMAIN}` or `${ACME_EMAIL}`, your own apps' included. Never set either by hand: `check` and `cluster sync` refuse a `kubernetes/settings/dns-vars.yaml` that sets one. A project with a cluster must state `dns.infra.zone`; a cluster with only the self-signed issuer omits `certificates` (or has no writer file). A cluster's `api_hostname` is below `<cluster>.<dns.infra.zone>`.
 
 - external-dns touches only the zones the cluster writes (excluding any zone below it held at another provider), or `<cluster>.<dns.infra.zone>` in an infra zone it shares, and marks each record with a TXT record that holds `<cluster>-<provider>`. [Adding an app](../runbooks/add-an-app.md) says how a cluster takes a name outside that domain.
 - The ingest's default name, `observability.<dns.infra.zone>`, gets a record and a certificate only when it is in a zone the observability cluster writes: name the cluster `observability` (with `dns.infra.provider` stated), or set `observability.base_remote_url` to a name in a zone it writes, one of its `dns.app_zones` or under `<cluster>.<dns.infra.zone>`.
-- The issuer uses Let's Encrypt's production host only.
+- Any `https://` ACME directory URL is accepted (including Let's Encrypt staging or a private ACME server). Legacy `v0.1` clusters listing `configs/letsencrypt-dns01` remain on Let's Encrypt's production server and require `letsencrypt-dns01.acme.email`.
 
 ## 3. Write the credentials
 
@@ -71,7 +71,7 @@ Commit and push what sync wrote. Once the cluster's `infra-configs` layer is Rea
 
 ```sh
 eval "$(autark8s cluster kubeconfig <cluster>)"
-kubectl get clusterissuer letsencrypt-dns01
+kubectl get clusterissuer
 kubectl -n gateway get gateway
 ```
 
