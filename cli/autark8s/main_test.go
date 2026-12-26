@@ -195,6 +195,8 @@ func TestASignalEndsAWaitAndLeavesNoPrivateFolder(t *testing.T) {
 func signalled(t *testing.T, s os.Signal) {
 	t.Helper()
 	cmd, runtimeDir := command(t, project(t), clusterStubs(t), "cluster", "kubeconfig", "c")
+	var stdout strings.Builder
+	cmd.Stdout = &stdout
 	stderr, err := cmd.StderrPipe()
 	if err != nil {
 		t.Fatal(err)
@@ -212,6 +214,9 @@ func signalled(t *testing.T, s os.Signal) {
 	left, err := os.ReadDir(clusterFolder(t, runtimeDir))
 	if code := cmd.ProcessState.ExitCode(); code != 130 || err != nil || len(left) != 0 {
 		t.Errorf("exit %d, left %v, %v", code, left, err)
+	}
+	if got := stdout.String(); got != "export KUBECONFIG=/dev/null\n" {
+		t.Errorf("stdout %q", got)
 	}
 }
 

@@ -41,7 +41,7 @@ A project's cluster has a folder of its own, so two projects with a cluster of t
 
 **A failed `cluster kubeconfig` or `cluster talosconfig` prints its usual line with `/dev/null` as the path,** a mistyped flag included. `eval` or `export` then leaves `kubectl` or `talosctl` on no cluster, not on the one the shell had.
 
-- **What this accepts:** a script that checks only for empty output takes `/dev/null` for a path. Ctrl-C, and an `autark8s` that is not on `PATH`, print nothing.
+- **What this accepts:** a script that checks only for empty output takes `/dev/null` for a path. On Ctrl-C an interactive bash drops the whole line it ran, so the shell keeps the config it had. An `autark8s` that is not on `PATH` prints nothing.
 - **Rejected:** the path in the cluster's own folder (`talosctl` skips a `TALOSCONFIG` that does not exist and uses `~/.talos/config`); `export KUBECONFIG=/dev/null` on every page (it protects only who copies the whole block).
 
 ## 2. Who can decrypt what
