@@ -1,0 +1,180 @@
+#!/usr/bin/env -S scripts/traced bats
+#MISE description="Tests for scripts/stack-pull-request"
+#MISE sources=[
+#MISE   "scripts/traced",
+#MISE   "scripts/stack-pull-request",
+#MISE ]
+#MISE outputs=[".cache/test-notes/develop-platform-stack-pull-request"]
+#MISE output="summary"
+#MISE cache={enabled=true, command_inputs=["scripts/test-capabilities"]}
+# shellcheck shell=bats
+# This Source Code Form is subject to the terms of the Mozilla Public
+# License, v. 2.0. If a copy of the MPL was not distributed with this
+# file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+# Tests for scripts/stack-pull-request, with a stub `gh` that keeps the open pull requests in $GH/open.json, one to a
+# page, and each request to change a stack in $GH/posted. While $GH/refuse has a line, it takes one off and refuses
+# the request; $GH/meanwhile, when there, is what is open after that.
+
+setup() {
+  repo=$(cd "$BATS_TEST_DIRNAME/../../.." && pwd -P)
+  export GH=$BATS_TEST_TMPDIR/gh STACK_RETRY_SECONDS=0
+  unset GITHUB_ACTIONS
+  mkdir -p "$GH" "$BATS_TEST_TMPDIR/bin"
+  echo '[]' >"$GH/open.json"
+  : >"$GH/posted"
+  : >"$GH/refuse"
+  cat >"$BATS_TEST_TMPDIR/bin/gh" <<'STUB'
+#!/usr/bin/env bash
+case "$*" in
+'api --paginate --slurp repos/{owner}/{repo}/pulls?state=open&per_page=100') jq 'map([.])' "$GH/open.json" ;;
+'api --method POST repos/{owner}/{repo}/stacks'*' --input - --jq '*)
+  echo "${4#'repos/{owner}/{repo}/'} $(jq -c .pull_requests)" >>"$GH/posted"
+  if [[ -s $GH/refuse ]]; then
+    sed 1d "$GH/refuse" >"$GH/left" && mv "$GH/left" "$GH/refuse"
+    [[ ! -e $GH/meanwhile ]] || mv "$GH/meanwhile" "$GH/open.json"
+    echo "gh: Validation Failed (HTTP 422)" >&2
+    exit 1
+  fi
+  ;;
+*) echo "unexpected: gh $*" >&2; exit 1 ;;
+esac
+STUB
+  chmod +x "$BATS_TEST_TMPDIR/bin/gh"
+  PATH=$BATS_TEST_TMPDIR/bin:$PATH
+}
+
+# open <number> <branch> <base> [stack position size]: opens a pull request, in a stack when one is given.
+open() {
+  jq --argjson n "$1" --arg head "$2" --arg base "$3" --argjson stack "${4:-null}" --argjson at "${5:-0}" --argjson size "${6:-0}" \
+    '. + [{number: $n, head: {ref: $head, repo: {full_name: "o/r"}}, base: {ref: $base, repo: {full_name: "o/r"}},
+      stack: (if $stack then {number: $stack, position: $at, size: $size} else null end)}]' "$GH/open.json" >"$GH/next"
+  mv "$GH/next" "$GH/open.json"
+}
+
+# leaves <number> <message>: the script changes nothing for the pull request, and says that.
+leaves() {
+  run "$repo/scripts/stack-pull-request" "$1"
+  [ "$output" = "$2" ]
+  [ "$status" -eq 0 ]
+  [ ! -s "$GH/posted" ]
+}
+
+# posts <number> <request>: the script makes that one request for the pull request.
+posts() {
+  : >"$GH/posted"
+  run "$repo/scripts/stack-pull-request" "$1"
+  [ "$status" -eq 0 ]
+  [ "$(cat "$GH/posted")" = "$2" ]
+}
+
+@test "a pull request on another's branch becomes a stack with it, whichever of the two is asked about" {
+  open 11 second first
+  open 10 first main
+  posts 11 'stacks [10,11]'
+  posts 10 'stacks [10,11]'
+}
+
+@test "a chain of several is one stack, from the bottom to the top" {
+  open 12 third second
+  open 10 first release/v0.1
+  open 13 fourth third
+  open 11 second first
+  posts 12 'stacks [10,11,12,13]'
+}
+
+@test "pull requests above a stack are added to its top" {
+  open 10 first main 7 1 2
+  open 11 second first 7 2 2
+  open 12 third second
+  open 13 fourth third
+  posts 12 'stacks/7/add [12,13]'
+}
+
+@test "a pull request on main or a release branch alone is left" {
+  open 10 first main
+  open 11 backport release/v0.1
+  leaves 10 "#10 builds on no open pull request, and no single one builds on it"
+  leaves 11 "#11 builds on no open pull request, and no single one builds on it"
+}
+
+@test "a pull request that two others build on is left: a stack is one line" {
+  open 10 first main
+  open 11 second first
+  open 12 other first
+  leaves 10 "#10 builds on no open pull request, and no single one builds on it"
+}
+
+@test "a chain that is a stack already is left" {
+  open 10 first main 7 1 2
+  open 11 second first 7 2 2
+  leaves 11 "#10, #11 are stack 7"
+}
+
+@test "a second pull request on a branch in the middle of a stack is left, with the reason" {
+  open 10 first main 7 1 2
+  open 11 second first 7 2 2
+  open 12 other first
+  leaves 12 "stack 7 can only grow at its top, so #12 can not join it"
+}
+
+@test "a pull request put between two of a stack is left, with the reason" {
+  open 10 first main 7 1 2
+  open 12 between first
+  open 11 second between 7 2 2
+  leaves 12 "stack 7 can only grow at its top, so #12 can not join it"
+}
+
+@test "a pull request below a stack is left, with the reason" {
+  open 10 first main
+  open 11 second first 7 1 2
+  open 12 third second 7 2 2
+  leaves 10 "stack 7 can only grow at its top, so #10 can not join it"
+}
+
+@test "a pull request that joins two stacks leaves both, with the reason" {
+  open 10 first main 7 1 2
+  open 11 second first 7 2 2
+  open 12 third second 8 1 2
+  open 13 fourth third 8 2 2
+  leaves 12 "#10, #11, #12, #13 are in the stacks 7, 8: left as they are"
+}
+
+@test "a fork's branch of the same name is not in the chain" {
+  open 10 first main
+  jq '.[0].head.repo.full_name = "fork/r"' "$GH/open.json" >"$GH/next"
+  mv "$GH/next" "$GH/open.json"
+  open 11 second first
+  leaves 11 "#11 builds on no open pull request, and no single one builds on it"
+}
+
+@test "branches that build on each other end the chain" {
+  open 10 first second
+  open 11 second first
+  posts 10 'stacks [11,10]'
+}
+
+@test "a stack that someone else makes in between is no failure" {
+  open 10 first main 7 1 2
+  open 11 second first 7 2 2
+  mv "$GH/open.json" "$GH/meanwhile"
+  echo '[]' >"$GH/open.json"
+  open 10 first main
+  open 11 second first
+  echo once >"$GH/refuse"
+  run "$repo/scripts/stack-pull-request" 11
+  [ "$status" -eq 0 ]
+  [ "${lines[1]}" = "#10, #11 are stack 7" ]
+  [ "$(cat "$GH/posted")" = "stacks [10,11]" ]
+}
+
+@test "a request GitHub keeps refusing fails after three tries, with GitHub's reason" {
+  open 10 first main
+  open 11 second first
+  printf '%s\n' 1 2 3 4 >"$GH/refuse"
+  run "$repo/scripts/stack-pull-request" 11
+  [ "$status" -eq 1 ]
+  [ "${lines[0]}" = "gh: Validation Failed (HTTP 422)" ]
+  [ "${lines[3]}" = "stack-pull-request: GitHub refused stacks for [10,11]" ]
+  [ "$(wc -l <"$GH/posted")" -eq 3 ]
+}
