@@ -50,7 +50,7 @@ jobs:
       # when a tool has no lock entry.
       - uses: jdx/mise-action@409a78585f16b1cb5a75497118d8054c35839b01 # v5.6.2
         with:
-          version: 2026.12.15
+          version: 2026.12.18
           cache: false
           install_args: --locked
       # For the traced run at night, and for the tests of scripts/traced itself.
