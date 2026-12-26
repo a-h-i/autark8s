@@ -49,7 +49,7 @@ Each ships alone in a patch release, [delivery included](decisions.md#delivery-s
 mise loads a tool's completion itself when a project's config declares it under `[completions]`. The facts are from [a spike](findings.md#mise-delivers-completion-through-completions).
 
 - **Outcome:** in a project, with `mise activate`, Tab completes `autark8s` in bash, zsh and fish, and the adopter adds nothing to their shell's files.
-- **What a project gets:** a new file in `.mise/conf.d/`, which `autark8s init` writes and `autark8s update` adds:
+- **What a project gets:** a new file in `.mise/conf.d/`, which `autark8s init` writes and `autark8s update` [writes whole each time](decisions.md#autark8s-owns-the-completion-file):
 
   ```toml
   [settings]
@@ -66,7 +66,7 @@ What an adopter meets:
 - **An older mise is refused** in the project until they upgrade it, so the release note says so and names the version.
 - **`experimental = true` turns on every experimental feature of mise in the project.** Tab then also completes other tools that mise's registry has completions for, such as `kubectl` and `helm`.
 - **With shims, nothing completes.** There, `mise completion <shell> --tool autark8s --install` does it once by hand.
-- **The shell needs its own completion set up:** bash needs bash-completion. That zsh needs `compinit` was seen with the enter hook only. The set-up page says what holds.
+- **bash needs bash-completion.** Without it, Tab after `autark8s` prints an error. zsh and fish need nothing more, and zsh works without `compinit` in its files.
 
 Watch:
 
@@ -77,7 +77,7 @@ Not tried by the spike, and to be settled before or in the build:
 
 - macOS;
 - a real `autark8s update` from an older release;
-- the mise versions between 2026.12.5 and 2026.12.18.
+- Tab at the mise versions between 2026.12.5 and 2026.12.18, which `min_version` refuses.
 
 ## Calls made without the maintainer
 
