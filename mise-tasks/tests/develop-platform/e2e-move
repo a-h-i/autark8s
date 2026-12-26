@@ -67,6 +67,7 @@ load ../../../tests/scripts/e2e_run
   source "$repo/tests/e2e/lib.sh"
   source "$repo/tests/e2e/move.sh"
   E2E_WORK=$BATS_TEST_TMPDIR M_CLUSTER=small M_OLD=small-cp-1 M_OLD_HOST=small-host
+  # shellcheck disable=SC2329 # move.sh calls it
   e2e_runbook() { cat "$BATS_TEST_TMPDIR/sync"; }
   # plan <host> <VM> <running>: a sync's plan, coloured as OpenTofu's, that changes this VM and then starts the worker's.
   plan() {
