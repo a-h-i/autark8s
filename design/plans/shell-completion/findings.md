@@ -18,21 +18,7 @@ Run on 2026-12-26, on Linux, with the CLI built from `main` at `3b1e6675` and Co
 - **`cluster sync ci --apply` works too.** Both flags are seen on either side of the name: `ci --apply --check`, `--apply ci --check` and `--apply --check ci` each fail with `[apply check] were all set`. That `ci --apply` applies is held by an existing test (`cli/internal/dns/takeover_test.go`).
 - **`cluster tofu` takes one name before `--`.** `cluster tofu ci plan` and `cluster tofu -- ci plan` are refused with its usage, as they are today.
 
-**Completion, in a throwaway spike of [the design](design.md#how-a-command-gets-its-completion),** through `autark8s __complete`:
-
-| The line, with `[Tab]` where it is pressed                                 | Offered                      |
-| -------------------------------------------------------------------------- | ---------------------------- |
-| `cluster sync [Tab]`                                                       | the clusters                 |
-| `cluster sync --apply [Tab]`                                               | the clusters                 |
-| `--project <dir> cluster sync [Tab]`, `cluster sync --project <dir> [Tab]` | the clusters of that project |
-| `cluster sync ci --ap[Tab]`                                                | `--apply`                    |
-| `cluster sync ci [Tab]`, `cluster sync ci --apply [Tab]`                   | file names, as today         |
-| `cluster tofu ci -- [Tab]`, `cluster tofu ci -- plan -var[Tab]`            | file names, as today         |
-| `cluster patch add ci --role worker [Tab]`                                 | file names, as today         |
-
 For several names, a completion function on `host configure` got `host-1` for `host-1 [Tab]`, `host-1 --apply [Tab]` and `--apply host-1 [Tab]`, and both hosts for `host-1 --apply host-2 [Tab]`.
-
-Each of the eight commands of iteration 1 offered the clusters. Tab called none of the stubs and made nothing in the runtime folder. Outside a project it offered nothing. The CLI's generated reference page was unchanged.
 
 ## Cobra does not tell a completion that `--` was typed
 
@@ -56,5 +42,4 @@ From a separate spike on 2026-12-26, on Linux x86_64, with real Tab presses in b
 
 ## Not checked
 
-- **Cluster names in a real shell, by this plan:** Cobra's scripts were read, not run. The mise spike pressed Tab for real, with a scratch completion of cluster names.
 - **macOS.**
