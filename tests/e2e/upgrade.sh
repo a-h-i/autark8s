@@ -127,10 +127,10 @@ e2e_judge_upgrade_dryrun() {
     e2e_fail dryrun "the dry run failed"
   }
   echo "$out"
+  e2e_upgrade_run_at dryrun "$E2E_FROM"
   e2e_upgrade_changes "$out" || e2e_fail dryrun "the dry run must show each component's change on each node"
   grep -qF "dry run: small's Kubernetes version is unchanged; pass --apply to make the change" <<<"$out" \
     || e2e_fail dryrun "it must say that the version is unchanged and name --apply"
-  e2e_upgrade_run_at dryrun "$E2E_FROM"
 }
 
 # The CLI that runs the upgrade, and the talosctl it started.
@@ -200,7 +200,7 @@ e2e_judge_upgrade_again() {
 
 e2e_judge_upgrade_settled() {
   if e2e_broken upgrade:settled; then
-    yq -i '.node_pools.workers.nodes.small-worker-1.vcpu += 1' "$E2E_PROJECT/topology/clusters/small.yaml"
+    yq -i '.node_pools.worker.nodes.small-worker-1.vcpu += 1' "$E2E_PROJECT/topology/clusters/small.yaml"
   fi
   local out
   out=$(e2e_adopter autark8s cluster sync small 2>&1) || {
