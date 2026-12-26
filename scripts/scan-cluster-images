@@ -46,6 +46,7 @@ images_of() {
 substitute() {
   local vars=() f manifests off='.metadata.annotations["kustomize.toolkit.fluxcd.io/substitute"] == "disabled"'
   for f in "kubernetes/$1/cluster-vars.yaml" kubernetes/settings/{,generated/}*-vars.yaml; do
+    [[ $f != *'*'* ]] || continue # a pattern that matches no file
     mapfile -t -O "${#vars[@]}" vars < <(yq '.data | to_entries | .[] | .key + "=" + .value' "$f")
   done
   manifests=$(cat)
