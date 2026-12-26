@@ -52,7 +52,7 @@ Only the versions `talosctl` refuses ([decision](../decisions.md#the-command-ref
 
 A step is one component on one node, such as the kubelet of `small-cp-2`. The upgrade goes component by component, so a node is done only after its last step, the kubelet's. The command names a node by its name in the cluster's file and the address `talosctl` prints, as in `small-cp-2 (10.32.1.12)`.
 
-When the command ends, by itself, on Ctrl-C or on SIGTERM, no `talosctl` is left running: one that lived on would go on to the next node after the command has reported.
+When the command ends, by itself, on Ctrl-C, on SIGTERM or on a closed terminal, no `talosctl` is left running: one that lived on would go on to the next node after the command has reported.
 
 On a step that was already done, `talosctl` still prints `starting update` and `successfully updated`, but no `update kubelet: 1.37.3 -> 1.37.4` line. So a run that carries on starts the clock on those steps too, and counts them as done.
 
