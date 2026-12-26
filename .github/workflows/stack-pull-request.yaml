@@ -1,0 +1,27 @@
+name: stack-pull-request
+# A pull request opened on the branch of another open one becomes a GitHub stack with it. Bases that point at each other
+# are no stack: only one GitHub knows is merged in order, and has its checks and rules read against the stack's base.
+# A stack made with this token starts no other workflow.
+on:
+  pull_request:
+    types: [opened, reopened, edited]
+permissions:
+  contents: read
+  pull-requests: write
+jobs:
+  stack:
+    # A fork's pull request gets a read-only token, and GitHub has no stacks across forks. An edit counts when it changes the base.
+    if: >-
+      github.event.pull_request.head.repo.full_name == github.repository && (github.event.action != 'edited' || github.event.changes.base)
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Stack the pull request with those it builds on
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          NUMBER: ${{ github.event.pull_request.number }}
+        run: scripts/stack-pull-request "$NUMBER"
