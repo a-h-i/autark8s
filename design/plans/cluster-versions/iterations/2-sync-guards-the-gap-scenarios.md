@@ -1,4 +1,4 @@
-Status: draft
+Status: approved 2026-12-26
 
 # `cluster sync` guards the gap: scenarios
 
@@ -164,42 +164,31 @@ Each node has 20 seconds, all are asked at once, and none is asked twice. An ans
 - **Outside a terminal,** `--apply` meets the same refusal and the same line as an answered question.
 - **`autark8s cluster tofu <cluster> -- apply`** has no guard. It is the way past the refusal, as it is for DNS.
 
-## Open questions
+## What was decided
 
-Each is the maintainer's.
+The maintainer decided these on 2026-12-26. Why, and what was rejected, is in [the decisions](../decisions.md#sync-guards-the-gap).
 
-1. **How is the running version read?**
-   - **Pick:** each node's machine config, through `talosctl`. It is what a sync would overwrite, it shows a half-done upgrade, and it took under 0.15 s for one node.
-   - **Alternative:** `kubectl get nodes`. It is one request, but shows kubelets only: after an upgrade that stopped before the kubelets, nothing would show the control planes' new version. It also needs the Kubernetes API.
-2. **What happens when no control plane answers?**
-   - **Pick:** scenario 13. Refusing costs little: OpenTofu applies a machine config through the same Talos API, so that sync would fail anyway. No recovery runbook has such a plan.
-   - **Alternative:** warn and go on. It never blocks, and an API that comes back between the read and the apply lets the danger through.
-3. **Is a lost node made again refused in the gap?** The design says "adds a node" and doesn't settle this. The new node starts on the file's version, as an added one does.
-   - **Pick:** no, scenario 10. The cluster is short of a control plane, and an upgrade is not expected to run with one dead (not run). With the node back, the upgrade can.
-   - **Alternative:** refuse. No node ever joins on a newer version, but someone in an incident has to set the version back first. After a half-done upgrade even that doesn't help, which leaves `cluster tofu`. It also needs a second rule, on the VM's disks: the plan of a lost node changes no `talos_machine`.
-4. **Does the refusal have an override flag?**
-   - **Pick:** no. Setting the version back lets any change through safely, and `cluster tofu` is there for the rest.
-   - **Alternative:** `--allow-version-gap`. It is quicker to use in an emergency, and it is a flag to document whose only use is the danger.
-5. **Is the line also in the dry run, and in a sync with nothing to do?**
-   - **Pick:** both. The dry run is what people read. A sync with nothing to do otherwise says that the cluster matches its topology while it runs an older Kubernetes.
-   - **Cost:** every sync of a bootstrapped cluster now asks each node, which takes up to 20 s when one is down.
-   - **Alternative:** only a sync whose plan has changes. Nothing is read when nothing changes, and an adopter who forgot the upgrade is told only once.
+1. **The running version is read** from each node's machine config, through `talosctl`.
+2. **When no control plane answers,** a sync that changes a machine config or adds a node is refused, and any other goes on (scenario 13).
+3. **A lost node made again** is not refused in the gap (scenario 10).
+4. **The refusal has no override flag.**
+5. **The line is also** in the dry run and in a sync with nothing to do (scenarios 6 and 7).
 
-**One doubt about the settled design:** refusing an added node on a patch bump is stricter than the danger. Kubernetes' rule on kubelets newer than the API server counts minors (from memory, not checked). I would still refuse: it is one rule for patches and minors, and the way out is one line in the file.
+An added node is refused on a patch bump too: one rule for patches and minors.
 
-## The smallest version
+## Left out
 
-- **The refusal alone closes the danger:** scenarios 1 to 5 and 9 to 13. The notice, 6 to 8, closes the silence after a bump. It uses the same read, so I would build both in one pull request. If one goes, it is scenario 7.
-- **Left out, for a later iteration or for good:**
-  - the version of each component on each node, in the messages: iteration 5;
-  - `cluster upgrade` ending without a question when nothing is left to upgrade;
-  - a guard in `cluster tofu`.
+For a later iteration, or for good:
+
+- the version of each component on each node, in the messages: iteration 5;
+- `cluster upgrade` ending without a question when nothing is left to upgrade;
+- a guard in `cluster tofu`.
 
 ## What the pages say
 
 - **[The procedure](../../../../docs/procedures/upgrade-kubernetes.md):** the warning at step 1 becomes what sync does: it refuses another machine config change or a new node until the upgrade is done, and names both ways out. "No other change waiting for a sync" leaves `Needs`. "When it stops" says that a half-upgraded cluster which can't finish has `cluster tofu <cluster> -- apply`, and what that does to the nodes.
 - **[Upgrading Talos](../../../../docs/procedures/upgrade-talos.md):** `Needs` gains that no Kubernetes upgrade is open. That page applies with `cluster tofu`, which has no guard, and a new Talos version changes the machine config's install image.
-- **[The design page](../../../kubernetes-upgrades.md):** the rule, why the nodes are read, and the answers to the open questions.
+- **[The design page](../../../kubernetes-upgrades.md):** the rule, why the nodes are read, and [the decisions](../decisions.md#sync-guards-the-gap).
 - **`cluster sync --help`:** one sentence each for the refusal and the line.
 - **The release note:** the unreleased `cluster-sync-no-kubernetes-upgrade.yaml` is `Changed` and gains one sentence: until the upgrade is done, sync says so, and refuses a plan that changes a machine config or adds a node. Its `custom.Action` stays. If a release ships that note first, this gets a `Changed` note of its own, with the `Action`: finish the upgrade, then sync.
 
