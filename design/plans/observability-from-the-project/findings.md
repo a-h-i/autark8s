@@ -13,7 +13,7 @@ Read on `main` at `102c15aa`, 2026-12-26.
 
 ## The update
 
-- **A step is tied to a release** and frozen once it is out (`cli/internal/update/snapshot.go:38`, [the release flow](../../../docs/contributing/release-flow.md)). v0.2.3 is the open one (`snapshot.go:65`), and v0.2.2 is the newest out.
+- **A step is tied to a release** and frozen once it is out (`cli/internal/update/snapshot.go:38`, [the release flow](../../../docs/contributing/release-flow.md)). v0.2.3 is the newest snapshot (`snapshot.go:65`), about to be tagged.
 - **A step has moved entries into `generated/` before:** `cli/internal/update/generated_folder.go` did it for TopoLVM. On a set-up it doesn't recognise it changes nothing and says what to do (`:126`).
 - **A step can add a key to `autark8s.yaml`** and keep the comments (`cli/internal/update/repo_block.go:169`).
 - **`cluster sync` refuses an entry that both kustomizations would list** (`cli/internal/entail/entail.go:252`).
@@ -22,7 +22,8 @@ Read on `main` at `102c15aa`, 2026-12-26.
 
 ## A neighbour
 
-- **[Certificate issuers](../certificate-issuers/design.md) moves a setting the other way round.** There a project without `certificates` has no ACME issuer, and the update of v0.2.3 writes the key for a project that has one. A cluster that lists the old issuer by hand keeps working. Its derived files are each cluster's own; the file this plan must keep whole, `observability-vars.yaml`, is shared by all of them.
+- **[Certificate issuers](../certificate-issuers/design.md) is the pattern this plan follows.** A project without `certificates` has no ACME issuer, the update of v0.2.3 writes the key for a project that has one, and `check`, `cluster sync` and `cluster add` refuse a leftover `dns.acme_email` and name the update (`docs/releases/unreleased/certificate-issuers.yaml`). A cluster that lists the old issuer by hand keeps working.
+- **sops leaves key names in clear** (`cli/internal/entail/tsig.go:41`), so a command can see that `hosts.sops.yaml` has `alloy_ingest_password` without a key.
 
 ## What the reviews found
 

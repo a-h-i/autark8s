@@ -12,18 +12,23 @@
 
 ## The setting
 
-### A project without the key is as today
+### A project without the key has no ingest
 
-- **Decided (plan, 2026-12-24, for the maintainer's yes):** `observability.ingest` turns derivation on. Without it every command does what it does in v0.2.
-- **Why:** `kubernetes/settings/observability-vars.yaml` is shared and written by every sync, so a new meaning for a missing key would take the URL from a project that has not moved.
-- **Rejected:** a missing key means no ingest, and the update writes the key. A project that takes the CLI before the update, or whose update left a cluster as it was, loses its URL; hosts that send with no cluster writer are skipped.
+- **Decided (maintainer, 2026-12-26):** a missing `observability.ingest` means nothing is sent. `autark8s update` writes the key for a project on v0.2, and the commands refuse a project that has not moved. It is the pattern of [certificate issuers](../certificate-issuers/decisions.md).
+- **Why:** the key has one meaning, and the setting behaves as its neighbour does.
+- **Rejected:** a project without the key stays as in v0.2, and the key turns derivation on. Two ways of running Alloy would live side by side with no end, and a missing key would go on naming a cluster that may not exist.
 
-### One key with three shapes
+### What marks a project that has not moved
 
-- **Decided (plan, 2026-12-24, for the maintainer's yes):** `ingest` is `none`, a cluster with an optional `url`, or a `url`.
-- **Rejected:** `observability.cluster` beside `base_remote_url`: the URL's meaning would depend on the other key, and "none" would have no word.
+- **Decided (plan, 2026-12-26, for the maintainer's yes):** no ingest stated, and `base_remote_url`, a cluster that lists `controllers/alloy`, or the hosts' `alloy_ingest_password`.
+- **Why:** `kubernetes/settings/observability-vars.yaml` is shared and written by every sync, so a sync of such a project would empty the URL its clusters send to. The password is the only trace of hosts that send.
 
-### The update never states `none`
+### One key with two shapes
+
+- **Decided (plan, 2026-12-24, for the maintainer's yes):** `ingest` is a cluster with an optional `url`, or a `url`.
+- **Rejected:** `observability.cluster` beside `base_remote_url`: the URL's meaning would depend on the other key.
+
+### The update always writes the key
 
 - **Decided (plan, 2026-12-24, for the maintainer's yes):** the step writes the address the project sends to today, also where nothing answers there.
 - **Why:** nothing in the files says whether an ingest exists. The hosts' password is in every project.

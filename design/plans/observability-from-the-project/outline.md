@@ -6,7 +6,7 @@ Status: draft
 
 **Outcome:** the project states its ingest once, or states none. `autark8s cluster sync` derives each cluster's Alloy from that, and a host's Alloy follows the same fact. A project without an ingest sends nothing and runs no Alloy, and a cluster made by `cluster add` needs no Alloy edit to sync.
 
-**Must hold:** no breaking change. A project on v0.2 moves over with `autark8s update`, and its clusters apply the same manifests afterwards. A project that takes the release and has not yet moved behaves as before, in every command.
+**Must hold:** no breaking change. A project on v0.2 moves over with `autark8s update`, and its clusters apply the same manifests afterwards. A project that takes the release and has not yet moved is stopped by the commands and pointed to the update, and nothing of it changes before.
 
 **How we will know:** a project made by `init` and `cluster add`, bootstrapped with a worker and no other edit, has every Flux layer Ready; the worker is [#418](https://github.com/a-h-i/autark8s/issues/418). The reference project and the fixtures build the same manifests before and after the update. No adopter reports #639 or #416 again.
 
