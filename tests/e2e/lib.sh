@@ -15,7 +15,7 @@
 #   e2e_leftovers                   names the namespaces of runs that are gone
 #   e2e_judge_<step>                one step's judgement; each calls e2e_fail
 # Set here: E2E_RUNS (where each run's pid file and kept logs are) and E2E_BUCKET (the state's bucket).
-# The caller sets E2E_STAGE (services, host, cluster, cluster-3-cp, move, move3, lost3, quorum, restore, lost, rebuild, volumes, worker or worker-shared), E2E_NS (the namespace), E2E_ROOT (the repo), E2E_WORK (the run's folder),
+# The caller sets E2E_STAGE (services, host, cluster, cluster-3-cp, move, move3, lost3, quorum, restore, lost, rebuild, volumes, worker, worker-shared or init), E2E_NS (the namespace), E2E_ROOT (the repo), E2E_WORK (the run's folder),
 # E2E_PROJECT (the copy of the fixture), E2E_GATEWAY (the namespace's gateway with its prefix, made by e2e_gateway) and
 # E2E_BREAK (a step of the stage to make fail, or empty).
 
@@ -684,6 +684,7 @@ e2e_select_host() {
   E2E_HOST_FILE=topology/hosts/$1.yaml
   E2E_DESCRIPTION=host
   [[ " ${E2E_LARGE_HOSTS[*]} " != *" $1 "* ]] || E2E_DESCRIPTION=worker
+  [[ $E2E_STAGE != init ]] || E2E_DESCRIPTION=init
   E2E_HOST_ADDRESS=''
   for i in "${!E2E_HOSTS[@]}"; do
     [[ ${E2E_HOSTS[i]} != "$1" ]] || E2E_HOST_ADDRESS=$(e2e_host_address $((i + 4)))

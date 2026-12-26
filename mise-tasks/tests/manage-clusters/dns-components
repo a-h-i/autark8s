@@ -174,7 +174,7 @@ generated_dns() {
   yq -i '.observability.ingest.cluster = "observability"' autark8s.yaml
   autark8s cluster sync ci --files-only >/dev/null
   run diff -rq "$repo/examples/reference/kubernetes" kubernetes
-  [ -z "$(grep -v 'kubernetes/settings' <<<"$output")" ] || {
+  ! grep -qvE '^$|kubernetes/settings' <<<"$output" || {
     echo "a sync changes: $output"; return 1
   }
   local c
