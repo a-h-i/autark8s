@@ -1,0 +1,23 @@
+# Spike, not to ship: a privileged pod on the node that asks the kernel for a BPF map and a BPF program.
+apiVersion: v1
+kind: Pod
+metadata: { name: bpf-probe, namespace: kube-system }
+spec:
+  hostNetwork: true
+  restartPolicy: Never
+  tolerations: [{ operator: Exists }]
+  containers:
+    - name: probe
+      image: quay.io/cilium/cilium:v1.20.6
+      securityContext: { privileged: true }
+      command:
+        - bash
+        - -c
+        - |
+          grep CapEff /proc/self/status
+          mkdir -p /b && mount -t bpf bpf /b; echo "mount bpffs: rc=$?"
+          bpftool map create /b/m type hash key 4 value 4 entries 8 name m; echo "map create: rc=$?"
+          echo 'int x(void *c) { return 0; } char l[] __attribute__((section("license"))) = "GPL";' >/tmp/p.c
+          clang -O2 -target bpf -c /tmp/p.c -o /tmp/p.o
+          bpftool prog load /tmp/p.o /b/p type classifier; echo "prog load: rc=$?"
+          echo "memlock soft/hard: $(ulimit -Sl) $(ulimit -Hl)"
