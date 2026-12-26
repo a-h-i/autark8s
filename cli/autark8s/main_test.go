@@ -329,18 +329,20 @@ func TestTabOffersTheClustersOfTheProject(t *testing.T) {
 	write(t, filepath.Join(root, "topology", "clusters", "ci.yaml"), "{}\n", 0o644)
 	write(t, filepath.Join(root, "topology", "clusters", "production.yaml"), "{}\n", 0o644)
 	stubs := map[string]string{"mise": `echo "$@" >>` + record}
-	// tab asks what a shell asks on Tab, from dir, with line as the words after autark8s.
+	nested := filepath.Join(root, "topology", "clusters")
+	// tab asks what a shell asks on Tab, from dir, with line as the words after autark8s and AUTARK8S_PROJECT naming the other project.
 	tab := func(dir string, line ...string) {
 		t.Helper()
 		want := ":4\n"
 		switch {
 		case slices.Contains(line, "--project"):
 			want = "c\n" + want
-		case dir == root:
+		case dir == nested:
 			want = "ci\nproduction\n" + want
 		}
 		cmd, runtimeDir := command(t, "", stubs)
 		cmd.Dir, cmd.Args = dir, append([]string{binary, "__complete"}, line...)
+		cmd.Env = append(cmd.Env, "AUTARK8S_PROJECT="+other)
 		var stdout, stderr strings.Builder
 		cmd.Stdout, cmd.Stderr = &stdout, &stderr
 		if err := cmd.Run(); err != nil {
@@ -356,8 +358,8 @@ func TestTabOffersTheClustersOfTheProject(t *testing.T) {
 	outside := t.TempDir()
 	for _, command := range []string{"talosconfig", "runtime-folder", "kubeconfig", "tofu", "sync", "bootstrap", "patch add", "prove public-reply"} {
 		line := append(append([]string{"cluster"}, strings.Fields(command)...), "")
-		tab(root, line...)
-		tab(root, append([]string{"--project", other}, line...)...)
+		tab(nested, line...)
+		tab(nested, append([]string{"--project", other}, line...)...)
 		tab(outside, line...)
 	}
 	if calls, err := os.ReadFile(record); !errors.Is(err, os.ErrNotExist) {

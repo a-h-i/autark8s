@@ -24,7 +24,7 @@ For several names, a completion function on `host configure` got `host-1` for `h
 
 In a completion function, `ArgsLenAtDash()` gives the number of names also when no `--` is on the line: Cobra parses the line once with a `--` of its own added, and the value stays (`getCompletions` in its `completions.go`). For `host configure host-1 [Tab]` and `host configure host-1 -- [Tab]`, the function got the same arguments and the same 1.
 
-- **One name is not affected:** the position alone decides.
+- **One name is decided by its position,** except on one invalid line, a known case: `cluster tofu -- [Tab]` offers the clusters, and the command refuses a name after `--` (`cli/autark8s/cmd/tofu/tofu.go`). The iteration for host names settles it, with the separator handling.
 - **Several names are:** right after `--`, the function would offer hosts where Ansible's arguments begin. From the second word after it on, the two cases differ. The iteration for host names settles it.
 
 ## mise delivers completion through `[completions]`
