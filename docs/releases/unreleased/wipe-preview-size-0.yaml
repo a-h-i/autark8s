@@ -1,0 +1,7 @@
+component: Fixed
+kind: host
+body: |-
+  Such a drive, an empty card reader for one, can't be erased: the wipe erases the others and then fails. The preview said that it is erased too. It now says that the wipe fails on it, and to detach it first when it is empty hardware.
+custom:
+  Title: |-
+    The preview of `autark8s host wipe` names a drive that shows a size of 0.
