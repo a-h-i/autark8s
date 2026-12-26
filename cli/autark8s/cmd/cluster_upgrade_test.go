@@ -304,6 +304,19 @@ func TestUpgradeLimitsEachStepAndNotTheWholeRun(t *testing.T) {
 	}
 }
 
+func TestUpgradeStopsAStepWhoseWaitingTalosctlRepeats(t *testing.T) {
+	p := newUpgradeProject(t)
+	upgrade.Limit = time.Second
+	begun := p.output(t, "upgrade.out", cut(t, "upgrade", "waiting for kube-apiserver pod update", 1), 1)
+	p.script(t, "upgrade", begun+"for i in $(seq 100); do echo ' > \"10.32.1.10\": kube-apiserver: pod is not ready, waiting'; sleep 0.1; done\n")
+	_, err := p.upgrade(t, noTerminal(), "--apply")
+	want := "the upgrade of small was stopped: kube-apiserver on small-cp-1 (10.32.1.10) took more than 1s: the last talosctl said of it was \"kube-apiserver: pod is not ready, waiting\""
+	if err == nil || err.Error() != want {
+		t.Errorf("got %v", err)
+	}
+	p.gone(t)
+}
+
 func TestUpgradeLimitsTheStartEachImageAndTheManifests(t *testing.T) {
 	for name, c := range map[string]struct {
 		mark, stopped string

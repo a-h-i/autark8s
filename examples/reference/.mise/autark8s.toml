@@ -1,7 +1,7 @@
 # The tools the autark8s CLI runs, at the versions its release was tested with.
 # `autark8s init` and `autark8s update` write this file whole: a change here is lost at the next update.
 # To run another version of a tool, pin it in [tools] of mise.toml, which wins over this file.
-min_version = "2026.12.5"
+min_version = "2026.12.18"
 
 [tools]
 # uv installs ansible-core with this Python, and records its dependencies in .mise/locks/.

@@ -195,6 +195,11 @@ class Trace:
             raise Unreadable(line)
         if not path:
             return
+        failed = result.startswith("-1")
+        absent = failed and result.split()[1] in ABSENT
+        opened = not failed and name in OPENS
+        if not absent and not opened:
+            return
         if not os.path.isabs(path):
             if base:
                 base = decode(base)
@@ -205,11 +210,8 @@ class Trace:
             path = os.path.join(base, path)
         if name.startswith("execve") and result == "0":
             self.ran = True
-        if result.startswith("-1"):
-            if result.split()[1] in ABSENT:
-                self.missed.add(path)
-            return
-        if name not in OPENS:
+        if absent:
+            self.missed.add(path)
             return
         if "O_DIRECTORY" in args:
             self.folders.setdefault(pid, set()).add(path)

@@ -1,0 +1,6 @@
+# Tab completes autark8s here. `autark8s update` writes this file whole: don't edit it. mise.toml wins over it.
+[settings]
+experimental = true
+
+[completions]
+autark8s = "autark8s completion {shell}"
