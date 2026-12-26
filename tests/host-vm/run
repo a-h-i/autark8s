@@ -317,6 +317,23 @@ in_use_change() {
   took_steps "${@:2}"
 }
 
+# nothing_left <partition> <drive id...>: stops when a query fails, or when the partition, the group `old` with its pool
+# and its keyfile, or a signature on one of the drives is still there.
+nothing_left() {
+  local part=$1
+  shift
+  vm_ssh "set -euo pipefail
+    left() { echo \"still there: \$1\" >&2; exit 1; }
+    groups=\$(vgs --noheadings -o vg_name)
+    pools=\$(virsh pool-list --all --name)
+    held=\$(wipefs --noheadings ${*/#//dev/disk/by-id/})
+    for name in \$groups; do [[ \$name != old ]] || left 'the volume group old'; done
+    for name in \$pools; do [[ \$name != old ]] || left 'the libvirt pool old'; done
+    [[ -z \$held ]] || left \"\$held\"
+    for path in $part /etc/luks/old.key; do [[ ! -e \$path ]] || left \$path; done" >&2 \
+    || vm_die "the removal left something, or what is left can't be read"
+}
+
 # copy_drive <by-id path of a drive>: its bytes on the spare drive, whose partitions the by-partuuid links then lead to.
 copy_drive() {
   vm_ssh "set -euo pipefail
@@ -465,9 +482,7 @@ elif [[ $scenario == in-use ]]; then
   in_use_change "a partition and a group on a mirror removed, and both groups to 2 GiB" "$HOST_VM_STATE/remove.log" \
     add_to_devices_file retire_pool remove_vg close_luks erase_luks stop_array delete_partition wipe_drive resize_partition resize_luks resize_pv
   check_groups 2 2
-  vm_ssh "! test -e $one-part2 && ! vgs old && ! virsh pool-info old && ! test -e /etc/luks/old.key &&
-    held=\$(wipefs --noheadings /dev/disk/by-id/$three /dev/disk/by-id/$four) && test -z \"\$held\"" >/dev/null 2>&1 \
-    || vm_die "something of the partition or of the group on the mirror is left"
+  nothing_left "$one-part2" "$three" "$four"
   check_probed
 
   vm_reboot "$HOST_VM_STATE/tree-head"
