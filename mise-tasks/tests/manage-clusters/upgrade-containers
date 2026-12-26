@@ -1,5 +1,5 @@
 #!/usr/bin/env -S scripts/traced bats
-#MISE description="cluster upgrade takes a real cluster in containers up one patch, printing the recorded step lines"
+#MISE description="cluster upgrade takes a real cluster in containers to a later patch, printing the recorded step lines"
 #MISE depends=["ansible-deps", "build:cli"]
 #MISE sources=[
 #MISE   "scripts/traced",
