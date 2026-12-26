@@ -33,6 +33,7 @@ Real runs save observations with `-e storage_dump=<path>`; add them here as fixt
 | `domains`               | `virsh list --all --name`                                                                                                                 |
 | `resolve:<id>`          | `readlink -e /dev/disk/by-id/<id>`                                                                                                        |
 | `sfdisk:<id>`           | `sfdisk --json /dev/disk/by-id/<id>`                                                                                                      |
+| `table:<disk>`          | `sfdisk --json /dev/<disk>`, for each disk no declared id resolves to                                                                     |
 | `md-member:<id>`        | `mdadm --examine --export /dev/disk/by-id/<id>`                                                                                           |
 | `mdadm-detail:<md>`     | `mdadm --detail --export /dev/<md>`                                                                                                       |
 | `md-degraded:<md>`      | `cat /sys/block/<md>/md/degraded`                                                                                                         |

@@ -22,6 +22,24 @@ What a host is for, what runs on it and what doesn't, and how to divide its memo
 | The host itself answers SSH and ping, and the API ports where it runs a control plane; it forwards only what the clusters' networks need | The host's nftables rules ([firewalls.md](networking/firewalls.md))                                   |
 | A VM's memory is never taken back while it runs                                                                                          | No balloon device, in `tofu/modules/talos-vm/main.tf`                                                 |
 
+### How a device is found
+
+Code finds a device only by something that stays with it, never by its place in a list or by a name the kernel gave it. Those change between two boots, and with each drive or card that is added or dies.
+
+| Device                                  | Found by                                                                                                |
+| --------------------------------------- | ------------------------------------------------------------------------------------------------------- |
+| A drive                                 | Its name in `/dev/disk/by-id`                                                                           |
+| A partition                             | Its GUID, or its number on a drive found by its ID                                                      |
+| An array, a LUKS volume, a volume group | Its UUID, or the name the platform gave it on a drive found by its ID                                   |
+| A network card                          | Its permanent MAC, on a physical card only: a VLAN or a bridge on top of the card can have the same MAC |
+
+- **The kernel's name** (`nvme0n1`, `enp0s2`) is looked up just before it is used, and never saved.
+- **Where a tool needs a saved name,** the device gets a fixed one, tied to its ID. Nothing needs one today: the firewall takes the uplink's interface group ([firewalls.md](networking/firewalls.md#3-the-host)), and the remote unlock its MAC ([§7](#7-the-network-before-the-unlock)).
+- **When nothing matches, or more than one device does,** the code stops.
+- **A link in `/dev/disk/by-partuuid` or `by-uuid` isn't enough to write by.** With a cloned drive attached, two partitions have one GUID, and the link leads to whichever udev saw last. The storage role finds a partition by its number on its drive, checks its GUID and start, and finds an array, a LUKS volume or a physical volume by its UUID on the partition just found. Every step that writes does this with the same task file, `resolve.yml`, right before it writes.
+- **Two devices with one ID stop a storage run only when it would change one of them.** The plan is then refused before it changes any device, and names both. One write may come before the refusal: the start of a run opens the volumes it keeps, and when a volume's keyfile is missing, it makes a new one and adds it to that volume, found by its ID as every run finds it. Otherwise the run goes on with a note: a clone that is attached for a while doesn't keep a host from being configured. A full copy of the system drive is refused even with no change planned, as `/etc/fstab` then names two file systems.
+- **A drive that can't be read stops a removal or a resize.** When it shows partitions but no readable table, the kernel has a partition its table lacks, or its signatures can't be listed, it may hold a copy of what would change. A blank drive or an empty card reader stops nothing.
+
 ## 3. What runs on a host
 
 The host playbook installs all of it, in this order (`ansible/ansible_collections/autark8s/host/playbooks/host.yml`).
@@ -46,13 +64,12 @@ The host playbook installs all of it, in this order (`ansible/ansible_collection
 - **One package, `autark8s-host`, requires every distribution package a host needs** (`packaging/host/autark8s-host.spec`): time, the firewall, the storage tools, libvirt and QEMU, HAProxy, the libvirt and smartctl exporters and their SELinux policy, and the diagnosis tools.
   - The install's kickstart installs it at the end of the install, and the `autark8s_repo` role installs the newest one first in the `host` playbook. So a role never waits on a package another role installs, and a host that fails half way through its setup has its diagnosis tools.
   - Its requirements carry no versions. Installing a newer `autark8s-host` installs the packages new to its list, and they may upgrade packages a host already has: autark8s does not control what a host's system holds. [Updating a host](../docs/procedures/update-a-host.md) is what upgrades every package.
-  - **The list only grows:** a requirement is never removed or renamed. The package is published from `main`, and a host on any earlier release installs the newest one, so that release's roles must still find what they use.
-  - A change to the list is a new `Version:` in the spec: the publishing skips a file name the repository already has.
-  - **The exporters are packaged by autark8s** (`packaging/libvirt-exporter/`, `packaging/smartctl-exporter/`), as neither AlmaLinux nor EPEL has them. Each repackages upstream's `linux-amd64` release binary, whose sha256 the spec pins and the build checks. Its `Version:` is upstream's, its `Release:` is autark8s's. The package holds the binary and its licence only: the units, the self-test timers and the listen settings are the roles', as they are platform behaviour that ships with a release.
+  - **The list only grows:** a requirement is never removed or renamed. The package is published from `main`, and a host on any earlier release installs the newest one, so that release's roles must still find what they use. Releasing a change is in [packaging/README.md](../packaging/README.md#release-a-package).
+  - **The exporters are packaged by autark8s** ([packaging/README.md](../packaging/README.md#what-is-here)), as neither AlmaLinux nor EPEL has them. Each holds upstream's binary and its licence only: the units, the self-test timers and the listen settings are the roles', as they are platform behaviour that ships with a release.
   - It is installed without weak dependencies, and with dnf's check of each package's and each repository's signature, in the install too: the installer's own package step checks none, so only `@core` and `python3` come from it.
   - **Installed by their roles, not by it:** Alloy, at the exact version the `alloy` role names, from Grafana's repository, because the role also writes its configuration and a release is tested with one version; the `host` playbook runs the role, and the `update` playbook its install step; and `dracut-sshd`, which the install adds only to a host with an encrypted root, because it puts an SSH server in the initramfs.
-  - **A dry run ends for a host only when it lacks a package `autark8s-host` requires:** it names the packages and shows nothing more of the `host` play, since a role can't show what it would do without its packages. A host that has them all and lacks only `autark8s-host`, as one set up by an earlier release does, gets one line and the whole dry run. The `host` playbook's first play (the storage dry run) never ends there: the storage role reads a host without its tools.
-- **The autark8s package repository can be added by hand,** outside autark8s, from `https://rpm.autark8s.org/<almalinux|fedora>/autark8s.repo`: `dnf config-manager --add-repo https://rpm.autark8s.org/almalinux/autark8s.repo` on AlmaLinux 10 (dnf 4), `dnf config-manager addrepo --from-repofile=https://rpm.autark8s.org/fedora/autark8s.repo` on Fedora (dnf 5). Its key, `https://rpm.autark8s.org/RPM-GPG-KEY-autark8s`, comes from the same server as the packages: check its fingerprint is `A734 F363 EC0E 729E 58E8  C265 0E4A 66D4 9F2C E235` before trusting it. A host set up by autark8s takes the key from the host collection instead.
+  - **A dry run ends for a host that lacks a package `autark8s-host` requires** ([what it shows](../docs/project/hosts.md#host-configure)), but never in the `host` playbook's first play, the storage dry run: the storage role reads a host without its tools.
+- **The autark8s package repository can be added by hand,** outside autark8s ([try-on-your-own-machine.md](../docs/runbooks/try-on-your-own-machine.md#1-install-the-dev-platform) shows the dnf 4 and dnf 5 commands for AlmaLinux 10 and Fedora). Its key, `https://rpm.autark8s.org/RPM-GPG-KEY-autark8s`, comes from the same server as the packages: check its fingerprint is `A734 F363 EC0E 729E 58E8  C265 0E4A 66D4 9F2C E235` before trusting it. A host set up by autark8s takes the key from the host collection instead.
 - **What doesn't run there:** no container runtime, no Kubernetes component, no agent that changes the host by itself, and no app.
 - **Nothing reconciles a host.** Ansible sets it up when someone runs it. A change is a commit and then a run, and a host that drifts stays drifted until the next run.
 - **Updates are a procedure, at a time you choose** ([update-a-host.md](../docs/procedures/update-a-host.md)): the reboot stops every VM on the host until it is back and unlocked.
@@ -105,6 +122,7 @@ The reserve is the only slack the host has, since the guests' memory can't be re
 
 - **A host's cores are split into two pools,** in its host file: `cpus.exclusive` and `cpus.shared`.
   - **An exclusive vCPU has a core to itself.** Use it for a VM whose latency must not depend on its neighbours.
+  - **Exclusive cores are given out in order of VM name** (`tofu/modules/topology/main.tf`). Removing a VM can so move the cores of others on its host, and `cluster sync` then changes those VMs too. Read in the module, not run.
   - **Shared VMs float over the shared cores,** which can be given out more than once. CPU that one VM doesn't use is there for the others.
 - **Every VM's emulator and I/O thread run on the shared pool,** whichever pool its vCPUs use. A host with every core exclusive would leave them nowhere to run.
 - **Keep the shared pool large enough for the host too.** The host's own processes run there, and a starved host is slow to answer SSH and to scrape.
@@ -118,3 +136,53 @@ Both follow the same idea, and have pages of their own.
 - **Disk:** a VM's disk is a raw volume in one of the host's volume groups, encrypted and mirrored or not as the host file says ([topolvm.md](storage/topolvm.md#3-from-a-drive-to-a-claim)). The root holds only the operating system and the `images` pool.
 - **Network:** the host bridges and forwards, and filters only its own ports and what crosses between clusters ([firewalls.md](networking/firewalls.md)).
 - **An encrypted host needs unlocking after every boot,** over SSH, before its VMs start ([host-boot-and-unlock.md](../docs/troubleshooting/host-boot-and-unlock.md)). That is the price of drives that can leave the datacentre unreadable.
+
+## 7. The network before the unlock
+
+An encrypted host is unlocked over SSH, so its initramfs needs the network before the root is open. A mistake here leaves a locked server that nobody can reach. The kernel's command line gives the address, and names the card by its permanent MAC:
+
+```text
+rd.neednet=1 ip=<address>::<gateway>:<netmask>:::none BOOTIF=01-<the MAC, with dashes>
+```
+
+- **NetworkManager in the initramfs makes one profile of it,** bound to the card with that permanent MAC. A drive or card that comes, goes or dies changes the card's name, and the line still fits.
+- **Nothing for it goes into the initramfs,** so dracut's `hostonly` setting doesn't matter.
+- **The install's kickstart writes the line, and the `network` role keeps it,** on a host whose boot entries have `luks.uuid=` or `luks.name=` (with or without `rd.`), and an `ip=` argument. A host whose initramfs unlocks nothing isn't touched. An `ip=` of another form (DHCP, IPv6) is left as it is, with a message.
+
+### How a run changes it
+
+1. **The checks.** One physical card has the host file's MAC, uses it, and has the default route and the host's address. The line on the host has the same address. The host's own `nm-initrd-generator` reads each new command line, and must turn it into one profile with that MAC and that address. If one of these fails, the run stops with nothing changed.
+2. **One `grubby --update-kernel=ALL`,** when a place differs: a boot entry, `/etc/default/grub`, or `/etc/kernel/cmdline`, from which the next kernel takes its line. The same call takes out a lowercase `bootif=` and an `rd.bootif=`, which both override the MAC.
+
+- **A run that stops leaves a host that unlocks at the next boot,** as far as it was tried, in VMs: runs stopped after each step, and `grubby` killed 60 times. Each boot entry then held the whole old line or the whole new one, and the old one works as long as the card keeps its name.
+- **`grubby` writes `/etc/kernel/cmdline` in place,** so a stop at that moment can leave it empty, and the next kernel would get no line at all. When the file holds nothing but the network's arguments, the role removes it, and `grubby` then writes it from a boot entry. A file with options of its own and no `root=` stays, with a message that says what to add.
+- **The initramfs isn't rebuilt for the line.** One that was built before the change reads it too: the host VM test boots the one of an earlier commit's install with the new line.
+- **Open:**
+  - **A power loss** while `grubby` writes was not tried.
+  - **The check runs the installed `nm-initrd-generator`,** and the boot runs the copy in the initramfs. They differ when NetworkManager was updated and no kernel came with it. If the two ever read the line differently, the check says nothing about that boot.
+  - **Not run:** real hardware, a mirrored system drive, and a host installed by Hetzner's `installimage`.
+- **There is no way back that works by itself.** Every entry gets the same line, GRUB changes entry only when a kernel doesn't load, and the rescue entry has no SSH server. That is why the host's own generator is asked first. The ways back by hand are in [host-boot-and-unlock.md](../docs/troubleshooting/host-boot-and-unlock.md#the-way-back).
+
+### What it costs
+
+- **A replaced card ends the remote unlock,** as its MAC is new. That is accepted: the alternative is an initramfs that gives the host's address to whichever card is there.
+- **`BOOTIF` for a static address rests on NetworkManager's behaviour** ([research](research/networkmanager.md#in-the-initramfs)). dracut's manual describes it for a network boot. A later release could change it: the host VM test starts a host whose card has another name than at its install.
+
+### Turned down
+
+| Option                                          | Why not                                                                                                                                                                                                             |
+| ----------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `ifname=uplink0:<mac>` with `ip=…:uplink0:none` | It renames the card on every host in use. systemd matches the current MAC, so at each boot udev also tries to rename the VLAN on the card, and fails                                                                |
+| A `.link` file with `PermanentMACAddress=`      | The command line and every initramfs must agree, so a stop between the two leaves a host that can't be unlocked. It renames the card too. It is the one to use if a tool ever comes that can only take a saved name |
+| `ip=…:<mac>:none`                               | The host unlocks, but `systemd-network-generator` refuses the line and fails at every boot, which leaves the host `degraded`                                                                                        |
+| `ip=…:::none` alone                             | One card gets the address, and with two connected cards it can be the wrong one                                                                                                                                     |
+
+## 8. When a host goes back to its provider
+
+[The runbook](../docs/runbooks/retire-a-host.md) has the steps. Its wipe is a command of ours, `autark8s host wipe`, which jumps into AlmaLinux's installer in memory as the install does, writes zeros over every drive and powers the server off.
+
+- **Not the provider's steps:** a host can be at any provider, and not every one has a rescue system. An installed system can't erase the drive it runs from.
+- **Every drive goes,** also one the host file doesn't name. The server is given back, so nothing on it is to keep, and a host with a dead drive can still be wiped.
+- **Overwriting is the only method,** for the fewest ways to fail. A discard is faster, but only an SSD has it and some keep the data, so it needs a check and a fallback. The cost is hours on a large hard disk.
+- **It asks nothing beyond `--apply`,** and refuses only what the jump can't work with: another SSH key, or no network card with the host file's uplink MAC and address.
+- **It ends powered off:** nobody can log in afterwards to look.

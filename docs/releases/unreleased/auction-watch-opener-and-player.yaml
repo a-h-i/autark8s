@@ -1,0 +1,9 @@
+component: Fixed
+kind: cli
+body: |-
+  Before, `autark8s hetzner auction watch` closed an `xdg-open` or `open` that still ran after ten seconds and said `could not open browser`, though the page was open. Now it leaves the opener running, also when you stop the watcher with Ctrl+C, and reports only an opener that fails.
+
+  On Linux with neither `pw-play` nor `paplay`, it gave its sound file to `aplay`, which can't decode it and plays noise. It now rings the terminal bell.
+custom:
+  Title: |-
+    The auction watcher no longer reports a browser that opened as a failure, or plays noise.

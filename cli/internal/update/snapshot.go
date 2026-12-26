@@ -39,10 +39,15 @@ type Step interface {
 	Apply(env Env) ([]string, error)
 }
 
-// Snapshot is what it takes to reach a version beyond moving the pins: its steps, run in order after
-// pinStep, and whether the version ends an update.
+// Snapshot is what it takes to reach a version beyond moving the pins: the layout its tools are locked in, its
+// steps, run in order after pinStep, and whether the version ends an update.
 type Snapshot struct {
-	Steps []Step
+	// EmbeddedTools writes the CLI's file of tool pins into the project, in place of the release's include and the tools
+	// archive, before the tools are locked, at this version and every later one.
+	EmbeddedTools bool
+	// RaisesVersions raises the versions of the platform's core parts in the project's files, at this release as the target and every later one.
+	RaisesVersions bool
+	Steps          []Step
 	// DeployAlone marks a version that must be deployed on its own: Run commits it and ends there, even
 	// when the target is later, and the rest is a later run.
 	DeployAlone bool
@@ -56,10 +61,12 @@ type Snapshots map[string]Snapshot
 // and pins their modules on ghcr.io by digest.
 const signatureCheckRelease = "v0.1.0"
 
-// registered is the CLI's own registry. A version is added here, in the release that makes it.
 var registered = Snapshots{
-	"v0.2.0":              {Steps: slices.Concat(commandRenames, []Step{secretsRule, VolumeRule{}, GeneratedFolder{}, ClusterResolvers{}, gitleaksConfig}, clusterCommands, repository, secretCommands, checkCommands, dashboardSteps(), []Step{hostAlerts})},
+	"v0.2.3":              {Steps: []Step{certificateIssuersHeader, CertificateIssuers{}}},
+	"v0.2.1":              {RaisesVersions: true, Steps: slices.Concat(hostAlertLinks, leftBehind, []Step{runtimeFolderRule, BuildDirDescription{}})},
+	"v0.2.0":              {EmbeddedTools: true, Steps: slices.Concat(commandRenames, []Step{secretsRule, VolumeRule{}, GeneratedFolder{}, ClusterResolvers{}, gitleaksConfig}, clusterCommands, repository, secretCommands, checkCommands, dashboardSteps(), []Step{hostAlerts})},
 	signatureCheckRelease: {Steps: []Step{SignatureCheck{}, ModuleDigest{}, releaseAgeExcludes, RenameHostSetting{From: "lock_memory", To: "preallocate_memory"}, alertmanagerPatch, mimirRules}},
+	"v0.0.4":              {Steps: []Step{alertmanagerPatchFix, mimirRulesFix}},
 	"v0.0.3":              {Steps: []Step{AddFile{Path: ".gitleaks.toml", Content: gitleaksV003}}},
 }
 
@@ -81,6 +88,12 @@ var commandRenames = []Step{
 var secretsRule = RenameText{Path: "AGENTS.md", Pairs: [][2]string{{
 	"- **Secrets:** never generate, write, decrypt, print or read the value of a secret: not from a `*.sops.yaml`, not from a cluster (`kubectl get secret -o yaml`), not from disk (`~/.ssh/`).",
 	"- **Secrets:** never print a secret or read it into the conversation; to use one, pipe the command's output into the command that needs it. This holds for a `*.sops.yaml`, a cluster (`kubectl get secret -o yaml`) and disk (`~/.ssh/`). Never generate or write a secret's value yourself.",
+}}}
+
+// runtimeFolderRule takes the cluster's folder out of the rule on decrypted values in the AGENTS.md init wrote before.
+var runtimeFolderRule = RenameText{Path: "AGENTS.md", Pairs: [][2]string{{
+	"in memory, under `$XDG_RUNTIME_DIR/autark8s/<cluster>/`.",
+	"in memory, under `autark8s/` in the runtime folder.",
 }}}
 
 // clusterCommands moves the files a project holds from the scripts autark8s-talosconfig, -kubeconfig, -tofu and
@@ -185,6 +198,12 @@ var (
 	}
 )
 
+// alertmanagerPatchFix and mimirRulesFix bring the two files as v0.0.4 ships them.
+var (
+	alertmanagerPatchFix = Merge{Path: alertmanagerPatch.Path, Theirs: alertmanagerPatchV004, Bases: map[string]string{"v0.0.1": alertmanagerPatchV001}}
+	mimirRulesFix        = Merge{Path: mimirRules.Path, Theirs: mimirRulesV004, Bases: map[string]string{"v0.0.1": mimirRulesV001}}
+)
+
 //go:embed snapshots/v0.1.0/alertmanager-patch.yaml
 var alertmanagerPatchV010 string
 
@@ -216,6 +235,30 @@ var hostAlertsV020 string
 //go:embed snapshots/v0.2.0/v0.0.1/host.yaml
 var hostAlertsV001 string
 
+// hostAlertLinks moves the runbook links of the hosts' alert rules from the platform repository's files to the website's pages.
+var hostAlertLinks = []Step{
+	RenameText{Path: hostRulesDir + "host.yaml", Pairs: runbookPages},
+	RenameText{Path: hostRulesDir + "vms.yaml", Pairs: runbookPages},
+	RenameText{Path: hostRulesDir + "api-proxy.yaml", Pairs: runbookPages},
+}
+
+// hostRulesDir is the folder of the hosts' alert rules on every cluster, as a pattern.
+const hostRulesDir = "kubernetes/*/configs/platform-monitoring/lgtm/hosts/"
+
+var runbookPages = [][2]string{
+	runbookPage("host-boot-and-unlock"),
+	runbookPage("host-storage"),
+	runbookPage("api-unreachable"),
+}
+
+// runbookPage pairs a troubleshooting page's address in the platform repository with its address on the website.
+func runbookPage(name string) [2]string {
+	return [2]string{
+		"https://github.com/a-h-i/autark8s/blob/main/docs/troubleshooting/" + name + ".md",
+		"https://autark8s.org/docs/latest/troubleshooting/" + name + "/",
+	}
+}
+
 // For returns the version's snapshot; a release candidate without its own gets the snapshot of its release.
 func (s Snapshots) For(tag string) Snapshot {
 	if snap, ok := s[tag]; ok {
@@ -227,6 +270,31 @@ func (s Snapshots) For(tag string) Snapshot {
 		}
 	}
 	return Pseudo()
+}
+
+// embedsTools says whether the snapshot of the tag's release, or of an earlier one, puts the CLI's tool pins in the project.
+func (s Snapshots) embedsTools(tag string) bool {
+	return s.since(tag, func(snap Snapshot) bool { return snap.EmbeddedTools })
+}
+
+// raisesVersions says whether an update that targets the tag raises the versions of the platform's core parts.
+func (s Snapshots) raisesVersions(tag string) bool {
+	return s.since(tag, func(snap Snapshot) bool { return snap.RaisesVersions })
+}
+
+// since says whether the snapshot of the tag's release, or of an earlier one, has the property.
+func (s Snapshots) since(tag string, has func(Snapshot) bool) bool {
+	at, err := parseVersion(tag)
+	if err != nil {
+		return false
+	}
+	for name, snap := range s {
+		since, err := parseVersion(name)
+		if err == nil && has(snap) && slices.Compare(since.nums[:], at.nums[:]) <= 0 {
+			return true
+		}
+	}
+	return false
 }
 
 // versions lists the versions that have a snapshot.
@@ -241,11 +309,14 @@ func (s Snapshots) versions() []string {
 // Pseudo is the snapshot of a version with none of its own: it only moves the pins.
 func Pseudo() Snapshot { return Snapshot{} }
 
-// pinStep moves every pin of the project to the version.
-type pinStep struct{}
+// pinStep moves every pin of the project to the version, and writes the CLI's tool pins when the version embeds them.
+type pinStep struct {
+	st            *state
+	embeddedTools bool
+}
 
 // Apply edits each pin through the keys of its file, then locks the tools, even when no pin moved.
-func (pinStep) Apply(env Env) ([]string, error) {
+func (s pinStep) Apply(env Env) ([]string, error) {
 	pins, err := readPins(env.Root)
 	if err != nil {
 		return nil, err
@@ -254,8 +325,17 @@ func (pinStep) Apply(env Env) ([]string, error) {
 	if err != nil {
 		return changed, err
 	}
-	err = env.Run(env.Root, "mise", "lock")
-	return append(changed, lockFile), err
+	s.st.Pending.Changed = unionOf(s.st.Pending.Changed, changed)
+	if s.embeddedTools {
+		written, err := useEmbeddedTools(env, s.st.Pending.Changed)
+		changed = unionOf(changed, written)
+		s.st.Pending.Changed = unionOf(s.st.Pending.Changed, written)
+		if err != nil {
+			return changed, err
+		}
+	}
+	locked, err := lockProject(env, s.st)
+	return append(changed, locked...), err
 }
 
 // lockFile is the file mise lock writes.

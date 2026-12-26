@@ -81,6 +81,7 @@ func onlyPinsMoved(t *testing.T, root, from, to string) {
 }
 
 func TestAProjectMovedToACandidateTakesEveryStepOfItsReleasesSnapshot(t *testing.T) {
+	t.Parallel()
 	root := v004Project(t)
 	patch, rules := lgtmMerges(t, "")
 
@@ -110,6 +111,7 @@ func TestAProjectMovedToACandidateTakesEveryStepOfItsReleasesSnapshot(t *testing
 }
 
 func TestFromACandidateEachLaterCandidateAndTheReleaseMoveOnlyThePins(t *testing.T) {
+	t.Parallel()
 	root := v004Project(t)
 	updateTo(t, root, "v0.1.0-rc.1")
 
@@ -125,6 +127,7 @@ func TestFromACandidateEachLaterCandidateAndTheReleaseMoveOnlyThePins(t *testing
 }
 
 func TestAProjectThatTookTheCandidatesEndsAsOneMovedToTheReleaseDirectly(t *testing.T) {
+	t.Parallel()
 	direct, viaCandidates := v004Project(t), v004Project(t)
 	start := git(t, direct, "rev-parse", "HEAD")
 	updateTo(t, direct, "v0.1.0")
@@ -144,6 +147,7 @@ func TestAProjectThatTookTheCandidatesEndsAsOneMovedToTheReleaseDirectly(t *test
 }
 
 func TestAnEditMadeOnACandidateIsKeptByTheNextCandidateAndTheRelease(t *testing.T) {
+	t.Parallel()
 	root := v004Project(t)
 	updateTo(t, root, "v0.1.0-rc.1")
 	_, rules := lgtmMerges(t, "")
@@ -170,6 +174,7 @@ func TestAnEditMadeOnACandidateIsKeptByTheNextCandidateAndTheRelease(t *testing.
 }
 
 func TestAReleaseThatDeploysAloneStillEndsTheUpdateFromItsCandidate(t *testing.T) {
+	t.Parallel()
 	root := newProject(t, pinned, "a")
 	list := releases(pinned, "v0.1.0-rc.1", "v0.1.0", "v0.2.0")
 	snapshots := update.Snapshots{"v0.1.0": {DeployAlone: true}}

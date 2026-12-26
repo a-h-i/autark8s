@@ -30,6 +30,8 @@ Required. These are facts read from the host; the rest of the file holds what yo
 | ------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | `memory_mib`              | The host's memory, in MiB: what the VMs and `reserve_mib` share.                                                                                                   |
 | `uplink.mac`              | Optional. The permanent MAC of the NIC that carries the default route. The NIC's name isn't recorded: it can differ between a rescue system and the installed one. |
+| `uplink.prefix`           | Optional. The prefix length the NIC holds the host's `address` with, such as `26` or `32`. `host pull` leaves it out when the NIC doesn't hold that address.       |
+| `uplink.gateway`          | Optional. The default route's IPv4 gateway. Nothing uses it or the prefix yet: `host install` still reads both from the server.                                    |
 | `drives[]`                | Optional. Every drive, sorted by `id`.                                                                                                                             |
 | `drives[].id`             | The drive's name under `/dev/disk/by-id`.                                                                                                                          |
 | `drives[].capacity_gib`   | Its size in GiB, rounded down.                                                                                                                                     |
@@ -91,13 +93,15 @@ A cluster file has no network settings: they come from the cluster's `id`, its `
 
 A pool holds what its nodes share. Each node also gets three labels: `autark8s.org/pool`, the pool's name; `topology.kubernetes.io/zone`, its host's name; and `topology.kubernetes.io/region`, its host's region ([labelling convention](../../design/labelling-convention.md)).
 
-| Field          | Meaning                                                                                                        |
-| -------------- | -------------------------------------------------------------------------------------------------------------- |
-| `role`         | `controlplane` or `worker`, for every node in the pool.                                                        |
-| `labels`       | Optional. Kubernetes labels for every node in the pool.                                                        |
-| `taints`       | Optional. A list of `{key, value, effect}`, where `effect` is `NoSchedule`, `PreferNoSchedule` or `NoExecute`. |
-| `max_pods`     | Optional. Overrides the cluster's `max_pods` for this pool.                                                    |
-| `nodes.<name>` | One entry per VM, described below. A VM name is unique across pools.                                           |
+| Field          | Meaning                                                                                                                                                                         |
+| -------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `role`         | `controlplane` or `worker`, for every node in the pool.                                                                                                                         |
+| `labels`       | Optional. Kubernetes labels for every node in the pool.                                                                                                                         |
+| `taints`       | Optional. A list of `{key, value, effect}`, where `effect` is `NoSchedule`, `PreferNoSchedule` or `NoExecute`.                                                                  |
+| `max_pods`     | Optional. Overrides the cluster's `max_pods` for this pool.                                                                                                                     |
+| `nodes.<name>` | One entry per VM, described below. The topology-schema check and generated inventory reject repeated VM names across pools in one cluster. Different clusters can reuse a name. |
+
+**How many control planes:** run three, each on its own host, for a cluster whose API must survive the loss of a host. A move, or a lost member, then never costs etcd its quorum: a lost member is replaced, with no restore. With one, losing it stops the cluster's API, and its state is only as good as the last snapshot ([a control plane has failed](../troubleshooting/control-plane-failed.md)). Two is worse than one: losing either stops etcd.
 
 A change to `taints` does not reach a node that is already running: Kubernetes lets a node set its taints only when it registers. After the apply, set the new taint on each node with `kubectl taint node <node> <key>=<value>:<effect>` and remove the old one with `kubectl taint node <node> <old key>-`. A node that is rebuilt registers with the new taints.
 
@@ -117,7 +121,7 @@ A change to `taints` does not reach a node that is already running: Kubernetes l
 
 ## `vswitches/<name>.yaml`: one per vSwitch
 
-A vSwitch is a provider's private layer-2 network between servers, reached on a VLAN of each server's uplink. Hetzner calls it a vSwitch.
+A vSwitch is a provider's private layer-2 network between servers, reached on a VLAN of each server's uplink. Hetzner calls it a vSwitch. See the [Hetzner vSwitch guide](../procedures/hetzner-vswitch.md) for binding, membership and routing table changes.
 
 | Field                       | Meaning                                                                                                                                                                                                   |
 | --------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -157,8 +161,9 @@ The rules count one cluster at a time: the module doesn't check that clusters sh
 
 ## Rules the checks enforce
 
-Two checks in `autark8s check` read these files without OpenTofu, and name the file at fault:
+Three checks in `autark8s check` read these files without OpenTofu, and name the file at fault:
 
+- **`topology-schema`:** validates `hosts/*.yaml`, `clusters/*.yaml`, `vswitches/*.yaml` and `autark8s.yaml` against their JSON Schemas, refuses a file with more than one YAML document, checks that each file's `name` matches its filename, and rejects repeated VM names across pools in one cluster.
 - **`host-capacity`:**
   - on each host, the VMs' memory plus `reserve_mib` fits in `hardware.memory_mib`, and the VMs' disks fit in each pool whose size the `storage` block gives: a volume group's, or `images`;
   - the `storage` block describes a layout that can be built: every drive and array it names is in `hardware.drives`, none is used twice, every array carries a volume group (the system array needs none), and `/boot`, the root and the slices fit on their drive, or on the smallest drive of the system array.

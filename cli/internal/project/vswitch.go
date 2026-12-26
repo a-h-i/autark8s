@@ -24,8 +24,13 @@ const (
 	maxVLAN = 4091
 )
 
+// ValidVLAN says whether a vSwitch may have the VLAN ID.
+func ValidVLAN(vlan int) bool { return vlan >= minVLAN && vlan <= maxVLAN }
+
 // VSwitch is what a vSwitch's starter topology file is written from.
 type VSwitch struct {
+	ID       int
+	Subnets  []Subnet
 	Name     string
 	VLAN     int // 0 takes the lowest VLAN no vSwitch has.
 	Clusters []string
@@ -36,7 +41,7 @@ func (v VSwitch) validate() error {
 		return err
 	}
 	switch {
-	case v.VLAN != 0 && (v.VLAN < minVLAN || v.VLAN > maxVLAN):
+	case v.VLAN != 0 && !ValidVLAN(v.VLAN):
 		return fmt.Errorf("vlan %d: must be %d to %d", v.VLAN, minVLAN, maxVLAN)
 	}
 	for i, c := range v.Clusters {
@@ -67,6 +72,12 @@ func AddVSwitch(root string, v VSwitch) (string, error) {
 	}
 	vlans := map[int]string{}
 	for _, other := range others {
+		if v.ID != 0 && other.Name == v.Name {
+			return "", fmt.Errorf("%s already exists", v.Name)
+		}
+		if v.ID != 0 && other.ProviderID == v.ID {
+			return "", fmt.Errorf("provider_id %d already belongs to %s", v.ID, other.Name)
+		}
 		vlans[other.VLAN] = other.Name
 		for _, c := range v.Clusters {
 			if other.Clusters[c] {

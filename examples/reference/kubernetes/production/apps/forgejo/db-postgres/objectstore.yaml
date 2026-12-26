@@ -1,0 +1,29 @@
+# Where db-postgres archives WAL and keeps base backups: create the bucket first.
+# The host of endpointURL is also in networkpolicy.yaml: change both together.
+apiVersion: barmancloud.cnpg.io/v1
+kind: ObjectStore
+metadata:
+  name: db-postgres
+  namespace: forgejo
+  labels:
+    # While autark8s.yaml names a root, sets endpointCA to the trusted roots' bundle; remove it to set your own.
+    autark8s.org/trust-roots: "true"
+spec:
+  retentionPolicy: "30d"
+  configuration:
+    destinationPath: s3://forgejo-db/
+    endpointURL: https://s3.region-1.example.com
+    s3Credentials:
+      accessKeyId:
+        name: db-postgres-backup
+        key: access-key-id
+      secretAccessKey:
+        name: db-postgres-backup
+        key: secret-access-key
+      region:
+        name: db-postgres-backup
+        key: region
+    wal:
+      compression: lz4
+    data:
+      compression: gzip

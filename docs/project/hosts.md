@@ -14,13 +14,23 @@ autark8s host <verb> <host>... [--apply] -- <arguments>     # arguments for ansi
 | `host configure` | `host`    |
 | `host update`    | `update`  |
 | `host reboot`    | `reboot`  |
+| `host wipe`      | `wipe`    |
 
-- Without `--apply` it shows the dry run first. In a terminal it then asks whether to make the change; outside one it changes nothing.
+- Without `--apply` it shows the dry run first. In a terminal it then asks whether to make the change; outside one it changes nothing. `host wipe` never asks.
 - Every named host needs its host file, and the run is limited to those hosts.
-- A broken inventory, such as a host file that doesn't parse, fails the command before any host is reached.
-- Everything after `--` goes to `ansible-playbook` as it is, such as `--diff` or `-e name=value`.
 - Before the first run on a machine, `mise run ansible-deps` installs the collections the playbooks use, pinned in `ansible/requirements.yml`.
-- A host is named by its file in `topology/hosts/`. The inventory is built from [the topology](topology.md): there is no inventory file to keep.
+
+## Inventory and limits
+
+The CLI builds a private, temporary `hosts.yaml` from [the topology](topology.md) for each preview and apply. It checks every host, cluster and vSwitch, including files outside the limit. Each file must match its schema and name. Each cluster member needs a host file with an uplink MAC, each node must run on a member, and node names must be unique within the cluster. Each topology file must be a regular file holding one YAML document, each cluster can belong to at most one vSwitch, and no two vSwitches may share a `vlan`. Fix the file and field named in an error before trying again. An invalid generated inventory stops the command before installation replaces passphrases.
+
+Generated inventory rejects physical hosts named `hosts`, `all` or `localhost`, even outside the limit. `hosts` and `all` collide with Ansible groups. A host named `hosts` can make a play succeed without selecting any machines. A host named `all` can cause an error or silently drop another target. `localhost` is Ansible's name for the workstation: the tasks a play runs there would run on that host as root, in a play for any host. Rename the host, its topology file and references before running the play. The name `ungrouped` is allowed. This restriction does not apply to VM names or the standalone `topology-schema` check.
+
+The inventory includes all hosts. The CLI passes the requested names to Ansible as `--limit`. Project `ansible/inventory/group_vars` and `ansible/inventory/host_vars` stay in place. The temporary directory links to them so Ansible can load ordinary variables and the SOPS plugin can decrypt encrypted variables in memory. The CLI removes the directory when the playbook returns.
+
+- Set `ANSIBLE_INVENTORY` to a nonempty source to bypass generation and its checks. Requested host names still need project files. Check that the source points those names at the intended machines and supplies the required variables.
+- The CLI sets `ANSIBLE_INVENTORY_ENABLED` to `yaml` for generated inventory and `script` for a custom source. These environment defaults take precedence over `ansible.cfg`. An explicit environment value wins. For generated inventory it must include `yaml`, `ansible.builtin.yaml` or `ansible.legacy.yaml`, for example `script,yaml`.
+- Everything after `--` goes to `ansible-playbook` unchanged. Extra variables such as `-e name=value` can override inventory values. A forwarded `-i` or `--limit` can change the targets Ansible uses without changing the CLI's generation checks.
 
 ## `host configure`
 
@@ -80,4 +90,26 @@ autark8s host reboot <host>... --apply
 
 - The unlock is `autark8s host unlock <host>`: it answers the passphrase prompt of the initramfs's SSH server with the host's `luks_passphrase`, from `ansible/inventory/host_vars/<host>.sops.yaml`.
 - One host at a time: each is back and unlocked before the next goes down.
-- It knows the host is down, and back, by its SSH host key, read with `ssh-keyscan` from `ansible_host` on port 22: a port that stays open while the host is down, as behind a NAT or a port forward, still reads as down. `-e reboot_ssh_port=<port>` reads another port, and `-e '{"reboot_ssh_args": ["-o", "ProxyJump=admin@bastion.example.com"]}'` gives the unlock extra ssh options.
+- It knows the host has started anew by its boot ID (`/proc/sys/kernel/random/boot_id`), which it reads over SSH before the reboot and then until it is another one. Only then does it unlock the host.
+- A reboot that can't be confirmed within 20 minutes fails the run, which says whether the host answers now. No further host is rebooted. Look at the host before you reboot it again: it may still be going down, or wait for its unlock. For a host whose VMs take longer to stop, `-- -e reboot_timeout=<seconds>` sets the limit.
+- It reaches the host as the other plays do, with the inventory's `ansible_port` and `ansible_ssh_common_args`. The unlock runs `ssh` itself: `-- -e '{"reboot_ssh_args": ["-o", "ProxyJump=admin@bastion.example.com"]}'` gives it extra ssh options.
+
+## `host wipe`
+
+Erases every drive of a server and powers it off, at any provider. Nothing is installed, and **nothing on the drives can be recovered**.
+
+```sh
+autark8s host wipe <host>...              # shows what it would erase; changes nothing
+autark8s host wipe <host>... --apply      # erases it at once
+```
+
+- **It never asks,** in a terminal either. `--apply` is the only yes, and it ends the VMs that run on the host.
+- **It erases every drive the server has,** those its host file doesn't name too. The preview lists them, with what each holds, the running VMs, and the data that isn't encrypted.
+- It refuses a server whose SSH key isn't the one `known_hosts` holds for the host, or that has no network card with the host file's uplink MAC and address: the installer needs both.
+- It starts from the installed system or from a rescue system, and jumps into AlmaLinux's installer as [`host install`](#host-install) does. It needs the same tools on the server, and no passphrase.
+- Each drive is overwritten with zeros from start to end, all at the same time. That takes hours on a large hard disk. The run prints how far each drive is every ten minutes, and gives up only when no drive moved for 30 minutes (`-- -e install_wipe_wait=<seconds>`).
+- A drive that can't be erased doesn't stop the others, and neither does a drive of the host file that is missing, such as a dead one. The command then names it and fails, and the server stays on, in the installer.
+- The command knows only that the server no longer answers. Check at the provider that it is off.
+- If the command is interrupted after the jump, the wipe goes on, and the server stays on when it ends.
+
+**What it can't promise:** an SSD can keep old copies of data in cells no command reaches. Data that was encrypted stays unreadable there without its passphrase. The preview names what was never encrypted.

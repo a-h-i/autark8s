@@ -1,0 +1,35 @@
+#!/usr/bin/env -S scripts/traced --source-files bash
+#MISE description="Lint the JSON Schemas (jsonschema lint)"
+#MISE tags=["check"]
+#MISE sources=[
+#MISE   "scripts/traced",
+#MISE   "mise.lock",
+#MISE   "cli/internal/check/home/share/schemas/*.json",
+#MISE   "web-docs/*.schema.json",
+#MISE   "dev-platform/*.schema.json",
+#MISE   "cli/internal/check/home/jsonschema.json",
+#MISE   "cli/internal/check/home/share/jsonschema.json",
+#MISE   "cli/internal/check/jsonschema.json",
+#MISE   "cli/internal/jsonschema.json",
+#MISE   "cli/jsonschema.json",
+#MISE   "dev-platform/jsonschema.json",
+#MISE   "jsonschema.json",
+#MISE   "web-docs/jsonschema.json",
+#MISE ]
+#MISE outputs=[".cache/lint/schemas"]
+#MISE output="summary"
+#MISE cache={enabled=true, command_inputs=["scripts/test-capabilities"]}
+# shellcheck shell=bash
+# This Source Code Form is subject to the terms of the Mozilla Public
+# License, v. 2.0. If a copy of the MPL was not distributed with this
+# file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+# jsonschema lint on the JSON Schemas of the list.
+set -euo pipefail
+schemas=()
+while IFS= read -r file; do
+  [[ $file != *.json ]] || schemas+=("$file")
+done <"$TRACED_SOURCE_FILES"
+jsonschema lint "${schemas[@]}"
+mkdir -p .cache/lint
+echo passed >.cache/lint/schemas

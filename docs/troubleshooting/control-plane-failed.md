@@ -1,0 +1,155 @@
+# A control plane has failed
+
+For a cluster whose API doesn't answer, or with a control plane that is down.
+
+**Until you are on that page,** don't reset, wipe, reboot or bootstrap a control plane, even where a node's log asks for `talosctl bootstrap`. Answer no when `autark8s cluster sync` asks, and stay logged in: a logout or a reboot can delete a snapshot in the runtime folder.
+
+```mermaid
+flowchart TB
+  q1("1. Does etcd name a leader?")
+  q2a("2. The failed one's VM?")
+  q2b("2. The only control plane's VM?")
+  q3a("3. A snapshot?")
+  q3b("3. A snapshot?")
+  replace["Replace a control plane<br>while etcd has quorum"]
+  restore["Restore etcd<br>after quorum is lost"]
+  with["Recover every control plane<br>with a snapshot"]
+  without["Recover every control plane<br>without a snapshot"]
+  stopped["A control plane's<br>VM is stopped"]
+  help["Ask for help"]
+  q1 -->|yes| q2a
+  q1 -->|"no leader,<br>no answer,<br>or none runs"| q2b
+  q2a -->|gone| replace
+  q2a -->|"shut off"| stopped
+  q2b -->|"shut off"| stopped
+  q2b -->|"runs, and etcd has<br>no data or Failed"| q3a
+  q2b -->|"runs, and<br>anything else"| help
+  q2b -->|gone| q3b
+  q3a -->|yes| restore
+  q3b -->|yes| with
+  q3b -->|no| without
+```
+
+Every other answer leads to a stop, named under its question.
+
+## 1. Does etcd name a leader?
+
+etcd holds the cluster's state. In the project's root:
+
+```sh
+export TALOSCONFIG=/dev/null
+config="$(autark8s cluster talosconfig <cluster>)" &&
+  export TALOSCONFIG="$config"
+```
+
+- **An error:** [the secrets can't be read](#the-secrets-cant-be-read).
+
+Ask each control plane that may still run. If none does, go to question 2. `<ip>` is `10.32.<id>.<ip_last_octet>`, from `topology/clusters/<cluster>.yaml`.
+
+```sh
+talosctl -n <ip> etcd status
+```
+
+- **The same nonzero ID under `LEADER`, from each that names one:** yes. All zeros is no leader, also without an error. If every control plane in that file shows the same nonzero ID, etcd is healthy: see [a cluster's API doesn't answer](api-unreachable.md). Otherwise go to question 2.
+- **Different nonzero IDs:** stop writing to the cluster, and ask again after a minute. If they still differ, two clusters may run at once: start and replace nothing, and go to [an old VM came back](control-plane-vm-stopped.md#an-old-vm-came-back).
+- **Zeros or `etcdserver: no leader` from each that answers,** still there after a minute: no. Go to question 2.
+- **A timeout or another error** is no answer, not a no. Check [the API's proxies](api-unreachable.md) first, since `talosctl` goes through them. If they are healthy, go to question 2.
+
+## 2. Is its VM still there?
+
+Ask for each control plane that didn't name a leader. `<vm>` is its name and `<host>` its `host` in the same file.
+
+```sh
+ssh root@<host> virsh domstate <vm>
+```
+
+With several, the first line here that fits any of them is yours:
+
+1. **The host doesn't answer:** [the host doesn't answer](#the-host-doesnt-answer).
+2. **`shut off`:** [a control plane's VM is stopped](control-plane-vm-stopped.md). Another state that isn't `running`: [ask for help](#ask-for-help).
+3. **An error,** but not that there is no such domain: it doesn't show that the VM is gone. Ask for help.
+4. **`running`, or no such domain,** which means that the VM is gone if both names are right:
+
+| Its VM   | Another one names a leader                                                                                                      | It is the only control plane                                                                                                                          | One of several, and none names a leader |
+| -------- | ------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------- |
+| **Runs** | No page covers it: ask for help                                                                                                 | Question 3 only if `talosctl -n <ip> service etcd` says `Failed`, or [etcd has no data](#etcd-has-no-data). Anything else, or no answer: ask for help | [Several are lost](#several-are-lost)   |
+| **Gone** | [Replace a control plane while etcd has quorum](../runbooks/replace-a-control-plane-while-etcd-has-quorum.md). You lose nothing | Question 3                                                                                                                                            | [Several are lost](#several-are-lost)   |
+
+## 3. Do you have a snapshot?
+
+A file with etcd's whole state.
+
+```sh
+folder="$(autark8s cluster runtime-folder <cluster>)" &&
+  ls -l "$folder"
+```
+
+Look for `etcd.snapshot`, then where you or another admin keep copies. A move's `etcd-before-move.snapshot` isn't tested: if it is all you have, ask for help.
+
+| Its VM   | A snapshot: you lose what changed after it                                                                                                     | None anywhere                                                                                                                                                                                                                                       |
+| -------- | ---------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **Runs** | [Restore etcd after quorum is lost](../runbooks/restore-etcd-after-quorum-is-lost.md). About 5 minutes on a small cluster                      | Don't wipe it: its disk may hold the only copy of the state. Ask for help                                                                                                                                                                           |
+| **Gone** | [Recover every control plane with a snapshot](../runbooks/recover-every-control-plane-with-a-snapshot.md). About 10 minutes on a small cluster | [Recover every control plane without a snapshot](../runbooks/recover-every-control-plane-without-a-snapshot.md). You lose what only etcd held: Secrets made in the cluster, and each volume's link to its data. About 15 minutes on a small cluster |
+
+### etcd has no data
+
+```sh
+talosctl -n <ip> service etcd
+```
+
+```sh
+talosctl -n <ip> get etcdmembershipstatus
+```
+
+- **Talos 1.15:** `service "etcd" is not registered on any nodes` from the first and `PHASE` `joining` from the second. The first alone can be a node that still boots. An `ERROR` `error getting etcd member list` beside it is expected. `PHASE` `preparing` is not this: ask again after a minute.
+- **Talos 1.14:** `STATE` `Preparing` from the first and an error from the second, which it doesn't know.
+
+## Where there are no steps yet
+
+### The host doesn't answer
+
+Not tested. It may be your network. Don't accept a changed SSH host key without knowing why it changed.
+
+- **Keep it off if a recovery has begun since it went down, or may have,** and ask for help. Don't unlock its disks either. Its VMs start with it: they can bring the old cluster back beside the new one, and writes are lost.
+- **Only when you know that none has,** get it back: [a host doesn't come back](host-boot-and-unlock.md). Then begin again at question 1.
+- **Don't** take it out of `hosts`, start a runbook, or wipe a control plane that still runs. `cluster sync` fails while a listed host doesn't answer.
+
+If it is gone for good, ask for help.
+
+### Several are lost
+
+**For each one that runs and says `no leader`:** it may hold the newest state. Save that first, and don't restart, reset or wipe it, nor bootstrap another beside it:
+
+```sh
+folder="$(autark8s cluster runtime-folder <cluster>)" &&
+  talosctl -n <ip> etcd snapshot "$folder/etcd-<vm>.snapshot"
+```
+
+- Expected: `etcd snapshot saved`, with a hash, a revision and a key count. Copy the file to a private place of your own: a logout or a reboot can delete it.
+- **An error, or nothing after a minute:** you have no snapshot. Stop the command and change nothing.
+
+Keep every snapshot, VM and disk that is left, and ask for help.
+
+### The secrets can't be read
+
+Every recovery needs `talos/<cluster>/secrets.sops.yaml` and an age key that decrypts it.
+
+- **The file is missing:** take it from the project's git history.
+- **Your key doesn't decrypt it:** ask another admin to run the recovery.
+- **The file or every key is lost for good:** the cluster can't be recovered, even from a snapshot. You can [create a new one](../runbooks/create-a-cluster.md) from the project.
+
+## Ask for help
+
+Ask in [GitHub Discussions](https://github.com/a-h-i/autark8s/discussions), with your answers to the questions and the exact errors. Discussions are public: never attach a snapshot, a secrets file, a kubeconfig or a talosconfig.
+
+## Healthy
+
+```sh
+talosctl -n <ip> etcd members
+```
+
+```sh
+talosctl -n <ip> service etcd
+```
+
+Every control plane is a member with `LEARNER` `false`, and `service etcd` says `Running` with `HEALTH` `OK`.

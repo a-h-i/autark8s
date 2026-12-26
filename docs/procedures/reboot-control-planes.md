@@ -27,9 +27,11 @@ Reboot one control plane at a time, and start the next only once etcd is healthy
 
    - Each control plane's address is in the `INTERNAL-IP` column.
    - Expected: one line per control plane, the same `RAFT INDEX` give or take a few, and no `ERRORS`.
-   - Stop if a member is missing or reports an error. Rebooting another member then can stop etcd.
+   - Stop if a member is missing or reports an error. Rebooting another member then can stop etcd. If a control plane is lost, see [a control plane has failed](../troubleshooting/control-plane-failed.md) first.
 
-2. **Reboot one control plane:**
+2. **Take a snapshot** before the first reboot: follow all of [taking an etcd snapshot](take-an-etcd-snapshot.md) in this shell, then come back for step 3.
+
+3. **Reboot one control plane:**
 
    ```sh
    talosctl -n <ip> reboot
@@ -39,7 +41,7 @@ Reboot one control plane at a time, and start the next only once etcd is healthy
    - Add `--drain` when the control plane runs pods that can move to another node.
    - Without `--drain`, its pods stop during the reboot and start again on the same node.
 
-3. **Wait for it, and for etcd:**
+4. **Wait for it, and for etcd:**
 
    ```sh
    kubectl wait node/<node> --for=condition=Ready --timeout=10m
@@ -50,6 +52,6 @@ Reboot one control plane at a time, and start the next only once etcd is healthy
    - Expected: the node `Ready`; etcd's `STATE` `Running` with `HEALTH` `OK`; every member listed again, with no `ERRORS`.
    - When etcd doesn't come back: `talosctl -n <ip> logs etcd`.
 
-4. **Repeat steps 2 and 3** for each other control plane.
+5. **Repeat steps 3 and 4** for each other control plane.
 
 It worked when every control plane's uptime, in seconds, from `talosctl -n <ip>,<ip> read /proc/uptime`, is shorter than the time since you started, and step 1's checks pass again.

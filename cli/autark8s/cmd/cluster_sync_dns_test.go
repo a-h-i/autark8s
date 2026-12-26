@@ -15,13 +15,15 @@ import (
 
 	adiv1 "github.com/a-h-i/autark8s/adi/proto/autark8s/adi/v1"
 	"github.com/a-h-i/autark8s/cli/internal/dns/dnstest"
+	"github.com/a-h-i/autark8s/cli/internal/tool/tooltest"
 )
 
 const dnsProject = `observability: { base_remote_url: https://ingest.example.com/acme }
 repo: { url: "ssh://git@github.com/o/p" }
-dns: { acme_email: admin@example.com, infra: { zone: infra.example.com, provider: main },
+dns: { infra: { zone: infra.example.com, provider: main },
 providers: { main: { driver: fake, credentials: dns/main.sops.yaml, image: registry.example.com/adi-driver-fake } },
 zones: { example.com: { provider: main }, dev.example.com: { provider: main, parent: example.com } } }
+certificates: { issuers: { letsencrypt-dns01: { acme: { server: https://acme-v02.api.letsencrypt.org/directory, email: admin@example.com, challenge: dns01 } } } }
 `
 
 // newDNSProject is the sync project with DNS at the fake driver, whose credentials sops gives.
@@ -32,7 +34,7 @@ func newDNSProject(t *testing.T) (syncProject, dnstest.Fake) {
 	fake.AddZone(t, "infra.example.com")
 	fake.AddZone(t, "example.com")
 	stubTool(t, "sops", "#!/bin/sh\necho sops >>"+p.answers+"/calls\n"+
-		"case \"$*\" in *encrypt*) cat ;; *json*) printf '{\"token\":\""+dnstest.Credential+"\"}' ;; *) printf eA== ;; esac\n")
+		"case \"$*\" in *encrypt*) cat ;; *json*) printf '{\"token\":\""+dnstest.Credential+"\"}' ;; "+tooltest.TalosCA(t)+" *) printf eA== ;; esac\n")
 	p.write(t, "autark8s.yaml", dnsProject)
 	p.write(t, "topology/clusters/ci.yaml", "name: ci\nid: 7\napi_hostname: k8s.ci.infra.example.com\n"+
 		"dns: { app_zones: [dev.example.com] }\nnode_pools:\n  controlplane:\n    role: controlplane\n    nodes:\n      "+noDisk+"\n")
@@ -212,6 +214,23 @@ func TestSyncTakeoverStopsOnARecordThatDiffersWithTheStateAndDNSTFUntouched(t *t
 	}
 	if p.read(t, "tofu/clusters/ci/dns.tf") != takeoverDNSTF {
 		t.Error("dns.tf changed")
+	}
+}
+
+func TestSyncTakeoverStopsOnAMoveTheStateHasNotTaken(t *testing.T) {
+	p, fake := newTakeoverProject(t)
+	p.answer(t, "state.json", strings.Replace(takeoverState, `"mode":"managed","type":"azurerm_dns_a_record"`, `"module":"module.cluster","mode":"managed","type":"azurerm_dns_a_record"`, 1))
+	before := zones(t, fake)
+	out, err := p.sync(t, noTerminal(), "--apply")
+	if err == nil {
+		t.Fatalf("took over a state with an unapplied move:\n%s", out)
+	}
+	contains(t, err.Error(), "the state holds module.cluster.azurerm_dns_a_record.api, which it moves to azurerm_dns_a_record.api", "`autark8s cluster tofu ci -- apply`")
+	if calls := p.calls(t); slices.Contains(calls, "tofu:state-rm") || slices.Contains(calls, "tofu:apply") {
+		t.Errorf("ran %v", calls)
+	}
+	if !reflect.DeepEqual(zones(t, fake), before) || p.read(t, "tofu/clusters/ci/dns.tf") != takeoverDNSTF {
+		t.Error("the refused takeover changed the DNS or dns.tf")
 	}
 }
 
@@ -411,7 +430,8 @@ func TestSyncServesTheInfraZoneOnceWhenTheClusterAlsoNamesItAsAnAppZone(t *testi
 // v01Settings states the two values a v0.1 project adds to take v0.2: the domain and the ACME address, with no provider.
 const v01Settings = `observability: { base_remote_url: https://ingest.example.com/acme }
 repo: { url: "ssh://git@github.com/o/p" }
-dns: { infra: { zone: infra.example.com }, acme_email: admin@example.com }
+dns: { infra: { zone: infra.example.com } }
+certificates: { issuers: { letsencrypt-dns01: { acme: { server: https://acme-v02.api.letsencrypt.org/directory, email: admin@example.com, challenge: dns01 } } } }
 `
 
 func TestSyncLeavesDNSTFAndItsStateAloneWhenTheProjectStatesNoProvider(t *testing.T) {

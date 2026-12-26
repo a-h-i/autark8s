@@ -26,7 +26,7 @@
 #
 # It changes nothing on the workstation: it removes its containers, and the images it pulled that were not there
 # before. The containers get NET_ADMIN in their own network namespace, to put the two addresses on their lo. It needs
-# Go, Podman, OpenTofu (mise's, from autark8s-tools/mise.toml) and a network the containers install their packages over.
+# Go, Podman, OpenTofu (mise's, from mise.toml) and a network the containers install their packages over.
 # Naming images runs only those.
 set -uo pipefail
 here=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)

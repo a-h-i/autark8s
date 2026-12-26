@@ -42,7 +42,7 @@ A folder that holds `autark8s.yaml` is a project's root. Every path above is rel
 
 ## The production cluster's secrets
 
-`production` runs Forgejo with its database, OpenBao, and a Valkey of the project's own (`kubernetes/production/apps/valkey/`), in Forgejo's namespace `forgejo`. Secrets made in the cluster, entered by a person or written by an operator live in OpenBao, never in git. Apps read them through external-secrets: each app namespace has a `SecretStore` named `openbao` that reaches only its own `secret/<namespace>/` path.
+`production` runs Forgejo with its database (`kubernetes/production/apps/forgejo/db-postgres/`), OpenBao, and a Valkey of the project's own (`kubernetes/production/apps/valkey/`), in Forgejo's namespace `forgejo`. Secrets made in the cluster, entered by a person or written by an operator live in OpenBao, never in git. Apps read them through external-secrets: each app namespace has a `SecretStore` named `openbao` that reaches only its own `secret/<namespace>/` path.
 
 | Kind                | Example                                                                                                                      | How it gets there                                                                                                 |
 | ------------------- | ---------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------- |
@@ -114,4 +114,4 @@ This project ships with example keys, so that the checks and the examples work. 
 - **How to check:** [`scripts/example-keys`](../../scripts/example-keys) holds the phrase and prints the keys: the example admin's age recipient and SSH key, and one age recipient per cluster name. They are the keys in `.sops.yaml` and under `admins` in `autark8s.yaml`.
 - **The example secrets:** the encrypted files here are encrypted to these keys, with random or placeholder values. They show where each secret lives and what it is called, and nothing can read them.
 
-A project made with `autark8s init` has none of them: it starts with your own keys ([Quickstart](../../docs/quickstart.md#2-add-yourself-as-an-admin)).
+A project made with `autark8s init` has none of them: it starts with your own keys ([Quickstart](../../docs/quickstart.md#1-start-a-project)).

@@ -12,6 +12,10 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"net/url"
+	"os"
+	"path/filepath"
+	"strings"
 	"time"
 
 	"github.com/a-h-i/autark8s/cli/internal/secrets"
@@ -32,69 +36,138 @@ type server struct {
 	Paid      string `json:"paid_until"`
 }
 
-func inventory(ctx context.Context, root string) (robot, []server, error) {
+func accountRobot(ctx context.Context, root string) (robot, error) {
 	const account = "accounts/hetzner-robot.sops.yaml"
+	if info, err := os.Stat(filepath.Join(root, account)); err != nil || !info.Mode().IsRegular() {
+		return robot{}, errors.New("missing Robot credentials in " + account)
+	}
 	env, err := tool.For(root)
 	if err != nil {
-		return robot{}, nil, err
+		return robot{}, err
 	}
 	values, err := secrets.Values(ctx, env, account)
 	if err != nil || values["username"] == "" || values["password"] == "" {
-		return robot{}, nil, errors.New("cannot read Robot username and password from " + account)
+		return robot{}, errors.New("cannot read Robot username and password from " + account)
 	}
-	r := robot{values["username"], values["password"]}
-	var rows []struct{ Server server }
-	if err := r.get(ctx, "/server", &rows); err != nil {
+	return robot{values["username"], values["password"]}, nil
+}
+
+func inventory(ctx context.Context, root string) (robot, []server, error) {
+	r, err := accountRobot(ctx, root)
+	if err != nil {
 		return robot{}, nil, err
 	}
+	servers, err := r.servers(ctx)
+	return r, servers, err
+}
+
+func (r robot) servers(ctx context.Context) ([]server, error) {
+	var rows []struct{ Server server }
+	err := r.get(ctx, "/server", &rows)
+	if isAbsent(err, "SERVER_NOT_FOUND") {
+		return []server{}, nil
+	}
+	if err != nil {
+		return nil, err
+	}
 	if rows == nil {
-		return robot{}, nil, errors.New("missing Robot inventory")
+		return nil, errors.New("missing Robot inventory")
 	}
 	servers := make([]server, len(rows))
 	for i, row := range rows {
 		s := row.Server
 		if s.Number <= 0 || s.Cancelled == nil || (s.IP != "" && topology.CheckIPv4(s.IP) != nil) {
-			return robot{}, nil, errors.New("invalid Robot server")
+			return nil, errors.New("invalid Robot server")
 		}
 		servers[i] = s
 	}
-	return r, servers, nil
+	return servers, nil
+}
+
+type rejection struct {
+	error
+	status     int
+	code       string
+	wellFormed bool // the body is an error object, and a NOT_FOUND in it repeats the status
+}
+
+func (r rejection) is(status int, code string) bool { return r.status == status && r.code == code }
+
+// isAbsent says whether err is a well-formed 404 with the code: Robot has nothing at that path.
+func isAbsent(err error, code string) bool {
+	var refused rejection
+	return errors.As(err, &refused) && refused.wellFormed && refused.is(http.StatusNotFound, code)
 }
 
 var unavailable = errors.New("Robot rescue unavailable")
 
 func (r robot) get(ctx context.Context, path string, target any) error {
+	return r.request(ctx, http.MethodGet, path, nil, target)
+}
+
+func (r robot) request(ctx context.Context, method, path string, bodyReader io.Reader, target any) error {
 	client := http.Client{Timeout: 30 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, "https://robot-ws.your-server.de"+path, nil)
+	req, err := http.NewRequestWithContext(ctx, method, "https://robot-ws.your-server.de"+path, bodyReader)
 	if err != nil {
 		return err
+	}
+	if method == http.MethodPost || method == http.MethodDelete {
+		req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	}
 	req.SetBasicAuth(r.user, r.password)
 	resp, err := client.Do(req)
 	if err != nil {
-		return fmt.Errorf("Robot GET %s failed", path)
+		return fmt.Errorf("Robot %s %s failed", method, path)
 	}
 	defer resp.Body.Close()
-	body, err := io.ReadAll(io.LimitReader(resp.Body, 8<<20))
-	if err != nil {
+	const limit = 8 << 20
+	body, err := io.ReadAll(io.LimitReader(resp.Body, limit+1))
+	if err != nil || len(body) > limit {
 		return fmt.Errorf("cannot read Robot %s", path)
 	}
-	if resp.StatusCode != http.StatusOK {
-		var failure struct{ Error struct{ Code string } }
+	want := http.StatusOK
+	if method == http.MethodPost && path == "/key" {
+		want = http.StatusCreated
+	}
+	if method == http.MethodPost && path == "/vswitch" && resp.StatusCode == http.StatusCreated {
+		want = http.StatusCreated
+	}
+	created := method == http.MethodPost && resp.StatusCode == http.StatusCreated
+	if target == nil && (resp.StatusCode == http.StatusOK || resp.StatusCode == http.StatusNoContent || created) {
+		if len(body) != 0 {
+			return fmt.Errorf("unexpected Robot response for %s", path)
+		}
+		return nil
+	}
+	if resp.StatusCode != want {
+		var failure struct {
+			Error struct {
+				Code   string
+				Status int
+			}
+		}
 		status := fmt.Sprintf("%d %s", resp.StatusCode, http.StatusText(resp.StatusCode))
-		if json.Unmarshal(body, &failure) == nil {
+		wellFormed := json.Unmarshal(body, &failure) == nil
+		if wellFormed {
 			code := failure.Error.Code
-			if resp.StatusCode == http.StatusNotFound && (code == "BOOT_NOT_AVAILABLE" || code == "RESCUE_NOT_AVAILABLE") {
+			wellFormed = code != "NOT_FOUND" || failure.Error.Status == resp.StatusCode
+			if method == http.MethodGet && resp.StatusCode == http.StatusNotFound && (code == "BOOT_NOT_AVAILABLE" || code == "RESCUE_NOT_AVAILABLE") {
 				return unavailable
 			}
 			switch code {
-			case "UNAUTHORIZED", "FORBIDDEN", "RATE_LIMIT_EXCEEDED", "SERVER_NOT_FOUND",
+			case "VSWITCH_IN_PROCESS", "CONFLICT", "VSWITCH_LIMIT_REACHED", "VSWITCH_NOT_AVAILABLE", "VSWITCH_VLAN_NOT_UNIQUE", "VSWITCH_SERVER_LIMIT_REACHED", "VSWITCH_PER_SERVER_LIMIT_REACHED",
+				"UNAUTHORIZED", "FORBIDDEN", "RATE_LIMIT_EXCEEDED", "SERVER_NOT_FOUND",
 				"BOOT_NOT_AVAILABLE", "RESCUE_NOT_AVAILABLE", "NOT_FOUND",
-				"INVALID_INPUT", "INTERNAL_ERROR", "SERVICE_UNAVAILABLE":
+				"BOOT_ACTIVATION_FAILED", "BOOT_DEACTIVATION_FAILED", "RESET_NOT_AVAILABLE", "RESET_MANUAL_ACTIVE", "RESET_FAILED",
+				"KEY_ALREADY_EXISTS", "KEY_CREATE_FAILED", "INVALID_INPUT", "INTERNAL_ERROR", "SERVICE_UNAVAILABLE":
 				status += " (" + code + ")"
 			}
 		}
-		return fmt.Errorf("Robot GET %s: %s", path, status)
+		err := fmt.Errorf("Robot %s %s: %s", method, path, status)
+		if resp.StatusCode >= 400 && resp.StatusCode < 500 {
+			return rejection{error: err, status: resp.StatusCode, code: failure.Error.Code, wellFormed: wellFormed}
+		}
+		return err
 	}
 	if json.Unmarshal(body, target) != nil {
 		return fmt.Errorf("invalid Robot response for %s", path)
@@ -118,4 +191,16 @@ func (r robot) rescue(ctx context.Context, id int) (string, error) {
 		return "armed for the next boot", nil
 	}
 	return "not armed", nil
+}
+
+func (r robot) rename(ctx context.Context, s server, name string) error {
+	var result struct{ Server server }
+	form := url.Values{"server_name": {name}}
+	if err := r.request(ctx, http.MethodPost, fmt.Sprintf("/server/%d", s.Number), strings.NewReader(form.Encode()), &result); err != nil {
+		return err
+	}
+	if result.Server.Number != s.Number || result.Server.IP != s.IP || result.Server.Name != name {
+		return errors.New("Robot did not confirm the requested name and server")
+	}
+	return nil
 }

@@ -80,7 +80,6 @@ finish() {
     echo "host-vm: the logs are in $HOST_VM_STATE" >&2
   fi
 }
-trap finish EXIT
 
 # play <what> <log> [--apply]: host configure from the working tree, and the end of its log when it fails.
 play() {
@@ -140,15 +139,7 @@ over_running() {
     tail -n 40 "$state/host.log" >&2
     vm_die "the host playbook failed ($state/host.log)"
   fi
-  vm_say "starting a VM on the host, through libvirt"
-  vm_ssh 'virsh -c qemu:///system create /dev/stdin && sleep 3 && pgrep -x qemu-kvm >/dev/null' >&2 <<'XML' || vm_die "no VM started on the host"
-<domain type='qemu'>
-  <name>host-vm-guest</name>
-  <memory unit='MiB'>64</memory>
-  <vcpu>1</vcpu>
-  <os><type arch='x86_64' machine='q35'>hvm</type></os>
-</domain>
-XML
+  install_guest
   before=$(host_state)
   [[ $before == *"a VM runs"*"no kickstart"* ]] || vm_die "the host is not ready for the install over it: $before"
 
@@ -184,9 +175,12 @@ for variant in "${variants[@]}"; do
   if [[ $variant == running ]]; then vm_variant uefi; else vm_variant "$variant"; fi
   HOST_VM_STATE=$(mktemp -d "$cache/install/$variant.XXXXXX")
   export HOST_VM_STATE
+  # Only now: a state folder this run did not make is never cleaned up.
+  trap finish EXIT
   passed=false
   vm_say "the variant $variant"
   install_setup
+  install_packages
   if [[ $variant == running ]]; then
     install_host alma
     over_running

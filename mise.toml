@@ -1,23 +1,18 @@
 # Pinned tool versions. Everyone, CI included, installs with `mise install --locked`.
-# To change a version: edit it here, run `mise lock`, and commit both files.
+# To change a version: edit it here, run `mise lock`, and commit both files. A tool projects run too has the same
+# pin in the starter's mise/autark8s.toml and in fixture-projects/forgejo/, whose lock is its own.
+# Never add an [env] section: no cache notices it, so stored results would be replayed as if nothing had changed.
 
-include = ["./autark8s-tools/mise.toml"]
-
-[env]
-_.path = ["{{config_root}}/autark8s-tools/bin"]
+min_version = "2026.12.18"
 
 [tools]
-# node runs Renovate for scripts/outdated, and its npm installs what scripts/diagrams pins.
-node = "24.24.0"
+# The tools only this repository runs.
 # jq shapes Renovate's report in scripts/outdated.
 jq = "1.8.2"
 bats = "1.14.0"
-# rush runs the bats tests in parallel (bats --jobs).
+# Unused for now: no test runs bats in parallel.
 "aqua:shenwei356/rush" = "0.11.1"
 "pipx:ansible-lint" = "26.11.1"
-# uv runs the Python unit tests from their own locked project (the test-python task).
-uv = "0.14.0"
-prettier = "3.10.3"
 shfmt = "3.15.0"
 shellcheck = "0.12.0"
 ruff = "0.17.8"
@@ -28,13 +23,12 @@ go = "1.27.5"
 # rg and fd search files; adopters don't have them (docs/contributing/test-writing-guide.md).
 ripgrep = "16.0.0"
 fd = "10.5.2"
-# jsonschema lints the JSON Schemas (the schema-lint task).
-jsonschema = "17.3.3"
-age = "1.4.0"
+# jsonschema lints the JSON Schemas (the lint:schemas task).
+jsonschema = "17.3.4"
 # hadolint checks the images' Dockerfiles; trivy scans the built images (scripts/scan-image).
-hadolint = "2.16.1"
+hadolint = "2.17.0"
 trivy = "0.77.0"
-# actionlint and zizmor lint the GitHub workflows (the lint-workflows task).
+# actionlint and zizmor lint the GitHub workflows (the lint:workflows task).
 actionlint = "1.7.12"
 zizmor = "1.33.1"
 # kind runs the cluster of the ADI bridge's live test (adi/bridge/live/run).
@@ -43,126 +37,60 @@ kind = "0.33.0"
 buf = "1.76.0"
 protoc-gen-go = "1.36.12"
 protoc-gen-go-grpc = "1.6.2"
+# The tools projects run too, at the versions in cli/internal/project/starter/mise/autark8s.toml, which says what each is for (the tool-pins check).
+# They come last: mise puts tools on PATH in this order, and Python's bin may hold a command of the same name as a tool above.
+python = "3.13.18"
+uv = "0.14.0"
+"pipx:ansible-core" = "2.22.1"
+opentofu = "1.13.12"
+talosctl = "1.15.0"
+sops = "3.13.3"
+age = "1.4.0"
+yq = "4.55.1"
+"aqua:santhosh-tekuri/jsonschema" = "6.0.3"
+gitleaks = "8.30.1"
+editorconfig-checker = "4.1.0"
+cosign = "3.1.7"
+flux2 = "2.10.2"
+kubectl = "1.37.4"
+kubelogin = "1.36.5"
+helm = "4.3.3"
+kustomize = "5.8.3"
+kubeconform = "0.8.0"
+flux-operator = "0.65.0"
+"aqua:grafana/alloy" = "1.23.0"
+"aqua:prometheus/prometheus" = "3.17.0"
+"aqua:prometheus/alertmanager" = "0.35.1"
+# node also runs Renovate for scripts/outdated, and its npm installs what scripts/diagrams pins.
+node = "24.24.0"
+prettier = "3.10.3"
 
-# `mise run check`: the static checks, each part in parallel.
+# lokitool checks the rules Loki's ruler runs (the alert-rules check). It has the version of the Loki chart's app.
+[tools."github:grafana/loki"]
+version = "v3.7.11"
+bin = "lokitool"
+
+[tools."github:grafana/loki".platforms]
+linux-x64 = { asset_pattern = "lokitool-linux-amd64.zip" }
+linux-x64-musl = { asset_pattern = "lokitool-linux-amd64.zip" }
+linux-arm64 = { asset_pattern = "lokitool-linux-arm64.zip" }
+linux-arm64-musl = { asset_pattern = "lokitool-linux-arm64.zip" }
+macos-x64 = { asset_pattern = "lokitool-darwin-amd64.zip" }
+macos-arm64 = { asset_pattern = "lokitool-darwin-arm64.zip" }
+
+# A task that runs something is a file in mise-tasks/. Here: tasks that name other tasks, and formatters whose command
+# takes the files of their `sources`. `check` and `pre-push` first put mise into the tests' slice.
+
+# `mise run check`: the static checks, every task tagged `check`, in parallel.
 
 [tasks.check]
 description = "Run the checks in parallel"
-depends = ["setup"]
-run = [{ tasks = ["check-platform", "check-fixture", "schema-lint", "lint-go", "lint-shell", "lint-workflows"] }]
+run = ["scripts/test-slice $PPID", { task = "check-tasks" }]
 
-[tasks.check-platform]
-description = "Run autark8s check on this repo"
-depends = ["setup"]
-run = "go run -C cli ./autark8s check --root .. --checks ../scripts/check.d"
-
-[tasks.check-fixture]
-description = "Run autark8s check on the fixture projects"
-sources = ["cli/**", "kubernetes/**", "fixture-projects/**", "tofu/modules/**", "docs/troubleshooting/**", "scripts/check-fixture"]
-run = ["scripts/check-fixture", "scripts/check-fixture --fixture small"]
-
-# `mise run schema-lint`: lints the JSON Schemas, only when one changed since its last run.
-[tasks.schema-lint]
-description = "Lint the JSON Schemas (jsonschema lint)"
-sources = ["cli/internal/check/home/share/schemas/*.json", "web-docs/*.schema.json", "dev-platform/*.schema.json"]
-run = "jsonschema lint {{ task_source_files() | join(sep=' ') }}"
-
-# `mise run lint-go`: go vet on each Go module, only when its files changed since its last run.
-[tasks.lint-go]
-description = "Vet the Go modules (go vet)"
-sources = ["cli/**", "dev-platform/**", "adi/**", "scripts/diagrams/**", "scripts/playbook-docs/**"]
-run = ["cd cli && go vet ./...", "cd dev-platform && GOOS=linux go vet ./...", "cd adi && go vet ./...", "cd adi/bridge && go vet ./...", "cd adi/drivers/azure && go vet ./...", "cd adi/drivers/google && go vet ./...", "cd adi/drivers/rfc2136 && go vet ./...", "cd adi/drivers/route53 && go vet ./...", "cd scripts/diagrams && go vet ./...", "cd scripts/playbook-docs && go vet ./..."]
-
-# `mise run scan-go`: each Go module against the Go vulnerability database, which it downloads. Fails when
-# a module's code calls a vulnerable function.
-[tasks.scan-go]
-description = "Scan the Go modules for known vulnerabilities (govulncheck)"
-run = """
-failed=0
-for mod in $(git ls-files '*go.mod'); do
-  echo "== $(dirname "$mod")"
-  go -C "$(dirname "$mod")" run golang.org/x/vuln/cmd/govulncheck@v1.11.0 ./... || failed=1
-done
-exit "$failed"
-"""
-
-# `mise run diagrams`: writes the README's two architecture diagrams to design/assets/.
-[tasks.scan-images]
-description = "Build every image under images/ and scan it with trivy"
-run = "scripts/scan-image"
-
-# `mise run scan-cluster-images`: the container images the clusters run. Fails when a newer image clears a critical finding.
-[tasks.scan-cluster-images]
-description = "Scan the container images the clusters run with trivy"
-run = "scripts/scan-cluster-images"
-
-[tasks.diagrams]
-description = "Generate the README's architecture diagrams"
-depends = ["setup"]
-dir = "scripts/diagrams"
-run = "go run . --root ../.."
-
-# `mise run playbook-docs`: writes docs/reference/playbooks/, a page per host playbook, from the playbooks and their roles.
-[tasks.format-playbook-docs]
-description = "Generate the host playbooks' reference pages"
-alias = "playbook-docs"
-sources = ["ansible/ansible_collections/autark8s/host/playbooks/*.yml", "ansible/ansible_collections/autark8s/host/roles/*/tasks/**/*.yml", "scripts/playbook-docs/*.go", "docs/reference/playbooks/*.md"]
-run = "go -C scripts/playbook-docs run . --root ../.."
-
-# `mise run tools-docs`: writes docs/cli/autark8s-tools.md, the reference of the autark8s-tools commands, from their headers.
-[tasks.tools-docs]
-description = "Generate the autark8s-tools reference"
-run = "scripts/tools-docs > docs/cli/autark8s-tools.md"
-
-# `mise run cli-docs`: writes docs/cli/autark8s.md, the reference of the autark8s command, from its help.
-[tasks.cli-docs]
-description = "Generate the autark8s command's reference"
-dir = "cli"
-run = "go run ./gendocs > ../docs/cli/autark8s.md"
-
-# `mise run landing-flows`: writes web-docs/flows.json from web-docs/flows/ and examples/reference/.
-[tasks.landing-flows]
-description = "Generate web-docs/flows.json for the website landing page"
-dir = "cli"
-run = "go run ./genflows --root .. --out ../web-docs/flows.json"
-
-# `mise run adi-proto`: writes the Go code of ADI's schema, beside it in adi/proto/.
-[tasks.adi-proto]
-description = "Generate the Go code of ADI's schema"
-dir = "adi"
-run = "buf generate"
-
-# `mise run test [file...]`: the script tests, or the files named, one test per CPU at a time.
-[tasks.test]
-description = "Run the script tests in parallel (bats tests/scripts)"
-depends = ["setup"]
-usage = 'arg "[file]" var=#true help="A file of tests to run instead of them all"'
-run = 'bats --jobs "$(getconf _NPROCESSORS_ONLN)" --parallel-binary-name rush ${usage_file:-tests/scripts}'
-
-# `mise run test-go`: the Go tests of each module, with a statement coverage report per package, only when its files changed since its last run.
-# With COVERAGE_MARKDOWN set, the report is also written there as Markdown tables.
-[tasks.test-go]
-description = "Run the Go tests with a coverage report (go test)"
-sources = ["cli/**", "dev-platform/**", "adi/**", "scripts/diagrams/**", "scripts/playbook-docs/**", "scripts/go-coverage", "fixture-projects/forgejo/**"]
-run = "scripts/go-coverage cli dev-platform adi adi/bridge adi/drivers/azure adi/drivers/google adi/drivers/rfc2136 adi/drivers/route53 scripts/diagrams scripts/playbook-docs"
-
-# `mise run test-python`: the Python unit tests, with a line and branch coverage report.
-[tasks.test-python]
-description = "Run the Python unit tests with a coverage report"
-sources = ["plugins/**/*.py", "tests/unit/**"]
-dir = "{{ config_root }}/ansible/ansible_collections/autark8s/host"
-env = { PYTHONDONTWRITEBYTECODE = "1" }
-# The environment and the coverage data go in a temporary folder: the checks read every file of a tree they run on.
-# With COVERAGE_MARKDOWN set, the report is also written there as a Markdown table.
-run = """
-set -e
-work=$(mktemp -d) && trap 'rm -rf -- "$work"' EXIT
-export UV_PROJECT_ENVIRONMENT=$work/venv COVERAGE_FILE=$work/coverage
-uv run --quiet --locked --project tests/unit pytest -q --cov=plugins --cov-branch --cov-report=term-missing tests/unit
-if [ -n "${COVERAGE_MARKDOWN:-}" ]; then
-  uv run --quiet --locked --project tests/unit coverage report --format=markdown --show-missing >"$COVERAGE_MARKDOWN"
-fi
-"""
+# `check` starts these once mise itself is in the tests' slice (scripts/test-slice).
+[tasks.check-tasks]
+hide = true
+depends = [{ tag = "check" }]
 
 # `mise run format`: every formatter below, each on its `sources`.
 # `mise run --affected --affected-uncommitted --affected-untracked 'format-*'`: only the kinds with an uncommitted change.
@@ -189,27 +117,16 @@ description = "Format Markdown with Prettier"
 sources = ["**/*.md", "!@gitignore"]
 run = "prettier --write --log-level warn {{ task_source_files() | join(sep=' ') }}"
 
-# shfmt -f keeps the shell files of the list: by extension, or by shebang for a script with none.
+# shfmt -f keeps the shell files of the list: by extension, or by shebang for a script with none. Every file in
+# mise-tasks/ is shell, and shfmt -f doesn't know the shebang of a traced one, so those are named apart.
 [tasks.format-shell]
 description = "Format shell scripts and Bats tests with shfmt"
-sources = ["**/*.sh", "**/*.bash", "**/*.bats", "scripts/*", "autark8s-tools/bin/*", "tests/host-vm/*", "dev-platform/tests/*/run", "adi/drivers/rfc2136/live-bind", "adi/bridge/live/run", "images/*/run", "packaging/build-deb", "packaging/build-rpm", "packaging/build-unit", "packaging/check-unit", "packaging/publish", "packaging/publish-deb", "packaging/releases", "packaging/require-checks", "packaging/sign-repo", "packaging/sign-suite", "packaging/test-install", "packaging/verify-repo", "packaging/verify-suite", "packaging/*/test", "packaging/selinux/check-rules", "packaging/selinux/delta", "!@gitignore"]
-run = "shfmt -f {{ task_source_files() | join(sep=' ') }} | xargs shfmt -w"
-
-# `mise run lint-shell`: shellcheck on the same shell files, only when one changed since its last run.
-[tasks.lint-shell]
-description = "Lint shell scripts and Bats tests with shellcheck"
-sources = [".shellcheckrc", "**/*.sh", "**/*.bash", "**/*.bats", "scripts/*", "autark8s-tools/bin/*", "tests/host-vm/*", "dev-platform/tests/*/run", "adi/drivers/rfc2136/live-bind", "adi/bridge/live/run", "images/*/run", "packaging/build-deb", "packaging/build-rpm", "packaging/build-unit", "packaging/check-unit", "packaging/publish", "packaging/publish-deb", "packaging/releases", "packaging/require-checks", "packaging/sign-repo", "packaging/sign-suite", "packaging/test-install", "packaging/verify-repo", "packaging/verify-suite", "packaging/*/test", "packaging/selinux/check-rules", "packaging/selinux/delta", "!@gitignore"]
-run = "shfmt -f {{ task_source_files() | join(sep=' ') }} | xargs shellcheck"
-
-# `mise run lint-workflows`: actionlint and zizmor on the GitHub workflows, only when one changed since its last run.
-[tasks.lint-workflows]
-description = "Lint the GitHub workflows (actionlint, zizmor)"
-sources = [".github/workflows/**", ".github/actions/**", ".github/zizmor.yml", ".github/actionlint.yaml"]
-run = ["actionlint -config-file .github/actionlint.yaml .github/workflows/*.yaml", "zizmor --offline --quiet --config .github/zizmor.yml .github/"]
+sources = ["mise-tasks/**", "**/*.sh", "**/*.bash", "scripts/*", "tests/host-vm/*", "dev-platform/tests/*/run", "adi/drivers/rfc2136/live-bind", "adi/bridge/live/run", "images/*/run", "packaging/build-deb", "packaging/build-rpm", "packaging/build-unit", "packaging/check-unit", "packaging/compare-builds", "packaging/publish-rpm", "packaging/publish-deb", "packaging/releases", "packaging/checks", "packaging/sign-rpm-repo", "packaging/sign-deb-repo", "packaging/test-install", "packaging/verify-rpm-repo", "packaging/verify-deb-repo", "packaging/*/test", "packaging/selinux/check-rules", "packaging/selinux/delta", "!@gitignore"]
+run = "{ shfmt -f {{ task_source_files() | join(sep=' ') }}; find mise-tasks -type f; } | sort -u | xargs shfmt -w"
 
 [tasks.format-python]
 description = "Format Python with ruff"
-sources = ["**/*.py", "!@gitignore"]
+sources = ["**/*.py", "scripts/traced", "scripts/board", "scripts/comments", "!@gitignore"]
 run = "ruff format --quiet {{ task_source_files() | join(sep=' ') }}"
 
 [tasks.format-go]
@@ -217,102 +134,35 @@ description = "Format Go with gofmt"
 sources = ["**/*.go", "!@gitignore"]
 run = "gofmt -w {{ task_source_files() | join(sep=' ') }}"
 
-# ansible-lint formats what it lints, and applies its rules' own fixes. It exits 8 when it fixed something.
-[tasks.format-ansible]
-description = "Format the Ansible YAML with ansible-lint"
-depends = ["setup"]
-sources = ["ansible/**/*.yml", "ansible/**/*.yaml", "!@gitignore"]
-dir = "{{ config_root }}/ansible/ansible_collections/autark8s/host"
-env = { ANSIBLE_COLLECTIONS_PATH = "{{ config_root }}/ansible:{{ config_root }}/ansible/collections" }
-run = "ansible-lint --offline --nocolor -q --fix . || [ $? -eq 8 ]"
-
-# `mise run collection-build`: the host collection as a tarball, dist/autark8s-host-<version>.tar.gz.
-[tasks.collection-build]
-description = "Build the host collection's tarball into dist/"
-run = "ansible-galaxy collection build ansible/ansible_collections/autark8s/host --output-path dist --force"
-
 # `mise run setup`: what the checkout needs besides its tools, one task each.
-# The `mise install` and entering hooks run it, and each task that reads what it installs depends on it.
+# The `mise install` and entering hooks run it, and tasks depend on the parts they read.
 [tasks.setup]
 description = "Install the checkout's dependencies, or restore them from mise's cache"
-depends = ["ansible-deps", "diagrams-deps", "agent-plugins"]
-
-# `mise run ansible-deps`: the Ansible collections pinned in ansible/requirements.yml.
-# Every checkout with the same pins gets what one run stores, so a run is alone in its checkout and --force takes nothing as installed.
-[tasks.ansible-deps]
-description = "Install the Ansible collections into ansible/collections"
-sources = ["ansible/requirements.yml"]
-outputs = ["ansible/collections/ansible_collections"]
-cache = { enabled = true }
-lock = "{{ config_root }}/ansible/collections"
-env = { ANSIBLE_GALAXY_COLLECTIONS_PATH_WARNING = "false", PYTHONWARNINGS = "ignore" }
-run = [
-  "rm -rf ansible/collections/new",
-  "ansible-galaxy collection install --force -r ansible/requirements.yml -p ansible/collections/new >/dev/null",
-  "rm -rf ansible/collections/ansible_collections",
-  "mv ansible/collections/new/ansible_collections ansible/collections/",
-  "rmdir ansible/collections/new",
-]
-
-# `mise run diagrams-deps`: the npm packages scripts/diagrams/package-lock.json pins, which the diagram generator reads.
-# `mise run agent-plugins`: the Claude Code plugins .claude/settings.json enables, where `claude` is installed.
-[tasks.agent-plugins]
-description = "Install the Claude Code plugins the project enables, when claude is installed"
-run = """
-command -v claude >/dev/null || exit 0
-claude plugin marketplace add a-h-i/claude-plugins --scope project >/dev/null
-for plugin in flow groundwork ui; do claude plugin install "$plugin@ahi" --scope project >/dev/null; done
-"""
-
-[tasks.diagrams-deps]
-description = "Install the npm packages the diagram generator reads"
-dir = "scripts/diagrams"
-sources = ["package.json", "package-lock.json"]
-outputs = ["node_modules"]
-cache = { enabled = true }
-lock = "{{ config_root }}/scripts/diagrams/node_modules"
-run = "npm ci --ignore-scripts --no-audit --no-fund"
+depends = ["ansible-deps", "diagrams-deps"]
 
 # What CI runs, and what the git pre-push hook runs on the tip of each pushed ref
-# (scripts/pre-push). The two run in parallel: the script tests work on
+# (scripts/pre-push), by this name. The two run in parallel: the script tests work on
 # fixtures, never on the real tree.
 [tasks.pre-push]
-description = "Run the static checks, the script tests, the Go tests and the Python unit tests in parallel"
-depends = ["setup"]
-run = [{ tasks = ["check", "test", "test-go", "test-python"] }]
+description = "Run the static checks, the script tests and the unit tests in parallel"
+run = ["scripts/test-slice $PPID", { tasks = ["check-tasks", "tests:**", "unit:*"] }]
 
 # Entering the repo in a shell with `mise activate` installs the git pre-commit
 # and pre-push hooks, unless they are there already. A different existing hook
 # is moved to <hook>.old.
 # Entering the repo and `mise install` both run `setup`, once no tool is missing; entering, only when the collections or the npm packages are missing or older than their pins.
-# In CI only the tasks that depend on `setup` run it: most jobs need none of it.
+# In CI each task installs its own dependencies.
 [hooks]
-enter = '"$MISE_PROJECT_ROOT/scripts/pre-commit" --install && "$MISE_PROJECT_ROOT/scripts/pre-push" --install && { { [ -d ansible/collections/ansible_collections ] && ! [ ansible/requirements.yml -nt ansible/collections/ansible_collections ] && [ -d scripts/diagrams/node_modules ] && ! [ scripts/diagrams/package-lock.json -nt scripts/diagrams/node_modules ]; } || ! mise install --dry-run-code >/dev/null 2>&1 || mise run setup; }'
+enter = '"$MISE_PROJECT_ROOT/scripts/pre-commit" --install && "$MISE_PROJECT_ROOT/scripts/pre-push" --install && { { [ -d ansible/collections/ansible_collections ] && ! [ ansible/requirements.yml -nt ansible/collections/ansible_collections ] && [ -d scripts/diagrams/node_modules ] && ! [ scripts/diagrams/package.json -nt scripts/diagrams/node_modules ] && ! [ scripts/diagrams/package-lock.json -nt scripts/diagrams/node_modules ]; } || ! mise install --dry-run-code >/dev/null 2>&1 || mise run setup; }'
 postinstall = '[ -n "${CI:-}" ] || ! mise install --dry-run-code >/dev/null 2>&1 || mise run setup'
 
 [settings]
 # A task's `cache` needs it.
 experimental = true
+# The tests start containers and many processes, and machines are shared.
+jobs = 4
 # Tasks run in parallel print each task's output whole, in order, every line
 # prefixed with the task's name.
 task.output = "keep-order"
 # Platforms `mise lock` records download URLs and checksums for.
 lockfile_platforms = ["linux-x64", "linux-arm64", "linux-x64-musl", "linux-arm64-musl", "macos-x64", "macos-arm64"]
-
-# `mise run host-vm`: the host playbook against a throwaway VM (tests/host-vm/run).
-# Needs KVM, QEMU with UEFI firmware (OVMF), make, and podman or docker; CI's host-vm workflow runs the same, and an upgrade from the base commit.
-[tasks.host-vm]
-description = "Run the host playbook against a throwaway VM, twice"
-run = "tests/host-vm/run fresh"
-
-# `mise run e2e`: an adopter's commands on a small project against the dev platform's services (tests/e2e/run services).
-# Needs the dev platform installed and your session in its group (docs/contributing/dev-platform-tests.md).
-[tasks.e2e]
-description = "Run the end-to-end test against the dev platform's services"
-run = "tests/e2e/run services"
-
-# `mise run install-vm`: the install playbook against throwaway VMs, on UEFI and BIOS, one drive and a mirror (tests/host-vm/install).
-# Needs what host-vm needs; CI's install-vm workflow runs the same.
-[tasks.install-vm]
-description = "Run the install playbook against throwaway VMs: UEFI and BIOS, one drive and a mirror"
-run = "tests/host-vm/install"

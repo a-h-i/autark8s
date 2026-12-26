@@ -1,6 +1,8 @@
 # A host service works in permissive and fails in enforcing
 
-A service on a host runs, but doesn't do its job while SELinux enforces, and does with `setenforce 0`. The audit log often shows nothing: the policy's `dontaudit` rules hide many denials. Seen with `selinux-policy-targeted` 42.1.27 on AlmaLinux 10.3.
+A service on a host runs, but doesn't do its job while SELinux enforces, and does with `setenforce 0`. The audit log often shows nothing: the policy's `dontaudit` rules hide many denials. Seen with `selinux-policy-targeted` 42.1.27 on AlmaLinux 10.3. See [host-selinux.md](../../design/security/host-selinux.md) for the policy packages and collector domains.
+
+`ausearch`, `semodule`, `setenforce`, and `semanage` need root.
 
 ## Healthy
 
@@ -8,6 +10,7 @@ A service on a host runs, but doesn't do its job while SELinux enforces, and doe
 getenforce
 ausearch -m AVC,USER_AVC -ts boot -i | grep denied
 systemctl --failed
+systemctl show -p MainPID --value prometheus-libvirt-exporter smartctl-exporter | xargs -r ps -o pid,label,comm -p
 curl -s http://127.0.0.1:9177/metrics | grep '^libvirt_up'
 ```
 
@@ -33,7 +36,7 @@ Show what `dontaudit` hides, reproduce, read the denials, then put the rules bac
 ```sh
 semodule -DB
 # restart or exercise the service
-ausearch -m AVC -ts recent -i | grep denied
+ausearch -m AVC -ts recent -i | grep denied  # recent covers the last 10 minutes
 semodule -B
 ```
 
@@ -44,7 +47,7 @@ semodule -B
 
 Make the one domain that is denied permissive, not the host. `setenforce 0`, or `SELINUX=permissive`, also turns off sVirt's separation between VMs and every other service's confinement.
 
-These commands change the host. The domain is the type in the denial's `scontext`, such as `virtproxyd_t`.
+These commands change the host. The domain is the type in the denial's `scontext`, such as `virtproxyd_t`. Making a shared daemon's domain permissive affects every client that talks to it, not only the failing service.
 
 ```sh
 semanage permissive -a <domain>
@@ -58,11 +61,11 @@ setenforce 1
 
 ## Causes seen
 
-- **The libvirt exporter can't reach libvirt:** `LibvirtExporterDown` fires, `libvirt_up` is `0`, and `journalctl -u prometheus-libvirt-exporter` says `failed to connect` `internal error: Cannot find start time for pid <pid>`. The unit stays active. The exporter connects to `/run/libvirt/libvirt-sock-ro`, which `virtproxyd` serves; virtproxyd reads the client's `/proc/<pid>/stat`, and the policy doesn't let `virtproxyd_t` search `/proc/<pid>` of an `unconfined_service_t` process. Hidden by `dontaudit`; with it off: `denied { search } ... scontext=system_u:system_r:virtproxyd_t:s0 tcontext=system_u:system_r:unconfined_service_t:s0 tclass=dir`. The immediate fix: `semanage permissive -a virtproxyd_t`.
+- **The libvirt exporter can't reach libvirt:** `LibvirtExporterDown` fires, `libvirt_up` is `0`, and `journalctl -u prometheus-libvirt-exporter` says `failed to connect` `internal error: Cannot find start time for pid <pid>`. The unit stays active. The exporter connects to `/run/libvirt/libvirt-sock-ro`, which `virtproxyd` serves; virtproxyd reads the client's `/proc/<pid>/stat`, and the policy doesn't let `virtproxyd_t` search `/proc/<pid>` of an `unconfined_service_t` process. This happens only when `prometheus-libvirt-exporter` runs as `unconfined_service_t` instead of `autark8s_libvirt_exporter_t` (missing or disabled policy, or a mislabeled binary). Hidden by `dontaudit`; with it off: `denied { search } ... scontext=system_u:system_r:virtproxyd_t:s0 tcontext=system_u:system_r:unconfined_service_t:s0 tclass=dir`. Check its domain (`ps -eZ | grep libvirt-exporter`) and restore the policy and label with `autark8s host configure <host>`. Use `semanage permissive -a virtproxyd_t` only as a temporary last-resort workaround.
 
 ## Likely causes
 
 None of these has been seen on a running host; move one up to "Causes seen" when it is.
 
 - **A confined service you add can't run smartctl:** smartctl is labelled `autark8s_smartctl_exec_t`, the smartctl exporter's own, not the distribution's `fsadm_exec_t` for disk tools. A confined domain that may run disk tools, but not every program, is denied `execute` on it: a monitoring agent's SMART plugin, an snmpd extension, a login mapped to a confined SELinux user. `ls -Z /usr/sbin/smartctl` shows the label; `semanage fcontext -l -C` lists the rule that sets it.
-- **A policy update confines one of libvirt's daemons:** AlmaLinux 10's policy ships some of libvirt's modular daemons as permissive domains, so what they are denied is logged and allowed. `semanage permissive -l` lists them under "Builtin Permissive Types"; with 42.1.27 they are `virtqemud_t`, `virtstoraged_t` and `virtsecretd_t`. Today `virtqemud_t` is denied reading `/proc/<pid>/stat` of `unconfined_service_t` clients, such as `libvirt-guests` and the exporter, with `permissive=1`. An update that drops a daemon from that list turns such a denial into a failure: VMs not started or stopped with the host, or the exporter down. `ausearch -m AVC -ts boot -i | grep 'permissive=1'` shows what would break.
+- **A policy update confines one of libvirt's daemons:** AlmaLinux 10's policy ships some of libvirt's modular daemons as permissive domains, so what they are denied is logged and allowed. `semanage permissive -l` lists them under "Builtin Permissive Types"; with 42.1.27 they are `virtqemud_t`, `virtstoraged_t` and `virtsecretd_t`. Today `virtqemud_t` is denied reading `/proc/<pid>/stat` of `unconfined_service_t` clients, such as `libvirt-guests`, with `permissive=1`. An update that drops a daemon from that list turns such a denial into a failure: VMs not started or stopped with the host, or the exporter down. `ausearch -m AVC -ts boot -i | grep 'permissive=1'` shows what would break.

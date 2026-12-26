@@ -1,0 +1,11 @@
+component: Breaking
+kind: cli
+body: |-
+  Declare locally with `autark8s vswitch add blue`. Add `--hetzner` to import instead of pulling. Use `autark8s hetzner vswitch sync blue` to preview creation, bound refresh and membership after topology edits. Replace manual membership commands with this flow. Applying sync removes unmanaged servers too. An empty cluster map disconnects everyone. Check readiness with `autark8s hetzner vswitch status blue`.
+
+  Preview immediate cancellation with `autark8s hetzner vswitch delete blue`. A confirmed cancellation also removes the unchanged declaration. Check Robot before retrying uncertain requests.
+custom:
+  Title: |-
+    The `autark8s-robot` script is retired.
+  Action: |-
+    migrate scripts to `autark8s hetzner`. Replace create and pull as described below. Review sync and delete previews before adding `--apply` in place of typed confirmation.

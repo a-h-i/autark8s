@@ -1,0 +1,270 @@
+#!/usr/bin/env -S scripts/traced bats
+#MISE description="The config ISO's write into its libvirt volume, over ssh and without it, in a container"
+#MISE sources=[
+#MISE   "scripts/traced",
+#MISE   "images/alma-test-host/Containerfile*",
+#MISE   "scripts/test-slice",
+#MISE   "tests/scripts/test_host.bash",
+#MISE   "tofu/modules/talos-vm/*.sh",
+#MISE ]
+#MISE outputs=[".cache/test-notes/manage-clusters-write-iso"]
+#MISE output="summary"
+#MISE cache={enabled=true, command_inputs=["scripts/test-capabilities"]}
+# shellcheck shell=bats
+# This Source Code Form is subject to the terms of the Mozilla Public
+# License, v. 2.0. If a copy of the MPL was not distributed with this
+# file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+# Tests for tofu/modules/talos-vm/write-iso.sh and host-write-iso.sh. The scripts run inside one AlmaLinux container, which is
+# the workstation and the host: a real ssh, sshd and libvirt, with a pool in a folder and no QEMU, so no VM is there.
+# The module's tofu test shows which SSH_* values each libvirt_uri gives.
+
+load ../../../tests/scripts/test_host
+
+setup_file() {
+  repo=$(cd "$BATS_TEST_DIRNAME/../../.." && pwd -P)
+  needs_podman
+  cd "$BATS_FILE_TMPDIR" || return
+  BATS_TEST_TMPDIR=$BATS_FILE_TMPDIR start_test_host
+  export host_id
+  tar -C "$repo/tofu/modules/talos-vm" -c build-iso.sh write-iso.sh host-write-iso.sh | inside root sh -c 'mkdir /module && tar -x --no-same-owner -C /module'
+  # The workstation's users, by what their ~/.ssh holds: root has a key and the host's key, the others lack one or both.
+  inside root bash -euo pipefail <<'SH'
+mkdir -m 755 /pool /keys
+virsh -q -c qemu:///system pool-create-as images dir --target /pool >/dev/null
+echo 'Port 22
+Port 2222' >/etc/ssh/sshd_config.d/10-ports.conf
+systemctl restart sshd
+ssh-keygen -q -t ed25519 -N '' -f /keys/id
+cat /keys/id.pub >>/root/.ssh/authorized_keys
+read -r type key _ </etc/ssh/ssh_host_ed25519_key.pub
+printf '%s\n' "localhost $type $key" "[localhost]:2222 $type $key" "[localhost]:2223 $type $key" >/keys/hosts
+read -r type key _ </keys/id.pub
+echo "localhost $type $key" >/keys/wrong-hosts
+for user in root keyless hostless bare configured; do
+  [[ $user == root ]] || useradd "$user"
+  home=$(getent passwd "$user" | cut -d: -f6)
+  mkdir -p -m 700 "$home/.ssh" "$home/elsewhere/.ssh"
+  cp /keys/id "$home/elsewhere/.ssh/id"
+  cp /keys/hosts "$home/elsewhere/.ssh/hosts"
+  [[ $user == keyless || $user == bare ]] || cp /keys/id "$home/.ssh/id_ed25519"
+  [[ $user == hostless || $user == bare ]] || cp /keys/hosts "$home/.ssh/known_hosts"
+  chown -R "$user:" "$home/.ssh" "$home/elsewhere"
+done
+grep -F '[localhost]:2222' /keys/hosts >/home/keyless/.ssh/known_hosts
+# A connection to port 2223 passes 200000 bytes on, less than an ISO, and breaks once a part of the ISO is in the host's file.
+cat >/keys/cut <<'CUT'
+ssh=$(grep -lx ssh /proc/[0-9]*/comm)
+tr '\0' '\n' <"${ssh%/comm}/environ" >/tmp/ssh-environment
+exec 3<>/dev/tcp/localhost/22
+cat <&3 &
+stdbuf -o0 head -c 200000 >&3
+until [ -s /dev/shm/config-iso.* ]; do sleep 0.1; done
+stat -c %s /dev/shm/config-iso.* >/tmp/arrived
+kill $!
+CUT
+systemd-run -q --unit=cut systemd-socket-activate --accept --inetd -l 127.0.0.1:2223 bash /keys/cut
+SH
+}
+
+teardown_file() {
+  stop_test_host
+}
+
+setup() {
+  export BATS_TEST_TIMEOUT=120
+  inside root sh -c 'rm -f /pool/* && virsh -q -c qemu:///system pool-refresh images >/dev/null &&
+    virsh -q -c qemu:///system vol-create-as images t-w-1-config.iso 512K --format raw >/dev/null'
+}
+
+# inside <user> [NAME=value...] <command>: runs the command in the container as the user, with standard input.
+inside() {
+  local user=$1 env=()
+  shift
+  while [[ $1 == [A-Z]*=* ]]; do
+    env+=(-e "$1")
+    shift
+  done
+  podman exec -i -u "$user" -w / "${env[@]}" "$host_id" "$@"
+}
+
+# write <user> <config> [NAME=value...]: write-iso.sh as the user, for the VM t-w-1, which is not there.
+write() {
+  run inside "$1" "TALOS_CONFIG=$2" "BUILD_DIR=/tmp/build-$1" VM=t-w-1 POOL=images VOLUME=t-w-1-config.iso MAX_BYTES=524288 \
+    SSH_HOST= SSH_USER= SSH_PORT= SSH_KEY_FILE= SSH_KNOWN_HOSTS= "${@:3}" /module/write-iso.sh </dev/null
+  [[ "$output" != *"$2"* ]] || {
+    echo "the config is in the output"; return 1
+  }
+  # The host's part outlives a connection that breaks.
+  inside root sh -c 'until [ -z "$(ls -A /dev/shm)" ]; do sleep 0.1; done'
+  [ -z "$(inside "$1" ls -A "/tmp/build-$1")" ]
+}
+
+volume_hash() {
+  inside root sha256sum /pool/t-w-1-config.iso
+}
+
+# holds <config>: the last write ended well, printed nothing but xorriso's banner, and the volume is an ISO that holds the config.
+holds() {
+  { [ "$status" -eq 0 ] && ! grep -qv -e '^xorriso ' -e '^$' <<<"$output"; } || {
+    echo "$output"; return 1
+  }
+  local config
+  config=$(inside root sh -c 'rm -f /tmp/config.yaml && xorriso -osirrox on -indev /pool/t-w-1-config.iso -extract /config.yaml /tmp/config.yaml 2>/dev/null && cat /tmp/config.yaml')
+  [ "$config" = "$1" ]
+}
+
+stop_libvirt() {
+  inside root systemctl stop virtqemud.socket virtqemud-ro.socket virtqemud-admin.socket virtqemud.service
+}
+
+# on_host <function> <arguments>: a function of host-write-iso.sh, as write-iso.sh would run it there.
+on_host() {
+  inside root bash --norc -euo pipefail -c '. /module/host-write-iso.sh; "$@"' on-host "$@"
+}
+
+# write_while_running <text>: write_iso with the text as the ISO, where libvirt says that the VM runs. The container has no QEMU to run one.
+write_while_running() {
+  local sha256
+  sha256=$(printf %s "$1" | sha256sum)
+  # shellcheck disable=SC2016 # expanded in the container
+  run inside root bash --norc -euo pipefail -c '. /module/host-write-iso.sh
+    vm_state() { [[ $1 != t-w-1 ]] || echo running; }
+    write_iso t-w-1 images t-w-1-config.iso "$@"' write-iso "${#1}" "${sha256%% *}" < <(printf %s "$1")
+}
+
+# failed_with <text>: the last write failed, for this reason.
+failed_with() {
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"$1"* ]] || {
+    echo "$output"; return 1
+  }
+}
+
+@test "without ssh, the empty volume of a VM that is not there is written, and written again" {
+  write root 'config: one'
+  holds 'config: one'
+  write root 'config: two'
+  holds 'config: two'
+}
+
+@test "a host alone is reached with what ssh has by itself" {
+  write root 'config: host' SSH_HOST=localhost
+  holds 'config: host'
+}
+
+@test "a user, a port and a key file are used" {
+  write keyless 'config: key' SSH_HOST=localhost SSH_USER=root SSH_PORT=2222 SSH_KEY_FILE=/home/keyless/elsewhere/.ssh/id
+  holds 'config: key'
+}
+
+@test "a known hosts file is used" {
+  write hostless 'config: hosts' SSH_HOST=localhost SSH_USER=root SSH_KNOWN_HOSTS=/keys/hosts
+  holds 'config: hosts'
+}
+
+@test "a leading ~/ in both files is \$HOME, also where the password file has another home" {
+  # shellcheck disable=SC2088 # as a libvirt_uri has it
+  write bare 'config: tilde' HOME=/home/bare/elsewhere SSH_HOST=localhost SSH_USER=root SSH_KEY_FILE='~/.ssh/id' SSH_KNOWN_HOSTS='~/.ssh/hosts'
+  holds 'config: tilde'
+}
+
+@test "the workstation's ssh_config changes nothing" {
+  local line
+  for line in 'StdinNull yes' 'HostName 127.0.0.9' 'ProxyCommand false'; do
+    inside configured sh -c 'cat >~/.ssh/config' <<<"$line"
+    write configured "config: $line" SSH_HOST=localhost SSH_USER=root
+    holds "config: $line" || {
+      echo "with $line"; return 1
+    }
+  done
+}
+
+@test "a write that fails is seen where the workstation's ssh_config sends ssh into the background" {
+  inside configured sh -c 'cat >~/.ssh/config' <<<'ForkAfterAuthentication yes'
+  write configured 'config: background' SSH_HOST=localhost SSH_USER=root VOLUME=not-there.iso
+  failed_with "t-w-1's config ISO was not written: its volume not-there.iso in the pool images on"
+}
+
+@test "a host with another key than the known one gets nothing" {
+  local before
+  before=$(volume_hash)
+  write root 'config: wrong key' SSH_HOST=localhost SSH_KNOWN_HOSTS=/keys/wrong-hosts
+  failed_with 'Host key verification failed.'
+  [ "$(volume_hash)" = "$before" ]
+}
+
+@test "a connection that breaks on the way leaves the old ISO whole" {
+  local before
+  write root 'config: old'
+  holds 'config: old'
+  before=$(volume_hash)
+  write root 'config: new' SSH_HOST=localhost SSH_PORT=2223
+  failed_with "ssh to localhost failed, so t-w-1's config ISO may not be written: run the sync again."
+  [ "$(inside root cat /tmp/arrived)" -lt 200000 ]
+  [ "$(volume_hash)" = "$before" ]
+  [ "$(inside root grep -c '^VM=' /tmp/ssh-environment)" -eq 1 ]
+  [ "$(inside root grep -c '^TALOS_CONFIG=' /tmp/ssh-environment)" -eq 0 ]
+}
+
+@test "an empty volume that a running VM was not started with is refused, and stays empty" {
+  local before
+  before=$(volume_hash)
+  write_while_running 'new ISO'
+  failed_with 't-w-1 must be restarted, and its config ISO was not written.'
+  failed_with "(The VM's state: running. The new volume's owner: root.)"
+  [ "$(volume_hash)" = "$before" ]
+}
+
+@test "a volume that holds an ISO is written while its VM runs" {
+  write root 'config: old'
+  holds 'config: old'
+  write_while_running 'new ISO'
+  [ "$status" -eq 0 ] || {
+    echo "$output"; return 1
+  }
+  [ "$(inside root head -c 7 /pool/t-w-1-config.iso)" = 'new ISO' ]
+}
+
+@test "a volume that is not there fails" {
+  inside root virsh -q -c qemu:///system vol-delete --pool images t-w-1-config.iso
+  write root 'config: no volume' SSH_HOST=localhost
+  failed_with "t-w-1's config ISO was not written: its volume t-w-1-config.iso in the pool images on"
+  [ -z "$(inside root ls -A /pool)" ]
+}
+
+@test "a libvirt that is stopped fails" {
+  local before
+  before=$(volume_hash)
+  stop_libvirt
+  write root 'config: stopped' SSH_HOST=localhost
+  inside root systemctl start virtqemud.socket
+  failed_with "t-w-1's config ISO was not written: its volume t-w-1-config.iso in the pool images on"
+  [ "$(volume_hash)" = "$before" ]
+}
+
+@test "a VM is absent only when libvirt can say so" {
+  local state
+  [ "$(on_host vm_state t-w-1)" = absent ]
+  stop_libvirt
+  state=$(on_host vm_state t-w-1)
+  inside root systemctl start virtqemud.socket
+  [ -z "$state" ]
+}
+
+@test "a volume's owner is a user's name, or nothing when there is none" {
+  [ "$(on_host volume_owner images t-w-1-config.iso)" = root ]
+  inside root chown qemu /pool/t-w-1-config.iso
+  [ "$(on_host volume_owner images t-w-1-config.iso)" = qemu ]
+  inside root chown 4242 /pool/t-w-1-config.iso
+  [ -z "$(on_host volume_owner images t-w-1-config.iso)" ]
+  [ -z "$(on_host volume_owner images not-there.iso)" ]
+}
+
+@test "a volume that holds other bytes than were sent fails" {
+  inside root systemd-run -q --unit=scribbler bash -c 'while :; do printf x | dd of=/pool/t-w-1-config.iso bs=1 seek=300000 conv=notrunc status=none; done'
+  write root 'config: scribbled' SSH_HOST=localhost
+  inside root systemctl stop scribbler
+  failed_with 'The volume t-w-1-config.iso on'
+  failed_with "holds other bytes than t-w-1's config ISO"
+}

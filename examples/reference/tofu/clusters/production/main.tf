@@ -13,12 +13,12 @@ variable "talos_client" {
 }
 
 variable "build_dir" {
-  description = "Folder on tmpfs for config ISOs ($XDG_RUNTIME_DIR/autark8s/production/build)."
+  description = "Folder in memory for config ISOs: build/ in the cluster's runtime folder."
   type        = string
 }
 
 module "cluster" {
-  source       = "oci://ghcr.io/a-h-i/autark8s/tofu//cluster?digest=sha256:2dc7ba2221e47e58d64294cc5ebdde50069e7bc3b07a8cdb7afabc860bd942dd"
+  source       = "oci://ghcr.io/a-h-i/autark8s/tofu//cluster?digest=sha256:f6f76472de792de399530de1a7a96ffab1ee5fd9166539859d4f3072a3f2c9e5"
   project_dir  = "${path.module}/../../.."
   cluster      = local.cluster
   talos_client = var.talos_client
@@ -26,7 +26,7 @@ module "cluster" {
 }
 
 module "host" {
-  source   = "oci://ghcr.io/a-h-i/autark8s/tofu//cluster-host?digest=sha256:2dc7ba2221e47e58d64294cc5ebdde50069e7bc3b07a8cdb7afabc860bd942dd"
+  source   = "oci://ghcr.io/a-h-i/autark8s/tofu//cluster-host?digest=sha256:f6f76472de792de399530de1a7a96ffab1ee5fd9166539859d4f3072a3f2c9e5"
   for_each = module.cluster.hosts
   providers = {
     libvirt = libvirt.host[each.key]

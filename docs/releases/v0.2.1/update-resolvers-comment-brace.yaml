@@ -1,0 +1,7 @@
+component: Fixed
+kind: cli
+body: |-
+  Before, when a cluster file's `dns: { ... }` ran over several lines and a comment on its first line held a `}`, `autark8s update` to v0.2.0 wrote a file that was not valid YAML. It now leaves the file as it is and asks you to move the resolvers by hand, as it does for every such mapping over several lines.
+custom:
+  Title: |-
+    `autark8s update` no longer breaks a cluster file with a `}` in a comment of its `dns`.

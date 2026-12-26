@@ -9,9 +9,8 @@ package update
 import (
 	"bytes"
 	"fmt"
-	"os"
 	"os/exec"
-	"path/filepath"
+	"slices"
 	"strings"
 )
 
@@ -27,8 +26,8 @@ func git(root string, args ...string) (string, error) {
 }
 
 // gitFiles runs git with -z and returns the paths it prints, unquoted.
-func gitFiles(root string, args ...string) ([]string, error) {
-	out, err := git(root, append(args, "-z")...)
+func gitFiles(root, command string, args ...string) ([]string, error) {
+	out, err := git(root, append([]string{command, "-z"}, args...)...)
 	if err != nil {
 		return nil, err
 	}
@@ -50,6 +49,23 @@ func trackedChanges(root string) ([]string, error) {
 	return strings.Split(out, "\n"), nil
 }
 
+// writtenFolders and writtenFiles are where an update's steps write, but for mise's lock files and the pins file, which have checks of their own.
+var (
+	writtenFolders = []string{"ansible/", "dashboards/", "kubernetes/", "tofu/", "topology/"}
+	writtenFiles   = []string{miseFile, projectFile, "AGENTS.md", ".gitignore", ".gitleaks.toml", ".sops.yaml"}
+)
+
+// inReach says whether an update may write the path; a folder's path ends in a slash.
+func inReach(path string) bool {
+	return slices.Contains(writtenFiles, path) || slices.ContainsFunc(writtenFolders, func(f string) bool { return strings.HasPrefix(path, f) })
+}
+
+// untrackedInReach lists the files where an update writes that git neither tracks nor ignores, a folder of only such files as one.
+func untrackedInReach(root string) ([]string, error) {
+	files, err := gitFiles(root, "ls-files", "--others", "--exclude-standard", "--directory", "--no-empty-directory")
+	return slices.DeleteFunc(files, func(f string) bool { return !inReach(f) }), err
+}
+
 // freeBranch returns deps/autark8s, or deps/autark8s-1, -2, … when the name is taken.
 func freeBranch(root string) (string, error) {
 	for n := 0; ; n++ {
@@ -63,31 +79,36 @@ func freeBranch(root string) (string, error) {
 	}
 }
 
-// stageable returns the files that are tracked, gone or not, and those that are there and not ignored.
-func stageable(root string, files []string) []string {
-	var add []string
-	for _, f := range files {
-		if _, err := git(root, "ls-files", "--error-unmatch", f); err == nil {
-			add = append(add, f)
-		} else if _, err := os.Stat(filepath.Join(root, f)); err != nil {
-			continue
-		} else if _, err := git(root, "check-ignore", "-q", f); err != nil {
-			add = append(add, f)
-		}
+// projectFiles restricts Git's listing to exact file names, including paths that look like patterns.
+func projectFiles(root string, files []string, tracked bool) ([]string, error) {
+	if len(files) == 0 {
+		return nil, nil
 	}
-	return add
+	args := []string{"--others", "--exclude-standard"}
+	if tracked {
+		args = append(args, "--cached")
+	}
+	args = append(args, "--")
+	out, err := gitFiles(root, "ls-files", append(args, files...)...)
+	if err != nil {
+		return nil, err
+	}
+	return slices.DeleteFunc(out, func(path string) bool { return !slices.Contains(files, path) }), nil
 }
 
 // commit stages the files, removals too, but none that is ignored, and commits them.
 func commit(root, message string, files []string) error {
-	add := stageable(root, files)
+	add, err := projectFiles(root, files, true)
+	if err != nil {
+		return err
+	}
 	if len(add) == 0 {
 		return fmt.Errorf("nothing to commit for %q", message)
 	}
 	if _, err := git(root, append([]string{"add", "--ignore-errors", "--"}, add...)...); err != nil {
 		return err
 	}
-	_, err := git(root, "commit", "--quiet", "-m", message)
+	_, err = git(root, "commit", "--quiet", "-m", message)
 	return err
 }
 
@@ -96,7 +117,11 @@ func commitAll(root, message string, files []string) error {
 	if _, err := git(root, "add", "--update"); err != nil {
 		return err
 	}
-	if add := stageable(root, files); len(add) > 0 {
+	add, err := projectFiles(root, files, true)
+	if err != nil {
+		return err
+	}
+	if len(add) > 0 {
 		if _, err := git(root, append([]string{"add", "--ignore-errors", "--"}, add...)...); err != nil {
 			return err
 		}
@@ -104,7 +129,7 @@ func commitAll(root, message string, files []string) error {
 	if _, err := git(root, "diff", "--cached", "--quiet"); err == nil {
 		return fmt.Errorf("nothing to commit for %q", message)
 	}
-	_, err := git(root, "commit", "--quiet", "-m", message)
+	_, err = git(root, "commit", "--quiet", "-m", message)
 	return err
 }
 

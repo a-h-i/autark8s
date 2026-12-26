@@ -1,6 +1,6 @@
 # Use the dev platform for a test or a proof
 
-How an agent or a person who changes autark8s (the CLI, the tools, a project's flow) runs commands against the dev platform's services, and posts the result. The dev platform is installed on the test rig and on the workstation; using it needs no root. [live-proofs.md](live-proofs.md) says when a change needs a run, and which run proves what. Changing `dev-platform/` itself, which needs root, is [Run its tests](../../dev-platform/README.md#run-its-tests) and [sharing the test rig](live-proofs.md#4-sharing-the-test-rig).
+For anyone who changes autark8s (the CLI, the tools, a project's flow): how to run commands against the dev platform's services, and post the result. The dev platform is installed on the test rig and on the workstation; using it needs no root. [live-proofs.md](live-proofs.md) says when a change needs a run, and which run proves what. Changing `dev-platform/` itself, which needs root, is [Run its tests](../../dev-platform/README.md#run-its-tests) and [sharing the test rig](live-proofs.md#4-sharing-the-test-rig).
 
 ## 1. Your own namespace
 
@@ -21,8 +21,9 @@ autark8s-dev namespace rm <name>
 
 - The runner uses Python 3 for deadlines. Each timed step has 40 minutes. On timeout the runner stops the whole process group and performs the usual cleanup.
 - A failing step prints `FAIL <step>: <why>` and exits 1. `--break <step>` makes one fail on purpose, to show that the judgement can.
-- The namespace and the copy of [fixture-projects/small](../../fixture-projects/small/) are removed on every exit; `--keep` leaves both. The script names the namespaces of earlier runs that have no live process.
-- It starts no VM, needs no root and prints no credential.
+- The namespace and the copy of [fixture-projects/small](../../fixture-projects/small/) are removed on every exit; `--keep` leaves both. The script names the namespaces of earlier runs that have no live process, and the run folder of each, which may hold an etcd snapshot with every Secret of the cluster.
+- It starts no VM, needs no root and prints no credential, so it runs on a workstation with the published package as on the rig. It refuses a machine that is not ready, and repairs nothing.
+- No root is committed: the script writes the file the copy's `trust.roots` names from `autark8s-dev ca show` at run time. The root is the user's, shared by every namespace of theirs.
 
 ### The `host` stage
 
@@ -30,7 +31,7 @@ autark8s-dev namespace rm <name>
 
 - **Use it for** a change to the host collection, the install, the CLI's `host` commands or `trust.roots` on a host. It takes about 25 minutes, the installs about 13 of them; for the services alone, run `services`. A role's tasks alone are shown by `mise run host-vm`, the install playbook's by `mise run install-vm`.
 - **It judges** four things, each with a `--break` that fails it: `install` (the host answers as AlmaLinux with the SSH key the install recorded, and its volume groups exist, on LUKS where the host file says so), `configure` (a second run changes nothing; the break stops a service), `trust` (the host reaches the namespace's S3 service over HTTPS, the certificate checked against the root `trust.roots` gave it; the break names another root, and the run must fail with curl's untrusted-certificate exit) and `vms` (the libvirt provider reaches both hosts by each host file's `libvirt_uri` in a `tofu plan` of the cluster, and the volume groups exist; the break stops libvirt's daemons).
-- **It needs** the repo's tools (`mise install`), `ssh-keyscan` and `openssl`, 26 GiB of available memory and 32 GiB of free disk. The servers take 8 and 16 GiB, with 2 GiB left for the workstation. The dev platform offers only 4, 8, 16 and 32 GiB. The second host needs room for an 8 GiB worker plus the host reserve, so it takes 16 GiB. It refuses, saying what to do, without them, with a dev platform too old to make the server, and in a session without the group. It downloads Debian's cloud image once into `~/.cache/autark8s-e2e/`.
+- **It needs** the repo's tools (`mise install`), `ssh-keyscan` and `openssl`, 26 GiB of available memory and 32 GiB of free disk. The servers take 8 and 16 GiB, with 2 GiB left for the workstation. The dev platform offers only 4, 8, 16 and 32 GiB. The second host needs room for an 8 GiB worker and the `move` stage's 5 GiB control plane plus the host reserve, so it takes 16 GiB and a 96 GiB drive (a sparse file: it takes disk only as the guest writes). It refuses, saying what to do, without them, with a dev platform too old to make the server, and in a session without the group. It downloads Debian's cloud image once into `~/.cache/autark8s-e2e/`.
 - The dev platform's `vswitch create` and `vswitch attach` stand in for the provider's private network. Both hosts join VLAN 4000. The cluster plan connects to both libvirt providers, so the host stage installs both servers even when it stops at the plan.
 - **Its namespace sits in a documentation range,** a /28 of one of the three, the range the fixture's host address is in and a cluster's namespace needs ([dev-platform/README.md](../../dev-platform/README.md)); a run beside a kept one takes another.
 - **It stands in for** what a real host and an adopter's machine differ in, in the copy and never in the fixture: the server's own hardware replaces the host file's stand-in drive and CPUs, the project's admin key is the run's throwaway key, the host's resolver is the namespace's, and the adopter's `HOME` is a folder of the run's, so the install's `known_hosts` line stays out of your `~/.ssh`. Two faults of the platform are stood in for in `vms`: the libvirt provider reads `known_hosts` from the password-file home, so the copy's `libvirt_uri` names the run's file and key (`?knownhosts=`, `&keyfile=`); and the install records only the host's ED25519 key while the provider negotiates others, so the run adds the host's other keys.
@@ -69,6 +70,204 @@ Each judgement has a break. For example, `tests/e2e/run cluster --break commit` 
 
 Use `tests/e2e/run cluster --keep` to work on the cluster. Run the printed `eval` command to use its kubeconfig, then `kubectl get nodes` or `flux get kustomizations -A`. Follow the printed cleanup command when finished. Without `--keep`, even an interrupted run removes the namespace with both servers, their VMs and the vSwitch, the project copy and the run's private runtime files.
 
+### The `cluster-3-cp` stage
+
+`tests/e2e/run cluster-3-cp` runs `cluster` on a copy with three control planes on three hosts ([three.sh](../../tests/e2e/three.sh)). Use it with `--keep` to get a cluster with three control planes to work on, by the printed commands as for `cluster`. For `talosctl`, set `export TALOSCONFIG="$(<folder>/adopter autark8s cluster talosconfig small)"`, with `<folder>` as in the printed `eval` command. It needs what `cluster` needs, with 34 GiB of available memory (the run refuses below that) and 48 GiB of free disk in place of `cluster`'s. Allow about 30 minutes, the host stage about 20 of them.
+
+It judges what `cluster` judges, with three control planes and the worker Ready, and one thing more:
+
+| `--break` | What passes                                                                                         | What the break changes          |
+| --------- | --------------------------------------------------------------------------------------------------- | ------------------------------- |
+| `etcd`    | etcd has a voting member on each control plane, and the three answer, naming one leader, no errors. | Pauses the third control plane. |
+
+### The `move` stage
+
+`tests/e2e/run move` runs `cluster`, then moves the small cluster's control plane from the first host to the second, which runs the worker, by the commands of [the runbook](../runbooks/move-a-control-plane.md). It needs what `cluster` needs. Allow about 50 minutes: the cluster stage takes about 29, the move about 21, of which 10 are the host changes of step 2, 8 the host changes and the wait for the API name's TTL of step 4, and 1.5 the reset.
+
+The stage runs each runbook command as the adopter and prints it first, so a step's log shows the commands in the order the page gives them. In the copy only, the new control plane has 5120 MiB, so that it fits beside the worker on the 16 GiB server. It has no terminal to answer a prompt: where the runbook answers one yes, it runs the command and then again with `--apply`.
+
+Each judgement has a break, a step that fails with a message that names it.
+
+| `--break` | What passes                                                                                                                              | What the break changes                        |
+| --------- | ---------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------- |
+| `etcd`    | After the reset, etcd has one member, the new control plane.                                                                             | Skips the reset.                              |
+| `nodes`   | The nodes are the new control plane and the worker, both Ready.                                                                          | Pauses the worker VM.                         |
+| `flux`    | Every Flux layer is Ready.                                                                                                               | Suspends the apps layer.                      |
+| `api`     | The API answers through its name after the old control plane left the topology, and at each host's address after the join and the reset. | Stops HAProxy on the new host.                |
+| `disk`    | Before it asks, sync lists the old control plane's system disk and names that control plane as one whose etcd member the disk holds.     | Leaves the old control plane in the topology. |
+| `gone`    | The old host has no VM, volume or logical volume of the old control plane.                                                               | Leaves a volume named after it.               |
+| `settled` | A `cluster sync` after the move prints `small matches its topology: nothing changed`.                                                    | Changes the worker's vCPUs in the topology.   |
+| `replace` | No plan replaces `talos_cluster`, a tainted one included.                                                                                | Taints `talos_cluster` in the state.          |
+
+It also judges, without a break of its own: the join (two voting members at one raft index, the new node's control plane pods Ready, both addresses in each node's static hosts, the proxy on the new host with the old host as a backup) and the DNS records (only the new host's address).
+
+With the old control plane reset and still in the topology, it reads sync's dry run and prints a `finding:` line saying whether the plan starts the VM again. It applies nothing.
+
+The etcd snapshot stays in the run's runtime folder and goes with it, unless `--keep`.
+
+### The `move3` stage
+
+`tests/e2e/run move3` moves one control plane of a cluster with three, by the commands of [the same runbook](../runbooks/move-a-control-plane.md): the new control plane joins on a fourth host and the old one leaves, so etcd keeps three voting members throughout. It needs what `cluster` needs, with 42 GiB of available memory (the run refuses below that) and 48 GiB of free disk in place of `cluster`'s 26 and 32. Allow about 56 minutes: the four installs in parallel and their setup take about 20, the cluster about 8 more, the move about 28, of which 12 are the host changes of step 2 and 12 those of step 4 with the wait for the API name's TTL.
+
+The run works on a copy of [fixture-projects/small](../../fixture-projects/small/) that [three.sh](../../tests/e2e/three.sh) turns into three control planes, so the fixture's secrets are the only secrets and no second cluster name exists. The fixture itself keeps one control plane, and `scripts/check-fixture` does not see the three. Four servers are made:
+
+| Host           | Server         | Runs                                                           |
+| -------------- | -------------- | -------------------------------------------------------------- |
+| `small-host`   | 8 GiB, 64 GiB  | `small-cp-1`, 6144 MiB: the control plane that leaves          |
+| `small-host-2` | 16 GiB, 96 GiB | `small-cp-2`, 5120 MiB, and the worker                         |
+| `small-host-3` | 8 GiB, 64 GiB  | `small-cp-3`, 6144 MiB                                         |
+| `small-host-4` | 8 GiB, 64 GiB  | nothing until the move: `small-cp-4`, 6144 MiB, its first node |
+
+`small-host-4` is installed and set up with the others, and joins the cluster in the join step's commit: its entry in `hosts` and the new control plane go in together, and the plan makes the host's network and Talos ISO. A background sampler asks each control plane for its etcd status every few seconds from before the join to the end, and the `quorum` judgement reads what it saw: it sees a member that stops answering for about 30 seconds or more: a sample below three is taken again once, 2 seconds later, and only the second counts.
+
+Each judgement has a break, a step that fails with a message that names it.
+
+| `--break` | What passes                                                                                                    | What the break changes                        |
+| --------- | -------------------------------------------------------------------------------------------------------------- | --------------------------------------------- |
+| `newhost` | The fourth host, which ran no node of the cluster, runs the new control plane after the change that adds both. | Stops the new control plane's VM.             |
+| `quorum`  | Every sample found three voting members answering.                                                             | Suspends a control plane for 45 seconds.      |
+| `etcd`    | etcd has three voting members, the three remaining control planes, and each answers.                           | Suspends a control plane.                     |
+| `nodes`   | The nodes are the three control planes and the worker, all Ready.                                              | Pauses the worker VM.                         |
+| `pods`    | Every pod is ready, and stays so for a minute with no container restarting.                                    | Starts a pod that cannot pull its image.      |
+| `flux`    | Every Flux layer is Ready.                                                                                     | Suspends the apps layer.                      |
+| `api`     | The API answers through its name and at each remaining host's address after the old control plane left.        | Stops HAProxy on the new host.                |
+| `disk`    | Before it asks, sync lists the old control plane's system disk and names that control plane.                   | Leaves the old control plane in the topology. |
+| `gone`    | The old host has no VM or volume of the old control plane.                                                     | Leaves a volume named after it.               |
+| `settled` | A `cluster sync` after the move prints `small matches its topology: nothing changed`.                          | Changes the worker's vCPUs in the topology.   |
+| `replace` | No plan replaces `talos_cluster`, a tainted one included (the `move` stage has the same break).                | Taints `talos_cluster` in the state.          |
+
+It also judges, without a break of its own: the join (four voting members at one raft index, the new node's control plane pods Ready, every control plane's address in each node's static hosts, each host's proxy with its own control plane and the other hosts as backups) and the DNS records (the three remaining hosts' addresses).
+
+With the old control plane reset and still in the topology, it prints the same `finding:` line as `move`. The first apply of the join fails with `connection refused` when the new VM boots slowly; the stage then waits a minute, applies again and prints a `finding:` at the end of the run.
+
+### The `lost3` stage
+
+`tests/e2e/run lost3` replaces a lost control plane of a cluster with three, by the commands of [the replace runbook](../runbooks/replace-a-control-plane-while-etcd-has-quorum.md). Before the loss it runs the page's quorum check on two control planes, one of them etcd's leader. It then destroys the VM and volumes of `small-cp-1`, the first control plane by name, checks that the page's checks pass, that the plan of one sync is the five changes the page answers yes to, applies it once, and checks that etcd has three voting members, `small-cp-1` under a new ID, and that an object made before the loss is there, all within 5 minutes of the apply's end. A failed apply fails the run: the page has no retry. `--break quorum` pauses the other of the two control planes asked, and the third stays up, so the check stops on the silence alone. The judgements of what the commands print are tested on output recorded from runs, in [the runner's tests](../../mise-tasks/tests/develop-platform/e2e-run). The stage loses the first control plane by name only, never on purpose etcd's leader, and never a disk that failed. It needs what `cluster` needs, with 34 GiB of available memory and 48 GiB of free disk in place of `cluster`'s 26 and 32, and takes about 50 minutes. The run works on the same copy of [fixture-projects/small](../../fixture-projects/small/) as `move3`, on three hosts. A stage has no terminal to answer a prompt: where the runbook answers one yes, the stage runs the command and then again with `--apply`.
+
+| `--break` | What passes                                                                                                                                       | What the break changes                                      |
+| --------- | ------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------- |
+| `quorum`  | With every control plane up, the page's quorum check goes on for etcd's leader and one other.                                                     | Pauses the other one; the third stays up.                   |
+| `loss`    | After the loss the two that are left pass the quorum check, the host lists nothing of the lost one, it does not answer and its node is not Ready. | Leaves the VM in place.                                     |
+| `plan`    | The sync's plan is the five changes the page answers yes to.                                                                                      | Taints a surviving control plane's domain in the state.     |
+| `nodes`   | The nodes are the three control planes and the worker, all Ready.                                                                                 | Pauses the worker VM.                                       |
+| `pods`    | Every pod is ready, and stays so for a minute with no container restarting.                                                                       | Starts a pod that cannot pull its image.                    |
+| `flux`    | Every Flux layer is Ready.                                                                                                                        | Suspends the apps layer.                                    |
+| `settled` | A sync after the replacement changes nothing.                                                                                                     | Changes the worker's vCPUs in the topology.                 |
+| `cilium`  | The worker's Cilium has a backend for the API's Service address at each control plane, and at no other.                                           | Expects a backend at an address that is no control plane's. |
+
+### The `quorum` stage
+
+`tests/e2e/run quorum` shuts off two of three control planes, `small-cp-1` cleanly and then `small-cp-3` by force, and starts them again by the commands of [the page on a stopped VM](../troubleshooting/control-plane-vm-stopped.md). In between it takes the snapshot of the one that is left, as [the entry page](../troubleshooting/control-plane-failed.md#several-are-lost) says. Then it shuts both off again, wipes and recovers the one that is left, and checks that step 1 of the page stops the reader each time. It needs what `lost3` needs. Allow about 35 minutes: the cluster stage takes about 27, the rest about 4.
+
+| `--break`  | What passes                                                                                                                                                   | What the break changes         |
+| ---------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------ |
+| `loss`     | With one stopped, etcd names a leader and lists it. With two, the one that is left says `no leader`.                                                          | Leaves the second one running. |
+| `snapshot` | The one that is left gives a snapshot without a leader, into a folder that has none, with a hash, a revision and a key count. Its raft index does not change. | Takes no snapshot.             |
+| `start`    | The same three members, by name and ID, answer and name one leader without an error, an object made just before the loss is there, and every node is Ready.   | Starts one of the two.         |
+| `begun`    | With the one that is left wiped, step 1 says not to start the others.                                                                                         | Skips the wipe.                |
+| `alone`    | With it recovered and leading alone, step 1 says not to start the others, and both are still off.                                                             | Skips the recovery.            |
+
+It also judges, without a break of its own, that the recovery pages' commands name both stopped VMs, and that their logs give the reason the page names. The snapshot's command is run with two stopped VMs, a case the entry page sends to the page on a stopped VM. It doesn't show what an operator answers in step 1, an old VM coming back after a recovery, a host that doesn't answer, or an out-of-memory kill.
+
+### The `restore` stage
+
+`tests/e2e/run restore` runs `cluster`, [takes an etcd snapshot](../procedures/take-an-etcd-snapshot.md), wipes the small cluster's only control plane's etcd data, and restores it by the commands of [the runbook](../runbooks/restore-etcd-after-quorum-is-lost.md). It needs what `cluster` needs. Allow about 36 minutes: the cluster stage takes about 30, the restore about 5, of which 1 is the wipe, 1 the recovery with the Cilium restart and 2.5 the wait for the pods.
+
+The stage runs each runbook command as the adopter and prints it first, so a step's log shows the commands in the order the page gives them. Before the snapshot it makes a ConfigMap and a Secret from a value it knows; after it, a second ConfigMap, the marker.
+
+Each judgement has a break, a step that fails with a message that names it.
+
+| `--break`    | What passes                                                                                                                                                                                                     | What the break changes                      |
+| ------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------- |
+| `down`       | After the wipe, etcd has no data and waits, and the API does not answer.                                                                                                                                        | Skips the wipe.                             |
+| `bootstrap`  | With etcd down, sync's dry run neither creates nor replaces `talos_cluster`; the run prints what the plan does.                                                                                                 | Taints `talos_cluster` in the state.        |
+| `recover`    | After the recovery etcd is `Running`, the credentials are made again, the API answers, and etcd has one member.                                                                                                 | Skips the recovery.                         |
+| `kubelet`    | The Cilium rollout finishes within 10 minutes, and a new pod, pinned to the worker, starts within 2 minutes.                                                                                                    | Skips the worker's kubelet restart.         |
+| `nodes`      | Both nodes are Ready.                                                                                                                                                                                           | Pauses the worker VM.                       |
+| `pods`       | Within 10 minutes of the Cilium restart every Deployment, StatefulSet and DaemonSet is at its wanted count and every pod that did not end Failed is Running or Completed, and none restarts in the next minute. | Skips the Cilium restart.                   |
+| `flux`       | Flux reconciles `apps` again and every layer is Ready.                                                                                                                                                          | Suspends the apps layer.                    |
+| `object`     | The ConfigMap made before the snapshot is back.                                                                                                                                                                 | Makes it after the snapshot.                |
+| `marker`     | The ConfigMap made after the snapshot is gone.                                                                                                                                                                  | Makes it before the snapshot.               |
+| `secret`     | The Secret made before the snapshot, from a value the run knows, decrypts to that value. No other Secret is read.                                                                                               | Makes it after the snapshot.                |
+| `mint`       | A failed `cluster talosconfig` before the wipe stops the stage at once.                                                                                                                                         | Makes the command fail.                     |
+| `nosnapshot` | A missing snapshot stops the stage before the reset.                                                                                                                                                            | Deletes the snapshot.                       |
+| `sync`       | A `cluster sync` after the restore prints `small matches its topology: nothing changed`.                                                                                                                        | Changes the worker's vCPUs in the topology. |
+
+The snapshot holds the cluster's Secrets. It stays in the run's runtime folder, which goes with the run unless `--keep`.
+
+### The `lost` stage
+
+`tests/e2e/run lost` runs `cluster`, takes an etcd snapshot, destroys the VM and the volumes of the small cluster's only control plane on its host, and brings the control plane back on the same host from the project and the snapshot, by the commands of [the runbook](../runbooks/recover-every-control-plane-with-a-snapshot.md) and [the procedure](../procedures/start-etcd-from-a-snapshot.md). It needs what `cluster` needs. Allow about 35 minutes: the cluster stage takes about 28, the recovery about 7.
+
+The stage runs each runbook command as the adopter and prints it first. It differs from a reader in these ways: it mints the talosconfig before the loss as well as after; it waits on the API itself, where the page says to repeat the command; it runs `cluster sync` without a terminal and then with `--apply`, where the page answers the prompt `yes`; it judges that every workload is at its wanted count, where the page ends on the reader inspecting the cluster, and lists the `Failed` pods in its log, which the page does not; it reconciles Flux before it lists the Kustomizations; it checks the plan's three created objects, not its totals; and the other-host path is not run. The control plane comes back on its own host: the second server holds the worker, and a control plane of the first one's size does not fit beside it. Before the snapshot it makes a volume claim on the worker and writes a file in it once from outside the pod, with a ConfigMap and a Secret from a value it knows; after it, a second ConfigMap, the marker, and 1,500 ConfigMaps made and deleted, so the API's revision moves about 4,500 past the snapshot's; the stage prints the API's revision before and after, and does not observe the kubelet's. The claim's volume is a directory of the worker's disk: the dev platform has no storage class. With the sync's dry run it prints a `finding:` line and the lines of the plan that matter.
+
+| `--break`    | What passes                                                                                                                                                                                                     | What the break changes                      |
+| ------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------- |
+| `down`       | Step 1 of the page, run on every host, names the control plane while it runs, once it is shut off and when only its disk is left, and nothing of it when it is gone. Then the API does not answer.              | Skips the destruction.                      |
+| `bootstrap`  | Sync's dry run makes the VM and its system volume again and neither creates nor replaces `talos_cluster`; after its apply etcd has no data and waits.                                                           | Taints `talos_cluster` in the state.        |
+| `recover`    | After the recovery etcd is `Running`, the credentials are made again, the API answers, and etcd has one member.                                                                                                 | Skips the recovery.                         |
+| `kubelet`    | The Cilium rollout finishes within 10 minutes, a new pod on each node.                                                                                                                                          | Skips the worker's kubelet restart.         |
+| `scheduling` | The page's check starts a new pod, pinned to the worker, within 2 minutes of the recovery.                                                                                                                      | Cordons the worker.                         |
+| `nodes`      | Both nodes are Ready.                                                                                                                                                                                           | Pauses the worker VM.                       |
+| `pods`       | Within 10 minutes of the Cilium restart every Deployment, StatefulSet and DaemonSet is at its wanted count and every pod that did not end Failed is Running or Completed, and none restarts in the next minute. | Skips the Cilium restart.                   |
+| `flux`       | Flux reconciles `apps` again and every layer is Ready.                                                                                                                                                          | Suspends the apps layer.                    |
+| `object`     | The ConfigMap made before the snapshot is back.                                                                                                                                                                 | Makes it after the snapshot.                |
+| `marker`     | The ConfigMap made after the snapshot is gone.                                                                                                                                                                  | Makes it before the snapshot.               |
+| `secret`     | The Secret made before the snapshot decrypts to its value. No other Secret is read.                                                                                                                             | Makes it after the snapshot.                |
+| `claim`      | The volume claim is bound and its file is there.                                                                                                                                                                | Removes the file.                           |
+| `mint`       | A failed `cluster talosconfig` before the recovery stops the stage at once, with the snapshot and every later command untouched.                                                                                | Makes the command fail.                     |
+| `nosnapshot` | A missing snapshot stops the stage before sync.                                                                                                                                                                 | Deletes the snapshot.                       |
+| `sync`       | A `cluster sync` after the recovery prints `small matches its topology: nothing changed`.                                                                                                                       | Changes the worker's vCPUs in the topology. |
+
+The snapshot holds the cluster's Secrets. It stays in the run's runtime folder, which goes with the run unless `--keep`.
+
+### The `rebuild` stage
+
+`tests/e2e/run rebuild` runs `cluster`, destroys the VM and the volumes of the small cluster's only control plane on its host, and makes the cluster usable again from the project alone, with no snapshot, by the commands of [the runbook](../runbooks/recover-every-control-plane-without-a-snapshot.md). It needs what `cluster` needs. Allow about 40 minutes: the cluster stage takes about 28, the rebuild about 11, of which 1.5 are the new control plane's start and etcd, 2 the worker (the stage waits two minutes to see that it does not join by itself), 1 `cluster bootstrap` and 3 the wait for Flux. It differs from a reader in these ways: it runs `cluster sync` without a terminal and then with `--apply`, and `cluster bootstrap` with `--apply` directly, where the page answers each prompt `yes` (the page's list of bootstrap's steps comes from `cli/internal/bootstrap/install.go`, not from a run; its list of the sync plan from a real run's log); it waits on the API itself, where the page says to repeat the command; it deletes the kubeconfig of before the loss first; it prints the nodes after a two-minute wait, a finding that it does not judge; it does not check that no snapshot exists, nor run step 1 against a host that does not answer, nor list the deployments, StatefulSets and DaemonSets, where the page ends on the reader inspecting the cluster; and it judges the Kustomizations and the pods in their own steps.
+
+The stage runs each runbook command as the adopter and prints it first. Before the loss it makes a volume claim on the worker with a file (a directory of the worker's disk: the dev platform has no storage class), a Secret from a value it knows and a certificate that cert-manager issues. In the copy only, it makes the `registry-root` Secret again after `cluster bootstrap`, as the cluster stage does: the pushed digest stands in for the release signature check.
+
+| `--break`   | What passes                                                                                                                                                                                        | What the break changes                      |
+| ----------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------- |
+| `down`      | Step 1 of the page, run on every host, names the control plane while it runs, once it is shut off and when only its disk is left, and nothing of it when it is gone. Then the API does not answer. | Skips the destruction.                      |
+| `bootstrap` | Sync's dry run makes the VM again and neither creates nor replaces `talos_cluster`; after its apply etcd has no data and waits.                                                                    | Taints `talos_cluster` in the state.        |
+| `etcd`      | After `talosctl bootstrap` the API answers, and etcd has one member.                                                                                                                               | Skips `talosctl bootstrap`.                 |
+| `worker`    | Within 5 minutes of the kubelet's restart both nodes are registered.                                                                                                                               | Skips the kubelet's restart.                |
+| `nodes`     | Both nodes are Ready.                                                                                                                                                                              | Pauses the worker VM.                       |
+| `flux`      | Every layer is Ready from the project.                                                                                                                                                             | Suspends the apps layer.                    |
+| `pods`      | Every pod is Running or Completed within 10 minutes, and none restarts in the next minute.                                                                                                         | Makes a pod that cannot start.              |
+| `lost`      | The volume claim and its volume, the Secret, the certificate and its Secret are gone from the cluster.                                                                                             | Makes the Secret again.                     |
+| `data`      | The claim's file is still on the worker's disk.                                                                                                                                                    | Reads another path.                         |
+| `sync`      | A `cluster sync` after the rebuild prints `small matches its topology: nothing changed`.                                                                                                           | Changes the worker's vCPUs in the topology. |
+
+### The `volumes` stage
+
+`tests/e2e/run volumes` runs `cluster` with a data disk on the worker, so the small cluster runs TopoLVM, then makes a volume and removes it. Use it for a change to TopoLVM's manifests, to how a data disk becomes a volume group, or to the storage classes `cluster sync` writes. It needs what `cluster` needs. Allow about 25 minutes: what it adds to the cluster stage takes under a minute.
+
+| `--break` | What passes                                                                                                | What the break changes                      |
+| --------- | ---------------------------------------------------------------------------------------------------------- | ------------------------------------------- |
+| `ready`   | lvmd is ready on the worker, and the node publishes the data disk's free space.                            | Takes lvmd off the worker.                  |
+| `create`  | A claim of the class `any-disk` is bound, its pod keeps a file on it, and the node has one logical volume. | Cordons the worker.                         |
+| `remove`  | The volume and its logical volume go with the claim.                                                       | Sets the volume's reclaim policy to Retain. |
+| `archive` | No new LVM archive or backup file is in the worker's `/tmp`.                                               | Sets `LVM_SYSTEM_DIR=/tmp` on lvmd.         |
+| `log`     | lvmd logged the volume it made and the one it removed, and no error.                                       | Asks for a volume larger than the disk.     |
+
+The data disk is a slice of a volume group, `data`, on a second drive of the worker's host. Another stage gets both with two lines, in the copy and never in the fixture:
+
+- **The drive:** `E2E_DATA_DRIVES=(["small-host-2"]=ssd)` beside the stage's breaks in [run](../../tests/e2e/run). The host's server then has a second drive of that type, 32 GiB, and its host file the volume group `data` on it, encrypted.
+- **The disk:** `e2e_data_disk <node> <disk> <GiB>` after the host stage and before the cluster stage. TopoLVM keeps 10 GiB of it free.
+
+### The `worker` stage
+
+`tests/e2e/run worker` removes one of two workers from the small cluster, by the commands of [the procedure](../procedures/remove-a-worker.md). Each worker has a data disk, and the one that leaves is alone on a third host. `tests/e2e/run worker-shared` is the same run with that worker on the control plane's host, and judges that the control plane ran through and the host kept what is its. `worker` then takes the emptied host out of the cluster by the commands of [its procedure](../procedures/take-a-host-out-of-a-cluster.md), after trying it once too early, switches the host off and removes its files, as [retiring a host](../runbooks/retire-a-host.md) does: the checks must pass and a sync change nothing. Use it for a change to any of these pages, to what a sync destroys with a worker, to what `host configure` removes when a cluster leaves a host, or to how TopoLVM handles a node that goes. It needs what `lost3` needs. Allow about 40 minutes: the cluster stage takes about 23, the removal 4 to 8 and, in `worker`, the host's leaving about 7.
+
+Neither has a `--break`. The judgements of the page's lists, of the sync's plan, of the node's finalizer and of the host's leaving are tested on output recorded from a run, in [the runner's tests](../../mise-tasks/tests/develop-platform/e2e-run), and those of the nodes, Flux, the host and the settled sync are the `move` stage's, which have their breaks.
+
+- **The cordon freezes the lists:** an app made after it prefers the leaving worker, as the app before it did, and its claim must choose the other one.
+- **The lists stop the run:** the leaving worker holds two volumes, one of which outlives its claim. After the drain the stage deletes what the page says until the lists are empty, each claim while its pod still waits as `Pending`.
+- **The two data disks differ in name and drive type,** so a storage class leaves with the worker, and the lvmd of the worker that stays is replaced. That worker's volume must stay mounted, with its file.
+- **It doesn't show** the cluster's last data disk leaving, exclusive CPUs, a drain that a disruption budget blocks, a host that stays in another cluster, or a vSwitch at a provider.
+
 ## 3. A session older than its group
 
 A session that started before the user joined the group `autark8s-dev` cannot reach the network daemon, even when `id` names the group, and the script refuses. Start a new login session, and run it again.
@@ -81,3 +280,11 @@ Under `Proven live:` in the pull request: the command, where it ran, and its out
 
 - **The CLI and the tools** are the tree's own: the script builds the CLI. **The dev platform** is the one installed, which may be the published package: a change to its code is proven by [its live tests](../../dev-platform/tests/) on a source build.
 - **A sign that the machine failed, not the change:** `No route to host` once, from a service that had just started. The steps wait for a service to answer, with a limit.
+
+## 6. Why it is not in CI
+
+The end-to-end script is run by hand; no workflow runs it.
+
+- **A hosted runner is too slow and too uneven.** On `ubuntu-latest` (4 vCPUs, 15 GiB) the dev platform's package installs in under half a minute and the services start in seconds, but a Talos control plane in a server is Ready after 161 to 1805 seconds, depending on the runner's CPU. A host install takes 355 to 626 seconds in the existing `install-vm` jobs, so a host and a one-node cluster, with `host configure` (about 210 seconds) and the waits, are estimated at 16 to 48 minutes, with no margin on a slow runner. Only 13 GiB are free, so a 16 GiB server does not fit; a server of 4 or 8 GiB does.
+- **The test rig and a workstation already run it,** and the result goes under `Proven live:` in the pull request.
+- **Not done, for now:** a hosted-runner job for the `services` stage alone, the test rig as a self-hosted runner, and the `forgejo` fixture for the script (four hosts and three clusters, which no runner holds).

@@ -34,7 +34,7 @@ func writeHostFile(t *testing.T, content string) string {
 
 func TestReplaceHardwareReplacesOnlyTheHardwareBlock(t *testing.T) {
 	path := writeHostFile(t, keptHostFile)
-	hw, _, err := parseHardware(dedicatedServer)
+	hw, _, err := parseHardware(dedicatedServer, "198.51.100.10")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -43,6 +43,8 @@ func TestReplaceHardwareReplacesOnlyTheHardwareBlock(t *testing.T) {
 		t.Fatal(err)
 	}
 	want := []string{
+		"+     prefix: 26",
+		"+     gateway: 198.51.100.1",
 		"+     - id: ata-EXAMPLE_HDD_2TB_S0000001",
 		"+       capacity_gib: 1863",
 		"+       type: hdd",
@@ -71,7 +73,7 @@ func TestReplaceHardwareReplacesOnlyTheHardwareBlock(t *testing.T) {
 }
 
 func TestReplaceHardwareWritesNothingWhenTheBlockMatches(t *testing.T) {
-	hw, _, err := parseHardware(dedicatedServer)
+	hw, _, err := parseHardware(dedicatedServer, "198.51.100.10")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -95,7 +97,7 @@ func TestReplaceHardwareWritesNothingWhenTheBlockMatches(t *testing.T) {
 func TestReplaceHardwareRefusesAFileWithoutAHardwareBlock(t *testing.T) {
 	content := strings.Replace(keptHostFile, "hardware:", "machine:", 1)
 	path := writeHostFile(t, content)
-	hw, _, _ := parseHardware(dedicatedServer)
+	hw, _, _ := parseHardware(dedicatedServer, "198.51.100.10")
 	if _, err := replaceHardware(path, hw); err == nil {
 		t.Error("accepted a file without a hardware block")
 	}
@@ -154,7 +156,7 @@ func TestReplaceHardwareReplacesTheWholeBlockPastAColumnZeroComment(t *testing.T
 	content := strings.Replace(keptHostFile, "    # The drive the system is on.\n",
 		"# - id: ata-EXAMPLE_HDD_1TB_S0000009\n#   capacity_gib: 931\n", 1)
 	path := writeHostFile(t, content)
-	hw, _, err := parseHardware(dedicatedServer)
+	hw, _, err := parseHardware(dedicatedServer, "198.51.100.10")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -185,7 +187,7 @@ func TestReplaceHardwareKeepsTheFilesMode(t *testing.T) {
 	if err := os.Chmod(path, 0o600); err != nil {
 		t.Fatal(err)
 	}
-	hw, _, _ := parseHardware(dedicatedServer)
+	hw, _, _ := parseHardware(dedicatedServer, "198.51.100.10")
 	if _, err := replaceHardware(path, hw); err != nil {
 		t.Fatal(err)
 	}
@@ -201,7 +203,7 @@ func TestReplaceHardwareKeepsTheFilesMode(t *testing.T) {
 func TestReplaceHardwareRefusesAFileWithTwoHardwareBlocks(t *testing.T) {
 	content := keptHostFile + "hardware:\n  memory_mib: 1\n"
 	path := writeHostFile(t, content)
-	hw, _, _ := parseHardware(dedicatedServer)
+	hw, _, _ := parseHardware(dedicatedServer, "198.51.100.10")
 	_, err := replaceHardware(path, hw)
 	if err == nil || !strings.Contains(err.Error(), "hardware") {
 		t.Errorf("err = %v, want a refusal naming the hardware block", err)
@@ -247,7 +249,7 @@ func TestCheckCPUsComparesTheServersCPUsWithThePools(t *testing.T) {
 func TestReplaceHardwareKeepsTheKeysAfterTheBlock(t *testing.T) {
 	content := strings.Replace(keptHostFile, "\nstorage:", "\n# How the drives are used.\nstorage:", 1) + "notes: kept\n"
 	path := writeHostFile(t, content)
-	hw, _, _ := parseHardware(dedicatedServer)
+	hw, _, _ := parseHardware(dedicatedServer, "198.51.100.10")
 	if _, err := replaceHardware(path, hw); err != nil {
 		t.Fatal(err)
 	}
@@ -280,7 +282,7 @@ func TestSameOutsideHardwareRefusesAKeyTheBlockSwallowed(t *testing.T) {
 func TestReplaceHardwareAcceptsAnEmptyDrivesList(t *testing.T) {
 	content := "name: host-1\nhardware:\n  memory_mib: 1\n  uplink:\n    mac: \"00:00:5e:00:53:54\"\n  drives: []\nstorage:\n  system: { on: a }\n"
 	path := writeHostFile(t, content)
-	hw, _, _ := parseHardware(dedicatedServer)
+	hw, _, _ := parseHardware(dedicatedServer, "198.51.100.10")
 	if _, err := replaceHardware(path, hw); err != nil {
 		t.Fatal(err)
 	}
@@ -296,7 +298,7 @@ func TestReplaceHardwareAcceptsAnEmptyDrivesList(t *testing.T) {
 func TestReplaceHardwareReplacesTheCommentsTheBlockEndsWith(t *testing.T) {
 	content := strings.Replace(keptHostFile, "\nstorage:", "\n  # Add the other drives here.\nstorage:", 1)
 	path := writeHostFile(t, content)
-	hw, _, _ := parseHardware(dedicatedServer)
+	hw, _, _ := parseHardware(dedicatedServer, "198.51.100.10")
 	if _, err := replaceHardware(path, hw); err != nil {
 		t.Fatal(err)
 	}
@@ -312,7 +314,7 @@ func TestReplaceHardwareReplacesTheCommentsTheBlockEndsWith(t *testing.T) {
 func TestReplaceHardwareKeepsACommentThatIsNotIndented(t *testing.T) {
 	content := strings.Replace(keptHostFile, "\nstorage:", "\n# How the drives are used.\nstorage:", 1)
 	path := writeHostFile(t, content)
-	hw, _, _ := parseHardware(dedicatedServer)
+	hw, _, _ := parseHardware(dedicatedServer, "198.51.100.10")
 	if _, err := replaceHardware(path, hw); err != nil {
 		t.Fatal(err)
 	}

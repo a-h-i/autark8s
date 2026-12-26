@@ -35,7 +35,7 @@ func NewWith(version string, verify func(root string) release.Verifier) *cobra.C
 			"The project's shared files, such as `autark8s.yaml`, `.sops.yaml` and a cluster's `kustomization.yaml` files, it edits in place.\n\n" +
 			"A command works on the nearest folder, from the working folder upwards, that holds `autark8s.yaml`. " +
 			"`--project` starts the search in another folder.\n\n" +
-			"`autark8s init` pins this command and the autark8s tools in the project's `mise.toml`, " +
+			"`autark8s init` pins this command in the project's `mise.toml` and the tools it runs in `.mise/autark8s.toml`, " +
 			"so `mise install` gives everyone on the project the same versions.",
 		Example:       "  autark8s init infra\n  autark8s --project infra host add epyc-7502 --address 198.51.100.13 --region fsn1.hetzner --cpus 64 --memory-mib 262144",
 		Version:       version,

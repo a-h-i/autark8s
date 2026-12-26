@@ -7,6 +7,7 @@ package access
 
 import (
 	"context"
+	stdx509 "crypto/x509"
 	"encoding/base64"
 	"encoding/json"
 	"errors"
@@ -14,12 +15,14 @@ import (
 	"io"
 	"os"
 	"path/filepath"
-	"strconv"
+	"slices"
 	"strings"
 	"time"
 
+	"github.com/siderolabs/crypto/x509"
 	"gopkg.in/yaml.v3"
 
+	"github.com/a-h-i/autark8s/cli/internal/atomicfile"
 	"github.com/a-h-i/autark8s/cli/internal/runtimedir"
 	"github.com/a-h-i/autark8s/cli/internal/secrets"
 	"github.com/a-h-i/autark8s/cli/internal/tool"
@@ -29,51 +32,73 @@ import (
 // AdminRole is the Talos role that may do everything.
 const AdminRole = "os:admin"
 
+// talosRoles are the roles Talos knows; it ignores any other in a certificate.
+var talosRoles = []string{
+	AdminRole, "os:operator", "os:reader", "os:etcd:backup", "os:image:verifier", "os:meta:writer",
+	"os:content-library:reader", "os:content-library:writer", "os:impersonator",
+}
+
+// clockSkew is how far a node's clock may be behind this machine's.
+const clockSkew = time.Minute
+
 // Certificate is a Talos client certificate, in PEM, with its key and the CA that signed it.
 type Certificate struct {
 	CA, Cert, Key []byte
 }
 
-// Mint signs a client certificate with the cluster's OS CA. The CA's key is on disk only in a private folder, for the run.
+// roles reads a comma-separated list of Talos roles.
+func roles(list string) ([]string, error) {
+	var found []string
+	for role := range strings.SplitSeq(list, ",") {
+		role = strings.TrimSpace(role)
+		if !slices.Contains(talosRoles, role) {
+			return nil, fmt.Errorf("unknown Talos role %q: give one or more of %s, separated by commas", role, strings.Join(talosRoles, ", "))
+		}
+		found = append(found, role)
+	}
+	return found, nil
+}
+
+// Mint signs a client certificate with the cluster's OS CA, in memory. role is one Talos role, or several separated by commas.
 func Mint(ctx context.Context, env tool.Env, cluster, role string, hours int) (Certificate, error) {
+	granted, err := roles(role)
+	if err != nil {
+		return Certificate{}, err
+	}
 	bundle := filepath.ToSlash(filepath.Join(topology.TalosDir("", cluster), "secrets.sops.yaml"))
 	if _, err := os.Stat(filepath.Join(env.Root(), bundle)); errors.Is(err, os.ErrNotExist) {
 		return Certificate{}, fmt.Errorf("no Talos secrets for %s: %s", cluster, bundle)
 	}
-	work, remove, err := runtimedir.Private(ctx, env, cluster)
+	var pair x509.PEMEncodedCertificateAndKey
+	for _, half := range []struct {
+		name string
+		pem  *[]byte
+	}{{"crt", &pair.Crt}, {"key", &pair.Key}} {
+		encoded, err := secrets.Value(ctx, env, bundle, "certs", "os", half.name)
+		if err != nil {
+			return Certificate{}, err
+		}
+		if *half.pem, err = base64.StdEncoding.DecodeString(strings.TrimSpace(string(encoded))); err != nil {
+			return Certificate{}, fmt.Errorf("certs.os.%s in %s is not base64", half.name, bundle)
+		}
+	}
+	ca, err := x509.NewCertificateAuthorityFromCertificateAndKey(&pair)
 	if err != nil {
-		return Certificate{}, err
+		return Certificate{}, fmt.Errorf("read the Talos CA in %s: %w", bundle, err)
 	}
-	defer remove()
-	for _, half := range []string{"crt", "key"} {
-		encoded, err := secrets.Value(ctx, env, bundle, "certs", "os", half)
-		if err != nil {
-			return Certificate{}, err
-		}
-		pem, err := base64.StdEncoding.DecodeString(strings.TrimSpace(string(encoded)))
-		if err != nil {
-			return Certificate{}, fmt.Errorf("certs.os.%s in %s is not base64", half, bundle)
-		}
-		if err := os.WriteFile(filepath.Join(work, "os."+half), pem, 0o600); err != nil {
-			return Certificate{}, err
-		}
+	now := time.Now()
+	client, err := x509.NewKeyPair(ca,
+		x509.Organization(granted...),
+		x509.NotBefore(now.Add(-clockSkew)),
+		x509.NotAfter(now.Add(time.Duration(hours)*time.Hour)),
+		x509.KeyUsage(stdx509.KeyUsageDigitalSignature),
+		x509.ExtKeyUsage([]stdx509.ExtKeyUsage{stdx509.ExtKeyUsageClientAuth}),
+	)
+	if err != nil {
+		return Certificate{}, fmt.Errorf("make the Talos client certificate: %w", err)
 	}
-	for _, args := range [][]string{
-		{"gen", "key", "--name", "client"},
-		{"gen", "csr", "--key", "client.key", "--ip", "127.0.0.1", "--roles", role},
-		{"gen", "crt", "--ca", "os", "--csr", "client.csr", "--name", "client", "--hours", strconv.Itoa(hours)},
-	} {
-		if _, err := env.In(work).Output(ctx, nil, "talosctl", args...); err != nil {
-			return Certificate{}, fmt.Errorf("make the Talos client certificate: %w", err)
-		}
-	}
-	var c Certificate
-	for name, half := range map[string]*[]byte{"os.crt": &c.CA, "client.crt": &c.Cert, "client.key": &c.Key} {
-		if *half, err = os.ReadFile(filepath.Join(work, name)); err != nil {
-			return Certificate{}, err
-		}
-	}
-	return c, nil
+	signed := x509.NewCertificateAndKeyFromKeyPair(client)
+	return Certificate{CA: pair.Crt, Cert: signed.Crt, Key: signed.Key}, nil
 }
 
 // JSON is the certificate as the OpenTofu modules take it.
@@ -109,7 +134,7 @@ func (c Certificate) Talosconfig(root, cluster, dir string) (string, error) {
 		return "", err
 	}
 	path := filepath.Join(dir, "talosconfig")
-	return path, replace(path, out)
+	return path, atomicfile.Write(path, out, 0o600)
 }
 
 // Wait is how often to ask an API that doesn't answer, and where to say that it doesn't.
@@ -180,22 +205,5 @@ func Kubeconfig(ctx context.Context, env tool.Env, cluster, dir string, wait Wai
 		return "", err
 	}
 	path := filepath.Join(dir, "kubeconfig")
-	return path, replace(path, content)
-}
-
-// replace writes content to path for its owner alone, in one step.
-func replace(path string, content []byte) error {
-	tmp, err := os.CreateTemp(filepath.Dir(path), ".new.")
-	if err != nil {
-		return err
-	}
-	defer os.Remove(tmp.Name())
-	if _, err := tmp.Write(content); err != nil {
-		tmp.Close()
-		return err
-	}
-	if err := tmp.Close(); err != nil {
-		return err
-	}
-	return os.Rename(tmp.Name(), path)
+	return path, atomicfile.Write(path, content, 0o600)
 }

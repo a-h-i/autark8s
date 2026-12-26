@@ -1,10 +1,27 @@
 name: check
 # Once per change: on its pull request, and on main or a release/** branch after the
-# merge. Other branches' pushes are checked by the pre-push hook.
+# merge. Other branches' pushes are checked by the pre-push hook. A test that passed before
+# on the same inputs is replayed from mise's task cache. The tests of package publishing run in
+# publish-deb-test.yaml and publish-rpm-test.yaml instead. The job summary holds each unit test area's
+# line coverage and minimum, and the LCOV files are stored as an artifact: `coverage` on a pull request,
+# for ci.yaml's comment, and `coverage-base` otherwise, to compare later pull requests with. The adopter's
+# update journey runs here too, replayed the same way.
+# Each night on main and when started by hand (gh workflow run check.yaml --ref <branch>), it runs
+# every test, check, lint and the update journey with no stored result, and checks each cached task's list of files,
+# with strace. When the release workflow calls it with `uncached`, it runs the tests and the journey
+# alone, with no stored result.
 on:
   push:
     branches: [main, "release/**"]
   workflow_call:
+    inputs:
+      uncached:
+        description: Run the tests alone, with no stored result
+        type: boolean
+        default: false
+  schedule:
+    - cron: "23 2 * * *"
+  workflow_dispatch:
 permissions:
   contents: read
 # A newer run cancels an older one of the same event and ref; a tag's runs are never cancelled.
@@ -15,25 +32,103 @@ jobs:
   check:
     runs-on: ubuntu-latest
     env:
+      UNCACHED: ${{ inputs.uncached || github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' }}
+      # Outside the checkout: the gitleaks check reads every file in it.
       MISE_TASK_CACHE_DIR: /tmp/mise-tasks
+      # Each saved entry holds the whole folder, in a repository whose caches share 10 GB: mise drops the least
+      # recently used results and builds past this size.
+      MISE_TASK_CACHE_MAX_SIZE: 256MiB
+      # Inside the task cache's folder, so that its entry keeps the downloaded schemas for later runs.
+      KUBECONFORM_CACHE: /tmp/mise-tasks/kubeconform
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          # Tags, each at depth 1: a unit test of the CLI asks whether a release is tagged.
+          fetch-tags: true
       # Installs the tools in mise.toml from mise.lock. --locked fails the job
       # when a tool has no lock entry.
       - uses: jdx/mise-action@409a78585f16b1cb5a75497118d8054c35839b01 # v5.6.2
         with:
-          version: 2026.12.11
+          version: 2026.12.18
           cache: false
           install_args: --locked
-      # mise's task cache, from which `setup`, which the checks and the tests
-      # depend on, restores the Ansible collections.
-      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      # For the traced run at night, and for the tests of scripts/traced itself.
+      - name: strace
+        run: command -v strace || { sudo apt-get update && sudo apt-get install -y --no-install-recommends strace; }
+      # gpg-agent forbids others its memory: without this, strace shows an address in place of each path it opens.
+      - name: strace may read a process that protects its memory
+        if: env.UNCACHED == 'true' && !inputs.uncached
+        run: sudo setcap cap_sys_ptrace+ep "$(readlink -f "$(command -v strace)")"
+      # Under strace newuidmap has no privilege; once podman has a user namespace, it is not called again.
+      - name: podman makes its user namespace before strace watches it
+        if: env.UNCACHED == 'true' && !inputs.uncached
+        run: podman unshare true
+      - name: Every test file is a task
+        run: scripts/check-test-modes
+      - name: Every task file is run by something
+        run: scripts/check-task-tags
+      - uses: ./.github/actions/cache-dependencies
+        if: env.UNCACHED != 'true'
+      - name: Static checks and tests
+        if: env.UNCACHED != 'true'
+        env:
+          # publish-deb-test.yaml and publish-rpm-test.yaml run these, on a change to what they test.
+          MISE_TASK_SKIP: tests:release-platform:publish-deb,tests:release-platform:publish-rpm,tests:release-platform:verify-rpm-repo
+        # One run of mise, so that its jobs hold one limit over the checks and every test task.
+        run: |
+          set -o pipefail
+          mise run --continue-on-error check ::: 'tests:**' ::: 'unit:*' 2>&1 | tee "$RUNNER_TEMP/run.log"
+      - name: Tests, with no stored result
+        if: env.UNCACHED == 'true'
+        env:
+          MISE_TASK_CACHE: "off"
+          # Each task is traced at night, and by a start by hand: a release only runs the tests.
+          TRACED: ${{ !inputs.uncached && '1' || '' }}
+        run: mise run test
+      - name: Static checks, with no stored result
+        if: ${{ !cancelled() && env.UNCACHED == 'true' && !inputs.uncached }}
+        env:
+          MISE_TASK_CACHE: "off"
+          TRACED: "1"
+        run: mise run --continue-on-error check
+      # A step of its own: no other task gets the token, which its downloads need for GitHub's rate limit.
+      - name: The adopter's update journey
+        if: ${{ !cancelled() }}
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          MISE_TASK_CACHE: ${{ env.UNCACHED == 'true' && 'off' || 'read-write' }}
+          TRACED: ${{ env.UNCACHED == 'true' && !inputs.uncached && '1' || '' }}
+        run: |
+          set -o pipefail
+          scripts/update-journey 2>&1 | tee -a "$RUNNER_TEMP/run.log"
+      - name: Coverage in the job summary
+        if: ${{ !cancelled() }}
+        run: |
+          {
+            echo "## Line coverage of the unit tests"
+            echo
+            scripts/check-coverage --summary
+          } >>"$GITHUB_STEP_SUMMARY"
+      - name: Store the coverage files
+        if: ${{ !cancelled() && !inputs.uncached }}
+        # A store that GitHub refuses costs a comparison, not the check.
+        continue-on-error: true
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          path: /tmp/mise-tasks
-          key: mise-tasks-${{ hashFiles('mise.toml', 'mise.lock', 'ansible/requirements.yml', 'scripts/diagrams/package-lock.json') }}
-      # The static checks and the script tests, in parallel. The Go tests run in
-      # the go-unit workflow, the Python unit tests in the python-unit workflow.
-      - name: Static checks and script tests
-        run: "mise run check ::: test"
+          name: ${{ github.event_name == 'pull_request' && 'coverage' || 'coverage-base' }}
+          path: |
+            .cache/coverage/*.lcov
+            .cache/coverage/*.below
+          include-hidden-files: true
+          overwrite: true
+          retention-days: 90
+      - name: Skipped tests
+        if: always()
+        run: scripts/list-skips
+      # mise only warns, among the run's other lines, and the task then runs again on every change.
+      - name: Every pass is stored
+        if: always() && env.UNCACHED != 'true'
+        run: scripts/check-stored "$RUNNER_TEMP/run.log"
+      - uses: ./.github/actions/save-dependencies
+        if: always() && env.UNCACHED != 'true'

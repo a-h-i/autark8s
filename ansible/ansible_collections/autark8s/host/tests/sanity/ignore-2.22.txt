@@ -1,0 +1,4 @@
+plugins/modules/install_jump.py validate-modules:missing-gplv3-license # the repository is under MPL-2.0
+plugins/modules/install_prepare.py validate-modules:missing-gplv3-license # the repository is under MPL-2.0
+plugins/modules/wipe_follow.py validate-modules:missing-gplv3-license # the repository is under MPL-2.0
+roles/nftables/templates/autark8s.nft.j2 shebang # the line makes the file the host installs a script for nft

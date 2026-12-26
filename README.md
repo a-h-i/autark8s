@@ -16,15 +16,16 @@ The name joins _autarkeia_, Greek for self-sufficiency, with k8s; say it aw-TAR-
 
 Managed Kubernetes trades away your margins, data residency, and exit path. Building bare-metal Kubernetes yourself trades away months of platform engineering—and every upgrade after it. autark8s gives you the third option: an opinionated, tested platform you run on rented or owned bare-metal servers, with no cloud control plane and no management cluster sitting above your workloads.
 
-![Four layers and their components. Host: AlmaLinux, libvirt and KVM, LVM and LUKS, nftables, Alloy, applied by Ansible. Node: Talos Linux and Kubernetes, applied by OpenTofu. Cluster services: Cilium, Envoy Gateway, cert-manager, external-dns, TopoLVM, CloudNativePG, Alloy, OpenBao, external-secrets, applied by Flux, with the supporting services listed beneath. Apps: your workloads, the LGTM stack, Forgejo, CI runners, Zot registry, BuildKit, Radar, Valkey, applied by Flux.](design/assets/architecture-layers.svg)
+![Four layers and their components. Host: AlmaLinux, libvirt and KVM, LVM and LUKS, nftables, Alloy, applied by Ansible. Node: Talos Linux and Kubernetes, applied by OpenTofu. Cluster services: Cilium, Envoy Gateway, cert-manager, external-dns, ADI bridge, TopoLVM, CloudNativePG, Alloy, OpenBao, external-secrets, applied by Flux. Apps: your workloads, the LGTM stack, Forgejo, CI runners, Zot registry, BuildKit, Radar, Valkey, applied by Flux.](design/assets/architecture-layers.svg)
 
 ## Evaluate without hardware
 
-You don't need bare-metal servers to inspect how a project works:
+You don't need bare-metal servers to inspect or try autark8s:
 
 - **Walk day-2 changes** on [autark8s.org](https://autark8s.org/) (generated directly from the `autark8s` CLI).
 - **Browse a complete project** in [examples/reference/](examples/reference/README.md): hosts, clusters, vSwitches, Talos patches, and Flux layers.
-- **Try the CLI locally:** run `autark8s init` in an empty folder to inspect the project layout, schemas, and `autark8s check` offline. A guided single-workstation local cluster trial is tracked on [the roadmap](https://autark8s.org/vision/).
+- **Try the CLI locally:** run `autark8s init` in an empty folder to inspect the starter project layout and run `autark8s check` without a cluster or age key (after `mise trust && mise install` fetches the pinned tools).
+- **Try a cluster on your own Linux machine:** follow [Trying autark8s on your own machine](https://autark8s.org/docs/latest/runbooks/try-on-your-own-machine/) to run the quickstart on a single `x86_64` workstation (Fedora, AlmaLinux 10, Debian 13, or Ubuntu 26.04; more than 32 GiB of RAM, 20 GiB of it free, and 30 GiB of free disk) with the [dev platform](https://autark8s.org/docs/latest/architecture/dev-platform/), which provides a local VM server, Git repository, S3 bucket, DNS, and a private CA.
 
 ## Principles
 
@@ -35,7 +36,6 @@ You don't need bare-metal servers to inspect how a project works:
 - **You state the facts; the rest follows.** Your hosts, clusters, and settings are files you write, checked by a strict schema. What follows from them is derived, and what changes a live system shows its dry run first ([the project model](https://autark8s.org/docs/latest/architecture/the-project-model/)).
 - **The way out stays open.** A project is plain files for standard tools: Ansible, OpenTofu, Talos, Flux, and Kubernetes manifests. Nothing in it needs a service of ours to keep running.
 - **Tested, and updated when you choose.** Tested statically, on VMs in CI, and on real servers. Each release documents its changes, and you decide when to take it.
-- **Not everything is flexible.** The core is tested deeply, so it is not made swappable: every swappable component would multiply what has to be tested.
 
 ## What autark8s decides, and what stays yours
 
@@ -70,11 +70,14 @@ Read the versioned adopter documentation at **[autark8s.org/docs](https://autark
 - **[Runbooks](https://autark8s.org/docs/latest/runbooks/):** one per day-2 goal, such as adding a host, cluster, or app.
 - **[Procedures](https://autark8s.org/docs/latest/procedures/):** steps several runbooks share, such as installing a host or upgrading Talos.
 - **[Troubleshooting](https://autark8s.org/docs/latest/troubleshooting/):** what healthy looks like, how to check it, and the causes seen.
+- **[Concepts](https://autark8s.org/docs/latest/concepts/):** terms the other pages use, explained briefly.
+- **[CLI](https://autark8s.org/docs/latest/cli/autark8s/):** command reference for `autark8s` and its Hetzner auction watcher.
+- **[Playbooks](https://autark8s.org/docs/latest/playbooks/install/):** reference pages for each host playbook.
 - **[Architecture](https://autark8s.org/docs/latest/architecture/):** how each part works, and why.
 
 ## Contributing
 
-- **[CONTRIBUTING.md](CONTRIBUTING.md):** how to work on autark8s, and where its guides are. Coding agents start at [AGENTS.md](AGENTS.md).
+- **[CONTRIBUTING.md](CONTRIBUTING.md):** how to work on autark8s, and where its guides are.
 - **[Code of Conduct](CODE_OF_CONDUCT.md):** what everyone who takes part agrees to, and how to report a problem.
 - **[SECURITY.md](SECURITY.md):** how to report a vulnerability.
 

@@ -1,27 +1,18 @@
 name: macos
-# The checks of the platform and the fixture and the script tests on macOS, with its own tools and Homebrew's bash.
+# The checks of the platform, the repository and the fixture and the script tests on macOS, with its own tools and
+# Homebrew's bash. It runs on every pull request: a task is replayed while nothing it reads has changed.
 # Advisory: a red run blocks neither a merge nor a release, whose gate prints a warning.
-# Started by hand with `tests`, it runs that file of tests/scripts/ alone:
-#   gh workflow run macos.yaml --ref <branch> -f tests=lib.bats
+# Started by hand with `tests`, it runs that test file alone:
+#   gh workflow run macos.yaml --ref <branch> -f tests=mise-tasks/tests/develop-platform/lib
+#   gh workflow run macos.yaml --ref <branch> -f tests=mise-tasks/tests/manage-clusters/helm-values-refs
 on:
   push:
     branches: [main, "release/**"]
-    paths: &paths
-      - cli/**
-      - fixture-projects/small/**
-      - scripts/**
-      - autark8s-tools/**
-      - tests/**
-      - mise.toml
-      - mise.lock
-      - .mise/**
-      - .github/workflows/macos.yaml
   pull_request:
-    paths: *paths
   workflow_dispatch:
     inputs:
       tests:
-        description: A file of tests/scripts/ to run alone, such as lib.bats; empty runs everything
+        description: One test file to run alone, a path under mise-tasks/tests/; empty runs everything
         type: string
         default: ""
 permissions:
@@ -35,7 +26,11 @@ jobs:
     runs-on: macos-latest
     timeout-minutes: 60
     env:
+      # Outside the checkout: the gitleaks check reads every file in it.
       MISE_TASK_CACHE_DIR: /tmp/mise-tasks
+      MISE_TASK_CACHE_MAX_SIZE: 256MiB
+      # Inside the task cache's folder, so that its entry keeps the downloaded schemas for later runs.
+      KUBECONFORM_CACHE: /tmp/mise-tasks/kubeconform
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -45,7 +40,7 @@ jobs:
         run: brew install --quiet bash
       - uses: jdx/mise-action@409a78585f16b1cb5a75497118d8054c35839b01 # v5.6.2
         with:
-          version: 2026.12.11
+          version: 2026.12.18
           cache: false
           install_args: --locked
       # On GNU tools everything would pass and prove nothing.
@@ -53,11 +48,7 @@ jobs:
         run: |
           if sed --version >/dev/null 2>&1; then echo "sed on PATH is GNU sed"; exit 1; fi
           bash -c 'echo "bash $BASH_VERSION"; ((BASH_VERSINFO[0] >= 5))'
-      # mise's task cache, as in the check workflow. Its entries are for one operating system.
-      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: /tmp/mise-tasks
-          key: mise-tasks-macos-${{ hashFiles('mise.toml', 'mise.lock', 'ansible/requirements.yml', 'scripts/diagrams/package-lock.json') }}
+      - uses: ./.github/actions/cache-dependencies
       - name: Create and reuse the CLI RAM disk with the small fixture
         shell: bash
         run: |
@@ -72,13 +63,13 @@ jobs:
           trap cleanup EXIT
           project=$PWD/fixture-projects/small
           export SOPS_AGE_KEY_FILE=$project/age.key
-          dir=$disk/autark8s/small
           for run in 1 2; do
             path=$(go -C cli run ./autark8s cluster talosconfig small --project "$project")
+            dir=$(go -C cli run ./autark8s cluster runtime-folder small --project "$project")
             if [[ $run == 1 ]]; then
               touch "$disk/reuse"
             fi
-            [[ -f $disk/reuse && $path == "$dir/talosconfig" && -s $path ]]
+            [[ -f $disk/reuse && $dir == "$disk"/* && $path == "$dir/talosconfig" && -s $path ]]
             [[ $(stat -f %Lp "$disk") == 700 && $(stat -f %Lp "$dir") == 700 ]]
             [[ $(stat -f %Lp "$path") == 600 ]]
             [[ $(ls -A "$dir") == talosconfig ]]
@@ -86,13 +77,20 @@ jobs:
           trap - EXIT
           diskutil eject "$disk"
       # The lints read files and run nothing: Linux's result holds here.
+      - name: Every test file is a task
+        run: scripts/check-test-modes
+      - name: Every task file is run by something
+        run: scripts/check-task-tags
       - name: The checks and the script tests
         if: ${{ !inputs.tests }}
-        run: |
-          mise run setup
-          mise run --continue-on-error check-platform ::: check-fixture ::: test
+        run: "mise run --continue-on-error check-platform ::: check-fixture ::: 'check:*' ::: 'tests:**'"
       - name: One file of script tests
         if: ${{ inputs.tests }}
         env:
           TESTS: ${{ inputs.tests }}
-        run: mise run test "tests/scripts/$TESTS"
+        run: mise run test "$TESTS"
+      - name: Skipped tests
+        if: always()
+        run: scripts/list-skips
+      - uses: ./.github/actions/save-dependencies
+        if: always()

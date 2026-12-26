@@ -6,9 +6,15 @@
 
 import re
 import shlex
+import sys
 
-from cryptography.hazmat.primitives import serialization
-from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
+try:
+    from cryptography.hazmat.primitives import serialization
+    from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
+except ImportError as error:
+    CRYPTOGRAPHY_ERROR = error
+else:
+    CRYPTOGRAPHY_ERROR = None
 
 from ansible_collections.autark8s.host.plugins.plugin_utils.install_jump import NOSHARE
 
@@ -94,6 +100,11 @@ def _error(stderr, kickstart):
 
 def prepare(ssh, kickstart, script, tree, checksums, cmdline, run):
     """Prepares the jump on the server and returns {changed, key}; `run(argv, stdin)` gives (rc, stdout, stderr)."""
+    if CRYPTOGRAPHY_ERROR:
+        raise RuntimeError(
+            "Failed to import the required Python library (cryptography) on the workstation's Python "
+            f"{sys.executable}. Install it for the Python that runs ansible-core."
+        ) from CRYPTOGRAPHY_ERROR
     if [line.strip() for line in kickstart.splitlines()].count(PLACEHOLDER) != 1:
         raise ValueError(f"the kickstart must hold the line {PLACEHOLDER} once")
     private, public = _key_pair()

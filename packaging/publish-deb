@@ -4,20 +4,21 @@
 # file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 # Publish the packages packaging/build-unit built for DIST RELEASE, of every unit, that the repository doesn't have
-# yet, and the suite's index, signed, after packaging/verify-suite accepts them. The deb-publish workflow runs it on main.
+# yet, and the suite's index, signed, after packaging/verify-deb-repo accepts them. The deb-publish workflow runs it on main.
 # Usage: packaging/publish-deb DIST RELEASE, from the repository's root. RELEASE is one packaging/distributions.yaml lists.
 #
 # The repository is DIST/ under PUBLISH_TARGET, with the suite RELEASE: s3://deb, the R2 bucket behind
 # deb.autark8s.org (the default; R2_ENDPOINT and AWS_ACCESS_KEY_ID, AWS_SECRET_ACCESS_KEY), or a local folder. With
 # no package built, a suite that isn't there is published empty. The public key is autark8s.asc at the target's root.
 #
-# Nothing is deleted, and only autark8s.asc, Packages, Packages.xz and InRelease are ever replaced. The order keeps the
-# suite whole for an apt that reads it meanwhile, and after a run that stops: packages, then the index under its
-# hash, then its plain names, and InRelease, which names the index by its hash, last. A package whose file name the suite lists is
-# skipped. One in the pool that no index lists, left by a run that stopped, is listed when it is the one built,
-# and otherwise ends the script. So does a suite with no InRelease whose pool holds a package this run would not list.
+# Nothing is deleted, and only autark8s.asc, Packages, Packages.xz, InRelease and a package no index lists are ever
+# replaced. The order keeps the suite whole for an apt that reads it meanwhile, and after a run that stops: packages,
+# then the index under its hash, then its plain names, and InRelease, which names the index by its hash, last. A package
+# whose file name the suite lists is skipped. One in the pool that no index lists, left by a run that stopped, is
+# overwritten with the one built when they differ, and listed. A suite with no InRelease ends the script when its pool
+# holds a package this run would not list, or would have to overwrite.
 # Packages and the index under its hash are cached for a year, every other file for five minutes.
-# PACKAGE_SIGNING_KEY: see packaging/sign-suite.
+# PACKAGE_SIGNING_KEY: see packaging/sign-deb-repo.
 #
 # PUBLISH_KEY (a path in the checkout) is the public key it publishes and verifies the signature against, by default
 # public_key of packaging/lib.sh. It is refused unless PUBLISH_TARGET is an existing local folder.
@@ -45,8 +46,9 @@ require_release "$dist" "$suite"
   exit 1
 }
 
+# Ten attempts, not the CLI's three, keep a failing upload trying for longer than a blip.
 s3() {
-  AWS_DEFAULT_REGION=auto aws s3 "$@" --endpoint-url "${R2_ENDPOINT:?R2_ENDPOINT}" --only-show-errors
+  AWS_MAX_ATTEMPTS=10 AWS_DEFAULT_REGION=auto aws s3 "$@" --endpoint-url "${R2_ENDPOINT:?R2_ENDPOINT}" --only-show-errors
 }
 # pull PREFIX FOLDER [NAME]: the published files under PREFIX, or NAME alone, into FOLDER. None is no error; a target
 # that can't be read is.
@@ -81,7 +83,7 @@ debs=()
 for deb in packaging/*/build/"$dist$suite"/deb/*.deb; do
   [[ ! -f $deb ]] || debs+=("$deb")
 done
-IMAGE_ENV="PACKAGE_SIGNING_KEY GITHUB_ACTIONS" "${run[@]}" packaging/sign-suite "$tree" "$suite" "$key" "${debs[@]}"
+IMAGE_ENV="PACKAGE_SIGNING_KEY GITHUB_ACTIONS" "${run[@]}" packaging/sign-deb-repo "$tree" "$suite" "$key" "${debs[@]}"
 if [[ ! -f $published/suite/InRelease ]]; then
   pull "$dist/pool/$suite/" "$published/all"
   unlisted=$(cd "$published/all" && find . -type f | sort | while IFS= read -r file; do
@@ -92,7 +94,7 @@ if [[ ! -f $published/suite/InRelease ]]; then
     exit 1
   }
 fi
-"${run[@]}" --base packaging/verify-suite "$tree" "$suite" "$key"
+"${run[@]}" --base packaging/verify-deb-repo "$tree" "$suite" "$key"
 
 # files FOLDER: the files under a folder of the tree, as paths in the tree.
 files() {
@@ -105,12 +107,18 @@ while IFS= read -r file; do
   if [[ ! -f $published/pool/$name ]]; then
     new+=("$file")
   elif ! cmp -s "$tree/$file" "$published/pool/$name"; then
-    echo "packaging/publish-deb: $dist/$file is there with other contents and no index lists it: give the package a new version" >&2
-    exit 1
+    # With no InRelease nobody can say the package was never listed.
+    [[ -f $published/suite/InRelease ]] || {
+      echo "packaging/publish-deb: $dist/$file differs from the one built, and with no InRelease a machine may have it. Put $dist/dists/$suite/InRelease back, or if the suite never had one, delete it and run again" >&2
+      exit 1
+    }
+    new+=("$file")
   fi
 done < <(files pool)
 for file in "${new[@]}"; do
   push "$tree/$file" "$dist/$file" "$long"
+  [[ ! -f $published/pool/$(basename "$file") ]] \
+    || echo "${GITHUB_ACTIONS:+::warning::}$dist/$file: overwritten, as no index lists the one that was there and it differed from the one built"
 done
 while IFS= read -r file; do
   [[ -f $published/suite/${file#"dists/$suite/"} ]] || push "$tree/$file" "$dist/$file" "$long"

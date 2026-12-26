@@ -1,0 +1,625 @@
+#!/usr/bin/env python3
+# This Source Code Form is subject to the terms of the Mozilla Public
+# License, v. 2.0. If a copy of the MPL was not distributed with this
+# file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+"""The interpreter of a cached file task: `traced [--source-files] <command...> <task file>`, in the task's shebang.
+With --source-files, TRACED_SOURCE_FILES names a file that lists what mise keys the task on.
+
+Runs the command, and leaves what mise needs to replay its pass. With TRACED=1, as the nightly run sets, it runs the
+command under strace and fails the task when it used a file of the repository that its `sources` don't hold:
+- a file it opened must be one mise keys on;
+- a path it looked for and did not find must match a source, so that mise runs the task when it appears;
+- a folder it listed must have `<folder>/**` on the list, or `**` on it or an ancestor (the root: `*`, `**` or
+  `**/*`), so that a new file does.
+A source that starts with `!` takes paths off the list, and one after it takes them back. Paths git ignores are not
+held, nor the ones a command of `cache.command_inputs` names on a line that starts with `ambient: `. An exclusion
+that takes only some files out of a folder, such as `!data/*.json`, is not held against a listing of that folder. A
+trace that can't be read fails the task, and so does a git that can't say what is ignored. A trace without its
+command's end is a strace that died: the command runs once more. TRACED_WRITE=1 traces too, and adds what is missing
+to the task's `sources`: where six or more of the missing paths lie under one top folder, it lists `<folder>/**` in
+place of every path under it, except with --source-files. A task that declares no cache is never traced: mise runs
+it every time.
+
+A bats command runs its tests one at a time: mise alone decides how many tasks run at once. A task that depends on
+build:cli finds that CLI on PATH; any other finds no autark8s there. A dependency that left no output fails the task,
+unless MISE_TASK_SKIP names it: mise then stores no result.
+"""
+
+import collections
+import glob
+import json
+import os
+import re
+import shutil
+import subprocess
+import sys
+import tempfile
+
+SYSCALLS = "%file,getdents,getdents64,fchdir,clone,clone3,?fork,?vfork"
+CLONES = {"clone", "clone3", "fork", "vfork"}
+OPENS = {"open", "openat", "openat2", "execve", "execveat"}
+LOOKUPS = OPENS | {
+    "access", "faccessat", "faccessat2", "stat", "lstat", "newfstatat", "statx", "statfs",
+    "readlink", "readlinkat", "getxattr", "lgetxattr", "listxattr", "llistxattr", "name_to_handle_at",
+}  # fmt: skip
+ABSENT = ("ENOENT", "ENOTDIR")
+ANY_AT_ROOT = {"*", "**", "**/*"}
+
+STRING = r'"((?:[^"\\]|\\.)*)"(\.\.\.)?'
+FD_PATH = r"<((?:\\.|[^>\\])*)>(?:\(deleted\))?"
+LINE = re.compile(r"^(\d+)\s+(.*)$")
+RESUMED = re.compile(r"^<\.\.\. \w+ resumed>(.*)$")
+UNFINISHED = " <unfinished ...>"
+CALL = re.compile(r"^(\w+)\((.*)\)\s+= (.+)$")
+PATH_ARG = re.compile(rf"^(?:(?P<at>AT_FDCWD|-?\d+)(?:{FD_PATH})?, )?{STRING}")
+OUTER_PID = re.compile(r"/\* (\d+) in strace's PID NS \*/")
+
+
+class Unreadable(Exception):
+    pass
+
+
+def decode(text):
+    raw = text.encode("utf-8", "surrogateescape").decode("unicode_escape")
+    return raw.encode("latin-1", "replace").decode("utf-8", "surrogateescape")
+
+
+class Trace:
+    """What strace logs say their commands opened, missed and listed, as absolute paths."""
+
+    def __init__(self, root):
+        self.opened, self.missed, self.listed = set(), set(), set()
+        self.root = root
+
+    def read(self, lines):
+        """Adds one log: the calls of one command and of every process it started."""
+        # Per process: its folder (a box, shared by threads), the folders it has opened, and its unfinished call.
+        self.cwd, self.folders, self.pending = {}, {}, {}
+        # A new process's lines wait until its parent says it started it, which gives it its folder.
+        self.known, self.held = set(), {}
+        self.ran = False
+        for line in lines:
+            match = LINE.match(line.rstrip("\n"))
+            if not match:
+                raise Unreadable(line)
+            pid = match[1]
+            if not self.known:
+                self.known.add(pid)
+            if pid in self.known:
+                self.line(pid, match[2], line)
+            else:
+                self.held.setdefault(pid, []).append((match[2], line))
+        while self.held:
+            self.release(next(iter(self.held)))
+        for pid, start in self.pending.items():
+            self.call(pid, start + ") = ?", start)
+        if not self.ran:
+            raise Unreadable("it shows no command that started")
+
+    def release(self, pid):
+        self.known.add(pid)
+        for rest, line in self.held.pop(pid, []):
+            self.line(pid, rest, line)
+
+    def started(self, parent, args, result):
+        outer = OUTER_PID.search(result) or re.match(r"([1-9]\d*)", result)
+        if not outer:
+            return
+        child = outer[1]
+        box = self.cwd.setdefault(parent, [None])
+        self.cwd[child] = box if "CLONE_FS" in args else list(box)
+        folders = self.folders.setdefault(parent, set())
+        self.folders[child] = folders if "CLONE_FILES" in args else set(folders)
+        self.release(child)
+
+    def folder(self, pid):
+        return self.cwd.get(pid, [None])[0]
+
+    def set_folder(self, pid, path):
+        self.cwd.setdefault(pid, [None])[0] = path
+
+    def line(self, pid, rest, line):
+        # A call that a dying thread or the end of strace cut off returned nothing.
+        lost = rest.startswith("???(") and rest.endswith((UNFINISHED, "= ?"))
+        if lost or rest.endswith("<detached ...>") or (rest.startswith("<... ??? resumed>") and rest.endswith("= ?")):
+            return
+        if rest.startswith("+++"):
+            superseded = re.search(r"superseded by execve in pid (\d+)", rest)
+            if superseded and superseded[1] in self.pending:
+                self.pending[pid] = self.pending.pop(superseded[1])
+            elif not superseded:
+                # The number may come back as a new process's.
+                self.known.discard(pid)
+            return
+        resumed = RESUMED.match(rest)
+        if resumed:
+            if pid not in self.pending:
+                raise Unreadable(line)
+            rest = self.pending.pop(pid) + resumed[1]
+        if rest.endswith(UNFINISHED):
+            self.pending[pid] = rest.removesuffix(UNFINISHED)
+            return
+        self.call(pid, rest, line)
+
+    def call(self, pid, text, line):
+        match = CALL.match(text)
+        if not match:
+            raise Unreadable(line)
+        name, args, result = match.groups()
+        at_cwd = re.search(rf"AT_FDCWD{FD_PATH}", args)
+        if at_cwd:
+            self.set_folder(pid, decode(at_cwd[1]))
+        if name in CLONES:
+            self.started(pid, args, result)
+        elif name.startswith("getdents"):
+            listed = re.match(rf"\d+{FD_PATH}", args)
+            if listed:
+                self.listed.add(decode(listed[1]))
+            elif self.folders.get(pid):
+                # strace can't name the descriptor of a process that forbids dumps: any folder it opened may be it.
+                self.listed |= self.folders[pid]
+            else:
+                raise Unreadable(line)
+        elif name == "fchdir":
+            target = re.match(rf"\d+{FD_PATH}", args)
+            if target and result == "0":
+                self.set_folder(pid, decode(target[1]))
+            elif result == "0":
+                self.set_folder(pid, None)
+        elif name == "chdir":
+            self.change_dir(pid, args, result)
+        elif name in LOOKUPS:
+            self.lookup(pid, name, args, result, line)
+
+    def change_dir(self, pid, args, result):
+        path = PATH_ARG.match(args)
+        if result != "0" or not path:
+            return
+        target = decode(path[3])
+        if not os.path.isabs(target):
+            base = self.folder(pid)
+            target = os.path.join(base, target) if base else None
+        self.set_folder(pid, target)
+
+    def lookup(self, pid, name, args, result, line):
+        match = PATH_ARG.match(args)
+        if not match:
+            # A call on an open file has no path: the open that made it is in the trace.
+            if re.match(r"\d+<.*>(\(deleted\))?, NULL", args) or "EFAULT" in result:
+                return
+            raise Unreadable(line)
+        at, base, path, cut = match.groups()
+        path = decode(path)
+        if cut:
+            raise Unreadable(line)
+        if not path:
+            return
+        if not os.path.isabs(path):
+            if base:
+                base = decode(base)
+            elif at in (None, "AT_FDCWD"):
+                base = self.folder(pid)
+            if base is None:
+                raise Unreadable(f"the folder of a relative path is unknown: {line}")
+            path = os.path.join(base, path)
+        if name.startswith("execve") and result == "0":
+            self.ran = True
+        if result.startswith("-1"):
+            if result.split()[1] in ABSENT:
+                self.missed.add(path)
+            return
+        if name not in OPENS:
+            return
+        if "O_DIRECTORY" in args:
+            self.folders.setdefault(pid, set()).add(path)
+            return
+        self.opened.add(path)
+        returned = re.match(r"\d+<(/(?:\\.|[^>\\])*)>", result)
+        if returned:
+            self.opened.add(decode(returned[1]))
+
+
+def in_repo(root, paths):
+    """The paths inside the repository, relative to it: as written, and as symlinks lead."""
+    inside = set()
+    for path in paths:
+        for form in (os.path.normpath(path), os.path.realpath(path)):
+            if form == root:
+                inside.add(".")
+            elif form.startswith(root + "/"):
+                inside.add(form[len(root) + 1 :])
+    return {path for path in inside if ".git" not in path.split("/")}
+
+
+def not_ignored(root, paths):
+    """The paths git would not ignore, whatever its index holds; raises when git can't say."""
+    asked = sorted(paths - {"."})
+    if not asked:
+        return paths
+    done = subprocess.run(
+        ["git", "-C", root, "-c", "core.excludesFile=/dev/null", "check-ignore", "--stdin", "-z"],
+        input="".join(f"{path}\0" for path in asked).encode("utf-8", "surrogateescape"),
+        capture_output=True,
+    )
+    if done.returncode not in (0, 1):
+        raise Unreadable(f"git can't say what it ignores: {done.stderr.decode(errors='replace').strip()}")
+    ignored = done.stdout.decode("utf-8", "surrogateescape").split("\0")
+    return paths - set(ignored)
+
+
+# Python writes it beside what it runs, and mise keys on every file a source matches, ignored ones too.
+BYTECODE = "!**/__pycache__/**"
+# mise keys on no ignored file; the check holds none either, and git ignores Python's bytecode.
+NOT_IGNORED = "!@gitignore"
+EXCLUSIONS = (NOT_IGNORED, BYTECODE)
+
+
+def lacks_bytecode_line(root, sources):
+    """Whether a glob of the sources takes a folder where Python would leave bytecode in the key."""
+    if not set(EXCLUSIONS).isdisjoint(sources):
+        return False
+    globs = [source for source in sources if "*" in source]
+    return any(path.endswith(".py") for one in globs for path in glob.glob(one, root_dir=root, recursive=True))
+
+
+def header_problem(root, task, sources):
+    """What is wrong with the sources as a cache key, traced or not."""
+    if "scripts/traced" not in sources:
+        return f"add scripts/traced to the sources of {task}"
+    if lacks_bytecode_line(root, sources):
+        return f'add "{BYTECODE}" to the sources of {task}, last: a glob of them takes Python files'
+    return None
+
+
+def pattern(source):
+    """A source as mise matches it: `*` and `?` stay in one folder, `**` crosses them."""
+    if re.search(r"[\[\]{}!]", source):
+        sys.exit(f"traced: can't judge the source {source!r}: use plain paths, `*`, `**` and `?`")
+    parts = re.split(r"(\*\*/|\*\*|\*|\?)", source)
+    wild = {"**/": "(?:.*/)?", "**": ".*", "*": "[^/]*", "?": "[^/]"}
+    return re.compile("".join(wild.get(part) or re.escape(part) for part in parts), re.DOTALL)
+
+
+def covered(patterns, path):
+    return any(one.fullmatch(path) for one in patterns)
+
+
+def covered_folder(sources, folder):
+    """Whether any file added to the folder changes the key: a `**` source on it or on an ancestor."""
+    if folder == ".":
+        return not ANY_AT_ROOT.isdisjoint(sources)
+    if "**" in sources:
+        return True
+    recursive = [pattern(source.removesuffix("/**")) for source in sources if source.endswith("/**")]
+    parts = folder.split("/")
+    return any(covered(recursive, "/".join(parts[: end + 1])) for end in range(len(parts)))
+
+
+def mise(root, *args):
+    # With the cache off or a dependency skipped, mise explains no key.
+    env = os.environ | {"MISE_TASK_CACHE": "read-only"}
+    env.pop("MISE_TASK_SKIP", None)
+    done = subprocess.run(["mise", *args], cwd=root, capture_output=True, text=True, env=env)
+    if done.returncode:
+        raise Unreadable(f"mise {' '.join(args)} failed: {done.stderr.strip()}")
+    return done.stdout
+
+
+def keyed_files(root, task):
+    """The files whose contents mise puts in the task's key."""
+    out = mise(root, "run", "--dry-run", "--task-cache-explain-json", task)
+    for line in out.splitlines():
+        if line.startswith("{"):
+            explained = json.loads(line)
+            if explained["task"] == task:
+                return set(explained["source_paths"])
+    raise Unreadable(f"mise explains no cache key for {task}")
+
+
+def shared_patterns(root, info):
+    """The paths a key holds through a command input's output: what the command's `ambient:` lines name."""
+    lines = []
+    for command in (info.get("cache") or {}).get("command_inputs", []):
+        done = subprocess.run(command, shell=True, cwd=root, capture_output=True, text=True, check=True)
+        lines += [line.removeprefix("ambient: ") for line in done.stdout.splitlines() if line.startswith("ambient: ")]
+    return [pattern(source) for line in lines for source in line.split()]
+
+
+def last_match(sources, path):
+    """Whether the last source that matches the path adds it (True) or, with `!`, takes it off (False); else None."""
+    added = None
+    for source in sources:
+        if pattern(source.removeprefix("!")).fullmatch(path):
+            added = not source.startswith("!")
+    return added
+
+
+def unlisted(root, trace, sources, keyed, shared):
+    """What the sources miss: (kind, path) pairs."""
+    added = [source for source in sources if not source.startswith("!")]
+    opened = not_ignored(root, {p for p in in_repo(root, trace.opened) if not os.path.isdir(os.path.join(root, p))})
+    missed = not_ignored(root, in_repo(root, trace.missed))
+    listed = not_ignored(root, in_repo(root, trace.listed))
+    opened = {path for path in opened if not covered(shared, path)}
+    missed = {path for path in missed if not covered(shared, path)}
+    problems = [("opened", path) for path in sorted(opened - keyed)]
+    problems += [
+        ("listed", path)
+        for path in sorted(listed)
+        if not covered_folder(added, path) or last_match(sources, f"{path}/new") is False
+    ]
+    problems += [
+        ("looked for", path)
+        for path in sorted(missed)
+        if not last_match(sources, path) and not os.path.lexists(os.path.join(root, path))
+    ]
+    return problems
+
+
+def write_sources(root, task_file, sources, problems, source_files):
+    folders = ["*" if path == "." else f"{path}/**" for kind, path in problems if kind == "listed"]
+    patterns = [pattern(folder) for folder in folders]
+    files = [path for kind, path in problems if kind != "listed" and not covered(patterns, path)]
+    tops = collections.Counter(path.split("/")[0] for path in (*folders, *files) if "/" in path)
+    # A task with --source-files works on each file of its list, so its list is never widened.
+    wide = set() if source_files else {top for top, count in tops.items() if count >= 6}
+    listed = [*(source for source in sources if source not in EXCLUSIONS), *folders, *files]
+    wanted = list(
+        dict.fromkeys(
+            f"{top}/**" if rest and top in wide else top + slash + rest
+            for top, slash, rest in (source.partition("/") for source in listed)
+        )
+    )
+    # Last: mise applies an exclusion to what comes before it.
+    excluded = [source for source in sources if source in EXCLUSIONS]
+    if wide and NOT_IGNORED not in excluded:
+        excluded.insert(0, NOT_IGNORED)
+    if not excluded and lacks_bytecode_line(root, wanted):
+        excluded = [BYTECODE]
+    wanted += excluded
+    with open(task_file, encoding="utf-8") as handle:
+        text = handle.read()
+    lines = "".join(f"#MISE   {json.dumps(source)},\n" for source in wanted)
+    block = f"#MISE sources=[\n{lines}#MISE ]\n"
+    text, found = re.subn(
+        r"^#MISE sources=\[(?:.*\]\n|\n(?:#MISE  .*\n)*#MISE \]\n)", lambda _: block, text, flags=re.M
+    )
+    if found != 1:
+        sys.exit(f"traced: {task_file} has no `#MISE sources=[...]` to write")
+    with open(task_file, "w", encoding="utf-8") as handle:
+        handle.write(text)
+
+
+def output_paths(root, info):
+    """A task's outputs are relative to the folder it runs in."""
+    return [os.path.join(info.get("dir") or root, output) for output in info["outputs"]]
+
+
+def remove_outputs(root, info):
+    """A failed task leaves no output: a dependent run with --continue-on-error would be judged on it."""
+    for path in output_paths(root, info):
+        if os.path.isdir(path):
+            shutil.rmtree(path)
+        elif os.path.lexists(path):
+            os.remove(path)
+
+
+def skipped_tasks():
+    return {name.strip() for name in os.environ.get("MISE_TASK_SKIP", "").split(",")}
+
+
+def require_outputs(root, task, depends):
+    """A dependency that left no output failed: a test run without it could pass for the wrong reason."""
+    for dependency in depends:
+        info = json.loads(mise(root, "tasks", "info", dependency, "--json"))
+        for path in output_paths(root, info):
+            if not os.path.exists(path):
+                sys.exit(f"traced: {dependency} left no {os.path.relpath(path, root)}, so {task} is not run")
+
+
+# Each changes what go builds, vets or tests, and no key holds it.
+GO_SETTINGS = {
+    "GOFLAGS", "GOTOOLCHAIN", "GOOS", "GOARCH", "CGO_ENABLED", "GOEXPERIMENT", "GOWORK", "GODEBUG", "GOFIPS140",
+    "GOAMD64", "GOARM64",
+}  # fmt: skip
+
+SKIPPED = re.compile(r"ok \d+ (.*?) # skip(.*)$")
+NOTICES = []
+
+
+def task_environment(root, depends, masks):
+    """The command's environment: no project, git checkout or Go setting of the caller's, and only the checkout's own CLI."""
+    cleared = GO_SETTINGS | {"AUTARK8S_PROJECT"}
+    env = {k: v for k, v in os.environ.items() if k not in cleared and not k.startswith("GIT_")}
+    # Go reads its `go env -w` file unless told not to, and no key holds that file.
+    env["GOENV"] = "off"
+    with open(os.path.join(masks, "autark8s"), "w", encoding="utf-8") as handle:
+        handle.write('#!/bin/sh\necho "this task has no CLI: add depends=[\\"build:cli\\"] to it" >&2\nexit 127\n')
+    os.chmod(os.path.join(masks, "autark8s"), 0o755)
+    path = [masks, env["PATH"]]
+    if "build:cli" in depends:
+        path.insert(0, os.path.join(root, ".cache", "bin"))
+    env["PATH"] = os.pathsep.join(path)
+    return env
+
+
+def tracer_died(log):
+    """Whether the trace lacks the end of the command it started with, so that strace stopped before it."""
+    try:
+        with open(log, encoding="utf-8", errors="surrogateescape") as handle:
+            lines = handle.read().splitlines()
+    except FileNotFoundError:
+        return True
+    if not lines:
+        return True
+    first = lines[0].split()[0]
+    end = re.compile(rf"{re.escape(first)}\s+\+\+\+ (exited with|killed by) ")
+    return not any(end.match(line) for line in lines)
+
+
+def tracer(log):
+    command = [
+        shutil.which("strace"),
+        "-f",
+        "--seccomp-bpf",
+        "--kill-on-exit",
+        "--decode-pids=pidns",
+        "-q",
+        "-y",
+        "-s",
+        "4096",
+    ]
+    return [*command, "-e", f"trace={SYSCALLS}", "-e", "signal=none", "-o", log]
+
+
+def exit_status(done):
+    return 128 - done.returncode if done.returncode < 0 else done.returncode
+
+
+def run_traced(task, command, env, log):
+    """Runs the command under strace, once more if strace dies, and returns its status and whether it died."""
+    for attempt in (1, 2):
+        if os.path.exists(log):
+            os.remove(log)
+        status = exit_status(subprocess.run([*tracer(log), *command], env=env))
+        if not tracer_died(log):
+            return status, False
+        if attempt == 1:
+            notice(f"strace died, running {task} once more")
+    return status or 1, True
+
+
+def notes_file(root, task, info):
+    """The bats task's declared output for what `--output summary` would hide: its skips and traced's notices."""
+    path = ".cache/test-notes/" + task.removeprefix("tests:").replace(":", "-")
+    if path not in info.get("outputs", []):
+        sys.exit(f'traced: add outputs=["{path}"] to {task}, for its skipped tests')
+    return os.path.join(root, path)
+
+
+def write_notes(path, task, work):
+    """Writes traced's notices and the report's skipped tests, one a line, each with its task."""
+    try:
+        with open(os.path.join(work, "report.tap"), encoding="utf-8", errors="replace") as handle:
+            skips = [m for m in map(SKIPPED.match, handle.read().splitlines()) if m]
+    except FileNotFoundError:
+        skips = []
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    with open(path, "w", encoding="utf-8") as handle:
+        for note in NOTICES:
+            handle.write(f"{task}: {note}\n")
+        for skip in skips:
+            handle.write(f"{task}: skipped: {skip[1]} ({skip[2].strip() or 'no reason given'})\n")
+
+
+def notice(text):
+    """Says a line about the run, and keeps it for the notes."""
+    NOTICES.append(text)
+    print(f"traced: {text}", flush=True)
+
+
+def list_source_files(root, task, path):
+    """Writes the files mise keys the task on, one a line: what a task lints without listing a folder itself."""
+    files = sorted(keyed_files(root, task))
+    if any("\n" in file for file in files):
+        raise Unreadable(f"a file name of {task} holds a newline, which its list can't")
+    with open(path, "w", encoding="utf-8", errors="surrogateescape") as handle:
+        handle.writelines(f"{file}\n" for file in files)
+    return path
+
+
+def run_checked(root, task, task_file, info, command, work, source_files):
+    """Runs the command, traced where strace is, and returns the task's exit status."""
+    sources = info["sources"]
+    depends = [dep if isinstance(dep, str) else dep.get("task", "") for dep in info["depends"]]
+    require_outputs(root, task, [dep for dep in depends if dep not in skipped_tasks()])
+    with tempfile.TemporaryDirectory(prefix="traced-", dir=work) as masks:
+        env = task_environment(root, depends, masks)
+        if source_files:
+            env["TRACED_SOURCE_FILES"] = list_source_files(root, task, os.path.join(masks, "source-files"))
+        tracing = os.environ.get("TRACED") or os.environ.get("TRACED_WRITE")
+        # For what can't be traced, such as a test that runs in a container.
+        if not (info.get("cache") or {}).get("enabled"):
+            if tracing:
+                notice("not traced: it declares no cache, and runs every time")
+            return exit_status(subprocess.run(command, env=env))
+        if not tracing:
+            problem = header_problem(root, task, sources)
+            if problem:
+                print(f"traced: {problem}", file=sys.stderr)
+                return 1
+            return exit_status(subprocess.run(command, env=env))
+        if not shutil.which("strace"):
+            sys.exit(f"traced: strace is missing: {task} can't be traced without it")
+        log = os.path.join(work, "trace")
+        status, died = run_traced(task, command, env, log)
+        if died:
+            print(f"traced: strace died twice, so {task} is not proven", file=sys.stderr)
+            return status
+        trace = Trace(root)
+        try:
+            with open(log, encoding="utf-8", errors="surrogateescape") as handle:
+                trace.read(handle)
+        except Unreadable as error:
+            print(f"traced: can't read the trace, so {task} is not proven: {str(error).strip()}", file=sys.stderr)
+            return status or 1
+    listed = [source for source in sources if source not in EXCLUSIONS]
+    problems = unlisted(root, trace, listed, keyed_files(root, task), shared_patterns(root, info))
+    problem = header_problem(root, task, sources)
+    if problem:
+        print(f"traced: {problem}", file=sys.stderr)
+        if os.environ.get("TRACED_WRITE"):
+            write_sources(root, task_file, sources, problems, source_files)
+        return status or 1
+    if not problems:
+        return status
+    report(root, task, task_file, sources, problems, source_files)
+    return status or 1
+
+
+def report(root, task, task_file, sources, problems, source_files):
+    print(f"traced: {task} used {len(problems)} paths its sources don't list:", file=sys.stderr)
+    for kind, path in problems[:20]:
+        print(f"  {kind}: {path}", file=sys.stderr)
+    if len(problems) > 20:
+        print(f"  and {len(problems) - 20} more", file=sys.stderr)
+    if os.environ.get("TRACED_WRITE"):
+        write_sources(root, task_file, sources, problems, source_files)
+        print(f"traced: added them to the sources in {task_file}; run the task again", file=sys.stderr)
+    else:
+        how = f"`TRACED_WRITE=1 mise run -f {task}` adds them"
+        print(f"traced: list them in the sources in {task_file} (a folder as folder/**); {how}", file=sys.stderr)
+
+
+def main(command):
+    root = os.environ.get("MISE_PROJECT_ROOT")
+    task = os.environ.get("MISE_TASK_NAME")
+    task_file = os.environ.get("MISE_TASK_FILE")
+    source_files = command[:1] == ["--source-files"]
+    command = command[1:] if source_files else command
+    if not (command and root and task and task_file):
+        sys.exit("traced: run the file as its mise task, such as `mise run tests:manage-clusters:helm-values-refs`")
+    root = os.path.realpath(root)
+    info = json.loads(mise(root, "tasks", "info", task, "--json"))
+    status = 1
+    with tempfile.TemporaryDirectory(prefix="traced-") as work:
+        notes = None
+        if os.path.basename(command[0]) == "bats":
+            notes = notes_file(root, task, info)
+            command = [*command, "--report-formatter", "tap", "--output", work]
+        try:
+            status = run_checked(root, task, task_file, info, command, work, source_files)
+        finally:
+            if status:
+                remove_outputs(root, info)
+            if notes:
+                write_notes(notes, task, work)
+    return status
+
+
+if __name__ == "__main__":
+    try:
+        sys.exit(main(sys.argv[1:]))
+    except Unreadable as error:
+        sys.exit(f"traced: {error}")

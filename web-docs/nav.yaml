@@ -39,11 +39,18 @@ sections:
     index: docs/runbooks/README.md
     pages:
       - docs/runbooks/set-up-a-workstation.md
+      - docs/runbooks/try-on-your-own-machine.md
+      - docs/runbooks/start-with-several-servers.md
       - docs/runbooks/create-a-cluster.md
       - docs/runbooks/add-a-host-to-a-cluster.md
+      - docs/runbooks/retire-a-host.md
       - docs/runbooks/add-an-app.md
       - docs/runbooks/add-an-observability-tenant.md
       - docs/runbooks/update-a-project.md
+      - page: docs/runbooks/replace-a-control-plane-while-etcd-has-quorum.md
+        was: [runbooks/replace-a-lost-control-plane]
+      - page: docs/runbooks/restore-etcd-after-quorum-is-lost.md
+        was: [runbooks/restore-etcd-from-a-snapshot]
       - glob: docs/runbooks/*.md
   - label: Procedures
     route: procedures
@@ -55,6 +62,9 @@ sections:
       - docs/procedures/install-a-host.md
       - docs/procedures/upgrade-talos.md
       - docs/procedures/reboot-control-planes.md
+      - docs/procedures/remove-a-worker.md
+      - docs/procedures/take-a-host-out-of-a-cluster.md
+      - docs/procedures/take-an-etcd-snapshot.md
       - docs/procedures/update-a-host.md
       - docs/procedures/replace-a-mirrored-drive.md
       - docs/procedures/change-statefulset-volume-claims.md
@@ -70,6 +80,8 @@ sections:
       - docs/troubleshooting/host-network.md
       - docs/troubleshooting/host-selinux.md
       - docs/troubleshooting/api-unreachable.md
+      - docs/troubleshooting/control-plane-failed.md
+      - docs/troubleshooting/control-plane-vm-stopped.md
       - docs/troubleshooting/cross-vswitch-connectivity.md
       - docs/troubleshooting/public-address-not-answering.md
       - docs/troubleshooting/pod-cant-reach.md
@@ -85,6 +97,7 @@ sections:
       - docs/concepts/hosts-clusters-and-nodes.md
       - docs/concepts/secrets.md
       - docs/concepts/talos-linux.md
+      - docs/concepts/etcd-and-quorum.md
       - docs/concepts/opentofu-roots-and-state.md
       - docs/concepts/flux-and-the-three-layers.md
       - docs/concepts/networks.md
@@ -100,7 +113,9 @@ sections:
     pages:
       - docs/cli/autark8s.md
       - page: docs/cli/autark8s-hetzner-auction-watch.md
-        label: autark8s-hetzner-auction-watch
+        label: autark8s hetzner auction
+      - page: docs/cli/hetzner-auction-config.md
+        label: Hetzner auction settings
       - glob: docs/cli/*.md
   - label: Playbooks
     route: playbooks
@@ -109,12 +124,14 @@ sections:
       - docs/reference/playbooks/host.md
       - docs/reference/playbooks/update.md
       - docs/reference/playbooks/reboot.md
+      - docs/reference/playbooks/wipe.md
       - glob: docs/reference/playbooks/*.md
   - label: Architecture
     route: architecture
     index: design/README.md
     pages:
       - design/the-project-model.md
+      - design/apps.md
       - design/settings-and-configuration.md
       - design/bootstrap.md
       - design/secrets.md
@@ -124,6 +141,7 @@ sections:
       - design/hosts.md
       - design/control-plane.md
       - design/ci.md
+      - design/dev-platform.md
       - design/opentofu.md
       - design/mise.md
       - design/sign-in-and-roles.md
@@ -171,7 +189,6 @@ exclude:
   - docs/runbooks/change-a-database-locale.md
   - docs/runbooks/recreate-a-cluster.md
   - docs/runbooks/recreate-a-host.md
-  - docs/runbooks/retire-a-host.md
   - docs/procedures/restore-openbao.md
   - docs/releases/**
   - design/assets/**

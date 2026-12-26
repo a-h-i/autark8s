@@ -9,60 +9,85 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"os"
 	"os/exec"
 	"path/filepath"
+	"strconv"
 	"strings"
 
 	"github.com/a-h-i/autark8s/cli/internal/release"
 )
 
-// Tools says where a project's autark8s tools come from: Release is a release's tag, Folder a folder
-// that holds the tree, relative to the project.
-type Tools struct {
+// Platform is the platform a project follows: a release, by its tag, or a checkout, by its folder relative to the project.
+type Platform struct {
 	Release string
 	Folder  string
 }
 
-// Collection is where the host collection's tarball is: a release's asset, or dist/ beside the tools' folder.
-func (t Tools) Collection() string {
-	if t.Folder != "" {
-		return filepath.ToSlash(filepath.Join(t.Folder, "..", "dist", "autark8s-host-0.0.0.tar.gz"))
+// Collection is where the host collection's tarball is: a release's asset, or dist/ in the checkout.
+func (p Platform) Collection() string {
+	if p.Folder != "" {
+		return filepath.ToSlash(filepath.Join(p.Folder, "dist", "autark8s-host-0.0.0.tar.gz"))
 	}
-	return release.CollectionURL(t.Release)
+	return release.CollectionURL(p.Release)
+}
+
+// FolderText is Folder as the content of a quoted TOML string.
+func (p Platform) FolderText() string {
+	quoted := strconv.Quote(p.Folder)
+	return quoted[1 : len(quoted)-1]
 }
 
 // Repository is the platform's repository, for the starter files that name it.
-func (Tools) Repository() string { return release.Repository }
+func (Platform) Repository() string { return release.Repository }
 
-// Docs is the website's documentation for the tools' version: a release's minor, or latest for a folder.
-func (t Tools) Docs() string {
-	if t.Folder != "" {
+// Docs is the website's documentation for the platform's version: a release's minor, or latest for a checkout.
+func (p Platform) Docs() string {
+	if p.Folder != "" {
 		return release.DocsURL("")
 	}
-	return release.DocsURL(t.Release)
+	return release.DocsURL(p.Release)
 }
 
-// ParseTools reads the --tools value: a path is a folder, anything else a release.
-func ParseTools(value string) (Tools, error) {
-	switch {
-	case value == "":
-		return Tools{}, errors.New("no release of the autark8s tools to pin: pass --tools <release tag | folder>")
-	case strings.ContainsAny(value, "/.") && !strings.HasPrefix(value, "v"), strings.HasPrefix(value, "./"), strings.HasPrefix(value, "../"):
-		return Tools{Folder: filepath.ToSlash(filepath.Clean(value))}, nil
+// Checkout resolves both inputs from the invocation directory before writing the project.
+func Checkout(dir, root string) (Platform, error) {
+	if root == "" {
+		return Platform{}, errors.New("development init requires --checkout <repository root>")
 	}
-	return Tools{Release: value}, nil
+	root, err := filepath.Abs(root)
+	if err != nil {
+		return Platform{}, err
+	}
+	dest, err := filepath.Abs(dir)
+	if err != nil {
+		return Platform{}, err
+	}
+	for _, name := range []string{"ansible/ansible_collections/autark8s/host/galaxy.yml", "kubernetes/cluster/kustomization.yaml"} {
+		info, err := os.Stat(filepath.Join(root, name))
+		if err != nil {
+			return Platform{}, fmt.Errorf("--checkout: %w", err)
+		}
+		if !info.Mode().IsRegular() {
+			return Platform{}, fmt.Errorf("--checkout: expected a file at %s", name)
+		}
+	}
+	rel, err := filepath.Rel(dest, root)
+	if err != nil {
+		return Platform{}, err
+	}
+	return Platform{Folder: filepath.ToSlash(rel)}, nil
 }
 
 // Init makes dir a project: a git repository if it is not in one, the project file, and every starter
 // file. It returns what it created; a starter file already there is kept, and the
 // project file already there makes it fail with ErrExists.
-func Init(dir string, tools Tools) ([]string, error) {
+func Init(dir string, platform Platform) ([]string, error) {
 	if err := writeNew(filepath.Join(dir, File), settings); err != nil {
 		return nil, err
 	}
 	created := []string{File}
 	for _, f := range starterFiles {
-		wrote, err := f.write(dir, tools)
+		wrote, err := f.write(dir, platform)
 		if err != nil {
 			return created, err
 		}

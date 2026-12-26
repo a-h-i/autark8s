@@ -19,16 +19,16 @@ Alert fatigue is real: people who are notified too often stop reading, and then 
 - **Every alert has a `summary` and a `description`:**
   - `summary` says what this could mean, in a few words: "Host may be down", "Root filesystem nearly full".
   - `description` gives the specifics of this firing: which host, VM, unit or disk, and the value that tripped it.
-- **An alert has a `runbook_url` when a page exists for it:** a runbook, a procedure or a troubleshooting page. The platform's alerts link to its own pages on the website, as `https://autark8s.org/docs/latest/<route>/`; a release's Kubernetes artifact links to that release's docs, `https://autark8s.org/docs/vX.Y/<route>/`, instead. A project's alerts may link anywhere, such as a wiki. An alert without one is allowed; a link to a page that doesn't help is not.
+- **An alert has a `runbook_url` when a page exists for it:** a runbook, a procedure or a troubleshooting page. The platform's alerts link to its own pages on the website, as `https://autark8s.org/docs/latest/<route>/`; a release's Kubernetes artifact links to that release's docs, `https://autark8s.org/docs/vX.Y/<route>/`, instead. The alerts a starter writes into a project link to `docs/latest/` too, pinned to no release. A project's alerts may link anywhere, such as a wiki. An alert without one is allowed; a link to a page that doesn't help is not.
 - **Alerts are written by hand,** a short list. The upstream mixins are a reference: a source of expressions, and a list to check against. They aren't installed.
 
-| Rule                                                                                           | Enforced by                                           |
-| ---------------------------------------------------------------------------------------------- | ----------------------------------------------------- |
-| Every alert has a severity of `critical`, `warning` or `none`, a `summary` and a `description` | The `alert-rules` check                               |
-| A `runbook_url` that names a file of a repository names one that exists                        | The `alert-rules` check                               |
-| A platform alert's `runbook_url` is a page's route under `https://autark8s.org/docs/latest/`   | The `web-docs` check                                  |
-| Every rule's expression parses                                                                 | The `alert-rules` check, with the stores' own linters |
-| Every tenant's Alertmanager config loads                                                       | The `alertmanager-config` check                       |
+| Rule                                                                                                                           | Enforced by                                                      |
+| ------------------------------------------------------------------------------------------------------------------------------ | ---------------------------------------------------------------- |
+| Every alert has a severity of `critical`, `warning` or `none`, a `summary` and a `description`                                 | The `alert-rules` check                                          |
+| A `runbook_url` that names a file of a repository names one that exists                                                        | The `alert-rules` check                                          |
+| A platform alert's `runbook_url`, in the platform's `kubernetes/`, is a page's route under `https://autark8s.org/docs/latest/` | The `web-docs` check (starter and example alerts aren't scanned) |
+| Every rule's expression parses                                                                                                 | The `alert-rules` check, with the stores' own linters            |
+| Every tenant's Alertmanager config loads                                                                                       | The `alertmanager-config` check                                  |
 
 - **The two repeat intervals** are set in each tenant's Alertmanager config, and its message shows all three annotations.
 - **A `warning` that resolves and comes back does notify again** within the day: the daily limit covers only an alert that keeps firing. A rule's `for:` is what keeps a flapping condition quiet.
@@ -37,14 +37,14 @@ Alert fatigue is real: people who are notified too often stop reading, and then 
 
 An alert is a `PrometheusRule` in the repo, in the place that matches who should get it.
 
-| Kind of alert                                                     | Lives in                                                                              | Who gets it                                           |
-| ----------------------------------------------------------------- | ------------------------------------------------------------------------------------- | ----------------------------------------------------- |
-| Platform alerts every cluster needs                               | `kubernetes/configs/platform-monitoring/`, one file per area                          | Every cluster, by listing the base                    |
-| An operator's alerts, for an operator only some clusters run      | A configs base named after the operator, such as `kubernetes/configs/cloudnative-pg/` | The clusters that list it, beside the operator itself |
-| A cluster's own exceptions: a threshold, an alert it doesn't want | A patch in the cluster's folder                                                       | That cluster                                          |
-| An app's alerts                                                   | With the app, under `kubernetes/apps/`                                                | Wherever the app runs                                 |
-| Host alerts                                                       | `examples/reference/kubernetes/observability/configs/platform-monitoring/lgtm/hosts/` | Every host                                            |
-| The observability stack's own, and `Watchdog`                     | `examples/reference/kubernetes/observability/configs/platform-monitoring/lgtm/`       | The observability cluster alone                       |
+| Kind of alert                                                     | Lives in                                                                                                                                                   | Who gets it                                           |
+| ----------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------- |
+| Platform alerts every cluster needs                               | `kubernetes/configs/platform-monitoring/`, one file per area                                                                                               | Every cluster, by listing the base                    |
+| An operator's alerts, for an operator only some clusters run      | A configs base named after the operator, such as `kubernetes/configs/cloudnative-pg/`                                                                      | The clusters that list it, beside the operator itself |
+| A cluster's own exceptions: a threshold, an alert it doesn't want | A patch in the cluster's folder                                                                                                                            | That cluster                                          |
+| An app's alerts                                                   | With the app, under `kubernetes/apps/`                                                                                                                     | Wherever the app runs                                 |
+| Host alerts                                                       | `cli/internal/component/starters/lgtm-monitoring/hosts/` (copied to `examples/reference/kubernetes/observability/configs/platform-monitoring/lgtm/hosts/`) | Every host                                            |
+| The observability stack's own, and `Watchdog`                     | `cli/internal/component/starters/lgtm-monitoring/` (copied to `examples/reference/kubernetes/observability/configs/platform-monitoring/lgtm/`)             | The observability cluster alone                       |
 
 - **A cluster's rules reach Mimir by themselves:** its Alloy syncs every `PrometheusRule` in the cluster to its own tenant. A rule added to the base needs no other wiring.
 - **Rules and monitors written as manifests go in the configs layer,** never beside an operator in the controllers layer. Their kinds are installed by a chart in that layer, and Flux checks every object of a layer before it applies any, so one there would stop a new cluster's first sync. A monitor that an operator's own chart creates is fine where the chart is.

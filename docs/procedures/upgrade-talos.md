@@ -2,7 +2,7 @@
 
 Upgrades a cluster's nodes to a newer Talos release, one node at a time.
 
-- **Needs:** the cluster running, every node Ready, and the new version merged to `main`: `talos_version` in `topology/clusters/<cluster>.yaml`. `talosctl` comes from the pinned platform release; to use another version, pin it in `[tools]` of `mise.toml` (which overrides the include).
+- **Needs:** the cluster running, every node Ready, and the new version merged to `main`: `talos_version` in `topology/clusters/<cluster>.yaml`. `talosctl` comes from the pinned platform release; to use another version, pin it in `[tools]` of `mise.toml`, which wins over the release's pin in `.mise/autark8s.toml`, and remove the pin afterwards.
 - **Leaves:** every node on the new Talos, Ready and schedulable, and each host's install ISO on the new version.
 
 Each node is drained, upgraded and rebooted. Upgrade one node per apply, with `-target`: `-parallelism=1` can still drain two workers at once, which leaves their pods nowhere to go.
@@ -13,9 +13,11 @@ Each node is drained, upgraded and rebooted. Upgrade one node per apply, with `-
    autark8s cluster tofu <cluster> -- plan
    ```
 
-   It updates each node's `talos_machine` in place (its `image`) and replaces each host's `libvirt_volume.talos_iso`. Stop on anything else, above all a VM or a disk being replaced. After a provider bump, run `autark8s cluster tofu <cluster> -- init` first.
+   It updates each node's `talos_machine` in place (its `image`), and replaces each host's `libvirt_volume.talos_iso` and each VM's `terraform_data.config_iso`, which writes the new config to the VM's config ISO without a restart. Stop on anything else, above all a VM or a disk being replaced. After a provider bump, run `autark8s cluster tofu <cluster> -- init` first.
 
-2. **Check what would block a drain:**
+2. **Take a snapshot:** follow all of [taking an etcd snapshot](take-an-etcd-snapshot.md) in this shell, then come back for step 3.
+
+3. **Check what would block a drain:**
 
    ```sh
    eval "$(autark8s cluster kubeconfig <cluster>)"
@@ -29,7 +31,7 @@ Each node is drained, upgraded and rebooted. Upgrade one node per apply, with `-
 
    For those, suspend Flux (`flux suspend kustomization --all -n flux-system`, and `flux suspend helmrelease <name> -n <namespace>` for a chart's own objects), then delete the budget or webhook, or turn the PDB off. The pods stop while their node reboots.
 
-3. **Replace the ISOs, then upgrade one node at a time,** the control plane first:
+4. **Replace the ISOs, then upgrade one node at a time,** the control plane first:
 
    ```sh
    autark8s cluster tofu <cluster> -- apply -target='module.host["<host>"].libvirt_volume.talos_iso'
@@ -38,7 +40,7 @@ Each node is drained, upgraded and rebooted. Upgrade one node per apply, with `-
 
    Before the next node, wait until every node is schedulable and every pod is ready again: `kubectl get nodes -o wide`, `kubectl get pods -A`.
 
-4. **Resume Flux,** if step 2 suspended it. It puts back what was deleted.
+5. **Resume Flux,** if step 3 suspended it. It puts back what was deleted.
 
 It worked when every node shows the new version in `OS-IMAGE` and none shows `SchedulingDisabled`.
 

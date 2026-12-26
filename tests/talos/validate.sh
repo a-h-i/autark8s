@@ -19,7 +19,7 @@
 # Nothing here touches a cluster or a real secret.
 set -euo pipefail
 root=$(cd "$(dirname -- "${BASH_SOURCE[0]}")/../.." && pwd -P)
-source "$root/autark8s-tools/lib/lib.sh"
+source "$root/scripts/lib/lib.sh"
 
 work=$(mktemp -d)
 cid=""
@@ -35,7 +35,7 @@ render=$root/tofu/tests/render
 # kube-apiserver compiles its authentication config at start. It passes once
 # the OIDC authenticator is built from it, which then fails to reach the issuer
 # offline. It dials etcd before compiling, so the dial proves nothing.
-apiserver_image=registry.k8s.io/kube-apiserver:v1.37.3@sha256:1a00343a748fe98faed757d719c4836465dfc63c96a6d3d07f2fc20397971773
+apiserver_image=registry.k8s.io/kube-apiserver:v1.37.4@sha256:f5047cb8d8f62ba5839d6bdff81857c87674f456f32137c98d7e76265b3ed62f
 runtime=$(command -v podman || command -v docker) || runtime=""
 
 if ! tofu -chdir="$render" init -backend=false -input=false -no-color >"$work/tofu.log" 2>&1; then
@@ -62,7 +62,8 @@ authn_compiles() {
   yq '.certs.k8sserviceaccount.key' "$b" | base64 --decode >"$dir/sa.key"
   # Files go in with `cp`, not a bind mount: CI's Docker daemon runs in another
   # container and can't see this one's files.
-  cid=$("$runtime" create --network none "$apiserver_image" kube-apiserver \
+  read -ra flags < <("$root/scripts/test-slice" --container "$runtime")
+  cid=$("$runtime" create "${flags[@]}" --network none "$apiserver_image" kube-apiserver \
     --advertise-address=127.0.0.1 --authorization-mode=RBAC --authentication-config=/authn.yaml \
     --etcd-servers=http://127.0.0.1:1 --service-account-issuer=https://validate.invalid \
     --service-account-key-file=/sa.key --service-account-signing-key-file=/sa.key)

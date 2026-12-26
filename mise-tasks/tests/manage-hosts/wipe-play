@@ -1,0 +1,167 @@
+#!/usr/bin/env -S scripts/traced bats
+#MISE description="The host collection's wipe playbook: its preview, its refusals and its end"
+#MISE depends=["build:cli", "ansible-deps"]
+#MISE sources=[
+#MISE   "scripts/traced",
+#MISE   "ansible/ansible_collections/**",
+#MISE   "fixture-projects/forgejo/autark8s.yaml",
+#MISE   "fixture-projects/forgejo/topology/**",
+#MISE   "scripts/capture-inventory.sh",
+#MISE   "tests/scripts/fixtures/install-guard/**",
+#MISE   "tests/scripts/install_play.bash",
+#MISE   "!**/__pycache__/**",
+#MISE ]
+#MISE outputs=[".cache/test-notes/manage-hosts-wipe-play"]
+#MISE output="summary"
+#MISE cache={enabled=true, command_inputs=["scripts/test-capabilities"]}
+# shellcheck shell=bats
+# shellcheck disable=SC1091,SC2154 # setup and the variables come from the file `load` reads.
+# This Source Code Form is subject to the terms of the Mozilla Public
+# License, v. 2.0. If a copy of the MPL was not distributed with this
+# file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+# Tests for ansible/ansible_collections/autark8s/host/playbooks/wipe.yml, against the install's stub server.
+
+load ../../../tests/scripts/install_play
+
+first=nvme-EXAMPLE_NVME_960GB_S0000001 second=nvme-EXAMPLE_NVME_960GB_S0000002
+
+# wipe [args]: the wipe of host-1 for real, with short waits.
+wipe() {
+  playbook=wipe
+  play --limit host-1 -e install_installer_wait=20 -e install_wipe_wait=1 -e install_jump_poll=0.1 -e install_poweroff_tries=3 "$@"
+}
+
+# not_wiped: the run failed, the server was not sent a kickstart, and nothing past the guard ran.
+not_wiped() {
+  [ "$status" -ne 0 ]
+  [ ! -e "$STUB_SERVER/ks.cfg" ]
+  nothing_destructive
+}
+
+@test "the preview names the drives, what they hold, the running VMs and the unencrypted data, and how to go on, and sends nothing" {
+  scenario host-1-installed
+  playbook=wipe
+  play --limit host-1 --check
+  [ "$status" -eq 0 ] || {
+    echo "$output"; return 1
+  }
+  [[ "$output" == *"\"id\": \"$first\""*"\"id\": \"$second\""* ]]
+  [[ "$output" == *"crypto_LUKS on /dev/"* ]]
+  [[ "$output" == *"2 VMs run on the server (qemu-system-x86): the wipe ends them"* ]]
+  [[ "$output" == *"not encrypted: "*"An SSD can keep old copies of such data where no command reaches them"* ]]
+  [[ "$output" == *"Nothing was changed. To erase every drive of host-1 and power it off, run autark8s host wipe host-1 --apply, which does not ask."* ]]
+  [ ! -e "$STUB_SERVER/ks.cfg" ]
+  nothing_destructive
+}
+
+@test "a real run erases a host with running VMs and no passphrase, powers it off, and writes no file of the operator" {
+  scenario host-1-installed
+  before=$(snapshot)
+  project=$(cd "$fx" && find topology ansible/inventory autark8s.yaml -type f -exec sha256sum {} +)
+  wipe
+  [ "$status" -eq 0 ] || {
+    echo "$output"; return 1
+  }
+  [ ! -s "$log/ssh-unexpected" ] || {
+    cat "$log/ssh-unexpected"; return 1
+  }
+  grep -qxF "main()" "$STUB_SERVER/ks.cfg"
+  [ -e "$STUB_SERVER/off" ]
+  [ ! -e "$STUB_SERVER/released" ]
+  [[ "$output" == *"$first overwritten"* ]]
+  [[ "$output" == *"Every drive of host-1 was erased. The server was told to power off and no longer answers. Check at the provider that it is off."*"Overwritten from start to end: "*"$first"* ]]
+  [ "$(snapshot)" = "$before" ]
+  [ "$(cd "$fx" && find topology ansible/inventory autark8s.yaml -type f -exec sha256sum {} +)" = "$project" ]
+  if ls "$TMPDIR"/*.known_hosts* >/dev/null 2>&1; then
+    echo "the run's known_hosts file is left"; return 1
+  fi
+}
+
+@test "the host's passphrase is not in what the wipe sends" {
+  scenario host-1-rescue
+  passphrase "$sentinel"
+  wipe -vvv
+  [ "$status" -eq 0 ]
+  [ -s "$STUB_SERVER/ks.cfg" ]
+  if grep -qF "$sentinel" "$STUB_SERVER/ks.cfg"; then
+    echo "the kickstart holds the passphrase"; return 1
+  fi
+  [[ "$output" != *"$sentinel"* ]]
+}
+
+@test "a disk the host file doesn't name is in the preview, and is erased" {
+  yq -i "del(.hardware.drives[] | select(.id == \"$second\"))" "$fx/topology/hosts/host-1.yaml"
+  scenario host-1-rescue
+  wipe --check
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"\"id\": \"$second\""*"isn't in the host file: it is erased too"* ]]
+  nothing_destructive
+  wipe
+  [ "$status" -eq 0 ]
+  [ -e "$STUB_SERVER/off" ]
+  [[ "$output" == *"Overwritten from start to end: "*"$second"* ]]
+}
+
+@test "a drive of the host file that is missing is named, the others are erased, and the run fails" {
+  scenario host-1-rescue "del(.drives.\"$second\") | .extra_by_id = []"
+  wipe --check
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"the drive $second isn't on the server: the others are erased, and the wipe then fails"* ]]
+  wipe
+  [ "$status" -ne 0 ]
+  [ -e "$STUB_SERVER/jumped" ]
+  [ ! -e "$STUB_SERVER/off" ]
+  [[ "$output" == *"$second was not erased: the host file names it, and the installer did not see it"*"Erased: $first."* ]]
+}
+
+@test "a server that answers with another SSH key is refused, in the preview and for real" {
+  scenario host-1-rescue
+  known="$addr1 ssh-ed25519 AAAAanother"
+  echo "$known" >"$HOME/.ssh/known_hosts"
+  for args in --check ""; do
+    # shellcheck disable=SC2086 # an empty word is no argument
+    wipe $args
+    refused_for_key "$known"
+  done
+}
+
+@test "a drive that can't be erased is named, the run fails, and the server stays on" {
+  scenario host-1-rescue
+  STUB_WIPE_FAILED=$second wipe
+  [ "$status" -ne 0 ]
+  [ -e "$STUB_SERVER/jumped" ]
+  [ ! -e "$STUB_SERVER/off" ]
+  [[ "$output" == *"host-1 is not wiped:"*"$second was not erased: [Errno 5] Input/output error"*"Erased: $first."*"The server stays on"* ]]
+  [[ "$output" != *"Every drive of host-1 was erased"* ]]
+}
+
+@test "a wipe that never ends is given up, and the server stays on" {
+  scenario host-1-rescue
+  STUB_WIPE=never wipe
+  [ "$status" -ne 0 ]
+  [ ! -e "$STUB_SERVER/off" ]
+  [[ "$output" == *"host-1 is not wiped:"*"the wipe did not end, and nothing changed for"* ]]
+}
+
+@test "a server that still answers after its power off is not called off" {
+  scenario host-1-rescue
+  STUB_POWEROFF=ignored wipe
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"Every drive of host-1 was erased, but the server still answers after it was told to power off."* ]]
+}
+
+@test "a server that did not jump keeps its drives, and the message speaks of the wipe" {
+  scenario host-1-rescue
+  STUB_JUMP=restart wipe
+  [ "$status" -ne 0 ]
+  [ ! -e "$STUB_SERVER/off" ]
+  [[ "$output" == *"It runs the system the wipe started from"*"Run the wipe again."* ]]
+}
+
+@test "a run that names no host contacts nothing" {
+  scenario host-1-rescue
+  playbook=wipe
+  play
+  refused_no_host
+}

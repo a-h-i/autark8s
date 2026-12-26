@@ -1,0 +1,148 @@
+#!/usr/bin/env -S scripts/traced bats
+#MISE description="Tests for scripts/cut-release-branch"
+#MISE sources=[
+#MISE   "scripts/traced",
+#MISE   "scripts/cut-release-branch",
+#MISE ]
+#MISE outputs=[".cache/test-notes/release-platform-cut-release-branch"]
+#MISE output="summary"
+#MISE cache={enabled=true, command_inputs=["scripts/test-capabilities"]}
+# shellcheck shell=bats
+# This Source Code Form is subject to the terms of the Mozilla Public
+# License, v. 2.0. If a copy of the MPL was not distributed with this
+# file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+# Tests for scripts/cut-release-branch, in a clone of a bare origin whose main has the commits
+# $first and $second, and whose branch `other` has $stray. A stub `gh` creates the ref that `gh api`
+# posts in the bare origin, or fails as gh does when GH_API_FAIL is set; answers `gh run list` with a
+# run for each workflow named in $GH_RUNS; and records each `gh workflow run` in $GH_LOG, failing when
+# GH_RUN_FAIL is set.
+
+setup() {
+  repo=$(cd "$BATS_TEST_DIRNAME/../../.." && pwd -P)
+  unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_PREFIX
+  mkdir -p "$BATS_TEST_TMPDIR/bin"
+  export GH_LOG=$BATS_TEST_TMPDIR/gh.log ORIGIN=$BATS_TEST_TMPDIR/origin.git
+  cat >"$BATS_TEST_TMPDIR/bin/gh" <<'STUB'
+#!/usr/bin/env bash
+case "$1 $2" in
+  "api --method")
+    if [[ -n ${GH_API_FAIL:-} ]]; then
+      echo "gh: Resource not accessible by integration (HTTP 403)" >&2
+      exit 1
+    fi
+    ref=${6#ref=} sha=${8#sha=}
+    git -C "$ORIGIN" update-ref "$ref" "$sha"
+    ;;
+  "run list")
+    # Every workflow has a run on main; GH_RUNS names those with one on the release branch.
+    [[ " $* " != *" --branch release/v0.1 "* || " ${GH_RUNS:-} " == *" $4 "* ]] && echo 1 || echo 0
+    ;;
+  "workflow run")
+    if [[ -n ${GH_RUN_FAIL:-} ]]; then
+      echo "HTTP 403: Resource not accessible by integration" >&2
+      exit 1
+    fi
+    echo "$3 $4 $5" >>"$GH_LOG"
+    ;;
+  *)
+    echo "unknown command \"$1 $2\" for \"gh\"" >&2
+    exit 1
+    ;;
+esac
+STUB
+  chmod +x "$BATS_TEST_TMPDIR/bin/gh"
+  PATH=$BATS_TEST_TMPDIR/bin:$PATH
+  export GIT_AUTHOR_NAME=test GIT_AUTHOR_EMAIL=test@example.com GIT_COMMITTER_NAME=test GIT_COMMITTER_EMAIL=test@example.com
+
+  git init --quiet --bare --initial-branch=main "$ORIGIN"
+  git clone --quiet "$ORIGIN" "$BATS_TEST_TMPDIR/work" 2>/dev/null
+  cd "$BATS_TEST_TMPDIR/work" || return 1
+  git commit --quiet --allow-empty -m "Prepare v0.1.0"
+  first=$(git rev-parse HEAD)
+  git commit --quiet --allow-empty -m "after it"
+  second=$(git rev-parse HEAD)
+  git switch --quiet -c other
+  git commit --quiet --allow-empty -m "not merged"
+  stray=$(git rev-parse HEAD)
+  git push --quiet origin main other
+}
+
+# origin <git args>: runs git in the bare origin.
+origin() { git -C "$ORIGIN" "$@"; }
+
+@test "creates release/vX.Y at the commit and starts host-vm and install-vm on it" {
+  run "$repo/scripts/cut-release-branch" v0.1 "$first"
+  [ "$status" -eq 0 ]
+  [ "$(origin rev-parse release/v0.1)" = "$first" ]
+  [ "$(cat "$GH_LOG")" = "host-vm.yaml --ref release/v0.1
+install-vm.yaml --ref release/v0.1" ]
+}
+
+@test "takes a commit merged to main since the last fetch" {
+  git push --quiet origin other:main
+  git update-ref refs/remotes/origin/main "$second"
+  run "$repo/scripts/cut-release-branch" v0.1 "$stray"
+  [ "$status" -eq 0 ]
+  [ "$(origin rev-parse release/v0.1)" = "$stray" ]
+}
+
+@test "refuses a commit that is not on main" {
+  run "$repo/scripts/cut-release-branch" v0.1 "$stray"
+  [ "$status" -eq 1 ]
+  [[ $output == *"$stray is not on main"* ]]
+  [ -z "$(origin branch --list 'release/*')" ]
+  [ ! -e "$GH_LOG" ]
+}
+
+@test "does nothing when the branch exists at the commit and each workflow has a run on it" {
+  origin branch release/v0.1 "$first"
+  GH_RUNS="host-vm.yaml install-vm.yaml" run "$repo/scripts/cut-release-branch" v0.1 "$first"
+  [ "$status" -eq 0 ]
+  [[ $output == *"release/v0.1 already exists at $first"* ]]
+  [ ! -e "$GH_LOG" ]
+}
+
+@test "a rerun starts the workflow that has no run on a branch it created" {
+  GH_RUN_FAIL=1 run "$repo/scripts/cut-release-branch" v0.1 "$first"
+  [ "$status" -eq 1 ]
+  GH_RUNS=host-vm.yaml run "$repo/scripts/cut-release-branch" v0.1 "$first"
+  [ "$status" -eq 0 ]
+  [ "$(cat "$GH_LOG")" = "install-vm.yaml --ref release/v0.1" ]
+}
+
+@test "refuses when the branch exists at another commit, and leaves it there" {
+  origin branch release/v0.1 "$second"
+  run "$repo/scripts/cut-release-branch" v0.1 "$first"
+  [ "$status" -eq 1 ]
+  [[ $output == *"release/v0.1 already exists at $second, not at $first"* ]]
+  [ "$(origin rev-parse release/v0.1)" = "$second" ]
+  [ ! -e "$GH_LOG" ]
+}
+
+@test "fails with gh's message when the branch can't be created, and starts nothing" {
+  GH_API_FAIL=1 run "$repo/scripts/cut-release-branch" v0.1 "$first"
+  [ "$status" -eq 1 ]
+  [[ $output == *"HTTP 403"* ]]
+  [[ $output == *"could not create release/v0.1 at $first"* ]]
+  [ ! -e "$GH_LOG" ]
+}
+
+@test "fails naming the command to run when a workflow can't be started" {
+  GH_RUN_FAIL=1 run "$repo/scripts/cut-release-branch" v0.1 "$first"
+  [ "$status" -eq 1 ]
+  [[ $output == *"start it by hand: gh workflow run host-vm.yaml --ref release/v0.1"* ]]
+}
+
+@test "fails when the commit is not in the repo" {
+  run "$repo/scripts/cut-release-branch" v0.1 no-such-commit
+  [ "$status" -eq 1 ]
+  [[ $output == *"no commit no-such-commit in this repo"* ]]
+}
+
+@test "refuses a tag in place of the minor line" {
+  run "$repo/scripts/cut-release-branch" v0.1.0 "$first"
+  [ "$status" -eq 2 ]
+  [[ $output == *"v0.1.0 is not vX.Y"* ]]
+  [ -z "$(origin branch --list 'release/*')" ]
+}

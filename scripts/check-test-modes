@@ -1,0 +1,31 @@
+#!/usr/bin/env bash
+# This Source Code Form is subject to the terms of the Mozilla Public
+# License, v. 2.0. If a copy of the MPL was not distributed with this
+# file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+# Fails on a file under mise-tasks/tests/ or mise-tasks/unit/ that isn't executable: it is no task to mise, so its tests would not
+# run and nothing would say so. Fails on a `#MISE` line below the header of any file under mise-tasks/, such as in a
+# heredoc: mise reads it as that task's own setting. Whatever starts the test tasks runs this first. Usage: scripts/check-test-modes
+set -euo pipefail
+cd -- "$(dirname -- "$0")/.."
+stray=""
+if [[ -d mise-tasks ]]; then
+  stray=$(find mise-tasks -name .bats -prune -o -type f -print | LC_ALL=C sort | while IFS= read -r file; do
+    awk -v file="$file" 'NR > 1 && !/^[[:space:]]*(#|$)/ { code = 1 }
+      code && /^(#|\/\/) ?(\[MISE\]|MISE) / { print file ":" FNR ": mise reads this line as the task\047s own setting: write it with printf" }' "$file"
+  done)
+fi
+[[ -z $stray ]] || {
+  echo "$stray" >&2; exit 1
+}
+folders=()
+for folder in mise-tasks/tests mise-tasks/unit; do
+  [[ ! -d $folder ]] || folders+=("$folder")
+done
+((${#folders[@]} > 0)) || exit 0
+plain=$(find "${folders[@]}" -name .bats -prune -o -type f ! -perm -u+x -print)
+[[ -n $plain ]] || exit 0
+while IFS= read -r file; do
+  echo "$file: not executable, so mise runs none of its tests: chmod +x it" >&2
+done <<<"$plain"
+exit 1

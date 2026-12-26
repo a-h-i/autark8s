@@ -159,7 +159,7 @@ go test ./...
 go vet ./...
 ```
 
-`mise run test-go` and `mise run lint-go` run the same, with the pre-push hook and CI.
+`mise run unit:dev-platform` and `mise run lint:go` run the same, with the pre-push hook and CI.
 
 ## Layout
 
@@ -297,6 +297,7 @@ A request that succeeds answers 200 with what it made, or 204 with nothing. Any 
 - **Any member of the group can have the workstation trust a root,** for every user of it: one the daemon makes, with no key left, whose one intermediate is for server authentication under the member's own names, `u<uid>.autark8s.internal`. What escapes that limit is under "What the limits do not hold" in the CA's section.
 - **Any member of the group can route a private or documentation range,** for every user of the workstation, when no route covers it yet. A range is held by its route, so while what holds the namespace's network is down, another member can take it.
 - **A member of the group routes only names of their own,** for every user of the workstation, to a resolver in a network namespace of their own. A request names no domain, so a member can ask for no name of another user's, of a company's network or of the internet.
+- **Left, because the group is one trust domain:** the daemon runs unconfined under SELinux (`unconfined_service_t`); a member can appear to it as any of their subordinate user IDs from Podman's user namespace, and so get links and roots under those IDs' suffixes; the cap of 32 connections is one for all users, and a caller that leaves holds its slot until its request ends, up to a minute; each trust request runs the store's tool, about 2 seconds, one request at a time, so a member can slow another's; and a route for a range a link already has, with a higher metric, is not seen by the kernel as the same route, so one that appears between the daemon's check and its own route stays beside it and loses to it.
 
 ## The engine
 
@@ -446,6 +447,7 @@ A service is a stand-in for an outside party, of one namespace, named by its nam
 - **Before a server starts, its namespace's DNS service runs:** starting a server starts the service when it does not run, whatever the reason: a restart of the workstation, the end of the user's session, or a service that failed. A service systemd is starting again is waited for until it answers, and started afresh when it does not; a start that fails stops the unit, so systemd does not keep trying behind the error. A zone or vSwitch changed meanwhile is read as the service starts. After a restart of the workstation the service is stopped, as its servers are: the network is gone, and the service listens on it. `namespace up` makes the network and starts the service. A namespace recorded before services existed gets its DNS service the same way.
 - **Removing a namespace removes its DNS service last,** with its zones, key and files. It stopped with the network, before.
 - **Logs** go to the journal: `journalctl --user -u autark8s-dev-dns-<namespace>.service`.
+- **Left:** a holder of the namespace's TSIG key can delete or change the record `acme.<suffix>`, and clients then do not find the ACME service by name until it is put back with an update; the engine dials the gateway and is not affected, and the next start of the DNS service does not bring it back.
 
 #### The Git service
 
@@ -493,6 +495,7 @@ It issues certificates for names under the namespace's suffix, to a cluster's ce
 - **The engine gets certificates from it for the services it runs,** for names under the namespace's suffix, a wildcard included, with a key of their own. It makes an account for each order and forgets its key. It keeps the certificate in its record, and gets a new one as the service starts with under 10 days left, with other names, or after the engine's CA was replaced. The S3 service's, the registry's and the OIDC service's are three.
 - **`service rm acme` leaves a running S3 service, registry and OIDC service as they are,** on the certificates they have. The next start of any of them makes an ACME service again.
 - **Logs** go to the journal: `journalctl --user -u autark8s-dev-acme-<namespace>.service`.
+- **Left:** anyone who reaches the ACME service's port can make accounts and orders, which fill its database. They get no certificate without the namespace's TSIG key, and `service rm acme` starts it afresh.
 
 #### The S3 service
 
@@ -514,6 +517,7 @@ It is the namespace's object storage, for OpenTofu's state and any client of S3.
 - **It keeps its buckets and key pair** through a restart of the service.
 - **`service rm s3` removes it with every bucket,** locked objects included, and its key pair: started again it is empty, with another secret key.
 - **Logs** go to the journal: `journalctl --user -u autark8s-dev-s3-<namespace>.service`.
+- **Left:** a bucket command holds the engine's lock while RustFS answers, up to 20 seconds a request, so a RustFS that hangs has the user's other commands that change something wait.
 
 #### The registry
 
@@ -609,6 +613,7 @@ How it works:
 - **It signs in by the authorization code flow,** with PKCE when the client asks for it, and takes refresh tokens. A name that is no user gets past the sign-in page, and then the server fails the client's token request (HTTP 500). Every other grant fails in the same way.
 - **Its files** are in `$XDG_STATE_HOME/autark8s-dev/services/<namespace>/oidc/etc/`: the configuration, which holds the signing key, the users and the keystore's password, and the keystore with the certificate and its key. They are the user's alone, and read-only to the container. No list, log, failure, command line or environment carries a key or the password, and neither does `service show`.
 - **Logs** go to the journal: `journalctl --user -u autark8s-dev-oidc-<namespace>.service`.
+- **Left:** anyone who reaches the port can make a start fail, by asking the server for another issuer before the engine asks for its own, which takes the engine's key; the next start has the same chance.
 
 ### The CA
 

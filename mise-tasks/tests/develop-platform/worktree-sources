@@ -1,0 +1,106 @@
+#!/usr/bin/env -S scripts/traced bats
+#MISE description="Tests for tasks in a worktree below .claude/worktrees"
+#MISE sources=[
+#MISE   "scripts/traced",
+#MISE   ".gitignore",
+#MISE   "cli/internal/check/home/lib/lib.sh",
+#MISE   "mise-tasks/check/task-sources",
+#MISE   "scripts/lib/check-task.sh",
+#MISE ]
+#MISE outputs=[".cache/test-notes/develop-platform-worktree-sources"]
+#MISE output="summary"
+#MISE cache={enabled=true, command_inputs=["scripts/test-capabilities"]}
+# shellcheck shell=bats
+# This Source Code Form is subject to the terms of the Mozilla Public
+# License, v. 2.0. If a copy of the MPL was not distributed with this
+# file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+# A checkout of the test's own, with this repository's .gitignore, and a worktree of it inside it, where
+# Claude Code makes its own. Its tasks have the shape of ours: a cached check, unit test and lint with `!@gitignore`.
+
+setup() {
+  command -v mise >/dev/null || skip "mise is not installed"
+  repo=$(cd "$BATS_TEST_DIRNAME/../../.." && pwd -P)
+  root=$(cd "$BATS_TEST_TMPDIR" && pwd -P)
+  co=$root/checkout
+  wt=$co/.claude/worktrees/wt
+  # mise keeps its own folders where they are; the checkout sits under the HOME the test gives it.
+  export MISE_DATA_DIR=${MISE_DATA_DIR:-${XDG_DATA_HOME:-$HOME/.local/share}/mise}
+  export HOME=$root MISE_TRUSTED_CONFIG_PATHS=$root MISE_TASK_CACHE_DIR=$root/cache MISE_STATE_DIR=$root/state
+  export MISE_OFFLINE=true MISE_AUTO_INSTALL=false MISE_NO_HOOKS=1
+  export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1
+  # A run of mise at a commit sets a ceiling of its own, which would stand in for the one under test.
+  unset MISE_CEILING_PATHS MISE_TASK_SKIP MISE_TASK_CACHE GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_PREFIX
+}
+
+# checkout: the repository, committed.
+checkout() {
+  git init -q "$co"
+  cp "$repo/.gitignore" "$co/"
+  mkdir -p "$co/scripts/lib" "$co/cli/internal/check/home/lib" "$co/mise-tasks/check" "$co/src"
+  cp "$repo/scripts/lib/check-task.sh" "$co/scripts/lib/"
+  cp "$repo/cli/internal/check/home/lib/lib.sh" "$co/cli/internal/check/home/lib/"
+  cp "$repo/mise-tasks/check/task-sources" "$co/mise-tasks/check/"
+  printf '[settings]\nexperimental = true\n' >"$co/mise.toml"
+  echo sound >"$co/src/file"
+  local task
+  for task in check/planted unit/planted lint/planted; do
+    mkdir -p "$co/mise-tasks/${task%/*}"
+    printf '%s\n' '#!/bin/sh' '#MISE sources=["src/**", "!@gitignore"]' '#MISE outputs=["out"]' \
+      '#MISE cache={enabled=true}' '! grep -q fault src/file && mkdir -p out' >"$co/mise-tasks/$task"
+    chmod +x "$co/mise-tasks/$task"
+  done
+  git -C "$co" add -A
+  git -C "$co" -c user.name=t -c user.email=t@example.invalid commit -qm files
+}
+
+# worktree: one below .claude/worktrees, whose tasks have passed and whose file then got a fault.
+worktree() {
+  git -C "$co" worktree add -q "$wt" -b wt
+  cd "$wt" || return
+  mise run check:planted ::: unit:planted ::: lint:planted
+  echo fault >src/file
+}
+
+@test "a fault in a worktree below .claude/worktrees fails a check, a unit test and a lint" {
+  checkout
+  worktree
+  local task
+  for task in check:planted unit:planted lint:planted; do
+    run mise run "$task"
+    [ "$status" -ne 0 ] || {
+      echo "$task passed: $output"
+      return 1
+    }
+    [[ $output != *"no matching files"* ]]
+  done
+  run mise run check:task-sources
+  [ "$status" -eq 0 ]
+}
+
+@test "mise started in the checkout with -C finds a worktree's faults" {
+  checkout
+  worktree
+  cd "$co" || return
+  local task
+  for task in check:planted unit:planted lint:planted; do
+    run mise -C "$wt" run "$task"
+    [[ $status -ne 0 && $output != *"no matching files"* ]] || {
+      echo "$task: $status $output"
+      return 1
+    }
+  done
+}
+
+@test "a repository checked out inside another that ignores it finds its sources" {
+  checkout
+  git init -q "$root/outer"
+  echo 'inner/' >"$root/outer/.gitignore"
+  printf '[settings]\n' >"$root/outer/mise.toml"
+  git clone -q "$co" "$root/outer/inner"
+  cd "$root/outer/inner" || return
+  mise run unit:planted
+  echo fault >src/file
+  run mise run unit:planted
+  [ "$status" -ne 0 ]
+}

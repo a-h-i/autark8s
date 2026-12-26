@@ -15,4 +15,4 @@ spec:
           annotations:
             summary: Nothing reports on a host's API proxy, so a lost route to a Kubernetes or Talos API would go unnoticed.
             description: "The API proxy's metrics on host {{ $labels.host }} are not answering."
-            runbook_url: https://github.com/a-h-i/autark8s/blob/main/docs/troubleshooting/api-unreachable.md
+            runbook_url: https://autark8s.org/docs/latest/troubleshooting/api-unreachable/

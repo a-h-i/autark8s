@@ -20,8 +20,8 @@ import (
 
 // stop saves the state of an update that stopped at version v, with the files its steps changed uncommitted, and
 // prints what the operator must do.
-func (o Options) stop(st *state, v string, changed []string, stopped []Unsettled) error {
-	st.Pending.Stopped, st.Pending.Changed, st.Pending.Named = true, changed, files(stopped)
+func (o Options) stop(st *state, v string, stopped []Unsettled) error {
+	st.Pending.Stopped, st.Pending.Named = true, files(stopped)
 	if err := st.save(o.Root); err != nil {
 		return err
 	}
@@ -103,6 +103,9 @@ func (o Options) inTargetsCLI(tag string, args []string, do func(*state) error) 
 	} else if err != nil {
 		return err
 	}
+	if err := ownWrittenLocks(o.Root, st.Pending); err != nil {
+		return err
+	}
 	return do(st)
 }
 
@@ -151,7 +154,12 @@ func (o Options) continueState(st *state) error {
 		return fmt.Errorf("fix these files first:\n%s", strings.Join(lines, "\n"))
 	}
 	if p.Stopped {
-		if err := commitAll(o.Root, commitMessage(p.Version), p.Changed); err != nil {
+		if o.raises(st, p.Version) {
+			if _, err := (raiseVersions{st}).Apply(Env{Root: o.Root, Version: p.Version, Out: o.Out}); err != nil {
+				return o.failed(st, p.Version, err, nil)
+			}
+		}
+		if err := commitAll(o.Root, commitMessage(p.Version), st.Pending.Changed); err != nil {
 			return o.failed(st, p.Version, err, nil)
 		}
 		end := o.committed(st, p.Version)
@@ -190,8 +198,12 @@ func (o Options) abortState(st *state) error {
 		return fmt.Errorf("these tracked files differ from HEAD and no step of the stopped version changed them, so --abort would discard your changes; commit, stash or undo them first:\n%s", strings.Join(others, "\n"))
 	}
 	var created []string
-	for _, f := range stageable(o.Root, p.Changed) {
-		if _, err := git(o.Root, "ls-files", "--error-unmatch", f); err != nil && !slices.Contains(p.UntrackedBefore, f) {
+	untracked, err := projectFiles(o.Root, p.Changed, false)
+	if err != nil {
+		return err
+	}
+	for _, f := range untracked {
+		if !slices.Contains(p.UntrackedBefore, f) {
 			created = append(created, f)
 		}
 	}

@@ -42,6 +42,7 @@ func hostMergeTo020(t *testing.T, root string, m update.Merge) (outcome, error) 
 }
 
 func TestTheHostRulesOfAProjectFromBeforeV020GainDriveSaturatedAndTheMergeAgainChangesNothing(t *testing.T) {
+	t.Parallel()
 	root, m := hostAlertsProject(t)
 	if strings.Contains(read(t, root, at(hostRulesFile, "a")), "DriveSaturated") {
 		t.Fatal("the project starts with the rule")
@@ -61,6 +62,7 @@ func TestTheHostRulesOfAProjectFromBeforeV020GainDriveSaturatedAndTheMergeAgainC
 }
 
 func TestAnAlertAddedToTheHostRulesIsKeptAndDriveSaturatedComesIn(t *testing.T) {
+	t.Parallel()
 	root, m := hostAlertsProject(t)
 	own := "        - alert: AdoptersOwnAlert\n          expr: vector(1)\n"
 	commitFiles(t, root, map[string]string{at(hostRulesFile, "a"): m.Bases["v0.0.1"] + own})
@@ -75,6 +77,7 @@ func TestAnAlertAddedToTheHostRulesIsKeptAndDriveSaturatedComesIn(t *testing.T) 
 }
 
 func TestAnEditedThresholdOfAnotherHostRuleIsKeptAndDriveSaturatedComesIn(t *testing.T) {
+	t.Parallel()
 	root, m := hostAlertsProject(t)
 	ours := replaceOnce(t, m.Bases["v0.0.1"], "< 0.15", "< 0.25")
 	commitFiles(t, root, map[string]string{at(hostRulesFile, "a"): ours})
@@ -89,6 +92,7 @@ func TestAnEditedThresholdOfAnotherHostRuleIsKeptAndDriveSaturatedComesIn(t *tes
 }
 
 func TestAnEditNextToWhereTheRuleGoesStopsTheUpdateWithGitsMarkers(t *testing.T) {
+	t.Parallel()
 	root, m := hostAlertsProject(t)
 	ours := replaceOnce(t, m.Bases["v0.0.1"], "        - alert: HostOutOfMemory\n", "        - alert: HostOutOfMemory # ours\n")
 	commitFiles(t, root, map[string]string{at(hostRulesFile, "a"): ours})
@@ -103,14 +107,5 @@ func TestAnEditNextToWhereTheRuleGoesStopsTheUpdateWithGitsMarkers(t *testing.T)
 	}
 	if got := read(t, root, at(hostRulesFile, "a")); !strings.Contains(got, "<<<<<<< ours\n") || !strings.Contains(got, "HostOutOfMemory # ours") || !strings.Contains(got, "alert: DriveSaturated") || !strings.Contains(got, ">>>>>>> v0.2.0\n") {
 		t.Errorf("the file has no markers around the edit:\n%s", got)
-	}
-}
-
-func TestTheHostRulesV020CarriesAreTheStartersAnAddedLgtmClusterGets(t *testing.T) {
-	root := newProject(t, pinned, "a")
-	autark8s(t, "--project", root, "cluster", "component", "add", "a", "app:lgtm")
-
-	if got := read(t, root, at(hostRulesFile, "a")); got != hostAlertsMerge(t).Theirs {
-		t.Errorf("the starter's host.yaml is not the file v0.2.0's snapshot carries:\n%s", got)
 	}
 }

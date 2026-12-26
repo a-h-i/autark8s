@@ -1,0 +1,70 @@
+# Findings
+
+What the runs showed, for whoever writes the next page or stage. All on the dev platform.
+
+## The move, one control plane
+
+Run: `tests/e2e/run move`, [the stage's page](../../../docs/contributing/dev-platform-tests.md#the-move-stage). The move needed no product change.
+
+- **`talos_cluster` changes in place** when the control plane is added and when the old one leaves. No plan replaced it.
+- **A sync between the reset and the topology edit starts the old VM again:** its plan changes `libvirt_domain` `running` from `false` to `true`. What the VM then does was not run.
+- **The old control plane's system disk leaves through sync alone.** Before it asks, sync lists the disk and names the control plane.
+- **What sync could detect:** a control plane that was reset and is still in the topology shows as a `libvirt_domain` plan with `running = false -> true`, for a node that `kubectl get nodes` no longer lists and etcd no longer has as a member. A control plane being added has no domain yet, so its plan is a create, not a start. Sync already reads the cluster for TopoLVM volumes.
+- **`autark8s cluster kubeconfig` and `cluster talosconfig` wait for the reset control plane while it is in the topology,** and fail (`dial tcp <old ip>:50000: no route to host`): the runbook says to keep one shell from step 1.
+- **The API proxy** can be seen from the workstation, through each host's address (`curl --resolve`) and `ssh`: both proxies answer after the join and after the reset, the old host's proxy stops and loses its config after the old control plane leaves, and the new host's has only the new control plane.
+- **The two-server stage has room for a second control plane** at 5120 MiB with a 96 GiB drive on the second server; at 6144 MiB and 64 GiB `host-capacity` fails. The stage grew by about 21 minutes.
+
+## The move, three control planes
+
+Run: `tests/e2e/run move3`, [the stage's page](../../../docs/contributing/dev-platform-tests.md#the-move3-stage). The move needed no product change.
+
+- **The fixture** is the small one, made three in the run's copy (`tests/e2e/three.sh`): a new fixture would repeat its secrets and its cluster name for a topology no check reads. Four servers: 8, 16, 8 and 8 GiB, so 42 GiB of available memory, 48 GiB of disk and about 56 minutes. The stage refuses below the memory.
+- **etcd kept three voting members answering** at every sample, from before the join to the end (388 samples). The join makes four, the reset three again.
+- **A host and its first control plane join in one change.** The commit adds the host to `hosts` and the control plane to the pool; the host is installed and on the vSwitch before. The plan makes the host's network, Talos ISO, volumes, domain and Talos machine. The runbook's prerequisite that the new host runs a node is dropped.
+- **The first apply of the join once failed** (`connection refused` to the new node's port 50000, while its VM booted): the second apply made the Talos machine. One run in three.
+- **`kubectl` through the API name answered `Unauthorized` on 12 of 30 calls** after a control plane had been suspended for 45 seconds by a `--break`: its clock was six minutes behind the host's and rejected a client certificate issued a minute before. It cleared when Talos set the clock.
+- **The break `replace`** of the `move` stage taints `talos_cluster`: the plan then says `is tainted, so it must be replaced`, which the stage's check used to miss.
+
+## One of three lost
+
+Run: `tests/e2e/run lost3`, [the stage's page](../../../docs/contributing/dev-platform-tests.md#the-lost3-stage).
+
+- **One plain `cluster sync` replaces it** under the same name: Talos removes the old member by hostname, and the new VM joins. It did so in four runs by hand, follower and leader, first by name and last, and in the stage with the first by name.
+- **[#1027](https://github.com/a-h-i/autark8s/issues/1027) did not appear:** the worker's Cilium listed the API's Service address with a backend at each of the three control planes.
+- **No run shows:** a retry after a failed apply; a disk that failed rather than was deleted; a large etcd (the runs held about 20 MB).
+
+## The only control plane lost
+
+Run: `tests/e2e/run lost`, [the stage's page](../../../docs/contributing/dev-platform-tests.md#the-lost-stage). It needed no product change.
+
+- **Sync makes the VM again and does not bootstrap etcd.** With the VM and its volumes gone, sync's refresh drops them from the state and its plan creates the domain, the system volume and the config ISO. `talos_cluster` is in the state, so no plan creates or replaces it, and after the apply etcd is `Preparing`. The state needed no help: the sync after the recovery changes nothing.
+- **The Cilium fault of [#1027](https://github.com/a-h-i/autark8s/issues/1027) appears** after the recovery onto a new VM: Flux's controllers, cert-manager and others crash with `no route to host` until Cilium restarts, and some stay in their restart delay for a few minutes.
+- **A volume claim made before the snapshot is bound again with its file.** The data is on the worker's disk and the claim's objects are in the snapshot.
+- **A smaller control plane can stall the cluster.** On the second server a control plane of 5120 MiB in place of one of 6144 MiB came back in one run of two with its scheduler evicted by the kubelet, and the cluster did not recover. The cause is not isolated. The stage therefore recovers on the same host.
+- **The other host was run once by hand.** The plan then moves the API name's record to the new host, and destroys the cluster's network and Talos ISO on the old host. `host configure <new-host>` comes first. The recovery went as on the same host.
+
+The case without a snapshot is run by `tests/e2e/run rebuild`, [the stage's page](../../../docs/contributing/dev-platform-tests.md#the-rebuild-stage).
+
+- **Sync makes the VM again and leaves `talos_cluster` alone**, as with a snapshot. `talosctl bootstrap` then starts an empty etcd, and `cluster bootstrap` installs Cilium, the policies and Flux again.
+- **The worker does not join the new control plane by itself.** Its kubelet does not make its Node object again, so for two minutes and more the cluster lists the control plane only, and `cluster bootstrap` waits five minutes for two nodes and then fails (seen by hand). Restarting the worker's kubelet registers it, with no reset: its disk, config and certificates are those of the old cluster, whose CAs the Talos secrets bundle keeps.
+- **What was lost, read from the cluster:** the volume claim and its volume, a Secret made in the cluster, and a certificate cert-manager issued with its Secret. The claim's file is still on the worker's disk.
+- **#1027 did not appear:** after the rebuild every pod was ready and stayed so for a minute, with no Cilium restart.
+
+## Not known
+
+- Whether `autark8s host configure <old-host> --apply` after a control plane came back on another host removes the old host's proxy; the other host was run by hand without it.
+
+## A dead host
+
+By hand on the dev platform, 2026-12-23, with one control plane and with three on three hosts. The report is a comment on [#1158](https://github.com/a-h-i/autark8s/issues/1158).
+
+- **The path that works:** forget the host's module in the state, take the host out of `hosts` and give the control plane a live host, `cluster sync`, `host configure` on each live host that runs a control plane, `cluster sync` again; then the recovery page of the case. `talos_cluster` was never created or replaced.
+- **An old host that comes back** is the danger: two control planes with one address, and sync saying "No changes".
+- **Not run:** the path without a snapshot from its own dead host; a dead host with data disks or only workers; two clusters on one dead host; a wiped server that joins again under the same name; real hardware.
+
+## Quorum lost
+
+By hand on the dev platform, 2026-12-23; the report is a comment on [#1158](https://github.com/a-h-i/autark8s/issues/1158). What the runs showed is in [the scenarios](iterations/3b-quorum-lost.md) and in [decisions.md](decisions.md#a-recovery-page-is-for-a-case-not-a-number-of-control-planes). Starting stopped control planes has a stage since: `tests/e2e/run quorum`.
+
+- **Runs of the `small` fixture share one Talos cluster ID,** and the public discovery service listed another run's node as a member. A stage that reads `get members` could be confused.
+- **Not run:** every control plane's host dead; a rebooted host that brings its control planes back.

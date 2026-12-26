@@ -1,12 +1,23 @@
 ---
+- name: "Check before opening it: {{ storage_action.vg }}"
+  ansible.builtin.include_tasks: claim.yml
+  vars:
+    storage_ref: "{{ storage_action.at }}"
+
 - name: Read the LUKS UUID of {{ storage_action.vg }}
-  ansible.builtin.command: cryptsetup luksUUID {{ storage_action.device }}
+  ansible.builtin.command: cryptsetup luksUUID {{ storage_device }}
   register: storage_open_uuid
   changed_when: false
 
 - name: Open the LUKS volume of {{ storage_action.vg }}
-  community.crypto.luks_device:
-    device: "{{ storage_action.device }}"
-    state: opened
-    name: luks-{{ storage_open_uuid.stdout }}
-    keyfile: /etc/luks/{{ storage_action.vg }}.key
+  ansible.builtin.command:
+    argv:
+      - cryptsetup
+      - open
+      - --type
+      - luks
+      - --key-file
+      - "/etc/luks/{{ storage_action.vg }}.key"
+      - "{{ storage_device }}"
+      - "luks-{{ storage_open_uuid.stdout }}"
+  changed_when: true

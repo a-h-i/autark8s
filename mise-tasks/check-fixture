@@ -1,0 +1,54 @@
+#!/usr/bin/env -S scripts/traced bash
+#MISE description="Run autark8s check on the fixture projects"
+#MISE tags=["check"]
+#MISE sources=[
+#MISE   "scripts/traced",
+#MISE   "cli/**",
+#MISE   "adi/**",
+#MISE   "kubernetes/**",
+#MISE   "fixture-projects/**",
+#MISE   "tofu/modules/**",
+#MISE   "docs/troubleshooting/**",
+#MISE   "scripts/check-fixture",
+#MISE   ".gitignore",
+#MISE   ".mise/**",
+#MISE   "mise.lock",
+#MISE   "mise.toml",
+#MISE   ".config",
+#MISE   ".config/mise",
+#MISE   ".config/mise.local.toml",
+#MISE   ".config/mise.toml",
+#MISE   ".config/mise/conf.d",
+#MISE   ".config/mise/config.local.toml",
+#MISE   ".config/mise/config.toml",
+#MISE   ".config/mise/mise.local.toml",
+#MISE   ".config/mise/mise.toml",
+#MISE   ".config/miserc.toml",
+#MISE   ".mise.*.toml",
+#MISE   ".mise.toml",
+#MISE   ".miserc*.toml",
+#MISE   ".tool-versions",
+#MISE   "autark8s.yaml",
+#MISE   "go.work",
+#MISE   "mise",
+#MISE   "mise.*.toml",
+#MISE   "mise.local.lock",
+#MISE   "mise/conf.d",
+#MISE   "mise/config.local.toml",
+#MISE   "mise/config.toml",
+#MISE   "!@gitignore",
+#MISE ]
+#MISE outputs=[".cache/lint/check-fixture"]
+#MISE output="summary"
+#MISE cache={enabled=true, command_inputs=["scripts/test-capabilities"]}
+# shellcheck shell=bash
+# This Source Code Form is subject to the terms of the Mozilla Public
+# License, v. 2.0. If a copy of the MPL was not distributed with this
+# file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+# autark8s check on both fixture projects, with the CLI and the DNS driver built from this checkout.
+set -euo pipefail
+scripts/check-fixture
+scripts/check-fixture --fixture small
+mkdir -p .cache/lint
+echo passed >.cache/lint/check-fixture

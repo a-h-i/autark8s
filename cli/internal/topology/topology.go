@@ -9,6 +9,7 @@ import (
 	"cmp"
 	"errors"
 	"fmt"
+	"io/fs"
 	"maps"
 	"net/netip"
 	"os"
@@ -72,21 +73,17 @@ type Entry struct {
 
 // EntryFiles lists the entry files under kubernetes/ in the project at root, by path; a file not named after its folder is not one.
 func EntryFiles(root string) ([]Entry, error) {
-	files, err := filepath.Glob(EntryFile(root, "*"))
+	files, err := fs.Glob(os.DirFS(root), EntryFile("", "*"))
 	if err != nil {
 		return nil, err
 	}
 	var entries []Entry
 	for _, f := range files {
 		cluster := filepath.Base(filepath.Dir(f))
-		if f != EntryFile(root, cluster) {
+		if f != EntryFile("", cluster) {
 			continue
 		}
-		rel, err := filepath.Rel(root, f)
-		if err != nil {
-			return nil, err
-		}
-		entries = append(entries, Entry{Cluster: cluster, Path: filepath.ToSlash(rel)})
+		entries = append(entries, Entry{Cluster: cluster, Path: f})
 	}
 	return entries, nil
 }
@@ -143,7 +140,7 @@ func (c Cluster) FirstControlPlane() (Node, error) {
 // ReadCluster reads the topology file of the cluster in the project at root.
 func ReadCluster(root, cluster string) (Cluster, error) {
 	path := ClusterFile(root, cluster)
-	if filepath.Base(cluster) != cluster {
+	if filepath.Base(cluster) != cluster || cluster == "." || cluster == ".." {
 		return Cluster{}, fmt.Errorf("%q is not a cluster's name", cluster)
 	}
 	raw, err := os.ReadFile(path)
@@ -197,7 +194,7 @@ func ParseCluster(path string, raw []byte) (Cluster, error) {
 
 // Clusters returns the names of the clusters the topology of the project at root has, sorted.
 func Clusters(root string) ([]string, error) {
-	files, err := filepath.Glob(ClusterFile(root, "*"))
+	files, err := fs.Glob(os.DirFS(root), ClusterFile("", "*"))
 	if err != nil {
 		return nil, err
 	}
@@ -311,10 +308,12 @@ func ReadHost(root, host string) (Host, error) {
 
 // VSwitch is what the commands read from a vSwitch's topology file.
 type VSwitch struct {
-	Name     string
-	VLAN     int
-	Clusters map[string]bool // the clusters on it
-	Blocks   map[string][]AddressBlock
+	Path       string
+	ProviderID int
+	Name       string
+	VLAN       int
+	Clusters   map[string]bool // the clusters on it
+	Blocks     map[string][]AddressBlock
 }
 
 // AddressBlock is a block of public addresses a cluster may hand out.
@@ -344,23 +343,25 @@ func AddressBlocks(root, cluster string) ([]AddressBlock, error) {
 
 // VSwitches reads the vSwitch files of the project at root, sorted by file name.
 func VSwitches(root string) ([]VSwitch, error) {
-	paths, err := filepath.Glob(VSwitchFile(root, "*"))
+	files, err := fs.Glob(os.DirFS(root), VSwitchFile("", "*"))
 	if err != nil {
 		return nil, err
 	}
-	switches := make([]VSwitch, 0, len(paths))
-	for _, path := range paths {
+	switches := make([]VSwitch, 0, len(files))
+	for _, f := range files {
+		path := filepath.Join(root, f)
 		var file struct {
-			Name     string `yaml:"name"`
-			VLAN     int    `yaml:"vlan"`
-			Clusters map[string]struct {
+			ProviderID int    `yaml:"provider_id"`
+			Name       string `yaml:"name"`
+			VLAN       int    `yaml:"vlan"`
+			Clusters   map[string]struct {
 				Addresses []AddressBlock `yaml:"addresses"`
 			} `yaml:"clusters"`
 		}
 		if err := read(path, &file); err != nil {
 			return nil, err
 		}
-		v := VSwitch{Name: file.Name, VLAN: file.VLAN, Clusters: make(map[string]bool, len(file.Clusters)), Blocks: make(map[string][]AddressBlock, len(file.Clusters))}
+		v := VSwitch{Path: path, ProviderID: file.ProviderID, Name: file.Name, VLAN: file.VLAN, Clusters: make(map[string]bool, len(file.Clusters)), Blocks: make(map[string][]AddressBlock, len(file.Clusters))}
 		for c, on := range file.Clusters {
 			v.Clusters[c], v.Blocks[c] = true, on.Addresses
 		}

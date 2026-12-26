@@ -8,6 +8,7 @@
 package release
 
 import (
+	"context"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
@@ -18,6 +19,7 @@ import (
 	"os"
 	"regexp"
 	"strconv"
+	"time"
 )
 
 // Release is one release GitHub lists.
@@ -30,8 +32,6 @@ type Release struct {
 // Releases lists the releases of the platform's repository.
 type Releases interface {
 	List() ([]Release, error)
-	// Branch returns the branch a release's commit is on, main or its line's release branch, and the commit.
-	Branch(tag string) (string, string, error)
 }
 
 // GitHub reads releases from the GitHub API.
@@ -47,7 +47,7 @@ func (g GitHub) List() ([]Release, error) {
 	var all []Release
 	for page := 1; ; page++ {
 		var batch []Release
-		if _, err := g.get(fmt.Sprintf("repos/%s/releases?per_page=100&page=%d", Repository, page), &batch); err != nil {
+		if _, err := g.get(context.Background(), fmt.Sprintf("repos/%s/releases?per_page=100&page=%d", Repository, page), &batch); err != nil {
 			return nil, fmt.Errorf("list the releases of %s: %w", Repository, err)
 		}
 		if len(batch) == 0 {
@@ -62,17 +62,17 @@ var commitSHA = regexp.MustCompile(`^[0-9a-f]{40}$`)
 // Branch returns the branch the tag's commit is on, and the commit: main, or else the release branch of the
 // tag's own minor line, release/vX.Y. A tag on neither, or a question GitHub does not answer, is an error.
 func (g GitHub) Branch(tag string) (string, string, error) {
-	return g.BranchIn(Repository, tag)
+	return g.BranchIn(context.Background(), Repository, tag)
 }
 
 // BranchIn is Branch for a tag of another repository, as <owner>/<repo>.
-func (g GitHub) BranchIn(repository, tag string) (string, string, error) {
+func (g GitHub) BranchIn(ctx context.Context, repository, tag string) (string, string, error) {
 	line, err := LineBranch(tag)
 	if err != nil {
 		return "", "", err
 	}
 	for _, branch := range []string{"main", line} {
-		commit, on, err := g.commitOn(repository, branch, tag)
+		commit, on, err := g.commitOn(ctx, repository, branch, tag)
 		if err != nil {
 			return "", "", err
 		}
@@ -107,14 +107,14 @@ func LineBranch(tag string) (string, error) {
 }
 
 // commitOn returns the commit tag names in repository and whether it is on branch.
-func (g GitHub) commitOn(repository, branch, tag string) (string, bool, error) {
+func (g GitHub) commitOn(ctx context.Context, repository, branch, tag string) (string, bool, error) {
 	var body struct {
 		Status    string `json:"status"`
 		MergeBase struct {
 			SHA string `json:"sha"`
 		} `json:"merge_base_commit"`
 	}
-	if _, err := g.get(fmt.Sprintf("repos/%s/compare/%s...%s?per_page=1", repository, url.PathEscape(branch), url.PathEscape(tag)), &body); err != nil {
+	if _, err := g.get(ctx, fmt.Sprintf("repos/%s/compare/%s...%s?per_page=1", repository, url.PathEscape(branch), url.PathEscape(tag)), &body); err != nil {
 		return "", false, fmt.Errorf("cannot ask GitHub whether %s is on %s: %w", tag, branch, err)
 	}
 	if (body.Status != "behind" && body.Status != "identical") || !commitSHA.MatchString(body.MergeBase.SHA) {
@@ -157,7 +157,7 @@ func (g GitHub) Attestations(sum string) ([]json.RawMessage, error) {
 			Bundle json.RawMessage `json:"bundle"`
 		} `json:"attestations"`
 	}
-	status, err := g.get(fmt.Sprintf("repos/%s/attestations/sha256:%s", Repository, sum), &body)
+	status, err := g.get(context.Background(), fmt.Sprintf("repos/%s/attestations/sha256:%s", Repository, sum), &body)
 	if status == http.StatusNotFound {
 		return nil, nil
 	}
@@ -172,11 +172,11 @@ func (g GitHub) Attestations(sum string) ([]json.RawMessage, error) {
 }
 
 // HostKeys returns the SSH host keys of github.com, each as its type and its base64.
-func (g GitHub) HostKeys() ([]string, error) {
+func (g GitHub) HostKeys(ctx context.Context) ([]string, error) {
 	var body struct {
 		Keys []string `json:"ssh_keys"`
 	}
-	if _, err := g.get("meta", &body); err != nil {
+	if _, err := g.get(ctx, "meta", &body); err != nil {
 		return nil, fmt.Errorf("cannot ask GitHub for its SSH host keys: %w", err)
 	}
 	return body.Keys, nil
@@ -184,12 +184,12 @@ func (g GitHub) HostKeys() ([]string, error) {
 
 // get decodes the JSON GitHub's API answers at path into v, with GITHUB_TOKEN when it is set; it returns
 // the answer's status, and an error for any but 200.
-func (g GitHub) get(path string, v any) (int, error) {
+func (g GitHub) get(ctx context.Context, path string, v any) (int, error) {
 	base := g.API
 	if base == "" {
 		base = "https://api.github.com"
 	}
-	req, err := http.NewRequest(http.MethodGet, base+"/"+path, nil)
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, base+"/"+path, nil)
 	if err != nil {
 		return 0, err
 	}
@@ -203,7 +203,23 @@ func (g GitHub) get(path string, v any) (int, error) {
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusOK {
-		return resp.StatusCode, fmt.Errorf("GitHub answered %s", resp.Status)
+		return resp.StatusCode, refusal(resp)
 	}
 	return resp.StatusCode, json.NewDecoder(resp.Body).Decode(v)
+}
+
+// refusal is the error for an answer that is not a 200; one over GitHub's request limit says when to try again,
+// and how to raise the limit when no GITHUB_TOKEN is set.
+func refusal(resp *http.Response) error {
+	if resp.Header.Get("X-RateLimit-Remaining") != "0" || resp.StatusCode != http.StatusForbidden && resp.StatusCode != http.StatusTooManyRequests {
+		return fmt.Errorf("GitHub answered %s", resp.Status)
+	}
+	wait := "later"
+	if reset, err := strconv.ParseInt(resp.Header.Get("X-RateLimit-Reset"), 10, 64); err == nil {
+		wait = "after " + time.Unix(reset+59, 0).Format("15:04")
+	}
+	if os.Getenv("GITHUB_TOKEN") == "" {
+		wait += ", or set GITHUB_TOKEN to a GitHub token, which has a higher limit"
+	}
+	return fmt.Errorf("GitHub answered %s: its limit on requests is reached; try again %s", resp.Status, wait)
 }

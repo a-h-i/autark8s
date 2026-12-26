@@ -35,7 +35,7 @@ class ActionModule(ActionBase):
         try:
             arguments = check_arguments(self._task.args)
         except ValueError as error:
-            raise AnsibleActionFail(f"install_prepare: {error}") from error
+            raise AnsibleActionFail("install_prepare") from error
         if self._play_context.check_mode:
             return {"skipped": True, "changed": False, "msg": "check mode: nothing is prepared"}
         ssh, template, script, tree, checksums, cmdline = arguments
@@ -43,7 +43,7 @@ class ActionModule(ActionBase):
             kickstart = self._render(template, task_vars or {})
             return prepare(ssh, kickstart, script, tree, checksums, cmdline, _run)
         except (ValueError, RuntimeError) as error:
-            raise AnsibleActionFail(f"install_prepare: {error}") from error
+            raise AnsibleActionFail("install_prepare") from error
 
     def _render(self, name, task_vars):
         """Returns the role's template `name` rendered with the task's variables and install_ks_passphrase from luks_passphrase."""

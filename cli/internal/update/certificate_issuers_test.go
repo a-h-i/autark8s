@@ -1,0 +1,200 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+package update_test
+
+import (
+	"strings"
+	"testing"
+
+	"github.com/a-h-i/autark8s/cli/internal/project"
+	"github.com/a-h-i/autark8s/cli/internal/update"
+)
+
+func TestCertificateIssuersMovesEmailAndKeepsComments(t *testing.T) {
+	t.Parallel()
+	const before = "# Leading header comment\n" +
+		"# Second line\n\n" +
+		"dns:\n" +
+		"  infra:\n" +
+		"    zone: infra.example.com\n" +
+		"  # Contact address comment\n" +
+		"  acme_email: ops@example.com # inline comment\n" +
+		"  default:\n" +
+		"    host:\n" +
+		"      primary: 9.9.9.9\n" +
+		"      secondary: 149.112.112.112\n"
+	const want = "# Leading header comment\n" +
+		"# Second line\n\n" +
+		"dns:\n" +
+		"  infra:\n" +
+		"    zone: infra.example.com\n" +
+		"  default:\n" +
+		"    host:\n" +
+		"      primary: 9.9.9.9\n" +
+		"      secondary: 149.112.112.112\n" +
+		"certificates:\n" +
+		"  issuers:\n" +
+		"    letsencrypt-dns01:\n" +
+		"      acme:\n" +
+		"        server: " + project.LetsEncryptProductionServer + "\n" +
+		"        # Contact address comment\n" +
+		"        email: ops@example.com # inline comment\n" +
+		"        challenge: dns01\n"
+	root := t.TempDir()
+	write(t, root, "autark8s.yaml", before)
+
+	changed, err := (update.CertificateIssuers{}).Apply(update.Env{Root: root})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(changed) != 1 || changed[0] != "autark8s.yaml" {
+		t.Fatalf("changed = %v, want [autark8s.yaml]", changed)
+	}
+	if got := read(t, root, "autark8s.yaml"); got != want {
+		t.Errorf("autark8s.yaml:\n%s\nwant:\n%s", got, want)
+	}
+	if second, err := (update.CertificateIssuers{}).Apply(update.Env{Root: root}); err != nil || len(second) != 0 {
+		t.Errorf("second run changed %v, err=%v", second, err)
+	}
+}
+
+func TestCertificateIssuersRemovesEmptyOrNullWithoutAddingCertificates(t *testing.T) {
+	t.Parallel()
+	for name, tc := range map[string]struct {
+		input string
+		want  string
+	}{
+		"empty with other dns keys": {
+			input: "# Header\ndns:\n  infra:\n    zone: infra.example.com\n  acme_email: \"\"\n",
+			want:  "# Header\ndns:\n  infra:\n    zone: infra.example.com\n",
+		},
+		"null only key in dns with trailing section": {
+			input: "# Header\ndns:\n  acme_email: null\nrepo:\n  url: ssh://git@github.com/o/p\n",
+			want:  "# Header\nrepo:\n  url: ssh://git@github.com/o/p\n",
+		},
+		"blank only key in file": {
+			input: "# Header\ndns:\n  acme_email:\n",
+			want:  "# Header\n\n{}\n",
+		},
+		"omitted": {
+			input: "# Header\ndns:\n  infra:\n    zone: infra.example.com\n",
+			want:  "# Header\ndns:\n  infra:\n    zone: infra.example.com\n",
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			root := t.TempDir()
+			write(t, root, "autark8s.yaml", tc.input)
+			if _, err := (update.CertificateIssuers{}).Apply(update.Env{Root: root}); err != nil {
+				t.Fatal(err)
+			}
+			if got := read(t, root, "autark8s.yaml"); got != tc.want {
+				t.Errorf("autark8s.yaml:\n%q\nwant:\n%q", got, tc.want)
+			}
+		})
+	}
+}
+
+func TestCertificateIssuersTransfersHeaderAndLineCommentWhenDNSWasOnlyACMEEmail(t *testing.T) {
+	t.Parallel()
+	root := t.TempDir()
+	write(t, root, "autark8s.yaml", "# Leading header\ndns: # dns note\n  acme_email: ops@example.com\n")
+	if _, err := (update.CertificateIssuers{}).Apply(update.Env{Root: root}); err != nil {
+		t.Fatal(err)
+	}
+	want := "# Leading header\n" +
+		"certificates: # dns note\n" +
+		"  issuers:\n" +
+		"    letsencrypt-dns01:\n" +
+		"      acme:\n" +
+		"        server: " + project.LetsEncryptProductionServer + "\n" +
+		"        email: ops@example.com\n" +
+		"        challenge: dns01\n"
+	if got := read(t, root, "autark8s.yaml"); got != want {
+		t.Errorf("autark8s.yaml:\n%s\nwant:\n%s", got, want)
+	}
+}
+
+func TestCertificateIssuersPreservesAnchorsAndFollowsAliases(t *testing.T) {
+	t.Parallel()
+	t.Run("anchor", func(t *testing.T) {
+		t.Parallel()
+		root := t.TempDir()
+		write(t, root, "autark8s.yaml", "dns:\n  acme_email: &c ops@example.com\nnotify: *c\n")
+		if _, err := (update.CertificateIssuers{}).Apply(update.Env{Root: root}); err != nil {
+			t.Fatal(err)
+		}
+		want := "certificates:\n" +
+			"  issuers:\n" +
+			"    letsencrypt-dns01:\n" +
+			"      acme:\n" +
+			"        server: " + project.LetsEncryptProductionServer + "\n" +
+			"        email: &c ops@example.com\n" +
+			"        challenge: dns01\n" +
+			"notify: *c\n"
+		if got := read(t, root, "autark8s.yaml"); got != want {
+			t.Errorf("autark8s.yaml:\n%s\nwant:\n%s", got, want)
+		}
+	})
+	t.Run("alias", func(t *testing.T) {
+		t.Parallel()
+		root := t.TempDir()
+		write(t, root, "autark8s.yaml", "contact: &c ops@example.com\ndns:\n  acme_email: *c\n")
+		if _, err := (update.CertificateIssuers{}).Apply(update.Env{Root: root}); err != nil {
+			t.Fatal(err)
+		}
+		want := "contact: &c ops@example.com\n" +
+			"certificates:\n" +
+			"  issuers:\n" +
+			"    letsencrypt-dns01:\n" +
+			"      acme:\n" +
+			"        server: " + project.LetsEncryptProductionServer + "\n" +
+			"        email: *c\n" +
+			"        challenge: dns01\n"
+		if got := read(t, root, "autark8s.yaml"); got != want {
+			t.Errorf("autark8s.yaml:\n%s\nwant:\n%s", got, want)
+		}
+	})
+}
+
+func TestCertificateIssuersRefusesConflictWithExistingCertificates(t *testing.T) {
+	t.Parallel()
+	const before = "dns:\n" +
+		"  acme_email: ops@example.com\n" +
+		"certificates:\n" +
+		"  issuers:\n" +
+		"    company-ca:\n" +
+		"      acme:\n" +
+		"        server: https://acme.corp.internal/directory\n" +
+		"        challenge: dns01\n"
+	root := t.TempDir()
+	write(t, root, "autark8s.yaml", before)
+	_, err := (update.CertificateIssuers{}).Apply(update.Env{Root: root})
+	if err == nil || !strings.Contains(err.Error(), "dns.acme_email") || !strings.Contains(err.Error(), "certificates") {
+		t.Fatalf("got %v, want conflict naming dns.acme_email and certificates", err)
+	}
+	if got := read(t, root, "autark8s.yaml"); got != before {
+		t.Errorf("file was modified:\n%s", got)
+	}
+}
+
+func TestUpdateV023MigratesV022HeaderAndMatchesInitHeader(t *testing.T) {
+	t.Parallel()
+	root := newProject(t, "v0.2.2", "a")
+	leftHeader := read(t, leftBehindData, "after.autark8s.yaml")
+	oldBody := "dns:\n  infra:\n    zone: infra.example.com\n  acme_email: admin@example.com\n  default:\n    host:\n      primary: 9.9.9.9\n      secondary: 149.112.112.112\n    cluster:\n      primary: 9.9.9.9\n      secondary: 149.112.112.112\n"
+	commitFiles(t, root, map[string]string{"autark8s.yaml": leftHeader + oldBody})
+
+	res, err := runUpdate(t, root, update.Options{Releases: releases("v0.2.2", "v0.2.3"), Snapshots: update.Registered(), Apply: true})
+	if err != nil {
+		t.Fatalf("%v\n%s", err, res.out)
+	}
+
+	fresh := newProject(t, "v0.2.3", "a")
+	want, _, _ := strings.Cut(read(t, fresh, "autark8s.yaml"), "repo:\n")
+	if got := read(t, root, "autark8s.yaml"); got != want {
+		t.Errorf("autark8s.yaml:\n%s\nwant:\n%s", got, want)
+	}
+}

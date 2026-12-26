@@ -4,11 +4,13 @@
 # file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 # Build, lint and test a unit's packages for one release of a distribution, in its build-tools image.
-# Usage: packaging/check-unit UNIT DIST RELEASE, from the repository's root. The unit's check workflow runs it.
+# Usage: packaging/check-unit UNIT DIST RELEASE, from the repository's root. pkg-check.yaml runs it.
 #
-# It builds the unit and the units it needs (packaging/build-unit --with-needs), then runs the unit's test as root
-# in the image, with DIST and RELEASE: packaging/<unit>/test, or packaging/test-install when it has none.
+# It builds the unit and the units it needs (packaging/build-unit --with-needs), builds the unit once more and fails
+# unless both builds gave the same packages (packaging/compare-builds), then runs the unit's test as root in the
+# image, with DIST and RELEASE: packaging/<unit>/test, or packaging/test-install when it has none.
 set -euo pipefail
+source packaging/lib.sh
 [[ $# -eq 3 ]] || {
   echo "usage: packaging/check-unit UNIT DIST RELEASE" >&2
   exit 2
@@ -17,6 +19,12 @@ unit=$1
 dist=$2
 release=$3
 packaging/build-unit --with-needs "$dist" "$release" "$unit"
+out=packaging/$unit/build/$dist$release/$(package_format "$dist")
+rm -rf "$out.first"
+mv "$out" "$out.first"
+packaging/build-unit "$dist" "$release" "$unit"
+"images/$dist-build-tools/run" --release "$release" packaging/compare-builds "$out.first" "$out"
+rm -rf "$out.first"
 test=(packaging/test-install "$unit")
 [[ ! -x packaging/$unit/test ]] || test=("packaging/$unit/test")
 "images/$dist-build-tools/run" --release "$release" --root "${test[@]}" "$dist" "$release"

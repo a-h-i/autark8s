@@ -10,7 +10,6 @@ import (
 	"github.com/a-h-i/autark8s/cli/autark8s/cmd/flags"
 	"github.com/a-h-i/autark8s/cli/autark8s/cmd/interact"
 	"github.com/a-h-i/autark8s/cli/internal/prove"
-	"github.com/a-h-i/autark8s/cli/internal/tool"
 )
 
 func proveCommand() *cobra.Command {
@@ -40,11 +39,7 @@ func proveMirrorCommand() *cobra.Command {
 		Args:    cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			defer interact.Interruptible(cmd)()
-			root, err := flags.ProjectRoot(cmd)
-			if err != nil {
-				return err
-			}
-			env, err := tool.For(root)
+			env, err := flags.ProjectEnv(cmd)
 			if err != nil {
 				return err
 			}

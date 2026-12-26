@@ -13,12 +13,13 @@
 # under examples/ and fixture-projects/, which are a project's pins, not the platform's. Every run
 # rebuilds the whole file from the folder, so a candidate, the release and a run after editing a note
 # in the folder all give the notes now present; with none, the file holds the title and Dependencies.
+# It also moves the update journey's scripts of tests/update-journey/unreleased/ into tests/update-journey/vX.Y.Z/.
 # It first fetches the tags of origin, when there is one. It refuses a version already tagged and
-# uncommitted changes outside docs/releases/, and commits and tags nothing: it prints the commands that do, which
+# uncommitted changes outside docs/releases/ and those two folders, and commits and tags nothing: it prints the commands that do, which
 # leave out ADI's notes in docs/releases/adi/.
 set -euo pipefail
-# shellcheck source=../autark8s-tools/lib/lib.sh
-source "$(dirname -- "${BASH_SOURCE[0]}")/../autark8s-tools/lib/lib.sh"
+# shellcheck source=lib/lib.sh
+source "$(dirname -- "${BASH_SOURCE[0]}")/lib/lib.sh"
 
 here=$(cd -P -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)
 root=$(dirname -- "$here")
@@ -32,9 +33,10 @@ if git -C "$root" remote get-url origin >/dev/null 2>&1; then
 fi
 
 notes=docs/releases/unreleased
+journey=tests/update-journey
 target=docs/releases/$version.md
 git -C "$root" rev-parse -q --verify "refs/tags/$version" >/dev/null && die "prepare-release: $version is already tagged"
-[[ -z $(git -C "$root" status --porcelain -- . ':!docs/releases') ]] || die "prepare-release: uncommitted changes: commit or stash them first"
+[[ -z $(git -C "$root" status --porcelain -- . ':!docs/releases' ":!$journey/unreleased" ":!$journey/$version") ]] || die "prepare-release: uncommitted changes: commit or stash them first"
 
 last=$(cd "$root" && "$here/last-release" --before "$version") || die "prepare-release: could not find the last release"
 
@@ -76,12 +78,25 @@ else
 fi
 (cd "$root" && prettier --write --log-level warn "$target") || die "prepare-release: prettier could not format $target"
 
+scripts=("$root/$journey"/unreleased/*)
+if ((${#scripts[@]})); then
+  mkdir -p "$root/$journey/$version"
+  for script in "${scripts[@]}"; do
+    moved=$journey/$version/${script##*/}
+    [[ ! -e $root/$moved ]] || echo "prepare-release: $moved is replaced by the one in $journey/unreleased/"
+    mv -f "$script" "$root/$moved"
+  done
+  rmdir "$root/$journey/unreleased" 2>/dev/null || true
+fi
+paths="docs/releases ':!docs/releases/adi'"
+[[ ! -d $root/$journey/$version ]] || paths+=" $journey"
+
 rc=$(git -C "$root" tag -l "$version-rc.*" | sed -n -E 's/.*-rc\.([0-9]+)$/\1/p' | sort -n | tail -1)
 next_tag=$version-rc.$((${rc:-0} + 1))
 
 cat <<MSG
 Wrote $target. Review it, then:
-  git add -A docs/releases ':!docs/releases/adi'
+  git add -A $paths
   git commit -m "docs: prepare $version release notes"
   git tag -s $next_tag -m $next_tag    (or $version for the release)
 MSG

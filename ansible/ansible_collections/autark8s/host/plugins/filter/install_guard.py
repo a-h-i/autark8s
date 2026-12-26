@@ -1,4 +1,3 @@
-#!/usr/bin/env python3
 # This Source Code Form is subject to the terms of the Mozilla Public
 # License, v. 2.0. If a copy of the MPL was not distributed with this
 # file, You can obtain one at https://mozilla.org/MPL/2.0/.
@@ -117,12 +116,15 @@ def _links(text):
 class Observation:
     """The raw outputs, read with every failure, blank and missing key recorded as an error naming its command."""
 
-    def __init__(self, observed, declared, errors):
+    def __init__(self, observed, declared, errors, optional=()):
         self.cmds = (observed or {}).get("commands") or {}
+        self.optional = optional
         self.declared = declared
         self.errors = errors
 
     def _fail(self, key, why):
+        if key in self.optional:
+            return
         err = (
             ((self.cmds.get(key) or {}).get("stderr") or "").strip().splitlines()
             if isinstance(self.cmds.get(key), dict)
@@ -178,6 +180,11 @@ def _mounts(node):
 class Guard:
     """Runs the guards G2 to G5 over one observation; ok only when each ran on every input and refused nothing."""
 
+    # What the run is called in the notes and warnings.
+    run_name = "install"
+    # The observations a run can do without.
+    optional = ()
+
     def __init__(self, observed, declared):
         self.d = declared or {}
         self.errors = []
@@ -189,7 +196,7 @@ class Guard:
         self.erases = []
         self.packages = []
         self.package_manager = None
-        o = Observation(observed, self.d, self.errors)
+        o = Observation(observed, self.d, self.errors, self.optional)
         self.uplink = None
         self.root = o.text("root")
         self.tools = o.text("tools")
@@ -293,11 +300,12 @@ class Guard:
             self.packages = list(dict.fromkeys(PACKAGES[t][manager] for t in tools))
             self.notes.append(
                 f"{', '.join(tools)} {'are' if len(tools) > 1 else 'is'}n't on the server: "
-                f"the install adds {', '.join(self.packages)} with {manager}"
+                f"the {self.run_name} adds {', '.join(self.packages)} with {manager}"
             )
         return [t for t in missing if t not in tools]
 
-    def g3(self):
+    def _drive_problems(self):
+        """Returns how the server's disks differ from the host file's."""
         p = []
         drives = self.d.get("hardware_drives") or []
         if not drives:
@@ -317,6 +325,10 @@ class Guard:
             for disk in self.disks:
                 if disk not in seen:
                     p.append(f"the disk {disk} isn't in the host file's hardware.drives")
+        return p
+
+    def g3(self):
+        p = self._drive_problems()
         mac = (self.d.get("uplink_mac") or "").lower()
         if not mac:
             p.append("the host file has no hardware.uplink.mac")
@@ -452,7 +464,7 @@ class Guard:
             many = len(vms) > 1
             self.warnings.append(
                 f"{len(vms)} VM{'s run' if many else ' runs'} on the server ({', '.join(sorted(set(vms)))}): "
-                f"the install ends {'them' if many else 'it'}"
+                f"the {self.run_name} ends {'them' if many else 'it'}"
             )
         self.check("G5 running", [self.links, self.disks, self.processes], [])
 

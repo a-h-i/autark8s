@@ -15,7 +15,7 @@
 #   e2e_leftovers                   names the namespaces of runs that are gone
 #   e2e_judge_<step>                one step's judgement; each calls e2e_fail
 # Set here: E2E_RUNS (where each run's pid file and kept logs are) and E2E_BUCKET (the state's bucket).
-# The caller sets E2E_STAGE (services, host or cluster), E2E_NS (the namespace), E2E_ROOT (the repo), E2E_WORK (the run's folder),
+# The caller sets E2E_STAGE (services, host, cluster, cluster-3-cp, move, move3, lost3, quorum, restore, lost, rebuild, volumes, worker or worker-shared), E2E_NS (the namespace), E2E_ROOT (the repo), E2E_WORK (the run's folder),
 # E2E_PROJECT (the copy of the fixture), E2E_GATEWAY (the namespace's gateway with its prefix, made by e2e_gateway) and
 # E2E_BREAK (a step of the stage to make fail, or empty).
 
@@ -57,6 +57,11 @@ e2e_broken() {
 # What a run calls: the repo's tools, which `mise install` gives, and the system's, which the machine's package manager does.
 E2E_MISE_TOOLS=(go jq yq age-keygen sops talosctl tofu)
 E2E_SYSTEM_TOOLS=(git ssh ssh-keygen curl python3)
+
+# e2e_has_cluster: whether the stage builds a cluster, as every stage but services and host does.
+e2e_has_cluster() {
+  [[ -n ${E2E_STAGE:-} && $E2E_STAGE != services && $E2E_STAGE != host ]]
+}
 
 # e2e_need_tools <mise|system> <tool...>: refuses, saying how to get the first tool that is missing.
 e2e_need_tools() {
@@ -131,6 +136,7 @@ e2e_leftovers() {
       e2e_say "namespace $name was kept by a run (--keep): leave it to whoever kept it, or autark8s-dev namespace rm $name"
     elif [[ -z $pid ]] || ! kill -0 "$pid" 2>/dev/null; then
       e2e_say "namespace $name is left over from a run that is gone: autark8s-dev namespace rm $name"
+      [[ ! -e $E2E_RUNS/cp-$name ]] || e2e_say "its run folder may hold a snapshot with every Secret of the cluster: rm -rf -- $E2E_RUNS/cp-$name"
     fi
   done
 }
@@ -306,6 +312,12 @@ e2e_judge_issuer() {
 # drive and CPUs; the run's throwaway admin key; the namespace's resolver; the run's own HOME, with ssh wrappers, since OpenSSH takes
 # `~` from the password file; and in e2e_judge_vms the libvirt URI's knownhosts and keyfile, and the host's other keys in known_hosts.
 # Set here: E2E_HOME (the HOME of the adopter's commands), E2E_HOST_NAME (the host's name in the project), E2E_HOST_ADDRESS, E2E_HOST_FILE.
+E2E_HOSTS=(small-host small-host-2)
+# The hosts with a second drive, for a data disk, and its type (ssd or hdd). The drive's volume group is `data`.
+declare -A E2E_DATA_DRIVES=()
+E2E_DATA_DRIVE_GIB=32
+# The hosts on the larger server, of 16 GiB.
+E2E_LARGE_HOSTS=(small-host-2)
 E2E_HOST_NAME=small-host
 E2E_HOST_FILE=topology/hosts/$E2E_HOST_NAME.yaml
 E2E_HOST_MEMORY_MIB=${E2E_HOST_MEMORY_MIB:-26624}
@@ -340,11 +352,11 @@ e2e_host_preflight() {
   [[ $usage == *"server create --namespace"*"--ssh-key"* ]] \
     || e2e_die "this dev platform cannot make a server the host stage needs: install the current autark8s-dev package (dev-platform/README.md, \"Install it\")"
   [[ $usage == *"vswitch create"*"vswitch attach"* ]] || e2e_die "install the current autark8s-dev package for vSwitch support"
-  if [[ $E2E_STAGE == cluster ]]; then
+  if e2e_has_cluster; then
     e2e_need_tools mise flux kubectl
     e2e_need_tools system getent
     [[ $usage == *"service show dns"*"registry"*"user add"* ]] \
-      || e2e_die "the cluster stage needs DNS, registry and OIDC users: install the current autark8s-dev package (dev-platform/README.md)"
+      || e2e_die "the $E2E_STAGE stage needs DNS, registry and OIDC users: install the current autark8s-dev package (dev-platform/README.md)"
   fi
   free=$(awk '/^MemAvailable:/ { print int($2 / 1024) }' /proc/meminfo)
   ((free >= E2E_HOST_MEMORY_MIB)) \
@@ -387,7 +399,7 @@ CONFIG
     printf 'cd %q || exit 1\n' "$E2E_PROJECT"
     printf 'exec env -u SSH_AUTH_SOCK -u SSH_ASKPASS -u SSH_ASKPASS_REQUIRE -u GIT_SSH -u GIT_SSH_COMMAND HOME=%q PATH=%q SOPS_AGE_KEY_FILE=%q AUTARK8S_PLATFORM=%q ANSIBLE_SSH_CONTROL_PATH_DIR=%q \\\n' \
       "$E2E_HOME" "$E2E_WORK/ssh-bin$suffix:$PATH" "$SOPS_AGE_KEY_FILE" "$AUTARK8S_PLATFORM" "$E2E_RUNS/cp-$E2E_NS"
-    if [[ ${E2E_STAGE:-} == cluster ]]; then
+    if e2e_has_cluster; then
       printf '  XDG_RUNTIME_DIR=%q ' "$E2E_RUNS/cp-$E2E_NS"
     fi
     printf '  MISE_DATA_DIR=%q MISE_CACHE_DIR=%q MISE_CONFIG_DIR=%q MISE_STATE_DIR=%q "$@"\n' \
@@ -398,6 +410,18 @@ CONFIG
 
 e2e_adopter() {
   "$E2E_ADOPTER" "$@"
+}
+
+# e2e_runbook <commands>: prints the commands, then runs them as the adopter in the project's root, with the kubeconfig and talosconfig
+# of the shell that ran step 1 (KUBECONFIG and TALOSCONFIG).
+e2e_runbook() {
+  printf '$ %s\n' "$1"
+  e2e_adopter bash -euo pipefail -c "$1"
+}
+
+# <file>.plain: what a sync printed, with the colours of OpenTofu's plan taken off.
+e2e_plain() {
+  sed 's/\x1b\[[0-9;]*m//g' "$1" >"$1.plain"
 }
 
 e2e_host_ssh() {
@@ -485,7 +509,8 @@ e2e_host_project() {
 e2e_host_server() {
   local image drive log=$E2E_WORK/$E2E_HOST_NAME-server.log id
   read -r image drive < <(e2e_host_image) || e2e_fail server "Debian's cloud image could not be fetched"
-  jq --arg type "$drive" '.drives[0].type = $type' "$E2E_ROOT/tests/e2e/$E2E_DESCRIPTION-server.json" >"$E2E_WORK/server.json"
+  jq --arg type "$drive" --arg data "${E2E_DATA_DRIVES[$E2E_HOST_NAME]:-}" --argjson gib "$E2E_DATA_DRIVE_GIB" \
+    '.drives[0].type = $type | if $data != "" then .drives += [{type: $data, capacity_gib: $gib}] else . end' "$E2E_ROOT/tests/e2e/$E2E_DESCRIPTION-server.json" >"$E2E_WORK/server.json"
   autark8s-dev server create --namespace "$E2E_NS" --name "$E2E_HOST_NAME" --description "$E2E_WORK/server.json" --image "$image" \
     --address "$E2E_HOST_ADDRESS" --ssh-key "$E2E_WORK/host-key.pub" >"$log" 2>&1 \
     || e2e_fail server "the server was not made: $(tail -n 1 "$log")"
@@ -496,21 +521,46 @@ e2e_host_server() {
 
 # The host file: the fixture's, at the server's address, with what the server has in place of its stand-ins.
 e2e_host_describe() {
-  local p=$E2E_PROJECT file=$E2E_HOST_FILE drive pool cpus
+  local p=$E2E_PROJECT file=$E2E_HOST_FILE drive data pool cpus
   yq -i ".address = \"$E2E_HOST_ADDRESS\" | .libvirt_uri = \"qemu+ssh://root@$E2E_HOST_ADDRESS/system\"" "$p/$file"
   # The first pull writes the hardware and refuses the CPU pools; the server's CPUs go into the pool, and the second must match.
   e2e_adopter autark8s host pull "$E2E_HOST_NAME" >"$E2E_WORK/$E2E_HOST_NAME-pull.log" 2>&1 || true
   cpus=$(e2e_host_ssh nproc) || e2e_fail describe "the server's CPUs could not be counted"
   pool=$(seq -s, 0 $((cpus - 1)))
-  drive=$(yq '.hardware.drives[0].id' "$p/$file")
+  # The server's own drive is the larger one: a data drive has E2E_DATA_DRIVE_GIB.
+  drive=$(yq '.hardware.drives | sort_by(.capacity_gib) | .[-1].id' "$p/$file")
   [[ $drive == nvme-* || $drive == ata-* || $drive == scsi-* ]] || {
     tail -n 5 "$E2E_WORK/$E2E_HOST_NAME-pull.log" >&2
     e2e_fail describe "autark8s host pull read no drive from the server"
   }
   yq -i ".cpus.shared = [$pool] | .storage.system.on = \"$drive\" | .storage.volume_groups.vms.on = \"$drive\"" "$p/$file"
+  if [[ -n ${E2E_DATA_DRIVES[$E2E_HOST_NAME]:-} ]]; then
+    data=$(DRIVE=$drive yq '.hardware.drives | map(select(.id != strenv(DRIVE))) | .[].id' "$p/$file")
+    [[ -n $data && $data != *$'\n'* ]] || e2e_fail describe "$E2E_HOST_NAME must have one drive beside its own; it has: ${data:-none}"
+    DRIVE=$data yq -i '.storage.volume_groups.data = {"on": strenv(DRIVE), "encrypted": true}' "$p/$file"
+  fi
   e2e_adopter autark8s host pull "$E2E_HOST_NAME" >&2 || e2e_fail describe "autark8s host pull does not match the server to the host file"
   e2e_adopter autark8s check --only topology-schema --only host-capacity >&2 || e2e_fail describe "the host file fails its checks"
   git -C "$p" add -A
+}
+
+# Describes the run's hosts after the fixture's two in the copy, each like small-host. Their passphrase is the fixture's test value for small-host-2.
+e2e_extra_hosts() {
+  local p=$E2E_PROJECT host n=0
+  for host in "${E2E_HOSTS[@]:2}"; do
+    n=$((n + 1))
+    cp "$p/topology/hosts/small-host.yaml" "$p/topology/hosts/$host.yaml"
+    HOST=$host ADDRESS=198.51.100.$((22 + n)) DRIVE=EXAMPLE_NVME_256GB_S000000$((2 + n)) yq -i '
+      .name = strenv(HOST) | .address = strenv(ADDRESS) | .libvirt_uri = "qemu+ssh://root@" + strenv(ADDRESS) + "/system" |
+      .storage.system.on = "nvme-" + strenv(DRIVE) | .storage.volume_groups.vms.on = "nvme-" + strenv(DRIVE)' "$p/topology/hosts/$host.yaml"
+    cp "$p/ansible/inventory/host_vars/small-host-2.sops.yaml" "$p/ansible/inventory/host_vars/$host.sops.yaml"
+  done
+}
+
+# e2e_data_disk <node> <disk> <GiB>: gives a node of the copy's small cluster a data disk in the volume group `data` of its host.
+e2e_data_disk() {
+  NODE=$1 DISK=$2 GIB=$3 yq -i '(.node_pools[].nodes | select(has(strenv(NODE))) | .[strenv(NODE)].data_disks[strenv(DISK)]) = {"gib": env(GIB), "storage_pool": "data"}' \
+    "$E2E_PROJECT/topology/clusters/small.yaml"
 }
 
 # The ED25519 key the install recorded for the host, and the one its SSH serves.
@@ -601,20 +651,24 @@ e2e_libvirt() {
 
 e2e_judge_vms() {
   local name log=$E2E_WORK/vms-plan.log
-  for name in small-host small-host-2; do
+  for name in "${E2E_HOSTS[@]}"; do
     e2e_select_host "$name"
     e2e_libvirt
   done
   e2e_adopter autark8s tofu clusters/small -- plan -input=false -no-color >"$log" 2>&1 \
-    || e2e_fail vms "the libvirt provider does not reach both hosts: $(grep -A3 '^Error' "$log" | tr '\n' ' ' | cut -c1-300)"
+    || e2e_fail vms "the libvirt provider does not reach the cluster's hosts: $(grep -A3 '^Error' "$log" | tr '\n' ' ' | cut -c1-300)"
   grep -qE '^Plan: |^No changes' "$log" || e2e_fail vms "tofu plan of the cluster printed no plan (log $log)"
   e2e_say "vms: the libvirt provider reaches the host and plans the cluster, and the volume groups exist"
 }
 
 # What --keep prints for a host.
 e2e_host_kept() {
+  local name
   if [[ -n ${E2E_GATEWAY:-} ]]; then
-    e2e_say "small-host-2: ssh -F $E2E_HOME/.ssh/config root@$(e2e_host_address 5)"
+    for name in "${E2E_HOSTS[@]:1}"; do
+      e2e_select_host "$name"
+      e2e_say "$name: ssh -F $E2E_HOME/.ssh/config root@$E2E_HOST_ADDRESS"
+    done
     e2e_select_host small-host
   fi
   e2e_say "the host: ssh -F $E2E_HOME/.ssh/config root@$E2E_HOST_ADDRESS"
@@ -623,16 +677,18 @@ e2e_host_kept() {
     "$E2E_NS" "${E2E_WORK:?}" "${E2E_RUNS:?}/cp-$E2E_NS" "$E2E_RUNS/$E2E_NS.kept" >&2
 }
 
+# The host's address is four above the gateway for the first host, five for the second, and so on; the second runs the worker.
 e2e_select_host() {
+  local i
   E2E_HOST_NAME=$1
   E2E_HOST_FILE=topology/hosts/$1.yaml
-  if [[ $1 == small-host ]]; then
-    E2E_HOST_ADDRESS=$(e2e_host_address)
-    E2E_DESCRIPTION=host
-  else
-    E2E_HOST_ADDRESS=$(e2e_host_address 5)
-    E2E_DESCRIPTION=worker
-  fi
+  E2E_DESCRIPTION=host
+  [[ " ${E2E_LARGE_HOSTS[*]} " != *" $1 "* ]] || E2E_DESCRIPTION=worker
+  E2E_HOST_ADDRESS=''
+  for i in "${!E2E_HOSTS[@]}"; do
+    [[ ${E2E_HOSTS[i]} != "$1" ]] || E2E_HOST_ADDRESS=$(e2e_host_address $((i + 4)))
+  done
+  [[ -n $E2E_HOST_ADDRESS ]] || e2e_fail host "$1 is not a host of this run"
 }
 
 e2e_switch() {
@@ -673,15 +729,16 @@ e2e_install_host() {
   e2e_judge_trust_host
 }
 
-# Both installations share the step's process group.
+# Every installation shares the step's process group.
 e2e_install_pair() {
-  local first second
-  e2e_install_host small-host &
-  first=$!
-  e2e_install_host small-host-2 &
-  second=$!
-  wait "$first"
-  wait "$second"
+  local name pids=() pid
+  for name in "${E2E_HOSTS[@]}"; do
+    e2e_install_host "$name" &
+    pids+=($!)
+  done
+  for pid in "${pids[@]}"; do
+    wait "$pid"
+  done
 }
 
 e2e_host_stage() {
@@ -689,7 +746,7 @@ e2e_host_stage() {
   export E2E_ON_KEEP=e2e_host_kept
   e2e_host_home
   e2e_step host-project "$E2E_WORK/host-project.log" e2e_host_project
-  if [[ $E2E_STAGE == cluster ]]; then
+  if e2e_has_cluster; then
     e2e_step dns "$E2E_WORK/dns.log" e2e_cluster_dns
   fi
   e2e_step servers "$E2E_WORK/servers.log" e2e_servers
@@ -702,7 +759,7 @@ e2e_host_stage() {
 e2e_servers() {
   local name
   e2e_switch
-  for name in small-host small-host-2; do
+  for name in "${E2E_HOSTS[@]}"; do
     e2e_select_host "$name"
     e2e_host_server
     e2e_host_describe

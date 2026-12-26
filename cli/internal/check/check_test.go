@@ -7,6 +7,7 @@ package check
 import (
 	"context"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strconv"
 	"strings"
@@ -39,7 +40,7 @@ func TestAnInterruptedCheckLeavesNoToolRunningThatIgnoredSIGTERM(t *testing.T) {
 		}
 	}()
 
-	_, err := Run(ctx, tool.Plain(t.TempDir()), release.GitHub{}, Options{Folders: []string{checks}, Only: []string{"stubborn"}})
+	_, err := Run(ctx, tool.Plain(t.TempDir()), release.GitHub{}, Options{Folders: []string{checks}, Only: []string{"stubborn", "topology-schema"}})
 	if err == nil {
 		t.Error("an interrupted run passed")
 	}
@@ -71,4 +72,87 @@ func alive(pid int) bool {
 	}
 	_, after, _ := strings.Cut(string(stat), ") ")
 	return !strings.HasPrefix(after, "Z")
+}
+
+func TestTopologySchemaFileSelection(t *testing.T) {
+	for _, inGit := range []bool{false, true} {
+		t.Run(strconv.FormatBool(inGit), func(t *testing.T) {
+			root := t.TempDir()
+			if inGit {
+				for _, key := range []string{"GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE"} {
+					t.Setenv(key, "")
+					os.Unsetenv(key)
+				}
+				if err := exec.Command("git", "init", "-q", root).Run(); err != nil {
+					t.Fatal(err)
+				}
+			}
+			dir := filepath.Join(root, "topology", "hosts")
+			if err := os.MkdirAll(dir, 0700); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(filepath.Join(root, "broken"), []byte("address: private-marker\n"), 0600); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.Symlink("../../broken", filepath.Join(dir, "linked.yaml")); err != nil {
+				t.Fatal(err)
+			}
+			results, err := Run(t.Context(), tool.Plain(root), release.GitHub{}, Options{Only: []string{"topology-schema"}})
+			if err != nil || len(results) != 1 || results[0].Passed == inGit || inGit && !strings.Contains(results[0].Output, "linked.yaml") || strings.Contains(results[0].Output, "private-marker") {
+				t.Fatalf("checks: %v %v", results, err)
+			}
+		})
+	}
+}
+
+func TestAChecksFolderIsNotReadAsAPattern(t *testing.T) {
+	parent := t.TempDir()
+	folder := filepath.Join(parent, "checks[1]")
+	for _, script := range []string{filepath.Join(folder, "ours.sh"), filepath.Join(parent, "checks1", "theirs.sh")} {
+		if err := os.MkdirAll(filepath.Dir(script), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(script, nil, 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	files, err := checks([]string{folder})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := filepath.Join(folder, "ours.sh"); files["ours"].origin != want {
+		t.Errorf("ours is from %q, want %q", files["ours"].origin, want)
+	}
+	if _, ok := files["theirs"]; ok {
+		t.Error("a check of another folder is registered")
+	}
+}
+
+func TestACheckThatCannotStartSaysWhy(t *testing.T) {
+	folder := t.TempDir()
+	if err := os.WriteFile(filepath.Join(folder, "ours.sh"), []byte("check_ours() { :; }\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", t.TempDir())
+	results, err := Run(t.Context(), tool.Plain(t.TempDir()), release.GitHub{}, Options{Folders: []string{folder}, Only: []string{"ours"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(results) != 1 || results[0].Passed || !strings.Contains(results[0].Output, `"bash": executable file not found`) {
+		t.Errorf("results %+v, want a failure that names bash", results)
+	}
+}
+
+func TestAFailedChecksOutputIsOnlyWhatItPrinted(t *testing.T) {
+	folder := t.TempDir()
+	if err := os.WriteFile(filepath.Join(folder, "ours.sh"), []byte("check_ours() { echo broken; return 3; }\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	results, err := Run(t.Context(), tool.Plain(t.TempDir()), release.GitHub{}, Options{Folders: []string{folder}, Only: []string{"ours"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(results) != 1 || results[0].Passed || results[0].Output != "broken" {
+		t.Errorf("results %+v, want a failure with the output %q", results, "broken")
+	}
 }

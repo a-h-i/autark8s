@@ -1,21 +1,24 @@
 name: install-vm
 # Runs the install playbook against throwaway VMs, one for each shape of host: UEFI or
 # BIOS, the system on one drive or on a mirror, and one that the host playbook set up and
-# that is installed over while it runs (tests/host-vm/install). The install takes a host's
+# that is installed over while it runs (tests/host-vm/install). One job only jumps into the
+# installer, from Debian and from AlmaLinux (tests/host-vm/jump), and one wipes a host that
+# was installed and set up (tests/host-vm/wipe). The install takes a host's
 # packages as the commit builds them, signed with a key made in the job (tests/host-vm/repo.sh), so a
 # change to them runs this workflow too.
+# Its cli/ paths are the packages whose code its host verbs run, not all that they import.
+# A change to only docs, the CLI's Go tests or test data, or mise.toml does not start it.
 on:
   push:
     branches: [main, "release/**"]
     paths:
       - ansible/ansible_collections/autark8s/host/roles/**
-      - ansible/ansible_collections/autark8s/host/plugins/filter/**
+      - ansible/ansible_collections/autark8s/host/plugins/**
       - ansible/ansible_collections/autark8s/host/playbooks/install.yml
       - ansible/ansible_collections/autark8s/host/playbooks/host.yml
       - ansible/ansible_collections/autark8s/host/playbooks/reboot.yml
-      - autark8s-tools/lib/inventory
+      - ansible/ansible_collections/autark8s/host/playbooks/wipe.yml
       - ansible/requirements.yml
-      - autark8s-tools/lib/lib.sh
       - cli/go.mod
       - cli/go.sum
       - cli/autark8s/*.go
@@ -25,17 +28,14 @@ on:
       - cli/autark8s/cmd/interact/**
       - cli/autark8s/cmd/report/**
       - cli/internal/ansible/**
-      - cli/internal/buildinfo/**
-      - cli/internal/component/**
       - cli/internal/homepath/**
-      - cli/internal/kustomization/**
       - cli/internal/openssh/**
       - cli/internal/project/**
-      - cli/internal/release/**
       - cli/internal/secrets/**
       - cli/internal/topology/**
+      - cli/internal/trustroots/**
+      - cli/internal/check/home/embed.go
       - cli/internal/unlock/**
-      - cli/internal/yamledit/**
       - cli/internal/prove/**
       - cli/internal/tool/**
       - cli/internal/check/home/share/schemas/**
@@ -45,7 +45,9 @@ on:
       - "!tests/host-vm/verify"
       - packaging/**
       - images/alma-build-tools/**
-      - mise.toml
+      - "!cli/**/*_test.go"
+      - "!cli/**/testdata/**"
+      - "!**/*.md"
       - mise.lock
       - .github/workflows/install-vm.yaml
   workflow_call:
@@ -63,13 +65,13 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        variant: [uefi, uefi-mirror, bios, bios-mirror, running]
+        variant: [jump, uefi, uefi-mirror, bios, bios-mirror, running, wipe]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
       - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        if: matrix.variant == 'uefi-mirror'
+        if: matrix.variant == 'uefi-mirror' || matrix.variant == 'jump'
         with:
           path: .cache/host-vm/standin-debian
           key: host-vm-standin-debian-${{ hashFiles('tests/host-vm/standin-debian') }}
@@ -79,7 +81,7 @@ jobs:
           key: host-vm-collections-${{ hashFiles('ansible/requirements.yml') }}
       - uses: jdx/mise-action@409a78585f16b1cb5a75497118d8054c35839b01 # v5.6.2
         with:
-          version: 2026.12.11
+          version: 2026.12.18
           cache: false
           install_args: --locked
       - name: KVM and QEMU
@@ -90,15 +92,22 @@ jobs:
           sudo udevadm trigger --name-match=kvm
           sudo apt-get update
           sudo apt-get install --yes --no-install-recommends qemu-system-x86 qemu-utils ovmf
-      - name: Install a VM with the install playbook
+      - name: Run the install playbook against a VM
         env:
           VARIANT: ${{ matrix.variant }}
           IMAGE_RUNTIME: docker
-        run: tests/host-vm/install "$VARIANT"
+        run: |
+          case $VARIANT in
+            jump | wipe) "tests/host-vm/$VARIANT" ;;
+            *) tests/host-vm/install "$VARIANT" ;;
+          esac
       - name: Keep the logs of a failed install
         if: failure()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: install-vm-${{ matrix.variant }}-logs
-          path: .cache/host-vm/install/*/*.log
+          path: |
+            .cache/host-vm/install/*/*.log
+            .cache/host-vm/jump/*/*.log
+            .cache/host-vm/wipe/*/*.log
           include-hidden-files: true

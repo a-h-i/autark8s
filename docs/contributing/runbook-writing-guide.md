@@ -8,7 +8,7 @@ Three kinds of document live under `docs/`. Each answers one question.
 | `procedures/`      | How is this one thing done? | A step that several runbooks share           |
 | `troubleshooting/` | What is wrong?              | What healthy looks like, and how to check it |
 
-[Quickstart](../quickstart.md) is the other kind of page: from an empty folder to a first cluster. The runbooks assume that is done.
+[Quickstart](../quickstart.md) is the other kind of page: from an empty folder to a first cluster. The runbooks assume that is done, but for the few that prepare it or vary it.
 
 ## A runbook has a goal
 
@@ -33,9 +33,81 @@ A step that two runbooks need moves to `procedures/`, so it is written once. It 
 
 - The command, the result that means it worked, and where to look when it didn't.
 - No check that a script or playbook already makes.
+- A file in the CLI's runtime folder is named through `autark8s cluster runtime-folder`, never by a spelled path. Set a variable and chain the use to it: `folder="$(autark8s cluster runtime-folder <cluster>)" &&`. Written as `"$(…)/file"`, a failed command leaves `/file`, on disk.
 - No account of how the tool works: the code and the design docs hold that.
-- Steps marked **(person)** create or handle a secret, so a person runs them.
+- Written to the reader who runs it, whoever that is.
+
+## A runbook is light to read
+
+A runbook is followed by someone doing the work, often under pressure. It is a checklist, not the record of what we learned while writing it.
+
+- **What doesn't change what the reader does leaves the page.**
+- **It doesn't state what the reader obviously has.** Nobody moves a control plane without a cluster and a host to move it to, so no section lists them.
+- **It doesn't repeat what a command says itself.** Where a command's refusal needs a next step, one line says so where the command is.
+- **One stop rule, stated once at the top:** if a result is not what a step says, stop and ask for help. A step adds its own only where the answer to a mismatch is something else.
+- **No link the reader must follow to go on,** but the hand-off to a procedure the step uses, and few others.
+- **A picture where the reader would otherwise build one in their head,** such as what runs before, during and after. [The documentation guide](documentation-guide.md#9-diagrams) says when, and how many.
+- **A change says what it did to the length:** the words before the first step, and the longest step, before and after. A page that grew says what the new words let the reader do.
+
+## A runbook knows where its knowledge ends
+
+A path was run on some clusters, not on every one. A runbook is not all-knowing, and neither are its authors.
+
+- **It covers the case that was run,** and its opening says which. A reader outside it gets a stop and a way to ask for help, never a branch nobody ran.
+- **It doesn't invent recovery steps for a fault nobody has seen.** Once it is seen, it gets a troubleshooting page that says what was seen. A guard against a known way to lose data stays, seen or not: the warning rule below decides.
+- **It doesn't decide what is the operator's to decide.** Their workloads, data and environment are theirs: the page says where to look and leaves the judgement. "Inspect the cluster: its nodes, deployments and pods", not a rule for which of their pods to delete.
+- **It doesn't say how another system behaves** unless a step depends on it and a run showed it.
+- **A warning stays only where ignoring it can lose data or leave the reader with no way on.** A review that asks for a sentence says which of the two it prevents.
 
 ## Troubleshooting stands apart
 
 A page there assumes nothing about how the system got into its state, and doesn't argue for a design: it says what healthy looks like, the commands that show it, and the causes seen. A cause that hasn't been seen goes under "Likely causes", and moves up when it is.
+
+## Recovery pages
+
+A recovery page is read in an outage, possibly at night, by someone who is one wrong command from losing data. The rules above hold for it, and so do these. They cover the runbooks that recover or move a control plane, the procedures those use, and the entry page that leads to them.
+
+### On every recovery page
+
+- **The first screen** has no paragraph or bullet longer than two sentences and at most one link, the way out: "Not sure?".
+- **One decision per code block.** A command that makes a change and the check after it are two blocks, and a command that asks stands alone: a pasted block runs past the point where the reader should stop.
+- **What guards a command stands above it:** the warning, and what must be true.
+- **A command that asks is answered on the page.** Where the step makes the change, the page lists what the command should show: yes when it does, otherwise no and stop. Where the change must not be made, the answer is no.
+- **Every "don't" and "stop" says what to do instead,** even if that is to change nothing and ask for help.
+- **"Ask for help" is one link a page, in its stop rule,** straight to the repository's GitHub Discussions, with the warning in the same sentence: never attach a snapshot or a secret there. Later stops say it in plain words. Only a page whose questions the reader brings along, such as [a control plane has failed](../troubleshooting/control-plane-failed.md), keeps a section for it.
+- **After a command: "Expected".** What nobody knows is asked in review, never guessed on the page.
+- **Each value is explained where it is first needed,** with the file that holds it. It never comes from the API while the API is down.
+- **A term the reader may not know,** such as etcd's or Talos's, gets half a sentence on what it is.
+- **The machine that runs the VMs is a "host",** as on every other page, and isn't explained again.
+- **No test name, issue number or history.** A limit stays only where it changes what the reader does, in their words: "done once, by hand". What a test ran is in [dev-platform-tests.md](dev-platform-tests.md).
+- **A time names its scale:** "about 5 minutes on a small cluster".
+
+### A recovery runbook
+
+Its file name is a verb, then the case in the entry page's words: `recover-every-control-plane-with-a-snapshot`.
+
+It opens with five bullets, each two sentences at most. "Not sure?" and its link don't count:
+
+```markdown
+- **The goal:** <what is true when it is done>
+- **Triggered by:** <the case, in the entry page's words: how many control planes, what is gone, snapshot or not>. Not sure? <link to the entry page>
+- **Don't:** <the mistake that costs the most here, and what to do instead>
+- **You lose:** <what does not come back, or nothing>
+- **Time:** <how long, and on what scale>
+```
+
+- **Step 1 only checks.** It covers everything the recovery needs, and a failed check stops the reader before anything has changed.
+- **A step that can't be undone has a gate** directly above it: it says so, and lists what must be true.
+- **A hand-off to a procedure** says how many steps to do, in which shell, and which step to come back to. The procedure's last line sends the reader back.
+- **The last step** says when the recovery is done, then what is left for the reader to do.
+
+### The entry page
+
+The entry page is the troubleshooting page that leads each case to its runbook.
+
+- **Its first screen** says in one sentence who it is for, then whether there is time, and what not to do until the case is known.
+- **Then it asks questions,** in an order where each needs only the answers before it. A question has its command, and under it every answer the command can give.
+- **Every answer leads somewhere:** a page, the next question, or a passage on the same page.
+- **A link to a runbook says what is lost and how long it takes.** It is the last moment to notice a wrong choice.
+- **A case nobody has run** says "not tested" first, then what is known and what not to do. It gives no recovery steps.
+- **The "Healthy" section comes last:** this reader already knows that the cluster isn't healthy.

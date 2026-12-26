@@ -6,8 +6,11 @@ package update_test
 
 import (
 	"errors"
+	"io"
+	"maps"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -37,7 +40,38 @@ func commitFiles(t *testing.T, root string, files map[string]string) {
 	git(t, root, "commit", "-q", "-m", "the adopter's files")
 }
 
+// Every base after a merge's first is a change that release made, so an update to it has to make the change.
+func TestAReleaseALaterMergeHasABaseForBringsThatFileItself(t *testing.T) {
+	t.Parallel()
+	for tag, snap := range update.Registered() {
+		for _, step := range snap.Steps {
+			merge, ok := step.(update.Merge)
+			if !ok {
+				continue
+			}
+			versions := slices.SortedFunc(maps.Keys(merge.Bases), func(a, b string) int { return slices.Compare(versionNums(a), versionNums(b)) })
+			for i := 1; i < len(versions); i++ {
+				from, to := versions[i-1], versions[i]
+				root := newProject(t, pinned, "a")
+				file := strings.ReplaceAll(merge.Path, "<cluster>", "a")
+				commitFiles(t, root, map[string]string{file: merge.Bases[from]})
+
+				for _, s := range update.Registered()[to].Steps {
+					if _, err := s.Apply(update.Env{Root: root, From: from, Version: to, Out: io.Discard}); err != nil {
+						t.Fatalf("%s's steps: %v", to, err)
+					}
+				}
+
+				if read(t, root, file) != merge.Bases[to] {
+					t.Errorf("%s merges %s from a base for %s, but no step of %s brings that file from %s's", tag, merge.Path, to, to, from)
+				}
+			}
+		}
+	}
+}
+
 func TestTheMergeStepCommitsTheFilesItMergedAndLeavesAMissingFileAndOneEqualToTheirs(t *testing.T) {
+	t.Parallel()
 	root := newProject(t, pinned, "a")
 	edited := "# The values.\n# Two, for the adopter's load.\nreplicas: 2\nport: 80\nimage: busybox:1.36\n"
 	commitFiles(t, root, map[string]string{"theirs.yaml": valuesTheirs, "base.yaml": valuesBase, "edited.yaml": edited})
@@ -67,6 +101,7 @@ func TestTheMergeStepCommitsTheFilesItMergedAndLeavesAMissingFileAndOneEqualToTh
 }
 
 func TestAConflictingMergeStopsWithGitsMarkersAndContinueCommitsTheFileTheOperatorResolved(t *testing.T) {
+	t.Parallel()
 	root := newProject(t, pinned, "a")
 	commitFiles(t, root, map[string]string{"values.yaml": strings.Replace(valuesBase, "1.36", "1.36-ours", 1)})
 	start := git(t, root, "rev-parse", "HEAD")
@@ -101,6 +136,7 @@ func TestAConflictingMergeStopsWithGitsMarkersAndContinueCommitsTheFileTheOperat
 }
 
 func TestAbortAfterAConflictingMergeGivesTheAdopterTheirFileBack(t *testing.T) {
+	t.Parallel()
 	root := newProject(t, pinned, "a")
 	ours := strings.Replace(valuesBase, "1.36", "1.36-ours", 1)
 	commitFiles(t, root, map[string]string{"values.yaml": ours})
@@ -123,6 +159,7 @@ func TestAbortAfterAConflictingMergeGivesTheAdopterTheirFileBack(t *testing.T) {
 }
 
 func TestEachMergeTakesTheBaseOfTheReleaseTheProjectComesFromAtItsVersion(t *testing.T) {
+	t.Parallel()
 	root := newProject(t, pinned, "a")
 	commitFiles(t, root, map[string]string{"at-v003.yaml": "a: 2\n", "at-v004.yaml": "a: 3\n"})
 	bases := map[string]string{pinned: "a: 2\n", "v0.0.3": "a: 3\n"}

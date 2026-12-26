@@ -160,3 +160,15 @@ func TestEveryBadFileIsNamed(t *testing.T) {
 		t.Errorf("got %v", err)
 	}
 }
+
+func TestInventoryPreservesPEMLinesWhileSyncChecksX509(t *testing.T) {
+	root := newProject(t, "trust: {roots: [test.pem]}")
+	write(t, root, "test.pem", "comment\r\n-----BEGIN CERTIFICATE-----\r\n A AA A\r\n\t\n+/8=\n-----END CERTIFICATE-----\n")
+	got, err := Inventory(root, []any{"test.pem", "test.pem"})
+	if err != nil || got != "-----BEGIN CERTIFICATE-----\nAAAA\n+/8=\n-----END CERTIFICATE-----\n" {
+		t.Errorf("inventory: %q, %v", got, err)
+	}
+	if _, err := Read(root); err == nil || !strings.Contains(err.Error(), "X.509") {
+		t.Error("sync accepted invalid X.509")
+	}
+}

@@ -35,6 +35,26 @@
         }
       }
     },
+    "certificates": {
+      "description": "The project's certificate issuers",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["issuers"],
+      "properties": {
+        "issuers": {
+          "description": "Named certificate issuers, keyed by ClusterIssuer name (selfsigned is reserved)",
+          "type": "object",
+          "minProperties": 1,
+          "properties": { "selfsigned": false },
+          "patternProperties": {
+            "^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$": {
+              "$ref": "#/$defs/certificateIssuer"
+            }
+          },
+          "additionalProperties": false
+        }
+      }
+    },
     "dns": {
       "type": "object",
       "additionalProperties": false,
@@ -50,11 +70,6 @@
               "$ref": "#/$defs/resolvers"
             }
           }
-        },
-        "acme_email": {
-          "description": "The address Let's Encrypt writes to about the account and its certificates; autark8s cluster sync writes it to each cluster as ACME_EMAIL",
-          "type": "string",
-          "pattern": "^[^@\\s]+@[^@\\s]+\\.[^@\\s]+$"
         },
         "infra": {
           "description": "The domain every cluster's names are under, <cluster>.<zone>, which autark8s cluster sync writes to each cluster as DNS_DOMAIN, and the provider that serves it; without a provider autark8s cluster sync prints the infra records to make",
@@ -188,6 +203,33 @@
       "pattern": "^([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\\.)+[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$"
     },
     "dnsProviderName": { "type": "string", "pattern": "^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$" },
+    "acmeServer": {
+      "type": "string",
+      "pattern": "^https://([A-Za-z0-9][A-Za-z0-9.-]*|\\[[0-9A-Fa-f:]+\\])(:[0-9]+)?(/[^?#\\s\"$]*)?$"
+    },
+    "acmeEmail": {
+      "type": "string",
+      "pattern": "^[^@\\s\"$]+@[^@\\s\"$]+\\.[^@\\s\"$]+$"
+    },
+    "certificateIssuer": {
+      "description": "One certificate issuer mechanism, named by its one key",
+      "type": "object",
+      "additionalProperties": false,
+      "minProperties": 1,
+      "maxProperties": 1,
+      "properties": {
+        "acme": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["server", "challenge"],
+          "properties": {
+            "server": { "$ref": "#/$defs/acmeServer" },
+            "email": { "$ref": "#/$defs/acmeEmail" },
+            "challenge": { "const": "dns01" }
+          }
+        }
+      }
+    },
     "stateBackend": {
       "description": "One state backend, named by its one key",
       "type": "object",
@@ -245,6 +287,17 @@
   "examples": [
     {
       "trust": { "roots": ["trust/company-root.pem"] },
+      "certificates": {
+        "issuers": {
+          "letsencrypt-dns01": {
+            "acme": {
+              "server": "https://acme-v02.api.letsencrypt.org/directory",
+              "email": "admin@example.com",
+              "challenge": "dns01"
+            }
+          }
+        }
+      },
       "dns": {
         "default": {
           "host": { "primary": "9.9.9.9", "secondary": "149.112.112.112" },

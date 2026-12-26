@@ -22,6 +22,7 @@ import (
 	"golang.org/x/crypto/ssh/knownhosts"
 
 	"github.com/a-h-i/autark8s/cli/internal/release"
+	"github.com/a-h-i/autark8s/cli/internal/release/releasetest"
 	"github.com/a-h-i/autark8s/cli/internal/tool"
 )
 
@@ -185,6 +186,14 @@ func TestFetchKeysAsksGitHubsAPIAndAnyOtherHostItself(t *testing.T) {
 	}
 	if keys, err := FetchKeys(context.Background(), env, github, parse(t, "ssh://git@silent.example.com/o/p")); err == nil {
 		t.Errorf("a host that says nothing has %v", keys)
+	}
+}
+
+func TestFetchKeysStopsWhenItsContextIsCancelledWhileGitHubStalls(t *testing.T) {
+	ctx, github := releasetest.StalledGitHub(t)
+	_, err := FetchKeys(ctx, envOf(t, t.TempDir()), github, parse(t, "ssh://git@github.com/o/p"))
+	if !errors.Is(err, context.Canceled) {
+		t.Errorf("want the cancelled context's error, got %v", err)
 	}
 }
 

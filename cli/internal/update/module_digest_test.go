@@ -52,12 +52,13 @@ func byDigest(digest string) func(string) string {
 func onModuleMirror(m string) string { return moduleMirror + "//" + m + "?tag=" + pinned }
 
 func TestAV00xProjectsModulesOnGhcrGainTheVerifiedDigestInV010sCommitAndAMirrorKeepsItsTag(t *testing.T) {
+	t.Parallel()
 	root := newProject(t, pinned, "a", "b", "mirrored")
 	before := map[string]string{"a": read(t, root, mainTF("a")), "b": read(t, root, mainTF("b"))}
 	mirrored := modulesOn(t, root, "mirrored", onModuleMirror)
 
 	res, err := runUpdate(t, root, update.Options{
-		Releases: releases(pinned, "v0.0.3", "v0.1.0"), Snapshots: update.Registered(), Digests: moduleMirrorDigests{}, Apply: true,
+		Releases: releases(pinned, "v0.0.3", "v0.0.4", "v0.1.0"), Snapshots: update.Registered(), Digests: moduleMirrorDigests{}, Apply: true,
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -68,7 +69,7 @@ func TestAV00xProjectsModulesOnGhcrGainTheVerifiedDigestInV010sCommitAndAMirrorK
 		if got := read(t, root, mainTF(c)); got != want {
 			t.Errorf("%s:\n%s\nwant:\n%s", c, got, want)
 		}
-		if got := git(t, root, "show", "HEAD~1:"+mainTF(c)); got+"\n" != bump(b, "v0.0.3") {
+		if got := git(t, root, "show", "HEAD~2:"+mainTF(c)); got+"\n" != bump(b, "v0.0.3") {
 			t.Errorf("%s at v0.0.3:\n%s", c, got)
 		}
 	}
@@ -85,6 +86,7 @@ func TestAV00xProjectsModulesOnGhcrGainTheVerifiedDigestInV010sCommitAndAMirrorK
 }
 
 func TestModulesByDigestMoveToEachVersionsVerifiedDigest(t *testing.T) {
+	t.Parallel()
 	root := newProject(t, pinned, "a")
 	before := modulesOn(t, root, "a", byDigest(moduleDigestOf(pinned)))
 
@@ -101,6 +103,7 @@ func TestModulesByDigestMoveToEachVersionsVerifiedDigest(t *testing.T) {
 }
 
 func TestAModuleDigestThatIsNotThePinnedReleasesIsRefusedBeforeAnyChange(t *testing.T) {
+	t.Parallel()
 	root := newProject(t, pinned, "a")
 	modulesOn(t, root, "a", byDigest(moduleDigestOf("v0.0.1")))
 	start := git(t, root, "rev-parse", "HEAD")
@@ -113,6 +116,7 @@ func TestAModuleDigestThatIsNotThePinnedReleasesIsRefusedBeforeAnyChange(t *test
 }
 
 func TestModulesWhoseSignatureFailsStopTheUpdateBeforeAnyChange(t *testing.T) {
+	t.Parallel()
 	for name, c := range map[string]struct {
 		version string
 		digest  bool
@@ -137,6 +141,7 @@ func TestModulesWhoseSignatureFailsStopTheUpdateBeforeAnyChange(t *testing.T) {
 }
 
 func TestAModuleMirrorWhoseTagNamesAnotherDigestStopsTheUpdateBeforeAnyChange(t *testing.T) {
+	t.Parallel()
 	root := newProject(t, pinned, "a")
 	modulesOn(t, root, "a", onModuleMirror)
 	start := git(t, root, "rev-parse", "HEAD")

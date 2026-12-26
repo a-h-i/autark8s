@@ -1,0 +1,7 @@
+component: Added
+kind: cli
+body: |-
+  The two are `hardware.uplink.prefix` and `hardware.uplink.gateway` in `topology/hosts/<host>.yaml`. `autark8s host add --read-hardware` writes them too. They are optional, and nothing uses them yet: `autark8s host install` still reads both from the running server. `autark8s check` of v0.2.1 and older refuses a host file that has them.
+custom:
+  Title: |-
+    `autark8s host pull` records the host's network prefix and gateway.

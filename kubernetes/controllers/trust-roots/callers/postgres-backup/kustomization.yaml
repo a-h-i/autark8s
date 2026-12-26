@@ -1,5 +1,5 @@
-# The platform's Postgres object stores name the bundle's Secret as their endpoint CA; the backup sidecar trusts that file alone.
-# A database the platform adds gets its target here; an adopter's own store names the Secret itself.
+# The Postgres object stores labelled autark8s.org/trust-roots: "true" name the bundle's Secret as their endpoint CA; the backup sidecar trusts that file alone.
+# A store without the label keeps the endpoint CA it has.
 apiVersion: kustomize.config.k8s.io/v1alpha1
 kind: Component
 patches:
@@ -7,5 +7,4 @@ patches:
     target:
       group: barmancloud.cnpg.io
       kind: ObjectStore
-      name: db-postgres
-      namespace: forgejo
+      labelSelector: autark8s.org/trust-roots=true

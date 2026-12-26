@@ -61,8 +61,8 @@ func Defaults(root string, build buildinfo.Build, out io.Writer) Options {
 // Handoff runs a command in dir with env added to the environment, showing its output.
 type Handoff func(dir string, env []string, name string, args ...string) error
 
-// Run updates the project: it refuses a project with a pin on a folder, pins on different releases or
-// uncommitted changes to tracked files, verifies every version (verify), makes the branch from HEAD, commits
+// Run updates the project: it refuses a project with a pin on a folder, pins on different releases,
+// uncommitted changes to tracked files or untracked files where it writes, verifies every version (verify), makes the branch from HEAD, commits
 // each version, then offers to install the dependencies and prints the release-notes links. It changes files
 // only. When the running CLI is not the target's, it verifies and runs the target's instead (handOff).
 func Run(o Options) error {
@@ -81,7 +81,11 @@ func Run(o Options) error {
 	if err != nil {
 		return err
 	}
-	current, err := preflight(pins, changes)
+	untracked, err := untrackedInReach(o.Root)
+	if err != nil {
+		return err
+	}
+	current, err := preflight(pins, changes, untracked)
 	if err != nil {
 		return err
 	}
@@ -107,9 +111,6 @@ func Run(o Options) error {
 	if err != nil {
 		return err
 	}
-	if steps, err = withoutOlderLinesPatches(steps, target, o.Releases); err != nil {
-		return err
-	}
 	digests, mirrors, err := o.verify(o.last(steps, target.tag), steps, pins)
 	if err != nil {
 		return err
@@ -129,8 +130,8 @@ func Run(o Options) error {
 }
 
 // preflight returns the release the project pins, or why it cannot be updated: a pin on a folder, pins on
-// different releases, or uncommitted changes to tracked files.
-func preflight(pins *pinSet, changes []string) (version, error) {
+// different releases, uncommitted changes to tracked files, or untracked files where an update writes.
+func preflight(pins *pinSet, changes, untracked []string) (version, error) {
 	if err := pins.refuseFolders(); err != nil {
 		return version{}, err
 	}
@@ -144,6 +145,9 @@ func preflight(pins *pinSet, changes []string) (version, error) {
 	}
 	if len(changes) > 0 {
 		return version{}, fmt.Errorf("commit or stash the uncommitted changes first:\n  %s", strings.Join(changes, "\n  "))
+	}
+	if len(untracked) > 0 {
+		return version{}, fmt.Errorf("git does not track these files, and they are where an update writes, so --abort could not bring them back; commit them, stash them with git stash -u, or move them out of the project first:\n  %s", strings.Join(untracked, "\n  "))
 	}
 	return current, nil
 }
@@ -169,17 +173,15 @@ func (o Options) proceed(st *state) error {
 			}
 			st.Pending = &pending{Version: v, UntrackedBefore: before}
 		}
-		changed, stopped, err := o.apply(st, v)
-		changed = unionOf(st.Pending.Changed, changed)
+		stopped, err := o.apply(st, v)
 		if err == nil && len(stopped) > 0 {
 			st.Todo = st.Todo[1:]
-			return o.stop(st, v, changed, stopped)
+			return o.stop(st, v, stopped)
 		}
 		if err == nil {
-			err = commit(o.Root, commitMessage(v), changed)
+			err = commit(o.Root, commitMessage(v), st.Pending.Changed)
 		}
 		if err != nil {
-			st.Pending.Changed = changed
 			return o.failed(st, v, err, stopped)
 		}
 		st.Todo = st.Todo[1:]
@@ -261,13 +263,14 @@ func mirrorRefs(mirrors []pin) []mirrorRef {
 	return out
 }
 
-// verify checks every version before a file changes: the autark8s-tools archive of the last version, which
-// the branch's mise.toml ends on, by its build attestation, the platform's Kubernetes artifact and its modules by
-// their signature, and the digest each mirror's tag names, whether or not the cluster pins one, against the
-// verified digest. It returns the verified digests and the tag pin of each cluster on a mirror.
+// verify checks every version before a file changes: the autark8s-tools archive of the last version, when that
+// release ships one, the platform's Kubernetes artifact and its modules by their signature, and the digest each
+// mirror's tag names against the verified digest. It returns the verified digests and the tag pin of each cluster on a mirror.
 func (o Options) verify(last string, versions []string, pins *pinSet) (verified, []pin, error) {
-	if err := o.Verify.Tools(last); err != nil {
-		return verified{}, nil, fmt.Errorf("%s: autark8s-tools is not verified: %w", last, err)
+	if !o.Snapshots.embedsTools(last) {
+		if err := o.Verify.Tools(last); err != nil {
+			return verified{}, nil, fmt.Errorf("%s: autark8s-tools is not verified: %w", last, err)
+		}
 	}
 	digests := verified{Platform: map[string]string{}, Modules: map[string]string{}}
 	for _, v := range versions {
@@ -405,25 +408,42 @@ func (o Options) startedBy() string {
 	return buildinfo.Dev
 }
 
-// apply moves the pins and runs the version's snapshot with the verified digests. It returns the files the steps changed, and
-// the files a step could not settle, those of the steps before a failing one included.
-func (o Options) apply(st *state, v string) (changed []string, stopped []Unsettled, err error) {
+// apply moves the pins and runs the version's snapshot with the verified digests, and saves what each step changed or could
+// not settle before the next one runs. It returns the files not settled, those of the steps before a failing one included.
+func (o Options) apply(st *state, v string) (stopped []Unsettled, err error) {
 	from := st.From
 	if len(st.Taken) > 0 {
 		from = st.Taken[len(st.Taken)-1]
 	}
 	env := Env{Root: o.Root, Version: v, From: from, Digests: verified{Platform: st.Digests, Modules: st.ModuleDigests}, Run: o.Run, Out: o.Out}
-	for _, step := range append([]Step{pinStep{}}, o.Snapshots.For(v).Steps...) {
-		files, err := step.Apply(env)
-		changed = append(changed, files...)
+	for _, step := range append([]Step{pinStep{st: st, embeddedTools: o.Snapshots.embedsTools(v)}}, o.Snapshots.For(v).Steps...) {
+		written, err := step.Apply(env)
+		st.Pending.Changed = unionOf(st.Pending.Changed, written)
 		var stop *Stop
 		if errors.As(err, &stop) {
 			stopped = append(stopped, stop.Files...)
+			st.Pending.Named = unionOf(st.Pending.Named, files(stop.Files))
 		} else if err != nil {
-			return changed, stopped, err
+			return stopped, err
+		}
+		if len(written) > 0 || stop != nil {
+			if err := st.save(o.Root); err != nil {
+				return stopped, err
+			}
 		}
 	}
-	return changed, stopped, nil
+	// A stopped target is raised by --continue, once its files are fixed.
+	if len(stopped) == 0 && o.raises(st, v) {
+		_, err := raiseVersions{st}.Apply(env)
+		return stopped, err
+	}
+	return stopped, nil
+}
+
+// raises says whether the commit of version v raises the versions of the platform's core parts: the target's alone, so no
+// merge of a version before it meets a raised value.
+func (o Options) raises(st *state, v string) bool {
+	return v == st.Target && o.Snapshots.raisesVersions(v)
 }
 
 // install asks to run the commands that install what the new pins name, or prints them.

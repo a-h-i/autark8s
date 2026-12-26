@@ -78,6 +78,7 @@ func replaceOnce(t *testing.T, content, old, new string) string {
 func at(file, cluster string) string { return strings.ReplaceAll(file, "%s", cluster) }
 
 func TestAnUntouchedLGTMClusterGetsTheFixedFilesAndAClusterWithoutLGTMGetsNone(t *testing.T) {
+	t.Parallel()
 	root, patch, rules := lgtmProject(t, []string{"a"}, "b")
 	start := git(t, root, "rev-parse", "HEAD")
 
@@ -103,6 +104,7 @@ func TestAnUntouchedLGTMClusterGetsTheFixedFilesAndAClusterWithoutLGTMGetsNone(t
 }
 
 func TestAProjectWithoutLGTMIsChangedByThePinsAlone(t *testing.T) {
+	t.Parallel()
 	root, patch, rules := lgtmProject(t, nil, "a")
 	start := git(t, root, "rev-parse", "HEAD")
 
@@ -117,6 +119,7 @@ func TestAProjectWithoutLGTMIsChangedByThePinsAlone(t *testing.T) {
 }
 
 func TestEachOfTwoClustersWithLGTMGetsTheFixedFiles(t *testing.T) {
+	t.Parallel()
 	root, patch, rules := lgtmProject(t, []string{"a", "b"})
 
 	res, err := toV010(t, root, patch, rules)
@@ -135,6 +138,7 @@ func TestEachOfTwoClustersWithLGTMGetsTheFixedFiles(t *testing.T) {
 }
 
 func TestAnUnrelatedEditToMimirRulesIsKeptAndTheNewAlertsComeIn(t *testing.T) {
+	t.Parallel()
 	root, patch, rules := lgtmProject(t, []string{"a"})
 	own := "        - alert: AdoptersOwnAlert\n          expr: vector(1)\n"
 	commitFiles(t, root, map[string]string{at(rulesFile, "a"): rules.Bases["v0.0.1"] + own})
@@ -150,6 +154,7 @@ func TestAnUnrelatedEditToMimirRulesIsKeptAndTheNewAlertsComeIn(t *testing.T) {
 }
 
 func TestTheFlagWorkaroundOfTheAlertmanagerPatchMergesWithTheFix(t *testing.T) {
+	t.Parallel()
 	root, patch, rules := lgtmProject(t, []string{"a"})
 	workaround := "      extraArgs:\n        alertmanager.tenants-exempt-from-config-validation-for-existing-config: a,hosts\n"
 	ours := replaceOnce(t, patch.Bases["v0.0.1"], "\n    alertmanager:\n", "\n    alertmanager:\n"+workaround)
@@ -166,6 +171,7 @@ func TestTheFlagWorkaroundOfTheAlertmanagerPatchMergesWithTheFix(t *testing.T) {
 }
 
 func TestAWorkaroundAppendedWhereTheFixRewritesTheMountsStopsWithGitsMarkers(t *testing.T) {
+	t.Parallel()
 	root, patch, rules := lgtmProject(t, []string{"a"})
 	ours := patch.Bases["v0.0.1"] + "      extraArgs:\n        alertmanager.tenants-exempt-from-config-validation-for-existing-config: a,hosts\n"
 	commitFiles(t, root, map[string]string{at(patchFile, "a"): ours})
@@ -187,6 +193,7 @@ func TestAWorkaroundAppendedWhereTheFixRewritesTheMountsStopsWithGitsMarkers(t *
 }
 
 func TestAConflictOnOneClusterStopsOnlyAfterTheOtherClustersAreMerged(t *testing.T) {
+	t.Parallel()
 	root, patch, rules := lgtmProject(t, []string{"a", "b"})
 	ours := patch.Bases["v0.0.1"] + "      extraArgs:\n        alertmanager.tenants-exempt-from-config-validation-for-existing-config: a,hosts\n"
 	commitFiles(t, root, map[string]string{at(patchFile, "a"): ours})
@@ -207,20 +214,25 @@ func TestAConflictOnOneClusterStopsOnlyAfterTheOtherClustersAreMerged(t *testing
 	}
 }
 
-func TestAnOlderLinesPatchIsNotAStepToANewerLineAndItsMergesStillBringTheFix(t *testing.T) {
+func TestAnOlderLinesPatchIsTakenOnTheWayToANewerLineAndBringsItsFiles(t *testing.T) {
+	t.Parallel()
 	root, patch, rules := lgtmProject(t, []string{"a"})
 	start := git(t, root, "rev-parse", "HEAD")
-	list := branched{fakeReleases: releases(pinned, "v0.0.3", "v0.0.4", "v0.1.0"), on: map[string]string{"v0.0.4": "release/v0.0"}}
-	snapshots := update.Snapshots{"v0.1.0": {Steps: []update.Step{patch, rules}}}
-	verify := fakeVerifier{refuse: map[string]string{"v0.0.4": "v0.0.4 was verified"}}
+	list := releases(pinned, "v0.0.3", "v0.0.4", "v0.1.0")
 
-	res, err := runUpdate(t, root, update.Options{Releases: list, Snapshots: snapshots, Verify: verify, Apply: true})
+	res, err := runUpdate(t, root, update.Options{Releases: list, Snapshots: update.Registered(), Apply: true})
 	if err != nil {
 		t.Fatalf("%v\n%s", err, res.out)
 	}
 
-	if got := git(t, root, "log", "--format=%s", start+"..HEAD"); got != "chore(deps): update autark8s to v0.1.0\nchore(deps): update autark8s to v0.0.3" {
+	if got := git(t, root, "log", "--format=%s", start+"..HEAD"); got != "chore(deps): update autark8s to v0.1.0\nchore(deps): update autark8s to v0.0.4\nchore(deps): update autark8s to v0.0.3" {
 		t.Errorf("commits:\n%s", got)
+	}
+	if got := git(t, root, "show", "HEAD~1:"+at(patchFile, "a")); got != strings.TrimSpace(patch.Bases["v0.0.4"]) {
+		t.Errorf("alertmanager-patch.yaml in v0.0.4's commit:\n%s", got)
+	}
+	if got := git(t, root, "show", "HEAD~1:"+at(rulesFile, "a")); got != strings.TrimSpace(rules.Bases["v0.0.4"]) {
+		t.Errorf("mimir.yaml in v0.0.4's commit:\n%s", got)
 	}
 	if got := read(t, root, at(patchFile, "a")); got != patch.Theirs {
 		t.Errorf("alertmanager-patch.yaml is not the fixed file:\n%s", got)
@@ -230,7 +242,32 @@ func TestAnOlderLinesPatchIsNotAStepToANewerLineAndItsMergesStillBringTheFix(t *
 	}
 }
 
+func TestEditsToAV002ProjectsLGTMFilesAreKeptThroughV004sFiles(t *testing.T) {
+	t.Parallel()
+	root, patch, rules := lgtmProject(t, []string{"a"})
+	workaround := "      extraArgs:\n        alertmanager.tenants-exempt-from-config-validation-for-existing-config: a,hosts\n"
+	own := "        - alert: AdoptersOwnAlert\n          expr: vector(1)\n"
+	commitFiles(t, root, map[string]string{
+		at(patchFile, "a"): replaceOnce(t, patch.Bases["v0.0.1"], "\n    alertmanager:\n", "\n    alertmanager:\n"+workaround),
+		at(rulesFile, "a"): rules.Bases["v0.0.1"] + own,
+	})
+	list := releases(pinned, "v0.0.3", "v0.0.4", "v0.1.0")
+
+	res, err := runUpdate(t, root, update.Options{Releases: list, Snapshots: update.Registered(), Apply: true})
+	if err != nil {
+		t.Fatalf("%v\n%s", err, res.out)
+	}
+
+	if want := replaceOnce(t, patch.Theirs, "\n    alertmanager:\n", "\n    alertmanager:\n"+workaround); read(t, root, at(patchFile, "a")) != want {
+		t.Errorf("alertmanager-patch.yaml:\n%s\nwant:\n%s", read(t, root, at(patchFile, "a")), want)
+	}
+	if got := read(t, root, at(rulesFile, "a")); got != rules.Theirs+own {
+		t.Errorf("mimir.yaml:\n%s", got)
+	}
+}
+
 func TestAnEditToAV004ProjectsMimirRulesMergesAgainstWhatV004Shipped(t *testing.T) {
+	t.Parallel()
 	root := newProject(t, "v0.0.4", "a")
 	main, repo := "tofu/clusters/a/main.tf", "kubernetes/a/a.autark8s.yaml"
 	write(t, root, main, strings.ReplaceAll(read(t, root, main), "?tag="+pinned, "?tag=v0.0.4"))

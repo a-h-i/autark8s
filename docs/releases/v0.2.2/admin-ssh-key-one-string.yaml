@@ -1,0 +1,9 @@
+component: Fixed
+kind: host
+body: |-
+  Before, `autark8s host install` and `autark8s host configure` took an empty string or a list as an admin's `ssh_key` in `autark8s.yaml`. `configure` then failed partway through the play, and `install` counted it as a key and gave it to the installer as root's, so a host could end up with a root login that no key opens.
+
+  Both commands now stop before the play and name the admin. `autark8s check` refuses such a value too, as before. An admin with no `ssh_key` is still fine.
+custom:
+  Title: |-
+    An admin's empty `ssh_key`, or a list, stops a host command before it starts.

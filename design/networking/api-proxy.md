@@ -4,28 +4,41 @@ How a cluster's Kubernetes and Talos APIs are reached from outside it: through a
 
 ## 1. The rules
 
-| Rule                                                                                            | Enforced by                                                                                                                                                          |
-| ----------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| A cluster's API name has one A record per host that runs one of its control planes              | `autark8s cluster sync`, from the project's `dns` ([DNS](../../docs/project/dns.md)); in a project without it, a person creates the `cluster` module's `dns_records` |
-| Every host that runs a control plane runs the proxy, on its own address, ports 6443 and 50000   | The Ansible role `api_proxy`, from the inventory's `clusters`; a host with none has no proxy                                                                         |
-| A connection goes only to a cluster whose API name it sent as TLS server name; any other closes | The proxy's config, `ansible/ansible_collections/autark8s/host/roles/api_proxy/templates/haproxy.cfg.j2`                                                             |
-| A connection that comes from another control-plane host of the cluster never leaves this host   | The same config: such connections use a backend with no backup                                                                                                       |
-| A control plane admits the two ports only from its host's way-out address and the node network  | Talos's firewall, `tofu/modules/talos-config/patches/controlplane.yaml.tftpl`                                                                                        |
+| Rule                                                                                                                                     | Enforced by                                                                                                                                                          |
+| ---------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| A cluster's API name has one A record per host that runs one of its control planes                                                       | `autark8s cluster sync`, from the project's `dns` ([DNS](../../docs/project/dns.md)); in a project without it, a person creates the `cluster` module's `dns_records` |
+| Every host that runs a control plane runs the proxy, on its own address, ports 6443 and 50000                                            | The Ansible role `api_proxy`, from the inventory's `clusters`; a host with none has no proxy                                                                         |
+| A connection goes only to a cluster whose API name it sent as TLS server name; any other closes                                          | The proxy's config, `ansible/ansible_collections/autark8s/host/roles/api_proxy/templates/haproxy.cfg.j2`                                                             |
+| A connection that comes from another control-plane host of the cluster never leaves this host                                            | The same config: such connections use a backend with no backup                                                                                                       |
+| A control plane admits port 50000 only from its host's way-out address and the node network, and port 6443 from those plus the pod range | Talos's firewall, `tofu/modules/talos-config/patches/controlplane.yaml.tftpl`                                                                                        |
 
-The rendered config has script tests (`tests/scripts/api-proxy.bats`), and the host VM test runs the proxy against stand-ins ([testing.md](../../docs/contributing/testing.md)).
+The rendered config has script tests (`mise-tasks/tests/manage-hosts/api-proxy`), and the host VM test runs the proxy against stand-ins ([testing.md](../../docs/contributing/testing.md)).
 
 ## 2. How a connection goes
 
-1. The client resolves the API name, such as `k8s.ci.infra.example.com`, and gets every control-plane host's address. It connects to one of them on 6443 (`kubectl`) or 50000 (`talosctl`).
-2. HAProxy on that host reads the TLS server name from the client's first message. It doesn't end TLS: the client and the control plane talk TLS end to end, with the cluster's own certificates.
-3. It passes the connection to a healthy control plane of the cluster with that API name that runs on this host, at its way-out address, `10.33.<id>.<ip_last_octet>`.
-4. While none of them is healthy, it passes the connection whole to another host of the cluster, at that host's address and the same port. That host's proxy routes it by the same server name.
+```mermaid
+flowchart LR
+  client["Client<br>kubectl :6443<br>talosctl :50000"]
+  subgraph h1 ["Host A"]
+    p1["HAProxy<br>reads TLS server name"]
+    cp1["Control plane<br>way-out address"]
+  end
+  subgraph h2 ["Host B"]
+    p2["HAProxy<br>no backups"]
+    cp2["Control plane<br>way-out address"]
+  end
+  client --> p1
+  p1 -->|"local healthy"| cp1
+  p1 -.->|"local down,<br>backup"| p2
+  p2 --> cp2
+```
 
-- **Health checks:** an HTTPS request for `/readyz` on 6443, without checking the certificate; a TCP connect on 50000. Every 2 seconds; two failures take a server out, one success puts it back.
-- **Why the backups:** clients only move to a name's next address when a host refuses or doesn't answer. A host that is up while its control plane is down accepts the connection and closes it, and `kubectl` reports `EOF` instead of trying the next address.
-- **No loops:** a connection whose source is another control-plane host of the cluster goes to a backend without backups. A connection passed on once is never passed on again.
-- **Several clusters on one host** share the two ports. The server name picks the cluster, so their control planes can share a host.
-- **Names, ports and certificates are the cluster's own.** The kubeconfig and the talosconfig name the API name; the certificates carry it (`machine.certSANs`, `certExtraSANs`).
+- **TLS and addressing:** clients resolve the API name (`k8s.ci.infra.example.com`) and connect on 6443 (`kubectl`) or 50000 (`talosctl`). HAProxy reads only the TLS server name, never ends TLS, and forwards to a local control plane at `10.33.<id>.<ip_last_octet>`.
+- **Health checks:** HTTPS `/readyz` on 6443 (certificate unchecked) and TCP connect on 50000; every 2 seconds, two failures out, one success back.
+- **Why backups:** clients try the next address only on refusal or timeout. A live host whose control plane is down accepts and closes the connection (`EOF`).
+- **No loops:** connections from another control-plane host use a backend without backups, so a connection is forwarded once at most.
+- **Shared ports:** several clusters share 6443 and 50000 on one host, picked by server name.
+- **Certificates:** kubeconfig and talosconfig use the API name, carried in `machine.certSANs` and `certExtraSANs`.
 
 ## 3. Inside a cluster
 

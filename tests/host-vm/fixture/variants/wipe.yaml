@@ -1,0 +1,44 @@
+# The machine of tests/host-vm/wipe (tests/host-vm/vm.sh): the uefi-mirror variant with smaller system drives and one more drive, which holds an unencrypted volume group.
+name: vm-1
+region: fsn1.hetzner
+address: 10.0.2.15
+libvirt_uri: qemu+ssh://root@10.0.2.15/system
+reserve_mib: 1024
+preallocate_memory: true
+cpus:
+  exclusive: []
+  shared: [0, 1]
+storage:
+  system: { on: system, boot_gib: 1, root_gib: 6, encrypted: true, fs: xfs }
+  arrays:
+    system: { raid: 1, drives: [nvme-QEMU_NVMe_Ctrl_VMSYS0001, nvme-QEMU_NVMe_Ctrl_VMSYS0002] }
+    mirror: { raid: 1, drives: [nvme-QEMU_NVMe_Ctrl_VMDATA0001, nvme-QEMU_NVMe_Ctrl_VMDATA0002] }
+  volume_groups:
+    vms: { on: system, encrypted: true }
+    data: { on: mirror, encrypted: true }
+    plain: { on: virtio-VMPLAIN001, encrypted: false }
+hardware:
+  memory_mib: 4096
+  uplink:
+    mac: "52:54:00:00:53:01"
+  drives:
+    - id: nvme-QEMU_NVMe_Ctrl_VMSYS0001
+      capacity_gib: 10
+      type: nvme
+      model: "QEMU NVMe Ctrl"
+    - id: nvme-QEMU_NVMe_Ctrl_VMSYS0002
+      capacity_gib: 10
+      type: nvme
+      model: "QEMU NVMe Ctrl"
+    - id: nvme-QEMU_NVMe_Ctrl_VMDATA0001
+      capacity_gib: 2
+      type: nvme
+      model: "QEMU NVMe Ctrl"
+    - id: nvme-QEMU_NVMe_Ctrl_VMDATA0002
+      capacity_gib: 2
+      type: nvme
+      model: "QEMU NVMe Ctrl"
+    - id: virtio-VMPLAIN001
+      capacity_gib: 2
+      type: hdd
+      model: "QEMU virtio"

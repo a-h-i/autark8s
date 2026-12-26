@@ -1,6 +1,7 @@
 # A host: what the server is, and what it offers the VMs.
 name: {{ .Name }}
-region: {{ .Region }}
+region: {{ .Region }}{{ if .ProviderID }}
+provider_id: {{ .ProviderID }}{{ end }}
 address: {{ .Address }}
 libvirt_uri: qemu+ssh://root@{{ .Address }}/system
 # Memory the host keeps for itself, in MiB.
@@ -13,9 +14,15 @@ cpus:
 {{ template "hardware" .Hardware }}
 {{- define "hardware" }}hardware:
   memory_mib: {{ .MemoryMiB }}
-{{- with .UplinkMAC }}
+{{- if .Uplink.MAC }}
   uplink:
-    mac: "{{ . }}"
+    mac: "{{ .Uplink.MAC }}"
+{{- with .Uplink.Prefix }}
+    prefix: {{ . }}
+{{- end }}
+{{- with .Uplink.Gateway }}
+    gateway: {{ . }}
+{{- end }}
 {{- end }}
 {{- with .Drives }}
   drives:

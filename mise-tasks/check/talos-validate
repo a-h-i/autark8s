@@ -1,0 +1,37 @@
+#!/usr/bin/env -S scripts/traced bash
+#MISE description="The rendered machine configs pass talosctl validate"
+#MISE tags=["check"]
+#MISE sources=[
+#MISE   "scripts/traced",
+#MISE   "mise.lock",
+#MISE   "scripts/lib/check-task.sh",
+#MISE   "cli/internal/check/home/lib/lib.sh",
+#MISE   "tests/talos/**",
+#MISE   "tofu/**",
+#MISE   "fixture-projects/**",
+#MISE   "scripts/lib/**",
+#MISE   "scripts/test-slice",
+#MISE   "!@gitignore",
+#MISE   "!**/__pycache__/**",
+#MISE ]
+#MISE outputs=[".cache/check/talos-validate"]
+#MISE output="summary"
+#MISE cache={enabled=true, command_inputs=["scripts/test-capabilities"]}
+# shellcheck shell=bash
+# This Source Code Form is subject to the terms of the Mozilla Public
+# License, v. 2.0. If a copy of the MPL was not distributed with this
+# file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+# shellcheck source=scripts/lib/check-task.sh
+source "$(dirname -- "${BASH_SOURCE[0]}")/../../scripts/lib/check-task.sh"
+
+# Every cluster's rendered machine configs pass `talosctl validate --strict`,
+# and the secrets mapping matches talosctl's own (tests/talos/validate.sh).
+# Passes when the tree has no such test.
+check_talos_validate() {
+  [[ -x $REPO_ROOT/tests/talos/validate.sh ]] || return 0
+  "$REPO_ROOT/tests/talos/validate.sh"
+}
+
+# yq looks for its expression as a file, so the check runs in a folder of its own.
+run_check --away talos-validate "$@"

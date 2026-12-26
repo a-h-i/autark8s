@@ -1,85 +1,55 @@
 name: rpm-publish
-# Publishes to rpm.autark8s.org each package version of packaging/ it doesn't have yet, signed (packaging/publish).
-# It calls each check, <unit>-pkg-check.yaml, whose paths changed since the last run on the branch that succeeded, so the
-# changes of a run that failed or was cancelled are checked again before anything is published. All of them run
-# when there is no such run, and when the key, this file, ci.yaml or the script that matches the paths changed.
-# Only a push to main publishes, after every check it called has passed, and nothing while a unit with an RPM has no check here
-# (packaging/require-checks); a release branch runs the checks alone.
+# Publishes to rpm.autark8s.org each package version of packaging/ it doesn't have yet, signed (packaging/publish-rpm),
+# after the check of every unit with an RPM has passed in this run (pkg-check.yaml).
+# What it signs are the packages those checks tested, from the run's artifacts; one that is missing ends the publish.
+# It starts when a merge can have something to publish: a spec, which holds a package's version, the list of releases,
+# the public key, or publish-rpm, which writes each distribution's autark8s.repo.
 # Only the publish job reads the signing key and the bucket's credentials.
 on:
   push:
-    branches: [main, "release/**"]
+    branches: [main]
+    paths:
+      - packaging/*/*.spec
+      - packaging/distributions.yaml
+      - ansible/ansible_collections/autark8s/host/roles/autark8s_repo/files/**
+      - packaging/publish-rpm
 permissions:
   contents: read
+# One run at a time: two would write the same index.
+concurrency:
+  group: rpm-publish-${{ github.ref }}
+  cancel-in-progress: false
+  queue: max
 jobs:
-  changes:
+  pkg-check:
+    uses: ./.github/workflows/pkg-check.yaml
+    with:
+      checks: rpm
+  releases:
     runs-on: ubuntu-latest
-    permissions:
-      actions: read
-      contents: read
+    timeout-minutes: 15
     outputs:
-      selinux: ${{ steps.match.outputs.selinux-pkg-check }}
-      host: ${{ steps.match.outputs.host-pkg-check }}
-      libvirt-exporter: ${{ steps.match.outputs.libvirt-exporter-pkg-check }}
-      smartctl-exporter: ${{ steps.match.outputs.smartctl-exporter-pkg-check }}
-      autark8s-dev: ${{ steps.match.outputs.autark8s-dev-pkg-check }}
-      releases: ${{ steps.releases.outputs.releases }}
+      releases: ${{ steps.list.outputs.releases }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-          fetch-depth: 0
-      - name: The checks whose paths changed since the last run that succeeded
-        id: match
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          base=$(gh run list --workflow rpm-publish.yaml --branch "$GITHUB_REF_NAME" --event push --status success \
-            --limit 1 --json headSha --jq '.[0].headSha // ""')
-          echo "compared with: ${base:-nothing, so every check runs}" | tee -a "$GITHUB_STEP_SUMMARY"
-          scripts/changed-workflows --all-on .github/workflows/rpm-publish.yaml --all-on .github/workflows/ci.yaml \
-            --all-on scripts/changed-workflows \
-            --all-on 'ansible/ansible_collections/autark8s/host/roles/autark8s_repo/files/**' \
-            "$base" selinux-pkg-check host-pkg-check libvirt-exporter-pkg-check smartctl-exporter-pkg-check \
-            autark8s-dev-pkg-check > matched
-          cat matched >> "$GITHUB_OUTPUT"
-          sed 's/^/- /' matched | tee -a "$GITHUB_STEP_SUMMARY"
-      - name: The releases to publish for
-        id: releases
+      - id: list
         run: |
           releases=$(packaging/releases --json --format rpm)
           echo "releases=$releases" >> "$GITHUB_OUTPUT"
-  selinux:
-    needs: changes
-    if: needs.changes.outputs.selinux == 'true'
-    uses: ./.github/workflows/selinux-pkg-check.yaml
-  host:
-    needs: changes
-    if: needs.changes.outputs.host == 'true'
-    uses: ./.github/workflows/host-pkg-check.yaml
-  libvirt-exporter:
-    needs: changes
-    if: needs.changes.outputs.libvirt-exporter == 'true'
-    uses: ./.github/workflows/libvirt-exporter-pkg-check.yaml
-  smartctl-exporter:
-    needs: changes
-    if: needs.changes.outputs.smartctl-exporter == 'true'
-    uses: ./.github/workflows/smartctl-exporter-pkg-check.yaml
-  autark8s-dev:
-    needs: changes
-    if: needs.changes.outputs.autark8s-dev == 'true'
-    uses: ./.github/workflows/autark8s-dev-pkg-check.yaml
   publish:
-    needs: [changes, selinux, host, libvirt-exporter, smartctl-exporter, autark8s-dev]
-    # Some check ran, and none failed or was cancelled.
-    if: >-
-      ${{ !cancelled() && github.event_name == 'push' && github.ref == 'refs/heads/main' && contains(toJSON(needs.changes.outputs), '"true"') && !contains(needs.*.result, 'failure') && !contains(needs.*.result, 'cancelled') }}
+    needs: [releases, pkg-check]
     runs-on: ubuntu-latest
+    timeout-minutes: 90
+    permissions:
+      actions: read
+      contents: read
     strategy:
       fail-fast: false
       matrix:
-        include: ${{ fromJSON(needs.changes.outputs.releases) }}
-    # One publish per tree at a time; a queued one runs after, never cancels it.
+        include: ${{ fromJSON(needs.releases.outputs.releases) }}
+    # A run of an older revision holds this group alone, not the workflow's.
     concurrency:
       group: rpm-publish-${{ matrix.dist }}${{ matrix.release }}
       cancel-in-progress: false
@@ -87,16 +57,17 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - name: Every unit with an RPM has a check this run waited for
+      - name: The packages this run checked, of every unit of the distribution
         env:
-          NEEDS: ${{ toJSON(needs) }}
-        run: packaging/require-checks rpm
-      - name: Build
-        env:
-          IMAGE_RUNTIME: docker
+          GH_TOKEN: ${{ github.token }}
           DIST: ${{ matrix.dist }}
           RELEASE: ${{ matrix.release }}
-        run: packaging/build-unit "$DIST" "$RELEASE"
+        run: |
+          source packaging/lib.sh
+          for unit in $(units "$DIST"); do
+            gh run download "$GITHUB_RUN_ID" --name "$unit-$DIST$RELEASE" --dir "packaging/$unit/build"
+            ls "packaging/$unit/build/$DIST$RELEASE"
+          done
       - name: Publish what is new
         env:
           IMAGE_RUNTIME: docker
@@ -106,4 +77,4 @@ jobs:
           R2_ENDPOINT: ${{ vars.R2_ENDPOINT }}
           AWS_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
           AWS_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
-        run: packaging/publish "$DIST" "$RELEASE"
+        run: packaging/publish-rpm "$DIST" "$RELEASE"

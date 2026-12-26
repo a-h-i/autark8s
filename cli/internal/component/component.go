@@ -93,6 +93,9 @@ func (c Component) Guidance(p Project) Guidance {
 //go:embed all:starters
 var starters embed.FS
 
+// StarterFile returns a file of the starters as it is embedded, by its path under starters/.
+func StarterFile(name string) ([]byte, error) { return starters.ReadFile("starters/" + name) }
+
 // Project is what a starter's templates know about the project.
 type Project struct {
 	// Cluster is the cluster the component is added to.

@@ -1,0 +1,108 @@
+#!/usr/bin/env -S scripts/traced bats
+#MISE description="Tests for scripts/coverage-post"
+#MISE sources=[
+#MISE   "scripts/traced",
+#MISE   "scripts/coverage-post",
+#MISE ]
+#MISE outputs=[".cache/test-notes/develop-platform-coverage-post"]
+#MISE output="summary"
+#MISE cache={enabled=true, command_inputs=["scripts/test-capabilities"]}
+# shellcheck shell=bats
+# This Source Code Form is subject to the terms of the Mozilla Public
+# License, v. 2.0. If a copy of the MPL was not distributed with this
+# file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+# Tests for scripts/coverage-post, with a stub `gh` that keeps pull request 7's head in $GH/head and its comments
+# in $GH/comments.json, as GitHub lists them: 30 a page, and only the first page without --paginate.
+
+setup() {
+  repo=$(cd "$BATS_TEST_DIRNAME/../../.." && pwd -P)
+  cd "$BATS_TEST_TMPDIR"
+  export GH=$BATS_TEST_TMPDIR/gh
+  mkdir -p "$GH" bin scripts
+  cp "$repo/scripts/coverage-post" scripts/
+  echo '[]' >"$GH/comments.json"
+  cat >bin/gh <<'STUB'
+#!/bin/sh
+method=GET path= body= shown=.[:30]
+[ "$1" = api ] && shift
+while [ $# -gt 0 ]; do
+  case "$1" in
+  --method) method=$2; shift ;;
+  --paginate) shown=. ;;
+  -F) body=${2#body=@}; shift ;;
+  *) path=$1 ;;
+  esac
+  shift
+done
+change() {
+  jq "$@" "$GH/comments.json" >"$GH/next" && mv "$GH/next" "$GH/comments.json"
+}
+case "$method $path" in
+'GET repos/o/r/pulls/7') sha=$(cat "$GH/head") || exit 1; printf '{"head": {"sha": "%s"}}\n' "$sha" ;;
+'GET repos/o/r/issues/7/comments') jq "$shown" "$GH/comments.json" ;;
+'POST repos/o/r/issues/7/comments')
+  change --rawfile body "$body" '. + [{id: (length + 1), user: {login: "github-actions[bot]"}, body: $body}]' ;;
+'PATCH repos/o/r/issues/comments/'*)
+  change --rawfile body "$body" --argjson id "${path##*/}" 'map(if .id == $id then .body = $body else . end)' ;;
+*)
+  echo "unexpected: gh $method $path" >&2
+  exit 1
+  ;;
+esac
+STUB
+  chmod +x bin/gh
+  PATH=$PWD/bin:$PATH
+}
+
+# post <head of the run> <text>: a run posts its comment.
+post() {
+  printf '<!-- coverage -->\n%s\n' "$2" >comment.md
+  run scripts/coverage-post o/r 7 "$1" comment.md
+}
+
+# comments: each comment's author and last line.
+comments() {
+  jq -r '.[] | "\(.user.login): \(.body | rtrimstr("\n") | split("\n") | last)"' "$GH/comments.json"
+}
+
+@test "posts the comment when there is none, and edits it on the next run" {
+  echo aaa >"$GH/head"
+  post aaa first
+  [ "$status" -eq 0 ]
+  [ "$(comments)" = 'github-actions[bot]: first' ]
+  echo bbb >"$GH/head"
+  post bbb second
+  [ "$status" -eq 0 ]
+  [ "$(comments)" = 'github-actions[bot]: second' ]
+}
+
+@test "a rerun of an older run leaves the newer figures, and says why" {
+  echo bbb >"$GH/head"
+  post bbb newer
+  post aaa older
+  [ "$status" -eq 0 ]
+  [ "$output" = "coverage-post: the pull request is at bbb and this run is of aaa: not posted" ]
+  [ "$(comments)" = 'github-actions[bot]: newer' ]
+}
+
+@test "leaves a full page of someone else's comments with the marker, and edits its own on the next" {
+  echo aaa >"$GH/head"
+  jq -n '[range(30) | {id: (. + 1), user: {login: "someone"}, body: "<!-- coverage -->\ntheirs \(.)"}]' >"$GH/comments.json"
+  local theirs
+  theirs=$(comments)
+  post aaa ours
+  [ "$status" -eq 0 ]
+  [ "$(comments)" = "$theirs
+github-actions[bot]: ours" ]
+  post aaa again
+  [ "$status" -eq 0 ]
+  [ "$(comments)" = "$theirs
+github-actions[bot]: again" ]
+}
+
+@test "posts nothing when GitHub gives no head" {
+  post aaa first
+  [ "$status" -ne 0 ]
+  [ "$(comments)" = "" ]
+}

@@ -102,7 +102,7 @@ The order they are built in, and the rules each one follows.
 2. A root file holds only certificates, and every reader refuses one that holds more.
 3. trust-manager, the roots and the Bundle sit in the controllers layer; each layer with a caller lists the callers' Component.
 4. The callers are split over iterations 3 to 5 by what they let a cluster do, not built in one pull request.
-5. The facts stay in the dev platform's findings; only the decisions moved here.
+5. The facts are in `design/research/`; only the decisions moved here.
 
 ## Left to the builder
 

@@ -6,6 +6,7 @@ package platform
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
@@ -15,6 +16,7 @@ import (
 	"testing"
 
 	"github.com/a-h-i/autark8s/cli/internal/release"
+	"github.com/a-h-i/autark8s/cli/internal/release/releasetest"
 	"github.com/a-h-i/autark8s/cli/internal/tool"
 )
 
@@ -153,6 +155,17 @@ func TestDirRefusesAReleaseItCannotVerify(t *testing.T) {
 	f.refused(t, "not keyless cosign")
 	f.entry(t, "kind: OCIRepository\nspec:\n  url: "+mirror+"\n  ref: { tag: v1.2.3 }\n")
 	f.refused(t, "kubernetes/p/p.autark8s.yaml pins no release by digest")
+}
+
+func TestDirStopsWhenItsContextIsCancelledWhileGitHubStalls(t *testing.T) {
+	f := newFixture(t, ghcr, "v1.2.3", []string{"^good$"}, nil)
+	ctx, github := releasetest.StalledGitHub(t)
+	if _, err := Dir(ctx, envOf(t, f.root), github, "p"); !errors.Is(err, context.Canceled) {
+		t.Errorf("want the cancelled context's error, got %v", err)
+	}
+	if pulls := lines(t, f.log+"/pulls"); pulls != nil {
+		t.Errorf("pulled %v", pulls)
+	}
 }
 
 func TestDirBindsAGhcrReleaseToItsTagsCommit(t *testing.T) {

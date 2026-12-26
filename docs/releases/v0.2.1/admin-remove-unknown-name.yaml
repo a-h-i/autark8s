@@ -1,0 +1,7 @@
+component: Fixed
+kind: cli
+body: |-
+  Before, `autark8s admin remove` with a mistyped name could say that it finished an earlier removal, while the admin you meant to remove could still read every secret. It now says that nobody was removed, names the admins there are, and exits 1. Running it again after it was interrupted still finishes the re-encryption, and now exits 1 too. Removing an admin who has only an SSH key now also re-encrypts any secret that is out of line with `autark8s.yaml`. If that fails, the admin is still removed: run `autark8s host configure` on each host as the command says, then `autark8s secret sync`.
+custom:
+  Title: |-
+    `autark8s admin remove` no longer reports a removal for a name the project doesn't have.

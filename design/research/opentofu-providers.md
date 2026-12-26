@@ -2,7 +2,7 @@
 
 What the Talos, libvirt and sops providers and OpenTofu's S3 backend and state encryption do, as far as this repo depends on them. Gathered on 2026-10-25 unless a section says otherwise.
 
-- **siderolabs/talos** v0.12.0 (2026-09-21) adds `talos_machine` and `talos_cluster`, which detect drift. `talos_machine_configuration_apply` has a no-op Read, so it never sees drift. V: https://github.com/siderolabs/terraform-provider-talos/releases
+- **siderolabs/talos** v0.12.0 (2026-09-21) adds `talos_machine` and `talos_cluster`. `talos_machine` detects drift on a node only with `client_configuration` kept in the state: with the write-only `client_configuration_wo`, its Read doesn't reach the node (V (code): https://github.com/siderolabs/terraform-provider-talos/blob/v0.12.0/pkg/talos/talos_machine_resource.go#L501-L514). `talos_machine_configuration_apply` has a no-op Read, so it never sees drift. V: https://github.com/siderolabs/terraform-provider-talos/releases
 - **Ephemeral resources:** ephemeral values can only flow into write-only arguments. They can't feed `libvirt_cloudinit_disk.user_data`, so the machine config ends up in state. V: https://developer.hashicorp.com/terraform/language/block/ephemeral
 - **Talos secrets field names:** the talosctl secrets bundle and the provider name things differently (`crt`/`cert`, `k8saggregator`/`k8s_aggregator`, `bootstraptoken`/`bootstrap_token`, `secretboxencryptionsecret`/`secretbox_encryption_secret`). V: https://github.com/siderolabs/talos/blob/main/pkg/machinery/config/generate/secrets/secrets.go
 - **dmacvicar/libvirt** v0.9.9 (2026-08-30). V: https://github.com/dmacvicar/terraform-provider-libvirt
@@ -92,3 +92,39 @@ Checked on 2026-10-31 with OpenTofu 1.13.2, `dmacvicar/libvirt` 0.9.9 and `sider
 - **libvirt: `libvirt_network` attributes:** `name`, `autostart`, `bridge.{name,stp}`, `dns.enable`, `forward.mode`, `ips[].{address,prefix}` and `mtu.size`. V: https://github.com/dmacvicar/terraform-provider-libvirt/blob/v0.9.9/docs/resources/network.md
 - **libvirt: every `libvirt_network` attribute but `autostart` forces a replacement.** I: a replaced network leaves the attached VMs' taps off its new bridge until they restart. V (code): https://github.com/dmacvicar/terraform-provider-libvirt/blob/v0.9.9/internal/provider/network_resource.go#L46-L70
 - **libvirt: a `libvirt_domain` update** stops the guest (ACPI shutdown, 30 s by default, then forced off). Only `name` and `type` replace the domain. V (code): https://github.com/dmacvicar/terraform-provider-libvirt/blob/v0.9.9/internal/provider/domain_resource.go#L533-L556 and https://github.com/dmacvicar/terraform-provider-libvirt/blob/v0.9.9/internal/codegen/policy/field_policy.go#L82-L100
+
+### A volume's content, and the VM that reads it (checked 2026-12-24)
+
+Provider 0.9.9, OpenTofu 1.13.12, libvirt 12.5.0 and 12.6.0. **L** was run, with a Talos v1.14.7 VM where a VM is named.
+
+- **The provider can't change a volume's content in place:** a volume's update always fails (`volume_resource.go:473`), so a change replaces it. A running VM keeps the old file open, and a node that is reset reads the old one. L; V (code): https://github.com/dmacvicar/terraform-provider-libvirt/blob/v0.9.9/internal/provider/volume_resource.go
+- **`virsh vol-upload` into the same volume reaches a running VM** with no restart: the file keeps its inode, owner and SELinux label. `virsh change-media --update` and `update-device` with the same volume report success, and QEMU does not open the file again. L
+- **`vol-upload` ends with 0 for input that ended early,** with the new start and the old end in the volume. It makes a volume that is too small larger, and it does not flush the file to the disk. L; the flush by reading `src/util/virfdstream.c`
+- **A volume made with `capacity` and no `create`** shows no change in the next plan, before and after it is filled. L
+- **A new volume in a folder pool is root's until a VM is started with it,** then `qemu`'s, and stays so after the VM stops when the drive is read-only. L, on Fedora and on an AlmaLinux 10 host our playbook set up
+- **`virsh domstate` ends with 1 both for a VM that is not there and for a failed lookup.** L
+- **`virsh` ignores `knownhosts` in the URI,** where the provider honours it. The provider takes `~` from `$HOME`, `ssh` from the password file. L; V (code): https://github.com/dmacvicar/terraform-provider-libvirt/blob/v0.9.9/internal/libvirt/dialers/factory.go
+- **For `qemu+ssh` the provider reads no `ssh_config`:** its Go client dials the URI's host and port, as the URI's or the current user, with the agent in `SSH_AUTH_SOCK`, the first default key in `~/.ssh` and `~/.ssh/known_hosts`. V (code): https://github.com/dmacvicar/terraform-provider-libvirt/blob/v0.9.9/internal/libvirt/dialers/factory.go and https://github.com/digitalocean/go-libvirt/blob/1a83157e1858/socket/dialers/gossh.go
+- **With `ForkAfterAuthentication yes` in its `ssh_config`, `ssh` ends with 0** also when the remote command fails. L, OpenSSH 9.9
+- **Bash reads its rc files when `sshd` starts it,** also for `bash -c`, and AlmaLinux's `/etc/bashrc` fails under `set -u`. `--norc` stops it. L
+
+## Forgetting resources
+
+Checked on 2026-12-19 with OpenTofu 1.13.11.
+
+- **A `removed` block needs the provider configured.** With `hashicorp/azurerm` 4.0.0 and a root holding only `removed { from = azurerm_dns_zone.cluster; lifecycle { destroy = false } }`: with the resource absent from state, `tofu plan` says "No changes" with no `provider` block at all. With the resource in state and no `provider` block, it fails: "The attribute `subscription_id` is required, but no definition was found". With a `provider "azurerm"` block it configures the provider and reaches for credentials (it fell back to the Azure CLI). So forgetting by `removed` is not a state-only operation: the file's `provider` block and its credentials must stay until a plan holds no forget. L: a scratch root
+- **`tofu state rm` needs no provider and no credentials.** Tried on a local state holding `azurerm_dns_zone.cluster`, `azurerm_dns_a_record.app` with two `for_each` instances and a `terraform_data`, with a `provider "azurerm"` block, no `tofu init` and the provider not installed. L: a scratch root
+  - `tofu state list` lists every instance. `tofu state rm -dry-run <addresses>` prints `Would remove` for each and changes nothing.
+  - `tofu state rm` removes all instances of an address and leaves the other resources. With a local state it writes `terraform.tfstate.<time>.backup` beside it.
+  - An address the state doesn't hold, given beside one it holds, is skipped and the command exits 0. Given alone, it fails: "Invalid target address. No matching objects found".
+  - `tofu state pull` gives each instance's `attributes.id` with no provider. `tofu show -json` fails with "Failed to load plugin schemas" when the provider isn't installed.
+  - The state commands parse the root's configuration: a syntax error in any `.tf` file fails them.
+  - With the state encrypted by `TF_ENCRYPTION` (`pbkdf2`, `aes_gcm`), `tofu state pull` prints it decrypted and the backup beside a local state stays encrypted.
+  - An orphaned `data` source, in the state with no block left, is dropped by the next plan with no change listed.
+  - Not tried: a remote state backend, which needs `tofu init` and the backend's credentials.
+- **`tofu init` needs each provider the state names,** a data source's too. Checked on 2026-12-24 with OpenTofu 1.13.12. L: scratch roots with `hashicorp/local` and `hashicorp/null`
+  - With the provider out of `versions.tf` and the lock, and a resource or only a data source of it in the state, `tofu init` locks its newest version. So it does when a `.tf` file still uses the provider and `versions.tf` doesn't state it.
+  - `tofu plan` with a resource in the state that no file declares, and its provider's configuration gone, run with no network: `hashicorp/azurerm` 5.15.0 fails for want of `features`; `hashicorp/aws` 6.74.0 fails unless the environment holds credentials; a resource of an aliased configuration fails with "Provider configuration not present" for both, credentials or not. A data source in the same place plans with no changes, aliased or not.
+  - With nothing of it in the state or the configuration, `tofu init` takes its entry out of the lock.
+  - `tofu state rm` takes a data source's address, `data.<type>.<name>`, beside resources'.
+- **Deleting a file's resources while the state holds them destroys what they made.** Checked with a `terraform_data` resource. L: a scratch root

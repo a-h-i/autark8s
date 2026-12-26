@@ -6,7 +6,7 @@
 # cluster's own from extra_patches_dir (all/, <role>/, pools/<pool>/, nodes/<vm>.yaml).
 
 locals {
-  # Talos 1.14 config documents; see patches/*.yaml.tftpl.
+  # Talos config documents; see patches/*.yaml.tftpl.
   cert_sans = [var.cluster.api_host]
 
   extra_all = [

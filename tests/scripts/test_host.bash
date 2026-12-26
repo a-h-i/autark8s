@@ -1,0 +1,84 @@
+# This Source Code Form is subject to the terms of the Mozilla Public
+# License, v. 2.0. If a copy of the MPL was not distributed with this
+# file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+# Loaded by the tests that need a host they may change: an AlmaLinux container with systemd and SSH, made for one test.
+# It gets no socket, device or namespace of this machine, and Ansible reaches it by SSH alone.
+
+# needs_podman: skips the test where no rootless podman can run the container; on CI's Linux that is a failure.
+needs_podman() {
+  [ "$(uname -s)" = Linux ] || skip "podman runs a systemd container on Linux only"
+  command -v podman >/dev/null && return
+  [ -z "${CI:-}" ] || {
+    echo "podman is not installed, and CI must run this test"; return 1
+  }
+  skip "podman is not installed"
+}
+
+# test_host_image: builds the image of images/alma-test-host unless it is there, and sets $image to its name. Needs $repo.
+test_host_image() {
+  # shellcheck disable=SC2154
+  local folder=$repo/images/alma-test-host hash
+  hash=$(sha256sum <"$folder/Containerfile") || return
+  image=localhost/autark8s-alma-test-host:${hash:0:12}
+  podman image exists "$image" || podman build -q -t "$image" -f "$folder/Containerfile" "$folder" >/dev/null
+}
+
+# start_test_host [podman run options]: starts the host, and writes $inventory with it as host-1. Sets $host_id and $host_port.
+# $BATS_TEST_TMPDIR/boot_id is the host's boot ID: the kernel's own is this machine's, and stays when a container restarts.
+start_test_host() {
+  test_host_image || return
+  local slice=() key=$BATS_TEST_TMPDIR/key
+  # --cgroups=disabled, which test-slice names, puts the container's systemd in the caller's own cgroup.
+  [ -z "$("$repo/scripts/test-slice" --container podman)" ] || slice=(--cgroup-parent "${AUTARK8S_TEST_SLICE-autark8s_tests.slice}")
+  new_boot_id
+  # --timeout ends the container of a run that was killed before its teardown.
+  host_id=$(podman run -d --systemd=always --cap-add SYS_CHROOT,AUDIT_WRITE --timeout 300 "${slice[@]}" \
+    -p 127.0.0.1::22 -v "$BATS_TEST_TMPDIR/boot_id:/proc/sys/kernel/random/boot_id:ro,z" "$@" "$image") || return
+  host_port=$(podman port "$host_id" 22) && host_port=${host_port##*:}
+  ssh-keygen -q -t ed25519 -N '' -f "$key" || return
+  podman exec -i "$host_id" sh -c 'mkdir -p -m 700 /root/.ssh && cat >/root/.ssh/authorized_keys' <"$key.pub" || return
+  inventory=$BATS_TEST_TMPDIR/inventory.yml
+  cat >"$inventory" <<EOF
+hosts:
+  hosts:
+    host-1:
+      ansible_connection: ssh
+      ansible_host: 127.0.0.1
+      ansible_port: $host_port
+      ansible_user: root
+      ansible_ssh_private_key_file: $key
+      ansible_ssh_common_args: -F /dev/null -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o IdentitiesOnly=yes
+      ansible_python_interpreter: /usr/bin/python3
+EOF
+  podman exec "$host_id" sh -c 'until systemctl is-active -q sshd; do sleep 0.1; done'
+}
+
+# assert_in_test_host: fails unless Ansible's tasks on host-1 run in the container, and not on this machine.
+assert_in_test_host() {
+  local there
+  there=$(ansible -i "$inventory" host-1 -m ansible.builtin.command -a 'cat /run/.containerenv /etc/hostname') || return
+  [ "$(tail -n 1 <<<"$there")" = "${host_id:0:12}" ] || {
+    echo "Ansible is not in the container: $there"; return 1
+  }
+}
+
+# inside <command>: runs the command in the container, with standard input.
+inside() {
+  podman exec -i "$host_id" "$@"
+}
+
+# new_boot_id: writes a random boot ID in place, as the file is mounted.
+new_boot_id() {
+  python3 -c 'import uuid; print(uuid.uuid4())' >"$BATS_TEST_TMPDIR/boot_id"
+}
+
+# start_again_after <seconds>: starts the host once it has gone down, that long after, as a machine's boot takes time.
+start_again_after() {
+  { podman wait "$host_id" && new_boot_id && sleep "$1" && podman start "$host_id"; } >/dev/null 2>&1 3>&- 4>&- &
+}
+
+# stop_test_host: removes the host. For a test's teardown.
+stop_test_host() {
+  [ -z "${host_id:-}" ] || podman rm -f -t 0 "$host_id" >/dev/null
+}

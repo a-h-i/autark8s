@@ -1,0 +1,3090 @@
+#!/usr/bin/env -S scripts/traced bats
+#MISE description="Tests for autark8s check and its checks"
+#MISE depends=["build:cli", "ansible-deps", "ansible-sanity-deps", "diagrams-deps"]
+#MISE sources=[
+#MISE   "scripts/traced",
+#MISE   ".changie.yaml",
+#MISE   ".config",
+#MISE   ".config/**",
+#MISE   ".editorconfig",
+#MISE   ".mise.*.toml",
+#MISE   ".mise.toml",
+#MISE   ".miserc*.toml",
+#MISE   ".mise/**",
+#MISE   ".tool-versions",
+#MISE   "adi/**",
+#MISE   "ansible/ansible_collections/autark8s/host/.ansible-lint",
+#MISE   "ansible/ansible_collections/autark8s/host/galaxy.yml",
+#MISE   "ansible/ansible_collections/autark8s/host/meta/**",
+#MISE   "ansible/ansible_collections/autark8s/host/plugins/**",
+#MISE   "ansible/ansible_collections/autark8s/host/tests/config.yml",
+#MISE   "autark8s.yaml",
+#MISE   "cli/**",
+#MISE   "dashboards/**",
+#MISE   "design/**",
+#MISE   "docs/releases/adi/changie.yaml",
+#MISE   "examples/**",
+#MISE   "fixture-projects/**",
+#MISE   "go.mod",
+#MISE   "go.work",
+#MISE   "kubernetes/**",
+#MISE   "mise",
+#MISE   "mise.*.toml",
+#MISE   "mise.local.lock",
+#MISE   "mise.lock",
+#MISE   "mise.toml",
+#MISE   "mise-tasks/check/**",
+#MISE   "mise/conf.d",
+#MISE   "mise/config.local.toml",
+#MISE   "mise/config.toml",
+#MISE   "scripts/capture-inventory.sh",
+#MISE   "scripts/dashboard-assets",
+#MISE   "scripts/diagrams/**",
+#MISE   "scripts/lib/**",
+#MISE   "scripts/playbook-docs/**",
+#MISE   "tofu/modules/topology/**",
+#MISE   "tofu/tests/network/main.tf",
+#MISE   "web-docs/components.schema.json",
+#MISE   "web-docs/components.yaml",
+#MISE   "web-docs/flows.schema.json",
+#MISE   "web-docs/flows/**",
+#MISE   "web-docs/nav.schema.json",
+#MISE   "!@gitignore",
+#MISE   "!**/__pycache__/**",
+#MISE ]
+#MISE outputs=[".cache/test-notes/manage-projects-check"]
+#MISE output="summary"
+#MISE cache={enabled=true, command_inputs=["scripts/test-capabilities"]}
+# shellcheck shell=bats
+# This Source Code Form is subject to the terms of the Mozilla Public
+# License, v. 2.0. If a copy of the MPL was not distributed with this
+# file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+# Tests for `autark8s check` and the checks it embeds, and those in mise-tasks/check/.
+# Each test builds a fixture tree and runs one check against it with --root.
+
+setup() {
+  repo=$(cd "$BATS_TEST_DIRNAME/../../.." && pwd -P)
+  # What a tool looks for in the working folder is not looked for in the repository.
+  cd "$BATS_TEST_TMPDIR" || return
+  fx=$BATS_TEST_TMPDIR/fx
+  mkdir -p "$fx"
+  # The project folder must sit under HOME; mise keeps finding its own folders.
+  export MISE_DATA_DIR=${MISE_DATA_DIR:-${XDG_DATA_HOME:-$HOME/.local/share}/mise}
+  export MISE_CONFIG_DIR=${MISE_CONFIG_DIR:-${XDG_CONFIG_HOME:-$HOME/.config}/mise}
+  export MISE_STATE_DIR=${MISE_STATE_DIR:-${XDG_STATE_HOME:-$HOME/.local/state}/mise}
+  export MISE_CACHE_DIR=${MISE_CACHE_DIR:-${XDG_CACHE_HOME:-$HOME/.cache}/mise}
+  export HOME=$BATS_TEST_TMPDIR
+  # A git hook exports these for the real repo; tools would then read the real
+  # repo instead of the fixture.
+  unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_PREFIX
+  PATH=$BATS_FILE_TMPDIR/bin:$PATH
+  export KUBECONFORM_CACHE=${KUBECONFORM_CACHE:-$repo/.cache/kubeconform}
+  platform=$BATS_FILE_TMPDIR/platform
+  export AUTARK8S_PLATFORM=$platform
+}
+
+setup_file() {
+  repo=$(cd "$BATS_TEST_DIRNAME/../../.." && pwd -P)
+  # What a tool looks for in the working folder is not looked for in the repository.
+  cd "$BATS_FILE_TMPDIR" || return
+  # setup replaces HOME; the diagrams and cli-docs checks build Go modules that need the real caches.
+  DIAGRAMS_GOMODCACHE=$(go env GOMODCACHE)
+  DIAGRAMS_GOCACHE=$(go env GOCACHE)
+  export DIAGRAMS_GOMODCACHE DIAGRAMS_GOCACHE
+  cp -R "$repo/kubernetes" "$BATS_FILE_TMPDIR/platform"
+  # The fixture's DNS provider's driver, which cluster-files asks through `cluster sync --check`.
+  go build -C "$repo/adi/drivers/route53" -trimpath -buildvcs=false -o "$BATS_FILE_TMPDIR/bin/autark8s-dns-route53" ./cmd/autark8s-dns-route53
+}
+
+# own_platform: give the test its own copy of the platform's files, to edit.
+own_platform() {
+  platform=$BATS_TEST_TMPDIR/platform
+  cp -R "$repo/kubernetes" "$platform"
+  export AUTARK8S_PLATFORM=$platform
+}
+
+# cluster_folder <cluster>: kubernetes/<cluster>/ as the reference's ci is, with its topology, cluster-vars and lb-pools
+# rendered, no data disk, and no controllers of its own, configs or apps.
+cluster_folder() {
+  local c=$1 ref=$repo/fixture-projects/forgejo/kubernetes/ci
+  mkdir -p "$fx/kubernetes/$c"
+  yq ".name = \"$c\" | .api_hostname = \"k8s.$c.infra.example.com\" | del(.node_pools[].nodes[].data_disks)" "$repo/fixture-projects/forgejo/topology/clusters/ci.yaml" >"$fx/topology/clusters/$c.yaml"
+  cp "$ref/kustomization.yaml" "$fx/kubernetes/$c/"
+  cp "$ref/ci.autark8s.yaml" "$fx/kubernetes/$c/$c.autark8s.yaml"
+  yq -i "(.resources[] | select(. == \"ci.autark8s.yaml\")) = \"$c.autark8s.yaml\"" "$fx/kubernetes/$c/kustomization.yaml"
+  mkdir -p "$fx/kubernetes/$c/controllers"
+  printf 'apiVersion: kustomize.config.k8s.io/v1beta1\nkind: Kustomization\nresources: []\n' >"$fx/kubernetes/$c/controllers/kustomization.yaml"
+  autark8s --project "$fx" cluster sync "$c" --files-only >/dev/null
+}
+
+# project [cluster]: a project whose one cluster (default ci) is on Flux and builds nothing of its own, over the
+# platform in $AUTARK8S_PLATFORM.
+project() {
+  local ref=$repo/fixture-projects/forgejo
+  mkdir -p "$fx/kubernetes"
+  cp -R "$ref/topology" "$fx/"
+  cp -R "$ref/autark8s.yaml" "$ref/trust" "$fx/"
+  cp -R "$ref/kubernetes/settings" "$fx/kubernetes/"
+  cluster_folder "${1:-ci}"
+}
+
+# autark8s_check --root <tree> --only <name>...: a name of mise-tasks/check/ runs that task on the tree and reports as
+# autark8s check does; any other call is autark8s check itself.
+autark8s_check() {
+  local root=$2 name out status=0
+  if [[ $1 != --root || $3 != --only || ! -f $repo/mise-tasks/check/$4 ]]; then
+    autark8s check "$@"
+    return
+  fi
+  shift 2
+  while (($#)); do
+    name=$2
+    shift 2
+    if out=$(bash "$repo/mise-tasks/check/$name" "$root" 2>&1); then
+      echo "PASS $name"
+    else
+      printf 'FAIL %s\n%s:\n  %s\n' "$name" "$name" "${out//$'\n'/$'\n'  }"
+      status=1
+    fi
+  done
+  return "$status"
+}
+
+@test "gitleaks fails on a private key" {
+  ssh-keygen -q -t ed25519 -N '' -C '' -f "$fx/leak"
+  run autark8s_check --root "$fx" --only gitleaks
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"FAIL gitleaks"* ]]
+  [[ "$output" == *"private-key"* ]]
+}
+
+@test "gitleaks uses the project's .gitleaks.toml when it has one" {
+  ssh-keygen -q -t ed25519 -N '' -C '' -f "$fx/leak"
+  printf '[extend]\nuseDefault = true\n\n[[allowlists]]\npaths = [\x27\x27\x27^leak$\x27\x27\x27]\n' >"$fx/.gitleaks.toml"
+  run autark8s_check --root "$fx" --only gitleaks
+  [ "$status" -eq 0 ]
+  [ "$output" = "PASS gitleaks" ]
+  rm "$fx/.gitleaks.toml"
+  run autark8s_check --root "$fx" --only gitleaks
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"leak"*"private-key"* ]]
+}
+
+@test "gitleaks accepts the small fixture's own test key, and fails on another SSH key or classic age key placed beside it" {
+  cp "$repo/fixture-projects/small/.gitleaks.toml" "$repo/fixture-projects/small/age.key" "$fx/"
+  run autark8s_check --root "$fx" --only gitleaks
+  [ "$status" -eq 0 ]
+  [ "$output" = "PASS gitleaks" ]
+  ssh-keygen -q -t ed25519 -N '' -C '' -f "$fx/leak"
+  run autark8s_check --root "$fx" --only gitleaks
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"leak"*"private-key"* ]]
+  rm "$fx/leak" "$fx/leak.pub"
+  printf '%s\n' "$(age-keygen -pq=false 2>/dev/null | grep '^AGE-SECRET-KEY-')" >"$fx/other-age-key"
+  run autark8s_check --root "$fx" --only gitleaks
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"other-age-key"* ]]
+}
+
+@test "gitleaks passes on a tree with no secret" {
+  printf 'a: 1\n' >"$fx/ok.yaml"
+  run autark8s_check --root "$fx" --only gitleaks
+  [ "$status" -eq 0 ]
+  [ "$output" = "PASS gitleaks" ]
+}
+
+@test "gitleaks fails on a classic and a post-quantum age private key in .sops.yaml under the starter config" {
+  cp "$repo/cli/internal/project/starter/gitleaks.toml" "$fx/.gitleaks.toml"
+  printf 'creation_rules:\n  - age: age1gwwt4a2sqe8hk5ussehhypcphm4urgl7gzreqxxr76jskc2wmanqgzfgvd\n' >"$fx/.sops.yaml"
+  run autark8s_check --root "$fx" --only gitleaks
+  [ "$status" -eq 0 ]
+  [ "$output" = "PASS gitleaks" ]
+  for generator in "age-keygen -pq=false" "age-keygen"; do
+    key=$($generator 2>/dev/null | grep '^AGE-SECRET-KEY-')
+    printf 'creation_rules:\n  - age: %s\n' "$key" >"$fx/.sops.yaml"
+    run autark8s_check --root "$fx" --only gitleaks
+    [ "$status" -eq 1 ]
+    [[ "$output" == *".sops.yaml"*"age-secret-key"* ]]
+  done
+}
+
+@test "conflict-markers fails on a file left with merge conflict markers, and names the lines" {
+  printf 'a: 1\n<<<<<<< HEAD\nb: 2\n=======\nb: 3\n>>>>>>> other\n' >"$fx/values.yaml"
+  run autark8s_check --root "$fx" --only conflict-markers
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"values.yaml: conflict marker on line 2,6"* ]]
+}
+
+@test "conflict-markers passes on a Markdown heading underlined with equals signs" {
+  printf 'Title\n=======\n\ntext\n' >"$fx/page.md"
+  run autark8s_check --root "$fx" --only conflict-markers
+  [ "$status" -eq 0 ]
+  [ "$output" = "PASS conflict-markers" ]
+}
+
+@test "conflict-markers reports multiple files and filenames containing colons" {
+  printf '<<<<<<< a\nok\n>>>>>>> b\n' >"$fx/first.txt"
+  printf 'ok\n<<<<<<< c\n' >"$fx/has:colon.txt"
+  printf 'clean\n' >"$fx/clean.txt"
+  run autark8s_check --root "$fx" --only conflict-markers
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"first.txt: conflict marker on line 1,3"* ]]
+  [[ "$output" == *"has:colon.txt: conflict marker on line 2"* ]]
+  [[ "$output" != *"clean.txt"* ]]
+}
+
+@test "editorconfig uses the project's .editorconfig when it has one" {
+  printf 'a: 1 \n' >"$fx/trail.yaml"
+  run autark8s_check --root "$fx" --only editorconfig
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"trail.yaml"* ]]
+  printf 'root = true\n\n[*]\ntrim_trailing_whitespace = false\n' >"$fx/.editorconfig"
+  run autark8s_check --root "$fx" --only editorconfig
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"PASS editorconfig"* ]]
+}
+
+@test "editorconfig prints no skipped lines, on a pass or a fail" {
+  printf 'module x\n' >"$fx/go.mod"
+  printf 'ok\n' >"$fx/ok.txt"
+  run autark8s_check --root "$fx" --only editorconfig
+  [ "$status" -eq 0 ]
+  [ "$output" = "PASS editorconfig" ]
+  printf 'a \n' >"$fx/bad.txt"
+  run autark8s_check --root "$fx" --only editorconfig
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"bad.txt"*"trailing whitespace"* ]]
+  [[ "$output" != *"skipped:"* ]]
+}
+
+@test "editorconfig with the default config names a file called -v.txt" {
+  printf 'a \n' >"$fx/-v.txt"
+  run autark8s_check --root "$fx" --only editorconfig
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"-v.txt"*"trailing whitespace"* ]]
+}
+
+@test "editorconfig with the default config follows a tracked symlink to an ignored file" {
+  git -C "$fx" init -q
+  printf 'target.txt\n' >"$fx/.gitignore"
+  printf 'ok\n' >"$fx/target.txt"
+  ln -s target.txt "$fx/rel.txt"
+  git -C "$fx" add .gitignore rel.txt
+  run autark8s_check --root "$fx" --only editorconfig
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"PASS editorconfig"* ]]
+}
+
+@test "editorconfig with the default config leaves nothing in TMPDIR" {
+  mkdir -p "$BATS_TEST_TMPDIR/tmp" "$fx/sub dir"
+  printf 'a \n' >"$fx/sub dir/b.txt"
+  TMPDIR=$BATS_TEST_TMPDIR/tmp run autark8s_check --root "$fx" --only editorconfig
+  [ "$status" -eq 1 ]
+  [ -z "$(ls -A "$BATS_TEST_TMPDIR/tmp")" ]
+}
+
+@test "editorconfig passes for files that follow .editorconfig" {
+  cp "$repo/.editorconfig" "$fx/"
+  printf 'a:\n  b: 1\n' >"$fx/ok.yaml"
+  # A list item's text sits under its marker, three spaces in: indent size isn't checked.
+  printf '1. Step:\n\n   ```\n   run\n   ```\n' >"$fx/ok.md"
+  run autark8s_check --root "$fx" --only editorconfig
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"PASS editorconfig"* ]]
+}
+
+@test "editorconfig fails on a tab indent, a missing final newline and trailing whitespace" {
+  cp "$repo/.editorconfig" "$fx/"
+  printf 'a:\n\tb: 1\n' >"$fx/tab.yaml"
+  printf 'echo x' >"$fx/no-newline.sh"
+  printf 'text  \n' >"$fx/spaces.md"
+  run autark8s_check --root "$fx" --only editorconfig
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"tab.yaml"*"tabs instead of spaces"* ]]
+  [[ "$output" == *"no-newline.sh"*"no final newline"* ]]
+  [[ "$output" == *"spaces.md"*"trailing whitespace"* ]]
+}
+
+@test "tofu-fmt fails on an unformatted .tf file" {
+  mkdir -p "$fx/tofu/modules/x"
+  printf 'variable "a" {\ntype=string\n}\n' >"$fx/tofu/modules/x/main.tf"
+  run autark8s_check --root "$fx" --only tofu-fmt
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"main.tf"* ]]
+}
+
+# format_stub: a stub `mise` first on PATH, called as `mise -C <copy> run --force --skip-deps 'format-*'`. Its formatter turns
+# "LOUD" into "quiet" in every .txt file of the copy, logs the folder it ran in, and exits STUB_STATUS.
+format_stub() {
+  mkdir -p "$BATS_TEST_TMPDIR/bin"
+  cat >"$BATS_TEST_TMPDIR/bin/mise" <<STUB
+#!/bin/sh
+echo "\$2" >>"$BATS_TEST_TMPDIR/seen"
+echo "\$*" >>"$BATS_TEST_TMPDIR/asked"
+find "\$2" -name '*.txt' -not -path '*/.git/*' -exec sed -i.bak 's/LOUD/quiet/' {} +
+find "\$2" -name '*.bak' -exec rm {} +
+[ -z "\${STUB_STATUS:-}" ] || echo "formatter broke"
+exit \${STUB_STATUS:-0}
+STUB
+  chmod +x "$BATS_TEST_TMPDIR/bin/mise"
+  PATH=$BATS_TEST_TMPDIR/bin:$PATH
+  echo quiet >"$fx/a.txt"
+  mkdir -p "$fx/sub"
+  echo quiet >"$fx/sub/b.txt"
+}
+
+@test "format passes when the formatters change nothing, and runs them outside the tree" {
+  format_stub
+  run autark8s_check --root "$fx" --only format
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"PASS format"* ]]
+  [ -s "$BATS_TEST_TMPDIR/seen" ]
+  [[ "$(cat "$BATS_TEST_TMPDIR/seen")" != "$fx" ]]
+}
+
+@test "format runs the formatters one at a time, inside the job it has" {
+  format_stub
+  run autark8s_check --root "$fx" --only format
+  [ "$status" -eq 0 ]
+  [[ "$(cat "$BATS_TEST_TMPDIR/asked")" == *" run --jobs 1 "* ]]
+}
+
+@test "format fails on a file the formatters would change, names it and leaves the tree alone" {
+  format_stub
+  echo LOUD >"$fx/sub/b.txt"
+  run autark8s_check --root "$fx" --only format
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"sub/b.txt"* ]]
+  [[ "$output" != *"a.txt"* ]]
+  [ "$(cat "$fx/sub/b.txt")" = LOUD ]
+}
+
+@test "format skips a file git ignores" {
+  format_stub
+  git -C "$fx" init -q
+  echo ignored.txt >"$fx/.gitignore"
+  echo LOUD >"$fx/ignored.txt"
+  run autark8s_check --root "$fx" --only format
+  [ "$status" -eq 0 ]
+}
+
+@test "format fails when the formatters fail, and shows their output" {
+  format_stub
+  STUB_STATUS=2 run autark8s_check --root "$fx" --only format
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"the formatters failed"* ]]
+  [[ "$output" == *"formatter broke"* ]]
+}
+
+# tofu_module <assert value> [dir]: a module in tofu/<dir> (default modules/x)
+# with output a = 1 and a test that asserts a == <assert value>.
+tofu_module() {
+  local d=$fx/tofu/${2:-modules/x}
+  mkdir -p "$d/tests"
+  printf 'output "a" {\n  value = 1\n}\n' >"$d/main.tf"
+  printf 'run "a" {\n  command = plan\n\n  assert {\n    condition     = output.a == %s\n    error_message = "a is wrong"\n  }\n}\n' "$1" \
+    >"$d/tests/a.tftest.hcl"
+}
+
+@test "tofu-test passes when every module test passes" {
+  tofu_module 1
+  run autark8s_check --root "$fx" --only tofu-test
+  [ "$status" -eq 0 ]
+}
+
+@test "tofu-test fails when a module test fails" {
+  tofu_module 2
+  run autark8s_check --root "$fx" --only tofu-test
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"tofu/modules/x"* ]]
+  [[ "$output" == *"a is wrong"* ]]
+}
+
+@test "tofu-test runs a root module's tests" {
+  tofu_module 2 r
+  run autark8s_check --root "$fx" --only tofu-test
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"tofu/r: tofu test failed"* ]]
+  [[ "$output" == *"a is wrong"* ]]
+}
+
+# tofu_root <input name>: a module tofu/modules/m with input `a`, and a root
+# tofu/clusters/c that calls it, passing <input name>.
+tofu_root() {
+  mkdir -p "$fx/tofu/modules/m" "$fx/tofu/clusters/c"
+  printf 'variable "a" {\n  type = string\n}\n' >"$fx/tofu/modules/m/main.tf"
+  printf 'module "m" {\n  source = "../../modules/m"\n  %s = "x"\n}\n' "$1" >"$fx/tofu/clusters/c/main.tf"
+}
+
+@test "tofu-validate passes for a valid root" {
+  tofu_root a
+  run autark8s_check --root "$fx" --only tofu-validate
+  [ "$status" -eq 0 ]
+}
+
+@test "tofu-validate passes when there is no root" {
+  run autark8s_check --root "$fx" --only tofu-validate
+  [ "$status" -eq 0 ]
+}
+
+@test "tofu-validate fails for a root with a bad module input, and names the root" {
+  tofu_root b
+  run autark8s_check --root "$fx" --only tofu-validate
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"tofu/clusters/c: tofu validate failed"* ]]
+  [[ "$output" == *'An argument named "b" is not expected here'* ]]
+}
+
+# topology: copy the real topology files into the fixture.
+topology() {
+  cp -R "$repo/fixture-projects/forgejo/topology" "$fx/"
+}
+
+# topology_reset: replace the fixture's topology files by the real ones.
+topology_reset() {
+  rm -rf "$fx/topology"
+  topology
+}
+
+@test "topology-schema passes for the real topology files" {
+  topology
+  run autark8s_check --root "$fx" --only topology-schema
+  [ "$status" -eq 0 ]
+}
+
+@test "topology-schema fails for storage.system.drive: the field is storage.system.on" {
+  topology
+  yq -i '.storage.system.drive = .storage.system.on | del(.storage.system.on)' \
+    "$fx/topology/hosts/xeon-w2145.yaml"
+  run autark8s_check --root "$fx" --only topology-schema
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"topology/hosts/xeon-w2145.yaml"* ]]
+  [[ "$output" == *"'drive' not allowed"* ]]
+}
+
+@test "topology-schema fails for a typo of an optional VM field" {
+  topology
+  yq -i '.node_pools.services.nodes["ci-services"] |= (.data_disk = .data_disks | del(.data_disks))' \
+    "$fx/topology/clusters/ci.yaml"
+  run autark8s_check --root "$fx" --only topology-schema
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"topology/clusters/ci.yaml"* ]]
+  [[ "$output" == *"additional properties 'data_disk' not allowed"* ]]
+}
+
+@test "topology-schema fails for a typo of a cluster field" {
+  topology
+  yq -i '.host = .hosts | del(.hosts)' "$fx/topology/clusters/ci.yaml"
+  run autark8s_check --root "$fx" --only topology-schema
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"additional properties 'host' not allowed"* ]]
+  [[ "$output" == *"missing property 'hosts'"* ]]
+}
+
+@test "topology-schema fails for a cpu_pool that is neither exclusive nor shared" {
+  topology
+  yq -i '.node_pools.controlplane.nodes["ci-cp-1"].cpu_pool = "exclusiv"' "$fx/topology/clusters/ci.yaml"
+  run autark8s_check --root "$fx" --only topology-schema
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"/node_pools/controlplane/nodes/ci-cp-1/cpu_pool': value must be one of"* ]]
+}
+
+@test "topology-schema fails for a VM missing a required field" {
+  topology
+  yq -i 'del(.node_pools.controlplane.nodes["ci-cp-1"].cpu_shares)' "$fx/topology/clusters/ci.yaml"
+  run autark8s_check --root "$fx" --only topology-schema
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"missing property 'cpu_shares'"* ]]
+}
+
+@test "topology-schema fails for an ip_last_octet outside 10 to 254, or a typed ip" {
+  topology
+  yq -i '.node_pools.controlplane.nodes["ci-cp-1"].ip_last_octet = 255' "$fx/topology/clusters/ci.yaml"
+  run autark8s_check --root "$fx" --only topology-schema
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"/nodes/ci-cp-1/ip_last_octet': maximum: got 255, want 254"* ]]
+
+  yq -i '.node_pools.controlplane.nodes["ci-cp-1"] |= (.ip_last_octet = 9 | .ip = "10.32.2.9")' "$fx/topology/clusters/ci.yaml"
+  run autark8s_check --root "$fx" --only topology-schema
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"minimum: got 9, want 10"* ]]
+  [[ "$output" == *"additional properties 'ip' not allowed"* ]]
+}
+
+@test "topology-schema fails for a typo of a vSwitch field" {
+  topology
+  yq -i '.cluster = .clusters | del(.clusters)' "$fx/topology/vswitches/ingress.yaml"
+  run autark8s_check --root "$fx" --only topology-schema
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"topology/vswitches/ingress.yaml"* ]]
+  [[ "$output" == *"additional properties 'cluster' not allowed"* ]]
+  [[ "$output" == *"missing property 'clusters'"* ]]
+}
+
+@test "topology-schema fails for a vSwitch cluster that isn't a cluster name, or an address without a prefix" {
+  topology
+  yq -i '.clusters = {"bad_name": {"addresses": []}}' "$fx/topology/vswitches/ingress.yaml"
+  run autark8s_check --root "$fx" --only topology-schema
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"invalid propertyName 'bad_name'"* ]]
+
+  yq -i '.clusters = {"observability": {"addresses": [{"ip": "192.0.2.3"}]}}' "$fx/topology/vswitches/ingress.yaml"
+  run autark8s_check --root "$fx" --only topology-schema
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"missing property 'prefix'"* ]]
+}
+
+@test "topology-schema fails for an IPv6 address block, and for a prefix above 32" {
+  topology
+  yq -i '.clusters = {"observability": {"addresses": [{"ip": "2001:db8::2", "prefix": 128}]}}' "$fx/topology/vswitches/ingress.yaml"
+  run autark8s_check --root "$fx" --only topology-schema
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"topology/vswitches/ingress.yaml"* ]]
+  [[ "$output" == *"/ip"* ]]
+
+  yq -i '.clusters = {"observability": {"addresses": [{"ip": "192.0.2.3", "prefix": 33}]}}' "$fx/topology/vswitches/ingress.yaml"
+  run autark8s_check --root "$fx" --only topology-schema
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"/prefix': maximum: got 33, want 32"* ]]
+}
+
+@test "topology-schema passes for a vSwitch with no clusters, and fails for a VLAN outside 4000 to 4091" {
+  topology
+  yq -i '.clusters = {} | .vlan = 4000' "$fx/topology/vswitches/ingress.yaml"
+  run autark8s_check --root "$fx" --only topology-schema
+  [ "$status" -eq 0 ]
+
+  yq -i '.vlan = 4092' "$fx/topology/vswitches/ingress.yaml"
+  run autark8s_check --root "$fx" --only topology-schema
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"/vlan"* ]]
+}
+
+@test "topology-schema fails for a typo of a host field" {
+  topology
+  yq -i '.preallocate_memroy = .preallocate_memory | del(.preallocate_memory)' "$fx/topology/hosts/xeon-w2145.yaml"
+  run autark8s_check --root "$fx" --only topology-schema
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"topology/hosts/xeon-w2145.yaml"* ]]
+  [[ "$output" == *"additional properties 'preallocate_memroy' not allowed"* ]]
+}
+
+@test "topology-schema passes for a project file, and for a host and a cluster file with dns" {
+  topology
+  cp "$repo/fixture-projects/forgejo/autark8s.yaml" "$fx/autark8s.yaml"
+  yq -i '.dns = {"primary": "1.1.1.1", "secondary": "2606:4700:4700::1111"}' "$fx/topology/hosts/xeon-w2145.yaml"
+  yq -i '.dns.resolvers = {"primary": "1.1.1.1", "secondary": "1.0.0.1"}' "$fx/topology/clusters/ci.yaml"
+  run autark8s_check --root "$fx" --only topology-schema
+  [ "$status" -eq 0 ]
+}
+
+@test "topology-schema passes a project file's default state backend, and fails on a missing endpoint, a flat block or two backends" {
+  topology
+  yq '.state = {"default": {"s3": {"bucket": "example-state", "region": "region-1", "endpoint": "https://s3.example.com"}}}' "$repo/fixture-projects/forgejo/autark8s.yaml" >"$fx/autark8s.yaml"
+  run autark8s_check --root "$fx" --only topology-schema
+  [ "$status" -eq 0 ]
+  yq -i 'del(.state.default.s3.endpoint)' "$fx/autark8s.yaml"
+  run autark8s_check --root "$fx" --only topology-schema
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"missing property 'endpoint'"* ]]
+  yq -i '.state = {"bucket": "example-state", "region": "region-1", "endpoint": "https://s3.example.com"}' "$fx/autark8s.yaml"
+  run autark8s_check --root "$fx" --only topology-schema
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"additional properties"*"bucket"* ]]
+  yq -i '.state = {"default": {"s3": {"bucket": "example-state", "region": "region-1", "endpoint": "https://s3.example.com"}, "pg": {}}}' "$fx/autark8s.yaml"
+  run autark8s_check --root "$fx" --only topology-schema
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"/state/default"* ]]
+}
+
+@test "topology-schema fails for a typo of a project file key" {
+  topology
+  yq '.dns.defualt = .dns.default | del(.dns.default)' "$repo/fixture-projects/forgejo/autark8s.yaml" >"$fx/autark8s.yaml"
+  run autark8s_check --root "$fx" --only topology-schema
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"autark8s.yaml"* ]]
+  [[ "$output" == *"additional properties 'defualt' not allowed"* ]]
+}
+
+@test "topology-schema passes a project file's trust.roots" {
+  topology
+  yq '.trust.roots = ["trust/company-root.pem", "trust/second.pem"]' "$repo/fixture-projects/forgejo/autark8s.yaml" >"$fx/autark8s.yaml"
+  run autark8s_check --root "$fx" --only topology-schema
+  [ "$status" -eq 0 ]
+}
+
+@test "topology-schema fails for trust.root: the key is trust.roots" {
+  topology
+  yq '.trust.root = ["trust/company-root.pem"]' "$repo/fixture-projects/forgejo/autark8s.yaml" >"$fx/autark8s.yaml"
+  run autark8s_check --root "$fx" --only topology-schema
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"additional properties 'root' not allowed"* ]]
+}
+
+@test "topology-schema fails for an empty trust.roots" {
+  topology
+  yq '.trust.roots = []' "$repo/fixture-projects/forgejo/autark8s.yaml" >"$fx/autark8s.yaml"
+  run autark8s_check --root "$fx" --only topology-schema
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"/trust/roots"* ]]
+}
+
+@test "topology-schema fails for an absolute path in trust.roots" {
+  topology
+  yq '.trust.roots = ["/etc/pki/company-root.pem"]' "$repo/fixture-projects/forgejo/autark8s.yaml" >"$fx/autark8s.yaml"
+  run autark8s_check --root "$fx" --only topology-schema
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"/trust/roots/0"* ]]
+}
+
+@test "topology-schema fails for a path with .. in trust.roots" {
+  topology
+  yq '.trust.roots = ["trust/../../company-root.pem"]' "$repo/fixture-projects/forgejo/autark8s.yaml" >"$fx/autark8s.yaml"
+  run autark8s_check --root "$fx" --only topology-schema
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"/trust/roots/0"* ]]
+}
+
+@test "topology-schema refuses leftover dns.acme_email including empty and null" {
+  topology
+  for val in '"admin@example.com"' '""' 'null'; do
+    yq ".dns.acme_email = $val" "$repo/fixture-projects/forgejo/autark8s.yaml" >"$fx/autark8s.yaml"
+    run autark8s_check --root "$fx" --only topology-schema
+    [ "$status" -eq 1 ]
+    [[ "$output" == *"additional properties 'acme_email' not allowed"* ]]
+  done
+}
+
+@test "topology-schema accepts valid certificates.issuers and refuses invalid declarations" {
+  topology
+  yq 'del(.dns.acme_email) | .certificates.issuers = {"letsencrypt-dns01": {"acme": {"server": "https://acme-v02.api.letsencrypt.org/directory", "email": "admin@example.com", "challenge": "dns01"}}, "company-ca": {"acme": {"server": "https://acme.corp.internal:8443/acme/acme/directory", "challenge": "dns01"}}}' "$repo/fixture-projects/forgejo/autark8s.yaml" >"$fx/autark8s.yaml"
+  run autark8s_check --root "$fx" --only topology-schema
+  [ "$status" -eq 0 ]
+
+  for expr in \
+    '.certificates = {}' \
+    '.certificates = {"issuers": {}}' \
+    '.certificates = {"issuers": {"Bad": {"acme": {"server": "https://acme.example.com/dir", "challenge": "dns01"}}}}' \
+    '.certificates = {"issuers": {"selfsigned": {"acme": {"server": "https://acme.example.com/dir", "challenge": "dns01"}}}}' \
+    '.certificates = {"issuers": {"a": {}}}' \
+    '.certificates = {"issuers": {"a": {"acme": {"server": "https://acme.example.com/dir", "challenge": "dns01"}, "other": {}}}}' \
+    '.certificates = {"issuers": {"a": {"acme": {"server": "http://acme.example.com/dir", "challenge": "dns01"}}}}' \
+    '.certificates = {"issuers": {"a": {"acme": {"server": "https://u:p@acme.example.com/dir", "challenge": "dns01"}}}}' \
+    '.certificates = {"issuers": {"a": {"acme": {"server": "https://acme.example.com/dir?a=1", "challenge": "dns01"}}}}' \
+    '.certificates = {"issuers": {"a": {"acme": {"server": "https://acme.example.com/dir#x", "challenge": "dns01"}}}}' \
+    '.certificates = {"issuers": {"a": {"acme": {"server": "https://acme.example.com/a b", "challenge": "dns01"}}}}' \
+    '.certificates = {"issuers": {"a": {"acme": {"server": "https://acme.example.com/\"dir", "challenge": "dns01"}}}}' \
+    '.certificates = {"issuers": {"a": {"acme": {"server": "https://acme.example.com/${X}", "challenge": "dns01"}}}}' \
+    '.certificates = {"issuers": {"a": {"acme": {"server": "https://acme.example.com/dir", "email": "nope", "challenge": "dns01"}}}}' \
+    '.certificates = {"issuers": {"a": {"acme": {"server": "https://acme.example.com/dir", "email": "a\"b@example.com", "challenge": "dns01"}}}}' \
+    '.certificates = {"issuers": {"a": {"acme": {"server": "https://acme.example.com/dir", "email": "a b@example.com", "challenge": "dns01"}}}}' \
+    '.certificates = {"issuers": {"a": {"acme": {"server": "https://acme.example.com/dir", "email": "${E}@example.com", "challenge": "dns01"}}}}' \
+    '.certificates = {"issuers": {"a": {"acme": {"server": "https://acme.example.com/dir", "challenge": "http01"}}}}'
+  do
+    yq "del(.dns.acme_email) | $expr" "$repo/fixture-projects/forgejo/autark8s.yaml" >"$fx/autark8s.yaml"
+    run autark8s_check --root "$fx" --only topology-schema
+    [ "$status" -eq 1 ] || {
+      echo "expected failure for: $expr"; return 1
+    }
+    [[ "$output" == *"/certificates"* ]] || {
+      echo "missing /certificates for: $expr -> $output"; return 1
+    }
+  done
+}
+
+@test "topology-schema fails for a project file section with only a primary, or a bad address" {
+  topology
+  yq '.dns.default.host |= del(.secondary)' "$repo/fixture-projects/forgejo/autark8s.yaml" >"$fx/autark8s.yaml"
+  run autark8s_check --root "$fx" --only topology-schema
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"missing property 'secondary'"* ]]
+  yq '.dns.default.cluster.primary = "9.9.9"' "$repo/fixture-projects/forgejo/autark8s.yaml" >"$fx/autark8s.yaml"
+  run autark8s_check --root "$fx" --only topology-schema
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"/dns/default/cluster/primary"* ]]
+}
+
+@test "topology-schema fails for a host or a cluster dns with only a primary" {
+  topology
+  yq -i '.dns = {"primary": "1.1.1.1"}' "$fx/topology/hosts/xeon-w2145.yaml"
+  run autark8s_check --root "$fx" --only topology-schema
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"topology/hosts/xeon-w2145.yaml"* ]]
+  [[ "$output" == *"missing property 'secondary'"* ]]
+  topology_reset
+  yq -i '.dns.resolvers = {"primary": "1.1.1.1"}' "$fx/topology/clusters/ci.yaml"
+  run autark8s_check --root "$fx" --only topology-schema
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"topology/clusters/ci.yaml"* ]]
+  [[ "$output" == *"missing property 'secondary'"* ]]
+}
+
+@test "topology-schema fails for a storage array that isn't a mirror" {
+  topology
+  yq -i '.storage = {"arrays": {"hdd": {"raid": 5, "drives": ["ata-a", "ata-b"]}}, "system": {"on": "nvme-a", "boot_gib": 1, "root_gib": 40, "encrypted": true, "fs": "xfs"},
+    "volume_groups": {"vms": {"on": "nvme-a", "size_gib": 40, "encrypted": true}}}' \
+    "$fx/topology/hosts/xeon-w2145.yaml"
+  run autark8s_check --root "$fx" --only topology-schema
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"/storage/arrays/hdd/raid"* ]]
+}
+
+@test "topology-schema fails for a volume group that doesn't say whether it's encrypted" {
+  topology
+  yq -i '.storage = {"system": {"on": "nvme-a", "boot_gib": 1, "root_gib": 40, "encrypted": true, "fs": "xfs"},
+    "volume_groups": {"vms": {"on": "nvme-a", "size_gib": 40}}}' \
+    "$fx/topology/hosts/xeon-w2145.yaml"
+  run autark8s_check --root "$fx" --only topology-schema
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"missing property 'encrypted'"* ]]
+}
+
+@test "topology-schema fails for a system block without root_gib" {
+  topology
+  yq -i '.storage = {"system": {"on": "nvme-a", "boot_gib": 1, "encrypted": true, "fs": "xfs"},
+    "volume_groups": {"vms": {"on": "nvme-a", "size_gib": 40, "encrypted": true}}}' \
+    "$fx/topology/hosts/xeon-w2145.yaml"
+  run autark8s_check --root "$fx" --only topology-schema
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"missing property 'root_gib'"* ]]
+}
+
+@test "topology-schema fails for a volume group named system" {
+  topology
+  yq -i '.storage = {"system": {"on": "nvme-a", "boot_gib": 1, "root_gib": 40, "encrypted": true, "fs": "xfs"},
+    "volume_groups": {"system": {"on": "nvme-a", "size_gib": 40, "encrypted": true}}}' \
+    "$fx/topology/hosts/xeon-w2145.yaml"
+  run autark8s_check --root "$fx" --only topology-schema
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"invalid propertyName 'system'"* ]]
+}
+
+@test "topology-schema fails for a volume group named images" {
+  topology
+  yq -i '.storage = {"system": {"on": "nvme-a", "boot_gib": 1, "root_gib": 40, "encrypted": true, "fs": "xfs"},
+    "volume_groups": {"images": {"on": "nvme-a", "size_gib": 40, "encrypted": true}}}' \
+    "$fx/topology/hosts/xeon-w2145.yaml"
+  run autark8s_check --root "$fx" --only topology-schema
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"invalid propertyName 'images'"* ]]
+}
+
+@test "topology-schema fails for a host file with storage_pools" {
+  topology
+  yq -i '.storage_pools = [{"name": "images", "type": "dir"}]' "$fx/topology/hosts/xeon-w2145.yaml"
+  run autark8s_check --root "$fx" --only topology-schema
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"additional properties 'storage_pools' not allowed"* ]]
+}
+
+@test "topology-schema checks a host file that no cluster lists" {
+  topology
+  yq '.name = "spare" | .hardware.memory_mib = "lots"' "$fx/topology/hosts/xeon-w2145.yaml" >"$fx/topology/hosts/spare.yaml"
+  run autark8s_check --root "$fx" --only topology-schema
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"topology/hosts/spare.yaml"* ]]
+  [[ "$output" == *"/hardware/memory_mib'"* ]]
+}
+
+@test "topology-schema fails when a file's name doesn't match its file name" {
+  topology
+  cp "$fx/topology/hosts/xeon-w2145.yaml" "$fx/topology/hosts/ws2.yaml"
+  run autark8s_check --root "$fx" --only topology-schema
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"topology/hosts/ws2.yaml: name is xeon-w2145, but the file is ws2.yaml"* ]]
+}
+
+@test "topology-schema fails for a cluster id above 127" {
+  topology
+  yq -i '.id = 128' "$fx/topology/clusters/ci.yaml"
+  run autark8s_check --root "$fx" --only topology-schema
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"/id': maximum: got 128, want 127"* ]]
+}
+
+@test "checks find the pinned tools when PATH has none of them" {
+  # mise shims pick a version from the current directory, and a fixture lies
+  # outside the repo. Leave only mise, bash and the base system on PATH: a
+  # Mac's /bin/bash is 3.2, which the scripts refuse.
+  ssh-keygen -q -t ed25519 -N '' -C '' -f "$fx/leak"
+  PATH="$(dirname "$(command -v mise)"):$(dirname "$(command -v bash)"):/usr/bin:/bin" run "$repo/.cache/bin/autark8s" check --project "$repo/fixture-projects/forgejo" --root "$fx" --only gitleaks
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"private-key"* ]]
+}
+
+@test "--only with an unknown check fails" {
+  run autark8s_check --root "$fx" --only no-such-check
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"no-such-check"* ]]
+}
+
+# two_checks: a folder of two checks of its own, alpha and beta, which always pass, so a test sees which ones ran.
+two_checks() {
+  checks=$BATS_TEST_TMPDIR/checks
+  mkdir -p "$checks"
+  for n in alpha beta; do
+    printf 'check_%s() { return 0; }\n' "$n" >"$checks/$n.sh"
+  done
+}
+
+@test "--skip leaves out the named check and runs the others" {
+  two_checks
+  run autark8s check --root "$fx" --checks "$checks" --only alpha --only beta --skip alpha
+  [ "$status" -eq 0 ]
+  [ "$output" = "PASS beta" ]
+}
+
+@test "--skip names any check, not only one --only chose" {
+  two_checks
+  run autark8s check --root "$fx" --checks "$checks" --only alpha --skip beta
+  [ "$status" -eq 0 ]
+  [ "$output" = "PASS alpha" ]
+}
+
+@test "--skip of every check fails rather than run nothing" {
+  two_checks
+  run autark8s check --root "$fx" --checks "$checks" --only alpha --skip alpha
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"--skip leaves no check to run"* ]]
+}
+
+@test "--skip with an unknown check fails, and names the checks" {
+  two_checks
+  run autark8s check --root "$fx" --checks "$checks" --skip no-such-check
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"unknown check: no-such-check (checks: "*" alpha beta "* ]]
+}
+
+@test "a failing check prints FAIL with its output, and the run exits 1" {
+  two_checks
+  printf 'check_beta() { echo bad/file; return 1; }\n' >"$checks/beta.sh"
+  run autark8s check --root "$fx" --checks "$checks" --only alpha --only beta
+  [ "$status" -eq 1 ]
+  [ "${lines[0]}" = "PASS alpha" ]
+  [ "${lines[1]}" = "FAIL beta" ]
+  [ "${lines[2]}" = "beta:" ]
+  [ "${lines[3]}" = "  bad/file" ]
+  [[ "${lines[4]}" == *"1 of 2 checks failed: beta" ]]
+}
+
+@test "--checks adds the checks of a folder" {
+  mkdir "$BATS_TEST_TMPDIR/extra"
+  printf 'check_extra() {\n  echo "extra found a fault"\n  return 1\n}\n' >"$BATS_TEST_TMPDIR/extra/extra.sh"
+  run autark8s check --root "$fx" --checks "$BATS_TEST_TMPDIR/extra" --only extra
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"FAIL extra"* ]]
+  [[ "$output" == *"extra found a fault"* ]]
+}
+
+@test "a check in two folders fails, naming both files" {
+  mkdir "$BATS_TEST_TMPDIR/one" "$BATS_TEST_TMPDIR/two"
+  printf 'check_extra() { :; }\n' >"$BATS_TEST_TMPDIR/one/extra.sh"
+  printf 'check_extra() { :; }\n' >"$BATS_TEST_TMPDIR/two/extra.sh"
+  run autark8s check --root "$fx" --checks "$BATS_TEST_TMPDIR/one" --checks "$BATS_TEST_TMPDIR/two" --only extra
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"$BATS_TEST_TMPDIR/one/extra.sh"* ]]
+  [[ "$output" == *"$BATS_TEST_TMPDIR/two/extra.sh"* ]]
+}
+
+@test "a --checks check with the name of an embedded one fails, naming both" {
+  mkdir "$BATS_TEST_TMPDIR/one"
+  printf 'check_conflict_markers() { :; }\n' >"$BATS_TEST_TMPDIR/one/conflict-markers.sh"
+  run autark8s check --root "$fx" --checks "$BATS_TEST_TMPDIR/one" --only conflict-markers
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"home/check.d/conflict-markers.sh"* ]]
+  [[ "$output" == *"$BATS_TEST_TMPDIR/one/conflict-markers.sh"* ]]
+}
+
+# sed_file <expression> <file>: edit the file in place, as `sed -i` does, which
+# BSD sed (macOS) spells differently. Writing through cat keeps the file's mode.
+sed_file() {
+  sed "$1" "$2" >"$BATS_TEST_TMPDIR/sed_file.out" && cat "$BATS_TEST_TMPDIR/sed_file.out" >"$2"
+}
+
+# network_tree: a tree for network-agreement: the real inventory, topology
+# module and tofu/tests/network, over a topology where clusters a and b share the
+# vSwitch v (VLAN 4001) on hosts h1 and h2, and c is on h3 in no vSwitch.
+network_tree() {
+  mkdir -p "$fx/scripts"
+  cp "$repo/scripts/capture-inventory.sh" "$fx/scripts/"
+  mkdir -p "$fx/tofu/modules/topology" "$fx/tofu/tests/network" \
+    "$fx/topology/hosts" "$fx/topology/clusters" "$fx/topology/vswitches"
+  printf "{}\n" >"$fx/autark8s.yaml"
+  cp "$repo"/tofu/modules/topology/*.tf "$fx/tofu/modules/topology/"
+  cp "$repo/tofu/tests/network/main.tf" "$fx/tofu/tests/network/"
+  local h
+  for h in 1 2 3; do
+    cat >"$fx/topology/hosts/h$h.yaml" <<HOST
+name: h$h
+address: 192.0.2.$h
+region: west
+libvirt_uri: qemu:///system
+reserve_mib: 4096
+preallocate_memory: true
+cpus: { exclusive: [], shared: [0, 1, 2, 3] }
+storage: { system: { on: disk, boot_gib: 1, root_gib: 20, encrypted: false, fs: xfs }, volume_groups: { vms: { on: disk, encrypted: true } } }
+hardware: { memory_mib: 65536, uplink: { mac: "02:00:00:00:00:0$h" } }
+HOST
+  done
+  # network_cluster <name> <id> <hosts> <node>:<host>...: a cluster whose first node is its control plane.
+  network_cluster() {
+    local name=$1 id=$2 hosts=$3 n=0 node
+    shift 3
+    printf 'name: %s\nid: %s\nrequirements: {data: internal}\napi_hostname: api.example.org\ntalos_version: v1.14.6\nkubernetes_version: v1.37.2\nextensions: []\nhosts: [%s]\nnode_pools:\n' \
+      "$name" "$id" "$hosts" >"$fx/topology/clusters/$name.yaml"
+    for node in "$@"; do
+      n=$((n + 1))
+      printf '  p%s:\n    role: %s\n    nodes:\n      %s: { host: %s, vcpu: 1, cpu_pool: shared, cpu_shares: 1024, memory_mib: 1024, storage_pool: vms, system_disk_gib: 10, ip_last_octet: %s }\n' \
+        "$n" "$([[ $n == 1 ]] && echo controlplane || echo worker)" "${node%%:*}" "${node#*:}" "$((9 + n))" \
+        >>"$fx/topology/clusters/$name.yaml"
+    done
+  }
+  network_cluster a 5 "h1, h2" a-cp-1:h2 a-w-1:h1
+  network_cluster b 6 "h2, h1" b-cp-1:h1 b-w-1:h2
+  network_cluster c 7 "h3" c-cp-1:h3
+  printf 'name: v\nvlan: 4001\nclusters:\n  a: { addresses: [] }\n  b: { addresses: [] }\n' >"$fx/topology/vswitches/v.yaml"
+}
+
+# network_check runs the check on the fixture, with the built CLI's inventory.
+network_check() {
+  autark8s_check --root "$fx" --only network-agreement
+}
+
+# autark8s_vars <cluster>: the ConfigMap the CLI renders for the cluster, from its topology's id.
+autark8s_vars() {
+  yq '{"data": {"CLUSTER_NAME": .name, "NODE_CIDR": "10.32.\(.id).0/24"}}' "$fx/topology/clusters/$1.yaml"
+}
+
+@test "network-agreement passes when the inventory agrees with the topology module" {
+  network_tree
+  # a second control plane of a, on the other host.
+  yq -i '.node_pools.p1.nodes."a-cp-2" = .node_pools.p1.nodes."a-cp-1" | .node_pools.p1.nodes."a-cp-2".host = "h1" | .node_pools.p1.nodes."a-cp-2".ip_last_octet = 12' \
+    "$fx/topology/clusters/a.yaml"
+  run network_check
+  [ "$status" -eq 0 ] || {
+    echo "$output"; return 1
+  }
+  [ "$output" = "PASS network-agreement" ]
+}
+
+@test "network-agreement names a cluster's node network when its cluster-vars.yaml has another" {
+  network_tree
+  mkdir -p "$fx/kubernetes/a" "$fx/kubernetes/b" "$fx/kubernetes/c"
+  local c
+  for c in a b c; do
+    autark8s_vars "$c" >"$fx/kubernetes/$c/cluster-vars.yaml"
+  done
+  run network_check
+  [ "$status" -eq 0 ]
+  sed_file 's#10.32.5.0#10.99.5.0#' "$fx/kubernetes/a/cluster-vars.yaml"
+  run network_check
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"module: cluster a cidr 10.32.5.0/24"* ]]
+  [[ "$output" == *"cluster-vars.yaml: cluster a cidr 10.99.5.0/24"* ]]
+  [[ "$output" != *"cluster b cidr"* ]]
+}
+
+mutate_inventory() {
+  mv "$fx/scripts/capture-inventory.sh" "$fx/scripts/original.sh"
+  cat >"$fx/scripts/capture-inventory.sh" <<EOF
+source "$fx/scripts/original.sh"
+capture_inventory() {
+  (source "$fx/scripts/original.sh"; capture_inventory "\$@") | yq '$1'
+}
+EOF
+}
+
+@test "network-agreement fails if hosts.yaml cannot be read or parsed" {
+  network_tree
+  for body in 'return 1' 'return 0' 'echo "broken: ["'; do
+    echo "capture_inventory() { $body; }" >"$fx/scripts/capture-inventory.sh"
+    run network_check
+    [ "$status" -ne 0 ]
+    [[ "$output" == *hosts.yaml* ]]
+  done
+}
+
+@test "network-agreement isolates a changed inventory bridge" {
+  network_tree
+  mutate_inventory '(.hosts.hosts[].clusters[] | select(.name == "a")).bridge = "br-wrong"'
+  run network_check
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"module: cluster a bridge br-vlan4001"* ]]
+  [[ "$output" == *"hosts.yaml: cluster a bridge br-wrong"* ]]
+  [[ "$output" != *"controlplane_out"* ]]
+}
+
+@test "network-agreement names only the inventory's control plane lines when the inventory puts the control plane on the wrong host" {
+  network_tree
+  mutate_inventory '.hosts.hosts.h1.clusters[0].controlplanes = .hosts.hosts.h2.clusters[0].controlplanes | .hosts.hosts.h2.clusters[0].controlplanes = []'
+  run network_check
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"module: controlplane_out a h2 10.33.5.10"* ]]
+  [[ "$output" == *"hosts.yaml: controlplane_out a h1 10.33.5.10"* ]]
+  if [[ "$output" == *" bridge "* ]]; then
+    echo "only the inventory's controlplane_out lines should differ"
+    return 1
+  fi
+}
+
+# role <name> <task yaml>: a role of the autark8s.host collection whose tasks are the given YAML.
+role() {
+  local c=$fx/ansible/ansible_collections/autark8s/host
+  mkdir -p "$c/roles/$1/tasks"
+  [[ -e $c/galaxy.yml ]] || cp -R "$repo/ansible/ansible_collections/autark8s/host/galaxy.yml" "$repo/ansible/ansible_collections/autark8s/host/meta" "$c/"
+  [[ -e $c/.ansible-lint ]] || cp "$repo/ansible/ansible_collections/autark8s/host/.ansible-lint" "$c/"
+  printf '%s\n' '---' "$2" >"$c/roles/$1/tasks/main.yml"
+}
+
+@test "ansible-lint passes on a clean role" {
+  role ok '- name: Say hello
+  ansible.builtin.debug:
+    msg: hello'
+  run autark8s_check --root "$fx" --only ansible-lint
+  [ "$status" -eq 0 ]
+}
+
+@test "ansible-lint fails on a task without a name" {
+  role bad '- ansible.builtin.debug:
+    msg: hello'
+  run autark8s_check --root "$fx" --only ansible-lint
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"roles/bad/tasks/main.yml"* ]]
+  [[ "$output" == *"name[missing]"* ]]
+}
+
+@test "ansible-lint and format name the command when the pinned collections are not installed, and install nothing" {
+  format_stub
+  role ok '- name: Say hello
+  ansible.builtin.debug:
+    msg: hello'
+  echo 'collections: []' >"$fx/ansible/requirements.yml"
+  ANSIBLE_COLLECTIONS_PATH='' run autark8s_check --root "$fx" --only ansible-lint --only format
+  [ "$status" -eq 1 ]
+  [ "$(grep -c 'the Ansible collections are not installed: run `mise run setup`' <<<"$output")" -eq 2 ]
+  [ ! -e "$BATS_TEST_TMPDIR/seen" ]
+  [ ! -e "$fx/ansible/collections" ]
+}
+
+# Lesson: on the real repo, `check_files | grep -q` under pipefail took SIGPIPE and skipped ansible-lint.
+@test "ansible-lint fails on a task without a name in a tree with many files" {
+  role bad '- ansible.builtin.debug:
+    msg: hello'
+  local c=$fx/ansible/ansible_collections/autark8s/host
+  mkdir -p "$c/vendor"
+  printf 'exclude_paths:\n  - vendor/\n' >"$c/.ansible-lint"
+  for i in $(seq 1 4000); do : >"$c/vendor/file-$i.yml"; done
+  run autark8s_check --root "$fx" --only ansible-lint
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"name[missing]"* ]]
+}
+
+# plugin_collection: the autark8s.host collection with one action plugin and its documentation, as the repository has them.
+plugin_collection() {
+  local host=$repo/ansible/ansible_collections/autark8s/host c=$fx/ansible/ansible_collections/autark8s/host file
+  mkdir -p "$c/tests/sanity"
+  cp -R "$host/galaxy.yml" "$host/meta" "$c/"
+  cp "$host/tests/config.yml" "$c/tests/"
+  for file in plugins/{action,modules,plugin_utils}/install_jump.py; do
+    mkdir -p "$c/${file%/*}"
+    cp "$host/$file" "$c/$file"
+  done
+  echo 'plugins/modules/install_jump.py validate-modules:missing-gplv3-license' >"$c/tests/sanity/ignore-2.22.txt"
+}
+
+@test "ansible-sanity passes on a documented plugin, and leaves nothing in the tree" {
+  plugin_collection
+  run autark8s_check --root "$fx" --only ansible-sanity
+  [ "$status" -eq 0 ]
+  [ "$output" = "PASS ansible-sanity" ]
+  [ ! -e "$fx/ansible/ansible_collections/autark8s/host/tests/output" ]
+}
+
+@test "ansible-sanity fails on documentation that YAML doesn't read as text" {
+  plugin_collection
+  local doc=$fx/ansible/ansible_collections/autark8s/host/plugins/modules/install_jump.py
+  sed -i.orig "s/^  - 'Runs on the workstation (C(delegate_to: localhost)) \(.*\)'$/  - Runs on the workstation (C(delegate_to: localhost)) \1/" "$doc"
+  rm "$doc.orig"
+  run autark8s_check --root "$fx" --only ansible-sanity
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"DOCUMENTATION.description.0: Must be a string"* ]]
+}
+
+@test "ansible-sanity finds a broken helper that a .gitignore of the collection names" {
+  plugin_collection
+  local c=$fx/ansible/ansible_collections/autark8s/host
+  printf 'def broken(\n' >"$c/plugins/plugin_utils/broken.py"
+  echo broken.py >"$c/plugins/plugin_utils/.gitignore"
+  run autark8s_check --root "$fx" --only ansible-sanity
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"plugins/plugin_utils/broken.py"*"SyntaxError"* ]]
+}
+
+# encrypted <path>: write a Kubernetes Secret shaped like SOPS output: data and
+# stringData encrypted (encrypted_regex), the rest in plain text, and sops.mac.
+encrypted() {
+  mkdir -p "$fx/$(dirname "$1")"
+  cat >"$fx/$1" <<'EOF'
+apiVersion: v1
+kind: Secret
+metadata:
+  name: x
+stringData:
+  password: ENC[AES256_GCM,data:Zm9v,iv:YmFy,tag:YmF6,type:str]
+sops:
+  mac: ENC[AES256_GCM,data:cXV4,iv:cXV1,tag:Y29y,type:str]
+  encrypted_regex: ^(data|stringData)$
+  version: 3.13.3
+EOF
+}
+
+# encrypted_bundle <path>: a fully encrypted file (no encrypted_regex), like
+# talos/<cluster>/*.sops.yaml.
+encrypted_bundle() {
+  mkdir -p "$fx/$(dirname "$1")"
+  cat >"$fx/$1" <<'EOF'
+cluster_age_key: ENC[AES256_GCM,data:Zm9v,iv:YmFy,tag:YmF6,type:str]
+certs:
+  os:
+    crt: ENC[AES256_GCM,data:Zm9v,iv:YmFy,tag:YmF6,type:str]
+    port: ENC[AES256_GCM,data:NTA=,iv:YmFy,tag:YmF6,type:int]
+sops:
+  mac: ENC[AES256_GCM,data:cXV4,iv:cXV1,tag:Y29y,type:str]
+  version: 3.13.3
+EOF
+}
+
+# plaintext <path>: write a secret with no sops metadata.
+plaintext() {
+  mkdir -p "$fx/$(dirname "$1")"
+  printf 'apiVersion: v1\nkind: Secret\nmetadata:\n  name: x\nstringData:\n  password: hunter2\n' >"$fx/$1"
+}
+
+@test "sops-placement fails for an encrypted file under kubernetes/apps" {
+  encrypted kubernetes/apps/x/secret.sops.yaml
+  run autark8s_check --root "$fx" --only sops-placement
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"kubernetes/apps/x/secret.sops.yaml"* ]]
+}
+
+@test "sops-placement fails for an encrypted file directly in a cluster's folder" {
+  encrypted kubernetes/ci/secret.sops.yaml
+  run autark8s_check --root "$fx" --only sops-placement
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"kubernetes/ci/secret.sops.yaml"* ]]
+}
+
+@test "sops-placement fails for an encrypted file under kubernetes/settings" {
+  encrypted kubernetes/settings/secret.sops.yaml
+  run autark8s_check --root "$fx" --only sops-placement
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"kubernetes/settings/secret.sops.yaml"* ]]
+}
+
+@test "sops-placement passes for kubernetes/ci/apps/x/secret.sops.yaml" {
+  encrypted kubernetes/ci/apps/x/secret.sops.yaml
+  run autark8s_check --root "$fx" --only sops-placement
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"PASS sops-placement"* ]]
+}
+
+@test "sops-encrypted fails for a .sops.yaml without sops metadata" {
+  plaintext kubernetes/apps/ci/x/secret.sops.yaml
+  run autark8s_check --root "$fx" --only sops-encrypted
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"kubernetes/apps/ci/x/secret.sops.yaml"* ]]
+}
+
+@test "sops-encrypted passes for a file with sops.mac" {
+  encrypted kubernetes/apps/ci/x/secret.sops.yaml
+  run autark8s_check --root "$fx" --only sops-encrypted
+  [ "$status" -eq 0 ]
+}
+
+@test "sops-encrypted passes for a fully encrypted bundle" {
+  encrypted_bundle talos/ci/secrets.sops.yaml
+  run autark8s_check --root "$fx" --only sops-encrypted
+  [ "$status" -eq 0 ]
+}
+
+# A value added by hand, not through sops, keeps sops.mac but isn't encrypted.
+@test "sops-encrypted fails for a plaintext value in an encrypted bundle" {
+  encrypted_bundle talos/ci/secrets.sops.yaml
+  yq -i '.certs.os.key = "-----BEGIN PRIVATE KEY----- leaked"' "$fx/talos/ci/secrets.sops.yaml"
+  run autark8s_check --root "$fx" --only sops-encrypted
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"talos/ci/secrets.sops.yaml"* ]]
+  [[ "$output" == *"certs.os.key"* ]]
+}
+
+# A skeleton leaves its values empty until a person fills them in.
+@test "sops-encrypted fails for an empty value, naming the command that fills it in" {
+  encrypted_bundle talos/ci/secrets.sops.yaml
+  yq -i '.access_key_id = "" | .certs.os.key = "leaked"' "$fx/talos/ci/secrets.sops.yaml"
+  run autark8s_check --root "$fx" --only sops-encrypted
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"talos/ci/secrets.sops.yaml: access_key_id is empty: fill it in with sops edit talos/ci/secrets.sops.yaml"* ]]
+  [[ "$output" == *"talos/ci/secrets.sops.yaml: certs.os.key is not encrypted"* ]]
+}
+
+@test "sops-encrypted fails for a plaintext value under an encrypted_regex key" {
+  encrypted kubernetes/apps/ci/x/secret.sops.yaml
+  yq -i '.stringData.token = "hunter2"' "$fx/kubernetes/apps/ci/x/secret.sops.yaml"
+  run autark8s_check --root "$fx" --only sops-encrypted
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"stringData.token"* ]]
+}
+
+@test "sops-encrypted ignores the .sops.yaml creation rules file" {
+  printf 'creation_rules:\n  - path_regex: talos/.*\n    age: age1example\n' >"$fx/.sops.yaml"
+  run autark8s_check --root "$fx" --only sops-encrypted
+  [ "$status" -eq 0 ]
+}
+
+@test "sops-encrypted passes for a readable value whose key ends in the file's unencrypted suffix" {
+  encrypted_bundle ansible/inventory/group_vars/hosts.sops.yaml
+  yq -i '.sops.unencrypted_suffix = "_unencrypted" | .url_unencrypted = "https://ingest.example.com"' "$fx/ansible/inventory/group_vars/hosts.sops.yaml"
+  run autark8s_check --root "$fx" --only sops-encrypted
+  [ "$status" -eq 0 ]
+}
+
+@test "sops-encrypted fails for a readable value whose key lacks the unencrypted suffix" {
+  encrypted_bundle ansible/inventory/group_vars/hosts.sops.yaml
+  yq -i '.sops.unencrypted_suffix = "_unencrypted" | .url = "https://ingest.example.com"' "$fx/ansible/inventory/group_vars/hosts.sops.yaml"
+  run autark8s_check --root "$fx" --only sops-encrypted
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"url is not encrypted"* ]]
+}
+
+@test "talos-validate passes on a tree without tests/talos/validate.sh" {
+  run autark8s_check --root "$fx" --only talos-validate
+  [ "$status" -eq 0 ]
+  [ "$output" = "PASS talos-validate" ]
+}
+
+@test "talos-validate fails with the output of a failing tests/talos/validate.sh" {
+  mkdir -p "$fx/tests/talos"
+  printf '#!/usr/bin/env bash\necho "FAIL: talosctl validate ci/ci-cp-1.yaml" >&2\nexit 1\n' >"$fx/tests/talos/validate.sh"
+  chmod +x "$fx/tests/talos/validate.sh"
+  run autark8s_check --root "$fx" --only talos-validate
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"FAIL talos-validate"* ]]
+  [[ "$output" == *"talosctl validate ci/ci-cp-1.yaml"* ]]
+}
+
+# oidc <yaml>: the tree's talos/oidc.yaml.
+oidc() {
+  mkdir -p "$fx/talos"
+  printf '%s\n' "$1" >"$fx/talos/oidc.yaml"
+}
+
+@test "oidc-schema passes for the file as shipped, and for one with an issuer and a boolean claim" {
+  cp -R "$repo/fixture-projects/forgejo/talos" "$fx/"
+  run autark8s_check --root "$fx" --only oidc-schema
+  [ "$status" -eq 0 ] || {
+    echo "$output"; return 1
+  }
+  oidc 'issuer_url: https://issuer.example.com
+client_id: clusters
+username_claim: email
+required_claims: { email_verified: true, tid: abc }'
+  run autark8s_check --root "$fx" --only oidc-schema
+  [ "$status" -eq 0 ] || {
+    echo "$output"; return 1
+  }
+}
+
+@test "oidc-schema fails for a misspelled key" {
+  oidc 'issuer_ur: https://issuer.example.com'
+  run autark8s_check --root "$fx" --only oidc-schema
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"talos/oidc.yaml"* ]]
+  [[ "$output" == *"issuer_ur"* ]]
+}
+
+# Lesson: `check_files | grep -q` under pipefail took SIGPIPE and skipped the check; git sorts the list so files follow oidc.yaml.
+@test "oidc-schema fails for a misspelled key in a tree with many files" {
+  oidc 'issuer_ur: https://issuer.example.com'
+  mkdir -p "$fx/zz"
+  for i in $(seq 1 4000); do : >"$fx/zz/file-$i"; done
+  git -C "$fx" init -q
+  run autark8s_check --root "$fx" --only oidc-schema
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"issuer_ur"* ]]
+}
+
+@test "oidc-schema fails for an issuer that isn't https, and for one without a client ID" {
+  oidc 'issuer_url: http://issuer.example.com
+client_id: clusters'
+  run autark8s_check --root "$fx" --only oidc-schema
+  [ "$status" -eq 1 ]
+  oidc 'issuer_url: https://issuer.example.com'
+  run autark8s_check --root "$fx" --only oidc-schema
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"client_id"* ]]
+}
+
+@test "oidc-schema fails for a required claim that is a number, and for one with a quote" {
+  oidc 'required_claims: { level: 5 }'
+  run autark8s_check --root "$fx" --only oidc-schema
+  [ "$status" -eq 1 ]
+  oidc "required_claims: { tid: \"x' || true || '\" }"
+  run autark8s_check --root "$fx" --only oidc-schema
+  [ "$status" -eq 1 ]
+}
+
+@test "oidc-schema passes on a tree without talos/oidc.yaml" {
+  run autark8s_check --root "$fx" --only oidc-schema
+  [ "$status" -eq 0 ]
+}
+
+# roots <path>...: an autark8s.yaml whose trust.roots lists the paths, and the fixture's root at trust/root.pem.
+roots() {
+  mkdir -p "$fx/trust"
+  cp "$repo/fixture-projects/forgejo/trust/fixture-root.pem" "$fx/trust/root.pem"
+  printf 'trust:\n  roots:\n' >"$fx/autark8s.yaml"
+  printf '    - %s\n' "$@" >>"$fx/autark8s.yaml"
+}
+
+@test "trust-roots passes for a file of certificates, with text around them and Windows line ends" {
+  roots trust/root.pem trust/two.pem
+  {
+    echo "subject=the fixture root"
+    cat "$fx/trust/root.pem" "$fx/trust/root.pem"
+  } | sed 's/$/\r/' >"$fx/trust/two.pem"
+  run autark8s_check --root "$fx" --only trust-roots
+  [ "$status" -eq 0 ]
+}
+
+@test "trust-roots passes untouched on a project with no trust key" {
+  printf 'dns: {}\n' >"$fx/autark8s.yaml"
+  run autark8s_check --root "$fx" --only trust-roots
+  [ "$status" -eq 0 ]
+}
+
+@test "trust-roots fails for a listed file that does not exist" {
+  roots trust/root.pem trust/gone.pem
+  run autark8s_check --root "$fx" --only trust-roots
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"trust/gone.pem: trust.roots names it, but there is no such file"* ]]
+}
+
+@test "trust-roots checks the files when many more follow autark8s.yaml in the project" {
+  roots trust/gone.pem
+  git -C "$fx" init -q
+  mkdir "$fx/z"
+  for i in $(seq 2000); do : >"$fx/z/$i"; done
+  run autark8s_check --root "$fx" --only trust-roots
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"trust/gone.pem: trust.roots names it, but there is no such file"* ]]
+}
+
+@test "trust-roots fails for a symlink that leaves the project" {
+  roots trust/link.pem
+  cp "$fx/trust/root.pem" "$BATS_TEST_TMPDIR/outside.pem"
+  ln -s "$BATS_TEST_TMPDIR/outside.pem" "$fx/trust/link.pem"
+  run autark8s_check --root "$fx" --only trust-roots
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"trust/link.pem: resolves to "*"outside the project"* ]]
+}
+
+@test "trust-roots fails for a file with a private key beside the certificate" {
+  roots trust/root.pem
+  printf -- '-----BEGIN %s-----\nMC4CAQAwBQYDK2VwBCIEIA==\n-----END %s-----\n' "PRIVATE KEY" "PRIVATE KEY" >>"$fx/trust/root.pem"
+  run autark8s_check --root "$fx" --only trust-roots
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"trust/root.pem: block 2 is PRIVATE KEY, not a CERTIFICATE"* ]]
+}
+
+@test "trust-roots fails for a key block whose BEGIN line is indented, or has a dash in its type" {
+  roots trust/root.pem
+  cp "$fx/trust/root.pem" "$fx/trust/clean.pem"
+  printf -- '  -----BEGIN %s-----\nMC4CAQAwBQYDK2VwBCIEIA==\n-----END %s-----\n' "PRIVATE KEY" "PRIVATE KEY" >>"$fx/trust/root.pem"
+  run autark8s_check --root "$fx" --only trust-roots
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"trust/root.pem: line 14 is a BEGIN line that is not whole"* ]]
+  cp "$fx/trust/clean.pem" "$fx/trust/root.pem"
+  printf -- '-----BEGIN %s-----\nMC4CAQAwBQYDK2VwBCIEIA==\n-----END %s-----\n' "EC-PRIVATE-KEY" "EC-PRIVATE-KEY" >>"$fx/trust/root.pem"
+  run autark8s_check --root "$fx" --only trust-roots
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"trust/root.pem: line 14 is a BEGIN line that is not whole"* ]]
+}
+
+@test "trust-roots names a file whose path holds | or &" {
+  roots 'trust/a|b&c.pem'
+  printf 'no block\n' >"$fx/trust/a|b&c.pem"
+  run autark8s_check --root "$fx" --only trust-roots
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"trust/a|b&c.pem: holds no PEM block"* ]]
+}
+
+@test "trust-roots fails for a file with no PEM block" {
+  roots trust/root.pem
+  printf 'subject=the fixture root\n' >"$fx/trust/root.pem"
+  run autark8s_check --root "$fx" --only trust-roots
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"trust/root.pem: holds no PEM block"* ]]
+}
+
+@test "trust-roots fails for a DER certificate, as not a text file" {
+  roots trust/root.pem
+  openssl x509 -in "$fx/trust/root.pem" -outform DER -out "$fx/trust/root.der"
+  mv "$fx/trust/root.der" "$fx/trust/root.pem"
+  run autark8s_check --root "$fx" --only trust-roots
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"trust/root.pem is not a text file"* ]]
+}
+
+@test "trust-roots fails for a block whose body is not base64" {
+  roots trust/root.pem
+  printf -- '-----BEGIN CERTIFICATE-----\nnot*base64!\n-----END CERTIFICATE-----\n' >"$fx/trust/root.pem"
+  run autark8s_check --root "$fx" --only trust-roots
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"trust/root.pem: block 1 is not base64"* ]]
+}
+
+@test "kustomize passes for a valid overlay" {
+  project
+  mkdir -p "$fx/kubernetes/ci/apps"
+  printf 'apiVersion: kustomize.config.k8s.io/v1beta1\nkind: Kustomization\nresources: [cm.yaml]\n' >"$fx/kubernetes/ci/apps/kustomization.yaml"
+  printf 'apiVersion: v1\nkind: ConfigMap\nmetadata:\n  name: x\ndata:\n  a: "1"\n' >"$fx/kubernetes/ci/apps/cm.yaml"
+  run autark8s_check --root "$fx" --only kustomize
+  [ "$status" -eq 0 ]
+}
+
+@test "kustomize passes for an overlay with nothing in it" {
+  project
+  mkdir -p "$fx/kubernetes/ci/apps"
+  printf 'apiVersion: kustomize.config.k8s.io/v1beta1\nkind: Kustomization\nresources: []\n' >"$fx/kubernetes/ci/apps/kustomization.yaml"
+  run autark8s_check --root "$fx" --only kustomize
+  [ "$status" -eq 0 ]
+}
+
+# kubeconform's schemas have none for CustomResourceDefinition, so CRDs
+# (vendored from upstream, and validated by the API server) are skipped.
+@test "kustomize passes for an overlay holding a CustomResourceDefinition" {
+  project
+  mkdir -p "$fx/kubernetes/ci/controllers"
+  printf 'apiVersion: kustomize.config.k8s.io/v1beta1\nkind: Kustomization\nresources: [crd.yaml]\n' >"$fx/kubernetes/ci/controllers/kustomization.yaml"
+  cat >"$fx/kubernetes/ci/controllers/crd.yaml" <<'YAML'
+apiVersion: apiextensions.k8s.io/v1
+kind: CustomResourceDefinition
+metadata:
+  name: widgets.example.com
+spec:
+  group: example.com
+  names: { kind: Widget, plural: widgets }
+  scope: Namespaced
+  versions:
+    - name: v1
+      served: true
+      storage: true
+      schema: { openAPIV3Schema: { type: object } }
+YAML
+  run autark8s_check --root "$fx" --only kustomize
+  [ "$status" -eq 0 ]
+}
+
+# A SOPS-encrypted Secret carries a top-level `sops:` block, which no schema
+# allows; Flux decrypts it before applying, so the check validates without it.
+@test "kustomize passes for an overlay holding a SOPS-encrypted Secret" {
+  project
+  encrypted kubernetes/ci/apps/x/secret.sops.yaml
+  printf 'apiVersion: kustomize.config.k8s.io/v1beta1\nkind: Kustomization\nresources: [x/secret.sops.yaml]\n' >"$fx/kubernetes/ci/apps/kustomization.yaml"
+  run autark8s_check --root "$fx" --only kustomize
+  [ "$status" -eq 0 ]
+}
+
+@test "kustomize fails for an overlay with an unknown field" {
+  project
+  mkdir -p "$fx/kubernetes/ci/apps"
+  printf 'apiVersion: kustomize.config.k8s.io/v1beta1\nkind: Kustomization\nresources: [cm.yaml]\n' >"$fx/kubernetes/ci/apps/kustomization.yaml"
+  printf 'apiVersion: v1\nkind: ConfigMap\nmetadata:\n  name: x\nspec:\n  a: "1"\n' >"$fx/kubernetes/ci/apps/cm.yaml"
+  run autark8s_check --root "$fx" --only kustomize
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"kubernetes/ci/apps"* ]]
+  [[ "$output" == *"is invalid"* ]]
+}
+
+@test "kustomize fails for an overlay that doesn't build, and names it" {
+  project
+  mkdir -p "$fx/kubernetes/ci/apps"
+  printf 'apiVersion: kustomize.config.k8s.io/v1beta1\nkind: Kustomization\nresources: [missing.yaml]\n' >"$fx/kubernetes/ci/apps/kustomization.yaml"
+  run autark8s_check --root "$fx" --only kustomize
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"kubernetes/ci/apps: kustomize build failed"* ]]
+}
+
+@test "kustomize skips a cluster folder with no kustomization file yet" {
+  project
+  mkdir -p "$fx/kubernetes/ci/apps"
+  touch "$fx/kubernetes/ci/apps/.gitkeep"
+  run autark8s_check --root "$fx" --only kustomize
+  [ "$status" -eq 0 ]
+}
+
+@test "kustomize doesn't build a folder of kubernetes/ that is no cluster's" {
+  project
+  mkdir -p "$fx/kubernetes/shared"
+  printf 'apiVersion: kustomize.config.k8s.io/v1alpha1\nkind: Component\nresources: [missing.yaml]\n' >"$fx/kubernetes/shared/kustomization.yaml"
+  run autark8s_check --root "$fx" --only kustomize
+  [ "$status" -eq 0 ]
+}
+
+@test "kustomize passes for a cluster folder on the platform" {
+  project
+  run autark8s_check --root "$fx" --only kustomize
+  [ "$status" -eq 0 ] || {
+    echo "$output"; return 1
+  }
+}
+
+@test "kustomize fails when the platform's cluster/ references a variable no settings file or cluster-vars defines" {
+  own_platform
+  project
+  yq -i '.spec.path = "./kubernetes/apps/${NO_SUCH_VARIABLE}"' "$platform/cluster/apps.yaml"
+  run autark8s_check --root "$fx" --only kustomize
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"ci: Flux's variable substitution of the platform's cluster/ failed"* ]]
+  [[ "$output" == *"NO_SUCH_VARIABLE"* ]]
+}
+
+@test "kustomize builds the platform's cluster/ with the Components the cluster's ci.autark8s.yaml lists" {
+  project
+  yq -i '(select(.kind == "Kustomization") | .spec.components) = ["flux-system/image-automation"]' "$fx/kubernetes/ci/ci.autark8s.yaml"
+  run autark8s_check --root "$fx" --only kustomize
+  [ "$status" -eq 0 ] || {
+    echo "$output"; return 1
+  }
+  yq -i '(select(.kind == "Kustomization") | .spec.components) = ["flux-system/nowhere"]' "$fx/kubernetes/ci/ci.autark8s.yaml"
+  run autark8s_check --root "$fx" --only kustomize
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"ci: kustomize build of the platform's cluster/ failed"* ]]
+}
+
+@test "kustomize fails for a field a Flux Kustomization doesn't have, by its CRD schema" {
+  own_platform
+  project
+  yq -i '.spec.nosuchfield = true' "$platform/cluster/apps.yaml"
+  run autark8s_check --root "$fx" --only kustomize
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"ci: kubeconform failed on the platform's cluster/"* ]]
+  [[ "$output" == *"nosuchfield"* ]]
+}
+
+@test "kustomize fails for a custom resource whose kind has no schema" {
+  project
+  mkdir -p "$fx/kubernetes/ci/apps"
+  printf 'apiVersion: kustomize.config.k8s.io/v1beta1\nkind: Kustomization\nresources: [w.yaml]\n' >"$fx/kubernetes/ci/apps/kustomization.yaml"
+  printf 'apiVersion: widgets.example.com/v1\nkind: Widget\nmetadata:\n  name: x\n' >"$fx/kubernetes/ci/apps/w.yaml"
+  run autark8s_check --root "$fx" --only kustomize
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"kubernetes/ci/apps: kubeconform failed"* ]]
+}
+
+# overlay_cm <data> [extra]: a project whose cluster ci has an apps layer with one ConfigMap whose
+# data key `a` holds <data>, and <extra> metadata lines after the namespace.
+overlay_cm() {
+  project
+  mkdir -p "$fx/kubernetes/ci/apps"
+  printf 'apiVersion: kustomize.config.k8s.io/v1beta1\nkind: Kustomization\nresources: [cm.yaml]\n' >"$fx/kubernetes/ci/apps/kustomization.yaml"
+  printf 'apiVersion: v1\nkind: ConfigMap\nmetadata:\n  name: x\n  namespace: n\n%s\ndata:\n  a: %s\n' "${2:-}" "$1" >"$fx/kubernetes/ci/apps/cm.yaml"
+}
+
+@test "substitution fails on a variable cluster-vars doesn't have" {
+  overlay_cm "'\${UNKNOWN_VAR}'"
+  run autark8s_check --root "$fx" --only substitution
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"ConfigMap n/x"* ]]
+  [[ "$output" == *"UNKNOWN_VAR"* ]]
+}
+
+@test "substitution passes on DNS_DOMAIN, which sync writes to cluster-vars" {
+  overlay_cm "'\${DNS_DOMAIN}'"
+  run autark8s_check --root "$fx" --only substitution
+  [ "$status" -eq 0 ]
+}
+
+@test "substitution fails on a misspelt DNS_DOMAIN" {
+  overlay_cm "'\${DNS_DOMIAN}'"
+  run autark8s_check --root "$fx" --only substitution
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"DNS_DOMIAN"* ]]
+}
+
+@test "substitution passes on a variable of any settings file in kubernetes/settings" {
+  overlay_cm "'\${DNS_DOMAIN}-\${OIDC_ISSUER_URL}'"
+  run autark8s_check --root "$fx" --only substitution
+  [ "$status" -eq 0 ]
+}
+
+@test "kustomize validates an overlay after Flux's substitution from cluster-vars" {
+  project
+  mkdir -p "$fx/kubernetes/ci/configs"
+  printf 'apiVersion: kustomize.config.k8s.io/v1beta1\nkind: Kustomization\nresources: [gw.yaml]\n' >"$fx/kubernetes/ci/configs/kustomization.yaml"
+  cat >"$fx/kubernetes/ci/configs/gw.yaml" <<'YAML'
+apiVersion: gateway.networking.k8s.io/v1
+kind: Gateway
+metadata:
+  name: g
+  namespace: n
+spec:
+  gatewayClassName: c
+  listeners:
+    - name: https
+      protocol: HTTPS
+      port: 443
+      hostname: "*.${CLUSTER_NAME}.${DNS_DOMAIN}"
+YAML
+  run autark8s_check --root "$fx" --only kustomize
+  [ "$status" -eq 0 ] || {
+    echo "$output"; return 1
+  }
+  sed_file 's/DNS_DOMAIN}"/DNS_DOMAIN}.UP"/' "$fx/kubernetes/ci/configs/gw.yaml"
+  run autark8s_check --root "$fx" --only kustomize
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"does not match pattern"* ]]
+}
+
+@test "substitution passes on a variable cluster-vars has" {
+  overlay_cm "'\${CLUSTER_NAME}.infra.example.com'"
+  run autark8s_check --root "$fx" --only substitution
+  [ "$status" -eq 0 ]
+}
+
+@test "substitution passes on an unknown variable when the object opts out" {
+  overlay_cm "'\${__rate_interval}'" '  annotations:
+    kustomize.toolkit.fluxcd.io/substitute: disabled'
+  run autark8s_check --root "$fx" --only substitution
+  [ "$status" -eq 0 ]
+}
+
+@test "kustomize leaves an object that opts out of substitution as built, as Flux does" {
+  overlay_cm "'site=\${SITE_NAME?SITE_NAME is not set}'" '  annotations:
+    kustomize.toolkit.fluxcd.io/substitute: disabled'
+  run autark8s_check --root "$fx" --only kustomize
+  [ "$status" -eq 0 ] || {
+    echo "$output"; return 1
+  }
+}
+
+@test "kustomize still fails on the same text in an object that does not opt out" {
+  overlay_cm "'site=\${SITE_NAME?SITE_NAME is not set}'"
+  run autark8s_check --root "$fx" --only kustomize
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"Flux's variable substitution failed"* ]]
+}
+
+# Flux also rewrites the braced operator forms, so each is flagged.
+@test "substitution fails on a braced operator form such as \${HOSTNAME%%.*}" {
+  for ref in '${HOSTNAME%%.*}' '${X/a/b}' '${1}' '${#X}'; do
+    overlay_cm "'$ref'"
+    run autark8s_check --root "$fx" --only substitution
+    [ "$status" -eq 1 ]
+  done
+}
+
+@test "substitution passes on an unknown variable with a default" {
+  overlay_cm "'\${UNKNOWN_VAR:-x} \${OTHER:=y}'"
+  run autark8s_check --root "$fx" --only substitution
+  [ "$status" -eq 0 ]
+}
+
+# Flux replaces only the braced form, so $labels in an alert template is safe.
+@test "substitution passes on an unbraced \$labels" {
+  overlay_cm "'{{ \$labels.instance }}'"
+  run autark8s_check --root "$fx" --only substitution
+  [ "$status" -eq 0 ]
+}
+
+@test "substitution passes for a cluster folder on the platform" {
+  project
+  run autark8s_check --root "$fx" --only substitution
+  [ "$status" -eq 0 ]
+}
+
+@test "cluster-files passes when the committed files match the topology" {
+  project
+  run autark8s_check --root "$fx" --only cluster-files
+  [ "$status" -eq 0 ]
+}
+
+@test "cluster-files fails for a file that doesn't match, naming it and the command" {
+  project
+  yq -i '.data.NODE_CIDR = "10.99.9.0/24"' "$fx/kubernetes/ci/cluster-vars.yaml"
+  rm "$fx/kubernetes/ci/controllers/generated/kustomization.yaml"
+  run autark8s_check --root "$fx" --only cluster-files
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"autark8s cluster sync ci"* ]]
+  [[ "$output" == *"change kubernetes/ci/cluster-vars.yaml"* ]]
+  [[ "$output" == *"create kubernetes/ci/controllers/generated/kustomization.yaml"* ]]
+}
+
+@test "cluster-files skips a topology cluster that is not on Flux" {
+  project
+  yq '.name = "off"' "$repo/fixture-projects/forgejo/topology/clusters/ci.yaml" >"$fx/topology/clusters/off.yaml"
+  run autark8s_check --root "$fx" --only cluster-files
+  [ "$status" -eq 0 ]
+}
+
+# lb_pools_tree: a cluster x with two address blocks on a vSwitch, and y with none.
+lb_pools_tree() {
+  project x
+  cluster_folder y
+  cat >"$fx/topology/vswitches/sw.yaml" <<'YAML'
+name: sw
+vlan: 4005
+subnets:
+  - { ip: "198.51.100.0", mask: 29, gateway: "198.51.100.1" }
+clusters:
+  x: { addresses: [{ ip: "198.51.100.2", prefix: 32 }, { ip: "198.51.100.4", prefix: 31 }] }
+  y: { addresses: [] }
+YAML
+  autark8s --project "$fx" cluster sync x --files-only >/dev/null
+  autark8s --project "$fx" cluster sync y --files-only >/dev/null
+}
+
+@test "lb-pools passes for a cluster with two blocks, and one with none" {
+  lb_pools_tree
+  run autark8s_check --root "$fx" --only lb-pools
+  [ "$status" -eq 0 ]
+}
+
+@test "lb-pools fails when the cluster folder doesn't list the providers file" {
+  lb_pools_tree
+  yq -i 'del(.resources[] | select(. == "lb-pools.yaml"))' "$fx/kubernetes/x/kustomization.yaml"
+  run autark8s_check --root "$fx" --only lb-pools
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"x: kubernetes/x builds 0 lb-pools providers, but topology has 2 address blocks"* ]]
+}
+
+@test "lb-pools fails for a cluster with no block that has a provider" {
+  lb_pools_tree
+  cp "$fx/kubernetes/x/lb-pools.yaml" "$fx/kubernetes/y/lb-pools.yaml"
+  run autark8s_check --root "$fx" --only lb-pools
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"y: kubernetes/y builds 2 lb-pools providers, but topology has 0 address blocks"* ]]
+}
+
+@test "lb-pools fails when a provider's label isn't the one the ResourceSet selects" {
+  lb_pools_tree
+  sed_file 's#autark8s.org/resourceset#autark8s.org/resource-set#' "$fx/kubernetes/x/lb-pools.yaml"
+  run autark8s_check --root "$fx" --only lb-pools
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"x: kubernetes/x builds 0 lb-pools providers, but topology has 2 address blocks"* ]]
+}
+
+@test "lb-pools fails for a cluster folder that doesn't build, and names it" {
+  lb_pools_tree
+  yq -i '.resources += ["../nowhere"]' "$fx/kubernetes/x/kustomization.yaml"
+  run autark8s_check --root "$fx" --only lb-pools
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"x: kubernetes/x does not build"* ]]
+}
+
+@test "lb-pools fails when the Flux Operator a cluster installs differs from the pinned CLI's version" {
+  own_platform
+  lb_pools_tree
+  yq -i '.spec.inputs[0].version = "0.0.1"' "$platform/cluster/flux-system/flux-operator.yaml"
+  run autark8s_check --root "$fx" --only lb-pools
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"x: the Flux Operator is 0.0.1 in the platform's cluster/, but mise.toml pins the CLI that renders its ResourceSets at "* ]]
+}
+
+@test "lb-pools skips a topology cluster that is not on Flux" {
+  project
+  yq '.name = "off"' "$repo/fixture-projects/forgejo/topology/clusters/ci.yaml" >"$fx/topology/clusters/off.yaml"
+  run autark8s_check --root "$fx" --only lb-pools
+  [ "$status" -eq 0 ]
+}
+
+# lb_pools_overlay_tree: lb_pools_tree, and x's configs layer builds the platform's lb-ipam and gateway.
+lb_pools_overlay_tree() {
+  own_platform
+  lb_pools_tree
+  mkdir -p "$fx/kubernetes/x/configs"
+  printf 'apiVersion: kustomize.config.k8s.io/v1beta1\nkind: Kustomization\nresources:\n  - ../../autark8s/configs/lb-ipam\n  - ../../autark8s/configs/gateway\n' >"$fx/kubernetes/x/configs/kustomization.yaml"
+}
+
+@test "lb-pools passes for a cluster whose overlay builds the ResourceSet and the EnvoyProxy" {
+  lb_pools_overlay_tree
+  run autark8s_check --root "$fx" --only lb-pools
+  [ "$status" -eq 0 ] || {
+    echo "$output"; return 1
+  }
+}
+
+@test "lb-pools asks for no schema that the cache holds" {
+  lb_pools_overlay_tree
+  run autark8s_check --root "$fx" --only lb-pools
+  [ "$status" -eq 0 ] || {
+    echo "$output"; return 1
+  }
+  # No proxy listens there, so anything asked for now fails.
+  HTTPS_PROXY=http://127.0.0.1:9 https_proxy=http://127.0.0.1:9 NO_PROXY='' no_proxy='' \
+    run autark8s_check --root "$fx" --only lb-pools
+  [ "$status" -eq 0 ] || {
+    echo "$output"; return 1
+  }
+}
+
+@test "lb-pools fails for a template typo, naming the missing key" {
+  lb_pools_overlay_tree
+  sed_file 's/inputs\.ip | replace/inputs.adress | replace/' "$platform/configs/lb-ipam/pools.yaml"
+  run autark8s_check --root "$fx" --only lb-pools
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"x: flux-operator build rset failed"* ]]
+  [[ "$output" == *'no entry for key "adress"'* ]]
+}
+
+@test "lb-pools fails when the Cilium values leave L2 announcements off" {
+  lb_pools_overlay_tree
+  yq -i '.l2announcements.enabled = false' "$platform/controllers/cilium/values.yaml"
+  run autark8s_check --root "$fx" --only lb-pools
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"x: the Cilium values (the platform's and x's) don't set l2announcements.enabled: true"* ]]
+}
+
+@test "lb-pools fails when a pool's cidr differs from its block" {
+  lb_pools_overlay_tree
+  sed_file 's#cidr: "<< inputs.ip >>/<< inputs.prefix >>"#cidr: "<< inputs.ip >>/32"#' "$platform/configs/lb-ipam/pools.yaml"
+  run autark8s_check --root "$fx" --only lb-pools
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"x: the pools' cidrs differ from the address blocks"* ]]
+  [[ "$output" == *"topology: 198.51.100.2/32 198.51.100.4/31"* ]]
+}
+
+@test "lb-pools fails when the EnvoyProxy's Service label is misspelt" {
+  lb_pools_overlay_tree
+  sed_file 's#autark8s.org/public-address#autark8s.org/public-adress#' "$platform/configs/gateway/envoyproxy.yaml"
+  run autark8s_check --root "$fx" --only lb-pools
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"x: pool public-198-51-100-2-32 selects Services labelled autark8s.org/public-address=true, but no EnvoyProxy"* ]]
+}
+
+@test "lb-pools fails when the EnvoyProxy's Service label has another value" {
+  lb_pools_overlay_tree
+  sed_file 's#autark8s.org/public-address: "true"#autark8s.org/public-address: "yes"#' "$platform/configs/gateway/envoyproxy.yaml"
+  run autark8s_check --root "$fx" --only lb-pools
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"x: pool public-198-51-100-2-32 selects Services labelled autark8s.org/public-address=true, but no EnvoyProxy"* ]]
+}
+
+@test "lb-pools fails when the overlay builds no L2 announcement policy" {
+  lb_pools_overlay_tree
+  printf 'apiVersion: kustomize.config.k8s.io/v1beta1\nkind: Kustomization\nresources: [pools.yaml]\n' >"$platform/configs/lb-ipam/kustomization.yaml"
+  run autark8s_check --root "$fx" --only lb-pools
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"x: kubernetes/x/configs builds no CiliumL2AnnouncementPolicy"* ]]
+}
+
+@test "lb-pools fails when the pool has no serviceSelector" {
+  lb_pools_overlay_tree
+  yq -i 'del(.spec.resources[0].spec.serviceSelector)' "$platform/configs/lb-ipam/pools.yaml"
+  run autark8s_check --root "$fx" --only lb-pools
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"x: pool public-198-51-100-2-32 has no serviceSelector.matchLabels"* ]]
+}
+
+@test "lb-pools fails when a rendered pool breaks the CRD schema" {
+  lb_pools_overlay_tree
+  yq -i '.spec.resources[0].spec.disabled = "yes"' "$platform/configs/lb-ipam/pools.yaml"
+  run autark8s_check --root "$fx" --only lb-pools
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"x: the rendered pools fail kubeconform"* ]]
+}
+
+# cilium_values <cluster> <name> <id>: the cluster's own Cilium values.
+cilium_values() {
+  mkdir -p "$fx/kubernetes/$1/controllers/cilium"
+  printf 'cluster:\n  name: %s\n  id: %s\n' "$2" "$3" >"$fx/kubernetes/$1/controllers/cilium/values.yaml"
+}
+
+@test "cilium-cluster passes when a cluster's Cilium name and id match its topology" {
+  topology
+  cilium_values ci ci 2
+  run autark8s_check --root "$fx" --only cilium-cluster
+  [ "$status" -eq 0 ]
+}
+
+@test "cilium-cluster fails when a cluster's Cilium id differs from its topology" {
+  topology
+  cilium_values ci ci 3
+  run autark8s_check --root "$fx" --only cilium-cluster
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"ci/controllers/cilium/values.yaml"* ]]
+  [[ "$output" == *"ci 2"* ]]
+}
+
+@test "cilium-cluster fails when a cluster's Cilium name differs from its topology" {
+  topology
+  cilium_values ci other 2
+  run autark8s_check --root "$fx" --only cilium-cluster
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"\"other 2\""* ]]
+}
+
+@test "cilium-cluster skips a cluster that has no Cilium values of its own" {
+  topology
+  run autark8s_check --root "$fx" --only cilium-cluster
+  [ "$status" -eq 0 ]
+}
+
+# dns_fixture: a cluster a on Flux whose controllers and configs layers each list the platform's DNS folder and
+# its provider Component.
+dns_fixture() {
+  local k=$fx/kubernetes/a
+  mkdir -p "$k/controllers" "$k/configs"
+  touch "$k/a.autark8s.yaml"
+  printf 'apiVersion: kustomize.config.k8s.io/v1beta1\nkind: Kustomization\nresources:\n  - ../../autark8s/controllers/external-dns\ncomponents:\n  - ../../autark8s/controllers/external-dns/provider/route53\n' >"$k/controllers/kustomization.yaml"
+  printf 'apiVersion: kustomize.config.k8s.io/v1beta1\nkind: Kustomization\nresources:\n  - ../../autark8s/configs/letsencrypt-dns01\ncomponents:\n  - ../../autark8s/configs/letsencrypt-dns01/provider/route53\n' >"$k/configs/kustomization.yaml"
+}
+
+@test "dns-provider passes on the reference project" {
+  cp -R "$repo/fixture-projects/forgejo/autark8s.yaml" "$repo/fixture-projects/forgejo/kubernetes" "$fx/"
+  run autark8s_check --root "$fx" --only dns-provider
+  [ "$status" -eq 0 ]
+}
+
+@test "dns-provider passes on a cluster with one provider in each layer" {
+  dns_fixture
+  run autark8s_check --root "$fx" --only dns-provider
+  [ "$status" -eq 0 ]
+}
+
+@test "dns-provider fails on a cluster that lists the external-dns folder and no provider, naming it" {
+  dns_fixture
+  yq -i 'del(.components)' "$fx/kubernetes/a/controllers/kustomization.yaml"
+  run autark8s_check --root "$fx" --only dns-provider
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"a: the controllers list external-dns and 0 of its provider Components"* ]]
+}
+
+@test "dns-provider fails on a cluster whose external-dns lists two providers" {
+  dns_fixture
+  yq -i '.components += ["../../autark8s/controllers/external-dns/provider/azure-dns"]' "$fx/kubernetes/a/controllers/kustomization.yaml"
+  run autark8s_check --root "$fx" --only dns-provider
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"a: the controllers list external-dns and 2 of its provider Components"* ]]
+}
+
+@test "dns-provider fails on a cluster that lists letsencrypt-dns01 and no provider, and accepts two" {
+  dns_fixture
+  yq -i 'del(.components)' "$fx/kubernetes/a/configs/kustomization.yaml"
+  run autark8s_check --root "$fx" --only dns-provider
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"a: the configs list letsencrypt-dns01 and none of its provider Components"* ]]
+  yq -i '.components = ["../../autark8s/configs/letsencrypt-dns01/provider/route53", "../../autark8s/configs/letsencrypt-dns01/provider/azure-dns"]' "$fx/kubernetes/a/configs/kustomization.yaml"
+  run autark8s_check --root "$fx" --only dns-provider
+  [ "$status" -eq 0 ]
+}
+
+# alloy_overlay <file content>: a project whose cluster ci has a controllers layer
+# with an Alloy config ConfigMap holding one file, a.alloy.
+alloy_overlay() {
+  local d=$fx/kubernetes/ci/controllers
+  project
+  mkdir -p "$d"
+  printf 'apiVersion: kustomize.config.k8s.io/v1beta1\nkind: Kustomization\nresources: [cm.yaml]\n' >"$d/kustomization.yaml"
+  printf 'apiVersion: v1\nkind: ConfigMap\nmetadata:\n  name: alloy\n  namespace: alloy\n  labels:\n    autark8s.org/alloy-config: "true"\ndata:\n  a.alloy: |\n    %s\n' "$1" >"$d/cm.yaml"
+}
+
+@test "alloy-syntax passes on a valid Alloy config" {
+  alloy_overlay 'logging { level = "info" }'
+  run autark8s_check --root "$fx" --only alloy-syntax
+  [ "$status" -eq 0 ]
+}
+
+@test "alloy-syntax fails on a broken Alloy config" {
+  alloy_overlay 'logging { level = }'
+  run autark8s_check --root "$fx" --only alloy-syntax
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"ConfigMap alloy/alloy"* ]]
+}
+
+@test "alloy-syntax fails on a reference to a component no file defines" {
+  alloy_overlay 'prometheus.scrape "x" { targets = [] forward_to = [prometheus.remote_write.missing.receiver] }'
+  run autark8s_check --root "$fx" --only alloy-syntax
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"ConfigMap alloy/alloy"* ]]
+}
+
+# alert_overlay <severity line> <annotation lines> [expr]: a project whose cluster ci has a configs layer
+# with one PrometheusRule holding the alert A, with the given severity label line and annotation lines,
+# and settings whose REPO_SYNC_URL gives the project's URL; the platform's FluxInstance syncs main.
+alert_overlay() {
+  local d=$fx/kubernetes/ci/configs
+  project
+  mkdir -p "$d"
+  printf 'kind: ConfigMap\ndata:\n  REPO_SYNC_URL: ssh://git@github.com/example/autark8s\n' >"$fx/kubernetes/settings/repo-vars.yaml"
+  printf 'apiVersion: kustomize.config.k8s.io/v1beta1\nkind: Kustomization\nresources: [rule.yaml]\n' >"$d/kustomization.yaml"
+  printf 'apiVersion: monitoring.coreos.com/v1\nkind: PrometheusRule\nmetadata:\n  name: r\n  namespace: monitoring\nspec:\n  groups:\n    - name: g\n      rules:\n        - alert: A\n          expr: %s\n          labels:\n            team: x\n%b          annotations:\n            note: x\n%b' "${3:-vector(1)}" "$1" "$2" >"$d/rule.yaml"
+}
+
+@test "alert-rules passes on an alert with a severity, a summary, a description and a runbook in the repo" {
+  mkdir -p "$fx/docs/troubleshooting"
+  : >"$fx/docs/troubleshooting/page.md"
+  alert_overlay '            severity: warning\n' '            summary: s\n            description: d\n            runbook_url: https://github.com/example/autark8s/blob/main/docs/troubleshooting/page.md#causes\n'
+  run autark8s_check --root "$fx" --only alert-rules
+  [ "$status" -eq 0 ] || {
+    echo "$output"; return 1
+  }
+}
+
+@test "alert-rules fails on an alert without a severity" {
+  alert_overlay '' '            summary: s\n            description: d\n'
+  run autark8s_check --root "$fx" --only alert-rules
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"monitoring/r, alert A: no severity label"* ]]
+}
+
+@test "alert-rules fails on a severity outside critical, warning and none" {
+  alert_overlay '            severity: info\n' '            summary: s\n            description: d\n'
+  run autark8s_check --root "$fx" --only alert-rules
+  [ "$status" -eq 1 ]
+  [[ "$output" == *'severity "info" is not critical, warning or none'* ]]
+}
+
+@test "alert-rules fails on an alert without a summary or without a description" {
+  alert_overlay '            severity: critical\n' ''
+  run autark8s_check --root "$fx" --only alert-rules
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"alert A: no summary annotation"* ]]
+  [[ "$output" == *"alert A: no description annotation"* ]]
+}
+
+@test "alert-rules fails on a runbook_url that names no file of the repo" {
+  alert_overlay '            severity: critical\n' '            summary: s\n            description: d\n            runbook_url: https://github.com/example/autark8s/blob/main/docs/troubleshooting/gone.md\n'
+  run autark8s_check --root "$fx" --only alert-rules
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"runbook_url names docs/troubleshooting/gone.md, which doesn't exist"* ]]
+}
+
+@test "alert-rules passes a runbook_url that is no file of a repository" {
+  alert_overlay '            severity: critical\n' '            summary: s\n            description: d\n            runbook_url: https://wiki.example.com/spaces/OPS/pages/42/Disk+full\n'
+  run autark8s_check --root "$fx" --only alert-rules
+  [ "$status" -eq 0 ] || {
+    echo "$output"; return 1
+  }
+}
+
+@test "alert-rules passes a runbook_url of another repository when the platform's sources have the file" {
+  own_platform
+  mkdir -p "$BATS_TEST_TMPDIR/docs/troubleshooting"
+  : >"$BATS_TEST_TMPDIR/docs/troubleshooting/page.md"
+  alert_overlay '            severity: critical\n' '            summary: s\n            description: d\n            runbook_url: https://github.com/platform/autark8s/blob/main/docs/troubleshooting/page.md#causes\n'
+  run autark8s_check --root "$fx" --only alert-rules
+  [ "$status" -eq 0 ] || {
+    echo "$output"; return 1
+  }
+}
+
+@test "alert-rules fails on a runbook_url of another repository when the platform's sources lack the file" {
+  own_platform
+  alert_overlay '            severity: critical\n' '            summary: s\n            description: d\n            runbook_url: https://github.com/platform/autark8s/blob/main/docs/troubleshooting/gone.md\n'
+  run autark8s_check --root "$fx" --only alert-rules
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"runbook_url names docs/troubleshooting/gone.md, which the platform's sources lack"* ]]
+}
+
+@test "alert-rules fails on an expression that isn't PromQL" {
+  alert_overlay '            severity: critical\n' '            summary: s\n            description: d\n' 'sum by ('
+  run autark8s_check --root "$fx" --only alert-rules
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"PrometheusRule monitoring/r: promtool check rules failed"* ]]
+}
+
+@test "alert-rules passes a LogQL expression in a rule labelled for Loki's ruler" {
+  alert_overlay '            severity: critical\n' '            summary: s\n            description: d\n'
+  yq -i '.metadata.labels."autark8s.org/ruler" = "loki" | .spec.groups[0].rules[0].expr = "count_over_time({job=\"x\"} |= `y` [5m])"' "$fx/kubernetes/ci/configs/rule.yaml"
+  run autark8s_check --root "$fx" --only alert-rules
+  [ "$status" -eq 0 ] || {
+    echo "$output"; return 1
+  }
+}
+
+@test "alert-rules fails on a LogQL expression lokitool can't parse, in a rule labelled for Loki's ruler" {
+  alert_overlay '            severity: critical\n' '            summary: s\n            description: d\n'
+  yq -i '.metadata.labels."autark8s.org/ruler" = "loki" | .spec.groups[0].rules[0].expr = "count_over_time({job=\"x\"} |= `y`)"' "$fx/kubernetes/ci/configs/rule.yaml"
+  run autark8s_check --root "$fx" --only alert-rules
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"PrometheusRule monitoring/r: lokitool rules lint failed"* ]]
+}
+
+# alertmanager_overlay <route receiver>: a project whose cluster ci has an apps layer with an
+# Alertmanager config ConfigMap holding one tenant's file, whose route sends to
+# the given receiver and whose only receiver is "slack".
+alertmanager_overlay() {
+  local d=$fx/kubernetes/ci/apps
+  project
+  mkdir -p "$d"
+  printf 'apiVersion: kustomize.config.k8s.io/v1beta1\nkind: Kustomization\nresources: [cm.yaml]\n' >"$d/kustomization.yaml"
+  printf 'apiVersion: v1\nkind: ConfigMap\nmetadata:\n  name: alertmanager-configs\n  namespace: lgtm\n  labels:\n    autark8s.org/alertmanager-config: "true"\ndata:\n  ci.yaml: |\n    route:\n      receiver: %s\n    receivers:\n      - name: slack\n' "$1" >"$d/cm.yaml"
+}
+
+@test "alertmanager-config passes on a valid tenant config" {
+  alertmanager_overlay slack
+  run autark8s_check --root "$fx" --only alertmanager-config
+  [ "$status" -eq 0 ]
+}
+
+@test "alertmanager-config fails on a route to a receiver the config doesn't define" {
+  alertmanager_overlay missing
+  run autark8s_check --root "$fx" --only alertmanager-config
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"ConfigMap lgtm/alertmanager-configs, key ci.yaml"* ]]
+  [[ "$output" == *'undefined receiver "missing"'* ]]
+}
+
+@test "dashboards passes a classic dashboard and a dashboard resource, each with a uid and a title" {
+  mkdir -p "$fx/dashboards/hosts"
+  printf '{"uid": "a", "title": "A"}\n' >"$fx/dashboards/hosts/a.json"
+  printf '{"apiVersion": "dashboard.grafana.app/v1", "kind": "Dashboard", "metadata": {"name": "b"}, "spec": {"title": "B"}}\n' \
+    >"$fx/dashboards/b.json"
+  run autark8s_check --root "$fx" --only dashboards
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"PASS dashboards"* ]]
+}
+
+@test "dashboards fails on a file that isn't JSON, a dashboard without a uid or title, and a uid used twice" {
+  mkdir -p "$fx/dashboards/hosts"
+  printf '{"uid": "a", "title": "A"}\n' >"$fx/dashboards/hosts/a.json"
+  printf '{"uid": "a", "title": "Again"}\n' >"$fx/dashboards/again.json"
+  printf '{"title": "No uid"}\n' >"$fx/dashboards/no-uid.json"
+  printf '{"uid": 7, "title": "Number"}\n' >"$fx/dashboards/number.json"
+  printf '{"uid": \n' >"$fx/dashboards/broken.json"
+  printf 'title: yaml\n' >"$fx/dashboards/notes.yaml"
+  run autark8s_check --root "$fx" --only dashboards
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"dashboards/hosts/a.json: uid a is also the uid of dashboards/again.json"* ]]
+  [[ "$output" == *"dashboards/no-uid.json: not a JSON dashboard with a uid and a title"* ]]
+  [[ "$output" == *"dashboards/number.json: not a JSON dashboard with a uid and a title"* ]]
+  [[ "$output" == *"dashboards/broken.json: not a JSON dashboard with a uid and a title"* ]]
+  [[ "$output" == *"dashboards/notes.yaml: only dashboards, as .json files, go under dashboards/"* ]]
+}
+
+# oidc_vars_tree: the shipped talos/oidc.yaml and operator-oidc-vars.yaml in the fixture.
+oidc_vars_tree() {
+  mkdir -p "$fx/talos" "$fx/kubernetes/settings"
+  cp "$repo/fixture-projects/forgejo/talos/oidc.yaml" "$fx/talos/"
+  cp "$repo/fixture-projects/forgejo/kubernetes/settings/operator-oidc-vars.yaml" "$fx/kubernetes/settings/"
+}
+
+@test "operator-oidc-vars passes for the files as shipped, and when talos names the same issuer" {
+  oidc_vars_tree
+  run autark8s_check --root "$fx" --only operator-oidc-vars
+  [ "$status" -eq 0 ] || {
+    echo "$output"; return 1
+  }
+  yq -i '.issuer_url = "https://idp.example.com"' "$fx/talos/oidc.yaml"
+  run autark8s_check --root "$fx" --only operator-oidc-vars
+  [ "$status" -eq 0 ] || {
+    echo "$output"; return 1
+  }
+}
+
+@test "operator-oidc-vars fails when a claim or the prefix differs from talos/oidc.yaml" {
+  oidc_vars_tree
+  yq -i '.groups_claim = "groups" | .prefix = "sso:"' "$fx/talos/oidc.yaml"
+  run autark8s_check --root "$fx" --only operator-oidc-vars
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"OIDC_GROUPS_CLAIM differs from groups_claim"* ]]
+  [[ "$output" == *"OIDC_PREFIX differs from prefix"* ]]
+}
+
+@test "operator-oidc-vars fails when the host isn't the issuer's, or the issuer differs from talos/oidc.yaml's" {
+  oidc_vars_tree
+  yq -i '.issuer_url = "https://other.example.com"' "$fx/talos/oidc.yaml"
+  yq -i '.data.OIDC_HOST = "elsewhere.example.com"' "$fx/kubernetes/settings/operator-oidc-vars.yaml"
+  run autark8s_check --root "$fx" --only operator-oidc-vars
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"OIDC_HOST isn't the host of OIDC_ISSUER_URL (idp.example.com)"* ]]
+  [[ "$output" == *"OIDC_ISSUER_URL differs from issuer_url"* ]]
+}
+
+# web_docs_tree: a layout that passes the web-docs check, in the fixture.
+web_docs_tree() {
+  mkdir -p "$fx/web-docs" "$fx/docs/runbooks" "$fx/design/assets" "$fx/design/networking"
+  cp "$repo/web-docs/nav.schema.json" "$fx/web-docs/"
+  touch "$fx/docs/getting-started.md" "$fx/docs/runbooks/README.md" "$fx/docs/runbooks/one.md" \
+    "$fx/docs/runbooks/two.md" "$fx/docs/writing-guide.md" "$fx/design/README.md" \
+    "$fx/design/layout.md" "$fx/design/networking/cni.md" "$fx/design/assets/LICENSE.md"
+  cat >"$fx/web-docs/nav.yaml" <<'YAML'
+index: docs/getting-started.md
+sections:
+  - label: Quickstart
+    pages:
+      - page: docs/getting-started.md
+        route: quickstart
+  - label: Runbooks
+    route: runbooks
+    index: docs/runbooks/README.md
+    pages:
+      - page: docs/runbooks/two.md
+        was: [runbooks/old-two]
+      - glob: docs/runbooks/*.md
+  - label: Architecture
+    route: architecture
+    index: design/README.md
+    pages:
+      - design/layout.md
+      - group: Networking
+        route: networking
+        pages:
+          - glob: design/networking/*.md
+exclude:
+  - docs/*.md
+  - design/assets/**
+YAML
+}
+
+@test "web-docs passes for a layout that reaches or excludes every page" {
+  web_docs_tree
+  run autark8s_check --root "$fx" --only web-docs
+  [ "$status" -eq 0 ] || {
+    echo "$output"; return 1
+  }
+}
+
+# web_docs_alert <url>: a platform alert in the fixture whose runbook_url is <url>.
+web_docs_alert() {
+  mkdir -p "$fx/kubernetes/configs/demo"
+  printf 'kind: PrometheusRule\nspec:\n  groups:\n    - rules:\n        - alert: Demo\n          annotations:\n            runbook_url: %s\n' "$1" >"$fx/kubernetes/configs/demo/alerts.yaml"
+}
+
+@test "web-docs passes for a platform alert that links to a page's route under the site's dev docs" {
+  web_docs_tree
+  web_docs_alert https://autark8s.org/docs/latest/runbooks/two/
+  run autark8s_check --root "$fx" --only web-docs
+  [ "$status" -eq 0 ] || {
+    echo "$output"; return 1
+  }
+  web_docs_alert 'https://autark8s.org/docs/latest/architecture/networking/cni/#a-heading'
+  run autark8s_check --root "$fx" --only web-docs
+  [ "$status" -eq 0 ] || {
+    echo "$output"; return 1
+  }
+}
+
+@test "web-docs fails for a platform alert that links to a route the layout lacks, naming the file and the route" {
+  web_docs_tree
+  web_docs_alert https://autark8s.org/docs/latest/runbooks/three/
+  run autark8s_check --root "$fx" --only web-docs
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"kubernetes/configs/demo/alerts.yaml: runbook_url names runbooks/three, which web-docs/nav.yaml has no page for"* ]]
+}
+
+@test "web-docs fails for a platform alert that links anywhere but the site's dev docs" {
+  web_docs_tree
+  for url in https://autark8s.org/docs/v0.1/runbooks/two/ https://autark8s.org/docs/runbooks/two/ https://github.com/a-h-i/autark8s/blob/main/docs/runbooks/two.md; do
+    web_docs_alert "$url"
+    run autark8s_check --root "$fx" --only web-docs
+    [ "$status" -eq 1 ]
+    [[ "$output" == *"kubernetes/configs/demo/alerts.yaml: runbook_url $url isn't https://autark8s.org/docs/latest/<route>/"* ]]
+  done
+}
+
+@test "web-docs fails for a Markdown file that is neither reached nor excluded, and names it" {
+  web_docs_tree
+  touch "$fx/design/new-page.md"
+  mkdir -p "$fx/docs/procedures"
+  touch "$fx/docs/procedures/lost.md"
+  run autark8s_check --root "$fx" --only web-docs
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"design/new-page.md: not in web-docs/nav.yaml"* ]]
+  [[ "$output" == *"docs/procedures/lost.md: not in web-docs/nav.yaml"* ]]
+}
+
+@test "web-docs fails for a listed page or index that does not exist" {
+  web_docs_tree
+  yq -i '.sections[2].pages += ["design/gone.md"] | .sections[1].index = "docs/runbooks/missing.md"' "$fx/web-docs/nav.yaml"
+  run autark8s_check --root "$fx" --only web-docs
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"design/gone.md is listed but does not exist"* ]]
+  [[ "$output" == *"docs/runbooks/missing.md is listed but does not exist"* ]]
+}
+
+@test "web-docs fails when two pages resolve to the same route, by default or by route:" {
+  web_docs_tree
+  yq -i '.sections[1].pages[0].route = "one"' "$fx/web-docs/nav.yaml"
+  run autark8s_check --root "$fx" --only web-docs
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"route runbooks/one is used by docs/runbooks/two.md and docs/runbooks/one.md"* ]]
+}
+
+@test "web-docs fails when a was: is the route of a live page" {
+  web_docs_tree
+  yq -i '.sections[1].pages[0].was = ["runbooks/one"]' "$fx/web-docs/nav.yaml"
+  run autark8s_check --root "$fx" --only web-docs
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"was: runbooks/one"*"docs/runbooks/one.md"* ]]
+}
+
+@test "web-docs fails when index is not a listed page, or a file is listed twice" {
+  web_docs_tree
+  yq -i '.index = "docs/writing-guide.md" | .sections[2].pages += ["design/layout.md"]' "$fx/web-docs/nav.yaml"
+  run autark8s_check --root "$fx" --only web-docs
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"index docs/writing-guide.md is not a listed page"* ]]
+  [[ "$output" == *"design/layout.md is listed twice"* ]]
+}
+
+@test "web-docs fails when web-docs/nav.yaml is missing" {
+  web_docs_tree
+  rm "$fx/web-docs/nav.yaml"
+  run autark8s_check --root "$fx" --only web-docs
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"web-docs/nav.yaml: missing"* ]]
+}
+
+@test "web-docs fails for a nav.yaml that does not parse" {
+  web_docs_tree
+  printf 'index: [unclosed\n' >"$fx/web-docs/nav.yaml"
+  run autark8s_check --root "$fx" --only web-docs
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"web-docs/nav.yaml: does not parse as YAML"* ]]
+}
+
+@test "web-docs fails for a typo of a key, with the schema message and no coverage noise" {
+  web_docs_tree
+  yq -i '.sections[1].lable = "x" | .sections[0].pages[0].rotue = "y"' "$fx/web-docs/nav.yaml"
+  run autark8s_check --root "$fx" --only web-docs
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"does not match web-docs/nav.schema.json"* ]]
+  [[ "$output" != *"not in web-docs/nav.yaml"* ]]
+}
+
+@test "web-docs fails for sections that is not a list" {
+  web_docs_tree
+  yq -i '.sections = "hello"' "$fx/web-docs/nav.yaml"
+  run autark8s_check --root "$fx" --only web-docs
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"does not match web-docs/nav.schema.json"* ]]
+  [[ "$output" != *"not in web-docs/nav.yaml"* ]]
+}
+
+@test "web-docs fails for a route with a slash, and for a was: with a trailing slash" {
+  web_docs_tree
+  yq -i '.sections[1].pages[0].route = "a/b"' "$fx/web-docs/nav.yaml"
+  run autark8s_check --root "$fx" --only web-docs
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"does not match web-docs/nav.schema.json"* ]]
+  web_docs_tree
+  yq -i '.sections[1].pages[0].was = ["runbooks/one/"]' "$fx/web-docs/nav.yaml"
+  run autark8s_check --root "$fx" --only web-docs
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"does not match web-docs/nav.schema.json"* ]]
+}
+
+@test "web-docs fails when two pages have the same was:" {
+  web_docs_tree
+  yq -i '.sections[2].pages[0] = {"page": "design/layout.md", "was": ["runbooks/old-two"]}' "$fx/web-docs/nav.yaml"
+  run autark8s_check --root "$fx" --only web-docs
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"was: runbooks/old-two is on both"* ]]
+}
+
+@test "web-docs fails when a glob takes a file that a later entry lists explicitly" {
+  web_docs_tree
+  yq -i '.sections[0].pages += [{"glob": "design/*.md"}]' "$fx/web-docs/nav.yaml"
+  run autark8s_check --root "$fx" --only web-docs
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"design/layout.md is listed twice"* ]]
+}
+
+@test "web-docs: a glob never takes an excluded file, so listing it later is not a duplicate" {
+  web_docs_tree
+  yq -i '.exclude += ["docs/runbooks/two.md"] | .sections[1].pages = [{"glob": "docs/runbooks/*.md"}]' "$fx/web-docs/nav.yaml"
+  run autark8s_check --root "$fx" --only web-docs
+  [ "$status" -eq 0 ] || {
+    echo "$output"; return 1
+  }
+  yq -i '.sections[1].pages += [{"page": "docs/runbooks/two.md", "route": "x", "was": ["runbooks/two"]}]' "$fx/web-docs/nav.yaml"
+  run autark8s_check --root "$fx" --only web-docs
+  [ "$status" -eq 0 ] || {
+    echo "$output"; return 1
+  }
+}
+
+@test "web-docs fails for a section with an index and no route" {
+  web_docs_tree
+  yq -i 'del(.sections[1].route)' "$fx/web-docs/nav.yaml"
+  run autark8s_check --root "$fx" --only web-docs
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"does not match web-docs/nav.schema.json"* ]]
+}
+
+@test "docs-fences passes when every fenced block names a language" {
+  mkdir -p "$fx/docs" "$fx/design"
+  printf '# t\n\n```sh\necho hi\n```\n' >"$fx/docs/ok.md"
+  printf '# t\n\n```yaml\nk: v\n```\n' >"$fx/design/ok.md"
+  run autark8s_check --root "$fx" --only docs-fences
+  [ "$status" -eq 0 ] || {
+    echo "$output"; return 1
+  }
+}
+
+@test "docs-fences fails when a fenced block has no language tag, and names the file and line" {
+  mkdir -p "$fx/docs"
+  printf '# t\n\n```\necho hi\n```\n' >"$fx/docs/bad.md"
+  run autark8s_check --root "$fx" --only docs-fences
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"docs/bad.md:3: fenced code block has no language tag"* ]]
+}
+
+@test "docs-fences fails when it can't read a page, naming each" {
+  mkdir -p "$fx/docs"
+  printf '# t\n' | tee "$fx/docs/closed.md" >"$fx/docs/shut.md"
+  chmod 000 "$fx/docs/closed.md" "$fx/docs/shut.md"
+  [[ ! -r $fx/docs/closed.md ]] || skip "this user reads every file"
+  run autark8s_check --root "$fx" --only docs-fences
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"docs/closed.md"* && "$output" == *"docs/shut.md"* ]]
+}
+
+# cli_docs_tree: the CLI's module and the page it generates in the fixture.
+cli_docs_tree() {
+  export GOMODCACHE=$DIAGRAMS_GOMODCACHE GOCACHE=$DIAGRAMS_GOCACHE
+  cp -R "$repo/cli" "$fx/cli"
+  cp -R "$repo/adi" "$fx/adi"
+  mkdir -p "$fx/docs/cli"
+  (cd "$fx/cli" && go run ./gendocs >"$fx/docs/cli/autark8s.md")
+}
+
+@test "cli-docs passes for a tree with no generator, and when the page is what the generator writes" {
+  run autark8s_check --root "$fx" --only cli-docs
+  [ "$status" -eq 0 ]
+  cli_docs_tree
+  run autark8s_check --root "$fx" --only cli-docs
+  [ "$status" -eq 0 ] || {
+    echo "$output"; return 1
+  }
+}
+
+@test "cli-docs fails when the page differs from the generator's output, and names mise run cli-docs" {
+  cli_docs_tree
+  sed 's/Create and maintain autark8s projects/Something else/' "$fx/docs/cli/autark8s.md" >"$fx/page.md"
+  mv "$fx/page.md" "$fx/docs/cli/autark8s.md"
+  run autark8s_check --root "$fx" --only cli-docs
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"docs/cli/autark8s.md: not what cli/gendocs writes; run 'mise run cli-docs'"* ]]
+}
+
+# landing_flows_tree: the generator, scenarios, schema, example project, and generated flows.json in the fixture.
+landing_flows_tree() {
+  export GOMODCACHE=$DIAGRAMS_GOMODCACHE GOCACHE=$DIAGRAMS_GOCACHE
+  cp -R "$repo/cli" "$fx/cli"
+  cp -R "$repo/adi" "$fx/adi"
+  cp -R "$repo/examples" "$fx/examples"
+  cp -R "$repo/kubernetes" "$fx/kubernetes"
+  mkdir -p "$fx/web-docs"
+  cp "$repo/web-docs/components.yaml" "$repo/web-docs/flows.schema.json" "$fx/web-docs/"
+  cp -R "$repo/web-docs/flows" "$fx/web-docs/flows"
+  (cd "$fx/cli" && go run ./genflows --root "$fx" --out "$fx/web-docs/flows.json")
+}
+
+@test "landing-flows passes for a tree with no generator, and when flows.json matches what cli/genflows writes" {
+  run autark8s_check --root "$fx" --only landing-flows
+  [ "$status" -eq 0 ]
+  landing_flows_tree
+  run autark8s_check --root "$fx" --only landing-flows
+  [ "$status" -eq 0 ] || {
+    echo "$output"; return 1
+  }
+}
+
+@test "landing-flows fails on invalid scenario YAML and names web-docs/flows.schema.json" {
+  landing_flows_tree
+  echo 'unknown_key: true' >>"$fx/web-docs/flows/01-add-an-app.yaml"
+  run autark8s_check --root "$fx" --only landing-flows
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"web-docs/flows/01-add-an-app.yaml: does not match web-docs/flows.schema.json"* ]]
+}
+
+@test "landing-flows fails when web-docs/flows.json is stale and names mise run landing-flows" {
+  landing_flows_tree
+  sed 's/"Add an app"/"Stale label"/' "$fx/web-docs/flows.json" >"$fx/flows.json"
+  mv "$fx/flows.json" "$fx/web-docs/flows.json"
+  run autark8s_check --root "$fx" --only landing-flows
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"web-docs/flows.json: not what cli/genflows writes; run 'mise run landing-flows'"* ]]
+}
+
+# adi_proto_tree: ADI's schema and the Go code generated from it in the fixture.
+adi_proto_tree() {
+  mkdir -p "$fx/adi"
+  cp "$repo/adi/buf.yaml" "$repo/adi/buf.gen.yaml" "$fx/adi/"
+  cp -R "$repo/adi/proto" "$fx/adi/proto"
+  adi_go=adi/proto/autark8s/adi/v1
+}
+
+@test "adi-proto passes for a tree with no schema, and when the Go code is what the schema gives" {
+  run autark8s_check --root "$fx" --only adi-proto
+  [ "$status" -eq 0 ]
+  adi_proto_tree
+  run autark8s_check --root "$fx" --only adi-proto
+  [ "$status" -eq 0 ] || {
+    echo "$output"; return 1
+  }
+}
+
+@test "adi-proto writes nothing to the home folder" {
+  adi_proto_tree
+  mkdir "$BATS_TEST_TMPDIR/home"
+  chmod 555 "$BATS_TEST_TMPDIR/home"
+  unset XDG_CACHE_HOME BUF_CACHE_DIR
+  HOME=$BATS_TEST_TMPDIR/home run autark8s_check --root "$fx" --only adi-proto
+  [ "$status" -eq 0 ] || {
+    echo "$output"; return 1
+  }
+  [ -z "$(ls -A "$BATS_TEST_TMPDIR/home")" ]
+}
+
+@test "adi-proto fails when the schema changed, and for a generated file that is missing or left over" {
+  adi_proto_tree
+  sed 's/string name_prefix = 2;/string prefix = 2;/' "$repo/$adi_go/adi.proto" >"$fx/$adi_go/adi.proto"
+  rm "$fx/$adi_go/adi_grpc.pb.go"
+  echo 'package adiv1' >"$fx/$adi_go/gone.pb.go"
+  run autark8s_check --root "$fx" --only adi-proto
+  [ "$status" -eq 1 ]
+  for file in adi.pb.go adi_grpc.pb.go gone.pb.go; do
+    [[ "$output" == *"$adi_go/$file: not what buf generates from the schema; run 'mise run adi-proto'"* ]] || {
+      echo "no line for $file in: $output"; return 1
+    }
+  done
+}
+
+@test "adi-proto fails with buf's message when the schema does not compile" {
+  adi_proto_tree
+  echo 'message {' >>"$fx/$adi_go/adi.proto"
+  run autark8s_check --root "$fx" --only adi-proto
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"adi/proto: buf failed"*"adi.proto:"* ]]
+}
+
+# playbook_docs_tree: the generator and a one-role collection in the fixture, with the pages generated.
+playbook_docs_tree() {
+  export GOMODCACHE=$DIAGRAMS_GOMODCACHE GOCACHE=$DIAGRAMS_GOCACHE
+  local host=$fx/ansible/ansible_collections/autark8s/host
+  mkdir -p "$fx/scripts" "$host/playbooks" "$host/roles/demo/tasks"
+  cp -R "$repo/scripts/playbook-docs" "$fx/scripts/"
+  printf -- '---\n# Sets up a demo host.\n- name: Demo\n  hosts: hosts\n  roles:\n    - demo\n' >"$host/playbooks/demo.yml"
+  printf -- '---\n- name: Copy a file\n  ansible.builtin.copy: {src: a, dest: b}\n' >"$host/roles/demo/tasks/main.yml"
+  (cd "$fx/scripts/playbook-docs" && go run . --root ../..)
+}
+
+@test "playbook-docs passes for a tree with no generator, and when the pages are what the generator writes" {
+  run autark8s_check --root "$fx" --only playbook-docs
+  [ "$status" -eq 0 ]
+  playbook_docs_tree
+  run autark8s_check --root "$fx" --only playbook-docs
+  [ "$status" -eq 0 ] || {
+    echo "$output"; return 1
+  }
+}
+
+@test "playbook-docs fails when a task changed and its page did not, or a page is left over, and names each" {
+  playbook_docs_tree
+  sed -i.bak 's/Copy a file/Copy the file/' "$fx/ansible/ansible_collections/autark8s/host/roles/demo/tasks/main.yml"
+  rm "$fx/ansible/ansible_collections/autark8s/host/roles/demo/tasks/main.yml.bak"
+  echo old >"$fx/docs/reference/playbooks/gone.md"
+  run autark8s_check --root "$fx" --only playbook-docs
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"docs/reference/playbooks/demo.md: not what scripts/playbook-docs generates; run 'mise run playbook-docs'"* ]]
+  [[ "$output" == *"docs/reference/playbooks/gone.md: not what scripts/playbook-docs generates"* ]]
+}
+
+@test "playbook-docs fails when the generator fails, and shows why" {
+  playbook_docs_tree
+  printf -- '- name: Check\n  ansible.builtin.include_tasks: missing.yml\n' >>"$fx/ansible/ansible_collections/autark8s/host/roles/demo/tasks/main.yml"
+  run autark8s_check --root "$fx" --only playbook-docs
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"scripts/playbook-docs: the generator failed"* ]]
+  [[ "$output" == *"missing.yml"* ]]
+}
+
+# diagrams_tree: the generator, the example topology and clusters, the catalogue and the logos in the fixture, with the SVGs generated.
+diagrams_tree() {
+  export GOMODCACHE=$DIAGRAMS_GOMODCACHE GOCACHE=$DIAGRAMS_GOCACHE
+  mkdir -p "$fx/scripts" "$fx/examples/reference"
+  cp -R "$repo/scripts/diagrams" "$fx/scripts/"
+  cp -R "$repo/examples/reference/topology" "$repo/examples/reference/kubernetes" "$fx/examples/reference/"
+  mkdir -p "$fx/web-docs"
+  cp "$repo/web-docs/components.yaml" "$repo/web-docs/components.schema.json" "$fx/web-docs/"
+  cp -R "$repo/design" "$fx/design"
+  (cd "$fx/scripts/diagrams" && go run . --root "$fx")
+}
+
+@test "diagrams passes for a tree with no generator, and for the reference clusters with the catalogue" {
+  run autark8s_check --root "$fx" --only diagrams
+  [ "$status" -eq 0 ]
+  diagrams_tree
+  run autark8s_check --root "$fx" --only diagrams
+  [ "$status" -eq 0 ] || {
+    echo "$output"; return 1
+  }
+}
+
+@test "diagrams fails when the topology changed and an SVG did not, and names the file" {
+  diagrams_tree
+  yq -i '.node_pools.workers.nodes.observability-worker-2.host = "xeon-e3-1275v6"' "$fx/examples/reference/topology/clusters/observability.yaml"
+  run autark8s_check --root "$fx" --only diagrams
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"design/assets/architecture-overview.svg: not what scripts/diagrams generates"* ]]
+  [[ "$output" != *"architecture-layers.svg"* ]]
+}
+
+@test "diagrams fails without the brand package, names the command, and installs nothing" {
+  diagrams_tree
+  rm -r "$fx/scripts/diagrams/node_modules"
+  run autark8s_check --root "$fx" --only diagrams
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"the brand package is not installed; run \`mise run setup\`"* ]]
+  [ ! -e "$fx/scripts/diagrams/node_modules" ]
+}
+
+@test "diagrams fails when a cluster has no caption" {
+  diagrams_tree
+  yq -i 'del(.overview.captions.ci)' "$fx/scripts/diagrams/diagrams.yaml"
+  run autark8s_check --root "$fx" --only diagrams
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"cluster ci has no caption"* ]]
+}
+
+@test "diagrams fails for a deployed component with no catalogue entry, and names it" {
+  diagrams_tree
+  yq -i '.resources += ["../../autark8s/controllers/mystery-tool"]' "$fx/examples/reference/kubernetes/ci/controllers/kustomization.yaml"
+  run autark8s_check --root "$fx" --only diagrams
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"component mystery-tool (cluster ci) has no entry in the catalogue"* ]]
+}
+
+@test "diagrams fails for a catalogue logo file that does not exist, and names it" {
+  diagrams_tree
+  yq -i '.components.cilium.logo = "cilium/gone.svg"' "$fx/web-docs/components.yaml"
+  run autark8s_check --root "$fx" --only diagrams
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"logo file missing"*"cilium/gone.svg"* ]]
+}
+
+@test "diagrams fails for a catalogue that does not match its schema" {
+  diagrams_tree
+  yq -i '.components.cilium.colour = "red"' "$fx/web-docs/components.yaml"
+  run autark8s_check --root "$fx" --only diagrams
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"web-docs/components.yaml: does not match web-docs/components.schema.json"* ]]
+}
+
+@test "autark8s check stopped by a signal stops its checks and leaves nothing in TMPDIR" {
+  local checks=$BATS_TEST_TMPDIR/checks tmp=$BATS_TEST_TMPDIR/tmp started=$BATS_TEST_TMPDIR/started pid i rc=0
+  mkdir -p "$checks" "$tmp"
+  cat >"$checks/slow.sh" <<'CHECK'
+check_slow() {
+  local d
+  d=$(mktemp -d) || return 1
+  : >"$d/made" && : >"$STARTED" && sleep 1
+  : >"$STARTED.after-sleep"
+}
+CHECK
+  STARTED=$started TMPDIR=$tmp autark8s check --root "$fx" --checks "$checks" --only slow >/dev/null 2>&1 3>&- &
+  pid=$!
+  for i in $(seq 100); do
+    [ -e "$started" ] && break
+    sleep 0.1
+  done
+  [ -e "$started" ]
+  kill -TERM "$pid"
+  wait "$pid" || rc=$?
+  [ "$rc" -ne 0 ]
+  [ ! -e "$started.after-sleep" ]
+  [ -z "$(ls -A "$tmp")" ]
+}
+
+# note_file <name> <component> <kind> <title> [<action> [<body>]]: a note file in the fixture's unreleased folder.
+note_file() {
+  mkdir -p "$fx/docs/releases/unreleased"
+  cp "$repo/.changie.yaml" "$fx/.changie.yaml"
+  {
+    printf 'component: %s\nkind: %s\ncustom:\n  Title: |-\n    %s\n' "$2" "$3" "$4"
+    [[ -z ${5:-} ]] || printf '  Action: |-\n    %s\n' "$5"
+    [[ -z ${6:-} ]] || {
+      printf 'body: |-\n'
+      sed 's/^/  /' <<<"$6"
+    }
+  } >"$fx/docs/releases/unreleased/$1.yaml"
+}
+
+@test "release-notes passes for notes with a listed component and kind, a title, and an action on a Breaking one" {
+  note_file ok Breaking cli "A title." "do this" "A sentence."
+  note_file fix Fixed host "Another title."
+  run autark8s_check --root "$fx" --only release-notes
+  [ "$status" -eq 0 ]
+  [ "$output" = "PASS release-notes" ]
+}
+
+@test "release-notes passes for a tree with no changie configuration" {
+  echo x >"$fx/a.txt"
+  run autark8s_check --root "$fx" --only release-notes
+  [ "$status" -eq 0 ]
+}
+
+@test "release-notes names a note whose component is not a heading" {
+  note_file ok Fixed cli "Fine."
+  note_file odd Security cli "A title."
+  run autark8s_check --root "$fx" --only release-notes
+  [ "$status" -eq 1 ]
+  [[ $output == *'docs/releases/unreleased/odd.yaml: component "Security" is not one of'* ]]
+  [[ $output != *"ok.yaml"* ]]
+}
+
+@test "release-notes names a note whose kind is not an area an adopter runs" {
+  note_file odd Fixed ci "A title."
+  run autark8s_check --root "$fx" --only release-notes
+  [ "$status" -eq 1 ]
+  [[ $output == *'docs/releases/unreleased/odd.yaml: kind "ci" is not one of'* ]]
+}
+
+@test "release-notes names a note with no title" {
+  note_file odd Fixed cli ""
+  run autark8s_check --root "$fx" --only release-notes
+  [ "$status" -eq 1 ]
+  [[ $output == *"docs/releases/unreleased/odd.yaml: custom.Title is missing"* ]]
+}
+
+@test "release-notes names a Breaking note with no action" {
+  note_file odd Breaking host "A title." "" "A sentence."
+  run autark8s_check --root "$fx" --only release-notes
+  [ "$status" -eq 1 ]
+  [[ $output == *"docs/releases/unreleased/odd.yaml: a Breaking note needs custom.Action"* ]]
+}
+
+@test "release-notes names a note whose body opens with a table" {
+  note_file odd Changed cluster "A title." "" "$(printf '| a | b |\n| - | - |\n| 1 | 2 |')"
+  run autark8s_check --root "$fx" --only release-notes
+  [ "$status" -eq 1 ]
+  [[ $output == *"docs/releases/unreleased/odd.yaml: the body opens with a table"* ]]
+}
+
+@test "release-notes accepts a table after a sentence" {
+  note_file ok Changed cluster "A title." "" "$(printf 'Names:\n\n| a | b |\n| - | - |\n| 1 | 2 |')"
+  run autark8s_check --root "$fx" --only release-notes
+  [ "$status" -eq 0 ]
+}
+
+# raw_note <path under the fixture> <yaml>: a note file with exactly this text.
+raw_note() {
+  mkdir -p "$(dirname "$fx/$1")"
+  cp "$repo/.changie.yaml" "$fx/.changie.yaml"
+  printf '%s\n' "$2" >"$fx/$1"
+}
+
+@test "release-notes names a file in unreleased that is not a .yaml note" {
+  raw_note docs/releases/unreleased/odd.yml $'component: Fixed\nkind: cli\ncustom:\n  Title: x'
+  run autark8s_check --root "$fx" --only release-notes
+  [ "$status" -eq 1 ]
+  [[ $output == *"docs/releases/unreleased/odd.yml: only note files, *.yaml, belong"* ]]
+}
+
+@test "release-notes names a title written as a block with a line break" {
+  raw_note docs/releases/unreleased/odd.yaml $'component: Fixed\nkind: cli\ncustom:\n  Title: |\n    One line.'
+  run autark8s_check --root "$fx" --only release-notes
+  [ "$status" -eq 1 ]
+  [[ $output == *"docs/releases/unreleased/odd.yaml: custom.Title is more than one line"* ]]
+}
+
+@test "release-notes names a body that opens with a code fence, a heading, a list or a quote" {
+  for opener in '```sh' '## Heading' '- item' '* item' '1. item' '> quote'; do
+    raw_note docs/releases/unreleased/odd.yaml "$(printf 'component: Fixed\nkind: cli\nbody: |-\n  %s\ncustom:\n  Title: x' "$opener")"
+    run autark8s_check --root "$fx" --only release-notes
+    [ "$status" -eq 1 ] || {
+      echo "passed: $opener"; return 1
+    }
+    [[ $output == *"the body opens with a table, code fence, heading, list or quote"* ]]
+  done
+}
+
+@test "release-notes names an Action on an Added and on a Notes note" {
+  note_file odd Added cli "A title." "do this"
+  note_file other Notes general "Another title." "do that"
+  run autark8s_check --root "$fx" --only release-notes
+  [ "$status" -eq 1 ]
+  [[ $output == *"docs/releases/unreleased/odd.yaml: only a Breaking, Changed or Fixed note has custom.Action"* ]]
+  [[ $output == *"docs/releases/unreleased/other.yaml: only a Breaking, Changed or Fixed note has custom.Action"* ]]
+}
+
+@test "release-notes accepts an Action on a Changed and on a Fixed note" {
+  note_file changed Changed cli "A title." "do this"
+  note_file fixed Fixed cli "Another title." "do that"
+  run autark8s_check --root "$fx" --only release-notes
+  [ "$status" -eq 0 ]
+}
+
+@test "release-notes names a key outside the known set, at the top and under custom" {
+  raw_note docs/releases/unreleased/top.yaml $'component: Fixed\nkind: cli\ntitle: x\ncustom:\n  Title: x'
+  raw_note docs/releases/unreleased/inner.yaml $'component: Fixed\nkind: cli\ncustom:\n  Title: x\n  Extra: y'
+  run autark8s_check --root "$fx" --only release-notes
+  [ "$status" -eq 1 ]
+  [[ $output == *"docs/releases/unreleased/top.yaml: the key title is not allowed"* ]]
+  [[ $output == *"docs/releases/unreleased/inner.yaml: the key custom.Extra is not allowed"* ]]
+}
+
+@test "release-notes allows the kind general under Notes only" {
+  note_file thanks Notes general "Thanks to a sponsor."
+  run autark8s_check --root "$fx" --only release-notes
+  [ "$status" -eq 0 ]
+  note_file odd Fixed general "A title."
+  run autark8s_check --root "$fx" --only release-notes
+  [ "$status" -eq 1 ]
+  [[ $output == *"docs/releases/unreleased/odd.yaml: the kind general is only for a Notes note"* ]]
+}
+
+@test "release-notes checks the note files of a version's folder too" {
+  raw_note docs/releases/v0.2.0/odd.yaml $'component: Breaking\nkind: cli\ncustom:\n  Title: x'
+  run autark8s_check --root "$fx" --only release-notes
+  [ "$status" -eq 1 ]
+  [[ $output == *"docs/releases/v0.2.0/odd.yaml: a Breaking note needs custom.Action"* ]]
+}
+
+# adi_note <path under docs/releases/adi/> <yaml>: a file with exactly this text, beside ADI's changie configuration.
+adi_note() {
+  mkdir -p "$(dirname "$fx/docs/releases/adi/$1")"
+  cp "$repo/docs/releases/adi/changie.yaml" "$fx/docs/releases/adi/changie.yaml"
+  printf '%s\n' "$2" >"$fx/docs/releases/adi/$1"
+}
+
+# adi_module <part>...: each part's Go module, which a part's notes folder needs.
+adi_module() {
+  local part
+  for part; do
+    mkdir -p "$fx/adi/$part"
+    touch "$fx/adi/$part/go.mod"
+  done
+}
+
+@test "release-notes passes ADI notes with a listed component, a title and no kind, beside the platform's" {
+  adi_module bridge drivers/rfc2136
+  note_file platform Fixed cli "A platform fix."
+  adi_note bridge/unreleased/ok.yaml $'component: Breaking\ncustom:\n  Title: x\n  Action: do this'
+  adi_note drivers/rfc2136/v0.2.0/fix.yaml $'component: Fixed\ncustom:\n  Title: x'
+  run autark8s_check --root "$fx" --only release-notes
+  [ "$status" -eq 0 ]
+  [ "$output" = "PASS release-notes" ]
+}
+
+@test "release-notes holds each ADI part's notes to the platform's rules, with no kind" {
+  adi_module bridge drivers/rfc2136 drivers/azure
+  adi_note bridge/unreleased/kind.yaml $'component: Fixed\nkind: cli\ncustom:\n  Title: x'
+  adi_note drivers/rfc2136/unreleased/odd.yaml $'component: Security\ncustom:\n  Title: x'
+  adi_note drivers/azure/v0.2.0/odd.yaml $'component: Breaking\ncustom:\n  Title: x'
+  adi_note drivers/azure/unreleased/notes.md 'x'
+  adi_note driver/azure/unreleased/misplaced.yaml $'component: Fixed\ncustom:\n  Title: x'
+  run autark8s_check --root "$fx" --only release-notes
+  [ "$status" -eq 1 ]
+  [[ $output == *'docs/releases/adi/bridge/unreleased/kind.yaml: kind "cli": a note here has no kind'* ]]
+  [[ $output == *'docs/releases/adi/drivers/rfc2136/unreleased/odd.yaml: component "Security" is not one of'* ]]
+  [[ $output == *"docs/releases/adi/drivers/azure/v0.2.0/odd.yaml: a Breaking note needs custom.Action"* ]]
+  [[ $output == *"docs/releases/adi/drivers/azure/unreleased/notes.md: only note files, *.yaml, belong in docs/releases/adi/drivers/azure/unreleased/"* ]]
+  [[ $output == *"docs/releases/adi/driver/azure/unreleased/misplaced.yaml: docs/releases/adi/ holds only changie.yaml and the folders"* ]]
+}
+
+@test "release-notes names an ADI notes folder whose part has no module" {
+  adi_module drivers/rfc2136
+  adi_note drivers/rfc2316/unreleased/fix.yaml $'component: Fixed\ncustom:\n  Title: x'
+  run autark8s_check --root "$fx" --only release-notes
+  [ "$status" -eq 1 ]
+  [[ $output == *"docs/releases/adi/drivers/rfc2316/: there is no adi/drivers/rfc2316/go.mod, so no tag releases these notes"* ]]
+}
+
+@test "dashboard-assets passes when the project has no generator" {
+  run autark8s_check --root "$fx" --only dashboard-assets
+  [ "$status" -eq 0 ]
+  [ "$output" = "PASS dashboard-assets" ]
+}
+
+@test "dashboard-assets passes when generated files match and names the fix when they drift" {
+  mkdir -p "$fx/scripts" "$fx/cli/internal/project/starter"
+  cp "$repo/scripts/dashboard-assets" "$fx/scripts/"
+  cp -R "$repo/dashboards" "$fx/"
+  cp -R "$repo/cli/internal/project/starter/dashboards" "$fx/cli/internal/project/starter/"
+  run autark8s_check --root "$fx" --only dashboard-assets
+  [ "$status" -eq 0 ]
+  [ "$output" = "PASS dashboard-assets" ]
+
+  printf 'changed\n' >>"$fx/cli/internal/project/starter/dashboards/hosts/capacity.json"
+  run autark8s_check --root "$fx" --only dashboard-assets
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"run 'scripts/dashboard-assets'"* ]]
+  [[ "$output" == *"capacity.json"* ]]
+}
+
+# tool_pins_tree: the starter, this repository's mise.toml and the Forgejo fixture's in the fixture.
+tool_pins_tree() {
+  export MISE_TRUSTED_CONFIG_PATHS=$fx MISE_OFFLINE=true
+  starter=cli/internal/project/starter/mise/autark8s.toml
+  mkdir -p "$fx/${starter%/*}" "$fx/fixture-projects/forgejo"
+  printf 'min_version = "1"\n[tools]\njq = "2"\n[tools.yq]\nversion = "3"\nbin = "l"\n' >"$fx/$starter"
+  printf 'min_version = "1"\n[tools]\nbats = "9"\njq = "2"\nyq = { bin = "l", version = "3" }\n' | tee "$fx/mise.toml" >"$fx/fixture-projects/forgejo/mise.toml"
+}
+
+@test "tool-pins passes for a tree with no starter, and when the projects' tools are pinned alike" {
+  run autark8s_check --root "$fx" --only tool-pins
+  [ "$status" -eq 0 ]
+  tool_pins_tree
+  run autark8s_check --root "$fx" --only tool-pins
+  [ "$status" -eq 0 ] || {
+    echo "$output"; return 1
+  }
+}
+
+@test "tool-pins names each tool the repository or the fixture pins otherwise, or not at all" {
+  tool_pins_tree
+  sed -i.bak 's/jq = "2"/jq = "1"/' "$fx/mise.toml"
+  sed -i.bak '/^yq/d' "$fx/fixture-projects/forgejo/mise.toml"
+  run autark8s_check --root "$fx" --only tool-pins
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"mise.toml: jq is not \"2\", as $starter pins it"* ]]
+  [[ "$output" == *"fixture-projects/forgejo/mise.toml: yq is not "*"\"version\": \"3\""* ]]
+  [[ "$output" != *bats* ]]
+}
+
+@test "tool-pins lets the repository ask for a later mise than projects need, and not for an earlier one" {
+  tool_pins_tree
+  sed_file 's/^min_version = "1"/min_version = "2026.12.5"/' "$fx/$starter"
+  sed_file 's/^min_version = "1"/min_version = "2026.12.5"/' "$fx/fixture-projects/forgejo/mise.toml"
+  sed_file 's/^min_version = "1"/min_version = "2026.12.18"/' "$fx/mise.toml"
+  run autark8s_check --root "$fx" --only tool-pins
+  [ "$status" -eq 0 ]
+  local minimum
+  for minimum in 2026.12.4 '' 2026.12.18-rc.1; do
+    sed_file "s/^min_version = .*/min_version = \"$minimum\"/" "$fx/mise.toml"
+    run autark8s_check --root "$fx" --only tool-pins
+    [[ $status -eq 1 && $output == *'mise.toml: min_version is not "2026.12.5"'* ]] || {
+      echo "'$minimum': $status $output"; return 1
+    }
+  done
+}
+
+@test "mise-env refuses a top-level env in mise.toml, in any spelling, and allows a task's" {
+  export MISE_TRUSTED_CONFIG_PATHS=$fx MISE_OFFLINE=true
+  printf '[tasks.a]\nrun = "true"\nenv = { A = "1" }\n[tasks.b.env]\nB = "2"\n' >"$fx/mise.toml"
+  run autark8s_check --root "$fx" --only mise-env
+  [ "$status" -eq 0 ]
+  for toml in '[env]' 'env.A = "1"' 'env = { A = "1" }' '"env" = {}' '[env._]' '[[env]]'; do
+    printf '%s\n' "$toml" >"$fx/mise.toml"
+    run autark8s_check --root "$fx" --only mise-env
+    [[ $status -eq 1 && $output == *"mise.toml: a top-level env is not allowed"* ]] || {
+      echo "$toml: $status $output"; return 1
+    }
+  done
+  echo '[env' >"$fx/mise.toml"
+  run autark8s_check --root "$fx" --only mise-env
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"mise.toml: "*"(at line 1, column 5)"* ]]
+}
+
+# sources_tree: a tree whose tasks list sources: `found` matches a file, and each name given matches none.
+sources_tree() {
+  export MISE_TRUSTED_CONFIG_PATHS=$fx MISE_OFFLINE=true
+  unset MISE_CEILING_PATHS MISE_TASK_SKIP
+  echo a >"$fx/file"
+  printf '[settings]\nexperimental = true\n[tasks.found]\nsources = ["file"]\nrun = "true"\n' >"$fx/mise.toml"
+  local name
+  for name in "$@"; do
+    printf '[tasks.%s]\nsources = ["no-such-file"]\nrun = "true"\n' "$name" >>"$fx/mise.toml"
+  done
+}
+
+@test "task-sources names each task whose sources match no file, cached or not, and behind a dependency" {
+  sources_tree
+  run autark8s_check --root "$fx" --only task-sources
+  [ "$status" -eq 0 ] || {
+    echo "$output"; return 1
+  }
+  sources_tree plain
+  printf '[tasks.cached]\nsources = ["no-such-file"]\noutputs = ["out"]\ncache = { enabled = true }\ndepends = ["found"]\nrun = "true"\n' >>"$fx/mise.toml"
+  run autark8s_check --root "$fx" --only task-sources
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"plain: its sources match no file"* ]]
+  [[ "$output" == *"cached: its sources match no file"* ]]
+  [[ "$output" != *"found: its"* ]]
+}
+
+@test "task-sources leaves out a task from outside the repository" {
+  sources_tree
+  export MISE_GLOBAL_CONFIG_FILE=$BATS_TEST_TMPDIR/global.toml
+  printf '[tasks.outside]\nsources = ["no-such-file"]\nrun = "true"\n' >"$MISE_GLOBAL_CONFIG_FILE"
+  run autark8s_check --root "$fx" --only task-sources
+  [ "$status" -eq 0 ] || {
+    echo "$output"; return 1
+  }
+}
+
+# stand_in <tool> <script>: a tool of that name, first on PATH, that runs the script with `real` set to the real one.
+stand_in() {
+  mkdir -p "$BATS_TEST_TMPDIR/stand-ins"
+  printf '#!/usr/bin/env bash\nreal=%q\n%s\n' "$(type -P "$1")" "$2" >"$BATS_TEST_TMPDIR/stand-ins/$1"
+  chmod +x "$BATS_TEST_TMPDIR/stand-ins/$1"
+  PATH=$BATS_TEST_TMPDIR/stand-ins:$PATH
+}
+
+@test "task-sources fails when the tasks can't be listed, or none has sources" {
+  sources_tree
+  stand_in jq 'exit 2'
+  run autark8s_check --root "$fx" --only task-sources
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"can't list the tasks that have sources"* ]]
+  rm "$BATS_TEST_TMPDIR/stand-ins/jq"
+  printf '[tasks.plain]\nrun = "true"\n' >"$fx/mise.toml"
+  run autark8s_check --root "$fx" --only task-sources
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"can't list the tasks that have sources"* ]]
+}
+
+@test "task-sources fails when mise words its warning otherwise" {
+  sources_tree
+  stand_in mise '"$real" "$@" 2> >(sed "s/no matching files/nothing that matches/" >&2)'
+  run autark8s_check --root "$fx" --only task-sources
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"mise no longer warns of a task without sources"* ]]
+}
+
+@test "hadolint takes no rule to ignore from the environment" {
+  mkdir -p "$fx/images/app"
+  printf 'FROM ubuntu:latest\n' >"$fx/images/app/Dockerfile"
+  printf 'ignored: []\n' >"$fx/.hadolint.yaml"
+  HADOLINT_IGNORE=DL3007 run autark8s_check --root "$fx" --only hadolint
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"DL3007"* ]]
+}
+
+# environment_of <check>: what the tools of a check of that name see, run as a task file runs it.
+environment_of() {
+  printf 'source "$1/scripts/lib/check-task.sh"\ncheck_%s() { env; }\nrun_check %s "$2"\n' "${1//-/_}" "$1" >probe
+  bash probe "$repo" "$fx"
+}
+
+@test "a check's tools see nothing of the environment that no cache key holds, and keep what our scripts set" {
+  local name names=(HADOLINT_IGNORE ANSIBLE_CONFIG YAMLLINT_CONFIG_FILE BUF_BEAUTY TF_CLI_ARGS TF_CLI_ARGS_test
+    TF_VAR_a TF_WORKSPACE TOFU_X TALOS_HOME AUTARK8S_PROJECT SOPS_AGE_KEY GOFLAGS GOTOOLCHAIN GOOS GOARCH GOWORK GODEBUG CGO_ENABLED)
+  for name in "${names[@]}"; do export "$name=from-the-caller"; done
+  export TF_PLUGIN_CACHE_DIR=$BATS_TEST_TMPDIR/providers
+  run environment_of probe
+  [ "$status" -eq 0 ]
+  for name in "${names[@]}"; do
+    [[ $'\n'$output != *$'\n'"$name="* ]] || {
+      echo "$name is still set"; return 1
+    }
+  done
+  [[ $output == *"TF_PLUGIN_CACHE_DIR=$BATS_TEST_TMPDIR/providers"* ]]
+}
+
+@test "the caller's Ansible collections are kept only where no pass can be stored" {
+  export ANSIBLE_COLLECTIONS_PATH=$BATS_TEST_TMPDIR/collections
+  MISE_TASK_SKIP='' run environment_of ansible-lint
+  [[ $output != *ANSIBLE_COLLECTIONS_PATH=* ]]
+  MISE_TASK_SKIP=check:hadolint,ansible-deps run environment_of ansible-lint
+  [[ $output == *"ANSIBLE_COLLECTIONS_PATH=$BATS_TEST_TMPDIR/collections"* ]]
+  MISE_TASK_SKIP='' run environment_of format
+  [[ $output == *"ANSIBLE_COLLECTIONS_PATH=$BATS_TEST_TMPDIR/collections"* ]]
+}

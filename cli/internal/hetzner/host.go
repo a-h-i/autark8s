@@ -13,6 +13,8 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"unicode"
+	"unicode/utf8"
 
 	"gopkg.in/yaml.v3"
 
@@ -43,6 +45,24 @@ func readHost(path string) (host, error) {
 		return h, fmt.Errorf("invalid host file %s", path)
 	}
 	return h, nil
+}
+
+// printable is text with what a terminal would act on replaced.
+func printable(text string) string {
+	return strings.Map(func(r rune) rune {
+		if unicode.IsPrint(r) {
+			return r
+		}
+		return '?'
+	}, text)
+}
+
+// shown is s with its text made printable.
+func shown(s server) server {
+	for _, text := range []*string{&s.Name, &s.Product, &s.DC, &s.Status, &s.Paid} {
+		*text = printable(*text)
+	}
+	return s
 }
 
 func system(ctx context.Context, root, ip string) string {
@@ -81,8 +101,24 @@ func List(ctx context.Context, root string, out io.Writer) error {
 	if err != nil {
 		return err
 	}
-	const row = "%-10s %-16s %-8s %-16s %-11s %-13s %-20s %-18s %s\n"
-	fmt.Fprintf(out, row, "STATE", "IP", "NUMBER", "PRODUCT", "DC", "LAST-PAYMENT", "ROBOT-NAME", "HOST-FILE", "SYSTEM")
+	for i, s := range servers {
+		servers[i] = shown(s)
+	}
+	robotWidth, hostWidth := 20, 18
+	for _, s := range servers {
+		robotWidth = max(robotWidth, utf8.RuneCountInString(s.Name))
+		hostWidth = max(hostWidth, utf8.RuneCountInString(hosts[s.IP].Name))
+	}
+	for _, h := range hosts {
+		if strings.HasSuffix(h.Region, ".hetzner") {
+			hostWidth = max(hostWidth, utf8.RuneCountInString(h.Name))
+		}
+	}
+	row := func(state, ip, number, product, dc, payment, robotName, hostName, system string) {
+		fmt.Fprintf(out, "%-10s %-16s %-8s %-16s %-11s %-13s %-*s %-*s %s\n",
+			state, ip, number, product, dc, payment, robotWidth, robotName, hostWidth, hostName, system)
+	}
+	row("STATE", "IP", "NUMBER", "PRODUCT", "DC", "LAST-PAYMENT", "ROBOT-NAME", "HOST-FILE", "SYSTEM")
 	for _, s := range servers {
 		h, known := hosts[s.IP]
 		state, current := "new", "-"
@@ -97,12 +133,12 @@ func List(ctx context.Context, root string, out io.Writer) error {
 		} else if !*s.Cancelled {
 			current = system(ctx, root, s.IP)
 		}
-		fmt.Fprintf(out, row, state, cmp.Or(s.IP, "-"), strconv.Itoa(s.Number), s.Product, s.DC, cmp.Or(s.Paid, "-"), cmp.Or(s.Name, "-"), cmp.Or(h.Name, "-"), current)
+		row(state, cmp.Or(s.IP, "-"), strconv.Itoa(s.Number), s.Product, s.DC, cmp.Or(s.Paid, "-"), cmp.Or(s.Name, "-"), cmp.Or(h.Name, "-"), current)
 		delete(hosts, s.IP)
 	}
 	for _, ip := range addresses {
 		if h := hosts[ip]; strings.HasSuffix(h.Region, ".hetzner") {
-			fmt.Fprintf(out, row, "gone", ip, "-", "-", "-", "-", "-", h.Name, "-")
+			row("gone", ip, "-", "-", "-", "-", "-", h.Name, "-")
 		}
 	}
 	return nil
@@ -128,6 +164,7 @@ func Status(ctx context.Context, root, name string, noSSH bool, out io.Writer) e
 		if !h.matches(s) {
 			continue
 		}
+		s = shown(s)
 		if s.IP == "" {
 			return fmt.Errorf("Robot server %d for %s has no IPv4 address", s.Number, name)
 		}

@@ -1,7 +1,8 @@
 {
   "$schema": "https://docs.renovatebot.com/renovate-schema.json",
   "extends": ["config:recommended"],
-  "ignorePaths": ["**/node_modules/**", ".mise/locks/**", "tests/scripts/**", "tofu/**/tests/**"],
+  "mise": { "managerFilePatterns": ["/^cli/internal/project/starter/mise/autark8s\\.toml$/"] },
+  "ignorePaths": ["**/node_modules/**", "**/.mise/locks/**", "tests/scripts/**", "tofu/**/tests/**"],
   "minimumReleaseAge": "3 days",
   "minimumReleaseAgeBehaviour": "timestamp-optional",
   "osvVulnerabilityAlerts": true,
@@ -28,17 +29,33 @@
   "customManagers": [
     {
       "customType": "regex",
-      "description": "A cluster's Talos version",
-      "managerFilePatterns": ["/^topology/clusters/.+\\.yaml$/"],
-      "matchStrings": ["talos_version: (?<currentValue>v\\S+)"],
+      "description": "A cluster's Talos version, and the one a new cluster starts on",
+      "managerFilePatterns": [
+        "/^(examples/reference/|fixture-projects/[^/]+/)topology/clusters/.+\\.yaml$/",
+        "/^cli/internal/project/cluster\\.go$/",
+        "/^docs/cli/autark8s\\.md$/"
+      ],
+      "matchStrings": [
+        "talos_version: (?<currentValue>v\\S+)",
+        "DefaultTalosVersion\\s+= \"(?<currentValue>v[^\"]+)\"",
+        "the Talos version \\(default \"(?<currentValue>v[^\"]+)\"\\)"
+      ],
       "depNameTemplate": "siderolabs/talos",
       "datasourceTemplate": "github-releases"
     },
     {
       "customType": "regex",
-      "description": "A cluster's Kubernetes version",
-      "managerFilePatterns": ["/^(examples/reference/|fixture-projects/[^/]+/)?topology/clusters/.+\\.yaml$/"],
-      "matchStrings": ["kubernetes_version: (?<currentValue>v\\S+)"],
+      "description": "A cluster's Kubernetes version, and the one a new cluster starts on",
+      "managerFilePatterns": [
+        "/^(examples/reference/|fixture-projects/[^/]+/)topology/clusters/.+\\.yaml$/",
+        "/^cli/internal/project/cluster\\.go$/",
+        "/^docs/cli/autark8s\\.md$/"
+      ],
+      "matchStrings": [
+        "kubernetes_version: (?<currentValue>v\\S+)",
+        "DefaultKubernetesVersion\\s+= \"(?<currentValue>v[^\"]+)\"",
+        "the Kubernetes version \\(default \"(?<currentValue>v[^\"]+)\"\\)"
+      ],
       "depNameTemplate": "kubernetes/kubernetes",
       "datasourceTemplate": "github-releases"
     },
@@ -53,7 +70,7 @@
     {
       "customType": "regex",
       "description": "The govulncheck the scan-go task runs",
-      "managerFilePatterns": ["/^mise\\.toml$/"],
+      "managerFilePatterns": ["/^mise-tasks/scan-go$/"],
       "matchStrings": ["golang\\.org/x/vuln/cmd/govulncheck@(?<currentValue>v[0-9.]+)"],
       "depNameTemplate": "golang.org/x/vuln",
       "datasourceTemplate": "go"
@@ -177,8 +194,13 @@
     },
     {
       "customType": "regex",
-      "description": "The PostgreSQL image of a CloudNativePG cluster",
-      "managerFilePatterns": ["/^kubernetes/.+\\.ya?ml$/"],
+      "description": "The PostgreSQL image of a CloudNativePG cluster: the platform's, a starter's, and the same files in the example and fixture projects",
+      "managerFilePatterns": [
+        "/^kubernetes/.+\\.ya?ml$/",
+        "/^cli/internal/component/starters/.+\\.ya?ml$/",
+        "/^examples/reference/kubernetes/.+\\.ya?ml$/",
+        "/^fixture-projects/[^/]+/kubernetes/.+\\.ya?ml$/"
+      ],
       "matchStrings": ["imageName: (?<depName>ghcr\\.io/cloudnative-pg/postgresql):(?<currentValue>\\S+)"],
       "datasourceTemplate": "docker"
     },
@@ -266,7 +288,7 @@
       "groupName": "actions-runner-controller"
     },
     {
-      "description": "A Gateway API update means vendoring its standard-install.yaml again by hand: it is listed on the dashboard and gets no pull request",
+      "description": "The Gateway API CRDs are vendored by hand from standard-install.yaml, and move only when Envoy Gateway and Cilium support the version: listed on the dashboard, no pull request",
       "matchDepNames": ["kubernetes-sigs/gateway-api"],
       "dependencyDashboardApproval": true
     },
@@ -309,9 +331,25 @@
       "enabled": false
     },
     {
-      "description": "The clusters' Kubernetes version, the kube-apiserver image the Talos validation runs, and kubectl: one pull request",
+      "description": "The clusters' Kubernetes version, the kube-apiserver image the Talos validation runs, and kubectl: one pull request, a patch apart from a new minor, which waits for a Talos version that supports it. No check builds a cluster on the new version, so all but a patch is listed on the dashboard and gets no pull request until it is asked for there",
       "matchDepNames": ["kubernetes/kubernetes", "registry.k8s.io/kube-apiserver", "kubectl"],
-      "groupName": "kubernetes"
+      "groupName": "kubernetes",
+      "separateMinorPatch": true,
+      "dependencyDashboardApproval": true
+    },
+    {
+      "description": "A Kubernetes patch carries the release line's security fixes: its pull request opens by itself, without the 3-day wait, and is proven on a cluster before it merges",
+      "matchDepNames": ["kubernetes/kubernetes", "registry.k8s.io/kube-apiserver", "kubectl"],
+      "matchUpdateTypes": ["patch"],
+      "dependencyDashboardApproval": false,
+      "minimumReleaseAge": null
+    },
+    {
+      "description": "The clusters' Talos version and talosctl: one pull request, a patch apart from a new minor. No check builds a cluster on the new version, so it is listed on the dashboard and gets no pull request until it is asked for there",
+      "matchDepNames": ["siderolabs/talos", "talosctl"],
+      "groupName": "talos",
+      "separateMinorPatch": true,
+      "dependencyDashboardApproval": true
     },
     {
       "description": "mise in the workflows and the mise image the images build Go in: one pull request",
@@ -324,19 +362,23 @@
       "allowedVersions": "/^15\\.[0-9]+\\.[0-9]+$/"
     },
     {
+      "description": "Alloy 1.23.0 crashes on AlmaLinux 10 when it reads a journal entry of 512 bytes or more: https://github.com/grafana/alloy/issues/8046",
+      "matchDepNames": ["grafana/alloy"],
+      "allowedVersions": "!/^1\\.23\\.0$/"
+    },
+    {
       "description": "nginx's stable line only: an even minor version",
       "matchDepNames": ["nginxinc/nginx-unprivileged"],
       "allowedVersions": "/^1\\.\\d*[02468]\\./"
     },
     {
-      "description": "The Gateway API CRDs are vendored and move only when Envoy Gateway and Cilium support the version: listed on the dashboard, no pull request",
-      "matchDepNames": ["kubernetes-sigs/gateway-api"],
-      "dependencyDashboardApproval": true
-    },
-    {
-      "description": "A tool in autark8s-tools/mise.toml has no lockfile beside it: lock again the platform's and the fixture's, which include it",
+      "description": "A tool projects run has the same pin in mise.toml, in the starter's mise/autark8s.toml and in the Forgejo fixture (the tool-pins check), so one pull request moves the three: lock the platform and the fixture again whole, for the dependency files of the tools the bumped one installs",
       "matchManagers": ["mise"],
-      "matchFileNames": ["autark8s-tools/mise.toml"],
+      "matchFileNames": [
+        "mise.toml",
+        "cli/internal/project/starter/mise/autark8s.toml",
+        "fixture-projects/forgejo/mise.toml"
+      ],
       "postUpgradeTasks": {
         "commands": [
           "mise trust mise.toml",
@@ -344,9 +386,23 @@
           "mise lock",
           "mise -C fixture-projects/forgejo lock"
         ],
-        "fileFilters": ["mise.lock", "fixture-projects/forgejo/mise.lock"],
+        "fileFilters": [
+          "mise.lock",
+          "fixture-projects/forgejo/mise.lock",
+          ".mise/locks/pipx-ansible-core/**",
+          "fixture-projects/forgejo/.mise/locks/pipx-ansible-core/**",
+          ".mise/locks/prettier/**",
+          "fixture-projects/forgejo/.mise/locks/prettier/**",
+          ".mise/locks/pipx-ansible-lint/**"
+        ],
         "executionMode": "branch"
       }
+    },
+    {
+      "description": "The example project's tools come with autark8s's releases: no pull request",
+      "matchManagers": ["mise"],
+      "matchFileNames": ["examples/**"],
+      "enabled": false
     },
     {
       "description": "The example project takes autark8s's releases by the release workflow's autark8s update, the fixture project pins this repository's folders: no pull request",

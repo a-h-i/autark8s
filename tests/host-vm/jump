@@ -1,0 +1,145 @@
+#!/usr/bin/env bash
+# This Source Code Form is subject to the terms of the Mozilla Public
+# License, v. 2.0. If a copy of the MPL was not distributed with this
+# file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+# Usage: tests/host-vm/jump [debian|alma]...
+#
+# Runs `autark8s host install --apply` against a throwaway VM up to the moment
+# its installer answers, once from each starting system named, or from both:
+#   debian  Debian, which has apt-get and lacks kexec (tests/host-vm/standin-debian)
+#   alma    AlmaLinux's installer, which has dnf and kexec
+# The installer must be a system the VM booted into after the starting one,
+# take the admin's key and no empty password, and have the uplink under the installer's name with
+# the host file's address and the gateway, set and not leased.
+# Before the jump, `autark8s host add --read-hardware` and `autark8s host pull`
+# must read that starting system's hardware as the VM has it.
+# The play is told not to wait for the install, so it ends by itself there,
+# and nothing the installer does afterwards is looked at. A failed run keeps
+# its logs in .cache/host-vm/jump/<system>.<id>/ (or under $HOST_VM_CACHE).
+# Needs KVM, QEMU, podman or docker, and the repo's tools (mise); no root.
+set -euo pipefail
+here=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)
+root=$(cd -- "$here/../.." && pwd -P)
+source "$here/vm.sh"
+source "$here/tree.sh"
+source "$here/repo.sh"
+source "$here/installer.sh"
+
+systems=("$@")
+[[ $# -gt 0 ]] || systems=(debian alma)
+for system in "${systems[@]}"; do
+  [[ $system == debian || $system == alma ]] || vm_die "usage: tests/host-vm/jump [debian|alma]..."
+done
+
+cache=${HOST_VM_CACHE:-$root/.cache/host-vm}
+mkdir -p "$cache/jump"
+passed=false
+
+finish() {
+  [[ -n ${HOST_VM_STATE:-} ]] || return 0
+  vm_stop
+  if $passed; then
+    rm -rf "$HOST_VM_STATE"
+  else
+    find "$HOST_VM_STATE" -mindepth 1 -maxdepth 1 ! -name '*.log' -exec rm -rf {} +
+    echo "host-vm: the logs are in $HOST_VM_STATE" >&2
+  fi
+}
+
+# expect <what> <got> <pattern>: fails unless the pattern matches what the installer said.
+expect() {
+  # shellcheck disable=SC2053 # $3 is a pattern
+  [[ $2 == $3 ]] || vm_fail "the installer's $1 is '$2'"
+}
+
+# host_file_is <what wrote it> <file>: fails unless the file's hardware block is the VM's.
+host_file_is() {
+  local memory want
+  memory=$(sed -n 's/^  memory_mib: //p' "$2")
+  # The kernel keeps some of the VM's 4096 MiB for itself, how much depends on the system.
+  [[ $memory =~ ^[0-9]+$ ]] && ((memory > 3500 && memory <= 4096)) || vm_fail "$1 read a memory of '$memory' MiB"
+  want="hardware:
+  memory_mib: $memory
+  uplink:
+    mac: \"$HOST_VM_MAC\"
+    prefix: 24
+    gateway: 10.0.2.2
+  drives:
+$(hardware_drive VMDATA0001 "$HOST_VM_DATA_GIB")
+$(hardware_drive VMDATA0002 "$HOST_VM_DATA_GIB")
+$(hardware_drive VMSYS0001 "$HOST_VM_SYSTEM_GIB")"
+  diff <(echo "$want") <(sed -n '/^hardware:/,$p' "$2") >&2 || vm_fail "$1 did not write the VM's hardware (< wanted, > written)"
+}
+
+hardware_drive() {
+  printf '    - id: %s\n      capacity_gib: %s\n      type: nvme\n      model: "QEMU NVMe Ctrl"' "$(vm_drive_id "$1")" "$2"
+}
+
+# read_hardware: describes the VM with `host add` and `host pull`, in place of the fixture's host file, which it puts back.
+read_hardware() {
+  local tree=$HOST_VM_STATE/tree-head bin=$HOST_VM_STATE/standin-bin file kept=$HOST_VM_STATE/fixture-host.yaml out
+  file=$tree/topology/hosts/$HOST_VM_NAME.yaml
+  mkdir -p "$bin"
+  # The CLI runs the user's ssh with its settings: this one reaches the VM through QEMU's port forward.
+  cat >"$bin/ssh" <<SSH
+#!/bin/sh
+exec $(command -v ssh) -F /dev/null -i "$HOST_VM_STATE/id_ed25519" -p $VM_PORT -o HostName=127.0.0.1 -o IdentitiesOnly=yes \
+  -o IdentityAgent=none -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o LogLevel=ERROR -o BatchMode=yes "\$@"
+SSH
+  chmod +x "$bin/ssh"
+  mv "$file" "$kept"
+  PATH=$bin:$PATH tree_host "$tree" add "$HOST_VM_NAME" --address 10.0.2.15 --region test --read-hardware >&2 \
+    || vm_fail "host add could not read the VM's hardware"
+  host_file_is "host add" "$file"
+  grep -qx '  shared: \[0, 1\]' "$file" || vm_fail "host add did not write the VM's two CPUs"
+  out=$(PATH=$bin:$PATH tree_host "$tree" pull "$HOST_VM_NAME") || vm_fail "host pull could not read the VM's hardware"
+  [[ $out == *"matches the server" ]] || vm_fail "host pull changed what host add had just written: $out"
+  sed 's/^    gateway: .*/    gateway: 10.0.2.99/' "$file" >"$HOST_VM_STATE/wrong-gateway.yaml"
+  cp "$HOST_VM_STATE/wrong-gateway.yaml" "$file"
+  PATH=$bin:$PATH tree_host "$tree" pull "$HOST_VM_NAME" >&2 || vm_fail "host pull could not correct a gateway"
+  host_file_is "host pull" "$file"
+  mv "$kept" "$file"
+  vm_say "host add and host pull read the VM's hardware"
+}
+
+jump_from() {
+  local system=$1 log=$HOST_VM_STATE/install.log before started
+  install_setup
+  install_standin "$system"
+  read_hardware
+  before=$(standin_ssh cat /proc/sys/kernel/random/boot_id)
+  vm_say "running the install playbook until the installer answers"
+  started=$SECONDS
+  # The play fails here by design: it is given no time to wait for the install.
+  if install_play "$log" --apply -- -e install_accept_new_host_key=true -e install_installer_wait=300 -e install_install_wait=0; then
+    vm_die "the play waited for the install ($log)"
+  fi
+  if ! grep -q 'The install had not ended after 0 seconds, and the server stays in the installer' "$log"; then
+    tail -n 60 "$log" >&2
+    vm_fail "the play did not reach the installer ($log)"
+  fi
+  vm_say "the installer answered the play after $((SECONDS - started)) seconds"
+  [[ $(standin_ssh cat /proc/sys/kernel/random/boot_id) != "$before" ]] || vm_fail "the VM still runs the system it started in"
+  # Without this, an installer that lets anyone in would pass for one that takes the admin's key.
+  [[ $(empty_password_login) != *EMPTY-PASSWORD-LOGIN* ]] || vm_fail "the installer took a login as root with an empty password"
+  expect "card" "$(standin_ssh cat /sys/class/net/inst0/address)" "$HOST_VM_MAC"
+  expect "address" "$(standin_ssh ip -o -4 address show dev inst0)" '* inet 10.0.2.15/24 *'
+  expect "default route" "$(standin_ssh ip -4 route show default)" 'default via 10.0.2.2 dev inst0 proto static*'
+}
+
+install_tree_info
+for system in "${systems[@]}"; do
+  HOST_VM_STATE=$(mktemp -d "$cache/jump/$system.XXXXXX")
+  export HOST_VM_STATE
+  # Only now: a state folder this run did not make is never cleaned up.
+  trap finish EXIT
+  passed=false
+  vm_say "jumping from $system"
+  jump_from "$system"
+  passed=true
+  vm_say "jumping from $system: passed"
+  finish
+  unset HOST_VM_STATE
+done
+vm_say "passed"

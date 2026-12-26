@@ -20,6 +20,7 @@ import (
 
 	"gopkg.in/yaml.v3"
 
+	"github.com/a-h-i/autark8s/cli/internal/gitrepo"
 	"github.com/a-h-i/autark8s/cli/internal/tool"
 )
 
@@ -33,7 +34,7 @@ func clusterProject(t *testing.T) string {
 		}
 	}
 	root := projectWithHost(t)
-	if _, err := Init(root, Tools{Release: "v0.1.0"}); err != nil {
+	if _, err := Init(root, Platform{Release: "v0.1.0"}); err != nil {
 		t.Fatal(err)
 	}
 	if err := os.Remove(filepath.Join(root, "mise.toml")); err != nil {
@@ -54,7 +55,7 @@ func clusterProject(t *testing.T) string {
 func newCluster(name string, state *S3State) NewCluster {
 	c := goodCluster()
 	c.Name, c.APIHostname = name, "k8s."+name+".infra.example.com"
-	n := NewCluster{Topology: c, Tofu: TofuRoot{Modules: "../modules"}, Kubernetes: KubernetesFolder{Artifact: "oci://ghcr.io/a-h-i/autark8s/kubernetes", Tag: "v0.1.0"}}
+	n := NewCluster{Topology: c, Tofu: TofuRoot{Modules: "../modules"}, Kubernetes: KubernetesFolder{Artifact: "oci://ghcr.io/a-h-i/autark8s/kubernetes", Tag: "v0.1.0", Digest: "sha256:" + strings.Repeat("ab", 32)}}
 	n.Tofu.State.S3 = state
 	return n
 }
@@ -93,7 +94,7 @@ func (s stubEntailed) Paths() []string { return s.paths }
 
 func (s stubEntailed) Write(context.Context, tool.Env) error { return s.write() }
 
-// noVerifier is for modules that need no verification.
+// noVerifier is for artifacts that need no verification.
 type noVerifier struct{}
 
 func (noVerifier) Artifact(string, string) (string, error) {
@@ -356,5 +357,63 @@ func TestKubernetesCASaysWhatIsWrongWithTheBundle(t *testing.T) {
 		if _, err := kubernetesCA([]byte(bundle)); err == nil || !strings.Contains(err.Error(), says) {
 			t.Errorf("%q: %v, want %q", bundle, err, says)
 		}
+	}
+}
+
+func TestAddClusterRefusesLeftoverACMEEmailAndInvalidCertificates(t *testing.T) {
+	for name, tc := range map[string]struct{ edit, want string }{
+		"leftover acme_email":  {"dns:\n  acme_email: admin@example.com\n  infra: { zone: infra.example.com }\n", "autark8s update"},
+		"null acme_email":      {"dns:\n  acme_email: null\n  infra: { zone: infra.example.com }\n", "autark8s update"},
+		"invalid certificates": {"dns:\n  infra: { zone: infra.example.com }\ncertificates:\n  issuers: {}\n", "certificates.issuers"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			root := projectWithHost(t)
+			write := func(rel, s string) {
+				if err := os.WriteFile(filepath.Join(root, rel), []byte(s), 0o644); err != nil {
+					t.Fatal(err)
+				}
+			}
+			write(File, "observability: { base_remote_url: https://ingest.example.com/acme }\nrepo: { url: \"ssh://git@github.com/o/p\" }\n"+tc.edit)
+			before := tree(t, root)
+			_, err := addCluster(t, root, newCluster("ci", bucketA))
+			if err == nil || !strings.Contains(err.Error(), tc.want) {
+				t.Fatalf("got %v, want %q", err, tc.want)
+			}
+			if !maps.Equal(before, tree(t, root)) {
+				t.Error("AddCluster changed files on refusal")
+			}
+		})
+	}
+}
+
+func TestUnrelatedCommandsIgnoreMalformedCertificates(t *testing.T) {
+	root := t.TempDir()
+	if cmd := exec.Command("git", "init", "-q", root); cmd.Run() != nil {
+		t.Fatal("git init failed")
+	}
+	const badCerts = "certificates:\n  issuers:\n    selfsigned:\n      acme:\n        server: http://bad\n"
+	content := badCerts + "repo:\n  url: ssh://git@github.com/o/old\n"
+	if err := os.WriteFile(filepath.Join(root, File), []byte(content), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := AddAdmin(context.Background(), envOf(t, root), "ada", AdminKeys{Age: testAge("ada")}); err != nil {
+		t.Fatalf("AddAdmin failed: %v", err)
+	}
+	u, err := gitrepo.ParseURL("ssh://git@github.com/o/new")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := SetRepo(root, Repo{URL: u}); err != nil {
+		t.Fatalf("SetRepo failed: %v", err)
+	}
+	if _, err := RenderSOPS(root); err != nil {
+		t.Fatalf("RenderSOPS failed: %v", err)
+	}
+	got, err := os.ReadFile(filepath.Join(root, File))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(got), badCerts) {
+		t.Errorf("certificates section was altered:\n%s", got)
 	}
 }

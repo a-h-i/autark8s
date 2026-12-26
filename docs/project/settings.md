@@ -1,6 +1,6 @@
 # Project settings (`autark8s.yaml`)
 
-`autark8s.yaml` sits at the root of your project beside `topology/`. `autark8s init` creates it, and CLI commands (`autark8s admin add`, `autark8s repo set`, `autark8s cluster add`) update it alongside your own edits. Every section is optional, and `autark8s check` validates the file against the project schema.
+`autark8s.yaml` sits at the root of your project beside `topology/`. `autark8s init` creates it, and CLI commands (`autark8s admin add`, `autark8s repo set`, `autark8s cluster add`) update it alongside your own edits. Every section is optional, except that a project with a cluster states `dns.infra.zone` and `repo.url`, and a cluster with a Let's Encrypt issuer states `certificates.issuers.letsencrypt-dns01.acme.email`. `autark8s check` validates the file against the project schema.
 
 ## `dns`: default resolvers and DNS automation
 
@@ -23,11 +23,31 @@ Resolvers follow two independent three-tier chains—one for hosts and one for c
 
 A cluster never inherits resolvers from a host, nor a host from a cluster.
 
+## `certificates.issuers`
+
+Optional. Declares named ACME DNS-01 certificate issuers; omit `certificates` if your project uses no ACME issuer:
+
+```yaml
+certificates:
+  issuers:
+    letsencrypt-dns01:
+      acme:
+        server: https://acme-v02.api.letsencrypt.org/directory
+        email: admin@example.com
+        challenge: dns01
+```
+
+- **Rules:** `issuers` must be non-empty. Each key is a DNS-1123 label (1–63 lower-case letters, digits, and dashes; `selfsigned` is reserved). Each issuer holds one mechanism key, `acme`, with:
+  - `server` (required): an `https://` URL with a host and optional `:port` and `/path` (no userinfo, query, fragment, quotes, whitespace, or `$`).
+  - `email` (optional in the schema; required for `letsencrypt-dns01`): an email address without quotes, whitespace, or `$`.
+  - `challenge` (required): `dns01`.
+- `autark8s cluster sync` writes `certificates.issuers.letsencrypt-dns01.acme.email` to each cluster's `cluster-vars.yaml` as `ACME_EMAIL`. For now, only `letsencrypt-dns01` with Let's Encrypt's production server (`https://acme-v02.api.letsencrypt.org/directory`) is supported for a cluster: `autark8s cluster sync` refuses any other issuer on a cluster that writes DNS (it has a `controllers/dns-<provider>.sops.yaml`), and refuses a non-production `letsencrypt-dns01.acme.server` on those clusters and on any cluster whose `configs/kustomization.yaml` lists `configs/letsencrypt-dns01`. `dns.acme_email` is retired; `autark8s update` migrates it into `certificates.issuers.letsencrypt-dns01`.
+
 ## `observability.base_remote_url`
 
 Optional. The base URL every host and cluster sends its metrics, logs, and traces to, written as `https://<host>` or `https://<host>/<path>` with no port, query, or trailing slash.
 
-When omitted, hosts and clusters send to `https://observability.<dns.infra.zone>`, using `dns.infra.zone` of this file ([Observability](../capabilities/observability.md)). Run `autark8s cluster sync <cluster> --files-only` after changing this setting so `kubernetes/settings/observability-vars.yaml` stays in sync.
+When omitted, hosts and clusters send to `https://observability.<dns.infra.zone>`, using `dns.infra.zone` of this file ([Observability](../capabilities/observability.md)). The default name needs a cluster named `observability`, or another name here ([DNS and certificates](../capabilities/dns-and-certificates.md)). Run `autark8s cluster sync <cluster> --files-only` after changing this setting so `kubernetes/settings/observability-vars.yaml` stays in sync.
 
 ## `trust.roots`
 

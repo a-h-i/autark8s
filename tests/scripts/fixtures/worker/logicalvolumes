@@ -1,0 +1,3 @@
+LogicalVolume   pvc-STAYS   small-worker-1
+LogicalVolume   pvc-DATA   small-worker-2
+LogicalVolume   pvc-KEPT   small-worker-2

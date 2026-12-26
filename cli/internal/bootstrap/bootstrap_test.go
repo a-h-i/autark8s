@@ -431,3 +431,19 @@ func envOf(t *testing.T, root string) tool.Env {
 	}
 	return env
 }
+
+func TestTheSettingsAreFoundInAProjectWhosePathIsAPattern(t *testing.T) {
+	root := filepath.Join(t.TempDir(), "project[1]")
+	for file, data := range map[string]string{"kubernetes/ci/cluster-vars.yaml": "data: { A: a }\n", "kubernetes/settings/dns-vars.yaml": "data: { B: b }\n"} {
+		path := filepath.Join(root, file)
+		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, []byte(data), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if vars, err := substitutions(root, "ci"); err != nil || !slices.Equal(vars, []string{"A=a", "B=b"}) {
+		t.Errorf("got %v, %v", vars, err)
+	}
+}

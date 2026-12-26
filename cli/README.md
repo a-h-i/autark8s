@@ -13,7 +13,7 @@ go test ./...
 
 Go tools find the module from `cli/`: open your editor there, or run its Go linters and language server from there. From the repo root, which has no `go.mod`, they report every import of the module as missing.
 
-`mise run check` runs `go vet` and checks the formatting, and `mise run test-go` runs the tests. The pre-push hook and CI run both.
+`mise run check` runs `go vet` and checks the formatting, and `mise run unit:cli` runs the tests. The pre-push hook and CI run both.
 
 ## Layout
 
@@ -59,7 +59,7 @@ cli/
 The help is the command's reference: `--help` prints it, and `mise run cli-docs` writes it into [docs/cli/autark8s.md](../docs/cli/autark8s.md), which the `cli-docs` check keeps current.
 
 - **`Short`:** one line, on every command.
-- **`Long`, on every command that runs:** what it changes in the project, which files, and what it leaves to the person. A command that only groups others has `Short` alone.
+- **`Long`, on every command that runs:** what it changes in the project, which files, and what it leaves to the reader. A command that only groups others has `Short` alone.
 - **`Long` is Markdown that reads well in a terminal:** paragraphs split by a blank line, lists as `- ` lines, file names, commands and values in backticks. No columns lined up with spaces.
 - **`Example`, on every command that runs:** one to three invocations, each on one line, indented two spaces, with the reference project's names (`production`, `ci`, `epyc-7502`). Each runs as written, in order, in a project that has what the command needs.
 - **A flag's description:** lowercase, no full stop, the default in parentheses when it is computed.

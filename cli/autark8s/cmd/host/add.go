@@ -12,13 +12,13 @@ import (
 	"github.com/a-h-i/autark8s/cli/autark8s/cmd/flags"
 	"github.com/a-h-i/autark8s/cli/autark8s/cmd/interact"
 	"github.com/a-h-i/autark8s/cli/autark8s/cmd/report"
+	"github.com/a-h-i/autark8s/cli/internal/hetzner"
 	"github.com/a-h-i/autark8s/cli/internal/project"
-	"github.com/a-h-i/autark8s/cli/internal/tool"
 )
 
 func addCommand() *cobra.Command {
 	var host project.Host
-	var readHardware bool
+	var readHardware, robot bool
 	var cpus int
 	cmd := &cobra.Command{
 		Use:   "add <name>",
@@ -26,20 +26,18 @@ func addCommand() *cobra.Command {
 		Long: "Writes `topology/hosts/<name>.yaml` with every CPU shared and no storage. Edit it to say which CPUs are exclusive and how the drives are used.\n\n" +
 			"It gives the host a random LUKS passphrase in `ansible/inventory/host_vars/<name>.sops.yaml`, encrypted to the admins' age keys by `.sops.yaml`, unless that file holds one; it never prints it.\n\n" +
 			"With `--read-hardware` it reads the server's memory, CPUs, uplink and drives over SSH as `root@<address>`, with your `ssh` and its settings, and changes nothing on the server. " +
-			"The first time `ssh` meets the server it asks you to accept its host key and keeps it in `~/.ssh/known_hosts`, where the install checks it. " +
-			"Without it, give `--cpus` and `--memory-mib`, and add the uplink and the drives by hand.",
-		Example: "  autark8s host add epyc-7502 --address 198.51.100.13 --region fsn1.hetzner --read-hardware\n" +
+			"With `--hetzner`, Robot supplies the region and server number. Hardware reads then require noninteractive root login and a key already trusted by your SSH client, including in rescue. " +
+			"Without `--read-hardware`, give `--cpus` and `--memory-mib`, and add the uplink and the drives by hand.",
+		Example: "  autark8s host add atlas --address 203.0.113.11 --hetzner --read-hardware\n" +
+			"  autark8s host add epyc-7502 --address 198.51.100.13 --region fsn1.hetzner --read-hardware\n" +
 			"  autark8s host add epyc-7502 --address 198.51.100.13 --region fsn1.hetzner --cpus 64 --memory-mib 262144",
 		Args: cobra.MaximumNArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			root, err := flags.ProjectRoot(cmd)
+			env, err := flags.ProjectEnv(cmd)
 			if err != nil {
 				return err
 			}
-			env, err := tool.For(root)
-			if err != nil {
-				return err
-			}
+			root := env.Root()
 			var name string
 			if len(args) > 0 {
 				name = args[0]
@@ -48,7 +46,9 @@ func addCommand() *cobra.Command {
 			required := []interact.Value{
 				interact.Arg("name", "the host's name", &name),
 				interact.Flag(cmd, "address", "the host's public IPv4 address"),
-				interact.Flag(cmd, "region", "where the host is, such as fsn1.hetzner"),
+			}
+			if !robot {
+				required = append(required, interact.Flag(cmd, "region", "where the host is, such as fsn1.hetzner"))
 			}
 			if !readHardware {
 				required = append(required, interact.Flag(cmd, "cpus", "how many CPUs the host has, counting threads"), interact.Flag(cmd, "memory-mib", "the host's memory in MiB"))
@@ -57,11 +57,24 @@ func addCommand() *cobra.Command {
 				return err
 			}
 			host.Name = name
+			read := project.ReadHardware
+			if robot {
+				if err := host.CheckNewHost(root); err != nil {
+					return err
+				}
+				if err := hetzner.Identify(cmd.Context(), root, &host); err != nil {
+					return err
+				}
+				read = project.ReadTrustedHardware
+			}
 			if readHardware {
-				if host.Hardware, host.CPUs, err = project.ReadHardware(cmd.Context(), host.Address, cmd.ErrOrStderr()); err != nil {
+				if host.Hardware, host.CPUs, err = read(cmd.Context(), host.Address, cmd.ErrOrStderr()); err != nil {
 					return err
 				}
 			} else {
+				if cpus < 1 {
+					return fmt.Errorf("cpus must be 1 or more")
+				}
 				host.CPUs = project.CPUsUpTo(cpus)
 			}
 			path, passphrase, err := project.AddHost(cmd.Context(), env, host)
@@ -78,6 +91,7 @@ func addCommand() *cobra.Command {
 	cmd.Flags().StringVar(&host.Region, "region", "", "where the host is, such as fsn1.hetzner")
 	cmd.Flags().IntVar(&cpus, "cpus", 0, "how many CPUs the host has, counting threads")
 	cmd.Flags().IntVar(&host.Hardware.MemoryMiB, "memory-mib", 0, "the host's memory in MiB")
+	cmd.Flags().BoolVar(&robot, "hetzner", false, "read region and provider_id from Hetzner Robot by IPv4 address")
 	cmd.Flags().BoolVar(&readHardware, "read-hardware", false, "read the CPUs, memory, uplink and drives over SSH as root, instead of taking --cpus and --memory-mib")
 	for _, flag := range []string{"cpus", "memory-mib"} {
 		cmd.MarkFlagsMutuallyExclusive("read-hardware", flag)

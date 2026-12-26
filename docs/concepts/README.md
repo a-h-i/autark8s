@@ -25,6 +25,7 @@ Short explanations of the terms used across the documentation—both autark8s's 
 | Concept                                                   | Summary                                                                      |
 | --------------------------------------------------------- | ---------------------------------------------------------------------------- |
 | [Talos Linux](talos-linux.md)                             | Immutable, API-driven OS with no SSH running on every cluster node           |
+| [etcd and quorum](etcd-and-quorum.md)                     | Where a cluster keeps its state, and how many control planes it can lose     |
 | [OpenTofu roots and state](opentofu-roots-and-state.md)   | Per-cluster OpenTofu roots and encrypted S3 remote state                     |
 | [Flux and the three layers](flux-and-the-three-layers.md) | How Flux reconciles `controllers`, `configs`, and `apps` in dependency order |
 | [Networks](networks.md)                                   | Derived node networks, way-out bridges, vSwitches, and outbound traffic      |

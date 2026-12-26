@@ -8,7 +8,7 @@ Status: approved (date not recorded)
 
 ### Noun first
 
-Every command is `autark8s <noun> <verb>`. `autark8s <noun> --help` lists what can be done to one thing, as a flow reads. The project is the root noun: its verbs sit at the top.
+The target tree includes the proposed `host sync` and project `sync` from [iteration 8](#8-host-and-project-sync-443). Every command is `autark8s <noun> <verb>`. `autark8s <noun> --help` lists what can be done to one thing, as a flow reads. The project is the root noun: its verbs sit at the top.
 
 ```text
 autark8s
@@ -19,7 +19,7 @@ autark8s
   vswitch    add
   cluster    add | sync | bootstrap | kubeconfig | talosconfig | tofu | patch | component | prove
   secret     new | sync
-  hetzner    host … | vswitch … | keys | auction list | auction watch
+  hetzner    host … | vswitch … | keys | auction init | auction list | auction watch
 ```
 
 - **No colon command shapes.** `add cluster:talos`, `admin add:age` and the like go. A component's id keeps its colon (`infra:topolvm`): it is a value, not a command.
@@ -92,10 +92,10 @@ Every command follows these rules:
 
 ### Where the tools come from
 
-- A project's `mise.toml` keeps its `include` of the release's tool list, `mise/adopter.toml` in this repository at the release's tag, so `mise lock` covers every tool `autark8s` runs.
-- The `autark8s-tools` archive goes: once the scripts are commands it has nothing to deliver. The tool list moves out of the `autark8s-tools/` folder.
+- The CLI carries the versions of the tools it runs, in the starter's `mise/autark8s.toml`. `init` and `update` write it to the project's `.mise/autark8s.toml`, which `mise.toml` includes, so `mise lock` covers every tool `autark8s` runs. A tool the project pins in its own `[tools]` wins.
+- The `autark8s-tools` archive goes: once the scripts are commands it has nothing to deliver. The tool list moves into the CLI.
 - `autark8s` puts the project's mise-pinned tools on its PATH when it runs them, as `lib.sh` does today.
-- `autark8s check` embeds the checks of `autark8s-tools/lib/check.d/` and runs them as scripts, as `host pull` embeds `hardware.sh`.
+- `autark8s check` embeds shell checks from `cli/internal/check/home/check.d/`. Iteration 9a registers the Go topology check alongside them. Both kinds use the same discovery, selection and reporting rules.
 
 ### Secrets
 
@@ -171,9 +171,15 @@ The order they are built in, and the rules each one follows.
 
 ### 7. `hetzner` ([#442](https://github.com/a-h-i/autark8s/issues/442))
 
-- **7a:** [Host list and status](iterations/7a-hetzner-host-reads.md) use strict workstation key checks. Unknown or changed keys give unreachable without retry.
+`hetzner host rescue` previews changes without `--apply`, even in a terminal. The separate `--last` read reports historical activation evidence without checking admin keys or establishing current state or SSH trust. A hardware reset can stop every workload. Require explicit `--reset --apply` and Robot confirmation of the selected number, IPv4, active Linux rescue and exact admin fingerprints. Never retry a write automatically.
 
-- **Holds:** `autark8s-robot` as `autark8s hetzner host …`, `vswitch …`, `keys`, its `--confirm <name>` replaced by the dry run and `--apply`; `autark8s-robot` removed.
+`hetzner host reset` uses the same server identity checks and hardware reset confirmation. It leaves boot settings alone. Preview and apply both refuse pending or uncertain Robot boot modes. Only `--apply` can request a reset after a fresh check. Acceptance establishes neither disk boot nor unlock.
+
+- **7a:** [Host list and status](iterations/7a-hetzner-host-reads.md) use strict workstation key checks. Unknown or changed keys give unreachable without retry.
+- **7b:** [Host creation and Robot names](iterations/7b-hetzner-host-add-name-scenarios.md) share the hardware reader and check identities before renaming.
+- **7c:** [Admin SSH keys](iterations/7c-hetzner-keys-scenarios.md) are compared by fingerprint. Apply adds missing keys and stops at the first unconfirmed addition.
+
+- **7e:** [vSwitches](iterations/7e-hetzner-vswitch-scenarios.md) keep local declaration offline. Explicit import, inspection, exact membership sync and immediate cancellation replace the last Robot script commands. See the [operator guide](../../../docs/procedures/hetzner-vswitch.md).
 - **Done when:** The Hetzner tabs of the runbooks run with `autark8s` alone.
 
 ### 8. Host and project sync ([#443](https://github.com/a-h-i/autark8s/issues/443))
@@ -182,6 +188,10 @@ The order they are built in, and the rules each one follows.
 - **Done when:** Set when it is designed.
 
 ### 9. The archive goes ([#444](https://github.com/a-h-i/autark8s/issues/444))
+
+[Iteration 9a](https://github.com/a-h-i/autark8s/pull/972) generates `hosts.yaml` in the temporary Ansible inventory directory. The CLI validates topology before rotating install passphrases or starting a playbook. An explicit `ANSIBLE_INVENTORY` bypasses generation and retains project host selection. There is no public inventory command.
+
+The [auction commands](auction.md) have merged. The [migration sequence](migration.md) removes the Python watcher together with the tools archive and covers dependency pins, Renovate and upgrade tests.
 
 - **Holds:** `autark8s-tools/bin/` and `lib/` gone; the [auction iteration](auction.md) complete; the tool list moved out of `autark8s-tools/`; the archive out of the release; v0.2.0's snapshot step removing the archive from `mise.toml` and moving the `include`; `## Breaking` for every renamed command and removed script.
 - **Done when:** A project made by `init` has no `autark8s-tools` download; a project made at v0.1.0 updates to one that installs and passes `autark8s check`; no runbook, procedure or the quickstart names an `autark8s-*` script.

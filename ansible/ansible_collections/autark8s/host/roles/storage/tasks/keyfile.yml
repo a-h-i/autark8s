@@ -1,0 +1,14 @@
+---
+# Makes storage_keyfile 64 random bytes only its owner reads, unless the file is there.
+# cryptsetup takes an empty file as a key, so a write that fails leaves no keyfile.
+- name: Write {{ storage_keyfile }}
+  ansible.builtin.command:
+    argv:
+      - sh
+      - -c
+      - >-
+        umask 077 && dd if=/dev/urandom of="$1.new" bs=64 count=1 conv=fsync status=none && mv "$1.new" "$1"
+        || { rm -f "$1.new"; exit 1; }
+      - sh
+      - "{{ storage_keyfile }}"
+    creates: "{{ storage_keyfile }}"

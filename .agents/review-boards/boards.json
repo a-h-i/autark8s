@@ -1,0 +1,271 @@
+{
+  "code-board": {
+    "title": "Code board",
+    "dashboard": 718,
+    "label": "agent/code-board",
+    "seen": "seen/code-board",
+    "open_pull_requests": 25,
+    "scopes": {
+      "merged": {
+        "since": "2026-12-23T07:25:19Z",
+        "limit": 20,
+        "skip_authors": ["app/autark8s-renovate"],
+        "skip_paths": ["*.md", "docs/*", "design/*", "web-docs/*", ".agents/*"]
+      },
+      "rotate": {
+        "parts": [
+          {
+            "name": "the workflows and the supply chain",
+            "paths": [
+              ".github",
+              "renovate.json",
+              "mise.toml",
+              ".gitleaks.toml",
+              ".shellcheckrc",
+              ".hadolint.yaml",
+              "ruff.toml"
+            ]
+          },
+          {
+            "name": "the CLI's commands",
+            "paths": ["cli/autark8s", "cli/gendocs", "cli/genflows"]
+          },
+          {
+            "name": "the CLI's project and topology",
+            "paths": [
+              "cli/internal/project",
+              "cli/internal/topology",
+              "cli/internal/platform",
+              "cli/internal/component",
+              "cli/internal/kustomization",
+              "cli/internal/yamledit"
+            ]
+          },
+          {
+            "name": "the CLI's check, doctor and proofs",
+            "paths": ["cli/internal/check", "cli/internal/doctor", "cli/internal/prove", "cli/internal/entail"]
+          },
+          {
+            "name": "the CLI's update",
+            "paths": ["cli/internal/update"]
+          },
+          {
+            "name": "the CLI's secrets, keys and tools",
+            "paths": [
+              "cli/internal/secrets",
+              "cli/internal/runtimedir",
+              "cli/internal/unlock",
+              "cli/internal/trustroots",
+              "cli/internal/openssh",
+              "cli/internal/access",
+              "cli/internal/tool",
+              "cli/internal/homepath",
+              "cli/internal/gitrepo",
+              "cli/internal/buildinfo"
+            ]
+          },
+          {
+            "name": "the CLI's hosts and clusters",
+            "paths": [
+              "cli/internal/hetzner",
+              "cli/internal/dns",
+              "cli/internal/tofu",
+              "cli/internal/ansible",
+              "cli/internal/bootstrap",
+              "cli/internal/capacity",
+              "cli/internal/release"
+            ]
+          },
+          {
+            "name": "the scripts",
+            "paths": ["scripts", "mise-tasks/build", "mise-tasks/lint", "mise-tasks/unit", "tests/scripts"]
+          },
+          {
+            "name": "the script tests of projects, clusters and releases",
+            "paths": [
+              "mise-tasks/tests/manage-projects",
+              "mise-tasks/tests/manage-clusters",
+              "mise-tasks/tests/release-platform"
+            ]
+          },
+          {
+            "name": "the script tests of hosts and the platform's development",
+            "paths": ["mise-tasks/tests/manage-hosts", "mise-tasks/tests/develop-platform"]
+          },
+          {
+            "name": "the host collection",
+            "paths": ["ansible/ansible_collections/autark8s/host"]
+          },
+          {
+            "name": "the OpenTofu modules",
+            "paths": ["tofu/modules"]
+          },
+          {
+            "name": "the platform's manifests",
+            "paths": ["kubernetes"],
+            "except": [
+              "kubernetes/controllers/envoy-gateway/crds.yaml",
+              "kubernetes/controllers/gateway-api-crds/crds.yaml"
+            ]
+          },
+          {
+            "name": "ADI's drivers",
+            "paths": ["adi/drivers"]
+          },
+          {
+            "name": "ADI's bridge, SDK and protocol",
+            "paths": ["adi/bridge", "adi/sdk", "adi/proto"],
+            "except": ["adi/proto/autark8s/adi/v1/adi.pb.go"]
+          },
+          {
+            "name": "the dev platform's engine",
+            "paths": ["dev-platform/internal/engine"]
+          },
+          {
+            "name": "the dev platform's network, CA and commands",
+            "paths": [
+              "dev-platform/internal/netd",
+              "dev-platform/internal/rootca",
+              "dev-platform/internal/serve",
+              "dev-platform/internal/hold",
+              "dev-platform/internal/iproute",
+              "dev-platform/cmd",
+              "dev-platform/protocol",
+              "dev-platform/systemd"
+            ]
+          },
+          {
+            "name": "the dev platform's tests",
+            "paths": ["dev-platform/tests"]
+          },
+          {
+            "name": "the VM and end-to-end tests",
+            "paths": ["tests/host-vm", "tests/e2e", "tests/talos"]
+          },
+          {
+            "name": "packaging and the images",
+            "paths": ["packaging", "images"]
+          },
+          {
+            "name": "the reference example",
+            "paths": ["examples/reference"]
+          },
+          {
+            "name": "the fixture projects and the dashboards",
+            "paths": ["fixture-projects", "dashboards"]
+          }
+        ]
+      },
+      "open": {
+        "issues": 10
+      }
+    }
+  },
+  "docs-board": {
+    "title": "Docs board",
+    "dashboard": 662,
+    "label": "agent/docs-board",
+    "seen": "seen/docs-board",
+    "open_pull_requests": 5,
+    "scopes": {
+      "merged": {
+        "since": "2026-12-23T07:25:19Z",
+        "limit": 20,
+        "skip_authors": ["app/autark8s-renovate"],
+        "skip_paths": ["docs/releases/*", "design/plans/*", "design/research/*"]
+      },
+      "rotate": {
+        "parts": [
+          {
+            "name": "the runbooks",
+            "paths": ["docs/runbooks"]
+          },
+          {
+            "name": "the procedures",
+            "paths": ["docs/procedures"]
+          },
+          {
+            "name": "the troubleshooting pages",
+            "paths": ["docs/troubleshooting"]
+          },
+          {
+            "name": "the capabilities, the concepts and the reference",
+            "paths": ["docs/capabilities", "docs/concepts", "docs/reference"]
+          },
+          {
+            "name": "the project pages and the quickstart",
+            "paths": ["docs/project", "docs/quickstart.md", "docs/index.md", "README.md"]
+          },
+          {
+            "name": "the contributor pages",
+            "paths": ["docs/contributing", "CONTRIBUTING.md", "AGENTS.md"]
+          },
+          {
+            "name": "the design pages",
+            "paths": ["design/*.md"]
+          },
+          {
+            "name": "the design folders",
+            "paths": [
+              "design/networking",
+              "design/observability",
+              "design/security",
+              "design/storage",
+              "design/requirements"
+            ]
+          },
+          {
+            "name": "the website",
+            "paths": ["web-docs"]
+          }
+        ]
+      },
+      "open": {
+        "issues": 10,
+        "also": "area/docs"
+      }
+    }
+  },
+  "security-board": {
+    "title": "Security board",
+    "dashboard": 885,
+    "label": "agent/security-board",
+    "seen": "seen/security-board",
+    "open_pull_requests": 10,
+    "scopes": {
+      "merged": {
+        "since": "2026-12-23T07:25:19Z",
+        "limit": 20,
+        "skip_authors": [],
+        "skip_paths": ["docs/releases/*", "design/plans/*", "design/research/*", "web-docs/*"]
+      },
+      "rotate": {
+        "parts": "code-board",
+        "first": "the host collection"
+      },
+      "open": {
+        "issues": 10
+      }
+    }
+  },
+  "renovate": {
+    "title": "Renovate round",
+    "dashboard": 738,
+    "label": "agent/renovate",
+    "open_pull_requests": 10,
+    "scopes": {
+      "bumps": {
+        "kind": "authored",
+        "author": "app/autark8s-renovate",
+        "without": ["DO NOT MERGE"]
+      },
+      "lines": {
+        "kind": "branches",
+        "pattern": "release/*"
+      },
+      "open": {
+        "issues": 10
+      }
+    }
+  }
+}

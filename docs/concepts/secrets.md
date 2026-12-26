@@ -7,30 +7,28 @@ A project keeps its secrets in its own repository, encrypted. Each file's path d
 age is a small encryption tool. An age key has two halves:
 
 - **The private key,** which decrypts. Keep it private and backed up.
-- **The public key, or recipient,** which starts with `age1`. Anything encrypted to it, the private key opens.
+- **The public key, or recipient,** which starts with `age1pq1` for a post-quantum hybrid ML-KEM-768 + X25519 key, or `age1` for a classic X25519 key. Anything encrypted to it, the private key opens.
 
 A project has two kinds:
 
-- **Each admin's,** at `~/.config/sops/age/keys.txt`. An admin can decrypt every file.
-- **Each cluster's,** made by `autark8s cluster add`. It decrypts that cluster's Kubernetes secrets and nothing else. Its private half is in the repo, encrypted to the admins, and the bootstrap gives it to the cluster's Flux.
+- **Each admin's,** at `~/.config/sops/age/keys.txt`. An admin can decrypt every file. The pinned `age-keygen` creates post-quantum hybrid keys by default.
+- **Each cluster's,** made by `autark8s cluster add`, which creates a post-quantum hybrid key. It decrypts that cluster's Kubernetes secrets and nothing else. Its private half is in the repo, encrypted to the admins, and the bootstrap gives it to the cluster's Flux.
+
+Classic X25519 keys remain accepted. A secret is only as resistant to a future quantum computer as the weakest recipient key it is encrypted to, so every admin's key, and the cluster's for its Kubernetes secrets, must be post-quantum.
 
 ## SOPS and `.sops.yaml`
 
 SOPS encrypts a file's values to a list of recipients, and leaves its keys readable.
 
 - **`.sops.yaml`** holds the rules: which recipients a file is encrypted to, by its path. A cluster's Kubernetes secrets go to the admins and that cluster; `talos/`, `tofu/`, `ansible/`, `accounts/` and `dns/` to the admins only. A path no rule matches can't be encrypted.
-- **The CLI writes it** from `autark8s.yaml`, when `autark8s admin` or `autark8s cluster` adds a key. Never edit it by hand.
+- **The CLI writes it** from `autark8s.yaml`, when `autark8s admin add --age`, `autark8s admin remove` or `autark8s cluster add` changes the age keys, or you run `autark8s secret sync`. Never edit it by hand.
 - **A new recipient** doesn't open the files already encrypted: `autark8s admin add --age` re-encrypts them ([adding an admin](../procedures/add-an-admin.md)), and `autark8s secret sync` re-encrypts any file whose recipients don't match `.sops.yaml`.
-- **A removed recipient** may still know every value it could read. `autark8s admin remove` re-encrypts every file without it and with a new data key (`sops rotate`), so it can't read what is written later. Run again after an interruption, it finishes. `autark8s secret sync --check` names every file still encrypted to a key its rule doesn't name. Change each value it could read where the value comes from.
+- **A removed recipient** may still know every value it could read. `autark8s admin remove` re-encrypts every file without it and with a new data key (`sops rotate`), so it can't read what is written later. Run again after an interruption, it finishes, and exits 1 because the admin is already gone. `autark8s secret sync --check` names every file still encrypted to a key its rule doesn't name. Change each value it could read where the value comes from.
 - **A new secret** is made with `autark8s secret new`, which writes the file encrypted with empty values. Fill it in with `sops edit`, never in an editor.
 
 ## Plain text only in memory
 
-The tools that decrypt a secret to a file write it only under `autark8s/` in the runtime folder, which is in memory: `XDG_RUNTIME_DIR` on tmpfs on Linux; on macOS, a RAM disk, which `autark8s` makes when it needs one. A decrypted secret is then never written to a disk.
-
-## Steps marked (person)
-
-A runbook marks with **(person)** a step that creates or handles a secret, or changes an outside account. A person runs it, with their own key; a coding agent working in the project leaves it to them.
+The tools that decrypt a secret to a file write it only under `autark8s/` in the runtime folder, which is in memory: `XDG_RUNTIME_DIR` on tmpfs on Linux; on macOS, a RAM disk, which `autark8s` makes when it needs one. A decrypted secret is then never written to a disk. `autark8s cluster runtime-folder <cluster>` prints a cluster's folder.
 
 ## Where to go next
 

@@ -21,7 +21,23 @@ A project holds three kinds of thing. Put in logical terms, the files you write 
 - **A command that makes a thing makes all of it.** Every file a new host or cluster needs is written in one run, not in several commands that each write a part.
 - **Commands and hand edits work side by side.** A command reads what a person wrote and writes only what a person could have written. The schema is the contract between them.
 - **Your own files stay yours.** What a command derives goes in a file of its own, not into a file you edit, so running it again never touches your changes.
+- **A derived file is in a folder named `generated/`.** A choice, so that a folder's name says who writes it: under `kubernetes/`, a command writes everything in a `generated/` folder and nothing beside one, and you write the rest.
+  - **Where:** `generated/` sits in the folder whose kustomization lists it, as one entry: `kubernetes/settings/generated/`, `kubernetes/<cluster>/generated/`, `kubernetes/<cluster>/<layer>/generated/`.
+  - **Header:** each file starts with a line naming the command that writes it and the files it comes from.
+  - **A new derived file follows this.** A file whose reader fixes its place, as sops does for `.sops.yaml`, stays where that reader looks.
+  - **Still beside your files:** `repo-vars.yaml` and `observability-vars.yaml` in `kubernetes/settings/`, a cluster's `cluster-vars.yaml` and `lb-pools.yaml`, the `adi-bridge-tsig.sops.yaml` files, and the trusted roots' lines in `components:` of your kustomizations. Each moves with the next change to its part, as a step of `autark8s update`.
 - **A release reaches your files as a merge, one release at a time.** `autark8s update` changes only what each release needs. A file you may have edited is merged three ways, never written again whole, so your edits stay and a conflict stops for you to settle. Releases are taken in turn, because each one's snapshot is written against the files of the release before it. The target release's CLI does the work, so every snapshot up to the target is there.
+- **Whoever has the file bumps the version.** A project with Forgejo:
+
+  | What                                                 | Where                                        | Who bumps it                       |
+  | ---------------------------------------------------- | -------------------------------------------- | ---------------------------------- |
+  | The CloudNativePG operator                           | autark8s's artifact                          | autark8s, with each release        |
+  | Forgejo's chart                                      | autark8s's artifact                          | autark8s, with each release        |
+  | Forgejo's version                                    | your `apps/forgejo/image-patch.yaml`         | you, or your Flux image automation |
+  | The database's PostgreSQL version, size and settings | your `apps/forgejo/db-postgres/cluster.yaml` | you                                |
+
+  Two core parts of the platform are in your files too: the Ansible collections and LGTM's `yq` image. `update` raises those when they are older than a new project's, and never lowers them.
+
 - **One rule for a destructive step.** The dry run names it, and `--apply` runs it, nothing more: no typed name, no second force flag.
 - **Plain files throughout.** What you state and what follows are files for standard tools, and nothing in them needs a service of ours ([Principles](../README.md#principles)).
 
@@ -31,5 +47,9 @@ Every subsystem reads the same source files under `topology/` and `autark8s.yaml
 
 - **Schema validation:** the `topology-schema` check in `autark8s check` validates `topology/hosts/*.yaml`, `topology/clusters/*.yaml`, `topology/vswitches/*.yaml`, and `autark8s.yaml` against `cli/internal/check/home/share/schemas/{host,cluster,vswitch,project}.schema.json` (required keys, types, allowed values, no unknown keys).
 - **OpenTofu:** each cluster root reads `hosts/`, `clusters/`, and `vswitches/` through [`tofu/modules/topology`](../tofu/modules/topology/README.md) (which enforces cross-file rules and derives networks and VM settings), then renders each VM's Talos machine config through [`tofu/modules/talos-config`](../tofu/modules/talos-config/README.md) with patches from `talos/<cluster>/patches/`.
-- **Ansible:** the host inventory reads `topology/` and `autark8s.yaml` directly—each host file becomes an inventory host with the bridge, VLAN, MTU, resolvers, trust roots, and ingest URL of every cluster that lists it.
-- **`autark8s cluster sync`:** derives `kubernetes/<cluster>/` cluster variables, load-balancer pools, DNS bridge/external-dns/cert-manager manifests, and `kubernetes/<cluster>/controllers/generated/` TopoLVM storage classes (when VMs declare `data_disks`), plus `kubernetes/settings/` shared URLs. The `cluster-files` check fails if any derived file drifts from its inputs.
+- **Ansible:** before an `autark8s host` play (unless `ANSIBLE_INVENTORY` is set), the CLI validates `topology/` and writes a temporary inventory, deleted after the run. Each host gets its resolvers and the network settings of every cluster that lists it. Trust roots, admin keys, the ingest URL and the default resolvers come from `autark8s.yaml`. The project's `group_vars` and `host_vars` in `ansible/inventory/` are linked beside it (`cli/internal/ansible/`).
+- **`autark8s cluster sync`:** derives files from `topology/`, `autark8s.yaml`, and the cluster's DNS writer files. The `cluster-files` check fails if any derived file drifts from its inputs.
+  - **Always:** `cluster-vars.yaml` and `lb-pools.yaml` under `kubernetes/<cluster>/`, `repo-vars.yaml` and `observability-vars.yaml` under `kubernetes/settings/`, `kubernetes/<cluster>/controllers/generated/kustomization.yaml`, and its `resources:` entry in `controllers/kustomization.yaml`.
+  - **With data disks:** `storage-classes.yaml` and `topolvm-nodes-patch.yaml` under `controllers/generated/`.
+  - **With a DNS provider that has its writer file (`controllers/dns-<provider>.sops.yaml`):** `bridge.yaml`, `adi-bridge-patch.yaml`, and `external-dns-<provider>/` under `controllers/generated/`; `kustomization.yaml` and `clusterissuer-patch.yaml` under `configs/generated/`; `adi-bridge-tsig.sops.yaml` in both `controllers/` and `configs/`; and the matching `resources:` entries in `controllers/kustomization.yaml` and `configs/kustomization.yaml`.
+  - **With a root in `trust.roots`:** `trust-roots.yaml` under `controllers/generated/`, and the trusted-roots callers' `components:` entries in `apps/kustomization.yaml` and `controllers/kustomization.yaml` (removed when none is named).

@@ -27,9 +27,8 @@ dist=$1
 release=$2
 shift 2
 if [[ $# -eq 0 ]]; then
-  for unit in $(units); do
-    ! yaml_list "packaging/$unit/unit.yaml" distributions | grep -xF "$dist" >/dev/null || set -- "$@" "$unit"
-  done
+  # shellcheck disable=SC2046 # One word a unit.
+  set -- $(units "$dist")
 elif [[ -n $with_needs ]]; then
   for unit in "$@"; do
     # shellcheck disable=SC2046 # One word a unit.

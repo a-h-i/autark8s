@@ -115,12 +115,12 @@ var forgejo = Component{
 	}},
 	Secrets: []Secret{
 		{File: "kubernetes/%s/apps/forgejo/forgejo-admin.sops.yaml", Name: "forgejo/forgejo-admin", Keys: "username password"},
-		{File: "kubernetes/%s/apps/forgejo/db-postgres-backup.sops.yaml", Name: "forgejo/db-postgres-backup", Keys: "access-key-id secret-access-key region"},
+		{File: "kubernetes/%s/apps/forgejo/db-postgres/db-postgres-backup.sops.yaml", Name: "forgejo/db-postgres-backup", Keys: "access-key-id secret-access-key region"},
 	},
 	Changes: []Change{
 		{File: "kubernetes/%s/apps/forgejo/hostname-patch.yaml", What: "the name Forgejo is served at, in place of git.example.com"},
 		{File: "kubernetes/%s/apps/forgejo/kustomization.yaml", What: "the same name, in the listener's patch"},
-		{File: "kubernetes/%s/apps/forgejo/db-postgres-backup-patch.yaml", What: "the backups' bucket and its endpoint; create the bucket first"},
-		{File: "kubernetes/%s/apps/forgejo/db-postgres-backup-egress.yaml", What: "the same endpoint"},
+		{File: "kubernetes/%s/apps/forgejo/db-postgres/objectstore.yaml", What: "the backups' bucket and its endpoint; create the bucket first"},
+		{File: "kubernetes/%s/apps/forgejo/db-postgres/networkpolicy.yaml", What: "the same endpoint"},
 	},
 }

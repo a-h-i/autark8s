@@ -53,6 +53,7 @@ func applyDashboards(t *testing.T, root string) ([]string, error) {
 }
 
 func TestDashboardFilesAddsFullTreeToProjectWithoutDashboards(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	adds, _ := dashboardSteps(t)
 	files, err := applyDashboards(t, root)
@@ -75,6 +76,7 @@ func TestDashboardFilesAddsFullTreeToProjectWithoutDashboards(t *testing.T) {
 }
 
 func TestUnreleasedDashboardSnapshotMatchesCanonicalTree(t *testing.T) {
+	t.Parallel()
 	repo := filepath.Join("..", "..", "..")
 	if exec.Command("git", "-C", repo, "rev-parse", "-q", "--verify", "refs/tags/v0.2.0").Run() == nil {
 		t.Skip("v0.2.0 is tagged: its snapshot is frozen")
@@ -112,6 +114,7 @@ func TestUnreleasedDashboardSnapshotMatchesCanonicalTree(t *testing.T) {
 }
 
 func TestDashboardFilesGiveAnUneditedCapacityTheTreeBytes(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	adds, capacity := dashboardSteps(t)
 	if err := os.MkdirAll(filepath.Join(root, "dashboards", "hosts"), 0o755); err != nil {
@@ -129,6 +132,7 @@ func TestDashboardFilesGiveAnUneditedCapacityTheTreeBytes(t *testing.T) {
 }
 
 func TestDashboardFilesMergesCapacityAndPreservesExistingDashboardFiles(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	adds, capacity := dashboardSteps(t)
 	base := capacity.Bases["v0.0.1"]

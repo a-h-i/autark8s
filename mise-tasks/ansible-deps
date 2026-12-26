@@ -1,0 +1,22 @@
+#!/usr/bin/env bash
+#MISE description="Install the Ansible collections into ansible/collections"
+#MISE sources=["ansible/requirements.yml"]
+#MISE outputs=["ansible/collections/ansible_collections"]
+#MISE cache={enabled=true}
+#MISE lock="{{ config_root }}/ansible/collections"
+#MISE env={ANSIBLE_GALAXY_COLLECTIONS_PATH_WARNING="false", PYTHONWARNINGS="ignore"}
+# shellcheck shell=bash
+# This Source Code Form is subject to the terms of the Mozilla Public
+# License, v. 2.0. If a copy of the MPL was not distributed with this
+# file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+# The collections ansible/requirements.yml pins. Every checkout with the same pins gets what one run stores,
+# so a run is alone in its checkout and --force takes nothing as installed.
+set -e
+# A failed install leaves none, so that no test runs on an earlier one.
+trap '[ $? -eq 0 ] || rm -rf ansible/collections/ansible_collections' EXIT
+rm -rf ansible/collections/new
+ansible-galaxy collection install --force -r ansible/requirements.yml -p ansible/collections/new >/dev/null
+rm -rf ansible/collections/ansible_collections
+mv ansible/collections/new/ansible_collections ansible/collections/
+rmdir ansible/collections/new

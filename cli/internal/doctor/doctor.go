@@ -152,7 +152,7 @@ func (d Doctor) tools(ctx context.Context) ([]miseTool, error) {
 func (d Doctor) admin(ctx context.Context) []Line {
 	key := d.ageKey()
 	_, err := os.Stat(key)
-	lines := []Line{{OK: err == nil, What: "admin age key at " + key, Fix: "make it as docs/runbooks/set-up-a-workstation.md says (4. Your age key)"}}
+	lines := []Line{{OK: err == nil, What: "admin age key at " + key, Fix: d.ageKeyFix()}}
 	switch where, toMake, err := runtimedir.Where(ctx, d.Env); {
 	case err != nil:
 		lines = append(lines, Line{What: "decrypted files go in memory: " + err.Error(), Fix: "use a session whose XDG_RUNTIME_DIR is /run/user/<uid> on tmpfs, as systemd makes it"})
@@ -218,14 +218,32 @@ func (d Doctor) ageKey() string {
 		return f
 	}
 	config := d.Env.Get("XDG_CONFIG_HOME")
-	if config == "" {
+	switch {
+	case config != "":
+	case goos == "darwin":
+		config = filepath.Join(d.Env.Get("HOME"), "Library", "Application Support")
+	default:
 		config = filepath.Join(d.Env.Get("HOME"), ".config")
 	}
 	return filepath.Join(config, "sops", "age", "keys.txt")
 }
 
+// ageKeyFix says how to give sops the admin's age key when there is none at ageKey.
+func (d Doctor) ageKeyFix() string {
+	const makeOne = "make it as docs/runbooks/set-up-a-workstation.md says (4. Your age key)"
+	if d.Env.Get("SOPS_AGE_KEY_FILE") != "" {
+		return "correct or unset SOPS_AGE_KEY_FILE, which names this path; if you have no key yet, " + makeOne
+	}
+	if goos == "darwin" {
+		if _, err := os.Stat(filepath.Join(d.Env.Get("HOME"), ".config", "sops", "age", "keys.txt")); err == nil {
+			return "sops doesn't read your key in ~/.config on macOS: add `export SOPS_AGE_KEY_FILE=~/.config/sops/age/keys.txt` to your shell's profile, and open a new terminal"
+		}
+	}
+	return makeOne
+}
+
 // Fix runs what fixes the workstation's tools: mise self-update when mise is too old for the project, mise lock when
-// mise.lock is missing, and mise install --locked for the project's tools. It shows what it runs on out.
+// mise.lock is missing, with uv installed first, and mise install --locked for the project's tools. It shows what it runs on out.
 func (d Doctor) Fix(ctx context.Context, out io.Writer) error {
 	if os.Geteuid() == 0 {
 		return errors.New("--fix installs your own tools: run it as your own user, not as root")
@@ -236,7 +254,7 @@ func (d Doctor) Fix(ctx context.Context, out io.Writer) error {
 		}
 	}
 	if _, err := os.Stat(filepath.Join(d.Env.Root(), "mise.lock")); errors.Is(err, os.ErrNotExist) {
-		if err := d.run(ctx, out, "mise", "lock"); err != nil {
+		if err := d.lock(ctx, out); err != nil {
 			return err
 		}
 	}
@@ -252,6 +270,22 @@ func (d Doctor) Fix(ctx context.Context, out io.Writer) error {
 		return nil
 	}
 	return d.run(ctx, out, "mise", args...)
+}
+
+// lock writes mise.lock. mise lock resolves a Python tool's dependencies with the project's uv, which it doesn't install.
+func (d Doctor) lock(ctx context.Context, out io.Writer) error {
+	tools, err := d.tools(ctx)
+	if err != nil {
+		return fmt.Errorf("mise ls: %s", errText(err))
+	}
+	for _, t := range tools {
+		if t.Name == "uv" && !t.Installed {
+			if err := d.run(ctx, out, "mise", "install", "uv@"+t.Requested); err != nil {
+				return err
+			}
+		}
+	}
+	return d.run(ctx, out, "mise", "lock")
 }
 
 // mise runs mise in the project and returns what it printed.

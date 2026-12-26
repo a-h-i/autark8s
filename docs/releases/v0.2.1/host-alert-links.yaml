@@ -1,0 +1,7 @@
+component: Fixed
+kind: cluster
+body: |-
+  Some runbook links in the hosts' alerts opened files on GitHub. They now open the matching troubleshooting pages on autark8s.org. In a project with LGTM, `autark8s update` changes these addresses in `host.yaml`, `vms.yaml` and `api-proxy.yaml` under `kubernetes/<cluster>/configs/platform-monitoring/lgtm/hosts/`. It keeps your other changes to those files, and leaves alone a link you pointed somewhere else.
+custom:
+  Title: |-
+    The hosts' alerts link to the website.

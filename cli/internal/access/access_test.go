@@ -7,6 +7,8 @@ package access
 import (
 	"bytes"
 	"context"
+	"crypto/elliptic"
+	"crypto/tls"
 	"crypto/x509"
 	"encoding/base64"
 	"encoding/json"
@@ -20,10 +22,13 @@ import (
 	"testing"
 	"time"
 
+	talosx509 "github.com/siderolabs/crypto/x509"
 	"gopkg.in/yaml.v3"
 
+	"github.com/a-h-i/autark8s/cli/internal/runtimedir"
 	"github.com/a-h-i/autark8s/cli/internal/secrets"
 	"github.com/a-h-i/autark8s/cli/internal/tool"
+	"github.com/a-h-i/autark8s/cli/internal/tool/tooltest"
 )
 
 const topologyFile = "name: t\nid: 7\napi_hostname: api.t.example\nnode_pools:\n  controlplane:\n    role: controlplane\n    nodes:\n" +
@@ -112,8 +117,11 @@ func mode(t *testing.T, path string) os.FileMode {
 }
 
 func TestTheCertificateHasItsRoleAndLifetimeAndChainsToTheClustersCA(t *testing.T) {
-	run, root := inMemory(t), cluster(t)
-	c, err := Mint(context.Background(), envOf(t, root), "t", "os:operator", 1)
+	inMemory(t)
+	root := cluster(t)
+	started := time.Now()
+	c, err := Mint(context.Background(), envOf(t, root), "t", "os:reader,os:operator", 1)
+	ended := time.Now()
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -122,18 +130,26 @@ func TestTheCertificateHasItsRoleAndLifetimeAndChainsToTheClustersCA(t *testing.
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !slices.Equal(cert.Subject.Organization, []string{"os:operator"}) {
+	if !slices.Equal(cert.Subject.Organization, []string{"os:reader", "os:operator"}) {
 		t.Errorf("roles %v", cert.Subject.Organization)
 	}
-	if left := time.Until(cert.NotAfter); left <= 0 || left > 61*time.Minute {
-		t.Errorf("valid for %s", left)
+	// Talos refuses a client certificate with any other use beside this one.
+	if !slices.Equal(cert.ExtKeyUsage, []x509.ExtKeyUsage{x509.ExtKeyUsageClientAuth}) {
+		t.Errorf("uses %v", cert.ExtKeyUsage)
+	}
+	// A certificate's times are whole seconds.
+	if first, last := started.Add(time.Hour).Truncate(time.Second), ended.Add(time.Hour); cert.NotAfter.Before(first) || cert.NotAfter.After(last) {
+		t.Errorf("asked for 1 hour, valid until %s, not from %s to %s", cert.NotAfter, first, last)
+	}
+	if span := cert.NotAfter.Sub(cert.NotBefore); span != time.Hour+time.Minute {
+		t.Errorf("asked for 1 hour, and a minute for a node whose clock is behind: valid for %s", span)
 	}
 	roots := x509.NewCertPool()
 	roots.AppendCertsFromPEM(c.CA)
-	if _, err := cert.Verify(x509.VerifyOptions{Roots: roots, KeyUsages: []x509.ExtKeyUsage{x509.ExtKeyUsageAny}}); err != nil {
+	if _, err := cert.Verify(x509.VerifyOptions{Roots: roots, KeyUsages: []x509.ExtKeyUsage{x509.ExtKeyUsageClientAuth}}); err != nil {
 		t.Errorf("does not chain to the CA: %v", err)
 	}
-	if left := entries(t, filepath.Join(run, "autark8s", "t")); len(left) != 0 {
+	if left := entries(t, clusterFolder(t, envOf(t, root))); len(left) != 0 {
 		t.Errorf("left in the runtime folder: %v", left)
 	}
 
@@ -150,6 +166,45 @@ func TestTheCertificateHasItsRoleAndLifetimeAndChainsToTheClustersCA(t *testing.
 		if err != nil || !bytes.HasPrefix(value, []byte("-----BEGIN ")) {
 			t.Errorf("%s is not base64 of PEM", name)
 		}
+	}
+}
+
+func TestARoleTalosDoesNotKnowIsRefused(t *testing.T) {
+	for _, role := range []string{"os:amdin", "", "os:reader,", "os:reader,os:amdin"} {
+		if _, err := Mint(context.Background(), envOf(t, t.TempDir()), "t", role, 1); err == nil || !strings.Contains(err.Error(), "unknown Talos role") {
+			t.Errorf("%q: got %v", role, err)
+		}
+	}
+}
+
+func TestTheCertificateIsSignedByACAOfEitherKindTalosMakes(t *testing.T) {
+	for name, kind := range map[string]talosx509.Option{
+		"Ed25519, up to Talos 1.14": talosx509.SignatureAlgorithm(x509.PureEd25519),
+		"P-384, from Talos 1.15":    talosx509.ECDSACurve(elliptic.P384()),
+	} {
+		t.Run(name, func(t *testing.T) {
+			root := t.TempDir()
+			write(t, filepath.Join(root, "talos", "t", "secrets.sops.yaml"), "", 0o644)
+			stub(t, "sops", `case "$*" in `+tooltest.TalosCA(t, kind)+` esac`)
+			for _, hours := range []int{1, 2} {
+				c, err := Mint(context.Background(), envOf(t, root), "t", AdminRole, hours)
+				if err != nil {
+					t.Fatal(err)
+				}
+				client, err := tls.X509KeyPair(c.Cert, c.Key)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if span := client.Leaf.NotAfter.Sub(client.Leaf.NotBefore); span != time.Duration(hours)*time.Hour+time.Minute {
+					t.Errorf("asked for %d hours, and a minute for a node whose clock is behind: valid for %s", hours, span)
+				}
+				roots := x509.NewCertPool()
+				roots.AppendCertsFromPEM(c.CA)
+				if _, err := client.Leaf.Verify(x509.VerifyOptions{Roots: roots, KeyUsages: []x509.ExtKeyUsage{x509.ExtKeyUsageClientAuth}}); err != nil {
+					t.Errorf("does not chain to the CA: %v", err)
+				}
+			}
+		})
 	}
 }
 
@@ -194,11 +249,8 @@ func fakeTalos(t *testing.T, fails string) (root, count string) {
 	root, count = t.TempDir(), filepath.Join(t.TempDir(), "count")
 	write(t, filepath.Join(root, "topology", "clusters", "t.yaml"), topologyFile, 0o644)
 	write(t, filepath.Join(root, "talos", "t", "secrets.sops.yaml"), "", 0o644)
-	stub(t, "sops", "printf eA==")
-	stub(t, "talosctl", `case "$*" in
-gen*) touch client.key client.csr client.crt; exit ;;
-esac
-echo x >>`+count+`
+	stub(t, "sops", `case "$*" in `+tooltest.TalosCA(t)+` esac`)
+	stub(t, "talosctl", `echo x >>`+count+`
 [ "$(wc -l <`+count+`)" -gt `+fails+` ] || { echo "rpc error: proxy refused" >&2; exit 1; }
 for last; do :; done
 echo fetched >"$last"`)
@@ -206,9 +258,10 @@ echo fetched >"$last"`)
 }
 
 func TestTheKubeconfigIsFetchedAgainUntilTheAPIAnswers(t *testing.T) {
-	run := inMemory(t)
+	inMemory(t)
 	root, count := fakeTalos(t, "3")
-	env, dir := envOf(t, root), filepath.Join(run, "autark8s", "t")
+	env := envOf(t, root)
+	dir := clusterFolder(t, env)
 	var log bytes.Buffer
 	path, err := Kubeconfig(context.Background(), env, "t", dir, Wait{Tries: 60, Log: &log})
 	if err != nil {
@@ -225,10 +278,11 @@ func TestTheKubeconfigIsFetchedAgainUntilTheAPIAnswers(t *testing.T) {
 }
 
 func TestTheKubeconfigFetchGivesUpWithWhatTheAPISaid(t *testing.T) {
-	run := inMemory(t)
+	inMemory(t)
 	root, count := fakeTalos(t, "1000")
-	dir := filepath.Join(run, "autark8s", "t")
-	_, err := Kubeconfig(context.Background(), envOf(t, root), "t", dir, Wait{Tries: 3, Log: &bytes.Buffer{}})
+	env := envOf(t, root)
+	dir := clusterFolder(t, env)
+	_, err := Kubeconfig(context.Background(), env, "t", dir, Wait{Tries: 3, Log: &bytes.Buffer{}})
 	if err == nil || !strings.Contains(err.Error(), "no kubeconfig for t from the API proxy") || !strings.Contains(err.Error(), "rpc error: proxy refused") {
 		t.Errorf("got %v", err)
 	}
@@ -236,6 +290,16 @@ func TestTheKubeconfigFetchGivesUpWithWhatTheAPISaid(t *testing.T) {
 	if bytes.Count(asked, []byte("x")) != 3 || len(entries(t, dir)) != 0 {
 		t.Errorf("asked %d times, left %v", bytes.Count(asked, []byte("x")), entries(t, dir))
 	}
+}
+
+// clusterFolder is the runtime folder of the project's cluster t.
+func clusterFolder(t *testing.T, env tool.Env) string {
+	t.Helper()
+	dir, err := runtimedir.Cluster(context.Background(), env, "t")
+	if err != nil {
+		t.Fatal(err)
+	}
+	return dir
 }
 
 // oidcProject has what an OIDC kubeconfig needs, with a sops and a talosctl that fail.

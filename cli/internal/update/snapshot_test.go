@@ -14,6 +14,7 @@ import (
 // comes from any release before its version: each a notes file in docs/releases, and each version the registry
 // has a snapshot for, so a release whose notes are not written yet is held to it too.
 func TestEveryMergeHasABaseForEachReleaseBeforeItsVersion(t *testing.T) {
+	t.Parallel()
 	notes, err := filepath.Glob(filepath.Join("..", "..", "..", "docs", "releases", "v*.md"))
 	if err != nil || len(notes) == 0 {
 		t.Fatalf("no release notes in docs/releases (%v)", err)

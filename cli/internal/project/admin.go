@@ -39,32 +39,37 @@ const minRSABits = 2048
 
 // publicKey returns an SSH public key as its type and data, without its comment.
 func publicKey(key string) (string, error) {
+	text, _, err := parseAdminKey(key)
+	return text, err
+}
+
+func parseAdminKey(key string) (string, ssh.PublicKey, error) {
 	fields := strings.Fields(key)
 	if len(fields) < 2 {
-		return "", fmt.Errorf("an SSH public key is its type and its data, as in a .pub file")
+		return "", nil, fmt.Errorf("an SSH public key is its type and its data, as in a .pub file")
 	}
 	kind, data := fields[0], fields[1]
 	if !sshKeyTypes[kind] {
-		return "", fmt.Errorf("%q is not a kind of SSH public key this takes", kind)
+		return "", nil, fmt.Errorf("the supplied type is not a kind of SSH public key this takes")
 	}
 	pub, _, _, _, err := ssh.ParseAuthorizedKey([]byte(kind + " " + data))
 	if err != nil {
-		return "", fmt.Errorf("the key's data is not a %s key: %w", kind, err)
+		return "", nil, fmt.Errorf("the key's data is not a %s key", kind)
 	}
 	if kind == "ssh-rsa" {
 		cryptoKey, ok := pub.(ssh.CryptoPublicKey)
 		if !ok {
-			return "", fmt.Errorf("the key's data is not a %s key", kind)
+			return "", nil, fmt.Errorf("the key's data is not a %s key", kind)
 		}
 		rsaKey, ok := cryptoKey.CryptoPublicKey().(*rsa.PublicKey)
 		if !ok {
-			return "", fmt.Errorf("the key's data is not a %s key", kind)
+			return "", nil, fmt.Errorf("the key's data is not a %s key", kind)
 		}
 		if bits := rsaKey.N.BitLen(); bits < minRSABits {
-			return "", fmt.Errorf("an ssh-rsa key must be at least %d bits, and this one is %d bits", minRSABits, bits)
+			return "", nil, fmt.Errorf("an ssh-rsa key must be at least %d bits, and this one is %d bits", minRSABits, bits)
 		}
 	}
-	return kind + " " + data, nil
+	return kind + " " + data, pub, nil
 }
 
 // keyOrFile returns the public key that is given itself or as the file that holds it. A file's name
@@ -143,7 +148,7 @@ func AddAdmin(ctx context.Context, env tool.Env, name string, keys AdminKeys) (A
 	}
 	me := adminHolder(name)
 	if keys.SSH != "" {
-		if added.SSHChanged, err = sshOwners(have).claim(me, keys.SSH, sshHint); err != nil {
+		if added.SSHChanged, err = sshOwners(have).claim(me, sshIdentity(keys.SSH), sshHint); err != nil {
 			return AdminAdded{}, err
 		}
 	}
@@ -182,33 +187,73 @@ const (
 	ageHint = "remove the admin first, as the old key must stop decrypting"
 )
 
-// CheckAdminSSHKeys returns what is wrong with the admins' SSH keys in the project file of the project
-// at root, one line per admin, by name: a key that does not parse, has a comment, is an ssh-rsa key under
-// 2048 bits, or another admin has.
+// AdminSSHKey holds a validated project key and its owner.
+type AdminSSHKey struct {
+	Name, Data string
+	Public     ssh.PublicKey
+}
+
+// CheckAdminSSHKeys lists invalid stored keys in admin order.
 func CheckAdminSSHKeys(root string) ([]string, error) {
 	have, err := ReadSettings(root)
 	if err != nil {
 		return nil, err
 	}
-	owners := sshOwners(have)
+	_, problems := adminSSHKeys(have)
+	return problems, nil
+}
+
+// AdminSSHKeys returns all configured SSH keys in admin order or refuses the whole set.
+func AdminSSHKeys(root string) ([]AdminSSHKey, error) {
+	have, err := ReadSettings(root)
+	if err != nil {
+		return nil, errors.New("cannot read settings in autark8s.yaml")
+	}
+	for name, admin := range have.Admins {
+		if admin.SSHKey != "" && !adminName.MatchString(name) {
+			return nil, errors.New("invalid admin name in autark8s.yaml")
+		}
+	}
+	keys, problems := adminSSHKeys(have)
+	if len(problems) > 0 {
+		return nil, errors.New(strings.Join(problems, "\n"))
+	}
+	if len(keys) == 0 {
+		return nil, errors.New("no admin has an SSH key")
+	}
+	return keys, nil
+}
+
+func adminSSHKeys(have Settings) ([]AdminSSHKey, []string) {
+	var keys []AdminSSHKey
+	owners := map[string]string{}
 	var problems []string
 	for _, name := range slices.Sorted(maps.Keys(have.Admins)) {
 		key := have.Admins[name].SSHKey
 		if key == "" {
 			continue
 		}
-		parsed, err := publicKey(key)
-		owner, _ := owners.owner(parsed)
+		parsed, pub, err := parseAdminKey(key)
+		var owner string
+		if err == nil {
+			blob := string(pub.Marshal())
+			owner = owners[blob]
+			if owner == "" {
+				owners[blob] = name
+			}
+		}
 		switch {
 		case err != nil:
 			problems = append(problems, fmt.Sprintf("%s: %v", name, err))
 		case parsed != key:
 			problems = append(problems, fmt.Sprintf("%s: the key has more than its type and data, such as a comment", name))
-		case owner != adminHolder(name):
-			problems = append(problems, fmt.Sprintf("%s: %s too", name, heldBy(owner)))
+		case owner != "":
+			problems = append(problems, fmt.Sprintf("%s: same SSH key as %s", name, owner))
+		default:
+			keys = append(keys, AdminSSHKey{name, key, pub})
 		}
 	}
-	return problems, nil
+	return keys, problems
 }
 
 // ageRecipient returns why the text is not an age recipient: an X25519 or hybrid post-quantum public key.
@@ -254,18 +299,19 @@ func CheckAgeKeys(root string) ([]string, error) {
 	return problems, nil
 }
 
-// AdminRemoved says what RemoveAdmin did.
+// AdminRemoved says what RemoveAdmin did, also when it fails.
 type AdminRemoved struct {
-	// Finished says the admin was gone already, and an earlier removal's work on the secrets was left to do.
-	Finished bool
-	// HadAgeKey says the admin could decrypt, so Secrets says what was done to the secrets.
+	// Removed says the admin left the project file.
+	Removed bool
+	// HadAgeKey says the admin it removed could decrypt the secrets.
 	HadAgeKey bool
 	Secrets   SecretsSync
 }
 
-// RemoveAdmin removes admins.<name> from the project file of the project at root, and brings the secrets in line when
-// the admin had an age key. For an admin who is gone already it finishes what an interrupted removal left, and fails
-// when nothing is left. The last admin with an age key stays: nobody could decrypt after.
+// RemoveAdmin removes admins.<name> from the project file of the project at root, and brings the secrets in line with
+// the file, also for a name it doesn't have, which finishes an interrupted removal and then fails.
+// The last admin with an age key stays: nobody could decrypt after.
+// A project where no admin has an age key has no secrets to bring in line.
 func RemoveAdmin(ctx context.Context, env tool.Env, name string) (AdminRemoved, error) {
 	root := env.Root()
 	have, err := ReadSettings(root)
@@ -274,7 +320,18 @@ func RemoveAdmin(ctx context.Context, env tool.Env, name string) (AdminRemoved, 
 	}
 	admin, ok := have.Admins[name]
 	if !ok {
-		return finishRemoval(ctx, env, name)
+		missing := fmt.Errorf("%s has no admin %s: nobody was removed; its admins are %s", File, name, strings.Join(slices.Sorted(maps.Keys(have.Admins)), ", "))
+		if len(have.Admins) == 0 {
+			missing = fmt.Errorf("%s has no admins: nobody was removed", File)
+		}
+		if !anotherAdminHoldsAnAgeKey(ageOwners(have), name) {
+			return AdminRemoved{}, missing
+		}
+		synced, err := SyncSecrets(ctx, env)
+		if err != nil {
+			missing = fmt.Errorf("%w; and its secrets can't be brought in line: %w", missing, err)
+		}
+		return AdminRemoved{Secrets: synced}, missing
 	}
 	if admin.AgeKey != "" && !anotherAdminHoldsAnAgeKey(ageOwners(have), name) {
 		return AdminRemoved{}, fmt.Errorf("%s is the only admin with an age key: nobody could decrypt the project's secrets after", name)
@@ -292,25 +349,15 @@ func RemoveAdmin(ctx context.Context, env tool.Env, name string) (AdminRemoved, 
 		}
 		return nil
 	})
-	if err != nil || admin.AgeKey == "" {
+	if err != nil {
 		return AdminRemoved{}, err
 	}
-	removed := AdminRemoved{HadAgeKey: true}
+	removed := AdminRemoved{Removed: true, HadAgeKey: admin.AgeKey != ""}
+	if !anotherAdminHoldsAnAgeKey(ageOwners(have), name) {
+		return removed, nil
+	}
 	removed.Secrets, err = syncAfterChange(ctx, env)
 	return removed, err
-}
-
-// finishRemoval brings the secrets in line after the admin left the project file, and fails when they are already.
-func finishRemoval(ctx context.Context, env tool.Env, name string) (AdminRemoved, error) {
-	missing := fmt.Errorf("%s has no admin %s", File, name)
-	done, err := SyncSecrets(ctx, env)
-	if err != nil {
-		return AdminRemoved{}, fmt.Errorf("%w, and its secrets can't be checked: %w", missing, err)
-	}
-	if done.Nothing() {
-		return AdminRemoved{}, missing
-	}
-	return AdminRemoved{Finished: true, HadAgeKey: true, Secrets: done}, nil
 }
 
 // anotherAdminHoldsAnAgeKey says whether an admin other than name holds an age key.

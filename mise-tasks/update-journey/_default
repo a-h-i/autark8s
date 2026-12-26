@@ -1,0 +1,9 @@
+#!/usr/bin/env bash
+#MISE description="Update a project of the oldest supported release to this source, and compare it with a new one"
+# shellcheck shell=bash
+# This Source Code Form is subject to the terms of the Mozilla Public
+# License, v. 2.0. If a copy of the MPL was not distributed with this
+# file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+# `mise run update-journey [--seed N]`; its parts are the other tasks in this folder.
+exec scripts/update-journey "$@"

@@ -1,4 +1,7 @@
 ---
+# What this run is called in the messages of the tasks the install and the wipe share, and the kickstart it sends.
+install_run_name: install
+install_kickstart_template: kickstart.cfg.j2
 # The ssh command of this run, for what Ansible's raw can't do: a command that reads its standard input, and a wait.
 install_ssh: >-
   {{ ['ssh', '-o', 'ControlMaster=no', '-o', 'ControlPath=none'] + (ansible_ssh_common_args | split) + ['-o', 'BatchMode=yes', '-o', 'ConnectTimeout=10',

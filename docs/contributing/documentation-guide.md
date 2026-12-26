@@ -22,11 +22,17 @@ Each section answers one kind of question. Put a page where its reader's questio
 | Procedures      | `docs/procedures/`                    | One step that several runbooks share                                                                                                                          | Install a host         |
 | Troubleshooting | `docs/troubleshooting/`               | One symptom, and how to find its cause                                                                                                                        | The API is unreachable |
 | Concepts        | `docs/concepts/`                      | A term the other pages use, from outside autark8s or one of its own basic words, explained briefly, with how to tell which applies to your servers            | Consoles               |
-| CLI             | `docs/cli/`                           | One command: `autark8s`, generated from its help, or one of the tools, labelled by its command                                                                | `autark8s`             |
+| CLI             | `docs/cli/`                           | A command, the tools that come with it, or a tool's settings; `autark8s` is generated from its help                                                           | `autark8s`             |
 | Playbooks       | `docs/reference/playbooks/`           | One host playbook, generated from it and its roles by `scripts/playbook-docs`: what it does and where it can stop                                             | `install`              |
 | Architecture    | `design/`                             | How a part works and why                                                                                                                                      | Secrets                |
 
-Two tests settle most pages:
+**The quickstart is a scenario to try, not documentation.** It takes a newcomer from an empty folder to a running cluster on one server, by the shortest path that works:
+
+- It explains a term in half a sentence, only when a step needs it, and never says anything untrue to be short.
+- A step holds its own commands. It never sends the reader to another page to finish it.
+- Links wait for "Next steps" at the end, a handful of them. Options, alternatives and the reasons for a design live on the pages they belong to.
+
+Three tests settle most pages:
 
 - **A capability or a runbook?** A capability switches on something a cluster can do. A runbook reaches a goal that changes hosts or clusters, such as one more host or a cluster recreated.
 - **A runbook or a procedure?** A procedure is one step that more than one runbook takes. A runbook is the whole path to a goal.
@@ -41,24 +47,27 @@ Two tests settle most pages:
 - `design/research/`: notes on tools and providers, with their sources.
 - `design/assets/`: images and diagrams the pages use.
 - `design/plans/`: plans for what is not built yet.
-
-The releases' notes in `docs/releases/` are not in `nav.yaml` either: each is its GitHub release's description, and the website's releases page lists the published releases and links to those.
+- `docs/releases/**`: each is its GitHub release's description (see [web-docs/README.md](../../web-docs/README.md#where-pages-come-from)).
 
 A page writes `@AUTARK8S_TAG@` where a release's tag goes, never a fixed one. The website puts the tag of the docs it builds in its place, and the latest release's in the docs it builds from `main`. The CLI's reference has it from `cli/gendocs`, which builds the command with the marker as its version.
 
 ## 4. Names
 
 - **A file name** is lowercase words joined by `-`, and says what the page is about: `dns-and-certificates.md`, `add-a-host-to-a-cluster.md`.
-- **A page's label** is its first `#` heading. A page in CLI is labelled by its command, set with `label:` in `nav.yaml`.
+- **A page's label** follows [web-docs/README.md](../../web-docs/README.md#keys). A CLI page sets `label:` in `nav.yaml` only when its heading isn't the name the sidebar should show.
 - **A page that moves** after the website has published it keeps its old URL with `was:` in `nav.yaml`, so links to it still work.
 
-## 5. Order
+## 5. Code blocks
+
+Every fenced code block in `docs/` and `design/` (including folders excluded from the website) must name a language (`AGENTS.md`, "Code blocks"), enforced by `mise run check:docs-fences`.
+
+## 6. Order
 
 - A section lists its pages in the order a reader takes them: the common case first, then the rest.
-- A section ends with a `glob` over its folder, so a new page is on the website even before it is placed in the list.
+- A section or group with a folder has a `glob` over it, after the pages it lists by name, so a new page is on the website even before it is placed in the list.
 - A section with an index page (`README.md`) lists every page in a table, with one line on what each is for. A page added to the section gets its row in the same change.
 
-## 6. A capability page
+## 7. A capability page
 
 A capability is shipped with autark8s, for adopters to switch on with little effort. Its page opens for a reader deciding whether to use it, then shows how:
 
@@ -69,7 +78,7 @@ A capability is shipped with autark8s, for adopters to switch on with little eff
 5. **How it works:** how the parts fit together in a cluster, for the reader who has decided to use it.
 6. **The steps,** numbered: add the components with `autark8s cluster component add`, set the settings, write the credentials, then push and check.
 
-## 7. Alternatives to one step
+## 8. Alternatives to one step
 
 When a step has two or more ways to do it and a reader needs only one, write them as a tab group, the default first. Don't use tabs for steps that follow one another, or for content every reader needs.
 
@@ -92,3 +101,39 @@ Get the archive from the releases.
 - The first tab is the default.
 - A tab holds any Markdown.
 - GitHub shows the markers as nothing and the tabs as labelled sections, in order.
+
+## 9. Diagrams
+
+A diagram goes where a reader would otherwise build the picture in their head: what talks to what, what state a thing is in before and after a step, or which answer leads to which page.
+
+- **A diagram replaces words.** The sentences it shows leave the page in the same change. One that only repeats the text is left out.
+- **At most two on a page.** A page that is generated as diagrams, such as a playbook's reference, is the exception.
+- **It shows one thing,** with the page's own terms as its labels. A picture that needs a legend is two pictures, or a table.
+- **The page works without it.** A command, a value and a stop condition are in the text, never only in the diagram.
+- **Where one helps:**
+  - a concept page: the thing the term names;
+  - a runbook: the state before, during and after, once;
+  - a troubleshooting page: its questions in order;
+  - an architecture page: the parts and what connects them.
+- **Where it doesn't:** the steps of a runbook drawn as boxes. The numbered list is already that.
+- **Format:** Mermaid in a fenced `mermaid` block where it can draw the picture, as the playbook pages do. Otherwise an SVG in `design/assets/`, with alt text that says what it shows, that reads on a light and on a dark background.
+
+## 10. A page is light to read
+
+A reader comes with one question, often in the middle of a task. A page that holds everything we know about its subject hides the answer. [The runbook guide](runbook-writing-guide.md#a-runbook-is-light-to-read) has what it means for steps.
+
+- **A sentence earns its place** by changing what the reader does, decides or understands about the page's one subject. The rest leaves the page.
+- **One point per bullet.** A bullet with a condition, an explanation and an exception is split, or loses two of them.
+- **The common case comes first.** A rare one gets a line, or a page of its own.
+- **A link in the text is for what the reader needs at that point,** never back to the page they came from.
+- **Next steps and related concepts go in a `Further reading` list** at the end of the page, five items at most. A page that has none leaves it out.
+- **A page that outgrows its plan is cut, not explained.** Commands, stop conditions and warnings about lost data stay.
+
+**How deep a page goes depends on what its reader came for:**
+
+- **To do something** (get started, capabilities, runbooks, procedures, troubleshooting): only what the task needs.
+- **To understand a term** (concepts): a brief explanation, and how to tell which case applies to them. How autark8s uses it, and why, is in `design/`.
+- **To look something up** (project, CLI, playbooks): every field, flag and default, in tables. The text around them stays light.
+- **To dig into how and why** (`design/`, `design/research/` included): reasons, alternatives, limits and sources, at the length they need. These pages are for adopters, contributors and maintainers alike, and are still readable.
+
+Whoever hands a page to the maintainer has read it once as its reader would, and has cut it.

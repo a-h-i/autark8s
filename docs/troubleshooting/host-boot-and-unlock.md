@@ -31,7 +31,7 @@ ssh root@<ip> 'grep -h "^Message=" /run/systemd/ask-password/ask.*; ls /dev/mapp
 
 - `Message=` names the volume that is asked for. The root's volume shows with the drive's model; its id is the `rd.luks.uuid=` value on the command line.
 - `/dev/mapper` lists `luks-<id>` once a volume is open.
-- The command line holds `rd.neednet=1 ip=<address>::<gateway>:<netmask>::<interface>:none` and `rd.luks.uuid=<the root's LUKS id>`.
+- The command line holds `rd.neednet=1 ip=<address>::<gateway>:<netmask>:::none BOOTIF=01-<the uplink's MAC, with dashes>` and `rd.luks.uuid=<the root's LUKS id>`.
 - On a mirrored system, it also holds `rd.md.uuid=<the root's array>`, and `cat /proc/mdstat` shows that array, `[UU]`, or `[U_]` with a drive gone.
 
 ## Causes seen
@@ -43,6 +43,97 @@ ssh root@<ip> 'grep -h "^Message=" /run/systemd/ask-password/ask.*; ls /dev/mapp
 - **`autark8s host unlock` says the host asked again, or is still asking:** the passphrase in `ansible/inventory/host_vars/<host>.sops.yaml` doesn't open the volume named in the message. Every real `autark8s host install` replaces the passphrase, so a host installed from another checkout, or whose install's file was never committed, may want the one before it. The error prints how to read it from an earlier commit of the file, run from the project's root: `git log --oneline -- <file>`, then `git show <commit>:./<file> | sops decrypt …`.
 - **SSH refuses the host key:** after an install by hand, or a restored `known_hosts`, the address still has the old key. `ssh-keygen -F <ip>` lists what your `known_hosts` holds for it.
 - **The host doesn't boot at all after a run that wrote the system drive's partition table:** GRUB's first stage sits in the same sector as the table. From a rescue system, with the root unlocked and mounted, `grub2-install --target=i386-pc /dev/disk/by-id/<system drive>` writes it again. To compare before a reboot: `dd if=/dev/disk/by-id/<system drive> bs=440 count=1 status=none | sha256sum` before and after the run. On a mirrored system, do it for every drive of the mirror: the storage role adds a partition per volume group to each.
+- **The initramfs never answers, and the host's hardware changed since its last boot:** no card has the host's address in the initramfs. The command line names a card that isn't there.
+  - **The uplink's card was replaced:** go to [After a replaced card](#after-a-replaced-card).
+  - **A drive or another card was added, taken out or died:** the command line has the card's old name. Go to [A command line with the card's old name](#a-command-line-with-the-cards-old-name).
+
+## A command line with the card's old name
+
+A host that `autark8s host configure` hasn't run on since an earlier release set it up has `ip=<address>::<gateway>:<netmask>::<name>:none` on its command line, and no `BOOTIF=`. These steps need the GRUB menu at a console, or a rescue system. With neither, put the hardware back as it was.
+
+1. **Boot without the name.** One connected card then gets the host's address, so leave only the uplink connected. Take out `<name>` and leave the colons around it: `ip=<address>::<gateway>:<netmask>:::none`.
+   - At a console: press `e` on the entry in the GRUB menu, change the line that starts with `linux`, and press Ctrl+X. It counts for this boot only.
+   - From a rescue system: mount the file system of `/boot`, which isn't encrypted, change the `options` line in each file in `loader/entries/`, and reboot.
+2. **If the uplink's card was replaced too,** go on with step 2 of [After a replaced card](#after-a-replaced-card), not here.
+3. **Unlock it:** `autark8s host unlock <host>`.
+4. **Run `autark8s host configure <host> --apply`.** Every kernel's command line then names the card by its MAC.
+5. **Check it before the next reboot,** as in step 7 below.
+
+## After a replaced card
+
+The kernel's command line, the host's network profile and the host file name the uplink's card by its permanent MAC, and a new card has another one. These steps need the GRUB menu at a console, or a rescue system. With neither, put the old card back.
+
+The boot is held in the initramfs until step 5. Up to there the initramfs keeps answering SSH, whatever fails, and a step can be run again. When a step prints `STOP`, do what it says and don't go on to the next.
+
+1. **Boot without the MAC.** One connected card then gets the host's address, so leave only the uplink connected. Add `rd.bootif=0` to the command line. When it has no `BOOTIF=`, change `ip=` instead, as in step 1 [above](#a-command-line-with-the-cards-old-name).
+   - At a console: press `e` on the entry in the GRUB menu, add it to the end of the line that starts with `linux`, and press Ctrl+X. It counts for this boot only.
+   - From a rescue system: mount the file system of `/boot`, which isn't encrypted, add it to the end of the `options` line in each file in `loader/entries/`, and reboot.
+2. **Hold the boot,** once the initramfs answers:
+
+   ```sh
+   ssh root@<ip> 'd=/run/systemd/system/initrd-cleanup.service.d
+   mkdir -p $d && : >/run/hold &&
+   printf "[Service]\nExecStartPre=/bin/sh -c \"while [ -e /run/hold ]; do sleep 1; done\"\n" >$d/hold.conf &&
+   systemctl daemon-reload && systemctl show -p ExecStartPre initrd-cleanup.service | grep -q /run/hold &&
+   echo HELD || echo "STOP: the boot is not held. Do not unlock the host: run this step again."'
+   ```
+
+3. **Unlock it:** `autark8s host unlock <host>`. The root opens, and the host stays in the initramfs.
+4. **Put the new card's MAC in the network profile.** The card is the one that has `<ip>` now. The new profile is written beside the old one and takes its place only when it is complete, so the step can be run again after a stop at any point:
+
+   ```sh
+   ssh root@<ip> 'stop() { echo "STOP: $1"; exit 1; }
+   systemctl show -p ExecStartPre initrd-cleanup.service | grep -q /run/hold && [ -e /run/hold ] || stop "The boot is not held: run step 2 again."
+   card=$(ip -br -4 addr show to <ip>/32 | sed "s/[ @].*//")
+   [ -e "/sys/class/net/$card/device" ] || stop "<ip> is not on one physical card, but on \"$card\". Leave only the uplink connected, and start at step 1."
+   mac=$(cat "/sys/class/net/$card/address")
+   echo "New card: $card, MAC $mac"
+
+   cd /sysroot/etc/NetworkManager/system-connections 2>/dev/null || stop "The root is not open: run step 3, wait 10 seconds, then run this step again."
+   n=0
+   for f in *.nmconnection; do
+     [ -e "$f" ] || continue
+     text=$(cat "$f") || stop "$f can not be read: see below."
+     echo "$text" | grep -q "^type=ethernet" && echo "$text" | grep -qE "^address(es)?[0-9]*=<ip>/" || continue
+     echo "Profile: $f"; n=$((n + 1)); old=$f; keep=$text
+   done
+   [ $n = 1 ] || stop "$n profiles have <ip>, not one: see below."
+
+   macs() { sed -n "/^\[ethernet\]/,/^\[/{/^mac-address *=/p}" "$1"; }
+   mount -o remount,rw /sysroot || stop "The root can not be written: see below."
+   rm -f .new && (umask 077; printf "%s\n" "$keep" | sed "/^interface-name *=/d; /^mac-address *=/d; /^\[ethernet\]/a mac-address=$mac" >.new) &&
+     [ "$(macs .new)" = "mac-address=$mac" ] && chroot /sysroot chcon --reference="${PWD#/sysroot}" "${PWD#/sysroot}/.new" &&
+     mv .new "$old" || stop "$old was not changed: see below."
+   mount -o remount,ro /sysroot && echo 3 >/proc/sys/vm/drop_caches && [ "$(macs "$old")" = "mac-address=$mac" ] ||
+     stop "The new MAC is not on the disk: run this step again."
+   echo "READY: $old on the disk has the MAC $mac"'
+   ```
+
+   Expected: `READY`. Write down the MAC. When it says `see below`:
+   - **The root can't be written, or a profile can't be read or changed:** the drive, its file system or the profile has a fault, and `ssh root@<ip> dmesg` can say which. Put the old card back, which needs no change on the root, or repair the root from a rescue system ([the way back](#the-way-back)).
+   - **More than one profile:** move the ones that aren't the uplink's to `/sysroot/root/`, after `mount -o remount,rw /sysroot`. Then run the step again.
+   - **No profile:** make one, then run the step again. It gives the profile its MAC:
+
+     ```sh
+     ssh root@<ip> 'cd /sysroot/etc/NetworkManager/system-connections && mount -o remount,rw /sysroot &&
+     (umask 077; printf "%s\n" "[connection]" id=uplink type=ethernet "[ethernet]" \
+       "[ipv4]" method=manual address1=<ip>/<prefix length>,<gateway> "dns=<a DNS server>;" "[ipv6]" method=auto >.made) &&
+     ln .made uplink.nmconnection && rm .made && echo MADE ||
+     echo "STOP: no profile was made. If uplink.nmconnection exists, it is not the one of <ip>: put another name in this command."'
+     ```
+
+5. **Let the boot go on, only after `READY`.** The connection ends, and the system answers about a minute later:
+
+   ```sh
+   ssh root@<ip> 'rm /run/hold'
+   ```
+
+6. **Put the new MAC in the host file,** in `hardware.uplink.mac`, then run `autark8s host configure <host> --apply`. It changes every kernel's command line, takes out `rd.bootif=0`, and changes the firewall.
+7. **Before the next reboot,** check that every line has `ip=<address>::<gateway>:<netmask>:::none` and `BOOTIF=01-<the uplink's MAC, with dashes>`, and none has `rd.bootif`:
+
+   ```sh
+   ssh root@<ip> 'grubby --info=ALL | grep ^args; grep ^GRUB_CMDLINE_LINUX= /etc/default/grub; cat /etc/kernel/cmdline'
+   ```
 
 ## The way back
 
@@ -51,5 +142,5 @@ What you can do depends on what the provider gives besides SSH.
 - **SSH to the initramfs:** a host that reaches stage 1 is reachable as root before its root is open. From there, `cryptsetup open /dev/<root partition> root` with the passphrase typed by a person (`autark8s host passphrase <host>` prints it) opens the root, `mount /dev/mapper/root /sysroot` mounts it, and the files on it can be read and fixed. On a mirrored system, `mdadm --assemble --scan` first; the root's LUKS volume is on the array of about `root_gib` that `cat /proc/mdstat` lists.
 - **A power cycle:** a reset or a power-off and on, from the provider's panel or API. It is the way out of a hang, and needs nothing on the host.
 - **A read-only console**, such as a serial log: it shows where the boot stops, and changes nothing. A serial port shows the kernel's messages only when the host boots with `console=` naming it ([a screen or a serial port](../concepts/consoles.md)).
-- **A rescue system, or a console you can type into:** a host that never reaches stage 1, because its boot loader, its initramfs or its network there is broken, needs one of these. Boot the rescue system, open the root as above, and fix it from there. At Hetzner: `autark8s-robot host rescue <host> --reset --confirm <host>`, which stops what runs on the host.
+- **A rescue system, or a console you can type into:** a host that never reaches stage 1, because its boot loader, its initramfs or its network there is broken, needs one of these. Boot the rescue system, open the root as above, and fix it from there. At Hetzner: `autark8s hetzner host rescue <host> --reset`, check the server number and address, then run `autark8s hetzner host rescue <host> --reset --apply`, which stops what runs on the host.
 - **With none of these,** a host that doesn't reach stage 1 can't be fixed in place. What is left is the provider's own reinstall of its image, which erases the drives, then [install-a-host.md](../procedures/install-a-host.md) from that image. The data on the host is lost.

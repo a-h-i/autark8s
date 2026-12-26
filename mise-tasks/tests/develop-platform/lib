@@ -1,0 +1,139 @@
+#!/usr/bin/env -S scripts/traced bats
+#MISE description="Tests for scripts/lib"
+#MISE sources=[
+#MISE   "scripts/traced",
+#MISE   "scripts/lib/lib.sh",
+#MISE ]
+#MISE outputs=[".cache/test-notes/develop-platform-lib"]
+#MISE output="summary"
+#MISE cache={enabled=true, command_inputs=["scripts/test-capabilities"]}
+# shellcheck shell=bats
+# This Source Code Form is subject to the terms of the Mozilla Public
+# License, v. 2.0. If a copy of the MPL was not distributed with this
+# file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+# Unit tests for scripts/lib/lib.sh.
+
+setup() {
+  repo=$(cd "$BATS_TEST_DIRNAME/../../.." && pwd -P)
+  # A fixture project under a fake home.
+  home=$(cd "$BATS_TEST_TMPDIR" && pwd -P)/home
+  fx=$home/repo
+  mkdir -p "$fx"
+  export HOME=$home
+  unset AUTARK8S_PROJECT
+  touch "$fx/autark8s.yaml"
+  cd "$fx" || return
+  source "$repo/scripts/lib/lib.sh"
+}
+
+@test "project_root finds autark8s.yaml in the working folder" {
+  mkdir "$home/p" && touch "$home/p/autark8s.yaml"
+  cd "$home/p"
+  run project_root
+  [ "$status" -eq 0 ]
+  [ "$output" = "$home/p" ]
+}
+
+@test "project_root walks up to the nearest autark8s.yaml" {
+  mkdir -p "$home/p/a/b" "$home/p/inner/x"
+  touch "$home/p/autark8s.yaml" "$home/p/inner/autark8s.yaml"
+  cd "$home/p/a/b"
+  run project_root
+  [ "$output" = "$home/p" ]
+  cd "$home/p/inner/x"
+  run project_root
+  [ "$output" = "$home/p/inner" ]
+}
+
+@test "project_root ignores <cluster>.autark8s.yaml" {
+  mkdir -p "$home/p/sub"
+  touch "$home/p/autark8s.yaml" "$home/p/sub/ci.autark8s.yaml"
+  cd "$home/p/sub"
+  run project_root
+  [ "$output" = "$home/p" ]
+}
+
+@test "project_root checks \$HOME itself and stops there" {
+  mkdir -p "$home/p"
+  touch "$home/autark8s.yaml"
+  cd "$home/p"
+  run project_root
+  [ "$status" -eq 0 ]
+  [ "$output" = "$home" ]
+  rm "$home/autark8s.yaml"
+  touch "$BATS_TEST_TMPDIR/autark8s.yaml"
+  run project_root
+  [ "$status" -eq 1 ]
+  [[ "$output" == "no autark8s.yaml in $home/p or any folder above it up to \$HOME" ]]
+}
+
+@test "project_root refuses a folder outside \$HOME" {
+  mkdir "$BATS_TEST_TMPDIR/elsewhere"
+  cd "$BATS_TEST_TMPDIR/elsewhere"
+  run project_root
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"is outside \$HOME: run from inside your home folder, or set AUTARK8S_PROJECT" ]]
+}
+
+@test "project_root resolves a symlinked HOME" {
+  mkdir -p "$home/p/a" && touch "$home/p/autark8s.yaml"
+  ln -s "$home" "$BATS_TEST_TMPDIR/link"
+  export HOME=$BATS_TEST_TMPDIR/link
+  cd "$BATS_TEST_TMPDIR/link/p/a"
+  run project_root
+  [ "$status" -eq 0 ]
+  [ "$output" = "$home/p" ]
+}
+
+@test "project_root refuses a missing HOME" {
+  HOME=$BATS_TEST_TMPDIR/nonexistent run bash -c 'source "$1"; project_root' _ "$repo/scripts/lib/lib.sh"
+  [ "$status" -eq 1 ]
+  [ "$output" = "HOME is not set to an existing folder: set it, or set AUTARK8S_PROJECT" ]
+}
+
+@test "AUTARK8S_PROJECT works without a HOME" {
+  touch "$fx/autark8s.yaml"
+  run env -u HOME AUTARK8S_PROJECT="$fx" bash -c 'source "$1"; project_root' _ "$repo/scripts/lib/lib.sh"
+  [ "$status" -eq 0 ]
+  [ "$output" = "$fx" ]
+}
+
+@test "AUTARK8S_PROJECT wins over the walk" {
+  mkdir -p "$BATS_TEST_TMPDIR/proj" "$BATS_TEST_TMPDIR/empty"
+  touch "$BATS_TEST_TMPDIR/proj/autark8s.yaml"
+  cd "$BATS_TEST_TMPDIR/empty"
+  AUTARK8S_PROJECT=$BATS_TEST_TMPDIR/proj run project_root
+  [ "$status" -eq 0 ]
+  [ "$output" = "$(cd "$BATS_TEST_TMPDIR/proj" && pwd -P)" ]
+  AUTARK8S_PROJECT=$BATS_TEST_TMPDIR/empty run project_root
+  [ "$status" -eq 1 ]
+  [[ "$output" == "AUTARK8S_PROJECT ($BATS_TEST_TMPDIR/empty) holds no autark8s.yaml" ]]
+}
+
+# macOS's /bin/bash is 3.2; the scripts need bash 5 or later.
+@test "lib.sh refuses a bash older than 5, saying how to get it" {
+  local old='' b
+  for b in /bin/bash /usr/bin/bash; do
+    [ -x "$b" ] && [ "$("$b" -c 'echo "${BASH_VERSINFO[0]}"')" -lt 5 ] && old=$b
+  done
+  [ -n "$old" ] || skip "no bash older than 5 here"
+  run "$old" -c 'set -euo pipefail; source "$1"; echo sourced' _ "$repo/scripts/lib/lib.sh"
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"need bash 5 or later"*"install bash 5: brew install bash"* ]]
+  [[ "$output" != *sourced* ]]
+}
+
+@test "die prints its message and exits 1" {
+  run die "something broke"
+  [ "$status" -eq 1 ]
+  [ "$output" = "something broke" ]
+}
+
+@test "compose_cluster refuses to run without the platform's folder, naming the variable" {
+  unset AUTARK8S_PLATFORM
+  REPO_ROOT=$fx run compose_cluster "$BATS_TEST_TMPDIR/tree"
+  [ "$status" -eq 1 ]
+  [ "$output" = "AUTARK8S_PLATFORM is not set: set it to the platform's kubernetes folder" ]
+  [ ! -e "$BATS_TEST_TMPDIR/tree" ]
+}

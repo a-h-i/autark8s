@@ -10,8 +10,9 @@ variable "cluster" {
 variable "host" {
   description = "One element of the topology module's `hosts` output: the host this module builds on."
   type = object({
-    name     = string
-    iso_pool = string
+    name        = string
+    iso_pool    = string
+    libvirt_uri = string
   })
 }
 
@@ -32,6 +33,6 @@ variable "factory_iso_url" {
 }
 
 variable "build_dir" {
-  description = "Folder on tmpfs for config ISOs ($XDG_RUNTIME_DIR/autark8s/<cluster>/build)."
+  description = "Folder in memory for config ISOs: build/ in the cluster's runtime folder."
   type        = string
 }

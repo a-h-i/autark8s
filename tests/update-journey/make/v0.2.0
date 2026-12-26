@@ -1,0 +1,65 @@
+#!/usr/bin/env bash
+# This Source Code Form is subject to the terms of the Mozilla Public
+# License, v. 2.0. If a copy of the MPL was not distributed with this
+# file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+# Usage: make/v0.2.0 <folder> <platform-digest>
+#
+# Makes a project of v0.2 or later in <folder>, with that version's autark8s on PATH, which knows its release's digest.
+# shellcheck source=tests/update-journey/inputs.sh disable=SC2034
+. "$(cd "$(dirname "$0")/.." && pwd)/inputs.sh"
+project=$1
+
+components_obs=(
+  infra:envoy-gateway infra:alloy:write-local infra:alloy:traces infra:cloudnative-pg infra:external-secrets
+  infra:openbao infra:image-automation infra:actions-runner-controller
+  app:lgtm app:radar app:zot app:buildkit app:arc-runners
+  # Not app:forgejo: a starter app whose version is the adopter's.
+)
+# It excludes infra:alloy:write-local, so it is on a cluster of its own.
+components_edge=(infra:envoy-gateway infra:alloy:write-remote)
+components_ci=(infra:cert-manager:selfsigned infra:alloy:write-remote)
+
+autark8s init "$project"
+cd "$project"
+# The tools are separate words.
+# shellcheck disable=SC2086
+mise install --quiet $JOURNEY_TOOLS
+eval "$(mise env -s bash)"
+PATH=$JOURNEY_CLI:$PATH
+
+autark8s admin add ada --age "$JOURNEY_AGE_RECIPIENT" --ssh "$JOURNEY_SSH_KEY"
+autark8s host add h1 --address 198.51.100.10 --region fsn1.hetzner --cpus 64 --memory-mib 262144
+describe_host topology/hosts/h1.yaml
+autark8s secret new ansible/inventory/group_vars/hosts.sops.yaml alloy_ingest_password
+fill ansible/inventory/group_vars/hosts.sops.yaml alloy_ingest_password
+zone=$zone email=$acme_email yq -i '.dns.infra.zone = strenv(zone) | .dns.acme_email = strenv(email)' autark8s.yaml
+use_idp
+git remote add origin "git@github.com:$repository.git"
+autark8s repo set "ssh://git@github.com/$repository" --apply
+
+for cluster in "${clusters[@]}"; do
+  autark8s cluster add "$cluster" --host h1 --api-hostname "k8s.$cluster.$zone" "${cluster_versions[@]}" \
+    --state-s3-bucket "$bucket" --state-s3-region "$bucket_region" --state-s3-endpoint "$bucket_endpoint"
+  [[ $cluster == ci ]] || add_workers "$cluster"
+  fill "tofu/clusters/$cluster/backend.sops.yaml" access_key_id secret_access_key
+done
+resolvers=$resolvers yq -i '.dns.resolvers = env(resolvers)' topology/clusters/ci.yaml
+autark8s vswitch add ingress --cluster obs --cluster edge
+address_vswitch topology/vswitches/ingress.yaml
+state_dns
+for cluster in "${dns_clusters[@]}"; do give_writer "$cluster"; done
+sync_files
+
+said=$(mktemp)
+trap 'rm -f "$said"' EXIT
+for cluster in "${clusters[@]}"; do
+  declare -n components=components_$cluster
+  for component in "${components[@]}"; do autark8s cluster component add "$cluster" "$component"; done
+done | tee "$said"
+asked_secrets "$said" autark8s secret new --k8s-secret
+sync_files
+own_script 'autark8s check --only cluster-files' 'autark8s cluster tofu "$1" -- plan'
+lock_providers
+git add -A
+git commit -qm "The project"

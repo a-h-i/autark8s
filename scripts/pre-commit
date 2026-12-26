@@ -24,8 +24,8 @@ root=$(git rev-parse --show-toplevel) || {
   echo "not a git checkout" >&2
   exit 1
 }
-# shellcheck source=../autark8s-tools/lib/lib.sh
-source "$root/autark8s-tools/lib/lib.sh"
+# shellcheck source=lib/lib.sh
+source "$root/scripts/lib/lib.sh"
 
 if [[ ${1:-} == --install ]]; then
   hook=$(cd -- "$root" && git rev-parse --path-format=absolute --git-path hooks/pre-commit) || die "not a git checkout: $root"
@@ -40,9 +40,15 @@ fi
 cd -- "$root" || die "can't enter $root"
 mapfile -d '' -t staged < <(git diff --cached --name-only -z --diff-filter=ACMR)
 ((${#staged[@]} > 0)) || exit 0
-affected=$(mise run --affected --affected-uncommitted --affected-json 'format-*') || die "mise can't list the formatters to run"
-mapfile -t tasks < <(jq -r '.tasks[].name' <<<"$affected")
-((${#tasks[@]} > 0)) || exit 0
+# mise compares commits or the working tree, so what is staged becomes a commit that no branch holds.
+index=$(git write-tree) && commit=$(git -c user.name=pre-commit -c user.email=pre-commit commit-tree -p HEAD -m staged "$index") \
+  || die "can't make a commit of what is staged"
+affected=$(mise run --affected --affected-base HEAD --affected-head "$commit" --affected-json 'format-*') || die "mise can't list the formatters to run"
+# -e: an empty answer is an error too, where a list with no task is not.
+names=$(jq -er '.tasks | if type == "array" and all(.[]; .name | type == "string" and . != "")
+  then map(.name) | join("\n") else error("not a list of named tasks") end' <<<"$affected") || die "can't read mise's list of formatters to run"
+[[ -n $names ]] || exit 0
+mapfile -t tasks <<<"$names"
 
 # `mise run a ::: b` runs both; a bare second name would be the first task's argument.
 run=("${tasks[0]}")
@@ -57,11 +63,11 @@ git checkout-index -a --prefix="$tree/" && git checkout-index -a --prefix="$tmp/
 unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_PREFIX
 # A checkout of its own, so that the formatters' `!@gitignore` holds in the copy.
 git -C "$tree" init -q || die "can't make the copy a checkout"
-# ansible-lint reads the Ansible collections: the copy borrows the checkout's, which `mise run setup` installs.
+# ansible-lint reads the Ansible collections: the copy borrows the checkout's, which `mise run ansible-deps` installs.
 if [[ " ${tasks[*]} " == *" format-ansible "* ]]; then
-  mise -C "$root" run setup </dev/null >"$tmp/setup.log" 2>&1 || {
-    cat -- "$tmp/setup.log" >&2
-    die "pre-commit: mise run setup failed"
+  mise -C "$root" run ansible-deps </dev/null >"$tmp/ansible-deps.log" 2>&1 || {
+    cat -- "$tmp/ansible-deps.log" >&2
+    die "pre-commit: mise run ansible-deps failed"
   }
 fi
 [[ ! -d $root/ansible/collections || ! -d $tree/ansible ]] || ln -s -- "$root/ansible/collections" "$tree/ansible/collections"

@@ -19,7 +19,7 @@ func pullCommand() *cobra.Command {
 	return &cobra.Command{
 		Use:   "pull <name>",
 		Short: "Replace a host file's hardware block with what its server has",
-		Long: "Reads the memory, CPUs, uplink and drives of the server at the host file's `address` over SSH as `root`, with your `ssh` and its settings, and changes nothing on the server. " +
+		Long: "Reads the memory, CPUs, uplink (its MAC, prefix and gateway) and drives of the server at the host file's `address` over SSH as `root`, with your `ssh` and its settings, and changes nothing on the server. " +
 			"It replaces the `hardware` block of `topology/hosts/<name>.yaml`, comments in it included, and keeps every other line, and prints each line it took out (`-`) and put in (`+`). " +
 			"It writes nothing when the block already matches.\n\n" +
 			"It never edits the `storage` block: when a drive it names has gone or changed, edit it yourself. " +

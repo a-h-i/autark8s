@@ -19,6 +19,13 @@ erase() {
   wipefs -a "$1"
 }
 
+# partition <device> <n>: the kernel's name for a drive's partition n, with a p before n when the drive's name ends in a digit.
+partition() {
+  local dev=$1
+  [[ $dev != *[0-9] ]] || dev+=p
+  echo "$dev$2"
+}
+
 # array <name> <metadata> <member...>: a RAID 1 array of those partitions, with nothing of an earlier install inside it.
 array() {
   local name=$1 metadata=$2
@@ -67,8 +74,10 @@ size=${boot_mib}MiB, type=$member
 size=${root_mib}MiB, type=$member
 TABLE
   udevadm settle
-  mapfile -t parts < <(lsblk -nlpo NAME,TYPE "$dev" | awk '$2 == "part" { print $1 }')
-  [[ ${#parts[@]} -eq 3 ]] || fail "$dev has ${#parts[@]} partitions after partitioning, not 3"
+  parts=("$(partition "$dev" 1)" "$(partition "$dev" 2)" "$(partition "$dev" 3)")
+  # lsblk lists partitions by device number, which need not follow the partition number.
+  listed=$(lsblk -nlpo NAME,TYPE "$dev" | awk '$2 == "part" { print $1 }' | sort | xargs)
+  [[ $listed == "${parts[*]}" ]] || fail "$dev has the partitions ${listed:-(none)} after partitioning, not ${parts[*]}"
   firsts+=("${parts[0]}") boots+=("${parts[1]}") roots+=("${parts[2]}")
 done
 

@@ -9,14 +9,14 @@ How the platform is tested, where the tests run, and what they can't prove, for 
   - the VM tests start throwaway QEMU VMs, and need KVM;
   - the DNS drivers' live tests reach a sandbox zone at each provider, with that account's credentials;
   - the ADI bridge's live test makes a kind cluster;
-  - the end-to-end test (`mise run e2e`) runs a project's commands against the dev platform's services; its `host` stage (`tests/e2e/run host`) installs both hosts on two dev platform servers, and its `cluster` stage (`tests/e2e/run cluster`) runs the small cluster through Flux, on a workstation or the test rig ([dev-platform-tests.md](dev-platform-tests.md));
-  - the dev platform's live tests ([dev-platform/tests/](../../dev-platform/tests/)) change the machine's network and trust store and call `sudo`, so they run on a test rig ([AGENTS.md](../../AGENTS.md#safety-rules)) or by a person on their workstation.
-- **A check holds files to a rule; a test runs code and judges what it does.** `autark8s check` runs one file per check. The checks of a project's files are in [cli/internal/check/home/check.d/](../../cli/internal/check/home/check.d/), and every project runs them too. The checks of this repo's own files are in [scripts/check.d/](../../scripts/check.d/). Each check's header says what it holds and why.
+  - the end-to-end test (`mise run e2e`) runs a project's commands against the dev platform's services on a workstation or the test rig; its `host` stage (`tests/e2e/run host`) installs both hosts on two dev platform servers, `cluster` runs the small cluster through Flux, `volumes` adds a data disk and TopoLVM, and `worker` removes a worker that has one; [dev-platform-tests.md](dev-platform-tests.md) has every stage, such as moving, restoring and rebuilding a control plane;
+  - the dev platform's live tests ([dev-platform/tests/](../../dev-platform/tests/)) change the machine's network and trust store and call `sudo`, so they run on [the test rig](live-proofs.md#3-the-machines), or on a workstation of your own.
+- **A check holds files to a rule; a test runs code and judges what it does.** The checks of a project's files are in [cli/internal/check/home/check.d/](../../cli/internal/check/home/check.d/): `autark8s check` runs them, and every project runs them too. The checks of this repo's own files are file tasks in [mise-tasks/check/](../../mise-tasks/check/). `mise run check` runs both, with the linters: every task tagged `check`. Each check's header says what it holds and why.
 - **Each behaviour is tested once, at the lowest layer that shows it:**
   - logic, in unit tests: Go for the CLI, the dev platform and ADI, pytest for the host collection's filter plugins;
-  - scripts and Ansible tasks, in bats with the real binaries `mise.toml` pins (and the checkout's `autark8s` CLI) on `PATH` and stubs for external tools ([tests/scripts/](../../tests/scripts/));
+  - scripts and Ansible tasks, in bats with the real binaries `mise.toml` pins (and the checkout's `autark8s` CLI) on `PATH` and stubs for external tools ([mise-tasks/tests/](../../mise-tasks/tests/), with shared helpers and fixtures in [tests/scripts/](../../tests/scripts/));
   - OpenTofu modules, in `tofu test` with the providers mocked;
-  - the `install` and `host` playbooks, for real, against throwaway QEMU VMs ([tests/host-vm/](../../tests/host-vm/));
+  - the `install`, `host` and `wipe` playbooks, for real, against throwaway QEMU VMs ([tests/host-vm/](../../tests/host-vm/));
   - the DNS drivers and the ADI bridge, in live tests against a sandbox zone or a kind cluster;
   - the dev platform's daemons, in live tests on the workstation.
 - **Code that can destroy data decides in a pure function.** The storage planner and the install guard take raw command output and give back a plan or a refusal. Every plan in their tests is checked against an invariant worked out from the raw output alone: what must not be touched. The invariant catches a plan that no single test expected.
@@ -26,10 +26,20 @@ How the platform is tested, where the tests run, and what they can't prove, for 
 ## 2. Where they run
 
 - **While working:** the part that covers the change. [AGENTS.md](../../AGENTS.md#how-to-work) has the commands.
-- **Before each push:** the git pre-push hook runs the affected checks and tests on the tip of each pushed branch, and names each skipped task ([CONTRIBUTING.md](../../CONTRIBUTING.md#setting-up)).
+- **Before each push:** the git pre-push hook runs the checks and tests on the tip of each pushed branch, in a temporary worktree of that commit, and leaves the tests of package publishing to CI ([workstation-setup.md](workstation-setup.md)). What a change does not affect is replayed. The first push after others merged also runs what their changes affect, once on each machine.
+- **Every test run of a user shares one systemd slice:** the hook, `mise run check`, `test` and `pre-push`, and `scripts/run-tests`. It gives way to other work and has a soft limit on memory, and what a run leaves running is stopped when it ends, where systemd can ([workstation-setup.md](workstation-setup.md#the-tests-slice)). One task by itself, such as `mise run check:format`, runs outside it.
 - **In CI, on every pull request and on `main`:** the same set, plus the heavier workflows: the VM tests, the package checks, the live driver tests, the repo's image scan (`images.yaml`), the Go module scan (`scan-go.yaml`) and CodeQL. A heavy workflow runs only when a path it watches changes; its `on.push.paths` lists them. A pull request reports one required result, `ci / gate`, which also passes for a workflow that was skipped.
+- **The package checks (`pkg-check.yaml`)** are selected by `packaging/checks` rather than `on.push.paths`. They run on a pull request for the packages it changes, unless it goes into a release branch, and on `main` only before a publish ([packaging/README.md](../../packaging/README.md#release-a-package)).
+- **The tests of package publishing** (`publish-deb`, `publish-rpm`, `verify-rpm-repo`) run scripts in a container, so no pass is stored. On a pull request, unless it goes into a release branch, and on a push to `main` they run only when something they test has changed, in jobs of their own (`publish-deb-test.yaml`, `publish-rpm-test.yaml`), and not in `check`. A pull request that changes `ci.yaml` or `scripts/changed-workflows` starts these tests and every other job that `ci.yaml` picks by its paths; a change to `ci.yaml` starts every package check too. Into a release branch, neither these tests nor a package check starts. Every night, at a release and with `mise run test` they run like every script test.
+- **A passed check or lint is replayed** like a script test: the checks of `mise-tasks/check/` that list their sources, `lint:go`, `lint:shell`, `lint:workflows` and `lint:schemas` (`mise-tasks/lint/`) and `check-fixture`. Each runs again when a file it reads, `mise.lock` or a tool's version changes. `check-platform`, `check:format`, `check:dashboard-assets`, `check:mise-env`, `check:task-sources` and `check:tool-pins` run every time. `lint:embedded-check-tools`, `lint:skip-capabilities` and `lint:skip-reasons` store no pass in the task cache, so they run on every fresh checkout; in the same checkout, mise skips them while their `sources` are unchanged. Each night on `main` they all run with no stored result; a release does not run them.
+- **Only what a change affects:** `mise run --affected --tag check` asks each check by itself, where `--affected check` would always run them all.
+- **Some checks of this repo's own files:** `mise run check:<name>` runs one, `mise run 'check:{format,web-docs}'` several, and `MISE_TASK_SKIP=check:<name> mise run check` all but one.
+- **A passed script test is replayed,** where it is a [file task](test-writing-guide.md#test-files-as-tasks) and nothing it reads has changed: on a workstation, in the hook, and in CI, where `actions/cache` keeps the results and a pull request reads what its base branch stored. `tests:develop-platform:traced` is not cached, because its tests run `strace` themselves. Each night on `main`, and in the release workflow before anything is published, every script test runs with no stored result (`gh workflow run check.yaml --ref <branch>` by hand).
+- **The adopter's update,** from the oldest supported release to the change, as a step of `check` in CI, and by hand. A pass is replayed until a file it reads changes or a release is published. Each night on `main`, and in the release workflow, it runs with no stored result: [update-journey.md](update-journey.md).
+- **A passed unit test is replayed** the same way: one task for each area (`mise-tasks/unit/`), Go's modules and the host plugins, with its line coverage. An area below its minimum in [scripts/coverage-minimums](../../scripts/coverage-minimums) fails, and the job summary of `check` has a table of every area. The `macos` job runs none.
+- **A pull request has one comment about coverage,** edited on each push: every area against the branch it is merged into, the packages that changed, and each area's packages folded. It is red for an area below its minimum or without figures, and yellow for a drop of more than 0.5 points, or the third figure of the area's line in [scripts/coverage-minimums](../../scripts/coverage-minimums). The `coverage-comment` job of `ci` writes it ([scripts/coverage-report](../../scripts/coverage-report)) from the LCOV files that `check` stores, and that branch's are those of its own `check` run, or of the nearest earlier commit that has them ([scripts/coverage-base](../../scripts/coverage-base)). A rerun of an older push posts nothing ([scripts/coverage-post](../../scripts/coverage-post)). A fork's pull request has it in that job's summary alone.
 - **On a schedule:** the host upgrade from the last release, nightly; the scans of images (`images.yaml` and `scan-cluster-images`, which is schedule-only) and Go modules (`scan-go.yaml`), daily; and CodeQL, weekly. No pull request waits for them.
-- **On macOS:** the `macos` job is the only proof on BSD tools. It is advisory, since GitHub may have no runner to give.
+- **On macOS:** the `macos` job is the only proof on BSD tools. It runs on every pull request, replaying what has not changed, and is advisory, since GitHub may have no runner to give.
 - **On a release tag:** the gate in [release-flow.md](release-flow.md#3-the-gate).
 
 ## 3. What the tests can't show
@@ -38,16 +48,17 @@ Nothing in CI reaches a real host or cluster: a change to what one runs is trust
 
 - **What a mocked provider or a stubbed tool does.** A mock or a stub shows the shape of a change, not what the real provider, kernel or tool does with it: a libvirt attribute's canonical form, a firewall rule against real packets. The real thing runs only in the live and VM tests above.
 - **The manifests on a cluster.** The checks build and validate every overlay a fixture cluster lists, and run none of them in CI. By hand, `tests/e2e/run cluster` applies the small cluster's platform manifests through Flux on Talos VMs, and the ADI bridge's live test applies its own in kind.
+- **A wipe of real drives.** The VM test reads a wiped disk from outside. What a real SSD keeps in spare cells, a hard disk's hours, and a server that doesn't power off are shown nowhere.
 - **A real server's install.** The install VM test is the only real run of the install's jump, install and reboot. A server's firmware, its rescue system and its network are proven only on a real server.
   - The BIOS variants have virtio drives: CI's SeaBIOS can't boot from NVMe, so an NVMe drive on BIOS is installed nowhere.
   - A test mirror has two drives, and an unencrypted root is installed nowhere.
   - Stubs and scenarios cover the install's refusals and a run on several hosts.
 - **A real host's setup.** The host VM test runs the network and storage roles on one host file, with QEMU's drives and network card. It doesn't show a second kernel or a boot after a package update. Only a real host shows:
-  - a resize;
-  - how `partx` treats a held partition;
+  - a change to a drive in use on SATA. `tests/host-vm/run in-use` shows one on NVMe, in CI;
   - whether `sgdisk` keeps GRUB's boot code ([host-boot-and-unlock.md](../troubleshooting/host-boot-and-unlock.md));
   - the LVM devices file after a reinstall;
   - the boot order with an unencrypted volume group.
+- **An interrupted `pvmove`.** Only a stub has run the step that finishes one. In a VM, LVM finishes a move whose data is all copied as soon as the role activates the volume groups, so the step needs a move still copying when the role reads the drives.
 - **A mirrored host beyond BIOS with HDDs and an install on NVMe.** [replace-a-mirrored-drive.md](../procedures/replace-a-mirrored-drive.md) marks its own untested steps. Beyond those, no test or run covers:
   - a degraded boot, or a drive replacement, on NVMe;
   - a UEFI host on real firmware after its install;
@@ -56,6 +67,7 @@ Nothing in CI reaches a real host or cluster: a change to what one runs is trust
   - a system array of three or more drives;
   - a drive the provider swapped for a new id.
 - **The planner's mirrored states against real tool output.** Its unit tests build the tools' output in the test, and one capture comes from a real host, just installed. No real output backs a system drive present and blank, a failing drive that still answers ([host-storage.md](../troubleshooting/host-storage.md)), or a recovering array.
+- **What the trace of a cached test can't see:** what a container reads through its daemon, a file it only finds present and never opens, and what the environment, the network or the time change. On macOS the list of files is used and not checked. The nightly run covers these.
 - **Ansible collections' contents.** They are pinned by version only: `ansible-galaxy` checks no checksum.
 
 ## 4. Traps across files

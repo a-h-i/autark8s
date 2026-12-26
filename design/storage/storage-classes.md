@@ -17,7 +17,7 @@ A reminder: Kubernetes doesn't let a StorageClass's parameters, reclaim policy o
 ## 2. A class per type
 
 - **One class for each type of storage the cluster has,** named after what it promises: the drive type, the RAID level and encryption. `nvme-encrypted` is a single encrypted NVMe drive; `hdd-raid1-encrypted` is an encrypted mirror of HDDs.
-- **Labelled by the same three:** drive type, RAID level and encryption ([labels](../labelling-convention.md#our-keys)).
+- **Labelled by the same three** ([labels](../labelling-convention.md#our-keys)).
 - **A claim for it gets exactly that.** A workload that needs fast disk, or a mirror under its data, names the class that says so.
   - The cost: its pod can run only on nodes that have that type. On a cluster with one NVMe node, an `nvme-encrypted` claim pins the workload to it.
 - **A name on types that differ only in RAID** gets more than one class. Take a single NVMe drive on one node and an NVMe mirror on another, both under the name `data`:
@@ -69,7 +69,7 @@ What the example clusters have. Yours follow from your topology.
 | Cluster         | Its workers' data disks                  | Classes                                       | Default          |
 | --------------- | ---------------------------------------- | --------------------------------------------- | ---------------- |
 | `ci`            | An SSD on one host, an NVMe on the other | `nvme-encrypted`, `ssd-encrypted`, `any-disk` | `nvme-encrypted` |
-| `observability` | An SSD on one host, NVMe on three        | `nvme-encrypted`, `ssd-encrypted`, `any-disk` | `nvme-encrypted` |
+| `observability` | An SSD on one host, NVMe on two          | `nvme-encrypted`, `ssd-encrypted`, `any-disk` | `nvme-encrypted` |
 | `production`    | NVMe on two hosts                        | `nvme-encrypted`, `any-disk`                  | `any-disk`       |
 
 - **`ci` and `observability` show the mixed case.** Each has a data disk name for an SSD and another for an NVMe, since a name means one type. `ci`'s runners claim `any-disk`, so each volume comes from the best data disk of the node it runs on.

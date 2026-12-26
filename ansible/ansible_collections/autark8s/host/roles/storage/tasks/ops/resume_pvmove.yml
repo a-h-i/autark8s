@@ -1,4 +1,16 @@
 ---
+- name: "Find the physical volume whose move was interrupted: {{ storage_action.vg }}"
+  ansible.builtin.include_tasks: resolve.yml
+  vars:
+    storage_ref: "{{ storage_action.at }}"
+
+- name: Read whether the move is still unfinished, since LVM may finish it by itself
+  ansible.builtin.command: lvs --all --noheadings --options lv_name,lv_attr {{ storage_action.vg }}
+  register: storage_moves
+  changed_when: false
+
+# Without a physical volume, pvmove would carry on with every volume group's interrupted moves.
 - name: Finish the interrupted pvmove in {{ storage_action.vg }}
-  ansible.builtin.command: pvmove
+  ansible.builtin.command: pvmove {{ storage_device }}
+  when: storage_moves.stdout is search('(?m)^\s*\S+\s+p')
   changed_when: true

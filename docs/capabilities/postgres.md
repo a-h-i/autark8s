@@ -25,7 +25,7 @@ Run production-grade Postgres clusters beside your apps: replicated, highly avai
 **You need:**
 
 - an S3-compatible object store, with a bucket for each database's backups (step 3);
-- room on the cluster's volumes for each instance, and, for failover to protect against a lost server, worker nodes on as many hosts as there are instances (step 2).
+- a data disk on the worker nodes, with room for each instance: `data_disks` in [the topology](../project/topology.md), and, for failover to protect against a lost server, worker nodes on as many hosts as there are instances (step 2).
 
 ## Caution: one instance per server
 
@@ -37,7 +37,7 @@ autark8s labels every node with its host's name, in `topology.kubernetes.io/zone
 
 - **One operator per cluster,** in `cnpg-system`, with the Barman Cloud plugin beside it. It watches every namespace.
 - **One Postgres cluster per app,** declared in the app's folder as a `Cluster`: how many instances, how they replicate, their size and storage class. Each instance has its own volume, on its own host when the cluster says so (step 2), so a server or a disk lost takes one instance, not the data. The operator writes the app's credentials to the Secret `<name>-app`, with the keys `username`, `password` and `uri` among them.
-- **Network policy:** every pod is in default deny ([network-policies.md](../../design/networking/network-policies.md)). What every database needs from the operator and the API server comes with the operator. The app writes only who may reach its database, and the database's egress to its object store.
+- **Network policy:** every pod is in default deny ([network-policies.md](../../design/networking/network-policies.md)). What every database needs from the operator and the API server comes with the operator. The app writes who may reach its database, that its instances reach each other, and the database's egress to its object store.
 - **Metrics and alerts:** a PodMonitor watches every database, and the alerts cover a database with no primary, an instance not ready, a replica not streaming, connections near `max_connections`, failing WAL archiving, a backup that is too old or never taken, replication lag and transaction ID wraparound. They reach you when the cluster sends to [Observability](observability.md).
 
 ## 1. Add the operator to the cluster
@@ -46,11 +46,11 @@ autark8s labels every node with its host's name, in `topology.kubernetes.io/zone
 autark8s cluster component add <cluster> infra:cloudnative-pg
 ```
 
-It lists the operator in the cluster's `controllers` and its monitoring in `configs`. cert-manager, which the plugin needs, and the volumes are on every cluster that `autark8s cluster add` made.
+It lists the operator in the cluster's `controllers` and its monitoring in `configs`. cert-manager, which the plugin needs, is on every cluster that `autark8s cluster add` made. The volumes need nodes with `data_disks`.
 
 ## 2. Declare an app's database
 
-In the app's folder, `kubernetes/<cluster>/apps/<app>/`, beside the app. The Forgejo app autark8s ships declares a complete one, in [`kubernetes/apps/forgejo/db-postgres/`](../../kubernetes/apps/forgejo/db-postgres/), and the reference project sets its bucket in [`production/apps/forgejo/`](../../examples/reference/kubernetes/production/apps/forgejo/).
+In the app's folder, `kubernetes/<cluster>/apps/<app>/`, beside the app. For the Forgejo app autark8s ships, `autark8s cluster component add <cluster> app:forgejo` writes a complete one into `kubernetes/<cluster>/apps/forgejo/db-postgres/`, yours to size and upgrade: the reference project's is [`production/apps/forgejo/db-postgres/`](../../examples/reference/kubernetes/production/apps/forgejo/db-postgres/).
 
 ```yaml
 apiVersion: postgresql.cnpg.io/v1
@@ -104,9 +104,43 @@ spec:
       ports:
         - protocol: TCP
           port: 5432
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: db-postgres-between-instances
+  namespace: my-app
+spec:
+  podSelector:
+    matchLabels:
+      cnpg.io/cluster: db-postgres
+  policyTypes:
+    - Ingress
+    - Egress
+  ingress:
+    - from:
+        - podSelector:
+            matchLabels:
+              cnpg.io/cluster: db-postgres
+      ports:
+        - protocol: TCP
+          port: 5432
+        - protocol: TCP
+          port: 8000
+  egress:
+    - to:
+        - podSelector:
+            matchLabels:
+              cnpg.io/cluster: db-postgres
+      ports:
+        - protocol: TCP
+          port: 5432
+        - protocol: TCP
+          port: 8000
 ```
 
 - **`instances`:** 3 is a primary and two replicas: either replica can take over. Running fewer than three is not recommended for production.
+- **`db-postgres-between-instances`** lets a replica copy from the primary, on 5432, and the instances check each other, on 8000. Without it, a second instance never starts. No other database gets in.
 - **`affinity`:** `required` keeps two instances off one host; `preferred` lets them share one when no other host has room, trading the protection for scheduling ([CloudNativePG's scheduling guide](https://cloudnative-pg.io/documentation/current/scheduling/)).
 - **Synchronous replication,** for no lost writes on a failover, is `spec.postgresql.synchronous` ([CloudNativePG's replication guide](https://cloudnative-pg.io/documentation/current/replication/)).
 - **`storageClass`:** `any-disk` takes the node's best data disk. [Storage classes](../../design/storage/storage-classes.md) lists the others.
@@ -186,7 +220,7 @@ autark8s secret new --k8s-secret my-app/db-postgres-backup kubernetes/<cluster>/
 Fill in the three values with the `sops edit` command it prints, and list the new files in the app's `kustomization.yaml`.
 
 - **The store's host** is in two places, `endpointURL` and the egress policy: change both together.
-- **A store whose certificate your own CA signed:** name the CA in `trust.roots`, and set the store's `endpointCA` to the Secret `autark8s-trust-roots`, key `bundle.pem` ([Trusted roots](trusted-roots.md#your-own-apps)). An already-running database needs a rolling restart so the plugin mounts the Secret ([How it works](trusted-roots.md#how-it-works)).
+- **A store whose certificate your own CA signed:** name the CA in `trust.roots`, and give the store the label `autark8s.org/trust-roots: "true"`, which sets its `endpointCA` to the trusted roots' bundle ([Trusted roots](trusted-roots.md#your-own-apps)). The label only patches an `ObjectStore` in the cluster's `apps` or `controllers` layer; a store in a separate Flux Kustomization must set `endpointCA` itself. An already-running database needs a rolling restart so the plugin mounts the Secret ([How it works](trusted-roots.md#how-it-works)).
 - **`retentionPolicy`** is how far back a restore can reach.
 - **Restoring** creates a new `Cluster` from the backups: [CloudNativePG's recovery guide](https://cloudnative-pg.io/documentation/current/recovery/).
 

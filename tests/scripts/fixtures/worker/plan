@@ -1,0 +1,12 @@
+dns: no external-dns or DNS-01 solver for main: it has no kubernetes/small/controllers/dns-main.sops.yaml with its writer's credentials
+dns: the driver of main can't make zones: the cluster's records go into e2e.example.internal, under small.e2e.example.internal, and its writer can write all of e2e.example.internal
+  # module.host["small-host-3"].libvirt_network.out will be destroyed
+  # module.host["small-host-3"].libvirt_volume.talos_iso will be destroyed
+  # module.cluster.module.talos_cluster.talos_machine.this["small-worker-2"] will be destroyed
+  # module.cluster.module.talos_cluster.terraform_data.vms will be updated in-place
+  # module.host["small-host-3"].module.vm["small-worker-2"].libvirt_domain.this will be destroyed
+  # module.host["small-host-3"].module.vm["small-worker-2"].libvirt_volume.config_iso will be destroyed
+  # module.host["small-host-3"].module.vm["small-worker-2"].libvirt_volume.data["bulk"] will be destroyed
+  # module.host["small-host-3"].module.vm["small-worker-2"].libvirt_volume.system[0] will be destroyed
+  # module.host["small-host-3"].module.vm["small-worker-2"].terraform_data.config_iso will be destroyed
+Plan: 0 to add, 1 to change, 8 to destroy.

@@ -17,6 +17,9 @@ What Anaconda, kickstart, kexec, UEFI boot entries and QEMU's firmware do, as fa
   - Anaconda writes that rename into the installed system, as `/etc/systemd/network/10-anaconda-ifname-<name>.link`, before the `%post` scripts run. An initramfs built in `%post` then names the card `<name>` too, and an `ip=` argument written for the card's predictable name configures nothing. Removing the file in `%post`, ahead of `dracut -f`, gives the card its predictable name. L.
   - udev still reports the predictable names of a renamed card: `udevadm info --query=property /sys/class/net/<name>` has `ID_NET_NAME_PATH` and its siblings. L.
 - **The installer's environment has few tools:** no `pgrep`, `free`, `sgdisk`, `timeout` or `base64`, and no `test` binary (the shell's builtin is there, so `find -exec test` fails). `cat`, `touch`, `ls`, `chroot`, `sfdisk`, `wipefs`, `kexec`, `curl`, `cpio` and `systemctl` are there. L.
+- **It has no `blkdiscard`, `fallocate` or `cmp`,** and it has `cryptsetup`, `mdadm`, `vgchange`, `lsblk`, `readlink`, `udevadm` and `dd`. Opening a drive with `O_EXCL` fails as busy while an array holds it. L (AlmaLinux 10.3, kernel 6.12.0-264).
+- **udev starts the arrays it finds.** L.
+- **`systemctl poweroff` over SSH powers the machine off from the installer,** a `%pre` script still running, in about 5 seconds. L.
 - **The installer's Python can't run Ansible's modules:** it has Python 3.12, but a module fails to unpack ("Module result deserialization failed"), as the `cp437` codec that `zipfile` needs is missing. `raw` commands work. L (ansible-core 2.22).
 
 ## When an install fails
@@ -85,3 +88,11 @@ What Anaconda, kickstart, kexec, UEFI boot entries and QEMU's firmware do, as fa
 
 - **A task delegated to `localhost` is not pipelined by `[ssh_connection] pipelining`.** The `local` connection reads `pipelining` from `[connection]`, `ANSIBLE_PIPELINING` or the variable `ansible_pipelining`. Without it, Ansible writes the module, arguments included, to a file under `~/.ansible/tmp` and deletes it after the task; `-vvvv` shows the `PUT ... AnsiballZ_command.py`. With `ansible_pipelining: true` in the task's `vars`, the module goes down a pipe. L (ansible-core 2.22).
 - **`ANSIBLE_HOST_KEY_CHECKING=False` outranks options in `ansible_ssh_common_args`:** the ssh plugin puts `-o StrictHostKeyChecking=no` ahead of them, and ssh takes the first value. The variables `ansible_host_key_checking` and `ansible_ssh_host_key_checking` outrank the environment. L: a stub `ssh` that records its arguments.
+
+## Installing a host on a dev platform server (2026-12-12 and 2026-12-13)
+
+`v0.1.0-rc.2` and `rc.4` on one dev platform server (8 CPUs, 16 GiB, two 60 GiB NVMe drives, the Debian 13 cloud image). **L.**
+
+- **The install runs from the installed Debian by kexec,** with no rescue system. The interface name and the address stay the same from Debian through the installer to AlmaLinux. The cloud-init seed does nothing after the install: AlmaLinux has no cloud-init. The Debian 13 cloud image names its uplink `enp0s2`.
+- **OpenSSH ignores `HOME`:** a trial that sets `HOME` aside still offers the user's keys and writes the user's `known_hosts`. A trial's `ssh` needs `-F /dev/null`, its own key and its own `UserKnownHostsFile`.
+- **The host came back** after a reboot from inside, a reset and a stop and start, each time with the same pools, volume groups and firewall.

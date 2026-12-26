@@ -9,6 +9,8 @@ package runtimedir
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"io"
@@ -20,6 +22,7 @@ import (
 	"strings"
 	"syscall"
 
+	"github.com/a-h-i/autark8s/cli/internal/atomicfile"
 	"github.com/a-h-i/autark8s/cli/internal/tool"
 )
 
@@ -36,23 +39,52 @@ var (
 	notices io.Writer = os.Stderr
 )
 
-// Cluster creates <runtime folder>/autark8s/<cluster>, which only its owner can read, and returns it.
+// Cluster creates the folder of the project's cluster under autark8s/ in the runtime folder, and returns it.
 func Cluster(ctx context.Context, env tool.Env, cluster string) (string, error) {
-	base, err := base(ctx, env)
+	dir, err := base(ctx, env)
 	if err != nil {
 		return "", err
 	}
-	ours := filepath.Join(base, "autark8s")
-	dir := filepath.Join(ours, cluster)
+	return ProjectFolder(filepath.Join(dir, "autark8s"), env.Root(), cluster)
+}
+
+// ProjectFolder creates <ours>/<project-name>/<path-hash>/<cluster> for the project at root, each level its owner's alone,
+// writes the project's path to <path-hash>/project.txt, and returns the folder.
+func ProjectFolder(ours, root, cluster string) (string, error) {
+	path, err := filepath.EvalSymlinks(root)
+	if err != nil {
+		return "", err
+	}
+	name := filepath.Join(ours, projectName(path))
+	hash := filepath.Join(name, pathHash(path))
+	dir := filepath.Join(hash, cluster)
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return "", err
 	}
-	for _, d := range []string{ours, dir} {
+	for _, d := range []string{ours, name, hash, dir} {
 		if err := os.Chmod(d, 0o700); err != nil {
 			return "", err
 		}
 	}
-	return dir, nil
+	return dir, atomicfile.Write(filepath.Join(hash, "project.txt"), []byte(path+"\n"), 0o600)
+}
+
+// projectName is the last part of path with every byte but an ASCII letter, a digit, `.`, `_` and `-` as `_`, at most 64 bytes.
+func projectName(path string) string {
+	const safe = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789._-"
+	name := []byte(filepath.Base(path))
+	for i, c := range name {
+		if strings.IndexByte(safe, c) < 0 {
+			name[i] = '_'
+		}
+	}
+	return string(name[:min(len(name), 64)])
+}
+
+// pathHash is the first 16 hexadecimal digits of the SHA-256 of path.
+func pathHash(path string) string {
+	sum := sha256.Sum256([]byte(path))
+	return hex.EncodeToString(sum[:8])
 }
 
 // Private creates a folder in the cluster's runtime folder for one run; remove deletes it and what it holds.
@@ -81,8 +113,11 @@ func Where(ctx context.Context, env tool.Env) (dir string, toMake bool, err erro
 	return dir, false, err
 }
 
-// base is the runtime folder, made on macOS when there is none.
-func base(ctx context.Context, env tool.Env) (string, error) {
+// base gives Cluster the runtime folder; a test replaces it.
+var base = findBase
+
+// findBase is the runtime folder, made on macOS when there is none.
+func findBase(ctx context.Context, env tool.Env) (string, error) {
 	dir, err := find(ctx, env)
 	if errors.Is(err, errNoRAMDisk) {
 		return makeRAMDisk(ctx, env)

@@ -19,9 +19,11 @@ import (
 	"time"
 
 	"google.golang.org/grpc"
+	"google.golang.org/grpc/connectivity"
 
 	adiv1 "github.com/a-h-i/autark8s/adi/proto/autark8s/adi/v1"
 	"github.com/a-h-i/autark8s/adi/sdk"
+	"github.com/a-h-i/autark8s/adi/sdk/client"
 )
 
 // echo is a driver whose zones hold one record that tells its label, the settings and the credentials.
@@ -215,9 +217,22 @@ func TestADriverThatRestartsIsReachedAgain(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	// main's provider calls through this connection, so the test can see when it notices the driver go.
+	conn, err := client.Dial(socketOf(sockets, "main"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = conn.Close() })
+	providers["main"].driver = adiv1.NewDriverClient(conn)
 	said(t, providers["main"])
 	stop()
 	_ = os.Remove(socketOf(sockets, "main"))
+	// A call sent before the client sees the connection close fails; only a later one waits for the driver.
+	noticed, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	defer cancel()
+	if !conn.WaitForStateChange(noticed, connectivity.Ready) {
+		t.Fatal("the client never noticed the driver go")
+	}
 	serveLater(t, 500*time.Millisecond, sdk.NewServer(echo("echo", "restarted")), sockets, "main")
 	if got := said(t, providers["main"]); !strings.HasPrefix(got, "restarted ") {
 		t.Errorf("after the restart the driver said %s", got)

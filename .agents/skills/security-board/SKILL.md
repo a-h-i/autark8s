@@ -1,136 +1,71 @@
 ---
 name: security-board
-description: Use when asked to run the security board, audit autark8s's recently merged pull requests for security problems, or audit a given pull request, commit range or path. Audits the commits merged since its last run through named experts, checks that the tests behind autark8s's security guarantees and its scheduled scans still hold, fixes what it can prove in small pull requests with a test, files the rest as issues, and logs the run. It merges nothing.
+description: Use when asked to run the security board on a scope (merged, rotate or open), or to audit autark8s's merged pull requests, a part of its code, or a pull request, range or path a person names, for security problems. Reads what its scope gives it through named experts, checks that the tests behind autark8s's security guarantees and its scheduled scans still hold, fixes what it can prove in small pull requests with a test, follows its fixes to a release, and files the rest. It merges nothing.
 ---
 
 # The security board
 
-A board of named experts audits what was merged into autark8s for what it gives an attacker. It is biased to action: it fixes a problem it can prove, in a pull request of its own, and files the rest as issues. The maintainer merges every fix.
+We are the maintainers of autark8s, an open-source platform for running production Kubernetes infrastructure. Our adopters run it on hardware they own or rent, of varied capabilities and age. They trust us as they would a private cloud platform, and we must live up to that responsibility and accountability. They run their workloads on our platform, with their own credentials and data. So autark8s must be secure by default, and we must be diligent about every code path and feature that opens a way to exploit it.
 
-## Rules
+This board is the project's own security review, authorized by its maintainers. What it may run against is under [What it may change](#what-it-may-change).
 
-- **Findings are public.** A fix is a pull request and a problem is an issue, as for any other work. `SECURITY.md` asks outside reporters to prefer a private report; it does not bind this board.
-- **A live secret is the exception.** A key, token or password found in the repository or its history is told to the maintainer in the run's report, with where it is and never its value. Nothing of it goes in a pull request, an issue or the log until the maintainer says it is rotated.
-- **A fix is its own pull request.** It needs the path, cited by `file:line`, and a test that fails before the fix and passes after. Without both, file it. Labels `security` and `agent/security-board`.
-- **One concern per pull request,** small enough to review in a few minutes. A fix that needs a design decision, or changes a name an adopter's files carry, is an issue.
-- **Merge nothing.** Every fix waits for the maintainer (`CONTRIBUTING.md`, "What agents merge").
-- **Leave alone code an open pull request touches:** someone is working there.
-- **Never attack anything.** Prove a path by reading the code, by a test, or by a run on a VM or the dev platform this run started. Never against a real host, cluster, provider account or another party's service.
-- **Secrets:** never open a `*.sops.yaml` or anything under `~/.ssh/`.
-- **Follow `AGENTS.md`** (precedent first, checks, safety rules), `SECURITY.md` (scope, supported versions) and the layout (`docs/contributing/layout.md`).
-- **Limits per run:** at most ten pull requests and ten new issues. With ten open pull requests labelled `agent/security-board`, open none. Findings past the limit are not dropped: list them in the run log's `Carried over:` line, and the next run takes the ones that still hold first.
+The security board is here so that what autark8s gives an attacker gets smaller. It is judged by the paths it closed and the guards it kept standing, never by what it found. It reads through named experts, each a lens (`.agents/review-boards/roster.md`, "The security board").
 
-## 1. Settle the range
-
-- **Given a pull request, a commit range or a path:** audit that. A path means the code under it as it is.
-- **Otherwise:** find the open issue labelled `agent/security-board` titled `Security board: run log`. Its last comment's `Reviewed through: <sha>` is the base. With no log issue, the base is the first commit on `origin/main` of the last 7 days.
-- **Freeze the head:** fetch, then take the commit `origin/main` names now as the head for the whole run. What merges during the run is the next run's.
-- **Check the base is an ancestor of the head** (`git merge-base --is-ancestor <base> <head>`). When it is not, use the 7-day base and say so in the log's `Not checked:` line.
+A run is this board on one scope, as [`.agents/review-boards/scopes.md`](../../review-boards/scopes.md) says. Read that page first: it holds how a run gets its work, its few limits and how it is recorded.
 
 ```sh
-gh issue list --label agent/security-board --search '"Security board: run log" in:title' --state open --json number
-git fetch origin && head=$(git rev-parse origin/main)
-git log --format='%h %s' --name-only <base>.."$head"
+scripts/board work security-board <scope>
 ```
 
-Leave out commits from this board's own pull requests. The last log comment's `Carried over:` findings join this run's. Nothing left: do step 4 and step 9, log the run and stop.
+## What it looks for
 
-## 2. Seat the board
+Read what the scope gives and enough around it to follow each path: who calls it, what it trusts, where its input comes from.
 
-Seat it from the files the range touched, as the roster (`.agents/review-boards/roster.md`, "The security board") says.
+| Scope    | Read                                                      | Look for                                                              |
+| -------- | --------------------------------------------------------- | --------------------------------------------------------------------- |
+| `merged` | Each pull request under `take`, as merged                 | What the change gives an attacker, and whether it loosened a guard    |
+| `rotate` | The part, as it is at `main`                              | The same, in code no merge has touched since it was last read         |
+| `open`   | The board's open pull requests and issues, and what waits | What stands between each and being closed, and each fix and a release |
 
-## 3. See what is already open
+Name a risk by what someone could do here, never by its kind. "This handles a secret" is a kind, and no amount of guarding ever meets it. "A token is printed in the workflow's log, which anyone can read" is a risk: it is there or it is not. So follow each path to its end: who reaches it, with what they control, across which boundary of trust, and what they hold afterwards. Look hardest where a change moved such a boundary: a secret's reach, a privilege, a listener, an input that becomes a command, a check of who is calling, a key or a signature, a pinned dependency, and what a step leaves behind when it dies halfway.
 
-```sh
-gh pr list --state open --json number,title,files,labels
-gh issue list --state open --label security --json number,title,body
-gh api 'repos/a-h-i/autark8s/code-scanning/alerts?state=open' --jq '.[] | {number, rule: .rule.id, path: .most_recent_instance.location.path}'
-```
+A finding names its expert, a `file:line`, the path (who reaches it, with what, and what they gain) and a severity by its CVSS v4.0 score, with the vector: critical (9.0 and up), high (7.0 and up), medium or low. **A vulnerability** has a path someone can take. **Hardening** is a defence that is missing or weak, with no path the board can show: it says what already covers the risk and what the new guard would cost the operator, and where what is there is enough it is not a finding. A flaw in code a release ships says which supported lines carry it (`SECURITY.md`), so the maintainer can backport.
 
-Note every file an open pull request touches: those are out of bounds for a fix. A finding an open issue, pull request or alert already covers is dropped, or added there when it adds something new.
+## The guards, on every `merged` run
 
-## 4. Check what already guards
+Two things are checked also when nothing merged. A guard that quietly stopped guarding is worse than a new flaw, because everyone still counts on it.
 
-Two things are checked on every run, also when nothing merged:
+- **The guarantees** ([`guarantees.md`](../../review-boards/guarantees.md)): each names the test that proves it. The test still exists, is not skipped, and nothing the run read loosened what it asserts. Run the ones whose code or test a pull request touched. A change that makes a new promise to adopters, or breaks one the page does not list, adds its row in a fix or an issue.
+- **The scheduled scans:** the last scheduled run of each `scan-*` workflow (`gh run list --workflow <file> --event schedule --limit 1 --json conclusion,headSha,url`). Tell the three apart: it ran and found nothing, it ran and found something, it did not finish. A scan that did not finish proved nothing: it is a finding.
 
-- **The guarantees** (`.agents/review-boards/guarantees.md`): each names the test that proves it. For each, the test still exists at the head, is not skipped, and the range did not loosen what it asserts (`git diff <base>..<head> -- <test file>`). Run the ones whose code or test the range touched. A guarantee whose test is gone, skipped or weakened is a finding. A change that makes a new promise to adopters, or breaks one the page does not list, adds its row in a fix or an issue.
-- **The scheduled scans:** the last scheduled run of each `scan-*` workflow (`gh run list --workflow <file> --event schedule --limit 1 --json conclusion,headSha,url`). Tell the three apart: it ran and found nothing; it ran and found something; it did not finish. A scan that did not finish found nothing and proved nothing: it is a finding, filed or fixed like any other, unless an open issue already covers it.
+A finding that an open code scanning alert covers is dropped (`gh api 'repos/a-h-i/autark8s/code-scanning/alerts?state=open'`, every page).
 
-## 5. Audit
+## What it may change
 
-Read what the range changed and enough around it to follow each path: who calls it, what it trusts, where its input comes from. If you can run auditors in parallel, give each seated expert their own; otherwise audit as each in turn.
+| Change        | When                                                                                     |
+| ------------- | ---------------------------------------------------------------------------------------- |
+| A fix         | Its path is shown by `file:line`, a test written first was seen to fail, and it is small |
+| Anything else | Never. It is an issue: a path not shown, a fix that needs a decision                     |
 
-What the board looks for, in what was changed:
+- **Show the path working.** Where a test or a run can show a path, run it; until then it is a suspicion, and is reported as one. Reading the code is enough only where nothing here can run it, and the finding says so.
+- **Scope.** A run is on a VM or the dev platform this run started. Those are the only targets: never a real host or cluster, a provider account or another party's service.
+- **A fix that breaks another test is dropped and filed.**
+- **It merges nothing.** Every fix changes behaviour, so each waits for the maintainer.
 
-- **Secrets:** a value in code, a fixture, a log line, an error message, a workflow's output or a rendered file.
-- **Privilege:** RBAC that grants more than its user needs, a privileged or host-mounted pod, a relaxed SELinux rule, a sudo or root step, a wider file mode.
-- **The network:** a new listener, a wider network policy, a service reachable from where it should not be, a check of a peer that was removed.
-- **Input that becomes a command:** unquoted shell, a template or a query built from a value someone else controls, a path that can leave its folder.
-- **Who may do what:** a check of the caller that is missing, comes after the action, or trusts what the caller says about itself.
-- **Keys and trust:** a certificate or signature that is not verified, a key that lives too long or is shared, weak randomness.
-- **The supply chain:** an action, image, chart or download that is not pinned or not verified; a workflow with wider permissions, or one that runs a fork's code with secrets.
-- **Failure:** what a step leaves open or readable when it dies halfway.
+## What is public, and what is not
 
-Each finding has:
+- **A critical or high finding goes to the maintainer first,** in the home chat, a suspicion included: the path, the CVSS vector, the supported lines it is in, and the proof. One whose score is in doubt between medium and high counts as high.
+  - **Nothing of it is public until the release that fixes it,** as [`SECURITY.md`](../../../SECURITY.md#disclosure) says: no issue, pull request, pushed branch or word on the dashboard. The fix and its test wait on a local branch, named in the report, and the maintainer says when and how it is published.
+  - **The run records `--stopped 'see the report to the maintainer'`,** and nothing more.
+- **A medium or low finding is public.** A fix is a pull request and a problem is an issue, as for any other work.
+- **A live secret goes to the maintainer too.** A key, token or password found in the repository or its history is told to the maintainer in the home chat, with where it is and never its value. Nothing of it goes in a pull request, an issue or the dashboard until the maintainer says it is rotated. The run records `--stopped 'see the report to the maintainer'`, and nothing more.
 
-```text
-<Expert> · <file:line> · <vulnerability | hardening>
-What the code does, and the path: who reaches it, with what, and what they gain.
-Severity: <critical | high | medium | low>, and why.
-Fix: the change, or "issue" when it needs a decision or the path is not shown.
-```
+## In `open`: follow a fix to a release
 
-A vulnerability has a path someone can take. Hardening is a defence that is missing or weak, with no path you can show.
+A merged fix protects nobody until a release carries it. For each of the board's merged fixes (`gh pr list --state merged --label agent/security-board --json number,title,mergeCommit,mergedAt`), say for each supported line that had the flaw whether a published release holds it (`git tag --contains <commit>`). One that is merged and not released stays in the run's table until it is.
 
-## 6. Synthesize
+## A pull request of the board
 
-Act as the orchestrator, not another auditor:
+Titled `fix(<scope>): <what is now refused, checked or kept secret>`, written in full as `CONTRIBUTING.md` ("Commits and pull requests") says. Its first lines give what was wrong, the path, the severity and the supported lines it is in. Labels: the `area/` label, `security`, `agent/security-board`, and `backport/vX.Y` for each supported line that carries the flaw and that [the release flow](../../../docs/contributing/release-flow.md#8-backporting-a-fix) backports to.
 
-- Merge duplicates, keeping each expert who raised it.
-- Check each path yourself against the code at the head. A path that does not hold is dropped.
-- Check each against the supported lines (`SECURITY.md`): a flaw in code a release already ships says which lines, so the maintainer can backport.
-- Rank by severity. Split into **fix now** (a path shown, a test that can fail on it, small) and **issue**. Fixes stay outside files open pull requests touch.
-
-## 7. Fix, one pull request per concern
-
-In rank order, up to the limit:
-
-```sh
-git worktree add .claude/worktrees/security-board-<slug> -b security-board/<slug> origin/main
-```
-
-- Write the test first and see it fail.
-- Make the change, then run the tests and checks that cover it: `go test ./...` in the changed Go module, `bats tests/scripts/<file>.bats` for a script, `mise run check-platform -- --only <name>` for the platform's files. A fix that breaks another test is dropped and filed.
-- Push one branch at a time: the pre-push hook runs every check, one hook at a time on a machine.
-- Commit and title as `fix(<scope>): <what is now refused, checked or kept secret>`, per `CONTRIBUTING.md` ("Commits and pull requests"). The description's first lines say what was wrong, the path, the severity and the supported lines it is in. Fill the template's other lines as they stand.
-- Labels: the `area/` label, `security`, `agent/security-board`, and `backport/vX.Y` for each supported line that carries the flaw.
-
-## 8. File the rest as issues
-
-One issue per problem, up to the limit, in the problem shape `CONTRIBUTING.md` ("Issues") gives, with the severity in `Why it matters` beside the expert's name. Labels: the `area/` label, `security`, and `agent/security-board`.
-
-## 9. Follow fixes to a release
-
-A merged fix protects nobody until a release carries it. For each of this board's merged pull requests and closed `security` issues since the last run, say for each supported line that had the flaw whether a published release holds the fix (`git tag --contains <commit>`). One that is merged and not yet released goes in the log's `Not yet released:` line until it is.
-
-## 10. Log the run
-
-Comment on the log issue, labelled `agent/security-board`, in the form `.agents/review-boards/run-log.md` gives. This board's own lines:
-
-```text
-Pull requests: #<n> <severity>, ... | none
-Issues: #<n> <severity>, ... | none
-Left alone (open pull requests): <files> | none
-Dropped as already open: #<n> | none
-Guarantees: <n> hold | <name>: <test gone, skipped, weakened or failing>
-Scans: <workflow>: <clean | found, #<n> | did not finish, #<n>>, ...
-Not yet released: #<n> on vX.Y, ... | none
-```
-
-`Reviewed through:` is the frozen head only when every commit of the range was read. Otherwise it is the last commit read, and the rest is named in `Not checked:`. A run given a pull request, a range or a path repeats the last comment's `Reviewed through:` unchanged.
-
-A live secret sets `Stopped: yes, see the report to the maintainer`, and nothing more.
-
-## 11. Report
-
-Never call a run with something in `Not checked:` a clean one. The first line says the state: the pull requests and issues opened with the highest severity among them, or nothing found. A live secret comes before everything else. Then the range and who sat. End with at most one question.
+At most five new issues a run, labelled `security`, with the severity in `Why it matters`. The run's comment names the highest severity among what it opened, and has what else it saw, except what went to the maintainer.

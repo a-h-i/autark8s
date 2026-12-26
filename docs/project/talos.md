@@ -4,7 +4,7 @@ A project's `talos/` folder: the settings the [Talos](../concepts/talos-linux.md
 
 - `oidc.yaml`: the OpenID Connect provider every cluster's API server trusts, for signing in with your identity provider.
 - `<cluster>/patches/`: the cluster's own patches, on top of what the module renders.
-- `<cluster>/bootstrap.sops.yaml`, `<cluster>/secrets.sops.yaml` and `<cluster>/kubernetes-ca.crt`: the cluster's secrets, made by `autark8s cluster add` (below).
+- `<cluster>/bootstrap.sops.yaml`, `<cluster>/secrets.sops.yaml` and `<cluster>/kubernetes-ca.crt`: the cluster's secrets and public Kubernetes CA, made by `autark8s cluster add` (below).
 
 ## `oidc.yaml`: sign-in to the API servers
 
@@ -19,7 +19,7 @@ With `issuer_url` empty, as shipped, the API servers trust no OIDC tokens. Fill 
 | `prefix`          | Put before every user name and group, so RBAC names them as `oidc:<name>`. Default `oidc:`.             |
 | `required_claims` | Claims a token must carry, each with an exact value: text, or `true` or `false`. Default none.          |
 
-The `oidc-schema` check in `autark8s check` holds the file to `cli/internal/check/home/share/schemas/oidc.schema.json`: no unknown key, so a typo fails; claim names of letters, digits and underscores; no single quote or backslash in a value.
+The `oidc-schema` check in `autark8s check` holds the file to the built-in schema: no unknown key, so a typo fails; claim names start with a letter or underscore and use only letters, digits and underscores; `prefix` allows only letters, digits, `_`, `.`, `:`, `/` and `-`; `required_claims` values are non-empty with no `'`, `\`, or control characters; `issuer_url` has no whitespace, `?`, `#` or `@`.
 
 [design/sign-in-and-roles.md](../../design/sign-in-and-roles.md) says how sign-in is designed, and has examples of the file for two kinds of provider.
 
@@ -49,7 +49,7 @@ labels:
 
 Labels and taints that a whole node pool shares belong in `topology/clusters/<cluster>.yaml` instead, as the pool's `labels` and `taints`.
 
-`mise run check` renders every cluster's configs with its patches and runs `talosctl validate` on each, so a patch Talos rejects fails the check.
+`autark8s check` does not render configs or run `talosctl validate` on a project's cluster patches (`talos-validate` runs only in the autark8s platform repository itself).
 
 ## `<cluster>/`: the cluster's secrets
 
@@ -69,7 +69,7 @@ A patch of yours with a `TrustedRootsConfig` of the same name replaces the modul
 
 ### A cluster that already runs
 
-Naming, changing or removing a root changes the config of every node, so the next `autark8s cluster sync <cluster>` shows a change on each, and applies it to every node at once. Adding a root with `talosctl patch mc --mode no-reboot` needed no reboot, and containerd used the new root at once; an apply through `cluster sync`, and taking a root away, were not tried.
+Naming, changing or removing a root changes the config of every node, so the next `autark8s cluster sync <cluster>` shows a change on each, and applies it to every node at once. Talos takes a new root without a reboot, and containerd uses it at once; neither adding a root through `cluster sync` nor taking one away was tried.
 
 The API server reads its roots only when its pod starts. When the issuer in `oidc.yaml` is behind the root you changed, replace that pod on each control plane, one at a time; otherwise skip it. The pod is named after the node, which is the VM's name in `topology/clusters/<cluster>.yaml` (`kubectl get nodes` lists them):
 
@@ -84,6 +84,6 @@ These steps were run on a Talos node in Docker with one control plane, not yet o
 
 ## Reaching a cluster
 
-- **Talos:** `autark8s cluster talosconfig <cluster>` mints a client certificate from the cluster's OS CA, valid 12 hours unless `--hours` says otherwise, and prints the path of a talosconfig on tmpfs.
+- **Talos:** `autark8s cluster talosconfig <cluster>` mints a client certificate from the cluster's OS CA, valid 12 hours unless `--hours` says otherwise, and prints the path of a talosconfig in memory (`XDG_RUNTIME_DIR` on tmpfs, or a RAM disk on macOS).
 - **Kubernetes, as an admin:** `eval "$(autark8s cluster kubeconfig <cluster>)"` fetches an admin kubeconfig with a fresh talosconfig. Its certificate lasts 12 hours. It needs your age key.
 - **Kubernetes, signed in through your provider:** `eval "$(autark8s cluster kubeconfig <cluster> --oidc)"` writes a kubeconfig that signs in with [kubelogin](https://github.com/int128/kubelogin) through the provider in `oidc.yaml`. It holds no secret, only the API's address, the cluster's public CA certificate and the issuer and client ID, so it needs no age key.

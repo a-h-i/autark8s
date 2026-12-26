@@ -7,6 +7,13 @@ The interface between autark8s and a DNS provider. A driver is an executable, `a
 - **The drivers,** `drivers/<driver>/`, are a Go module each, so a driver outside this repo takes the SDK without any cloud's SDK.
 - **The bridge,** `bridge/`, runs the drivers in a cluster, for external-dns and cert-manager.
 
+## How it is shaped
+
+- **A driver is a thin layer over a provider's API.** The CLI decides what is autark8s's, and sends credentials on stdin.
+- **A required core, and optional capabilities,** as CSI has for snapshots and volume expansion. A driver needs only `version`, `capabilities`, `records-list` and `records-apply`; the CLI reads `capabilities` first and never calls an operation the driver did not declare. A delegation is NS records in the parent zone, written with `records-apply` through the parent's driver.
+- **One schema, two transports.** The exec form, whose JSON is the schema's proto3 mapping, is required of every driver, so any language can write one. A driver in a cluster also serves gRPC on a Unix socket, which is the only way the bridge reaches it.
+- **Each driver is released on its own tag,** as an image for the cluster and as an archive for each platform.
+
 ## Call a driver
 
 ```sh
@@ -149,6 +156,10 @@ Both answer on port 8080. With `--debug` they log what each driver call took.
 
 A driver sidecar that restarts makes the pod not ready, so the bridge's Service publishes not-ready addresses: cert-manager still reaches the other providers. Readiness then no longer gates the Service: a new pod's address is published before the bridge listens, and cert-manager retries until it does.
 
+- **Choice: not an operator.** It has no custom resources and no control loop: external-dns and cert-manager stay the controllers, and each call to the bridge becomes one or two driver runs.
+- **Choice: cert-manager reaches it through its own `rfc2136` solver, not a webhook solver.** A webhook solver needs an aggregated API, and while one is down every client that lists the API groups is affected: namespace deletion waits, and possibly Helm.
+- **Choice: a sidecar for each provider, not each driver,** so two accounts at one cloud never share a process.
+
 **Each provider's driver runs beside the bridge,** in both of its pods, as a native sidecar: an init container with `restartPolicy: Always`, which the cluster adds for each provider.
 
 ```yaml
@@ -172,8 +183,9 @@ initContainers:
       - { name: adi-socket-main, mountPath: /run/adi/main } # a volume of its own: no other driver mounts it
 ```
 
+- **Beside external-dns, the driver also mounts an empty folder** at `/var/run/secrets/kubernetes.io/serviceaccount`, with a volume of the pod for it. That pod has a ServiceAccount token, which Kubernetes mounts in every container that mounts nothing there, and a driver needs none. The bridge's own Deployment has no token.
 - **The bridge dials `<provider>/adi.sock`** in `/run/adi`, or the folder `--sockets` names. Each provider has a folder of its own, an `emptyDir` that only its driver's container and the bridge's mount. Drivers share the pod's user, so a socket folder two drivers could write would let one stand in for the other and receive its credentials: never mount one folder in two drivers. A driver in a cluster serves gRPC; exec is for the CLI.
-- **When it starts, it waits up to 20 seconds** for its drivers to answer, all at once, and doesn't start with one that is another driver than `bridge.yaml` names, or that speaks another protocol. One that doesn't answer is logged, and only its provider's calls fail until it does; the others are served. A provider's first call checks its driver the same way, so one that comes up later as another driver is refused too. A driver that restarts later is waited for within each call's time limit.
+- **When it starts, it waits up to 20 seconds** for its drivers to answer, all at once, and doesn't start with one that is another driver than `bridge.yaml` names, or that speaks another protocol. One that doesn't answer is logged, and only its provider's calls fail until it does; the others are served. A provider's first call checks its driver the same way, so one that comes up later as another driver is refused too. A driver that restarts later is waited for within each call's time limit by a call started after the bridge has seen it go; a call already sent when it dies fails with unavailable, and external-dns and cert-manager try it again as they do any failure.
 - **`autark8s-dns-<driver> probe --socket <path>`** exits 0 when the driver serving the socket answers, and 1 otherwise, within 3 seconds: the sidecar's liveness probe, since a driver's image has no shell.
 - **The pod runs every container as user 65532,** which the driver's socket (mode 0600) and the bridge share. The driver a socket answers as is checked against `bridge.yaml`, but a driver names itself: the separate socket folders, not that check, keep one driver from standing in for another.
 - **The credentials stay with the bridge,** which sends them with each call. A credential that names a file, such as `federated_token_file`, is read by the driver, so that file is mounted in the driver's container.
@@ -222,7 +234,7 @@ providers:
 ## Change it
 
 - **After a change to the schema,** run `mise run adi-proto` and commit what it generates. The `adi-proto` check fails on generated code that is out of date.
-- **Tests:** `mise run test-go` and `mise run lint-go` cover every module. The Azure tests run on the Azure SDK's fake servers, the Google ones on a fake of its API, the RFC 2136 ones on a fake server in the test's own process, and the Route 53 ones on a fake of AWS's HTTP APIs; only the live tests reach a provider, or BIND.
+- **Tests:** the `unit:adi`, `unit:adi-bridge` and `unit:dns-<driver>` tasks and `mise run lint:go` cover every module. The Azure tests run on the Azure SDK's fake servers, the Google ones on a fake of its API, the RFC 2136 ones on a fake server in the test's own process, and the Route 53 ones on a fake of AWS's HTTP APIs; only the live tests reach a provider, or BIND.
 - **Azure's live test** runs the conformance test on a zone `adi-live-<time>-<random>.invalid` that it makes at Azure and deletes, after deleting any such zone older than an hour that a killed run left, logs what each operation takes, and fails where Azure answers an error other than its fake does. It can't show how long a new role assignment takes to work, only how long until Azure lists it. It runs only with `ADI_AZURE_LIVE=1`:
 
   ```sh
@@ -254,7 +266,7 @@ providers:
 
 - **The bridge's live test,** `adi/bridge/live/run`, makes a kind cluster from the platform's manifests, with Cilium in default deny, and has external-dns and cert-manager write two zones of a BIND server through the bridge and the RFC 2136 driver, with certificates from Pebble, a test ACME server. It covers a refused record, a refused zone, a DNS server that stops answering, a driver that can't reach it and a zone added to `bridge.yaml`, and prints what the driver's calls took. `--keep` leaves the cluster. The [adi-live-bridge](../.github/workflows/adi-live-bridge.yaml) workflow runs it.
 
-- **A new driver** is a folder in `drivers/` with its own `go.mod`, which takes the SDK by a `replace` line. Add it to the `lint-go` and `test-go` tasks in `mise.toml`, give it an image, `images/adi-driver-<driver>`, like the others, and a live test whose workflow is `adi-live-<driver>`: its release's gate.
+- **A new driver** is a folder in `drivers/` with its own `go.mod`, which takes the SDK by a `replace` line. Add it to [mise-tasks/lint/go](../mise-tasks/lint/go) give it a `unit:dns-<driver>` task in [mise-tasks/unit](../mise-tasks/unit/) with a line in [scripts/coverage-minimums](../scripts/coverage-minimums), give it an image, `images/adi-driver-<driver>`, like the others, and a live test whose workflow is `adi-live-<driver>`: its release's gate.
 
 ## Release it
 

@@ -32,10 +32,10 @@
 # works without one, but may hit GitHub's rate limit; --open-prs and --scheduled
 # need one that can push and open PRs, and --scheduled one that can write issues.
 set -euo pipefail
-# shellcheck source=../autark8s-tools/lib/lib.sh
-source "$(dirname -- "${BASH_SOURCE[0]}")/../autark8s-tools/lib/lib.sh"
+# shellcheck source=lib/lib.sh
+source "$(dirname -- "${BASH_SOURCE[0]}")/lib/lib.sh"
 
-RENOVATE_VERSION=45.43.1
+RENOVATE_VERSION=45.48.3
 
 usage="usage: scripts/outdated [--pins | --open-prs [<name>...] | --scheduled]"
 open_prs=0

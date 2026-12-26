@@ -1,0 +1,38 @@
+#!/usr/bin/env bash
+# This Source Code Form is subject to the terms of the Mozilla Public
+# License, v. 2.0. If a copy of the MPL was not distributed with this
+# file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+# Check that a suite of an apt repository is one a machine accepts: apt takes the signature and the index, and gets
+# every package of TREE's pool as the index names it. packaging/publish-deb runs it after packaging/sign-deb-repo, in the
+# release's base image, where apt is as the distribution ships it. Usage: packaging/verify-deb-repo TREE SUITE KEY
+#
+# KEY is the public key a machine trusts. apt works in throwaway folders, with no other source, never in TREE.
+# Exits 1 with a line starting `verify-deb-repo:` that names TREE, the suite and what was refused.
+set -euo pipefail
+[[ $# -eq 3 ]] || {
+  echo "usage: packaging/verify-deb-repo TREE SUITE KEY" >&2
+  exit 2
+}
+tree=$(realpath "$1")
+suite=$2
+
+work=$(mktemp -d)
+trap 'rm -rf "$work"' EXIT
+refused() { # WHAT
+  echo "verify-deb-repo: $tree: $suite: $1: $(tr '\n' ' ' <"$work/out")" >&2
+  exit 1
+}
+# apt reads a key as armored by its .asc.
+cp "$3" "$work/key.asc"
+echo "deb [signed-by=$work/key.asc] file:$tree $suite main" >"$work/sources.list"
+mkdir -p "$work/state/lists/partial" "$work/cache/archives/partial" "$work/got"
+options=(-o Dir::Etc::SourceList="$work/sources.list" -o Dir::Etc::SourceParts=/dev/null
+  -o Dir::State="$work/state" -o Dir::Cache="$work/cache" -o APT::Sandbox::User=root)
+
+apt-get "${options[@]}" -o APT::Update::Error-Mode=any update >"$work/out" 2>&1 || refused "apt refuses the index"
+while IFS= read -r deb; do
+  package=$(dpkg-deb --field "$deb" Package)=$(dpkg-deb --field "$deb" Version)
+  (cd "$work/got" && apt-get "${options[@]}" download "$package") >"$work/out" 2>&1 || refused "apt refuses $(basename "$deb")"
+done < <(find "$tree" -path '*/pool/*' -name '*.deb' | sort)
+echo "$tree: $suite: apt accepts the key, the index and the new packages"

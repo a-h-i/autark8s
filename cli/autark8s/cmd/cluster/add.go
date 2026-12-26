@@ -19,7 +19,6 @@ import (
 	"github.com/a-h-i/autark8s/cli/internal/homepath"
 	"github.com/a-h-i/autark8s/cli/internal/project"
 	"github.com/a-h-i/autark8s/cli/internal/release"
-	"github.com/a-h-i/autark8s/cli/internal/tool"
 )
 
 // stateFlags are the flags of the S3 state backend, with their prompts.
@@ -44,8 +43,8 @@ func addCommand(build buildinfo.Build, verify func(root string) release.Verifier
 			"It makes the cluster's age key and Flux deploy key into `talos/<name>/bootstrap.sops.yaml`, sets `clusters.<name>.age_key` in `autark8s.yaml` and rewrites `.sops.yaml`, so the cluster can decrypt its own secrets under `kubernetes/<name>/`.\n\n" +
 			"Every secret is made in memory and encrypted to the admins; none is printed. A cluster that has any part already is refused, and a run that fails leaves nothing behind.\n\n" +
 			"The OpenTofu state is kept where the `--state-s3-*` flags say, all three together, or else where `state.default` in `autark8s.yaml` says. The first cluster's state becomes the default when the project has none.\n\n" +
-			"The credentials a person fills in are written with empty values: the state bucket's in `backend.sops.yaml`. The command prints how to fill them in.\n\n" +
-			"Without `--modules` and `--tag` it takes this CLI's release. Given the modules on `ghcr.io` by `?tag=`, it verifies their signature with `cosign` and writes the sources by `?digest=`.\n\n" +
+			"The state bucket's credentials are left empty in `backend.sops.yaml`, and the command prints how to fill them in.\n\n" +
+			"Without `--modules` and `--tag` it takes this CLI's release. Given the modules on `ghcr.io` by `?tag=`, it verifies their signature with `cosign` and writes the sources by `?digest=`. It pins autark8s's own Kubernetes artifact by its verified digest too; one on a mirror or of a fork needs `--digest`.\n\n" +
 			"The root makes no DNS: `autark8s cluster sync` makes the cluster's zone and API record from `dns` in `autark8s.yaml`, and without it the root only outputs the records.\n\n" +
 			"In a terminal, what is missing is asked for. Elsewhere the command fails and names everything that is missing.",
 		Example: "  autark8s cluster add production --host xeon-w2145 --host ryzen-8700 --api-hostname k8s.production.infra.example.com\n" +
@@ -53,14 +52,11 @@ func addCommand(build buildinfo.Build, verify func(root string) release.Verifier
 			"    --state-s3-bucket example-tofu-state --state-s3-endpoint https://s3.region-1.example.com --state-s3-region region-1",
 		Args: cobra.MaximumNArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			root, err := flags.ProjectRoot(cmd)
+			env, err := flags.ProjectEnv(cmd)
 			if err != nil {
 				return err
 			}
-			env, err := tool.For(root)
-			if err != nil {
-				return err
-			}
+			root := env.Root()
 			if len(args) > 0 {
 				c.Topology.Name = args[0]
 			}
@@ -125,7 +121,7 @@ func addCommand(build buildinfo.Build, verify func(root string) release.Verifier
 	f.StringVar(&c.Tofu.Modules, "modules", defaultModules, "where the autark8s modules are: an oci:// address of the module package, with ?tag=<release> for one release, or a folder; by default this CLI's release, on ghcr.io")
 	f.StringVar(&c.Kubernetes.Artifact, "artifact", "", "the oci:// address of the platform's Kubernetes artifact; by default this CLI's release, on ghcr.io")
 	f.StringVar(&c.Kubernetes.Tag, "tag", "", "the platform release's tag; by default this CLI's")
-	f.StringVar(&c.Kubernetes.Digest, "digest", "", "the platform release's digest (sha256:...), to pin it")
+	f.StringVar(&c.Kubernetes.Digest, "digest", "", "the platform release's digest (sha256:...); needed with --artifact, by default the verified digest of autark8s's own release")
 	f.BoolVar(&c.Kubernetes.Insecure, "insecure", false, "the platform's registry has no TLS")
 	return cmd
 }
@@ -157,7 +153,7 @@ func printAdded(cmd *cobra.Command, root string, c project.NewCluster, added pro
 		fmt.Fprintf(out, "    sops edit %s\n", report.Path(root, path))
 	}
 	fmt.Fprintf(out, "  add this public key to the project's Git repository as a read-only deploy key named flux-%s:\n    %s\n", name, added.DeployKey)
-	fmt.Fprintf(out, "  set up each of its hosts again, which makes the cluster's bridge: autark8s host configure %s --apply\n", strings.Join(c.Topology.Hosts, " "))
+	fmt.Fprintf(out, "  once its hosts are installed, configure them, which makes the cluster's bridge: autark8s host configure %s\n", strings.Join(c.Topology.Hosts, " "))
 	return nil
 }
 

@@ -1,0 +1,24 @@
+#!/usr/bin/env -S scripts/traced bash
+#MISE description="The update journey itself: start it with `mise run update-journey`"
+#MISE sources=[
+#MISE   "scripts/traced",
+#MISE   "cli/**",
+#MISE   "adi/**",
+#MISE   "go.work",
+#MISE   "tests/update-journey/**",
+#MISE   "docs/releases/*.md",
+#MISE   "!@gitignore",
+#MISE   ".cache/update-journey/releases",
+#MISE   ".cache/update-journey/clis/**",
+#MISE ]
+#MISE outputs=[]
+#MISE cache={enabled=true, command_inputs=["scripts/test-capabilities"]}
+# shellcheck shell=bash
+# This Source Code Form is subject to the terms of the Mozilla Public
+# License, v. 2.0. If a copy of the MPL was not distributed with this
+# file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+# A pass is replayed until a source changes, a release among them. It depends on no task: a dependency that always runs
+# would leave it without a key.
+set -euo pipefail
+go run -C cli ./tests/updatejourney --root ..

@@ -10,7 +10,7 @@ Creates an autark8s project and adds its parts to it: hosts, clusters, vSwitches
 
 A command works on the nearest folder, from the working folder upwards, that holds `autark8s.yaml`. `--project` starts the search in another folder.
 
-`autark8s init` pins this command and the autark8s tools in the project's `mise.toml`, so `mise install` gives everyone on the project the same versions.
+`autark8s init` pins this command in the project's `mise.toml` and the tools it runs in `.mise/autark8s.toml`, so `mise install` gives everyone on the project the same versions.
 
 **Examples**
 
@@ -33,7 +33,7 @@ A command works on the nearest folder, from the working folder upwards, that hol
 * [autark8s check](#autark8s-check)	 - Run the static checks on the project's files
 * [autark8s cluster](#autark8s-cluster)	 - Add a cluster, reach it, and bring it in line with the project
 * [autark8s doctor](#autark8s-doctor)	 - Check that this workstation is ready to work on the project
-* [autark8s hetzner](#autark8s-hetzner)	 - Inspect Hetzner Robot resources
+* [autark8s hetzner](#autark8s-hetzner)	 - Manage Hetzner Robot resources and browse the Server Auction
 * [autark8s host](#autark8s-host)	 - Describe, install and run the project's hosts
 * [autark8s init](#autark8s-init)	 - Make a folder an autark8s project
 * [autark8s repo](#autark8s-repo)	 - Say where the project's repository is, and which SSH host keys its Git host has
@@ -151,7 +151,7 @@ Remove an admin from the project
 
 **Synopsis**
 
-Removes `admins.<name>` from `autark8s.yaml`, with the admin's SSH key and age key, and rewrites `.sops.yaml` and re-encrypts every secret without the admin's key, with a new data key, when the admin had one. Run again after it was interrupted, it finishes the re-encryption. The last admin with an age key is not removed.
+Removes `admins.<name>` from `autark8s.yaml`, with the admin's SSH key and age key, then rewrites `.sops.yaml` and re-encrypts every secret that is out of line with `autark8s.yaml`. A secret the admin could read gets a new data key. Run again after it was interrupted, it finishes the re-encryption, and exits 1 because the admin is already gone, as it does for any name `autark8s.yaml` doesn't have. The last admin with an age key is not removed.
 
 ```text
 autark8s admin remove <name> [flags]
@@ -185,7 +185,7 @@ Run the static checks on the project's files
 
 **Synopsis**
 
-Runs every check on the project's files, in parallel, and prints `PASS` or `FAIL` for each, in name order, with what a failed check found. It changes nothing, and needs no age key and no cluster. Each cluster on Flux is checked with the platform's files of the release it pins, verified and pulled once into `~/.cache/autark8s/`.
+Runs every check on the project's files, in parallel, and prints `PASS` or `FAIL` for each, in name order, then each failed check's name with what it found, and a summary line. It changes nothing, and needs no age key and no cluster. Each cluster on Flux is checked with the platform's files of the release it pins, verified and pulled once into `~/.cache/autark8s/`.
 
 `--only` runs only the named checks; `--skip` then leaves the named ones out. A check is a file `<name>.sh` that defines `check_<name>` (`-` becomes `_`); `--checks` adds those of a folder.
 
@@ -245,6 +245,7 @@ Add a cluster, reach it, and bring it in line with the project
 * [autark8s cluster kubeconfig](#autark8s-cluster-kubeconfig)	 - Make a kubeconfig and print the line to export
 * [autark8s cluster patch](#autark8s-cluster-patch)	 - Add the cluster's own Talos config patches
 * [autark8s cluster prove](#autark8s-cluster-prove)	 - Prove, by reading a cluster and changing nothing, that it works as the topology says
+* [autark8s cluster runtime-folder](#autark8s-cluster-runtime-folder)	 - Print the folder in memory that holds a cluster's files
 * [autark8s cluster sync](#autark8s-cluster-sync)	 - Bring a cluster in line with its topology
 * [autark8s cluster talosconfig](#autark8s-cluster-talosconfig)	 - Make a talosconfig and print its path
 * [autark8s cluster tofu](#autark8s-cluster-tofu)	 - Run OpenTofu in a cluster's root
@@ -261,9 +262,9 @@ Every secret is made in memory and encrypted to the admins; none is printed. A c
 
 The OpenTofu state is kept where the `--state-s3-*` flags say, all three together, or else where `state.default` in `autark8s.yaml` says. The first cluster's state becomes the default when the project has none.
 
-The credentials a person fills in are written with empty values: the state bucket's in `backend.sops.yaml`. The command prints how to fill them in.
+The state bucket's credentials are left empty in `backend.sops.yaml`, and the command prints how to fill them in.
 
-Without `--modules` and `--tag` it takes this CLI's release. Given the modules on `ghcr.io` by `?tag=`, it verifies their signature with `cosign` and writes the sources by `?digest=`.
+Without `--modules` and `--tag` it takes this CLI's release. Given the modules on `ghcr.io` by `?tag=`, it verifies their signature with `cosign` and writes the sources by `?digest=`. It pins autark8s's own Kubernetes artifact by its verified digest too; one on a mirror or of a fork needs `--digest`.
 
 The root makes no DNS: `autark8s cluster sync` makes the cluster's zone and API record from `dns` in `autark8s.yaml`, and without it the root only outputs the records.
 
@@ -287,19 +288,19 @@ autark8s cluster add <name> [flags]
       --api-hostname string         the DNS name of the cluster's API
       --artifact string             the oci:// address of the platform's Kubernetes artifact; by default this CLI's release, on ghcr.io
       --data string                 the data the cluster may hold: internal or customer (default "internal")
-      --digest string               the platform release's digest (sha256:...), to pin it
+      --digest string               the platform release's digest (sha256:...); needed with --artifact, by default the verified digest of autark8s's own release
   -h, --help                        help for add
       --host strings                a host the cluster may run VMs on; repeat it, the first gets the control plane node
       --id int                      the cluster's ID, 1 to 127 (default: the lowest no cluster has)
       --insecure                    the platform's registry has no TLS
-      --kubernetes-version string   the Kubernetes version (default "v1.37.3")
-      --modules string              where the autark8s modules are: an oci:// address of the module package, with ?tag=<release> for one release, or a folder; by default this CLI's release, on ghcr.io
+      --kubernetes-version string   the Kubernetes version (default "v1.37.4")
+      --modules string              where the autark8s modules are: an oci:// address of the module package, with ?tag=<release> for one release, or a folder; by default this CLI's release, on ghcr.io (default "oci://ghcr.io/a-h-i/autark8s/tofu?tag=@AUTARK8S_TAG@")
       --state-s3-bucket string      the S3-compatible bucket that holds the cluster's OpenTofu state (default: state.default.s3 in autark8s.yaml)
       --state-s3-endpoint string    the https URL of the bucket's S3 endpoint
       --state-s3-region string      the bucket's region
       --storage-pool string         the first host's volume group for the node's disk (default "vms")
       --tag string                  the platform release's tag; by default this CLI's
-      --talos-version string        the Talos version (default "v1.14.7")
+      --talos-version string        the Talos version (default "v1.15.0")
 ```
 
 **Options inherited from parent commands**
@@ -442,9 +443,9 @@ Make a kubeconfig and print the line to export
 
 **Synopsis**
 
-Fetches an admin kubeconfig through the hosts' API proxy and writes it to `autark8s/<cluster>/kubeconfig` in the runtime folder, which only you can read. Its certificate lasts 12 hours. It needs your age key. While the API doesn't answer, it tries again for up to 5 minutes.
+Fetches an admin kubeconfig through the hosts' API proxy and writes it as `kubeconfig` in the cluster's runtime folder (`autark8s cluster runtime-folder`), which only you can read. Its certificate lasts 12 hours. It needs your age key. While the API doesn't answer, it tries again for up to 5 minutes.
 
-With `--oidc`, writes a kubeconfig that signs in through the OpenID Connect provider in `talos/oidc.yaml`, with kubelogin, to `${XDG_CONFIG_HOME:-~/.config}/autark8s/<cluster>/kubeconfig-oidc`. It holds no secret and needs no age key.
+With `--oidc`, writes a kubeconfig that signs in through the OpenID Connect provider in `talos/oidc.yaml`, with kubelogin, to `autark8s/<project-name>/<path-hash>/<cluster>/kubeconfig-oidc` under `${XDG_CONFIG_HOME:-~/.config}`, so each project's folder has its own. It holds no secret and needs no age key.
 
 ```text
 autark8s cluster kubeconfig <cluster> [flags]
@@ -594,6 +595,43 @@ autark8s cluster prove public-reply <cluster> <hostname> [flags]
 
 * [autark8s cluster prove](#autark8s-cluster-prove)	 - Prove, by reading a cluster and changing nothing, that it works as the topology says
 
+## autark8s cluster runtime-folder
+
+Print the folder in memory that holds a cluster's files
+
+**Synopsis**
+
+Prints the path of the cluster's runtime folder, where the commands write its decrypted files, and makes the folder, which only you can read, when it is missing. It needs no age key.
+
+The runtime folder is in memory: `XDG_RUNTIME_DIR` on tmpfs; on macOS, `XDG_RUNTIME_DIR` on a RAM disk, else the RAM disk at `/Volumes/autark8s-runtime`, which it makes when it is missing.
+
+```text
+autark8s cluster runtime-folder <cluster> [flags]
+```
+
+**Examples**
+
+```text
+  folder="$(autark8s cluster runtime-folder ci)" &&
+    ls -l "$folder"
+```
+
+**Options**
+
+```text
+  -h, --help   help for runtime-folder
+```
+
+**Options inherited from parent commands**
+
+```text
+      --project string   a folder inside the project to work on (default ".")
+```
+
+**SEE ALSO**
+
+* [autark8s cluster](#autark8s-cluster)	 - Add a cluster, reach it, and bring it in line with the project
+
 ## autark8s cluster sync
 
 Bring a cluster in line with its topology
@@ -604,7 +642,7 @@ Renders the files that follow from the topology: the cluster's `cluster-vars.yam
 
 The DNS is what `dns` in `autark8s.yaml` and in the cluster's topology file state: the cluster's infra zone `<cluster>.<dns.infra.zone>` with its delegation and the record of `api_hostname`, the app zones in its `dns.app_zones`, and the grants of its `dns.writers`. Each provider's driver, `autark8s-dns-<driver>`, makes them with the credentials of `dns.providers.<name>.credentials`, decrypted into memory. It writes a TXT marker beside each record it makes, and changes or deletes only the records its markers say are the cluster's. It never deletes a zone, and it refuses an OpenTofu plan that deletes a DNS resource it didn't make; apply that by hand with `autark8s cluster tofu <cluster> -- apply`. Where a driver lacks a capability, the dry run says what it does in its place. The DNS is made before the files are written and the plan applied.
 
-A `dns.tf` in the cluster's OpenTofu root, when `dns.infra.provider` is stated in `autark8s.yaml`, is taken over: a record that exists unmarked with the values the cluster wants is marked as the cluster's. Sync writes and deletes no external-dns ownership record: it notes, in each zone, the ones that name the cluster's v0.1 external-dns, which are handed to the bridge's external-dns by hand. Then each resource `dns.tf` declares leaves the OpenTofu state with `tofu state rm`, printed with its provider ID for `tofu import`, and `dns.tf` is deleted; nothing `dns.tf` made is changed or deleted at its provider. That run writes the files and ends: it makes no OpenTofu plan, and the next sync plans as any sync. Another file of the root that uses what `dns.tf` declares stops it.
+A `dns.tf` in the cluster's OpenTofu root, when `dns.infra.provider` is stated in `autark8s.yaml`, is taken over: a record that exists unmarked with the values the cluster wants is marked as the cluster's. Sync writes and deletes no external-dns ownership record: it notes, in each zone, the ones that name the cluster's v0.1 external-dns, which are handed to the bridge's external-dns by hand. Then each resource and data source `dns.tf` declares leaves the OpenTofu state with `tofu state rm`, a resource printed with its provider ID for `tofu import`. The `aws` and `azurerm` providers, as v0.1 wrote them, leave `versions.tf` and its lock when nothing else uses them, and `dns.tf` is deleted. Nothing `dns.tf` made is changed or deleted at its provider. That run writes the files and ends: it makes no OpenTofu plan, and the next sync plans as any sync. Another file of the root that uses what `dns.tf` declares stops it, and so does a resource in the state that would lose its provider with `dns.tf`.
 
 In a terminal it asks before it changes anything; elsewhere it changes nothing without `--apply`. It writes the files, then applies the plan it showed; the files stay written when the apply fails. Commit and push them, and Flux applies them.
 
@@ -651,7 +689,7 @@ Make a talosconfig and print its path
 
 **Synopsis**
 
-Signs a short-lived Talos client certificate with the cluster's OS CA, from `talos/<cluster>/secrets.sops.yaml`, and writes a talosconfig to `autark8s/<cluster>/talosconfig` in the runtime folder, which only you can read. Prints its path.
+Signs a short-lived Talos client certificate with the cluster's OS CA, from `talos/<cluster>/secrets.sops.yaml`, and writes it as `talosconfig` in the cluster's runtime folder (`autark8s cluster runtime-folder`), which only you can read. Prints its path.
 
 It needs your age key. The runtime folder is in memory: `XDG_RUNTIME_DIR` on tmpfs; on macOS, `XDG_RUNTIME_DIR` on a RAM disk, else the RAM disk at `/Volumes/autark8s-runtime`, which it makes when it is missing.
 
@@ -670,7 +708,7 @@ autark8s cluster talosconfig <cluster> [flags]
 ```text
   -h, --help          help for talosconfig
       --hours int     how long the certificate is valid, in hours (default 12)
-      --role string   the certificate's Talos role (default "os:admin")
+      --role string   the certificate's Talos role, or several separated by commas (default "os:admin")
 ```
 
 **Options inherited from parent commands**
@@ -728,7 +766,7 @@ Check that this workstation is ready to work on the project
 
 Checks this workstation for a role, and prints a header per role, then one `OK` or `FAIL` line per check, with how to fix each failure. `repo`, the default, is for editing the project and running `autark8s check`: bash 5, mise and the project's tools at their pinned versions, `mise.lock`, and git's `origin`. `admin` adds what decrypting secrets and reaching hosts and clusters needs: your age key, where decrypted files go, `xorriso`, `ssh-keygen` and `ssh-keyscan`.
 
-It changes nothing. With `--fix` it first fixes the workstation's tools, and refuses to run as root: `mise self-update` when mise is older than the project needs, `mise lock` when `mise.lock` is missing, which writes it in the project, and `mise install --locked`. What needs root or an age key, it names the command or page for. A fix that fails is printed, and the checks still run.
+It changes nothing. With `--fix` it first fixes the workstation's tools, and refuses to run as root: `mise self-update` when mise is older than the project needs, `mise lock` when `mise.lock` is missing, which writes it in the project and needs the project's `uv`, installed first, and `mise install --locked`. What needs root or an age key, it names the command or page for. A fix that fails is printed, and the checks still run.
 
 ```text
 autark8s doctor [repo|admin] [flags]
@@ -760,7 +798,7 @@ autark8s doctor [repo|admin] [flags]
 
 ## autark8s hetzner
 
-Inspect Hetzner Robot resources
+Manage Hetzner Robot resources and browse the Server Auction
 
 **Options**
 
@@ -777,11 +815,152 @@ Inspect Hetzner Robot resources
 **SEE ALSO**
 
 * [autark8s](#autark8s)	 - Create and maintain autark8s projects
-* [autark8s hetzner host](#autark8s-hetzner-host)	 - Inspect dedicated servers
+* [autark8s hetzner auction](#autark8s-hetzner-auction)	 - Compare Hetzner Server Auction offers and watch for deals
+* [autark8s hetzner host](#autark8s-hetzner-host)	 - Inspect, name, rescue and reset dedicated servers
+* [autark8s hetzner keys](#autark8s-hetzner-keys)	 - Preview missing admin SSH keys in Robot
+* [autark8s hetzner vswitch](#autark8s-hetzner-vswitch)	 - Inspect and reconcile Hetzner vSwitches
+
+## autark8s hetzner auction
+
+Compare Hetzner Server Auction offers and watch for deals
+
+**Options**
+
+```text
+      --config string   auction TOML file (default $XDG_CONFIG_HOME/hetzner-auction-watch/config.toml or ~/.config/hetzner-auction-watch/config.toml)
+  -h, --help            help for auction
+```
+
+**Options inherited from parent commands**
+
+```text
+      --project string   a folder inside the project to work on (default ".")
+```
+
+**SEE ALSO**
+
+* [autark8s hetzner](#autark8s-hetzner)	 - Manage Hetzner Robot resources and browse the Server Auction
+* [autark8s hetzner auction init](#autark8s-hetzner-auction-init)	 - Create a sample auction config offline
+* [autark8s hetzner auction list](#autark8s-hetzner-auction-list)	 - Rank public auction listings by big memory value
+* [autark8s hetzner auction watch](#autark8s-hetzner-auction-watch)	 - Watch public auction offers and alert on matching servers
+
+## autark8s hetzner auction init
+
+Create a sample auction config offline
+
+**Synopsis**
+
+Write the bundled sample to the config file used by `list` and `watch`. Create missing directories and never overwrite an existing file. No project or network is needed.
+
+Review the settings before starting `watch`. The sample enables the optional userscript, which can press Order.
+
+```text
+autark8s hetzner auction init [flags]
+```
+
+**Examples**
+
+```text
+  autark8s hetzner auction init
+  autark8s hetzner auction init --config auction.toml
+```
+
+**Options**
+
+```text
+  -h, --help   help for init
+```
+
+**Options inherited from parent commands**
+
+```text
+      --config string    auction TOML file (default $XDG_CONFIG_HOME/hetzner-auction-watch/config.toml or ~/.config/hetzner-auction-watch/config.toml)
+      --project string   a folder inside the project to work on (default ".")
+```
+
+**SEE ALSO**
+
+* [autark8s hetzner auction](#autark8s-hetzner-auction)	 - Compare Hetzner Server Auction offers and watch for deals
+
+## autark8s hetzner auction list
+
+Rank public auction listings by big memory value
+
+**Synopsis**
+
+Read one public feed and show all scored offers in the configured datacenters above or at the RAM minimum. Prices include one IPv4 address and exclude VAT and setup. No project or credentials are needed. This writes no history, opens no pages and plays no sounds.
+
+```text
+autark8s hetzner auction list [flags]
+```
+
+**Examples**
+
+```text
+  autark8s hetzner auction list
+```
+
+**Options**
+
+```text
+  -h, --help   help for list
+```
+
+**Options inherited from parent commands**
+
+```text
+      --config string    auction TOML file (default $XDG_CONFIG_HOME/hetzner-auction-watch/config.toml or ~/.config/hetzner-auction-watch/config.toml)
+      --project string   a folder inside the project to work on (default ".")
+```
+
+**SEE ALSO**
+
+* [autark8s hetzner auction](#autark8s-hetzner-auction)	 - Compare Hetzner Server Auction offers and watch for deals
+
+## autark8s hetzner auction watch
+
+Watch public auction offers and alert on matching servers
+
+**Synopsis**
+
+Watch until Ctrl+C, or check once and show the ten best scored listings. No project or credentials are needed. Record sightings and logs under $XDG_STATE_HOME/hetzner-auction-watch (default ~/.local/state/hetzner-auction-watch). Hits open browser tabs and play a sound.
+
+In userscript mode the optional userscript can press Order and report Robot sign-in status to 127.0.0.1:47615 during continuous watch. The --open-order diagnostic skips config even with ordering disabled and can trigger the same Order request. You must confirm any purchase yourself in Robot.
+
+```text
+autark8s hetzner auction watch [flags]
+```
+
+**Examples**
+
+```text
+  autark8s hetzner auction watch --once
+  autark8s hetzner auction watch
+```
+
+**Options**
+
+```text
+  -h, --help                help for watch
+      --once                check one feed and exit
+      --open-order string   open one listing by ID, ignoring config and allowing the userscript to press Order
+      --threshold float     fraction below the big memory baseline to accept (default from config)
+```
+
+**Options inherited from parent commands**
+
+```text
+      --config string    auction TOML file (default $XDG_CONFIG_HOME/hetzner-auction-watch/config.toml or ~/.config/hetzner-auction-watch/config.toml)
+      --project string   a folder inside the project to work on (default ".")
+```
+
+**SEE ALSO**
+
+* [autark8s hetzner auction](#autark8s-hetzner-auction)	 - Compare Hetzner Server Auction offers and watch for deals
 
 ## autark8s hetzner host
 
-Inspect dedicated servers
+Inspect, name, rescue and reset dedicated servers
 
 **Options**
 
@@ -797,8 +976,11 @@ Inspect dedicated servers
 
 **SEE ALSO**
 
-* [autark8s hetzner](#autark8s-hetzner)	 - Inspect Hetzner Robot resources
+* [autark8s hetzner](#autark8s-hetzner)	 - Manage Hetzner Robot resources and browse the Server Auction
 * [autark8s hetzner host list](#autark8s-hetzner-host-list)	 - Compare Robot servers with project hosts
+* [autark8s hetzner host name](#autark8s-hetzner-host-name)	 - Preview Robot display names for Hetzner hosts
+* [autark8s hetzner host rescue](#autark8s-hetzner-host-rescue)	 - Preview Linux rescue, cancel it or inspect the last activation
+* [autark8s hetzner host reset](#autark8s-hetzner-host-reset)	 - Preview a hardware reset without changing boot settings
 * [autark8s hetzner host status](#autark8s-hetzner-host-status)	 - Show Robot status, rescue on next boot and the current system
 
 ## autark8s hetzner host list
@@ -835,7 +1017,123 @@ autark8s hetzner host list [flags]
 
 **SEE ALSO**
 
-* [autark8s hetzner host](#autark8s-hetzner-host)	 - Inspect dedicated servers
+* [autark8s hetzner host](#autark8s-hetzner-host)	 - Inspect, name, rescue and reset dedicated servers
+
+## autark8s hetzner host name
+
+Preview Robot display names for Hetzner hosts
+
+**Synopsis**
+
+Compare project hosts in `.hetzner` regions with Robot, including cancelled servers. A recorded `provider_id` must agree with the address. Missing servers are skipped. Review the preview before applying. After a failure, preview again to see what remains.
+
+```text
+autark8s hetzner host name [flags]
+```
+
+**Examples**
+
+```text
+  autark8s hetzner host name
+  autark8s hetzner host name --apply
+```
+
+**Options**
+
+```text
+      --apply   rename mismatched servers in Robot
+  -h, --help    help for name
+```
+
+**Options inherited from parent commands**
+
+```text
+      --project string   a folder inside the project to work on (default ".")
+```
+
+**SEE ALSO**
+
+* [autark8s hetzner host](#autark8s-hetzner-host)	 - Inspect, name, rescue and reset dedicated servers
+
+## autark8s hetzner host rescue
+
+Preview Linux rescue, cancel it or inspect the last activation
+
+**Synopsis**
+
+Select a Robot server by main IPv4 or project host name. Even a direct IP requires readable, valid project host records and must agree with any recorded Hetzner number. Robot labels cannot select servers.
+
+Use --last alone to read the last rescue activation without admin keys. The reported boot time and host fingerprints do not establish the running system or SSH trust.
+
+Without --apply, changes are previewed even in a terminal. Activation needs every configured admin SSH key in Robot. Cancellation skips keys. A hardware reset stops all workloads and requires confirmation from Robot of the server, Linux rescue and exact keys. Check Robot after uncertain results before acting again. Verify rescue host fingerprints independently. This command never uses SSH or changes trust.
+
+```text
+autark8s hetzner host rescue <ip|name> [flags]
+```
+
+**Examples**
+
+```text
+  autark8s hetzner host rescue node --reset
+  autark8s hetzner host rescue node --reset --apply
+  autark8s hetzner host rescue node --last
+```
+
+**Options**
+
+```text
+      --apply   apply the previewed action
+  -h, --help    help for rescue
+      --last    show the last rescue activation without making changes
+      --off     cancel pending rescue without rebooting
+      --reset   request an immediate hardware reset after activation
+```
+
+**Options inherited from parent commands**
+
+```text
+      --project string   a folder inside the project to work on (default ".")
+```
+
+**SEE ALSO**
+
+* [autark8s hetzner host](#autark8s-hetzner-host)	 - Inspect, name, rescue and reset dedicated servers
+
+## autark8s hetzner host reset
+
+Preview a hardware reset without changing boot settings
+
+**Synopsis**
+
+Select a Robot server by main IPv4 or project host name. A hardware reset immediately stops all workloads. Preview only, even in a terminal. Apply checks again and refuses pending rescue, installation or uncertain boot settings. Even with clear settings, disk boot and unlock remain unverified. Verify boot through the console. This command never uses SSH or admin keys.
+
+```text
+autark8s hetzner host reset <ip|name> [flags]
+```
+
+**Examples**
+
+```text
+  autark8s hetzner host reset node
+  autark8s hetzner host reset node --apply
+```
+
+**Options**
+
+```text
+      --apply   request a hardware reset after checking boot settings
+  -h, --help    help for reset
+```
+
+**Options inherited from parent commands**
+
+```text
+      --project string   a folder inside the project to work on (default ".")
+```
+
+**SEE ALSO**
+
+* [autark8s hetzner host](#autark8s-hetzner-host)	 - Inspect, name, rescue and reset dedicated servers
 
 ## autark8s hetzner host status
 
@@ -873,7 +1171,207 @@ autark8s hetzner host status <name> [flags]
 
 **SEE ALSO**
 
-* [autark8s hetzner host](#autark8s-hetzner-host)	 - Inspect dedicated servers
+* [autark8s hetzner host](#autark8s-hetzner-host)	 - Inspect, name, rescue and reset dedicated servers
+
+## autark8s hetzner keys
+
+Preview missing admin SSH keys in Robot
+
+**Synopsis**
+
+Compare admin SSH keys with Robot by fingerprint. Only --apply adds missing keys. Existing keys keep their names and stay in Robot. After a failure check Robot and preview again before retrying.
+
+```text
+autark8s hetzner keys [flags]
+```
+
+**Examples**
+
+```text
+  autark8s hetzner keys
+  autark8s hetzner keys --apply
+```
+
+**Options**
+
+```text
+      --apply   add missing admin SSH keys to Robot
+  -h, --help    help for keys
+```
+
+**Options inherited from parent commands**
+
+```text
+      --project string   a folder inside the project to work on (default ".")
+```
+
+**SEE ALSO**
+
+* [autark8s hetzner](#autark8s-hetzner)	 - Manage Hetzner Robot resources and browse the Server Auction
+
+## autark8s hetzner vswitch
+
+Inspect and reconcile Hetzner vSwitches
+
+**Options**
+
+```text
+  -h, --help   help for vswitch
+```
+
+**Options inherited from parent commands**
+
+```text
+      --project string   a folder inside the project to work on (default ".")
+```
+
+**SEE ALSO**
+
+* [autark8s hetzner](#autark8s-hetzner)	 - Manage Hetzner Robot resources and browse the Server Auction
+* [autark8s hetzner vswitch delete](#autark8s-hetzner-vswitch-delete)	 - Preview immediate cancellation and local cleanup
+* [autark8s hetzner vswitch list](#autark8s-hetzner-vswitch-list)	 - List Robot vSwitch IDs, VLANs and cancellation states
+* [autark8s hetzner vswitch status](#autark8s-hetzner-vswitch-status)	 - Inspect subnets and server readiness by name
+* [autark8s hetzner vswitch sync](#autark8s-hetzner-vswitch-sync)	 - Preview creation, local refresh and exact membership
+
+## autark8s hetzner vswitch delete
+
+Preview immediate cancellation and local cleanup
+
+**Synopsis**
+
+Requires an active Robot binding and no cluster references. Apply cancels immediately and removes only the unchanged declaration after confirmation. Verify uncertain outcomes in Robot before retrying.
+
+```text
+autark8s hetzner vswitch delete <name> [flags]
+```
+
+**Examples**
+
+```text
+  autark8s hetzner vswitch delete ingress
+  autark8s hetzner vswitch delete ingress --apply
+```
+
+**Options**
+
+```text
+      --apply   cancel immediately and remove the unchanged declaration after confirmation
+  -h, --help    help for delete
+```
+
+**Options inherited from parent commands**
+
+```text
+      --project string   a folder inside the project to work on (default ".")
+```
+
+**SEE ALSO**
+
+* [autark8s hetzner vswitch](#autark8s-hetzner-vswitch)	 - Inspect and reconcile Hetzner vSwitches
+
+## autark8s hetzner vswitch list
+
+List Robot vSwitch IDs, VLANs and cancellation states
+
+**Synopsis**
+
+Read the complete Robot vSwitch list, including cancelled predecessors. No local declarations are required.
+
+```text
+autark8s hetzner vswitch list [flags]
+```
+
+**Examples**
+
+```text
+  autark8s hetzner vswitch list
+```
+
+**Options**
+
+```text
+  -h, --help   help for list
+```
+
+**Options inherited from parent commands**
+
+```text
+      --project string   a folder inside the project to work on (default ".")
+```
+
+**SEE ALSO**
+
+* [autark8s hetzner vswitch](#autark8s-hetzner-vswitch)	 - Inspect and reconcile Hetzner vSwitches
+
+## autark8s hetzner vswitch status
+
+Inspect subnets and server readiness by name
+
+**Synopsis**
+
+Show the bound Robot network or resolve one active name without a declaration. In-process servers may be joining or leaving.
+
+```text
+autark8s hetzner vswitch status <name> [flags]
+```
+
+**Examples**
+
+```text
+  autark8s hetzner vswitch status blue
+```
+
+**Options**
+
+```text
+  -h, --help   help for status
+```
+
+**Options inherited from parent commands**
+
+```text
+      --project string   a folder inside the project to work on (default ".")
+```
+
+**SEE ALSO**
+
+* [autark8s hetzner vswitch](#autark8s-hetzner-vswitch)	 - Inspect and reconcile Hetzner vSwitches
+
+## autark8s hetzner vswitch sync
+
+Preview creation, local refresh and exact membership
+
+**Synopsis**
+
+Apply saves confirmed Robot fields, then queues additions before removals without waiting for readiness. All extra servers are removed, even unmanaged ones. An empty cluster map disconnects everyone. Check status after applying.
+
+```text
+autark8s hetzner vswitch sync <name> [flags]
+```
+
+**Examples**
+
+```text
+  autark8s hetzner vswitch sync blue
+  autark8s hetzner vswitch sync blue --apply
+```
+
+**Options**
+
+```text
+      --apply   apply the displayed changes without prompting
+  -h, --help    help for sync
+```
+
+**Options inherited from parent commands**
+
+```text
+      --project string   a folder inside the project to work on (default ".")
+```
+
+**SEE ALSO**
+
+* [autark8s hetzner vswitch](#autark8s-hetzner-vswitch)	 - Inspect and reconcile Hetzner vSwitches
 
 ## autark8s host
 
@@ -904,6 +1402,7 @@ Describe, install and run the project's hosts
 * [autark8s host reboot](#autark8s-host-reboot)	 - Reboot hosts one after another, unlocking each
 * [autark8s host unlock](#autark8s-host-unlock)	 - Unlock the encrypted root of rebooted hosts
 * [autark8s host update](#autark8s-host-update)	 - Update every package of hosts
+* [autark8s host wipe](#autark8s-host-wipe)	 - Erase every drive of hosts and power them off, without asking
 
 ## autark8s host add
 
@@ -915,7 +1414,7 @@ Writes `topology/hosts/<name>.yaml` with every CPU shared and no storage. Edit i
 
 It gives the host a random LUKS passphrase in `ansible/inventory/host_vars/<name>.sops.yaml`, encrypted to the admins' age keys by `.sops.yaml`, unless that file holds one; it never prints it.
 
-With `--read-hardware` it reads the server's memory, CPUs, uplink and drives over SSH as `root@<address>`, with your `ssh` and its settings, and changes nothing on the server. The first time `ssh` meets the server it asks you to accept its host key and keeps it in `~/.ssh/known_hosts`, where the install checks it. Without it, give `--cpus` and `--memory-mib`, and add the uplink and the drives by hand.
+With `--read-hardware` it reads the server's memory, CPUs, uplink and drives over SSH as `root@<address>`, with your `ssh` and its settings, and changes nothing on the server. With `--hetzner`, Robot supplies the region and server number. Hardware reads then require noninteractive root login and a key already trusted by your SSH client, including in rescue. Without `--read-hardware`, give `--cpus` and `--memory-mib`, and add the uplink and the drives by hand.
 
 ```text
 autark8s host add <name> [flags]
@@ -924,6 +1423,7 @@ autark8s host add <name> [flags]
 **Examples**
 
 ```text
+  autark8s host add atlas --address 203.0.113.11 --hetzner --read-hardware
   autark8s host add epyc-7502 --address 198.51.100.13 --region fsn1.hetzner --read-hardware
   autark8s host add epyc-7502 --address 198.51.100.13 --region fsn1.hetzner --cpus 64 --memory-mib 262144
 ```
@@ -934,6 +1434,7 @@ autark8s host add <name> [flags]
       --address string   the host's public IPv4 address
       --cpus int         how many CPUs the host has, counting threads
   -h, --help             help for add
+      --hetzner          read region and provider_id from Hetzner Robot by IPv4 address
       --memory-mib int   the host's memory in MiB
       --read-hardware    read the CPUs, memory, uplink and drives over SSH as root, instead of taking --cpus and --memory-mib
       --region string    where the host is, such as fsn1.hetzner
@@ -1074,7 +1575,7 @@ Print a host's LUKS passphrase
 
 **Synopsis**
 
-Prints `luks_passphrase` from `ansible/inventory/host_vars/<host>.sops.yaml`, for an operator at the host's console when `autark8s host unlock` can't reach it. **It prints a secret.** An agent never prints it: it pipes the output into the command that needs it.
+Prints `luks_passphrase` from `ansible/inventory/host_vars/<host>.sops.yaml`, for an operator at the host's console when `autark8s host unlock` can't reach it. **It prints a secret.** Where a command needs it, pipe the output into that command.
 
 Every real `autark8s host install` replaces the passphrase. The one before it is in an earlier commit of the host's secrets file.
 
@@ -1171,7 +1672,7 @@ Replace a host file's hardware block with what its server has
 
 **Synopsis**
 
-Reads the memory, CPUs, uplink and drives of the server at the host file's `address` over SSH as `root`, with your `ssh` and its settings, and changes nothing on the server. It replaces the `hardware` block of `topology/hosts/<name>.yaml`, comments in it included, and keeps every other line, and prints each line it took out (`-`) and put in (`+`). It writes nothing when the block already matches.
+Reads the memory, CPUs, uplink (its MAC, prefix and gateway) and drives of the server at the host file's `address` over SSH as `root`, with your `ssh` and its settings, and changes nothing on the server. It replaces the `hardware` block of `topology/hosts/<name>.yaml`, comments in it included, and keeps every other line, and prints each line it took out (`-`) and put in (`+`). It writes nothing when the block already matches.
 
 It never edits the `storage` block: when a drive it names has gone or changed, edit it yourself. Nor does it edit `cpus`: it compares the server's CPUs with `cpus.exclusive` and `cpus.shared`, names the CPUs a pool holds that the server lacks and the server's CPUs that no pool holds, and then exits non-zero.
 
@@ -1316,6 +1817,48 @@ autark8s host update <host>... [-- <ansible-playbook args>] [flags]
 
 * [autark8s host](#autark8s-host)	 - Describe, install and run the project's hosts
 
+## autark8s host wipe
+
+Erase every drive of hosts and power them off, without asking
+
+**Synopsis**
+
+Erases every drive of each host, from whatever Linux it runs, its installed system or a provider's rescue system, and tells it to power off. Nothing is installed. **Nothing on the drives can be recovered.**
+
+**It never asks,** unlike the other host commands. Without `--apply` it changes nothing: it lists, per host, every drive of the server, what it holds and the VMs that run there. With `--apply` it erases them at once, running VMs included.
+
+Every drive the server has is overwritten from start to end, those its host file doesn't name too, which takes hours on a large hard disk. It refuses a server whose SSH key isn't the host's. A host with a drive that could not be erased, or that is missing, stays on, and the command fails and names the drive.
+
+Each host is named by its file in `topology/hosts/`. Arguments after `--` go to `ansible-playbook` as they are.
+
+```text
+autark8s host wipe <host>... [-- <ansible-playbook args>] [flags]
+```
+
+**Examples**
+
+```text
+  autark8s host wipe host-1
+  autark8s host wipe host-1 host-2 --apply
+```
+
+**Options**
+
+```text
+      --apply   make the change, without asking; without it nothing is changed
+  -h, --help    help for wipe
+```
+
+**Options inherited from parent commands**
+
+```text
+      --project string   a folder inside the project to work on (default ".")
+```
+
+**SEE ALSO**
+
+* [autark8s host](#autark8s-host)	 - Describe, install and run the project's hosts
+
 ## autark8s init
 
 Make a folder an autark8s project
@@ -1325,13 +1868,13 @@ Make a folder an autark8s project
 Makes the folder a git repository if it is not in one, and writes:
 
 - `autark8s.yaml`, which marks it as a project's root;
-- `mise.toml`, with the autark8s tools;
+- `mise.toml`, which pins this command, and `.mise/autark8s.toml`, which pins the tools it runs;
 - `AGENTS.md`, the rules for coding agents working in the project;
 - `.gitignore`, `.editorconfig`, `.gitleaks.toml` and Prettier's two files;
 - `talos/oidc.yaml`, `ansible/requirements.yml` and `kubernetes/settings/`, with placeholder values;
 - `dashboards/`, with the dashboards for this CLI release.
 
-The folder is created if it does not exist. A file already there is kept; a project file already there stops it. A `--tools` release pin that differs from this CLI is refused; run the CLI for the requested release.
+The folder is created if it does not exist. A file already there is kept; a project file already there stops it.
 
 ```text
 autark8s init [directory] [flags]
@@ -1341,14 +1884,12 @@ autark8s init [directory] [flags]
 
 ```text
   autark8s init infra
-  autark8s init --tools @AUTARK8S_TAG@
 ```
 
 **Options**
 
 ```text
-  -h, --help           help for init
-      --tools string   the autark8s tools to pin: a release's tag, or a folder that holds the tree (default "@AUTARK8S_TAG@")
+  -h, --help   help for init
 ```
 
 **Options inherited from parent commands**
@@ -1615,11 +2156,13 @@ Move the project to a newer release of autark8s
 
 Moves the project from the release it pins to the newest full release GitHub lists, or to `--to`, one release at a time, on a new branch `deps/autark8s` (`deps/autark8s-1`, … when the name is taken) made from HEAD, with one commit per release: `chore(deps): update autark8s to vX.Y.Z`. It changes only files, never a cluster or a host, and pushes nothing.
 
-Moving to a newer minor line, it skips a patch release of an older line made on that line's branch `release/vX.Y`: a fix lands on `main` first, so the newer line already holds it.
+It takes every full release between the two, in version order, patches of older lines too: from v0.1.0 to v0.3.0, it passes each patch of v0.1 and v0.2. A target before v0.2.1 updates by its own rules, and skips a patch of an older line made on that line's release branch.
 
-Each commit moves every pin of the release: `mise.toml`, `ansible/requirements.yml`, each cluster's OpenTofu modules and each cluster's OCIRepository. It refuses a project with uncommitted changes to tracked files, with a pin on a folder, or whose pins name different releases.
+Each commit moves every pin of the release: `mise.toml`, `.mise/autark8s.toml`, `ansible/requirements.yml`, each cluster's OpenTofu modules and each cluster's OCIRepository. The target's commit also raises, and never lowers, the versions of the platform's core parts in your files, where yours are older than a new project's: the Ansible collections and Mimir's `mikefarah/yq` image with its digest. The versions of the apps you deploy are yours. It names what it leaves because it is yours or can't be compared, and a file git ignores, unless the update already changed it for the release's pins.
 
-Before it makes the branch, it verifies each release's Kubernetes artifact and OpenTofu modules on `ghcr.io` with `cosign`: signed by the release workflow of a-h-i/autark8s, run on the release's tag at a commit on `main`, or on `release/vX.Y` for the release's own minor line; a release on any other branch is refused. It pins the digest it verified. For a cluster whose artifact is on a mirror, the digest the mirror's tag names must be the same, whether or not the cluster pins one; the cluster gets a warning: its Flux deploys the release unverified. The modules on `ghcr.io` are pinned by `?digest=` alone, as OpenTofu takes no tag with a digest: a source by digest must name the modules of the release the project pins, verified the same way, or `update` refuses it. A cluster whose modules are on a mirror keeps its `?tag=`, checked like a mirror of the Kubernetes artifact, and gets a warning: OpenTofu fetches them unverified. It verifies the build attestation of the `autark8s-tools` archive it moves to the same way. A check that fails stops the update before it changes anything; no flag skips one.
+It refuses a project with uncommitted changes to tracked files, with untracked files where an update writes, with a pin on a folder, or whose pins name different releases.
+
+Before it makes the branch, it verifies each release's Kubernetes artifact and OpenTofu modules on `ghcr.io` with `cosign`: signed by the release workflow of a-h-i/autark8s, run on the release's tag at a commit on `main`, or on `release/vX.Y` for the release's own minor line; a release on any other branch is refused. It pins the digest it verified. For a cluster whose artifact is on a mirror, the digest the mirror's tag names must be the same, whether or not the cluster pins one; the cluster gets a warning: its Flux deploys the release unverified. The modules on `ghcr.io` are pinned by `?digest=` alone, as OpenTofu takes no tag with a digest: a source by digest must name the modules of the release the project pins, verified the same way, or `update` refuses it. A cluster whose modules are on a mirror keeps its `?tag=`, checked like a mirror of the Kubernetes artifact, and gets a warning: OpenTofu fetches them unverified. It also verifies the tools archive when the update ends on a release that requires one. A check that fails stops the update before it changes anything; no flag skips one.
 
 When this is not the CLI of the release it moves to, it downloads that release's CLI, verifies its build attestation with `cosign` against the same workflow, and runs it from a temporary folder, removed once it exits, to do the update. A CLI that fails the check is not run.
 
@@ -1690,7 +2233,7 @@ Add a vSwitch's starter file to the topology
 
 **Synopsis**
 
-Writes `topology/vswitches/<name>.yaml` with the clusters on it and no public addresses. Edit it to add the subnets and each cluster's addresses.
+Writes `topology/vswitches/<name>.yaml` with the clusters on it and no public addresses. Use --hetzner to import ID, VLAN and subnets from Robot without changing membership.
 
 ```text
 autark8s vswitch add <name> [flags]
@@ -1707,6 +2250,7 @@ autark8s vswitch add <name> [flags]
 ```text
       --cluster strings   a cluster whose nodes are on the vSwitch; repeat it
   -h, --help              help for add
+      --hetzner           import an existing Robot vSwitch by name
       --vlan int          the vSwitch's VLAN ID, 4000 to 4091 (default: the lowest no vSwitch has)
 ```
 

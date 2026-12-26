@@ -1,0 +1,75 @@
+# The database's pods: Forgejo in, on Postgres's port, its instances to each other, and out to the object store that holds their backups.
+# What every Postgres cluster needs from the operator and the API server comes with the operator.
+# The object store's host is also endpointURL in objectstore.yaml: change both together.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: db-postgres-ingress
+  namespace: forgejo
+spec:
+  podSelector:
+    matchLabels:
+      cnpg.io/cluster: db-postgres
+  policyTypes:
+    - Ingress
+  ingress:
+    - from:
+        - podSelector:
+            matchLabels:
+              app.kubernetes.io/name: forgejo
+              app.kubernetes.io/instance: forgejo
+      ports:
+        - protocol: TCP
+          port: 5432
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: db-postgres-between-instances
+  namespace: forgejo
+spec:
+  podSelector:
+    matchLabels:
+      cnpg.io/cluster: db-postgres
+  policyTypes:
+    - Ingress
+    - Egress
+  ingress:
+    - from:
+        - podSelector:
+            matchLabels:
+              cnpg.io/cluster: db-postgres
+      ports:
+        - protocol: TCP
+          port: 5432
+        - protocol: TCP
+          port: 8000
+  egress:
+    - to:
+        - podSelector:
+            matchLabels:
+              cnpg.io/cluster: db-postgres
+      ports:
+        - protocol: TCP
+          port: 5432
+        - protocol: TCP
+          port: 8000
+---
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata:
+  name: db-postgres-egress-to-object-storage
+  namespace: forgejo
+spec:
+  description: Allow the database's pods egress to the object store that holds their backups.
+  endpointSelector:
+    matchLabels:
+      cnpg.io/cluster: db-postgres
+  egress:
+    - toFQDNs:
+        - matchName: s3.region-1.example.com
+        - matchPattern: "*.s3.region-1.example.com"
+      toPorts:
+        - ports:
+            - port: "443"
+              protocol: TCP

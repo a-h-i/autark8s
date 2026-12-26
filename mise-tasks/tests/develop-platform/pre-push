@@ -1,0 +1,423 @@
+#!/usr/bin/env -S scripts/traced bats
+#MISE description="Tests for the pre-push hook"
+#MISE sources=[
+#MISE   "scripts/traced",
+#MISE   "scripts/lib/lib.sh",
+#MISE   "scripts/pre-push",
+#MISE   "scripts/test-slice",
+#MISE   "tests/scripts/wait_for.bash",
+#MISE ]
+#MISE outputs=[".cache/test-notes/develop-platform-pre-push"]
+#MISE output="summary"
+#MISE cache={enabled=true, command_inputs=["scripts/test-capabilities"]}
+# shellcheck shell=bats
+# This Source Code Form is subject to the terms of the Mozilla Public
+# License, v. 2.0. If a copy of the MPL was not distributed with this
+# file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+# Tests for scripts/pre-push. Each test runs a copy of the script in a small git checkout, with a real mise whose
+# state and the hook's folder for runs are the test's own. The hook is in no slice unless a test says so.
+
+load ../../../tests/scripts/wait_for
+
+setup() {
+  command -v mise >/dev/null || skip "mise is not installed"
+  repo=$(cd "$BATS_TEST_DIRNAME/../../.." && pwd -P)
+  unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_PREFIX TF_PLUGIN_CACHE_DIR KUBECONFORM_CACHE MISE_TASK_SKIP MISE_RUN_AT_REV MISE_RUN_AT_SOURCE
+  # mise writes its lines another way on CI and in colour.
+  unset CI GITHUB_ACTIONS FORCE_COLOR CLICOLOR_FORCE
+  # Git reads only the checkout's config: an off switch on this machine doesn't reach the tests.
+  export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1
+  tmp=$(cd "$BATS_TEST_TMPDIR" && pwd -P)
+  co=$tmp/checkout
+  runs=$tmp/runs
+  export AUTARK8S_TEST_SLICE='' AUTARK8S_PRE_PUSH_RUNS=$runs SEEN=$tmp/seen
+  export MISE_STATE_DIR=$tmp/state MISE_TRUSTED_CONFIG_PATHS=$co MISE_OFFLINE=true MISE_AUTO_INSTALL=false MISE_NO_HOOKS=1
+  mkdir -p "$co/scripts/lib"
+  cp "$repo/scripts/pre-push" "$repo/scripts/test-slice" "$co/scripts/"
+  cp "$repo/scripts/lib/lib.sh" "$co/scripts/lib/"
+  printf '[tasks.pre-push]\nrun = "scripts/task"\n' >"$co/mise.toml"
+  # With BLOCK, a FIFO, the task waits until the test writes to it.
+  cat >"$co/scripts/task" <<'EOF'
+#!/bin/sh
+{
+  echo "tree $PWD"
+  ls
+  cat a.txt
+  echo "providers $TF_PLUGIN_CACHE_DIR"
+  echo "skips $MISE_TASK_SKIP"
+  echo "temporary files in $TMPDIR"
+  echo "caller's setting: $(git config --get test.key)"
+  echo "git reads $(git rev-parse --show-toplevel), prefix ${GIT_PREFIX:-none}"
+} >>"$SEEN"
+: >"$TMPDIR/left-by-a-task"
+[ -z "${BLOCK:-}" ] || cat "$BLOCK" >/dev/null
+! grep -qx "${FAIL:-none}" a.txt
+EOF
+  chmod +x "$co/scripts/task"
+  git -C "$co" init -q -b main
+  git -C "$co" config user.name test
+  git -C "$co" config user.email test@example.com
+  echo committed >"$co/a.txt"
+  git -C "$co" add -A
+  git -C "$co" commit -q -m first
+  head=$(git -C "$co" rev-parse HEAD)
+}
+
+# A failed test leaves no hook running, nor a task waiting on its FIFO.
+teardown() {
+  local pid w
+  for pid in $(jobs -p); do
+    kill "$pid" 2>/dev/null || true
+  done
+  if [ -n "${AUTARK8S_TEST_SLICE:-}" ]; then
+    systemctl --user stop "$AUTARK8S_TEST_SLICE"
+    systemctl --user revert "$AUTARK8S_TEST_SLICE" >/dev/null 2>&1 || true
+  fi
+  if [ -p "$BATS_TEST_TMPDIR/block" ]; then
+    exec {w}<>"$BATS_TEST_TMPDIR/block"
+    exec {w}>&-
+  fi
+}
+
+push() { printf 'refs/heads/main %s refs/heads/main %s\n' "$1" "$2" | (cd "$co" && scripts/pre-push); }
+zero=0000000000000000000000000000000000000000
+
+# commit <message>: commits every file of the checkout and prints the commit.
+commit() {
+  git -C "$co" add -A
+  git -C "$co" commit -q --allow-empty -m "$1"
+  git -C "$co" rev-parse HEAD
+}
+
+# start_hook <name> [env...]: starts the hook on HEAD in the background, as git would; its pid in last_pid.
+start_hook() {
+  local name=$1
+  shift
+  printf 'refs/heads/main %s refs/heads/main %s\n' "$head" "$zero" >"$BATS_TEST_TMPDIR/$name.in"
+  env "$@" bash -c 'cd "$1" && exec scripts/pre-push' _ "$co" <"$BATS_TEST_TMPDIR/$name.in" >"$BATS_TEST_TMPDIR/$name.out" 2>&1 3>&- &
+  last_pid=$!
+}
+
+# nothing_left: true when no run has a folder or a worktree.
+nothing_left() {
+  [ -z "$(ls -A "$runs")" ] && [ -z "$(ls -A "$MISE_STATE_DIR/run-at")" ] \
+    && [ "$(git -C "$co" worktree list | wc -l)" -eq 1 ]
+}
+
+running() { kill -0 "$1" 2>/dev/null; }
+# mise_of <hook pid>: the PID of the mise the hook runs.
+mise_of() { ps -A -o ppid=,pid=,comm= | awk -v hook="$1" '$1 == hook && $3 ~ /mise$/ { print $2 }'; }
+# dead_run <record>: a run's folder as a killed hook leaves it, with that record; its path in dead.
+dead_run() {
+  mkdir -p "$runs"
+  dead=$(mktemp -d "$runs/run.XXXXXX")
+  : >"$dead/lock"
+  printf %s "$1" >"$dead/worktree"
+}
+needs_flock() { command -v flock >/dev/null || skip "flock is not installed"; }
+
+@test "checks the pushed commit's files, not an uncommitted change or an untracked file" {
+  echo changed >"$co/a.txt"
+  echo '[[[' >"$co/mise.toml"
+  echo junk >"$co/untracked.txt"
+  run push "$head" "$zero"
+  [ "$status" -eq 0 ]
+  grep -qx committed "$SEEN"
+  if grep -q untracked "$SEEN"; then
+    echo "checked the untracked file"; return 1
+  fi
+}
+
+@test "a failing check stops the push and is named, and nothing is left" {
+  FAIL=committed run push "$head" "$zero"
+  [ "$status" -eq 1 ]
+  [[ $output == *"[pre-push] ERROR task failed"* ]]
+  nothing_left
+}
+
+@test "a push that passes leaves nothing" {
+  run push "$head" "$zero"
+  [ "$status" -eq 0 ]
+  nothing_left
+}
+
+@test "refuses a folder for runs that another user could have put there" {
+  mkdir "$tmp/elsewhere"
+  ln -s "$tmp/elsewhere" "$runs"
+  run push "$head" "$zero"
+  [ "$status" -eq 1 ]
+  [[ $output == *"$runs is not a folder of yours"* ]]
+  [ ! -e "$SEEN" ]
+}
+
+@test "with no writable place for its folder, a deleted ref and an empty input pass, and a commit fails with the reason" {
+  export AUTARK8S_PRE_PUSH_RUNS=$tmp/missing/runs
+  run push "$zero" "$head"
+  [ "$status" -eq 0 ]
+  run bash -c 'cd "$1" && scripts/pre-push </dev/null' _ "$co"
+  [ "$status" -eq 0 ]
+  run push "$head" "$zero"
+  [ "$status" -eq 1 ]
+  [[ $output == *"can't make the folder $tmp/missing/runs"* ]]
+}
+
+@test "a run's folder is outside the home folder unless told otherwise, and the tasks' temporary files are in it" {
+  run push "$head" "$zero"
+  [ "$status" -eq 0 ]
+  grep -qE "^temporary files in $runs/run\.[^/]+/tmp\$" "$SEEN"
+  rm "$SEEN"
+  # These make nothing, so the hook names the folder it would have used and stops.
+  mkdir "$tmp/bin"
+  printf '#!/bin/sh\nexit 1\n' | tee "$tmp/bin/mktemp" >"$tmp/bin/mkdir"
+  chmod +x "$tmp/bin/mktemp" "$tmp/bin/mkdir"
+  unset AUTARK8S_PRE_PUSH_RUNS
+  PATH=$tmp/bin:$PATH run push "$head" "$zero"
+  [ "$status" -eq 1 ]
+  [[ $output == *"/var/tmp/autark8s-pre-push-$UID"* ]]
+  [ ! -e "$SEEN" ]
+}
+
+@test "checks nothing when the push only deletes a branch" {
+  run push "$zero" "$head"
+  [ "$status" -eq 0 ]
+  [ ! -e "$SEEN" ]
+}
+
+@test "the variables git sets for a hook don't reach the tasks, and the caller's own git settings do" {
+  GIT_DIR=$co/.git GIT_WORK_TREE=$co GIT_INDEX_FILE=$co/.git/index GIT_PREFIX=docs/ \
+    GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=test.key GIT_CONFIG_VALUE_0=kept run push "$head" "$zero"
+  [ "$status" -eq 0 ]
+  tree=$(sed -n 's/^tree //p' "$SEEN")
+  [ "$tree" != "$co" ]
+  grep -qxF "git reads $tree, prefix none" "$SEEN"
+  grep -qxF "caller's setting: kept" "$SEEN"
+}
+
+@test "a push from a worktree caches OpenTofu's providers in the main checkout" {
+  git -C "$co" worktree add -q "$tmp/wt"
+  run bash -c 'printf "refs/heads/wt %s refs/heads/wt %s\n" "$1" "$2" | (cd "$3" && scripts/pre-push)' _ "$head" "$zero" "$tmp/wt"
+  [ "$status" -eq 0 ]
+  grep -qxF "providers $co/.cache/tofu-providers" "$SEEN"
+  [ -d "$co/.cache/tofu-providers" ]
+}
+
+@test "leaves the tests of package publishing to CI, and what the caller skips" {
+  MISE_TASK_SKIP=other run push "$head" "$zero"
+  [ "$status" -eq 0 ]
+  grep -qx "skips other,tests:release-platform:publish-deb,tests:release-platform:publish-rpm,tests:release-platform:verify-rpm-repo" "$SEEN"
+  [[ $output == *"pre-push: leaving the tests of package publishing to CI"* ]]
+}
+
+@test "--install writes the hook, keeps it on a second run, and moves a different hook aside" {
+  hook=$co/.git/hooks/pre-push
+  echo other >"$hook"
+  cd "$co" && "$co/scripts/pre-push" --install
+  [ "$(cat "$hook.old")" = other ]
+  [ -x "$hook" ]
+  grep -q 'scripts/pre-push' "$hook"
+  cd "$co" && "$co/scripts/pre-push" --install
+  [ "$(cat "$hook.old")" = other ]
+}
+
+@test "a push of three commits is checked once, on the tip's files" {
+  for n in 2 3 4; do
+    echo "commit $n" >"$co/a.txt"
+    tip=$(commit "commit $n")
+  done
+  run push "$tip" "$head"
+  [ "$status" -eq 0 ]
+  [ "$(grep -c '^tree ' "$SEEN")" -eq 1 ]
+  grep -qx 'commit 4' "$SEEN"
+}
+
+@test "two refs with the same tip are checked once, two with different tips each once, and the first one failing stops the push" {
+  echo second >"$co/a.txt"
+  second=$(commit second)
+  printf 'refs/heads/a %s refs/heads/a %s\nrefs/heads/b %s refs/heads/b %s\n' "$head" "$zero" "$head" "$zero" >"$tmp/same"
+  run bash -c 'cd "$1" && scripts/pre-push <"$2"' _ "$co" "$tmp/same"
+  [ "$status" -eq 0 ]
+  [ "$(grep -c '^tree ' "$SEEN")" -eq 1 ]
+  rm "$SEEN"
+  printf 'refs/heads/a %s refs/heads/a %s\nrefs/heads/b %s refs/heads/b %s\n' "$head" "$zero" "$second" "$zero" >"$tmp/two"
+  FAIL=committed run bash -c 'cd "$1" && scripts/pre-push <"$2"' _ "$co" "$tmp/two"
+  [ "$status" -eq 1 ]
+  [ "$(grep -c '^tree ' "$SEEN")" -eq 2 ]
+  grep -qx committed "$SEEN"
+  grep -qx second "$SEEN"
+  nothing_left
+}
+
+@test "two hooks at once each check their own commit, and neither waits" {
+  mkfifo "$tmp/block"
+  start_hook first BLOCK="$tmp/block"
+  first_pid=$last_pid
+  wait_for grep -qs '^git reads ' "$SEEN"
+  run push "$head" "$zero"
+  [ "$status" -eq 0 ]
+  running "$first_pid"
+  echo go >"$tmp/block"
+  wait "$first_pid"
+  nothing_left
+}
+
+@test "a killed hook's run is left alone while its mise runs, and the next hook after removes it" {
+  needs_flock
+  mkfifo "$tmp/block"
+  start_hook first BLOCK="$tmp/block"
+  first_pid=$last_pid
+  wait_for grep -qs '^git reads ' "$SEEN"
+  mise_pid=$(mise_of "$first_pid")
+  first=$(echo "$runs"/run.*)
+  read -r tree <"$first/worktree"
+  kill -KILL "$first_pid"
+  wait "$first_pid" || true
+
+  run push "$head" "$zero"
+  [ "$status" -eq 0 ]
+  running "$mise_pid"
+  [ -e "$tree/a.txt" ]
+  [ -d "$first/tmp" ]
+
+  kill -KILL "$mise_pid"
+  # The task still holds the run: end it, and only then is the run dead.
+  run push "$head" "$zero"
+  [ -e "$tree/a.txt" ]
+  echo go >"$tmp/block"
+  exec {probe}<"$first/lock"
+  wait_for flock -n "$probe"
+  exec {probe}<&-
+  run push "$head" "$zero"
+  [ "$status" -eq 0 ]
+  nothing_left
+}
+
+@test "a dead run's record never deletes what git does not list as a worktree in mise's folder" {
+  needs_flock
+  mkdir -p "$tmp/x/run-at/project/src" "$MISE_STATE_DIR/run-at/abc/project"
+  git -C "$co" worktree add -q "$tmp/run-at/mine/wt"
+  for path in "$tmp/x/run-at/project/src" "$MISE_STATE_DIR/run-at/abc/project" "$tmp/run-at/mine/wt" \
+    "$MISE_STATE_DIR/run-at/../../run-at/mine/wt" "$co"; do
+    dead_run "$path"$'\n'
+    run push "$head" "$zero"
+    [ "$status" -eq 0 ]
+    [ -d "$path" ]
+    [ -d "$dead" ]
+    [ "$(grep -cF "pre-push: left in place: $path:" <<<"$output")" -eq 1 ]
+    rm -r "$dead"
+  done
+  [ -e "$tmp/run-at/mine/wt/a.txt" ]
+}
+
+@test "an empty or a half record, or none, stops no push and deletes no worktree" {
+  needs_flock
+  git -C "$co" worktree add -q --detach "$MISE_STATE_DIR/run-at/abc/checkout"
+  for record in '' "$MISE_STATE_DIR/run-at/abc/checkout" '123'; do
+    dead_run "$record"
+    run push "$head" "$zero"
+    [ "$status" -eq 0 ]
+    [ -e "$MISE_STATE_DIR/run-at/abc/checkout/a.txt" ]
+  done
+  dead_run ''
+  rm "$dead/worktree"
+  run push "$head" "$zero"
+  [ "$status" -eq 0 ]
+  [ -e "$MISE_STATE_DIR/run-at/abc/checkout/a.txt" ]
+}
+
+@test "a record or a lock that is not a regular file is left alone, and not opened" {
+  needs_flock
+  for file in lock worktree; do
+    dead_run ''
+    rm "$dead/$file"
+    mkfifo "$dead/$file"
+    fifo=$dead
+    dead_run ''
+    mv "$dead/$file" "$tmp/elsewhere-$file"
+    ln -s "$tmp/elsewhere-$file" "$dead/$file"
+    start_hook "$file"
+    hook_pid=$last_pid
+    wait_for bash -c '! kill -0 "$1" 2>/dev/null' _ "$hook_pid"
+    wait "$hook_pid"
+    [ -p "$fifo/$file" ]
+    [ -L "$dead/$file" ]
+    rm -r "$fifo" "$dead"
+  done
+}
+
+@test "a run that can't note its worktree stops, before any task" {
+  mkdir "$tmp/bin"
+  printf '#!/bin/sh\ncase "$*" in *worktree.new*) exit 1 ;; esac\nexec /bin/mv "$@"\n' >"$tmp/bin/mv"
+  chmod +x "$tmp/bin/mv"
+  PATH=$tmp/bin:$PATH run push "$head" "$zero"
+  [ "$status" -eq 1 ]
+  [ ! -e "$SEEN" ]
+  nothing_left
+}
+
+@test "a run whose folder has no lock to ask is left alone" {
+  dead_run ''
+  rm "$dead/lock"
+  run push "$head" "$zero"
+  [ "$status" -eq 0 ]
+  [ -d "$dead" ]
+}
+
+@test "a killed hook's mise and tasks end with it, and the next hook removes what they left" {
+  "$repo/scripts/test-slice" --available || skip "no user systemd"
+  export AUTARK8S_TEST_SLICE=autark8s_hook_$$.slice
+  mkfifo "$tmp/block"
+  start_hook first BLOCK="$tmp/block"
+  first_pid=$last_pid
+  wait_for grep -qs '^git reads ' "$SEEN"
+  mise_pid=$(mise_of "$first_pid")
+  task_pid=$(pgrep -P "$mise_pid" | head -n 1)
+  kill -KILL "$first_pid"
+  wait "$first_pid" || true
+  wait_for bash -c '! kill -0 "$1" 2>/dev/null && ! kill -0 "$2" 2>/dev/null' _ "$mise_pid" "$task_pid"
+  run push "$head" "$zero"
+  [ "$status" -eq 0 ]
+  nothing_left
+  wait_for bash -c '[ -z "$(systemctl --user list-units --no-legend "autark8s-tests-$1-*")" ]' _ "$first_pid"
+}
+
+@test "a hook whose mise is killed fails and leaves nothing" {
+  mkfifo "$tmp/block"
+  start_hook hook BLOCK="$tmp/block"
+  hook_pid=$last_pid
+  wait_for grep -qs '^git reads ' "$SEEN"
+  kill -KILL "$(mise_of "$hook_pid")"
+  status=0
+  wait "$hook_pid" || status=$?
+  [ "$status" -ne 0 ]
+  nothing_left
+}
+
+@test "git push runs the installed hook, which stops a commit that fails and lets one that passes through" {
+  git init -q --bare "$tmp/remote.git"
+  git -C "$co" remote add origin "$tmp/remote.git"
+  (cd "$co" && scripts/pre-push --install)
+  FAIL=committed run git -C "$co" push -q origin main
+  [ "$status" -ne 0 ]
+  [[ $output == *"[pre-push] ERROR task failed"* ]]
+  [ -z "$(git -C "$tmp/remote.git" branch --list)" ]
+  run git -C "$co" push -q origin main
+  [ "$status" -eq 0 ]
+  [ "$(git -C "$tmp/remote.git" rev-parse main)" = "$head" ]
+  nothing_left
+}
+
+@test "autark8s.prePush off skips the hook with one line and exit 0" {
+  git -C "$co" config autark8s.prePush off
+  run push "$head" "$zero"
+  [ "$status" -eq 0 ]
+  [ "$output" = "pre-push: skipped: autark8s.prePush is off in the local git config; CI checks the pull request" ]
+  [ ! -e "$SEEN" ]
+}
+
+@test "autark8s.prePush on runs the hook" {
+  git -C "$co" config autark8s.prePush on
+  run push "$head" "$zero"
+  [ "$status" -eq 0 ]
+  [ "$(grep -c '^tree ' "$SEEN")" -eq 1 ]
+}

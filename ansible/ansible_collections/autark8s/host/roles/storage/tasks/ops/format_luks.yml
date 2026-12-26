@@ -8,9 +8,9 @@
     mode: "0700"
 
 - name: Create the keyfile of {{ storage_action.vg }}
-  ansible.builtin.command:
-    cmd: dd if=/dev/urandom of=/etc/luks/{{ storage_action.vg }}.key bs=64 count=1 status=none
-    creates: /etc/luks/{{ storage_action.vg }}.key
+  ansible.builtin.include_tasks: keyfile.yml
+  vars:
+    storage_keyfile: /etc/luks/{{ storage_action.vg }}.key
 
 - name: Keep the keyfile root's alone
   ansible.builtin.file:
@@ -19,30 +19,18 @@
     group: root
     mode: "0600"
 
-- name: "Check before formatting it: {{ storage_action.device }}"
-  ansible.builtin.include_tasks: preflight.yml
+- name: Blank the device before formatting it
+  ansible.builtin.include_tasks: blank.yml
   vars:
-    storage_pf_device: "{{ storage_action.device }}"
-
-- name: Wipe the signatures on {{ storage_action.device }}
-  ansible.builtin.command: wipefs --all --force {{ storage_action.device }}
-  changed_when: true
-
-- name: Scrub the device before formatting it
-  ansible.builtin.include_tasks: scrub.yml
-  vars:
-    storage_scrub_device: "{{ storage_action.device }}"
+    storage_ref: "{{ storage_action.at }}"
 
 - name: Format the device as LUKS2, labelled {{ storage_action.vg }}
   ansible.builtin.command: >-
     cryptsetup luksFormat --batch-mode --type luks2 --label {{ storage_action.vg }}
-    --key-file /etc/luks/{{ storage_action.vg }}.key {{ storage_action.device }}
+    --key-file /etc/luks/{{ storage_action.vg }}.key {{ storage_device }}
   changed_when: true
 
 - name: Add the host's passphrase as a second key
-  community.crypto.luks_device:
-    device: "{{ storage_action.device }}"
-    state: present
-    keyfile: /etc/luks/{{ storage_action.vg }}.key
-    new_passphrase: "{{ luks_passphrase }}"
-  no_log: true
+  ansible.builtin.include_tasks: add_passphrase.yml
+  vars:
+    storage_wired: "{{ storage_action }}"

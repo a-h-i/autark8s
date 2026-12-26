@@ -1,0 +1,37 @@
+#!/usr/bin/env -S scripts/traced bash
+#MISE description="Vet the Go modules (go vet)"
+#MISE tags=["check"]
+#MISE sources=[
+#MISE   "scripts/traced",
+#MISE   "mise.lock",
+#MISE   "cli/**",
+#MISE   "dev-platform/**",
+#MISE   "adi/**",
+#MISE   "scripts/diagrams/**",
+#MISE   "scripts/playbook-docs/**",
+#MISE   "go.work",
+#MISE   "scripts/go.work",
+#MISE   "!@gitignore",
+#MISE ]
+#MISE outputs=[".cache/lint/go"]
+#MISE output="summary"
+#MISE cache={enabled=true, command_inputs=["scripts/test-capabilities"]}
+# shellcheck shell=bash
+# This Source Code Form is subject to the terms of the Mozilla Public
+# License, v. 2.0. If a copy of the MPL was not distributed with this
+# file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+# go vet on each Go module.
+set -euo pipefail
+go -C cli vet ./...
+GOOS=linux go -C dev-platform vet ./...
+go -C adi vet ./...
+go -C adi/bridge vet ./...
+go -C adi/drivers/azure vet ./...
+go -C adi/drivers/google vet ./...
+go -C adi/drivers/rfc2136 vet ./...
+go -C adi/drivers/route53 vet ./...
+go -C scripts/diagrams vet ./...
+go -C scripts/playbook-docs vet ./...
+mkdir -p .cache/lint
+echo passed >.cache/lint/go

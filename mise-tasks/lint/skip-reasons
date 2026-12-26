@@ -1,0 +1,19 @@
+#!/usr/bin/env bash
+#MISE description="Fail on a test that skips without saying why"
+#MISE tags=["check"]
+#MISE sources=["mise-tasks/lint/skip-reasons", "mise-tasks/tests/**", "tests/**"]
+# This Source Code Form is subject to the terms of the Mozilla Public
+# License, v. 2.0. If a copy of the MPL was not distributed with this
+# file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+# Fails on a `skip` with no reason, or an empty one, in the script tests: the list of skips at the end of a run can
+# then only say that a test did not run. Comment lines are not read, and a `skip` straight after a `{` or a `)` is
+# not seen. Usage: mise run lint:skip-reasons
+set -uo pipefail
+found=$(grep -rnE '(^|\|\||&&|;|then|else|do)[[:space:]]*skip[[:space:]]*($|;|\}|#|""|'"''"')' mise-tasks/tests tests \
+  --exclude='*.md' --exclude-dir=.bats 2>/dev/null | grep -vE '^[^:]+:[0-9]+:[[:space:]]*#')
+[[ -n $found ]] || exit 0
+while IFS= read -r line; do
+  echo "${line%%:*}:$(cut -d: -f2 <<<"$line"): skip gives no reason: say what the machine lacks, as in skip \"xorriso is not installed\"" >&2
+done <<<"$found"
+exit 1

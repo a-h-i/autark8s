@@ -17,6 +17,7 @@ import (
 	"testing"
 
 	"github.com/a-h-i/autark8s/cli/autark8s/cmd/interact"
+	"github.com/a-h-i/autark8s/cli/internal/tool/tooltest"
 )
 
 const (
@@ -44,8 +45,8 @@ func newSyncProject(t *testing.T, node string) syncProject {
 	p := syncProject{t.TempDir(), t.TempDir(), t.TempDir()}
 	t.Setenv("XDG_RUNTIME_DIR", p.runtimeDir)
 	stubTool(t, "findmnt", "#!/bin/sh\necho tmpfs\n")
-	stubTool(t, "sops", "#!/bin/sh\necho sops >>"+p.answers+"/calls\nprintf eA==\n")
-	stubTool(t, "talosctl", "#!/bin/sh\necho talosctl >>"+p.answers+"/calls\ncase \"$*\" in gen*) touch client.key client.csr client.crt ;; *) for last; do :; done; touch \"$last\" ;; esac\n")
+	stubTool(t, "sops", "#!/bin/sh\necho sops >>"+p.answers+"/calls\ncase \"$*\" in "+tooltest.TalosCA(t)+" *) printf eA== ;; esac\n")
+	stubTool(t, "talosctl", "#!/bin/sh\necho talosctl >>"+p.answers+"/calls\nfor last; do :; done; touch \"$last\"\n")
 	stubTool(t, "kubectl", `#!/bin/sh
 echo kubectl >>`+p.answers+`/calls
 code=$(cat `+p.answers+`/kubectl 2>/dev/null || echo 0)
@@ -67,7 +68,7 @@ state-rm) shift 2; [ "$1" = -no-color ] || exit 8; shift; echo "$*" >>`+p.answer
 esac
 exit "$(cat `+p.answers+`/$name 2>/dev/null || echo 0)"
 `)
-	p.write(t, "autark8s.yaml", "observability: { base_remote_url: https://ingest.example.com/acme }\nrepo: { url: \"ssh://git@github.com/o/p\" }\ndns: { infra: { zone: infra.example.com }, acme_email: admin@example.com }\n")
+	p.write(t, "autark8s.yaml", "observability: { base_remote_url: https://ingest.example.com/acme }\nrepo: { url: \"ssh://git@github.com/o/p\" }\ndns: { infra: { zone: infra.example.com } }\ncertificates: { issuers: { letsencrypt-dns01: { acme: { server: https://acme-v02.api.letsencrypt.org/directory, email: admin@example.com, challenge: dns01 } } } }\n")
 	host, err := os.ReadFile(filepath.Join("..", "..", "internal", "entail", "testdata", "hosts", "h6.yaml"))
 	if err != nil {
 		t.Fatal(err)
@@ -120,7 +121,7 @@ func (p syncProject) sync(t *testing.T, in io.Reader, args ...string) (string, e
 	t.Helper()
 	os.Remove(filepath.Join(p.answers, "calls"))
 	out, err := runIn(t, in, append([]string{"--project", p.root, "cluster", "sync", "ci"}, args...)...)
-	left, _ := filepath.Glob(filepath.Join(p.runtimeDir, "autark8s", "ci", ".private.*"))
+	left, _ := filepath.Glob(filepath.Join(p.runtimeDir, "autark8s", "*", "*", "ci", ".private.*"))
 	if len(left) > 0 {
 		t.Errorf("left behind: %v", left)
 	}

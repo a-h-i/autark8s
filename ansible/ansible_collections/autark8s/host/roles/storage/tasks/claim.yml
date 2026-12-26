@@ -1,0 +1,10 @@
+---
+# Sets storage_device as resolve.yml does, and refuses one that is protected, or in use beyond storage_pf_below.
+- name: Find the device to change
+  ansible.builtin.include_tasks: resolve.yml
+
+- name: Check the device before changing it
+  ansible.builtin.include_tasks: preflight.yml
+  vars:
+    storage_pf_device: "{{ storage_device }}"
+  when: storage_device is truthy

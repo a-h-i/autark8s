@@ -1,0 +1,7 @@
+component: Added
+kind: cli
+body: |-
+  Run `autark8s hetzner auction init` to create the sample config offline. Existing files are left untouched. Review the settings before running `watch`. The sample enables the optional userscript, which can press Order.
+custom:
+  Title: |-
+    Create a Hetzner auction config from the CLI.

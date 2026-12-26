@@ -119,7 +119,8 @@ tree_env() {
   while IFS= read -r name; do
     scrub+=(-u "$name")
   done < <(compgen -e | grep '^ANSIBLE_')
-  env "${scrub[@]}" ANSIBLE_NOCOLOR=1 SOPS_AGE_KEY_FILE="$HOST_VM_STATE/age.key" mise -C "$HOST_VM_TOOLS" exec -- "$@"
+  env "${scrub[@]}" ANSIBLE_NOCOLOR=1 SOPS_AGE_KEY_FILE="$HOST_VM_STATE/age.key" \
+    MISE_TRUSTED_CONFIG_PATHS="$HOST_VM_STATE:$HOST_VM_TOOLS" mise -C "$HOST_VM_TOOLS" exec -- "$@"
 }
 
 # tree_exec <tree> <name> <args...>: that tree's script <name> (autark8s-<name> in its tools tree, else scripts/<name>), with its tools first on PATH and the tree as the project.
@@ -158,7 +159,7 @@ tree_ansible() {
   shift 2
   case $playbook in
     host | storage) verb=configure ;;
-    install | update | reboot) verb=$playbook ;;
+    install | update | reboot | wipe) verb=$playbook ;;
     *) vm_die "no host verb runs the playbook $playbook" ;;
   esac
   while (($#)); do
@@ -177,7 +178,7 @@ tree_host() {
     mkdir -p "$bin"
     tree_env go -C "$tree/cli" build -o "$bin/autark8s" ./autark8s >&2 || vm_die "can't build the CLI of $tree"
   fi
-  tree_env bash -c 'PATH=$1/autark8s-tools/bin:$2:$PATH exec "$2/autark8s" --project "$1" host "${@:3}"' _ "$tree" "$bin" "$@" </dev/null
+  tree_env bash -c 'PATH=$2:$PATH exec "$2/autark8s" --project "$1" host "${@:3}"' _ "$tree" "$bin" "$@" </dev/null
 }
 
 # tree_connection: writes $HOST_VM_STATE/connection.yml, the variables that reach the VM's SSH through QEMU's port forward.

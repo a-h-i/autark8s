@@ -101,7 +101,7 @@ type volume struct {
 	} `yaml:"secret"`
 }
 
-type socketVolume struct {
+type memoryVolume struct {
 	Name     string `yaml:"name"`
 	EmptyDir struct {
 		Medium    string `yaml:"medium"`
@@ -111,9 +111,9 @@ type socketVolume struct {
 
 func socketVolumeName(provider string) string { return "adi-socket-" + provider }
 
-// driverSocketVolume is the provider's own socket folder, in memory.
-func driverSocketVolume(provider string) socketVolume {
-	v := socketVolume{Name: socketVolumeName(provider)}
+// emptyFolder is a small folder of the pod's own, in memory.
+func emptyFolder(name string) memoryVolume {
+	v := memoryVolume{Name: name}
 	v.EmptyDir.Medium = "Memory"
 	v.EmptyDir.SizeLimit = "1Mi"
 	return v
@@ -121,6 +121,16 @@ func driverSocketVolume(provider string) socketVolume {
 
 func driverSocketMount(provider string) mount {
 	return mount{Name: socketVolumeName(provider), MountPath: socketDir(provider)}
+}
+
+// tokenDir is where Kubernetes mounts the pod's ServiceAccount token in each container that mounts nothing there.
+const tokenDir = "/var/run/secrets/kubernetes.io/serviceaccount"
+
+// noTokenVolumeName names the empty folder a driver mounts over tokenDir.
+const noTokenVolumeName = "adi-no-token"
+
+func noTokenMount() mount {
+	return mount{Name: noTokenVolumeName, MountPath: tokenDir, ReadOnly: true}
 }
 
 func writerVolumeName(provider string) string { return "writer-" + provider }
@@ -139,7 +149,7 @@ func writerVolumeMount(provider string) mount {
 }
 
 // driverSidecar is the provider's driver, a native sidecar serving its socket in a folder that no other driver mounts.
-func driverSidecar(p DNSProvider) any {
+func driverSidecar(p DNSProvider, more ...mount) any {
 	type capabilities struct {
 		Drop []string `yaml:"drop"`
 	}
@@ -185,7 +195,7 @@ func driverSidecar(p DNSProvider) any {
 		Resources: struct {
 			Requests requests `yaml:"requests"`
 		}{requests{"5m", "64Mi"}},
-		VolumeMounts: []mount{driverSocketMount(p.Name)},
+		VolumeMounts: append([]mount{driverSocketMount(p.Name)}, more...),
 	}
 }
 
@@ -204,7 +214,7 @@ func bridgePatch(providers []DNSProvider) any {
 	for _, p := range providers {
 		spec.InitContainers = append(spec.InitContainers, driverSidecar(p))
 		spec.Containers[0].VolumeMounts = append(spec.Containers[0].VolumeMounts, writerVolumeMount(p.Name), driverSocketMount(p.Name))
-		spec.Volumes = append(spec.Volumes, writerVolume(p.Name), driverSocketVolume(p.Name))
+		spec.Volumes = append(spec.Volumes, writerVolume(p.Name), emptyFolder(socketVolumeName(p.Name)))
 	}
 	type template struct {
 		Spec podSpec `yaml:"spec"`
@@ -230,12 +240,13 @@ type jsonPatch struct {
 // instancePatches make one external-dns serve one provider, through the bridge beside it and the provider's driver.
 func instancePatches(p DNSProvider, all []DNSProvider) []jsonPatch {
 	patches := []jsonPatch{
-		{"add", "/spec/values/initContainers", []any{driverSidecar(p)}},
+		{"add", "/spec/values/initContainers", []any{driverSidecar(p, noTokenMount())}},
 		{"add", "/spec/values/provider/webhook/args/-", "--provider=" + p.Name},
 		{"add", "/spec/values/provider/webhook/extraVolumeMounts/-", writerVolumeMount(p.Name)},
 		{"add", "/spec/values/provider/webhook/extraVolumeMounts/-", driverSocketMount(p.Name)},
 		{"add", "/spec/values/extraVolumes/-", writerVolume(p.Name)},
-		{"add", "/spec/values/extraVolumes/-", driverSocketVolume(p.Name)},
+		{"add", "/spec/values/extraVolumes/-", emptyFolder(socketVolumeName(p.Name))},
+		{"add", "/spec/values/extraVolumes/-", emptyFolder(noTokenVolumeName)},
 		{"replace", "/spec/values/domainFilters", p.Names},
 		{"replace", "/spec/values/txtOwnerId", Owner("${CLUSTER_NAME}", p.Name)},
 		{"add", "/spec/values/txtPrefix", OwnerPrefix},

@@ -9,6 +9,10 @@ description = "The host VM test's images and logs, which git ignores."
 paths = ['''^\.cache/host-vm/''']
 
 [[allowlists]]
+description = "The package tests' fixtures, which git ignores. Their throwaway keys exist while a test runs."
+paths = ['''^\.cache/test-fixtures/''']
+
+[[allowlists]]
 description = "The CLI's key tests. They hold made-up keys and a private key's first line, with no key after it."
 paths = ['''^cli/internal/project/admin_test\.go$''']
 

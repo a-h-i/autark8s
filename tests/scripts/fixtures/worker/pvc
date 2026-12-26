@@ -1,0 +1,3 @@
+PersistentVolumeClaim   data-e2e-leaves-0   default   pvc-DATA   any-disk   small-worker-2
+PersistentVolumeClaim   data-e2e-stays-0    default   pvc-STAYS   any-disk   small-worker-1
+PersistentVolumeClaim   kept-e2e-leaves-0   default   pvc-KEPT   any-disk   small-worker-2

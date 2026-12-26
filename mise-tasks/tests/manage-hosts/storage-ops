@@ -1,0 +1,704 @@
+#!/usr/bin/env -S scripts/traced bats
+#MISE description="Tests for the storage role's apply steps (tasks/ops/*.yml, scrub.yml, keyfile.yml and keyfiles.yml)"
+#MISE depends=["ansible-deps"]
+#MISE sources=[
+#MISE   "scripts/traced",
+#MISE   "ansible/ansible_collections/autark8s/host/plugins/**",
+#MISE   "ansible/ansible_collections/autark8s/host/meta/**",
+#MISE   "ansible/ansible_collections/autark8s/host/roles/storage/**",
+#MISE   "ansible/ansible_collections/ansible",
+#MISE   "ansible/ansible_collections/autark8s/__synthetic__",
+#MISE   "ansible/ansible_collections/autark8s/host/__synthetic__",
+#MISE   "ansible/ansible_collections/autark8s/host/roles/__synthetic__",
+#MISE   "ansible/ansible_collections/autark8s/host/roles/__init__.py",
+#MISE   "!@gitignore",
+#MISE   "!**/__pycache__/**",
+#MISE ]
+#MISE outputs=[".cache/test-notes/manage-hosts-storage-ops"]
+#MISE output="summary"
+#MISE cache={enabled=true, command_inputs=["scripts/test-capabilities"]}
+# shellcheck shell=bats
+# This Source Code Form is subject to the terms of the Mozilla Public
+# License, v. 2.0. If a copy of the MPL was not distributed with this
+# file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+# Tests for the storage role's apply steps (tasks/ops/*.yml, scrub.yml, keyfile.yml and keyfiles.yml), the real task files run by Ansible on
+# this machine with a local connection and stub disk tools first on PATH. Each stub records its arguments to one
+# file and answers as the real tool does; a call a stub doesn't expect fails. No real disk tool is ever reached.
+
+setup() {
+  repo=$(cd "$BATS_TEST_DIRNAME/../../.." && pwd -P)
+  # What a tool looks for in the working folder is not looked for in the repository.
+  cd "$BATS_TEST_TMPDIR" || return
+  export HOME=$BATS_TEST_TMPDIR/home TMPDIR=$BATS_TEST_TMPDIR/tmp
+  mkdir -p "$HOME" "$TMPDIR"
+  export ANSIBLE_CONFIG=$BATS_TEST_TMPDIR/ansible.cfg ANSIBLE_LOCAL_TEMP=$BATS_TEST_TMPDIR/ansible-local
+  ANSIBLE_PYTHON_INTERPRETER=$(command -v python3)
+  export ANSIBLE_REMOTE_TEMP=$BATS_TEST_TMPDIR/ansible-remote ANSIBLE_PYTHON_INTERPRETER
+  export ANSIBLE_COLLECTIONS_PATH=$repo/ansible:$repo/ansible/collections ANSIBLE_NOCOLOR=1
+  : >"$ANSIBLE_CONFIG"
+  stub=$BATS_TEST_TMPDIR/stub
+  mkdir -p "$stub/bin"
+  export STUB=$stub STUB_SIZE=1073741824 STUB_PARTX_DELETE=ok
+  # The second scrub starts 16 MiB before the end of a 1 GiB device.
+  end=$((1073741824 - 16777216))
+  uuid=c0c00011:00004000:80000000:00000011
+  drive=nvme-EXAMPLE_NVME_1TB_S0000003
+  guid1=0b6f3c52-5e7d-4a3f-9c1e-2d7a8b9c0d11
+  guid2=5c9e1a7b-3d2f-4e8a-b6c4-1f0e9d8c7b22
+  luks=7d1c2b3a-4f5e-4a6b-8c7d-9e0f1a2b3c44
+  pv=Ab1cDe-F2gH-i3Jk-L4mN-o5Pq-R6sT-u7VwXy
+  # The host: partitions 5 and 6 of the drive, nvme0n1, idle, and an idle clone of the drive, nvme1n1, which the
+  # by-partuuid links point at.
+  part5='{"name": "/dev/nvme0n1p5", "maj:min": "259:5", "type": "part", "start": 2048}'
+  part6='{"name": "/dev/nvme0n1p6", "maj:min": "259:6", "type": "part", "start": 4196352}'
+  clone='{"name": "/dev/nvme1n1", "maj:min": "259:8", "type": "disk", "start": null, "children": [
+    {"name": "/dev/nvme1n1p5", "maj:min": "259:9", "type": "part", "start": 2048},
+    {"name": "/dev/nvme1n1p6", "maj:min": "259:10", "type": "part", "start": 4196352}]}'
+  # A logical volume that is open on one of them.
+  held='{"name": "/dev/mapper/old-a", "maj:min": "253:3", "type": "lvm", "start": null}'
+  at5="\"drive\": \"$drive\", \"number\": 5, \"partuuid\": \"$guid1\", \"start\": 2048"
+  at6="\"drive\": \"$drive\", \"number\": 6, \"partuuid\": \"$guid2\", \"start\": 4196352"
+  write_stubs
+  host_has "$part5" "$part6"
+  table_has "5 $guid1 2048" "6 $guid2 4196352"
+  cat >"$BATS_TEST_TMPDIR/play.yml" <<'EOF'
+- name: Storage op
+  hosts: localhost
+  gather_facts: false
+  tasks:
+    - name: Run one of the storage role's apply steps
+      ansible.builtin.include_role:
+        name: autark8s.host.storage
+        tasks_from: "{{ storage_test_op }}"
+EOF
+}
+
+# The disk tools the ops call, which answer, and the ones they must never call, which only record and fail.
+tools=(blockdev blkdiscard wipefs mdadm sgdisk partx lsblk readlink sfdisk pvs vgchange vgremove pvremove pvresize pvmove lvs cryptsetup udevadm)
+tripwires=(dd parted dmsetup)
+
+# host_has <partition of the drive as lsblk's JSON>...: what lsblk lists, those partitions and the clone.
+host_has() {
+  local IFS=,
+  printf '{"blockdevices": [{"name": "/dev/nvme0n1", "maj:min": "259:0", "type": "disk", "start": null, "children": [%s]}, %s]}\n' \
+    "$*" "$clone" >"$stub/lsblk.json"
+}
+
+# changes_after <command> <partition of the drive as lsblk's JSON>...: what lsblk lists once that command has run.
+changes_after() {
+  mv "$stub/lsblk.json" "$stub/before.json"
+  echo "$1" >"$stub/after"
+  shift
+  host_has "$@"
+  mv "$stub/lsblk.json" "$stub/after.json"
+  mv "$stub/before.json" "$stub/lsblk.json"
+}
+
+# table_has "<number> <GUID> <start>"...: the drive's partition table.
+table_has() {
+  local row n guid start rows=()
+  for row in "$@"; do
+    read -r n guid start <<<"$row"
+    rows+=("{\"node\": \"/dev/disk/by-id/$drive-part$n\", \"start\": $start, \"size\": 2097152, \"uuid\": \"${guid^^}\"}")
+  done
+  local IFS=,
+  printf '{"partitiontable": {"label": "gpt", "sectorsize": 512, "partitions": [%s]}}\n' "${rows[*]}" >"$stub/sfdisk.json"
+}
+
+# holds <device> <type> <uuid>: the signature wipefs finds on it, twice for LUKS2, which has two headers; nothing on
+# any other device.
+holds() {
+  local sign="{\"type\": \"$2\", \"uuid\": \"$3\"}"
+  [[ $2 != crypto_LUKS ]] || sign+=", $sign"
+  echo "{\"signatures\": [$sign]}" >"$stub/holds.${1##*/}"
+}
+
+write_stubs() {
+  local t
+  # Every stub records "<tool> <args>" first, and changes the host if changes_after named that command.
+  for t in "${tools[@]}" "${tripwires[@]}"; do
+    printf '#!/usr/bin/env bash\ncall="%s $*"\n' "$t" >"$stub/bin/$t"
+    cat >>"$stub/bin/$t" <<'EOF'
+echo "$call" >>"$STUB/calls"
+if [[ -f $STUB/after && $call == "$(<"$STUB/after")" ]]; then cp "$STUB/after.json" "$STUB/lsblk.json"; fi
+EOF
+  done
+  for t in "${tripwires[@]}"; do
+    printf 'echo "stub %s: not expected here: $*" >&2\nexit 2\n' "$t" >>"$stub/bin/$t"
+  done
+  cat >>"$stub/bin/blockdev" <<'EOF'
+[[ $1 == --getsize64 && $2 == /dev/* ]] || { echo "stub blockdev: unexpected arguments: $*" >&2; exit 2; }
+echo "$STUB_SIZE"
+EOF
+  # blkdiscard opens its last argument; a path that isn't a device fails as the real tool does on a host.
+  cat >>"$stub/bin/blkdiscard" <<'EOF'
+[[ $1 == --zeroout && $2 == --offset && $4 == --length ]] || { echo "stub blkdiscard: unexpected arguments: $*" >&2; exit 2; }
+[[ ${@: -1} == /dev/* ]] || { echo "blkdiscard: cannot open ${@: -1}: No such file or directory" >&2; exit 1; }
+EOF
+  cat >>"$stub/bin/wipefs" <<'EOF'
+case "$*" in
+  "--json --output TYPE,UUID /dev/"*) cat "$STUB/holds.${4##*/}" 2>/dev/null || echo '{"signatures": []}' ;;
+  "--all --force /dev/"*) ;;
+  *) echo "stub wipefs: unexpected arguments: $*" >&2; exit 2 ;;
+esac
+EOF
+  cat >>"$stub/bin/mdadm" <<'EOF'
+case "$1" in
+  --stop) echo "mdadm: stopped $2" >&2 ;;
+  --zero-superblock) ;;
+  *) echo "stub mdadm: unexpected arguments: $*" >&2; exit 2 ;;
+esac
+EOF
+  cat >>"$stub/bin/sgdisk" <<'EOF'
+case "$1" in
+  --delete=* | --new=*) echo "The operation has completed successfully." ;;
+  --zap-all) printf 'GPT data structures destroyed! You may now partition the disk using fdisk or\nother utilities.\n' ;;
+  *) echo "stub sgdisk: unexpected arguments: $*" >&2; exit 2 ;;
+esac
+EOF
+  # partx --delete exits 0 for a partition the kernel doesn't have (ENXIO, util-linux 2.40 del_parts), and 1 for
+  # any other error, with the message del_parts_warnx prints.
+  cat >>"$stub/bin/partx" <<'EOF'
+case "$1" in
+  --update) ;;
+  --delete)
+    if [[ $2 == --nr && $STUB_PARTX_DELETE == busy ]]; then echo "partx: /dev/sdb: error deleting partition $3" >&2; exit 1; fi ;;
+  *) echo "stub partx: unexpected arguments: $*" >&2; exit 2 ;;
+esac
+EOF
+  # lsblk: the host's tree, and from it a device's own row and the rows of what is on it. STUB_ROW and STUB_TREE, when
+  # set, are the blockdevices it answers for one device instead.
+  cat >>"$stub/bin/lsblk" <<'EOF'
+dev=${@: -1}
+of() {
+  python3 -c '
+import json, sys
+def walk(n):
+    yield n
+    for c in n.get("children", []): yield from walk(c)
+tree = json.load(open(sys.argv[1]))["blockdevices"]
+me = next(n for d in tree for n in walk(d) if n["name"] == sys.argv[2])
+rows = [me] if sys.argv[3] == "own" else sorted(walk(me), key=lambda n: [int(x) for x in n["maj:min"].split(":")])
+keep = ("name", "maj:min") if sys.argv[3] == "own" else ("name", "maj:min", "type", "mountpoints")
+print(json.dumps({"blockdevices": [{k: r.get(k, [None]) for k in keep} for r in rows]}))' "$STUB/lsblk.json" "$dev" "$1"
+}
+case "$*" in
+  "--json --paths -o NAME,MAJ:MIN,TYPE,START") cat "$STUB/lsblk.json" ;;
+  "--json --nodeps --paths --output NAME,MAJ:MIN "*)
+    if [[ -n ${STUB_ROW:-} ]]; then printf '{"blockdevices": [%s]}\n' "$STUB_ROW"; else of own; fi ;;
+  "--json --list --paths --output NAME,MAJ:MIN,TYPE,MOUNTPOINTS "*)
+    if [[ -n ${STUB_TREE:-} ]]; then printf '{"blockdevices": [%s]}\n' "$STUB_TREE"; else of all; fi ;;
+  *) echo "stub lsblk: unexpected arguments: $*" >&2; exit 2 ;;
+esac
+EOF
+  cat >>"$stub/bin/readlink" <<'EOF'
+[[ $* == "-e /dev/disk/by-id/"* ]] || exec /usr/bin/readlink "$@"
+echo /dev/nvme0n1
+EOF
+  cat >>"$stub/bin/sfdisk" <<'EOF'
+[[ $* == "--json /dev/disk/by-id/"* ]] || { echo "stub sfdisk: unexpected arguments: $*" >&2; exit 2; }
+cat "$STUB/sfdisk.json"
+EOF
+  # pvs: the device number LVM has for a physical volume (STUB_PV_AT), and where one starts and ends (STUB_PV_SIZE).
+  cat >>"$stub/bin/pvs" <<'EOF'
+case "$*" in
+  "--noheadings -o pv_major,pv_minor --select pv_uuid="*) printf '%b' "${STUB_PV_AT-  259 5\n}" ;;
+  "--noheadings --units b --nosuffix -o pe_start,pv_size /dev/"*) printf '%b' "${STUB_PV_SIZE-  1048576 1069547520\n}" ;;
+  *) echo "stub pvs: unexpected arguments: $*" >&2; exit 2 ;;
+esac
+EOF
+  # lvs: the logical volumes of vms, with an unfinished move while STUB_MOVE is set.
+  cat >>"$stub/bin/lvs" <<'EOF'
+[[ $* == "--all --noheadings --options lv_name,lv_attr vms" ]] || { echo "stub lvs: unexpected arguments: $*" >&2; exit 2; }
+echo "  a         -wI-a-----"
+[[ -z ${STUB_MOVE:-} ]] || echo "  [pvmove0] p-C-aom---"
+EOF
+  cat >>"$stub/bin/cryptsetup" <<'EOF'
+case "$1" in
+  luksDump) printf 'LUKS header information\nVersion:       \t2\nUUID:          \t%s\n\nKeyslots:\n  0: luks2\n' "$STUB_LUKS" ;;
+  status) printf '  type:    LUKS2\n  offset:  32768 sectors\n  size:    2064384 sectors\n' ;;
+  erase | close | resize) ;;
+  *) echo "stub cryptsetup: unexpected arguments: $*" >&2; exit 2 ;;
+esac
+EOF
+  chmod +x "$stub/bin/"*
+}
+
+# stubs_first: every disk tool, and every one that must not run, resolves to its stub on the play's PATH.
+stubs_first() {
+  local t found
+  for t in "${tools[@]}" "${tripwires[@]}"; do
+    found=$(PATH="$stub/bin:$PATH" command -v "$t" || true)
+    [ "$found" = "$stub/bin/$t" ] || {
+      echo "$t resolves to $found, not its stub: refusing to run"; return 1
+    }
+  done
+}
+
+# op <op file> <storage_action as JSON>: runs that real op file once; $output is Ansible's, $stub/calls the commands.
+op() {
+  stubs_first
+  printf '{"storage_test_op": "%s", "storage_plan_result": {"protected": [], "root_vg_uuid": "vg-root"}, "storage_action": %s}\n' "$1" "$2" \
+    >"$BATS_TEST_TMPDIR/vars.json"
+  : >"$stub/calls"
+  PATH="$stub/bin:$PATH" run ansible-playbook -i localhost, -c local "$BATS_TEST_TMPDIR/play.yml" \
+    -e "@$BATS_TEST_TMPDIR/vars.json"
+  local IFS='|'
+  if grep -qE "^(${tripwires[*]}) " "$stub/calls"; then
+    echo "a tool the op must not call ran:"
+    cat "$stub/calls"; return 1
+  fi
+}
+
+# line <pattern>: the number of the first recorded command matching the extended regex, or 0.
+line() { { grep -nE -m1 -- "$1" "$stub/calls" || echo 0; } | cut -d: -f1; }
+# calls <pattern>: how many recorded commands match it.
+calls() { grep -cE -- "$1" "$stub/calls" || true; }
+
+passes() { [ "$status" -eq 0 ] || {
+  echo "$output"
+  cat "$stub/calls"; return 1
+}; }
+fails() { [ "$status" -ne 0 ] || {
+  echo "the play should have failed"
+  cat "$stub/calls"; return 1
+}; }
+
+# no_loop_clash: Ansible didn't warn that a loop's variable was already in use, nor anything else.
+no_loop_clash() {
+  if [[ $output == *"already in use"* || $output == *"[WARNING]"* ]]; then
+    echo "$output"; return 1
+  fi
+}
+
+# scrubbed <device>: blkdiscard zeroed the first and the last 16 MiB of that device, once each.
+scrubbed() {
+  local at
+  for at in 0 "$end"; do
+    [ "$(calls "^blkdiscard --zeroout --offset $at --length 16777216 $1\$")" -eq 1 ] \
+      || {
+        echo "$1 not scrubbed at offset $at"
+        cat "$stub/calls"; return 1
+      }
+  done
+}
+
+# only_devices_scrubbed <n>: blkdiscard ran <n> times, each time on a device path, never on an offset.
+only_devices_scrubbed() {
+  [ "$(calls '^blkdiscard ')" -eq "$1" ] || {
+    echo "expected $1 scrubs"
+    cat "$stub/calls"; return 1
+  }
+  if grep -E '^blkdiscard ' "$stub/calls" | grep -vqE ' /dev/[^ ]+$'; then
+    echo "blkdiscard was given something other than a device:"
+    grep -E '^blkdiscard ' "$stub/calls"; return 1
+  fi
+}
+
+# only_the_drive_written: no command that writes named the clone, or a by-partuuid link, which may lead to it.
+only_the_drive_written() {
+  local writes='^(wipefs --all|blkdiscard|mdadm|sgdisk|partx|pvremove|pvresize|cryptsetup (erase|close|resize)) '
+  if grep -E "$writes" "$stub/calls" | grep -E 'nvme1n1|by-partuuid'; then
+    echo "a step wrote to the clone"; return 1
+  fi
+}
+
+# stops <message>: the step stopped with that message.
+stops() {
+  fails
+  [[ ${output//$'\n'/ } == *"$1"* ]] || {
+    echo "$output"; return 1
+  }
+}
+
+# refuses <message>: the step stopped with that message, and no command that writes ran.
+refuses() {
+  stops "$1"
+  [ "$(calls '^(wipefs --all|blkdiscard|mdadm|sgdisk|partx|vgchange|vgremove|pvremove|pvresize|cryptsetup (erase|close|resize)) ')" -eq 0 ] || {
+    echo "it wrote before it stopped"
+    cat "$stub/calls"; return 1
+  }
+}
+
+# A partition of the drive with something on it: <number> <start> <child as lsblk's JSON>.
+with_child() {
+  echo "{\"name\": \"/dev/nvme0n1p$1\", \"maj:min\": \"259:$1\", \"type\": \"part\", \"start\": $2, \"children\": [$3]}"
+}
+
+# stop_array [<what is on the array as lsblk's JSON>]: stops the array on partitions 5 and 6, which then has no members.
+stop_array() {
+  local raid="{\"name\": \"/dev/md127\", \"maj:min\": \"9:127\", \"type\": \"raid1\", \"start\": null, \"children\": [${1:-}]}"
+  local sb="\"holds\": {\"type\": \"linux_raid_member\", \"uuid\": \"${uuid//:/}\"}"
+  host_has "$(with_child 5 2048 "$raid")" "$(with_child 6 4196352 "$raid")"
+  changes_after "mdadm --stop /dev/md127" "$part5" "$part6"
+  op ops/stop_array "{\"action\": \"stop_array\", \"target\": \"/dev/md127\", \"uuid\": \"$uuid\",
+    \"at\": {\"array\": \"$uuid\", \"members\": [{$at5, $sb}, {$at6, $sb}]}, \"members\": [{$at5, $sb}, {$at6, $sb}]}"
+}
+
+@test "stopping an array scrubs each member's device, not the offset" {
+  holds /dev/nvme0n1p5 linux_raid_member "$uuid"
+  holds /dev/nvme0n1p6 linux_raid_member "$uuid"
+  stop_array
+  passes
+  no_loop_clash
+  [ "$(calls "^mdadm --stop /dev/md127\$")" -eq 1 ]
+  [ "$(calls "^mdadm --zero-superblock /dev/nvme0n1p[56]\$")" -eq 2 ]
+  scrubbed /dev/nvme0n1p5
+  scrubbed /dev/nvme0n1p6
+  only_devices_scrubbed 4
+  only_the_drive_written
+}
+
+@test "an array with a member that holds another array's superblock is not stopped" {
+  holds /dev/nvme0n1p5 linux_raid_member "$uuid"
+  holds /dev/nvme0n1p6 linux_raid_member c0c00022:00004000:80000000:00000022
+  stop_array
+  refuses "partition 6 of $drive (/dev/nvme0n1p6) doesn't hold linux_raid_member"
+}
+
+@test "an array with something open on it is not stopped" {
+  holds /dev/nvme0n1p5 linux_raid_member "$uuid"
+  holds /dev/nvme0n1p6 linux_raid_member "$uuid"
+  stop_array "$held"
+  refuses "/dev/mapper/old-a (lvm) is open on it"
+}
+
+# wipe_drive: wipes the drive, with partition 6 blanked first and partition 5 last.
+wipe_drive() {
+  op ops/wipe_drive "{\"action\": \"wipe_drive\", \"target\": \"$drive\", \"drive\": \"$drive\",
+    \"at\": {\"drive\": \"$drive\"}, \"holds\": [], \"partitions\": [{$at6}, {$at5}]}"
+}
+
+@test "wiping a drive scrubs each of its partitions, not the offset" {
+  wipe_drive
+  passes
+  no_loop_clash
+  [ "$(calls "^sgdisk --zap-all /dev/nvme0n1\$")" -eq 1 ]
+  scrubbed /dev/nvme0n1p5
+  scrubbed /dev/nvme0n1p6
+  scrubbed /dev/nvme0n1
+  only_devices_scrubbed 6
+  only_the_drive_written
+}
+
+@test "a drive with something open on one of its partitions is not wiped, whichever is blanked first" {
+  host_has "$part5" "$(with_child 6 4196352 "$held")"
+  wipe_drive
+  refuses "/dev/mapper/old-a (lvm) is open on it"
+  host_has "$(with_child 5 2048 "$held")" "$part6"
+  wipe_drive
+  refuses "/dev/mapper/old-a (lvm) is open on it"
+}
+
+@test "a drive on which something is opened once its partitions are blank keeps its table" {
+  changes_after "blkdiscard --zeroout --offset $end --length 16777216 /dev/nvme0n1p5" "$part5" "$(with_child 6 4196352 "$held")"
+  wipe_drive
+  stops "/dev/nvme0n1: /dev/mapper/old-a (lvm) is open on it"
+  only_devices_scrubbed 4
+  [ "$(calls '^(sgdisk|partx) |^wipefs --all .* /dev/nvme0n1$')" -eq 0 ]
+}
+
+# delete_partition: deletes partition 5 of the drive.
+delete_partition() {
+  op ops/delete_partition "{\"action\": \"delete_partition\", \"target\": \"$drive:5\", \"drive\": \"$drive\",
+    \"number\": 5, \"at\": {$at5}}"
+}
+
+@test "deleting a partition tells the kernel to drop that partition number" {
+  delete_partition
+  passes
+  no_loop_clash
+  scrubbed /dev/nvme0n1p5
+  only_devices_scrubbed 2
+  only_the_drive_written
+  local deleted dropped updated
+  deleted=$(line "^sgdisk --delete=5 /dev/disk/by-id/$drive\$")
+  dropped=$(line "^partx --delete --nr 5 /dev/disk/by-id/$drive\$")
+  updated=$(line "^partx --update /dev/disk/by-id/$drive\$")
+  [ "$deleted" -gt 0 ] && [ "$dropped" -gt "$deleted" ] && [ "$updated" -gt "$dropped" ] \
+    || {
+      echo "expected sgdisk --delete, then partx --delete --nr 5, then partx --update"
+      cat "$stub/calls"; return 1
+    }
+}
+
+@test "a partition whose number now has another GUID, or that something is open on, is not deleted" {
+  table_has "5 $guid2 2048"
+  delete_partition
+  refuses "partition 5 of $drive isn't $guid1 any more: its GUID is $guid2"
+  table_has "5 $guid1 2048"
+  host_has "$(with_child 5 2048 '{"name": "/dev/mapper/vms-a", "maj:min": "253:3", "type": "lvm", "start": null}')"
+  delete_partition
+  refuses "/dev/mapper/vms-a (lvm) is open on it"
+}
+
+@test "a partition the kernel has already dropped is not an error" {
+  host_has "$part6"
+  delete_partition
+  passes
+  [ "$(calls '^(wipefs --all|blkdiscard) ')" -eq 0 ] || {
+    echo "touched a partition that isn't there"
+    cat "$stub/calls"; return 1
+  }
+  [ "$(calls "^sgdisk --delete=5 /dev/disk/by-id/$drive\$")" -eq 1 ]
+  [ "$(calls "^partx --delete --nr 5 /dev/disk/by-id/$drive\$")" -eq 1 ]
+  [ "$(calls "^partx --update /dev/disk/by-id/$drive\$")" -eq 1 ]
+}
+
+@test "a partition the kernel can't drop fails the step" {
+  export STUB_PARTX_DELETE=busy
+  delete_partition
+  fails
+  [[ $output == *"partx: /dev/sdb: error deleting partition 5"* ]] || {
+    echo "$output"; return 1
+  }
+  [ "$(calls '^partx --update ')" -eq 0 ]
+}
+
+@test "a new partition is blanked on its own drive, though a clone's has its GUID" {
+  op ops/create_partition "{\"action\": \"create_partition\", \"target\": \"vms\", \"drive\": \"$drive\", \"number\": 5,
+    \"start\": 2048, \"end\": 2099199, \"name\": \"vms\", \"typecode\": \"8e00\", \"partuuid\": \"$guid1\", \"new_table\": false,
+    \"at\": {$at5}}"
+  passes
+  scrubbed /dev/nvme0n1p5
+  only_devices_scrubbed 2
+  only_the_drive_written
+}
+
+# remove_vg: removes the volume group vms, whose physical volume is partition 5.
+remove_vg() {
+  holds /dev/nvme0n1p5 LVM2_member "$pv"
+  op ops/remove_vg "{\"action\": \"remove_vg\", \"target\": \"vms\", \"vg\": \"vms\", \"vg_uuid\": \"vg-1\",
+    \"pvs\": [{$at5, \"holds\": {\"type\": \"LVM2_member\", \"uuid\": \"$pv\"}}]}"
+}
+
+@test "removing a volume group removes the physical volume on the planned partition" {
+  remove_vg
+  passes
+  no_loop_clash
+  local removed
+  removed=$(line '^vgremove --force --select vg_uuid=vg-1$')
+  [ "$removed" -gt 0 ] && [ "$(line '^pvremove --force --force --yes /dev/nvme0n1p5$')" -gt "$removed" ]
+  only_the_drive_written
+}
+
+@test "a physical volume that something opens once its volume group is gone is not removed" {
+  changes_after "vgremove --force --select vg_uuid=vg-1" "$(with_child 5 2048 "$held")" "$part6"
+  remove_vg
+  stops "/dev/nvme0n1p5: /dev/mapper/old-a (lvm) is open on it"
+  [ "$(calls '^vgremove ')" -eq 1 ]
+  [ "$(calls '^pvremove ')" -eq 0 ]
+}
+
+@test "a volume group whose physical volume LVM finds on another device, or on none, is not removed" {
+  STUB_PV_AT='  259 9\n' remove_vg
+  refuses "LVM finds the physical volume $pv on 259:9 (exit code 0), not on /dev/nvme0n1p5 alone"
+  STUB_PV_AT='' remove_vg
+  refuses "LVM finds the physical volume $pv on no device (exit code 0), not on /dev/nvme0n1p5 alone"
+}
+
+# erase_luks: erases the LUKS volume on partition 5.
+erase_luks() {
+  export STUB_LUKS=$luks
+  op ops/erase_luks "{\"action\": \"erase_luks\", \"target\": \"/dev/nvme0n1p5\", \"uuid\": \"$luks\", \"keyfile\": null,
+    \"at\": {$at5, \"holds\": {\"type\": \"crypto_LUKS\", \"uuid\": \"$luks\"}}}"
+}
+
+@test "erasing a LUKS volume destroys the keyslots on its own partition, and not when the partition holds another one" {
+  holds /dev/nvme0n1p5 crypto_LUKS "$luks"
+  erase_luks
+  passes
+  [ "$(calls '^cryptsetup erase --batch-mode /dev/nvme0n1p5$')" -eq 1 ]
+  scrubbed /dev/nvme0n1p5
+  only_the_drive_written
+  holds /dev/nvme0n1p5 crypto_LUKS "$guid2"
+  erase_luks
+  refuses "partition 5 of $drive (/dev/nvme0n1p5) doesn't hold crypto_LUKS $luks any more, but crypto_LUKS $guid2"
+}
+
+# step <tasks file> <variables as JSON>: runs that tasks file of the role with those variables.
+step() {
+  stubs_first
+  jq -c --arg op "$1" '. + {storage_test_op: $op}' <<<"$2" >"$BATS_TEST_TMPDIR/vars.json"
+  : >"$stub/calls"
+  PATH="$stub/bin:$PATH" run ansible-playbook -i localhost, -c local "$BATS_TEST_TMPDIR/play.yml" \
+    -e "@$BATS_TEST_TMPDIR/vars.json" "${@:3}"
+}
+
+# keyfile: runs the role's keyfile step on $key.
+keyfile() {
+  key=$BATS_TEST_TMPDIR/luks/vms.key
+  mkdir -p "${key%/*}"
+  step keyfile "{\"storage_keyfile\": \"$key\"}"
+}
+
+# keyfiles [ansible-playbook options]: checks the keyfiles of a host file with the encrypted vms and the plain scratch.
+keyfiles() {
+  mkdir -p "$BATS_TEST_TMPDIR/luks"
+  step keyfiles "{\"storage_keyfiles_dir\": \"$BATS_TEST_TMPDIR/luks\",
+    \"storage\": {\"volume_groups\": {\"vms\": {\"encrypted\": true}, \"scratch\": {\"encrypted\": false}}}}" "$@"
+}
+
+# dd_does <script>: what dd does once it has recorded its call, in place of the stub that must not run.
+dd_does() {
+  printf '#!/usr/bin/env bash\necho "dd $*" >>"$STUB/calls"\n%s\n' "$1" >"$stub/bin/dd"
+}
+
+@test "a new keyfile is 64 bytes only its owner reads, and a second run keeps it" {
+  dd_does "exec $(command -v dd) \"\$@\""
+  keyfile
+  passes
+  [ "$(wc -c <"$key")" -eq 64 ]
+  [[ $(ls -l "$key") == -rw-------* ]]
+  [ "$(ls "${key%/*}")" = vms.key ]
+  first=$(sha256sum <"$key")
+  keyfile
+  passes
+  [ "$(calls '^dd ')" -eq 0 ]
+  [ "$(sha256sum <"$key")" = "$first" ]
+}
+
+@test "a keyfile whose write fails is not left behind for the next run to format with" {
+  # dd on a full disk: it creates the file, writes nothing and fails.
+  dd_does 'for a; do [[ $a != of=* ]] || : >"${a#of=}"; done; echo "dd: error writing: No space left on device" >&2; exit 1'
+  keyfile
+  fails
+  [ -z "$(ls "${key%/*}")" ]
+  dd_does "exec $(command -v dd) \"\$@\""
+  keyfile
+  passes
+  [ "$(wc -c <"$key")" -eq 64 ]
+}
+
+@test "an encrypted volume group's keyfile that isn't 64 bytes stops the run, in a dry run too, and is left as it is" {
+  mkdir -p "$BATS_TEST_TMPDIR/luks"
+  : >"$BATS_TEST_TMPDIR/luks/vms.key"
+  for mode in "" --check; do
+    keyfiles $mode
+    stops "$BATS_TEST_TMPDIR/luks/vms.key holds 0 bytes, not the 64 random bytes this role writes"
+    [[ ${output//$'\n'/ } == *"the LUKS volume of vms may open for anyone"* ]]
+    [ ! -s "$stub/calls" ]
+    [ "$(wc -c <"$BATS_TEST_TMPDIR/luks/vms.key")" -eq 0 ]
+  done
+}
+
+@test "a 64-byte keyfile, none yet, and a file of no encrypted volume group don't stop the run" {
+  keyfiles
+  passes
+  head -c 64 /dev/urandom >"$BATS_TEST_TMPDIR/luks/vms.key"
+  : >"$BATS_TEST_TMPDIR/luks/scratch.key"
+  : >"$BATS_TEST_TMPDIR/luks/old.key"
+  keyfiles
+  passes
+}
+
+@test "a LUKS mapping that is open on another device is not closed" {
+  op ops/close_luks "{\"action\": \"close_luks\", \"target\": \"luks-$luks\", \"at\": {\"mapper\": \"luks-$luks\", \"on\": {$at5}}}"
+  refuses "/dev/mapper/luks-$luks isn't the LUKS volume open on /dev/nvme0n1p5"
+}
+
+@test "a physical volume is resized where LVM and the plan both have it" {
+  holds /dev/nvme0n1p5 LVM2_member "$pv"
+  local action="{\"action\": \"resize_pv\", \"target\": \"vms\", \"vg\": \"vms\", \"direction\": \"grow\", \"size\": null,
+    \"at\": {$at5, \"holds\": {\"type\": \"LVM2_member\", \"uuid\": \"$pv\"}}}"
+  op ops/resize_pv "$action"
+  passes
+  [ "$(calls '^pvresize --yes /dev/nvme0n1p5$')" -eq 1 ]
+  export STUB_PV_AT='  259 5\n  259 9\n'
+  op ops/resize_pv "$action"
+  refuses "on 259:5, 259:9 (exit code 0), not on /dev/nvme0n1p5 alone"
+}
+
+@test "an interrupted pvmove is finished on its own physical volume only, and not when LVM has finished it" {
+  holds /dev/nvme0n1p5 LVM2_member "$pv"
+  local action="{\"action\": \"resume_pvmove\", \"target\": \"vms\", \"vg\": \"vms\",
+    \"at\": {$at5, \"holds\": {\"type\": \"LVM2_member\", \"uuid\": \"$pv\"}}}"
+  STUB_MOVE=yes op ops/resume_pvmove "$action"
+  passes
+  [ "$(calls '^pvmove /dev/nvme0n1p5$')" -eq 1 ]
+  op ops/resume_pvmove "$action"
+  passes
+  [ "$(calls '^pvmove')" -eq 0 ]
+}
+
+# shrink_partition: shrinks partition 5, on which the physical volume sits, to 1 GiB.
+shrink_partition() {
+  holds /dev/nvme0n1p5 LVM2_member "$pv"
+  op ops/resize_partition "{\"action\": \"resize_partition\", \"target\": \"vms\", \"vg\": \"vms\", \"direction\": \"shrink\",
+    \"drive\": \"$drive\", \"number\": 5, \"partuuid\": \"$guid1\", \"start\": 2048, \"end\": 2099199, \"sector\": 512,
+    \"name\": \"vms\", \"typecode\": \"8e00\", \"luks\": null,
+    \"at\": {$at5, \"holds\": {\"type\": \"LVM2_member\", \"uuid\": \"$pv\"}}}"
+}
+
+@test "a partition shrinks to where its physical volume ends, and not without knowing where that is" {
+  shrink_partition
+  passes
+  [ "$(calls "^sgdisk --delete=5 --new=5:2048:2099199 .* /dev/disk/by-id/$drive\$")" -eq 1 ]
+  STUB_PV_SIZE='  1048576 1073741824\n' shrink_partition
+  refuses "partition ends at byte 1074790400, beyond the planned new end at byte 1073741824"
+  STUB_PV_SIZE='' shrink_partition
+  refuses 'pvs answers "" for the physical volume on /dev/nvme0n1p5, not its start and size'
+}
+
+@test "a LUKS volume doesn't shrink without knowing where the physical volume inside it ends" {
+  host_has "$(with_child 5 2048 "{\"name\": \"/dev/mapper/luks-$luks\", \"maj:min\": \"253:0\", \"type\": \"crypt\", \"start\": null}")"
+  holds /dev/nvme0n1p5 crypto_LUKS "$luks"
+  holds "/dev/mapper/luks-$luks" LVM2_member "$pv"
+  export STUB_PV_AT='  253 0\n'
+  local action="{\"action\": \"resize_luks\", \"target\": \"vms\", \"vg\": \"vms\", \"direction\": \"shrink\", \"size\": 2091008,
+    \"at\": {\"mapper\": \"luks-$luks\", \"on\": {$at5, \"holds\": {\"type\": \"crypto_LUKS\", \"uuid\": \"$luks\"}},
+    \"holds\": {\"type\": \"LVM2_member\", \"uuid\": \"$pv\"}}}"
+  op ops/resize_luks "$action"
+  passes
+  [ "$(calls "^cryptsetup resize --size 2091008 --key-file /etc/luks/vms.key luks-$luks\$")" -eq 1 ]
+  STUB_PV_SIZE='' op ops/resize_luks "$action"
+  refuses "pvs answers \"\" for the physical volume on /dev/mapper/luks-$luks, not its start and size"
+}
+
+# grow_nvme_partition <a row of lsblk's list as JSON>...: grows partition 5, on which lsblk lists those rows.
+grow_nvme_partition() {
+  local IFS=,
+  export STUB_ROW='{"name": "/dev/nvme0n1p5", "maj:min": "259:5"}' STUB_TREE="$*"
+  unset IFS
+  op ops/resize_partition "{\"action\": \"resize_partition\", \"target\": \"vms\", \"vg\": \"vms\", \"direction\": \"grow\",
+    \"drive\": \"$drive\", \"number\": 5, \"partuuid\": \"$guid1\", \"start\": 2048, \"end\": 6293503, \"sector\": 512,
+    \"name\": \"vms\", \"typecode\": \"8309\", \"luks\": null, \"at\": {$at5}}"
+}
+
+# The rows as lsblk sorts them, by device number: LUKS and LVM volumes (253) come before an NVMe partition (259).
+nvme_luks='{"name": "/dev/mapper/luks-x", "maj:min": "253:0", "type": "crypt", "mountpoints": [null]}'
+nvme_lv='{"name": "/dev/mapper/vms-a", "maj:min": "253:1", "type": "lvm", "mountpoints": [null]}'
+nvme_part='{"name": "/dev/nvme0n1p5", "maj:min": "259:5", "type": "part", "mountpoints": [null]}'
+
+@test "growing an NVMe partition rewrites it, though lsblk lists what sits on it first" {
+  grow_nvme_partition "$nvme_luks" "$nvme_lv" "$nvme_part"
+  passes
+  local rewritten told
+  rewritten=$(line "^sgdisk --delete=5 --new=5:2048:6293503 .* /dev/disk/by-id/$drive\$")
+  told=$(line "^partx --update --nr 5 /dev/disk/by-id/$drive\$")
+  [ "$rewritten" -gt 0 ] && [ "$told" -gt "$rewritten" ] || {
+    cat "$stub/calls"; return 1
+  }
+}
+
+# refuses_nvme <message> <row>...: growing the partition stops with that message, and nothing is written.
+refuses_nvme() {
+  local message=$1
+  shift
+  grow_nvme_partition "$@"
+  fails
+  [[ $output == *"$message"* ]] || {
+    echo "$output"; return 1
+  }
+  [ "$(calls '^sgdisk --delete|^partx ')" -eq 0 ]
+}
+
+@test "an NVMe partition with something unexpected open on it is not resized" {
+  refuses_nvme "/dev/md7 (raid1) is open on it" '{"name": "/dev/md7", "maj:min": "9:7", "type": "raid1", "mountpoints": [null]}' "$nvme_part"
+}
+
+@test "an NVMe partition that lsblk doesn't list, or lists twice, is not resized" {
+  refuses_nvme "lsblk lists /dev/nvme0n1p5 (259:5) 0 times, not once" "$nvme_luks" "$nvme_lv"
+  refuses_nvme "lsblk lists /dev/nvme0n1p5 (259:5) 2 times, not once" "$nvme_luks" "$nvme_part" "$nvme_part"
+}

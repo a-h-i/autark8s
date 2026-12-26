@@ -46,7 +46,8 @@ Pods get their disk from the node they run on: [TopoLVM](https://github.com/topo
 
 - **Thick volumes, no thin pools.** A volume's size is taken from the volume group when it is made, so a volume group can't be promised twice.
   - The cost: no snapshots, which TopoLVM offers only on thin pools.
-- **One lvmd per group of nodes with the same data disks,** pinned to them by name. lvmd refuses to start on a node that lacks a volume group it was told about, so each group gets a config that lists only what its nodes have.
+- **One lvmd per group of nodes with the same data disks,** pinned to them by name. Each group gets a config that lists only what its nodes have. lvmd exits at start when a volume group it was told about is missing, and that node then offers no storage at all (checked for TopoLVM 0.43.0).
+- **LVM runs with the node's own settings.** Talos's `/etc/lvm/lvm.conf` turns LVM's metadata backup and archive off, and LVM needs nothing writable in that folder. So lvmd sets no `LVM_SYSTEM_DIR`, although TopoLVM's documentation advises one for a read-only `/etc/lvm`: with `/tmp`, LVM misses Talos's file and archives to the node's 64 MiB `/tmp` at every volume made or removed, until it is full and no volume can be made ([research](../research/topolvm.md#lvms-system-directory-on-talos)).
 - **TopoLVM's own storage classes are off.** Every class comes from `autark8s cluster sync`.
 - **A cluster runs TopoLVM exactly while a node has a data disk.** `autark8s cluster sync` lists it in the cluster's generated kustomization, `kubernetes/<cluster>/controllers/generated/`, and takes it out with the last disk.
   - Removing the last data disk from the topology says TopoLVM goes, so the command names the removal and makes it. When it can read the cluster, it lists the TopoLVM volumes still there, with a warning.
@@ -54,7 +55,7 @@ Pods get their disk from the node they run on: [TopoLVM](https://github.com/topo
 
 ## 5. Facts
 
-Checked for the pinned chart, 17.3.1, which ships TopoLVM 0.42.1.
+Checked for the pinned chart, 17.4.0, which ships TopoLVM 0.43.0.
 
 - **A volume is made when its pod is scheduled,** not when it is claimed. The classes use `WaitForFirstConsumer`, so the pod's needs choose the node and the volume follows.
 - **The scheduler knows each node's free space.** TopoLVM publishes the free bytes of every device class per node, and Kubernetes leaves out a node that can't fit the volume. A node without the device class counts as having none.
@@ -65,5 +66,20 @@ Checked for the pinned chart, 17.3.1, which ships TopoLVM 0.42.1.
 - **Volumes are formatted as XFS.**
 - **Each volume group's size and free space are metrics,** which the capacity dashboard shows and the `VolumeFillingUp` alert covers per volume.
 - **A class can't change once it exists.** Kubernetes forbids it ([storage-classes.md](storage-classes.md#1-the-rules)).
-- **A missing volume group stops lvmd on that node.** It exits at start when a device class names a volume group the node doesn't have, and the node then offers no storage at all.
 - **A new group of nodes can restart lvmd elsewhere.** The chart numbers its lvmd DaemonSets in list order, so a group that sorts before existing ones renumbers them and their pods are replaced. Volumes stay mounted; new volumes wait for the restart.
+
+## 6. When a worker leaves
+
+[The procedure](../../docs/procedures/remove-a-worker.md) has one order: the files, cordon, the lists and the decision, drain, the claims, `cluster sync`, the Node object, push.
+
+- **Cordon, then list.** No new claim chooses a cordoned worker, so the lists stay true while the operator moves data.
+- **Decide before the drain.** A pod with a volume on the worker can't move: a drain only leaves it waiting. Data to keep is moved while its app still runs.
+- **Claims after the drain.** A claim goes at once while its pod waits for a node, and hangs while its pod runs.
+- **The Node object before the push.** TopoLVM cleans up when that object is deleted, and [finds the claims by their StorageClass](../research/topolvm.md#a-node-that-is-deleted). A push first can take that class away, and with the cluster's last data disk the controller, without which the deletion would hang.
+  - The cost: the VM is gone before the change is on `main`.
+- **The page has lists of its own.** `cluster sync` names the disks it deletes, not the claims on them, and its warning about TopoLVM's volumes comes only in the sync that takes TopoLVM out of the files.
+
+**Not shown by a run:**
+
+- the cluster's last data disk leaving, which the order is meant to be safe for;
+- a disruption budget that blocks the drain: when the worker holds two replicas of an app that may miss only one, the first would wait for its claim and the second never be evicted.

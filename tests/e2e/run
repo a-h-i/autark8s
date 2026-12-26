@@ -6,6 +6,16 @@
 # Usage: tests/e2e/run services [--keep] [--break trust|state|repository|issuer]
 #        tests/e2e/run host [--keep] [--break install|configure|trust|vms]
 #        tests/e2e/run cluster [--keep] [--break nodes|flux|commit|oidc|bundle]
+#        tests/e2e/run cluster-3-cp [--keep] [--break etcd]
+#        tests/e2e/run move [--keep] [--break etcd|nodes|flux|api|disk|gone|settled|replace]
+#        tests/e2e/run move3 [--keep] [--break quorum|etcd|nodes|pods|flux|api|disk|gone|settled|replace|newhost]
+#        tests/e2e/run lost3 [--keep] [--break loss|quorum|plan|nodes|pods|flux|settled|cilium]
+#        tests/e2e/run quorum [--keep] [--break loss|snapshot|start|begun|alone]
+#        tests/e2e/run restore [--keep] [--break down|bootstrap|recover|kubelet|nodes|pods|flux|object|marker|secret|mint|nosnapshot|sync]
+#        tests/e2e/run lost [--keep] [--break down|bootstrap|recover|kubelet|nodes|pods|scheduling|flux|object|marker|secret|claim|mint|nosnapshot|sync]
+#        tests/e2e/run rebuild [--keep] [--break down|bootstrap|etcd|worker|nodes|flux|pods|lost|data|sync]
+#        tests/e2e/run volumes [--keep] [--break ready|create|remove|archive|log]
+#        tests/e2e/run worker|worker-shared [--keep]
 #
 # Runs an adopter's commands on a small project against the dev platform's services, in a namespace of its own:
 #   services  makes the namespace and starts its S3, Git and OIDC services (its CA is the user's, which the system trusts),
@@ -26,6 +36,119 @@
 #     commit   a new commit puts its ConfigMap on the cluster
 #     oidc     the API server authenticates the namespace's user and role
 #     bundle   a pod reaches S3 with autark8s-trust-roots and rejects its certificate without the bundle
+#   cluster-3-cp  is cluster on a copy with three control planes on three hosts (tests/e2e/three.sh), and also judges:
+#     etcd     etcd has a voting member on each control plane, and the three answer, naming one leader without an error
+#   move      runs cluster, then moves the small cluster's control plane to the second host by the commands of
+#             docs/runbooks/move-a-control-plane.md, in the copy, and judges:
+#     etcd      etcd has one member, the new control plane, after the reset
+#     nodes     the nodes are the new control plane and the worker, both Ready
+#     flux      every layer is Ready
+#     api       the API answers through its name after the join, the reset and the old control plane's leaving
+#     disk      before it asks, sync lists the old control plane's system disk and names that control plane
+#     gone      the old host has no VM or volume of the old control plane
+#     settled   a sync after the move changes nothing
+#     replace   no plan replaces talos_cluster, a tainted one included
+#             It also prints whether sync's plan, with the old control plane reset and still in the topology, starts its VM again.
+#   move3     runs cluster on a copy with three control planes on three hosts (tests/e2e/three.sh), then moves one to a fourth host by the
+#             commands of docs/runbooks/move-a-control-plane.md: the new control plane joins, then the old one leaves, and judges:
+#     newhost   the fourth host, which runs no node of the cluster before, runs the new control plane in the change that adds the host
+#     quorum    etcd has three voting members that answer at every sample, from before the join to the end
+#     etcd      etcd has three voting members, all of them answering
+#     nodes     the nodes are the three control planes and the worker, all Ready
+#     pods      every pod is ready, and stays so for a minute with no container restarting
+#     flux      every Flux layer is Ready
+#     api       the API answers through its name and at each remaining host's address after the old control plane's leaving
+#     disk      before it asks, sync lists the old control plane's system disk and names that control plane
+#     gone      the old host has no VM or volume of the old control plane
+#     settled   a sync after the move changes nothing
+#     replace   no plan replaces talos_cluster, a tainted one included
+#   lost3     runs cluster on a copy with three control planes on three hosts (tests/e2e/three.sh), destroys the VM and volumes of the first control
+#             plane by name, and makes it again with one sync, by the commands of
+#             docs/runbooks/replace-a-control-plane-while-etcd-has-quorum.md, with no restore, and judges:
+#     quorum     before the loss, the page's quorum check goes on for two control planes, one of them etcd's leader
+#     loss       after the loss the two that are left pass the same check, the host lists nothing of the lost one, it answers no etcd status,
+#                the API answers and the node is not Ready
+#     plan       the sync's plan is the five changes the page answers yes to; the stage then applies it once, and a failed apply fails the run
+#     joined     within 5 minutes etcd lists the three, all voting, the lost one under another ID; an object made before the loss is there
+#     nodes      the nodes are the three control planes and the worker, all Ready
+#     pods       every pod is ready, and stays so for a minute with no container restarting
+#     flux       every Flux layer is Ready
+#     settled    a sync after the replacement changes nothing
+#     cilium     the worker's Cilium agent has a backend for the API's Service address at each control plane, and at no other
+#   quorum    runs cluster on a copy with three control planes on three hosts (tests/e2e/three.sh), shuts two of them off, the first by name among them,
+#             and starts them again by the commands of docs/troubleshooting/control-plane-vm-stopped.md, and judges:
+#     loss       with one stopped etcd names a leader and lists it; with two, the one that is left says there is no leader
+#     snapshot   the one that is left gives a snapshot without a leader, with a hash, a revision and a key count, and its etcd does not change
+#     start      the same three members are back, each answering and naming one leader without an error, with an object made just before the loss
+#     begun      with both off again and the one that is left wiped, step 1 of the page says not to start them
+#     alone      with that one recovered and leading alone, step 1 of the page says not to start them, and both are still off
+#             It also judges, with no break of its own, that the recovery pages' commands name both stopped VMs, and that their logs give the reason the page names.
+#   restore   runs cluster, then destroys the etcd data of the small cluster's only control plane and restores it from a snapshot by the
+#             commands of docs/runbooks/restore-etcd-after-quorum-is-lost.md, and judges:
+#     down       after the wipe etcd waits without data and the API does not answer
+#     bootstrap  with etcd down, sync's dry run neither creates nor replaces talos_cluster, which would bootstrap a new etcd; it prints what the plan does
+#     recover    the API answers again after the recovery, and etcd has one member
+#     nodes      both nodes are Ready
+#     pods       every pod is Running or Completed, after Cilium is restarted
+#     flux       Flux reconciles apps again and every layer is Ready
+#     object     a ConfigMap made before the snapshot is back
+#     marker     a ConfigMap made after the snapshot is gone
+#     secret     a Secret made before the snapshot decrypts to the value the run gave it
+#     sync       a sync after the restore changes nothing
+#             The snapshot holds the cluster's Secrets: it stays in the run's runtime folder and goes with it, unless --keep.
+#   lost      runs cluster, then destroys the VM and the volumes of the small cluster's only control plane, makes it again on the same host
+#             from the project and recovers it from an etcd snapshot, by the commands of docs/runbooks/recover-every-control-plane-with-a-snapshot.md, and judges:
+#     down       step 1 of the page names the control plane while it runs, is shut off or has only its disk left, and nothing of it once it is gone; then the API does not answer
+#     bootstrap  sync's dry run makes the VM and its volumes again and neither creates nor replaces talos_cluster; after its apply etcd waits
+#     recover    the API answers after the recovery, and etcd has one member
+#     nodes      both nodes are Ready
+#     pods       every pod is Running or Completed after Cilium is restarted, and stays so for a minute
+#     flux       Flux reconciles apps again and every layer is Ready
+#     object     a ConfigMap made before the snapshot is back
+#     marker     a ConfigMap made after the snapshot is gone
+#     secret     a Secret made before the snapshot decrypts to the value the run gave it
+#     claim      a volume claim on the worker is bound and its file is there
+#     sync       a sync after the recovery changes nothing
+#             The snapshot holds the cluster's Secrets: it stays in the run's runtime folder and goes with it, unless --keep.
+#   rebuild   runs cluster, then destroys the VM and the volumes of the small cluster's only control plane and, with no snapshot, makes the
+#             cluster usable again from the project, by the commands of docs/runbooks/recover-every-control-plane-without-a-snapshot.md, and judges:
+#     down       step 1 of the page names the control plane while it runs, is shut off or has only its disk left, and nothing of it once it is gone; then the API does not answer
+#     bootstrap  sync's dry run makes the VM again and neither creates nor replaces talos_cluster; after its apply etcd waits
+#     etcd       the API answers after `talosctl bootstrap`, and etcd has one member
+#     worker     the worker registers with the new control plane after its kubelet restarts
+#     nodes      both nodes are Ready
+#     flux       every layer is Ready from the project
+#     pods       every pod is Running or Completed, and stays so for a minute
+#     lost       what the cluster held only in etcd is gone: the volume claim and its volume, a Secret, a certificate and its Secret
+#     data       the claim's file is still on the worker's disk
+#     sync       a sync after the rebuild changes nothing
+#   volumes   runs cluster on a copy whose worker has a data disk on a second drive of its host, so the cluster runs TopoLVM, and judges:
+#     ready     lvmd is ready on the worker, and the node publishes the data disk's free space
+#     create    a claim is bound to a logical volume of the worker, and its pod keeps a file on it
+#     remove    the volume and its logical volume go with the claim
+#     archive   no new LVM archive or backup file is in the worker's /tmp
+#     log       lvmd logged the volume it made and removed, and no error
+#   worker    runs cluster on a copy with two workers, each with a data disk and the second alone on a third host, then removes the second by the
+#             commands of docs/procedures/remove-a-worker.md, and judges:
+#     files     the checks pass on the files without the worker
+#     cordon    a claim made after the cordon chooses the other worker, the page's lists stay as they were and the worker's pod runs on
+#     lists     the page's lists name the worker's volumes, its claims and TopoLVM's records
+#     drain     the drain ends, and the pod with volumes on the worker waits as Pending with no node
+#     delete    each claim goes while its pod still waits, and the lists name nothing once the volume and the record that are kept are deleted too
+#     sync      the sync's plan is the worker's own resources
+#     node      the Node object has TopoLVM's finalizer, and is gone after its deletion and before the push
+#     flux      flux-system takes the pushed commit by itself within 10 minutes, and every layer is Ready
+#     kept      the other worker's volume is still mounted, with its file, though its lvmd was replaced and the removed worker's class is gone
+#     moved     the removed worker's pods run on the other one
+#             and, as the move stage does, that the nodes and the Flux layers are Ready, the host has nothing of the worker and a sync changes nothing.
+#             The worker's host is then empty, and the run takes it out of the cluster by the commands of docs/procedures/take-a-host-out-of-a-cluster.md:
+#     early     before the sync that removes the worker, a sync with the host out of hosts fails without asking, and the VM runs on
+#     leave     with the host out of hosts, a sync changes nothing, and the topology file alone is to commit
+#     unbridge  host configure takes the bridge and VLAN port off the host, which has nothing of the cluster left and still answers
+#     off       with the host switched off a sync changes nothing, and fails once the host is in hosts again
+#     forget    with the host file and host vars of that host removed, the project's checks pass and a sync changes nothing
+#   worker-shared  is worker, with the second worker beside the control plane on the first host, and also judges:
+#     host      the control plane's VM ran through, and the host keeps its network, its Talos ISO and that VM's volumes
 # The dev platform's vSwitch create and attach stand in for the provider's VLAN 4000 network.
 # In the copy only, the pushed digest replaces release signature verification and certSecretRef supplies the project root.
 # Only a published release can prove the release identity.
@@ -36,6 +159,7 @@
 # Needs the dev platform installed, your session in its group ("A session older than its group" in
 # docs/contributing/dev-platform-tests.md), and the repo's tools (mise). It prepares nothing: a machine that is not ready is refused.
 set -euo pipefail
+caller_memory=${E2E_HOST_MEMORY_MIB:-} caller_disk=${E2E_HOST_DISK_GIB:-}
 here=$(cd -- "${BASH_SOURCE[0]%/*}" && pwd -P)
 E2E_ROOT=$(cd -- "$here/../.." && pwd -P)
 # shellcheck source=tests/e2e/lib.sh
@@ -43,12 +167,56 @@ source "$here/lib.sh"
 
 usage="usage: tests/e2e/run services [--keep] [--break trust|state|repository|issuer]
        tests/e2e/run host [--keep] [--break install|configure|trust|vms]
-       tests/e2e/run cluster [--keep] [--break nodes|flux|commit|oidc|bundle]"
+       tests/e2e/run cluster [--keep] [--break nodes|flux|commit|oidc|bundle]
+       tests/e2e/run cluster-3-cp [--keep] [--break etcd]
+       tests/e2e/run move [--keep] [--break etcd|nodes|flux|api|disk|gone|settled|replace]
+       tests/e2e/run move3 [--keep] [--break quorum|etcd|nodes|pods|flux|api|disk|gone|settled|replace|newhost]
+       tests/e2e/run lost3 [--keep] [--break loss|quorum|plan|nodes|pods|flux|settled|cilium]
+       tests/e2e/run quorum [--keep] [--break loss|snapshot|start|begun|alone]
+       tests/e2e/run restore [--keep] [--break down|bootstrap|recover|kubelet|nodes|pods|flux|object|marker|secret|mint|nosnapshot|sync]
+       tests/e2e/run lost [--keep] [--break down|bootstrap|recover|kubelet|nodes|pods|scheduling|flux|object|marker|secret|claim|mint|nosnapshot|sync]
+       tests/e2e/run rebuild [--keep] [--break down|bootstrap|etcd|worker|nodes|flux|pods|lost|data|sync]
+       tests/e2e/run volumes [--keep] [--break ready|create|remove|archive|log]
+       tests/e2e/run worker|worker-shared [--keep]"
 E2E_STAGE=${1:-}
 case $E2E_STAGE in
   services) breaks='trust|state|repository|issuer' range=private ;;
   host) breaks='install|configure|trust|vms' range=documentation ;;
   cluster) breaks='nodes|flux|commit|oidc|bundle' range=documentation ;;
+  cluster-3-cp)
+    breaks='etcd' range=documentation
+    E2E_HOSTS=(small-host small-host-2 small-host-3) E2E_HOST_MEMORY_MIB=${caller_memory:-34816} E2E_HOST_DISK_GIB=${caller_disk:-48}
+    ;;
+  move) breaks='etcd|nodes|flux|api|disk|gone|settled|replace' range=documentation ;;
+  move3)
+    breaks='quorum|etcd|nodes|pods|flux|api|disk|gone|settled|replace|newhost' range=documentation
+    E2E_HOSTS=(small-host small-host-2 small-host-3 small-host-4) E2E_HOST_MEMORY_MIB=${caller_memory:-43008} E2E_HOST_DISK_GIB=${caller_disk:-48}
+    ;;
+  lost3)
+    breaks='loss|quorum|plan|nodes|pods|flux|settled|cilium' range=documentation
+    E2E_HOSTS=(small-host small-host-2 small-host-3) E2E_HOST_MEMORY_MIB=${caller_memory:-34816} E2E_HOST_DISK_GIB=${caller_disk:-48}
+    ;;
+  quorum)
+    breaks='loss|snapshot|start|begun|alone' range=documentation
+    E2E_HOSTS=(small-host small-host-2 small-host-3) E2E_HOST_MEMORY_MIB=${caller_memory:-34816} E2E_HOST_DISK_GIB=${caller_disk:-48}
+    ;;
+  restore) breaks='down|bootstrap|recover|kubelet|nodes|pods|flux|object|marker|secret|mint|nosnapshot|sync' range=documentation ;;
+  lost) breaks='down|bootstrap|recover|kubelet|nodes|pods|scheduling|flux|object|marker|secret|claim|mint|nosnapshot|sync' range=documentation ;;
+  rebuild) breaks='down|bootstrap|etcd|worker|nodes|flux|pods|lost|data|sync' range=documentation ;;
+  volumes)
+    breaks='ready|create|remove|archive|log' range=documentation
+    E2E_DATA_DRIVES=(["small-host-2"]=ssd)
+    ;;
+  worker)
+    breaks='' range=documentation
+    E2E_HOSTS=(small-host small-host-2 small-host-3) E2E_HOST_MEMORY_MIB=${caller_memory:-34816} E2E_HOST_DISK_GIB=${caller_disk:-48}
+    E2E_DATA_DRIVES=(["small-host-2"]=ssd ["small-host-3"]=hdd)
+    ;;
+  worker-shared)
+    breaks='' range=documentation
+    E2E_LARGE_HOSTS=(small-host small-host-2) E2E_HOST_MEMORY_MIB=${caller_memory:-34816} E2E_HOST_DISK_GIB=${caller_disk:-48}
+    E2E_DATA_DRIVES=(["small-host-2"]=ssd ["small-host"]=hdd)
+    ;;
   *) e2e_die "$usage" ;;
 esac
 shift
@@ -60,7 +228,7 @@ while [[ $# -gt 0 ]]; do
       shift
       ;;
     --break)
-      [[ ${2:-} =~ ^($breaks)$ ]] || e2e_die "$usage"
+      [[ -n $breaks && ${2:-} =~ ^($breaks)$ ]] || e2e_die "$usage"
       E2E_BREAK=$E2E_STAGE:$2
       shift 2
       ;;
@@ -81,6 +249,7 @@ cleanup() {
   trap - EXIT
   set +e
   e2e_stop_step
+  [[ -z ${E2E_POLLER:-} ]] || kill "$E2E_POLLER" 2>/dev/null
   rm -f "$E2E_RUNS/$E2E_NS.pid"
   if [[ $status -ne 0 && -n $E2E_WORK ]]; then
     e2e_keep_logs || e2e_say "could not keep logs for $E2E_NS"
@@ -135,6 +304,18 @@ export SOPS_AGE_KEY_FILE=$E2E_PROJECT/age.key
 export AUTARK8S_PLATFORM=$E2E_ROOT/kubernetes
 export TF_PLUGIN_CACHE_DIR=${TF_PLUGIN_CACHE_DIR:-$E2E_ROOT/.cache/tofu-providers}
 e2e_step setup "$E2E_WORK/setup.log" e2e_make_project
+if [[ $E2E_STAGE == cluster-3-cp || $E2E_STAGE == move3 || $E2E_STAGE == lost3 || $E2E_STAGE == quorum ]]; then
+  # shellcheck source=tests/e2e/three.sh
+  source "$here/three.sh"
+  e2e_three_names
+  e2e_step three "$E2E_WORK/three.log" e2e_three_project
+fi
+if [[ $E2E_STAGE == worker || $E2E_STAGE == worker-shared ]]; then
+  # shellcheck source=tests/e2e/worker.sh
+  source "$here/worker.sh"
+  e2e_worker_names
+  e2e_step worker-project "$E2E_WORK/worker-project.log" e2e_worker_project
+fi
 
 for step in trust state repository issuer; do
   e2e_step "$step" "$E2E_WORK/$step.log" "e2e_judge_$step"
@@ -144,8 +325,73 @@ if [[ $E2E_STAGE != services ]]; then
   e2e_host_stage
   e2e_say "host: every step passed"
 fi
-if [[ $E2E_STAGE == cluster ]]; then
+if e2e_has_cluster; then
   # shellcheck source=tests/e2e/cluster.sh
   source "$here/cluster.sh"
+  if [[ $E2E_STAGE == volumes ]]; then
+    # shellcheck source=tests/e2e/volumes.sh
+    source "$here/volumes.sh"
+    e2e_volumes_names
+    e2e_step volumes-project "$E2E_WORK/volumes-project.log" e2e_volumes_project
+  fi
+  if [[ $E2E_STAGE == worker || $E2E_STAGE == worker-shared ]]; then
+    e2e_step worker-disks "$E2E_WORK/worker-disks.log" e2e_worker_disks
+  fi
   e2e_cluster_stage
+fi
+if [[ $E2E_STAGE == cluster-3-cp ]]; then
+  # shellcheck source=tests/e2e/quorum.sh
+  source "$here/quorum.sh"
+  e2e_three_stage
+fi
+if [[ $E2E_STAGE == move ]]; then
+  # shellcheck source=tests/e2e/move.sh
+  source "$here/move.sh"
+  e2e_move_stage
+fi
+if [[ $E2E_STAGE == move3 ]]; then
+  # shellcheck source=tests/e2e/move.sh
+  source "$here/move.sh"
+  # shellcheck source=tests/e2e/move3.sh
+  source "$here/move3.sh"
+  e2e_move3_stage
+fi
+if [[ $E2E_STAGE == lost3 ]]; then
+  # shellcheck source=tests/e2e/move.sh
+  source "$here/move.sh"
+  # shellcheck source=tests/e2e/move3.sh
+  source "$here/move3.sh"
+  # shellcheck source=tests/e2e/lost3.sh
+  source "$here/lost3.sh"
+  e2e_lost3_stage
+fi
+if [[ $E2E_STAGE == quorum ]]; then
+  # shellcheck source=tests/e2e/quorum.sh
+  source "$here/quorum.sh"
+  e2e_quorum_stage
+fi
+if [[ $E2E_STAGE == restore ]]; then
+  # shellcheck source=tests/e2e/restore.sh
+  source "$here/restore.sh"
+  e2e_restore_stage
+fi
+if [[ $E2E_STAGE == lost ]]; then
+  # shellcheck source=tests/e2e/lost.sh
+  source "$here/lost.sh"
+  e2e_lost_stage
+fi
+if [[ $E2E_STAGE == rebuild ]]; then
+  # shellcheck source=tests/e2e/rebuild.sh
+  source "$here/rebuild.sh"
+  e2e_rebuild_stage
+fi
+if [[ $E2E_STAGE == volumes ]]; then
+  e2e_volumes_stage
+fi
+if [[ $E2E_STAGE == worker || $E2E_STAGE == worker-shared ]]; then
+  # shellcheck source=tests/e2e/move.sh
+  source "$here/move.sh"
+  # shellcheck source=tests/e2e/move3.sh
+  source "$here/move3.sh"
+  e2e_worker_stage
 fi

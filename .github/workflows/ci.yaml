@@ -1,8 +1,10 @@
 name: ci
 # A pull request's checks, behind one result for the branch rules to require: `gate`. It runs check, and
 # each other workflow below whose paths match a file the pull request changes (scripts/changed-workflows), or all of
-# them when this file or that script changes; a workflow it skips counts as passed. On main each workflow runs on its
-# own push, and rpm-publish.yaml calls the packages' checks.
+# them when this file or that script changes; a workflow it skips counts as passed. pkg-check picks the packages a pull
+# request changes by itself (packaging/checks). On main each workflow runs on its
+# own push, and the packages' checks before a publish (rpm-publish.yaml, deb-publish.yaml). No package is published from a
+# release branch, so a pull request into one runs neither the packages' checks nor the tests of publishing.
 on:
   pull_request:
 permissions:
@@ -15,13 +17,6 @@ jobs:
   changes:
     runs-on: ubuntu-latest
     outputs:
-      go-unit: ${{ steps.match.outputs.go-unit }}
-      python-unit: ${{ steps.match.outputs.python-unit }}
-      selinux-pkg-check: ${{ steps.match.outputs.selinux-pkg-check }}
-      host-pkg-check: ${{ steps.match.outputs.host-pkg-check }}
-      libvirt-exporter-pkg-check: ${{ steps.match.outputs.libvirt-exporter-pkg-check }}
-      smartctl-exporter-pkg-check: ${{ steps.match.outputs.smartctl-exporter-pkg-check }}
-      autark8s-dev-pkg-check: ${{ steps.match.outputs.autark8s-dev-pkg-check }}
       host-vm: ${{ steps.match.outputs.host-vm }}
       images: ${{ steps.match.outputs.images }}
       scan-go: ${{ steps.match.outputs.scan-go }}
@@ -35,6 +30,8 @@ jobs:
       codeql-go: ${{ steps.match.outputs.codeql-go }}
       codeql-actions: ${{ steps.match.outputs.codeql-actions }}
       codeql-python: ${{ steps.match.outputs.codeql-python }}
+      publish-deb-test: ${{ steps.match.outputs.publish-deb-test }}
+      publish-rpm-test: ${{ steps.match.outputs.publish-rpm-test }}
     steps:
       # The merge commit and its first parent, the base branch's tip.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -43,49 +40,73 @@ jobs:
           fetch-depth: 2
       - name: The workflows whose paths the pull request changes
         id: match
+        env:
+          BASE_BRANCH: ${{ github.base_ref }}
         run: |
           scripts/changed-workflows --all-on .github/workflows/ci.yaml --all-on scripts/changed-workflows HEAD^1 \
-            go-unit python-unit selinux-pkg-check host-pkg-check libvirt-exporter-pkg-check smartctl-exporter-pkg-check \
-            autark8s-dev-pkg-check host-vm images scan-go install-vm adi-live-azure dns-live-azure adi-live-bridge adi-live-google adi-live-rfc2136 adi-live-route53 \
-            codeql-go codeql-actions codeql-python > matched
+            host-vm images scan-go install-vm adi-live-azure dns-live-azure adi-live-bridge adi-live-google adi-live-rfc2136 adi-live-route53 \
+            codeql-go codeql-actions codeql-python publish-deb-test publish-rpm-test > matched
+          if [[ $BASE_BRANCH == release/* ]]; then
+            sed -i -E 's/^(publish-(deb|rpm)-test)=true$/\1=false/' matched
+          fi
           cat matched >> "$GITHUB_OUTPUT"
           sed 's/^/- /' matched | tee -a "$GITHUB_STEP_SUMMARY"
   check:
     uses: ./.github/workflows/check.yaml
-  go-unit:
-    needs: changes
-    if: needs.changes.outputs.go-unit == 'true'
-    uses: ./.github/workflows/go-unit.yaml
+  # One comment on the pull request about line coverage, edited on each run. Write access is this job's alone, and it
+  # runs nothing that check made. Not one of gate's needs: a comment that can't be posted holds no pull request.
+  coverage-comment:
+    needs: check
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-latest
     permissions:
-      contents: read
       pull-requests: write
-  python-unit:
-    needs: changes
-    if: needs.changes.outputs.python-unit == 'true'
-    uses: ./.github/workflows/python-unit.yaml
-    permissions:
-      contents: read
-      pull-requests: write
-  selinux-pkg-check:
-    needs: changes
-    if: needs.changes.outputs.selinux-pkg-check == 'true'
-    uses: ./.github/workflows/selinux-pkg-check.yaml
-  host-pkg-check:
-    needs: changes
-    if: needs.changes.outputs.host-pkg-check == 'true'
-    uses: ./.github/workflows/host-pkg-check.yaml
-  libvirt-exporter-pkg-check:
-    needs: changes
-    if: needs.changes.outputs.libvirt-exporter-pkg-check == 'true'
-    uses: ./.github/workflows/libvirt-exporter-pkg-check.yaml
-  smartctl-exporter-pkg-check:
-    needs: changes
-    if: needs.changes.outputs.smartctl-exporter-pkg-check == 'true'
-    uses: ./.github/workflows/smartctl-exporter-pkg-check.yaml
-  autark8s-dev-pkg-check:
-    needs: changes
-    if: needs.changes.outputs.autark8s-dev-pkg-check == 'true'
-    uses: ./.github/workflows/autark8s-dev-pkg-check.yaml
+    steps:
+      # The merge commit and its first parent, the base branch's tip.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 2
+          sparse-checkout: scripts
+      - name: The coverage files of this run
+        continue-on-error: true
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: coverage
+          path: ${{ runner.temp }}/head
+      - name: The base branch's coverage files
+        id: base
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BRANCH: ${{ github.base_ref }}
+        run: |
+          commit=$(scripts/coverage-base "$GITHUB_REPOSITORY" "$BRANCH" "$(git rev-parse HEAD^1)" "$RUNNER_TEMP/base")
+          echo "commit=$commit" >>"$GITHUB_OUTPUT"
+      - name: Write the comment, and add it to the job summary
+        env:
+          HEAD_COMMIT: ${{ github.event.pull_request.head.sha }}
+          BASE_COMMIT: ${{ steps.base.outputs.commit }}
+          BRANCH: ${{ github.base_ref }}
+        run: |
+          args=(--head "$RUNNER_TEMP/head" --head-commit "$HEAD_COMMIT" --base-name "$BRANCH")
+          [ -z "$BASE_COMMIT" ] || args+=(--base "$RUNNER_TEMP/base" --base-commit "$BASE_COMMIT")
+          scripts/coverage-report "${args[@]}" >"$RUNNER_TEMP/comment.md"
+          cat "$RUNNER_TEMP/comment.md" >>"$GITHUB_STEP_SUMMARY"
+      # A fork's token can't write: its pull request has the job summary alone.
+      - name: Post the comment
+        if: github.event.pull_request.head.repo.full_name == github.repository
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR: ${{ github.event.pull_request.number }}
+          HEAD_COMMIT: ${{ github.event.pull_request.head.sha }}
+        run: scripts/coverage-post "$GITHUB_REPOSITORY" "$PR" "$HEAD_COMMIT" "$RUNNER_TEMP/comment.md"
+  pkg-check:
+    if: ${{ !startsWith(github.base_ref, 'release/') }}
+    uses: ./.github/workflows/pkg-check.yaml
+    with:
+      checks: HEAD^1
   host-vm:
     needs: changes
     if: needs.changes.outputs.host-vm == 'true'
@@ -162,18 +183,20 @@ jobs:
     permissions:
       contents: read
       security-events: write
+  publish-deb-test:
+    needs: changes
+    if: needs.changes.outputs.publish-deb-test == 'true'
+    uses: ./.github/workflows/publish-deb-test.yaml
+  publish-rpm-test:
+    needs: changes
+    if: needs.changes.outputs.publish-rpm-test == 'true'
+    uses: ./.github/workflows/publish-rpm-test.yaml
   gate:
     if: always()
     needs:
       - changes
       - check
-      - go-unit
-      - python-unit
-      - selinux-pkg-check
-      - host-pkg-check
-      - libvirt-exporter-pkg-check
-      - smartctl-exporter-pkg-check
-      - autark8s-dev-pkg-check
+      - pkg-check
       - host-vm
       - images
       - scan-go
@@ -187,6 +210,8 @@ jobs:
       - codeql-go
       - codeql-actions
       - codeql-python
+      - publish-deb-test
+      - publish-rpm-test
     runs-on: ubuntu-latest
     steps:
       - name: Every job passed or was skipped

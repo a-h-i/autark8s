@@ -5,20 +5,24 @@
 package vswitch
 
 import (
+	"fmt"
+
 	"github.com/spf13/cobra"
 
 	"github.com/a-h-i/autark8s/cli/autark8s/cmd/flags"
 	"github.com/a-h-i/autark8s/cli/autark8s/cmd/interact"
 	"github.com/a-h-i/autark8s/cli/autark8s/cmd/report"
+	"github.com/a-h-i/autark8s/cli/internal/hetzner"
 	"github.com/a-h-i/autark8s/cli/internal/project"
 )
 
 func addCommand() *cobra.Command {
 	var vswitch project.VSwitch
+	var fromRobot bool
 	cmd := &cobra.Command{
 		Use:     "add <name>",
 		Short:   "Add a vSwitch's starter file to the topology",
-		Long:    "Writes `topology/vswitches/<name>.yaml` with the clusters on it and no public addresses. Edit it to add the subnets and each cluster's addresses.",
+		Long:    "Writes `topology/vswitches/<name>.yaml` with the clusters on it and no public addresses. Use --hetzner to import ID, VLAN and subnets from Robot without changing membership.",
 		Example: "  autark8s vswitch add ingress --cluster ci",
 		Args:    cobra.MaximumNArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
@@ -34,7 +38,15 @@ func addCommand() *cobra.Command {
 				return err
 			}
 			vswitch.Name = name
-			path, err := project.AddVSwitch(root, vswitch)
+			var path string
+			if fromRobot {
+				if cmd.Flags().Changed("vlan") {
+					return fmt.Errorf("--hetzner cannot be combined with --vlan")
+				}
+				path, err = hetzner.ImportSwitch(cmd.Context(), root, vswitch)
+			} else {
+				path, err = project.AddVSwitch(root, vswitch)
+			}
 			if err != nil {
 				return err
 			}
@@ -42,6 +54,7 @@ func addCommand() *cobra.Command {
 			return nil
 		},
 	}
+	cmd.Flags().BoolVar(&fromRobot, "hetzner", false, "import an existing Robot vSwitch by name")
 	cmd.Flags().StringSliceVar(&vswitch.Clusters, "cluster", nil, "a cluster whose nodes are on the vSwitch; repeat it")
 	cmd.Flags().IntVar(&vswitch.VLAN, "vlan", 0, "the vSwitch's VLAN ID, 4000 to 4091 (default: the lowest no vSwitch has)")
 	return cmd

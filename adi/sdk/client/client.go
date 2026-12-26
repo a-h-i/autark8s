@@ -28,8 +28,7 @@ import (
 // Exec runs a driver's executable, once for each operation.
 func Exec(executable string) grpc.ClientConnInterface { return execConn{executable: executable} }
 
-// Dial reaches the driver that serves gRPC on a Unix socket. It connects on the first call, and again about a second
-// after the driver comes back. A call waits, within its deadline, for the driver to serve.
+// Dial reaches a driver's gRPC Unix socket: a call started after the driver is seen to go waits for it, one already sent fails Unavailable.
 func Dial(socket string) (*grpc.ClientConn, error) {
 	return grpc.NewClient("unix:"+socket,
 		grpc.WithTransportCredentials(insecure.NewCredentials()),
