@@ -186,6 +186,7 @@ sections:
           - glob: design/requirements/*.md
 exclude:
   - docs/contributing/**
+  - docs/runbooks/change-a-database-locale.md
   - docs/runbooks/recreate-a-cluster.md
   - docs/runbooks/recreate-a-host.md
   - docs/procedures/restore-openbao.md

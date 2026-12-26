@@ -20,4 +20,4 @@ One per goal: the path to it. A runbook opens with its goal and what triggers it
 | [recover-every-control-plane-without-a-snapshot.md](recover-every-control-plane-without-a-snapshot.md) | A cluster with one control plane, whose VM and volumes are gone and which has no snapshot, is usable again from the project |
 | [replace-a-control-plane-while-etcd-has-quorum.md](replace-a-control-plane-while-etcd-has-quorum.md)   | A cluster with three control planes that lost one control plane's VM has three again                                        |
 
-> **Disaster-recovery runbooks:** Runbooks for recreating a host, recreating a cluster, and restoring OpenBao exist in the `autark8s` repository as drafts and are withheld from the published docs until each procedure has been verified on a live run.
+> **Disaster-recovery runbooks:** Runbooks for recreating a host, recreating a cluster, changing a running database's locale, and restoring OpenBao exist in the `autark8s` repository as drafts and are withheld from the published docs until each procedure has been verified on a live run.
