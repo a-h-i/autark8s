@@ -31,7 +31,7 @@ The gap is the time between a change of `kubernetes_version` and the end of `aut
 
 ### No control plane answers: only a dangerous plan is refused
 
-- **Decided (maintainer, 2026-12-26):** when no control plane answers, sync refuses a plan that changes a machine config or adds a node, and lets any other through.
+- **Decided (maintainer, 2026-12-26):** when no control plane answers, sync refuses a plan that changes a machine config beyond the version or adds a node, and lets one that carries only the bump through. Any other plan asks no node.
 - **Why:** refusing costs little. OpenTofu applies a machine config through the same Talos API, so that sync would fail anyway, and no recovery runbook has such a plan.
 - **Rejected:** warning and going on. An API that comes back between the read and the apply would let the danger through.
 
@@ -47,11 +47,11 @@ The gap is the time between a change of `kubernetes_version` and the end of `aut
 - **Why:** setting `kubernetes_version` back lets a change through safely, and `autark8s cluster tofu <cluster> -- apply` is there for the rest, as it is for DNS.
 - **Rejected:** `--allow-version-gap`, a flag to document whose only use is the danger.
 
-### A sync with nothing to do says it too
+### The nodes are read only when the plan touches a machine config or a node
 
-- **Decided (maintainer, 2026-12-26):** the line that says to run the upgrade is also in the dry run, and in a sync with nothing to do.
-- **Why:** the dry run is what people read. Without the line, a sync with nothing to do says that the cluster matches its topology while it runs an older Kubernetes.
-- **Rejected:** print it only when the plan touches a machine config or a node (line lead): every sync would then skip the read of the nodes, up to 20 s when one is down. Reopen when syncs are found slow in practice.
+- **Decided (maintainer, 2026-12-26):** sync reads the nodes, and prints the line that says to run the upgrade, only when the plan touches a machine config or a node, in the dry run too.
+- **Why:** a plain sync stays as fast as today and does not depend on the nodes answering. A forgotten upgrade is still caught by the refusal at the next machine config change.
+- **Rejected:** the notice on every sync while the gap is open. Every sync would read every node, up to 20 s when one is down. The reminder on a sync with nothing to do belongs to the view of each node's version, iteration 5.
 
 ## Scope
 
