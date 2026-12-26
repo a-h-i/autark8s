@@ -348,7 +348,17 @@ func (c alloyOf) follow(env Env, ingest project.Ingest) ([]string, error) {
 	if !c.base && !c.nested {
 		return nil, nil
 	}
-	if why := c.keeps(env.Root, ingest); why != "" {
+	why := c.keeps(env.Root, ingest)
+	if why == "" {
+		config, err := c.ownConfig(env.Root)
+		if err != nil {
+			return nil, err
+		}
+		if config != "" {
+			why = "its own config for the platform's " + config + " would win over the platform's in generated/, and its telemetry could stop; take that config out too"
+		}
+	}
+	if why != "" {
 		fmt.Fprintf(env.Out, "left the Alloy of the cluster %s as it is in %s: %s. To let it follow observability.ingest, take its Alloy entries out, a writer of its own included, %s in topology/clusters/%s.yaml, and run `autark8s cluster sync %s`\n", c.cluster, c.own, why, c.signalsToList(), c.cluster, c.cluster)
 		return nil, nil
 	}

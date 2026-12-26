@@ -5,6 +5,7 @@
 package entail
 
 import (
+	"cmp"
 	"errors"
 	"fmt"
 	"os"
@@ -119,9 +120,22 @@ func (p *Plan) planAlloy(controllers string, c topology.Cluster, ingest project.
 	case parts.writer == "write/remote" && !listed:
 		p.lists[own] = append(p.lists[own], credentialEntry)
 	case parts.writer != "write/remote" && listed:
+		if theirs, err := p.runsOwnAgent(controllers); err != nil || theirs {
+			return parts, err
+		}
 		p.edit(own, func(file string) error { return kustomization.Remove(file, credentialEntry) })
 	}
 	return parts, nil
+}
+
+// runsOwnAgent says whether the cluster has things of its own in the namespace alloy, and no derived Alloy.
+func (p *Plan) runsOwnAgent(controllers string) (bool, error) {
+	derived, err := runsDerived(p.root, controllers)
+	if err != nil || derived {
+		return false, err
+	}
+	theirs, err := additions(filepath.Join(p.root, controllers))
+	return len(theirs) > 0, err
 }
 
 // handSignals are the platform's signals that the kustomization in folder lists itself.
@@ -169,8 +183,9 @@ func platformParts(folder string) ([]string, error) {
 	var out []string
 	for _, e := range slices.Concat(k.Resources, k.Components) {
 		part := strings.Contains("/"+path.Clean(e)+"/", "/autark8s/controllers/alloy/")
-		if !part && path.Clean(e) != Folder && !strings.Contains(e, "autark8s/") {
-			if part, err = kustomization.ReachesInto(filepath.Join(folder, e), "controllers/alloy"); err != nil {
+		at := filepath.Join(folder, e)
+		if info, err := os.Stat(at); !part && path.Clean(e) != Folder && !strings.Contains(e, "autark8s/") && err == nil && info.IsDir() {
+			if part, err = kustomization.ReachesInto(at, "controllers/alloy"); err != nil {
 				return nil, err
 			}
 		}
@@ -332,7 +347,7 @@ func additions(folder string) ([]string, error) {
 		if p.Target.isAlloy() || p.Path != "" && aimsAtAlloy(folder, p.Path, 0) || inAlloy([]byte(p.Patch)) {
 			name := p.Path
 			if name == "" {
-				name = strings.TrimSpace("the patch of " + p.Target.Name)
+				name = "the patch of " + cmp.Or(p.Target.Name, patched(p.Patch), "Alloy")
 			}
 			out = append(out, name)
 		}
@@ -343,6 +358,16 @@ func additions(folder string) ([]string, error) {
 		}
 	}
 	return out, nil
+}
+
+// patched is the kind and name of the object that a patch without a target names itself.
+func patched(patch string) string {
+	docs, err := yamledit.Decode([]byte(patch))
+	if err != nil || len(docs) == 0 || len(docs[0].Content) == 0 {
+		return ""
+	}
+	object := docs[0].Content[0]
+	return strings.TrimSpace(yamledit.Scalar(object, "kind") + " " + yamledit.Scalar(yamledit.Get(object, "metadata"), "name"))
 }
 
 // maxDepth is how many folders deep an entry is followed: a kustomization that takes itself in ends there.

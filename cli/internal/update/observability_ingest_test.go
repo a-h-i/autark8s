@@ -161,6 +161,54 @@ func TestAClusterTheUpdateCantDescribeKeepsItsEntries(t *testing.T) {
 	}
 }
 
+// ownConfig is a generator of the cluster's own on a ConfigMap of the platform's Alloy.
+func ownConfig(name, behavior, files string) string {
+	return "configMapGenerator:\n  - { name: " + name + ", namespace: alloy, behavior: " + behavior + ", files: [" + files + "] }\n"
+}
+
+func TestAConfigThatWouldWinOverThePlatformsKeepsTheClusterAsItIs(t *testing.T) {
+	t.Parallel()
+	const node = "the platform's alloy-node"
+	component := func(config string) string { return "kind: Component\n" + config }
+	for name, c := range map[string]struct {
+		components string
+		ours       string // the component in the folder ours
+		says       string // empty is a cluster that moves
+	}{
+		"replaces it":                             {threeSignals + remoteWriter + ownConfig("alloy-node", "replace", "node.alloy"), "", node},
+		"replaces the rules' one":                 {threeSignals + remoteWriter + ownConfig("alloy-rules", "replace", "rules.alloy"), "", "the platform's alloy-rules"},
+		"a writer":                                {threeSignals + remoteWriter + ownConfig("alloy-node", "merge", "write.alloy=ours.alloy"), "", node},
+		"a signal":                                {threeSignals + remoteWriter + ownConfig("alloy-node", "merge", "more/logs.alloy"), "", node},
+		"a component before the platform's":       {"  - ours\n" + threeSignals + remoteWriter, component(ownConfig("alloy-node", "replace", "node.alloy")), node},
+		"a component between the platform's":      {threeSignals + "  - ours\n" + remoteWriter, component(ownConfig("alloy-node", "merge", "write.alloy")), node},
+		"a component of a component":              {"  - ours\n" + threeSignals + remoteWriter, component("components: [more]\n"), node},
+		"a component after the platform's":        {threeSignals + remoteWriter + "  - ours\n", component(ownConfig("alloy-node", "replace", "node.alloy")), ""},
+		"drop rules":                              {threeSignals + remoteWriter + ownConfig("alloy-node", "merge", "metrics-drop.alloy"), "", ""},
+		"a file the platform does not have":       {threeSignals + remoteWriter + ownConfig("alloy-node", "merge", "ours.alloy"), "", ""},
+		"a signal the cluster does not send":      {threeSignals + remoteWriter + ownConfig("alloy-node", "merge", "traces.alloy"), "", ""},
+		"a ConfigMap of that name somewhere else": {threeSignals + remoteWriter + "configMapGenerator:\n  - { name: alloy-node, namespace: ours, files: [write.alloy] }\n", "", ""},
+	} {
+		t.Run(name, func(t *testing.T) {
+			root := v023Project(t, v023Settings, map[string]alloyCluster{"observability": local, "ci": {remote.resources, c.components, true}})
+			for _, folder := range []string{"ours", "ours/more"} {
+				if err := os.MkdirAll(filepath.Join(root, "kubernetes/ci/controllers", folder), 0o755); err != nil {
+					t.Fatal(err)
+				}
+			}
+			write(t, root, "kubernetes/ci/controllers/ours/kustomization.yaml", c.ours)
+			write(t, root, "kubernetes/ci/controllers/ours/more/kustomization.yaml", component(ownConfig("alloy-node", "replace", "node.alloy")))
+			before := read(t, root, ownFile("ci"))
+			out, _, err := stateIngest(t, root)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if kept := read(t, root, ownFile("ci")) == before; kept != (c.says != "") || !strings.Contains(out, c.says) || c.says == "" && out != "" {
+				t.Errorf("kept: %v, said %q", kept, out)
+			}
+		})
+	}
+}
+
 func TestALocalWriterWithACredentialIsKept(t *testing.T) {
 	t.Parallel()
 	root := v023Project(t, v023Settings, map[string]alloyCluster{"observability": {local.resources + credential, local.components, true}})

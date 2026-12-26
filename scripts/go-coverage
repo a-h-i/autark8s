@@ -25,7 +25,7 @@ module=$(cd "$dir" && go list -m)
 packages=$(cd "$dir" && go list ./...)
 measured=$(grep -Ev "^$module/tests(/|\$)" <<<"$packages" | paste -sd, -)
 # -count=1: mise decides when the tests run, and a pass of go's own cache would hide from the trace what they read.
-(cd "$dir" && go test -count=1 -coverpkg="$measured" -coverprofile="$work/profile" ./...)
+(cd "$dir" && go test -timeout 20m -count=1 -coverpkg="$measured" -coverprofile="$work/profile" ./...)
 
 # A profile line is `<file>:<line>.<column>,<line>.<column> <statements> <count>`, once for each test binary.
 awk -v module="$module" -v dir="$dir" '

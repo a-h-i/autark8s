@@ -204,6 +204,7 @@ func TestAClustersOwnAdditionsKeepItsAlloy(t *testing.T) {
 		"a patch aimed at its release":            {"patches:\n  - path: drop/patch.yaml\n    target: { kind: HelmRelease, name: alloy-rules }\n", map[string]string{"patch.yaml": "- op: remove\n"}, "drop/patch.yaml"},
 		"a patch of its namespace":                {"patches:\n  - path: drop/patch.yaml\n", map[string]string{"patch.yaml": "kind: Namespace\nmetadata: { name: alloy }\n"}, "drop/patch.yaml"},
 		"a patch written in place":                {"patches:\n  - target: { name: alloy }\n    patch: '[]'\n", nil, "the patch of alloy"},
+		"a patch in place that names its object":  {"patches:\n  - patch: |\n      kind: Namespace\n      metadata: { name: alloy }\n", nil, "the patch of Namespace alloy"},
 		"a generator":                             {"configMapGenerator:\n  - { name: alloy-node, namespace: alloy, behavior: merge }\n", nil, "alloy-node"},
 		"another namespace's":                     {"resources:\n  - drop/policy.yaml\npatches:\n  - target: { name: alloy, namespace: monitoring }\n    patch: '[]'\n", map[string]string{"policy.yaml": "kind: NetworkPolicy\nmetadata: { name: alloy, namespace: ours }\n"}, ""},
 		"a file that is not there":                {"resources:\n  - drop\n", nil, ""},
@@ -266,11 +267,12 @@ func TestAnAgentOfTheClustersOwnInItsNamespaceIsNoAddition(t *testing.T) {
 	for _, ingest := range []string{"", "{ cluster: t }", "{ url: https://x.example.com }"} {
 		root := withIngest(t, ingest)
 		sends(t, root, "[]")
-		write(t, root, ownFile, "kind: Kustomization\nresources:\n  - drop\n")
+		write(t, root, ownFile, "kind: Kustomization\nresources:\n  - drop\n  - alloy/alloy-ingest.sops.yaml\n")
+		write(t, root, "kubernetes/t/controllers/alloy/alloy-ingest.sops.yaml", "kind: Secret\n")
 		write(t, root, filterFolder+"kustomization.yaml", "resources: [agent.yaml]\n")
 		write(t, root, filterFolder+"agent.yaml", "kind: Namespace\nmetadata: { name: alloy }\n---\nkind: ConfigMap\nmetadata: { name: ours, namespace: alloy }\n")
 		sync(t, root)
-		if p := sync(t, root); len(p.Changes) > 0 || len(alloyOf(t, root)) > 0 {
+		if p := sync(t, root); len(p.Changes) > 0 || !slices.Equal(alloyOf(t, root), []string{"credential"}) {
 			t.Errorf("%q: changes %v, runs %v", ingest, changes(p), alloyOf(t, root))
 		}
 	}
@@ -278,7 +280,7 @@ func TestAnAgentOfTheClustersOwnInItsNamespaceIsNoAddition(t *testing.T) {
 
 func TestAPlatformPartInTheClustersOwnFileGetsNoSecondOne(t *testing.T) {
 	for _, part := range []string{"write/local", "signals/traces"} {
-		own := "kind: Kustomization\nresources:\n  - generated\ncomponents:\n  - ../../autark8s/controllers/alloy/" + part + "\n"
+		own := "kind: Kustomization\nresources:\n  - generated\n  - alloy/alloy-ingest.sops.yaml\ncomponents:\n  - ../../autark8s/controllers/alloy/" + part + "\n"
 		root := withIngest(t, "{ cluster: t }")
 		write(t, root, ownFile, own)
 		if p := sync(t, root); !p.Alloy.ByHand || strings.Contains(read(t, root, generatedFile), "alloy") {
@@ -288,6 +290,7 @@ func TestAPlatformPartInTheClustersOwnFileGetsNoSecondOne(t *testing.T) {
 		derived := withIngest(t, "{ cluster: t }")
 		sync(t, derived)
 		write(t, derived, ownFile, own)
+		write(t, derived, "kubernetes/t/controllers/alloy/alloy-ingest.sops.yaml", "kind: Secret\n")
 		if _, err := For(derived, "t", nil); err == nil || !strings.Contains(err.Error(), part) || !strings.Contains(err.Error(), "cluster t") {
 			t.Errorf("%s beside a derived Alloy: %v", part, err)
 		}
