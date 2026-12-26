@@ -24,7 +24,7 @@ A run is this round on one scope, as [`.agents/review-boards/scopes.md`](../../r
   - **No breaking changes** These are left for the maintainer to review after you fix any issues with the PR
 - **A runtime bump** changes what an adopter runs: an image, a chart, a Talos or Kubernetes version, a Flux or Cilium release, a module provider, a host package or a CLI dependency in a published part (`docs/contributing/release-flow.md`, "What a release publishes").
 - **A fix on Renovate's branch** stays the bump's own: a changed call, a regenerated or vendored file, a fixture or a test that pinned the old version. Anything larger is an issue, and the pull request is held.
-- **Backporting** You can use the backport/vX.X labels to backport security fixes and fixes for data loss to older releases. The newest release line gets other updates as well, non-breaking features included. How long releases are supported is in `SECURITY.md`. You may also create your own backport branches if the backport has conflicts that require solving, and change workflows in one.
+- **The newest release line takes no backport while its patches are fast-forwards of `main`** (`docs/contributing/release-flow.md`, "A patch by fast-forward"): no `backport/vX.Y` label, and no pull request into its branch. Either one stops the fast-forward, and the line gets the update from `main` anyway. Steps 7 and 8 leave it out until its patches are cherry-picks.
 - **Renovate Actions** You may edit GH issue #3 to trigger renovate actions, the checkboxes on the PRs themselves do nothing.
 - **Follow `AGENTS.md`** (checks, safety rules), `docs/contributing/live-proofs.md` and `docs/contributing/release-flow.md` ("Release branches").
 
@@ -94,8 +94,6 @@ Label the pull request `DO NOT MERGE`, and file one issue in the problem shape `
 
 ## 7. Backport
 
-The newest line needs no backport while its patches are released from `main` (`release-flow.md`, "A patch by fast-forward"): its label would stop that. Skip it here and in step 8.
-
 A dependency update goes to a release line only when all hold:
 
 - **It is a fix the line may carry:** security fixes and fixes for data loss for an older line within its window; for the newest line, any update that is not breaking, new features included (`SECURITY.md`, "Supported versions"; `release-flow.md`, "Release branches"). Never anything breaking.
@@ -104,8 +102,7 @@ A dependency update goes to a release line only when all hold:
 
 Then add `backport/vX.Y` for each such line, before or after the merge; the backport workflow opens the pull request.
 
-A backport that changes `.github/workflows/` is made by hand, because GitHub refuses the backport workflow's push (`release-flow.md`, "Backporting a fix").
-If the backport would require conflict resolution make the backport branch yourself.
+Make the backport by hand (`release-flow.md`, "Backporting a fix") when it changes `.github/workflows/`, because GitHub refuses the backport workflow's push, or when the cherry-pick conflicts.
 
 ## 8. Patch the release lines
 
