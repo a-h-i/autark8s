@@ -66,13 +66,17 @@ expect refused lower-minor upgrade --to 1.36.0
 
 # Interrupt once the control plane's API server is updated.
 started=$SECONDS
-upgrade --to 1.37.4 >"$out/interrupted.log" 2>&1 &
+env --default-signal=INT talosctl -n "$cp_ip" upgrade-k8s --to 1.37.4 >"$out/interrupted.log" 2>&1 &
 pid=$!
 while kill -0 "$pid" 2>/dev/null && ! grep -q "\"$cp_ip\": successfully updated" "$out/interrupted.log"; do sleep 0.2; done
 kill -INT "$pid"
 wait "$pid"
 code=$?
 echo "interrupted exit=$code seconds=$((SECONDS - started))" | tee -a "$out/times.txt"
+[ "$code" != 0 ] || {
+  failures=$((failures + 1))
+  echo "FAILED: interrupt" | tee -a "$out/failures.txt"
+}
 cat "$out/interrupted.log"
 expect step versions-after-interrupt versions
 sleep 120
