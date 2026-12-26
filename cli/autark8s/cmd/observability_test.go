@@ -6,6 +6,7 @@ package cmd
 
 import (
 	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -76,5 +77,64 @@ func TestSyncSaysWhatKeepsAClusterFromItsAlloy(t *testing.T) {
 	}
 	if after, _ := os.ReadFile(p.path(p.own("ci"))); string(after) != string(before) {
 		t.Errorf("changed a kustomization that lists Alloy itself:\n%s", after)
+	}
+}
+
+// writtenFiles is what the project's files hold, by their path in it, without git's own and the edited autark8s.yaml.
+func (p ingestProject) writtenFiles(t *testing.T) map[string]string {
+	t.Helper()
+	files := map[string]string{}
+	for path, content := range projectTree(t, p.root) {
+		rel, err := filepath.Rel(p.root, path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if rel != "autark8s.yaml" && rel != ".git" && !strings.HasPrefix(rel, ".git/") {
+			files[rel] = content
+		}
+	}
+	return files
+}
+
+func TestAnIngestEditedByHandGivesTheFilesTheCommandWrites(t *testing.T) {
+	byHand := newIngestProject(t, []string{"mon", "ci"}, "ci")
+	command := byHand.copied(t)
+	for _, step := range []struct {
+		name   string
+		ingest map[string]any
+		args   []string
+	}{
+		{"stated", map[string]any{"cluster": "mon"}, []string{"set", "--cluster", "mon"}},
+		{"changed", map[string]any{"url": ingestOutside}, []string{"set", "--url", ingestOutside}},
+		{"dropped", nil, []string{"unset"}},
+	} {
+		byHand.edit(t, "autark8s.yaml", func(project map[string]any) {
+			delete(project, "observability")
+			if step.ingest != nil {
+				project["observability"] = map[string]any{"ingest": step.ingest}
+			}
+		})
+		out, err := byHand.check()
+		if err == nil {
+			t.Errorf("%s: check passes while the clusters' files are behind", step.name)
+		}
+		saysAll(t, out, "autark8s cluster sync mon", "autark8s cluster sync ci")
+		for _, cluster := range []string{"mon", "ci"} {
+			byHand.must(t, "cluster", "sync", cluster, "--files-only")
+		}
+		byHand.passesCheck(t)
+
+		command.must(t, append(append([]string{"observability"}, step.args...), "--apply")...)
+		got, want := byHand.writtenFiles(t), command.writtenFiles(t)
+		for path := range want {
+			if _, ok := got[path]; !ok {
+				t.Errorf("%s: by hand there is no %s", step.name, path)
+			}
+		}
+		for path := range got {
+			if got[path] != want[path] {
+				t.Errorf("%s: %s is not as the command writes it", step.name, path)
+			}
+		}
 	}
 }
