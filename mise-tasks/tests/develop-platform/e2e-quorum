@@ -50,6 +50,8 @@ load ../../../tests/scripts/e2e_run
   [ "$(e2e_quorum_verdict small-cp-1 "$gone" "$joining" "$head" "$none")" = "stop: no data" ]
   [ "$(e2e_quorum_verdict small-cp-3 "" "" "" "")" = unknown ]
   [ "$(e2e_quorum_verdict small-cp-3 "$running" "" "$leads" "")" = unknown ]
+  # Without the error beside it, a leader of zeros is still no leader.
+  [ "$(e2e_quorum_verdict small-cp-3 "$running" "" "${alone%etcdserver*}" "$members")" = unknown ]
   [ "$(e2e_quorum_raft <<<"$(tail -n 1 <<<"$leads")")" = "a784cee9de3b196f 11215" ]
 }
 
