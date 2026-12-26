@@ -1,0 +1,43 @@
+# Spike, never merged: autark8s cluster upgrade on Talos nodes in rootless podman, on a hosted runner.
+name: spike-upgrade-containers
+on:
+  pull_request:
+    paths: [.github/workflows/spike-upgrade-containers.yaml, spike/**]
+permissions:
+  contents: read
+jobs:
+  upgrade:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        run: [1, 2, 3]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: jdx/mise-action@409a78585f16b1cb5a75497118d8054c35839b01 # v5.6.2
+        with:
+          version: 2026.12.18
+          cache: false
+          install_args: --locked
+      - name: The machine
+        run: |
+          uname -r
+          free -h
+          df -h /
+          podman --version
+          lsmod | grep -wE 'br_netfilter|vxlan' || true
+          cat /proc/self/cgroup
+      - name: Upgrade a cluster
+        run: |
+          mise run build:cli
+          mise x -- spike/upgrade-containers/spike.sh all
+      - name: What went wrong
+        if: failure()
+        run: |
+          for c in $(podman ps -a --filter name=spikeupg- --format '{{.Names}}'); do
+            echo "== $c"
+            podman logs "$c" 2>&1 | tail -150
+          done
