@@ -10,14 +10,14 @@ A project's `talos/` folder: the settings the [Talos](../concepts/talos-linux.md
 
 With `issuer_url` empty, as shipped, the API servers trust no OIDC tokens. Fill in the file to let your identity provider's users in:
 
-| Key               | Meaning                                                                                                 |
-| ----------------- | ------------------------------------------------------------------------------------------------------- |
-| `issuer_url`      | The issuer, an `https://` URL with no query or fragment. Empty: no OIDC sign-in.                        |
-| `client_id`       | The token audience: the client ID your provider gave the clusters. Required with `issuer_url`.          |
-| `username_claim`  | The claim the user name comes from. Default `preferred_username`.                                       |
-| `groups_claim`    | The claim the groups come from, a list of strings. Default `roles`. A token without a group is refused. |
-| `prefix`          | Put before every user name and group, so RBAC names them as `oidc:<name>`. Default `oidc:`.             |
-| `required_claims` | Claims a token must carry, each with an exact value: text, or `true` or `false`. Default none.          |
+| Key               | Meaning                                                                                                                                                        |
+| ----------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `issuer_url`      | The issuer, an `https://` URL with no query or fragment. Empty: no OIDC sign-in.                                                                               |
+| `client_id`       | The token audience: the client ID your provider gave the clusters. Required with `issuer_url`.                                                                 |
+| `username_claim`  | The claim the user name comes from. Default `preferred_username`.                                                                                              |
+| `groups_claim`    | The claim the groups come from, a list of strings. Default `roles`. A token without a group is refused.                                                        |
+| `prefix`          | Put before every user name and group, so RBAC names them as `oidc:<name>`. Default `oidc:`. A token whose name or group then starts with `system:` is refused. |
+| `required_claims` | Claims a token must carry, each with an exact value: text, or `true` or `false`. Default none.                                                                 |
 
 The `oidc-schema` check in `autark8s check` holds the file to the built-in schema: no unknown key, so a typo fails; claim names start with a letter or underscore and use only letters, digits and underscores; `prefix` allows only letters, digits, `_`, `.`, `:`, `/` and `-`; `required_claims` values are non-empty with no `'`, `\`, or control characters; `issuer_url` has no whitespace, `?`, `#` or `@`.
 

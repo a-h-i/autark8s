@@ -82,10 +82,10 @@ cluster_substitute() {
   shift
   for f in "kubernetes/$c/cluster-vars.yaml" kubernetes/settings/{,generated/}*-vars.yaml; do
     [[ -f $f ]] || continue
-    mapfile -t -O "${#vars[@]}" vars < <(yq '.data | to_entries | .[] | .key + "=" + .value' "$f")
+    mapfile -d '' -t -O "${#vars[@]}" vars < <(yq -0 '.data | to_entries | .[] | .key + "=" + .value' "$f")
   done
   built=$(cat)
-  yq "select(($opts_out) | not)" <<<"$built" | env -i ${vars[@]+"${vars[@]}"} "$(command -v flux)" envsubst "$@" || return 1
+  yq "select(($opts_out) | not)" <<<"$built" | env -i -- ${vars[@]+"${vars[@]}"} "$(command -v flux)" envsubst "$@" || return 1
   kept=$(yq "select($opts_out)" <<<"$built")
   [[ -z $kept ]] || printf -- '---\n%s\n' "$kept"
 }
