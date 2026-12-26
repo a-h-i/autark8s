@@ -36,23 +36,17 @@ Iteration 1 of [the plan](../design.md#iterations).
 - **Then** no tool is run, and no runtime folder is made
 - **Level:** the same test, with a `mise` that notes a call and an empty folder as the runtime folder
 
-**A cluster the project does not have is refused as before**
-
-- **Given** a project without a cluster `gone`
-- **When** I run one of these commands on `gone`
-- **Then** it fails with `the project has no cluster gone` and the path of the missing file
-- **Level:** a unit test of the declaration's check. The commands' existing tests pass unchanged
-
 ## How they are shown
 
 - **One Go test of the built command** (`cli/autark8s/main_test.go`), which asks `autark8s __complete` as a shell does, in a fixture project.
-- **Unit tests of the declaration:** the check, and that nothing is offered past the cluster. The lister, `topology.Clusters`, exists.
+- **A unit test of the package:** past the cluster, and when the names can't be listed, no name is offered. The lister, `topology.Clusters`, exists and has its own.
 - **No separate acceptance test.** Each outcome fits in a line, and review reads the builder's test against the scenarios.
 - **No live run:** everything new is computed by our own code, and the test runs it for real.
 - **At acceptance:** `source <(autark8s completion bash)` in a project, then Tab after `autark8s cluster sync`.
 
 ## Not covered
 
+- **What a command takes, prints and refuses:** it does not change, and the existing tests hold it.
 - **What the shell does with the names,** such as narrowing them to what is typed: Cobra's scripts do that.
 - **Flags before and after the name:** Cobra's, and [run for the plan](../findings.md#flags-work-in-every-position).
 - **`cluster component add`:** [iteration 4](../design.md#iterations).

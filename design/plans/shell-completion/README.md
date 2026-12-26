@@ -8,7 +8,7 @@ A plan, not a description of the repo: nothing here is built yet.
 
 | File                                                                               | Holds                                                      |
 | ---------------------------------------------------------------------------------- | ---------------------------------------------------------- |
-| [design.md](design.md)                                                             | The declaration, what must not change, and the iterations  |
+| [design.md](design.md)                                                             | How a command gets its completion, and the iterations      |
 | [decisions.md](decisions.md)                                                       | The decisions in force                                     |
 | [questions.md](questions.md)                                                       | What the maintainer still has to decide                    |
 | [findings.md](findings.md)                                                         | What the runs showed: flag positions, and what Cobra gives |

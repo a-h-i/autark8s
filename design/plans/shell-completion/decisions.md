@@ -1,26 +1,27 @@
 # Decisions
 
-## The declaration
+## How a command gets its completion
 
-### One declaration per argument
+### A closure over typed kinds, set as `ValidArgsFunction`
 
-- **Decided (maintainer, 2026-12-26):** a command declares once, through shared code, what each positional argument names. The usage text, the check that the name exists and the completion follow from it, and the check and the completion use the same lister.
-- **Worth knowing:** for clusters the check through the lister refuses nothing new. `topology.ReadCluster`, which the commands call already, opens the file the lister finds. The shared check starts to pay with hosts.
+- **Decided (maintainer, 2026-12-26):** a shared package builds the function from typed kinds, and the command sets it: `ValidArgsFunction: completion.Names(completion.Cluster)`.
+- **Known weakness:** no other code can read which kind an argument is. The iteration that turns the question for a forgotten name into a choice from the list adds a readable value, not before.
+- **Rejected:** the kind in `cmd.Annotations`, or inferred from the command's name. Both are strings: a misspelled kind compiles and completes nothing.
+- **Rejected:** one declaration that sets the usage, the count, the completion and the check together. It is more layer than the need.
 
-### It says how many names
+### The count stays in Cobra's `Args`
 
-- **Decided (maintainer, 2026-12-26):** one name, or one or more: `host configure` takes several hosts.
+- **Decided (maintainer, 2026-12-26):** each command keeps its `Args`. Cobra gives the completion the arguments typed so far, so nothing declares a count a second time.
+
+### The usage, the question and the refusal are not shared
+
+- **Decided (maintainer, 2026-12-26):** the `Use` strings, `clusterName` and the refusal of a missing cluster stay untouched.
+- **Why:** for clusters a shared check would refuse nothing that reading the file does not refuse already.
 
 ### A name that is asked for is still required
 
 - **Decided (maintainer, 2026-12-26):** the name is required. Asking for it in a terminal is a convenience for a forgotten one.
-- **Later:** the question may become a choice from the list, of several for `host configure`. Not now.
-
-### The refusal and the argument counts stay as they are
-
-- **Decided (plan, 2026-12-26):** an unlisted name is refused with `topology.ReadCluster`'s error, `open` and `cluster tofu` still read the cluster's file, and each command keeps its `Args`.
-- **Why:** nothing an adopter types, or a script matches, may change in a patch release.
-- **Rejected:** taking the lister's yes as enough. In the spike `cluster runtime-folder` then succeeded on a file that is not valid YAML, and `cluster talosconfig` blamed missing Talos secrets.
+- **Later:** the question may become a choice from the list, of several for `host configure`.
 
 ## The iterations
 
@@ -28,10 +29,10 @@
 
 - **Decided (maintainer, 2026-12-26):** each iteration is shippable on its own in a patch release, and none holds another up.
 
-### The first is the shared base and cluster names
+### The first is the package and cluster names
 
-- **Decided (maintainer, 2026-12-26):** hosts, nodes, flag values and the rest are later iterations.
+- **Decided (maintainer, 2026-12-26):** the package with the cluster kind and its lister, and one `ValidArgsFunction` line on each of the eight cluster commands. Hosts, nodes, flag values and the rest are later iterations.
 
 ### Delivery goes through mise
 
-- **Decided (maintainer, 2026-12-26):** completion reaches the adopter through mise's own completion support, as an iteration of its own. Its design waits for a spike.
+- **Decided (maintainer, 2026-12-26):** completion reaches the adopter through mise, as an iteration of its own. The route is [open](questions.md).
