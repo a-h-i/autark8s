@@ -31,7 +31,7 @@ func unlockProject(t *testing.T) (root, sshLog string) {
 		write(t, filepath.Join(root, path), text, 0o644)
 	}
 	bin := t.TempDir()
-	write(t, filepath.Join(bin, "ssh"), "#!/usr/bin/env bash\necho \"$*\" >>"+filepath.Join(bin, "ssh.log")+"\n[[ \"$*\" == *ask-password-agent* ]] || exit 255\nprintf 'Please enter passphrase: '; read -rs line; echo\n", 0o755)
+	write(t, filepath.Join(bin, "ssh"), "#!/usr/bin/env bash\n{ printf '<%s>' \"$@\"; echo; } >>"+filepath.Join(bin, "ssh.log")+"\n[[ \"$*\" == *ask-password-agent* ]] || exit 255\nprintf 'Please enter passphrase: '; read -rs line; echo\n", 0o755)
 	write(t, filepath.Join(bin, "sops"), "#!/bin/sh\necho 'fake pass phrase-123'\n", 0o755)
 	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
 	waits := unlockWaits
@@ -92,7 +92,7 @@ func TestUnlockGivesSSHTheOptionsAfterTheDashes(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, line := range strings.Split(strings.TrimSpace(string(raw)), "\n") {
-		if !strings.Contains(line, " -J jump.example.com ") {
+		if !strings.Contains(line, "<-J><jump.example.com><root@192.0.2.7>") {
 			t.Errorf("ssh ran without the options: %s", line)
 		}
 	}
