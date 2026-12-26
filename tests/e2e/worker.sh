@@ -5,7 +5,8 @@
 
 # Sourced by tests/e2e/run. The run's copy gets a second worker, and each worker a data disk on a drive of its own. After the
 # cluster stage it removes the second worker with the commands of docs/procedures/remove-a-worker.md, and, where that worker was alone on its
-# host, takes the host out of the cluster with those of docs/procedures/take-a-host-out-of-a-cluster.md. Each command of a page runs as the adopter
+# host, takes the host out of the cluster with those of docs/procedures/take-a-host-out-of-a-cluster.md
+# and removes its files as docs/runbooks/retire-a-host.md does. Each command of a page runs as the adopter
 # (e2e_runbook) and is printed first. The judgements of move.sh and move3.sh that hold for this run are theirs.
 #   small-host    small-cp-1, 8 GiB server. In the stage worker-shared small-worker-2 is here too, on a 16 GiB server, and there is no third host
 #   small-host-2  small-worker-1, which stays, 16 GiB server, data disk `fast` on an SSD
@@ -484,9 +485,18 @@ e2e_worker_off() {
   git -C "$E2E_PROJECT" checkout -q -- "$M_TOPOLOGY"
 }
 
+# Step 5 of docs/runbooks/retire-a-host.md, for the switched-off host: without its files the checks pass and a sync changes nothing.
+e2e_worker_forget() {
+  # shellcheck disable=SC2034 # move.sh's judgements read them
+  local M_CLUSTER=$W_CLUSTER M_TOPOLOGY=topology/clusters/$W_CLUSTER.yaml
+  e2e_runbook "git rm -q topology/hosts/$W_GONE_HOST.yaml ansible/inventory/host_vars/$W_GONE_HOST.sops.yaml"
+  e2e_runbook "autark8s check" || e2e_fail forget "the checks fail without the files of $W_GONE_HOST"
+  e2e_judge_move_settled
+}
+
 e2e_worker_stage() {
   local step steps=(before files cordon lists drain delete sync node final)
-  [[ $W_ALONE == false ]] || steps=(before files cordon lists drain delete early sync node final leave unbridge off)
+  [[ $W_ALONE == false ]] || steps=(before files cordon lists drain delete early sync node final leave unbridge off forget)
   for step in "${steps[@]}"; do
     e2e_step "worker-$step" "$E2E_WORK/worker-$step.log" "e2e_worker_$step"
   done

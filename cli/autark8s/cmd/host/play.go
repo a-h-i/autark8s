@@ -7,6 +7,7 @@ package host
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -28,6 +29,8 @@ type playVerb struct {
 	name, playbook, short, long, example string
 	// install gives each host a new passphrase before the real run, and answers the install's warnings with the yes.
 	install bool
+	// neverAsks makes a run without --apply end after the dry run.
+	neverAsks bool
 }
 
 var playVerbs = []playVerb{
@@ -62,6 +65,15 @@ var playVerbs = []playVerb{
 			"The dry run lists, per host, the VMs that will stop. In a terminal it then asks; outside one it reboots only with `--apply`.",
 		example: "  autark8s host reboot host-1\n  autark8s host reboot host-1 host-2 --apply",
 	},
+	{
+		name: "wipe", playbook: "wipe", neverAsks: true,
+		short: "Erase every drive of hosts and power them off, without asking",
+		long: "Erases every drive of each host, from whatever Linux it runs, its installed system or a provider's rescue system, and tells it to power off. Nothing is installed. **Nothing on the drives can be recovered.**\n\n" +
+			"**It never asks,** unlike the other host commands. Without `--apply` it changes nothing: it lists, per host, every drive of the server, what it holds and the VMs that run there. With `--apply` it erases them at once, running VMs included.\n\n" +
+			"Every drive the server has is overwritten from start to end, those its host file doesn't name too, which takes hours on a large hard disk. It refuses a server whose SSH key isn't the host's. " +
+			"A host with a drive that could not be erased, or that is missing, stays on, and the command fails and names the drive.",
+		example: "  autark8s host wipe host-1\n  autark8s host wipe host-1 host-2 --apply",
+	},
 }
 
 func playCommand(v playVerb) *cobra.Command {
@@ -81,6 +93,9 @@ func playCommand(v playVerb) *cobra.Command {
 				hosts, extra = args[:dash], args[dash:]
 			}
 			session := interact.New(cmd)
+			if len(hosts) == 0 && v.neverAsks {
+				return errors.New("missing <host>")
+			}
 			if len(hosts) == 0 {
 				var answer string
 				if err := session.Fill([]interact.Value{interact.Arg("host", "the hosts, separated by spaces", &answer)}, nil); err != nil {
@@ -99,6 +114,9 @@ func playCommand(v playVerb) *cobra.Command {
 		},
 	}
 	interact.AddApply(cmd)
+	if v.neverAsks {
+		cmd.Flags().Lookup("apply").Usage = "make the change, without asking; without it nothing is changed"
+	}
 	return cmd
 }
 
@@ -151,7 +169,7 @@ func runPlay(cmd *cobra.Command, session *interact.Session, v playVerb, env tool
 			dryArgs = append([]string{"-e", string(vars)}, extra...)
 		}
 	}
-	if err := play(true, dryArgs); err != nil {
+	if err := play(true, dryArgs); err != nil || v.neverAsks {
 		return err
 	}
 	yes, err := session.Confirm(v.name+" "+strings.Join(hosts, ", ")+"?", "nothing changed")

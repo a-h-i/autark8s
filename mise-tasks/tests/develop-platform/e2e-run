@@ -1212,6 +1212,35 @@ missing: module.host["small-host-3"].module.vm["small-worker-2"].libvirt_volume.
   [[ $output == *'unexpected: module.host["small-host-3"].libvirt_volume.talos_iso will be destroyed'* ]]
 }
 
+@test "worker forgets a host by removing its two files alone, and stops when the checks fail without them" {
+  source "$repo/tests/e2e/lib.sh"
+  worker_said
+  source "$repo/tests/e2e/move.sh"
+  export E2E_PROJECT=$BATS_TEST_TMPDIR/project E2E_WORK=$BATS_TEST_TMPDIR E2E_BREAK=''
+  for file in topology/hosts/small-host{,-3}.yaml ansible/inventory/host_vars/small-host{,-3}.sops.yaml; do
+    mkdir -p "$E2E_PROJECT/${file%/*}"
+    touch "$E2E_PROJECT/$file"
+  done
+  git -C "$E2E_PROJECT" init -q
+  git -C "$E2E_PROJECT" add -A
+  git -C "$E2E_PROJECT" -c user.name=e2e -c user.email=e2e@example.invalid commit -qm project
+  # shellcheck disable=SC2329 # worker.sh calls it
+  e2e_runbook() { (cd "$E2E_PROJECT" && bash -euo pipefail -c "$1"); }
+  cat >"$stub/autark8s" <<'STUB'
+#!/usr/bin/env bash
+[[ $1 != check ]] || exit "${STUB_CHECK:-0}"
+echo "small matches its topology: nothing changed"
+STUB
+  chmod +x "$stub/autark8s"
+  run e2e_worker_forget
+  [ "$status" -eq 0 ]
+  [ "$(git -C "$E2E_PROJECT" status --porcelain)" = $'D  ansible/inventory/host_vars/small-host-3.sops.yaml\nD  topology/hosts/small-host-3.yaml' ]
+  git -C "$E2E_PROJECT" reset -q --hard
+  STUB_CHECK=1 run e2e_worker_forget
+  [ "$status" -eq 1 ]
+  [[ $output == *"FAIL forget: the checks fail without the files of small-host-3"* ]]
+}
+
 @test "worker takes a drained pod as waiting only when it is Pending, without a node, refused by the scheduler and names its claims" {
   worker_said
   waits='{"spec":{"volumes":[{"name":"kept","persistentVolumeClaim":{"claimName":"kept-app-0"}},{"name":"data","persistentVolumeClaim":{"claimName":"data-app-0"}},{"name":"token","emptyDir":{}}]},"status":{"phase":"Pending","conditions":[{"type":"PodScheduled","status":"False","reason":"Unschedulable"}]}}'

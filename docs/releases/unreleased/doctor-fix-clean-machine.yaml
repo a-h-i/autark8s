@@ -1,0 +1,7 @@
+component: Fixed
+kind: cli
+body: |-
+  With no `mise.lock` and no `uv` installed, it stopped at `mise lock` and installed nothing. It now installs the project's `uv` first.
+custom:
+  Title: |-
+    `autark8s doctor --fix` works on a clean machine in a project with no `mise.lock`.

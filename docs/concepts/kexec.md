@@ -1,6 +1,6 @@
 # kexec: how the install starts its installer
 
-`kexec` lets a running Linux load another kernel and jump straight into it, without a reboot through the firmware. The install uses it to start AlmaLinux's installer from whatever Linux the server runs, so it needs no USB stick, virtual media, network boot or provider image.
+`kexec` lets a running Linux load another kernel and jump straight into it, without a reboot through the firmware. The install uses it to start AlmaLinux's installer from whatever Linux the server runs, so it needs no USB stick, virtual media, network boot or provider image. `autark8s host wipe` makes the same jump, with a kickstart that erases the drives and installs nothing.
 
 ## What happens
 

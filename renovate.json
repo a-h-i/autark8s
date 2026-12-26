@@ -371,6 +371,11 @@
       "allowedVersions": "/^15\\.[0-9]+\\.[0-9]+$/"
     },
     {
+      "description": "Alloy 1.23.0 crashes on AlmaLinux 10 when it reads a journal entry of 512 bytes or more: https://github.com/grafana/alloy/issues/8046",
+      "matchDepNames": ["grafana/alloy"],
+      "allowedVersions": "!/^1\\.23\\.0$/"
+    },
+    {
       "description": "nginx's stable line only: an even minor version",
       "matchDepNames": ["nginxinc/nginx-unprivileged"],
       "allowedVersions": "/^1\\.\\d*[02468]\\./"

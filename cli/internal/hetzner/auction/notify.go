@@ -13,6 +13,7 @@ import (
 	"os/exec"
 	"runtime"
 	"strings"
+	"syscall"
 	"time"
 )
 
@@ -34,9 +35,27 @@ func openPage(ctx context.Context, target string) error {
 	if runtime.GOOS == "darwin" {
 		opener = "open"
 	}
-	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
-	defer cancel()
-	return exec.CommandContext(ctx, opener, target).Run()
+	return launch(ctx, 10*time.Second, opener, target)
+}
+
+// launch starts the opener and returns its failure within the wait. One that still runs after it has worked, and is left running.
+func launch(ctx context.Context, wait time.Duration, opener, target string) error {
+	cmd := exec.Command(opener, target)
+	// A Ctrl+C that stops the watcher must not reach the browser.
+	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
+	if err := cmd.Start(); err != nil {
+		return err
+	}
+	done := make(chan error, 1)
+	go func() { done <- cmd.Wait() }()
+	select {
+	case err := <-done:
+		return err
+	case <-ctx.Done():
+		return ctx.Err()
+	case <-time.After(wait):
+		return nil
+	}
 }
 
 func sound(kind string) (string, string) {
@@ -49,7 +68,7 @@ func sound(kind string) (string, string) {
 	}
 	path := "/usr/share/sounds/freedesktop/stereo/" + linux + ".oga"
 	if _, err := os.Stat(path); err == nil {
-		for _, player := range []string{"pw-play", "paplay", "aplay"} {
+		for _, player := range []string{"pw-play", "paplay"} {
 			if _, err := exec.LookPath(player); err == nil {
 				return player, path
 			}
@@ -89,7 +108,7 @@ func (r *Runner) notify(ctx context.Context, pages []string, kind string, count 
 		if ctx.Err() != nil {
 			return
 		}
-		if err := r.Open(ctx, target); err != nil {
+		if err := r.Open(ctx, target); err != nil && ctx.Err() == nil {
 			r.warn("could not open browser: %v", err)
 		}
 	}

@@ -176,3 +176,13 @@ rd.neednet=1 ip=<address>::<gateway>:<netmask>:::none BOOTIF=01-<the MAC, with d
 | A `.link` file with `PermanentMACAddress=`      | The command line and every initramfs must agree, so a stop between the two leaves a host that can't be unlocked. It renames the card too. It is the one to use if a tool ever comes that can only take a saved name |
 | `ip=…:<mac>:none`                               | The host unlocks, but `systemd-network-generator` refuses the line and fails at every boot, which leaves the host `degraded`                                                                                        |
 | `ip=…:::none` alone                             | One card gets the address, and with two connected cards it can be the wrong one                                                                                                                                     |
+
+## 8. When a host goes back to its provider
+
+[The runbook](../docs/runbooks/retire-a-host.md) has the steps. Its wipe is a command of ours, `autark8s host wipe`, which jumps into AlmaLinux's installer in memory as the install does, writes zeros over every drive and powers the server off.
+
+- **Not the provider's steps:** a host can be at any provider, and not every one has a rescue system. An installed system can't erase the drive it runs from.
+- **Every drive goes,** also one the host file doesn't name. The server is given back, so nothing on it is to keep, and a host with a dead drive can still be wiped.
+- **Overwriting is the only method,** for the fewest ways to fail. A discard is faster, but only an SSD has it and some keep the data, so it needs a check and a fallback. The cost is hours on a large hard disk.
+- **It asks nothing beyond `--apply`,** and refuses only what the jump can't work with: another SSH key, or no network card with the host file's uplink MAC and address.
+- **It ends powered off:** nobody can log in afterwards to look.

@@ -1,0 +1,205 @@
+#!/usr/bin/env bash
+# This Source Code Form is subject to the terms of the Mozilla Public
+# License, v. 2.0. If a copy of the MPL was not distributed with this
+# file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+# Usage: tests/host-vm/wipe
+#
+# Runs `autark8s host wipe` against a throwaway VM that the install and the host
+# playbook set up (tests/host-vm/fixture/variants/wipe.yaml): a mirrored, encrypted
+# system, two encrypted volume groups and one that isn't, and a running VM.
+# The host file doesn't name the drive of the unencrypted one when the wipe runs.
+#   - Known text is written where no encryption hides it, and every disk image, read
+#     from outside, must fail the check that a wiped one passes.
+#   - The preview must name every drive and the VM, and the host must run on.
+#   - After --apply QEMU must have ended by the power off, and every image must
+#     hold nothing but zeros. The drives drop the zeros they are sent, so that the
+#     images stay small.
+# The images' largest size, and the lowest free disk and memory, are printed at the end.
+# A failed run keeps its logs in .cache/host-vm/wipe/wipe.<id>/ (or under
+# $HOST_VM_CACHE). Needs what tests/host-vm/install needs; no root.
+set -euo pipefail
+here=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)
+root=$(cd -- "$here/../.." && pwd -P)
+source "$here/vm.sh"
+source "$here/tree.sh"
+source "$here/repo.sh"
+source "$here/installer.sh"
+[[ $# -eq 0 ]] || vm_die "usage: tests/host-vm/wipe"
+
+cache=${HOST_VM_CACHE:-$root/.cache/host-vm}
+mkdir -p "$cache/wipe"
+HOST_VM_STATE=$(mktemp -d "$cache/wipe/wipe.XXXXXX")
+export HOST_VM_STATE
+state=$HOST_VM_STATE
+passed=false
+mark=HOST-VM-READABLE-DATA
+images=(system1 system2 data0 data1 plain)
+wipe_limit=900
+
+finish() {
+  touch "$state/install.ended"
+  repo_stop
+  vm_stop
+  usage
+  if $passed; then
+    rm -rf "$state"
+  else
+    find "$state" -mindepth 1 -maxdepth 1 ! -name '*.log' -exec rm -rf {} +
+    echo "host-vm: the logs are in $state" >&2
+  fi
+}
+
+# watch_usage: notes the images' size, the free disk and the available memory, in MiB, every five seconds.
+watch_usage() {
+  while [[ -d $state && ! -e $state/usage.ended ]]; do
+    echo "$(du -cm "$state"/*.qcow2 2>/dev/null | tail -n 1 | cut -f 1) $(df -m --output=avail "$state" | tail -n 1) $(awk '$1 == "MemAvailable:" {print int($2 / 1024)}' /proc/meminfo)"
+    sleep 5
+  done >>"$state/usage.log"
+}
+
+usage() {
+  touch "$state/usage.ended"
+  awk 'NF == 3 {
+      if (!n++) { first = $2; disk = $2; memory = $3 }
+      if ($1 > images) images = $1
+      if ($2 < disk) disk = $2
+      if ($3 < memory) memory = $3
+      last = $2
+    }
+    END { printf "host-vm: the images took at most %d MiB; free disk %d MiB at the start, %d at the lowest, %d at the end; memory available %d MiB at the lowest\n", images, first, disk, last, memory }' "$state/usage.log" >&2
+}
+
+# within <seconds> <command...>: runs it in a process group of its own, which is ended at the limit.
+within() {
+  local limit=$1 pid deadline
+  shift
+  set -m
+  "$@" </dev/null &
+  pid=$!
+  set +m
+  deadline=$((SECONDS + limit))
+  while kill -0 "$pid" 2>/dev/null; do
+    if ((SECONDS >= deadline)); then
+      vm_say "not done within $limit seconds: ending it"
+      kill -- "-$pid"
+      break
+    fi
+    sleep 1
+  done
+  wait "$pid"
+}
+
+touch "$state/usage.log"
+trap finish EXIT
+watch_usage &
+
+# holds_nothing <image>: whether every byte the VM could read from this disk is zero; -U reads one a VM still uses.
+holds_nothing() {
+  local size rc=0
+  size=$(qemu-img info -U --output=json "$state/$1.qcow2" | python3 -I -c 'import json, sys; print(json.load(sys.stdin)["virtual-size"])')
+  rm -f "$state/blank.qcow2"
+  qemu-img create -q -f qcow2 "$state/blank.qcow2" "$size"
+  qemu-img compare -q -U -f qcow2 -F qcow2 "$state/$1.qcow2" "$state/blank.qcow2" || rc=$?
+  ((rc < 2)) || vm_die "qemu-img can't read $1.qcow2"
+  return "$rc"
+}
+
+# marks <image>: how many lines of the known text the image holds; grep would keep a run of zeros in memory as one line.
+marks() {
+  tr '\0' '\n' <"$state/$1.qcow2" | grep -ac "$mark" || true
+}
+
+# said <log> <text>: fails unless the run's output holds the text.
+said() {
+  grep -qF -- "$2" "$1" || {
+    tail -n 80 "$1" >&2
+    vm_die "the output does not say: $2 ($1)"
+  }
+}
+
+host_state() {
+  vm_ssh 'cat /proc/sys/kernel/random/boot_id; pgrep -x qemu-kvm; lsblk -nlo NAME,FSTYPE,MOUNTPOINTS; rpm -qa | sort | sha256sum; ls -d /run/autark8s-install 2>/dev/null || true'
+}
+
+vm_variant wipe
+HOST_VM_SYSTEM_GIB=10
+install_tree_info
+install_setup
+qemu-img create -q -f qcow2 "$state/plain.qcow2" 2G
+vm_drives+=(-drive "file=$state/plain.qcow2,if=none,id=plain,format=qcow2"
+  -device "virtio-blk-pci,drive=plain,serial=VMPLAIN001")
+vm_drives=("${vm_drives[@]/format=qcow2*/format=qcow2,discard=unmap,detect-zeroes=unmap}")
+install_packages
+install_host alma
+vm_say "setting the host up with autark8s host configure"
+tree_play "$state/tree-head" host "$state/host.log" --apply || {
+  tail -n 40 "$state/host.log" >&2
+  vm_die "host configure failed ($state/host.log)"
+}
+install_guest
+
+vm_say "writing known text on the drives"
+vm_ssh "set -e
+  yes $mark | head -n 100000 >/boot/mark
+  yes $mark | head -n 1000 >/boot/efi/mark
+  lvcreate -qq -y -L 1G -n mark plain
+  mkfs.xfs -q /dev/plain/mark
+  mount /dev/plain/mark /mnt
+  yes $mark | head -n 1000000 >/mnt/mark
+  umount /mnt
+  yes $mark | dd of=/dev/plain/mark bs=1M seek=1000 count=8 iflag=fullblock conv=fsync status=none
+  sync" </dev/null || vm_die "can't write on the drives"
+for image in "${images[@]}"; do
+  ! holds_nothing "$image" || vm_die "$image holds nothing before the wipe: the check after it would prove nothing"
+done
+for image in system1 system2 plain; do
+  count=$(marks "$image")
+  ((count > 0)) || vm_die "$image does not hold the known text before the wipe"
+  vm_say "before the wipe, read from outside, $image holds the known text $count times"
+done
+
+mise -C "$HOST_VM_TOOLS" exec -- yq -i 'del(.storage.volume_groups.plain) | del(.hardware.drives[] | select(.id == "virtio-VMPLAIN001"))' \
+  "$state/tree-head/topology/hosts/$HOST_VM_NAME.yaml"
+vm_say "the preview, on the running host"
+before=$(host_state)
+install_wipe "$state/preview.log" || {
+  tail -n 60 "$state/preview.log" >&2
+  vm_die "the preview failed ($state/preview.log)"
+}
+[[ $(host_state) == "$before" ]] || vm_die "the preview changed the host"
+ids=("$(vm_drive_id VMSYS0001)" "$(vm_drive_id VMSYS0002)" "$(vm_drive_id VMDATA0001)" "$(vm_drive_id VMDATA0002)" virtio-VMPLAIN001)
+for id in "${ids[@]}"; do
+  said "$state/preview.log" "\"id\": \"$id\""
+done
+said "$state/preview.log" "volume group plain"
+said "$state/preview.log" "isn't in the host file: it is erased too"
+said "$state/preview.log" "1 VM runs on the server (qemu-kvm): the wipe ends it"
+said "$state/preview.log" "not encrypted: "
+said "$state/preview.log" "run autark8s host wipe $HOST_VM_NAME --apply"
+
+vm_say "the wipe"
+qemu=$(<"$state/qemu.pid")
+started=$SECONDS
+within "$wipe_limit" install_wipe "$state/wipe.log" --apply || {
+  tail -n 60 "$state/wipe.log" >&2
+  vm_fail "the wipe failed ($state/wipe.log)"
+}
+vm_say "the wipe: done in $((SECONDS - started)) seconds"
+said "$state/wipe.log" "Every drive of $HOST_VM_NAME was erased. The server was told to power off and no longer answers."
+overwritten=$(grep -F "Overwritten from start to end: " "$state/wipe.log")
+for id in "${ids[@]}"; do
+  [[ $overwritten == *"$id"* ]] || vm_die "$id is not said to be overwritten ($state/wipe.log)"
+done
+for ((n = 0; n < 60; n++)); do
+  kill -0 "$qemu" 2>/dev/null || break
+  sleep 1
+done
+! kill -0 "$qemu" 2>/dev/null || vm_die "the server is still on"
+vm_say "the server is off"
+for image in "${images[@]}"; do
+  holds_nothing "$image" || vm_die "$image still holds data after the wipe"
+  vm_say "after the wipe, read from outside, $image holds nothing but zeros"
+done
+passed=true
+vm_say "passed"
