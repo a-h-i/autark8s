@@ -49,7 +49,7 @@ Each ships alone in a patch release, [delivery included](decisions.md#delivery-s
 mise loads a tool's completion itself when a project's config declares it under `[completions]`. The facts are from [a spike](findings.md#mise-delivers-completion-through-completions).
 
 - **Outcome:** in a project, with `mise activate`, Tab completes `autark8s` in bash, zsh and fish, and the adopter adds nothing to their shell's files.
-- **What a project gets:** a new file in `.mise/conf.d/`, which `autark8s init` writes and `autark8s update` adds:
+- **What a project gets:** a new file in `.mise/conf.d/`, which `autark8s init` writes and `autark8s update` [writes whole each time](decisions.md#autark8s-owns-the-completion-file):
 
   ```toml
   [settings]
