@@ -163,10 +163,12 @@ fetch_kubeconfig() {
   kubeconfig=${line#export KUBECONFIG=}
 }
 
-# cluster_now: whether each node is Ready, and the version of every component it runs or its machine config names.
+# cluster_now: each node's readiness and role, and the version of every component it runs or its machine config names.
 cluster_now() {
   local node images
   kube get nodes -o jsonpath='{range .items[*]}{.metadata.name} ready {.status.conditions[?(@.type=="Ready")].status}{"\n"}{.metadata.name} kubelet {.status.nodeInfo.kubeletVersion}{"\n"}{end}' || return
+  # talosctl takes a node without this label for a worker, and Talos sets it a while after the node registers.
+  kube get nodes -l node-role.kubernetes.io/control-plane -o jsonpath='{range .items[*]}{.metadata.name} control-plane{"\n"}{end}' || return
   images=$(kube -n kube-system get pods -o jsonpath='{range .items[*]}{.spec.nodeName} {.spec.containers[0].image}{"\n"}{end}') || return
   sed -n 's|^\([^ ]*\) registry.k8s.io/\(kube-[a-z-]*\):\(v[0-9.]*\)$|\1 \2 \3|p' <<<"$images"
   for node in "${control_planes[@]}"; do
@@ -183,6 +185,7 @@ cluster_on() {
     printf '%s\n' "$node ready True" "$node kubelet $1" "$node kube-proxy $1"
   done
   for node in "${control_planes[@]}"; do
+    echo "$node control-plane"
     for component in kube-apiserver kube-controller-manager kube-scheduler; do
       echo "$node $component $1"
     done
