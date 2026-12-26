@@ -30,7 +30,7 @@ plan='
       | . as $chain
       | map(select(.stack)) as $in
       | ($in | map(.stack.number) | unique) as $stacks
-      | if length == 1 then ["-", "#\($number) builds on no open pull request, and none builds on it"]
+      | if length == 1 then ["-", "#\($number) builds on no open pull request, and no single one builds on it"]
         elif $in == [] then ["stacks", (map(.number) | tojson)]
         elif ($stacks | length) > 1 then ["-", "\(names) are in the stacks \($stacks | join(", ")): left as they are"]
         elif $in == $chain then ["-", "\(names) are stack \($stacks[0])"]

@@ -94,8 +94,15 @@ posts() {
 @test "a pull request on main or a release branch alone is left" {
   open 10 first main
   open 11 backport release/v0.1
-  leaves 10 "#10 builds on no open pull request, and none builds on it"
-  leaves 11 "#11 builds on no open pull request, and none builds on it"
+  leaves 10 "#10 builds on no open pull request, and no single one builds on it"
+  leaves 11 "#11 builds on no open pull request, and no single one builds on it"
+}
+
+@test "a pull request that two others build on is left: a stack is one line" {
+  open 10 first main
+  open 11 second first
+  open 12 other first
+  leaves 10 "#10 builds on no open pull request, and no single one builds on it"
 }
 
 @test "a chain that is a stack already is left" {
@@ -138,7 +145,7 @@ posts() {
   jq '.[0].head.repo.full_name = "fork/r"' "$GH/open.json" >"$GH/next"
   mv "$GH/next" "$GH/open.json"
   open 11 second first
-  leaves 11 "#11 builds on no open pull request, and none builds on it"
+  leaves 11 "#11 builds on no open pull request, and no single one builds on it"
 }
 
 @test "branches that build on each other end the chain" {
