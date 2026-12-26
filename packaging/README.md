@@ -20,11 +20,15 @@ The packages `rpm.autark8s.org` and `deb.autark8s.org` serve, and how they are b
 | `rpmlint.toml`                                              | rpmlint's settings for every unit                                                                                                                                                                              |
 | `package-signing-key.asc.age`, `maintainers.age.recipients` | The signing key's primary, encrypted with age, and the maintainers it is encrypted to                                                                                                                          |
 
-A unit is a folder with a `unit.yaml`, its specs, its `debian/` when it has a deb, and the files they package. `unit.yaml` names the distributions it is built for, the units whose packages its test needs, and any paths outside the folder it is built from (`built-from`):
+A unit is a folder with a `unit.yaml`, its specs, its `debian/` when it has a deb, and the files they package. Only `distributions` is required (`lib.sh` stops without it); `needs` lists the units whose packages its test needs, and `built-from` lists any paths outside the folder it is built from:
 
 ```yaml
+# packaging/host/unit.yaml
 distributions: [alma, fedora]
 needs: [selinux, libvirt-exporter, smartctl-exporter]
+
+# packaging/autark8s-dev/unit.yaml
+distributions: [fedora, alma, debian, ubuntu]
 built-from: [dev-platform, ":!dev-platform/tests", mise.toml, mise.lock]
 ```
 
@@ -67,7 +71,10 @@ In CI, `pkg-check.yaml` runs `check-unit` for each unit and release `checks` lis
 2. Merge it to `main`. A changed spec starts `rpm-publish.yaml`, and a changed `debian/changelog` `deb-publish.yaml`. Each checks every unit of its format, and publishes, of the packages it tested, every one whose file name its repository doesn't have.
 
 - **Nothing else that is merged starts a publish,** but a change to `distributions.yaml`, the public key or, for the RPMs, `publish-rpm`, which writes `autark8s.repo`. Each of the two runs one publish at a time.
-- **A publish that fails is red, and nothing tries again by itself:** the `publish` jobs download the artifacts `pkg-check` tested in the same run rather than building packages. Rerunning failed jobs (`gh run rerun --failed <run id>`) reuses those artifacts without rebuilding, while rerunning the whole run (`gh run rerun <run id>`) rebuilds the same commit in `pkg-check`. When the fault is in the repository, give a package a new version with the fix.
+- **A publish that fails is red, and nothing tries again by itself:** rerun it with `gh run rerun --failed <run id>`.
+  - When only `publish` failed, it downloads and publishes the artifacts `pkg-check` already tested in that run.
+  - When a `pkg-check` job failed, it builds and tests that unit again.
+  - A rerun of the whole run (`gh run rerun <run id>`) builds every unit again, from the same commit. When the fault is in the repository, give a package a new version with the fix.
 - **Each matching merge to `main` queues its own publish run at that commit,** so a version that a later change reverts or replaces is still published. Only if that run fails or is cancelled (including past GitHub's queue limit) is the version left unpublished; rerun it to publish it.
 - **A published package is never replaced:** a change to a package's contents without a new version is not published.
 - **A package has its own version,** apart from autark8s's releases, and every version stays published.
