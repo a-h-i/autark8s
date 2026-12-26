@@ -98,6 +98,8 @@ The judgements run in the order of the table. Each step's output is in its log.
 | `after`     | The sysctl patch then applies, the nodes have it, every component stays on v1.37.4 and sync says nothing of the upgrade.                                                                                   | Leaves the patch out.                              |
 | `settled`   | A sync then says `small matches its topology: nothing changed`.                                                                                                                                            | Changes the worker's vCPUs in the copy.            |
 
+The second worker of `node` has 512 MiB beside the other on `small-host-2`: that 16 GiB server has 15994 MiB of its own, which leaves 890 MiB for it.
+
 It doesn't show a kubelet that does not come back, which the CLI's tests stand in for, a minor upgrade, a single control plane, or the plan of a sync that follows the upgrade in the page's order.
 
 ### The `move` stage

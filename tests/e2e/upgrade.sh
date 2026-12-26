@@ -195,7 +195,7 @@ e2e_judge_upgrade_node() {
   local file=$E2E_PROJECT/topology/clusters/small.yaml
   cp "$file" "$E2E_WORK/small.yaml"
   yq -i '.node_pools.worker.nodes.small-worker-2 = .node_pools.worker.nodes.small-worker-1 |
-    .node_pools.worker.nodes.small-worker-2.memory_mib = 1024 | .node_pools.worker.nodes.small-worker-2.ip_last_octet = 14' "$file"
+    .node_pools.worker.nodes.small-worker-2.memory_mib = 512 | .node_pools.worker.nodes.small-worker-2.ip_last_octet = 14' "$file"
   if e2e_broken upgrade:node; then
     e2e_upgrade_file_version "$E2E_FROM"
   fi
