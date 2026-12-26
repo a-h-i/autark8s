@@ -5,12 +5,20 @@
 package cmd
 
 import (
+	"bytes"
+	"errors"
 	"io/fs"
 	"maps"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"filippo.io/age"
+
+	"github.com/a-h-i/autark8s/cli/autark8s/cmd/interact"
+	"github.com/a-h-i/autark8s/cli/internal/project"
+	"github.com/a-h-i/autark8s/cli/internal/release"
 )
 
 // projectTree lists every file and folder under root, with each file's content.
@@ -143,5 +151,264 @@ func TestClusterAddSaysTheRepositoryIsMissingBeforeItAsksForAnything(t *testing.
 	_, err := run(t, "--project", root, "cluster", "add")
 	if err == nil || !strings.Contains(err.Error(), "autark8s repo set") {
 		t.Errorf("got %v, want the repo.url message", err)
+	}
+}
+
+// clusterArgs are cluster add's arguments for the cluster name on host-1 with a state bucket, then extra.
+func clusterArgs(name string, extra ...string) []string {
+	return append([]string{"cluster", "add", name, "--host", "host-1", "--api-hostname", "k8s." + name + ".infra.example.com",
+		"--state-s3-bucket", "state", "--state-s3-endpoint", "https://s3.example.com", "--state-s3-region", "region-1"}, extra...)
+}
+
+// clusterProject makes a project with host-1 and an admin's throwaway age key, ready for a cluster.
+func clusterProject(t *testing.T) string {
+	t.Helper()
+	needTools(t)
+	root := t.TempDir()
+	if _, err := run(t, "init", root); err != nil {
+		t.Fatal(err)
+	}
+	setRepo(t, root)
+	if err := os.Remove(filepath.Join(root, "mise.toml")); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := run(t, "--project", root, "admin", "add", "ada", "--age", testAgeRecipient(t)); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := run(t, "--project", root, "host", "add", "host-1", "--address", "198.51.100.10", "--region", "fsn1.hetzner", "--cpus", "4", "--memory-mib", "65536"); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(root, "topology", "hosts", "host-1.yaml"), []byte("name: host-1\naddress: 198.51.100.10\nstorage:\n  volume_groups:\n    vms: { on: a }\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	return root
+}
+
+func TestClusterAddWarnsOnlyWhenItCannotVerifyTheArtifact(t *testing.T) {
+	root := clusterProject(t)
+	for cluster, c := range map[string]struct {
+		artifact string
+		warns    bool
+	}{
+		"ci":   {"oci://ghcr.io/a-h-i/autark8s/kubernetes", false},
+		"prod": {"oci://registry.example.com/autark8s/kubernetes", true},
+	} {
+		out, err := run(t, append([]string{"--project", root}, clusterArgs(cluster, "--modules", "../m", "--artifact", c.artifact, "--tag", "v0.0.1", "--digest", fakeDigest("v0.0.1"))...)...)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if warns := strings.Contains(out, "warning:"); warns != c.warns {
+			t.Errorf("%s: warns %v, want %v:\n%s", c.artifact, warns, c.warns, out)
+		}
+	}
+}
+
+func TestClusterAddPinsTheModulesOnGhcrByTheirVerifiedDigest(t *testing.T) {
+	root := clusterProject(t)
+	for cluster, c := range map[string]struct{ modules, at, pin string }{
+		"ghcr":   {"oci://ghcr.io/a-h-i/autark8s/tofu?tag=v0.1.0", "oci://ghcr.io/a-h-i/autark8s/tofu//", "?digest=" + fakeDigest("v0.1.0")},
+		"digest": {"oci://ghcr.io/a-h-i/autark8s/tofu?digest=sha256:abc", "oci://ghcr.io/a-h-i/autark8s/tofu//", "?digest=sha256:abc"},
+		"mirror": {"oci://registry.example.com/autark8s/tofu?tag=v0.1.0", "oci://registry.example.com/autark8s/tofu//", "?tag=v0.1.0"},
+		"folder": {"../../../platform/tofu/modules", "../../../platform/tofu/modules/", ""},
+	} {
+		if _, err := run(t, append([]string{"--project", root}, clusterArgs(cluster, "--modules", c.modules, "--tag", "v0.0.1")...)...); err != nil {
+			t.Fatalf("%s: %v", cluster, err)
+		}
+		main, err := os.ReadFile(filepath.Join(root, "tofu", "clusters", cluster, "main.tf"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, module := range []string{"cluster", "cluster-host"} {
+			if want := `"` + c.at + module + c.pin + `"`; !strings.Contains(string(main), want) {
+				t.Errorf("%s: main.tf has no source %s:\n%s", cluster, want, main)
+			}
+		}
+	}
+}
+
+func TestClusterAddWritesNothingWhenTheModulesAreNotVerified(t *testing.T) {
+	root := clusterProject(t)
+	_, err := runVerified(t, fakeVerifier{refuse: map[string]string{"v0.1.0": "no matching signatures"}},
+		append([]string{"--project", root}, clusterArgs("ci", "--modules", "oci://ghcr.io/a-h-i/autark8s/tofu?tag=v0.1.0", "--tag", "v0.0.1")...)...)
+	if err == nil || !strings.Contains(err.Error(), "no matching signatures") {
+		t.Errorf("error %v, want what cosign said", err)
+	}
+	if _, err := os.Stat(filepath.Join(root, "topology", "clusters", "ci.yaml")); !errors.Is(err, os.ErrNotExist) {
+		t.Errorf("wrote the cluster: %v", err)
+	}
+}
+
+func TestClusterAddRendersTheFilesThatFollowFromTheTopology(t *testing.T) {
+	root := clusterProject(t)
+	add := append([]string{"--project", root}, clusterArgs("ci", "--modules", "../modules", "--tag", "v0.0.1")...)
+	settings := filepath.Join(root, "autark8s.yaml")
+	before, err := os.ReadFile(settings)
+	if err != nil {
+		t.Fatal(err)
+	}
+	writeFile(t, settings, string(before)+"\nobservability: { base_remote_url: http://plain.example.com }\n")
+	if _, err := run(t, add...); err == nil || !strings.Contains(err.Error(), "base_remote_url") {
+		t.Errorf("a URL that can't be used: %v", err)
+	}
+	if _, err := os.Stat(filepath.Join(root, "topology", "clusters", "ci.yaml")); !errors.Is(err, os.ErrNotExist) {
+		t.Errorf("wrote the cluster: %v", err)
+	}
+
+	writeFile(t, settings, string(before))
+	out, err := run(t, add...)
+	if err != nil {
+		t.Fatal(err)
+	}
+	contains(t, out, "created kubernetes/ci/cluster-vars.yaml", "created kubernetes/ci/controllers/generated/kustomization.yaml")
+	if _, err := run(t, "--project", root, "cluster", "sync", "ci", "--check"); err != nil {
+		t.Error(err)
+	}
+}
+
+func TestClusterAddPrintsTheDeployKeysPublicHalfAndNoPrivateKey(t *testing.T) {
+	root := clusterProject(t)
+	out, err := runVerified(t, fakeVerifier{}, append([]string{"--project", root}, clusterArgs("ci", "--modules", "../modules", "--tag", "v0.0.1")...)...)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(out, "\n    ssh-ed25519 ") {
+		t.Errorf("no deploy key's public half:\n%s", out)
+	}
+	for _, private := range []string{"PRIVATE KEY", "AGE-SECRET-KEY"} {
+		if strings.Contains(out, private) {
+			t.Errorf("the output holds a %s", private)
+		}
+	}
+}
+
+func TestClusterAddGivesTheClusterAPostQuantumAgeKey(t *testing.T) {
+	root := clusterProject(t)
+	if _, err := run(t, append([]string{"--project", root}, clusterArgs("ci", "--modules", "../modules", "--tag", "v0.0.1")...)...); err != nil {
+		t.Fatal(err)
+	}
+	settings, err := project.ReadSettings(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := age.ParseHybridRecipient(settings.Clusters["ci"].AgeKey); err != nil {
+		t.Errorf("clusters.ci.age_key is not post-quantum: %v", err)
+	}
+}
+
+func TestClusterAddRefusesAClusterThatExistsBeforeItVerifiesTheModules(t *testing.T) {
+	root := clusterProject(t)
+	if _, err := runVerified(t, fakeVerifier{}, append([]string{"--project", root}, clusterArgs("ci", "--modules", "../modules", "--tag", "v0.0.1")...)...); err != nil {
+		t.Fatal(err)
+	}
+	_, err := runVerified(t, fakeVerifier{refuse: map[string]string{"v0.1.0": "no matching signatures"}},
+		append([]string{"--project", root}, clusterArgs("ci", "--modules", "oci://ghcr.io/a-h-i/autark8s/tofu?tag=v0.1.0", "--tag", "v0.0.1")...)...)
+	if err == nil || !strings.Contains(err.Error(), "clusters.ci is in autark8s.yaml already") {
+		t.Errorf("error %v, want the refusal of a cluster that exists", err)
+	}
+}
+
+func TestClusterAddTakesTheCLIsReleaseUnlessTheModulesAreGiven(t *testing.T) {
+	root := clusterProject(t)
+	for cluster, c := range map[string]struct{ version, modules, want string }{
+		"own":   {"0.2.0", "", "oci://ghcr.io/a-h-i/autark8s/tofu//cluster?digest=" + fakeDigest("v0.2.0")},
+		"given": {"0.2.0", "oci://ghcr.io/a-h-i/autark8s/tofu?tag=v0.1.0", "oci://ghcr.io/a-h-i/autark8s/tofu//cluster?digest=" + fakeDigest("v0.1.0")},
+		"dev":   {"dev", "../modules", "../modules/cluster"},
+	} {
+		args := append([]string{"--project", root}, clusterArgs(cluster, "--tag", "v0.0.1")...)
+		if c.modules != "" {
+			args = append(args, "--modules", c.modules)
+		}
+		if _, err := runBuild(t, c.version, fakeVerifier{}, args...); err != nil {
+			t.Fatalf("%s: %v", cluster, err)
+		}
+		main, err := os.ReadFile(filepath.Join(root, "tofu", "clusters", cluster, "main.tf"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !strings.Contains(string(main), `"`+c.want+`"`) {
+			t.Errorf("%s: main.tf has no source %s:\n%s", cluster, c.want, main)
+		}
+	}
+}
+
+func TestClusterAddWithoutModulesFailsOnABuildThatIsNotARelease(t *testing.T) {
+	root := clusterProject(t)
+	_, err := runBuild(t, "dev", fakeVerifier{}, append([]string{"--project", root}, clusterArgs("ci", "--tag", "v0.0.1")...)...)
+	if err == nil || !strings.Contains(err.Error(), "not a release: pass --modules") {
+		t.Errorf("error %v, want the build is not a release", err)
+	}
+	if _, err := os.Stat(filepath.Join(root, "topology", "clusters", "ci.yaml")); !errors.Is(err, os.ErrNotExist) {
+		t.Errorf("wrote the cluster: %v", err)
+	}
+}
+
+func TestClusterAddTakesTheCLIsReleaseOfThePlatformUnlessTheFlagsGiveAnother(t *testing.T) {
+	root := clusterProject(t)
+	for name, c := range map[string]struct {
+		version string
+		flags   []string
+		want    string
+		fails   string
+	}{
+		"own":        {"0.2.0", nil, "oci://ghcr.io/a-h-i/autark8s/kubernetes\n  ref:\n    tag: v0.2.0", ""},
+		"other-tag":  {"0.2.0", []string{"--tag", "v0.1.0"}, "oci://ghcr.io/a-h-i/autark8s/kubernetes\n  ref:\n    tag: v0.1.0", ""},
+		"mirror":     {"0.2.0", []string{"--artifact", "oci://registry.example.com/k", "--tag", "v0.1.0", "--digest", fakeDigest("v0.1.0")}, "oci://registry.example.com/k\n  ref:\n    tag: v0.1.0", ""},
+		"mirror-own": {"0.2.0", []string{"--artifact", "oci://registry.example.com/k", "--digest", fakeDigest("v0.2.0")}, "oci://registry.example.com/k\n  ref:\n    tag: v0.2.0", ""},
+		"dev":        {"dev", nil, "", "not a release: pass --tag"},
+		"dev-tag":    {"dev", []string{"--tag", "v0.1.0"}, "oci://ghcr.io/a-h-i/autark8s/kubernetes\n  ref:\n    tag: v0.1.0", ""},
+	} {
+		_, err := runBuild(t, c.version, fakeVerifier{}, append(append([]string{"--project", root}, clusterArgs(name, "--modules", "../m")...), c.flags...)...)
+		if c.fails != "" {
+			if err == nil || !strings.Contains(err.Error(), c.fails) {
+				t.Errorf("%s: error %v, want %q", name, err, c.fails)
+			}
+			continue
+		}
+		if err != nil {
+			t.Fatalf("%s: %v", name, err)
+		}
+		sync, err := os.ReadFile(filepath.Join(root, "kubernetes", name, name+".autark8s.yaml"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !strings.Contains(string(sync), c.want) {
+			t.Errorf("%s: %s.autark8s.yaml lacks %q:\n%s", name, name, c.want, sync)
+		}
+	}
+}
+
+func TestClusterAddOutsideATerminalNamesEveryMissingValueAndTheStateOnlyWithoutADefault(t *testing.T) {
+	root := clusterProject(t)
+	_, err := run(t, "--project", root, "cluster", "add", "--tag", "v0.0.1", "--modules", "../m")
+	if err == nil || err.Error() != "missing <name>, --host, --api-hostname, --state-s3-bucket, --state-s3-endpoint, --state-s3-region" {
+		t.Fatalf("got %v", err)
+	}
+	if _, err := run(t, append([]string{"--project", root}, clusterArgs("ci", "--tag", "v0.0.1", "--modules", "../m")...)...); err != nil {
+		t.Fatal(err)
+	}
+	_, err = run(t, "--project", root, "cluster", "add", "second", "--tag", "v0.0.1", "--modules", "../m")
+	if err == nil || err.Error() != "missing --host, --api-hostname" {
+		t.Errorf("with a default: got %v", err)
+	}
+	_, err = run(t, "--project", root, "cluster", "add", "second", "--host", "host-1", "--api-hostname", "k8s.second.infra.example.com", "--state-s3-bucket", "other", "--tag", "v0.0.1", "--modules", "../m")
+	if err == nil || err.Error() != "missing --state-s3-endpoint, --state-s3-region" {
+		t.Errorf("one state flag: got %v", err)
+	}
+}
+
+func TestClusterAddAsksForTheSameValuesInATerminal(t *testing.T) {
+	root := clusterProject(t)
+	cmd := NewWith("test", func(string) release.Verifier { return fakeVerifier{} })
+	var out bytes.Buffer
+	cmd.SetOut(&out)
+	cmd.SetErr(&out)
+	cmd.SetIn(interact.AsTerminal(strings.NewReader("ci\nhost-1\nk8s.ci.infra.example.com\nstate\nhttps://s3.example.com\nregion-1\n")))
+	cmd.SetArgs([]string{"--project", root, "cluster", "add", "--tag", "v0.0.1", "--modules", "../m"})
+	if err := cmd.Execute(); err != nil {
+		t.Fatalf("%v\n%s", err, out.String())
+	}
+	raw, err := os.ReadFile(filepath.Join(root, "tofu", "clusters", "ci", "versions.tf"))
+	if err != nil || !strings.Contains(string(raw), `"state"`) || !strings.Contains(out.String(), "set state.default in autark8s.yaml") {
+		t.Errorf("versions.tf %s, %v; output:\n%s", raw, err, out.String())
 	}
 }
