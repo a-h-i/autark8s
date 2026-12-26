@@ -1,0 +1,7 @@
+component: Fixed
+kind: cli
+body: |-
+  It passed with the key in `~/.config/sops/age`, where sops doesn't look on macOS, so the next `sops edit` failed. It now checks the path sops uses, and names the `SOPS_AGE_KEY_FILE` line to add when your key is in `~/.config`.
+custom:
+  Title: |-
+    On macOS, `autark8s doctor admin` finds an age key that sops can't.
