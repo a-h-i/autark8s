@@ -14,7 +14,7 @@ Makes a control plane whose etcd waits start from a snapshot, and brings the clu
 
 Run every command from the project's root, in the shell the caller's page set up, with `TALOSCONFIG` from `cluster talosconfig`.
 
-For what the commands do, and for a cluster with several control planes, see [Talos's disaster recovery](https://docs.siderolabs.com/talos/v1.15/build-and-extend-talos/cluster-operations-and-maintenance/disaster-recovery) for the version in `topology/clusters/<cluster>.yaml` (replace `v1.15` in the URL for `v1.14` or another minor version).
+For what the commands do, and for a cluster with several control planes, see [Talos's disaster recovery](https://docs.siderolabs.com/talos/v1.15/build-and-extend-talos/cluster-operations-and-maintenance/disaster-recovery) for the version in `topology/clusters/<cluster>.yaml` (put that version in the URL).
 
 1. **Recover:**
 
