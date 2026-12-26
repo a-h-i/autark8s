@@ -684,6 +684,38 @@ STUB
   done
 }
 
+@test "cluster-3-cp refuses an etcd member that is a learner" {
+  source "$repo/tests/e2e/lib.sh"
+  source "$repo/tests/e2e/cluster.sh"
+  source "$repo/tests/e2e/quorum.sh"
+  source "$repo/tests/e2e/three.sh"
+  E2E_BREAK=
+  local head='NODE         MEMBER             DB SIZE   IN USE           LEADER             RAFT INDEX   RAFT TERM   RAFT APPLIED INDEX   LEARNER   PROTOCOL   STORAGE   ERRORS' ip
+  STATUS=$head
+  for ip in 10.32.1.10 10.32.1.12 10.32.1.13; do
+    STATUS+=$'\n'"$ip   a784cee9de3b196f   43 MB     24 MB (55.63%)   a784cee9de3b196f   11215        3           11215                false     3.7.4      3.7.0     "
+  done
+  e2e_adopter() {
+    case $* in
+      *"etcd status") echo "$STATUS" ;;
+      *"etcd members") echo "$MEMBERS" ;;
+    esac
+  }
+  members() {
+    echo 'NODE         ID                 HOSTNAME     PEER URLS                 CLIENT URLS               LEARNER'
+    echo '10.32.1.12   5d0d12a43b2d2c28   small-cp-1   https://10.32.1.10:2380   https://10.32.1.10:2379   false'
+    echo '10.32.1.12   a784cee9de3b196f   small-cp-2   https://10.32.1.12:2380   https://10.32.1.12:2379   false'
+    echo "10.32.1.12   c1f6167d20310d9d   small-cp-3   https://10.32.1.13:2380   https://10.32.1.13:2379   $1"
+  }
+  MEMBERS=$(members false)
+  run e2e_judge_etcd
+  [ "$status" -eq 0 ]
+  MEMBERS=$(members true)
+  run e2e_judge_etcd
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"FAIL etcd: etcd must have three voting members"* ]]
+}
+
 # The outputs are recorded from three control planes on the dev platform.
 @test "a stopped control plane is started only while etcd lists it, and never beside one that waits or leads without it" {
   source "$repo/tests/e2e/cluster.sh"

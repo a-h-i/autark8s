@@ -72,15 +72,13 @@ Use `tests/e2e/run cluster --keep` to work on the cluster. Run the printed `eval
 
 ### The `cluster-3-cp` stage
 
-`tests/e2e/run cluster-3-cp` runs `cluster` on a copy with three control planes on three hosts ([three.sh](../../tests/e2e/three.sh)). Use it with `--keep` to get a cluster with three control planes to work on, by the printed commands as for `cluster`. It needs what `cluster` needs, with 34 GiB of available memory (the run refuses below that) and 48 GiB of free disk in place of `cluster`'s. Allow about 30 minutes, the host stage about 20 of them.
+`tests/e2e/run cluster-3-cp` runs `cluster` on a copy with three control planes on three hosts ([three.sh](../../tests/e2e/three.sh)). Use it with `--keep` to get a cluster with three control planes to work on, by the printed commands as for `cluster`. For `talosctl`, set `export TALOSCONFIG="$(<folder>/adopter autark8s cluster talosconfig small)"`, with `<folder>` as in the printed `eval` command. It needs what `cluster` needs, with 34 GiB of available memory (the run refuses below that) and 48 GiB of free disk in place of `cluster`'s. Allow about 30 minutes, the host stage about 20 of them.
 
 It judges what `cluster` judges, with three control planes and the worker Ready, and one thing more:
 
 | `--break` | What passes                                                                                         | What the break changes          |
 | --------- | --------------------------------------------------------------------------------------------------- | ------------------------------- |
 | `etcd`    | etcd has a voting member on each control plane, and the three answer, naming one leader, no errors. | Pauses the third control plane. |
-
-The breaks of `cluster` belong to that stage and are refused here.
 
 ### The `move` stage
 
