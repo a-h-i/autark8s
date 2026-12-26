@@ -7,7 +7,7 @@
 #        tests/e2e/run host [--keep] [--break install|configure|trust|vms]
 #        tests/e2e/run cluster [--keep] [--break nodes|flux|commit|oidc|bundle]
 #        tests/e2e/run cluster-3-cp [--keep] [--break etcd]
-#        tests/e2e/run upgrade [--keep] [--break sync|dryrun|interrupt|resume|again|settled]
+#        tests/e2e/run upgrade [--keep] [--break sync|config|node|dryrun|interrupt|resume|again|after|settled]
 #        tests/e2e/run move [--keep] [--break etcd|nodes|flux|api|disk|gone|settled|replace]
 #        tests/e2e/run move3 [--keep] [--break quorum|etcd|nodes|pods|flux|api|disk|gone|settled|replace|newhost]
 #        tests/e2e/run lost3 [--keep] [--break loss|quorum|plan|nodes|pods|flux|settled|cilium]
@@ -40,12 +40,15 @@
 #   cluster-3-cp  is cluster on a copy with three control planes on three hosts (tests/e2e/three.sh), and also judges:
 #     etcd     etcd has a voting member on each control plane, and the three answer, naming one leader without an error
 #   upgrade   runs cluster on the same three control planes at Kubernetes v1.37.3, then sets v1.37.4 in the copy (tests/e2e/upgrade.sh), and judges:
-#     sync       a sync with the new version leaves every node on the old one, with no component restarted
+#     sync       a sync with the new version leaves every node on the old one, with no component restarted, and says the upgrade is left
+#     config     a sync that also adds a sysctl patch is refused, and no node gets the patch or restarts a component
+#     node       a dry run that also adds a second worker is refused and names it
 #     dryrun     cluster upgrade without --apply shows each component's change on each node, and every node stays
 #     interrupt  an upgrade interrupted after the first API server fails, lists what is done, and leaves no talosctl
 #     resume     the next run finishes, every node runs the new version, and the last line names sync
 #     again      a run with nothing left shows no update line and restarts no component
-#     settled    a sync after the upgrade changes nothing
+#     after      the sysctl patch then applies, every component stays on the new version, and sync says nothing of the upgrade
+#     settled    a sync after that changes nothing
 #   move      runs cluster, then moves the small cluster's control plane to the second host by the commands of
 #             docs/runbooks/move-a-control-plane.md, in the copy, and judges:
 #     etcd      etcd has one member, the new control plane, after the reset
@@ -177,7 +180,7 @@ usage="usage: tests/e2e/run services [--keep] [--break trust|state|repository|is
        tests/e2e/run host [--keep] [--break install|configure|trust|vms]
        tests/e2e/run cluster [--keep] [--break nodes|flux|commit|oidc|bundle]
        tests/e2e/run cluster-3-cp [--keep] [--break etcd]
-       tests/e2e/run upgrade [--keep] [--break sync|dryrun|interrupt|resume|again|settled]
+       tests/e2e/run upgrade [--keep] [--break sync|config|node|dryrun|interrupt|resume|again|after|settled]
        tests/e2e/run move [--keep] [--break etcd|nodes|flux|api|disk|gone|settled|replace]
        tests/e2e/run move3 [--keep] [--break quorum|etcd|nodes|pods|flux|api|disk|gone|settled|replace|newhost]
        tests/e2e/run lost3 [--keep] [--break loss|quorum|plan|nodes|pods|flux|settled|cilium]
@@ -197,7 +200,7 @@ case $E2E_STAGE in
     E2E_HOSTS=(small-host small-host-2 small-host-3) E2E_HOST_MEMORY_MIB=${caller_memory:-34816} E2E_HOST_DISK_GIB=${caller_disk:-48}
     ;;
   upgrade)
-    breaks='sync|dryrun|interrupt|resume|again|settled' range=documentation
+    breaks='sync|config|node|dryrun|interrupt|resume|again|after|settled' range=documentation
     E2E_HOSTS=(small-host small-host-2 small-host-3) E2E_HOST_MEMORY_MIB=${caller_memory:-34816} E2E_HOST_DISK_GIB=${caller_disk:-48}
     ;;
   move) breaks='etcd|nodes|flux|api|disk|gone|settled|replace' range=documentation ;;
