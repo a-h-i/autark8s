@@ -105,8 +105,9 @@ func (u upgrading) do(ctx context.Context) error {
 	}
 	done, err := u.run.Do(ctx, false)
 	if err != nil {
+		stopped := u.stopped("the upgrade", done, err, "")
 		u.listDone(done)
-		return u.stopped("the upgrade", done, err, "")
+		return stopped
 	}
 	fmt.Fprintf(u.cmd.OutOrStdout(), "upgraded %s to Kubernetes %s: run `autark8s cluster sync %s` next\n", name, version, name)
 	return nil

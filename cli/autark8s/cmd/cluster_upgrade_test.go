@@ -376,7 +376,7 @@ func TestAnInterruptedUpgradeListsWhatIsDoneAndLeavesNoTalosctl(t *testing.T) {
 			if err == nil || err.Error() != "context canceled" {
 				t.Errorf("got %v", err)
 			}
-			holds(t, out, "the upgrade of small was interrupted",
+			holds(t, out, "the upgrade of small was interrupted\ndone on each node:\n",
 				"  small-cp-1 (10.32.1.10): kube-apiserver\n  small-cp-2 (10.32.1.12): nothing\n",
 				"run `autark8s cluster upgrade small` again: it carries on from there once small-cp-2 (10.32.1.12) is healthy\n")
 			p.gone(t)
