@@ -56,23 +56,6 @@ project_root() {
   return 1
 }
 
-# cluster_layer_dir <cluster> <controllers|configs|apps>: the cluster's folder for one Flux layer, relative to the project root.
-cluster_layer_dir() {
-  local cluster=${1:?cluster_layer_dir: cluster name required}
-  case ${2:?cluster_layer_dir: layer required} in
-    controllers | configs | apps) printf 'kubernetes/%s/%s\n' "$cluster" "$2" ;;
-    *)
-      printf 'cluster_layer_dir: unknown layer %s (controllers, configs or apps)\n' "$2" >&2
-      return 1
-      ;;
-  esac
-}
-
-# settings_dir: the folder of the settings every cluster shares, relative to the project root.
-settings_dir() {
-  echo kubernetes/settings
-}
-
 # flux_clusters: the clusters of the project in the current folder that Flux runs, one per line:
 # those with a kubernetes/<cluster>/<cluster>.autark8s.yaml.
 flux_clusters() {
@@ -109,82 +92,3 @@ if command -v mise >/dev/null 2>&1 && _project=$(project_root 2>/dev/null) && [[
   eval "$(mise -C "$_project" env -s bash 2>/dev/null)" || true
 fi
 unset _project
-
-# topo <cluster> <yq-expr>: evaluate the expression against
-# topology/clusters/<cluster>.yaml. Fails when the expression matches nothing.
-topo() {
-  local cluster=${1:?topo: cluster name required}
-  local expr=${2:?topo: yq expression required}
-  local file root
-  root=$(project_root) || return 1
-  file=$root/topology/clusters/$cluster.yaml
-  [[ -f $file ]] || die "no topology for cluster $cluster: $file"
-  yq -e "$expr" "$file"
-}
-
-# The network rules for Ansible. The topology module (tofu/modules/topology) is
-# the authority; the network-agreement check compares the two.
-
-# node_ip <cluster> <node>: the node's address, 10.32.<id>.<ip_last_octet>.
-node_ip() {
-  local cluster=${1:?node_ip: cluster name required} node=${2:?node_ip: node name required} octet
-  octet=$(N=$node topo "$cluster" '[.node_pools[].nodes | to_entries[] | select(.key == strenv(N)) | .value.ip_last_octet] | .[0]' 2>/dev/null) \
-    || die "no node $node in cluster $cluster"
-  echo "$(topo "$cluster" '"10.32.\(.id)"').$octet"
-}
-
-# controlplanes <cluster>: the names of the cluster's control planes, sorted, one per line.
-controlplanes() {
-  topo "$1" '[.node_pools[] | select(.role == "controlplane") | .nodes | keys | .[]] | sort | .[]'
-}
-
-# node_out_ip <cluster> <node>: the node's way-out address, 10.33.<id>.<ip_last_octet>.
-node_out_ip() {
-  local ip
-  ip=$(node_ip "$1" "$2") || return 1
-  echo "10.33.${ip#10.32.}"
-}
-
-# cluster_vswitch_file <cluster>: the path of the vSwitch file that lists the cluster, or nothing when none does.
-cluster_vswitch_file() {
-  local cluster=${1:?cluster_vswitch_file: cluster name required} f files=() root
-  root=$(project_root) || return 1
-  topo "$cluster" '.name' >/dev/null || return 1
-  for f in "$root"/topology/vswitches/*.yaml; do
-    [[ -e $f ]] || continue
-    C=$cluster yq -e '(.clusters // {}) | has(strenv(C))' "$f" >/dev/null 2>&1 && files+=("$f")
-  done
-  ((${#files[@]} <= 1)) || die "cluster $cluster is in more than one vSwitch file: ${files[*]##*/}"
-  ((${#files[@]} == 1)) || return 0
-  echo "${files[0]}"
-}
-
-# cluster_vlan <cluster>: the VLAN of the vSwitch file that lists the cluster, or nothing when none does.
-cluster_vlan() {
-  local cluster=${1:?cluster_vlan: cluster name required} file f vlan root
-  root=$(project_root) || return 1
-  file=$(cluster_vswitch_file "$cluster") || return 1
-  [[ -n $file ]] || return 0
-  vlan=$(yq '.vlan // ""' "$file")
-  [[ -n $vlan ]] || die "cluster $cluster is on vSwitch $(yq '.name' "$file"), which has no vlan"
-  for f in "$root"/topology/vswitches/*.yaml; do
-    [[ $f == "$file" || $(yq '.vlan // ""' "$f") != "$vlan" ]] || die "more than one vSwitch file has the vlan $vlan: ${file##*/} ${f##*/}"
-  done
-  echo "$vlan"
-}
-
-# cluster_bridge <cluster>: the host bridge the cluster's VMs attach to: br-vlan<vlan> on a vSwitch, else br-local-<id>.
-cluster_bridge() {
-  local vlan
-  vlan=$(cluster_vlan "$1") || return 1
-  if [[ -n $vlan ]]; then
-    echo "br-vlan$vlan"
-  else
-    topo "$1" '"br-local-\(.id)"'
-  fi
-}
-
-# node_mtu: the MTU of every node network, its bridges and their VLANs.
-node_mtu() {
-  echo 1400
-}

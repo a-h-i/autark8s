@@ -16,42 +16,14 @@
 
 setup() {
   repo=$(cd "$BATS_TEST_DIRNAME/../../.." && pwd -P)
-  # A fixture project under a fake home, with a topology: cluster v
-  # on hosts h1 and h2 and on the vSwitch sw (VLAN 4001), and solo on h1 only.
+  # A fixture project under a fake home.
   home=$(cd "$BATS_TEST_TMPDIR" && pwd -P)/home
   fx=$home/repo
-  mkdir -p "$fx/topology/clusters" "$fx/topology/vswitches"
+  mkdir -p "$fx"
   export HOME=$home
   unset AUTARK8S_PROJECT
   touch "$fx/autark8s.yaml"
   cd "$fx" || return
-  printf 'name: t\nnetwork:\n  gateway: 192.0.2.10\n' >"$fx/topology/clusters/t.yaml"
-  cat >"$fx/topology/clusters/v.yaml" <<'EOF'
-name: v
-id: 5
-hosts: [h1, h2]
-node_pools:
-  cp:
-    role: controlplane
-    nodes:
-      v-cp-2: { host: h1, ip_last_octet: 11 }
-      v-cp-1: { host: h2, ip_last_octet: 10 }
-  workers:
-    role: worker
-    nodes:
-      v-w-1: { host: h1, ip_last_octet: 21 }
-EOF
-  cat >"$fx/topology/clusters/solo.yaml" <<'EOF'
-name: solo
-id: 6
-hosts: [h1]
-node_pools:
-  cp:
-    role: controlplane
-    nodes:
-      solo-cp-1: { host: h1, ip_last_octet: 10 }
-EOF
-  printf 'name: sw\nvlan: 4001\nclusters:\n  v: { addresses: [] }\n' >"$fx/topology/vswitches/sw.yaml"
   source "$repo/scripts/lib/lib.sh"
 }
 
@@ -156,114 +128,6 @@ EOF
   run die "something broke"
   [ "$status" -eq 1 ]
   [ "$output" = "something broke" ]
-}
-
-@test "topo evaluates a yq expression against the cluster's topology file" {
-  run topo t '.network.gateway'
-  [ "$status" -eq 0 ]
-  [ "$output" = "192.0.2.10" ]
-}
-
-@test "topo fails for a cluster with no topology file" {
-  run topo nosuch '.name'
-  [ "$status" -eq 1 ]
-  [[ "$output" == *"topology/clusters/nosuch.yaml"* ]]
-}
-
-@test "topo fails when the expression matches nothing" {
-  run topo t '.no.such.key'
-  [ "$status" -ne 0 ]
-}
-
-@test "node_ip is 10.32.<id>.<ip_last_octet>" {
-  run node_ip v v-w-1
-  [ "$status" -eq 0 ]
-  [ "$output" = 10.32.5.21 ]
-}
-
-@test "node_ip fails for a node the cluster doesn't have, naming it" {
-  run node_ip v nosuch
-  [ "$status" -eq 1 ]
-  [[ "$output" == *"no node nosuch in cluster v"* ]]
-}
-
-@test "controlplanes lists every control plane by name, and no worker" {
-  run controlplanes v
-  [ "$status" -eq 0 ]
-  [ "$output" = "$(printf 'v-cp-1\nv-cp-2')" ]
-}
-
-@test "node_out_ip is 10.33.<id>.<ip_last_octet>" {
-  run node_out_ip v v-cp-2
-  [ "$status" -eq 0 ]
-  [ "$output" = 10.33.5.11 ]
-}
-
-@test "cluster_vlan is the VLAN of the cluster's vSwitch, and empty in none" {
-  run cluster_vlan v
-  [ "$status" -eq 0 ]
-  [ "$output" = 4001 ]
-  run cluster_vlan solo
-  [ "$status" -eq 0 ]
-  [ "$output" = "" ]
-}
-
-@test "cluster_bridge is br-vlan<vlan> on a vSwitch, and br-local-<id> in none" {
-  run cluster_bridge v
-  [ "$status" -eq 0 ]
-  [ "$output" = br-vlan4001 ]
-  run cluster_bridge solo
-  [ "$status" -eq 0 ]
-  [ "$output" = br-local-6 ]
-}
-
-@test "node_mtu is 1400" {
-  run node_mtu
-  [ "$status" -eq 0 ]
-  [ "$output" = 1400 ]
-}
-
-@test "cluster_vlan and cluster_bridge fail for a cluster in two vSwitch files, naming both" {
-  printf 'name: sw2\nvlan: 4002\nclusters:\n  v: { addresses: [] }\n' >"$fx/topology/vswitches/sw2.yaml"
-  run cluster_vlan v
-  [ "$status" -eq 1 ]
-  [[ "$output" == *"cluster v is in more than one vSwitch file: "* ]]
-  [[ "$output" == *" sw.yaml"* && "$output" == *" sw2.yaml"* ]]
-  run cluster_bridge v
-  [ "$status" -eq 1 ]
-  [[ "$output" == *"cluster v is in more than one vSwitch file"* ]]
-}
-
-@test "cluster_vlan fails when the cluster's vSwitch has no vlan, naming both" {
-  yq -i 'del(.vlan)' "$fx/topology/vswitches/sw.yaml"
-  run cluster_vlan v
-  [ "$status" -eq 1 ]
-  [[ "$output" == *"cluster v is on vSwitch sw, which has no vlan"* ]]
-}
-
-@test "cluster_vlan and cluster_bridge fail when another vSwitch file has the same vlan, naming it" {
-  printf 'name: other\nvlan: 4001\nclusters: {}\n' >"$fx/topology/vswitches/other.yaml"
-  run cluster_vlan v
-  [ "$status" -eq 1 ]
-  [[ "$output" == *"more than one vSwitch file has the vlan 4001"* ]]
-  run cluster_bridge v
-  [ "$status" -eq 1 ]
-}
-
-@test "cluster_layer_dir is the cluster's folder in one Flux layer" {
-  [ "$(cluster_layer_dir ci controllers)" = kubernetes/ci/controllers ]
-  [ "$(cluster_layer_dir ci configs)" = kubernetes/ci/configs ]
-  [ "$(cluster_layer_dir ci apps)" = kubernetes/ci/apps ]
-}
-
-@test "cluster_layer_dir refuses another layer, saying so" {
-  run cluster_layer_dir ci base
-  [ "$status" -eq 1 ]
-  [[ "$output" == *"unknown layer base"* ]]
-}
-
-@test "settings_dir is the folder of the settings every cluster shares" {
-  [ "$(settings_dir)" = kubernetes/settings ]
 }
 
 @test "compose_cluster refuses to run without the platform's folder, naming the variable" {
