@@ -84,6 +84,12 @@ def test_every_disk_is_overwritten_from_start_to_end_the_host_files_or_not(serve
     assert server.shown == [f"ata-A overwritten; ata-B overwritten; {paths[2]} overwritten"]
 
 
+def test_a_disk_is_not_named_after_the_lvm_volume_on_it(server):
+    server.disk("vda", "lvm-pv-uuid-Yz1su7", "virtio-A")
+    path = server.disk("vdb", "lvm-pv-uuid-Ab2cd3")
+    assert server.followed([])["erased"] == ["virtio-A", str(path)]
+
+
 def test_what_holds_the_disks_is_taken_down_before_they_are_listed(server):
     server.disk("sda", "ata-A")
     server.followed(["ata-A"])

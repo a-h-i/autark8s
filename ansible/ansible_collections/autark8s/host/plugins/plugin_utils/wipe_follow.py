@@ -37,7 +37,9 @@ def read_status(text):
 
 def drive_name(device, ids, declared):
     """Returns what a disk is called: its id in the host file, or else its first by-id name, or else its device."""
-    return next((did for did in declared if did in ids), min(ids, default=device))
+    # udev also names a disk after the LVM volume it holds.
+    own = [did for did in ids if not did.startswith("lvm-pv-uuid-")]
+    return next((did for did in declared if did in ids), min(own, default=device))
 
 
 def judge(declared, status):
