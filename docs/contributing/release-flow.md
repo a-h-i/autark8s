@@ -83,7 +83,7 @@ scripts/prepare-release vX.Y.Z
 - **What it refuses:** a version that is not `vX.Y.Z`, a version that is already tagged, and uncommitted changes outside `docs/releases/` and those two folders of the journey, so a note can be edited and the script run again without a commit between.
 - **What it leaves to you:** it commits and tags nothing. It prints the `git add`, `git commit` and `git tag -s` commands, the tag signed: the next candidate's number, or the version itself for the release.
 
-The commit goes to `main` like any other. `release/vX.Y` is then created at it or moved up to it ([section 7](#7-release-branches)), and the tag goes on it once the branch's CI is green: the workflow reads the notes from the tag's commit.
+The commit goes to `main` like any other. `release/vX.Y` is then created at it or moved up to it ([section 7](#7-release-branches)), and the tag waits: [Cutting a release](cut-a-release.md#4-tag-it) puts it on the commit of `release/vX.Y` once its CI is green; the workflow reads the notes from the tag's commit.
 
 A patch made of cherry-picks is prepared the same way on its line's branch:
 

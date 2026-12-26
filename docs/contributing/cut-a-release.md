@@ -111,15 +111,22 @@ For the newest minor line, when `main` holds nothing [a patch can't carry](relea
 ### A patch by cherry-pick
 
 1. **The cherry-picks are merged** into `release/vX.Y`, each by its pull request, which the backport workflow opens for a `main` pull request labelled `backport/vX.Y` ([Backporting a fix](release-flow.md#8-backporting-a-fix)). Every step `main` registers under the patch's version [is among them](release-flow.md#6-a-snapshot-for-autark8s-update).
-2. **Prepare the notes on the branch,** as in section 2, and merge the commit into `release/vX.Y`. `scripts/prepare-release` takes the branch's own note files.
+2. **Prepare the notes on a short-lived branch** from `release/vX.Y`, as in section 2, and merge the pull request into `release/vX.Y`. `scripts/prepare-release` takes the branch's own note files.
 
    ```sh
-   git switch release/vX.Y
-   git pull
+   git fetch origin
+   git switch -c docs/prepare-vX.Y.Z origin/release/vX.Y
    scripts/prepare-release vX.Y.Z
    ```
 
-3. **Tag the head of the branch** once its CI is green, as in section 4. If the gate names a workflow with no run on the branch, start it: `gh workflow run <workflow>.yaml --ref release/vX.Y`.
+   Commit with the `git add` and `git commit` the script prints, then push the branch and open a pull request into `release/vX.Y`:
+
+   ```sh
+   git push -u origin docs/prepare-vX.Y.Z
+   gh pr create --base release/vX.Y --fill
+   ```
+
+3. **Tag the head of `release/vX.Y`** once its CI is green, as in section 4. If the gate names a workflow with no run on the branch, start it: `gh workflow run <workflow>.yaml --ref release/vX.Y`.
 4. **Merge the notes into `main`.** Once the release is published, its `notes-to-main` job opens a pull request into `main` from `release-notes/vX.Y.Z` that adds `docs/releases/vX.Y.Z.md` and the patch's `docs/releases/vX.Y.Z/` and `tests/update-journey/vX.Y.Z/` folders. For a patch of the newest line, it also deletes from `main`'s `docs/releases/unreleased/` the note files of the same names, and from `tests/update-journey/unreleased/` the scripts it released. It merges as it is.
 5. **Move the patch's journey scripts on `main`,** when it has any. The job doesn't bring them: in a pull request of your own, move each script in the branch's `tests/update-journey/vX.Y.Z/` from `main`'s `tests/update-journey/unreleased/` to the same folder on `main`.
 
