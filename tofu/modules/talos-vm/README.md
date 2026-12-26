@@ -65,7 +65,7 @@ The sync fails, and its message says why.
 - **The next good sync** of the same config does the rest.
 - **When you go back to the old config instead,** the next good sync writes the old config into the ISOs again. But a node that installed since the failed sync stays on the new one, and no plan shows it: on each such node, check a value that the change had set. A `talosctl reset` of a node that has the new one installs the old config from its ISO.
 
-**"`<vm>` must be restarted":** someone deleted the ISO's volume on the host while the VM ran. QEMU still reads the deleted file, so the new volume would not be used. Shut the VM down as the message says and sync again. Until then each sync fails. The step tells by the empty volume's owner, which libvirt makes `qemu` or `libvirt-qemu` when it starts a VM with it, and by the VM's state: only `absent` or `shut off` counts as off, so any other state (such as `paused` or unknown) triggers the same refusal.
+**"`<vm>` must be restarted":** someone deleted the ISO's volume on the host while the VM ran. QEMU still reads the deleted file, so the new volume would not be used. Shut the VM down as the message says and sync again. Until then each sync fails. An `absent` or `shut off` VM's volume is written. A `running` VM's is written only when its owner is `qemu` or `libvirt-qemu`, which libvirt sets when it starts a VM with it. Any other state, such as `paused` or unknown, is refused.
 
 ### When the state is wrong about an ISO
 
