@@ -11,6 +11,7 @@ What autark8s promises its adopters about security, and the test that proves eac
 | Syncing an infrastructure zone twice changes nothing the second time     | `TestSyncMakesTheInfraZoneItsRecordsAndItsDelegationThenChangesNothing` (`cli/internal/dns`)                                 |
 | No ADI driver mounts another provider's socket folder                    | `TestNoDriverMountsAnotherProvidersSocketFolder` (`cli/internal/entail`)                                                     |
 | A DNS provider without its writer file gets no external-dns folder       | `TestADNSProviderWithoutItsWriterFileIsLeftOut` (`cli/internal/entail`)                                                      |
+| An API server never takes a sign-in token as a `system:` user or group   | `system_names_refused` (`tofu/modules/talos-config/tests/configs.tftest.hcl`)                                                |
 | The ADI bridge runs as non-root, with a read-only root and no escalation | No test yet: declared in `kubernetes/controllers/adi-bridge/deployment.yaml`                                                 |
 | A published ADI image is signed and carries provenance for its digest    | No test yet: `.github/workflows/adi-release.yaml` signs and attests; nothing verifies a published digest                     |
 

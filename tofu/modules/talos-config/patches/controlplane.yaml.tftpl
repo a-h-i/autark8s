@@ -97,6 +97,12 @@ configuration:
         # The groups claim is typed any; map compiles only on dyn().
         groups:
           expression: ${jsonencode("dyn(claims.${oidc.groups_claim}).map(r, '${oidc.prefix}' + r)")}
+      # The cluster's own names: a token is never one of them, whatever the prefix.
+      userValidationRules:
+        - expression: "!user.username.startsWith('system:')"
+          message: "a user name from a token may not start with system:"
+        - expression: "user.groups.all(g, !g.startsWith('system:'))"
+          message: "a group from a token may not start with system:"
 %{ endif ~}
 ---
 # Cilium replaces kube-proxy. KubeProxyConfig exists only on control planes.
