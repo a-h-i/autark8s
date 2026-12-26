@@ -20,10 +20,7 @@ Iteration 2 of [the plan](../design.md#iterations). The gap is the time between 
 | changes machine configs by the version alone, the bump      | yes        | goes on, and says what is left to do           |
 | touches no machine config and no node                       | no         | goes on as today, and says nothing of the gap  |
 
-**What is left to do** depends on which side is newer:
-
-- **No component runs a newer version than the file:** run `autark8s cluster upgrade <cluster>`.
-- **A component runs a newer version than the file:** set `kubernetes_version` to the newest version the cluster runs. The upgrade would take the cluster back: it accepts a lower patch, and refuses a lower minor ([findings](../findings.md#what-it-shows-like-the-vms-and-what-it-doesnt)).
+**Each message has one text, whichever side is newer** ([decision](../decisions.md#each-message-has-one-text)). It names every version the nodes run and the one the file states, and gives both ways out. The adopter sees the versions and picks.
 
 An added node is refused on a patch bump too: one rule for patches and minors.
 
@@ -32,7 +29,7 @@ When the gap is closed, sync does and prints what it does today.
 What it rests on:
 
 - **A changed machine config** shows in the plan as a `machine_configuration_hash` that is not known yet; a bump alone keeps the hash ([findings](../findings.md#a-bump-with-another-machine-config-change)).
-- **An added node** is a `talos_machine` the plan creates ([`main.tf`](../../../../tofu/modules/talos-cluster/main.tf)). One it replaces, as after a change of the node's `ip_last_octet`, is refused too, and the message calls it changed, not added.
+- **An added node** is a `talos_machine` the plan creates ([`main.tf`](../../../../tofu/modules/talos-cluster/main.tf)). One it replaces, as after a change of the node's `ip_last_octet`, is refused too, and the message names it as it names any other node.
 - **A new cluster** is a `talos_cluster.this` the plan only creates. One it replaces, as after `tofu taint`, belongs to a cluster that was bootstrapped, so the guard holds. A bootstrap that failed is not in the state, so the next plan creates it again ([findings](../findings.md#what-a-guard-can-read-in-the-plan)).
 - **The refusal has a place:** sync already refuses a plan that deletes DNS, after the plan and before the question (`cli/autark8s/cmd/cluster/sync.go:281`).
 - **The plan alone can't show the gap.** Once a sync has carried the bump, the state holds the new version while the nodes run the old one, so the nodes are read. The plan does show when a read is needed: a bump not carried yet, another machine config change and an added node each change a `talos_machine`.
@@ -50,7 +47,7 @@ The cluster is `small`: it runs v1.37.3, and its file says v1.37.4, unless a sce
 - **Then** it shows the plan, asks nothing, changes nothing and fails with:
 
   ```text
-  small runs Kubernetes v1.37.3 and its file says v1.37.4. This plan changes the machine config of small-cp-1 and small-worker-1, which would give them v1.37.4 at once, with no order and no check: run `autark8s cluster upgrade small` first, then sync. To make this change before the upgrade, set kubernetes_version back to v1.37.3
+  small runs Kubernetes v1.37.3 and its file says v1.37.4. This plan would give small-cp-1 and small-worker-1 v1.37.4 at once, outside `autark8s cluster upgrade`. Before you sync, run `autark8s cluster upgrade small` to bring the cluster to the file's version, or, where every node runs the same version, set kubernetes_version to it
   ```
 
 - **And** no node's config, no DNS record and no file of the project changed
@@ -60,10 +57,10 @@ The cluster is `small`: it runs v1.37.3, and its file says v1.37.4, unless a sce
 
 - **Given** the gap is open, and I added a worker to the file
 - **When** I run the sync
-- **Then** it fails as in scenario 1, with this in place of the middle sentence:
+- **Then** it fails with the text of scenario 1, which names the added node:
 
   ```text
-  This plan adds small-worker-2, which would join on v1.37.4, newer than the cluster
+  This plan would give small-worker-2 v1.37.4 at once, outside `autark8s cluster upgrade`.
   ```
 
 - **Level:** live, as a dry run; a Go test for the message, and for a plan that does both
@@ -79,7 +76,7 @@ The cluster is `small`: it runs v1.37.3, and its file says v1.37.4, unless a sce
 
 - **Given** an upgrade that stopped halfway, so some components run v1.37.4 and others v1.37.3
 - **When** I sync a change of a Talos patch
-- **Then** it is refused. The message says `small runs Kubernetes v1.37.3 and v1.37.4`, and leaves out setting the version back, which would not close the gap
+- **Then** it is refused. The text is scenario 1's and says `small runs Kubernetes v1.37.3 and v1.37.4`. Its second way out doesn't apply, as the text itself says: no one version in the file closes this gap
 - **Level:** a Go test
 
 **5. Both ways out work**
@@ -89,19 +86,13 @@ The cluster is `small`: it runs v1.37.3, and its file says v1.37.4, unless a sce
 - **Then** the sync goes through and applies my change, and no Kubernetes component changes its version
 - **Level:** live: the first way applied, the second as a dry run; a Go test for the second
 
-**5a. A file older than the cluster is told to catch up**
+**5a. The text is right when the file is behind**
 
 - **Given** the cluster runs v1.37.4 everywhere, and my checkout's file still says v1.37.3, as when a colleague bumped and upgraded and I have not pulled
 - **When** I sync a change of a Talos patch, or add a node
-- **Then** it is refused, and the message names no upgrade:
-
-  ```text
-  small runs Kubernetes v1.37.4 and its file says v1.37.3, which is older. This plan changes the machine config of small-cp-1 and small-worker-1, which would take them back to v1.37.3 at once, with no order and no check: set kubernetes_version to v1.37.4 first, then sync
-  ```
-
-- **And** a sync whose plan changes only the version goes on, and its line says the same: `small runs Kubernetes v1.37.4 and its file says v1.37.3, which is older: set kubernetes_version to v1.37.4`
-- **And** when the cluster runs several versions and one is newer than the file, such as v1.37.3 and v1.37.5 with a file at v1.37.4, or a colleague's upgrade that stopped halfway, it is refused by the same rule. The message names the newest, v1.37.5, then the upgrade, which brings the rest up to it
-- **Level:** Go tests: refused and not, one version and several
+- **Then** it is refused with the text of scenario 1, which now starts `small runs Kubernetes v1.37.4 and its file says v1.37.3`. I see that my file is behind, and set `kubernetes_version` to v1.37.4
+- **And** a cluster that runs versions on both sides of the file, such as v1.37.3 and v1.37.5 with a file at v1.37.4, gets the same text with both versions
+- **Level:** a Go test for each
 
 ### The notice
 
@@ -109,10 +100,10 @@ The cluster is `small`: it runs v1.37.3, and its file says v1.37.4, unless a sce
 
 - **Given** the gap is open, and nothing else changed
 - **When** I run the sync
-- **Then** the last thing sync prints is:
+- **Then** after OpenTofu's output I see:
 
   ```text
-  small runs Kubernetes v1.37.3 and its file says v1.37.4: a sync does not upgrade it, run `autark8s cluster upgrade small`
+  small runs Kubernetes v1.37.3 and its file says v1.37.4, and a sync does not change what it runs. Run `autark8s cluster upgrade small` to bring the cluster to the file's version, or, where every node runs the same version, set kubernetes_version to it
   ```
 
 - **And** it is printed once: at the end of a dry run, after a no, or after the apply. After an apply that failed it is not printed, so the error comes last. The sync succeeds and no Kubernetes component restarts
@@ -207,7 +198,7 @@ For a later iteration, or for good:
 
 ## What the pages say
 
-- **[The procedure](../../../../docs/procedures/upgrade-kubernetes.md):** the warning at step 1 becomes what sync does: it refuses another machine config change or a new node until the upgrade is done, and names both ways out. It also says what a file older than the cluster gets. "No other change waiting for a sync" leaves `Needs`. "When it stops" names the case that has no other way: a half-done upgrade that can't finish because a control plane is dead for good. Taking that control plane out of the file changes every other node's config, so sync refuses it, and `cluster tofu <cluster> -- apply` is what is left. It says what that does to the nodes.
+- **[The procedure](../../../../docs/procedures/upgrade-kubernetes.md):** the warning at step 1 becomes what sync does: it refuses another machine config change or a new node until the upgrade is done, and names both ways out. It also says that going back a patch on purpose is `autark8s cluster upgrade` right after lowering the version. "No other change waiting for a sync" leaves `Needs`. "When it stops" names the case that has no other way: a half-done upgrade that can't finish because a control plane is dead for good. Taking that control plane out of the file changes every other node's config, so sync refuses it, and `cluster tofu <cluster> -- apply` is what is left. It says what that does to the nodes.
 - **[Upgrading Talos](../../../../docs/procedures/upgrade-talos.md):** `Needs` gains that no Kubernetes upgrade is open. That page applies with `cluster tofu`, which has no guard, and a new Talos version changes the machine config's install image.
 - **[The design page](../../../kubernetes-upgrades.md):** the rule, why the nodes are read, and [the decisions](../decisions.md#sync-guards-the-gap).
 - **`cluster sync --help`:** one sentence each for the refusal and the line, and when the nodes are read.
@@ -222,7 +213,7 @@ On `barn`, on the installed dev platform.
 
 | Judgement | New or extended | What passes                                                                                                                                                                     | What `--break` changes                                                 |
 | --------- | --------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------- |
-| `sync`    | extended        | The bump alone goes through, and the line is the last thing printed. A second sync, with nothing to do, prints `small matches its topology: nothing changed` without it.        | As today.                                                              |
+| `sync`    | extended        | The bump alone goes through, with the line after OpenTofu's output. A second sync, with nothing to do, prints `small matches its topology: nothing changed` without it.         | As today.                                                              |
 | `config`  | new             | With a sysctl patch added, `sync --apply` is refused with the message, every node stays on v1.37.3 and no component restarts. With the file set back, a dry run is not refused. | Sets the file back first, so the sync applies and isn't refused.       |
 | `node`    | new             | With a second worker in the file, a dry run is refused and names it.                                                                                                            | Sets the file back first, so the dry run isn't refused. No VM is made. |
 | `after`   | new             | The sysctl patch then applies, the nodes have it, every component stays on v1.37.4, and the line is absent.                                                                     | Leaves the patch out, so the nodes don't have it.                      |
@@ -238,6 +229,7 @@ I read the stages and ran none.
 ## Not covered
 
 - **A lost control plane made again with the gap open,** and a cluster that can neither finish its upgrade nor be set back: Go tests at most, not run live.
+- **A cluster that counts as new though it was bootstrapped:** its first sync bootstrapped etcd and failed before the state was written, or its `talos_cluster` was removed from the state. It is not guarded.
 - **A control plane dead for good after a half-done upgrade:** sync refuses to take it out of the file, and `cluster tofu <cluster> -- apply` is the way left. Not run.
 - **A minor upgrade's gap:** iteration 7.
 - **An adopter's own Talos patch that pins a component's image** to another version than the file: the gap would never close. No page describes such a patch; I found none in `docs/project/`, the reference project or the fixtures.

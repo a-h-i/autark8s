@@ -67,11 +67,23 @@ The gap is the time between a change of `kubernetes_version` and the end of `aut
 - **Its cost:** a node that comes back between the read and the apply can get the change, with the new images. Reopen at minor upgrades (iteration 7).
 - **Rejected:** refusing while any node doesn't answer.
 
-### The line is printed once, as the last thing
+### The line is printed once, after OpenTofu's output
 
 - **Decided (line lead, 2026-12-26):** at the end of a dry run, after a no, or after the apply. Not after an apply that failed.
 - **Why:** it is what to do next, and OpenTofu's output would bury it anywhere else. After a failed apply, the error comes last.
 - **Rejected:** before the question and again after the apply.
+
+### A new cluster is not guarded
+
+- **Decided (line lead, 2026-12-26):** when the plan only creates `talos_cluster.this`, sync reads no node and refuses nothing.
+- **Why:** nothing runs yet that the file's version could differ from.
+- **Rejected:** reading the nodes of a new cluster too, up to 20 s on every first sync.
+
+### Each message has one text
+
+- **Decided (line lead, 2026-12-26):** the refusal and the line each have one text that is true whichever side is newer. It names the versions the nodes run and the file's, and both ways out.
+- **Why:** the adopter sees both versions and knows which one is meant.
+- **Rejected:** a text per direction, which was wrong for an added node and for several versions.
 
 ## Scope
 
