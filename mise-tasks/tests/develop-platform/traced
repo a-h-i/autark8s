@@ -710,6 +710,21 @@ teardown_file() { cat data/teardown_file >/dev/null; }
   done
 }
 
+@test "a call that records nothing needs no folder strace can name, and one that records a path does" {
+  task '"data/one"' true
+  local call='newfstatat(90, \"some.log\", {st_mode=S_IFREG|0600, ...}, AT_SYMLINK_NOFOLLOW)'
+  fake_strace 'printf "%s\n" "1 execve(\"/bin/sh\", [], []) = 0" "1 '"$call"' = 0" "1 +++ exited with 0 +++" >"$log"'
+  PATH=$BATS_TEST_TMPDIR/fake:$PATH one
+  [ "$status" -eq 0 ]
+
+  # A file that was not there is one the sources must match, so its folder has to be known.
+  rm -rf .cache "$MISE_TASK_CACHE_DIR"
+  fake_strace 'printf "%s\n" "1 execve(\"/bin/sh\", [], []) = 0" "1 '"$call"' = -1 ENOENT (No such file or directory)" "1 +++ exited with 0 +++" >"$log"'
+  PATH=$BATS_TEST_TMPDIR/fake:$PATH one
+  [ "$status" -ne 0 ]
+  [[ $output == *"the folder of a relative path is unknown"* ]]
+}
+
 @test "a process that forbids dumps never passes on what it listed unseen" {
   command -v python3 >/dev/null || skip "python3 is not installed"
   local list='import ctypes, os; ctypes.CDLL(None).prctl(4, 0); os.listdir("data")'

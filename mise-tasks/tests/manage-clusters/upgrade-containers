@@ -1,0 +1,257 @@
+#!/usr/bin/env -S scripts/traced bats
+#MISE description="cluster upgrade takes a real cluster in containers to a later patch, printing the recorded step lines"
+#MISE depends=["ansible-deps", "build:cli"]
+#MISE sources=[
+#MISE   "scripts/traced",
+#MISE   "scripts/test-slice",
+#MISE   "ansible/ansible_collections/ansible",
+#MISE   "ansible/ansible_collections/autark8s/host/roles/api_proxy/templates/haproxy.cfg.j2",
+#MISE   "cli/internal/upgrade/testdata/talosctl-upgrade-k8s.yaml",
+#MISE   "fixture-projects/small/**",
+#MISE   "images/talos-test-node/**",
+#MISE   "mise.lock",
+#MISE   "mise.toml",
+#MISE   "tests/scripts/answer_yes.py",
+#MISE   "tests/scripts/talos_containers.bash",
+#MISE   "tests/scripts/test_host.bash",
+#MISE ]
+#MISE outputs=[".cache/test-notes/manage-clusters-upgrade-containers"]
+#MISE output="summary"
+#MISE cache={enabled=true, command_inputs=["scripts/test-capabilities"]}
+# shellcheck shell=bats
+# talos_containers, loaded below, sets $talos_image and $proxy_image.
+# shellcheck disable=SC2154
+# This Source Code Form is subject to the terms of the Mozilla Public
+# License, v. 2.0. If a copy of the MPL was not distributed with this
+# file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+# Three Talos control planes, a worker and the hosts' API proxy in rootless podman, and the built CLI's cluster upgrade
+# on a copy of fixture-projects/small with the two control planes added. The nodes pull their images from the network.
+
+load ../../../tests/scripts/test_host
+load ../../../tests/scripts/talos_containers
+
+# No BATS_TEST_TIMEOUT: every wait here has a limit of its own, and bats 1.14 on bash 5.3 holds a failed test's report
+# back until that timeout. The containers of a killed run end by themselves.
+# The limits, here and in the test, leave room for the nightly's traced run, which takes about three times as long.
+containers_timeout=7200
+
+# The Kubernetes version the cluster starts on, an earlier patch, and the fixture's minor it was chosen for.
+upgrade_from=v1.37.3
+upgrade_from_for=v1.37
+recording=cli/internal/upgrade/testdata/talosctl-upgrade-k8s.yaml
+control_planes=(small-cp-1 small-cp-2 small-cp-3)
+nodes=("${control_planes[@]}" small-worker-1)
+# -g: bats reads this file inside a function.
+declare -gA octet=(["small-cp-1"]=10 ["small-cp-2"]=12 ["small-cp-3"]=13 ["small-worker-1"]=11)
+
+setup() {
+  # What teardown removes: empty until this run makes it, whatever the caller exports.
+  name='' runtime='' talosconfig='' kubeconfig=''
+  repo=$(cd "$BATS_TEST_DIRNAME/../../.." && pwd -P)
+  needs_podman
+  cd "$BATS_TEST_TMPDIR" || return
+  name=autark8s-upgrade-$$-$RANDOM api=k8s.small.infra.example.com project=$BATS_TEST_TMPDIR/project
+  # The decrypted secrets and the CLI's credentials stay in memory.
+  runtime=$(mktemp -d /dev/shm/autark8s-test.XXXXXX) || return
+  [ "$(stat -f -c %T "$runtime")" = tmpfs ] || skip "/dev/shm is not tmpfs"
+  cp -R "$repo/fixture-projects/small" "$project"
+  export SOPS_AGE_KEY_FILE=$project/age.key
+}
+
+teardown() {
+  [ -n "${BATS_TEST_COMPLETED:-}" ] || [ -z "$name" ] || print_what_nodes_say
+  [ -z "$runtime" ] || rm -rf -- "$runtime"
+  [ -n "$name" ] || return 0
+  podman rm -f -i -v -t 0 "$name"-{proxy,small-cp-1,small-cp-2,small-cp-3,small-worker-1} >/dev/null 2>&1 || true
+  podman network rm -f "$name" >/dev/null 2>&1 || true
+}
+
+# print_what_nodes_say: the log of each node whose Talos API does not answer, and what hit the machine's inotify limit.
+print_what_nodes_say() {
+  local node said
+  for node in "${nodes[@]}"; do
+    [ -f "$BATS_TEST_TMPDIR/$node.log" ] || continue
+    if [ -n "$talosconfig" ] && answers "$node" >/dev/null 2>&1; then
+      said=$(talos -n "$net.${octet[$node]}" logs kubelet 2>&1 | grep -i 'too many open files' | tail -n 1)
+      [ -z "$said" ] || echo "== $node's kubelet: $said"
+    else
+      echo "== $node does not answer; the end of its podman logs:"
+      tail -n 80 "$BATS_TEST_TMPDIR/$node.log" | cut -c1-400
+    fi
+  done
+  [ -n "${kubeconfig:-}" ] || return 0
+  kube -n kube-system get pods -o wide || true
+  said=$(kube -n kube-system logs -l tier=node --tail=200 --prefix 2>&1 | grep -i 'too many open files' | tail -n 5)
+  [ -z "$said" ] || printf '== pods on the nodes:\n%s\n' "$said"
+}
+
+# starts_earlier <version>: true when $upgrade_from was chosen for the minor of that version and is before it.
+starts_earlier() {
+  local minor=${1%.*}
+  if [ "$minor" != "$upgrade_from_for" ]; then
+    echo "the fixture states Kubernetes $1, and this test's start was chosen for $upgrade_from_for: set upgrade_from to" \
+      "the last patch of the minor before $minor and upgrade_from_for to $minor; the run is then a minor upgrade"
+    return 1
+  fi
+  [ "$upgrade_from" != "$1" ] && [ "$(printf '%s\n' "$upgrade_from" "$1" | sort -V | head -n 1)" = "$upgrade_from" ] || {
+    echo "the fixture states Kubernetes $1: set upgrade_from to an earlier version than it"
+    return 1
+  }
+}
+
+# new_network: makes the cluster's node network on the first free 10.32.<id>.0/24, and gives the project that id.
+new_network() {
+  local id
+  for id in {1..99}; do
+    ! podman network create --subnet "10.32.$id.0/24" "$name" >/dev/null 2>&1 || break
+  done
+  podman network exists "$name" || {
+    echo "no free node network"; return 1
+  }
+  net=10.32.$id
+  id=$id yq -i '.id = env(id) |
+    .node_pools.controlplane.nodes.small-cp-2 = {"host": "small-host", "ip_last_octet": 12} |
+    .node_pools.controlplane.nodes.small-cp-3 = {"host": "small-host", "ip_last_octet": 13}' \
+    "$project/topology/clusters/small.yaml"
+}
+
+# start_nodes: the control planes and the worker, with machine configs made from the project's Talos secrets.
+start_nodes() {
+  local node role alias slice=()
+  [ -z "$("$repo/scripts/test-slice" --container podman)" ] || slice=(--cgroup-parent "${AUTARK8S_TEST_SLICE-autark8s_tests.slice}")
+  sops -d "$project/talos/small/secrets.sops.yaml" >"$runtime/secrets.yaml" || return
+  talosctl gen config small "https://$api:6443" --with-secrets "$runtime/secrets.yaml" --additional-sans "$api" \
+    --kubernetes-version "${upgrade_from#v}" --output-types controlplane,worker --with-cluster-discovery=false \
+    --with-docs=false --with-examples=false -o "$runtime/configs" || return
+  for node in "${nodes[@]}"; do
+    # The nodes resolve the API's name to the control planes, and so find each other without a discovery service.
+    role=controlplane alias=(--network-alias "$api")
+    [[ $node != *-worker-* ]] || role=worker alias=()
+    # --timeout and --rm remove the containers of a run that was killed before its teardown; the log file stays.
+    USERDATA=$(base64 -w0 "$runtime/configs/$role.yaml") podman run -d --rm --timeout "$containers_timeout" \
+      --name "$name-$node" --hostname "$node" --network "$name" --ip "$net.${octet[$node]}" "${alias[@]}" --memory 1536m "${slice[@]}" \
+      --log-driver k8s-file --log-opt "path=$BATS_TEST_TMPDIR/$node.log" \
+      --cap-add all --read-only --security-opt seccomp=unconfined --security-opt unmask=all --security-opt label=disable \
+      --tmpfs /run --tmpfs /system --tmpfs /tmp -v /system/state -v /var -v /etc/cni -v /etc/kubernetes \
+      -v /usr/libexec/kubernetes -v /opt -e PLATFORM=container -e USERDATA "$talos_image" >/dev/null || return
+  done
+}
+
+talos() { there timeout 30 talosctl --talosconfig "$talosconfig" "$@"; }
+
+kube() { there kubectl --kubeconfig "$kubeconfig" --request-timeout=10s "$@"; }
+
+answers() { talos -n "$net.${octet[$1]}" get hostname; }
+
+# eventually <seconds> <command...>: tries the command until it passes.
+eventually() {
+  local end=$((SECONDS + $1))
+  shift
+  until "$@" >"$BATS_TEST_TMPDIR/last" 2>&1; do
+    ((SECONDS < end)) || {
+      echo "gave up waiting for: $*"
+      tail -n 40 "$BATS_TEST_TMPDIR/last"
+      return 1
+    }
+    sleep 2
+  done
+}
+
+fetch_kubeconfig() {
+  local line
+  line=$(there timeout 30 autark8s cluster kubeconfig small) || return
+  kubeconfig=${line#export KUBECONFIG=}
+}
+
+# cluster_now: each node's readiness and role, and the version of every component it runs or its machine config names.
+cluster_now() {
+  local node images
+  kube get nodes -o jsonpath='{range .items[*]}{.metadata.name} ready {.status.conditions[?(@.type=="Ready")].status}{"\n"}{.metadata.name} kubelet {.status.nodeInfo.kubeletVersion}{"\n"}{end}' || return
+  # talosctl takes a node without this label for a worker, and Talos sets it a while after the node registers.
+  kube get nodes -l node-role.kubernetes.io/control-plane -o jsonpath='{range .items[*]}{.metadata.name} control-plane{"\n"}{end}' || return
+  images=$(kube -n kube-system get pods -o jsonpath='{range .items[*]}{.spec.nodeName} {.spec.containers[0].image}{"\n"}{end}') || return
+  sed -n 's|^\([^ ]*\) registry.k8s.io/\(kube-[a-z-]*\):\(v[0-9.]*\)$|\1 \2 \3|p' <<<"$images"
+  for node in "${control_planes[@]}"; do
+    images=$(talos -n "$net.${octet[$node]}" get mc v1alpha1 -o yaml) || return
+    grep -oE '(kube-apiserver|kube-controller-manager|kube-scheduler|kube-proxy|kubelet):v[0-9.]+' <<<"$images" \
+      | sort -u | sed "s/^/$node config /; s/:/ /"
+  done
+}
+
+# cluster_on <version>: what cluster_now prints of a cluster that is wholly on that version.
+cluster_on() {
+  local node component
+  for node in "${nodes[@]}"; do
+    printf '%s\n' "$node ready True" "$node kubelet $1" "$node kube-proxy $1"
+  done
+  for node in "${control_planes[@]}"; do
+    echo "$node control-plane"
+    for component in kube-apiserver kube-controller-manager kube-scheduler; do
+      echo "$node $component $1"
+    done
+    for component in kube-apiserver kube-controller-manager kube-scheduler kube-proxy kubelet; do
+      echo "$node config $component $1"
+    done
+  done
+}
+
+# is_on <version>: compares the two, and shows where they differ.
+is_on() {
+  local now
+  now=$(cluster_now) || return
+  diff <(cluster_on "$1" | sort) <(sort <<<"$now")
+}
+
+# step_lines: talosctl's output without what changes between two runs: addresses and versions, the manifests' objects,
+# and the lines that say it is still waiting.
+step_lines() {
+  tr -d '\r' | sed -E 's/[0-9]+(\.[0-9]+){3}/IP/g; s/v?[0-9]+\.[0-9]+\.[0-9]+/V/g' \
+    | awk '/^waiting for kubernetes/ { manifests = 0 } manifests { next } /^updating manifests/ { manifests = 1 }
+      /: (waiting, |pod is not ready)/ { next } NF'
+}
+
+# same_steps <run of the recording> <output>: compares the step lines, and shows where they differ.
+same_steps() {
+  local recorded
+  recorded=$(RUN=$1 yq -er '.runs[strenv(RUN)].stdout' "$repo/$recording") || return
+  diff <(step_lines <<<"$recorded") <(step_lines <<<"$2") || {
+    echo "talosctl's $1 printed other step lines (>) than $recording holds (<)"
+    return 1
+  }
+}
+
+@test "cluster upgrade brings every component to the file's version, through the recorded steps" {
+  local version question dry upgrade node
+  version=$(yq -er .kubernetes_version "$project/topology/clusters/small.yaml")
+  starts_earlier "$version"
+  question="upgrade small to Kubernetes $version?"
+
+  podman image exists "$proxy_image" || podman pull -q "$proxy_image"
+  talos_image
+  new_network
+  start_nodes
+  start_proxy
+  talosconfig=$(there autark8s cluster talosconfig small)
+  for node in "${nodes[@]}"; do
+    eventually 600 answers "$node"
+  done
+  eventually 300 talos -n "$net.10" bootstrap
+  eventually 900 fetch_kubeconfig
+  eventually 1200 is_on "$upgrade_from"
+  eventually 600 kube -n kube-system wait --for=condition=Ready pod --all --timeout=5s
+
+  run there timeout 3600 python3 -P "$repo/tests/scripts/answer_yes.py" "$question" autark8s cluster upgrade small
+  printf '%s\n' "$output"
+  [ "$status" -eq 0 ] || {
+    echo "cluster upgrade ended with $status; machine limit: $(cat /proc/sys/fs/inotify/max_user_instances) inotify instances per user"
+    return 1
+  }
+
+  # kube-proxy's pods are replaced after the command ends.
+  eventually 600 is_on "$version"
+  dry=$(awk -v question="$question" 'index($0, question) { exit } /^automatically detected/ { on = 1 } on' <<<"$output")
+  upgrade=$(awk -v question="$question" 'index($0, question) { on = 1; next } on { print } on && /^done\r?$/ { exit }' <<<"$output")
+  same_steps dry-run "$dry"
+  same_steps upgrade "$upgrade"
+}
