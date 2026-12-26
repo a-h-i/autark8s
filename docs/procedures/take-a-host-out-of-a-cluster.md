@@ -1,6 +1,6 @@
 # Taking a host out of a cluster
 
-For a host with no VM of a cluster on a vSwitch left on it.
+For a host with no VM of the cluster left on it.
 
 - **Before you start:** `autark8s cluster sync <cluster>` says `nothing changed`.
 - **The host is dead?** If its last VM was removed before that, do steps 1 and 2 only. Otherwise stop: this page doesn't cover it.
@@ -16,7 +16,7 @@ For a host with no VM of a cluster on a vSwitch left on it.
 
    `Provider instance not present` means that a VM is still on the host. Put the host back in `hosts`, and remove the VM first.
 
-3. Remove the cluster's network from the host:
+3. For a cluster on a vSwitch, remove its network from the host:
 
    ```sh
    autark8s host configure <host>
