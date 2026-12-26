@@ -65,7 +65,7 @@ func TestInventoryOrderAndScalarTypes(t *testing.T) {
 	}
 }
 
-func TestInventoryTagsEveryStringValueUnsafe(t *testing.T) {
+func TestInventoryIsUnsafeAsAWhole(t *testing.T) {
 	root := t.TempDir()
 	write(t, filepath.Join(root, "autark8s.yaml"), "admins: {ada: {ssh_key: key}}\ndns: {infra: {zone: example.org}, default: {host: {primary: 192.0.2.8, secondary: 192.0.2.9}}}\n", 0600)
 	storage := "storage: {system: {on: nvme-1, boot_gib: 1, root_gib: 20, encrypted: false, fs: xfs}, volume_groups: {vms: {on: nvme-1, encrypted: true}}}\n"
@@ -86,37 +86,19 @@ func TestInventoryTagsEveryStringValueUnsafe(t *testing.T) {
 	if err := yaml.Unmarshal(raw, &document); err != nil {
 		t.Fatal(err)
 	}
-	unsafe := map[string]bool{}
-	var walk func(path string, n *yaml.Node)
-	walk = func(path string, n *yaml.Node) {
-		switch n.Kind {
-		case yaml.MappingNode:
-			for i := 0; i < len(n.Content); i += 2 {
-				walk(path+"."+n.Content[i].Value, n.Content[i+1])
+	if root := document.Content[0]; root.Tag != "!unsafe" {
+		t.Errorf("root tag %s: Ansible would template the inventory's strings", root.Tag)
+	}
+	var walk func(n *yaml.Node)
+	walk = func(n *yaml.Node) {
+		for _, child := range n.Content {
+			if child.Tag == "!unsafe" && child.Kind == yaml.ScalarNode {
+				t.Errorf("%q is tagged, so Ansible would read it as an unquoted value", child.Value)
 			}
-		case yaml.DocumentNode, yaml.SequenceNode:
-			for _, item := range n.Content {
-				walk(path, item)
-			}
-		case yaml.ScalarNode:
-			switch n.Tag {
-			case "!unsafe":
-				unsafe[path] = true
-			case "!!str":
-				t.Errorf("%s: %q is a string Ansible would template", path, n.Value)
-			}
+			walk(child)
 		}
 	}
-	walk("", &document)
-	for _, path := range []string{
-		".hosts.vars.admin_ssh_keys", ".hosts.vars.trust_roots_pem", ".hosts.vars.alloy_ingest_url_unencrypted",
-		".hosts.hosts.a.ansible_host", ".hosts.hosts.a.provider_id", ".hosts.hosts.a.storage.system.on",
-		".hosts.hosts.a.hardware_drives", ".hosts.hosts.a.resolvers_servers", ".hosts.hosts.a.clusters.api_peers.address",
-	} {
-		if !unsafe[path] {
-			t.Errorf("%s: not tagged !unsafe", path)
-		}
-	}
+	walk(document.Content[0])
 }
 
 func TestAnAdminsSSHKeyIsOneNonEmptyString(t *testing.T) {

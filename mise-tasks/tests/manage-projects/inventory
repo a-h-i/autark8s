@@ -279,6 +279,19 @@ PLAY
   done
 }
 
+@test "Ansible reads each string of a generated inventory as the string the files hold" {
+  # Each of these is another type to a YAML 1.1 reader that does not see the quotes.
+  yq -i '.hardware.uplink.mac = "52:54:00:12:34:56"' "$fx/topology/hosts/a.yaml"
+  printf 'admins:\n  yes: { ssh_key: key }\ndns:\n  default:\n    host: { primary: "001", secondary: "null" }\n' >"$fx/autark8s.yaml"
+  yq -i '.provider_id = "1:30"' "$fx/topology/hosts/a.yaml"
+  yq -i '.hardware.drives = [{"id": "12345", "model": "m", "type": "nvme", "capacity_gib": 1}]' "$fx/topology/hosts/a.yaml"
+  capture_inventory "$BATS_FILE_TMPDIR/autark8s" "$fx" >hosts.yaml
+  run --separate-stderr env ANSIBLE_INVENTORY_ENABLED=yaml ansible-inventory -i hosts.yaml --host a
+  [ "$status" -eq 0 ]
+  [ "$(jq -c '[.uplink_mac, .provider_id, .hardware_drives, .resolvers_servers, .admin_ssh_keys, .trust_roots_pem]' <<<"$output")" = \
+    '["52:54:00:12:34:56","1:30",["12345"],["001","null"],["key yes"],""]' ]
+}
+
 @test "a host doesn't get a cluster that lists a host whose name contains its own" {
   yq '.name = "ab" | .address = "192.0.2.3" | del(.hardware.uplink)' "$fx/topology/hosts/a.yaml" >"$fx/topology/hosts/ab.yaml"
   yq -i '.hardware.uplink.mac = "02:00:00:00:00:03"' "$fx/topology/hosts/ab.yaml"

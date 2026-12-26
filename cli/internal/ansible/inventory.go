@@ -66,6 +66,8 @@ func inventory(root string, selected []string) ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
+	// Ansible templates none of the strings below !unsafe; on a string itself the tag would drop its quotes.
+	node.Tag = "!unsafe"
 	return yaml.Marshal(node)
 }
 
@@ -103,7 +105,7 @@ func documents(root, kind string) (map[string]object, error) {
 	return docs, nil
 }
 
-// inventoryNode quotes strings for Ansible's YAML 1.1 reader, and tags values !unsafe so Ansible never templates them.
+// inventoryNode quotes string keys and values for Ansible's YAML 1.1 reader.
 func inventoryNode(value any) (*yaml.Node, error) {
 	node := new(yaml.Node)
 	switch v := value.(type) {
@@ -126,8 +128,7 @@ func inventoryNode(value any) (*yaml.Node, error) {
 			node.Content = append(node.Content, child)
 		}
 	case string:
-		node = quoted(v)
-		node.Tag = "!unsafe"
+		return quoted(v), nil
 	case float64:
 		node.Kind = yaml.ScalarNode
 		node.Tag = "!!float"
