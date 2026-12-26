@@ -6,10 +6,10 @@ A plan, not a description of the repo: what is built is described in [the design
 
 **Tracked by:** [#1401](https://github.com/a-h-i/autark8s/issues/1401). The wider work is [#527](https://github.com/a-h-i/autark8s/issues/527).
 
-| File                                                                                   | Holds                                                     |
-| -------------------------------------------------------------------------------------- | --------------------------------------------------------- |
-| [outline.md](outline.md)                                                               | What is wanted and why                                    |
-| [design.md](design.md)                                                                 | What is still to be built: the upgrade and the iterations |
-| [decisions.md](decisions.md)                                                           | The decisions in force                                    |
-| [findings.md](findings.md)                                                             | What the spikes and the source reads showed               |
-| [iterations/1-cluster-upgrade-scenarios.md](iterations/1-cluster-upgrade-scenarios.md) | The scenarios of iteration 1                              |
+| File                                                                                           | Holds                                                     |
+| ---------------------------------------------------------------------------------------------- | --------------------------------------------------------- |
+| [outline.md](outline.md)                                                                       | What is wanted and why                                    |
+| [design.md](design.md)                                                                         | What is still to be built: the upgrade and the iterations |
+| [decisions.md](decisions.md)                                                                   | The decisions in force                                    |
+| [findings.md](findings.md)                                                                     | What the spikes and the source reads showed               |
+| [iterations/2-sync-guards-the-gap-scenarios.md](iterations/2-sync-guards-the-gap-scenarios.md) | The scenarios of iteration 2                              |
