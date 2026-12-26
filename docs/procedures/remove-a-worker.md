@@ -7,11 +7,11 @@ Takes one worker out of a cluster, and deletes its VM and disks.
 - **A control plane** is another page: [move it](../runbooks/move-a-control-plane.md).
 - **Time:** about 10 minutes on a small cluster.
 
-This was run on the dev platform with two workers, each with a data disk: the one that left was alone on its host, or beside a control plane. **Stop if this worker is the cluster's last, or has its last data disk:** that was not run.
+This was run on the dev platform with two workers, each with a data disk: the one that left was alone on its host, or beside a control plane. Hosts running other exclusive-CPU VMs were not run (step 6 stops if another node changes). **Stop if this worker is the cluster's last, or has its last data disk:** that was not run.
 
 **Stop means:** answer no, change nothing more, push nothing, and ask for help in [GitHub Discussions](https://github.com/a-h-i/autark8s/discussions), never with a secret. **Stop if a result is not what a step says, or the worker's host doesn't answer.**
 
-`<worker>` and its `<host>` are in `topology/clusters/<cluster>.yaml`. Work in the project's root, in one shell.
+`<worker>` and its `<host>` are in `topology/clusters/<cluster>.yaml`; `<host address>` is `address` in `topology/hosts/<host>.yaml`. Work in the project's root, in one shell.
 
 ## 1. Take it out of the project
 
@@ -58,7 +58,7 @@ kubectl get nodes
      - `PersistentVolumeClaim`: `<worker>`, if its volume counts or `kubectl get storageclass` shows `topolvm.io` for its class.
      - `LogicalVolume`: `<worker>`.
 
-2. For each that counts, move the data away by its app's own means, or agree to lose it. The lists can't show `hostPath` data, or every volume made by hand: look, and decide. **Stop if an app needs a class that only this worker offered.**
+2. For each that counts, move the data away by its app's own means, or agree to lose it. The lists can't show `hostPath` data, or every volume made by hand: look, and decide. To see which StorageClasses only `<worker>` offered, check `git diff` after step 1 for removed classes in `kubernetes/<cluster>/controllers/generated/storage-classes.yaml` and check whether any app or PVC uses them. **Stop if an app needs a class that only this worker offered.**
 
 ## 4. Drain it
 
@@ -71,7 +71,7 @@ kubectl drain <worker> --ignore-daemonsets --delete-emptydir-data --timeout=10m
 ```
 
 - Expected: `node/<worker> drained`.
-- **It refuses a pod that `declare no controller`:** nothing starts it elsewhere. Delete it if you can spare it and drain again, or go back.
+- **It refuses a pod with no controller** (`cannot delete Pods that declare no controller`): nothing starts it elsewhere. Delete it if you can spare it and drain again, or go back.
 
 ## 5. Delete its volumes
 
@@ -136,7 +136,10 @@ Now push, or merge, the commit of step 1 to `main`.
 ```sh
 kubectl get nodes
 kubectl -n flux-system get kustomizations
-ssh root@<host> 'virsh list --all && lvs'
+ssh root@<host address> 'virsh list --all && lvs'
+```
+
+```sh
 autark8s cluster sync <cluster>
 ```
 
