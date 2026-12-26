@@ -247,6 +247,24 @@ func TestSyncRefusesHalfwayThroughAnUpgradeAndNamesBothVersions(t *testing.T) {
 	p.refused(t, refusal("v1.37.3 and v1.37.4", "v1.37.4", "cp-1"))
 }
 
+func TestSyncFindsTheGapInEachComponentAlone(t *testing.T) {
+	for i, component := range []string{"the kubelet", "the API server", "the controller manager", "the scheduler"} {
+		t.Run(component, func(t *testing.T) {
+			p := open(t, change("cp-1"))
+			versions := slices.Repeat([]string{"v1.37.4"}, 4)
+			versions[i] = "v1.37.3"
+			p.runs(t, "10.32.7.10", versions...)
+			p.runs(t, worker1, "v1.37.4")
+			p.refused(t, refusal("v1.37.3 and v1.37.4", "v1.37.4", "cp-1"))
+		})
+	}
+	t.Run("a worker's kubelet", func(t *testing.T) {
+		p := open(t, change("cp-1"))
+		p.runs(t, "10.32.7.10", "v1.37.4")
+		p.refused(t, refusal("v1.37.3 and v1.37.4", "v1.37.4", "cp-1"))
+	})
+}
+
 func TestSyncRefusalIsTrueWhicheverSideIsNewer(t *testing.T) {
 	for name, c := range map[string]struct {
 		file, cp, worker, runs string
@@ -370,6 +388,10 @@ func TestSyncOfANewClusterAsksNoNode(t *testing.T) {
 			}
 		})
 	}
+	t.Run("a bootstrap forgotten and created is guarded", func(t *testing.T) {
+		p := open(t, cluster("forget", "create"), change("cp-1"))
+		p.refused(t, refusal("v1.37.3", "v1.37.4", "cp-1"))
+	})
 	t.Run("a tainted bootstrap is guarded", func(t *testing.T) {
 		p := open(t, cluster("delete", "create"), change("cp-1"))
 		p.refused(t, refusal("v1.37.3", "v1.37.4", "cp-1"))
@@ -403,6 +425,20 @@ func TestSyncDecidesByTheNodesThatAnswer(t *testing.T) {
 		p := open(t, bump("cp-1"), bump("worker-1"))
 		os.Remove(p.answers + "/node-" + worker1)
 		contains(t, p.passes(t), unread, gapLine)
+	})
+	t.Run("all at once", func(t *testing.T) {
+		p := open(t, bump("cp-1"))
+		// Each node answers only once the other was asked too.
+		for node, other := range map[string]string{"10.32.7.10": worker1, worker1: "10.32.7.10"} {
+			p.node(t, node, ": >"+p.answers+"/started-"+node+"\nuntil [ -e "+p.answers+"/started-"+other+" ]; do sleep 0.01; done\ncat "+p.answers+"/config-"+node+"\n")
+		}
+		t.Cleanup(func() { upgrade.AnswerLimit = 20 * time.Second })
+		upgrade.AnswerLimit = 5 * time.Second
+		out := p.passes(t)
+		contains(t, out, gapLine)
+		if strings.Contains(out, "could not read") {
+			t.Errorf("a node was asked after the other:\n%s", out)
+		}
 	})
 	t.Run("one asked once and in time", func(t *testing.T) {
 		p := open(t, bump("cp-1"))

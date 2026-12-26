@@ -129,7 +129,7 @@ e2e_judge_upgrade_sync() {
   }
   echo "$out"
   grep -qF 'small matches its topology: nothing changed' <<<"$out" || e2e_fail sync "a second sync must have nothing to do"
-  ! grep -qF 'small runs Kubernetes' <<<"$out" || e2e_fail sync "a sync with nothing to do must not speak of the upgrade"
+  ! grep -qE 'small runs Kubernetes|read (the|which) Kubernetes version' <<<"$out" || e2e_fail sync "a sync with nothing to do must not speak of the upgrade"
 }
 
 e2e_upgrade_patch() {
@@ -137,11 +137,19 @@ e2e_upgrade_patch() {
   printf 'apiVersion: v1alpha1\nkind: SysctlConfig\nparams:\n  vm.max_map_count: "%s"\n' "$E2E_UPGRADE_VALUE" >"$E2E_PROJECT/$E2E_UPGRADE_PATCH"
 }
 
-# e2e_upgrade_patched <node>: the node runs with the patch's value.
-e2e_upgrade_patched() {
+# e2e_upgrade_value <node>: the value the node runs with; it fails when the node can't be read.
+e2e_upgrade_value() {
   local address
   address=$(e2e_upgrade_address "$1") || return 1
-  [[ $(e2e_adopter talosctl -n "$address" read "$E2E_UPGRADE_SYSCTL") == "$E2E_UPGRADE_VALUE" ]]
+  e2e_adopter talosctl -n "$address" read "$E2E_UPGRADE_SYSCTL"
+}
+
+e2e_upgrade_patched() {
+  [[ $(e2e_upgrade_value "$1") == "$E2E_UPGRADE_VALUE" ]]
+}
+
+e2e_upgrade_file_version() {
+  V=$1 yq -i '.kubernetes_version = strenv(V)' "$E2E_PROJECT/topology/clusters/small.yaml"
 }
 
 # e2e_upgrade_refused <step> <node names> <sync argument...>: sync fails, naming the nodes it would give the file's version.
@@ -158,25 +166,29 @@ e2e_upgrade_refused() {
 }
 
 e2e_judge_upgrade_config() {
-  local before node out
+  local before node value out
   before=$(e2e_upgrade_instances) || e2e_fail config "the running components could not be read"
   e2e_upgrade_patch
   if e2e_broken upgrade:config; then
-    rm "$E2E_PROJECT/$E2E_UPGRADE_PATCH"
+    e2e_upgrade_file_version "$E2E_FROM"
   fi
   e2e_upgrade_refused config 'small-cp-1, small-cp-2, small-cp-3 and small-worker-1' --apply
   for node in "${E2E_UPGRADE_NODES[@]}"; do
-    ! e2e_upgrade_patched "$node" || e2e_fail config "$node must not get the patch"
+    value=$(e2e_upgrade_value "$node") || e2e_fail config "$node could not be read"
+    [[ $value != "$E2E_UPGRADE_VALUE" ]] || e2e_fail config "$node must not get the patch"
   done
   sleep 60
   e2e_upgrade_run_at config "$E2E_FROM"
   e2e_upgrade_kept config "$before"
-  rm "$E2E_PROJECT/$E2E_UPGRADE_PATCH"
+  e2e_upgrade_file_version "$E2E_FROM"
   out=$(e2e_adopter autark8s cluster sync small 2>&1) || {
     echo "$out"
     e2e_fail config "with the file set back, a dry run must not be refused"
   }
   echo "$out"
+  grep -qF 'pass --apply to make the change' <<<"$out" || e2e_fail config "the dry run must still show the patch as a change"
+  e2e_upgrade_file_version "$E2E_TO"
+  rm "$E2E_PROJECT/$E2E_UPGRADE_PATCH"
 }
 
 e2e_judge_upgrade_node() {
@@ -185,7 +197,7 @@ e2e_judge_upgrade_node() {
   yq -i '.node_pools.worker.nodes.small-worker-2 = .node_pools.worker.nodes.small-worker-1 |
     .node_pools.worker.nodes.small-worker-2.memory_mib = 1024 | .node_pools.worker.nodes.small-worker-2.ip_last_octet = 14' "$file"
   if e2e_broken upgrade:node; then
-    cp "$E2E_WORK/small.yaml" "$file"
+    e2e_upgrade_file_version "$E2E_FROM"
   fi
   e2e_upgrade_refused node small-worker-2
   cp "$E2E_WORK/small.yaml" "$file"
@@ -201,7 +213,7 @@ e2e_judge_upgrade_after() {
     e2e_fail after "a sync after the upgrade must go through"
   }
   echo "$out"
-  ! grep -qF 'small runs Kubernetes' <<<"$out" || e2e_fail after "it must not speak of the upgrade"
+  ! grep -qE 'small runs Kubernetes|read (the|which) Kubernetes version' <<<"$out" || e2e_fail after "it must not speak of the upgrade"
   for node in "${E2E_UPGRADE_NODES[@]}"; do
     e2e_wait 60 e2e_upgrade_patched "$node" || e2e_fail after "$node must have the patch"
   done

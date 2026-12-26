@@ -11,7 +11,7 @@ import (
 
 // Machines is what a plan does to the nodes' machine configs, by node name.
 type Machines struct {
-	// NewCluster is whether the plan creates the cluster's bootstrap and replaces none.
+	// NewCluster is whether the plan only creates the cluster's bootstrap.
 	NewCluster bool
 	// Touched is whether the plan creates or updates a talos_machine.
 	Touched bool
@@ -28,7 +28,7 @@ func (p Plan) Machines() Machines {
 		creates := slices.Contains(c.Actions, "create")
 		switch {
 		case c.Type == "talos_cluster" && c.Name == "this":
-			m.NewCluster = creates && !slices.Contains(c.Actions, "delete")
+			m.NewCluster = slices.Equal(c.Actions, []string{"create"})
 		case c.Type == "talos_machine" && (creates || slices.Contains(c.Actions, "update")):
 			node := fmt.Sprint(c.Index)
 			m.Touched = true

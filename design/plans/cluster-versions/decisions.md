@@ -23,6 +23,14 @@ Built: the rule and why are in [the design page](../../kubernetes-upgrades.md#sy
 - **Why:** the deferred Talos upgrade matters more, and this guard is already on its way.
 - **Rejected:** deferring it to just before minor upgrades (line lead). A queued machine config change reaches every node at once anyway, so for a patch bump the guard prevents only the extra restarts of the control-plane components, the lost image pre-pull and the skipped checks.
 
+### A node that does not answer is not checked
+
+Built: [the design page](../../kubernetes-upgrades.md#sync-guards-the-gap) holds it.
+
+### Each message has one text
+
+Built: [the design page](../../kubernetes-upgrades.md#sync-guards-the-gap) holds it.
+
 ## Scope
 
 ### Kubernetes before Talos
