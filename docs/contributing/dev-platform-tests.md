@@ -149,7 +149,7 @@ Each judgement has a break, a step that fails with a message that names it.
 | `flux`    | Every Flux layer is Ready.                                                                                     | Suspends the apps layer.                      |
 | `api`     | The API answers through its name and at each remaining host's address after the old control plane left.        | Stops HAProxy on the new host.                |
 | `disk`    | Before it asks, sync lists the old control plane's system disk and names that control plane.                   | Leaves the old control plane in the topology. |
-| `gone`    | The old host has no VM or volume of the old control plane.                                                     | Leaves a volume named after it.               |
+| `gone`    | The old host has no VM, volume or logical volume of the old control plane.                                     | Leaves a volume named after it.               |
 | `settled` | A `cluster sync` after the move prints `small matches its topology: nothing changed`.                          | Changes the worker's vCPUs in the topology.   |
 | `replace` | No plan replaces `talos_cluster`, a tainted one included (the `move` stage has the same break).                | Taints `talos_cluster` in the state.          |
 
