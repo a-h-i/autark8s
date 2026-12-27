@@ -34,7 +34,7 @@ State the project's DNS in `autark8s.yaml`: `dns.infra`, `dns.providers` and `dn
 autark8s cluster component add <cluster> infra:envoy-gateway
 ```
 
-`autark8s cluster sync` writes the cluster's external-dns, the ADI bridge and the issuer from what `autark8s.yaml` states ([DNS](../project/dns.md#the-clusters-records-and-certificates)); there is no component to add for them. A cluster that serves nothing to the outside takes `infra:cert-manager:selfsigned` and no writer file.
+`autark8s cluster sync` writes the cluster's external-dns, and when `certificates.issuers` is set also the ADI bridge and its `ClusterIssuer`s, from what `autark8s.yaml` states ([DNS](../project/dns.md#the-clusters-records-and-certificates)); there is no component to add for them. A cluster that serves nothing to the outside takes `infra:cert-manager:selfsigned` and no writer file.
 
 ## 2. State the domain and the ACME issuers
 
@@ -54,7 +54,7 @@ In `autark8s.yaml`, once for every cluster:
 
 ## 3. Write the credentials
 
-Bare metal has no cloud identity for a pod to assume, so each cluster signs in to a provider with a writer credential of its own, in a Secret encrypted to the admins and the cluster's key: `kubernetes/<cluster>/controllers/dns-<provider>.sops.yaml`. Sync writes a cluster's external-dns and issuer for a provider once that file exists. Make the file with empty values, then fill them in; the keys are those of the provider's driver ([DNS](../project/dns.md#the-clusters-records-and-certificates)):
+Bare metal has no cloud identity for a pod to assume, so each cluster signs in to a provider with a writer credential of its own, in a Secret encrypted to the admins and the cluster's key: `kubernetes/<cluster>/controllers/dns-<provider>.sops.yaml`. Sync writes a cluster's external-dns for a provider, and when `certificates.issuers` is set also its ADI bridge and `ClusterIssuer`s, once that file exists. Make the file with empty values, then fill them in; the keys are those of the provider's driver ([DNS](../project/dns.md#the-clusters-records-and-certificates)):
 
 ```sh
 autark8s secret new --k8s-secret external-dns/dns-<provider> kubernetes/<cluster>/controllers/dns-<provider>.sops.yaml <key>...
