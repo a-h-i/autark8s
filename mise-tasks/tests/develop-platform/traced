@@ -912,18 +912,40 @@ in_pid_namespace() { unshare -Ur --pid --fork true 2>/dev/null || skip "user nam
   [ "$status" -eq 0 ]
 }
 
-@test "a read through an overlay on the repository, as an image build makes, is held by its own path" {
+@test "a folder listed after something mounted on it is gone fails" {
+  in_pid_namespace
+  task '"data/one"' "unshare -Urm bash -c 'mount -t tmpfs tmpfs data && umount $co/data && ls $co/data'"
+  one
+  [ "$status" -ne 0 ]
+  [[ $output == *"listed: data"* ]]
+}
+
+@test "a file outside, read where an overlay on the repository was, is not the repository's" {
   in_pid_namespace
   echo two >data/two
   mkdir "$BATS_TEST_TMPDIR"/{upper,work,merge}
+  echo other >"$BATS_TEST_TMPDIR/merge/two"
   local tmp=$BATS_TEST_TMPDIR overlay
   # podman mounts with mount(2), and the mount command only when told to.
-  overlay="LIBMOUNT_FORCE_MOUNT2=always mount -t overlay overlay -o lowerdir=$co,upperdir=$tmp/upper,workdir=$tmp/work $tmp/merge"
+  overlay="LIBMOUNT_FORCE_MOUNT2=always mount -t overlay overlay -o lowerdir=$co/data,upperdir=$tmp/upper,workdir=$tmp/work $tmp/merge"
   unshare -Urm bash -c "$overlay" 2>/dev/null || skip "a user can't mount an overlay here"
-  task '"data/one"' "unshare -Urm bash -c '$overlay && cat $tmp/merge/data/one $tmp/merge/data/two && echo new >$tmp/merge/new && cat $tmp/merge/new && umount $tmp/merge && ls $tmp/merge'"
+  task '"data/one"' "unshare -Urm bash -c '$overlay && umount $tmp/merge && cat $tmp/merge/two'"
   one
+  [ "$status" -eq 0 ]
+  [[ $output == *other* ]]
+}
+
+@test "a process killed while it starts another leaves its folder to the one it started" {
+  task '"data/one"' true
+  fake_strace 'printf "%s\n" "1 execve(\"/bin/sh\", [], []) = 0" "1 openat(AT_FDCWD<'"$co"'>, \"/dev/null\", O_RDONLY) = 3</dev/null>" \
+    "1 clone(child_stack=NULL, flags=SIGCHLD) = 2" "2 chdir(\"data\") = 0" "2 clone(child_stack=NULL, flags=SIGCHLD <unfinished ...>" \
+    "2 +++ killed by SIGKILL +++" "9 open(\"two\", O_RDONLY) = 4" "9 +++ exited with 0 +++" "1 +++ exited with 0 +++" >"$log"'
+  PATH=$BATS_TEST_TMPDIR/fake:$PATH one
   [ "$status" -ne 0 ]
-  [[ $output == *"used 1 paths"*"opened: data/two"* ]]
+  [[ $output == *"opened: data/two"* ]] || {
+    echo "$output"
+    return 1
+  }
 }
 
 @test "a container: an unlisted file of a mounted repository folder fails the task" {

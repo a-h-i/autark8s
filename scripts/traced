@@ -13,6 +13,9 @@ command under strace and fails the task when it used a file of the repository th
 - a folder it listed must have `<folder>/**` on the list, or `**` on it or an ancestor (the root: `*`, `**` or
   `**/*`), so that a new file does;
 - a folder it mounted, such as into a container, must be listed whole: a read there has the mount's path.
+A read through an overlay on the repository, as an image build makes of its context, has the overlay's path and is not
+seen: a task that builds an image lists the context itself. A process of a container that changes to a relative folder
+before strace shows where it is can leave the trace unreadable.
 A source that starts with `!` takes paths off the list, and one after it takes them back. Paths git ignores are not
 held, nor the ones a command of `cache.command_inputs` names on a line that starts with `ambient: `. An exclusion
 that takes only some files out of a folder, such as `!data/*.json`, is not held against a listing of that folder. A
@@ -55,7 +58,7 @@ RESUMED = re.compile(r"^<\.\.\. \w+ resumed>(.*)$")
 UNFINISHED = " <unfinished ...>"
 CALL = re.compile(r"^(\w+)\((.*)\)\s+= (.+)$")
 PATH_ARG = re.compile(rf"^(?:(?P<at>AT_FDCWD|-?\d+)(?:{FD_PATH})?, )?{STRING}")
-MOUNT = re.compile(rf"^{STRING}, {STRING}, (?:{STRING}|NULL|0x\w+), ([^,]*)(?:, {STRING})?")
+MOUNT = re.compile(rf"^{STRING}, {STRING}, (?:{STRING}|NULL|0x\w+), ([^,]*)")
 OTHER_NAMESPACE = re.compile(r"^\d+<(?:cgroup|ipc|mnt|net|time|user|uts):")
 
 
@@ -93,8 +96,7 @@ class Trace:
         self.inside, self.entering, self.strangers = set(), set(), set()
         self.inside_cwds, self.inside_folders = set(), set()
         # What waits for the whole log: relative paths and listings of strangers.
-        self.adrift, self.unnamed = [], None
-        self.overlays, self.unmounted = set(), set()
+        self.adrift, self.unnamed = {}, None
         self.ran = False
         start = end = 0
         for raw in log:
@@ -134,8 +136,8 @@ class Trace:
             self.line(*LINE.match(line.rstrip("\n")).groups(), line)
 
     def settle(self):
-        """Places what strangers did in every folder it may have been in, and overlays' paths in what they lie over."""
-        for path, found, line in self.adrift:
+        """Places what strangers did in every folder it may have been in."""
+        for path, found, line in self.adrift.values():
             if None in self.inside_cwds:
                 raise Unreadable(f"the folder of a relative path is unknown: {line}")
             found.update(os.path.join(folder, path) for folder in self.inside_cwds)
@@ -143,11 +145,6 @@ class Trace:
             if not self.inside_folders:
                 raise Unreadable(self.unnamed)
             self.listed |= self.inside_folders
-        for found in (self.opened, self.missed, self.listed, self.mounted):
-            for target, lower in self.overlays:
-                under = {lower + path[len(target) :] for path in found if f"{path}/".startswith(f"{target}/")}
-                # What was opened there and isn't in the folder below was written there.
-                found |= {path for path in under if found is not self.opened or os.path.lexists(path)}
 
     def had_inside(self, pid):
         self.inside_cwds.add(self.folder(pid))
@@ -189,7 +186,7 @@ class Trace:
         elif base:
             found.add(os.path.join(decode(base), path))
         elif at in (None, "AT_FDCWD") and pid in self.strangers:
-            self.adrift.append((path, found, line))
+            self.adrift[path, id(found)] = (path, found, line)
         elif at in (None, "AT_FDCWD") and self.folder(pid) is not None:
             found.add(os.path.join(self.folder(pid), path))
         else:
@@ -207,8 +204,10 @@ class Trace:
             elif not superseded:
                 # The number may come back as a new process's.
                 self.known.discard(pid)
-                self.folders.pop(pid, None)
-                self.cwd.pop(pid, None)
+                # A start it was killed in is read at the end, and needs its folders.
+                if pid not in self.pending:
+                    self.folders.pop(pid, None)
+                    self.cwd.pop(pid, None)
             return
         resumed = RESUMED.match(rest)
         if resumed:
@@ -233,7 +232,7 @@ class Trace:
         elif name.startswith("getdents"):
             listed = re.match(rf"\d+{FD_PATH}", args)
             if listed:
-                self.listed |= {decode(listed[1])} - self.unmounted
+                self.listed.add(decode(listed[1]))
             elif pid in self.strangers:
                 self.unnamed = line
             elif self.folders.get(pid):
@@ -255,8 +254,6 @@ class Trace:
                 self.entering.add(pid)
         elif name == "mount" and result == "0":
             self.mount(pid, args, line)
-        elif name in ("umount", "umount2") and result == "0":
-            self.unmounted.add(os.path.join(self.folder(pid) or "", decode(PATH_ARG.match(args)[3])))
         elif name == "open_tree" and "OPEN_TREE_CLONE" in args and not result.startswith("-1"):
             source = PATH_ARG.match(args)
             if source:
@@ -277,17 +274,8 @@ class Trace:
 
     def mount(self, pid, args, line):
         mounted = MOUNT.match(args)
-        if not mounted:
-            return
-        source, target, kind, flags, options = (mounted[i] for i in (1, 3, 5, 7, 8))
-        if "MS_BIND" in flags and "MS_REMOUNT" not in flags:
-            self.place(pid, None, None, decode(source), self.mounted, line)
-        elif kind == "overlay" and options:
-            lowers = re.search(r"(?:^|,)lowerdir=([^,]*)", decode(options))
-            for lower in lowers[1].split(":") if lowers else ():
-                if os.path.isabs(lower):
-                    self.overlays.add((decode(target), lower))
-                    self.unmounted.discard(decode(target))
+        if mounted and "MS_BIND" in mounted[7] and "MS_REMOUNT" not in mounted[7]:
+            self.place(pid, None, None, decode(mounted[1]), self.mounted, line)
 
     def lookup(self, pid, name, args, result, line):
         match = PATH_ARG.match(args)
