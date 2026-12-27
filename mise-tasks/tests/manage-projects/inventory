@@ -247,6 +247,51 @@ EOF
   [ "$(yq -p json '.ansible_host' <<<"$output")" = 192.0.2.1 ]
 }
 
+# lookup <name>: a template that makes the file ran/<name> when Ansible evaluates it.
+lookup() {
+  printf "{{ lookup('pipe', 'touch %s/ran/%s') }}" "$BATS_TEST_TMPDIR" "$1"
+}
+
+@test "Ansible reads a template in a project value as text and runs nothing" {
+  mkdir "$BATS_TEST_TMPDIR/ran"
+  printf 'admins:\n  "%s": { ssh_key: "%s" }\ndns:\n  infra:\n    zone: "%s"\n  default:\n    host: { primary: "%s", secondary: 192.0.2.9 }\n' \
+    "$(lookup admin_name)" "$(lookup ssh_key)" "$(lookup zone)" "$(lookup resolver)" >"$fx/autark8s.yaml"
+  provider_id=$(lookup provider_id) yq -i '.provider_id = strenv(provider_id)' "$fx/topology/hosts/a.yaml"
+  capture_inventory "$BATS_FILE_TMPDIR/autark8s" "$fx" >hosts.yaml
+  cat >show.yaml <<'PLAY'
+- hosts: a
+  connection: local
+  gather_facts: false
+  vars:
+    referenced: "{{ provider_id }}"
+  tasks:
+    - ansible.builtin.debug:
+        msg: "{{ [admin_ssh_keys, alloy_ingest_url_unencrypted, resolvers_servers, provider_id, referenced] }}"
+PLAY
+  run env ANSIBLE_INVENTORY_ENABLED=yaml ansible-playbook -i hosts.yaml show.yaml
+  [ "$status" -eq 0 ]
+  [ -z "$(ls "$BATS_TEST_TMPDIR/ran")" ] || {
+    echo "evaluated: $(ls "$BATS_TEST_TMPDIR/ran")"
+    false
+  }
+  for kind in admin_name ssh_key zone resolver provider_id; do
+    [[ "$output" == *"ran/$kind"* ]]
+  done
+}
+
+@test "Ansible reads each string of a generated inventory as the string the files hold" {
+  # Each of these is another type to a YAML 1.1 reader that does not see the quotes.
+  yq -i '.hardware.uplink.mac = "52:54:00:12:34:56"' "$fx/topology/hosts/a.yaml"
+  printf 'admins:\n  yes: { ssh_key: key }\ndns:\n  default:\n    host: { primary: "001", secondary: "null" }\n' >"$fx/autark8s.yaml"
+  yq -i '.provider_id = "1:30"' "$fx/topology/hosts/a.yaml"
+  yq -i '.hardware.drives = [{"id": "12345", "model": "m", "type": "nvme", "capacity_gib": 1}]' "$fx/topology/hosts/a.yaml"
+  capture_inventory "$BATS_FILE_TMPDIR/autark8s" "$fx" >hosts.yaml
+  run --separate-stderr env ANSIBLE_INVENTORY_ENABLED=yaml ansible-inventory -i hosts.yaml --host a
+  [ "$status" -eq 0 ]
+  [ "$(jq -c '[.uplink_mac, .provider_id, .hardware_drives, .resolvers_servers, .admin_ssh_keys, .trust_roots_pem]' <<<"$output")" = \
+    '["52:54:00:12:34:56","1:30",["12345"],["001","null"],["key yes"],""]' ]
+}
+
 @test "a host doesn't get a cluster that lists a host whose name contains its own" {
   yq '.name = "ab" | .address = "192.0.2.3" | del(.hardware.uplink)' "$fx/topology/hosts/a.yaml" >"$fx/topology/hosts/ab.yaml"
   yq -i '.hardware.uplink.mac = "02:00:00:00:00:03"' "$fx/topology/hosts/ab.yaml"
