@@ -29,6 +29,15 @@
   "customManagers": [
     {
       "customType": "regex",
+      "description": "The Ansible collections, each at the commit of a release",
+      "managerFilePatterns": ["/^ansible/requirements\\.yml$/"],
+      "matchStrings": [
+        "name: https://github\\.com/(?<depName>[^\\s]+)\\.git\\n\\s+type: git\\n\\s+version: (?<currentDigest>[a-f0-9]{40}) # (?<currentValue>\\S+)"
+      ],
+      "datasourceTemplate": "github-tags"
+    },
+    {
+      "customType": "regex",
       "description": "A cluster's Talos version, and the one a new cluster starts on",
       "managerFilePatterns": [
         "/^(examples/reference/|fixture-projects/[^/]+/)topology/clusters/.+\\.yaml$/",
@@ -258,6 +267,12 @@
     }
   ],
   "packageRules": [
+    {
+      "description": "ansible/requirements.yml pins commits, which a custom manager updates with their versions",
+      "matchManagers": ["ansible-galaxy"],
+      "matchFileNames": ["ansible/requirements.yml"],
+      "enabled": false
+    },
     {
       "description": "protoc-gen-go-grpc's releases in grpc/grpc-go are tagged cmd/protoc-gen-go-grpc/vX.Y.Z; the vX.Y.Z tags there are grpc-go's own",
       "matchDepNames": ["protoc-gen-go-grpc"],

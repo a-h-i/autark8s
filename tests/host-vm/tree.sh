@@ -72,7 +72,7 @@ make_tree() {
   if [[ ! -d $collections/ansible_collections ]]; then
     echo "host-vm: installing the Ansible collections of $ref" >&2
     rm -rf "$collections.new.$$"
-    mise -C "$HOST_VM_TOOLS" exec -- ansible-galaxy collection install -r "$tree/ansible/requirements.yml" \
+    mise -C "$HOST_VM_TOOLS" exec -- ansible-galaxy collection install --no-deps -r "$tree/ansible/requirements.yml" \
       -p "$collections.new.$$" >"$HOST_VM_STATE/collections-$name.log" 2>&1 \
       || vm_die "can't install the collections of $ref ($HOST_VM_STATE/collections-$name.log)"
     mkdir -p "$cache/collections"
