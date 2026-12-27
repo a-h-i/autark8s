@@ -28,14 +28,14 @@ my-infra/
 
 ## Reference pages
 
-| Page                                                  | What it covers                                                                                                     |
-| ----------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------ |
-| [Project settings (`autark8s.yaml`)](settings.md)     | Top-level settings: default DNS resolvers, observability ingest, private CA roots, Git repo, default state backend |
-| [Topology (`topology/`)](topology.md)                 | Declaring hosts, hardware, storage layouts, clusters, node pools, VMs, and vSwitches                               |
-| [DNS (`dns/`)](dns.md)                                | Configuring ADI DNS providers, zones, writer grants, and per-cluster records and certificates                      |
-| [Hosts (`ansible/`)](hosts.md)                        | Managing bare-metal hosts: install, unlock, pull, configure, and reboot                                            |
-| [OpenTofu (`tofu/clusters/`)](opentofu.md)            | Cluster OpenTofu roots, encrypted remote state, and credentials                                                    |
-| [Your own OpenTofu roots](your-own-opentofu-roots.md) | Running custom roots alongside clusters with `autark8s tofu`                                                       |
-| [Talos (`talos/`)](talos.md)                          | OIDC API sign-in, per-cluster Talos config patches, and applying changes to running clusters                       |
-| [Kubernetes (`kubernetes/`)](kubernetes.md)           | Flux layers, switching on platform components, overriding defaults, and upgrading releases                         |
-| [Dashboards (`dashboards/`)](dashboards.md)           | Dashboard ownership, release updates, and Grafana Git Sync                                                         |
+| Page                                                  | What it covers                                                                                                                          |
+| ----------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------- |
+| [Project settings (`autark8s.yaml`)](settings.md)     | Top-level settings: default DNS resolvers, certificate issuers, observability ingest, private CA roots, Git repo, default state backend |
+| [Topology (`topology/`)](topology.md)                 | Declaring hosts, hardware, storage layouts, clusters, node pools, VMs, and vSwitches                                                    |
+| [DNS (`dns/`)](dns.md)                                | Configuring ADI DNS providers, zones, writer grants, and per-cluster records and certificates                                           |
+| [Hosts (`ansible/`)](hosts.md)                        | Managing bare-metal hosts: install, unlock, pull, configure, update, reboot, and wipe                                                   |
+| [OpenTofu (`tofu/clusters/`)](opentofu.md)            | Cluster OpenTofu roots, encrypted remote state, and credentials                                                                         |
+| [Your own OpenTofu roots](your-own-opentofu-roots.md) | Running custom roots alongside clusters with `autark8s tofu`                                                                            |
+| [Talos (`talos/`)](talos.md)                          | OIDC API sign-in, per-cluster Talos config patches, and applying changes to running clusters                                            |
+| [Kubernetes (`kubernetes/`)](kubernetes.md)           | Flux layers, switching on platform components, overriding defaults, and upgrading releases                                              |
+| [Dashboards (`dashboards/`)](dashboards.md)           | Dashboard ownership, release updates, and Grafana Git Sync                                                                              |

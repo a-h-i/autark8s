@@ -181,10 +181,10 @@ Sync then writes, for each provider the cluster has a writer file for:
 
 - **An external-dns,** limited to the zones the cluster writes at that provider, or to `<cluster>.<dns.infra.zone>` in an infra zone shared with other clusters. It writes the Gateway's names.
 - **One `ClusterIssuer/<name>` per issuer in `certificates.issuers`,** rendered in `configs/generated/clusterissuers.yaml` with account Secret `<name>-account`, `email` omitted when unset, and RFC 2136 DNS-01 solvers through the ADI bridge for the same zones.
-- **The files for both:** `external-dns-<provider>` and `bridge.yaml` in `controllers/generated/` whenever the cluster has DNS writer files; when `certificates.issuers` is also declared, the standalone RFC 2136 `adi-bridge` Deployment and patch in `controllers/generated/`, `clusterissuers.yaml` and the ADI network policy in `configs/generated/`, and the TSIG keys in `adi-bridge-tsig.sops.yaml` of `controllers/` and `configs/`. Sync makes the keys encrypted, and needs your age key to add one for a new provider later. Don't edit the generated files.
+- **The files for both:** `external-dns-<provider>` and `bridge.yaml` in `controllers/generated/` whenever the cluster has DNS writer files; when `certificates.issuers` is also declared, a reference to the platform's `adi-bridge` Deployment and `adi-bridge-patch.yaml` in `controllers/generated/`, `clusterissuers.yaml` and the ADI network policy in `configs/generated/`, and the TSIG keys in `adi-bridge-tsig.sops.yaml` of `controllers/` and `configs/`. Sync makes the keys encrypted, and needs your age key to add one for a new provider later. Don't edit the generated files.
 - **A provider the cluster stops writing to** loses its external-dns. The records it wrote stay, marked `<cluster>-<provider>`, and so does its key in both TSIG files. Delete the records at the provider, and the key with `sops edit`, if you no longer want them.
 
-Once a cluster has a writer file, sync refuses the platform's `infra:external-dns:<provider>` or `infra:cert-manager:<provider>` entries beside the DNS it makes: keep those entries until the merge that adds the writer file and commits what sync renders, and move the cluster's records as [Moving a cluster off `dns.tf`](../runbooks/move-a-cluster-off-dns-tf.md) says.
+Once a cluster has a writer file, sync refuses the platform's `infra:external-dns:<provider>` entries beside the DNS it makes, and when `certificates.issuers` is also declared, it refuses `infra:cert-manager:<provider>` and `adi-bridge` entries as well. Keep those entries until the merge that adds the writer file and commits what sync renders, and move the cluster's records as [Moving a cluster off `dns.tf`](../runbooks/move-a-cluster-off-dns-tf.md) says.
 
 ## Zones at more than one provider
 
@@ -213,8 +213,8 @@ A driver can lack the power to make zones or to grant a writer rights. The dry r
 You don't set these. `autark8s cluster sync` writes `DNS_DOMAIN` (from `dns.infra.zone`) and, when set, `ACME_EMAIL` (from `certificates.issuers.letsencrypt-dns01.acme.email`) into each cluster's `kubernetes/<cluster>/cluster-vars.yaml`, and Flux fills them into the manifests and into your own layer too.
 
 - **`DNS_DOMAIN`** builds the names Grafana and Radar answer on, `grafana.<cluster>.<DNS_DOMAIN>` and `radar.<cluster>.<DNS_DOMAIN>`. Sync makes their records and certificates only with `dns.infra.provider`.
-- **`ACME_EMAIL`** is the address Let's Encrypt writes to about `letsencrypt-dns01`'s account (used by legacy `v0.1` clusters listing `configs/letsencrypt-dns01`).
+- **`ACME_EMAIL`** is the address Let's Encrypt writes to about `letsencrypt-dns01`'s account.
 
 The address of an ingest that is a cluster of the project, `https://<cluster>.<dns.infra.zone>`, comes from `dns.infra.zone` too, unless `observability.ingest` gives it a `url` ([Project settings](settings.md#observabilityingest)).
 
-A new project has no `kubernetes/settings/dns-vars.yaml`; `check` and `sync` refuse one that sets `DNS_DOMAIN` or `ACME_EMAIL`, and say which lines to remove. A project from v0.1 keeps the file for `AWS_REGION` while a cluster lists v0.1's Route 53 entries.
+A new project has no `kubernetes/settings/dns-vars.yaml`; `check` and `sync` refuse one that sets `DNS_DOMAIN` or `ACME_EMAIL`, and say which lines to remove.
