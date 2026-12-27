@@ -124,6 +124,8 @@ kubectl get deployments,statefulsets,daemonsets -A
 kubectl get pods -A
 ```
 
+**A Kustomization that stays `False`** may need a Secret that someone made by hand and that went with etcd. `kubectl -n flux-system get events` can name it. Make it again from your own copy, and never take out the setting that asks for it.
+
 ## 6. Check the state
 
 ```sh
