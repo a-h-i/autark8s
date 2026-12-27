@@ -36,7 +36,7 @@ A project holds three kinds of thing. Put in logical terms, the files you write 
   | Forgejo's version                                    | your `apps/forgejo/image-patch.yaml`         | you, or your Flux image automation |
   | The database's PostgreSQL version, size and settings | your `apps/forgejo/db-postgres/cluster.yaml` | you                                |
 
-  Two core parts of the platform are in your files too: the Ansible collections and LGTM's `yq` image. `update` raises those when they are older than a new project's, and never lowers them.
+  Two core parts of the platform are in your files too: the Ansible collections and LGTM's `yq` image. `update` raises those when they are older than a new project's, and never lowers them. The collections come from their GitHub repositories, each at the commit of a release, so that an install needs no Ansible Galaxy.
 
 - **One rule for a destructive step.** The dry run names it, and `--apply` runs it, nothing more: no typed name, no second force flag.
 - **Plain files throughout.** What you state and what follows are files for standard tools, and nothing in them needs a service of ours ([Principles](../README.md#principles)).

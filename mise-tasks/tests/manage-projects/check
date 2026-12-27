@@ -3020,6 +3020,26 @@ tool_pins_tree() {
   done
 }
 
+@test "tool-pins names a collection the repository or a fixture takes at another commit, or not at all" {
+  local list=ansible/requirements.yml file
+  starter=cli/internal/project/starter/$list.tmpl
+  for file in "$starter" "$list" fixture-projects/{forgejo,small}/"$list"; do
+    mkdir -p "$fx/${file%/*}"
+    printf 'collections:\n  - name: %s\n    type: git\n    version: %s # 1.0.0\n' a.git 1a b.git 1b >"$fx/$file"
+  done
+  run autark8s_check --root "$fx" --only tool-pins
+  [ "$status" -eq 0 ] || {
+    echo "$output"; return 1
+  }
+  sed_file 's/1a/2a/' "$fx/$list"
+  sed_file '/b.git/,$d' "$fx/fixture-projects/small/$list"
+  run autark8s_check --root "$fx" --only tool-pins
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"$list: its collections are not pinned as $starter pins them"*"the starter: a.git 1a 1.0.0"*"this file: a.git 2a 1.0.0"* ]]
+  [[ "$output" == *"fixture-projects/small/$list: its collections are not"*"the starter: b.git 1b 1.0.0"* ]]
+  [[ "$output" != *"fixture-projects/forgejo"* ]]
+}
+
 @test "mise-env refuses a top-level env in mise.toml, in any spelling, and allows a task's" {
   export MISE_TRUSTED_CONFIG_PATHS=$fx MISE_OFFLINE=true
   printf '[tasks.a]\nrun = "true"\nenv = { A = "1" }\n[tasks.b.env]\nB = "2"\n' >"$fx/mise.toml"
