@@ -115,12 +115,7 @@ func removeHost(cmd *cobra.Command, env tool.Env, host string, choices []hostrem
 	if err := run(ctx, cmd, plan, env.Root()); err != nil {
 		return err
 	}
-	fmt.Fprintf(out, "%s is out of the project: commit these files\n", host)
-	for _, c := range plan.Clusters {
-		if !c.NoControlPlane {
-			fmt.Fprintf(out, "then run `autark8s cluster sync %s`\n", c.Cluster)
-		}
-	}
+	fmt.Fprintf(out, "%s is out of the project: commit these files, then run `autark8s cluster sync <cluster>` for each cluster whose file or state changed, in an interrupted run too\n", host)
 	return nil
 }
 
@@ -211,7 +206,7 @@ func show(out io.Writer, plan hostremoval.Plan, seen hostremoval.Seen, hasVMs bo
 		fmt.Fprintf(out, "would delete %s\n", file)
 	}
 	if hasVMs {
-		fmt.Fprintf(out, "%s does not answer at %s. Go on only if the server is off for good: if it starts again, its old VMs run beside the new ones with the same names and addresses, "+
+		fmt.Fprintf(out, "no SSH sign-in to %s at %s. Go on only if the server is off for good: if it starts again, its old VMs run beside the new ones with the same names and addresses, "+
 			"an old control plane can split its cluster, and `cluster sync` does not see it. Never start it or unlock its disks again\n", seen.Host, seen.Address)
 	}
 }

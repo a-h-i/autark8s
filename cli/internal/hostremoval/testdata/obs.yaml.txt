@@ -1,0 +1,12 @@
+name: obs
+id: 1
+hosts: [atlas, castor]
+node_pools:
+  controlplane:
+    role: controlplane
+    nodes:
+      obs-cp-1: { host: castor, vcpu: 2, cpu_pool: shared, memory_mib: 4096, storage_pool: vms, system_disk_gib: 20, ip_last_octet: 10 }
+  workers:
+    role: worker
+    nodes:
+      worker-1: { host: atlas, vcpu: 2, cpu_pool: shared, memory_mib: 4096, storage_pool: vms, system_disk_gib: 20, ip_last_octet: 21 }

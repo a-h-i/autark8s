@@ -116,9 +116,6 @@ func (s Seen) VMs() []VM {
 
 // Undecided lists the VMs the clusters' files have on the host that no choice names, and refuses a host that can't be removed or a choice that can't be made.
 func (s Seen) Undecided(choices []Choice) ([]VM, error) {
-	if !slices.Contains(s.Hosts, s.Host) {
-		return nil, fmt.Errorf("the project has no host %s", s.Host)
-	}
 	if vms := s.VMs(); s.Answers && len(vms) > 0 {
 		return nil, fmt.Errorf("%s answers at %s and has VMs: %s\nmove them off it first, in topology/clusters/ with %s still in `hosts`, and with `autark8s cluster sync`; `host remove` only forgets the VMs of a host that is off for good",
 			s.Host, s.Address, join(vms), s.Host)

@@ -154,21 +154,7 @@ func TestAnEditKeepsTheCommentsAndTakesAnEmptyPoolOut(t *testing.T) {
 	t.Parallel()
 	p := newRemovalProject(t)
 	p.mustRemove(t, strings.NewReader(""), append([]string{"--apply"}, everyChoice...)...)
-	want := `# The CI cluster.
-name: ci
-id: 2
-# Every host the cluster may run VMs on.
-hosts: [borealis]
-node_pools:
-  controlplane:
-    role: controlplane
-    nodes:
-      cp-1: {host: borealis, vcpu: 2, cpu_pool: exclusive, memory_mib: 4096, storage_pool: vms, system_disk_gib: 20, ip_last_octet: 10}
-  runners:
-    role: worker
-    nodes:
-      worker-2: {host: borealis, vcpu: 4, cpu_pool: shared, memory_mib: 8192, storage_pool: vms, system_disk_gib: 20, ip_last_octet: 22}
-`
+	want := testdata("ci-edited.yaml.txt")
 	if got := p.files(t)["topology/clusters/ci.yaml"]; got != want {
 		t.Errorf("got\n%s\nwant\n%s", got, want)
 	}

@@ -1,0 +1,27 @@
+# The CI cluster.
+name: ci
+id: 2
+# Every host the cluster may run VMs on.
+hosts: [atlas, borealis]
+node_pools:
+  controlplane:
+    role: controlplane
+    nodes:
+      cp-1: { host: atlas, vcpu: 2, cpu_pool: exclusive, memory_mib: 4096, storage_pool: vms, system_disk_gib: 20, ip_last_octet: 10 }
+  services:
+    role: worker
+    nodes:
+      # The registry's cache is on this one.
+      worker-1:
+        host: atlas
+        vcpu: 4
+        cpu_pool: shared
+        memory_mib: 8192
+        storage_pool: vms
+        system_disk_gib: 20
+        data_disks: { ssd: { gib: 100, storage_pool: data } }
+        ip_last_octet: 21
+  runners:
+    role: worker
+    nodes:
+      worker-2: { host: borealis, vcpu: 4, cpu_pool: shared, memory_mib: 8192, storage_pool: vms, system_disk_gib: 20, ip_last_octet: 22 }

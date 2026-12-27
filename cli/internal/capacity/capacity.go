@@ -42,14 +42,8 @@ type Room struct {
 	MemoryMiB float64
 	// ExclusiveCPUs are the exclusive threads left.
 	ExclusiveCPUs float64
-	// Pools are the storage pools the host offers.
-	Pools map[string]Pool
-}
-
-// Pool is what a storage pool has left; Known is false when the host file doesn't give its capacity.
-type Pool struct {
-	GiB   float64
-	Known bool
+	// PoolGiB is what each storage pool the host offers has left, and 0 for one whose capacity the host file doesn't give.
+	PoolGiB map[string]float64
 }
 
 // Rooms reads the room of every host in the topology folder dir, by the host's name.
@@ -75,8 +69,8 @@ func addRow(rooms map[string]Room, row []string) error {
 		return fmt.Errorf("not a row of host_capacity")
 	}
 	room := rooms[row[1]]
-	if room.Pools == nil {
-		room.Pools = map[string]Pool{}
+	if room.PoolGiB == nil {
+		room.PoolGiB = map[string]float64{}
 	}
 	var err error
 	switch row[0] {
@@ -89,11 +83,11 @@ func addRow(rooms map[string]Room, row []string) error {
 		}
 		room.ExclusiveCPUs = has - taken
 	case "pool":
-		pool := Pool{Known: row[5] != "-"}
-		if pool.Known {
-			pool.GiB, err = strconv.ParseFloat(row[5], 64)
+		gib := 0.0
+		if row[5] != "-" {
+			gib, err = strconv.ParseFloat(row[5], 64)
 		}
-		room.Pools[row[2]] = pool
+		room.PoolGiB[row[2]] = gib
 	}
 	rooms[row[1]] = room
 	return err

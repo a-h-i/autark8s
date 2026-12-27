@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	"github.com/a-h-i/autark8s/cli/internal/capacity"
@@ -18,6 +19,9 @@ import (
 
 // CheckRoom refuses a plan that moves a VM to a host without room for it, reading the capacity of a copy of the topology with the plan made.
 func (p Plan) CheckRoom(ctx context.Context, env tool.Env) error {
+	if !slices.ContainsFunc(p.Clusters, func(c Change) bool { return len(c.Moves) > 0 }) {
+		return nil
+	}
 	copied, err := os.MkdirTemp("", "autark8s-host-remove.")
 	if err != nil {
 		return err
@@ -79,7 +83,7 @@ func (p Plan) copyTopology(root, dir string) error {
 func (p Plan) refuseFull(rooms map[string]capacity.Room) error {
 	var full []string
 	add := func(format string, args ...any) {
-		if line := fmt.Sprintf(format, args...); !strings.Contains(strings.Join(full, "\n")+"\n", line+"\n") {
+		if line := fmt.Sprintf(format, args...); !slices.Contains(full, line) {
 			full = append(full, line)
 		}
 	}
@@ -96,12 +100,12 @@ func (p Plan) refuseFull(rooms map[string]capacity.Room) error {
 				add("%s: exclusive CPUs would be over by %g", m.To, -room.ExclusiveCPUs)
 			}
 			for _, name := range m.Pools {
-				pool, offered := room.Pools[name]
+				gib, offered := room.PoolGiB[name]
 				switch {
 				case !offered:
 					add("%s: it has no storage pool %s, which %s uses", m.To, name, m.VM)
-				case pool.Known && pool.GiB < 0:
-					add("%s: the storage pool %s would be over by %g GiB", m.To, name, -pool.GiB)
+				case gib < 0:
+					add("%s: the storage pool %s would be over by %g GiB", m.To, name, -gib)
 				}
 			}
 		}

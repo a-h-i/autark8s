@@ -23,9 +23,6 @@ func edit(c Cluster, host string, change Change) ([]byte, error) {
 	if err != nil {
 		return nil, fmt.Errorf("%s: %w", path, err)
 	}
-	if len(docs) != 1 || len(docs[0].Content) != 1 {
-		return nil, fmt.Errorf("%s: expected one YAML document", path)
-	}
 	top := docs[0].Content[0]
 	want := wanted(c.Topology, host, change)
 	pools := yamledit.Deref(yamledit.Get(top, "node_pools"))

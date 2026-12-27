@@ -71,90 +71,25 @@ var builtOnce struct {
 	dir string
 }
 
-const (
-	ciFile = `# The CI cluster.
-name: ci
-id: 2
-# Every host the cluster may run VMs on.
-hosts: [atlas, borealis]
-node_pools:
-  controlplane:
-    role: controlplane
-    nodes:
-      cp-1: { host: atlas, vcpu: 2, cpu_pool: exclusive, memory_mib: 4096, storage_pool: vms, system_disk_gib: 20, ip_last_octet: 10 }
-  services:
-    role: worker
-    nodes:
-      # The registry's cache is on this one.
-      worker-1:
-        host: atlas
-        vcpu: 4
-        cpu_pool: shared
-        memory_mib: 8192
-        storage_pool: vms
-        system_disk_gib: 20
-        data_disks: { ssd: { gib: 100, storage_pool: data } }
-        ip_last_octet: 21
-  runners:
-    role: worker
-    nodes:
-      worker-2: { host: borealis, vcpu: 4, cpu_pool: shared, memory_mib: 8192, storage_pool: vms, system_disk_gib: 20, ip_last_octet: 22 }
-`
-	obsFile = `name: obs
-id: 1
-hosts: [atlas, castor]
-node_pools:
-  controlplane:
-    role: controlplane
-    nodes:
-      obs-cp-1: { host: castor, vcpu: 2, cpu_pool: shared, memory_mib: 4096, storage_pool: vms, system_disk_gib: 20, ip_last_octet: 10 }
-  workers:
-    role: worker
-    nodes:
-      worker-1: { host: atlas, vcpu: 2, cpu_pool: shared, memory_mib: 4096, storage_pool: vms, system_disk_gib: 20, ip_last_octet: 21 }
-`
-	removalRoot = `terraform {
-  backend "local" {}
-}
-variable "build_dir" { type = string }
-locals {
-  file = yamldecode(file("${path.module}/../../../topology/clusters/${basename(abspath(path.module))}.yaml"))
-  vms  = merge([for p in values(try(local.file.node_pools, {})) : p.nodes]...)
-}
-module "host" {
-  source   = "./host"
-  for_each = toset([for vm in values(local.vms) : vm.host])
-  vms      = { for name, vm in local.vms : name => vm if vm.host == each.key }
-}
-`
-	removalHost = `variable "vms" { type = any }
-resource "terraform_data" "out" {}
-module "vm" {
-  source   = "./vm"
-  for_each = var.vms
-  disks    = keys(try(each.value.data_disks, {}))
-}
-`
-	removalVM = `variable "disks" { type = list(string) }
-resource "terraform_data" "system" {}
-resource "terraform_data" "data" { for_each = toset(var.disks) }
-`
+var (
+	ciFile      = testdata("ci.yaml.txt")
+	obsFile     = testdata("obs.yaml.txt")
+	removalRoot = testdata("root.tf")
+	removalHost = testdata("host.tf")
+	removalVM   = testdata("vm.tf")
 )
 
+// testdata is the text of a file in testdata/.
+func testdata(name string) string {
+	raw, err := os.ReadFile(filepath.Join("testdata", name))
+	if err != nil {
+		panic(err)
+	}
+	return string(raw)
+}
+
 func removalHostFile(name, address string, memory int, pools string) string {
-	return fmt.Sprintf(`name: %s
-region: fsn1.hetzner
-address: %s
-libvirt_uri: qemu+ssh://root@%s/system
-reserve_mib: 2048
-hardware:
-  memory_mib: %d
-  drives: [{ id: a, type: nvme, capacity_gib: 500 }, { id: b, type: ssd, capacity_gib: 300 }]
-cpus: { exclusive: [0, 1], shared: [2, 3, 4, 5] }
-storage:
-  system: { on: a, boot_gib: 1, root_gib: 50 }
-  volume_groups: { %s }
-`, name, address, address, memory, pools)
+	return fmt.Sprintf(testdata("host.yaml.txt"), name, address, address, memory, pools)
 }
 
 func newRemovalProject(t *testing.T) *removalProject {
@@ -331,6 +266,9 @@ func (p *removalProject) changesNothing(t *testing.T, in io.Reader, args ...stri
 	return out.String(), err
 }
 
+// nextSteps is how every finished removal ends.
+const nextSteps = "atlas is out of the project: commit these files, then run `autark8s cluster sync <cluster>` for each cluster whose file or state changed, in an interrupted run too\n"
+
 // everyChoice decides the three VMs of atlas.
 var everyChoice = []string{"--move", "ci/cp-1=borealis", "--destroy", "ci/worker-1", "--move", "obs/worker-1=borealis"}
 
@@ -371,9 +309,6 @@ func TestHostRemoveForgetsAHostThatAClustersFileNoLongerNames(t *testing.T) {
 			out := p.mustRemove(t, strings.NewReader(""), append([]string{"--apply"}, ciChoices...)...)
 			if want := "obs:\n  would remove atlas from the OpenTofu state: 2 objects\nwould delete "; !strings.Contains(out, want) {
 				t.Errorf("the output lacks %q:\n%s", want, out)
-			}
-			if !strings.HasSuffix(out, "then run `autark8s cluster sync ci`\nthen run `autark8s cluster sync obs`\n") {
-				t.Errorf("it does not end with both syncs:\n%s", out)
 			}
 			p.wantRemoved(t)
 			if now := p.files(t)["topology/clusters/obs.yaml"]; now != obs {
@@ -451,27 +386,10 @@ func TestHostRemoveWithoutATerminalListsTheVMsWithoutADecision(t *testing.T) {
 	}
 }
 
-const shownRemoval = `ci:
-  ci/cp-1 moves to borealis, with new, empty disks
-  ci/worker-1 is dropped
-  lost: cp-1's system disk on atlas
-  lost: worker-1's system disk on atlas
-  lost: worker-1's data disk ` + "`ssd`" + ` on atlas
-  would remove atlas from the OpenTofu state: 4 objects
-  would change topology/clusters/ci.yaml
-obs:
-  obs/worker-1 moves to borealis, with new, empty disks
-  lost: worker-1's system disk on atlas
-  would remove atlas from the OpenTofu state: 2 objects
-  would change topology/clusters/obs.yaml
-would delete ansible/inventory/host_vars/atlas.sops.yaml
-would delete topology/hosts/atlas.yaml
-atlas does not answer at 203.0.113.11. Go on only if the server is off for good: if it starts again, its old VMs run beside the new ones with the same names and addresses, an old control plane can split its cluster, and ` + "`cluster sync`" + ` does not see it. Never start it or unlock its disks again
-`
-
 func TestHostRemoveShowsEverythingAndChangesNothingWithoutAYes(t *testing.T) {
 	t.Parallel()
 	p := newRemovalProject(t)
+	shown := testdata("shown.txt")
 	for name, c := range map[string]struct {
 		in   io.Reader
 		tail string
@@ -480,8 +398,8 @@ func TestHostRemoveShowsEverythingAndChangesNothingWithoutAYes(t *testing.T) {
 		"no terminal": {strings.NewReader(""), "dry run: nothing changed; pass --apply to make the change\n"},
 	} {
 		out, err := p.changesNothing(t, c.in, everyChoice...)
-		if err != nil || out != shownRemoval+c.tail {
-			t.Errorf("%s: %v\n%s\nwant\n%s", name, err, out, shownRemoval+c.tail)
+		if err != nil || out != shown+c.tail {
+			t.Errorf("%s: %v\n%s\nwant\n%s", name, err, out, shown+c.tail)
 		}
 	}
 }
@@ -489,6 +407,7 @@ func TestHostRemoveShowsEverythingAndChangesNothingWithoutAYes(t *testing.T) {
 func TestHostRemoveRefusesAndChangesNothing(t *testing.T) {
 	t.Parallel()
 	rest := []string{"--destroy", "ci/worker-1", "--destroy", "obs/worker-1"}
+	neverBuilt := "\nif obs was never built, move topology/clusters/obs.yaml out of that folder, run the command again, and put it back without atlas in it"
 	noRoom := func(line string) string {
 		return "there is no room for these moves:\n  " + line + "\nmove a VM elsewhere, or drop it; `autark8s host capacity` shows what each host has"
 	}
@@ -518,11 +437,11 @@ func TestHostRemoveRefusesAndChangesNothing(t *testing.T) {
 		"no such pool": {nil, []string{"--destroy", "ci/cp-1", "--move", "ci/worker-1=castor", "--destroy", "obs/worker-1"},
 			noRoom("castor: it has no storage pool data, which ci/worker-1 uses")},
 		"a state that can't be read": {func(t *testing.T, p *removalProject) { p.write(t, "tofu/clusters/obs/terraform.tfstate", "garbage") },
-			everyChoice, "obs: "},
+			everyChoice, neverBuilt},
 		"the state of a cluster that doesn't name the host can't be read": {func(t *testing.T, p *removalProject) {
 			dropObsByHand(t, p)
 			p.write(t, "tofu/clusters/obs/terraform.tfstate", "garbage")
-		}, ciChoices, "obs: "},
+		}, ciChoices, neverBuilt},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
@@ -531,7 +450,7 @@ func TestHostRemoveRefusesAndChangesNothing(t *testing.T) {
 				c.change(t, p)
 			}
 			_, err := p.changesNothing(t, strings.NewReader(""), append([]string{"--apply"}, c.args...)...)
-			if err == nil || (err.Error() != c.want && !(strings.HasSuffix(c.want, ": ") && strings.HasPrefix(err.Error(), c.want))) {
+			if err == nil || (err.Error() != c.want && !(c.want == neverBuilt && strings.HasPrefix(err.Error(), "obs: ") && strings.HasSuffix(err.Error(), c.want))) {
 				t.Errorf("got  %v\nwant %s", err, c.want)
 			}
 		})
@@ -609,9 +528,6 @@ func TestHostRemoveDropsAClustersLastControlPlaneAndSaysSo(t *testing.T) {
 	if want := "  ci has no control plane left: it can't be synced until topology/clusters/ci.yaml has one again\n"; strings.Count(out, "has no control plane left") != 1 || !strings.Contains(out, want) {
 		t.Errorf("the output does not say it once, of ci:\n%s", out)
 	}
-	if !strings.HasSuffix(out, "commit these files\nthen run `autark8s cluster sync obs`\n") {
-		t.Errorf("the next steps are not obs's sync alone:\n%s", out)
-	}
 	p.wantNodes(t, "ci", []string{"borealis"}, map[string]string{"worker-1": "borealis", "worker-2": "borealis"})
 }
 
@@ -675,6 +591,9 @@ func finishesAfterEachCut(t *testing.T, prepare func(*testing.T, *removalProject
 			again := p.mustRemove(t, strings.NewReader(""), args...)
 			if !strings.Contains(again, strings.Join(steps[cut:], "\n")+"\n") || strings.Contains(again, steps[cut-1]+"\n") {
 				t.Errorf("the second run said\n%s", again)
+			}
+			if !strings.HasSuffix(again, nextSteps) {
+				t.Errorf("the second run does not end with the syncs:\n%s", again)
 			}
 			if held := "holds nothing on atlas: an earlier run took it out"; strings.Contains(again, held) != slices.Contains(unheld, cut) {
 				t.Errorf("a state without the host's VMs is passed over, or named without need:\n%s", again)

@@ -30,7 +30,7 @@ func Look(ctx context.Context, env tool.Env, host string) (Seen, error) {
 	}
 	seen := Seen{Host: host, Hosts: hosts}
 	if !slices.Contains(hosts, host) {
-		return Seen{}, fmt.Errorf("the project has no host %s", host)
+		return Seen{}, fmt.Errorf("the project has no host %s; if you deleted its file, restore %s from Git and run the command again", host, topology.HostFile("", host))
 	}
 	names, err := topology.Clusters(env.Root())
 	if err != nil {
@@ -39,7 +39,8 @@ func Look(ctx context.Context, env tool.Env, host string) (Seen, error) {
 	for _, name := range names {
 		c, err := lookAt(ctx, env, name, host)
 		if err != nil {
-			return Seen{}, fmt.Errorf("%s: %w", name, err)
+			return Seen{}, fmt.Errorf("%s: %w\nif %s was never built, move %s out of that folder, run the command again, and put it back without %s in it",
+				name, err, name, topology.ClusterFile("", name), host)
 		}
 		seen.Clusters = append(seen.Clusters, c)
 	}
