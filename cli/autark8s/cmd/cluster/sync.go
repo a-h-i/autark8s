@@ -105,18 +105,24 @@ func checkFiles(cluster string, files entail.Plan) error {
 }
 
 func writeFiles(cmd *cobra.Command, env tool.Env, cluster string, files entail.Plan) error {
-	nameUnwritten(cmd, cluster, files)
-	nameAlloy(cmd, cluster, files)
+	nameEffects(cmd, cluster, files)
 	if len(files.Changes) == 0 {
 		fmt.Fprintf(cmd.OutOrStdout(), "%s's files match its topology\n", cluster)
 		return nil
 	}
+	return write(cmd, env, files)
+}
+
+// nameEffects says what the files leave out of the cluster, and what they add to it or take away, for a run that asks the cluster
+// nothing.
+func nameEffects(cmd *cobra.Command, cluster string, files entail.Plan) {
+	nameUnwritten(cmd, cluster, files)
+	nameAlloy(cmd, cluster, files)
 	if files.RemovesTopoLVM {
 		nameRemoval(cmd, cluster)
 		fmt.Fprintln(cmd.OutOrStdout(), "  "+volumesWarning)
 	}
 	nameTrustRoots(cmd, cluster, files.TrustRoots)
-	return write(cmd, env, files)
 }
 
 // nameUnwritten names each DNS provider that no external-dns or DNS-01 solver serves, for want of its writer file.
@@ -126,8 +132,15 @@ func nameUnwritten(cmd *cobra.Command, cluster string, files entail.Plan) {
 	}
 }
 
-// nameAlloy says what keeps the cluster from the Alloy the project's ingest would give it.
+// nameAlloy says what keeps the cluster from the Alloy the project's ingest would give it, and what goes with one it loses.
 func nameAlloy(cmd *cobra.Command, cluster string, files entail.Plan) {
+	if files.Alloy.Removed {
+		rules := "its alert rules are"
+		if files.Alloy.RemovedHostRules {
+			rules = "its alert rules and the hosts' are"
+		}
+		fmt.Fprintf(cmd.OutOrStdout(), "this removes Alloy from %s: it sends nothing, and %s no longer synced\n", cluster, rules)
+	}
 	for _, line := range report.Alloy(cluster, files.Alloy) {
 		fmt.Fprintln(cmd.OutOrStdout(), "alloy: "+line)
 	}

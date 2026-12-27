@@ -52,6 +52,10 @@ type Alloy struct {
 	NoSignals bool
 	// NoCluster is the ingest's cluster while the project does not have it.
 	NoCluster string
+	// Removed says the plan takes the cluster's derived Alloy away.
+	Removed bool
+	// RemovedHostRules says that Alloy also synced the hosts' alert rules, as the ingest's own does.
+	RemovedHostRules bool
 }
 
 // alloyParts are what the generated kustomization lists of Alloy; without a writer it lists none.
@@ -69,6 +73,35 @@ func (a alloyParts) components() []string {
 		out = append(out, platformAlloy+"/signals/"+s)
 	}
 	return append(out, platformAlloy+"/"+a.writer)
+}
+
+// writerOf is the writer the ingest gives a cluster that sends the signals, or the credential file it lacks for one. Both are
+// empty for a cluster that sends nothing.
+func writerOf(root, controllers, cluster string, signals []string, ingest project.Ingest) (writer, lacks string) {
+	credential := path.Join(controllers, CredentialFile)
+	switch {
+	case !ingest.Stated() || len(signals) == 0:
+		return "", ""
+	case ingest.Cluster == cluster:
+		return "write/local", ""
+	case exists(filepath.Join(root, credential)):
+		return "write/remote", ""
+	}
+	return "", credential
+}
+
+// AlloyOf is what keeps the cluster from the Alloy its topology and the ingest would give it; it plans no change.
+func AlloyOf(root string, c topology.Cluster, ingest project.Ingest) (Alloy, error) {
+	signals, err := c.Signals()
+	if err != nil {
+		return Alloy{}, err
+	}
+	byHand, err := project.ListsAlloy(root, c.Name)
+	if err != nil || byHand {
+		return Alloy{ByHand: byHand}, err
+	}
+	_, lacks := writerOf(root, path.Dir(project.OwnControllers(c.Name)), c.Name, signals, ingest)
+	return Alloy{Lacks: lacks, NoSignals: ingest.Stated() && !c.StatesSignals()}, nil
 }
 
 // planAlloy derives the cluster's Alloy from the ingest and its signals, and lists its credential in the cluster's own
@@ -96,19 +129,17 @@ func (p *Plan) planAlloy(controllers string, c topology.Cluster, ingest project.
 		return alloyParts{}, p.refuseLeftParts(controllers, c.Name)
 	}
 	p.Alloy.NoSignals = ingest.Stated() && !c.StatesSignals()
-	credential := path.Join(controllers, CredentialFile)
 	parts := alloyParts{signals: signals}
-	switch {
-	case !ingest.Stated() || len(signals) == 0:
-	case ingest.Cluster == c.Name:
-		parts.writer = "write/local"
-	case exists(filepath.Join(p.root, credential)):
-		parts.writer = "write/remote"
-	default:
-		p.Alloy.Lacks = credential
-	}
+	parts.writer, p.Alloy.Lacks = writerOf(p.root, controllers, c.Name, signals, ingest)
 	if parts.writer == "" {
 		if err := p.refuseAdditions(controllers, c.Name); err != nil {
+			return parts, err
+		}
+		if err := p.noteRemoval(controllers); err != nil {
+			return parts, err
+		}
+	} else if !slices.Contains(signals, "traces") {
+		if err := p.refuseTracesFilter(controllers, c.Name); err != nil {
 			return parts, err
 		}
 	}
@@ -126,6 +157,16 @@ func (p *Plan) planAlloy(controllers string, c topology.Cluster, ingest project.
 		p.edit(own, func(file string) error { return kustomization.Remove(file, credentialEntry) })
 	}
 	return parts, nil
+}
+
+// noteRemoval notes what goes with the cluster's derived Alloy, for a plan without one.
+func (p *Plan) noteRemoval(controllers string) error {
+	var err error
+	if p.Alloy.Removed, err = runsDerived(p.root, controllers); err != nil || !p.Alloy.Removed {
+		return err
+	}
+	p.Alloy.RemovedHostRules, err = lists(filepath.Join(p.root, controllers, Folder, "kustomization.yaml"), "components", platformAlloy+"/write/local")
+	return err
 }
 
 // runsOwnAgent says whether the cluster has things of its own in the namespace alloy, and no derived Alloy.
@@ -213,6 +254,46 @@ func (p *Plan) refuseAdditions(controllers, cluster string) error {
 		why = "it would run none without its credential, " + p.Alloy.Lacks
 	}
 	return fmt.Errorf("the cluster %s adds to Alloy, and %s: take %s first", cluster, why, added)
+}
+
+// tracesFilter is the file of drop rules that signals/traces ships empty and a cluster fills. It names a part of signals/traces,
+// so Alloy does not start with it alone.
+const tracesFilter = "traces-drop.alloy"
+
+// refuseTracesFilter refuses a cluster with a traces filter of its own, for a plan whose Alloy takes no traces.
+func (p *Plan) refuseTracesFilter(controllers, cluster string) error {
+	folder := filepath.Join(p.root, controllers)
+	k, err := readOverlay(folder)
+	if err != nil {
+		return err
+	}
+	var filters []string
+	for _, e := range slices.Concat(k.Resources, k.Components) {
+		if path.Clean(e) != Folder && filtersTraces(filepath.Join(folder, e), 0) {
+			filters = append(filters, e)
+		}
+	}
+	if slices.ContainsFunc(k.ConfigMaps, generator.filtersTraces) {
+		filters = append(filters, tracesFilter+" of the generator of alloy-node")
+	}
+	if len(filters) == 0 {
+		return nil
+	}
+	return fmt.Errorf("the cluster %s has a filter of its own for its traces, and would send none: Alloy does not start with the filter alone. Take %s out of %s first, or keep traces in telemetry.signals of topology/clusters/%s.yaml", cluster, strings.Join(filters, ", "), path.Join(controllers, "kustomization.yaml"), cluster)
+}
+
+// filtersTraces says whether the kustomization in folder, or one it takes in, fills the traces filter. What can't be read does
+// not: the kustomize check reports it.
+func filtersTraces(folder string, depth int) bool {
+	if info, err := os.Stat(folder); err != nil || !info.IsDir() || depth == maxDepth {
+		return false
+	}
+	k, err := readOverlay(folder)
+	if err != nil {
+		return false
+	}
+	return slices.ContainsFunc(k.ConfigMaps, generator.filtersTraces) ||
+		slices.ContainsFunc(slices.Concat(k.Resources, k.Components), func(e string) bool { return filtersTraces(filepath.Join(folder, e), depth+1) })
 }
 
 // refuseNoIngest refuses to leave a project without an ingest while a cluster lists Alloy itself, adds to its derived one or runs
@@ -313,8 +394,24 @@ type overlay struct {
 		Patch  string `yaml:"patch"`
 		Target target `yaml:"target"`
 	} `yaml:"patches"`
-	ConfigMaps []target `yaml:"configMapGenerator"`
-	Secrets    []target `yaml:"secretGenerator"`
+	ConfigMaps []generator `yaml:"configMapGenerator"`
+	Secrets    []generator `yaml:"secretGenerator"`
+}
+
+// generator is a ConfigMap or a Secret that a kustomization makes or merges into.
+type generator struct {
+	target   `yaml:",inline"`
+	Files    []string `yaml:"files"`
+	Literals []string `yaml:"literals"`
+}
+
+// filtersTraces says whether the generator puts the traces filter in Alloy's config: a file's key is its name unless given.
+func (g generator) filtersTraces() bool {
+	isFilter := func(entry string) bool {
+		key, _, _ := strings.Cut(entry, "=")
+		return path.Base(key) == tracesFilter
+	}
+	return g.Name == "alloy-node" && (slices.ContainsFunc(g.Files, isFilter) || slices.ContainsFunc(g.Literals, isFilter))
 }
 
 // target is what a patch is aimed at, or what a generator makes.
@@ -410,7 +507,7 @@ func aimsAtAlloy(folder, entry string, depth int) bool {
 	if err != nil {
 		return false
 	}
-	if k.Namespace == alloyNamespace || slices.ContainsFunc(slices.Concat(k.ConfigMaps, k.Secrets), target.inAlloy) {
+	if k.Namespace == alloyNamespace || slices.ContainsFunc(slices.Concat(k.ConfigMaps, k.Secrets), generator.inAlloy) {
 		return true
 	}
 	files := slices.Concat(k.Resources, k.Components, k.Strategic)

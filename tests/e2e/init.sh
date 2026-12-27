@@ -4,7 +4,7 @@
 # file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 # Sourced by tests/e2e/run for the init stage: a project from `autark8s init`, one host and a cluster without Alloy, then an ingest and the cluster's
-# credential for it. The host and the cluster are named as the fixture's, so the other stages' steps and judgements serve this one.
+# credential for it, then its signals taken out by command. The host and the cluster are named as the fixture's, so the other stages' steps and judgements serve this one.
 
 E2E_INGEST_FILE=kubernetes/small/controllers/alloy/alloy-ingest.sops.yaml
 # What a command says when it asks for a writer or the credential.
@@ -154,6 +154,67 @@ e2e_judge_runs() {
   kubectl --request-timeout=30s -n flux-system get kustomizations
 }
 
+# e2e_alloy_components <pod>: what the Alloy in the pod runs, by its own API, a component a line.
+e2e_alloy_components() {
+  local log=$E2E_WORK/alloy-forward.log pid port listing='' status=0
+  kubectl -n alloy port-forward --address 127.0.0.1 "$1" :12345 >"$log" 2>&1 &
+  pid=$!
+  if e2e_wait 20 rg -q '^Forwarding from' "$log"; then
+    port=$(rg -o -m 1 '127\.0\.0\.1:(\d+)' -r '$1' "$log")
+    listing=$(curl -fsS --max-time 20 "http://127.0.0.1:$port/api/v0/web/components") || status=1
+  else
+    status=1
+  fi
+  kill "$pid" 2>/dev/null || true
+  wait "$pid" 2>/dev/null || true
+  ((status == 0)) && jq -er '.[].localID' <<<"$listing"
+}
+
+# e2e_alloy_collects <signal...>: the Alloy on each of the two nodes runs what reads these signals, and nothing that reads another.
+e2e_alloy_collects() {
+  local pods pod running want
+  want=$(printf '%s\n' "$@" | sort)
+  pods=$(kubectl --request-timeout=30s -n alloy get pods -l app.kubernetes.io/instance=alloy -o name) || return 1
+  [[ $(wc -l <<<"$pods") == 2 ]] || return 1
+  for pod in $pods; do
+    running=$(e2e_alloy_components "$pod") || return 1
+    running=$(sed -n -e 's/^prometheus\.scrape\.node$/metrics/p' -e 's/^loki\.source\.file\.pod_logs$/logs/p' \
+      -e 's/^loki\.source\.file\.audit$/audit/p' -e 's/^otelcol\.receiver\.otlp\.default$/traces/p' <<<"$running" | sort)
+    [[ $running == "$want" ]] || return 1
+  done
+}
+
+# Fewer: a signal taken out by command is gone from the config each node's Alloy runs, and the others stay.
+e2e_judge_fewer() {
+  e2e_wait 120 e2e_alloy_collects metrics logs audit || e2e_fail fewer "Alloy does not collect the three signals before one is taken out"
+  e2e_adopter autark8s cluster signal remove small audit --apply
+  if ! e2e_broken init:fewer; then
+    e2e_push "Stop sending the audit log"
+  fi
+  flux --timeout=5m reconcile source git flux-system
+  e2e_wait "$(e2e_broken init:fewer && echo 60 || echo 900)" e2e_alloy_collects metrics logs \
+    || e2e_fail fewer "Alloy does not collect metrics and logs alone"
+  e2e_wait 300 e2e_layers_ready || e2e_fail fewer "a Flux layer is not Ready"
+  e2e_alloy_components "$(kubectl --request-timeout=30s -n alloy get pods -l app.kubernetes.io/instance=alloy -o name | head -n 1)"
+}
+
+# None: once the last signals are taken out by command, Flux takes Alloy off the cluster, and every layer is Ready.
+e2e_judge_none() {
+  e2e_adopter autark8s cluster signal remove small metrics logs --apply
+  yq -e '.telemetry.signals | tag == "!!seq" and length == 0' "$E2E_PROJECT/topology/clusters/small.yaml"
+  [[ -f $E2E_PROJECT/$E2E_INGEST_FILE ]] || e2e_fail none "the credential's file is gone"
+  if ! e2e_broken init:none; then
+    e2e_push "Stop sending telemetry"
+  fi
+  flux --timeout=5m reconcile source git flux-system
+  e2e_wait "$(e2e_broken init:none && echo 60 || echo 900)" e2e_alloy_absent || {
+    kubectl --request-timeout=30s get namespaces,helmreleases,pods -A | rg alloy || true
+    e2e_fail none "Alloy is still on the cluster"
+  }
+  e2e_wait 300 e2e_layers_ready || e2e_fail none "a Flux layer is not Ready"
+  kubectl --request-timeout=30s -n flux-system get kustomizations
+}
+
 e2e_init_stage() {
   local step
   e2e_select_host small-host
@@ -169,7 +230,7 @@ e2e_init_stage() {
   cat "$E2E_WORK/small-host.known_hosts" >"$E2E_HOME/.ssh/known_hosts"
   e2e_step vms "$E2E_WORK/vms.log" e2e_judge_vms
   e2e_cluster_stage
-  for step in quiet waits runs; do
+  for step in quiet waits runs fewer none; do
     e2e_step "$step" "$E2E_WORK/$step.log" "e2e_judge_$step"
   done
   e2e_say "init: every step passed"

@@ -247,6 +247,7 @@ Add a cluster, reach it, and bring it in line with the project
 * [autark8s cluster patch](#autark8s-cluster-patch)	 - Add the cluster's own Talos config patches
 * [autark8s cluster prove](#autark8s-cluster-prove)	 - Prove, by reading a cluster and changing nothing, that it works as the topology says
 * [autark8s cluster runtime-folder](#autark8s-cluster-runtime-folder)	 - Print the folder in memory that holds a cluster's files
+* [autark8s cluster signal](#autark8s-cluster-signal)	 - Change what a cluster sends as telemetry
 * [autark8s cluster sync](#autark8s-cluster-sync)	 - Bring a cluster in line with its topology
 * [autark8s cluster talosconfig](#autark8s-cluster-talosconfig)	 - Make a talosconfig and print its path
 * [autark8s cluster tofu](#autark8s-cluster-tofu)	 - Run OpenTofu in a cluster's root
@@ -630,6 +631,143 @@ autark8s cluster runtime-folder <cluster> [flags]
 **SEE ALSO**
 
 * [autark8s cluster](#autark8s-cluster)	 - Add a cluster, reach it, and bring it in line with the project
+
+## autark8s cluster signal
+
+Change what a cluster sends as telemetry
+
+**Options**
+
+```text
+  -h, --help   help for signal
+```
+
+**Options inherited from parent commands**
+
+```text
+      --project string   a folder inside the project to work on (default ".")
+```
+
+**SEE ALSO**
+
+* [autark8s cluster](#autark8s-cluster)	 - Add a cluster, reach it, and bring it in line with the project
+* [autark8s cluster signal add](#autark8s-cluster-signal-add)	 - Send more signals from a cluster
+* [autark8s cluster signal list](#autark8s-cluster-signal-list)	 - Show what each cluster sends as telemetry
+* [autark8s cluster signal remove](#autark8s-cluster-signal-remove)	 - Stop sending signals from a cluster
+
+## autark8s cluster signal add
+
+Send more signals from a cluster
+
+**Synopsis**
+
+Adds the signals to `telemetry.signals` in the cluster's topology file, after those it lists, and writes the cluster's files that follow, as `autark8s cluster sync <cluster> --files-only` does. The rest of the topology file stays as it is. The signals are `metrics`, `logs`, `audit` and `traces`.
+
+A signal the cluster sends already is named and left. The cluster runs Alloy once the project states an ingest and the cluster has its credential; the command names what is missing. It refuses a cluster whose own kustomization lists Alloy, since the list decides nothing there.
+
+In a terminal it asks before it writes; elsewhere it writes nothing without `--apply`. Commit and push the files, and Flux applies them.
+
+```text
+autark8s cluster signal add <cluster> <signal>... [flags]
+```
+
+**Examples**
+
+```text
+  autark8s cluster signal add ci traces
+  autark8s cluster signal add ci metrics logs --apply
+```
+
+**Options**
+
+```text
+      --apply   make the change without asking; outside a terminal the change is made only with it
+  -h, --help    help for add
+```
+
+**Options inherited from parent commands**
+
+```text
+      --project string   a folder inside the project to work on (default ".")
+```
+
+**SEE ALSO**
+
+* [autark8s cluster signal](#autark8s-cluster-signal)	 - Change what a cluster sends as telemetry
+
+## autark8s cluster signal list
+
+Show what each cluster sends as telemetry
+
+**Synopsis**
+
+Shows the signals each cluster lists in `telemetry.signals` of its topology file, or those of one cluster, and why a cluster sends nothing. It reads the project's files and no cluster, and changes nothing.
+
+```text
+autark8s cluster signal list [cluster] [flags]
+```
+
+**Examples**
+
+```text
+  autark8s cluster signal list
+  autark8s cluster signal list ci
+```
+
+**Options**
+
+```text
+  -h, --help   help for list
+```
+
+**Options inherited from parent commands**
+
+```text
+      --project string   a folder inside the project to work on (default ".")
+```
+
+**SEE ALSO**
+
+* [autark8s cluster signal](#autark8s-cluster-signal)	 - Change what a cluster sends as telemetry
+
+## autark8s cluster signal remove
+
+Stop sending signals from a cluster
+
+**Synopsis**
+
+Takes the signals out of `telemetry.signals` in the cluster's topology file, and writes the cluster's files that follow, as `autark8s cluster sync <cluster> --files-only` does. The rest of the topology file stays as it is, but a comment on a removed signal's own line goes with it. The signals are `metrics`, `logs`, `audit` and `traces`.
+
+A signal the cluster does not send is named and left. Without its last signal the cluster runs no Alloy, and its alert rules are no longer synced; the list stays as `[]`, and the credential file stays in the project. The command stops before it changes a file when an addition of the cluster's own needs what would go: anything of its own for Alloy with the last signal, or a traces filter with `traces`. It refuses a cluster whose own kustomization lists Alloy, since the list decides nothing there.
+
+In a terminal it asks before it writes; elsewhere it writes nothing without `--apply`. Commit and push the files, and Flux applies them.
+
+```text
+autark8s cluster signal remove <cluster> <signal>... [flags]
+```
+
+**Examples**
+
+```text
+  autark8s cluster signal remove ci audit
+```
+
+**Options**
+
+```text
+      --apply   make the change without asking; outside a terminal the change is made only with it
+  -h, --help    help for remove
+```
+
+**Options inherited from parent commands**
+
+```text
+      --project string   a folder inside the project to work on (default ".")
+```
+
+**SEE ALSO**
+
+* [autark8s cluster signal](#autark8s-cluster-signal)	 - Change what a cluster sends as telemetry
 
 ## autark8s cluster sync
 

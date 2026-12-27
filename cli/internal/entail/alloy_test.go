@@ -237,6 +237,43 @@ func TestAClustersOwnAdditionsKeepItsAlloy(t *testing.T) {
 	}
 }
 
+func TestAClustersOwnTracesFilterKeepsItsTraces(t *testing.T) {
+	filter := strings.ReplaceAll(metricsFilter, "metrics-drop.alloy", "traces-drop.alloy")
+	for name, c := range map[string]struct {
+		own   string
+		files map[string]string
+		names string // empty is no traces filter
+	}{
+		"a component":                   {"components:\n  - drop\n", map[string]string{"kustomization.yaml": filter}, "drop"},
+		"a component of components":     {"components:\n  - drop\n", map[string]string{"kustomization.yaml": "kind: Component\ncomponents: [more]\n", "more/kustomization.yaml": filter}, "drop"},
+		"a file under another name":     {"components:\n  - drop\n", map[string]string{"kustomization.yaml": strings.ReplaceAll(filter, "[traces-drop.alloy]", "[traces-drop.alloy=ours.alloy]")}, "drop"},
+		"a generator of its own file":   {"configMapGenerator:\n  - { name: alloy-node, namespace: alloy, behavior: merge, files: [ours/traces-drop.alloy] }\n", nil, "generator of alloy-node"},
+		"a metrics filter":              {"components:\n  - drop\n", map[string]string{"kustomization.yaml": metricsFilter}, ""},
+		"another ConfigMap":             {"components:\n  - drop\n", map[string]string{"kustomization.yaml": strings.ReplaceAll(filter, "alloy-node", "ours")}, ""},
+		"a folder that takes itself in": {"components:\n  - drop\n", map[string]string{"kustomization.yaml": "components: [../drop]\n"}, ""},
+		"a component that is not there": {"components:\n  - drop\n", nil, ""},
+	} {
+		t.Run(name, func(t *testing.T) {
+			root := withIngest(t, "{ cluster: t }")
+			write(t, root, ownFile, "kind: Kustomization\n"+c.own)
+			for f, text := range c.files {
+				write(t, root, filterFolder+f, text)
+			}
+			sends(t, root, "[metrics, traces]")
+			sync(t, root)
+			sends(t, root, "[metrics]")
+			_, err := For(root, "t", nil)
+			if c.names == "" {
+				if err != nil {
+					t.Error(err)
+				}
+			} else if err == nil || !strings.Contains(err.Error(), "filter of its own for its traces") || !strings.Contains(err.Error(), c.names+" out of "+ownFile) {
+				t.Errorf("%v; want a refusal that names %s", err, c.names)
+			}
+		})
+	}
+}
+
 func TestTheIngestStaysWhileAnyClusterRunsLGTM(t *testing.T) {
 	root := withIngest(t, "")
 	write(t, root, "kubernetes/mon/mon.autark8s.yaml", "")
