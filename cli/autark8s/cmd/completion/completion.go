@@ -8,6 +8,7 @@ package completion
 import (
 	"context"
 	"slices"
+	"strings"
 
 	"github.com/spf13/cobra"
 
@@ -56,6 +57,53 @@ func Repeated(kind Kind) cobra.CompletionFunc {
 		names, directive := offer(cmd, kind)
 		return slices.DeleteFunc(names, func(name string) bool { return slices.Contains(args, name) }), directive
 	}
+}
+
+// VM completes a flag's value with the VMs, as <cluster>/<vm>, on the host that is the command's first argument.
+func VM(cmd *cobra.Command, args []string, _ string) ([]cobra.Completion, cobra.ShellCompDirective) {
+	if len(args) == 0 {
+		return nil, cobra.ShellCompDirectiveNoFileComp
+	}
+	return offer(cmd, func(root string) ([]string, error) { return vmsOn(root, args[0]) })
+}
+
+// Move completes a flag's value, <cluster>/<vm>=<host>: first as VM does, then with the project's other hosts.
+func Move(cmd *cobra.Command, args []string, typed string) ([]cobra.Completion, cobra.ShellCompDirective) {
+	vm, _, named := strings.Cut(typed, "=")
+	if !named {
+		vms, directive := VM(cmd, args, typed)
+		for i := range vms {
+			vms[i] += "="
+		}
+		return vms, directive | cobra.ShellCompDirectiveNoSpace
+	}
+	hosts, directive := offer(cmd, Host)
+	hosts = slices.DeleteFunc(hosts, func(host string) bool { return slices.Contains(args, host) })
+	for i := range hosts {
+		hosts[i] = vm + "=" + hosts[i]
+	}
+	return hosts, directive
+}
+
+// vmsOn lists the VMs that the cluster files of the project at root put on the host.
+func vmsOn(root, host string) ([]string, error) {
+	clusters, err := topology.Clusters(root)
+	if err != nil {
+		return nil, err
+	}
+	var vms []string
+	for _, name := range clusters {
+		c, err := topology.ReadCluster(root, name)
+		if err != nil {
+			return nil, err
+		}
+		for _, n := range c.Nodes {
+			if n.Host == host {
+				vms = append(vms, name+"/"+n.Name)
+			}
+		}
+	}
+	return vms, nil
 }
 
 // offer is the names of kind in the command's project, or none when they can't be listed.

@@ -26,18 +26,27 @@ func Edit(path string, change func(docs []*yaml.Node) (changed bool, err error))
 	if changed, err := change(docs); err != nil || !changed {
 		return err
 	}
+	out, err := Encode(docs)
+	if err != nil {
+		return err
+	}
+	return os.WriteFile(path, out, 0o644)
+}
+
+// Encode writes the documents at indent 2.
+func Encode(docs []*yaml.Node) ([]byte, error) {
 	var out bytes.Buffer
 	enc := yaml.NewEncoder(&out)
 	enc.SetIndent(2)
 	for _, doc := range docs {
 		if err := enc.Encode(doc); err != nil {
-			return err
+			return nil, err
 		}
 	}
 	if err := enc.Close(); err != nil {
-		return err
+		return nil, err
 	}
-	return os.WriteFile(path, out.Bytes(), 0o644)
+	return out.Bytes(), nil
 }
 
 // Read decodes every document of the file at path. An empty file is one document without content.

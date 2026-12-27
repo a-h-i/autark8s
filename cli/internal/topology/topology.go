@@ -95,6 +95,7 @@ type Cluster struct {
 	APIHostname string
 	// KubernetesVersion is as the file states it, such as v1.37.4.
 	KubernetesVersion string
+	Hosts             []string // every host the cluster may use, in file order
 	Pools             []string // sorted
 	Nodes             []Node   // sorted by name
 	HasDataDisks      bool     // a node of the cluster has a data disk
@@ -118,6 +119,7 @@ type Node struct {
 	Host         string
 	ControlPlane bool
 	IPLastOctet  int
+	StoragePool  string     // the system disk's
 	DataDisks    []DataDisk // sorted by key
 }
 
@@ -164,6 +166,7 @@ func ParseCluster(path string, raw []byte) (Cluster, error) {
 		ID          int        `yaml:"id"`
 		APIHostname string     `yaml:"api_hostname"`
 		Kubernetes  string     `yaml:"kubernetes_version"`
+		Hosts       []string   `yaml:"hosts"`
 		DNS         ClusterDNS `yaml:"dns"`
 		Telemetry   yaml.Node  `yaml:"telemetry"`
 		NodePools   map[string]struct {
@@ -181,14 +184,14 @@ func ParseCluster(path string, raw []byte) (Cluster, error) {
 	if err := yaml.Unmarshal(raw, &file); err != nil {
 		return Cluster{}, fmt.Errorf("%s: %w", path, err)
 	}
-	c := Cluster{Name: file.Name, ID: file.ID, APIHostname: file.APIHostname, KubernetesVersion: file.Kubernetes, DNS: file.DNS, Pools: make([]string, 0, len(file.NodePools)), path: path}
+	c := Cluster{Name: file.Name, ID: file.ID, APIHostname: file.APIHostname, KubernetesVersion: file.Kubernetes, Hosts: file.Hosts, DNS: file.DNS, Pools: make([]string, 0, len(file.NodePools)), path: path}
 	if file.Telemetry.Kind != 0 {
 		c.telemetry = &file.Telemetry
 	}
 	for pool, p := range file.NodePools {
 		c.Pools = append(c.Pools, pool)
 		for name, node := range p.Nodes {
-			n := Node{Name: name, Host: node.Host, ControlPlane: p.Role == "controlplane", IPLastOctet: node.IPLastOctet}
+			n := Node{Name: name, Host: node.Host, ControlPlane: p.Role == "controlplane", IPLastOctet: node.IPLastOctet, StoragePool: node.StoragePool}
 			for key, disk := range node.DataDisks {
 				n.DataDisks = append(n.DataDisks, DataDisk{Key: key, Pool: cmp.Or(disk.StoragePool, node.StoragePool)})
 			}

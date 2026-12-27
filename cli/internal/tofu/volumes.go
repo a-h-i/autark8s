@@ -53,16 +53,26 @@ func describe(address, resource string, index any) DeletedVolume {
 		}
 		return DeletedVolume{Name: address}
 	}
-	of := func(disk string) string { return fmt.Sprintf("%s's %s on %s", node[1], disk, host[1]) }
+	of := func(disk string) string { return diskName(node[1], disk, host[1]) }
 	switch resource {
 	case "data":
-		return DeletedVolume{Name: of(fmt.Sprintf("data disk `%v`", index))}
+		return DeletedVolume{Name: DataDiskName(node[1], fmt.Sprint(index), host[1])}
 	case "system":
-		return DeletedVolume{Name: of("system disk")}
+		return DeletedVolume{Name: SystemDiskName(node[1], host[1])}
 	case "system_controlplane":
-		return DeletedVolume{Name: of("system disk"), ControlPlane: node[1]}
+		return DeletedVolume{Name: SystemDiskName(node[1], host[1]), ControlPlane: node[1]}
 	case "config_iso":
 		return DeletedVolume{Name: of("config ISO"), ISO: true}
 	}
 	return DeletedVolume{Name: address}
 }
+
+// SystemDiskName names the system disk of a node on a host, as DeletedVolume does.
+func SystemDiskName(node, host string) string { return diskName(node, "system disk", host) }
+
+// DataDiskName names the data disk key of a node on a host, as DeletedVolume does.
+func DataDiskName(node, key, host string) string {
+	return diskName(node, "data disk `"+key+"`", host)
+}
+
+func diskName(node, disk, host string) string { return fmt.Sprintf("%s's %s on %s", node, disk, host) }
