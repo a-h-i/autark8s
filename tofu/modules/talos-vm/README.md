@@ -34,12 +34,28 @@ One libvirt VM for a Talos node, with its disks and its config ISO.
 - **ISO volumes declare format `iso`, not `raw`:** libvirt detects an ISO file's format as `iso`, and the provider fails when the declared format differs.
 - **Serial console without a `source`:** the provider requires `source.pty.path` if a pty source is given, but libvirt allocates that path at boot. So the serial device sets only `target.port = 0`.
 
+## A volume is overwritten before it is deleted
+
+libvirt removes a logical volume and leaves what it held on the drive, where the next volume could read it. So the destroy step of each system and data volume in a volume group runs `virsh vol-wipe` on the host first, which writes zeros from start to end, over the [connection of the config ISO](#how-the-host-is-reached).
+
+- **Only a `raw` volume,** in a volume group. The blocks of a qcow2 file, and of the config ISO, go back to the host's file system, which gives them out as zeros.
+- **OpenTofu skips the step in two cases,** and deletes the volume without an overwrite or a message:
+  - the volume is tainted: never run `tofu taint` on a disk's volume;
+  - its module block is no longer in the configuration: never take the `host` module out of a cluster's root while it has VMs. Take the VMs out of the topology and sync first.
+- **The time:** the volume's size at the drive's write speed. 300 GiB takes about 35 minutes on a hard disk that writes 150 MB/s. Volumes of one drive share its speed.
+- **The data is lost from the moment the overwrite starts,** also when it is then interrupted or fails: a disk put back into the topology after that is a destroyed one.
+- **When it fails,** the volume stays in the state and on the host, and the run fails. Run the sync again: it starts from the beginning. A broken connection doesn't stop an overwrite that has begun on the host. Until it ends, libvirt refuses another one.
+- **The VM must be off.** A VM that goes is shut down before. When a VM that stays loses a data disk, or gets a disk replaced, the sync fails and says to shut the VM down and sync again.
+- **How the host is known:** a destroy step sees only its own volume. `terraform_data.config_iso` records the connection in the state. It is destroyed before the volumes, and then writes the connection to `.terraform/volume-hosts/` in the cluster's root, a file for each volume.
+- **"how to reach its host is not known here":** the state is from a release that did not record the connection, or another workstation ran the sync that failed. The message has the two commands that overwrite and delete the volume by hand. Before them, on the host, the VM must be gone, or `virsh domstate <vm>` must say `shut off`: nothing else stops the overwrite of a disk in use. If either command fails, run both again, since the VM may have written to the disk between them.
+- **A drive that can't be written any more** never lets the overwrite pass. Delete the volume by hand with `virsh vol-delete --pool <pool> <volume>`, run the sync again, and wipe or destroy the drive.
+
 ## The config ISO
 
 A node reads its ISO each time it installs: on a new system disk, and after a `talosctl reset` that wipes STATE. [design/config-iso.md](../../../design/config-iso.md) says why it is written this way.
 
 - **The provider makes the volume empty,** at 512 KiB (volumes created by earlier releases keep their original size), and never replaces it for a config change.
-- **`terraform_data.config_iso` fills it,** again whenever the config or the volume changes, and the domain waits for it. `write-iso.sh` builds the ISO in a folder of its own below `build_dir`, removes that folder at the end, and refuses an ISO over 512 KiB.
+- **`terraform_data.config_iso` fills it,** again whenever the config, the volume or the VM's set of disks changes, and the domain waits for it. `write-iso.sh` builds the ISO in a folder of its own below `build_dir`, removes that folder at the end, and refuses an ISO over 512 KiB.
 - **On the host,** `host-write-iso.sh` takes the whole ISO into a file in `/dev/shm` and compares its sha256, writes the volume with `virsh vol-upload`, then reads as many bytes back and compares again. An older, longer ISO can leave bytes behind the new one.
 - **No restart:** `vol-upload` writes into the file QEMU holds open.
 - **A sync that stopped is run again,** with the same config or another: OpenTofu marks a failed write, and the next sync does it again.
@@ -95,6 +111,7 @@ A host that crashes during its own copy, or a volume deleted while a sync applie
 - **`tests/libvirt_uri.tftest.hcl`:** what `ssh` is given for each accepted `libvirt_uri`, and that the plan fails for each refused one.
 - **`mise-tasks/tests/manage-clusters/build-iso`:** the ISO's label and content, a build folder with shell characters in its path, and an ISO larger than its volume. It skips without `xorriso`.
 - **`mise-tasks/tests/manage-clusters/write-iso`:** the write into a real libvirt's volume, in a container, with and without a real `ssh`: an `ssh_config` that would change the connection, a wrong host key, a broken connection, a missing volume, a stopped libvirt, other bytes read back, an empty volume refused and an existing ISO written while `vm_state` reports `running`. It has no QEMU, so no VM. It needs podman, on Linux.
+- **`mise-tasks/tests/manage-clusters/overwrite-volume`:** what was written to a volume can't be read once it is deleted, and each failure keeps the volume. It also applies this module there with the real provider, without the domain, and drops a disk and whole VMs. It runs in the same container, on a pool in a folder: a container can't have a volume group. `tests/e2e/run worker`, run by hand, reads the extents of deleted logical volumes again.
 - **`mise-tasks/tests/manage-clusters/empty-iso-volume`:** when an empty volume may be written, by the VM's state and the volume's owner. The container test shows how both are read, except for a VM that is there.
 - A mock can't know what libvirt does, so only a real apply proves the provider accepts a change.
 
