@@ -6,6 +6,8 @@ The [outline](outline.md) says what is wanted, [findings](findings.md) what the 
 
 Iterations 1 and 2, a cluster's Alloy and its signals by command, are built and described in [the observability design](../../observability/observability.md#what-decides-a-clusters-alloy). This page holds what is still to be built.
 
+Iteration 2 lands on `main` and is backported to v0.2.
+
 ## Goals
 
 - One fact says where the project's telemetry goes, and a project that does not state it sends nothing, from its hosts as from its clusters.
@@ -29,10 +31,13 @@ autark8s.yaml: observability.ingest ────> the host inventory ─> the ho
 - **Holds:** the role and its install skipped without an ingest; the host-side refusal; `host add` no longer naming the password for such a project; the quickstart without its password step.
 - **Shown by:** `host configure` of a fresh host on the dev platform with no ingest stated, and again after one is stated.
 - **Watch:** a host set up before keeps its Alloy when the project drops its ingest: taking it off is out of scope, and the page says so. The role also gives the `alloy` group the audit log, which nothing else needs.
+- **Release:** v0.3.
 
 ### 4. A new writer needs nothing made by hand
 
 Designed when it is reached: `cluster sync` makes a writer's credential when the ingest is the project's own, and the ingest learns its hash, its Alertmanager route and its place in Grafana.
+
+- **Release:** v0.3.
 
 ## Calls made without the maintainer
 
@@ -42,4 +47,3 @@ Designed when it is reached: `cluster sync` makes a writer's credential when the
 ## Left to the builder
 
 - The words of each refusal.
-- The release each iteration lands in: a step is registered under the release that is open when it merges.
