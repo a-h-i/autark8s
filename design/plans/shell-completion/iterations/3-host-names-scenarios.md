@@ -15,7 +15,7 @@ Iteration 3 of [the plan](../design.md#iterations). What it rests on is in [the 
 - **Given** a project with the hosts `atlas` and `borealis`
 - **When** I press Tab where one of these commands takes a host
 - **Then** I am offered `atlas` and `borealis`
-- **Level:** a unit test of the new list of hosts, and the existing test of the built command, extended to the twelve
+- **Level:** a unit test of the new list of hosts, and a test of the built command that [finds the commands itself](#a-host-command-without-completion-fails-the-test)
 
 **Tab offers no host twice**
 
@@ -31,9 +31,18 @@ Iteration 3 of [the plan](../design.md#iterations). What it rests on is in [the 
 - **Then** I am offered no hosts, and the shell completes file names, as it does there today
 - **Level:** the existing test of the built command, with one line for a host command and one for `cluster tofu --`, which offers clusters today
 
+## A host command without completion fails the test
+
+As for clusters, the test of the built command takes its commands from the command tree, not from a list. It presses Tab in every command under `host` and `hetzner host` that accepts an argument, and each must offer the hosts.
+
+- **A new command there fails** until it completes hosts, or is named in the test as an exception. `host add`, which takes a new name, is the only exception today.
+- **What it accepts decides, not its usage line.** The usage says `<host>`, `<name>` or `<ip|name>` for the same thing.
+- **The twelve commands above must be among those found,** so that one can't drop out of the test unseen.
+- **It does not catch** a command that takes a host elsewhere in the tree. There is none today.
+
 ## How they are shown
 
-- **No new test file:** `cli/autark8s/main_test.go`, `cli/autark8s/cmd/completion/completion_test.go` and `cli/internal/topology/topology_test.go` each grow. The `--` is only visible to the built command, so no unit test shows that scenario.
+- **No new test file:** `cli/autark8s/main_test.go`, `cli/autark8s/cmd/completion/completion_test.go` and `cli/internal/topology/topology_test.go` each grow. The host commands join the test for clusters in the first. The `--` is only visible to the built command, so no unit test shows that scenario.
 - **No separate acceptance test.** Each outcome fits in a line, and review reads the builder's tests against the scenarios.
 - **No stub, container or live run is added:** nothing new talks to a tool or a host.
 - **At acceptance:** Tab after `autark8s host configure`, after one host, and after `--`, in a project.
