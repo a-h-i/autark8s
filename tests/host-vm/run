@@ -300,7 +300,7 @@ nothing_left() {
 }
 
 # mark_ends <drive's by-id path> [partition number]: notes the first and last 16 MiB of the drive, or of that partition, for
-# ends_blanked, and writes 4 KiB where only that blanking reaches: on a partition the inner edge of both, on a drive beside its tables.
+# ends_blanked, and writes 4 KiB where only that blanking reaches: on a partition the inner edge of both, on a drive clear of its tables and an array's superblock.
 declare -a ends
 mark_ends() {
   local got
@@ -482,10 +482,8 @@ elif [[ $scenario == in-use ]]; then
   vm_ssh 'lvmdevices --yes --deldev "$(pvs --noheadings -o pv_name -S vg_name=old | xargs)"' >&2 \
     || vm_die "can't take the group on the mirror out of LVM's devices file"
   mark_ends "$one" 2
-  for drive in "$three" "$four"; do
-    mark_ends "/dev/disk/by-id/$drive" 1
-    mark_ends "/dev/disk/by-id/$drive"
-  done
+  mark_ends "/dev/disk/by-id/$three"
+  mark_ends "/dev/disk/by-id/$four"
   declare_groups 2 2
   in_host_files 'del(.storage.volume_groups.old)'
   in_use_change "a partition and a group on a mirror removed, and both groups to 2 GiB" "$HOST_VM_STATE/remove.log" \
