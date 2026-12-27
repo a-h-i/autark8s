@@ -96,26 +96,9 @@ starts_earlier() {
   }
 }
 
-# new_network: makes the cluster's node network on the first free 10.32.<id>.0/24, and gives the project that id.
-new_network() {
-  local id
-  for id in {1..99}; do
-    ! podman network create --subnet "10.32.$id.0/24" "$name" >/dev/null 2>&1 || break
-  done
-  podman network exists "$name" || {
-    echo "no free node network"; return 1
-  }
-  net=10.32.$id
-  id=$id yq -i '.id = env(id) |
-    .node_pools.controlplane.nodes.small-cp-2 = {"host": "small-host", "ip_last_octet": 12} |
-    .node_pools.controlplane.nodes.small-cp-3 = {"host": "small-host", "ip_last_octet": 13}' \
-    "$project/topology/clusters/small.yaml"
-}
-
 # start_nodes: the control planes and the worker, with machine configs made from the project's Talos secrets.
 start_nodes() {
-  local node role alias slice=()
-  [ -z "$("$repo/scripts/test-slice" --container podman)" ] || slice=(--cgroup-parent "${AUTARK8S_TEST_SLICE-autark8s_tests.slice}")
+  local node role alias
   sops -d "$project/talos/small/secrets.sops.yaml" >"$runtime/secrets.yaml" || return
   talosctl gen config small "https://$api:6443" --with-secrets "$runtime/secrets.yaml" --additional-sans "$api" \
     --kubernetes-version "${upgrade_from#v}" --output-types controlplane,worker --with-cluster-discovery=false \
@@ -124,13 +107,9 @@ start_nodes() {
     # The nodes resolve the API's name to the control planes, and so find each other without a discovery service.
     role=controlplane alias=(--network-alias "$api")
     [[ $node != *-worker-* ]] || role=worker alias=()
-    # --timeout and --rm remove the containers of a run that was killed before its teardown; the log file stays.
-    USERDATA=$(base64 -w0 "$runtime/configs/$role.yaml") podman run -d --rm --timeout "$containers_timeout" \
-      --name "$name-$node" --hostname "$node" --network "$name" --ip "$net.${octet[$node]}" "${alias[@]}" --memory 1536m "${slice[@]}" \
-      --log-driver k8s-file --log-opt "path=$BATS_TEST_TMPDIR/$node.log" \
-      --cap-add all --read-only --security-opt seccomp=unconfined --security-opt unmask=all --security-opt label=disable \
-      --tmpfs /run --tmpfs /system --tmpfs /tmp -v /system/state -v /var -v /etc/cni -v /etc/kubernetes \
-      -v /usr/libexec/kubernetes -v /opt -e PLATFORM=container -e USERDATA "$talos_image" >/dev/null || return
+    # The log file stays when the container is removed.
+    start_node "$node" "${octet[$node]}" "$runtime/configs/$role.yaml" "${alias[@]}" --memory 1536m \
+      --log-driver k8s-file --log-opt "path=$BATS_TEST_TMPDIR/$node.log" || return
   done
 }
 
