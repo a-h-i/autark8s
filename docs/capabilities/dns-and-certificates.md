@@ -16,7 +16,7 @@ Serve a cluster's apps over HTTPS at names in your own DNS zone, with no record 
 
 - a DNS zone at a provider that has a driver: Route 53, Azure DNS, Google Cloud DNS or an RFC 2136 server ([DNS](../project/dns.md#the-drivers-and-their-credentials));
 - credentials that may change records in that zone, one writer for each cluster and provider (step 3);
-- an email address Let's Encrypt can write to (step 2).
+- an email address for your ACME account (optional; required only for legacy `v0.1` clusters listing `configs/letsencrypt-dns01`).
 
 ## How it works
 
@@ -45,11 +45,11 @@ In `autark8s.yaml`, once for every cluster:
 | `dns.infra.zone`                   | The name of your zone (`infra.example.com`). The platform's own names are under `<cluster>.<dns.infra.zone>`; an app's name is free ([the convention](../../design/ingress.md#5-names)). | The names of the platform's apps, the ingest's default name (`observability.<dns.infra.zone>`) |
 | `certificates.issuers.<name>.acme` | One or more named ACME DNS-01 issuers (`server`, optional `email`, `challenge: dns01`); `autark8s init` writes `letsencrypt-dns01`                                                       | `configs/generated/clusterissuers.yaml` (`ClusterIssuer/<name>`)                               |
 
-`autark8s cluster sync` writes `dns.infra.zone` as `DNS_DOMAIN` and, when `certificates.issuers.letsencrypt-dns01.acme.email` is set, writes `ACME_EMAIL` to each cluster's `cluster-vars.yaml`, which Flux substitutes wherever a manifest says `${DNS_DOMAIN}` or `${ACME_EMAIL}`, your own apps' included. Never set either by hand: `check` and `cluster sync` refuse a `kubernetes/settings/dns-vars.yaml` that sets one. A project with a cluster must state `dns.infra.zone`; a cluster with only the self-signed issuer omits `certificates` (or has no writer file). A cluster's `api_hostname` is below `<cluster>.<dns.infra.zone>`.
+`autark8s cluster sync` writes `dns.infra.zone` as `DNS_DOMAIN` and, when `certificates.issuers.letsencrypt-dns01.acme.email` is set, writes `ACME_EMAIL` to each cluster's `cluster-vars.yaml`, which Flux substitutes wherever a manifest says `${DNS_DOMAIN}` or `${ACME_EMAIL}`, your own apps' included. Never set either by hand: `check` and `cluster sync` refuse a `kubernetes/settings/dns-vars.yaml` that sets one. A project with a cluster must state `dns.infra.zone`; a project with no ACME issuer omits `certificates`, and a cluster that uses only the self-signed issuer has no writer file. A cluster's `api_hostname` is below `<cluster>.<dns.infra.zone>`.
 
 - external-dns touches only the zones the cluster writes (excluding any zone below it held at another provider), or `<cluster>.<dns.infra.zone>` in an infra zone it shares, and marks each record with a TXT record that holds `<cluster>-<provider>`. [Adding an app](../runbooks/add-an-app.md) says how a cluster takes a name outside that domain.
 - The ingest's default name, `observability.<dns.infra.zone>`, gets a record and a certificate only when it is in a zone the observability cluster writes: name the cluster `observability` (with `dns.infra.provider` stated), or set `observability.base_remote_url` to a name in a zone it writes, one of its `dns.app_zones` or under `<cluster>.<dns.infra.zone>`.
-- Any `https://` ACME directory URL is accepted (including Let's Encrypt staging or a private ACME server). Legacy `v0.1` clusters listing `configs/letsencrypt-dns01` remain on Let's Encrypt's production server and require `letsencrypt-dns01.acme.email`.
+- An `https://` ACME directory URL is accepted (see [Settings](../project/settings.md#certificatesissuers) for URL rules), including Let's Encrypt staging or a private ACME server. Legacy `v0.1` clusters listing `configs/letsencrypt-dns01` remain on Let's Encrypt's production server and require `letsencrypt-dns01.acme.email`.
 - The apps autark8s ships take their certificates from the issuer named `letsencrypt-dns01`, so keep that name (its `server` may be any ACME directory) or patch their `issuerRef`.
 
 ## 3. Write the credentials
