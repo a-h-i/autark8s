@@ -42,6 +42,11 @@ variable "machine_config" {
   sensitive   = true
 }
 
+variable "libvirt_uri" {
+  description = "How libvirt on the VM's host is reached, from the host file. A worker's system disk is overwritten over it before it is deleted."
+  type        = string
+}
+
 variable "build_dir" {
   description = "Folder (on tmpfs) where the config ISO is built, in <build_dir>/<vm>/."
   type        = string

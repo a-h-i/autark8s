@@ -41,7 +41,7 @@ locals {
 }
 
 # The system disk. A control plane's carries etcd, so it can't be destroyed by
-# accident; a worker's can be rebuilt.
+# accident; a worker's can be rebuilt, and is overwritten before it is deleted.
 resource "libvirt_volume" "system" {
   count = var.vm.role == "worker" ? 1 : 0
 
@@ -50,6 +50,19 @@ resource "libvirt_volume" "system" {
   capacity = var.vm.system_disk_gib * local.gib
   target = {
     format = { type = var.vm.disk_format }
+  }
+
+  provisioner "local-exec" {
+    when    = destroy
+    command = "\"$OVERWRITE_VOLUME\" overwrite"
+    environment = {
+      OVERWRITE_VOLUME = "${path.module}/overwrite-volume.sh"
+      HOST_FILE        = "${path.root}/.terraform/volume-hosts/${sha256(self.key)}"
+      KEY              = self.key
+      POOL             = self.pool
+      VOLUME           = self.name
+      FORMAT           = self.target.format.type
+    }
   }
 }
 

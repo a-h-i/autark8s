@@ -2,7 +2,7 @@
 
 One libvirt VM for a Talos node, with its disks and its first-boot config ISO.
 
-- **Inputs:** one element of the topology module's `vms`, the factory ISO volume (`talos_iso`), the machine config, a build folder on tmpfs, the node bridge, the way-out libvirt network and the MTU.
+- **Inputs:** one element of the topology module's `vms`, the factory ISO volume (`talos_iso`), the machine config, the host's `libvirt_uri`, a build folder on tmpfs, the node bridge, the way-out libvirt network and the MTU.
 - **Outputs:** `domain_id` (the domain's UUID, stable across restarts; libvirt's numeric domain `id` changes on every start), `ip`, `data_volume_ids`, and `interfaces`, what each NIC attaches to, the node NIC first.
 - **Provider:** `dmacvicar/libvirt` 0.9.9. Its schema mirrors libvirt's domain XML.
 
@@ -26,6 +26,24 @@ One libvirt VM for a Talos node, with its disks and its first-boot config ISO.
 - **Clean shutdown on destroy:** replacing or destroying the VM first shuts the guest down through ACPI, and waits up to 300 s (`destroy.shutdown`). Talos then unmounts its volumes, so writes not yet flushed aren't lost. Without it, a replace powers the VM off hard.
 - **Restarts:** provider 0.9.9 restarts a running VM for any "in-place" domain change. Read every domain change in a plan as a restart.
 
+## A worker's system disk is overwritten before it is deleted
+
+libvirt removes a logical volume and leaves what it held on the drive, where the next volume could read it. So the destroy step of a worker's system disk in a volume group runs `virsh vol-wipe` on the host first, which writes zeros from start to end.
+
+- **It is the only disk OpenTofu deletes.** `prevent_destroy` makes it refuse to delete a data disk or a control plane's system disk. Before you delete one of those by hand, or a disk you took out of the state, overwrite it on its host, as root and with its VM shut off: `virsh vol-wipe --pool <pool> <volume> && virsh vol-delete --pool <pool> <volume>`.
+- **Only a `raw` volume,** in a volume group. The blocks of a qcow2 file, and of the config ISO, go back to the host's file system, which gives them out as zeros.
+- **OpenTofu skips the step in two cases,** and deletes the volume without an overwrite or a message:
+  - the volume is tainted: never run `tofu taint` on a disk's volume;
+  - its module block is no longer in the configuration: never take the `host` module out of a cluster's root while it has VMs. Take the VMs out of the topology and apply first.
+- **How the host is reached:** by the host file's `libvirt_uri`: on this machine for `qemu:///system`, and over ssh for `qemu+ssh://`. ssh reads no `ssh_config`, asks nothing, and refuses a host whose key is not in `known_hosts`. It takes `keyfile` and `knownhosts` from the URI. With any other option in the URI, the disk is kept and the apply fails.
+- **The time:** the volume's size at the drive's write speed. 300 GiB takes about 35 minutes on a hard disk that writes 150 MB/s.
+- **The data is lost from the moment the overwrite starts,** also when it is then interrupted or fails.
+- **When it fails,** the volume stays in the state and on the host, and the apply fails. Run it again: it starts from the beginning. A broken connection doesn't stop an overwrite that has begun on the host. Until it ends, libvirt refuses another one.
+- **The VM must be off.** A VM that goes is shut down before. When a VM that stays gets its system disk replaced, the apply fails and says to shut the VM down and apply again.
+- **How the host is known:** a destroy step sees only its own volume. `terraform_data.config_iso` records the connection in the state. It is destroyed before the disk, and then writes the connection to `.terraform/volume-hosts/` in the cluster's root.
+- **"how to reach its host is not known here":** the state is from a release that did not record the connection, the `libvirt_uri` has another option, or another workstation ran the apply that failed. The message has the two commands that overwrite and delete the volume by hand. Before them, on the host, the VM must be gone, or `virsh domstate <vm>` must say `shut off`: nothing else stops the overwrite of a disk in use. If either command fails, run both again.
+- **A drive that can't be written any more** never lets the overwrite pass. Delete the volume by hand with `virsh vol-delete --pool <pool> <volume>`, apply again, and wipe or destroy the drive.
+
 ## Provider quirks
 
 - **`cpu_set`, not `cpuset`:** the provider names the pinning field `cpu_set`, in `cpu_tune.vcpu_pin[*]` and `cpu_tune.emulator_pin`.
@@ -43,6 +61,8 @@ One libvirt VM for a Talos node, with its disks and its first-boot config ISO.
   - `prevent_destroy` on the right volumes, and the data disk's size;
   - ACPI and APIC, the 300 s clean shutdown, `domain_id` as the UUID, and the boot order.
 - **`tests/scripts/build-iso.bats`:** the ISO's label is `metal-iso` and it holds `config.yaml`; nothing else is left behind; an empty config is refused. It skips without `xorriso`.
+- **`tests/libvirt_uri.tftest.hcl`:** what ssh is given for each form of `libvirt_uri`, and which forms it can't follow.
+- **`tests/scripts/overwrite-volume.bats`:** what was written to a volume can't be read once it is deleted, and each failure keeps the volume. It also applies the `cluster-host` module with the real provider, without the domain, and removes and replaces a worker. It runs a real ssh and libvirt in an AlmaLinux container with podman, on a pool in a folder: a container can't have a volume group.
 - A mock can't know what libvirt does, so only a real apply proves the provider accepts a change.
 
 ## Known gaps
