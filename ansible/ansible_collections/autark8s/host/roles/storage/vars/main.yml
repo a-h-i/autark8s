@@ -54,3 +54,5 @@ storage_commands:
     - "pv_name,vg_uuid,pvseg_start,pvseg_size,lv_name"
   mdadm-examine: [mdadm, --examine, --scan, --verbose]
   domains: [virsh, list, --all, --name]
+# How cryptsetup exits when it read the LUKS volume and the key isn't one of its keys.
+storage_luks_wrong_key: 2
