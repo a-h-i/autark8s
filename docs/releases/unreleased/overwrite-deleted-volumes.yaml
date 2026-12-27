@@ -3,9 +3,9 @@ kind: cluster
 body: |-
   Before, what a removed worker had written to its system disk stayed on the host's drives, and a later VM on the same volume group could read it with raw access to its disk, also one of another cluster. That includes the node's machine config and keys, and the apps' data on that disk. LUKS on the host does not prevent it.
 
-  Now an apply that removes, moves or replaces a worker writes zeros over its system disk in a volume group before it deletes it. It takes as long as writing the whole disk: about 35 minutes for 300 GiB on a hard disk. When it can't, the disk stays and the apply fails and says what to do. OpenTofu still refuses to delete a data disk or a control plane's disk.
+  Now an apply that removes, moves or replaces a worker writes zeros over its system disk in a volume group before it deletes it. It takes as long as writing the whole disk: about 35 minutes for 300 GiB on a hard disk. When it can't, the disk stays and the apply fails and says what to do. OpenTofu still refuses to delete a data disk or a control plane's disk, as long as the `host` module is in the cluster's root. Without that module it deletes all the disks and overwrites none, so never take it out while the cluster has VMs.
 
-  **What to do:** run `autark8s-tofu <cluster> init`, `plan` and `apply` for each cluster once before you next remove a worker, so the state records how to reach each disk's host. The plan shows one change in place for each VM, and no VM restarts. Before you delete a data disk or a control plane's disk by hand, run `virsh vol-wipe --pool <pool> <volume>` on its host with its VM shut off. What was deleted before this release is still on the drives.
+  **What to do:** run `autark8s-tofu <cluster> init`, `plan` and `apply` for each cluster once before you next remove a worker, so the state records how to reach each disk's host. The plan shows one change in place for each VM, and no VM restarts. Before you delete a data disk or a control plane's disk by hand, run `virsh vol-wipe --pool <pool> <volume>` as root on its host, with its VM shut off. What was deleted before this release is still on the drives.
 custom:
   Title: |-
     A worker's system disk is overwritten before it is deleted.

@@ -30,11 +30,11 @@ One libvirt VM for a Talos node, with its disks and its first-boot config ISO.
 
 libvirt removes a logical volume and leaves what it held on the drive, where the next volume could read it. So the destroy step of a worker's system disk in a volume group runs `virsh vol-wipe` on the host first, which writes zeros from start to end.
 
-- **It is the only disk OpenTofu deletes.** `prevent_destroy` makes it refuse to delete a data disk or a control plane's system disk. Before you delete one of those by hand, or a disk you took out of the state, overwrite it on its host, as root and with its VM shut off: `virsh vol-wipe --pool <pool> <volume> && virsh vol-delete --pool <pool> <volume>`.
+- **It is the only disk OpenTofu deletes while the `host` module is in the root.** `prevent_destroy` makes it refuse to delete a data disk or a control plane's system disk. Before you delete one of those by hand, or a disk you took out of the state, overwrite it on its host, as root and with its VM shut off: `virsh vol-wipe --pool <pool> <volume> && virsh vol-delete --pool <pool> <volume>`.
 - **Only a `raw` volume,** in a volume group. The blocks of a qcow2 file, and of the config ISO, go back to the host's file system, which gives them out as zeros.
 - **OpenTofu skips the step in two cases,** and deletes the volume without an overwrite or a message:
   - the volume is tainted: never run `tofu taint` on a disk's volume;
-  - its module block is no longer in the configuration: never take the `host` module out of a cluster's root while it has VMs. Take the VMs out of the topology and apply first.
+  - its module block is no longer in the configuration. `prevent_destroy` goes with the block, so data disks and control planes' disks are then deleted too, and none is overwritten: never take the `host` module out of a cluster's root while it has VMs. Take the VMs out of the topology and apply first.
 - **How the host is reached:** by the host file's `libvirt_uri`: on this machine for `qemu:///system`, and over ssh for `qemu+ssh://`. ssh reads no `ssh_config`, asks nothing, and refuses a host whose key is not in `known_hosts`. It takes `keyfile` and `knownhosts` from the URI. With any other option in the URI, the disk is kept and the apply fails.
 - **The time:** the volume's size at the drive's write speed. 300 GiB takes about 35 minutes on a hard disk that writes 150 MB/s.
 - **The data is lost from the moment the overwrite starts,** also when it is then interrupted or fails.

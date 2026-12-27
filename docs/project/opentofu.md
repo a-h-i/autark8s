@@ -68,7 +68,7 @@ autark8s-tofu <cluster> apply
 
 Anything after the cluster's name goes to `tofu`. It needs your age key, the cluster's Talos secrets ([Talos](talos.md)) and `XDG_RUNTIME_DIR` in memory.
 
-**A removed worker's system disk in a volume group is overwritten with zeros before it is deleted,** which takes as long as writing all of it. When it can't be, it stays, and the apply fails and says what to do. OpenTofu refuses to delete a data disk or a control plane's disk: overwrite one yourself before you delete it by hand ([talos-vm](../../tofu/modules/talos-vm/README.md#a-workers-system-disk-is-overwritten-before-it-is-deleted)).
+**A removed worker's system disk in a volume group is overwritten with zeros before it is deleted,** which takes as long as writing all of it. When it can't be, it stays, and the apply fails and says what to do. While the `host` module is in the root, OpenTofu refuses to delete a data disk or a control plane's disk: overwrite one yourself before you delete it by hand. Never take the module out while the cluster has VMs: OpenTofu then deletes all their disks, and overwrites none ([talos-vm](../../tofu/modules/talos-vm/README.md#a-workers-system-disk-is-overwritten-before-it-is-deleted)).
 
 `mise run check` runs `tofu validate` on every root. It uses `init -backend=false`, so it needs neither the bucket nor any secret.
 
