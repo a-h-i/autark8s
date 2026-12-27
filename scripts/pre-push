@@ -130,8 +130,8 @@ common=$(git -C "$root" rev-parse --path-format=absolute --git-common-dir) || di
 export KUBECONFORM_CACHE=${KUBECONFORM_CACHE:-$cache/kubeconform} TF_PLUGIN_CACHE_DIR=${TF_PLUGIN_CACHE_DIR:-$cache/tofu-providers}
 mkdir -p -- "$TF_PLUGIN_CACHE_DIR" || die "can't create $TF_PLUGIN_CACHE_DIR"
 export AUTARK8S_PRE_PUSH_RUN=$run TMPDIR=$run/tmp
-export MISE_TASK_SKIP=${MISE_TASK_SKIP:+$MISE_TASK_SKIP,}tests:release-platform:publish-deb,tests:release-platform:publish-rpm,tests:release-platform:verify-rpm-repo
-echo "pre-push: leaving the tests of package publishing to CI" >&2
+export MISE_TASK_SKIP=${MISE_TASK_SKIP:+$MISE_TASK_SKIP,}tests:release-platform:publish-deb,tests:release-platform:publish-rpm,tests:release-platform:verify-rpm-repo,tests:manage-clusters:upgrade-containers
+echo "pre-push: leaving the tests of package publishing and upgrade-containers to CI" >&2
 
 # Runs in the worktree. A commit from before a script has nothing for it to check.
 # shellcheck disable=SC2016

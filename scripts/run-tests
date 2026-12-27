@@ -7,7 +7,7 @@
 # Without a file: every script test task (mise-tasks/tests/) and unit test task (mise-tasks/unit/). With script test
 # files: only those, each as its task.
 # One failing test fails the run, after the others have run. Tasks print one line when they pass, so the run ends
-# with the list of what they skipped (scripts/list-skips).
+# with the list of what they skipped (scripts/list-skips). A workflow adds that list to the job's summary itself.
 set -uo pipefail
 
 "$(dirname -- "$0")/test-slice" "$$"
@@ -18,7 +18,7 @@ run() {
   rm -rf -- .cache/test-notes
   local status=0
   mise run --continue-on-error "$@" || status=$?
-  [[ ! -x scripts/list-skips ]] || scripts/list-skips
+  [[ ! -x scripts/list-skips ]] || GITHUB_STEP_SUMMARY='' scripts/list-skips
   exit "$status"
 }
 

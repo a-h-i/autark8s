@@ -35,8 +35,6 @@ type Component struct {
 	Needs []string
 	// Starters are the folders of files the cluster gets and then owns.
 	Starters []Starter
-	// ConflictsWith names the components a cluster cannot have beside it.
-	ConflictsWith []string
 	// Secrets are the encrypted files a person adds before the cluster applies the component.
 	Secrets []Secret
 	// Changes are the values a person changes in the files the cluster has.
@@ -173,11 +171,8 @@ func (c Starter) Files(p Project) (map[string][]byte, error) {
 // all is every component; a new one is a file with its variable, added here.
 var all = []Component{
 	actionsRunnerController,
-	alloyTraces,
 	arcRunners,
 	buildkit,
-	alloyWriteLocal,
-	alloyWriteRemote,
 	certManagerSelfSigned,
 	cloudNativePG,
 	envoyGateway,
