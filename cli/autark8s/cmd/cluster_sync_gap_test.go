@@ -468,7 +468,7 @@ func (p gapProject) goesOn(t *testing.T, line string) {
 	}
 }
 
-func TestSyncWithNoControlPlaneAnsweringGoesOnAndSaysSo(t *testing.T) {
+func TestSyncWithNoNodeAnsweringGoesOnAndSaysSo(t *testing.T) {
 	const start = "could not read which Kubernetes version ci runs: "
 	for name, script := range map[string]string{
 		"it fails":                   `echo "` + held + `"; echo "rpc error: connection refused" >&2; exit 1`,
@@ -486,11 +486,49 @@ func TestSyncWithNoControlPlaneAnsweringGoesOnAndSaysSo(t *testing.T) {
 				t.Run(what, func(t *testing.T) {
 					p := open(t, plan...)
 					p.node(t, "10.32.7.10", script+"\n")
+					p.node(t, worker1, script+"\n")
 					p.goesOn(t, start)
 				})
 			}
 		})
 	}
+}
+
+func TestSyncSaysItReadNoVersionOnceAndBeforeItAsks(t *testing.T) {
+	const start = "could not read which Kubernetes version ci runs: "
+	for name, c := range map[string]struct {
+		in   io.Reader
+		args []string
+		// apply is tofu apply's exit status, and before is what the line comes before.
+		apply, before string
+	}{
+		"a dry run":       {noTerminal(), nil, "0", "dry run: "},
+		"a no":            {interact.AsTerminal(strings.NewReader("n\n")), nil, "0", "[y/N] "},
+		"a yes":           {interact.AsTerminal(strings.NewReader("y\n")), nil, "0", "[y/N] "},
+		"apply":           {noTerminal(), []string{"--apply"}, "0", "THE APPLY"},
+		"an apply failed": {noTerminal(), []string{"--apply"}, "1", "THE APPLY"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			p := newGapProject(t, "v1.37.4")
+			p.plans(t, change("cp-1"))
+			p.answer(t, "apply", c.apply)
+			p.answer(t, "apply-says", "THE APPLY")
+			out, err := p.sync(t, c.in, c.args...)
+			if (err != nil) != (c.apply == "1") {
+				t.Fatal(err)
+			}
+			if strings.Count(out, start) != 1 || !strings.Contains(out, c.before) || strings.Index(out, start) > strings.Index(out, c.before) {
+				t.Errorf("the line is not there once, before %q:\n%s", c.before, out)
+			}
+		})
+	}
+}
+
+func TestSyncDecidesByAWorkerThatAnswersAlone(t *testing.T) {
+	p := open(t, change("cp-1"), change("worker-1"))
+	os.Remove(p.answers + "/node-10.32.7.10")
+	out := p.refused(t, refusal("v1.37.3", "v1.37.4", "cp-1 and worker-1"))
+	contains(t, out, "could not read the Kubernetes version of cp-1: talosctl: rpc error: connection refused\n")
 }
 
 // The plan of a recovery on another host: the control planes' VMs are made and every machine config changes, with nothing to answer.
@@ -506,5 +544,6 @@ func TestSyncLetsTheRecoveryOfEveryControlPlaneThrough(t *testing.T) {
 
 func TestSyncThatMakesEveryControlPlaneSaysWhyItReadNoVersion(t *testing.T) {
 	p := open(t, added("cp-1"), change("worker-1"))
+	os.Remove(p.answers + "/node-" + worker1)
 	p.goesOn(t, "could not read which Kubernetes version ci runs: the plan makes every control plane of the file\n")
 }

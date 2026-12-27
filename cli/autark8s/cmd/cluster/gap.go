@@ -19,8 +19,8 @@ import (
 	"github.com/a-h-i/autark8s/cli/internal/upgrade"
 )
 
-// guardGap refuses a plan that would send a node the file's Kubernetes version outside cluster upgrade. It returns a line to
-// print for a plan it lets through while the nodes run another version, or when no control plane answers.
+// guardGap refuses a plan that would send a node the file's Kubernetes version outside cluster upgrade, and says when no node
+// answered. It returns a line to print after the sync for a plan it lets through while the nodes run another version.
 func (s sync) guardGap(ctx context.Context, private string, machines tofu.Machines) (string, error) {
 	if machines.NewCluster || !machines.Touched {
 		return "", nil
@@ -51,7 +51,6 @@ func (s sync) guardGap(ctx context.Context, private string, machines tofu.Machin
 	}
 
 	var runs, silent []string
-	var controlPlane bool
 	var reason error
 	for i, a := range answers {
 		n := asked[i]
@@ -62,14 +61,14 @@ func (s sync) guardGap(ctx context.Context, private string, machines tofu.Machin
 			}
 			continue
 		}
-		controlPlane = controlPlane || n.ControlPlane
 		runs = append(runs, a.Versions...)
 	}
-	if !controlPlane {
+	if len(runs) == 0 {
 		if reason == nil {
 			reason = errors.New("the plan makes every control plane of the file")
 		}
-		return fmt.Sprintf("could not read which Kubernetes version %s runs: %v", s.cluster, reason), nil
+		fmt.Fprintf(s.cmd.OutOrStdout(), "could not read which Kubernetes version %s runs: %v\n", s.cluster, reason)
+		return "", nil
 	}
 	for _, line := range silent {
 		fmt.Fprintln(s.cmd.OutOrStdout(), line)

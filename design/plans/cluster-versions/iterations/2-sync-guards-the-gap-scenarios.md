@@ -22,7 +22,7 @@ Iteration 2 of [the plan](../design.md#iterations). The gap is the time between 
 
 **Each message has one text, whichever side is newer** ([decision](../decisions.md#each-message-has-one-text)). It names every version the nodes run and the one the file states, and gives both ways out. The adopter sees the versions and picks.
 
-**With no control plane answering, sync never refuses,** whatever the table says: it says it could not read the version, and goes on (scenario 13).
+**With no node answering, sync never refuses,** whatever the table says: it says it could not read the version, and goes on (scenario 13).
 
 An added node is refused on a patch bump too: one rule for patches and minors.
 
@@ -155,7 +155,7 @@ Each node has 20 seconds, all are asked at once, and none is asked twice. An ans
 
 **12. Some nodes don't answer**
 
-- **Given** at least one control plane answers, and another node doesn't
+- **Given** at least one node answers, and another doesn't
 - **When** I run a sync that changes a machine config, by the version alone or beyond it, or adds a node
 - **Then** the nodes that answered decide, and I see which one didn't:
 
@@ -167,17 +167,17 @@ Each node has 20 seconds, all are asked at once, and none is asked twice. An ans
 
 - **Level:** a Go test
 
-**13. No control plane answers**
+**13. No node answers**
 
-- **Given** no control plane answers
+- **Given** no node answers
 - **When** I run a sync that changes a machine config, by the version alone or beyond it, or adds a node
-- **Then** it is not refused. Where the line of scenario 6 would be, I see:
+- **Then** it is not refused. Once, after OpenTofu's plan and before the question, also when the apply then fails, I see:
 
   ```text
   could not read which Kubernetes version small runs: <reason>
   ```
 
-- **And** that holds for the recovery of every control plane [on another host](../../../../docs/runbooks/recover-every-control-plane-with-a-snapshot.md#2-where-it-comes-back), whose plan changes machine configs while nothing can answer ([decision](../decisions.md#no-control-plane-answers-sync-goes-on))
+- **And** that holds for the recovery of every control plane [on another host](../../../../docs/runbooks/recover-every-control-plane-with-a-snapshot.md#2-where-it-comes-back), whose plan changes machine configs while nothing can answer ([decision](../decisions.md#no-node-answers-sync-goes-on))
 - **Level:** Go tests, one with a plan of the recovery's shape; the recovery once live, by hand. A machine config holds the cluster's secrets, so the tests also check that `<reason>` never repeats what was read
 
 ## What stays as it is
@@ -200,7 +200,7 @@ For a later iteration, or for good:
 
 ## What the pages say
 
-- **[The procedure](../../../../docs/procedures/upgrade-kubernetes.md):** the warning at step 1 becomes what sync does: it refuses another machine config change or a new node until the upgrade is done, and names both ways out. It also says that going back a patch on purpose is `autark8s cluster upgrade` right after lowering the version. "No other change waiting for a sync" leaves `Needs`. "When it stops" names the case that has no other way: a half-done upgrade that can't finish because a control plane is dead for good. Taking that control plane out of the file changes every other node's config, so sync refuses it, and another control plane answers, so sync refuses it. It names the replacement of a control plane on its host first, which changes no machine config, and `cluster tofu <cluster> -- apply` for one that can't be made again there, with what that does to the nodes.
+- **[The procedure](../../../../docs/procedures/upgrade-kubernetes.md):** the warning at step 1 becomes what sync does: it refuses another machine config change or a new node until the upgrade is done, and names both ways out. It also says that going back a patch on purpose is `autark8s cluster upgrade` right after lowering the version. "No other change waiting for a sync" leaves `Needs`. "When it stops" names the case that has no other way: a half-done upgrade that can't finish because a control plane is dead for good. Taking that control plane out of the file changes every other node's config, and another control plane answers, so sync refuses it. It names the replacement of a control plane on its host first, which changes no machine config, and `cluster tofu <cluster> -- apply` for one that can't be made again there, with what that does to the nodes.
 - **[Upgrading Talos](../../../../docs/procedures/upgrade-talos.md):** `Needs` gains that no Kubernetes upgrade is open. That page applies with `cluster tofu`, which has no guard, and a new Talos version changes the machine config's install image.
 - **[The design page](../../../kubernetes-upgrades.md):** the rule, why the nodes are read, and [the decisions](../decisions.md#sync-guards-the-gap).
 - **`cluster sync --help`:** one sentence each for the refusal and the line, and when the nodes are read.

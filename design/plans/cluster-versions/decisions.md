@@ -33,11 +33,13 @@ Built: the rule and why are in [the design page](../../kubernetes-upgrades.md#sy
 
 Built: [the design page](../../kubernetes-upgrades.md#sync-guards-the-gap) holds it.
 
-### No control plane answers: sync goes on
+### No node answers: sync goes on
 
 - **Decided (maintainer, 2026-12-26):** with no control plane answering, sync never refuses. It says it could not read which Kubernetes version the cluster runs, and goes on, whatever the plan changes.
-- **Why:** the guard keeps new images from a running cluster. With no control plane answering, the cluster is down and there is nothing to protect, or the nodes can't be reached and OpenTofu can't apply a machine config to them either. The recovery of every control plane on another host changes machine configs and must go through sync.
-- **Given up, knowingly:** a cluster that is up, whose control planes all miss the 20 second read and yet take the apply, is not checked.
+- **Refined (line lead, 2026-12-27):** it goes on only when no node answers. A worker that answers is reached through a control plane, so neither of the reasons below holds: the nodes that answered decide, also when all are workers.
+- **Why:** the guard keeps new images from a running cluster. With nothing answering, the cluster is down and there is nothing to protect, or the nodes can't be reached and OpenTofu can't apply a machine config to them either. The recovery of every control plane on another host changes machine configs and must go through sync.
+- **Said before the question (line lead, 2026-12-27):** the line stands in for a refusal, so it is read before the yes, and also when the apply fails.
+- **Given up, knowingly:** a cluster that is up, whose nodes all miss the 20 second read, is not checked. The window is more than a race: OpenTofu's provider retries each machine config for 10 minutes, so a node that was only restarting still gets it.
 - **Rejected:** refusing a plan that changes a machine config or adds a node, the earlier decision. It rested on "no recovery runbook has such a plan", which is false, and on "it would fail anyway", which left that recovery no way through.
 - **Rejected:** going on only when the plan creates the VM of every control plane. It reads more of the plan for a case the rule above already covers.
 

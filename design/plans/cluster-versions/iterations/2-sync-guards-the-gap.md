@@ -18,4 +18,4 @@ Scenarios: [2-sync-guards-the-gap-scenarios.md](2-sync-guards-the-gap-scenarios.
 ## Choices
 
 - Nodes the plan only creates are not asked: they don't exist yet. A replaced node is asked at the file's address.
-- With no control plane answering, the line is printed where the line of the bump is, also when the plan makes every control plane and none is asked.
+- With no node answering, the line is printed before the question, where the silent nodes' lines are.

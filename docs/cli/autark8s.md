@@ -649,7 +649,7 @@ In a terminal it asks before it changes anything; elsewhere it changes nothing w
 
 When the last data disk goes, TopoLVM goes with it. The dry run names that, and lists the TopoLVM volumes the cluster still holds when it can read them. It names it too when trust-manager comes or goes.
 
-When OpenTofu's plan changes a node's machine config or adds a node, sync reads from each node's machine config which Kubernetes version it names; a new cluster, and any other plan, asks no node. While a node names another than `kubernetes_version`, sync refuses a plan that changes a machine config beyond the version or adds a node: run `autark8s cluster upgrade <cluster>` first. For a plan that carries only the version, it says after OpenTofu's output that the upgrade is still to be run. With no control plane answering, it refuses nothing and says that it could not read the version.
+When OpenTofu's plan changes a node's machine config or adds a node, sync reads from each node's machine config which Kubernetes version it names; a new cluster, and any other plan, asks no node. While a node names another than `kubernetes_version`, sync refuses a plan that changes a machine config beyond the version or adds a node: run `autark8s cluster upgrade <cluster>` first. For a plan that carries only the version, it says after OpenTofu's output that the upgrade is still to be run. With no node answering, it refuses nothing and says that it could not read the version.
 
 A data disk or a node you remove from the topology loses its volumes when the plan is applied. Before it asks, the command lists each volume the plan deletes or replaces.
 
