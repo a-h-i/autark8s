@@ -86,12 +86,12 @@ It needs the GitHub CLI (`gh`), installed and logged in. A v0.0 project's CLI do
 A step of a version can need you or fail: a file it could not merge, a step that exits with an error, or a commit hook that refuses the commit. `update` then stops with that version's changes in the working tree, uncommitted unless the commit hook was the only failure, and the versions before it committed on the branch. It exits with status 1, installs nothing and prints no release notes. It prints the version, the branch, each file to fix with why (`conflict` for a merge it could not do, or the step's own words), and two commands, naming the CLI you started the update with; if a step fails after an earlier merge conflict, it prints `failed at <v>` instead of `stopped at <v>` and still lists the conflicted files:
 
 ```text
-stopped at v0.1.2 on branch deps/autark8s; committed: v0.1.1
+stopped at v0.2.2 on branch deps/autark8s; committed: v0.2.1
 fix these files, then go on or give up:
   kubernetes/observability/apps/lgtm/alertmanager-patch.yaml: conflict
 how to settle a conflict: https://autark8s.org/docs/latest/runbooks/update-a-project/
-go on:   mise exec autark8s@v0.1.0 -- autark8s update --continue
-give up: mise exec autark8s@v0.1.0 -- autark8s update --abort
+go on:   mise exec autark8s@v0.2.0 -- autark8s update --continue
+give up: mise exec autark8s@v0.2.0 -- autark8s update --abort
 ```
 
 1. **Fix the files.** In a file with a conflict, git's markers hold three versions of each part it could not merge: `<<<<<<< ours` is yours, `||||||| <release>` is the file as the release you came from shipped it, and `>>>>>>> <version>` as the version ships it. Keep what you need of both and delete the markers.
