@@ -29,9 +29,11 @@ e2e_move_raft_indexes() {
   e2e_adopter talosctl -n "$1" etcd status | awk 'NR > 1 { for (i = NF; i > 3; i--) if ($i == "true" || $i == "false") { print $(i - 3); break } }'
 }
 
-# Both nodes answer, and their raft indexes differ by at most 10: the cluster writes between the two reads.
+# Every node of the comma-separated list answers, and their raft indexes differ by at most 10: the cluster writes between the reads.
 e2e_move_raft_close() {
-  e2e_move_raft_indexes "$1" | awk 'NR == 1 { low = high = $1 } { if ($1 < low) low = $1; if ($1 > high) high = $1 } END { exit !(NR == 2 && high - low <= 10) }'
+  local -a nodes
+  IFS=, read -ra nodes <<<"$1"
+  e2e_move_raft_indexes "$1" | awk -v nodes="${#nodes[@]}" 'NR == 1 { low = high = $1 } { if ($1 < low) low = $1; if ($1 > high) high = $1 } END { exit !(NR == nodes && high - low <= 10) }'
 }
 
 # The API answers: through its name, and at the address of each host named.
@@ -85,10 +87,10 @@ e2e_move_proxy_new() {
   e2e_runbook "autark8s host configure $M_OLD_HOST --apply"
 }
 
-# A plan that replaces talos_cluster would bootstrap a second etcd: the runbook says to answer no. A tainted resource reads "is tainted, so it must be replaced".
+# The plan changes talos_cluster in place: the runbook says to answer no to one that replaces it.
 e2e_move_no_replace() {
   e2e_plain "$1"
-  ! rg -q 'talos_cluster\.this (is tainted, so it |)(must|will) be replaced' "$1.plain" || e2e_fail "$2" "the plan replaces talos_cluster"
+  e2e_no_new_etcd "$1.plain" "$2"
   rg -q 'talos_cluster\.this will be updated in-place' "$1.plain" || e2e_fail "$2" "the plan does not change talos_cluster in place"
 }
 
@@ -231,10 +233,7 @@ e2e_judge_move_nodes() {
     kubectl --request-timeout=210s wait --for=condition=Ready=Unknown node/small-worker-1 --timeout=120s
   fi
   kubectl --request-timeout=30s get nodes
-  kubectl --request-timeout=30s get nodes -o json | jq -e --arg new "$M_NEW" '
-    ([.items[].metadata.name] | sort) == [$new, "small-worker-1"] and
-    all(.items[]; any(.status.conditions[]; .type == "Ready" and .status == "True"))' >/dev/null \
-    || e2e_fail nodes "the nodes must be $M_NEW and small-worker-1, both Ready"
+  E2E_NODES="[\"$M_NEW\",\"small-worker-1\"]" e2e_nodes_ready || e2e_fail nodes "the nodes must be $M_NEW and small-worker-1, both Ready"
 }
 
 e2e_judge_move_flux() {

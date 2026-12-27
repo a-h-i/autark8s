@@ -108,16 +108,23 @@ kubeconform_manifests() {
   local builtin='^(v1|(apps|batch|policy|autoscaling|(admissionregistration|apiextensions|apiregistration|authentication|authorization|certificates|coordination|discovery|events|networking|node|scheduling|storage|rbac.authorization|flowcontrol.apiserver)\.k8s\.io)/.+)$'
   local k8s="https://raw.githubusercontent.com/yannh/kubernetes-json-schema/master/{{.NormalizedKubernetesVersion}}-standalone{{.StrictSuffix}}/{{.ResourceKind}}{{.KindSuffix}}.json"
   local crds="https://raw.githubusercontent.com/datreeio/CRDs-catalog/main/{{.Group}}/{{.ResourceKind}}_{{.ResourceAPIVersion}}.json"
-  local manifests part bad=0
-  mkdir -p -- "$cache" || return 1
+  local manifests kubernetes others schemas schema own bad=0
   manifests=$(cat)
-  part=$(B=$builtin yq 'select(.apiVersion | test(strenv(B)))' <<<"$manifests") || return 1
-  if [[ -n $part ]]; then
-    kubeconform -strict -summary -skip CustomResourceDefinition -cache "$cache" -schema-location "$k8s" - <<<"$part" || bad=1
+  kubernetes=$(B=$builtin yq 'select(.apiVersion | test(strenv(B)))' <<<"$manifests") || return 1
+  others=$(B=$builtin yq 'select(.apiVersion | test(strenv(B)) | not)' <<<"$manifests") || return 1
+  # kubeconform writes a schema in place, where another run could read half of it: it gets a folder of its own to write to.
+  mkdir -p -- "$cache" && cache=$(cd -- "$cache" && pwd) && own=$(mktemp -d "$cache/.new.XXXXXX") || return 1
+  schemas=("$cache"/*)
+  [[ ! -e ${schemas[0]} ]] || ln -s -- "${schemas[@]}" "$own/" || bad=1
+  if [[ -n $kubernetes ]]; then
+    kubeconform -strict -summary -skip CustomResourceDefinition -cache "$own" -schema-location "$k8s" - <<<"$kubernetes" || bad=1
   fi
-  part=$(B=$builtin yq 'select(.apiVersion | test(strenv(B)) | not)' <<<"$manifests") || return 1
-  if [[ -n $part ]]; then
-    kubeconform -strict -summary -skip CustomResourceDefinition -cache "$cache" -schema-location "$crds" - <<<"$part" || bad=1
+  if [[ -n $others ]]; then
+    kubeconform -strict -summary -skip CustomResourceDefinition -cache "$own" -schema-location "$crds" - <<<"$others" || bad=1
   fi
+  for schema in "$own"/*; do
+    [[ ! -f $schema || -L $schema ]] || mv -f -- "$schema" "$cache/" || bad=1
+  done
+  rm -rf -- "$own"
   return "$bad"
 }

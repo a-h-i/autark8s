@@ -52,10 +52,6 @@ e2e_move3_members_are() {
   [[ $(e2e_move_members "${M_KEEP_IPS[0]}") == "${want%$'\n'}" ]]
 }
 
-e2e_move3_raft_close() {
-  e2e_move_raft_indexes "$1" | awk 'NR == 1 { low = high = $1 } { if ($1 < low) low = $1; if ($1 > high) high = $1 } END { exit !(NR == 4 && high - low <= 10) }'
-}
-
 e2e_move3_before() {
   e2e_runbook 'eval "$(autark8s cluster kubeconfig small)"
 export TALOSCONFIG="$(autark8s cluster talosconfig small)"
@@ -138,7 +134,7 @@ kubectl wait node/$M_NEW --for=condition=Ready --timeout=5m
 talosctl -n $M_OLD_IP,$M_WORKER_IP,${M_KEEP_IPS[0]},${M_KEEP_IPS[1]},$M_NEW_IP get statichosts
 curl -sk --resolve $M_API:6443:$M_NEW_ADDR https://$M_API:6443/version -w '%{http_code}\n'"
   e2e_move3_members_are "$M_OLD" "${M_KEEP[@]}" "$M_NEW" || e2e_fail joined "etcd must have four voting members, $M_OLD, ${M_KEEP[*]} and $M_NEW, and no learner"
-  e2e_wait 60 e2e_move3_raft_close "$M_OLD_IP,${M_KEEP_IPS[0]},${M_KEEP_IPS[1]},$M_NEW_IP" || e2e_fail joined "the four members do not answer at the same raft index, give or take a few"
+  e2e_wait 60 e2e_move_raft_close "$M_OLD_IP,${M_KEEP_IPS[0]},${M_KEEP_IPS[1]},$M_NEW_IP" || e2e_fail joined "the four members do not answer at the same raft index, give or take a few"
   e2e_wait 300 e2e_move_new_pods_ready || e2e_fail joined "$M_NEW's API server, controller manager and scheduler are not Ready"
   for ip in $M_OLD_IP $M_WORKER_IP "${M_KEEP_IPS[@]}" $M_NEW_IP; do
     hosts=$(e2e_adopter talosctl -n "$ip" get statichosts "$M_API" | awk 'NR > 1 { $1 = ""; print }')
@@ -232,49 +228,15 @@ e2e_judge_move3_nodes() {
     kubectl --request-timeout=210s wait --for=condition=Ready=Unknown node/small-worker-1 --timeout=120s
   fi
   kubectl --request-timeout=30s get nodes
-  kubectl --request-timeout=30s get nodes -o json | jq -e --arg new "$M_NEW" '
-    ([.items[].metadata.name] | sort) == ["small-cp-2", "small-cp-3", $new, "small-worker-1"] and
-    all(.items[]; any(.status.conditions[]; .type == "Ready" and .status == "True"))' >/dev/null \
-    || e2e_fail nodes "the nodes must be small-cp-2, small-cp-3, $M_NEW and small-worker-1, all Ready"
-}
-
-# The pods that are not ready and are not a finished Job's, one per line; "kubectl-failed" when the API gives no answer.
-e2e_pods_not_ready() {
-  local pods
-  pods=$(kubectl --request-timeout=30s get pods -A -o json) || {
-    echo kubectl-failed
-    return
-  }
-  jq -r '.items[] | select(.status.phase != "Succeeded") | select((any(.status.conditions[]?; .type == "Ready" and .status == "True")) | not)
-    | .metadata.namespace + "/" + .metadata.name' <<<"$pods" || echo jq-failed
-}
-
-# One line per container: its pod's UID, its name and its restart count.
-e2e_pods_restarts() {
-  kubectl --request-timeout=30s get pods -A -o json | jq -r '.items[] | .metadata.uid as $uid | .status.containerStatuses[]? | "\($uid) \(.name) \(.restartCount)"' | sort
-}
-
-# The containers of the first list that restarted by the second.
-e2e_pods_restarted() {
-  join -j1 <(awk '{ print $1 "/" $2, $3 }' <<<"$1" | sort) <(awk '{ print $1 "/" $2, $3 }' <<<"$2" | sort) | awk '$3 > $2 { print $1 }'
+  E2E_NODES="[\"small-cp-2\",\"small-cp-3\",\"$M_NEW\",\"small-worker-1\"]" e2e_nodes_ready || e2e_fail nodes "the nodes must be small-cp-2, small-cp-3, $M_NEW and small-worker-1, all Ready"
 }
 
 # Every pod that is not a finished Job's is ready, and stays so for a minute with no container restarting.
 e2e_judge_move3_pods() {
-  local before after unready
   if e2e_broken "$E2E_STAGE:pods"; then
     kubectl --request-timeout=30s run e2e-bad --image=registry.invalid/none:1 --restart=Never
   fi
-  e2e_wait 300 eval '[[ -z $(e2e_pods_not_ready) ]]' || e2e_fail pods "pods are not ready after the move: $(e2e_pods_not_ready | tr '\n' ' ')"
-  before=$(e2e_pods_restarts)
-  for _ in 1 2 3 4 5 6; do
-    sleep 10
-    unready=$(e2e_pods_not_ready)
-    [[ -z $unready ]] || e2e_fail pods "a pod stopped being ready within a minute: $(tr '\n' ' ' <<<"$unready")"
-  done
-  after=$(e2e_pods_restarts)
-  [[ -n $after ]] || e2e_fail pods "the pods' restarts could not be read"
-  [[ -z $(e2e_pods_restarted "$before" "$after") ]] || e2e_fail pods "a container restarted within the minute: $(e2e_pods_restarted "$before" "$after" | tr '\n' ' ')"
+  e2e_judge_pods_stay 300 e2e_pods_not_ready
 }
 
 e2e_judge_move3_dns() {

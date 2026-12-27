@@ -8,12 +8,14 @@
 - **Why:** it is the likeliest real disaster, and [#378](https://github.com/a-h-i/autark8s/issues/378) says such a host fails every plan of its clusters, so the pages as run lead the reader into a dead end.
 - **Rejected:** saying "not run" on the entry page. The reader would have no path at all.
 
-### A dead host gets a page with today's commands
+### A dead host is removed with a command: `host remove`
 
-- **Decided (Ahmed, 2026-12-23):** a page, "the host is gone for good", with the commands used in the discovery runs, leading into the recovery pages.
-- **Why:** the discovery runs showed a path with today's commands, by hand, and an adopter with a dead server needs it now.
-- **Its one dangerous step,** `cluster tofu <cluster> -- state rm 'module.host["<dead>"]'`, is typed by hand with no check of the name, of what is forgotten, or of whether the host is really off. The page guards it in words. The command that guards it, `cluster forget-host`, is CLI work and left this plan: see "The CLI's work is tracked in #1158".
-- **Rejected:** waiting for the command, because adopters would have no path until it ships.
+- **Decided (Ahmed, 2026-12-27):** a command takes a dead host out of the project, and the page is built on it. It replaces the decision of 2026-12-23, a page with today's commands first.
+- **Why:** the one dangerous step was `cluster tofu <cluster> -- state rm 'module.host["<dead>"]'`, typed by hand on a bad day, with no check of the name or of what is forgotten.
+- **`host remove`, not `cluster forget-host`:** the CLI's commands are a thing and a verb, and `host add` has no counterpart. One run covers every cluster on the host.
+- **It edits the topology itself.** Only where each VM goes is the operator's choice: `--move <cluster>/<vm>=<host>`, or `--destroy <cluster>/<vm>` when there is no room, since the VM and its data are gone anyway.
+- **What it costs:** an adopter has no path until the command ships.
+- **Rejected:** one new host for all VMs, because a live host may not have room for them all; an option on `cluster sync`, because it puts a rare and dangerous step in the command run every day.
 
 ### Three control planes with quorum lost is run
 
@@ -24,7 +26,7 @@
 ### The CLI's work is tracked in #1158, not in this plan
 
 - **Decided (Ahmed, 2026-12-23):** this plan ends when the pages are proven and fit for their reader. What the CLI should do for an adopter's cluster over its life is [#1158](https://github.com/a-h-i/autark8s/issues/1158), and these left the plan for it:
-  - `cluster forget-host`, the guarded way to take a dead host out;
+  - the guarded way to take a dead host out, which came back on 2026-12-27 as `host remove`;
   - scheduled snapshots ([#1029](https://github.com/a-h-i/autark8s/issues/1029));
   - `cluster sync` refusing the mistakes the pages warn about, and the pages' checks as one command;
   - the two wrong-cluster faults, [#1061](https://github.com/a-h-i/autark8s/issues/1061) and [#1065](https://github.com/a-h-i/autark8s/issues/1065).

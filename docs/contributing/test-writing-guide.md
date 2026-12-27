@@ -145,6 +145,7 @@ These are tested on rendered scenarios and fakes, on this machine, or on [a host
 - **A test gives devices in an order the code doesn't expect,** and with names that changed: code finds a device by its ID ([design/hosts.md](../../design/hosts.md#how-a-device-is-found)).
 - **A capture from a real host becomes a fixture before the code is written.** A real install on a mirror has a third array and two signatures on the EFI array's members, which a design taken from the docs missed.
 - **A test of calls and their order runs the real tools where a container holds them,** with a wrapper that notes each call and runs the tool ([network-activate](../../mise-tasks/tests/manage-hosts/network-activate)).
+- **A step that could harm this machine runs on a `PATH` of the fakes and the few basics it needs,** and nothing else ([storage-ops](../../mise-tasks/tests/manage-hosts/storage-ops)). With the fakes only put first, a tool nobody faked is the machine's own.
 - **A playbook runs whole in a fixture repo** whose hosts have TEST-NET addresses (RFC 5737), with a fake `ssh` that plays the server ([install-play-real-run](../../mise-tasks/tests/manage-hosts/install-play-real-run)).
 - **A test of a guard checks which tasks ran,** not only the exit code. A run that stops early can exit 0 having run nothing.
 - **A procedure's guards are shell, and are exercised like shell:** against a fake device tree, in an interactive shell without `set -e`, for each mistyped or empty name. A guard that looks only at the arrays the good drive belongs to passes with the two ids swapped.

@@ -208,47 +208,47 @@ url = "https://github.com/santhosh-tekuri/jsonschema/releases/download/v6.0.3/jv
 url_api = "https://api.github.com/repos/santhosh-tekuri/jsonschema/releases/assets/503737560"
 
 [[tools.autark8s]]
-version = "0.2.3"
+version = "0.2.4"
 backend = "github:a-h-i/autark8s"
-specifiers = ["v0.2.3"]
+specifiers = ["v0.2.4"]
 
 [tools.autark8s.options]
 matching_regex = "^autark8s-[0-9]"
 
 [tools.autark8s."platforms.linux-arm64"]
-checksum = "sha256:edd1f22004f4fd303a1064686602293011e86ab1f251e0387d4b9ddac7573819"
-url = "https://github.com/a-h-i/autark8s/releases/download/v0.2.3/autark8s-0.2.3-linux-arm64.tar.gz"
-url_api = "https://api.github.com/repos/a-h-i/autark8s/releases/assets/945209052"
+checksum = "sha256:6e4de63f50ff5fc34a4a640f5ab70d19d019da8c397b9fb02fc1929b225f1a15"
+url = "https://github.com/a-h-i/autark8s/releases/download/v0.2.4/autark8s-0.2.4-linux-arm64.tar.gz"
+url_api = "https://api.github.com/repos/a-h-i/autark8s/releases/assets/951448100"
 provenance = "github-attestations"
 
 [tools.autark8s."platforms.linux-arm64-musl"]
-checksum = "sha256:edd1f22004f4fd303a1064686602293011e86ab1f251e0387d4b9ddac7573819"
-url = "https://github.com/a-h-i/autark8s/releases/download/v0.2.3/autark8s-0.2.3-linux-arm64.tar.gz"
-url_api = "https://api.github.com/repos/a-h-i/autark8s/releases/assets/945209052"
+checksum = "sha256:6e4de63f50ff5fc34a4a640f5ab70d19d019da8c397b9fb02fc1929b225f1a15"
+url = "https://github.com/a-h-i/autark8s/releases/download/v0.2.4/autark8s-0.2.4-linux-arm64.tar.gz"
+url_api = "https://api.github.com/repos/a-h-i/autark8s/releases/assets/951448100"
 provenance = "github-attestations"
 
 [tools.autark8s."platforms.linux-x64"]
-checksum = "sha256:eaa9e4ece6acaf20ace0ce423f288fbc24a0eb3f3bfa4e22f3d8d6284e54bb6e"
-url = "https://github.com/a-h-i/autark8s/releases/download/v0.2.3/autark8s-0.2.3-linux-amd64.tar.gz"
-url_api = "https://api.github.com/repos/a-h-i/autark8s/releases/assets/945209056"
+checksum = "sha256:ee5161475765321b249723b4f9bd56a57ebacaa8d473e4486a7beeab212f716d"
+url = "https://github.com/a-h-i/autark8s/releases/download/v0.2.4/autark8s-0.2.4-linux-amd64.tar.gz"
+url_api = "https://api.github.com/repos/a-h-i/autark8s/releases/assets/951448091"
 provenance = "github-attestations"
 
 [tools.autark8s."platforms.linux-x64-musl"]
-checksum = "sha256:eaa9e4ece6acaf20ace0ce423f288fbc24a0eb3f3bfa4e22f3d8d6284e54bb6e"
-url = "https://github.com/a-h-i/autark8s/releases/download/v0.2.3/autark8s-0.2.3-linux-amd64.tar.gz"
-url_api = "https://api.github.com/repos/a-h-i/autark8s/releases/assets/945209056"
+checksum = "sha256:ee5161475765321b249723b4f9bd56a57ebacaa8d473e4486a7beeab212f716d"
+url = "https://github.com/a-h-i/autark8s/releases/download/v0.2.4/autark8s-0.2.4-linux-amd64.tar.gz"
+url_api = "https://api.github.com/repos/a-h-i/autark8s/releases/assets/951448091"
 provenance = "github-attestations"
 
 [tools.autark8s."platforms.macos-arm64"]
-checksum = "sha256:3c3aa778cc05e1a66e6391760ef4f4653eac1d6a287ce855f5b4ed42d391220d"
-url = "https://github.com/a-h-i/autark8s/releases/download/v0.2.3/autark8s-0.2.3-darwin-arm64.tar.gz"
-url_api = "https://api.github.com/repos/a-h-i/autark8s/releases/assets/945209055"
+checksum = "sha256:b48eb8f224c9ceeb4e5bded0d9e1ce9209cd6dd144736d74c88b61d562085b88"
+url = "https://github.com/a-h-i/autark8s/releases/download/v0.2.4/autark8s-0.2.4-darwin-arm64.tar.gz"
+url_api = "https://api.github.com/repos/a-h-i/autark8s/releases/assets/951448088"
 provenance = "github-attestations"
 
 [tools.autark8s."platforms.macos-x64"]
-checksum = "sha256:5bf04db5f38e323ed79e72a25e5cf4fdc07cf2545c64664e038adcf585b6dd8d"
-url = "https://github.com/a-h-i/autark8s/releases/download/v0.2.3/autark8s-0.2.3-darwin-amd64.tar.gz"
-url_api = "https://api.github.com/repos/a-h-i/autark8s/releases/assets/945209059"
+checksum = "sha256:235500a5b3fa4e5bfe65dde230b67e8b34d8a8722c129b48fa4e6c2a4eb530dc"
+url = "https://github.com/a-h-i/autark8s/releases/download/v0.2.4/autark8s-0.2.4-darwin-amd64.tar.gz"
+url_api = "https://api.github.com/repos/a-h-i/autark8s/releases/assets/951448092"
 provenance = "github-attestations"
 
 [[tools.autark8s-dns-route53]]
@@ -780,45 +780,45 @@ checksum = "sha256:584e8ea7a28ae61bd74d550c23883026b6febf7c0def35588a0ff62128875
 url = "https://nodejs.org/dist/v24.24.0/node-v24.24.0-darwin-x64.tar.gz"
 
 [[tools.opentofu]]
-version = "1.13.12"
+version = "1.13.13"
 backend = "aqua:opentofu/opentofu"
-specifiers = ["1.13.12"]
+specifiers = ["1.13.13"]
 
 [tools.opentofu."platforms.linux-arm64"]
-checksum = "sha256:527353c62e14b9204064511e0b41edf01891e920f4ae916bf729513ac850ddc1"
+checksum = "sha256:379df860e3b0961bb78d25762a6ef2b670a461cf40df4da9684221b4d9625a8e"
 checksum_source = "mise-versions"
-url = "https://github.com/opentofu/opentofu/releases/download/v1.13.12/tofu_1.13.12_linux_arm64.tar.gz"
-url_api = "https://api.github.com/repos/opentofu/opentofu/releases/assets/896042692"
+url = "https://github.com/opentofu/opentofu/releases/download/v1.13.13/tofu_1.13.13_linux_arm64.tar.gz"
+url_api = "https://api.github.com/repos/opentofu/opentofu/releases/assets/922255874"
 
 [tools.opentofu."platforms.linux-arm64-musl"]
-checksum = "sha256:527353c62e14b9204064511e0b41edf01891e920f4ae916bf729513ac850ddc1"
+checksum = "sha256:379df860e3b0961bb78d25762a6ef2b670a461cf40df4da9684221b4d9625a8e"
 checksum_source = "mise-versions"
-url = "https://github.com/opentofu/opentofu/releases/download/v1.13.12/tofu_1.13.12_linux_arm64.tar.gz"
-url_api = "https://api.github.com/repos/opentofu/opentofu/releases/assets/896042692"
+url = "https://github.com/opentofu/opentofu/releases/download/v1.13.13/tofu_1.13.13_linux_arm64.tar.gz"
+url_api = "https://api.github.com/repos/opentofu/opentofu/releases/assets/922255874"
 
 [tools.opentofu."platforms.linux-x64"]
-checksum = "sha256:febcebe26ebe2929634b30af516666aa37ca41a96d327c05282180e3f135eaa7"
+checksum = "sha256:a3abfbe70027d0fe860b3c47d8fb4cdc7c306a74cc7ffaf1761cd7a99234088f"
 checksum_source = "mise-versions"
-url = "https://github.com/opentofu/opentofu/releases/download/v1.13.12/tofu_1.13.12_linux_amd64.tar.gz"
-url_api = "https://api.github.com/repos/opentofu/opentofu/releases/assets/896042155"
+url = "https://github.com/opentofu/opentofu/releases/download/v1.13.13/tofu_1.13.13_linux_amd64.tar.gz"
+url_api = "https://api.github.com/repos/opentofu/opentofu/releases/assets/922254670"
 
 [tools.opentofu."platforms.linux-x64-musl"]
-checksum = "sha256:febcebe26ebe2929634b30af516666aa37ca41a96d327c05282180e3f135eaa7"
+checksum = "sha256:a3abfbe70027d0fe860b3c47d8fb4cdc7c306a74cc7ffaf1761cd7a99234088f"
 checksum_source = "mise-versions"
-url = "https://github.com/opentofu/opentofu/releases/download/v1.13.12/tofu_1.13.12_linux_amd64.tar.gz"
-url_api = "https://api.github.com/repos/opentofu/opentofu/releases/assets/896042155"
+url = "https://github.com/opentofu/opentofu/releases/download/v1.13.13/tofu_1.13.13_linux_amd64.tar.gz"
+url_api = "https://api.github.com/repos/opentofu/opentofu/releases/assets/922254670"
 
 [tools.opentofu."platforms.macos-arm64"]
-checksum = "sha256:12f61c1179823f2026f62c98c47bbb1a877e6a0b31a895adb864ede393dab655"
+checksum = "sha256:adc367bc4250e6654d937750c45c9d07eab312ada42dabbb9c5d52faaa0e1268"
 checksum_source = "mise-versions"
-url = "https://github.com/opentofu/opentofu/releases/download/v1.13.12/tofu_1.13.12_darwin_arm64.tar.gz"
-url_api = "https://api.github.com/repos/opentofu/opentofu/releases/assets/896041375"
+url = "https://github.com/opentofu/opentofu/releases/download/v1.13.13/tofu_1.13.13_darwin_arm64.tar.gz"
+url_api = "https://api.github.com/repos/opentofu/opentofu/releases/assets/922252302"
 
 [tools.opentofu."platforms.macos-x64"]
-checksum = "sha256:b6c95b9491f2c724a9a74c654e71a627a3a81a347543733f47bc2c9bce7e51ac"
+checksum = "sha256:a6af28fad7da89039391e2b5f9b1fc98ea022c974f839f00b12caee41a102530"
 checksum_source = "mise-versions"
-url = "https://github.com/opentofu/opentofu/releases/download/v1.13.12/tofu_1.13.12_darwin_amd64.tar.gz"
-url_api = "https://api.github.com/repos/opentofu/opentofu/releases/assets/896041362"
+url = "https://github.com/opentofu/opentofu/releases/download/v1.13.13/tofu_1.13.13_darwin_amd64.tar.gz"
+url_api = "https://api.github.com/repos/opentofu/opentofu/releases/assets/922252301"
 
 [[tools."pipx:ansible-core"]]
 version = "2.22.1"

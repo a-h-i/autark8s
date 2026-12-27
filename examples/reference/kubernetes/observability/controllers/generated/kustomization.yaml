@@ -7,6 +7,7 @@ resources:
   - ../../../autark8s/controllers/external-dns/common
   - ../../../autark8s/controllers/adi-bridge
   - external-dns-main
+  - ../../../autark8s/controllers/alloy
 configMapGenerator:
   - name: adi-bridge
     namespace: external-dns
@@ -18,3 +19,8 @@ configMapGenerator:
 patches:
   - path: topolvm-nodes-patch.yaml
   - path: adi-bridge-patch.yaml
+components:
+  - ../../../autark8s/controllers/alloy/signals/metrics
+  - ../../../autark8s/controllers/alloy/signals/logs
+  - ../../../autark8s/controllers/alloy/signals/audit
+  - ../../../autark8s/controllers/alloy/write/local

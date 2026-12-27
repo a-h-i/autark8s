@@ -1,0 +1,7 @@
+component: Fixed
+kind: cli
+body: |-
+  With no schemas in `.cache/kubeconform` yet, as on a first run, one check could read a schema that another was still downloading, and fail with `unexpected EOF`. A schema is now put there when its download is complete.
+custom:
+  Title: |-
+    `autark8s check` no longer reads a schema that is only half downloaded.

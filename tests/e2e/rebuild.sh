@@ -98,9 +98,7 @@ e2e_rebuild_sync_dry() {
   e2e_plain "$dry"
   rg -q '^Plan: ' "$dry.plain" || e2e_fail bootstrap "sync printed no plan"
   rg -q "module\.host\[\"$B_HOST\"\]\.module\.vm\[\"$B_CP\"\]\.libvirt_domain\.this will be created" "$dry.plain" || e2e_fail bootstrap "the plan does not make $B_CP's VM again"
-  if rg -q '^ *# [^ ]*talos_cluster\.this .*(replaced|created)' "$dry.plain"; then
-    e2e_fail bootstrap "sync's plan bootstraps a new etcd (talos_cluster is created or replaced)"
-  fi
+  e2e_no_new_etcd "$dry.plain" bootstrap
   rg -q "module\.host\[\"$B_HOST\"\]\.module\.vm\[\"$B_CP\"\]\.libvirt_volume\.system_controlplane\[0\] will be created" "$dry.plain" || e2e_fail bootstrap "the plan does not make $B_CP's system volume again"
   rg -q "module\.host\[\"$B_HOST\"\]\.module\.vm\[\"$B_CP\"\]\.libvirt_volume\.config_iso will be created" "$dry.plain" || e2e_fail bootstrap "the plan does not make $B_CP's config ISO again"
   rg -q '^Note: Objects have changed outside of OpenTofu' "$dry.plain" || e2e_fail bootstrap "sync's refresh did not find the VM and its volumes gone"
@@ -168,11 +166,7 @@ e2e_judge_rebuild_pods() {
   if e2e_broken rebuild:pods; then
     kubectl --request-timeout=30s -n default run e2e-never-ready --image=registry.invalid/never:0 --restart=Never
   fi
-  e2e_wait 600 e2e_pods_ready || e2e_fail pods "a pod is not Running or Completed 10 minutes after the rebuild"
-  local restarts
-  restarts=$(e2e_container_restarts)
-  sleep 60
-  [[ $(e2e_container_restarts) == "$restarts" ]] && e2e_pods_ready || e2e_fail pods "a pod restarted or stopped being ready in the minute after the pods were ready"
+  e2e_judge_pods_stay 600 e2e_pods_not_ready gone
   e2e_runbook "kubectl get pods -A"
 }
 

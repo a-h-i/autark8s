@@ -1,11 +1,18 @@
 name: install-vm
-# Runs the install playbook against throwaway VMs, one for each shape of host: UEFI or
-# BIOS, the system on one drive or on a mirror, and one that the host playbook set up and
-# that is installed over while it runs (tests/host-vm/install). One job only jumps into the
-# installer, from Debian and from AlmaLinux (tests/host-vm/jump), and one wipes a host that
-# was installed and set up (tests/host-vm/wipe). The install takes a host's
-# packages as the commit builds them, signed with a key made in the job (tests/host-vm/repo.sh), so a
-# change to them runs this workflow too.
+# Installs, reinstalls and wipes hosts for real, on throwaway VMs, through the CLI's own commands. Each
+# job answers one question:
+#   jump                        Do we get into AlmaLinux's installer, from Debian and from AlmaLinux?
+#   uefi-one-drive              Does Anaconda take our EFI partition, and does the host boot?
+#   uefi-mirror-reinstalled     Does a UEFI mirror install, get set up and reboot? Does an install over
+#                               it, while it runs with a VM on it, put a new system in its place?
+#   bios-one-drive-reinstalled  Does Anaconda take our BIOS boot partition, and does the host boot? The
+#                               same after an install over it while it runs?
+#   bios-mirror                 Does a BIOS mirror install, get set up and reboot, with the boot loader on
+#                               both drives?
+#   wipe                        Does `autark8s host wipe` leave nothing readable on any drive?
+# What each does step by step is in the headers of tests/host-vm/{jump,install,wipe}. The install takes a
+# host's packages as the commit builds them, signed with a key made in the job (tests/host-vm/repo.sh), so
+# a change to them runs this workflow too.
 # Its cli/ paths are the packages whose code its host verbs run, not all that they import.
 # A change to only docs, the CLI's Go tests or test data, or mise.toml does not start it.
 on:
@@ -60,18 +67,25 @@ concurrency:
   cancel-in-progress: ${{ !startsWith(github.ref, 'refs/tags/') }}
 jobs:
   install:
+    name: ${{ matrix.does }}
     runs-on: ubuntu-latest
     timeout-minutes: 60
     strategy:
       fail-fast: false
       matrix:
-        variant: [jump, uefi, uefi-mirror, bios, bios-mirror, running, wipe]
+        include:
+          - { scenario: jump, does: "Jump into the installer, from Debian and AlmaLinux" }
+          - { scenario: uefi-one-drive, does: "UEFI, one drive: install" }
+          - { scenario: uefi-mirror-reinstalled, does: "UEFI, mirror: install, set up, install over it while it runs" }
+          - { scenario: bios-one-drive-reinstalled, does: "BIOS, one drive: install, install over it while it runs" }
+          - { scenario: bios-mirror, does: "BIOS, mirror: install, set up" }
+          - { scenario: wipe, does: "UEFI, mirror: install, set up, wipe" }
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
       - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        if: matrix.variant == 'uefi-mirror' || matrix.variant == 'jump'
+        if: matrix.scenario == 'jump'
         with:
           path: .cache/host-vm/standin-debian
           key: host-vm-standin-debian-${{ hashFiles('tests/host-vm/standin-debian') }}
@@ -92,20 +106,20 @@ jobs:
           sudo udevadm trigger --name-match=kvm
           sudo apt-get update
           sudo apt-get install --yes --no-install-recommends qemu-system-x86 qemu-utils ovmf
-      - name: Run the install playbook against a VM
+      - name: Run the scenario on a VM
         env:
-          VARIANT: ${{ matrix.variant }}
+          SCENARIO: ${{ matrix.scenario }}
           IMAGE_RUNTIME: docker
         run: |
-          case $VARIANT in
-            jump | wipe) "tests/host-vm/$VARIANT" ;;
-            *) tests/host-vm/install "$VARIANT" ;;
+          case $SCENARIO in
+            jump | wipe) "tests/host-vm/$SCENARIO" ;;
+            *) tests/host-vm/install "$SCENARIO" ;;
           esac
-      - name: Keep the logs of a failed install
+      - name: Keep the logs of a failed scenario
         if: failure()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: install-vm-${{ matrix.variant }}-logs
+          name: install-vm-${{ matrix.scenario }}-logs
           path: |
             .cache/host-vm/install/*/*.log
             .cache/host-vm/jump/*/*.log

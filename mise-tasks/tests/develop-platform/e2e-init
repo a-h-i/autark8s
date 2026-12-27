@@ -19,9 +19,9 @@
 
 load ../../../tests/scripts/e2e_run
 
-@test "init accepts its three breaks and refuses the cluster and host breaks" {
+@test "init accepts its breaks and refuses the cluster and host breaks" {
   require_cluster_tools
-  for step in quiet waits runs; do
+  for step in quiet waits runs fewer none; do
     run env STUB_NO_CLUSTER=1 E2E_HOST_MEMORY_MIB=1 E2E_HOST_DISK_GIB=1 "$repo/tests/e2e/run" init --break "$step"
     [ "$status" -eq 1 ]
     [[ "$output" == *"init stage needs DNS, registry and OIDC users"* ]]
@@ -84,5 +84,33 @@ load ../../../tests/scripts/e2e_run
   done
   items=$good user=other
   run e2e_alloy_runs https://telemetry.example.com small
+  [ "$status" -ne 0 ]
+}
+
+@test "init takes the signals Alloy collects from what runs on both nodes" {
+  source "$repo/tests/e2e/init.sh"
+  there=$'pod/alloy-a\npod/alloy-b'
+  kubectl() { echo "$there"; }
+  e2e_alloy_components() {
+    [[ -z ${silent:-} ]] || return 1
+    printf '%s\n' loki.write.default prometheus.scrape.node prometheus.scrape.kubelet loki.source.file.pod_logs
+    if [[ $1 == pod/alloy-b ]]; then
+      printf '%s\n' "${late[@]}"
+    fi
+  }
+  late=()
+  e2e_alloy_collects metrics logs
+  run e2e_alloy_collects metrics logs audit
+  [ "$status" -ne 0 ]
+  run e2e_alloy_collects metrics
+  [ "$status" -ne 0 ]
+  late=(loki.source.file.audit)
+  run e2e_alloy_collects metrics logs
+  [ "$status" -ne 0 ]
+  late=() there=pod/alloy-a
+  run e2e_alloy_collects metrics logs
+  [ "$status" -ne 0 ]
+  there=$'pod/alloy-a\npod/alloy-b' silent=1
+  run e2e_alloy_collects metrics logs
   [ "$status" -ne 0 ]
 }

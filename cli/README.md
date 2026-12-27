@@ -52,7 +52,7 @@ cli/
 - **A command with subcommands is a folder in `cmd/`,** named after it: the command in `<name>.go`, and each subcommand in a file of its own. A subcommand that gets subcommands becomes a folder inside it, the same way.
 - **A command's file holds its wiring only:** its name, its help, its flags, and one call into `internal/`. What the command does to a project is in `internal/`, where it is tested without a command line.
 - **A flag more than one command takes** is in `cmd/flags/`.
-- **An argument that names something of the project** is completed by `cmd/completion/`: the command sets `ValidArgsFunction: completion.Names(<kind>)`.
+- **An argument that names something of the project** is completed by `cmd/completion/`: the command sets `ValidArgsFunction: completion.Names(<kind>)`, or `completion.Repeated(<kind>)` where it takes several names without duplicates.
 - **A command names the files it wrote with `cmd/report/`:** `created` and `changed` lines, each path relative to the project's root, so the output is the same from any folder.
 - **A component a cluster can add is one file in `internal/component/`,** named after it, and a line in that package's list. It says what it adds to which layer; `internal/kustomization/` does the editing, and `internal/topology/` answers what the topology says about a cluster.
 

@@ -18,7 +18,7 @@ variable "build_dir" {
 }
 
 module "cluster" {
-  source       = "oci://ghcr.io/a-h-i/autark8s/tofu//cluster?digest=sha256:ccece9d82c3781846101bde17d8c8173e6e620c7b92c32f931c28395a54f4309"
+  source       = "oci://ghcr.io/a-h-i/autark8s/tofu//cluster?digest=sha256:acfc9902916b2906cdc049d2ed162cff59accc7346bc40a06f79019add36ebee"
   project_dir  = "${path.module}/../../.."
   cluster      = local.cluster
   talos_client = var.talos_client
@@ -26,7 +26,7 @@ module "cluster" {
 }
 
 module "host" {
-  source   = "oci://ghcr.io/a-h-i/autark8s/tofu//cluster-host?digest=sha256:ccece9d82c3781846101bde17d8c8173e6e620c7b92c32f931c28395a54f4309"
+  source   = "oci://ghcr.io/a-h-i/autark8s/tofu//cluster-host?digest=sha256:acfc9902916b2906cdc049d2ed162cff59accc7346bc40a06f79019add36ebee"
   for_each = module.cluster.hosts
   providers = {
     libvirt = libvirt.host[each.key]

@@ -41,7 +41,7 @@ type Unlocker struct {
 	// SSHOptions go to ssh after the options that turn connection sharing off and check the host's key.
 	// -S or -M among them turn sharing back on.
 	SSHOptions []string
-	// Err receives what the host printed when it asked for nothing.
+	// Err receives a line when a host is waited for, and what it printed when it asked for nothing.
 	Err io.Writer
 	// PromptWait is how long a connection may take to show the prompt.
 	PromptWait time.Duration
@@ -51,12 +51,12 @@ type Unlocker struct {
 	AfterWait time.Duration
 	// Settle is how long the boot is given to open the other volumes before the host is asked whether it still asks.
 	Settle time.Duration
-	// AskWait is how long an initramfs that answers SSH may take to ask: it asks once it has found the drives.
+	// AskWait is how long an initramfs that answers SSH may take to ask: with a mirror's drive gone, dracut waits 120 seconds for it.
 	AskWait time.Duration
 }
 
 // Defaults are the waits a real host needs.
-var Defaults = Unlocker{PromptWait: 30 * time.Second, Quiet: 500 * time.Millisecond, AfterWait: 60 * time.Second, Settle: 8 * time.Second, AskWait: 60 * time.Second}
+var Defaults = Unlocker{PromptWait: 30 * time.Second, Quiet: 500 * time.Millisecond, AfterWait: 60 * time.Second, Settle: 8 * time.Second, AskWait: 4 * time.Minute}
 
 // Host types passphrase, without its trailing newlines, at the prompt of the host at address, only after the host asks for it.
 func (u Unlocker) Host(ctx context.Context, address string, passphrase []byte) error {
@@ -67,6 +67,7 @@ func (u Unlocker) Host(ctx context.Context, address string, passphrase []byte) e
 	deadline := time.Now().Add(u.AskWait)
 	var s *session
 	var err error
+	waiting := false
 	for {
 		if s, err = u.connect(ctx, address); err != nil {
 			return err
@@ -80,6 +81,10 @@ func (u Unlocker) Host(ctx context.Context, address string, passphrase []byte) e
 		}
 		code := s.wait()
 		if eof && code == 0 && time.Now().Before(deadline) && u.inInitramfs(ctx, address) {
+			if !waiting {
+				waiting = true
+				fmt.Fprintf(u.Err, "%s does not ask for its passphrase yet: waiting up to %.0f minutes. With a drive of its mirror gone, it asks after about two.\n", address, u.AskWait.Minutes())
+			}
 			time.Sleep(2 * time.Second)
 			continue
 		}
