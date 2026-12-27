@@ -2,6 +2,8 @@ Status: approved 2026-12-26
 
 Amended 2026-12-26 for opt-in signals, as the maintainer decided.
 
+Amended 2026-12-27: a comment on a removed Alloy line is not kept, as the maintainer decided.
+
 # A cluster's Alloy follows the stated ingest
 
 Iteration 1 of [the plan](../design.md#1-a-clusters-alloy-follows-the-stated-ingest).
@@ -116,7 +118,7 @@ Iteration 1 of [the plan](../design.md#1-a-clusters-alloy-follows-the-stated-ing
 
 - **Given** a v0.2 project of a shape below, with my own comments in its files
 - **When** I run `autark8s update`
-- **Then** the project states its ingest as below, my comments are kept, each cluster and the shared settings build the same manifests as before from the same platform release, and the hosts send to the same address
+- **Then** the project states its ingest as below, my comments on lines that stay are kept and a comment on a removed Alloy line goes with it, each cluster and the shared settings build the same manifests as before from the same platform release, and the hosts send to the same address
 - **And** `autark8s check` passes, and a sync of each cluster changes nothing
 
 | The v0.2 project                                                   | States afterwards                                                                                        |
