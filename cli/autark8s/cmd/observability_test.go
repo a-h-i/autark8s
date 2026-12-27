@@ -7,6 +7,7 @@ package cmd
 import (
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -59,6 +60,36 @@ func TestObservabilitySetShowsBothAddressesAndWhatIsLeft(t *testing.T) {
 				t.Errorf("%v: %v, want an error saying %q\n%s", args, err, want, out)
 			}
 		})
+	}
+}
+
+func TestAChangedAddressNamesTheCredentialsMadeForTheOldOne(t *testing.T) {
+	p := newIngestProject(t, []string{"mon", "ci", "prod"}, "mon", "ci")
+	const replace = "if the new one uses another"
+	for _, c := range []struct {
+		args  []string
+		names []string // the clusters whose credential is named
+	}{
+		{[]string{"--url", ingestOutside}, nil},
+		{[]string{"--url", ingestOutside}, nil},
+		{[]string{"--cluster", "mon", "--url", ingestOutside}, nil},
+		{[]string{"--cluster", "mon"}, []string{"ci"}},
+		{[]string{"--url", ingestOutside}, []string{"mon", "ci"}},
+	} {
+		out := p.must(t, append(append([]string{"observability", "set"}, c.args...), "--apply")...)
+		if strings.Contains(out, replace) != (len(c.names) > 0) {
+			t.Errorf("%v:\n%s", c.args, out)
+		}
+		for _, line := range strings.Split(out, "\n") {
+			if !strings.Contains(line, replace) {
+				continue
+			}
+			for _, name := range []string{"mon", "ci", "prod"} {
+				if named := strings.Contains(line, p.credential(name)); named != slices.Contains(c.names, name) {
+					t.Errorf("%v: names %s: %v\n%s", c.args, name, named, line)
+				}
+			}
+		}
 	}
 }
 

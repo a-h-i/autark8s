@@ -69,12 +69,17 @@ type alloyOf struct {
 	cluster    string
 	own        string // the kustomization, relative to the project's root
 	base       bool
-	nested     bool // without base: a folder of the cluster's own lists Alloy, or the cluster lists parts of it
 	credential bool
 	generated  bool // the kustomization lists the generated folder
 	signals    []string
 	writers    []string
 	unknown    []string
+	through    []string // the other entries that take in Alloy or a part of it, such as a folder of the cluster's own
+}
+
+// listsAlloy says whether the cluster lists Alloy or a part of it, itself or through a folder.
+func (c alloyOf) listsAlloy() bool {
+	return c.base || len(c.signals)+len(c.writers)+len(c.unknown)+len(c.through) > 0
 }
 
 // Apply states the ingest and moves the clusters, and returns the files it changed.
@@ -85,6 +90,9 @@ func (s ObservabilityIngest) Apply(env Env) ([]string, error) {
 	}
 	clusters, err := alloyOfClusters(env.Root)
 	if err != nil {
+		return nil, err
+	}
+	if clusters, err = withTopology(env, clusters); err != nil {
 		return nil, err
 	}
 	docs, err := yamledit.Read(file)
@@ -132,6 +140,24 @@ func (s ObservabilityIngest) Apply(env Env) ([]string, error) {
 		}
 	}
 	return changed, nil
+}
+
+// withTopology are the clusters that have a topology file. It names each other one that lists Alloy.
+func withTopology(env Env, clusters []alloyOf) ([]alloyOf, error) {
+	var with []alloyOf
+	for _, c := range clusters {
+		file := path.Join("topology", "clusters", c.cluster+".yaml")
+		_, err := os.Stat(filepath.Join(env.Root, file))
+		switch {
+		case err == nil:
+			with = append(with, c)
+		case !os.IsNotExist(err):
+			return nil, err
+		case c.listsAlloy():
+			fmt.Fprintf(env.Out, "left the Alloy of the cluster %s as it is in %s: the project has no %s. If the cluster is gone, remove kubernetes/%s; if not, put that file back, take the cluster's Alloy entries out, %s in the file, and run `autark8s cluster sync %s`\n", c.cluster, c.own, file, c.cluster, c.signalsToList(), c.cluster)
+		}
+	}
+	return with, nil
 }
 
 // Continue goes on from the ingest the person stated after a stop.
@@ -284,16 +310,32 @@ func alloyOfClusters(root string) ([]alloyOf, error) {
 				c.writers = append(c.writers, writer)
 			case strings.HasPrefix(entry, alloyEntry+"/"):
 				c.unknown = append(c.unknown, entry)
-			}
-		}
-		if !c.base {
-			if c.nested, err = project.ListsAlloy(root, e.Cluster); err != nil {
-				return nil, err
+			default:
+				takes, err := takesInAlloy(filepath.Dir(file), entry)
+				if err != nil {
+					return nil, err
+				}
+				if takes {
+					c.through = append(c.through, entry)
+				}
 			}
 		}
 		clusters = append(clusters, c)
 	}
 	return clusters, nil
+}
+
+// takesInAlloy says whether the entry of the kustomization in folder is the platform's Alloy or a part of it by another path, or
+// a folder that lists one.
+func takesInAlloy(folder, entry string) (bool, error) {
+	if strings.Contains("/"+entry, "/autark8s/") {
+		return strings.Contains("/"+entry+"/", "/autark8s/controllers/alloy/"), nil
+	}
+	at := filepath.Join(folder, entry)
+	if info, err := os.Stat(at); err != nil || !info.IsDir() {
+		return false, nil
+	}
+	return kustomization.ReachesInto(at, "controllers/alloy", "generated")
 }
 
 // keeps says why the cluster keeps its entries under the ingest; empty when they are what the ingest gives it.
@@ -309,6 +351,8 @@ func (c alloyOf) keeps(root string, ingest project.Ingest) string {
 		return "it lists parts of the platform's Alloy without Alloy itself"
 	case !c.base:
 		return "it lists Alloy in a folder of its own"
+	case len(c.through) > 0:
+		return "it also takes in the platform's Alloy, or a part of it, through " + strings.Join(c.through, " and ") + ", whose signals go in telemetry.signals too"
 	case len(c.unknown) > 0:
 		return "it lists " + strings.Join(c.unknown, " and ") + ", which is no part of the platform's Alloy"
 	case len(c.writers) == 0:
@@ -345,7 +389,7 @@ func (c alloyOf) signalsToList() string {
 
 // follow moves the cluster's entries to its generated folder, and its signals to its topology file, or says why it does not.
 func (c alloyOf) follow(env Env, ingest project.Ingest) ([]string, error) {
-	if !c.base && !c.nested {
+	if !c.listsAlloy() {
 		return nil, nil
 	}
 	why := c.keeps(env.Root, ingest)

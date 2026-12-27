@@ -9,6 +9,8 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"path"
+	"path/filepath"
 	"slices"
 	"strings"
 
@@ -119,7 +121,7 @@ func change(cmd *cobra.Command, to project.Ingest) error {
 	paths := changed(clusters, shared)
 	if from == to && len(paths) == 0 {
 		fmt.Fprintf(out, "%s states %s already, and every cluster's files follow it\n", project.File, describe(to, is))
-		return left(cmd, root, to, clusters)
+		return left(cmd, root, to, clusters, false)
 	}
 	fmt.Fprintf(out, "the project sends its telemetry to: %s\nit would send it to:                 %s\n", describe(from, was), describe(to, is))
 	if from != to {
@@ -153,7 +155,7 @@ func change(cmd *cobra.Command, to project.Ingest) error {
 		report.Plan(out, files)
 	}
 	fmt.Fprintln(out, "commit and push these files: Flux applies them")
-	return left(cmd, root, to, clusters)
+	return left(cmd, root, to, clusters, from.Stated() && was != is)
 }
 
 // plan is what the ingest changes in every cluster on Flux and in the shared settings. It reports every cluster that stops it.
@@ -215,8 +217,20 @@ func describe(i project.Ingest, address string) string {
 	return address + ", the cluster " + i.Cluster
 }
 
-// left says what the ingest leaves for a person.
-func left(cmd *cobra.Command, root string, to project.Ingest, clusters []clusterPlan) error {
+// credentials are the credential files of the clusters that are not the ingest.
+func credentials(root string, to project.Ingest, clusters []clusterPlan) []string {
+	var files []string
+	for _, c := range clusters {
+		file := path.Join("kubernetes", c.name, "controllers", entail.CredentialFile)
+		if _, err := os.Stat(filepath.Join(root, file)); err == nil && c.name != to.Cluster {
+			files = append(files, file)
+		}
+	}
+	return files
+}
+
+// left says what the ingest leaves for a person; moved says that its address is another than before.
+func left(cmd *cobra.Command, root string, to project.Ingest, clusters []clusterPlan, moved bool) error {
 	hosts, err := topology.Hosts(root)
 	if err != nil {
 		return err
@@ -234,6 +248,9 @@ func left(cmd *cobra.Command, root string, to project.Ingest, clusters []cluster
 			if _, err := os.Stat(topology.ClusterFile(root, to.Cluster)); errors.Is(err, os.ErrNotExist) {
 				next = append(next, report.NoIngestCluster(to.Cluster))
 			}
+		}
+		if files := credentials(root, to, clusters); moved && len(files) > 0 {
+			next = append(next, "the address is another, and these credentials were made for the old one; if the new one uses another, replace it with `sops edit`: "+strings.Join(files, ", "))
 		}
 		for _, c := range clusters {
 			lgtm, err := project.RunsLGTM(root, c.name)

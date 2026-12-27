@@ -263,6 +263,24 @@ func TestTheIngestStaysWhileAnyClusterAddsToAlloy(t *testing.T) {
 	}
 }
 
+func TestAnObjectForAlloyInAnotherLayerIsAnAddition(t *testing.T) {
+	for _, layer := range []string{"configs", "apps"} {
+		root := withIngest(t, "{ cluster: t }")
+		sync(t, root)
+		folder := "kubernetes/t/" + layer + "/"
+		write(t, root, folder+"kustomization.yaml", "kind: Kustomization\nresources: [policy.yaml]\n")
+		write(t, root, folder+"policy.yaml", "kind: CiliumNetworkPolicy\nmetadata: { name: ours, namespace: alloy }\n")
+		for name, plan := range map[string]func() error{
+			"no ingest":  func() error { _, err := ForIngest(root, "t", nil, project.Ingest{}); return err },
+			"no signals": func() error { sends(t, root, "[]"); _, err := For(root, "t", nil); return err },
+		} {
+			if err := plan(); err == nil || !strings.Contains(err.Error(), "take policy.yaml out of "+folder+"kustomization.yaml first") {
+				t.Errorf("%s, %s: %v", layer, name, err)
+			}
+		}
+	}
+}
+
 func TestAnAgentOfTheClustersOwnInItsNamespaceIsNoAddition(t *testing.T) {
 	for _, ingest := range []string{"", "{ cluster: t }", "{ url: https://x.example.com }"} {
 		root := withIngest(t, ingest)

@@ -205,6 +205,9 @@ func TestAConfigThatWouldWinOverThePlatformsKeepsTheClusterAsItIs(t *testing.T) 
 					t.Fatal(err)
 				}
 			}
+			if c.ours == "" {
+				c.ours = "kind: Kustomization\nresources: [release.yaml]\n"
+			}
 			write(t, root, "kubernetes/ci/controllers/ours/kustomization.yaml", c.ours)
 			write(t, root, "kubernetes/ci/controllers/ours/release.yaml", "kind: HelmRelease\nmetadata: { name: alloy, namespace: alloy }\nspec: { values: { alloy: { extraEnv: [] } } }\n")
 			write(t, root, "kubernetes/ci/controllers/ours/more/kustomization.yaml", component(ownConfig("alloy-node", "replace", "node.alloy")))
@@ -217,6 +220,55 @@ func TestAConfigThatWouldWinOverThePlatformsKeepsTheClusterAsItIs(t *testing.T) 
 				t.Errorf("kept: %v, said %q", kept, out)
 			}
 		})
+	}
+}
+
+func TestAPartOfAlloyInAFolderOfTheClustersKeepsItAsItIs(t *testing.T) {
+	t.Parallel()
+	for name, c := range map[string]struct {
+		cluster alloyCluster
+		part    string
+	}{
+		"a component with a signal": {alloyCluster{remote.resources, remote.components + "  - tracing\n", true}, "kind: Component\ncomponents: [../../../autark8s/controllers/alloy/signals/traces]\n"},
+		"a component of that one":   {alloyCluster{remote.resources, remote.components + "  - tracing\n", true}, "kind: Component\ncomponents: [more]\n"},
+		"a resource with Alloy":     {alloyCluster{remote.resources + "  - tracing\n", remote.components, true}, "kind: Kustomization\nresources: [../../../autark8s/controllers/alloy]\n"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			root := v023Project(t, v023Settings, map[string]alloyCluster{"observability": local, "ci": c.cluster})
+			if err := os.MkdirAll(filepath.Join(root, "kubernetes/ci/controllers/tracing/more"), 0o755); err != nil {
+				t.Fatal(err)
+			}
+			write(t, root, "kubernetes/ci/controllers/tracing/kustomization.yaml", c.part)
+			write(t, root, "kubernetes/ci/controllers/tracing/more/kustomization.yaml", "kind: Component\ncomponents: [../../../../autark8s/controllers/alloy/signals/traces]\n")
+			before := read(t, root, ownFile("ci"))
+			out, _, err := stateIngest(t, root)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if read(t, root, ownFile("ci")) != before || !strings.Contains(out, "the cluster ci as it is") || !strings.Contains(out, "through tracing") {
+				t.Errorf("said %q, and left:\n%s", out, read(t, root, ownFile("ci")))
+			}
+		})
+	}
+}
+
+func TestAClusterWithNoTopologyFileIsLeftAndNamed(t *testing.T) {
+	t.Parallel()
+	root := v023Project(t, v023Settings, map[string]alloyCluster{"observability": local, "gone": local, "ci": remote})
+	if err := os.Remove(filepath.Join(root, "topology/clusters/gone.yaml")); err != nil {
+		t.Fatal(err)
+	}
+	out, _, err := stateIngest(t, root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if read(t, root, ownFile("gone")) != local.kustomization() || !strings.Contains(out, "the cluster gone as it is") || !strings.Contains(out, "topology/clusters/gone.yaml") {
+		t.Errorf("said %q, and left:\n%s", out, read(t, root, ownFile("gone")))
+	}
+	for _, c := range []string{"observability", "ci"} {
+		if strings.Contains(read(t, root, ownFile(c)), "autark8s/controllers/alloy") {
+			t.Errorf("%s was not moved", c)
+		}
 	}
 }
 

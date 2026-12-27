@@ -196,13 +196,13 @@ func platformParts(folder string) ([]string, error) {
 	return out, nil
 }
 
-// refuseAdditions refuses a cluster that adds to its derived Alloy in its own kustomization, for a plan that takes it away.
+// refuseAdditions refuses a cluster that adds to its derived Alloy in a kustomization of its own, for a plan that takes it away.
 func (p *Plan) refuseAdditions(controllers, cluster string) error {
 	if derived, err := runsDerived(p.root, controllers); err != nil || !derived {
 		return err
 	}
-	added, err := additions(filepath.Join(p.root, controllers))
-	if err != nil || len(added) == 0 {
+	added, err := additionsOf(p.root, cluster)
+	if err != nil || added == "" {
 		return err
 	}
 	why := "it would run none"
@@ -212,7 +212,7 @@ func (p *Plan) refuseAdditions(controllers, cluster string) error {
 	if p.Alloy.Lacks != "" {
 		why = "it would run none without its credential, " + p.Alloy.Lacks
 	}
-	return fmt.Errorf("the cluster %s adds to Alloy, and %s: take %s out of %s first", cluster, why, strings.Join(added, ", "), path.Join(controllers, "kustomization.yaml"))
+	return fmt.Errorf("the cluster %s adds to Alloy, and %s: take %s first", cluster, why, added)
 }
 
 // refuseNoIngest refuses to leave a project without an ingest while a cluster lists Alloy itself, adds to its derived one or runs
@@ -241,12 +241,12 @@ func refuseNoIngest(root string) error {
 			}
 			needs = append(needs, fmt.Sprintf("the cluster %s lists Alloy itself: take %s, and %s where it is listed, out of %s first", c.Cluster, strings.Join(parts, ", "), CredentialFile, project.OwnControllers(c.Cluster)))
 		} else if derived {
-			added, err := additions(folder)
+			added, err := additionsOf(root, c.Cluster)
 			if err != nil {
 				return err
 			}
-			if len(added) > 0 {
-				needs = append(needs, fmt.Sprintf("the cluster %s adds to Alloy, and it would run none: take %s out of %s first", c.Cluster, strings.Join(added, ", "), project.OwnControllers(c.Cluster)))
+			if added != "" {
+				needs = append(needs, fmt.Sprintf("the cluster %s adds to Alloy, and it would run none: take %s first", c.Cluster, added))
 			}
 		}
 		lgtm, err := project.RunsLGTM(root, c.Cluster)
@@ -329,6 +329,24 @@ func (t target) isAlloy() bool {
 }
 
 func (t target) inAlloy() bool { return t.Namespace == alloyNamespace }
+
+// additionsOf are the additions of every layer of the cluster, as "<entries> out of <file>"; empty when there are none.
+func additionsOf(root, cluster string) (string, error) {
+	var out []string
+	for _, layer := range []string{"controllers", "configs", "apps"} {
+		folder := path.Join("kubernetes", cluster, layer)
+		added, err := additions(filepath.Join(root, folder))
+		if errors.Is(err, os.ErrNotExist) {
+			continue
+		} else if err != nil {
+			return "", err
+		}
+		if len(added) > 0 {
+			out = append(out, strings.Join(added, ", ")+" out of "+path.Join(folder, "kustomization.yaml"))
+		}
+	}
+	return strings.Join(out, ", and "), nil
+}
 
 // additions are the entries of the kustomization in folder that are in the platform's Alloy or aimed at it, but for the
 // credential and the generated folder: they do not build, or do not apply, without it.
