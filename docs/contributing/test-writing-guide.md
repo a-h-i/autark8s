@@ -160,7 +160,7 @@ These are tested on rendered scenarios and fakes, on this machine, or on [a host
 - **It has a network namespace of its own.** With `NET_ADMIN`, which reaches nothing outside it, a veth stands for a card.
 - **A fake stays for what the test must make happen at one exact moment,** as a wrapper that does it and then runs the real tool.
 - **The test proves that it is in the container before it changes anything,** with `assert_in_test_host`. The container gets no socket, device or namespace of this machine.
-- **Its pass can be stored.** podman has no daemon, so `strace` follows it, and `sources` names the image's `Containerfile*` (the `Containerfile` and its ignore file). A folder of the repository that is mounted into the container is listed whole (`<folder>/**`): a read there has the container's path, which names no file of the repository. The packages in the image are the newest when it was built, which no source shows. Before the first traced run (`TRACED=1`) after a boot, run `podman unshare true`: `newuidmap` fails under `strace`, and isn't called again once podman has its user namespace.
+- **Its pass can be stored.** podman has no daemon, so `strace` follows it, and `sources` names the image's `Containerfile*` (the `Containerfile` and its ignore file). The packages in the image are the newest when it was built, which no source shows. Before the first traced run (`TRACED=1`) after a boot, run `podman unshare true`: `newuidmap` fails under `strace`, and isn't called again once podman has its user namespace.
 - **It runs with rootless podman on Linux,** skips elsewhere, and fails in CI where podman is missing.
 
 ### The VM tests
