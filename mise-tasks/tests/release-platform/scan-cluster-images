@@ -2,6 +2,7 @@
 #MISE description="Tests for scripts/scan-cluster-images"
 #MISE sources=[
 #MISE   "scripts/traced",
+#MISE   "cli/internal/check/home/lib/lib.sh",
 #MISE   "kubernetes/controllers/adi-bridge/deployment.yaml",
 #MISE   "kubernetes/controllers/external-dns/provider/adi/helmrelease-patch.yaml",
 #MISE   "scripts/scan-cluster-images",
@@ -115,9 +116,10 @@ findings() {
 listing_repo() {
   local d
   fake=$BATS_TEST_TMPDIR/repo
-  mkdir -p "$fake/scripts" "$fake/cli" "$fake/scripts/lib" "$fake/fixture-projects/forgejo/kubernetes" \
+  mkdir -p "$fake/scripts" "$fake/cli/internal/check/home/lib" "$fake/scripts/lib" "$fake/fixture-projects/forgejo/kubernetes" \
     "$fake/kubernetes/controllers/adi-bridge" "$fake/kubernetes/controllers/external-dns/provider/adi"
   cp "$repo/scripts/scan-cluster-images" "$fake/scripts/"
+  cp "$repo/cli/internal/check/home/lib/lib.sh" "$fake/cli/internal/check/home/lib/"
   echo '{}' >"$fake/renovate.json"
   echo 'flux_clusters() { :; }' >"$fake/scripts/lib/lib.sh"
   # The fixture takes external-dns, a part the bridge's patch sits in, and an app.
@@ -287,4 +289,16 @@ LAYER
   run "$fake/scripts/scan-cluster-images" --list
   [ "$status" -eq 0 ]
   [ "$(grep -v -e /adi-bridge: -e /envoy: <<<"$output")" = ghcr.io/controlplaneio-fluxcd/flux-operator:v0.65.0 ]
+}
+
+@test "a variables file yq can't read whole fails the listing, and is named" {
+  listing_repo
+  export CHART='' FLUX=''
+  listing_cluster <<'LAYER'
+{kind: Deployment, spec: {image: "ghcr.io/a/substituted:${tag}"}}
+LAYER
+  echo 'data: {note: {a: b}, tag: 1.2.3}' >"$fake/fixture-projects/forgejo/kubernetes/small/cluster-vars.yaml"
+  run "$fake/scripts/scan-cluster-images" --list
+  [ "$status" -ne 0 ]
+  [[ $output == *"kubernetes/small/cluster-vars.yaml: its variables can't be read"* ]]
 }

@@ -42,19 +42,6 @@ images_of() {
     | select(test("^[a-z0-9][^\\s:]*:[A-Za-z0-9_][A-Za-z0-9_.-]*(@sha256:[a-f0-9]{64})?$"))'
 }
 
-# substitute <cluster>: stdin as Flux substitutes it from the cluster's settings.
-substitute() {
-  local vars=() f manifests off='.metadata.annotations["kustomize.toolkit.fluxcd.io/substitute"] == "disabled"'
-  for f in "kubernetes/$1/cluster-vars.yaml" kubernetes/settings/{,generated/}*-vars.yaml; do
-    [[ $f != *'*'* ]] || continue # a pattern that matches no file
-    mapfile -t -O "${#vars[@]}" vars < <(yq '.data | to_entries | .[] | .key + "=" + .value' "$f")
-  done
-  manifests=$(cat)
-  yq "select(($off) | not)" <<<"$manifests" | env -i "${vars[@]}" "$(command -v flux)" envsubst
-  echo ---
-  yq "select($off)" <<<"$manifests"
-}
-
 # chart <cluster> <objects> <HelmRelease>: the release's chart, rendered with its values.
 chart() {
   local cluster=$1 objects=$2 release=$3 ns name source url ref=() args=() key cm target n=0
@@ -116,6 +103,8 @@ list() {
   go build -C "$repo/cli" -o "$work/bin/autark8s" ./autark8s
   export PATH=$work/bin:$PATH AUTARK8S_PLATFORM=$repo/kubernetes
   export REPO_ROOT=$repo/fixture-projects/forgejo AUTARK8S_PROJECT=$repo/fixture-projects/forgejo
+  # shellcheck source=../cli/internal/check/home/lib/lib.sh
+  source "$repo/cli/internal/check/home/lib/lib.sh"
   # shellcheck source=lib/lib.sh
   source "$repo/scripts/lib/lib.sh"
   cd "$REPO_ROOT"
@@ -130,7 +119,7 @@ list() {
     compose_cluster "$tree"
     for layer in controllers configs apps; do
       [[ -f $tree/kubernetes/$cluster/$layer/kustomization.yaml ]] || continue
-      kustomize build "$tree/kubernetes/$cluster/$layer" | substitute "$cluster"
+      kustomize build "$tree/kubernetes/$cluster/$layer" | cluster_substitute "$cluster"
       echo ---
     done >"$tree/manifests.yaml"
     yq -o=json -I0 '.' "$tree/manifests.yaml" >"$tree/objects.json"
@@ -146,7 +135,7 @@ list() {
       printf 'resources: [../autark8s/cluster]\ncomponents:\n'
       yq -N 'select(.kind == "Kustomization") | (.spec.components // [])[] | "  - ../autark8s/cluster/" + .' "kubernetes/$cluster/$cluster.autark8s.yaml"
     } >"$base/kustomization.yaml"
-    kustomize build "$base" | substitute "$cluster" >"$tree/base.yaml"
+    kustomize build "$base" | cluster_substitute "$cluster" >"$tree/base.yaml"
     yq 'select(.kind == "FluxInstance")' "$tree/base.yaml" >"$tree/instance.yaml"
     retry flux-operator build instance -f "$tree/instance.yaml" | images_of >>"$work/images"
     version=$(yq 'select(.kind == "ResourceSet" and .metadata.name == "flux-operator") | .spec.inputs[0].version' "$tree/base.yaml")
