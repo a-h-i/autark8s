@@ -1,6 +1,6 @@
 # Iteration 3a: a dead host
 
-Status: draft
+Status: approved by Ahmed, 2026-12-27
 
 **Outcome:** a host that is gone for good leaves the project with one command, and its clusters are whole again on the hosts that are left. Today every `cluster sync` fails while the host is listed, and the entry page ends at "ask for help".
 
