@@ -2,7 +2,7 @@
 
 `DriveSaturated` fired, or CI jobs, a control plane or another VM on one host are slow, and the host's drives are the suspect. A drive is saturated when requests queue on it faster than it answers them. Every VM on the drive then waits, not only the one that writes.
 
-Open the **Host disk IO** dashboard (`dashboards/hosts/disk-io.json`) on the alert's host, over the time the alert or the slowness covers. Run the commands on this page as root on that host; they only read.
+Open the **Host disk IO** dashboard (`dashboards/hosts/disk-io.json`) on the alert's host, over the time the alert or the slowness covers. The commands on this page only read; run them as root on that host unless a section says otherwise.
 
 ## Healthy
 
@@ -35,6 +35,21 @@ virsh domblkstat <vm> <disk>
 ```
 
 The alert's drive must be at the bottom of the `lsblk` tree. `domblkstat` counts since the VM started: run it twice, a few seconds apart, and compare `wr_bytes` and `flush_operations`.
+
+## etcd on a control plane
+
+If `EtcdWalFsyncSlow` fired, or the host runs a control plane, check etcd's latest slow-disk warnings from your workstation, in the project's root (not on the host). `<ip>` is the address of the control plane on this host, `10.32.<id>.<ip_last_octet>` from `topology/clusters/<cluster>.yaml`.
+
+```sh
+export TALOSCONFIG="$(autark8s cluster talosconfig <cluster>)"
+talosctl -n <ip> logs etcd | grep 'slow fdatasync' | tail -n 5
+talosctl -n <ip> logs etcd | grep 'took too long' | tail -n 5
+```
+
+- If `talosctl` prints no error and no `slow fdatasync` line shows, no recent log sync took over a second. `EtcdWalFsyncSlow` fires from half a second, so if it fired, the drives are still too slow.
+- Warnings during a control-plane join are expected; recent timestamps long after it are the bad sign.
+- Only `slow fdatasync` points to the drives: `took too long` alone can also be CPU, network, or a large request.
+- If `EtcdWalFsyncSlow` fired or `slow fdatasync` keeps appearing, first stop or throttle the VM that loads the drives ([ways out](#ways-out)). If the drives are still too slow for etcd without it, move the control plane to another host with [move-a-control-plane.md](../runbooks/move-a-control-plane.md).
 
 ## Causes seen
 
