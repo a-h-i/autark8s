@@ -290,3 +290,14 @@ func TestUpdateRefusesAProjectOnACheckoutsFolder(t *testing.T) {
 	}
 	unchanged(t, root, start)
 }
+
+func TestUpdateNamesAMirrorOfThePlatformsCollectionWithoutItsCredentials(t *testing.T) {
+	t.Parallel()
+	root := newProject(t, "v0.1.1")
+	write(t, root, "ansible/requirements.yml", "collections:\n  - name: https://user:secret@example.com/autark8s-host-0.1.1.tar.gz\n    type: url\n")
+	git(t, root, "commit", "-qam", "a mirror")
+	_, err := runUpdate(t, root, update.Options{Releases: releases("v0.1.1", "v0.2.0"), Snapshots: update.Registered()})
+	if err == nil || strings.Contains(err.Error(), "secret") || !strings.Contains(err.Error(), "ansible/requirements.yml: the platform's collection on line 2") {
+		t.Errorf("got %v", err)
+	}
+}

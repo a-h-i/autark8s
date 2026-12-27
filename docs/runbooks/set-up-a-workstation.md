@@ -97,6 +97,8 @@ An admin who runs the host playbooks also installs the Ansible collections they 
 mise run ansible-deps
 ```
 
+It needs `git` and GitHub, not Ansible Galaxy. It installs the list and nothing else: a collection you add there needs its dependencies in the list too.
+
 ## 4. Your age key (admin)
 
 1. Create the key:
