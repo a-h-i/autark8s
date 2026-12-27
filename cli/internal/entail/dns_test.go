@@ -5,14 +5,40 @@
 package entail
 
 import (
+	"crypto/ecdsa"
+	"crypto/elliptic"
+	"crypto/rand"
+	"crypto/x509"
+	"crypto/x509/pkix"
+	"encoding/base64"
+	"encoding/pem"
 	"fmt"
+	"math/big"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
+	"time"
 )
+
+func testCACert(t *testing.T, cn string) string {
+	t.Helper()
+	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	tmpl := &x509.Certificate{
+		SerialNumber: big.NewInt(1), Subject: pkix.Name{CommonName: cn}, IsCA: true, BasicConstraintsValid: true,
+		NotBefore: time.Now().Add(-time.Minute), NotAfter: time.Now().Add(time.Hour), KeyUsage: x509.KeyUsageCertSign,
+	}
+	der, err := x509.CreateCertificate(rand.Reader, tmpl, tmpl, &key.PublicKey, key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: der}))
+}
 
 const node = `cp: { host: h3, role: controlplane }`
 
@@ -196,6 +222,71 @@ func TestMultipleAndCustomACMEIssuersRenderInNameOrderAndRemoveLegacyPatch(t *te
 	find(t, configs, "ClusterIssuer", "company-ca")
 	find(t, configs, "ClusterIssuer", "staging")
 	find(t, configs, "CiliumNetworkPolicy", "cert-manager-to-adi-bridge")
+}
+
+func TestPrivateACMEIssuerWithTwoCARootsRendersCABundleWithoutTrustManager(t *testing.T) {
+	a, b := testCACert(t, "ca-a"), testCACert(t, "ca-b")
+	root := dnsProject(t, "main")
+	write(t, root, "trust/a.pem", a)
+	write(t, root, "trust/b.pem", b)
+	write(t, root, "autark8s.yaml", settingsHead+"dns: { infra: { zone: infra.example.com } }\n"+
+		"certificates:\n"+
+		"  issuers:\n"+
+		"    company-ca:\n"+
+		"      acme:\n"+
+		"        server: https://acme.corp.internal:8443/acme/acme/directory\n"+
+		"        ca_roots: [trust/b.pem, trust/a.pem]\n"+
+		"        challenge: dns01\n")
+
+	syncDNS(t, root, twoProviders[:1])
+
+	raw := read(t, root, "kubernetes/t/configs/generated/clusterissuers.yaml")
+	issuers := documents[object](t, raw)
+	if len(issuers) != 1 || issuers[0].Metadata.Name != "company-ca" {
+		t.Fatalf("got issuers %+v", issuers)
+	}
+	want := base64.StdEncoding.EncodeToString([]byte(b + a))
+	if got := issuers[0].Spec["acme"].(map[string]any)["caBundle"]; got != want {
+		t.Errorf("caBundle mismatch:\ngot:  %v\nwant: %s", got, want)
+	}
+	if controllers := build(t, root, "kubernetes/t/controllers"); strings.Contains(controllers, "trust-manager") {
+		t.Errorf("controllers unexpectedly includes trust-manager:\n%s", controllers)
+	}
+}
+
+func TestAliasedCARootsSetsCABundleOnlyOnOptInIssuer(t *testing.T) {
+	ca := testCACert(t, "corp-ca")
+	root := dnsProject(t, "main")
+	write(t, root, "trust/corp.pem", ca)
+	write(t, root, "autark8s.yaml", settingsHead+"dns: { infra: { zone: infra.example.com } }\n"+
+		"trust:\n"+
+		"  roots: &roots\n"+
+		"    - trust/corp.pem\n"+
+		"certificates:\n"+
+		"  issuers:\n"+
+		"    company-ca:\n"+
+		"      acme:\n"+
+		"        server: https://acme.corp.internal:8443/acme/acme/directory\n"+
+		"        ca_roots: *roots\n"+
+		"        challenge: dns01\n"+
+		"    letsencrypt-dns01:\n"+
+		"      acme:\n"+
+		"        server: https://acme-v02.api.letsencrypt.org/directory\n"+
+		"        email: admin@example.com\n"+
+		"        challenge: dns01\n")
+
+	syncDNS(t, root, twoProviders[:1])
+
+	configs := documents[object](t, build(t, root, "kubernetes/t/configs"))
+	corp := find(t, configs, "ClusterIssuer", "company-ca").Spec["acme"].(map[string]any)
+	want := base64.StdEncoding.EncodeToString([]byte(ca))
+	if corp["caBundle"] != want {
+		t.Errorf("company-ca caBundle = %v, want %s", corp["caBundle"], want)
+	}
+	le := find(t, configs, "ClusterIssuer", "letsencrypt-dns01").Spec["acme"].(map[string]any)
+	if _, hasCABundle := le["caBundle"]; hasCABundle {
+		t.Errorf("letsencrypt-dns01 unexpectedly set caBundle: %v", le["caBundle"])
+	}
 }
 
 func TestDNSWritersWithoutCertificatesOmitSolversAndKeepGeneratedEmpty(t *testing.T) {
