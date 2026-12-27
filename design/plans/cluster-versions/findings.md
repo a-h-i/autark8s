@@ -38,12 +38,6 @@ Run on the dev platform: three control planes and one worker on Talos v1.15.0, b
 - **A node is made from the file,** not from the state: a worker added while the file said 1.37.4 and the control planes ran 1.37.3 joined as v1.37.4, a kubelet newer than the API server. The running nodes were not touched [35-39].
 - **So the ISOs matter:** until a sync follows the bump, a node installed from its ISO starts on the old version. This follows from the ISO holding the config; no node was reinstalled.
 
-## A bump with another machine config change
-
-- **Every node takes the new images at once** [09-13]. The file said 1.37.3, the cluster ran 1.37.2 and the change was one sysctl. The apply took 10 s. All four kubelets restarted together, all three API servers, controller managers and schedulers changed within about 15 s, and the API failed for about 9 s. No upgrade ran, so nothing was ordered, waited for or checked.
-- **The plan's actions do not show it, its hash does:** with and without the sysctl it lists the same resources [03, 09]. With the sysctl every `talos_machine` also shows `machine_configuration_hash -> (known after apply)` [09], and a bump-only plan does not [03, 30]. The provider marks the hash unknown only when the config differs beyond the image tags, or is not known at plan time ([`talos_machine_resource.go#L382-L407`](https://github.com/siderolabs/terraform-provider-talos/blob/v0.12.0/pkg/talos/talos_machine_resource.go#L382-L407)). So a guard can read it and let a bump-only sync through.
-- **A skipped minor would pass this way,** and no removed-item check would run: both are `upgrade-k8s`'s, which does not run. `talos_machine` applies with no lock between nodes ([`talos_machine_resource.go#L747-L759`](https://github.com/siderolabs/terraform-provider-talos/blob/v0.12.0/pkg/talos/talos_machine_resource.go#L747-L759)). Not run with a minor.
-
 ## What a guard can read
 
 Each read took under 0.15 s on this cluster [14]. The machine config read covered one node.
@@ -52,15 +46,6 @@ Each read took under 0.15 s on this cluster [14]. The machine config read covere
 - **The API's `/version`:** one API server, whichever answers.
 - **The nodes' `kubeletVersion`:** kubelets only.
 - **The control-plane pods' images:** what runs, so they differ from the machine config while a node is still restarting a pod, as after the interrupt [21, 23].
-
-## What a guard can read in the plan
-
-- **A lost node made again changes no `talos_machine`:** the plan creates its VM, system disk and config ISO, and updates `terraform_data.vms` ([the runbook's plan](../../../docs/runbooks/replace-a-control-plane-while-etcd-has-quorum.md#2-sync), from a live run). An added node's `talos_machine` is created.
-- **The plan's JSON lists what it leaves alone too,** as `no-op`, and what is not known yet under `after_unknown` (`tofu show -json`, run on a root of `terraform_data` resources). So it names every node that exists.
-- **A machine config is applied through the Talos API that a guard reads:** `talos_machine` has the cluster's API name as its endpoint and the node's address as its node ([`main.tf`](../../../tofu/modules/talos-cluster/main.tf)), as the CLI's talosconfig does (source read).
-- **A tainted resource is replaced, not created:** its actions are `delete` and `create` (`tofu show -json`, run on a `terraform_data` resource with OpenTofu 1.13.12).
-- **A bootstrap that failed leaves no `talos_cluster` in the state:** the provider sets the state only at the end of `Create` ([`talos_cluster_resource.go`](https://github.com/siderolabs/terraform-provider-talos/blob/v0.12.0/pkg/talos/talos_cluster_resource.go), source read). So the next plan creates it; that OpenTofu then doesn't mark it tainted is from memory, not run.
-- **`talos_machine` never reads the node here:** the client certificate is write-only, and its Read then returns at once ([`talos_machine_resource.go#L501`](https://github.com/siderolabs/terraform-provider-talos/blob/v0.12.0/pkg/talos/talos_machine_resource.go#L501)). So a node upgraded or changed by hand shows no change in a plan.
 
 ## A `kubernetes_version` change through OpenTofu (source read)
 

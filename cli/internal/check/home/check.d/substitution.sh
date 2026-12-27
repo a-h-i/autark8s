@@ -5,14 +5,14 @@
 
 # No object a cluster's folders build holds a ${...} that Flux's postBuild substitution would
 # rewrite: each is a key a cluster's cluster-vars.yaml or a
-# ConfigMap kubernetes/settings/*-vars.yaml sets, or NAME with a
+# ConfigMap of kubernetes/settings/ or its generated/ sets, or NAME with a
 # default (${NAME:-x}, ${NAME:=x}), unless the object carries
 # kustomize.toolkit.fluxcd.io/substitute: disabled. Flux blanks the operator
 # forms too (${X%/}, ${1}); it leaves the unbraced $labels and $value alone.
 check_substitution() {
   local known f d dir built line id refs ref inner bad=0
   known=
-  for f in kubernetes/settings/*-vars.yaml kubernetes/*/cluster-vars.yaml; do
+  for f in kubernetes/settings/{,generated/}*-vars.yaml kubernetes/*/cluster-vars.yaml; do
     [[ -f $f ]] || continue
     known=$(printf '%s\n%s\n' "$known" "$(yq '.data | keys | .[]' "$f")" | sort -u)
   done

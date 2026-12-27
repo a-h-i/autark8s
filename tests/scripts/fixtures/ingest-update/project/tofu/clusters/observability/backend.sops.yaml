@@ -1,0 +1,17 @@
+access_key_id: ENC[AES256_GCM,data:yiVXDdUns4F7,iv:Mleto7dkc/WvSaX7TOy9J9NliRlaH+jitOEEeODaLkg=,tag:Y3zFvxSELqTMTFSaHDGdHA==,type:str]
+secret_access_key: ENC[AES256_GCM,data:R+2wwf2eknf1,iv:+GL3hJ51YjJw7FOC1J9AHznk9ENEftfmIMCs45pAfec=,tag:lSgZOKKcOpNV5PI1BR5L1Q==,type:str]
+sops:
+    age:
+        - enc: |
+            -----BEGIN AGE ENCRYPTED FILE-----
+            YWdlLWVuY3J5cHRpb24ub3JnL3YxCi0+IFgyNTUxOSBpK0JUWE9BZ2xVaTgrdCs5
+            Ris1eG5hV0s5T0Y2QWNseXZRUHBOMGxZUWtzCmZqUlRCVHYraXY5emdkMmFJVkgw
+            RnVRTWtiUm4xbEUxMHpqQ21HUEZVbVEKLS0tIGpqeXVVcVNnZlVtU284dGJkd0Ro
+            T1JONDFZVnE1ekluSUcxeW1UWTVWTVkKtBkNLOQo8SwKb834p8IFzn3gu3FmppgA
+            7adkqhGPaN1Zxzfw3cCxFbDH/l2mb0XlXlQs7NUEg7vMLgSzR72Obg==
+            -----END AGE ENCRYPTED FILE-----
+          recipient: age19y75d30nfmpj9wegwty8ds3hw6kn27mpfl79dtrwc3vw2k0kqp7s43c3rt
+    lastmodified: "2026-12-26T09:34:15Z"
+    mac: ENC[AES256_GCM,data:Qj2JmauS8BifWUxlEX/BgNVqV9Jqp0LxsHUmpQqOl8bjrF09aaAmUdt29oPL8axigKIlR0AXNZGALuVmN18+KigmxjnD3LYVB2WhVlQNg95DFGAi/QZzU5RJ5Za9dX0qHU024+3VCRbhtV0fXAY2H4ibdUUNoFcF65GZcn1jmpc=,iv:I3IwFiSdE32iNyEbugRXUqJBdidcJaOKDSeW12PBbGs=,tag:9n25ndmZGzeu0G9V8cHI7g==,type:str]
+    unencrypted_suffix: _unencrypted
+    version: 3.13.3

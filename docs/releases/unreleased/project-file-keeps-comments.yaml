@@ -1,0 +1,9 @@
+component: Fixed
+kind: cli
+body: |-
+  `autark8s repo set` and `autark8s repo host-keys` removed a comment written on the line of `repo.url` in `autark8s.yaml`. It now stays.
+
+  `autark8s cluster add` wrote a state bucket whose name is all digits, such as `20261227`, as a number, and `autark8s check` then refused the project file. It is now written as text. If yours was refused for this, put the name under `state.default.s3.bucket` in quotes.
+custom:
+  Title: |-
+    A command that sets a value in `autark8s.yaml` keeps the comment beside it, and writes it as text.

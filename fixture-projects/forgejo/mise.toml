@@ -1,12 +1,12 @@
 # The tools this project runs, pinned. Install them with `mise install`; after a change here, run `mise lock`.
 # The versions are those of cli/internal/project/starter/mise/autark8s.toml (the tool-pins check).
-min_version = "2026.12.5"
+min_version = "2026.12.18"
 
 [tools]
 python = "3.13.18"
 uv = "0.14.0"
 "pipx:ansible-core" = "2.22.1"
-opentofu = "1.13.12"
+opentofu = "1.13.13"
 talosctl = "1.15.0"
 sops = "3.13.3"
 age = "1.4.0"
@@ -68,7 +68,7 @@ run = "autark8s admin check --age"
 # `mise run ansible-deps`: the Ansible collections pinned in ansible/requirements.yml, which `autark8s host` runs.
 [tasks.ansible-deps]
 description = "Install the Ansible collections into ansible/collections"
-run = "ansible-galaxy collection install -r ansible/requirements.yml -p ansible/collections"
+run = "ansible-galaxy collection install --no-deps -r ansible/requirements.yml -p ansible/collections"
 
 # `mise run format`: every formatter below, each on its `sources`.
 [tasks.format]

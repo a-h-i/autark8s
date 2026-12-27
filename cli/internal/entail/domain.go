@@ -98,31 +98,19 @@ func handSetVars(root string) (map[string]string, error) {
 	return set, nil
 }
 
-// refuseMissingACMEEmail refuses unsupported issuers or servers and refuses a cluster that has an ACME issuer when
-// certificates.issuers.letsencrypt-dns01.acme.email is unset.
-func (p *Plan) refuseMissingACMEEmail(d domain, ownConfigs string, b bridged) error {
+// refuseMissingACMEEmail refuses a legacy v0.1 cluster listing configs/letsencrypt-dns01 when
+// certificates.issuers.letsencrypt-dns01.acme.email is unset or its server is not Let's Encrypt production.
+func (p *Plan) refuseMissingACMEEmail(d domain, ownConfigs string) error {
 	listed, err := lists(filepath.Join(p.root, ownConfigs), "resources", letsencryptDNS01)
-	if err != nil {
+	if err != nil || !listed {
 		return err
 	}
-	if listed || len(b.providers) > 0 {
-		if le, ok := d.certs.Issuers[project.LetsEncryptDNS01]; ok && le.ACME != nil && le.ACME.Server != project.LetsEncryptProductionServer {
-			return fmt.Errorf("certificates.issuers.%s.acme.server %q is not supported: set it to %s", project.LetsEncryptDNS01, le.ACME.Server, project.LetsEncryptProductionServer)
-		}
-	}
-	if len(b.providers) > 0 {
-		for _, name := range d.certs.Names() {
-			if name != project.LetsEncryptDNS01 {
-				return fmt.Errorf("certificates.issuers.%s is not supported: remove it from %s", name, project.File)
-			}
-		}
+	if le, ok := d.certs.Issuers[project.LetsEncryptDNS01]; ok && le.ACME != nil && le.ACME.Server != project.LetsEncryptProductionServer {
+		return fmt.Errorf("certificates.issuers.%s.acme.server %q is not supported: set it to %s", project.LetsEncryptDNS01, le.ACME.Server, project.LetsEncryptProductionServer)
 	}
 	if d.acmeEmail != "" {
 		return nil
 	}
-	if listed || len(b.providers) > 0 {
-		return fmt.Errorf("the cluster has a Let's Encrypt issuer and %s states no certificates.issuers.%s.acme.email: add `certificates: {issuers: {%s: {acme: {server: %s, email: <an address Let's Encrypt writes to>, challenge: dns01}}}}` to it",
-			project.File, project.LetsEncryptDNS01, project.LetsEncryptDNS01, project.LetsEncryptProductionServer)
-	}
-	return nil
+	return fmt.Errorf("the cluster lists %s and %s states no certificates.issuers.%s.acme.email: add `certificates: {issuers: {%s: {acme: {server: %s, email: <an address Let's Encrypt writes to>, challenge: dns01}}}}` to it",
+		letsencryptDNS01, project.File, project.LetsEncryptDNS01, project.LetsEncryptDNS01, project.LetsEncryptProductionServer)
 }

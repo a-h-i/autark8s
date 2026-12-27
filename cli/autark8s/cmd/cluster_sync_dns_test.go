@@ -18,7 +18,7 @@ import (
 	"github.com/a-h-i/autark8s/cli/internal/tool/tooltest"
 )
 
-const dnsProject = `observability: { base_remote_url: https://ingest.example.com/acme }
+const dnsProject = `observability: { ingest: { cluster: ci, url: https://ingest.example.com/acme } }
 repo: { url: "ssh://git@github.com/o/p" }
 dns: { infra: { zone: infra.example.com, provider: main },
 providers: { main: { driver: fake, credentials: dns/main.sops.yaml, image: registry.example.com/adi-driver-fake } },
@@ -36,7 +36,7 @@ func newDNSProject(t *testing.T) (syncProject, dnstest.Fake) {
 	stubTool(t, "sops", "#!/bin/sh\necho sops >>"+p.answers+"/calls\n"+
 		"case \"$*\" in *encrypt*) cat ;; *json*) printf '{\"token\":\""+dnstest.Credential+"\"}' ;; "+tooltest.TalosCA(t)+" *) printf eA== ;; esac\n")
 	p.write(t, "autark8s.yaml", dnsProject)
-	p.write(t, "topology/clusters/ci.yaml", "name: ci\nid: 7\napi_hostname: k8s.ci.infra.example.com\n"+
+	p.write(t, "topology/clusters/ci.yaml", "name: ci\nid: 7\napi_hostname: k8s.ci.infra.example.com\ntelemetry: { signals: [metrics, logs, audit] }\n"+
 		"dns: { app_zones: [dev.example.com] }\nnode_pools:\n  controlplane:\n    role: controlplane\n    nodes:\n      "+noDisk+"\n")
 	return p, fake
 }
@@ -410,7 +410,7 @@ func TestSyncRendersTheBridgeInASharedInfraZoneLimitedToTheClustersNames(t *test
 		t.Errorf("the bridge serves the cluster's own zone:\n%s", bridge)
 	}
 	contains(t, p.read(t, "kubernetes/ci/controllers/generated/external-dns-main/helmrelease-patch.yaml"), "path: /spec/values/domainFilters\n  value:\n    - ci.infra.example.com\n")
-	contains(t, p.read(t, "kubernetes/ci/configs/generated/clusterissuer-patch.yaml"), "dnsZones:\n        - ci.infra.example.com\n")
+	contains(t, p.read(t, "kubernetes/ci/configs/generated/clusterissuers.yaml"), "dnsZones:\n            - ci.infra.example.com\n")
 }
 
 func TestSyncServesTheInfraZoneOnceWhenTheClusterAlsoNamesItAsAnAppZone(t *testing.T) {
@@ -428,7 +428,7 @@ func TestSyncServesTheInfraZoneOnceWhenTheClusterAlsoNamesItAsAnAppZone(t *testi
 }
 
 // v01Settings states the two values a v0.1 project adds to take v0.2: the domain and the ACME address, with no provider.
-const v01Settings = `observability: { base_remote_url: https://ingest.example.com/acme }
+const v01Settings = `observability: { ingest: { cluster: ci, url: https://ingest.example.com/acme } }
 repo: { url: "ssh://git@github.com/o/p" }
 dns: { infra: { zone: infra.example.com } }
 certificates: { issuers: { letsencrypt-dns01: { acme: { server: https://acme-v02.api.letsencrypt.org/directory, email: admin@example.com, challenge: dns01 } } } }
@@ -437,7 +437,7 @@ certificates: { issuers: { letsencrypt-dns01: { acme: { server: https://acme-v02
 func TestSyncLeavesDNSTFAndItsStateAloneWhenTheProjectStatesNoProvider(t *testing.T) {
 	p, fake := newTakeoverProject(t)
 	p.write(t, "autark8s.yaml", v01Settings)
-	p.write(t, "topology/clusters/ci.yaml", "name: ci\nid: 7\napi_hostname: k8s.ci.infra.example.com\nnode_pools:\n  controlplane:\n    role: controlplane\n    nodes:\n      "+noDisk+"\n")
+	p.write(t, "topology/clusters/ci.yaml", "name: ci\nid: 7\napi_hostname: k8s.ci.infra.example.com\ntelemetry: { signals: [metrics, logs, audit] }\nnode_pools:\n  controlplane:\n    role: controlplane\n    nodes:\n      "+noDisk+"\n")
 	before := zones(t, fake)
 	out, err := p.sync(t, noTerminal(), "--apply")
 	if err != nil {

@@ -44,7 +44,7 @@ func TestAnUntrackedFileWhereAnUpdateWritesIsRefusedBeforeAnythingChanges(t *tes
 func TestEveryFileARegisteredUpdateWritesIsRefusedWhenUntracked(t *testing.T) {
 	t.Parallel()
 	root := newProject(t, pinned, "a")
-	autark8s(t, "--project", root, "cluster", "component", "add", "a", "app:lgtm")
+	addLGTM(t, root, "a")
 	patch, rules := lgtmMerges(t, "")
 	commitFiles(t, root, map[string]string{
 		at(patchFile, "a"): patch.Bases["v0.0.1"],
@@ -70,8 +70,8 @@ func TestEveryFileARegisteredUpdateWritesIsRefusedWhenUntracked(t *testing.T) {
 	git(t, root, "checkout", "-q", start)
 	var want []string
 	for _, f := range written {
-		// mise's lock files and the pins file have checks of their own.
-		if f == "mise.lock" || f == ".mise/autark8s.toml" || strings.HasPrefix(f, ".mise/locks/") {
+		// mise's lock files and the CLI's mise files have checks of their own.
+		if f == "mise.lock" || f == ".mise/autark8s.toml" || f == ".mise/conf.d/autark8s-completion.toml" || strings.HasPrefix(f, ".mise/locks/") {
 			continue
 		}
 		want = append(want, f)

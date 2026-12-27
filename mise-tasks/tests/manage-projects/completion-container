@@ -1,0 +1,123 @@
+#!/usr/bin/env -S scripts/traced bats
+#MISE description="Tab offers a new project's clusters through mise, in bash, zsh and fish in a container"
+#MISE sources=[
+#MISE   "scripts/traced",
+#MISE   "scripts/test-slice",
+#MISE   "cli/**",
+#MISE   "adi/**",
+#MISE   "go.work",
+#MISE   "images/shell-test-host/Containerfile*",
+#MISE   "tests/scripts/test_host.bash",
+#MISE   "!@gitignore",
+#MISE ]
+#MISE outputs=[".cache/test-notes/manage-projects-completion-container"]
+#MISE output="summary"
+#MISE cache={enabled=true, command_inputs=["scripts/test-capabilities"]}
+# shellcheck shell=bats
+# This Source Code Form is subject to the terms of the Mozilla Public
+# License, v. 2.0. If a copy of the MPL was not distributed with this
+# file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+# A project `autark8s init` made, in a container with the real mise at the project's min_version and no network, and a
+# real Tab in each shell. The checkout's CLI is stamped as a release and put where mise installs the one the project pins.
+
+load ../../../tests/scripts/test_host
+
+# At file scope: bats starts a test's watchdog before setup.
+export BATS_TEST_TIMEOUT=120
+
+setup_file() {
+  # What teardown_file removes: empty until this run makes it, whatever the caller exports.
+  export shell_host=''
+  repo=$(cd "$BATS_TEST_DIRNAME/../../.." && pwd -P)
+  needs_podman
+  cd "$BATS_FILE_TMPDIR" || return
+
+  CGO_ENABLED=0 go build -C "$repo/cli" -trimpath -buildvcs=false -ldflags "-X main.version=v0.0.0" \
+    -o "$BATS_FILE_TMPDIR/release/bin/autark8s" ./autark8s || return
+  release/bin/autark8s init project >/dev/null || return
+  mkdir -p project/topology/clusters
+  touch project/topology/clusters/{ci,production}.yaml
+
+  local folder=$repo/images/shell-test-host hash image slice=()
+  hash=$(sha256sum <"$folder/Containerfile") || return
+  image=localhost/autark8s-shell-test-host:${hash:0:12}
+  podman image exists "$image" || podman build -q -t "$image" -f "$folder/Containerfile" "$folder" >/dev/null || return
+  [ -z "$("$repo/scripts/test-slice" --container podman)" ] || slice=(--cgroup-parent "${AUTARK8S_TEST_SLICE-autark8s_tests.slice}")
+  # --timeout ends the container of a run that was killed before its teardown.
+  shell_host=$(podman run -d --rm --network=none --timeout 300 "${slice[@]}" \
+    -v "$BATS_FILE_TMPDIR/project:/project:Z" -v "$BATS_FILE_TMPDIR/release:/release:ro,z" "$image" sleep 300) || return
+  export shell_host
+
+  local minimum mise
+  minimum=$(yq -p toml -oy -r .min_version project/.mise/autark8s.toml) || return
+  mise=$(inside_shell_host mise --version) || return
+  [ "${mise%% *}" = "$minimum" ] || {
+    echo "the project asks for mise $minimum: pin that version's image in images/shell-test-host/Containerfile"; return 1
+  }
+  # The adopter's machine: each shell activates mise, bash has bash-completion, and no file names autark8s.
+  inside_shell_host bash -euo pipefail <<'SH'
+printf '%s\n' '. /usr/share/bash-completion/bash_completion' 'eval "$(mise activate bash)"' >/root/.bashrc
+echo 'eval "$(mise activate zsh)"' >/root/.zshrc
+mkdir -p /root/.config/fish
+echo 'mise activate fish | source' >/root/.config/fish/config.fish
+cd /project
+mise trust -q
+SH
+  # What `mise install` would download.
+  local installed
+  installed=$(inside_shell_host mise -C /project ls --json autark8s | yq -p json -oy -r '.[0].install_path') || return
+  inside_shell_host sh -c 'mkdir -p "${1%/*}" && ln -s /release "$1"' sh "$installed"
+}
+
+teardown_file() {
+  [ -z "$shell_host" ] || podman rm -f -t 0 "$shell_host" >/dev/null 2>&1 || true
+}
+
+inside_shell_host() {
+  podman exec -i "$shell_host" "$@"
+}
+
+# screen_of <shell>: what its terminal shows, without empty lines.
+screen_of() {
+  inside_shell_host tmux capture-pane -p -t "$1" | sed '/^$/d'
+}
+
+# offered <shell>: the words the terminal shows below the command line, on one line, sorted.
+offered() {
+  screen_of "$1" | awk '/autark8s cluster sync/ { typed = 1; next } typed { for (i = 1; i <= NF; i++) print $i }' \
+    | sort -u | paste -sd ' '
+}
+
+# tab_offers_the_clusters <shell>: goes into the project in that shell, types a command and presses Tab twice.
+tab_offers_the_clusters() {
+  inside_shell_host tmux new-session -d -s "$1" -x 200 -y 50 -c /root "$1"
+  inside_shell_host tmux send-keys -t "$1" 'cd /project && echo in-project' Enter
+  # The prompt that follows comes after mise has read the project.
+  local tries
+  for tries in {1..100}; do
+    ! screen_of "$1" | awk '/^in-project$/ { ran = 1; next } ran { found = 1 } END { exit !found }' || break
+    sleep 0.2
+  done
+  inside_shell_host tmux send-keys -t "$1" -l 'autark8s cluster sync '
+  inside_shell_host tmux send-keys -t "$1" Tab
+  inside_shell_host tmux send-keys -t "$1" Tab
+  for tries in {1..100}; do
+    [ "$(offered "$1")" != "ci production" ] || break
+    sleep 0.2
+  done
+  screen_of "$1" | tee /dev/stderr >/dev/null
+  [ "$(offered "$1")" = "ci production" ]
+}
+
+@test "bash: Tab offers the project's clusters" {
+  tab_offers_the_clusters bash
+}
+
+@test "zsh: Tab offers the project's clusters" {
+  tab_offers_the_clusters zsh
+}
+
+@test "fish: Tab offers the project's clusters" {
+  tab_offers_the_clusters fish
+}

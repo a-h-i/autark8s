@@ -27,7 +27,7 @@ setup_file() {
   cd "$BATS_FILE_TMPDIR" || return
   BATS_TEST_TMPDIR=$BATS_FILE_TMPDIR start_test_host
   export host_id
-  tar -C "$repo/tofu/modules/talos-vm" -c build-iso.sh write-iso.sh host-write-iso.sh | inside root sh -c 'mkdir /module && tar -x --no-same-owner -C /module'
+  tar -C "$repo/tofu/modules/talos-vm" -c build-iso.sh write-iso.sh on-host.sh host-write-iso.sh | inside root sh -c 'mkdir /module && tar -x --no-same-owner -C /module'
   # The workstation's users, by what their ~/.ssh holds: root has a key and the host's key, the others lack one or both.
   inside root bash -euo pipefail <<'SH'
 mkdir -m 755 /pool /keys

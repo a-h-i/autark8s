@@ -14,6 +14,7 @@ import (
 	"github.com/a-h-i/autark8s/cli/autark8s/cmd/flags"
 	"github.com/a-h-i/autark8s/cli/autark8s/cmd/hetzner"
 	"github.com/a-h-i/autark8s/cli/autark8s/cmd/host"
+	"github.com/a-h-i/autark8s/cli/autark8s/cmd/observability"
 	"github.com/a-h-i/autark8s/cli/autark8s/cmd/repo"
 	"github.com/a-h-i/autark8s/cli/autark8s/cmd/secret"
 	"github.com/a-h-i/autark8s/cli/autark8s/cmd/tofu"
@@ -44,7 +45,7 @@ func NewWith(version string, verify func(root string) release.Verifier) *cobra.C
 	}
 	build := buildinfo.Parse(version)
 	flags.AddProject(cmd)
-	cmd.AddCommand(initCommand(build), checkCommand(), doctorCommand(), updateCommand(build, verify), admin.Command(), cluster.Command(build, verify), hetzner.Command(), host.Command(), repo.Command(), vswitch.Command(), secret.Command(), tofu.Command())
+	cmd.AddCommand(initCommand(build), checkCommand(), doctorCommand(), updateCommand(build, verify), admin.Command(), cluster.Command(build, verify), hetzner.Command(), host.Command(), repo.Command(), observability.Command(), vswitch.Command(), secret.Command(), tofu.Command())
 	return cmd
 }
 

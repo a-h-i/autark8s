@@ -52,7 +52,7 @@ func TestSyncTakesAClusterOffDNSTFWithOpenTofu(t *testing.T) {
 	}
 	v01 := fake.Sets(t, "ci.infra.example.com")
 	p := newCommandProject(t,
-		"observability: { base_remote_url: https://ingest.example.com/acme }\nrepo: { url: \"ssh://git@github.com/o/p\" }\n"+
+		"observability: { ingest: { url: https://ingest.example.com/acme } }\nrepo: { url: \"ssh://git@github.com/o/p\" }\n"+
 			"dns: { infra: { zone: infra.example.com, provider: main },\nproviders: { main: { driver: fake, credentials: dns/main.sops.yaml } } }\n",
 		"k8s.ci.infra.example.com", "", `{"token":"`+dnstest.Credential+`"}`,
 		map[string]string{"main.tf": "resource \"terraform_data\" \"vm\" {\n  input = \"cp-1\"\n}\n", "dns.tf": fakeTakeoverDNSTF})
@@ -125,7 +125,7 @@ func newFakeTakeoverProject(t *testing.T, files map[string]string) commandProjec
 		root[name] = content
 	}
 	p := newCommandProject(t,
-		"observability: { base_remote_url: https://ingest.example.com/acme }\nrepo: { url: \"ssh://git@github.com/o/p\" }\n"+
+		"observability: { ingest: { url: https://ingest.example.com/acme } }\nrepo: { url: \"ssh://git@github.com/o/p\" }\n"+
 			"dns: { infra: { zone: infra.example.com, provider: main },\nproviders: { main: { driver: fake, credentials: dns/main.sops.yaml } } }\n",
 		"k8s.ci.infra.example.com", "", `{"token":"`+dnstest.Credential+`"}`, root)
 	p.mustRun(t, "cluster", "tofu", "ci", "--", "init", "-input=false")

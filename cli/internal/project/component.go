@@ -42,8 +42,8 @@ type Added struct {
 // AddComponent adds a component of the platform to a cluster's layers in the project at root. The
 // cluster's folder under kubernetes/ must exist. A cluster that already has it is left as it is.
 func AddComponent(root, cluster, name string) (Added, error) {
-	if component.Removed(name) {
-		return Added{}, fmt.Errorf("%s is not offered: state `dns` in autark8s.yaml, and `autark8s cluster sync` makes the cluster's external-dns and DNS-01 issuer through its writer file (%s)", name, DNSDocs)
+	if fact, ok := component.Removed(name); ok {
+		return Added{}, fmt.Errorf("%s is not offered: %s", name, instead(fact, cluster))
 	}
 	c, ok := component.Find(name)
 	if !ok {
@@ -61,6 +61,11 @@ func AddComponent(root, cluster, name string) (Added, error) {
 	clusters, err := topology.Clusters(root)
 	if err != nil {
 		return Added{}, err
+	}
+	if name == "app:lgtm" {
+		if err := checkIngestCluster(root, cluster); err != nil {
+			return Added{}, err
+		}
 	}
 	about := component.Project{Cluster: cluster, Clusters: clusters}
 	var added Added
@@ -116,8 +121,30 @@ func AddComponent(root, cluster, name string) (Added, error) {
 	return added, nil
 }
 
-// checkFits refuses a cluster that cannot take the component: it fails Requires, has a component
-// the new one conflicts with, or lacks one it needs.
+// instead says how a project gets what a component that left the catalogue gave the cluster.
+func instead(fact component.Fact, cluster string) string {
+	switch fact {
+	case component.Ingest:
+		return "state where the project's telemetry goes with `autark8s observability set`, and `autark8s cluster sync` gives each cluster's Alloy its writer"
+	case component.Signals:
+		return fmt.Sprintf("list traces in telemetry.signals of topology/clusters/%s.yaml, as `telemetry: {signals: [metrics, logs, audit, traces]}`, and run `autark8s cluster sync %s`", cluster, cluster)
+	}
+	return fmt.Sprintf("state `dns` in autark8s.yaml, and `autark8s cluster sync` makes the cluster's external-dns and DNS-01 issuer through its writer file (%s)", DNSDocs)
+}
+
+// checkIngestCluster refuses a cluster that is not the project's ingest: LGTM's listener and certificate take the ingest's name.
+func checkIngestCluster(root, cluster string) error {
+	ingest, err := ReadIngest(root)
+	if err != nil {
+		return err
+	}
+	if ingest.Cluster != cluster {
+		return fmt.Errorf("%s is not the cluster of observability.ingest in %s, whose name LGTM's listener and certificate take: run `autark8s observability set --cluster %s` first", cluster, File, cluster)
+	}
+	return nil
+}
+
+// checkFits refuses a cluster that cannot take the component: it fails Requires, or lacks a component the new one needs.
 func checkFits(root, cluster string, c component.Component) error {
 	if c.Requires != nil {
 		if err := c.Requires(root, cluster); err != nil {
@@ -125,29 +152,17 @@ func checkFits(root, cluster string, c component.Component) error {
 		}
 	}
 	dir := topology.KubernetesDir(root, cluster)
-	if err := checkHas(dir, c.Name, c.ConflictsWith, false, func(other string) error {
-		return fmt.Errorf("%s has %s, and a cluster has one of the two: remove its entries first", cluster, other)
-	}); err != nil {
-		return err
-	}
-	return checkHas(dir, c.Name, c.Needs, true, func(other string) error {
-		return fmt.Errorf("%s needs %s: add it to %s first", c.Name, other, cluster)
-	})
-}
-
-// checkHas returns refuse(name) for the first of names whose presence in dir differs from want.
-func checkHas(dir, of string, names []string, want bool, refuse func(name string) error) error {
-	for _, name := range names {
+	for _, name := range c.Needs {
 		o, ok := component.Find(name)
 		if !ok {
-			return fmt.Errorf("component %s names %s, which does not exist", of, name)
+			return fmt.Errorf("component %s names %s, which does not exist", c.Name, name)
 		}
 		has, err := hasComponent(dir, o)
 		if err != nil {
 			return err
 		}
-		if has != want {
-			return refuse(name)
+		if !has {
+			return fmt.Errorf("%s needs %s: add it to %s first", c.Name, name, cluster)
 		}
 	}
 	return nil

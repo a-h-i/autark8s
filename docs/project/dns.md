@@ -4,7 +4,7 @@ How a project states its DNS, and what `autark8s cluster sync` makes from it: ea
 
 ## Give a cluster DNS
 
-1. **State it in `autark8s.yaml`,** once for the project: your domain, the providers and app zones under `dns`, and the Let's Encrypt address under `certificates.issuers.letsencrypt-dns01.acme.email` ([below](#autark8syaml)). Sync writes the domain and the address into each cluster as `DNS_DOMAIN` and `ACME_EMAIL` ([below](#dns_domain-and-acme_email)).
+1. **State it in `autark8s.yaml`,** once for the project: your domain, the providers and app zones under `dns`, and your ACME DNS-01 issuers under `certificates.issuers` ([below](#autark8syaml)). Sync writes the domain as `DNS_DOMAIN` and, when `letsencrypt-dns01.acme.email` is set, the address as `ACME_EMAIL` ([below](#dns_domain-and-acme_email)).
 2. **Add the cluster's `api_hostname`** below `<cluster>.<dns.infra.zone>`, such as `k8s.ci.infra.example.com`, in the cluster's topology file.
 3. **Pin each provider's driver** in `mise.toml`, make its credentials file, and fill it in ([below](#the-drivers-and-their-credentials)).
 4. **State it in the cluster's file:** the app zones it writes, and the writer it writes them as ([below](#the-clusters-file)).
@@ -52,17 +52,17 @@ certificates:
         challenge: dns01
 ```
 
-| Key                                                 | What                                                                                                                                                                                                                                                                                                                                                            |
-| --------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `dns.infra.zone`                                    | Your domain, stated once. Each cluster's infra zone is under it, and sync writes it into each cluster as `DNS_DOMAIN`. Every project with a cluster states it. With `dns.infra.provider`, you make this zone there and delegate it before the first sync.                                                                                                       |
-| `dns.infra.provider`                                | The provider of the infra zones. Without it, the dry run prints the API's record for you to make, and sync makes no record or certificate for a name under `<cluster>.<dns.infra.zone>`, Grafana's and Radar's included.                                                                                                                                        |
-| `certificates.issuers.letsencrypt-dns01.acme.email` | The address Let's Encrypt writes to about each cluster's issuer account. Sync writes it into each cluster as `ACME_EMAIL`. A cluster with a Let's Encrypt issuer needs it.                                                                                                                                                                                      |
-| `dns.providers.<name>`                              | One account at a DNS provider. Two accounts at one cloud are two providers. The name is lower-case letters, digits and dashes.                                                                                                                                                                                                                                  |
-| `dns.providers.<name>.driver`                       | The [ADI](../../adi/README.md) driver, run as `autark8s-dns-<driver>`: `azure`, `google`, `rfc2136` or `route53`, or one of your own.                                                                                                                                                                                                                           |
-| `dns.providers.<name>.settings`                     | The driver's settings, such as the Azure subscription. See [Built-in driver reference](#built-in-driver-reference) below.                                                                                                                                                                                                                                       |
-| `dns.providers.<name>.credentials`                  | The encrypted file of the driver's credentials, in `dns/`, which only the admins can decrypt.                                                                                                                                                                                                                                                                   |
-| `dns.providers.<name>.image`                        | Required for a driver of your own; for a built-in one, names a mirror: the repository of the driver's image, such as `registry.example.com/acme/adi-driver-acme`, without a tag. The image holds the driver as `/usr/local/bin/autark8s-dns-<driver>`; sync tags it with the installed driver's version, without a `v`. Left out for the four built-in drivers. |
-| `dns.zones.<zone>`                                  | An app zone, which clusters name in their `dns.app_zones`, with its `provider`, and its `parent` when sync makes it. A parent is a zone of `dns.zones` above it.                                                                                                                                                                                                |
+| Key                                | What                                                                                                                                                                                                                                                                                                                                                            |
+| ---------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `dns.infra.zone`                   | Your domain, stated once. Each cluster's infra zone is under it, and sync writes it into each cluster as `DNS_DOMAIN`. Every project with a cluster states it. With `dns.infra.provider`, you make this zone there and delegate it before the first sync.                                                                                                       |
+| `dns.infra.provider`               | The provider of the infra zones. Without it, the dry run prints the API's record for you to make, and sync makes no record or certificate for a name under `<cluster>.<dns.infra.zone>`, Grafana's and Radar's included.                                                                                                                                        |
+| `certificates.issuers.<name>.acme` | A named ACME DNS-01 issuer (`server`, optional `email`, `challenge: dns01`). Sync renders one `ClusterIssuer/<name>` per issuer on every cluster with DNS writer files, and writes `letsencrypt-dns01.acme.email` to `cluster-vars.yaml` as `ACME_EMAIL` when set ([Settings](settings.md#certificatesissuers)).                                                |
+| `dns.providers.<name>`             | One account at a DNS provider. Two accounts at one cloud are two providers. The name is lower-case letters, digits and dashes.                                                                                                                                                                                                                                  |
+| `dns.providers.<name>.driver`      | The [ADI](../../adi/README.md) driver, run as `autark8s-dns-<driver>`: `azure`, `google`, `rfc2136` or `route53`, or one of your own.                                                                                                                                                                                                                           |
+| `dns.providers.<name>.settings`    | The driver's settings, such as the Azure subscription. See [Built-in driver reference](#built-in-driver-reference) below.                                                                                                                                                                                                                                       |
+| `dns.providers.<name>.credentials` | The encrypted file of the driver's credentials, in `dns/`, which only the admins can decrypt.                                                                                                                                                                                                                                                                   |
+| `dns.providers.<name>.image`       | Required for a driver of your own; for a built-in one, names a mirror: the repository of the driver's image, such as `registry.example.com/acme/adi-driver-acme`, without a tag. The image holds the driver as `/usr/local/bin/autark8s-dns-<driver>`; sync tags it with the installed driver's version, without a `v`. Left out for the four built-in drivers. |
+| `dns.zones.<zone>`                 | An app zone, which clusters name in their `dns.app_zones`, with its `provider`, and its `parent` when sync makes it. A parent is a zone of `dns.zones` above it.                                                                                                                                                                                                |
 
 ## The cluster's file
 
@@ -115,21 +115,21 @@ Driver: `route53`. Declares `zones`, `writer-grants`, and `atomic-batch`.
 | `role_arn`                | credentials | Alternative to access key: IAM role to assume                                            |
 | `web_identity_token_file` | credentials | With `role_arn`: path to an OIDC token file trusted by the role                          |
 
-- **Permissions:** on hosted zones, `route53:{ListHostedZonesByName,GetHostedZone,CreateHostedZone,DeleteHostedZone,ListResourceRecordSets,ChangeResourceRecordSets}`. For `writer-grants`, also `iam:{ListUsers,GetUser,ListUserPolicies,GetUserPolicy,PutUserPolicy,DeleteUserPolicy}` on users. Optionally also allow `iam:GetAccountAuthorizationDetails` to list grants in fewer calls; without it the driver falls back to listing each user's inline policies.
+- **Permissions:** on every hosted zone, `route53:{ListHostedZonesByName,GetHostedZone,CreateHostedZone,DeleteHostedZone,ListResourceRecordSets,ChangeResourceRecordSets}`. For `writer-grants`, also `iam:{ListUsers,GetUser,ListUserPolicies,GetUserPolicy,PutUserPolicy,DeleteUserPolicy}` on every user. Optionally also allow `iam:GetAccountAuthorizationDetails` to list grants in fewer calls; without it the driver falls back to listing each user's inline policies.
 - **Writer identity:** an IAM user's full ARN (roles are refused). Each grant is an inline policy `autark8s-dns-route53-<zone id>` (IAM allows up to 2,048 characters of inline policies per user, about 7 zones).
 
 **Azure DNS**
 
 Driver: `azure`. Declares `zones` and `writer-grants`.
 
-| Key                    | In          | Meaning                                                    |
-| ---------------------- | ----------- | ---------------------------------------------------------- |
-| `subscription_id`      | settings    | Azure subscription holding the zones                       |
-| `resource_group`       | settings    | Resource group holding the zones                           |
-| `tenant_id`            | credentials | Service principal tenant ID                                |
-| `client_id`            | credentials | Service principal application ID                           |
-| `client_secret`        | credentials | Service principal client secret                            |
-| `federated_token_file` | credentials | Alternative to `client_secret`: path to an OIDC token file |
+| Key                    | In          | Meaning                                                                                 |
+| ---------------------- | ----------- | --------------------------------------------------------------------------------------- |
+| `subscription_id`      | settings    | Azure subscription holding the zones                                                    |
+| `resource_group`       | settings    | Resource group holding the zones                                                        |
+| `tenant_id`            | credentials | Service principal tenant ID                                                             |
+| `client_id`            | credentials | Service principal application ID                                                        |
+| `client_secret`        | credentials | Service principal client secret                                                         |
+| `federated_token_file` | credentials | Alternative to `client_secret`: path to an OIDC token file the service principal trusts |
 
 - **Permissions:** `DNS Zone Contributor` on the resource group; for `writer-grants`, also a role able to assign roles there (such as `Role Based Access Control Administrator`).
 - **Writer identity:** a service principal's object ID.
@@ -153,7 +153,7 @@ Driver: `rfc2136`, pinned with `version = "0.1"`. Works with any server supporti
 | Key              | In          | Meaning                                                                     |
 | ---------------- | ----------- | --------------------------------------------------------------------------- |
 | `server`         | settings    | Primary DNS server hostname or IP (not a forwarding secondary)              |
-| `port`           | settings    | Server port; `53` when omitted                                              |
+| `port`           | settings    | Server port, a number; `53` when omitted                                    |
 | `tsig_key_name`  | credentials | TSIG key name on the server                                                 |
 | `tsig_secret`    | credentials | TSIG key secret (base64)                                                    |
 | `tsig_algorithm` | credentials | `hmac-sha256`, `hmac-sha384`, or `hmac-sha512` (`hmac-sha512` when omitted) |
@@ -162,6 +162,8 @@ Driver: `rfc2136`, pinned with `version = "0.1"`. Works with any server supporti
 - **Writer identity:** omit `dns.writers` and create a separate per-cluster TSIG key on the server scoped to that cluster's zone or subdomain.
 
 <!-- /tabs -->
+
+A credential that names a token file needs that file in the driver's container too, and never under `/var/run/secrets/kubernetes.io/serviceaccount` ([credentials in a cluster](../../adi/README.md#its-drivers)).
 
 For protocol internals and writing a custom driver, see [adi/README.md](../../adi/README.md).
 
@@ -180,11 +182,11 @@ For `rfc2136`, which takes no `dns.writers`, the writer is a TSIG key of the clu
 Sync then writes, for each provider the cluster has a writer file for:
 
 - **An external-dns,** limited to the zones the cluster writes at that provider, or to `<cluster>.<dns.infra.zone>` in an infra zone shared with other clusters. It writes the Gateway's names.
-- **The issuer `letsencrypt-dns01`,** which solves DNS-01 challenges in the same zones.
-- **The files for both,** in `controllers/generated/` and `configs/generated/`, listed in the cluster's own `kustomization.yaml` of each folder, and the TSIG keys the issuer signs with, in `adi-bridge-tsig.sops.yaml` of `controllers/` and `configs/`. Sync makes the keys encrypted, and needs your age key to add one for a new provider later. Don't edit the generated files.
+- **One `ClusterIssuer/<name>` per issuer in `certificates.issuers`,** rendered in `configs/generated/clusterissuers.yaml` with account Secret `<name>-account`, `email` omitted when unset, and RFC 2136 DNS-01 solvers through the ADI bridge for the same zones.
+- **The files for both:** `external-dns-<provider>` and `bridge.yaml` in `controllers/generated/` whenever the cluster has DNS writer files; when `certificates.issuers` is also declared, a reference to the platform's `adi-bridge` Deployment and `adi-bridge-patch.yaml` in `controllers/generated/`, `clusterissuers.yaml` and the ADI network policy in `configs/generated/`, and the TSIG keys in `adi-bridge-tsig.sops.yaml` of `controllers/` and `configs/`. Sync makes the keys encrypted, and needs your age key to add one for a new provider later. Don't edit the generated files.
 - **A provider the cluster stops writing to** loses its external-dns. The records it wrote stay, marked `<cluster>-<provider>`, and so does its key in both TSIG files. Delete the records at the provider, and the key with `sops edit`, if you no longer want them.
 
-Once a cluster has a writer file, sync refuses the platform's `infra:external-dns:<provider>` or `infra:cert-manager:<provider>` entries beside the DNS it makes: keep those entries until the merge that adds the writer file and commits what sync renders, and move the cluster's records as [Moving a cluster off `dns.tf`](../runbooks/move-a-cluster-off-dns-tf.md) says.
+Once a cluster has a writer file, sync refuses the platform's `infra:external-dns:<provider>` entries beside the DNS it makes, and when `certificates.issuers` is also declared, it refuses `infra:cert-manager:<provider>` and `adi-bridge` entries as well. Keep those entries until the merge that adds the writer file and commits what sync renders, and move the cluster's records as [Moving a cluster off `dns.tf`](../runbooks/move-a-cluster-off-dns-tf.md) says.
 
 ## Zones at more than one provider
 
@@ -210,11 +212,11 @@ A driver can lack the power to make zones or to grant a writer rights. The dry r
 
 ## `DNS_DOMAIN` and `ACME_EMAIL`
 
-You don't set these. `autark8s cluster sync` writes both into each cluster's `kubernetes/<cluster>/cluster-vars.yaml`, from `dns.infra.zone` and `certificates.issuers.letsencrypt-dns01.acme.email`, and Flux fills them into the manifests and into your own layer too.
+You don't set these. `autark8s cluster sync` writes `DNS_DOMAIN` (from `dns.infra.zone`) and, when set, `ACME_EMAIL` (from `certificates.issuers.letsencrypt-dns01.acme.email`) into each cluster's `kubernetes/<cluster>/cluster-vars.yaml`, and Flux fills them into the manifests and into your own layer too.
 
 - **`DNS_DOMAIN`** builds the names Grafana and Radar answer on, `grafana.<cluster>.<DNS_DOMAIN>` and `radar.<cluster>.<DNS_DOMAIN>`. Sync makes their records and certificates only with `dns.infra.provider`.
-- **`ACME_EMAIL`** is the address Let's Encrypt writes to about the issuer's account.
+- **`ACME_EMAIL`** is the address Let's Encrypt writes to about `letsencrypt-dns01`'s account.
 
-The ingest's default address, `https://observability.<dns.infra.zone>`, comes from `dns.infra.zone` itself when `observability.base_remote_url` is not stated. That name needs a cluster named `observability`, or another one in `observability.base_remote_url` ([the ingest](../concepts/the-observability-ingest.md)).
+The address of an ingest that is a cluster of the project, `https://<cluster>.<dns.infra.zone>`, comes from `dns.infra.zone` too, unless `observability.ingest` gives it a `url` ([Project settings](settings.md#observabilityingest)).
 
-A new project has no `kubernetes/settings/dns-vars.yaml`; `check` and `sync` refuse one that sets `DNS_DOMAIN` or `ACME_EMAIL`, and say which lines to remove. A project from v0.1 keeps the file for `AWS_REGION` while a cluster lists v0.1's Route 53 entries.
+A new project has no `kubernetes/settings/dns-vars.yaml`; `check` and `sync` refuse one that sets `DNS_DOMAIN` or `ACME_EMAIL`, and say which lines to remove.

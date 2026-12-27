@@ -17,6 +17,9 @@ import (
 	"testing"
 	"time"
 
+	"github.com/spf13/cobra"
+
+	"github.com/a-h-i/autark8s/cli/autark8s/cmd"
 	"github.com/a-h-i/autark8s/cli/internal/tool/tooltest"
 )
 
@@ -87,7 +90,7 @@ func clusterFolder(t *testing.T, runtimeDir string) string {
 func project(t *testing.T) string {
 	t.Helper()
 	root := t.TempDir()
-	write(t, filepath.Join(root, "autark8s.yaml"), "observability: { base_remote_url: https://ingest.example.com/acme }\nrepo: { url: \"ssh://git@github.com/o/p\" }\ndns: { infra: { zone: infra.example.com } }\ncertificates: { issuers: { letsencrypt-dns01: { acme: { server: https://acme-v02.api.letsencrypt.org/directory, email: admin@example.com, challenge: dns01 } } } }\n", 0o644)
+	write(t, filepath.Join(root, "autark8s.yaml"), "observability: { ingest: { cluster: ci, url: https://ingest.example.com/acme } }\nrepo: { url: \"ssh://git@github.com/o/p\" }\ndns: { infra: { zone: infra.example.com } }\ncertificates: { issuers: { letsencrypt-dns01: { acme: { server: https://acme-v02.api.letsencrypt.org/directory, email: admin@example.com, challenge: dns01 } } } }\n", 0o644)
 	write(t, filepath.Join(root, "topology", "hosts", "a.yaml"), "name: a\naddress: 192.0.2.8\nregion: west\nlibvirt_uri: qemu:///system\nreserve_mib: 0\ncpus: {exclusive: [], shared: [0]}\nhardware: {memory_mib: 1, uplink: {mac: '02:00:00:00:00:01'}}\n", 0o644)
 	write(t, filepath.Join(root, "ansible", "inventory", "host_vars", "a.sops.yaml"), "{}\n", 0o644)
 	write(t, filepath.Join(root, "topology", "clusters", "c.yaml"), "name: c\nid: 1\nrequirements: {data: internal}\ntalos_version: v1.10.0\nkubernetes_version: v1.33.0\nextensions: []\nhosts: [a]\napi_hostname: api.c.infra.example.com\nnode_pools: { cp: { role: controlplane, nodes: { n: { host: a, ip_last_octet: 10, vcpu: 1, cpu_pool: shared, cpu_shares: 1024, memory_mib: 1024, storage_pool: vms, system_disk_gib: 10 } } } }\n", 0o644)
@@ -327,15 +330,60 @@ func TestAFailedCommandPrintsAConfigThatReachesNothing(t *testing.T) {
 	}
 }
 
-func TestTabOffersTheClustersOfTheProject(t *testing.T) {
+// takingACluster is every command under c whose first argument is an existing cluster, without the program's name.
+// `cluster component add` takes a folder under kubernetes/ instead.
+func takingACluster(c *cobra.Command) []string {
+	var found []string
+	path := strings.TrimPrefix(c.CommandPath(), "autark8s ")
+	if words := strings.Fields(c.Use); len(words) > 1 && words[1] == "<cluster>" && path != "cluster component add" {
+		found = append(found, path)
+	}
+	for _, sub := range c.Commands() {
+		found = append(found, takingACluster(sub)...)
+	}
+	return found
+}
+
+// runnable is every command under c that runs, without the program's name.
+func runnable(c *cobra.Command) []string {
+	var found []string
+	if c.Runnable() {
+		found = append(found, strings.TrimPrefix(c.CommandPath(), "autark8s "))
+	}
+	for _, sub := range c.Commands() {
+		found = append(found, runnable(sub)...)
+	}
+	return found
+}
+
+func TestTabOffersTheNamesOfTheProject(t *testing.T) {
 	root, other, record := t.TempDir(), project(t), filepath.Join(t.TempDir(), "mise-calls")
 	write(t, filepath.Join(root, "autark8s.yaml"), "{}\n", 0o644)
 	write(t, filepath.Join(root, "mise.toml"), "[tools]\ntalosctl = \"1.10.0\"\n", 0o644)
 	write(t, filepath.Join(root, "topology", "clusters", "ci.yaml"), "{}\n", 0o644)
 	write(t, filepath.Join(root, "topology", "clusters", "production.yaml"), "{}\n", 0o644)
+	write(t, filepath.Join(root, "topology", "hosts", "atlas.yaml"), "{}\n", 0o644)
+	write(t, filepath.Join(root, "topology", "hosts", "borealis.yaml"), "{}\n", 0o644)
 	stubs := map[string]string{"mise": `echo "$@" >>` + record}
 	nested := filepath.Join(root, "topology", "clusters")
 	// tab asks what a shell asks on Tab, from dir, with line as the words after autark8s and AUTARK8S_PROJECT naming the other project.
+	press := func(dir, want, directive string, line ...string) {
+		t.Helper()
+		cmd, runtimeDir := command(t, "", stubs)
+		cmd.Dir, cmd.Args = dir, append([]string{binary, "__complete"}, line...)
+		cmd.Env = append(cmd.Env, "AUTARK8S_PROJECT="+other)
+		var stdout, stderr strings.Builder
+		cmd.Stdout, cmd.Stderr = &stdout, &stderr
+		if err := cmd.Run(); err != nil {
+			t.Fatal(err)
+		}
+		if stdout.String() != want || stderr.String() != "Completion ended with directive: "+directive+"\n" {
+			t.Errorf("%v: stdout %q, want %q, stderr %q", line, stdout.String(), want, stderr.String())
+		}
+		if made, err := os.ReadDir(runtimeDir); err != nil || len(made) != 0 {
+			t.Errorf("%v: made %v in the runtime folder, %v", line, made, err)
+		}
+	}
 	tab := func(dir string, line ...string) {
 		t.Helper()
 		want := ":4\n"
@@ -345,28 +393,51 @@ func TestTabOffersTheClustersOfTheProject(t *testing.T) {
 		case dir == nested:
 			want = "ci\nproduction\n" + want
 		}
-		cmd, runtimeDir := command(t, "", stubs)
-		cmd.Dir, cmd.Args = dir, append([]string{binary, "__complete"}, line...)
-		cmd.Env = append(cmd.Env, "AUTARK8S_PROJECT="+other)
-		var stdout, stderr strings.Builder
-		cmd.Stdout, cmd.Stderr = &stdout, &stderr
-		if err := cmd.Run(); err != nil {
-			t.Fatal(err)
-		}
-		if stdout.String() != want || stderr.String() != "Completion ended with directive: ShellCompDirectiveNoFileComp\n" {
-			t.Errorf("%v: stdout %q, want %q, stderr %q", line, stdout.String(), want, stderr.String())
-		}
-		if made, err := os.ReadDir(runtimeDir); err != nil || len(made) != 0 {
-			t.Errorf("%v: made %v in the runtime folder, %v", line, made, err)
-		}
+		press(dir, want, "ShellCompDirectiveNoFileComp", line...)
 	}
 	outside := t.TempDir()
-	for _, command := range []string{"talosconfig", "runtime-folder", "kubeconfig", "tofu", "sync", "bootstrap", "patch add", "prove public-reply"} {
-		line := append(append([]string{"cluster"}, strings.Fields(command)...), "")
+	commands := takingACluster(cmd.New("test"))
+	for _, known := range []string{"talosconfig", "runtime-folder", "kubeconfig", "tofu", "sync", "upgrade", "bootstrap", "patch add", "prove public-reply"} {
+		if !slices.Contains(commands, "cluster "+known) {
+			t.Errorf("cluster %s is not among the commands that take a cluster: %q", known, commands)
+		}
+	}
+	for _, command := range commands {
+		line := append(strings.Fields(command), "")
 		tab(nested, line...)
 		tab(nested, append([]string{"--project", other}, line...)...)
 		tab(outside, line...)
 	}
+	// Every other command under host and hetzner host must offer the hosts.
+	noHost := map[string]string{
+		"host add":          "new name",
+		"host capacity":     "no argument",
+		"hetzner host list": "no argument",
+		"hetzner host name": "no argument",
+	}
+	tree := cmd.New("test")
+	var takingAHost []string
+	for _, group := range [][]string{{"host"}, {"hetzner", "host"}} {
+		under, _, err := tree.Find(group)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, command := range runnable(under) {
+			if _, excepted := noHost[command]; !excepted {
+				takingAHost = append(takingAHost, command)
+			}
+		}
+	}
+	for _, known := range []string{"host install", "host configure", "host update", "host reboot", "host wipe", "host unlock", "host passphrase", "host pull", "host prove mirror", "hetzner host status", "hetzner host rescue", "hetzner host reset"} {
+		if !slices.Contains(takingAHost, known) {
+			t.Errorf("%s is not among the commands that take a host: %q", known, takingAHost)
+		}
+	}
+	for _, command := range takingAHost {
+		press(nested, "atlas\nborealis\n:4\n", "ShellCompDirectiveNoFileComp", append(strings.Fields(command), "")...)
+	}
+	press(nested, ":0\n", "ShellCompDirectiveDefault", "host", "configure", "atlas", "--", "")
+	press(nested, ":0\n", "ShellCompDirectiveDefault", "cluster", "tofu", "--", "")
 	if calls, err := os.ReadFile(record); !errors.Is(err, os.ErrNotExist) {
 		t.Errorf("mise was run: %q, %v", calls, err)
 	}

@@ -154,6 +154,13 @@ func git(t *testing.T, root string, args ...string) string {
 // testRepo is the repository newProject's project syncs from.
 const testRepo = "ssh://git@github.com/example-org/example-project"
 
+// addLGTM makes the cluster the project's ingest, and adds LGTM to it.
+func addLGTM(t *testing.T, root, cluster string) {
+	t.Helper()
+	autark8s(t, "--project", root, "observability", "set", "--cluster", cluster, "--apply")
+	autark8s(t, "--project", root, "cluster", "component", "add", cluster, "app:lgtm")
+}
+
 // newProject renders a project pinned to tools with a cluster for each name and commits the result. The first cluster's OCIRepository pins a digest; its modules are by tag.
 func newProject(t *testing.T, tools string, clusters ...string) string {
 	t.Helper()
@@ -1691,6 +1698,7 @@ func TestAnAdoptersNotesStayThroughRepeatedUpgrades(t *testing.T) {
 		if to == "v0.2.1" {
 			want = strings.Replace(want, "\ninclude", "\n# The tools the autark8s CLI runs are in .mise/autark8s.toml, which `autark8s update` writes.\ninclude", 1)
 			want = strings.Replace(want, "\n[tools]\n", "\n[tools]\n# Your own tools. A tool pinned here wins over the release's pin in .mise/autark8s.toml.\n", 1)
+			want = strings.Replace(want, galaxyInstall, listInstall, 1)
 		}
 		if from != "v0.1.1" && got != want {
 			t.Errorf("%s changed more than the pins and its comments:\n%s\nwant\n%s", to, got, want)

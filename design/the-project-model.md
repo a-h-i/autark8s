@@ -25,7 +25,7 @@ A project holds three kinds of thing. Put in logical terms, the files you write 
   - **Where:** `generated/` sits in the folder whose kustomization lists it, as one entry: `kubernetes/settings/generated/`, `kubernetes/<cluster>/generated/`, `kubernetes/<cluster>/<layer>/generated/`.
   - **Header:** each file starts with a line naming the command that writes it and the files it comes from.
   - **A new derived file follows this.** A file whose reader fixes its place, as sops does for `.sops.yaml`, stays where that reader looks.
-  - **Still beside your files:** `repo-vars.yaml` and `observability-vars.yaml` in `kubernetes/settings/`, a cluster's `cluster-vars.yaml` and `lb-pools.yaml`, the `adi-bridge-tsig.sops.yaml` files, and the trusted roots' lines in `components:` of your kustomizations. Each moves with the next change to its part, as a step of `autark8s update`.
+  - **Still beside your files:** `repo-vars.yaml` in `kubernetes/settings/`, a cluster's `cluster-vars.yaml` and `lb-pools.yaml`, the `adi-bridge-tsig.sops.yaml` files, and the trusted roots' lines in `components:` of your kustomizations. Each moves with the next change to its part, as a step of `autark8s update`.
 - **A release reaches your files as a merge, one release at a time.** `autark8s update` changes only what each release needs. A file you may have edited is merged three ways, never written again whole, so your edits stay and a conflict stops for you to settle. Releases are taken in turn, because each one's snapshot is written against the files of the release before it. The target release's CLI does the work, so every snapshot up to the target is there.
 - **Whoever has the file bumps the version.** A project with Forgejo:
 
@@ -36,22 +36,48 @@ A project holds three kinds of thing. Put in logical terms, the files you write 
   | Forgejo's version                                    | your `apps/forgejo/image-patch.yaml`         | you, or your Flux image automation |
   | The database's PostgreSQL version, size and settings | your `apps/forgejo/db-postgres/cluster.yaml` | you                                |
 
-  Two core parts of the platform are in your files too: the Ansible collections and LGTM's `yq` image. `update` raises those when they are older than a new project's, and never lowers them.
+  Two core parts of the platform are in your files too: the Ansible collections and LGTM's `yq` image. `update` raises those when they are older than a new project's, and never lowers them. The collections come from their GitHub repositories, each at the commit of a release, so that an install needs no Ansible Galaxy.
 
 - **One rule for a destructive step.** The dry run names it, and `--apply` runs it, nothing more: no typed name, no second force flag.
 - **Plain files throughout.** What you state and what follows are files for standard tools, and nothing in them needs a service of ours ([Principles](../README.md#principles)).
 
 ## The shell completes a project's names
 
-On Tab, a command that takes a name of something in the project offers the names its files hold. It works for whoever loads the script of `autark8s completion <shell>`.
+On Tab, a command that takes a name of something in the project offers the names its files hold. In an activated shell, mise loads the completion itself; `autark8s completion <shell>` prints the script for anyone else.
 
-- **A kind lists one sort of name** (`cli/autark8s/cmd/completion/`). `completion.Cluster` is every `topology/clusters/<cluster>.yaml`, and each `cluster` command that takes an existing cluster offers it, `cluster component add` excepted.
-- **A command says which kind in one line,** `ValidArgsFunction: completion.Names(completion.Cluster)`. A misspelled kind does not compile. No other code can read the kind back from the function.
+- **A kind lists one sort of name** (`cli/autark8s/cmd/completion/`), from the file names alone: no file is opened.
+  - `completion.Cluster` is every `topology/clusters/<cluster>.yaml`, and each `cluster` command that takes an existing cluster offers it, `cluster component add` excepted.
+  - `completion.Host` is every `topology/hosts/<host>.yaml`, and each `host` and `hetzner host` command that takes an existing host offers it.
+- **A test finds those commands in the command tree:** each runnable command under `host` and `hetzner host` must offer the hosts, unless the test names it as an exception, with its reason (`cli/autark8s/main_test.go`).
+- **A command says which kind in one line,** `ValidArgsFunction: completion.Names(completion.Cluster)`, or `completion.Repeated(completion.Host)` where it takes several, which offers no name twice. A misspelled kind does not compile. No other code can read the kind back from the function.
 - **The command keeps its `Args`,** `Use`, question and refusal. Cobra gives the completion the arguments typed so far, so nothing declares a count a second time.
 - **Tab only reads the project's files.** It finds the project as the command does, `--project` or upwards, never from `AUTARK8S_PROJECT`. It runs no tool, asks and decrypts nothing, uses no network and makes no runtime folder.
-- **Outside a project,** or when the names can't be listed, it offers nothing and prints no error. After the first argument the shell offers file names, which `cluster tofu <cluster> -- plan -out ...` needs.
+- **Outside a project,** or when the names can't be listed, it offers nothing and prints no error. Where a command takes one name, the shell offers file names after it.
+- **After `--`, no names are offered, in any command,** also one that would take a name there, such as `host passphrase -- <host>`. The shell offers file names, which `cluster tofu <cluster> -- plan -out ...` needs.
+  - Cobra does not tell a completion that `--` was typed: `ArgsLenAtDash()` is the same with and without it. `main` hands the process's arguments to the completion, so only a test of the built command shows this.
+  - A flag whose value is itself `--`, such as `--project --`, is not told apart.
+- **The `hetzner host` commands offer every host,** also one that is not at Hetzner, which the command then refuses. "A host" means one thing in every command, and Tab opens no file.
+- **Rejected:** offering only the hosts in a `.hetzner` region.
+- **Rejected:** offering names after `--` in the commands that pass nothing on. One rule is easier to know.
+- **Not offered:** the IPv4 address that `hetzner host rescue` and `reset` also take. Only Robot knows the other servers, behind a secret and the network.
 - **Rejected:** the kind in `cmd.Annotations`, or inferred from the command's name. Both are strings: a misspelled kind compiles and completes nothing.
 - **Rejected:** one declaration that sets the usage, the count, the completion and the check together. It is more layer than the need, and for clusters a shared check would refuse nothing that reading the file does not refuse already.
+
+### mise delivers it
+
+`autark8s init` writes `.mise/conf.d/autark8s-completion.toml`, and `autark8s update` writes it whole each time, as it does the tools' file. It turns on mise's `experimental` setting and declares `autark8s completion {shell}` under `[completions]`. `mise.toml` wins over it.
+
+- **mise registers it only when one of the project's active tools provides `autark8s`** ([tool_completions.rs](https://github.com/jdx/mise/blob/v2026.12.18/src/tool_completions.rs)). A release project pins it. A development project, made with `--checkout`, pins none, so nothing is completed there.
+- **It follows the project:** Tab runs the version the project pins, and leaving the project removes the completion.
+- **`min_version` refuses an older mise.** `[completions]` came in mise 2026.12.9, and later releases fixed it.
+- **What `experimental` turns on by itself:** the completions of mise's registry, and registry names that resolve to experimental backends.
+- **With shims nothing is loaded:** `mise completion <shell> --tool autark8s --install` does it once.
+- **bash needs bash-completion.** Accepted: leaving bash out would leave those who have it with nothing.
+- **Not tried:** macOS.
+- **Rejected:** an enter hook in the tools' file. It runs a script of ours in the adopter's shell, and leaving the project does not undo it.
+- **Rejected:** mise's `packslip:` backend. It needs signed release manifests and another backend for the CLI in every project.
+- **Rejected:** adding the file once and leaving it to the adopter. A later fix would have to merge with their edits.
+- **Rejected:** a check of mise's version in `update`. The release note says to update mise first.
 
 ## How the platform reads topology and settings
 
@@ -61,7 +87,8 @@ Every subsystem reads the same source files under `topology/` and `autark8s.yaml
 - **OpenTofu:** each cluster root reads `hosts/`, `clusters/`, and `vswitches/` through [`tofu/modules/topology`](../tofu/modules/topology/README.md) (which enforces cross-file rules and derives networks and VM settings), then renders each VM's Talos machine config through [`tofu/modules/talos-config`](../tofu/modules/talos-config/README.md) with patches from `talos/<cluster>/patches/`.
 - **Ansible:** before an `autark8s host` play (unless `ANSIBLE_INVENTORY` is set), the CLI validates `topology/` and writes a temporary inventory, deleted after the run. Each host gets its resolvers and the network settings of every cluster that lists it. Trust roots, admin keys, the ingest URL and the default resolvers come from `autark8s.yaml`. The project's `group_vars` and `host_vars` in `ansible/inventory/` are linked beside it (`cli/internal/ansible/`).
 - **`autark8s cluster sync`:** derives files from `topology/`, `autark8s.yaml`, and the cluster's DNS writer files. The `cluster-files` check fails if any derived file drifts from its inputs.
-  - **Always:** `cluster-vars.yaml` and `lb-pools.yaml` under `kubernetes/<cluster>/`, `repo-vars.yaml` and `observability-vars.yaml` under `kubernetes/settings/`, `kubernetes/<cluster>/controllers/generated/kustomization.yaml`, and its `resources:` entry in `controllers/kustomization.yaml`.
+  - **Always:** `cluster-vars.yaml` and `lb-pools.yaml` under `kubernetes/<cluster>/`, `repo-vars.yaml` and `generated/observability-vars.yaml` under `kubernetes/settings/`, `kubernetes/<cluster>/controllers/generated/kustomization.yaml`, and its `resources:` entry in `controllers/kustomization.yaml`.
   - **With data disks:** `storage-classes.yaml` and `topolvm-nodes-patch.yaml` under `controllers/generated/`.
-  - **With a DNS provider that has its writer file (`controllers/dns-<provider>.sops.yaml`):** `bridge.yaml`, `adi-bridge-patch.yaml`, and `external-dns-<provider>/` under `controllers/generated/`; `kustomization.yaml` and `clusterissuer-patch.yaml` under `configs/generated/`; `adi-bridge-tsig.sops.yaml` in both `controllers/` and `configs/`; and the matching `resources:` entries in `controllers/kustomization.yaml` and `configs/kustomization.yaml`.
+  - **With an ingest (`observability.ingest`):** Alloy, its signals and its writer in `controllers/generated/kustomization.yaml`, and for a cluster that writes to another, its credential's entry in `controllers/kustomization.yaml` ([observability](observability/observability.md#what-decides-a-clusters-alloy)).
+  - **With a DNS provider that has its writer file (`controllers/dns-<provider>.sops.yaml`):** `bridge.yaml` and `external-dns-<provider>/` under `controllers/generated/`, and the matching `resources:` entry in `controllers/kustomization.yaml`. When `certificates.issuers` is also declared: `adi-bridge-patch.yaml` and the `../../../autark8s/controllers/adi-bridge` entry in `controllers/generated/kustomization.yaml`; `kustomization.yaml` (with `clusterissuers.yaml` and `configs/letsencrypt-dns01/provider/adi`) and `clusterissuers.yaml` under `configs/generated/`; `adi-bridge-tsig.sops.yaml` in both `controllers/` and `configs/`; and the matching `resources:` entries in `controllers/kustomization.yaml` and `configs/kustomization.yaml`. When `certificates` is omitted, `configs/generated/kustomization.yaml` stays empty (`resources: []`) while `configs/kustomization.yaml` lists `generated`.
   - **With a root in `trust.roots`:** `trust-roots.yaml` under `controllers/generated/`, and the trusted-roots callers' `components:` entries in `apps/kustomization.yaml` and `controllers/kustomization.yaml` (removed when none is named).

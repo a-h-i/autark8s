@@ -17,7 +17,7 @@ setup() {
   command -v mise >/dev/null || skip "mise is not installed"
   command -v strace >/dev/null || skip "strace is not installed"
   repo=$(cd "$BATS_TEST_DIRNAME/../../.." && pwd -P)
-  unset CI MISE_TASK_SKIP MISE_TASK_CACHE TRACED TRACED_WRITE GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_PREFIX MISE_RUN_AT_REV MISE_RUN_AT_SOURCE
+  unset CI GITHUB_STEP_SUMMARY MISE_TASK_SKIP MISE_TASK_CACHE TRACED TRACED_WRITE GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_PREFIX MISE_RUN_AT_REV MISE_RUN_AT_SOURCE
   export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1
   co=$(cd "$BATS_TEST_TMPDIR" && pwd -P)/checkout
   mkdir -p "$co/scripts/lib" "$co/mise-tasks/tests/a" "$co/data"
@@ -146,6 +146,23 @@ replayed() { [[ $output == *"skipping"* || $output == *"restored"* ]]; }
   [ "$status" -eq 0 ]
 }
 
+@test "a task gets neither the caller's project nor its git settings" {
+  task '"data/one"' 'cat data/one; ! env | grep -e "^AUTARK8S_PROJECT=" -e "^GIT_AUTHOR_NAME="'
+  AUTARK8S_PROJECT=/the/callers GIT_AUTHOR_NAME=caller one
+  [ "$status" -eq 0 ]
+}
+
+@test "a task whose sources lack scripts/traced fails, traced or not" {
+  task '"data/one"' 'cat data/one'
+  sed -i 's|"scripts/traced", ||' mise-tasks/tests/a/one
+  for TRACED in 1 ""; do
+    export TRACED
+    one
+    [ "$status" -ne 0 ]
+    [[ $output == *"add scripts/traced to the sources of tests:a:one"* ]]
+  done
+}
+
 @test "a failing test keeps its exit status and runs again" {
   task '"data/one"' 'cat data/one; exit 3'
   one
@@ -228,8 +245,6 @@ replayed() { [[ $output == *"skipping"* || $output == *"restored"* ]]; }
 
 @test "a git that can't say what is ignored fails the test" {
   task '"data/one"' 'cat data/one'
-  # scripts/test-capabilities asks git too, and would fail the run before traced does.
-  sed -i 's/, command_inputs=\[[^]]*\]//' mise-tasks/tests/a/one
   rm -rf .git
   GIT_CEILING_DIRECTORIES=$BATS_TEST_TMPDIR one
   [ "$status" -ne 0 ]
@@ -491,19 +506,15 @@ push() {
   [[ $output == *"mise-tasks/tests/a/two: not executable"* && $output != *it-ran* ]]
 }
 
-@test "a script a test runs that loses its execute bit runs the test again" {
-  printf '#!/bin/sh\necho from-the-script\n' >data/run.sh
-  chmod +x data/run.sh
-  git add data/run.sh
-  task '"data/run.sh"' 'data/run.sh'
+@test "a new executable file that a test doesn't use replays its pass" {
+  task '"data/one"' 'cat data/one'
   one
   [ "$status" -eq 0 ]
+  printf '#!/bin/sh\n' >data/unrelated.sh
+  chmod +x data/unrelated.sh
+  git add data/unrelated.sh
   one
   replayed
-  chmod -x data/run.sh
-  one
-  [ "$status" -ne 0 ]
-  ran
 }
 
 # warned <task file body>: runs the task tests:a:one with that body into run.log, in colour as on CI.
@@ -603,8 +614,8 @@ EOF
   [[ $output == *"artifact cache write failed"* ]]
 }
 
-@test "a check's, a lint's or a unit test's pass mise did not store fails the check too" {
-  for name in lint:go check:hadolint check-fixture unit:cli; do
+@test "any other task's pass mise did not store fails the check too" {
+  for name in lint:go check:hadolint check-fixture unit:cli ansible-deps build:cli; do
     echo "mise WARN  task $name: data/one changed while the task ran; not caching" >run.log
     run scripts/check-stored run.log
     [ "$status" -eq 1 ]
@@ -689,6 +700,40 @@ teardown_file() { cat data/teardown_file >/dev/null; }
 }
 
 # A process that forbids dumps: strace can't name its descriptors, nor, without CAP_SYS_PTRACE, read its paths.
+# python <lines>: a task that runs them. No shell looks up a path in between, which would tell the trace the folder.
+python() {
+  mkdir -p data/sub
+  printf '#!/bin/sh\necho ran\n' | tee data/program >data/sub/program
+  chmod +x data/program data/sub/program
+  printf '%s\n' "$1" >data/start.py
+  # Under mise's shims python3 is mise, which reads the project's mise.toml.
+  task "\"data/start.py\", $2" "exec '$(python3 -c 'import sys; print(sys.executable)')' -IS data/start.py"
+}
+
+@test "a child that changes its folder leaves its parent's as it was" {
+  command -v python3 >/dev/null || skip "python3 is not installed"
+  python 'import os
+os.chdir("data")
+if os.fork() == 0:
+    os.chdir("sub")
+    os._exit(0)
+os.wait()
+os.execv("./program", ["program"])' '"data/program"'
+  one
+  [ "$status" -eq 0 ]
+  [[ $output == *ran* ]]
+}
+
+@test "a folder changed to by its descriptor is the one a relative path is read in" {
+  command -v python3 >/dev/null || skip "python3 is not installed"
+  python 'import os
+os.fchdir(os.open("data/sub", os.O_PATH))
+os.execv("./program", ["program"])' '"data/sub/program"'
+  one
+  [ "$status" -eq 0 ]
+  [[ $output == *ran* ]]
+}
+
 @test "a descriptor strace can't name lists every folder the process, or its parent, opened" {
   task '"data/one"' true
   fake_strace 'printf "%s\n" "1 execve(\"/bin/sh\", [], []) = 0" "1 openat(AT_FDCWD<'"$co"'>, \"data\", O_RDONLY|O_DIRECTORY) = 3" \
@@ -708,6 +753,21 @@ teardown_file() { cat data/teardown_file >/dev/null; }
     [ "$status" -ne 0 ]
     [[ $output == *"can't read the trace"* ]]
   done
+}
+
+@test "a call that records nothing needs no folder strace can name, and one that records a path does" {
+  task '"data/one"' true
+  local call='newfstatat(90, \"some.log\", {st_mode=S_IFREG|0600, ...}, AT_SYMLINK_NOFOLLOW)'
+  fake_strace 'printf "%s\n" "1 execve(\"/bin/sh\", [], []) = 0" "1 '"$call"' = 0" "1 +++ exited with 0 +++" >"$log"'
+  PATH=$BATS_TEST_TMPDIR/fake:$PATH one
+  [ "$status" -eq 0 ]
+
+  # A file that was not there is one the sources must match, so its folder has to be known.
+  rm -rf .cache "$MISE_TASK_CACHE_DIR"
+  fake_strace 'printf "%s\n" "1 execve(\"/bin/sh\", [], []) = 0" "1 '"$call"' = -1 ENOENT (No such file or directory)" "1 +++ exited with 0 +++" >"$log"'
+  PATH=$BATS_TEST_TMPDIR/fake:$PATH one
+  [ "$status" -ne 0 ]
+  [[ $output == *"the folder of a relative path is unknown"* ]]
 }
 
 @test "a process that forbids dumps never passes on what it listed unseen" {

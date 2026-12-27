@@ -109,6 +109,19 @@ func TestAChangeToAnAgeKeyRewritesTheSOPSConfig(t *testing.T) {
 	}
 }
 
+func TestAnAgeKeyThatIsThereAlreadyFinishesAnInterruptedSync(t *testing.T) {
+	root := tofuProject(t)
+	if err := setValue(root, []string{"admins", "ada", "age_key"}, testAge("a")); err != nil {
+		t.Fatal(err)
+	}
+	if changed, change, err := addAge(t, root, "ada", testAge("a")); err != nil || changed || !change.ConfigChanged {
+		t.Errorf("changed %v, change %v, %v", changed, change, err)
+	}
+	if !strings.Contains(readSOPS(t, root), testAge("a")) {
+		t.Error("the admin's key is not in the SOPS config")
+	}
+}
+
 func TestAClusterKeyWithNoAdminToDecryptIsWrittenAndSaysTheSOPSConfigIsNot(t *testing.T) {
 	root := tofuProject(t)
 	changed, _, err := setClusterAgeKey(t, root, "a", testAge("c"))

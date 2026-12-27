@@ -14,7 +14,7 @@ Makes a control plane whose etcd waits start from a snapshot, and brings the clu
 
 Run every command from the project's root, in the shell the caller's page set up, with `TALOSCONFIG` from `cluster talosconfig`.
 
-For what the commands do, and for a cluster with several control planes, see [Talos's disaster recovery](https://docs.siderolabs.com/talos/v1.14/build-and-extend-talos/cluster-operations-and-maintenance/disaster-recovery) for the version in `topology/clusters/<cluster>.yaml`.
+For what the commands do, and for a cluster with several control planes, see [Talos's disaster recovery](https://docs.siderolabs.com/talos/v1.15/build-and-extend-talos/cluster-operations-and-maintenance/disaster-recovery) for the version in `topology/clusters/<cluster>.yaml` (its first two parts go in the URL, such as `v1.14`).
 
 1. **Recover:**
 
@@ -80,6 +80,7 @@ For what the commands do, and for a cluster with several control planes, see [Ta
 
    - Expected: the rollout finishes within a few minutes: a new Cilium pod starts on each node.
    - The pods that crashed come back by themselves, after a restart delay of up to five minutes.
+   - A node can turn `NotReady` for a minute meanwhile. Go on once `kubectl get nodes` shows every node `Ready` again.
 
 6. **Check that a new pod starts on each worker.** Nodes `Ready` and old pods running prove nothing here. Run it for one worker at a time, with `<worker>` its node name and any image your cluster can pull:
 
@@ -115,6 +116,7 @@ For what the commands do, and for a cluster with several control planes, see [Ta
    kubectl -n flux-system get kustomizations
    ```
 
-   - What you find is yours to judge.
+   - A Kustomization that says `dependency … is not ready` becomes `True` by itself within a few minutes.
+   - What else you find is yours to judge.
 
 If a runbook sent you here, go back to it for its next step.

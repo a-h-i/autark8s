@@ -8,7 +8,7 @@
 2. The workstation makes the installer's SSH host key and the kickstart, the installer's instructions written from the host file, in memory. It packs the kickstart, with the key's private half, into a cpio archive.
 3. One ssh call sends the archive on standard input to a folder in the server's memory (`/run/autark8s-install`) and runs a script there. The script downloads the kernel and the initramfs from the tree, checks them against the workstation's sums, appends the archive to the initramfs, and writes the call that jumps.
 4. The play runs that call, `kexec -f -i`: it loads the installer and jumps into it at once, with no shutdown. The play then waits to see which system answers. The running system stops as if the power had gone, and the installer starts with the server's address.
-5. The installer erases the drives and installs the host. Nothing was erased before the jump.
+5. The installer erases the drives and installs the host — or, for `host wipe`, overwrites every drive and waits to be powered off. Nothing was erased before the jump.
 
 Nothing stays loaded in the running system: before the jump the kickstart is only in the folder, and a jump that did not run leaves only the folder to remove.
 
@@ -31,11 +31,11 @@ The exit code of the jump says nothing: a jump that works ends the connection, a
 
 The install never reboots the server to clean up: a reboot can land on a drive with nothing to boot. It sends nothing to a system whose key it does not hold.
 
-The key and the kickstart, which holds the passphrase, are made in memory and sent on standard input: no file on the workstation holds them.
+The key and the kickstart (and, for an install, the passphrase) are made in memory and sent on standard input: no file on the workstation holds them.
 
 Two limits:
 
-- **A compromised old system.** It still receives the installer's private key and the passphrase, and it runs `kexec`. The keys tell systems apart; they do not make the old system trustworthy.
+- **A compromised old system.** It still receives the installer's private key (and, for an install, the passphrase), and it runs `kexec`. The keys tell systems apart; they do not make the old system trustworthy.
 - **A dishonest mirror.** The checksum shows the server got the files the mirror publishes, and the workstation read the sums from the same mirror.
 
 ## Where to go next

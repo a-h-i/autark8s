@@ -9,6 +9,7 @@ import (
 
 	"github.com/spf13/cobra"
 
+	"github.com/a-h-i/autark8s/cli/autark8s/cmd/completion"
 	"github.com/a-h-i/autark8s/cli/autark8s/cmd/flags"
 	"github.com/a-h-i/autark8s/cli/internal/hetzner"
 )
@@ -16,11 +17,12 @@ import (
 func rescueCommand() *cobra.Command {
 	var apply, reset, off, last bool
 	cmd := &cobra.Command{
-		Use:     "rescue <ip|name>",
-		Short:   "Preview Linux rescue, cancel it or inspect the last activation",
-		Long:    "Select a Robot server by main IPv4 or project host name. Even a direct IP requires readable, valid project host records and must agree with any recorded Hetzner number. Robot labels cannot select servers.\n\nUse --last alone to read the last rescue activation without admin keys. The reported boot time and host fingerprints do not establish the running system or SSH trust.\n\nWithout --apply, changes are previewed even in a terminal. Activation needs every configured admin SSH key in Robot. Cancellation skips keys. A hardware reset stops all workloads and requires confirmation from Robot of the server, Linux rescue and exact keys. Check Robot after uncertain results before acting again. Verify rescue host fingerprints independently. This command never uses SSH or changes trust.",
-		Example: "  autark8s hetzner host rescue node --reset\n  autark8s hetzner host rescue node --reset --apply\n  autark8s hetzner host rescue node --last",
-		Args:    cobra.ExactArgs(1),
+		Use:               "rescue <ip|name>",
+		Short:             "Preview Linux rescue, cancel it or inspect the last activation",
+		Long:              "Select a Robot server by main IPv4 or project host name. Even a direct IP requires readable, valid project host records and must agree with any recorded Hetzner number. Robot labels cannot select servers.\n\nUse --last alone to read the last rescue activation without admin keys. The reported boot time and host fingerprints do not establish the running system or SSH trust.\n\nWithout --apply, changes are previewed even in a terminal. Activation needs every configured admin SSH key in Robot. Cancellation skips keys. A hardware reset stops all workloads and requires confirmation from Robot of the server, Linux rescue and exact keys. Check Robot after uncertain results before acting again. Verify rescue host fingerprints independently. This command never uses SSH or changes trust.",
+		Example:           "  autark8s hetzner host rescue node --reset\n  autark8s hetzner host rescue node --reset --apply\n  autark8s hetzner host rescue node --last",
+		Args:              cobra.ExactArgs(1),
+		ValidArgsFunction: completion.Names(completion.Host),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			if last {
 				for _, flag := range []string{"apply", "reset", "off"} {

@@ -1,0 +1,40 @@
+#!/usr/bin/env bash
+# This Source Code Form is subject to the terms of the Mozilla Public
+# License, v. 2.0. If a copy of the MPL was not distributed with this
+# file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+# `scripts/scheduled-run-issue <owner/repo> <run id>`: keeps one open issue per workflow whose scheduled run does
+# not pass. The first such run opens it, each further one adds a comment, and a run that passes closes it.
+# Needs GH_TOKEN with `issues: write` and `actions: read`; run by .github/workflows/scheduled-run-issue.yaml.
+set -euo pipefail
+repo=$1 id=$2
+run=$(gh api "repos/$repo/actions/runs/$id")
+conclusion=$(jq -r .conclusion <<<"$run")
+title=$(jq -r '"The scheduled run of \(.name) does not pass"' <<<"$run")
+line=$(jq -r '"[\(.created_at | sub("T"; " ") | .[:16]) UTC](\(.html_url)) at \(.head_sha[:12]): \(.conclusion)"' <<<"$run")
+# Only the workflow's own issue: anyone may open one with the same title.
+number=$(gh api --paginate "repos/$repo/issues?state=open&creator=github-actions%5Bbot%5D&per_page=100" \
+  | jq -rs --arg title "$title" '[.[][] | select(.title == $title and (has("pull_request") | not))][0].number // empty')
+
+case $conclusion in
+  success)
+    [[ -n $number ]] || exit 0
+    gh api --method POST "repos/$repo/issues/$number/comments" -f body="Passed again: $line" >/dev/null
+    gh api --method PATCH "repos/$repo/issues/$number" -f state=closed -f state_reason=completed >/dev/null
+    echo "closed issue $number"
+    exit
+    ;;
+  skipped | neutral) exit 0 ;;
+esac
+
+steps=$(gh api --paginate "repos/$repo/actions/runs/$id/jobs?per_page=100" | jq -rs '
+  def bad: .conclusion as $c | ["success", "skipped", "neutral"] | index($c) | not;
+  .[].jobs[] | select(bad) | "- \(.name): \([.steps[]? | select(bad) | .name] | join(", ") | if . == "" then "no failed step" else . end)"')
+if [[ -n $number ]]; then
+  gh api --method POST "repos/$repo/issues/$number/comments" -f body="$line"$'\n\n'"$steps" >/dev/null
+  echo "added to issue $number"
+else
+  body="$line"$'\n\n'"$steps"$'\n\n'"Each further scheduled run that does not pass adds a comment here. The next one that passes closes this issue."
+  number=$(gh api --method POST "repos/$repo/issues" -f title="$title" -f body="$body" -f 'labels[]=area/ci' -f "assignees[]=${repo%%/*}" | jq .number)
+  echo "opened issue $number"
+fi

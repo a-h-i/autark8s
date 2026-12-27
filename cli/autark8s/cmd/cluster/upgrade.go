@@ -16,6 +16,7 @@ import (
 
 	"github.com/spf13/cobra"
 
+	"github.com/a-h-i/autark8s/cli/autark8s/cmd/completion"
 	"github.com/a-h-i/autark8s/cli/autark8s/cmd/interact"
 	"github.com/a-h-i/autark8s/cli/internal/access"
 	"github.com/a-h-i/autark8s/cli/internal/runtimedir"
@@ -37,8 +38,9 @@ func upgradeCommand() *cobra.Command {
 			"When the upgrade stops, for that or because `talosctl` failed or you interrupted it, it lists the components that this run finished on each node; what an earlier run finished may be missing from the list. Running the command again carries on from there. " +
 			"A node that was in the middle of a step may finish it by itself. No `talosctl` is left running when the command ends.\n\n" +
 			"It reaches the cluster with a talosconfig whose certificate lasts 12 hours, made for this run and removed after it, so it needs your age key.",
-		Example: "  autark8s cluster upgrade ci\n  autark8s cluster upgrade ci --apply",
-		Args:    cobra.MaximumNArgs(1),
+		Example:           "  autark8s cluster upgrade ci\n  autark8s cluster upgrade ci --apply",
+		Args:              cobra.MaximumNArgs(1),
+		ValidArgsFunction: completion.Names(completion.Cluster),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			defer interact.Interruptible(cmd)()
 			// A reader of the output that is gone must not end the command before talosctl does.

@@ -13,7 +13,7 @@ All are published.
 | ------------------------------------------------------------ | ------------------ | ---------------------------------------------------------------------------------------------------------------- |
 | `troubleshooting/control-plane-failed.md`                    | parts, by `quorum` | its questions are run by no stage. A dead host, and several lost with one that still runs, end at "ask for help" |
 | `troubleshooting/control-plane-vm-stopped.md`                | `quorum`           | what an operator answers in step 1, and an old VM that comes back after a recovery                               |
-| `runbooks/move-a-control-plane.md`                           | `move`, `move3`    | the hazard step passes either way ([#995](https://github.com/a-h-i/autark8s/issues/995))                         |
+| `runbooks/move-a-control-plane.md`                           | `move`, `move3`    | what the old VM does if a sync starts it again                                                                   |
 | `runbooks/replace-a-control-plane-while-etcd-has-quorum.md`  | `lost3`            | another host than the lost one's: the page stops the reader                                                      |
 | `runbooks/restore-etcd-after-quorum-is-lost.md`              | `restore`          | a cluster of three; an etcd that is broken rather than wiped                                                     |
 | `runbooks/recover-every-control-plane-with-a-snapshot.md`    | `lost`             | a cluster of three; another host was run once by hand                                                            |
@@ -23,12 +23,9 @@ All are published.
 
 ## Iteration 2: fit for the reader
 
-| Item                                                                                                                                                                                                                                                                                                                                                                                                                                      | Kind   |
-| ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------ |
-| [#1317](https://github.com/a-h-i/autark8s/issues/1317): the two recover-every-control-plane pages and the replace page miss parts of the frame, don't all say where `<ip>` comes from, and say "both checks" of three. It waited for [#1311](https://github.com/a-h-i/autark8s/pull/1311), which has merged. Their titles stay: [a name is ahead of its text](decisions.md#the-names-say-the-case-and-etcd-and-quorum-get-a-concept-page) | write  |
-| R-S19: the entry page and the snapshot procedure say that nothing takes a snapshot on a schedule                                                                                                                                                                                                                                                                                                                                          | write  |
-| R-S7: the runbooks' index groups the recovery pages and points at the entry page                                                                                                                                                                                                                                                                                                                                                          | write  |
-| A live walk of each case by an agent with only the published pages                                                                                                                                                                                                                                                                                                                                                                        | verify |
+| Item                                                                                                                                                                                                             | Kind   |
+| ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------ |
+| A live walk of each case by an agent with only the published pages. First: one of three lost, and the only control plane lost with a snapshot. The etcd restore and the entry page's new routes follow 3a and 4b | verify |
 
 ## Iteration 3a: a dead host
 
@@ -54,7 +51,6 @@ What the discovery showed is in [findings.md](findings.md#a-dead-host).
 
 | Item                                                                                                                                                                                                          | Kind     |
 | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------- |
-| A-M1, [#995](https://github.com/a-h-i/autark8s/issues/995): the move's hazard step passes whichever way it turns out; `move3` shares it. `lost3` no longer does                                               | prove    |
 | A-M5, [#956](https://github.com/a-h-i/autark8s/issues/956): the CA keys and etcd's data an old host still holds                                                                                               | write    |
 | A-X2, X3: the stages wait for the API themselves, where the pages have the reader repeat the command                                                                                                          | prove    |
 | [#1088](https://github.com/a-h-i/autark8s/issues/1088): the restart check of `restore`, `lost` and `rebuild` adds up all counts, so one pod's restart can hide another's; the stricter one is only in `move3` | prove    |

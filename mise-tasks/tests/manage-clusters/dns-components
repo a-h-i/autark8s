@@ -63,17 +63,22 @@ v01_entries() {
   done | rg '^\.\./\.\./autark8s/(controllers/external-dns|configs/letsencrypt-dns01)(/provider/.*)?$' || true
 }
 
-# generated_dns <cluster>: fails unless sync's generated folders list the cluster's external-dns, the bridge and the DNS-01 issuer.
+# generated_dns <cluster>: fails unless sync's generated folders list the cluster's external-dns, the bridge, the rendered ClusterIssuers and the ADI network policy.
 generated_dns() {
-  local listed
+  local listed components
   listed=$(yq -N '.resources[]' "kubernetes/$1/controllers/generated/kustomization.yaml" "kubernetes/$1/configs/generated/kustomization.yaml")
+  components=$(yq -N '.components[]' "kubernetes/$1/configs/generated/kustomization.yaml")
   local want
-  for want in external-dns-main controllers/adi-bridge configs/letsencrypt-dns01; do
+  for want in external-dns-main controllers/adi-bridge clusterissuers.yaml; do
     [[ $listed == *"$want"* ]] || {
       echo "the generated folders of $1 do not list $want:"
       echo "$listed"; return 1
     }
   done
+  [[ $components == *"configs/letsencrypt-dns01/provider/adi"* ]] || {
+    echo "configs/generated of $1 does not list the adi component:"
+    echo "$components"; return 1
+  }
 }
 
 @test "a cluster that lists v0.1's DNS entries and has no writer file is left alone by check and sync" {
@@ -147,7 +152,7 @@ generated_dns() {
   [ "$status" -eq 0 ] || {
     echo "$output"; return 1
   }
-  autark8s cluster component add web infra:alloy:write-local >/dev/null
+  autark8s observability set --cluster web --apply >/dev/null
   autark8s secret new dns/main.sops.yaml access_key_id secret_access_key >/dev/null
   autark8s secret new --k8s-secret external-dns/dns-main kubernetes/web/controllers/dns-main.sops.yaml access_key_id secret_access_key >/dev/null
   run autark8s cluster sync web --files-only
@@ -169,6 +174,14 @@ generated_dns() {
 
 @test "the reference project is on the stated way: no v0.1 DNS entry, no difference from sync, and its layers build" {
   copy_project reference
+  # The reference project takes a release's update once the release is out: it states its ingest here, as the update does, and
+  # its settings follow.
+  yq -i '.observability.ingest.cluster = "observability"' autark8s.yaml
+  autark8s cluster sync ci --files-only >/dev/null
+  run diff -rq "$repo/examples/reference/kubernetes" kubernetes
+  ! grep -qvE '^$|kubernetes/settings' <<<"$output" || {
+    echo "a sync changes: $output"; return 1
+  }
   local c
   for c in ci observability production; do
     [ "$(v01_entries "$c")" = "" ] || {

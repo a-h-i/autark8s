@@ -2,7 +2,7 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-// embedded_tools.go writes the CLI's file of tool pins into a project and makes the project's mise.toml include it.
+// embedded_tools.go writes the CLI's mise files into a project: the tool pins, which mise.toml includes, and the completion.
 
 package update
 
@@ -24,17 +24,24 @@ import (
 
 var includePath = []string{"include"}
 
-// useEmbeddedTools writes the pins file and includes it from mise.toml, in place of what older releases wrote there.
+// useEmbeddedTools writes the CLI's mise files, and includes the pins from mise.toml in place of what older releases wrote there.
 // It returns the files it changed, and tells the person which of the release's tools mise.toml pins itself.
 func useEmbeddedTools(env Env, owned []string) ([]string, error) {
 	pins, err := project.Pins()
 	if err != nil {
 		return nil, err
 	}
-	if err := writePins(env.Root, pins, owned); err != nil {
+	completion, err := project.Completion()
+	if err != nil {
 		return nil, err
 	}
-	changed := []string{project.PinsPath}
+	if err := writeOwned(env.Root, project.PinsPath, pins, owned); err != nil {
+		return nil, err
+	}
+	if err := writeOwned(env.Root, project.CompletionPath, completion, owned); err != nil {
+		return []string{project.PinsPath}, err
+	}
+	changed := []string{project.PinsPath, project.CompletionPath}
 	path := filepath.Join(env.Root, miseFile)
 	doc, err := os.ReadFile(path)
 	if err != nil {
@@ -53,21 +60,21 @@ func useEmbeddedTools(env Env, owned []string) ([]string, error) {
 	return changed, reportOwnPins(env, out, pins)
 }
 
-// writePins writes the pins file over a tracked one, one of this update, listed in owned, or one with the same
-// content. Git must not ignore it: a clone without it can't install the tools.
-func writePins(root string, pins []byte, owned []string) error {
-	old, err := readLockFile(root, project.PinsPath)
+// writeOwned writes a file of the CLI's over a tracked one, one of this update, listed in owned, or one with the same
+// content. Git must not ignore it: a clone would lack it.
+func writeOwned(root, file string, content []byte, owned []string) error {
+	old, err := readLockFile(root, file)
 	if err != nil {
 		return err
 	}
-	if err := checkOutput(root, project.PinsPath, old != nil && !bytes.Equal(old, pins), owned); err != nil {
+	if err := checkOutput(root, file, old != nil && !bytes.Equal(old, content), owned); err != nil {
 		return err
 	}
-	path := filepath.Join(root, project.PinsPath)
+	path := filepath.Join(root, file)
 	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 		return err
 	}
-	return os.WriteFile(path, pins, 0o644)
+	return os.WriteFile(path, content, 0o644)
 }
 
 // includePins returns mise.toml with the pins file included and without the platform's include and the tools archive.

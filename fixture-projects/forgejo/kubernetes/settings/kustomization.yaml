@@ -4,6 +4,6 @@ kind: Kustomization
 resources:
   - azure-dns-vars.yaml
   - dns-vars.yaml
-  - observability-vars.yaml
+  - generated
   - operator-oidc-vars.yaml
   - repo-vars.yaml
