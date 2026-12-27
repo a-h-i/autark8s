@@ -41,7 +41,7 @@ How the platform is tested, where the tests run, and what they can't prove, for 
 - **The adopter's update,** from the oldest supported release to the change, as a step of `check` in CI, and by hand. A pass is replayed until a file it reads changes or a release is published. Each night on `main`, and in the release workflow, it runs with no stored result: [update-journey.md](update-journey.md).
 - **A passed unit test is replayed** the same way: one task for each area (`mise-tasks/unit/`), Go's modules and the host plugins, with its line coverage. An area below its minimum in [scripts/coverage-minimums](../../scripts/coverage-minimums) fails, and the job summary of `check` has a table of every area. The `macos` job runs none.
 - **A pull request has one comment about coverage,** edited on each push: every area against the branch it is merged into, the packages that changed, and each area's packages folded. It is red for an area below its minimum or without figures, and yellow for a drop of more than 0.5 points, or the third figure of the area's line in [scripts/coverage-minimums](../../scripts/coverage-minimums). The `coverage-comment` job of `ci` writes it ([scripts/coverage-report](../../scripts/coverage-report)) from the LCOV files that `check` stores, and that branch's are those of its own `check` run, or of the nearest earlier commit that has them ([scripts/coverage-base](../../scripts/coverage-base)). A rerun of an older push posts nothing ([scripts/coverage-post](../../scripts/coverage-post)). A fork's pull request has it in that job's summary alone.
-- **On a schedule:** the host upgrade from the last release, nightly; the scans of images (`images.yaml` and `scan-cluster-images`, which is schedule-only) and Go modules (`scan-go.yaml`), daily; and CodeQL, weekly. No pull request waits for them.
+- **On a schedule:** the host upgrade from the last release, nightly; the scans of images (`images.yaml` and `scan-cluster-images`, which is schedule-only) and Go modules (`scan-go.yaml`), daily; and CodeQL, weekly. No pull request waits for them. A scheduled run that does not pass opens an issue, and the next one that passes closes it (`scheduled-run-issue.yaml`).
 - **On macOS:** the `macos` job is the only proof on BSD tools. It runs on every pull request, replaying what has not changed, and is advisory, since GitHub may have no runner to give.
 - **On a release tag:** the gate in [release-flow.md](release-flow.md#3-the-gate).
 
@@ -77,7 +77,6 @@ Nothing in CI reaches a real host or cluster: a change to what one runs is trust
   - a drive the provider swapped for a new id.
 - **The planner's mirrored states against real tool output.** Its unit tests build the tools' output in the test, and one capture comes from a real host, just installed. No real output backs a system drive present and blank, a failing drive that still answers ([host-storage.md](../troubleshooting/host-storage.md)), or a recovering array.
 - **What the trace of a cached test can't see:** what a container reads through its daemon, a file it only finds present and never opens, and what the environment, the network or the time change. On macOS the list of files is used and not checked. The nightly run covers these.
-- **Ansible collections' contents.** They are pinned by version only: `ansible-galaxy` checks no checksum.
 
 ## 4. Traps across files
 

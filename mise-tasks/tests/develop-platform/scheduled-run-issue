@@ -1,0 +1,105 @@
+#!/usr/bin/env -S scripts/traced bats
+#MISE description="Tests for scripts/scheduled-run-issue"
+#MISE sources=[
+#MISE   "scripts/traced",
+#MISE   "scripts/scheduled-run-issue",
+#MISE ]
+#MISE outputs=[".cache/test-notes/develop-platform-scheduled-run-issue"]
+#MISE output="summary"
+#MISE cache={enabled=true, command_inputs=["scripts/test-capabilities"]}
+# shellcheck shell=bats
+# This Source Code Form is subject to the terms of the Mozilla Public
+# License, v. 2.0. If a copy of the MPL was not distributed with this
+# file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+# Tests for scripts/scheduled-run-issue, with a stub `gh` that keeps the issues in $GH/issues.json, and the run and
+# its jobs in $GH/run.json and $GH/jobs.json, in the fields GitHub gives them.
+
+setup() {
+  repo=$(cd "$BATS_TEST_DIRNAME/../../.." && pwd -P)
+  cd "$BATS_TEST_TMPDIR"
+  export GH=$BATS_TEST_TMPDIR/gh
+  mkdir -p "$GH" bin
+  echo '[]' >"$GH/issues.json"
+  cat >bin/gh <<'STUB'
+#!/usr/bin/env bash
+method=GET path='' fields='{}'
+shift
+while (($#)); do
+  case $1 in
+  --method) method=$2; shift ;;
+  --paginate) ;;
+  -f) fields=$(jq --arg k "${2%%=*}" --arg v "${2#*=}" '.[$k] = $v' <<<"$fields"); shift ;;
+  *) path=${1#repos/o/r/} ;;
+  esac
+  shift
+done
+change() { jq --argjson f "$fields" "$@" "$GH/issues.json" >"$GH/next" && mv "$GH/next" "$GH/issues.json"; }
+number=${path#issues/} number=${number%%/*}
+case "$method $path" in
+'GET actions/runs/5') cat "$GH/run.json" ;;
+'GET actions/runs/5/jobs?per_page=100') cat "$GH/jobs.json" ;;
+'GET issues?state=open&creator=github-actions%5Bbot%5D&per_page=100')
+  jq 'map(select(.state == "open" and .user.login == "github-actions[bot]"))' "$GH/issues.json" ;;
+'POST issues')
+  change '. + [{number: (length + 1), state: "open", user: {login: "github-actions[bot]"}, title: $f.title, body: $f.body, assignee: $f["assignees[]"], comments: []}]'
+  jq '.[-1]' "$GH/issues.json" ;;
+'POST issues/'*/comments) change --argjson n "$number" 'map(if .number == $n then .comments += [$f.body] else . end)' ;;
+'PATCH issues/'*) change --argjson n "$number" 'map(if .number == $n then .state = $f.state else . end)' ;;
+*) echo "unexpected: gh $method $path" >&2; exit 1 ;;
+esac
+STUB
+  chmod +x bin/gh
+  PATH=$PWD/bin:$PATH
+}
+
+# ended <workflow> <conclusion>: a scheduled run ends, and the script hears of it.
+ended() {
+  jq -n --arg name "$1" --arg c "$2" '{name: $name, conclusion: $c, created_at: "2026-12-25T02:23:41Z", html_url: "https://example.com/5", head_sha: "0123456789abcdef"}' >"$GH/run.json"
+  jq -n --arg c "$2" '{jobs: [{name: "setup", conclusion: "success", steps: []}, {name: "tests", conclusion: $c, steps: [{name: "Checkout", conclusion: "success"}, {name: "Run them", conclusion: $c}]}]}' >"$GH/jobs.json"
+  run "$repo/scripts/scheduled-run-issue" o/r 5
+  [ "$status" -eq 0 ] || {
+    echo "$output"; return 1
+  }
+}
+
+# issues: each issue's number, state, title and number of comments.
+issues() { jq -r '.[] | "\(.number) \(.state) \(.title) +\(.comments | length)"' "$GH/issues.json"; }
+
+@test "a failed run opens an issue that names the run and the failed step" {
+  ended check failure
+  [ "$(issues)" = '1 open The scheduled run of check does not pass +0' ]
+  body=$(jq -r '.[0].body' "$GH/issues.json")
+  [[ $body == *'[2026-12-25 02:23 UTC](https://example.com/5) at 0123456789ab: failure'* ]]
+  [[ $body == *'- tests: Run them'* ]]
+  [[ $body != *setup* && $body != *Checkout* ]]
+  [ "$(jq -r '.[0].assignee' "$GH/issues.json")" = o ]
+}
+
+@test "the next failure adds a comment, a pass closes the issue, and a later failure opens a new one" {
+  ended check failure
+  ended check cancelled
+  [ "$(issues)" = '1 open The scheduled run of check does not pass +1' ]
+  ended check success
+  [ "$(issues)" = '1 closed The scheduled run of check does not pass +2' ]
+  ended check failure
+  [ "$(issues)" = $'1 closed The scheduled run of check does not pass +2\n2 open The scheduled run of check does not pass +0' ]
+}
+
+@test "a pass with no open issue writes nothing" {
+  ended check success
+  [ -z "$(issues)" ]
+}
+
+@test "each workflow has its own issue" {
+  ended check failure
+  ended images failure
+  ended images success
+  [ "$(issues)" = $'1 open The scheduled run of check does not pass +0\n2 closed The scheduled run of images does not pass +1' ]
+}
+
+@test "someone else's issue with the same title is left alone" {
+  echo '[{"number": 1, "state": "open", "user": {"login": "someone"}, "title": "The scheduled run of check does not pass", "comments": []}]' >"$GH/issues.json"
+  ended check success
+  [ "$(issues)" = '1 open The scheduled run of check does not pass +0' ]
+}

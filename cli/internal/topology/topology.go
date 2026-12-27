@@ -203,22 +203,14 @@ func ParseCluster(path string, raw []byte) (Cluster, error) {
 }
 
 // Clusters returns the names of the clusters the topology of the project at root has, sorted.
-func Clusters(root string) ([]string, error) {
-	files, err := fs.Glob(os.DirFS(root), ClusterFile("", "*"))
-	if err != nil {
-		return nil, err
-	}
-	names := make([]string, 0, len(files))
-	for _, file := range files {
-		names = append(names, strings.TrimSuffix(filepath.Base(file), ".yaml"))
-	}
-	sort.Strings(names)
-	return names, nil
-}
+func Clusters(root string) ([]string, error) { return fileNames(root, ClusterFile("", "*")) }
 
 // Hosts returns the names of the hosts the topology of the project at root has, sorted.
-func Hosts(root string) ([]string, error) {
-	files, err := fs.Glob(os.DirFS(root), HostFile("", "*"))
+func Hosts(root string) ([]string, error) { return fileNames(root, HostFile("", "*")) }
+
+// fileNames returns the names, without .yaml, of the files in the project at root that the pattern matches, sorted.
+func fileNames(root, pattern string) ([]string, error) {
+	files, err := fs.Glob(os.DirFS(root), pattern)
 	if err != nil {
 		return nil, err
 	}
