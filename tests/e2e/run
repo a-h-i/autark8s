@@ -145,6 +145,7 @@
 #     drain     the drain ends, and the pod with volumes on the worker waits as Pending with no node
 #     delete    each claim goes while its pod still waits, and the lists name nothing once the volume and the record that are kept are deleted too
 #     sync      the sync's plan is the worker's own resources
+#     overwritten  a new volume on the extents of the worker's deleted volumes reads zeros only
 #     node      the Node object has TopoLVM's finalizer, and is gone after its deletion and before the push
 #     flux      flux-system takes the pushed commit by itself within 10 minutes, and every layer is Ready
 #     kept      the other worker's volume is still mounted, with its file, though its lvmd was replaced and the removed worker's class is gone
