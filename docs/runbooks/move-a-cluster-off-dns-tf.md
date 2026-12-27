@@ -13,12 +13,33 @@ First run on a real project on `v0.2.0-rc.2` with `autark8s-dns-azure` 0.2.0 (on
 
 1. **State the project's DNS** in `autark8s.yaml`: `dns.infra` (zone and provider), `dns.providers` and `dns.zones`, as [DNS](../project/dns.md) says. One Azure provider covers one resource group, so an app zone whose parent is in another resource group gets a provider of its own.
 2. **State each cluster's part** in `topology/clusters/<cluster>.yaml`: its `dns.app_zones` and `dns.writers`.
-3. **Move `DNS_DOMAIN` and `ACME_EMAIL` into `autark8s.yaml`,** by hand, in one change: add `dns.infra.zone` with the value of `DNS_DOMAIN`, and add `certificates.issuers.letsencrypt-dns01` (`acme.server: https://acme-v02.api.letsencrypt.org/directory`, `acme.email` set to `ACME_EMAIL`, `acme.challenge: dns01`) if a cluster has a Let's Encrypt issuer; remove both from `kubernetes/settings/dns-vars.yaml`, keeping `AWS_REGION` while a cluster lists v0.1's Route 53 entries (or delete the file and its line in `kubernetes/settings/kustomization.yaml` if nothing is left); run `autark8s cluster sync <cluster> --files-only` for every cluster; commit all of it together. The dry run in [section 3](#3-take-each-cluster-over) stops while `dns-vars.yaml` sets either.
+3. **Pin each provider's driver** in `mise.toml` and run `mise install`.
+4. **Move `DNS_DOMAIN` and `ACME_EMAIL` into `autark8s.yaml`,** in one change:
+   - Add `dns.infra.zone` with the value of `DNS_DOMAIN`.
+   - If a cluster has a Let's Encrypt issuer, add `certificates.issuers.letsencrypt-dns01` with the value of `ACME_EMAIL`:
 
-## 2. The drivers and their credentials
+     ```yaml
+     certificates:
+       issuers:
+         letsencrypt-dns01:
+           acme:
+             server: https://acme-v02.api.letsencrypt.org/directory
+             email: <ACME_EMAIL>
+             challenge: dns01
+     ```
 
-1. **Pin each provider's driver** in `mise.toml` and run `mise install`.
-2. Make the credentials the drivers write with:
+   - Remove `DNS_DOMAIN` and `ACME_EMAIL` from `kubernetes/settings/dns-vars.yaml`. Keep `AWS_REGION` while a cluster lists v0.1's Route 53 entries. If nothing is left, delete the file and its line in `kubernetes/settings/kustomization.yaml`.
+   - Run sync for every cluster:
+
+     ```sh
+     autark8s cluster sync <cluster> --files-only
+     ```
+
+   - Commit all of these changes together. The dry run in [section 3](#3-take-each-cluster-over) stops while `dns-vars.yaml` sets either variable.
+
+## 2. The drivers' credentials
+
+1. Make the credentials the drivers write with:
    - the admin's, `dns/<provider>.sops.yaml`, and
    - each cluster's writer, `kubernetes/<cluster>/controllers/dns-<provider>.sops.yaml`, except for a cluster that still runs v0.1's external-dns, which gets its writer in step 5 of [section 3](#3-take-each-cluster-over): sync refuses a writer file beside v0.1's entries:
 
@@ -29,7 +50,7 @@ First run on a real project on `v0.2.0-rc.2` with `autark8s-dns-azure` 0.2.0 (on
 
    For Azure, `subscription_id` and `resource_group` are the driver's settings, not credentials: state them in `dns.providers.main.settings` in `autark8s.yaml`. Don't reuse `dns.tf`'s `dns.sops.yaml`, which holds `subscription_id`.
 
-3. **A cluster that runs v0.1's external-dns and DNS-01 issuer keeps their entries** in its own `kustomization.yaml` files until step 5 of [section 3](#3-take-each-cluster-over). The writer file is what sync needs, and sync refuses a cluster that has one and still lists them. `autark8s cluster component add` no longer adds them; the manifests stay through v0.2 and go in v0.3.0.
+2. **A cluster that runs v0.1's external-dns and DNS-01 issuer keeps their entries** in its own `kustomization.yaml` files until step 5 of [section 3](#3-take-each-cluster-over). The writer file is what sync needs, and sync refuses a cluster that has one and still lists them. `autark8s cluster component add` no longer adds them; the manifests stay through v0.2 and go in v0.3.0.
 
 ## 3. Take each cluster over
 
