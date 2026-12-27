@@ -8,6 +8,7 @@
 # Runs the Go module's tests, writes its line coverage to .cache/coverage/<area>.lcov and holds it to the area's
 # minimum (scripts/check-coverage). A line counts as covered when any test of the module runs a block that holds it
 # (`-coverpkg`). Packages under the module's `tests/` folder are not measured. A failing test writes no file.
+# Prints a line for each package; when it fails, also the output of each failed test and, last, their names.
 set -euo pipefail
 (($# == 2)) || {
   echo "usage: scripts/go-coverage <area> <module folder>" >&2; exit 2
@@ -18,6 +19,38 @@ scripts=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
 export GOFLAGS=-buildvcs=false
 unset ADI_AZURE_LIVE ADI_AZURE_SWEEP ADI_GOOGLE_LIVE ADI_RFC2136_LIVE ADI_ROUTE53_LIVE AUTARK8S_DNS_LIVE_AZURE AUTARK8S_DNS_LIVE_ROUTE53
 
+# A jq program: the failures in the events of `go test -json`. A test at fault failed, or was running when its test
+# binary ended. mise shows the last 64 KiB of a failed task, so the tests share 48,000 characters and the names come last.
+# shellcheck disable=SC2016
+failures='
+  # The coverage line of a package holds the whole package list.
+  def shown: split("\n") | map(select(startswith("coverage: ") | not)) | join("\n");
+  def cut($most):
+    if length <= $most then . else
+      .[:$most / 2 | floor] + "\n[... \(length - $most) characters left out ...]\n" + .[-($most / 2 | floor):]
+    end;
+  reduce inputs as $event ({};
+    ($event.Package // $event.ImportPath) as $package
+    | ($event.Test // "") as $test
+    | if $event.Action == "output" or $event.Action == "build-output" then
+        if $event.OutputType == "frame" and ($event.Output | test("^(=== |PASS|FAIL|ok )")) then .
+        else .[$package][$test].output += [$event.Output]
+        end
+      else .[$package][$test].state = $event.Action
+      end)
+  | [ to_entries[] | .key as $package
+      | select(.value[""].state | IN("fail", "build-fail"))
+      | .value | to_entries[]
+      | (.value.output // [] | add // "" | shown) as $output
+      | select(if .key == "" then $output != "" else .value.state | IN("fail", "run", "cont") end)
+      | { name: ($package + (if .key == "" then "" else " " + .key end)
+            + (if .value.state | IN("run", "cont") then " (did not finish)" else "" end)),
+          $output } ]
+  | (48000 / ([length, 1] | max)) as $most
+  | (.[] | "\n=== \(.name)\n" + (.output | cut($most))),
+    "\nFailed:", (.[] | "  " + .name)
+'
+
 work=$(mktemp -d) && trap 'rm -rf -- "$work"' EXIT
 lcov=.cache/coverage/$area.lcov
 rm -f -- "$lcov"
@@ -25,7 +58,13 @@ module=$(cd "$dir" && go list -m)
 packages=$(cd "$dir" && go list ./...)
 measured=$(grep -Ev "^$module/tests(/|\$)" <<<"$packages" | paste -sd, -)
 # -count=1: mise decides when the tests run, and a pass of go's own cache would hide from the trace what they read.
-(cd "$dir" && go test -timeout 20m -count=1 -coverpkg="$measured" -coverprofile="$work/profile" ./...)
+if ! (cd "$dir" && go test -json -timeout 20m -count=1 -coverpkg="$measured" -coverprofile="$work/profile" ./...) \
+  | tee "$work/events" | jq --unbuffered -r '
+    select(.Test == null and (.Action == "pass" or .Action == "fail"))
+    | "\(if .Action == "pass" then "ok  " else "FAIL" end) \(.Package) \(.Elapsed)s"'; then
+  jq -rn "$failures" "$work/events"
+  exit 1
+fi
 
 # A profile line is `<file>:<line>.<column>,<line>.<column> <statements> <count>`, once for each test binary.
 awk -v module="$module" -v dir="$dir" '
