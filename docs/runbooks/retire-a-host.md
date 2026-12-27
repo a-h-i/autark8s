@@ -3,7 +3,7 @@
 - **The goal:** the host holds none of your data, the project forgets it, and it is cancelled.
 - **Triggered by:** a server is replaced, or leaves every cluster.
 
-**Stop if a result is not what a step says:** change nothing more, and ask in [GitHub Discussions](https://github.com/a-h-i/autark8s/discussions), never with a secret. A host that doesn't answer, with a VM of a cluster still on it, is [not covered](https://github.com/a-h-i/autark8s/issues/378).
+**Stop if a result is not what a step says:** change nothing more, and ask in [GitHub Discussions](https://github.com/a-h-i/autark8s/discussions), never with a secret. A host that is gone for good has [its own page](remove-a-host-that-is-gone-for-good.md).
 
 **Can't be undone:** the wipe and the cancellation.
 
@@ -66,10 +66,15 @@ autark8s hetzner vswitch sync <vswitch> --apply
    - A drive it could not erase still holds data: have your provider erase or destroy it before you cancel. The same goes for an SSD that held a volume of yours without encryption, as it can keep old copies.
    - Check at your provider that the server is off.
 
-## 5. Remove its files
+## 5. Take it out of the project
+
+This deletes the host's files. **Answer yes only when it names no VM and no lost disk.**
 
 ```sh
-git rm topology/hosts/<host>.yaml ansible/inventory/host_vars/<host>.sops.yaml
+autark8s host remove <host>
+```
+
+```sh
 autark8s check
 autark8s cluster sync <cluster>
 git grep -w <host>

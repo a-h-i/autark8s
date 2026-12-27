@@ -1,0 +1,117 @@
+# Removing a host that is gone for good
+
+- **The goal:** the project no longer names the host, and every cluster that had a VM on it is whole on the hosts that are left.
+- **Triggered by:** a server is off and never starts again with its disks: it broke, was cancelled, or is switched off for good. Not sure? [A host doesn't come back](../troubleshooting/host-boot-and-unlock.md).
+- **Don't:** go on while the server could still start. Its old control plane would run beside the new one with the same name and address, and `autark8s cluster sync` would say `nothing changed`.
+- **You lose:** every disk on the host. If it ran a cluster's only control plane, also what changed since the last snapshot, or without one all that lived only in the cluster.
+- **Time:** about 15 minutes for each cluster, if it is small.
+
+**If a result is not what a step says, stop:** change nothing more, ask for help in [GitHub Discussions](https://github.com/a-h-i/autark8s/discussions), and never attach a snapshot or a secret there.
+
+`<host>` is the dead host and `<cluster>` a cluster that had a VM on it. Run every command from the project's root, in one shell.
+
+## 1. Before
+
+- **At your provider, the server is off, and nobody will start it.** Never start it again, and never unlock its disks.
+- **Every other host is up and unlocked.** For each of them:
+
+  ```sh
+  ssh root@<other-host> true
+  ```
+
+  Expected: no output and no error.
+
+- **For a cluster that had its only control plane there, look for a snapshot now:** `etcd.snapshot` in the folder this prints, or a copy someone kept. Stay logged in: a logout can delete that folder.
+
+  ```sh
+  autark8s cluster runtime-folder <cluster>
+  ```
+
+## 2. Take it out of the project
+
+The command asks where each VM of the host goes. Type the name of a host with room for it, or `--destroy` to drop it.
+
+- **Move a control plane, don't drop it.** With two left of three, losing either one stops the cluster: that is worse than having one. You would also have to remove the dropped one's etcd member by hand.
+- **A worker you have no room for** can be dropped.
+
+Then it shows what moves, what is dropped and which disks are lost. **Answer yes only when that is right and the server is off for good.**
+
+```sh
+autark8s host remove <host>
+```
+
+- Expected: `<host> is out of the project`.
+- **It says that the host answers, but the server is off?** Another machine has its address now. Change `address` in `topology/hosts/<host>.yaml` to one that nothing uses, and run it again.
+- **It was cut short?** Run the same command again.
+
+Check the files, then commit them:
+
+```sh
+autark8s check
+```
+
+## 3. Prepare the hosts that are left
+
+For each host in the `hosts` of `topology/clusters/<cluster>.yaml`:
+
+```sh
+autark8s host configure <other-host>
+```
+
+It shows the storage plan, then what else would change, and asks. **It can erase drives: answer yes only when the storage plan erases, resizes and creates nothing.** Otherwise answer no and stop.
+
+## 4. Bring each cluster back
+
+What did the cluster lose with the host?
+
+| It lost                                          | Go to                                                                                                            |
+| ------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------- |
+| One of three control planes, or none             | [Sync it](#sync-it), below                                                                                       |
+| Its only control plane, and you have a snapshot  | [Recover every control plane with a snapshot](recover-every-control-plane-with-a-snapshot.md), then step 5       |
+| Its only control plane, and there is no snapshot | [Recover every control plane without a snapshot](recover-every-control-plane-without-a-snapshot.md), then step 5 |
+
+### Sync it
+
+**Answer yes only when** the plan creates VMs just for what you moved, destroys nothing, and neither creates nor replaces `talos_cluster`. Otherwise answer no and stop.
+
+```sh
+autark8s cluster sync <cluster>
+```
+
+## 5. Check each cluster
+
+```sh
+eval "$(autark8s cluster kubeconfig <cluster>)"
+export TALOSCONFIG="$(autark8s cluster talosconfig <cluster>)"
+```
+
+If you dropped a worker, delete its node:
+
+```sh
+kubectl delete node <worker>
+```
+
+```sh
+talosctl -n <ip> etcd members
+kubectl get nodes
+kubectl -n flux-system get kustomizations
+```
+
+- Expected within 10 minutes: one etcd member for each control plane, all with `LEARNER` `false`, every node `Ready` and every Kustomization `True`. `<ip>` is a control plane's address, `10.32.<id>.<ip_last_octet>` from `topology/clusters/<cluster>.yaml`.
+
+```sh
+autark8s cluster sync <cluster>
+```
+
+- Expected: `<cluster> matches its topology: nothing changed`. If it asks, answer no and stop.
+
+An app whose volume was on the host needs its data from its own backup.
+
+## 6. Make sure the server never comes back
+
+**Still never start it or unlock its disks.** They hold the cluster's keys and an old control plane.
+
+- **If you can boot a rescue system,** erase every drive from there. Don't boot the server's own system.
+- **If you can't,** have your provider erase or destroy the drives.
+
+Then cancel the server.
