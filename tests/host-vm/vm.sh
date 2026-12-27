@@ -18,6 +18,8 @@
 #                              and waits until its boot has ended well
 #   vm_new_hardware <tree>     shuts the installed system down and starts it with one more drive and a second card, both
 #                              before the uplink's, opens its root and waits until its boot has ended well
+#   vm_boot_alone <tree>       shuts the installed system down and starts it from each system drive with the other one gone, on
+#                              throwaway copies: its boot must end well, on arrays that lack one member. Then starts it whole again
 #   vm_ssh <command...>        runs a command on the VM as root
 #   vm_stop                    stops the VM, if one runs
 #   vm_repo_files <root> [path...]  the files of a repo under those paths, NUL-separated: git's list in a
@@ -221,8 +223,9 @@ vm_reboot() {
   vm_booted
 }
 
-vm_new_hardware() {
-  local tree=$1 pid n
+# vm_power_off: shuts the installed system down, and waits until its VM has ended.
+vm_power_off() {
+  local pid n
   pid=$(<"$HOST_VM_STATE/qemu.pid")
   # The SSH connection may end before the command answers.
   vm_ssh systemctl poweroff >/dev/null 2>&1 || true
@@ -231,9 +234,63 @@ vm_new_hardware() {
     sleep 1
   done
   ! kill -0 "$pid" 2>/dev/null || vm_fail "the VM did not power off within 120 seconds"
+}
+
+vm_new_hardware() {
+  local tree=$1
+  vm_power_off
   qemu-img create -q -f qcow2 "$HOST_VM_STATE/added.qcow2" 1G
   vm_add_drive added "$HOST_VM_STATE/added.qcow2" VMADDED0001
   vm_drives+=(-netdev "user,id=second,net=10.0.3.0/24" -device "virtio-net-pci,netdev=second,mac=52:54:00:00:53:99")
+  vm_launch
+  vm_unlock "$tree"
+  vm_booted
+}
+
+# vm_arrays: each array of the host, as "<members it lacks> <system or data>": system when it has a member on a system drive.
+vm_arrays() {
+  local serial ids=()
+  for serial in "${HOST_VM_SYSTEM_SERIALS[@]}"; do
+    ids+=("/dev/disk/by-id/$(vm_drive_id "$serial")")
+  done
+  vm_ssh "drives=\$(readlink -e ${ids[*]} | xargs -n 1 basename | paste -sd '|')
+    for m in /sys/block/md*; do
+      kind=data
+      ! ls \$m/slaves | grep -qE \"^(\$drives)\" || kind=system
+      echo \"\$(cat \$m/md/degraded) \$kind\"
+    done | sort"
+}
+
+vm_boot_alone() {
+  local tree=$1 state=$HOST_VM_STATE whole=("${vm_drives[@]}") arrays n i drive file
+  vm_ssh 'for m in /dev/md[0-9]*; do mdadm --wait "$m" || true; done'
+  arrays=$(vm_arrays)
+  [[ $arrays == *"0 system"* && $arrays != *[1-9]* ]] || vm_die "an array lacks a member before a drive is taken away: $arrays"
+  vm_power_off
+  [[ $HOST_VM_FIRMWARE == bios ]] || cp "$state/vars.fd" "$state/vars.whole.fd"
+  for n in "${!HOST_VM_SYSTEM_SERIALS[@]}"; do
+    vm_say "starting the host with ${HOST_VM_SYSTEM_SERIALS[n]} as its only system drive"
+    [[ $HOST_VM_FIRMWARE == bios ]] || cp "$state/vars.whole.fd" "$state/vars.fd"
+    # vm_drives holds four arguments for each drive: -drive file=<image>,<options> -device <options>.
+    vm_drives=()
+    for ((i = 0; i < ${#whole[@]}; i += 4)); do
+      drive=${whole[i + 1]}
+      file=${drive#file=} file=${file%%,*}
+      [[ $file != "$state"/system* || $file == "$state/system$((n + 1)).qcow2" ]] || continue
+      qemu-img create -q -f qcow2 -b "$file" -F qcow2 "$state/alone-${file##*/}"
+      vm_drives+=(-drive "file=$state/alone-${file##*/},${drive#*,}" "${whole[@]:i+2:2}")
+    done
+    vm_launch
+    vm_unlock "$tree"
+    vm_booted
+    [[ $(vm_arrays) == "${arrays//0 system/1 system}" ]] \
+      || vm_die "not every array runs on ${HOST_VM_SYSTEM_SERIALS[n]} alone: $(vm_ssh cat /proc/mdstat)"
+    vm_stop
+    rm -f "$state/stopping" "$state"/alone-*.qcow2
+  done
+  vm_say "starting the host with all its drives again"
+  [[ $HOST_VM_FIRMWARE == bios ]] || mv "$state/vars.whole.fd" "$state/vars.fd"
+  vm_drives=("${whole[@]}")
   vm_launch
   vm_unlock "$tree"
   vm_booted
