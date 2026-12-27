@@ -40,7 +40,7 @@ setup_file() {
   }
   # -h: a shared plugin cache leaves links in .terraform.
   tar -h -c module cluster | inside tar -x --no-same-owner -C /
-  inside sh -c 'cat >/usr/local/bin/tofu && chmod +x /usr/local/bin/tofu' <"$(mise -C "$repo" which tofu)"
+  inside sh -c 'cat >/usr/local/bin/tofu && chmod +x /usr/local/bin/tofu' <"$(command -v tofu)"
   inside bash -euo pipefail <<'SH'
 mkdir -m 755 /pool
 # The provider dials libvirt's one socket, which virtproxyd has on a host.

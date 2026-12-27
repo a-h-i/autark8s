@@ -56,10 +56,11 @@ jobs:
       # For the traced run at night, and for the tests of scripts/traced itself.
       - name: strace
         run: command -v strace || { sudo apt-get update && sudo apt-get install -y --no-install-recommends strace; }
-      # gpg-agent forbids others its memory: without this, strace shows an address in place of each path it opens.
+      # gpg-agent forbids others its memory: without the first, strace shows an address in place of each path it opens.
+      # Without the second, it can't name the open folders of a container's process that has another user.
       - name: strace may read a process that protects its memory
         if: env.UNCACHED == 'true' && !inputs.uncached
-        run: sudo setcap cap_sys_ptrace+ep "$(readlink -f "$(command -v strace)")"
+        run: sudo setcap cap_sys_ptrace,cap_dac_read_search+ep "$(readlink -f "$(command -v strace)")"
       # Under strace newuidmap has no privilege; once podman has a user namespace, it is not called again.
       - name: podman makes its user namespace before strace watches it
         if: env.UNCACHED == 'true' && !inputs.uncached

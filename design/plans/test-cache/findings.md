@@ -25,6 +25,8 @@ Measured on 2026-12-23 with mise 2026.12.12, at `3c13819a`.
 - Every test that uses `tests/scripts/setup_suite.bash` reads some 350 files of `cli/` and `adi/`, since it builds the CLI. Outside `check`, `publish-deb` and `publish-rpm`, which were not looked at, 9 files run that CLI; others build their own.
 - Files looked for and absent, once ignored paths and the folders on the list are left out: 3 for `helm-values-refs`, 2 for `reboot-play`, 293 for the CLI's build with Go's version stamping, nearly all from its `git status`. A source that does not exist is accepted by mise, and its appearance makes the task run.
 - `reboot-play` opens 2 of the 136 files of the host collection.
+- With `--decode-pids=pidns`, 200 processes started in a container took 8.1 seconds in place of 0.4, on a machine with 5800 threads (2026-12-27, strace 7.3; `src/pidns.c` searches the same way in 6.19, which CI installs, and in 7.4).
+- Doing without that option was tried and given up (#1591). Without it the log doesn't say which process started which inside a container, so nor which folder a relative path is in, and three attempts to work it out each let a read pass unseen.
 
 ## Seen beside the plan
 

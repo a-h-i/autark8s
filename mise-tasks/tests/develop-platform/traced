@@ -286,6 +286,41 @@ fake_strace() {
   [ "$status" -eq 0 ]
 }
 
+# little_memory: python3 with less than the trace of the test needs when it is kept, first on PATH.
+little_memory() {
+  printf '#!/bin/sh\nulimit -d 150000\nexec "%s" "$@"\n' "$(python3 -c 'import sys; print(sys.executable)')" >"$BATS_TEST_TMPDIR/fake/python3"
+  chmod +x "$BATS_TEST_TMPDIR/fake/python3"
+}
+
+@test "a trace larger than the memory there is, is read to its end" {
+  task '"data/one"' 'true'
+  # 200 MB, the last read unlisted, by a process whose start is shown after its calls.
+  fake_strace 'printf "1 execve(\"/bin/sh\", [], []) = 0\n" >"$log"
+long=$(printf "%04000d" 0)
+yes "2 newfstatat(AT_FDCWD</tmp>, \"/tmp/$long\", 0x1, 0) = 0" | head -n 50000 >>"$log"
+printf "%s\n" "2 openat(AT_FDCWD</tmp>, \"'"$co"'/data/two\", O_RDONLY) = 3" "1 clone(child_stack=NULL, flags=SIGCHLD) = 2" "2 +++ exited with 0 +++" "1 +++ exited with 0 +++" >>"$log"'
+  echo two >data/two
+  little_memory
+  PATH=$BATS_TEST_TMPDIR/fake:$PATH one
+  [ "$status" -ne 0 ]
+  [[ $output == *"opened: data/two"* ]]
+}
+
+@test "many processes of a parent that opened many folders are read in little memory" {
+  task '"data/one"' 'true'
+  fake_strace 'awk -v co="'"$co"'" "BEGIN {
+    print \"1 execve(\\\"/bin/sh\\\", [], []) = 0\"
+    for (i = 0; i < 2000; i++) printf \"1 openat(AT_FDCWD</tmp>, \\\"/tmp/%d\\\", O_RDONLY|O_DIRECTORY) = 3</tmp/%d>\\n\", i, i
+    for (i = 2; i < 20000; i++) printf \"1 clone(child_stack=NULL, flags=SIGCHLD) = %d\\n%d +++ exited with 0 +++\\n\", i, i
+    printf \"1 openat(AT_FDCWD</tmp>, \\\"%s/data/two\\\", O_RDONLY) = 3\\n1 +++ exited with 0 +++\\n\", co
+  }" >"$log"'
+  echo two >data/two
+  little_memory
+  PATH=$BATS_TEST_TMPDIR/fake:$PATH one
+  [ "$status" -ne 0 ]
+  [[ $output == *"opened: data/two"* ]]
+}
+
 # dying_strace <times>: a strace that dies that many times, its trace cut short, then traces a command that passes.
 dying_strace() {
   fake_strace 'echo run >>"'"$BATS_TEST_TMPDIR"'/runs"

@@ -26,6 +26,7 @@ build:cli finds that CLI on PATH; any other finds no autark8s there. A dependenc
 unless MISE_TASK_SKIP names it: mise then stores no result.
 """
 
+import array
 import collections
 import glob
 import json
@@ -72,14 +73,21 @@ class Trace:
         self.opened, self.missed, self.listed = set(), set(), set()
         self.root = root
 
-    def read(self, lines):
-        """Adds one log: the calls of one command and of every process it started."""
+    def read(self, path):
+        """Adds one log, which can be larger than memory: the calls of one command and of every process it started."""
+        with open(path, "rb") as log, open(path, "rb") as self.log:
+            self.read_lines(log)
+
+    def read_lines(self, log):
         # Per process: its folder (a box, shared by threads), the folders it has opened, and its unfinished call.
         self.cwd, self.folders, self.pending = {}, {}, {}
-        # A new process's lines wait until its parent says it started it, which gives it its folder.
+        # A new process's lines wait, as offsets, until its parent says it started it, which gives it its folder.
         self.known, self.held = set(), {}
         self.ran = False
-        for line in lines:
+        start = end = 0
+        for raw in log:
+            start, end = end, end + len(raw)
+            line = raw.decode("utf-8", "surrogateescape")
             match = LINE.match(line.rstrip("\n"))
             if not match:
                 raise Unreadable(line)
@@ -89,7 +97,7 @@ class Trace:
             if pid in self.known:
                 self.line(pid, match[2], line)
             else:
-                self.held.setdefault(pid, []).append((match[2], line))
+                self.held.setdefault(pid, array.array("Q")).append(start)
         while self.held:
             self.release(next(iter(self.held)))
         for pid, start in self.pending.items():
@@ -99,8 +107,10 @@ class Trace:
 
     def release(self, pid):
         self.known.add(pid)
-        for rest, line in self.held.pop(pid, []):
-            self.line(pid, rest, line)
+        for offset in self.held.pop(pid, ()):
+            self.log.seek(offset)
+            line = self.log.readline().decode("utf-8", "surrogateescape")
+            self.line(pid, LINE.match(line.rstrip("\n"))[2], line)
 
     def started(self, parent, args, result):
         outer = OUTER_PID.search(result) or re.match(r"([1-9]\d*)", result)
@@ -131,6 +141,10 @@ class Trace:
             elif not superseded:
                 # The number may come back as a new process's.
                 self.known.discard(pid)
+                # A call it was killed in is read at the end, and needs its folder.
+                if pid not in self.pending:
+                    self.folders.pop(pid, None)
+                    self.cwd.pop(pid, None)
             return
         resumed = RESUMED.match(rest)
         if resumed:
@@ -449,15 +463,14 @@ def task_environment(root, depends, masks):
 def tracer_died(log):
     """Whether the trace lacks the end of the command it started with, so that strace stopped before it."""
     try:
-        with open(log, encoding="utf-8", errors="surrogateescape") as handle:
-            lines = handle.read().splitlines()
+        with open(log, "rb") as handle:
+            first = handle.readline().split()
+            if not first:
+                return True
+            end = re.compile(re.escape(first[0]) + rb"\s+\+\+\+ (exited with|killed by) ")
+            return not any(end.match(line) for line in handle)
     except FileNotFoundError:
         return True
-    if not lines:
-        return True
-    first = lines[0].split()[0]
-    end = re.compile(rf"{re.escape(first)}\s+\+\+\+ (exited with|killed by) ")
-    return not any(end.match(line) for line in lines)
 
 
 def tracer(log):
@@ -561,8 +574,7 @@ def run_checked(root, task, task_file, info, command, work, source_files):
             return status
         trace = Trace(root)
         try:
-            with open(log, encoding="utf-8", errors="surrogateescape") as handle:
-                trace.read(handle)
+            trace.read(log)
         except Unreadable as error:
             print(f"traced: can't read the trace, so {task} is not proven: {str(error).strip()}", file=sys.stderr)
             return status or 1
