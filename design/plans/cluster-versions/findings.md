@@ -174,9 +174,9 @@ A spike of 2026-12-27: `autark8s cluster upgrade small`, built from `main` at `1
 
   ```text
   failed upgrading kubelet: error updating node "10.32.1.11": 3 error(s) occurred:
-  	node version mismatch: got "v1.37.3", expected "v1.37.4"
-  	node is not ready
-  	timeout
+    node version mismatch: got "v1.37.3", expected "v1.37.4"
+    node is not ready
+    timeout
   ```
 
   A second run with the node still `NotReady` passed its dry run and failed the same way after 3 min 10 s. With the CNI back, a third took 13 s and finished.
