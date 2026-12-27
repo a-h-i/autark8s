@@ -148,7 +148,7 @@ Each provider's driver runs beside the bridge, in both of its pods, as a native 
 ```yaml
 initContainers:
   - name: driver-main
-    image: ghcr.io/a-h-i/autark8s/adi-driver-azure:0.1.0
+    image: ghcr.io/a-h-i/autark8s/adi-driver-azure:0.2.0
     restartPolicy: Always
     command: [/usr/local/bin/autark8s-dns-azure] # a driver's image holds it there
     args: [serve, --socket, /run/adi/main/adi.sock]
