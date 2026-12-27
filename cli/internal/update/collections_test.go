@@ -79,9 +79,9 @@ func TestAProjectsCollectionsMoveFromGalaxyToGitHub(t *testing.T) {
 	noVersion := strings.Replace(crypto, " # "+version, " # ours", 1)
 
 	for _, tc := range []struct {
-		name, entries, want string
-		left                []string
-		install             string
+		name, anchor, entries, want string
+		left                        []string
+		install                     string
 	}{
 		{
 			name:    "older versions, and the missing sixth",
@@ -117,7 +117,7 @@ func TestAProjectsCollectionsMoveFromGalaxyToGitHub(t *testing.T) {
 			want: "  - name: ansible.posix\n    version: \">=1.0.0\"\n  - name: community.general\n    version: 0.0.1\n    source: https://hub.example.com\n" +
 				"  - name: community.crypto\n    version: 0.0.1\n    signatures: [file:///a.asc]\n  - {name: community.libvirt, version: 0.0.1}\n",
 			left: []string{
-				"left ansible.posix in ansible/requirements.yml as it is: \">=1.0.0\" is not one exact version",
+				"left ansible.posix in ansible/requirements.yml as it is: its version is not one exact version",
 				"left community.general in ansible/requirements.yml as it is: it comes from another source",
 				"left community.crypto in ansible/requirements.yml as it is: its \"signatures\" can't go with an entry from GitHub",
 				"left community.libvirt in ansible/requirements.yml as it is: it is not written as a plain value",
@@ -142,7 +142,7 @@ func TestAProjectsCollectionsMoveFromGalaxyToGitHub(t *testing.T) {
 			name:    "a branch stays",
 			entries: fromGitHub(t, append(without("community.crypto"), filtering)...) + strings.Replace(crypto, cryptoPin, "version: main", 1),
 			want:    fromGitHub(t, append(without("community.crypto"), filtering)...) + strings.Replace(crypto, cryptoPin, "version: main", 1),
-			left:    []string{"left community.crypto in ansible/requirements.yml as it is: \"main\" is not a commit"},
+			left:    []string{"left community.crypto in ansible/requirements.yml as it is: its version is not a commit"},
 			install: listInstall,
 		},
 		{
@@ -173,20 +173,51 @@ func TestAProjectsCollectionsMoveFromGalaxyToGitHub(t *testing.T) {
 			left:    []string{taskLeft("", "")},
 			install: "ansible-galaxy collection install --force -r ansible/requirements.yml -p ansible/collections",
 		},
+		{
+			name:    "the project's own sources are named by line, not by a URL with credentials",
+			entries: galaxy("0.0.1", five...) + "  - name: https://user:secret@example.com/own.git\n    type: git\n    version: main\n  - https://user:secret@example.com/own.tar.gz\n  - example.own:1.0.0\n",
+			want: fromGitHub(t, append(five, filtering)...) +
+				"  - name: https://user:secret@example.com/own.git\n    type: git\n    version: main\n  - https://user:secret@example.com/own.tar.gz\n  - example.own:1.0.0\n",
+			left:    []string{taskLeft("", "the entry on line 23, the entry on line 26, example.own")},
+			install: galaxyInstall,
+		},
+		{
+			name:    "a flag of another command is not the install's",
+			entries: galaxy("0.0.1", five...),
+			want:    fromGitHub(t, append(five, filtering)...),
+			left:    []string{taskLeft("", "")},
+			install: "echo -n installing && " + galaxyInstall + " && echo --no-deps",
+		},
+		{
+			name:    "a changed task that installs the list alone",
+			entries: galaxy("0.0.1", five...),
+			want:    fromGitHub(t, append(five, filtering)...),
+			install: "echo installing && ansible-galaxy collection install --force -n -r ansible/requirements.yml",
+		},
+		{
+			name:    "a list with an anchor",
+			anchor:  " &deps",
+			entries: galaxy("0.0.1", five...),
+			want:    fromGitHub(t, append(five, filtering)...),
+			install: listInstall,
+		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
+			list := func(tag, entries string) string {
+				return strings.Replace(listAt(tag, entries), "collections:", "collections:"+tc.anchor, 1)
+			}
 			root := newProject(t, "v0.2.0")
 			mise := read(t, root, "mise.toml")
 			if tc.install != listInstall {
 				mise = replaceOnce(t, mise, galaxyInstall, tc.install)
 			}
-			commitFiles(t, root, map[string]string{requirementsFile: listAt("v0.2.0", tc.entries), "mise.toml": mise})
+			commitFiles(t, root, map[string]string{requirementsFile: list("v0.2.0", tc.entries), "mise.toml": mise})
 
 			for _, tag := range []string{"v0.2.1", "v0.2.2"} {
 				res := raiseTo(t, root, "v0.2.0", "v0.2.1", tag)
 
-				assertFiles(t, root, map[string]string{requirementsFile: listAt(tag, tc.want)})
+				assertFiles(t, root, map[string]string{requirementsFile: list(tag, tc.want)})
 				if got, want := strings.Join(leftLines(res.out), "\n"), strings.Join(tc.left, "\n"); got != want {
 					t.Errorf("%s left:\n%s\nwant:\n%s", tag, got, want)
 				}

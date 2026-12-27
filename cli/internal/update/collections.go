@@ -38,7 +38,13 @@ var (
 	commitID = regexp.MustCompile(`^[0-9a-f]{40}$`)
 	// versionComment matches what follows a commit on its line when that is a comment that starts with a version.
 	versionComment = regexp.MustCompile(`^["']?[ \t]+#[ \t]*v?(\d+\.\d+\.\d+)(?:[\s,;]|$)`)
-	noDeps         = regexp.MustCompile(`(^|\s)(-n|--no-deps)(\s|$)`)
+	// galaxyName matches a collection's name on Galaxy, which unlike a URL can hold no credentials.
+	galaxyName = regexp.MustCompile(`^\w+\.\w+$`)
+	// installArguments matches a command that installs collections, up to the end of its arguments.
+	installArguments = regexp.MustCompile(`ansible-galaxy\s+collection\s+install\b([^;&|#\n]*)`)
+	noDeps           = regexp.MustCompile(`\s(-n|--no-deps)(\s|$)`)
+	// listDash matches the start of an entry's line, up to its dash.
+	listDash = regexp.MustCompile(`^( *)-[ \t]`)
 )
 
 // collection is one the starter takes from its repository: its name on Galaxy, the commit of a release, that
@@ -134,7 +140,7 @@ func collectionItems(docs []*yaml.Node) []*yaml.Node {
 func findCollections(doc []byte, docs []*yaml.Node, want []collection) []finding {
 	var out []finding
 	filtering := false
-	var lastMoved, itsList *yaml.Node
+	var lastMoved *yaml.Node
 	for _, list := range collectionLists(docs) {
 		for _, item := range list.Content {
 			c, ok := collectionOf(item, want)
@@ -148,7 +154,7 @@ func findCollections(doc []byte, docs []*yaml.Node, want []collection) []finding
 			}
 			out = append(out, found)
 			if found.why == "" && !c.isAt(item) {
-				lastMoved, itsList = item, list
+				lastMoved = item
 			}
 		}
 	}
@@ -157,7 +163,7 @@ func findCollections(doc []byte, docs []*yaml.Node, want []collection) []finding
 	}
 	for _, c := range want {
 		if c.name == inventoryFiltering {
-			out = append(out, c.addAfter(doc, lastMoved, itsList.Column-1))
+			out = append(out, c.addAfter(doc, lastMoved))
 		}
 	}
 	return out
@@ -185,7 +191,7 @@ func (c collection) left(why string) finding { return finding{what: c.name, why:
 // raise moves an entry's commit and the version beside it together.
 func (c collection) raise(doc []byte, version *yaml.Node) finding {
 	if !commitID.MatchString(version.Value) {
-		return c.left(fmt.Sprintf("%q is not a commit", version.Value))
+		return c.left("its version is not a commit")
 	}
 	start, end, ok, err := commentedVersion(doc, version)
 	if err != nil {
@@ -197,7 +203,7 @@ func (c collection) raise(doc []byte, version *yaml.Node) finding {
 	current := string(doc[start:end])
 	order, ok := compareExact(current, c.version)
 	if !ok {
-		return c.left(fmt.Sprintf("%q %s", current, noExactReason))
+		return c.left("its version " + noExactReason)
 	}
 	if order >= 0 {
 		return finding{}
@@ -213,7 +219,7 @@ func (c collection) raise(doc []byte, version *yaml.Node) finding {
 func (c collection) move(doc []byte, item, version *yaml.Node) finding {
 	order, ok := compareExact(version.Value, c.version)
 	if !ok {
-		return c.left(fmt.Sprintf("%q %s", version.Value, noExactReason))
+		return c.left("its version " + noExactReason)
 	}
 	if order > 0 {
 		return c.left(fmt.Sprintf("%s is newer than %s, which a new project takes from GitHub", version.Value, c.version))
@@ -249,11 +255,12 @@ func gitType(doc []byte, item *yaml.Node) (textEdit, error) {
 	return textEdit{start, start, "type: git\n" + strings.Repeat(" ", key.Column-1)}, nil
 }
 
-// addAfter adds the starter's entry, with the comment above it, on the lines after item's; its dash goes at indent.
-func (c collection) addAfter(doc []byte, item *yaml.Node, indent int) finding {
+// addAfter adds the starter's entry, with the comment above it, on the lines after item's, its dash under item's.
+func (c collection) addAfter(doc []byte, item *yaml.Node) finding {
 	at, _, err := yamledit.EndOfMapping(doc, item)
-	if err != nil {
-		return c.left(notPlain)
+	dash := listDash.FindSubmatch(doc[lineStart(doc, item.Line):])
+	if err != nil || dash == nil {
+		return c.left("the entry to add it after is not written as a plain one")
 	}
 	var lines []string
 	if c.comment != "" {
@@ -262,7 +269,7 @@ func (c collection) addAfter(doc []byte, item *yaml.Node, indent int) finding {
 	lines = append(lines, "- name: "+c.url, "  type: git", "  version: "+c.commit+" # "+c.version)
 	text := ""
 	for _, l := range lines {
-		text += "\n" + strings.Repeat(" ", indent) + l
+		text += "\n" + string(dash[1]) + l
 	}
 	return finding{what: c.name, raised: c.version, edits: []textEdit{{at, at, text}}}
 }
@@ -280,12 +287,12 @@ func findInstall(mise, requirements []byte, want []collection) ([]finding, error
 			commands = append(commands, v)
 		}
 	}
-	if len(commands) == 0 || slices.ContainsFunc(commands, func(v tomlString) bool { return noDeps.MatchString(v.value) }) {
+	if len(commands) == 0 || installsListAlone(commands) {
 		return nil, nil
 	}
 	docs, err := yamlDocuments(requirements)
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("%s is not YAML update can read", ansibleFile)
 	}
 	first := commands[0]
 	steps := beforeNoDeps(docs, want)
@@ -296,6 +303,21 @@ func findInstall(mise, requirements []byte, want []collection) ([]finding, error
 	return []finding{{what: "the ansible-deps task", why: "it can ask Ansible Galaxy; to install without it, " + strings.Join(steps, ", then ")}}, nil
 }
 
+// installsListAlone says whether the commands install collections, each time without their dependencies.
+func installsListAlone(commands []tomlString) bool {
+	found := false
+	for _, c := range commands {
+		oneLine := strings.ReplaceAll(c.value, "\\\n", " ")
+		for _, m := range installArguments.FindAllStringSubmatch(oneLine, -1) {
+			if !noDeps.MatchString(m[1]) {
+				return false
+			}
+			found = true
+		}
+	}
+	return found
+}
+
 // beforeNoDeps returns what a person changes in the requirements before the install can leave out dependencies.
 func beforeNoDeps(docs []*yaml.Node, want []collection) []string {
 	fromGitHub := map[string]bool{}
@@ -303,12 +325,15 @@ func beforeNoDeps(docs []*yaml.Node, want []collection) []string {
 	for _, item := range collectionItems(docs) {
 		name := yamledit.Scalar(item, "name")
 		if item.Kind == yaml.ScalarNode {
-			name = item.Value
+			name, _, _ = strings.Cut(item.Value, ":")
 		}
 		c, ok := collectionOf(item, want)
 		if ok {
 			fromGitHub[c.name] = fromGitHub[c.name] || c.isAt(item)
 		} else if !release.NamesCollection(name) {
+			if !galaxyName.MatchString(name) {
+				name = fmt.Sprintf("the entry on line %d", item.Line)
+			}
 			others = append(others, name)
 		}
 	}

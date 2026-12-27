@@ -162,7 +162,7 @@ func TestWhatIsTheAdoptersOwnIsKeptAndNamed(t *testing.T) {
 	files[requirementsFile] = strings.Replace(requirements, "v0.2.0/autark8s-host-0.2.0", "v0.2.1/autark8s-host-0.2.1", 1)
 	assertFiles(t, root, files)
 	want := []string{
-		"left ansible.posix in ansible/requirements.yml as it is: \">=1.0.0\" is not one exact version",
+		"left ansible.posix in ansible/requirements.yml as it is: its version is not one exact version",
 		"left community.general in ansible/requirements.yml as it is: it comes from another source",
 		"left community.crypto in ansible/requirements.yml as it is: it has no version of its own to compare",
 		"left community.libvirt in ansible/requirements.yml as it is: it comes from another source",

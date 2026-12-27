@@ -108,7 +108,7 @@ func (r raiseVersions) Apply(env Env) ([]string, error) {
 	return changed, nil
 }
 
-// raise raises the values of the file at rel, and says whether it wrote it.
+// raise raises the values of the file at rel, and says whether it wrote it. It writes only what find can read again.
 func (r raiseVersions) raise(env Env, rel string, find func([]byte) ([]finding, error)) (bool, error) {
 	path := filepath.Join(env.Root, filepath.FromSlash(rel))
 	info, err := os.Lstat(path)
@@ -144,6 +144,11 @@ func (r raiseVersions) raise(env Env, rel string, find func([]byte) ([]finding, 
 	if len(edits) == 0 {
 		return false, nil
 	}
+	edited := withEdits(doc, edits)
+	if _, err := find(edited); err != nil {
+		leave("the versions", "update can't change it and keep it readable; raise "+strings.Join(behind, ", ")+" yourself")
+		return false, nil
+	}
 	tracked, err := gitFiles(env.Root, "ls-files", "--cached", "--", rel)
 	if err != nil {
 		return false, err
@@ -157,7 +162,7 @@ func (r raiseVersions) raise(env Env, rel string, find func([]byte) ([]finding, 
 	if err := r.st.save(env.Root); err != nil {
 		return false, err
 	}
-	if err := atomicfile.Write(path, withEdits(doc, edits), info.Mode().Perm()); err != nil {
+	if err := atomicfile.Write(path, edited, info.Mode().Perm()); err != nil {
 		// The file is as it was, so --abort must not take it for one this step changed.
 		if !owned {
 			r.st.Pending.Changed = slices.DeleteFunc(r.st.Pending.Changed, func(f string) bool { return f == rel })
