@@ -166,8 +166,10 @@ kept() {
   kept 'ssh to localhost failed, so the volume t-w-1-system was not deleted'
 }
 
-@test "a volume whose host is not known is kept, and the message has the commands to delete it by hand" {
+@test "a volume whose host is not known is kept, and the message says to have its VM off before the commands that delete it by hand" {
   run step overwrite
+  kept 'its VM must be gone, or `virsh domstate <vm>` must say `shut off`'
+  kept 'If either fails, run both again.'
   kept 'virsh vol-wipe --pool vms t-w-1-system && virsh vol-delete --pool vms t-w-1-system'
 }
 

@@ -37,7 +37,9 @@ overwrite() {
   [[ ! -f $HOST_FILE ]] || mapfile -t host <"$HOST_FILE"
   if [[ ${#host[@]} -ne 6 ]]; then
     echo "The volume $VOLUME was not deleted: how to reach its host is not known here, so it can't be overwritten first." \
-      "On its host, as root: \`virsh vol-wipe --pool $POOL $VOLUME && virsh vol-delete --pool $POOL $VOLUME\`, then run the sync again." >&2
+      "First, on its host, its VM must be gone, or \`virsh domstate <vm>\` must say \`shut off\`: \`virsh shutdown <vm>\` shuts it down." \
+      "Then, as root: \`virsh vol-wipe --pool $POOL $VOLUME && virsh vol-delete --pool $POOL $VOLUME\`. If either fails, run both again." \
+      "Then run the sync again." >&2
     return 1
   fi
   SSH_HOST=${host[1]} SSH_USER=${host[2]} SSH_PORT=${host[3]} SSH_KEY_FILE=${host[4]} SSH_KNOWN_HOSTS=${host[5]}
