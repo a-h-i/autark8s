@@ -11,7 +11,7 @@
 #MISE   "images/talos-test-node/**",
 #MISE   "mise.lock",
 #MISE   "mise.toml",
-#MISE   "tests/scripts/answer_yes.py",
+#MISE   "tests/scripts/answer.py",
 #MISE   "tests/scripts/talos_containers.bash",
 #MISE   "tests/scripts/test_host.bash",
 #MISE   "!@gitignore",
@@ -216,7 +216,7 @@ same_steps() {
   eventually 300 is_on "$upgrade_from"
   eventually 180 kube -n kube-system wait --for=condition=Ready pod --all --timeout=5s
 
-  run there timeout $((900 * slower)) python3 -P "$repo/tests/scripts/answer_yes.py" "$question" autark8s cluster upgrade small
+  run there timeout $((900 * slower)) python3 -P "$repo/tests/scripts/answer.py" "$question" y -- autark8s cluster upgrade small
   printf '%s\n' "$output"
   [ "$status" -eq 0 ] || {
     echo "cluster upgrade ended with $status"

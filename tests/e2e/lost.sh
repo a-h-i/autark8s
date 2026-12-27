@@ -66,14 +66,14 @@ YAML
 e2e_lost_make() {
   case $1 in
     before)
-      e2e_broken lost:object || kubectl --request-timeout=30s -n default create configmap "$L_BEFORE" --from-literal=a=b
-      e2e_broken lost:secret || kubectl --request-timeout=30s -n default create secret generic "$L_SECRET" --from-literal=value="$L_SECRET_VALUE"
-      ! e2e_broken lost:marker || kubectl --request-timeout=30s -n default create configmap "$L_AFTER" --from-literal=a=b
+      e2e_broken "$E2E_STAGE:object" || kubectl --request-timeout=30s -n default create configmap "$L_BEFORE" --from-literal=a=b
+      e2e_broken "$E2E_STAGE:secret" || kubectl --request-timeout=30s -n default create secret generic "$L_SECRET" --from-literal=value="$L_SECRET_VALUE"
+      ! e2e_broken "$E2E_STAGE:marker" || kubectl --request-timeout=30s -n default create configmap "$L_AFTER" --from-literal=a=b
       ;;
     after)
-      e2e_broken lost:marker || kubectl --request-timeout=30s -n default create configmap "$L_AFTER" --from-literal=a=b
-      ! e2e_broken lost:object || kubectl --request-timeout=30s -n default create configmap "$L_BEFORE" --from-literal=a=b
-      ! e2e_broken lost:secret || kubectl --request-timeout=30s -n default create secret generic "$L_SECRET" --from-literal=value="$L_SECRET_VALUE"
+      e2e_broken "$E2E_STAGE:marker" || kubectl --request-timeout=30s -n default create configmap "$L_AFTER" --from-literal=a=b
+      ! e2e_broken "$E2E_STAGE:object" || kubectl --request-timeout=30s -n default create configmap "$L_BEFORE" --from-literal=a=b
+      ! e2e_broken "$E2E_STAGE:secret" || kubectl --request-timeout=30s -n default create secret generic "$L_SECRET" --from-literal=value="$L_SECRET_VALUE"
       ;;
   esac
 }
@@ -107,7 +107,7 @@ e2e_lost_churn() {
 
 # The disaster: the control plane's VM and its volumes are gone from its host. The host and its other VMs stay.
 e2e_lost_destroy() {
-  if ! e2e_broken lost:down; then
+  if ! e2e_broken "$E2E_STAGE:down"; then
     e2e_destroy_vm "$L_HOST" "$L_CP"
   fi
   e2e_step1_finds down "$L_CP"
@@ -118,11 +118,11 @@ e2e_lost_destroy() {
 # The page's step 1: the shell is set up from the project, and the snapshot is looked at. A failed mint or a missing snapshot stops the stage here.
 e2e_lost_credentials() {
   local mint="autark8s cluster talosconfig $L_CLUSTER"
-  ! e2e_broken lost:mint || mint=false
+  ! e2e_broken "$E2E_STAGE:mint" || mint=false
   rm -f "$TALOSCONFIG"
   e2e_runbook 'export TALOSCONFIG="$('"$mint"')"'
   [[ -s $TALOSCONFIG ]] || e2e_fail down "cluster talosconfig did not make the talosconfig the run uses"
-  if e2e_broken lost:nosnapshot; then
+  if e2e_broken "$E2E_STAGE:nosnapshot"; then
     e2e_adopter bash -c "folder=\"\$(autark8s cluster runtime-folder $L_CLUSTER)\" && rm -f \"\$folder/etcd.snapshot\""
   fi
   e2e_runbook 'snapshot=
@@ -137,7 +137,7 @@ fi'
 
 # Nothing is applied: the dry run shows whether sync would bootstrap an empty etcd, and what it makes again.
 e2e_lost_sync_dry() {
-  if e2e_broken lost:bootstrap; then
+  if e2e_broken "$E2E_STAGE:bootstrap"; then
     e2e_adopter autark8s cluster tofu "$L_CLUSTER" -- taint module.cluster.module.talos_cluster.talos_cluster.this
   fi
   local dry=$E2E_WORK/sync-lost.log
@@ -162,11 +162,11 @@ e2e_lost_sync_apply() {
 }
 
 e2e_lost_recover() {
-  e2e_recover_etcd lost "$L_CLUSTER" "$L_CP_IP" "$L_CP" "$L_WORKER_IP"
+  e2e_recover_etcd "$E2E_STAGE" "$L_CLUSTER" "$L_CP_IP" "$L_CP" "$L_WORKER_IP"
 }
 
 e2e_judge_lost_nodes() {
-  if e2e_broken lost:nodes; then
+  if e2e_broken "$E2E_STAGE:nodes"; then
     e2e_select_host small-host-2
     e2e_host_ssh virsh suspend small-worker-1
     kubectl --request-timeout=210s wait --for=condition=Ready=Unknown node/small-worker-1 --timeout=120s
@@ -181,7 +181,7 @@ e2e_judge_lost_pods() {
 }
 
 e2e_judge_lost_scheduling() {
-  if e2e_broken lost:scheduling; then
+  if e2e_broken "$E2E_STAGE:scheduling"; then
     kubectl --request-timeout=30s cordon "$L_WORKER"
   fi
   e2e_new_pod_starts "$L_WORKER" || e2e_fail scheduling "a new pod did not start on $L_WORKER after the recovery"
@@ -191,7 +191,7 @@ e2e_judge_lost_flux() {
   e2e_runbook "flux reconcile kustomization apps
 kubectl -n flux-system get kustomizations"
   e2e_wait 600 e2e_layers_ready || e2e_fail flux "the Flux layers did not become Ready after the recovery"
-  if e2e_broken lost:flux; then
+  if e2e_broken "$E2E_STAGE:flux"; then
     flux --timeout=5m suspend kustomization apps
   fi
   e2e_layers_ready || e2e_fail flux "a layer is suspended or not Ready"
@@ -213,7 +213,7 @@ e2e_judge_lost_secret() {
 
 # The claim's data is on the worker's disk, outside etcd: the claim is bound and its file is there.
 e2e_judge_lost_claim() {
-  if e2e_broken lost:claim; then
+  if e2e_broken "$E2E_STAGE:claim"; then
     kubectl --request-timeout=30s -n default exec "$L_CLAIM" -- rm /data/file
   fi
   [[ $(kubectl --request-timeout=30s -n default get pvc "$L_CLAIM" -o jsonpath='{.status.phase}') == Bound ]] || e2e_fail claim "the volume claim is not bound"
@@ -221,7 +221,7 @@ e2e_judge_lost_claim() {
 }
 
 e2e_judge_lost_sync() {
-  if e2e_broken lost:sync; then
+  if e2e_broken "$E2E_STAGE:sync"; then
     yq -i '.node_pools.worker.nodes.small-worker-1.vcpu = 3' "$E2E_PROJECT/$L_TOPOLOGY"
   fi
   e2e_runbook "autark8s cluster sync $L_CLUSTER

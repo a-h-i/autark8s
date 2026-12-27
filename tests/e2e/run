@@ -15,6 +15,9 @@
 #        tests/e2e/run restore [--keep] [--break down|bootstrap|recover|kubelet|nodes|pods|flux|object|marker|secret|mint|nosnapshot|sync]
 #        tests/e2e/run lost [--keep] [--break down|bootstrap|recover|kubelet|nodes|pods|scheduling|flux|object|marker|secret|claim|mint|nosnapshot|sync]
 #        tests/e2e/run rebuild [--keep] [--break down|bootstrap|etcd|worker|nodes|flux|pods|lost|data|sync]
+#        tests/e2e/run deadhost [--keep] [--break off|remove|plan|etcd|nodes|dns|flux|pods|settled|object]
+#        tests/e2e/run deadhost-snapshot [--keep] [--break off|remove|plan|dropped|etcd|nodes|dns|flux|pods|settled|object|marker|secret|claim]
+#        tests/e2e/run deadhost-no-snapshot [--keep] [--break off|remove|plan|etcd|nodes|dns|flux|pods|settled|lost|data]
 #        tests/e2e/run volumes [--keep] [--break ready|create|remove|archive|log]
 #        tests/e2e/run worker|worker-shared [--keep]
 #        tests/e2e/run init [--keep] [--break quiet|waits|runs|fewer|none]
@@ -134,6 +137,25 @@
 #     lost       what the cluster held only in etcd is gone: the volume claim and its volume, a Secret, a certificate and its Secret
 #     data       the claim's file is still on the worker's disk
 #     sync       a sync after the rebuild changes nothing
+#   deadhost  runs cluster on a copy with three control planes, one of them and the worker on small-host, cuts that server's power for good, and
+#             brings the cluster back on the other hosts by the commands of docs/runbooks/remove-a-host-that-is-gone-for-good.md, and judges:
+#     off        the server is off and doesn't answer, and a sync fails while it is listed
+#     remove     `host remove`, answered on a terminal, puts each VM on the host that was chosen; neither the project nor the state names the dead host
+#     plan       the sync's plan makes the moved VMs, destroys nothing and neither makes nor replaces talos_cluster
+#     etcd       etcd has the control planes of the topology as voting members, each running on its host and answering
+#     nodes      the nodes are those of the topology, all Ready
+#     dns        the API's name points at the hosts with a control plane alone, and each passes a connection on
+#     flux       every layer is Ready
+#     pods       every workload is at its wanted count, and stays so for a minute with no container restarting
+#     settled    a sync after that changes nothing
+#     object     a ConfigMap made just before the loss is there
+#   deadhost-snapshot  the same for a cluster whose only control plane and one of two workers are on the dead host, with a snapshot: that worker is
+#             dropped, and docs/runbooks/recover-every-control-plane-with-a-snapshot.md follows. It judges the above but object, and as lost does:
+#     dropped    the dropped worker is no node of the cluster
+#     object, marker, secret, claim  what the snapshot held is back, and what came after it is gone
+#   deadhost-no-snapshot  the same for a cluster whose only control plane is on the dead host, with no snapshot: docs/runbooks/
+#             recover-every-control-plane-without-a-snapshot.md follows. It judges the above but object, and as rebuild does:
+#     lost, data  what was only in etcd is gone, and the claim's file is on the live worker's disk
 #   volumes   runs cluster on a copy whose worker has a data disk on a second drive of its host, so the cluster runs TopoLVM, and judges:
 #     ready     lvmd is ready on the worker, and the node publishes the data disk's free space
 #     create    a claim is bound to a logical volume of the worker, and its pod keeps a file on it
@@ -198,6 +220,9 @@ usage="usage: tests/e2e/run services [--keep] [--break trust|state|repository|is
        tests/e2e/run restore [--keep] [--break down|bootstrap|recover|kubelet|nodes|pods|flux|object|marker|secret|mint|nosnapshot|sync]
        tests/e2e/run lost [--keep] [--break down|bootstrap|recover|kubelet|nodes|pods|scheduling|flux|object|marker|secret|claim|mint|nosnapshot|sync]
        tests/e2e/run rebuild [--keep] [--break down|bootstrap|etcd|worker|nodes|flux|pods|lost|data|sync]
+       tests/e2e/run deadhost [--keep] [--break off|remove|plan|etcd|nodes|dns|flux|pods|settled|object]
+       tests/e2e/run deadhost-snapshot [--keep] [--break off|remove|plan|dropped|etcd|nodes|dns|flux|pods|settled|object|marker|secret|claim]
+       tests/e2e/run deadhost-no-snapshot [--keep] [--break off|remove|plan|etcd|nodes|dns|flux|pods|settled|lost|data]
        tests/e2e/run volumes [--keep] [--break ready|create|remove|archive|log]
        tests/e2e/run worker|worker-shared [--keep]
        tests/e2e/run init [--keep] [--break quiet|waits|runs|fewer|none]"
@@ -230,6 +255,20 @@ case $E2E_STAGE in
   restore) breaks='down|bootstrap|recover|kubelet|nodes|pods|flux|object|marker|secret|mint|nosnapshot|sync' range=documentation ;;
   lost) breaks='down|bootstrap|recover|kubelet|nodes|pods|scheduling|flux|object|marker|secret|claim|mint|nosnapshot|sync' range=documentation ;;
   rebuild) breaks='down|bootstrap|etcd|worker|nodes|flux|pods|lost|data|sync' range=documentation ;;
+  deadhost)
+    breaks='off|remove|plan|etcd|nodes|dns|flux|pods|settled|object' range=documentation
+    E2E_HOSTS=(small-host small-host-2 small-host-3 small-host-4) E2E_LARGE_HOSTS=(small-host small-host-2)
+    E2E_HOST_MEMORY_MIB=${caller_memory:-51200} E2E_HOST_DISK_GIB=${caller_disk:-64}
+    ;;
+  deadhost-snapshot)
+    breaks='off|remove|plan|dropped|etcd|nodes|dns|flux|pods|settled|object|marker|secret|claim' range=documentation
+    E2E_HOSTS=(small-host small-host-2 small-host-3) E2E_LARGE_HOSTS=(small-host small-host-2)
+    E2E_HOST_MEMORY_MIB=${caller_memory:-43008} E2E_HOST_DISK_GIB=${caller_disk:-48}
+    ;;
+  deadhost-no-snapshot)
+    breaks='off|remove|plan|etcd|nodes|dns|flux|pods|settled|lost|data' range=documentation
+    E2E_HOSTS=(small-host small-host-2 small-host-3) E2E_HOST_MEMORY_MIB=${caller_memory:-34816} E2E_HOST_DISK_GIB=${caller_disk:-48}
+    ;;
   volumes)
     breaks='ready|create|remove|archive|log' range=documentation
     E2E_DATA_DRIVES=(["small-host-2"]=ssd)
@@ -345,11 +384,16 @@ if [[ $E2E_STAGE == init ]]; then
   exit 0
 fi
 e2e_step setup "$E2E_WORK/setup.log" e2e_make_project
-if [[ $E2E_STAGE == cluster-3-cp || $E2E_STAGE == upgrade || $E2E_STAGE == move3 || $E2E_STAGE == lost3 || $E2E_STAGE == quorum ]]; then
+if [[ $E2E_STAGE == cluster-3-cp || $E2E_STAGE == upgrade || $E2E_STAGE == move3 || $E2E_STAGE == lost3 || $E2E_STAGE == quorum || $E2E_STAGE == deadhost ]]; then
   # shellcheck source=tests/e2e/three.sh
   source "$here/three.sh"
   e2e_three_names
   e2e_step three "$E2E_WORK/three.log" e2e_three_project
+fi
+if [[ $E2E_STAGE == deadhost* ]]; then
+  # shellcheck source=tests/e2e/deadhost.sh
+  source "$here/deadhost.sh"
+  e2e_step deadhost-project "$E2E_WORK/deadhost-project.log" e2e_deadhost_project
 fi
 if [[ $E2E_STAGE == upgrade ]]; then
   # shellcheck source=tests/e2e/upgrade.sh
@@ -433,6 +477,13 @@ if [[ $E2E_STAGE == rebuild ]]; then
   # shellcheck source=tests/e2e/rebuild.sh
   source "$here/rebuild.sh"
   e2e_rebuild_stage
+fi
+if [[ $E2E_STAGE == deadhost* ]]; then
+  for part in move move3 lost3 lost rebuild; do
+    # shellcheck source=/dev/null
+    source "$here/$part.sh"
+  done
+  e2e_deadhost_stage
 fi
 if [[ $E2E_STAGE == volumes ]]; then
   e2e_volumes_stage

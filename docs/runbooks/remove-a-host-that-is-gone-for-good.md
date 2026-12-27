@@ -44,7 +44,13 @@ autark8s host remove <host>
 - **It says that the host answers, but the server is off?** Another machine has its address now. Change `address` in `topology/hosts/<host>.yaml` to one that nothing uses, and run it again.
 - **It was cut short?** Run the same command again.
 
-Check the files, then commit them:
+For each cluster it changed, write the files that follow from the topology:
+
+```sh
+autark8s cluster sync <cluster> --files-only
+```
+
+Then check the project. When every check passes, commit and push.
 
 ```sh
 autark8s check

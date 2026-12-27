@@ -77,7 +77,7 @@ YAML
 }
 
 e2e_rebuild_destroy() {
-  if ! e2e_broken rebuild:down; then
+  if ! e2e_broken "$E2E_STAGE:down"; then
     e2e_destroy_vm "$B_HOST" "$B_CP"
   fi
   e2e_step1_finds down "$B_CP"
@@ -89,7 +89,7 @@ e2e_rebuild_destroy() {
 
 # Nothing is applied: the dry run shows whether sync would bootstrap an empty etcd, and what it makes again.
 e2e_rebuild_sync_dry() {
-  if e2e_broken rebuild:bootstrap; then
+  if e2e_broken "$E2E_STAGE:bootstrap"; then
     e2e_adopter autark8s cluster tofu "$B_CLUSTER" -- taint module.cluster.module.talos_cluster.talos_cluster.this
   fi
   local dry=$E2E_WORK/sync-rebuild.log
@@ -106,12 +106,15 @@ e2e_rebuild_sync_dry() {
   rg -n '^Plan:|will be (created|updated|destroyed|replaced)' "$dry.plain" || true
 }
 
-e2e_rebuild_etcd() {
+e2e_rebuild_sync_apply() {
   e2e_runbook "autark8s cluster sync $B_CLUSTER --apply"
+}
+
+e2e_rebuild_etcd() {
   e2e_wait 300 e2e_etcd_waits "$B_CP_IP" || e2e_fail bootstrap "etcd must wait without data on the new VM: sync's apply did not bootstrap it ($(e2e_etcd_shown "$B_CP_IP"))"
   e2e_runbook "talosctl -n $B_CP_IP service etcd" || true
   e2e_runbook "talosctl -n $B_CP_IP get etcdmembershipstatus" || true
-  if ! e2e_broken rebuild:etcd; then
+  if ! e2e_broken "$E2E_STAGE:etcd"; then
     e2e_runbook "talosctl -n $B_CP_IP bootstrap"
   fi
   rm -f "$KUBECONFIG"
@@ -129,7 +132,7 @@ e2e_rebuild_worker() {
   sleep 120
   e2e_say "finding: before the worker's kubelet restarts, the nodes are: $(kubectl --request-timeout=30s get nodes -o name | tr '\n' ' ')"
   e2e_runbook "kubectl get nodes"
-  if ! e2e_broken rebuild:worker; then
+  if ! e2e_broken "$E2E_STAGE:worker"; then
     e2e_runbook "talosctl -n $B_WORKER_IP service kubelet restart"
   fi
   e2e_wait 300 eval '[[ $(kubectl --request-timeout=30s get nodes -o name | wc -l) == 2 ]]' || e2e_fail worker "the worker did not register with the new control plane within 5 minutes"
@@ -142,7 +145,7 @@ e2e_rebuild_flux() {
 }
 
 e2e_judge_rebuild_nodes() {
-  if e2e_broken rebuild:nodes; then
+  if e2e_broken "$E2E_STAGE:nodes"; then
     e2e_select_host small-host-2
     e2e_host_ssh virsh suspend small-worker-1
     kubectl --request-timeout=210s wait --for=condition=Ready=Unknown node/small-worker-1 --timeout=120s
@@ -155,7 +158,7 @@ e2e_judge_rebuild_flux() {
     kubectl --request-timeout=30s -n flux-system get kustomizations
     e2e_fail flux "the Flux layers did not become Ready from the project"
   fi
-  if e2e_broken rebuild:flux; then
+  if e2e_broken "$E2E_STAGE:flux"; then
     flux --timeout=5m suspend kustomization apps
   fi
   e2e_runbook "kubectl -n flux-system get kustomizations"
@@ -163,7 +166,7 @@ e2e_judge_rebuild_flux() {
 }
 
 e2e_judge_rebuild_pods() {
-  if e2e_broken rebuild:pods; then
+  if e2e_broken "$E2E_STAGE:pods"; then
     kubectl --request-timeout=30s -n default run e2e-never-ready --image=registry.invalid/never:0 --restart=Never
   fi
   e2e_judge_pods_stay 600 e2e_pods_not_ready gone
@@ -173,7 +176,7 @@ e2e_judge_rebuild_pods() {
 # What the cluster held only in etcd is gone, read from the cluster: the objects, not the data on the worker's disk.
 e2e_judge_rebuild_lost() {
   local name
-  if e2e_broken rebuild:lost; then
+  if e2e_broken "$E2E_STAGE:lost"; then
     kubectl --request-timeout=30s -n default create secret generic "$B_SECRET" --from-literal=value="$B_SECRET_VALUE"
   fi
   for name in pvc/$B_CLAIM pv/$B_CLAIM secret/$B_SECRET certificate/$B_CERT secret/$B_CERT; do
@@ -185,7 +188,7 @@ e2e_judge_rebuild_lost() {
 # The claim's data stays on the worker's disk: nothing points at it.
 e2e_judge_rebuild_data() {
   local path=/var/$B_CLAIM/file
-  if e2e_broken rebuild:data; then
+  if e2e_broken "$E2E_STAGE:data"; then
     path=/var/$B_CLAIM/other
   fi
   local out
@@ -194,7 +197,7 @@ e2e_judge_rebuild_data() {
 }
 
 e2e_judge_rebuild_sync() {
-  if e2e_broken rebuild:sync; then
+  if e2e_broken "$E2E_STAGE:sync"; then
     yq -i '.node_pools.worker.nodes.small-worker-1.vcpu = 3' "$E2E_PROJECT/topology/clusters/small.yaml"
   fi
   e2e_runbook "autark8s cluster sync $B_CLUSTER" | tee "$E2E_WORK/sync-after.log"
@@ -211,6 +214,7 @@ e2e_rebuild_stage() {
   e2e_step rebuild-destroy "$E2E_WORK/rebuild-destroy.log" e2e_rebuild_destroy
   e2e_step rebuild-sync-dry "$E2E_WORK/rebuild-sync-dry.log" e2e_rebuild_sync_dry
   cat "$E2E_WORK/rebuild-sync-dry.log" >&2
+  e2e_step rebuild-sync-apply "$E2E_WORK/rebuild-sync-apply.log" e2e_rebuild_sync_apply
   e2e_step rebuild-etcd "$E2E_WORK/rebuild-etcd.log" e2e_rebuild_etcd
   e2e_step rebuild-worker "$E2E_WORK/rebuild-worker.log" e2e_rebuild_worker
   e2e_step rebuild-flux-bootstrap "$E2E_WORK/rebuild-flux-bootstrap.log" e2e_rebuild_flux

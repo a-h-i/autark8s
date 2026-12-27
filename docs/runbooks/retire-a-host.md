@@ -66,15 +66,10 @@ autark8s hetzner vswitch sync <vswitch> --apply
    - A drive it could not erase still holds data: have your provider erase or destroy it before you cancel. The same goes for an SSD that held a volume of yours without encryption, as it can keep old copies.
    - Check at your provider that the server is off.
 
-## 5. Take it out of the project
-
-This deletes the host's files. **Answer yes only when it names no VM and no lost disk.**
+## 5. Remove its files
 
 ```sh
-autark8s host remove <host>
-```
-
-```sh
+git rm topology/hosts/<host>.yaml ansible/inventory/host_vars/<host>.sops.yaml
 autark8s check
 autark8s cluster sync <cluster>
 git grep -w <host>
