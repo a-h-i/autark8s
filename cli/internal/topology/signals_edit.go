@@ -11,6 +11,7 @@ import (
 	"reflect"
 	"slices"
 	"strings"
+	"unicode/utf8"
 
 	"gopkg.in/yaml.v3"
 
@@ -94,18 +95,28 @@ func (t signalsText) lineEnd(at int) int {
 	return len(t.raw)
 }
 
+// start is the offset of the node.
+func (t signalsText) start(n *yaml.Node) int {
+	at := yamledit.LineStart(t.raw, n.Line)
+	for column := 1; column < n.Column; column++ {
+		_, size := utf8.DecodeRune(t.raw[at:])
+		at += size
+	}
+	return at
+}
+
 // end is the offset after a scalar written plain or in quotes.
 func (t signalsText) end(n *yaml.Node) int {
 	size := len(n.Value)
 	if n.Style&(yaml.SingleQuotedStyle|yaml.DoubleQuotedStyle) != 0 {
 		size += 2
 	}
-	return min(yamledit.Start(t.raw, n)+size, len(t.raw))
+	return min(t.start(n)+size, len(t.raw))
 }
 
 // before is the text of the node's line up to the node.
 func (t signalsText) before(n *yaml.Node) string {
-	return string(t.raw[yamledit.LineStart(t.raw, n.Line):yamledit.Start(t.raw, n)])
+	return string(t.raw[yamledit.LineStart(t.raw, n.Line):t.start(n)])
 }
 
 // splice is the file with the bytes from from to to replaced by text.
@@ -135,7 +146,7 @@ func (t signalsText) with(signal string) ([]byte, error) {
 	}
 	flow := t.list.Style&yaml.FlowStyle != 0
 	if len(t.list.Content) == 0 {
-		at := yamledit.Start(t.raw, t.list) + 1
+		at := t.start(t.list) + 1
 		return t.splice(at, at, signal), nil
 	}
 	last := t.list.Content[len(t.list.Content)-1]
@@ -164,7 +175,7 @@ func (t signalsText) without(signal string) ([]byte, error) {
 		return t.raw, nil
 	}
 	n := t.list.Content[i]
-	at, end, prefix := yamledit.Start(t.raw, n), t.end(n), t.before(n)
+	at, end, prefix := t.start(n), t.end(n), t.before(n)
 	if t.list.Style&yaml.FlowStyle == 0 {
 		return t.withoutLine(n)
 	}

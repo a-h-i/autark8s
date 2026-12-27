@@ -8,6 +8,7 @@
 package update
 
 import (
+	"bytes"
 	"fmt"
 	"strings"
 
@@ -25,7 +26,19 @@ func scalarSpan(doc []byte, n *yaml.Node) (int, int, error) {
 	if n.Kind != yaml.ScalarNode || n.Style&(yaml.LiteralStyle|yaml.FoldedStyle) != 0 || strings.Contains(n.Value, "\n") {
 		return 0, 0, fmt.Errorf("line %d: expected a one-line scalar", n.Line)
 	}
-	offset := yamledit.Start(doc, n)
+	offset := 0
+	for line := 1; line < n.Line; line++ {
+		i := bytes.IndexByte(doc[offset:], '\n')
+		if i < 0 {
+			return 0, 0, fmt.Errorf("line %d is not in the file", n.Line)
+		}
+		offset += i + 1
+	}
+	rest := doc[offset:]
+	if i := bytes.IndexByte(rest, '\n'); i >= 0 {
+		rest = rest[:i]
+	}
+	offset += len(string([]rune(string(rest))[:n.Column-1]))
 	if n.Style&(yaml.DoubleQuotedStyle|yaml.SingleQuotedStyle) != 0 {
 		offset++
 	}
