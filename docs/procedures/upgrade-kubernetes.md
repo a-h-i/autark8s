@@ -4,7 +4,7 @@ Brings a running cluster to a newer Kubernetes version. No node reboots and none
 
 - **Needs:** the cluster running, every node `Ready`. Your age key.
 - **Leaves:** every node on the new version, and each VM's config ISO holding it.
-- **Run before:** patch upgrades within 1.37. An upgrade to another minor was not run, and several components the platform ships don't list 1.38 yet. The version is your choice.
+- **Tested with:** patch upgrades within 1.37. An upgrade to another minor was not run, and several components the platform ships don't list 1.38 yet. The version is your choice.
 - **With one control plane,** the API doesn't answer while its API server restarts.
 
 1. **Change `kubernetes_version`** in `topology/clusters/<cluster>.yaml`, and commit it.
@@ -51,13 +51,12 @@ If an upgrade stopped halfway and can't go on because a control plane's VM is lo
 
 Where that control plane can't be made again on its host, `cluster sync` refuses to take it out of the file, since that changes every other node's machine config. `autark8s cluster tofu <cluster> -- apply` is what is left. It has no guard: every node whose machine config it changes gets the file's version at once, with no order and no check, and the API may stop answering for a short time. Neither way was run after a stopped upgrade.
 
-If the dry run then says `kubelet is not healthy` for a node, look at that node's kubelet, `<ip>` being the node's address:
+If the dry run says `kubelet is not healthy` for a node, look at that node's kubelet, `<ip>` being the node's address:
 
 ```sh
-config="$(autark8s cluster talosconfig <cluster>)" &&
-  export TALOSCONFIG="$config"
+export TALOSCONFIG="$(autark8s cluster talosconfig <cluster>)"
 talosctl -n <ip> service kubelet
 talosctl -n <ip> logs kubelet
 ```
 
-Then ask for help in [the repository's discussions](https://github.com/a-h-i/autark8s/discussions), and attach no secret there.
+That message comes from Talos source and was not seen in a run. Then ask for help in [the repository's discussions](https://github.com/a-h-i/autark8s/discussions), and attach no secret there.
