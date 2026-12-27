@@ -2,7 +2,7 @@
 
 What a machine needs to work on this repo, beyond what an adopter's needs. It needs mise 2026.12.18 or later, which `min_version` in [mise.toml](../../mise.toml) asks for. Do steps 3 and 6 of [setting up a workstation](../runbooks/set-up-a-workstation.md) first, from this repo's root.
 
-- **podman or Docker,** for the `talos-validate` check, which runs kube-apiserver in a container. On Linux, the container tests (including `completion-container` and `reboot-container`) need podman itself, rootless, and skip without it. The doctor doesn't check for either.
+- **podman or Docker,** for the `talos-validate` check, which runs kube-apiserver in a container. On Linux, the tests that call `needs_podman` (such as `completion-container` and `reboot-container`) need podman itself, rootless, and skip without it. The doctor doesn't check for either.
 - **`mise run setup`** installs what is not a tool: the Ansible collections, and the npm package the diagrams take their colours from. `mise install` runs it, and so does entering the repo in a shell with `mise activate`.
 - **Put a worktree beside the checkout, not inside it,** or its tasks run again instead of being replayed ([mise.md](../../design/mise.md#3-working-with-it)).
 - **The hooks** are installed by entering the repo in a shell with `mise activate`. A different existing hook is moved to `<hook>.old`. The headers of [scripts/pre-commit](../../scripts/pre-commit) and [scripts/pre-push](../../scripts/pre-push) say what each does.
