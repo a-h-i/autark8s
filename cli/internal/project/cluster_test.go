@@ -90,18 +90,24 @@ func TestAClustersTopologyFileTakesTheLowestFreeID(t *testing.T) {
 }
 
 func TestAClustersTopologyFileRefusesWhatWouldNotWork(t *testing.T) {
-	for name, change := range map[string]func(*Cluster){
-		"a host the project lacks":      func(c *Cluster) { c.Hosts = []string{"host-9"} },
-		"a second host it lacks":        func(c *Cluster) { c.Hosts = []string{"host-1", "host-9"} },
-		"a host named twice":            func(c *Cluster) { c.Hosts = []string{"host-1", "host-1"} },
-		"no host":                       func(c *Cluster) { c.Hosts = nil },
-		"a volume group the host lacks": func(c *Cluster) { c.StoragePool = "fast" },
-		"an ID another cluster has":     func(c *Cluster) { c.ID = 5 },
-		"an ID above the range":         func(c *Cluster) { c.ID = 128 },
-		"a data class nobody defined":   func(c *Cluster) { c.Data = "secret" },
-		"a version without the v":       func(c *Cluster) { c.TalosVersion = "1.14.7" },
-		"an API name that is no name":   func(c *Cluster) { c.APIHostname = "not a name" },
-		"a name with a capital":         func(c *Cluster) { c.Name = "CI" },
+	for name, tc := range map[string]struct {
+		change func(*Cluster)
+		want   string
+	}{
+		"a host the project lacks":       {func(c *Cluster) { c.Hosts = []string{"host-9"} }, "the project has no host host-9"},
+		"a second host it lacks":         {func(c *Cluster) { c.Hosts = []string{"host-1", "host-9"} }, "the project has no host host-9"},
+		"a host named twice":             {func(c *Cluster) { c.Hosts = []string{"host-1", "host-1"} }, "host host-1 is named twice"},
+		"a host's name with a slash":     {func(c *Cluster) { c.Hosts = []string{"../x"} }, `host "../x" is not a host's name`},
+		"no host":                        {func(c *Cluster) { c.Hosts = nil }, "a cluster needs at least one host"},
+		"a volume group the host lacks":  {func(c *Cluster) { c.StoragePool = "fast" }, "host host-1 has no volume group fast (it has: data, vms)"},
+		"no volume group":                {func(c *Cluster) { c.StoragePool = "" }, "storage pool is empty"},
+		"an ID another cluster has":      {func(c *Cluster) { c.ID = 5 }, "id 5 is cluster other's"},
+		"an ID above the range":          {func(c *Cluster) { c.ID = 128 }, "id 128: must be 1 to 127"},
+		"a data class nobody defined":    {func(c *Cluster) { c.Data = "secret" }, `data "secret": must be internal or customer`},
+		"a Talos version without the v":  {func(c *Cluster) { c.TalosVersion = "1.14.7" }, `Talos version "1.14.7": must look like v1.2.3`},
+		"a Kubernetes version with no v": {func(c *Cluster) { c.KubernetesVersion = "1.37.4" }, `Kubernetes version "1.37.4": must look like v1.2.3`},
+		"an API name that is no name":    {func(c *Cluster) { c.APIHostname = "not a name" }, `API host name "not a name" is not a host name`},
+		"a name with a capital":          {func(c *Cluster) { c.Name = "CI" }, `name "CI": lower-case letters, digits and dashes`},
 	} {
 		root := projectWithHost(t)
 		other := goodCluster()
@@ -110,9 +116,9 @@ func TestAClustersTopologyFileRefusesWhatWouldNotWork(t *testing.T) {
 			t.Fatal(err)
 		}
 		c := goodCluster()
-		change(&c)
-		if _, err := addTopology(root, c); err == nil {
-			t.Errorf("%s: accepted", name)
+		tc.change(&c)
+		if _, err := addTopology(root, c); err == nil || !strings.Contains(err.Error(), tc.want) {
+			t.Errorf("%s: got %v, want %q", name, err, tc.want)
 		}
 		if entries, _ := os.ReadDir(filepath.Join(root, "topology", "clusters")); len(entries) != 1 {
 			t.Errorf("%s: wrote a file", name)

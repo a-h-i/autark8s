@@ -289,18 +289,18 @@ func TestAControllerWithAStarterGetsItsOwnFolderInTheControllersLayer(t *testing
 func TestAddComponentRefusesWhatWouldNotWork(t *testing.T) {
 	root := clusterWithLayers(t, editedKustomization)
 	path := filepath.Join(root, "kubernetes", "a", "controllers", "kustomization.yaml")
-	for name, c := range map[string][2]string{
-		"an unknown component":        {"a", "infra:nope"},
-		"a cluster with no folder":    {"c", "infra:external-secrets"},
-		"a cluster with no data disk": {"b", "infra:openbao"},
+	for name, c := range map[string][3]string{
+		"an unknown component":        {"a", "infra:nope", `no component "infra:nope"`},
+		"a cluster with no folder":    {"c", "infra:external-secrets", "the project has no kubernetes folder for cluster c"},
+		"a cluster with no data disk": {"b", "infra:openbao", "no node of b has a data disk"},
 	} {
 		if c[0] == "b" {
 			if err := writeNew(filepath.Join(root, "kubernetes", "b", "controllers", "kustomization.yaml"), []byte(editedKustomization)); err != nil {
 				t.Fatal(err)
 			}
 		}
-		if _, err := AddComponent(root, c[0], c[1]); err == nil {
-			t.Errorf("%s: accepted", name)
+		if _, err := AddComponent(root, c[0], c[1]); err == nil || !strings.Contains(err.Error(), c[2]) {
+			t.Errorf("%s: got %v, want %q", name, err, c[2])
 		}
 	}
 	if raw, _ := os.ReadFile(path); string(raw) != editedKustomization {
