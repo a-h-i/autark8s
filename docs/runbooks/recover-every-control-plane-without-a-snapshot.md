@@ -12,7 +12,7 @@ If `talos/<cluster>/secrets.sops.yaml`, the cluster's Talos secrets bundle, or e
 
 If a result is not what a step says, stop and ask for help in [GitHub Discussions](https://github.com/a-h-i/autark8s/discussions), and never attach a snapshot or a secret there.
 
-`<cluster>` is the cluster, `<cp>` its control plane, `<ip>` the control plane's address, `<worker>` a worker and `<worker-ip>` its address. An address is `10.32.<id>.<ip_last_octet>`, from `topology/clusters/<cluster>.yaml`.
+`<cluster>` is the cluster, `<cp>` its control plane, `<ip>` the control plane's address, `<worker>` a worker and `<worker-ip>` its address. An address is `10.32.<id>.<ip_last_octet>`, from `topology/clusters/<cluster>.yaml`. If a host's name doesn't resolve, use the `address` in its own file, `topology/hosts/<host>.yaml`.
 
 Run every command from the project's root, in one shell.
 
@@ -52,11 +52,18 @@ The summary reads `Plan: 4 to add, 1 to change, 1 to destroy`. **Answer `yes` on
 autark8s cluster sync <cluster>
 ```
 
-Expected: `service "etcd" is not registered on any nodes` from the first and `PHASE` `joining` from the second. On Talos 1.14, `STATE` `Preparing` from the first and an error from the second. Repeat for a minute or two while the node starts.
+The new VM installs Talos and restarts once. Repeat these for a minute or two. Expected, all three at once:
+
+- `service "etcd" is not registered on any nodes`;
+- `PHASE` `joining`, with or without an `ERROR` beside it;
+- `STAGE` `running`; `READY` stays `false`.
+
+On Talos 1.14 the first says `STATE` `Preparing` and the second prints an error. **Don't go on before `STAGE` is `running`:** until the restart, etcd looks ready and `bootstrap` is refused.
 
 ```sh
 talosctl -n <ip> service etcd
 talosctl -n <ip> get etcdmembershipstatus
+talosctl -n <ip> get machinestatus
 ```
 
 ## 3. Bootstrap etcd
@@ -116,6 +123,8 @@ kubectl -n flux-system get kustomizations
 kubectl get deployments,statefulsets,daemonsets -A
 kubectl get pods -A
 ```
+
+**A Kustomization that stays `False`** may need a Secret that someone made by hand and that went with etcd. `kubectl -n flux-system get events` can name it. Make it again from your own copy, and never take out the setting that asks for it.
 
 ## 6. Check the state
 

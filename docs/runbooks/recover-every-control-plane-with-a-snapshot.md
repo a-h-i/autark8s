@@ -8,7 +8,7 @@
 
 This page was run with the VM and its volumes destroyed on a host that kept running, and the control plane made again on the same host. On another host it was run once by hand (step 2).
 
-`<cluster>` is the cluster, `<cp>` its control plane, `<ip>` the control plane's address, `<new-host>` the host it comes back on (the same host, or another) and `<old-host>` the host it ran on. An address is `10.32.<id>.<ip_last_octet>`, from `topology/clusters/<cluster>.yaml`.
+`<cluster>` is the cluster, `<cp>` its control plane, `<ip>` the control plane's address, `<new-host>` the host it comes back on (the same host, or another) and `<old-host>` the host it ran on. An address is `10.32.<id>.<ip_last_octet>`, from `topology/clusters/<cluster>.yaml`. If a host's name doesn't resolve, use the `address` in its own file, `topology/hosts/<host>.yaml`.
 
 Run every command from the project's root, in one shell.
 
@@ -35,7 +35,7 @@ Set the shell up:
 export TALOSCONFIG="$(autark8s cluster talosconfig <cluster>)"
 ```
 
-- Expected: no error. **If it prints an error, run nothing below.**
+- Expected: no error, which shows that the Talos secrets decrypt. **If it prints an error, run nothing below.**
 
 Then look at the snapshot, taken as [taking an etcd snapshot](../procedures/take-an-etcd-snapshot.md) says:
 
@@ -50,7 +50,7 @@ fi
 ```
 
 - Expected: the snapshot is listed, with a size and a date.
-- **Say which cluster it is from and when it was taken.** The date `ls` shows is not proof: a copy gets the date it was made. If you can't say both, stop. Everything changed since it was taken is lost.
+- **Say which cluster it is from and when it was taken.** The date `ls` shows is not proof: a copy gets the date it was made. If you didn't take it, ask who did. If you can't say both, stop. Everything changed since it was taken is lost.
 - **If you can't establish that the snapshot command finished successfully, and that any copy completed intact, stop.** A copy cut short passes this check. Keep the original as it is.
 - **On `STOP: no runtime folder`, stop** and copy nothing: fix the error printed above it, then run the block again.
 - **On `STOP: no snapshot`, look for a snapshot kept elsewhere:** your own private copy, or one taken before a reboot or an upgrade. Copy it to `"$snapshot"`, the path the block sets, with `cp`, and run the block again.
@@ -107,11 +107,18 @@ The apply takes about two minutes, and the recovery then goes as on the same hos
 autark8s cluster sync <cluster>
 ```
 
-Then, expected: `service "etcd" is not registered on any nodes` from the first and `PHASE` `joining` from the second. On Talos 1.14, `STATE` `Preparing` from the first and an error from the second. Repeat them for a minute or two while the node starts. **Don't go on until you see it.**
+The new VM installs Talos and restarts once. Repeat these for a minute or two. Expected, all three at once:
+
+- `service "etcd" is not registered on any nodes`;
+- `PHASE` `joining`, with or without an `ERROR` beside it;
+- `STAGE` `running`; `READY` stays `false`.
+
+On Talos 1.14 the first says `STATE` `Preparing` and the second prints an error. **Don't go on before `STAGE` is `running`:** until the restart, etcd looks ready and the recovery is refused.
 
 ```sh
 talosctl -n <ip> service etcd
 talosctl -n <ip> get etcdmembershipstatus
+talosctl -n <ip> get machinestatus
 ```
 
 ## 4. Recover
