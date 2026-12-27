@@ -23,9 +23,9 @@ All are published.
 
 ## Iteration 2: fit for the reader
 
-| Item                                                                                                                                                                                                             | Kind   |
-| ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------ |
-| A live walk of each case by an agent with only the published pages. First: one of three lost, and the only control plane lost with a snapshot. The etcd restore and the entry page's new routes follow 3a and 4b | verify |
+| Item                                                                                                                                                                                                                  | Kind   |
+| --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------ |
+| The walks left: the etcd restore, stopped control planes, and the entry page's new routes, after 3a and 4b. One of three lost, and the only control plane lost with a snapshot and without, were walked on 2026-12-27 | verify |
 
 ## Iteration 3a: a dead host
 
