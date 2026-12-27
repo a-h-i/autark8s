@@ -1,0 +1,9 @@
+// The metrics of one namespace are not kept.
+prometheus.relabel "drop" {
+  rule {
+    source_labels = ["namespace"]
+    regex         = "scratch"
+    action        = "drop"
+  }
+  forward_to = [prometheus.remote_write.default.receiver]
+}

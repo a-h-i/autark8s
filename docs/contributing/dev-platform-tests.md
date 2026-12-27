@@ -86,14 +86,19 @@ It judges what `cluster` judges, with three control planes and the worker Ready,
 
 The judgements run in the order of the table. Each step's output is in its log.
 
-| `--break`   | What passes                                                                                                       | What the break changes                   |
-| ----------- | ----------------------------------------------------------------------------------------------------------------- | ---------------------------------------- |
-| `sync`      | A sync with the new version succeeds, every node runs the old one and no component restarts.                      | Restarts the worker's kubelet.           |
-| `dryrun`    | Without `--apply`, the command shows each component's change on each node, names `--apply`, and every node stays. | Passes `--apply`.                        |
-| `interrupt` | Interrupted after the first API server, it fails, lists what it finished on each node and leaves no `talosctl`.   | Doesn't interrupt.                       |
-| `resume`    | The next run succeeds, names `cluster sync`, and everything runs v1.37.4.                                         | Skips the second run.                    |
-| `again`     | A run with nothing left to do shows no `update` line and restarts nothing.                                        | Sets the old version in the copy's file. |
-| `settled`   | A sync then says `small matches its topology: nothing changed`.                                                   | Changes the worker's vCPUs in the copy.  |
+| `--break`   | What passes                                                                                                                                                                                                | What the break changes                             |
+| ----------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------- |
+| `sync`      | A sync with the new version succeeds and says after OpenTofu's output that the upgrade is left, every node runs the old one and no component restarts. A second sync has nothing to do and doesn't say it. | Restarts the worker's kubelet.                     |
+| `config`    | With a sysctl patch added, `sync --apply` is refused, no node gets the patch and no component restarts. With `kubernetes_version` set back, a dry run is not refused.                                      | Sets `kubernetes_version` back before the sync.    |
+| `node`      | With a second worker in the file, a dry run is refused and names it. No VM is made.                                                                                                                        | Sets `kubernetes_version` back before the dry run. |
+| `dryrun`    | Without `--apply`, the command shows each component's change on each node, names `--apply`, and every node stays.                                                                                          | Passes `--apply`.                                  |
+| `interrupt` | Interrupted after the first API server, it fails, lists what it finished on each node and leaves no `talosctl`.                                                                                            | Doesn't interrupt.                                 |
+| `resume`    | The next run succeeds, names `cluster sync`, and everything runs v1.37.4.                                                                                                                                  | Skips the second run.                              |
+| `again`     | A run with nothing left to do shows no `update` line and restarts nothing.                                                                                                                                 | Sets the old version in the copy's file.           |
+| `after`     | The sysctl patch then applies, the nodes have it, every component stays on v1.37.4 and sync says nothing of the upgrade.                                                                                   | Leaves the patch out.                              |
+| `settled`   | A sync then says `small matches its topology: nothing changed`.                                                                                                                                            | Changes the worker's vCPUs in the copy.            |
+
+The second worker of `node` has 512 MiB beside the other on `small-host-2`: that 16 GiB server has 15994 MiB of its own, which leaves 890 MiB for it.
 
 It doesn't show a kubelet that does not come back, which the CLI's tests stand in for, a minor upgrade, a single control plane, or the plan of a sync that follows the upgrade in the page's order.
 
@@ -149,7 +154,7 @@ Each judgement has a break, a step that fails with a message that names it.
 | `flux`    | Every Flux layer is Ready.                                                                                     | Suspends the apps layer.                      |
 | `api`     | The API answers through its name and at each remaining host's address after the old control plane left.        | Stops HAProxy on the new host.                |
 | `disk`    | Before it asks, sync lists the old control plane's system disk and names that control plane.                   | Leaves the old control plane in the topology. |
-| `gone`    | The old host has no VM or volume of the old control plane.                                                     | Leaves a volume named after it.               |
+| `gone`    | The old host has no VM, volume or logical volume of the old control plane.                                     | Leaves a volume named after it.               |
 | `settled` | A `cluster sync` after the move prints `small matches its topology: nothing changed`.                          | Changes the worker's vCPUs in the topology.   |
 | `replace` | No plan replaces `talos_cluster`, a tainted one included (the `move` stage has the same break).                | Taints `talos_cluster` in the state.          |
 
@@ -276,7 +281,7 @@ The data disk is a slice of a volume group, `data`, on a second drive of the wor
 
 ### The `worker` stage
 
-`tests/e2e/run worker` removes one of two workers from the small cluster, by the commands of [the procedure](../procedures/remove-a-worker.md). Each worker has a data disk, and the one that leaves is alone on a third host. `tests/e2e/run worker-shared` is the same run with that worker on the control plane's host, and judges that the control plane ran through and the host kept what is its. `worker` then takes the emptied host out of the cluster by the commands of [its procedure](../procedures/take-a-host-out-of-a-cluster.md), after trying it once too early, switches the host off and removes its files, as [retiring a host](../runbooks/retire-a-host.md) does: the checks must pass and a sync change nothing. Use it for a change to any of these pages, to what a sync destroys with a worker, to what `host configure` removes when a cluster leaves a host, or to how TopoLVM handles a node that goes. It needs what `lost3` needs. Allow about 40 minutes: the cluster stage takes about 23, the removal 4 to 8 and, in `worker`, the host's leaving about 7.
+`tests/e2e/run worker` removes one of two workers from the small cluster, by the commands of [the procedure](../procedures/remove-a-worker.md). Each worker has a data disk, and the one that leaves is alone on a third host. `tests/e2e/run worker-shared` is the same run with that worker on the control plane's host, and judges that the control plane ran through and the host kept what is its. `worker` then takes the emptied host out of the cluster by the commands of [its procedure](../procedures/take-a-host-out-of-a-cluster.md), after trying it once too early, switches the host off and removes its files, as [retiring a host](../runbooks/retire-a-host.md) does: the checks must pass and a sync change nothing. Use it for a change to any of these pages, to what a sync destroys with a worker, to what `host configure` removes when a cluster leaves a host, or to how TopoLVM handles a node that goes. It needs what `lost3` needs. Allow about 55 minutes: the cluster stage takes about 23, the removal 15 to 20, most of it to overwrite the worker's two 20 GiB disks, and, in `worker`, the host's leaving about 7.
 
 Neither has a `--break`. The judgements of the page's lists, of the sync's plan, of the node's finalizer and of the host's leaving are tested on output recorded from a run, in [the stages' tests](../../mise-tasks/tests/develop-platform/e2e-worker), and those of the nodes, Flux, the host and the settled sync are the `move` stage's, which have their breaks.
 
@@ -284,6 +289,21 @@ Neither has a `--break`. The judgements of the page's lists, of the sync's plan,
 - **The lists stop the run:** the leaving worker holds two volumes, one of which outlives its claim. After the drain the stage deletes what the page says until the lists are empty, each claim while its pod still waits as `Pending`.
 - **The two data disks differ in name and drive type,** so a storage class leaves with the worker, and the lvmd of the worker that stays is replaced. That worker's volume must stay mounted, with its file.
 - **It doesn't show** the cluster's last data disk leaving, exclusive CPUs, a drain that a disruption budget blocks, a host that stays in another cluster, or a vSwitch at a provider.
+
+### The `init` stage
+
+`tests/e2e/run init` takes the path of [the quickstart](../quickstart.md) in place of the fixture's copy: `autark8s init`, `host add` from the server's own hardware, `cluster add`, and the worker and the storage block added as the page says. It runs the cluster stage's steps and judgements on that project, then states an ingest and gives the cluster its credential. Use it for a change to a starter file, to what `init`, `host add` or `cluster add` writes, or to how a cluster's Alloy follows the ingest.
+
+It makes one server of 32 GiB, the quickstart's size, so it needs 34 GiB of available memory and 48 GiB of free disk, and what else `cluster` needs. Before the installation it runs `autark8s check` on the project as the commands left it.
+
+| `--break` | What passes                                                                                                                           | What the break changes                 |
+| --------- | ------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------- |
+| `quiet`   | With no ingest every Flux layer is Ready, `observability-vars` has both values empty, and the cluster has no Alloy.                   | Makes a namespace `alloy`.             |
+| `waits`   | After `observability set --url`, the sync names the credential the cluster lacks, and the cluster stays Ready without Alloy.          | Empties the sync's output.             |
+| `runs`    | Once the credential's file is made, a sync gives the cluster an Alloy that is ready on both nodes with the ingest and the credential. | Leaves the push of the credential out. |
+
+- **The ingest it states doesn't exist,** so it doesn't show telemetry arriving.
+- **It differs from the quickstart** in what the dev platform stands in for, as the `host` and `cluster` stages do, and in the DNS record, which `cluster sync` makes.
 
 ## 3. A session older than its group
 

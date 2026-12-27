@@ -13,7 +13,7 @@ The CLI carries the versions of the tools it runs, in one file built into it: [m
 - **The exception is `.mise/conf.d/autark8s-completion.toml`,** which declares the [shell completion](the-project-model.md#the-shell-completes-a-projects-names): mise rejects `settings` and `completions` in an included file, and this one pins no tool, so no second lock is written.
 - **A clean install needs** `.mise/autark8s.toml`, `mise.lock` and the dependency files it references under `.mise/locks/`, all tracked.
 
-This repository's [mise.toml](../mise.toml) pins the same tools at the same versions, beside those only its contributors run, and so does the Forgejo fixture. The `tool-pins` check holds the three alike, and Renovate moves a shared tool in all of them in one pull request.
+This repository's [mise.toml](../mise.toml) pins the same tools at the same versions, beside those only its contributors run, and so does the Forgejo fixture. The `tool-pins` check holds the three alike, except that this repository's `mise.toml` may ask for a later `min_version`, and Renovate moves a shared tool in all of them in one pull request.
 
 For a development project, build the CLI on PATH, run `mise run collection-build` in the checkout and pass its root to `autark8s init --checkout <root> <project>`. The generated project follows that checkout for tooling, the host collection and Kubernetes resources.
 

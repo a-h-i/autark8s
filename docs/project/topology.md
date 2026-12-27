@@ -74,8 +74,32 @@ Optional. The host's storage pools derive from it.
 | `dns.resolvers`      | Optional. The resolvers of every node: `primary` and `secondary`, both IPv4 or IPv6 addresses. Without it, `dns.default.cluster` of [`autark8s.yaml`](settings.md) applies.                                                        |
 | `dns.app_zones`      | Optional. The app zones of `dns.zones` in `autark8s.yaml` the cluster writes to: [DNS](dns.md).                                                                                                                                    |
 | `dns.writers`        | Optional. The writer identity, by provider, that `cluster sync` grants the cluster's zones to: [DNS](dns.md).                                                                                                                      |
+| `telemetry.signals`  | Optional. What the cluster sends to the ingest, [described below](#telemetrysignals-what-a-cluster-sends).                                                                                                                         |
 | `max_pods`           | Optional. The kubelet's `maxPods` for every node; a pool's `max_pods` overrides it. Without either, the kubelet's default (110) applies.                                                                                           |
 | `node_pools.<pool>`  | One entry per node pool, described below.                                                                                                                                                                                          |
+
+### `telemetry.signals`: what a cluster sends
+
+A list of the signals the cluster's Alloy sends to the project's [ingest](settings.md#observabilityingest):
+
+```yaml
+telemetry:
+  signals: [metrics, logs, audit, traces]
+```
+
+| Signal    | What it sends                                                 |
+| --------- | ------------------------------------------------------------- |
+| `metrics` | The metrics of the nodes, the platform and your apps          |
+| `logs`    | The logs of every pod                                         |
+| `audit`   | The Kubernetes audit log                                      |
+| `traces`  | The OpenTelemetry traces your apps send to their node's Alloy |
+
+- **`autark8s cluster add`** writes `[metrics, logs, audit]`.
+- **Without the key** a cluster sends nothing and runs no Alloy. In a project with an ingest, `autark8s cluster sync` and `autark8s observability set` name such a cluster.
+- **`signals: []`** does the same, and says that you mean it: no command names the cluster.
+- **In a project with no ingest** the list changes nothing.
+
+After a change, run `autark8s cluster sync <cluster>`.
 
 ### The node network
 

@@ -1,0 +1,11 @@
+component: Fixed
+kind: cluster
+body: |-
+  Before, what a removed VM had written stayed on the host's drives, and a later VM on the same volume group could read it with raw access to its disk, also one of another cluster. That includes a node's machine config and keys, a control plane's etcd and the apps' data. LUKS on the host does not prevent it.
+
+  Now a sync that removes, moves or replaces a VM, or drops a data disk, writes zeros over each volume in a volume group before it deletes it. It takes as long as writing the whole volume: about 35 minutes for 300 GiB on a hard disk. When it can't, the volume stays and the sync fails and says what to do.
+custom:
+  Title: |-
+    A VM's disk is overwritten before it is deleted.
+  Action: |-
+    run `autark8s cluster sync <cluster>` for each cluster once before you next remove a VM or a data disk, so the state records how to reach each volume's host. It writes each VM's config ISO again, without a restart. To drop a data disk from a VM that stays, shut the VM down first. What was deleted before this release is still on the drives.

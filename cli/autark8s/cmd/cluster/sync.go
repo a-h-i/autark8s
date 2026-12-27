@@ -30,10 +30,12 @@ func syncCommand() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "sync <cluster>",
 		Short: "Bring a cluster in line with its topology",
-		Long: "Renders the files that follow from the topology: the cluster's `cluster-vars.yaml` and `lb-pools.yaml`, `observability-vars.yaml` and `repo-vars.yaml` in `kubernetes/settings/`, " +
+		Long: "Renders the files that follow from the topology: the cluster's `cluster-vars.yaml` and `lb-pools.yaml`, `generated/observability-vars.yaml` and `repo-vars.yaml` in `kubernetes/settings/`, " +
 			"and `kubernetes/<cluster>/controllers/generated/`, which lists TopoLVM with its storage classes while a node has a data disk, " +
-			"and trust-manager with the project's roots while `trust.roots` in `autark8s.yaml` names one. " +
+			"trust-manager with the project's roots while `trust.roots` in `autark8s.yaml` names one, " +
+			"and Alloy with the signals and the writer that `observability.ingest` in `autark8s.yaml` and `telemetry.signals` in the cluster's topology file give it. " +
 			"While it does, the cluster's `controllers/kustomization.yaml` and `apps/kustomization.yaml` list the Component that points the platform's callers at the bundle. " +
+			"A cluster that writes to another's ingest, or to one outside the project, runs Alloy once it has its credential, `controllers/" + entail.CredentialFile + "`, which sync then lists in its `controllers/kustomization.yaml`. A cluster that lists Alloy there itself gets none from sync. " +
 			"It also writes `talos/<cluster>/kubernetes-ca.crt` from the cluster's Talos secrets, decrypting the certificate only, so a run after a CA rotation brings it up to date. " +
 			"Then shows what would change in them, the cluster's DNS, and OpenTofu's plan for the cluster's VMs.\n\n" +
 			"The DNS is what `dns` in `autark8s.yaml` and in the cluster's topology file state: the cluster's infra zone `<cluster>.<dns.infra.zone>` with its delegation and the record of `api_hostname`, the app zones in its `dns.app_zones`, and the grants of its `dns.writers`. " +
@@ -49,6 +51,9 @@ func syncCommand() *cobra.Command {
 			"It writes the files, then applies the plan it showed; the files stay written when the apply fails. Commit and push them, and Flux applies them.\n\n" +
 			"When the last data disk goes, TopoLVM goes with it. The dry run names that, and lists the TopoLVM volumes the cluster still holds when it can read them. " +
 			"It names it too when trust-manager comes or goes.\n\n" +
+			"When OpenTofu's plan changes a node's machine config or adds a node, sync reads from each node's machine config which Kubernetes version it names; a new cluster, and any other plan, asks no node. " +
+			"While a node names another than `kubernetes_version`, sync refuses a plan that changes a machine config beyond the version or adds a node: run `autark8s cluster upgrade <cluster>` first. " +
+			"For a plan that carries only the version, it says after OpenTofu's output that the upgrade is still to be run. With no node answering, it refuses nothing and says that it could not read the version.\n\n" +
 			"A data disk or a node you remove from the topology loses its volumes when the plan is applied. Before it asks, the command lists each volume the plan deletes or replaces.\n\n" +
 			"`--check` and `--files-only` run no OpenTofu and need no cluster, so the `repo` role can use them. They leave `kubernetes-ca.crt` as it is, and make no DNS. " +
 			"Both ask the DNS providers' drivers, without their credentials, so the drivers must be installed; `--check` refuses DNS that needs a capability a driver lacks. " +
@@ -104,6 +109,7 @@ func checkFiles(cluster string, files entail.Plan) error {
 
 func writeFiles(cmd *cobra.Command, env tool.Env, cluster string, files entail.Plan) error {
 	nameUnwritten(cmd, cluster, files)
+	nameAlloy(cmd, cluster, files)
 	if len(files.Changes) == 0 {
 		fmt.Fprintf(cmd.OutOrStdout(), "%s's files match its topology\n", cluster)
 		return nil
@@ -120,6 +126,13 @@ func writeFiles(cmd *cobra.Command, env tool.Env, cluster string, files entail.P
 func nameUnwritten(cmd *cobra.Command, cluster string, files entail.Plan) {
 	for _, p := range files.Unwritten {
 		fmt.Fprintf(cmd.OutOrStdout(), "dns: no external-dns or DNS-01 solver for %s: it has no kubernetes/%s/controllers/"+entail.WriterFile+" with its writer's credentials\n", p, cluster, p)
+	}
+}
+
+// nameAlloy says what keeps the cluster from the Alloy the project's ingest would give it.
+func nameAlloy(cmd *cobra.Command, cluster string, files entail.Plan) {
+	for _, line := range report.Alloy(cluster, files.Alloy) {
+		fmt.Fprintln(cmd.OutOrStdout(), "alloy: "+line)
 	}
 }
 
@@ -170,6 +183,7 @@ func (s sync) run() error {
 		fmt.Fprintf(out, "would %s %s\n", c.Action, c.Path)
 	}
 	nameUnwritten(s.cmd, s.cluster, s.files)
+	nameAlloy(s.cmd, s.cluster, s.files)
 	tk, err := s.readTakeover()
 	if err != nil {
 		return s.withoutPlan(err)
@@ -225,10 +239,10 @@ func (s sync) run() error {
 		return s.withoutPlan(err)
 	}
 
-	planFile, vmChanges := filepath.Join(private, "plan"), false
+	planFile, vmChanges, gapLine := filepath.Join(private, "plan"), false, ""
 	if taking.found {
 		fmt.Fprintf(out, "OpenTofu's plan for %s comes with the sync after the takeover\n", s.cluster)
-	} else if vmChanges, err = s.plan(ctx, root, planFile); err != nil {
+	} else if vmChanges, gapLine, err = s.plan(ctx, root, private); err != nil {
 		return s.withoutPlan(err)
 	}
 	if !vmChanges && len(s.files.Changes) == 0 && dnsPlan.Empty() && !taking.found {
@@ -237,8 +251,17 @@ func (s sync) run() error {
 	}
 
 	yes, err := interact.New(s.cmd).Confirm("make these changes to "+s.cluster+"?", nothing)
-	if err != nil || !yes {
+	if err != nil {
 		return err
+	}
+	sayGap := func() {
+		if gapLine != "" {
+			fmt.Fprintln(out, gapLine)
+		}
+	}
+	if !yes {
+		sayGap()
+		return nil
 	}
 
 	if err := dnsPlan.Apply(ctx, out); err != nil {
@@ -262,29 +285,38 @@ func (s sync) run() error {
 	if root, err = root.WithCertificate(ctx); err != nil {
 		return err
 	}
-	return root.Apply(ctx, planFile, out, errOut)
+	if err := root.Apply(ctx, planFile, out, errOut); err != nil {
+		return err
+	}
+	sayGap()
+	return nil
 }
 
-// plan makes OpenTofu's plan into planFile, and says whether it has changes. It refuses a plan that deletes DNS, and
-// names the volumes it deletes.
-func (s sync) plan(ctx context.Context, root tofu.Root, planFile string) (bool, error) {
+// plan makes OpenTofu's plan in private, and says whether it has changes and what to print after it. It refuses a plan
+// that deletes DNS or that guardGap refuses, and names the volumes it deletes.
+func (s sync) plan(ctx context.Context, root tofu.Root, private string) (bool, string, error) {
+	planFile := filepath.Join(private, "plan")
 	root, err := root.WithCertificate(ctx)
 	if err != nil {
-		return false, err
+		return false, "", err
 	}
 	changes, err := root.Plan(ctx, planFile, s.cmd.OutOrStdout(), s.cmd.ErrOrStderr())
 	if err != nil || !changes {
-		return false, err
+		return false, "", err
 	}
 	plan, err := root.ReadPlan(ctx, planFile)
 	if err != nil {
-		return false, err
+		return false, "", err
 	}
 	if err := s.refuseDNSDeletion(plan.DeletedDNS()); err != nil {
-		return false, err
+		return false, "", err
+	}
+	gapLine, err := s.guardGap(ctx, private, plan.Machines())
+	if err != nil {
+		return false, "", err
 	}
 	s.nameDeleted(plan.DeletedVolumes())
-	return true, nil
+	return true, gapLine, nil
 }
 
 // planDNS lists what the cluster's DNS providers hold and what would change; a cluster with no DNS has an empty plan.

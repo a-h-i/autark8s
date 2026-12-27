@@ -7,6 +7,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"gopkg.in/yaml.v3"
@@ -83,20 +84,24 @@ func TestAddVSwitchWithoutClustersIsStillAMap(t *testing.T) {
 }
 
 func TestAddVSwitchRefusesWhatWouldNotWork(t *testing.T) {
-	for name, v := range map[string]VSwitch{
-		"a cluster the project lacks":  {Name: "x", Clusters: []string{"c"}},
-		"a cluster on another vSwitch": {Name: "x", Clusters: []string{"a"}},
-		"a cluster named twice":        {Name: "x", Clusters: []string{"b", "b"}},
-		"a VLAN another vSwitch has":   {Name: "x", VLAN: 4000},
-		"a VLAN below the range":       {Name: "x", VLAN: 100},
-		"a name with a capital":        {Name: "X"},
+	for name, tc := range map[string]struct {
+		vswitch VSwitch
+		want    string
+	}{
+		"a cluster the project lacks":   {VSwitch{Name: "x", Clusters: []string{"c"}}, "the project has no cluster c"},
+		"a cluster on another vSwitch":  {VSwitch{Name: "x", Clusters: []string{"a"}}, "cluster a is on vSwitch ingress already"},
+		"a cluster named twice":         {VSwitch{Name: "x", Clusters: []string{"b", "b"}}, "cluster b is named twice"},
+		"a cluster's name with a slash": {VSwitch{Name: "x", Clusters: []string{"../b"}}, `cluster "../b" is not a cluster's name`},
+		"a VLAN another vSwitch has":    {VSwitch{Name: "x", VLAN: 4000}, "vlan 4000 is vSwitch ingress's"},
+		"a VLAN below the range":        {VSwitch{Name: "x", VLAN: 100}, "vlan 100: must be 4000 to 4091"},
+		"a name with a capital":         {VSwitch{Name: "X"}, `name "X": lower-case letters, digits and dashes`},
 	} {
 		root := projectWithClusters(t)
 		if _, err := AddVSwitch(root, VSwitch{Name: "ingress", Clusters: []string{"a"}}); err != nil {
 			t.Fatal(err)
 		}
-		if _, err := AddVSwitch(root, v); err == nil {
-			t.Errorf("%s: accepted", name)
+		if _, err := AddVSwitch(root, tc.vswitch); err == nil || !strings.Contains(err.Error(), tc.want) {
+			t.Errorf("%s: got %v, want %q", name, err, tc.want)
 		}
 		if entries, _ := os.ReadDir(filepath.Join(root, "topology", "vswitches")); len(entries) != 1 {
 			t.Errorf("%s: wrote a file", name)

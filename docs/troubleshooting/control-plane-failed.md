@@ -75,7 +75,7 @@ With several, the first line here that fits any of them is yours:
 
 ## 3. Do you have a snapshot?
 
-A file with etcd's whole state.
+A file with etcd's whole state. Nothing takes one on a schedule: there is one only if someone took it.
 
 ```sh
 folder="$(autark8s cluster runtime-folder <cluster>)" &&
