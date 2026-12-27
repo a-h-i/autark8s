@@ -108,7 +108,7 @@ autark8s host wipe <host>... --apply      # erases it at once
 - The preview lists every drive, with what each holds, the running VMs, and the data that isn't encrypted.
 - It refuses a server whose SSH key disagrees with `known_hosts`; with no entry for the host, it trusts the first key presented (check the fingerprint at the provider first).
 - It refuses when what the jump needs is missing (the preview prints each refusal):
-  - a kernel that allows `kexec`, and required tools if the server has neither `apt-get` nor `dnf`;
+  - a kernel that allows `kexec`; `lsblk`, `findmnt` and `ip`; and `kexec`, `curl` and `sha256sum` where neither `apt-get` nor `dnf` can add them;
   - one physical NIC holding the host file's uplink MAC, address, and default route;
   - `admin_ssh_keys` in `autark8s.yaml` and a readable `install_tree/.treeinfo`.
 - It starts from the installed system or from a rescue system, and jumps into AlmaLinux's installer as [`host install`](#host-install) does. It needs the same tools on the server except `wipefs`, and no passphrase (`pvs` is optional and adds volume group names to the preview when installed).
