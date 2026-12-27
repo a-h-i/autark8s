@@ -246,8 +246,8 @@ func TestClusterAddRendersTheFilesThatFollowFromTheTopology(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	writeFile(t, settings, string(before)+"\nobservability: { base_remote_url: http://plain.example.com }\n")
-	if _, err := run(t, add...); err == nil || !strings.Contains(err.Error(), "base_remote_url") {
+	writeFile(t, settings, string(before)+"\nobservability: { ingest: { url: http://plain.example.com } }\n")
+	if _, err := run(t, add...); err == nil || !strings.Contains(err.Error(), "observability.ingest.url") {
 		t.Errorf("a URL that can't be used: %v", err)
 	}
 	if _, err := os.Stat(filepath.Join(root, "topology", "clusters", "ci.yaml")); !errors.Is(err, os.ErrNotExist) {

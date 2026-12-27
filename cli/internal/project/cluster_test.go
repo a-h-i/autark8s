@@ -8,6 +8,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -46,6 +47,9 @@ func TestAClustersTopologyFileWritesOneControlPlaneOnTheFirstHost(t *testing.T) 
 		Name      string   `yaml:"name"`
 		ID        int      `yaml:"id"`
 		Hosts     []string `yaml:"hosts"`
+		Telemetry struct {
+			Signals []string `yaml:"signals"`
+		} `yaml:"telemetry"`
 		NodePools map[string]struct {
 			Role  string `yaml:"role"`
 			Nodes map[string]struct {
@@ -59,7 +63,7 @@ func TestAClustersTopologyFileWritesOneControlPlaneOnTheFirstHost(t *testing.T) 
 	}
 	node := got.NodePools["controlplane"].Nodes["ci-cp-1"]
 	if got.Name != "ci" || got.ID != 1 || len(got.Hosts) != 1 || got.NodePools["controlplane"].Role != "controlplane" ||
-		node.Host != "host-1" || node.StoragePool != "vms" {
+		node.Host != "host-1" || node.StoragePool != "vms" || !slices.Equal(got.Telemetry.Signals, []string{"metrics", "logs", "audit"}) {
 		t.Errorf("unexpected file:\n%s", raw)
 	}
 }

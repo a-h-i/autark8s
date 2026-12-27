@@ -10,7 +10,7 @@ import (
 )
 
 const (
-	settingsHead = "observability: { base_remote_url: https://ingest.example.com/acme }\nrepo: { url: \"ssh://git@git.example.com:2222/o/p\" }\n"
+	settingsHead = "observability: { ingest: { url: https://ingest.example.com/acme } }\nrepo: { url: \"ssh://git@git.example.com:2222/o/p\" }\n"
 	leIssuer     = "certificates: { issuers: { letsencrypt-dns01: { acme: { server: https://acme-v02.api.letsencrypt.org/directory, email: admin@example.com, challenge: dns01 } } } }\n"
 	dnsVarsFile  = "kubernetes/settings/dns-vars.yaml"
 	letsencrypt  = "../../autark8s/configs/letsencrypt-dns01"

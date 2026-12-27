@@ -17,6 +17,9 @@ import (
 	"testing"
 	"time"
 
+	"github.com/spf13/cobra"
+
+	"github.com/a-h-i/autark8s/cli/autark8s/cmd"
 	"github.com/a-h-i/autark8s/cli/internal/tool/tooltest"
 )
 
@@ -87,7 +90,7 @@ func clusterFolder(t *testing.T, runtimeDir string) string {
 func project(t *testing.T) string {
 	t.Helper()
 	root := t.TempDir()
-	write(t, filepath.Join(root, "autark8s.yaml"), "observability: { base_remote_url: https://ingest.example.com/acme }\nrepo: { url: \"ssh://git@github.com/o/p\" }\ndns: { infra: { zone: infra.example.com } }\ncertificates: { issuers: { letsencrypt-dns01: { acme: { server: https://acme-v02.api.letsencrypt.org/directory, email: admin@example.com, challenge: dns01 } } } }\n", 0o644)
+	write(t, filepath.Join(root, "autark8s.yaml"), "observability: { ingest: { cluster: ci, url: https://ingest.example.com/acme } }\nrepo: { url: \"ssh://git@github.com/o/p\" }\ndns: { infra: { zone: infra.example.com } }\ncertificates: { issuers: { letsencrypt-dns01: { acme: { server: https://acme-v02.api.letsencrypt.org/directory, email: admin@example.com, challenge: dns01 } } } }\n", 0o644)
 	write(t, filepath.Join(root, "topology", "hosts", "a.yaml"), "name: a\naddress: 192.0.2.8\nregion: west\nlibvirt_uri: qemu:///system\nreserve_mib: 0\ncpus: {exclusive: [], shared: [0]}\nhardware: {memory_mib: 1, uplink: {mac: '02:00:00:00:00:01'}}\n", 0o644)
 	write(t, filepath.Join(root, "ansible", "inventory", "host_vars", "a.sops.yaml"), "{}\n", 0o644)
 	write(t, filepath.Join(root, "topology", "clusters", "c.yaml"), "name: c\nid: 1\nrequirements: {data: internal}\ntalos_version: v1.10.0\nkubernetes_version: v1.33.0\nextensions: []\nhosts: [a]\napi_hostname: api.c.infra.example.com\nnode_pools: { cp: { role: controlplane, nodes: { n: { host: a, ip_last_octet: 10, vcpu: 1, cpu_pool: shared, cpu_shares: 1024, memory_mib: 1024, storage_pool: vms, system_disk_gib: 10 } } } }\n", 0o644)
@@ -327,6 +330,20 @@ func TestAFailedCommandPrintsAConfigThatReachesNothing(t *testing.T) {
 	}
 }
 
+// takingACluster is every command under c whose first argument is an existing cluster, without the program's name.
+// `cluster component add` takes a folder under kubernetes/ instead.
+func takingACluster(c *cobra.Command) []string {
+	var found []string
+	path := strings.TrimPrefix(c.CommandPath(), "autark8s ")
+	if words := strings.Fields(c.Use); len(words) > 1 && words[1] == "<cluster>" && path != "cluster component add" {
+		found = append(found, path)
+	}
+	for _, sub := range c.Commands() {
+		found = append(found, takingACluster(sub)...)
+	}
+	return found
+}
+
 func TestTabOffersTheClustersOfTheProject(t *testing.T) {
 	root, other, record := t.TempDir(), project(t), filepath.Join(t.TempDir(), "mise-calls")
 	write(t, filepath.Join(root, "autark8s.yaml"), "{}\n", 0o644)
@@ -361,8 +378,14 @@ func TestTabOffersTheClustersOfTheProject(t *testing.T) {
 		}
 	}
 	outside := t.TempDir()
-	for _, command := range []string{"talosconfig", "runtime-folder", "kubeconfig", "tofu", "sync", "bootstrap", "patch add", "prove public-reply"} {
-		line := append(append([]string{"cluster"}, strings.Fields(command)...), "")
+	commands := takingACluster(cmd.New("test"))
+	for _, known := range []string{"talosconfig", "runtime-folder", "kubeconfig", "tofu", "sync", "upgrade", "bootstrap", "patch add", "prove public-reply"} {
+		if !slices.Contains(commands, "cluster "+known) {
+			t.Errorf("cluster %s is not among the commands that take a cluster: %q", known, commands)
+		}
+	}
+	for _, command := range commands {
+		line := append(strings.Fields(command), "")
 		tab(nested, line...)
 		tab(nested, append([]string{"--project", other}, line...)...)
 		tab(outside, line...)

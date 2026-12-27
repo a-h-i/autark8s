@@ -6,6 +6,7 @@ package update_test
 
 import (
 	"bytes"
+	"io"
 	"os"
 	"path/filepath"
 	"strings"
@@ -58,6 +59,12 @@ func v010Project(t *testing.T, dataDisk bool) string {
 	if err := os.RemoveAll(filepath.Join(root, "kubernetes/a/controllers/generated")); err != nil {
 		t.Fatal(err)
 	}
+	const settings = "kubernetes/settings/"
+	write(t, root, settings+"observability-vars.yaml", read(t, root, settings+"generated/observability-vars.yaml"))
+	write(t, root, settings+"kustomization.yaml", strings.Replace(read(t, root, settings+"kustomization.yaml"), "  - generated\n", "  - observability-vars.yaml\n", 1))
+	if err := os.RemoveAll(filepath.Join(root, settings+"generated")); err != nil {
+		t.Fatal(err)
+	}
 	for _, f := range []string{"kubernetes/a/cluster-vars.yaml", "kubernetes/a/lb-pools.yaml", "kubernetes/settings/observability-vars.yaml"} {
 		write(t, root, f, strings.Replace(read(t, root, f), syncName, "autark8s-render-cluster-vars", 1))
 	}
@@ -75,12 +82,25 @@ func toV020(t *testing.T, root string) string {
 	return res.out
 }
 
+// toStatedIngest takes the steps of v0.2.4, without which this CLI refuses the project, and commits what they change.
+func toStatedIngest(t *testing.T, root string) {
+	t.Helper()
+	for _, s := range update.Registered()["v0.2.4"].Steps {
+		if _, err := s.Apply(update.Env{Root: root, From: "v0.2.3", Version: "v0.2.4", Out: io.Discard}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	git(t, root, "add", "-A")
+	git(t, root, "commit", "-q", "-m", "state the ingest")
+}
+
 func TestTheUpdateToV020LeavesAClusterInLineWithItsTopology(t *testing.T) {
 	t.Parallel()
 	for name, dataDisk := range map[string]bool{"with TopoLVM": true, "without": false} {
 		t.Run(name, func(t *testing.T) {
 			root := v010Project(t, dataDisk)
 			toV020(t, root)
+			toStatedIngest(t, root)
 			autark8s(t, "--project", root, "cluster", "sync", "a", "--check")
 			if left := git(t, root, "status", "--porcelain"); left != "" {
 				t.Errorf("not committed:\n%s", left)

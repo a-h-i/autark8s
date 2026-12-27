@@ -44,7 +44,7 @@ func TestAnUntrackedFileWhereAnUpdateWritesIsRefusedBeforeAnythingChanges(t *tes
 func TestEveryFileARegisteredUpdateWritesIsRefusedWhenUntracked(t *testing.T) {
 	t.Parallel()
 	root := newProject(t, pinned, "a")
-	autark8s(t, "--project", root, "cluster", "component", "add", "a", "app:lgtm")
+	addLGTM(t, root, "a")
 	patch, rules := lgtmMerges(t, "")
 	commitFiles(t, root, map[string]string{
 		at(patchFile, "a"): patch.Bases["v0.0.1"],

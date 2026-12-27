@@ -48,11 +48,26 @@ certificates:
 - On every cluster with DNS writer files, `autark8s cluster sync` renders one `ClusterIssuer/<name>` per declared issuer in `configs/generated/clusterissuers.yaml` (in sorted name order, with account Secret `<name>-account`, `email` omitted when unset, and the cluster's ADI-bridge DNS-01 solvers). When `certificates` is omitted, clusters with DNS writer files still get `external-dns` and `bridge.yaml` without the standalone RFC 2136 `adi-bridge` Deployment, new TSIG Secrets, or `ClusterIssuer`s.
 - `autark8s cluster sync` writes `certificates.issuers.letsencrypt-dns01.acme.email` to each cluster's `cluster-vars.yaml` as `ACME_EMAIL` when set. Legacy `v0.1` clusters whose `configs/kustomization.yaml` hand-lists `../../autark8s/configs/letsencrypt-dns01` require `letsencrypt-dns01.acme.email` and Let's Encrypt's production server (`https://acme-v02.api.letsencrypt.org/directory`). `dns.acme_email` is retired; `autark8s update` migrates it into `certificates.issuers.letsencrypt-dns01`.
 
-## `observability.base_remote_url`
+## `observability.ingest`
 
-Optional. The base URL every host and cluster sends its metrics, logs, and traces to, written as `https://<host>` or `https://<host>/<path>` with no port, query, or trailing slash.
+Optional. Where every host and cluster sends its metrics, logs and traces ([the ingest](../concepts/the-observability-ingest.md)): a cluster of this project, or an address outside it. State it with `autark8s observability set`, which also writes the files of every cluster that follow from it.
 
-When omitted, hosts and clusters send to `https://observability.<dns.infra.zone>`, using `dns.infra.zone` of this file ([Observability](../capabilities/observability.md)). The default name needs a cluster named `observability`, or another name here ([DNS and certificates](../capabilities/dns-and-certificates.md)). Run `autark8s cluster sync <cluster> --files-only` after changing this setting so `kubernetes/settings/observability-vars.yaml` stays in sync.
+```yaml
+observability:
+  ingest: { cluster: observability }
+```
+
+| `ingest`                          | Hosts and clusters send to                                                                        |
+| --------------------------------- | ------------------------------------------------------------------------------------------------- |
+| `{ cluster: <name> }`             | `https://<name>.<dns.infra.zone>`                                                                 |
+| `{ cluster: <name>, url: <url> }` | `<url>`, a name of that cluster ([DNS and certificates](../capabilities/dns-and-certificates.md)) |
+| `{ url: <url> }`                  | `<url>`, outside the project                                                                      |
+
+- **Without the key the project has no ingest,** and no cluster runs Alloy. A host still sends to `https://observability.<dns.infra.zone>`.
+- **The named cluster need not exist yet.** The others send to an address that is not up, and keep trying.
+- **`url`** is `https://<host>` or `https://<host>/<path>`, with no port, query or trailing slash.
+- **What each cluster runs of Alloy** follows from this key, from the cluster's [`telemetry.signals`](topology.md#telemetrysignals-what-a-cluster-sends) and from its credential ([Observability](../capabilities/observability.md#6-what-sends-to-the-ingest)). After an edit by hand, run `autark8s cluster sync <cluster>` for each cluster: the `cluster-files` check names those that are behind.
+- **`autark8s observability unset`** takes the key out, and Alloy with it.
 
 ## `trust.roots`
 

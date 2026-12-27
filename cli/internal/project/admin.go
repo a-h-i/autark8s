@@ -20,6 +20,7 @@ import (
 
 	"github.com/a-h-i/autark8s/cli/internal/homepath"
 	"github.com/a-h-i/autark8s/cli/internal/tool"
+	"github.com/a-h-i/autark8s/cli/internal/topology"
 	"github.com/a-h-i/autark8s/cli/internal/yamledit"
 )
 
@@ -207,7 +208,7 @@ func CheckAdminSSHKeys(root string) ([]string, error) {
 func AdminSSHKeys(root string) ([]AdminSSHKey, error) {
 	have, err := ReadSettings(root)
 	if err != nil {
-		return nil, errors.New("cannot read settings in autark8s.yaml")
+		return nil, errors.New("cannot read settings in autark8s.yaml" + topology.NearLine(errors.Unwrap(err)))
 	}
 	for name, admin := range have.Admins {
 		if admin.SSHKey != "" && !adminName.MatchString(name) {

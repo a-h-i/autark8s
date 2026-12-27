@@ -64,3 +64,6 @@ clusters:
 trust:
   roots:
     - trust/fixture-root.pem
+observability:
+  ingest:
+    cluster: observability

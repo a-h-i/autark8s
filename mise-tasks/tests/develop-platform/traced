@@ -17,7 +17,7 @@ setup() {
   command -v mise >/dev/null || skip "mise is not installed"
   command -v strace >/dev/null || skip "strace is not installed"
   repo=$(cd "$BATS_TEST_DIRNAME/../../.." && pwd -P)
-  unset CI MISE_TASK_SKIP MISE_TASK_CACHE TRACED TRACED_WRITE GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_PREFIX MISE_RUN_AT_REV MISE_RUN_AT_SOURCE
+  unset CI GITHUB_STEP_SUMMARY MISE_TASK_SKIP MISE_TASK_CACHE TRACED TRACED_WRITE GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_PREFIX MISE_RUN_AT_REV MISE_RUN_AT_SOURCE
   export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1
   co=$(cd "$BATS_TEST_TMPDIR" && pwd -P)/checkout
   mkdir -p "$co/scripts/lib" "$co/mise-tasks/tests/a" "$co/data"
@@ -614,8 +614,8 @@ EOF
   [[ $output == *"artifact cache write failed"* ]]
 }
 
-@test "a check's, a lint's or a unit test's pass mise did not store fails the check too" {
-  for name in lint:go check:hadolint check-fixture unit:cli; do
+@test "any other task's pass mise did not store fails the check too" {
+  for name in lint:go check:hadolint check-fixture unit:cli ansible-deps build:cli; do
     echo "mise WARN  task $name: data/one changed while the task ran; not caching" >run.log
     run scripts/check-stored run.log
     [ "$status" -eq 1 ]
@@ -753,6 +753,21 @@ os.execv("./program", ["program"])' '"data/sub/program"'
     [ "$status" -ne 0 ]
     [[ $output == *"can't read the trace"* ]]
   done
+}
+
+@test "a call that records nothing needs no folder strace can name, and one that records a path does" {
+  task '"data/one"' true
+  local call='newfstatat(90, \"some.log\", {st_mode=S_IFREG|0600, ...}, AT_SYMLINK_NOFOLLOW)'
+  fake_strace 'printf "%s\n" "1 execve(\"/bin/sh\", [], []) = 0" "1 '"$call"' = 0" "1 +++ exited with 0 +++" >"$log"'
+  PATH=$BATS_TEST_TMPDIR/fake:$PATH one
+  [ "$status" -eq 0 ]
+
+  # A file that was not there is one the sources must match, so its folder has to be known.
+  rm -rf .cache "$MISE_TASK_CACHE_DIR"
+  fake_strace 'printf "%s\n" "1 execve(\"/bin/sh\", [], []) = 0" "1 '"$call"' = -1 ENOENT (No such file or directory)" "1 +++ exited with 0 +++" >"$log"'
+  PATH=$BATS_TEST_TMPDIR/fake:$PATH one
+  [ "$status" -ne 0 ]
+  [[ $output == *"the folder of a relative path is unknown"* ]]
 }
 
 @test "a process that forbids dumps never passes on what it listed unseen" {
