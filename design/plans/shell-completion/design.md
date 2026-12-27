@@ -16,14 +16,14 @@ As [the project model](../../the-project-model.md#the-shell-completes-a-projects
 
 None of this is built before the iteration that uses it, and the lines that commands already have stay valid.
 
-| Need                                                        | How it fits                                                                                                                          |
-| ----------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------ |
-| Several names (`host configure`)                            | `completion.Repeated(completion.Host)`, which offers no name twice                                                                   |
-| Kinds by position (`component add`)                         | `completion.Names(completion.Cluster, completion.Component)`                                                                         |
-| A name that depends on an earlier one (a node of a cluster) | The lister also receives the arguments typed so far, which Cobra already gives                                                       |
-| A flag's value (`vswitch add --cluster`)                    | The same kinds, through Cobra's `RegisterFlagCompletionFunc`                                                                         |
-| Pass-through after `--`                                     | No names are offered there. With several names [one case](findings.md#cobra-does-not-tell-a-completion-that----was-typed) needs care |
-| A choice from the list for a forgotten name                 | A value that says which kind an argument is, since other code can't read that from the function                                      |
+| Need                                                        | How it fits                                                                                                                                                                                                             |
+| ----------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Several names (`host configure`)                            | `completion.Repeated(completion.Host)`, which offers no name twice                                                                                                                                                      |
+| Kinds by position (`component add`)                         | `completion.Names(completion.Cluster, completion.Component)`                                                                                                                                                            |
+| A name that depends on an earlier one (a node of a cluster) | The lister also receives the arguments typed so far, which Cobra already gives                                                                                                                                          |
+| A flag's value (`vswitch add --cluster`)                    | The same kinds, through Cobra's `RegisterFlagCompletionFunc`                                                                                                                                                            |
+| Pass-through after `--`                                     | [No names are offered there, in any command](decisions.md#after----no-names-are-offered). The shell completes file names, as today ([how `--` is told](findings.md#cobra-does-not-tell-a-completion-that----was-typed)) |
+| A choice from the list for a forgotten name                 | A value that says which kind an argument is, since other code can't read that from the function                                                                                                                         |
 
 ## Which cluster
 
@@ -37,7 +37,7 @@ Flags work before, between and after the names today, for the commands and for c
 
 Each ships alone in a patch release. None needs another, so the order can change. Iterations 1, cluster names, and 2, [delivery through mise](../../the-project-model.md#mise-delivers-it), are built.
 
-3. **Host names.** Tab offers hosts, one or several, in the `host` commands and the `hetzner host` commands that take one. It adds the list of a project's hosts, which nothing has today.
+3. **Host names.** Tab offers hosts, one or several, in the `host` commands and the `hetzner host` commands that take one. It adds the list of a project's hosts, which nothing has today. [Scenarios](iterations/3-host-names-scenarios.md).
 4. **`cluster component add`.** Tab offers the topology's clusters, then the component. The command takes only those clusters. Today it takes any folder under `kubernetes/`, and writes into one that is no cluster ([#1439](https://github.com/a-h-i/autark8s/issues/1439)). A release note says that a cluster with no topology file is refused.
 5. **Flag values.** Tab offers what `--cluster`, `--host`, `--node`, `--pool`, `--role` and `--only` take.
 6. **The other names.** Tab offers vSwitches, admins and OpenTofu roots.
