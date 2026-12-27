@@ -25,7 +25,7 @@ Only for a host on a Hetzner vSwitch. For each file in `topology/vswitches/`:
 autark8s hetzner vswitch sync <vswitch>
 ```
 
-It may remove only this server (`autark8s hetzner host list` shows its number) and add none. Unless it says `No changes`:
+It may remove only this server (`autark8s hetzner host list` shows its number) and add none. If it says `pending work`, wait and run it again. Unless it says `No changes` or `Check readiness with autark8s hetzner vswitch status <vswitch>`:
 
 ```sh
 autark8s hetzner vswitch sync <vswitch> --apply
@@ -47,14 +47,21 @@ autark8s hetzner vswitch sync <vswitch> --apply
    autark8s host wipe <host>
    ```
 
-   A running VM: back to step 1. A refusal, or an address or drive you don't mean: stop. If the server's own system doesn't start, boot a rescue system first: if `known_hosts` holds the old system's key, the refusal of the rescue key says how to go on.
+   - Expected: lists every drive, then `Nothing was changed. To erase every drive of <host> and power it off, run autark8s host wipe <host> --apply, which does not ask.`
+   - A running VM: back to step 1.
+   - A refusal, or an address or drive you don't mean: stop.
+   - If the server's own system doesn't start, boot a rescue system first: if `known_hosts` holds the old system's key, the refusal of the rescue key says how to go on.
 
 3. Wipe it. **This does not ask, and can't be undone.**
+
+   `HostSilent` fires after 3 minutes once the host stops and ends within a day: silence it before wiping if it would page someone.
 
    ```sh
    autark8s host wipe <host> --apply
    ```
 
+   - Expected: prints `Every drive of <host> was erased. The server was told to power off and no longer answers.`
+   - If it fails, read what it prints: it says whether anything was erased. Don't cancel the server until every drive is.
    - It takes hours on a large hard disk.
    - A drive it could not erase still holds data: have your provider erase or destroy it before you cancel. The same goes for an SSD that held a volume of yours without encryption, as it can keep old copies.
    - Check at your provider that the server is off.
@@ -68,8 +75,10 @@ autark8s cluster sync <cluster>
 git grep -w <host>
 ```
 
-- Expected: the checks pass, and each cluster it left syncs `nothing changed`.
-- Remove other mentions of `<host>` itself, commit and push.
+- Expected: the checks pass.
+- Run `autark8s cluster sync <cluster>` for each cluster it left; each should print `nothing changed`.
+- `git grep -w <host>` printing nothing (exit 1) is the clean result.
+- Remove other mentions of `<host>` itself, then re-run `autark8s check` before committing and pushing.
 
 ## 6. Cancel it
 
@@ -79,5 +88,3 @@ git grep -w <host>
    ```sh
    ssh-keygen -R <address>
    ```
-
-`HostSilent` fires when the host stops and ends within a day: silence it if it would page someone.
