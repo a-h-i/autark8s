@@ -139,7 +139,7 @@ The platform adds nothing of its own to a project's clusters. It uses what autar
 - **A host flow with no provider.** autark8s installs from any Linux over SSH, by `kexec`; `host add --read-hardware` and `host pull` describe a host with no provider ([install-a-host.md](../docs/procedures/install-a-host.md)). `autark8s hetzner` is a convenience on top of it, and the dev platform never runs it.
 - **DNS through an ADI driver.** A cluster's names and API record are written by the `rfc2136` driver ([dns.md](dns.md)); the namespace's DNS service takes the signed updates.
 - **A project names its private root once,** in `trust.roots`: hosts, nodes, the API server's pod and every pod's bundle ([trusted-roots.md](trusted-roots.md)). The sign-in stand-in's certificate, the registry's and the S3 service's are trusted that way.
-- **Not built, and tracked:** a project's ACME server and CA bundle as settings, so an issuer can take certificates from the ACME service (#147); a Git host that is not GitHub for image automation's push (#429).
+- **Not built, and tracked:** a Git host that is not GitHub for image automation's push (#429).
 
 ## 8. Installing it
 
