@@ -382,14 +382,13 @@ func setIn(file *yaml.Node, path []string, value string) error {
 		at = next
 	}
 	last := path[len(path)-1]
-	for i := 0; i+1 < len(at.Content); i += 2 {
-		if at.Content[i].Value == last {
-			at.Content[i+1] = &yaml.Node{Kind: yaml.ScalarNode, Value: value}
-			return nil
-		}
+	node := yamledit.Get(at, last)
+	if node == nil {
+		node = &yaml.Node{}
+		at.Style = 0
+		at.Content = append(at.Content, &yaml.Node{Kind: yaml.ScalarNode, Value: last}, node)
 	}
-	at.Style = 0
-	at.Content = append(at.Content, &yaml.Node{Kind: yaml.ScalarNode, Value: last}, &yaml.Node{Kind: yaml.ScalarNode, Value: value})
+	node.SetString(value)
 	return nil
 }
 
