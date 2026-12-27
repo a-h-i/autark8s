@@ -46,10 +46,10 @@ talosctl -n <ip> logs etcd | grep 'slow fdatasync' | tail -n 5
 talosctl -n <ip> logs etcd | grep 'took too long' | tail -n 5
 ```
 
-- No line is healthy, once `talosctl` prints no error.
+- If `talosctl` prints no error and no `slow fdatasync` line shows, no recent log sync took over a second. `EtcdWalFsyncSlow` fires from half a second, so if it fired, the drives are still too slow.
 - Warnings during a control-plane join are expected; recent timestamps long after it are the bad sign.
 - Only `slow fdatasync` points to the drives: `took too long` alone can also be CPU, network, or a large request.
-- If `slow fdatasync` keeps appearing, first stop or throttle the VM that loads the drives ([ways out](#ways-out)). If the drives are still too slow for etcd without it, move the control plane to another host with [move-a-control-plane.md](../runbooks/move-a-control-plane.md).
+- If `EtcdWalFsyncSlow` fired or `slow fdatasync` keeps appearing, first stop or throttle the VM that loads the drives ([ways out](#ways-out)). If the drives are still too slow for etcd without it, move the control plane to another host with [move-a-control-plane.md](../runbooks/move-a-control-plane.md).
 
 ## Causes seen
 
