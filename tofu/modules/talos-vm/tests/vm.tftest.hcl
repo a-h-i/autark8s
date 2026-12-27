@@ -18,6 +18,7 @@ mock_provider "libvirt" {
 variables {
   talos_iso      = { pool = "p1", name = "talos-t.iso" }
   machine_config = "version: v1alpha1\n"
+  libvirt_uri    = "qemu:///system"
   build_dir      = "/nonexistent/build"
   bridge         = "br-t"
   network        = "t-out"

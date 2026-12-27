@@ -44,6 +44,7 @@ module "vm" {
     name = libvirt_volume.talos_iso.name
   }
   machine_config = var.machine_configs[each.key]
+  libvirt_uri    = var.host.libvirt_uri
   build_dir      = var.build_dir
   bridge         = var.cluster.network.bridge
   network        = libvirt_network.out.name

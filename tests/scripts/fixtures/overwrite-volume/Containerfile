@@ -1,0 +1,17 @@
+# The host of tests/scripts/overwrite-volume.bats: systemd as its first process, sshd, and libvirt for volumes.
+# It has no QEMU, so it defines no VM. ssh and xorriso let it act as the workstation too.
+FROM quay.io/almalinuxorg/almalinux:10.3@sha256:498b0b31dab82c3be22ac50efb8bf865adce85576495da20de8cedc48b29eec6
+RUN dnf -y install --setopt=install_weak_deps=False \
+    libvirt-client \
+    libvirt-daemon-driver-qemu \
+    libvirt-daemon-driver-storage-core \
+    openssh-clients \
+    openssh-server \
+    systemd \
+    xorriso \
+  && dnf clean all \
+  && systemctl enable sshd virtqemud.socket virtstoraged.socket \
+  && systemctl set-default multi-user.target \
+  && ssh-keygen -A
+STOPSIGNAL SIGRTMIN+3
+CMD ["/sbin/init"]

@@ -49,11 +49,18 @@ The plan refuses before any change, and names the command and the device:
   ssh root@<ip> "sed -i '/^<name>[[:space:]]/d' /etc/crypttab"
   ```
 
-- **A logical volume it would remove, re-create or shrink is open.** It names the VMs that use it. Remove the VMs with OpenTofu first.
+- **A logical volume it would remove, re-create or shrink is open.** It names the VMs that use it. Remove a worker without data disks with OpenTofu first, which overwrites its disk. OpenTofu refuses to delete a data disk or a control plane's disk: shut that VM down.
+  - **The run deletes what is left in the volume group without overwriting it,** so in an unencrypted one a later VM could read it. Before the run, with the VMs shut off, overwrite each volume left there, as root on the host. Each takes as long as writing the whole volume:
+
+    ```sh
+    virsh vol-list <group>
+    virsh vol-wipe --pool <group> <volume>
+    ```
+
 - **The system drive isn't the install's GPT layout, or isn't the drive under `/`.** Changing it is a reinstall.
 - **A root on md, and `storage.system.on` names a drive:** the host file must name the array. Or the reverse: `system.on` names an array, and the root isn't on one.
 - **A mirrored root that isn't the install's:** the root's array isn't RAID1, has a member on a drive the array doesn't list, has no member on a listed drive and isn't degraded, or has no member on any listed drive (the running root isn't the system the host file describes). Or `/boot` isn't an array on the same drives, a drive's table isn't GPT, or `root_gib` or `boot_gib` isn't the partitions' size. Changing it is a reinstall.
-- **A volume group on the system array would change size.** A mirror isn't resized in place: take the volume group out of the host file and run, then put it back with the new size and run again. Its volumes are lost, and the run refuses while a VM uses one.
+- **A volume group on the system array would change size.** A mirror isn't resized in place: take the volume group out of the host file and run, then put it back with the new size and run again. Its volumes are lost, and the run refuses while a VM uses one. In an unencrypted volume group, first overwrite each volume left in it, with the VMs shut off and as root on the host: `virsh vol-wipe --pool <group> <volume>`.
 - **A change on the system drives while the system array isn't whole:** a volume group added, removed, resized or encrypted differently, or a stray partition to delete. Make it whole first with [replace-a-mirrored-drive.md](../procedures/replace-a-mirrored-drive.md), then run again.
 - **A volume group on a drive of the system array, rather than `on` the array.** Put it on the array.
 - **Partitions named after a volume group of the system array that aren't one mirror, and hold something:** an md superblock, a LUKS header or a signature, on one drive only, for example, or an array of them that isn't running. It may be the only copy of that volume group's data, so it isn't deleted. The refusal names what each drive holds. Check them by hand (`mdadm --examine`, `cryptsetup luksDump`); to remove them, take the volume group out of the host file and run.
