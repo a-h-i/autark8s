@@ -205,3 +205,21 @@ func TestASignalChangeReplacesTheTopologyFileWhole(t *testing.T) {
 	}
 	p.lists(t, "ci", "metrics", "logs")
 }
+
+// Scenario 8: a topology file that is a link stays one, and the file it points to gets the change.
+func TestASignalChangeGoesToTheFileALinkedTopologyFilePointsTo(t *testing.T) {
+	p := newIngestProject(t, []string{"ci"})
+	link := filepath.Join(p.root, "topology/clusters/ci.yaml")
+	target := filepath.Join(p.root, "ci-shared.yaml")
+	if err := os.Rename(link, target); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink("../../ci-shared.yaml", link); err != nil {
+		t.Fatal(err)
+	}
+	p.must(t, "cluster", "signal", "remove", "ci", "audit", "--apply")
+	if to, err := os.Readlink(link); err != nil || to != "../../ci-shared.yaml" {
+		t.Errorf("the topology file links to %q, %v", to, err)
+	}
+	p.lists(t, "ci", "metrics", "logs")
+}

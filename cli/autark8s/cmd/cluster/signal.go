@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 
@@ -174,7 +175,11 @@ func changeSignals(cmd *cobra.Command, cluster string, add, remove []string) err
 		return err
 	}
 	if listChanges {
-		if err := atomicfile.Write(file, edited, info.Mode().Perm()); err != nil {
+		target, err := filepath.EvalSymlinks(file)
+		if err != nil {
+			return err
+		}
+		if err := atomicfile.Write(target, edited, info.Mode().Perm()); err != nil {
 			return err
 		}
 		report.Changed(out, root, file)
