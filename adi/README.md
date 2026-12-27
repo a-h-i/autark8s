@@ -13,7 +13,7 @@ The interface between autark8s and a DNS provider. A driver is an executable, `a
 - **A small core is required:** `version`, `capabilities`, `records-list` and `records-apply`. A delegation needs nothing more: it is NS records in the parent zone, written through the parent's driver.
 - **The rest is optional capabilities,** as CSI has for snapshots and volume expansion. The CLI reads `capabilities` first and never calls an operation the driver did not declare.
 - **One schema, two transports:**
-  - **Exec** is required of every driver, so any language can write one. Its JSON is the schema's proto3 mapping.
+  - **Exec** is how the CLI runs a driver. It is required of every driver, so any language can write one. Its JSON is the schema's proto3 mapping.
   - **gRPC on a Unix socket** is what a driver in a cluster also serves. The bridge reaches it no other way.
 - **Each driver is released on its own tag,** as an image for the cluster and as an archive for each platform.
 
@@ -77,7 +77,8 @@ It writes and deletes records in the zone it is given: use a zone nothing else d
 - **It writes every record type of Cloud DNS** but DNSKEY, which is only for a zone that moves between providers, and SPF, which TXT replaces.
 - **It lists a value in one spelling,** whichever one Cloud DNS holds: host names and digests in lower case, and a service's parameters in the order of their keys.
 - **A set with a routing policy** is listed with no values, and no change touches it.
-- **Cloud DNS takes [1,200 requests a minute](https://cloud.google.com/dns/docs/error-messages) from one account in a project,** and refuses bursts. The driver tries again, with growing waits, when the operation's time limit allows it, and fails with unavailable otherwise. A batch takes a request for each of its sets and two more.
+- **Cloud DNS takes [1,200 requests a minute](https://cloud.google.com/dns/docs/error-messages) from one account in a project,** and refuses bursts. The driver tries again, with growing waits, when the operation's time limit allows it, and fails with unavailable otherwise.
+- **A batch takes a request for each of its sets** and two more.
 
 ### RFC 2136
 
@@ -163,7 +164,7 @@ initContainers:
       requests: { cpu: 5m, memory: 64Mi }
     volumeMounts:
       - { name: adi-socket-main, mountPath: /run/adi/main } # a volume of its own: no other driver mounts it
-      # beside external-dns only: an empty folder in place of the pod's token
+      # beside external-dns only: an emptyDir of the pod, in place of its token
       - { name: adi-no-token, mountPath: /var/run/secrets/kubernetes.io/serviceaccount, readOnly: true }
 ```
 
@@ -171,7 +172,7 @@ initContainers:
 
 - **They stay with the bridge,** which sends them with each call.
 - **A credential that names a file,** such as `federated_token_file`, is read by the driver, so mount that file in the driver's container.
-- **Never keep that file under `/var/run/secrets/kubernetes.io/serviceaccount`.** Beside external-dns the driver mounts an empty, read-only folder there, and does not find the file.
+- **Never keep that file under `/var/run/secrets/kubernetes.io/serviceaccount`.** Beside external-dns the driver mounts an empty, read-only folder there, so the file is not found. Mount it at another path.
 - **The empty folder keeps external-dns's ServiceAccount token from the driver,** which needs none: Kubernetes mounts the token in every container that mounts nothing there. The bridge's own Deployment has no token.
 
 **Sockets:**
@@ -187,6 +188,8 @@ initContainers:
 - **It doesn't start with a wrong driver:** another one than `bridge.yaml` names, or one that speaks another protocol. A provider's first call makes the same check, so a wrong driver that comes up later is refused too.
 - **A driver that doesn't answer is logged,** and only its provider's calls fail until it does.
 - **When a driver restarts,** a call started after the bridge has seen it go waits for it, within the call's time limit. A call already sent fails with unavailable, and external-dns and cert-manager try it again as they do any failure.
+
+**Probe:** `autark8s-dns-<driver> probe --socket <path>` exits 0 when the driver serving the socket answers, and 1 otherwise, within 3 seconds.
 
 ### Its files
 
@@ -208,7 +211,8 @@ providers:
 
 A change of them takes effect with no restart by hand:
 
-- **`bridge.yaml` is read when the bridge starts,** so a change has to roll the pods. The cluster makes the ConfigMap `adi-bridge` with a `configMapGenerator`, whose hash in the name does it: a change rolls the RFC 2136 server's Deployment and upgrades external-dns's release. Kustomize writes the new name into the release through `kustomizeconfig.yaml` in `provider/adi`.
+- **`bridge.yaml` is read when the bridge starts,** so a change has to roll the pods.
+- **The hash in the ConfigMap's name rolls them:** the cluster makes `adi-bridge` with a `configMapGenerator`, so a change rolls the RFC 2136 server's Deployment and upgrades external-dns's release. Kustomize writes the new name into the release through `kustomizeconfig.yaml` in `provider/adi`.
 - **`bridge.yaml` holds no `${…}`.** Kustomize takes the hash before Flux substitutes, so a changed cluster setting would not roll the pods.
 - **The bridge doesn't start with a `bridge.yaml` it refuses,** and the old pods are gone by then. No record is written until it is right; those that exist stay.
 - **The writer Secrets and the TSIG Secret are mounted as folders,** so a new value needs no restart. Kubernetes takes a minute or two to bring it to the pods.
@@ -222,21 +226,22 @@ Both commands answer on port 8080:
 - `/drivers` has a line per provider: `ok`, or why its driver doesn't answer.
 - `/drivers/<provider>` fails with 503 while that provider's driver doesn't answer.
 
-A driver sidecar has a probe of its own: `autark8s-dns-<driver> probe --socket <path>` exits 0 when the driver serving the socket answers, and 1 otherwise, within 3 seconds.
-
 - **The bridge logs every record it writes and every failure with its reason.** Neither external-dns nor cert-manager shows the reason. With `--debug` it also logs what each driver call took.
 - **The bridge's Service publishes not-ready addresses,** because a driver sidecar that restarts makes the pod not ready, and cert-manager must still reach the other providers. So a new pod's address is published before the bridge listens, and cert-manager retries until it does.
 
 ### With external-dns
 
-- **A record and its ownership record go together.** A batch that fails for what may be one record's fault is sent again in halves, so a record the provider refuses stops no other. A provider that can't be reached is not asked again until the next sync.
-- **Every failure is a 500,** which external-dns tries again at its next sync. It exits on any other failure, a late answer included: its webhook timeout is 90 seconds, and the bridge answers within 75.
+- **A record and its ownership record go together.**
+- **A record the provider refuses stops no other:** a batch that fails for what may be one record's fault is sent again in halves.
+- **The rest of a zone's changes wait for the next sync** when the provider can't be reached, refuses the login or lacks the zone.
+- **Every failure is a 500,** which external-dns tries again at its next sync. It exits on any other failure.
+- **A late answer makes external-dns exit too:** its webhook timeout is 90 seconds, and the bridge answers within 75.
 - **A record with a set identifier is left out,** since ADI has no routing policies, with one error in the log for as long as it stays.
 - **Provider-specific properties are ignored.**
 
 ### With cert-manager
 
-- **It takes only single TXT records at an `_acme-challenge` name,** added or removed. Any other name gets REFUSED, such as an SPF record's or one of `cluster sync`'s ownership markers.
+- **It takes only single TXT records at an `_acme-challenge` name,** added or removed. In the provider's zones any other name gets REFUSED, a removal included, such as an SPF record's or one of `cluster sync`'s ownership markers.
 - **An update is signed** with HMAC-SHA-256, 384 or 512, by the key named after the provider.
 - **An addition in a zone that isn't that provider's gets REFUSED.** A removal there succeeds and does nothing, with a warning in the log, since a refusal would keep the challenge, and its namespace, from being deleted.
 - **It answers within 1.5 seconds,** as cert-manager waits 2. A driver that takes longer goes on, the answer is SERVFAIL, and cert-manager's next try gets the result.
@@ -257,7 +262,7 @@ A driver sidecar has a probe of its own: `autark8s-dns-<driver> probe --socket <
 
 ### Live tests
 
-Only the live tests reach a provider, or BIND. Each runs in a workflow when the schema, the SDK or what it tests changes:
+Only the live tests reach a provider, or BIND. Each runs in a workflow when the schema, the SDK or its driver changes. The bridge's also runs when a manifest it uses changes, and Route 53's when the CLI's DNS code does, since it runs the CLI's live test too. The workflow's `paths` has the full list.
 
 | Test     | Workflow                                                       | On                                                           |
 | -------- | -------------------------------------------------------------- | ------------------------------------------------------------ |
@@ -273,6 +278,8 @@ Only the live tests reach a provider, or BIND. Each runs in a workflow when the 
 cd adi/drivers/azure
 ADI_AZURE_LIVE=1 go test -count=1 -timeout 40m -run '^TestLive$' -v .
 ```
+
+For the others, run the same command in `adi/drivers/google` with `ADI_GOOGLE_LIVE=1`, or in `adi/drivers/route53` with `ADI_ROUTE53_LIVE=1`.
 
 - **What it makes** is named `adi-live-<time>-<random>` (a zone ends in `.invalid`), and it deletes it. It first deletes any older than an hour that a killed run left.
 - **It runs the conformance test,** logs what each operation takes, and fails where the provider answers an error other than its fake does.
