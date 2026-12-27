@@ -193,6 +193,10 @@ func TestAConfigThatWouldWinOverThePlatformsKeepsTheClusterAsItIs(t *testing.T) 
 		"a patch of another release":              {"  - ours\n" + threeSignals + remoteWriter, component("patches:\n  - target: { kind: HelmRelease, name: cilium }" + env), ""},
 		"a patch after the platform's":            {threeSignals + remoteWriter + "  - ours\n", component("patches:\n  - path: release.yaml\n"), ""},
 		"a patch of the cluster's own":            {threeSignals + remoteWriter + "patches:\n  - target: { kind: HelmRelease, name: alloy }" + env, "", ""},
+		"a component after one that leaves it":    {"  - plain\n  - ours\n" + threeSignals + remoteWriter, component(ownConfig("alloy-node", "replace", "node.alloy")), node},
+		"a patch of its name somewhere else":      {"  - ours\n" + threeSignals + remoteWriter, component("patches:\n  - target: { kind: HelmRelease, name: alloy, namespace: ours }" + env), ""},
+		"a patch aimed at every Deployment":       {"  - ours\n" + threeSignals + remoteWriter, component("patches:\n  - target: { kind: Deployment }" + env), ""},
+		"a ConfigMap of another name":             {threeSignals + remoteWriter + ownConfig("ours", "merge", "write.alloy"), "", ""},
 		"drop rules":                              {threeSignals + remoteWriter + ownConfig("alloy-node", "merge", "metrics-drop.alloy"), "", ""},
 		"a file the platform does not have":       {threeSignals + remoteWriter + ownConfig("alloy-node", "merge", "ours.alloy"), "", ""},
 		"a signal the cluster does not send":      {threeSignals + remoteWriter + ownConfig("alloy-node", "merge", "traces.alloy"), "", ""},
@@ -200,7 +204,7 @@ func TestAConfigThatWouldWinOverThePlatformsKeepsTheClusterAsItIs(t *testing.T) 
 	} {
 		t.Run(name, func(t *testing.T) {
 			root := v023Project(t, v023Settings, map[string]alloyCluster{"observability": local, "ci": {remote.resources, c.components, true}})
-			for _, folder := range []string{"ours", "ours/more"} {
+			for _, folder := range []string{"ours", "ours/more", "plain"} {
 				if err := os.MkdirAll(filepath.Join(root, "kubernetes/ci/controllers", folder), 0o755); err != nil {
 					t.Fatal(err)
 				}
@@ -209,6 +213,7 @@ func TestAConfigThatWouldWinOverThePlatformsKeepsTheClusterAsItIs(t *testing.T) 
 				c.ours = "kind: Kustomization\nresources: [release.yaml]\n"
 			}
 			write(t, root, "kubernetes/ci/controllers/ours/kustomization.yaml", c.ours)
+			write(t, root, "kubernetes/ci/controllers/plain/kustomization.yaml", component("components: []\n"))
 			write(t, root, "kubernetes/ci/controllers/ours/release.yaml", "kind: HelmRelease\nmetadata: { name: alloy, namespace: alloy }\nspec: { values: { alloy: { extraEnv: [] } } }\n")
 			write(t, root, "kubernetes/ci/controllers/ours/more/kustomization.yaml", component(ownConfig("alloy-node", "replace", "node.alloy")))
 			before := read(t, root, ownFile("ci"))

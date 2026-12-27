@@ -39,14 +39,20 @@ A project's cluster has a folder of its own, so two projects with a cluster of t
 - **Why a command:** it needs no age key, and it doesn't depend on what `TALOSCONFIG` is in that shell. A path taken from `TALOSCONFIG` puts a snapshot on disk when that is a person's own `~/.talos/config`.
 - **It has no `--oidc`:** that folder is on disk, and must not be offered for a snapshot.
 
-**A failed `cluster kubeconfig` or `cluster talosconfig` prints its usual line with `/dev/null` as the path,** a mistyped flag included. `eval` or `export` then leaves `kubectl` or `talosctl` on no cluster, not on the one the shell had.
+**A failed `cluster kubeconfig` or `cluster talosconfig` prints its usual line with `/dev/null` as the path,** a mistyped flag included. Outside a pod, `eval` or `export` then leaves `kubectl` or `talosctl` on no cluster, not on the one the shell had.
 
-- **What this accepts:** a script that checks only for empty output takes `/dev/null` for a path. On Ctrl-C an interactive bash drops the whole line it ran, so the shell keeps the config it had. An `autark8s` that is not on `PATH` prints nothing.
+- **What this accepts:**
+  - A script that checks only for empty output takes `/dev/null` for a path.
+  - `export TALOSCONFIG="$(autark8s cluster talosconfig <cluster>)"` and `eval "$(autark8s cluster kubeconfig <cluster>)"` return exit status 0 on failure even under `set -e`, so a script that needs the exit code must capture the output before `export` or `eval` (or check that the file is non-empty).
+  - Outside a pod, `kubectl` with `KUBECONFIG=/dev/null` falls back to `http://localhost:8080`; in a pod it uses the pod's service account, so it reaches that cluster.
+  - `talosctl` with `TALOSCONFIG=/dev/null` fails immediately with EOF.
+  - On Ctrl-C an interactive bash drops the whole line it ran, so the shell keeps the config it had.
+  - An `autark8s` that is not on `PATH` prints nothing.
 - **Rejected:** the path in the cluster's own folder (`talosctl` skips a `TALOSCONFIG` that does not exist and uses `~/.talos/config`); `export KUBECONFIG=/dev/null` on every page (it protects only who copies the whole block).
 
 ## 2. Who can decrypt what
 
-- **Admin keys:** one per person, at `~/.config/sops/age/keys.txt`. An admin can decrypt every file.
+- **Admin keys:** one per person, at `~/.config/sops/age/keys.txt` (`~/Library/Application Support/sops/age/keys.txt` on macOS). `XDG_CONFIG_HOME` replaces the folder before `sops/`. `sops` also reads the file `SOPS_AGE_KEY_FILE` names, beside that one. An admin can decrypt every file.
 - **Cluster keys:** one per cluster. A cluster's key decrypts that cluster's Kubernetes secrets and nothing else: not another cluster's, and not an admins-only file.
   - Its private half is in the repo, in `talos/<cluster>/bootstrap.sops.yaml`, encrypted to the admins, so the cluster can be rebuilt.
 - **Kind of key:** `age-keygen` (in the pinned `age`) and `autark8s cluster add` generate post-quantum hybrid keys (ML-KEM-768 + X25519, `age1pq1...`). A classic X25519 recipient is accepted for either.

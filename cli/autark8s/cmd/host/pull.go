@@ -10,6 +10,7 @@ import (
 
 	"github.com/spf13/cobra"
 
+	"github.com/a-h-i/autark8s/cli/autark8s/cmd/completion"
 	"github.com/a-h-i/autark8s/cli/autark8s/cmd/flags"
 	"github.com/a-h-i/autark8s/cli/autark8s/cmd/report"
 	"github.com/a-h-i/autark8s/cli/internal/project"
@@ -24,8 +25,9 @@ func pullCommand() *cobra.Command {
 			"It writes nothing when the block already matches.\n\n" +
 			"It never edits the `storage` block: when a drive it names has gone or changed, edit it yourself. " +
 			"Nor does it edit `cpus`: it compares the server's CPUs with `cpus.exclusive` and `cpus.shared`, names the CPUs a pool holds that the server lacks and the server's CPUs that no pool holds, and then exits non-zero.",
-		Example: "  autark8s host pull epyc-7502",
-		Args:    cobra.ExactArgs(1),
+		Example:           "  autark8s host pull epyc-7502",
+		Args:              cobra.ExactArgs(1),
+		ValidArgsFunction: completion.Names(completion.Host),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			root, err := flags.ProjectRoot(cmd)
 			if err != nil {

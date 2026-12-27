@@ -80,6 +80,7 @@ For what the commands do, and for a cluster with several control planes, see [Ta
 
    - Expected: the rollout finishes within a few minutes: a new Cilium pod starts on each node.
    - The pods that crashed come back by themselves, after a restart delay of up to five minutes.
+   - A node can turn `NotReady` for a minute meanwhile. Go on once `kubectl get nodes` shows every node `Ready` again.
 
 6. **Check that a new pod starts on each worker.** Nodes `Ready` and old pods running prove nothing here. Run it for one worker at a time, with `<worker>` its node name and any image your cluster can pull:
 
@@ -115,6 +116,7 @@ For what the commands do, and for a cluster with several control planes, see [Ta
    kubectl -n flux-system get kustomizations
    ```
 
-   - What you find is yours to judge.
+   - A Kustomization that says `dependency … is not ready` becomes `True` by itself within a few minutes.
+   - What else you find is yours to judge.
 
 If a runbook sent you here, go back to it for its next step.

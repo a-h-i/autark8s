@@ -44,7 +44,7 @@ func scalarSpan(doc []byte, n *yaml.Node) (int, int, error) {
 	}
 	end := offset + len(n.Value)
 	if end > len(doc) || string(doc[offset:end]) != n.Value {
-		return 0, 0, fmt.Errorf("line %d: %q is not written as it is read", n.Line, n.Value)
+		return 0, 0, fmt.Errorf("line %d: the value is not written as it is read", n.Line)
 	}
 	return offset, end, nil
 }
@@ -86,7 +86,11 @@ func (s *pinSet) scanAnsible() error {
 			}
 			tag, ok := release.CollectionTag(name.Value)
 			if !ok {
-				s.add(pin{file: ansibleFile, name: "the platform's collection " + name.Value, folder: true})
+				where := name.Value
+				if strings.Contains(where, "://") { // a URL can hold credentials
+					where = fmt.Sprintf("on line %d", name.Line)
+				}
+				s.add(pin{file: ansibleFile, name: "the platform's collection " + where, folder: true})
 				return nil
 			}
 			start, end, err := scalarSpan(doc, name)

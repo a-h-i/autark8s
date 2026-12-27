@@ -76,7 +76,7 @@ mise install --locked
 
 `--locked` installs only what `mise.lock` records, and checks each download against its checksum.
 
-**Tab completion:** with [mise activated](https://mise.jdx.dev/getting-started.html#activate-mise) in your shell, Tab completes `autark8s` commands and your clusters' names inside the project.
+**Tab completion:** with [mise activated](https://mise.jdx.dev/getting-started.html#activate-mise) in your shell, Tab completes `autark8s` commands and your clusters' and hosts' names inside the project.
 
 - **bash** needs [bash-completion](https://github.com/scop/bash-completion), loaded by your shell. Without it, Tab after `autark8s` prints an error.
 - **zsh and fish** need nothing more.
@@ -96,6 +96,8 @@ An admin who runs the host playbooks also installs the Ansible collections they 
 ```sh
 mise run ansible-deps
 ```
+
+It needs `git` and GitHub, not Ansible Galaxy. It installs the list and nothing else: a collection you add there needs its dependencies in the list too.
 
 ## 4. Your age key (admin)
 

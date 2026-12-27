@@ -13,6 +13,7 @@ import (
 
 	"github.com/spf13/cobra"
 
+	"github.com/a-h-i/autark8s/cli/autark8s/cmd/completion"
 	"github.com/a-h-i/autark8s/cli/autark8s/cmd/flags"
 	"github.com/a-h-i/autark8s/cli/autark8s/cmd/interact"
 	"github.com/a-h-i/autark8s/cli/internal/project"
@@ -32,7 +33,8 @@ func unlockCommand() *cobra.Command {
 			"The passphrase is held in memory only, and is typed after the prompt appears: an initramfs that answers before it asks is waited for, up to a minute. " +
 			"It fails when the initramfs still asks for a passphrase afterwards.\n\n" +
 			"The host must answer with a key in `known_hosts`: a host with an unknown key gets no passphrase. Options after `--` go to `ssh` as they are.",
-		Example: "  autark8s host unlock host-1\n  autark8s host unlock host-1 host-2",
+		Example:           "  autark8s host unlock host-1\n  autark8s host unlock host-1 host-2",
+		ValidArgsFunction: completion.Repeated(completion.Host),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			root, err := flags.ProjectRoot(cmd)
 			if err != nil {

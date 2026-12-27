@@ -1,6 +1,6 @@
 ---
 name: docs-board
-description: Use when asked to run the docs board on a scope (merged, rotate or open), to review autark8s's documentation as an editorial board, or to check which pages in docs/, design/ or web-docs/ a merge made wrong, missing or unclear. Reads what its scope gives it through named experts, fixes what the code backs, cuts bloat from the pages no merge touches, runs the steps a runbook gives, works its own open pull requests and the open docs issues the code settles, and files what needs a decision.
+description: Use when asked to run the docs board on a scope (merged, rotate or open), to review autark8s's documentation as an editorial board, or to check which pages in docs/, design/ or web-docs/, or which README.md beside the code, a merge made wrong, missing or unclear. Reads what its scope gives it through named experts, fixes what the code backs, cuts bloat from the pages no merge touches, runs the steps a runbook gives, works its own open pull requests and the open docs issues the code settles, and files what needs a decision.
 ---
 
 # The docs board
@@ -39,7 +39,7 @@ Seat the board from the files the run reads, as the roster ("Seating a run") say
 
 ## What it may change
 
-Only documents: `docs/`, `design/`, `web-docs/`, `README.md`, `CONTRIBUTING.md`, `AGENTS.md`. Never code, never `docs/releases/`.
+Only documents: `docs/`, `design/`, `web-docs/`, `CONTRIBUTING.md`, `AGENTS.md`, and every `README.md`, the ones beside the code included, such as `adi/README.md`. Never code, never `docs/releases/`.
 
 - **A fix to a technical claim cites the code that backs it,** `file:line` at `main`, in its commit message. No citation, no edit: file an issue. A page is trusted because someone checked it against the code.
 - **A design decision is not a docs fix.** When a page and the code disagree and either could be the intent, file an issue.
@@ -47,7 +47,7 @@ Only documents: `docs/`, `design/`, `web-docs/`, `README.md`, `CONTRIBUTING.md`,
 
 ## What it may merge
 
-Its own pull request whose pages are all internal: `docs/contributing/` and `design/`, read by maintainers and agents. Every other page is an adopter's, `AGENTS.md` and `CONTRIBUTING.md` included, since they bind every agent and contributor: those wait for the maintainer.
+Its own pull request whose pages are all internal: `docs/contributing/` and `design/`, read by maintainers and agents. Every other page waits for the maintainer: an adopter reads it, as with a `README.md` beside the code, or it binds every agent and contributor, as `AGENTS.md` and `CONTRIBUTING.md` do.
 
 ## A pull request of the board
 

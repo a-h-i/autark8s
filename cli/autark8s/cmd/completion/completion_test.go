@@ -5,6 +5,7 @@
 package completion
 
 import (
+	"context"
 	"errors"
 	"os"
 	"path/filepath"
@@ -35,6 +36,7 @@ func TestNames(t *testing.T) {
 		{"names that can't be listed", unlisted, nil, nil, cobra.ShellCompDirectiveNoFileComp},
 	} {
 		cmd := &cobra.Command{}
+		cmd.SetContext(context.Background())
 		flags.AddProject(cmd)
 		if err := cmd.ParseFlags([]string{"--project", root}); err != nil {
 			t.Fatal(err)
@@ -43,5 +45,23 @@ func TestNames(t *testing.T) {
 		if !slices.Equal(offers, c.offers) || directive != c.directive {
 			t.Errorf("%s: %q, %d", c.name, offers, directive)
 		}
+	}
+}
+
+func TestRepeatedOffersNoNameTwice(t *testing.T) {
+	root := t.TempDir()
+	if err := os.WriteFile(filepath.Join(root, "autark8s.yaml"), nil, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	cmd := &cobra.Command{}
+	cmd.SetContext(context.Background())
+	flags.AddProject(cmd)
+	if err := cmd.ParseFlags([]string{"--project", root}); err != nil {
+		t.Fatal(err)
+	}
+	listed := func(string) ([]string, error) { return []string{"atlas", "borealis"}, nil }
+	offers, directive := Repeated(listed)(cmd, []string{"atlas"}, "")
+	if !slices.Equal(offers, []string{"borealis"}) || directive != cobra.ShellCompDirectiveNoFileComp {
+		t.Errorf("%q, %d", offers, directive)
 	}
 }

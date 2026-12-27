@@ -15,6 +15,7 @@ import (
 
 	"github.com/spf13/cobra"
 
+	"github.com/a-h-i/autark8s/cli/autark8s/cmd/completion"
 	"github.com/a-h-i/autark8s/cli/autark8s/cmd/flags"
 	"github.com/a-h-i/autark8s/cli/autark8s/cmd/interact"
 	"github.com/a-h-i/autark8s/cli/autark8s/cmd/report"
@@ -78,10 +79,11 @@ var playVerbs = []playVerb{
 
 func playCommand(v playVerb) *cobra.Command {
 	cmd := &cobra.Command{
-		Use:     v.name + " <host>... [-- <ansible-playbook args>]",
-		Short:   v.short,
-		Long:    v.long + "\n\nEach host is named by its file in `topology/hosts/`. Arguments after `--` go to `ansible-playbook` as they are.",
-		Example: v.example,
+		Use:               v.name + " <host>... [-- <ansible-playbook args>]",
+		Short:             v.short,
+		Long:              v.long + "\n\nEach host is named by its file in `topology/hosts/`. Arguments after `--` go to `ansible-playbook` as they are.",
+		Example:           v.example,
+		ValidArgsFunction: completion.Repeated(completion.Host),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			defer interact.Interruptible(cmd)()
 			root, err := flags.ProjectRoot(cmd)

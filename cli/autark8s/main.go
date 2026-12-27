@@ -14,6 +14,7 @@ import (
 
 	"github.com/a-h-i/autark8s/cli/autark8s/cmd"
 	"github.com/a-h-i/autark8s/cli/autark8s/cmd/cluster"
+	"github.com/a-h-i/autark8s/cli/autark8s/cmd/completion"
 	"github.com/a-h-i/autark8s/cli/internal/buildinfo"
 )
 
@@ -21,7 +22,8 @@ import (
 var version = buildinfo.Dev
 
 func main() {
-	if ran, err := cmd.New(version).ExecuteC(); err != nil {
+	ctx := completion.WithLine(context.Background(), os.Args[1:])
+	if ran, err := cmd.New(version).ExecuteContextC(ctx); err != nil {
 		// A shell that evaluates or captures the output must not stay on an earlier config.
 		if line, ok := ran.Annotations[cluster.OnFailure]; ok {
 			fmt.Println(line)
