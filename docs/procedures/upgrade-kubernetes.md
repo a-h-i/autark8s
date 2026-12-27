@@ -2,7 +2,7 @@
 
 Brings a running cluster to a newer Kubernetes version. No node reboots and none is drained.
 
-- **Needs:** the cluster running, every node `Ready`. Your age key.
+- **Needs:** the cluster running, every node `Ready` and etcd healthy on every control plane ([how to look](#what-the-dry-run-does-not-see)). Your age key.
 - **Leaves:** every node on the new version, and each VM's config ISO holding it.
 - **Tested with:** patch upgrades within 1.37. An upgrade to another minor was not run, and several components the platform ships don't list 1.38 yet. The version is your choice.
 - **With one control plane,** the API doesn't answer while its API server restarts.
@@ -59,4 +59,21 @@ talosctl -n <ip> service kubelet
 talosctl -n <ip> logs kubelet
 ```
 
-That message comes from Talos source and was not seen in a run. Then ask for help in [the repository's discussions](https://github.com/a-h-i/autark8s/discussions), and attach no secret there.
+Then ask for help in [the repository's discussions](https://github.com/a-h-i/autark8s/discussions), and attach no secret there.
+
+### What the dry run does not see
+
+The dry run refuses a node that doesn't answer, and one whose kubelet is not healthy. It passes with an etcd member that is not healthy, and with a node that is not `Ready` while its kubelet is healthy. The upgrade then stops at that node after some minutes, with part of the cluster on the new version. Nothing else is harmed: once the fault is gone, the next run carries on and finishes.
+
+To look, before an upgrade or after one stopped, `<ip>` being a control plane's address:
+
+```sh
+eval "$(autark8s cluster kubeconfig <cluster>)"
+kubectl get nodes
+export TALOSCONFIG="$(autark8s cluster talosconfig <cluster>)"
+talosctl -n <ip> service etcd
+```
+
+- Expected: every node `Ready`, and for each control plane `STATE Running` and `HEALTH OK`.
+
+Seen on Talos nodes in containers, with a frozen etcd process and a worker without its CNI config. Not seen on VMs.

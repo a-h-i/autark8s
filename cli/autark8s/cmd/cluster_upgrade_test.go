@@ -412,6 +412,19 @@ func TestAFailedUpgradeListsWhatIsDone(t *testing.T) {
 		"it carries on from there once small-cp-2 (10.32.1.12) is healthy")
 }
 
+func TestAFailedUpgradeSaysEveryReasonTalosctlGave(t *testing.T) {
+	p := newUpgradeProject(t)
+	reasons := "failed upgrading kubelet: error updating node \"10.32.1.11\": 3 error(s) occurred:\n" +
+		"\tnode version mismatch: got \"v1.37.3\", expected \"v1.37.4\"\n\tnode is not ready\n\ttimeout\n"
+	p.script(t, "upgrade", p.output(t, "upgrade.err", reasons, 2)+"exit 1\n")
+	_, err := p.upgrade(t, noTerminal(), "--apply")
+	want := "talosctl upgrade-k8s failed: failed upgrading kubelet: error updating node \"10.32.1.11\": 3 error(s) occurred: " +
+		"node version mismatch: got \"v1.37.3\", expected \"v1.37.4\"; node is not ready; timeout"
+	if err == nil || err.Error() != want {
+		t.Errorf("got %v", err)
+	}
+}
+
 // A run that carries on and stops before any step has finished nothing itself, whatever an earlier run did.
 func TestAStoppedUpgradeListsOnlyWhatThisRunFinished(t *testing.T) {
 	p := newUpgradeProject(t)

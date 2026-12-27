@@ -91,7 +91,7 @@ type lines struct {
 	to   io.Writer
 	read func(string)
 	rest []byte
-	last string
+	last string // the last message, with the lines indented under it
 }
 
 // Write never fails: a reader that is gone must not stop the reading of talosctl's steps.
@@ -111,10 +111,22 @@ func (l *lines) Write(p []byte) (int, error) {
 }
 
 func (l *lines) line(line string) {
-	if strings.TrimSpace(line) != "" {
-		l.last = strings.TrimSpace(line)
+	switch text := strings.TrimSpace(line); {
+	case text == "":
+	case strings.HasPrefix(line, "\t") && l.last != "":
+		l.last = strings.TrimSuffix(l.last, ":") + sep(l.last) + text
+	default:
+		l.last = text
 	}
 	l.read(line)
+}
+
+// sep joins a message to a line that talosctl indented under it.
+func sep(message string) string {
+	if strings.HasSuffix(message, ":") {
+		return ": "
+	}
+	return "; "
 }
 
 // end reads the line a stream ended in without a newline.
