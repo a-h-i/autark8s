@@ -110,7 +110,7 @@ e2e_judge_restore_nodes() {
 
 e2e_judge_restore_pods() {
   e2e_list_failed_pods
-  e2e_judge_pods_stay 600 e2e_workloads_not_ready
+  e2e_judge_pods_stay 600 e2e_workloads_not_ready gone
   e2e_runbook "kubectl get pods -A"
 }
 

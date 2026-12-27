@@ -168,7 +168,7 @@ e2e_judge_rebuild_pods() {
   if e2e_broken rebuild:pods; then
     kubectl --request-timeout=30s -n default run e2e-never-ready --image=registry.invalid/never:0 --restart=Never
   fi
-  e2e_judge_pods_stay 600 e2e_pods_not_ready
+  e2e_judge_pods_stay 600 e2e_pods_not_ready gone
   e2e_runbook "kubectl get pods -A"
 }
 

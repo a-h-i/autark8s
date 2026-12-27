@@ -181,12 +181,14 @@ at() { printf '%s\n' "${@:2}" | jq -s . >"at.$1"; }
   done
 }
 
-@test "after a recovery a pod that came or went with restarts of its own fails the pods and is named" {
+@test "after a recovery a pod that comes or goes with restarts of its own fails the pods and is named" {
+  local a b
+  a=$(pod a uid-a Running True 0) b=$(pod b uid-b Running True 2)
   for stage in restore lost rebuild; do
-    for change in "$(pod b uid-new Running True 1)" ""; do
+    for change in comes goes; do
       pods_cluster
-      at 0 "$(pod a uid-a Running True 0)" "$(pod b uid-b Running True 2)" "$(deployment 1 1)"
-      at 4 "$(pod a uid-a Running True 0)" "$change" "$(deployment 1 1)"
+      at 0 "$a" "$([[ $change == comes ]] || echo "$b")" "$(deployment 1 1)"
+      at 4 "$a" "$([[ $change == goes ]] || echo "$b")" "$(deployment 1 1)"
       run "e2e_judge_${stage}_pods"
       [ "$status" -eq 1 ]
       [[ "$output" == *"FAIL pods: "*"ns/b/main"* ]]
@@ -194,7 +196,21 @@ at() { printf '%s\n' "${@:2}" | jq -s . >"at.$1"; }
   done
 }
 
-@test "after a recovery one look that the API does not answer fails the pods" {
+@test "after a move the pods pass when a finished Job's pod that once restarted is cleaned up, and fail on a restart" {
+  pods_cluster
+  source "$repo/tests/e2e/move3.sh"
+  E2E_STAGE=move3
+  at 0 "$(pod a uid-a Running True 0)" "$(pod job uid-j Succeeded False 1)"
+  at 4 "$(pod a uid-a Running True 0)"
+  e2e_judge_move3_pods
+  look=0
+  at 4 "$(pod a uid-a Running True 1)"
+  run e2e_judge_move3_pods
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"FAIL pods: "*"ns/a/main"* ]]
+}
+
+@test "after a recovery one look that the API does not answer, or answers with nothing, fails the pods" {
   for stage in restore lost rebuild; do
     pods_cluster
     at 0 "$(pod a uid-a Running True 0)" "$(deployment 1 1)"
@@ -203,6 +219,13 @@ at() { printf '%s\n' "${@:2}" | jq -s . >"at.$1"; }
     run "e2e_judge_${stage}_pods"
     [ "$status" -eq 1 ]
     [[ "$output" == *"FAIL pods: "*"kubectl-failed"* ]]
+    echo '""' >at.3
+    # shellcheck disable=SC2329 # an answer with nothing in it, at look 3 alone
+    jq() { if ((look == 3)) && [[ $* == *'--arg kinds'* ]]; then :; else command jq "$@"; fi; }
+    run "e2e_judge_${stage}_pods"
+    unset -f jq
+    [ "$status" -eq 1 ]
+    [[ "$output" == *"FAIL pods: "*"jq-failed"* ]]
   done
 }
 
