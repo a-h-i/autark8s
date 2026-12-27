@@ -17,7 +17,7 @@ setup() {
   command -v mise >/dev/null || skip "mise is not installed"
   command -v strace >/dev/null || skip "strace is not installed"
   repo=$(cd "$BATS_TEST_DIRNAME/../../.." && pwd -P)
-  unset CI MISE_TASK_SKIP MISE_TASK_CACHE TRACED TRACED_WRITE GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_PREFIX MISE_RUN_AT_REV MISE_RUN_AT_SOURCE
+  unset CI GITHUB_STEP_SUMMARY MISE_TASK_SKIP MISE_TASK_CACHE TRACED TRACED_WRITE GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_PREFIX MISE_RUN_AT_REV MISE_RUN_AT_SOURCE
   export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1
   co=$(cd "$BATS_TEST_TMPDIR" && pwd -P)/checkout
   mkdir -p "$co/scripts/lib" "$co/mise-tasks/tests/a" "$co/data"
