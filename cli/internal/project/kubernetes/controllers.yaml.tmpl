@@ -8,7 +8,6 @@ resources:
   - ../../autark8s/controllers/kubelet-csr-approver
   - ../../autark8s/controllers/kube-state-metrics
   - ../../autark8s/controllers/metrics-server
-  - ../../autark8s/controllers/alloy
   - ../../autark8s/controllers/cilium
 # This cluster's Cilium values, applied after the platform's.
 configMapGenerator:
@@ -16,7 +15,3 @@ configMapGenerator:
     namespace: kube-system
     files:
       - values.yaml=cilium/values.yaml
-components:
-  - ../../autark8s/controllers/alloy/signals/metrics
-  - ../../autark8s/controllers/alloy/signals/logs
-  - ../../autark8s/controllers/alloy/signals/audit

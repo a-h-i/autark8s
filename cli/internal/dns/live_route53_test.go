@@ -76,7 +76,7 @@ resource "aws_route53_record" "cluster" {
 		t.Fatal(err)
 	}
 	p := newCommandProject(t,
-		fmt.Sprintf("observability: { base_remote_url: https://ingest.example.com/acme }\nrepo: { url: \"ssh://git@github.com/o/p\" }\n"+
+		fmt.Sprintf("observability: { ingest: { url: https://ingest.example.com/acme } }\nrepo: { url: \"ssh://git@github.com/o/p\" }\n"+
 			"dns: { infra: { zone: %[1]s, provider: route53 },\n"+
 			"providers: { route53: { driver: route53, credentials: dns/route53.sops.yaml, settings: { region: %[2]q } } },\n"+
 			"zones: { %[1]s: { provider: route53 } } }\n", parent, region),

@@ -3,20 +3,30 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 package component
 
-// removed are the components v0.1 offered that a cluster no longer adds: its DNS is stated in autark8s.yaml.
-var removed = []string{
-	"infra:external-dns:route53",
-	"infra:external-dns:azure-dns",
-	"infra:cert-manager:route53",
-	"infra:cert-manager:azure-dns",
+// Fact is what a project states in place of a component that left the catalogue.
+type Fact int
+
+const (
+	// DNS is the project's dns.
+	DNS Fact = iota + 1
+	// Ingest is the project's observability.ingest.
+	Ingest
+	// Signals is a cluster's telemetry.signals.
+	Signals
+)
+
+var removed = map[string]Fact{
+	"infra:external-dns:route53":   DNS,
+	"infra:external-dns:azure-dns": DNS,
+	"infra:cert-manager:route53":   DNS,
+	"infra:cert-manager:azure-dns": DNS,
+	"infra:alloy:write-local":      Ingest,
+	"infra:alloy:write-remote":     Ingest,
+	"infra:alloy:traces":           Signals,
 }
 
-// Removed says whether the component left the catalogue.
-func Removed(name string) bool {
-	for _, r := range removed {
-		if r == name {
-			return true
-		}
-	}
-	return false
+// Removed is the fact a project states in place of the component, when the component left the catalogue.
+func Removed(name string) (Fact, bool) {
+	f, ok := removed[name]
+	return f, ok
 }

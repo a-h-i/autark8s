@@ -16,7 +16,7 @@ For a host with no VM of the cluster left on it.
 
    `Provider instance not present` means that a VM is still on the host. Put the host back in `hosts`, and remove the VM first.
 
-3. Remove the cluster's network from the host:
+3. For a cluster on a vSwitch, remove its network from the host:
 
    ```sh
    autark8s host configure <host>
@@ -28,5 +28,7 @@ For a host with no VM of the cluster left on it.
    leftover profile autark8s-br-vlan<vlan>
    leftover profile autark8s-vlan<vlan>
    ```
+
+   Expected: the run finishes without error.
 
    `differences` is empty? Another cluster still uses the bridge. Answer no: you are done.

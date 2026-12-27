@@ -38,7 +38,7 @@ built() {
   local vars out w
   w=$(mktemp -d "$BATS_TEST_TMPDIR/tree.XXXXXX")
   compose_cluster "$w" || return 1
-  mapfile -t vars < <(yq -N '.data | to_entries | .[] | .key + "=" + .value' "$project/kubernetes/$2/cluster-vars.yaml" "$project"/kubernetes/settings/*-vars.yaml)
+  mapfile -t vars < <(yq -N '.data | to_entries | .[] | .key + "=" + .value' "$project/kubernetes/$2/cluster-vars.yaml" "$project"/kubernetes/settings/{,generated/}*-vars.yaml)
   out=$(kustomize build "$w/kubernetes/$2/$1")
   rm -rf -- "$w"
   {
@@ -51,7 +51,8 @@ built() {
 # set_cluster_var <cluster> <key> <value>: a key of the cluster's cluster-vars.yaml, where sync writes DNS_DOMAIN.
 set_cluster_var() { yq -i ".data.$2 = \"$3\"" "$project/kubernetes/$1/cluster-vars.yaml"; }
 
-set_var() { yq -i ".data.$2 = \"$3\"" "$project/kubernetes/settings/$1-vars.yaml"; }
+# set_var <settings> <key> <value>: a key of a settings ConfigMap, where a person or sync writes it.
+set_var() { yq -i ".data.$2 = \"$3\"" "$(find "$project/kubernetes/settings" -name "$1-vars.yaml")"; }
 
 @test "Mimir, Loki and Tempo take the object store from the ConfigMap" {
   run bash -c "built apps observability | yq -N 'select(.kind == \"HelmRelease\" and (.metadata.name == \"mimir\" or .metadata.name == \"loki\" or .metadata.name == \"tempo\")) | .metadata.name + \" \" + ([.. | select(tag == \"!!map\" and has(\"configMapRef\")) | .configMapRef.name] | join(\",\"))'"
