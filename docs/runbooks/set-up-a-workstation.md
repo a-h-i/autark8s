@@ -89,7 +89,7 @@ gh attestation verify autark8s-*-<os>-<arch>.tar.gz --repo a-h-i/autark8s \
   --signer-workflow a-h-i/autark8s/.github/workflows/release.yaml --source-ref refs/tags/@AUTARK8S_TAG@
 ```
 
-It exits with status 0; anything else, don't run it. The archive holds `bin/autark8s`: put it on your `PATH`.
+It exits with status 0; anything else, don't run it. The archive holds `bin/autark8s`: put it on your `PATH`. For Tab completion, `autark8s completion <shell> --help` says how to load it.
 
 An admin who runs the host playbooks also installs the Ansible collections they use, pinned in `ansible/requirements.yml`:
 
@@ -108,7 +108,7 @@ It needs `git` and GitHub, not Ansible Galaxy. It installs the list and nothing 
    age-keygen -o ~/.config/sops/age/keys.txt
    ```
 
-   On macOS, also add `export SOPS_AGE_KEY_FILE=~/.config/sops/age/keys.txt` to your shell's profile: sops looks elsewhere there.
+   On macOS, also add `export SOPS_AGE_KEY_FILE=~/.config/sops/age/keys.txt` to your shell's profile, and open a new terminal: sops looks in `~/Library/Application Support/sops/age/keys.txt` there.
 
 2. Send its public key, and your SSH public key, to an admin.
 3. The admin adds them as [adding an admin](../procedures/add-an-admin.md) says: both keys under `admins` in `autark8s.yaml` with `autark8s admin add`, which rewrites `.sops.yaml` and re-encrypts the secrets files you can decrypt to the new list (others are named for `autark8s secret sync`).
