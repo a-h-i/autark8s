@@ -172,3 +172,34 @@ func TestInventoryPreservesPEMLinesWhileSyncChecksX509(t *testing.T) {
 		t.Error("sync accepted invalid X.509")
 	}
 }
+
+func TestReadFollowsYAMLAliases(t *testing.T) {
+	cert := certificate(t, "aliased")
+	root := newProject(t, "x-roots: &roots [trust/root.pem]\ntrust:\n  roots: *roots\n")
+	write(t, root, "trust/root.pem", cert)
+	got, err := Read(root)
+	if err != nil || string(got) != cert {
+		t.Errorf("got %q, %v", got, err)
+	}
+}
+
+func TestBundleNamesTheFieldInMissingAndListErrors(t *testing.T) {
+	const field = "certificates.issuers.corp.acme.ca_roots"
+	root := t.TempDir()
+	_, err := Bundle(root, field, []any{"trust/gone.pem"})
+	wantMissing := "trust/gone.pem: " + field + " names it, but there is no such file"
+	if err == nil || err.Error() != wantMissing {
+		t.Errorf("missing: got %v, want %q", err, wantMissing)
+	}
+	_, err = Bundle(root, field, []any{1})
+	wantList := "autark8s.yaml: " + field + " must be a list of paths"
+	if err == nil || err.Error() != wantList {
+		t.Errorf("bad list: got %v, want %q", err, wantList)
+	}
+	cert := certificate(t, "dup")
+	write(t, root, "trust/dup.pem", cert)
+	got, err := Bundle(root, field, []any{"trust/dup.pem", "trust/dup.pem"})
+	if err != nil || string(got) != cert {
+		t.Errorf("dup: got %q, %v", got, err)
+	}
+}
