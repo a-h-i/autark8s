@@ -56,7 +56,7 @@
 
 - **Decided (worker, 2026-12-27; the pull request's review confirms it).** `scripts/traced` no longer passes `--decode-pids=pidns`.
 - **Why:** for each process started inside a PID namespace, which every container has, strace reads the status of every thread in `/proc`, and holds all its processes meanwhile. The cost grows with the machine's threads.
-- **Instead:** a child of a process inside a namespace has no known parent. strace shows the folder of nearly every relative path by itself. Where it doesn't, the path is looked for in every folder a process inside a namespace had, so the trace can name a file too many and none too few.
+- **Instead:** inside a PID namespace no working folder is trusted, as who shares or inherits it is unknown. strace shows the folder of nearly every relative path by itself. Where it doesn't, the path is looked for in every folder a process inside ever had, or could have reached by a relative change. So the trace can name a file too many. A process whose start was cut off by a kill counts as inside.
 - **Added:** a repository folder that is mounted is held whole. Before, a read through a mount at another path passed unseen.
 - **Left out:** reads through an overlay on the repository, as an image build makes of its context. Following them needs each process's mounts in the log's order, which the log doesn't hold for a container's processes. A task that builds an image lists the context itself.
 - **Rejected:** leaving a container's processes untraced. The seccomp filter they inherit fails their calls when no tracer is there, so podman would have to start outside the trace.

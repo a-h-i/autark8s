@@ -948,6 +948,85 @@ in_pid_namespace() { unshare -Ur --pid --fork true 2>/dev/null || skip "user nam
   }
 }
 
+@test "a folder that a process inside a PID namespace changed for its parent, or by a relative path, is held" {
+  in_pid_namespace
+  command -v python3 >/dev/null || skip "python3 is not installed"
+  cp "$(type -P true)" data/two
+  # shared: the child has its parent's own folder (CLONE_FS), and the parent runs the file.
+  cat >"$BATS_TEST_TMPDIR/change.py" <<'PY'
+import ctypes, os, signal, sys
+
+if sys.argv[1] == "shared":
+    libc = ctypes.CDLL(None)
+    child = libc.syscall(56 if os.uname().machine == "x86_64" else 220, 0x200 | signal.SIGCHLD, 0, 0, 0, 0)
+else:
+    child = os.fork()
+if child == 0:
+    os.chdir(sys.argv[2])
+    if sys.argv[1] == "shared":
+        os._exit(0)
+else:
+    ended = os.waitstatus_to_exitcode(os.waitpid(child, 0)[1])
+    if sys.argv[1] != "shared":
+        sys.exit(ended)
+os.execv("./two", ["two"])
+PY
+  local how
+  for how in "cd / && exec unshare -Urpf python3 $BATS_TEST_TMPDIR/change.py shared $co/data" \
+    "exec unshare -Urpf python3 $BATS_TEST_TMPDIR/change.py own data"; do
+    task '"data/one"' "$how"
+    one
+    [ "$status" -ne 0 ]
+    [[ $output == *"opened: data/two"* ]] || {
+      echo "missed: $how"
+      echo "$output"
+      return 1
+    }
+  done
+}
+
+@test "a process whose parent was killed while it started it is looked for in the folder it began in" {
+  task '"data/one"' true
+  local later
+  # 2 dies while it starts 9. Then 3, which shares its folder, leaves it, or its number comes back.
+  for later in '"3 chdir(\"/\") = 0" "3 +++ exited with 0 +++"' \
+    '"1 clone(child_stack=NULL, flags=SIGCHLD) = 2" "2 chdir(\"/\") = 0" "2 +++ exited with 0 +++"'; do
+    fake_strace 'printf "%s\n" "1 execve(\"/bin/sh\", [], []) = 0" "1 openat(AT_FDCWD</>, \"/dev/null\", O_RDONLY) = 3</dev/null>" \
+      "1 clone(child_stack=NULL, flags=SIGCHLD) = 2" "2 chdir(\"'"$co"'/data\") = 0" "2 clone(child_stack=NULL, flags=CLONE_FS|SIGCHLD) = 3" \
+      "2 clone(child_stack=NULL, flags=SIGCHLD <unfinished ...>" "2 +++ killed by SIGKILL +++" "9 execve(\"./two\", [], []) = 0" \
+      "9 +++ exited with 0 +++" '"$later"' "1 +++ exited with 0 +++" >"$log"'
+    PATH=$BATS_TEST_TMPDIR/fake:$PATH one
+    [ "$status" -ne 0 ]
+    [[ $output == *"opened: data/two"* ]] || {
+      echo "missed before: $later"
+      echo "$output"
+      return 1
+    }
+  done
+}
+
+@test "a file reached from a folder that is gone is held, however often a process inside changed to it" {
+  task '"data/one"' true
+  # 2 is the namespace's first process; strace shows no folder of 9, which goes down two folders that are gone.
+  local way
+  for way in '"9 chdir(\"gone\") = 0" "9 chdir(\"deeper\") = 0" "9 open(\"../../data/two\", O_RDONLY) = 4"' \
+    '"9 chdir(\"gone/deeper\") = 0" "9 chdir(\"..\") = 0" "9 open(\"../data/two\", O_RDONLY) = 4"'; do
+    fake_strace '{
+      printf "%s\n" "1 execve(\"/bin/sh\", [], []) = 0" "1 openat(AT_FDCWD<'"$co"'>, \"/dev/null\", O_RDONLY) = 3</dev/null>" \
+        "1 clone(child_stack=NULL, flags=CLONE_NEWPID|SIGCHLD) = 2"
+      for i in $(seq 20); do printf "%s\n" "8 chdir(\"new/deeper\") = 0" "8 chdir(\"other/deeper\") = 0"; done
+      printf "%s\n" '"$way"' "1 +++ exited with 0 +++"
+    } >"$log"'
+    PATH=$BATS_TEST_TMPDIR/fake:$PATH one
+    [ "$status" -ne 0 ]
+    [[ $output == *"opened: data/two"* ]] || {
+      echo "missed: $way"
+      echo "$output"
+      return 1
+    }
+  done
+}
+
 @test "a container: an unlisted file of a mounted repository folder fails the task" {
   command -v podman >/dev/null || skip "podman is not installed"
   podman unshare true 2>/dev/null || skip "podman can't run containers here"

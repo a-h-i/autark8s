@@ -14,8 +14,7 @@ command under strace and fails the task when it used a file of the repository th
   `**/*`), so that a new file does;
 - a folder it mounted, such as into a container, must be listed whole: a read there has the mount's path.
 A read through an overlay on the repository, as an image build makes of its context, has the overlay's path and is not
-seen: a task that builds an image lists the context itself. A process of a container that changes to a relative folder
-before strace shows where it is can leave the trace unreadable.
+seen: a task that builds an image lists the context itself.
 A source that starts with `!` takes paths off the list, and one after it takes them back. Paths git ignores are not
 held, nor the ones a command of `cache.command_inputs` names on a line that starts with `ambient: `. An exclusion
 that takes only some files out of a folder, such as `!data/*.json`, is not held against a listing of that folder. A
@@ -71,11 +70,26 @@ def decode(text):
     return raw.encode("latin-1", "replace").decode("utf-8", "surrogateescape")
 
 
+def join_folder(folder, step):
+    joined = os.path.join(folder, step)
+    return os.path.realpath(joined) if os.path.isdir(joined) else os.path.normpath(joined)
+
+
+def nearest(folder, ups):
+    """The folder and those above it, up to the first that is there, less the ones more than `ups` names below that."""
+    chain = [folder]
+    while chain[-1] and not os.path.isdir(chain[-1]):
+        chain.append(os.path.dirname(chain[-1]))
+    return chain[::-1][: ups + 1]
+
+
 class Trace:
     """What strace logs say their commands opened, missed, listed and mounted, as absolute paths.
 
     A process in a PID namespace of its own reports its children by that namespace's numbers, which name no process of
-    the log. Such a child is a stranger: where a call doesn't show its folder, it may be any that a process inside had.
+    the log. So who shares or inherits a folder inside is unknown, and none is trusted: where a call doesn't show the
+    folder of a relative path, it may be any that a process inside ever had. A process whose start was cut off counts
+    as inside, and so does every process that shares its folder or its open files with one inside.
     """
 
     def __init__(self, root):
@@ -88,14 +102,14 @@ class Trace:
             self.read_lines(log)
 
     def read_lines(self, log):
-        # Per process: its folder (a box, shared by threads), the folders it has opened, and its unfinished call.
+        # Per process: the folders it was in, the last one now (shared by threads), those it opened, its unfinished call.
         self.cwd, self.folders, self.pending = {}, {}, {}
         # A new process's lines wait, as offsets, until its parent says it started it, which gives it its folder.
         self.known, self.held = set(), {}
-        # The processes inside another PID namespace, those whose next child will be, and what the inside ones had.
-        self.inside, self.entering, self.strangers = set(), set(), set()
-        self.inside_cwds, self.inside_folders = set(), set()
-        # What waits for the whole log: relative paths and listings of strangers.
+        # The processes inside, those whose next child will be, and the folders the inside ones were in and opened.
+        self.inside, self.entering = set(), set()
+        self.inside_cwds, self.inside_folders, self.inside_steps = set(), set(), set()
+        # What waits for the whole log: relative paths and listings of processes inside.
         self.adrift, self.unnamed = {}, None
         self.ran = False
         start = end = 0
@@ -112,8 +126,7 @@ class Trace:
                 self.line(pid, match[2], line)
             else:
                 self.held.setdefault(pid, array.array("Q")).append(start)
-        self.strangers = set(self.held)
-        self.inside |= self.strangers
+        self.inside |= set(self.held)
         # In the log's order: a thread's execve ends in its process's line.
         waiting = array.array("Q")
         while self.held:
@@ -136,46 +149,63 @@ class Trace:
             self.line(*LINE.match(line.rstrip("\n")).groups(), line)
 
     def settle(self):
-        """Places what strangers did in every folder it may have been in."""
+        """Places what processes inside did in every folder they may have been in."""
+        cwds = reached = self.inside_cwds
+        # From a folder that is gone, or never was, a path leads back to one that is there only by its "..".
+        ups = max((path.count("..") for path in [*self.inside_steps, *(path for path, _ in self.adrift)]), default=0)
+        while reached and self.adrift:
+            reached = {join_folder(folder, step) for folder in reached - {None} for step in self.inside_steps}
+            reached = {near for folder in reached for near in nearest(folder, ups)} - cwds
+            cwds = cwds | reached
+            if len(cwds) > 10000:
+                raise Unreadable("the folders its processes changed to are too many to follow")
         for path, found, line in self.adrift.values():
-            if None in self.inside_cwds:
+            if None in cwds or not cwds:
                 raise Unreadable(f"the folder of a relative path is unknown: {line}")
-            found.update(os.path.join(folder, path) for folder in self.inside_cwds)
+            found.update(os.path.join(folder, path) for folder in cwds)
         if self.unnamed:
             if not self.inside_folders:
                 raise Unreadable(self.unnamed)
             self.listed |= self.inside_folders
 
-    def had_inside(self, pid):
-        self.inside_cwds.add(self.folder(pid))
-        self.inside_folders |= self.folders.get(pid, set())
+    def enter(self, pid):
+        """Counts a process as inside, and those that share its folder or its open files."""
+        cwd, folders = self.cwd.setdefault(pid, [None]), self.folders.setdefault(pid, set())
+        for other in self.cwd:
+            if self.cwd[other] is cwd or self.folders.get(other) is folders:
+                self.inside.add(other)
+                self.inside_cwds.update(self.cwd[other])
+                self.inside_folders |= self.folders.get(other, set())
 
     def started(self, parent, args, result):
         number = re.match(r"([1-9]\d*)", result)
         if parent in self.inside:
             return
         if result == "?":
-            # Its child, if it had one, is a stranger.
-            self.had_inside(parent)
+            # Its child, if it had one, is unknown.
+            self.enter(parent)
         if not number:
             return
         child = number[1]
         box = self.cwd.setdefault(parent, [None])
-        self.cwd[child] = box if "CLONE_FS" in args else list(box)
+        self.cwd[child] = box if "CLONE_FS" in args else box[-1:]
         folders = self.folders.setdefault(parent, set())
         self.folders[child] = folders if "CLONE_FILES" in args else set(folders)
         self.entering.discard(child)
         self.inside.discard(child)
         if "CLONE_NEWPID" in args or parent in self.entering:
-            self.inside.add(child)
-            self.had_inside(child)
+            self.enter(child)
         self.release(child)
 
     def folder(self, pid):
-        return self.cwd.get(pid, [None])[0]
+        return self.cwd.get(pid, [None])[-1]
 
     def set_folder(self, pid, path):
-        self.cwd.setdefault(pid, [None])[0] = path
+        box = self.cwd.setdefault(pid, [None])
+        if box[-1] is None:
+            box[-1] = path
+        elif box[-1] != path:
+            box.append(path)
         if pid in self.inside:
             self.inside_cwds.add(path)
 
@@ -185,7 +215,7 @@ class Trace:
             found.add(path)
         elif base:
             found.add(os.path.join(decode(base), path))
-        elif at in (None, "AT_FDCWD") and pid in self.strangers:
+        elif at in (None, "AT_FDCWD") and pid in self.inside:
             self.adrift[path, id(found)] = (path, found, line)
         elif at in (None, "AT_FDCWD") and self.folder(pid) is not None:
             found.add(os.path.join(self.folder(pid), path))
@@ -204,10 +234,10 @@ class Trace:
             elif not superseded:
                 # The number may come back as a new process's.
                 self.known.discard(pid)
-                # A start it was killed in is read at the end, and needs its folders.
-                if pid not in self.pending:
-                    self.folders.pop(pid, None)
-                    self.cwd.pop(pid, None)
+                if pid in self.pending:
+                    self.call(pid, self.pending.pop(pid) + ") = ?", line)
+                self.folders.pop(pid, None)
+                self.cwd.pop(pid, None)
             return
         resumed = RESUMED.match(rest)
         if resumed:
@@ -233,7 +263,7 @@ class Trace:
             listed = re.match(rf"\d+{FD_PATH}", args)
             if listed:
                 self.listed.add(decode(listed[1]))
-            elif pid in self.strangers:
+            elif pid in self.inside:
                 self.unnamed = line
             elif self.folders.get(pid):
                 # strace can't name the descriptor of a process that forbids dumps: any folder it opened may be it.
@@ -268,6 +298,9 @@ class Trace:
             return
         target = decode(path[3])
         if not os.path.isabs(target):
+            if pid in self.inside:
+                self.inside_steps.add(target)
+                return
             base = self.folder(pid)
             target = os.path.join(base, target) if base else None
         self.set_folder(pid, target)
@@ -302,10 +335,8 @@ class Trace:
             self.place(pid, at, base, path, self.missed, line)
             return
         if "O_DIRECTORY" in args:
-            folders = self.folders.setdefault(pid, set())
-            self.place(pid, at, base, path, self.inside_folders if pid in self.strangers else folders, line)
-            if pid in self.inside:
-                self.inside_folders |= folders
+            folders = self.inside_folders if pid in self.inside else self.folders.setdefault(pid, set())
+            self.place(pid, at, base, path, folders, line)
             return
         self.place(pid, at, base, path, self.opened, line)
         returned = re.match(r"\d+<(/(?:\\.|[^>\\])*)>", result)
