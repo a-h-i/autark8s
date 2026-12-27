@@ -18,6 +18,7 @@ import (
 	"github.com/a-h-i/autark8s/cli/autark8s/cmd/flags"
 	"github.com/a-h-i/autark8s/cli/autark8s/cmd/interact"
 	"github.com/a-h-i/autark8s/cli/autark8s/cmd/report"
+	"github.com/a-h-i/autark8s/cli/internal/atomicfile"
 	"github.com/a-h-i/autark8s/cli/internal/dns"
 	"github.com/a-h-i/autark8s/cli/internal/entail"
 	"github.com/a-h-i/autark8s/cli/internal/project"
@@ -63,7 +64,7 @@ func signalRemoveCommand() *cobra.Command {
 		Short: "Stop sending signals from a cluster",
 		Long: "Takes the signals out of `telemetry.signals` in the cluster's topology file, and writes the cluster's files that follow, as `autark8s cluster sync <cluster> --files-only` does. The rest of the topology file stays as it is, but a comment on a removed signal's own line goes with it. " + signalNames + "\n\n" +
 			"A signal the cluster does not send is named and left. Without its last signal the cluster runs no Alloy, and its alert rules are no longer synced; the list stays as `[]`, and the credential file stays in the project. " +
-			"The command stops before it changes a file when an addition of the cluster's own needs what would go: anything of its own for Alloy with the last signal, or a traces filter with `traces`. " +
+			"The command stops before it changes a file when an addition of the cluster's own needs what would go: anything of its own for Alloy with the last signal, or a filter in a `traces-drop.alloy` file of its own with `traces`. `autark8s check` finds a filter it does not see, such as one in a patch. " +
 			"It refuses a cluster whose own kustomization lists Alloy, since the list decides nothing there.\n\n" +
 			"In a terminal it asks before it writes; elsewhere it writes nothing without `--apply`. Commit and push the files, and Flux applies them.",
 		Example:           "  autark8s cluster signal remove ci audit",
@@ -105,6 +106,10 @@ func changeSignals(cmd *cobra.Command, cluster string, add, remove []string) err
 		return err
 	}
 	file := topology.ClusterFile(root, cluster)
+	info, err := os.Stat(file)
+	if err != nil {
+		return err
+	}
 	raw, err := os.ReadFile(file)
 	if err != nil {
 		return err
@@ -169,7 +174,7 @@ func changeSignals(cmd *cobra.Command, cluster string, add, remove []string) err
 		return err
 	}
 	if listChanges {
-		if err := os.WriteFile(file, edited, 0o644); err != nil {
+		if err := atomicfile.Write(file, edited, info.Mode().Perm()); err != nil {
 			return err
 		}
 		report.Changed(out, root, file)

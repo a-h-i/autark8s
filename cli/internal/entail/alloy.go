@@ -11,6 +11,7 @@ import (
 	"os"
 	"path"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
 
@@ -256,11 +257,32 @@ func (p *Plan) refuseAdditions(controllers, cluster string) error {
 	return fmt.Errorf("the cluster %s adds to Alloy, and %s: take %s first", cluster, why, added)
 }
 
-// tracesFilter is the file of drop rules that signals/traces ships empty and a cluster fills. It names a part of signals/traces,
-// so Alloy does not start with it alone.
+// tracesFilter is the file of drop rules that signals/traces ships empty and a cluster fills.
 const tracesFilter = "traces-drop.alloy"
 
-// refuseTracesFilter refuses a cluster with a traces filter of its own, for a plan whose Alloy takes no traces.
+// tracesParts are the components that only signals/traces defines: Alloy does not start with a filter that names one, alone.
+var tracesParts = []string{
+	"otelcol.receiver.otlp.default",
+	"otelcol.processor.transform.cluster",
+	"otelcol.processor.batch.default",
+	"otelcol.processor.attributes.app_logs",
+	"otelcol.exporter.loki.app_logs",
+	"loki.process.app_logs",
+}
+
+var (
+	alloyText = regexp.MustCompile("(?s)\"(?:\\\\.|[^\"\\\\])*\"|`[^`]*`|//[^\n]*|/\\*.*?\\*/")
+	alloyName = regexp.MustCompile(`[\w.]+`)
+)
+
+// needsTraces says whether Alloy configuration names a part of signals/traces, outside its comments and strings.
+func needsTraces(config string) bool {
+	return slices.ContainsFunc(alloyName.FindAllString(alloyText.ReplaceAllString(config, " "), -1), func(name string) bool {
+		return slices.ContainsFunc(tracesParts, func(part string) bool { return name == part || strings.HasPrefix(name, part+".") })
+	})
+}
+
+// refuseTracesFilter refuses a cluster with a traces filter of its own that needs signals/traces, for a plan whose Alloy takes no traces.
 func (p *Plan) refuseTracesFilter(controllers, cluster string) error {
 	folder := filepath.Join(p.root, controllers)
 	k, err := readOverlay(folder)
@@ -273,7 +295,7 @@ func (p *Plan) refuseTracesFilter(controllers, cluster string) error {
 			filters = append(filters, e)
 		}
 	}
-	if slices.ContainsFunc(k.ConfigMaps, generator.filtersTraces) {
+	if slices.ContainsFunc(k.ConfigMaps, func(g generator) bool { return g.filtersTraces(folder) }) {
 		filters = append(filters, tracesFilter+" of the generator of alloy-node")
 	}
 	if len(filters) == 0 {
@@ -282,7 +304,7 @@ func (p *Plan) refuseTracesFilter(controllers, cluster string) error {
 	return fmt.Errorf("the cluster %s has a filter of its own for its traces, and would send none: Alloy does not start with the filter alone. Take %s out of %s first, or keep traces in telemetry.signals of topology/clusters/%s.yaml", cluster, strings.Join(filters, ", "), path.Join(controllers, "kustomization.yaml"), cluster)
 }
 
-// filtersTraces says whether the kustomization in folder, or one it takes in, fills the traces filter. What can't be read does
+// filtersTraces says whether the kustomization in folder, or one it takes in, fills the traces filter with one that needs signals/traces. What can't be read does
 // not: the kustomize check reports it.
 func filtersTraces(folder string, depth int) bool {
 	if info, err := os.Stat(folder); err != nil || !info.IsDir() || depth == maxDepth {
@@ -292,7 +314,7 @@ func filtersTraces(folder string, depth int) bool {
 	if err != nil {
 		return false
 	}
-	return slices.ContainsFunc(k.ConfigMaps, generator.filtersTraces) ||
+	return slices.ContainsFunc(k.ConfigMaps, func(g generator) bool { return g.filtersTraces(folder) }) ||
 		slices.ContainsFunc(slices.Concat(k.Resources, k.Components), func(e string) bool { return filtersTraces(filepath.Join(folder, e), depth+1) })
 }
 
@@ -405,13 +427,26 @@ type generator struct {
 	Literals []string `yaml:"literals"`
 }
 
-// filtersTraces says whether the generator puts the traces filter in Alloy's config: a file's key is its name unless given.
-func (g generator) filtersTraces() bool {
-	isFilter := func(entry string) bool {
-		key, _, _ := strings.Cut(entry, "=")
-		return path.Base(key) == tracesFilter
+// filtersTraces says whether the generator, of the kustomization in folder, puts a traces filter that needs signals/traces in
+// Alloy's config. A file's key is its name unless given.
+func (g generator) filtersTraces(folder string) bool {
+	if g.Name != "alloy-node" {
+		return false
 	}
-	return g.Name == "alloy-node" && (slices.ContainsFunc(g.Files, isFilter) || slices.ContainsFunc(g.Literals, isFilter))
+	return slices.ContainsFunc(g.Files, func(entry string) bool {
+		key, file, named := strings.Cut(entry, "=")
+		if !named {
+			key, file = path.Base(entry), entry
+		}
+		if key != tracesFilter {
+			return false
+		}
+		config, err := os.ReadFile(filepath.Join(folder, filepath.FromSlash(file)))
+		return err == nil && needsTraces(string(config))
+	}) || slices.ContainsFunc(g.Literals, func(entry string) bool {
+		key, config, _ := strings.Cut(entry, "=")
+		return key == tracesFilter && needsTraces(config)
+	})
 }
 
 // target is what a patch is aimed at, or what a generator makes.

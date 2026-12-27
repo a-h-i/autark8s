@@ -738,7 +738,7 @@ Stop sending signals from a cluster
 
 Takes the signals out of `telemetry.signals` in the cluster's topology file, and writes the cluster's files that follow, as `autark8s cluster sync <cluster> --files-only` does. The rest of the topology file stays as it is, but a comment on a removed signal's own line goes with it. The signals are `metrics`, `logs`, `audit` and `traces`.
 
-A signal the cluster does not send is named and left. Without its last signal the cluster runs no Alloy, and its alert rules are no longer synced; the list stays as `[]`, and the credential file stays in the project. The command stops before it changes a file when an addition of the cluster's own needs what would go: anything of its own for Alloy with the last signal, or a traces filter with `traces`. It refuses a cluster whose own kustomization lists Alloy, since the list decides nothing there.
+A signal the cluster does not send is named and left. Without its last signal the cluster runs no Alloy, and its alert rules are no longer synced; the list stays as `[]`, and the credential file stays in the project. The command stops before it changes a file when an addition of the cluster's own needs what would go: anything of its own for Alloy with the last signal, or a filter in a `traces-drop.alloy` file of its own with `traces`. `autark8s check` finds a filter it does not see, such as one in a patch. It refuses a cluster whose own kustomization lists Alloy, since the list decides nothing there.
 
 In a terminal it asks before it writes; elsewhere it writes nothing without `--apply`. Commit and push the files, and Flux applies them.
 

@@ -8,6 +8,7 @@ import (
 	"maps"
 	"os"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
 	"testing"
@@ -238,20 +239,28 @@ func TestAClustersOwnAdditionsKeepItsAlloy(t *testing.T) {
 }
 
 func TestAClustersOwnTracesFilterKeepsItsTraces(t *testing.T) {
+	const drop = "otelcol.processor.filter \"drop\" {\n  output {\n    traces = [otelcol.processor.batch.default.input]\n  }\n}\n"
 	filter := strings.ReplaceAll(metricsFilter, "metrics-drop.alloy", "traces-drop.alloy")
+	inDrop := "components:\n  - drop\n"
 	for name, c := range map[string]struct {
 		own   string
 		files map[string]string
-		names string // empty is no traces filter
+		names string // empty is no filter that needs traces
 	}{
-		"a component":                   {"components:\n  - drop\n", map[string]string{"kustomization.yaml": filter}, "drop"},
-		"a component of components":     {"components:\n  - drop\n", map[string]string{"kustomization.yaml": "kind: Component\ncomponents: [more]\n", "more/kustomization.yaml": filter}, "drop"},
-		"a file under another name":     {"components:\n  - drop\n", map[string]string{"kustomization.yaml": strings.ReplaceAll(filter, "[traces-drop.alloy]", "[traces-drop.alloy=ours.alloy]")}, "drop"},
-		"a generator of its own file":   {"configMapGenerator:\n  - { name: alloy-node, namespace: alloy, behavior: merge, files: [ours/traces-drop.alloy] }\n", nil, "generator of alloy-node"},
-		"a metrics filter":              {"components:\n  - drop\n", map[string]string{"kustomization.yaml": metricsFilter}, ""},
-		"another ConfigMap":             {"components:\n  - drop\n", map[string]string{"kustomization.yaml": strings.ReplaceAll(filter, "alloy-node", "ours")}, ""},
-		"a folder that takes itself in": {"components:\n  - drop\n", map[string]string{"kustomization.yaml": "components: [../drop]\n"}, ""},
-		"a component that is not there": {"components:\n  - drop\n", nil, ""},
+		"a component":                      {inDrop, map[string]string{"kustomization.yaml": filter, "traces-drop.alloy": drop}, "drop"},
+		"a component of components":        {inDrop, map[string]string{"kustomization.yaml": "kind: Component\ncomponents: [more]\n", "more/kustomization.yaml": filter, "more/traces-drop.alloy": drop}, "drop"},
+		"a file under another name":        {inDrop, map[string]string{"kustomization.yaml": strings.ReplaceAll(filter, "[traces-drop.alloy]", "[traces-drop.alloy=ours.alloy]"), "ours.alloy": drop}, "drop"},
+		"a generator of its own file":      {"configMapGenerator:\n  - { name: alloy-node, namespace: alloy, behavior: merge, files: [drop/traces-drop.alloy] }\n", map[string]string{"traces-drop.alloy": drop}, "generator of alloy-node"},
+		"a literal":                        {"configMapGenerator:\n  - name: alloy-node\n    literals: ['traces-drop.alloy=x = [otelcol.processor.batch.default.input]']\n", nil, "generator of alloy-node"},
+		"an empty file":                    {inDrop, map[string]string{"kustomization.yaml": filter, "traces-drop.alloy": ""}, ""},
+		"comments and strings":             {inDrop, map[string]string{"kustomization.yaml": filter, "traces-drop.alloy": "// " + strings.ReplaceAll(drop, "\n", "\n// ") + "\n/* " + drop + "*/\nx = \"otelcol.processor.batch.default\"\n"}, ""},
+		"a comment before a filter":        {inDrop, map[string]string{"kustomization.yaml": filter, "traces-drop.alloy": "// https://example.com/*\n" + drop}, "drop"},
+		"a filter that goes to the ingest": {inDrop, map[string]string{"kustomization.yaml": filter, "traces-drop.alloy": strings.ReplaceAll(drop, "processor.batch", "exporter.otlphttp")}, ""},
+		"a file that is not there":         {inDrop, map[string]string{"kustomization.yaml": filter}, ""},
+		"a metrics filter":                 {inDrop, map[string]string{"kustomization.yaml": metricsFilter, "metrics-drop.alloy": drop}, ""},
+		"another ConfigMap":                {inDrop, map[string]string{"kustomization.yaml": strings.ReplaceAll(filter, "alloy-node", "ours"), "traces-drop.alloy": drop}, ""},
+		"a folder that takes itself in":    {inDrop, map[string]string{"kustomization.yaml": "components: [../drop]\n"}, ""},
+		"a component that is not there":    {inDrop, nil, ""},
 	} {
 		t.Run(name, func(t *testing.T) {
 			root := withIngest(t, "{ cluster: t }")
@@ -271,6 +280,21 @@ func TestAClustersOwnTracesFilterKeepsItsTraces(t *testing.T) {
 				t.Errorf("%v; want a refusal that names %s", err, c.names)
 			}
 		})
+	}
+}
+
+// The components a filter is judged by are those the platform's traces signal defines beside the filter itself.
+func TestTheTracesPartsAreThoseThePlatformDefines(t *testing.T) {
+	config, err := os.ReadFile("../../../kubernetes/controllers/alloy/signals/traces/traces.alloy")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var defined []string
+	for _, m := range regexp.MustCompile(`(?m)^([a-z_.0-9]+) "(\w+)" \{`).FindAllStringSubmatch(string(config), -1) {
+		defined = append(defined, m[1]+"."+m[2])
+	}
+	if !slices.Equal(defined, tracesParts) {
+		t.Errorf("signals/traces defines %v; a filter is judged by %v", defined, tracesParts)
 	}
 }
 

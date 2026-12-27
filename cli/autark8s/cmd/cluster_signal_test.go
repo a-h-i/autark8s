@@ -5,8 +5,10 @@
 package cmd
 
 import (
+	"io"
 	"maps"
 	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 )
@@ -176,4 +178,30 @@ func TestASignalNamedTwiceOrNotListedIsSaidAndPasses(t *testing.T) {
 	p.unchanged(t, func() {
 		saysAll(t, p.must(t, "cluster", "signal", "remove", "ci", "logs", "--apply"), "ci does not list logs", "nothing changed")
 	})
+}
+
+// Scenario 8: the topology file is replaced whole, so a write that fails leaves the old one, and it keeps its permissions.
+func TestASignalChangeReplacesTheTopologyFileWhole(t *testing.T) {
+	p := newIngestProject(t, []string{"ci"})
+	file := filepath.Join(p.root, "topology/clusters/ci.yaml")
+	if err := os.Chmod(file, 0o640); err != nil {
+		t.Fatal(err)
+	}
+	before, err := os.ReadFile(file)
+	if err != nil {
+		t.Fatal(err)
+	}
+	old, err := os.Open(file)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer old.Close()
+	p.must(t, "cluster", "signal", "remove", "ci", "audit", "--apply")
+	if held, err := io.ReadAll(old); err != nil || string(held) != string(before) {
+		t.Errorf("the old file was written to: %v\n%s", err, held)
+	}
+	if info, err := os.Stat(file); err != nil || info.Mode().Perm() != 0o640 {
+		t.Errorf("%v, %v; want the file's own permissions", info, err)
+	}
+	p.lists(t, "ci", "metrics", "logs")
 }
