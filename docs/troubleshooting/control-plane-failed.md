@@ -55,7 +55,7 @@ talosctl -n <ip> etcd status
 
 ## 2. Is its VM still there?
 
-Ask for each control plane that didn't name a leader. `<vm>` is its name and `<host>` its `host` in the same file.
+Ask for each control plane that didn't name a leader. `<vm>` is its name and `<host>` its `host` in the same file. If the host's name doesn't resolve, use the `address` in its own file, `topology/hosts/<host>.yaml`.
 
 ```sh
 ssh root@<host> virsh domstate <vm>
@@ -65,8 +65,8 @@ With several, the first line here that fits any of them is yours:
 
 1. **The host doesn't answer:** [the host doesn't answer](#the-host-doesnt-answer).
 2. **`shut off`:** [a control plane's VM is stopped](control-plane-vm-stopped.md). Another state that isn't `running`: [ask for help](#ask-for-help).
-3. **An error,** but not that there is no such domain: it doesn't show that the VM is gone. Ask for help.
-4. **`running`, or no such domain,** which means that the VM is gone if both names are right:
+3. **An error,** but not `failed to get domain`: it doesn't show that the VM is gone. Ask for help.
+4. **`running`, or `failed to get domain`,** which means that the VM is gone if both names are right:
 
 | Its VM   | Another one names a leader                                                                                                      | It is the only control plane                                                                                                                          | One of several, and none names a leader |
 | -------- | ------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------- |

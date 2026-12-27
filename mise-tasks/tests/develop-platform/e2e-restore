@@ -50,6 +50,17 @@ load ../../../tests/scripts/e2e_run
   ! e2e_etcd_no_data "" "" || false
 }
 
+@test "a control plane is up by its stage, and not while it installs itself, boots or gives no answer" {
+  source "$repo/tests/e2e/cluster.sh"
+  local head='NODE         NAMESPACE   TYPE            ID        VERSION   STAGE     READY'
+  local running="$head"$'\n10.32.1.10   runtime     MachineStatus   machine   14        running   false'
+  e2e_machine_running "$running"
+  ! e2e_machine_running "${running/running /rebooting }" || false
+  ! e2e_machine_running "${running/running /booting }" || false
+  ! e2e_machine_running "$head" || false
+  ! e2e_machine_running "" || false
+}
+
 # What virsh printed in a run: the VMs of a host, or a pool's volumes.
 vms() { printf '%s\n' ' Id   Name             State' '--------------------------------' "$@" ''; }
 volumes() { printf '%s\n' ' Name                    Path' '---------------------------------------------------------' "$@" ''; }

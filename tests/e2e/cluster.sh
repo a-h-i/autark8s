@@ -277,9 +277,14 @@ e2e_etcd_no_data() {
   [[ $1 == *'service "etcd" is not registered on any nodes'* && $(awk '$3 == "EtcdMembershipStatus" { print $6 }' <<<"$2") == joining ]]
 }
 
-# e2e_etcd_waits <address>: the same, asked of the control plane.
+# The node's stage is running, from what `get machinestatus` prints: a new VM installs itself and restarts, and refuses a bootstrap until then.
+e2e_machine_running() {
+  [[ $(awk '$3 == "MachineStatus" { print $6 }' <<<"$1") == running ]]
+}
+
+# e2e_etcd_waits <address>: a control plane's etcd has no data and waits, and the node takes a bootstrap.
 e2e_etcd_waits() {
-  e2e_etcd_no_data "$(e2e_adopter talosctl -n "$1" service etcd 2>&1)" "$(e2e_adopter talosctl -n "$1" get etcdmembershipstatus 2>&1)"
+  e2e_machine_running "$(e2e_adopter talosctl -n "$1" get machinestatus 2>&1)" && e2e_etcd_no_data "$(e2e_adopter talosctl -n "$1" service etcd 2>&1)" "$(e2e_adopter talosctl -n "$1" get etcdmembershipstatus 2>&1)"
 }
 
 # e2e_etcd_shown <address>: both of those outputs, for a failure's message.
