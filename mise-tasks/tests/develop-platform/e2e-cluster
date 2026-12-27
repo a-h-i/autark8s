@@ -231,12 +231,15 @@ STUB
     e2e_no_new_etcd "$plan" bootstrap
   done
   for change in "will be created" "must be replaced" "is tainted, so it must be replaced" "is tainted, so must be replaced" \
-    "will be replaced, as requested" "will be destroyed" "will be made anew"; do
+    "will be replaced, as requested" "will be destroyed" "will be made anew" "must be replaced because its input has changed"; do
     printf '%s\n' "$others" "  # $talos.talos_cluster.this $change" >"$plan"
     run e2e_no_new_etcd "$plan" bootstrap
     [ "$status" -eq 1 ]
     [[ "$output" == "FAIL bootstrap: "*"talos_cluster.this $change" ]]
   done
+  printf '%s\n' "  # $talos.talos_cluster.this will be updated in-place" "#  $talos.talos_cluster.this must be replaced" >"$plan"
+  run e2e_no_new_etcd "$plan" bootstrap
+  [ "$status" -eq 1 ]
 }
 
 @test "a missing, suspended, stale or unready Flux layer cannot pass" {

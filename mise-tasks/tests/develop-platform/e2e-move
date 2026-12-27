@@ -129,13 +129,14 @@ small-cp-2 false" ]
   done
 }
 
-@test "the move accepts two members a few raft entries apart, and refuses one that does not answer or is far behind" {
+@test "the move accepts every member a few raft entries apart, and refuses one that does not answer or is far behind" {
   source "$repo/tests/e2e/move.sh"
   header='NODE         MEMBER             DB SIZE   IN USE           LEADER             RAFT INDEX   RAFT TERM   RAFT APPLIED INDEX   LEARNER   PROTOCOL   STORAGE   ERRORS'
   e2e_adopter() {
     printf '%s\n' "$header"
     [[ -z $first ]] || echo "10.32.1.12   3fb11b8a133dd306   41 MB   17 MB (41.75%)   5d0d12a43b2d2c28   $first   2   $first   false   3.7.4   3.7.0     "
     [[ -z $second ]] || echo "10.32.1.10   5d0d12a43b2d2c28   41 MB   17 MB (41.76%)   5d0d12a43b2d2c28   $second   2   $second   false   3.7.4   3.7.0     "
+    [[ -z ${others:-} ]] || echo "$others"
   }
   first=8231 second=8233
   e2e_move_raft_close 10.32.1.10,10.32.1.12
@@ -148,4 +149,6 @@ small-cp-2 false" ]
   first=8231 second=8233
   run e2e_move_raft_close 10.32.1.10,10.32.1.12,10.32.1.13,10.32.1.14
   [ "$status" -ne 0 ]
+  others=$'10.32.1.13   1b2c   41 MB   17 MB (41.75%)   5d0d12a43b2d2c28   8232   2   8232   false   3.7.4   3.7.0\n10.32.1.14   2c3d   41 MB   17 MB (41.75%)   5d0d12a43b2d2c28   8234   2   8234   false   3.7.4   3.7.0'
+  e2e_move_raft_close 10.32.1.10,10.32.1.12,10.32.1.13,10.32.1.14
 }
