@@ -110,3 +110,94 @@ volumes() { printf '%s\n' ' Name                    Path' '---------------------
     done
   done
 }
+
+# A cluster that kubectl reads: at.0 before the minute, and at.<n> from the n-th wait in it on. A look with no file of its own is the one before it.
+pods_cluster() {
+  source "$repo/tests/e2e/lib.sh"
+  source "$repo/tests/e2e/cluster.sh"
+  source "$repo/tests/e2e/restore.sh"
+  source "$repo/tests/e2e/lost.sh"
+  source "$repo/tests/e2e/rebuild.sh"
+  look=0
+  rm -f at.*
+  # shellcheck disable=SC2329 # the stages call them
+  sleep() { look=$((look + 1)); }
+  # shellcheck disable=SC2329
+  e2e_runbook() { :; }
+  # shellcheck disable=SC2329
+  e2e_list_failed_pods() { :; }
+  # shellcheck disable=SC2329
+  kubectl() {
+    local n=$look kinds
+    while [[ ! -f at.$n ]]; do n=$((n - 1)); done
+    [[ -s at.$n ]] || return 1
+    kinds=$(sed -n 's/.* get \([a-z,]*\).*/,\1,/p' <<<"$*")
+    jq --arg kinds "$kinds" '{items: map(select(.kind as $k | $kinds | contains("," + ($k | ascii_downcase) + "s,")))}' "at.$n"
+  }
+}
+
+# pod <name> <uid> <phase> <ready> <restarts>
+pod() {
+  jq -n --arg name "$1" --arg uid "$2" --arg phase "$3" --arg ready "$4" --argjson restarts "$5" '{kind: "Pod", metadata: {namespace: "ns", name: $name, uid: $uid},
+    status: {phase: $phase, conditions: [{type: "Ready", status: $ready}], containerStatuses: [{name: "main", ready: ($ready == "True"), restartCount: $restarts}]}}'
+}
+
+# deployment <wanted> <ready>
+deployment() {
+  jq -n --argjson wanted "$1" --argjson ready "$2" '{kind: "Deployment", metadata: {namespace: "ns", name: "app"}, spec: {replicas: $wanted}, status: {readyReplicas: $ready}}'
+}
+
+# at <n> <object>...
+at() { printf '%s\n' "${@:2}" | jq -s . >"at.$1"; }
+
+@test "after a recovery the pods pass when each stays ready with no restart, also beside a finished Job's" {
+  for stage in restore lost rebuild; do
+    pods_cluster
+    at 0 "$(pod a uid-a Running True 1)" "$(pod job uid-j Succeeded False 0)" "$(deployment 1 1)"
+    "e2e_judge_${stage}_pods"
+  done
+}
+
+@test "after a recovery a restart fails the pods and is named, also when a replaced pod took as many restarts with it" {
+  for stage in restore lost rebuild; do
+    pods_cluster
+    at 0 "$(pod a uid-a Running True 1)" "$(pod b uid-b Running True 0)" "$(deployment 1 1)"
+    at 4 "$(pod a uid-new Running True 0)" "$(pod b uid-b Running True 1)" "$(deployment 1 1)"
+    run "e2e_judge_${stage}_pods"
+    [ "$status" -eq 1 ]
+    [[ "$output" == *"FAIL pods: "*"ns/b/main"* && "$output" != *"ns/a"* ]]
+  done
+}
+
+@test "after a recovery a pod that is unready only in the middle of the minute fails the pods and is named" {
+  for stage in restore lost rebuild; do
+    pods_cluster
+    at 0 "$(pod a uid-a Running True 0)" "$(deployment 1 1)"
+    at 3 "$(pod a uid-a Running False 0)" "$(deployment 1 1)"
+    at 4 "$(pod a uid-a Running True 0)" "$(deployment 1 1)"
+    run "e2e_judge_${stage}_pods"
+    [ "$status" -eq 1 ]
+    [[ "$output" == *"FAIL pods: "*"ns/a"* ]]
+  done
+}
+
+@test "after a recovery an API that stops answering fails the pods" {
+  for stage in restore lost rebuild; do
+    pods_cluster
+    at 0 "$(pod a uid-a Running True 0)" "$(deployment 1 1)"
+    : >at.6
+    run "e2e_judge_${stage}_pods"
+    [ "$status" -eq 1 ]
+    [[ "$output" == *"FAIL pods: "* ]]
+  done
+}
+
+@test "a restore leaves a Failed pod and names a workload below its wanted count, and a rebuild names the Failed pod" {
+  pods_cluster
+  at 0 "$(pod a uid-a Running True 0)" "$(pod old uid-o Failed False 0)" "$(deployment 1 1)"
+  e2e_judge_restore_pods
+  [ "$(e2e_pods_not_ready)" = ns/old ]
+  pods_cluster
+  at 0 "$(pod a uid-a Running True 0)" "$(deployment 2 1)"
+  [ "$(e2e_workloads_not_ready)" = "Deployment ns/app" ]
+}

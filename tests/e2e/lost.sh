@@ -177,12 +177,8 @@ e2e_judge_lost_nodes() {
 }
 
 e2e_judge_lost_pods() {
-  local restarts
   e2e_list_failed_pods
-  e2e_wait 600 e2e_workloads_ready || e2e_fail pods "a workload is not at its wanted count, or a pod is not ready, 10 minutes after the recovery"
-  restarts=$(e2e_container_restarts)
-  sleep 60
-  [[ $(e2e_container_restarts) == "$restarts" ]] && e2e_workloads_ready || e2e_fail pods "a pod restarted or stopped being ready in the minute after the workloads were ready"
+  e2e_judge_pods_stay 600 e2e_workloads_not_ready
   e2e_runbook "kubectl get pods -A"
 }
 
