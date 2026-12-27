@@ -7,7 +7,6 @@
 package update
 
 import (
-	"bytes"
 	"errors"
 	"fmt"
 	"os"
@@ -19,7 +18,6 @@ import (
 
 	"github.com/a-h-i/autark8s/cli/internal/atomicfile"
 	"github.com/a-h-i/autark8s/cli/internal/component"
-	"github.com/a-h-i/autark8s/cli/internal/project"
 	"github.com/a-h-i/autark8s/cli/internal/yamledit"
 )
 
@@ -31,26 +29,63 @@ const (
 	notPlain      = "it is not written as a plain value"
 )
 
-// finding is one pinned value of a file that is behind, with its new text, or that update cannot raise, with why.
+// finding is one pinned thing of a file that is behind, with what it is raised to and the edits that do it, or that update leaves, with why.
 type finding struct {
 	what, why string
-	node      *yaml.Node
 	raised    string
+	edits     []textEdit
+}
+
+// textEdit puts text in place of a range of a file's bytes.
+type textEdit struct {
+	start, end int
+	text       string
+}
+
+// replacing returns the edit that gives a one-line YAML value another text, inside its quotes.
+func replacing(doc []byte, value *yaml.Node, text string) (textEdit, error) {
+	start, end, err := scalarSpan(doc, value)
+	return textEdit{start, end, text}, err
+}
+
+// withEdits returns doc with the edits made; those at one place go in their order.
+func withEdits(doc []byte, edits []textEdit) []byte {
+	edits = slices.Clone(edits)
+	slices.SortStableFunc(edits, func(a, b textEdit) int { return a.start - b.start })
+	var out []byte
+	at := 0
+	for _, e := range edits {
+		out = append(out, doc[at:e.start]...)
+		out = append(out, e.text...)
+		at = e.end
+	}
+	return append(out, doc[at:]...)
 }
 
 // starterPin is one kind of file the step raises: its path, and what to find in it.
 type starterPin struct {
 	path string
-	find func(docs []*yaml.Node) []finding
+	find func(doc []byte) ([]finding, error)
+}
+
+// inYAML is a find over the documents of a YAML file.
+func inYAML(find func(doc []byte, docs []*yaml.Node) []finding) func([]byte) ([]finding, error) {
+	return func(doc []byte) ([]finding, error) {
+		docs, err := yamlDocuments(doc)
+		if err != nil {
+			return nil, errors.New("it is not YAML update can read")
+		}
+		return find(doc, docs), nil
+	}
 }
 
 // raiseVersions raises, and never lowers, the versions the platform's core files in a project pin: the Ansible
-// collections and Mimir's yq image. It adds nothing, and says what it leaves that it cannot compare.
+// collections, which it moves from Galaxy to GitHub, and Mimir's yq image. It says what it leaves.
 type raiseVersions struct{ st *state }
 
 // Apply edits only the values that are behind, in files git tracks or the update already changed, and records each file before writing it.
 func (r raiseVersions) Apply(env Env) ([]string, error) {
-	files, err := starterPins()
+	files, err := starterPins(env.Root)
 	if err != nil {
 		return nil, err
 	}
@@ -73,8 +108,8 @@ func (r raiseVersions) Apply(env Env) ([]string, error) {
 	return changed, nil
 }
 
-// raise raises the values of the file at rel, and says whether it wrote it.
-func (r raiseVersions) raise(env Env, rel string, find func([]*yaml.Node) []finding) (bool, error) {
+// raise raises the values of the file at rel, and says whether it wrote it. It writes only what find can read again.
+func (r raiseVersions) raise(env Env, rel string, find func([]byte) ([]finding, error)) (bool, error) {
 	path := filepath.Join(env.Root, filepath.FromSlash(rel))
 	info, err := os.Lstat(path)
 	if os.IsNotExist(err) {
@@ -91,31 +126,27 @@ func (r raiseVersions) raise(env Env, rel string, find func([]*yaml.Node) []find
 	if err != nil {
 		return false, err
 	}
-	docs, err := yamlDocuments(doc)
+	found, err := find(doc)
 	if err != nil {
-		leave("the versions", "it is not YAML update can read")
+		leave("the versions", err.Error())
 		return false, nil
 	}
-	type edit struct {
-		start, end int
-		text       string
-	}
-	var edits []edit
+	var edits []textEdit
 	var behind []string
-	for _, found := range find(docs) {
-		if found.why != "" {
-			leave(found.what, found.why)
+	for _, f := range found {
+		if f.why != "" {
+			leave(f.what, f.why)
 			continue
 		}
-		start, end, err := scalarSpan(doc, found.node)
-		if err != nil {
-			leave(found.what, notPlain)
-			continue
-		}
-		edits = append(edits, edit{start, end, found.raised})
-		behind = append(behind, found.what+" to "+found.raised)
+		edits = append(edits, f.edits...)
+		behind = append(behind, f.what+" to "+f.raised)
 	}
 	if len(edits) == 0 {
+		return false, nil
+	}
+	edited := withEdits(doc, edits)
+	if _, err := find(edited); err != nil {
+		leave("the versions", "update can't change it and keep it readable; raise "+strings.Join(behind, ", ")+" yourself")
 		return false, nil
 	}
 	tracked, err := gitFiles(env.Root, "ls-files", "--cached", "--", rel)
@@ -126,17 +157,12 @@ func (r raiseVersions) raise(env Env, rel string, find func([]*yaml.Node) []find
 		leave("the versions", "git does not track it; raise "+strings.Join(behind, ", ")+" yourself")
 		return false, nil
 	}
-	slices.SortFunc(edits, func(a, b edit) int { return b.start - a.start })
-	out := bytes.Clone(doc)
-	for _, e := range edits {
-		out = slices.Concat(out[:e.start], []byte(e.text), out[e.end:])
-	}
 	owned := slices.Contains(r.st.Pending.Changed, rel)
 	r.st.Pending.Changed = unionOf(r.st.Pending.Changed, []string{rel})
 	if err := r.st.save(env.Root); err != nil {
 		return false, err
 	}
-	if err := atomicfile.Write(path, out, info.Mode().Perm()); err != nil {
+	if err := atomicfile.Write(path, edited, info.Mode().Perm()); err != nil {
 		// The file is as it was, so --abort must not take it for one this step changed.
 		if !owned {
 			r.st.Pending.Changed = slices.DeleteFunc(r.st.Pending.Changed, func(f string) bool { return f == rel })
@@ -147,29 +173,21 @@ func (r raiseVersions) raise(env Env, rel string, find func([]*yaml.Node) []find
 	return true, nil
 }
 
-// starterPins reads the wanted versions out of the starters the CLI embeds.
-func starterPins() ([]starterPin, error) {
-	requirements, err := project.Requirements()
+// starterPins returns the files to raise, with the wanted versions out of the starters the CLI embeds. The install
+// task comes after the collections, as it depends on what their file then holds.
+func starterPins(root string) ([]starterPin, error) {
+	collections, err := starterCollections()
 	if err != nil {
 		return nil, err
-	}
-	docs, err := yamlDocuments(requirements)
-	if err != nil {
-		return nil, fmt.Errorf("the starter's %s: %w", ansibleFile, err)
-	}
-	collections := map[string]string{}
-	for _, item := range collectionItems(docs) {
-		if version := yamledit.Scalar(item, "version"); version != "" {
-			collections[yamledit.Scalar(item, "name")] = version
-		}
 	}
 	yq, err := starterYQ()
 	if err != nil {
 		return nil, err
 	}
 	return []starterPin{
-		{ansibleFile, func(docs []*yaml.Node) []finding { return findCollections(docs, collections) }},
-		{yqFile, func(docs []*yaml.Node) []finding { return findYQ(docs, yq) }},
+		{ansibleFile, inYAML(func(doc []byte, docs []*yaml.Node) []finding { return findCollections(doc, docs, collections) })},
+		installPin(root, collections),
+		{yqFile, inYAML(func(doc []byte, docs []*yaml.Node) []finding { return findYQ(doc, docs, yq) })},
 	}, nil
 }
 
@@ -208,64 +226,14 @@ func starterYQ() (yqPin, error) {
 	return yqPin{}, fmt.Errorf("the starter's %s pins no %s image by tag and digest", yqStarter, yqRepository)
 }
 
-// collectionItems returns the entries under collections of a requirements file.
-func collectionItems(docs []*yaml.Node) []*yaml.Node {
-	var out []*yaml.Node
-	for _, d := range docs {
-		if list := yamledit.Get(d, "collections"); list != nil {
-			out = append(out, list.Content...)
-		}
-	}
-	return out
-}
-
-func findCollections(docs []*yaml.Node, want map[string]string) []finding {
-	var out []finding
-	for _, item := range collectionItems(docs) {
-		name := yamledit.Scalar(item, "name")
-		if item.Kind == yaml.ScalarNode {
-			name, _, _ = strings.Cut(item.Value, ":")
-		}
-		wanted, ok := want[name]
-		if !ok {
-			continue
-		}
-		version := yamledit.Get(item, "version")
-		kind := yamledit.Get(item, "type")
-		switch {
-		case yamledit.Get(item, "source") != nil || kind != nil && kind.Value != "galaxy":
-			out = append(out, finding{what: name, why: "it comes from another source"})
-		case version == nil:
-			out = append(out, finding{what: name, why: "it has no version of its own to compare"})
-		case version.Kind != yaml.ScalarNode:
-			out = append(out, finding{what: name, why: notPlain})
-		default:
-			out = appendBehind(out, name, version, version.Value, wanted, wanted)
-		}
-	}
-	return out
-}
-
-// appendBehind adds a finding when the current version is older than wanted, or cannot be compared with it.
-func appendBehind(out []finding, what string, node *yaml.Node, current, wanted, raised string) []finding {
-	older, ok := olderThan(current, wanted)
-	switch {
-	case !ok:
-		return append(out, finding{what: what, why: fmt.Sprintf("%q %s", current, noExactReason)})
-	case older:
-		return append(out, finding{what: what, node: node, raised: raised})
-	}
-	return out
-}
-
-// olderThan says whether current is an older exact version than wanted, and whether both are exact versions.
-func olderThan(current, wanted string) (older, ok bool) {
+// compareExact orders two exact versions, and says whether both are.
+func compareExact(current, wanted string) (order int, ok bool) {
 	c, cerr := parseVersion("v" + current)
 	w, werr := parseVersion("v" + wanted)
 	if cerr != nil || werr != nil || !c.full() || !w.full() {
-		return false, false
+		return 0, false
 	}
-	return c.compare(w) < 0, true
+	return c.compare(w), true
 }
 
 // imageRef is a container image's reference, in its parts.
@@ -293,7 +261,7 @@ func initContainers(doc *yaml.Node) []*yaml.Node {
 }
 
 // findYQ moves the tag and the digest of the starter's container together; a reference without a digest keeps none.
-func findYQ(docs []*yaml.Node, want yqPin) []finding {
+func findYQ(doc []byte, docs []*yaml.Node, want yqPin) []finding {
 	var out []finding
 	var containers []*yaml.Node
 	for _, d := range docs {
@@ -319,7 +287,20 @@ func findYQ(docs []*yaml.Node, want yqPin) []finding {
 		if ref.digest != "" {
 			raised += "@" + want.image.digest
 		}
-		out = appendBehind(out, yqRepository, image, ref.tag, want.image.tag, raised)
+		order, ok := compareExact(ref.tag, want.image.tag)
+		if !ok {
+			out = append(out, finding{what: yqRepository, why: fmt.Sprintf("%q %s", ref.tag, noExactReason)})
+			continue
+		}
+		if order >= 0 {
+			continue
+		}
+		edit, err := replacing(doc, image, raised)
+		if err != nil {
+			out = append(out, finding{what: yqRepository, why: notPlain})
+			continue
+		}
+		out = append(out, finding{what: yqRepository, raised: raised, edits: []textEdit{edit}})
 	}
 	return out
 }

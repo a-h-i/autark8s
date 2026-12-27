@@ -13,9 +13,6 @@
   "flux": {
     "managerFilePatterns": ["/^kubernetes/.+\\.ya?ml$/"]
   },
-  "ansible-galaxy": {
-    "managerFilePatterns": ["/^cli/internal/project/starter/ansible/requirements\\.yml\\.tmpl$/"]
-  },
   "kubernetes": {
     "managerFilePatterns": [
       "/^kubernetes/.+\\.ya?ml$/",
@@ -30,7 +27,7 @@
     {
       "customType": "regex",
       "description": "The Ansible collections, each at the commit of a release",
-      "managerFilePatterns": ["/^ansible/requirements\\.yml$/"],
+      "managerFilePatterns": ["/(^|/)ansible/requirements\\.yml(\\.tmpl)?$/"],
       "matchStrings": [
         "name: https://github\\.com/(?<depName>[^\\s]+)\\.git\\n\\s+type: git\\n\\s+version: (?<currentDigest>[a-f0-9]{40}) # (?<currentValue>\\S+)"
       ],
@@ -267,12 +264,6 @@
     }
   ],
   "packageRules": [
-    {
-      "description": "ansible/requirements.yml pins commits, which a custom manager updates with their versions",
-      "matchManagers": ["ansible-galaxy"],
-      "matchFileNames": ["ansible/requirements.yml"],
-      "enabled": false
-    },
     {
       "description": "protoc-gen-go-grpc's releases in grpc/grpc-go are tagged cmd/protoc-gen-go-grpc/vX.Y.Z; the vX.Y.Z tags there are grpc-go's own",
       "matchDepNames": ["protoc-gen-go-grpc"],
