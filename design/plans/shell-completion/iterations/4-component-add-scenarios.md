@@ -1,8 +1,8 @@
-Status: proposed
+Status: approved 2026-12-27
 
 # `cluster component add`: scenarios
 
-Iteration 4 of [the plan](../design.md#iterations). The [open questions](#questions-for-the-maintainer) are the maintainer's; the scenarios are written as if each recommendation is taken.
+Iteration 4 of [the plan](../design.md#iterations). What was decided about it is in [the decisions](../decisions.md#cluster-component-add).
 
 ## Scenarios
 
@@ -52,14 +52,6 @@ Run on 2026-12-27 with the CLI built from `main` at `c5d3954b`, in a copy of `fi
 
 **The component** is one of the 13 names the CLI carries (`component.List()` in `cli/internal/component/component.go`), such as `app:zot`. `--help` lists them with a summary each. They are compiled in, so offering them opens no file of the project and no secret.
 
-## Questions for the maintainer
-
-1. **Does completing the component belong in this iteration?** Recommended: yes. The names are harder to remember than a cluster's, and the approved design has them here. A trial build took about 15 lines: `completion.Names` takes one kind per position, and one new kind lists the components. Leaving it for later saves that, and leaves Tab offering file names after the cluster.
-2. **Does Tab show each component's summary beside its name?** Recommended: yes. It costs one line, and a name such as `app:radar` says little. In bash the list then takes a line per component. Cluster and host names have no summary to show.
-3. **Does Tab offer components the cluster already has?** Recommended: yes, all 13. Leaving them out means opening the cluster's files on Tab, which no completion does. Adding one again changes nothing, and the command says so.
-4. **Is the refusal the one other commands give?** Recommended: yes, `the project has no cluster settings (<project>/topology/clusters/settings.yaml)`. A name with neither file nor folder gets it too, in place of today's `the project has no kubernetes folder for cluster ...`. A topology file that can't be read is refused as well.
-5. **What of a real cluster with a layer that has no `kustomization.yaml`?** It also ends half-written: with `controllers/kustomization.yaml` deleted, adding `infra:cloudnative-pg` to `ci` changed `configs/` and then failed. Refusing non-clusters does not cure this. Recommended: not here, but an issue of its own, and #1439 closes with this iteration. The adopter must have removed a file that `cluster add` writes, and the error names it. The cure is to check every layer before the first write.
-
 ## How they are shown
 
 - **No new test file, stub, fixture, container or live run.** `cli/autark8s/main_test.go`, `cli/autark8s/cmd/completion/completion_test.go` and `cli/internal/project/component_test.go` each grow. Nothing here changes what a host, VM or cluster runs.
@@ -73,3 +65,4 @@ Run on 2026-12-27 with the CLI built from `main` at `c5d3954b`, in a copy of `fi
 - **What earlier iterations built and their tests hold:** finding the project, silence outside one, that Tab runs no tool, and no names after `--`.
 - **What the command does for a cluster:** the files it writes, an unknown component, one that needs another first. None of it changes.
 - **Which components fit the cluster.** Tab offers one the command then refuses, such as `infra:openbao` without a data disk, as it does for hosts.
+- **A cluster with a layer that has no `kustomization.yaml`.** Adding a component there also ends half-written, and refusing folders that are no cluster does not cure it. It is [#1612](https://github.com/a-h-i/autark8s/issues/1612). [#1439](https://github.com/a-h-i/autark8s/issues/1439) closes with this iteration.
