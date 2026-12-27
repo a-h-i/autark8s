@@ -81,8 +81,17 @@ autark8s host configure <new-host>
 In step 3 the plan then differs from the same host's:
 
 - It moves the API name's DNS record from `<old-host>`'s address to `<new-host>`'s.
-- It creates the cluster's network and Talos ISO on `<new-host>` if no VM of `<cluster>` ran there yet (not run; from the module).
+- It updates `<cp>`'s `talos_machine` in place, since the machine config changes with the host.
+- It creates the cluster's network and Talos ISO on `<new-host>` if no VM of `<cluster>` ran there yet.
 - If `topology/clusters/<cluster>.yaml` puts no other VM of `<cluster>` on `<old-host>`, it destroys the cluster's network and Talos ISO on `<old-host>`; if it does, it must leave both, otherwise answer `no` (keeping both was not run).
+
+With one control plane, the worker on a third host and no VM of the cluster left on `<old-host>`, that is `Plan: 6 to add, 2 to change, 3 to destroy`.
+
+After the plan, sync also prints this line, which is expected here: no node answers yet, so sync could not check which version the cluster runs.
+
+```text
+could not read which Kubernetes version <cluster> runs: <reason>
+```
 
 The apply takes about two minutes, and the recovery then goes as on the same host.
 
