@@ -5,11 +5,11 @@
 
 # Usage: tests/host-vm/install [--keep] [<scenario>...]
 #
-# Runs the install playbook against throwaway VMs, one for each scenario; with none named, all four:
-#   uefi-one-drive              installs it
-#   uefi-mirror-reinstalled     installs it, sets it up, and installs over it while it runs with a VM on it
-#   bios-one-drive-reinstalled  installs it, and installs over it while it runs
-#   bios-mirror                 installs it, sets it up, proves the mirror, and boots it from each drive
+# Runs the install playbook against throwaway VMs, one for each scenario; with none named, all three:
+#   uefi-mirror-reinstalled  installs it, runs host configure, and installs over it while it runs with a VM on it
+#   bios-one-drive           installs it
+#   bios-mirror              installs it, sets it up, proves the mirror, and boots it from each drive
+# tests/host-vm/image installs a UEFI host with one drive, and checks it in the same way.
 # Installs it: the VM starts in AlmaLinux's installer, which runs from memory as a rescue system does, and
 #   `autark8s host install` installs the host file of that machine (tests/host-vm/vm.sh) on it. `autark8s host
 #   unlock` opens the root, tests/host-vm/check-install checks what the install left, and the unlock settings must be
@@ -35,7 +35,7 @@ source "$here/tree.sh"
 source "$here/repo.sh"
 source "$here/installer.sh"
 
-all=(uefi-one-drive uefi-mirror-reinstalled bios-one-drive-reinstalled bios-mirror)
+all=(uefi-mirror-reinstalled bios-one-drive bios-mirror)
 keep=false
 scenarios=()
 while [[ $# -gt 0 ]]; do
@@ -114,12 +114,17 @@ installed() {
     || vm_die "the install did not leave the unlock settings the host playbook keeps"
 }
 
-# set_up: host configure on the installed host, and the host's next boot.
-set_up() {
-  play "host configure's dry run, on the host as installed" plan.log
+# configure: host configure on the installed host, and what udev then says of its disks.
+configure() {
   play "host configure" configure.log --apply
   # The script goes as an argument, not on stdin, where a command it runs would read the rest of it.
   vm_ssh "bash -c $(printf '%q' "$(<"$here/check-probed")") check-probed" </dev/null >&2 || vm_die "udev's database does not say what the disks hold after host configure"
+}
+
+# set_up: host configure between its dry runs, and the host's next boot.
+set_up() {
+  play "host configure's dry run, on the host as installed" plan.log
+  configure
   vm_reboot "$HOST_VM_STATE/tree-head"
   play "host configure's dry run, after the reboot" plan-again.log
 }
@@ -129,13 +134,10 @@ host_state() {
   vm_ssh 'cat /proc/sys/kernel/random/boot_id; ! pgrep -x qemu-kvm >/dev/null || echo "a VM runs"; test ! -e /run/autark8s-install && echo "no kickstart"'
 }
 
-# install_over [with-guest]: the install runs over the running host, with a VM on it when asked.
+# install_over: the install runs over the running host, with a VM on it.
 install_over() {
-  local state=$HOST_VM_STATE want="no kickstart" before
-  [[ $# -eq 0 ]] || {
-    install_guest
-    want="a VM runs"$'\n'$want
-  }
+  local state=$HOST_VM_STATE want="a VM runs"$'\n'"no kickstart" before
+  install_guest
   vm_ssh 'touch /usr/local/of-the-old-system' || vm_die "can't mark the old system"
   before=$(host_state)
   [[ ${before#*$'\n'} == "$want" ]] || vm_die "the host is not ready for the install over it: $before"
@@ -145,7 +147,7 @@ install_over() {
     tail -n 60 "$state/running-dry.log" >&2
     vm_die "the dry run refused a host that runs from its disk ($state/running-dry.log)"
   }
-  [[ $# -eq 0 ]] || grep -q '1 VM runs on the server (qemu-kvm): the install ends it' "$state/running-dry.log" \
+  grep -q '1 VM runs on the server (qemu-kvm): the install ends it' "$state/running-dry.log" \
     || vm_die "the dry run did not warn of the running VM ($state/running-dry.log)"
   grep -q 'a block device: the server runs an installed system' "$state/running-dry.log" \
     || vm_die "the dry run did not say the server runs an installed system ($state/running-dry.log)"
@@ -169,9 +171,8 @@ install_over() {
 install_tree_info
 for scenario in "${scenarios[@]}"; do
   case $scenario in
-    uefi-one-drive) vm_variant uefi ;;
     uefi-mirror-reinstalled) vm_variant uefi-mirror ;;
-    bios-one-drive-reinstalled) vm_variant bios ;;
+    bios-one-drive) vm_variant bios ;;
     bios-mirror) vm_variant bios-mirror ;;
   esac
   HOST_VM_STATE=$(mktemp -d "$cache/install/$scenario.XXXXXX")
@@ -185,10 +186,9 @@ for scenario in "${scenarios[@]}"; do
   installed
   case $scenario in
     uefi-mirror-reinstalled)
-      set_up
-      install_over with-guest
+      configure
+      install_over
       ;;
-    bios-one-drive-reinstalled) install_over ;;
     bios-mirror)
       set_up
       prove_mirror
