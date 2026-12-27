@@ -32,7 +32,7 @@ array() {
   shift 2
   mdadm --create "/dev/md/$name" --run --homehost="$host_name" --level=1 --raid-devices=$# --metadata="$metadata" "$@"
   wipefs -a "/dev/md/$name"
-  # Anaconda takes a member from udev's record, and udev misses a write to a partition while it handles an event of it.
+  # Anaconda reads the array signature of each member from udev's record, which can be older than what mdadm wrote.
   udevadm trigger --settle --action=change "$@"
 }
 
