@@ -25,7 +25,6 @@ All are published.
 
 | Item                                                                                                                                                                                                             | Kind   |
 | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------ |
-| [#1317](https://github.com/a-h-i/autark8s/issues/1317): the replace page says how long it takes, measured in the walk of its case                                                                                | write  |
 | A live walk of each case by an agent with only the published pages. First: one of three lost, and the only control plane lost with a snapshot. The etcd restore and the entry page's new routes follow 3a and 4b | verify |
 
 ## Iteration 3a: a dead host

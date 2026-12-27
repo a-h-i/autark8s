@@ -4,6 +4,7 @@
 - **Triggered by:** a control plane's VM and its volumes are gone, the other two control planes run and the API answers, and its host can run the replacement. Not sure? [A control plane has failed](../troubleshooting/control-plane-failed.md).
 - **Don't:** follow the restore page for lost quorum: it wipes a control plane's etcd data, and here that data is good. Follow this page from step 1 instead.
 - **You lose:** nothing. Etcd keeps quorum on the two control planes that run, and one `cluster sync` makes the lost one again with the same name and address.
+- **Time:** about 5 minutes on a small cluster.
 
 This page was run with the VM and its volumes destroyed, and the replacement on the same host. With two of the three lost, etcd has no quorum: that is not this page.
 
@@ -90,13 +91,13 @@ Items 1 and 2 hold within 5 minutes of the apply's end. Until then, run a comman
    ```
 
    - Expected: three members, `LEARNER` `false`, `<dead>` among them with a new ID. No member has the ID you noted.
-   - **Stop** on an extra or a missing member, the old ID, or a learner still there after 5 minutes. Remove no member by its name, and don't run the recovery again.
+   - **Stop** if, after those 5 minutes, a member is extra or missing, the old ID is still listed or one is still a learner. Remove no member by its name, and don't run the recovery again.
 
 2. Check the cluster:
 
    ```sh
    eval "$(autark8s cluster kubeconfig <cluster>)"
-   talosctl -n <every control plane's ip> etcd status
+   talosctl -n <dead ip>,<ip>,<other ip> etcd status
    kubectl get nodes
    kubectl -n flux-system get kustomizations
    ```
@@ -111,7 +112,7 @@ Items 1 and 2 hold within 5 minutes of the apply's end. Until then, run a comman
 
    - Expected: `<cluster> matches its topology: nothing changed`. If it asks to make changes instead, answer no and **stop**.
 
-Last, inspect the cluster's health: deployments, pods and the rest, across the cluster.
+Last, inspect the cluster's health: deployments, pods and the rest, across the cluster. A pod on the new control plane can take a few minutes more to start.
 
 ## What was not run
 
