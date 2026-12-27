@@ -11,7 +11,8 @@ command under strace and fails the task when it used a file of the repository th
 - a file it opened must be one mise keys on;
 - a path it looked for and did not find must match a source, so that mise runs the task when it appears;
 - a folder it listed must have `<folder>/**` on the list, or `**` on it or an ancestor (the root: `*`, `**` or
-  `**/*`), so that a new file does.
+  `**/*`), so that a new file does;
+- a folder it mounted, such as into a container, must be listed whole: a read there has the mount's path.
 A source that starts with `!` takes paths off the list, and one after it takes them back. Paths git ignores are not
 held, nor the ones a command of `cache.command_inputs` names on a line that starts with `ambient: `. An exclusion
 that takes only some files out of a folder, such as `!data/*.json`, is not held against a listing of that folder. A
@@ -26,6 +27,7 @@ build:cli finds that CLI on PATH; any other finds no autark8s there. A dependenc
 unless MISE_TASK_SKIP names it: mise then stores no result.
 """
 
+import array
 import collections
 import glob
 import json
@@ -36,7 +38,7 @@ import subprocess
 import sys
 import tempfile
 
-SYSCALLS = "%file,getdents,getdents64,fchdir,clone,clone3,?fork,?vfork"
+SYSCALLS = "%file,getdents,getdents64,fchdir,clone,clone3,?fork,?vfork,setns,unshare"
 CLONES = {"clone", "clone3", "fork", "vfork"}
 OPENS = {"open", "openat", "openat2", "execve", "execveat"}
 LOOKUPS = OPENS | {
@@ -53,7 +55,8 @@ RESUMED = re.compile(r"^<\.\.\. \w+ resumed>(.*)$")
 UNFINISHED = " <unfinished ...>"
 CALL = re.compile(r"^(\w+)\((.*)\)\s+= (.+)$")
 PATH_ARG = re.compile(rf"^(?:(?P<at>AT_FDCWD|-?\d+)(?:{FD_PATH})?, )?{STRING}")
-OUTER_PID = re.compile(r"/\* (\d+) in strace's PID NS \*/")
+MOUNT = re.compile(rf"^{STRING}, {STRING}, (?:{STRING}|NULL|0x\w+), ([^,]*)(?:, {STRING})?")
+OTHER_NAMESPACE = re.compile(r"^\d+<(?:cgroup|ipc|mnt|net|time|user|uts):")
 
 
 class Unreadable(Exception):
@@ -66,20 +69,37 @@ def decode(text):
 
 
 class Trace:
-    """What strace logs say their commands opened, missed and listed, as absolute paths."""
+    """What strace logs say their commands opened, missed, listed and mounted, as absolute paths.
+
+    A process in a PID namespace of its own reports its children by that namespace's numbers, which name no process of
+    the log. Such a child is a stranger: where a call doesn't show its folder, it may be any that a process inside had.
+    """
 
     def __init__(self, root):
-        self.opened, self.missed, self.listed = set(), set(), set()
+        self.opened, self.missed, self.listed, self.mounted = set(), set(), set(), set()
         self.root = root
 
-    def read(self, lines):
-        """Adds one log: the calls of one command and of every process it started."""
+    def read(self, path):
+        """Adds one log, which can be larger than memory: the calls of one command and of every process it started."""
+        with open(path, "rb") as log, open(path, "rb") as self.log:
+            self.read_lines(log)
+
+    def read_lines(self, log):
         # Per process: its folder (a box, shared by threads), the folders it has opened, and its unfinished call.
         self.cwd, self.folders, self.pending = {}, {}, {}
-        # A new process's lines wait until its parent says it started it, which gives it its folder.
+        # A new process's lines wait, as offsets, until its parent says it started it, which gives it its folder.
         self.known, self.held = set(), {}
+        # The processes inside another PID namespace, those whose next child will be, and what the inside ones had.
+        self.inside, self.entering, self.strangers = set(), set(), set()
+        self.inside_cwds, self.inside_folders = set(), set()
+        # What waits for the whole log: relative paths and listings of strangers.
+        self.adrift, self.unnamed = [], None
+        self.overlays, self.unmounted = set(), set()
         self.ran = False
-        for line in lines:
+        start = end = 0
+        for raw in log:
+            start, end = end, end + len(raw)
+            line = raw.decode("utf-8", "surrogateescape")
             match = LINE.match(line.rstrip("\n"))
             if not match:
                 raise Unreadable(line)
@@ -89,28 +109,69 @@ class Trace:
             if pid in self.known:
                 self.line(pid, match[2], line)
             else:
-                self.held.setdefault(pid, []).append((match[2], line))
+                self.held.setdefault(pid, array.array("Q")).append(start)
+        self.strangers = set(self.held)
+        self.inside |= self.strangers
+        # In the log's order: a thread's execve ends in its process's line.
+        waiting = array.array("Q")
         while self.held:
-            self.release(next(iter(self.held)))
+            waiting.extend(self.held.popitem()[1])
+        self.lines_at(sorted(waiting))
         for pid, start in self.pending.items():
             self.call(pid, start + ") = ?", start)
+        self.settle()
         if not self.ran:
             raise Unreadable("it shows no command that started")
 
     def release(self, pid):
         self.known.add(pid)
-        for rest, line in self.held.pop(pid, []):
-            self.line(pid, rest, line)
+        self.lines_at(self.held.pop(pid, ()))
+
+    def lines_at(self, offsets):
+        for offset in offsets:
+            self.log.seek(offset)
+            line = self.log.readline().decode("utf-8", "surrogateescape")
+            self.line(*LINE.match(line.rstrip("\n")).groups(), line)
+
+    def settle(self):
+        """Places what strangers did in every folder it may have been in, and overlays' paths in what they lie over."""
+        for path, found, line in self.adrift:
+            if None in self.inside_cwds:
+                raise Unreadable(f"the folder of a relative path is unknown: {line}")
+            found.update(os.path.join(folder, path) for folder in self.inside_cwds)
+        if self.unnamed:
+            if not self.inside_folders:
+                raise Unreadable(self.unnamed)
+            self.listed |= self.inside_folders
+        for found in (self.opened, self.missed, self.listed, self.mounted):
+            for target, lower in self.overlays:
+                under = {lower + path[len(target) :] for path in found if f"{path}/".startswith(f"{target}/")}
+                # What was opened there and isn't in the folder below was written there.
+                found |= {path for path in under if found is not self.opened or os.path.lexists(path)}
+
+    def had_inside(self, pid):
+        self.inside_cwds.add(self.folder(pid))
+        self.inside_folders |= self.folders.get(pid, set())
 
     def started(self, parent, args, result):
-        outer = OUTER_PID.search(result) or re.match(r"([1-9]\d*)", result)
-        if not outer:
+        number = re.match(r"([1-9]\d*)", result)
+        if parent in self.inside:
             return
-        child = outer[1]
+        if result == "?":
+            # Its child, if it had one, is a stranger.
+            self.had_inside(parent)
+        if not number:
+            return
+        child = number[1]
         box = self.cwd.setdefault(parent, [None])
         self.cwd[child] = box if "CLONE_FS" in args else list(box)
         folders = self.folders.setdefault(parent, set())
         self.folders[child] = folders if "CLONE_FILES" in args else set(folders)
+        self.entering.discard(child)
+        self.inside.discard(child)
+        if "CLONE_NEWPID" in args or parent in self.entering:
+            self.inside.add(child)
+            self.had_inside(child)
         self.release(child)
 
     def folder(self, pid):
@@ -118,6 +179,21 @@ class Trace:
 
     def set_folder(self, pid, path):
         self.cwd.setdefault(pid, [None])[0] = path
+        if pid in self.inside:
+            self.inside_cwds.add(path)
+
+    def place(self, pid, at, base, path, found, line):
+        """Adds the path to those found, as an absolute one."""
+        if os.path.isabs(path):
+            found.add(path)
+        elif base:
+            found.add(os.path.join(decode(base), path))
+        elif at in (None, "AT_FDCWD") and pid in self.strangers:
+            self.adrift.append((path, found, line))
+        elif at in (None, "AT_FDCWD") and self.folder(pid) is not None:
+            found.add(os.path.join(self.folder(pid), path))
+        else:
+            raise Unreadable(f"the folder of a relative path is unknown: {line}")
 
     def line(self, pid, rest, line):
         # A call that a dying thread or the end of strace cut off returned nothing.
@@ -131,6 +207,8 @@ class Trace:
             elif not superseded:
                 # The number may come back as a new process's.
                 self.known.discard(pid)
+                self.folders.pop(pid, None)
+                self.cwd.pop(pid, None)
             return
         resumed = RESUMED.match(rest)
         if resumed:
@@ -155,7 +233,9 @@ class Trace:
         elif name.startswith("getdents"):
             listed = re.match(rf"\d+{FD_PATH}", args)
             if listed:
-                self.listed.add(decode(listed[1]))
+                self.listed |= {decode(listed[1])} - self.unmounted
+            elif pid in self.strangers:
+                self.unnamed = line
             elif self.folders.get(pid):
                 # strace can't name the descriptor of a process that forbids dumps: any folder it opened may be it.
                 self.listed |= self.folders[pid]
@@ -169,6 +249,19 @@ class Trace:
                 self.set_folder(pid, None)
         elif name == "chdir":
             self.change_dir(pid, args, result)
+        elif name in ("setns", "unshare"):
+            unnamed = args.endswith(", 0") and not OTHER_NAMESPACE.match(args)
+            if result == "0" and ("CLONE_NEWPID" in args or unnamed):
+                self.entering.add(pid)
+        elif name == "mount" and result == "0":
+            self.mount(pid, args, line)
+        elif name in ("umount", "umount2") and result == "0":
+            self.unmounted.add(os.path.join(self.folder(pid) or "", decode(PATH_ARG.match(args)[3])))
+        elif name == "open_tree" and "OPEN_TREE_CLONE" in args and not result.startswith("-1"):
+            source = PATH_ARG.match(args)
+            if source:
+                at, base, path, _ = source.groups()
+                self.place(pid, at, base, decode(path), self.mounted, line)
         elif name in LOOKUPS:
             self.lookup(pid, name, args, result, line)
 
@@ -181,6 +274,20 @@ class Trace:
             base = self.folder(pid)
             target = os.path.join(base, target) if base else None
         self.set_folder(pid, target)
+
+    def mount(self, pid, args, line):
+        mounted = MOUNT.match(args)
+        if not mounted:
+            return
+        source, target, kind, flags, options = (mounted[i] for i in (1, 3, 5, 7, 8))
+        if "MS_BIND" in flags and "MS_REMOUNT" not in flags:
+            self.place(pid, None, None, decode(source), self.mounted, line)
+        elif kind == "overlay" and options:
+            lowers = re.search(r"(?:^|,)lowerdir=([^,]*)", decode(options))
+            for lower in lowers[1].split(":") if lowers else ():
+                if os.path.isabs(lower):
+                    self.overlays.add((decode(target), lower))
+                    self.unmounted.discard(decode(target))
 
     def lookup(self, pid, name, args, result, line):
         match = PATH_ARG.match(args)
@@ -195,28 +302,24 @@ class Trace:
             raise Unreadable(line)
         if not path:
             return
-        failed = result.startswith("-1")
+        # strace reports ENOSYS for a thread's execve that worked.
+        failed = result.startswith("-1") and not (name.startswith("execve") and "ENOSYS" in result)
         absent = failed and result.split()[1] in ABSENT
         opened = not failed and name in OPENS
         if not absent and not opened:
             return
-        if not os.path.isabs(path):
-            if base:
-                base = decode(base)
-            elif at in (None, "AT_FDCWD"):
-                base = self.folder(pid)
-            if base is None:
-                raise Unreadable(f"the folder of a relative path is unknown: {line}")
-            path = os.path.join(base, path)
         if name.startswith("execve") and result == "0":
             self.ran = True
         if absent:
-            self.missed.add(path)
+            self.place(pid, at, base, path, self.missed, line)
             return
         if "O_DIRECTORY" in args:
-            self.folders.setdefault(pid, set()).add(path)
+            folders = self.folders.setdefault(pid, set())
+            self.place(pid, at, base, path, self.inside_folders if pid in self.strangers else folders, line)
+            if pid in self.inside:
+                self.inside_folders |= folders
             return
-        self.opened.add(path)
+        self.place(pid, at, base, path, self.opened, line)
         returned = re.match(r"\d+<(/(?:\\.|[^>\\])*)>", result)
         if returned:
             self.opened.add(decode(returned[1]))
@@ -337,10 +440,23 @@ def last_match(sources, path):
     return added
 
 
+def files_below(root, folder):
+    """The files of a folder of the repository that git doesn't ignore."""
+    files = {
+        os.path.normpath(os.path.relpath(os.path.join(parent, name), root))
+        for parent, _, names in os.walk(os.path.join(root, folder))
+        for name in names
+    }
+    return not_ignored(root, {path for path in files if ".git" not in path.split("/")})
+
+
 def unlisted(root, trace, sources, keyed, shared):
     """What the sources miss: (kind, path) pairs."""
     added = [source for source in sources if not source.startswith("!")]
-    opened = not_ignored(root, {p for p in in_repo(root, trace.opened) if not os.path.isdir(os.path.join(root, p))})
+    mounted = not_ignored(root, in_repo(root, trace.mounted))
+    folders = {path for path in mounted if os.path.isdir(os.path.join(root, path))}
+    used = in_repo(root, trace.opened) | mounted
+    opened = not_ignored(root, {path for path in used if not os.path.isdir(os.path.join(root, path))})
     missed = not_ignored(root, in_repo(root, trace.missed))
     listed = not_ignored(root, in_repo(root, trace.listed))
     opened = {path for path in opened if not covered(shared, path)}
@@ -352,6 +468,13 @@ def unlisted(root, trace, sources, keyed, shared):
         if not covered_folder(added, path) or last_match(sources, f"{path}/new") is False
     ]
     problems += [
+        ("mounted", path)
+        for path in sorted(folders)
+        if not covered_folder(added, path)
+        or last_match(sources, f"{path}/new") is False
+        or any(not covered(shared, file) for file in files_below(root, path) - keyed)
+    ]
+    problems += [
         ("looked for", path)
         for path in sorted(missed)
         if not last_match(sources, path) and not os.path.lexists(os.path.join(root, path))
@@ -360,9 +483,10 @@ def unlisted(root, trace, sources, keyed, shared):
 
 
 def write_sources(root, task_file, sources, problems, source_files):
-    folders = ["*" if path == "." else f"{path}/**" for kind, path in problems if kind == "listed"]
+    whole = {"listed": "*", "mounted": "**"}
+    folders = [whole[kind] if path == "." else f"{path}/**" for kind, path in problems if kind in whole]
     patterns = [pattern(folder) for folder in folders]
-    files = [path for kind, path in problems if kind != "listed" and not covered(patterns, path)]
+    files = [path for kind, path in problems if kind not in whole and not covered(patterns, path)]
     tops = collections.Counter(path.split("/")[0] for path in (*folders, *files) if "/" in path)
     # A task with --source-files works on each file of its list, so its list is never widened.
     wide = set() if source_files else {top for top, count in tops.items() if count >= 6}
@@ -449,15 +573,14 @@ def task_environment(root, depends, masks):
 def tracer_died(log):
     """Whether the trace lacks the end of the command it started with, so that strace stopped before it."""
     try:
-        with open(log, encoding="utf-8", errors="surrogateescape") as handle:
-            lines = handle.read().splitlines()
+        with open(log, "rb") as handle:
+            first = handle.readline().split()
+            if not first:
+                return True
+            end = re.compile(re.escape(first[0]) + rb"\s+\+\+\+ (exited with|killed by) ")
+            return not any(end.match(line) for line in handle)
     except FileNotFoundError:
         return True
-    if not lines:
-        return True
-    first = lines[0].split()[0]
-    end = re.compile(rf"{re.escape(first)}\s+\+\+\+ (exited with|killed by) ")
-    return not any(end.match(line) for line in lines)
 
 
 def tracer(log):
@@ -466,7 +589,6 @@ def tracer(log):
         "-f",
         "--seccomp-bpf",
         "--kill-on-exit",
-        "--decode-pids=pidns",
         "-q",
         "-y",
         "-s",
@@ -561,8 +683,7 @@ def run_checked(root, task, task_file, info, command, work, source_files):
             return status
         trace = Trace(root)
         try:
-            with open(log, encoding="utf-8", errors="surrogateescape") as handle:
-                trace.read(handle)
+            trace.read(log)
         except Unreadable as error:
             print(f"traced: can't read the trace, so {task} is not proven: {str(error).strip()}", file=sys.stderr)
             return status or 1

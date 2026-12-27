@@ -286,6 +286,41 @@ fake_strace() {
   [ "$status" -eq 0 ]
 }
 
+# little_memory: python3 with less than the trace of the test needs when it is kept, first on PATH.
+little_memory() {
+  printf '#!/bin/sh\nulimit -d 150000\nexec "%s" "$@"\n' "$(python3 -c 'import sys; print(sys.executable)')" >"$BATS_TEST_TMPDIR/fake/python3"
+  chmod +x "$BATS_TEST_TMPDIR/fake/python3"
+}
+
+@test "a trace larger than the memory there is, is read to its end" {
+  task '"data/one"' 'true'
+  # 200 MB, the last read unlisted, by a process whose start is shown after its calls.
+  fake_strace 'printf "1 execve(\"/bin/sh\", [], []) = 0\n" >"$log"
+long=$(printf "%04000d" 0)
+yes "2 newfstatat(AT_FDCWD</tmp>, \"/tmp/$long\", 0x1, 0) = 0" | head -n 50000 >>"$log"
+printf "%s\n" "2 openat(AT_FDCWD</tmp>, \"'"$co"'/data/two\", O_RDONLY) = 3" "1 clone(child_stack=NULL, flags=SIGCHLD) = 2" "2 +++ exited with 0 +++" "1 +++ exited with 0 +++" >>"$log"'
+  echo two >data/two
+  little_memory
+  PATH=$BATS_TEST_TMPDIR/fake:$PATH one
+  [ "$status" -ne 0 ]
+  [[ $output == *"opened: data/two"* ]]
+}
+
+@test "many processes of a parent that opened many folders are read in little memory" {
+  task '"data/one"' 'true'
+  fake_strace 'awk -v co="'"$co"'" "BEGIN {
+    print \"1 execve(\\\"/bin/sh\\\", [], []) = 0\"
+    for (i = 0; i < 2000; i++) printf \"1 openat(AT_FDCWD</tmp>, \\\"/tmp/%d\\\", O_RDONLY|O_DIRECTORY) = 3</tmp/%d>\\n\", i, i
+    for (i = 2; i < 20000; i++) printf \"1 clone(child_stack=NULL, flags=SIGCHLD) = %d\\n%d +++ exited with 0 +++\\n\", i, i
+    printf \"1 openat(AT_FDCWD</tmp>, \\\"%s/data/two\\\", O_RDONLY) = 3\\n1 +++ exited with 0 +++\\n\", co
+  }" >"$log"'
+  echo two >data/two
+  little_memory
+  PATH=$BATS_TEST_TMPDIR/fake:$PATH one
+  [ "$status" -ne 0 ]
+  [[ $output == *"opened: data/two"* ]]
+}
+
 # dying_strace <times>: a strace that dies that many times, its trace cut short, then traces a command that passes.
 dying_strace() {
   fake_strace 'echo run >>"'"$BATS_TEST_TMPDIR"'/runs"
@@ -768,6 +803,149 @@ os.execv("./program", ["program"])' '"data/sub/program"'
   PATH=$BATS_TEST_TMPDIR/fake:$PATH one
   [ "$status" -ne 0 ]
   [[ $output == *"the folder of a relative path is unknown"* ]]
+}
+
+# in_pid_namespace: skips the test where a user can't make a PID namespace.
+in_pid_namespace() { unshare -Ur --pid --fork true 2>/dev/null || skip "user namespaces are not available"; }
+
+@test "what a process in a PID namespace of its own reads unlisted fails, by any path" {
+  in_pid_namespace
+  echo two >data/two
+  mkdir data/sub
+  local body
+  for body in "cat $co/data/two" 'cd data && (cat two)' '(cd data; (:); (exec cat two))'; do
+    task '"data/one"' "unshare -Ur --pid --fork bash -c '$body; true'"
+    one
+    [ "$status" -ne 0 ]
+    [[ $output == *"opened: data/two"* ]] || {
+      echo "missed: $body"
+      echo "$output"
+      return 1
+    }
+  done
+}
+
+@test "a relative path whose folder a PID namespace hides is looked for in each folder used there" {
+  task '"data/one"' true
+  # 2 is the namespace's first process; its child calls itself 3 there, and is 9 here.
+  local call enter plain='"1 clone(child_stack=NULL, flags=SIGCHLD) = 2"'
+  trace_of() {
+    fake_strace 'printf "%s\n" "1 execve(\"/bin/sh\", [], []) = 0" "1 openat(AT_FDCWD<'"$co"'>, \"/dev/null\", O_RDONLY) = 3</dev/null>" \
+      '"$1"' "2 chdir(\"data\") = 0" "2 clone(child_stack=NULL, flags=SIGCHLD) = 3" \
+      "9 '"$2"'" "9 +++ exited with 0 +++" "2 +++ exited with 0 +++" "1 +++ exited with 0 +++" >"$log"'
+    PATH=$BATS_TEST_TMPDIR/fake:$PATH one
+  }
+  call='open(\"two\", O_RDONLY) = 4'
+  for enter in '"1 clone(child_stack=NULL, flags=CLONE_NEWPID|SIGCHLD) = 2"' '"1 unshare(CLONE_NEWNS|CLONE_NEWPID) = 0" '"$plain" \
+    '"1 setns(5<pid:[4026533758]>, 0) = 0" '"$plain" '"1 setns(5<anon_inode:[pidfd]>, CLONE_NEWPID) = 0" '"$plain"; do
+    trace_of "$enter" "$call"
+    [ "$status" -ne 0 ]
+    [[ $output == *"opened: data/two"* ]] || {
+      echo "missed after: $enter"
+      echo "$output"
+      return 1
+    }
+  done
+  # A listing by a process that opened no folder strace could name.
+  trace_of "$enter" 'getdents64(4, 0x55d1 /* 3 entries */, 32768) = 72'
+  [ "$status" -ne 0 ]
+  [[ $output == *"can't read the trace"* ]]
+}
+
+@test "a program that a thread inside a PID namespace runs is read, and a thread that never started hides no folder" {
+  task '"data/one"' true
+  # As strace shows them: the thread 9 of 8 runs data/two, and 7 ends while it starts a thread.
+  fake_strace 'printf "%s\n" "1 execve(\"/bin/sh\", [], []) = 0" "1 openat(AT_FDCWD<'"$co"'>, \"/dev/null\", O_RDONLY) = 3</dev/null>" \
+    "1 clone(child_stack=NULL, flags=CLONE_NEWPID|SIGCHLD) = 2" "7 clone(child_stack=0x1, flags=CLONE_THREAD <unfinished ...>" \
+    "7 +++ exited with 1 +++" "8 clone(child_stack=0x1, flags=CLONE_THREAD) = 4" "9 execve(\"data/two\", [], [] <unfinished ...>" \
+    "8 +++ superseded by execve in pid 9 +++" "8 <... execve resumed>) = -1 ENOSYS (Function not implemented)" \
+    "8 +++ exited with 0 +++" "1 +++ exited with 0 +++" >"$log"'
+  PATH=$BATS_TEST_TMPDIR/fake:$PATH one
+  [ "$status" -ne 0 ]
+  [[ $output == *"opened: data/two"* ]] || {
+    echo "$output"
+    return 1
+  }
+}
+
+@test "a child's number inside a PID namespace is not taken for the process outside that has it" {
+  task '"data/one"' true
+  fake_strace 'printf "%s\n" "1 execve(\"/bin/sh\", [], []) = 0" "1 openat(AT_FDCWD<'"$co"'>, \"/dev/null\", O_RDONLY) = 3</dev/null>" \
+    "1 clone(child_stack=NULL, flags=CLONE_NEWPID|SIGCHLD) = 2" "1 clone(child_stack=NULL, flags=SIGCHLD) = 3" \
+    "3 chdir(\"data\") = 0" "2 chdir(\"/\") = 0" "2 clone(child_stack=NULL, flags=SIGCHLD) = 3" \
+    "3 open(\"two\", O_RDONLY) = 4" "1 +++ exited with 0 +++" >"$log"'
+  PATH=$BATS_TEST_TMPDIR/fake:$PATH one
+  [ "$status" -ne 0 ]
+  [[ $output == *"opened: data/two"* ]]
+}
+
+@test "a repository folder mounted elsewhere is held whole, and a file by itself" {
+  in_pid_namespace
+  echo two >data/two
+  mkdir "$BATS_TEST_TMPDIR/there"
+  touch "$BATS_TEST_TMPDIR/file"
+  local mount="mount --bind $co/data $BATS_TEST_TMPDIR/there && cat $BATS_TEST_TMPDIR/there/one"
+  task '"data/one"' "unshare -Urm bash -c '$mount'"
+  one
+  [ "$status" -ne 0 ]
+  [[ $output == *"mounted: data"* ]]
+  task '"data/**", "!data/two"' "unshare -Urm bash -c '$mount'"
+  one
+  [ "$status" -ne 0 ]
+  [[ $output == *"mounted: data"* ]]
+  task '"data/**"' "unshare -Urm bash -c '$mount'"
+  one
+  [ "$status" -eq 0 ]
+  task '"data/one"' "unshare -Urm bash -c 'mount --bind $co/data/two $BATS_TEST_TMPDIR/file && cat $BATS_TEST_TMPDIR/file'"
+  one
+  [ "$status" -ne 0 ]
+  [[ $output == *"opened: data/two"* ]]
+}
+
+@test "TRACED_WRITE lists a mounted folder whole" {
+  in_pid_namespace
+  mkdir "$BATS_TEST_TMPDIR/there"
+  task '"data/one"' "unshare -Urm mount --bind $co/data $BATS_TEST_TMPDIR/there"
+  TRACED_WRITE=1 one
+  [[ $(tr '\n' ' ' <mise-tasks/tests/a/one) == *'"data/one", #MISE   "data/**", #MISE ]'* ]]
+  one
+  [ "$status" -eq 0 ]
+}
+
+@test "a read through an overlay on the repository, as an image build makes, is held by its own path" {
+  in_pid_namespace
+  echo two >data/two
+  mkdir "$BATS_TEST_TMPDIR"/{upper,work,merge}
+  local tmp=$BATS_TEST_TMPDIR overlay
+  # podman mounts with mount(2), and the mount command only when told to.
+  overlay="LIBMOUNT_FORCE_MOUNT2=always mount -t overlay overlay -o lowerdir=$co,upperdir=$tmp/upper,workdir=$tmp/work $tmp/merge"
+  unshare -Urm bash -c "$overlay" 2>/dev/null || skip "a user can't mount an overlay here"
+  task '"data/one"' "unshare -Urm bash -c '$overlay && cat $tmp/merge/data/one $tmp/merge/data/two && echo new >$tmp/merge/new && cat $tmp/merge/new && umount $tmp/merge && ls $tmp/merge'"
+  one
+  [ "$status" -ne 0 ]
+  [[ $output == *"used 1 paths"*"opened: data/two"* ]]
+}
+
+@test "a container: an unlisted file of a mounted repository folder fails the task" {
+  command -v podman >/dev/null || skip "podman is not installed"
+  podman unshare true 2>/dev/null || skip "podman can't run containers here"
+  echo two >data/two
+  # An image of this machine's own programs: nothing is pulled.
+  printf 'FROM scratch\n' | podman build -q -t "localhost/autark8s-traced-test-$$" - >/dev/null 2>&1 || skip "podman can't build here"
+  local mounts=(-v /usr:/usr:ro -v "$co/data:/mnt:ro") run
+  [ ! -d /lib64 ] || mounts+=(-v /usr/lib64:/lib64:ro)
+  [ ! -d /lib ] || mounts+=(-v /usr/lib:/lib:ro)
+  run="podman run --rm --network=none --timeout 60 --security-opt label=disable ${mounts[*]} localhost/autark8s-traced-test-$$ /usr/bin/cat /mnt/two"
+  task '"data/one"' "$run"
+  one
+  local short=$status said=$output
+  task '"data/**"' "$run"
+  one
+  podman rmi -f "localhost/autark8s-traced-test-$$" >/dev/null 2>&1 || true
+  [ "$short" -ne 0 ]
+  [[ $said == *"mounted: data"* ]]
+  [ "$status" -eq 0 ]
+  [[ $output == *two* ]]
 }
 
 @test "a process that forbids dumps never passes on what it listed unseen" {
