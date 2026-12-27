@@ -1,4 +1,4 @@
-Status: draft
+Status: approved 2026-12-27
 
 # Host names: scenarios
 
@@ -24,7 +24,7 @@ Iteration 3 of [the plan](../design.md#iterations). What it rests on is in [the 
 - **Then** I am offered `borealis` only
 - **Level:** a unit test of the completion package
 
-**After `--`, Tab offers no names**
+**After `--`, Tab offers no names, in any command**
 
 - **Given** `autark8s host configure atlas --` typed, where the arguments of `ansible-playbook` begin
 - **When** I press Tab
@@ -51,6 +51,6 @@ As for clusters, the test of the built command takes its commands from the comma
 
 - **What iteration 1 built and its test holds:** finding the project, silence outside one, and that Tab runs no tool. The host commands use the same code.
 - **A server at Hetzner that is no host yet.** `hetzner host rescue` and `reset` also take its IPv4 address. Only Robot knows it, behind a secret and the network, so you type it.
-- **A host the command then refuses,** such as one that is not at Hetzner in a `hetzner host` command. Tab offers every host file, and the command says what is wrong, as today.
+- **A host the command then refuses,** such as one that is not at Hetzner in a `hetzner host` command. [Tab offers every host](../decisions.md#the-hetzner-host-commands-offer-every-host), and the command says what is wrong, as today.
 - **`host add`:** it takes a new name, so it gets no completion.
 - **Hosts as a flag's value,** such as `--host`: [iteration 5](../design.md#iterations).

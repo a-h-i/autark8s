@@ -7,6 +7,19 @@
 - **Decided (maintainer, 2026-12-26):** the name is required. Asking for it in a terminal is a convenience for a forgotten one.
 - **Later:** the question may become a choice from the list, of several for `host configure`.
 
+## Which names are offered
+
+### The `hetzner host` commands offer every host
+
+- **Decided (maintainer, 2026-12-27):** they offer every host of the project, as the `host` commands do.
+- **Why:** "a host" then means one thing in every command, Tab opens no file, and the command says why it refuses one.
+- **Rejected:** only the hosts in a `.hetzner` region.
+
+### After `--`, no names are offered
+
+- **Decided (maintainer, 2026-12-27):** one rule for every command, also for one that would take a name there, such as `host passphrase -- <host>` or `cluster sync -- <cluster>`.
+- **Rejected:** still offering names in the commands that pass nothing on.
+
 ## The iterations
 
 ### Small, and each ships alone

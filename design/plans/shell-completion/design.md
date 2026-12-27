@@ -16,14 +16,14 @@ As [the project model](../../the-project-model.md#the-shell-completes-a-projects
 
 None of this is built before the iteration that uses it, and the lines that commands already have stay valid.
 
-| Need                                                        | How it fits                                                                                                                                               |
-| ----------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Several names (`host configure`)                            | `completion.Repeated(completion.Host)`, which offers no name twice                                                                                        |
-| Kinds by position (`component add`)                         | `completion.Names(completion.Cluster, completion.Component)`                                                                                              |
-| A name that depends on an earlier one (a node of a cluster) | The lister also receives the arguments typed so far, which Cobra already gives                                                                            |
-| A flag's value (`vswitch add --cluster`)                    | The same kinds, through Cobra's `RegisterFlagCompletionFunc`                                                                                              |
-| Pass-through after `--`                                     | No names are offered there. The shell completes file names, as today ([how `--` is told](findings.md#cobra-does-not-tell-a-completion-that----was-typed)) |
-| A choice from the list for a forgotten name                 | A value that says which kind an argument is, since other code can't read that from the function                                                           |
+| Need                                                        | How it fits                                                                                                                                                                                                             |
+| ----------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Several names (`host configure`)                            | `completion.Repeated(completion.Host)`, which offers no name twice                                                                                                                                                      |
+| Kinds by position (`component add`)                         | `completion.Names(completion.Cluster, completion.Component)`                                                                                                                                                            |
+| A name that depends on an earlier one (a node of a cluster) | The lister also receives the arguments typed so far, which Cobra already gives                                                                                                                                          |
+| A flag's value (`vswitch add --cluster`)                    | The same kinds, through Cobra's `RegisterFlagCompletionFunc`                                                                                                                                                            |
+| Pass-through after `--`                                     | [No names are offered there, in any command](decisions.md#after----no-names-are-offered). The shell completes file names, as today ([how `--` is told](findings.md#cobra-does-not-tell-a-completion-that----was-typed)) |
+| A choice from the list for a forgotten name                 | A value that says which kind an argument is, since other code can't read that from the function                                                                                                                         |
 
 ## Which cluster
 
