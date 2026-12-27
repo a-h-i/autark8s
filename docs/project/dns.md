@@ -184,7 +184,7 @@ Sync then writes, for each provider the cluster has a writer file for:
 - **An external-dns,** limited to the zones the cluster writes at that provider, or to `<cluster>.<dns.infra.zone>` in an infra zone shared with other clusters. It writes the Gateway's names.
 - **One `ClusterIssuer/<name>` per issuer in `certificates.issuers`,** rendered in `configs/generated/clusterissuers.yaml` with account Secret `<name>-account`, `email` omitted when unset, and RFC 2136 DNS-01 solvers through the ADI bridge for the same zones.
 - **Files for any DNS writer:** `external-dns-<provider>` and `bridge.yaml` in `controllers/generated/`.
-- **Extra files when `certificates.issuers` is also declared:** an `adi-bridge` entry and `adi-bridge-patch.yaml` in `controllers/generated/`, `clusterissuers.yaml` and the ADI network policy in `configs/generated/`, and `adi-bridge-tsig.sops.yaml` in both `controllers/` and `configs/`.
+- **Extra files when `certificates.issuers` is also declared:** a reference to the platform's `adi-bridge` Deployment and `adi-bridge-patch.yaml` in `controllers/generated/`, `clusterissuers.yaml` and the ADI network policy in `configs/generated/`, and `adi-bridge-tsig.sops.yaml` in both `controllers/` and `configs/`.
 - **TSIG key encryption:** sync creates `adi-bridge-tsig.sops.yaml` encrypted; adding a key for a new provider later needs your age key.
 - **Generated files:** don't edit them by hand.
 - **A provider the cluster stops writing to** loses its external-dns. The records it wrote stay, marked `<cluster>-<provider>`, and so does its key in both TSIG files. Delete the records at the provider, and the key with `sops edit`, if you no longer want them.
@@ -218,7 +218,7 @@ A driver can lack the power to make zones or to grant a writer rights. The dry r
 You don't set these. `autark8s cluster sync` writes `DNS_DOMAIN` (from `dns.infra.zone`) and, when set, `ACME_EMAIL` (from `certificates.issuers.letsencrypt-dns01.acme.email`) into each cluster's `kubernetes/<cluster>/cluster-vars.yaml`, and Flux fills them into the manifests and into your own layer too.
 
 - **`DNS_DOMAIN`** builds the names Grafana and Radar answer on, `grafana.<cluster>.<DNS_DOMAIN>` and `radar.<cluster>.<DNS_DOMAIN>`. Sync makes their records and certificates only with `dns.infra.provider`.
-- **`ACME_EMAIL`** comes from `certificates.issuers.letsencrypt-dns01.acme.email` and is written for manifests that substitute `${ACME_EMAIL}`. Rendered `ClusterIssuer`s in `clusterissuers.yaml` embed each issuer's `email` directly.
+- **`ACME_EMAIL`** is the address the ACME server writes to about `letsencrypt-dns01`'s account, for manifests that use `${ACME_EMAIL}`. Rendered `ClusterIssuer`s hold each issuer's `email` directly.
 
 The address of an ingest that is a cluster of the project, `https://<cluster>.<dns.infra.zone>`, comes from `dns.infra.zone` too, unless `observability.ingest` gives it a `url` ([Project settings](settings.md#observabilityingest)).
 
