@@ -102,7 +102,7 @@ The new VM installs Talos and restarts once. Repeat these for a minute or two. E
 
 - `service "etcd" is not registered on any nodes`;
 - `PHASE` `joining`, with or without an `ERROR` beside it;
-- `STAGE` `running`.
+- `STAGE` `running`; `READY` stays `false`.
 
 On Talos 1.14 the first says `STATE` `Preparing` and the second prints an error. **Don't go on before `STAGE` is `running`:** until the restart, etcd looks ready and the recovery is refused.
 
