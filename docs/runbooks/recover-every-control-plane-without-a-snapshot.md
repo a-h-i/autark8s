@@ -74,11 +74,13 @@ talosctl -n <ip> get machinestatus
 talosctl -n <ip> bootstrap
 ```
 
-Then fetch the kubeconfig. If `cluster kubeconfig` prints an error, `kubectl` reaches no cluster:
+Then fetch the kubeconfig:
 
 ```sh
 eval "$(autark8s cluster kubeconfig <cluster>)"
 ```
+
+- Expected: no error. **If it prints an error, stop:** `kubectl` then reaches no cluster.
 
 ```sh
 kubectl get --raw /readyz
