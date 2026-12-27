@@ -51,7 +51,7 @@ It needs the GitHub CLI (`gh`), installed and logged in. A v0.0 project's CLI do
    - It takes each full release between the pinned one and the target, patches too, then the target: from v0.2.0 to v0.4.0, it takes v0.2.1, v0.3.0 and v0.4.0, with any other patch released between them.
    - It runs the target's CLI when the running one isn't it, after it has verified that CLI ([what it verifies](#what-update-verifies)).
    - From v0.2.0 on, it writes `.mise/autark8s.toml` (the release's versions of the tools the CLI runs and of mise) and makes `mise.toml` include it.
-   - When updating to a release that includes mise-delivered completion, it also writes `.mise/conf.d/autark8s-completion.toml`, which sets up Tab completion and turns on mise's `experimental` setting ([mise delivers it](../../design/the-project-model.md#mise-delivers-it)).
+   - From v0.2.4 on, it also writes `.mise/conf.d/autark8s-completion.toml`, which sets up Tab completion and turns on mise's `experimental` setting.
    - It replaces both files whole: don't edit them.
    - Everything else in `mise.toml` stays.
    - If mise is older than required, `mise lock` stops and names it: update mise, then run `autark8s update --continue`.
