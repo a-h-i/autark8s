@@ -15,8 +15,8 @@ PROMPT_WAIT = 30
 QUIET = 0.5
 AFTER_WAIT = 60
 SETTLE = float(os.environ.get("AUTARK8S_UNLOCK_SETTLE", "8"))
-# How long an initramfs that answers SSH may take to ask: it asks once it has found the drives.
-ASK_WAIT = float(os.environ.get("AUTARK8S_UNLOCK_ASK_WAIT", "60"))
+# How long an initramfs that answers SSH may take to ask: with a mirror's drive gone, dracut waits 120 seconds for it.
+ASK_WAIT = float(os.environ.get("AUTARK8S_UNLOCK_ASK_WAIT", "240"))
 # ssh takes the first value it is given for an option, so these hold whatever follows them.
 CHECKED = ["-o", "StrictHostKeyChecking=yes", "-o", "BatchMode=yes"]
 PENDING = 'test -e /etc/initrd-release && grep -h "^Message=" /run/systemd/ask-password/ask.* 2>/dev/null'
@@ -65,6 +65,7 @@ def main(address, vars_file, options):
     passphrase = decrypt.stdout.rstrip(b"\n")
 
     deadline = time.monotonic() + ASK_WAIT
+    waiting = False
     while True:
         pid, fd = pty.fork()
         if pid == 0:
@@ -86,6 +87,13 @@ def main(address, vars_file, options):
         os.close(fd)
         answered = eof and os.waitstatus_to_exitcode(status) == 0
         if answered and time.monotonic() < deadline and in_initramfs(address, options):
+            if not waiting:
+                waiting = True
+                print(
+                    f"{address} does not ask for its passphrase yet: waiting up to {ASK_WAIT / 60:.0f} minutes. "
+                    "With a drive of its mirror gone, it asks after about two.",
+                    file=sys.stderr,
+                )
             time.sleep(2)
             continue
         sys.stderr.write(seen.decode(errors="replace"))
