@@ -175,7 +175,7 @@ e2e_alloy_collects() {
   local pods pod running want
   want=$(printf '%s\n' "$@" | sort)
   pods=$(kubectl --request-timeout=30s -n alloy get pods -l app.kubernetes.io/instance=alloy -o name) || return 1
-  [[ $(wc -l <<<"$pods") == 2 ]] || return 1
+  (($(wc -l <<<"$pods") == 2)) || return 1
   for pod in $pods; do
     running=$(e2e_alloy_components "$pod") || return 1
     running=$(sed -n -e 's/^prometheus\.scrape\.node$/metrics/p' -e 's/^loki\.source\.file\.pod_logs$/logs/p' \
