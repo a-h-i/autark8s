@@ -52,10 +52,6 @@ e2e_move3_members_are() {
   [[ $(e2e_move_members "${M_KEEP_IPS[0]}") == "${want%$'\n'}" ]]
 }
 
-e2e_move3_raft_close() {
-  e2e_move_raft_indexes "$1" | awk 'NR == 1 { low = high = $1 } { if ($1 < low) low = $1; if ($1 > high) high = $1 } END { exit !(NR == 4 && high - low <= 10) }'
-}
-
 e2e_move3_before() {
   e2e_runbook 'eval "$(autark8s cluster kubeconfig small)"
 export TALOSCONFIG="$(autark8s cluster talosconfig small)"
@@ -138,7 +134,7 @@ kubectl wait node/$M_NEW --for=condition=Ready --timeout=5m
 talosctl -n $M_OLD_IP,$M_WORKER_IP,${M_KEEP_IPS[0]},${M_KEEP_IPS[1]},$M_NEW_IP get statichosts
 curl -sk --resolve $M_API:6443:$M_NEW_ADDR https://$M_API:6443/version -w '%{http_code}\n'"
   e2e_move3_members_are "$M_OLD" "${M_KEEP[@]}" "$M_NEW" || e2e_fail joined "etcd must have four voting members, $M_OLD, ${M_KEEP[*]} and $M_NEW, and no learner"
-  e2e_wait 60 e2e_move3_raft_close "$M_OLD_IP,${M_KEEP_IPS[0]},${M_KEEP_IPS[1]},$M_NEW_IP" || e2e_fail joined "the four members do not answer at the same raft index, give or take a few"
+  e2e_wait 60 e2e_move_raft_close "$M_OLD_IP,${M_KEEP_IPS[0]},${M_KEEP_IPS[1]},$M_NEW_IP" || e2e_fail joined "the four members do not answer at the same raft index, give or take a few"
   e2e_wait 300 e2e_move_new_pods_ready || e2e_fail joined "$M_NEW's API server, controller manager and scheduler are not Ready"
   for ip in $M_OLD_IP $M_WORKER_IP "${M_KEEP_IPS[@]}" $M_NEW_IP; do
     hosts=$(e2e_adopter talosctl -n "$ip" get statichosts "$M_API" | awk 'NR > 1 { $1 = ""; print }')
@@ -232,10 +228,7 @@ e2e_judge_move3_nodes() {
     kubectl --request-timeout=210s wait --for=condition=Ready=Unknown node/small-worker-1 --timeout=120s
   fi
   kubectl --request-timeout=30s get nodes
-  kubectl --request-timeout=30s get nodes -o json | jq -e --arg new "$M_NEW" '
-    ([.items[].metadata.name] | sort) == ["small-cp-2", "small-cp-3", $new, "small-worker-1"] and
-    all(.items[]; any(.status.conditions[]; .type == "Ready" and .status == "True"))' >/dev/null \
-    || e2e_fail nodes "the nodes must be small-cp-2, small-cp-3, $M_NEW and small-worker-1, all Ready"
+  E2E_NODES="[\"small-cp-2\",\"small-cp-3\",\"$M_NEW\",\"small-worker-1\"]" e2e_nodes_ready || e2e_fail nodes "the nodes must be small-cp-2, small-cp-3, $M_NEW and small-worker-1, all Ready"
 }
 
 # The pods that are not ready and are not a finished Job's, one per line; "kubectl-failed" when the API gives no answer.

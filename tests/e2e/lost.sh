@@ -149,9 +149,7 @@ e2e_lost_sync_dry() {
   rg -q "module\.host\[\"$L_HOST\"\]\.module\.vm\[\"$L_CP\"\]\.libvirt_volume\.system_controlplane\[0\] will be created" "$dry.plain" || e2e_fail bootstrap "the plan does not make $L_CP's system volume again"
   rg -q "module\.host\[\"$L_HOST\"\]\.module\.vm\[\"$L_CP\"\]\.libvirt_volume\.config_iso will be created" "$dry.plain" || e2e_fail bootstrap "the plan does not make $L_CP's config ISO again"
   rg -q '^Note: Objects have changed outside of OpenTofu' "$dry.plain" || e2e_fail bootstrap "sync's refresh did not find the VM and its volumes gone"
-  if rg -q '^ *# [^ ]*talos_cluster\.this .*(replaced|created)' "$dry.plain"; then
-    e2e_fail bootstrap "sync's plan bootstraps a new etcd (talos_cluster is created or replaced)"
-  fi
+  e2e_no_new_etcd "$dry.plain" bootstrap
   e2e_say "finding: sync's plan makes the VM and its volumes again, and leaves talos_cluster alone:"
   rg -n '^Plan:|will be (created|updated|destroyed|replaced)|would change' "$dry.plain" || true
 }

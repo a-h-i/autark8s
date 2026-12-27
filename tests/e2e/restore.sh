@@ -84,9 +84,7 @@ e2e_restore_sync_down() {
   cat "$dry"
   e2e_plain "$dry"
   rg -q "^Plan: |^$R_CLUSTER matches its topology: nothing changed$" "$dry.plain" || e2e_fail bootstrap "sync printed neither a plan nor that the cluster matches its topology"
-  if rg -q '^ *# [^ ]*talos_cluster\.this .*(replaced|created)' "$dry.plain"; then
-    e2e_fail bootstrap "with etcd down, sync's plan bootstraps a new etcd (talos_cluster is created or replaced)"
-  fi
+  e2e_no_new_etcd "$dry.plain" bootstrap
   if rg -q "^$R_CLUSTER matches its topology: nothing changed$" "$dry.plain"; then
     e2e_say "finding: with etcd down, sync's plan changes nothing"
   else

@@ -219,6 +219,26 @@ STUB
   [ "$status" -ne 0 ]
 }
 
+@test "a plan passes only when it leaves talos_cluster alone, notes a change to it or updates it in place" {
+  source "$repo/tests/e2e/lib.sh"
+  source "$repo/tests/e2e/cluster.sh"
+  local plan=$BATS_TEST_TMPDIR/plan talos=module.cluster.module.talos_cluster change
+  others=$(printf '  # %s\n' "$talos.talos_machine.this[\"small-cp-1\"] will be created" "$talos.terraform_data.vms must be replaced")
+  echo "$others" >"$plan"
+  e2e_no_new_etcd "$plan" bootstrap
+  for change in "will be updated in-place" "has changed"; do
+    printf '%s\n' "$others" "  # $talos.talos_cluster.this $change" >"$plan"
+    e2e_no_new_etcd "$plan" bootstrap
+  done
+  for change in "will be created" "must be replaced" "is tainted, so it must be replaced" "is tainted, so must be replaced" \
+    "will be replaced, as requested" "will be destroyed" "will be made anew"; do
+    printf '%s\n' "$others" "  # $talos.talos_cluster.this $change" >"$plan"
+    run e2e_no_new_etcd "$plan" bootstrap
+    [ "$status" -eq 1 ]
+    [[ "$output" == "FAIL bootstrap: "*"talos_cluster.this $change" ]]
+  done
+}
+
 @test "a missing, suspended, stale or unready Flux layer cannot pass" {
   source "$repo/tests/e2e/cluster.sh"
   kubectl() { echo "$layers"; }
