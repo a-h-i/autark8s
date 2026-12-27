@@ -6,5 +6,11 @@ resources:
   - storage-classes.yaml
   - ../../../autark8s/controllers/trust-roots
   - trust-roots.yaml
+  - ../../../autark8s/controllers/alloy
 patches:
   - path: topolvm-nodes-patch.yaml
+components:
+  - ../../../autark8s/controllers/alloy/signals/metrics
+  - ../../../autark8s/controllers/alloy/signals/logs
+  - ../../../autark8s/controllers/alloy/signals/audit
+  - ../../../autark8s/controllers/alloy/write/local

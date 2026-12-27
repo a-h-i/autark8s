@@ -29,7 +29,7 @@ How the platform is tested, where the tests run, and what they can't prove, for 
 ## 2. Where they run
 
 - **While working:** the part that covers the change. [AGENTS.md](../../AGENTS.md#how-to-work) has the commands.
-- **Before each push:** the git pre-push hook runs the checks and tests on the tip of each pushed branch, in a temporary worktree of that commit, and leaves the tests of package publishing to CI ([workstation-setup.md](workstation-setup.md)). What a change does not affect is replayed. The first push after others merged also runs what their changes affect, once on each machine.
+- **Before each push:** the git pre-push hook runs the checks and tests on the tip of each pushed branch, in a temporary worktree of that commit, and leaves the tests of package publishing and `upgrade-containers`, which takes minutes and runs again on every change of the CLI, to CI ([workstation-setup.md](workstation-setup.md)). What a change does not affect is replayed. The first push after others merged also runs what their changes affect, once on each machine.
 - **Every test run of a user shares one systemd slice:** the hook, `mise run check`, `test` and `pre-push`, and `scripts/run-tests`. It gives way to other work and has a soft limit on memory, and what a run leaves running is stopped when it ends, where systemd can ([workstation-setup.md](workstation-setup.md#the-tests-slice)). One task by itself, such as `mise run check:format`, runs outside it.
 - **In CI, on every pull request and on `main`:** the same set, plus the heavier workflows: the VM tests, the package checks, the live driver tests, the repo's image scan (`images.yaml`), the Go module scan (`scan-go.yaml`) and CodeQL. A heavy workflow runs only when a path it watches changes; its `on.push.paths` lists them. A pull request reports one required result, `ci / gate`, which also passes for a workflow that was skipped.
 - **The package checks (`pkg-check.yaml`)** are selected by `packaging/checks` rather than `on.push.paths`. They run on a pull request for the packages it changes, unless it goes into a release branch, and on `main` only before a publish ([packaging/README.md](../../packaging/README.md#release-a-package)).
@@ -41,7 +41,7 @@ How the platform is tested, where the tests run, and what they can't prove, for 
 - **The adopter's update,** from the oldest supported release to the change, as a step of `check` in CI, and by hand. A pass is replayed until a file it reads changes or a release is published. Each night on `main`, and in the release workflow, it runs with no stored result: [update-journey.md](update-journey.md).
 - **A passed unit test is replayed** the same way: one task for each area (`mise-tasks/unit/`), Go's modules and the host plugins, with its line coverage. An area below its minimum in [scripts/coverage-minimums](../../scripts/coverage-minimums) fails, and the job summary of `check` has a table of every area. The `macos` job runs none.
 - **A pull request has one comment about coverage,** edited on each push: every area against the branch it is merged into, the packages that changed, and each area's packages folded. It is red for an area below its minimum or without figures, and yellow for a drop of more than 0.5 points, or the third figure of the area's line in [scripts/coverage-minimums](../../scripts/coverage-minimums). The `coverage-comment` job of `ci` writes it ([scripts/coverage-report](../../scripts/coverage-report)) from the LCOV files that `check` stores, and that branch's are those of its own `check` run, or of the nearest earlier commit that has them ([scripts/coverage-base](../../scripts/coverage-base)). A rerun of an older push posts nothing ([scripts/coverage-post](../../scripts/coverage-post)). A fork's pull request has it in that job's summary alone.
-- **On a schedule:** the host upgrade from the last release, nightly; the scans of images (`images.yaml` and `scan-cluster-images`, which is schedule-only) and Go modules (`scan-go.yaml`), daily; and CodeQL, weekly. No pull request waits for them.
+- **On a schedule:** the host upgrade from the last release, nightly; the scans of images (`images.yaml` and `scan-cluster-images`, which is schedule-only) and Go modules (`scan-go.yaml`), daily; and CodeQL, weekly. No pull request waits for them. A scheduled run that does not pass opens an issue, and the next one that passes closes it (`scheduled-run-issue.yaml`).
 - **On macOS:** the `macos` job is the only proof on BSD tools. It runs on every pull request, replaying what has not changed, and is advisory, since GitHub may have no runner to give.
 - **On a release tag:** the gate in [release-flow.md](release-flow.md#3-the-gate).
 
@@ -65,7 +65,7 @@ Nothing in CI reaches a real host or cluster: a change to what one runs is trust
 - **A real host's setup.** The host VM test runs the network and storage roles on one host file, with QEMU's drives and network card. It doesn't show a second kernel or a boot after a package update. Only a real host shows:
   - a change to a drive in use on SATA. `tests/host-vm/run in-use` shows one on NVMe, in CI;
   - whether `sgdisk` keeps GRUB's boot code ([host-boot-and-unlock.md](../troubleshooting/host-boot-and-unlock.md));
-  - the LVM devices file after a reinstall;
+  - adding a kept volume group's PV to the LVM devices file when it is missing there;
   - the boot order with an unencrypted volume group.
 - **An interrupted `pvmove`.** Only a stub has run the step that finishes one. In a VM, LVM finishes a move whose data is all copied as soon as the role activates the volume groups, so the step needs a move still copying when the role reads the drives.
 - **A mirrored host beyond BIOS with HDDs and an install on NVMe.** [replace-a-mirrored-drive.md](../procedures/replace-a-mirrored-drive.md) marks its own untested steps. Beyond those, no test or run covers:
@@ -77,7 +77,6 @@ Nothing in CI reaches a real host or cluster: a change to what one runs is trust
   - a drive the provider swapped for a new id.
 - **The planner's mirrored states against real tool output.** Its unit tests build the tools' output in the test, and one capture comes from a real host, just installed. No real output backs a system drive present and blank, a failing drive that still answers ([host-storage.md](../troubleshooting/host-storage.md)), or a recovering array.
 - **What the trace of a cached test can't see:** what a container reads through its daemon, a file it only finds present and never opens, and what the environment, the network or the time change. On macOS the list of files is used and not checked. The nightly run covers these.
-- **Ansible collections' contents.** They are pinned by version only: `ansible-galaxy` checks no checksum.
 
 ## 4. Traps across files
 

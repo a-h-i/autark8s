@@ -10,6 +10,9 @@ extensions: [siderolabs/qemu-guest-agent]
 api_hostname: {{ .APIHostname }}
 # Every host the cluster may run VMs on.
 hosts: [{{ range $i, $host := .Hosts }}{{ if $i }}, {{ end }}{{ $host }}{{ end }}]
+# What the cluster sends to the project's ingest, observability.ingest in autark8s.yaml. In a project with none it runs no Alloy.
+telemetry:
+  signals: [metrics, logs, audit]
 node_pools:
   controlplane:
     role: controlplane

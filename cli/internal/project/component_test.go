@@ -67,36 +67,33 @@ func clusterWithLayers(t *testing.T, controllers string) string {
 
 func TestAddComponentAddsItsEntriesAndKeepsWhatTheFileHad(t *testing.T) {
 	root := clusterWithLayers(t, editedKustomization)
-	added, err := AddComponent(root, "a", "infra:alloy:write-remote")
-	if err != nil || len(added.Changed) != 1 {
+	withConfigs(t, root)
+	added, err := AddComponent(root, "a", "infra:cloudnative-pg")
+	if err != nil || len(added.Changed) != 2 {
 		t.Fatalf("got %+v, %v", added, err)
 	}
-	raw, _ := os.ReadFile(added.Changed[0])
+	raw, _ := os.ReadFile(filepath.Join(root, OwnControllers("a")))
 	got := string(raw)
 	for _, line := range strings.Split(strings.TrimSpace(editedKustomization), "\n") {
 		if !strings.Contains(got, line+"\n") {
 			t.Errorf("lost the line %q", line)
 		}
 	}
-	for _, want := range []string{
-		"  - our-operator\n  # The credential Alloy writes to the observability cluster with.\n  - alloy/alloy-ingest.sops.yaml\n",
-		"components:\n  - ../../autark8s/controllers/alloy/write/remote\n",
-	} {
-		if !strings.Contains(got, want) {
-			t.Errorf("no %q in:\n%s", want, got)
-		}
+	if want := "  - our-operator\n  - ../../autark8s/controllers/cloudnative-pg\n"; !strings.Contains(got, want) {
+		t.Errorf("no %q in:\n%s", want, got)
 	}
 }
 
 func TestAddComponentTwiceChangesNothingTheSecondTime(t *testing.T) {
 	root := clusterWithLayers(t, editedKustomization)
-	first, err := AddComponent(root, "a", "infra:alloy:write-remote")
+	withConfigs(t, root)
+	_, err := AddComponent(root, "a", "infra:cloudnative-pg")
 	if err != nil {
 		t.Fatal(err)
 	}
-	before, _ := os.ReadFile(first.Changed[0])
-	second, err := AddComponent(root, "a", "infra:alloy:write-remote")
-	after, _ := os.ReadFile(first.Changed[0])
+	before, _ := os.ReadFile(filepath.Join(root, OwnControllers("a")))
+	second, err := AddComponent(root, "a", "infra:cloudnative-pg")
+	after, _ := os.ReadFile(filepath.Join(root, OwnControllers("a")))
 	if err != nil || len(second.Changed) != 0 || string(before) != string(after) {
 		t.Fatalf("second run: %+v, %v, file changed: %v", second, err, string(before) != string(after))
 	}
@@ -104,37 +101,14 @@ func TestAddComponentTwiceChangesNothingTheSecondTime(t *testing.T) {
 
 func TestAddComponentMakesAListTheFileLacksAndFillsAnEmptyOne(t *testing.T) {
 	root := clusterWithLayers(t, "apiVersion: kustomize.config.k8s.io/v1beta1\nkind: Kustomization\nresources: []\n")
-	added, err := AddComponent(root, "a", "infra:alloy:write-remote")
+	withConfigs(t, root)
+	_, err := AddComponent(root, "a", "infra:cloudnative-pg")
 	if err != nil {
 		t.Fatal(err)
 	}
-	raw, _ := os.ReadFile(added.Changed[0])
-	for _, want := range []string{"resources:\n  # The credential Alloy writes to the observability cluster with.\n  - alloy/alloy-ingest.sops.yaml\n", "components:\n"} {
-		if !strings.Contains(string(raw), want) {
-			t.Errorf("no %q in:\n%s", want, raw)
-		}
-	}
-}
-
-func TestAClusterHasOneAlloyWriterAndAddingTheOtherIsRefused(t *testing.T) {
-	root := clusterWithLayers(t, editedKustomization)
-	added, err := AddComponent(root, "a", "infra:alloy:write-remote")
-	if err != nil || len(added.Secrets) != 1 || added.Secrets[0].File != "kubernetes/a/controllers/alloy/alloy-ingest.sops.yaml" || added.Secrets[0].Keys != "username password" {
-		t.Fatalf("got %+v, %v", added, err)
-	}
-	path := added.Changed[0]
-	before, _ := os.ReadFile(path)
-	for _, want := range []string{"  - alloy/alloy-ingest.sops.yaml\n", "components:\n  - ../../autark8s/controllers/alloy/write/remote\n"} {
-		if !strings.Contains(string(before), want) {
-			t.Errorf("no %q in:\n%s", want, before)
-		}
-	}
-	_, err = AddComponent(root, "a", "infra:alloy:write-local")
-	if err == nil || !strings.Contains(err.Error(), "infra:alloy:write-remote") {
-		t.Fatalf("the other writer: got %v", err)
-	}
-	if after, _ := os.ReadFile(path); string(after) != string(before) {
-		t.Error("the refused run changed the file")
+	raw, _ := os.ReadFile(filepath.Join(root, OwnControllers("a")))
+	if want := "resources:\n  - ../../autark8s/controllers/cloudnative-pg\n"; !strings.Contains(string(raw), want) {
+		t.Errorf("no %q in:\n%s", want, raw)
 	}
 }
 
@@ -179,6 +153,7 @@ func TestLGTMGetsATenantPerClusterOfTheProjectAndOneForTheHosts(t *testing.T) {
 	if err := writeNew(filepath.Join(root, "kubernetes", "a", "apps", "kustomization.yaml"), []byte("apiVersion: kustomize.config.k8s.io/v1beta1\nkind: Kustomization\nresources: []\n")); err != nil {
 		t.Fatal(err)
 	}
+	statesIngest(t, root, Ingest{Cluster: "a"})
 	added, err := AddComponent(root, "a", "app:lgtm")
 	if err != nil {
 		t.Fatal(err)
@@ -445,6 +420,7 @@ func TestTheRunnersAndLGTMBringTheirAlertsIntoTheClustersMonitoringFolder(t *tes
 			t.Fatal(err)
 		}
 	}
+	statesIngest(t, root, Ingest{Cluster: "a"})
 	for _, name := range []string{"infra:actions-runner-controller", "app:arc-runners", "app:lgtm"} {
 		if _, err := AddComponent(root, "a", name); err != nil {
 			t.Fatal(name, err)
@@ -533,6 +509,7 @@ func TestImageAutomationTurnsOnFluxsControllersInTheClustersEntry(t *testing.T) 
 
 func TestAddComponentKeepsTheModeOfTheFilesItEdits(t *testing.T) {
 	root := clusterWithLayers(t, editedKustomization)
+	withConfigs(t, root)
 	existing := map[string]bool{}
 	err := filepath.WalkDir(root, func(path string, d fs.DirEntry, err error) error {
 		if err == nil && !d.IsDir() && strings.HasSuffix(path, ".yaml") {
@@ -544,7 +521,7 @@ func TestAddComponentKeepsTheModeOfTheFilesItEdits(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	added, err := AddComponent(root, "a", "infra:alloy:write-remote")
+	added, err := AddComponent(root, "a", "infra:cloudnative-pg")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -563,7 +540,7 @@ func TestAddComponentKeepsTheModeOfTheFilesItEdits(t *testing.T) {
 	}
 }
 
-func TestCheckFitsRefusesWhatARequirementConflictOrNeedForbids(t *testing.T) {
+func TestCheckFitsRefusesWhatARequirementOrNeedForbids(t *testing.T) {
 	root := clusterWithLayers(t, editedKustomization)
 	for _, layer := range []string{"configs", "apps"} {
 		if err := writeNew(filepath.Join(root, "kubernetes", "a", layer, "kustomization.yaml"), []byte("apiVersion: kustomize.config.k8s.io/v1beta1\nkind: Kustomization\nresources: []\n")); err != nil {
@@ -578,7 +555,7 @@ func TestCheckFitsRefusesWhatARequirementConflictOrNeedForbids(t *testing.T) {
 	}
 	c, _ := component.Find("infra:envoy-gateway")
 	if err := checkFits(root, "a", c); err != nil {
-		t.Errorf("a component with no conflict or need was refused: %v", err)
+		t.Errorf("a component with no need was refused: %v", err)
 	}
 }
 
@@ -656,5 +633,35 @@ func TestAddComponentStillAddsTheSelfSignedIssuer(t *testing.T) {
 	raw, _ := os.ReadFile(added.Changed[0])
 	if !strings.Contains(string(raw), "  - ../../autark8s/configs/selfsigned-issuer\n") {
 		t.Errorf("the issuer is not listed:\n%s", raw)
+	}
+}
+
+func statesIngest(t *testing.T, root string, ingest Ingest) {
+	t.Helper()
+	if err := SetIngest(root, ingest); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestAComponentGivesNoClusterItsWriter(t *testing.T) {
+	for _, ingest := range []Ingest{{}, {Cluster: "b"}, {URL: "https://x.example.com"}} {
+		for name, want := range map[string]string{
+			"infra:alloy:write-local":  "autark8s observability set",
+			"infra:alloy:write-remote": "autark8s observability set",
+			"infra:alloy:traces":       "telemetry.signals of topology/clusters/a.yaml",
+			"app:lgtm":                 "autark8s observability set --cluster a",
+		} {
+			root := clusterWithLayers(t, editedKustomization)
+			if ingest.Stated() {
+				statesIngest(t, root, ingest)
+			}
+			before := snapshot(t, root)
+			if _, err := AddComponent(root, "a", name); err == nil || !strings.Contains(err.Error(), want) {
+				t.Errorf("%s with %+v: %v; want a refusal that names %s", name, ingest, err, want)
+			}
+			if !maps.Equal(before, snapshot(t, root)) {
+				t.Errorf("%s changed a file", name)
+			}
+		}
 	}
 }

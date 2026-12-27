@@ -8,7 +8,6 @@ resources:
   - ../../autark8s/controllers/kubelet-csr-approver
   - ../../autark8s/controllers/kube-state-metrics
   - ../../autark8s/controllers/metrics-server
-  - ../../autark8s/controllers/alloy
   - ../../autark8s/controllers/cilium
   # What the topology entails, written by `autark8s cluster sync`.
   - generated
@@ -20,8 +19,3 @@ configMapGenerator:
     namespace: kube-system
     files:
       - values.yaml=cilium/values.yaml
-components:
-  - ../../autark8s/controllers/alloy/signals/metrics
-  - ../../autark8s/controllers/alloy/signals/logs
-  - ../../autark8s/controllers/alloy/signals/audit
-  - ../../autark8s/controllers/alloy/write/remote

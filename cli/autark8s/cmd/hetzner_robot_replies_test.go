@@ -5,7 +5,6 @@
 package cmd
 
 import (
-	"math/rand/v2"
 	"os"
 	"slices"
 	"testing"
@@ -22,7 +21,7 @@ const (
 
 var allRobotReplies = []robotReplies{documentedReplies, observedReplies}
 
-// pickRobotReplies picks at random, unless ROBOT_REPLIES names the replies.
+// pickRobotReplies picks what the live Robot sends, unless ROBOT_REPLIES names the replies.
 func pickRobotReplies(t *testing.T) robotReplies {
 	t.Helper()
 	if set := os.Getenv(robotRepliesEnv); set != "" {
@@ -31,9 +30,7 @@ func pickRobotReplies(t *testing.T) robotReplies {
 		}
 		return robotReplies(set)
 	}
-	picked := allRobotReplies[rand.IntN(len(allRobotReplies))]
-	t.Logf("fake Robot gives the %s replies, repeat with %s=%s", picked, robotRepliesEnv, picked)
-	return picked
+	return observedReplies
 }
 
 // eachRobotReplies runs a test once against each Robot.

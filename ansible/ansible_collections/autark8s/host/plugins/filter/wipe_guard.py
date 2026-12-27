@@ -36,10 +36,17 @@ class WipeGuard(Guard):
         }
 
     def _drive_problems(self):
-        """Returns nothing: every disk goes; one that is only on the server, or only in the host file, is a note."""
+        """Returns nothing: every disk goes; one without a size, only on the server or only in the host file is a note."""
         named = {did: (self.links or {}).get(did) for did in self.d.get("hardware_drives") or []}
-        for disk in self.disks or {}:
-            if disk not in named.values():
+        for disk, observed in (self.disks or {}).items():
+            if not observed.get("size"):
+                # One the host file names fails the wipe when it is missing too.
+                advice = "; detach it first if it is an empty card reader or virtual medium"
+                self.notes.append(
+                    f"the disk {disk} shows a size of 0: the others are erased, and the wipe then fails"
+                    + ("" if disk in named.values() else advice)
+                )
+            elif disk not in named.values():
                 self.notes.append(f"the disk {disk} isn't in the host file: it is erased too")
         for did, device in named.items():
             if self.links is not None and not device:

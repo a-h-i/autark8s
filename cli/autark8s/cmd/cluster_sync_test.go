@@ -68,7 +68,7 @@ state-rm) shift 2; [ "$1" = -no-color ] || exit 8; shift; echo "$*" >>`+p.answer
 esac
 exit "$(cat `+p.answers+`/$name 2>/dev/null || echo 0)"
 `)
-	p.write(t, "autark8s.yaml", "observability: { base_remote_url: https://ingest.example.com/acme }\nrepo: { url: \"ssh://git@github.com/o/p\" }\ndns: { infra: { zone: infra.example.com } }\ncertificates: { issuers: { letsencrypt-dns01: { acme: { server: https://acme-v02.api.letsencrypt.org/directory, email: admin@example.com, challenge: dns01 } } } }\n")
+	p.write(t, "autark8s.yaml", "observability: { ingest: { cluster: ci, url: https://ingest.example.com/acme } }\nrepo: { url: \"ssh://git@github.com/o/p\" }\ndns: { infra: { zone: infra.example.com } }\ncertificates: { issuers: { letsencrypt-dns01: { acme: { server: https://acme-v02.api.letsencrypt.org/directory, email: admin@example.com, challenge: dns01 } } } }\n")
 	host, err := os.ReadFile(filepath.Join("..", "..", "internal", "entail", "testdata", "hosts", "h6.yaml"))
 	if err != nil {
 		t.Fatal(err)
@@ -113,7 +113,7 @@ func (p syncProject) stubbed(t *testing.T, name string) string {
 
 func (p syncProject) setNode(t *testing.T, node string) {
 	t.Helper()
-	p.write(t, "topology/clusters/ci.yaml", "name: ci\nid: 7\napi_hostname: api.ci.infra.example.com\nnode_pools:\n  controlplane:\n    role: controlplane\n    nodes:\n      "+node+"\n")
+	p.write(t, "topology/clusters/ci.yaml", "name: ci\nid: 7\napi_hostname: api.ci.infra.example.com\ntelemetry: { signals: [metrics, logs, audit] }\nnode_pools:\n  controlplane:\n    role: controlplane\n    nodes:\n      "+node+"\n")
 }
 
 // sync runs cluster sync ci with args and fails the test when the run left anything in its private folder.

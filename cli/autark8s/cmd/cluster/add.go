@@ -64,7 +64,7 @@ func addCommand(build buildinfo.Build, verify func(root string) release.Verifier
 			if err != nil {
 				return err
 			}
-			if _, err := project.IngestURL(root); err != nil {
+			if _, _, err := project.ReadIngestAddress(root); err != nil {
 				return err
 			}
 			if _, err := project.ReadRepo(root); err != nil {
@@ -104,7 +104,7 @@ func addCommand(build buildinfo.Build, verify func(root string) release.Verifier
 			}
 			report.Created(cmd.OutOrStdout(), root, added.Created...)
 			report.Plan(cmd.OutOrStdout(), files)
-			return printAdded(cmd, root, c, added)
+			return printAdded(cmd, root, c, added, files.Alloy)
 		},
 	}
 	f := cmd.Flags()
@@ -137,7 +137,7 @@ func stateGiven(cmd *cobra.Command) bool {
 }
 
 // printAdded prints what else was written, then what a person does next.
-func printAdded(cmd *cobra.Command, root string, c project.NewCluster, added project.ClusterAdded) error {
+func printAdded(cmd *cobra.Command, root string, c project.NewCluster, added project.ClusterAdded, alloy entail.Alloy) error {
 	out, name := cmd.OutOrStdout(), c.Topology.Name
 	fmt.Fprintf(out, "set clusters.%s.age_key in %s\n", name, project.File)
 	if added.StateDefault {
@@ -154,6 +154,9 @@ func printAdded(cmd *cobra.Command, root string, c project.NewCluster, added pro
 	}
 	fmt.Fprintf(out, "  add this public key to the project's Git repository as a read-only deploy key named flux-%s:\n    %s\n", name, added.DeployKey)
 	fmt.Fprintf(out, "  once its hosts are installed, configure them, which makes the cluster's bridge: autark8s host configure %s\n", strings.Join(c.Topology.Hosts, " "))
+	for _, line := range report.Alloy(name, alloy) {
+		fmt.Fprintf(out, "  %s\n", line)
+	}
 	return nil
 }
 
