@@ -44,7 +44,7 @@ locals {
   }
 }
 
-# Each disk's volume is overwritten before it is deleted, since the next volume on its extents could read it.
+# Each raw volume is overwritten before it is deleted, since the next volume on its extents could read it.
 
 # The system disk. A control plane's carries etcd, and has its own address, so a
 # plan shows which of the two it deletes.
