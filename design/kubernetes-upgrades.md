@@ -24,6 +24,25 @@ It is `talosctl`'s own, image pre-pull included: it prints each component's chan
 - **A stop kills `talosctl`,** with `SIGTERM` and after 5 seconds `SIGKILL`: one that lived on would go on to the next node. A node in the middle of a step may still finish it. Running the command again carries on: `talosctl` skips what is done.
 - **kube-proxy** is patched though the clusters run none, and `talosctl` never says it is done.
 
+## Sync guards the gap
+
+The gap is the time between a change of `kubernetes_version` and the end of the upgrade. A sync then that changes a machine config would give every node it changes the new images at once, with no order, wait or check, and a node added then would join on a kubelet newer than the API server.
+
+- **When the plan creates or updates a `talos_machine`,** sync reads the Kubernetes images that each node's machine config names, with `talosctl`. The gap is open while the API server, controller manager, scheduler or kubelet of a node names another version than the file.
+  - It then refuses a plan that changes a machine config beyond the version or adds a node, after the plan and before the question. A plan that carries only the version goes through, and sync says that the upgrade is still to be run.
+  - A plan that only changes a config shows it: `machine_configuration_hash` is not known yet. A change of the version alone keeps the hash.
+  - A plan that creates `talos_cluster.this` and replaces none is a new cluster: no node is read.
+- **The nodes are read,** because the plan can't show the gap: once a sync has carried the version, the state holds the new one while the nodes run the old one.
+  - The machine config is what a sync would overwrite, and it shows a half-done upgrade.
+  - **Not `kubectl get nodes`,** which shows kubelets only and needs the Kubernetes API.
+- **Only when the plan touches a machine config or a node,** so a plain sync is as fast as before and doesn't depend on the nodes answering. A forgotten upgrade is caught at the next machine config change.
+  - A plan that changes only a node's VM, such as a lost node made again, reads nothing. Such a node joins on the file's version. Reopen with minor upgrades.
+- **Each node has 20 seconds,** all at once, asked once. An answer that can't be understood counts as none, and its content is never repeated, since a machine config holds the cluster's secrets.
+  - While any node answers, the nodes that answered decide, and the others are named and not checked. A dead worker doesn't hold up a change of the rest. One that comes back before the apply can still get the change. Reopen with minor upgrades.
+  - With no node answering, sync never refuses: it says before its question that it could not read the version, and goes on. The cluster is down and there is nothing to protect, or its nodes can't be reached and OpenTofu can't apply a machine config to them either. And the [recovery of every control plane on another host](../docs/runbooks/recover-every-control-plane-with-a-snapshot.md#2-where-it-comes-back) changes machine configs while nothing answers. A worker that answers counts, since it is reached through a control plane. The cost: a cluster that is up, whose nodes all miss the 20 seconds, is not checked, and OpenTofu retries each machine config for 10 minutes.
+- **One text each** for the refusal and the line, true whichever side is newer: it names the versions the nodes run and the file's, and both ways out.
+- **No override flag:** setting `kubernetes_version` back lets a change through, and `cluster tofu <cluster> -- apply` is there for the rest, as for DNS. `cluster tofu` has no guard.
+
 ## Not offered
 
 - **A repair of a kubelet that doesn't come back.** The only fault seen was an image that doesn't exist, set through a flag the command doesn't pass, and the pre-pull fails on such an image first. The procedure says how to look at the kubelet. Reopen when a kubelet fails to come back for another reason.
