@@ -213,8 +213,8 @@ A driver can lack the power to make zones or to grant a writer rights. The dry r
 You don't set these. `autark8s cluster sync` writes `DNS_DOMAIN` (from `dns.infra.zone`) and, when set, `ACME_EMAIL` (from `certificates.issuers.letsencrypt-dns01.acme.email`) into each cluster's `kubernetes/<cluster>/cluster-vars.yaml`, and Flux fills them into the manifests and into your own layer too.
 
 - **`DNS_DOMAIN`** builds the names Grafana and Radar answer on, `grafana.<cluster>.<DNS_DOMAIN>` and `radar.<cluster>.<DNS_DOMAIN>`. Sync makes their records and certificates only with `dns.infra.provider`.
-- **`ACME_EMAIL`** is the address Let's Encrypt writes to about `letsencrypt-dns01`'s account (used by legacy `v0.1` clusters listing `configs/letsencrypt-dns01`).
+- **`ACME_EMAIL`** is the address Let's Encrypt writes to about `letsencrypt-dns01`'s account.
 
 The ingest's default address, `https://observability.<dns.infra.zone>`, comes from `dns.infra.zone` itself when `observability.base_remote_url` is not stated. That name needs a cluster named `observability`, or another one in `observability.base_remote_url` ([the ingest](../concepts/the-observability-ingest.md)).
 
-A new project has no `kubernetes/settings/dns-vars.yaml`; `check` and `sync` refuse one that sets `DNS_DOMAIN` or `ACME_EMAIL`, and say which lines to remove. A project from v0.1 keeps the file for `AWS_REGION` while a cluster lists v0.1's Route 53 entries.
+A new project has no `kubernetes/settings/dns-vars.yaml`; `check` and `sync` refuse one that sets `DNS_DOMAIN` or `ACME_EMAIL`, and say which lines to remove.
