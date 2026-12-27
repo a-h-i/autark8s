@@ -63,7 +63,7 @@ Then ask for help in [the repository's discussions](https://github.com/a-h-i/aut
 
 ### What the dry run does not see
 
-The dry run refuses a node that doesn't answer, and one whose kubelet is not healthy. It passes with an etcd member that is not healthy, and with a node that is not `Ready` while its kubelet is healthy. The upgrade then stops at that node after some minutes, with part of the cluster on the new version. Nothing else is harmed: once the fault is gone, the next run carries on and finishes.
+The dry run refuses a node that doesn't answer, and one whose kubelet is not healthy. It passes with an etcd member that is not healthy, and with a node that is not `Ready` while its kubelet is healthy. The upgrade then stops at that node after some minutes, with part of the cluster on the new version. Its last line said `context deadline exceeded` for the node with the etcd member, and `node is not ready` for the other. In both cases, once the fault was gone, the next run carried on and finished. Whether the API kept answering meanwhile was not checked.
 
 To look, before an upgrade or after one stopped, `<ip>` being a control plane's address:
 

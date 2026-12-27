@@ -114,7 +114,7 @@ func (l *lines) line(line string) {
 	switch text := strings.TrimSpace(line); {
 	case text == "":
 	case strings.HasPrefix(line, "\t") && l.last != "":
-		l.last = strings.TrimSuffix(l.last, ":") + sep(l.last) + text
+		l.last += sep(l.last) + text
 	default:
 		l.last = text
 	}
@@ -124,7 +124,7 @@ func (l *lines) line(line string) {
 // sep joins a message to a line that talosctl indented under it.
 func sep(message string) string {
 	if strings.HasSuffix(message, ":") {
-		return ": "
+		return " "
 	}
 	return "; "
 }
