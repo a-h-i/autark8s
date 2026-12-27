@@ -151,7 +151,7 @@ These are tested on rendered scenarios and fakes, on this machine, or on [a host
 
 ### A host in a container
 
-[reboot-container](../../mise-tasks/tests/manage-hosts/reboot-container) runs a playbook on an AlmaLinux container with systemd and SSH, which [test_host.bash](../../tests/scripts/test_host.bash) starts. [network-activate](../../mise-tasks/tests/manage-hosts/network-activate) and [network-unlock](../../mise-tasks/tests/manage-hosts/network-unlock) run the real NetworkManager, `grubby` and `nm-initrd-generator` there, and [storage-luks-container](../../mise-tasks/tests/manage-hosts/storage-luks-container) runs the real `cryptsetup` on an image file there while [storage-keyfile-container](../../mise-tasks/tests/manage-hosts/storage-keyfile-container) tests keyfile writes on a full tmpfs there.
+[reboot-container](../../mise-tasks/tests/manage-hosts/reboot-container) runs a playbook on an AlmaLinux container with systemd and SSH, which [test_host.bash](../../tests/scripts/test_host.bash) starts. [network-activate](../../mise-tasks/tests/manage-hosts/network-activate) and [network-unlock](../../mise-tasks/tests/manage-hosts/network-unlock) run the real NetworkManager, `grubby` and `nm-initrd-generator` there. [storage-luks-container](../../mise-tasks/tests/manage-hosts/storage-luks-container) runs the real `cryptsetup` on an image file, and [storage-keyfile-container](../../mise-tasks/tests/manage-hosts/storage-keyfile-container) writes keyfiles to a full tmpfs.
 
 - **It is for a step that would change the machine the tests run on,** such as a reboot, and whose fake would have to answer as the test expects. A fake `ssh-keyscan` hid that the reboot playbook took a running host for a rebooted one.
 - **It costs more than a fake:** seconds per test, and in CI the image is built for every run that isn't replayed. A step that fakes can hold stays with them.
@@ -159,7 +159,7 @@ These are tested on rendered scenarios and fakes, on this machine, or on [a host
 - **It has a network namespace of its own.** With `NET_ADMIN`, which reaches nothing outside it, a veth stands for a card.
 - **A fake stays for what the test must make happen at one exact moment,** as a wrapper that does it and then runs the real tool.
 - **The test proves that it is in the container before it changes anything,** with `assert_in_test_host`. The container gets no socket, device or namespace of this machine.
-- **Its pass can be stored.** podman has no daemon, so `strace` follows it, and `sources` names the image's `Containerfile*` (the `Containerfile` and its ignore file). The packages in the image are the newest when it was built, which no source shows. On a fresh machine, run `podman unshare true` once untraced first, because `newuidmap` fails under `strace`.
+- **Its pass can be stored.** podman has no daemon, so `strace` follows it, and `sources` names the image's `Containerfile*` (the `Containerfile` and its ignore file). The packages in the image are the newest when it was built, which no source shows. Before the first traced run (`TRACED=1`) after a boot, run `podman unshare true`: `newuidmap` fails under `strace`, and isn't called again once podman has its user namespace.
 - **It runs with rootless podman on Linux,** skips elsewhere, and fails in CI where podman is missing.
 
 ### The VM tests
@@ -168,7 +168,8 @@ These are tested on rendered scenarios and fakes, on this machine, or on [a host
 
 - **What a playbook must leave is one line per expectation:** [tests/host-vm/verify](../../tests/host-vm/verify) for the `host` playbook, [tests/host-vm/check-install](../../tests/host-vm/check-install) for the install. A role that sets up something new, or a change to what the kickstart makes, adds its line there.
 - **A change that must not alter a host,** such as a refactor of a role, is run with `tests/host-vm/run upgrade --base <commit> --no-change`.
-- **A change to a storage role step** is asserted in CI by `tests/host-vm/run in-use`'s `took_steps` check for the resize, removal, and devices-file steps on a host whose volume groups hold data, while `fresh` runs the creation steps and `resume_pvmove` is stub-only ([testing.md](testing.md#3-what-the-tests-cant-show)). Each `in-use` run names the kinds of steps it must take, so a new kind of step is added to the run that reaches it.
+- **A change to a storage role resize, removal, or devices-file step** is checked in CI by `tests/host-vm/run in-use`, on a host whose volume groups hold data. Each `in_use_change` call passes the step kinds to `took_steps`, so a new kind of step is added to the call that reaches it.
+- **A storage role creation step** runs in `tests/host-vm/run fresh` (and in `in-use` setup) without a `took_steps` check, and `resume_pvmove` is stub-only ([testing.md](testing.md#3-what-the-tests-cant-show)).
 - **A change to how the storage role finds, removes or creates a device** is run with `tests/host-vm/run clone --only data` and `--only plain`, by hand: no CI job does. Each copies a group's drive onto a spare one, and shows that a run refuses to change either and leaves the copy as it was.
 
 ### Both sets of tools
