@@ -1,4 +1,4 @@
-Status: draft
+Status: approved 2026-12-27
 
 # A cluster's signals by command
 
