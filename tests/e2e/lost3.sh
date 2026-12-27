@@ -249,10 +249,7 @@ e2e_judge_lost3_nodes() {
     kubectl --request-timeout=210s wait --for=condition=Ready=Unknown node/small-worker-1 --timeout=120s
   fi
   kubectl --request-timeout=30s get nodes
-  kubectl --request-timeout=30s get nodes -o json | jq -e --argjson names "$(printf '%s\n' "$L_DEAD" "${L_KEEP[@]}" small-worker-1 | jq -R . | jq -s .)" '
-    ([.items[].metadata.name] | sort) == ($names | sort) and
-    all(.items[]; any(.status.conditions[]; .type == "Ready" and .status == "True"))' >/dev/null \
-    || e2e_fail nodes "the nodes must be $L_DEAD, ${L_KEEP[*]} and small-worker-1, all Ready"
+  e2e_nodes_ready || e2e_fail nodes "the nodes must be $L_DEAD, ${L_KEEP[*]} and small-worker-1, all Ready"
 }
 
 # The worker's Cilium agent has a backend for the API's Service address at each control plane that is there, and at no other.

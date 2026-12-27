@@ -121,6 +121,13 @@ e2e_judge_pods_stay() {
   [[ -z $restarted ]] || e2e_fail pods "a container restarted, or its pod was replaced, within the minute: $(tr '\n' ' ' <<<"$restarted")"
 }
 
+# e2e_no_new_etcd <plan without colours> <step>: the plan leaves talos_cluster alone or changes it in place. Made again, it bootstraps a second etcd.
+e2e_no_new_etcd() {
+  local other
+  other=$(sed -nE '/talos_cluster\.this /{ /^ *# [^ ]*talos_cluster\.this (will be updated in-place|has changed)$/!p; }' "$1")
+  [[ -z $other ]] || e2e_fail "$2" "the plan replaces talos_cluster or does something else to it that can bootstrap a new etcd: $other"
+}
+
 # e2e_step1_names <control plane>: runs the two commands of step 1 of both recovery pages on every host of the run, and prints on fd 3 what they
 # name of the control plane, sorted: "<host> VM <state>" and "<host> volume <name>". A command that fails fails it, as it stops the reader.
 e2e_step1_names() {
