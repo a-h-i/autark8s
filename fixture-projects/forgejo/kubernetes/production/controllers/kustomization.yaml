@@ -8,7 +8,6 @@ resources:
   - ../../autark8s/controllers/kubelet-csr-approver
   - ../../autark8s/controllers/kube-state-metrics
   - ../../autark8s/controllers/metrics-server
-  - ../../autark8s/controllers/alloy
   - ../../autark8s/controllers/cilium
   # What the topology entails, written by `autark8s cluster sync`.
   - generated
@@ -29,12 +28,6 @@ configMapGenerator:
     files:
       - values.yaml=cilium/values.yaml
 components:
-  - ../../autark8s/controllers/alloy/signals/metrics
-  - ../../autark8s/controllers/alloy/signals/logs
-  - ../../autark8s/controllers/alloy/signals/audit
-  - ../../autark8s/controllers/alloy/write/remote
-  # The OpenTelemetry intake: any pod may send its traces to the node's Alloy.
-  - ../../autark8s/controllers/alloy/signals/traces
   - ../../autark8s/controllers/external-dns/provider/azure-dns
   # Points the controllers at the trusted roots' bundle while autark8s.yaml names a root, written by `autark8s cluster sync`.
   - ../../autark8s/controllers/trust-roots/callers

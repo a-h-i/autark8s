@@ -463,7 +463,7 @@ func TestOlderProjectsLGTMFilesAreMergedBeforeTheirVersionsAreRaised(t *testing.
 				base = patch.Bases["v0.0.4"]
 			}
 			root := newProject(t, from, "a")
-			autark8s(t, "--project", root, "cluster", "component", "add", "a", "app:lgtm")
+			addLGTM(t, root, "a")
 			commitFiles(t, root, map[string]string{
 				yqPatch: replaceOnce(t, base, "\n    alertmanager:\n", "\n    alertmanager:\n"+own),
 				"kubernetes/a/configs/platform-monitoring/lgtm/hosts/host.yaml": hostAlertsMerge(t).Bases["v0.0.1"],
