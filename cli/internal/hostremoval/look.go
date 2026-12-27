@@ -22,8 +22,7 @@ import (
 	"github.com/a-h-i/autark8s/cli/internal/topology"
 )
 
-// Look reads the project's topology, the host's part of the state of each cluster that names it, and whether the host
-// answers. It changes no file of the project, and fails when any of them can't be read.
+// Look reads the project's topology, the host's part of every cluster's state, and whether the host answers. It changes no file of the project, and fails when any of them can't be read.
 func Look(ctx context.Context, env tool.Env, host string) (Seen, error) {
 	hosts, err := topology.Hosts(env.Root())
 	if err != nil {
@@ -61,7 +60,7 @@ func lookAt(ctx context.Context, env tool.Env, name, host string) (Cluster, erro
 		return Cluster{}, err
 	}
 	c := Cluster{Name: name, file: raw}
-	if c.Topology, err = topology.ParseCluster(path, raw); err != nil || !c.Uses(host) {
+	if c.Topology, err = topology.ParseCluster(path, raw); err != nil {
 		return c, err
 	}
 	if c.root, err = tofu.OpenCluster(ctx, env, name); err != nil {

@@ -31,14 +31,14 @@ func removeCommand() *cobra.Command {
 		Short: "Take a host that is gone for good out of the project",
 		Long: "For a server that is off and never starts again with its disks, or a retired host whose VMs have all moved off. It changes the project only, and nothing on the server:\n\n" +
 			"- in each `topology/clusters/<cluster>.yaml` that names the host, it takes the host out of `hosts`, gives each of its VMs the host you choose, or drops the VM, and adds that host to `hosts` when it is not there. A node pool left without nodes goes too. The file's comments stay; its blank lines and line breaks inside `{ }` do not\n" +
-			"- it removes the host's VMs, disks and network from each of those clusters' OpenTofu state\n" +
+			"- it removes the host's VMs, disks and network from every cluster's OpenTofu state that holds them, also when the cluster's file no longer names the host\n" +
 			"- it deletes `topology/hosts/<host>.yaml` and `ansible/inventory/host_vars/<host>.sops.yaml`, without decrypting it\n\n" +
 			"Every VM on the host needs a decision: `--move <cluster>/<vm>=<host>`, or `--destroy <cluster>/<vm>`. In a terminal it asks for each VM you did not name; elsewhere it lists them and changes nothing. " +
 			"A moved VM starts with new, empty disks: every disk on the host is lost.\n\n" +
 			"It shows the moves, the drops and the lost disks, and asks whether the server is off for good. Without a terminal it changes nothing unless given `--apply`.\n\n" +
 			"It refuses a host that has VMs and still answers over SSH, and a move to a host that is not in the project, has no room for the VM, or has a VM of the same name. " +
 			"Dropping a cluster's last control plane is allowed: `cluster sync` then fails until its file has one again.\n\n" +
-			"A run that was cut short is finished by the same command. It builds nothing: commit the files, then run `autark8s cluster sync <cluster>` for each cluster it changed. It reads each state, so it needs your age key.",
+			"A run that was cut short is finished by the same command. It builds nothing: commit the files, then run `autark8s cluster sync <cluster>` for each cluster it changed. It reads the state of every cluster of the project first, so it needs your age key, and stops at one it can't read.",
 		Example: "  autark8s host remove epyc-7502\n" +
 			"  autark8s host remove xeon-e3-1275v6 --move ci/ci-cp-1=xeon-w2145 --destroy ci/ci-services",
 		Args:              cobra.ExactArgs(1),
@@ -203,7 +203,9 @@ func show(out io.Writer, plan hostremoval.Plan, seen hostremoval.Seen, hasVMs bo
 		if c.Forgotten > 0 {
 			fmt.Fprintf(out, "  would remove %s from the OpenTofu state: %d objects\n", plan.Host, c.Forgotten)
 		}
-		fmt.Fprintf(out, "  would change %s\n", file)
+		if c.EditsFile {
+			fmt.Fprintf(out, "  would change %s\n", file)
+		}
 	}
 	for _, file := range plan.Files() {
 		fmt.Fprintf(out, "would delete %s\n", file)

@@ -58,15 +58,22 @@ func TestLookLeavesTheProvidersLockFileAsItWas(t *testing.T) {
 func TestADiskThatOnlyTheStateHoldsIsLostToo(t *testing.T) {
 	t.Parallel()
 	p := newRemovalProject(t)
+	dropObsByHand(t, p)
 	seen, err := hostremoval.Look(context.Background(), stubbedTofu(t, p), "atlas")
 	if err != nil {
 		t.Fatal(err)
 	}
 	plan, err := seen.Decide([]hostremoval.Choice{
-		{VM: hostremoval.VM{Cluster: "ci", Name: "cp-1"}}, {VM: hostremoval.VM{Cluster: "ci", Name: "worker-1"}}, {VM: hostremoval.VM{Cluster: "obs", Name: "worker-1"}},
+		{VM: hostremoval.VM{Cluster: "ci", Name: "cp-1"}}, {VM: hostremoval.VM{Cluster: "ci", Name: "worker-1"}},
 	})
 	if err != nil {
 		t.Fatal(err)
+	}
+	if len(plan.Clusters) != 2 {
+		t.Fatalf("the plan covers %d clusters, want ci and obs", len(plan.Clusters))
+	}
+	if obs, want := plan.Clusters[1], []string{"cp-1's system disk on atlas", "old's data disk `ssd` on atlas"}; obs.Cluster != "obs" || !slices.Equal(obs.Disks, want) {
+		t.Errorf("%s loses %q, want obs and %q", obs.Cluster, obs.Disks, want)
 	}
 	want := []string{"cp-1's system disk on atlas", "worker-1's system disk on atlas", "worker-1's data disk `ssd` on atlas", "old's data disk `ssd` on atlas"}
 	if ci := plan.Clusters[0]; !slices.Equal(ci.Disks, want) || ci.Forgotten != 4 {

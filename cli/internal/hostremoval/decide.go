@@ -68,15 +68,15 @@ type Seen struct {
 type Cluster struct {
 	Name     string
 	Topology topology.Cluster
-	// State is what its state holds on the host, read only when Uses says so.
+	// State is what its state holds on the host.
 	State tofu.HostState
 
 	file []byte
 	root tofu.Root
 }
 
-// Uses is whether the cluster's file names the host.
-func (c Cluster) Uses(host string) bool {
+// names is whether the cluster's file names the host.
+func (c Cluster) names(host string) bool {
 	return slices.Contains(c.Topology.Hosts, host) || len(c.on(host)) > 0
 }
 
@@ -120,8 +120,8 @@ func (s Seen) Undecided(choices []Choice) ([]VM, error) {
 		return nil, fmt.Errorf("the project has no host %s", s.Host)
 	}
 	if vms := s.VMs(); s.Answers && len(vms) > 0 {
-		return nil, fmt.Errorf("%s answers at %s and has VMs: %s\nmove them off it first, in topology/clusters/ and with `autark8s cluster sync`; `host remove` only forgets the VMs of a host that is off for good",
-			s.Host, s.Address, join(vms))
+		return nil, fmt.Errorf("%s answers at %s and has VMs: %s\nmove them off it first, in topology/clusters/ with %s still in `hosts`, and with `autark8s cluster sync`; `host remove` only forgets the VMs of a host that is off for good",
+			s.Host, s.Address, join(vms), s.Host)
 	}
 	chosen := map[VM]Choice{}
 	for _, c := range choices {
@@ -218,6 +218,8 @@ type Change struct {
 	Unheld string
 	// NoControlPlane is whether the removal drops the cluster's last control plane.
 	NoControlPlane bool
+	// EditsFile is whether the cluster's file still names the host; when it doesn't, only the state changes.
+	EditsFile bool
 
 	file []byte
 	root tofu.Root
@@ -240,7 +242,7 @@ func (s Seen) Decide(choices []Choice) (Plan, error) {
 	}
 	p := Plan{Host: s.Host}
 	for _, c := range s.Clusters {
-		if !c.Uses(s.Host) {
+		if !c.names(s.Host) && c.State.Objects == 0 {
 			continue
 		}
 		change, err := c.change(s.Host, choices)
@@ -258,7 +260,7 @@ func (s Seen) Decide(choices []Choice) (Plan, error) {
 }
 
 func (c Cluster) change(host string, choices []Choice) (Change, error) {
-	change := Change{Cluster: c.Name, Forgotten: c.State.Objects, root: c.root}
+	change := Change{Cluster: c.Name, Forgotten: c.State.Objects, EditsFile: c.names(host), root: c.root}
 	var controlPlanes, droppedControlPlanes int
 	for _, n := range c.Topology.Nodes {
 		if n.ControlPlane {
@@ -296,6 +298,9 @@ func (c Cluster) change(host string, choices []Choice) (Change, error) {
 		if !slices.Contains(change.Disks, d) {
 			change.Disks = append(change.Disks, d)
 		}
+	}
+	if !change.EditsFile {
+		return change, nil
 	}
 	var err error
 	change.file, err = edit(c, host, change)

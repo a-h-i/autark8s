@@ -23,8 +23,8 @@ func (p Plan) Files() []string {
 	return []string{project.HostVarsSecrets(p.Host), topology.HostFile("", p.Host)}
 }
 
-// Run makes the plan in the project at root and prints each step once it is done. A cluster's state goes before its file:
-// while its file names the host, the next run still finds the cluster.
+// Run makes the plan in the project at root and prints each step once it is done. A cluster's state goes before its file,
+// so that no file is without the host while its state still holds it.
 func (p Plan) Run(ctx context.Context, root string, out io.Writer) error {
 	for _, step := range p.steps(root) {
 		err := ctx.Err()
@@ -51,10 +51,12 @@ func (p Plan) steps(root string) []func(context.Context) (string, error) {
 				return fmt.Sprintf("removed %s from %s's OpenTofu state: %d objects", p.Host, c.Cluster, c.Forgotten), c.root.ForgetHost(ctx, p.Host)
 			})
 		}
-		steps = append(steps, func(context.Context) (string, error) {
-			rel := topology.ClusterFile("", c.Cluster)
-			return "changed " + rel, replace(filepath.Join(root, rel), c.file)
-		})
+		if c.EditsFile {
+			steps = append(steps, func(context.Context) (string, error) {
+				rel := topology.ClusterFile("", c.Cluster)
+				return "changed " + rel, replace(filepath.Join(root, rel), c.file)
+			})
+		}
 	}
 	for _, rel := range p.Files() {
 		steps = append(steps, func(context.Context) (string, error) {

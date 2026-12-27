@@ -37,7 +37,9 @@ func (p Plan) CheckRoom(ctx context.Context, env tool.Env) error {
 func (p Plan) copyTopology(root, dir string) error {
 	files := map[string][]byte{}
 	for _, c := range p.Clusters {
-		files[topology.ClusterFile("", c.Cluster)] = c.file
+		if c.EditsFile {
+			files[topology.ClusterFile("", c.Cluster)] = c.file
+		}
 	}
 	hosts, err := topology.Hosts(root)
 	if err != nil {

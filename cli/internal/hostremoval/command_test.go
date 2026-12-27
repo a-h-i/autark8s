@@ -334,6 +334,70 @@ func (p *removalProject) changesNothing(t *testing.T, in io.Reader, args ...stri
 // everyChoice decides the three VMs of atlas.
 var everyChoice = []string{"--move", "ci/cp-1=borealis", "--destroy", "ci/worker-1", "--move", "obs/worker-1=borealis"}
 
+// ciChoices decides the two VMs of atlas that ci's file has.
+var ciChoices = []string{"--move", "ci/cp-1=borealis", "--destroy", "ci/worker-1"}
+
+// moveObsByHand moves obs's VM off atlas, and atlas out of its hosts, in the file only.
+func moveObsByHand(t *testing.T, p *removalProject) {
+	t.Helper()
+	p.replace(t, "topology/clusters/obs.yaml", "hosts: [atlas, castor]", "hosts: [castor, borealis]")
+	p.replace(t, "topology/clusters/obs.yaml", "worker-1: { host: atlas", "worker-1: { host: borealis")
+}
+
+// dropObsByHand takes obs's VM on atlas, and atlas, out of the file only.
+func dropObsByHand(t *testing.T, p *removalProject) {
+	t.Helper()
+	p.replace(t, "topology/clusters/obs.yaml", "hosts: [atlas, castor]", "hosts: [castor]")
+	p.replace(t, "topology/clusters/obs.yaml", obsFile[strings.Index(obsFile, "  workers:"):], "")
+}
+
+func TestHostRemoveForgetsAHostThatAClustersFileNoLongerNames(t *testing.T) {
+	t.Parallel()
+	for name, c := range map[string]struct {
+		byHand func(*testing.T, *removalProject)
+		plan   []string
+	}{
+		"taken out": {dropObsByHand, nil},
+		"its VMs moved": {moveObsByHand, []string{
+			`create module.host["borealis"].module.vm["worker-1"].terraform_data.system`,
+			`create module.host["borealis"].terraform_data.out`,
+		}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			p := newRemovalProject(t)
+			c.byHand(t, p)
+			obs := p.files(t)["topology/clusters/obs.yaml"]
+			out := p.mustRemove(t, strings.NewReader(""), append([]string{"--apply"}, ciChoices...)...)
+			if want := "obs:\n  would remove atlas from the OpenTofu state: 2 objects\nwould delete "; !strings.Contains(out, want) {
+				t.Errorf("the output lacks %q:\n%s", want, out)
+			}
+			if !strings.HasSuffix(out, "then run `autark8s cluster sync ci`\nthen run `autark8s cluster sync obs`\n") {
+				t.Errorf("it does not end with both syncs:\n%s", out)
+			}
+			p.wantRemoved(t)
+			if now := p.files(t)["topology/clusters/obs.yaml"]; now != obs {
+				t.Errorf("obs's file changed:\n%s", now)
+			}
+			if got := p.planned(t, "obs"); !slices.Equal(got, c.plan) {
+				t.Errorf("OpenTofu plans %q for obs, want %q", got, c.plan)
+			}
+		})
+	}
+}
+
+func TestHostRemoveSaysNothingOfAClusterThatHasNothingOnTheHost(t *testing.T) {
+	t.Parallel()
+	p := newRemovalProject(t)
+	dropObsByHand(t, p)
+	if err := os.Remove(filepath.Join(p.root, "tofu/clusters/obs/terraform.tfstate")); err != nil {
+		t.Fatal(err)
+	}
+	if out := p.mustRemove(t, strings.NewReader(""), append([]string{"--apply"}, ciChoices...)...); strings.Contains(out, "obs") {
+		t.Errorf("it speaks of obs, which was never built:\n%s", out)
+	}
+}
+
 func (p *removalProject) nodes(t *testing.T, cluster string) (hosts []string, nodes map[string]string) {
 	t.Helper()
 	c, err := topology.ReadCluster(p.root, cluster)
@@ -455,6 +519,10 @@ func TestHostRemoveRefusesAndChangesNothing(t *testing.T) {
 			noRoom("castor: it has no storage pool data, which ci/worker-1 uses")},
 		"a state that can't be read": {func(t *testing.T, p *removalProject) { p.write(t, "tofu/clusters/obs/terraform.tfstate", "garbage") },
 			everyChoice, "obs: "},
+		"the state of a cluster that doesn't name the host can't be read": {func(t *testing.T, p *removalProject) {
+			dropObsByHand(t, p)
+			p.write(t, "tofu/clusters/obs/terraform.tfstate", "garbage")
+		}, ciChoices, "obs: "},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
@@ -567,16 +635,32 @@ func (c *cutAfter) Write(b []byte) (int, error) {
 
 func TestHostRemoveCutAfterAnyStepIsFinishedByTheSameCommand(t *testing.T) {
 	t.Parallel()
-	args := append([]string{"--apply"}, everyChoice...)
-	steps := []string{
+	finishesAfterEachCut(t, func(*testing.T, *removalProject) {}, everyChoice, []string{
 		"removed atlas from ci's OpenTofu state: 4 objects", "changed topology/clusters/ci.yaml",
 		"removed atlas from obs's OpenTofu state: 2 objects", "changed topology/clusters/obs.yaml",
 		"deleted ansible/inventory/host_vars/atlas.sops.yaml", "deleted topology/hosts/atlas.yaml",
-	}
+	}, 1, 3)
+}
+
+func TestHostRemoveCutWithAClusterWhoseFileWasEditedByHandIsFinishedToo(t *testing.T) {
+	t.Parallel()
+	finishesAfterEachCut(t, moveObsByHand, ciChoices, []string{
+		"removed atlas from ci's OpenTofu state: 4 objects", "changed topology/clusters/ci.yaml",
+		"removed atlas from obs's OpenTofu state: 2 objects",
+		"deleted ansible/inventory/host_vars/atlas.sops.yaml", "deleted topology/hosts/atlas.yaml",
+	}, 1)
+}
+
+// finishesAfterEachCut cuts a removal after each of its steps but the last, and fails unless the same command then takes
+// the rest. unheld are the cuts that leave a cluster whose file has VMs on atlas and whose state has none.
+func finishesAfterEachCut(t *testing.T, prepare func(*testing.T, *removalProject), choices, steps []string, unheld ...int) {
+	t.Helper()
+	args := append([]string{"--apply"}, choices...)
 	for cut := 1; cut < len(steps); cut++ {
 		t.Run("after: "+steps[cut-1], func(t *testing.T) {
 			t.Parallel()
 			p := newRemovalProject(t)
+			prepare(t, p)
 			ctx, cancel := context.WithCancel(context.Background())
 			defer cancel()
 			out := &cutAfter{n: cut, cancel: cancel}
@@ -592,7 +676,7 @@ func TestHostRemoveCutAfterAnyStepIsFinishedByTheSameCommand(t *testing.T) {
 			if !strings.Contains(again, strings.Join(steps[cut:], "\n")+"\n") || strings.Contains(again, steps[cut-1]+"\n") {
 				t.Errorf("the second run said\n%s", again)
 			}
-			if held := "holds nothing on atlas: an earlier run took it out"; strings.Contains(again, held) != (cut == 1 || cut == 3) {
+			if held := "holds nothing on atlas: an earlier run took it out"; strings.Contains(again, held) != slices.Contains(unheld, cut) {
 				t.Errorf("a state without the host's VMs is passed over, or named without need:\n%s", again)
 			}
 			p.wantRemoved(t)
