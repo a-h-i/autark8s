@@ -87,6 +87,68 @@ expected() {
   [ ! -e "$lcov" ]
 }
 
+# many_packages: 60 packages that pass and sort after the module's others, each noisy.
+many_packages() {
+  local i
+  for i in {10..69}; do
+    mkdir -p "m/z$i"
+    printf 'package z\n\nfunc Z() int { return 1 }\n' >"m/z$i/z.go"
+    printf 'package z\n\nimport "testing"\n\nfunc TestZ(t *testing.T) { t.Log("noise of a pass", Z()) }\n' >"m/z$i/z_test.go"
+  done
+}
+
+@test "a failing test is named at the end of a short output, with what it printed, however many packages pass after it" {
+  module
+  many_packages
+  printf 'package a\n\nimport "testing"\n\nfunc TestFails(t *testing.T) { t.Run("case", func(t *testing.T) { t.Fatal("got 1, want 2") }) }\n' >m/a/fail_test.go
+  run scripts/go-coverage m m
+  [ "$status" -eq 1 ]
+  [[ $output == *"got 1, want 2"* ]]
+  [[ $output != *"noise of a pass"* ]]
+  [[ $output == *$'\nFailed:\n  example.com/m/a TestFails\n  example.com/m/a TestFails/case' ]]
+  ((${#output} < 10000))
+}
+
+@test "a panic is shown with the test it stopped, and a test binary that ends early names the test it was in" {
+  module
+  printf 'package a\n\nimport "testing"\n\nfunc TestPanics(t *testing.T) { panic("boom") }\n' >m/a/panic_test.go
+  printf 'package b\n\nimport (\n\t"os"\n\t"testing"\n)\n\nfunc TestExits(t *testing.T) { println("leaving"); os.Exit(3) }\n' >m/b/exit_test.go
+  run scripts/go-coverage m m
+  [ "$status" -eq 1 ]
+  [[ $output == *"panic: boom"* ]]
+  [[ $output == *leaving* ]]
+  [[ $output == *$'\nFailed:\n  example.com/m/a TestPanics\n  example.com/m/b TestExits (did not finish)' ]]
+}
+
+@test "a test that times out is named, and not the parallel one that waited for it" {
+  module
+  sed -i.bak 's/-timeout 20m/-timeout 2s/' scripts/go-coverage
+  printf 'package a\n\nimport (\n\t"testing"\n\t"time"\n)\n\nfunc TestWaits(t *testing.T) { t.Parallel() }\n\nfunc TestHangs(t *testing.T) { time.Sleep(time.Hour) }\n' >m/a/hang_test.go
+  run scripts/go-coverage m m
+  [ "$status" -eq 1 ]
+  [[ $output == *"panic: test timed out after 2s"* ]]
+  [[ $output == *$'\nFailed:\n  example.com/m/a TestHangs (did not finish)' ]]
+}
+
+@test "a package that does not build is named, with the compiler's error" {
+  module
+  printf 'package a\n\nfunc broken() { missing() }\n' >m/a/broken_test.go
+  run scripts/go-coverage m m
+  [ "$status" -eq 1 ]
+  [[ $output == *"undefined: missing"* ]]
+  [[ $output == *$'\nFailed:\n  example.com/m/a [example.com/m/a.test]' ]]
+}
+
+@test "the output of tests that print too much is cut in the middle, so that all of it stays under mise's 64 KiB" {
+  module
+  printf 'package a\n\nimport (\n\t"strings"\n\t"testing"\n)\n\nfunc TestLoud(t *testing.T) { t.Error("first" + strings.Repeat("x", 200000) + "last") }\n\nfunc TestLoudToo(t *testing.T) { t.Error("start" + strings.Repeat("y", 200000) + "end") }\n' >m/a/loud_test.go
+  run scripts/go-coverage m m
+  [ "$status" -eq 1 ]
+  ((${#output} < 65536))
+  [[ $output == *firstx*"characters left out"*xlast* ]]
+  [[ $output == *starty*"characters left out"*yend* ]]
+}
+
 @test "refuses to run without an area and a module" {
   run scripts/go-coverage m
   [ "$status" -eq 2 ]
