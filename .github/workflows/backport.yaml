@@ -47,6 +47,10 @@ jobs:
         with:
           ref: main
           token: ${{ steps.app.outputs.token }}
+      # After a release its branch has no unreleased/ folder, and git takes the release's folder for the renamed one.
+      - name: Keep a release note in the folder it was written to
+        if: steps.targets.outputs.branches != ''
+        run: git config merge.directoryRenames false
       # The bot's user id in its address attributes the commits to the app's account.
       - name: The app's committer
         if: steps.targets.outputs.branches != ''
