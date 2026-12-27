@@ -397,7 +397,7 @@ if [[ $scenario == clone ]]; then
   # The spare drive goes after the network card, whose name follows its place on the bus.
   spare=/dev/disk/by-id/$(vm_drive_id VMSPARE0001)
   qemu-img create -q -f qcow2 "$HOST_VM_STATE/spare.qcow2" "${HOST_VM_DATA_GIB}G"
-  extra=(-drive "file=$HOST_VM_STATE/spare.qcow2,if=none,id=spare,format=qcow2,discard=unmap" -device "nvme,drive=spare,serial=VMSPARE0001")
+  extra=(-drive "file=$HOST_VM_STATE/spare.qcow2,if=none,id=spare,format=qcow2,cache=unsafe,discard=unmap" -device "nvme,drive=spare,serial=VMSPARE0001")
 fi
 vm_boot_image "$image" "${extra[@]}"
 make_tree head WORKTREE

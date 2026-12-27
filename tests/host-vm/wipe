@@ -131,7 +131,7 @@ install_setup
 qemu-img create -q -f qcow2 "$state/plain.qcow2" 2G
 vm_drives+=(-drive "file=$state/plain.qcow2,if=none,id=plain,format=qcow2"
   -device "virtio-blk-pci,drive=plain,serial=VMPLAIN001")
-vm_drives=("${vm_drives[@]/format=qcow2*/format=qcow2,discard=unmap,detect-zeroes=unmap}")
+vm_drives=("${vm_drives[@]/format=qcow2*/format=qcow2,cache=unsafe,discard=unmap,detect-zeroes=unmap}")
 install_packages
 install_host alma
 vm_say "setting the host up with autark8s host configure"

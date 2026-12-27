@@ -104,7 +104,8 @@ vm_free_port() {
 vm_add_drive() {
   local device=nvme
   [[ $HOST_VM_BUS == nvme ]] || device=virtio-blk-pci
-  vm_drives+=(-drive "file=$2,if=none,id=$1,format=qcow2,discard=unmap" -device "$device,drive=$1,serial=$3")
+  # cache=unsafe: a flush in the VM waits for no disk here. What it wrote is lost only when this machine stops.
+  vm_drives+=(-drive "file=$2,if=none,id=$1,format=qcow2,cache=unsafe,discard=unmap" -device "$device,drive=$1,serial=$3")
 }
 
 vm_prepare() {
@@ -130,7 +131,7 @@ vm_launch() {
   local firmware=()
   [[ $HOST_VM_FIRMWARE == bios ]] || firmware=(-drive "if=pflash,format=raw,unit=0,readonly=on,file=$VM_OVMF_CODE"
     -drive "if=pflash,format=raw,unit=1,file=$HOST_VM_STATE/vars.fd")
-  qemu-system-x86_64 -name "host-vm-$HOST_VM_NAME" -machine q35,accel=kvm -cpu host -smp 2 -m 4096 \
+  qemu-system-x86_64 -name "host-vm-$HOST_VM_NAME" -machine q35,accel=kvm -cpu host -smp 4 -m 4096 \
     -display none -nodefaults -no-user-config "${firmware[@]}" \
     "${vm_drives[@]}" \
     -netdev "user,id=uplink,hostfwd=tcp:127.0.0.1:$VM_PORT-:22,hostfwd=tcp:127.0.0.1:$VM_API_PORT-:6443" \

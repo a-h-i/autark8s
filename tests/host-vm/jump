@@ -92,7 +92,7 @@ SSH
   PATH=$bin:$PATH tree_host "$tree" add "$HOST_VM_NAME" --address 10.0.2.15 --region test --read-hardware >&2 \
     || vm_fail "host add could not read the VM's hardware"
   host_file_is "host add" "$file"
-  grep -qx '  shared: \[0, 1\]' "$file" || vm_fail "host add did not write the VM's two CPUs"
+  grep -qx '  shared: \[0, 1, 2, 3\]' "$file" || vm_fail "host add did not write the VM's four CPUs"
   out=$(PATH=$bin:$PATH tree_host "$tree" pull "$HOST_VM_NAME") || vm_fail "host pull could not read the VM's hardware"
   [[ $out == *"matches the server" ]] || vm_fail "host pull changed what host add had just written: $out"
   sed 's/^    gateway: .*/    gateway: 10.0.2.99/' "$file" >"$HOST_VM_STATE/wrong-gateway.yaml"
