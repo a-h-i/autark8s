@@ -77,7 +77,6 @@ Nothing in CI reaches a real host or cluster: a change to what one runs is trust
   - a drive the provider swapped for a new id.
 - **The planner's mirrored states against real tool output.** Its unit tests build the tools' output in the test, and one capture comes from a real host, just installed. No real output backs a system drive present and blank, a failing drive that still answers ([host-storage.md](../troubleshooting/host-storage.md)), or a recovering array.
 - **What the trace of a cached test can't see:** what a container reads through its daemon, a file it only finds present and never opens, and what the environment, the network or the time change. On macOS the list of files is used and not checked. The nightly run covers these.
-- **Ansible collections' contents.** They are pinned by version only: `ansible-galaxy` checks no checksum.
 
 ## 4. Traps across files
 

@@ -13,6 +13,7 @@ set -euo pipefail
 here=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)
 root=$(cd -- "$here/../.." && pwd -P)
 source "$here/vm.sh"
+source "$here/tree.sh"
 
 [[ $# -ge 1 && $1 != -* ]] || vm_die "usage: tests/host-vm/base-image <git-ref> [--rebuild | --path]"
 base=$1
@@ -28,5 +29,7 @@ mkdir -p "$cache"
 source=$(mktemp -d "$cache/source.XXXXXX")
 trap 'rm -rf "$source"' EXIT
 git -C "$root" archive "$base" | tar -C "$source" -xf -
+# That commit's script finds its collections in the cache, and asks no Galaxy.
+[[ ${1:-} == --path ]] || tree_collections "$source" >/dev/null
 vm_say "the host is one that the install playbook of $base installed"
 HOST_VM_CACHE=$cache "$source/tests/host-vm/image" "$@"
