@@ -3850,12 +3850,20 @@ def guard(tmp_path, capsys, observation, decl, bad):
 
 
 def guarded(tmp_path, capsys, sc, decl):
-    """The devices of a host that the guard refuses an action on, each tried in an action of its own."""
+    """The devices of a host that the guard refuses an action on, however it names them: by path, partition number or array UUID."""
     observation = render(sc)
-    names = {n["name"] for n in lsblk_rows(json.loads(observation["commands"]["lsblk"]["stdout"])["blockdevices"])}
-    tries = [{"action": "stop_array", "target": n, "devs": [n]} for n in sorted(names)]
-    refusals = guard(tmp_path, capsys, observation, decl, tries)
-    return {n for n in names if any(e.startswith(f"stop_array {n} reaches {n}, which is protected") for e in refusals)}
+    rows = lsblk_rows(json.loads(observation["commands"]["lsblk"]["stdout"])["blockdevices"])
+    ways = {n["name"]: [{"devs": [n["name"]]}] for n in rows}
+    for did, drive in sc["drives"].items():
+        for p in drive.get("partitions", []):
+            ways[pnode(drive["dev"], p["n"])].append({"drive": did, "number": p["n"]})
+    for name, array in sc.get("arrays", {}).items():
+        ways[array["dev"]].append({"uuid": array.get("uuid") or md_uid(name, "md")})
+
+    def refused(way):
+        return guard(tmp_path, capsys, observation, decl, [{"action": "x", "target": "x", **way}]) != []
+
+    return {name for name, tries in ways.items() if all(map(refused, tries))}
 
 
 def test_the_guard_refuses_the_chain_under_the_root_and_boot_and_no_other_device(tmp_path, capsys):
