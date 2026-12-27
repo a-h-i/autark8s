@@ -46,7 +46,7 @@ Run every command from the project's root, in one shell.
    - Expected: the three lists, none with a line that names `<dead>`, and an error from `<dead ip>`.
    - **Stop** if a VM or a volume of `<dead>` is left, or the host doesn't answer.
 
-4. Check that the project is what you last applied: your own record names the commit of your last `cluster sync` of `<cluster>` that applied and finished, from a clean tree.
+4. Check that the project is what was last applied. Nothing records that for you: ask whoever ran the last `cluster sync` of `<cluster>` that applied and finished for its commit, and whether the tree was clean.
 
    ```sh
    git log -1 --oneline
@@ -54,7 +54,7 @@ Run every command from the project's root, in one shell.
    ```
 
    - Expected: that commit, and no other output.
-   - **Has anything in the project been merged or edited since your last successful sync of this cluster, or was anything uncommitted when you ran it?** Yes, or not sure: **stop**. A sync applies the whole project, not only the replacement. A preview, or a sync you answered no to, is not an apply.
+   - **Has anything in the project been merged or edited since that sync, or was anything uncommitted when it ran?** Yes, or not sure: **stop**. A clean tree now doesn't answer it. A sync applies the whole project, not only the replacement. A preview, or a sync answered no, is not an apply.
 
 **This page puts the replacement on `<host>`, the lost one's.** If it has to go on another host, **stop**: that has not been run. The cluster keeps working on the two control planes that run, with none to spare.
 

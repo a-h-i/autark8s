@@ -42,7 +42,7 @@ export TALOSCONFIG="$(autark8s cluster talosconfig <cluster>)"
 
 - **An error:** [the secrets can't be read](#the-secrets-cant-be-read).
 
-Ask each control plane that may still run. If none does, go to question 2. `<ip>` is `10.32.<id>.<ip_last_octet>`, from `topology/clusters/<cluster>.yaml`.
+Ask each control plane that may still run, and end a command that hangs for a minute with Ctrl-C. If none does, go to question 2. `<ip>` is `10.32.<id>.<ip_last_octet>`, from `topology/clusters/<cluster>.yaml`.
 
 ```sh
 talosctl -n <ip> etcd status
@@ -51,7 +51,7 @@ talosctl -n <ip> etcd status
 - **The same nonzero ID under `LEADER`, from each that names one:** yes. All zeros is no leader, also without an error. If every control plane in that file shows the same nonzero ID, etcd is healthy: see [a cluster's API doesn't answer](api-unreachable.md). Otherwise go to question 2.
 - **Different nonzero IDs:** stop writing to the cluster, and ask again after a minute. If they still differ, two clusters may run at once: start and replace nothing, and go to [an old VM came back](control-plane-vm-stopped.md#an-old-vm-came-back).
 - **Zeros or `etcdserver: no leader` from each that answers,** still there after a minute: no. Go to question 2.
-- **A timeout or another error** is no answer, not a no. Check [the API's proxies](api-unreachable.md) first, since `talosctl` goes through them. If they are healthy, go to question 2.
+- **Only timeouts or other errors,** from every one you ask, is no answer, not a no. Check [the API's proxies](api-unreachable.md) first, since `talosctl` goes through them. If they are healthy, go to question 2.
 
 ## 2. Is its VM still there?
 
