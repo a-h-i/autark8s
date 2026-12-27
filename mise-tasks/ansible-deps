@@ -16,7 +16,8 @@ set -e
 # A failed install leaves none, so that no test runs on an earlier one.
 trap '[ $? -eq 0 ] || rm -rf ansible/collections/ansible_collections' EXIT
 rm -rf ansible/collections/new
-ansible-galaxy collection install --force -r ansible/requirements.yml -p ansible/collections/new >/dev/null
+# --no-deps: the file lists every collection, and looking for others would ask Ansible Galaxy.
+ansible-galaxy collection install --force --no-deps -r ansible/requirements.yml -p ansible/collections/new >/dev/null
 rm -rf ansible/collections/ansible_collections
 mv ansible/collections/new/ansible_collections ansible/collections/
 rmdir ansible/collections/new
