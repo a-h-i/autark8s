@@ -11,7 +11,7 @@ Renders each VM's Talos machine config from the topology and the cluster's Talos
     - `issuer_url`: the issuer, an `https://` URL with no query, fragment or user;
     - `client_id`: the token audience, required with `issuer_url`;
     - `username_claim` (default `preferred_username`) and `groups_claim` (default `roles`): the claims the user name and the groups come from;
-    - `prefix` (default `oidc:`): put before every user name and group;
+    - `prefix` (default `oidc:`): put before every user name and group (a resulting name or group starting with `system:` is refused by the API server);
     - `required_claims` (default none): claims a token must carry, each with an exact value, text or `true` or `false`.
     - The file's shape is checked against `cli/internal/check/home/share/schemas/oidc.schema.json`, as the `oidc-schema` check. The module itself refuses only what would break the expressions it builds: a claim name that isn't letters, digits and underscores, and a prefix or value with a single quote, backslash or control character.
   - `trust_roots`: PEM text of the `CERTIFICATE` blocks every node trusts besides its own roots, the topology module's `trust_roots`. Optional: empty renders no document.
@@ -51,7 +51,7 @@ Renders each VM's Talos machine config from the topology and the cluster's Talos
      - the audit policy;
      - the API server's authentication: anonymous requests reach only `/livez`, `/readyz` and `/healthz`, as in Talos's default. With `oidc.issuer_url`, one JWT authenticator for that issuer and `client_id`: a token needs each of `required_claims` with its value, a non-empty `groups_claim` and a `username_claim`, in that order. The username is `<prefix><username_claim>`, and the groups are the `groups_claim` values, each prefixed. A token whose username or one of whose groups then starts with `system:` is refused;
      - kube-proxy off;
-     - five more firewall rules, twelve in all: apid (50000) and the API (6443) from the host's way-out address (`network.out_gateway`), where the host's API proxy connects from, and from the node network; trustd (50001), etcd (2379-2380) and etcd's metrics (2381) from the node network.
+     - five more firewall rules, twelve in all: apid (50000) from the host's way-out address (`network.out_gateway`), where the host's API proxy connects from, and from the node network; the API (6443) from those plus the pod range (`pod_cidr`); trustd (50001), etcd (2379-2380) and etcd's metrics (2381) from the node network.
    - **Worker:** one more firewall rule, eight in all: apid (50000) from the node network. Gateway traffic reaches Envoy Gateway's pods through Cilium.
 3. **The cluster's own patches:** `<extra_patches_dir>/all/*.yaml`, then `<role>/*.yaml`, then `pools/<pool>/*.yaml`, then `nodes/<vm>.yaml`. A missing folder means no patches.
 
