@@ -7,6 +7,7 @@ package host
 import (
 	"github.com/spf13/cobra"
 
+	"github.com/a-h-i/autark8s/cli/autark8s/cmd/completion"
 	"github.com/a-h-i/autark8s/cli/autark8s/cmd/flags"
 	"github.com/a-h-i/autark8s/cli/autark8s/cmd/interact"
 	"github.com/a-h-i/autark8s/cli/internal/prove"
@@ -35,8 +36,9 @@ func proveMirrorCommand() *cobra.Command {
 			"every array lacks exactly its member on that drive, runs, and the boot loader is checked on the other drives only.\n\n" +
 			"The drives are the host file's ids; nothing is found by an array's or a kernel name. Only a BIOS boot loader is checked: a UEFI host is refused. " +
 			"The host is read, never changed, and no secret is needed.",
-		Example: "  autark8s host prove mirror xeon-w2145\n  autark8s host prove mirror xeon-w2145 --degraded ata-EXAMPLE_HDD_6TB_S0000002",
-		Args:    cobra.ExactArgs(1),
+		Example:           "  autark8s host prove mirror xeon-w2145\n  autark8s host prove mirror xeon-w2145 --degraded ata-EXAMPLE_HDD_6TB_S0000002",
+		Args:              cobra.ExactArgs(1),
+		ValidArgsFunction: completion.Names(completion.Host),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			defer interact.Interruptible(cmd)()
 			env, err := flags.ProjectEnv(cmd)
