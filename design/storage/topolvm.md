@@ -11,7 +11,7 @@ Pods get their disk from the node they run on: [TopoLVM](https://github.com/topo
 - **Disk speed stays close to the drive's own.** Nothing sits between a pod and its drive but thin layers on one machine:
   - The node's data disk is a logical volume in the host's volume group, handed to the VM as a raw block device. There is no image file and no file system on the host in between.
   - The VM reaches it through virtio, with its own I/O thread, native asynchronous I/O and no caching on the host, so a write the pod was told is on disk is on the drive.
-  - Discards pass through, so space a pod frees is freed on the drive.
+  - Discards pass through to the volume group. An encrypted one ends them there: its LUKS device is opened without `discard`.
   - No network is in the path. A replicated store pays a network round trip on every write.
 
 **What it costs:**
@@ -51,7 +51,7 @@ Pods get their disk from the node they run on: [TopoLVM](https://github.com/topo
 - **TopoLVM's own storage classes are off.** Every class comes from `autark8s cluster sync`.
 - **A cluster runs TopoLVM exactly while a node has a data disk.** `autark8s cluster sync` lists it in the cluster's generated kustomization, `kubernetes/<cluster>/controllers/generated/`, and takes it out with the last disk.
   - Removing the last data disk from the topology says TopoLVM goes, so the command names the removal and makes it. When it can read the cluster, it lists the TopoLVM volumes still there, with a warning.
-  - The data itself is lost with the disk: OpenTofu deletes the disk's volume in the same run. The dry run lists each volume it would delete.
+  - The data itself is lost with the disk: OpenTofu overwrites the disk's volume with zeros and deletes it in the same run ([how](../../tofu/modules/talos-vm/README.md#a-volume-is-overwritten-before-it-is-deleted)). The dry run lists each volume it would delete.
 
 ## 5. Facts
 

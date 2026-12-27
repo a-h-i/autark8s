@@ -46,8 +46,10 @@ resource "libvirt_volume" "config_iso" {
   }
 }
 
+# It is destroyed before the VM's volumes, and keeps how to reach their host for their own destroy step.
 resource "terraform_data" "config_iso" {
-  triggers_replace = [sha256(var.machine_config), libvirt_volume.config_iso.id]
+  input            = { vm = var.vm.name, ssh = local.ssh, volumes = local.volume_ids }
+  triggers_replace = [sha256(var.machine_config), libvirt_volume.config_iso.id, local.volume_ids]
 
   provisioner "local-exec" {
     command = "\"$WRITE_ISO\""
@@ -64,6 +66,23 @@ resource "terraform_data" "config_iso" {
       SSH_PORT        = local.ssh.port
       SSH_KEY_FILE    = local.ssh.key_file
       SSH_KNOWN_HOSTS = local.ssh.known_hosts
+    }
+  }
+
+  provisioner "local-exec" {
+    when    = destroy
+    command = "\"$OVERWRITE_VOLUME\" keep-host"
+    environment = {
+      OVERWRITE_VOLUME = "${path.module}/overwrite-volume.sh"
+      HOSTS_DIR        = "${path.root}/.terraform/volume-hosts"
+      # The state of an earlier release has no input.
+      VM              = try(self.input.vm, "")
+      VOLUMES         = try(join(" ", self.input.volumes), "")
+      SSH_HOST        = try(self.input.ssh.host, "")
+      SSH_USER        = try(self.input.ssh.user, "")
+      SSH_PORT        = try(self.input.ssh.port, "")
+      SSH_KEY_FILE    = try(self.input.ssh.key_file, "")
+      SSH_KNOWN_HOSTS = try(self.input.ssh.known_hosts, "")
     }
   }
 }

@@ -5,7 +5,7 @@ Takes one worker out of a cluster, and deletes its VM and disks.
 - **You lose** the data on the worker's disks. Step 3 lists the volumes; each is yours to decide.
 - **Leaves:** the other nodes as they were, and the host in `hosts`. With no VM of the cluster left there, you can [take it out](take-a-host-out-of-a-cluster.md).
 - **A control plane** is another page: [move it](../runbooks/move-a-control-plane.md).
-- **Time:** about 10 minutes on a small cluster.
+- **Time:** about 10 minutes on a small cluster, and the time to overwrite its disks: about 35 minutes for 300 GiB on a hard disk.
 
 This was run on the dev platform with two workers, each with a data disk: the one that left was alone on its host, or beside a control plane. Hosts running other exclusive-CPU VMs were not run (step 6 stops if another node changes). **Stop if this worker is the cluster's last, or has its last data disk:** that was not run.
 
@@ -126,7 +126,8 @@ autark8s cluster sync <cluster>
 
 - Below it, `this deletes volumes of <cluster>` names the same disks and ISOs.
 - **Answer no and stop** if a line is missing, or anything else would change: another node, `talos_cluster.this`, a DNS record (`dns: would`), or something created or replaced.
-- Expected: `Apply complete!`. If it fails, stop.
+- Expected: `Apply complete!`. Each disk is overwritten with zeros before it is deleted.
+- **If it fails with `was not deleted`,** the disk is still there: do what the message says. If it fails otherwise, stop.
 
 ## 7. Delete the node, then push
 

@@ -289,9 +289,38 @@ e2e_worker_delete() {
   [[ -z $left ]] || e2e_fail delete "with each deleted, the page still stops at: $left"
 }
 
+# e2e_worker_extents: the volume group, extent count and extents of each of the leaving worker's volumes, a line for each segment.
+e2e_worker_extents() {
+  e2e_host_ssh lvs --noheadings -o vg_name,seg_size_pe,seg_pe_ranges -S "lv_name=~^$W_GONE-" | sed 's/^ *//'
+}
+
+# e2e_worker_readable <extents>: how many bytes other than zero a new volume on each line's extents reads.
+e2e_worker_readable() {
+  e2e_host_ssh bash -euo pipefail -s <<SH
+while read -r group size extents; do
+  lvcreate -qq -y -Wn -Zn -n e2e-next -l "\$size" "\$group" "\$extents" </dev/null
+  tr -d '\\0' <"/dev/\$group/e2e-next" | wc -c
+  lvremove -qq -f "\$group/e2e-next" </dev/null
+done <<'EXTENTS'
+$1
+EXTENTS
+SH
+}
+
+# The next volume on the leaving worker's extents reads zeros only.
+e2e_judge_worker_overwritten() {
+  local extents=$1 bytes
+  bytes=$(e2e_worker_readable "$extents") || e2e_fail overwritten "cannot read the extents again"
+  printf 'extents:\n%s\nbytes that are not zero in a new volume there:\n%s\n' "$extents" "$bytes"
+  [[ -n $bytes && $(sort -u <<<"$bytes") == 0 ]] || e2e_fail overwritten "a new volume on $W_GONE_HOST can read what $W_GONE wrote"
+}
+
 # Step 6 of the page. The stage has no terminal: it judges the plan of the dry run, then applies, and judges the plan that was applied.
 e2e_worker_sync() {
-  local dry=$E2E_WORK/sync-worker.log applied=$E2E_WORK/sync-worker-apply.log stops
+  local dry=$E2E_WORK/sync-worker.log applied=$E2E_WORK/sync-worker-apply.log stops extents
+  e2e_select_host "$W_GONE_HOST"
+  extents=$(e2e_worker_extents) || e2e_fail overwritten "cannot list the volumes of $W_GONE"
+  [[ $(wc -l <<<"$extents") -ge 2 ]] || e2e_fail overwritten "$W_GONE should have two volumes: $extents"
   e2e_runbook "autark8s cluster sync $W_CLUSTER" >"$dry"
   cat "$dry"
   e2e_plain "$dry"
@@ -302,6 +331,7 @@ e2e_worker_sync() {
   e2e_plain "$applied"
   stops=$(e2e_worker_plan_refused "$applied.plain" "$W_GONE_HOST" "$W_GONE" "$W_ALONE" "$W_GONE_DISK")
   [[ -z $stops ]] || e2e_fail sync "the plan that was applied is not the one the page answers yes to: $stops"
+  e2e_judge_worker_overwritten "$extents"
 }
 
 # Step 7 of the page: the Node object goes, and only then the push.
