@@ -1,0 +1,7 @@
+component: Changed
+kind: host
+body: |-
+  The host inventory that `autark8s-ansible` uses now gives Ansible every value from `topology/`, `autark8s.yaml` and `kubernetes/settings/dns-vars.yaml` as written. Before, Ansible evaluated a template in them, such as `{{ lookup(...) }}`. If you put a template in one of those files on purpose, set the variable it fills in your Ansible variables instead, where templates still work: `ansible/inventory/group_vars/hosts.yaml` for `admin_ssh_keys` and `alloy_ingest_url_unencrypted`, and `ansible/inventory/host_vars/<host>.yaml` for a host's own, such as `storage` or `resolvers_servers`.
+custom:
+  Title: |-
+    A template in `topology/`, `autark8s.yaml` or `dns-vars.yaml` is no longer evaluated by a playbook run.

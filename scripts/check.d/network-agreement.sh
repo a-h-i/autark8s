@@ -74,6 +74,7 @@ network_inventory_lines() {
     return 1
   }
   yq -p json '
+    (.. | select(tag == "!!map" and has("__ansible_unsafe"))) |= .__ansible_unsafe |
     ._meta.hostvars | to_entries[] | .key as $h | .value.clusters[] | . as $c | (
       "cluster " + .name + " bridge " + .bridge,
       "cluster " + .name + " vlan " + ((.vlan // "none") | tostring),
