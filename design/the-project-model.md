@@ -45,11 +45,20 @@ A project holds three kinds of thing. Put in logical terms, the files you write 
 
 On Tab, a command that takes a name of something in the project offers the names its files hold. In an activated shell, mise loads the completion itself; `autark8s completion <shell>` prints the script for anyone else.
 
-- **A kind lists one sort of name** (`cli/autark8s/cmd/completion/`). `completion.Cluster` is every `topology/clusters/<cluster>.yaml`, and each `cluster` command that takes an existing cluster offers it, `cluster component add` excepted.
-- **A command says which kind in one line,** `ValidArgsFunction: completion.Names(completion.Cluster)`. A misspelled kind does not compile. No other code can read the kind back from the function.
+- **A kind lists one sort of name** (`cli/autark8s/cmd/completion/`), from the file names alone: no file is opened.
+  - `completion.Cluster` is every `topology/clusters/<cluster>.yaml`, and each `cluster` command that takes an existing cluster offers it, `cluster component add` excepted.
+  - `completion.Host` is every `topology/hosts/<host>.yaml`, and each `host` and `hetzner host` command that takes an existing host offers it.
+- **A command says which kind in one line,** `ValidArgsFunction: completion.Names(completion.Cluster)`, or `completion.Repeated(completion.Host)` where it takes several, which offers no name twice. A misspelled kind does not compile. No other code can read the kind back from the function.
 - **The command keeps its `Args`,** `Use`, question and refusal. Cobra gives the completion the arguments typed so far, so nothing declares a count a second time.
 - **Tab only reads the project's files.** It finds the project as the command does, `--project` or upwards, never from `AUTARK8S_PROJECT`. It runs no tool, asks and decrypts nothing, uses no network and makes no runtime folder.
-- **Outside a project,** or when the names can't be listed, it offers nothing and prints no error. After the first argument the shell offers file names, which `cluster tofu <cluster> -- plan -out ...` needs.
+- **Outside a project,** or when the names can't be listed, it offers nothing and prints no error. Where a command takes one name, the shell offers file names after it.
+- **After `--`, no names are offered, in any command,** also one that would take a name there, such as `host passphrase -- <host>`. The shell offers file names, which `cluster tofu <cluster> -- plan -out ...` needs.
+  - Cobra does not tell a completion that `--` was typed: `ArgsLenAtDash()` is the same with and without it. `main` hands the process's arguments to the completion, so only a test of the built command shows this.
+  - A flag whose value is itself `--`, such as `--project --`, is not told apart.
+- **The `hetzner host` commands offer every host,** also one that is not at Hetzner, which the command then refuses. "A host" means one thing in every command, and Tab opens no file.
+- **Rejected:** offering only the hosts in a `.hetzner` region.
+- **Rejected:** offering names after `--` in the commands that pass nothing on. One rule is easier to know.
+- **Not offered:** the IPv4 address that `hetzner host rescue` and `reset` also take. Only Robot knows the other servers, behind a secret and the network.
 - **Rejected:** the kind in `cmd.Annotations`, or inferred from the command's name. Both are strings: a misspelled kind compiles and completes nothing.
 - **Rejected:** one declaration that sets the usage, the count, the completion and the check together. It is more layer than the need, and for clusters a shared check would refuse nothing that reading the file does not refuse already.
 

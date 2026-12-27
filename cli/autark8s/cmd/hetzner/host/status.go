@@ -7,6 +7,7 @@ package host
 import (
 	"github.com/spf13/cobra"
 
+	"github.com/a-h-i/autark8s/cli/autark8s/cmd/completion"
 	"github.com/a-h-i/autark8s/cli/autark8s/cmd/flags"
 	"github.com/a-h-i/autark8s/cli/internal/hetzner"
 )
@@ -18,8 +19,9 @@ func statusCommand() *cobra.Command {
 		Short: "Show Robot status, rescue on next boot and the current system",
 		Long: "Look up a host by provider ID, or by address if it has no ID. " +
 			"Status requires an IPv4 address from Robot even with `--no-ssh`. RESCUE describes the next boot. SYSTEM reports what answers SSH now." + probe,
-		Example: "  autark8s hetzner host status epyc-7502\n  autark8s hetzner host status epyc-7502 --no-ssh",
-		Args:    cobra.ExactArgs(1),
+		Example:           "  autark8s hetzner host status epyc-7502\n  autark8s hetzner host status epyc-7502 --no-ssh",
+		Args:              cobra.ExactArgs(1),
+		ValidArgsFunction: completion.Names(completion.Host),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			root, err := flags.ProjectRoot(cmd)
 			if err != nil {

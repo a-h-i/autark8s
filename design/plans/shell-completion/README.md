@@ -6,9 +6,8 @@ A plan, not a description of the repo: it holds what is not built yet. How compl
 
 **Tracked by:** [#1435](https://github.com/a-h-i/autark8s/issues/1435).
 
-| File                                                                         | Holds                                                                      |
-| ---------------------------------------------------------------------------- | -------------------------------------------------------------------------- |
-| [design.md](design.md)                                                       | How a command gets its completion, and the iterations                      |
-| [decisions.md](decisions.md)                                                 | The decisions in force                                                     |
-| [findings.md](findings.md)                                                   | What the runs showed: flag positions, what Cobra gives, and what a host is |
-| [iterations/3-host-names-scenarios.md](iterations/3-host-names-scenarios.md) | The scenarios of iteration 3                                               |
+| File                         | Holds                                                      |
+| ---------------------------- | ---------------------------------------------------------- |
+| [design.md](design.md)       | How a command gets its completion, and the iterations      |
+| [decisions.md](decisions.md) | The decisions in force                                     |
+| [findings.md](findings.md)   | What the runs showed: flag positions, and what Cobra gives |

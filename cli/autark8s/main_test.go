@@ -344,15 +344,46 @@ func takingACluster(c *cobra.Command) []string {
 	return found
 }
 
-func TestTabOffersTheClustersOfTheProject(t *testing.T) {
+// takingArguments is every command under c that runs and accepts an argument, without the program's name.
+func takingArguments(c *cobra.Command) []string {
+	var found []string
+	if c.Runnable() && (c.ValidateArgs([]string{"x"}) == nil || c.ValidateArgs([]string{"x", "y"}) == nil) {
+		found = append(found, strings.TrimPrefix(c.CommandPath(), "autark8s "))
+	}
+	for _, sub := range c.Commands() {
+		found = append(found, takingArguments(sub)...)
+	}
+	return found
+}
+
+func TestTabOffersTheNamesOfTheProject(t *testing.T) {
 	root, other, record := t.TempDir(), project(t), filepath.Join(t.TempDir(), "mise-calls")
 	write(t, filepath.Join(root, "autark8s.yaml"), "{}\n", 0o644)
 	write(t, filepath.Join(root, "mise.toml"), "[tools]\ntalosctl = \"1.10.0\"\n", 0o644)
 	write(t, filepath.Join(root, "topology", "clusters", "ci.yaml"), "{}\n", 0o644)
 	write(t, filepath.Join(root, "topology", "clusters", "production.yaml"), "{}\n", 0o644)
+	write(t, filepath.Join(root, "topology", "hosts", "atlas.yaml"), "{}\n", 0o644)
+	write(t, filepath.Join(root, "topology", "hosts", "borealis.yaml"), "{}\n", 0o644)
 	stubs := map[string]string{"mise": `echo "$@" >>` + record}
 	nested := filepath.Join(root, "topology", "clusters")
 	// tab asks what a shell asks on Tab, from dir, with line as the words after autark8s and AUTARK8S_PROJECT naming the other project.
+	press := func(dir, want, directive string, line ...string) {
+		t.Helper()
+		cmd, runtimeDir := command(t, "", stubs)
+		cmd.Dir, cmd.Args = dir, append([]string{binary, "__complete"}, line...)
+		cmd.Env = append(cmd.Env, "AUTARK8S_PROJECT="+other)
+		var stdout, stderr strings.Builder
+		cmd.Stdout, cmd.Stderr = &stdout, &stderr
+		if err := cmd.Run(); err != nil {
+			t.Fatal(err)
+		}
+		if stdout.String() != want || stderr.String() != "Completion ended with directive: "+directive+"\n" {
+			t.Errorf("%v: stdout %q, want %q, stderr %q", line, stdout.String(), want, stderr.String())
+		}
+		if made, err := os.ReadDir(runtimeDir); err != nil || len(made) != 0 {
+			t.Errorf("%v: made %v in the runtime folder, %v", line, made, err)
+		}
+	}
 	tab := func(dir string, line ...string) {
 		t.Helper()
 		want := ":4\n"
@@ -362,20 +393,7 @@ func TestTabOffersTheClustersOfTheProject(t *testing.T) {
 		case dir == nested:
 			want = "ci\nproduction\n" + want
 		}
-		cmd, runtimeDir := command(t, "", stubs)
-		cmd.Dir, cmd.Args = dir, append([]string{binary, "__complete"}, line...)
-		cmd.Env = append(cmd.Env, "AUTARK8S_PROJECT="+other)
-		var stdout, stderr strings.Builder
-		cmd.Stdout, cmd.Stderr = &stdout, &stderr
-		if err := cmd.Run(); err != nil {
-			t.Fatal(err)
-		}
-		if stdout.String() != want || stderr.String() != "Completion ended with directive: ShellCompDirectiveNoFileComp\n" {
-			t.Errorf("%v: stdout %q, want %q, stderr %q", line, stdout.String(), want, stderr.String())
-		}
-		if made, err := os.ReadDir(runtimeDir); err != nil || len(made) != 0 {
-			t.Errorf("%v: made %v in the runtime folder, %v", line, made, err)
-		}
+		press(dir, want, "ShellCompDirectiveNoFileComp", line...)
 	}
 	outside := t.TempDir()
 	commands := takingACluster(cmd.New("test"))
@@ -390,6 +408,28 @@ func TestTabOffersTheClustersOfTheProject(t *testing.T) {
 		tab(nested, append([]string{"--project", other}, line...)...)
 		tab(outside, line...)
 	}
+	tree := cmd.New("test")
+	var takingAHost []string
+	for _, group := range [][]string{{"host"}, {"hetzner", "host"}} {
+		under, _, err := tree.Find(group)
+		if err != nil {
+			t.Fatal(err)
+		}
+		takingAHost = append(takingAHost, takingArguments(under)...)
+	}
+	for _, known := range []string{"host install", "host configure", "host update", "host reboot", "host wipe", "host unlock", "host passphrase", "host pull", "host prove mirror", "hetzner host status", "hetzner host rescue", "hetzner host reset"} {
+		if !slices.Contains(takingAHost, known) {
+			t.Errorf("%s is not among the commands that take a host: %q", known, takingAHost)
+		}
+	}
+	for _, command := range takingAHost {
+		// host add takes a new name.
+		if command != "host add" {
+			press(nested, "atlas\nborealis\n:4\n", "ShellCompDirectiveNoFileComp", append(strings.Fields(command), "")...)
+		}
+	}
+	press(nested, ":0\n", "ShellCompDirectiveDefault", "host", "configure", "atlas", "--", "")
+	press(nested, ":0\n", "ShellCompDirectiveDefault", "cluster", "tofu", "--", "")
 	if calls, err := os.ReadFile(record); !errors.Is(err, os.ErrNotExist) {
 		t.Errorf("mise was run: %q, %v", calls, err)
 	}
