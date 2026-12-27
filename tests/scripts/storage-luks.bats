@@ -180,8 +180,8 @@ opened_with_its_keyfile() {
 }
 
 @test "a kept volume is opened with its keyfile" {
-  volume_with_key sentinel
-  keyfile_holds sentinel
+  volume_with_key "the keyfile"
+  keyfile_holds "the keyfile"
   keep
   changed 1
   opened_with_its_keyfile
