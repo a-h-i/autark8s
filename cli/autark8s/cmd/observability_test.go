@@ -63,6 +63,44 @@ func TestObservabilitySetShowsBothAddressesAndWhatIsLeft(t *testing.T) {
 	}
 }
 
+func TestObservabilitySetLeavesOnlyWhatIsStillToBeDone(t *testing.T) {
+	p := newIngestProject(t, []string{"mon", "ci"}, "ci")
+	const configure = "configure the hosts, which send there from then on: autark8s host configure host-1"
+	left := func(out string) []string {
+		_, list, _ := strings.Cut(out, "left for you:\n")
+		var lines []string
+		for line := range strings.Lines(list) {
+			lines = append(lines, strings.TrimSpace(line))
+		}
+		return lines
+	}
+	addLGTM := func(cluster string) string {
+		return "add LGTM to " + cluster + ", which receives the telemetry: autark8s cluster component add " + cluster + " app:lgtm"
+	}
+	is := func(when string, got []string, want ...string) {
+		t.Helper()
+		if !slices.Equal(got, want) {
+			t.Errorf("%s leaves:\n%s\nwant:\n%s", when, strings.Join(got, "\n"), strings.Join(want, "\n"))
+		}
+	}
+	set := func(args ...string) []string {
+		t.Helper()
+		return left(p.must(t, append([]string{"observability", "set", "--apply"}, args...)...))
+	}
+
+	is("a new ingest", set("--cluster", "mon"), configure, addLGTM("mon"))
+	p.must(t, "cluster", "component", "add", "mon", "app:lgtm")
+	is("the same ingest", set("--cluster", "mon"), configure)
+	is("the address it has already", set("--cluster", "mon", "--url", "https://mon."+ingestZone), configure)
+	p.states(t, map[string]any{"cluster": "mon", "url": "https://mon." + ingestZone})
+	got := set("--cluster", "ci")
+	if len(got) != 4 || !strings.HasPrefix(got[2], "mon runs no Alloy: it lacks its credential") {
+		t.Fatalf("another cluster leaves:\n%s", strings.Join(got, "\n"))
+	}
+	is("another cluster", slices.Delete(got, 2, 3), configure, addLGTM("ci"),
+		"mon still runs LGTM, under the new address, and is not the ingest: take lgtm out of kubernetes/mon/apps/kustomization.yaml when you no longer need it")
+}
+
 func TestAChangedAddressNamesTheCredentialsMadeForTheOldOne(t *testing.T) {
 	p := newIngestProject(t, []string{"mon", "ci", "prod"}, "mon", "ci")
 	const replace = "if the new one uses another"
