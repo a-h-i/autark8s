@@ -233,3 +233,23 @@ func TestEndOfMappingRefusesAValueThatGoesOnToTheNextLineAndEndsAtOneThatDoesNot
 		}
 	}
 }
+
+func TestStartIsWhereTheNodeIsWrittenAlsoAfterTextBeyondASCII(t *testing.T) {
+	for _, src := range []string{
+		"a: 1\nm: { \"é\": ü, k: here }\n",
+		"# für später\r\nm:\r\n  k: here\r\n",
+		"m:\n  k: here",
+	} {
+		var doc yaml.Node
+		if err := yaml.Unmarshal([]byte(src), &doc); err != nil {
+			t.Fatal(err)
+		}
+		value := Get(Get(doc.Content[0], "m"), "k")
+		if got, want := Start([]byte(src), value), strings.Index(src, "here"); got != want {
+			t.Errorf("%q: starts at %d, want %d", src, got, want)
+		}
+		if got, want := LineStart([]byte(src), value.Line), strings.LastIndex(src[:strings.Index(src, "here")], "\n")+1; got != want {
+			t.Errorf("%q: its line starts at %d, want %d", src, got, want)
+		}
+	}
+}

@@ -11,6 +11,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"unicode/utf8"
 
 	"gopkg.in/yaml.v3"
 )
@@ -134,6 +135,25 @@ func ensure(m *yaml.Node, key string, kind yaml.Kind, what string) (*yaml.Node, 
 	v := &yaml.Node{Kind: kind}
 	m.Content = append(m.Content, &yaml.Node{Kind: yaml.ScalarNode, Value: key}, v)
 	return v, nil
+}
+
+// LineStart is the byte offset in doc of the start of the line, counted from 1.
+func LineStart(doc []byte, line int) int {
+	offset := 0
+	for ; line > 1; line-- {
+		offset += bytes.IndexByte(doc[offset:], '\n') + 1
+	}
+	return offset
+}
+
+// Start is the byte offset in doc of the node, whose column counts characters.
+func Start(doc []byte, n *yaml.Node) int {
+	offset := LineStart(doc, n.Line)
+	for column := 1; column < n.Column; column++ {
+		_, size := utf8.DecodeRune(doc[offset:])
+		offset += size
+	}
+	return offset
 }
 
 // EndOfMapping returns the byte offset of the end of the last line a block mapping holds, and the column
