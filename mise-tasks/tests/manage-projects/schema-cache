@@ -1,0 +1,62 @@
+#!/usr/bin/env -S scripts/traced bats
+#MISE description="The folder autark8s check keeps downloaded schemas in"
+#MISE sources=[
+#MISE   "scripts/traced",
+#MISE   "cli/internal/check/home/lib/lib.sh",
+#MISE ]
+#MISE outputs=[".cache/test-notes/manage-projects-schema-cache"]
+#MISE output="summary"
+#MISE cache={enabled=true, command_inputs=["scripts/test-capabilities"]}
+# shellcheck shell=bats
+# This Source Code Form is subject to the terms of the Mozilla Public
+# License, v. 2.0. If a copy of the MPL was not distributed with this
+# file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+# Tests for kubeconform_manifests (cli/internal/check/home/lib/lib.sh) with a kubeconform that downloads the schema
+# `namespace` in two halves, and only when its folder has none.
+
+setup() {
+  repo=$(cd "$BATS_TEST_DIRNAME/../../.." && pwd)
+  cd "$BATS_TEST_TMPDIR" || return
+  source "$repo/cli/internal/check/home/lib/lib.sh"
+  export KUBECONFORM_CACHE=$BATS_TEST_TMPDIR/schemas STATE=$BATS_TEST_TMPDIR
+  mkdir bin
+  cat >bin/kubeconform <<'STUB'
+#!/usr/bin/env bash
+while [[ $1 != -cache ]]; do shift; done
+if [[ ! -e $2/namespace ]]; then
+  echo download >>"$STATE/downloads"
+  printf 'half ' >"$2/namespace"
+  ls "$KUBECONFORM_CACHE" >"$STATE/seen"
+  printf 'whole' >>"$2/namespace"
+fi
+[[ $(<"$2/namespace") == "half whole" && ! -e $STATE/invalid ]]
+STUB
+  chmod +x bin/kubeconform
+  PATH=$BATS_TEST_TMPDIR/bin:$PATH
+}
+
+validate() { kubeconform_manifests <<<$'apiVersion: v1\nkind: Namespace\nmetadata: { name: x }'; }
+
+@test "a schema is in the shared folder only when it is whole, and nothing else stays there" {
+  validate
+  [ "$(cat seen)" = "" ]
+  [ "$(ls -A schemas)" = namespace ]
+  [ "$(cat schemas/namespace)" = "half whole" ]
+}
+
+@test "a schema of the shared folder is used and stays" {
+  mkdir schemas
+  printf 'half whole' >schemas/namespace
+  validate
+  [ ! -e downloads ]
+  [ "$(ls -A schemas)" = namespace ]
+  [ ! -L schemas/namespace ]
+}
+
+@test "a manifest that is not valid fails, and its schema is kept" {
+  touch invalid
+  run validate
+  [ "$status" -eq 1 ]
+  [ "$(ls -A schemas)" = namespace ]
+}
