@@ -68,3 +68,6 @@ clusters:
     age_key: age1uwsugjywtucet2zwealrgerxh55yfmlp2zdu6y902dyyufgz8a7shxpgl2
   production:
     age_key: age1rvwkzxhduqrq23n842ng9ull2me0pq3wu99es9xajzxe6gk54q4qq44q2u
+observability:
+  ingest:
+    cluster: observability

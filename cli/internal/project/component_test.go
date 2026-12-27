@@ -648,7 +648,7 @@ func TestAComponentGivesNoClusterItsWriter(t *testing.T) {
 		for name, want := range map[string]string{
 			"infra:alloy:write-local":  "autark8s observability set",
 			"infra:alloy:write-remote": "autark8s observability set",
-			"infra:alloy:traces":       "telemetry.signals of topology/clusters/a.yaml",
+			"infra:alloy:traces":       "autark8s cluster signal add a traces",
 			"app:lgtm":                 "autark8s observability set --cluster a",
 		} {
 			root := clusterWithLayers(t, editedKustomization)

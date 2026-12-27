@@ -146,11 +146,28 @@ func For(root, cluster string, dns []DNSProvider) (Plan, error) {
 
 // ForIngest is For as if the project stated this ingest.
 func ForIngest(root, cluster string, dns []DNSProvider, ingest project.Ingest) (Plan, error) {
-	p := Plan{root: root, lists: map[string][]kustomization.Entry{}}
 	c, err := topology.ReadCluster(root, cluster)
 	if err != nil {
-		return p, err
+		return Plan{root: root}, err
 	}
+	return forCluster(root, cluster, c, dns, ingest)
+}
+
+// ForTopology is For as if the cluster's topology file held raw.
+func ForTopology(root, cluster string, raw []byte, dns []DNSProvider) (Plan, error) {
+	ingest, err := project.ReadIngest(root)
+	if err != nil {
+		return Plan{root: root}, err
+	}
+	c, err := topology.ParseCluster(topology.ClusterFile(root, cluster), raw)
+	if err != nil {
+		return Plan{root: root}, err
+	}
+	return forCluster(root, cluster, c, dns, ingest)
+}
+
+func forCluster(root, cluster string, c topology.Cluster, dns []DNSProvider, ingest project.Ingest) (Plan, error) {
+	p := Plan{root: root, lists: map[string][]kustomization.Entry{}}
 	folder := filepath.ToSlash(topology.KubernetesDir("", cluster))
 	controllers := path.Join(folder, "controllers")
 	own := path.Join(controllers, "kustomization.yaml")
