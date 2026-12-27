@@ -39,7 +39,7 @@ The gap is the time between a change of `kubernetes_version` and the end of the 
   - A plan that changes only a node's VM, such as a lost node made again, reads nothing. Such a node joins on the file's version. Reopen with minor upgrades.
 - **Each node has 20 seconds,** all at once, asked once. An answer that can't be understood counts as none, and its content is never repeated, since a machine config holds the cluster's secrets.
   - While a control plane answers, the nodes that answered decide, and the others are named and not checked. A dead worker doesn't hold up a change of the rest. One that comes back before the apply can still get the change. Reopen with minor upgrades.
-  - With no control plane answering, a plan that changes a machine config beyond the version or adds a node is refused: OpenTofu applies through the same API, so it would fail anyway.
+  - With no control plane answering, sync never refuses: it says it could not read the version, and goes on. The cluster is down and there is nothing to protect, or its nodes can't be reached and OpenTofu can't apply a machine config to them either. And the [recovery of every control plane on another host](../docs/runbooks/recover-every-control-plane-with-a-snapshot.md#2-where-it-comes-back) changes machine configs while nothing answers. The cost: a cluster that is up, whose control planes all miss the 20 seconds and yet take the apply, is not checked.
 - **One text each** for the refusal and the line, true whichever side is newer: it names the versions the nodes run and the file's, and both ways out.
 - **No override flag:** setting `kubernetes_version` back lets a change through, and `cluster tofu <cluster> -- apply` is there for the rest, as for DNS. `cluster tofu` has no guard.
 

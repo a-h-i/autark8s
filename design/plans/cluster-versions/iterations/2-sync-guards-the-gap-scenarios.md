@@ -22,6 +22,8 @@ Iteration 2 of [the plan](../design.md#iterations). The gap is the time between 
 
 **Each message has one text, whichever side is newer** ([decision](../decisions.md#each-message-has-one-text)). It names every version the nodes run and the one the file states, and gives both ways out. The adopter sees the versions and picks.
 
+**With no control plane answering, sync never refuses,** whatever the table says: it says it could not read the version, and goes on (scenario 13).
+
 An added node is refused on a patch bump too: one rule for patches and minors.
 
 When the gap is closed, sync does and prints what it does today.
@@ -168,15 +170,15 @@ Each node has 20 seconds, all are asked at once, and none is asked twice. An ans
 **13. No control plane answers**
 
 - **Given** no control plane answers
-- **When** I run a sync that changes a machine config beyond the version, or adds a node
-- **Then** it is refused, because the cluster's version is not known:
+- **When** I run a sync that changes a machine config, by the version alone or beyond it, or adds a node
+- **Then** it is not refused. Where the line of scenario 6 would be, I see:
 
   ```text
-  could not read which Kubernetes version small runs: <reason>. This plan changes the machine config of small-cp-1, which could change its Kubernetes version: sync again when a control plane answers
+  could not read which Kubernetes version small runs: <reason>
   ```
 
-- **And** a sync that carries only the bump goes on, with only the first sentence printed, where the line of scenario 6 would be
-- **Level:** Go tests for both. A machine config holds the cluster's secrets, so they also check that `<reason>` never repeats what was read
+- **And** that holds for the recovery of every control plane [on another host](../../../../docs/runbooks/recover-every-control-plane-with-a-snapshot.md#2-where-it-comes-back), whose plan changes machine configs while nothing can answer ([decision](../decisions.md#no-control-plane-answers-sync-goes-on))
+- **Level:** Go tests, one with a plan of the recovery's shape; the recovery once live, by hand. A machine config holds the cluster's secrets, so the tests also check that `<reason>` never repeats what was read
 
 ## What stays as it is
 
@@ -198,7 +200,7 @@ For a later iteration, or for good:
 
 ## What the pages say
 
-- **[The procedure](../../../../docs/procedures/upgrade-kubernetes.md):** the warning at step 1 becomes what sync does: it refuses another machine config change or a new node until the upgrade is done, and names both ways out. It also says that going back a patch on purpose is `autark8s cluster upgrade` right after lowering the version. "No other change waiting for a sync" leaves `Needs`. "When it stops" names the case that has no other way: a half-done upgrade that can't finish because a control plane is dead for good. Taking that control plane out of the file changes every other node's config, so sync refuses it, and `cluster tofu <cluster> -- apply` is what is left. It says what that does to the nodes.
+- **[The procedure](../../../../docs/procedures/upgrade-kubernetes.md):** the warning at step 1 becomes what sync does: it refuses another machine config change or a new node until the upgrade is done, and names both ways out. It also says that going back a patch on purpose is `autark8s cluster upgrade` right after lowering the version. "No other change waiting for a sync" leaves `Needs`. "When it stops" names the case that has no other way: a half-done upgrade that can't finish because a control plane is dead for good. Taking that control plane out of the file changes every other node's config, so sync refuses it, and another control plane answers, so sync refuses it. It names the replacement of a control plane on its host first, which changes no machine config, and `cluster tofu <cluster> -- apply` for one that can't be made again there, with what that does to the nodes.
 - **[Upgrading Talos](../../../../docs/procedures/upgrade-talos.md):** `Needs` gains that no Kubernetes upgrade is open. That page applies with `cluster tofu`, which has no guard, and a new Talos version changes the machine config's install image.
 - **[The design page](../../../kubernetes-upgrades.md):** the rule, why the nodes are read, and [the decisions](../decisions.md#sync-guards-the-gap).
 - **`cluster sync --help`:** one sentence each for the refusal and the line, and when the nodes are read.
@@ -220,7 +222,7 @@ On `barn`, on the installed dev platform.
 
 `config` and `node` run between `sync` and `dryrun`, and leave the file as they found it. `settled` stays as it is. Each new judgement must be seen failing with its break. In `sync`, the gap is open at the second sync, so a line there would mean that the nodes were read; that they are never asked is the Go test's to show. The Go tests of scenarios 6 and 7 carry the line's presence and absence, so `sync` gets no new break for them. The danger itself, without the guard, is [already recorded](../findings.md#a-bump-with-another-machine-config-change) and is not repeated.
 
-**The recoveries need no live run here:** their plans change no `talos_machine`, so sync reads nothing in them. Scenario 10's Go test shows it.
+**The recoveries on the same host need no live run here:** their plans change no `talos_machine`, so sync reads nothing in them. Scenario 10's Go test shows it. The recovery on another host changes machine configs, and is run once by hand (scenario 13).
 
 **The second worker of `node`** is `small-worker-2`: 1024 MiB on `small-host-2`, with `ip_last_octet` 14. Computed from the topology's memory check, not run: 1792 reserved, 5120 for `small-cp-2`, 8192 for `small-worker-1` and 1024 make 16128 MiB of 16384. It is never made.
 
@@ -230,7 +232,8 @@ I read the stages and ran none.
 
 - **A lost control plane made again with the gap open,** and a cluster that can neither finish its upgrade nor be set back: Go tests at most, not run live.
 - **A cluster that counts as new though it was bootstrapped:** its first sync bootstrapped etcd and failed before the state was written, or its `talos_cluster` was removed from the state. It is not guarded.
-- **A control plane dead for good after a half-done upgrade:** sync refuses to take it out of the file, and `cluster tofu <cluster> -- apply` is the way left. Not run.
+- **A control plane dead for good after a half-done upgrade, while others answer:** sync refuses to take it out of the file, and `cluster tofu <cluster> -- apply` is the way left. Not run.
+- **A cluster that is up whose control planes all miss the 20 seconds:** the sync applies, with nothing checked.
 - **A minor upgrade's gap:** iteration 7.
 - **An adopter's own Talos patch that pins a component's image** to another version than the file: the gap would never close. No page describes such a patch; I found none in `docs/project/`, the reference project or the fixtures.
 - **Two people at once,** such as a sync applied while another's upgrade starts after the read.

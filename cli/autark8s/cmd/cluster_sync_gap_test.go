@@ -456,7 +456,20 @@ func TestSyncDecidesByTheNodesThatAnswer(t *testing.T) {
 	})
 }
 
-func TestSyncWithNoControlPlaneToAskRefusesADangerousPlan(t *testing.T) {
+// goesOn runs sync with --apply and requires it to apply the plan, having printed the line once and nothing more of the gap.
+func (p gapProject) goesOn(t *testing.T, line string) {
+	t.Helper()
+	out := p.passes(t)
+	if strings.Count(out, line) != 1 || !strings.Contains(out, "THE PLAN") {
+		t.Errorf("the line is not there once:\n%s\nwant %s", out, line)
+	}
+	if strings.Contains(out, held) || strings.Contains(out, "Run `autark8s cluster upgrade") || strings.Contains(out, "of worker-1") {
+		t.Errorf("more than the line:\n%s", out)
+	}
+}
+
+func TestSyncWithNoControlPlaneAnsweringGoesOnAndSaysSo(t *testing.T) {
+	const start = "could not read which Kubernetes version ci runs: "
 	for name, script := range map[string]string{
 		"it fails":                   `echo "` + held + `"; echo "rpc error: connection refused" >&2; exit 1`,
 		"its answer is not YAML":     `echo '{` + held + `'`,
@@ -466,27 +479,32 @@ func TestSyncWithNoControlPlaneToAskRefusesADangerousPlan(t *testing.T) {
 		"its image is not a string":  `printf 'spec: |\n  kind: KubeletConfig\n  image: [` + held + `]\n'`,
 	} {
 		t.Run(name, func(t *testing.T) {
-			p := open(t, change("cp-1"))
-			p.node(t, "10.32.7.10", script+"\n")
-			out, err := p.sync(t, noTerminal(), "--apply")
-			const start, end = "could not read which Kubernetes version ci runs: ", ". This plan changes the machine config of cp-1, which could change its Kubernetes version: sync again when a control plane answers"
-			if err == nil || !strings.HasPrefix(err.Error(), start) || !strings.HasSuffix(err.Error(), end) {
-				t.Fatalf("got %v", err)
-			}
-			if strings.Contains(err.Error(), held) || strings.Contains(out, held) {
-				t.Errorf("it repeats what it read: %v\n%s", err, out)
-			}
-			if slices.Contains(p.calls(t), "tofu:apply") {
-				t.Error("it applied")
-			}
-
-			p.plans(t, bump("cp-1"), bump("worker-1"))
-			out = p.passes(t)
-			line := strings.TrimSuffix(strings.TrimPrefix(err.Error(), "could not"), end)
-			contains(t, out, "could not"+line+"\n")
-			if strings.Contains(out, held) || strings.Contains(out, "Run `autark8s cluster upgrade") || strings.Contains(out, "of worker-1") {
-				t.Errorf("more than the first sentence:\n%s", out)
+			for what, plan := range map[string][]machine{
+				"a change and a new node": {change("cp-1"), added("worker-2")},
+				"the bump alone":          {bump("cp-1"), bump("worker-1")},
+			} {
+				t.Run(what, func(t *testing.T) {
+					p := open(t, plan...)
+					p.node(t, "10.32.7.10", script+"\n")
+					p.goesOn(t, start)
+				})
 			}
 		})
 	}
+}
+
+// The plan of a recovery on another host: the control planes' VMs are made and every machine config changes, with nothing to answer.
+func TestSyncLetsTheRecoveryOfEveryControlPlaneThrough(t *testing.T) {
+	p := newGapProject(t, "v1.37.4")
+	p.topology(t, "v1.37.4", "cp-1", "cp-2", "worker-1")
+	if _, err := p.sync(t, noTerminal(), "--files-only"); err != nil {
+		t.Fatal(err)
+	}
+	p.plans(t, machine{"libvirt_domain", "cp-1", []string{"create"}, false}, change("cp-1"), change("cp-2"), change("worker-1"))
+	p.goesOn(t, "could not read which Kubernetes version ci runs: talosctl: rpc error: connection refused\n")
+}
+
+func TestSyncThatMakesEveryControlPlaneSaysWhyItReadNoVersion(t *testing.T) {
+	p := open(t, added("cp-1"), change("worker-1"))
+	p.goesOn(t, "could not read which Kubernetes version ci runs: the plan makes every control plane of the file\n")
 }

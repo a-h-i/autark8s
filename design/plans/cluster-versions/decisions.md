@@ -4,7 +4,7 @@
 
 - **Decided (maintainer, 2026-12-26):** iteration 1b is one test. It runs `autark8s cluster upgrade small` on three control planes and a worker of `images/talos-test-node` in rootless podman, checks every component's version, and compares `talosctl`'s step lines with the Go tests' recording. It is a pull request of its own, after the command's.
   - **It may depend on the network,** because the nodes pull their images. The [test-writing guide](../../../docs/contributing/test-writing-guide.md) states it as an exception, in the test's pull request. Its cost: a registry outage fails the run.
-  - **It runs only when what it tests changes:** the tool pins, the recording, the upgrade code, the node image, the fixture or the test. A run takes about 8 minutes on the workstation, up to 10 on a runner.
+  - **It reruns on any change under `cli/`, `adi/` or `go.work`,** because it runs the built binary and no narrower source list is correct (maintainer, by merging #1493 on 2026-12-26), and on a change of the tool pins, the recording, the node image, the fixture or the test. A run takes about 8 minutes on the workstation, up to 10 on a runner.
   - **The starting version is pinned in the test,** one patch below the fixture's, and is bumped by hand at a new minor.
     - **Decided (line lead, 2026-12-26):** the pin is an earlier patch of the fixture's minor. It may fall further behind when Renovate moves the fixture: that is still an upgrade inside the minor, so nobody has to follow it.
     - **At a new minor the test fails,** with a message that says to move the pin to the last patch of the previous minor. That run is then a minor upgrade, which iteration 7 proves live first. Kubernetes 1.38 is on hold, so this doesn't come up before then.
@@ -32,6 +32,14 @@ Built: the rule and why are in [the design page](../../kubernetes-upgrades.md#sy
 ### A node that does not answer is not checked
 
 Built: [the design page](../../kubernetes-upgrades.md#sync-guards-the-gap) holds it.
+
+### No control plane answers: sync goes on
+
+- **Decided (maintainer, 2026-12-26):** with no control plane answering, sync never refuses. It says it could not read which Kubernetes version the cluster runs, and goes on, whatever the plan changes.
+- **Why:** the guard keeps new images from a running cluster. With no control plane answering, the cluster is down and there is nothing to protect, or the nodes can't be reached and OpenTofu can't apply a machine config to them either. The recovery of every control plane on another host changes machine configs and must go through sync.
+- **Given up, knowingly:** a cluster that is up, whose control planes all miss the 20 second read and yet take the apply, is not checked.
+- **Rejected:** refusing a plan that changes a machine config or adds a node, the earlier decision. It rested on "no recovery runbook has such a plan", which is false, and on "it would fail anyway", which left that recovery no way through.
+- **Rejected:** going on only when the plan creates the VM of every control plane. It reads more of the plan for a case the rule above already covers.
 
 ### Each message has one text
 

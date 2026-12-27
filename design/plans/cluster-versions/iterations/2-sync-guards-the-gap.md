@@ -6,7 +6,7 @@ Scenarios: [2-sync-guards-the-gap-scenarios.md](2-sync-guards-the-gap-scenarios.
 
 - `cli/internal/tofu/machines.go`: from a plan, the nodes it adds, those it changes beyond the version, and whether the cluster is new.
 - `cli/internal/upgrade/running.go`: the Kubernetes versions each node's machine config names, asked at once with a limit.
-- `cli/autark8s/cmd/cluster/gap.go`: the rule and the four texts. `sync.go` calls it after the DNS refusal and prints the line.
+- `cli/autark8s/cmd/cluster/gap.go`: the rule and the three texts. `sync.go` calls it after the DNS refusal and prints the line.
 
 ## Steps
 
@@ -18,4 +18,4 @@ Scenarios: [2-sync-guards-the-gap-scenarios.md](2-sync-guards-the-gap-scenarios.
 ## Choices
 
 - Nodes the plan only creates are not asked: they don't exist yet. A replaced node is asked at the file's address.
-- With several nodes, the no-answer refusal says "their Kubernetes version".
+- With no control plane answering, the line is printed where the line of the bump is, also when the plan makes every control plane and none is asked.
