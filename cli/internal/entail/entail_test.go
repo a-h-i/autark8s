@@ -51,7 +51,7 @@ func read(t *testing.T, root, rel string) string {
 func newProject(t *testing.T, nodes ...string) string {
 	t.Helper()
 	root := t.TempDir()
-	write(t, root, "autark8s.yaml", "observability: { base_remote_url: https://ingest.example.com/acme }\nrepo: { url: \"ssh://git@git.example.com:2222/o/p\" }\ndns: { infra: { zone: infra.example.com } }\n"+leIssuer)
+	write(t, root, "autark8s.yaml", "observability: { ingest: { url: https://ingest.example.com/acme } }\nrepo: { url: \"ssh://git@git.example.com:2222/o/p\" }\ndns: { infra: { zone: infra.example.com } }\n"+leIssuer)
 	if err := os.CopyFS(filepath.Join(root, "topology", "hosts"), os.DirFS(hosts)); err != nil {
 		t.Fatal(err)
 	}
@@ -62,7 +62,7 @@ func newProject(t *testing.T, nodes ...string) string {
 
 func setNodes(t *testing.T, root string, nodes ...string) {
 	t.Helper()
-	write(t, root, "topology/clusters/t.yaml", "name: t\nid: 7\nnode_pools:\n  workers:\n    role: worker\n    nodes:\n      "+strings.Join(nodes, "\n      ")+"\n")
+	write(t, root, "topology/clusters/t.yaml", "name: t\nid: 7\nnode_pools:\n  workers:\n    role: worker\n    nodes:\n      "+strings.Join(nodes, "\n      ")+"\ntelemetry: { signals: [metrics, logs, audit] }\n")
 }
 
 func sync(t *testing.T, root string) Plan {
@@ -290,7 +290,7 @@ func TestNamesThatReadAsBooleansAreQuoted(t *testing.T) {
 
 func TestTheFirstDataDiskListsTopoLVMAndTheLastOneGoneRemovesIt(t *testing.T) {
 	root := newProject(t, "w1: { host: h1, storage_pool: vms }")
-	base := []string{"create t/cluster-vars.yaml", "create t/lb-pools.yaml", "create settings/observability-vars.yaml", "create t/controllers/generated/kustomization.yaml", "create settings/repo-vars.yaml", "change t/controllers/kustomization.yaml"}
+	base := []string{"create t/cluster-vars.yaml", "create t/lb-pools.yaml", "create t/controllers/generated/kustomization.yaml", "create settings/generated/observability-vars.yaml", "create settings/generated/kustomization.yaml", "create settings/repo-vars.yaml", "change t/controllers/kustomization.yaml"}
 	if p := sync(t, root); !slices.Equal(changes(p), base) || p.RemovesTopoLVM {
 		t.Errorf("first: %v", changes(p))
 	}
@@ -388,7 +388,7 @@ func TestVariablesAndPoolsComeFromTheTopologyAndTheSettings(t *testing.T) {
 	if len(vars.Data) != 4 || vars.Data["DNS_DOMAIN"] != "infra.example.com" || vars.Data["ACME_EMAIL"] != "admin@example.com" || vars.Data["CLUSTER_NAME"] != "t" || vars.Data["NODE_CIDR"] != "10.32.7.0/24" || vars.Metadata.Name != "cluster-vars" || vars.Metadata.Namespace != "flux-system" {
 		t.Errorf("cluster-vars %+v", vars)
 	}
-	ingest := documents[object](t, read(t, root, "kubernetes/settings/observability-vars.yaml"))[0]
+	ingest := documents[object](t, read(t, root, "kubernetes/settings/generated/observability-vars.yaml"))[0]
 	if ingest.Data["OBSERVABILITY_REMOTE_URL"] != "https://ingest.example.com/acme" || ingest.Data["OBSERVABILITY_REMOTE_HOST"] != "ingest.example.com" {
 		t.Errorf("observability-vars %+v", ingest)
 	}
@@ -422,7 +422,7 @@ const appsFile = "kubernetes/t/apps/kustomization.yaml"
 // withRoots names root.pem, the fixture project's root, in trust.roots, or no root without paths.
 func withRoots(t *testing.T, root string, paths ...string) {
 	t.Helper()
-	settings := "observability: { base_remote_url: https://ingest.example.com/acme }\nrepo: { url: \"ssh://git@git.example.com:2222/o/p\" }\ndns: { infra: { zone: infra.example.com } }\n" + leIssuer
+	settings := "observability: { ingest: { url: https://ingest.example.com/acme } }\nrepo: { url: \"ssh://git@git.example.com:2222/o/p\" }\ndns: { infra: { zone: infra.example.com } }\n" + leIssuer
 	if len(paths) > 0 {
 		settings += "trust:\n  roots: [" + strings.Join(paths, ", ") + "]\n"
 	}

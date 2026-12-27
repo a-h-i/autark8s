@@ -107,20 +107,11 @@ storage:
            ip_last_octet: 11
    ```
 
-4. Set two passwords for monitoring. The server and the cluster can send their metrics to a monitoring cluster, which you may add later. Until then any random values do, and `openssl rand -hex 32` prints one. For the server:
+4. Set a password for the server's monitoring. The server sends its metrics to a monitoring cluster, which you may add later. Until then any random value does, and `openssl rand -hex 32` prints one:
 
    ```sh
    autark8s secret new ansible/inventory/group_vars/hosts.sops.yaml alloy_ingest_password
    sops edit ansible/inventory/group_vars/hosts.sops.yaml
-   ```
-
-   For the cluster, where `username` is `demo`:
-
-   ```sh
-   autark8s cluster component add demo infra:alloy:write-remote
-   autark8s secret new --k8s-secret alloy/alloy-ingest \
-     kubernetes/demo/controllers/alloy/alloy-ingest.sops.yaml username password
-   sops edit kubernetes/demo/controllers/alloy/alloy-ingest.sops.yaml
    ```
 
 5. At your DNS provider, add an `A` record for `k8s.demo.example.com` with the server's IPv4 address. Make it a plain record, not a proxied one.

@@ -126,7 +126,7 @@ func checkNewCluster(root, name, apiHostname string, settings Settings) error {
 			return fmt.Errorf("%s: %w", path, ErrExists)
 		}
 	}
-	if _, err := IngestURL(root); err != nil {
+	if _, _, err := ReadIngestAddress(root); err != nil {
 		return err
 	}
 	d, err := ReadDNS(root)
