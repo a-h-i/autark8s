@@ -115,21 +115,21 @@ Driver: `route53`. Declares `zones`, `writer-grants`, and `atomic-batch`.
 | `role_arn`                | credentials | Alternative to access key: IAM role to assume                                            |
 | `web_identity_token_file` | credentials | With `role_arn`: path to an OIDC token file trusted by the role                          |
 
-- **Permissions:** on hosted zones, `route53:{ListHostedZonesByName,GetHostedZone,CreateHostedZone,DeleteHostedZone,ListResourceRecordSets,ChangeResourceRecordSets}`. For `writer-grants`, also `iam:{ListUsers,GetUser,ListUserPolicies,GetUserPolicy,PutUserPolicy,DeleteUserPolicy}` on users. Optionally also allow `iam:GetAccountAuthorizationDetails` to list grants in fewer calls; without it the driver falls back to listing each user's inline policies.
+- **Permissions:** on every hosted zone, `route53:{ListHostedZonesByName,GetHostedZone,CreateHostedZone,DeleteHostedZone,ListResourceRecordSets,ChangeResourceRecordSets}`. For `writer-grants`, also `iam:{ListUsers,GetUser,ListUserPolicies,GetUserPolicy,PutUserPolicy,DeleteUserPolicy}` on every user. Optionally also allow `iam:GetAccountAuthorizationDetails` to list grants in fewer calls; without it the driver falls back to listing each user's inline policies.
 - **Writer identity:** an IAM user's full ARN (roles are refused). Each grant is an inline policy `autark8s-dns-route53-<zone id>` (IAM allows up to 2,048 characters of inline policies per user, about 7 zones).
 
 **Azure DNS**
 
 Driver: `azure`. Declares `zones` and `writer-grants`.
 
-| Key                    | In          | Meaning                                                    |
-| ---------------------- | ----------- | ---------------------------------------------------------- |
-| `subscription_id`      | settings    | Azure subscription holding the zones                       |
-| `resource_group`       | settings    | Resource group holding the zones                           |
-| `tenant_id`            | credentials | Service principal tenant ID                                |
-| `client_id`            | credentials | Service principal application ID                           |
-| `client_secret`        | credentials | Service principal client secret                            |
-| `federated_token_file` | credentials | Alternative to `client_secret`: path to an OIDC token file |
+| Key                    | In          | Meaning                                                                                 |
+| ---------------------- | ----------- | --------------------------------------------------------------------------------------- |
+| `subscription_id`      | settings    | Azure subscription holding the zones                                                    |
+| `resource_group`       | settings    | Resource group holding the zones                                                        |
+| `tenant_id`            | credentials | Service principal tenant ID                                                             |
+| `client_id`            | credentials | Service principal application ID                                                        |
+| `client_secret`        | credentials | Service principal client secret                                                         |
+| `federated_token_file` | credentials | Alternative to `client_secret`: path to an OIDC token file the service principal trusts |
 
 - **Permissions:** `DNS Zone Contributor` on the resource group; for `writer-grants`, also a role able to assign roles there (such as `Role Based Access Control Administrator`).
 - **Writer identity:** a service principal's object ID.
@@ -153,7 +153,7 @@ Driver: `rfc2136`, pinned with `version = "0.1"`. Works with any server supporti
 | Key              | In          | Meaning                                                                     |
 | ---------------- | ----------- | --------------------------------------------------------------------------- |
 | `server`         | settings    | Primary DNS server hostname or IP (not a forwarding secondary)              |
-| `port`           | settings    | Server port; `53` when omitted                                              |
+| `port`           | settings    | Server port, a number; `53` when omitted                                    |
 | `tsig_key_name`  | credentials | TSIG key name on the server                                                 |
 | `tsig_secret`    | credentials | TSIG key secret (base64)                                                    |
 | `tsig_algorithm` | credentials | `hmac-sha256`, `hmac-sha384`, or `hmac-sha512` (`hmac-sha512` when omitted) |
@@ -162,6 +162,8 @@ Driver: `rfc2136`, pinned with `version = "0.1"`. Works with any server supporti
 - **Writer identity:** omit `dns.writers` and create a separate per-cluster TSIG key on the server scoped to that cluster's zone or subdomain.
 
 <!-- /tabs -->
+
+A credential that names a token file needs that file in the driver's container too, and never under `/var/run/secrets/kubernetes.io/serviceaccount` ([credentials in a cluster](../../adi/README.md#its-drivers)).
 
 For protocol internals and writing a custom driver, see [adi/README.md](../../adi/README.md).
 
