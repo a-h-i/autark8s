@@ -1,0 +1,7 @@
+component: Fixed
+kind: host
+body: |-
+  On a server with a mirrored system, the installer sometimes stopped with `RAID volume "root" specified with --useexisting does not exist`, or the same for `boot` or `esp`, right after it had made the mirror. The kickstart now has the system read every member of each array again before the installer looks for them.
+custom:
+  Title: |-
+    An install on a mirror no longer stops because the installer doesn't see an array.
