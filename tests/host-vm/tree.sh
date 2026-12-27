@@ -68,6 +68,8 @@ make_tree() {
       | mise -C "$HOST_VM_TOOLS" exec -- sops --config "$tree/.sops.yaml" encrypt --filename-override "$vars" \
         --input-type yaml --output-type yaml /dev/stdin >"$tree/$vars"
   fi
+  # A commit whose list still names Ansible Galaxy gets this checkout's list, which pins the same versions on GitHub.
+  grep -q 'type: git' "$tree/ansible/requirements.yml" || cp "$root/ansible/requirements.yml" "$tree/ansible/requirements.yml"
   collections=$cache/collections/$(sha256sum <"$tree/ansible/requirements.yml" | cut -c1-16)
   if [[ ! -d $collections/ansible_collections ]]; then
     echo "host-vm: installing the Ansible collections of $ref" >&2
