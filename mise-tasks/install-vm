@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-#MISE description="Run the install playbook against throwaway VMs: UEFI and BIOS, one drive and a mirror"
+#MISE description="Install throwaway VMs with the install playbook, on UEFI and BIOS, one drive and a mirror, and over a running host"
 # shellcheck shell=bash
 # This Source Code Form is subject to the terms of the Mozilla Public
 # License, v. 2.0. If a copy of the MPL was not distributed with this

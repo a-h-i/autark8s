@@ -3,38 +3,27 @@
 # License, v. 2.0. If a copy of the MPL was not distributed with this
 # file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-# Usage: tests/host-vm/install [--keep] [<variant>...]
+# Usage: tests/host-vm/install [--keep] [<scenario>...]
 #
-# Runs the install playbook against throwaway VMs, one for each variant; with
-# none named, all five: uefi, uefi-mirror, bios, bios-mirror (tests/host-vm/vm.sh)
-# and running.
-# For each variant but running:
-#   - the VM starts in a system that runs from memory, as a rescue system does,
-#     and the playbook installs the variant's host file
-#     (tests/host-vm/fixture/variants/) on it through `autark8s host install`;
-#   - `autark8s host unlock` opens the root, and tests/host-vm/check-install checks
-#     what the install left, and the unlock settings must be the ones the
-#     host playbook keeps;
-#   - the host's packages (autark8s-host and the policy's) are the ones the working
-#     tree builds, signed with a key made for the run and served to the VM
-#     (tests/host-vm/repo.sh), not the ones rpm.autark8s.org has;
-#   - the dry run of `autark8s host configure` must accept the host, then
-#     configure runs, udev's database must say what the disks hold
-#     (tests/host-vm/check-probed), the host reboots, and its boot must end well;
-#   - on a mirror with BIOS, autark8s host prove mirror must pass.
-# uefi-mirror installs twice: first from Debian (tests/host-vm/standin-debian),
-# then, over that host as configure left it, from AlmaLinux's
-# installer, which is what every other install starts from.
-# running is the uefi machine, installed over while it runs:
-#   - the VM is installed as uefi is, and the host playbook sets it up;
-#   - a VM is started on it, and the install's dry run must pass and show the
-#     running VM as a warning and the mounted root as information;
-#   - the install with --apply, which answers that warning, must install it,
-#     from its own disk, and
-#     tests/host-vm/check-install checks what that left.
+# Runs the install playbook against throwaway VMs, one for each scenario; with none named, all four:
+#   uefi-one-drive              installs it
+#   uefi-mirror-reinstalled     installs it, sets it up, and installs over it while it runs with a VM on it
+#   bios-one-drive-reinstalled  installs it, and installs over it while it runs
+#   bios-mirror                 installs it, sets it up, and proves the mirror
+# Installs it: the VM starts in AlmaLinux's installer, which runs from memory as a rescue system does, and
+#   `autark8s host install` installs the host file of that machine (tests/host-vm/vm.sh) on it. `autark8s host
+#   unlock` opens the root, tests/host-vm/check-install checks what the install left, and the unlock settings must be
+#   the ones the host playbook keeps. The host's packages (autark8s-host and the policy's) are the ones the working
+#   tree builds, signed with a key made for the run and served to the VM (tests/host-vm/repo.sh).
+# Sets it up: the dry run of `autark8s host configure` must accept the host, then configure runs, udev's database must
+#   say what the disks hold (tests/host-vm/check-probed), and the host reboots, which must end well.
+# Installs over it: the install's dry run must pass on the running host, and say that it runs an installed system and
+#   which VMs run. The install with --apply then starts from the host's own disk, and a new system is in the old one's place.
+# Proves the mirror: `autark8s host prove mirror` must pass. It reads the boot loader of both drives and boots neither.
+# tests/host-vm/jump shows the way into the installer from other systems.
 # --keep leaves the last VM running and prints how to reach and stop it. A
-# failed run keeps its logs in .cache/host-vm/install/<variant>.<id>/ (or under
-# $HOST_VM_CACHE). Needs KVM, QEMU (with OVMF for the uefi variants), make,
+# failed run keeps its logs in .cache/host-vm/install/<scenario>.<id>/ (or under
+# $HOST_VM_CACHE). Needs KVM, QEMU (with OVMF for the uefi scenarios), make,
 # podman or docker, and the repo's tools (mise); no root.
 set -euo pipefail
 here=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)
@@ -44,18 +33,20 @@ source "$here/tree.sh"
 source "$here/repo.sh"
 source "$here/installer.sh"
 
-usage="usage: tests/host-vm/install [--keep] [uefi|uefi-mirror|bios|bios-mirror|running]..."
+all=(uefi-one-drive uefi-mirror-reinstalled bios-one-drive-reinstalled bios-mirror)
 keep=false
-variants=()
+scenarios=()
 while [[ $# -gt 0 ]]; do
-  case $1 in
-    --keep) keep=true ;;
-    uefi | uefi-mirror | bios | bios-mirror | running) variants+=("$1") ;;
-    *) vm_die "$usage" ;;
-  esac
+  if [[ $1 == --keep ]]; then
+    keep=true
+  elif [[ " ${all[*]} " == *" $1 "* ]]; then
+    scenarios+=("$1")
+  else
+    vm_die "usage: tests/host-vm/install [--keep] [$(IFS='|' && echo "${all[*]}")]..."
+  fi
   shift
 done
-[[ ${#variants[@]} -gt 0 ]] || variants=(uefi uefi-mirror bios bios-mirror running)
+[[ ${#scenarios[@]} -gt 0 ]] || scenarios=("${all[@]}")
 
 cache=${HOST_VM_CACHE:-$root/.cache/host-vm}
 mkdir -p "$cache/install"
@@ -110,45 +101,49 @@ prove_mirror() {
     || vm_die "autark8s host prove mirror did not pass"
 }
 
-# after_install <name>: what the install left, host configure on it, and the host's next boot.
-after_install() {
+# installed: installs the host, and checks what the install left.
+installed() {
+  install_host alma
   vm_say "checking what the install left"
   install_check
   local storage_files=$root/ansible/ansible_collections/autark8s/host/roles/storage/files
   vm_ssh 'cat /etc/dracut.conf.d/90-autark8s-unlock.conf' | cmp -s - "$storage_files/dracut-unlock.conf" \
     && vm_ssh 'cat /etc/NetworkManager/conf.d/90-autark8s.conf' | cmp -s - "$storage_files/networkmanager-unlock.conf" \
     || vm_die "the install did not leave the unlock settings the host playbook keeps"
-  play "host configure's dry run, on the host as installed" "$1-plan.log"
-  play "host configure" "$1-storage.log" --apply
+}
+
+# set_up: host configure on the installed host, and the host's next boot.
+set_up() {
+  play "host configure's dry run, on the host as installed" plan.log
+  play "host configure" configure.log --apply
   # The script goes as an argument, not on stdin, where a command it runs would read the rest of it.
   vm_ssh "bash -c $(printf '%q' "$(<"$here/check-probed")") check-probed" </dev/null >&2 || vm_die "udev's database does not say what the disks hold after host configure"
   vm_reboot "$HOST_VM_STATE/tree-head"
-  play "host configure's dry run, after the reboot" "$1-plan-again.log"
+  play "host configure's dry run, after the reboot" plan-again.log
 }
 
 # host_state: what tells one boot of the host from another, and whether its VM runs.
 host_state() {
-  vm_ssh 'cat /proc/sys/kernel/random/boot_id; pgrep -x qemu-kvm >/dev/null && echo "a VM runs"; test ! -e /run/autark8s-install && echo "no kickstart"'
+  vm_ssh 'cat /proc/sys/kernel/random/boot_id; ! pgrep -x qemu-kvm >/dev/null || echo "a VM runs"; test ! -e /run/autark8s-install && echo "no kickstart"'
 }
 
-# over_running: the host playbook sets the installed host up, a VM starts on it, and the install runs over it.
-over_running() {
-  local state=$HOST_VM_STATE before
-  vm_say "setting the host up with the host playbook"
-  if ! tree_play "$state/tree-head" host "$state/host.log" --apply; then
-    tail -n 40 "$state/host.log" >&2
-    vm_die "the host playbook failed ($state/host.log)"
-  fi
-  install_guest
+# install_over [with-guest]: the install runs over the running host, with a VM on it when asked.
+install_over() {
+  local state=$HOST_VM_STATE want="no kickstart" before
+  [[ $# -eq 0 ]] || {
+    install_guest
+    want="a VM runs"$'\n'$want
+  }
+  vm_ssh 'touch /usr/local/of-the-old-system' || vm_die "can't mark the old system"
   before=$(host_state)
-  [[ $before == *"a VM runs"*"no kickstart"* ]] || vm_die "the host is not ready for the install over it: $before"
+  [[ ${before#*$'\n'} == "$want" ]] || vm_die "the host is not ready for the install over it: $before"
 
   vm_say "the install's dry run, on the running host"
   install_play "$state/running-dry.log" || {
     tail -n 60 "$state/running-dry.log" >&2
-    vm_die "the dry run refused a host that runs from its disk with a VM ($state/running-dry.log)"
+    vm_die "the dry run refused a host that runs from its disk ($state/running-dry.log)"
   }
-  grep -q '1 VM runs on the server (qemu-kvm): the install ends it' "$state/running-dry.log" \
+  [[ $# -eq 0 ]] || grep -q '1 VM runs on the server (qemu-kvm): the install ends it' "$state/running-dry.log" \
     || vm_die "the dry run did not warn of the running VM ($state/running-dry.log)"
   grep -q 'a block device: the server runs an installed system' "$state/running-dry.log" \
     || vm_die "the dry run did not say the server runs an installed system ($state/running-dry.log)"
@@ -164,41 +159,42 @@ over_running() {
   }
   vm_wait_ssh 300
   [[ $(vm_ssh cat /proc/sys/kernel/random/boot_id) != "${before%%$'\n'*}" ]] || vm_die "the host was not booted again"
-  ! vm_ssh 'test -e /usr/local/bin/smartctl_exporter' \
-    || vm_die "the host still has what the host playbook installed: it was not installed again"
+  vm_ssh 'test ! -e /usr/local/of-the-old-system' || vm_die "the host still has a file of the old system: it was not installed again"
   vm_say "checking what the install over the running host left"
   install_check
 }
 
 install_tree_info
-for variant in "${variants[@]}"; do
-  if [[ $variant == running ]]; then vm_variant uefi; else vm_variant "$variant"; fi
-  HOST_VM_STATE=$(mktemp -d "$cache/install/$variant.XXXXXX")
+for scenario in "${scenarios[@]}"; do
+  case $scenario in
+    uefi-one-drive) vm_variant uefi ;;
+    uefi-mirror-reinstalled) vm_variant uefi-mirror ;;
+    bios-one-drive-reinstalled) vm_variant bios ;;
+    bios-mirror) vm_variant bios-mirror ;;
+  esac
+  HOST_VM_STATE=$(mktemp -d "$cache/install/$scenario.XXXXXX")
   export HOST_VM_STATE
   # Only now: a state folder this run did not make is never cleaned up.
   trap finish EXIT
   passed=false
-  vm_say "the variant $variant"
+  vm_say "the scenario $scenario"
   install_setup
   install_packages
-  if [[ $variant == running ]]; then
-    install_host alma
-    over_running
-  elif [[ $variant == uefi-mirror ]]; then
-    install_host debian
-    after_install first
-    install_power_off
-    vm_say "installing again, over the host host configure set up"
-    install_host alma
-    after_install second
-  else
-    install_host alma
-    after_install first
-  fi
-  [[ $variant != bios-mirror ]] || prove_mirror
+  installed
+  case $scenario in
+    uefi-mirror-reinstalled)
+      set_up
+      install_over with-guest
+      ;;
+    bios-one-drive-reinstalled) install_over ;;
+    bios-mirror)
+      set_up
+      prove_mirror
+      ;;
+  esac
   passed=true
-  vm_say "the variant $variant: passed"
-  if $keep && [[ $variant == "${variants[-1]}" ]]; then
+  vm_say "the scenario $scenario: passed"
+  if $keep && [[ $scenario == "${scenarios[-1]}" ]]; then
     break
   fi
   finish
