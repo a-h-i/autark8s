@@ -65,7 +65,7 @@ Nothing in CI reaches a real host or cluster: a change to what one runs is trust
 - **A real host's setup.** The host VM test runs the network and storage roles on one host file, with QEMU's drives and network card. It doesn't show a second kernel or a boot after a package update. Only a real host shows:
   - a change to a drive in use on SATA. `tests/host-vm/run in-use` shows one on NVMe, in CI;
   - whether `sgdisk` keeps GRUB's boot code ([host-boot-and-unlock.md](../troubleshooting/host-boot-and-unlock.md));
-  - the LVM devices file after a reinstall;
+  - adding a kept volume group's PV to the LVM devices file when it is missing there;
   - the boot order with an unencrypted volume group.
 - **An interrupted `pvmove`.** Only a stub has run the step that finishes one. In a VM, LVM finishes a move whose data is all copied as soon as the role activates the volume groups, so the step needs a move still copying when the role reads the drives.
 - **A mirrored host beyond BIOS with HDDs and an install on NVMe.** [replace-a-mirrored-drive.md](../procedures/replace-a-mirrored-drive.md) marks its own untested steps. Beyond those, no test or run covers:
