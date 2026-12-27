@@ -134,6 +134,30 @@ func TestAnUpdateTakesTheArchiveOutOfAListHoweverItIsWritten(t *testing.T) {
 	}
 }
 
+func TestAnUpdateWritesTheCompletionFileIntoItsCommit(t *testing.T) {
+	t.Parallel()
+	completion, err := project.Completion()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for name, old := range map[string]string{"new": "", "changed": "[settings]\nexperimental = false\n"} {
+		t.Run(name, func(t *testing.T) {
+			root := embeddedProject(t, "", "")
+			if old != "" {
+				write(t, root, project.CompletionPath, old)
+				git(t, root, "add", project.CompletionPath)
+				git(t, root, "commit", "-qm", "an edited completion file")
+			}
+			if _, err := runUpdate(t, root, update.Options{Releases: releases("v0.2.0", "v0.2.1"), Snapshots: update.Registered()}); err != nil {
+				t.Fatal(err)
+			}
+			if got := git(t, root, "show", "HEAD:"+project.CompletionPath); got != strings.TrimSpace(string(completion)) {
+				t.Errorf("the commit's completion file is not the CLI's:\n%s", got)
+			}
+		})
+	}
+}
+
 func TestAnUpdateReplacesAChangedPinsFile(t *testing.T) {
 	t.Parallel()
 	root := embeddedProject(t, pinsInclude+"\n\n", "")
@@ -203,52 +227,53 @@ func TestAnUpdateGoesOnOnceTheIncludeIsFixed(t *testing.T) {
 	}
 }
 
-func TestAnUpdateKeepsAPinsFileThatIsNotItsOwn(t *testing.T) {
+func TestAnUpdateKeepsAMiseFileThatIsNotItsOwn(t *testing.T) {
 	t.Parallel()
-	for name, place := range map[string]func(t *testing.T, root string){
-		"untracked": func(t *testing.T, root string) { write(t, root, project.PinsPath, "mine\n") },
-		"a link": func(t *testing.T, root string) {
-			write(t, root, "elsewhere.toml", "mine\n")
-			if err := os.MkdirAll(filepath.Join(root, ".mise"), 0o755); err != nil {
-				t.Fatal(err)
-			}
-			if err := os.Symlink(filepath.Join(root, "elsewhere.toml"), filepath.Join(root, project.PinsPath)); err != nil {
-				t.Fatal(err)
-			}
-		},
-		"a tracked link": func(t *testing.T, root string) {
-			write(t, root, "elsewhere.toml", "mine\n")
-			if err := os.MkdirAll(filepath.Join(root, ".mise"), 0o755); err != nil {
-				t.Fatal(err)
-			}
-			if err := os.Symlink(filepath.Join(root, "elsewhere.toml"), filepath.Join(root, project.PinsPath)); err != nil {
-				t.Fatal(err)
-			}
-			git(t, root, "add", "elsewhere.toml", project.PinsPath)
+	link := func(t *testing.T, root, file string) {
+		write(t, root, "elsewhere.toml", "mine\n")
+		if err := os.MkdirAll(filepath.Dir(filepath.Join(root, file)), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Symlink(filepath.Join(root, "elsewhere.toml"), filepath.Join(root, file)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for name, place := range map[string]func(t *testing.T, root, file string){
+		"untracked": func(t *testing.T, root, file string) { write(t, root, file, "mine\n") },
+		"a link":    link,
+		"a tracked link": func(t *testing.T, root, file string) {
+			link(t, root, file)
+			git(t, root, "add", "elsewhere.toml", file)
 			git(t, root, "commit", "-qm", "a link")
 		},
 	} {
-		t.Run(name, func(t *testing.T) {
-			root := embeddedProject(t, "", "")
-			place(t, root)
-			if _, err := runUpdate(t, root, update.Options{Releases: releases("v0.2.0", "v0.2.1"), Snapshots: update.Registered()}); err == nil || !strings.Contains(err.Error(), "autark8s.toml") {
-				t.Fatalf("got %v", err)
-			}
-			if got := read(t, root, project.PinsPath); got != "mine\n" {
-				t.Errorf("the file is now:\n%s", got)
-			}
-		})
+		for _, file := range []string{project.PinsPath, project.CompletionPath} {
+			t.Run(name+" "+file, func(t *testing.T) {
+				root := embeddedProject(t, "", "")
+				place(t, root, file)
+				if _, err := runUpdate(t, root, update.Options{Releases: releases("v0.2.0", "v0.2.1"), Snapshots: update.Registered()}); err == nil || !strings.Contains(err.Error(), file) {
+					t.Fatalf("got %v", err)
+				}
+				if got := read(t, root, file); got != "mine\n" {
+					t.Errorf("the file is now:\n%s", got)
+				}
+			})
+		}
 	}
 }
 
-func TestAnUpdateStopsOnAnIgnoredPinsFile(t *testing.T) {
+func TestAnUpdateStopsOnAnIgnoredMiseFile(t *testing.T) {
 	t.Parallel()
-	root := embeddedProject(t, "", "")
-	write(t, root, ".gitignore", read(t, root, ".gitignore")+"\n.mise/\n")
-	git(t, root, "commit", "-qam", "ignore .mise")
-	_, err := runUpdate(t, root, update.Options{Releases: releases("v0.2.0", "v0.2.1"), Snapshots: update.Registered()})
-	if err == nil || !strings.Contains(err.Error(), ".mise/autark8s.toml is ignored") {
-		t.Fatalf("got %v", err)
+	for rule, file := range map[string]string{".mise/": project.PinsPath, ".mise/conf.d/": project.CompletionPath} {
+		t.Run(rule, func(t *testing.T) {
+			root := embeddedProject(t, "", "")
+			write(t, root, ".gitignore", read(t, root, ".gitignore")+"\n"+rule+"\n")
+			git(t, root, "commit", "-qam", "ignore "+rule)
+			_, err := runUpdate(t, root, update.Options{Releases: releases("v0.2.0", "v0.2.1"), Snapshots: update.Registered()})
+			if err == nil || !strings.Contains(err.Error(), file+" is ignored") {
+				t.Fatalf("got %v", err)
+			}
+		})
 	}
 }
 
