@@ -49,7 +49,7 @@ The first lines hold:
 - **Below them,** `## Checks and runs` lists the commands run and their results, and `## Before and after` holds comparisons, output or screenshots. Delete a section with nothing in it.
 - **A backport** is the `backport/vX.Y` label on the pull request ([release flow](docs/contributing/release-flow.md#8-backporting-a-fix)), not a line in the description.
 
-A pull request opened on another open one's branch is made a GitHub stack with it by a workflow ([`scripts/stack-pull-request`](scripts/stack-pull-request)). Restack and merge it with [`gh stack`](https://github.com/github/gh-stack).
+A pull request in this repository opened on top of another open one's branch or stack is made a GitHub stack with it by a workflow ([`scripts/stack-pull-request`](scripts/stack-pull-request)); forks and branches joining below a stack's top are left as they are. Restack and merge it with [`gh stack`](https://github.com/github/gh-stack).
 
 ## How work runs
 

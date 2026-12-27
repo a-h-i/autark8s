@@ -76,7 +76,7 @@ mise install --locked
 
 `--locked` installs only what `mise.lock` records, and checks each download against its checksum.
 
-**Tab completion:** with [mise activated](https://mise.jdx.dev/getting-started.html#activate-mise) in your shell, Tab completes `autark8s` commands and your clusters' names inside the project.
+**Tab completion:** with [mise activated](https://mise.jdx.dev/getting-started.html#activate-mise) in your shell, Tab completes `autark8s` commands and your clusters' and hosts' names inside the project.
 
 - **bash** needs [bash-completion](https://github.com/scop/bash-completion), loaded by your shell. Without it, Tab after `autark8s` prints an error.
 - **zsh and fish** need nothing more.
@@ -89,13 +89,15 @@ gh attestation verify autark8s-*-<os>-<arch>.tar.gz --repo a-h-i/autark8s \
   --signer-workflow a-h-i/autark8s/.github/workflows/release.yaml --source-ref refs/tags/@AUTARK8S_TAG@
 ```
 
-It exits with status 0; anything else, don't run it. The archive holds `bin/autark8s`: put it on your `PATH`.
+It exits with status 0; anything else, don't run it. The archive holds `bin/autark8s`: put it on your `PATH`. For Tab completion, `autark8s completion <shell> --help` says how to load it.
 
 An admin who runs the host playbooks also installs the Ansible collections they use, pinned in `ansible/requirements.yml`:
 
 ```sh
 mise run ansible-deps
 ```
+
+It needs `git` and GitHub, not Ansible Galaxy. It installs the list and nothing else: a collection you add there needs its dependencies in the list too.
 
 ## 4. Your age key (admin)
 
@@ -106,7 +108,7 @@ mise run ansible-deps
    age-keygen -o ~/.config/sops/age/keys.txt
    ```
 
-   On macOS, also add `export SOPS_AGE_KEY_FILE=~/.config/sops/age/keys.txt` to your shell's profile: sops looks elsewhere there.
+   On macOS, also add `export SOPS_AGE_KEY_FILE=~/.config/sops/age/keys.txt` to your shell's profile, and open a new terminal: sops looks in `~/Library/Application Support/sops/age/keys.txt` there.
 
 2. Send its public key, and your SSH public key, to an admin.
 3. The admin adds them as [adding an admin](../procedures/add-an-admin.md) says: both keys under `admins` in `autark8s.yaml` with `autark8s admin add`, which rewrites `.sops.yaml` and re-encrypts the secrets files you can decrypt to the new list (others are named for `autark8s secret sync`).

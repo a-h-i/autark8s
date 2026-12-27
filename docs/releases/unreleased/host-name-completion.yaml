@@ -1,0 +1,9 @@
+component: Added
+kind: cli
+body: |-
+  In a project, Tab offers the host names in `topology/hosts/`. `host install`, `configure`, `update`, `reboot`, `wipe` and `unlock` take several, and no name is offered twice. `host passphrase`, `pull` and `prove mirror` and `hetzner host status`, `rescue` and `reset` take one.
+
+  After `--`, Tab offers no names, in the `cluster` commands too. The shell completes file names there.
+custom:
+  Title: |-
+    Tab offers your project's host names.

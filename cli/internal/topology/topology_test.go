@@ -110,6 +110,16 @@ func TestClustersAreSortedByFileName(t *testing.T) {
 	}
 }
 
+func TestHostsAreTheFileNames(t *testing.T) {
+	root := t.TempDir()
+	write(t, HostFile(root, "b"), "not: [a host file")
+	write(t, HostFile(root, "a"), "name: other\n")
+	write(t, filepath.Join(HostsDir(root), "notes.md"), "")
+	if got, err := Hosts(root); err != nil || !slices.Equal(got, []string{"a", "b"}) {
+		t.Errorf("%v, %v", got, err)
+	}
+}
+
 func TestEntryFilesListsTheFilesNamedAfterTheirFolder(t *testing.T) {
 	root := t.TempDir()
 	write(t, EntryFile(root, "b"), "")

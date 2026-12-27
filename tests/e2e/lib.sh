@@ -495,7 +495,7 @@ e2e_host_project() {
   tarball=$(find "$E2E_WORK/dist" -name 'autark8s-host-*.tar.gz' | head -n 1)
   [[ -f $tarball ]] || e2e_fail setup "the host collection's tarball is not in $E2E_WORK/dist"
   e2e_edit "$p/ansible/requirements.yml" "$tarball" -e "s#^  - name: .*autark8s-host-.*\.tar\.gz#  - name: $tarball#"
-  e2e_adopter ansible-galaxy collection install -r ansible/requirements.yml -p ansible/collections
+  e2e_adopter ansible-galaxy collection install --no-deps -r ansible/requirements.yml -p ansible/collections
   e2e_adopter autark8s admin add e2e --ssh "$E2E_WORK/host-key.pub" >&2 || e2e_fail setup "autark8s admin add refused the run's key"
   yq -i ".dns.default.host.primary = \"$gateway\" | .dns.default.host.secondary = \"$gateway\"" "$p/autark8s.yaml"
   if e2e_broken host:trust; then

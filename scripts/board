@@ -39,9 +39,10 @@ which is its name unless the file gives one, decides what it gets:
   The others on the Waiting table are under `waiting`, with what they wait on.
 - branches: the branches on GitHub that match the scope's `pattern`.
 
-An open issue or pull request by an account that .agents/trusted-accounts.json
-does not name has "An issue by unknown" or "A PR by unknown" for its title, in
-`work` and on the dashboard. scripts/comments reads the same file.
+An open issue, or an open or merged pull request, by an account that
+.agents/trusted-accounts.json does not name has "An issue by unknown" or
+"A PR by unknown" for its title, in `work` and on the dashboard.
+scripts/comments reads the same file.
 
 Every scope also gives `may_open`: how many pull requests the board may still
 open before it reaches its limit of open ones.
@@ -187,7 +188,8 @@ def unread(board, scope):
         elif left_out:
             skip.append(item["number"])
         else:
-            kept = {"number": item["number"], "title": item["title"], "commit": item["mergeCommit"]["oid"]}
+            title = title_by(item["author"]["login"], "pr", item["title"])
+            kept = {"number": item["number"], "title": title, "commit": item["mergeCommit"]["oid"]}
             take.append({**kept, "changed_files": item["changedFiles"], "files": paths})
     return take, skip, queued, len(found) >= MOST
 

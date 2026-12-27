@@ -7,7 +7,7 @@ What is wanted is in [the outline](outline.md); why each choice was made is in [
 ## How versions work today
 
 - **One version of each per cluster:** `talos_version` and `kubernetes_version` in `topology/clusters/<cluster>.yaml`.
-- **Kubernetes is upgraded by `autark8s cluster upgrade`** ([how and why](../../kubernetes-upgrades.md)). It checks nothing of the cluster's health, and nothing reads the version a cluster runs.
+- **Kubernetes is upgraded by `autark8s cluster upgrade`** ([how and why](../../kubernetes-upgrades.md)). It checks nothing of the cluster's health. `cluster sync` reads the version the nodes run only to guard the gap between a bump and the upgrade.
 - **A Talos bump upgrades every node in one apply;** one node at a time only with `-target`, by hand ([Upgrading Talos](../../../docs/procedures/upgrade-talos.md)).
 - **Upstream's upgrade refuses a skipped minor and a Kubernetes version the nodes' Talos does not support.** Nothing checks the versions a platform release supports.
 - **No command shows each node's version.**

@@ -110,7 +110,9 @@ autark8s host wipe <host>... --apply      # erases it at once
 - It refuses when what the jump needs is missing (the preview prints each refusal):
   - a kernel that allows `kexec`; `lsblk`, `findmnt` and `ip`; and `kexec`, `curl` and `sha256sum` where neither `apt-get` nor `dnf` can add them;
   - one physical NIC holding the host file's uplink MAC, address, and default route;
-  - `admin_ssh_keys` in `autark8s.yaml` and a readable `install_tree/.treeinfo`.
+  - an SSH key for at least one of `admins` in `autark8s.yaml`, and none with a double quote;
+  - a readable `install_tree/.treeinfo` with `sha256` checksums for the installer.
+- The installer uses `install_nameservers`, else the server's non-loopback resolvers in `/etc/resolv.conf`, else the host's own `resolvers_servers`.
 - It starts from the installed system or from a rescue system, and jumps into AlmaLinux's installer as [`host install`](#host-install) does. It needs the same tools on the server except `wipefs`, and no passphrase (`pvs` is optional and adds volume group names to the preview when installed).
 - Each drive is overwritten with zeros from start to end in parallel, which takes hours on a large hard disk.
 - The run prints each drive's progress on state change and every ten minutes, and gives up only when no drive moved for 30 minutes (`-- -e install_wipe_wait=<seconds>`).

@@ -23,8 +23,9 @@
 # file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 # Tests for the storage role's apply steps (tasks/ops/*.yml, scrub.yml, keyfile.yml and keyfiles.yml), the real task files run by Ansible on
-# this machine with a local connection and stub disk tools first on PATH. Each stub records its arguments to one
-# file and answers as the real tool does; a call a stub doesn't expect fails. No real disk tool is ever reached.
+# this machine with a local connection. PATH holds stub disk tools and a few basics alone, so a tool with no stub isn't
+# found. Each stub records its arguments to one file and answers as the real tool does; a call a stub doesn't expect fails.
+# The steps with the real tools are in tests/host-vm/run's in-use.
 
 setup() {
   repo=$(cd "$BATS_TEST_DIRNAME/../../.." && pwd -P)
@@ -77,6 +78,8 @@ EOF
 # The disk tools the ops call, which answer, and the ones they must never call, which only record and fail.
 tools=(blockdev blkdiscard wipefs mdadm sgdisk partx lsblk readlink sfdisk pvs vgchange vgremove pvremove pvresize pvmove lvs cryptsetup udevadm)
 tripwires=(dd parted dmsetup)
+# What Ansible and the stubs run besides.
+basics=(sh bash env cat cp mv rm mkdir chmod id uname sleep python3)
 
 # host_has <partition of the drive as lsblk's JSON>...: what lsblk lists, those partitions and the clone.
 host_has() {
@@ -223,26 +226,16 @@ case "$1" in
 esac
 EOF
   chmod +x "$stub/bin/"*
-}
-
-# stubs_first: every disk tool, and every one that must not run, resolves to its stub on the play's PATH.
-stubs_first() {
-  local t found
-  for t in "${tools[@]}" "${tripwires[@]}"; do
-    found=$(PATH="$stub/bin:$PATH" command -v "$t" || true)
-    [ "$found" = "$stub/bin/$t" ] || {
-      echo "$t resolves to $found, not its stub: refusing to run"; return 1
-    }
-  done
+  mkdir "$stub/basics"
+  for t in "${basics[@]}"; do ln -s "$(command -v "$t")" "$stub/basics/$t"; done
 }
 
 # op <op file> <storage_action as JSON>: runs that real op file once; $output is Ansible's, $stub/calls the commands.
 op() {
-  stubs_first
   printf '{"storage_test_op": "%s", "storage_plan_result": {"protected": [], "root_vg_uuid": "vg-root"}, "storage_action": %s}\n' "$1" "$2" \
     >"$BATS_TEST_TMPDIR/vars.json"
   : >"$stub/calls"
-  PATH="$stub/bin:$PATH" run ansible-playbook -i localhost, -c local "$BATS_TEST_TMPDIR/play.yml" \
+  run env PATH="$stub/bin:$stub/basics" "$(command -v ansible-playbook)" -i localhost, -c local "$BATS_TEST_TMPDIR/play.yml" \
     -e "@$BATS_TEST_TMPDIR/vars.json"
   local IFS='|'
   if grep -qE "^(${tripwires[*]}) " "$stub/calls"; then
@@ -251,8 +244,6 @@ op() {
   fi
 }
 
-# line <pattern>: the number of the first recorded command matching the extended regex, or 0.
-line() { { grep -nE -m1 -- "$1" "$stub/calls" || echo 0; } | cut -d: -f1; }
 # calls <pattern>: how many recorded commands match it.
 calls() { grep -cE -- "$1" "$stub/calls" || true; }
 
@@ -405,24 +396,6 @@ delete_partition() {
     \"number\": 5, \"at\": {$at5}}"
 }
 
-@test "deleting a partition tells the kernel to drop that partition number" {
-  delete_partition
-  passes
-  no_loop_clash
-  scrubbed /dev/nvme0n1p5
-  only_devices_scrubbed 2
-  only_the_drive_written
-  local deleted dropped updated
-  deleted=$(line "^sgdisk --delete=5 /dev/disk/by-id/$drive\$")
-  dropped=$(line "^partx --delete --nr 5 /dev/disk/by-id/$drive\$")
-  updated=$(line "^partx --update /dev/disk/by-id/$drive\$")
-  [ "$deleted" -gt 0 ] && [ "$dropped" -gt "$deleted" ] && [ "$updated" -gt "$dropped" ] \
-    || {
-      echo "expected sgdisk --delete, then partx --delete --nr 5, then partx --update"
-      cat "$stub/calls"; return 1
-    }
-}
-
 @test "a partition whose number now has another GUID, or that something is open on, is not deleted" {
   table_has "5 $guid2 2048"
   delete_partition
@@ -454,6 +427,8 @@ delete_partition() {
     echo "$output"; return 1
   }
   [ "$(calls '^partx --update ')" -eq 0 ]
+  scrubbed /dev/nvme0n1p5
+  only_the_drive_written
 }
 
 @test "a new partition is blanked on its own drive, though a clone's has its GUID" {
@@ -471,16 +446,6 @@ remove_vg() {
   holds /dev/nvme0n1p5 LVM2_member "$pv"
   op ops/remove_vg "{\"action\": \"remove_vg\", \"target\": \"vms\", \"vg\": \"vms\", \"vg_uuid\": \"vg-1\",
     \"pvs\": [{$at5, \"holds\": {\"type\": \"LVM2_member\", \"uuid\": \"$pv\"}}]}"
-}
-
-@test "removing a volume group removes the physical volume on the planned partition" {
-  remove_vg
-  passes
-  no_loop_clash
-  local removed
-  removed=$(line '^vgremove --force --select vg_uuid=vg-1$')
-  [ "$removed" -gt 0 ] && [ "$(line '^pvremove --force --force --yes /dev/nvme0n1p5$')" -gt "$removed" ]
-  only_the_drive_written
 }
 
 @test "a physical volume that something opens once its volume group is gone is not removed" {
@@ -519,10 +484,9 @@ erase_luks() {
 
 # step <tasks file> <variables as JSON>: runs that tasks file of the role with those variables.
 step() {
-  stubs_first
   jq -c --arg op "$1" '. + {storage_test_op: $op}' <<<"$2" >"$BATS_TEST_TMPDIR/vars.json"
   : >"$stub/calls"
-  PATH="$stub/bin:$PATH" run ansible-playbook -i localhost, -c local "$BATS_TEST_TMPDIR/play.yml" \
+  run env PATH="$stub/bin:$stub/basics" "$(command -v ansible-playbook)" -i localhost, -c local "$BATS_TEST_TMPDIR/play.yml" \
     -e "@$BATS_TEST_TMPDIR/vars.json" "${@:3}"
 }
 
@@ -670,17 +634,6 @@ grow_nvme_partition() {
 nvme_luks='{"name": "/dev/mapper/luks-x", "maj:min": "253:0", "type": "crypt", "mountpoints": [null]}'
 nvme_lv='{"name": "/dev/mapper/vms-a", "maj:min": "253:1", "type": "lvm", "mountpoints": [null]}'
 nvme_part='{"name": "/dev/nvme0n1p5", "maj:min": "259:5", "type": "part", "mountpoints": [null]}'
-
-@test "growing an NVMe partition rewrites it, though lsblk lists what sits on it first" {
-  grow_nvme_partition "$nvme_luks" "$nvme_lv" "$nvme_part"
-  passes
-  local rewritten told
-  rewritten=$(line "^sgdisk --delete=5 --new=5:2048:6293503 .* /dev/disk/by-id/$drive\$")
-  told=$(line "^partx --update --nr 5 /dev/disk/by-id/$drive\$")
-  [ "$rewritten" -gt 0 ] && [ "$told" -gt "$rewritten" ] || {
-    cat "$stub/calls"; return 1
-  }
-}
 
 # refuses_nvme <message> <row>...: growing the partition stops with that message, and nothing is written.
 refuses_nvme() {

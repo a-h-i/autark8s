@@ -68,7 +68,9 @@ func newIngestProject(t *testing.T, clusters []string, withCredential ...string)
 	t.Setenv("SOPS_AGE_KEY", key.String())
 	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
 	t.Setenv("AUTARK8S_PLATFORM", filepath.Join(repo, "kubernetes"))
-	t.Setenv("KUBECONFORM_CACHE", filepath.Join(repo, ".cache", "kubeconform"))
+	if os.Getenv("KUBECONFORM_CACHE") == "" {
+		t.Setenv("KUBECONFORM_CACHE", filepath.Join(repo, ".cache", "kubeconform"))
+	}
 	// No test here reaches a cluster or its state.
 	stubTool(t, "tofu", "#!/bin/sh\n[ \"$1\" = fmt ] && exit 0\nexit 1\n")
 

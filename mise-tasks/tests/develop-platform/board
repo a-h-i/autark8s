@@ -124,7 +124,7 @@ field() { python3 -c 'import json, sys; print(json.dumps(json.load(sys.stdin)[sy
 numbers() { python3 -c 'import json, sys; print(*[item["number"] for item in json.load(sys.stdin)[sys.argv[1]]])' "$1" <<<"$output"; }
 
 @test "merged takes the oldest unread pull requests up to the limit, and counts the rest" {
-  echo "[$(merged 4 2026-01-04 ann a.go),$(merged 2 2026-01-02 ann a.go),$(merged 3 2026-01-03 ann a.go),$(merged 5 2026-01-05 ann a.go)]" >"$GH/merged.json"
+  echo "[$(merged 4 2026-01-04 owner a.go),$(merged 2 2026-01-02 owner a.go),$(merged 3 2026-01-03 owner a.go),$(merged 5 2026-01-05 owner a.go)]" >"$GH/merged.json"
   board work test-board merged
   [ "$status" -eq 0 ]
   [ "$(field take)" = '[{"number": 2, "title": "change 2", "commit": "c2", "changed_files": 1, "files": ["a.go"]}, {"number": 3, "title": "change 3", "commit": "c3", "changed_files": 1, "files": ["a.go"]}]' ]
@@ -133,21 +133,21 @@ numbers() { python3 -c 'import json, sys; print(*[item["number"] for item in jso
 }
 
 @test "merged skips a pull request of a skipped author, and one that only changes left-out files" {
-  echo "[$(merged 1 2026-01-01 app/bot a.go),$(merged 2 2026-01-02 ann README.md docs/a/b.md),$(merged 3 2026-01-03 ann a.go README.md)]" >"$GH/merged.json"
+  echo "[$(merged 1 2026-01-01 app/bot a.go),$(merged 2 2026-01-02 owner README.md docs/a/b.md),$(merged 3 2026-01-03 owner a.go README.md)]" >"$GH/merged.json"
   board work test-board merged
   [ "$(field skip)" = '[1, 2]' ]
   [ "$(numbers take)" = 3 ]
 }
 
 @test "merged takes a pull request whose list of files is cut short, whatever the listed ones are" {
-  echo "[$(CHANGED=132 merged 1 2026-01-01 ann README.md)]" >"$GH/merged.json"
+  echo "[$(CHANGED=132 merged 1 2026-01-01 owner README.md)]" >"$GH/merged.json"
   board work test-board merged
   [ "$(field skip)" = '[]' ]
   [ "$(numbers take)" = 1 ]
 }
 
 @test "merged leaves a skipped pull request after the last taken one for a later run" {
-  echo "[$(merged 1 2026-01-01 ann a.go),$(merged 2 2026-01-02 ann a.go),$(merged 3 2026-01-03 ann README.md),$(merged 4 2026-01-04 ann a.go)]" >"$GH/merged.json"
+  echo "[$(merged 1 2026-01-01 owner a.go),$(merged 2 2026-01-02 owner a.go),$(merged 3 2026-01-03 owner README.md),$(merged 4 2026-01-04 owner a.go)]" >"$GH/merged.json"
   board work test-board merged
   [ "$(field skip)" = '[]' ]
   [ "$(field queued)" = 1 ]
@@ -159,7 +159,7 @@ numbers() { python3 -c 'import json, sys; print(*[item["number"] for item in jso
 }
 
 @test "merged says when there are more unread pull requests than it can list" {
-  python3 -c 'import json; print(json.dumps([{"number": n, "title": "t", "mergedAt": "2026-01-01", "mergeCommit": {"oid": "c"}, "author": {"login": "ann"}, "changedFiles": 1, "files": [{"path": "a.go"}]} for n in range(1000)]))' >"$GH/merged.json"
+  python3 -c 'import json; print(json.dumps([{"number": n, "title": "t", "mergedAt": "2026-01-01", "mergeCommit": {"oid": "c"}, "author": {"login": "owner"}, "changedFiles": 1, "files": [{"path": "a.go"}]} for n in range(1000)]))' >"$GH/merged.json"
   board work test-board merged
   [ "$(field more)" = true ]
   board record test-board merged --run https://example.test/1
@@ -263,6 +263,17 @@ titles() { python3 -c 'import json, sys; print(*[item["title"] for item in json.
   [ "$(titles pull_requests)" = 'A PR by unknown, title 12, A PR by unknown' ]
   [ "$(titles issues)" = 'An issue by unknown, title 2, An issue by unknown' ]
   [[ $output != *stranger* ]]
+}
+
+@test "merged says unknown for the title of an account that is not trusted, and gives the others'" {
+  echo '{"people": ["owner"], "reporters": ["reporter"], "apps": ["renovate"]}' >"$TRUSTED_ACCOUNTS"
+  echo "[$(merged 1 2026-01-01 stranger a.go),$(merged 2 2026-01-02 owner a.go)]" >"$GH/merged.json"
+  board work test-board merged
+  [ "$status" -eq 0 ]
+  [ "$(titles take)" = 'A PR by unknown, change 2' ]
+  echo "[$(merged 3 2026-01-03 app/renovate a.go),$(merged 4 2026-01-04 app/stranger a.go)]" >"$GH/merged.json"
+  board work test-board merged
+  [ "$(titles take)" = 'change 3, A PR by unknown' ]
 }
 
 @test "what waits says unknown for the title of an account that is not trusted, in work and on the dashboard" {
@@ -375,7 +386,7 @@ titles() { python3 -c 'import json, sys; print(*[item["title"] for item in json.
 }
 
 @test "record merged labels what was seen and what is skipped, and the dashboard says what is left" {
-  echo "[$(merged 1 2026-01-01 ann a.go),$(merged 2 2026-01-02 ann README.md),$(merged 3 2026-01-03 ann a.go),$(merged 4 2026-01-04 ann a.go)]" >"$GH/merged.json"
+  echo "[$(merged 1 2026-01-01 owner a.go),$(merged 2 2026-01-02 owner README.md),$(merged 3 2026-01-03 owner a.go),$(merged 4 2026-01-04 owner a.go)]" >"$GH/merged.json"
   board record test-board merged --run https://example.test/1 --seen 1
   [ "$status" -eq 0 ]
   [ "$(grep -c '^pr edit' "$GH/calls")" -eq 2 ]
@@ -414,7 +425,7 @@ titles() { python3 -c 'import json, sys; print(*[item["title"] for item in json.
 }
 
 @test "refuses a waiting item that is not a number and what it waits on, before it writes anything" {
-  echo "[$(merged 1 2026-01-01 ann a.go)]" >"$GH/merged.json"
+  echo "[$(merged 1 2026-01-01 owner a.go)]" >"$GH/merged.json"
   for item in '#11=the maintainer' 11; do
     board record test-board merged --run https://example.test/1 --seen 1 --waiting "$item"
     [ "$status" -ne 0 ]

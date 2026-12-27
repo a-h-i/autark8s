@@ -28,6 +28,7 @@
 #             an encrypted group under a volume that reaches past the new end and a plain one, then in one run deletes a partition,
 #             grows both groups and removes a third, which LVM's devices file doesn't list, with its mirror. Each run has to take exactly the steps
 #             named for it, a second run of it has to change nothing, and what stays has to keep its layers and its content, also after a reboot.
+#             What it deleted or wiped has to read as zeros at both ends.
 #   clone     sets a mirror up, replaces it by two volume groups, `data` encrypted and `plain` not, and copies the drive of the group --only names
 #             onto a spare drive, whose partitions the links in /dev/disk/by-partuuid then lead to. A run that changes nothing
 #             has to pass and name both, and one that resizes or removes the group has to refuse, name both and leave
@@ -298,6 +299,45 @@ nothing_left() {
     || vm_die "the removal left something, or what is left can't be read"
 }
 
+# mark_ends <drive's by-id path> [partition number]: notes the first and last 16 MiB of the drive, or of that partition, for
+# ends_blanked, and writes 4 KiB where only that blanking reaches: on a partition the inner edge of both, on a drive clear of its tables and an array's superblock.
+declare -a ends
+mark_ends() {
+  local got
+  got=$(vm_ssh "set -euo pipefail
+    drive=\$(readlink -e $1) mib=1048576
+    if [[ -n '${2:-}' ]]; then
+      device=\$(readlink -e $1-part${2:-})
+      from=\$((\$(<\"/sys/class/block/\${device##*/}/start\") * 512))
+      to=\$((from + \$(blockdev --getsize64 \$device)))
+      marks=(\$((from + 16 * mib - 4096)) \$((to - 16 * mib)))
+    else
+      from=0 to=\$(blockdev --getsize64 \$drive)
+      marks=(\$((mib / 2)) \$((to - 65536)))
+    fi
+    for at in \${marks[@]}; do
+      head -c 4096 /dev/zero | tr '\\0' M | dd of=\$drive bs=4096 count=1 iflag=fullblock seek=\$at oflag=direct,seek_bytes conv=notrunc status=none
+      dd if=\$drive bs=4096 count=1 skip=\$at iflag=direct,skip_bytes status=none | grep -q MMMM
+    done
+    echo \$from \$((to - 16 * mib))") || vm_die "can't mark the ends of $1 ${2:-}"
+  ends+=("$1 ${got% *}" "$1 ${got#* }")
+}
+
+# ends_blanked: stops unless every 16 MiB that mark_ends noted is zeros, and names each that isn't.
+ends_blanked() {
+  local end drive at left=0
+  for end in "${ends[@]}"; do
+    read -r drive at <<<"$end"
+    vm_ssh "set -euo pipefail
+      dd if=$drive bs=1M count=16 skip=$at iflag=direct,skip_bytes status=none | cmp -n 16777216 - /dev/zero" >&2 \
+      || {
+        say "not blank: the 16 MiB of $drive from byte $at on"
+        left=$((left + 1))
+      }
+  done
+  ((left == 0)) || vm_die "$left of ${#ends[@]} ends weren't blanked"
+}
+
 # copy_drive <by-id path of a drive>: its bytes on the spare drive, whose partitions the by-partuuid links then lead to.
 copy_drive() {
   vm_ssh "set -euo pipefail
@@ -441,12 +481,16 @@ elif [[ $scenario == in-use ]]; then
     || vm_die "can't make a partition that the host file doesn't have"
   vm_ssh 'lvmdevices --yes --deldev "$(pvs --noheadings -o pv_name -S vg_name=old | xargs)"' >&2 \
     || vm_die "can't take the group on the mirror out of LVM's devices file"
+  mark_ends "$one" 2
+  mark_ends "/dev/disk/by-id/$three"
+  mark_ends "/dev/disk/by-id/$four"
   declare_groups 2 2
   in_host_files 'del(.storage.volume_groups.old)'
   in_use_change "a partition and a group on a mirror removed, and both groups to 2 GiB" "$HOST_VM_STATE/remove.log" \
     add_to_devices_file retire_pool remove_vg close_luks erase_luks stop_array delete_partition wipe_drive resize_partition resize_luks resize_pv
   check_groups 2 2
   nothing_left "$one-part2" "$three" "$four"
+  ends_blanked
   check_probed
 
   vm_reboot "$HOST_VM_STATE/tree-head"

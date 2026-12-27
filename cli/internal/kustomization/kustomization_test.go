@@ -76,3 +76,38 @@ func TestRemoveOfAnEntryNotThereChangesNothing(t *testing.T) {
 		t.Errorf("got:\n%s", got)
 	}
 }
+
+func TestReachesLooksInEveryFolderTheKustomizationTakesIn(t *testing.T) {
+	const alloy = "autark8s/controllers/alloy"
+	for name, c := range map[string]struct {
+		files       map[string]string
+		whole, part bool // what Reaches and ReachesInto say
+	}{
+		"itself":                     {map[string]string{".": "resources: [../../" + alloy + "/]\n"}, true, true},
+		"a part of it":               {map[string]string{".": "components: [../../" + alloy + "/write/local]\n"}, false, true},
+		"another part's name":        {map[string]string{".": "resources: [../../" + alloy + "-ours]\n"}, false, false},
+		"the second folder":          {map[string]string{".": "resources: [a, b]\n", "a": "resources: []\n", "b": "resources: [../../../" + alloy + "]\n"}, true, true},
+		"a component after resource": {map[string]string{".": "resources: [a]\ncomponents: [b]\n", "a": "resources: []\n", "b": "components: [../../../" + alloy + "]\n"}, true, true},
+		"a folder's folder":          {map[string]string{".": "resources: [a]\n", "a": "resources: [b]\n", "a/b": "resources: [../../../../" + alloy + "]\n"}, true, true},
+		"a folder that is skipped":   {map[string]string{".": "resources: [generated]\n", "generated": "resources: [../../../" + alloy + "]\n"}, false, false},
+		"a folder that takes itself": {map[string]string{".": "resources: [a]\n", "a": "resources: [../a]\n"}, false, false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			root := t.TempDir()
+			for folder, text := range c.files {
+				if err := os.MkdirAll(filepath.Join(root, folder), 0o755); err != nil {
+					t.Fatal(err)
+				}
+				if err := os.WriteFile(filepath.Join(root, folder, "kustomization.yaml"), []byte(text), 0o644); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if got, err := Reaches(root, "controllers/alloy", "generated"); err != nil || got != c.whole {
+				t.Errorf("Reaches: %v, %v", got, err)
+			}
+			if got, err := ReachesInto(root, "controllers/alloy", "generated"); err != nil || got != c.part {
+				t.Errorf("ReachesInto: %v, %v", got, err)
+			}
+		})
+	}
+}

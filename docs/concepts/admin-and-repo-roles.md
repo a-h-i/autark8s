@@ -13,7 +13,7 @@ A person works on a project in one of two roles. A role is what their machine an
 
 - **Everything `repo` does, and** decrypts secrets, runs OpenTofu and the `autark8s` commands that access hosts and clusters, and reaches a cluster with its own key, with no provider.
 - **Is someone whose age key and SSH key are in `autark8s.yaml`,** added by `autark8s admin add --age` and `--ssh` ([adding an admin](../procedures/add-an-admin.md)). The age key decrypts every secret ([secrets](secrets.md)); the SSH key is the one that logs in to the hosts.
-- **Needs** the age key at `~/.config/sops/age/keys.txt`, `XDG_RUNTIME_DIR` on tmpfs on Linux (on macOS, `autark8s` makes a RAM disk), `xorriso`, `ssh-keygen` and `ssh-keyscan`.
+- **Needs** the age key at `~/.config/sops/age/keys.txt` (macOS also needs `SOPS_AGE_KEY_FILE` set to it: [setting up a workstation](../runbooks/set-up-a-workstation.md)), `XDG_RUNTIME_DIR` on tmpfs on Linux (on macOS, `autark8s` makes a RAM disk), `xorriso`, `ssh-keygen` and `ssh-keyscan`.
 - **Checked by** `autark8s doctor admin`: the groups `repo` and `admin`.
 
 ## Not the same as a sign-in role
