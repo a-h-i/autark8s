@@ -201,7 +201,7 @@ e2e_judge_fewer() {
 # None: once the last signals are taken out by command, Flux takes Alloy off the cluster, and every layer is Ready.
 e2e_judge_none() {
   e2e_adopter autark8s cluster signal remove small metrics logs --apply
-  yq -e '.telemetry.signals | tag == "!!seq" and length == 0' "$E2E_PROJECT/topology/clusters/small.yaml"
+  yq -o json .telemetry "$E2E_PROJECT/topology/clusters/small.yaml" | jq -e '. == {"signals": []}' || e2e_fail none "the list of signals is not empty"
   [[ -f $E2E_PROJECT/$E2E_INGEST_FILE ]] || e2e_fail none "the credential's file is gone"
   if ! e2e_broken init:none; then
     e2e_push "Stop sending telemetry"
