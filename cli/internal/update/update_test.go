@@ -1698,6 +1698,7 @@ func TestAnAdoptersNotesStayThroughRepeatedUpgrades(t *testing.T) {
 		if to == "v0.2.1" {
 			want = strings.Replace(want, "\ninclude", "\n# The tools the autark8s CLI runs are in .mise/autark8s.toml, which `autark8s update` writes.\ninclude", 1)
 			want = strings.Replace(want, "\n[tools]\n", "\n[tools]\n# Your own tools. A tool pinned here wins over the release's pin in .mise/autark8s.toml.\n", 1)
+			want = strings.Replace(want, galaxyInstall, listInstall, 1)
 		}
 		if from != "v0.1.1" && got != want {
 			t.Errorf("%s changed more than the pins and its comments:\n%s\nwant\n%s", to, got, want)

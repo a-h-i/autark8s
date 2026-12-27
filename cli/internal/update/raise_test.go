@@ -25,11 +25,12 @@ const (
 	requirementsFile = "ansible/requirements.yml"
 	yqPatch          = "kubernetes/a/apps/lgtm/alertmanager-patch.yaml"
 	forgejoPatch     = "kubernetes/b/apps/forgejo/image-patch.yaml"
+	noCommit         = "0000000000000000000000000000000000000000"
 	noDigest         = "sha256:0000000000000000000000000000000000000000000000000000000000000000"
 )
 
 var (
-	exactVersion = regexp.MustCompile(`version: \d+\.\d+\.\d+`)
+	pinnedCommit = regexp.MustCompile(`version: [0-9a-f]{40} # \S+`)
 	yqImage      = regexp.MustCompile(`mikefarah/yq:[^@\s]+@sha256:[0-9a-f]+`)
 )
 
@@ -53,7 +54,7 @@ func newStarters(t *testing.T, tag string) map[string]string {
 // older returns the two files with every version behind.
 func older(t *testing.T, tag string) map[string]string {
 	files := newStarters(t, tag)
-	files[requirementsFile] = exactVersion.ReplaceAllString(files[requirementsFile], "version: 0.0.1")
+	files[requirementsFile] = pinnedCommit.ReplaceAllString(files[requirementsFile], "version: "+noCommit+" # 0.0.1")
 	files[yqPatch] = yqImage.ReplaceAllString(files[yqPatch], "mikefarah/yq:0.0.1@"+noDigest)
 	return files
 }
@@ -126,7 +127,8 @@ func TestAnOlderVersionIsRaisedAndTheRestOfTheFileIsKept(t *testing.T) {
 func TestTheSameOrANewerVersionIsNeverChanged(t *testing.T) {
 	t.Parallel()
 	files := newStarters(t, "v0.2.0")
-	files[requirementsFile] = strings.Replace(exactVersion.ReplaceAllString(files[requirementsFile], "version: 999.0.0"), "version: 999.0.0", exactVersion.FindString(newStarters(t, "v0.2.0")[requirementsFile]), 1)
+	newer := "version: " + noCommit + " # 999.0.0"
+	files[requirementsFile] = strings.Replace(pinnedCommit.ReplaceAllString(files[requirementsFile], newer), newer, pinnedCommit.FindString(newStarters(t, "v0.2.0")[requirementsFile]), 1)
 	files[yqPatch] = yqImage.ReplaceAllString(files[yqPatch], "mikefarah/yq:999.0.0@"+noDigest)
 	sameTag := strings.Split(yqImage.FindString(newStarters(t, "v0.2.0")[yqPatch]), "@")[0] + "@" + noDigest
 	files["kubernetes/b/apps/lgtm/alertmanager-patch.yaml"] = yqImage.ReplaceAllString(newStarters(t, "v0.2.0")[yqPatch], sameTag)
@@ -164,6 +166,7 @@ func TestWhatIsTheAdoptersOwnIsKeptAndNamed(t *testing.T) {
 		"left community.general in ansible/requirements.yml as it is: it comes from another source",
 		"left community.crypto in ansible/requirements.yml as it is: it has no version of its own to compare",
 		"left community.libvirt in ansible/requirements.yml as it is: it comes from another source",
+		taskLeft(allSix, ""),
 		"left the image of render-configs in " + yqPatch + " as it is: \"registry.example.com/mikefarah/yq:0.0.1\" is not mikefarah/yq",
 	}
 	if got := strings.Join(leftLines(res.out), "\n"); got != strings.Join(want, "\n") {
@@ -518,6 +521,7 @@ func TestAVersionWrittenAsAnAliasIsKeptAndNamed(t *testing.T) {
 	assertFiles(t, root, files)
 	want := []string{
 		"left community.crypto in ansible/requirements.yml as it is: it is not written as a plain value",
+		taskLeft(allSix, ""),
 		"left the image of render-configs in " + yqPatch + " as it is: it is not written as a plain value",
 	}
 	if got := strings.Join(leftLines(res.out), "\n"); got != strings.Join(want, "\n") {
