@@ -155,7 +155,8 @@ e2e_deadhost_remove() {
   [[ -z $D_DROP ]] || ! grep -q "$D_DROP" "$E2E_PROJECT/topology/clusters/small.yaml" || e2e_fail remove "$D_DROP is still in the topology"
   e2e_runbook "autark8s cluster sync small --files-only
 autark8s check" || e2e_fail remove "the project's checks fail without $D_DEAD"
-  e2e_push "Remove a host that is gone"
+  git -C "$E2E_PROJECT" add -A
+  git -C "$E2E_PROJECT" -c user.name=e2e -c user.email=e2e@example.invalid commit -qm "Remove a host that is gone"
 }
 
 # Step 3 of the page, on the hosts it names; the others have nothing to change.
@@ -248,6 +249,16 @@ export TALOSCONFIG="$(autark8s cluster talosconfig small)"' || e2e_fail check "t
   e2e_runbook "talosctl -n $D_CP_IP etcd members
 kubectl get nodes
 kubectl -n flux-system get kustomizations"
+}
+
+# The end of step 5: the commit of step 2 is pushed, and Flux takes it.
+e2e_deadhost_push() {
+  e2e_git -C "$E2E_PROJECT" push -q "$(yq -er .repo.url "$E2E_PROJECT/autark8s.yaml")" HEAD:refs/heads/main
+  e2e_wait 600 e2e_deadhost_pushed || e2e_fail push "Flux has not taken the pushed commit within 10 minutes"
+}
+
+e2e_deadhost_pushed() {
+  [[ $(kubectl --request-timeout=30s -n flux-system get kustomization flux-system -o jsonpath='{.status.lastAppliedRevision}') == *"$(git -C "$E2E_PROJECT" rev-parse HEAD)" ]] && e2e_layers_ready
 }
 
 e2e_deadhost_voting() {
@@ -348,6 +359,7 @@ e2e_deadhost_stage() {
     e2e_step dead-recover "$E2E_WORK/dead-recover.log" e2e_deadhost_recover
   fi
   e2e_step dead-check "$E2E_WORK/dead-check.log" e2e_deadhost_check
+  e2e_step dead-push "$E2E_WORK/dead-push.log" e2e_deadhost_push
   for step in "${judges[@]}"; do
     case $step in
       flux | settled) e2e_step "dead-$step" "$E2E_WORK/dead-$step.log" "e2e_judge_move_$step" ;;

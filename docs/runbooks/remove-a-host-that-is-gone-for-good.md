@@ -50,7 +50,7 @@ For each cluster it changed, write the files that follow from the topology:
 autark8s cluster sync <cluster> --files-only
 ```
 
-Then check the project. When every check passes, commit and push.
+Then check the project. When every check passes, commit. **Don't push before step 5:** the cluster may need what the push takes away.
 
 ```sh
 autark8s check
@@ -58,7 +58,11 @@ autark8s check
 
 ## 3. Prepare the hosts that are left
 
-For each host in the `hosts` of `topology/clusters/<cluster>.yaml`:
+Only for a cluster that had a control plane on the dead host, or that now has a VM on a host new to it.
+
+**A host new to a cluster on a vSwitch?** Connect it with your provider first: [step 3 of this page](../procedures/put-a-cluster-on-a-vswitch.md).
+
+Run this on each host that is new to the cluster, and on each that now runs one of its control planes. The others need nothing.
 
 ```sh
 autark8s host configure <other-host>
@@ -110,6 +114,8 @@ autark8s cluster sync <cluster>
 ```
 
 - Expected: `<cluster> matches its topology: nothing changed`. If it asks, answer no and stop.
+
+Now push the commit of step 2.
 
 An app whose volume was on the host needs its data from its own backup.
 
