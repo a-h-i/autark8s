@@ -1,0 +1,36 @@
+name: scheduled-run-issue
+# Opens an issue when a scheduled run does not pass, and closes it after the next one that does: nobody waits for
+# these runs, so nobody would see them fail.
+on:
+  # Runs main's copy of this file and of the script, only after a scheduled run, which is main's too.
+  workflow_run: # zizmor: ignore[dangerous-triggers]
+    workflows:
+      - check
+      - codeql-actions
+      - codeql-go
+      - codeql-python
+      - host-vm-nightly
+      - images
+      - renovate
+      - scan-cluster-images
+      - scan-go
+    types: [completed]
+permissions: {}
+concurrency:
+  group: scheduled-run-issue-${{ github.event.workflow_run.name }}-${{ github.event.workflow_run.event }}
+jobs:
+  issue:
+    if: github.event.workflow_run.event == 'schedule'
+    runs-on: ubuntu-latest
+    permissions:
+      actions: read
+      contents: read
+      issues: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: scripts/scheduled-run-issue "$GITHUB_REPOSITORY" "$RUN"
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN: ${{ github.event.workflow_run.id }}
