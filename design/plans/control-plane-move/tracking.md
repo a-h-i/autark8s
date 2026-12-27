@@ -33,6 +33,7 @@ What the discovery showed is in [findings.md](findings.md#a-dead-host).
 
 | Item                                                                                                                                                                                                                        | Kind  |
 | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----- |
+| The command `autark8s host remove`, with completion of its hosts and VMs                                                                                                                                                    | build |
 | The page "the host is gone for good", and the entry page's route to it                                                                                                                                                      | write |
 | A stage that loses a host for good, with its breaks                                                                                                                                                                         | prove |
 | The page says never to let the old host back on the network, or unlock it, before it is wiped. `autark8s host wipe` and [the retire page](../../../docs/runbooks/retire-a-host.md) exist since for a host that still starts | write |
