@@ -125,3 +125,73 @@ A spike of 2026-12-26: `autark8s cluster upgrade small` on `images/talos-test-no
 - **VMs, config ISOs, OpenTofu and `cluster sync`** are not there.
 
 **Not checked:** an interrupted upgrade and its resume, the refusals (the docker spike ran both, above), one control plane, less than 1 GiB a node, whether workloads keep serving, a loaded machine, macOS, and that the comparison goes red on a `talosctl` that prints other lines. No other version was run.
+
+## What the upgrade's dry run catches on an unhealthy cluster
+
+A spike of 2026-12-27: `autark8s cluster upgrade small`, built from `main` at `116f1669`, on Talos v1.15.0 nodes in rootless podman ([the setup above](#cluster-upgrade-on-talos-nodes-in-rootless-containers)), three control planes and a worker, Kubernetes v1.37.3 to v1.37.4. Each case was run once, so the times are single samples.
+
+**How each fault was made.** Talos refuses to stop `kubelet` or `etcd` through its API (`doesn't support stop operation via API`), so their processes were frozen with `SIGSTOP`; `talosctl service` then showed `HEALTH Fail`. A crashed or crash-looping process was not tried. A node that doesn't answer was a paused container, or a stopped one, which removes it. `NotReady` with a healthy kubelet was made by deleting the worker's `/etc/cni/net.d/10-flannel.conflist`.
+
+### The dry run
+
+| Case                                             | Caught by the dry run | Names the node   | Names the cause      | Exit, time |
+| ------------------------------------------------ | --------------------- | ---------------- | -------------------- | ---------- |
+| Kubelet dead on a control plane                  | yes                   | yes, its address | yes                  | 1, 0.5 s   |
+| Kubelet dead on the worker                       | yes                   | yes, its address | yes                  | 1, 0.5 s   |
+| etcd member frozen, quorum holds (second member) | **no**                | no               | no                   | 0, 1.2 s   |
+| etcd member frozen on the first control plane    | **no**                | no               | no                   | 0, 33 s    |
+| Control plane paused (second)                    | yes                   | yes, its address | yes, in gRPC's words | 1, 20 s    |
+| Control plane paused (first, the one asked)      | yes                   | yes, its address | yes, in gRPC's words | 1, 20 s    |
+| Control plane stopped (second)                   | yes                   | yes, its address | yes, in gRPC's words | 1, 1 s     |
+| Worker paused                                    | yes                   | yes, its address | yes, in gRPC's words | 1, 20 s    |
+| Worker stopped                                   | yes                   | yes, its address | yes, in gRPC's words | 1, 14 s    |
+| Worker `NotReady`, kubelet healthy (no CNI)      | **no**                | no               | no                   | 0, 1.3 s   |
+
+- **Times** of about 1 s are with the images already on the nodes. A first dry run pulls them and took 33 s on a healthy cluster. A dead kubelet is found after that pull; a node that doesn't answer is found before it.
+- **The messages,** each ending `; no version changed`:
+
+  ```text
+  autark8s: talosctl upgrade-k8s failed: failed upgrading kubelet: error updating node "10.32.1.12": kubelet is not healthy
+  autark8s: talosctl upgrade-k8s failed: node "10.32.2.12": rpc error: code = Unavailable desc = connection error: desc = "transport: authentication handshake failed: context deadline exceeded"
+  autark8s: talosctl upgrade-k8s failed: node "10.32.2.12": rpc error: code = Unavailable desc = connection error: desc = "transport: Error while dialing: dial tcp 10.32.2.12:50000: connect: no route to host"
+  ```
+
+  With the first control plane paused, the node's message starts `10.32.2.10: error getting server version:`. No message gives a node's name from the cluster's file.
+
+- **The dry run is ahead of Kubernetes:** it refused a dead worker kubelet while `kubectl get nodes` still said `Ready`.
+
+### The upgrade, where the dry run passed
+
+- **etcd member frozen on the second control plane: it stops halfway** after 6 min, exit 1. The first control plane's API server went to v1.37.4. The second's config was patched and its pod never came: none of its static pods was listed. The rest stayed on v1.37.3.
+
+  ```text
+  autark8s: talosctl upgrade-k8s failed: failed updating service "kube-apiserver": error updating node "10.32.1.12": context deadline exceeded
+  ```
+
+  Nothing names etcd. The command says it carries on `once small-cp-2 (10.32.1.12) is healthy`. With the process resumed, a second run took every component to v1.37.4 in 4 min 43 s.
+
+- **Worker without a CNI: it stops at the last node** after 9 min, exit 1. The control planes and the worker's kubelet went to v1.37.4, the worker stayed `NotReady`, and kube-proxy stayed on v1.37.3, because the manifests come after the kubelets. The command's own line says only `talosctl upgrade-k8s failed: timeout`; the reason is some lines above it:
+
+  ```text
+  failed upgrading kubelet: error updating node "10.32.1.11": 3 error(s) occurred:
+  	node version mismatch: got "v1.37.3", expected "v1.37.4"
+  	node is not ready
+  	timeout
+  ```
+
+  A second run with the node still `NotReady` passed its dry run and failed the same way after 3 min 10 s. With the CNI back, a third took 13 s and finished.
+
+### A node that fails between the dry run and the yes
+
+- **The worker stops answering:** the upgrade's own start fails 20 s or so after the yes, exit 1, and no component changes.
+- **The worker's kubelet dies:** the upgrade runs for about 6 min and fails at the worker's turn with `kubelet is not healthy`, exit 1. The control planes are on v1.37.4; the worker and kube-proxy are not. A second run with the kubelet still dead fails its dry run in 1 s. With it back, the run after takes 24 s and finishes.
+
+**Not checked:** more than one fault at once (the dry run stops at the first kubelet it finds dead, source read), a crashed rather than frozen `etcd` or kubelet, a kubelet dead for only a few seconds, `etcd` without quorum, a full disk or memory pressure, whether the API kept answering during the stopped upgrades, and VMs.
+
+### What a check would add (a view, not decided)
+
+- **Nothing for a dead kubelet or a node that doesn't answer.** The dry run refuses both, fast.
+- **Two gaps:** an unhealthy `etcd` member, and a node `NotReady` for another reason. Both cost a half-upgraded cluster after 6 to 9 min, and a second run finished each once the fault was gone.
+- **The smallest form:** `etcd`'s service is `Running` and healthy on every control plane (`talosctl service etcd`), and every node is `Ready`. Run it before the question and again after the yes, which would also catch the dead kubelet above. It narrows that window and does not close it.
+- **Its cost, estimated:** one iteration, two reads with a time limit each and their messages, and tests on recorded output. Reading output that `talosctl` may change is the lasting part.
+- **Cheaper:** no check, and a line in [the procedure](../../../docs/procedures/upgrade-kubernetes.md) to look at both before upgrading.
