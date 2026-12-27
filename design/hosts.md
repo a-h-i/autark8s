@@ -184,5 +184,5 @@ rd.neednet=1 ip=<address>::<gateway>:<netmask>:::none BOOTIF=01-<the MAC, with d
 - **Not the provider's steps:** a host can be at any provider, and not every one has a rescue system. An installed system can't erase the drive it runs from.
 - **Every drive goes,** also one the host file doesn't name. The server is given back, so nothing on it is to keep, and a host with a dead drive can still be wiped.
 - **Overwriting is the only method,** for the fewest ways to fail. A discard is faster, but only an SSD has it and some keep the data, so it needs a check and a fallback. The cost is hours on a large hard disk.
-- **It asks nothing beyond `--apply`,** and refuses only what the jump can't work with: another SSH key, or no network card with the host file's uplink MAC and address.
+- **It asks nothing beyond `--apply`,** and refuses only what the jump can't work with: a `known_hosts` mismatch (trusting on first use when absent), or a missing requirement for the jump (`kexec`, required tools, one physical uplink card with the host file's MAC, address and default route, a reachable DNS resolver, `admin_ssh_keys` without double quotes, and `install_tree/.treeinfo` with the installer's checksums).
 - **It ends powered off:** nobody can log in afterwards to look.
