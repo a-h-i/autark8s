@@ -7,6 +7,7 @@ What a machine needs to work on this repo, beyond what an adopter's needs. It ne
 - **Put a worktree beside the checkout, not inside it,** or its tasks run again instead of being replayed ([mise.md](../../design/mise.md#3-working-with-it)).
 - **The hooks** are installed by entering the repo in a shell with `mise activate`. A different existing hook is moved to `<hook>.old`. The headers of [scripts/pre-commit](../../scripts/pre-commit) and [scripts/pre-push](../../scripts/pre-push) say what each does.
   - Never skip one with `--no-verify`. If it fails, fix the cause.
+  - Give SSH a keep-alive for GitHub: `ServerAliveInterval 30` under `Host github.com` in `~/.ssh/config`. The push connection waits while the pre-push hook runs, and GitHub closes an idle one after about six minutes: the push then fails although every check passed.
   - A shared machine that relies on CI turns the pre-push hook off with `git config autark8s.prePush off` (`--global` for a user, `--system` for the machine). Then run the check that covers the change, push, and read the pull request's checks.
 
 ## What to run
