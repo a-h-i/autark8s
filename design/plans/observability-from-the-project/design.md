@@ -19,7 +19,8 @@ Iteration 2 lands on `main` and is backported to v0.2.
 autark8s.yaml: observability.ingest ────> the host inventory ─> the host's Alloy role runs, or is skipped
 ```
 
-- **`alloy_ingest_url_unencrypted` stays** the hosts' own override, in their `group_vars`.
+- **The inventory is the only source of a host's ingest address,** derived from `observability.ingest`. The hosts' own override, `alloy_ingest_url_unencrypted` in their `group_vars`, is removed in v0.3, in one step: the role reads no value a project's files can set, and the release note says so as a breaking change.
+- **The address `https://observability.<dns.infra.zone>` for a project that states no ingest goes too:** such a project's hosts get no address and run no Alloy.
 - **`observability unset`** says until iteration 3 that the hosts go on sending, and asks for nothing.
 - **A project whose hosts have not moved** states no ingest and has the key `alloy_ingest_password` in `ansible/inventory/group_vars/hosts.sops.yaml`: `host install`, `host configure` and `host update` refuse, from iteration 3, and name both `autark8s update` and what to do by hand. sops leaves key names in clear, so no secret is read. `host unlock` and `host reboot` never refuse.
 
@@ -28,7 +29,7 @@ autark8s.yaml: observability.ingest ────> the host inventory ─> the ho
 ### 3. A host's Alloy follows the same fact
 
 - **Outcome:** a project with no ingest sets up a host without a monitoring password. Closes #1040.
-- **Holds:** the role and its install skipped without an ingest; the host-side refusal; `host add` no longer naming the password for such a project; the quickstart without its password step.
+- **Holds:** the role and its install skipped without an ingest; the hosts' address override removed; the host-side refusal; `host add` no longer naming the password for such a project; the quickstart without its password step.
 - **Shown by:** `host configure` of a fresh host on the dev platform with no ingest stated, and again after one is stated.
 - **Watch:** a host set up before keeps its Alloy when the project drops its ingest: taking it off is out of scope, and the page says so. The role also gives the `alloy` group the audit log, which nothing else needs.
 - **Release:** v0.3.
