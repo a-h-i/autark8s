@@ -48,6 +48,7 @@ On Tab, a command that takes a name of something in the project offers the names
 - **A kind lists one sort of name** (`cli/autark8s/cmd/completion/`), from the file names alone: no file is opened.
   - `completion.Cluster` is every `topology/clusters/<cluster>.yaml`, and each `cluster` command that takes an existing cluster offers it, `cluster component add` excepted.
   - `completion.Host` is every `topology/hosts/<host>.yaml`, and each `host` and `hetzner host` command that takes an existing host offers it.
+- **A test finds those commands in the command tree:** each runnable command under `host` and `hetzner host` must offer the hosts, unless the test names it as an exception, with its reason (`cli/autark8s/main_test.go`).
 - **A command says which kind in one line,** `ValidArgsFunction: completion.Names(completion.Cluster)`, or `completion.Repeated(completion.Host)` where it takes several, which offers no name twice. A misspelled kind does not compile. No other code can read the kind back from the function.
 - **The command keeps its `Args`,** `Use`, question and refusal. Cobra gives the completion the arguments typed so far, so nothing declares a count a second time.
 - **Tab only reads the project's files.** It finds the project as the command does, `--project` or upwards, never from `AUTARK8S_PROJECT`. It runs no tool, asks and decrypts nothing, uses no network and makes no runtime folder.

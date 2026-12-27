@@ -344,14 +344,14 @@ func takingACluster(c *cobra.Command) []string {
 	return found
 }
 
-// takingArguments is every command under c that runs and accepts an argument, without the program's name.
-func takingArguments(c *cobra.Command) []string {
+// runnable is every command under c that runs, without the program's name.
+func runnable(c *cobra.Command) []string {
 	var found []string
-	if c.Runnable() && (c.ValidateArgs([]string{"x"}) == nil || c.ValidateArgs([]string{"x", "y"}) == nil) {
+	if c.Runnable() {
 		found = append(found, strings.TrimPrefix(c.CommandPath(), "autark8s "))
 	}
 	for _, sub := range c.Commands() {
-		found = append(found, takingArguments(sub)...)
+		found = append(found, runnable(sub)...)
 	}
 	return found
 }
@@ -408,6 +408,13 @@ func TestTabOffersTheNamesOfTheProject(t *testing.T) {
 		tab(nested, append([]string{"--project", other}, line...)...)
 		tab(outside, line...)
 	}
+	// Every other command under host and hetzner host must offer the hosts.
+	noHost := map[string]string{
+		"host add":          "new name",
+		"host capacity":     "no argument",
+		"hetzner host list": "no argument",
+		"hetzner host name": "no argument",
+	}
 	tree := cmd.New("test")
 	var takingAHost []string
 	for _, group := range [][]string{{"host"}, {"hetzner", "host"}} {
@@ -415,7 +422,11 @@ func TestTabOffersTheNamesOfTheProject(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		takingAHost = append(takingAHost, takingArguments(under)...)
+		for _, command := range runnable(under) {
+			if _, excepted := noHost[command]; !excepted {
+				takingAHost = append(takingAHost, command)
+			}
+		}
 	}
 	for _, known := range []string{"host install", "host configure", "host update", "host reboot", "host wipe", "host unlock", "host passphrase", "host pull", "host prove mirror", "hetzner host status", "hetzner host rescue", "hetzner host reset"} {
 		if !slices.Contains(takingAHost, known) {
@@ -423,10 +434,7 @@ func TestTabOffersTheNamesOfTheProject(t *testing.T) {
 		}
 	}
 	for _, command := range takingAHost {
-		// host add takes a new name.
-		if command != "host add" {
-			press(nested, "atlas\nborealis\n:4\n", "ShellCompDirectiveNoFileComp", append(strings.Fields(command), "")...)
-		}
+		press(nested, "atlas\nborealis\n:4\n", "ShellCompDirectiveNoFileComp", append(strings.Fields(command), "")...)
 	}
 	press(nested, ":0\n", "ShellCompDirectiveDefault", "host", "configure", "atlas", "--", "")
 	press(nested, ":0\n", "ShellCompDirectiveDefault", "cluster", "tofu", "--", "")
