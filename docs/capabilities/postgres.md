@@ -65,6 +65,8 @@ spec:
     initdb:
       database: my-app
       owner: my-app
+      localeCollate: en_US.UTF-8
+      localeCType: en_US.UTF-8
   storage:
     size: 10Gi
     storageClass: any-disk
@@ -142,6 +144,7 @@ spec:
 - **`instances`:** 3 is a primary and two replicas: either replica can take over. Running fewer than three is not recommended for production.
 - **`db-postgres-between-instances`** lets a replica copy from the primary, on 5432, and the instances check each other, on 8000. Without it, a second instance never starts. No other database gets in.
 - **`affinity`:** `required` keeps two instances off one host; `preferred` lets them share one when no other host has room, trading the protection for scheduling ([CloudNativePG's scheduling guide](https://cloudnative-pg.io/documentation/current/scheduling/)).
+- **`localeCollate` and `localeCType`** set how the database sorts and compares text. Choose them now: a database keeps the locale it was created with. Without them it is `C`, which sorts accented letters after `z`.
 - **Synchronous replication,** for no lost writes on a failover, is `spec.postgresql.synchronous` ([CloudNativePG's replication guide](https://cloudnative-pg.io/documentation/current/replication/)).
 - **`storageClass`:** `any-disk` takes the node's best data disk. [Storage classes](../../design/storage/storage-classes.md) lists the others.
 - **The app** connects to the Service `db-postgres-rw` on port 5432, with the credentials from the Secret `db-postgres-app`.
