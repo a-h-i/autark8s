@@ -63,25 +63,62 @@ e2e_layers_ready() {
       any(.status.conditions[]; .type == "Ready" and .status == "True"))'
 }
 
-# Every pod is ready, or has completed.
-e2e_pods_ready() {
-  kubectl --request-timeout=30s get pods -A -o json | jq -e '
-    all(.items[]; .status.phase == "Succeeded" or (.status.phase == "Running" and all(.status.containerStatuses[]?; .ready)))'
+# jq -s: the objects of the one list that was read, and whether a pod is neither a finished Job's nor running with all of it ready.
+E2E_NOT_READY='def objects_read: if length == 1 then .[0].items[] else error("not one list") end;
+  def pod_not_ready: .status.phase != "Succeeded" and
+  ((.status.phase == "Running" and any(.status.conditions[]?; .type == "Ready" and .status == "True") and all(.status.containerStatuses[]?; .ready)) | not);'
+
+# The pods that are not ready and are not a finished Job's, one per line; "kubectl-failed" when the API gives no answer.
+e2e_pods_not_ready() {
+  local pods
+  pods=$(kubectl --request-timeout=30s get pods -A -o json) || {
+    echo kubectl-failed
+    return
+  }
+  jq -rs "$E2E_NOT_READY"' objects_read | select(pod_not_ready) | .metadata.namespace + "/" + .metadata.name' <<<"$pods" || echo jq-failed
 }
 
-# Every Deployment, StatefulSet and DaemonSet is at its wanted count, and every pod that did not end Failed is ready: a Failed pod is left, as the page says.
-e2e_workloads_ready() {
-  kubectl --request-timeout=30s get deployments,statefulsets,daemonsets -A -o json | jq -e '
-    all(.items[];
-      if .kind == "DaemonSet" then (.status.desiredNumberScheduled // 0) == (.status.numberReady // 0)
-      else (.spec.replicas // 1) == (.status.readyReplicas // 0) end)' \
-    && kubectl --request-timeout=30s get pods -A -o json | jq -e '
-      all(.items[] | select(.status.phase != "Failed"); .status.phase == "Succeeded" or (.status.phase == "Running" and all(.status.containerStatuses[]?; .ready)))'
+# Every Deployment, StatefulSet and DaemonSet that is not at its wanted count, and every pod that is not ready and did not end Failed: a Failed pod is left, as the page says.
+e2e_workloads_not_ready() {
+  local objects
+  objects=$(kubectl --request-timeout=30s get deployments,statefulsets,daemonsets,pods -A -o json) || {
+    echo kubectl-failed
+    return
+  }
+  jq -rs "$E2E_NOT_READY"' objects_read | select(
+      if .kind == "Pod" then .status.phase != "Failed" and pod_not_ready
+      elif .kind == "DaemonSet" then (.status.desiredNumberScheduled // 0) != (.status.numberReady // 0)
+      else (.spec.replicas // 1) != (.status.readyReplicas // 0) end)
+    | .kind + " " + .metadata.namespace + "/" + .metadata.name' <<<"$objects" || echo jq-failed
 }
 
-# The restarts of every container, to tell a pod that stays up from one that is ready between two crashes.
-e2e_container_restarts() {
-  kubectl --request-timeout=30s get pods -A -o json | jq '[.items[].status.containerStatuses[]?.restartCount] | add'
+# One line per container: "<pod's UID>/<namespace>/<pod>/<container> <restarts>".
+e2e_pods_restarts() {
+  kubectl --request-timeout=30s get pods -A -o json \
+    | jq -r '.items[] | "\(.metadata.uid)/\(.metadata.namespace)/\(.metadata.name)" as $pod | .status.containerStatuses[]? | "\($pod)/\(.name) \(.restartCount)"' | sort
+}
+
+# e2e_pods_restarted <before> <after> [gone]: the containers with more restarts than before, as "<namespace>/<pod>/<container>". One that was not there
+# had none. With "gone", also those that left with restarts of their own.
+e2e_pods_restarted() {
+  join -a1 -a2 -e0 -o 0,1.2,2.2 <(sort <<<"$1") <(sort <<<"$2") | awk -v gone="${3:-}" '$3 > $2 || (gone && $3 < $2) { sub(/^[^\/]*\//, "", $1); print $1 }'
+}
+
+# e2e_judge_pods_stay <seconds> <lister> [gone]: the lister of what is not ready is empty within the time, and stays so for a minute in which
+# e2e_pods_restarted finds nothing.
+e2e_judge_pods_stay() {
+  local seconds=$1 lister=$2 before after unready restarted
+  e2e_wait "$seconds" eval '[[ -z $("$lister") ]]' || e2e_fail pods "not ready after $seconds seconds: $("$lister" | tr '\n' ' ')"
+  before=$(e2e_pods_restarts) || e2e_fail pods "the pods' restarts could not be read"
+  for _ in 1 2 3 4 5 6; do
+    sleep 10
+    unready=$("$lister")
+    [[ -z $unready ]] || e2e_fail pods "stopped being ready within a minute: $(tr '\n' ' ' <<<"$unready")"
+  done
+  after=$(e2e_pods_restarts) || e2e_fail pods "the pods' restarts could not be read"
+  [[ -n $before && -n $after ]] || e2e_fail pods "the pods' restarts could not be read"
+  restarted=$(e2e_pods_restarted "$before" "$after" "${3:-}")
+  [[ -z $restarted ]] || e2e_fail pods "a container restarted, or its pod was replaced, within the minute: $(tr '\n' ' ' <<<"$restarted")"
 }
 
 # e2e_step1_names <control plane>: runs the two commands of step 1 of both recovery pages on every host of the run, and prints on fd 3 what they

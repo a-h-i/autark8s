@@ -238,43 +238,12 @@ e2e_judge_move3_nodes() {
     || e2e_fail nodes "the nodes must be small-cp-2, small-cp-3, $M_NEW and small-worker-1, all Ready"
 }
 
-# The pods that are not ready and are not a finished Job's, one per line; "kubectl-failed" when the API gives no answer.
-e2e_pods_not_ready() {
-  local pods
-  pods=$(kubectl --request-timeout=30s get pods -A -o json) || {
-    echo kubectl-failed
-    return
-  }
-  jq -r '.items[] | select(.status.phase != "Succeeded") | select((any(.status.conditions[]?; .type == "Ready" and .status == "True")) | not)
-    | .metadata.namespace + "/" + .metadata.name' <<<"$pods" || echo jq-failed
-}
-
-# One line per container: its pod's UID, its name and its restart count.
-e2e_pods_restarts() {
-  kubectl --request-timeout=30s get pods -A -o json | jq -r '.items[] | .metadata.uid as $uid | .status.containerStatuses[]? | "\($uid) \(.name) \(.restartCount)"' | sort
-}
-
-# The containers of the first list that restarted by the second.
-e2e_pods_restarted() {
-  join -j1 <(awk '{ print $1 "/" $2, $3 }' <<<"$1" | sort) <(awk '{ print $1 "/" $2, $3 }' <<<"$2" | sort) | awk '$3 > $2 { print $1 }'
-}
-
 # Every pod that is not a finished Job's is ready, and stays so for a minute with no container restarting.
 e2e_judge_move3_pods() {
-  local before after unready
   if e2e_broken "$E2E_STAGE:pods"; then
     kubectl --request-timeout=30s run e2e-bad --image=registry.invalid/none:1 --restart=Never
   fi
-  e2e_wait 300 eval '[[ -z $(e2e_pods_not_ready) ]]' || e2e_fail pods "pods are not ready after the move: $(e2e_pods_not_ready | tr '\n' ' ')"
-  before=$(e2e_pods_restarts)
-  for _ in 1 2 3 4 5 6; do
-    sleep 10
-    unready=$(e2e_pods_not_ready)
-    [[ -z $unready ]] || e2e_fail pods "a pod stopped being ready within a minute: $(tr '\n' ' ' <<<"$unready")"
-  done
-  after=$(e2e_pods_restarts)
-  [[ -n $after ]] || e2e_fail pods "the pods' restarts could not be read"
-  [[ -z $(e2e_pods_restarted "$before" "$after") ]] || e2e_fail pods "a container restarted within the minute: $(e2e_pods_restarted "$before" "$after" | tr '\n' ' ')"
+  e2e_judge_pods_stay 300 e2e_pods_not_ready
 }
 
 e2e_judge_move3_dns() {
