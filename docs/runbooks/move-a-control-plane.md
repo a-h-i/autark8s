@@ -224,6 +224,9 @@ Nothing changes in this step.
    autark8s cluster sync <cluster>
    ```
 
+   - The disk is overwritten with zeros before it is deleted, at the drive's write speed.
+   - **If it fails with `was not deleted`,** the disk is still there: do what the message says.
+
 3. **Check that it is gone:**
 
    ```sh

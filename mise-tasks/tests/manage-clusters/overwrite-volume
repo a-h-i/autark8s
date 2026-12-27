@@ -1,0 +1,169 @@
+#!/usr/bin/env -S scripts/traced bats
+#MISE description="A VM's volume is overwritten before it is deleted, over ssh and without it, in a container"
+#MISE sources=[
+#MISE   "scripts/traced",
+#MISE   "images/alma-test-host/Containerfile*",
+#MISE   "scripts/test-slice",
+#MISE   "tests/scripts/test_host.bash",
+#MISE   "tofu/modules/talos-vm/*.sh",
+#MISE ]
+#MISE outputs=[".cache/test-notes/manage-clusters-overwrite-volume"]
+#MISE output="summary"
+#MISE cache={enabled=true, command_inputs=["scripts/test-capabilities"]}
+# shellcheck shell=bats
+# This Source Code Form is subject to the terms of the Mozilla Public
+# License, v. 2.0. If a copy of the MPL was not distributed with this
+# file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+# Tests for tofu/modules/talos-vm/overwrite-volume.sh and host-overwrite-volume.sh, inside one AlmaLinux container that is the
+# workstation and the host: a real ssh, sshd and libvirt, with no QEMU, so no VM is there. It can't have a volume group. Its pool is a
+# folder, and a second link to the volume's file, /disk, stands for the drive: it still has what the volume's blocks hold once libvirt has deleted it.
+
+load ../../../tests/scripts/test_host
+
+setup_file() {
+  repo=$(cd "$BATS_TEST_DIRNAME/../../.." && pwd -P)
+  needs_podman
+  cd "$BATS_FILE_TMPDIR" || return
+  BATS_TEST_TMPDIR=$BATS_FILE_TMPDIR start_test_host
+  export host_id
+  tar -C "$repo/tofu/modules/talos-vm" -c overwrite-volume.sh on-host.sh host-write-iso.sh host-overwrite-volume.sh \
+    | inside sh -c 'mkdir /module && tar -x --no-same-owner -C /module'
+  inside bash -euo pipefail <<'SH'
+mkdir -m 755 /pool
+virsh -q -c qemu:///system pool-create-as vms dir --target /pool >/dev/null
+ssh-keygen -q -t ed25519 -N '' -f /root/.ssh/id_ed25519
+cat /root/.ssh/id_ed25519.pub >>/root/.ssh/authorized_keys
+read -r type key _ </etc/ssh/ssh_host_ed25519_key.pub
+echo "localhost $type $key" >/root/.ssh/known_hosts
+read -r type key _ </root/.ssh/id_ed25519.pub
+echo "localhost $type $key" >/root/wrong-hosts
+SH
+}
+
+teardown_file() {
+  stop_test_host
+}
+
+setup() {
+  export BATS_TEST_TIMEOUT=120
+  inside bash -euo pipefail <<'SH'
+rm -rf /pool/* /disk /hosts
+virsh -q -c qemu:///system pool-refresh vms >/dev/null
+virsh -q -c qemu:///system vol-create-as vms t-w-1-system 8M --allocation 8M --format raw >/dev/null
+for at in 0 2097152 5242880 8388602; do printf secret | dd of=/pool/t-w-1-system bs=1 seek=$at conv=notrunc status=none; done
+ln /pool/t-w-1-system /disk
+SH
+}
+
+# step <keep-host|overwrite> [NAME=value...]: one step of the script, as OpenTofu runs it for the volume.
+step() {
+  podman exec "$host_id" env VM=t-w-1 HOSTS_DIR=/hosts VOLUMES=an-id HOST_FILE=/hosts/an-id KEY=/pool/t-w-1-system POOL=vms VOLUME=t-w-1-system \
+    FORMAT=raw SSH_HOST= SSH_USER= SSH_PORT= SSH_KEY_FILE= SSH_KNOWN_HOSTS= "${@:2}" /module/overwrite-volume.sh "$1"
+}
+
+# delete [NAME=value...]: both steps, then libvirt's delete, which the provider asks for only when the steps ended well.
+delete() {
+  step keep-host "$@" && step overwrite "$@" && inside virsh -q -c qemu:///system vol-delete --pool vms t-w-1-system
+}
+
+# secrets: how many of the markers the drive still has.
+secrets() {
+  inside sh -c 'grep -ao secret /disk | wc -l'
+}
+
+# gone: the volume is deleted, and nothing that was written to it can be read.
+gone() {
+  [ "$status" -eq 0 ] || {
+    echo "$output"; return 1
+  }
+  [ -z "$(inside ls -A /pool)" ]
+  [ "$(inside stat -c %s /disk)" -eq 8388608 ]
+  [ "$(secrets)" -eq 0 ] || {
+    echo "$(secrets) markers can still be read"; return 1
+  }
+}
+
+# kept <text>: the delete did not go on, for this reason, and the volume is as it was.
+kept() {
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"$1"* ]] || {
+    echo "$output"; return 1
+  }
+  [ -n "$(inside ls /pool/t-w-1-system)" ]
+  [ "$(secrets)" -eq 4 ]
+}
+
+@test "without ssh, what was written to a deleted volume can't be read" {
+  run delete
+  gone
+}
+
+@test "over ssh, what was written to a deleted volume can't be read" {
+  run delete SSH_HOST=localhost SSH_USER=root SSH_PORT=22 SSH_KEY_FILE=/root/.ssh/id_ed25519 SSH_KNOWN_HOSTS=/root/.ssh/known_hosts
+  gone
+}
+
+@test "a host with another key than the known one keeps the volume" {
+  run delete SSH_HOST=localhost SSH_KNOWN_HOSTS=/root/wrong-hosts
+  kept 'Host key verification failed.'
+  kept 'ssh to localhost failed, so the volume t-w-1-system was not deleted'
+}
+
+@test "a volume whose host is not known is kept, and the message has the commands to delete it by hand" {
+  run step overwrite
+  kept 'virsh vol-wipe --pool vms t-w-1-system && virsh vol-delete --pool vms t-w-1-system'
+}
+
+@test "a state of an earlier release names no volumes, so their host is not known" {
+  run delete VOLUMES=
+  kept 'virsh vol-wipe --pool vms t-w-1-system && virsh vol-delete --pool vms t-w-1-system'
+}
+
+@test "a host file that was cut short keeps the volume" {
+  step keep-host
+  inside sh -c 'echo t-w-1 >/hosts/an-id'
+  run step overwrite
+  kept 'virsh vol-wipe --pool vms t-w-1-system'
+}
+
+@test "a libvirt that is stopped keeps the volume" {
+  inside systemctl stop virtqemud.socket virtqemud-ro.socket virtqemud-admin.socket virtqemud.service
+  run delete
+  inside systemctl start virtqemud.socket
+  kept 't-w-1-system was not deleted'
+}
+
+@test "an overwrite that fails stops the delete" {
+  inside rm /pool/t-w-1-system
+  run delete
+  [ "$status" -ne 0 ]
+  [[ "$output" == *'was not overwritten whole, so it was not deleted: run the sync again.'* ]]
+  [ "$(secrets)" -eq 4 ]
+}
+
+@test "a volume of a VM that runs is kept, as is one whose VM's state is not known" {
+  local state
+  for state in running paused ''; do
+    # shellcheck disable=SC2016 # expanded in the container
+    run inside env STATE="$state" bash --norc -euo pipefail -c '. /module/host-write-iso.sh; . /module/host-overwrite-volume.sh
+      vm_state() { echo "$STATE"; }
+      overwrite_volume t-w-1 /pool/t-w-1-system t-w-1-system'
+    kept 'virsh shutdown t-w-1'
+  done
+}
+
+@test "a VM that is shut off lets its volume go" {
+  # shellcheck disable=SC2016 # expanded in the container
+  run inside bash --norc -euo pipefail -c '. /module/host-write-iso.sh; . /module/host-overwrite-volume.sh
+    vm_state() { echo "shut off"; }
+    overwrite_volume t-w-1 /pool/t-w-1-system t-w-1-system'
+  [ "$status" -eq 0 ]
+  [ "$(secrets)" -eq 0 ]
+}
+
+@test "a qcow2 volume needs no known host: its blocks go back to the host's file system" {
+  run step overwrite FORMAT=qcow2
+  [ "$status" -eq 0 ]
+  [ "$(secrets)" -eq 4 ]
+}

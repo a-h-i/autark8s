@@ -18,6 +18,10 @@ locals {
   # virtio targets: vda is the system disk, data disks follow in name order.
   data_targets = { for i, d in local.data_names : d => "vd${substr("bcdefghijklmnopqrstuvwxyz", i, 1)}" }
 
+  volume_ids = [
+    for v in concat(libvirt_volume.system, libvirt_volume.system_controlplane, values(libvirt_volume.data)) : sha256(v.key)
+  ]
+
   # libvirt stores a cpuset in canonical form: sorted, consecutive cores as
   # ranges ("0,1,2,3" becomes "0-3"). The provider rejects a value that comes
   # back different, so hand libvirt the canonical form. Cores are sorted as
@@ -40,6 +44,8 @@ locals {
   }
 }
 
+# Each disk's volume is overwritten before it is deleted, since the next volume on its extents could read it.
+
 # The system disk. A control plane's carries etcd, and has its own address, so a
 # plan shows which of the two it deletes.
 resource "libvirt_volume" "system" {
@@ -50,6 +56,19 @@ resource "libvirt_volume" "system" {
   capacity = var.vm.system_disk_gib * local.gib
   target = {
     format = { type = var.vm.disk_format }
+  }
+
+  provisioner "local-exec" {
+    when    = destroy
+    command = "\"$OVERWRITE_VOLUME\" overwrite"
+    environment = {
+      OVERWRITE_VOLUME = "${path.module}/overwrite-volume.sh"
+      HOST_FILE        = "${path.root}/.terraform/volume-hosts/${sha256(self.key)}"
+      KEY              = self.key
+      POOL             = self.pool
+      VOLUME           = self.name
+      FORMAT           = self.target.format.type
+    }
   }
 }
 
@@ -62,6 +81,19 @@ resource "libvirt_volume" "system_controlplane" {
   target = {
     format = { type = var.vm.disk_format }
   }
+
+  provisioner "local-exec" {
+    when    = destroy
+    command = "\"$OVERWRITE_VOLUME\" overwrite"
+    environment = {
+      OVERWRITE_VOLUME = "${path.module}/overwrite-volume.sh"
+      HOST_FILE        = "${path.root}/.terraform/volume-hosts/${sha256(self.key)}"
+      KEY              = self.key
+      POOL             = self.pool
+      VOLUME           = self.name
+      FORMAT           = self.target.format.type
+    }
+  }
 }
 
 # Data disks survive VM recreation.
@@ -73,6 +105,19 @@ resource "libvirt_volume" "data" {
   capacity = each.value.gib * local.gib
   target = {
     format = { type = each.value.format }
+  }
+
+  provisioner "local-exec" {
+    when    = destroy
+    command = "\"$OVERWRITE_VOLUME\" overwrite"
+    environment = {
+      OVERWRITE_VOLUME = "${path.module}/overwrite-volume.sh"
+      HOST_FILE        = "${path.root}/.terraform/volume-hosts/${sha256(self.key)}"
+      KEY              = self.key
+      POOL             = self.pool
+      VOLUME           = self.name
+      FORMAT           = self.target.format.type
+    }
   }
 }
 
