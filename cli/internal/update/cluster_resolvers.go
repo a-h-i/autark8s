@@ -70,7 +70,7 @@ func moveResolvers(doc []byte) ([]byte, error) {
 			return nil, fmt.Errorf("dns holds %s beside the resolvers: move primary and secondary under dns.resolvers by hand", k)
 		}
 	}
-	start := lineStart(doc, dns.Line) + dns.Column - 1
+	start := yamledit.LineStart(doc, dns.Line) + dns.Column - 1
 	if dns.Style&yaml.FlowStyle != 0 {
 		end := bytes.IndexByte(doc[start:], '}')
 		// A '#' before the brace starts a comment, which holds the brace.
@@ -84,7 +84,7 @@ func moveResolvers(doc []byte) ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
-	first := lineStart(doc, dns.Content[0].Line)
+	first := yamledit.LineStart(doc, dns.Content[0].Line)
 	pad := strings.Repeat(" ", indent)
 	lines := strings.SplitAfter(string(doc[first:end]), "\n")
 	for i, l := range lines {
@@ -93,15 +93,6 @@ func moveResolvers(doc []byte) ([]byte, error) {
 		}
 	}
 	return concat(doc[:first], []byte(pad+"resolvers:\n"), []byte(strings.Join(lines, "")), doc[end:]), nil
-}
-
-// lineStart is the byte offset of the 1-based line in doc.
-func lineStart(doc []byte, line int) int {
-	offset := 0
-	for l := 1; l < line; l++ {
-		offset += bytes.IndexByte(doc[offset:], '\n') + 1
-	}
-	return offset
 }
 
 func concat(parts ...[]byte) []byte { return bytes.Join(parts, nil) }

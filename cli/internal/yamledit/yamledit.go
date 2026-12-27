@@ -136,6 +136,15 @@ func ensure(m *yaml.Node, key string, kind yaml.Kind, what string) (*yaml.Node, 
 	return v, nil
 }
 
+// LineStart is the byte offset in doc of the start of the line, counted from 1. Every line before it has to end in a line feed.
+func LineStart(doc []byte, line int) int {
+	offset := 0
+	for ; line > 1; line-- {
+		offset += bytes.IndexByte(doc[offset:], '\n') + 1
+	}
+	return offset
+}
+
 // EndOfMapping returns the byte offset of the end of the last line a block mapping holds, and the column
 // its keys start at. It fails for a mapping written in flow style or ending in a value that goes on past its
 // first line; a flow list or mapping that closes on the line it opens on counts as one line.
