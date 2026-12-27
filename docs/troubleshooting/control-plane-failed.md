@@ -40,7 +40,8 @@ etcd holds the cluster's state. In the project's root:
 export TALOSCONFIG="$(autark8s cluster talosconfig <cluster>)"
 ```
 
-- **An error:** [the secrets can't be read](#the-secrets-cant-be-read).
+- **An error that names `secrets.sops.yaml` or your age key:** [the secrets can't be read](#the-secrets-cant-be-read).
+- **Any other error** (such as a wrong cluster name or runtime folder): fix what it names and run again.
 
 Ask each control plane that may still run, and end a command that hangs for a minute with Ctrl-C. If none does, go to question 2. `<ip>` is `10.32.<id>.<ip_last_octet>`, from `topology/clusters/<cluster>.yaml`.
 
