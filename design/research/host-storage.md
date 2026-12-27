@@ -70,7 +70,7 @@ Checked 2026-12-02, on a BIOS host with two HDDs (AlmaLinux 10.2: mdadm 4.4, cry
 - **`rd.md.uuid=<uuid>` limits what the initramfs assembles:** "only activate the raid sets with the given UUID. This parameter can be specified multiple times." V: https://man7.org/linux/man-pages/man7/dracut.cmdline.7.html (`rd.md.uuid`)
   - **It takes mdadm's colon form,** `rd.md.uuid=00000000:00000000:00000000:00000000`, and with it only the root's array assembles in the initramfs, and the other arrays after the root is mounted. V (as built: the kernel log).
 - **A degraded array is started after two thirds of `rd.retry`,** which is 180 seconds by default: "After 2/3 of the time, degraded raids are force started." V: https://man7.org/linux/man-pages/man7/dracut.cmdline.7.html (`rd.retry`)
-  - **The wait is for a member the array expects and that is absent,** such as a drive that died between a shutdown and the boot. Not measured.
+  - **The wait is for a member the array expects and that is absent,** such as a drive that died between a shutdown and the boot. V (as built: in a VM started with one of its two system drives gone, the root's array started 130.6 s into the boot).
   - **A member removed first (`mdadm --fail --remove`) is not waited for:** with one drive's members removed and that drive wiped, the root's array started 4.5 s into the boot, and the whole boot took 27 s. V (as built: the boot journal).
 - **GRUB finds `/boot` by the array's UUID:** `BOOT_IMAGE=(mduuid/<md1's UUID>)/vmlinuz-…`. V (as built: `/proc/cmdline`).
 - **The boot loader is on both drives.** The first 440 bytes of each drive are the same, and so is the first MiB of each BIOS boot partition, where GRUB's core image sits. V (as built: `dd` of each, compared by checksum).

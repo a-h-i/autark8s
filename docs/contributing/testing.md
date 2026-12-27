@@ -70,9 +70,9 @@ Nothing in CI reaches a real host or cluster: a change to what one runs is trust
   - the boot order with an unencrypted volume group.
 - **An interrupted `pvmove`.** Only a stub has run the step that finishes one. In a VM, LVM finishes a move whose data is all copied as soon as the role activates the volume groups, so the step needs a move still copying when the role reads the drives.
 - **A mirrored host beyond BIOS with HDDs and an install on NVMe.** [replace-a-mirrored-drive.md](../procedures/replace-a-mirrored-drive.md) marks its own untested steps. Beyond those, no test or run covers:
-  - a degraded boot, or a drive replacement, on NVMe;
+  - a drive replacement on NVMe;
   - a UEFI host on real firmware after its install;
-  - a drive that is absent at boot. dracut waits for it by `rd.retry`, which isn't measured. A volume group's array waits 90 seconds in `crypttab`, past mdadm's 30-second last resort; one VM run showed this, and no test does;
+  - a volume group's array with a drive absent at boot. It waits 90 seconds in `crypttab`, past mdadm's 30-second last resort; one VM run showed this, and no test does. The install VM test boots a mirrored system from each of its drives alone;
   - a kernel update on a mirrored host;
   - a system array of three or more drives;
   - a drive the provider swapped for a new id.
