@@ -3,14 +3,14 @@ name: install-vm
 # job answers one question:
 #   jump                        Do we get into AlmaLinux's installer, from Debian and from AlmaLinux?
 #   uefi-one-drive              Does Anaconda take our EFI partition, and does the host boot?
-#   uefi-mirror-reinstalled     Does a UEFI mirror install, get set up and reboot, and boot from either
-#                               drive alone? Does an install over it, while it runs with a VM on it, put
-#                               a new system in its place?
+#   uefi-mirror-reinstalled     Does a UEFI mirror install, get set up and reboot? Does an install over
+#                               it, while it runs with a VM on it, put a new system in its place?
 #   bios-one-drive-reinstalled  Does Anaconda take our BIOS boot partition, and does the host boot? The
 #                               same after an install over it while it runs?
 #   bios-mirror                 Does a BIOS mirror install, get set up and reboot, and boot from either
 #                               drive alone?
-#   wipe                        Does `autark8s host wipe` leave nothing readable on any drive?
+#   wipe                        Does a UEFI mirror boot from either drive alone? Does `autark8s host wipe`
+#                               leave nothing readable on any drive?
 # What each does step by step is in the headers of tests/host-vm/{jump,install,wipe}. The install takes a
 # host's packages as the commit builds them, signed with a key made in the job (tests/host-vm/repo.sh), so
 # a change to them runs this workflow too.
@@ -77,13 +77,10 @@ jobs:
         include:
           - { scenario: jump, does: "Jump into the installer, from Debian and AlmaLinux" }
           - { scenario: uefi-one-drive, does: "UEFI, one drive: install" }
-          - {
-              scenario: uefi-mirror-reinstalled,
-              does: "UEFI, mirror: install, set up, boot from each drive, install over it while it runs",
-            }
+          - { scenario: uefi-mirror-reinstalled, does: "UEFI, mirror: install, set up, install over it while it runs" }
           - { scenario: bios-one-drive-reinstalled, does: "BIOS, one drive: install, install over it while it runs" }
           - { scenario: bios-mirror, does: "BIOS, mirror: install, set up, boot from each drive" }
-          - { scenario: wipe, does: "UEFI, mirror: install, set up, wipe" }
+          - { scenario: wipe, does: "UEFI, mirror: install, set up, boot from each drive, wipe" }
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:

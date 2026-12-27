@@ -248,7 +248,7 @@ vm_new_hardware() {
 }
 
 vm_boot_alone() {
-  local tree=$1 state=$HOST_VM_STATE whole=("${vm_drives[@]}") arrays n drive
+  local tree=$1 state=$HOST_VM_STATE whole=("${vm_drives[@]}") arrays n i drive file
   arrays=$(vm_ssh 'for m in /dev/md[0-9]*; do mdadm --wait "$m" || true; done; cat /sys/block/md*/md/degraded | xargs')
   [[ $arrays =~ ^0(\ 0)+$ ]] || vm_die "an array lacks a member before a drive is taken away: $arrays"
   vm_power_off
@@ -256,13 +256,15 @@ vm_boot_alone() {
   for n in "${!HOST_VM_SYSTEM_SERIALS[@]}"; do
     vm_say "starting the host with ${HOST_VM_SYSTEM_SERIALS[n]} as its only system drive"
     [[ $HOST_VM_FIRMWARE == bios ]] || cp "$state/vars.whole.fd" "$state/vars.fd"
-    for drive in "system$((n + 1))" data0 data1; do
-      qemu-img create -q -f qcow2 -b "$state/$drive.qcow2" -F qcow2 "$state/alone-$drive.qcow2"
-    done
+    # vm_drives holds four arguments for each drive: -drive file=<image>,<options> -device <options>.
     vm_drives=()
-    vm_add_drive system "$state/alone-system$((n + 1)).qcow2" "${HOST_VM_SYSTEM_SERIALS[n]}"
-    vm_add_drive data0 "$state/alone-data0.qcow2" "${HOST_VM_DATA_SERIALS[0]}"
-    vm_add_drive data1 "$state/alone-data1.qcow2" "${HOST_VM_DATA_SERIALS[1]}"
+    for ((i = 0; i < ${#whole[@]}; i += 4)); do
+      drive=${whole[i + 1]}
+      file=${drive#file=} file=${file%%,*}
+      [[ $file != "$state"/system* || $file == "$state/system$((n + 1)).qcow2" ]] || continue
+      qemu-img create -q -f qcow2 -b "$file" -F qcow2 "$state/alone-${file##*/}"
+      vm_drives+=(-drive "file=$state/alone-${file##*/},${drive#*,}" "${whole[@]:i+2:2}")
+    done
     vm_launch
     vm_unlock "$tree"
     vm_booted
