@@ -164,7 +164,9 @@ jobs:
           project=$(mktemp -d)
           cd "$project"
           printf 'collections:\n  - name: http://127.0.0.1:8000/autark8s-host-%s.tar.gz\n    type: url\n' "$version" >requirements.yml
-          pipx run --spec "ansible-core==$core" ansible-galaxy collection install -r requirements.yml -p collections
+          # The collections it depends on come first, from GitHub; --offline then fails if one is missing or too old.
+          pipx run --spec "ansible-core==$core" ansible-galaxy collection install --no-deps -r "$GITHUB_WORKSPACE/ansible/requirements.yml" -p collections
+          pipx run --spec "ansible-core==$core" ansible-galaxy collection install --offline -r requirements.yml -p collections
           jq -e --arg v "$version" '.collection_info.version == $v' collections/ansible_collections/autark8s/host/MANIFEST.json
       - name: The two OCI artifacts push to a registry and come back whole
         run: |

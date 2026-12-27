@@ -157,6 +157,8 @@ base_image() {
   fi
   mkdir -p "$source"
   git -C "$root" archive "$base" | tar -C "$source" -xf -
+  # That commit's script finds its collections in the cache, and asks no Galaxy.
+  tree_collections "$source" >/dev/null
   say "the host is one that the install playbook of $base installed"
   HOST_VM_CACHE=$cache "$source/tests/host-vm/image"
 }

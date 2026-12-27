@@ -190,7 +190,7 @@ run = "ansible-galaxy collection build ansible/ansible_collections/autark8s/host
 # `mise run ansible-deps`: the Ansible collections pinned in ansible/requirements.yml.
 [tasks.ansible-deps]
 description = "Install the Ansible collections into ansible/collections"
-run = "ansible-galaxy collection install -r ansible/requirements.yml -p ansible/collections"
+run = "ansible-galaxy collection install --no-deps -r ansible/requirements.yml -p ansible/collections"
 
 # What CI runs, and what the git pre-push hook runs on the tip of each pushed ref
 # (scripts/pre-push). The two run in parallel: the script tests work on

@@ -1,13 +1,22 @@
 ---
-# Ansible collections, pinned. Install with `mise run ansible-deps`.
+# Other projects' Ansible collections, each from its own repository at the commit of a release. Install with `mise run ansible-deps`.
 collections:
-  - name: ansible.posix
-    version: 2.2.2
-  - name: community.general
-    version: 14.1.0
-  - name: community.crypto
-    version: 3.6.0
-  - name: community.libvirt
-    version: 2.4.0
-  - name: community.sops
-    version: 2.5.1
+  - name: https://github.com/ansible-collections/ansible.posix.git
+    type: git
+    version: e98d9a0756458be1ac710988498000973889075c # 2.2.2
+  - name: https://github.com/ansible-collections/community.general.git
+    type: git
+    version: cc761228a823927e5e9e85a6d8b0683aa0269ddd # 14.1.0
+  - name: https://github.com/ansible-collections/community.crypto.git
+    type: git
+    version: 5ef61780c071f43dd84786089b25138643b10bcd # 3.6.0
+  - name: https://github.com/ansible-collections/community.libvirt.git
+    type: git
+    version: fe210d5a8e61e1d37ee137b24439c9d5455007fe # 2.4.0
+  - name: https://github.com/ansible-collections/community.sops.git
+    type: git
+    version: 8762b3e3622adbcebd6dee8c6e20da15c93a27e7 # 2.5.1
+  # community.general depends on it, at any version.
+  - name: https://github.com/ansible-collections/community.library_inventory_filtering.git
+    type: git
+    version: 5f70dd8678885157cb186e8b64382a30cab3e12f # 1.1.5

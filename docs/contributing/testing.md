@@ -140,4 +140,3 @@ One file per check: in [autark8s-tools/lib/check.d/](../../autark8s-tools/lib/ch
 - **The SSH unlock at early boot** is proven by hand on a real host ([host-boot-and-unlock.md](../troubleshooting/host-boot-and-unlock.md)). The test of `autark8s-unlock` types into a stub prompt.
 - **A container's lifecycle hook** runs only live: no check runs a chart's `postStart` against its image.
 - **An app overlay no cluster lists isn't built,** because the `kustomize` check builds what the cluster folders list.
-- **Ansible collections** are pinned by version only: `ansible-galaxy` checks no checksum.
