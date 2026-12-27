@@ -18,6 +18,24 @@
 # ($HOST_VM_STATE/age.key), so the tree's scripts read it as they read a real host's.
 
 # shellcheck disable=SC2154 # set by the script that sources this file
+# tree_collections <tree>: prints the folder of the collections that tree's list pins, installing them first. A list that
+# still names Ansible Galaxy gets this checkout's collections, the same versions from GitHub, so that a run needs no Galaxy.
+tree_collections() {
+  local list=$1/ansible/requirements.yml collections log
+  collections=$cache/collections/$(sha256sum <"$list" | cut -c1-16)
+  if [[ ! -d $collections/ansible_collections ]]; then
+    grep -q 'type: git' "$list" || list=$root/ansible/requirements.yml
+    echo "host-vm: installing the Ansible collections of $1" >&2
+    rm -rf "$collections.new.$$"
+    log=$(mise -C "$HOST_VM_TOOLS" exec -- ansible-galaxy collection install --no-deps -r "$list" \
+      -p "$collections.new.$$" 2>&1) \
+      || vm_die "can't install the collections of $1: $log"
+    mkdir -p "$cache/collections"
+    mv -T "$collections.new.$$" "$collections" 2>/dev/null || rm -rf "$collections.new.$$"
+  fi
+  echo "$collections"
+}
+
 make_tree() {
   local name=$1 ref=$2 tree=$HOST_VM_STATE/tree-$1 file collections fixture recipient vars
   mkdir -p "$tree"
@@ -46,18 +64,7 @@ make_tree() {
   sed -n 's/^luks_passphrase: /luks_passphrase: /p' "$fixture/vars.yml" \
     | mise -C "$HOST_VM_TOOLS" exec -- sops --config "$tree/.sops.yaml" encrypt --filename-override "$vars" \
       --input-type yaml --output-type yaml /dev/stdin >"$tree/$vars"
-  # A commit whose list still names Ansible Galaxy gets this checkout's list, which pins the same versions on GitHub.
-  grep -q 'type: git' "$tree/ansible/requirements.yml" || cp "$root/ansible/requirements.yml" "$tree/ansible/requirements.yml"
-  collections=$cache/collections/$(sha256sum <"$tree/ansible/requirements.yml" | cut -c1-16)
-  if [[ ! -d $collections/ansible_collections ]]; then
-    echo "host-vm: installing the Ansible collections of $ref" >&2
-    rm -rf "$collections.new.$$"
-    mise -C "$HOST_VM_TOOLS" exec -- ansible-galaxy collection install --no-deps -r "$tree/ansible/requirements.yml" \
-      -p "$collections.new.$$" >"$HOST_VM_STATE/collections-$name.log" 2>&1 \
-      || vm_die "can't install the collections of $ref ($HOST_VM_STATE/collections-$name.log)"
-    mkdir -p "$cache/collections"
-    mv -T "$collections.new.$$" "$collections" 2>/dev/null || rm -rf "$collections.new.$$"
-  fi
+  collections=$(tree_collections "$tree")
   rm -rf "$tree/ansible/collections"
   ln -s "$collections" "$tree/ansible/collections"
 }
