@@ -247,10 +247,25 @@ vm_new_hardware() {
   vm_booted
 }
 
+# vm_arrays: each array of the host, as "<members it lacks> <system or data>": system when it has a member on a system drive.
+vm_arrays() {
+  local serial ids=()
+  for serial in "${HOST_VM_SYSTEM_SERIALS[@]}"; do
+    ids+=("/dev/disk/by-id/$(vm_drive_id "$serial")")
+  done
+  vm_ssh "drives=\$(readlink -e ${ids[*]} | xargs -n 1 basename | paste -sd '|')
+    for m in /sys/block/md*; do
+      kind=data
+      ! ls \$m/slaves | grep -qE \"^(\$drives)\" || kind=system
+      echo \"\$(cat \$m/md/degraded) \$kind\"
+    done | sort"
+}
+
 vm_boot_alone() {
   local tree=$1 state=$HOST_VM_STATE whole=("${vm_drives[@]}") arrays n i drive file
-  arrays=$(vm_ssh 'for m in /dev/md[0-9]*; do mdadm --wait "$m" || true; done; cat /sys/block/md*/md/degraded | xargs')
-  [[ $arrays =~ ^0(\ 0)+$ ]] || vm_die "an array lacks a member before a drive is taken away: $arrays"
+  vm_ssh 'for m in /dev/md[0-9]*; do mdadm --wait "$m" || true; done'
+  arrays=$(vm_arrays)
+  [[ $arrays == *"0 system"* && $arrays != *[1-9]* ]] || vm_die "an array lacks a member before a drive is taken away: $arrays"
   vm_power_off
   [[ $HOST_VM_FIRMWARE == bios ]] || cp "$state/vars.fd" "$state/vars.whole.fd"
   for n in "${!HOST_VM_SYSTEM_SERIALS[@]}"; do
@@ -268,7 +283,7 @@ vm_boot_alone() {
     vm_launch
     vm_unlock "$tree"
     vm_booted
-    [[ $(vm_ssh 'cat /sys/block/md*/md/degraded | xargs') == "${arrays//0/1}" ]] \
+    [[ $(vm_arrays) == "${arrays//0 system/1 system}" ]] \
       || vm_die "not every array runs on ${HOST_VM_SYSTEM_SERIALS[n]} alone: $(vm_ssh cat /proc/mdstat)"
     vm_stop
     rm -f "$state/stopping" "$state"/alone-*.qcow2
