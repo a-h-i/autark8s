@@ -85,8 +85,12 @@ func TestHostTypesThePassphraseAtThePromptOfTheAddress(t *testing.T) {
 	for _, mode := range []string{"ok", "late"} {
 		t.Run(mode, func(t *testing.T) {
 			s := stubs(t, mode, "gone")
-			if _, err := unlock(t); err != nil {
+			out, err := unlock(t)
+			if err != nil {
 				t.Fatal(err)
+			}
+			if said := strings.Contains(out, "192.0.2.7 does not ask for its passphrase yet"); said != (mode == "late") {
+				t.Errorf("said %q", out)
 			}
 			if got := read(s.sent); got != passphrase {
 				t.Errorf("sent %q", got)

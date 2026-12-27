@@ -1931,7 +1931,7 @@ Unlock the encrypted root of rebooted hosts
 
 **Synopsis**
 
-Answers the passphrase prompt of each host's initramfs over SSH with `luks_passphrase` from `ansible/inventory/host_vars/<host>.sops.yaml`, one host after another. The passphrase is held in memory only, and is typed after the prompt appears: an initramfs that answers before it asks is waited for, up to a minute. It fails when the initramfs still asks for a passphrase afterwards.
+Answers the passphrase prompt of each host's initramfs over SSH with `luks_passphrase` from `ansible/inventory/host_vars/<host>.sops.yaml`, one host after another. The passphrase is held in memory only, and is typed after the prompt appears: an initramfs that answers before it asks is waited for, up to four minutes, as one with a drive of its mirror gone asks only after about two. It fails when the initramfs still asks for a passphrase afterwards.
 
 The host must answer with a key in `known_hosts`: a host with an unknown key gets no passphrase. Options after `--` go to `ssh` as they are.
 
