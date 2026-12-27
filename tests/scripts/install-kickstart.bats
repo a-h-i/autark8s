@@ -168,10 +168,13 @@ sfdisk --wipe always --wipe-partitions always /dev/nvme0n1
 udevadm settle
 mdadm --create /dev/md/esp --run --homehost=host-1 --level=1 --raid-devices=2 --metadata=1.0 /dev/nvme1n1p1 /dev/nvme0n1p1
 wipefs -a /dev/md/esp
+udevadm trigger --settle --action=change /dev/nvme1n1p1 /dev/nvme0n1p1
 mdadm --create /dev/md/boot --run --homehost=host-1 --level=1 --raid-devices=2 --metadata=1.2 /dev/nvme1n1p2 /dev/nvme0n1p2
 wipefs -a /dev/md/boot
+udevadm trigger --settle --action=change /dev/nvme1n1p2 /dev/nvme0n1p2
 mdadm --create /dev/md/root --run --homehost=host-1 --level=1 --raid-devices=2 --metadata=1.2 /dev/nvme1n1p3 /dev/nvme0n1p3
 wipefs -a /dev/md/root
+udevadm trigger --settle --action=change /dev/nvme1n1p3 /dev/nvme0n1p3
 udevadm settle" ]
   [ "$(cat "$STATE/storage.ks")" = "ignoredisk --only-use=nvme1n1,nvme0n1
 raid /boot/efi --device=esp --useexisting --fstype=efi
