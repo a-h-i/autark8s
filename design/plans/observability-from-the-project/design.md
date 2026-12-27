@@ -24,6 +24,7 @@ autark8s.yaml: observability.ingest ────> the host inventory ─> the ho
 - **With no ingest, a host has Alloy installed and not running:** the package is installed and `host update` keeps it at the release's version, and its service is neither enabled nor started. No password is needed and no configuration of ours is written.
 - **Nothing refuses a project for its hosts' password.** v0.2.4's update states an ingest for every project, so a project with a password and no ingest dropped it on purpose. The password is then unused.
 - **No update step.**
+- **Only `host configure` turns a host's Alloy on or off.** It stops and disables a running one once the project states no ingest. `host update` restarts an Alloy that runs when its version changed, and starts none.
 
 ## Iterations
 
@@ -44,8 +45,7 @@ Designed when it is reached: `cluster sync` makes a writer's credential when the
 ## Calls made without the maintainer
 
 1. **With no ingest, no Alloy runs on a host,** as on a cluster.
-2. **`host configure` stops and disables a running Alloy** on a host of a project that states no ingest: the lead's reading of "installed, not started or enabled".
-3. **Iteration 2 of [the quickstart plan](../quickstart-first-cluster/design.md) loses its writer.** Its worker pool and lock file stand.
+2. **Iteration 2 of [the quickstart plan](../quickstart-first-cluster/design.md) loses its writer.** Its worker pool and lock file stand.
 
 ## Left to the builder
 
