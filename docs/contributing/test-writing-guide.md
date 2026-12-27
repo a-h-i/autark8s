@@ -74,7 +74,7 @@ For every fake:
 - **Between two parts of our own, a mock is sound when the replaced part has its own tests and the compiler holds its signature.** In Go, the caller reaches it through a package variable of function type or an interface, and the test sets its own ([§5](#5-go-tests)). The caller's test then needs none of what the replaced part needs. The mock answers as that part's contract says, never with whatever makes the test pass.
 - **Where nothing holds the signature, our parts run together:** a script that calls the checkout's `autark8s`, a role and its filter, a check and its library. A fake between them can drift from the real part with no test failing.
 - **A tool that runs here offline runs for real where that is cheap:** the binaries `mise.toml` pins, such as `sops` on a fixture's keys, `kustomize`, `tofu validate` and `mise` itself. A fake of one is a belief that nothing checks. One is fair where the real tool is slow, or can't be made to fail the way the test needs.
-- **A fake stands in for what reaches a host, a cluster, a provider or the network** (`ssh`, `kubectl`, `curl` for the Robot API), **for what would change this machine** (`nmcli`, the disk tools), **and for what can't give the same answer twice,** such as the clock.
+- **A fake stands in for what reaches a host, a cluster, a provider or the network** (`ssh`, `kubectl`, `curl` for the Robot API), **for what would change this machine** (the disk tools), **and for what can't give the same answer twice,** such as the clock.
 - **It prints what the real tool prints, where it prints it,** and fails the way the real tool fails. A fake more forgiving than the tool hides the fault the test exists for. Take its output from a real run when one exists.
 - **It goes first on `PATH` and records its arguments to a file.** For code whose work is to drive other tools, the calls and their order are the outcome, and the test asserts them. Between our own parts, a test asserts outcomes, not calls.
 - **Each tool has one fake, shared by every suite that needs it.** Copies drift apart, and then two suites believe different things about one tool. Before writing one, search for the one that exists.
@@ -151,7 +151,7 @@ These are tested on rendered scenarios and fakes, on this machine, or on [a host
 
 ### A host in a container
 
-[reboot-container](../../mise-tasks/tests/manage-hosts/reboot-container) runs a playbook on an AlmaLinux container with systemd and SSH, which [test_host.bash](../../tests/scripts/test_host.bash) starts. [network-activate](../../mise-tasks/tests/manage-hosts/network-activate) and [network-unlock](../../mise-tasks/tests/manage-hosts/network-unlock) run the real NetworkManager, `grubby` and `nm-initrd-generator` there.
+[reboot-container](../../mise-tasks/tests/manage-hosts/reboot-container) runs a playbook on an AlmaLinux container with systemd and SSH, which [test_host.bash](../../tests/scripts/test_host.bash) starts. [network-activate](../../mise-tasks/tests/manage-hosts/network-activate) and [network-unlock](../../mise-tasks/tests/manage-hosts/network-unlock) run the real NetworkManager, `grubby` and `nm-initrd-generator` there, and [storage-luks-container](../../mise-tasks/tests/manage-hosts/storage-luks-container) runs the real `cryptsetup` on an image file there while [storage-keyfile-container](../../mise-tasks/tests/manage-hosts/storage-keyfile-container) tests keyfile writes on a full tmpfs there.
 
 - **It is for a step that would change the machine the tests run on,** such as a reboot, and whose fake would have to answer as the test expects. A fake `ssh-keyscan` hid that the reboot playbook took a running host for a rebooted one.
 - **It costs more than a fake:** seconds per test, and in CI the image is built for every run that isn't replayed. A step that fakes can hold stays with them.
@@ -159,7 +159,7 @@ These are tested on rendered scenarios and fakes, on this machine, or on [a host
 - **It has a network namespace of its own.** With `NET_ADMIN`, which reaches nothing outside it, a veth stands for a card.
 - **A fake stays for what the test must make happen at one exact moment,** as a wrapper that does it and then runs the real tool.
 - **The test proves that it is in the container before it changes anything,** with `assert_in_test_host`. The container gets no socket, device or namespace of this machine.
-- **Its pass can be stored.** podman has no daemon, so `strace` follows it, and `sources` names the image's `Containerfile*` (the `Containerfile` and its ignore file). The packages in the image are the newest when it was built, which no source shows.
+- **Its pass can be stored.** podman has no daemon, so `strace` follows it, and `sources` names the image's `Containerfile*` (the `Containerfile` and its ignore file). The packages in the image are the newest when it was built, which no source shows. On a fresh machine, run `podman unshare true` once untraced first, because `newuidmap` fails under `strace`.
 - **It runs with rootless podman on Linux,** skips elsewhere, and fails in CI where podman is missing.
 
 ### The VM tests
@@ -168,7 +168,7 @@ These are tested on rendered scenarios and fakes, on this machine, or on [a host
 
 - **What a playbook must leave is one line per expectation:** [tests/host-vm/verify](../../tests/host-vm/verify) for the `host` playbook, [tests/host-vm/check-install](../../tests/host-vm/check-install) for the install. A role that sets up something new, or a change to what the kickstart makes, adds its line there.
 - **A change that must not alter a host,** such as a refactor of a role, is run with `tests/host-vm/run upgrade --base <commit> --no-change`.
-- **A change to a step of the storage role** is tested in CI by `tests/host-vm/run in-use`, on a host whose volume groups hold data. Each of its runs names the kinds of steps it must take, so a new kind of step is added to the run that reaches it.
+- **A change to a storage role step** is asserted in CI by `tests/host-vm/run in-use`'s `took_steps` check for the resize, removal, and devices-file steps on a host whose volume groups hold data, while `fresh` runs the creation steps and `resume_pvmove` is stub-only ([testing.md](testing.md#3-what-the-tests-cant-show)). Each `in-use` run names the kinds of steps it must take, so a new kind of step is added to the run that reaches it.
 - **A change to how the storage role finds, removes or creates a device** is run with `tests/host-vm/run clone --only data` and `--only plain`, by hand: no CI job does. Each copies a group's drive onto a spare one, and shows that a run refuses to change either and leaves the copy as it was.
 
 ### Both sets of tools
