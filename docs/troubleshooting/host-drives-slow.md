@@ -2,7 +2,7 @@
 
 `DriveSaturated` fired, or CI jobs, a control plane or another VM on one host are slow, and the host's drives are the suspect. A drive is saturated when requests queue on it faster than it answers them. Every VM on the drive then waits, not only the one that writes.
 
-Open the **Host disk IO** dashboard (`dashboards/hosts/disk-io.json`) on the alert's host, over the time the alert or the slowness covers. Run the commands on this page as root on that host; they only read.
+Open the **Host disk IO** dashboard (`dashboards/hosts/disk-io.json`) on the alert's host, over the time the alert or the slowness covers. The commands on this page only read: run the host commands as root on that host, and `talosctl` from your workstation in the project's root.
 
 ## Healthy
 
@@ -35,6 +35,20 @@ virsh domblkstat <vm> <disk>
 ```
 
 The alert's drive must be at the bottom of the `lsblk` tree. `domblkstat` counts since the VM started: run it twice, a few seconds apart, and compare `wr_bytes` and `flush_operations`.
+
+## etcd on a control plane
+
+If the host runs a control plane, count etcd's slow-disk warnings from your workstation, in the project's root (not on the host):
+
+```sh
+export TALOSCONFIG="$(autark8s cluster talosconfig <cluster>)"
+talosctl -n <ip> logs etcd | grep -c 'slow fdatasync'
+talosctl -n <ip> logs etcd | grep -c 'took too long'
+```
+
+- `took too long` matches apply-request, heartbeat-send, and ReadIndex retry warnings.
+- Warnings during a control-plane join are expected.
+- A steady stream after the join means the drives are too slow for etcd; move the control plane to another host with [move-a-control-plane.md](../runbooks/move-a-control-plane.md).
 
 ## Causes seen
 
