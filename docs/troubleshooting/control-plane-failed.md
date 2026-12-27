@@ -42,7 +42,7 @@ export TALOSCONFIG="$(autark8s cluster talosconfig <cluster>)"
 
 - **An error:** [the secrets can't be read](#the-secrets-cant-be-read).
 
-Ask each control plane that may still run. If none does, go to question 2. `<ip>` is `10.32.<id>.<ip_last_octet>`, from `topology/clusters/<cluster>.yaml`.
+Ask each control plane that may still run, and end a command that hangs for a minute with Ctrl-C. If none does, go to question 2. `<ip>` is `10.32.<id>.<ip_last_octet>`, from `topology/clusters/<cluster>.yaml`.
 
 ```sh
 talosctl -n <ip> etcd status
@@ -51,11 +51,11 @@ talosctl -n <ip> etcd status
 - **The same nonzero ID under `LEADER`, from each that names one:** yes. All zeros is no leader, also without an error. If every control plane in that file shows the same nonzero ID, etcd is healthy: see [a cluster's API doesn't answer](api-unreachable.md). Otherwise go to question 2.
 - **Different nonzero IDs:** stop writing to the cluster, and ask again after a minute. If they still differ, two clusters may run at once: start and replace nothing, and go to [an old VM came back](control-plane-vm-stopped.md#an-old-vm-came-back).
 - **Zeros or `etcdserver: no leader` from each that answers,** still there after a minute: no. Go to question 2.
-- **A timeout or another error** is no answer, not a no. Check [the API's proxies](api-unreachable.md) first, since `talosctl` goes through them. If they are healthy, go to question 2.
+- **Only timeouts or other errors,** from every one you ask, is no answer, not a no. Check [the API's proxies](api-unreachable.md) first, since `talosctl` goes through them. If they are healthy, go to question 2.
 
 ## 2. Is its VM still there?
 
-Ask for each control plane that didn't name a leader. `<vm>` is its name and `<host>` its `host` in the same file.
+Ask for each control plane that didn't name a leader. `<vm>` is its name and `<host>` its `host` in the same file. If the host's name doesn't resolve, use the `address` in its own file, `topology/hosts/<host>.yaml`.
 
 ```sh
 ssh root@<host> virsh domstate <vm>
@@ -65,13 +65,13 @@ With several, the first line here that fits any of them is yours:
 
 1. **The host doesn't answer:** [the host doesn't answer](#the-host-doesnt-answer).
 2. **`shut off`:** [a control plane's VM is stopped](control-plane-vm-stopped.md). Another state that isn't `running`: [ask for help](#ask-for-help).
-3. **An error,** but not that there is no such domain: it doesn't show that the VM is gone. Ask for help.
-4. **`running`, or no such domain,** which means that the VM is gone if both names are right:
+3. **An error,** but not `failed to get domain`: it doesn't show that the VM is gone. Ask for help.
+4. **`running`, or `failed to get domain`,** which means that the VM is gone if both names are right:
 
-| Its VM   | Another one names a leader                                                                                                      | It is the only control plane                                                                                                                          | One of several, and none names a leader |
-| -------- | ------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------- |
-| **Runs** | No page covers it: ask for help                                                                                                 | Question 3 only if `talosctl -n <ip> service etcd` says `Failed`, or [etcd has no data](#etcd-has-no-data). Anything else, or no answer: ask for help | [Several are lost](#several-are-lost)   |
-| **Gone** | [Replace a control plane while etcd has quorum](../runbooks/replace-a-control-plane-while-etcd-has-quorum.md). You lose nothing | Question 3                                                                                                                                            | [Several are lost](#several-are-lost)   |
+| Its VM   | Another one names a leader                                                                                                                                          | It is the only control plane                                                                                                                          | One of several, and none names a leader |
+| -------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------- |
+| **Runs** | No page covers it: ask for help                                                                                                                                     | Question 3 only if `talosctl -n <ip> service etcd` says `Failed`, or [etcd has no data](#etcd-has-no-data). Anything else, or no answer: ask for help | [Several are lost](#several-are-lost)   |
+| **Gone** | [Replace a control plane while etcd has quorum](../runbooks/replace-a-control-plane-while-etcd-has-quorum.md). You lose nothing. About 5 minutes on a small cluster | Question 3                                                                                                                                            | [Several are lost](#several-are-lost)   |
 
 ## 3. Do you have a snapshot?
 

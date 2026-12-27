@@ -4,6 +4,7 @@
 - **Triggered by:** a control plane's VM and its volumes are gone, the other two control planes run and the API answers, and its host can run the replacement. Not sure? [A control plane has failed](../troubleshooting/control-plane-failed.md).
 - **Don't:** follow the restore page for lost quorum: it wipes a control plane's etcd data, and here that data is good. Follow this page from step 1 instead.
 - **You lose:** nothing. Etcd keeps quorum on the two control planes that run, and one `cluster sync` makes the lost one again with the same name and address.
+- **Time:** about 5 minutes on a small cluster.
 
 This page was run with the VM and its volumes destroyed, and the replacement on the same host. With two of the three lost, etcd has no quorum: that is not this page.
 
@@ -11,7 +12,7 @@ You remove no etcd member, delete no node and leave the topology as it is.
 
 **Stop means:** change nothing more, keep every disk, ask for help in [GitHub Discussions](https://github.com/a-h-i/autark8s/discussions), and never attach a snapshot or a secret there. **If a result is not what a step says, stop.**
 
-`<cluster>` is the cluster, `<dead>` the lost control plane, `<host>` its host, `<dead ip>` its address and `<ip>` and `<other ip>` those of the two that run. An address is `10.32.<id>.<ip_last_octet>`, and `<pool>` is `<dead>`'s `storage_pool`, all from `topology/clusters/<cluster>.yaml`.
+`<cluster>` is the cluster, `<dead>` the lost control plane, `<host>` its host, `<dead ip>` its address and `<ip>` and `<other ip>` those of the two that run. An address is `10.32.<id>.<ip_last_octet>`, and `<pool>` is `<dead>`'s `storage_pool`, all from `topology/clusters/<cluster>.yaml`. If the host's name doesn't resolve, use the `address` in its own file, `topology/hosts/<host>.yaml`.
 
 Run every command from the project's root, in one shell.
 
@@ -46,7 +47,7 @@ Run every command from the project's root, in one shell.
    - Expected: the three lists, none with a line that names `<dead>`, and an error from `<dead ip>`.
    - **Stop** if a VM or a volume of `<dead>` is left, or the host doesn't answer.
 
-4. Check that the project is what you last applied: your own record names the commit of your last `cluster sync` of `<cluster>` that applied and finished, from a clean tree.
+4. Check that the project is what was last applied. Nothing records that for you: ask whoever ran the last `cluster sync` of `<cluster>` that applied and finished for its commit, and whether the tree was clean.
 
    ```sh
    git log -1 --oneline
@@ -54,7 +55,7 @@ Run every command from the project's root, in one shell.
    ```
 
    - Expected: that commit, and no other output.
-   - **Has anything in the project been merged or edited since your last successful sync of this cluster, or was anything uncommitted when you ran it?** Yes, or not sure: **stop**. A sync applies the whole project, not only the replacement. A preview, or a sync you answered no to, is not an apply.
+   - **Has anything in the project been merged or edited since that sync, or was anything uncommitted when it ran?** Yes, or not sure: **stop**. A clean tree now doesn't answer it. A sync applies the whole project, not only the replacement. A preview, or a sync answered no, is not an apply.
 
 **This page puts the replacement on `<host>`, the lost one's.** If it has to go on another host, **stop**: that has not been run. The cluster keeps working on the two control planes that run, with none to spare.
 
@@ -90,13 +91,13 @@ Items 1 and 2 hold within 5 minutes of the apply's end. Until then, run a comman
    ```
 
    - Expected: three members, `LEARNER` `false`, `<dead>` among them with a new ID. No member has the ID you noted.
-   - **Stop** on an extra or a missing member, the old ID, or a learner still there after 5 minutes. Remove no member by its name, and don't run the recovery again.
+   - **Stop** if, after those 5 minutes, a member is extra or missing, the old ID is still listed or one is still a learner. Remove no member by its name, and don't run the recovery again.
 
 2. Check the cluster:
 
    ```sh
    eval "$(autark8s cluster kubeconfig <cluster>)"
-   talosctl -n <every control plane's ip> etcd status
+   talosctl -n <dead ip>,<ip>,<other ip> etcd status
    kubectl get nodes
    kubectl -n flux-system get kustomizations
    ```
@@ -111,7 +112,7 @@ Items 1 and 2 hold within 5 minutes of the apply's end. Until then, run a comman
 
    - Expected: `<cluster> matches its topology: nothing changed`. If it asks to make changes instead, answer no and **stop**.
 
-Last, inspect the cluster's health: deployments, pods and the rest, across the cluster.
+Last, inspect the cluster's health: deployments, pods and the rest, across the cluster. A pod on the new control plane can take a few minutes more to start.
 
 ## What was not run
 
