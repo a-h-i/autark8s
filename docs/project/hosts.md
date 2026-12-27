@@ -105,9 +105,12 @@ autark8s host wipe <host>... --apply      # erases it at once
 
 - **It never asks,** in a terminal either. `--apply` is the only yes, and it ends the VMs that run on the host.
 - **It erases every drive the server has,** those its host file doesn't name too.
-- The preview lists them, with what each holds, the running VMs, and the data that isn't encrypted.
-- It refuses a server whose SSH key disagrees with `known_hosts`; when `known_hosts` has no entry for the host, or when `-- -e install_accept_new_host_key=true` is passed, it trusts the first key presented for that run.
-- It refuses when what the jump needs is missing: `kexec`, required tools without `apt-get` or `dnf`, one physical NIC with the host file's uplink MAC, address and default route, a reachable DNS resolver, `admin_ssh_keys`, or `install_tree/.treeinfo`.
+- The preview lists every drive, with what each holds, the running VMs, and the data that isn't encrypted.
+- It refuses a server whose SSH key disagrees with `known_hosts`; with no entry for the host, it trusts the first key presented (check the fingerprint at the provider first).
+- It refuses when what the jump needs is missing (the preview prints each refusal):
+  - a kernel that allows `kexec`, and required tools if the server has neither `apt-get` nor `dnf`;
+  - one physical NIC holding the host file's uplink MAC, address, and default route;
+  - `admin_ssh_keys` in `autark8s.yaml` and a readable `install_tree/.treeinfo`.
 - It starts from the installed system or from a rescue system, and jumps into AlmaLinux's installer as [`host install`](#host-install) does. It needs the same tools on the server except `wipefs`, and no passphrase (`pvs` is optional and adds volume group names to the preview when installed).
 - Each drive is overwritten with zeros from start to end in parallel, which takes hours on a large hard disk.
 - The run prints each drive's progress on state change and every ten minutes, and gives up only when no drive moved for 30 minutes (`-- -e install_wipe_wait=<seconds>`).
