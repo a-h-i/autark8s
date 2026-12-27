@@ -94,6 +94,7 @@ STUB
   SSH_MODE=late run "$repo/autark8s-tools/bin/autark8s-unlock" host-a
   [ "$status" -eq 0 ]
   [ "$(cat "$SENT")" = "fake pass phrase-123" ]
+  [[ "$output" == *"does not ask for its passphrase yet: waiting up to 4 minutes"* ]]
   [[ "$output" == *"passphrase accepted"* ]]
 }
 
