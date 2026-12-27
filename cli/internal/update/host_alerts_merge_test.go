@@ -30,7 +30,7 @@ func hostAlertsMerge(t *testing.T) update.Merge {
 func hostAlertsProject(t *testing.T) (string, update.Merge) {
 	t.Helper()
 	root := newProject(t, pinned, "a")
-	autark8s(t, "--project", root, "cluster", "component", "add", "a", "app:lgtm")
+	addLGTM(t, root, "a")
 	m := hostAlertsMerge(t)
 	commitFiles(t, root, map[string]string{at(hostRulesFile, "a"): m.Bases["v0.0.1"]})
 	return root, m

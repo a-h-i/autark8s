@@ -1,0 +1,88 @@
+#!/usr/bin/env -S scripts/traced bats
+#MISE description="Tests for the end-to-end test's init stage"
+#MISE sources=[
+#MISE   "scripts/traced",
+#MISE   "tests/e2e/**",
+#MISE   "tests/scripts/e2e_run.bash",
+#MISE   "!@gitignore",
+#MISE ]
+#MISE outputs=[".cache/test-notes/develop-platform-e2e-init"]
+#MISE output="summary"
+#MISE cache={enabled=true, command_inputs=["scripts/test-capabilities"]}
+# shellcheck shell=bats
+# shellcheck disable=SC1091,SC2154 # setup and the variables come from the file `load` reads.
+# This Source Code Form is subject to the terms of the Mozilla Public
+# License, v. 2.0. If a copy of the MPL was not distributed with this
+# file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+# The init stage of tests/e2e/run: its breaks, and its judgements of a cluster without Alloy and of one with it.
+
+load ../../../tests/scripts/e2e_run
+
+@test "init accepts its three breaks and refuses the cluster and host breaks" {
+  require_cluster_tools
+  for step in quiet waits runs; do
+    run env STUB_NO_CLUSTER=1 E2E_HOST_MEMORY_MIB=1 E2E_HOST_DISK_GIB=1 "$repo/tests/e2e/run" init --break "$step"
+    [ "$status" -eq 1 ]
+    [[ "$output" == *"init stage needs DNS, registry and OIDC users"* ]]
+  done
+  for step in commit oidc vms; do
+    run "$repo/tests/e2e/run" init --break "$step"
+    [ "$status" -eq 1 ]
+    [[ "$output" == *"usage:"* ]]
+  done
+  run rg -q "namespace create" "$STUB_LOG"
+  [ "$status" -eq 1 ]
+}
+
+@test "init finds a namespace, a release or a pod of Alloy's, and fails on a cluster that does not answer" {
+  source "$repo/tests/e2e/init.sh"
+  listing=(namespace/kube-system pod/cilium-abcde)
+  kubectl() {
+    [[ -z ${silent:-} ]] || return 1
+    printf '%s\n' "${listing[@]}"
+  }
+  e2e_alloy_absent
+  for found in namespace/alloy helmrelease.helm.toolkit.fluxcd.io/alloy-node pod/alloy-node-x7k2p; do
+    listing=(namespace/kube-system "$found")
+    run e2e_alloy_absent
+    [ "$status" -ne 0 ]
+  done
+  listing=(namespace/kube-system) silent=1
+  run e2e_alloy_absent
+  [ "$status" -ne 0 ]
+}
+
+@test "init takes Alloy as running only with ready pods on both nodes, the stated ingest and the credential" {
+  source "$repo/tests/e2e/init.sh"
+  good='{"items": [
+    {"kind": "HelmRelease", "status": {"conditions": [{"type": "Ready", "status": "True"}]}},
+    {"kind": "DaemonSet", "status": {"numberReady": 2}},
+    {"kind": "Pod", "spec": {"containers": [{"env": [{"name": "ALLOY_INGEST_URL", "value": "https://telemetry.example.com"}]}]}, "status": {"containerStatuses": [{"ready": true}]}},
+    {"kind": "Pod", "spec": {"containers": [{"env": [{"name": "ALLOY_INGEST_URL", "value": "https://telemetry.example.com"}]}]}, "status": {"containerStatuses": [{"ready": true}]}},
+    {"kind": "Pod", "spec": {"containers": [{"env": [{"name": "ALLOY_INGEST_URL", "value": "https://telemetry.example.com"}]}]}, "status": {"containerStatuses": [{"ready": true}]}}]}'
+  user=small
+  kubectl() {
+    if [[ $* == *"get secret"* ]]; then
+      printf %s "$user" | base64
+    else
+      echo "$items"
+    fi
+  }
+  items=$good
+  e2e_alloy_runs https://telemetry.example.com small
+  run e2e_alloy_runs https://other.example.com small
+  [ "$status" -ne 0 ]
+  for change in '.items[0].status.conditions[0].status = "False"' '.items[1].status.numberReady = 1' \
+    '.items[4].status.containerStatuses[0].ready = false' 'del(.items[0])' '.items = []'; do
+    items=$(jq "$change" <<<"$good")
+    run e2e_alloy_runs https://telemetry.example.com small
+    [ "$status" -ne 0 ] || {
+      echo "taken as running after: $change"
+      return 1
+    }
+  done
+  items=$good user=other
+  run e2e_alloy_runs https://telemetry.example.com small
+  [ "$status" -ne 0 ]
+}

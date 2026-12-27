@@ -285,6 +285,21 @@ Neither has a `--break`. The judgements of the page's lists, of the sync's plan,
 - **The two data disks differ in name and drive type,** so a storage class leaves with the worker, and the lvmd of the worker that stays is replaced. That worker's volume must stay mounted, with its file.
 - **It doesn't show** the cluster's last data disk leaving, exclusive CPUs, a drain that a disruption budget blocks, a host that stays in another cluster, or a vSwitch at a provider.
 
+### The `init` stage
+
+`tests/e2e/run init` takes the path of [the quickstart](../quickstart.md) in place of the fixture's copy: `autark8s init`, `host add` from the server's own hardware, `cluster add`, and the worker and the storage block added as the page says. It runs the cluster stage's steps and judgements on that project, then states an ingest and gives the cluster its credential. Use it for a change to a starter file, to what `init`, `host add` or `cluster add` writes, or to how a cluster's Alloy follows the ingest.
+
+It makes one server of 32 GiB, the quickstart's size, so it needs 34 GiB of available memory and 48 GiB of free disk, and what else `cluster` needs. Before the installation it runs `autark8s check` on the project as the commands left it.
+
+| `--break` | What passes                                                                                                                           | What the break changes                 |
+| --------- | ------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------- |
+| `quiet`   | With no ingest every Flux layer is Ready, `observability-vars` has both values empty, and the cluster has no Alloy.                   | Makes a namespace `alloy`.             |
+| `waits`   | After `observability set --url`, the sync names the credential the cluster lacks, and the cluster stays Ready without Alloy.          | Empties the sync's output.             |
+| `runs`    | Once the credential's file is made, a sync gives the cluster an Alloy that is ready on both nodes with the ingest and the credential. | Leaves the push of the credential out. |
+
+- **The ingest it states doesn't exist,** so it doesn't show telemetry arriving.
+- **It differs from the quickstart** in what the dev platform stands in for, as the `host` and `cluster` stages do, and in the DNS record, which `cluster sync` makes.
+
 ## 3. A session older than its group
 
 A session that started before the user joined the group `autark8s-dev` cannot reach the network daemon, even when `id` names the group, and the script refuses. Start a new login session, and run it again.
