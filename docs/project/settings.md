@@ -1,6 +1,6 @@
 # Project settings (`autark8s.yaml`)
 
-`autark8s.yaml` sits at the root of your project beside `topology/`. `autark8s init` creates it, and CLI commands (`autark8s admin add`, `autark8s repo set`, `autark8s cluster add`) update it alongside your own edits. Every section is optional, except that a project with a cluster states `dns.infra.zone` and `repo.url`, and a cluster with a Let's Encrypt issuer states `certificates.issuers.letsencrypt-dns01.acme.email`. `autark8s check` validates the file against the project schema.
+`autark8s.yaml` sits at the root of your project beside `topology/`. `autark8s init` creates it, and CLI commands (`autark8s admin add`, `autark8s repo set`, `autark8s cluster add`) update it alongside your own edits. Every section is optional, except that a project with a cluster states `dns.infra.zone` and `repo.url`, and a legacy `v0.1` cluster listing `configs/letsencrypt-dns01` states `certificates.issuers.letsencrypt-dns01.acme.email`. `autark8s check` validates the file against the project schema.
 
 ## `dns`: default resolvers and DNS automation
 
@@ -45,8 +45,11 @@ certificates:
   - `server` (required): an `https://` URL with a host and optional `:port` and `/path` (no userinfo, query, fragment, quotes, whitespace, or `$`).
   - `email` (optional; required only for legacy `v0.1` clusters listing `configs/letsencrypt-dns01`): an email address without quotes, whitespace, or `$`.
   - `challenge` (required): `dns01`.
-- On every cluster with DNS writer files, `autark8s cluster sync` renders one `ClusterIssuer/<name>` per declared issuer in `configs/generated/clusterissuers.yaml` (in sorted name order, with account Secret `<name>-account`, `email` omitted when unset, and the cluster's ADI-bridge DNS-01 solvers). When `certificates` is omitted, clusters with DNS writer files still get `external-dns` and `bridge.yaml` without the standalone RFC 2136 `adi-bridge` Deployment, new TSIG Secrets, or `ClusterIssuer`s.
-- `autark8s cluster sync` writes `certificates.issuers.letsencrypt-dns01.acme.email` to each cluster's `cluster-vars.yaml` as `ACME_EMAIL` when set. Legacy `v0.1` clusters whose `configs/kustomization.yaml` hand-lists `../../autark8s/configs/letsencrypt-dns01` require `letsencrypt-dns01.acme.email` and Let's Encrypt's production server (`https://acme-v02.api.letsencrypt.org/directory`). `dns.acme_email` is retired; `autark8s update` migrates it into `certificates.issuers.letsencrypt-dns01`.
+- On every cluster with DNS writer files, `autark8s cluster sync` renders one `ClusterIssuer/<name>` per declared issuer in `configs/generated/clusterissuers.yaml` (in sorted name order, with account Secret `<name>-account`, `email` omitted when unset, and the cluster's ADI-bridge DNS-01 solvers).
+- When `certificates` is omitted, clusters with DNS writer files still get `external-dns` and `bridge.yaml`, without the platform's `adi-bridge` Deployment, `adi-bridge-patch.yaml`, new TSIG Secrets, or `ClusterIssuer`s.
+- `autark8s cluster sync` writes `certificates.issuers.letsencrypt-dns01.acme.email` to each cluster's `cluster-vars.yaml` as `ACME_EMAIL` when set.
+- Legacy `v0.1` clusters whose `configs/kustomization.yaml` hand-lists `../../autark8s/configs/letsencrypt-dns01` require `letsencrypt-dns01.acme.email` and Let's Encrypt's production server (`https://acme-v02.api.letsencrypt.org/directory`).
+- `dns.acme_email` is retired; `autark8s update` migrates it into `certificates.issuers.letsencrypt-dns01`.
 
 ## `observability.base_remote_url`
 
