@@ -1,0 +1,9 @@
+component: Added
+kind: cli
+body: |-
+  `autark8s cluster signal add <cluster> <signal>...` and `autark8s cluster signal remove <cluster> <signal>...` change `telemetry.signals` in the cluster's topology file and write the files that follow, so no edit by hand and no sync is needed. The rest of the topology file stays as you wrote it. `autark8s cluster signal list` shows what each cluster sends, or why it sends nothing ([Cluster signals](https://github.com/a-h-i/autark8s/blob/main/docs/project/topology.md#telemetrysignals-what-a-cluster-sends)).
+
+  These commands and `autark8s cluster sync` stop when `traces` would go from a cluster whose own `traces-drop.alloy` file holds a filter that needs it, as Alloy does not start with that filter alone. They do not see a filter that a patch puts in: `autark8s check` fails on it.
+custom:
+  Title: |-
+    `autark8s cluster signal` adds, removes and lists what a cluster sends as telemetry.
