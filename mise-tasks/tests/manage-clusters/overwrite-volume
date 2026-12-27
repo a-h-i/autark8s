@@ -5,7 +5,9 @@
 #MISE   "images/alma-test-host/Containerfile*",
 #MISE   "scripts/test-slice",
 #MISE   "tests/scripts/test_host.bash",
-#MISE   "tofu/modules/talos-vm/*.sh",
+#MISE   "mise.lock",
+#MISE   "tofu/modules/talos-vm/**",
+#MISE   "!@gitignore",
 #MISE ]
 #MISE outputs=[".cache/test-notes/manage-clusters-overwrite-volume"]
 #MISE output="summary"
@@ -19,6 +21,8 @@
 # workstation and the host: a real ssh, sshd and libvirt, with no QEMU, so no VM is there. It can't have a volume group. Its pool is a
 # folder, and a second link to the volume's file, /disk, stands for the drive: it still has what the volume's blocks hold once libvirt has deleted it.
 
+# The last tests run OpenTofu and the libvirt provider there on the module itself, for all but the domain, which needs QEMU.
+
 load ../../../tests/scripts/test_host
 
 setup_file() {
@@ -27,10 +31,20 @@ setup_file() {
   cd "$BATS_FILE_TMPDIR" || return
   BATS_TEST_TMPDIR=$BATS_FILE_TMPDIR start_test_host
   export host_id
-  tar -C "$repo/tofu/modules/talos-vm" -c overwrite-volume.sh on-host.sh host-write-iso.sh host-overwrite-volume.sh \
-    | inside sh -c 'mkdir /module && tar -x --no-same-owner -C /module'
+  mkdir module cluster
+  cp "$repo"/tofu/modules/talos-vm/*.{tf,sh} module/
+  cp "$repo/tofu/modules/talos-vm/.terraform.lock.hcl" cluster/
+  cluster_root >cluster/main.tf
+  tofu -chdir=cluster init -input=false -lockfile=readonly -no-color >init.log 2>&1 || {
+    cat init.log; return 1
+  }
+  # -h: a shared plugin cache leaves links in .terraform.
+  tar -h -c module cluster | inside tar -x --no-same-owner -C /
+  inside sh -c 'cat >/usr/local/bin/tofu && chmod +x /usr/local/bin/tofu' <"$(mise -C "$repo" which tofu)"
   inside bash -euo pipefail <<'SH'
 mkdir -m 755 /pool
+# The provider dials libvirt's one socket, which virtproxyd has on a host.
+ln -s virtqemud-sock /run/libvirt/libvirt-sock
 virsh -q -c qemu:///system pool-create-as vms dir --target /pool >/dev/null
 ssh-keygen -q -t ed25519 -N '' -f /root/.ssh/id_ed25519
 cat /root/.ssh/id_ed25519.pub >>/root/.ssh/authorized_keys
@@ -41,6 +55,48 @@ echo "localhost $type $key" >/root/wrong-hosts
 SH
 }
 
+# cluster_root: a root that makes a worker with a data disk and a control plane, as cluster-host does.
+cluster_root() {
+  cat <<'HCL'
+terraform {
+  required_providers {
+    libvirt = {
+      source  = "dmacvicar/libvirt"
+      version = "0.9.9"
+    }
+  }
+}
+
+provider "libvirt" {
+  uri = "qemu:///system"
+}
+
+variable "disks" {
+  type    = map(list(string))
+  default = { c-w-1 = ["bulk"], c-cp-1 = [] }
+}
+
+module "vm" {
+  source   = "../module"
+  for_each = var.disks
+  vm = {
+    name       = each.key, role = each.key == "c-cp-1" ? "controlplane" : "worker", ip = "10.99.0.21"
+    mac        = "52:54:00:99:00:21", out_mac = "52:54:00:98:00:21"
+    vcpu       = 1, memory_mib = 1024, cpu_shares = 1024, preallocate_memory = false, vcpu_pins = ["0"], emulator_cpuset = "0"
+    iso_pool   = "vms", storage_pool = "vms", disk_format = "raw", system_disk_gib = 0.0078125
+    data_disks = { for d in each.value : d => { gib = 0.0078125, storage_pool = "vms", format = "raw" } }
+  }
+  talos_iso      = { pool = "vms", name = "talos.iso" }
+  machine_config = "disks: ${join(",", each.value)}"
+  libvirt_uri    = "qemu:///system"
+  build_dir      = "/tmp/build"
+  bridge         = "br"
+  network        = "out"
+  mtu            = 1400
+}
+HCL
+}
+
 teardown_file() {
   stop_test_host
 }
@@ -48,7 +104,7 @@ teardown_file() {
 setup() {
   export BATS_TEST_TIMEOUT=120
   inside bash -euo pipefail <<'SH'
-rm -rf /pool/* /disk /hosts
+rm -rf /pool/* /disk /disks /hosts /cluster/terraform.tfstate* /cluster/.terraform/volume-hosts /usr/local/bin/virsh
 virsh -q -c qemu:///system pool-refresh vms >/dev/null
 virsh -q -c qemu:///system vol-create-as vms t-w-1-system 8M --allocation 8M --format raw >/dev/null
 for at in 0 2097152 5242880 8388602; do printf secret | dd of=/pool/t-w-1-system bs=1 seek=$at conv=notrunc status=none; done
@@ -166,4 +222,82 @@ kept() {
   run step overwrite FORMAT=qcow2
   [ "$status" -eq 0 ]
   [ "$(secrets)" -eq 4 ]
+}
+
+# apply [disks]: applies the cluster's root with these disks, for all but the VMs.
+apply() {
+  local vm targets=()
+  for vm in c-w-1 c-cp-1; do
+    targets+=("-target=module.vm[\"$vm\"].libvirt_volume.system" "-target=module.vm[\"$vm\"].libvirt_volume.system_controlplane"
+      "-target=module.vm[\"$vm\"].libvirt_volume.data" "-target=module.vm[\"$vm\"].terraform_data.config_iso")
+  done
+  inside tofu -chdir=/cluster apply -auto-approve -input=false -no-color "${targets[@]}" ${1:+"-var=disks=$1"}
+}
+
+# make_cluster: makes the volumes, writes a marker to each disk, and links them in /disks, which stands for the drive.
+make_cluster() {
+  run apply
+  [ "$status" -eq 0 ] || {
+    echo "$output"; return 1
+  }
+  inside bash -euo pipefail <<'SH'
+mkdir /disks
+for disk in c-cp-1-system c-w-1-bulk c-w-1-system; do
+  printf secret | dd of=/pool/$disk bs=1 seek=5242880 conv=notrunc status=none
+  ln /pool/$disk /disks/$disk
+done
+SH
+}
+
+# readable: the disks whose marker the drive still has.
+readable() {
+  inside sh -c 'cd /disks && grep -al secret * || [ $? = 1 ]' | paste -sd' '
+}
+
+# pool_disks: the disks libvirt still has.
+pool_disks() {
+  inside virsh -q -c qemu:///system vol-list vms | awk '$1 ~ /^c-/ && $1 !~ /config.iso$/ { print $1 }' | sort | paste -sd' '
+}
+
+@test "OpenTofu overwrites a data disk that is dropped, and only that one" {
+  make_cluster
+  [ "$(readable)" = 'c-cp-1-system c-w-1-bulk c-w-1-system' ]
+  run apply '{"c-w-1":[],"c-cp-1":[]}'
+  [ "$status" -eq 0 ] || {
+    echo "$output"; return 1
+  }
+  [ "$(pool_disks)" = 'c-cp-1-system c-w-1-system' ]
+  [ "$(readable)" = 'c-cp-1-system c-w-1-system' ]
+}
+
+@test "OpenTofu overwrites every disk of the VMs that are removed" {
+  make_cluster
+  run apply '{}'
+  [ "$status" -eq 0 ] || {
+    echo "$output"; return 1
+  }
+  [ -z "$(pool_disks)" ]
+  [ -z "$(readable)" ] || {
+    echo "can still be read: $(readable)"; return 1
+  }
+}
+
+@test "OpenTofu keeps every disk whose overwrite fails, and the next apply overwrites them" {
+  make_cluster
+  inside sh -c 'cat >/usr/local/bin/virsh && chmod +x /usr/local/bin/virsh' <<'SH'
+#!/bin/sh
+case " $* " in *" vol-wipe "*) echo "error: Failed to wipe vol" >&2; exit 1 ;; esac
+exec /usr/bin/virsh "$@"
+SH
+  run apply '{}'
+  [ "$status" -ne 0 ]
+  [[ "$output" == *'was not overwritten whole, so it was not deleted'* ]] || {
+    echo "$output"; return 1
+  }
+  [ "$(pool_disks)" = 'c-cp-1-system c-w-1-bulk c-w-1-system' ]
+  [ "$(readable)" = 'c-cp-1-system c-w-1-bulk c-w-1-system' ]
+  inside rm /usr/local/bin/virsh
+  run apply '{}'
+  [ "$status" -eq 0 ]
+  [ -z "$(pool_disks)$(readable)" ]
 }
