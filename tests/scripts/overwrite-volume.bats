@@ -82,11 +82,6 @@ variable "disks" {
   default = { c-cp-1 = [], c-w-1 = [], c-w-2 = ["bulk"] }
 }
 
-variable "gib" {
-  type    = number
-  default = 0.0078125
-}
-
 module "host" {
   source = "../modules/cluster-host"
   host   = { name = "h1", iso_pool = "vms", libvirt_uri = var.libvirt_uri }
@@ -99,7 +94,7 @@ module "host" {
       name       = name, host = "h1", role = name == "c-cp-1" ? "controlplane" : "worker", ip = "10.99.0.21"
       mac        = "52:54:00:99:00:21", out_mac = "52:54:00:98:00:21"
       vcpu       = 1, memory_mib = 1024, cpu_shares = 1024, preallocate_memory = false, vcpu_pins = ["0"], emulator_cpuset = "0"
-      iso_pool   = "vms", storage_pool = "vms", disk_format = "raw", system_disk_gib = var.gib
+      iso_pool   = "vms", storage_pool = "vms", disk_format = "raw", system_disk_gib = 0.0078125
       data_disks = { for d in disks : d => { gib = 0.0078125, storage_pool = "vms", format = "raw" } }
     }
   }
