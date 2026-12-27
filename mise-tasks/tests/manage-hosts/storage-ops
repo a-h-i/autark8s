@@ -244,8 +244,6 @@ op() {
   fi
 }
 
-# line <pattern>: the number of the first recorded command matching the extended regex, or 0.
-line() { { grep -nE -m1 -- "$1" "$stub/calls" || echo 0; } | cut -d: -f1; }
 # calls <pattern>: how many recorded commands match it.
 calls() { grep -cE -- "$1" "$stub/calls" || true; }
 
