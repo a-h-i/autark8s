@@ -232,7 +232,7 @@ EOF
 
 # op <op file> <storage_action as JSON>: runs that real op file once; $output is Ansible's, $stub/calls the commands.
 op() {
-  printf '{"storage_test_op": "%s", "storage_plan_result": {"protected": [], "root_vg_uuid": "vg-root"}, "storage_action": %s}\n' "$1" "$2" \
+  printf '{"storage_test_op": "%s", "storage_plan_result": {"root_vg_uuid": "vg-root"}, "storage_action": %s}\n' "$1" "$2" \
     >"$BATS_TEST_TMPDIR/vars.json"
   : >"$stub/calls"
   run env PATH="$stub/bin:$stub/basics" "$(command -v ansible-playbook)" -i localhost, -c local "$BATS_TEST_TMPDIR/play.yml" \
