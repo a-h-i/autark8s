@@ -1,0 +1,7 @@
+component: Added
+kind: cli
+body: |-
+  `autark8s host remove <host>` takes a server that is off for good, or a retired one without VMs, out of the project: out of the cluster files that name it and every OpenTofu state that holds it, with its own files. It reads the state of every cluster, so it also finishes a removal begun by hand in the files. Until now every `autark8s cluster sync` of its clusters failed, and the way out was `tofu state rm` by hand. You say for each of its VMs which host it moves to, or that it is dropped; it shows the disks that are lost and asks before it changes anything. It touches nothing on the server, and builds nothing: `autark8s cluster sync` does that next.
+custom:
+  Title: |-
+    `autark8s host remove` takes a host that is gone out of the project.
