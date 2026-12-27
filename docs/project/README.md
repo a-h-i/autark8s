@@ -9,6 +9,7 @@ my-infra/
 ├── autark8s.yaml         # Project settings: repo, DNS, defaults, admins, clusters
 ├── mise.toml             # Pinned CLI version and your own tools
 ├── .mise/autark8s.toml   # The release's tool versions (written by autark8s update)
+├── .mise/conf.d/         # autark8s-completion.toml: Tab completion (written by autark8s update)
 ├── .sops.yaml            # Generated encryption rules (never edit by hand)
 ├── topology/             # Hosts, clusters, node pools, disks, and vSwitches
 ├── dns/                  # Encrypted DNS provider credentials

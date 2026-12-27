@@ -65,6 +65,42 @@ func TestInventoryOrderAndScalarTypes(t *testing.T) {
 	}
 }
 
+func TestInventoryIsUnsafeAsAWhole(t *testing.T) {
+	root := t.TempDir()
+	write(t, filepath.Join(root, "autark8s.yaml"), "admins: {ada: {ssh_key: key}}\ndns: {infra: {zone: example.org}, default: {host: {primary: 192.0.2.8, secondary: 192.0.2.9}}}\n", 0600)
+	storage := "storage: {system: {on: nvme-1, boot_gib: 1, root_gib: 20, encrypted: false, fs: xfs}, volume_groups: {vms: {on: nvme-1, encrypted: true}}}\n"
+	hardware := "hardware: {memory_mib: 1, uplink: {mac: '02:00:00:00:00:01'}, drives: [{id: nvme-1, model: m, type: nvme, capacity_gib: 20}]}"
+	for _, name := range []string{"a", "b"} {
+		host := "name: " + name + "\nprovider_id: server\n" + strings.Replace(hostFields, "hardware: {memory_mib: 1}", hardware, 1) + storage
+		write(t, filepath.Join(root, "topology/hosts", name+".yaml"), host, 0600)
+	}
+	node := "vcpu: 1, cpu_pool: shared, cpu_shares: 1024, memory_mib: 1024, storage_pool: vms, system_disk_gib: 10"
+	cluster := "name: blue\nid: 7\nrequirements: {data: internal}\ntalos_version: v1.10.0\nkubernetes_version: v1.33.0\nextensions: []\napi_hostname: api.example.org\nhosts: [a, b]\nnode_pools:\n"
+	cluster += "  cp: {role: controlplane, nodes: {one: {host: a, ip_last_octet: 10, " + node + "}, two: {host: b, ip_last_octet: 11, " + node + "}}}\n"
+	write(t, filepath.Join(root, "topology/clusters/blue.yaml"), cluster, 0600)
+	raw, err := inventory(root, []string{"a"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var document yaml.Node
+	if err := yaml.Unmarshal(raw, &document); err != nil {
+		t.Fatal(err)
+	}
+	if root := document.Content[0]; root.Tag != "!unsafe" {
+		t.Errorf("root tag %s: Ansible would template the inventory's strings", root.Tag)
+	}
+	var walk func(n *yaml.Node)
+	walk = func(n *yaml.Node) {
+		for _, child := range n.Content {
+			if child.Tag == "!unsafe" && child.Kind == yaml.ScalarNode {
+				t.Errorf("%q is tagged, so Ansible would read it as an unquoted value", child.Value)
+			}
+			walk(child)
+		}
+	}
+	walk(document.Content[0])
+}
+
 func TestAnAdminsSSHKeyIsOneNonEmptyString(t *testing.T) {
 	root := t.TempDir()
 	write(t, filepath.Join(root, "topology/hosts/a.yaml"), "name: a\n"+hostFields, 0600)

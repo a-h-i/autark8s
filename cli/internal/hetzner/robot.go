@@ -7,10 +7,12 @@ package hetzner
 
 import (
 	"context"
+	"crypto/tls"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"net/url"
 	"os"
@@ -46,8 +48,15 @@ func accountRobot(ctx context.Context, root string) (robot, error) {
 		return robot{}, err
 	}
 	values, err := secrets.Values(ctx, env, account)
-	if err != nil || values["username"] == "" || values["password"] == "" {
-		return robot{}, errors.New("cannot read Robot username and password from " + account)
+	if ctx.Err() != nil {
+		return robot{}, ctx.Err()
+	}
+	if err != nil {
+		// The error quotes what sops printed.
+		return robot{}, errors.New("cannot read " + account + " with sops: check that your age key opens it and that it is a mapping of strings")
+	}
+	if values["username"] == "" || values["password"] == "" {
+		return robot{}, errors.New("no Robot username or password in " + account)
 	}
 	return robot{values["username"], values["password"]}, nil
 }
@@ -99,7 +108,27 @@ func isAbsent(err error, code string) bool {
 	return errors.As(err, &refused) && refused.wellFormed && refused.is(http.StatusNotFound, code)
 }
 
-var unavailable = errors.New("Robot rescue unavailable")
+const robotHost = "robot-ws.your-server.de"
+
+// transportCause names why no whole reply came, in words that quote neither the request nor the reply.
+func transportCause(err error) string {
+	var name *net.DNSError
+	var certificate *tls.CertificateVerificationError
+	var dial *net.OpError
+	switch {
+	case errors.Is(err, context.Canceled):
+		return "interrupted"
+	case errors.As(err, &name):
+		return "cannot resolve " + robotHost
+	case errors.As(err, &certificate):
+		return "the certificate of " + robotHost + " is not trusted"
+	case os.IsTimeout(err) || errors.Is(err, context.DeadlineExceeded):
+		return "timed out"
+	case errors.As(err, &dial) && dial.Op == "dial":
+		return "cannot connect to " + robotHost
+	}
+	return "the connection broke"
+}
 
 func (r robot) get(ctx context.Context, path string, target any) error {
 	return r.request(ctx, http.MethodGet, path, nil, target)
@@ -107,7 +136,7 @@ func (r robot) get(ctx context.Context, path string, target any) error {
 
 func (r robot) request(ctx context.Context, method, path string, bodyReader io.Reader, target any) error {
 	client := http.Client{Timeout: 30 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
-	req, err := http.NewRequestWithContext(ctx, method, "https://robot-ws.your-server.de"+path, bodyReader)
+	req, err := http.NewRequestWithContext(ctx, method, "https://"+robotHost+path, bodyReader)
 	if err != nil {
 		return err
 	}
@@ -117,13 +146,16 @@ func (r robot) request(ctx context.Context, method, path string, bodyReader io.R
 	req.SetBasicAuth(r.user, r.password)
 	resp, err := client.Do(req)
 	if err != nil {
-		return fmt.Errorf("Robot %s %s failed", method, path)
+		return fmt.Errorf("Robot %s %s failed: %s", method, path, transportCause(err))
 	}
 	defer resp.Body.Close()
 	const limit = 8 << 20
 	body, err := io.ReadAll(io.LimitReader(resp.Body, limit+1))
-	if err != nil || len(body) > limit {
-		return fmt.Errorf("cannot read Robot %s", path)
+	if err != nil {
+		return fmt.Errorf("cannot read Robot %s: %s", path, transportCause(err))
+	}
+	if len(body) > limit {
+		return fmt.Errorf("cannot read Robot %s: the reply is over 8 MiB", path)
 	}
 	want := http.StatusOK
 	if method == http.MethodPost && path == "/key" {
@@ -151,9 +183,6 @@ func (r robot) request(ctx context.Context, method, path string, bodyReader io.R
 		if wellFormed {
 			code := failure.Error.Code
 			wellFormed = code != "NOT_FOUND" || failure.Error.Status == resp.StatusCode
-			if method == http.MethodGet && resp.StatusCode == http.StatusNotFound && (code == "BOOT_NOT_AVAILABLE" || code == "RESCUE_NOT_AVAILABLE") {
-				return unavailable
-			}
 			switch code {
 			case "VSWITCH_IN_PROCESS", "CONFLICT", "VSWITCH_LIMIT_REACHED", "VSWITCH_NOT_AVAILABLE", "VSWITCH_VLAN_NOT_UNIQUE", "VSWITCH_SERVER_LIMIT_REACHED", "VSWITCH_PER_SERVER_LIMIT_REACHED",
 				"UNAUTHORIZED", "FORBIDDEN", "RATE_LIMIT_EXCEEDED", "SERVER_NOT_FOUND",
@@ -178,7 +207,8 @@ func (r robot) request(ctx context.Context, method, path string, bodyReader io.R
 func (r robot) rescue(ctx context.Context, id int) (string, error) {
 	var result struct{ Rescue struct{ Active *bool } }
 	err := r.get(ctx, fmt.Sprintf("/boot/%d/rescue", id), &result)
-	if errors.Is(err, unavailable) {
+	var refused rejection
+	if errors.As(err, &refused) && (refused.is(http.StatusNotFound, "BOOT_NOT_AVAILABLE") || refused.is(http.StatusNotFound, "RESCUE_NOT_AVAILABLE")) {
 		return "unknown", nil
 	}
 	if err != nil {

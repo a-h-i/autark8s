@@ -1,6 +1,6 @@
 # The tools this project runs, pinned. Install them with `mise install`; after a change here, run `mise lock`.
 # The versions are those of cli/internal/project/starter/mise/autark8s.toml (the tool-pins check).
-min_version = "2026.12.5"
+min_version = "2026.12.18"
 
 [tools]
 python = "3.13.18"
