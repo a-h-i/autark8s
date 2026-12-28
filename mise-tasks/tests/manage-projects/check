@@ -265,6 +265,18 @@ autark8s_check() {
   [ "$output" = $'PASS conflict-markers\nPASS editorconfig' ]
 }
 
+@test "editorconfig leaves out a file whose name holds a line break, and still checks the others" {
+  git -C "$fx" init -q
+  printf 'ok\n' >"$fx/first"$'\n'"second.txt"
+  printf 'ok\n' >"$fx/second.txt"
+  run autark8s_check --root "$fx" --only editorconfig
+  [ "$status" -eq 0 ]
+  printf 'a \n' >"$fx/second.txt"
+  run autark8s_check --root "$fx" --only editorconfig
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"second.txt"*"trailing whitespace"* ]]
+}
+
 @test "editorconfig uses the project's .editorconfig when it has one" {
   printf 'a: 1 \n' >"$fx/trail.yaml"
   run autark8s_check --root "$fx" --only editorconfig

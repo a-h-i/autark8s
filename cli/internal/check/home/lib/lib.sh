@@ -36,7 +36,7 @@ cluster_addresses() {
 
 # check_files: the files of the tree that git would commit (tracked, or
 # untracked and not ignored), relative to REPO_ROOT. Outside a git work tree,
-# such as a test fixture, every file except .git/. One per line, so a name that holds a line break is not supported.
+# such as a test fixture, every file except .git/. One per line, so a name that holds a line break is left out.
 check_files() {
   if git -C "$REPO_ROOT" rev-parse --is-inside-work-tree >/dev/null 2>&1; then
     # -z: without it git quotes a name that is not plain ASCII. --deduplicate: an unmerged file has up to three entries.
@@ -45,7 +45,7 @@ check_files() {
     (cd "$REPO_ROOT" && find . -path ./.git -prune -o -type f -print0)
   fi | while IFS= read -r -d '' f; do
     f=${f#./}
-    [[ ! -f $REPO_ROOT/$f ]] || printf '%s\n' "$f"
+    [[ ! -f $REPO_ROOT/$f || $f == *$'\n'* ]] || printf '%s\n' "$f"
   done
 }
 
