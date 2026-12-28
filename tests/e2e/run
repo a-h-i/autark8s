@@ -113,6 +113,10 @@
 #     settled    a sync after that changes nothing
 #             It also judges, with no break of its own, that the gate stops at a VM that is shut off, at a disk without its VM and at a silent host,
 #             and that the page refuses the plans that start an old VM, meet an old disk, or replace talos_cluster or a system disk.
+#             With --dead the servers of the two lose their power for good, and both control planes move to a fourth host or are dropped
+#             (tests/e2e/deadquorum.sh). It adds the breaks:
+#     remove     sync makes a plan once no dead host is in the project
+#     dropped    the dropped control planes are in neither the topology nor the cluster
 #   restore   runs cluster, then destroys the etcd data of the small cluster's only control plane and restores it from a snapshot by the
 #             commands of docs/runbooks/restore-etcd-after-quorum-is-lost.md, and judges:
 #     down       after the wipe etcd waits without data and the API does not answer

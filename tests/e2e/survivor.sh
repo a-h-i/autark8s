@@ -226,16 +226,18 @@ e2e_survivor_etcd_healthy() {
 }
 
 # The API answers five times, a second apart: each host's proxy learns by itself, within two seconds or so, that it is back.
+# A kubectl waits 10 s for each silent address of the API's name, so one has a minute; e2e_survivor_recover holds all of it to the page's five.
 e2e_survivor_api() {
   local _
   for _ in 1 2 3 4 5; do
-    kubectl --request-timeout=20s get --raw /readyz || return 1
+    kubectl --request-timeout=60s get --raw /readyz || return 1
     sleep 1
   done
 }
 
 # Step 4 of the page, up to the API's answer, with a kubeconfig made after the recovery.
 e2e_survivor_recover() {
+  local start
   rm -f "$KUBECONFIG"
   if ! e2e_broken survivor:recover; then
     e2e_runbook 'folder="$(autark8s cluster runtime-folder small)" &&
@@ -247,14 +249,16 @@ e2e_survivor_recover() {
   [[ $(e2e_quorum_members "$S_IP") =~ ^$S_RUNNING\ [0-9a-f]+\ false$ ]] || e2e_fail recover "$S_RUNNING must be the only member after the recovery"
   e2e_runbook 'eval "$(autark8s cluster kubeconfig small)"'
   [[ -s $KUBECONFIG ]] || e2e_fail recover "cluster kubeconfig did not make the kubeconfig the run uses"
-  e2e_wait 300 e2e_survivor_api || e2e_fail recover "the API does not answer within 5 minutes of the recovery"
+  start=$SECONDS
+  e2e_wait 300 e2e_survivor_api && ((SECONDS - start <= 300)) || e2e_fail recover "the API does not answer within 5 minutes of the recovery"
+  e2e_say "finding: the API had answered five times $((SECONDS - start)) s after its kubeconfig"
   e2e_runbook "kubectl get --raw /readyz"
 }
 
 # The worker's kubelet takes an exec: right after the recovery one can fail while the API already answers. It says how long that took.
 e2e_survivor_exec() {
   local start=$SECONDS
-  until kubectl --request-timeout=20s -n default exec "$L_CLAIM" -- true; do
+  until kubectl --request-timeout=60s -n default exec "$L_CLAIM" -- true; do
     ((SECONDS - start < 120)) || e2e_fail exec "the worker takes no exec within 2 minutes of the recovery"
     sleep 1
   done

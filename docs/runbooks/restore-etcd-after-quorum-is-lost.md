@@ -52,7 +52,7 @@ For an etcd that says `no leader`.
 
    - Expected: every host answers, and no control plane but `<running>` has a VM or a volume. If a host's name doesn't resolve, use the `address` in `topology/hosts/<host>.yaml`.
    - **A VM is `shut off`:** [start it](../troubleshooting/control-plane-vm-stopped.md) instead. You may lose nothing.
-   - **Anything else is left, or a host doesn't answer:** stop. That disk may hold newer state.
+   - **Anything else is left, or a host doesn't answer:** stop. That disk may hold newer state. Only a host that is gone for good is [taken out of the project first](remove-a-host-that-is-gone-for-good.md).
 
 **It is the only control plane**
 
@@ -183,6 +183,8 @@ Don't run `autark8s cluster bootstrap`, or `talosctl bootstrap` without a snapsh
    - `talos_cluster.this` is neither created nor replaced.
    - Nothing is destroyed or replaced but `terraform_data.config_iso` of the lost ones.
 
+   **After [removing a host that is gone for good](remove-a-host-that-is-gone-for-good.md)** this fits too: the network and Talos ISO created on a host new to the cluster, a change of the API's DNS records, and `could not read the Kubernetes version` of a VM you moved. A control plane you dropped gets no VM and no disk, and its `talos_machine` is destroyed.
+
 **It is the only control plane**
 
 1. **Look at the plan, and answer no when it asks:**
@@ -206,6 +208,12 @@ Don't run `autark8s cluster bootstrap`, or `talosctl bootstrap` without a snapsh
 <!-- /tabs -->
 
 ## 5. Check that the cluster is back
+
+If you dropped control planes with a dead host, first delete the node of each:
+
+```sh
+kubectl delete node <dropped>
+```
 
 1. **Ask etcd and the nodes,** and again for up to 10 minutes. `<ips>` is the address of every control plane, with commas between them:
 
