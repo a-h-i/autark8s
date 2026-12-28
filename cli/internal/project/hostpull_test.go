@@ -142,6 +142,13 @@ func TestPullHardwareWritesTheBlockAndReportsCPUsNoPoolHolds(t *testing.T) {
 	}
 }
 
+func TestPullHardwareRefusesANameNoHostCanHave(t *testing.T) {
+	_, _, err := PullHardware(context.Background(), t.TempDir(), "../x", io.Discard)
+	if want := `"../x" is not a host's name`; err == nil || err.Error() != want {
+		t.Errorf("got %v, want %s", err, want)
+	}
+}
+
 func TestPullHardwareRefusesAHostWithoutAFile(t *testing.T) {
 	fakeSSH(t)
 	path := writeHostFile(t, keptHostFile)

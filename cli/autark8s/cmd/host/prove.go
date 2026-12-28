@@ -45,6 +45,9 @@ func proveMirrorCommand() *cobra.Command {
 			if err != nil {
 				return err
 			}
+			if err := checkHosts(env.Root(), args); err != nil {
+				return err
+			}
 			return prove.Mirror(cmd.Context(), env, args[0], degraded, cmd.OutOrStdout(), cmd.ErrOrStderr())
 		},
 	}

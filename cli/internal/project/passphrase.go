@@ -18,6 +18,7 @@ import (
 
 	"github.com/a-h-i/autark8s/cli/internal/secrets"
 	"github.com/a-h-i/autark8s/cli/internal/tool"
+	"github.com/a-h-i/autark8s/cli/internal/topology"
 )
 
 // passphraseKey is the host variable that holds a host's LUKS passphrase.
@@ -61,8 +62,8 @@ func NewPassphrase(ctx context.Context, env tool.Env, host string) (Passphrase, 
 
 // CheckPassphraseFile refuses a host that has no file for its LUKS passphrase; it decrypts nothing.
 func CheckPassphraseFile(root, host string) error {
-	if err := checkName(host); err != nil {
-		return err
+	if checkName(host) != nil {
+		return topology.NotAHostName(host)
 	}
 	rel := HostVarsSecrets(host)
 	if _, err := os.Stat(filepath.Join(root, rel)); err != nil {
