@@ -179,12 +179,12 @@ func (e *Engine) unitUp(ctx context.Context, name string, kind protocol.ServiceK
 		return false, err
 	}
 	if err := e.services.Containers.Start(ctx, unit, in, c); err != nil {
-		return false, errors.Join(err, e.services.Containers.Stop(ctx, unit))
+		return false, errors.Join(err, e.stopFailed(ctx, unit))
 	}
 	if err := ready(ctx); err != nil {
 		return false, errors.Join(reworded(err, func(message string) string {
 			return message + ": journalctl --user -u " + unit + " says why"
-		}), e.services.Containers.Stop(ctx, unit))
+		}), e.stopFailed(ctx, unit))
 	}
 	return true, nil
 }
@@ -226,10 +226,24 @@ func (e *Engine) comeUp(ctx context.Context, ns namespaceRecord, kind protocol.S
 			failure = errors.Join(reworded(failure, func(message string) string { return message + ". The " + serviceName(kind) + " service still runs" }), failure)
 		default:
 			down = true
-			failure = errors.Join(failure, e.services.Containers.Stop(ctx, unit))
+			failure = errors.Join(failure, e.stopFailed(ctx, unit))
 		}
 	}
-	return failure, e.store.inTx(ctx, func(tx storeTx) error { return tx.setServiceFailed(ctx, ns.Name, kind, down) })
+	return failure, e.recordFailed(ctx, ns.Name, kind, down)
+}
+
+// stopFailed stops the unit of a service that did not come up, also once the request's time has ended.
+func (e *Engine) stopFailed(ctx context.Context, unit string) error {
+	stopping, cancel := context.WithTimeout(context.WithoutCancel(ctx), killTimeout)
+	defer cancel()
+	return e.services.Containers.Stop(stopping, unit)
+}
+
+// recordFailed records whether a service is down because it did not come up, also once the request's time has ended.
+func (e *Engine) recordFailed(ctx context.Context, namespace string, kind protocol.ServiceKind, failed bool) error {
+	recording, cancel := context.WithTimeout(context.WithoutCancel(ctx), killTimeout)
+	defer cancel()
+	return e.store.inTx(recording, func(tx storeTx) error { return tx.setServiceFailed(recording, namespace, kind, failed) })
 }
 
 // upWhenRecorded brings a namespace's service that starts on demand up when the record holds one. It logs why one did not

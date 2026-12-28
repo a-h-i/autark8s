@@ -890,6 +890,8 @@ type fakeContainers struct {
 	startFailure error
 	// failing: when set, startFailure answers only the starts of this image.
 	failing string
+	// whenStarted, when set, is called with each unit as its container starts.
+	whenStarted func(unit string)
 	// git is every Git service's Soft Serve.
 	git *fakeGit
 	// acme is every ACME service's step-ca.
@@ -952,9 +954,12 @@ func (c *fakeContainers) Check(_ context.Context, ct Container) error {
 	return c.refuse
 }
 
-func (c *fakeContainers) Start(_ context.Context, unit string, in Entry, ct Container) error {
+func (c *fakeContainers) Start(ctx context.Context, unit string, in Entry, ct Container) error {
 	c.mu.Lock()
 	defer c.mu.Unlock()
+	if ctx.Err() != nil {
+		return ctx.Err()
+	}
 	if c.missing {
 		return errNoPodman
 	}
@@ -963,6 +968,9 @@ func (c *fakeContainers) Start(_ context.Context, unit string, in Entry, ct Cont
 		return c.startFailure
 	}
 	c.units[unit] = &fakeService{state: protocol.ServiceRunning, in: in, container: ct}
+	if c.whenStarted != nil {
+		c.whenStarted(unit)
+	}
 	if ct.Image == GitImage {
 		return c.git.start(unit, ct)
 	}
@@ -1031,9 +1039,12 @@ func (c *fakeContainers) listening(at netip.AddrPort) bool {
 	return ok
 }
 
-func (c *fakeContainers) Stop(_ context.Context, unit string) error {
+func (c *fakeContainers) Stop(ctx context.Context, unit string) error {
 	c.mu.Lock()
 	defer c.mu.Unlock()
+	if ctx.Err() != nil {
+		return ctx.Err()
+	}
 	c.git.stop(unit)
 	c.s3.stop(unit)
 	c.zot.stop(unit)
@@ -1054,9 +1065,12 @@ func (c *fakeContainers) Reload(_ context.Context, unit string) error {
 	return c.listen(unit)
 }
 
-func (c *fakeContainers) States(_ context.Context, units []string) (map[string]protocol.ServiceState, error) {
+func (c *fakeContainers) States(ctx context.Context, units []string) (map[string]protocol.ServiceState, error) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
+	if ctx.Err() != nil {
+		return nil, ctx.Err()
+	}
 	states := map[string]protocol.ServiceState{}
 	for _, unit := range units {
 		if u, ok := c.units[unit]; ok {

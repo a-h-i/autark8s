@@ -273,11 +273,9 @@ func (e *Engine) applyOIDC(ctx context.Context, ns namespaceRecord, rec serviceR
 	}
 	failure := e.oidcUp(ctx, ns, rec, certificate, false)
 	if failure != nil {
-		failure = errors.Join(failure, e.services.Containers.Stop(ctx, unit))
+		failure = errors.Join(failure, e.stopFailed(ctx, unit))
 	}
-	return errors.Join(failure, e.store.inTx(ctx, func(tx storeTx) error {
-		return tx.setServiceFailed(ctx, ns.Name, protocol.ServiceOIDC, failure != nil)
-	}))
+	return errors.Join(failure, e.recordFailed(ctx, ns.Name, protocol.ServiceOIDC, failure != nil))
 }
 
 var (
