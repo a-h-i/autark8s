@@ -702,6 +702,8 @@ A failure answers as the network daemon's do, with the same codes, and with a `s
 
 ### The CLI
 
+`autark8s-dev <command> --help`, or `autark8s-dev help <command>`, says what a command does and takes, and `autark8s-dev --version` prints the package's version. The flags come after the command's name, in any place among its arguments.
+
 ```sh
 autark8s-dev namespace create <name> --gateway <address/prefix> [--gateway ...] [--json]
 autark8s-dev namespace ls [--json]
