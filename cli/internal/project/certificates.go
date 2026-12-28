@@ -26,7 +26,7 @@ const (
 	LetsEncryptDNS01 = "letsencrypt-dns01"
 	// LetsEncryptProductionServer is Let's Encrypt's ACME v2 production directory URL.
 	LetsEncryptProductionServer = "https://acme-v02.api.letsencrypt.org/directory"
-	// ReservedIssuer is the ClusterIssuer name used by configs/selfsigned-issuer.
+	// ReservedIssuer is the predefined self-signed ClusterIssuer name.
 	ReservedIssuer = "selfsigned"
 )
 

@@ -18,6 +18,7 @@ import (
 	"github.com/a-h-i/autark8s/cli/internal/kustomization"
 	"github.com/a-h-i/autark8s/cli/internal/project"
 	"github.com/a-h-i/autark8s/cli/internal/release"
+	"github.com/a-h-i/autark8s/cli/internal/topology"
 )
 
 // dnsRunbook is the runbook that takes a cluster off dns.tf.
@@ -342,8 +343,30 @@ func dns01Solvers(providers []DNSProvider) []DNS01Solver {
 	return solvers
 }
 
-// clusterIssuerDocs builds one ClusterIssuer per declared ACME DNS-01 issuer in sorted name order.
-func clusterIssuerDocs(certs project.Certificates, solvers []DNS01Solver) []any {
+// selectIssuers validates the cluster's certificates.issuers against autark8s.yaml and reserved selfsigned.
+func selectIssuers(cluster string, c topology.Cluster, all project.Certificates) (project.Certificates, bool, error) {
+	names, err := c.CertificateIssuers()
+	if err != nil {
+		return project.Certificates{}, false, err
+	}
+	selected := project.Certificates{Issuers: map[string]project.CertificateIssuer{}}
+	var selfSigned bool
+	for _, name := range names {
+		if name == project.ReservedIssuer {
+			selfSigned = true
+			continue
+		}
+		issuer, ok := all.Issuers[name]
+		if !ok {
+			return project.Certificates{}, false, fmt.Errorf("topology/clusters/%s.yaml: certificates.issuers names %q, which is neither %q nor declared under certificates.issuers in %s", cluster, name, project.ReservedIssuer, project.File)
+		}
+		selected.Issuers[name] = issuer
+	}
+	return selected, selfSigned, nil
+}
+
+// clusterIssuerDocs builds ClusterIssuer manifests for active ACME issuers (when solvers exist) and/or selfsigned, sorted by name.
+func clusterIssuerDocs(certs project.Certificates, solvers []DNS01Solver, selfSigned bool) []any {
 	type secretRef struct {
 		Name string `yaml:"name"`
 	}
@@ -354,15 +377,40 @@ func clusterIssuerDocs(certs project.Certificates, solvers []DNS01Solver) []any 
 		PrivateKeySecretRef secretRef     `yaml:"privateKeySecretRef"`
 		Solvers             []DNS01Solver `yaml:"solvers"`
 	}
-	type spec struct {
+	type acmeSpec struct {
 		ACME acme `yaml:"acme"`
 	}
+	type selfSignedSpec struct {
+		SelfSigned struct{} `yaml:"selfSigned"`
+	}
+	var names []string
+	if len(solvers) > 0 {
+		for _, name := range certs.Names() {
+			if certs.Issuers[name].ACME != nil {
+				names = append(names, name)
+			}
+		}
+	}
+	if selfSigned {
+		names = append(names, project.ReservedIssuer)
+	}
+	slices.Sort(names)
 	var docs []any
-	for _, name := range certs.Names() {
-		a := certs.Issuers[name].ACME
-		if a == nil {
+	for _, name := range names {
+		if name == project.ReservedIssuer {
+			docs = append(docs, struct {
+				APIVersion string         `yaml:"apiVersion"`
+				Kind       string         `yaml:"kind"`
+				Metadata   metadata       `yaml:"metadata"`
+				Spec       selfSignedSpec `yaml:"spec"`
+			}{
+				APIVersion: "cert-manager.io/v1",
+				Kind:       "ClusterIssuer",
+				Metadata:   metadata{Name: project.ReservedIssuer},
+			})
 			continue
 		}
+		a := certs.Issuers[name].ACME
 		var caBundle string
 		if len(a.CABundle) > 0 {
 			caBundle = base64.StdEncoding.EncodeToString(a.CABundle)
@@ -371,12 +419,12 @@ func clusterIssuerDocs(certs project.Certificates, solvers []DNS01Solver) []any 
 			APIVersion string   `yaml:"apiVersion"`
 			Kind       string   `yaml:"kind"`
 			Metadata   metadata `yaml:"metadata"`
-			Spec       spec     `yaml:"spec"`
+			Spec       acmeSpec `yaml:"spec"`
 		}{
 			APIVersion: "cert-manager.io/v1",
 			Kind:       "ClusterIssuer",
 			Metadata:   metadata{Name: name},
-			Spec: spec{ACME: acme{
+			Spec: acmeSpec{ACME: acme{
 				Server:              a.Server,
 				Email:               a.Email,
 				CABundle:            caBundle,
@@ -389,13 +437,13 @@ func clusterIssuerDocs(certs project.Certificates, solvers []DNS01Solver) []any 
 }
 
 // RenderClusterIssuers renders configs/generated/clusterissuers.yaml as cluster sync writes it.
-func RenderClusterIssuers(certs project.Certificates, solvers []DNS01Solver) ([]byte, error) {
-	return render(issuerSource, clusterIssuerDocs(certs, solvers))
+func RenderClusterIssuers(certs project.Certificates, solvers []DNS01Solver, selfSigned bool) ([]byte, error) {
+	return render(issuerSource, clusterIssuerDocs(certs, solvers, selfSigned))
 }
 
 // RenderConfigsKustomization renders configs/generated/kustomization.yaml as cluster sync writes it.
-func RenderConfigsKustomization(hasSolvers bool) ([]byte, error) {
-	return render(dnsSource, []any{configsKustomization(hasSolvers)})
+func RenderConfigsKustomization(hasIssuers, hasACMESolvers bool) ([]byte, error) {
+	return render(dnsSource, []any{configsKustomization(hasIssuers, hasACMESolvers)})
 }
 
 type generatorEntry struct {
@@ -420,7 +468,7 @@ func dnsKustomization(b bridged) (resources []string, generators []generatorEntr
 		return nil, nil, nil
 	}
 	resources = []string{common}
-	if b.hasSolvers {
+	if b.hasACMESolvers {
 		resources = append(resources, platform+"/controllers/adi-bridge")
 		patches = []patchEntry{{bridgePatchFile}}
 	}
@@ -432,23 +480,26 @@ func dnsKustomization(b bridged) (resources []string, generators []generatorEntr
 	return resources, []generatorEntry{{"adi-bridge", bridgeNamespace, []string{bridgeFile}, unsubstituted}}, patches
 }
 
-// configsKustomization is the configs' generated kustomization: the rendered ClusterIssuers and ADI policy when
-// solvers exist, or empty otherwise.
-func configsKustomization(hasSolvers bool) any {
+// configsKustomization is the configs' generated kustomization: rendered ClusterIssuers (and ADI policy when ACME
+// solvers are active), or empty otherwise.
+func configsKustomization(hasIssuers, hasACMESolvers bool) any {
 	type kustomization struct {
 		APIVersion string   `yaml:"apiVersion"`
 		Kind       string   `yaml:"kind"`
 		Resources  []string `yaml:"resources"`
 		Components []string `yaml:"components,omitempty"`
 	}
-	if !hasSolvers {
+	if !hasIssuers {
 		return kustomization{APIVersion: "kustomize.config.k8s.io/v1beta1", Kind: "Kustomization", Resources: []string{}}
 	}
-	return kustomization{
+	k := kustomization{
 		APIVersion: "kustomize.config.k8s.io/v1beta1", Kind: "Kustomization",
-		Resources:  []string{issuersFile},
-		Components: []string{platform + "/configs/letsencrypt-dns01/provider/adi"},
+		Resources: []string{issuersFile},
 	}
+	if hasACMESolvers {
+		k.Components = []string{platform + "/configs/letsencrypt-dns01/provider/adi"}
+	}
+	return k
 }
 
 // bridged is what the cluster's DNS bridge serves, and what its own kustomizations still list of it.
@@ -457,10 +508,14 @@ type bridged struct {
 	all []DNSProvider
 	// providers are those the cluster writes to whose writer file its controllers folder holds, by name.
 	providers []DNSProvider
-	// certs holds the project's declared ACME issuers.
+	// certs holds the cluster's selected ACME issuers.
 	certs project.Certificates
-	// hasSolvers says the cluster has both written DNS providers and declared ACME issuers.
-	hasSolvers bool
+	// selfSigned says the cluster selected the predefined selfsigned issuer.
+	selfSigned bool
+	// hasACMESolvers says the cluster has both written DNS providers and selected ACME issuers.
+	hasACMESolvers bool
+	// hasIssuers says the cluster renders at least one ClusterIssuer (ACME and/or selfsigned).
+	hasIssuers bool
 	// secretsListed says the controllers list the TSIG keys: the bridge's namespace stays while they do.
 	secretsListed bool
 	// configsListed says the configs list their generated kustomization, which stays, empty, while they do.
@@ -469,16 +524,26 @@ type bridged struct {
 
 // planDNS finds the providers the bridge serves, their TSIG keys, and the entries the cluster's own kustomizations lack,
 // and refuses what they list that the bridge brings or that is gone.
-func (p *Plan) planDNS(controllers, configs string, dns []DNSProvider, certs project.Certificates) (bridged, error) {
+func (p *Plan) planDNS(controllers, configs string, dns []DNSProvider, allCerts, selectedACME project.Certificates, selfSigned bool) (bridged, error) {
 	var b bridged
 	own, ownConfigs := path.Join(controllers, "kustomization.yaml"), path.Join(configs, "kustomization.yaml")
 	if err := refuseMissingWriters(p.root, own); err != nil {
 		return b, err
 	}
 	b.all = dns
-	b.certs = certs
+	b.certs = selectedACME
+	b.selfSigned = selfSigned
 	b.providers, p.Unwritten = written(filepath.Join(p.root, controllers), dns)
-	b.hasSolvers = len(b.providers) > 0 && len(certs.Issuers) > 0
+	p.HasACMEIssuers = len(selectedACME.Issuers) > 0
+	b.hasACMESolvers = len(b.providers) > 0 && p.HasACMEIssuers
+	b.hasIssuers = b.hasACMESolvers || selfSigned
+	legacyListed, err := lists(filepath.Join(p.root, ownConfigs), "resources", letsencryptDNS01)
+	if err != nil {
+		return b, err
+	}
+	if len(b.all) == 0 && p.HasACMEIssuers && !legacyListed {
+		p.WaitingACMEIssuers = selectedACME.Names()
+	}
 	for _, d := range b.providers {
 		if d.Version == "" || d.Version == "dev" {
 			return b, fmt.Errorf("the %s driver reports the version %q, whose image no cluster can pull: install a released driver", d.Driver, d.Version)
@@ -487,17 +552,20 @@ func (p *Plan) planDNS(controllers, configs string, dns []DNSProvider, certs pro
 			return b, fmt.Errorf("dns.providers.%s.image is missing: the platform publishes no image of the %s driver, so name the repository of yours, without a tag", d.Name, d.Driver)
 		}
 	}
-	var err error
-	if b.hasSolvers {
+	if b.hasACMESolvers {
 		if p.tsig, err = readTSIG(p.root, controllers, configs, b.providers); err != nil {
 			return b, err
 		}
 	}
 	if len(b.providers) > 0 {
-		if err := p.refuseOwnDNS(own, ownConfigs, b.hasSolvers); err != nil {
+		if err := p.refuseOwnDNS(path.Base(path.Dir(controllers)), own, ownConfigs, b.hasACMESolvers, len(allCerts.Issuers) > 0); err != nil {
 			return b, err
 		}
-		if err := p.noteDNSEntries(own, ownConfigs, b.providers, b.hasSolvers); err != nil {
+		if err := p.noteDNSEntries(own, ownConfigs, b.providers, b.hasACMESolvers, b.hasIssuers); err != nil {
+			return b, err
+		}
+	} else if b.hasIssuers {
+		if err := p.noteConfigsGenerated(ownConfigs); err != nil {
 			return b, err
 		}
 	}
@@ -508,15 +576,16 @@ func (p *Plan) planDNS(controllers, configs string, dns []DNSProvider, certs pro
 	return b, err
 }
 
-// dnsFiles are the files the bridge's providers entail, in the controllers' and the configs' generated folders.
+// dnsFiles are the files the bridge's providers and selected issuers entail, in the controllers' and configs' generated folders.
 func dnsFiles(generated, configsGenerated string, b bridged) []entailed {
 	noProviders := len(b.providers) == 0
-	noSolvers := !b.hasSolvers
+	noACMESolvers := !b.hasACMESolvers
+	noIssuers := !b.hasIssuers
 	files := []entailed{
 		{path.Join(generated, bridgeFile), dnsSource, []any{bridgeConfig(b.providers)}, noProviders},
-		{path.Join(generated, bridgePatchFile), dnsSource, []any{bridgePatch(b.providers)}, noSolvers},
-		{path.Join(configsGenerated, "kustomization.yaml"), dnsSource, []any{configsKustomization(b.hasSolvers)}, noSolvers && !b.configsListed},
-		{path.Join(configsGenerated, issuersFile), issuerSource, clusterIssuerDocs(b.certs, dns01Solvers(b.providers)), noSolvers},
+		{path.Join(generated, bridgePatchFile), dnsSource, []any{bridgePatch(b.providers)}, noACMESolvers},
+		{path.Join(configsGenerated, "kustomization.yaml"), dnsSource, []any{configsKustomization(b.hasIssuers, b.hasACMESolvers)}, noIssuers && !b.configsListed},
+		{path.Join(configsGenerated, issuersFile), issuerSource, clusterIssuerDocs(b.certs, dns01Solvers(b.providers), b.selfSigned), noIssuers},
 		{path.Join(configsGenerated, LegacyIssuerPatchFile), dnsSource, nil, true},
 	}
 	for _, d := range b.providers {
@@ -589,13 +658,13 @@ type ownedList struct {
 }
 
 // refuseOwnDNS refuses what the cluster's own kustomizations list that the generated ones bring.
-func (p *Plan) refuseOwnDNS(controllers, configs string, hasSolvers bool) error {
+func (p *Plan) refuseOwnDNS(cluster, controllers, configs string, hasACMESolvers, legacyRefuseIssuer bool) error {
 	controllersParts := slices.Clone(platformExternalDNS)
-	if hasSolvers {
+	if hasACMESolvers {
 		controllersParts = append(controllersParts, platformBridge...)
 	}
 	ownLists := []ownedList{{controllers, controllersParts}}
-	if hasSolvers {
+	if legacyRefuseIssuer {
 		ownLists = append(ownLists, ownedList{configs, platformIssuer})
 	}
 	for _, own := range ownLists {
@@ -608,6 +677,9 @@ func (p *Plan) refuseOwnDNS(controllers, configs string, hasSolvers bool) error 
 			}
 			for _, v := range values {
 				if v = path.Clean(v); v == path.Clean(part.entry) || strings.HasSuffix(part.entry, "/") && strings.HasPrefix(v, part.entry) {
+					if own.file == configs && !hasACMESolvers {
+						return fmt.Errorf("%s lists %s under %s, which cannot be used beside a DNS writer file: remove it there, and list any issuer this cluster should run under certificates.issuers in topology/clusters/%s.yaml; a cluster still on v0.1's external-dns keeps its entries until its records move, so remove its writer file instead, as %s says", own.file, v, part.list, cluster, dnsRunbook)
+					}
 					return fmt.Errorf("%s lists %s under %s, which the cluster's DNS providers in autark8s.yaml bring: remove it there, as %s lists it; a cluster still on v0.1's external-dns keeps its entries until its records move, so remove its writer file instead, as %s says", own.file, v, part.list, Folder, dnsRunbook)
 				}
 			}
@@ -616,15 +688,33 @@ func (p *Plan) refuseOwnDNS(controllers, configs string, hasSolvers bool) error 
 	return nil
 }
 
-// noteDNSEntries notes the files the cluster's own kustomizations must list: the writers' in controllers, plus the
-// TSIG keys and generated configs folder when DNS-01 solvers are rendered.
-func (p *Plan) noteDNSEntries(controllers, configs string, providers []DNSProvider, hasSolvers bool) error {
+// noteConfigsGenerated ensures the cluster's configs kustomization exists and lists generated.
+func (p *Plan) noteConfigsGenerated(configs string) error {
+	if !exists(filepath.Join(p.root, configs)) {
+		return fmt.Errorf("no %s: `autark8s cluster add` makes a cluster's Kubernetes folder", configs)
+	}
+	listed, err := lists(filepath.Join(p.root, configs), generatedEntry.List, generatedEntry.Value)
+	if err != nil {
+		return err
+	}
+	if !listed {
+		p.lists[configs] = append(p.lists[configs], generatedEntry)
+	}
+	return nil
+}
+
+// noteDNSEntries notes the files the cluster's own kustomizations must list: the writers' in controllers, generated
+// in configs when any ClusterIssuer renders, and TSIG keys when ACME DNS-01 solvers are rendered.
+func (p *Plan) noteDNSEntries(controllers, configs string, providers []DNSProvider, hasACMESolvers, hasIssuers bool) error {
 	want := map[string][]kustomization.Entry{}
-	if hasSolvers {
+	if hasIssuers {
 		if !exists(filepath.Join(p.root, configs)) {
 			return fmt.Errorf("no %s: `autark8s cluster add` makes a cluster's Kubernetes folder", configs)
 		}
-		want[configs] = []kustomization.Entry{generatedEntry, {List: "resources", Value: TSIGFile, Comment: "The ADI bridge's TSIG keys, for the DNS-01 solvers."}}
+		want[configs] = []kustomization.Entry{generatedEntry}
+	}
+	if hasACMESolvers {
+		want[configs] = append(want[configs], kustomization.Entry{List: "resources", Value: TSIGFile, Comment: "The ADI bridge's TSIG keys, for the DNS-01 solvers."})
 		want[controllers] = []kustomization.Entry{{List: "resources", Value: TSIGFile, Comment: "The ADI bridge's TSIG keys."}}
 	}
 	for _, d := range providers {

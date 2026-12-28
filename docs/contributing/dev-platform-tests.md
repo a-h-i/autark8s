@@ -50,6 +50,8 @@ autark8s-dev namespace rm <name>
 
   `<folder>/adopter` runs a command in the kept copy as the run does: change the copy's host file, then `<folder>/adopter autark8s host configure small-host --apply`. A later run names a kept namespace as kept, not left over.
 
+- **A run that was killed** is cleaned up by the next one of the same user, of any stage: its namespace with the servers, its folders and its snapshots. A run started with `--keep` is left, and so is a namespace whose run left no record, as after a reboot: the next run names it and the command that removes it. Logs of failed runs go after three days.
+
 ### The `cluster` stage
 
 Run `tests/e2e/run cluster` for changes to cluster commands, OpenTofu modules or the manifests the small cluster takes. Allow about 35 minutes including the host stage. It needs the same machine as `host`, plus `flux` and `kubectl` from mise and `getent` from the system. The stage needs no root on the workstation.

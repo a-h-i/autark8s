@@ -75,6 +75,8 @@
 #   namespace's vSwitch, its interface and its server's reach untouched
 # - the server in the first namespace, alone on its network, stopped and started again, shows its kernel on its
 #   console within a minute while nothing contacts it, and then answers SSH
+# - a server whose guest takes 20 seconds to shut down, stopped while the engine stops two whose guests ignore the
+#   power button, shuts down to the end, though it waited about a minute for them
 # - removing the first namespace removes its server and its vSwitch, and leaves the other
 # - removing the second namespace removes its last server and leaves no link, no network and an empty list
 #
@@ -628,6 +630,37 @@ wait_ssh() {
     }
     sleep 3
   done
+}
+
+# ignores_power_button <address>: has a server's guest take no notice when it is asked to shut down.
+ignores_power_button() {
+  on "$1" "mkdir -p /etc/systemd/logind.conf.d && printf '[Login]\nHandlePowerKey=ignore\n' >/etc/systemd/logind.conf.d/engine-live.conf \
+    && systemctl restart systemd-logind"
+}
+
+# shuts_down_slowly <address>: has a server's guest take 20 seconds to shut down, and write /root/shut-down at their end.
+shuts_down_slowly() {
+  on "$1" "rm -f /root/shut-down && systemd-run --unit=engine-live-slow --property=TimeoutStopSec=60 \
+    --property='ExecStop=/bin/sh -c \"sleep 20; echo yes >/root/shut-down; sync\"' sleep infinity"
+}
+
+# stops_behind <id> <id...>: stops the first server while the engine stops the others, which it was asked to do first.
+# Fails when that took 65 seconds or less, as when it did not wait for them.
+stops_behind() {
+  local id=$1 other began pids=() pid ended=0
+  shift
+  engine_up || return 1
+  for other in "$@"; do
+    "$cli_bin" server stop "$other" &
+    pids+=($!)
+  done
+  sleep 2
+  began=$SECONDS
+  "$cli_bin" server stop "$id" || ended=1
+  echo "stopped after $((SECONDS - began)) seconds"
+  ((SECONDS - began > 65)) || ended=1
+  for pid in "${pids[@]}"; do wait "$pid" || ended=1; done
+  return "$ended"
 }
 
 # console_size <id>: the size of a server's console log.
@@ -1856,6 +1889,19 @@ check "start s3" cli server start "$s3"
 check "s3 boots with nothing contacting it" kernel_unheard "$s3" "$s3_console"
 check "s3 answers SSH again" wait_ssh "$s3_address"
 gate "starting s3 again"
+
+say "s3, whose guest takes 20 seconds to shut down, stopped behind two servers that ignore the power button"
+check "s1 ignores it" ignores_power_button "$s1_address"
+check "s4 ignores it" ignores_power_button "$s4_address"
+check "s3 shuts down slowly" shuts_down_slowly "$s3_address"
+check "stop s3 while the engine stops s1 and s4" stops_behind "$s3" "$s1" "$s4"
+sed 's/^/      /' "$state/last.log"
+check "start s3" cli server start "$s3"
+check "start s1" cli server start "$s1"
+check "s3 answers SSH again" wait_ssh "$s3_address"
+check "s3 shut down to the end: its power was not cut" on "$s3_address" test -e /root/shut-down
+check "s1 answers SSH again" wait_ssh "$s1_address"
+gate "stopping s3 behind others"
 
 say "removing $a"
 check "remove $a" cli namespace rm "$a"

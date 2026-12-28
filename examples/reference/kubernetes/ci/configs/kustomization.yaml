@@ -6,4 +6,5 @@ resources:
   - ../../autark8s/configs/oidc-rbac
   - ../../autark8s/configs/security
   - ../../autark8s/configs/actions-runner-controller
-  - ../../autark8s/configs/selfsigned-issuer
+  # What the topology entails, written by `autark8s cluster sync`.
+  - generated

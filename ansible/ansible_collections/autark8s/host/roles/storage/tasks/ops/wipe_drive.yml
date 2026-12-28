@@ -17,9 +17,10 @@
     storage_ref: "{{ storage_action.at }}"
     storage_pf_below: [part]
 
-- name: Wipe the signatures on {{ storage_action.drive }}
-  ansible.builtin.command: wipefs --all --force {{ storage_device }}
-  changed_when: true
+- name: Scrub {{ storage_action.drive }}
+  ansible.builtin.include_tasks: scrub.yml
+  vars:
+    storage_scrub_device: "{{ storage_device }}"
 
 - name: Zap the partition tables of {{ storage_action.drive }}
   ansible.builtin.command: sgdisk --zap-all {{ storage_device }}
@@ -30,8 +31,3 @@
   register: storage_partx
   changed_when: storage_partx.rc == 0
   failed_when: false
-
-- name: Scrub {{ storage_action.drive }}
-  ansible.builtin.include_tasks: scrub.yml
-  vars:
-    storage_scrub_device: "{{ storage_device }}"

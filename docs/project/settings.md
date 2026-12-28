@@ -60,9 +60,10 @@ certificates:
             ca_roots: *roots
             challenge: dns01
     ```
-- On every cluster with DNS writer files, `autark8s cluster sync` renders one `ClusterIssuer/<name>` per declared issuer in `configs/generated/clusterissuers.yaml` (in sorted name order, with account Secret `<name>-account`, `email` omitted when unset, base64-encoded `spec.acme.caBundle` when `ca_roots` is set, and the cluster's ADI-bridge DNS-01 solvers).
+- Each cluster selects which declared issuers (and/or the predefined `selfsigned` issuer) it runs under [`certificates.issuers`](topology.md#certificatesissuers-which-issuers-a-cluster-runs) in `topology/clusters/<cluster>.yaml`. `autark8s cluster add` seeds a new cluster with the sorted ACME issuer names from `autark8s.yaml`. Adding a new ACME issuer to `autark8s.yaml` later does not roll it out automatically: opt each existing cluster into it in `topology/clusters/<cluster>.yaml`.
+- On each cluster with DNS writer files, `autark8s cluster sync` renders one `ClusterIssuer/<name>` per opted-in issuer in `configs/generated/clusterissuers.yaml` (in sorted name order, with account Secret `<name>-account`, `email` omitted when unset, base64-encoded `spec.acme.caBundle` when `ca_roots` is set, and the cluster's ADI-bridge DNS-01 solvers; `selfsigned` renders even without DNS writer files).
 - When `ca_roots` is set on an issuer, `cert-manager` uses only those certificates to verify that issuer's `server` TLS certificate; issuers omitting `ca_roots` omit `spec.acme.caBundle` and keep `cert-manager`'s public system roots. `ca_roots` alone does not deploy `trust-manager` ([Trusted roots](../capabilities/trusted-roots.md)).
-- When `certificates` is omitted, clusters with DNS writer files still get `external-dns` and `bridge.yaml`, without the platform's `adi-bridge` Deployment, `adi-bridge-patch.yaml`, new TSIG Secrets, or `ClusterIssuer`s.
+- When a cluster omits `certificates`, sets `certificates.issuers: []`, or selects only `selfsigned` (or when `certificates` is omitted from `autark8s.yaml`), clusters with DNS writer files still get `external-dns` and `bridge.yaml`, without the platform's `adi-bridge` Deployment, `adi-bridge-patch.yaml`, new TSIG Secrets, or ACME DNS-01 solvers.
 - `autark8s cluster sync` writes `certificates.issuers.letsencrypt-dns01.acme.email` to each cluster's `cluster-vars.yaml` as `ACME_EMAIL` when set.
 - `dns.acme_email` is retired; `autark8s update` migrates it into `certificates.issuers.letsencrypt-dns01`.
 
