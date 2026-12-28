@@ -39,7 +39,7 @@ func TestObservabilitySetShowsBothAddressesAndWhatIsLeft(t *testing.T) {
 
 	out = p.must(t, "observability", "set", "--cluster", "later", "--apply")
 	saysAll(t, out, ingestOutside+", the cluster mon", "https://later."+ingestZone+", the cluster later",
-		"autark8s cluster add later", "mon still runs LGTM", "mon runs no Alloy: it lacks its credential for the ingest, "+p.credential("mon"))
+		"autark8s cluster add later", "mon still runs LGTM", "created "+p.credential("mon"), "the ingest learns the password of mon when LGTM is added to later")
 	p.states(t, map[string]any{"cluster": "later"})
 
 	p.must(t, "observability", "set", "--cluster", "ci", "--apply")
@@ -94,11 +94,7 @@ func TestObservabilitySetLeavesOnlyWhatIsStillToBeDone(t *testing.T) {
 	is("the same ingest", set("--cluster", "mon"), configure)
 	is("the address it has already", set("--cluster", "mon", "--url", "https://mon."+ingestZone), configure)
 	p.states(t, map[string]any{"cluster": "mon", "url": "https://mon." + ingestZone})
-	got := set("--cluster", "ci")
-	if len(got) != 4 || !strings.HasPrefix(got[2], "mon runs no Alloy: it lacks its credential") {
-		t.Fatalf("another cluster leaves:\n%s", strings.Join(got, "\n"))
-	}
-	is("another cluster", slices.Delete(got, 2, 3), configure, addLGTM("ci"),
+	is("another cluster", set("--cluster", "ci"), configure, addLGTM("ci"),
 		"mon still runs LGTM, under the new address, and is not the ingest: take lgtm out of kubernetes/mon/apps/kustomization.yaml when you no longer need it")
 }
 
@@ -109,11 +105,11 @@ func TestAChangedAddressNamesTheCredentialsMadeForTheOldOne(t *testing.T) {
 		args  []string
 		names []string // the clusters whose credential is named
 	}{
-		{[]string{"--url", ingestOutside}, nil},
+		{[]string{"--url", ingestOutside}, []string{"mon", "ci"}},
 		{[]string{"--url", ingestOutside}, nil},
 		{[]string{"--cluster", "mon", "--url", ingestOutside}, nil},
-		{[]string{"--cluster", "mon"}, []string{"ci"}},
-		{[]string{"--url", ingestOutside}, []string{"mon", "ci"}},
+		{[]string{"--cluster", "mon"}, []string{"ci", "prod"}},
+		{[]string{"--url", ingestOutside}, []string{"mon", "ci", "prod"}},
 	} {
 		out := p.must(t, append(append([]string{"observability", "set"}, c.args...), "--apply")...)
 		if strings.Contains(out, replace) != (len(c.names) > 0) {
@@ -134,7 +130,7 @@ func TestAChangedAddressNamesTheCredentialsMadeForTheOldOne(t *testing.T) {
 
 func TestSyncSaysWhatKeepsAClusterFromItsAlloy(t *testing.T) {
 	p := newIngestProject(t, []string{"mon", "ci"})
-	p.must(t, "observability", "set", "--cluster", "mon", "--apply")
+	p.must(t, "observability", "set", "--url", ingestOutside, "--apply")
 
 	saysAll(t, p.must(t, "cluster", "sync", "ci", "--files-only"), "ci runs no Alloy", p.credential("ci"), "autark8s secret new --k8s-secret alloy/alloy-ingest")
 	p.runs(t, "ci", noAlloy)
@@ -194,6 +190,7 @@ func TestAClusterThatStatesNoSignalsIsNamed(t *testing.T) {
 
 func TestAnIngestEditedByHandGivesTheFilesTheCommandWrites(t *testing.T) {
 	byHand := newIngestProject(t, []string{"mon", "ci"}, "ci")
+	byHand.hostsHavePassword(t, hostsByHand)
 	command := byHand.copied(t)
 	for _, step := range []struct {
 		name   string

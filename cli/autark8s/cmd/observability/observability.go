@@ -9,8 +9,6 @@ import (
 	"errors"
 	"fmt"
 	"os"
-	"path"
-	"path/filepath"
 	"slices"
 	"strings"
 
@@ -45,7 +43,9 @@ func setCommand() *cobra.Command {
 		Long: "Sets `observability.ingest` in `" + project.File + "`, where every host and cluster of the project sends its metrics, logs and traces, and writes the files of every cluster that follow from it, as `autark8s cluster sync <cluster> --files-only` does.\n\n" +
 			"`--cluster` names the cluster of the project that is the ingest; it need not exist yet. Its address is `https://<cluster>.<dns.infra.zone>`, unless `--url` gives another. `--url` alone is an ingest outside the project. " +
 			"The command states the whole ingest: a `--url` you leave out is taken out.\n\n" +
-			"A cluster runs Alloy when its topology file lists what it sends in `telemetry.signals`, as `autark8s cluster add` writes it. The ingest's own cluster runs it with the local writer. Any other runs it with the remote writer once it has its credential file, `controllers/" + entail.CredentialFile + "`, and runs none until then. A cluster whose own kustomization lists Alloy is left as it is.\n\n" +
+			"A cluster runs Alloy when its topology file lists what it sends in `telemetry.signals`, as `autark8s cluster add` writes it. The ingest's own cluster runs it with the local writer. Any other runs it with the remote writer and its credential file, `controllers/" + entail.CredentialFile + "`. A cluster whose own kustomization lists Alloy is left as it is.\n\n" +
+			"With `--cluster`, the command makes the password of every cluster that sends and has none, and of the hosts, and brings each into the list of users the ingest accepts. With `--url` alone you make them, and a cluster runs no Alloy until then. No password is printed.\n\n" +
+			"When the address is new, it names every password the project has before it asks: the new address will be sent them.\n\n" +
 			"It stops before it changes a file when a cluster would lose an Alloy that its own kustomization adds to. " +
 			"In a terminal it asks before it writes; elsewhere it writes nothing without `--apply`. It ends with what is left for you.",
 		Example: "  autark8s observability set --cluster observability\n" +
@@ -118,10 +118,14 @@ func change(cmd *cobra.Command, to project.Ingest) error {
 	if err != nil {
 		return err
 	}
-	paths := changed(clusters, shared)
+	writers, err := entail.ForWriters(cmd.Context(), env, to)
+	if err != nil {
+		return err
+	}
+	paths := changed(clusters, shared, writers)
 	if from == to && len(paths) == 0 {
 		fmt.Fprintf(out, "%s states %s already, and every cluster's files follow it\n", project.File, describe(to, is))
-		return left(cmd, root, to, clusters, false)
+		return left(cmd, root, to, clusters)
 	}
 	fmt.Fprintf(out, "the project sends its telemetry to: %s\nit would send it to:                 %s\n", describe(from, was), describe(to, is))
 	if from != to {
@@ -129,6 +133,18 @@ func change(cmd *cobra.Command, to project.Ingest) error {
 	}
 	for _, line := range paths {
 		fmt.Fprintln(out, "would "+line)
+	}
+	resent := shared.Resent
+	if to.Stated() && was != is {
+		if resent, err = entail.ResentTo(root, to, is); err != nil {
+			return err
+		}
+	}
+	if line := report.Resent(resent); line != "" {
+		fmt.Fprintln(out, line)
+	}
+	for _, line := range report.Passwords(writers.Passwords) {
+		fmt.Fprintln(out, line)
 	}
 	yes, err := interact.New(cmd).Confirm("make these changes?", "nothing changed")
 	if err != nil || !yes {
@@ -144,6 +160,10 @@ func change(cmd *cobra.Command, to project.Ingest) error {
 		return err
 	}
 	report.Plan(out, shared)
+	if err := writers.Write(cmd.Context(), env); err != nil {
+		return err
+	}
+	report.Plan(out, writers)
 	for _, c := range clusters {
 		files, err := entail.For(root, c.name, c.dns)
 		if err != nil {
@@ -155,7 +175,7 @@ func change(cmd *cobra.Command, to project.Ingest) error {
 		report.Plan(out, files)
 	}
 	fmt.Fprintln(out, "commit and push these files: Flux applies them")
-	return left(cmd, root, to, clusters, from.Stated() && was != is)
+	return left(cmd, root, to, clusters)
 }
 
 // plan is what the ingest changes in every cluster on Flux and in the shared settings. It reports every cluster that stops it.
@@ -190,10 +210,10 @@ func plan(cmd *cobra.Command, env tool.Env, to project.Ingest) ([]clusterPlan, e
 	return clusters, shared, err
 }
 
-// changed lists each change once: every cluster's plan has the shared settings.
-func changed(clusters []clusterPlan, shared entail.Plan) []string {
+// changed lists each change once: every cluster's plan has the shared settings, and its own credential as writers has it.
+func changed(clusters []clusterPlan, shared, writers entail.Plan) []string {
 	var lines []string
-	for _, p := range append([]clusterPlan{{files: shared}}, clusters...) {
+	for _, p := range append([]clusterPlan{{files: shared}, {files: writers}}, clusters...) {
 		for _, c := range p.files.Changes {
 			if line := string(c.Action) + " " + c.Path; !slices.Contains(lines, line) {
 				lines = append(lines, line)
@@ -217,20 +237,8 @@ func describe(i project.Ingest, address string) string {
 	return address + ", the cluster " + i.Cluster
 }
 
-// credentials are the credential files of the clusters that are not the ingest.
-func credentials(root string, to project.Ingest, clusters []clusterPlan) []string {
-	var files []string
-	for _, c := range clusters {
-		file := path.Join("kubernetes", c.name, "controllers", entail.CredentialFile)
-		if _, err := os.Stat(filepath.Join(root, file)); err == nil && c.name != to.Cluster {
-			files = append(files, file)
-		}
-	}
-	return files
-}
-
-// left says what the ingest leaves for a person; moved says that its address is another than before.
-func left(cmd *cobra.Command, root string, to project.Ingest, clusters []clusterPlan, moved bool) error {
+// left says what the ingest leaves for a person.
+func left(cmd *cobra.Command, root string, to project.Ingest, clusters []clusterPlan) error {
 	hosts, err := topology.Hosts(root)
 	if err != nil {
 		return err
@@ -246,7 +254,7 @@ func left(cmd *cobra.Command, root string, to project.Ingest, clusters []cluster
 		}
 		next = append(next, "configure the hosts, which go on sending until then: "+configure)
 	} else {
-		password, err := project.MissingHostsPassword(root)
+		password, _, err := project.MissingHostsPassword(root)
 		if err != nil {
 			return err
 		}
@@ -258,9 +266,6 @@ func left(cmd *cobra.Command, root string, to project.Ingest, clusters []cluster
 			if _, err := os.Stat(topology.ClusterFile(root, to.Cluster)); errors.Is(err, os.ErrNotExist) {
 				next = append(next, report.NoIngestCluster(to.Cluster))
 			}
-		}
-		if files := credentials(root, to, clusters); moved && len(files) > 0 {
-			next = append(next, "the address is another, and these credentials were made for the old one; if the new one uses another, replace it with `sops edit`: "+strings.Join(files, ", "))
 		}
 		for _, c := range clusters {
 			lgtm, err := project.RunsLGTM(root, c.name)

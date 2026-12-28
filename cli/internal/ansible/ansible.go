@@ -29,7 +29,7 @@ type Play struct {
 	Yes bool
 	// Args go to ansible-playbook as they are.
 	Args []string
-	// BeforeRun writes host variables after inventory preflight.
+	// BeforeRun writes host and group variables after inventory preflight.
 	BeforeRun func() error
 }
 
@@ -37,8 +37,8 @@ type Play struct {
 func Run(ctx context.Context, env tool.Env, p Play, stdout, stderr io.Writer) (err error) {
 	root := env.Root()
 	source := env.Get("ANSIBLE_INVENTORY")
-	plugin := "script"
-	if source == "" {
+	plugin, generated := "script", source == ""
+	if generated {
 		plugin = "yaml"
 		if enabled := env.Get("ANSIBLE_INVENTORY_ENABLED"); enabled != "" && !yamlEnabled(enabled) {
 			return errors.New("generated inventory requires the yaml plugin: add yaml to ANSIBLE_INVENTORY_ENABLED or unset it")
@@ -65,7 +65,7 @@ func Run(ctx context.Context, env tool.Env, p Play, stdout, stderr io.Writer) (e
 		if err := os.WriteFile(filepath.Join(source, "hosts.yaml"), raw, 0600); err != nil {
 			return err
 		}
-		if err := linkVars(root, source, p.BeforeRun != nil); err != nil {
+		if err := linkVars(root, source); err != nil {
 			return err
 		}
 	}
@@ -108,6 +108,11 @@ func Run(ctx context.Context, env tool.Env, p Play, stdout, stderr io.Writer) (e
 		if err := p.BeforeRun(); err != nil {
 			return err
 		}
+		if generated {
+			if err := linkVars(root, source); err != nil {
+				return err
+			}
+		}
 	}
 	err = cmd.Run()
 	if ctx.Err() != nil {
@@ -126,25 +131,21 @@ func yamlEnabled(plugins string) bool {
 	return false
 }
 
-func linkVars(root, folder string, creatingHostVars bool) error {
+// linkVars links the project's folders of variables into the inventory's folder, those that exist and are not linked yet.
+func linkVars(root, folder string) error {
 	for _, dir := range []string{"group_vars", "host_vars"} {
 		path := filepath.Join(root, "ansible", "inventory", dir)
-		_, err := os.Lstat(path)
-		if os.IsNotExist(err) {
-			// An install can create host_vars while writing the first passphrase.
-			if dir != "host_vars" || !creatingHostVars {
-				continue
-			}
-		} else {
-			info, err := os.Stat(path)
-			if err != nil {
-				return err
-			}
-			if !info.IsDir() {
-				return fmt.Errorf("%s: expected a directory", path)
-			}
+		if _, err := os.Lstat(path); os.IsNotExist(err) {
+			continue
 		}
-		if err := os.Symlink(path, filepath.Join(folder, dir)); err != nil {
+		info, err := os.Stat(path)
+		if err != nil {
+			return err
+		}
+		if !info.IsDir() {
+			return fmt.Errorf("%s: expected a directory", path)
+		}
+		if err := os.Symlink(path, filepath.Join(folder, dir)); err != nil && !os.IsExist(err) {
 			return err
 		}
 	}

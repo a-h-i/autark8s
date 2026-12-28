@@ -9,6 +9,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 
@@ -35,7 +36,10 @@ func syncCommand() *cobra.Command {
 			"trust-manager with the project's roots while `trust.roots` in `autark8s.yaml` names one, " +
 			"and Alloy with the signals and the writer that `observability.ingest` in `autark8s.yaml` and `telemetry.signals` in the cluster's topology file give it. " +
 			"While it does, the cluster's `controllers/kustomization.yaml` and `apps/kustomization.yaml` list the Component that points the platform's callers at the bundle. " +
-			"A cluster that writes to another's ingest, or to one outside the project, runs Alloy once it has its credential, `controllers/" + entail.CredentialFile + "`, which sync then lists in its `controllers/kustomization.yaml`. A cluster that lists Alloy there itself gets none from sync. " +
+			"A cluster that writes to the ingest of another cluster of the project gets its credential, `controllers/" + entail.CredentialFile + "`, from sync when it has no password: the user is the cluster's name and the password is random. " +
+			"Sync brings that user into the list of users the ingest accepts, and a sync of the ingest's cluster brings in every cluster and the hosts. A password that is there is kept and the list follows it; a credential with another user, and that user's line, are left alone. No password is printed. " +
+			"For an ingest outside the project you make the credential, and the cluster runs no Alloy until then. Sync lists the credential in the cluster's `controllers/kustomization.yaml`. A cluster that lists Alloy there itself gets none from sync. " +
+			"When the ingest's address is new, sync names every credential that will be sent there. " +
 			"It also writes `talos/<cluster>/kubernetes-ca.crt` from the cluster's Talos secrets, decrypting the certificate only, so a run after a CA rotation brings it up to date. " +
 			"Then shows what would change in them, the cluster's DNS, and OpenTofu's plan for the cluster's VMs.\n\n" +
 			"The DNS is what `dns` in `autark8s.yaml` and in the cluster's topology file state: the cluster's infra zone `<cluster>.<dns.infra.zone>` with its delegation and the record of `api_hostname`, the app zones in its `dns.app_zones`, and the grants of its `dns.writers`. " +
@@ -57,7 +61,7 @@ func syncCommand() *cobra.Command {
 			"A data disk or a node you remove from the topology loses its volumes when the plan is applied. Before it asks, the command lists each volume the plan deletes or replaces.\n\n" +
 			"`--check` and `--files-only` run no OpenTofu and need no cluster, so the `repo` role can use them. They leave `kubernetes-ca.crt` as it is, and make no DNS. " +
 			"Both ask the DNS providers' drivers, without their credentials, so the drivers must be installed; `--check` refuses DNS that needs a capability a driver lacks. " +
-			"`--check` needs no age key; `--files-only` needs one only to add a provider's key to TSIG files that exist, or to copy one TSIG file's key into the other.",
+			"`--check` needs no age key, so it does not see an ingest's list that is behind. `--files-only` needs one only to add a provider's key to TSIG files that exist, to copy one TSIG file's key into the other, or to fill in a credential file with empty values; without one it leaves the ingest's list to an admin's `autark8s cluster sync <ingest>`, and says so when it made a password.",
 		Example:           "  autark8s cluster sync ci\n  autark8s cluster sync ci --apply\n  autark8s cluster sync ci --check",
 		Args:              cobra.MaximumNArgs(1),
 		ValidArgsFunction: completion.Names(completion.Cluster),
@@ -79,10 +83,13 @@ func syncCommand() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			switch {
-			case check:
+			if check {
 				return checkFiles(cluster, files)
-			case filesOnly:
+			}
+			if err := files.WithIngestList(cmd.Context(), env); err != nil {
+				return err
+			}
+			if filesOnly {
 				return writeFiles(cmd, env, cluster, files)
 			}
 			s := sync{cmd: cmd, env: env, cluster: cluster, files: files, dns: c}
@@ -147,6 +154,12 @@ func nameAlloy(cmd *cobra.Command, cluster string, files entail.Plan) {
 	for _, line := range report.Alloy(cluster, files.Alloy) {
 		fmt.Fprintln(cmd.OutOrStdout(), "alloy: "+line)
 	}
+	if line := report.Resent(files.Resent); line != "" {
+		fmt.Fprintln(cmd.OutOrStdout(), line)
+	}
+	for _, line := range report.Passwords(files.Passwords) {
+		fmt.Fprintln(cmd.OutOrStdout(), "alloy: "+line)
+	}
 }
 
 // bundleWarning says what becomes of a pod that mounts the bundle once it is gone.
@@ -197,6 +210,10 @@ func (s sync) run() error {
 	}
 	nameUnwritten(s.cmd, s.cluster, s.files)
 	nameAlloy(s.cmd, s.cluster, s.files)
+	// This run needs an admin's key, so a list it does not open is worth a line.
+	if p := s.files.Passwords; len(p.Made) == 0 && slices.Contains(p.Unopened, p.List) {
+		fmt.Fprintln(out, "alloy: "+report.NotCompared(p))
+	}
 	tk, err := s.readTakeover()
 	if err != nil {
 		return s.withoutPlan(err)

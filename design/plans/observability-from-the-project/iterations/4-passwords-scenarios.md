@@ -2,7 +2,7 @@ Status: approved 2026-12-28
 
 # No tenant's password is made by hand: scenarios
 
-Iteration 4 of [the plan](../design.md#4-no-tenants-password-is-made-by-hand). What was decided about it is in [the decisions](../decisions.md#passwords). It takes in [#1680](https://github.com/a-h-i/autark8s/issues/1680), by the maintainer's decision of 2026-12-28. ★ marks the critical scenarios, to be read one by one.
+Iteration 4 of [the plan](../design.md). What was decided about it is in [the decisions](../../../observability/observability.md#who-makes-a-password). It takes in [#1680](https://github.com/a-h-i/autark8s/issues/1680), by the maintainer's decision of 2026-12-28. ★ marks the critical scenarios, to be read one by one.
 
 - **The ingest** is the cluster of the project that `observability.ingest.cluster` names, also when a `url` gives its address. A `url` alone is an ingest outside the project.
 - **A writer** is a cluster that sends to the ingest, or the hosts together. The ingest's own cluster needs no password, and neither does one that sends no signals or lists Alloy itself.

@@ -1,0 +1,512 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+package entail
+
+import (
+	"context"
+	"crypto/sha1"
+	"encoding/base64"
+	"errors"
+	"fmt"
+	"maps"
+	"os"
+	"path"
+	"path/filepath"
+	"slices"
+	"strings"
+
+	"gopkg.in/yaml.v3"
+
+	"github.com/a-h-i/autark8s/cli/internal/project"
+	"github.com/a-h-i/autark8s/cli/internal/secrets"
+	"github.com/a-h-i/autark8s/cli/internal/tool"
+	"github.com/a-h-i/autark8s/cli/internal/topology"
+)
+
+const listKey = ".htpasswd"
+
+// Passwords is what a person is told about the passwords of the writers to the project's own ingest; the zero value is nothing.
+type Passwords struct {
+	// Ingest is the ingest's cluster.
+	Ingest string
+	// Made are the users whose password the plan makes.
+	Made []string
+	// NoReceiver says the ingest's cluster has no LGTM yet.
+	NoReceiver bool
+	// List is the ingest's list of users, relative to the project's root.
+	List string
+	// NoList says the ingest has LGTM and no list, which the plan does not make either: for want of a key, or of a writer.
+	NoList bool
+	// Unopened are the files no key here opens: the list, or credentials whose lines are not compared.
+	Unopened []string
+	// ByHand are the clusters whose user is not their name; nothing of theirs is made or changed.
+	ByHand []ByHand
+	// Silent are the clusters whose password is made, and whose alerts the ingest has no Alertmanager config for.
+	Silent []string
+}
+
+// ByHand is a cluster and the user its credential has.
+type ByHand struct{ Cluster, User string }
+
+// Resent are the credentials that a new address of the ingest will be sent; the zero value is none.
+type Resent struct {
+	Address string
+	// Files are relative to the project's root.
+	Files []string
+}
+
+// ResentTo are the credentials the project has, for an ingest whose address is new.
+func ResentTo(root string, ingest project.Ingest, address string) (Resent, error) {
+	files, err := credentials(root, ingest)
+	if err != nil || len(files) == 0 {
+		return Resent{}, err
+	}
+	return Resent{Address: address, Files: files}, nil
+}
+
+// writer is a cluster that sends to the project's own ingest, or the hosts together.
+type writer struct {
+	user, file string
+}
+
+func clusterWriter(cluster string) writer {
+	return writer{cluster, path.Join("kubernetes", cluster, "controllers", CredentialFile)}
+}
+
+var hostsWriter = writer{project.HostsUser, project.HostsSecrets}
+
+func (w writer) isHosts() bool { return w == hostsWriter }
+
+// passwords is the part of a plan that makes passwords and brings the ingest's list in line with them.
+type passwords struct {
+	missing []writer
+	// list is the file of the ingest's list, or empty when the plan leaves it; old is what it holds, nil for no file.
+	list string
+	old  *secretFile
+	// known are the passwords to bring in, by user.
+	known map[string]string
+}
+
+// lacksPassword says whether the writer's file is missing or holds no password, without decrypting it: sops leaves an empty value
+// as it is.
+func lacksPassword(root string, w writer) (bool, error) {
+	raw, err := os.ReadFile(filepath.Join(root, w.file))
+	if errors.Is(err, os.ErrNotExist) {
+		return true, nil
+	} else if err != nil {
+		return false, err
+	}
+	if w.isHosts() {
+		missing, err := project.LacksHostsPassword(raw)
+		return missing, err
+	}
+	s, err := parseSecret(w.file, raw)
+	return s.value("password") == "", err
+}
+
+// secretFile is a Kubernetes Secret's values: a key is under stringData, or under data in base64.
+type secretFile struct {
+	StringData map[string]string `yaml:"stringData"`
+	Data       map[string]string `yaml:"data"`
+}
+
+func parseSecret(rel string, raw []byte) (secretFile, error) {
+	var s secretFile
+	if err := yaml.Unmarshal(raw, &s); err != nil {
+		// The parser's error quotes its input, which can be the secret.
+		return s, fmt.Errorf("%s: not a Secret", rel)
+	}
+	return s, nil
+}
+
+// value is the key's value as the file has it.
+func (s secretFile) value(key string) string {
+	if v := s.StringData[key]; v != "" {
+		return v
+	}
+	return s.Data[key]
+}
+
+// opened is the key's value in a decrypted file.
+func (s secretFile) opened(key string) string {
+	if v := s.StringData[key]; v != "" {
+		return v
+	}
+	plain, err := base64.StdEncoding.DecodeString(s.Data[key])
+	if err != nil {
+		return ""
+	}
+	return string(plain)
+}
+
+func openSecret(ctx context.Context, env tool.Env, rel string) (secretFile, error) {
+	raw, err := secrets.Open(ctx, env, rel)
+	if err != nil {
+		return secretFile{}, err
+	}
+	return parseSecret(rel, raw)
+}
+
+// makePassword adds the writer's password to what the plan makes.
+func (p *Plan) makePassword(w writer) {
+	action := Update
+	if !exists(filepath.Join(p.root, w.file)) {
+		action = Create
+	}
+	p.passwords.missing = append(p.passwords.missing, w)
+	p.Passwords.Made = append(p.Passwords.Made, w.user)
+	p.Changes = append(p.Changes, Change{Path: w.file, Action: action, secret: true})
+}
+
+// WithIngestList adds to a cluster's plan what brings its user into the list of the project's own ingest, or every user when the
+// cluster is the ingest. It refuses a password that has to go into a file no key here opens.
+func (p *Plan) WithIngestList(ctx context.Context, env tool.Env) error {
+	bring := p.sends
+	if p.cluster == p.ingest.Cluster {
+		var err error
+		if bring, err = p.writers(); err != nil {
+			return err
+		}
+	}
+	return p.bringIn(ctx, env, bring)
+}
+
+// ForWriters plans the missing passwords of every writer to the ingest, the hosts included, and the ingest's list. It is empty
+// for an ingest outside the project.
+func ForWriters(ctx context.Context, env tool.Env, ingest project.Ingest) (Plan, error) {
+	p := Plan{root: env.Root(), ingest: ingest}
+	writers, err := p.writers()
+	if err != nil {
+		return p, err
+	}
+	for _, w := range writers {
+		lacks, err := lacksPassword(p.root, w)
+		if err != nil {
+			return p, err
+		}
+		if lacks {
+			p.makePassword(w)
+		}
+	}
+	return p, p.bringIn(ctx, env, writers)
+}
+
+// ForHosts plans the hosts' missing password and their line in the ingest's list. It is empty when they have one, or send
+// nowhere. For an ingest outside the project, byHand says how to make the password.
+func ForHosts(ctx context.Context, env tool.Env) (p Plan, byHand string, err error) {
+	p = Plan{root: env.Root()}
+	byHand, ingest, err := project.MissingHostsPassword(p.root)
+	if err != nil || byHand == "" || ingest.Cluster == "" {
+		return p, byHand, err
+	}
+	p.ingest = ingest
+	p.makePassword(hostsWriter)
+	return p, "", p.bringIn(ctx, env, nil)
+}
+
+// ForReceiver plans the ingest's list for a cluster that has LGTM, from the passwords the writers have.
+func ForReceiver(ctx context.Context, env tool.Env) (Plan, error) {
+	p := Plan{root: env.Root()}
+	var err error
+	if p.ingest, err = project.ReadIngest(p.root); err != nil {
+		return p, err
+	}
+	writers, err := p.writers()
+	if err != nil {
+		return p, err
+	}
+	return p, p.bringIn(ctx, env, writers)
+}
+
+// writers are all that send to the project's own ingest with a password: every cluster whose Alloy is derived, and the hosts.
+func (p *Plan) writers() ([]writer, error) {
+	if p.ingest.Cluster == "" {
+		return nil, nil
+	}
+	entries, err := topology.EntryFiles(p.root)
+	if err != nil {
+		return nil, err
+	}
+	var out []writer
+	for _, e := range entries {
+		if e.Cluster == p.ingest.Cluster || !exists(topology.ClusterFile(p.root, e.Cluster)) {
+			continue
+		}
+		c, err := topology.ReadCluster(p.root, e.Cluster)
+		if err != nil {
+			return nil, err
+		}
+		signals, err := c.Signals()
+		if err != nil {
+			return nil, err
+		}
+		byHand, err := project.ListsAlloy(p.root, e.Cluster)
+		if err != nil {
+			return nil, err
+		}
+		if len(signals) == 0 || byHand {
+			continue
+		}
+		if e.Cluster == project.HostsUser {
+			p.keptByHand(e.Cluster, project.HostsUser)
+			continue
+		}
+		out = append(out, clusterWriter(e.Cluster))
+	}
+	return append(out, hostsWriter), nil
+}
+
+// bringIn plans the ingest's list so that it has the passwords of the writers in bring, and those the plan makes. Without a key
+// that opens them, it leaves the list and says so.
+func (p *Plan) bringIn(ctx context.Context, env tool.Env, bring []writer) error {
+	if p.ingest.Cluster == "" {
+		return nil
+	}
+	p.Passwords.Ingest = p.ingest.Cluster
+	for _, w := range p.passwords.missing {
+		if !exists(filepath.Join(p.root, w.file)) {
+			continue
+		}
+		if _, err := secrets.Open(ctx, env, w.file); err != nil {
+			return fmt.Errorf("%s holds no password, and is not opened to make one: run this with an admin's key: %w", w.file, err)
+		}
+	}
+	apps := path.Join("kubernetes", p.ingest.Cluster, "apps", "lgtm")
+	list := path.Join(apps, "ingest-htpasswd.sops.yaml")
+	there := exists(filepath.Join(p.root, list))
+	if !there {
+		lgtm, err := project.RunsLGTM(p.root, p.ingest.Cluster)
+		if err != nil {
+			return err
+		}
+		if !lgtm {
+			p.Passwords.NoReceiver = true
+			return nil
+		}
+		if bring, err = p.everyone(bring); err != nil {
+			return err
+		}
+	}
+	p.Passwords.List = list
+	for _, w := range p.passwords.missing {
+		if !w.isHosts() && !exists(filepath.Join(p.root, apps, "alertmanager", w.user+".yaml")) {
+			p.Passwords.Silent = append(p.Passwords.Silent, w.user)
+		}
+	}
+	return p.planList(ctx, env, list, there, bring)
+}
+
+// everyone is bring with every other writer, for a list that is made whole.
+func (p *Plan) everyone(bring []writer) ([]writer, error) {
+	if slices.Contains(bring, hostsWriter) {
+		return bring, nil
+	}
+	all, err := p.writers()
+	for _, w := range bring {
+		if !slices.Contains(all, w) {
+			all = append(all, w)
+		}
+	}
+	return all, err
+}
+
+func (p *Plan) planList(ctx context.Context, env tool.Env, list string, there bool, bring []writer) error {
+	var old *secretFile
+	if there {
+		s, err := openSecret(ctx, env, list)
+		if err != nil {
+			p.Passwords.Unopened = []string{list}
+			return ctx.Err()
+		}
+		old = &s
+	}
+	known := map[string]string{}
+	for _, w := range bring {
+		lacks, err := lacksPassword(p.root, w)
+		if err != nil {
+			return err
+		}
+		if lacks {
+			continue
+		}
+		user, password, err := w.open(ctx, env)
+		switch {
+		case err != nil:
+			p.Passwords.Unopened = append(p.Passwords.Unopened, w.file)
+		case user != w.user:
+			p.keptByHand(w.user, user)
+		default:
+			known[w.user] = password
+		}
+	}
+	if ctx.Err() != nil {
+		return ctx.Err()
+	}
+	// An empty list is no list: the gateway takes none, and `autark8s check` asks a person to fill it in.
+	if !there && (len(p.Passwords.Unopened) > 0 || len(known)+len(p.passwords.missing) == 0) {
+		p.Passwords.NoList = true
+		return nil
+	}
+	action := Create
+	if there {
+		action = Update
+		if have := old.opened(listKey); len(p.passwords.missing) == 0 && withUsers(have, known) == have {
+			return nil
+		}
+	}
+	p.passwords.list, p.passwords.old, p.passwords.known = list, old, known
+	p.Changes = append(p.Changes, Change{Path: list, Action: action, secret: true})
+	return nil
+}
+
+// keptByHand notes, once, a cluster whose credential has another user.
+func (p *Plan) keptByHand(cluster, user string) {
+	if note := (ByHand{cluster, user}); !slices.Contains(p.Passwords.ByHand, note) {
+		p.Passwords.ByHand = append(p.Passwords.ByHand, note)
+	}
+}
+
+// open is the user and the password the writer sends with.
+func (w writer) open(ctx context.Context, env tool.Env) (user, password string, err error) {
+	if w.isHosts() {
+		value, err := secrets.Value(ctx, env, w.file, project.HostsPasswordKey)
+		return w.user, string(value), err
+	}
+	s, err := openSecret(ctx, env, w.file)
+	return s.opened("username"), s.opened("password"), err
+}
+
+// withUsers is the list with one line for each user, and every other line as it is.
+func withUsers(list string, users map[string]string) string {
+	var out strings.Builder
+	left := map[string]string{}
+	for user, password := range users {
+		// SHA-1 is the only hash Envoy Gateway reads.
+		sum := sha1.Sum([]byte(password))
+		left[user] = user + ":{SHA}" + base64.StdEncoding.EncodeToString(sum[:])
+	}
+	for line := range strings.Lines(list) {
+		user, _, _ := strings.Cut(line, ":")
+		if _, ours := users[user]; !ours {
+			out.WriteString(line)
+			continue
+		}
+		want, first := left[user]
+		if !first {
+			continue
+		}
+		delete(left, user)
+		if strings.TrimRight(line, "\r\n") == want {
+			out.WriteString(line)
+		} else {
+			out.WriteString(want + "\n")
+		}
+	}
+	for _, user := range slices.Sorted(maps.Keys(left)) {
+		if text := out.String(); text != "" && !strings.HasSuffix(text, "\n") {
+			out.WriteString("\n")
+		}
+		out.WriteString(left[user] + "\n")
+	}
+	return out.String()
+}
+
+// write makes the missing passwords, then brings them and the known ones into the ingest's list. A run that ends between the two is
+// finished by the next sync, as the list follows the writers.
+func (w passwords) write(ctx context.Context, env tool.Env) error {
+	users := map[string]string{}
+	for user, password := range w.known {
+		users[user] = password
+	}
+	for _, m := range w.missing {
+		password, err := secrets.Password()
+		if err != nil {
+			return err
+		}
+		if err := m.give(ctx, env, password); err != nil {
+			return err
+		}
+		users[m.user] = password
+	}
+	switch {
+	case w.list == "":
+		return nil
+	case w.old == nil:
+		return createSecret(ctx, env, w.list, "lgtm", "ingest-htpasswd", map[string]string{listKey: withUsers("", users)})
+	}
+	text := withUsers(w.old.opened(listKey), users)
+	if w.old.StringData[listKey] == "" && w.old.Data[listKey] != "" {
+		return secrets.Set(ctx, env, w.list, base64.StdEncoding.EncodeToString([]byte(text)), "data", listKey)
+	}
+	return secrets.Set(ctx, env, w.list, text, "stringData", listKey)
+}
+
+// give writes the password to the writer's file. The password goes last: without it the file still counts as one that lacks it.
+func (w writer) give(ctx context.Context, env tool.Env, password string) error {
+	there := exists(filepath.Join(env.Root(), w.file))
+	switch {
+	case w.isHosts() && there:
+		return secrets.Set(ctx, env, w.file, password, project.HostsPasswordKey)
+	case w.isHosts():
+		return createEncrypted(ctx, env, w.file, map[string]string{project.HostsPasswordKey: password})
+	case !there:
+		return createSecret(ctx, env, w.file, alloyNamespace, "alloy-ingest", map[string]string{"username": w.user, "password": password})
+	}
+	if err := secrets.Set(ctx, env, w.file, w.user, "stringData", "username"); err != nil {
+		return err
+	}
+	return secrets.Set(ctx, env, w.file, password, "stringData", "password")
+}
+
+// credentials are the files that hold a password for the ingest: every cluster's but the ingest's own, and the hosts'.
+func credentials(root string, ingest project.Ingest) ([]string, error) {
+	entries, err := topology.EntryFiles(root)
+	if err != nil {
+		return nil, err
+	}
+	var writers []writer
+	for _, e := range entries {
+		if e.Cluster != ingest.Cluster {
+			writers = append(writers, clusterWriter(e.Cluster))
+		}
+	}
+	var files []string
+	for _, w := range append(writers, hostsWriter) {
+		lacks, err := lacksPassword(root, w)
+		if err != nil {
+			return nil, err
+		}
+		if !lacks {
+			files = append(files, w.file)
+		}
+	}
+	return files, nil
+}
+
+// createSecret writes a new Kubernetes Secret, encrypted by the project's rule for its path.
+func createSecret(ctx context.Context, env tool.Env, rel, namespace, name string, values map[string]string) error {
+	return createEncrypted(ctx, env, rel, struct {
+		APIVersion string            `yaml:"apiVersion"`
+		Kind       string            `yaml:"kind"`
+		Metadata   map[string]string `yaml:"metadata"`
+		StringData map[string]string `yaml:"stringData"`
+	}{"v1", "Secret", map[string]string{"name": name, "namespace": namespace}, values})
+}
+
+func createEncrypted(ctx context.Context, env tool.Env, rel string, document any) error {
+	plain, err := yaml.Marshal(document)
+	if err != nil {
+		return err
+	}
+	encrypted, err := secrets.Encrypt(ctx, env, rel, plain)
+	if err != nil {
+		return err
+	}
+	file := filepath.Join(env.Root(), rel)
+	if err := os.MkdirAll(filepath.Dir(file), 0o755); err != nil {
+		return err
+	}
+	return os.WriteFile(file, encrypted, 0o644)
+}

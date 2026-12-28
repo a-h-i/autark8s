@@ -1,0 +1,267 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+package cmd
+
+import (
+	"encoding/base64"
+	"encoding/json"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"regexp"
+	"strings"
+	"testing"
+
+	"filippo.io/age"
+)
+
+// keyless takes the admin's key away until the test ends, or until the returned function gives it back.
+func keyless(t *testing.T) (admin func()) {
+	t.Helper()
+	key := os.Getenv("SOPS_AGE_KEY")
+	stranger, err := age.GenerateX25519Identity()
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("SOPS_AGE_KEY", stranger.String())
+	return func() { t.Setenv("SOPS_AGE_KEY", key) }
+}
+
+func TestNoClusterTakesTheHostsName(t *testing.T) {
+	p := newIngestProject(t, nil)
+	p.unchanged(t, func() {
+		out, err := p.says(t, noTerminal(), ingestClusterArgs("hosts")...)
+		if err == nil || !strings.Contains(err.Error(), "the user all hosts send their telemetry with") {
+			t.Errorf("%v\n%s", err, out)
+		}
+	})
+}
+
+func TestLGTMAddedWithoutAKeyLeavesTheListToAnAdmin(t *testing.T) {
+	p := newPasswordProject(t, "mon", "ci")
+	p.hasCredential(t, "ci", "ci", ciByHand)
+	p.hasIngest(t, map[string]any{"cluster": "mon"}, "mon", "ci")
+	admin := keyless(t)
+	out := p.must(t, "cluster", "component", "add", "mon", "app:lgtm")
+	names(t, out, `(?m)^left `+regexp.QuoteMeta(ingestList)+`.*autark8s cluster sync mon`)
+	if strings.Contains(out, "add     "+ingestList) {
+		t.Errorf("asks a person to make the list:\n%s", out)
+	}
+	if _, err := os.Stat(p.path(ingestList)); err == nil {
+		t.Error("made a list that lacks ci")
+	}
+	p.unchanged(t, func() {
+		if out := p.must(t, "cluster", "sync", "ci", "--files-only"); strings.Contains(out, "alloy:") {
+			t.Errorf("a sync without a key, with no password to make, is not quiet:\n%s", out)
+		}
+	})
+	admin()
+	p.must(t, "cluster", "sync", "mon", "--files-only")
+	p.accepts(t, map[string]string{"ci": ciByHand})
+}
+
+func TestLGTMAddedBeforeAnyWriterGetsItsListWithTheFirst(t *testing.T) {
+	p := newPasswordProject(t, "mon")
+	p.hasIngest(t, map[string]any{"cluster": "mon"}, "mon")
+	out := p.must(t, "cluster", "component", "add", "mon", "app:lgtm")
+	names(t, out, `(?m)^`+regexp.QuoteMeta(ingestList)+`.* is made with the first password`)
+	if strings.Contains(out, "add     "+ingestList) {
+		t.Errorf("asks a person to make the list:\n%s", out)
+	}
+	names(t, p.must(t, ingestClusterArgs("ci")...), `(?m)^created `+regexp.QuoteMeta(ingestList)+`$`)
+	p.accepts(t, map[string]string{"ci": p.passwordOf(t, "ci")})
+}
+
+func TestAClusterAlreadyNamedHostsKeepsItsLineByHand(t *testing.T) {
+	p := newPasswordProject(t, "mon", "ci")
+	p.renamed(t, "ci", "hosts")
+	p.hostsHavePassword(t, hostsByHand)
+	users := map[string]string{"hosts": hostsByHand}
+	for state, given := range map[string]func(p ingestProject){
+		"without a credential": func(ingestProject) {},
+		"with one":             func(p ingestProject) { p.hasCredential(t, "hosts", "hosts", ciByHand) },
+	} {
+		t.Run(state, func(t *testing.T) {
+			p := p.copied(t)
+			given(p)
+			p.hasReceiver(t, users)
+			p.keepsSecrets(t, func() {
+				for _, cluster := range []string{"hosts", "mon"} {
+					names(t, p.must(t, "cluster", "sync", cluster, "--files-only"), `the cluster hosts .*\bby hand\b`)
+				}
+			})
+			p.accepts(t, users)
+		})
+	}
+}
+
+// renamed gives a cluster another name in the files a sync reads, as a project from before the name was refused has it.
+func (p ingestProject) renamed(t *testing.T, from, to string) {
+	t.Helper()
+	for old, now := range map[string]string{topology(from): topology(to), "kubernetes/" + from: "kubernetes/" + to} {
+		if err := os.Rename(p.path(old), p.path(now)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := os.Rename(p.path("kubernetes/"+to+"/"+from+".autark8s.yaml"), p.path("kubernetes/"+to+"/"+to+".autark8s.yaml")); err != nil {
+		t.Fatal(err)
+	}
+	p.edit(t, topology(to), func(c map[string]any) { c["name"], c["api_hostname"] = to, "k8s."+to+"."+ingestZone })
+	p.edit(t, "autark8s.yaml", func(c map[string]any) {
+		clusters := c["clusters"].(map[string]any)
+		clusters[to] = clusters[from]
+		delete(clusters, from)
+	})
+	if err := os.RemoveAll(p.path("talos/" + from)); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.RemoveAll(p.path("tofu/clusters/" + from)); err != nil {
+		t.Fatal(err)
+	}
+	p.must(t, "secret", "sync")
+}
+
+func TestASetThatBrokeOffIsFinishedByTheNext(t *testing.T) {
+	project := newPasswordProject(t, "mon", "ci")
+	project.hasReceiver(t, map[string]string{strangersUser: strangersPassword})
+	set := []string{"observability", "set", "--cluster", "mon", "--apply"}
+
+	t.Run("between the passwords and the ingest's list", func(t *testing.T) {
+		p := project.copied(t)
+		sops, err := exec.LookPath("sops")
+		if err != nil {
+			t.Fatal(err)
+		}
+		path := os.Getenv("PATH")
+		stubTool(t, "sops", "#!/bin/sh\ncase \" $* \" in *\" set \"*ingest-htpasswd*) echo broke off >&2; exit 1 ;; esac\nexec "+sops+" \"$@\"\n")
+		if out, err := p.says(t, noTerminal(), set...); err == nil || !strings.Contains(err.Error(), "broke off") {
+			t.Fatalf("%v\n%s", err, out)
+		}
+		t.Setenv("PATH", path)
+		ci, hosts := p.passwordOf(t, "ci"), p.hostsPassword(t)
+		isMade(t, "ci", ci, "")
+		p.accepts(t, map[string]string{strangersUser: strangersPassword})
+
+		p.must(t, set...)
+		p.accepts(t, map[string]string{strangersUser: strangersPassword, "ci": ci, "hosts": hosts})
+		p.runs(t, "ci", remoteAlloy)
+	})
+
+	t.Run("before the settings have the new address", func(t *testing.T) {
+		p := project.copied(t)
+		p.hasCredential(t, "ci", "ci", ciByHand)
+		p.must(t, "observability", "set", "--url", ingestOutside, "--apply")
+		p.hasIngest(t, map[string]any{"url": movedTo})
+		out := p.must(t, "observability", "set", "--url", movedTo, "--apply")
+		if got := credentialsNamed(out, []string{p.credential("ci")}); len(got) != 1 {
+			t.Errorf("does not name the credential of ci:\n%s", out)
+		}
+	})
+}
+
+func TestTheCommandsThatWriteAClustersFilesMakeItsPassword(t *testing.T) {
+	project := newPasswordProject(t, "mon")
+	users := map[string]string{strangersUser: strangersPassword}
+	project.hasReceiver(t, users)
+
+	t.Run("cluster add", func(t *testing.T) {
+		p := project.copied(t)
+		out := p.must(t, ingestClusterArgs("ci")...)
+		password := p.passwordOf(t, "ci")
+		isMade(t, "ci", password, out)
+		names(t, out, `(?m)^created `+regexp.QuoteMeta(p.credential("ci"))+`$`, `(?m)^changed `+regexp.QuoteMeta(ingestList)+`$`, tenantRunbook)
+		p.accepts(t, map[string]string{strangersUser: strangersPassword, "ci": password})
+		p.runs(t, "ci", remoteAlloy)
+	})
+
+	t.Run("cluster add, without a key", func(t *testing.T) {
+		p := project.copied(t)
+		admin := keyless(t)
+		names(t, p.must(t, ingestClusterArgs("ci")...), "autark8s cluster sync mon")
+		admin()
+		isMade(t, "ci", p.passwordOf(t, "ci"), "")
+		p.accepts(t, users)
+	})
+
+	t.Run("cluster signal add", func(t *testing.T) {
+		p := project.copied(t)
+		p.must(t, ingestClusterArgs("ci")...)
+		p.edit(t, topology("ci"), func(c map[string]any) { c["telemetry"] = map[string]any{"signals": []any{}} })
+		if err := os.Remove(p.path(p.credential("ci"))); err != nil {
+			t.Fatal(err)
+		}
+		p.must(t, "cluster", "sync", "ci", "--files-only")
+		p.runs(t, "ci", noAlloy)
+		p.unchanged(t, func() {
+			wouldWrite(t, p.must(t, "cluster", "signal", "add", "ci", "logs"), p.credential("ci"), ingestList)
+		})
+		out := p.must(t, "cluster", "signal", "add", "ci", "logs", "--apply")
+		password := p.passwordOf(t, "ci")
+		isMade(t, "ci", password, out)
+		p.accepts(t, map[string]string{strangersUser: strangersPassword, "ci": password})
+		p.runs(t, "ci", remoteSending("logs"))
+	})
+}
+
+func TestTheHostsPasswordJoinsTheSecretsTheyHave(t *testing.T) {
+	p := newPasswordProject(t, "mon")
+	p.hasReceiver(t, nil)
+	stubPlaybook(t)
+	p.must(t, "secret", "new", hostsPasswordFile, "of_their_own", "alloy_ingest_password")
+	p.set(t, hostsPasswordFile, `["of_their_own"]`, "kept")
+
+	admin := keyless(t)
+	p.unchanged(t, func() {
+		out, err := p.says(t, noTerminal(), "host", "configure", "host-1", "--apply")
+		if err == nil || !strings.Contains(out, hostsPasswordFile) {
+			t.Errorf("without a key: %v\n%s", err, out)
+		}
+	})
+	admin()
+	p.must(t, "host", "configure", "host-1", "--apply")
+	p.accepts(t, map[string]string{"hosts": p.hostsPassword(t)})
+	if got := p.opened(t, hostsPasswordFile, `["of_their_own"]`); got != "kept" {
+		t.Errorf("another secret of the hosts is %q", got)
+	}
+}
+
+func TestSecretsWrittenAsDataAreRead(t *testing.T) {
+	p := newPasswordProject(t, "mon", "ci")
+	p.hasReceiver(t, nil)
+	p.asData(t, p.credential("ci"), "alloy", "alloy-ingest", map[string]string{"username": "ci", "password": ciByHand})
+	p.asData(t, ingestList, "lgtm", "ingest-htpasswd", map[string]string{".htpasswd": strangersUser + ":" + hashed(strangersPassword)})
+	credential := p.secretsOf(t)[p.path(p.credential("ci"))]
+	p.must(t, "cluster", "sync", "ci", "--files-only")
+	if p.secretsOf(t)[p.path(p.credential("ci"))] != credential {
+		t.Error("the credential is not as it was")
+	}
+	list, err := base64.StdEncoding.DecodeString(p.opened(t, ingestList, `["data"][".htpasswd"]`))
+	if want := strangersUser + ":" + hashed(strangersPassword) + "\nci:" + hashed(ciByHand) + "\n"; err != nil || string(list) != want {
+		t.Errorf("the list is %q, want %q (%v)", list, want, err)
+	}
+}
+
+// asData writes a Secret whose values are under data, in base64.
+func (p ingestProject) asData(t *testing.T, file, namespace, name string, values map[string]string) {
+	t.Helper()
+	data := map[string]string{}
+	for key, value := range values {
+		data[key] = base64.StdEncoding.EncodeToString([]byte(value))
+	}
+	plain, err := json.Marshal(map[string]any{"apiVersion": "v1", "kind": "Secret", "metadata": map[string]string{"name": name, "namespace": namespace}, "data": data})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(filepath.Dir(p.path(file)), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	encrypt := exec.Command("sops", "--config", p.path(".sops.yaml"), "encrypt", "--filename-override", file, "--input-type", "yaml", "--output-type", "yaml", "/dev/stdin")
+	encrypt.Stdin, encrypt.Dir = strings.NewReader(string(plain)), p.root
+	out, err := encrypt.Output()
+	if err != nil {
+		t.Fatal(err)
+	}
+	writeFile(t, p.path(file), string(out))
+}

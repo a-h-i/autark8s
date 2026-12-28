@@ -55,7 +55,7 @@ type Change struct {
 	content []byte
 	// edit changes the file in place, when the file is not rewritten whole.
 	edit func(file string) error
-	// secret says the change is to a TSIG file, which sops writes.
+	// secret says the change is to a TSIG file, a credential or the ingest's list, which sops writes.
 	secret bool
 }
 
@@ -71,9 +71,18 @@ type Plan struct {
 	TrustRoots Action
 	// Alloy is what to say of the cluster's Alloy.
 	Alloy Alloy
+	// Passwords is what to say of the passwords of the ingest's writers.
+	Passwords Passwords
+	// Resent are the credentials the plan sends to an address the shared settings do not have yet.
+	Resent Resent
 
-	root string
-	tsig tsig
+	root      string
+	cluster   string
+	ingest    project.Ingest
+	tsig      tsig
+	passwords passwords
+	// sends is the cluster, when it sends to the project's own ingest with a password.
+	sends []writer
 	// lists are the entries each of the cluster's own kustomizations lacks, by file.
 	lists map[string][]kustomization.Entry
 }
@@ -167,7 +176,7 @@ func ForTopology(root, cluster string, raw []byte, dns []DNSProvider) (Plan, err
 }
 
 func forCluster(root, cluster string, c topology.Cluster, dns []DNSProvider, ingest project.Ingest) (Plan, error) {
-	p := Plan{root: root, lists: map[string][]kustomization.Entry{}}
+	p := Plan{root: root, cluster: cluster, ingest: ingest, lists: map[string][]kustomization.Entry{}}
 	folder := filepath.ToSlash(topology.KubernetesDir("", cluster))
 	controllers := path.Join(folder, "controllers")
 	own := path.Join(controllers, "kustomization.yaml")
@@ -291,7 +300,7 @@ func (p *Plan) edit(rel string, edit func(file string) error) {
 
 // ForSettings compares the shared settings that hold the ingest's address, for a project with no cluster.
 func ForSettings(root string, ingest project.Ingest) (Plan, error) {
-	p := Plan{root: root}
+	p := Plan{root: root, ingest: ingest}
 	d, err := project.ReadDNS(root)
 	if err != nil {
 		return p, err
@@ -361,10 +370,13 @@ func (p Plan) Paths() []string {
 	return paths
 }
 
-// Write makes the plan's changes; a TSIG file is encrypted with the project's keys in env, and adding a key to one that
-// exists needs an age key.
+// Write makes the plan's changes; a secret is encrypted with the project's keys in env, and changing a file of them that exists
+// needs an age key.
 func (p Plan) Write(ctx context.Context, env tool.Env) error {
 	if err := p.tsig.write(ctx, env); err != nil {
+		return err
+	}
+	if err := p.passwords.write(ctx, env); err != nil {
 		return err
 	}
 	for _, c := range p.Changes {

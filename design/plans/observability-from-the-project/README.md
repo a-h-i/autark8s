@@ -11,3 +11,4 @@
 | [decisions.md](decisions.md)                                               | The decisions in force, and the alternatives rejected         |
 | [findings.md](findings.md)                                                 | What was read and tried, with its source                      |
 | [iterations/4-passwords-scenarios.md](iterations/4-passwords-scenarios.md) | The scenarios of iteration 4, approved, with the choices made |
+| [iterations/4-passwords.md](iterations/4-passwords.md)                     | The builder's plan of iteration 4                             |

@@ -394,7 +394,7 @@ func TestObservabilityAcceptanceStateTheIngest(t *testing.T) {
 			[]string{hostsToConfigure, `(?i)\blgtm\b.*\bmon\b|\bmon\b.*\blgtm\b`},
 		},
 		"a cluster that does not exist yet": {
-			[]string{"--cluster", "later"}, map[string]any{"cluster": "later"}, "https://later." + ingestZone, noAlloy,
+			[]string{"--cluster", "later"}, map[string]any{"cluster": "later"}, "https://later." + ingestZone, remoteAlloy,
 			[]string{hostsToConfigure, missingCredential, `(?i)\badd\b.*\blater\b|\blater\b.*\badd\b`},
 		},
 		"an address outside the project": {

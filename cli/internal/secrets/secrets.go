@@ -75,6 +75,15 @@ func Value(ctx context.Context, env tool.Env, rel string, key ...string) ([]byte
 	return out, nil
 }
 
+// Open decrypts the encrypted YAML file at rel in the project into memory.
+func Open(ctx context.Context, env tool.Env, rel string) ([]byte, error) {
+	out, err := env.Output(ctx, nil, "sops", "decrypt", filepath.ToSlash(rel))
+	if err != nil {
+		return nil, fmt.Errorf("decrypt %s: %w", rel, err)
+	}
+	return out, nil
+}
+
 // Values decrypts the encrypted file at rel in the project, a mapping of strings, into memory.
 func Values(ctx context.Context, env tool.Env, rel string) (map[string]string, error) {
 	out, err := env.Output(ctx, nil, "sops", "decrypt", "--output-type", "json", filepath.ToSlash(rel))

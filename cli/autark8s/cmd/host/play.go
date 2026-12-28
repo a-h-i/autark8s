@@ -20,6 +20,7 @@ import (
 	"github.com/a-h-i/autark8s/cli/autark8s/cmd/interact"
 	"github.com/a-h-i/autark8s/cli/autark8s/cmd/report"
 	"github.com/a-h-i/autark8s/cli/internal/ansible"
+	"github.com/a-h-i/autark8s/cli/internal/entail"
 	"github.com/a-h-i/autark8s/cli/internal/project"
 	"github.com/a-h-i/autark8s/cli/internal/tool"
 	"github.com/a-h-i/autark8s/cli/internal/topology"
@@ -30,7 +31,8 @@ type playVerb struct {
 	name, playbook, short, long, example string
 	// install gives each host a new passphrase before the real run.
 	install bool
-	// needsPassword refuses a project that states an ingest and lacks the hosts' password for it.
+	// needsPassword makes the hosts' missing password for an ingest of the project's own, and refuses without one for an ingest
+	// outside it.
 	needsPassword bool
 	// neverAsks makes a run without --apply end after the dry run.
 	neverAsks bool
@@ -52,6 +54,7 @@ var playVerbs = []playVerb{
 		short: "Set up hosts as their files describe them, their drives included",
 		long: "Installs each host's packages, makes its drives match its `storage` block, and sets up SSH, libvirt, the bridges and VLANs of its clusters, the firewall, the API proxy and the exporters. " +
 			"Alloy sends the host's telemetry to `observability.ingest` of `autark8s.yaml`; in a project that states none, it is installed and off, and one that ran is stopped. " +
+			"Where the ingest is a cluster of the project and the hosts have no password for it, the change makes one, before the hosts change. " +
 			"The dry run shows the storage plan first, what it would erase, resize and create, then what each role would change.\n\n" +
 			"Read the storage plan before applying: making the drives match can erase them. In a terminal it then asks; outside one it changes the hosts only with `--apply`.",
 		example: "  autark8s host configure host-1 host-2\n  autark8s host configure host-1 -- --diff\n  autark8s host configure host-1 --apply",
@@ -142,21 +145,30 @@ func runPlay(cmd *cobra.Command, session *interact.Session, v playVerb, env tool
 	root := env.Root()
 	out := cmd.OutOrStdout()
 	// An inventory of the person's own gives the address and the password itself.
+	var password entail.Plan
 	if v.needsPassword && env.Get("ANSIBLE_INVENTORY") == "" {
-		missing, err := project.MissingHostsPassword(root)
-		if err != nil {
+		var byHand string
+		var err error
+		if password, byHand, err = entail.ForHosts(cmd.Context(), env); err != nil {
 			return err
 		}
-		if missing != "" {
-			return fmt.Errorf("%s states an ingest, and the hosts have no password for it: %s", project.File, missing)
+		if byHand != "" {
+			return fmt.Errorf("%s states an ingest, and the hosts have no password for it: %s", project.File, byHand)
 		}
 	}
+	for _, line := range report.Passwords(password.Passwords) {
+		fmt.Fprintln(out, line)
+	}
+	makesPassword := len(password.Changes) > 0
 	play := func(check bool, args []string) error {
 		p := ansible.Play{Playbook: v.playbook, Hosts: hosts, Check: check, Args: args}
 		var written []string
-		if v.install && !check {
-			p.Yes = true
+		p.Yes = v.install && !check
+		if !check && (v.install || makesPassword) {
 			p.BeforeRun = func() error {
+				if err := writePassword(cmd.Context(), out, env, password); err != nil || !v.install {
+					return err
+				}
 				var err error
 				written, err = newPassphrases(cmd.Context(), out, env, hosts)
 				return err
@@ -174,6 +186,14 @@ func runPlay(cmd *cobra.Command, session *interact.Session, v playVerb, env tool
 		return play(false, extra)
 	}
 	dryArgs := extra
+	if makesPassword {
+		for _, c := range password.Changes {
+			fmt.Fprintf(out, "would %s %s\n", c.Action, c.Path)
+		}
+		// The dry run has no password yet, and the role refuses a host without one.
+		standIn, _ := json.Marshal(map[string]string{project.HostsPasswordKey: "made after the dry run"})
+		dryArgs = append([]string{"-e", string(standIn)}, extra...)
+	}
 	if v.install {
 		planned, err := planPassphrases(out, root, hosts)
 		if err != nil {
@@ -181,7 +201,7 @@ func runPlay(cmd *cobra.Command, session *interact.Session, v playVerb, env tool
 		}
 		if len(planned) > 0 {
 			vars, _ := json.Marshal(map[string][]string{"install_passphrase_planned": planned})
-			dryArgs = append([]string{"-e", string(vars)}, extra...)
+			dryArgs = append([]string{"-e", string(vars)}, dryArgs...)
 		}
 	}
 	if err := play(true, dryArgs); err != nil || v.neverAsks {
@@ -192,6 +212,19 @@ func runPlay(cmd *cobra.Command, session *interact.Session, v playVerb, env tool
 		return err
 	}
 	return play(false, extra)
+}
+
+// writePassword makes the hosts' password and brings it into the ingest's list; an empty plan writes nothing.
+func writePassword(ctx context.Context, w io.Writer, env tool.Env, password entail.Plan) error {
+	if len(password.Changes) == 0 {
+		return nil
+	}
+	if err := password.Write(ctx, env); err != nil {
+		return err
+	}
+	report.Plan(w, password)
+	fmt.Fprintln(w, "commit and push these files: Flux gives the ingest its list of users")
+	return nil
 }
 
 // planPassphrases says which passphrases the install would make or replace, and returns the hosts that have none yet.
