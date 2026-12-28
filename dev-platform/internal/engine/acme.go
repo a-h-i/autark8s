@@ -11,6 +11,7 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"encoding/pem"
+	"errors"
 	"fmt"
 	"net/netip"
 	"os"
@@ -63,8 +64,8 @@ func acmeAddress(ns namespaceRecord) netip.AddrPort {
 func acmeName(suffix string) string { return acmeLabel + "." + suffix }
 
 // acmeServer is how the engine reaches a namespace's ACME service, under a root.
-func (e *Engine) acmeServer(ns namespaceRecord, root []byte) ACMEServer {
-	return ACMEServer{At: acmeAddress(ns), Name: acmeName(e.suffix(ns.Name)), Root: root}
+func acmeServer(ns namespaceRecord, suffix string, root []byte) ACMEServer {
+	return ACMEServer{At: acmeAddress(ns), Name: acmeName(suffix), Root: root}
 }
 
 // acmeResolver is where step-ca sends every lookup: the DNS service, on the loopback of the namespace's network.
@@ -118,8 +119,8 @@ func acmeConfig(at netip.AddrPort, suffix string) (string, error) {
 	return string(text) + "\n", err
 }
 
-// acmeFiles are the configuration folder's files, by name: ca.pem holds the service's CA, then the engine's, so that
-// every chain step-ca sends ends below the root.
+// acmeFiles are the configuration's files, by their path in the service's folder: ca.pem holds the service's CA, then the
+// engine's, so that every chain step-ca sends ends below the root.
 func acmeFiles(at netip.AddrPort, suffix string, rec serviceRecord, ca caRecord) (map[string]string, error) {
 	config, err := acmeConfig(at, suffix)
 	if err != nil {
@@ -130,10 +131,10 @@ func acmeFiles(at netip.AddrPort, suffix string, rec serviceRecord, ca caRecord)
 		return nil, fail(protocol.CodeInternal, "the record holds no valid key for the ACME service's CA")
 	}
 	return map[string]string{
-		"ca.json":    config,
-		acmeRootFile: certificatePEM(ca.Root),
-		"ca.pem":     certificatePEM(rec.CACertificate) + certificatePEM(ca.Intermediate),
-		"ca-key.pem": string(pem.EncodeToMemory(&pem.Block{Type: "PRIVATE KEY", Bytes: key})),
+		"etc/ca.json":         config,
+		"etc/" + acmeRootFile: certificatePEM(ca.Root),
+		"etc/ca.pem":          certificatePEM(rec.CACertificate) + certificatePEM(ca.Intermediate),
+		"etc/ca-key.pem":      string(pem.EncodeToMemory(&pem.Block{Type: "PRIVATE KEY", Bytes: key})),
 	}, nil
 }
 
@@ -180,9 +181,25 @@ func (e *Engine) acmeRecord(ctx context.Context, ns namespaceRecord, ca caRecord
 	})
 }
 
-// acmeStart starts or restarts a namespace's ACME service, its DNS service first, which its challenges need. A running
+// acmeService is the ACME service, step-ca.
+type acmeService struct{}
+
+func (acmeService) about(string) about { return about{Label: "ACME", Image: ACMEImage} }
+
+func (acmeService) view(_ context.Context, of instance, _ bool, into *protocol.Service) error {
+	server := acmeServer(of.Namespace, of.Suffix, nil)
+	into.Address, into.Directory = server.At.String(), server.directory()
+	root, err := os.ReadFile(filepath.Join(of.Folder, "etc", acmeRootFile))
+	if err != nil && !errors.Is(err, os.ErrNotExist) {
+		return err
+	}
+	into.Root = string(root)
+	return nil
+}
+
+// start starts or restarts a namespace's ACME service, its DNS service first, which its challenges need. A running
 // service whose files change is started again.
-func (e *Engine) acmeStart(ctx context.Context, ns namespaceRecord, restart bool) error {
+func (acmeService) start(ctx context.Context, e *Engine, ns namespaceRecord, restart bool) error {
 	present, err := e.services.Containers.Present(ctx, ACMEImage)
 	if err != nil {
 		return err
@@ -201,28 +218,18 @@ func (e *Engine) acmeStart(ctx context.Context, ns namespaceRecord, restart bool
 	if err := e.dnsUp(ctx, ns, false); err != nil {
 		return err
 	}
-	server := e.acmeServer(ns, ca.Root)
+	server := acmeServer(ns, e.suffix(ns.Name), ca.Root)
 	files, err := acmeFiles(acmeAddress(ns), e.suffix(ns.Name), rec, ca)
 	if err != nil {
 		return err
 	}
-	unit, folder := serviceUnit(ns.Name, protocol.ServiceACME), e.services.folder(ns.Name, protocol.ServiceACME)
-	etc := filepath.Join(folder, "etc")
-	if !holdsFiles(etc, files) {
-		if err := e.services.Containers.Stop(ctx, unit); err != nil {
-			return err
-		}
-		for _, dir := range []string{etc, filepath.Join(folder, "data")} {
-			if err := os.MkdirAll(dir, 0o700); err != nil {
-				return err
-			}
-		}
-		if err := writeFiles(etc, files); err != nil {
-			return err
-		}
+	folder := e.services.folder(ns.Name, protocol.ServiceACME)
+	d := definition{Container: acmeContainer(folder), Files: files,
+		Ready: func(ctx context.Context) error { return e.services.ACME.Ready(ctx, server) }}
+	if err := e.filesUp(ctx, serviceUnit(ns.Name, protocol.ServiceACME), folder, d); err != nil {
+		return err
 	}
-	_, err = e.unitUp(ctx, ns.Name, protocol.ServiceACME, acmeContainer(folder), restart,
-		func(ctx context.Context) error { return e.services.ACME.Ready(ctx, server) })
+	_, err = e.unitUp(ctx, ns.Name, protocol.ServiceACME, d.Container, restart, d.Ready)
 	return err
 }
 
@@ -271,7 +278,7 @@ func (e *Engine) certificate(ctx context.Context, ns namespaceRecord, kind proto
 	if err != nil {
 		return certificateRecord{}, err
 	}
-	chain, err := e.services.ACME.Obtain(ctx, e.acmeServer(ns, ca.Root), ACMEOrder{Names: names, Key: key,
+	chain, err := e.services.ACME.Obtain(ctx, acmeServer(ns, e.suffix(ns.Name), ca.Root), ACMEOrder{Names: names, Key: key,
 		Zone: dnsZone{At: dnsAddress(ns), Name: zone, KeyName: ns.Name, Secret: dns.Secret}})
 	if err != nil {
 		return certificateRecord{}, err

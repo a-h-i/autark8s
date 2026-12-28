@@ -492,8 +492,27 @@ func (e *Engine) gitServer(ns namespaceRecord, rec serviceRecord) (GitServer, er
 	return GitServer{At: gitAddress(ns), HostKey: hostKey, Admin: admin}, nil
 }
 
-// gitStart starts or restarts a namespace's Git service and syncs it.
-func (e *Engine) gitStart(ctx context.Context, ns namespaceRecord, restart bool) error {
+// gitService is the Git service, Soft Serve.
+type gitService struct{}
+
+func (gitService) about(string) about { return about{Label: "Git", Image: GitImage} }
+
+func (gitService) view(_ context.Context, of instance, _ bool, into *protocol.Service) error {
+	at := gitAddress(of.Namespace)
+	into.Address = at.String()
+	hostKey, err := readGitHostKey(of.Folder)
+	if errors.Is(err, os.ErrNotExist) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	into.KnownHosts = knownHostsLine(at, hostKey)
+	return nil
+}
+
+// start starts or restarts a namespace's Git service and syncs it.
+func (gitService) start(ctx context.Context, e *Engine, ns namespaceRecord, restart bool) error {
 	rec, found, err := e.store.service(ctx, ns.Name, protocol.ServiceGit)
 	if err != nil {
 		return err
