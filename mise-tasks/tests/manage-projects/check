@@ -3193,6 +3193,40 @@ tool_pins_tree() {
   done
 }
 
+# go_pins_tree <version> <checksum>: the root's Go pin, and images/go's with these.
+go_pins_tree() {
+  local at
+  mkdir -p "$fx/images/go"
+  for at in "$fx" "$fx/images/go"; do
+    printf '[tools]\ngo = "1.2.3"\n' >"$at/mise.toml"
+    printf '[[tools.go]]\nversion = "1.2.3"\n[tools.go."platforms.linux-x64"]\nchecksum = "sha256:aa"\n' >"$at/mise.lock"
+  done
+  sed_file "s/1\.2\.3/$1/" "$fx/images/go/mise.toml"
+  sed_file "s/1\.2\.3/$1/; s/sha256:aa/$2/" "$fx/images/go/mise.lock"
+}
+
+@test "tool-pins passes when the images' Go is pinned as the repository's" {
+  go_pins_tree 1.2.3 sha256:aa
+  run autark8s_check --root "$fx" --only tool-pins
+  [ "$status" -eq 0 ] || {
+    echo "$output"; return 1
+  }
+}
+
+@test "tool-pins names the images' Go of another version or checksum, and says what to run" {
+  local version checksum file
+  while read -r version checksum file; do
+    go_pins_tree "$version" "$checksum"
+    run autark8s_check --root "$fx" --only tool-pins
+    [[ $status -eq 1 && $output == *"$file: Go is not pinned as "* && $output == *'run `mise lock` and `mise -C images/go lock`'* ]] || {
+      echo "$version $checksum: $output"; return 1
+    }
+  done <<'CASES'
+1.2.4 sha256:aa images/go/mise.toml
+1.2.3 sha256:bb images/go/mise.lock
+CASES
+}
+
 @test "tool-pins names a collection the repository or a fixture takes at another commit, or not at all" {
   local list=ansible/requirements.yml file
   starter=cli/internal/project/starter/$list.tmpl

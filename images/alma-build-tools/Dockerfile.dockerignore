@@ -1,4 +1,4 @@
 # The image needs only Go's pin.
 *
-!mise.toml
-!mise.lock
+!images/go/mise.toml
+!images/go/mise.lock

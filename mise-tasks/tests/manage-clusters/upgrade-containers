@@ -8,6 +8,7 @@
 #MISE   "ansible/ansible_collections/autark8s/host/roles/api_proxy/templates/haproxy.cfg.j2",
 #MISE   "cli/internal/upgrade/testdata/talosctl-upgrade-k8s.yaml",
 #MISE   "fixture-projects/small/**",
+#MISE   "images/go/**",
 #MISE   "images/talos-test-node/**",
 #MISE   "mise.lock",
 #MISE   "mise.toml",

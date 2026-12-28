@@ -82,7 +82,7 @@ if ((open_prs)); then
   repo=$(git -C "$root" remote get-url origin | sed -E 's#^(git@github\.com:|https://github\.com/)##; s#\.git$##')
   [[ $repo == */* ]] || die "outdated: origin is not a GitHub repo: $repo"
   # The commands renovate.json's postUpgradeTasks may run: a global option, not a repo one.
-  allowed='{ "allowedCommands": ["^mise trust (fixture-projects/forgejo/)?mise\\.toml$", "^mise (-C fixture-projects/forgejo )?lock$"] }'
+  allowed='{ "allowedCommands": ["^mise trust ((fixture-projects/forgejo|images/go)/)?mise\\.toml$", "^mise (-C (fixture-projects/forgejo|images/go) )?lock$"] }'
   if ((scheduled)); then
     jq --argjson allowed "$allowed" '. + $allowed' <"$root/renovate.json" >"$work/config.json"
   else
