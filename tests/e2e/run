@@ -50,7 +50,7 @@
 #     node       a dry run that also adds a second worker is refused and names it
 #     dryrun     cluster upgrade without --apply shows each component's change on each node, and every node stays
 #     interrupt  an upgrade interrupted after the first API server fails, lists what is done, and leaves no talosctl
-#     resume     the next run finishes, every node runs the new version, and the last line names sync
+#     resume     the next run finishes, every node runs the new version, and the last lines confirm it and name sync
 #     again      a run with nothing left shows no update line and restarts no component
 #     after      the sysctl patch then applies, every component stays on the new version, and sync says nothing of the upgrade
 #     settled    a sync after that changes nothing

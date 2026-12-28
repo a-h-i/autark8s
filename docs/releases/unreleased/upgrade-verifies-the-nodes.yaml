@@ -1,0 +1,7 @@
+component: Changed
+kind: cli
+body: |-
+  After an upgrade, the command reads the nodes once more and says `all <n> nodes of <cluster> are Ready on Kubernetes <version>`. When a kubelet reports another version it names the node and exits 1, even though `talosctl` reported the upgrade as done.
+custom:
+  Title: |-
+    `autark8s cluster upgrade` checks the nodes after the upgrade.

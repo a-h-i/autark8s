@@ -214,6 +214,30 @@ func TestACommandThatFinishedItsWorkSaysNothingOfTheSignal(t *testing.T) {
 	}
 }
 
+// The upgrade is done when Ctrl-C comes: the check after it has read a fault of etcd and waits for the nodes.
+func TestCtrlCDuringTheCheckAfterAnUpgradeStillSucceeds(t *testing.T) {
+	t.Parallel()
+	record := t.TempDir()
+	reached, upgraded := filepath.Join(record, "reached"), filepath.Join(record, "upgraded")
+	stubs := clusterStubs(t)
+	stubs["talosctl"] = `case "$*" in
+*"get services"*) [ ! -e ` + upgraded + ` ] || exit 1; printf 'metadata: { id: etcd }\nspec: { running: true, healthy: true, unknown: false }\n' ;;
+*kubeconfig*) for file; do :; done; echo kubeconfig >"$file" ;;
+*upgrade-k8s*) printf 'updating "kubelet" to version "1.33.0"\n > "10.32.1.10": starting update\n'
+	case "$*" in *--dry-run*) ;; *) : >` + upgraded + ` ;; esac ;;
+esac`
+	stubs["kubectl"] = `if [ -e ` + upgraded + ` ]; then sleep 1; : >` + reached + `; exec sleep 60; fi; echo '{"items":[{"metadata":{"name":"n"},"status":{"conditions":[{"type":"Ready","status":"True"}]}}]}'`
+	cmd, _ := command(t, project(t), stubs, "cluster", "upgrade", "c", "--apply")
+	run := start(t, cmd)
+	run.await(t, reached)
+	run.ctrlC(t)
+	const shown = "updating \"kubelet\" to version \"1.33.0\"\n > \"10.32.1.10\": starting update\n"
+	want := shown + shown + "upgraded c to Kubernetes v1.33.0: run `autark8s cluster sync c` next\n"
+	if code := run.code(); code != 0 || run.stderr.String() != "" || run.stdout.String() != want {
+		t.Errorf("exit %d (%s), stdout %q, stderr %q", code, cmd.ProcessState, &run.stdout, &run.stderr)
+	}
+}
+
 // secretOutOfLine gives the project two admins, one with an age key, and one secret that is not encrypted to it.
 func secretOutOfLine(t *testing.T, root string) {
 	t.Helper()

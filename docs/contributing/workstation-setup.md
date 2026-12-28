@@ -38,4 +38,4 @@ No hook runs the scans. CI does: `mise run scan-go` and `mise run scan-images` e
 
 ## Adding a dependency that is not a tool
 
-Give it a task file in `mise-tasks/`, like [ansible-deps](../../mise-tasks/ansible-deps) or [diagrams-deps](../../mise-tasks/diagrams-deps). It sets `#MISE sources` to its lockfile, `#MISE outputs` to the folder it fills, and `#MISE cache={enabled=true}`. Add it to `depends` in each task that reads it, and in `setup` ([mise.toml](../../mise.toml)) unless only a check (and its tests) needs it, like [ansible-sanity-deps](../../mise-tasks/ansible-sanity-deps).
+Give it a task file in `mise-tasks/`, like [ansible-deps](../../mise-tasks/ansible-deps) or [diagrams-deps](../../mise-tasks/diagrams-deps). It sets `#MISE sources` to its lockfile, `#MISE outputs` to the folder it fills, and `#MISE cache={enabled=true}`. Add it to `depends` in each task that reads it, and in `setup` ([tasks.toml](../../tasks.toml)) unless only a check (and its tests) needs it, like [ansible-sanity-deps](../../mise-tasks/ansible-sanity-deps).
