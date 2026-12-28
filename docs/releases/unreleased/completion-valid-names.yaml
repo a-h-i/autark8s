@@ -1,0 +1,7 @@
+component: Fixed
+kind: cli
+body: |-
+  Tab offers a cluster, host or VM name only when it is one the schemas allow: lower-case letters, digits and `-`, starting with a letter. A file in `topology/clusters/` or `topology/hosts/` under another name is no longer offered. Before, bash and fish ran a command that such a name held, on the next Tab, so a project you had only cloned or checked out could run code in your shell.
+custom:
+  Title: |-
+    Tab no longer offers a name that holds shell code.
