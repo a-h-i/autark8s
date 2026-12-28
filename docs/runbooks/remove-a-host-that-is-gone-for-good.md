@@ -70,7 +70,7 @@ Run this on each host that is new to the cluster, and on each that now runs one 
 autark8s host configure <other-host>
 ```
 
-It shows the storage plan, then what else would change, and asks. **It can erase drives: answer yes only when the storage plan erases, resizes and creates nothing.** Otherwise answer no and stop.
+It shows the storage plan, then what else would change, and asks. **It can erase drives: answer yes only when the storage plan erases, resizes and creates nothing.** Otherwise answer no and stop. [Reading the plan](../troubleshooting/host-storage.md#reading-the-plan) says what its lines mean. Use only that section, and don't run the command again to apply the plan: there are no steps for this yet.
 
 ## 4. Bring each cluster back
 

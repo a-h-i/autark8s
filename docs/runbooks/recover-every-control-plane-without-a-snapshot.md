@@ -94,6 +94,7 @@ talosctl -n <ip> etcd members
 ```
 
 - Expected: `ok`, and one etcd member. Repeat for up to five minutes.
+- **Still no answer after five minutes:** stop here. Don't bootstrap again or run `cluster sync`. To see whether the way to the API is at fault, use only the checks under [Healthy](../troubleshooting/api-unreachable.md#healthy): they change nothing. Leave the rest of that page: there are no steps for this yet.
 
 ## 4. Bring the worker back
 

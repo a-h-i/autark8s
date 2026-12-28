@@ -168,6 +168,7 @@ Don't run `autark8s cluster bootstrap`, or `talosctl bootstrap` without a snapsh
    ```
 
    - Expected: `ok`.
+   - **Still no answer after five minutes:** stop here. Don't wipe again, recover again or run `cluster sync`. To see whether the way to the API is at fault, use only the checks under [Healthy](../troubleshooting/api-unreachable.md#healthy): they change nothing. Leave the rest of that page: there are no steps for this yet.
 
 4. **Make the lost control planes again.** `cluster sync` shows a plan and asks:
 

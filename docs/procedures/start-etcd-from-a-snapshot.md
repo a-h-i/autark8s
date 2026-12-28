@@ -46,6 +46,7 @@ For what the commands do, and for a cluster with several control planes, see [Ta
    ```
 
    - Expected: `ok`. Repeat it until it does, for up to five minutes; `cluster kubeconfig` waits for the credentials, not for the API.
+   - **Still no answer after five minutes:** stop here. Don't wipe the node, recover again or run `cluster sync`. To see whether the way to the API is at fault, use only the checks under [Healthy](../troubleshooting/api-unreachable.md#healthy): they change nothing. Leave the rest of that page: there are no steps for this yet.
 
 3. **Check the cluster.**
 
