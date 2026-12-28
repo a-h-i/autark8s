@@ -56,8 +56,22 @@ func TestReadClusterRefusesAPathToAnotherFile(t *testing.T) {
 	write(t, ClusterFile(root, "c"), "name: c\n")
 	write(t, ClusterFile(root, "."), "name: c\n")
 	write(t, ClusterFile(root, ".."), "name: c\n")
-	for _, name := range []string{"../hosts/a", "./c", "", ".", ".."} {
+	write(t, ClusterFile(root, "/"), "name: c\n")
+	for _, name := range []string{"../hosts/a", "./c", "", ".", "..", "/", "//"} {
 		if _, err := ReadCluster(root, name); err == nil || !strings.Contains(err.Error(), "is not a cluster's name") {
+			t.Errorf("%q: got %v", name, err)
+		}
+	}
+}
+
+func TestReadHostRefusesANameThatIsNotOnePathElement(t *testing.T) {
+	root := t.TempDir()
+	for _, name := range []string{"", ".", "..", "/"} {
+		write(t, HostFile(root, name), "address: 192.0.2.1\n")
+	}
+	write(t, ClusterFile(root, "c"), "name: c\n")
+	for _, name := range []string{"../clusters/c", "", ".", "..", "/"} {
+		if _, err := ReadHost(root, name); err == nil || !strings.Contains(err.Error(), "is not a host's name") {
 			t.Errorf("%q: got %v", name, err)
 		}
 	}

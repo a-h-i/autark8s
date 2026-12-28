@@ -3,14 +3,15 @@
 # License, v. 2.0. If a copy of the MPL was not distributed with this
 # file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-# Sourced by tests/e2e/run after the cluster stage passes. It destroys the VM and the volumes of the small cluster's only control plane
+# Sourced by tests/e2e/run after the cluster stage passes. It destroys the VM and the volumes of the small cluster's only control plane, or with --three of all three,
 # and makes the cluster usable again from the project alone, with the commands of docs/runbooks/recover-every-control-plane-without-a-snapshot.md,
 # in the run's copy. Each runbook command runs as the adopter (e2e_runbook) and is printed first, so a step's log shows the commands
 # in the order the page gives them. What the cluster held only in etcd is read afterwards, not assumed.
 
 # shellcheck disable=SC2034
 e2e_rebuild_names() {
-  B_CLUSTER=small B_CP=small-cp-1 B_CP_IP=10.32.1.10 B_HOST=small-host B_WORKER_IP=10.32.1.11
+  e2e_lost_cps
+  B_CLUSTER=small B_CP_IP=10.32.1.10 B_WORKER_IP=10.32.1.11
   B_CLAIM=e2e-rebuild-claim B_FILE_VALUE=e2e-rebuild-file B_SECRET=e2e-rebuild-secret B_SECRET_VALUE=e2e-rebuild-value
   B_CERT=e2e-rebuild-cert B_ISSUER=e2e-rebuild-issuer
 }
@@ -21,7 +22,7 @@ e2e_rebuild_before() {
 export TALOSCONFIG="$(autark8s cluster talosconfig small)"
 talosctl -n '"$B_CP_IP"' etcd members
 kubectl -n flux-system get kustomizations'
-  [[ $(e2e_adopter talosctl -n "$B_CP_IP" etcd members | awk 'NR > 1 { print $3, $NF }') == "$B_CP false" ]] || e2e_fail before "the cluster must start with one etcd member, $B_CP"
+  e2e_voters "$B_CP_IP" "${E2E_CPS[@]}" || e2e_fail before "the cluster must start with these voting etcd members: ${E2E_CPS[*]}"
   e2e_layers_ready || e2e_fail before "every Flux layer must be Ready before the loss"
   kubectl --request-timeout=30s apply -f - <<YAML
 apiVersion: v1
@@ -77,33 +78,14 @@ YAML
 }
 
 e2e_rebuild_destroy() {
-  if ! e2e_broken "$E2E_STAGE:down"; then
-    e2e_destroy_vm "$B_HOST" "$B_CP"
-  fi
-  e2e_step1_finds down "$B_CP"
-  ! kubectl --request-timeout=20s get --raw /readyz >/dev/null 2>&1 || e2e_fail down "the API still answers with the control plane gone"
+  e2e_lose_cps
   rm -f "$TALOSCONFIG"
   e2e_runbook 'export TALOSCONFIG="$(autark8s cluster talosconfig '"$B_CLUSTER"')"'
   [[ -s $TALOSCONFIG ]] || e2e_fail down "cluster talosconfig did not make the talosconfig the run uses"
 }
 
-# Nothing is applied: the dry run shows whether sync would bootstrap an empty etcd, and what it makes again.
 e2e_rebuild_sync_dry() {
-  if e2e_broken "$E2E_STAGE:bootstrap"; then
-    e2e_adopter autark8s cluster tofu "$B_CLUSTER" -- taint module.cluster.module.talos_cluster.talos_cluster.this
-  fi
-  local dry=$E2E_WORK/sync-rebuild.log
-  e2e_runbook "autark8s cluster sync $B_CLUSTER" >"$dry"
-  cat "$dry"
-  e2e_plain "$dry"
-  rg -q '^Plan: ' "$dry.plain" || e2e_fail bootstrap "sync printed no plan"
-  rg -q "module\.host\[\"$B_HOST\"\]\.module\.vm\[\"$B_CP\"\]\.libvirt_domain\.this will be created" "$dry.plain" || e2e_fail bootstrap "the plan does not make $B_CP's VM again"
-  e2e_no_new_etcd "$dry.plain" bootstrap
-  rg -q "module\.host\[\"$B_HOST\"\]\.module\.vm\[\"$B_CP\"\]\.libvirt_volume\.system_controlplane\[0\] will be created" "$dry.plain" || e2e_fail bootstrap "the plan does not make $B_CP's system volume again"
-  rg -q "module\.host\[\"$B_HOST\"\]\.module\.vm\[\"$B_CP\"\]\.libvirt_volume\.config_iso will be created" "$dry.plain" || e2e_fail bootstrap "the plan does not make $B_CP's config ISO again"
-  rg -q '^Note: Objects have changed outside of OpenTofu' "$dry.plain" || e2e_fail bootstrap "sync's refresh did not find the VM and its volumes gone"
-  e2e_say "finding: sync's plan makes the VM and its volumes again, and leaves talos_cluster alone:"
-  rg -n '^Plan:|will be (created|updated|destroyed|replaced)' "$dry.plain" || true
+  e2e_lost_cps_plan "$E2E_WORK/sync-rebuild.log"
 }
 
 e2e_rebuild_sync_apply() {
@@ -121,21 +103,30 @@ e2e_rebuild_etcd() {
   e2e_runbook 'eval "$(autark8s cluster kubeconfig '"$B_CLUSTER"')"'
   [[ -s $KUBECONFIG ]] || e2e_fail etcd "cluster kubeconfig did not make the kubeconfig the run uses"
   e2e_wait 300 kubectl --request-timeout=20s get --raw /readyz || e2e_fail etcd "the API does not answer within 5 minutes of the bootstrap"
-  e2e_runbook "kubectl get --raw /readyz
+  e2e_joined "$B_CP_IP" "${E2E_CPS[@]}" || e2e_fail etcd "etcd must have these voting members and no other after the bootstrap: ${E2E_CPS[*]}; it has: $(e2e_adopter talosctl -n "$B_CP_IP" etcd members 2>&1)"
+  e2e_runbook_repeats 60 "kubectl get --raw /readyz
 talosctl -n $B_CP_IP etcd members"
-  [[ $(e2e_adopter talosctl -n "$B_CP_IP" etcd members | awk 'NR > 1 { print $3, $NF }') == "$B_CP false" ]] || e2e_fail etcd "etcd must have one member, $B_CP"
+}
+
+# e2e_rebuild_listed <node>...: the cluster lists each of these nodes.
+e2e_rebuild_listed() {
+  local nodes node
+  nodes=$(kubectl --request-timeout=30s get nodes -o name) || return 1
+  for node in "$@"; do
+    [[ $'\n'$nodes$'\n' == *$'\n'"node/$node"$'\n'* ]] || return 1
+  done
 }
 
 # The worker keeps its kubelet's client certificate, but its Node object is gone from the new etcd.
 e2e_rebuild_worker() {
-  e2e_wait 180 eval '[[ $(kubectl --request-timeout=30s get nodes -o name | wc -l) -ge 1 ]]' || e2e_fail worker "the control plane did not register"
+  e2e_wait 180 e2e_rebuild_listed "${E2E_CPS[@]}" || e2e_fail worker "not every control plane registered within 3 minutes: ${E2E_CPS[*]}"
   sleep 120
   e2e_say "finding: before the worker's kubelet restarts, the nodes are: $(kubectl --request-timeout=30s get nodes -o name | tr '\n' ' ')"
   e2e_runbook "kubectl get nodes"
   if ! e2e_broken "$E2E_STAGE:worker"; then
     e2e_runbook "talosctl -n $B_WORKER_IP service kubelet restart"
   fi
-  e2e_wait 300 eval '[[ $(kubectl --request-timeout=30s get nodes -o name | wc -l) == 2 ]]' || e2e_fail worker "the worker did not register with the new control plane within 5 minutes"
+  e2e_wait 300 e2e_rebuild_listed "${E2E_CPS[@]}" small-worker-1 || e2e_fail worker "the worker did not register with the new control plane within 5 minutes"
   e2e_runbook "kubectl get nodes"
 }
 
@@ -150,7 +141,7 @@ e2e_judge_rebuild_nodes() {
     e2e_host_ssh virsh suspend small-worker-1
     kubectl --request-timeout=210s wait --for=condition=Ready=Unknown node/small-worker-1 --timeout=120s
   fi
-  e2e_wait 300 e2e_nodes_ready || e2e_fail nodes "both nodes must be Ready after the rebuild"
+  e2e_wait 300 e2e_nodes_ready || e2e_fail nodes "every node must be Ready after the rebuild"
 }
 
 e2e_judge_rebuild_flux() {
@@ -216,6 +207,7 @@ e2e_rebuild_stage() {
   cat "$E2E_WORK/rebuild-sync-dry.log" >&2
   e2e_step rebuild-sync-apply "$E2E_WORK/rebuild-sync-apply.log" e2e_rebuild_sync_apply
   e2e_step rebuild-etcd "$E2E_WORK/rebuild-etcd.log" e2e_rebuild_etcd
+  [[ $E2E_THREE != true ]] || e2e_step rebuild-join "$E2E_WORK/rebuild-join.log" e2e_judge_etcd join
   e2e_step rebuild-worker "$E2E_WORK/rebuild-worker.log" e2e_rebuild_worker
   e2e_step rebuild-flux-bootstrap "$E2E_WORK/rebuild-flux-bootstrap.log" e2e_rebuild_flux
   for step in nodes flux pods lost data sync; do

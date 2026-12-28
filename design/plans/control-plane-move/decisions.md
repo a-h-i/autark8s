@@ -117,6 +117,13 @@
 - **The goal stays first.** Rejected: the trigger before the goal on recovery pages. The title and the trigger's words already say whose page it is, and an exception would make these pages open unlike the other runbooks.
 - **"Host", not "server",** as on every other page, and not explained again in each runbook.
 - **"Ask for help" leads to the repository's GitHub Discussions.** Rejected: a public issue. Ahmed sets up what is needed there.
+- **Changed since:** a stop no longer leads there, see "A stop says how to stop safely" below.
+
+### A stop says how to stop safely
+
+- **Decided (Ahmed, 2026-12-28, [#1335](https://github.com/a-h-i/autark8s/issues/1335)):** a stop says what to leave alone and keep, then which page of ours comes next, or that there are no steps for the case yet. It never leads to GitHub Discussions. The entry page alone keeps a link, for a reader who has answered all its questions.
+- **Decided with it:** the runbook guide gives reasons in place of its limits on links and sentences. What prevents damage stays a rule, and so do the five opening bullets.
+- **Why:** a reader in an outage needs to know now what not to touch. The limit of one link on the first screen also clashed with the stop's own link.
 
 ### A command that asks is answered on the page
 

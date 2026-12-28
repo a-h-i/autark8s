@@ -16,7 +16,7 @@ talos_image() {
   grep -q "^FROM ghcr.io/siderolabs/talos:$version@sha256:" "$folder/Containerfile" || {
     echo "the fixture runs Talos $version: pin that version's image in $folder/Containerfile"; return 1
   }
-  hash=$(cat "$folder/Containerfile" "$folder/runc.go" "$repo/mise.lock" | sha256sum) || return
+  hash=$(cat "$folder/Containerfile" "$folder/runc.go" "$repo/images/go/mise.toml" "$repo/images/go/mise.lock" | sha256sum) || return
   talos_image=localhost/autark8s-talos-test-node:${hash:0:12}
   ! podman image exists "$talos_image" || return 0
   podman build -q -t "$talos_image" -f "$folder/Containerfile" "$repo" >/dev/null

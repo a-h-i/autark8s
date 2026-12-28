@@ -290,7 +290,7 @@
       "groupName": "alloy"
     },
     {
-      "description": "Go in mise.toml and the go lines of the go.mod files: one pull request",
+      "description": "Go in mise.toml and images/go, and the go lines of the go.mod files: one pull request",
       "matchDepNames": ["go"],
       "groupName": "go"
     },
@@ -399,22 +399,26 @@
       "allowedVersions": "/^1\\.\\d*[02468]\\./"
     },
     {
-      "description": "A tool projects run has the same pin in mise.toml, in the starter's mise/autark8s.toml and in the Forgejo fixture (the tool-pins check), so one pull request moves the three: lock the platform and the fixture again whole, for the dependency files of the tools the bumped one installs",
+      "description": "A tool projects run has the same pin in mise.toml, in the starter's mise/autark8s.toml and in the Forgejo fixture, and images/go has the Go of mise.toml (the tool-pins check), so one pull request moves them: lock the platform, the images' Go and the fixture again whole, for the dependency files of the tools the bumped one installs",
       "matchManagers": ["mise"],
       "matchFileNames": [
         "mise.toml",
         "cli/internal/project/starter/mise/autark8s.toml",
-        "fixture-projects/forgejo/mise.toml"
+        "fixture-projects/forgejo/mise.toml",
+        "images/go/mise.toml"
       ],
       "postUpgradeTasks": {
         "commands": [
           "mise trust mise.toml",
           "mise trust fixture-projects/forgejo/mise.toml",
+          "mise trust images/go/mise.toml",
           "mise lock",
+          "mise -C images/go lock",
           "mise -C fixture-projects/forgejo lock"
         ],
         "fileFilters": [
           "mise.lock",
+          "images/go/mise.lock",
           "fixture-projects/forgejo/mise.lock",
           ".mise/locks/pipx-ansible-core/**",
           "fixture-projects/forgejo/.mise/locks/pipx-ansible-core/**",

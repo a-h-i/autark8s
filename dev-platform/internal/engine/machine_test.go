@@ -488,7 +488,7 @@ func TestADrivesFormatIsReadFromTheImagesBytesNotItsName(t *testing.T) {
 	}
 	dir := t.TempDir()
 	raw := filepath.Join(dir, "raw.qcow2")
-	if err := os.WriteFile(raw, bytes.Repeat([]byte("RAW BYTES\n"), 1<<10), 0o600); err != nil {
+	if err := os.WriteFile(raw, bytes.Repeat([]byte("RAW BYTES\x00"), 1<<10), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	qcow2 := filepath.Join(dir, "qcow2.img")
@@ -503,7 +503,7 @@ func TestADrivesFormatIsReadFromTheImagesBytesNotItsName(t *testing.T) {
 			t.Fatalf("a drive from %s: %v", filepath.Base(image), err)
 		}
 	}
-	if head := firstBytes(t, e.files.drive("srv-0001", 0), 10<<10); !bytes.Equal(head, bytes.Repeat([]byte("RAW BYTES\n"), 1<<10)) {
+	if head := firstBytes(t, e.files.drive("srv-0001", 0), 10<<10); !bytes.Equal(head, bytes.Repeat([]byte("RAW BYTES\x00"), 1<<10)) {
 		t.Fatal("a raw image named .qcow2 was not copied as it is")
 	}
 	if head := firstBytes(t, e.files.drive("srv-0002", 0), 4); bytes.Equal(head, []byte("QFI\xfb")) {
@@ -552,5 +552,91 @@ func TestADriveIsNeverWrittenFromAQcow2ImagesExternalDataFile(t *testing.T) {
 	}
 	if _, err := os.Stat(e.files.drive("srv-0001", 0)); !errors.Is(err, os.ErrNotExist) {
 		t.Fatalf("the drive was written: %v", err)
+	}
+}
+
+func TestRawImageRefusesTextAndShortFiles(t *testing.T) {
+	if _, err := exec.LookPath("qemu-img"); err != nil {
+		t.Skip("qemu-img is not installed")
+	}
+	path := filepath.Join(t.TempDir(), "cloud.img")
+	for reason, data := range map[string][]byte{
+		"empty":                   nil,
+		"shorter than one sector": {0x00},
+		"text":                    []byte(`{"name":"` + strings.Repeat("a", 1024) + `"}`),
+		"text/html":               []byte("<html>\xfc" + strings.Repeat("x", 2<<20)),
+		"":                        append(make([]byte, 4096), bytes.Repeat([]byte{0xff}, 512)...),
+	} {
+		if err := os.WriteFile(path, data, 0600); err != nil {
+			t.Fatal(err)
+		}
+		e := Engine{images: QemuImg{}}
+		err := e.intakeImage(t.Context(), path, filepath.Join(filepath.Dir(path), "drive.raw"), 1)
+		if reason == "" {
+			if err != nil {
+				t.Error(err)
+			}
+		} else if code(err) != protocol.CodeInvalid || !strings.Contains(err.Error(), path) || !strings.Contains(err.Error(), reason) {
+			t.Errorf("expected refusal naming %s and %q, got %v", path, reason, err)
+		}
+	}
+}
+
+func TestQCOW2IntakeAllowsLeaksButRefusesDamage(t *testing.T) {
+	if _, err := exec.LookPath("qemu-img"); err != nil {
+		t.Skip("qemu-img is not installed")
+	}
+	dir := t.TempDir()
+	path := filepath.Join(dir, "cloud.qcow2")
+	if out, err := exec.Command("qemu-img", "create", "-q", "-f", "qcow2", "-o", "cluster_size=65536", path, "1M").CombinedOutput(); err != nil {
+		t.Fatalf("qemu-img create: %v: %s", err, out)
+	}
+	const cluster = 65536
+	// Count an unused fifth cluster in the first refcount block.
+	f, err := os.OpenFile(path, os.O_RDWR, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := f.Truncate(5 * cluster); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.WriteAt([]byte{0, 1}, 2*cluster+4*2); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.Close(); err != nil {
+		t.Fatal(err)
+	}
+	var exit *exec.ExitError
+	if err := exec.Command("qemu-img", "check", "-q", path).Run(); !errors.As(err, &exit) || exit.ExitCode() != 3 {
+		t.Fatalf("expected leaked clusters: %v", err)
+	}
+	e := Engine{images: QemuImg{}}
+	if err := e.intakeImage(t.Context(), path, filepath.Join(dir, "good.raw"), 1); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Truncate(path, cluster); err != nil {
+		t.Fatal(err)
+	}
+	if err := e.firstRead(t.Context(), path, 1); code(err) != protocol.CodeInvalid {
+		t.Fatalf("truncated image before recording: %v", err)
+	}
+	err = e.intakeImage(t.Context(), path, filepath.Join(dir, "bad.raw"), 1)
+	if code(err) != protocol.CodeInvalid || !strings.Contains(err.Error(), path) || !strings.Contains(err.Error(), "damaged or was not closed cleanly") || !strings.Contains(err.Error(), "qemu-img check -r all") {
+		t.Fatalf("truncated image: %v", err)
+	}
+}
+
+func TestQCOW2CheckKeepsTheToolsDiagnostic(t *testing.T) {
+	if _, err := exec.LookPath("qemu-img"); err != nil {
+		t.Skip("qemu-img is not installed")
+	}
+	file, err := os.CreateTemp(t.TempDir(), "empty")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer file.Close()
+	err = checkQCOW2(t.Context(), file)
+	if code(err) != protocol.CodeInternal || !strings.Contains(err.Error(), "qemu-img:") {
+		t.Fatalf("check of an empty file: %v", err)
 	}
 }

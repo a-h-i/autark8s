@@ -8,6 +8,7 @@
 #MISE   "ansible/ansible_collections/autark8s/host/roles/api_proxy/templates/haproxy.cfg.j2",
 #MISE   "cli/internal/upgrade/testdata/talosctl-upgrade-k8s.yaml",
 #MISE   "fixture-projects/small/**",
+#MISE   "images/go/**",
 #MISE   "images/talos-test-node/**",
 #MISE   "mise.lock",
 #MISE   "mise.toml",
@@ -293,6 +294,8 @@ same_lines() { diff <(printf '%s\n' "$1") <(printf '%s\n' "$2"); }
     return 1
   }
 
+  same_lines "all 4 nodes of small are Ready on Kubernetes $version"$'\n'"upgraded small to Kubernetes $version: run \`autark8s cluster sync small\` next" \
+    "$(tr -d '\r' <<<"$output" | tail -n 2)"
   same_lines "" "$(checked "$output")"
   # kube-proxy's pods are replaced after the command ends.
   eventually 120 is_on "$version"

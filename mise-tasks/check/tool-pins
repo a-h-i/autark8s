@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-#MISE description="The starter's tools and Ansible collections are pinned alike here and in the fixtures"
+#MISE description="The starter's tools and Ansible collections are pinned alike here and in the fixtures, and the images' Go as here, their only tool"
 #MISE tags=["check"]
 # shellcheck shell=bash
 # This Source Code Form is subject to the terms of the Mozilla Public
@@ -15,6 +15,8 @@ source "$(dirname -- "${BASH_SOURCE[0]}")/../../scripts/lib/check-task.sh"
 check_tool_pins() {
   local starter=cli/internal/project/starter/mise/autark8s.toml file want got tool version bad=0
   check_collection_pins || bad=1
+  check_image_go_pin || bad=1
+  check_image_tools || bad=1
   [[ -f $REPO_ROOT/$starter ]] || return "$bad"
   want=$(tool_pins "$starter") || return 1
   for file in mise.toml fixture-projects/forgejo/mise.toml; do
@@ -30,6 +32,53 @@ check_tool_pins() {
     done <<<"$want"
   done
   return "$bad"
+}
+
+# check_image_go_pin: images/go, which the images build with, pins the Go of mise.toml and mise.lock. Passes when the tree has no images/go.
+check_image_go_pin() {
+  [[ -d $REPO_ROOT/images/go ]] || return 0
+  python3 - "$REPO_ROOT" <<'PY'
+import sys, tomllib
+
+root, differ = sys.argv[1], False
+for name in ("mise.toml", "mise.lock"):
+    pins = []
+    for path in (name, f"images/go/{name}"):
+        try:
+            with open(f"{root}/{path}", "rb") as f:
+                pins.append(tomllib.load(f).get("tools", {}).get("go"))
+        except (OSError, tomllib.TOMLDecodeError) as err:
+            sys.exit(f"{path}: {err}")
+    if pins[0] is None or pins[0] != pins[1]:
+        print(f"images/go/{name}: Go is not pinned as {name} pins it")
+        differ = True
+if differ:
+    print("Set the same version in mise.toml and images/go/mise.toml, then run `mise lock` and `mise -C images/go lock`.")
+sys.exit(differ)
+PY
+}
+
+# check_image_tools: every call of mise in a file under images/ is one of a few forms, on the tools of images/go/mise.toml.
+check_image_tools() {
+  [[ -d $REPO_ROOT/images/go ]] || return 0
+  python3 - "$REPO_ROOT" <<'PY'
+import pathlib, re, sys, tomllib
+
+root, bad = pathlib.Path(sys.argv[1]), False
+pins = {root / "images/go/mise.toml", root / "images/go/mise.lock"}
+tool = "(?:" + "|".join(map(re.escape, tomllib.loads((root / "images/go/mise.toml").read_text())["tools"])) + ")"
+allowed = re.compile(f"mise (trust|install --locked( {tool})+|where {tool})")
+for path in sorted((root / "images").rglob("*")):
+    if path.is_symlink() or not path.is_file() or path in pins:
+        continue
+    # Comments, FROM and COPY run nothing.
+    text = re.sub(r"(?m)^\s*(#|FROM |COPY ).*\n?", "", path.read_text(errors="replace")).replace("\\\n", " ")
+    for call in [" ".join(found.split()) for found in re.findall(r"(?<![\w.-])mise(?![\w.:/-])[^&|;()`\n]*", text)]:
+        if not allowed.fullmatch(call):
+            print(f"{path.relative_to(root)}: `{call}` is not `mise trust`, `mise install --locked <tools>` or `mise where <tool>`, on the tools of images/go/mise.toml")
+            bad = True
+sys.exit(bad)
+PY
 }
 
 # check_collection_pins: ansible/requirements.yml, which builds and tests the platform, and the fixtures take the starter's

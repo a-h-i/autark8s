@@ -11,7 +11,6 @@ import (
 	"fmt"
 	"io"
 	"os"
-	"path/filepath"
 	"strconv"
 	"strings"
 	"unicode"
@@ -19,6 +18,7 @@ import (
 
 	"github.com/a-h-i/autark8s/cli/internal/openssh"
 	"github.com/a-h-i/autark8s/cli/internal/tool"
+	"github.com/a-h-i/autark8s/cli/internal/topology"
 )
 
 // printable is text with what a terminal would act on replaced.
@@ -144,7 +144,7 @@ func List(ctx context.Context, root string, out io.Writer) error {
 
 // Status shows the Robot server of one project host.
 func Status(ctx context.Context, root, name string, noSSH bool, out io.Writer) error {
-	if filepath.Base(name) != name {
+	if !topology.IsName(name) {
 		return fmt.Errorf("unknown host %q", name)
 	}
 	h, err := readIdentity(root, name)
