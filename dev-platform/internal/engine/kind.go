@@ -7,7 +7,6 @@ package engine
 import (
 	"context"
 	"os"
-	"path/filepath"
 	"slices"
 
 	"github.com/a-h-i/autark8s/dev-platform/protocol"
@@ -51,7 +50,7 @@ type instance struct {
 // definition is how a service is to run.
 type definition struct {
 	Container Container
-	// Files are what the container reads as it starts, by their path in the service's folder.
+	// Files are what the container reads as it starts, by their path in the service's folder, each in a folder it mounts.
 	Files map[string]string
 	// Ready waits until the service answers.
 	Ready func(context.Context) error
@@ -160,11 +159,6 @@ func (e *Engine) filesUp(ctx context.Context, unit, folder string, d definition)
 	}
 	for _, m := range d.Container.Mounts {
 		if err := os.MkdirAll(m.Host, 0o700); err != nil {
-			return err
-		}
-	}
-	for name := range d.Files {
-		if err := os.MkdirAll(filepath.Dir(filepath.Join(folder, name)), 0o700); err != nil {
 			return err
 		}
 	}
