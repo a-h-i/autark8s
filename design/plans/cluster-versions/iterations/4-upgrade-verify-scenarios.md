@@ -6,6 +6,7 @@ Iteration 4 of [the plan](../design.md#iterations). After an upgrade that succee
 
 - **What the adopter types does not change.** No new flag.
 - **It reuses [the check of etcd and the nodes](../../../kubernetes-upgrades.md#the-check-of-etcd-and-the-nodes):** the same reads, the same lines, the same time limit. It adds the version each node's kubelet reports.
+- **It is the same check in the code,** called once more, and [one serializer prints its state](../decisions.md#the-check-returns-a-state-and-one-serializer-prints-it) at every point.
 - **It is small on purpose.** `talosctl` already waits on each node for its kubelet to restart and its node to update, so this mostly confirms. What it adds is a node that passed its step and broke later in the run, and a statement of our own.
 
 ## The rule
