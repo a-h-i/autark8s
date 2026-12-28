@@ -886,6 +886,28 @@ func TestAStartThatFailsLeavesARunningServiceRunning(t *testing.T) {
 	}
 }
 
+func TestAKindANewerEngineRecordedIsRefused(t *testing.T) {
+	w := s3World(t)
+	if _, err := w.engine.store.db.Exec("INSERT INTO services (namespace, kind, secret) VALUES ('dev', 'mail', '')"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := w.client.Services(ctxTests, "dev"); code(err) != protocol.CodeInternal || !strings.Contains(err.Error(), `"mail"`) || !strings.Contains(err.Error(), "run a newer engine") {
+		t.Errorf("service ls: %v", err)
+	}
+}
+
+func TestNoZoneTakesAServicesName(t *testing.T) {
+	w := s3World(t)
+	for _, kind := range protocol.ServiceKinds {
+		for _, name := range aboutOf(kind, devSuffix).Names {
+			zone := strings.TrimPrefix(name, "*.")
+			if _, err := w.client.AddZone(ctxTests, "dev", zone); code(err) != protocol.CodeRefused || !strings.Contains(err.Error(), "names the namespace's") {
+				t.Errorf("zone %s, a name of the %s service: %v", zone, serviceName(kind), err)
+			}
+		}
+	}
+}
+
 func TestAServiceThatCannotBeShownSaysWhy(t *testing.T) {
 	w := oidcWorld(t)
 	w.startS3("dev")

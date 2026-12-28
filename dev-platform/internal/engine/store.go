@@ -12,6 +12,7 @@ import (
 	"net/netip"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"syscall"
 
@@ -662,7 +663,8 @@ type serviceRecord struct {
 	Failed bool
 }
 
-// services reads every service, or one namespace's when it is named, by namespace and kind, each with its zones.
+// services reads every service, or one namespace's when it is named, by namespace and kind, each with its zones. It
+// refuses a kind that a newer engine recorded.
 func (r reader) services(ctx context.Context, namespace string) ([]serviceRecord, error) {
 	rows, err := r.q.QueryContext(ctx, `SELECT s.namespace, s.kind, s.secret, s.ca_certificate, s.failed, z.zone
 		FROM services s LEFT JOIN zones z ON z.namespace = s.namespace AND z.kind = s.kind
@@ -677,6 +679,9 @@ func (r reader) services(ctx context.Context, namespace string) ([]serviceRecord
 		var zone sql.NullString
 		if err := rows.Scan(&s.Namespace, &s.Kind, &s.Secret, &s.CACertificate, &s.Failed, &zone); err != nil {
 			return nil, err
+		}
+		if !slices.Contains(protocol.ServiceKinds, s.Kind) {
+			return nil, fail(protocol.CodeInternal, "the record holds a service of kind %q in namespace %s, which this engine does not know: run a newer engine", s.Kind, s.Namespace)
 		}
 		if n := len(records); n == 0 || records[n-1].Namespace != s.Namespace || records[n-1].Kind != s.Kind {
 			records = append(records, s)
