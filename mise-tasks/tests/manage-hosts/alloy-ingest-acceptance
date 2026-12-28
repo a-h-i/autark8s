@@ -1,0 +1,223 @@
+#!/usr/bin/env -S scripts/traced bats
+#MISE description="A host's Alloy follows the project's ingest, from the project's files to its service in a container"
+#MISE depends=["build:cli", "ansible-deps"]
+#MISE sources=[
+#MISE   "scripts/traced",
+#MISE   "ansible/ansible_collections/**",
+#MISE   "images/alma-test-host/Containerfile*",
+#MISE   "scripts/test-slice",
+#MISE   "tests/scripts/test_host.bash",
+#MISE   "!@gitignore",
+#MISE   "!**/__pycache__/**",
+#MISE ]
+#MISE outputs=[".cache/test-notes/manage-hosts-alloy-ingest-acceptance"]
+#MISE output="summary"
+#MISE cache={enabled=true, command_inputs=["scripts/test-capabilities"]}
+# shellcheck shell=bats
+# shellcheck disable=SC2154 # test_host.bash sets repo, host_id and host_port
+# This Source Code Form is subject to the terms of the Mozilla Public
+# License, v. 2.0. If a copy of the MPL was not distributed with this
+# file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+# The acceptance tests of scenarios 1, 2, 5, 6 and 7 of
+# design/plans/observability-from-the-project/iterations/3-a-hosts-alloy-scenarios.md: a project's files, through
+# `autark8s host configure` and `host update`, to Alloy on an AlmaLinux container with systemd.
+# Whoever builds the iteration does not change this file.
+#
+# A container can't take the whole host playbook: `host configure` runs its roles trust_roots and alloy, as the playbook
+# lists them. `host update` runs whole, and finds no package of the distribution to update. Alloy comes from Grafana's repository.
+
+load ../../../tests/scripts/test_host
+
+password_file=ansible/inventory/group_vars/hosts.sops.yaml
+old_version=1.22.0
+
+setup() {
+  repo=$(cd "$BATS_TEST_DIRNAME/../../.." && pwd -P)
+  export BATS_TEST_TIMEOUT=600
+  needs_podman
+  cd "$BATS_TEST_TMPDIR" || return
+  export ANSIBLE_CONFIG=$BATS_TEST_TMPDIR/ansible.cfg ANSIBLE_LOCAL_TEMP=$BATS_TEST_TMPDIR/tmp ANSIBLE_NOCOLOR=1
+  export ANSIBLE_COLLECTIONS_PATH=$repo/ansible:$repo/ansible/collections ANSIBLE_PIPELINING=True
+  : >"$ANSIBLE_CONFIG"
+  start_test_host --timeout 600
+  assert_in_test_host
+  # The image has no auditd, whose log Alloy reads: its config and its folder as the package leaves them, and a restart that does nothing.
+  inside sh -c 'sed -i "s/^enabled=1/enabled=0/" /etc/yum.repos.d/*.repo &&
+    mkdir -p /etc/audit && echo "log_group = root" >/etc/audit/auditd.conf && mkdir -m 0700 /var/log/audit &&
+    ln -s /usr/bin/true /usr/sbin/service'
+  playbook_for_a_container
+  project
+}
+
+teardown() {
+  stop_test_host
+}
+
+# playbook_for_a_container: an ansible-playbook first on PATH that runs the host playbook with the roles a container can take.
+playbook_for_a_container() {
+  local real
+  real=$(mise which ansible-playbook 2>/dev/null || command -v ansible-playbook)
+  yq '[.[] | select(.name != "Show*")
+    | .roles |= [.[] | select((.role // .) == "trust_roots" or (.role // .) == "alloy")]
+    | .collections = ["autark8s.host"]]' "$repo/ansible/ansible_collections/autark8s/host/playbooks/host.yml" >host.yml
+  [ "$(yq '.[].roles | length' host.yml)" = 2 ]
+  mkdir bin
+  cat >bin/ansible-playbook <<STUB
+#!/usr/bin/env bash
+[ "\$1" != autark8s.host.host ] || set -- "$BATS_TEST_TMPDIR/host.yml" "\${@:2}"
+exec "$real" "\$@"
+STUB
+  chmod +x bin/ansible-playbook
+  export PATH=$BATS_TEST_TMPDIR/bin:$PATH
+}
+
+# project: a new project with host-1, and no ingest and no password.
+project() {
+  age-keygen -o age.key 2>/dev/null
+  export SOPS_AGE_KEY_FILE=$BATS_TEST_TMPDIR/age.key
+  autark8s init project --checkout "$repo" >/dev/null
+  cd project || return
+  # Without mise.toml the CLI takes its tools from PATH.
+  rm mise.toml
+  yq -i '.dns.infra.zone = "infra.example.com"' autark8s.yaml
+  autark8s admin add ada --age "$(age-keygen -y "$SOPS_AGE_KEY_FILE")" >/dev/null
+  autark8s host add host-1 --address 192.0.2.1 --region home --cpus 4 --memory-mib 65536 >/dev/null
+}
+
+# has_password: the project gets a password for its hosts, of a known value.
+has_password() {
+  autark8s secret new "$password_file" alloy_ingest_password >/dev/null
+  sops set "$password_file" '["alloy_ingest_password"]' '"sentinel-of-the-hosts"'
+}
+
+# on_host <verb> [arguments for ansible-playbook]: `autark8s host <verb> host-1` for real, which must pass.
+on_host() {
+  try_on_host "$1" --apply "${@:2}"
+  [ "$status" -eq 0 ] || {
+    echo "$output"; return 1
+  }
+}
+
+# try_on_host <verb> <--apply|--dry-run> [arguments for ansible-playbook]: the same, on the container.
+try_on_host() {
+  local apply=()
+  [ "$2" != --apply ] || apply=(--apply)
+  run autark8s host "$1" host-1 "${apply[@]}" -- -e ansible_host=127.0.0.1 -e "ansible_port=$host_port" -e ansible_user=root \
+    -e "ansible_ssh_private_key_file=$BATS_TEST_TMPDIR/key" -e ansible_python_interpreter=/usr/bin/python3 \
+    -e '{"ansible_ssh_common_args": "-F /dev/null -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o IdentitiesOnly=yes"}' "${@:3}"
+}
+
+# alloy_is <"off"|"on">: Alloy is installed, and its service is neither running nor enabled, or both.
+alloy_is() {
+  local want="inactive disabled" got
+  [ "$1" = off ] || want="active enabled"
+  inside rpm -q alloy >/dev/null || {
+    echo "Alloy is not installed"; return 1
+  }
+  got=$(inside sh -c 'echo "$(systemctl is-active alloy) $(systemctl is-enabled alloy)"')
+  [ "$got" = "$want" ] || {
+    echo "Alloy is $got, want $want"; return 1
+  }
+}
+
+# sends_to <address>: every address of ours in the config the running Alloy loaded is at this one.
+sends_to() {
+  local got
+  got=$(inside sh -c 'grep -rhoE "https://[a-z0-9.-]+\.example\.(com|net)" /etc/alloy | sort -u')
+  [ "$got" = "$1" ] || {
+    echo "Alloy sends to: $got; want $1"; return 1
+  }
+}
+
+# reads_the_audit_log: Alloy's user gets into the audit log's folder.
+reads_the_audit_log() { inside runuser -u alloy -- ls /var/log/audit; }
+
+# has_nothing_of_ours: Alloy's config is the package's own, and the password is nowhere in /etc.
+has_nothing_of_ours() {
+  local changed
+  changed=$(inside rpm -V alloy | grep -F /etc/alloy/) && {
+    echo "not as the package has it: $changed"; return 1
+  }
+  run inside grep -rlF sentinel-of-the-hosts /etc
+  [ -z "$output" ]
+}
+
+# starts: how often the host's systemd has started Alloy.
+starts() { inside journalctl -u alloy -o cat | grep -c '^Started'; }
+
+# alloy_version: the version the host has.
+alloy_version() { inside rpm -q --qf '%{VERSION}' alloy; }
+
+@test "scenarios 1, 2 and 5: a host's Alloy is off without an ingest, runs once one is stated, and is off again once it is dropped" {
+  on_host configure
+  alloy_is off
+  has_nothing_of_ours
+  run reads_the_audit_log
+  [ "$status" -ne 0 ]
+  on_host configure
+  [[ "$output" == *"changed=0 "* ]] || {
+    echo "$output"; return 1
+  }
+
+  autark8s observability set --url https://telemetry.example.net --apply >/dev/null
+  has_password
+  on_host configure
+  alloy_is on
+  sends_to https://telemetry.example.net
+  [[ "$output" != *sentinel-of-the-hosts* ]]
+  inside grep -rqF sentinel-of-the-hosts /etc
+  reads_the_audit_log
+
+  autark8s observability unset --apply >/dev/null
+  try_on_host configure --dry-run
+  [ "$status" -eq 0 ] && [[ "$output" =~ changed=[1-9] ]] || {
+    echo "$output"; return 1
+  }
+  alloy_is on
+  on_host configure
+  alloy_is off
+}
+
+@test "scenario 1: a password from before is unused and refused by nothing, and a change of trust.roots starts no Alloy" {
+  has_password
+  on_host configure
+  alloy_is off
+  has_nothing_of_ours
+  openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:P-256 -nodes -keyout /dev/null -out root.pem -days 2 -subj "/CN=Test root" 2>/dev/null
+  yq -i '.trust.roots = ["root.pem"]' autark8s.yaml
+  on_host configure
+  alloy_is off
+}
+
+@test "scenario 6: host update moves a running Alloy and restarts it, and moves one that is off without starting it" {
+  local before
+  autark8s observability set --url https://telemetry.example.net --apply >/dev/null
+  has_password
+  on_host configure -e "alloy_version=$old_version"
+  alloy_is on
+  [ "$(alloy_version)" = "$old_version" ]
+  before=$(inside systemctl show -P MainPID alloy)
+  on_host update
+  alloy_is on
+  [ "$(alloy_version)" != "$old_version" ]
+  [ "$(inside systemctl show -P MainPID alloy)" != "$before" ]
+
+  on_host update -e "alloy_version=$old_version"
+  inside systemctl disable --now alloy
+  before=$(starts)
+  [ "$before" -gt 0 ]
+  on_host update
+  [ "$(alloy_version)" != "$old_version" ]
+  alloy_is off
+  [ "$(starts)" = "$before" ]
+}
+
+@test "scenario 7: the hosts' own address in the password's file has no effect" {
+  has_password
+  sops set "$password_file" '["alloy_ingest_url_unencrypted"]' '"https://left-over.example.com"'
+  autark8s observability set --url https://telemetry.example.net --apply >/dev/null
+  on_host configure
+  alloy_is on
+  sends_to https://telemetry.example.net
+}
