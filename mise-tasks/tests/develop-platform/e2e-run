@@ -158,6 +158,11 @@ load ../../../tests/scripts/e2e_run
   fi
 }
 
+# age <path> <minutes>: makes the path that old.
+age() {
+  python3 -c 'import os, sys, time; os.utime(sys.argv[1], (time.time() - 60 * int(sys.argv[2]),) * 2)' "$1" "$2"
+}
+
 # killed_run <call> [args]: starts a run whose call to the platform hangs, and kills it there. Sets $name, and the namespaces the platform then lists.
 killed_run() {
   "$repo/tests/e2e/run" services "${@:2}" >/dev/null 2>&1 3>&- &
@@ -183,6 +188,14 @@ killed_run() {
   [[ "$(ls "$XDG_RUNTIME_DIR/autark8s-e2e")" == logs-e2e-* ]]
 }
 
+@test "a killed run that never got a namespace leaves nothing after half an hour" {
+  STUB_HANG_START=1 killed_run "service start"
+  age "$XDG_RUNTIME_DIR/autark8s-e2e/$name.pid" 31
+  STUB_NAMESPACES='{"namespaces":[]}' run "$repo/tests/e2e/run" services
+  [ -z "$(ls -A "$TMPDIR")" ]
+  [ ! -e "$XDG_RUNTIME_DIR/autark8s-e2e/$name.work" ]
+}
+
 @test "a run killed while it cleaned up is cleaned up by the next one" {
   STUB_FAIL_START=s3 STUB_HANG_RM=1 killed_run "namespace rm"
   run "$repo/tests/e2e/run" services
@@ -193,6 +206,9 @@ killed_run() {
 @test "a killed run whose namespace is not listed yet keeps its record until it can no longer appear" {
   STUB_HANG_START=1 killed_run "service start"
   listed=$STUB_NAMESPACES
+  STUB_NAMESPACES='{"namespaces":[]}' run "$repo/tests/e2e/run" services
+  [ -e "$XDG_RUNTIME_DIR/autark8s-e2e/$name.work" ]
+  age "$XDG_RUNTIME_DIR/autark8s-e2e/$name.pid" 25
   STUB_NAMESPACES='{"namespaces":[]}' run "$repo/tests/e2e/run" services
   [ -e "$XDG_RUNTIME_DIR/autark8s-e2e/$name.work" ]
   STUB_NAMESPACES=$listed run "$repo/tests/e2e/run" services
@@ -242,7 +258,7 @@ killed_run() {
 @test "the logs of failed runs go after three days" {
   export STUB_FAIL_START=s3
   mkdir -p "$XDG_RUNTIME_DIR/autark8s-e2e/logs-e2e-old-abc123" "$XDG_RUNTIME_DIR/autark8s-e2e/logs-e2e-new-abc123"
-  python3 -c 'import os, sys, time; os.utime(sys.argv[1], (time.time() - 3 * 86400 - 60,) * 2)' "$XDG_RUNTIME_DIR/autark8s-e2e/logs-e2e-old-abc123"
+  age "$XDG_RUNTIME_DIR/autark8s-e2e/logs-e2e-old-abc123" 4321
   run "$repo/tests/e2e/run" services
   [ ! -e "$XDG_RUNTIME_DIR/autark8s-e2e/logs-e2e-old-abc123" ]
   [ -d "$XDG_RUNTIME_DIR/autark8s-e2e/logs-e2e-new-abc123" ]

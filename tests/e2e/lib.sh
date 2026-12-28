@@ -130,8 +130,8 @@ e2e_keep_logs() {
 # Removes what a killed run of this user left, unless it ran with --keep, and names the namespaces it can't tell the run of.
 e2e_leftovers() {
   local names record name pid work killed=()
-  # Without XDG_RUNTIME_DIR the folder has a fixed path, which another user can make first.
-  if [[ -O $E2E_RUNS && ! -L $E2E_RUNS ]]; then
+  # Without XDG_RUNTIME_DIR, which is private, others may write records.
+  if [[ -n ${XDG_RUNTIME_DIR:-} && -d $E2E_RUNS ]]; then
     find "$E2E_RUNS" -maxdepth 1 -type d -name 'logs-*' -mtime +2 -exec rm -rf -- {} + || true
     # Before the namespaces are listed: a run that starts and dies after that is the next run's.
     for record in "$E2E_RUNS"/e2e-*.work; do
@@ -150,8 +150,8 @@ e2e_leftovers() {
         e2e_say "it was not removed: autark8s-dev namespace rm $name"
         continue
       fi
-    elif [[ -z $(find "$record.pid" -mmin +5 2>/dev/null) ]]; then
-      # The platform may still be making it.
+    elif [[ -z $(find "$record.pid" -mmin +30 2>/dev/null) ]]; then
+      # The platform may still be making it: a run asks for 12 minutes, and the engine works on a request for 10.
       continue
     fi
     work=$(cat "$record.work" 2>/dev/null || true)
