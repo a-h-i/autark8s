@@ -282,17 +282,22 @@ e2e_survivor_sync() {
   date +%s >"$E2E_WORK/survivor-applied"
 }
 
+# etcd's members are the three control planes, and all of them vote. A new one is a learner at first.
+e2e_survivor_voters() {
+  [[ $(e2e_quorum_members "$S_IP" | awk '{ print $1, $3 }') == $'small-cp-1 false\nsmall-cp-2 false\nsmall-cp-3 false' ]]
+}
+
 # Step 5 of the page, item 1, within its 10 minutes. --break etcd pauses a new control plane before the members are asked.
 e2e_judge_survivor_etcd() {
-  local left members
+  local left
   if e2e_broken survivor:etcd; then
     e2e_select_host "${S_LOST_HOSTS[1]}"
     e2e_host_ssh virsh suspend "${S_LOST[1]}"
   fi
   left=$((600 - $(date +%s) + $(<"$E2E_WORK/survivor-applied")))
   e2e_wait "$left" e2e_quorum_one_leader || e2e_fail etcd "the three control planes do not all answer and name one leader within 10 minutes of the sync"
-  members=$(e2e_quorum_members "$S_IP" | awk '{ print $1, $3 }')
-  [[ $members == $'small-cp-1 false\nsmall-cp-2 false\nsmall-cp-3 false' ]] || e2e_fail etcd "etcd must have exactly three voting members, one on each control plane: $members"
+  left=$((600 - $(date +%s) + $(<"$E2E_WORK/survivor-applied")))
+  e2e_wait "$left" e2e_survivor_voters || e2e_fail etcd "etcd must have exactly three voting members within 10 minutes, one on each control plane: $(e2e_quorum_members "$S_IP")"
   left=$((600 - $(date +%s) + $(<"$E2E_WORK/survivor-applied")))
   e2e_wait "$left" e2e_nodes_ready || e2e_fail etcd "a node is not Ready within 10 minutes of the sync"
   left=$((600 - $(date +%s) + $(<"$E2E_WORK/survivor-applied")))
