@@ -71,12 +71,13 @@ STUB
 # origin <git args>: runs git in the bare origin.
 origin() { git -C "$ORIGIN" "$@"; }
 
-@test "creates release/vX.Y at the commit and starts host-vm and install-vm on it" {
+@test "creates release/vX.Y at the commit and starts host-vm, install-vm and macos on it" {
   run "$repo/scripts/cut-release-branch" v0.1 "$first"
   [ "$status" -eq 0 ]
   [ "$(origin rev-parse release/v0.1)" = "$first" ]
   [ "$(cat "$GH_LOG")" = "host-vm.yaml --ref release/v0.1
-install-vm.yaml --ref release/v0.1" ]
+install-vm.yaml --ref release/v0.1
+macos.yaml --ref release/v0.1" ]
 }
 
 @test "takes a commit merged to main since the last fetch" {
@@ -97,7 +98,7 @@ install-vm.yaml --ref release/v0.1" ]
 
 @test "does nothing when the branch exists at the commit and each workflow has a run on it" {
   origin branch release/v0.1 "$first"
-  GH_RUNS="host-vm.yaml install-vm.yaml" run "$repo/scripts/cut-release-branch" v0.1 "$first"
+  GH_RUNS="host-vm.yaml install-vm.yaml macos.yaml" run "$repo/scripts/cut-release-branch" v0.1 "$first"
   [ "$status" -eq 0 ]
   [[ $output == *"release/v0.1 already exists at $first"* ]]
   [ ! -e "$GH_LOG" ]
@@ -106,7 +107,7 @@ install-vm.yaml --ref release/v0.1" ]
 @test "a rerun starts the workflow that has no run on a branch it created" {
   GH_RUN_FAIL=1 run "$repo/scripts/cut-release-branch" v0.1 "$first"
   [ "$status" -eq 1 ]
-  GH_RUNS=host-vm.yaml run "$repo/scripts/cut-release-branch" v0.1 "$first"
+  GH_RUNS="host-vm.yaml macos.yaml" run "$repo/scripts/cut-release-branch" v0.1 "$first"
   [ "$status" -eq 0 ]
   [ "$(cat "$GH_LOG")" = "install-vm.yaml --ref release/v0.1" ]
 }

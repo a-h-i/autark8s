@@ -38,7 +38,7 @@ There is one notes file per version, none per candidate. Run the script again fo
 
 `<commit>` is the commit of `main` that holds the notes. All of `main` up to it ships.
 
-**The line has no branch yet:** create it. The script starts the VM workflows on it too. If it fails after it created the branch, run it again with the same commit.
+**The line has no branch yet:** create it. The script starts the VM workflows and `macos` on it too. If it fails after it created the branch, run it again with the same commit.
 
 ```sh
 git fetch origin
@@ -50,6 +50,7 @@ scripts/cut-release-branch vX.Y <commit>
 ```sh
 git fetch origin
 git push origin <commit>:refs/heads/release/vX.Y
+gh workflow run macos.yaml --ref release/vX.Y
 ```
 
 Wait until the branch's CI is green:
@@ -162,6 +163,7 @@ The branch can be reset to a commit of `main` when `main` has everything on it a
    git push --force-with-lease=release/vX.Y:<old-commit> origin <commit>:refs/heads/release/vX.Y
    gh workflow run host-vm.yaml --ref release/vX.Y
    gh workflow run install-vm.yaml --ref release/vX.Y
+   gh workflow run macos.yaml --ref release/vX.Y
    ```
 
 5. **Follow sections 4 and 5.**

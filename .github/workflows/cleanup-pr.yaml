@@ -21,10 +21,8 @@ jobs:
         env:
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}
         run: |
-          for workflow in ci.yaml macos.yaml; do
-            gh run list --workflow "$workflow" --event pull_request --commit "$HEAD_SHA" --json databaseId,status \
-              --jq '.[] | select(.status != "completed") | .databaseId'
-          done | while read -r run; do
+          gh run list --workflow ci.yaml --event pull_request --commit "$HEAD_SHA" --json databaseId,status \
+            --jq '.[] | select(.status != "completed") | .databaseId' | while read -r run; do
             gh run cancel --force "$run" || echo "run $run ended by itself"
           done
       - name: Delete the closed pull request's caches

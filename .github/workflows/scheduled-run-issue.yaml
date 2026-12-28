@@ -11,6 +11,7 @@ on:
       - codeql-python
       - host-vm-nightly
       - images
+      - macos
       - renovate
       - scan-cluster-images
       - scan-go
