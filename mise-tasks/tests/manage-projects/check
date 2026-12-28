@@ -94,7 +94,8 @@ setup_file() {
   export DIAGRAMS_GOMODCACHE DIAGRAMS_GOCACHE
   cp -R "$repo/kubernetes" "$BATS_FILE_TMPDIR/platform"
   # The fixture's DNS provider's driver, which cluster-files asks through `cluster sync --check`.
-  go build -C "$repo/adi/drivers/route53" -trimpath -buildvcs=false -o "$BATS_FILE_TMPDIR/bin/autark8s-dns-route53" ./cmd/autark8s-dns-route53
+  source "$repo/scripts/lib/lib.sh"
+  go build -C "$repo/adi/drivers/route53" -trimpath -buildvcs=false -ldflags "-X main.version=$FIXTURE_DNS_DRIVER_VERSION" -o "$BATS_FILE_TMPDIR/bin/autark8s-dns-route53" ./cmd/autark8s-dns-route53
 }
 
 # own_platform: give the test its own copy of the platform's files, to edit.
@@ -2148,53 +2149,16 @@ cilium_values() {
   [ "$status" -eq 0 ]
 }
 
-# dns_fixture: a cluster a on Flux whose controllers and configs layers each list the platform's DNS folder and
-# its provider Component.
-dns_fixture() {
-  local k=$fx/kubernetes/a
-  mkdir -p "$k/controllers" "$k/configs"
-  touch "$k/a.autark8s.yaml"
-  printf 'apiVersion: kustomize.config.k8s.io/v1beta1\nkind: Kustomization\nresources:\n  - ../../autark8s/controllers/external-dns\ncomponents:\n  - ../../autark8s/controllers/external-dns/provider/route53\n' >"$k/controllers/kustomization.yaml"
-  printf 'apiVersion: kustomize.config.k8s.io/v1beta1\nkind: Kustomization\nresources:\n  - ../../autark8s/configs/letsencrypt-dns01\ncomponents:\n  - ../../autark8s/configs/letsencrypt-dns01/provider/route53\n' >"$k/configs/kustomization.yaml"
-}
-
-@test "dns-provider passes on the reference project" {
-  cp -R "$repo/fixture-projects/forgejo/autark8s.yaml" "$repo/fixture-projects/forgejo/kubernetes" "$fx/"
+@test "dns-provider is retired and cluster-files rejects v0.1 external-dns with v0.3.0 guidance" {
   run autark8s_check --root "$fx" --only dns-provider
-  [ "$status" -eq 0 ]
-}
-
-@test "dns-provider passes on a cluster with one provider in each layer" {
-  dns_fixture
-  run autark8s_check --root "$fx" --only dns-provider
-  [ "$status" -eq 0 ]
-}
-
-@test "dns-provider fails on a cluster that lists the external-dns folder and no provider, naming it" {
-  dns_fixture
-  yq -i 'del(.components)' "$fx/kubernetes/a/controllers/kustomization.yaml"
-  run autark8s_check --root "$fx" --only dns-provider
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"unknown check"* && "$output" == *"dns-provider"* ]]
+  project ci
+  yq -i '.resources += ["../../autark8s/controllers/external-dns"]' "$fx/kubernetes/ci/controllers/kustomization.yaml"
+  run autark8s_check --root "$fx" --only cluster-files
   [ "$status" -eq 1 ]
-  [[ "$output" == *"a: the controllers list external-dns and 0 of its provider Components"* ]]
-}
-
-@test "dns-provider fails on a cluster whose external-dns lists two providers" {
-  dns_fixture
-  yq -i '.components += ["../../autark8s/controllers/external-dns/provider/azure-dns"]' "$fx/kubernetes/a/controllers/kustomization.yaml"
-  run autark8s_check --root "$fx" --only dns-provider
-  [ "$status" -eq 1 ]
-  [[ "$output" == *"a: the controllers list external-dns and 2 of its provider Components"* ]]
-}
-
-@test "dns-provider fails on a cluster that lists letsencrypt-dns01 and no provider, and accepts two" {
-  dns_fixture
-  yq -i 'del(.components)' "$fx/kubernetes/a/configs/kustomization.yaml"
-  run autark8s_check --root "$fx" --only dns-provider
-  [ "$status" -eq 1 ]
-  [[ "$output" == *"a: the configs list letsencrypt-dns01 and none of its provider Components"* ]]
-  yq -i '.components = ["../../autark8s/configs/letsencrypt-dns01/provider/route53", "../../autark8s/configs/letsencrypt-dns01/provider/azure-dns"]' "$fx/kubernetes/a/configs/kustomization.yaml"
-  run autark8s_check --root "$fx" --only dns-provider
-  [ "$status" -eq 0 ]
+  [[ "$output" == *"../../autark8s/controllers/external-dns"* && "$output" == *"https://autark8s.org/docs/v0.2/runbooks/move-a-cluster-off-dns-tf/"* ]]
+  [[ "$output" != *"not exactly one"* ]]
 }
 
 # alloy_overlay <file content>: a project whose cluster ci has a controllers layer
