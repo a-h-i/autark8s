@@ -35,33 +35,30 @@ func rescueTarget(hosts []identity, servers []server, target string) (server, st
 			return server{}, "", errors.New("unknown project host")
 		}
 	}
-	s, err := matchServer(servers, address, 0)
+	s, err := serverAt(servers, address)
 	if err != nil {
 		return server{}, "", err
 	}
 	if s.Number == 0 {
 		return server{}, "", errors.New("no Robot server matches the address")
 	}
-	name := ""
+	name, claimed := "", claims{}
 	for _, h := range hosts {
-		if !strings.HasSuffix(h.Region, ".hetzner") {
+		if !h.onHetzner() {
 			if h.Address == address {
 				return server{}, "", errors.New("address conflicts with non-Hetzner host")
 			}
 			continue
 		}
-		id, err := h.number()
+		is, err := h.is(s)
 		if err != nil {
 			return server{}, "", err
 		}
-		if h.Address != address && id != s.Number {
+		if !is {
 			continue
 		}
-		if h.Address != address || id != 0 && id != s.Number {
-			return server{}, "", errors.New("provider_id and Robot address disagree")
-		}
-		if name != "" {
-			return server{}, "", errors.New("multiple project hosts claim this server")
+		if err := claimed.add(h.Name, s.Number); err != nil {
+			return server{}, "", err
 		}
 		name = h.Name
 	}
@@ -90,7 +87,7 @@ func (r robot) rescueKeys(ctx context.Context, admins []project.AdminSSHKey) ([]
 func resolveRescue(ctx context.Context, root, target string) (robot, server, string, error) {
 	hosts, err := identities(root)
 	if err != nil {
-		return robot{}, server{}, "", errors.New(printable(err.Error()))
+		return robot{}, server{}, "", err
 	}
 	r, servers, err := inventory(ctx, root)
 	if err != nil {

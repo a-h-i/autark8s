@@ -153,7 +153,7 @@ func (f *robotReads) query(want []string, args ...string) (string, error) {
 
 func TestHetznerReadsList(t *testing.T) {
 	f := newRobotReads(t)
-	f.host("host-1", "198.51.100.10", 202)
+	f.host("host-1", "198.51.100.10", 101)
 	out, err := f.query([]string{"198.51.100.10", "203.0.113.11", "203.0.113.14"}, "list")
 	if err != nil {
 		t.Fatal(err)
@@ -194,6 +194,18 @@ func TestHetznerReadsList(t *testing.T) {
 	}
 }
 
+func TestHetznerReadsListGoesOnPastABrokenHost(t *testing.T) {
+	f := newRobotReads(t)
+	f.host("host-1", "198.51.100.10", 202)
+	writeFile(t, "topology/hosts/host-2.yaml", "name: host-2\n")
+	out, err := f.query([]string{"198.51.100.10", "203.0.113.11", "203.0.113.14"}, "list")
+	if err != nil {
+		t.Fatal(err)
+	}
+	keyReport(t, out, `(?m)^known +203\.0\.113\.13 .*host-3`, `(?m)^broken +198\.51\.100\.10 .*host-1`, `(?m)^broken +- .*host-2`,
+		"host-1: provider_id and Robot address disagree", `topology/hosts/host-2\.yaml:\n  - at '': missing property 'address'`)
+}
+
 func TestHetznerReadsNoServers(t *testing.T) {
 	f := newRobotReads(t)
 	f.noServers = true
@@ -221,14 +233,14 @@ func TestHetznerReadsStatus(t *testing.T) {
 		{"address", 101, "not armed", "rescue"},
 		{"unavailable", 101, "unknown", "rescue"},
 		{"no SSH", 101, "not armed", "not checked"},
-		{"recorded ID wins", 202, "armed for the next boot", "not checked"},
+		{"recorded ID", 202, "armed for the next boot", "not checked"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			f := newRobotReads(t)
 			f.rescueID = tc.id
 			f.unavailable = tc.name == "unavailable"
 			if tc.id == 202 {
-				f.host("host-1", "198.51.100.10", 202)
+				f.host("host-1", "203.0.113.11", 202)
 			}
 			args := []string{"status", "host-1"}
 			targets := []string{"198.51.100.10"}
@@ -258,6 +270,7 @@ func TestHetznerReadsRefusal(t *testing.T) {
 		{"missing", []string{"status", "absent"}, `(no host file|not found|no such file|unknown host|does not exist)`},
 		{"unmatched", []string{"status", "host-2"}, `(isn't|not found|no matching|not a server|no server|does not match)`},
 		{"stale ID", []string{"status", "host-1"}, `(isn't|not found|no matching|not a server|no server|does not match)`},
+		{"disagreeing ID", []string{"status", "host-1"}, `provider_id and robot address disagree: 202 at 198\.51\.100\.10`},
 		{"authentication list", []string{"list"}, `(401|unauthorized)`},
 		{"authentication status", []string{"status", "host-1"}, `(401|unauthorized)`},
 	} {
@@ -265,6 +278,9 @@ func TestHetznerReadsRefusal(t *testing.T) {
 			f := newRobotReads(t)
 			if tc.name == "stale ID" {
 				f.host("host-1", "198.51.100.10", 999)
+			}
+			if tc.name == "disagreeing ID" {
+				f.host("host-1", "198.51.100.10", 202)
 			}
 			f.unauthorized = strings.HasPrefix(tc.name, "authentication")
 			out, err := f.query(nil, tc.args...)

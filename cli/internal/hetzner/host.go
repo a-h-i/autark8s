@@ -7,46 +7,19 @@ package hetzner
 import (
 	"cmp"
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"os"
 	"path/filepath"
-	"slices"
 	"strconv"
 	"strings"
 	"unicode"
 	"unicode/utf8"
 
-	"gopkg.in/yaml.v3"
-
 	"github.com/a-h-i/autark8s/cli/internal/openssh"
 	"github.com/a-h-i/autark8s/cli/internal/tool"
-	"github.com/a-h-i/autark8s/cli/internal/topology"
 )
-
-type host struct {
-	Name, Address, Region string
-	ID                    string `yaml:"provider_id"`
-}
-
-func (h host) matches(s server) bool {
-	if h.ID != "" {
-		return h.ID == strconv.Itoa(s.Number)
-	}
-	return h.Address == s.IP
-}
-
-func readHost(path string) (host, error) {
-	var h host
-	raw, err := os.ReadFile(path)
-	if err != nil {
-		return h, err
-	}
-	if yaml.Unmarshal(raw, &h) != nil || h.Name == "" || h.Address == "" {
-		return h, fmt.Errorf("invalid host file %s", path)
-	}
-	return h, nil
-}
 
 // printable is text with what a terminal would act on replaced.
 func printable(text string) string {
@@ -56,6 +29,15 @@ func printable(text string) string {
 		}
 		return '?'
 	}, text)
+}
+
+// printableLines is printable text that keeps its line breaks.
+func printableLines(text string) string {
+	lines := strings.Split(text, "\n")
+	for i := range lines {
+		lines[i] = printable(lines[i])
+	}
+	return strings.Join(lines, "\n")
 }
 
 // shown is s with its text made printable.
@@ -78,95 +60,94 @@ func system(ctx context.Context, root, ip string) string {
 	return "installed"
 }
 
-// listedAt is the address the project records for s, among hosts keyed by address.
-func listedAt(s server, servers []server, addresses []string, hosts map[string]host) string {
-	if s.IP != "" {
-		return s.IP
-	}
-	for _, address := range addresses {
-		h := hosts[address]
-		held := slices.ContainsFunc(servers, func(other server) bool { return other.IP == address })
-		if strings.HasSuffix(h.Region, ".hetzner") && h.matches(s) && !held {
-			return address
-		}
-	}
-	return ""
+type listRow struct {
+	state, host, ip string
+	server          server // the zero server for a host without one
 }
 
-// List compares main addresses, or provider IDs where Robot gives none, including cancelled servers.
-func List(ctx context.Context, root string, out io.Writer) error {
-	dir := topology.HostsDir(root)
-	files, err := os.ReadDir(dir)
-	if err != nil && !os.IsNotExist(err) {
-		return err
+// compare gives a row for each server, then one for each host that has none, and says what is wrong with each broken one.
+func compare(files []hostFile, servers []server) ([]listRow, []error) {
+	known := claims{}
+	var unmatched []listRow
+	var problems []error
+	for _, f := range files {
+		s, err := server{}, f.err
+		if err == nil {
+			s, err = f.match(servers)
+		}
+		if err == nil && s.Number != 0 || errors.Is(err, errNoIPv4) {
+			err = known.add(f.name, s.Number)
+		}
+		switch {
+		case err != nil:
+			unmatched = append(unmatched, listRow{state: "broken", host: f.name, ip: f.Address})
+			problems = append(problems, err)
+		case s.Number == 0 && f.onHetzner():
+			unmatched = append(unmatched, listRow{state: "gone", host: f.name, ip: f.Address})
+		}
 	}
-	hosts := map[string]host{}
-	var addresses []string
-	for _, file := range files {
-		if filepath.Ext(file.Name()) != ".yaml" {
-			continue
+	rows := make([]listRow, 0, len(servers)+len(unmatched))
+	for _, s := range servers {
+		row := listRow{state: "new", host: known[s.Number], ip: s.IP, server: s}
+		if *s.Cancelled {
+			row.state = "cancelled"
 		}
-		h, err := readHost(filepath.Join(dir, file.Name()))
-		if err != nil {
-			return err
+		if row.host != "" {
+			row.state = "known"
 		}
-		hosts[h.Address] = h
-		addresses = append(addresses, h.Address)
+		rows = append(rows, row)
+	}
+	return append(rows, unmatched...), problems
+}
+
+// List compares project hosts with Robot, including cancelled servers; a broken host is a row, not an error.
+func List(ctx context.Context, root string, out io.Writer) error {
+	files, err := hostFiles(root)
+	if err != nil {
+		return err
 	}
 	_, servers, err := inventory(ctx, root)
 	if err != nil {
 		return err
 	}
-	for i, s := range servers {
-		servers[i] = shown(s)
-	}
+	rows, problems := compare(files, servers)
 	robotWidth, hostWidth := 20, 18
-	for _, s := range servers {
-		robotWidth = max(robotWidth, utf8.RuneCountInString(s.Name))
-		hostWidth = max(hostWidth, utf8.RuneCountInString(hosts[s.IP].Name))
+	for i := range rows {
+		rows[i].server, rows[i].host = shown(rows[i].server), printable(rows[i].host)
+		robotWidth = max(robotWidth, utf8.RuneCountInString(rows[i].server.Name))
+		hostWidth = max(hostWidth, utf8.RuneCountInString(rows[i].host))
 	}
-	for _, h := range hosts {
-		if strings.HasSuffix(h.Region, ".hetzner") {
-			hostWidth = max(hostWidth, utf8.RuneCountInString(h.Name))
-		}
-	}
-	row := func(state, ip, number, product, dc, payment, robotName, hostName, system string) {
+	line := func(state, ip, number, product, dc, payment, robotName, hostName, system string) {
 		fmt.Fprintf(out, "%-10s %-16s %-8s %-16s %-11s %-13s %-*s %-*s %s\n",
 			state, ip, number, product, dc, payment, robotWidth, robotName, hostWidth, hostName, system)
 	}
-	row("STATE", "IP", "NUMBER", "PRODUCT", "DC", "LAST-PAYMENT", "ROBOT-NAME", "HOST-FILE", "SYSTEM")
-	for _, s := range servers {
-		address := listedAt(s, servers, addresses, hosts)
-		h, known := hosts[address]
-		state, current := "new", "-"
-		if *s.Cancelled {
-			state = "cancelled"
+	line("STATE", "IP", "NUMBER", "PRODUCT", "DC", "LAST-PAYMENT", "ROBOT-NAME", "HOST-FILE", "SYSTEM")
+	for _, row := range rows {
+		s := row.server
+		if s.Number == 0 {
+			line(row.state, cmp.Or(row.ip, "-"), "-", "-", "-", "-", "-", row.host, "-")
+			continue
 		}
-		if known {
-			state = "known"
-		}
+		current := "-"
 		if s.IP == "" {
 			current = "not checked"
 		} else if !*s.Cancelled {
 			current = system(ctx, root, s.IP)
 		}
-		row(state, cmp.Or(s.IP, "-"), strconv.Itoa(s.Number), s.Product, s.DC, cmp.Or(s.Paid, "-"), cmp.Or(s.Name, "-"), cmp.Or(h.Name, "-"), current)
-		delete(hosts, address)
+		line(row.state, cmp.Or(s.IP, "-"), strconv.Itoa(s.Number), s.Product, s.DC, cmp.Or(s.Paid, "-"), cmp.Or(s.Name, "-"), cmp.Or(row.host, "-"), current)
 	}
-	for _, ip := range addresses {
-		if h := hosts[ip]; strings.HasSuffix(h.Region, ".hetzner") {
-			row("gone", ip, "-", "-", "-", "-", "-", h.Name, "-")
-		}
+	if len(problems) > 0 {
+		fmt.Fprintf(out, "\nBroken hosts:\n%v\n", errors.Join(problems...))
 	}
 	return nil
 }
 
-// Status resolves a recorded server number before considering the main IP.
+// Status shows the Robot server of one project host.
 func Status(ctx context.Context, root, name string, noSSH bool, out io.Writer) error {
 	if filepath.Base(name) != name {
 		return fmt.Errorf("unknown host %q", name)
 	}
-	h, err := readHost(topology.HostFile(root, name))
+	h, err := readIdentity(root, name)
 	if os.IsNotExist(err) {
 		return fmt.Errorf("no host file named %s", name)
 	}
@@ -177,23 +158,23 @@ func Status(ctx context.Context, root, name string, noSSH bool, out io.Writer) e
 	if err != nil {
 		return err
 	}
-	for _, s := range servers {
-		if !h.matches(s) {
-			continue
-		}
-		s = shown(s)
-		if s.IP == "" {
-			return fmt.Errorf("Robot server %d for %s has no IPv4 address", s.Number, name)
-		}
-		rescue, err := r.rescue(ctx, s.Number)
-		if err != nil {
-			return err
-		}
-		current := "not checked"
-		if !noSSH {
-			current = system(ctx, root, s.IP)
-		}
-		_, err = fmt.Fprintf(out, `HOST          %s
+	s, err := h.match(servers)
+	if err != nil {
+		return err
+	}
+	if s.Number == 0 {
+		return fmt.Errorf("no matching Robot server for %s", name)
+	}
+	s = shown(s)
+	rescue, err := r.rescue(ctx, s.Number)
+	if err != nil {
+		return err
+	}
+	current := "not checked"
+	if !noSSH {
+		current = system(ctx, root, s.IP)
+	}
+	_, err = fmt.Fprintf(out, `HOST          %s
 SERVER        %d (%s, %s)
 ROBOT NAME    %s
 ADDRESS       %s
@@ -203,7 +184,5 @@ LAST PAYMENT  %s
 RESCUE        %s
 SYSTEM        %s
 `, name, s.Number, s.Product, s.DC, cmp.Or(s.Name, "-"), s.IP, s.Status, *s.Cancelled, cmp.Or(s.Paid, "-"), rescue, current)
-		return err
-	}
-	return fmt.Errorf("no matching Robot server for %s", name)
+	return err
 }

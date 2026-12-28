@@ -30,7 +30,10 @@ var schemas = map[string]func() (*jsonschema.Schema, error){
 	".":                  schema("project"),
 }
 
-func schema(name string) func() (*jsonschema.Schema, error) {
+func schema(name string) func() (*jsonschema.Schema, error) { return compiled(name, "") }
+
+// compiled gives the shipped schema, or the part of it that refers to its rules by file name.
+func compiled(name, part string) func() (*jsonschema.Schema, error) {
 	return sync.OnceValues(func() (*jsonschema.Schema, error) {
 		path := "share/schemas/" + name + ".schema.json"
 		raw, err := home.FS.ReadFile(path)
@@ -45,6 +48,17 @@ func schema(name string) func() (*jsonschema.Schema, error) {
 		c.UseLoader(jsonschema.SchemeURLLoader{})
 		c.AssertFormat()
 		url := "file:///" + path
+		if err := c.AddResource(url, doc); err != nil {
+			return nil, err
+		}
+		if part == "" {
+			return c.Compile(url)
+		}
+		doc, err = jsonschema.UnmarshalJSON(strings.NewReader(part))
+		if err != nil {
+			return nil, err
+		}
+		url = "file:///share/schemas/" + name + "-part.schema.json"
 		if err := c.AddResource(url, doc); err != nil {
 			return nil, err
 		}
@@ -63,7 +77,29 @@ func Validate(path string, raw []byte) (map[string]any, error) {
 	if !SchemaFile(path) {
 		return nil, fmt.Errorf("%s: no schema", path)
 	}
-	s, err := schemas[filepath.Dir(path)]()
+	doc, err := validate(path, raw, schemas[filepath.Dir(path)])
+	if err != nil {
+		return nil, err
+	}
+	if filepath.Dir(path) == "topology/clusters" {
+		pools := doc["node_pools"].(map[string]any)
+		owners := map[string]string{}
+		for _, pool := range slices.Sorted(maps.Keys(pools)) {
+			nodes := pools[pool].(map[string]any)["nodes"].(map[string]any)
+			for _, name := range slices.Sorted(maps.Keys(nodes)) {
+				if first, ok := owners[name]; ok {
+					return nil, fmt.Errorf("%s: duplicate node %s in node_pools %s and %s", path, name, first, pool)
+				}
+				owners[name] = pool
+			}
+		}
+	}
+	return doc, nil
+}
+
+// validate returns the one document of a project-relative path, checked against the schema and the file's name.
+func validate(path string, raw []byte, schema func() (*jsonschema.Schema, error)) (map[string]any, error) {
+	s, err := schema()
 	if err != nil {
 		return nil, fmt.Errorf("%s: %w", path, err)
 	}
@@ -84,19 +120,6 @@ func Validate(path string, raw []byte) (map[string]any, error) {
 	doc := value.(map[string]any)
 	if file := filepath.Base(path); path != "autark8s.yaml" && doc["name"] != strings.TrimSuffix(file, ".yaml") {
 		return nil, fmt.Errorf("%s: name is %s, but the file is %s", path, doc["name"], file)
-	}
-	if filepath.Dir(path) == "topology/clusters" {
-		pools := doc["node_pools"].(map[string]any)
-		owners := map[string]string{}
-		for _, pool := range slices.Sorted(maps.Keys(pools)) {
-			nodes := pools[pool].(map[string]any)["nodes"].(map[string]any)
-			for _, name := range slices.Sorted(maps.Keys(nodes)) {
-				if first, ok := owners[name]; ok {
-					return nil, fmt.Errorf("%s: duplicate node %s in node_pools %s and %s", path, name, first, pool)
-				}
-				owners[name] = pool
-			}
-		}
 	}
 	return doc, nil
 }
