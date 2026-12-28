@@ -60,7 +60,7 @@ On Tab, a command that takes a name of something in the project offers the names
 - **The `hetzner host` commands offer every host,** also one that is not at Hetzner, which the command then refuses. "A host" means one thing in every command, and Tab opens no file.
 - **Every component is offered,** also one the cluster has, or cannot take and the command then refuses: leaving those out would have Tab open the cluster's files.
 - **Rejected:** components without their summaries. A name such as `app:radar` says little.
-- **A cluster is one that has a topology file,** for `cluster component add` as for every `cluster` command: it refuses any other folder under `kubernetes/`, such as `settings`, before it writes.
+- **A cluster is one that has a topology file,** for `cluster component add` as for every `cluster` command. It refuses a name without one, with or without a folder under `kubernetes/`, as `the project has no cluster <name>` with the file it looked for, and it refuses a topology file it cannot read. Both are refused before anything is written: taking any folder under `kubernetes/` wrote files into one that is no cluster, such as `settings`, and then failed.
 - **Rejected:** a second kind for clusters that have a `kubernetes/` folder. "A cluster" would then have two meanings.
 - **Rejected:** offering only the hosts in a `.hetzner` region.
 - **Rejected:** offering names after `--` in the commands that pass nothing on. One rule is easier to know.
