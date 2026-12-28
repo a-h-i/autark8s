@@ -5,10 +5,12 @@
 package main
 
 import (
+	"context"
 	"crypto/sha256"
 	"crypto/sha512"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -43,8 +45,11 @@ func TestCachedImage(t *testing.T) {
 	if _, err := get(strings.Repeat("0", 64)); err == nil {
 		t.Fatal("wrong pin passed")
 	}
+	if again, err := get(""); err != nil || again != first {
+		t.Fatal(again, err)
+	}
 	server.Close()
-	if again, err := get(long); err != nil || again != first || !strings.Contains(notice.String(), "cached") {
+	if again, err := get(""); err != nil || again != first || !strings.Contains(notice.String(), "cached") {
 		t.Fatal(again, err, notice.String())
 	}
 	if _, err := get(strings.Repeat("0", 128)); err == nil {
@@ -115,5 +120,65 @@ func TestUnframedImageNeedsAPin(t *testing.T) {
 	pin := fmt.Sprintf("%x", sha256.Sum256([]byte("content")))
 	if _, err := download(t.Context(), server.Client(), dir, server.URL, pin, io.Discard); err != nil {
 		t.Fatal(err)
+	}
+}
+
+func TestPinnedImageSkipsNetworkAndRejectsDamage(t *testing.T) {
+	dir := t.TempDir()
+	server := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { fmt.Fprint(w, "data") }))
+	defer server.Close()
+	get := func() (string, error) {
+		return download(t.Context(), server.Client(), dir, server.URL, fmt.Sprintf("%x", sha256.Sum256([]byte("data"))), io.Discard)
+	}
+	path, err := get()
+	if err != nil {
+		t.Fatal(err)
+	}
+	server.CloseClientConnections()
+	server.Client().Transport = &http.Transport{DialContext: func(context.Context, string, string) (net.Conn, error) {
+		t.Error("unexpected request")
+		return nil, fmt.Errorf("offline")
+	}}
+	if _, err := get(); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, []byte("bad"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := get(); err == nil || !strings.Contains(err.Error(), "damaged") {
+		t.Fatal(err)
+	}
+}
+
+func TestImageRejectsDowngradeAndErrorBody(t *testing.T) {
+	for _, want := range []string{"HTTPS", "404"} {
+		server := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if want == "404" {
+				http.Error(w, "error page", 404)
+				return
+			}
+			http.Redirect(w, r, "http://127.0.0.1:1/image", 302)
+		}))
+		defer server.Close()
+		dir := t.TempDir()
+		_, err := download(t.Context(), server.Client(), dir, server.URL, "", io.Discard)
+		if entries, _ := os.ReadDir(dir); err == nil || !strings.Contains(err.Error(), want) || len(entries) != 0 {
+			t.Fatal(err, entries)
+		}
+	}
+}
+
+func TestPinnedLocalImageKeepsItsPath(t *testing.T) {
+	path := t.TempDir() + "/disk"
+	data := []byte("disk content")
+	if err := os.WriteFile(path, data, 0600); err != nil {
+		t.Fatal(err)
+	}
+	pin := fmt.Sprintf("%x", sha256.Sum256(data))
+	if got, err := imagePath(t.Context(), path, pin, io.Discard); err != nil || got != path {
+		t.Fatal(got, err)
+	}
+	if _, err := imagePath(t.Context(), path, strings.Repeat("0", 64), io.Discard); err == nil {
+		t.Fatal("wrong pin passed")
 	}
 }

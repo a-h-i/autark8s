@@ -11,7 +11,9 @@ import (
 	"io"
 	"net"
 	"os"
+	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 
@@ -56,30 +58,47 @@ func chooseNamespace(cmd *cobra.Command, client *protocol.EngineClient) error {
 
 func (l *commandLine) orderServer(ctx context.Context, client *protocol.EngineClient, spec protocol.ServerSpec, pin string, noWait, defaultKeys bool) (reply, error) {
 	source := spec.Image
+	var existing protocol.Server
+	servers, err := client.Servers(ctx, spec.Namespace)
+	if err != nil {
+		return nil, err
+	}
+	for _, held := range servers {
+		if (spec.Name != "" && held.Name == spec.Name) || (spec.Name == "" && held.Address == spec.Address) {
+			existing = held
+			break
+		}
+	}
+	var files []string
+	if defaultKeys {
+		if existing.ID != "" {
+			spec.SSHKeys = existing.SSHKeys
+		} else {
+			home, err := os.UserHomeDir()
+			if err != nil {
+				return nil, err
+			}
+			files, err = filepath.Glob(filepath.Join(home, ".ssh", "*.pub"))
+			if err != nil {
+				return nil, err
+			}
+			files = slices.DeleteFunc(files, func(path string) bool { return strings.HasSuffix(path, "-cert.pub") })
+			if err := readKeys(&spec, files); err != nil {
+				return nil, err
+			}
+		}
+	}
 	path, err := imagePath(ctx, source, pin, l.stderr)
 	if err != nil {
 		return nil, err
 	}
 	spec.Image = path
-	var existing string
-	if !spec.Address.IsValid() {
-		servers, err := client.Servers(ctx, spec.Namespace)
-		if err != nil {
-			return nil, err
+	if existing.ID != "" && existing.Image != path && !spec.Address.IsValid() {
+		reason := "a different image"
+		if strings.HasPrefix(source, "https://") && filepath.Dir(existing.Image) == filepath.Dir(path) {
+			reason = "a different image from the one now at this URL"
 		}
-		for _, s := range servers {
-			if s.Name != spec.Name {
-				continue
-			}
-			existing = s.ID
-			if s.Image != path {
-				reason := "a different image"
-				if strings.HasPrefix(source, "https://") && filepath.Dir(s.Image) == filepath.Dir(path) {
-					reason = "a different image from the one now at this URL"
-				}
-				return nil, &protocol.Error{Code: protocol.CodeConflict, Source: protocol.SourceEngine, Message: fmt.Sprintf("server %s (%s) already exists with %s: give --name to make another", s.Name, s.ID, reason)}
-			}
-		}
+		return nil, &protocol.Error{Code: protocol.CodeConflict, Source: protocol.SourceEngine, Message: fmt.Sprintf("%s already exists with %s: give --name to make another", existing.ID, reason)}
 	}
 	s, err := client.CreateServer(ctx, spec)
 	if err != nil {
@@ -89,17 +108,20 @@ func (l *commandLine) orderServer(ctx context.Context, client *protocol.EngineCl
 		if err := showServers(w, asJSON, s, []protocol.Server{s}); err != nil || asJSON {
 			return err
 		}
-		if existing != "" && existing == s.ID {
-			fmt.Fprintf(w, "Server %s already exists. Give --name to make another.\n", s.Name)
-		}
-		if defaultKeys {
-			fmt.Fprintf(w, "SSH keys from ~/.ssh/*.pub: %d\n", len(spec.SSHKeys))
+		if existing.ID == s.ID {
+			fmt.Fprintf(w, "%s already exists and is running. Give --name to make another.\n", s.ID)
+		} else {
+			for _, file := range files {
+				fmt.Fprintf(w, "SSH key: ~/.ssh/%s\n", filepath.Base(file))
+			}
+			warnKnownHost(ctx, l.stderr, s.Address.String())
 		}
 		if noWait {
 			return nil
 		}
+		fmt.Fprintf(l.stderr, "Waiting for SSH on %s, up to 4 minutes...\n", s.Address)
 		if err := waitSSH(ctx, net.JoinHostPort(s.Address.String(), "22")); err != nil {
-			return fmt.Errorf("SSH did not answer on %s. Server %s remains. See %s", s.Address, s.ID, filepath.Join(s.Files, "console.log"))
+			return fmt.Errorf("SSH did not answer on %s. Server %s remains. See %s. For an image without SSH, use --no-wait", s.Address, s.ID, filepath.Join(s.Files, "console.log"))
 		}
 		_, err := fmt.Fprintf(w, "ssh root@%s\n", s.Address)
 		return err
@@ -125,5 +147,16 @@ func waitSSH(ctx context.Context, address string) error {
 			return ctx.Err()
 		case <-time.After(time.Second):
 		}
+	}
+}
+
+func warnKnownHost(ctx context.Context, w io.Writer, address string) {
+	home, err := os.UserHomeDir()
+	if err != nil {
+		return
+	}
+	file := filepath.Join(home, ".ssh", "known_hosts")
+	if exec.CommandContext(ctx, "ssh-keygen", "-F", address, "-f", file).Run() == nil {
+		fmt.Fprintf(w, "SSH already knows %s. If the key belongs to a previous server, remove it with ssh-keygen -R %s\n", address, address)
 	}
 }

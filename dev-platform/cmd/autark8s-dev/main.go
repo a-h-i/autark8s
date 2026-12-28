@@ -14,7 +14,6 @@ import (
 	"net/netip"
 	"os"
 	"os/signal"
-	"path/filepath"
 	"slices"
 	"strings"
 	"syscall"
@@ -569,8 +568,6 @@ func gitKeySpec(keyFile, access string) (protocol.GitKeySpec, error) {
 	return protocol.GitKeySpec{Key: keys[0], Access: protocol.GitAccess(access)}, nil
 }
 
-// completeSpec checks that a create names what it needs, and reads its image's absolute path, its description and its
-// key files.
 func completeSpec(spec *protocol.ServerSpec, description string, keyFiles stringList, address, resolver addrFlag) error {
 	switch {
 	case spec.Namespace == "":
@@ -594,15 +591,12 @@ func completeSpec(spec *protocol.ServerSpec, description string, keyFiles string
 		spec.Description = raw
 	}
 	if len(keyFiles) == 0 {
-		home, err := os.UserHomeDir()
-		if err != nil {
-			return err
-		}
-		keyFiles, err = filepath.Glob(filepath.Join(home, ".ssh", "*.pub"))
-		if err != nil {
-			return err
-		}
+		return nil
 	}
+	return readKeys(spec, keyFiles)
+}
+
+func readKeys(spec *protocol.ServerSpec, keyFiles []string) error {
 	for _, path := range keyFiles {
 		raw, err := os.ReadFile(path)
 		if err != nil {
@@ -618,7 +612,7 @@ func completeSpec(spec *protocol.ServerSpec, description string, keyFiles string
 		}
 	}
 	if len(spec.SSHKeys) == 0 {
-		return wrongUse("no public keys found: give --ssh-key or add a public key to ~/.ssh")
+		return wrongUse("no public keys found: give --ssh-key or run ssh-keygen -t ed25519")
 	}
 	return nil
 }

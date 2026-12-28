@@ -15,6 +15,7 @@ import (
 	"io"
 	"net"
 	"net/http"
+	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
@@ -44,14 +45,6 @@ func imagePath(ctx context.Context, source, pin string, stderr io.Writer) (strin
 	if !remote && pin == "" {
 		return filepath.Abs(source)
 	}
-	root, err := os.UserCacheDir()
-	if err != nil {
-		return "", err
-	}
-	dir := filepath.Join(root, "autark8s-dev", "images")
-	if err := os.MkdirAll(dir, 0700); err != nil {
-		return "", err
-	}
 	if !remote {
 		f, err := os.OpenFile(source, os.O_RDONLY|syscall.O_NONBLOCK, 0)
 		if err != nil {
@@ -61,15 +54,39 @@ func imagePath(ctx context.Context, source, pin string, stderr io.Writer) (strin
 		if info, err := f.Stat(); err != nil || !info.Mode().IsRegular() {
 			return "", wrongUse("give a regular image file")
 		}
-		return saveImage(dir, "", pin, cachedImage{}, f)
-	}
-	client := http.Client{Timeout: 30 * time.Minute, CheckRedirect: func(req *http.Request, via []*http.Request) error {
-		if req.URL.Scheme != "https" || len(via) >= 10 {
-			return errors.New("unsafe or excessive redirects")
+		var actual cachedImage
+		if err := actual.copy(io.Discard, f); err != nil {
+			return "", err
 		}
-		return nil
-	}}
-	return download(ctx, &client, dir, source, pin, stderr)
+		if !actual.matches(pin) {
+			return "", errors.New("the image does not match --image-checksum")
+		}
+		return filepath.Abs(source)
+	}
+	root, err := os.UserCacheDir()
+	if err != nil {
+		return "", err
+	}
+	dir := filepath.Join(root, "autark8s-dev", "images")
+	if err := os.MkdirAll(dir, 0700); err != nil {
+		return "", err
+	}
+	return download(ctx, http.DefaultClient, dir, source, pin, stderr)
+}
+
+const idleLimit = time.Minute
+
+type imageReader struct {
+	io.Reader
+	timer *time.Timer
+}
+
+func (r imageReader) Read(p []byte) (int, error) {
+	n, err := r.Reader.Read(p)
+	if n > 0 {
+		r.timer.Reset(idleLimit)
+	}
+	return n, err
 }
 
 func readIndex(index, pin string) (cachedImage, string) {
@@ -105,7 +122,9 @@ func (c cachedImage) verify(path, pin string) (string, error) {
 }
 
 func download(ctx context.Context, client *http.Client, dir, source, pin string, stderr io.Writer) (string, error) {
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, source, nil)
+	transfer, cancel := context.WithCancelCause(ctx)
+	defer cancel(nil)
+	req, err := http.NewRequestWithContext(transfer, http.MethodGet, source, nil)
 	if err != nil {
 		return "", wrongUse("give a valid HTTPS image URL")
 	}
@@ -113,6 +132,9 @@ func download(ctx context.Context, client *http.Client, dir, source, pin string,
 	index := filepath.Join(dir, fmt.Sprintf("%x.json", sha256.Sum256([]byte(source))))
 	old, cached := readIndex(index, pin)
 	if cached != "" {
+		if pin != "" {
+			return old.verify(cached, pin)
+		}
 		if old.ETag != "" {
 			req.Header.Set("If-None-Match", old.ETag)
 		}
@@ -120,7 +142,20 @@ func download(ctx context.Context, client *http.Client, dir, source, pin string,
 			req.Header.Set("If-Modified-Since", old.Modified)
 		}
 	}
-	resp, err := client.Do(req)
+	secure := *client
+	secure.CheckRedirect = func(req *http.Request, via []*http.Request) error {
+		if req.URL.Scheme != "https" {
+			return errors.New("redirect requires HTTPS")
+		}
+		if len(via) >= 10 {
+			return errors.New("too many redirects")
+		}
+		return nil
+	}
+	fmt.Fprintf(stderr, "Downloading image from %s...\n", req.URL.Hostname())
+	timer := time.AfterFunc(idleLimit, func() { cancel(errors.New("no download progress for one minute")) })
+	defer timer.Stop()
+	resp, err := secure.Do(req)
 	if err != nil {
 		if ctx.Err() != nil {
 			return "", ctx.Err()
@@ -130,7 +165,14 @@ func download(ctx context.Context, client *http.Client, dir, source, pin string,
 			fmt.Fprintln(stderr, "The image site is unreachable. Using the cached image.")
 			return old.verify(cached, pin)
 		}
-		return "", fmt.Errorf("cannot download the image from %s", req.URL.Hostname())
+		var requestErr *url.Error
+		if errors.As(err, &requestErr) {
+			err = requestErr.Err
+		}
+		if transfer.Err() != nil {
+			err = context.Cause(transfer)
+		}
+		return "", fmt.Errorf("cannot download the image from %s: %w", req.URL.Hostname(), err)
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode == http.StatusNotModified && cached != "" {
@@ -142,7 +184,11 @@ func download(ctx context.Context, client *http.Client, dir, source, pin string,
 	if resp.ContentLength < 0 && len(resp.TransferEncoding) == 0 && resp.ProtoMajor == 1 && pin == "" {
 		return "", wrongUse("cannot tell whether the download is complete: give --image-checksum")
 	}
-	return saveImage(dir, index, pin, cachedImage{ETag: resp.Header.Get("ETag"), Modified: resp.Header.Get("Last-Modified")}, resp.Body)
+	path, err := saveImage(dir, index, pin, cachedImage{ETag: resp.Header.Get("ETag"), Modified: resp.Header.Get("Last-Modified")}, imageReader{resp.Body, timer})
+	if err != nil && transfer.Err() != nil {
+		return "", context.Cause(transfer)
+	}
+	return path, err
 }
 
 // Publish complete content before replacing the URL index, keeping earlier versions for concurrent readers.
@@ -166,9 +212,6 @@ func saveImage(dir, index, pin string, entry cachedImage, body io.Reader) (strin
 	path := filepath.Join(dir, entry.SHA256)
 	if err := os.Rename(tmp.Name(), path); err != nil {
 		return "", err
-	}
-	if index == "" {
-		return path, nil
 	}
 	meta, err := os.CreateTemp(dir, "index-*")
 	if err != nil {

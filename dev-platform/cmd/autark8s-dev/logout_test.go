@@ -57,6 +57,7 @@ func TestAStartedServerSaysWhenALogoutStopsIt(t *testing.T) {
 		})
 	}
 	t.Run("a create", func(t *testing.T) {
+		t.Setenv("HOME", t.TempDir())
 		fakeEngine(t, answer(web))
 		fakeLoginctl(t, remote, off)
 		dir := t.TempDir()

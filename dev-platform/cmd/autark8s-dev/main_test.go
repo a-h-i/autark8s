@@ -319,6 +319,7 @@ var web = protocol.Server{
 func TestServerCreateSendsTheRequest(t *testing.T) {
 	requests := fakeEngine(t, answer(web))
 	dir := t.TempDir()
+	t.Setenv("HOME", dir)
 	keys := filepath.Join(dir, "keys.pub")
 	if err := os.WriteFile(keys, []byte("ssh-ed25519 AAAA one\n\n# a comment\nssh-rsa BBBB two\n"), 0o600); err != nil {
 		t.Fatal(err)
@@ -334,8 +335,8 @@ func TestServerCreateSendsTheRequest(t *testing.T) {
 		t.Fatalf("exit %d: %s", status, stderr)
 	}
 	var spec protocol.ServerSpec
-	if len(*requests) != 1 || (*requests)[0].method != "POST" || (*requests)[0].path != "/v1/servers" ||
-		json.Unmarshal([]byte((*requests)[0].body), &spec) != nil {
+	if len(*requests) != 2 || (*requests)[1].method != "POST" || (*requests)[1].path != "/v1/servers" ||
+		json.Unmarshal([]byte((*requests)[1].body), &spec) != nil {
 		t.Fatalf("sent %+v", *requests)
 	}
 	if spec.Image != filepath.Join(dir, "debian.qcow2") || string(spec.Description) != strings.ReplaceAll(strings.ReplaceAll(description, ": ", ":"), ", ", ",") || spec.Resolver.IsValid() ||
@@ -915,6 +916,9 @@ func TestImageOnlyOrder(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(home, ".ssh", "id.pub"), []byte(web.SSHKeys[0]), 0600); err != nil {
 		t.Fatal(err)
 	}
+	if err := os.WriteFile(filepath.Join(home, ".ssh", "id-cert.pub"), []byte("certificate"), 0600); err != nil {
+		t.Fatal(err)
+	}
 	requests := fakeEngine(t, func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
 		case "/v1/namespaces/dev":
@@ -1009,5 +1013,24 @@ func TestWaitForAnSSHBanner(t *testing.T) {
 	defer cancel()
 	if err := waitSSH(ctx, listener.Addr().String()); err != nil {
 		t.Fatal(err)
+	}
+}
+
+func TestRepeatKeepsOriginalDefaultKeys(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+	requests := fakeEngine(t, func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == "GET" {
+			answer(protocol.ServerList{Servers: []protocol.Server{web}})(w, r)
+			return
+		}
+		answer(web)(w, r)
+	})
+	status, out, msg := cli("server", "create", "-n", "dev", "--name", web.Name, "--image", web.Image, "--no-wait")
+	if status != 0 || !strings.Contains(out, web.ID+" already exists") {
+		t.Fatal(status, out, msg)
+	}
+	var spec protocol.ServerSpec
+	if json.Unmarshal([]byte((*requests)[1].body), &spec) != nil || !slices.Equal(spec.SSHKeys, web.SSHKeys) {
+		t.Fatal("keys changed")
 	}
 }
