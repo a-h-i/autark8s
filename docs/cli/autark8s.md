@@ -908,9 +908,9 @@ It first runs `talosctl`'s dry run and shows it: each component's change on each
 
 After the dry run it checks that every node is `Ready` and that etcd is healthy on every control plane, and names what is not: an upgrade can stop halfway while that lasts. The check refuses nothing: the question still follows, and `--apply` still upgrades. It checks again after a dry run or an upgrade that failed or took too long.
 
-After an upgrade that succeeded it checks once more, with the version each node's kubelet reports, and says whether every node is `Ready` on the file's version. A node on another version is named, and the command then fails instead of saying `upgraded`. A node that is not `Ready`, an etcd that is not healthy and a read that failed are named and fail nothing.
-
 In a terminal it then asks before it upgrades; elsewhere it ends after the dry run unless given `--apply`. The upgrade goes one component and one node at a time, and its progress is shown as it happens. When it succeeds, run `autark8s cluster sync <cluster>`.
+
+After an upgrade that succeeded it checks once more, with the version each node's kubelet reports, and says whether every node is `Ready` on the file's version. A node on another version is named, and the command then fails instead of saying `upgraded`. A node that is not `Ready`, an etcd that is not healthy and a read that failed are named and fail nothing.
 
 The start, one image pull, one component on one node, and the manifests may each take 10 minutes; a step that takes longer is stopped. When the upgrade stops, for that or because `talosctl` failed or you interrupted it, it lists the components that this run finished on each node; what an earlier run finished may be missing from the list. Running the command again carries on from there. A node that was in the middle of a step may finish it by itself. No `talosctl` is left running when the command ends.
 

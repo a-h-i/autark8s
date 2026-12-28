@@ -73,7 +73,7 @@ an upgrade can stop halfway while this lasts
 
 It refuses nothing. Answer `n`, fix what it names, and run the command again. With `--apply` it upgrades all the same, and an upgrade started on such a fault can stop after some minutes with part of the cluster on the new version. After a dry run or an upgrade that failed, it checks again and names what it finds.
 
-After an upgrade that succeeded it checks once more, with each node's kubelet version. A node that is not `Ready` or an etcd that is not healthy is named, and the command still succeeds: the upgrade happened. Look into it as below.
+After an upgrade that succeeded it checks once more, with each node's kubelet version. A node that is not `Ready` or an etcd that is not healthy is named, and the command still succeeds: the upgrade happened and need not be run again. Look into it as below, and go on to step 3 once the fault is gone.
 
 A fault is named once etcd or Kubernetes has noticed it, which can take about half a minute. A `could not read` line means the command could not tell. To look yourself, `<ip>` being a control plane's address:
 

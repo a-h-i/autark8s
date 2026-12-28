@@ -7,15 +7,14 @@ package cmd
 import (
 	"bytes"
 	"encoding/json"
-	"io"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"syscall"
 	"testing"
 	"time"
 
-	"github.com/a-h-i/autark8s/cli/autark8s/cmd/interact"
 	"github.com/a-h-i/autark8s/cli/internal/upgrade"
 )
 
@@ -25,8 +24,8 @@ const (
 	behindError   = "small is not on Kubernetes v1.37.4 on every node: run `autark8s cluster upgrade small` again"
 )
 
-// behind is the list of nodes with the named node's kubelet on v1.37.3.
-func behind(t *testing.T, list, name string) string {
+// behind is the list of nodes with the named nodes' kubelets on v1.37.3.
+func behind(t *testing.T, list string, names ...string) string {
 	t.Helper()
 	var all map[string]any
 	if err := json.Unmarshal([]byte(list), &all); err != nil {
@@ -34,7 +33,7 @@ func behind(t *testing.T, list, name string) string {
 	}
 	for _, item := range all["items"].([]any) {
 		node := item.(map[string]any)
-		if node["metadata"].(map[string]any)["name"] == name {
+		if slices.Contains(names, node["metadata"].(map[string]any)["name"].(string)) {
 			node["status"].(map[string]any)["nodeInfo"].(map[string]any)["kubeletVersion"] = "v1.37.3"
 		}
 	}
@@ -60,30 +59,9 @@ func (p upgradeProject) becomes(t *testing.T, file, text string) string {
 	return "cp " + later + " " + filepath.Join(p.answers, file) + "\n"
 }
 
-func TestAHealthyUpgradeIsConfirmed(t *testing.T) {
-	for name, c := range map[string]struct {
-		in    io.Reader
-		args  []string
-		asked string
-	}{
-		"a yes": {interact.AsTerminal(strings.NewReader("y\n")), nil, questionLine},
-		"apply": {noTerminal(), []string{"--apply"}, ""},
-	} {
-		t.Run(name, func(t *testing.T) {
-			p := newUpgradeProject(t)
-			out, err := p.upgrade(t, c.in, c.args...)
-			if err != nil {
-				t.Fatal(err)
-			}
-			if want := said(t, "dry-run") + c.asked + said(t, "upgrade") + confirmedLine + upgradedLine; out != want {
-				t.Errorf("got:\n%s\nwant:\n%s", out, want)
-			}
-		})
-	}
-}
-
-func TestTheConfirmationIsOnStandardOutput(t *testing.T) {
+func TestAfterAnUpgradeAFaultIsOnStandardErrorAndTheConfirmationOnStandardOutput(t *testing.T) {
 	p := newUpgradeProject(t)
+	p.duringTheUpgrade(t, p.becomes(t, "services-10.32.1.12.out", testdata(t, "talosctl-get-services-unhealthy.yaml")))
 	var out, errOut bytes.Buffer
 	if err := p.upgradeInto(&out, &errOut, "--apply"); err != nil {
 		t.Fatal(err)
@@ -91,9 +69,38 @@ func TestTheConfirmationIsOnStandardOutput(t *testing.T) {
 	if !strings.HasSuffix(out.String(), confirmedLine+upgradedLine) {
 		t.Errorf("standard output:\n%s", &out)
 	}
-	if want := recording(t, "dry-run").Stderr + recording(t, "upgrade").Stderr; errOut.String() != want {
+	if want := recording(t, "dry-run").Stderr + recording(t, "upgrade").Stderr + etcdLine; errOut.String() != want {
 		t.Errorf("standard error:\n%s\nwant:\n%s", &errOut, want)
 	}
+}
+
+// Every kubelet starts a patch behind, as before a real upgrade, and only the check after a success may say so.
+func TestNoKubeletVersionIsNamedBeforeAnUpgradeOrAfterOneThatFails(t *testing.T) {
+	old := func(t *testing.T) upgradeProject {
+		p := newUpgradeProject(t)
+		p.nodes(t, behind(t, testdata(t, "kubectl-get-nodes.json"), "small-cp-1", "small-cp-2", "small-cp-3", "small-worker-1"))
+		return p
+	}
+	t.Run("after the dry run", func(t *testing.T) {
+		out, err := old(t).upgrade(t, noTerminal())
+		if err != nil {
+			t.Fatal(err)
+		}
+		if want := said(t, "dry-run") + dryOnly; out != want {
+			t.Errorf("got:\n%s\nwant:\n%s", out, want)
+		}
+	})
+	t.Run("after an upgrade that fails", func(t *testing.T) {
+		p := old(t)
+		p.replay(t, "upgrade", "interrupted-at-a-kubelet")
+		out, err := p.upgrade(t, noTerminal(), "--apply")
+		if err == nil || err.Error() != talosFailed {
+			t.Errorf("got %v", err)
+		}
+		if strings.Contains(out, "runs Kubernetes") {
+			t.Errorf("got:\n%s", out)
+		}
+	})
 }
 
 // Each fault appears during the upgrade, so only the read after it can name it.

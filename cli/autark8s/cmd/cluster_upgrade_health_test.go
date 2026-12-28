@@ -123,7 +123,7 @@ func said(t *testing.T, run string) string {
 	return r.Stdout + r.Stderr
 }
 
-func TestAHealthyClusterReadsAsItDidBeforeTheCheck(t *testing.T) {
+func TestAHealthyClusterHasNoFindingAndItsUpgradeIsConfirmed(t *testing.T) {
 	for name, c := range map[string]struct {
 		in    io.Reader
 		args  []string
