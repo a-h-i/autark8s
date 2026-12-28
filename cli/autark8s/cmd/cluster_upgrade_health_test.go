@@ -116,11 +116,17 @@ func (p upgradeProject) notReady(t *testing.T, names ...string) {
 	p.nodes(t, kubeNodes(t, "False", names...))
 }
 
-// said is what the recorded run of talosctl prints, its standard output and then its standard error.
+// said is what the recorded run of talosctl prints on standard output.
 func said(t *testing.T, run string) string {
 	t.Helper()
+	return recording(t, run).Stdout
+}
+
+// saidThen is the recorded run of talosctl and then rest: its two streams have no order between them, so either may come first.
+func saidThen(t *testing.T, run, rest string) []string {
+	t.Helper()
 	r := recording(t, run)
-	return r.Stdout + r.Stderr
+	return []string{r.Stdout + r.Stderr + rest, r.Stderr + r.Stdout + rest}
 }
 
 func TestAHealthyClusterReadsAsItDidBeforeTheCheck(t *testing.T) {
@@ -293,8 +299,8 @@ func TestAFailedDryRunIsFollowedByWhatTheCheckFinds(t *testing.T) {
 				if err == nil || err.Error() != talosFailed+"; no version changed" {
 					t.Errorf("got %v", err)
 				}
-				if want := said(t, "skipped-minor") + c.lines; out != want {
-					t.Errorf("got:\n%s\nwant:\n%s", out, want)
+				if want := saidThen(t, "skipped-minor", c.lines); !slices.Contains(want, out) {
+					t.Errorf("got:\n%s\nwant one of:\n%s", out, strings.Join(want, "\n"))
 				}
 				if got := p.calls(t); !slices.Equal(got, []string{dryCall}) {
 					t.Errorf("talosctl ran %q", got)
@@ -374,8 +380,8 @@ func TestAReadThatFailsNeverHidesTheFailureOfTalosctl(t *testing.T) {
 	if err == nil || err.Error() != talosFailed+"; no version changed" {
 		t.Errorf("got %v", err)
 	}
-	if want := said(t, "skipped-minor") + etcdUnread + "talosctl failed\n" + nodesUnread + "no kubeconfig could be fetched\n"; out != want {
-		t.Errorf("got:\n%s\nwant:\n%s", out, want)
+	if want := saidThen(t, "skipped-minor", etcdUnread+"talosctl failed\n"+nodesUnread+"no kubeconfig could be fetched\n"); !slices.Contains(want, out) {
+		t.Errorf("got:\n%s\nwant one of:\n%s", out, strings.Join(want, "\n"))
 	}
 }
 
