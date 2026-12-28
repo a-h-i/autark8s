@@ -218,7 +218,7 @@ Proven by `lost` and `rebuild`, each also run on three control planes. All three
 
 ## Pull requests
 
-Each is a page change with the stage that proves it. 4a-i merged as [#1209](https://github.com/a-h-i/autark8s/pull/1209) and [#1210](https://github.com/a-h-i/autark8s/pull/1210), 4a-ii as [#1250](https://github.com/a-h-i/autark8s/pull/1250) and [#1251](https://github.com/a-h-i/autark8s/pull/1251), 4b as [#1694](https://github.com/a-h-i/autark8s/pull/1694), 2 and 3 as [#1730](https://github.com/a-h-i/autark8s/pull/1730), and 6 as PRLINK.
+Each is a page change with the stage that proves it. 4a-i merged as [#1209](https://github.com/a-h-i/autark8s/pull/1209) and [#1210](https://github.com/a-h-i/autark8s/pull/1210), 4a-ii as [#1250](https://github.com/a-h-i/autark8s/pull/1250) and [#1251](https://github.com/a-h-i/autark8s/pull/1251), 4b as [#1694](https://github.com/a-h-i/autark8s/pull/1694), 2 and 3 as [#1730](https://github.com/a-h-i/autark8s/pull/1730), and 6 as [#1810](https://github.com/a-h-i/autark8s/pull/1810).
 
 | Order  | #     | Outcome                                                                   | Scenarios    | Also waits for                                | One clean run |
 | ------ | ----- | ------------------------------------------------------------------------- | ------------ | --------------------------------------------- | ------------- |
