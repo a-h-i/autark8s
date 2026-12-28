@@ -74,15 +74,18 @@ It shows the storage plan, then what else would change, and asks. **It can erase
 
 What did the cluster lose with the host?
 
-| It lost                                          | Go to                                                                                                            |
-| ------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------- |
-| One of three control planes, or none             | [Sync it](#sync-it), below                                                                                       |
-| Its only control plane, and you have a snapshot  | [Recover every control plane with a snapshot](recover-every-control-plane-with-a-snapshot.md), then step 6       |
-| Its only control plane, and there is no snapshot | [Recover every control plane without a snapshot](recover-every-control-plane-without-a-snapshot.md), then step 6 |
+| It lost                                          | Go to                                                                                                                      |
+| ------------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------- |
+| One of three control planes, or none             | [Sync it](#sync-it), below                                                                                                 |
+| Its only control plane, and you have a snapshot  | [Recover every control plane with a snapshot](recover-every-control-plane-with-a-snapshot.md), then the next cluster       |
+| Its only control plane, and there is no snapshot | [Recover every control plane without a snapshot](recover-every-control-plane-without-a-snapshot.md), then the next cluster |
+| Two or all of its three control planes           | No page covers it yet: ask for help, and don't sync it                                                                     |
+
+When every cluster is back, go to step 6.
 
 ### Sync it
 
-**Answer yes only when** the plan creates VMs just for what you moved, neither creates nor replaces `talos_cluster`, and destroys nothing but the `talos_machine` of a worker you dropped. Otherwise answer no and stop.
+**Answer yes only when** the plan creates VMs just for what you moved, and the network and Talos ISO on a host new to the cluster; it neither creates nor replaces `talos_cluster`, and destroys nothing but the `talos_machine` of a worker you dropped. Otherwise answer no and stop.
 
 ```sh
 autark8s cluster sync <cluster>
@@ -107,7 +110,7 @@ kubectl get nodes
 kubectl -n flux-system get kustomizations
 ```
 
-- Expected within 10 minutes: one etcd member for each control plane, all with `LEARNER` `false`, every node `Ready` and every Kustomization `True`. `<ip>` is a control plane's address, `10.32.<id>.<ip_last_octet>` from `topology/clusters/<cluster>.yaml`.
+- Expected within 10 minutes: one etcd member for each control plane, all with `LEARNER` `false`, every node `Ready` and every Kustomization `True`. An app whose volume was on the host stays down until you restore it, and its Kustomization may stay `False`. `<ip>` is a control plane's address, `10.32.<id>.<ip_last_octet>` from `topology/clusters/<cluster>.yaml`.
 
 ```sh
 autark8s cluster sync <cluster>

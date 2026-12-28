@@ -6,7 +6,7 @@
 - **You lose:** everything that existed only in etcd: each volume's binding (the data stays on the worker's disk), the Secrets made in the cluster, and the certificates cert-manager issued with their Secrets. What the project holds comes back through Flux.
 - **Time:** about 15 minutes on a small cluster.
 
-This page is for a cluster whose control plane's VM and disks are gone from the hosts in its topology. It was run with them destroyed on a host that kept running, and the control plane made again on the same host.
+This page is for a cluster whose control plane's VM and disks are gone from the hosts in its topology.
 
 If `talos/<cluster>/secrets.sops.yaml`, the cluster's Talos secrets bundle, or every age key that decrypts it is lost for good, the cluster cannot be recovered.
 
@@ -40,7 +40,7 @@ export TALOSCONFIG="$(autark8s cluster talosconfig <cluster>)"
 
 ## 2. Make the VM again
 
-The sync shows a plan and asks. Expected in the plan, besides lines saying an object `has been deleted`, which only report what is missing, these five, all under `<cp>`'s VM or `talos_cluster`:
+The sync shows a plan and asks. Expected on the same host, besides lines saying an object `has been deleted`, which only report what is missing, these five, all under `<cp>`'s VM or `talos_cluster`:
 
 - will be created: `libvirt_domain.this`, `libvirt_volume.config_iso`, `libvirt_volume.system_controlplane[0]`
 - must be replaced: `terraform_data.config_iso`
@@ -48,7 +48,7 @@ The sync shows a plan and asks. Expected in the plan, besides lines saying an ob
 
 The summary reads `Plan: 4 to add, 1 to change, 1 to destroy`.
 
-**After [removing a host that is gone for good](remove-a-host-that-is-gone-for-good.md)** `terraform_data.config_iso` is created instead, `<cp>`'s `talos_machine` is updated in place, and a host new to the cluster also gets its `libvirt_network.out` and `libvirt_volume.talos_iso`: `Plan: 6 to add, 2 to change, 0 to destroy`. For each worker you dropped, one more is destroyed: its `talos_machine.this["<worker>"]`, which only takes it out of the state.
+**After [removing a host that is gone for good](remove-a-host-that-is-gone-for-good.md)** expect this instead: the plan creates VMs just for what you moved, and the network and Talos ISO on a host new to the cluster; it neither creates nor replaces `talos_cluster`, and destroys nothing but the `talos_machine` of a worker you dropped.
 
 **Answer `yes` only when the plan matches;** the apply takes about two minutes. **Otherwise answer `no` and stop,** whatever the plan shows: if it creates or replaces `talos_cluster`, it would start an etcd that step 3 then starts again.
 

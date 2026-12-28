@@ -189,9 +189,6 @@ e2e_deadhost_sync() {
   stops=$(e2e_deadhost_plan_refused "$dry.plain" "$D_DROP" "${D_MOVES[@]}")
   [[ -z $stops ]] || e2e_fail plan "the page answers no to this plan: $(tr '\n' ';' <<<"$stops")"
   e2e_runbook "autark8s cluster sync small --apply" || e2e_fail sync "the apply failed, and the page stops here"
-  local start=$SECONDS
-  e2e_wait 420 e2e_deadhost_resolves || e2e_fail dns "the API's name still points at another host than ${D_CP_HOSTS[*]} 7 minutes after the sync"
-  e2e_say "finding: the API's name pointed at the live hosts alone $((SECONDS - start)) s after the sync"
 }
 
 # The addresses the API's name must have, and whether it has just these.
@@ -291,7 +288,9 @@ e2e_judge_deadhost_dropped() {
 
 # The API's name has the addresses of the hosts with a control plane alone, each of these passes a connection on, and their proxies name just each other.
 e2e_judge_deadhost_dns() {
-  local got address i pairs=()
+  local got address i pairs=() start=$SECONDS
+  e2e_wait 420 e2e_deadhost_resolves || e2e_fail dns "the API's name still points at another host than ${D_CP_HOSTS[*]} after 7 minutes"
+  e2e_say "finding: the API's name pointed at the live hosts alone $((SECONDS - start)) s after step 5's checks"
   got=$(getent ahostsv4 "$M_API" | awk '{ print $1 }' | sort -u)
   e2e_select_host "$D_DEAD"
   if e2e_broken "$E2E_STAGE:dns"; then

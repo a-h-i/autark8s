@@ -6,8 +6,6 @@
 - **You lose:** every change made since the snapshot, such as an app update or a rotated Secret. A snapshot restores no volume's contents: what a disk lost comes from each app's own backup.
 - **Time:** about 10 minutes on a small cluster, on the same host.
 
-This page was run with the VM and its volumes destroyed on a host that kept running, and the control plane made again on the same host. On another host it was run once by hand (step 2).
-
 `<cluster>` is the cluster, `<cp>` its control plane, `<ip>` the control plane's address, `<new-host>` the host it comes back on (the same host, or another) and `<old-host>` the host it ran on. An address is `10.32.<id>.<ip_last_octet>`, from `topology/clusters/<cluster>.yaml`. If a host's name doesn't resolve, use the `address` in its own file, `topology/hosts/<host>.yaml`.
 
 Run every command from the project's root, in one shell.
@@ -60,9 +58,9 @@ fi
 
 **On the same host** nothing changes in the project: go to step 3.
 
-**After [removing a host that is gone for good](remove-a-host-that-is-gone-for-good.md)** the project and the hosts are ready: go to step 3, where the plan is as below but destroys nothing: `Plan: 6 to add, 2 to change, 0 to destroy` for a host new to the cluster. For each worker you dropped, one more is destroyed: its `talos_machine.this["<worker>"]`, which only takes it out of the state.
+**After [removing a host that is gone for good](remove-a-host-that-is-gone-for-good.md)** the project and the hosts are ready: go to step 3. Expected there: the plan creates VMs just for what you moved, and the network and Talos ISO on a host new to the cluster; it neither creates nor replaces `talos_cluster`, and destroys nothing but the `talos_machine` of a worker you dropped.
 
-**On another host** has been run once by hand, not by the test. In `topology/clusters/<cluster>.yaml`, `<cp>`'s `host` becomes `<new-host>`. Keep its `ip_last_octet`, so the address stays. Give it at least the memory it had: a smaller control plane has had the kubelet evict its own scheduler, and the cluster did not come back. Then:
+**On another host while the old one still answers** has been run once by hand, not by a test. In `topology/clusters/<cluster>.yaml`, `<cp>`'s `host` becomes `<new-host>`. Keep its `ip_last_octet`, so the address stays. Give it at least the memory it had: a smaller control plane has had the kubelet evict its own scheduler, and the cluster did not come back. Then:
 
 ```sh
 autark8s cluster sync <cluster> --files-only
@@ -102,7 +100,7 @@ The apply takes about two minutes, and the recovery then goes as on the same hos
 `cluster sync` shows the plan and asks. Sync refreshes first, finds the VM and its volumes gone and says so under "Objects have changed outside of OpenTofu".
 
 - **On the same host,** expected in the plan: `<cp>`'s domain, system volume and config ISO created, on its host; `<cp>`'s config ISO step replaced, and `terraform_data.vms` changed in place (`Plan: 4 to add, 1 to change, 1 to destroy`). On another host the plan has more, as step 2 says.
-- **Answer `no` and stop if `talos_cluster` is created or replaced:** it would bootstrap an empty etcd. It is in the state, so the plan leaves it alone, and the apply never starts etcd: the new VM waits. Answer `no` too when the plan shows anything else.
+- **Answer `no` and stop if `talos_cluster` is created or replaced:** it would bootstrap an empty etcd. It is in the state, so the plan leaves it alone, and the apply never starts etcd: the new VM waits. Answer `no` too when the plan shows anything that neither this step nor step 2 names.
 - **Answer `yes` only when the plan matches.** The apply takes about two minutes. **If it fails, stop.**
 
 ```sh
