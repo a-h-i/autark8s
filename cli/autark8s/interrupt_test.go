@@ -124,8 +124,8 @@ func TestAnInterruptedCommandSaysSo(t *testing.T) {
 			map[string]string{"mise": hang}, []string{"doctor"},
 			"interrupted\n", ""},
 		"secrets, one by one": {
-			map[string]string{"sops": hang}, []string{"secret", "sync"},
-			"interrupted with 0 of 1 secrets re-encrypted\n", ""},
+			map[string]string{"sops": `for file; do :; done; echo "sops: { age: [{ recipient: age1new }] }" >"$file"; ` + hang}, []string{"secret", "sync"},
+			"interrupted: 0 of 1 secrets re-encrypted, and talos/c/secrets.sops.yaml may be too; run the command again to finish\n", ""},
 		"a passphrase that was sent": {
 			map[string]string{"sops": "printf secret", "ssh": `case "$*" in *--query) printf 'Passphrase: '; read -r _ ;; *) ` + hang + ` ;; esac`}, []string{"host", "unlock", "a"},
 			"interrupted after the passphrase was sent to 192.0.2.8: whether it was accepted is not known\n", ""},
