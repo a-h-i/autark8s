@@ -8,7 +8,7 @@
 
 If `talos/<cluster>/secrets.sops.yaml`, the cluster's Talos secrets bundle, or every age key that decrypts it is lost for good, the cluster cannot be recovered.
 
-**If a result is not what a step says, stop there.** Change nothing more, and keep every VM and disk: a worker's disk holds its volumes' data. If you are still in step 1, go back to [a control plane has failed](../troubleshooting/control-plane-failed.md) and answer its questions again. If they lead you back here, or from step 2 on, there are no steps for your case yet: leave everything as it is.
+**If a result is not what a step says, stop there.** Change nothing more, and keep every VM and disk: a worker's disk holds its volumes' data. If you are still in step 1, go back to [a control plane has failed](../troubleshooting/control-plane-failed.md) and answer its questions again. If they lead you back here, or from step 2 on where the step itself names no way on, there are no steps for your case yet: leave everything as it is.
 
 `<cluster>` is the cluster, `<cp>` its control plane, or the first by name if it had several, `<ip>` that one's address, `<worker>` a worker and `<worker-ip>` its address. An address is `10.32.<id>.<ip_last_octet>`, from `topology/clusters/<cluster>.yaml`. If a host's name doesn't resolve, use the `address` in its own file, `topology/hosts/<host>.yaml`.
 
@@ -118,6 +118,8 @@ The command shows what it would do and asks. Expected, in this order: it install
 ```sh
 autark8s cluster bootstrap <cluster>
 ```
+
+**If it stopped halfway,** fix what its error names, then run this command again: it leaves alone what Flux manages already. [The bootstrap](create-a-cluster.md#4-the-bootstrap) has the usual causes. Never run step 3's `talosctl bootstrap` again.
 
 Inspect the cluster. Expected within thirty minutes: every node is `Ready` and every Kustomization is `True`. What else you find is yours to judge:
 
