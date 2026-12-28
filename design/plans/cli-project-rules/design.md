@@ -4,7 +4,7 @@ Status: approved 2026-12-28
 
 Approved by the maintainer's decisions of 2026-12-28. The [numbered calls](#calls-made-without-the-maintainer) are the lead's and the planner's, each with its reason.
 
-What is wanted and why is in [#1779](https://github.com/a-h-i/autark8s/issues/1779). What was decided, and what was turned down, is in [decisions.md](decisions.md). The places each rule must reach are in [findings.md](findings.md). Line numbers are at `7939de37`.
+What is wanted and why is in [#1779](https://github.com/a-h-i/autark8s/issues/1779). What was decided, and what was turned down, is in [decisions.md](decisions.md). The places each rule must reach are in [findings.md](findings.md). Line numbers are at `b255d1f3`.
 
 In short:
 
@@ -41,10 +41,10 @@ flowchart LR
   classDef loose fill:#fde3c8,stroke:#b35c00,color:#111
 ```
 
-- **Only two callers check a file:** `check` ([topology_schema.go:33](https://github.com/a-h-i/autark8s/blob/7939de37/cli/internal/check/topology_schema.go#L33)) and the inventory ([inventory.go:99](https://github.com/a-h-i/autark8s/blob/7939de37/cli/internal/ansible/inventory.go#L99)), which checks topology files only. The Hetzner commands check a host's name, region, address and `provider_id`.
-- **The common read loses what it does not know.** A role spelt `wroker` reads as a worker, and a missing number as 0 ([topology.go:169](https://github.com/a-h-i/autark8s/blob/7939de37/cli/internal/topology/topology.go#L169)).
+- **Only two callers check a file:** `check` ([topology_schema.go:33](https://github.com/a-h-i/autark8s/blob/b255d1f3/cli/internal/check/topology_schema.go#L33)) and the inventory ([inventory.go:99](https://github.com/a-h-i/autark8s/blob/b255d1f3/cli/internal/ansible/inventory.go#L99)), which checks topology files only. The Hetzner commands check a host's name, region, address and `provider_id`.
+- **The common read loses what it does not know.** A role spelt `wroker` reads as a worker, and a missing number as 0 ([topology.go:177](https://github.com/a-h-i/autark8s/blob/b255d1f3/cli/internal/topology/topology.go#L177)).
 - **A cluster that lists a host with no file passes** `cluster sync --files-only` and the checks `topology-schema`, `host-capacity`, `requirement-data` and `cluster-files`. This was run on a copy of the reference project.
-- **One check calls the CLI:** `cluster-files` runs `cluster sync --check` for each cluster ([cluster-files.sh:13](https://github.com/a-h-i/autark8s/blob/7939de37/cli/internal/check/home/check.d/cluster-files.sh#L13)).
+- **One check calls the CLI:** `cluster-files` runs `cluster sync --check` for each cluster ([cluster-files.sh:13](https://github.com/a-h-i/autark8s/blob/b255d1f3/cli/internal/check/home/check.d/cluster-files.sh#L13)).
 
 ## Who reads it after the plan
 
@@ -96,7 +96,7 @@ flowchart LR
 
 Iteration 1 covers the names of **clusters, hosts and vSwitches**. They share one grammar, in the schemas and in Go: lower-case letters, digits and dashes, starting with a letter.
 
-- **Out:** admins, Talos patches, node pools, VMs and OpenTofu roots keep their own rules. An admin may be `A.B@example` ([owners.go:13](https://github.com/a-h-i/autark8s/blob/7939de37/cli/internal/project/owners.go#L13)), so the cluster's rule would refuse people who are there today.
+- **Out:** admins, Talos patches, node pools, VMs and OpenTofu roots keep their own rules. An admin may be `A.B@example` ([owners.go:13](https://github.com/a-h-i/autark8s/blob/b255d1f3/cli/internal/project/owners.go#L13)), so the cluster's rule would refuse people who are there today.
 - **What that leaves open in #1779:** it names `admin add` among the commands that must agree, and asks which other kinds are in. Iteration 1 does not give those kinds one owner. Its pull request says so on the issue, and closes it only for the three kinds.
 - **Where it must hold:** [findings.md](findings.md#where-a-name-comes-in) lists every entry point, folder read and direct parse.
 
@@ -113,7 +113,7 @@ A lookup is given a name and finds a file. Two things can be wrong, and they are
 - The listing follows `hetzner host list`: a broken host is a row, not an error.
 - **Listing a folder is not using its files.** A command that takes only file names from a folder goes on. One that takes a fact from each file uses them all, and refuses a wrong name in any: it can't tell whose fact it is.
   - So one `Ci.yaml` stops `cluster add`, which needs every cluster's ID, and one vSwitch file with another name stops `cluster sync`, which asks every vSwitch whether the cluster is on it. A host play refuses both today.
-- **A lenient read may skip a field such as `region`, never the name.** So the name is checked on its own, before the shape. Today the schema is asked first, and its refusal hides the other name ([validation.go:119](https://github.com/a-h-i/autark8s/blob/7939de37/cli/internal/topology/validation.go#L119)).
+- **A lenient read may skip a field such as `region`, never the name.** So the name is checked on its own, before the shape. Today the schema is asked first, and its refusal hides the other name ([validation.go:119](https://github.com/a-h-i/autark8s/blob/b255d1f3/cli/internal/topology/validation.go#L119)).
 
 `host remove` checks every name known when the command starts before `tofu` runs, in this order, and stops at the first that is wrong:
 
@@ -156,7 +156,7 @@ A command names a thing and how far it follows it. It never lists files or passe
 | The lenient read, by its name   | The name, and only the fields the repair needs                            | `host pull`                               |
 
 - **A question across files uses every file that could change its answer.** The next free cluster ID needs every cluster's ID. Whether a cluster is on a vSwitch needs every vSwitch file. So an unreadable vSwitch file blocks `cluster sync`, and one with a bad subnet that does not name the cluster does not.
-- **Only a command that evaluates the topology module uses what the module reads.** Today that is the plan of a full `cluster sync`. The module parses every host, cluster and vSwitch file, and the settings ([main.tf:36](https://github.com/a-h-i/autark8s/blob/7939de37/tofu/modules/topology/main.tf#L36)). So a host file that is not YAML blocks that plan. A command that does not use the file otherwise only warns; a host play does use it, because the inventory holds every host.
+- **Only a command that evaluates the topology module uses what the module reads.** Today that is the plan of a full `cluster sync`. The module parses every host, cluster and vSwitch file, and the settings ([main.tf:36](https://github.com/a-h-i/autark8s/blob/b255d1f3/tofu/modules/topology/main.tf#L36)). So a host file that is not YAML blocks that plan. A command that does not use the file otherwise only warns; a host play does use it, because the inventory holds every host.
   - `--files-only`, `--check` and the state reads of `host remove` don't evaluate the module.
   - **The CLI does not check the module's inputs for a forwarded command:** `tofu <root>` and `cluster tofu`. Some evaluate the module and some don't. `cluster tofu ci -- plan` gets OpenTofu's own refusal, and `cluster tofu ci -- state list` works while an unrelated file is broken.
 - **Lenient is not silent.** It names what it left broken, and still refuses what it can't know.
@@ -167,11 +167,11 @@ A command checks everything it uses, and the bytes it is about to write, before 
 
 | Writer         | Today                                                                                                                                                                                                                                                                                                                                              | Separated in                                                    |
 | -------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------- |
-| `cluster add`  | Makes the secrets ([clusteradd.go:96](https://github.com/a-h-i/autark8s/blob/7939de37/cli/internal/project/clusteradd.go#L96)), writes files and settings, and only then plans the derived files ([clusteradd.go:359](https://github.com/a-h-i/autark8s/blob/7939de37/cli/internal/project/clusteradd.go#L359)). A refusal there undoes the writes | Iteration 2                                                     |
-| `cluster sync` | `tofu init` may change the provider lock file ([sync.go:227](https://github.com/a-h-i/autark8s/blob/7939de37/cli/autark8s/cmd/cluster/sync.go#L227)) before the module refuses a file                                                                                                                                                              | Iteration 4, last slice                                         |
-| `host remove`  | Runs `tofu init` and reads the state of one cluster before it has read the next ([look.go:70](https://github.com/a-h-i/autark8s/blob/7939de37/cli/internal/hostremoval/look.go#L70)), and reads the host's address last. It puts the lock file back                                                                                                | The names in iteration 1, the shape in iteration 4, first slice |
+| `cluster add`  | Makes the secrets ([clusteradd.go:96](https://github.com/a-h-i/autark8s/blob/b255d1f3/cli/internal/project/clusteradd.go#L96)), writes files and settings, and only then plans the derived files ([clusteradd.go:359](https://github.com/a-h-i/autark8s/blob/b255d1f3/cli/internal/project/clusteradd.go#L359)). A refusal there undoes the writes | Iteration 2                                                     |
+| `cluster sync` | `tofu init` may change the provider lock file ([sync.go:227](https://github.com/a-h-i/autark8s/blob/b255d1f3/cli/autark8s/cmd/cluster/sync.go#L227)) before the module refuses a file                                                                                                                                                              | Iteration 4, last slice                                         |
+| `host remove`  | Runs `tofu init` and reads the state of one cluster before it has read the next ([look.go:73](https://github.com/a-h-i/autark8s/blob/b255d1f3/cli/internal/hostremoval/look.go#L73)), and reads the host's address last. It puts the lock file back                                                                                                | The names in iteration 1, the shape in iteration 4, first slice |
 
-`host add` makes a passphrase before it writes its file ([host.go:128](https://github.com/a-h-i/autark8s/blob/7939de37/cli/internal/project/host.go#L128)). Iteration 2 checks the bytes before that.
+`host add` makes a passphrase before it writes its file ([host.go:128](https://github.com/a-h-i/autark8s/blob/b255d1f3/cli/internal/project/host.go#L128)). Iteration 2 checks the bytes before that.
 
 ### Repairs land with the refusal
 
@@ -188,7 +188,7 @@ Each pull request that makes a shared read stricter brings the narrower read for
 | 4: references          | `host remove` while another cluster lists a host with no file                               | `host remove` for a host with no file                                                                                                 |
 | 4: conflicts           | The refresh in `hetzner vswitch sync` while two clusters share an ID                        | The same refresh when its own ID or VLAN is another vSwitch's                                                                         |
 
-`observability set` and `unset` both read the old ingest first ([observability.go:103](https://github.com/a-h-i/autark8s/blob/7939de37/cli/autark8s/cmd/observability/observability.go#L103)). So the narrower read takes the old value as it stands, only to show it. The new value, the DNS settings and the plan of every cluster are checked in full. This is only for the ingest `set` replaces: an unknown section still blocks `set`, and not `unset`.
+`observability set` and `unset` both read the old ingest first ([observability.go:103](https://github.com/a-h-i/autark8s/blob/b255d1f3/cli/autark8s/cmd/observability/observability.go#L103)). So the narrower read takes the old value as it stands, only to show it. The new value, the DNS settings and the plan of every cluster are checked in full. This is only for the ingest `set` replaces: an unknown section still blocks `set`, and not `unset`.
 
 ## A finding
 
@@ -205,8 +205,8 @@ A finding says what is wrong, its kind, and **every place it concerns**: a file 
 - **It does not say whether it blocks.** `topology` decides that from the places and from what the command uses, and knows no command by name. Two clusters with one ID block both, whichever file was read first. A bad subnet blocks only who uses that vSwitch.
 - **An unreadable file could hold anything,** so it blocks every question it could change the answer of. The message gives the system's reason. A file that is not there is a reference, not unreadable.
 - **An unknown field belongs to the section it is in.** An unknown section of `autark8s.yaml` belongs to the whole file: it blocks every command that reads settings, except the repairs. It has [its decision](decisions.md#a-misspelt-section-of-autark8syaml-blocks).
-- **Settings are judged by section.** Today one wrong type under `admins` stops `cluster sync`, because every section is decoded at once ([project.go:53](https://github.com/a-h-i/autark8s/blob/7939de37/cli/internal/project/project.go#L53)).
-- **It quotes no value except a name.** A settings file can hold what must not reach a log, and today's messages keep to that ([validation_test.go:14](https://github.com/a-h-i/autark8s/blob/7939de37/cli/internal/topology/validation_test.go#L14)).
+- **Settings are judged by section.** Today one wrong type under `admins` stops `cluster sync`, because every section is decoded at once ([project.go:53](https://github.com/a-h-i/autark8s/blob/b255d1f3/cli/internal/project/project.go#L53)).
+- **It quotes no value except a name.** A settings file can hold what must not reach a log, and today's messages keep to that ([validation_test.go:14](https://github.com/a-h-i/autark8s/blob/b255d1f3/cli/internal/topology/validation_test.go#L14)).
 - **It gives the field, not the line.** #1511 asks for the line "as `check` does", but `check` gives one only for a YAML error. The line is [waived](decisions.md#a-finding-gives-the-field-not-the-line).
 
 ## What it prints
@@ -286,12 +286,12 @@ So `cluster-files` leaves out a cause only when that very finding is in the othe
 ## What stays separate on purpose
 
 - **The shell checks and `host capacity`** read with `yq`. They judge what fits on a host, not whether a file is valid.
-- **The OpenTofu module** has its own rules across files ([outputs.tf:39](https://github.com/a-h-i/autark8s/blob/7939de37/tofu/modules/topology/outputs.tf#L39)). It runs inside `tofu`, which can't call the CLI's Go.
+- **The OpenTofu module** has its own rules across files ([outputs.tf:39](https://github.com/a-h-i/autark8s/blob/b255d1f3/tofu/modules/topology/outputs.tf#L39)). It runs inside `tofu`, which can't call the CLI's Go.
 - **Editors that keep comments** work on the YAML nodes, not on a checked value.
 - **`update`** reads old layouts with the grammar they had. Today's schemas would refuse them.
 - **Which files are looked at.** `check` takes what Git tracks or would track. The inventory and the module take every `.yaml` file.
 - **Adding a VLAN, refreshing one and reading its state** need different facts. Only the decision that two vSwitches conflict is shared.
-- **What Tab offers** is about what a shell would evaluate, so its filter stays its own ([completion.go:35](https://github.com/a-h-i/autark8s/blob/7939de37/cli/autark8s/cmd/completion/completion.go#L35)).
+- **What Tab offers** is about what a shell would evaluate, so its filter stays its own ([completion.go:35](https://github.com/a-h-i/autark8s/blob/b255d1f3/cli/autark8s/cmd/completion/completion.go#L35)).
 - **How many nodes a component needs** belongs to the component. [#1242](https://github.com/a-h-i/autark8s/issues/1242) is a fix of its own: `topology` says which nodes have data disks, and `component` how many OpenBao needs.
 
 ## The iterations
@@ -300,7 +300,7 @@ Each is proven with the built CLI on a throwaway copy of the reference project, 
 
 | #   | Iteration                        | What an adopter sees                                                                                                                                                                                                                                                                                                                | Depends on             |
 | --- | -------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------- |
-| 1   | One name and identity rule       | Every command refuses the same cluster, host and vSwitch names, with one message. A file whose `name` is not its own is refused where it is looked up. One such cluster file stops every `cluster add`, and one such vSwitch file every `cluster sync`. [A release note](#a-cluster-that-runs-under-a-refused-name) says what to do | #1756                  |
+| 1   | One name and identity rule       | Every command refuses the same cluster, host and vSwitch names, with one message. A file whose `name` is not its own is refused where it is looked up. One such cluster file stops every `cluster add`, and one such vSwitch file every `cluster sync`. [A release note](#a-cluster-that-runs-under-a-refused-name) says what to do | Nothing                |
 | 2   | Starters write valid files       | `vswitch add true` writes a file that passes `check`. A file that would fail is never written, and no secret is made for it. `host add` refuses `all`, `hosts` and `localhost`                                                                                                                                                      | 1                      |
 | 3   | Cluster names in `autark8s.yaml` | `observability set --cluster 1ci` is refused instead of advising a `cluster add` that fails. An old setting gets a message with the way out, and `check` refuses it                                                                                                                                                                 | 1                      |
 | 4   | Checked reads                    | The refusals above, and the warning line on stderr. `check` also lists references and conflicts, so it can fail where it passed. A project with such a problem stops syncing, and a release note says so                                                                                                                            | 1, 3                   |
@@ -308,7 +308,8 @@ Each is proven with the built CLI on a throwaway copy of the reference project, 
 | 6   | Settings readers                 | Nothing                                                                                                                                                                                                                                                                                                                             | 4                      |
 
 1. **One name and identity rule** is #1779, for [three kinds of name](#names). The rule sits in `topology`, where a cluster, host or vSwitch is looked up, and the commands that make a name use it too. A test runs names through the Go rule and the schemas, so they can't drift.
-   - `host prove mirror` checks the name and identity in Go before its shell runs. Today its own pattern takes `1bad` ([mirror.sh:50](https://github.com/a-h-i/autark8s/blob/7939de37/cli/internal/prove/mirror.sh#L50)).
+   - `host prove mirror` looks the host up in Go before its shell runs. Today it checks the name and that the file exists, and not the name in the file ([prove.go:46](https://github.com/a-h-i/autark8s/blob/b255d1f3/cli/autark8s/cmd/host/prove.go#L46)).
+   - The message says what a name may be. Today's one, `"Ci" is not a host's name`, does not ([topology.go:40](https://github.com/a-h-i/autark8s/blob/b255d1f3/cli/internal/topology/topology.go#L40)).
    - `host remove` checks every name known when the command starts before `tofu` runs, and a destination typed at the prompt when it is typed. Its scenarios take the host, a cluster and a destination one by one, each with a bad name and with another name, then two faults at once, and a host with no VMs. One more has a second host file that claims the destination's name and more memory: a move without room is still refused.
    - **Watch:** a new check in the lookup alone misses the places that read a folder or parse bytes. [findings.md](findings.md#where-a-name-comes-in) says what each does.
 2. **Starters write valid files.** Every string is written as a YAML string, map keys and references too. The new bytes are checked before any write or secret.
@@ -326,8 +327,8 @@ Each is proven with the built CLI on a throwaway copy of the reference project, 
    6. **Conflicts:** an ID or a VLAN used twice, a cluster on two vSwitches.
    7. **What a plan reads.** A full `cluster sync` refuses a file the module can't parse, before `tofu init`.
 5. **Merges that keep behaviour,** one pull request each:
-   - **The Hetzner decoding.** The host's identity is in `topology` already. What is left is the cluster read in `vswitch sync` ([vswitch_sync.go:66](https://github.com/a-h-i/autark8s/blob/7939de37/cli/internal/hetzner/vswitch_sync.go#L66)).
-   - **One decision for vSwitch conflicts.** It has four owners in Go today: `vswitch add` ([vswitch.go:69](https://github.com/a-h-i/autark8s/blob/7939de37/cli/internal/project/vswitch.go#L69)), the refresh ([switch_refresh.go:136](https://github.com/a-h-i/autark8s/blob/7939de37/cli/internal/project/switch_refresh.go#L136)), the inventory ([inventory.go:246](https://github.com/a-h-i/autark8s/blob/7939de37/cli/internal/ansible/inventory.go#L246)) and the address blocks ([topology.go:370](https://github.com/a-h-i/autark8s/blob/7939de37/cli/internal/topology/topology.go#L370)). Keeping behaviour keeps each wording.
+   - **The Hetzner decoding.** The host's identity is in `topology` already. What is left is the cluster read in `vswitch sync` ([vswitch_sync.go:66](https://github.com/a-h-i/autark8s/blob/b255d1f3/cli/internal/hetzner/vswitch_sync.go#L66)).
+   - **One decision for vSwitch conflicts.** It has four owners in Go today: `vswitch add` ([vswitch.go:69](https://github.com/a-h-i/autark8s/blob/b255d1f3/cli/internal/project/vswitch.go#L69)), the refresh ([switch_refresh.go:136](https://github.com/a-h-i/autark8s/blob/b255d1f3/cli/internal/project/switch_refresh.go#L136)), the inventory ([inventory.go:246](https://github.com/a-h-i/autark8s/blob/b255d1f3/cli/internal/ansible/inventory.go#L246)) and the address blocks ([topology.go:378](https://github.com/a-h-i/autark8s/blob/b255d1f3/cli/internal/topology/topology.go#L378)). Keeping behaviour keeps each wording.
    - **One decision for a missing host file,** which `entail`, `cluster add` and the inventory each make ([findings.md](findings.md#rules-with-more-than-one-owner)).
    - **The signal plan** out of the command.
    - **The edits of `host remove`** into `project`: taking the host out of a cluster's file, and deleting the host's files. The order of the steps stays in `hostremoval`.
@@ -346,7 +347,7 @@ The first six and the last answer the independent review of this plan.
 5. **The CLI checks the module's inputs only for a full `cluster sync`, and iteration 4 is cut by rule.** A forwarded command gets OpenTofu's own refusal, and reading a state must work while an unrelated file is broken. A cut by command would put settings, references, conflicts and the plan into the first pull request.
 6. **Every edit of a stated file is in `project`, and coordination stays above.** `entail` imports `project`, so a plan that also writes derived files can't sit in `project`. `hostremoval` and `update` stay for the same reason, and the signal plan joins them. The issuer rule can move to `topology`, because the declared issuers are passed in.
 7. **The lenient read is a narrowed schema,** as `ParseHostIdentity` is for a host's identity: the rules for the fields the command names, and no others. `host remove` needs more than that: that no cluster is left unknown.
-8. **A host play keeps using the whole project,** because the inventory it builds holds every host, cluster and vSwitch, and the settings ([inventory.go:26](https://github.com/a-h-i/autark8s/blob/7939de37/cli/internal/ansible/inventory.go#L26)). A smaller inventory would be a change of its own.
+8. **A host play keeps using the whole project,** because the inventory it builds holds every host, cluster and vSwitch, and the settings ([inventory.go:26](https://github.com/a-h-i/autark8s/blob/b255d1f3/cli/internal/ansible/inventory.go#L26)). A smaller inventory would be a change of its own.
 9. **Tab and `check` print no warning line.** Tab offers nothing it can't read, and `check` lists the findings themselves.
 10. **The grammar of a name stays as it is.** The topology schemas allow a name that ends in a dash or is longer than 63 characters, and a cluster may have one. The ingest's cluster must also be a DNS label, as today, because it becomes a host name.
 11. **An old refused name in `autark8s.yaml` is corrected by a person, not by `update`.** The message gives the key, the rule and the way out: `autark8s observability set --cluster <name>` or `observability unset` for the ingest, a hand edit for `clusters.<name>`. This holds only because iteration 3 lets both commands past the old name.

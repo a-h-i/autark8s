@@ -34,7 +34,7 @@ All were decided by the maintainer on 2026-12-28: the owners, the refusing rule 
 ### `host add` refuses `all`, `hosts` and `localhost`
 
 - **Decided (the maintainer, 2026-12-28):** in iteration 2, from one list the inventory shares.
-- **Why:** the inventory refuses the whole project once such a host exists ([inventory.go:31](https://github.com/a-h-i/autark8s/blob/7939de37/cli/internal/ansible/inventory.go#L31)).
+- **Why:** the inventory refuses the whole project once such a host exists ([inventory.go:31](https://github.com/a-h-i/autark8s/blob/b255d1f3/cli/internal/ansible/inventory.go#L31)).
 
 ## Refusing
 
@@ -58,7 +58,7 @@ All were decided by the maintainer on 2026-12-28: the owners, the refusing rule 
 ### A project that passes `check` today may stop syncing
 
 - **Decided (the maintainer, 2026-12-28):** accepted, with a release note, where `check` misses the problem, such as a cluster that lists a host with no file. This sets aside what #1511 asks to keep.
-- **Why:** in a full sync, OpenTofu refuses that project later anyway ([outputs.tf:94](https://github.com/a-h-i/autark8s/blob/7939de37/tofu/modules/topology/outputs.tf#L94)). `--files-only` and `--check` pass it today, and will not.
+- **Why:** in a full sync, OpenTofu refuses that project later anyway ([outputs.tf:94](https://github.com/a-h-i/autark8s/blob/b255d1f3/tofu/modules/topology/outputs.tf#L94)). `--files-only` and `--check` pass it today, and will not.
 
 ### A finding gives the field, not the line
 

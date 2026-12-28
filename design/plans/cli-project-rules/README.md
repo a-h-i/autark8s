@@ -6,7 +6,7 @@ A plan, not a description of the repo: it holds what is not built yet.
 
 **Tracked by:** [#1779](https://github.com/a-h-i/autark8s/issues/1779). Iteration 1 settles it for the names of clusters, hosts and vSwitches.
 
-**Where it stands (2026-12-28):** the plan is approved and nothing is built. Iteration 1 waits only for [#1756](https://github.com/a-h-i/autark8s/pull/1756).
+**Where it stands (2026-12-28):** the plan is approved and nothing is built. Iteration 1 waits for no other pull request.
 
 | File                         | Holds                                                                                      |
 | ---------------------------- | ------------------------------------------------------------------------------------------ |
