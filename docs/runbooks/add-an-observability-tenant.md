@@ -72,6 +72,8 @@ autark8s check --only sops-encrypted
 
 Commit and push: Flux reads the secrets and the configs from git.
 
+Two branches that each add a writer conflict in the ingest's password file, as it is encrypted whole. For an ingest of this project, take either side, then run `autark8s cluster sync <observability-cluster>`: it brings every writer's line back.
+
 ## 5. Check on the clusters
 
 In the observability cluster:
