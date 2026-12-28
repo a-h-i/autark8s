@@ -366,12 +366,13 @@ func TestAFileGitIgnoresIsNotRaised(t *testing.T) {
 
 func TestOnlyTheTargetsCommitRaisesTheVersions(t *testing.T) {
 	t.Parallel()
-	root := versionsProject(t, older(t, "v0.2.0"))
+	files := older(t, "v0.2.0")
+	root := versionsProject(t, files)
 
 	raiseTo(t, root, "v0.2.0", "v0.2.1", "v0.2.3", "v0.2.4", "v0.2.5", "v0.3.0")
 
-	if got := git(t, root, "show", "--format=", "--name-only", "HEAD~1"); strings.Contains(got, yqPatch) {
-		t.Errorf("the commit before the target's raised:\n%s", got)
+	if got := git(t, root, "show", "HEAD~1:"+yqPatch); got != strings.TrimSpace(files[yqPatch]) {
+		t.Errorf("a commit before the target's raised:\n%s", got)
 	}
 	want := newStarters(t, "v0.3.0")
 	assertFiles(t, root, want)
