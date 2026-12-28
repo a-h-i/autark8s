@@ -819,7 +819,7 @@ func TestAStartThatFailsLeavesARunningServiceRunning(t *testing.T) {
 			if !strings.Contains(logged.String(), "the start of namespace dev's "+serviceName(kind)+" service failed") || !strings.Contains(logged.String(), "no certificate now") {
 				t.Errorf("namespace up logged %q", logged.String())
 			}
-			if _, err := w.client.StartService(ctxTests, "dev", kind); err == nil || !strings.Contains(err.Error(), "no certificate now") {
+			if _, err := w.client.StartService(ctxTests, "dev", kind); err == nil || !strings.Contains(err.Error(), "no certificate now. The "+serviceName(kind)+" service still runs") {
 				t.Errorf("service start: %v", err)
 			}
 			if s, err := w.client.Service(ctxTests, "dev", kind); err != nil || s.State != protocol.ServiceRunning || !s.CertificateEnds.Equal(*started.CertificateEnds) {
@@ -832,6 +832,22 @@ func TestAStartThatFailsLeavesARunningServiceRunning(t *testing.T) {
 				t.Errorf("once its unit ended it is %s, %v", s.State, err)
 			}
 		})
+	}
+}
+
+func TestAStartThatFailsStopsAServiceSystemdKeepsRestarting(t *testing.T) {
+	w := s3World(t)
+	started := w.startS3("dev")
+	w.engine.now = func() time.Time { return started.CertificateEnds.Add(-certificateRenewal + time.Hour) }
+	w.containers.acme.refuse = &protocol.Error{Code: protocol.CodeInternal, Message: "no certificate now"}
+	w.containers.mu.Lock()
+	w.containers.units[devS3Unit].state = protocol.ServiceStarting
+	w.containers.mu.Unlock()
+	if _, err := w.client.StartService(ctxTests, "dev", protocol.ServiceS3); err == nil || !strings.Contains(err.Error(), "no certificate now") || strings.Contains(err.Error(), "still runs") {
+		t.Errorf("service start: %v", err)
+	}
+	if s := w.showS3("dev"); s.State != protocol.ServiceFailed || w.containers.running(devS3Unit) {
+		t.Errorf("it is %s, and its unit is there: %t", s.State, w.containers.running(devS3Unit))
 	}
 }
 

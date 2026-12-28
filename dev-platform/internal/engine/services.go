@@ -219,8 +219,13 @@ func (e *Engine) comeUp(ctx context.Context, ns namespaceRecord, kind protocol.S
 		reading, cancel := context.WithTimeout(context.WithoutCancel(ctx), killTimeout)
 		defer cancel()
 		state, stateErr := e.serviceState(reading, unit)
-		failure = errors.Join(failure, stateErr)
-		if down = stateErr == nil && state != protocol.ServiceRunning; down {
+		switch {
+		case stateErr != nil:
+			failure = errors.Join(failure, stateErr)
+		case state == protocol.ServiceRunning:
+			failure = reworded(failure, func(message string) string { return message + ". The " + serviceName(kind) + " service still runs" })
+		default:
+			down = true
 			failure = errors.Join(failure, e.services.Containers.Stop(ctx, unit))
 		}
 	}
