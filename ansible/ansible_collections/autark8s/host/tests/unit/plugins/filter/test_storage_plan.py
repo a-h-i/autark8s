@@ -3793,7 +3793,7 @@ def test_a_system_drive_present_and_blank_is_held_while_the_roots_array_runs_on_
     "content, holds",
     [
         ({"fs": "ext4"}, "ext4"),
-        (data_luks(), "a LUKS header labelled data"),
+        (data_luks(label="data archive"), "a LUKS header"),
         ({"pv": {"vg": "old", "lvs": []}}, "LVM2_member"),
         ({"md": "old"}, "the md superblock of host:old"),
     ],

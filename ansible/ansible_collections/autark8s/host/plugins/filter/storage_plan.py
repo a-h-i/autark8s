@@ -1376,7 +1376,8 @@ class Planner:
         self.sys_hold = [f"the drive {d} isn't on the host" for d in self.sys_ids if d not in present]
         for did in unpartitioned:
             dev = o.drives[did]["dev"]
-            holds = self._carries(dev)
+            # Its label is read up to the first space.
+            holds = "a LUKS header" if o.devs[dev].get("fstype") == "crypto_LUKS" else self._carries(dev)
             self.sys_hold.append(
                 f"{dev} ({did}) {f'has no partition table, but holds {holds}' if holds else 'is blank, with no partition table'}"
             )
