@@ -223,8 +223,16 @@ signals() { yq -o=json -I=0 '.telemetry.signals | select(. != null) |= sort' "to
   has_no_alloy ci
   stated[ci]=null
   update_states '{"cluster":"observability"}'
-  # update_states commits the v0.2 project first.
-  git diff --exit-code "$(git rev-list --max-parents=0 HEAD)" -- topology/clusters/ci.yaml
+  # update_states commits the v0.2 project first; update commits v0.2.4 before v0.3.0.
+  local v024
+  v024=$(git log --grep='^chore(deps): update autark8s to v0\.2\.4$' --format=%H -n 1)
+  [ -n "$v024" ]
+  git diff --exit-code "$(git rev-list --max-parents=0 HEAD)" "$v024" -- topology/clusters/ci.yaml
+  # After v0.3.0, ci.yaml is byte-for-byte v0.2.4 plus only the added certificates block.
+  diff <(
+    git show "$v024:topology/clusters/ci.yaml"
+    printf '%s\n' '# Certificate issuers this cluster runs: names from certificates.issuers in autark8s.yaml, and/or selfsigned.' 'certificates:' '  issuers: [letsencrypt-dns01]'
+  ) topology/clusters/ci.yaml
 }
 
 @test "a cluster's own metrics filter stays in its own kustomization" {

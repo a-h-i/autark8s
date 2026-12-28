@@ -186,6 +186,8 @@ new_cluster() {
   yq -i "(.resources[] | select(. == \"ci.autark8s.yaml\")) = \"$1.autark8s.yaml\"" "$d/kustomization.yaml"
   mkdir "$d/controllers"
   cp "$clusters/ci/controllers/kustomization.yaml" "$d/controllers/"
+  mkdir "$d/configs"
+  cp "$clusters/ci/configs/kustomization.yaml" "$d/configs/"
   autark8s --project "$project" cluster sync "$1" --files-only >/dev/null
 }
 

@@ -91,7 +91,7 @@ talosctl -n <ip> etcd members
 - Expected: every control plane is listed, with `LEARNER` `false`.
 - **The VM you started waits for `talosctl bootstrap`, or its etcd still has no data, as the first line of [step 1](#1-has-a-recovery-begun-since-it-stopped) says:** stop, even if the others name a leader. Don't bootstrap it, and ask for help.
 - **Different nonzero IDs under `LEADER`:** go to [an old VM came back](#an-old-vm-came-back).
-- **Still `no leader`:** go to [several are lost](control-plane-failed.md#several-are-lost), which saves the state you have.
+- **Still `no leader`:** go to [several are lost](control-plane-failed.md#several-are-lost), which leads to the page that saves the state you have.
 - **One is still missing:** begin again at [a control plane has failed](control-plane-failed.md).
 
 ## An old VM came back

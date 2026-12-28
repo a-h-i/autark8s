@@ -109,7 +109,7 @@ own_platform() {
 cluster_folder() {
   local c=$1 ref=$repo/fixture-projects/forgejo/kubernetes/ci
   mkdir -p "$fx/kubernetes/$c"
-  yq ".name = \"$c\" | .api_hostname = \"k8s.$c.infra.example.com\" | del(.node_pools[].nodes[].data_disks)" "$repo/fixture-projects/forgejo/topology/clusters/ci.yaml" >"$fx/topology/clusters/$c.yaml"
+  yq ".name = \"$c\" | .api_hostname = \"k8s.$c.infra.example.com\" | del(.node_pools[].nodes[].data_disks) | del(.certificates)" "$repo/fixture-projects/forgejo/topology/clusters/ci.yaml" >"$fx/topology/clusters/$c.yaml"
   cp "$ref/kustomization.yaml" "$fx/kubernetes/$c/"
   cp "$ref/ci.autark8s.yaml" "$fx/kubernetes/$c/$c.autark8s.yaml"
   yq -i "(.resources[] | select(. == \"ci.autark8s.yaml\")) = \"$c.autark8s.yaml\"" "$fx/kubernetes/$c/kustomization.yaml"
@@ -750,6 +750,33 @@ topology_reset() {
   [ "$status" -eq 0 ] || {
     echo "$output"; return 1
   }
+}
+
+@test "topology-schema validates cluster certificates.issuers" {
+  topology
+  for val in '[]' '["selfsigned"]' '["letsencrypt-dns01", "selfsigned"]'; do
+    yq ".certificates = {\"issuers\": $val}" "$repo/fixture-projects/forgejo/topology/clusters/ci.yaml" >"$fx/topology/clusters/ci.yaml"
+    run autark8s_check --root "$fx" --only topology-schema
+    [ "$status" -eq 0 ] || {
+      echo "expected pass for $val: $output"; return 1
+    }
+  done
+  for expr in \
+    '.certificates = {}' \
+    '.certificates = {"issuers": [], "extra": true}' \
+    '.certificates = {"issuers": "selfsigned"}' \
+    '.certificates = {"issuers": ["Bad"]}' \
+    '.certificates = {"issuers": ["selfsigned", "selfsigned"]}'
+  do
+    yq "$expr" "$repo/fixture-projects/forgejo/topology/clusters/ci.yaml" >"$fx/topology/clusters/ci.yaml"
+    run autark8s_check --root "$fx" --only topology-schema
+    [ "$status" -eq 1 ] || {
+      echo "expected failure for: $expr"; return 1
+    }
+    [[ "$output" == *"topology/clusters/ci.yaml"* && "$output" == *"/certificates"* ]] || {
+      echo "missing path for $expr -> $output"; return 1
+    }
+  done
 }
 
 @test "topology-schema fails for a project file section with only a primary, or a bad address" {
@@ -2489,12 +2516,12 @@ web_docs_alert() {
   for quote in '"' "'"; do
     web_docs_tree
     web_docs_alert https://autark8s.org/docs/latest/runbooks/two/
-    sed -i "s/runbook_url/${quote}runbook_url${quote}/" "$fx/kubernetes/configs/demo/alerts.yaml"
+    sed_file "s/runbook_url/${quote}runbook_url${quote}/" "$fx/kubernetes/configs/demo/alerts.yaml"
     run autark8s_check --root "$fx" --only web-docs
     [ "$status" -eq 0 ] || {
       echo "$output"; return 1
     }
-    sed -i 's|runbooks/two|runbooks/three|' "$fx/kubernetes/configs/demo/alerts.yaml"
+    sed_file 's|runbooks/two|runbooks/three|' "$fx/kubernetes/configs/demo/alerts.yaml"
     run autark8s_check --root "$fx" --only web-docs
     [ "$status" -eq 1 ]
     [[ "$output" == *"runbook_url names runbooks/three, which web-docs/nav.yaml has no page for"* ]]

@@ -646,9 +646,9 @@ func TestAddComponentRefusesTheV01DNSComponentsAndChangesNothing(t *testing.T) {
 	}
 }
 
-func TestTheCatalogueDoesNotListTheV01DNSComponents(t *testing.T) {
+func TestTheCatalogueDoesNotListRetiredComponents(t *testing.T) {
 	for _, line := range Components() {
-		for _, gone := range []string{"infra:external-dns", "infra:cert-manager:route53", "infra:cert-manager:azure-dns"} {
+		for _, gone := range []string{"infra:external-dns", "infra:cert-manager:route53", "infra:cert-manager:azure-dns", "infra:cert-manager:selfsigned"} {
 			if strings.HasPrefix(line, gone) {
 				t.Errorf("the catalogue still lists %q", line)
 			}
@@ -656,16 +656,21 @@ func TestTheCatalogueDoesNotListTheV01DNSComponents(t *testing.T) {
 	}
 }
 
-func TestAddComponentStillAddsTheSelfSignedIssuer(t *testing.T) {
+func TestAddComponentRefusesTheSelfSignedIssuerAndChangesNothing(t *testing.T) {
 	root := clusterWithLayers(t, editedKustomization)
 	withConfigs(t, root)
-	added, err := AddComponent(root, "a", "infra:cert-manager:selfsigned")
-	if err != nil || len(added.Changed) != 1 {
-		t.Fatalf("got %+v, %v", added, err)
+	before := snapshot(t, root)
+	_, err := AddComponent(root, "a", "infra:cert-manager:selfsigned")
+	if err == nil {
+		t.Fatal("added retired infra:cert-manager:selfsigned")
 	}
-	raw, _ := os.ReadFile(added.Changed[0])
-	if !strings.Contains(string(raw), "  - ../../autark8s/configs/selfsigned-issuer\n") {
-		t.Errorf("the issuer is not listed:\n%s", raw)
+	for _, want := range []string{"infra:cert-manager:selfsigned", "certificates.issuers", "topology/clusters/a.yaml", "autark8s update"} {
+		if !strings.Contains(err.Error(), want) {
+			t.Errorf("the refusal lacks %q: %v", want, err)
+		}
+	}
+	if !maps.Equal(before, snapshot(t, root)) {
+		t.Error("a refused add changed a file")
 	}
 }
 

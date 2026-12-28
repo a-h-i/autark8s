@@ -131,6 +131,8 @@ func instead(fact component.Fact, cluster string) string {
 		return "state where the project's telemetry goes with `autark8s observability set`, and `autark8s cluster sync` gives each cluster's Alloy its writer"
 	case component.Signals:
 		return fmt.Sprintf("run `autark8s cluster signal add %s traces`", cluster)
+	case component.SelfSigned:
+		return fmt.Sprintf("list `selfsigned` under `certificates.issuers` in `topology/clusters/%s.yaml` (or run `autark8s update`), and `autark8s cluster sync` renders it", cluster)
 	}
 	return fmt.Sprintf("state `dns` in autark8s.yaml, and `autark8s cluster sync` makes the cluster's external-dns and DNS-01 issuer through its writer file (%s)", DNSDocs)
 }

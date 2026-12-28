@@ -173,7 +173,6 @@ var all = []Component{
 	actionsRunnerController,
 	arcRunners,
 	buildkit,
-	certManagerSelfSigned,
 	cloudNativePG,
 	envoyGateway,
 	externalSecrets,
