@@ -456,10 +456,11 @@ func (QemuImg) Inspect(ctx context.Context, path string) (Image, error) {
 	return image, nil
 }
 
+// checkQCOW2 accepts intact images and those with leaked clusters alone.
 func checkQCOW2(ctx context.Context, file *os.File) error {
 	command := exec.CommandContext(ctx, "qemu-img", "check", "-q", "-f", "qcow2", "/dev/fd/3")
 	command.ExtraFiles = []*os.File{file}
-	err := command.Run()
+	out, err := command.CombinedOutput()
 	var exit *exec.ExitError
 	switch {
 	case err == nil:
@@ -471,9 +472,9 @@ func checkQCOW2(ctx context.Context, file *os.File) error {
 	case exit.ExitCode() == 3:
 		return nil // Leaked clusters waste space but leave the data intact.
 	case exit.ExitCode() == 2:
-		return fail(protocol.CodeInvalid, "the image %s is damaged: give a complete qcow2 image", file.Name())
+		return fail(protocol.CodeInvalid, "the image %s is damaged or was not closed cleanly: give a complete qcow2 image or repair a copy with qemu-img check -r all", file.Name())
 	default:
-		return fail(protocol.CodeInternal, "qemu-img could not check %s: %v", file.Name(), err)
+		return fail(protocol.CodeInternal, "qemu-img could not check %s: %v: %s", file.Name(), err, strings.TrimSpace(string(out)))
 	}
 }
 

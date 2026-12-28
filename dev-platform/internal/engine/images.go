@@ -139,6 +139,7 @@ func requestEnded(image string, ended error) error {
 	return fmt.Errorf("the request ended while the image %s was read: %w", image, ended)
 }
 
+// checkRawImage screens the first sector without requiring a particular boot layout.
 func checkRawImage(path string, head []byte) error {
 	var reason string
 	switch kind := http.DetectContentType(head); {
