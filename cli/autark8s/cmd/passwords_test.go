@@ -351,14 +351,173 @@ func TestACredentialWithoutAPassword(t *testing.T) {
 	})
 }
 
+// encryptsOnlyData makes every rule of the project's .sops.yaml encrypt what is under data alone.
+func (p ingestProject) encryptsOnlyData(t *testing.T) {
+	t.Helper()
+	p.edit(t, ".sops.yaml", func(c map[string]any) {
+		for _, rule := range c["creation_rules"].([]any) {
+			delete(rule.(map[string]any), "unencrypted_suffix")
+			rule.(map[string]any)["encrypted_regex"] = "^data$"
+		}
+	})
+}
+
+func TestAPasswordIsNeverWrittenInClear(t *testing.T) {
+	project := newPasswordProject(t, "mon", "ci")
+	project.hasReceiver(t, nil)
+	stubPlaybook(t)
+	sync := []string{"cluster", "sync", "ci", "--files-only"}
+	for name, c := range map[string]struct {
+		given func(ingestProject)
+		file  string
+		args  []string
+	}{
+		"in a new credential": {func(p ingestProject) { p.encryptsOnlyData(t) }, project.credential("ci"), sync},
+		"in a credential with a rule of its own": {func(p ingestProject) {
+			rules := p.path(".sops.yaml")
+			kept, err := os.ReadFile(rules)
+			if err != nil {
+				t.Fatal(err)
+			}
+			p.encryptsOnlyData(t)
+			p.encrypted(t, p.credential("ci"), "alloy", "alloy-ingest", "data", map[string]string{"username": ""})
+			writeFile(t, rules, string(kept))
+		}, project.credential("ci"), sync},
+		"in the hosts' secrets": {func(p ingestProject) { p.encryptsOnlyData(t) }, hostsPasswordFile, []string{"host", "configure", "host-1", "--apply"}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			p := project.copied(t)
+			c.given(p)
+			p.keepsSecrets(t, func() {
+				out, err := p.says(t, noTerminal(), c.args...)
+				if err == nil || !strings.Contains(err.Error(), c.file+" would hold") {
+					t.Errorf("%v\n%s", err, out)
+				}
+			})
+		})
+	}
+}
+
+func TestAWriteCutShortLeavesTheListAsItWas(t *testing.T) {
+	p := newPasswordProject(t, "mon", "ci")
+	p.hasReceiver(t, map[string]string{strangersUser: strangersPassword})
+	p.hasCredential(t, "ci", "ci", ciByHand)
+	sops, err := exec.LookPath("sops")
+	if err != nil {
+		t.Fatal(err)
+	}
+	path := os.Getenv("PATH")
+	stubTool(t, "sops", "#!/bin/sh\ncase \" $* \" in *\" set \"*) for a; do [ ! -f \"$a\" ] || [ \"${a##*/}\" = .sops.yaml ] || : >\"$a\"; done; echo file too large >&2; exit 1 ;; esac\nexec "+sops+" \"$@\"\n")
+	p.keepsSecrets(t, func() {
+		if out, err := p.says(t, noTerminal(), "cluster", "sync", "ci", "--files-only"); err == nil || !strings.Contains(err.Error(), "file too large") {
+			t.Errorf("%v\n%s", err, out)
+		}
+	})
+	t.Setenv("PATH", path)
+	p.must(t, "cluster", "sync", "ci", "--files-only")
+	p.accepts(t, map[string]string{strangersUser: strangersPassword, "ci": ciByHand})
+	if left, _ := filepath.Glob(filepath.Join(filepath.Dir(p.path(ingestList)), ".autark8s-secret-*")); len(left) > 0 {
+		t.Errorf("left %v", left)
+	}
+}
+
+func TestABrokenFileIsNotTakenForAMissingKey(t *testing.T) {
+	project := newPasswordProject(t, "mon", "ci")
+	project.hasReceiver(t, nil)
+	project.hasCredential(t, "ci", "ci", ciByHand)
+	for _, file := range []string{ingestList, project.credential("ci")} {
+		t.Run(file, func(t *testing.T) {
+			p := project.copied(t)
+			writeFile(t, p.path(file), "")
+			p.keepsSecrets(t, func() {
+				out, err := p.says(t, noTerminal(), "cluster", "sync", "ci", "--files-only")
+				if err == nil || !strings.Contains(err.Error(), file+" can't be read, and not for want of a key") {
+					t.Errorf("%v\n%s", err, out)
+				}
+			})
+		})
+	}
+}
+
+func TestTwoWritersWithOneUserStopTheCommand(t *testing.T) {
+	project := newPasswordProject(t, "mon", "ci", "prod")
+	stubPlaybook(t)
+	for user, c := range map[string]struct {
+		file     string
+		commands [][]string
+	}{
+		"hosts": {hostsPasswordFile, [][]string{{"observability", "set", "--cluster", "mon", "--apply"}, {"host", "configure", "host-1", "--apply"}}},
+		"prod":  {project.credential("prod"), [][]string{{"cluster", "sync", "prod", "--files-only"}, {"cluster", "sync", "mon", "--files-only"}}},
+	} {
+		t.Run(user, func(t *testing.T) {
+			p := project.copied(t)
+			p.hasCredential(t, "ci", user, ciByHand)
+			p.hasReceiver(t, map[string]string{user: ciByHand})
+			if user == "prod" {
+				p.hasCredential(t, "prod", "prod", strangersPassword)
+			}
+			for _, command := range c.commands {
+				p.unchanged(t, func() {
+					out, err := p.says(t, noTerminal(), command...)
+					if err == nil || !strings.Contains(err.Error(), "two writers send as the user "+user) || !strings.Contains(err.Error(), p.credential("ci")) || !strings.Contains(err.Error(), c.file) {
+						t.Errorf("%v: %v\n%s", command, err, out)
+					}
+				})
+			}
+		})
+	}
+
+	t.Run("unless its line stays as it is", func(t *testing.T) {
+		p := project.copied(t)
+		p.hasCredential(t, "ci", "prod", ciByHand)
+		p.hasCredential(t, "prod", "prod", ciByHand)
+		p.hasReceiver(t, map[string]string{"prod": ciByHand})
+		p.keepsSecrets(t, func() { p.must(t, "cluster", "sync", "prod", "--files-only") })
+	})
+}
+
+func TestAFileOfTwoSecretsIsRefused(t *testing.T) {
+	project := newPasswordProject(t, "mon", "ci")
+	project.hasReceiver(t, nil)
+	project.hasCredential(t, "ci", "ci", ciByHand)
+	for _, file := range []string{ingestList, project.credential("ci")} {
+		t.Run(file, func(t *testing.T) {
+			p := project.copied(t)
+			encrypt := exec.Command("sops", "--config", p.path(".sops.yaml"), "encrypt", "--filename-override", file, "--input-type", "yaml", "--output-type", "yaml", "/dev/stdin")
+			encrypt.Stdin = strings.NewReader("kind: Secret\nmetadata: { name: another }\nstringData: { a: b }\n---\nkind: Secret\nstringData: { .htpasswd: \"x:y\", username: ci, password: p }\n")
+			encrypt.Dir = p.root
+			out, err := encrypt.Output()
+			if err != nil {
+				t.Fatal(err)
+			}
+			writeFile(t, p.path(file), string(out))
+			p.keepsSecrets(t, func() {
+				out, err := p.says(t, noTerminal(), "cluster", "sync", "ci", "--files-only")
+				if err == nil || !strings.Contains(err.Error(), file+" holds more than one YAML document") {
+					t.Errorf("%v\n%s", err, out)
+				}
+			})
+		})
+	}
+}
+
 func TestACheckAskedOfAnsibleIsADryRun(t *testing.T) {
 	p := newPasswordProject(t, "mon")
 	p.hasReceiver(t, nil)
 	for _, verb := range []string{"configure", "install"} {
-		runs := stubPlaybook(t)
-		p.unchanged(t, func() { p.must(t, "host", verb, "host-1", "--apply", "--", "--check") })
-		if raw, err := os.ReadFile(runs); err != nil || string(raw) != "dry without\n" {
-			t.Errorf("%s runs %q (%v)", verb, raw, err)
+		for _, flag := range []string{"--check", "--che", "-C", "-Cv", "-vDC", "-bCe{}", "--list-tasks", "--syntax-check"} {
+			runs := stubPlaybook(t)
+			p.unchanged(t, func() { p.must(t, "host", verb, "host-1", "--apply", "--", flag) })
+			if raw, err := os.ReadFile(runs); err != nil || string(raw) != "dry without\n" {
+				t.Errorf("%s %s runs %q (%v)", verb, flag, raw, err)
+			}
+		}
+	}
+	for _, args := range [][]string{{"-vv"}, {"-tCh"}, {"-e", "Ch=1"}, {"-lC"}, {"--connection", "ssh"}} {
+		p, runs := p.copied(t), stubPlaybook(t)
+		p.must(t, append([]string{"host", "configure", "host-1", "--apply", "--"}, args...)...)
+		if raw, err := os.ReadFile(runs); err != nil || string(raw) != "real with\n" {
+			t.Errorf("%v runs %q (%v)", args, raw, err)
 		}
 	}
 }

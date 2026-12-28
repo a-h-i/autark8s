@@ -211,7 +211,7 @@ func (s sync) run() error {
 	nameUnwritten(s.cmd, s.cluster, s.files)
 	nameAlloy(s.cmd, s.cluster, s.files)
 	// This run needs an admin's key, so a list it does not open is worth a line.
-	if p := s.files.Passwords; len(p.Made) == 0 && slices.Contains(p.Unopened, p.List) {
+	if p := s.files.Passwords; len(p.Made) == 0 && len(p.Unopened) > 0 && (p.NoList || slices.Contains(p.Unopened, p.List)) {
 		fmt.Fprintln(out, "alloy: "+report.NotCompared(p))
 	}
 	tk, err := s.readTakeover()

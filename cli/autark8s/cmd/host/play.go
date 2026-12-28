@@ -183,8 +183,8 @@ func runPlay(cmd *cobra.Command, session *interact.Session, v playVerb, env tool
 		}
 		return nil
 	}
-	dryOnly := v.neverAsks || asksForCheck(extra)
-	if session.ApplyGiven() && !asksForCheck(extra) {
+	changesNothing := asksForNoChange(extra)
+	if session.ApplyGiven() && !changesNothing {
 		return play(false, extra)
 	}
 	dryArgs := extra
@@ -206,7 +206,7 @@ func runPlay(cmd *cobra.Command, session *interact.Session, v playVerb, env tool
 			dryArgs = append([]string{"-e", string(vars)}, dryArgs...)
 		}
 	}
-	if err := play(true, dryArgs); err != nil || dryOnly {
+	if err := play(true, dryArgs); err != nil || v.neverAsks || changesNothing {
 		return err
 	}
 	yes, err := session.Confirm(v.name+" "+strings.Join(hosts, ", ")+"?", "nothing changed")
@@ -216,9 +216,25 @@ func runPlay(cmd *cobra.Command, session *interact.Session, v playVerb, env tool
 	return play(false, extra)
 }
 
-// asksForCheck says whether the arguments for ansible-playbook ask for a dry run themselves.
-func asksForCheck(args []string) bool {
-	return slices.ContainsFunc(args, func(a string) bool { return a == "--check" || a == "-C" || a == "-CD" || a == "-DC" })
+// playbookValueFlags are ansible-playbook's short flags that take a value, which may follow in the same argument.
+const playbookValueFlags = "eiltfucTM"
+
+// playbookNoChange are ansible-playbook's flags that keep it from changing a host.
+var playbookNoChange = []string{"--check", "--syntax-check", "--list-hosts", "--list-tags", "--list-tasks", "--help", "--version"}
+
+// asksForNoChange says whether the arguments for ansible-playbook keep it from changing a host, bundled (-Cv) or shortened (--che) as
+// it reads them.
+func asksForNoChange(args []string) bool {
+	return slices.ContainsFunc(args, func(arg string) bool {
+		if strings.HasPrefix(arg, "--") {
+			return len(arg) > 2 && slices.ContainsFunc(playbookNoChange, func(flag string) bool { return strings.HasPrefix(flag, arg) })
+		}
+		flags, bundled := strings.CutPrefix(arg, "-")
+		if end := strings.IndexAny(flags, playbookValueFlags); end >= 0 {
+			flags = flags[:end]
+		}
+		return bundled && strings.ContainsAny(flags, "Ch")
+	})
 }
 
 // writePassword makes the hosts' password and brings it into the ingest's list; an empty plan writes nothing.
