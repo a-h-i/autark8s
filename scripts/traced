@@ -39,10 +39,10 @@ import os
 import re
 import shutil
 import signal
+import stat
 import subprocess
 import sys
 import tempfile
-import time
 
 SYSCALLS = "%file,getdents,getdents64,fchdir,clone,clone3,?fork,?vfork"
 CLONES = {"clone", "clone3", "fork", "vfork"}
@@ -451,29 +451,21 @@ SKIPPED = re.compile(r"ok \d+ (.*?) # skip(.*)$")
 NOTICES = []
 
 
-# Told apart from the folders of an older version of this file, which holds no lock.
-WORK_PREFIX = "traced."
-# The time a run has between making its folder and locking it, in seconds.
-UNLOCKED = 60
-
-
 def remove_folder(path):
-    """Removes a folder with what is read-only in it, and leaves what only another user can remove, as a container's."""
-    for folder, _, _ in os.walk(path):
+    """Removes a folder with what its owner made unreadable in it, and says what stays, such as a container's files."""
+
+    def open_up(folder):
         with contextlib.suppress(OSError):
             os.chmod(folder, 0o700)
+            with os.scandir(folder) as entries:
+                below = [entry.path for entry in entries if entry.is_dir(follow_symlinks=False)]
+            for entry in below:
+                open_up(entry)
+
+    open_up(path)
     shutil.rmtree(path, ignore_errors=True)
-
-
-def remove_abandoned():
-    """Removes the folders of runs that were killed: nothing holds their locks."""
-    for path in glob.glob(os.path.join(glob.escape(tempfile.gettempdir()), WORK_PREFIX + "*")):
-        with contextlib.suppress(OSError):
-            found = os.lstat(path)
-            if found.st_uid != os.getuid() or time.time() - found.st_mtime < UNLOCKED:
-                continue
-            with locked(path, fcntl.LOCK_NB):
-                remove_folder(path)
+    if os.path.lexists(path):
+        print(f"traced: could not remove all of {path}", file=sys.stderr)
 
 
 @contextlib.contextmanager
@@ -486,16 +478,38 @@ def locked(path, wait=0):
         os.close(folder)
 
 
+def runs_folder():
+    """The folder that holds nothing but the folders of this user's runs."""
+    path = os.path.join(tempfile.gettempdir(), f"traced-{os.getuid()}")
+    with contextlib.suppress(FileExistsError):
+        os.mkdir(path, 0o700)
+    found = os.lstat(path)
+    if not stat.S_ISDIR(found.st_mode) or found.st_uid != os.getuid() or found.st_mode & 0o077:
+        sys.exit(f"traced: {path} is not a folder of this user alone")
+    return path
+
+
+def remove_abandoned(runs, names):
+    """Removes the folders of runs that were killed: nothing holds their locks."""
+    for name in names:
+        path = os.path.join(runs, name)
+        with contextlib.suppress(BlockingIOError, FileNotFoundError), locked(path, fcntl.LOCK_NB):
+            remove_folder(path)
+
+
 @contextlib.contextmanager
 def work_folder():
     """A folder of this run, locked while it runs."""
-    remove_abandoned()
-    work = tempfile.mkdtemp(prefix=WORK_PREFIX)
-    try:
-        with locked(work):
-            yield work
-    finally:
-        remove_folder(work)
+    runs = runs_folder()
+    # A new folder is locked before another run can look at it.
+    with contextlib.ExitStack() as held:
+        with locked(runs):
+            work = tempfile.mkdtemp(prefix="", dir=runs)
+            held.callback(remove_folder, work)
+            held.enter_context(locked(work))
+            abandoned = [name for name in os.listdir(runs) if os.path.join(runs, name) != work]
+        remove_abandoned(runs, abandoned)
+        yield work
 
 
 RUNNING = []
