@@ -92,7 +92,7 @@ func (s3Service) about(suffix string) about {
 
 func (s3Service) newSecret() (string, error) { return rand.Text(), nil }
 
-func (s s3Service) define(of instance) (definition, error) {
+func (s s3Service) define(_ context.Context, of instance) (definition, error) {
 	chain, key, err := of.Certificate.files()
 	server := s.server(of)
 	return definition{
@@ -124,7 +124,10 @@ func (s3Service) server(of instance) S3Server {
 // s3Server is how the engine reaches a namespace's S3 service.
 func (e *Engine) s3Server(ctx context.Context, ns namespaceRecord, rec serviceRecord) (S3Server, error) {
 	of, err := e.instance(ctx, ns, rec)
-	return s3Service{}.server(of), err
+	if err != nil {
+		return S3Server{}, err
+	}
+	return s3Service{}.server(of), nil
 }
 
 // namesPoint has a service's names hold an address in the namespace's DNS service, or none for the zero address.

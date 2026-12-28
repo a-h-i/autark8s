@@ -144,6 +144,19 @@ func TestAUserAddedOrRemovedTakesEffectAndTheKeyStays(t *testing.T) {
 	}
 }
 
+func TestUsersThatCannotBeReadFailTheOIDCServiceAlone(t *testing.T) {
+	w := s3World(t)
+	if _, err := w.engine.store.db.Exec("ALTER TABLE oidc_users RENAME TO moved"); err != nil {
+		t.Fatal(err)
+	}
+	w.startS3("dev")
+	w.startRegistry("dev")
+	w.mustBucket("state", false)
+	if _, err := w.client.StartService(ctxTests, "dev", protocol.ServiceOIDC); err == nil || !strings.Contains(err.Error(), "no such table: oidc_users") {
+		t.Errorf("service start oidc: %v", err)
+	}
+}
+
 func TestAStoppedOIDCServiceTakesItsUsersAsItStarts(t *testing.T) {
 	w := newWorld(t)
 	w.mustCreate("dev", "198.51.100.1/24")

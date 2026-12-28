@@ -257,6 +257,17 @@ func TestARunningServiceGoesOnWithItsCertificateWhenDNSRefusesItsNames(t *testin
 	}
 }
 
+func TestABucketCommandWhoseRecordCannotBeReadSaysSo(t *testing.T) {
+	w := s3World(t)
+	w.startS3("dev")
+	if _, err := w.engine.store.db.Exec("ALTER TABLE ca RENAME TO moved"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := w.client.Buckets(ctxTests, "dev"); code(err) != protocol.CodeInternal || !strings.Contains(err.Error(), "no such table: ca") {
+		t.Errorf("bucket ls: %v", err)
+	}
+}
+
 func TestAZoneAddedLeavesS3AtItsName(t *testing.T) {
 	w := s3World(t)
 	w.startS3("dev")

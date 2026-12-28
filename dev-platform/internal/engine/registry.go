@@ -160,7 +160,7 @@ func (registryService) about(suffix string) about {
 
 func (registryService) newSecret() (string, error) { return rand.Text(), nil }
 
-func (s registryService) define(of instance) (definition, error) {
+func (s registryService) define(_ context.Context, of instance) (definition, error) {
 	server := s.server(of)
 	config, err := registryConfig(server.At, server.User)
 	if err != nil {

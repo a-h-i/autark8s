@@ -173,7 +173,10 @@ func oidcConfig(key *rsa.PrivateKey, users []oidcUserRecord, keystorePassword st
 }
 
 // oidcService is the OIDC service, mock-oauth2-server. It reads its files, the users among them, as it starts.
-type oidcService struct{ client OIDCClient }
+type oidcService struct {
+	client OIDCClient
+	store  *Store
+}
 
 func (oidcService) about(suffix string) about {
 	return about{Label: "OIDC", Image: OIDCImage, Names: []string{oidcName(suffix)}}
@@ -188,7 +191,11 @@ func (oidcService) newSecret() (string, error) {
 	return base64.StdEncoding.EncodeToString(der), err
 }
 
-func (s oidcService) define(of instance) (definition, error) {
+func (s oidcService) define(ctx context.Context, of instance) (definition, error) {
+	users, err := s.store.oidcUsers(ctx, of.Namespace.Name)
+	if err != nil {
+		return definition{}, err
+	}
 	key, err := oidcKey(of.Record)
 	if err != nil {
 		return definition{}, err
@@ -197,7 +204,7 @@ func (s oidcService) define(of instance) (definition, error) {
 	if err != nil {
 		return definition{}, err
 	}
-	config, err := oidcConfig(key, of.Users, password)
+	config, err := oidcConfig(key, users, password)
 	server := OIDCServer{At: oidcAddress(of.Namespace), Name: oidcName(of.Suffix), Root: of.Root}
 	return definition{
 		Container: oidcContainer(server.At, of.Folder),
