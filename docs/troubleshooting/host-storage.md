@@ -28,7 +28,7 @@ ssh root@<ip> 'cat /etc/crypttab; ls -l /etc/luks/; grubby --info=ALL | grep -c 
 
 - `actions` lists, in order, what the run would remove (libvirt pool, volume group, LUKS volume, array, partition, a whole drive with what it holds), resize and create.
 - `notes` says what is held or opened: an array that is degraded, recovering or missing a member is left alone, and the rest of the plan goes ahead. A closed LUKS volume the run keeps shows as "would open".
-- On a mirrored system, `notes` says "the system array <name> isn't whole" when a drive is missing, blank, degraded or recovering; nothing on those drives changes ([A system on a mirror](#a-system-on-a-mirror)).
+- On a mirrored system, `notes` says "the system array <name> isn't whole" when a drive is missing, blank or without a partition table, or an array is degraded or recovering; nothing on those drives changes ([A system on a mirror](#a-system-on-a-mirror)).
 - Partitions named after a volume group of the system array that aren't one mirror on every drive, such as one on one drive only, are deleted and made again only when nothing is on them. The note says so.
 - A closed LUKS volume the run doesn't keep is erased without being opened. A volume from an earlier install shows this way.
 - Everything the `storage` block doesn't declare is removed: a drive it doesn't use, and anything undeclared on a drive it uses.
@@ -126,10 +126,11 @@ ssh root@<ip> 'cat /proc/mdstat; cat /etc/mdadm.conf; systemctl is-active mdmoni
 
 - The arrays show `[U_]` or `[_U]`, and the alert `ArrayDegraded` fires.
 - The host keeps running from the other drive, and a reboot still reaches the unlock ([host-boot-and-unlock.md](host-boot-and-unlock.md)).
-- The plan's note says "the system array <name> isn't whole", naming a blank drive, and each array and what it has left.
+- The plan's note says "the system array <name> isn't whole", naming a drive that is blank or has no partition table, with what it holds, and each array and what it has left.
 - `autark8s host configure <host> --apply` still runs through, unless the plan would change something on the system drives. That is a refusal that names each change and points at the procedure below, until the array is whole again. Such a change is:
   - a volume group on the system array added, removed, resized, or encrypted differently;
   - a stray partition on a system drive, which the plan would delete.
+- **A LUKS volume, LVM or an array on a whole system drive** can refuse the plan too, with "a removal would reach the system drive /dev/<drive>; nothing was planned". The note, where the plan prints one, says what the drive holds.
 - **A failing drive that still answers but reads badly** refuses the whole plan instead of holding it, and the `host` play stops at the storage role. The refusals say two tools disagree about a device on that drive, such as "wipefs finds a partition table (…) on /dev/<drive>, and sfdisk reads none", or "mdadm --detail of /dev/<array> names …, and mdadm --examine --scan names …". The device they name is on the failing drive. Nothing is changed while the plan refuses. Take its members out of the arrays (step 2 of the procedure), and have it swapped or wipe it: once the drive is gone or blank, the plan holds with its note and the play runs.
 - Replace the drive with [replace-a-mirrored-drive.md](../procedures/replace-a-mirrored-drive.md). Afterwards, on a BIOS host, `autark8s host prove mirror <host>` prints `PASS` when every array, the boot loader and `mdadm.conf` are as they should be; `autark8s host prove mirror <host> --degraded <drive id>` proves a host that is meant to be missing that drive.
 
