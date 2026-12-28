@@ -19,9 +19,11 @@ on:
     types: [edited]
 permissions:
   contents: read
+# One run at a time, and every waiting one keeps its turn: any issue's edit starts a run, which would otherwise take a ticked box's place.
 concurrency:
   group: renovate
   cancel-in-progress: false
+  queue: max
 jobs:
   renovate:
     # An issue edit counts only on the dashboard issue the app opened, and only
