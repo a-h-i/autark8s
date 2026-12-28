@@ -33,7 +33,7 @@ For a development project, build the CLI on PATH, run `mise run collection-build
 
 ## 3. Working with it
 
-- **A version is changed in two files:** edit it in [mise.toml](../mise.toml), run `mise lock`, and commit both. A tool projects run is changed in the CLI's `mise/autark8s.toml` and in the Forgejo fixture and its lock too. Renovate opens the same change as a pull request.
+- **A version is changed in two files:** edit it in [mise.toml](../mise.toml), run `mise lock`, and commit both. Go is pinned in [images/go/](../images/go/mise.toml) too: edit it there and run `mise -C images/go lock`. A tool projects run is changed in the CLI's `mise/autark8s.toml` and in the Forgejo fixture and its lock too. Renovate opens the same change as a pull request.
 - **In a shell without `mise activate`,** run a tool as `mise exec -- <tool>`.
 - **The lock covers six platforms:** Linux and macOS, on x86-64 and ARM, and Linux with musl.
 - **mise's own version is pinned where it is installed for you:** in the workflows and the container images under `images/`. `images/shell-test-host/Containerfile` tracks the starter's `min_version` instead of moving with Renovate (`renovate.json`), and `completion-container` fails if they differ.
