@@ -1,4 +1,5 @@
 #!/usr/bin/make -f
+include /usr/share/dpkg/pkg-info.mk
 export CGO_ENABLED = 0
 export GOPROXY = off
 export GOCACHE = $(CURDIR)/.cache
@@ -11,7 +12,7 @@ override_dh_auto_configure:
 	tar -xmf autark8s-dev.tar
 
 override_dh_auto_build:
-	cd autark8s-dev && go build -mod=vendor -buildmode=pie -trimpath -ldflags '-s -w' -o bin/ ./cmd/...
+	cd autark8s-dev && go build -mod=vendor -buildmode=pie -trimpath -ldflags '-s -w -X main.version=$(DEB_VERSION)' -o bin/ ./cmd/...
 
 execute_after_dh_install:
 	install -D -p -m 0644 sysusers.conf debian/autark8s-dev/usr/lib/sysusers.d/autark8s-dev.conf

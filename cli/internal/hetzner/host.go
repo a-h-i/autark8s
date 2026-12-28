@@ -48,16 +48,18 @@ func shown(s server) server {
 	return s
 }
 
-func system(ctx context.Context, root, ip string) string {
+func system(ctx context.Context, root, ip string) (string, error) {
 	args := openssh.Options("-o", "StrictHostKeyChecking=yes", "-o", "BatchMode=yes", "-o", "UpdateHostKeys=no", "-o", "ConnectTimeout=5", "-n", "root@"+ip, "hostname")
 	out, err := tool.Plain(root).Output(ctx, nil, "ssh", args...)
-	if err != nil {
-		return "unreachable"
+	switch {
+	case err != nil && ctx.Err() != nil:
+		return "", ctx.Err()
+	case err != nil:
+		return "unreachable", nil
+	case strings.TrimSpace(string(out)) == "rescue":
+		return "rescue", nil
 	}
-	if strings.TrimSpace(string(out)) == "rescue" {
-		return "rescue"
-	}
-	return "installed"
+	return "installed", nil
 }
 
 type listRow struct {
@@ -132,7 +134,9 @@ func List(ctx context.Context, root string, out io.Writer) error {
 		if s.IP == "" {
 			current = "not checked"
 		} else if !*s.Cancelled {
-			current = system(ctx, root, s.IP)
+			if current, err = system(ctx, root, s.IP); err != nil {
+				return err
+			}
 		}
 		line(row.state, cmp.Or(s.IP, "-"), strconv.Itoa(s.Number), s.Product, s.DC, cmp.Or(s.Paid, "-"), cmp.Or(s.Name, "-"), cmp.Or(row.host, "-"), current)
 	}
@@ -172,7 +176,9 @@ func Status(ctx context.Context, root, name string, noSSH bool, out io.Writer) e
 	}
 	current := "not checked"
 	if !noSSH {
-		current = system(ctx, root, s.IP)
+		if current, err = system(ctx, root, s.IP); err != nil {
+			return err
+		}
 	}
 	_, err = fmt.Fprintf(out, `HOST          %s
 SERVER        %d (%s, %s)

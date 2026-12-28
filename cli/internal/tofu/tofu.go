@@ -177,7 +177,7 @@ func (r Root) WithCertificate(ctx context.Context) (Root, error) {
 }
 
 // Command is tofu with args in the root.
-func (r Root) Command(ctx context.Context, args ...string) *exec.Cmd {
+func (r Root) Command(ctx context.Context, args ...string) tool.Cmd {
 	return r.env.Command(ctx, "tofu", r.args(args...)...)
 }
 

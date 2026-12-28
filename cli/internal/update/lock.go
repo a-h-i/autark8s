@@ -127,7 +127,7 @@ func lockProject(env Env, st *state) ([]string, error) {
 		return nil, err
 	}
 	if slices.Contains(tracked, lockFile) && slices.Contains(p.Changed, lockFile) {
-		if _, err := git(env.Root, "restore", "--source=HEAD", "--worktree", "--", lockFile); err != nil {
+		if err := gitChange(env.Root, "restore", "--source=HEAD", "--worktree", "--", lockFile); err != nil {
 			return nil, err
 		}
 	}

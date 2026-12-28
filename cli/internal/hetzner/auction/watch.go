@@ -74,7 +74,7 @@ func (r *Runner) OpenOrder(ctx context.Context, id int64) error {
 		return fmt.Errorf("could not open browser: %s", Display(err.Error()))
 	}
 	fmt.Fprintf(r.out, "Opened the auction page to press Order for #%d. You must confirm any purchase yourself in Robot.\n", id)
-	return ctx.Err()
+	return nil
 }
 
 type watcher struct {
@@ -141,7 +141,7 @@ func (r *Runner) list(ctx context.Context, c config, once bool) error {
 	result := c.reportOn(ranked)
 	result.List, result.Once, result.Unknown = true, once, firstSeen(ranked.unknown, make(map[string]bool))
 	r.report(result)
-	return ctx.Err()
+	return nil
 }
 
 func (r *Runner) fetch(ctx context.Context) (snapshot, error) {

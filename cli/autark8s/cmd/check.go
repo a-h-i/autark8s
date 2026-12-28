@@ -14,7 +14,6 @@ import (
 
 	"github.com/a-h-i/autark8s/cli/autark8s/cmd/completion"
 	"github.com/a-h-i/autark8s/cli/autark8s/cmd/flags"
-	"github.com/a-h-i/autark8s/cli/autark8s/cmd/interact"
 	"github.com/a-h-i/autark8s/cli/internal/check"
 	"github.com/a-h-i/autark8s/cli/internal/project"
 	"github.com/a-h-i/autark8s/cli/internal/release"
@@ -33,7 +32,6 @@ func checkCommand() *cobra.Command {
 		Example: "  autark8s check\n  autark8s check --only topology-schema --only host-capacity",
 		Args:    cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
-			defer interact.Interruptible(cmd)()
 			projectRoot, projectErr := flags.ProjectRoot(cmd)
 			var err error
 			if root == "" {

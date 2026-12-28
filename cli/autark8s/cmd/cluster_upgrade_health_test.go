@@ -6,13 +6,13 @@ package cmd
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"io"
 	"os"
 	"path/filepath"
 	"slices"
 	"strings"
-	"syscall"
 	"testing"
 	"time"
 
@@ -411,7 +411,7 @@ func TestAnInterruptDuringTheCheckEndsItAtOnceAndSaysNoReadFailed(t *testing.T) 
 		dry, wantErr, ends string
 		args, calls        []string
 	}{
-		"before the question":    {"dry-run", "context canceled", "", nil, []string{dryCall}},
+		"before the question":    {"dry-run", "context canceled; no version changed", "", nil, []string{dryCall}},
 		"after a failed dry run": {"skipped-minor", talosFailed + "; no version changed", "", apply, []string{dryCall}},
 		"after a failed upgrade": {"upgrade-fails", talosFailed, "  small-worker-1 (10.32.1.11): nothing\n" +
 			"run `autark8s cluster upgrade small` again: it carries on from there once small-cp-2 (10.32.1.12) is healthy\n", apply, []string{dryCall, upgradeCall}},
@@ -430,9 +430,9 @@ func TestAnInterruptDuringTheCheckEndsItAtOnceAndSaysNoReadFailed(t *testing.T) 
 				p.replay(t, "dry", c.dry)
 				p.script(t, "nodes", hang)
 			}
-			signalOnce(t, ready, syscall.SIGINT)
+			ctx := interruptOnce(t, ready)
 			begun := time.Now()
-			out, err := p.upgrade(t, interact.AsTerminal(strings.NewReader("y\n")), c.args...)
+			out, err := p.upgradeContext(ctx, interact.AsTerminal(strings.NewReader("y\n")), c.args...)
 			if err == nil || err.Error() != c.wantErr {
 				t.Errorf("got %v", err)
 			}
@@ -453,20 +453,20 @@ func TestAnInterruptDuringTheCheckEndsItAtOnceAndSaysNoReadFailed(t *testing.T) 
 }
 
 // upgradeInto runs cluster upgrade small with no terminal, its standard output and error apart.
-func (p upgradeProject) upgradeInto(out, errOut io.Writer, args ...string) error {
+func (p upgradeProject) upgradeInto(ctx context.Context, out, errOut io.Writer, args ...string) error {
 	cmd := NewWith("test", func(string) release.Verifier { return fakeVerifier{} })
 	cmd.SetOut(out)
 	cmd.SetErr(errOut)
 	cmd.SetIn(noTerminal())
 	cmd.SetArgs(append([]string{"--project", p.root, "cluster", "upgrade", "small"}, args...))
-	return cmd.Execute()
+	return cmd.ExecuteContext(ctx)
 }
 
 func TestTheCheckPrintsOnStandardError(t *testing.T) {
 	p := newUpgradeProject(t)
 	p.unhealthyEtcd(t, "10.32.1.12")
 	var out, errOut bytes.Buffer
-	if err := p.upgradeInto(&out, &errOut); err != nil {
+	if err := p.upgradeInto(t.Context(), &out, &errOut); err != nil {
 		t.Fatal(err)
 	}
 	if want := etcdLine + halfwayLine + dryOnly; !strings.HasSuffix(errOut.String(), want) || strings.Contains(out.String(), "etcd") {
@@ -510,9 +510,8 @@ func TestAFailedUpgradeListsWhatIsDoneBeforeTheCheckStarts(t *testing.T) {
 	later := filepath.Join(p.answers, "hang")
 	writeFile(t, later, ": >"+ready+"\nexec sleep 60\n")
 	p.script(t, "upgrade", "cp "+later+" "+filepath.Join(p.answers, "nodes")+"\nexit 1\n")
-	signalOnce(t, ready, syscall.SIGINT)
 	w := &listWriter{file: ready}
-	if err := p.upgradeInto(io.Discard, w, "--apply"); err == nil {
+	if err := p.upgradeInto(interruptOnce(t, ready), io.Discard, w, "--apply"); err == nil {
 		t.Error("the upgrade did not fail")
 	}
 	if !w.listed || w.late {
