@@ -196,6 +196,7 @@ dev-platform/
 │   ├── acme.go                  the ACME service: step-ca's container, its CA and configuration, and the certificates the engine gets from it
 │   ├── acmeclient.go            the engine's ACME client, which proves a name with DNS-01
 │   ├── rfc2136.go               the signed DNS updates: a challenge's record, and the names of the services
+│   ├── records.go               signed zone transfers and changes to individual IPv4 addresses
 │   ├── s3.go                    the S3 service: RustFS's container, its names, key pair and certificate, and the bucket requests
 │   ├── s3client.go              the engine's S3 client, for the few requests the bucket requests need
 │   ├── registry.go              the registry: zot's container, its configuration, credential and certificate, and the mirrors
@@ -388,7 +389,7 @@ A server is a local VM that stands in for a provider's dedicated server: hardwar
 - **Stop** is a provider's power-off: it asks the guest to shut down through QEMU's QMP socket, and cuts the power after 30 seconds. When the socket does not answer within 5 seconds, as when another client holds it (QEMU serves one at a time), the power is cut at once. Cutting the power stops the unit, whose QEMU systemd ends with SIGKILL, so a wedged QEMU is stopped too. A stop of a stopped server, or a start of a running one, answers it as it is.
 - **Start** boots the server again from its drives, with the same hardware, address and firmware variables. When its namespace's network is missing, as after a restart of the workstation, it makes the network and the uplink again first. It makes each vSwitch the server is attached to again, and the uplink carries its VLAN, before the VM starts. When one cannot be made, the server does not start, and the failure names the vSwitch and the command that detaches the server from it; a server not attached to that vSwitch starts.
 - **Reset** is a provider's hardware reset: the guest is not asked, so nothing is flushed, and a guest that hangs or ignores a shutdown comes back. The VM boots again from its drives with the same hardware, address and firmware variables. QEMU resets it in place, through the QMP socket. When the socket does not answer within 5 seconds, the power is cut and the server started again. A stopped server is refused, with a message that says to start it, and so is one stopping, being created or being removed. A reset repeated resets the server again.
-- **Remove** stops the VM, removes its unit, then its uplink, which detaches it from every vSwitch, then its files, then its record with its attachments. Removing a server that is not recorded succeeds.
+- **Remove** cuts power immediately (also during namespace removal), removes its unit, then its uplink, which detaches it from every vSwitch, then its files, then its record with its attachments. Removing a server that is not recorded succeeds.
 - **A request that is cut off is finished by the next one.** A server whose creation was cut off is listed as `creating`; the same create again, or `start`, finishes it, and `rm` removes it. A server whose removal was cut off is listed as `removing`, and the next `rm` finishes it. Each file is written beside its name and moved there once whole.
 - **The record holds the hardware the description ordered,** with the MAC address and serials the engine made. They stay the same for as long as the server exists. The record keeps no path to the description: a change to the file changes no server.
 - **A server made by version 0.1.0 keeps the hardware it was made with:** its count of CPUs, its memory, and its drives' models and serials. It names no CPU model, so it shows the workstation's. The record is brought to the new schema when the engine first starts, and an older engine no longer opens it.
@@ -443,6 +444,7 @@ A service is a stand-in for an outside party, of one namespace, named by its nam
 - **The workstation resolves a namespace's names while its network is up,** whether or not a server runs.
 - **A name looked up before it exists** stays unknown to the workstation for up to a minute after it is added, as systemd-resolved keeps the answer.
 - **Its records are changed with TSIG dynamic updates (RFC 2136),** such as by `nsupdate` or external-dns, with the namespace's key: named as the namespace, `hmac-sha256`, made when the service is first made. The same key may transfer the namespace's zones, which external-dns with `--rfc2136-axfr` and the ADI RFC 2136 driver read records by. Unsigned updates and transfers are refused. A namespace made by an older version takes transfers after `autark8s-dev namespace up`. `service show` prints the key's secret; no list, log or failure carries it.
+- **The engine lists A records from the closest zone for each name,** including addresses other writers added. It leaves out service names and each zone's `ns` address, which it refuses to change. Adding an address the name already has is safe. To change it, remove the name's addresses first. Removal takes all its IPv4 addresses and reports which ones it removed.
 - **Stop and start** stop its unit and start it again. Starting a service whose network is missing makes the network first.
 - **systemd starts a service that failed again,** 2 seconds later, up to 5 times a minute; after that it is listed as `failed` until it is started.
 - **Before a server starts, its namespace's DNS service runs:** starting a server starts the service when it does not run, whatever the reason: a restart of the workstation, the end of the user's session, or a service that failed. A service systemd is starting again is waited for until it answers, and started afresh when it does not; a start that fails stops the unit, also when the request's time has ended, so systemd does not keep trying behind the error. A zone or vSwitch changed meanwhile is read as the service starts. After a restart of the workstation the service is stopped, as its servers are: the network is gone, and the service listens on it. `namespace up` makes the network and starts the service. A namespace recorded before services existed gets its DNS service the same way.
@@ -666,6 +668,9 @@ One private CA per user's engine, shared by all of the user's namespaces, whose 
 | List a namespace's zones   | `GET /v1/namespaces/{name}/zones`                       | none                                           | `{"zones":[…]}`               |
 | Add a zone                 | `PUT /v1/namespaces/{name}/zones/{zone}`                | none                                           | `{"zones":[…]}`               |
 | Remove a zone              | `DELETE /v1/namespaces/{name}/zones/{zone}`             | none                                           | `{"zones":[…]}`               |
+| List A records             | `GET /v1/namespaces/{name}/records`                     | none                                           | `{"records":[…]}`             |
+| Add an address             | `PUT /v1/namespaces/{name}/records/{record}`            | `{"address":"198.51.100.21"}`                  | The record change             |
+| Remove all addresses       | `DELETE /v1/namespaces/{name}/records/{record}`         | none                                           | The record change             |
 | List the repositories      | `GET /v1/namespaces/{name}/repositories`                | none                                           | `{"repositories":[…]}`        |
 | Add a repository           | `PUT /v1/namespaces/{name}/repositories/{repo}`         | none                                           | `{"repositories":[…]}`        |
 | Remove a repository        | `DELETE /v1/namespaces/{name}/repositories/{repo}`      | none                                           | `{"repositories":[…]}`        |
@@ -688,6 +693,8 @@ A namespace is `{"name":"dev","gateways":["198.51.100.1/24"],"state":"created","
 A server's request is `{"namespace":"dev","name":"web-1","image":"/images/debian-13.qcow2","description":{"cpu":"Intel Core i7-6700","memory_gib":16,"drives":[{"type":"nvme","capacity_gib":512}]},"address":"198.51.100.10","resolver":"1.1.1.1","ssh_keys":["ssh-ed25519 AAAA… me@example"]}`; `name` and `resolver` may be left out. A server is its request with its hardware in place of the description, and `id`, `gateway` (the namespace's, with its prefix length), `state` (`creating`, `created` or `removing`), `vm` (the state systemd shows), `unit`, `uplink`, `files` and `vswitches` (the IDs of the vSwitches it is attached to). Its hardware is `{"cpu":"Intel Core i7-6700","cpu_shown":"Intel(R) Core(TM) i7-6700 CPU @ 3.40GHz","cores":4,"threads_per_core":2,"memory_mib":16384,"drives":[{"type":"nvme","capacity_gib":512,"serial":"SRV-7F3A-0"}],"mac":"02:00:00:00:00:01"}`, in the server itself; a server made by version 0.1.0 has no `cpu` or `cpu_shown`, and its drives may have a `model`. A client accepts a `state` or `vm` it does not know. The same create again answers the server it made, finishing it and starting it: the server its namespace holds by that name or, without a name, at that address. Another request for a taken name or address is refused, naming the server that holds it.
 
 A vSwitch's request is `{"namespace":"dev","name":"private","vlan":4000,"gateways":["192.0.2.1/24"]}`; `name` may be left out. A vSwitch is its request with `id`, `state` (`creating`, `created` or `removing`), `servers` (the IDs of the servers attached to it) and `interface` (its VLAN interface in the namespace's network, left out while it is not there). An attachment is a sub-resource of the vSwitch, named by the server's ID: `PUT` makes it and `DELETE` takes it away, each safe to repeat, and each answers the vSwitch.
+
+A record is `{"name":"k8s.demo.dev.u1000.autark8s.internal","address":"198.51.100.21"}`. A record change always answers with the full name, as in `{"name":"k8s.demo.dev.u1000.autark8s.internal","changed":true}`. A removal also gives the addresses it removed in `"removed":["198.51.100.21"]`. Repeating either operation gives `"changed":false`.
 
 A service is `{"namespace":"dev","kind":"dns","state":"running","unit":"autark8s-dev-dns-dev.service","files":"…/services/dev/dns","image":"docker.io/internetsystemsconsortium/bind9@sha256:…","address":"198.51.100.1:10053","zones":["dev.u1000.autark8s.internal"],"key":{"name":"dev","algorithm":"hmac-sha256","secret":"…"}}`. `state` is `running`, `starting`, `stopping`, `stopped` or `failed`, and a client accepts one it does not know. Only reading one service carries `secret`. A Git service is `{"namespace":"dev","kind":"git","state":"running","unit":"autark8s-dev-git-dev.service","files":"…/services/dev/git","image":"docker.io/charmcli/soft-serve@sha256:…","address":"198.51.100.1:2222","known_hosts":"[198.51.100.1]:2222 ssh-ed25519 AAAA…"}`, with no zones or key; `known_hosts` is left out until its first start. An ACME service has `directory`, the URL of its directory, and `root`, the root it runs with in PEM, left out until its first start. An S3 service has `endpoint`, `access_key` (`{"id":"autark8s-dev-dev","secret":"…"}`, its `secret` carried as the DNS service's is) and `certificate_ends`. A registry has `endpoint`, `credential` (`{"user":"autark8s-dev-dev","password":"…"}`, its `password` carried as the DNS service's `secret` is) and `certificate_ends`. An OIDC service has `issuer`, the URL of its issuer, `root`, as an ACME service has it, and `certificate_ends`; nothing of it is secret to its user but its signing key, which no answer carries. The answer to a start that made another service for it names that one's kind in `made`. A create of a namespace, its network made again and a service's start may pull the image, and have 10 minutes.
 
@@ -746,6 +753,10 @@ autark8s-dev zone add <zone> --namespace <name> [--json]
 autark8s-dev zone ls --namespace <name> [--json]
 autark8s-dev zone rm <zone> --namespace <name> [--json]
 
+autark8s-dev record add <name> <address> --namespace <name> [--json]
+autark8s-dev record ls --namespace <name> [--json]
+autark8s-dev record rm <name> --namespace <name> [--json]
+
 autark8s-dev repo add <name> --namespace <name> [--json]
 autark8s-dev repo ls --namespace <name> [--json]
 autark8s-dev repo rm <name> --namespace <name> [--json]
@@ -783,13 +794,11 @@ And a record in the namespace's suffix, which is its first zone, and its name re
 
 ```sh
 zone=$(autark8s-dev zone ls --namespace dev | head -n 1)
-autark8s-dev service show dns --namespace dev
-(umask 077 && autark8s-dev service show dns --namespace dev --json |
-  jq -r '"key \"\(.key.name)\" { algorithm \(.key.algorithm); secret \"\(.key.secret)\"; };"' >dev.key)
-printf 'server 198.51.100.1 10053\nzone %s\nupdate add web.%s 300 A 198.51.100.10\nsend\n' "$zone" "$zone" |
-  nsupdate -k dev.key
+autark8s-dev record add web 198.51.100.10 --namespace dev
+autark8s-dev record ls --namespace dev
 resolvectl query "web.$zone"
 ssh root@198.51.100.10 getent hosts "web.$zone"
+autark8s-dev record rm web --namespace dev
 ```
 
 And a zone of its own for a cluster, `lab.dev.u<uid>.autark8s.internal`:
@@ -874,6 +883,7 @@ ssh root@198.51.100.10 'dev=$(grep -lx 02:00:00:00:00:01 /sys/class/net/*/addres
 - `bucket ls`, `bucket add`, `bucket set` and `bucket rm` print a table of the namespace's buckets, their versioning and object lock.
 - `user ls`, `user add` and `user rm` print a table of the namespace's users, their roles and email addresses.
 - `zone ls`, `zone add` and `zone rm` print the namespace's zones, its suffix first, one to a line.
+- `record add <name> <address>` adds an IPv4 address. Give the name relative to the suffix or in full. `record ls` prints full names and addresses. `record rm <name>` prints every address it removed. When there was none, it says so on standard error and exits 0.
 - `ca show` prints the root in PEM, and with `--json` also its subject, fingerprint and end of validity, and the intermediate.
 - `--ssh-key` reads a public key file; each line that is not empty or a comment is one key. A private key is refused.
 - `--json` prints the engine's answer as it is, for scripts, and a failure as the engine's error body on stderr.

@@ -520,7 +520,7 @@ func (e *Engine) cutServers(ctx context.Context, name string) error {
 	return e.vms.Cut(ctx, ids)
 }
 
-// removeServers marks servers as being removed, stops them together, then removes each one's uplink, files and
+// removeServers marks servers as being removed, cuts their power, then removes each one's uplink, files and
 // record, in that order. Removing an uplink detaches it from every vSwitch, and removing a record removes its attachments.
 func (e *Engine) removeServers(ctx context.Context, records []serverRecord) error {
 	if len(records) == 0 {
@@ -541,7 +541,7 @@ func (e *Engine) removeServers(ctx context.Context, records []serverRecord) erro
 	for i, r := range records {
 		ids[i] = r.ID
 	}
-	if err := e.vms.Stop(ctx, ids); err != nil {
+	if err := e.vms.Cut(ctx, ids); err != nil {
 		return err
 	}
 	for _, r := range records {
@@ -625,7 +625,7 @@ func (e *Engine) StopServer(ctx context.Context, id string) (protocol.Server, er
 	if err != nil {
 		return protocol.Server{}, err
 	}
-	if err := e.vms.Stop(ctx, []string{r.ID}); err != nil {
+	if err := e.vms.Stop(ctx, r.ID); err != nil {
 		return protocol.Server{}, err
 	}
 	return e.serverView(ctx, r)

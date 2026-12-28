@@ -1126,3 +1126,19 @@ func TestAServerThatRunsOnANetworkThatIsGoneIsStartedOnTheNewOne(t *testing.T) {
 		t.Fatalf("%d kills, %d starts, %d uplinks", w.machines.kills, w.machines.starts, w.insides.uplinkCount())
 	}
 }
+
+func TestRemovingAServerOrItsNamespaceCutsPowerWithoutAsking(t *testing.T) {
+	w := newWorld(t)
+	w.mustCreate("dev", "198.51.100.1/24")
+	a := w.mustServer(w.spec("dev", "a", "198.51.100.10"))
+	w.mustServer(w.spec("dev", "b", "198.51.100.11"))
+	if err := w.client.RemoveServer(t.Context(), a.ID); err != nil {
+		t.Fatal(err)
+	}
+	if err := w.client.RemoveNamespace(t.Context(), "dev"); err != nil {
+		t.Fatal(err)
+	}
+	if w.machines.shutdowns != 0 || w.machines.kills != 2 {
+		t.Fatalf("%d shutdowns, %d kills", w.machines.shutdowns, w.machines.kills)
+	}
+}

@@ -60,7 +60,7 @@ talosctl -n <ip> service kubelet
 talosctl -n <ip> logs kubelet
 ```
 
-Then ask for help in [the repository's discussions](https://github.com/a-h-i/autark8s/discussions), and attach no secret there.
+Fix what they show, then run the upgrade again. If they show nothing you can fix, stop there, and leave every node and `kubernetes_version` as they are: there are no steps for this yet.
 
 ### What the command checks
 

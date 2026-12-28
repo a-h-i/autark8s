@@ -44,7 +44,7 @@ func (l *commandLine) tree() *cobra.Command {
 		return group(cmd, args)
 	}
 	root.AddCommand(
-		l.namespaces(), l.servers(), l.vswitches(), l.services(), l.zones(),
+		l.namespaces(), l.servers(), l.vswitches(), l.services(), l.zones(), l.records(),
 		l.repositories(), l.gitKeys(), l.buckets(), l.users(), l.rootCA(),
 	)
 	l.addHelp(root)
@@ -320,6 +320,20 @@ func (l *commandLine) zones() *cobra.Command {
 				"relative to it, such as lab, or in full."),
 		l.leaf(zoneCommand, "ls --namespace <name> [--json]", "list zones", "List a namespace's zones, its suffix first."),
 		l.leaf(zoneCommand, "rm <name> --namespace <name> [--json]", "remove a zone", "Remove a zone and every record in it."),
+	)
+	return group
+}
+
+func (l *commandLine) records() *cobra.Command {
+	group := l.group("record", "Manage a namespace's DNS records", "Manage IPv4 addresses in a namespace's DNS zones.")
+	group.AddCommand(
+		l.leaf(l.recordCommand, "add <name> <address> --namespace <name> [--json]", "add an IPv4 address",
+			"Add an IPv4 address to a name relative to the namespace's suffix, such as k8s.demo, or in full.\n"+
+				"Find the suffix with namespace ls. To change a name's address, remove the name first."),
+		l.leaf(l.recordCommand, "ls --namespace <name> [--json]", "list IPv4 addresses",
+			"List IPv4 addresses in all the namespace's zones, leaving out service and name server addresses."),
+		l.leaf(l.recordCommand, "rm <name> --namespace <name> [--json]", "remove a name's IPv4 addresses",
+			"Remove all IPv4 addresses of a name relative to the namespace's suffix or in full, including those added by external-dns."),
 	)
 	return group
 }

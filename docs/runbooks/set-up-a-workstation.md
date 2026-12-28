@@ -14,7 +14,7 @@ What you set up depends on your role. `autark8s doctor <role>` checks a machine 
 
 Both roles work on Linux and macOS (see step 3 for bash 5 on macOS and step 5 for how decrypted files stay in memory).
 
-Run every command from the project's root. If a result is not what a step says, stop and ask for help.
+Run every command from the project's root. If a result is not what a step says, stop. Once `autark8s` runs, [the check](#6-the-check) says what is wrong and how to fix it.
 
 ## 1. The project
 

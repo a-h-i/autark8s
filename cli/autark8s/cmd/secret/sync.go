@@ -29,6 +29,9 @@ func syncCommand() *cobra.Command {
 			}
 			if !check {
 				synced, err := project.SyncSecrets(cmd.Context(), env)
+				if err != nil && cmd.Context().Err() != nil {
+					return fmt.Errorf("%w; run the command again to finish", err)
+				}
 				if err != nil {
 					return err
 				}

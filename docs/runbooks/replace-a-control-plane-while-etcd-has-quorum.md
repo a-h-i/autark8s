@@ -10,7 +10,7 @@ This page was run with the VM and its volumes destroyed, and the replacement on 
 
 You remove no etcd member, delete no node and leave the topology as it is.
 
-**Stop means:** change nothing more, keep every disk, ask for help in [GitHub Discussions](https://github.com/a-h-i/autark8s/discussions), and never attach a snapshot or a secret there. **If a result is not what a step says, stop.**
+**Stop means:** change nothing more, keep every disk, and leave running the control planes that run. If you are still in step 1, go back to [a control plane has failed](../troubleshooting/control-plane-failed.md) and answer its questions again. If they lead you back here, or from step 2 on, there are no steps for your case yet: leave everything as it is. **If a result is not what a step says, stop.**
 
 `<cluster>` is the cluster, `<dead>` the lost control plane, `<host>` its host, `<dead ip>` its address and `<ip>` and `<other ip>` those of the two that run. An address is `10.32.<id>.<ip_last_octet>`, and `<pool>` is `<dead>`'s `storage_pool`, all from `topology/clusters/<cluster>.yaml`. If the host's name doesn't resolve, use the `address` in its own file, `topology/hosts/<host>.yaml`.
 
@@ -78,7 +78,7 @@ module.host["<host>"].module.vm["<dead>"].terraform_data.config_iso must be repl
 - The plan ends `4 to add, 1 to change, 1 to destroy`.
 - Above the plan, OpenTofu may say that `<dead>`'s domain or volumes have `been deleted`: that is the loss.
 - **Otherwise answer no and stop.** So too if one of the five is missing, or the plan changes a Talos machine, the resource `talos_cluster.this`, a file or another node or host.
-- **If the apply fails, stop.** Don't run the sync again.
+- **If the apply fails, stop here,** and don't run the sync again. There are no steps for this yet: leave every control plane and disk as it is.
 
 ## 3. Check
 
@@ -91,7 +91,7 @@ Items 1 and 2 hold within 5 minutes of the apply's end. Until then, run a comman
    ```
 
    - Expected: three members, `LEARNER` `false`, `<dead>` among them with a new ID. No member has the ID you noted.
-   - **Stop** if, after those 5 minutes, a member is extra or missing, the old ID is still listed or one is still a learner. Remove no member by its name, and don't run the recovery again.
+   - **Stop** if, after those 5 minutes, a member is extra or missing, the old ID is still listed or one is still a learner. Remove no member by its name, and don't run the recovery again: there are no steps for this yet.
 
 2. Check the cluster:
 
