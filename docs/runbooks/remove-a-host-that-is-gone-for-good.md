@@ -1,12 +1,12 @@
 # Removing a host that is gone for good
 
 - **The goal:** the project no longer names the host, and every cluster that had a VM on it is whole on the hosts that are left.
-- **Triggered by:** a server is off and never starts again with its disks: it broke, was cancelled, or is switched off for good. Not sure? [A host doesn't come back](../troubleshooting/host-boot-and-unlock.md).
+- **Triggered by:** a server is off and never starts again with its disks: it broke, was cancelled, or is switched off for good. Not sure? [The host doesn't answer](../troubleshooting/control-plane-failed.md#the-host-doesnt-answer).
 - **Don't:** go on while the server could still start. Its old control plane would run beside the new one with the same name and address, and `autark8s cluster sync` would say `nothing changed`.
 - **You lose:** every disk on the host. If no control plane of a cluster is left, also what changed since the last snapshot, or without one all that lived only in the cluster. An app whose volume was on the host needs its data from its own backup.
 - **Time:** about 25 minutes for one small cluster, most of it `host configure`.
 
-**If a result is not what a step says, stop there.** Change nothing more, keep the server off, and keep every VM, disk and snapshot that is left. Stay logged in: a logout can delete a snapshot in the runtime folder. In step 1, if another host doesn't answer, go to [a host doesn't come back](../troubleshooting/host-boot-and-unlock.md). For anything else, and from step 2 on, there are no steps yet.
+**If a result is not what a step says, stop there.** Change nothing more, keep the server off, and keep every VM, disk and snapshot that is left. Stay logged in: a logout can delete a snapshot in the runtime folder. In step 1, if another host doesn't answer, don't start or unlock it: go to [the host doesn't answer](../troubleshooting/control-plane-failed.md#the-host-doesnt-answer). If that one is gone for good too, stop: there are no steps yet for two dead hosts, so keep both off and leave the project as it is. For anything else, and from step 2 on, there are no steps yet.
 
 `<host>` is the dead host and `<cluster>` a cluster that had a VM on it. Run every command from the project's root, in one shell.
 
@@ -76,13 +76,14 @@ It shows the storage plan, then what else would change, and asks. **It can erase
 
 What is left of the cluster's control planes, not counting one you moved?
 
-| Left                                               | Go to                                                                                                                       |
-| -------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------- |
-| Most still run, or it lost none: etcd has quorum   | [Sync it](#sync-it), below                                                                                                  |
-| None, it had only one, and you have a snapshot     | [Recover every control plane with a snapshot](recover-every-control-plane-with-a-snapshot.md), then the next cluster        |
-| None, it had only one, and there is no snapshot    | [Recover every control plane without a snapshot](recover-every-control-plane-without-a-snapshot.md), then the next cluster  |
-| None, and it had several                           | [There are no steps for it yet](#it-had-several-control-planes-and-has-none-left): stop for this cluster, then the next one |
-| Some still run, but not most: etcd has lost quorum | There are no steps for it yet: keep every VM, disk and snapshot, and don't sync it                                          |
+| Left                                                         | Go to                                                                                                                       |
+| ------------------------------------------------------------ | --------------------------------------------------------------------------------------------------------------------------- |
+| Most still run, or it lost none: etcd has quorum             | [Sync it](#sync-it), below                                                                                                  |
+| None, its only one was on `<host>`, and you have a snapshot  | [Recover every control plane with a snapshot](recover-every-control-plane-with-a-snapshot.md), then the next cluster        |
+| None, its only one was on `<host>`, and there is no snapshot | [Recover every control plane without a snapshot](recover-every-control-plane-without-a-snapshot.md), then the next cluster  |
+| None, its only one was on another host                       | There are no steps for it yet: keep every VM, disk and snapshot, and don't sync it                                          |
+| None, and it had several                                     | [There are no steps for it yet](#it-had-several-control-planes-and-has-none-left): stop for this cluster, then the next one |
+| Some still run, but not most: etcd has lost quorum           | There are no steps for it yet: keep every VM, disk and snapshot, and don't sync it                                          |
 
 When every cluster is back, go to step 6.
 

@@ -88,7 +88,7 @@ With several, the first line here that fits any of them is yours:
 
 It may be your network. Don't accept a changed SSH host key without knowing why it changed.
 
-- **It is gone for good:** the server is off and never starts again with its disks: it broke or was cancelled. [Remove it](../runbooks/remove-a-host-that-is-gone-for-good.md): you lose its disks, and the page brings each cluster back. About 25 minutes for one small cluster.
+- **It is gone for good:** the server is off and never starts again with its disks: it broke or was cancelled. [Remove it](../runbooks/remove-a-host-that-is-gone-for-good.md): you lose its disks, and the page brings back the clusters it has steps for. About 25 minutes for one small cluster.
 - **A recovery has begun since it went down, or may have:** keep it off, and don't unlock its disks: there are no steps for this yet. Its VMs start with it: they can bring the old cluster back beside the new one, and writes are lost.
 - **Otherwise get it back:** [a host doesn't come back](host-boot-and-unlock.md). Then begin again at question 1.
 
