@@ -96,6 +96,24 @@ func (e *Engine) pullImage(ctx context.Context, image string) error {
 	return e.services.Containers.Pull(ctx, image)
 }
 
+// dnsService is the DNS service, BIND. It starts with its namespace's network.
+type dnsService struct{}
+
+func (dnsService) about(string) about { return about{Label: "DNS", Image: DNSImage} }
+
+func (dnsService) start(ctx context.Context, e *Engine, ns namespaceRecord, restart bool) error {
+	return e.dnsUp(ctx, ns, restart)
+}
+
+func (dnsService) view(_ context.Context, of instance, secret bool, into *protocol.Service) error {
+	into.Address, into.Zones = dnsAddress(of.Namespace).String(), append([]string{of.Suffix}, of.Record.Zones...)
+	into.Key = &protocol.TSIGKey{Name: of.Namespace.Name, Algorithm: protocol.TSIGAlgorithm}
+	if secret {
+		into.Key.Secret = of.Record.Secret
+	}
+	return nil
+}
+
 // dnsUp brings a namespace's DNS service in line with its network, recording it first when it is missing: its
 // files and its unit, started, or restarted when restart says the network was made again under it.
 func (e *Engine) dnsUp(ctx context.Context, ns namespaceRecord, restart bool) error {
@@ -162,7 +180,7 @@ func (e *Engine) unitUp(ctx context.Context, name string, kind protocol.ServiceK
 // and is recorded, unless its container runs.
 func (e *Engine) serviceUp(ctx context.Context, ns namespaceRecord, kind protocol.ServiceKind, restart bool) error {
 	if kind == protocol.ServiceDNS {
-		return e.dnsUp(ctx, ns, restart)
+		return dnsService{}.start(ctx, e, ns, restart)
 	}
 	failure, err := e.comeUp(ctx, ns, kind, restart)
 	return errors.Join(failure, err)
@@ -171,16 +189,7 @@ func (e *Engine) serviceUp(ctx context.Context, ns namespaceRecord, kind protoco
 // comeUp is serviceUp's two outcomes apart, for a service that starts on demand: why it did not come up, and a failure
 // to record it.
 func (e *Engine) comeUp(ctx context.Context, ns namespaceRecord, kind protocol.ServiceKind, restart bool) (failure, err error) {
-	start := func(ctx context.Context, ns namespaceRecord, restart bool) error {
-		return e.bring(ctx, ns, kind, restart)
-	}
-	switch kind {
-	case protocol.ServiceGit:
-		start = e.gitStart
-	case protocol.ServiceACME:
-		start = e.acmeStart
-	}
-	failure = start(ctx, ns, restart)
+	failure = serviceOf(kind, e.services, e.store.reader).start(ctx, e, ns, restart)
 	ending, cancel := afterRequest(ctx)
 	defer cancel()
 	down := false
@@ -627,43 +636,11 @@ func (e *Engine) serviceView(ctx context.Context, name string, kind protocol.Ser
 	if rec.Failed && s.State == protocol.ServiceStopped {
 		s.State = protocol.ServiceFailed
 	}
-	if described := serviceOf(kind, e.services, e.store.reader); described != nil {
-		of, err := e.instance(ctx, ns, rec)
-		if err != nil {
-			return protocol.Service{}, err
-		}
-		described.view(of, secret, &s)
-		s.CertificateEnds, err = e.certificateEnds(ctx, name, kind)
-		return s, err
+	if err := serviceOf(kind, e.services, e.store.reader).view(ctx, e.instance(ns, rec), secret, &s); err != nil {
+		return protocol.Service{}, err
 	}
-	if kind == protocol.ServiceGit {
-		at := gitAddress(ns)
-		s.Address = at.String()
-		hostKey, err := readGitHostKey(s.Files)
-		switch {
-		case err == nil:
-			s.KnownHosts = knownHostsLine(at, hostKey)
-		case !errors.Is(err, os.ErrNotExist):
-			return protocol.Service{}, err
-		}
-		return s, nil
-	}
-	if kind == protocol.ServiceACME {
-		server := e.acmeServer(ns, nil)
-		s.Address, s.Directory = server.At.String(), server.directory()
-		root, err := os.ReadFile(filepath.Join(s.Files, "etc", acmeRootFile))
-		if err != nil && !errors.Is(err, os.ErrNotExist) {
-			return protocol.Service{}, err
-		}
-		s.Root = string(root)
-		return s, nil
-	}
-	s.Address, s.Zones = dnsAddress(ns).String(), e.zones(rec)
-	s.Key = &protocol.TSIGKey{Name: name, Algorithm: protocol.TSIGAlgorithm}
-	if secret {
-		s.Key.Secret = rec.Secret
-	}
-	return s, nil
+	s.CertificateEnds, err = e.certificateEnds(ctx, name, kind)
+	return s, err
 }
 
 // AddZone adds a zone under a namespace's suffix to its DNS service, named in full or relative to the suffix. A zone the

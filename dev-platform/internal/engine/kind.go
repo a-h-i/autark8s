@@ -6,21 +6,40 @@ package engine
 
 import (
 	"context"
+	"fmt"
 	"os"
 
 	"github.com/a-h-i/autark8s/dev-platform/protocol"
 )
 
-// service is a kind of service that describes itself: it changes nothing, and the engine starts, stops and records it.
+// service is a kind of service as the engine runs it.
 type service interface {
 	// about is what holds for the kind before a namespace has one, with its names under a namespace's suffix.
 	about(suffix string) about
+	// start starts or restarts a namespace's service, recording it first when it is missing.
+	start(ctx context.Context, e *Engine, ns namespaceRecord, restart bool) error
+	// view fills in what is shown of the service beside its state and certificate, its secret only when asked.
+	view(ctx context.Context, of instance, secret bool, into *protocol.Service) error
+}
+
+// describedService is a kind of service that says how it is to run and changes nothing: bring starts it.
+type describedService interface {
+	about(suffix string) about
+	view(ctx context.Context, of instance, secret bool, into *protocol.Service) error
 	// newSecret draws what the record keeps for as long as the service exists.
 	newSecret() (string, error)
 	// define is how a namespace's service is to run now.
 	define(ctx context.Context, of instance) (definition, error)
-	// view fills in what is shown of the service beside its state and certificate, its secret only when asked.
-	view(of instance, secret bool, into *protocol.Service)
+}
+
+// brought is a described kind with its start.
+type brought struct {
+	kind protocol.ServiceKind
+	describedService
+}
+
+func (b brought) start(ctx context.Context, e *Engine, ns namespaceRecord, restart bool) error {
+	return e.bring(ctx, ns, b.kind, b.describedService, restart)
 }
 
 // about is what holds for a kind of service before a namespace has one.
@@ -37,10 +56,9 @@ type instance struct {
 	Suffix    string
 	Record    serviceRecord
 	Folder    string
-	// Certificate is for the kind's names; a view has none.
+	// Certificate is for the kind's names, and Root the certificate in DER it chains to; a view has neither.
 	Certificate certificateRecord
-	// Root is the certificate of the user's CA, in DER.
-	Root []byte
+	Root        []byte
 }
 
 // definition is how a service is to run.
@@ -55,41 +73,37 @@ type definition struct {
 	Ready func(context.Context) error
 }
 
-// serviceOf is the kind of service that describes itself, or nil. It reaches its services through the host, and reads what
-// is recorded for it alone.
+// serviceOf is a kind of service, which reaches its services through the host and reads what is recorded for it alone. It
+// panics on a kind the engine does not have.
 func serviceOf(kind protocol.ServiceKind, host ServiceHost, record reader) service {
 	switch kind {
+	case protocol.ServiceDNS:
+		return dnsService{}
+	case protocol.ServiceGit:
+		return gitService{}
+	case protocol.ServiceACME:
+		return acmeService{}
 	case protocol.ServiceS3:
-		return s3Service{client: host.S3}
+		return brought{kind, s3Service{client: host.S3}}
 	case protocol.ServiceRegistry:
-		return registryService{client: host.Registry}
+		return brought{kind, registryService{client: host.Registry}}
 	case protocol.ServiceOIDC:
-		return oidcService{client: host.OIDC, record: record}
+		return brought{kind, oidcService{client: host.OIDC, record: record}}
 	}
-	return nil
+	panic(fmt.Sprintf("the engine has no service of kind %q", kind))
 }
 
 // aboutOf is what holds for a kind of service, with its names under a namespace's suffix.
 func aboutOf(kind protocol.ServiceKind, suffix string) about {
-	if s := serviceOf(kind, ServiceHost{}, reader{}); s != nil {
-		return s.about(suffix)
-	}
-	switch kind {
-	case protocol.ServiceGit:
-		return about{Label: "Git", Image: GitImage}
-	case protocol.ServiceACME:
-		return about{Label: "ACME", Image: ACMEImage}
-	}
-	return about{Label: "DNS", Image: DNSImage}
+	return serviceOf(kind, ServiceHost{}, reader{}).about(suffix)
 }
 
 // serviceName is a kind of service in a sentence.
 func serviceName(kind protocol.ServiceKind) string { return aboutOf(kind, "").Label }
 
-// bring starts or restarts a namespace's service as its kind defines it, recording it first when it is missing, with a
+// bring starts or restarts a namespace's service as its kind describes it, recording it first when it is missing, with a
 // certificate that is not near its end when it has names.
-func (e *Engine) bring(ctx context.Context, ns namespaceRecord, kind protocol.ServiceKind, restart bool) error {
-	s := serviceOf(kind, e.services, e.store.reader)
+func (e *Engine) bring(ctx context.Context, ns namespaceRecord, kind protocol.ServiceKind, s describedService, restart bool) error {
 	about := s.about(e.suffix(ns.Name))
 	present, err := e.services.Containers.Present(ctx, about.Image)
 	if err != nil {
@@ -111,17 +125,18 @@ func (e *Engine) bring(ctx context.Context, ns namespaceRecord, kind protocol.Se
 			return err
 		}
 	}
-	return e.run(ctx, ns, rec, certificate, restart)
+	return e.run(ctx, ns, rec, s, certificate, restart)
 }
 
 // run brings the unit of a namespace's recorded service up as its kind defines it now, with a certificate.
-func (e *Engine) run(ctx context.Context, ns namespaceRecord, rec serviceRecord, certificate certificateRecord, restart bool) error {
-	of, err := e.instance(ctx, ns, rec)
+func (e *Engine) run(ctx context.Context, ns namespaceRecord, rec serviceRecord, s describedService, certificate certificateRecord, restart bool) error {
+	ca, _, err := e.store.ca(ctx)
 	if err != nil {
 		return err
 	}
-	of.Certificate = certificate
-	d, err := serviceOf(rec.Kind, e.services, e.store.reader).define(ctx, of)
+	of := e.instance(ns, rec)
+	of.Certificate, of.Root = certificate, ca.Root
+	d, err := s.define(ctx, of)
 	if err != nil {
 		return err
 	}
@@ -136,13 +151,9 @@ func (e *Engine) run(ctx context.Context, ns namespaceRecord, rec serviceRecord,
 	return err
 }
 
-// instance is a namespace's recorded service as its kind reads it, without its certificate.
-func (e *Engine) instance(ctx context.Context, ns namespaceRecord, rec serviceRecord) (instance, error) {
-	ca, _, err := e.store.ca(ctx)
-	if err != nil {
-		return instance{}, err
-	}
-	return instance{Namespace: ns, Suffix: e.suffix(ns.Name), Record: rec, Folder: e.services.folder(ns.Name, rec.Kind), Root: ca.Root}, nil
+// instance is a namespace's recorded service as its kind reads it, without its certificate and root.
+func (e *Engine) instance(ns namespaceRecord, rec serviceRecord) instance {
+	return instance{Namespace: ns, Suffix: e.suffix(ns.Name), Record: rec, Folder: e.services.folder(ns.Name, rec.Kind)}
 }
 
 // ensureRecord is the record of a namespace's service, made with a new secret when it is missing.

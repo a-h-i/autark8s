@@ -213,9 +213,11 @@ func (s oidcService) define(ctx context.Context, of instance) (definition, error
 	}, err
 }
 
-func (oidcService) view(of instance, _ bool, into *protocol.Service) {
+func (s oidcService) view(ctx context.Context, of instance, _ bool, into *protocol.Service) error {
+	ca, _, err := s.record.ca(ctx)
 	into.Address, into.Issuer = oidcAddress(of.Namespace).String(), oidcIssuerURL(of.Suffix)
-	into.Root = certificatePEM(of.Root)
+	into.Root = certificatePEM(ca.Root)
+	return err
 }
 
 // applyOIDC has a running OIDC service take the users of the record, with the certificate it has. One that does not
@@ -230,7 +232,7 @@ func (e *Engine) applyOIDC(ctx context.Context, ns namespaceRecord, rec serviceR
 	if err != nil {
 		return err
 	}
-	failure := e.run(ctx, ns, rec, certificate, false)
+	failure := e.run(ctx, ns, rec, oidcService{client: e.services.OIDC, record: e.store.reader}, certificate, false)
 	ending, cancel := afterRequest(ctx)
 	defer cancel()
 	if failure != nil {

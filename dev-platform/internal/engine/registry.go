@@ -180,13 +180,14 @@ func (s registryService) define(_ context.Context, of instance) (definition, err
 	}, err
 }
 
-func (s registryService) view(of instance, secret bool, into *protocol.Service) {
+func (s registryService) view(_ context.Context, of instance, secret bool, into *protocol.Service) error {
 	server := s.server(of)
 	into.Address, into.Endpoint = server.At.String(), fmt.Sprintf("https://%s:%d", server.Name, server.At.Port())
 	into.Credential = &protocol.Credential{User: server.User}
 	if secret {
 		into.Credential.Password = server.Password
 	}
+	return nil
 }
 
 // server is how the engine reaches a registry.

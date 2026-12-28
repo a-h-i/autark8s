@@ -107,13 +107,14 @@ func (s s3Service) define(_ context.Context, of instance) (definition, error) {
 	}, err
 }
 
-func (s s3Service) view(of instance, secret bool, into *protocol.Service) {
+func (s s3Service) view(_ context.Context, of instance, secret bool, into *protocol.Service) error {
 	server := s.server(of)
 	into.Address, into.Endpoint = server.At.String(), fmt.Sprintf("https://%s:%d", server.Name, server.At.Port())
 	into.AccessKey = &protocol.AccessKey{ID: server.ID}
 	if secret {
 		into.AccessKey.Secret = server.Secret
 	}
+	return nil
 }
 
 // server is how the engine reaches an S3 service.
@@ -123,10 +124,12 @@ func (s3Service) server(of instance) S3Server {
 
 // s3Server is how the engine reaches a namespace's S3 service.
 func (e *Engine) s3Server(ctx context.Context, ns namespaceRecord, rec serviceRecord) (S3Server, error) {
-	of, err := e.instance(ctx, ns, rec)
+	ca, _, err := e.store.ca(ctx)
 	if err != nil {
 		return S3Server{}, err
 	}
+	of := e.instance(ns, rec)
+	of.Root = ca.Root
 	return s3Service{}.server(of), nil
 }
 
