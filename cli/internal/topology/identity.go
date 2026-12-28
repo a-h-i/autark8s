@@ -21,15 +21,15 @@ type HostIdentity struct {
 
 // identitySchema takes each rule from the host schema.
 const identitySchema = `{
-  "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "type": "object",
-  "required": ["name", "region", "address"],
-  "properties": {
-    "name": { "$ref": "host.schema.json#/properties/name" },
-    "region": { "$ref": "host.schema.json#/properties/region" },
-    "address": { "$ref": "host.schema.json#/properties/address" },
-    "provider_id": { "$ref": "host.schema.json#/properties/provider_id" }
-  }
+	"$schema": "https://json-schema.org/draft/2020-12/schema",
+	"type": "object",
+	"required": ["name", "region", "address"],
+	"properties": {
+		"name": { "$ref": "host.schema.json#/properties/name" },
+		"region": { "$ref": "host.schema.json#/properties/region" },
+		"address": { "$ref": "host.schema.json#/properties/address" },
+		"provider_id": { "$ref": "host.schema.json#/properties/provider_id" }
+	}
 }`
 
 var hostIdentity = compiled("host", identitySchema)
