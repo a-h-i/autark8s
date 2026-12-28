@@ -6,12 +6,13 @@ package dns
 
 import (
 	"context"
+	"fmt"
 	"maps"
 	"slices"
 
 	"github.com/a-h-i/autark8s/cli/internal/entail"
-
 	"github.com/a-h-i/autark8s/cli/internal/project"
+	"github.com/a-h-i/autark8s/cli/internal/tofu"
 	"github.com/a-h-i/autark8s/cli/internal/tool"
 	"github.com/a-h-i/autark8s/cli/internal/topology"
 )
@@ -34,6 +35,14 @@ func Read(ctx context.Context, env tool.Env, cluster string) (Cluster, error) {
 	c, err := topology.ReadCluster(root, cluster)
 	if err != nil {
 		return Cluster{}, err
+	}
+	if d.Infra.Provider != "" {
+		if rel, ok := tofu.DNSFileRel(root, cluster); ok {
+			return Cluster{}, fmt.Errorf("%s cannot be used alongside dns.infra.provider: autark8s no longer takes clusters off dns.tf; "+
+				"projects migrating before v0.3 must move the cluster on the last v0.2 release following %s; "+
+				"on v0.3, remove its resources from OpenTofu state with `autark8s cluster tofu %s -- state rm <address>` and delete %s, "+
+				"or unset dns.infra.provider to keep %s", rel, entail.LegacyDNSRunbook, cluster, rel, rel)
+		}
 	}
 	drivers, err := openAll(ctx, env, d, c)
 	if err != nil {
