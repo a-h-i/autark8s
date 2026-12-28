@@ -19,7 +19,6 @@
       changed_when: true
       when: install_verdict.packages | length > 0
       vars:
-        ansible_ssh_use_tty: false
         install_packages: "{{ install_verdict.packages | map('quote') | join(' ') }}"
         install_package_commands:
           apt-get: "export DEBIAN_FRONTEND=noninteractive; apt-get update -q && apt-get install -y -q"

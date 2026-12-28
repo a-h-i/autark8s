@@ -1,0 +1,9 @@
+component: Breaking
+kind: cluster
+body: |-
+  The `v0.1` provider-specific DNS manifests (`kubernetes/controllers/external-dns/provider/{azure-dns,route53}` and everything under `kubernetes/configs/letsencrypt-dns01/` except `provider/adi/`), the `dns-provider` check, and `docs/runbooks/move-a-cluster-off-dns-tf.md` are removed. `autark8s cluster sync` and `autark8s check` now refuse `v0.1` `external-dns` and `letsencrypt-dns01` entries unconditionally, even without a writer file or declared ACME issuers. `autark8s update` refuses to cross into `v0.3.0` while any cluster still lists `v0.1` DNS entries or keeps `tofu/clusters/<cluster>/dns.tf` beside `dns.infra.provider` or `DNS_DOMAIN`/`ACME_EMAIL` in `kubernetes/settings/dns-vars.yaml`: multi-release updates from `v0.1` commit cleanly through the last `v0.2` release and end with no `.git/autark8s-update/`, and updates starting on `v0.2` refuse before creating a branch.
+custom:
+  Title: |-
+    `v0.1` DNS manifests are removed and `autark8s update` stops at `v0.2` until clusters migrate.
+  Action: |-
+    before updating to `v0.3.0`, merge the `v0.2` update branch if your update ended there, move every named cluster off `v0.1` DNS entries and `dns.tf` using https://autark8s.org/docs/v0.2/runbooks/move-a-cluster-off-dns-tf/, and run `autark8s update` again. If a project intentionally keeps its own `dns.tf` without `dns.infra.provider`, move `DNS_DOMAIN` and `ACME_EMAIL` out of `kubernetes/settings/dns-vars.yaml` into `autark8s.yaml` first.

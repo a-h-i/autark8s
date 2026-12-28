@@ -14,13 +14,14 @@ resources:
   # The credential Alloy writes to the observability cluster with.
   - alloy/alloy-ingest.sops.yaml
   - ../../autark8s/controllers/envoy-gateway
-  - ../../autark8s/controllers/external-dns
-  # Azure's config file for external-dns (azure.json).
-  - external-dns-azure.sops.yaml
   - ../../autark8s/controllers/cloudnative-pg
   - ../../autark8s/controllers/external-secrets
   # OpenBao, with this cluster's KMS, object store and their credentials.
   - openbao
+  # The ADI bridge's TSIG keys.
+  - adi-bridge-tsig.sops.yaml
+  # The credentials external-dns and the ADI bridge write main with.
+  - dns-main.sops.yaml
 # This cluster's Cilium values, applied after the platform's.
 configMapGenerator:
   - name: cilium-cluster-values
@@ -28,13 +29,7 @@ configMapGenerator:
     files:
       - values.yaml=cilium/values.yaml
 components:
-  - ../../autark8s/controllers/external-dns/provider/azure-dns
   # Points the controllers at the trusted roots' bundle while autark8s.yaml names a root, written by `autark8s cluster sync`.
   - ../../autark8s/controllers/trust-roots/callers
 patches:
   - path: topolvm/default-storage-class-patch.yaml
-  # Forgejo's name, git.example.com, is outside the cluster's own domain, so external-dns may write it too.
-  # Its service principal, and cert-manager's, must be allowed to change that name's zone.
-  - target: { kind: HelmRelease, name: external-dns }
-    patch: |
-      - { op: add, path: /spec/values/domainFilters/-, value: git.example.com }

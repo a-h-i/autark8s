@@ -56,5 +56,8 @@ func patchAddCommand() *cobra.Command {
 	cmd.Flags().StringVar(&p.Pool, "pool", "", "for every node of the node pool")
 	cmd.Flags().StringVar(&p.Node, "node", "", "for the one VM of that name")
 	cmd.MarkFlagsMutuallyExclusive("role", "pool", "node")
+	_ = cmd.RegisterFlagCompletionFunc("role", completion.Words(project.PatchRoles...))
+	_ = cmd.RegisterFlagCompletionFunc("pool", completion.Pool)
+	_ = cmd.RegisterFlagCompletionFunc("node", completion.Node)
 	return cmd
 }

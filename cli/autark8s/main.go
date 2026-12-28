@@ -23,7 +23,13 @@ var version = buildinfo.Dev
 
 func main() {
 	ctx := completion.WithLine(context.Background(), os.Args[1:])
-	if ran, err := cmd.New(version).ExecuteContextC(ctx); err != nil {
+	root := cmd.New(version)
+	// Cobra prints a group's help and succeeds on a name the group does not have.
+	ran, err := root, cmd.UnknownSubcommand(root, os.Args[1:])
+	if err == nil {
+		ran, err = root.ExecuteContextC(ctx)
+	}
+	if err != nil {
 		// A shell that evaluates or captures the output must not stay on an earlier config.
 		if line, ok := ran.Annotations[cluster.OnFailure]; ok {
 			fmt.Println(line)

@@ -11,7 +11,7 @@ What proves that `autark8s update` gives a project the files a new one gets, how
 3. A copy of the project goes each way an adopter may take to your checkout, which stands for the version in progress:
    - **By way of the latest release:** one update to that release, then one to your checkout.
    - **In one update:** from the oldest version to your checkout, as adopters do once it is released.
-4. After each update its conflicts are resolved, and the manual steps of each version it passed are run.
+4. After each update its conflicts are resolved, and the manual steps of each version it passed are run. When an update in one go ends cleanly at an intermediate release (such as the `v0.2` stop before `v0.3.0`), `arrive` verifies the expected stop message and absent `.git/autark8s-update/`, runs the manual steps up to that intermediate release using the latest released CLI (`latest.cli`), commits them, and runs `update` again to reach the checkout.
 5. The project is then compared with a new one of the version it arrived at that has the same edits. A difference at your checkout fails the run on either way, and so does an edit that is lost at any arrival. The report on the latest release blocks nothing: a released version is frozen.
 
 - **It runs in CI** as a step of the job `check`. `mise run check`, `mise run test` and the pre-push hook leave it out, since the first run on a machine downloads gigabytes. Each night on `main`, and before a release is published, it runs with no stored result.

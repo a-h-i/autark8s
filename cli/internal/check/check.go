@@ -11,6 +11,7 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"maps"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -104,6 +105,12 @@ func Run(ctx context.Context, env tool.Env, github release.GitHub, opts Options)
 	return results, ctx.Err()
 }
 
+// Names are the built-in checks, sorted.
+func Names() []string {
+	files, _ := checks(nil) // without folders, only a broken build fails
+	return slices.Sorted(maps.Keys(files))
+}
+
 // checks registers native, embedded and custom checks by name.
 func checks(folders []string) (map[string]entry, error) {
 	files := map[string]entry{}
@@ -149,11 +156,7 @@ func checks(folders []string) (map[string]entry, error) {
 
 // chosen are the names of the checks to run, sorted.
 func chosen(files map[string]entry, opts Options) ([]string, error) {
-	var all []string
-	for name := range files {
-		all = append(all, name)
-	}
-	slices.Sort(all)
+	all := slices.Sorted(maps.Keys(files))
 	for _, n := range slices.Concat(opts.Only, opts.Skip) {
 		if !slices.Contains(all, n) {
 			return nil, fmt.Errorf("unknown check: %s (checks: %s)", n, strings.Join(all, " "))

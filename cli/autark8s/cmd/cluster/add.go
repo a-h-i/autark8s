@@ -11,6 +11,7 @@ import (
 
 	"github.com/spf13/cobra"
 
+	"github.com/a-h-i/autark8s/cli/autark8s/cmd/completion"
 	"github.com/a-h-i/autark8s/cli/autark8s/cmd/flags"
 	"github.com/a-h-i/autark8s/cli/autark8s/cmd/interact"
 	"github.com/a-h-i/autark8s/cli/autark8s/cmd/report"
@@ -121,11 +122,13 @@ func addCommand(build buildinfo.Build, verify func(root string) release.Verifier
 	f.StringVar(&s3.Bucket, "state-s3-bucket", "", "the S3-compatible bucket that holds the cluster's OpenTofu state (default: state.default.s3 in autark8s.yaml)")
 	f.StringVar(&s3.Endpoint, "state-s3-endpoint", "", "the https URL of the bucket's S3 endpoint")
 	f.StringVar(&s3.Region, "state-s3-region", "", "the bucket's region")
-	f.StringVar(&c.Tofu.Modules, "modules", defaultModules, "where the autark8s modules are: an oci:// address of the module package, with ?tag=<release> for one release, or a folder; by default this CLI's release, on ghcr.io")
+	f.StringVar(&c.Tofu.Modules, "modules", defaultModules, "where the autark8s modules are: an oci:// address of the module package, with ?tag=<release> for one release, or a folder (an absolute one is written relative to the cluster's OpenTofu root); by default this CLI's release, on ghcr.io")
 	f.StringVar(&c.Kubernetes.Artifact, "artifact", "", "the oci:// address of the platform's Kubernetes artifact; by default this CLI's release, on ghcr.io")
 	f.StringVar(&c.Kubernetes.Tag, "tag", "", "the platform release's tag; by default this CLI's")
 	f.StringVar(&c.Kubernetes.Digest, "digest", "", "the platform release's digest (sha256:...); needed with --artifact, by default the verified digest of autark8s's own release")
 	f.BoolVar(&c.Kubernetes.Insecure, "insecure", false, "the platform's registry has no TLS")
+	_ = cmd.RegisterFlagCompletionFunc("host", completion.Unused("host", completion.Value(completion.Host)))
+	_ = cmd.RegisterFlagCompletionFunc("data", completion.Words(project.DataClasses...))
 	return cmd
 }
 

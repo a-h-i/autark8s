@@ -31,7 +31,8 @@
 setup_file() {
   local repo
   repo=$(cd "$BATS_TEST_DIRNAME/../../.." && pwd -P)
-  go build -C "$repo/adi/drivers/route53" -trimpath -buildvcs=false -o "$BATS_FILE_TMPDIR/bin/autark8s-dns-route53" ./cmd/autark8s-dns-route53
+  source "$repo/scripts/lib/lib.sh"
+  go build -C "$repo/adi/drivers/route53" -trimpath -buildvcs=false -ldflags "-X main.version=$FIXTURE_DNS_DRIVER_VERSION" -o "$BATS_FILE_TMPDIR/bin/autark8s-dns-route53" ./cmd/autark8s-dns-route53
 }
 
 setup() {
@@ -127,7 +128,7 @@ components() {
 @test "a cluster folder builds its variables, the settings, the release and the Kustomization autark8s" {
   run bash -c 'kustomize build "$1" | yq -N "select(.kind != \"ResourceSetInputProvider\") | .kind + \" \" + .metadata.name" | sort' _ "$clusters/ci"
   [ "$status" -eq 0 ]
-  [ "$output" = "$(printf '%s\n' 'ArtifactGenerator autark8s' 'ConfigMap azure-dns-vars' 'ConfigMap cluster-vars' 'ConfigMap dns-vars' 'ConfigMap observability-vars' 'ConfigMap operator-oidc-vars' 'ConfigMap repo-vars' 'Kustomization autark8s' 'OCIRepository autark8s')" ]
+  [ "$output" = "$(printf '%s\n' 'ArtifactGenerator autark8s' 'ConfigMap cluster-vars' 'ConfigMap observability-vars' 'ConfigMap operator-oidc-vars' 'ConfigMap repo-vars' 'Kustomization autark8s' 'OCIRepository autark8s')" ]
 }
 
 @test "a cluster's base build holds the Flux Operator, the FluxInstance and the three layers" {

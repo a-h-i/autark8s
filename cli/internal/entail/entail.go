@@ -193,7 +193,7 @@ func forCluster(root, cluster string, c topology.Cluster, dns []DNSProvider, ing
 	if err != nil {
 		return p, err
 	}
-	if err := p.refuseMissingACMEEmail(d, ownConfigs); err != nil {
+	if err := p.refuseLegacyDNS(cluster, own, ownConfigs); err != nil {
 		return p, err
 	}
 	if err := p.refuseSelfSignedComponent(cluster, ownConfigs); err != nil {
@@ -203,7 +203,7 @@ func forCluster(root, cluster string, c topology.Cluster, dns []DNSProvider, ing
 	if err != nil {
 		return p, err
 	}
-	bridge, err := p.planDNS(controllers, configs, dns, d.certs, selectedACME, selfSigned)
+	bridge, err := p.planDNS(controllers, configs, dns, selectedACME, selfSigned)
 	if err != nil {
 		return p, err
 	}

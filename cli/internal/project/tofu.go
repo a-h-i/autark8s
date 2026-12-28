@@ -59,12 +59,35 @@ func (t TofuRoot) validate() error {
 	return nil
 }
 
+// relativeModules is the absolute folder modules as a path from the cluster's root: OpenTofu copies an absolute source alone, without its neighbours.
+func relativeModules(root, cluster, modules string) (string, error) {
+	// The root's `..` are followed from where it really is, not from a link to it.
+	real, err := filepath.EvalSymlinks(root)
+	if err != nil {
+		return "", err
+	}
+	rel, err := filepath.Rel(topology.TofuDir(real, cluster), modules)
+	if err != nil {
+		return "", err
+	}
+	if rel != ".." && !strings.HasPrefix(rel, "../") {
+		rel = "./" + rel
+	}
+	return rel, nil
+}
+
 // rootFiles are the cluster's OpenTofu root: the state's backend, a libvirt provider per host and the autark8s modules.
 func (t TofuRoot) rootFiles(root string) ([]file, error) {
 	if err := t.validate(); err != nil {
 		return nil, err
 	}
 	dir := topology.TofuDir(root, t.Cluster)
+	if filepath.IsAbs(t.Modules) {
+		var err error
+		if t.Modules, err = relativeModules(root, t.Cluster, t.Modules); err != nil {
+			return nil, err
+		}
+	}
 	var files []file
 	for _, f := range t.files() {
 		var out bytes.Buffer
