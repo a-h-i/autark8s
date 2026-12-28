@@ -12,8 +12,8 @@ Run every command from the project's root, in one shell.
 
 **If a result is not what a step says, stop there.** Change nothing, and keep every VM, disk and copy of the snapshot. Stay logged in: a logout can delete the snapshot in the runtime folder. Where the step names no way on:
 
-- **Before your yes in step 3,** go back to [A control plane has failed](../troubleshooting/control-plane-failed.md) and answer its questions again. If they lead you back here, there are no steps for your case yet: leave everything as it is.
-- **After it,** there are no steps for it yet: leave everything as it is. Those questions could lead you to a wipe.
+- **Before your yes in step 3,** go back to [A control plane has failed](../troubleshooting/control-plane-failed.md) and answer its questions again. If they lead you back here, there are no steps for your case yet.
+- **After it,** there are no steps for it yet. Don't go back to those questions: they could lead you to a wipe.
 
 ## 1. Before
 

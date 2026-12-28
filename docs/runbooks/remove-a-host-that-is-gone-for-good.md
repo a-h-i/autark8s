@@ -19,7 +19,7 @@
   ssh root@<other-host> true
   ```
 
-  Expected: no output and no error. If the name doesn't resolve, use the `address` in `topology/hosts/<other-host>.yaml`.
+  Expected: no output and no error. If the name doesn't resolve, use the `address` in `topology/hosts/<other-host>.yaml`. One that doesn't answer, or is locked: [get it back](../troubleshooting/host-boot-and-unlock.md) first.
 
 - **If no control plane of a cluster is left, look for a snapshot now:** `etcd.snapshot` in the folder this prints, or a copy someone kept. Stay logged in: a logout can delete that folder.
 

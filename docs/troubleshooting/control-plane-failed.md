@@ -141,7 +141,7 @@ Every recovery needs `talos/<cluster>/secrets.sops.yaml` and an age key that dec
 
 ## No steps for your case
 
-Our pages don't cover every case yet. **Leave everything as it is:**
+**Leave everything as it is:**
 
 - Start, stop, reset and wipe nothing, and answer no when `autark8s cluster sync` asks.
 - Keep every VM, disk and snapshot, and copy a snapshot in the runtime folder to a private place of your own. Stay logged in until you have.

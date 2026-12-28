@@ -22,7 +22,10 @@ flowchart TB
   end
 ```
 
-**If you don't see what a step says, stop:** answer no, keep every running control plane running, and keep every disk and snapshot. If a control plane no longer runs, and you didn't reset it, go to [A control plane has failed](../troubleshooting/control-plane-failed.md). Otherwise, where the step names no way on, there are no steps for it yet.
+**If you don't see what a step says, stop:** answer no, keep every running control plane running, and keep every disk and snapshot. Where the step names no way on:
+
+- **Before the reset in step 3.3,** if a control plane or its etcd no longer runs, go to [A control plane has failed](../troubleshooting/control-plane-failed.md). For anything else there are no steps yet.
+- **After it,** there are no steps for it yet. Never start `<old>` again, also where another page says to start a stopped control plane.
 
 Until the reset in step 3.3, a stop loses no data. But a cluster that had one control plane needs both while both are voters.
 

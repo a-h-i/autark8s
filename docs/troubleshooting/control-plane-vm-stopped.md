@@ -3,7 +3,7 @@
 For a control plane whose VM is `shut off`, on a host that answers. If its disk is whole, starting the VM brings the control plane back and you lose nothing.
 
 - **Don't run `talosctl bootstrap`,** even where a node's log asks for it: it can start an empty cluster beside your data. Follow the steps below instead.
-- **Don't reboot the host** before you have decided: the VM starts again with it, also one that was shut off by hand.
+- **Don't reboot the host** before you have decided, or while `<vm>` must stay off: the VM starts again with it, also one that was shut off by hand.
 
 **If you don't see what a step says, stop:** start, reset and wipe nothing more, and keep every VM, disk and snapshot. Where the step names no other page, there are no steps for it yet: leave everything as it is.
 
@@ -71,6 +71,7 @@ ssh root@<host> virsh start <vm>
 ```
 
 - Expected: `Domain '<vm>' started`.
+- **It names a missing disk or pool:** see what [a healthy host's storage](host-storage.md#healthy) looks like, and only look: change nothing there.
 
 ## 4. Check that etcd is whole
 
