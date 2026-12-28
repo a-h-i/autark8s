@@ -118,7 +118,7 @@ func (l *commandLine) carryOut(cmd *cobra.Command, send request, names []string)
 	if err != nil {
 		return report(stderr, asJSON, explain(err, socket))
 	}
-	if cmd.Parent().Name() == "server" && (cmd.Name() == "create" || cmd.Name() == "start") {
+	if !asJSON && cmd.Parent().Name() == "server" && (cmd.Name() == "create" || cmd.Name() == "start") {
 		tellOfLogout(ctx, stderr)
 	}
 	return 0
@@ -217,7 +217,11 @@ func (l *commandLine) serverCommand(command string, flags *pflag.FlagSet) reques
 			if err := completeSpec(&spec, description, keys, address, resolver); err != nil {
 				return nil, err
 			}
-			return l.orderServer(ctx, client, spec, checksum, noWait, len(keys) == 0)
+			progress := l.stderr
+			if asJSON, _ := flags.GetBool("json"); asJSON {
+				progress = io.Discard
+			}
+			return orderServer(ctx, client, spec, checksum, noWait, len(keys) == 0, progress)
 		case command == "ls" && len(names) == 0:
 			servers, err := client.Servers(ctx, namespace)
 			return func(w io.Writer, asJSON bool) error {

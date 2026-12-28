@@ -16,6 +16,8 @@ import (
 	"os"
 	"strings"
 	"testing"
+	"testing/synctest"
+	"time"
 )
 
 func TestCachedImage(t *testing.T) {
@@ -45,8 +47,15 @@ func TestCachedImage(t *testing.T) {
 	if _, err := get(strings.Repeat("0", 64)); err == nil {
 		t.Fatal("wrong pin passed")
 	}
+	if !strings.Contains(notice.String(), "Downloading the image from 127.0.0.1, 17 bytes") {
+		t.Fatal(notice.String())
+	}
+	notice.Reset()
 	if again, err := get(""); err != nil || again != first {
 		t.Fatal(again, err)
+	}
+	if notice.Len() != 0 {
+		t.Fatal(notice.String())
 	}
 	server.Close()
 	if again, err := get(""); err != nil || again != first || !strings.Contains(notice.String(), "cached") {
@@ -181,4 +190,45 @@ func TestPinnedLocalImageKeepsItsPath(t *testing.T) {
 	if _, err := imagePath(t.Context(), path, strings.Repeat("0", 64), io.Discard); err == nil {
 		t.Fatal("wrong pin passed")
 	}
+}
+
+type pacedImage time.Duration
+
+func (delay pacedImage) RoundTrip(req *http.Request) (*http.Response, error) {
+	r, w := io.Pipe()
+	go func() {
+		defer w.Close()
+		for range 4 {
+			select {
+			case <-req.Context().Done():
+				w.CloseWithError(req.Context().Err())
+				return
+			case <-time.After(time.Duration(delay)):
+				if _, err := io.WriteString(w, "data"); err != nil {
+					return
+				}
+			}
+		}
+	}()
+	return &http.Response{StatusCode: 200, Body: r, ContentLength: 16}, nil
+}
+
+func TestDownloadStalls(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		dir := t.TempDir()
+		client := &http.Client{Transport: pacedImage(2 * time.Minute)}
+		_, err := download(t.Context(), client, dir, "https://example.org/image", "", io.Discard)
+		if entries, _ := os.ReadDir(dir); err == nil || !strings.Contains(err.Error(), "no download progress") || len(entries) != 0 {
+			t.Fatal(err, entries)
+		}
+	})
+}
+
+func TestSlowDownloadKeepsMoving(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		client := &http.Client{Transport: pacedImage(30 * time.Second)}
+		if _, err := download(t.Context(), client, t.TempDir(), "https://example.org/image", "", io.Discard); err != nil {
+			t.Fatal(err)
+		}
+	})
 }

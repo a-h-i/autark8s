@@ -11,6 +11,7 @@ import (
 	"io"
 	"net"
 	"net/http"
+	"net/http/httptest"
 	"net/netip"
 	"os"
 	"path/filepath"
@@ -990,6 +991,9 @@ func TestDefaultNameRetryAndChangedImage(t *testing.T) {
 	if status, out, msg := cli(args...); status != 0 || !strings.Contains(out, "already exists") {
 		t.Fatal(status, out, msg)
 	}
+	if status, out, msg := cli(append(args, "--address", existing.Address.String())...); status != 0 || strings.Contains(out, "Give --name") {
+		t.Fatal(status, out, msg)
+	}
 	args[len(args)-1] = "/new.img"
 	if status, _, msg := cli(args...); status != 1 || !strings.Contains(msg, existing.ID) || !strings.Contains(msg, "--name") {
 		t.Fatal(status, msg)
@@ -1032,5 +1036,30 @@ func TestRepeatKeepsOriginalDefaultKeys(t *testing.T) {
 	var spec protocol.ServerSpec
 	if json.Unmarshal([]byte((*requests)[1].body), &spec) != nil || !slices.Equal(spec.SSHKeys, web.SSHKeys) {
 		t.Fatal("keys changed")
+	}
+}
+
+func TestJSONImageOrderKeepsEngineError(t *testing.T) {
+	t.Setenv("XDG_CACHE_HOME", t.TempDir())
+	site := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { io.WriteString(w, "disk") }))
+	defer site.Close()
+	old := http.DefaultClient
+	http.DefaultClient = site.Client()
+	defer func() { http.DefaultClient = old }()
+	fakeEngine(t, func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == "GET" {
+			answer(protocol.ServerList{})(w, r)
+			return
+		}
+		w.WriteHeader(http.StatusConflict)
+		answer(protocol.ErrorBody{Error: &protocol.Error{Code: protocol.CodeConflict, Message: "address taken"}})(w, r)
+	})
+	key := filepath.Join(t.TempDir(), "key.pub")
+	if err := os.WriteFile(key, []byte(web.SSHKeys[0]), 0600); err != nil {
+		t.Fatal(err)
+	}
+	status, _, msg := cli("server", "create", "-n", "dev", "--ssh-key", key, "--image", site.URL, "--json")
+	if status != 1 || !json.Valid([]byte(msg)) || !strings.Contains(msg, "address taken") {
+		t.Fatal(status, msg)
 	}
 }

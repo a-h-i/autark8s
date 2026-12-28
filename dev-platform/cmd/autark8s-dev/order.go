@@ -56,7 +56,7 @@ func chooseNamespace(cmd *cobra.Command, client *protocol.EngineClient) error {
 	return wrongUse("choose a namespace with --namespace: %s", strings.Join(names, ", "))
 }
 
-func (l *commandLine) orderServer(ctx context.Context, client *protocol.EngineClient, spec protocol.ServerSpec, pin string, noWait, defaultKeys bool) (reply, error) {
+func orderServer(ctx context.Context, client *protocol.EngineClient, spec protocol.ServerSpec, pin string, noWait, defaultKeys bool, progress io.Writer) (reply, error) {
 	source := spec.Image
 	var existing protocol.Server
 	servers, err := client.Servers(ctx, spec.Namespace)
@@ -88,7 +88,7 @@ func (l *commandLine) orderServer(ctx context.Context, client *protocol.EngineCl
 			}
 		}
 	}
-	path, err := imagePath(ctx, source, pin, l.stderr)
+	path, err := imagePath(ctx, source, pin, progress)
 	if err != nil {
 		return nil, err
 	}
@@ -109,17 +109,21 @@ func (l *commandLine) orderServer(ctx context.Context, client *protocol.EngineCl
 			return err
 		}
 		if existing.ID == s.ID {
-			fmt.Fprintf(w, "%s already exists and is running. Give --name to make another.\n", s.ID)
+			fmt.Fprintf(w, "%s already exists and is running.", s.ID)
+			if !spec.Address.IsValid() {
+				fmt.Fprint(w, " Give --name to make another.")
+			}
+			fmt.Fprintln(w)
 		} else {
 			for _, file := range files {
 				fmt.Fprintf(w, "SSH key: ~/.ssh/%s\n", filepath.Base(file))
 			}
-			warnKnownHost(ctx, l.stderr, s.Address.String())
+			warnKnownHost(ctx, progress, s.Address.String())
 		}
 		if noWait {
 			return nil
 		}
-		fmt.Fprintf(l.stderr, "Waiting for SSH on %s, up to 4 minutes...\n", s.Address)
+		fmt.Fprintf(progress, "Waiting for SSH on %s, up to 4 minutes...\n", s.Address)
 		if err := waitSSH(ctx, net.JoinHostPort(s.Address.String(), "22")); err != nil {
 			return fmt.Errorf("SSH did not answer on %s. Server %s remains. See %s. For an image without SSH, use --no-wait", s.Address, s.ID, filepath.Join(s.Files, "console.log"))
 		}

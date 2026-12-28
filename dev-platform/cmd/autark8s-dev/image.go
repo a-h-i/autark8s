@@ -152,7 +152,6 @@ func download(ctx context.Context, client *http.Client, dir, source, pin string,
 		}
 		return nil
 	}
-	fmt.Fprintf(stderr, "Downloading image from %s...\n", req.URL.Hostname())
 	timer := time.AfterFunc(idleLimit, func() { cancel(errors.New("no download progress for one minute")) })
 	defer timer.Stop()
 	resp, err := secure.Do(req)
@@ -184,6 +183,13 @@ func download(ctx context.Context, client *http.Client, dir, source, pin string,
 	if resp.ContentLength < 0 && len(resp.TransferEncoding) == 0 && resp.ProtoMajor == 1 && pin == "" {
 		return "", wrongUse("cannot tell whether the download is complete: give --image-checksum")
 	}
+	fmt.Fprintf(stderr, "Downloading the image from %s", req.URL.Hostname())
+	if resp.ContentLength >= 1<<20 {
+		fmt.Fprintf(stderr, ", %.0f MiB", float64(resp.ContentLength)/(1<<20))
+	} else if resp.ContentLength >= 0 {
+		fmt.Fprintf(stderr, ", %d bytes", resp.ContentLength)
+	}
+	fmt.Fprintln(stderr)
 	path, err := saveImage(dir, index, pin, cachedImage{ETag: resp.Header.Get("ETag"), Modified: resp.Header.Get("Last-Modified")}, imageReader{resp.Body, timer})
 	if err != nil && transfer.Err() != nil {
 		return "", context.Cause(transfer)
