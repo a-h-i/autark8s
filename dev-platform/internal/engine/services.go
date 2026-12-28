@@ -179,8 +179,6 @@ func (e *Engine) comeUp(ctx context.Context, ns namespaceRecord, kind protocol.S
 		start = e.gitStart
 	case protocol.ServiceACME:
 		start = e.acmeStart
-	case protocol.ServiceRegistry:
-		start = e.registryStart
 	case protocol.ServiceOIDC:
 		start = e.oidcStart
 	}
@@ -657,16 +655,6 @@ func (e *Engine) serviceView(ctx context.Context, name string, kind protocol.Ser
 		}
 		s.Root = string(root)
 		return s, nil
-	}
-	if kind == protocol.ServiceRegistry {
-		at := registryAddress(ns)
-		s.Address, s.Endpoint = at.String(), fmt.Sprintf("https://%s:%d", registryName(e.suffix(name)), at.Port())
-		s.Credential = &protocol.Credential{User: registryUser(name)}
-		if secret {
-			s.Credential.Password = rec.Secret
-		}
-		s.CertificateEnds, err = e.certificateEnds(ctx, name, kind)
-		return s, err
 	}
 	if kind == protocol.ServiceOIDC {
 		s.Address, s.Issuer = oidcAddress(ns).String(), oidcIssuerURL(e.suffix(name))
