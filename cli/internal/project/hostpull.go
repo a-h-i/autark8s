@@ -31,8 +31,8 @@ var ErrCPUPools = errors.New("the CPU pools don't match the server")
 // pools. It returns the file's path and the lines that changed, as replaceHardware does; with an error
 // that wraps ErrCPUPools, the block has still been written.
 func PullHardware(ctx context.Context, root, name string, stderr io.Writer) (path string, changes []string, err error) {
-	if err := checkName(name); err != nil {
-		return "", nil, err
+	if checkName(name) != nil {
+		return "", nil, topology.NotAHostName(name)
 	}
 	path = topology.HostFile(root, name)
 	host, err := topology.ReadHost(root, name)

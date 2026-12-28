@@ -423,10 +423,13 @@ blank_drive() {
   [ "$output" = "single-a's system is not on an array: autark8s host prove mirror is for a mirrored host" ]
 }
 
-@test "refuses a host with no host file" {
+@test "refuses a host with no host file, and a name no host can have" {
   run autark8s host prove mirror nope
   [ "$status" -eq 1 ]
-  [ "$output" = "no host file for nope: topology/hosts/nope.yaml" ]
+  [ "$output" = "autark8s: no host file for nope: topology/hosts/nope.yaml" ]
+  run autark8s host prove mirror ../hosts/mirror-a
+  [ "$status" -eq 1 ]
+  [ "$output" = 'autark8s: "../hosts/mirror-a" is not a host'\''s name' ]
 }
 
 @test "--degraded takes only a drive of the system array" {

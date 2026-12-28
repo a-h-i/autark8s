@@ -189,12 +189,16 @@ func TestAVMThatAMergeBringsInStopsTheRemovalBeforeItStarts(t *testing.T) {
 	}
 }
 
-func TestLookSaysHowToGoOnWhenTheHostsFileIsGone(t *testing.T) {
+func TestLookRefusesAHostWithoutAFileAndANameThatIsAPath(t *testing.T) {
 	t.Parallel()
 	p := &removalProject{root: t.TempDir()}
 	p.write(t, "topology/hosts/borealis.yaml", "{}\n")
-	_, err := hostremoval.Look(context.Background(), tool.Plain(p.root), "atlas")
-	if want := "the project has no host atlas; if you deleted its file, restore topology/hosts/atlas.yaml from Git and run the command again"; err == nil || err.Error() != want {
-		t.Errorf("got %v, want %s", err, want)
+	for host, want := range map[string]string{
+		"atlas":          "no host file for atlas: topology/hosts/atlas.yaml",
+		"../hosts/atlas": `"../hosts/atlas" is not a host's name`,
+	} {
+		if _, err := hostremoval.Look(context.Background(), tool.Plain(p.root), host); err == nil || err.Error() != want {
+			t.Errorf("got %v, want %s", err, want)
+		}
 	}
 }

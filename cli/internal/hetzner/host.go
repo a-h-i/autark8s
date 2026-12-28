@@ -149,11 +149,11 @@ func List(ctx context.Context, root string, out io.Writer) error {
 // Status shows the Robot server of one project host.
 func Status(ctx context.Context, root, name string, noSSH bool, out io.Writer) error {
 	if !topology.IsName(name) {
-		return fmt.Errorf("unknown host %q", name)
+		return topology.NotAHostName(name)
 	}
 	h, err := readIdentity(root, name)
 	if os.IsNotExist(err) {
-		return fmt.Errorf("no host file named %s", name)
+		return topology.NoHostFile(name)
 	}
 	if err != nil {
 		return err
