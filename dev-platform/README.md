@@ -705,6 +705,8 @@ A failure answers as the network daemon's do, with the same codes, and with a `s
 
 `autark8s-dev <command> --help`, or `autark8s-dev help <command>`, says what a command does and takes, and `autark8s-dev --version` prints the package's version. The flags come after the command's name, in any place among its arguments.
 
+The package sets up Tab completion for bash, zsh and fish: commands, flags, fixed values and the names the engine holds. A shell that was already open has it after a new one is started.
+
 ```sh
 autark8s-dev namespace create <name> --gateway <address/prefix> [--gateway ...] [--json]
 autark8s-dev namespace ls [--json]

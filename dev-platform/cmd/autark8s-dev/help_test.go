@@ -32,7 +32,7 @@ func TestHelpIsAboutTheCommandAsked(t *testing.T) {
 			t.Errorf("%s: exit %d, printed %q and %q", args, status, stdout, stderr)
 		}
 	}
-	for _, args := range []string{"", "server"} {
+	for _, args := range []string{"", "server", "completion"} {
 		status, stdout, stderr := cli(strings.Fields(args)...)
 		if status != 2 || stdout != "" || !strings.Contains(stderr, "Available Commands:") {
 			t.Errorf("%q: exit %d, printed %q and %q", args, status, stdout, stderr)
@@ -54,6 +54,7 @@ func TestAnUnknownCommandIsNamedAndNeverSucceeds(t *testing.T) {
 		"server bogus":               `there is no command "server bogus".`,
 		"help sever":                 `there is no command "sever". Did you mean "server"?`,
 		"help server lss":            `there is no command "server lss". Did you mean "server ls"?`,
+		"completion nope":            `there is no command "completion nope".`,
 		// A short word is two edits from commands that do something else.
 		"ca ls": `there is no command "ca ls".`,
 	} {
