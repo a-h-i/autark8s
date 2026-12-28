@@ -104,8 +104,8 @@ The ingest accepts one user per tenant, with the password that tenant's Alloy se
 
 - **The list** is the Secret `lgtm/ingest-htpasswd`, in `ingest-htpasswd.sops.yaml`: one `<user>:{SHA}…` line per user. Envoy Gateway reads no other hash. `component add` makes it from the passwords there are; with none yet, the first writer's sync does.
 - **Changing it needs an admin's key.** A command without one that made a password says so, and `autark8s cluster sync <cluster>` of the ingest's cluster brings in every writer.
-- **The list follows the writer's file.** To change a password, change it there with `sops edit` and sync the ingest's cluster.
-- **A line a person added stays,** such as one for a writer from another project. Make it with `htpasswd -s -n <tenant>`, which asks for the password and prints the line.
+- **The list follows the writer's file.** To change a password, put a random one there with `sops edit`, such as `openssl rand -hex 32` prints, and sync the ingest's cluster. Never one you thought up: the list holds a fast, unsalted hash, which gives such a password away to whoever reads the list.
+- **A line a person added stays,** such as one for a writer from another project. Make it with `htpasswd -s -n <tenant>`, which asks for the password, a random one too, and prints the line.
 - **A cluster that is gone keeps its line,** and its password is accepted until you take the line out.
 
 ## 6. What sends to the ingest
@@ -119,7 +119,7 @@ autark8s cluster sync <cluster>
 ```
 
 - **The user** is the cluster's name, which the ingest takes as its tenant, and the password is random. A password that is there is kept.
-- **A credential with another user** is left alone, and so is that user's line in the list. The sync says so.
+- **A credential with another user** is left alone, and so is that user's line in the list. The sync says so. When another writer has the same user, a command that would replace the line stops, changes nothing and names both files: give each its own user.
 - **For an ingest outside the project** the password comes from whoever runs it, and the cluster runs no Alloy until you put it in. Make the file, fill it in with the `sops edit` command it prints, and sync:
 
   ```sh

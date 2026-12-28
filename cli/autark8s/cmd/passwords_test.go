@@ -140,26 +140,59 @@ func TestASetThatBrokeOffIsFinishedByTheNext(t *testing.T) {
 	project.hasReceiver(t, map[string]string{strangersUser: strangersPassword})
 	set := []string{"observability", "set", "--cluster", "mon", "--apply"}
 
-	t.Run("between the passwords and the ingest's list", func(t *testing.T) {
+	t.Run("at the ingest's list", func(t *testing.T) {
 		p := project.copied(t)
-		sops, err := exec.LookPath("sops")
-		if err != nil {
-			t.Fatal(err)
-		}
-		path := os.Getenv("PATH")
-		stubTool(t, "sops", "#!/bin/sh\ncase \" $* \" in *\" set \"*ingest-htpasswd*) echo broke off >&2; exit 1 ;; esac\nexec "+sops+" \"$@\"\n")
-		if out, err := p.says(t, noTerminal(), set...); err == nil || !strings.Contains(err.Error(), "broke off") {
-			t.Fatalf("%v\n%s", err, out)
-		}
-		t.Setenv("PATH", path)
-		ci, hosts := p.passwordOf(t, "ci"), p.hostsPassword(t)
-		isMade(t, "ci", ci, "")
-		p.accepts(t, map[string]string{strangersUser: strangersPassword})
-
+		restore := sopsThat(t, `case " $* " in *" set "*ingest-htpasswd*) echo broke off >&2; exit 1 ;; esac`)
+		p.keepsSecrets(t, func() {
+			if out, err := p.says(t, noTerminal(), set...); err == nil || !strings.Contains(err.Error(), "broke off") {
+				t.Fatalf("%v\n%s", err, out)
+			}
+		})
+		restore()
 		p.must(t, set...)
-		p.accepts(t, map[string]string{strangersUser: strangersPassword, "ci": ci, "hosts": hosts})
+		p.accepts(t, map[string]string{strangersUser: strangersPassword, "ci": p.passwordOf(t, "ci"), "hosts": p.hostsPassword(t)})
 		p.runs(t, "ci", remoteAlloy)
 	})
+	configure, sync := []string{"host", "configure", "host-1", "--apply"}, []string{"cluster", "sync", "ci", "--files-only"}
+	for name, c := range map[string]struct {
+		// file is the writer's, and broken the one that can't be put in place.
+		file, broken string
+		args         []string
+	}{
+		"at the list, before the hosts' password":  {hostsPasswordFile, ingestList, configure},
+		"at the hosts' password, after the list":   {hostsPasswordFile, hostsPasswordFile, configure},
+		"at the list, before a cluster's password": {project.credential("ci"), ingestList, sync},
+		"at a cluster's password, after the list":  {project.credential("ci"), project.credential("ci"), sync},
+	} {
+		t.Run(name, func(t *testing.T) {
+			if os.Geteuid() == 0 {
+				t.Skip("root writes into a folder that takes no writes")
+			}
+			p := project.copied(t)
+			stubPlaybook(t)
+			folder := filepath.Dir(p.path(c.broken))
+			restore := sopsThat(t, `case " $* " in *" set "*ingest-htpasswd*) chmod 555 '`+folder+`' ;; esac`)
+			out, err := p.says(t, noTerminal(), c.args...)
+			if err := os.Chmod(folder, 0o755); err != nil {
+				t.Fatal(err)
+			}
+			if err == nil {
+				t.Fatalf("no error:\n%s", out)
+			}
+			if _, err := os.Stat(p.path(c.file)); err == nil {
+				t.Fatalf("%s is there, so no later run brings its password into the list", c.file)
+			}
+			restore()
+			p.must(t, c.args...)
+			want := map[string]string{strangersUser: strangersPassword}
+			if c.file == hostsPasswordFile {
+				want["hosts"] = p.hostsPassword(t)
+			} else {
+				want["ci"] = p.passwordOf(t, "ci")
+			}
+			p.accepts(t, want)
+		})
+	}
 
 	t.Run("before the settings have the new address", func(t *testing.T) {
 		p := project.copied(t)
@@ -297,6 +330,123 @@ func TestWhatAnotherRunWroteMeanwhileIsKept(t *testing.T) {
 	})
 }
 
+// sopsThat runs a line of shell before the real sops, until restore.
+func sopsThat(t *testing.T, line string) (restore func()) {
+	t.Helper()
+	sops, err := exec.LookPath("sops")
+	if err != nil {
+		t.Fatal(err)
+	}
+	path := os.Getenv("PATH")
+	stubTool(t, "sops", "#!/bin/sh\n"+line+"\nexec "+sops+" \"$@\"\n")
+	return func() { t.Setenv("PATH", path) }
+}
+
+func TestTwoRunsAtOnceLoseNoPassword(t *testing.T) {
+	project := newPasswordProject(t, "mon", "ci", "prod")
+	project.hasReceiver(t, map[string]string{strangersUser: strangersPassword})
+	stubPlaybook(t)
+	sopsThat(t, `case " $* " in *" set "*) sleep 0.2 ;; esac`)
+	atOnce := func(p ingestProject, commands ...[]string) (errs []error) {
+		done := make(chan error)
+		for _, args := range commands {
+			go func() {
+				_, err := runIn(t, noTerminal(), append([]string{"--project", p.root}, args...)...)
+				done <- err
+			}()
+		}
+		for range commands {
+			if err := <-done; err != nil {
+				errs = append(errs, err)
+			}
+		}
+		return errs
+	}
+
+	t.Run("of two clusters", func(t *testing.T) {
+		p := project.copied(t)
+		if errs := atOnce(p, []string{"cluster", "sync", "ci", "--files-only"}, []string{"cluster", "sync", "prod", "--files-only"}); len(errs) > 0 {
+			t.Error(errs)
+		}
+		p.accepts(t, map[string]string{strangersUser: strangersPassword, "ci": p.passwordOf(t, "ci"), "prod": p.passwordOf(t, "prod")})
+	})
+	t.Run("of the hosts", func(t *testing.T) {
+		p := project.copied(t)
+		configure := []string{"host", "configure", "host-1", "--apply"}
+		for _, err := range atOnce(p, configure, configure) {
+			if !strings.Contains(err.Error(), "run this again") {
+				t.Error(err)
+			}
+		}
+		p.accepts(t, map[string]string{strangersUser: strangersPassword, "hosts": p.hostsPassword(t)})
+	})
+}
+
+func TestALineAddedWhileTheListIsWrittenIsKept(t *testing.T) {
+	project := newPasswordProject(t, "mon", "ci")
+	project.hasReceiver(t, map[string]string{strangersUser: strangersPassword})
+	project.hasCredential(t, "ci", "ci", ciByHand)
+	p, other := project.copied(t), project.copied(t)
+	added := map[string]string{strangersUser: strangersPassword, "added": hostsByHand}
+	other.hasReceiver(t, added)
+	sopsThat(t, `case " $* " in *" set "*) cp '`+other.path(ingestList)+`' '`+p.path(ingestList)+`' ;; esac`)
+	if out, err := p.says(t, noTerminal(), "cluster", "sync", "ci", "--files-only"); err == nil || !strings.Contains(err.Error(), "run this again") {
+		t.Errorf("%v\n%s", err, out)
+	}
+	p.accepts(t, added)
+}
+
+func TestAUserHasOneLineInTheList(t *testing.T) {
+	p := newPasswordProject(t, "mon", "ci")
+	p.hasReceiver(t, map[string]string{strangersUser: strangersPassword, "ci": "an-older-password-of-ci"})
+	p.hasCredential(t, "ci", "ci", ciByHand)
+	list := p.opened(t, ingestList, `["stringData"][".htpasswd"]`)
+	p.set(t, ingestList, `["stringData"][".htpasswd"]`, strings.TrimRight(list, "\n")+"\n"+list)
+	p.must(t, "cluster", "sync", "ci", "--files-only")
+	got := p.opened(t, ingestList, `["stringData"][".htpasswd"]`)
+	if n := strings.Count("\n"+got, "\nci:"); n != 1 {
+		t.Errorf("the list has %d lines for ci", n)
+	}
+}
+
+func TestTheHostsPasswordHasNoNewlineAtItsEnd(t *testing.T) {
+	p := newPasswordProject(t, "mon", "ci")
+	p.hasReceiver(t, map[string]string{"hosts": hostsByHand})
+	p.hasCredential(t, "ci", "ci-old", ciByHand)
+	p.hostsHavePassword(t, hostsByHand+"\n")
+	p.keepsSecrets(t, func() { p.must(t, "cluster", "sync", "mon", "--files-only") })
+}
+
+func TestLGTMIsAddedWithItsListOrSaysWhatIsLeft(t *testing.T) {
+	project := newPasswordProject(t, "mon", "ci")
+	project.hasIngest(t, map[string]any{"cluster": "mon"})
+	add := []string{"cluster", "component", "add", "mon", "app:lgtm"}
+
+	t.Run("a broken credential stops it before it writes", func(t *testing.T) {
+		p := project.copied(t)
+		p.encrypted(t, p.credential("ci"), "alloy", "alloy-ingest", "data", map[string]string{"username": "Y2k=", "password": "not-base64-plain"})
+		p.unchanged(t, func() {
+			if out, err := p.says(t, noTerminal(), add...); err == nil || !strings.Contains(err.Error(), "not base64") {
+				t.Errorf("%v\n%s", err, out)
+			}
+		})
+	})
+	t.Run("a list that can't be written", func(t *testing.T) {
+		p := project.copied(t)
+		p.hasCredential(t, "ci", "ci", ciByHand)
+		sopsThat(t, `case " $* " in *" encrypt "*) echo broke off >&2; exit 1 ;; esac`)
+		out, err := p.says(t, noTerminal(), add...)
+		if err == nil || !strings.Contains(err.Error(), "autark8s cluster sync mon") {
+			t.Errorf("%v\n%s", err, out)
+		}
+		for _, secret := range []string{"observability-s3", "grafana-oidc", ingestList} {
+			if !strings.Contains(out, secret) {
+				t.Errorf("does not name %s:\n%s", secret, out)
+			}
+		}
+	})
+}
+
 func TestASecretThatIsNotBase64StopsTheCommand(t *testing.T) {
 	project := newPasswordProject(t, "mon", "ci")
 	project.hasReceiver(t, map[string]string{strangersUser: strangersPassword})
@@ -402,18 +552,13 @@ func TestAWriteCutShortLeavesTheListAsItWas(t *testing.T) {
 	p := newPasswordProject(t, "mon", "ci")
 	p.hasReceiver(t, map[string]string{strangersUser: strangersPassword})
 	p.hasCredential(t, "ci", "ci", ciByHand)
-	sops, err := exec.LookPath("sops")
-	if err != nil {
-		t.Fatal(err)
-	}
-	path := os.Getenv("PATH")
-	stubTool(t, "sops", "#!/bin/sh\ncase \" $* \" in *\" set \"*) for a; do [ ! -f \"$a\" ] || [ \"${a##*/}\" = .sops.yaml ] || : >\"$a\"; done; echo file too large >&2; exit 1 ;; esac\nexec "+sops+" \"$@\"\n")
+	restore := sopsThat(t, `case " $* " in *" set "*) for a; do [ ! -f "$a" ] || [ "${a##*/}" = .sops.yaml ] || : >"$a"; done; echo file too large >&2; exit 1 ;; esac`)
 	p.keepsSecrets(t, func() {
 		if out, err := p.says(t, noTerminal(), "cluster", "sync", "ci", "--files-only"); err == nil || !strings.Contains(err.Error(), "file too large") {
 			t.Errorf("%v\n%s", err, out)
 		}
 	})
-	t.Setenv("PATH", path)
+	restore()
 	p.must(t, "cluster", "sync", "ci", "--files-only")
 	p.accepts(t, map[string]string{strangersUser: strangersPassword, "ci": ciByHand})
 	if left, _ := filepath.Glob(filepath.Join(filepath.Dir(p.path(ingestList)), ".autark8s-secret-*")); len(left) > 0 {
@@ -565,4 +710,22 @@ func (p ingestProject) encrypted(t *testing.T, file, namespace, name, block stri
 		t.Fatal(err)
 	}
 	writeFile(t, p.path(file), string(out))
+}
+
+func TestAHostRunNamesTheIngestsListOnlyWhenItWritesIt(t *testing.T) {
+	project := newPasswordProject(t, "mon", "ci")
+	project.hasIngest(t, map[string]any{"cluster": "mon"})
+	stubPlaybook(t)
+	for name, lgtm := range map[string]bool{"with LGTM": true, "before LGTM": false} {
+		t.Run(name, func(t *testing.T) {
+			p := project.copied(t)
+			if lgtm {
+				p.hasReceiver(t, map[string]string{strangersUser: strangersPassword})
+			}
+			out := p.must(t, "host", "configure", "host-1", "--apply")
+			if !strings.Contains(out, "commit and push") || strings.Contains(out, "Flux gives the ingest its list of users") != lgtm {
+				t.Errorf("says:\n%s", out)
+			}
+		})
+	}
 }

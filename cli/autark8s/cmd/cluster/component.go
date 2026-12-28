@@ -42,6 +42,16 @@ func componentAddCommand() *cobra.Command {
 			if err != nil {
 				return err
 			}
+			lgtm := args[1] == "app:lgtm"
+			env, list, err := tool.Env{}, entail.Plan{}, error(nil)
+			if lgtm {
+				if env, err = tool.For(root); err != nil {
+					return err
+				}
+				if list, err = entail.ForReceiver(cmd.Context(), env); err != nil {
+					return err
+				}
+			}
 			added, err := project.AddComponent(root, args[0], args[1])
 			report.Created(cmd.OutOrStdout(), root, added.Created...)
 			report.Changed(cmd.OutOrStdout(), root, added.Changed...)
@@ -49,16 +59,17 @@ func componentAddCommand() *cobra.Command {
 				return err
 			}
 			var notes []string
-			if args[1] == "app:lgtm" {
-				list, err := addIngestList(cmd, root)
-				if err != nil {
-					return err
+			var unlisted error
+			if lgtm {
+				if err := list.Write(cmd.Context(), env); err != nil {
+					unlisted = fmt.Errorf("%s is not made, the users the ingest accepts: `autark8s cluster sync %s` makes it: %w", list.Passwords.List, args[0], err)
+				} else {
+					added.Secrets = slices.DeleteFunc(added.Secrets, func(s component.Secret) bool { return s.File == list.Passwords.List })
+					report.Plan(cmd.OutOrStdout(), list)
+					notes = listNotes(list.Passwords)
 				}
-				added.Secrets = slices.DeleteFunc(added.Secrets, func(s component.Secret) bool { return s.File == list.Passwords.List })
-				report.Plan(cmd.OutOrStdout(), list)
-				notes = listNotes(list.Passwords)
 				if len(added.Changed)+len(added.Created) == 0 && len(list.Changes) > 0 {
-					return nil
+					return unlisted
 				}
 			}
 			if len(added.Changed)+len(added.Created) == 0 {
@@ -81,22 +92,9 @@ func componentAddCommand() *cobra.Command {
 			if len(added.Secrets) > 0 {
 				fmt.Fprintln(out, "a secret's file, with empty values to fill in: autark8s secret new <file> <key>... --k8s-secret <namespace>/<name>")
 			}
-			return nil
+			return unlisted
 		},
 	}
-}
-
-// addIngestList brings every writer that has a password into the list of the ingest, which has LGTM from now on.
-func addIngestList(cmd *cobra.Command, root string) (entail.Plan, error) {
-	env, err := tool.For(root)
-	if err != nil {
-		return entail.Plan{}, err
-	}
-	list, err := entail.ForReceiver(cmd.Context(), env)
-	if err != nil {
-		return list, err
-	}
-	return list, list.Write(cmd.Context(), env)
 }
 
 // listNotes say what is left of the ingest's list, for a command that was to make it.

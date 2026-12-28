@@ -70,51 +70,127 @@ func Set(ctx context.Context, env tool.Env, rel, value string, key ...string) er
 // SetAll sets the fields of the encrypted file at rel in the project, all or none; a value reaches sops on stdin. It refuses a field
 // that the file's rule would leave in clear.
 func SetAll(ctx context.Context, env tool.Env, rel string, fields ...Field) error {
-	target, err := filepath.EvalSymlinks(filepath.Join(env.Root(), rel))
+	staged, err := Stage(ctx, env, rel, fields...)
 	if err != nil {
 		return err
+	}
+	defer staged.Discard()
+	return Commit(staged)
+}
+
+// Staged is an encrypted file made ready beside the one it is to replace.
+type Staged struct {
+	rel, target, folder string
+	// was is the file it replaces, or nil when there is none.
+	was []byte
+}
+
+func (s Staged) file() string { return filepath.Join(s.folder, filepath.Base(s.target)) }
+
+// Discard removes what is left of the staged file, also after a Commit.
+func (s Staged) Discard() { os.RemoveAll(s.folder) }
+
+// Commit puts the staged files in place, in their order. It changes none when one of the files they replace is not as it was.
+func Commit(staged ...Staged) error {
+	for _, s := range staged {
+		now, err := os.ReadFile(s.target)
+		if err != nil && !errors.Is(err, os.ErrNotExist) {
+			return err
+		}
+		if (err != nil) != (s.was == nil) || !bytes.Equal(now, s.was) {
+			return fmt.Errorf("%s changed while this ran, and is kept as it is now: run this again", s.rel)
+		}
+	}
+	for _, s := range staged {
+		if err := os.Rename(s.file(), s.target); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func stage(rel, target string, content, was []byte, perm os.FileMode) (Staged, error) {
+	folder, err := os.MkdirTemp(filepath.Dir(target), ".autark8s-secret-*")
+	if err != nil {
+		return Staged{}, err
+	}
+	s := Staged{rel: rel, target: target, folder: folder, was: was}
+	err = os.WriteFile(s.file(), content, 0o600)
+	if err == nil {
+		err = os.Chmod(s.file(), perm)
+	}
+	if err != nil {
+		s.Discard()
+		return Staged{}, err
+	}
+	return s, nil
+}
+
+// StageNew makes ready the document, encrypted by the project's rule for rel, as a file that doesn't exist yet. fields are its
+// values; it refuses one that the rule leaves in clear.
+func StageNew(ctx context.Context, env tool.Env, rel string, document any, fields ...Field) (Staged, error) {
+	plain, err := yaml.Marshal(document)
+	if err != nil {
+		return Staged{}, err
+	}
+	encrypted, err := Encrypt(ctx, env, rel, plain)
+	if err != nil {
+		return Staged{}, err
+	}
+	if err := CheckEncrypted(rel, encrypted, fields...); err != nil {
+		return Staged{}, err
+	}
+	target := filepath.Join(env.Root(), rel)
+	if err := os.MkdirAll(filepath.Dir(target), 0o755); err != nil {
+		return Staged{}, err
+	}
+	return stage(rel, target, encrypted, nil, 0o644)
+}
+
+// Stage makes ready the encrypted file at rel in the project with the fields set, as SetAll does.
+func Stage(ctx context.Context, env tool.Env, rel string, fields ...Field) (Staged, error) {
+	target, err := filepath.EvalSymlinks(filepath.Join(env.Root(), rel))
+	if err != nil {
+		return Staged{}, err
 	}
 	info, err := os.Stat(target)
 	if err != nil {
-		return err
+		return Staged{}, err
 	}
-	old, err := os.ReadFile(target)
+	was, err := os.ReadFile(target)
 	if err != nil {
-		return err
+		return Staged{}, err
 	}
-	folder, err := os.MkdirTemp(filepath.Dir(target), ".autark8s-secret-*")
+	s, err := stage(rel, target, was, append([]byte{}, was...), info.Mode().Perm())
 	if err != nil {
-		return err
+		return Staged{}, err
 	}
-	defer os.RemoveAll(folder)
-	staged := filepath.Join(folder, filepath.Base(target))
-	if err := os.WriteFile(staged, old, 0o600); err != nil {
-		return err
+	if err := setFields(ctx, env, s, fields); err != nil {
+		s.Discard()
+		return Staged{}, err
 	}
+	return s, nil
+}
+
+func setFields(ctx context.Context, env tool.Env, s Staged, fields []Field) error {
 	// A stand-in goes first, so that a secret the rule leaves in clear never reaches the disk.
 	for _, f := range fields {
 		if f.Public || f.Value == "" {
 			continue
 		}
-		if err := setField(ctx, env, staged, rel, Field{Key: f.Key, Value: "stand-in"}); err != nil {
+		if err := setField(ctx, env, s.file(), s.rel, Field{Key: f.Key, Value: "stand-in"}); err != nil {
 			return err
 		}
 	}
-	if err := checkStaged(staged, rel, fields); err != nil {
+	if err := checkStaged(s.file(), s.rel, fields); err != nil {
 		return err
 	}
 	for _, f := range fields {
-		if err := setField(ctx, env, staged, rel, f); err != nil {
+		if err := setField(ctx, env, s.file(), s.rel, f); err != nil {
 			return err
 		}
 	}
-	if err := checkStaged(staged, rel, fields); err != nil {
-		return err
-	}
-	if err := os.Chmod(staged, info.Mode().Perm()); err != nil {
-		return err
-	}
-	return os.Rename(staged, target)
+	return checkStaged(s.file(), s.rel, fields)
 }
 
 func setField(ctx context.Context, env tool.Env, staged, rel string, f Field) error {

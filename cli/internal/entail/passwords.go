@@ -17,10 +17,9 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"syscall"
+	"time"
 
-	"gopkg.in/yaml.v3"
-
-	"github.com/a-h-i/autark8s/cli/internal/atomicfile"
 	"github.com/a-h-i/autark8s/cli/internal/project"
 	"github.com/a-h-i/autark8s/cli/internal/secrets"
 	"github.com/a-h-i/autark8s/cli/internal/tool"
@@ -88,6 +87,8 @@ type passwords struct {
 	list string
 	// known are the passwords to bring in, by user.
 	known map[string]string
+	// receives says the ingest is to have LGTM, whatever its files say.
+	receives bool
 	// hostsByHand says a cluster has the hosts' name, so their line in the list is a person's.
 	hostsByHand bool
 }
@@ -223,9 +224,10 @@ func ForHosts(ctx context.Context, env tool.Env) (p Plan, byHand string, err err
 	return p, "", p.bringIn(ctx, env, nil)
 }
 
-// ForReceiver plans the ingest's list for a cluster that has LGTM, from the passwords the writers have.
+// ForReceiver plans the ingest's list for an ingest that has LGTM or is about to get it, from the passwords the writers have.
 func ForReceiver(ctx context.Context, env tool.Env) (Plan, error) {
 	p := Plan{root: env.Root()}
+	p.passwords.receives = true
 	var err error
 	if p.ingest, err = project.ReadIngest(p.root); err != nil {
 		return p, err
@@ -300,7 +302,7 @@ func (p *Plan) bringIn(ctx context.Context, env tool.Env, bring []writer) error 
 		if err != nil {
 			return err
 		}
-		if !lgtm {
+		if !lgtm && !p.passwords.receives {
 			p.Passwords.NoReceiver = true
 			return nil
 		}
@@ -474,7 +476,8 @@ func (p *Plan) keptByHand(cluster, user string) {
 func (w writer) open(ctx context.Context, env tool.Env) (user, password string, err error) {
 	if w.isHosts() {
 		value, err := secrets.Value(ctx, env, w.file, project.HostsPasswordKey)
-		return w.user, string(value), unreadable(w.file, err)
+		// Alloy reads the password from a line of its environment file, so without a newline at the end.
+		return w.user, strings.TrimRight(string(value), "\r\n"), unreadable(w.file, err)
 	}
 	_, values, err := openSecret(ctx, env, w.file)
 	return values["username"], values["password"], err
@@ -561,63 +564,111 @@ func withUsers(list string, users map[string]string) string {
 	return out.String()
 }
 
-// write makes the missing passwords, then brings them and the known ones into the ingest's list. A run that ends between the two is
-// finished by the next sync, as the list follows the writers.
+// write makes the missing passwords, and brings them and the known ones into the ingest's list. The list goes in place first: a run
+// that ends before a writer's file is there leaves its password missing, so the next one makes it anew, with its line.
 func (w passwords) write(ctx context.Context, env tool.Env) error {
-	users := map[string]string{}
-	maps.Copy(users, w.known)
+	if len(w.missing) == 0 && w.list == "" {
+		return nil
+	}
+	unlock, err := lock(ctx, env.Root())
+	if err != nil {
+		return err
+	}
+	defer unlock()
+	var staged []secrets.Staged
+	defer func() {
+		for _, s := range staged {
+			s.Discard()
+		}
+	}()
+	users := maps.Clone(w.known)
+	if users == nil {
+		users = map[string]string{}
+	}
 	for _, m := range w.missing {
 		if lacks, err := lacksPassword(env.Root(), m); err != nil {
 			return err
 		} else if !lacks {
 			return fmt.Errorf("%s got a password while this ran, and it is kept: run this again", m.file)
 		}
-	}
-	for _, m := range w.missing {
 		password, err := secrets.Password()
 		if err != nil {
 			return err
 		}
-		if err := m.give(ctx, env, password); err != nil {
+		s, err := m.give(ctx, env, password)
+		if err != nil {
 			return err
 		}
+		staged = append(staged, s)
 		if !m.isHosts() || !w.hostsByHand {
 			users[m.user] = password
 		}
 	}
-	if w.list == "" {
-		return nil
+	if w.list != "" {
+		s, err := stageList(ctx, env, w.list, users)
+		if err != nil {
+			return err
+		}
+		staged = slices.Insert(staged, 0, s)
 	}
-	if !exists(filepath.Join(env.Root(), w.list)) {
-		return createSecret(ctx, env, w.list, "lgtm", "ingest-htpasswd", map[string]string{listKey: withUsers("", users)})
-	}
-	// The list may have got a line since the plan.
-	list, values, err := openSecret(ctx, env, w.list)
-	if err != nil {
-		return err
-	}
-	return secrets.SetAll(ctx, env, w.list, list.field(listKey, withUsers(values[listKey], users)))
+	return secrets.Commit(staged...)
 }
 
-// give writes the password to the writer's file.
-func (w writer) give(ctx context.Context, env tool.Env, password string) error {
+// stageList makes the list ready with the users in it, from the list as it is now, which can have more lines than the plan saw.
+func stageList(ctx context.Context, env tool.Env, rel string, users map[string]string) (secrets.Staged, error) {
+	if !exists(filepath.Join(env.Root(), rel)) {
+		return stageSecret(ctx, env, rel, "lgtm", "ingest-htpasswd", map[string]string{listKey: withUsers("", users)})
+	}
+	list, values, err := openSecret(ctx, env, rel)
+	if err != nil {
+		return secrets.Staged{}, err
+	}
+	return secrets.Stage(ctx, env, rel, list.field(listKey, withUsers(values[listKey], users)))
+}
+
+// lock keeps every other command that makes passwords in the project waiting until unlock.
+func lock(ctx context.Context, root string) (unlock func(), err error) {
+	folder, err := os.Open(root)
+	if err != nil {
+		return nil, err
+	}
+	for {
+		err := syscall.Flock(int(folder.Fd()), syscall.LOCK_EX|syscall.LOCK_NB)
+		if err == nil {
+			return func() { folder.Close() }, nil
+		}
+		if !errors.Is(err, syscall.EWOULDBLOCK) && !errors.Is(err, syscall.EINTR) {
+			folder.Close()
+			return nil, fmt.Errorf("lock %s: %w", root, err)
+		}
+		select {
+		case <-ctx.Done():
+			folder.Close()
+			return nil, ctx.Err()
+		case <-time.After(50 * time.Millisecond):
+		}
+	}
+}
+
+// give makes the writer's file ready with the password.
+func (w writer) give(ctx context.Context, env tool.Env, password string) (secrets.Staged, error) {
 	there := exists(filepath.Join(env.Root(), w.file))
+	hosts := secrets.Field{Key: []string{project.HostsPasswordKey}, Value: password}
 	switch {
 	case w.isHosts() && there:
-		return secrets.Set(ctx, env, w.file, password, project.HostsPasswordKey)
+		return secrets.Stage(ctx, env, w.file, hosts)
 	case w.isHosts():
-		return createEncrypted(ctx, env, w.file, map[string]string{project.HostsPasswordKey: password},
-			secrets.Field{Key: []string{project.HostsPasswordKey}, Value: password})
+		return secrets.StageNew(ctx, env, w.file, map[string]string{project.HostsPasswordKey: password}, hosts)
 	case !there:
-		return createSecret(ctx, env, w.file, alloyNamespace, "alloy-ingest", map[string]string{"username": w.user, "password": password})
+		return stageSecret(ctx, env, w.file, alloyNamespace, "alloy-ingest", map[string]string{"username": w.user, "password": password})
 	}
 	s, _, err := openSecret(ctx, env, w.file)
 	if err != nil {
-		return err
+		return secrets.Staged{}, err
 	}
 	username := s.field("username", w.user)
 	username.Public = true
-	return secrets.SetAll(ctx, env, w.file, username, s.field("password", password))
+	return secrets.Stage(ctx, env, w.file, username, s.field("password", password))
 }
 
 // credentials are the files that hold a password for the ingest: every cluster's but the ingest's own, and the hosts'.
@@ -645,36 +696,26 @@ func credentials(root string, ingest project.Ingest) ([]string, error) {
 	return files, nil
 }
 
-// createSecret writes a new Kubernetes Secret, encrypted by the project's rule for its path. Every value but a username is a secret.
+// createSecret writes a new Kubernetes Secret, encrypted by the project's rule for its path.
 func createSecret(ctx context.Context, env tool.Env, rel, namespace, name string, values map[string]string) error {
+	s, err := stageSecret(ctx, env, rel, namespace, name, values)
+	if err != nil {
+		return err
+	}
+	defer s.Discard()
+	return secrets.Commit(s)
+}
+
+// stageSecret makes a new Kubernetes Secret ready. Every value but a username is a secret.
+func stageSecret(ctx context.Context, env tool.Env, rel, namespace, name string, values map[string]string) (secrets.Staged, error) {
 	var fields []secrets.Field
 	for key, value := range values {
 		fields = append(fields, secrets.Field{Key: []string{"stringData", key}, Value: value, Public: key == "username"})
 	}
-	return createEncrypted(ctx, env, rel, struct {
+	return secrets.StageNew(ctx, env, rel, struct {
 		APIVersion string            `yaml:"apiVersion"`
 		Kind       string            `yaml:"kind"`
 		Metadata   map[string]string `yaml:"metadata"`
 		StringData map[string]string `yaml:"stringData"`
 	}{"v1", "Secret", map[string]string{"name": name, "namespace": namespace}, values}, fields...)
-}
-
-// createEncrypted writes the document, whose fields are its values, and refuses one that the project's rule leaves in clear.
-func createEncrypted(ctx context.Context, env tool.Env, rel string, document any, fields ...secrets.Field) error {
-	plain, err := yaml.Marshal(document)
-	if err != nil {
-		return err
-	}
-	encrypted, err := secrets.Encrypt(ctx, env, rel, plain)
-	if err != nil {
-		return err
-	}
-	if err := secrets.CheckEncrypted(rel, encrypted, fields...); err != nil {
-		return err
-	}
-	file := filepath.Join(env.Root(), rel)
-	if err := os.MkdirAll(filepath.Dir(file), 0o755); err != nil {
-		return err
-	}
-	return atomicfile.Write(file, encrypted, 0o644)
 }

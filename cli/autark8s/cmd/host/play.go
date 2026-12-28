@@ -246,7 +246,11 @@ func writePassword(ctx context.Context, w io.Writer, env tool.Env, password enta
 		return err
 	}
 	report.Plan(w, password)
-	fmt.Fprintln(w, "commit and push these files: Flux gives the ingest its list of users")
+	if len(password.Changes) > 1 {
+		fmt.Fprintln(w, "commit and push these files: Flux gives the ingest its list of users")
+	} else {
+		fmt.Fprintln(w, "commit and push this file")
+	}
 	return nil
 }
 
