@@ -58,6 +58,9 @@ setup:
         app_zones:
           - apps.example.com
           - internal.example.com
+      certificates:
+        issuers:
+          - letsencrypt-dns01
   files:
     kubernetes/ci/controllers/dns-main.sops.yaml: |
       apiVersion: v1

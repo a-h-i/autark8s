@@ -33,6 +33,7 @@ var notComponents = map[string]string{
 
 	// Written by cluster sync from the project.
 	"configs/letsencrypt-dns01": "follows the project's dns and certificates.issuers",
+	"configs/selfsigned-issuer": "retired in favor of certificates.issuers in topology/clusters/<cluster>.yaml; kept in the artifact until v0.3.0",
 	"controllers/adi-bridge":    "follows the project's dns and certificates.issuers",
 	"controllers/alloy":         "follows the project's observability.ingest and the cluster's telemetry.signals",
 	"controllers/external-dns":  "follows the project's dns",

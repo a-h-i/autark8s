@@ -12,7 +12,7 @@ First run on a real project on `v0.2.0-rc.2` with `autark8s-dns-azure` 0.2.0 (on
 ## 1. State DNS
 
 1. **State the project's DNS** in `autark8s.yaml`: `dns.infra` (zone and provider), `dns.providers` and `dns.zones`, as [DNS](../project/dns.md) says. One Azure provider covers one resource group, so an app zone whose parent is in another resource group gets a provider of its own.
-2. **State each cluster's part** in `topology/clusters/<cluster>.yaml`: its `dns.app_zones` and `dns.writers`.
+2. **State each cluster's part** in `topology/clusters/<cluster>.yaml`: its `dns.app_zones`, `dns.writers`, and `certificates.issuers` (for example `[letsencrypt-dns01]`, or `[selfsigned]` for an internal cluster).
 3. **Pin each provider's driver** in `mise.toml` and run `mise install`.
 4. **Move `DNS_DOMAIN` and `ACME_EMAIL` into `autark8s.yaml`,** in one change:
    - Add `dns.infra.zone` with the value of `DNS_DOMAIN`.

@@ -72,11 +72,11 @@ func TestClusterIssuersMigratesLegacyPatchToExactEntailOutput(t *testing.T) {
 	wantSolver.DNS01.RFC2136.TSIGAlgorithm = "HMACSHA512"
 	wantSolver.DNS01.RFC2136.TSIGSecret.Name = "adi-bridge-tsig"
 	wantSolver.DNS01.RFC2136.TSIGSecret.Key = "main"
-	wantIssuers, err := entail.RenderClusterIssuers(certs, []entail.DNS01Solver{wantSolver})
+	wantIssuers, err := entail.RenderClusterIssuers(certs, []entail.DNS01Solver{wantSolver}, false)
 	if err != nil {
 		t.Fatal(err)
 	}
-	wantKust, err := entail.RenderConfigsKustomization(true)
+	wantKust, err := entail.RenderConfigsKustomization(true, true)
 	if err != nil {
 		t.Fatal(err)
 	}

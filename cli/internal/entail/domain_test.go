@@ -47,11 +47,24 @@ func TestForWritesTheDomainAndTheACMEAddressIntoClusterVars(t *testing.T) {
 
 func TestForWritesNoACMEAddressWhenNoneIsStatedAndTheClusterIsSelfSigned(t *testing.T) {
 	root := domainProject(t, "dns: { infra: { zone: infra.example.com } }\n")
-	write(t, root, "kubernetes/t/configs/kustomization.yaml", "kind: Kustomization\nresources:\n  - ../../autark8s/configs/selfsigned-issuer\n")
+	write(t, root, "topology/clusters/t.yaml", "name: t\nid: 7\nnode_pools:\n  workers:\n    role: worker\n    nodes:\n      "+node+"\ntelemetry: { signals: [metrics, logs, audit] }\ncertificates: { issuers: [selfsigned] }\n")
+	write(t, root, "kubernetes/t/configs/kustomization.yaml", "kind: Kustomization\nresources: []\n")
 	sync(t, root)
 	got := read(t, root, varsFile)
 	if !strings.Contains(got, "  DNS_DOMAIN: infra.example.com\n") || strings.Contains(got, "ACME_EMAIL") {
 		t.Errorf("cluster-vars.yaml:\n%s", got)
+	}
+}
+
+func TestForRefusesRetiredSelfSignedComponent(t *testing.T) {
+	root := domainProject(t, "dns: { infra: { zone: infra.example.com } }\n")
+	write(t, root, "topology/clusters/t.yaml", "name: t\nid: 7\nnode_pools:\n  workers:\n    role: worker\n    nodes:\n      "+node+"\ntelemetry: { signals: [metrics, logs, audit] }\n")
+	write(t, root, "kubernetes/t/configs/kustomization.yaml", "kind: Kustomization\nresources:\n  - ../../autark8s/configs/selfsigned-issuer\n")
+	msg := forError(t, root)
+	for _, want := range []string{"configs/selfsigned-issuer", "certificates.issuers", "topology/clusters/t.yaml", "autark8s update"} {
+		if !strings.Contains(msg, want) {
+			t.Errorf("refusal %q missing %q", msg, want)
+		}
 	}
 }
 
@@ -77,7 +90,7 @@ func TestForRefusesAHandSetValueInDNSVars(t *testing.T) {
 }
 
 func TestForAcceptsDNSVarsThatKeepOnlyAWSRegion(t *testing.T) {
-	root := domainProject(t, "dns: { infra: { zone: infra.example.com } }\n")
+	root := domainProject(t, "dns: { infra: { zone: infra.example.com } }\n"+leIssuer)
 	write(t, root, dnsVarsFile, "apiVersion: v1\nkind: ConfigMap\nmetadata: { name: dns-vars }\ndata:\n  AWS_REGION: eu-west-1\n")
 	sync(t, root)
 }
@@ -87,6 +100,15 @@ func TestForRefusesAnACMEIssuerWithoutAnACMEAddress(t *testing.T) {
 	write(t, root, "kubernetes/t/configs/kustomization.yaml", "kind: Kustomization\nresources:\n  - "+letsencrypt+"\n")
 	if msg := forError(t, root); !strings.Contains(msg, "certificates.issuers.letsencrypt-dns01") {
 		t.Errorf("the message doesn't say what to state: %s", msg)
+	}
+}
+
+func TestForRefusesLegacyClusterWithoutACMEEmailEvenWhenTopologyNamesUnknownIssuer(t *testing.T) {
+	root := domainProject(t, "dns: { infra: { zone: infra.example.com } }\n")
+	write(t, root, "topology/clusters/t.yaml", "name: t\nid: 7\nnode_pools:\n  workers:\n    role: worker\n    nodes:\n      "+node+"\ntelemetry: { signals: [metrics, logs, audit] }\ncertificates: { issuers: [letsencrypt-dns01] }\n")
+	write(t, root, "kubernetes/t/configs/kustomization.yaml", "kind: Kustomization\nresources:\n  - "+letsencrypt+"\n")
+	if msg := forError(t, root); !strings.Contains(msg, "certificates.issuers.letsencrypt-dns01.acme.email") {
+		t.Errorf("expected missing ACME email refusal first, got: %s", msg)
 	}
 }
 

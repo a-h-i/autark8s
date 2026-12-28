@@ -60,23 +60,24 @@ Optional. The host's storage pools derive from it.
 
 ## `clusters/<name>.yaml`: one per cluster
 
-| Field                | Meaning                                                                                                                                                                                                                            |
-| -------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `name`               | The cluster's name.                                                                                                                                                                                                                |
-| `id`                 | The cluster's number, 1 to 127, unique across clusters: Cilium's cluster ID. Its pods get `10.(128+id).0.0/16`, which is why it stops at 127, and its node network comes from it too, below. Never change it on a running cluster. |
-| `requirements`       | What the cluster needs from what runs it, one class per dimension.                                                                                                                                                                 |
-| `requirements.data`  | `customer` or `internal`: whose data the cluster holds.                                                                                                                                                                            |
-| `talos_version`      | Talos version, such as `v1.15.0`. Its first two parts (`v1.15`) are the config contract.                                                                                                                                           |
-| `kubernetes_version` | Kubernetes version, pinned to a patch; [upgrading Kubernetes](../procedures/upgrade-kubernetes.md) changes a running cluster's.                                                                                                    |
-| `extensions`         | Official Talos extensions for the Image Factory schematic.                                                                                                                                                                         |
-| `api_hostname`       | DNS name of the Kubernetes and Talos APIs: below `<cluster>.<dns.infra.zone>`, as `k8s.ci.infra.example.com`; `cluster sync` refuses another.                                                                                      |
-| `hosts`              | Every host the cluster may run VMs on. Keep a host listed until its last VM has moved off. One that is gone for good leaves with [`autark8s host remove`](../runbooks/remove-a-host-that-is-gone-for-good.md).                     |
-| `dns.resolvers`      | Optional. The resolvers of every node: `primary` and `secondary`, both IPv4 or IPv6 addresses. Without it, `dns.default.cluster` of [`autark8s.yaml`](settings.md) applies.                                                        |
-| `dns.app_zones`      | Optional. The app zones of `dns.zones` in `autark8s.yaml` the cluster writes to: [DNS](dns.md).                                                                                                                                    |
-| `dns.writers`        | Optional. The writer identity, by provider, that `cluster sync` grants the cluster's zones to: [DNS](dns.md).                                                                                                                      |
-| `telemetry.signals`  | Optional. What the cluster sends to the ingest, [described below](#telemetrysignals-what-a-cluster-sends).                                                                                                                         |
-| `max_pods`           | Optional. The kubelet's `maxPods` for every node; a pool's `max_pods` overrides it. Without either, the kubelet's default (110) applies.                                                                                           |
-| `node_pools.<pool>`  | One entry per node pool, described below.                                                                                                                                                                                          |
+| Field                  | Meaning                                                                                                                                                                                                                            |
+| ---------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `name`                 | The cluster's name.                                                                                                                                                                                                                |
+| `id`                   | The cluster's number, 1 to 127, unique across clusters: Cilium's cluster ID. Its pods get `10.(128+id).0.0/16`, which is why it stops at 127, and its node network comes from it too, below. Never change it on a running cluster. |
+| `requirements`         | What the cluster needs from what runs it, one class per dimension.                                                                                                                                                                 |
+| `requirements.data`    | `customer` or `internal`: whose data the cluster holds.                                                                                                                                                                            |
+| `talos_version`        | Talos version, such as `v1.15.0`. Its first two parts (`v1.15`) are the config contract.                                                                                                                                           |
+| `kubernetes_version`   | Kubernetes version, pinned to a patch; [upgrading Kubernetes](../procedures/upgrade-kubernetes.md) changes a running cluster's.                                                                                                    |
+| `extensions`           | Official Talos extensions for the Image Factory schematic.                                                                                                                                                                         |
+| `api_hostname`         | DNS name of the Kubernetes and Talos APIs: below `<cluster>.<dns.infra.zone>`, as `k8s.ci.infra.example.com`; `cluster sync` refuses another.                                                                                      |
+| `hosts`                | Every host the cluster may run VMs on. Keep a host listed until its last VM has moved off. One that is gone for good leaves with [`autark8s host remove`](../runbooks/remove-a-host-that-is-gone-for-good.md).                     |
+| `dns.resolvers`        | Optional. The resolvers of every node: `primary` and `secondary`, both IPv4 or IPv6 addresses. Without it, `dns.default.cluster` of [`autark8s.yaml`](settings.md) applies.                                                        |
+| `dns.app_zones`        | Optional. The app zones of `dns.zones` in `autark8s.yaml` the cluster writes to: [DNS](dns.md).                                                                                                                                    |
+| `dns.writers`          | Optional. The writer identity, by provider, that `cluster sync` grants the cluster's zones to: [DNS](dns.md).                                                                                                                      |
+| `telemetry.signals`    | Optional. What the cluster sends to the ingest, [described below](#telemetrysignals-what-a-cluster-sends).                                                                                                                         |
+| `certificates.issuers` | Optional. Which `ClusterIssuer`s the cluster runs, [described below](#certificatesissuers-which-issuers-a-cluster-runs).                                                                                                           |
+| `max_pods`             | Optional. The kubelet's `maxPods` for every node; a pool's `max_pods` overrides it. Without either, the kubelet's default (110) applies.                                                                                           |
+| `node_pools.<pool>`    | One entry per node pool, described below.                                                                                                                                                                                          |
 
 ### `telemetry.signals`: what a cluster sends
 
@@ -107,6 +108,21 @@ autark8s cluster signal list
 - **`signals: []`** does the same, and says that you mean it: no command names the cluster as one that states none. It is what is left when you remove the last signal.
 - **In a project with no ingest** the list changes nothing.
 - **After an edit by hand,** run `autark8s cluster sync <cluster>`. It does the same.
+
+### `certificates.issuers`: which issuers a cluster runs
+
+A list of the `ClusterIssuer`s rendered in `kubernetes/<cluster>/configs/generated/clusterissuers.yaml`:
+
+```yaml
+certificates:
+  issuers: [letsencrypt-dns01, selfsigned]
+```
+
+- Each entry is either `selfsigned` (predefined, requiring no DNS writer credentials or `adi-bridge`) or an issuer key declared under [`certificates.issuers`](settings.md#certificatesissuers) in `autark8s.yaml`.
+- **`autark8s cluster add`** writes the sorted ACME issuer names declared in `autark8s.yaml`, and omits `certificates` when `autark8s.yaml` declares none.
+- **Without `certificates`, or with `issuers: []`,** the cluster renders zero `ClusterIssuer`s (while keeping `external-dns` if it has a DNS writer file, and keeping `controllers/cert-manager` for namespace-scoped `Issuer`s).
+- **Selected ACME issuers** wait without failing until the cluster has at least one DNS writer file (`controllers/dns-<provider>.sops.yaml`). `selfsigned` renders immediately.
+- **Order does not matter:** `cluster sync` sorts `ClusterIssuer` manifests by `metadata.name`. Duplicate entries, non-DNS-1123 names, and unknown issuer names are refused by `autark8s check` and `autark8s cluster sync`.
 
 ### The node network
 

@@ -65,8 +65,12 @@ type Plan struct {
 	// RemovesTopoLVM says the cluster's files have TopoLVM and its topology has no data disk.
 	RemovesTopoLVM bool
 	// Unwritten are the DNS providers the cluster writes to whose writer file its controllers folder lacks: no external-dns
-	// and no DNS-01 solver serve them.
+	// (and no DNS-01 solver when the cluster opted into an ACME issuer) serves them.
 	Unwritten []string
+	// HasACMEIssuers says the cluster opted into at least one ACME DNS-01 issuer.
+	HasACMEIssuers bool
+	// WaitingACMEIssuers lists opted-in ACME issuer names waiting because no DNS provider covers the cluster.
+	WaitingACMEIssuers []string
 	// TrustRoots is Create when the plan adds the trusted roots' part, Remove when it takes it out, else "".
 	TrustRoots Action
 	// Alloy is what to say of the cluster's Alloy.
@@ -175,15 +179,23 @@ func forCluster(root, cluster string, c topology.Cluster, dns []DNSProvider, ing
 		return p, err
 	}
 	configs := path.Join(folder, "configs")
+	ownConfigs := path.Join(configs, "kustomization.yaml")
 	d, err := readDomain(root, c)
 	if err != nil {
 		return p, err
 	}
-	bridge, err := p.planDNS(controllers, configs, dns, d.certs)
+	if err := p.refuseMissingACMEEmail(d, ownConfigs); err != nil {
+		return p, err
+	}
+	if err := p.refuseSelfSignedComponent(cluster, ownConfigs); err != nil {
+		return p, err
+	}
+	selectedACME, selfSigned, err := selectIssuers(cluster, c, d.certs)
 	if err != nil {
 		return p, err
 	}
-	if err := p.refuseMissingACMEEmail(d, path.Join(configs, "kustomization.yaml")); err != nil {
+	bridge, err := p.planDNS(controllers, configs, dns, d.certs, selectedACME, selfSigned)
+	if err != nil {
 		return p, err
 	}
 
