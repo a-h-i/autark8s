@@ -35,6 +35,8 @@ dns:
   zones:
     forgejo.example.org:
       provider: main
+    git.example.com:
+      provider: main
 certificates:
   issuers:
     letsencrypt-dns01:

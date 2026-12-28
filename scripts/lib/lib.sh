@@ -87,6 +87,10 @@ compose_cluster() {
   cp -R -- "$platform/." "$out/kubernetes/autark8s/"
 }
 
+# Version stamped into the checkout-built DNS driver used by check-fixture and script tests.
+# shellcheck disable=SC2034
+FIXTURE_DNS_DRIVER_VERSION=0.2.0
+
 # Put the project's pinned tools (its mise.toml) first on PATH; with no project, tools come from PATH as they are.
 if command -v mise >/dev/null 2>&1 && _project=$(project_root 2>/dev/null) && [[ -f $_project/mise.toml ]]; then
   eval "$(mise -C "$_project" env -s bash 2>/dev/null)" || true
