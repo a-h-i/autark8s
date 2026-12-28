@@ -11,6 +11,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -244,10 +245,15 @@ func (o Options) abortState(st *state) error {
 			return err
 		}
 	}
-	if _, err := git(o.Root, "show-ref", "--verify", "--quiet", "refs/heads/"+st.Branch); err == nil {
-		if _, err := git(o.Root, "branch", "-D", st.Branch); err != nil {
-			return err
-		}
+	_, err = git(o.Root, "show-ref", "--verify", "--quiet", "refs/heads/"+st.Branch)
+	var exit *exec.ExitError
+	if err == nil {
+		_, err = git(o.Root, "branch", "-D", st.Branch)
+	} else if errors.As(err, &exit) && exit.ExitCode() == 1 {
+		err = nil // The branch is gone already.
+	}
+	if err != nil {
+		return err
 	}
 	if err := removeState(o.Root); err != nil {
 		return err

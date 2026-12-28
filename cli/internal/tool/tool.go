@@ -49,6 +49,10 @@ func (c Cmd) wait(run func() error) error {
 	running.Add(1)
 	defer running.Add(-1)
 	err := run()
+	// exec.Cmd gives the context's error also for a tool that got its signal and still succeeded.
+	if err == c.ctx.Err() && c.ProcessState != nil && c.ProcessState.Success() {
+		return nil
+	}
 	if err != nil {
 		AwaitCancel(c.ctx)
 	}

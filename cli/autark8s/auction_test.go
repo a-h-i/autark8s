@@ -14,6 +14,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 )
@@ -34,6 +35,8 @@ func (f processFeed) RoundTrip(req *http.Request) (*http.Response, error) {
 		}
 		<-req.Context().Done()
 		return nil, req.Context().Err()
+	case "interrupt between feeds":
+		time.AfterFunc(500*time.Millisecond, func() { _ = syscall.Kill(os.Getpid(), syscall.SIGINT) })
 	}
 	return &http.Response{StatusCode: 200, Header: http.Header{"Last-Modified": {"Mon, 21 Dec 2026 02:29:02 GMT"}}, Body: io.NopCloser(strings.NewReader(`{"server":[]}`))}, nil
 }
@@ -67,6 +70,7 @@ func TestAuctionProcess(t *testing.T) {
 		{"ok", "watch --open-order -1", 1, "open-order"}, {"ok", "watch --open-order 9223372036854775808", 1, "open-order"},
 		{"ok", "watch --open-order 1", 1, "could not open browser"},
 		{"ok", "list --config missing", 1, "example"}, {"interrupt", "watch", 130, "autark8s: interrupted\n"},
+		{"interrupt between feeds", "watch", 130, "autark8s: interrupted\n"},
 	} {
 		t.Run(tc.mode+" "+tc.args, func(t *testing.T) {
 			dir := t.TempDir()

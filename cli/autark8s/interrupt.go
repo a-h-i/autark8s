@@ -49,13 +49,13 @@ func interruptible(parent context.Context) (ctx context.Context, ignored <-chan 
 	return ctx, gaveUp
 }
 
-// interruption says that the run was interrupted, and what err adds; it is empty when the autark8s that update started has said it.
+// interruption says that the run that ended with err was interrupted, and what err adds; it is empty when the autark8s that update started has said it.
 func interruption(err error, changing bool) string {
 	exit, bare := err.(*exec.ExitError)
 	if bare && exit.ExitCode() == interruptedCode {
 		return ""
 	}
-	if err == nil || bare || err == context.Canceled {
+	if bare || err == context.Canceled {
 		if changing {
 			return "interrupted: the change may be half made; run the command again without --apply to see what it would still do"
 		}

@@ -70,7 +70,7 @@ func system(ctx context.Context, root, ip string) (string, error) {
 	args := openssh.Options("-o", "StrictHostKeyChecking=yes", "-o", "BatchMode=yes", "-o", "UpdateHostKeys=no", "-o", "ConnectTimeout=5", "-n", "root@"+ip, "hostname")
 	out, err := tool.Plain(root).Output(ctx, nil, "ssh", args...)
 	switch {
-	case ctx.Err() != nil:
+	case err != nil && ctx.Err() != nil:
 		return "", ctx.Err()
 	case err != nil:
 		return "unreachable", nil

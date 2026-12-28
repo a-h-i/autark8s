@@ -38,7 +38,9 @@ func setCommand() *cobra.Command {
 			var text string
 			if len(args) > 0 {
 				text = args[0]
-			} else if remote, err := gitrepo.Remote(cmd.Context(), env); err != nil {
+			} else if remote, err := gitrepo.Remote(cmd.Context(), env); cmd.Context().Err() != nil {
+				return cmd.Context().Err()
+			} else if err != nil {
 				fmt.Fprintln(cmd.ErrOrStderr(), err)
 			} else {
 				text = remote.URL.String()

@@ -51,6 +51,7 @@ func main() {
 	// A tool that had the terminal returns its bare exit error, and has said why itself.
 	exit, said := err.(*exec.ExitError)
 	switch {
+	case err == nil:
 	case ctx.Err() != nil:
 		changing, _ := ran.Flags().GetBool("apply")
 		if text := interruption(err, changing); text != "" {
@@ -59,7 +60,7 @@ func main() {
 		os.Exit(interruptedCode)
 	case said:
 		os.Exit(exit.ExitCode())
-	case err != nil:
+	default:
 		fmt.Fprintln(os.Stderr, "autark8s:", err)
 		os.Exit(1)
 	}

@@ -116,7 +116,7 @@ func (b *Bootstrap) Install(ctx context.Context, c Cluster, p Plan, log io.Write
 	for _, phase := range b.phases {
 		run := map[Phase]func(context.Context, Cluster, bool) error{CNI: b.installCilium, Security: b.applyPolicies, Flux: b.installFlux}[phase]
 		err := run(ctx, c, p.install[phase])
-		if ctx.Err() != nil {
+		if err != nil && ctx.Err() != nil {
 			return fmt.Errorf("%w in the %s phase; run the command again to finish", ctx.Err(), phase)
 		}
 		if err != nil {

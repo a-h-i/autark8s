@@ -135,6 +135,12 @@ func TestAnInterruptedCommandSaysSo(t *testing.T) {
 		"a play that changes the host": {
 			map[string]string{"ansible-playbook": hang}, []string{"host", "configure", "a", "--apply"},
 			"interrupted: the change may be half made; run the command again without --apply to see what it would still do\n", ""},
+		"the project's git remote": {
+			map[string]string{"git": hang}, []string{"repo", "set"},
+			"interrupted\n", ""},
+		"the folder for decrypted files": {
+			map[string]string{"findmnt": hang}, []string{"cluster", "upgrade", "c"},
+			"interrupted\n", ""},
 		"a proof, whose script has the terminal": {
 			map[string]string{"ssh": hang}, []string{"host", "prove", "mirror", "m"},
 			"interrupted\n", ""},
@@ -156,6 +162,33 @@ func TestAnInterruptedCommandSaysSo(t *testing.T) {
 			code, said, exact := run.code(), run.stderr.String(), strings.HasSuffix(c.says, "\n")
 			if code != 130 || !strings.HasPrefix(said, "autark8s: "+c.says) || exact && said != "autark8s: "+c.says || strings.Count(said, "\n") != 1 || run.stdout.String() != c.prints {
 				t.Errorf("exit %d (%s), stdout %q, stderr %q", code, cmd.ProcessState, run.stdout.String(), said)
+			}
+		})
+	}
+}
+
+func TestACommandThatFinishedItsWorkSaysNothingOfTheSignal(t *testing.T) {
+	const finish = `trap '' INT TERM; : >"$REACHED"; sleep 1`
+	for name, c := range map[string]struct {
+		tool, prints string
+		args         []string
+	}{
+		"a play":          {"ansible-playbook", "", []string{"host", "configure", "a", "--apply"}},
+		"the last secret": {"sops", "re-encrypted talos/c/secrets.sops.yaml\n", []string{"secret", "sync"}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			root, reached := project(t), filepath.Join(t.TempDir(), "reached")
+			if c.tool == "sops" {
+				secretOutOfLine(t, root)
+			}
+			cmd, _ := command(t, root, map[string]string{c.tool: finish}, c.args...)
+			cmd.Env = append(cmd.Env, "REACHED="+reached)
+			run := start(t, cmd)
+			run.await(t, reached)
+			run.ctrlC(t)
+			if code := run.code(); code != 0 || run.stderr.String() != "" || !strings.HasSuffix(run.stdout.String(), c.prints) {
+				t.Errorf("exit %d (%s), stdout %q, stderr %q", code, cmd.ProcessState, &run.stdout, &run.stderr)
 			}
 		})
 	}
@@ -322,7 +355,6 @@ func TestInterruption(t *testing.T) {
 		changing bool
 		want     string
 	}{
-		{nil, false, "interrupted"},
 		{cut, false, "interrupted"},
 		{exec.Command("false").Run(), false, "interrupted"},
 		{toldByTheTool, false, ""},
