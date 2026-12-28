@@ -38,7 +38,7 @@ func removeCommand() *cobra.Command {
 			"It shows the moves, the drops and the lost disks, and asks whether the server is off for good. Without a terminal it changes nothing unless given `--apply`.\n\n" +
 			"It refuses a host that has VMs and still answers over SSH, and a move to a host that is not in the project, has no room for the VM, or has a VM of the same name. " +
 			"Dropping a cluster's last control plane is allowed: `cluster sync` then fails until its file has one again.\n\n" +
-			"A run that was cut short is finished by the same command. It builds nothing: commit the files, then run `autark8s cluster sync <cluster>` for each cluster it changed. It reads the state of every cluster of the project first, so it needs your age key, and stops at one it can't read.",
+			"A run that was cut short is finished by the same command. It builds nothing: docs/runbooks/remove-a-host-that-is-gone-for-good.md has the steps that bring each cluster it changed back. It reads the state of every cluster of the project first, so it needs your age key, and stops at one it can't read.",
 		Example: "  autark8s host remove epyc-7502\n" +
 			"  autark8s host remove xeon-e3-1275v6 --move ci/ci-cp-1=xeon-w2145 --destroy ci/ci-services",
 		Args:              cobra.ExactArgs(1),
@@ -115,7 +115,7 @@ func removeHost(cmd *cobra.Command, env tool.Env, host string, choices []hostrem
 	if err := run(ctx, cmd, plan, env.Root()); err != nil {
 		return err
 	}
-	fmt.Fprintf(out, "%s is out of the project: commit these files, then run `autark8s cluster sync <cluster>` for each cluster whose file or state changed, in an interrupted run too\n", host)
+	fmt.Fprintf(out, "%s is out of the project: go on as docs/runbooks/remove-a-host-that-is-gone-for-good.md says for each cluster whose file or state changed, in an interrupted run too; a host may need `autark8s host configure` before a sync\n", host)
 	return nil
 }
 
