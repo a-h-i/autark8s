@@ -1600,7 +1600,7 @@ Writes `topology/hosts/<name>.yaml` with every CPU shared and no storage. Edit i
 
 It gives the host a random LUKS passphrase in `ansible/inventory/host_vars/<name>.sops.yaml`, encrypted to the admins' age keys by `.sops.yaml`, unless that file holds one; it never prints it.
 
-With `--read-hardware` it reads the server's memory, CPUs, uplink and drives over SSH as `root@<address>`, with your `ssh` and its settings, and changes nothing on the server. With `--hetzner`, Robot supplies the region and server number. Hardware reads then require noninteractive root login and a key already trusted by your SSH client, including in rescue. Without `--read-hardware`, give `--cpus` and `--memory-mib`, and add the uplink and the drives by hand.
+With `--read-hardware` it reads the server's memory, CPUs, uplink (its MAC, prefix and gateway) and drives over SSH as `root@<address>`, with your `ssh` and its settings, and changes nothing on the server. With `--hetzner`, Robot supplies the region and server number. Hardware reads then require noninteractive root login and a key already trusted by your SSH client, including in rescue. Without `--read-hardware`, give `--cpus` and `--memory-mib`, and add the uplink and the drives by hand.
 
 ```text
 autark8s host add <name> [flags]
@@ -2063,7 +2063,7 @@ Erases every drive of each host, from whatever Linux it runs, its installed syst
 
 **It never asks,** unlike the other host commands. Without `--apply` it changes nothing: it lists, per host, every drive of the server, what it holds and the VMs that run there. With `--apply` it erases them at once, running VMs included.
 
-Every drive the server has is overwritten from start to end, those its host file doesn't name too, which takes hours on a large hard disk. It refuses a server whose SSH key isn't the host's. A host with a drive that could not be erased, or that is missing, stays on, and the command fails and names the drive.
+Every drive the server has is overwritten from start to end, those its host file doesn't name too, which takes hours on a large hard disk. It refuses a server whose SSH key disagrees with your `known_hosts`, and with no entry for the host it trusts the first key the server presents. It also refuses when something the jump into the installer needs is missing, such as a kernel that allows `kexec`, the host file's uplink on the server, or an admin's SSH key, and says what. A host with a drive that could not be erased, or that is missing, stays on, and the command fails and names the drive.
 
 Each host is named by its file in `topology/hosts/`. Arguments after `--` go to `ansible-playbook` as they are.
 
@@ -2501,7 +2501,7 @@ Moves the project from the release it pins to the newest full release GitHub lis
 
 It takes every full release between the two, in version order, patches of older lines too: from v0.1.0 to v0.3.0, it passes each patch of v0.1 and v0.2. A target before v0.2.1 updates by its own rules, and skips a patch of an older line made on that line's release branch.
 
-Each commit moves every pin of the release: `mise.toml`, `.mise/autark8s.toml`, `ansible/requirements.yml`, each cluster's OpenTofu modules and each cluster's OCIRepository. The target's commit also raises, and never lowers, the versions of the platform's core parts in your files, where yours are older than a new project's: the Ansible collections and Mimir's `mikefarah/yq` image with its digest. It moves a collection from Ansible Galaxy to its GitHub repository, pinned by the commit of its release. The versions of the apps you deploy are yours. It names what it leaves because it is yours or can't be compared, and a file git ignores, unless the update already changed it for the release's pins.
+Each commit moves every pin of the release: `mise.toml`, `.mise/autark8s.toml`, `ansible/requirements.yml`, each cluster's OpenTofu modules and each cluster's OCIRepository. The target's commit also raises, and never lowers, the versions of the platform's core parts in your files, where yours are older than a new project's: the Ansible collections and Mimir's `mikefarah/yq` image with its digest. It moves a collection from Ansible Galaxy to its GitHub repository, pinned by the commit of its release. The versions of the apps you deploy are yours. It names what it leaves because it is yours or can't be compared, and a file git does not track, unless the update already changed it for the release's pins.
 
 It refuses a project with uncommitted changes to tracked files, with untracked files where an update writes, with a pin on a folder, or whose pins name different releases.
 
