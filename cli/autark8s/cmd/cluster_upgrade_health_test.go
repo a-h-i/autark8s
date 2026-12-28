@@ -11,6 +11,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"syscall"
 	"testing"
@@ -460,6 +461,60 @@ func (p upgradeProject) upgradeInto(out, errOut io.Writer, args ...string) error
 	cmd.SetIn(noTerminal())
 	cmd.SetArgs(append([]string{"--project", p.root, "cluster", "upgrade", "small"}, args...))
 	return cmd.Execute()
+}
+
+// alternating makes the dry run print numbered lines on standard output and standard error in turn, and fail.
+func (p upgradeProject) alternating(t *testing.T) (all, out, errOut string) {
+	t.Helper()
+	var script, both, one, two strings.Builder
+	for i := range 100 {
+		first, second := "out "+strconv.Itoa(i)+"\n", "err "+strconv.Itoa(i)+"\n"
+		script.WriteString("echo out " + strconv.Itoa(i) + "\necho err " + strconv.Itoa(i) + " >&2\n")
+		both.WriteString(first + second)
+		one.WriteString(first)
+		two.WriteString(second)
+	}
+	p.script(t, "dry", script.String()+"exit 1\n")
+	return both.String(), one.String(), two.String()
+}
+
+// The two are apart as values and one place to write to, as standard output and error are in a terminal.
+func TestTalosctlsLinesKeepTheirOrderWhereBothStreamsAreOneFile(t *testing.T) {
+	p := newUpgradeProject(t)
+	all, _, _ := p.alternating(t)
+	out, err := os.Create(filepath.Join(t.TempDir(), "log"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer out.Close()
+	fd, err := syscall.Dup(int(out.Fd()))
+	if err != nil {
+		t.Fatal(err)
+	}
+	errOut := os.NewFile(uintptr(fd), out.Name())
+	defer errOut.Close()
+	if err := p.upgradeInto(out, errOut); err == nil {
+		t.Error("the dry run did not fail")
+	}
+	raw, err := os.ReadFile(out.Name())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.HasPrefix(string(raw), all) {
+		t.Errorf("got:\n%s", raw)
+	}
+}
+
+func TestTalosctlsStreamsStayApartWhereTheyGoToTwoPlaces(t *testing.T) {
+	p := newUpgradeProject(t)
+	_, wantOut, wantErr := p.alternating(t)
+	var out, errOut bytes.Buffer
+	if err := p.upgradeInto(&out, &errOut); err == nil {
+		t.Error("the dry run did not fail")
+	}
+	if out.String() != wantOut || !strings.HasPrefix(errOut.String(), wantErr) {
+		t.Errorf("standard output:\n%s\nstandard error:\n%s", &out, &errOut)
+	}
 }
 
 func TestTheCheckPrintsOnStandardError(t *testing.T) {
