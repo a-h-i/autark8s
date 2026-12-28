@@ -57,7 +57,10 @@ case "$1 $2" in
       exit 1
     fi
     ;;
-  "namespace rm") [[ $3 != "${STUB_FAIL_RM:-}" ]] ;;
+  "namespace rm")
+    [[ -z ${STUB_HANG_RM:-} ]] || exec sleep 10
+    [[ $3 != "${STUB_FAIL_RM:-}" ]]
+    ;;
   "service start")
     [[ -z ${STUB_HANG_START:-} ]] || exec sleep 10
     [[ $3 != "${STUB_FAIL_START:-}" ]] || {

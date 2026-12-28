@@ -158,23 +158,23 @@ load ../../../tests/scripts/e2e_run
   fi
 }
 
-# killed_run [args]: starts a run that hangs once its namespace is made, and kills it. Sets $name, and the namespaces the platform then lists.
+# killed_run <call> [args]: starts a run whose call to the platform hangs, and kills it there. Sets $name, and the namespaces the platform then lists.
 killed_run() {
-  STUB_HANG_START=1 "$repo/tests/e2e/run" services "$@" >/dev/null 2>&1 3>&- &
+  "$repo/tests/e2e/run" services "${@:2}" >/dev/null 2>&1 3>&- &
   local pid=$!
   for _ in $(seq 100); do
-    ! grep -qs "^service start" "$STUB_LOG" || break
+    ! grep -qs "^$1" "$STUB_LOG" || break
     sleep 0.1
   done
   kill -KILL "$pid"
   wait "$pid" || true
   name=$(made_namespace)
-  mkdir "$XDG_RUNTIME_DIR/autark8s-e2e/cp-$name"
+  mkdir -p "$XDG_RUNTIME_DIR/autark8s-e2e/cp-$name"
   export STUB_FAIL_START=s3 STUB_NAMESPACES="{\"namespaces\":[{\"name\":\"$name\"}]}"
 }
 
 @test "what a killed run left goes with the next run: its namespace, its folders and its record" {
-  killed_run
+  STUB_HANG_START=1 killed_run "service start"
   [ -n "$(ls -A "$TMPDIR")" ]
   run "$repo/tests/e2e/run" services
   [[ "$output" == *"removing the namespace $name of a run that was killed"* ]]
@@ -183,8 +183,44 @@ killed_run() {
   [[ "$(ls "$XDG_RUNTIME_DIR/autark8s-e2e")" == logs-e2e-* ]]
 }
 
+@test "a run killed while it cleaned up is cleaned up by the next one" {
+  STUB_FAIL_START=s3 STUB_HANG_RM=1 killed_run "namespace rm"
+  run "$repo/tests/e2e/run" services
+  [ "$(grep -cx "namespace rm $name" "$STUB_LOG")" -eq 2 ]
+  [ -z "$(ls -A "$TMPDIR")" ]
+}
+
+@test "a killed run whose namespace is not listed yet keeps its record until it can no longer appear" {
+  STUB_HANG_START=1 killed_run "service start"
+  listed=$STUB_NAMESPACES
+  STUB_NAMESPACES='{"namespaces":[]}' run "$repo/tests/e2e/run" services
+  [ -e "$XDG_RUNTIME_DIR/autark8s-e2e/$name.work" ]
+  STUB_NAMESPACES=$listed run "$repo/tests/e2e/run" services
+  grep -qx "namespace rm $name" "$STUB_LOG"
+  [ ! -e "$XDG_RUNTIME_DIR/autark8s-e2e/$name.work" ]
+}
+
+@test "a dead run of an earlier version, which may have been kept, is named and not removed" {
+  export STUB_FAIL_START=s3 STUB_NAMESPACES='{"namespaces":[{"name":"e2e-old-abc123"}]}'
+  mkdir -p "$XDG_RUNTIME_DIR/autark8s-e2e/cp-e2e-old-abc123"
+  bash -c 'echo $$' >"$XDG_RUNTIME_DIR/autark8s-e2e/e2e-old-abc123.pid"
+  run "$repo/tests/e2e/run" services
+  [[ "$output" == *"namespace e2e-old-abc123 is left over from a run that is gone"* ]]
+  [ -d "$XDG_RUNTIME_DIR/autark8s-e2e/cp-e2e-old-abc123" ]
+  run grep -x "namespace rm e2e-old-abc123" "$STUB_LOG"
+  [ "$status" -eq 1 ]
+}
+
+@test "a work folder recorded by a relative path is another folder here, and stays" {
+  STUB_HANG_START=1 killed_run "service start"
+  mkdir -p here/e2e.abcdef
+  echo here/e2e.abcdef >"$XDG_RUNTIME_DIR/autark8s-e2e/$name.work"
+  run "$repo/tests/e2e/run" services
+  [ -d here/e2e.abcdef ]
+}
+
 @test "a killed run that was to be kept is left whole, and named as kept" {
-  killed_run --keep
+  STUB_HANG_START=1 killed_run "service start" --keep
   run "$repo/tests/e2e/run" services
   [[ "$output" == *"namespace $name was kept by a run (--keep)"* ]]
   run grep -x "namespace rm $name" "$STUB_LOG"
@@ -194,7 +230,7 @@ killed_run() {
 }
 
 @test "a killed run's namespace that can't be removed is named, and the run after tries again" {
-  killed_run
+  STUB_HANG_START=1 killed_run "service start"
   STUB_FAIL_RM=$name run "$repo/tests/e2e/run" services
   [[ "$output" == *"it was not removed: autark8s-dev namespace rm $name"* ]]
   [ -d "$XDG_RUNTIME_DIR/autark8s-e2e/cp-$name" ]

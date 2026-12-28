@@ -129,24 +129,35 @@ e2e_keep_logs() {
 
 # Removes what a killed run of this user left, unless it ran with --keep, and names the namespaces it can't tell the run of.
 e2e_leftovers() {
-  local names record name pid work
-  find "$E2E_RUNS" -maxdepth 1 -type d -name 'logs-*' -mtime +2 -exec rm -rf -- {} + 2>/dev/null || true
-  names=$(e2e_dev 30 namespace ls --json 2>/dev/null | jq -r '.namespaces[]?.name | select(startswith("e2e-"))') || return 0
-  for record in "$E2E_RUNS"/e2e-*.pid; do
-    name=$(basename "$record" .pid)
-    pid=$(cat "$record" 2>/dev/null || true)
-    [[ -n $pid && ! -e $E2E_RUNS/$name.kept ]] && ! kill -0 "$pid" 2>/dev/null || continue
+  local names record name pid work killed=()
+  # Without XDG_RUNTIME_DIR the folder has a fixed path, which another user can make first.
+  if [[ -O $E2E_RUNS && ! -L $E2E_RUNS ]]; then
+    find "$E2E_RUNS" -maxdepth 1 -type d -name 'logs-*' -mtime +2 -exec rm -rf -- {} + || true
+    # Before the namespaces are listed: a run that starts and dies after that is the next run's.
+    for record in "$E2E_RUNS"/e2e-*.work; do
+      name=$(basename "$record" .work)
+      pid=$(cat "$E2E_RUNS/$name.pid" 2>/dev/null || true)
+      [[ -z $pid || -e $E2E_RUNS/$name.kept ]] || kill -0 "$pid" 2>/dev/null || killed+=("$name")
+    done
+  fi
+  names=$(e2e_dev 30 namespace ls --json 2>/dev/null | jq -er '.namespaces | map(.name | select(startswith("e2e-"))) | join("\n")') || return 0
+  for name in "${killed[@]}"; do
+    record=$E2E_RUNS/$name
     if grep -qxF -- "$name" <<<"$names"; then
       e2e_say "removing the namespace $name of a run that was killed"
+      names=$(grep -vxF -- "$name" <<<"$names" || true)
       if ! e2e_dev 180 namespace rm "$name" >/dev/null 2>&1; then
         e2e_say "it was not removed: autark8s-dev namespace rm $name"
         continue
       fi
-      names=$(grep -vxF -- "$name" <<<"$names" || true)
+    elif [[ -z $(find "$record.pid" -mmin +5 2>/dev/null) ]]; then
+      # The platform may still be making it.
+      continue
     fi
-    work=$(cat "$E2E_RUNS/$name.work" 2>/dev/null || true)
-    [[ $work != */e2e.?????? ]] || rm -rf -- "$work"
-    rm -rf -- "${E2E_RUNS:?}/cp-$name" "$E2E_RUNS/$name.work" "$record"
+    work=$(cat "$record.work" 2>/dev/null || true)
+    [[ $work != /*/e2e.?????? ]] || rm -rf -- "$work"
+    rm -rf -- "${E2E_RUNS:?}/cp-$name"
+    rm -f -- "$record.work" "$record.pid"
   done
   for name in $names; do
     pid=$(cat "$E2E_RUNS/$name.pid" 2>/dev/null || true)
@@ -154,7 +165,7 @@ e2e_leftovers() {
       continue
     elif [[ -e $E2E_RUNS/$name.kept ]]; then
       e2e_say "namespace $name was kept by a run (--keep): leave it to whoever kept it, or autark8s-dev namespace rm $name"
-    elif [[ -z $pid ]]; then
+    else
       e2e_say "namespace $name is left over from a run that is gone: autark8s-dev namespace rm $name"
       [[ ! -e $E2E_RUNS/cp-$name ]] || e2e_say "its run folder may hold a snapshot with every Secret of the cluster: rm -rf -- $E2E_RUNS/cp-$name"
     fi
