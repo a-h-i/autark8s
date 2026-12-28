@@ -48,3 +48,37 @@ func TestAStateIsSaidAndJudged(t *testing.T) {
 		})
 	}
 }
+
+func TestAStateIsComparedWithTheWantedVersion(t *testing.T) {
+	nodes := func(kubelet string) []ListedNode {
+		return []ListedNode{{Name: "cp-1", Ready: true, Kubelet: "v1.37.4"}, {Name: "w-1", Ready: true, Kubelet: kubelet}}
+	}
+	confirmed := "all 2 nodes of small are Ready on Kubernetes v1.37.4"
+	for name, c := range map[string]struct {
+		nodes        []ListedNode
+		wanted       string
+		lines        []string
+		behind       bool
+		confirmation string
+	}{
+		"every node on it":                             {nodes("v1.37.4"), "v1.37.4", nil, false, confirmed},
+		"a wanted version without v":                   {nodes("v1.37.4"), "1.37.4", nil, false, confirmed},
+		"a kubelet behind":                             {nodes("v1.37.3"), "v1.37.4", []string{"w-1 runs Kubernetes v1.37.3"}, true, ""},
+		"a kubelet that reports no version is neither": {nodes(""), "v1.37.4", nil, false, ""},
+		"nothing wanted compares nothing":              {nodes("v1.37.3"), "", nil, false, ""},
+		"no node listed":                               {nil, "v1.37.4", nil, false, ""},
+	} {
+		t.Run(name, func(t *testing.T) {
+			state := State{Cluster: "small", Nodes: c.nodes, Wanted: c.wanted}
+			if got := state.Lines(); !slices.Equal(got, c.lines) {
+				t.Errorf("got %q, want %q", got, c.lines)
+			}
+			if got := state.Behind(); got != c.behind {
+				t.Errorf("behind is %v", got)
+			}
+			if got := state.Confirmation(); got != c.confirmation {
+				t.Errorf("got %q, want %q", got, c.confirmation)
+			}
+		})
+	}
+}

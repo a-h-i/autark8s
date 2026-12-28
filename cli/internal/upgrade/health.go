@@ -30,6 +30,8 @@ type KubeNode struct {
 	Name      string
 	Addresses []string
 	Ready     bool
+	// Kubelet is the version the node's kubelet reports, or empty.
+	Kubelet string
 }
 
 var (
@@ -114,6 +116,7 @@ func kubeNodes(raw []byte) ([]KubeNode, error) {
 		Items *[]struct {
 			Metadata struct{ Name string }
 			Status   struct {
+				NodeInfo   struct{ KubeletVersion string }
 				Addresses  []struct{ Type, Address string }
 				Conditions []struct{ Type, Status string }
 			}
@@ -130,7 +133,7 @@ func kubeNodes(raw []byte) ([]KubeNode, error) {
 		if item.Metadata.Name == "" {
 			return nil, errNotNodes
 		}
-		node := KubeNode{Name: item.Metadata.Name}
+		node := KubeNode{Name: item.Metadata.Name, Kubelet: item.Status.NodeInfo.KubeletVersion}
 		for _, a := range item.Status.Addresses {
 			if a.Type == "InternalIP" {
 				node.Addresses = append(node.Addresses, a.Address)

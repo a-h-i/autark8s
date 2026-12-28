@@ -131,9 +131,9 @@ func TestAHealthyClusterReadsAsItDidBeforeTheCheck(t *testing.T) {
 	}{
 		"a no": {interact.AsTerminal(strings.NewReader("n\n")), nil, func(*testing.T) string { return questionLine + unchanged + "\n" }},
 		"a yes": {interact.AsTerminal(strings.NewReader("y\n")), nil, func(t *testing.T) string {
-			return questionLine + said(t, "upgrade") + upgradedLine
+			return questionLine + said(t, "upgrade") + confirmedLine + upgradedLine
 		}},
-		"apply":       {noTerminal(), []string{"--apply"}, func(t *testing.T) string { return said(t, "upgrade") + upgradedLine }},
+		"apply":       {noTerminal(), []string{"--apply"}, func(t *testing.T) string { return said(t, "upgrade") + confirmedLine + upgradedLine }},
 		"no terminal": {noTerminal(), nil, func(*testing.T) string { return dryOnly }},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -153,19 +153,21 @@ func TestUpgradeReportsAFaultBeforeTheQuestionAndRefusesNothing(t *testing.T) {
 	faults := map[string]struct {
 		make  func(t *testing.T, p upgradeProject)
 		lines string
+		// confirmed is the line after an upgrade: the nodes are fine where only etcd is not.
+		confirmed string
 	}{
-		"an unhealthy etcd": {func(t *testing.T, p upgradeProject) { p.unhealthyEtcd(t, "10.32.1.12") }, etcdLine},
+		"an unhealthy etcd": {func(t *testing.T, p upgradeProject) { p.unhealthyEtcd(t, "10.32.1.12") }, etcdLine, confirmedLine},
 		"an etcd that does not run": {func(t *testing.T, p upgradeProject) {
 			p.etcd(t, "10.32.1.12", p.output(t, "absent.out", testdata(t, "talosctl-get-services-without-etcd.yaml"), 1))
-		}, etcdLine},
-		"a node that is not Ready": {func(t *testing.T, p upgradeProject) { p.notReady(t, "small-worker-1") }, workerLine},
+		}, etcdLine, confirmedLine},
+		"a node that is not Ready": {func(t *testing.T, p upgradeProject) { p.notReady(t, "small-worker-1") }, workerLine, ""},
 		"a node whose Ready is unknown": {func(t *testing.T, p upgradeProject) {
 			p.nodes(t, kubeNodes(t, "Unknown", "small-worker-1"))
-		}, workerLine},
+		}, workerLine, ""},
 		"both, etcd first and nodes in the file's order": {func(t *testing.T, p upgradeProject) {
 			p.unhealthyEtcd(t, "10.32.1.12")
 			p.nodes(t, reversed(t, kubeNodes(t, "False", "small-worker-1", "small-cp-2")))
-		}, etcdLine + "small-cp-2 (10.32.1.12) is not Ready\n" + workerLine},
+		}, etcdLine + "small-cp-2 (10.32.1.12) is not Ready\n" + workerLine, ""},
 	}
 	answer := func(text string) func() io.Reader {
 		return func() io.Reader { return interact.AsTerminal(strings.NewReader(text)) }
@@ -174,16 +176,16 @@ func TestUpgradeReportsAFaultBeforeTheQuestionAndRefusesNothing(t *testing.T) {
 		in    func() io.Reader
 		args  []string
 		calls []string
-		after func(t *testing.T) string
+		after func(t *testing.T, lines, confirmed string) string
 	}{
-		"a no": {answer("n\n"), nil, []string{dryCall}, func(*testing.T) string { return questionLine + unchanged + "\n" }},
-		"a yes": {answer("y\n"), nil, []string{dryCall, upgradeCall}, func(t *testing.T) string {
-			return questionLine + said(t, "upgrade") + upgradedLine
+		"a no": {answer("n\n"), nil, []string{dryCall}, func(*testing.T, string, string) string { return questionLine + unchanged + "\n" }},
+		"a yes": {answer("y\n"), nil, []string{dryCall, upgradeCall}, func(t *testing.T, lines, confirmed string) string {
+			return questionLine + said(t, "upgrade") + lines + confirmed + upgradedLine
 		}},
-		"apply": {noTerminal, []string{"--apply"}, []string{dryCall, upgradeCall}, func(t *testing.T) string {
-			return said(t, "upgrade") + upgradedLine
+		"apply": {noTerminal, []string{"--apply"}, []string{dryCall, upgradeCall}, func(t *testing.T, lines, confirmed string) string {
+			return said(t, "upgrade") + lines + confirmed + upgradedLine
 		}},
-		"no terminal": {noTerminal, nil, []string{dryCall}, func(*testing.T) string { return dryOnly }},
+		"no terminal": {noTerminal, nil, []string{dryCall}, func(*testing.T, string, string) string { return dryOnly }},
 	}
 	for fault, f := range faults {
 		for mode, m := range modes {
@@ -194,7 +196,7 @@ func TestUpgradeReportsAFaultBeforeTheQuestionAndRefusesNothing(t *testing.T) {
 				if err != nil {
 					t.Fatal(err)
 				}
-				if want := said(t, "dry-run") + f.lines + halfwayLine + m.after(t); out != want {
+				if want := said(t, "dry-run") + f.lines + halfwayLine + m.after(t, f.lines, f.confirmed); out != want {
 					t.Errorf("got:\n%s\nwant:\n%s", out, want)
 				}
 				if got := p.calls(t); !slices.Equal(got, m.calls) {
@@ -344,7 +346,11 @@ func TestAReadThatFailsIsSaidAndChangesNothingElse(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if want := said(t, "dry-run") + c.line + "\n" + said(t, "upgrade") + upgradedLine; out != want {
+			confirmed := confirmedLine
+			if strings.HasPrefix(c.line, nodesUnread) {
+				confirmed = ""
+			}
+			if want := said(t, "dry-run") + c.line + "\n" + said(t, "upgrade") + c.line + "\n" + confirmed + upgradedLine; out != want {
 				t.Errorf("got:\n%s\nwant:\n%s", out, want)
 			}
 		})

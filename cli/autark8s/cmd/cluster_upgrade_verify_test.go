@@ -1,0 +1,185 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+package cmd
+
+import (
+	"bytes"
+	"encoding/json"
+	"io"
+	"os"
+	"path/filepath"
+	"strings"
+	"syscall"
+	"testing"
+	"time"
+
+	"github.com/a-h-i/autark8s/cli/autark8s/cmd/interact"
+	"github.com/a-h-i/autark8s/cli/internal/upgrade"
+)
+
+const (
+	confirmedLine = "all 4 nodes of small are Ready on Kubernetes v1.37.4\n"
+	behindLine    = "small-worker-1 (10.32.1.11) runs Kubernetes v1.37.3\n"
+	behindError   = "small is not on Kubernetes v1.37.4 on every node: run `autark8s cluster upgrade small` again"
+)
+
+// behind is the list of nodes with the named node's kubelet on v1.37.3.
+func behind(t *testing.T, list, name string) string {
+	t.Helper()
+	var all map[string]any
+	if err := json.Unmarshal([]byte(list), &all); err != nil {
+		t.Fatal(err)
+	}
+	for _, item := range all["items"].([]any) {
+		node := item.(map[string]any)
+		if node["metadata"].(map[string]any)["name"] == name {
+			node["status"].(map[string]any)["nodeInfo"].(map[string]any)["kubeletVersion"] = "v1.37.3"
+		}
+	}
+	out, err := json.Marshal(all)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(out)
+}
+
+// duringTheUpgrade makes the upgrade run script before it prints the recorded run.
+func (p upgradeProject) duringTheUpgrade(t *testing.T, script string) {
+	t.Helper()
+	r := recording(t, "upgrade")
+	p.script(t, "upgrade", script+p.output(t, "upgrade.out", r.Stdout, 1)+p.output(t, "upgrade.err", r.Stderr, 2))
+}
+
+// becomes makes the answer file hold text from the upgrade on.
+func (p upgradeProject) becomes(t *testing.T, file, text string) string {
+	t.Helper()
+	later := filepath.Join(p.answers, "later-"+file)
+	writeFile(t, later, text)
+	return "cp " + later + " " + filepath.Join(p.answers, file) + "\n"
+}
+
+func TestAHealthyUpgradeIsConfirmed(t *testing.T) {
+	for name, c := range map[string]struct {
+		in    io.Reader
+		args  []string
+		asked string
+	}{
+		"a yes": {interact.AsTerminal(strings.NewReader("y\n")), nil, questionLine},
+		"apply": {noTerminal(), []string{"--apply"}, ""},
+	} {
+		t.Run(name, func(t *testing.T) {
+			p := newUpgradeProject(t)
+			out, err := p.upgrade(t, c.in, c.args...)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if want := said(t, "dry-run") + c.asked + said(t, "upgrade") + confirmedLine + upgradedLine; out != want {
+				t.Errorf("got:\n%s\nwant:\n%s", out, want)
+			}
+		})
+	}
+}
+
+func TestTheConfirmationIsOnStandardOutput(t *testing.T) {
+	p := newUpgradeProject(t)
+	var out, errOut bytes.Buffer
+	if err := p.upgradeInto(&out, &errOut, "--apply"); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.HasSuffix(out.String(), confirmedLine+upgradedLine) {
+		t.Errorf("standard output:\n%s", &out)
+	}
+	if want := recording(t, "dry-run").Stderr + recording(t, "upgrade").Stderr; errOut.String() != want {
+		t.Errorf("standard error:\n%s\nwant:\n%s", &errOut, want)
+	}
+}
+
+// Each fault appears during the upgrade, so only the read after it can name it.
+func TestWhatTheReadAfterAnUpgradeFinds(t *testing.T) {
+	nodes := func(list func(t *testing.T) string) func(*testing.T, upgradeProject) string {
+		return func(t *testing.T, p upgradeProject) string { return p.becomes(t, "nodes.out", list(t)) }
+	}
+	recorded := func(t *testing.T) string { return testdata(t, "kubectl-get-nodes.json") }
+	etcdUnhealthy := func(t *testing.T, p upgradeProject) string {
+		return p.becomes(t, "services-10.32.1.12.out", testdata(t, "talosctl-get-services-unhealthy.yaml"))
+	}
+	for name, c := range map[string]struct {
+		make    func(t *testing.T, p upgradeProject) string
+		lines   string
+		wantErr string
+	}{
+		"a kubelet behind":  {nodes(func(t *testing.T) string { return behind(t, recorded(t), "small-worker-1") }), behindLine, behindError},
+		"a node not Ready":  {nodes(func(t *testing.T) string { return kubeNodes(t, "False", "small-worker-1") }), workerLine + upgradedLine, ""},
+		"an unhealthy etcd": {etcdUnhealthy, etcdLine + confirmedLine + upgradedLine, ""},
+		"a node not Ready and behind": {
+			nodes(func(t *testing.T) string {
+				return behind(t, kubeNodes(t, "False", "small-worker-1"), "small-worker-1")
+			}),
+			workerLine + behindLine, behindError,
+		},
+		"etcd that can't be read": {
+			func(t *testing.T, p upgradeProject) string { return p.becomes(t, "services-10.32.1.13", "exit 1\n") },
+			etcdUnread + "talosctl failed\n" + confirmedLine + upgradedLine, "",
+		},
+		"nodes that can't be read": {
+			func(t *testing.T, p upgradeProject) string { return p.becomes(t, "nodes", "exit 1\n") },
+			nodesUnread + "kubectl failed\n" + upgradedLine, "",
+		},
+		"nodes that hang": {
+			func(t *testing.T, p upgradeProject) string {
+				upgrade.AnswerLimit = time.Second
+				return p.becomes(t, "nodes", "exec sleep 60\n")
+			},
+			nodesUnread + "no answer within 1s\n" + upgradedLine, "",
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			p := newUpgradeProject(t)
+			p.duringTheUpgrade(t, c.make(t, p))
+			out, err := p.upgrade(t, noTerminal(), "--apply")
+			if c.wantErr == "" && err != nil || c.wantErr != "" && (err == nil || err.Error() != c.wantErr) {
+				t.Errorf("got %v", err)
+			}
+			if want := said(t, "dry-run") + said(t, "upgrade") + c.lines; out != want {
+				t.Errorf("got:\n%s\nwant:\n%s", out, want)
+			}
+		})
+	}
+}
+
+func TestAVersionWithoutItsVIsTheSameVersion(t *testing.T) {
+	p := newUpgradeProject(t)
+	file := filepath.Join(p.root, "topology/clusters/small.yaml")
+	raw, err := os.ReadFile(file)
+	if err != nil {
+		t.Fatal(err)
+	}
+	writeFile(t, file, strings.Replace(string(raw), "kubernetes_version: v1.37.4", "kubernetes_version: 1.37.4", 1))
+	out, err := p.upgrade(t, noTerminal(), "--apply")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := confirmedLine + "upgraded small to Kubernetes 1.37.4: run `autark8s cluster sync small` next\n"; !strings.HasSuffix(out, want) {
+		t.Errorf("the output does not end %q:\n%s", want, out)
+	}
+}
+
+func TestAnInterruptAfterAnUpgradeDropsTheReadAndStillSucceeds(t *testing.T) {
+	p := newUpgradeProject(t)
+	ready := filepath.Join(p.answers, "ready")
+	p.duringTheUpgrade(t, p.becomes(t, "nodes", ": >"+ready+"\nexec sleep 60\n"))
+	signalOnce(t, ready, syscall.SIGINT)
+	begun := time.Now()
+	out, err := p.upgrade(t, noTerminal(), "--apply")
+	if err != nil {
+		t.Errorf("got %v", err)
+	}
+	if took := time.Since(begun); took > 10*time.Second {
+		t.Errorf("it took %s", took)
+	}
+	if want := said(t, "dry-run") + said(t, "upgrade") + upgradedLine; out != want {
+		t.Errorf("got:\n%s\nwant:\n%s", out, want)
+	}
+}
