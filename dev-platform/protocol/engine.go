@@ -64,6 +64,14 @@ type Namespace struct {
 	State    NamespaceState `json:"state"`
 	// NetworkExists says whether the namespace's network is up now.
 	NetworkExists bool `json:"network_exists"`
+	// Warnings are the services that did not come up as the namespace's network was made.
+	Warnings []ServiceWarning `json:"warnings,omitempty"`
+}
+
+// ServiceWarning says why a service's start failed while the request it was part of succeeded, and what to do.
+type ServiceWarning struct {
+	Kind    ServiceKind `json:"kind"`
+	Message string      `json:"message"`
 }
 
 // NamespaceList is the answer to GET /v1/namespaces.
