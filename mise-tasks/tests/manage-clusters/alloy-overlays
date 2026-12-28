@@ -105,3 +105,17 @@ built() {
   [[ "$output" == *"mimir-gateway.lgtm.svc.cluster.local"* ]]
   [[ "$output" != *ALLOY_INGEST* ]]
 }
+
+# A release with no rules of its own gets the chart's, which grant both, so none counts as "*".
+@test "neither Alloy release may read Secrets or ConfigMaps" {
+  local cluster release
+  local reads='[(.spec.values.rbac.rules // [{"resources": ["*"]}])[], (.spec.values.rbac.clusterRules // [])[]]
+    | [.[].resources[] | select(test("^(secrets|configmaps|[*])$"))]'
+  for cluster in ci observability; do
+    for release in alloy alloy-rules; do
+      run built "$cluster" HelmRelease "$release" ".metadata.name + \" reads: \" + ($reads | join(\", \"))"
+      echo "$cluster: $output"
+      [ "$output" = "$release reads: " ]
+    done
+  done
+}
