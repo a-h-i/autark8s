@@ -7,6 +7,7 @@ package main
 import (
 	"context"
 	"errors"
+	"fmt"
 	"os"
 	"os/exec"
 	"os/signal"
@@ -33,15 +34,23 @@ func interruptible(parent context.Context) (ctx context.Context, ignored <-chan 
 	received := make(chan os.Signal, 1)
 	signal.Notify(received, signals...)
 	ctx, cancel := context.WithCancel(parent)
+	tool.StopWith(ctx)
 	gaveUp := make(chan error, 1)
 	go func() {
 		<-received
 		// Ctrl-C ends the reader of a pipe too, and writing to it must not cut the cleanup short.
 		signal.Ignore(syscall.SIGPIPE)
 		cancel()
-		for waited := time.Now(); time.Since(waited) < patience; time.Sleep(50 * time.Millisecond) {
-			if tool.Running() {
-				waited = time.Now()
+		began, said := time.Now(), false
+		for waited := began; time.Since(waited) < patience; time.Sleep(50 * time.Millisecond) {
+			name, running := tool.Running()
+			if !running {
+				continue
+			}
+			waited = time.Now()
+			if !said && name != "" && time.Since(began) >= patience {
+				fmt.Fprintf(os.Stderr, "autark8s: waiting for `%s` to end\n", name)
+				said = true
 			}
 		}
 		gaveUp <- errors.New("the command did not stop by itself, so a change it was making may be half made. What it started may still be running")

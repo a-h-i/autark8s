@@ -21,6 +21,8 @@ import (
 	"time"
 
 	"github.com/creack/pty"
+
+	"github.com/a-h-i/autark8s/cli/internal/update"
 )
 
 // fakeRobot sends every request to the server at the address.
@@ -32,8 +34,21 @@ func (f fakeRobot) RoundTrip(req *http.Request) (*http.Response, error) {
 	return new(http.Transport).RoundTrip(to)
 }
 
-// The child is the command itself, with Robot replaced.
+// The child is the command itself, with Robot replaced or as the CLI of a release, or only its handoff to another one.
 func init() {
+	if release := os.Getenv("AUTARK8S_TEST_RELEASE"); release != "" {
+		version = release
+		main()
+		os.Exit(0)
+	}
+	if script := os.Getenv("AUTARK8S_TEST_HANDOFF"); script != "" {
+		interruptible(context.Background())
+		var exit *exec.ExitError
+		if errors.As(update.ExecEnv(".", nil, "sh", "-c", script), &exit) {
+			os.Exit(exit.ExitCode())
+		}
+		os.Exit(0)
+	}
 	if address := os.Getenv("AUTARK8S_TEST_ROBOT"); address != "" {
 		http.DefaultTransport = fakeRobot(address)
 		main()
@@ -241,12 +256,7 @@ func TestAnInterruptedRobotWriteSaysToCheckRobot(t *testing.T) {
 	defer robot.Close()
 	defer close(gone)
 	cmd, _ := command(t, root, map[string]string{"sops": `echo '{"username":"u","password":"p"}'`}, "hetzner", "host", "reset", "192.0.2.9", "--apply")
-	self, err := os.Executable()
-	if err != nil {
-		t.Fatal(err)
-	}
-	cmd.Path = self
-	cmd.Env = append(cmd.Env, "AUTARK8S_TEST_ROBOT="+robot.Listener.Addr().String())
+	asChild(t, cmd, "AUTARK8S_TEST_ROBOT="+robot.Listener.Addr().String())
 	run := start(t, cmd)
 	run.await(t, reached)
 	run.ctrlC(t)
@@ -300,6 +310,108 @@ func TestCtrlCEndsACommandThatIgnoresIt(t *testing.T) {
 	}
 }
 
+// asChild makes cmd run this test's own binary, with the variable that says as what.
+func asChild(t *testing.T, cmd *exec.Cmd, variable string) {
+	t.Helper()
+	self, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	cmd.Path = self
+	cmd.Env = append(cmd.Env, variable)
+}
+
+// The commit of one release is slow to end, and the update has another release to take.
+func TestAnInterruptedUpdateWaitsForItsCommitAndTakesNoOtherRelease(t *testing.T) {
+	t.Parallel()
+	record := t.TempDir()
+	reached, slow, calls := filepath.Join(record, "reached"), filepath.Join(record, "slow"), filepath.Join(record, "calls")
+	real, err := exec.LookPath("git")
+	if err != nil {
+		t.Fatal(err)
+	}
+	root := filepath.Join(t.TempDir(), "infra")
+	stubs := map[string]string{
+		"git": `case " $* " in *" commit "*) if [ -e ` + slow + ` ]; then : >` + reached + `; sleep 5; echo ended >>` + calls + `; fi ;; esac
+exec ` + real + ` -c user.name=ada -c user.email=ada@example.com "$@"`,
+		"mise": `echo "mise $*" >>` + calls + `; echo "# locked" >mise.lock`,
+	}
+	autark8s := func(args ...string) *exec.Cmd {
+		cmd, _ := command(t, root, stubs, args...)
+		asChild(t, cmd, "AUTARK8S_TEST_RELEASE=v99.0.1")
+		return cmd
+	}
+	git := func(args ...string) string {
+		t.Helper()
+		out, err := exec.Command(real, append([]string{"-C", root, "-c", "user.name=ada", "-c", "user.email=ada@example.com"}, args...)...).CombinedOutput()
+		if err != nil {
+			t.Fatalf("git %v: %v: %s", args, err, out)
+		}
+		return strings.TrimSpace(string(out))
+	}
+	made := autark8s()
+	made.Args = []string{binary, "init", root}
+	if out, err := made.CombinedOutput(); err != nil {
+		t.Fatalf("%v: %s", err, out)
+	}
+	git("add", "-A")
+	git("commit", "--quiet", "-m", "start")
+	git("checkout", "--quiet", "-b", "deps/autark8s")
+	write(t, filepath.Join(root, "README.md"), "changed by v99.0.2\n", 0o644)
+	digest := "sha256:" + strings.Repeat("a", 64)
+	state := fmt.Sprintf(`{"Start": "main", "Branch": "deps/autark8s", "StartedBy": "v99.0.3", "From": "v99.0.1", "Target": "v99.0.3", "Head": %q, "Todo": ["v99.0.3"],
+"Digests": {"v99.0.3": %q}, "ModuleDigests": {"v99.0.3": %q}, "Pending": {"Version": "v99.0.2", "Stopped": true, "Changed": ["README.md"]}}`, git("rev-parse", "HEAD"), digest, digest)
+	write(t, filepath.Join(root, ".git", "autark8s-update", "state.json"), state, 0o600)
+	write(t, filepath.Join(root, ".git", "autark8s-update", "target"), "v99.0.3", 0o600)
+
+	goOn := func() *exec.Cmd {
+		cmd := autark8s("update", "--continue")
+		cmd.Env = append(cmd.Env, "AUTARK8S_TEST_RELEASE=v99.0.3")
+		return cmd
+	}
+	write(t, slow, "", 0o600)
+	run := start(t, goOn())
+	run.await(t, reached)
+	if err := run.cmd.Process.Signal(syscall.SIGTERM); err != nil {
+		t.Fatal(err)
+	}
+	run.ends(t, "autark8s: waiting for `git commit` to end\nautark8s: interrupted: v99.0.3 before its next step\n")
+	if got, _ := os.ReadFile(calls); string(got) != "ended\n" {
+		t.Errorf("it ended after %q, want the end of the commit alone", got)
+	}
+	if got := git("log", "--format=%s"); got != "chore(deps): update autark8s to v99.0.2\nstart" {
+		t.Errorf("commits:\n%s", got)
+	}
+	if got := git("status", "--porcelain"); got != "" {
+		t.Errorf("it changed\n%s", got)
+	}
+	if !strings.Contains(run.stdout.String(), "update --continue\n") {
+		t.Errorf("it does not say how to go on:\n%s", &run.stdout)
+	}
+
+	if err := os.Remove(slow); err != nil {
+		t.Fatal(err)
+	}
+	if out, err := goOn().CombinedOutput(); err != nil || !strings.HasPrefix(git("log", "--format=%s"), "chore(deps): update autark8s to v99.0.3\n") {
+		t.Errorf("going on: %v\n%s", err, out)
+	}
+}
+
+// An update mostly runs in the CLI of its target, which autark8s started.
+func TestASignalReachesTheCLIThatUpdateHandedOffTo(t *testing.T) {
+	t.Parallel()
+	record := t.TempDir()
+	reached := filepath.Join(record, "reached")
+	cmd, _ := command(t, "", nil)
+	asChild(t, cmd, "AUTARK8S_TEST_HANDOFF=trap 'echo told >&2; exit 130' TERM; : >"+reached+"; for i in $(seq 100); do sleep 0.1; done")
+	run := start(t, cmd)
+	run.await(t, reached)
+	if err := cmd.Process.Signal(syscall.SIGTERM); err != nil {
+		t.Fatal(err)
+	}
+	run.ends(t, "told\n")
+}
+
 // The tool goes on for longer than a command that ignores Ctrl-C may.
 func TestASecondCtrlCStillWaitsForTheTool(t *testing.T) {
 	for _, tool := range []string{"ansible-playbook", "mise"} {
@@ -324,7 +436,7 @@ echo ended >>` + seen + `; exit 99`}, "host", "configure", "a", "--apply")
 			run.ctrlC(t)
 			code := run.code()
 			got, _ := os.ReadFile(seen)
-			if code != 130 || string(got) != "interrupt\ninterrupt\nended\n" || strings.Count(run.stderr.String(), "interrupted") != 1 {
+			if code != 130 || string(got) != "interrupt\ninterrupt\nended\n" || strings.Count(run.stderr.String(), "interrupted") != 1 || strings.Count(run.stderr.String(), "autark8s: waiting for `"+tool+"` to end\n") != 1 {
 				t.Errorf("exit %d (%s), the tool saw %q before autark8s ended, stderr %q", code, cmd.ProcessState, got, run.stderr.String())
 			}
 			if left, err := os.ReadDir(temp); err != nil || len(left) != 0 {

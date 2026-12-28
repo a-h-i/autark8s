@@ -8,14 +8,16 @@ package update
 
 import (
 	"os"
+	"syscall"
 
 	"github.com/a-h-i/autark8s/cli/internal/tool"
 )
 
-// ExecEnv is Exec with env added to the environment.
+// ExecEnv runs another autark8s: Exec with env added to the environment. It gets a SIGTERM when this process gets a signal, and says itself what it waits for.
 func ExecEnv(dir string, env []string, name string, args ...string) error {
 	cmd := tool.Attached(name, args...)
-	cmd.Dir, cmd.Env = dir, append(os.Environ(), env...)
+	cmd.Name, cmd.Dir, cmd.Env = "", dir, append(os.Environ(), env...)
+	cmd.Cancel = func() error { return cmd.Process.Signal(syscall.SIGTERM) }
 	cmd.Stdin, cmd.Stdout, cmd.Stderr = os.Stdin, os.Stdout, os.Stderr
 	return cmd.Run()
 }
