@@ -6,7 +6,7 @@
 - **You lose:** every disk on the host. If no control plane of a cluster is left, also what changed since the last snapshot, or without one all that lived only in the cluster. An app whose volume was on the host needs its data from its own backup.
 - **Time:** about 25 minutes for one small cluster, most of it `host configure`.
 
-**If a result is not what a step says, stop there.** Change nothing more, keep the server off, and keep every VM, disk and snapshot that is left. Stay logged in: a logout can delete a snapshot in the runtime folder. If another host doesn't answer, go to [a host doesn't come back](../troubleshooting/host-boot-and-unlock.md). For anything else there are no steps yet.
+**If a result is not what a step says, stop there.** Change nothing more, keep the server off, and keep every VM, disk and snapshot that is left. Stay logged in: a logout can delete a snapshot in the runtime folder. In step 1, if another host doesn't answer, go to [a host doesn't come back](../troubleshooting/host-boot-and-unlock.md). For anything else, and from step 2 on, there are no steps yet.
 
 `<host>` is the dead host and `<cluster>` a cluster that had a VM on it. Run every command from the project's root, in one shell.
 

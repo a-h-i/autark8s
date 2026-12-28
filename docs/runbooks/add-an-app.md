@@ -3,7 +3,7 @@
 - **The goal:** an app runs on a cluster from this repo, reachable by the people or machines that use it, and by nothing else.
 - **Triggered by:** something new to run: a product of yours, or a third-party tool.
 
-Run every command from the repo root. If a result is not what a step says, stop. Before the merge, don't merge, and fix what the check names. After it, leave the app and its volumes in place, since [removing the app](#removing-it) deletes them: [step 8](#8-check-merge-verify) says what to look at, and [Troubleshooting](../troubleshooting/README.md#clusters-and-workloads) has the pages for a pod that doesn't start or can't be reached.
+Run every command from the repo root. If a result is not what a step says, stop. Before the merge, don't merge, and fix what the check names. After it, look first: the checks under "Verify" in [step 8](#8-check-merge-verify). Leave the app and its volumes in place, since taking the app out deletes them. [Troubleshooting](../troubleshooting/README.md#clusters-and-workloads) has the pages for a pod that doesn't start or can't be reached.
 
 Two kinds of statement are on this page. A **rule** is enforced, by a check or by the cluster, and the step names what enforces it. A **convention** is how this repo's own apps are laid out: nothing checks it, and following it keeps your app readable beside the others.
 

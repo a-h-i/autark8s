@@ -4,7 +4,7 @@ For a host with no VM of the cluster left on it.
 
 - **Before you start:** `autark8s cluster sync <cluster>` says `nothing changed`.
 - **The host is gone for good?** [Remove it](../runbooks/remove-a-host-that-is-gone-for-good.md) instead.
-- **A step shows something else?** Stop: answer no, and change nothing more on the host. [Troubleshooting](../troubleshooting/README.md#hosts) lists the pages for looking at a host.
+- **A step shows something else?** Stop: answer no, and change nothing more on the host. [Troubleshooting](../troubleshooting/README.md#hosts) lists the pages for a host: use them to look, not to change it.
 
 1. Take `<host>` out of `hosts` in `topology/clusters/<cluster>.yaml`.
 

@@ -3,7 +3,7 @@
 - **The goal:** the host holds none of your data, the project forgets it, and it is cancelled.
 - **Triggered by:** a server is replaced, or leaves every cluster.
 
-**Stop if a result is not what a step says:** change nothing more, and don't cancel the server. [Troubleshooting](../troubleshooting/README.md#hosts) lists the pages for looking at a host. A host that is gone for good has [its own page](remove-a-host-that-is-gone-for-good.md).
+**Stop if a result is not what a step says:** change nothing more, and don't cancel the server. [Troubleshooting](../troubleshooting/README.md#hosts) lists the pages for a host: use them to look, not to change it. A host that is gone for good has [its own page](remove-a-host-that-is-gone-for-good.md).
 
 **Can't be undone:** the wipe and the cancellation.
 

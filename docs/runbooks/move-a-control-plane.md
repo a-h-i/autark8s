@@ -22,7 +22,7 @@ flowchart TB
   end
 ```
 
-**If you don't see what a step says, stop there.** Answer no, keep every running control plane running, and run no `cluster sync`. If a control plane has failed, go to [a control plane has failed](../troubleshooting/control-plane-failed.md). Otherwise there are no steps for your case yet: leave every control plane as it is.
+**If you don't see what a step says, stop there.** Answer no, keep every running control plane running, and run no `cluster sync`. In step 1, if a control plane has failed, go to [a control plane has failed](../troubleshooting/control-plane-failed.md). From step 2 on there are no steps yet: leave every control plane as it is, keep the snapshot once you have taken it, and stay logged in, since a logout can delete it.
 
 Until the reset in step 3.3, a stop loses no data. But a cluster that had one control plane needs both while both are voters.
 
@@ -191,6 +191,8 @@ Nothing changes in this step.
    ```sh
    kubectl delete node <old>
    ```
+
+   - **If it fails,** stop as in 4: keep `<new>` running and the snapshot, stay logged in, and don't start `<old>` or run `cluster sync`.
 
 ## 4. Remove the old VM
 

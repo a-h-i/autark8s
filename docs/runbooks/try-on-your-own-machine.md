@@ -3,7 +3,7 @@
 - **The goal:** the quickstart's cluster on your own Linux machine, with nothing rented.
 - **Triggered by:** you want to try autark8s, and have no server to spare.
 
-If a result is not what a step says, stop there. This cluster is only for trying: you can [clean up](#4-clean-up) and start again. [Troubleshooting](../troubleshooting/README.md) lists its pages by what you see.
+If a result is not what a step says, stop there. If this trial made the namespace `try`, you can [clean up](#4-clean-up) and start again; one that was there before is not yours to remove. [Troubleshooting](../troubleshooting/README.md) lists its pages by what you see.
 
 The dev platform makes a server on your machine, as a virtual machine, with a Git repository, a bucket and a domain beside it.
 
@@ -54,6 +54,14 @@ Restart your machine, to be in the new group.
 ## 2. Make the server and what goes with it
 
 These commands need your public SSH key, `~/.ssh/id_ed25519.pub`. If you don't have a key pair, run `ssh-keygen -t ed25519` and accept the default file name.
+
+**First look whether a namespace `try` is there already:**
+
+```sh
+autark8s-dev namespace ls
+```
+
+- Expected: no `try`. If it lists one that isn't from an earlier run of this page, stop and leave it alone: the commands below would use it, and the cleanup would delete what is in it.
 
 ```sh
 autark8s-dev namespace create try --gateway 198.51.100.17/28
@@ -128,6 +136,8 @@ autark8s-dev server start <id>
 Once the quickstart has installed it, also run `autark8s host unlock host-1`.
 
 ## 4. Clean up
+
+**Only if this trial made the namespace `try`:** removing it deletes its servers, Git repositories and buckets, whoever made them. If it was there before, leave it alone.
 
 Skip `autark8s-dev ca rm` if you have other namespaces: it removes the root CA shared by all your namespaces and runs only once no namespace remains.
 

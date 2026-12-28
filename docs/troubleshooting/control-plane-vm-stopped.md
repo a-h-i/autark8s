@@ -5,7 +5,7 @@ For a control plane whose VM is `shut off`, on a host that answers. If its disk 
 - **Don't run `talosctl bootstrap`,** even where a node's log asks for it: it can start an empty cluster beside your data. Follow the steps below instead.
 - **Don't reboot the host** before you have decided: the VM starts again with it, also one that was shut off by hand.
 
-**If you don't see what a step says, stop there.** Start and turn off nothing, and keep every VM, disk and snapshot. Then go back to [a control plane has failed](control-plane-failed.md) and answer its questions again. If they lead you back here, or to nothing that fits, there are no steps for your case yet: leave everything as it is.
+**If you don't see what a step says, stop there.** Start and turn off nothing, and keep every VM, disk and snapshot. Stay logged in: a logout can delete a snapshot in the runtime folder. If you are still in step 1 or 2, go back to [a control plane has failed](control-plane-failed.md) and answer its questions again. If they lead you back here, or from step 3 on, there are no steps for your case yet: leave everything as it is.
 
 `<vm>` is the stopped control plane, `<host>` its host and `<ip>` a control plane's address, `10.32.<id>.<ip_last_octet>`, all from `topology/clusters/<cluster>.yaml`. If the host's name doesn't resolve, use the `address` in its own file.
 
@@ -89,7 +89,7 @@ talosctl -n <ip> etcd members
 ```
 
 - Expected: every control plane is listed, with `LEARNER` `false`.
-- **The VM you started waits for `talosctl bootstrap`, or its etcd still has no data, as the first line of [step 1](#1-has-a-recovery-begun-since-it-stopped) says:** stop as above, even if the others name a leader, and don't bootstrap it.
+- **The VM you started waits for `talosctl bootstrap`, or its etcd still has no data, as the first line of [step 1](#1-has-a-recovery-begun-since-it-stopped) says:** stop here, even if the others name a leader. Don't bootstrap it, with or without a snapshot. Leave the VM as it is, and keep its disk and every snapshot: there are no steps for this yet.
 - **Different nonzero IDs under `LEADER`:** go to [an old VM came back](#an-old-vm-came-back).
 - **Still `no leader`:** go to [several are lost](control-plane-failed.md#several-are-lost), which leads to the page that saves the state you have.
 - **One is still missing:** begin again at [a control plane has failed](control-plane-failed.md).

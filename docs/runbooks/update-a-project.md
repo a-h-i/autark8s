@@ -3,7 +3,7 @@
 - **The goal:** the project, its clusters and its hosts run a newer release of autark8s.
 - **Triggered by:** a new release, which its notes on [the GitHub release](https://github.com/a-h-i/autark8s/releases) announce, or a fix the project needs.
 
-`autark8s update` moves the project's files; it never touches a cluster or a host and pushes nothing. The deploy is the merge of its branch and the steps the release notes give. Run every command from the project's root. If a result is not what a step says, stop. Before the merge, don't merge: [when `update` stops](#when-update-stops) says how to go on or give up. After it, answer no when a command asks. [Troubleshooting](../troubleshooting/README.md) lists its pages by what you see.
+`autark8s update` moves the project's files; it never touches a cluster or a host and pushes nothing. The deploy is the merge of its branch and the steps the release notes give. Run every command from the project's root. If a result is not what a step says, stop. Before the merge, don't merge. If it was `update` that stopped on a version, [when `update` stops](#when-update-stops) says how to go on or give up. After the merge, answer no when a command asks. [Troubleshooting](../troubleshooting/README.md) lists its pages by what you see.
 
 A v0.0 project's CLI has no `update`: its first update needs v0.1's or a newer CLI, so start with [section 1](#1-the-first-update-of-an-older-project). Any other project starts at [section 2](#2-the-update).
 

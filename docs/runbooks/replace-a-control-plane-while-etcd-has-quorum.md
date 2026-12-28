@@ -10,7 +10,7 @@ This page was run with the VM and its volumes destroyed, and the replacement on 
 
 You remove no etcd member, delete no node and leave the topology as it is.
 
-**Stop means:** change nothing more, keep every disk, and leave running the control planes that run. Then go back to [a control plane has failed](../troubleshooting/control-plane-failed.md) and answer its questions again. If they lead you back here, or to nothing that fits, there are no steps for your case yet: leave everything as it is. **If a result is not what a step says, stop.**
+**Stop means:** change nothing more, keep every disk, and leave running the control planes that run. If you are still in step 1, go back to [a control plane has failed](../troubleshooting/control-plane-failed.md) and answer its questions again. If they lead you back here, or from step 2 on, there are no steps for your case yet: leave everything as it is. **If a result is not what a step says, stop.**
 
 `<cluster>` is the cluster, `<dead>` the lost control plane, `<host>` its host, `<dead ip>` its address and `<ip>` and `<other ip>` those of the two that run. An address is `10.32.<id>.<ip_last_octet>`, and `<pool>` is `<dead>`'s `storage_pool`, all from `topology/clusters/<cluster>.yaml`. If the host's name doesn't resolve, use the `address` in its own file, `topology/hosts/<host>.yaml`.
 

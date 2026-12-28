@@ -9,7 +9,7 @@ Takes one worker out of a cluster, and deletes its VM and disks.
 
 This was run on the dev platform with two workers, each with a data disk: the one that left was alone on its host, or beside a control plane. Hosts running other exclusive-CPU VMs were not run (step 6 stops if another node changes). **Stop if this worker is the cluster's last, or has its last data disk:** that was not run.
 
-**Stop means:** answer no, change nothing more and push nothing. Until step 6 you can still [go back](#2-cordon-it). From there on there are no steps yet: leave what is left as it is. If the host doesn't answer, go to [a host doesn't come back](../troubleshooting/host-boot-and-unlock.md). **Stop if a result is not what a step says, or the worker's host doesn't answer.**
+**Stop means:** answer no, change nothing more and push nothing. Until step 6 you can [undo what you did](#undo-it-until-step-6), but data that the drain discarded and claims you deleted don't come back. From step 6 on there are no steps yet: leave what is left as it is. If the host doesn't answer before you start, go to [a host doesn't come back](../troubleshooting/host-boot-and-unlock.md). **Stop if a result is not what a step says, or the worker's host doesn't answer.**
 
 `<worker>` and its `<host>` are in `topology/clusters/<cluster>.yaml`; `<host address>` is `address` in `topology/hosts/<host>.yaml`. Work in the project's root, in one shell.
 
@@ -35,7 +35,14 @@ kubectl get nodes
 
 - Expected: every node `Ready`, `<worker>` also `SchedulingDisabled`. New pods no longer start there, so no new claim chooses it. Running pods keep running.
 
-**To go back, until step 6:** `kubectl uncordon <worker>`, and revert the commit. That undoes everything but what the drain discarded and a deleted claim's data.
+### Undo it, until step 6
+
+Undo only what you did yourself:
+
+- **If you cordoned it in this step:** `kubectl uncordon <worker>`.
+- **If you edited the project in step 1:** undo the edit, or revert its commit.
+
+What the drain discarded and a deleted claim's data don't come back.
 
 ## 3. List its volumes, and decide
 
