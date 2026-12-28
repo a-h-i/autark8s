@@ -49,17 +49,26 @@ teardown() {
   stop_test_host
 }
 
-@test "a dry run of each playbook for a host that is set up runs its modules without a terminal" {
-  for playbook in host reboot update; do
-    : >ssh
-    # The dry run may stop at what the container lacks, after its first modules.
-    # shellcheck disable=SC2154 # test_host.bash sets it
-    run ansible-playbook -i "$inventory" "autark8s.host.$playbook" --check
-    grep -q AnsiballZ ssh || {
-      echo "$playbook ran no module: $output"; return 1
-    }
-    if grep -e ' -tt ' ssh; then
-      echo "$playbook asked for a terminal"; return 1
-    fi
-  done
+# without_terminal <playbook> [args]: a dry run of the playbook runs modules on the host, and none with a terminal.
+# It may stop at what the container lacks, after its first modules.
+without_terminal() {
+  : >ssh
+  # shellcheck disable=SC2154 # test_host.bash sets it
+  run ansible-playbook -i "$inventory" "autark8s.host.$1" --check "${@:2}"
+  grep -q AnsiballZ ssh || {
+    echo "$1 ran no module: $output"; return 1
+  }
+  if grep -e ' -tt ' ssh; then
+    echo "$1 asked for a terminal"; return 1
+  fi
+}
+
+@test "each play for a host that is set up runs its modules without a terminal" {
+  without_terminal host
+  without_terminal host --start-at-task "Refuse a host without its trusted roots"
+  [[ $output == *"PLAY [Set up a host]"*"Gathering Facts"* ]]
+  without_terminal reboot
+  without_terminal update
+  without_terminal update --start-at-task "Install that version of Alloy"
+  [[ $output == *"PLAY [Move Alloy to the version its role names]"*"Gathering Facts"* ]]
 }
