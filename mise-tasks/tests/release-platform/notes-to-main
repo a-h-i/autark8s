@@ -169,7 +169,7 @@ journey_scripts() {
   run "$repo/scripts/notes-to-main" v0.0.7
   [ "$status" -eq 0 ]
   [ "$(origin diff --no-renames --name-status main release-notes/v0.0.7 -- tests)" = "$(printf 'A\ttests/update-journey/v0.0.7/01-same.sh\nA\ttests/update-journey/v0.0.7/02-changed.sh')" ]
-  grep -qF 'scripts of v0.0.7 come along in `tests/update-journey/v0.0.7/`.' "$GH_LOG"
+  grep -q 'scripts of v0\.0\.7 come along in `tests/update-journey/v0\.0\.7/`\.$' "$GH_LOG"
 }
 
 @test "starts from main as origin has it now, not as it was fetched" {
