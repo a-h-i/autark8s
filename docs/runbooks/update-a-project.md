@@ -9,7 +9,7 @@ A v0.0 project's CLI has no `update`: its first update needs v0.1's or a newer C
 
 ## 1. The first update of an older project
 
-It needs the GitHub CLI (`gh`), installed and logged in. A v0.0 project's CLI doesn't know `update`, so the CLI of the release these docs describe, `@AUTARK8S_TAG@`, is started by hand. From then on, the project's own CLI runs `update`. mise installs it without checking who built it, so check the archive first.
+It needs the GitHub CLI (`gh`), installed and logged in. A v0.0 project's CLI doesn't know `update`, so the CLI of the release these docs describe, `@AUTARK8S_TAG@`, is started by hand. From then on, the project's own CLI runs `update`. Check that the release workflow built the archive before you run it.
 
 1. **Download the CLI's archive** of `@AUTARK8S_TAG@` for your machine (`<os>` is `linux` or `darwin`; `<arch>` is `amd64` or `arm64`):
 
@@ -26,15 +26,17 @@ It needs the GitHub CLI (`gh`), installed and logged in. A v0.0 project's CLI do
 
    - Expected: it exits with status 0 (in a terminal it prints `Verification succeeded!`). Anything else, stop: the archive isn't the release's.
 
-3. **Run the update with that release's CLI,** from the project's root:
+3. **Unpack and run that CLI** from the project's root, then remove `/tmp/autark8s-cli`:
 
    ```sh
-   MISE_MINIMUM_RELEASE_AGE=0 mise exec autark8s@@AUTARK8S_TAG@ -- autark8s update
+   tar -xzf /tmp/autark8s-cli/autark8s-*-<os>-<arch>.tar.gz -C /tmp/autark8s-cli &&
+     /tmp/autark8s-cli/bin/autark8s update &&
+     rm -rf /tmp/autark8s-cli
    ```
 
-   - `MISE_MINIMUM_RELEASE_AGE=0` is needed because mise waits a day after a release before it installs it, and the project doesn't exempt `autark8s` from that wait until this update writes the setting. It is safe here because step 2 checked the archive.
-   - It must run in the project: outside it, mise doesn't know the `autark8s` name.
    - That run is `update` itself: what section 2 says from its step 2 on is what it does.
+   - If `update` stops, `/tmp/autark8s-cli` stays: run `/tmp/autark8s-cli/bin/autark8s update --continue` or `--abort` instead of the `mise exec` commands it prints.
+   - Remove `/tmp/autark8s-cli` once the update ends: `rm -rf /tmp/autark8s-cli`.
 
 ## 2. The update
 
