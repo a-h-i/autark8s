@@ -1,0 +1,9 @@
+component: Fixed
+kind: cluster
+body: |-
+  OpenBao 2.7 refuses the audit device that the platform asked for on the first start, so OpenBao stayed sealed and everything that reads from it waited. Every release before this one has the fault. The server's configuration declares the device now, so it is there before the first request, and OpenBao's API makes no other.
+custom:
+  Title: |-
+    OpenBao starts on a new cluster again.
+  Action: |-
+    if an earlier release left your new OpenBao sealed, with `self-initialization failed` in its log and nothing stored in it yet, delete its three volume claims and pods once Flux has applied this release. If you set OpenBao up with a workaround that made the audit device `stdout` through the API, run `bao audit disable stdout` as an admin before you update: a replica that restarts with this release does not serve while that device exists.
