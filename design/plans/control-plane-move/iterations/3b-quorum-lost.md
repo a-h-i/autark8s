@@ -1,6 +1,6 @@
 # Iteration 3b: quorum lost
 
-Status: approved 2026-12-23, amended 2026-12-24 ([the pages' rules](#the-choices)). Built: 4a-i and 4a-ii, which are scenarios 1, 7, 16, 17, 18, the first half of 12, and the part of 2 that names what is left. Next: 4b, then 6.
+Status: approved 2026-12-23, amended 2026-12-24 ([the pages' rules](#the-choices)). Built: 4a-i and 4a-ii, which are scenarios 1, 7, 16, 17, 18, the first half of 12, and the part of 2 that names what is left. Next: 4b, then 8 and 9, then 6.
 
 **Decided (Ahmed, 2026-12-23).** The reasons, and what was rejected, are in [The choices](#the-choices).
 
@@ -165,9 +165,9 @@ Each is a page change with the stage that proves it. 4a-i merged as [#1209](http
 | merged | 4a-i  | Both all-lost pages refuse when a control plane is left                   | 7, 17        | nothing more                                  | 55 min        |
 | merged | 4a-ii | Stopped control planes are started, or the survivor's reader stops safely | 16, 18, 1, 2 | 4a-i, the editor's rename of the restore page | 55 min        |
 | 3rd    | 4b    | One survives, the others are gone                                         | 3, 4, 11     | 4a-ii                                         | 65 min        |
-| 4th    | 6     | One survives, the others' hosts are dead                                  | 6            | 4b, the dead-host page (3a)                   | 95 min        |
-| later  | 2     | Every control plane lost, with a snapshot                                 | 8            | 4a-i                                          | 60 min        |
-| later  | 3     | Every control plane lost, without a snapshot                              | 9            | 2                                             | 65 min        |
+| 4th    | 2     | Every control plane lost, with a snapshot                                 | 8            | 4a-i                                          | 60 min        |
+| 5th    | 3     | Every control plane lost, without a snapshot                              | 9            | 2                                             | 65 min        |
+| 6th    | 6     | One survives, the others' hosts are dead                                  | 6            | 4b, the dead-host page (3a)                   | 95 min        |
 | later  | 1     | A damaged snapshot is retried safely                                      | 12           | 4a-ii                                         | 45 min        |
 | last   | 5     | One survives and has restarted                                            | 5            | 4b                                            | 85 min        |
 
@@ -180,6 +180,7 @@ Each is a page change with the stage that proves it. 4a-i merged as [#1209](http
 - **Old VMs that return after a recovery are a test of their own** in 18, never part of the run that shows a clean recovery (3, 4, 6).
 - **The times are estimates.** A cluster of three was built in 28 minutes, with 34 GiB, and the recoveries were timed by hand. With the breaks, a pull request takes 2 to 4 hours; two stages fit side by side with 70 GiB free.
 - **The entry page sends nobody to a widened page before its stage has passed.**
+- **Order (Ahmed, 2026-12-28):** 4b, then 8 and 9, which are no longer deferred, then 6. Deferred: 5, and 12's retry.
 
 ## The choices
 

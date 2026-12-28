@@ -6,7 +6,7 @@ A plan, not a description of the repo. It began as the plan for moving a control
 
 **Where things stand (2026-12-28):** the entry page, the move, one of three lost, stopped control planes, the three recoveries of a cluster's only control plane, and a host that is gone for good are published, and each but the entry page has a stage. Still ending at "ask for help": a cluster of three that lost two or all of its control planes. [tracking.md](tracking.md) has every open item.
 
-**Next step:** iteration 3a is built, and [its scenarios](iterations/3a-dead-host.md) wait to be accepted; an agent walks scenario 5 with only the published pages. Then 4b of iteration 3b.
+**Next step:** 4b of [iteration 3b](iterations/3b-quorum-lost.md#pull-requests), one control plane that survives, is being built. Then its scenarios 8 and 9, then 6. Iteration 3a is accepted (2026-12-28); an agent still walks its scenario 5 with only the published pages.
 
 **Tracked in:** [#1160](https://github.com/a-h-i/autark8s/issues/1160), the plan's issue. It resolves [#1028](https://github.com/a-h-i/autark8s/issues/1028), [#995](https://github.com/a-h-i/autark8s/issues/995) and [#956](https://github.com/a-h-i/autark8s/issues/956), and gives [#378](https://github.com/a-h-i/autark8s/issues/378) its page.
 

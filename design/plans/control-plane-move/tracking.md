@@ -37,12 +37,13 @@ All are published.
 
 ## Iteration 3b: quorum lost
 
-| Item                                                                                                                                                                                   | Kind            |
-| -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------- |
-| 4b: the etcd restore covers a running control plane without quorum, and a sync answered yes makes the lost ones again; a stage that loses two of three                                 | write and prove |
-| 6: the same with the lost control planes' hosts dead, after 3a                                                                                                                         | write and prove |
-| Whether a survivor that lagged misses the last writes                                                                                                                                  | discover        |
-| Deferred by [the cut](iterations/3b-quorum-lost.md#the-choices): every control plane of three lost, with a snapshot and without; a damaged snapshot retried; a survivor that restarted | none now        |
+| Item                                                                                                                                                   | Kind            |
+| ------------------------------------------------------------------------------------------------------------------------------------------------------ | --------------- |
+| 4b: the etcd restore covers a running control plane without quorum, and a sync answered yes makes the lost ones again; a stage that loses two of three | write and prove |
+| 6, after 8 and 9: the same with the lost control planes' hosts dead                                                                                    | write and prove |
+| Whether a survivor that lagged misses the last writes                                                                                                  | discover        |
+| 8 and 9, after 4b: every control plane lost in a cluster that had several, with a snapshot and without                                                 | write and prove |
+| Deferred: a damaged snapshot retried; a survivor that restarted                                                                                        | none now        |
 
 ## Iteration 4: proven as written
 
