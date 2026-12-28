@@ -70,6 +70,8 @@ func TestTabOffersNames(t *testing.T) {
 		"server create --namespace ":               {"dev", "other"},
 		"server stop ":                             {host, "srv-0001\tother, stopped"},
 		"server reset ":                            {host},
+		"server console ":                          {host, "srv-0001\tother, stopped"},
+		"service logs ":                            {"dns", "git", "acme", "s3", "registry", "oidc"},
 		"server ls --namespace ":                   {"dev", "other"},
 		"vswitch show ":                            {"vsw-91c2\tdev, VLAN-100"},
 		"vswitch attach vsw-91c2 ":                 nil,
