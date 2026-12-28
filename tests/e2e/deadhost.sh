@@ -39,7 +39,6 @@ e2e_deadhost_project() {
       e2e_extra_hosts
       yq -i '.node_pools.worker.nodes.small-worker-2 = {"host": "small-host", "vcpu": 2, "cpu_pool": "shared", "cpu_shares": 1024,
         "memory_mib": 6144, "storage_pool": "vms", "system_disk_gib": 20, "ip_last_octet": 12}' "$file"
-      export E2E_NODES='["small-cp-1","small-worker-1","small-worker-2"]'
       ;;
     *) e2e_extra_hosts ;;
   esac

@@ -393,6 +393,9 @@ fi
 if [[ $E2E_STAGE == deadhost* ]]; then
   # shellcheck source=tests/e2e/deadhost.sh
   source "$here/deadhost.sh"
+  if [[ $E2E_STAGE == deadhost-snapshot ]]; then
+    export E2E_NODES='["small-cp-1","small-worker-1","small-worker-2"]'
+  fi
   e2e_step deadhost-project "$E2E_WORK/deadhost-project.log" e2e_deadhost_project
 fi
 if [[ $E2E_STAGE == upgrade ]]; then
