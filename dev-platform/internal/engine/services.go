@@ -8,6 +8,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log"
 	"net"
 	"net/netip"
 	"os"
@@ -189,7 +190,7 @@ func (e *Engine) unitUp(ctx context.Context, name string, kind protocol.ServiceK
 }
 
 // serviceUp starts or restarts a namespace's service of a kind. A failure of one that starts on demand stops its unit
-// and is recorded.
+// and is recorded, unless its container runs.
 func (e *Engine) serviceUp(ctx context.Context, ns namespaceRecord, kind protocol.ServiceKind, restart bool) error {
 	if kind == protocol.ServiceDNS {
 		return e.dnsUp(ctx, ns, restart)
@@ -212,20 +213,31 @@ func (e *Engine) comeUp(ctx context.Context, ns namespaceRecord, kind protocol.S
 	case protocol.ServiceOIDC:
 		start = e.oidcStart
 	}
+	down := false
 	if failure = start(ctx, ns, restart); failure != nil {
-		failure = errors.Join(failure, e.services.Containers.Stop(ctx, serviceUnit(ns.Name, kind)))
+		unit := serviceUnit(ns.Name, kind)
+		reading, cancel := context.WithTimeout(context.WithoutCancel(ctx), killTimeout)
+		defer cancel()
+		state, stateErr := e.serviceState(reading, unit)
+		failure = errors.Join(failure, stateErr)
+		if down = stateErr == nil && state != protocol.ServiceRunning; down {
+			failure = errors.Join(failure, e.services.Containers.Stop(ctx, unit))
+		}
 	}
-	return failure, e.store.inTx(ctx, func(tx storeTx) error { return tx.setServiceFailed(ctx, ns.Name, kind, failure != nil) })
+	return failure, e.store.inTx(ctx, func(tx storeTx) error { return tx.setServiceFailed(ctx, ns.Name, kind, down) })
 }
 
-// upWhenRecorded brings a namespace's service that starts on demand up when the record holds one, failing only to
-// record its failure.
+// upWhenRecorded brings a namespace's service that starts on demand up when the record holds one. It logs why one did not
+// come up, and fails only to record that.
 func (e *Engine) upWhenRecorded(ctx context.Context, ns namespaceRecord, kind protocol.ServiceKind, restart bool) error {
 	_, found, err := e.store.service(ctx, ns.Name, kind)
 	if err != nil || !found {
 		return err
 	}
-	_, err = e.comeUp(ctx, ns, kind, restart)
+	failure, err := e.comeUp(ctx, ns, kind, restart)
+	if failure != nil {
+		log.Printf("the start of namespace %s's %s service failed: %v", ns.Name, serviceName(kind), failure)
+	}
 	return err
 }
 
