@@ -184,9 +184,6 @@ func (o Options) proceed(st *state) error {
 					return err
 				}
 				if msg != "" {
-					if len(st.Taken) == 0 {
-						return errors.New(msg)
-					}
 					last := st.Taken[len(st.Taken)-1]
 					fmt.Fprintf(o.Out, "%s\nended cleanly at %s, short of %s: merge %s, migrate the cluster(s) above on %s, then run update again\n", msg, last, st.Target, st.Branch, last)
 					break

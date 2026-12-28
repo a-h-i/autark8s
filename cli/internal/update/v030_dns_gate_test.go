@@ -201,6 +201,7 @@ func TestV030UpdateRefusesBeforeBranchAndVerifyFromLastV02(t *testing.T) {
 			git(t, root, "commit", "-qm", name)
 			head := git(t, root, "rev-parse", "HEAD")
 			branches := git(t, root, "branch", "--list")
+			status := git(t, root, "status", "--porcelain")
 
 			_, err := runUpdate(t, root, update.Options{
 				Releases:  releases("v0.2.5", "v0.3.0"),
@@ -215,8 +216,8 @@ func TestV030UpdateRefusesBeforeBranchAndVerifyFromLastV02(t *testing.T) {
 			if strings.Contains(err.Error(), "verify must not run") {
 				t.Errorf("%s: verify ran before DNS gate: %v", name, err)
 			}
-			if git(t, root, "rev-parse", "HEAD") != head || git(t, root, "branch", "--list") != branches {
-				t.Errorf("%s: refused update changed git state", name)
+			if git(t, root, "rev-parse", "HEAD") != head || git(t, root, "branch", "--list") != branches || git(t, root, "status", "--porcelain") != status {
+				t.Errorf("%s: refused update changed git state or working tree", name)
 			}
 			if _, serr := os.Stat(stateDir(root)); !os.IsNotExist(serr) {
 				t.Errorf("%s: refused update wrote .git/autark8s-update/", name)
@@ -272,6 +273,11 @@ func TestV030UpdateAdvancesWhenMigratedOrKeepingOwnDNSTF(t *testing.T) {
 			if _, ok := files["tofu/clusters/ci/dns.tf"]; ok {
 				if _, err := os.Stat(filepath.Join(root, "tofu/clusters/ci/dns.tf")); err != nil {
 					t.Errorf("%s: own dns.tf was removed: %v", name, err)
+				}
+			}
+			if wantVars, ok := files["kubernetes/settings/dns-vars.yaml"]; ok {
+				if got := read(t, root, "kubernetes/settings/dns-vars.yaml"); got != wantVars {
+					t.Errorf("%s: custom dns-vars.yaml changed:\ngot:\n%s\nwant:\n%s", name, got, wantVars)
 				}
 			}
 		})

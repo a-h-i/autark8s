@@ -81,7 +81,6 @@ generated_dns() {
 }
 
 @test "cluster sync and check unconditionally refuse retired v0.1 DNS entries without writer files or ACME issuers" {
-  copy_project forgejo
   local entry
   for entry in \
     "controllers:resources:../../autark8s/controllers/external-dns" \
@@ -98,13 +97,20 @@ generated_dns() {
       printf 'apiVersion: kustomize.config.k8s.io/v1beta1\nkind: Kustomization\nresources: []\n' >"kubernetes/ci/$layer/kustomization.yaml"
     fi
     yq -i ".$list += [\"$path\"]" "kubernetes/ci/$layer/kustomization.yaml"
-    run autark8s cluster sync ci --files-only
-    [ "$status" -ne 0 ] || {
-      echo "$entry: expected sync refusal"; return 1
-    }
-    [[ "$output" == *"$path"* && "$output" == *"https://autark8s.org/docs/v0.2/runbooks/move-a-cluster-off-dns-tf/"* && "$output" == *"autark8s cluster sync ci --files-only"* ]] || {
-      echo "$entry: unexpected sync output: $output"; return 1
-    }
+    git init -q && git -c user.name=Test -c user.email=test@example.com add -A && git -c user.name=Test -c user.email=test@example.com commit -qm base
+    local flag
+    for flag in --files-only --check; do
+      run autark8s cluster sync ci "$flag"
+      [ "$status" -ne 0 ] || {
+        echo "$entry ($flag): expected sync refusal"; return 1
+      }
+      [[ "$output" == *"$path"* && "$output" == *"https://autark8s.org/docs/v0.2/runbooks/move-a-cluster-off-dns-tf/"* && "$output" == *"autark8s cluster sync ci --files-only"* ]] || {
+        echo "$entry ($flag): unexpected sync output: $output"; return 1
+      }
+      [ -z "$(git status --porcelain)" ] || {
+        echo "$entry ($flag): sync wrote files: $(git status --porcelain)"; return 1
+      }
+    done
     run autark8s check --only cluster-files
     [ "$status" -ne 0 ] || {
       echo "$entry: expected check refusal"; return 1
@@ -112,11 +118,24 @@ generated_dns() {
     [[ "$output" == *"$path"* && "$output" == *"https://autark8s.org/docs/v0.2/runbooks/move-a-cluster-off-dns-tf/"* ]] || {
       echo "$entry: unexpected check output: $output"; return 1
     }
+    [ -z "$(git status --porcelain)" ] || {
+      echo "$entry: check wrote files: $(git status --porcelain)"; return 1
+    }
     rm -rf "$fx"
   done
 }
 
 @test "kustomize fails on removed v0.1 DNS manifest paths while migrated forgejo ADI clusters build cleanly" {
+  local work="$BATS_TEST_TMPDIR/k"
+  mkdir -p "$work"
+  cp -R "$repo/kubernetes" "$work/autark8s"
+  local control="$work/control"
+  mkdir -p "$control"
+  printf 'apiVersion: kustomize.config.k8s.io/v1beta1\nkind: Kustomization\ncomponents:\n  - ../autark8s/configs/letsencrypt-dns01/provider/adi\n' >"$control/kustomization.yaml"
+  run kustomize build "$control"
+  [ "$status" -eq 0 ] || {
+    echo "positive control failed: $output"; return 1
+  }
   local rel overlay
   for rel in \
     controllers/external-dns/provider/azure-dns \
@@ -124,14 +143,17 @@ generated_dns() {
     configs/letsencrypt-dns01 \
     configs/letsencrypt-dns01/provider/azure-dns \
     configs/letsencrypt-dns01/provider/route53; do
-    overlay="$BATS_TEST_TMPDIR/overlay-$(echo "$rel" | tr / -)"
+    overlay="$work/overlay-$(echo "$rel" | tr / -)"
     mkdir -p "$overlay"
     local field=resources
     [[ $rel == */provider/* ]] && field=components
-    printf 'apiVersion: kustomize.config.k8s.io/v1beta1\nkind: Kustomization\n%s:\n  - %s/%s\n' "$field" "$repo/kubernetes" "$rel" >"$overlay/kustomization.yaml"
+    printf 'apiVersion: kustomize.config.k8s.io/v1beta1\nkind: Kustomization\n%s:\n  - ../autark8s/%s\n' "$field" "$rel" >"$overlay/kustomization.yaml"
     run kustomize build "$overlay"
     [ "$status" -ne 0 ] || {
       echo "$rel unexpectedly built"; return 1
+    }
+    [[ "$output" == *"no such file or directory"* || "$output" == *"unable to find one of"* ]] || {
+      echo "$rel failed for an unexpected reason: $output"; return 1
     }
   done
   copy_project forgejo

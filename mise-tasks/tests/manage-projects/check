@@ -2149,16 +2149,6 @@ cilium_values() {
   [ "$status" -eq 0 ]
 }
 
-# dns_fixture: a cluster a on Flux whose controllers and configs layers each list the platform's DNS folder and
-# its provider Component.
-dns_fixture() {
-  local k=$fx/kubernetes/a
-  mkdir -p "$k/controllers" "$k/configs"
-  touch "$k/a.autark8s.yaml"
-  printf 'apiVersion: kustomize.config.k8s.io/v1beta1\nkind: Kustomization\nresources:\n  - ../../autark8s/controllers/external-dns\ncomponents:\n  - ../../autark8s/controllers/external-dns/provider/route53\n' >"$k/controllers/kustomization.yaml"
-  printf 'apiVersion: kustomize.config.k8s.io/v1beta1\nkind: Kustomization\nresources:\n  - ../../autark8s/configs/letsencrypt-dns01\ncomponents:\n  - ../../autark8s/configs/letsencrypt-dns01/provider/route53\n' >"$k/configs/kustomization.yaml"
-}
-
 @test "dns-provider is retired and cluster-files rejects v0.1 external-dns with v0.3.0 guidance" {
   run autark8s_check --root "$fx" --only dns-provider
   [ "$status" -ne 0 ]

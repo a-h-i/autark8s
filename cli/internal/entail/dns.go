@@ -709,7 +709,7 @@ func (p *Plan) refuseOwnBridge(controllers string) error {
 	if err != nil || entry == "" {
 		return err
 	}
-	return fmt.Errorf("%s lists %s under %s, which the cluster's DNS providers in autark8s.yaml bring: remove it there, as %s lists it; a cluster still on v0.1's external-dns keeps its entries until its records move, so remove its writer file instead, as %s says", file, entry, list, Folder, LegacyDNSRunbook)
+	return fmt.Errorf("%s lists %s under %s, which the cluster's DNS providers in autark8s.yaml bring: remove it there, as %s lists it", file, entry, list, Folder)
 }
 
 // noteConfigsGenerated ensures the cluster's configs kustomization exists and lists generated.

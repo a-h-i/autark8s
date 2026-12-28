@@ -565,8 +565,12 @@ func TestDNSRefusesThePlatformsADIBridgeInTheClustersOwnList(t *testing.T) {
 	root := dnsProject(t, "main")
 	write(t, root, ownFile, "kind: Kustomization\nresources:\n  - ../../autark8s/controllers/adi-bridge\n")
 	_, err := For(root, "t", twoProviders)
-	if err == nil || !strings.Contains(err.Error(), "which the cluster's DNS providers in autark8s.yaml bring") || !strings.Contains(err.Error(), "https://autark8s.org/docs/v0.2/runbooks/move-a-cluster-off-dns-tf/") {
-		t.Errorf("got %v", err)
+	if err == nil {
+		t.Fatal("expected refusal for hand-listed adi-bridge")
+	}
+	want := "kubernetes/t/controllers/kustomization.yaml lists ../../autark8s/controllers/adi-bridge under resources, which the cluster's DNS providers in autark8s.yaml bring: remove it there, as generated lists it"
+	if err.Error() != want {
+		t.Errorf("got %q, want %q", err.Error(), want)
 	}
 }
 
