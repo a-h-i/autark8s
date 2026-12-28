@@ -164,7 +164,7 @@ func List(ctx context.Context, root string, out io.Writer) error {
 // Status resolves a recorded server number before considering the main IP.
 func Status(ctx context.Context, root, name string, noSSH bool, out io.Writer) error {
 	if !topology.IsName(name) {
-		return fmt.Errorf("unknown host %q", name)
+		return topology.NotAHostName(name)
 	}
 	h, err := readHost(topology.HostFile(root, name))
 	if os.IsNotExist(err) {

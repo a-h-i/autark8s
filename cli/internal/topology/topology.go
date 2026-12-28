@@ -36,6 +36,9 @@ func NoHostFile(host string) error {
 	return fmt.Errorf("no host file for %s: %s", host, filepath.ToSlash(HostFile("", host)))
 }
 
+// NotAHostName is the error for a name no host can have.
+func NotAHostName(name string) error { return fmt.Errorf("%q is not a host's name", name) }
+
 // VSwitchFile is the path of the vSwitch's topology file in the project at root.
 func VSwitchFile(root, vswitch string) string {
 	return filepath.Join(root, "topology", "vswitches", vswitch+".yaml")
@@ -315,7 +318,7 @@ func ReadHostAddress(root, host string) (string, error) {
 func ReadHost(root, host string) (Host, error) {
 	path := HostFile(root, host)
 	if !IsName(host) {
-		return Host{}, fmt.Errorf("%q is not a host's name", host)
+		return Host{}, NotAHostName(host)
 	}
 	var file struct {
 		Address  string   `yaml:"address"`

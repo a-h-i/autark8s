@@ -68,7 +68,7 @@ func TestInstallWithABadNameReplacesNoPassphrase(t *testing.T) {
 	}
 	t.Setenv("PATH", tools+string(os.PathListSeparator)+os.Getenv("PATH"))
 	_, err := runHost(t, "--project", root, "host", "install", "host-a", "1u-server", "--apply")
-	if err == nil || !strings.Contains(err.Error(), `no host "1u-server"`) {
+	if err == nil || !strings.Contains(err.Error(), `"1u-server" is not a host's name`) {
 		t.Errorf("got %v", err)
 	}
 	if _, err := os.Stat(ran); err == nil {

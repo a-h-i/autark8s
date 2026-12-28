@@ -97,7 +97,7 @@ func TestAClustersTopologyFileRefusesWhatWouldNotWork(t *testing.T) {
 		"a host the project lacks":       {func(c *Cluster) { c.Hosts = []string{"host-9"} }, "no host file for host-9"},
 		"a second host it lacks":         {func(c *Cluster) { c.Hosts = []string{"host-1", "host-9"} }, "no host file for host-9"},
 		"a host named twice":             {func(c *Cluster) { c.Hosts = []string{"host-1", "host-1"} }, "host host-1 is named twice"},
-		"a host's name with a slash":     {func(c *Cluster) { c.Hosts = []string{"../x"} }, `host "../x" is not a host's name`},
+		"a host's name with a slash":     {func(c *Cluster) { c.Hosts = []string{"../x"} }, `"../x" is not a host's name`},
 		"no host":                        {func(c *Cluster) { c.Hosts = nil }, "a cluster needs at least one host"},
 		"a volume group the host lacks":  {func(c *Cluster) { c.StoragePool = "fast" }, "host host-1 has no volume group fast (it has: data, vms)"},
 		"no volume group":                {func(c *Cluster) { c.StoragePool = "" }, "storage pool is empty"},

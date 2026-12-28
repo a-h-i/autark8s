@@ -29,6 +29,9 @@ func Look(ctx context.Context, env tool.Env, host string) (Seen, error) {
 		return Seen{}, err
 	}
 	seen := Seen{Host: host, Hosts: hosts}
+	if !topology.IsName(host) {
+		return Seen{}, topology.NotAHostName(host)
+	}
 	if !slices.Contains(hosts, host) {
 		return Seen{}, topology.NoHostFile(host)
 	}

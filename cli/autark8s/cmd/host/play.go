@@ -128,7 +128,7 @@ func playCommand(v playVerb) *cobra.Command {
 func checkHosts(root string, hosts []string) error {
 	for _, h := range hosts {
 		if project.CheckHostName(h) != nil {
-			return fmt.Errorf("no host %q: a host is named by its file in topology/hosts/", h)
+			return topology.NotAHostName(h)
 		}
 		if _, err := os.Stat(topology.HostFile(root, h)); err != nil {
 			return topology.NoHostFile(h)
