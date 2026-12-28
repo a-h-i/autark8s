@@ -1,0 +1,187 @@
+# Restoring a Postgres database to an earlier moment
+
+Brings a database back to a moment before its data went wrong, such as just before a migration dropped a table. It restores into a new cluster beside the old one, then points the app at it. The commands are Forgejo's: its database `db-postgres` is restored as `db-postgres-r1`.
+
+**Run once,** on a single-node kind cluster with a one-instance database of a few megabytes and an S3 server beside the cluster. Not run: a cluster that reads its project from Git (the run's Flux read an artifact of it), a real object store, a large database, several instances, a database whose old cluster is gone, or another app.
+
+- **Needs:**
+  - the time to go back to, in UTC, such as `2026-01-31T14:04:00Z`;
+  - the old database running, and its store holding its backups;
+  - the app's folder of your project, and the cluster's kubeconfig (`eval "$(autark8s cluster kubeconfig <cluster>)"`).
+- **Leaves:** the app on the restored database, and the old database, untouched, until you remove it.
+- **You lose:** what was written to the database after that time. The repositories on Forgejo's volume are not rolled back.
+
+**If a step shows something else, stop there.** Keep the old cluster and the bucket as they are.
+
+Change the cluster by commit: Flux puts back what you change by hand. After each push, have Flux fetch it, and it applies it:
+
+```sh
+flux reconcile source git flux-system
+```
+
+## 1. Check that a backup is older than the time
+
+```sh
+kubectl -n forgejo get backups.postgresql.cnpg.io -o custom-columns=CLUSTER:.spec.cluster.name,PHASE:.status.phase,STOPPED:.status.stoppedAt
+```
+
+Expected: a `db-postgres` backup that is `completed` and stopped before your time. With none, this database can't go back that far.
+
+## 2. Stop the app
+
+Suspend Forgejo's Helm release, or Flux puts its pod back. In `apps/forgejo/kustomization.yaml`, add this item to `patches`, then commit and push:
+
+```yaml
+patches:
+  - target: { kind: HelmRelease, name: forgejo }
+    patch: |
+      - { op: add, path: /spec/suspend, value: true }
+```
+
+```sh
+kubectl -n forgejo get helmrelease forgejo -o jsonpath='{.spec.suspend}'
+```
+
+Expected: `true`. Then:
+
+```sh
+kubectl -n forgejo scale deployment forgejo --replicas=0
+kubectl -n forgejo get deployment forgejo
+```
+
+Expected: `0/0`.
+
+## 3. Archive the last changes
+
+The store receives changes a segment at a time, so the newest may still be only in the database.
+
+```sh
+primary=$(kubectl -n forgejo get clusters.postgresql.cnpg.io db-postgres -o jsonpath='{.status.currentPrimary}')
+kubectl -n forgejo exec "$primary" -c postgres -- psql -Atc "select pg_walfile_name(pg_switch_wal())"
+```
+
+It prints a segment's name. Then:
+
+```sh
+kubectl -n forgejo exec "$primary" -c postgres -- psql -Atc "select last_archived_wal from pg_stat_archiver"
+```
+
+Expected, within a minute: that name, or a later one. Until then it shows an earlier one: run it again. If it stays earlier, the database isn't reaching its store: `kubectl -n forgejo logs "$primary" -c plugin-barman-cloud` says why.
+
+## 4. Create the restored cluster
+
+In `apps/forgejo/db-postgres/`, copy `cluster.yaml` to `cluster-r1.yaml`. In the copy, change `metadata.name`, replace the whole of `spec.bootstrap` and add `spec.externalClusters`. Keep the rest, `plugins` included:
+
+```yaml
+metadata:
+  name: db-postgres-r1
+  namespace: forgejo
+spec:
+  bootstrap:
+    recovery:
+      source: before
+      # Without these two, the operator writes the Secret for a user and a database named app.
+      database: forgejo
+      owner: forgejo
+      recoveryTarget:
+        targetTime: "2026-01-31T14:04:00Z"
+  externalClusters:
+    - name: before
+      plugin:
+        name: barman-cloud.cloudnative-pg.io
+        parameters:
+          barmanObjectName: db-postgres
+          serverName: db-postgres
+```
+
+Give the new cluster the old one's backup schedule and network policies, and let the app reach it:
+
+```sh
+cd kubernetes/<cluster>/apps/forgejo/db-postgres
+sed 's/db-postgres/db-postgres-r1/g' scheduledbackup.yaml > scheduledbackup-r1.yaml
+sed 's/db-postgres/db-postgres-r1/g' networkpolicy.yaml > networkpolicy-r1.yaml
+cat >> networkpolicy-r1.yaml <<'EOF'
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: forgejo-to-db-postgres-r1
+  namespace: forgejo
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: forgejo
+      app.kubernetes.io/instance: forgejo
+  policyTypes:
+    - Egress
+  egress:
+    - to:
+        - podSelector:
+            matchLabels:
+              cnpg.io/cluster: db-postgres-r1
+      ports:
+        - protocol: TCP
+          port: 5432
+EOF
+```
+
+In `kustomization.yaml` there, add `cluster-r1.yaml`, `scheduledbackup-r1.yaml` and `networkpolicy-r1.yaml` to `resources`. Commit and push.
+
+```sh
+kubectl -n forgejo get clusters.postgresql.cnpg.io,pods
+```
+
+Expected: `db-postgres-r1` reaches `Cluster in healthy state`, in about a minute for a small database.
+
+- **It stays at `Waiting for the instances to become active`:** its pod can't reach the store. Check that `networkpolicy-r1.yaml` is listed.
+- **`Cluster is unrecoverable`:** `kubectl -n forgejo logs db-postgres-r1-1 --all-containers | grep -i error` says why.
+  - `WAL file 0000… does not exist`: step 3's segment was not archived yet. The pod retries. The same message about a `.history` file is normal.
+  - `Expected empty archive`: the store already holds a `db-postgres-r1`, from an earlier try. Use `-r2` in every name of this page.
+
+## 5. Check the data
+
+```sh
+kubectl -n forgejo exec -it db-postgres-r1-1 -c postgres -- psql -d forgejo
+```
+
+Look for what was lost. A wrong time: remove the three files from `resources`, commit and push, and repeat step 4 with `-r2`.
+
+```sh
+kubectl -n forgejo get backups.postgresql.cnpg.io
+```
+
+Expected: a `db-postgres-r1` backup, `completed`. Wait for it.
+
+## 6. Point the app at it
+
+First remove what did the damage: a migration that runs as the app starts would run again. Then, in `apps/forgejo/kustomization.yaml`, replace step 2's patch with this one, and commit and push:
+
+```yaml
+patches:
+  - target: { kind: HelmRelease, name: forgejo }
+    patch: |
+      - { op: add, path: /spec/values/gitea/config/database/HOST, value: db-postgres-r1-rw:5432 }
+      - { op: replace, path: /spec/values/gitea/additionalConfigFromEnvs/0/valueFrom/secretKeyRef/name, value: db-postgres-r1-app }
+```
+
+```sh
+kubectl -n forgejo get deployment forgejo
+```
+
+Expected, within a few minutes: `1/1`. The new patch leaves out `suspend`, so the release runs again. Sign in and look for what was lost. A pod stuck in `Init`: `kubectl -n forgejo logs deployment/forgejo -c configure-gitea` names the database error.
+
+**Keep this patch:** the platform's Forgejo names `db-postgres`. A later restore takes `db-postgres-r1` as the old database, `serverName` included, and `-r2` as the new one. `barmanObjectName` stays `db-postgres`.
+
+## 7. Later, remove the old database
+
+Once you have used the restored database long enough to trust it. This deletes the old database's volume.
+
+In `apps/forgejo/db-postgres/kustomization.yaml`, remove `cluster.yaml`, `scheduledbackup.yaml` and `networkpolicy.yaml` from `resources`, delete those files, commit and push. Keep `objectstore.yaml` and the credential: the restored cluster uses them.
+
+```sh
+kubectl -n forgejo get clusters.postgresql.cnpg.io,pvc
+```
+
+Expected: only `db-postgres-r1` and its volume, beside the app's own.
+
+The bucket's `db-postgres/` folder stays, and is the only way back to a time before this restore. Delete it yourself once you no longer need that.
