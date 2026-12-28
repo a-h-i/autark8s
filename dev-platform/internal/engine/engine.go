@@ -283,15 +283,22 @@ func (e *Engine) makeNetwork(ctx context.Context, ns namespaceRecord) (protocol.
 	if err := e.dnsUp(ctx, ns, made); err != nil {
 		return protocol.Namespace{}, &serviceNotStarted{err}
 	}
+	var warnings []protocol.ServiceWarning
 	for _, kind := range protocol.ServiceKinds {
 		if kind == protocol.ServiceDNS {
 			continue
 		}
-		if err := e.upWhenRecorded(ctx, ns, kind, made); err != nil {
+		failure, err := e.upWhenRecorded(ctx, ns, kind, made)
+		if err != nil {
 			return protocol.Namespace{}, err
 		}
+		if failure != nil {
+			warnings = append(warnings, startWarning(ns.Name, kind, failure))
+		}
 	}
-	return e.view(ctx, ns)
+	view, err := e.view(ctx, ns)
+	view.Warnings = warnings
+	return view, err
 }
 
 // networkUp makes what a namespace's network lacks, and says whether nothing of it was there: its network namespace, its

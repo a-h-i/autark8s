@@ -1,5 +1,25 @@
 # Decisions
 
+### The order after iteration 3
+
+- **Decided (maintainer, 2026-12-28):** 4 (verification after), 7 (minor upgrades), 5 (the view of versions), 8 (the supported-versions warning), 6 (the etcd snapshot).
+- **Why:** v0.3 is to be more polished and mature. The command is proven only on patch upgrades, which is its largest gap, and v1.36 to v1.37 can be proven now. The snapshot waits until taking and restoring one are commands.
+- **The upgrade work ships with v0.3,** not in a patch of v0.2: #1632 and #1655 are not backported.
+
+### The check returns a state, and one serializer prints it
+
+- **Decided (maintainer, 2026-12-28):** the check of etcd and the nodes returns a state type: each control plane's etcd health, each node's `Ready` and kubelet version, and what could not be read. It builds no lines. One serializer turns a state into the lines, and every place the command runs the check uses it, so the output is consistent.
+- **Why:** the check runs at four points. Lines built where the reads happen can't answer a question such as "is a kubelet behind?", and wording written at each point drifts.
+- **It is one check in the code,** called from each point, never copied.
+- **No interface for the serializer** while text is its only format. A second format, such as JSON for the view of versions, adds one then.
+- **It lands as a refactor of its own,** which keeps the output line for line, before iteration 4 adds the kubelet version and the call after a success.
+
+### What verification after an upgrade does to the exit code
+
+- **Decided (maintainer, 2026-12-28):** after an upgrade `talosctl` reported as done, a kubelet on another version is exit 1, and the command does not say `upgraded`. A node that is not `Ready`, an etcd member that is not healthy and a read that failed are reported with exit 0.
+- **Why:** with a kubelet left behind, `upgraded` would be false, and a script that chains the upgrade and `cluster sync` would go on. The cluster's health after an upgrade that happened is reported and not judged, as before the upgrade.
+- **Rejected:** always exit 0, the rule of the check before the upgrade. Simpler, but it reports an outcome that did not happen as a success.
+
 ### The guard of the recorded output is a container test
 
 - **Decided (maintainer, 2026-12-26):** iteration 1b is one test. It runs `autark8s cluster upgrade small` on three control planes and a worker of `images/talos-test-node` in rootless podman, checks every component's version, and compares `talosctl`'s step lines with the Go tests' recording. It is a pull request of its own, after the command's.

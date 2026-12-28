@@ -886,6 +886,111 @@ func TestAStartThatFailsLeavesARunningServiceRunning(t *testing.T) {
 	}
 }
 
+func TestNamespaceUpWarnsOfAServiceWhoseStartFailed(t *testing.T) {
+	const retry = " To try again, run autark8s-dev service start s3 --namespace dev"
+	for name, c := range map[string]struct {
+		before func(w *world, ends time.Time)
+		want   func(ends time.Time) string
+	}{
+		"a renewal that fails": {
+			func(w *world, ends time.Time) {
+				w.engine.now = func() time.Time { return ends.Add(-certificateRenewal + time.Hour) }
+			},
+			func(ends time.Time) string {
+				return "no certificate now. The S3 service still runs. Its certificate ends " + ends.UTC().Format(time.DateTime+" MST") + "." + retry
+			},
+		},
+		"a certificate that ended": {
+			func(w *world, ends time.Time) { w.engine.now = func() time.Time { return ends.Add(time.Hour) } },
+			func(ends time.Time) string {
+				return "no certificate now. The S3 service still runs. Its certificate ended " + ends.UTC().Format(time.DateTime+" MST") + "." + retry
+			},
+		},
+		"a CA that was replaced": {
+			func(w *world, _ time.Time) {
+				w.netd.mu.Lock()
+				defer w.netd.mu.Unlock()
+				w.netd.trusted = nil
+			},
+			func(time.Time) string {
+				return "no certificate now. The S3 service still runs. Its certificate is from a CA that was replaced: clients that trust this workstation's store refuse it." + retry
+			},
+		},
+		"a renewal that fails with an error of a tool's": {
+			func(w *world, ends time.Time) {
+				w.engine.now = func() time.Time { return ends.Add(-certificateRenewal + time.Hour) }
+				w.containers.acme.refuse = errors.New("no certificate now")
+			},
+			func(ends time.Time) string {
+				return "no certificate now. The S3 service still runs. Its certificate ends " + ends.UTC().Format(time.DateTime+" MST") + "." + retry
+			},
+		},
+		"a service that is down": {
+			func(w *world, _ time.Time) {
+				w.containers.startFailure, w.containers.failing = &protocol.Error{Code: protocol.CodeInternal, Message: "no certificate now"}, S3Image
+				if _, err := w.client.StopService(ctxTests, "dev", protocol.ServiceS3); err != nil {
+					w.t.Fatal(err)
+				}
+			},
+			func(time.Time) string { return "no certificate now." + retry },
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			w := s3World(t)
+			ends := *w.startS3("dev").CertificateEnds
+			if ns, err := w.client.MakeNetwork(ctxTests, "dev"); err != nil || ns.Warnings != nil {
+				t.Fatalf("with every service up it warns of %+v, %v", ns.Warnings, err)
+			}
+			w.containers.acme.refuse = &protocol.Error{Code: protocol.CodeInternal, Message: "no certificate now"}
+			c.before(w, ends)
+			ns, err := w.client.MakeNetwork(ctxTests, "dev")
+			want := []protocol.ServiceWarning{{Kind: protocol.ServiceS3, Message: "the S3 service's start failed: " + c.want(ends)}}
+			if err != nil || !slices.Equal(ns.Warnings, want) {
+				t.Errorf("it warns of %+v, %v, not of %+v", ns.Warnings, err, want)
+			}
+		})
+	}
+}
+
+func TestNamespaceUpSucceedsWhenWhatItWarnsOfCannotBeRead(t *testing.T) {
+	for name, c := range map[string]struct {
+		breaks func(w *world)
+		want   string
+	}{
+		"the service's state": {
+			func(w *world) { w.containers.unreadable = devS3Unit },
+			"systemctl --user show: exit status 1",
+		},
+		"its certificate": {
+			func(w *world) {
+				w.containers.acme.refuse = errors.New("no certificate now")
+				if _, err := w.engine.store.db.Exec("UPDATE certificates SET chain = X'00' WHERE kind = 's3'"); err != nil {
+					w.t.Fatal(err)
+				}
+			},
+			"no certificate now. The S3 service still runs",
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			w := oidcWorld(t)
+			w.startS3("dev")
+			if _, err := w.client.StopService(ctxTests, "dev", protocol.ServiceOIDC); err != nil {
+				t.Fatal(err)
+			}
+			c.breaks(w)
+			ns, err := w.client.MakeNetwork(ctxTests, "dev")
+			want := []protocol.ServiceWarning{{Kind: protocol.ServiceS3,
+				Message: "the S3 service's start failed: " + c.want + ". To try again, run autark8s-dev service start s3 --namespace dev"}}
+			if err != nil || !slices.Equal(ns.Warnings, want) {
+				t.Errorf("it warns of %+v, %v, not of %+v", ns.Warnings, err, want)
+			}
+			if !w.containers.running(devOIDCUnit) {
+				t.Error("the OIDC service, which comes after, was not started")
+			}
+		})
+	}
+}
+
 func TestAStartThatFailsStopsAServiceSystemdKeepsRestarting(t *testing.T) {
 	w := s3World(t)
 	started := w.startS3("dev")
