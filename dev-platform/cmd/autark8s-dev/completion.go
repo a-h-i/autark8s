@@ -51,6 +51,7 @@ var argumentNames = map[string][]lister{
 	"service stop":   {serviceKinds},
 	"service rm":     {removableServiceKinds},
 	"zone rm":        {zoneNames},
+	"record rm":      {recordNames},
 	"repo rm":        {repositoryNames},
 	"git-key rm":     {gitKeyNames},
 	"bucket set":     {bucketNames},
@@ -236,7 +237,15 @@ var (
 	bucketNames     = inNamespace((*protocol.EngineClient).Buckets, func(b protocol.Bucket) string { return b.Name })
 	userNames       = inNamespace((*protocol.EngineClient).Users, func(u protocol.User) string { return u.Name })
 	allZoneNames    = inNamespace((*protocol.EngineClient).Zones, func(zone string) string { return zone })
+	allRecordNames  = inNamespace((*protocol.EngineClient).Records, func(r protocol.Record) string { return r.Name })
 )
+
+// recordNames is each name record ls lists, once however many addresses it has.
+func recordNames(ctx context.Context, client *protocol.EngineClient, namespace string, args []string) ([]choice, error) {
+	names, err := allRecordNames(ctx, client, namespace, args)
+	// The engine lists a name's addresses together.
+	return slices.CompactFunc(names, func(a, b choice) bool { return a.value == b.value }), err
+}
 
 // zoneNames is the zones that can be removed: all but the first, the namespace's suffix.
 func zoneNames(ctx context.Context, client *protocol.EngineClient, namespace string, args []string) ([]choice, error) {

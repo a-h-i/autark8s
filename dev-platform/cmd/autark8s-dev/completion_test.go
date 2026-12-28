@@ -38,6 +38,7 @@ func namesEngine(t *testing.T) *[]sent {
 			"/v1/namespaces/dev/repositories":     protocol.RepositoryList{Repositories: []protocol.Repository{{Name: "app"}, {Name: "a b"}, {Name: "good\tbad\x1b[31m"}}},
 			"/v1/namespaces/dev/git-keys":         protocol.GitKeyList{Keys: []protocol.GitKey{{Name: "laptop"}}},
 			"/v1/namespaces/dev/buckets":          protocol.BucketList{Buckets: []protocol.Bucket{{Name: "state"}}},
+			"/v1/namespaces/dev/records":          protocol.RecordList{Records: []protocol.Record{{Name: "api.dev.internal", Address: "198.51.100.2"}, {Name: "api.dev.internal", Address: "198.51.100.3"}, {Name: "*.apps.dev.internal", Address: "198.51.100.4"}}},
 			"/v1/namespaces/dev/users":            protocol.UserList{Users: []protocol.User{{Name: "ann@example.org"}, {Name: "-rf"}}},
 			"/v1/namespaces/nowhere/repositories": protocol.ErrorBody{Error: &protocol.Error{Code: protocol.CodeNotFound, Message: "there is no namespace nowhere"}},
 		}
@@ -75,6 +76,8 @@ func TestTabOffersNames(t *testing.T) {
 		"vswitch detach vsw-91c2 ":                 {host},
 		"service show ":                            {"dns", "git", "acme", "s3", "registry", "oidc"},
 		"service rm ":                              {"git", "acme", "s3", "registry", "oidc"},
+		"record rm --namespace dev ":               {"api.dev.internal"},
+		"record rm ":                               nil,
 		"zone rm --namespace dev ":                 {"lab.dev.internal"},
 		"repo rm --namespace dev ":                 {"app"},
 		"repo rm --namespace nowhere ":             nil,
@@ -145,7 +148,7 @@ func TestTabOffersAValueForEveryArgumentAndNoFilesForAFlagThatTakesNone(t *testi
 	// These take a new name or no argument at all.
 	nothingToOffer := []string{
 		"namespace create", "namespace ls", "server create", "server ls", "vswitch create", "vswitch ls", "service ls",
-		"zone add", "zone ls", "repo add", "repo ls", "git-key add", "git-key ls", "bucket add", "bucket ls", "user add", "user ls",
+		"zone add", "zone ls", "record add", "record ls", "repo add", "repo ls", "git-key add", "git-key ls", "bucket add", "bucket ls", "user add", "user ls",
 		"ca show", "ca rm",
 	}
 	files := []string{"description", "image", "key", "ssh-key"}
