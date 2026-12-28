@@ -11,32 +11,34 @@ A v0.0 project's CLI has no `update`: its first update needs v0.1's or a newer C
 
 It needs the GitHub CLI (`gh`), installed and logged in. A v0.0 project's CLI doesn't know `update`, so the CLI of the release these docs describe, `@AUTARK8S_TAG@`, is started by hand. From then on, the project's own CLI runs `update`. Check that the release workflow built the archive before you run it.
 
-1. **Download the CLI's archive** of `@AUTARK8S_TAG@` for your machine (`<os>` is `linux` or `darwin`; `<arch>` is `amd64` or `arm64`):
+1. **Download the CLI's archive** of `@AUTARK8S_TAG@` for your machine (`<os>` is `linux` or `darwin`; `<arch>` is `amd64` or `arm64`) into a fresh private directory:
 
    ```sh
-   gh release download @AUTARK8S_TAG@ --repo a-h-i/autark8s --pattern 'autark8s-*-<os>-<arch>.tar.gz' --dir /tmp/autark8s-cli
+   cli_dir="$(mktemp -d)" &&
+     printf '%s\n' "$cli_dir" &&
+     gh release download @AUTARK8S_TAG@ --repo a-h-i/autark8s --pattern 'autark8s-*-<os>-<arch>.tar.gz' --dir "$cli_dir"
    ```
 
 2. **Verify it** against the release workflow and the release's tag:
 
    ```sh
-   gh attestation verify /tmp/autark8s-cli/autark8s-*-<os>-<arch>.tar.gz --repo a-h-i/autark8s \
+   gh attestation verify "$cli_dir"/autark8s-*-<os>-<arch>.tar.gz --repo a-h-i/autark8s \
      --signer-workflow a-h-i/autark8s/.github/workflows/release.yaml --source-ref refs/tags/@AUTARK8S_TAG@
    ```
 
    - Expected: it exits with status 0 (in a terminal it prints `Verification succeeded!`). Anything else, stop: the archive isn't the release's.
 
-3. **Unpack and run that CLI** from the project's root, then remove `/tmp/autark8s-cli`:
+3. **Unpack and run that CLI** from the project's root, then remove `"$cli_dir"`:
 
    ```sh
-   tar -xzf /tmp/autark8s-cli/autark8s-*-<os>-<arch>.tar.gz -C /tmp/autark8s-cli &&
-     /tmp/autark8s-cli/bin/autark8s update &&
-     rm -rf /tmp/autark8s-cli
+   tar -xzf "$cli_dir"/autark8s-*-<os>-<arch>.tar.gz -C "$cli_dir" &&
+     "$cli_dir"/bin/autark8s update &&
+     rm -rf -- "${cli_dir:?}"
    ```
 
    - That run is `update` itself: what section 2 says from its step 2 on is what it does.
-   - If `update` stops, `/tmp/autark8s-cli` stays: run `/tmp/autark8s-cli/bin/autark8s update --continue` or `--abort` instead of the `mise exec` commands it prints.
-   - Remove `/tmp/autark8s-cli` once the update ends: `rm -rf /tmp/autark8s-cli`.
+   - If `update` stops, `"$cli_dir"` stays: run `"$cli_dir"/bin/autark8s update --continue` or `--abort` instead of the `mise exec` commands it prints, then remove it with `rm -rf -- "${cli_dir:?}"` once the update ends.
+   - If the directory is gone before you resume, repeat steps 1 and 2 and unpack the archive (`tar -xzf "$cli_dir"/autark8s-*-<os>-<arch>.tar.gz -C "$cli_dir"`) first.
 
 ## 2. The update
 
