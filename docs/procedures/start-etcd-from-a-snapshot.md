@@ -56,7 +56,7 @@ For what the commands do, see [Talos's disaster recovery](https://docs.siderolab
    ```
 
    - **A worker you dropped with a dead host is still listed,** `NotReady`: the snapshot knows it. Delete it with `kubectl delete node <name>`, once you have checked that `topology/clusters/<cluster>.yaml` no longer names it.
-   - Expected within a few minutes: every control plane, and nothing else, is a member with `LEARNER` `false`, and every node is `Ready`. **If not, stop** and ask for help as above.
+   - Expected within a few minutes: every control plane, and nothing else, is a member with `LEARNER` `false`, and every node is `Ready`. **If not, stop.** Keep every control plane, its disk and every copy of the snapshot, and don't recover or bootstrap another one: there are no steps for this yet.
 
 4. **Restart each worker's kubelet.** A node can be `Ready` and still start no new pod: after a snapshot older than the cluster's last writes the kubelet goes on from a state the restored etcd has not reached. New pods have stayed `Pending` for six minutes, and a Cilium pod stuck `Terminating`.
 

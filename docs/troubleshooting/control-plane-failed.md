@@ -99,8 +99,8 @@ It may be your network. Don't accept a changed SSH host key without knowing why 
 **Don't restart, reset or wipe a control plane that still runs,** nor bootstrap another beside it: it may hold the newest state.
 
 - **One runs and says `no leader`:** [restore etcd after quorum is lost](../runbooks/restore-etcd-after-quorum-is-lost.md). It saves that state first, then makes the others again. You lose only writes that this one had not received. About 15 minutes on a small cluster.
-- **All of them are gone:** go to question 3.
-- **Anything else,** such as one that runs and gives another answer or none: there are no steps yet. Keep every snapshot, VM and disk that is left, and ask for help.
+- **All of them are gone:** go to question 3. If one of them was on a host that is gone for good, [there are no steps for it yet](../runbooks/remove-a-host-that-is-gone-for-good.md#it-had-several-control-planes-and-has-none-left).
+- **Anything else,** such as one that runs and gives another answer or none: [there are no steps for it yet](#no-steps-for-your-case-yet). Keep every snapshot, VM and disk that is left.
 
 ## 3. Do you have a snapshot?
 

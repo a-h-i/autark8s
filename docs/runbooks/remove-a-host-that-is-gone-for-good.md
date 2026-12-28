@@ -21,7 +21,7 @@
 
   Expected: no output and no error. If the name doesn't resolve, use the `address` in `topology/hosts/<other-host>.yaml`.
 
-- **If no control plane of a cluster is left, look for a snapshot now:** `etcd.snapshot` in the folder this prints, or a copy someone kept. Stay logged in: a logout can delete that folder.
+- **If no control plane of a cluster is left, look for a snapshot now:** `etcd.snapshot` in the folder this prints, or a copy someone kept. Stay logged in: a logout can delete that folder. If the cluster had several, read [its stop](#it-had-several-control-planes-and-has-none-left) before step 2.
 
   ```sh
   autark8s cluster runtime-folder <cluster>
@@ -76,14 +76,13 @@ It shows the storage plan, then what else would change, and asks. **It can erase
 
 What is left of the cluster's control planes, not counting one you moved?
 
-| Left                                               | Go to                                                                                                                      |
-| -------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------- |
-| Most still run, or it lost none: etcd has quorum   | [Sync it](#sync-it), below                                                                                                 |
-| None, and you have a snapshot                      | [Recover every control plane with a snapshot](recover-every-control-plane-with-a-snapshot.md), then the next cluster       |
-| None, and there is no snapshot                     | [Recover every control plane without a snapshot](recover-every-control-plane-without-a-snapshot.md), then the next cluster |
-| Some still run, but not most: etcd has lost quorum | There are no steps for it yet: keep every VM, disk and snapshot, and don't sync it                                         |
-
-There are no steps yet either for a cluster that had several control planes and has none left: keep every disk and snapshot, and don't sync it.
+| Left                                               | Go to                                                                                                                       |
+| -------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------- |
+| Most still run, or it lost none: etcd has quorum   | [Sync it](#sync-it), below                                                                                                  |
+| None, it had only one, and you have a snapshot     | [Recover every control plane with a snapshot](recover-every-control-plane-with-a-snapshot.md), then the next cluster        |
+| None, it had only one, and there is no snapshot    | [Recover every control plane without a snapshot](recover-every-control-plane-without-a-snapshot.md), then the next cluster  |
+| None, and it had several                           | [There are no steps for it yet](#it-had-several-control-planes-and-has-none-left): stop for this cluster, then the next one |
+| Some still run, but not most: etcd has lost quorum | There are no steps for it yet: keep every VM, disk and snapshot, and don't sync it                                          |
 
 When every cluster is back, go to step 6.
 
@@ -96,6 +95,15 @@ Expected too: Talos and `terraform_data.vms` updated in place, a change of the A
 ```sh
 autark8s cluster sync <cluster>
 ```
+
+### It had several control planes and has none left
+
+There are no steps for this cluster yet: with one of its hosts gone, nobody has run its recovery.
+
+- **Keep** its workers running, every disk, and every snapshot with its copies. A worker's disk holds its volumes' data.
+- **Leave the project as it is.** If you haven't taken the host out yet, do so only if another cluster needs it.
+- **Don't** answer yes to `autark8s cluster sync` for it, run `talosctl bootstrap`, or follow either page for recovering every control plane.
+- **Keep the dead server off, and leave out step 6:** don't erase its drives or cancel it. Without a good snapshot, they may hold the only copy of the cluster's state.
 
 ## 5. Check each cluster you synced
 
