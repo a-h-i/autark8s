@@ -278,6 +278,24 @@ YAML
   kubectl --request-timeout=30s -n default delete pod,networkpolicy e2e-bundle --wait=false
 }
 
+# e2e_forwarded <namespace> <object> <port> <path> [curl argument...]: the answer of a pod or Service, over a port-forward of its own.
+e2e_forwarded() {
+  local log pid port status=0
+  log=$(mktemp "$E2E_WORK/forward.XXXXXX")
+  kubectl -n "$1" port-forward --address 127.0.0.1 "$2" ":$3" >"$log" 2>&1 &
+  pid=$!
+  if e2e_wait 20 rg -q '^Forwarding from' "$log"; then
+    port=$(rg -o -m 1 '127\.0\.0\.1:(\d+)' -r '$1' "$log")
+    curl -fsS --max-time 20 "${@:5}" "http://127.0.0.1:$port$4" || status=1
+  else
+    status=1
+  fi
+  kill "$pid" 2>/dev/null || true
+  wait "$pid" 2>/dev/null || true
+  rm -f "$log"
+  return "$status"
+}
+
 e2e_cluster_kept() {
   e2e_host_kept
   e2e_say "the cluster: eval \"\$($E2E_WORK/adopter autark8s cluster kubeconfig small)\""

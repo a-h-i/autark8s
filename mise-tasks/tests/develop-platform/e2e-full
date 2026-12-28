@@ -1,0 +1,111 @@
+#!/usr/bin/env -S scripts/traced bats
+#MISE description="Tests for the end-to-end test's full stage"
+#MISE sources=[
+#MISE   "scripts/traced",
+#MISE   "tests/e2e/**",
+#MISE   "tests/scripts/e2e_run.bash",
+#MISE   "!@gitignore",
+#MISE ]
+#MISE outputs=[".cache/test-notes/develop-platform-e2e-full"]
+#MISE output="summary"
+#MISE cache={enabled=true, command_inputs=["scripts/test-capabilities"]}
+# shellcheck shell=bats
+# shellcheck disable=SC1091,SC2154 # setup and the variables come from the file `load` reads.
+# This Source Code Form is subject to the terms of the Mozilla Public
+# License, v. 2.0. If a copy of the MPL was not distributed with this
+# file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+# The full stage of tests/e2e/run: its breaks, and its judgements of a cluster without Alloy and of one with it.
+
+# The full stage of tests/e2e/run: its breaks, and its judgements of what the ingest and its stores answer.
+
+load ../../../tests/scripts/e2e_run
+
+stage() {
+  E2E_STAGE=full E2E_BREAK='' E2E_WORK=$BATS_TEST_TMPDIR
+  source "$repo/tests/e2e/lib.sh"
+  source "$repo/tests/e2e/cluster.sh"
+  source "$repo/tests/e2e/init.sh"
+  source "$repo/tests/e2e/full.sh"
+}
+
+@test "full accepts its breaks and refuses the cluster and init breaks" {
+  require_cluster_tools
+  for step in certificates ingest cluster-sends host-sends host-stops; do
+    run env STUB_NO_CLUSTER=1 E2E_HOST_MEMORY_MIB=1 E2E_HOST_DISK_GIB=1 "$repo/tests/e2e/run" full --break "$step"
+    [ "$status" -eq 1 ]
+    [[ "$output" == *"full stage needs DNS, registry and OIDC users"* ]]
+  done
+  for step in commit quiet vms; do
+    run "$repo/tests/e2e/run" full --break "$step"
+    [ "$status" -eq 1 ]
+    [[ "$output" == *"usage:"* ]]
+  done
+  run rg -q "namespace create" "$STUB_LOG"
+  [ "$status" -eq 1 ]
+}
+
+@test "full reads the time of a store's newest sample or line, 0 for none, and fails on a store that does not answer" {
+  stage
+  e2e_full_ask() { [[ -n $reply ]] && echo "$reply"; }
+  reply='{"status": "success", "data": {"result": [{"metric": {}, "value": [1798448400, "1798448395.25"]}]}}'
+  [ "$(e2e_full_newest mimir hosts up)" = 1798448395 ]
+  reply='{"status": "success", "data": {"result": [{"stream": {}, "values": [["1798448390000000000", "a"]]}, {"stream": {}, "values": [["1798448399900000000", "b"]]}]}}'
+  [ "$(e2e_full_newest loki hosts '{}')" = 1798448399 ]
+  e2e_full_newer 1798448398 loki hosts '{}'
+  run e2e_full_newer 1798448399 loki hosts '{}'
+  [ "$status" -ne 0 ]
+  reply='{"status": "success", "data": {"result": []}}'
+  [ "$(e2e_full_newest mimir hosts up)" = 0 ]
+  [ "$(e2e_full_newest loki hosts '{}')" = 0 ]
+  for reply in '' '{"status": "error"}'; do
+    for store in mimir loki; do
+      run e2e_full_newest "$store" hosts up
+      [ "$status" -ne 0 ]
+      run e2e_full_newer 0 "$store" hosts up
+      [ "$status" -ne 0 ]
+    done
+  done
+}
+
+@test "full takes the stack as ready only with its four releases Ready" {
+  stage
+  kubectl() { echo "$listing"; }
+  good='{"items": [
+    {"metadata": {"name": "loki"}, "status": {"conditions": [{"type": "Ready", "status": "True"}]}},
+    {"metadata": {"name": "mimir"}, "status": {"conditions": [{"type": "Ready", "status": "True"}]}},
+    {"metadata": {"name": "tempo"}, "status": {"conditions": [{"type": "Ready", "status": "True"}]}},
+    {"metadata": {"name": "grafana"}, "status": {"conditions": [{"type": "Ready", "status": "True"}]}}]}'
+  listing=$good
+  e2e_full_stack_ready
+  for change in 'del(.items[1])' '.items[2].status.conditions[0].status = "False"' 'del(.items[3].status)' '.items = []'; do
+    listing=$(jq "$change" <<<"$good")
+    run e2e_full_stack_ready
+    [ "$status" -ne 0 ] || {
+      echo "taken as ready after: $change"
+      return 1
+    }
+  done
+}
+
+@test "full writes the ingest's password file as htpasswd -s does" {
+  stage
+  # htpasswd -s -n hosts, with the password "password".
+  [ "$(e2e_full_htpasswd hosts password)" = 'hosts:{SHA}W6ph5Mm5Pz8GgiULbPgzG37mj9g=' ]
+}
+
+@test "a request over a port-forward gives the answer, fails with the request, and leaves no port-forward" {
+  stage
+  kubectl() {
+    echo "$BASHPID" >"$BATS_TEST_TMPDIR/pid"
+    echo 'Forwarding from 127.0.0.1:41234 -> 80'
+    exec sleep 60
+  }
+  curl() { [[ -z ${refused:-} ]] && echo "asked ${*: -1}"; }
+  [ "$(e2e_forwarded lgtm svc/loki 3100 /ready)" = "asked http://127.0.0.1:41234/ready" ]
+  run kill -0 "$(cat "$BATS_TEST_TMPDIR/pid")"
+  [ "$status" -ne 0 ]
+  refused=1
+  run e2e_forwarded lgtm svc/loki 3100 /ready
+  [ "$status" -ne 0 ]
+}

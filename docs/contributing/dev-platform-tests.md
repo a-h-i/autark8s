@@ -366,6 +366,33 @@ It makes one server of 32 GiB, the quickstart's size, so it needs 34 GiB of avai
 - **The ingest it states doesn't exist,** so it doesn't show telemetry arriving, nor that a removed signal stops arriving.
 - **It differs from the quickstart** in what the dev platform stands in for, as the `host` and `cluster` stages do, and in the DNS record, which `cluster sync` makes.
 
+### The `full` stage
+
+`tests/e2e/run full` brings up a cluster with everything a real project has, and is the stage to add a judgement to when it needs more than `cluster` gives. Use it for a change to certificates, the shared Gateway, the observability stack, or what a cluster's or a host's Alloy sends.
+
+It takes the project of `init` and adds to it, before the bootstrap:
+
+- **a public address:** a vSwitch with a subnet of the namespace's, and one address the cluster hands out;
+- **a data disk,** so TopoLVM runs, with `any-disk` as the default storage class;
+- **DNS and certificates:** a DNS writer, the shared Gateway, and the issuer `letsencrypt-dns01` pointed at the namespace's ACME service, with the user's root in its `ca_roots`.
+
+After the cluster stage's steps and judgements it follows [Observability](../capabilities/observability.md): three buckets in the namespace's S3 service, the cluster as the project's ingest, `app:lgtm`, its Secrets and the hosts' password.
+
+| `--break`       | What passes                                                                                                             | What the break changes                                 |
+| --------------- | ----------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------ |
+| `certificates`  | The issuer is Ready, and the ingest's name has the cluster's address and a certificate below the user's root.           | Stops the ACME service before the certificate's order. |
+| `ingest`        | The stack is Ready, and the ingest refuses a wrong password and keeps a line written with the right one.                | Writes with another password.                          |
+| `cluster-sends` | Something new of the cluster's metrics, logs and audit log arrives.                                                     | Takes Alloy off the nodes.                             |
+| `host-sends`    | Nothing of the host is there until `host configure` runs with the ingest stated; then its metrics and log lines arrive. | Stops the host's Alloy.                                |
+| `host-stops`    | After `observability unset` and `host configure` nothing new of the host arrives, and the cluster's metrics still do.   | Starts the host's Alloy again.                         |
+
+- **It needs** 34 GiB of available memory and 80 GiB of free disk, and what else `cluster` needs. It makes one server of 32 GiB, with a control plane of 6 GiB and a worker of 16 GiB.
+- **To add a judgement:** a function in [full.sh](../../tests/e2e/full.sh), its step in `e2e_full_stage`, and its `--break` in [run](../../tests/e2e/run). Write it against a cluster kept with `--keep`. `host-stops` stays last, as it leaves the host's Alloy off.
+- **The stack's memory requests are lowered in the run's project.** At the platform's they add up to about 21 GiB. The stage shows nothing about the stack's size.
+- **The cluster runs the released DNS driver,** as a cluster pulls it by its version. The commands run the tree's.
+- **The stop is judged with LGTM taken out of the project and nothing pushed,** as `observability unset` refuses while a cluster lists it. The stores stay, to be asked what arrives.
+- **It doesn't show** a cluster that sends to another cluster's ingest: this one writes to the stores beside it. Nor does it look at traces, dashboards, alerts' delivery or signing in to Grafana.
+
 ## 3. A session older than its group
 
 A session that started before the user joined the group `autark8s-dev` cannot reach the network daemon, even when `id` names the group, and the script refuses. Start a new login session, and run it again.

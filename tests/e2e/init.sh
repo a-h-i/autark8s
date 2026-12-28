@@ -210,18 +210,9 @@ e2e_judge_runs() {
 
 # e2e_alloy_components <pod>: what the Alloy in the pod runs, by its own API, a component a line.
 e2e_alloy_components() {
-  local log=$E2E_WORK/alloy-forward.log pid port listing='' status=0
-  kubectl -n alloy port-forward --address 127.0.0.1 "$1" :12345 >"$log" 2>&1 &
-  pid=$!
-  if e2e_wait 20 rg -q '^Forwarding from' "$log"; then
-    port=$(rg -o -m 1 '127\.0\.0\.1:(\d+)' -r '$1' "$log")
-    listing=$(curl -fsS --max-time 20 "http://127.0.0.1:$port/api/v0/web/components") || status=1
-  else
-    status=1
-  fi
-  kill "$pid" 2>/dev/null || true
-  wait "$pid" 2>/dev/null || true
-  ((status == 0)) && jq -er '.[].localID' <<<"$listing"
+  local listing
+  listing=$(e2e_forwarded alloy "$1" 12345 /api/v0/web/components) || return 1
+  jq -er '.[].localID' <<<"$listing"
 }
 
 # e2e_alloy_collects <signal...>: the Alloy on each of the two nodes runs what reads these signals, and nothing that reads another.
