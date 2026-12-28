@@ -1,7 +1,7 @@
 # Recovering every control plane without a snapshot
 
 - **The goal:** a cluster with one control plane, whose VM and volumes are gone and which has no snapshot, has a control plane again: the API answers, every node is `Ready` and Flux applies the project's layers.
-- **Triggered by:** the only control plane's VM is gone, its host answers and no snapshot of it exists. Not sure? [A control plane has failed](../troubleshooting/control-plane-failed.md).
+- **Triggered by:** the only control plane's VM is gone, and no snapshot of it exists. Its host answers, or is gone for good and [out of the project](remove-a-host-that-is-gone-for-good.md). Not sure? [A control plane has failed](../troubleshooting/control-plane-failed.md).
 - **Don't:** bootstrap before you have looked for a snapshot kept elsewhere. After `bootstrap` the old state does not come back, and with a snapshot the case is the page for a control plane with one.
 - **You lose:** everything that existed only in etcd: each volume's binding (the data stays on the worker's disk), the Secrets made in the cluster, and the certificates cert-manager issued with their Secrets. What the project holds comes back through Flux.
 - **Time:** about 15 minutes on a small cluster.

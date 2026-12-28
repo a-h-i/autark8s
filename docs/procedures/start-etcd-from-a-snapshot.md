@@ -54,6 +54,7 @@ For what the commands do, and for a cluster with several control planes, see [Ta
    kubectl get nodes
    ```
 
+   - **A worker you dropped with a dead host is still listed,** `NotReady`: the snapshot knows it. Delete it with `kubectl delete node <name>`, once you have checked that `topology/clusters/<cluster>.yaml` no longer names it.
    - Expected: one member; every node `Ready`. **If etcd lists more or fewer members, or a node is not `Ready` after a few minutes, stop** and ask for help as above.
 
 4. **Restart each worker's kubelet.** A node can be `Ready` and still start no new pod: after a snapshot older than the cluster's last writes the kubelet goes on from a state the restored etcd has not reached. New pods have stayed `Pending` for six minutes, and a Cilium pod stuck `Terminating`.

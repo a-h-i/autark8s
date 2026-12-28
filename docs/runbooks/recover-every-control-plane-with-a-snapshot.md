@@ -2,7 +2,7 @@
 
 - **The goal:** a cluster with one control plane, whose VM and volumes are gone, has a control plane again, on the same host or on another, with the state of its last snapshot: the API answers, every node is `Ready` and every Kustomization is `True`.
 - **Triggered by:** the cluster's only control plane's VM and volumes are gone, and a snapshot of it exists. Not sure? [A control plane has failed](../troubleshooting/control-plane-failed.md).
-- **Don't:** run this recovery while a host does not answer, or while a control plane or its disk still exists. Change nothing and ask for help instead, because that disk may hold newer state than the snapshot.
+- **Don't:** run this recovery while a host does not answer, or while a control plane or its disk still exists. Change nothing and ask for help instead, because that disk may hold newer state than the snapshot. A host that is gone for good is [taken out of the project first](remove-a-host-that-is-gone-for-good.md).
 - **You lose:** every change made since the snapshot, such as an app update or a rotated Secret. A snapshot restores no volume's contents: what a disk lost comes from each app's own backup.
 - **Time:** about 10 minutes on a small cluster, on the same host.
 
@@ -59,6 +59,8 @@ fi
 ## 2. Where it comes back
 
 **On the same host** nothing changes in the project: go to step 3.
+
+**After [removing a host that is gone for good](remove-a-host-that-is-gone-for-good.md)** the project and the hosts are ready: go to step 3.
 
 **On another host** has been run once by hand, not by the test. In `topology/clusters/<cluster>.yaml`, `<cp>`'s `host` becomes `<new-host>`. Keep its `ip_last_octet`, so the address stays. Give it at least the memory it had: a smaller control plane has had the kubelet evict its own scheduler, and the cluster did not come back. Then:
 

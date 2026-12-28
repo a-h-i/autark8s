@@ -95,7 +95,7 @@ eval "$(autark8s cluster kubeconfig <cluster>)"
 export TALOSCONFIG="$(autark8s cluster talosconfig <cluster>)"
 ```
 
-If you dropped a worker, delete its node:
+If you dropped a worker and `kubectl get nodes` still lists it, delete its node:
 
 ```sh
 kubectl delete node <worker>
