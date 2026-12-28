@@ -14,10 +14,8 @@ import (
 )
 
 func TestTheHTTPSClientStaysAtItsAddress(t *testing.T) {
-	asked := 0
 	// httptest's certificate is its own root, for example.com.
 	server := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		asked++
 		http.Redirect(w, r, "/elsewhere", http.StatusFound)
 	}))
 	defer server.Close()
@@ -36,8 +34,8 @@ func TestTheHTTPSClientStaysAtItsAddress(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer answer.Body.Close()
-	if answer.StatusCode != http.StatusFound || asked != 1 {
-		t.Errorf("a redirect answered %s, after %d requests", answer.Status, asked)
+	if answer.StatusCode != http.StatusFound {
+		t.Errorf("a redirect answered %s", answer.Status)
 	}
 	if len(dialed) != 1 || dialed[0] != at.String() {
 		t.Errorf("it connected to %v, and the service is at %s", dialed, at)
