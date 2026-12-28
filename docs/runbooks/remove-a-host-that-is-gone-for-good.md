@@ -112,7 +112,7 @@ kubectl get nodes
 kubectl -n flux-system get kustomizations
 ```
 
-- Expected within 10 minutes: one etcd member for each control plane, all with `LEARNER` `false`, every node `Ready` and every Kustomization `True`. An app whose volume was on the host stays down until you restore it, and its Kustomization may stay `False`. `<ip>` is a control plane's address, `10.32.<id>.<ip_last_octet>` from `topology/clusters/<cluster>.yaml`.
+- Expected within 10 minutes: one etcd member for each control plane, all with `LEARNER` `false`, every node `Ready` and every Kustomization `True`. An app whose volume was on the host stays down, or starts empty, until you restore it, and its Kustomization may stay `False`. `<ip>` is a control plane's address, `10.32.<id>.<ip_last_octet>` from `topology/clusters/<cluster>.yaml`.
 
 ```sh
 autark8s cluster sync <cluster>

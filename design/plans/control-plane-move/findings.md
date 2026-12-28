@@ -61,6 +61,7 @@ Run: `tests/e2e/run deadhost`, `deadhost-snapshot` and `deadhost-no-snapshot`, [
 - **One `cluster sync` is enough,** with `host configure` before it. With one of three lost, the dead member leaves etcd and the new one votes with no step by hand.
 - **`host configure` is needed** on a host new to the cluster and on each that runs one of its control planes, whose proxy still names the dead host. On a host with only a worker it changes nothing.
 - **An old host that comes back** is the danger: two control planes with one address, and sync saying "No changes".
+- **A host that held the whole cluster was run once by hand,** with a snapshot and both VMs moved to one other host: the pages held, in 14 minutes.
 - **Not run:** a dead host with data disks or only workers; two clusters on one dead host; a wiped server that joins again under the same name; real hardware.
 
 ## Quorum lost

@@ -50,7 +50,9 @@ The summary reads `Plan: 4 to add, 1 to change, 1 to destroy`.
 
 **After [removing a host that is gone for good](remove-a-host-that-is-gone-for-good.md)** expect this instead: the plan creates VMs just for what you moved, and the network and Talos ISO on a host new to the cluster; it neither creates nor replaces `talos_cluster`, and destroys nothing but the `talos_machine` of a worker you dropped.
 
-**Answer `yes` only when the plan matches;** the apply takes about two minutes. **Otherwise answer `no` and stop,** whatever the plan shows: if it creates or replaces `talos_cluster`, it would start an etcd that step 3 then starts again.
+The sync also prints `could not read which Kubernetes version <cluster> runs: <reason>`: expected, since no control plane answers yet.
+
+**Answer `yes` only when the plan matches;** the apply takes two to five minutes. **Otherwise answer `no` and stop,** whatever the plan shows: if it creates or replaces `talos_cluster`, it would start an etcd that step 3 then starts again.
 
 ```sh
 autark8s cluster sync <cluster>

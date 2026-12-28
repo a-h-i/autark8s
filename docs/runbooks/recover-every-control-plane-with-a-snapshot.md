@@ -87,13 +87,7 @@ In step 3 the plan then differs from the same host's:
 
 With one control plane, the worker on a third host and no VM of the cluster left on `<old-host>`, that is `Plan: 6 to add, 2 to change, 3 to destroy`.
 
-After the plan, sync also prints this line, which is expected here: no node answers yet, so sync could not check which version the cluster runs.
-
-```text
-could not read which Kubernetes version <cluster> runs: <reason>
-```
-
-The apply takes about two minutes, and the recovery then goes as on the same host.
+The recovery then goes as on the same host.
 
 ## 3. Make the VM again
 
@@ -101,7 +95,8 @@ The apply takes about two minutes, and the recovery then goes as on the same hos
 
 - **On the same host,** expected in the plan: `<cp>`'s domain, system volume and config ISO created, on its host; `<cp>`'s config ISO step replaced, and `terraform_data.vms` changed in place (`Plan: 4 to add, 1 to change, 1 to destroy`). On another host the plan has more, as step 2 says.
 - **Answer `no` and stop if `talos_cluster` is created or replaced:** it would bootstrap an empty etcd. It is in the state, so the plan leaves it alone, and the apply never starts etcd: the new VM waits. Answer `no` too when the plan shows anything that neither this step nor step 2 names.
-- **Answer `yes` only when the plan matches.** The apply takes about two minutes. **If it fails, stop.**
+- **It also prints** `could not read which Kubernetes version <cluster> runs: <reason>`: expected, since no control plane answers yet.
+- **Answer `yes` only when the plan matches.** The apply takes two to five minutes. **If it fails, stop.**
 
 ```sh
 autark8s cluster sync <cluster>
