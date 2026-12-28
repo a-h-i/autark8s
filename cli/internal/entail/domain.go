@@ -19,9 +19,6 @@ import (
 // DNSVars is the v0.1 settings file that may still set DNS_DOMAIN or ACME_EMAIL.
 const DNSVars = "kubernetes/settings/dns-vars.yaml"
 
-// letsencryptDNS01 is the platform's DNS-01 issuer, as a cluster's configs list it.
-const letsencryptDNS01 = "../../autark8s/configs/letsencrypt-dns01"
-
 // selfSignedIssuer is the retired platform self-signed issuer entry.
 const selfSignedIssuer = "../../autark8s/configs/selfsigned-issuer"
 
@@ -42,7 +39,7 @@ func readDomain(root string, c topology.Cluster) (domain, error) {
 	if err != nil {
 		return domain{}, err
 	}
-	handSet, err := handSetVars(root)
+	handSet, err := HandSetDNSVars(root)
 	if err != nil {
 		return domain{}, err
 	}
@@ -78,8 +75,8 @@ var statedAs = map[string]string{
 	"ACME_EMAIL": "certificates.issuers." + project.LetsEncryptDNS01 + ".acme.email",
 }
 
-// handSetVars are the DNS_DOMAIN and ACME_EMAIL that dns-vars.yaml sets; it may be absent.
-func handSetVars(root string) (map[string]string, error) {
+// HandSetDNSVars returns the DNS_DOMAIN and ACME_EMAIL keys set in dns-vars.yaml; it may be absent.
+func HandSetDNSVars(root string) (map[string]string, error) {
 	raw, err := os.ReadFile(filepath.Join(root, DNSVars))
 	if errors.Is(err, os.ErrNotExist) {
 		return nil, nil
@@ -99,23 +96,6 @@ func handSetVars(root string) (map[string]string, error) {
 		}
 	}
 	return set, nil
-}
-
-// refuseMissingACMEEmail refuses a legacy v0.1 cluster listing configs/letsencrypt-dns01 when
-// certificates.issuers.letsencrypt-dns01.acme.email is unset or its server is not Let's Encrypt production.
-func (p *Plan) refuseMissingACMEEmail(d domain, ownConfigs string) error {
-	listed, err := lists(filepath.Join(p.root, ownConfigs), "resources", letsencryptDNS01)
-	if err != nil || !listed {
-		return err
-	}
-	if le, ok := d.certs.Issuers[project.LetsEncryptDNS01]; ok && le.ACME != nil && le.ACME.Server != project.LetsEncryptProductionServer {
-		return fmt.Errorf("certificates.issuers.%s.acme.server %q is not supported: set it to %s", project.LetsEncryptDNS01, le.ACME.Server, project.LetsEncryptProductionServer)
-	}
-	if d.acmeEmail != "" {
-		return nil
-	}
-	return fmt.Errorf("the cluster lists %s and %s states no certificates.issuers.%s.acme.email: add `certificates: {issuers: {%s: {acme: {server: %s, email: <an address Let's Encrypt writes to>, challenge: dns01}}}}` to it",
-		letsencryptDNS01, project.File, project.LetsEncryptDNS01, project.LetsEncryptDNS01, project.LetsEncryptProductionServer)
 }
 
 // refuseSelfSignedComponent refuses the retired configs/selfsigned-issuer entry in a cluster's configs kustomization.

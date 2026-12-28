@@ -507,17 +507,66 @@ func TestDNSRefusesAWriterFileTheClusterListsThatIsGone(t *testing.T) {
 	}
 }
 
-func TestDNSRefusesThePlatformsExternalDNSInTheClustersOwnList(t *testing.T) {
-	for file, line := range map[string]string{
-		ownFile: "resources:\n  - ../../autark8s/controllers/external-dns\n",
-		"kubernetes/t/configs/kustomization.yaml": "components:\n  - ../../autark8s/configs/letsencrypt-dns01/provider/route53\n",
+func TestDNSRefusesRetiredV01EntriesWithoutWriterOrACMEIssuers(t *testing.T) {
+	for name, tc := range map[string]struct{ file, line, list, entry string }{
+		"external-dns": {
+			ownFile,
+			"resources:\n  - ../../autark8s/controllers/external-dns\n",
+			"resources",
+			"../../autark8s/controllers/external-dns",
+		},
+		"external-dns provider": {
+			ownFile,
+			"components:\n  - ../../autark8s/controllers/external-dns/provider/route53\n",
+			"components",
+			"../../autark8s/controllers/external-dns/provider/route53",
+		},
+		"letsencrypt-dns01": {
+			"kubernetes/t/configs/kustomization.yaml",
+			"resources:\n  - ../../autark8s/configs/letsencrypt-dns01\n",
+			"resources",
+			"../../autark8s/configs/letsencrypt-dns01",
+		},
+		"letsencrypt-dns01 provider": {
+			"kubernetes/t/configs/kustomization.yaml",
+			"components:\n  - ../../autark8s/configs/letsencrypt-dns01/provider/azure-dns\n",
+			"components",
+			"../../autark8s/configs/letsencrypt-dns01/provider/azure-dns",
+		},
 	} {
-		root := dnsProject(t, "main")
-		write(t, root, file, "kind: Kustomization\n"+line)
-		_, err := For(root, "t", twoProviders)
-		if err == nil || !strings.Contains(err.Error(), "which the cluster's DNS providers in autark8s.yaml bring") || !strings.Contains(err.Error(), "so remove its writer file instead") {
-			t.Errorf("%s: %v", file, err)
-		}
+		t.Run(name, func(t *testing.T) {
+			root := newProject(t, node)
+			write(t, root, "autark8s.yaml", settingsHead+"dns: { infra: { zone: infra.example.com } }\n")
+			write(t, root, ownFile, "kind: Kustomization\nresources: []\n")
+			write(t, root, "kubernetes/t/configs/kustomization.yaml", "kind: Kustomization\nresources: []\n")
+			write(t, root, tc.file, "kind: Kustomization\n"+tc.line)
+			_, err := For(root, "t", nil)
+			if err == nil {
+				t.Fatalf("%s: expected refusal for retired v0.1 entry %s", name, tc.entry)
+			}
+			msg := err.Error()
+			for _, want := range []string{
+				tc.file,
+				tc.entry,
+				tc.list,
+				"v0.2",
+				"https://autark8s.org/docs/v0.2/runbooks/move-a-cluster-off-dns-tf/",
+				"autark8s cluster sync t --files-only",
+			} {
+				if !strings.Contains(msg, want) {
+					t.Errorf("%s: refusal %q missing %q", name, msg, want)
+				}
+			}
+		})
+	}
+}
+
+func TestDNSRefusesThePlatformsADIBridgeInTheClustersOwnList(t *testing.T) {
+	root := dnsProject(t, "main")
+	write(t, root, ownFile, "kind: Kustomization\nresources:\n  - ../../autark8s/controllers/adi-bridge\n")
+	_, err := For(root, "t", twoProviders)
+	if err == nil || !strings.Contains(err.Error(), "which the cluster's DNS providers in autark8s.yaml bring") || !strings.Contains(err.Error(), "https://autark8s.org/docs/v0.2/runbooks/move-a-cluster-off-dns-tf/") {
+		t.Errorf("got %v", err)
 	}
 }
 
@@ -751,7 +800,12 @@ func TestDNSRefusesLegacyLetsEncryptWhenWriterExistsAndClusterOptsOut(t *testing
 	if err == nil {
 		t.Fatal("expected legacy letsencrypt-dns01 refusal")
 	}
-	for _, want := range []string{"certificates.issuers", "topology/clusters/t.yaml", "so remove its writer file instead"} {
+	for _, want := range []string{
+		"kubernetes/t/configs/kustomization.yaml",
+		"../../autark8s/configs/letsencrypt-dns01",
+		"https://autark8s.org/docs/v0.2/runbooks/move-a-cluster-off-dns-tf/",
+		"autark8s cluster sync t --files-only",
+	} {
 		if !strings.Contains(err.Error(), want) {
 			t.Errorf("got %q, missing %q", err.Error(), want)
 		}
