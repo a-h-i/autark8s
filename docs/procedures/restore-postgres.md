@@ -175,7 +175,7 @@ kubectl -n forgejo get deployment forgejo
 
 Expected, within a few minutes: `1/1`. The new patch leaves out `suspend`, so the release runs again. Sign in and look for what was lost. A pod stuck in `Init`: `kubectl -n forgejo logs deployment/forgejo -c configure-gitea` names the database error.
 
-**Keep this patch:** the platform's Forgejo names `db-postgres`. A later restore starts from the `-r1` files, whose network policies already hold the app's egress, so nothing is appended.
+**Keep this patch:** the platform's Forgejo names `db-postgres`. A later restore copies the `-r1` files as `-r2` and sets the source's `serverName` to `db-postgres-r1`; `barmanObjectName` stays `db-postgres`. Their network policies already hold the app's egress: append nothing.
 
 ## 7. Later, remove the old database
 
