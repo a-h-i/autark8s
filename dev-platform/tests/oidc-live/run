@@ -25,6 +25,8 @@
 # - the issuer signs with the key of the engine's record, and a token from before still verifies, after a restart, after
 #   the server is killed, after the process that holds its network was killed behind the engine and the network made
 #   again, and with a new certificate
+# - a vSwitch create whose 75 seconds end while the OIDC service does not answer leaves that service stopped and listed as
+#   failed, with the reason in the engine's journal; `service start oidc` then brings it up, and the same create finishes
 # - another user of the workstation finds no new port of the gateway open but the issuer's, the only address the mock server
 #   listens on; cannot bind that address, and listening there all the same, and on every address of the workstation, gets
 #   none of the connections clients make meanwhile; and reads neither its files nor its process
@@ -43,7 +45,7 @@
 # changes anything when you have a namespace or a root in the trust store, or when another live proof holds the lock.
 # The server boots the image in SERVER_IMAGE, or Debian 13's generic cloud image, which it fetches into .cache/host-vm or
 # $HOST_VM_CACHE. It pulls the services' images when they are missing. It needs Go, python3, curl, jq, KVM, QEMU, OVMF,
-# ssh, openssl, Podman, resolvectl, sg and systemd-socket-activate. Its files are in `.cache/oidc-live`.
+# ssh, openssl, Podman, nft, resolvectl, sg and systemd-socket-activate. Its files are in `.cache/oidc-live`.
 set -uo pipefail
 here=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)
 module=$(cd -- "$here/../.." && pwd -P)
@@ -66,7 +68,8 @@ server_address=198.51.100.10
 key=$work/id_ed25519
 image_of() { sed -n "s/^const $1 = \"\(.*\)\"\$/\1/p" "$module/internal/engine/$2"; }
 oidc_image=$(image_of OIDCImage oidc.go) acme_image=$(image_of ACMEImage acme.go) dns_image=$(image_of DNSImage dns.go)
-oidc_port=$(sed -n 's/^const OIDCPort = \([0-9]*\)$/\1/p' "$module/internal/engine/oidc.go")
+port_of() { sed -n "s/^const $1 = \([0-9]*\)\$/\1/p" "$module/internal/engine/$2"; }
+oidc_port=$(port_of OIDCPort oidc.go) acme_port=$(port_of ACMEPort acme.go) git_port=$(port_of GitPort git.go) s3_port=$(port_of S3Port s3.go)
 at=${a_gateway%/*}:$oidc_port
 issuer=https://oidc.$za:$oidc_port/default issuer_b=https://oidc.$zb:$oidc_port/default
 passed=0 failed=0
@@ -183,6 +186,18 @@ run() {
 service() { cli service show oidc --namespace "${2:-$a}" --json | jq -er ".$1"; }
 
 unit_active() { systemctl --user is-active --quiet "autark8s-dev-$1-$2.service"; }
+
+# silence <namespace> <port...>: drops what connects to ports in a namespace's network, so a service there runs and does
+# not answer; unsilence <namespace>: ends that.
+silence() {
+  local namespace=$1
+  shift
+  inside "$namespace" nft "add table ip silence; add chain ip silence input { type filter hook input priority -300; }; add rule ip silence input tcp dport { $(paste -sd, < <(printf '%s\n' "$@")) } drop"
+}
+unsilence() { inside "$1" nft delete table ip silence; }
+
+# vswitch: makes the first namespace's vSwitch, or finishes making it.
+vswitch() { cli vswitch create --namespace "$a" --vlan 4000 --gateway 10.99.0.1/24 --json; }
 
 # listens <namespace> <address:port>: whether something listens there in a namespace's network.
 listens() { [[ -n $(inside "$1" ss -H -l -n -t "src $2") ]]; }
@@ -394,7 +409,7 @@ cleanup() {
 
 [[ $EUID -ne 0 ]] || die "run it as yourself; it calls sudo where it needs root"
 require_store
-for tool in go python3 curl jq openssl podman resolvectl sg systemd-socket-activate ss ssh ssh-keygen "$qemu"; do
+for tool in go python3 curl jq nft openssl podman resolvectl sg systemd-socket-activate ss ssh ssh-keygen "$qemu"; do
   command -v "$tool" >/dev/null || die "$tool is not installed"
 done
 [[ -r /dev/kvm && -w /dev/kvm ]] || die "KVM is not open to you: /dev/kvm"
@@ -533,6 +548,26 @@ run "start the running service" service start oidc --namespace "$a"
 check "it serves a new certificate" test "$(serial)" != "$served"
 check "with the chain below the root" certified
 same_after "with its new certificate"
+
+say "a request whose time ends"
+run "start $a's Git service" service start git --namespace "$a"
+run "start its S3 service" service start s3 --namespace "$a"
+for kind in git s3 oidc acme; do run "stop the $kind service" service stop "$kind" --namespace "$a"; done
+check "the four services' ports take no connection" silence "$a" "$git_port" "$acme_port" "$s3_port" "$oidc_port"
+keep_engine
+began=$SECONDS
+refuses "a vSwitch create that waits for them fails" vswitch
+detail
+check "once its 75 seconds ended" test "$((SECONDS - began))" -ge 74
+refuses "the OIDC service it waited for is stopped" unit_active oidc "$a"
+check "and listed as failed" test "$(service state)" = failed
+check "the engine's journal says why" grep -F "the start of namespace $a's OIDC service failed" "$state/engine.log"
+check "the ports take connections again" unsilence "$a"
+run "start the OIDC service" service start oidc --namespace "$a"
+same_after "after a start whose time ended"
+check "the vSwitch create finishes" vswitch
+run "remove the vSwitch" vswitch rm "$(jq -r .id "$state/last.log")"
+for kind in git s3; do run "remove the $kind service" service rm "$kind" --namespace "$a"; done
 
 say "another zone, and its ACME service"
 run "add zone aaa" zone add aaa --namespace "$a"
