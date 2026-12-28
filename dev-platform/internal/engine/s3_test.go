@@ -5,6 +5,8 @@
 package engine
 
 import (
+	"bytes"
+	"context"
 	"crypto/tls"
 	"crypto/x509"
 	"errors"
@@ -215,6 +217,42 @@ func TestAStartReplacesACertificateNearItsEndAndServesTheNewOne(t *testing.T) {
 	w.engine.now = func() time.Time { return first.NotAfter.Add(-certificateRenewal + time.Hour) }
 	if w.startS3("dev"); w.served()[0].Equal(first) {
 		t.Error("a running service started with under 10 days left serves its old certificate")
+	}
+}
+
+func TestARunningServiceGoesOnWithItsCertificateWhenDNSRefusesItsNames(t *testing.T) {
+	for _, c := range []struct {
+		kind   protocol.ServiceKind
+		unit   string
+		served func(*world) []*x509.Certificate
+	}{
+		{protocol.ServiceS3, devS3Unit, (*world).served},
+		{protocol.ServiceRegistry, devRegistryUnit, (*world).registryServes},
+	} {
+		t.Run(string(c.kind), func(t *testing.T) {
+			w := s3World(t)
+			if _, err := w.client.StartService(ctxTests, "dev", c.kind); err != nil {
+				t.Fatal(err)
+			}
+			first := c.served(w)[0]
+			w.engine.now = func() time.Time { return first.NotAfter.Add(-certificateRenewal + time.Hour) }
+			w.engine.services.Points = func(context.Context, dnsZone, []string, netip.Addr) error {
+				return &protocol.Error{Code: protocol.CodeInternal, Message: "the DNS service refused the update"}
+			}
+			_, err := w.client.StartService(ctxTests, "dev", c.kind)
+			ends := "still runs. Its certificate ends " + first.NotAfter.UTC().Format(time.DateTime)
+			if err == nil || !strings.Contains(err.Error(), "the DNS service refused the update") || !strings.Contains(err.Error(), ends) {
+				t.Errorf("a start whose names are refused: %v, want one that says it %s", err, ends)
+			}
+			if !w.containers.running(c.unit) {
+				t.Fatal("it was stopped")
+			}
+			held, _, err := w.engine.store.certificate(ctxTests, "dev", c.kind)
+			if err != nil || !c.served(w)[0].Equal(first) || !bytes.HasPrefix(held.Chain, first.Raw) {
+				t.Errorf("it serves its first certificate: %t, and the record holds that one: %t, %v",
+					c.served(w)[0].Equal(first), bytes.HasPrefix(held.Chain, first.Raw), err)
+			}
+		})
 	}
 }
 

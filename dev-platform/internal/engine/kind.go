@@ -101,6 +101,9 @@ func (e *Engine) bring(ctx context.Context, ns namespaceRecord, kind protocol.Se
 		return err
 	}
 	if len(about.Names) > 0 {
+		if err := e.namesPoint(ctx, ns, kind, ns.Gateways[0].Addr()); err != nil {
+			return err
+		}
 		if of.Certificate, err = e.certificate(ctx, ns, kind, about.Names); err != nil {
 			return err
 		}
@@ -116,11 +119,6 @@ func (e *Engine) bring(ctx context.Context, ns namespaceRecord, kind protocol.Se
 	}
 	if err := e.filesUp(ctx, serviceUnit(ns.Name, kind), of.Folder, d); err != nil {
 		return err
-	}
-	if len(about.Names) > 0 {
-		if err := e.namesPoint(ctx, ns, kind, ns.Gateways[0].Addr()); err != nil {
-			return err
-		}
 	}
 	started, err := e.unitUp(ctx, ns.Name, kind, d.Container, restart, d.Ready)
 	if err != nil || started || len(d.Live) == 0 || d.Ready(ctx) == nil {
