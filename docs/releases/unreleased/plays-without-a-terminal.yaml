@@ -1,0 +1,7 @@
+component: Changed
+kind: host
+body: |-
+  Ansible asks for a terminal when pipelining is off, and a command then ends with its connection. `autark8s host` turns pipelining on and was not affected.
+custom:
+  Title: |-
+    The host playbooks never ask for a terminal, so a command that runs on a host finishes when the connection is lost, also when you run them with `ansible-playbook`.
