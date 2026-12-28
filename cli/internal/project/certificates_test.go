@@ -5,36 +5,13 @@
 package project
 
 import (
-	"crypto/ecdsa"
-	"crypto/elliptic"
-	"crypto/rand"
-	"crypto/x509"
-	"crypto/x509/pkix"
-	"encoding/pem"
-	"math/big"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
-	"time"
-)
 
-func testCACert(t *testing.T, cn string) string {
-	t.Helper()
-	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
-	if err != nil {
-		t.Fatal(err)
-	}
-	tmpl := &x509.Certificate{
-		SerialNumber: big.NewInt(1), Subject: pkix.Name{CommonName: cn}, IsCA: true, BasicConstraintsValid: true,
-		NotBefore: time.Now().Add(-time.Minute), NotAfter: time.Now().Add(time.Hour), KeyUsage: x509.KeyUsageCertSign,
-	}
-	der, err := x509.CreateCertificate(rand.Reader, tmpl, tmpl, &key.PublicKey, key)
-	if err != nil {
-		t.Fatal(err)
-	}
-	return string(pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: der}))
-}
+	"github.com/a-h-i/autark8s/cli/internal/trustroots/trustrootstest"
+)
 
 func writeProjectFile(t *testing.T, root, rel, content string) {
 	t.Helper()
@@ -200,7 +177,7 @@ func TestReadCertificatesFollowsAliases(t *testing.T) {
 
 func TestReadCertificatesLoadsCARootsInOrderAndFollowsAliases(t *testing.T) {
 	t.Parallel()
-	a, b := testCACert(t, "ca-a"), testCACert(t, "ca-b")
+	a, b := trustrootstest.Certificate(t, "ca-a"), trustrootstest.Certificate(t, "ca-b")
 	root := t.TempDir()
 	writeProjectFile(t, root, "trust/a.pem", a)
 	writeProjectFile(t, root, "trust/b.pem", b)
@@ -286,7 +263,7 @@ func TestReadCertificatesRefusesInvalidX509AndPrivateKeyWithoutLeaking(t *testin
 	t.Parallel()
 	root := t.TempDir()
 	const sentinel = "MC4CAQAwBQYDK2VwBCIEISENTINELKEY"
-	writeProjectFile(t, root, "trust/key.pem", testCACert(t, "ok")+"-----BEGIN "+"PRIVATE KEY-----\n"+sentinel+"\n-----END "+"PRIVATE KEY-----\n")
+	writeProjectFile(t, root, "trust/key.pem", trustrootstest.Certificate(t, "ok")+"-----BEGIN "+"PRIVATE KEY-----\n"+sentinel+"\n-----END "+"PRIVATE KEY-----\n")
 	writeProjectFile(t, root, "trust/not-x509.pem", "-----BEGIN CERTIFICATE-----\nAAAA+/8=\n-----END CERTIFICATE-----\n")
 	writeProjectFile(t, root, File, "certificates:\n"+
 		"  issuers:\n"+

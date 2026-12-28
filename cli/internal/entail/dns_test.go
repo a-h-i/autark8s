@@ -5,40 +5,17 @@
 package entail
 
 import (
-	"crypto/ecdsa"
-	"crypto/elliptic"
-	"crypto/rand"
-	"crypto/x509"
-	"crypto/x509/pkix"
 	"encoding/base64"
-	"encoding/pem"
 	"fmt"
-	"math/big"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
-	"time"
-)
 
-func testCACert(t *testing.T, cn string) string {
-	t.Helper()
-	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
-	if err != nil {
-		t.Fatal(err)
-	}
-	tmpl := &x509.Certificate{
-		SerialNumber: big.NewInt(1), Subject: pkix.Name{CommonName: cn}, IsCA: true, BasicConstraintsValid: true,
-		NotBefore: time.Now().Add(-time.Minute), NotAfter: time.Now().Add(time.Hour), KeyUsage: x509.KeyUsageCertSign,
-	}
-	der, err := x509.CreateCertificate(rand.Reader, tmpl, tmpl, &key.PublicKey, key)
-	if err != nil {
-		t.Fatal(err)
-	}
-	return string(pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: der}))
-}
+	"github.com/a-h-i/autark8s/cli/internal/trustroots/trustrootstest"
+)
 
 const node = `cp: { host: h3, role: controlplane }`
 
@@ -225,7 +202,7 @@ func TestMultipleAndCustomACMEIssuersRenderInNameOrderAndRemoveLegacyPatch(t *te
 }
 
 func TestPrivateACMEIssuerWithTwoCARootsRendersCABundleWithoutTrustManager(t *testing.T) {
-	a, b := testCACert(t, "ca-a"), testCACert(t, "ca-b")
+	a, b := trustrootstest.Certificate(t, "ca-a"), trustrootstest.Certificate(t, "ca-b")
 	root := dnsProject(t, "main")
 	write(t, root, "trust/a.pem", a)
 	write(t, root, "trust/b.pem", b)
@@ -255,7 +232,7 @@ func TestPrivateACMEIssuerWithTwoCARootsRendersCABundleWithoutTrustManager(t *te
 }
 
 func TestAliasedCARootsSetsCABundleOnlyOnOptInIssuer(t *testing.T) {
-	ca := testCACert(t, "corp-ca")
+	ca := trustrootstest.Certificate(t, "corp-ca")
 	root := dnsProject(t, "main")
 	write(t, root, "trust/corp.pem", ca)
 	write(t, root, "autark8s.yaml", settingsHead+"dns: { infra: { zone: infra.example.com } }\n"+
