@@ -215,14 +215,15 @@ func longFlags(root *cobra.Command, args []string) []string {
 func (l *commandLine) namespaces() *cobra.Command {
 	group := l.group("namespace", "Make and remove namespaces and their networks",
 		"Make and remove namespaces, each with a network of its own.")
+	of := namespaceCommands(l.stderr)
 	group.AddCommand(
-		l.leaf(namespaceCommand, "create <name> --gateway <address/prefix> [--gateway ...] [--json]",
+		l.leaf(of, "create <name> --gateway <address/prefix> [--gateway ...] [--json]",
 			"record a namespace and make its network", "Record a namespace and make its network."),
-		l.leaf(namespaceCommand, "ls [--json]", "list every namespace",
+		l.leaf(of, "ls [--json]", "list every namespace",
 			"List every namespace, and whether its network is on the workstation."),
-		l.leaf(namespaceCommand, "up <name> [--json]", "make a namespace's network again",
+		l.leaf(of, "up <name> [--json]", "make a namespace's network again",
 			"Make a namespace's network again, as after a restart of the workstation."),
-		l.leaf(namespaceCommand, "rm <name> [--json]", "remove a namespace",
+		l.leaf(of, "rm <name> [--json]", "remove a namespace",
 			"Remove a namespace's servers, vSwitches and network, then the namespace."),
 	)
 	return group

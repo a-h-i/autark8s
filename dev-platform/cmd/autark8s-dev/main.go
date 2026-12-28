@@ -134,15 +134,30 @@ func wrongUse(format string, args ...any) error {
 	return &usageError{message: fmt.Sprintf(format, args...)}
 }
 
+// namespaceCommands is the namespace noun, which prints a namespace's warnings on stderr.
+func namespaceCommands(stderr io.Writer) noun {
+	return func(command string, flags *pflag.FlagSet) request {
+		return namespaceCommand(stderr, command, flags)
+	}
+}
+
 // namespaceCommand declares a namespace command's flags, and returns what sends its request.
-func namespaceCommand(command string, flags *pflag.FlagSet) request {
+func namespaceCommand(stderr io.Writer, command string, flags *pflag.FlagSet) request {
 	var gateways gatewayList
 	if command == "create" {
 		flags.Var(&gateways, "gateway", "a gateway address with its prefix length, such as 198.51.100.1/24; repeat for more")
 	}
 	return func(ctx context.Context, client *protocol.EngineClient, names []string) (reply, error) {
 		shown := func(ns protocol.Namespace, err error) (reply, error) {
-			return func(w io.Writer, asJSON bool) error { return showNamespaces(w, asJSON, ns, []protocol.Namespace{ns}) }, err
+			return func(w io.Writer, asJSON bool) error {
+				if err := showNamespaces(w, asJSON, ns, []protocol.Namespace{ns}); err != nil || asJSON {
+					return err
+				}
+				for _, warning := range ns.Warnings {
+					fmt.Fprintf(stderr, "warning: %s\n", warning.Message)
+				}
+				return nil
+			}, err
 		}
 		switch {
 		case command == "ls" && len(names) == 0:
