@@ -514,10 +514,31 @@ func TestDNSRefusesThePlatformsExternalDNSInTheClustersOwnList(t *testing.T) {
 
 func TestDNSRefusesADriverBuiltWithNoRelease(t *testing.T) {
 	root := dnsProject(t, "main")
-	dev := []DNSProvider{twoProviders[0]}
-	dev[0].Version = "dev"
-	_, err := For(root, "t", dev)
-	if err == nil || !strings.Contains(err.Error(), `the rfc2136 driver reports the version "dev", whose image no cluster can pull`) {
+	for _, version := range []string{"dev", ""} {
+		unreleased := []DNSProvider{twoProviders[0]}
+		unreleased[0].Version = version
+		_, err := For(root, "t", unreleased)
+		if want := fmt.Sprintf("the rfc2136 driver reports the version %q, whose image no cluster can pull", version); err == nil || !strings.Contains(err.Error(), want) {
+			t.Errorf("got %v, want %s", err, want)
+		}
+	}
+}
+
+func TestDNSLeavesTheClustersOtherComponentsAlone(t *testing.T) {
+	root := dnsProject(t, "main")
+	write(t, root, ownFile, "kind: Kustomization\ncomponents:\n  - ../../autark8s/controllers/openbao/ours\n")
+	if _, err := For(root, "t", twoProviders); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestDNSNamesTheConfigsFolderAClusterLacks(t *testing.T) {
+	root := dnsProject(t, "main")
+	if err := os.RemoveAll(filepath.Join(root, "kubernetes/t/configs")); err != nil {
+		t.Fatal(err)
+	}
+	_, err := For(root, "t", twoProviders)
+	if err == nil || !strings.Contains(err.Error(), "no kubernetes/t/configs/kustomization.yaml: `autark8s cluster add` makes a cluster's Kubernetes folder") {
 		t.Fatalf("got %v", err)
 	}
 }
