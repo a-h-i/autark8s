@@ -11,8 +11,8 @@ import (
 	"crypto/x509"
 	"encoding/pem"
 	"errors"
+	"fmt"
 	"net/netip"
-	"os"
 	"path/filepath"
 	"regexp"
 	"slices"
@@ -73,17 +73,6 @@ func s3Container(at netip.AddrPort, folder, suffix string) Container {
 	}
 }
 
-// s3Files are the configuration folder's files, by name; the certificate's holds its whole chain.
-func s3Files(rec serviceRecord, certificate certificateRecord) (map[string]string, error) {
-	chain, key, err := certificate.files()
-	return map[string]string{
-		s3CertFile:   chain,
-		s3KeyFile:    key,
-		s3IDFile:     s3AccessKey(rec.Namespace),
-		s3SecretFile: rec.Secret,
-	}, err
-}
-
 // files are a certificate with its whole chain, and its key, each in PEM.
 func (c certificateRecord) files() (chain, key string, err error) {
 	links, err := x509.ParseCertificates(c.Chain)
@@ -94,34 +83,48 @@ func (c certificateRecord) files() (chain, key string, err error) {
 	return text.String(), string(pem.EncodeToMemory(&pem.Block{Type: "PRIVATE KEY", Bytes: c.Key})), err
 }
 
-// s3Record is the record of a namespace's S3 service, made with a new key pair when it is missing.
-func (e *Engine) s3Record(ctx context.Context, name string) (serviceRecord, error) {
-	rec, found, err := e.store.service(ctx, name, protocol.ServiceS3)
-	if err != nil || found {
-		return rec, err
+// s3Service is the S3 service, RustFS. It reads its certificate as it starts.
+type s3Service struct{ client S3Client }
+
+func (s3Service) about(suffix string) about {
+	return about{Label: "S3", Image: S3Image, Names: s3Names(suffix), Needs: []protocol.ServiceKind{protocol.ServiceACME}}
+}
+
+func (s3Service) newSecret() string { return rand.Text() }
+
+func (s s3Service) define(of instance) (definition, error) {
+	chain, key, err := of.Certificate.files()
+	server := s.server(of)
+	return definition{
+		Container: s3Container(server.At, of.Folder, of.Suffix),
+		Files: map[string]string{
+			"etc/" + s3CertFile:   chain,
+			"etc/" + s3KeyFile:    key,
+			"etc/" + s3IDFile:     server.ID,
+			"etc/" + s3SecretFile: server.Secret,
+		},
+		Ready: func(ctx context.Context) error { return s.client.Ready(ctx, server) },
+	}, err
+}
+
+func (s s3Service) view(of instance, secret bool, into *protocol.Service) {
+	server := s.server(of)
+	into.Address, into.Endpoint = server.At.String(), fmt.Sprintf("https://%s:%d", server.Name, server.At.Port())
+	into.AccessKey = &protocol.AccessKey{ID: server.ID}
+	if secret {
+		into.AccessKey.Secret = server.Secret
 	}
-	rec = serviceRecord{Namespace: name, Kind: protocol.ServiceS3, Secret: rand.Text()}
-	return rec, e.store.inTx(ctx, func(tx storeTx) error { return tx.insertService(ctx, rec) })
+}
+
+// server is how the engine reaches an S3 service.
+func (s3Service) server(of instance) S3Server {
+	return S3Server{At: s3Address(of.Namespace), Name: s3Name(of.Suffix), Root: of.Root, ID: s3AccessKey(of.Namespace.Name), Secret: of.Record.Secret}
 }
 
 // s3Server is how the engine reaches a namespace's S3 service.
 func (e *Engine) s3Server(ctx context.Context, ns namespaceRecord, rec serviceRecord) (S3Server, error) {
 	ca, _, err := e.store.ca(ctx)
-	return S3Server{At: s3Address(ns), Name: s3Name(e.suffix(ns.Name)), Root: ca.Root, ID: s3AccessKey(ns.Name), Secret: rec.Secret}, err
-}
-
-// serviceNames are the names the certificate and the records of a service that takes its certificate from the ACME
-// service are for, and none for another kind.
-func serviceNames(kind protocol.ServiceKind, suffix string) []string {
-	switch kind {
-	case protocol.ServiceS3:
-		return s3Names(suffix)
-	case protocol.ServiceRegistry:
-		return []string{registryName(suffix)}
-	case protocol.ServiceOIDC:
-		return []string{oidcName(suffix)}
-	}
-	return nil
+	return s3Service{}.server(instance{Namespace: ns, Suffix: e.suffix(ns.Name), Record: rec, Root: ca.Root}), err
 }
 
 // namesPoint has a service's names hold an address in the namespace's DNS service, or none for the zero address.
@@ -131,66 +134,7 @@ func (e *Engine) namesPoint(ctx context.Context, ns namespaceRecord, kind protoc
 		return err
 	}
 	suffix := e.suffix(ns.Name)
-	return e.services.Points(ctx, dnsZone{At: dnsAddress(ns), Name: suffix, KeyName: ns.Name, Secret: dns.Secret}, serviceNames(kind, suffix), to)
-}
-
-// s3Start starts or restarts a namespace's S3 service, with a certificate that is not near its end. A running service
-// whose files change is started again, since RustFS reads its certificate as it starts.
-func (e *Engine) s3Start(ctx context.Context, ns namespaceRecord, restart bool) error {
-	present, err := e.services.Containers.Present(ctx, S3Image)
-	if err != nil {
-		return err
-	}
-	if !present {
-		return imageMissing(protocol.ServiceS3, ns.Name)
-	}
-	rec, err := e.s3Record(ctx, ns.Name)
-	if err != nil {
-		return err
-	}
-	certificate, err := e.certificate(ctx, ns, protocol.ServiceS3, s3Names(e.suffix(ns.Name)))
-	if err != nil {
-		return err
-	}
-	files, err := s3Files(rec, certificate)
-	if err != nil {
-		return err
-	}
-	unit, folder := serviceUnit(ns.Name, protocol.ServiceS3), e.services.folder(ns.Name, protocol.ServiceS3)
-	etc := filepath.Join(folder, "etc")
-	if !holdsFiles(etc, files) {
-		if err := e.services.Containers.Stop(ctx, unit); err != nil {
-			return err
-		}
-		for _, dir := range []string{etc, filepath.Join(folder, "data")} {
-			if err := os.MkdirAll(dir, 0o700); err != nil {
-				return err
-			}
-		}
-		if err := writeFiles(etc, files); err != nil {
-			return err
-		}
-	}
-	if err := e.namesPoint(ctx, ns, protocol.ServiceS3, ns.Gateways[0].Addr()); err != nil {
-		return err
-	}
-	server, err := e.s3Server(ctx, ns, rec)
-	if err != nil {
-		return err
-	}
-	_, err = e.unitUp(ctx, ns.Name, protocol.ServiceS3, s3Container(s3Address(ns), folder, e.suffix(ns.Name)), restart,
-		func(ctx context.Context) error { return e.services.S3.Ready(ctx, server) })
-	return err
-}
-
-// acmeFirst starts a namespace's ACME service for a service that takes its certificate from it, and says whether the
-// namespace had none.
-func (e *Engine) acmeFirst(ctx context.Context, ns namespaceRecord) (bool, error) {
-	_, had, err := e.store.service(ctx, ns.Name, protocol.ServiceACME)
-	if err != nil {
-		return false, err
-	}
-	return !had, e.serviceUp(ctx, ns, protocol.ServiceACME, false)
+	return e.services.Points(ctx, dnsZone{At: dnsAddress(ns), Name: suffix, KeyName: ns.Name, Secret: dns.Secret}, aboutOf(kind, suffix).Names, to)
 }
 
 // unname takes the names of a namespace's service out of its DNS service, which a running DNS service alone does.

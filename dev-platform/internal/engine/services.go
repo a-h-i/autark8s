@@ -78,44 +78,10 @@ func dnsContainer(folder string) Container {
 	}
 }
 
-// serviceImage is the image a kind of service runs.
-func serviceImage(kind protocol.ServiceKind) string {
-	switch kind {
-	case protocol.ServiceGit:
-		return GitImage
-	case protocol.ServiceACME:
-		return ACMEImage
-	case protocol.ServiceS3:
-		return S3Image
-	case protocol.ServiceRegistry:
-		return RegistryImage
-	case protocol.ServiceOIDC:
-		return OIDCImage
-	}
-	return DNSImage
-}
-
-// serviceName is a kind of service in a sentence.
-func serviceName(kind protocol.ServiceKind) string {
-	switch kind {
-	case protocol.ServiceGit:
-		return "Git"
-	case protocol.ServiceACME:
-		return "ACME"
-	case protocol.ServiceS3:
-		return "S3"
-	case protocol.ServiceRegistry:
-		return "registry"
-	case protocol.ServiceOIDC:
-		return "OIDC"
-	}
-	return "DNS"
-}
-
 // imageMissing is the failure of a service that starts on demand whose image the user's store lacks.
 func imageMissing(kind protocol.ServiceKind, namespace string) error {
 	return fail(protocol.CodeUnavailable, "the %s service's image %s is not on this workstation: run autark8s-dev service start %s --namespace %s, which pulls it",
-		serviceName(kind), serviceImage(kind), kind, namespace)
+		serviceName(kind), aboutOf(kind, "").Image, kind, namespace)
 }
 
 // pullImage fetches a service's image when the user's store lacks it. It runs without the lock.
@@ -202,12 +168,14 @@ func (e *Engine) serviceUp(ctx context.Context, ns namespaceRecord, kind protoco
 // comeUp is serviceUp's two outcomes apart, for a service that starts on demand: why it did not come up, and a failure
 // to record it.
 func (e *Engine) comeUp(ctx context.Context, ns namespaceRecord, kind protocol.ServiceKind, restart bool) (failure, err error) {
-	start := e.gitStart
+	start := func(ctx context.Context, ns namespaceRecord, restart bool) error {
+		return e.bring(ctx, ns, kind, restart)
+	}
 	switch kind {
+	case protocol.ServiceGit:
+		start = e.gitStart
 	case protocol.ServiceACME:
 		start = e.acmeStart
-	case protocol.ServiceS3:
-		start = e.s3Start
 	case protocol.ServiceRegistry:
 		start = e.registryStart
 	case protocol.ServiceOIDC:
@@ -259,7 +227,17 @@ func (e *Engine) upWhenRecorded(ctx context.Context, ns namespaceRecord, kind pr
 	return err
 }
 
-// ensureService starts a namespace's DNS service when it does not run, and then its ACME service, as before one of its
+// followersUp brings the services of a namespace that follow a kind up, as after one of that kind started.
+func (e *Engine) followersUp(ctx context.Context, ns namespaceRecord, of protocol.ServiceKind) error {
+	for _, kind := range followers(of) {
+		if err := e.upWhenRecorded(ctx, ns, kind, false); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// ensureService starts a namespace's DNS service when it does not run, and then what follows it, as before one of its
 // servers starts; its network is there.
 func (e *Engine) ensureService(ctx context.Context, name string) error {
 	ns, err := e.recorded(ctx, name)
@@ -273,7 +251,7 @@ func (e *Engine) ensureService(ctx context.Context, name string) error {
 	if err := e.dnsUp(ctx, ns, false); err != nil {
 		return err
 	}
-	return e.upWhenRecorded(ctx, ns, protocol.ServiceACME, false)
+	return e.followersUp(ctx, ns, protocol.ServiceDNS)
 }
 
 // serviceState is the state systemd shows a service's unit in; starting includes a unit systemd is starting again.
@@ -428,10 +406,10 @@ func (e *Engine) StartService(ctx context.Context, name string, kind protocol.Se
 	if err := checkKind(kind); err != nil {
 		return protocol.Service{}, err
 	}
-	images := []string{DNSImage, serviceImage(kind)}
-	certified := len(serviceNames(kind, e.suffix(name))) > 0
-	if certified {
-		images = append(images, ACMEImage)
+	about := aboutOf(kind, e.suffix(name))
+	images := []string{DNSImage, about.Image}
+	for _, need := range about.Needs {
+		images = append(images, aboutOf(need, "").Image)
 	}
 	for _, image := range images {
 		if err := e.pullImage(ctx, image); err != nil {
@@ -451,13 +429,16 @@ func (e *Engine) StartService(ctx context.Context, name string, kind protocol.Se
 		return protocol.Service{}, err
 	}
 	var made []protocol.ServiceKind
-	if certified {
-		madeACME, err := e.acmeFirst(ctx, ns)
+	for _, need := range about.Needs {
+		_, had, err := e.store.service(ctx, name, need)
 		if err != nil {
 			return protocol.Service{}, err
 		}
-		if madeACME {
-			made = append(made, protocol.ServiceACME)
+		if err := e.serviceUp(ctx, ns, need, false); err != nil {
+			return protocol.Service{}, err
+		}
+		if !had {
+			made = append(made, need)
 		}
 	}
 	if err := e.serviceUp(ctx, ns, kind, false); err != nil {
@@ -466,10 +447,8 @@ func (e *Engine) StartService(ctx context.Context, name string, kind protocol.Se
 		}
 		return protocol.Service{}, err
 	}
-	if kind == protocol.ServiceDNS {
-		if err := e.upWhenRecorded(ctx, ns, protocol.ServiceACME, false); err != nil {
-			return protocol.Service{}, err
-		}
+	if err := e.followersUp(ctx, ns, kind); err != nil {
+		return protocol.Service{}, err
 	}
 	s, err := e.serviceView(ctx, name, kind, false)
 	s.Made = made
@@ -487,11 +466,7 @@ func (e *Engine) StopService(ctx context.Context, name string, kind protocol.Ser
 	if _, err := e.recordedService(ctx, name, kind); err != nil {
 		return protocol.Service{}, err
 	}
-	stopped := []protocol.ServiceKind{kind}
-	if kind == protocol.ServiceDNS {
-		stopped = []protocol.ServiceKind{protocol.ServiceACME, kind}
-	}
-	for _, kind := range stopped {
+	for _, kind := range append(followers(kind), kind) {
 		if err := e.services.Containers.Stop(ctx, serviceUnit(name, kind)); err != nil {
 			return protocol.Service{}, err
 		}
@@ -525,7 +500,7 @@ func (e *Engine) RemoveService(ctx context.Context, name string, kind protocol.S
 	if _, found, err := e.store.service(ctx, name, kind); err != nil || !found {
 		return err
 	}
-	if len(serviceNames(kind, e.suffix(name))) > 0 {
+	if len(aboutOf(kind, "").Names) > 0 {
 		if err := e.unname(ctx, ns, kind); err != nil {
 			return err
 		}
@@ -604,13 +579,18 @@ func (e *Engine) serviceView(ctx context.Context, name string, kind protocol.Ser
 		State:     states[unit],
 		Unit:      unit,
 		Files:     e.services.folder(name, kind),
-		Image:     serviceImage(kind),
+		Image:     aboutOf(kind, "").Image,
 	}
 	if s.State == "" {
 		s.State = protocol.ServiceStopped
 	}
 	if rec.Failed && s.State == protocol.ServiceStopped {
 		s.State = protocol.ServiceFailed
+	}
+	if described := serviceOf(kind, e.services); described != nil {
+		described.view(instance{Namespace: ns, Suffix: e.suffix(name), Record: rec, Folder: s.Files}, secret, &s)
+		s.CertificateEnds, err = e.certificateEnds(ctx, name, kind)
+		return s, err
 	}
 	if kind == protocol.ServiceGit {
 		at := gitAddress(ns)
@@ -633,16 +613,6 @@ func (e *Engine) serviceView(ctx context.Context, name string, kind protocol.Ser
 		}
 		s.Root = string(root)
 		return s, nil
-	}
-	if kind == protocol.ServiceS3 {
-		at := s3Address(ns)
-		s.Address, s.Endpoint = at.String(), fmt.Sprintf("https://%s:%d", s3Name(e.suffix(name)), at.Port())
-		s.AccessKey = &protocol.AccessKey{ID: s3AccessKey(name)}
-		if secret {
-			s.AccessKey.Secret = rec.Secret
-		}
-		s.CertificateEnds, err = e.certificateEnds(ctx, name, kind)
-		return s, err
 	}
 	if kind == protocol.ServiceRegistry {
 		at := registryAddress(ns)
