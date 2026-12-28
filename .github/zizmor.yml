@@ -7,7 +7,6 @@ rules:
       - host-vm.yaml
       - images.yaml
       - install-vm.yaml
-      - macos.yaml
   # actionlint rejects the `$/` form zizmor asks for; `./` stays until it accepts it.
   self-repository:
     ignore:
@@ -15,6 +14,5 @@ rules:
       - ci.yaml
       - deb-publish.yaml
       - host-vm-nightly.yaml
-      - macos.yaml
       - release.yaml
       - rpm-publish.yaml

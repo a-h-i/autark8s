@@ -57,6 +57,9 @@ func command(t *testing.T, root string, stubs map[string]string, args ...string)
 	tools, runtimeDir := t.TempDir(), t.TempDir()
 
 	write(t, filepath.Join(tools, "bin", "findmnt"), "#!/bin/sh\necho tmpfs\n", 0o755)
+	// macOS asks df and hdiutil whether the folder is on a RAM disk.
+	write(t, filepath.Join(tools, "bin", "df"), "#!/bin/sh\nprintf 'Filesystem\\n/dev/disk9\\n'\n", 0o755)
+	write(t, filepath.Join(tools, "bin", "hdiutil"), "#!/bin/sh\nprintf 'image-path : ram://1\\n/dev/disk9\\n'\n", 0o755)
 	for name, script := range stubs {
 		write(t, filepath.Join(tools, "bin", name), "#!/bin/sh\n"+script+"\n", 0o755)
 	}

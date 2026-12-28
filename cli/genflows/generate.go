@@ -215,6 +215,9 @@ func runScenario(root string, sc Scenario, catalog componentCatalog) (Flow, erro
 	// Remove mise.toml so tool.For stays offline on os.Environ() instead of invoking mise env on an untrusted temp path.
 	_ = os.Remove(filepath.Join(repoDir, "mise.toml"))
 
+	if err := runGit(repoDir, []string{"init", "-b", "main"}); err != nil {
+		return Flow{}, err
+	}
 	if err := takeLaterSteps(repoDir, pins); err != nil {
 		return Flow{}, fmt.Errorf("update the reference project's files: %w", err)
 	}
@@ -222,7 +225,7 @@ func runScenario(root string, sc Scenario, catalog componentCatalog) (Flow, erro
 		return Flow{}, fmt.Errorf("apply setup: %w", err)
 	}
 
-	if err := initGitRepo(repoDir); err != nil {
+	if err := commitBaseline(repoDir); err != nil {
 		return Flow{}, err
 	}
 
@@ -369,14 +372,16 @@ func execCLI(repoDir string, args []string) (string, error) {
 	return out.String(), nil
 }
 
-func initGitRepo(dir string) error {
-	cmds := [][]string{
-		{"init", "-b", "main"},
-		{"config", "user.name", "autark8s"},
-		{"config", "user.email", "noreply@autark8s.org"},
-		{"add", "-A"},
-		{"commit", "-m", "baseline"},
-	}
+func commitBaseline(dir string) error {
+	return runGit(dir,
+		[]string{"config", "user.name", "autark8s"},
+		[]string{"config", "user.email", "noreply@autark8s.org"},
+		[]string{"add", "-A"},
+		[]string{"commit", "-m", "baseline"},
+	)
+}
+
+func runGit(dir string, cmds ...[]string) error {
 	for _, args := range cmds {
 		c := exec.Command("git", args...)
 		c.Dir = dir

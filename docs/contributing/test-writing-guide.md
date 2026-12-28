@@ -35,7 +35,7 @@ A test is evidence for a claim about what our code does. It is judged by two que
   | A change to                            | Adds or extends                                                                    |
   | -------------------------------------- | ---------------------------------------------------------------------------------- |
   | Go code                                | The package's `*_test.go` ([§5](#5-go-tests))                                      |
-  | A script                               | Its script test ([§4](#4-script-tests)), proven on BSD tools by the `macos` job    |
+  | A script                               | Its script test ([§4](#4-script-tests))                                            |
   | A filter plugin of the host collection | `tests/unit/plugins/filter/test_<plugin>.py` ([§6](#6-python-unit-tests))          |
   | A module                               | An assertion in the module's `tests/*.tftest.hcl` ([§7](#7-opentofu-module-tests)) |
   | A check                                | Its file and its two fixtures ([§8](#8-writing-a-check))                           |
@@ -175,27 +175,23 @@ These are tested on rendered scenarios and fakes, on this machine, or on [a host
 
 ### Both sets of tools
 
-Scripts and tests run with bash 5 or later, on GNU tools and on BSD tools.
+Scripts and tests run with bash 5 or later. What an adopter runs, such as the checks the CLI ships, works on GNU tools and on BSD tools. For the rest, these rules are advice: a contributor's script on a Mac is best effort.
 
-| Rule                                                                                                                                           | Why                                                                                          | Held by                                                                                               |
-| ---------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------- |
-| bash 5 or later. Its features are fine: `declare -A`, `mapfile`, `${x,,}`                                                                      | macOS ships bash 3.2                                                                         | [scripts/lib/lib.sh](../../scripts/lib/lib.sh), which refuses an older one and says how to install it |
-| One form of each command that works with both sets of tools, not a branch on the operating system                                              | A branch is run on one system only                                                           | The `macos` job, which is advisory                                                                    |
-| A project's embedded checks use no `rg` or `fd`                                                                                                | The root `mise.toml` pins them for contributors. Adopters don't have them                    | `mise run lint:embedded-check-tools`                                                                  |
-| Code that runs on a host stays Linux. A test that runs it here starts with `load ../../../tests/scripts/linux-only`, then `linux_only "<why>"` | The SSH probes, the roles and the rescue system's commands never run on a Mac                | Nothing                                                                                               |
-| `cmd \| grep -q` under `pipefail`: read the output into a variable first                                                                       | `grep` exits early, `cmd` gets SIGPIPE, and the pipe fails                                   | `mise run lint:shell` (shellcheck SC2337)                                                             |
-| A variable an EXIT trap reads is global                                                                                                        | The trap can't see a `local` once the function has returned                                  | Nothing                                                                                               |
-| Load the repository's `mise env` before moving to a fixture or changing `HOME`                                                                 | mise shims pick a tool version by the current folder. A task has the tools on `PATH` already | Nothing                                                                                               |
+| Rule                                                                                              | Why                                                                                          | Held by                                                                                               |
+| ------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------- |
+| bash 5 or later. Its features are fine: `declare -A`, `mapfile`, `${x,,}`                         | macOS ships bash 3.2                                                                         | [scripts/lib/lib.sh](../../scripts/lib/lib.sh), which refuses an older one and says how to install it |
+| One form of each command that works with both sets of tools, not a branch on the operating system | A branch is run on one system only                                                           | Nothing                                                                                               |
+| A project's embedded checks use no `rg` or `fd`                                                   | The root `mise.toml` pins them for contributors. Adopters don't have them                    | `mise run lint:embedded-check-tools`                                                                  |
+| `cmd \| grep -q` under `pipefail`: read the output into a variable first                          | `grep` exits early, `cmd` gets SIGPIPE, and the pipe fails                                   | `mise run lint:shell` (shellcheck SC2337)                                                             |
+| A variable an EXIT trap reads is global                                                           | The trap can't see a `local` once the function has returned                                  | Nothing                                                                                               |
+| Load the repository's `mise env` before moving to a fixture or changing `HOME`                    | mise shims pick a tool version by the current folder. A task has the tools on `PATH` already | Nothing                                                                                               |
 
 The forms that work with both:
 
 - no `sed -i`: write to a temp file and copy it back;
 - `paste -sd, -`, with the `-`, and `base64 --decode`, not `-d`;
 - prefer a single-form `ls -l` check for file modes (for example, `[[ $(ls -l "$key") == -rw-------* ]]`); `stat -c %a` exists only in GNU, so use `stat -c %a "$file" 2>/dev/null || stat -f %Lp "$file"` only when the octal mode is required;
-- `wc -l` and `wc -c` pad their counts with spaces on macOS: use them in `$((...))` or with numeric `-eq`, never in a string;
-- `/var` is a symlink to `/private/var` on macOS: a test that compares paths builds its fixture from `$(cd "$BATS_TEST_TMPDIR" && pwd -P)`.
-
-The `macos` job is the only proof on BSD tools: no local command stands in for a Mac. [Its workflow](../../.github/workflows/macos.yaml) runs on every pull request and push to `main` and `release/**`. To run one file of tests on a pushed branch: `gh workflow run macos.yaml --ref <branch> -f tests=mise-tasks/tests/<flow>/<name>`.
+- `wc -l` and `wc -c` pad their counts with spaces on macOS: use them in `$((...))` or with numeric `-eq`, never in a string.
 
 ## 5. Go tests
 
@@ -204,7 +200,7 @@ The CLI, the dev platform and ADI are tested with `go test`, a task for each are
 - **A test goes through the package's interface,** never its internals, so it survives a refactor.
 - **A call that a test replaces goes through a package variable of function type, or an interface,** as `goos` and `volumes` do in [runtimedir.go](../../cli/internal/runtimedir/runtimedir.go). The test sets it and puts it back in a cleanup. Its replacement must have the same signature, so a change to the contract breaks the test's build.
 - **A helper or a fake that a second package needs moves to a `<package>test` package** ([§3](#3-fakes-and-shared-helpers)). It is not written again.
-- **A branch on the operating system is tested for each one,** by passing the system in. In CI the Go tests run on Linux only, so a macOS branch that no test passes in is run nowhere there.
+- **A branch on the operating system is tested for each one,** by passing the system in. A pull request runs the tests on Linux only; the `macos` job runs the CLI's alone, after the merge.
 - **A test that changes the environment, the working folder or a package variable can't run in parallel.** Passing the value in as an argument keeps it parallel. Neither is the rule: take the argument where the function already has a place for it, and the variable where an argument would split a function only for its test.
 
 ## 6. Python unit tests

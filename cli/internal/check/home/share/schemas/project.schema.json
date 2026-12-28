@@ -10,7 +10,7 @@
       "additionalProperties": false,
       "properties": {
         "ingest": {
-          "description": "Where hosts and clusters send metrics, logs and traces. Without it no cluster runs Alloy",
+          "description": "Where hosts and clusters send metrics, logs and traces. Without it no cluster runs Alloy, and each host's is off",
           "type": "object",
           "additionalProperties": false,
           "minProperties": 1,
