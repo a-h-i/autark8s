@@ -9,7 +9,6 @@ import (
 	"context"
 	_ "embed"
 	"io"
-	"os/exec"
 	"strings"
 
 	"github.com/a-h-i/autark8s/cli/internal/openssh"
@@ -36,7 +35,7 @@ func PublicReply(ctx context.Context, env tool.Env, kubeconfig, talosconfig, hos
 }
 
 // run runs a proof; one that fails returns its bare *exec.ExitError, having printed why.
-func run(cmd *exec.Cmd, out, errOut io.Writer) error {
+func run(cmd tool.Cmd, out, errOut io.Writer) error {
 	cmd.Stdout, cmd.Stderr = out, errOut
 	return cmd.Run()
 }

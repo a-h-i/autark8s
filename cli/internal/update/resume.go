@@ -11,6 +11,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -160,7 +161,11 @@ func (o Options) continueState(st *state) error {
 			return o.stop(st, p.Version, stopped)
 		}
 		if o.raises(st, p.Version) {
-			if _, err := (raiseVersions{st}).Apply(o.env(st, p.Version)); err != nil {
+			err := nextStep()
+			if err == nil {
+				_, err = raiseVersions{st}.Apply(o.env(st, p.Version))
+			}
+			if err != nil {
 				return o.failed(st, p.Version, err, nil)
 			}
 		}
@@ -185,6 +190,9 @@ func (o Options) continueSteps(st *state, v string) ([]Unsettled, error) {
 		c, ok := step.(Continuer)
 		if !ok {
 			continue
+		}
+		if err := nextStep(); err != nil {
+			return stopped, err
 		}
 		written, err := c.Continue(o.env(st, v))
 		st.Pending.Changed = unionOf(st.Pending.Changed, written)
@@ -236,7 +244,7 @@ func (o Options) abortState(st *state) error {
 	if st.Detached {
 		args = []string{"checkout", "--force", "--detach", st.Start}
 	}
-	if _, err := git(o.Root, args...); err != nil {
+	if err := gitChange(o.Root, args...); err != nil {
 		return err
 	}
 	for _, f := range created {
@@ -244,10 +252,15 @@ func (o Options) abortState(st *state) error {
 			return err
 		}
 	}
-	if _, err := git(o.Root, "show-ref", "--verify", "--quiet", "refs/heads/"+st.Branch); err == nil {
-		if _, err := git(o.Root, "branch", "-D", st.Branch); err != nil {
-			return err
-		}
+	_, err = git(o.Root, "show-ref", "--verify", "--quiet", "refs/heads/"+st.Branch)
+	var exit *exec.ExitError
+	if err == nil {
+		err = gitChange(o.Root, "branch", "-D", st.Branch)
+	} else if errors.As(err, &exit) && exit.ExitCode() == 1 {
+		err = nil // The branch is gone already.
+	}
+	if err != nil {
+		return err
 	}
 	if err := removeState(o.Root); err != nil {
 		return err

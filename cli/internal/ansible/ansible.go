@@ -115,7 +115,7 @@ func Run(ctx context.Context, env tool.Env, p Play, stdout, stderr io.Writer) (e
 		}
 	}
 	err = cmd.Run()
-	if ctx.Err() != nil {
+	if err != nil && ctx.Err() != nil {
 		return ctx.Err()
 	}
 	return err

@@ -12,10 +12,8 @@ import (
 	"fmt"
 	"io"
 	"os"
-	"os/signal"
 	"slices"
 	"strings"
-	"syscall"
 
 	"github.com/spf13/cobra"
 	"golang.org/x/term"
@@ -42,18 +40,6 @@ func isTerminal(r io.Reader) bool {
 // AddApply adds --apply to cmd.
 func AddApply(cmd *cobra.Command) {
 	cmd.Flags().Bool("apply", false, "make the change without asking; outside a terminal the change is made only with it")
-}
-
-// Interruptible makes Ctrl-C, SIGTERM and a closed terminal cancel the command's context, so what it wrote to the runtime folder is removed.
-func Interruptible(cmd *cobra.Command) (stop func()) {
-	signals := []os.Signal{os.Interrupt, syscall.SIGTERM}
-	// nohup starts the command with SIGHUP ignored.
-	if !signal.Ignored(syscall.SIGHUP) {
-		signals = append(signals, syscall.SIGHUP)
-	}
-	ctx, stop := signal.NotifyContext(cmd.Context(), signals...)
-	cmd.SetContext(ctx)
-	return stop
 }
 
 // Session is one command's conversation with the person: its flags, input, prompts and whether input is a terminal.
@@ -217,7 +203,12 @@ func (s *Session) Ask(question string) (bool, error) {
 		return false, err
 	}
 	a := strings.ToLower(answer)
-	return a == "y" || a == "yes", nil
+	yes := a == "y" || a == "yes"
+	if yes {
+		// The flag then says for both ways that the change was confirmed.
+		_ = s.cmd.Flags().Set("apply", "true")
+	}
+	return yes, nil
 }
 
 // Confirm is Ask that says on a no that the change was not made: unchanged, or without a terminal how to make it.

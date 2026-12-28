@@ -95,7 +95,6 @@ type clusterPlan struct {
 
 // change states the ingest, or drops it for the zero value, and brings every cluster's files in line with it.
 func change(cmd *cobra.Command, to project.Ingest) error {
-	defer interact.Interruptible(cmd)()
 	env, err := flags.ProjectEnv(cmd)
 	if err != nil {
 		return err

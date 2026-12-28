@@ -5,9 +5,6 @@
 package cmd
 
 import (
-	"errors"
-	"os"
-	"path/filepath"
 	"reflect"
 	"slices"
 	"strings"
@@ -72,8 +69,8 @@ func TestSyncShowsTheClustersDNSAndMakesItOnApply(t *testing.T) {
 	}
 }
 
-// takeoverDNSTF is a dns.tf whose zone and API record the state holds, and whose moved source it no longer does.
-const takeoverDNSTF = `resource "azurerm_dns_zone" "ci" {
+// ownDNSTF is a dns.tf in a cluster root that manages the cluster's DNS zone and API record.
+const ownDNSTF = `resource "azurerm_dns_zone" "ci" {
 	name = "ci.infra.example.com"
 }
 
@@ -81,22 +78,10 @@ resource "azurerm_dns_a_record" "api" {
 	name      = "k8s"
 	zone_name = azurerm_dns_zone.ci.name
 }
-
-moved {
-	from = module.cluster.azurerm_dns_a_record.api
-	to   = azurerm_dns_a_record.api
-}
 `
 
-// takeoverState is the state dns.tf made, beside a VM's.
-const takeoverState = `{"version":4,"resources":[
-{"mode":"managed","type":"azurerm_dns_zone","name":"ci","instances":[{"attributes":{"id":"/zones/ci.infra.example.com"}}]},
-{"mode":"managed","type":"azurerm_dns_a_record","name":"api","instances":[{"attributes":{"id":"/zones/ci.infra.example.com/A/k8s"}}]},
-{"mode":"managed","type":"libvirt_domain","name":"cp","instances":[{"attributes":{"id":"u-1"}}]}]}`
-
-// newTakeoverProject is the DNS project as v0.1's dns.tf and external-dns left it: the zones made and delegated, the API
-// record and an app's record written, none marked, and dns.tf with its state.
-func newTakeoverProject(t *testing.T) (syncProject, dnstest.Fake) {
+// newOwnDNSTFProject is the DNS project with a dns.tf in ci's OpenTofu root and pre-existing unmarked zones and records.
+func newOwnDNSTFProject(t *testing.T) (syncProject, dnstest.Fake) {
 	t.Helper()
 	p, fake := newDNSProject(t)
 	dnstest.Capabilities(t, "fake", "zones")
@@ -108,16 +93,13 @@ func newTakeoverProject(t *testing.T) (syncProject, dnstest.Fake) {
 		"example.com":       {{Name: "dev.example.com", Type: "NS", Ttl: 300, Values: []string{"ns2.fake.test", "ns1.fake.test"}}},
 		"ci.infra.example.com": {
 			{Name: "k8s.ci.infra.example.com", Type: "A", Ttl: 300, Values: []string{"203.0.113.6"}},
-			{Name: "grafana.ci.infra.example.com", Type: "A", Ttl: 300, Values: []string{"10.0.0.9"}},
-			{Name: "a-grafana.ci.infra.example.com", Type: "TXT", Ttl: 300, Values: []string{"heritage=external-dns,external-dns/owner=ci,external-dns/resource=httproute/obs/grafana"}},
 		},
 	} {
 		for _, set := range sets {
 			fake.Put(t, zone, set)
 		}
 	}
-	p.write(t, "tofu/clusters/ci/dns.tf", takeoverDNSTF)
-	p.answer(t, "state.json", takeoverState)
+	p.write(t, "tofu/clusters/ci/dns.tf", ownDNSTF)
 	return p, fake
 }
 
@@ -131,215 +113,119 @@ func zones(t *testing.T, fake dnstest.Fake) map[string][]string {
 	return all
 }
 
-func TestSyncTakesAClusterOffDNSTF(t *testing.T) {
-	p, fake := newTakeoverProject(t)
-	before := zones(t, fake)
+// TestSyncRefusesDNSTFBesideInfraProvider verifies dry run and --apply refuse before decrypting, calling drivers, writing files, or running OpenTofu.
+func TestSyncRefusesDNSTFBesideInfraProvider(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		args []string
+	}{
+		{"dry run", nil},
+		{"apply", []string{"--apply"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			p, fake := newOwnDNSTFProject(t)
+			p.write(t, "autark8s.yaml", strings.Replace(dnsProject, "driver: fake", "driver: absent", 1))
+			beforeFiles := p.files(t)
+			beforeZones := zones(t, fake)
+			beforeLog := len(fake.Read(t).Log)
+			out, err := p.sync(t, noTerminal(), tc.args...)
+			if err == nil {
+				t.Fatalf("expected refusal, got success:\n%s", out)
+			}
+			contains(t, err.Error(),
+				"tofu/clusters/ci/dns.tf",
+				"dns.infra.provider",
+				"https://autark8s.org/docs/v0.2/runbooks/move-a-cluster-off-dns-tf/",
+				"autark8s cluster tofu ci -- state rm <address>",
+				"delete tofu/clusters/ci/dns.tf",
+				"unset dns.infra.provider",
+			)
+			if calls := p.allCalls(t); len(calls) != 0 {
+				t.Errorf("ran external tools before refusing: %v", calls)
+			}
+			if got := fake.Read(t).Log; len(got) != beforeLog {
+				t.Errorf("called DNS driver before refusing: %v", got[beforeLog:])
+			}
+			if p.files(t) != beforeFiles || p.read(t, "tofu/clusters/ci/dns.tf") != ownDNSTF || !reflect.DeepEqual(zones(t, fake), beforeZones) {
+				t.Error("refused sync modified files, dns.tf, or DNS")
+			}
+		})
+	}
+}
+
+// TestSyncRepoOnlyModesRefuseDNSTFBesideInfraProvider verifies --files-only and --check refuse without modifying files.
+func TestSyncRepoOnlyModesRefuseDNSTFBesideInfraProvider(t *testing.T) {
+	for _, mode := range []string{"--files-only", "--check"} {
+		t.Run(mode, func(t *testing.T) {
+			p, fake := newOwnDNSTFProject(t)
+			p.write(t, "autark8s.yaml", strings.Replace(dnsProject, "driver: fake", "driver: absent", 1))
+			beforeFiles := p.files(t)
+			beforeLog := len(fake.Read(t).Log)
+			out, err := p.sync(t, noTerminal(), mode)
+			if err == nil {
+				t.Fatalf("%s accepted dns.tf alongside dns.infra.provider:\n%s", mode, out)
+			}
+			contains(t, err.Error(),
+				"tofu/clusters/ci/dns.tf",
+				"dns.infra.provider",
+				"https://autark8s.org/docs/v0.2/runbooks/move-a-cluster-off-dns-tf/",
+				"autark8s cluster tofu ci -- state rm <address>",
+				"delete tofu/clusters/ci/dns.tf",
+				"unset dns.infra.provider",
+			)
+			if calls := p.allCalls(t); len(calls) != 0 {
+				t.Errorf("%s ran external tools before refusing: %v", mode, calls)
+			}
+			if got := fake.Read(t).Log; len(got) != beforeLog {
+				t.Errorf("%s called DNS driver before refusing: %v", mode, got[beforeLog:])
+			}
+			if p.files(t) != beforeFiles || p.read(t, "tofu/clusters/ci/dns.tf") != ownDNSTF {
+				t.Errorf("%s modified project files or dns.tf", mode)
+			}
+		})
+	}
+}
+
+// TestSyncAdoptsUnmarkedRecordWithoutV01OwnershipNote verifies unmarked record adoption and OpenTofu planning without v0.1 ownership notes.
+func TestSyncAdoptsUnmarkedRecordWithoutV01OwnershipNote(t *testing.T) {
+	p, fake := newDNSProject(t)
+	dnstest.Capabilities(t, "fake", "zones")
+	fake.AddZone(t, "ci.infra.example.com")
+	const legacyTXT = "heritage=external-dns,external-dns/owner=ci,external-dns/resource=httproute/obs/grafana"
+	fake.Put(t, "ci.infra.example.com", &adiv1.RecordSet{Name: "k8s.ci.infra.example.com", Type: "A", Ttl: 300, Values: []string{"203.0.113.6"}})
+	fake.Put(t, "ci.infra.example.com", &adiv1.RecordSet{Name: "grafana.ci.infra.example.com", Type: "A", Ttl: 300, Values: []string{"10.0.0.9"}})
+	fake.Put(t, "ci.infra.example.com", &adiv1.RecordSet{Name: "a-grafana.ci.infra.example.com", Type: "TXT", Ttl: 300, Values: []string{legacyTXT}})
 
 	out, err := p.sync(t, noTerminal())
 	if err != nil {
 		t.Fatalf("%v\n%s", err, out)
 	}
 	contains(t, out,
+		"dns: the zone ci.infra.example.com exists and autark8s didn't make it: it writes its records there, and never deletes the zone",
 		"dns: would mark k8s.ci.infra.example.com A 203.0.113.6 in ci.infra.example.com as the cluster ci's: it exists, unmarked",
-		"dns: would mark ci.infra.example.com NS ns1.fake.test, ns2.fake.test in infra.example.com as the cluster ci's: it exists, unmarked",
-		"dns: 1 TXT set in ci.infra.example.com holds external-dns's ownership of the cluster ci, such as a-grafana.ci.infra.example.com: ",
-		"would take ci off tofu/clusters/ci/dns.tf",
-		"  would remove azurerm_dns_zone.ci from the state: id /zones/ci.infra.example.com\n",
-		"  would remove azurerm_dns_a_record.api from the state: id /zones/ci.infra.example.com/A/k8s\n",
-		"  would delete tofu/clusters/ci/dns.tf\n",
-		"OpenTofu's plan for ci comes with the sync after the takeover\n",
-		dryRunMessage)
-	if strings.Contains(out, "module.cluster") {
-		t.Errorf("the dry run names an address the state doesn't hold:\n%s", out)
+		"THE PLAN",
+	)
+	if strings.Contains(out, "external-dns's ownership") {
+		t.Errorf("printed v0.1 external-dns ownership note:\n%s", out)
 	}
-	if calls := p.calls(t); slices.Contains(calls, "tofu:plan") || slices.Contains(calls, "tofu:apply") {
-		t.Errorf("the takeover's dry run ran OpenTofu's plan: %v", calls)
+	if strings.Contains(out, "would write k8s.ci.infra.example.com") || strings.Contains(out, "would delete k8s.ci.infra.example.com") {
+		t.Errorf("recreated or deleted matching unmarked API record:\n%s", out)
 	}
-	if !reflect.DeepEqual(zones(t, fake), before) || slices.Contains(p.calls(t), "tofu:state-rm") || p.read(t, "tofu/clusters/ci/dns.tf") != takeoverDNSTF {
-		t.Fatalf("the dry run changed something: ran %v", p.calls(t))
+	if !slices.Contains(p.calls(t), "tofu:plan") {
+		t.Errorf("did not plan OpenTofu in the same run: %v", p.calls(t))
 	}
 
 	out, err = p.sync(t, noTerminal(), "--apply")
 	if err != nil {
 		t.Fatalf("%v\n%s", err, out)
 	}
-	contains(t, out,
-		"removed azurerm_dns_zone.ci from the state: id /zones/ci.infra.example.com\n",
-		"deleted tofu/clusters/ci/dns.tf: commit its removal\n",
-		"run `autark8s cluster sync ci` again for OpenTofu's plan\n")
-	if got := p.stubbed(t, "removed"); got != "azurerm_dns_zone.ci azurerm_dns_a_record.api\n" {
-		t.Errorf("tofu state rm removed %q", got)
+	if strings.Contains(out, "external-dns's ownership") {
+		t.Errorf("apply printed v0.1 external-dns ownership note:\n%s", out)
 	}
-	if _, err := os.Stat(filepath.Join(p.root, "tofu/clusters/ci/dns.tf")); !errors.Is(err, os.ErrNotExist) {
-		t.Errorf("dns.tf is still there: %v", err)
-	}
-	if calls := p.calls(t); slices.Contains(calls, "tofu:plan") || slices.Contains(calls, "tofu:apply") {
-		t.Errorf("the takeover ran OpenTofu's plan: %v", calls)
-	}
-	wantSets := []string{
-		"_autark8s-a-k8s.ci.infra.example.com TXT heritage=autark8s,cluster=ci",
-		"a-grafana.ci.infra.example.com TXT heritage=external-dns,external-dns/owner=ci,external-dns/resource=httproute/obs/grafana",
-		"grafana.ci.infra.example.com A 10.0.0.9",
-		"k8s.ci.infra.example.com A 203.0.113.6",
-	}
-	if got := fake.Sets(t, "ci.infra.example.com"); !slices.Equal(got, wantSets) {
+	got := fake.Sets(t, "ci.infra.example.com")
+	if !slices.Contains(got, "_autark8s-a-k8s.ci.infra.example.com TXT heritage=autark8s,cluster=ci") ||
+		!slices.Contains(got, "a-grafana.ci.infra.example.com TXT "+legacyTXT) {
 		t.Errorf("ci.infra.example.com holds %v", got)
-	}
-	if got := fake.Read(t).Zones["ci.infra.example.com"]; got == nil {
-		t.Error("the zone is gone")
-	}
-
-	p.answer(t, "state.json", `{"version":4,"resources":[{"mode":"managed","type":"libvirt_domain","name":"cp","instances":[{"attributes":{"id":"u-1"}}]}]}`)
-	after := zones(t, fake)
-	out, err = p.sync(t, noTerminal())
-	if err != nil || !strings.Contains(out, "ci matches its topology") || slices.Contains(p.calls(t), "tofu:state-pull") || !slices.Contains(p.calls(t), "tofu:plan") {
-		t.Errorf("a second sync would change something: %v, ran %v\n%s", err, p.calls(t), out)
-	}
-	if !reflect.DeepEqual(zones(t, fake), after) {
-		t.Error("a second sync changed the DNS")
-	}
-}
-
-func TestSyncTakeoverStopsOnARecordThatDiffersWithTheStateAndDNSTFUntouched(t *testing.T) {
-	p, fake := newTakeoverProject(t)
-	fake.Put(t, "ci.infra.example.com", &adiv1.RecordSet{Name: "k8s.ci.infra.example.com", Type: "A", Ttl: 300, Values: []string{"198.51.100.7"}})
-	for _, args := range [][]string{nil, {"--apply"}} {
-		out, err := p.sync(t, noTerminal(), args...)
-		if err == nil || !strings.Contains(err.Error(), "it holds 198.51.100.7, and autark8s wants 203.0.113.6") {
-			t.Fatalf("%v: got %v\n%s", args, err, out)
-		}
-		if calls := p.calls(t); slices.Contains(calls, "tofu:state-rm") || slices.Contains(calls, "tofu:apply") {
-			t.Errorf("%v: ran %v", args, calls)
-		}
-	}
-	if p.read(t, "tofu/clusters/ci/dns.tf") != takeoverDNSTF {
-		t.Error("dns.tf changed")
-	}
-}
-
-func TestSyncTakeoverStopsOnAMoveTheStateHasNotTaken(t *testing.T) {
-	p, fake := newTakeoverProject(t)
-	p.answer(t, "state.json", strings.Replace(takeoverState, `"mode":"managed","type":"azurerm_dns_a_record"`, `"module":"module.cluster","mode":"managed","type":"azurerm_dns_a_record"`, 1))
-	before := zones(t, fake)
-	out, err := p.sync(t, noTerminal(), "--apply")
-	if err == nil {
-		t.Fatalf("took over a state with an unapplied move:\n%s", out)
-	}
-	contains(t, err.Error(), "the state holds module.cluster.azurerm_dns_a_record.api, which it moves to azurerm_dns_a_record.api", "`autark8s cluster tofu ci -- apply`")
-	if calls := p.calls(t); slices.Contains(calls, "tofu:state-rm") || slices.Contains(calls, "tofu:apply") {
-		t.Errorf("ran %v", calls)
-	}
-	if !reflect.DeepEqual(zones(t, fake), before) || p.read(t, "tofu/clusters/ci/dns.tf") != takeoverDNSTF {
-		t.Error("the refused takeover changed the DNS or dns.tf")
-	}
-}
-
-func TestSyncFinishesATakeoverCutAfterAdoptionBeforeTheStateRemove(t *testing.T) {
-	p, fake := newTakeoverProject(t)
-	// As a run cut between adoption and the state rm leaves it.
-	p.answer(t, "state-rm", "1")
-	if out, err := p.sync(t, noTerminal(), "--apply"); err == nil {
-		t.Fatalf("the cut run succeeded:\n%s", out)
-	}
-	if !slices.Contains(fake.Sets(t, "ci.infra.example.com"), "_autark8s-a-k8s.ci.infra.example.com TXT heritage=autark8s,cluster=ci") {
-		t.Fatal("the cut run didn't adopt")
-	}
-	if p.read(t, "tofu/clusters/ci/dns.tf") != takeoverDNSTF {
-		t.Fatal("the cut run changed dns.tf")
-	}
-	os.Remove(filepath.Join(p.answers, "state-rm"))
-	os.Remove(filepath.Join(p.answers, "removed"))
-	adopted := zones(t, fake)
-
-	out, err := p.sync(t, noTerminal())
-	if err != nil || strings.Contains(out, "dns: would") || !strings.Contains(out, "  would remove azurerm_dns_zone.ci from the state") {
-		t.Fatalf("the dry run: %v\n%s", err, out)
-	}
-	if out, err := p.sync(t, noTerminal(), "--apply"); err != nil {
-		t.Fatalf("%v\n%s", err, out)
-	}
-	if got := p.stubbed(t, "removed"); got != "azurerm_dns_zone.ci azurerm_dns_a_record.api\n" {
-		t.Errorf("tofu state rm removed %q", got)
-	}
-	if _, err := os.Stat(filepath.Join(p.root, "tofu/clusters/ci/dns.tf")); !errors.Is(err, os.ErrNotExist) {
-		t.Errorf("dns.tf is still there: %v", err)
-	}
-	if !reflect.DeepEqual(zones(t, fake), adopted) {
-		t.Error("the run after the cut changed the DNS")
-	}
-}
-
-func TestSyncFinishesATakeoverCutAfterTheStateRemove(t *testing.T) {
-	p, _ := newTakeoverProject(t)
-	if out, err := p.sync(t, noTerminal(), "--apply"); err != nil {
-		t.Fatalf("%v\n%s", err, out)
-	}
-	// As a run cut between the state rm and dns.tf's deletion leaves it.
-	p.write(t, "tofu/clusters/ci/dns.tf", takeoverDNSTF)
-	p.answer(t, "state.json", `{"version":4,"resources":[]}`)
-	os.Remove(filepath.Join(p.answers, "removed"))
-
-	out, err := p.sync(t, noTerminal())
-	if err != nil || strings.Contains(out, "would remove") || !strings.Contains(out, "  would delete tofu/clusters/ci/dns.tf\n") {
-		t.Fatalf("the dry run: %v\n%s", err, out)
-	}
-	if out, err := p.sync(t, noTerminal(), "--apply"); err != nil {
-		t.Fatalf("%v\n%s", err, out)
-	}
-	if slices.Contains(p.calls(t), "tofu:state-rm") {
-		t.Errorf("ran tofu state rm with nothing to remove: %v", p.calls(t))
-	}
-	if _, err := os.Stat(filepath.Join(p.root, "tofu/clusters/ci/dns.tf")); !errors.Is(err, os.ErrNotExist) {
-		t.Errorf("dns.tf is still there: %v", err)
-	}
-}
-
-func TestSyncTakeoverStopsOnAnotherFilesUseOfDNSTF(t *testing.T) {
-	p, fake := newTakeoverProject(t)
-	before := zones(t, fake)
-	p.write(t, "tofu/clusters/ci/outputs.tf", "output \"api\" {\n  value = azurerm_dns_a_record.api.fqdn\n}\n")
-	_, err := p.sync(t, noTerminal(), "--apply")
-	if err == nil || !strings.Contains(err.Error(), "tofu/clusters/ci/outputs.tf:2 names azurerm_dns_a_record.api") {
-		t.Fatalf("got %v", err)
-	}
-	if !reflect.DeepEqual(zones(t, fake), before) || slices.Contains(p.calls(t), "tofu:state-rm") {
-		t.Errorf("the stopped run changed something: ran %v", p.calls(t))
-	}
-}
-
-func TestSyncTakeoverSaysTheStateIsUnchangedWhenItsLockIsHeld(t *testing.T) {
-	p, _ := newTakeoverProject(t)
-	p.answer(t, "state-rm", "1")
-	p.answer(t, "state-rm-out", "Error acquiring the state lock\n")
-	_, err := p.sync(t, noTerminal(), "--apply")
-	if err == nil || !strings.Contains(err.Error(), "the DNS is adopted and the state is unchanged: run sync again once the lock is released") {
-		t.Fatalf("got %v", err)
-	}
-	if p.read(t, "tofu/clusters/ci/dns.tf") != takeoverDNSTF {
-		t.Error("dns.tf changed")
-	}
-}
-
-func TestSyncTakeoverSaysWhatToDoWhenItCantDeleteDNSTF(t *testing.T) {
-	p, _ := newTakeoverProject(t)
-	dir := filepath.Join(p.root, "tofu", "clusters", "ci")
-	if err := os.Chmod(dir, 0o555); err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { os.Chmod(dir, 0o755) })
-	_, err := p.sync(t, noTerminal(), "--apply")
-	if err == nil || !strings.Contains(err.Error(), "the state no longer holds tofu/clusters/ci/dns.tf's resources: delete it, then run sync again") {
-		t.Fatalf("got %v", err)
-	}
-}
-
-func TestSyncCheckAcceptsDNSTFBesideStatedDNS(t *testing.T) {
-	p, _ := newTakeoverProject(t)
-	if out, err := p.sync(t, noTerminal(), "--files-only"); err != nil {
-		t.Fatalf("%v\n%s", err, out)
-	}
-	if out, err := p.sync(t, noTerminal(), "--check"); err != nil {
-		t.Errorf("%v\n%s", err, out)
 	}
 }
 
@@ -435,7 +321,7 @@ certificates: { issuers: { letsencrypt-dns01: { acme: { server: https://acme-v02
 `
 
 func TestSyncLeavesDNSTFAndItsStateAloneWhenTheProjectStatesNoProvider(t *testing.T) {
-	p, fake := newTakeoverProject(t)
+	p, fake := newOwnDNSTFProject(t)
 	p.write(t, "autark8s.yaml", v01Settings)
 	p.write(t, "topology/clusters/ci.yaml", "name: ci\nid: 7\napi_hostname: k8s.ci.infra.example.com\ntelemetry: { signals: [metrics, logs, audit] }\nnode_pools:\n  controlplane:\n    role: controlplane\n    nodes:\n      "+noDisk+"\n")
 	before := zones(t, fake)
@@ -443,7 +329,7 @@ func TestSyncLeavesDNSTFAndItsStateAloneWhenTheProjectStatesNoProvider(t *testin
 	if err != nil {
 		t.Fatalf("%v\n%s", err, out)
 	}
-	if strings.Contains(out, "take ci off") || slices.Contains(p.calls(t), "tofu:state-rm") || p.read(t, "tofu/clusters/ci/dns.tf") != takeoverDNSTF {
+	if strings.Contains(out, "take ci off") || slices.Contains(p.calls(t), "tofu:state-rm") || p.read(t, "tofu/clusters/ci/dns.tf") != ownDNSTF {
 		t.Errorf("the run took the cluster off dns.tf: ran %v\n%s", p.calls(t), out)
 	}
 	if !reflect.DeepEqual(zones(t, fake), before) {
@@ -458,16 +344,20 @@ func TestSyncLeavesDNSTFAndItsStateAloneWhenTheProjectStatesNoProvider(t *testin
 }
 
 func TestSyncLeavesDNSTFAndItsStateAloneWhenAnAppZoneIsAtAProviderButTheInfraZoneHasNone(t *testing.T) {
-	p, _ := newTakeoverProject(t)
+	p, _ := newOwnDNSTFProject(t)
 	p.write(t, "autark8s.yaml", strings.Replace(dnsProject, "infra: { zone: infra.example.com, provider: main }", "infra: { zone: infra.example.com }", 1))
 	out, err := p.sync(t, noTerminal(), "--apply")
 	if err != nil {
 		t.Fatalf("%v\n%s", err, out)
 	}
-	if strings.Contains(out, "take ci off") || slices.Contains(p.calls(t), "tofu:state-rm") || p.read(t, "tofu/clusters/ci/dns.tf") != takeoverDNSTF {
+	if strings.Contains(out, "take ci off") || slices.Contains(p.calls(t), "tofu:state-rm") || p.read(t, "tofu/clusters/ci/dns.tf") != ownDNSTF {
 		t.Errorf("the run took the cluster off dns.tf: ran %v\n%s", p.calls(t), out)
 	}
 	if !strings.Contains(out, "dns: no dns.infra.provider: tofu/clusters/ci/dns.tf makes k8s.ci.infra.example.com A 203.0.113.6\n") {
 		t.Errorf("sync doesn't say dns.tf is left because no dns.infra.provider is stated:\n%s", out)
+	}
+	contains(t, out, "dns: done: mark dev.example.com NS", "THE PLAN")
+	if !slices.Contains(p.calls(t), "tofu:plan") {
+		t.Errorf("did not plan OpenTofu when keeping dns.tf without dns.infra.provider: %v", p.calls(t))
 	}
 }

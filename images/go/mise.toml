@@ -1,0 +1,8 @@
+# The Go the images build with, at the root mise.toml's pin (the tool-pins check). To change it: edit both files, then `mise lock` and `mise -C images/go lock`.
+
+[tools]
+go = "1.27.5"
+
+[settings]
+# Every backend but core is off: `mise install --locked` lets some install a tool the lock lacks.
+disable_backends = ["aqua", "asdf", "cargo", "conda", "dotnet", "forgejo", "gem", "github", "gitlab", "go", "nix", "npm", "packslip", "pypi", "spinel", "spm", "http", "s3", "vfox"]

@@ -10,7 +10,6 @@ import (
 
 	"github.com/spf13/cobra"
 
-	"github.com/a-h-i/autark8s/cli/autark8s/cmd/interact"
 	"github.com/a-h-i/autark8s/cli/internal/hetzner/auction"
 )
 
@@ -25,7 +24,6 @@ func watchCommand(path *string) *cobra.Command {
 		Example: "  autark8s hetzner auction watch --once\n  autark8s hetzner auction watch",
 		Args:    cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
-			defer interact.Interruptible(cmd)()
 			r := runner(cmd)
 			if cmd.Flags().Changed("open-order") {
 				id, err := strconv.ParseInt(order, 10, 64)

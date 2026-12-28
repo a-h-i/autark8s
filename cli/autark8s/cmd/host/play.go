@@ -92,7 +92,6 @@ func playCommand(v playVerb) *cobra.Command {
 		Example:           v.example,
 		ValidArgsFunction: completion.Repeated(completion.Host),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			defer interact.Interruptible(cmd)()
 			root, err := flags.ProjectRoot(cmd)
 			if err != nil {
 				return err

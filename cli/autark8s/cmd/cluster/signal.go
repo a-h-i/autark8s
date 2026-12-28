@@ -93,7 +93,6 @@ func signalListCommand() *cobra.Command {
 
 // changeSignals adds signals to the cluster's list or removes them from it, and brings the cluster's files in line.
 func changeSignals(cmd *cobra.Command, cluster string, add, remove []string) error {
-	defer interact.Interruptible(cmd)()
 	if err := topology.CheckSignals(slices.Concat(add, remove)); err != nil {
 		return err
 	}
