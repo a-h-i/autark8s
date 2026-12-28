@@ -1,12 +1,12 @@
 # Recovering every control plane with a snapshot
 
-- **The goal:** a cluster with one control plane, whose VM and volumes are gone, has a control plane again, on the same host or on another, with the state of its last snapshot: the API answers, every node is `Ready` and every Kustomization is `True`.
-- **Triggered by:** the cluster's only control plane's VM and volumes are gone, and a snapshot of it exists. Not sure? [A control plane has failed](../troubleshooting/control-plane-failed.md).
+- **The goal:** a cluster that lost every control plane has them again, with the state of its last snapshot: the API answers, every node is `Ready` and every Kustomization is `True`.
+- **Triggered by:** the VM and volumes of every control plane of the cluster are gone, and a snapshot exists. Not sure? [A control plane has failed](../troubleshooting/control-plane-failed.md).
 - **Don't:** run this recovery while a host does not answer, or while a control plane or its disk still exists. Change nothing and ask for help instead, because that disk may hold newer state than the snapshot. A host that is gone for good is [taken out of the project first](remove-a-host-that-is-gone-for-good.md).
 - **You lose:** every change made since the snapshot, such as an app update or a rotated Secret. A snapshot restores no volume's contents: what a disk lost comes from each app's own backup.
 - **Time:** about 10 minutes on a small cluster, on the same host.
 
-`<cluster>` is the cluster, `<cp>` its control plane, `<ip>` the control plane's address, `<new-host>` the host it comes back on (the same host, or another) and `<old-host>` the host it ran on. An address is `10.32.<id>.<ip_last_octet>`, from `topology/clusters/<cluster>.yaml`. If a host's name doesn't resolve, use the `address` in its own file, `topology/hosts/<host>.yaml`.
+`<cluster>` is the cluster, `<cp>` its control plane, or the first by name if it had several, `<ip>` that one's address, `<new-host>` the host it comes back on (the same host, or another) and `<old-host>` the host it ran on. An address is `10.32.<id>.<ip_last_octet>`, from `topology/clusters/<cluster>.yaml`. If a host's name doesn't resolve, use the `address` in its own file, `topology/hosts/<host>.yaml`.
 
 Run every command from the project's root, in one shell.
 
@@ -56,11 +56,11 @@ fi
 
 ## 2. Where it comes back
 
-**On the same host** nothing changes in the project: go to step 3.
+**On the same hosts** nothing changes in the project: go to step 3.
 
-**After [removing a host that is gone for good](remove-a-host-that-is-gone-for-good.md)** the project and the hosts are ready: go to step 3. Expected there: the plan creates VMs just for what you moved, and the network and Talos ISO on a host new to the cluster; it neither creates nor replaces `talos_cluster`, and destroys nothing but the `talos_machine` of a worker you dropped.
+**After [removing a host that is gone for good](remove-a-host-that-is-gone-for-good.md)** the project and the hosts are ready: go to step 3. Expected there: the plan creates VMs just for what you moved, and the network and Talos ISO on a host new to the cluster; it neither creates nor replaces `talos_cluster`, and destroys nothing but the `talos_machine` of a worker you dropped. Before it asks, sync may print `could not read which Kubernetes version <cluster> runs: <reason>`: expected, since no control plane answers.
 
-**On another host while the old one still answers** has been run once by hand, not by a test. In `topology/clusters/<cluster>.yaml`, `<cp>`'s `host` becomes `<new-host>`. Keep its `ip_last_octet`, so the address stays. Give it at least the memory it had: a smaller control plane has had the kubelet evict its own scheduler, and the cluster did not come back. Then:
+**On another host while the old one still answers** has been run once by hand, with a cluster's only control plane. With several, ask for help instead. In `topology/clusters/<cluster>.yaml`, `<cp>`'s `host` becomes `<new-host>`. Keep its `ip_last_octet`, so the address stays. Give it at least the memory it had: a smaller control plane has had the kubelet evict its own scheduler, and the cluster did not come back. Then:
 
 ```sh
 autark8s cluster sync <cluster> --files-only
@@ -80,6 +80,7 @@ autark8s host configure <new-host>
 
 In step 3 the plan then differs from the same host's:
 
+- Before it asks, sync prints `could not read which Kubernetes version <cluster> runs: <reason>`: expected, since no control plane answers.
 - It moves the API name's DNS record from `<old-host>`'s address to `<new-host>`'s.
 - It updates `<cp>`'s `talos_machine` in place, since the machine config changes with the host.
 - It creates the cluster's network and Talos ISO on `<new-host>` if no VM of `<cluster>` ran there yet.
@@ -89,20 +90,22 @@ With one control plane, the worker on a third host and no VM of the cluster left
 
 The recovery then goes as on the same host.
 
-## 3. Make the VM again
+## 3. Make the VMs again
 
-`cluster sync` shows the plan and asks. Sync refreshes first, finds the VM and its volumes gone and says so under "Objects have changed outside of OpenTofu".
+`cluster sync` shows a plan and asks. OpenTofu first says that VMs and volumes `has been deleted`: that is the loss. **Answer `yes` only when all of this is true of the plan below it.** Otherwise answer `no` and stop.
 
-- **On the same host,** expected in the plan: `<cp>`'s domain, system volume and config ISO created, on its host; `<cp>`'s config ISO step replaced, and `terraform_data.vms` changed in place (`Plan: 4 to add, 1 to change, 1 to destroy`). On another host the plan has more, as step 2 says.
-- **Answer `no` and stop if `talos_cluster` is created or replaced:** it would bootstrap an empty etcd. It is in the state, so the plan leaves it alone, and the apply never starts etcd: the new VM waits. Answer `no` too when the plan shows anything that neither this step nor step 2 names.
-- **It also prints** `could not read which Kubernetes version <cluster> runs: <reason>`: expected, since no control plane answers yet.
-- **Answer `yes` only when the plan matches.** The apply takes two to five minutes. **If it fails, stop.**
+- Each control plane gets a new VM (`libvirt_domain`) and a new system disk (`libvirt_volume.system_controlplane`).
+- Every line that starts with `#` and names a `libvirt_domain` or `libvirt_volume` says `will be created`, and names a control plane.
+- `talos_cluster.this` is neither created nor replaced: that would start an empty etcd.
+- Nothing is destroyed or replaced but `terraform_data.config_iso` of the control planes.
+
+On another host, or after removing one, the plan differs as step 2 says. The apply takes two to five minutes. **If it fails, stop.**
 
 ```sh
 autark8s cluster sync <cluster>
 ```
 
-The new VM installs Talos and restarts once. Repeat these for a minute or two. Expected, all three at once:
+The new VMs install Talos and restart once. Repeat these for a minute or two. Expected, all three at once:
 
 - `service "etcd" is not registered on any nodes`;
 - `PHASE` `joining`, with or without an `ERROR` beside it;

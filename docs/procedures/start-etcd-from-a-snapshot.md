@@ -6,17 +6,17 @@ Makes a control plane whose etcd waits start from a snapshot, and brings the clu
   - a control plane that answers on its address and whose [etcd has no data](../troubleshooting/control-plane-failed.md#etcd-has-no-data): a new VM, or one whose etcd data was wiped;
   - the snapshot file, `etcd.snapshot` in the cluster's runtime folder (`autark8s cluster runtime-folder <cluster>` prints it);
   - the cluster's Talos secrets, `talos/<cluster>/secrets.sops.yaml` in the project: etcd's Secrets are encrypted with a key in it ([secrets.md](../../design/secrets.md)).
-- **Leaves:** one etcd member, the API answering, every node `Ready`, a new pod able to start on each worker, with the state of the snapshot, and the cluster left for you to inspect.
+- **Leaves:** every control plane an etcd member, the API answering, every node `Ready`, a new pod able to start on each worker, with the state of the snapshot, and the cluster left for you to inspect.
 
 **If you don't see what a step says, stop there.** Keep the snapshot and the node as they are. Stay logged in: a logout can delete a snapshot in the runtime folder. There are no steps yet for going on from there: don't wipe the node, and start no other recovery.
 
-`<cluster>` is the cluster, `<ip>` its control plane's address and `<worker-ip>` a worker's. An address is `10.32.<id>.<ip_last_octet>`, from `topology/clusters/<cluster>.yaml`.
+`<cluster>` is the cluster, `<ip>` the address of the control plane that waits, or of the first by name if several do, and `<worker-ip>` a worker's. An address is `10.32.<id>.<ip_last_octet>`, from `topology/clusters/<cluster>.yaml`.
 
 Run every command from the project's root, in the shell the caller's page set up, with `TALOSCONFIG` from `cluster talosconfig`.
 
-For what the commands do, and for a cluster with several control planes, see [Talos's disaster recovery](https://docs.siderolabs.com/talos/v1.15/build-and-extend-talos/cluster-operations-and-maintenance/disaster-recovery) for the version in `topology/clusters/<cluster>.yaml` (its first two parts go in the URL, such as `v1.14`).
+For what the commands do, see [Talos's disaster recovery](https://docs.siderolabs.com/talos/v1.15/build-and-extend-talos/cluster-operations-and-maintenance/disaster-recovery) for the version in `topology/clusters/<cluster>.yaml` (its first two parts go in the URL, such as `v1.14`).
 
-1. **Recover:**
+1. **Recover, on one control plane only.** Others join it by themselves; a second recovery could start a second cluster:
 
    ```sh
    folder="$(autark8s cluster runtime-folder <cluster>)" &&
@@ -56,7 +56,7 @@ For what the commands do, and for a cluster with several control planes, see [Ta
    ```
 
    - **A worker you dropped with a dead host is still listed,** `NotReady`: the snapshot knows it. Delete it with `kubectl delete node <name>`, once you have checked that `topology/clusters/<cluster>.yaml` no longer names it.
-   - Expected: one member; every node `Ready`. **If etcd lists more or fewer members, or a node is not `Ready` after a few minutes, stop** and ask for help as above.
+   - Expected within a few minutes: every control plane, and nothing else, is a member with `LEARNER` `false`, and every node is `Ready`. **If not, stop** and ask for help as above.
 
 4. **Restart each worker's kubelet.** A node can be `Ready` and still start no new pod: after a snapshot older than the cluster's last writes the kubelet goes on from a state the restored etcd has not reached. New pods have stayed `Pending` for six minutes, and a Cilium pod stuck `Terminating`.
 
