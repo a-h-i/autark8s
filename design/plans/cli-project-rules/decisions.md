@@ -21,18 +21,20 @@ All were decided by the maintainer on 2026-12-28: the owners, the refusing rule 
 ### A bad file name is refused, and a person renames it
 
 - **Decided (the maintainer, 2026-12-28):** a cluster or host file whose name breaks the rule, such as `Ci.yaml`, is refused, and the message says what a name may be. `update` renames nothing. A release note says to rename by hand, and what holds the name ([design.md](design.md#a-cluster-that-runs-under-a-refused-name)).
+- **Applied (the lead, 2026-12-28):** to vSwitch files too, which share the grammar, and to every command, `host remove` included.
 - **Why:** the name is also in folders, secrets, VMs and state, so a rename of the file alone breaks a cluster that runs.
 - **Rejected:** a rename step in `update`. It can't change the names of VMs that run.
 
 ### A file that says another name is refused by every command
 
 - **Decided (the maintainer, 2026-12-28):** `ci.yaml` with `name: other` is refused, by `host pull` and `host remove` for that host too. The message gives both names, and a release note says so.
+- **Applied (the lead, 2026-12-28):** to every file a command takes a fact from, such as a cluster `host remove` reads, and before any state is read.
 - **Why:** either name may be the wrong one, and the way out is one line by hand.
 
 ### `host add` refuses `all`, `hosts` and `localhost`
 
 - **Decided (the maintainer, 2026-12-28):** in iteration 2, from one list the inventory shares.
-- **Why:** the inventory refuses the whole project once such a host exists ([inventory.go:31](https://github.com/a-h-i/autark8s/blob/e9b4f879/cli/internal/ansible/inventory.go#L31)).
+- **Why:** the inventory refuses the whole project once such a host exists ([inventory.go:31](https://github.com/a-h-i/autark8s/blob/7939de37/cli/internal/ansible/inventory.go#L31)).
 
 ## Refusing
 
@@ -56,7 +58,7 @@ All were decided by the maintainer on 2026-12-28: the owners, the refusing rule 
 ### A project that passes `check` today may stop syncing
 
 - **Decided (the maintainer, 2026-12-28):** accepted, with a release note, where `check` misses the problem, such as a cluster that lists a host with no file. This sets aside what #1511 asks to keep.
-- **Why:** in a full sync, OpenTofu refuses that project later anyway ([outputs.tf:94](https://github.com/a-h-i/autark8s/blob/e9b4f879/tofu/modules/topology/outputs.tf#L94)). `--files-only` and `--check` pass it today, and will not.
+- **Why:** in a full sync, OpenTofu refuses that project later anyway ([outputs.tf:94](https://github.com/a-h-i/autark8s/blob/7939de37/tofu/modules/topology/outputs.tf#L94)). `--files-only` and `--check` pass it today, and will not.
 
 ### A finding gives the field, not the line
 

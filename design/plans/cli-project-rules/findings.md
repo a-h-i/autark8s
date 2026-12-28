@@ -1,6 +1,6 @@
 # Findings
 
-What the plan rests on, read from the code at `e9b4f879`. Paths are below `cli/internal/`, and `cmd/` is `cli/autark8s/cmd/`.
+What the plan rests on, read from the code at `7939de37`. Paths are below `cli/internal/`, and `cmd/` is `cli/autark8s/cmd/`.
 
 ## Where a name comes in
 
@@ -10,49 +10,54 @@ Every place iteration 1 must reach, for the names of clusters, hosts and vSwitch
 
 ### Names a person gives
 
-| Entry                                                             | Checked today                                                                                                                             | After                                    |
-| ----------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------- |
-| A cluster, through `ReadCluster`                                  | `IsName` (`topology/topology.go:156`)                                                                                                     | The rule and the identity, in the lookup |
-| A host, through `ReadHost` and `ReadHostAddress`                  | `IsName` (`topology/topology.go:312`)                                                                                                     | The same                                 |
-| A vSwitch, through `ReadSwitch`                                   | `checkName`, and the file's `name` (`project/switch_refresh.go:70`)                                                                       | The same rule, from `topology`           |
-| `hetzner vswitch`                                                 | `CheckSwitchName` (`hetzner/vswitch.go:182`, `:224`)                                                                                      | The same rule, from `topology`           |
-| The host plays, `host unlock`, `host passphrase`                  | `CheckHostName` (`cmd/host/play.go:129`), `checkName` (`project/passphrase.go:64`, `:105`)                                                | The same rule, from `topology`           |
-| `host pull`                                                       | `checkName` (`project/hostpull.go:34`)                                                                                                    | The lenient read, which holds the rule   |
-| `host remove`                                                     | That the file exists (`hostremoval/look.go:32`)                                                                                           | As today, and the file's `name`          |
-| `hetzner host status`                                             | `IsName` (`hetzner/host.go:170`)                                                                                                          | The rule; #1766 brings the identity      |
-| `host prove mirror`                                               | A pattern of its own in shell, which takes `1bad` (`cmd/host/prove.go:46`, `prove/mirror.sh:50`)                                          | The lookup, in Go, before the shell runs |
-| `cluster add`, `host add`, `vswitch add` and the parts they write | `checkName` (`project/cluster.go:55`, `:75`, `clusteradd.go:118`, `host.go:56`, `vswitch.go:40`, `:48`, `tofu.go:49`, `kubernetes.go:47`) | The same rule, from `topology`           |
+| Entry                                                             | Checked today                                                                                                                             | After                                                                 |
+| ----------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------- |
+| A cluster, through `ReadCluster`                                  | `IsName` (`topology/topology.go:156`)                                                                                                     | The rule and the identity, in the lookup                              |
+| A host, through `ReadHost` and `ReadHostAddress`                  | `IsName` (`topology/topology.go:312`)                                                                                                     | The same                                                              |
+| A vSwitch, through `ReadSwitch`                                   | `checkName`, and the file's `name` (`project/switch_refresh.go:70`)                                                                       | The same rule, from `topology`                                        |
+| `hetzner vswitch`                                                 | `CheckSwitchName` (`hetzner/vswitch.go:182`, `:224`)                                                                                      | The same rule, from `topology`                                        |
+| The host plays, `host unlock`, `host passphrase`                  | `CheckHostName` (`cmd/host/play.go:129`), `checkName` (`project/passphrase.go:64`, `:105`)                                                | The same rule, from `topology`                                        |
+| `host pull`                                                       | `checkName` (`project/hostpull.go:34`)                                                                                                    | The lenient read, which holds the rule and the identity               |
+| `host remove`, its host                                           | That the file is in the folder (`hostremoval/look.go:32`). With no VMs the file is never read                                             | The rule and the identity, before any state is read                   |
+| `host remove --move <cluster>/<vm>=<host>`, the destination       | That the file is in the folder (`hostremoval/decide.go:157`), for a flag and for an answer at the prompt (`cmd/host/remove.go:141`)       | The same: a flag before any state is read, an answer when it is typed |
+| `host remove --move` and `--destroy`, the cluster                 | That the file is in the folder (`hostremoval/decide.go:149`)                                                                              | The same, with the clusters of the folder                             |
+| `hetzner host status`                                             | `IsName` (`hetzner/host.go:151`), and the identity (`:154`)                                                                               | The rule                                                              |
+| `host prove mirror`                                               | A pattern of its own in shell, which takes `1bad` (`cmd/host/prove.go:46`, `prove/mirror.sh:50`)                                          | The lookup, in Go, before the shell runs                              |
+| `cluster add`, `host add`, `vswitch add` and the parts they write | `checkName` (`project/cluster.go:55`, `:75`, `clusteradd.go:118`, `host.go:56`, `vswitch.go:40`, `:48`, `tofu.go:49`, `kubernetes.go:47`) | The same rule, from `topology`                                        |
 
 `ReadCluster` serves the most commands: `cmd/cluster/access.go:42` and `:215`, `upgrade.go:59`, `gap.go:28`, `signal.go:232`; `access/access.go:113` and `oidc.go:45`; `bootstrap/build.go:71`; `component/openbao.go:36`; `dns/cluster.go:35`; `entail/entail.go:153`; `project/component.go:53`, `patch.go:35`, `vswitch.go:65`. `ReadHost` and `ReadHostAddress` serve `cmd/host/unlock.go:59`, `dns/cluster.go:51`, `entail/storage.go:90`, `project/cluster.go:92`, `hostpull.go:38` and `hostremoval/look.go:50`.
 
 ### Places that read a folder
 
-| Place                                                            | What it needs                                | A badly named file, after iteration 1                       |
-| ---------------------------------------------------------------- | -------------------------------------------- | ----------------------------------------------------------- |
-| `topology/topology.go:246` (`ClusterIDs`)                        | The ID of every cluster                      | Still read, so not through the strict lookup                |
-| `topology/topology.go:378` (`VSwitches`)                         | IDs, VLANs, clusters                         | Still read                                                  |
-| `ansible/inventory.go:77`                                        | Everything                                   | Refused, as today                                           |
-| `hetzner/host.go:101`, `hetzner/name.go:42`                      | The identity of every host                   | #1766: a `broken` row in the list, a refusal before a write |
-| `cmd/cluster/signal.go:226`                                      | A row per cluster                            | A `broken` row                                              |
-| `project/component.go:65`                                        | Every cluster's name, written for LGTM       | Refused when the component takes the names                  |
-| `cmd/observability/observability.go:162`                         | Every cluster on Flux, whose files it writes | Refused with the other reasons, which it already collects   |
-| `cmd/observability/observability.go:233`                         | Host names for a printed next step           | Still printed                                               |
-| `hostremoval/look.go:27`, `:35`, `hostremoval/room.go:48`, `:52` | Which clusters use the host, and the room    | Still read                                                  |
-| `tofu/tofu.go:54`                                                | Whether a root is a cluster's                | Still opened: `tofu <root>` keeps its own rule              |
-| `cmd/completion/completion.go:172`                               | What Tab offers                              | Left out, as today                                          |
-| `update/host_setting.go:24`, `update/cluster_resolvers.go:29`    | Old layouts                                  | As today                                                    |
+A wrong name is one that breaks the rule, or that is not the file's. Listing file names goes on past it. Taking a fact from the file does not.
+
+| Place                                                         | What it needs                                     | A file with a wrong name, after iteration 1                                                                                                    |
+| ------------------------------------------------------------- | ------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------- |
+| `topology/topology.go:246` (`ClusterIDs`)                     | The ID of every cluster                           | Refused: the ID is a fact from the file                                                                                                        |
+| `topology/topology.go:378` (`VSwitches`)                      | IDs, VLANs, clusters                              | Refused, for the same reason. The refresh refuses another name already (`project/switch_refresh.go:142`)                                       |
+| `ansible/inventory.go:77`                                     | Everything                                        | Refused, as today                                                                                                                              |
+| `hetzner/identity.go:64`                                      | The identity of every host                        | As today: a `broken` row in the list, a refusal before a write                                                                                 |
+| `cmd/cluster/signal.go:226`                                   | A row per cluster                                 | A `broken` row                                                                                                                                 |
+| `project/component.go:65`                                     | Every cluster's name, written for LGTM            | Refused when the component takes the names: it writes them into a file                                                                         |
+| `cmd/observability/observability.go:162`                      | Every cluster on Flux, whose files it writes      | Refused with the other reasons, which it already collects                                                                                      |
+| `cmd/observability/observability.go:233`                      | File names for a printed next step                | Still printed                                                                                                                                  |
+| `hostremoval/look.go:27`, `hostremoval/room.go:48`            | The hosts there are                               | Listed. The host and the destinations are looked up; another host is not used                                                                  |
+| `hostremoval/look.go:35`, `hostremoval/room.go:52`            | Which clusters use the host, and the room         | Refused, before any state is read                                                                                                              |
+| `tofu/tofu.go:54`                                             | Whether a root is a cluster's: the file name only | Still opened: `tofu <root>` keeps its own rule                                                                                                 |
+| `cmd/completion/completion.go:172`                            | The VMs of every cluster                          | The file is skipped. Today one failed read (`:178`) empties the whole list, so the strict lookup alone would take away the other clusters' VMs |
+| `update/host_setting.go:24`, `update/cluster_resolvers.go:29` | Old layouts                                       | As today                                                                                                                                       |
 
 ### Places that parse bytes or test for a file themselves
 
-| Place                                                       | After iteration 1                                                        |
-| ----------------------------------------------------------- | ------------------------------------------------------------------------ |
-| `cmd/cluster/signal.go:117`, `:151`, `entail/entail.go:166` | The identity of the bytes is checked. The name was, in the lookup before |
-| `project/clusteradd.go:204`, `hostremoval/edit.go:52`       | Nothing: they read back what the command itself made                     |
-| `hostremoval/look.go:64`                                    | The lenient read                                                         |
-| `hetzner/vswitch_sync.go:59`, `:67`                         | The rule from `topology`. It refuses another `name` already              |
-| `project/secret.go:90`                                      | The lookup, for the cluster in the path of `secret new`                  |
-| `entail/storage.go:87`                                      | Nothing: the lookup follows at `:90`                                     |
-| `entail/alloy.go:116`                                       | Nothing until iteration 3, which holds the ingest's cluster to the rule  |
+| Place                                                       | After iteration 1                                                              |
+| ----------------------------------------------------------- | ------------------------------------------------------------------------------ |
+| `cmd/cluster/signal.go:117`, `:151`, `entail/entail.go:166` | The identity of the bytes is checked. The name was, in the lookup before       |
+| `project/clusteradd.go:204`, `hostremoval/edit.go:52`       | Nothing: they read back what the command itself made                           |
+| `hostremoval/look.go:64`                                    | The identity of the bytes, before `tofu` runs. The shape waits for iteration 4 |
+| `hetzner/vswitch_sync.go:66`, `:74`                         | The rule from `topology`. It refuses another `name` already                    |
+| `project/secret.go:90`                                      | The lookup, for the cluster in the path of `secret new`                        |
+| `entail/storage.go:87`                                      | Nothing: it is reached for a data disk's host, and the lookup follows at `:90` |
+| `entail/alloy.go:116`                                       | Nothing until iteration 3, which holds the ingest's cluster to the rule        |
 
 ## What a plan of the module reads
 
@@ -62,12 +67,12 @@ Every place iteration 1 must reach, for the names of clusters, hosts and vSwitch
 
 ## Rules with more than one owner
 
-| Rule                                     | Owners                                                                                                                       |
-| ---------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------- |
-| Two vSwitches, or one cluster on two     | `project/vswitch.go:69`, `project/switch_refresh.go:136`, `ansible/inventory.go:246`, `topology/topology.go:370`, the module |
-| A listed host has no file                | `ansible/inventory.go:286`, `entail/storage.go:87`, `project/cluster.go:92`, the module                                      |
-| A VM on a host the cluster does not list | `ansible/inventory.go:300`, the module                                                                                       |
-| An issuer the settings do not declare    | `entail/dns.go:347`. It needs only the declared names, so they can be passed to `topology`                                   |
+| Rule                                     | Owners                                                                                                                                                                              |
+| ---------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Two vSwitches, or one cluster on two     | `project/vswitch.go:69`, `project/switch_refresh.go:136`, `ansible/inventory.go:246`, `topology/topology.go:370`, the module                                                        |
+| A host has no file                       | `ansible/inventory.go:286` and the module, for every listed host; `entail/storage.go:87`, only for the host of a data disk; `project/cluster.go:92`, for the hosts of a new cluster |
+| A VM on a host the cluster does not list | `ansible/inventory.go:300`, the module                                                                                                                                              |
+| An issuer the settings do not declare    | `entail/dns.go:347`. It needs only the declared names, so they can be passed to `topology`                                                                                          |
 
 ## Settings readers left to move
 
