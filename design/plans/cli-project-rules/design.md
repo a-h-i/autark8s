@@ -293,7 +293,7 @@ Each is proven with the built CLI on a throwaway copy of the reference project, 
 
 The first six answer the independent review of this plan.
 
-1. **Iteration 1 covers three kinds of name.** Clusters, hosts and vSwitches share a grammar. The other kinds have their own, and one rule for all would refuse names in use.
+1. **Iteration 1 covers three kinds of name.** Clusters, hosts and vSwitches share a grammar. The other kinds have their own, and one rule for all would refuse names in use. One command still takes a bad name: `host remove`, for a host file that exists. #1779 read strictly would refuse it, but removing the host is one way out.
 2. **The narrower read lands with the stricter one,** in the same pull request. In a later one, a release between the two would lock out the person repairing a project.
 3. **Everything is checked before the first write or secret,** proposed bytes included. Undoing covers a failure while writing, but leaves a promise that nothing was written untrue.
 4. **A finding carries every place it concerns, and `project` hands over settings facts.** Otherwise `topology` would have to know commands, or each caller would decide again whether a finding blocks.
