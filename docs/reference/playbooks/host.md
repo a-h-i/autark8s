@@ -148,51 +148,63 @@ flowchart TB
     n19["Find the LUKS volumes the run keeps"]:::step
     n20["Look for each LUKS volume's keyfile"]:::step
     n21{{"Refuse to open a LUKS volume without its keyfile or the passphrase"}}:::refuse
-    n22["Open each closed LUKS volume with its keyfile"]:::step
-    n23["Open each closed LUKS volume without a keyfile with the passphrase"]:::step
-    n24["Create the keyfiles' folder"]:::step
-    subgraph p25 ["Create the keyfile of each LUKS volume the run keeps"]
-      n26["Write …"]:::step
+    n22["Create the keyfiles' folder"]:::step
+    subgraph p23 ["Open each LUKS volume the run keeps, and give it its keyfile"]
+      n24["Open the closed LUKS volume with its keyfile"]:::step
+      n25["Open the closed LUKS volume without a keyfile with the passphrase"]:::step
+      n26{{"Stop when the passphrase didn't open the LUKS volume"}}:::refuse
+      subgraph p27 ["Create the keyfile of …"]
+        n28["Write …"]:::step
+      end
+      n29["Keep the keyfile root's alone"]:::step
+      subgraph p30 ["Give the LUKS volume its keyfile as a key, as after a reinstall"]
+        n31["Try the keyfile on the LUKS volume"]:::step
+        n32["Add the keyfile with the passphrase"]:::step
+        n33{{"Stop when the keyfile wasn't added"}}:::refuse
+      end
     end
-    n27["Keep each keyfile root's alone"]:::step
-    n28["Add each kept volume's keyfile with the passphrase, as after a reinstall"]:::step
-    n29["Activate the volume groups"]:::step
+    n34["Activate the volume groups"]:::step
   end
-  n30["Observe the drives"]:::step
-  n31["Plan the changes"]:::step
-  n32[["Save the observation for test fixtures"]]:::operator
-  n33[/"Show the plan"/]:::inform
-  n34{{"Refuse before any change"}}:::refuse
-  n35["Apply each action in order"]:::step
-  n36["Observe the drives again"]:::step
-  n37["Have udev probe again what sits on the host file's drives"]:::step
-  subgraph p38 ["Wire the volumes into the boot"]
-    n39["Read what the boot wiring needs"]:::step
-    n40{{"Fail when the drives still differ from the host file"}}:::refuse
-    n41["Create the keyfiles' folder"]:::step
-    n42["Keep each keyfile root's alone"]:::step
-    n43["Make the host's passphrase a key of each encrypted volume group"]:::step
-    n44["Open each encrypted volume group at boot with its keyfile, after root"]:::step
-    n45["Assemble each array the role makes under its name at boot"]:::step
-    n46["Read /etc/mdadm.conf on a host whose root is on an array"]:::step
-    n47{{"Refuse an mdadm.conf that doesn't name the root's array"}}:::refuse
-    n48["Leave md out of the initramfs, so the arrays assemble after root and open by keyfile"]:::step
-    n49["Remove the initramfs setting where md stays in it"]:::step
-    n50["Put the SSH unlock of an encrypted root in the initramfs"]:::step
-    n51["Keep the initramfs's network profile off the booted system"]:::step
-    n52["Read what the initramfs holds"]:::step
-    n53["Rebuild the initramfs when what it holds of md or of the SSH unlock is not what is wanted"]:::step
-    n54["Report array events to the journal while there are arrays"]:::step
-    n55["Read the root's LUKS UUID from its device"]:::step
-    n56{{"Refuse a root LUKS UUID that blkid doesn't confirm"}}:::refuse
-    n57["Read the kernels' arguments"]:::step
-    n58["Make the initramfs open only the root's LUKS volume"]:::step
-    n59["Make the initramfs assemble only the root's array"]:::step
-    n60["Create libvirt's drop-in folders"]:::step
-    n61["Start libvirt only after the volume groups' devices are there"]:::step
-    n62["Remove libvirt's start order without volume groups"]:::step
-    n63["List the files in /etc/luks"]:::step
-    n64[/"Report files in /etc/luks that no volume group uses"/]:::inform
+  n35["Observe the drives"]:::step
+  n36["Plan the changes"]:::step
+  n37[["Save the observation for test fixtures"]]:::operator
+  n38[/"Show the plan"/]:::inform
+  n39{{"Refuse before any change"}}:::refuse
+  n40["Apply each action in order"]:::step
+  n41["Observe the drives again"]:::step
+  n42["Have udev probe again what sits on the host file's drives"]:::step
+  subgraph p43 ["Wire the volumes into the boot"]
+    n44["Read what the boot wiring needs"]:::step
+    n45{{"Fail when the drives still differ from the host file"}}:::refuse
+    n46["Create the keyfiles' folder"]:::step
+    n47["Keep each keyfile root's alone"]:::step
+    subgraph p48 ["Make the host's passphrase a key of each encrypted volume group"]
+      n49["Try the host's passphrase on …"]:::step
+      n50{{"Stop when the LUKS volume couldn't be read"}}:::refuse
+      n51["Make the host's passphrase a key of …"]:::step
+      n52{{"Stop when the passphrase wasn't added"}}:::refuse
+    end
+    n53["Open each encrypted volume group at boot with its keyfile, after root"]:::step
+    n54["Assemble each array the role makes under its name at boot"]:::step
+    n55["Read /etc/mdadm.conf on a host whose root is on an array"]:::step
+    n56{{"Refuse an mdadm.conf that doesn't name the root's array"}}:::refuse
+    n57["Leave md out of the initramfs, so the arrays assemble after root and open by keyfile"]:::step
+    n58["Remove the initramfs setting where md stays in it"]:::step
+    n59["Put the SSH unlock of an encrypted root in the initramfs"]:::step
+    n60["Keep the initramfs's network profile off the booted system"]:::step
+    n61["Read what the initramfs holds"]:::step
+    n62["Rebuild the initramfs when what it holds of md or of the SSH unlock is not what is wanted"]:::step
+    n63["Report array events to the journal while there are arrays"]:::step
+    n64["Read the root's LUKS UUID from its device"]:::step
+    n65{{"Refuse a root LUKS UUID that blkid doesn't confirm"}}:::refuse
+    n66["Read the kernels' arguments"]:::step
+    n67["Make the initramfs open only the root's LUKS volume"]:::step
+    n68["Make the initramfs assemble only the root's array"]:::step
+    n69["Create libvirt's drop-in folders"]:::step
+    n70["Start libvirt only after the volume groups' devices are there"]:::step
+    n71["Remove libvirt's start order without volume groups"]:::step
+    n72["List the files in /etc/luks"]:::step
+    n73[/"Report files in /etc/luks that no volume group uses"/]:::inform
   end
   n1 --> n3
   n3 --> n4
@@ -212,31 +224,28 @@ flowchart TB
   n19 --> n20
   n20 --> n21
   n21 --> n22
-  n22 --> n23
-  n23 --> n24
-  n24 --> n26
-  n26 --> n27
-  n27 --> n28
+  n22 --> n24
+  n24 --> n25
+  n25 --> n26
+  n26 --> n28
   n28 --> n29
-  n29 --> n30
-  n30 --> n31
+  n29 --> n31
   n31 --> n32
   n32 --> n33
   n33 --> n34
-  n34 -->|"not a dry run"| n35
-  n35 -->|"not a dry run"| n36
+  n34 --> n35
+  n35 --> n36
   n36 --> n37
-  n37 -->|"not a dry run"| n39
-  n39 --> n40
-  n40 --> n41
+  n37 --> n38
+  n38 --> n39
+  n39 -->|"not a dry run"| n40
+  n40 -->|"not a dry run"| n41
   n41 --> n42
-  n42 --> n43
-  n43 --> n44
+  n42 -->|"not a dry run"| n44
   n44 --> n45
   n45 --> n46
   n46 --> n47
-  n47 --> n48
-  n48 --> n49
+  n47 --> n49
   n49 --> n50
   n50 --> n51
   n51 --> n52
@@ -252,6 +261,15 @@ flowchart TB
   n61 --> n62
   n62 --> n63
   n63 --> n64
+  n64 --> n65
+  n65 --> n66
+  n66 --> n67
+  n67 --> n68
+  n68 --> n69
+  n69 --> n70
+  n70 --> n71
+  n71 --> n72
+  n72 --> n73
 ```
 
 ## libvirt

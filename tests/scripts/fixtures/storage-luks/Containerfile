@@ -1,0 +1,15 @@
+# The host of tests/scripts/storage-luks.bats: systemd as its first process, SSH for root by key, Python for Ansible, and
+# cryptsetup, which works on an image file there and can't open one.
+FROM quay.io/almalinuxorg/almalinux:10.3@sha256:498b0b31dab82c3be22ac50efb8bf865adce85576495da20de8cedc48b29eec6
+RUN dnf -y install --setopt=install_weak_deps=False \
+    cryptsetup \
+    openssh-server \
+    python3 \
+    systemd \
+    systemd-udev \
+  && dnf clean all \
+  && systemctl enable sshd \
+  && systemctl set-default multi-user.target \
+  && ssh-keygen -A
+STOPSIGNAL SIGRTMIN+3
+CMD ["/sbin/init"]

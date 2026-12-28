@@ -30,15 +30,11 @@
     label: "{{ item.vg }}"
 
 - name: Make the host's passphrase a key of each encrypted volume group
-  community.crypto.luks_device:
-    device: "{{ item.device }}"
-    state: present
-    keyfile: /etc/luks/{{ item.vg }}.key
-    new_passphrase: "{{ luks_passphrase }}"
+  ansible.builtin.include_tasks: add_passphrase.yml
   loop: "{{ storage_wiring_result.luks }}"
   loop_control:
-    label: "{{ item.vg }}"
-  no_log: true
+    loop_var: storage_wired
+    label: "{{ storage_wired.vg }}"
 
 - name: Open each encrypted volume group at boot with its keyfile, after root
   ansible.builtin.blockinfile:
