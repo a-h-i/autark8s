@@ -112,7 +112,7 @@ Get the archive from the releases.
 A diagram goes where a reader would otherwise build the picture in their head: what talks to what, what state a thing is in before and after a step, or which answer leads to which page.
 
 - **A diagram replaces words.** The sentences it shows leave the page in the same change. One that only repeats the text is left out.
-- **At most two on a page.** A page that is generated as diagrams, such as a playbook's reference, is the exception.
+- **A second one answers another question.** It stops helping when the reader has to compare the two to understand either, or no longer knows which one to follow: then one picture, a table or a page of its own serves better.
 - **It shows one thing,** with the page's own terms as its labels. A picture that needs a legend is two pictures, or a table.
 - **The page works without it.** A command, a value and a stop condition are in the text, never only in the diagram.
 - **Where one helps:**

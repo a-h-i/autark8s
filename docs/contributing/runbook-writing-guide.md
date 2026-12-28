@@ -46,7 +46,7 @@ A runbook is followed by someone doing the work, often under pressure. It is a c
 - **It doesn't repeat what a command says itself.** Where a command's refusal needs a next step, one line says so where the command is.
 - **One [stop](#a-stop-says-how-to-stop-safely), stated once near the top,** for any result that is not what a step says.
 - **No link the reader must follow to go on,** but the hand-off to a procedure the step uses. Each link is one more decision, and a reader who leaves has to find their place again.
-- **A picture where the reader would otherwise build one in their head,** such as what runs before, during and after. [The documentation guide](documentation-guide.md#9-diagrams) says when, and how many.
+- **A picture where the reader would otherwise build one in their head,** such as what runs before, during and after. [The documentation guide](documentation-guide.md#9-diagrams) says when, and when a second one helps.
 - **A change that makes a page longer says what the new words let the reader do.** A review says [what the reader would miss or get wrong](documentation-guide.md#10-a-page-is-light-to-read).
 
 ## A runbook knows where its knowledge ends
