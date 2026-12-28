@@ -191,6 +191,7 @@ dev-platform/
 │   ├── description.go           a server's description: its rules, and the CPU models it can name
 │   ├── servers.go               each server request: the record, the server's files, its uplink, its VM
 │   ├── vswitches.go             each vSwitch request, and attaching and detaching servers
+│   ├── kind.go                  what a kind of service says of itself, and how the engine starts one that does
 │   ├── git.go                   the Git service: Soft Serve's container, its keys, and its sync with the record over SSH
 │   ├── acme.go                  the ACME service: step-ca's container, its CA and configuration, and the certificates the engine gets from it
 │   ├── acmeclient.go            the engine's ACME client, which proves a name with DNS-01
