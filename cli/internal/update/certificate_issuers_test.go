@@ -254,8 +254,8 @@ func TestUpdateV023MigratesV022HeaderAndMatchesInitHeader(t *testing.T) {
 		t.Fatalf("%v\n%s", err, res.out)
 	}
 
-	// A new project's header has the lines of v0.2.4 and v0.2.5 too.
-	for _, v := range []string{"v0.2.4", "v0.2.5"} {
+	// A new project's header has the lines of v0.2.4 and v0.3.0 too.
+	for _, v := range []string{"v0.2.4", "v0.3.0"} {
 		if _, err := update.Registered()[v].Steps[0].Apply(update.Env{Root: root}); err != nil {
 			t.Fatal(err)
 		}
@@ -267,7 +267,7 @@ func TestUpdateV023MigratesV022HeaderAndMatchesInitHeader(t *testing.T) {
 	}
 }
 
-func TestUpdateV025UpdatesACMEHeaderWithoutChangingIssuers(t *testing.T) {
+func TestUpdateV030UpdatesACMEHeaderWithoutChangingIssuers(t *testing.T) {
 	t.Parallel()
 	root := newProject(t, "v0.2.4", "a")
 	oldLine := "# certificates.issuers.<name>.acme: a named ACME DNS-01 issuer (`server`, optional `email`, `challenge: dns01`).\n"
@@ -279,7 +279,7 @@ func TestUpdateV025UpdatesACMEHeaderWithoutChangingIssuers(t *testing.T) {
 	oldText := strings.Replace(freshText, newLine, oldLine, 1)
 	commitFiles(t, root, map[string]string{"autark8s.yaml": oldText})
 
-	res, err := runUpdate(t, root, update.Options{Releases: releases("v0.2.4", "v0.2.5"), Snapshots: update.Registered(), Apply: true})
+	res, err := runUpdate(t, root, update.Options{Releases: releases("v0.2.4", "v0.3.0"), Snapshots: update.Registered(), Apply: true})
 	if err != nil {
 		t.Fatalf("%v\n%s", err, res.out)
 	}
