@@ -14,6 +14,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/a-h-i/autark8s/dev-platform/internal/iproute"
 	"github.com/a-h-i/autark8s/dev-platform/protocol"
 	_ "modernc.org/sqlite"
 )
@@ -386,12 +387,12 @@ func TestAutomaticGatewaySkipsRecordsAndRoutes(t *testing.T) {
 	w.mustCreate("other", "192.0.2.1/28")
 	w.mustVSwitch("other", "lan", 4000, "192.0.2.17/28")
 	w.insides.reboot()
-	w.netd.refuse(&protocol.Error{Code: protocol.CodeConflict, Message: "192.0.2.33/28 overlaps the route 192.0.2.32/28 on a8s0"}, "192.0.2.33/28")
+	w.netd.routes = []iproute.Route{{Dst: prefixes("192.0.2.32/28")[0], Dev: "a8s0"}}
 	ns := w.mustCreate("dev")
 	if !slices.Equal(ns.Gateways, prefixes("192.0.2.49/28")) {
 		t.Fatalf("gateways %v", ns.Gateways)
 	}
-	w.netd.refuse(nil)
+	w.netd.routes = nil
 	if again := w.mustCreate("dev"); !slices.Equal(again.Gateways, ns.Gateways) {
 		t.Fatalf("retry chose %v", again.Gateways)
 	}
@@ -418,5 +419,14 @@ func TestAutomaticGatewaysForConcurrentCreates(t *testing.T) {
 	}
 	if ns := w.list(); len(ns) != 2 || ns[0].Gateways[0].Overlaps(ns[1].Gateways[0]) {
 		t.Fatalf("concurrent creates: %+v", ns)
+	}
+}
+
+func TestAutomaticGatewayRefusedAfterSelection(t *testing.T) {
+	w := newWorld(t)
+	const conflict = "192.0.2.1/28 overlaps the route 192.0.2.0/28 on tun0"
+	w.netd.refuse(&protocol.Error{Code: protocol.CodeConflict, Message: conflict}, "192.0.2.1/28")
+	if _, err := w.create("dev"); code(err) != protocol.CodeConflict || !strings.Contains(err.Error(), conflict) || len(w.list()) != 0 {
+		t.Fatalf("route taken during create: %v", err)
 	}
 }

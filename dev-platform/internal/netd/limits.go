@@ -9,7 +9,6 @@ import (
 	"net/netip"
 	"slices"
 
-	"github.com/a-h-i/autark8s/dev-platform/internal/iproute"
 	"github.com/a-h-i/autark8s/dev-platform/protocol"
 )
 
@@ -78,20 +77,6 @@ func lastAddress(prefix netip.Prefix) netip.Addr {
 		raw[bit/8] |= 1 << (7 - bit%8)
 	}
 	return netip.AddrFrom4(raw)
-}
-
-// overlappingRoute finds a route of the workstation that a subnet would overlap. A route that covers everything
-// does not count: a default route, or one of the two halves a VPN replaces it with.
-func overlappingRoute(subnet netip.Prefix, routes []iproute.Route) (iproute.Route, bool) {
-	for _, route := range routes {
-		if route.Type == "broadcast" || route.Dst.Bits() <= 1 {
-			continue
-		}
-		if route.Dst.Overlaps(subnet.Masked()) {
-			return route, true
-		}
-	}
-	return iproute.Route{}, false
 }
 
 // checkNamespace holds a namespace's name to one label, so that the suffix made from it is under its user's.
