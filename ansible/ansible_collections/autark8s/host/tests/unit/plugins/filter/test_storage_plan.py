@@ -3320,6 +3320,16 @@ def test_the_boot_is_wired_after_a_resumed_pvmove_though_the_rest_is_left_to_the
     assert [luks["vg"] for luks in wiring["luks"]] == ["data", "vms"]
 
 
+def test_a_resumed_pvmove_that_is_still_unfinished_after_the_run_is_an_error():
+    lvs = [
+        {"name": "a", "extents": 1000, "segments": [[20000, 1000]]},
+        {"name": "[pvmove0]", "extents": 1000, "segments": [[1000, 1000]], "attr": "p-C-ao----"},
+    ]
+    assert storage_wiring(render(vms_lvs(lvs)), SHRUNK, ["vms"])["errors"] == [
+        "after the run, the plan still has actions: resume_pvmove vms"
+    ]
+
+
 def test_a_luks_volume_larger_than_its_device_allows_is_refused():
     sc = vms_built()
     sc["drives"][A]["partitions"][3]["content"]["luks"]["size"] = 100 * GIB

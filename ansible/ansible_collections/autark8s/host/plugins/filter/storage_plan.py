@@ -2676,13 +2676,14 @@ def storage_reprobe(observed, declared):
 
 
 def storage_wiring(observed, declared, resumed=()):
-    """Returns what the boot wiring needs from the observation after a run, and errors if the host still differs, except in
-    the volume groups in `resumed`, whose interrupted pvmove was all the run could plan."""
+    """Returns what the boot wiring needs from the observation after a run, and errors if the host still differs, except
+    for the resizes of the volume groups in `resumed`, which a finished pvmove leaves to the next run."""
     o = Observation(observed, declared)
     p = Planner(o, declared)
     result = p.plan()
     errors = list(result["errors"])
-    left = [a for a in result["actions"] if a.get("vg") not in resumed]
+    later = set(RESIZE_ORDER) - {"resume_pvmove"}
+    left = [a for a in result["actions"] if not (a["action"] in later and a["vg"] in resumed)]
     if left:
         errors.append(
             f"after the run, the plan still has actions: {', '.join(f'{a["action"]} {a["target"]}' for a in left)}"
