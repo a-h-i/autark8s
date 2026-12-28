@@ -8,11 +8,11 @@ import (
 	"context"
 	"os"
 	"path/filepath"
-	"runtime"
 	"strings"
 	"testing"
 
 	"github.com/a-h-i/autark8s/cli/internal/tool"
+	"github.com/a-h-i/autark8s/cli/internal/tool/tooltest"
 	"github.com/a-h-i/autark8s/cli/internal/topology"
 )
 
@@ -29,19 +29,15 @@ func write(t *testing.T, path, text string, mode os.FileMode) {
 // newProject has the cluster c with its root, and the adopter's root dns, with a sops that answers each key with its name, or fails once broken exists.
 func newProject(t *testing.T) (root, broken string) {
 	t.Helper()
-	if runtime.GOOS != "linux" {
-		t.Skip("findmnt is Linux's")
-	}
 	root, bin := t.TempDir(), t.TempDir()
 	broken = filepath.Join(t.TempDir(), "broken")
 	write(t, topology.ClusterFile(root, "c"), "name: c\n", 0o644)
 	for _, r := range []string{"clusters/c", "dns"} {
 		write(t, filepath.Join(root, "tofu", r, "state.sops.yaml"), "passphrase: ENC[x]\n", 0o644)
 	}
-	write(t, filepath.Join(bin, "findmnt"), "#!/bin/sh\necho tmpfs\n", 0o755)
 	write(t, filepath.Join(bin, "sops"), "#!/bin/sh\n[ ! -e "+broken+" ] || { echo 'no key' >&2; exit 1; }\nprintf 'stub-%s' \"$3\" | tr -d '[]\"'\n", 0o755)
 	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
-	t.Setenv("XDG_RUNTIME_DIR", t.TempDir())
+	tooltest.RuntimeDir(t)
 	t.Setenv("AWS_ACCESS_KEY_ID", "")
 	return root, broken
 }

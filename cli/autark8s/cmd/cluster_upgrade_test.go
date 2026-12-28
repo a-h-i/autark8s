@@ -11,7 +11,6 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"runtime"
 	"slices"
 	"strconv"
 	"strings"
@@ -58,12 +57,8 @@ type upgradeProject struct {
 
 func newUpgradeProject(t *testing.T) upgradeProject {
 	t.Helper()
-	if runtime.GOOS != "linux" {
-		t.Skip("findmnt is Linux's")
-	}
 	p := upgradeProject{t.TempDir(), t.TempDir()}
-	t.Setenv("XDG_RUNTIME_DIR", t.TempDir())
-	stubTool(t, "findmnt", "#!/bin/sh\necho tmpfs\n")
+	tooltest.RuntimeDir(t)
 	stubTool(t, "sops", "#!/bin/sh\ncase \"$*\" in "+tooltest.TalosCA(t)+" *) exit 1 ;; esac\n")
 	stubTool(t, "talosctl", `#!/bin/sh
 shift 2
