@@ -396,6 +396,39 @@ func TestALineAddedWhileTheListIsWrittenIsKept(t *testing.T) {
 	p.accepts(t, added)
 }
 
+func TestAnEditWhileAFileIsDecryptedIsKept(t *testing.T) {
+	project := newPasswordProject(t, "mon", "ci")
+	project.hasReceiver(t, map[string]string{strangersUser: strangersPassword})
+	project.encrypted(t, project.credential("ci"), "alloy", "alloy-ingest", "stringData", map[string]string{"username": "", "password": ""})
+	sops, err := exec.LookPath("sops")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, file := range []string{ingestList, project.credential("ci")} {
+		t.Run(file, func(t *testing.T) {
+			p, other := project.copied(t), project.copied(t)
+			other.hasReceiver(t, map[string]string{strangersUser: strangersPassword, "added": hostsByHand})
+			other.encrypted(t, p.credential("ci"), "alloy", "alloy-ingest", "stringData", map[string]string{"username": "ci", "password": ciByHand})
+			reads := filepath.Join(t.TempDir(), "reads")
+			// The plan reads the file first, and the write second.
+			restore := sopsThat(t, `case " $* " in *" decrypt "*'`+file+`'*) echo >>'`+reads+`'
+if [ "$(wc -l <'`+reads+`')" -eq 2 ]; then '`+sops+`' "$@"; e=$?; cp '`+other.path(file)+`' '`+p.path(file)+`'; exit $e; fi ;; esac`)
+			defer restore()
+			out, err := p.says(t, noTerminal(), "cluster", "sync", "ci", "--files-only")
+			if err == nil || !strings.Contains(err.Error(), file+" changed while this ran") {
+				t.Errorf("%v\n%s", err, out)
+			}
+			now, err := os.ReadFile(p.path(file))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if edited, err := os.ReadFile(other.path(file)); err != nil || string(now) != string(edited) {
+				t.Errorf("the edit of %s is gone (%v)", file, err)
+			}
+		})
+	}
+}
+
 func TestAUserHasOneLineInTheList(t *testing.T) {
 	p := newPasswordProject(t, "mon", "ci")
 	p.hasReceiver(t, map[string]string{strangersUser: strangersPassword, "ci": "an-older-password-of-ci"})

@@ -70,7 +70,11 @@ func Set(ctx context.Context, env tool.Env, rel, value string, key ...string) er
 // SetAll sets the fields of the encrypted file at rel in the project, all or none; a value reaches sops on stdin. It refuses a field
 // that the file's rule would leave in clear.
 func SetAll(ctx context.Context, env tool.Env, rel string, fields ...Field) error {
-	staged, err := Stage(ctx, env, rel, fields...)
+	was, err := os.ReadFile(filepath.Join(env.Root(), rel))
+	if err != nil {
+		return err
+	}
+	staged, err := Stage(ctx, env, rel, was, fields...)
 	if err != nil {
 		return err
 	}
@@ -147,8 +151,9 @@ func StageNew(ctx context.Context, env tool.Env, rel string, document any, field
 	return stage(rel, target, encrypted, nil, 0o644)
 }
 
-// Stage makes ready the encrypted file at rel in the project with the fields set, as SetAll does.
-func Stage(ctx context.Context, env tool.Env, rel string, fields ...Field) (Staged, error) {
+// Stage makes ready the encrypted file at rel in the project with the fields set, as SetAll does. was is the file as read before
+// anything the fields come from, so that Commit sees every change since.
+func Stage(ctx context.Context, env tool.Env, rel string, was []byte, fields ...Field) (Staged, error) {
 	target, err := filepath.EvalSymlinks(filepath.Join(env.Root(), rel))
 	if err != nil {
 		return Staged{}, err
@@ -157,11 +162,7 @@ func Stage(ctx context.Context, env tool.Env, rel string, fields ...Field) (Stag
 	if err != nil {
 		return Staged{}, err
 	}
-	was, err := os.ReadFile(target)
-	if err != nil {
-		return Staged{}, err
-	}
-	s, err := stage(rel, target, was, append([]byte{}, was...), info.Mode().Perm())
+	s, err := stage(rel, target, was, was, info.Mode().Perm())
 	if err != nil {
 		return Staged{}, err
 	}

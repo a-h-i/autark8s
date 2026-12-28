@@ -586,6 +586,10 @@ func (w passwords) write(ctx context.Context, env tool.Env) error {
 		users = map[string]string{}
 	}
 	for _, m := range w.missing {
+		was, err := readNow(env.Root(), m.file)
+		if err != nil {
+			return err
+		}
 		if lacks, err := lacksPassword(env.Root(), m); err != nil {
 			return err
 		} else if !lacks {
@@ -595,7 +599,7 @@ func (w passwords) write(ctx context.Context, env tool.Env) error {
 		if err != nil {
 			return err
 		}
-		s, err := m.give(ctx, env, password)
+		s, err := m.give(ctx, env, was, password)
 		if err != nil {
 			return err
 		}
@@ -616,14 +620,27 @@ func (w passwords) write(ctx context.Context, env tool.Env) error {
 
 // stageList makes the list ready with the users in it, from the list as it is now, which can have more lines than the plan saw.
 func stageList(ctx context.Context, env tool.Env, rel string, users map[string]string) (secrets.Staged, error) {
-	if !exists(filepath.Join(env.Root(), rel)) {
+	was, err := readNow(env.Root(), rel)
+	if err != nil {
+		return secrets.Staged{}, err
+	}
+	if was == nil {
 		return stageSecret(ctx, env, rel, "lgtm", "ingest-htpasswd", map[string]string{listKey: withUsers("", users)})
 	}
 	list, values, err := openSecret(ctx, env, rel)
 	if err != nil {
 		return secrets.Staged{}, err
 	}
-	return secrets.Stage(ctx, env, rel, list.field(listKey, withUsers(values[listKey], users)))
+	return secrets.Stage(ctx, env, rel, was, list.field(listKey, withUsers(values[listKey], users)))
+}
+
+// readNow is the file's bytes, or nil when there is none.
+func readNow(root, rel string) ([]byte, error) {
+	raw, err := os.ReadFile(filepath.Join(root, rel))
+	if errors.Is(err, os.ErrNotExist) {
+		return nil, nil
+	}
+	return raw, err
 }
 
 // lock keeps every other command that makes passwords in the project waiting until unlock.
@@ -650,13 +667,13 @@ func lock(ctx context.Context, root string) (unlock func(), err error) {
 	}
 }
 
-// give makes the writer's file ready with the password.
-func (w writer) give(ctx context.Context, env tool.Env, password string) (secrets.Staged, error) {
-	there := exists(filepath.Join(env.Root(), w.file))
+// give makes the writer's file ready with the password. was is the file as read before it was seen to have none, or nil.
+func (w writer) give(ctx context.Context, env tool.Env, was []byte, password string) (secrets.Staged, error) {
+	there := was != nil
 	hosts := secrets.Field{Key: []string{project.HostsPasswordKey}, Value: password}
 	switch {
 	case w.isHosts() && there:
-		return secrets.Stage(ctx, env, w.file, hosts)
+		return secrets.Stage(ctx, env, w.file, was, hosts)
 	case w.isHosts():
 		return secrets.StageNew(ctx, env, w.file, map[string]string{project.HostsPasswordKey: password}, hosts)
 	case !there:
@@ -668,7 +685,7 @@ func (w writer) give(ctx context.Context, env tool.Env, password string) (secret
 	}
 	username := s.field("username", w.user)
 	username.Public = true
-	return secrets.Stage(ctx, env, w.file, username, s.field("password", password))
+	return secrets.Stage(ctx, env, w.file, was, username, s.field("password", password))
 }
 
 // credentials are the files that hold a password for the ingest: every cluster's but the ingest's own, and the hosts'.
