@@ -43,14 +43,23 @@ A project holds three kinds of thing. Put in logical terms, the files you write 
 
 ## The shell completes a project's names
 
-On Tab, a command that takes a name of something in the project offers the names its files hold, and `cluster component add` the components too. A flag that takes such a name, or one of a fixed set of words, offers them for its value. In an activated shell, mise loads the completion itself; `autark8s completion <shell>` prints the script for anyone else.
+On Tab, a command that takes a name of something in the project offers the names its files hold, and `cluster component add` the components too. The `hetzner vswitch` and `cluster signal` commands offer only what fits them. A flag that takes such a name, or one of a fixed set of words, offers them for its value. In an activated shell, mise loads the completion itself; `autark8s completion <shell>` prints the script for anyone else.
 
-- **A kind lists one sort of name** (`cli/autark8s/cmd/completion/`), and these three open no file of the project.
+- **A kind lists one sort of name** (`cli/autark8s/cmd/completion/`). These four read no file's content.
   - `completion.Cluster` is every `topology/clusters/<cluster>.yaml`, and each `cluster` command that takes an existing cluster offers it.
   - `completion.Host` is every `topology/hosts/<host>.yaml`, and each `host` and `hetzner host` command that takes an existing host offers it.
   - `completion.Component` is every component the CLI carries, each with its summary. `cluster component add` offers it after the cluster.
+  - `completion.Root` is every folder under `tofu/` that has a `state.sops.yaml`, by its path from there, since `autark8s tofu` refuses any other. Folders that start with a dot are not searched: `tofu init` fills `.terraform/` with copies of modules.
+- **These read files, and no secret:**
+  - `completion.Admin` is every admin in `autark8s.yaml`, for `admin remove`.
+  - `completion.Switch`, `SyncableSwitch` and `DeletableSwitch` are the vSwitches that `status`, `sync` and `delete` take as far as the files tell: every one whose file is valid, those with a `provider_id` or a `vlan`, and those bound and with no cluster. `sync` and `delete` refuse by the same functions (`hetzner.CheckSyncable`, `hetzner.CheckDeletable`), so `delete` offers none when any vSwitch file can't be read.
+  - `completion.AddSignals` and `RemoveSignals` offer the cluster, then the signals its file does not list, or lists, none typed twice.
 - **A test finds those commands in the command tree** (`TestTabOffersTheNamesOfTheProject` in `cli/autark8s/main_test.go`): every runnable command under `cluster`, `host` and `hetzner host` unless the test names it as an exception with its reason.
-- **A command says which kinds in one line,** `ValidArgsFunction: completion.Names(completion.Cluster)`, with one kind for each argument that takes a name, in order, or `completion.Repeated(completion.Host)` where it takes several of one, which offers no name twice. A misspelled kind does not compile. No other code can read the kind back from the function.
+- **A command says which kinds in one line,** `ValidArgsFunction: completion.Names(completion.Cluster)`, with one kind for each argument that takes a name, in order, or `completion.Repeated(completion.Host)` where it takes several of one, which offers no name twice. `cluster signal add` and `remove` set `completion.AddSignals` and `RemoveSignals`, which are such functions themselves. A misspelled kind does not compile. No other code can read the kind back from the function.
+- **A test presses Tab on every argument of every usage line** (`TestTabOnAnArgumentOffersNoFileNames` in `cli/autark8s/cmd/`), up to `--`, and fails when the shell would offer file names, unless the test names the argument as an exception with its reason: a new name, a path or free text. `admin add <name>` is a new name, although it also takes an admin who gets a second kind of key: offering the admins would suggest that the name has to exist. The test does not show that the names are of the right sort.
+- **One filter keeps shell code out of Tab,** for every kind and every flag's names. A name is letters, digits, `-`, `_`, `.`, `@` and `/`, and each part between slashes starts with a letter, a digit or `_`: no flag, no `..` and no empty folder. A component's own summary passes beside it.
+  - It does not check a name against the schemas. A cluster file named `Ci.yaml` is offered, and some commands refuse it.
+  - **Rejected:** a filter for each kind, which keeps shell code out in several places. Also rejected: only the names the schemas allow, which leaves out an admin `Ada` without a word.
 - **A flag says its completion in one line too,** with Cobra's `RegisterFlagCompletionFunc`, and it holds whatever arguments are typed:
 
   | Flag                                 | Offers                                                     |
@@ -71,7 +80,7 @@ On Tab, a command that takes a name of something in the project offers the names
   - **Several values with commas,** such as `--role os:reader,os:operator`, are completed for the first only.
 
 - **A test presses Tab on every flag that takes a value** (`TestTabOnAFlagsValueOffersNoFileNames` in `cli/autark8s/cmd/`) and fails when the shell would offer file names, unless the test names the flag as an exception with its reason: a path, free text, or the two below. Numbers and yes-or-no flags are left out by their type.
-- **Not completed: `host prove mirror --degraded` and `cluster add --storage-pool`,** although the project's files know both. `--degraded` is typed once after a drive fails, and `--storage-pool` has a default, `vms`. A drive's id has capitals and underscores, which the filter on offered names refuses, so it would need a second pattern. Someone who misses it while replacing a drive would change this, `--degraded` first.
+- **Not completed: `host prove mirror --degraded` and `cluster add --storage-pool`,** although the project's files know both. `--degraded` is typed once after a drive fails, and `--storage-pool` has a default, `vms`. Someone who misses it while replacing a drive would change this, `--degraded` first.
 - **The command keeps its `Args`,** `Use`, question and refusal. Cobra gives the completion the arguments typed so far, so nothing declares a count a second time.
 - **Tab only reads the project's files.** It finds the project as the command does, `--project` or upwards, never from `AUTARK8S_PROJECT`. It runs no tool, asks and decrypts nothing, uses no network and makes no runtime folder.
 - **Outside a project,** or when the names can't be listed, it offers nothing and prints no error. Where a command takes one name, the shell offers file names after it.
@@ -80,6 +89,9 @@ On Tab, a command that takes a name of something in the project offers the names
   - A flag whose value is itself `--`, such as `--project --`, is not told apart.
 - **The `hetzner host` commands offer every host,** also one that is not at Hetzner, which the command then refuses. "A host" means one thing in every command, and Tab opens no host file.
 - **Every component is offered,** also one the cluster has, or cannot take and the command then refuses: leaving those out would have Tab open the cluster's files.
+- **Only the vSwitches and signals that fit are offered,** unlike hosts and components. Offering every one would offer what the command then refuses or leaves alone. Its cost: Tab opens the vSwitch or cluster file, and a broken one offers nothing.
+  - **Tab does not ask Robot.** A vSwitch that Robot has cancelled, renamed or lost is offered, and the command refuses it. One that only Robot knows is not offered to `status`.
+  - **Tab looks at the list of signals only.** A signal is offered also where the command refuses the cluster, such as one whose own files list Alloy, and the command says why.
 - **Rejected:** components without their summaries. A name such as `app:radar` says little.
 - **A cluster is one that has a topology file,** for `cluster component add` as for every `cluster` command. It refuses a name without one, with or without a folder under `kubernetes/`, as `the project has no cluster <name>` with the file it looked for, and it refuses a topology file it cannot read. Both are refused before anything is written: taking any folder under `kubernetes/` wrote files into one that is no cluster, such as `settings`, and then failed.
 - **Rejected:** a second kind for clusters that have a `kubernetes/` folder. "A cluster" would then have two meanings.

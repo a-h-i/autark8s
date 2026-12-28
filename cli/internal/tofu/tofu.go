@@ -12,8 +12,10 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"os"
 	"os/exec"
+	"path"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -105,6 +107,25 @@ func open(ctx context.Context, env tool.Env, root string) (Root, error) {
 		}
 	}
 	return r, nil
+}
+
+// Roots are the folders under tofu/ that have a state.sops.yaml, by their path from there; dot folders are not searched.
+func Roots(projectRoot string) ([]string, error) {
+	var roots []string
+	dir := os.DirFS(filepath.Join(projectRoot, "tofu"))
+	err := fs.WalkDir(dir, ".", func(file string, entry fs.DirEntry, err error) error {
+		switch {
+		case err != nil:
+			return err
+		case entry.IsDir() && file != "." && strings.HasPrefix(entry.Name(), "."):
+			return fs.SkipDir
+		case !entry.IsDir() && entry.Name() == "state.sops.yaml" && file != entry.Name():
+			roots = append(roots, path.Dir(file))
+		}
+		return nil
+	})
+	slices.Sort(roots)
+	return roots, err
 }
 
 // locate returns the folder of root relative to the project, links resolved, once it knows it is a folder under tofu/.

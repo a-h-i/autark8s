@@ -11,6 +11,7 @@ import (
 
 	"github.com/spf13/cobra"
 
+	"github.com/a-h-i/autark8s/cli/autark8s/cmd/completion"
 	"github.com/a-h-i/autark8s/cli/autark8s/cmd/flags"
 	"github.com/a-h-i/autark8s/cli/autark8s/cmd/interact"
 	"github.com/a-h-i/autark8s/cli/internal/tofu"
@@ -27,7 +28,8 @@ func Command() *cobra.Command {
 			"- the state bucket's credentials from the root's `backend.sops.yaml`, when it has one;\n" +
 			"- for `clusters/<cluster>`, when the project has `topology/clusters/<cluster>.yaml`, a Talos client certificate, valid 2 hours, made for the run.\n\n" +
 			"The arguments after `--` are tofu's, and a path in them is relative to the root's folder. Run `-- init` first in a new root. It exits with tofu's own code.",
-		Example: "  autark8s tofu dns -- init\n  autark8s tofu dns -- plan\n  autark8s tofu clusters/ci -- state list",
+		Example:           "  autark8s tofu dns -- init\n  autark8s tofu dns -- plan\n  autark8s tofu clusters/ci -- state list",
+		ValidArgsFunction: completion.Names(completion.Root),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			return Run(cmd, args, func(_, root string) (string, error) { return root, nil })
 		},

@@ -50,7 +50,7 @@ func signalAddCommand() *cobra.Command {
 			"In a terminal it asks before it writes; elsewhere it writes nothing without `--apply`. Commit and push the files, and Flux applies them.",
 		Example:           "  autark8s cluster signal add ci traces\n  autark8s cluster signal add ci metrics logs --apply",
 		Args:              cobra.MinimumNArgs(2),
-		ValidArgsFunction: completion.Names(completion.Cluster),
+		ValidArgsFunction: completion.AddSignals,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			return changeSignals(cmd, args[0], args[1:], nil)
 		},
@@ -70,7 +70,7 @@ func signalRemoveCommand() *cobra.Command {
 			"In a terminal it asks before it writes; elsewhere it writes nothing without `--apply`. Commit and push the files, and Flux applies them.",
 		Example:           "  autark8s cluster signal remove ci audit",
 		Args:              cobra.MinimumNArgs(2),
-		ValidArgsFunction: completion.Names(completion.Cluster),
+		ValidArgsFunction: completion.RemoveSignals,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			return changeSignals(cmd, args[0], nil, args[1:])
 		},
