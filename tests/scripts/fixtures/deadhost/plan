@@ -1,0 +1,17 @@
+dns: no external-dns or DNS-01 solver for main: it has no kubernetes/small/controllers/dns-main.sops.yaml with its writer's credentials
+dns: the driver of main can't make zones: the cluster's records go into e2e.example.internal, under small.e2e.example.internal, and its writer can write all of e2e.example.internal
+dns: would change api.small.e2e.example.internal A 192.0.2.198, 192.0.2.199, 192.0.2.200 in e2e.example.internal, from 192.0.2.197, 192.0.2.198, 192.0.2.199
+  # module.host["small-host-4"].libvirt_network.out will be created
+  # module.host["small-host-4"].libvirt_volume.talos_iso will be created
+  # module.cluster.module.talos_cluster.talos_machine.this["small-cp-1"] will be updated in-place
+  # module.cluster.module.talos_cluster.talos_machine.this["small-worker-1"] will be updated in-place
+  # module.cluster.module.talos_cluster.terraform_data.vms will be updated in-place
+  # module.host["small-host-2"].module.vm["small-worker-1"].libvirt_domain.this will be created
+  # module.host["small-host-2"].module.vm["small-worker-1"].libvirt_volume.config_iso will be created
+  # module.host["small-host-2"].module.vm["small-worker-1"].libvirt_volume.system[0] will be created
+  # module.host["small-host-2"].module.vm["small-worker-1"].terraform_data.config_iso will be created
+  # module.host["small-host-4"].module.vm["small-cp-1"].libvirt_domain.this will be created
+  # module.host["small-host-4"].module.vm["small-cp-1"].libvirt_volume.config_iso will be created
+  # module.host["small-host-4"].module.vm["small-cp-1"].libvirt_volume.system_controlplane[0] will be created
+  # module.host["small-host-4"].module.vm["small-cp-1"].terraform_data.config_iso will be created
+Plan: 10 to add, 3 to change, 0 to destroy.
