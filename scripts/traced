@@ -26,7 +26,7 @@ build:cli finds that CLI on PATH; any other finds no autark8s there. A dependenc
 unless MISE_TASK_SKIP names it: mise then stores no result.
 
 The command's TMPDIR is a folder of this run, removed when the command ends, also by a signal. A run that was killed
-leaves it, and the next run of any task removes it.
+leaves it, and the next run of any task removes it. It lies under TMPDIR, or under /tmp when TMPDIR is too long.
 """
 
 import array
@@ -449,6 +449,8 @@ GO_SETTINGS = {
 
 SKIPPED = re.compile(r"ok \d+ (.*?) # skip(.*)$")
 NOTICES = []
+# Under a longer TMPDIR a task's programs can't open their sockets: macOS allows a socket's path 103 characters.
+LONGEST_TMPDIR = 31
 
 
 def remove_folder(path):
@@ -480,7 +482,10 @@ def locked(path, wait=0):
 
 def runs_folder():
     """The folder that holds nothing but the folders of this user's runs."""
-    path = os.path.join(tempfile.gettempdir(), f"traced-{os.getuid()}")
+    base = tempfile.gettempdir()
+    if len(base) > LONGEST_TMPDIR:
+        base = "/tmp"
+    path = os.path.join(base, f"traced-{os.getuid()}")
     with contextlib.suppress(FileExistsError):
         os.mkdir(path, 0o700)
     found = os.lstat(path)
