@@ -65,6 +65,7 @@ func TestObservabilitySetShowsBothAddressesAndWhatIsLeft(t *testing.T) {
 
 func TestObservabilitySetLeavesOnlyWhatIsStillToBeDone(t *testing.T) {
 	p := newIngestProject(t, []string{"mon", "ci"}, "ci")
+	writeFile(t, p.path(hostsPasswordFile), hostsPassword)
 	const configure = "configure the hosts, which send there from then on: autark8s host configure host-1"
 	left := func(out string) []string {
 		_, list, _ := strings.Cut(out, "left for you:\n")
@@ -231,5 +232,16 @@ func TestAnIngestEditedByHandGivesTheFilesTheCommandWrites(t *testing.T) {
 				t.Errorf("%s: %s is not as the command writes it", step.name, path)
 			}
 		}
+	}
+}
+
+func TestObservabilityUnsetSaysNothingOfHostsWhereThereAreNone(t *testing.T) {
+	p := newIngestProject(t, nil)
+	p.must(t, "observability", "set", "--url", ingestOutside, "--apply")
+	if err := os.Remove(p.path("topology/hosts/host-1.yaml")); err != nil {
+		t.Fatal(err)
+	}
+	if out := p.must(t, "observability", "unset", "--apply"); strings.Contains(out, "left for you") || strings.Contains(out, "host configure") {
+		t.Errorf("leaves something to do in a project with no hosts:\n%s", out)
 	}
 }

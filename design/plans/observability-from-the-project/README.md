@@ -4,10 +4,9 @@
 
 **Tracked by:** [#1466](https://github.com/a-h-i/autark8s/issues/1466), which resolves [#639](https://github.com/a-h-i/autark8s/issues/639), [#416](https://github.com/a-h-i/autark8s/issues/416) and [#1040](https://github.com/a-h-i/autark8s/issues/1040).
 
-| File                                                                               | Holds                                                 |
-| ---------------------------------------------------------------------------------- | ----------------------------------------------------- |
-| [outline.md](outline.md)                                                           | The problem, the outcome and what is out of scope     |
-| [design.md](design.md)                                                             | The goals, the architecture and the iterations        |
-| [decisions.md](decisions.md)                                                       | The decisions in force, and the alternatives rejected |
-| [findings.md](findings.md)                                                         | What was read and tried, with its source              |
-| [iterations/3-a-hosts-alloy-scenarios.md](iterations/3-a-hosts-alloy-scenarios.md) | The scenarios of iteration 3                          |
+| File                         | Holds                                                 |
+| ---------------------------- | ----------------------------------------------------- |
+| [outline.md](outline.md)     | The problem, the outcome and what is out of scope     |
+| [design.md](design.md)       | The goals, the architecture and the iterations        |
+| [decisions.md](decisions.md) | The decisions in force, and the alternatives rejected |
+| [findings.md](findings.md)   | What was read and tried, with its source              |

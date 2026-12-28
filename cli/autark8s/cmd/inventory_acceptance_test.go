@@ -158,8 +158,8 @@ func TestInventoryAcceptanceGenerated(t *testing.T) {
 			}
 			f.check(t, "autark8s.host.host --limit ab --check -e x=1", cmp.Or(plugins, "yaml"))
 			f.compare(t, "hosts:\n"+
-				"  a: {ansible_host: 192.0.2.1, provider_id: null, storage: {}, hardware_drives: [], uplink_mac: null, resolvers_servers: [9.9.9.9, 149.112.112.112], clusters: []}\n"+
-				"  ab: {ansible_host: 192.0.2.2, provider_id: null, storage: {}, hardware_drives: [], uplink_mac: null, resolvers_servers: [9.9.9.9, 149.112.112.112], clusters: []}\n"+
+				"  a: {ansible_host: 192.0.2.1, provider_id: null, storage: {}, hardware_drives: [], uplink_mac: null, resolvers_servers: [9.9.9.9, 149.112.112.112], alloy_ingest_url: '', clusters: []}\n"+
+				"  ab: {ansible_host: 192.0.2.2, provider_id: null, storage: {}, hardware_drives: [], uplink_mac: null, resolvers_servers: [9.9.9.9, 149.112.112.112], alloy_ingest_url: '', clusters: []}\n"+
 				"vars: {admin_ssh_keys: [], trust_roots_pem: \"\"}\n")
 		})
 	}
@@ -228,7 +228,6 @@ dns: {primary: 1.1.1.1, secondary: "2606:4700:4700::1111"}
 	f.check(t, "autark8s.host.host --limit a,ab --check", "yaml")
 	f.compare(t, "vars:\n"+
 		"  admin_ssh_keys: []\n"+
-		"  alloy_ingest_url_unencrypted: https://observability.example.org\n"+
 		"  trust_roots_pem: |\n"+
 		"    -----BEGIN CERTIFICATE-----\n"+
 		"    BBBB\n"+
@@ -244,6 +243,7 @@ dns: {primary: 1.1.1.1, secondary: "2606:4700:4700::1111"}
 		"    hardware_drives: []\n"+
 		"    uplink_mac: \"02:00:00:00:00:01\"\n"+
 		"    resolvers_servers: [1.1.1.1, \"2606:4700:4700::1111\"]\n"+
+		"    alloy_ingest_url: ''\n"+
 		"    clusters:\n"+
 		"      - {name: c1, bridge: br-vlan4000, vlan: 4000, mtu: 1400, api_hostname: api.example.org, controlplanes: [{name: n1, out_ip: 10.33.1.10}], api_peers: [{name: ab, address: 192.0.2.2}]}\n"+
 		"  ab:\n"+
@@ -253,6 +253,7 @@ dns: {primary: 1.1.1.1, secondary: "2606:4700:4700::1111"}
 		"    hardware_drives: []\n"+
 		"    uplink_mac: \"02:00:00:00:00:02\"\n"+
 		"    resolvers_servers: [8.8.8.8, 8.8.4.4]\n"+
+		"    alloy_ingest_url: ''\n"+
 		"    clusters:\n"+
 		"      - {name: c1, bridge: br-vlan4000, vlan: 4000, mtu: 1400, api_hostname: api.example.org, controlplanes: [{name: n2, out_ip: 10.33.1.11}], api_peers: [{name: a, address: 192.0.2.1}]}\n"+
 		"      - {name: c2, bridge: br-local-2, vlan: null, mtu: 1400, api_hostname: local.example.org, controlplanes: [{name: n3, out_ip: 10.33.2.10}, {name: n4, out_ip: 10.33.2.12}], api_peers: []}\n")
@@ -638,7 +639,7 @@ func TestInventoryAcceptanceNodeNames(t *testing.T) {
 				}
 				f.check(t, "autark8s.host.host --limit a --check", "yaml")
 				f.compare(t, "hosts:\n"+
-					"  a: {ansible_host: 192.0.2.1, provider_id: null, storage: {}, hardware_drives: [], uplink_mac: null, resolvers_servers: [9.9.9.9, 149.112.112.112], clusters: []}\n"+
+					"  a: {ansible_host: 192.0.2.1, provider_id: null, storage: {}, hardware_drives: [], uplink_mac: null, resolvers_servers: [9.9.9.9, 149.112.112.112], alloy_ingest_url: '', clusters: []}\n"+
 					"  ab:\n"+
 					"    ansible_host: 192.0.2.2\n"+
 					"    provider_id: null\n"+
@@ -646,6 +647,7 @@ func TestInventoryAcceptanceNodeNames(t *testing.T) {
 					"    hardware_drives: []\n"+
 					"    uplink_mac: '02:00:00:00:00:02'\n"+
 					"    resolvers_servers: [9.9.9.9, 149.112.112.112]\n"+
+					"    alloy_ingest_url: ''\n"+
 					"    clusters:\n"+
 					"      - {name: blue, bridge: br-local-3, vlan: null, mtu: 1400, api_hostname: api.blue.example.org, controlplanes: [{name: primary, out_ip: 10.33.3.10}, {name: secondary, out_ip: 10.33.3.11}], api_peers: []}\n"+tc.extra+
 					"vars: {admin_ssh_keys: [], trust_roots_pem: \"\"}\n")
@@ -724,8 +726,8 @@ func TestInventoryAcceptanceGroupNames(t *testing.T) {
 				}
 				f.check(t, "autark8s.host.host --limit ab --check", "yaml")
 				f.compare(t, "hosts:\n"+
-					"  a: {ansible_host: 192.0.2.1, provider_id: null, storage: {}, hardware_drives: [], uplink_mac: null, resolvers_servers: [9.9.9.9, 149.112.112.112], clusters: []}\n"+
-					"  ab: {ansible_host: 192.0.2.2, provider_id: null, storage: {}, hardware_drives: [], uplink_mac: '02:00:00:00:00:02', resolvers_servers: [9.9.9.9, 149.112.112.112], clusters: [{name: blue, bridge: br-local-3, vlan: null, mtu: 1400, api_hostname: api.blue.example.org, controlplanes: [{name: "+name+", out_ip: 10.33.3.10}], api_peers: []}]}\n"+
+					"  a: {ansible_host: 192.0.2.1, provider_id: null, storage: {}, hardware_drives: [], uplink_mac: null, resolvers_servers: [9.9.9.9, 149.112.112.112], alloy_ingest_url: '', clusters: []}\n"+
+					"  ab: {ansible_host: 192.0.2.2, provider_id: null, storage: {}, hardware_drives: [], uplink_mac: '02:00:00:00:00:02', resolvers_servers: [9.9.9.9, 149.112.112.112], alloy_ingest_url: '', clusters: [{name: blue, bridge: br-local-3, vlan: null, mtu: 1400, api_hostname: api.blue.example.org, controlplanes: [{name: "+name+", out_ip: 10.33.3.10}], api_peers: []}]}\n"+
 					"vars: {admin_ssh_keys: [], trust_roots_pem: \"\"}\n")
 			})
 		})
@@ -738,8 +740,8 @@ func TestInventoryAcceptanceGroupNames(t *testing.T) {
 			}
 			f.check(t, "autark8s.host.host --limit "+name+" --check", "yaml")
 			f.compare(t, "hosts:\n"+
-				"  a: {ansible_host: 192.0.2.1, provider_id: null, storage: {}, hardware_drives: [], uplink_mac: null, resolvers_servers: [9.9.9.9, 149.112.112.112], clusters: []}\n"+
-				"  "+name+": {ansible_host: 192.0.2.2, provider_id: null, storage: {}, hardware_drives: [], uplink_mac: null, resolvers_servers: [9.9.9.9, 149.112.112.112], clusters: []}\n"+
+				"  a: {ansible_host: 192.0.2.1, provider_id: null, storage: {}, hardware_drives: [], uplink_mac: null, resolvers_servers: [9.9.9.9, 149.112.112.112], alloy_ingest_url: '', clusters: []}\n"+
+				"  "+name+": {ansible_host: 192.0.2.2, provider_id: null, storage: {}, hardware_drives: [], uplink_mac: null, resolvers_servers: [9.9.9.9, 149.112.112.112], alloy_ingest_url: '', clusters: []}\n"+
 				"vars: {admin_ssh_keys: [], trust_roots_pem: \"\"}\n")
 		})
 	}

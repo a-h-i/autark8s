@@ -292,7 +292,7 @@ Neither has a `--break`. The judgements of the page's lists, of the sync's plan,
 
 ### The `init` stage
 
-`tests/e2e/run init` takes the path of [the quickstart](../quickstart.md) in place of the fixture's copy: `autark8s init`, `host add` from the server's own hardware, `cluster add`, and the worker and the storage block added as the page says. It runs the cluster stage's steps and judgements on that project, then states an ingest, gives the cluster its credential, and takes its signals out again with `cluster signal remove`. Use it for a change to a starter file, to what `init`, `host add` or `cluster add` writes, or to how a cluster's Alloy follows the ingest.
+`tests/e2e/run init` takes the path of [the quickstart](../quickstart.md) in place of the fixture's copy: `autark8s init`, `host add` from the server's own hardware, `cluster add`, and the worker and the storage block added as the page says. It runs the cluster stage's steps and judgements on that project, then states an ingest, gives the hosts their password and the cluster its credential, takes its signals out again with `cluster signal remove`, and drops the ingest. It looks at the host's Alloy with no ingest, after a reboot too, with one, and once it is dropped. Use it for a change to a starter file, to what `init`, `host add` or `cluster add` writes, or to how a cluster's or a host's Alloy follows the ingest.
 
 It makes one server of 32 GiB, the quickstart's size, so it needs 34 GiB of available memory and 48 GiB of free disk, and what else `cluster` needs. Before the installation it runs `autark8s check` on the project as the commands left it.
 

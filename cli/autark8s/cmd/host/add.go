@@ -77,13 +77,21 @@ func addCommand() *cobra.Command {
 				}
 				host.CPUs = project.CPUsUpTo(cpus)
 			}
+			password, err := project.MissingHostsPassword(root)
+			if err != nil {
+				return err
+			}
 			path, passphrase, err := project.AddHost(cmd.Context(), env, host)
 			report.Passphrase(cmd.OutOrStdout(), root, passphrase)
 			if err != nil {
 				return err
 			}
 			report.Created(cmd.OutOrStdout(), root, path)
-			fmt.Fprintln(cmd.OutOrStdout(), "next, once the file describes the host:\n  add ansible/inventory/group_vars/hosts.sops.yaml once, for every host: alloy_ingest_password\n  autark8s host install "+name+": shows what the install would erase, then installs")
+			fmt.Fprintln(cmd.OutOrStdout(), "next, once the file describes the host:")
+			if password != "" {
+				fmt.Fprintln(cmd.OutOrStdout(), "  "+password)
+			}
+			fmt.Fprintln(cmd.OutOrStdout(), "  autark8s host install "+name+": shows what the install would erase, then installs")
 			return nil
 		},
 	}

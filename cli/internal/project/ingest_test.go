@@ -191,9 +191,9 @@ func TestAlloyIsFoundUnderEachNameKustomizeReads(t *testing.T) {
 	}
 }
 
-func TestHostsSendWhereTheyDoToday(t *testing.T) {
+func TestHostsSendToTheStatedIngestAlone(t *testing.T) {
 	for text, want := range map[string]string{
-		"":                                       "https://observability.infra.example.com",
+		"":                                       "",
 		"ingest: { cluster: mon }":               "https://mon.infra.example.com",
 		"ingest: { url: https://x.example.com }": "https://x.example.com",
 		"base_remote_url: https://old.example.com/a": "https://old.example.com/a",
@@ -213,8 +213,5 @@ func TestHostsSendWhereTheyDoToday(t *testing.T) {
 		if (err != nil) != (want == "refused") || err == nil && got != want {
 			t.Errorf("%q gives %q, %v; want %s", text, got, err, want)
 		}
-	}
-	if got, err := HostIngestAddress(&yaml.Node{}, ""); err != nil || got != "" {
-		t.Errorf("no zone gives %q, %v", got, err)
 	}
 }

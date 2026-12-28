@@ -49,13 +49,13 @@ func inventory(root string, selected []string) ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
-	vars, defaults, err := groupVars(root)
+	vars, defaults, ingest, err := groupVars(root)
 	if err != nil {
 		return nil, err
 	}
 	members := object{}
 	for name, h := range hosts {
-		members[name] = hostVars(h, defaults)
+		members[name] = hostVars(h, defaults, ingest)
 	}
 	for _, name := range slices.Sorted(maps.Keys(clusters)) {
 		if err := addCluster(members, clusters[name], switches); err != nil {
@@ -148,7 +148,8 @@ func quoted(value string) *yaml.Node {
 	return &yaml.Node{Kind: yaml.ScalarNode, Tag: "!!str", Style: yaml.DoubleQuotedStyle, Value: value}
 }
 
-func groupVars(root string) (object, []any, error) {
+// groupVars are the variables all hosts share, the resolvers of a host that names none, and the address hosts send telemetry to.
+func groupVars(root string) (vars object, defaults []any, ingest string, err error) {
 	var settings struct {
 		Admins        yaml.Node
 		Trust         struct{ Roots any }
@@ -162,35 +163,32 @@ func groupVars(root string) (object, []any, error) {
 	}
 	raw, err := os.ReadFile(filepath.Join(root, project.File))
 	if err != nil {
-		return nil, nil, err
+		return nil, nil, "", err
 	}
 	if err := yaml.Unmarshal(raw, &settings); err != nil {
-		return nil, nil, fmt.Errorf("%s: invalid inventory settings%s", project.File, topology.NearLine(err))
+		return nil, nil, "", fmt.Errorf("%s: invalid inventory settings%s", project.File, topology.NearLine(err))
 	}
 	bundle, err := trustroots.Inventory(root, settings.Trust.Roots)
 	if err != nil {
-		return nil, nil, err
+		return nil, nil, "", err
 	}
 	keys, err := adminKeys(settings.Admins)
 	if err != nil {
-		return nil, nil, err
+		return nil, nil, "", err
 	}
-	vars := object{"admin_ssh_keys": keys, "trust_roots_pem": bundle}
-	url, err := project.HostIngestAddress(&settings.Observability, settings.DNS.Infra.Zone)
+	vars = object{"admin_ssh_keys": keys, "trust_roots_pem": bundle}
+	ingest, err = project.HostIngestAddress(&settings.Observability, settings.DNS.Infra.Zone)
 	if err != nil {
-		return nil, nil, err
+		return nil, nil, "", err
 	}
-	if url != "" {
-		vars["alloy_ingest_url_unencrypted"] = url
-	}
-	defaults := []any{"9.9.9.9", "149.112.112.112"}
+	defaults = []any{"9.9.9.9", "149.112.112.112"}
 	if pair := settings.DNS.Default.Host; pair != nil {
 		if pair.Primary == "" || pair.Secondary == "" {
-			return nil, nil, fmt.Errorf("%s: dns.default.host needs a primary and a secondary", project.File)
+			return nil, nil, "", fmt.Errorf("%s: dns.default.host needs a primary and a secondary", project.File)
 		}
 		defaults = []any{pair.Primary, pair.Secondary}
 	}
-	return vars, defaults, nil
+	return vars, defaults, ingest, nil
 }
 
 func adminKeys(admins yaml.Node) ([]any, error) {
@@ -221,7 +219,7 @@ func adminKeys(admins yaml.Node) ([]any, error) {
 	return keys, nil
 }
 
-func hostVars(h object, defaults []any) object {
+func hostVars(h object, defaults []any, ingest string) object {
 	hardware := h["hardware"].(object)
 	uplink, _ := hardware["uplink"].(object)
 	drives, _ := hardware["drives"].([]any)
@@ -240,6 +238,8 @@ func hostVars(h object, defaults []any) object {
 		"ansible_host": h["address"], "provider_id": h["provider_id"],
 		"storage": storage, "hardware_drives": ids, "uplink_mac": uplink["mac"],
 		"resolvers_servers": defaults, "clusters": []any{},
+		// A host's own variable, which none of the project's group_vars override.
+		"alloy_ingest_url": ingest,
 	}
 }
 

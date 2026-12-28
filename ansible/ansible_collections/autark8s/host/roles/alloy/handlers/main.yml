@@ -1,8 +1,8 @@
 ---
+# try-restart leaves an Alloy that is off as it is; the module's restarted would start it.
 - name: Restart alloy
-  ansible.builtin.systemd_service:
-    name: alloy
-    state: restarted
+  ansible.builtin.command: systemctl try-restart alloy # noqa: command-instead-of-module
+  changed_when: true
 
 # A reload's SIGHUP ends an Alloy that is still starting.
 - name: Wait until Alloy is ready, for up to a minute

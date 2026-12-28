@@ -4,12 +4,9 @@ Read on `main` at `102c15aa`, 2026-12-26. What the later iterations rest on.
 
 ## The hosts and the credentials
 
-- **A host's Alloy role refuses without a URL and a password** (`ansible/ansible_collections/autark8s/host/roles/alloy/tasks/main.yml:2`). It is the last role of `playbooks/host.yml:34`, and `playbooks/update.yml:19` runs its install tasks. No other role reads it. It also gives the `alloy` group the audit log.
-- **The inventory leaves the URL out** when neither the setting nor the zone is set (`cli/internal/ansible/inventory.go:179`).
 - **A writer's credential and its hash are made by hand,** and so are its Alertmanager route and its place in Grafana ([the runbook](../../../docs/runbooks/add-an-observability-tenant.md)). The LGTM starter writes them once, for the clusters there are then (`cli/internal/component/component.go:107`).
 - **sops leaves key names in clear** (`cli/internal/entail/tsig.go:41`), so a command can see that `hosts.sops.yaml` has `alloy_ingest_password` without a key.
 - **A sync makes a TSIG secret with sops and the cluster's rule, and no age key** (`cli/internal/entail/tsig.go`, a reviewer's reading).
-- **`alloy_ingest_url_unencrypted` is a documented setting** that replaces the address for hosts; the reference project and the `forgejo` fixture have it.
 
 ## A cluster in rootless containers
 

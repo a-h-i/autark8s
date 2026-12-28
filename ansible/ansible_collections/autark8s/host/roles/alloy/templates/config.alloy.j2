@@ -189,7 +189,7 @@ loki.source.file "audit" {
 
 prometheus.remote_write "default" {
   endpoint {
-    url = "{{ alloy_ingest_url_unencrypted }}/mimir/api/v1/push"
+    url = "{{ alloy_ingest_url }}/mimir/api/v1/push"
     basic_auth {
       username = "{{ alloy_ingest_username }}"
       password = sys.env("ALLOY_INGEST_PASSWORD")
@@ -200,7 +200,7 @@ prometheus.remote_write "default" {
 
 loki.write "default" {
   endpoint {
-    url = "{{ alloy_ingest_url_unencrypted }}/loki/api/v1/push"
+    url = "{{ alloy_ingest_url }}/loki/api/v1/push"
     basic_auth {
       username = "{{ alloy_ingest_username }}"
       password = sys.env("ALLOY_INGEST_PASSWORD")
