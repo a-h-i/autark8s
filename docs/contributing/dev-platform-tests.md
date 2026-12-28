@@ -219,11 +219,12 @@ It doesn't show a control plane that restarted before its snapshot, more than on
 
 `--dead` cuts the power of the lost control planes' servers for good and takes these hosts out by the commands of [the page](../runbooks/remove-a-host-that-is-gone-for-good.md), before the page of the stage goes on ([deadquorum.sh](../../tests/e2e/deadquorum.sh)).
 
-| Run                                                         | What dies                     | Where it goes                                                                        | Memory |
-| ----------------------------------------------------------- | ----------------------------- | ------------------------------------------------------------------------------------ | ------ |
-| `survivor --dead moved`                                     | The hosts of both lost ones   | Both to `small-host-4`, new to the cluster                                           | 50 GiB |
-| `survivor --dead dropped`                                   | The same                      | Both are dropped                                                                     | 34 GiB |
-| `lost --three --dead moved`, `rebuild --three --dead moved` | The host of the first by name | To `small-host-4`. The other two are lost on hosts that answer, and made again there | 42 GiB |
+| Run                                                         | What dies                                                                   | Where it goes                                                                        | Memory |
+| ----------------------------------------------------------- | --------------------------------------------------------------------------- | ------------------------------------------------------------------------------------ | ------ |
+| `survivor --dead moved`                                     | The hosts of both lost ones                                                 | Both to `small-host-4`, new to the cluster                                           | 50 GiB |
+| `survivor --dead dropped`                                   | The same                                                                    | Both are dropped                                                                     | 34 GiB |
+| `survivor --dead mixed`                                     | The host of the first by name. The other one is lost on a host that answers | The first to `small-host-4`, the other is made again on its host                     | 42 GiB |
+| `lost --three --dead moved`, `rebuild --three --dead moved` | The host of the first by name                                               | To `small-host-4`. The other two are lost on hosts that answer, and made again there | 42 GiB |
 
 The judgements of the stage hold for the control planes there must be at the end, and these are added:
 

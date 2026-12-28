@@ -64,6 +64,11 @@ Run: `tests/e2e/run deadhost`, `deadhost-snapshot` and `deadhost-no-snapshot`, [
 - **A host that held the whole cluster was run once by hand,** with a snapshot and both VMs moved to one other host: the pages held, in 14 minutes.
 - **Not run:** a dead host with data disks or only workers; two clusters on one dead host; a wiped server that joins again under the same name; real hardware.
 
+With `--dead`, `survivor`, `lost` and `rebuild` lose quorum or every control plane together with a host, [the stage's page](../../../docs/contributing/dev-platform-tests.md#with-dead-hosts).
+
+- **A second dead host doesn't stop `host remove`:** it asks only the host it takes out.
+- **`kubectl` waits 10 seconds for each dead address of the API's name,** until sync corrects the name; `talosctl` doesn't.
+
 ## Quorum lost
 
 By hand on the dev platform, 2026-12-23; the report is a comment on [#1158](https://github.com/a-h-i/autark8s/issues/1158). What the runs showed is in [the scenarios](iterations/3b-quorum-lost.md) and in [decisions.md](decisions.md#a-recovery-page-is-for-a-case-not-a-number-of-control-planes). Starting stopped control planes has a stage since: `tests/e2e/run quorum`.

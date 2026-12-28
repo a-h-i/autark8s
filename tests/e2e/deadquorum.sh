@@ -8,6 +8,7 @@
 # run's copy. The commands and judgements are those of deadhost.sh, survivor.sh, lost.sh and rebuild.sh; here is what differs with a dead host.
 #   survivor --dead moved    small-host and small-host-3 die with small-cp-1 and small-cp-3; both move to small-host-4, new to the cluster
 #   survivor --dead dropped  the same two die, and both control planes are dropped
+#   survivor --dead mixed    small-host dies with small-cp-1, which moves to small-host-4; small-cp-3 is lost with its disk on a host that answers
 #   lost|rebuild --three --dead moved  small-host dies with small-cp-1, which moves to small-host-4; the other two are lost on hosts that answer
 
 # shellcheck disable=SC2034 # deadhost.sh, lost.sh, quorum.sh and survivor.sh read these.
@@ -20,6 +21,11 @@ e2e_deadquorum_names() {
       N_DEAD=(small-host small-host-3) D_LIVE=(small-host-2 small-host-4)
       N_MOVES=(small-cp-1=small-host-4 small-cp-3=small-host-4)
       D_CPS=(small-cp-1 small-cp-2 small-cp-3) D_CP_IPS=(10.32.1.10 10.32.1.12 10.32.1.13) D_CP_HOSTS=(small-host-4 small-host-2 small-host-4)
+      ;;
+    survivor-mixed)
+      N_DEAD=(small-host) D_LIVE=(small-host-2 small-host-3 small-host-4)
+      N_MOVES=(small-cp-1=small-host-4) N_LOST=(small-cp-3=small-host-3)
+      D_CPS=(small-cp-1 small-cp-2 small-cp-3) D_CP_IPS=(10.32.1.10 10.32.1.12 10.32.1.13) D_CP_HOSTS=(small-host-4 small-host-2 small-host-3)
       ;;
     survivor-dropped)
       N_DEAD=(small-host small-host-3) D_LIVE=(small-host-2)
@@ -176,8 +182,17 @@ e2e_deadquorum_dns() {
 # What survivor.sh reads once the dead hosts are out: where the lost control planes are now, and which control planes and nodes there must be.
 # shellcheck disable=SC2034 # quorum.sh, survivor.sh and cluster.sh read these.
 e2e_deadquorum_after() {
-  S_LOST_HOSTS=("$D_CP_HOST" "$D_CP_HOST") Q_IPS=("${D_CP_IPS[@]}") S_CPS=("${D_CPS[@]}")
+  S_LOST_HOSTS=("$D_CP_HOST" "$D_CP_HOST")
+  [[ $E2E_DEAD != mixed ]] || S_LOST_HOSTS[1]=small-host-3
+  Q_IPS=("${D_CP_IPS[@]}") S_CPS=("${D_CPS[@]}")
   E2E_NODES=$(printf '%s\n' "${D_CPS[@]}" small-worker-1 | jq -R . | jq -sc .)
+}
+
+# The control plane on a host that answers is gone with its disk, and the page's gate names nothing there.
+e2e_deadquorum_lose_one() {
+  local pair=${N_LOST[0]}
+  e2e_destroy_vm "${pair#*=}" "${pair%%=*}"
+  e2e_step1_finds loss "${pair%%=*}"
 }
 
 e2e_deadquorum_survivor() {
@@ -189,6 +204,7 @@ e2e_deadquorum_survivor() {
   e2e_step survivor-before "$E2E_WORK/survivor-before.log" e2e_survivor_before
   e2e_step survivor-off "$E2E_WORK/survivor-off.log" e2e_deadquorum_off
   export E2E_DEAD_HOST="${N_DEAD[*]}"
+  [[ $E2E_DEAD != mixed ]] || e2e_step survivor-lose "$E2E_WORK/survivor-lose.log" e2e_deadquorum_lose_one
   e2e_wait 120 e2e_quorum_no_leader || e2e_fail loss "with two gone, $S_RUNNING must say that there is no leader"
   e2e_step survivor-snapshot "$E2E_WORK/survivor-snapshot.log" e2e_survivor_snapshot
   e2e_step survivor-remove "$E2E_WORK/survivor-remove.log" e2e_deadquorum_remove

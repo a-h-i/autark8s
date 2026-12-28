@@ -1,6 +1,6 @@
 # Iteration 3b: quorum lost
 
-Status: approved 2026-12-23, amended 2026-12-24 ([the pages' rules](#the-choices)). Built: 4a-i and 4a-ii, which are scenarios 1, 7, 16, 17, 18, the first half of 12, and the part of 2 that names what is left; 4b, which is 3, 4, 11 and the gate of 2; and 8 and 9. Next: 6, rewritten as [6a to 6e](#quorum-lost-with-dead-hosts).
+Status: approved 2026-12-23, amended 2026-12-24 ([the pages' rules](#the-choices)). Built: 4a-i and 4a-ii, which are scenarios 1, 7, 16, 17, 18, the first half of 12, and the part of 2 that names what is left; 4b, which is 3, 4, 11 and the gate of 2; 8 and 9; and 6, rewritten as [6a to 6e](#quorum-lost-with-dead-hosts).
 
 **Decided (Ahmed, 2026-12-23).** The reasons, and what was rejected, are in [The choices](#the-choices).
 
@@ -109,7 +109,7 @@ Status: approved 2026-12-23, amended 2026-12-24 ([the pages' rules](#the-choices
 
 ## Quorum lost, with dead hosts
 
-Status: approved by Ahmed, 2026-12-28. It replaces scenario 6 as approved on 2026-12-23, which was written before `autark8s host remove` and the restore page existed.
+Status: approved by Ahmed, 2026-12-28, and built. It replaces scenario 6 as approved on 2026-12-23, which was written before `autark8s host remove` and the restore page existed.
 
 **Outcome:** a cluster that lost quorum, or every control plane, is whole again when some of the lost ones were on hosts that are gone for good. Today both pages stop this reader.
 
@@ -151,21 +151,25 @@ Status: approved by Ahmed, 2026-12-28. It replaces scenario 6 as approved on 202
 
 ### How each is shown
 
-| Scenario | By                                                                                                                 |
-| -------- | ------------------------------------------------------------------------------------------------------------------ |
-| 6a       | two live runs on `gobag`, on the `survivor` stage, with the power of two servers cut: both moved, and both dropped |
-| 6b       | two live runs, on `lost --three` with a snapshot and on `rebuild --three` without                                  |
-| 6c       | review. Starting a stopped control plane is run by `quorum`; a dead host with quorum by `deadhost`                 |
-| 6d, 6e   | review: they are a person's decisions                                                                              |
+| Scenario | By                                                                                                                                                                                                                            |
+| -------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 6a       | two live runs on `gobag`, on the `survivor` stage, with the power of two servers cut: both moved, and both dropped. A third for [one dead host and one control plane gone on a host that answers](#the-choices-of-2026-12-28) |
+| 6b       | two live runs, on `lost --three` with a snapshot and on `rebuild --three` without                                                                                                                                             |
+| 6c       | review. Starting a stopped control plane is run by `quorum`; a dead host with quorum by `deadhost`                                                                                                                            |
+| 6d, 6e   | review: they are a person's decisions                                                                                                                                                                                         |
 
 ### The choices of 2026-12-28
 
 1. **A lost control plane may be moved or dropped (Ahmed),** and the page offers dropping only once its run has passed. The first control plane by name may change: the `move` stage did that, and its plan changed `talos_cluster` in place. **Rejected:** moving only, which leaves a reader without room with no path.
 2. **6b is run without a snapshot too (Ahmed):** "surprises are abundant". **Rejected:** relying on its parts, which each ran alone.
+3. **A control plane that was shut off, is started, stays alone and says `no leader` stops the reader (Ahmed),** with the project unchanged. It has restarted, so it is scenario 5, whose snapshot command never finished. **Rejected:** treating it as 6a's survivor.
+4. **One dead host, and another control plane gone on a host that answers, has the steps of 6a (Ahmed),** and a run of its own, for the reason of choice 2.
 
 ### Tried first
 
-**Whether the commands reach the survivor while the API's name points at two dead hosts.** The kubeconfig asks the node that answers, and each live host's proxy passes a connection on. But nothing answers at a dead host's address, so the client itself has to go on to the next one until sync corrects the name. Nobody has run this. If they don't, the work stops and the way round it comes to Ahmed.
+**Whether the commands reach the survivor while the API's name points at two dead hosts.** The kubeconfig asks the node that answers, and each live host's proxy passes a connection on. But nothing answers at a dead host's address, so the client itself has to go on to the next one until sync corrects the name. If they don't, the work stops and the way round it comes to Ahmed.
+
+**They do,** seen on 2026-12-28 with the power of two hosts cut. With both addresses silent, `talosctl` and `cluster kubeconfig` took under a second and each `kubectl` call 20 seconds, 10 for each dead host. On the dev platform a dead server's address refuses instead, and `kubectl` took 1 to 8 seconds.
 
 ### Not covered
 
@@ -214,7 +218,7 @@ Proven by `lost` and `rebuild`, each also run on three control planes. All three
 
 ## Pull requests
 
-Each is a page change with the stage that proves it. 4a-i merged as [#1209](https://github.com/a-h-i/autark8s/pull/1209) and [#1210](https://github.com/a-h-i/autark8s/pull/1210), 4a-ii as [#1250](https://github.com/a-h-i/autark8s/pull/1250) and [#1251](https://github.com/a-h-i/autark8s/pull/1251), 4b as [#1694](https://github.com/a-h-i/autark8s/pull/1694), and 2 and 3 as [#1730](https://github.com/a-h-i/autark8s/pull/1730).
+Each is a page change with the stage that proves it. 4a-i merged as [#1209](https://github.com/a-h-i/autark8s/pull/1209) and [#1210](https://github.com/a-h-i/autark8s/pull/1210), 4a-ii as [#1250](https://github.com/a-h-i/autark8s/pull/1250) and [#1251](https://github.com/a-h-i/autark8s/pull/1251), 4b as [#1694](https://github.com/a-h-i/autark8s/pull/1694), 2 and 3 as [#1730](https://github.com/a-h-i/autark8s/pull/1730), and 6 as PRLINK.
 
 | Order  | #     | Outcome                                                                   | Scenarios    | Also waits for                                | One clean run |
 | ------ | ----- | ------------------------------------------------------------------------- | ------------ | --------------------------------------------- | ------------- |
@@ -223,7 +227,7 @@ Each is a page change with the stage that proves it. 4a-i merged as [#1209](http
 | merged | 4b    | One survives, the others are gone                                         | 3, 4, 11     | 4a-ii                                         | 65 min        |
 | merged | 2     | Every control plane lost, with a snapshot                                 | 8            | 4a-i                                          | 60 min        |
 | merged | 3     | Every control plane lost, without a snapshot                              | 9            | 2                                             | 65 min        |
-| next   | 6     | Quorum lost, with dead hosts                                              | 6a to 6e     | 4b, the dead-host page (3a)                   | 4 runs, 4 h   |
+| merged | 6     | Quorum lost, with dead hosts                                              | 6a to 6e     | 4b, the dead-host page (3a)                   | 5 runs, 4 h   |
 | later  | 1     | A damaged snapshot is retried safely                                      | 12           | 4a-ii                                         | 45 min        |
 | last   | 5     | One survives and has restarted                                            | 5            | 4b                                            | 85 min        |
 
@@ -236,7 +240,7 @@ Each is a page change with the stage that proves it. 4a-i merged as [#1209](http
 - **Old VMs that return after a recovery are a test of their own** in 18, never part of the run that shows a clean recovery (3, 4, 6).
 - **The times are estimates.** A cluster of three was built in 28 minutes, with 34 GiB, and the recoveries were timed by hand. With the breaks, a pull request takes 2 to 4 hours; two stages fit side by side with 70 GiB free.
 - **The entry page sends nobody to a widened page before its stage has passed.**
-- **Order (Ahmed, 2026-12-28):** 4b, then 8 and 9, which are no longer deferred, then 6. Deferred: 5, and 12's retry.
+- **Order (Ahmed, 2026-12-28):** 4b, then 8 and 9, then 6. Deferred: 5, and 12's retry.
 
 ## The choices
 
