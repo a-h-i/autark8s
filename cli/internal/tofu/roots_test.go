@@ -30,7 +30,7 @@ func TestTheRootsAreTheFoldersWithAState(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	for root, target := range map[string]string{"dangling": "gone", "linked": "../dns/state.sops.yaml"} {
+	for root, target := range map[string]string{"dangling": "gone", "folder": "../dns", "linked": "../dns/state.sops.yaml"} {
 		if err := os.Mkdir(filepath.Join(project, "tofu", root), 0o755); err != nil {
 			t.Fatal(err)
 		}

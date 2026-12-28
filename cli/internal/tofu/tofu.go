@@ -109,7 +109,7 @@ func open(ctx context.Context, env tool.Env, root string) (Root, error) {
 	return r, nil
 }
 
-// Roots are the folders under tofu/ that have a state.sops.yaml, or a link to one that exists, by their path from there; dot folders are not searched.
+// Roots are the folders under tofu/ that have a state.sops.yaml that is a regular file or a link to one, by their path from there; dot folders are not searched.
 func Roots(projectRoot string) ([]string, error) {
 	var roots []string
 	dir := os.DirFS(filepath.Join(projectRoot, "tofu"))
@@ -119,8 +119,8 @@ func Roots(projectRoot string) ([]string, error) {
 			return err
 		case entry.IsDir() && file != "." && strings.HasPrefix(entry.Name(), "."):
 			return fs.SkipDir
-		case !entry.IsDir() && entry.Name() == "state.sops.yaml" && file != entry.Name():
-			if _, err := fs.Stat(dir, file); err == nil {
+		case entry.Name() == "state.sops.yaml" && file != entry.Name():
+			if info, err := fs.Stat(dir, file); err == nil && info.Mode().IsRegular() {
 				roots = append(roots, path.Dir(file))
 			}
 		}
