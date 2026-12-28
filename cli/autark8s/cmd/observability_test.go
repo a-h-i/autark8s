@@ -234,3 +234,14 @@ func TestAnIngestEditedByHandGivesTheFilesTheCommandWrites(t *testing.T) {
 		}
 	}
 }
+
+func TestObservabilityUnsetSaysNothingOfHostsWhereThereAreNone(t *testing.T) {
+	p := newIngestProject(t, nil)
+	p.must(t, "observability", "set", "--url", ingestOutside, "--apply")
+	if err := os.Remove(p.path("topology/hosts/host-1.yaml")); err != nil {
+		t.Fatal(err)
+	}
+	if out := p.must(t, "observability", "unset", "--apply"); strings.Contains(out, "left for you") || strings.Contains(out, "host configure") {
+		t.Errorf("leaves something to do in a project with no hosts:\n%s", out)
+	}
+}

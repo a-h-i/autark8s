@@ -241,6 +241,9 @@ func left(cmd *cobra.Command, root string, to project.Ingest, clusters []cluster
 		configure = "autark8s host configure <host>, once you have one"
 	}
 	if !to.Stated() {
+		if len(hosts) == 0 {
+			return nil
+		}
 		next = append(next, "configure the hosts, which go on sending until then: "+configure)
 	} else {
 		password, err := project.MissingHostsPassword(root)

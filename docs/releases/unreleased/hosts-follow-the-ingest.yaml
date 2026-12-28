@@ -9,9 +9,9 @@ body: |-
 
   A project that still has `base_remote_url`, because it has not run `autark8s update` yet, counts as stating that ingest until it moves.
 
-  In a project that states an ingest and has no `alloy_ingest_password`, `autark8s host install` and `autark8s host configure` stop before the dry run and say how to make it. `autark8s host update` restarts an Alloy that runs when its version changed, and starts none that is off.
+  In a project that states an ingest and has no `alloy_ingest_password`, `autark8s host install` and `autark8s host configure` stop before the dry run and say how to make it. The password counts only in `ansible/inventory/group_vars/hosts.sops.yaml`. `autark8s host update` restarts an Alloy that runs when its version changed, and starts none that is off.
 custom:
   Title: |-
     A host sends its telemetry to the project's stated ingest, or nowhere.
   Action: |-
-    look at `observability.ingest` in `autark8s.yaml`. If your hosts send to an address it does not state, state that address with `autark8s observability set`, which moves your clusters to it too. If it is not there and your hosts should go on sending, state it the same way. Take `alloy_ingest_url_unencrypted` out of the hosts' file with `sops edit`. If you run the host commands with an inventory of your own, through `ANSIBLE_INVENTORY`, give the address as `alloy_ingest_url`.
+    look at `observability.ingest` in `autark8s.yaml`. If your hosts send to an address it does not state, state that address with `autark8s observability set`, which moves your clusters to it too. If it is not there and your hosts should go on sending, state it the same way. Take `alloy_ingest_url_unencrypted` out of the hosts' file with `sops edit`. If you run the host commands with an inventory of your own, through `ANSIBLE_INVENTORY`, give the address as `alloy_ingest_url`: with only the old name, `autark8s host configure` does not refuse, it turns Alloy off.

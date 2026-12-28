@@ -135,7 +135,7 @@ autark8s host configure <host>...
 ```
 
 - **`alloy_ingest_password`** is the one password all hosts share, for the user `hosts`: a random one, such as `openssl rand -hex 32` prints. Its hash goes into `ingest-htpasswd` (above).
-- **The address** is the ingest's, and no file of the hosts changes it.
+- **The address** is the ingest's.
 - Change the file with `sops edit`, never in an editor.
 - **An ingest whose certificate a private CA signed:** name the CA's root in `trust.roots` of `autark8s.yaml` ([Project settings](../project/settings.md#trustroots)); the host run puts it in each host's trust store, which Alloy reads.
 

@@ -11,8 +11,6 @@ import (
 	"path/filepath"
 
 	"gopkg.in/yaml.v3"
-
-	"github.com/a-h-i/autark8s/cli/internal/yamledit"
 )
 
 const (
@@ -21,18 +19,19 @@ const (
 )
 
 // MissingHostsPassword says how to make the password the hosts send their telemetry with. It is empty when the project has the
-// password, or states no ingest.
+// password, or its hosts send nowhere.
 func MissingHostsPassword(root string) (string, error) {
 	section, err := readObservability(root)
 	if err != nil {
 		return "", err
 	}
-	ingest, err := ParseIngest(section)
+	dns, err := ReadDNS(root)
 	if err != nil {
-		return "", fmt.Errorf("%s: %w", File, err)
+		return "", err
 	}
-	if !ingest.Stated() && yamledit.Key(yamledit.Deref(section), "base_remote_url") == nil {
-		return "", nil
+	address, err := HostIngestAddress(section, dns.Infra.Zone)
+	if err != nil || address == "" {
+		return "", err
 	}
 	fill := "`sops edit " + hostsSecrets + "`, to a random value such as `openssl rand -hex 32` prints"
 	raw, err := os.ReadFile(filepath.Join(root, hostsSecrets))

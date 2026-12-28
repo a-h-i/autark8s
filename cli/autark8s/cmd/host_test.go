@@ -423,6 +423,25 @@ func TestHostConfigureTakesAPasswordNeverFilledInAsNone(t *testing.T) {
 	}
 }
 
+func TestHostConfigureNamesAnIngestItCannotReadBeforeItsPassword(t *testing.T) {
+	root, runs := hostProject(t, "a")
+	settings, err := os.OpenFile(filepath.Join(root, "autark8s.yaml"), os.O_APPEND|os.O_WRONLY, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := settings.WriteString("observability: { base_remote_url: }\n"); err != nil {
+		t.Fatal(err)
+	}
+	settings.Close()
+	_, err = runIn(t, noTerminal(), "--project", root, "host", "configure", "a")
+	if err == nil || !strings.Contains(err.Error(), "observability.base_remote_url") || strings.Contains(err.Error(), "alloy_ingest_password") {
+		t.Errorf("%v, want an error about observability.base_remote_url alone", err)
+	}
+	if ran := playbookRuns(t, runs); len(ran) != 0 {
+		t.Errorf("ran %q", ran)
+	}
+}
+
 func TestHostConfigureLeavesThePasswordToAnInventoryOfThePersonsOwn(t *testing.T) {
 	root, runs := ingestWithoutPassword(t, "")
 	custom := filepath.Join(t.TempDir(), "inventory")

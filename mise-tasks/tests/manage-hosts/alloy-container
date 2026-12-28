@@ -62,7 +62,7 @@ state() {
     systemctl show -P MainPID alloy && systemctl is-active alloy && systemctl is-enabled alloy'
 }
 
-@test "scenario 8: a host that sends already gets the package's restart turned off, and nothing else changes" {
+@test "the package's restart is turned off without a restart of Alloy or another change, and a second run changes nothing" {
   alloy_role
   # A host of v0.2 has the package's own setting.
   inside sed -i 's/^RESTART_ON_UPGRADE=.*/RESTART_ON_UPGRADE=true/' /etc/sysconfig/alloy
