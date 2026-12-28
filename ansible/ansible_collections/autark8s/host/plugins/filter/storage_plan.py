@@ -1310,13 +1310,13 @@ class Planner:
         self.root_luks = md if crypt else None
         self._root_fs(root, crypt)
         self.sys_tables = {}
-        blank = []
+        unpartitioned = []
         for did in present:
             table = o.drives[did]["table"]
             if not table and o.md[md]["degraded"]:
                 # A drive with no partition table while the root's array runs without it: a replacement not yet
                 # partitioned. It is held as a drive that isn't there, and nothing plans an action on it.
-                blank.append(did)
+                unpartitioned.append(did)
                 continue
             if not table or table["label"] != "gpt":
                 self.errors.append(
@@ -1324,7 +1324,7 @@ class Planner:
                 )
                 return
             self.sys_tables[did] = table
-        self.sys_present = [d for d in present if d not in blank]
+        self.sys_present = [d for d in present if d not in unpartitioned]
         self.boot_dev = self._boot()
         if not self.boot_dev:
             return
@@ -1374,7 +1374,13 @@ class Planner:
         self.protected = prot - set(self.sys_devs)
         # Not whole: a drive gone, or an array on the system drives degraded, recovering or missing a member.
         self.sys_hold = [f"the drive {d} isn't on the host" for d in self.sys_ids if d not in present]
-        self.sys_hold += [f"{o.drives[d]['dev']} ({d}) is blank, with no partition table" for d in blank]
+        for did in unpartitioned:
+            dev = o.drives[did]["dev"]
+            # Its label is read up to the first space.
+            holds = "a LUKS header" if o.devs[dev].get("fstype") == "crypto_LUKS" else self._carries(dev)
+            self.sys_hold.append(
+                f"{dev} ({did}) {f'has no partition table, but holds {holds}' if holds else 'is blank, with no partition table'}"
+            )
         for n, m in sorted(o.md.items()):
             if (
                 m["degraded"]
@@ -1780,7 +1786,7 @@ class Planner:
         return running
 
     def _carries(self, dev):
-        """Says what is on a partition: an md superblock, a LUKS header, a signature, or "" for nothing."""
+        """Says what is on a device: an md superblock, a LUKS header, a signature, or "" for nothing."""
         o = self.o
         if not dev:
             return ""
