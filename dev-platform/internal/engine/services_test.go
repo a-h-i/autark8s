@@ -886,6 +886,35 @@ func TestAStartThatFailsLeavesARunningServiceRunning(t *testing.T) {
 	}
 }
 
+func TestAServiceThatCannotBeShownSaysWhy(t *testing.T) {
+	w := oidcWorld(t)
+	w.startS3("dev")
+	git := w.startGit("dev")
+	if err := os.WriteFile(filepath.Join(git.Files, "data", gitHostKeyFile), []byte("no key"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := w.engine.store.db.Exec("ALTER TABLE ca RENAME TO moved"); err != nil {
+		t.Fatal(err)
+	}
+	for kind, why := range map[protocol.ServiceKind]string{protocol.ServiceGit: "host key", protocol.ServiceOIDC: "no such table: ca"} {
+		if _, err := w.client.Service(ctxTests, "dev", kind); err == nil || !strings.Contains(err.Error(), why) {
+			t.Errorf("service show %s: %v", kind, err)
+		}
+	}
+	if s := w.showS3("dev"); s.State != protocol.ServiceRunning {
+		t.Errorf("the S3 service, which shows neither, is %s", s.State)
+	}
+}
+
+func TestAKindTheEngineDoesNotHaveFailsByItsName(t *testing.T) {
+	defer func() {
+		if said := fmt.Sprint(recover()); !strings.Contains(said, `"mail"`) {
+			t.Errorf("it says %s", said)
+		}
+	}()
+	serviceName("mail")
+}
+
 func TestNamespaceUpWarnsOfAServiceWhoseStartFailed(t *testing.T) {
 	const retry = " To try again, run autark8s-dev service start s3 --namespace dev"
 	for name, c := range map[string]struct {
