@@ -56,7 +56,9 @@ For an etcd that says `no leader`.
 
 **It is the only control plane**
 
-For an etcd that has failed or has no data, with a snapshot of this control plane. A move's `etcd-before-move.snapshot` isn't one to use: a restore from it isn't tested.
+**Only for** a cluster whose topology names no other control plane. If others are lost and this one doesn't say `no leader`, stop: they may hold newer state.
+
+Its etcd has failed or has no data, and you have a snapshot of it. A move's `etcd-before-move.snapshot` isn't one to use: a restore from it isn't tested.
 
 1. **Find out why etcd doesn't run:**
 

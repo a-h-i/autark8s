@@ -75,6 +75,19 @@ missing: a new VM for small-cp-3" ]
   [ "${#lines[@]}" -eq 4 ]
 }
 
+@test "survivor counts a sync that failed before its plan as no refusal" {
+  survivor_said
+  source "$repo/tests/e2e/lib.sh"
+  E2E_WORK=$BATS_TEST_TMPDIR S_LOST=(small-cp-1 small-cp-3) S_LOST_HOSTS=(small-host small-host-3)
+  echo 'Error: connection refused' >"$E2E_WORK/sync-tainted.log.plain"
+  run e2e_survivor_stops tainted talos_cluster
+  [ "$status" -eq 1 ]
+  [ "$output" = "FAIL refuse: with tainted, sync shows no plan" ]
+  { echo '  # module.cluster.module.talos_cluster.talos_cluster.this is tainted, so it must be replaced' && cat "$plan"; } >"$E2E_WORK/sync-tainted.log.plain"
+  run e2e_survivor_stops tainted talos_cluster
+  [ "$status" -eq 0 ]
+}
+
 @test "survivor sees a pod that stood still, also when its clock did" {
   source "$repo/tests/e2e/survivor.sh"
   run e2e_survivor_gap 100 110 < <(seq 98 109)

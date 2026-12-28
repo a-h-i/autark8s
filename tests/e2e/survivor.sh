@@ -151,14 +151,11 @@ e2e_survivor_dry() {
   e2e_say "finding: sync with $1 ends with $status: $(grep -E '^Plan: |^  # [a-z]|^Error|nothing changed' "$log.plain" | tr -s ' ' | tr '\n' ';')"
 }
 
-# e2e_survivor_stops <name> <expected>: that sync's plan is refused, with a reason that holds the text. A sync that failed gave the reader nothing to say yes to.
+# e2e_survivor_stops <name> <expected>: that sync's plan is refused, with a reason that holds the text. A sync without a plan shows nothing.
 e2e_survivor_stops() {
   local log=$E2E_WORK/sync-$1.log.plain pairs stops
   mapfile -t pairs < <(e2e_survivor_pairs)
-  if ! grep -q '^Plan: ' "$log"; then
-    grep -q 'Error' "$log" || e2e_fail refuse "with $1, sync shows neither a plan nor an error"
-    return
-  fi
+  grep -q '^Plan: ' "$log" || e2e_fail refuse "with $1, sync shows no plan"
   stops=$(e2e_survivor_plan_refused "$log" "${pairs[@]}")
   [[ $stops == *"$2"* ]] || e2e_fail refuse "with $1, the page must answer no for '$2', and says: ${stops:-yes}"
 }

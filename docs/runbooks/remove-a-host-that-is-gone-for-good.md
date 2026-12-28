@@ -27,6 +27,8 @@
   autark8s cluster runtime-folder <cluster>
   ```
 
+- **If some of a cluster's control planes still run, but not most, etcd has lost quorum.** Don't restart or wipe one that still runs: it may hold the newest state. Save it now with the credentials and the first two points for lost control planes in [step 1 of this page](restore-etcd-after-quorum-is-lost.md#1-check-that-a-wipe-is-right), go no further there, and ask for help.
+
 ## 2. Take it out of the project
 
 The command asks where each VM of the host goes. Type the name of a host with room for it, or `--destroy` to drop it.
@@ -82,8 +84,6 @@ What is left of the cluster's control planes, not counting one you moved?
 | Some still run, but not most: etcd has lost quorum | No page covers it yet: ask for help, and don't sync it                                                                     |
 
 A cluster that had several control planes and has none left isn't covered yet either: ask for help, and don't sync it.
-
-**etcd has lost quorum?** Don't restart or wipe the control plane that still runs: it may hold the newest state. Save it now with the credentials and the first two points for lost control planes in [step 1 of this page](restore-etcd-after-quorum-is-lost.md#1-check-that-a-wipe-is-right), go no further there, and ask for help.
 
 When every cluster is back, go to step 6.
 
