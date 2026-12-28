@@ -128,11 +128,12 @@ e2e_no_new_etcd() {
   [[ -z $other ]] || e2e_fail "$2" "the plan replaces talos_cluster or does something else to it that can bootstrap a new etcd: $other"
 }
 
-# e2e_step1_names <control plane>: runs the two commands of step 1 of both recovery pages on every host of the run, and prints on fd 3 what they
+# e2e_step1_names <control plane>: runs the two commands of step 1 of both recovery pages on every host of the run but a dead one (E2E_DEAD_HOST), and prints on fd 3 what they
 # name of the control plane, sorted: "<host> VM <state>" and "<host> volume <name>". A command that fails fails it, as it stops the reader.
 e2e_step1_names() {
   local host vms volumes found=''
   for host in "${E2E_HOSTS[@]}"; do
+    [[ $host != "${E2E_DEAD_HOST:-}" ]] || continue
     e2e_select_host "$host"
     vms=$(e2e_runbook "ssh root@$E2E_HOST_ADDRESS virsh list --all") || return 1
     volumes=$(e2e_runbook "ssh root@$E2E_HOST_ADDRESS 'pools=\$(virsh pool-list --all --name) || exit 1; for p in \$pools; do echo \"== \$p\"; virsh vol-list \"\$p\" || exit 1; done'") || return 1
@@ -339,6 +340,7 @@ e2e_etcd_shown() {
 
 # e2e_recover_etcd <stage> <cluster> <control plane's address> <control plane> <worker's address>: steps 1 to 5 of
 # docs/procedures/start-etcd-from-a-snapshot.md as the adopter, with the credentials taken again from the recovered cluster.
+# A worker that left with its host (E2E_DROPPED_WORKER) has its node deleted once the API answers.
 e2e_recover_etcd() {
   local stage=$1 cluster=$2 cp_ip=$3 cp=$4 worker_ip=$5
   rm -f "$KUBECONFIG"
@@ -352,6 +354,9 @@ e2e_recover_etcd() {
   [[ -s $KUBECONFIG ]] || e2e_fail recover "cluster kubeconfig did not make the kubeconfig the run uses"
   e2e_wait 300 kubectl --request-timeout=20s get --raw /readyz || e2e_fail recover "the API does not answer within 5 minutes of the recovery"
   e2e_runbook "kubectl get --raw /readyz"
+  if [[ -n ${E2E_DROPPED_WORKER:-} ]]; then
+    e2e_runbook "kubectl delete node $E2E_DROPPED_WORKER"
+  fi
   e2e_runbook "talosctl -n $cp_ip etcd members
 kubectl get nodes"
   [[ $(e2e_adopter talosctl -n "$cp_ip" etcd members | awk 'NR > 1 { print $3, $NF }') == "$cp false" ]] || e2e_fail recover "etcd must have one member, $cp, after the recovery"

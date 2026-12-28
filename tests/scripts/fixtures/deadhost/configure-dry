@@ -1,0 +1,10 @@
+TASK [autark8s.host.storage : Show the plan] ***********************************
+ok: [small-host-4] => {
+    "msg": {
+        "actions": [],
+        "erases": [],
+        "host": "small-host-4",
+        "notes": [],
+        "refusals": []
+    }
+}
