@@ -1,4 +1,4 @@
-Status: draft
+Status: approved 2026-12-28
 
 # Design: remove `v0.1` DNS manifests in `v0.3.0`
 
