@@ -56,11 +56,12 @@ The case without a snapshot is run by `tests/e2e/run rebuild`, [the stage's page
 
 ## A dead host
 
-By hand on the dev platform, 2026-12-23, with one control plane and with three on three hosts. The report is a comment on [#1158](https://github.com/a-h-i/autark8s/issues/1158).
+Run: `tests/e2e/run deadhost`, `deadhost-snapshot` and `deadhost-no-snapshot`, [the stages' page](../../../docs/contributing/dev-platform-tests.md#the-deadhost-stages).
 
-- **The path that works:** forget the host's module in the state, take the host out of `hosts` and give the control plane a live host, `cluster sync`, `host configure` on each live host that runs a control plane, `cluster sync` again; then the recovery page of the case. `talos_cluster` was never created or replaced.
+- **One `cluster sync` is enough,** with `host configure` before it. With one of three lost, the dead member leaves etcd and the new one votes with no step by hand.
+- **`host configure` is needed** on a host new to the cluster and on each that runs one of its control planes, whose proxy still names the dead host. On a host with only a worker it changes nothing.
 - **An old host that comes back** is the danger: two control planes with one address, and sync saying "No changes".
-- **Not run:** the path without a snapshot from its own dead host; a dead host with data disks or only workers; two clusters on one dead host; a wiped server that joins again under the same name; real hardware.
+- **Not run:** a dead host with data disks or only workers; two clusters on one dead host; a wiped server that joins again under the same name; real hardware.
 
 ## Quorum lost
 
