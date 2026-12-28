@@ -27,11 +27,13 @@
   autark8s cluster runtime-folder <cluster>
   ```
 
+- **If some of a cluster's control planes still run, but not most, etcd has lost quorum.** Don't restart or wipe one that still runs: it may hold the newest state. Save it now with the credentials and the first two points for lost control planes in [step 1 of this page](restore-etcd-after-quorum-is-lost.md#1-check-that-a-wipe-is-right), go no further there, and ask for help.
+
 ## 2. Take it out of the project
 
-The command asks where each VM of the host goes. Type the name of a host with room for it, or `--destroy` to drop it.
+The command asks where each VM of the host goes. Type the name of a host with room for it, or `--destroy` to drop it. `autark8s host capacity` shows the room on each host.
 
-- **Move a control plane, don't drop it.** With two left of three, losing either one stops the cluster: that is worse than having one. You would also have to remove the dropped one's etcd member by hand.
+- **Move a control plane, don't drop it.** With two left of three, losing either one stops the cluster: that is worse than having one. You would also have to remove the dropped one's etcd member by hand. Where you can, choose a host without another control plane of that cluster.
 - **A worker you have no room for** can be dropped.
 
 Then it shows what moves, what is dropped and which disks are lost. **Answer yes only when that is right and the server is off for good.**
@@ -60,7 +62,7 @@ autark8s check
 
 Only for a cluster that had a control plane on the dead host, or that now has a VM on a host new to it.
 
-**A host new to a cluster on a vSwitch?** Connect it with your provider first: [step 3 of this page](../procedures/put-a-cluster-on-a-vswitch.md).
+**A host new to a cluster on a vSwitch?** Connect it with your provider first, as step 3 of [putting a cluster on a vSwitch](../procedures/put-a-cluster-on-a-vswitch.md) says.
 
 Run this on each host that is new to the cluster, and on each that now runs one of its control planes. The others need nothing.
 
@@ -89,6 +91,8 @@ When every cluster is back, go to step 6.
 
 **Answer yes only when** the plan creates VMs just for what you moved, and the network and Talos ISO on a host new to the cluster; it neither creates nor replaces `talos_cluster`, and destroys nothing but the `talos_machine` of a worker you dropped. Otherwise answer no and stop.
 
+Expected too: Talos and `terraform_data.vms` updated in place, a change of the API's DNS records, and `could not read the Kubernetes version` of a VM you moved, which doesn't run yet.
+
 ```sh
 autark8s cluster sync <cluster>
 ```
@@ -112,7 +116,7 @@ kubectl get nodes
 kubectl -n flux-system get kustomizations
 ```
 
-- Expected within 10 minutes: one etcd member for each control plane, all with `LEARNER` `false`, every node `Ready` and every Kustomization `True`. An app whose volume was on the host stays down, or starts empty, until you restore it, and its Kustomization may stay `False`. `<ip>` is a control plane's address, `10.32.<id>.<ip_last_octet>` from `topology/clusters/<cluster>.yaml`.
+- Expected within 10 minutes: one etcd member for each control plane, all with `LEARNER` `false`, every node `Ready` and every Kustomization `True`. An app whose volume was on the host stays down, or starts empty, until you restore it, and its Kustomization may stay `False`. In the first minutes a Kustomization can still show `True` from before the loss, so look again before you call it done. `<ip>` is a control plane's address, `10.32.<id>.<ip_last_octet>` from `topology/clusters/<cluster>.yaml`.
 
 ```sh
 autark8s cluster sync <cluster>

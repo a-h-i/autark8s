@@ -20,6 +20,7 @@ ssh root@<ip> 'test -e /etc/initrd-release && echo initramfs || systemctl is-sys
 ```
 
 - **No answer at all:** it is rebooting, in the minute after an unlock, or the initramfs has no network. The provider's console, where it has one, shows how far the boot got. At Hetzner, `autark8s hetzner host status <host>` shows what answers SSH. An unknown or changed key, including a fresh rescue key, also gives `unreachable`. Verify the key independently before trusting it. Use `--no-ssh` to check Robot alone.
+- **No answer, because the server broke or was cancelled and never starts again with its disks:** [remove it](../runbooks/remove-a-host-that-is-gone-for-good.md).
 - **`initramfs`:** go on below.
 - **`running`:** it booted. `degraded` or `starting`: `systemctl --failed`, then [host-storage.md](host-storage.md).
 

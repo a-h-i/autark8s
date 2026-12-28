@@ -68,5 +68,13 @@ Run: `tests/e2e/run deadhost`, `deadhost-snapshot` and `deadhost-no-snapshot`, [
 
 By hand on the dev platform, 2026-12-23; the report is a comment on [#1158](https://github.com/a-h-i/autark8s/issues/1158). What the runs showed is in [the scenarios](iterations/3b-quorum-lost.md) and in [decisions.md](decisions.md#a-recovery-page-is-for-a-case-not-a-number-of-control-planes). Starting stopped control planes has a stage since: `tests/e2e/run quorum`.
 
+One survives and the others are gone: `tests/e2e/run survivor`, [the stage's page](../../../docs/contributing/dev-platform-tests.md#the-survivor-stage), first run 2026-12-28, and a full clean run the same day at 13cc394b on the test rig, in 37 minutes.
+
+- **One sync makes both lost ones again.** Its plan was 8 to add, 1 to change and 2 to destroy, the two being config ISO entries. OpenTofu first lists what is gone as `has been deleted`, which a rule about "every line" must allow for.
+- **A new control plane is an etcd learner at first,** so the members are asked again until all vote. Etcd, nodes and Kustomizations were whole 87 to 116 seconds after the sync.
+- **Lost VMs that still exist are the trap:** with both shut off the plan starts them, and with only their disks left it makes VMs on the old disks. Nothing in sync stops either; the page's gate and its rule for the plan do.
+- **The API comes back host by host.** For about two seconds after the first `ok` another host's proxy can still close the connection (`EOF`), because it learns of the API through its own check.
+- **The survivor's state can be saved while the other hosts are silent:** `cluster talosconfig`, `cluster runtime-folder` and the snapshot worked with both hosts' servers stopped, five times of five.
+- **An `exec` failed once,** five seconds after the API server started, with a healthy proxy. The cause is not known; the stage waits for one.
 - **Runs of the `small` fixture share one Talos cluster ID,** and the public discovery service listed another run's node as a member. A stage that reads `get members` could be confused.
 - **Not run:** every control plane's host dead; a rebooted host that brings its control planes back.
