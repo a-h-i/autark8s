@@ -715,6 +715,7 @@ autark8s-dev server create --namespace <name> [--name <name>] --image <path> --d
   --address <address> --ssh-key <public key file> [--ssh-key ...] [--resolver <address>] [--json]
 autark8s-dev server ls [--namespace <name>] [--json]
 autark8s-dev server show <id> [--json]
+autark8s-dev server console <id> [-f]
 autark8s-dev server stop <id> [--json]
 autark8s-dev server start <id> [--json]
 autark8s-dev server reset <id> [--json]
@@ -729,6 +730,7 @@ autark8s-dev vswitch rm <id> [--json]
 
 autark8s-dev service ls [--namespace <name>] [--json]
 autark8s-dev service show dns|git|acme|s3|registry|oidc --namespace <name> [--json]
+autark8s-dev service logs dns|git|acme|s3|registry|oidc --namespace <name> [-f]
 autark8s-dev service stop dns|git|acme|s3|registry|oidc --namespace <name> [--json]
 autark8s-dev service start dns|git|acme|s3|registry|oidc --namespace <name> [--json]
 autark8s-dev service rm git|acme|s3|registry|oidc --namespace <name> [--json]
@@ -858,6 +860,7 @@ ssh root@198.51.100.10 'dev=$(grep -lx 02:00:00:00:00:01 /sys/class/net/*/addres
 ```
 
 - `namespace ls` prints a table of each namespace's name, gateways, suffix and status: `up`, `down` (its network or its link is gone) or `creating`.
+- `server console <id>` prints the last 100 lines of the serial console. `service logs dns --namespace dev` prints the last 100 journal entries of the DNS service, even after it fails or stops. Use the same command with another service kind for its log. Add `-f` to follow either until Ctrl+C. Both print text only. The command reads your own journal or console file and drops terminal controls. **Logs can contain secrets.** Check the output before sharing it.
 - `server ls` prints a table of each server's ID, name, namespace, address, hardware in short, and status: the VM's state, or `creating` or `removing`. `server show` prints every field of one server, with its unit, uplink, files, console and vSwitches, and the MAC address and serials the engine made: the guest finds its uplink by the one, and its drives' names end in the others.
 - `vswitch ls` prints a table of each vSwitch's ID, name, namespace, VLAN ID, gateways, attached servers and state. `vswitch show` prints one in full, with the ID, name and address of each server attached to it.
 - `service ls` prints a table of each service's namespace, kind, status, address and zones. `service show` prints one in full: its address and port, for DNS its zones, key name, algorithm and secret, for Git its `known_hosts` line, for ACME its directory's URL and, last, the root, for S3 its endpoint, key pair and its certificate's end, for the registry its endpoint, user, password and its certificate's end, for OIDC its issuer's URL, its certificate's end and, last, the root, and its image, unit and files.
