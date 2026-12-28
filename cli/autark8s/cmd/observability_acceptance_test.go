@@ -7,6 +7,7 @@ package cmd
 import (
 	"bytes"
 	"io"
+	"io/fs"
 	"maps"
 	"os"
 	"os/exec"
@@ -16,6 +17,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"testing/fstest"
 
 	"filippo.io/age"
 	"gopkg.in/yaml.v3"
@@ -46,7 +48,7 @@ var (
 type ingestProject struct{ root, cli string }
 
 // newIngestProject makes a project with no ingest and the clusters, ready for `autark8s check`. Each cluster lists the signals
-// metrics, logs and audit. A cluster of withCredential has its writer's credential file.
+// metrics, logs and audit. A cluster of withCredential has its writer's credential file. Each test gets a copy of its own.
 func newIngestProject(t *testing.T, clusters []string, withCredential ...string) ingestProject {
 	t.Helper()
 	needTools(t)
@@ -61,10 +63,16 @@ func newIngestProject(t *testing.T, clusters []string, withCredential ...string)
 	if out, err := exec.Command("go", "build", "-buildvcs=false", "-o", bin+"/autark8s", "..").CombinedOutput(); err != nil {
 		t.Fatalf("build the CLI: %v\n%s", err, out)
 	}
-	key, err := age.GenerateX25519Identity()
-	if err != nil {
-		t.Fatal(err)
+	name := strings.Join(clusters, " ") + "|" + strings.Join(withCredential, " ")
+	start, made := startingProjects[name]
+	if !made {
+		key, err := age.GenerateX25519Identity()
+		if err != nil {
+			t.Fatal(err)
+		}
+		start.key = key
 	}
+	key := start.key
 	t.Setenv("SOPS_AGE_KEY", key.String())
 	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
 	t.Setenv("AUTARK8S_PLATFORM", filepath.Join(repo, "kubernetes"))
@@ -75,6 +83,12 @@ func newIngestProject(t *testing.T, clusters []string, withCredential ...string)
 	stubTool(t, "tofu", "#!/bin/sh\n[ \"$1\" = fmt ] && exit 0\nexit 1\n")
 
 	p := ingestProject{t.TempDir(), filepath.Join(bin, "autark8s")}
+	if made {
+		if err := os.CopyFS(p.root, start.files); err != nil {
+			t.Fatal(err)
+		}
+		return p
+	}
 	if _, err := run(t, "init", p.root); err != nil {
 		t.Fatal(err)
 	}
@@ -100,7 +114,42 @@ func newIngestProject(t *testing.T, clusters []string, withCredential ...string)
 		p.must(t, "secret", "new", "--k8s-secret", "alloy/alloy-ingest", p.credential(cluster), "username", "password")
 		p.fill(t, p.credential(cluster), `["stringData"]["username"]`, `["stringData"]["password"]`)
 	}
+	start.files = inMemory(t, p.root)
+	startingProjects[name] = start
 	return p
+}
+
+// startingProjects are the projects newIngestProject has made, by their clusters: each is made once, and every later test gets a copy.
+var startingProjects = map[string]struct {
+	key   *age.X25519Identity
+	files fstest.MapFS
+}{}
+
+// inMemory is the folder's files, which outlive the test that made them.
+func inMemory(t *testing.T, root string) fstest.MapFS {
+	t.Helper()
+	files := fstest.MapFS{}
+	err := fs.WalkDir(os.DirFS(root), ".", func(path string, entry fs.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		info, err := entry.Info()
+		if err != nil {
+			return err
+		}
+		file := &fstest.MapFile{Mode: info.Mode(), ModTime: info.ModTime()}
+		if info.Mode().IsRegular() {
+			if file.Data, err = os.ReadFile(filepath.Join(root, path)); err != nil {
+				return err
+			}
+		}
+		files[path] = file
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return files
 }
 
 func ingestClusterArgs(name string) []string {
