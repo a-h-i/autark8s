@@ -12,6 +12,7 @@
 #MISE   "mise.lock",
 #MISE   "mise.toml",
 #MISE   "scripts/run-tests",
+#MISE   "tasks.toml",
 #MISE ]
 #MISE outputs=[".cache/test-notes/develop-platform-setup"]
 #MISE output="summary"
@@ -28,7 +29,7 @@ setup() {
   unset MISE_TASK_SKIP GIT_DIR GIT_INDEX_FILE GIT_WORK_TREE GIT_PREFIX
   export MISE_AUTO_INSTALL=false MISE_OFFLINE=true
   export MISE_TRUSTED_CONFIG_PATHS="$PWD" MISE_TASK_CACHE_DIR="$PWD/cache" MISE_NO_HOOKS=1
-  cp "$repo/mise.toml" "$repo/mise.lock" .
+  cp "$repo/mise.toml" "$repo/mise.lock" "$repo/tasks.toml" .
   mkdir -p mise/bin mise-tasks scripts/diagrams ansible/ansible_collections/autark8s/host
   cp "$repo/mise-tasks/ansible-deps" "$repo/mise-tasks/diagrams-deps" "$repo/mise-tasks/diagrams" "$repo/mise-tasks/format-ansible" mise-tasks/
   # `check` names them, so mise needs their files.
