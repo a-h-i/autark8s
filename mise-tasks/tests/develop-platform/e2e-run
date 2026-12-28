@@ -147,7 +147,7 @@ load ../../../tests/scripts/e2e_run
   [[ "$output" == *"versions.tf no longer has the text this run edits"* ]]
 }
 
-@test "a namespace of a run that is gone is named, and not removed" {
+@test "a namespace whose run left no record is named, and not removed" {
   export STUB_FAIL_START=s3 STUB_NAMESPACES='{"namespaces":[{"name":"e2e-old-abc123"},{"name":"dev"}]}'
   run "$repo/tests/e2e/run" services
   [[ "$output" == *"namespace e2e-old-abc123 is left over from a run that is gone: autark8s-dev namespace rm e2e-old-abc123"* ]]
@@ -156,6 +156,60 @@ load ../../../tests/scripts/e2e_run
     echo "removed another run's namespace"
     return 1
   fi
+}
+
+# killed_run [args]: starts a run that hangs once its namespace is made, and kills it. Sets $name, and the namespaces the platform then lists.
+killed_run() {
+  STUB_HANG_START=1 "$repo/tests/e2e/run" services "$@" >/dev/null 2>&1 3>&- &
+  local pid=$!
+  for _ in $(seq 100); do
+    ! grep -qs "^service start" "$STUB_LOG" || break
+    sleep 0.1
+  done
+  kill -KILL "$pid"
+  wait "$pid" || true
+  name=$(made_namespace)
+  mkdir "$XDG_RUNTIME_DIR/autark8s-e2e/cp-$name"
+  export STUB_FAIL_START=s3 STUB_NAMESPACES="{\"namespaces\":[{\"name\":\"$name\"}]}"
+}
+
+@test "what a killed run left goes with the next run: its namespace, its folders and its record" {
+  killed_run
+  [ -n "$(ls -A "$TMPDIR")" ]
+  run "$repo/tests/e2e/run" services
+  [[ "$output" == *"removing the namespace $name of a run that was killed"* ]]
+  grep -qx "namespace rm $name" "$STUB_LOG"
+  [ -z "$(ls -A "$TMPDIR")" ]
+  [[ "$(ls "$XDG_RUNTIME_DIR/autark8s-e2e")" == logs-e2e-* ]]
+}
+
+@test "a killed run that was to be kept is left whole, and named as kept" {
+  killed_run --keep
+  run "$repo/tests/e2e/run" services
+  [[ "$output" == *"namespace $name was kept by a run (--keep)"* ]]
+  run grep -x "namespace rm $name" "$STUB_LOG"
+  [ "$status" -eq 1 ]
+  [ -n "$(ls -A "$TMPDIR")" ]
+  [ -d "$XDG_RUNTIME_DIR/autark8s-e2e/cp-$name" ]
+}
+
+@test "a killed run's namespace that can't be removed is named, and the run after tries again" {
+  killed_run
+  STUB_FAIL_RM=$name run "$repo/tests/e2e/run" services
+  [[ "$output" == *"it was not removed: autark8s-dev namespace rm $name"* ]]
+  [ -d "$XDG_RUNTIME_DIR/autark8s-e2e/cp-$name" ]
+  run "$repo/tests/e2e/run" services
+  [ "$(grep -cx "namespace rm $name" "$STUB_LOG")" -eq 2 ]
+  [ ! -e "$XDG_RUNTIME_DIR/autark8s-e2e/cp-$name" ]
+}
+
+@test "the logs of failed runs go after three days" {
+  export STUB_FAIL_START=s3
+  mkdir -p "$XDG_RUNTIME_DIR/autark8s-e2e/logs-e2e-old-abc123" "$XDG_RUNTIME_DIR/autark8s-e2e/logs-e2e-new-abc123"
+  python3 -c 'import os, sys, time; os.utime(sys.argv[1], (time.time() - 3 * 86400 - 60,) * 2)' "$XDG_RUNTIME_DIR/autark8s-e2e/logs-e2e-old-abc123"
+  run "$repo/tests/e2e/run" services
+  [ ! -e "$XDG_RUNTIME_DIR/autark8s-e2e/logs-e2e-old-abc123" ]
+  [ -d "$XDG_RUNTIME_DIR/autark8s-e2e/logs-e2e-new-abc123" ]
 }
 
 @test "a namespace of a run that still runs is not named" {

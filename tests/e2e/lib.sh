@@ -12,9 +12,9 @@
 #   e2e_broken <stage:step>         true when this run was asked to make that step fail
 #   e2e_branch_label                the checked-out branch as one namespace label
 #   e2e_namespace_name              a name for this run's namespace
-#   e2e_leftovers                   names the namespaces of runs that are gone
+#   e2e_leftovers                   removes what killed runs left, and names the namespaces of other runs that are gone
 #   e2e_judge_<step>                one step's judgement; each calls e2e_fail
-# Set here: E2E_RUNS (where each run's pid file and kept logs are) and E2E_BUCKET (the state's bucket).
+# Set here: E2E_RUNS (where each run's pid file, the path of its work folder and kept logs are) and E2E_BUCKET (the state's bucket).
 # The caller sets E2E_STAGE (services, host, cluster, cluster-3-cp, move, move3, lost3, quorum, restore, lost, rebuild, deadhost, deadhost-snapshot, deadhost-no-snapshot, volumes, worker, worker-shared or init), E2E_NS (the namespace), E2E_ROOT (the repo), E2E_WORK (the run's folder),
 # E2E_PROJECT (the copy of the fixture), E2E_GATEWAY (the namespace's gateway with its prefix, made by e2e_gateway) and
 # E2E_BREAK (a step of the stage to make fail, or empty).
@@ -127,14 +127,34 @@ e2e_keep_logs() {
   fi
 }
 
-# A namespace of a run that has no live process: a run that was killed, on a shared machine. One a run kept with --keep is said so.
+# Removes what a killed run of this user left, unless it ran with --keep, and names the namespaces it can't tell the run of.
 e2e_leftovers() {
-  local name pid
-  e2e_dev 30 namespace ls --json 2>/dev/null | jq -r '.namespaces[]?.name | select(startswith("e2e-"))' | while read -r name; do
+  local names record name pid work
+  find "$E2E_RUNS" -maxdepth 1 -type d -name 'logs-*' -mtime +2 -exec rm -rf -- {} + 2>/dev/null || true
+  names=$(e2e_dev 30 namespace ls --json 2>/dev/null | jq -r '.namespaces[]?.name | select(startswith("e2e-"))') || return 0
+  for record in "$E2E_RUNS"/e2e-*.pid; do
+    name=$(basename "$record" .pid)
+    pid=$(cat "$record" 2>/dev/null || true)
+    [[ -n $pid && ! -e $E2E_RUNS/$name.kept ]] && ! kill -0 "$pid" 2>/dev/null || continue
+    if grep -qxF -- "$name" <<<"$names"; then
+      e2e_say "removing the namespace $name of a run that was killed"
+      if ! e2e_dev 180 namespace rm "$name" >/dev/null 2>&1; then
+        e2e_say "it was not removed: autark8s-dev namespace rm $name"
+        continue
+      fi
+      names=$(grep -vxF -- "$name" <<<"$names" || true)
+    fi
+    work=$(cat "$E2E_RUNS/$name.work" 2>/dev/null || true)
+    [[ $work != */e2e.?????? ]] || rm -rf -- "$work"
+    rm -rf -- "${E2E_RUNS:?}/cp-$name" "$E2E_RUNS/$name.work" "$record"
+  done
+  for name in $names; do
     pid=$(cat "$E2E_RUNS/$name.pid" 2>/dev/null || true)
-    if [[ -e $E2E_RUNS/$name.kept ]]; then
+    if [[ -n $pid ]] && kill -0 "$pid" 2>/dev/null; then
+      continue
+    elif [[ -e $E2E_RUNS/$name.kept ]]; then
       e2e_say "namespace $name was kept by a run (--keep): leave it to whoever kept it, or autark8s-dev namespace rm $name"
-    elif [[ -z $pid ]] || ! kill -0 "$pid" 2>/dev/null; then
+    elif [[ -z $pid ]]; then
       e2e_say "namespace $name is left over from a run that is gone: autark8s-dev namespace rm $name"
       [[ ! -e $E2E_RUNS/cp-$name ]] || e2e_say "its run folder may hold a snapshot with every Secret of the cluster: rm -rf -- $E2E_RUNS/cp-$name"
     fi

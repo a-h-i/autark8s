@@ -329,8 +329,8 @@ while [[ $# -gt 0 ]]; do
 done
 
 e2e_preflight
-[[ $E2E_STAGE == services ]] || e2e_host_preflight
 e2e_leftovers
+[[ $E2E_STAGE == services ]] || e2e_host_preflight
 
 E2E_NS=$(e2e_namespace_name)
 E2E_WORK='' E2E_PROJECT=''
@@ -342,12 +342,11 @@ cleanup() {
   set +e
   e2e_stop_step
   [[ -z ${E2E_POLLER:-} ]] || kill "$E2E_POLLER" 2>/dev/null
-  rm -f "$E2E_RUNS/$E2E_NS.pid"
+  rm -f "$E2E_RUNS/$E2E_NS.pid" "$E2E_RUNS/$E2E_NS.work"
   if [[ $status -ne 0 && -n $E2E_WORK ]]; then
     e2e_keep_logs || e2e_say "could not keep logs for $E2E_NS"
   fi
   if [[ $keep == true ]]; then
-    touch "$E2E_RUNS/$E2E_NS.kept"
     if [[ $made == true ]]; then
       e2e_say "kept: namespace $E2E_NS (autark8s-dev namespace rm $E2E_NS), copy $E2E_PROJECT"
       [[ -z $E2E_ON_KEEP ]] || "$E2E_ON_KEEP"
@@ -370,6 +369,8 @@ tmp=${TMPDIR:-/tmp}
 E2E_WORK=$(mktemp -d "${tmp%/}/e2e.XXXXXX")
 E2E_PROJECT=$E2E_WORK/project
 mkdir -p "$E2E_RUNS"
+[[ $keep != true ]] || touch "$E2E_RUNS/$E2E_NS.kept"
+echo "$E2E_WORK" >"$E2E_RUNS/$E2E_NS.work"
 echo $$ >"$E2E_RUNS/$E2E_NS.pid"
 
 # A gateway no other namespace or route of the workstation holds: the network daemon refuses an overlap or a route that is there, so try again.
