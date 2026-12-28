@@ -60,7 +60,7 @@ Nothing in CI reaches a real host or cluster: a change to what one runs is trust
 - **A wipe of real drives.** The VM test reads a wiped disk from outside. What a real SSD keeps in spare cells, a hard disk's hours, and a server that doesn't power off are shown nowhere.
 - **A real server's install.** The install VM test is the only real run of the install's jump, install and reboot. A server's firmware, its rescue system and its network are proven only on a real server.
   - The BIOS scenarios have virtio drives: CI's SeaBIOS can't boot from NVMe, so an NVMe drive on BIOS is installed nowhere.
-  - An install over a running host is shown on a UEFI mirror and on BIOS with one drive, not on the other two.
+  - An install over a running host is shown on a UEFI mirror only.
   - A test mirror has two drives, and an unencrypted root is installed nowhere.
   - Stubs and scenarios cover the install's refusals and a run on several hosts.
 - **A real host's setup.** The host VM test runs the network and storage roles on one host file, with QEMU's drives and network card. It doesn't show a second kernel or a boot after a package update. Only a real host shows:
