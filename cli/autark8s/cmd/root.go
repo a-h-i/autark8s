@@ -49,6 +49,23 @@ func NewWith(version string, verify func(root string) release.Verifier) *cobra.C
 	return cmd
 }
 
+// UnknownSubcommand refuses args that give a group below root a name it has no subcommand for.
+func UnknownSubcommand(root *cobra.Command, args []string) error {
+	group, rest, err := root.Find(args)
+	if err != nil || !group.HasParent() || group.Runnable() || !group.HasSubCommands() {
+		return nil
+	}
+	group.InitDefaultHelpFlag()
+	// A line Cobra cannot parse, or that asks for help, is left to Cobra.
+	if group.ParseFlags(rest) != nil {
+		return nil
+	}
+	if help, err := group.Flags().GetBool("help"); err != nil || help {
+		return nil
+	}
+	return cobra.NoArgs(group, group.Flags().Args())
+}
+
 // sigstore verifies with cosign, at the version the CLI was built with.
 func sigstore(root string) release.Verifier {
 	return release.Sigstore{Root: root, Digests: release.Registry{}, Cosign: release.Cosign(release.CosignVersion)}

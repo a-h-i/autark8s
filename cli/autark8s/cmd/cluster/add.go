@@ -119,7 +119,7 @@ func addCommand(build buildinfo.Build, verify func(root string) release.Verifier
 	f.StringVar(&s3.Bucket, "state-s3-bucket", "", "the S3-compatible bucket that holds the cluster's OpenTofu state (default: state.default.s3 in autark8s.yaml)")
 	f.StringVar(&s3.Endpoint, "state-s3-endpoint", "", "the https URL of the bucket's S3 endpoint")
 	f.StringVar(&s3.Region, "state-s3-region", "", "the bucket's region")
-	f.StringVar(&c.Tofu.Modules, "modules", defaultModules, "where the autark8s modules are: an oci:// address of the module package, with ?tag=<release> for one release, or a folder; by default this CLI's release, on ghcr.io")
+	f.StringVar(&c.Tofu.Modules, "modules", defaultModules, "where the autark8s modules are: an oci:// address of the module package, with ?tag=<release> for one release, or a folder (an absolute one is written relative to the cluster's OpenTofu root); by default this CLI's release, on ghcr.io")
 	f.StringVar(&c.Kubernetes.Artifact, "artifact", "", "the oci:// address of the platform's Kubernetes artifact; by default this CLI's release, on ghcr.io")
 	f.StringVar(&c.Kubernetes.Tag, "tag", "", "the platform release's tag; by default this CLI's")
 	f.StringVar(&c.Kubernetes.Digest, "digest", "", "the platform release's digest (sha256:...); needed with --artifact, by default the verified digest of autark8s's own release")
