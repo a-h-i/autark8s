@@ -51,7 +51,10 @@ Three tests settle most pages:
 
 A page writes `@AUTARK8S_TAG@` where a release's tag goes, never a fixed one. The website builds only from published full release tags, never from `main`, and puts each release's tag in its place. The CLI's reference has it from `cli/gendocs`, which builds the command with the marker as its version.
 
-Pages on `main` describe current behaviour only: each published full release builds its own docs snapshot ([The website's docs](release-flow.md#the-websites-docs)). Do not add "from vX.Y.Z on" version-history qualifiers; version history belongs in `docs/releases/`. Put notes about actions an adopter must take when updating from an older release in short side notes rather than inside the main current-behaviour bullets.
+Pages on `main` describe current behaviour only, because the website keeps one set of docs per minor line, built from that line's newest published full release ([The website's docs](release-flow.md#the-websites-docs)):
+
+- **No version-history qualifiers** such as "from vX.Y.Z on" (version history belongs in `docs/releases/`), unless what the page describes depends on the release the reader is on or moves to, as in [update-a-project.md](../runbooks/update-a-project.md).
+- **Update actions go in short side notes:** put what an adopter must do when updating from an older release in a short side note, outside the main current-behaviour bullets.
 
 ## 4. Names
 
