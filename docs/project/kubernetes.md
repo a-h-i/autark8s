@@ -61,6 +61,8 @@ autark8s cluster sync <cluster> --files-only
 
 So a line such as `../../autark8s/controllers/cilium` in a cluster's `kustomization.yaml` names a part of the platform, and a path without `autark8s/` names a file of yours. The checks build the same tree on your machine: `mise run check` fetches the pinned artifact, verifies it with `cosign` against the same `verify` block when the file has one, builds every cluster and validates the result. For an artifact on `ghcr.io`, it also asks `api.github.com` which commit the pinned tag names, refuses the release unless that commit is on the repository's `main` branch or the release branch of its own minor line (`release/vX.Y`), and takes only a signature from the workflow run on that tag at that commit. Flux cannot check either: it checks only the workflow and the tag's name. Set `GITHUB_TOKEN` if GitHub's limit for anonymous requests is in the way.
 
+**`kubernetes/` can hold no symbolic link.** Flux leaves every link out of the repository it fetches, so what is behind one is never deployed, and the `kubernetes-links` check fails on it. To share files between clusters, put them in a folder of their own and list that folder in each cluster's `kustomization.yaml`.
+
 ## The three layers
 
 | Layer               | Folder                             | Holds                                                                                              |

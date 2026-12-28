@@ -1,0 +1,7 @@
+component: Changed
+kind: cli
+body: |-
+  Flux leaves every symbolic link out of the repository it fetches, so what is behind one was never deployed, while `autark8s check` could pass. The new `kubernetes-links` check fails and names each link. Before you update, look for one with `find kubernetes -type l`. Replace it with the files, or put the files in a folder of their own and list that folder in each cluster's `kustomization.yaml`: Flux then deploys them for the first time.
+custom:
+  Title: |-
+    `autark8s check` refuses a symbolic link under `kubernetes/`.
