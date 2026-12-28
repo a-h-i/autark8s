@@ -7,7 +7,11 @@ package completion
 
 import (
 	"context"
+	"errors"
+	"fmt"
 	"maps"
+	"os"
+	"path/filepath"
 	"regexp"
 	"slices"
 	"strings"
@@ -48,7 +52,7 @@ var Switch = switches(func(string, *project.Declaration) error { return nil })
 var SyncableSwitch = switches(func(_ string, d *project.Declaration) error { return hetzner.CheckSyncable(d) })
 
 // DeletableSwitch is the kind of the name of a vSwitch that delete takes.
-var DeletableSwitch = switches(hetzner.CheckDeletable)
+var DeletableSwitch = switches(checkDeletable)
 
 // offered matches names of parts between slashes that no shell reads as code, none a flag, `.`, `..` or empty.
 var offered = regexp.MustCompile(`^[A-Za-z0-9_][A-Za-z0-9_.@-]*(/[A-Za-z0-9_][A-Za-z0-9_.@-]*)*$`)
@@ -142,7 +146,7 @@ func ofCluster(cmd *cobra.Command, args []string, names func(topology.Cluster) [
 		return nil, cobra.ShellCompDirectiveNoFileComp
 	}
 	return offer(cmd, func(root string) ([]string, error) {
-		c, err := topology.ReadCluster(root, args[0])
+		c, err := readCluster(root, args[0])
 		if err != nil {
 			return nil, err
 		}
@@ -186,7 +190,7 @@ func signals(listed bool) cobra.CompletionFunc {
 			return offer(cmd, Cluster)
 		}
 		return offer(cmd, func(root string) ([]string, error) {
-			c, err := topology.ReadCluster(root, args[0])
+			c, err := readCluster(root, args[0])
 			if err != nil {
 				return nil, err
 			}
@@ -203,6 +207,9 @@ func signals(listed bool) cobra.CompletionFunc {
 
 // admins lists the admins of the project file.
 func admins(root string) ([]string, error) {
+	if err := plain(filepath.Join(root, project.File)); err != nil {
+		return nil, err
+	}
 	settings, err := project.ReadSettings(root)
 	if err != nil {
 		return nil, err
@@ -228,20 +235,52 @@ func switches(check func(root string, d *project.Declaration) error) Kind {
 	}
 }
 
+// plain fails unless every path is a regular file and no link: Tab reads no other, as reading one can block the shell.
+func plain(paths ...string) error {
+	for _, path := range paths {
+		info, err := os.Lstat(path)
+		if err != nil {
+			return err
+		}
+		if !info.Mode().IsRegular() {
+			return fmt.Errorf("%s is no regular file", path)
+		}
+	}
+	return nil
+}
+
+// readCluster reads the cluster's topology file when it is plain.
+func readCluster(root, cluster string) (topology.Cluster, error) {
+	if err := plain(topology.ClusterFile(root, cluster)); err != nil {
+		return topology.Cluster{}, err
+	}
+	return topology.ReadCluster(root, cluster)
+}
+
+// checkDeletable is hetzner.CheckDeletable, which reads every vSwitch file, when all of them are plain.
+func checkDeletable(root string, d *project.Declaration) error {
+	names, err := topology.VSwitchNames(root)
+	if err != nil {
+		return err
+	}
+	for _, name := range names {
+		if err := plain(topology.VSwitchFile(root, name)); err != nil {
+			return err
+		}
+	}
+	return hetzner.CheckDeletable(root, d)
+}
+
+// errOwnText comes with names that are the CLI's own text, not the project's, which pass unfiltered.
+var errOwnText = errors.New("the CLI's own text")
+
 // components lists the components the CLI carries, the same for every project.
 func components(string) ([]string, error) {
 	var names []string
 	for _, c := range component.List() {
 		names = append(names, cobra.CompletionWithDesc(c.Name, c.Summary))
 	}
-	return names, nil
-}
-
-// carried reports whether name is a component's completion, the CLI's own text and not the project's.
-func carried(name string) bool {
-	plain, summary, _ := strings.Cut(name, "\t")
-	c, ok := component.Find(plain)
-	return ok && summary == c.Summary
+	return names, errOwnText
 }
 
 // vmsOn lists the VMs that the cluster files of the project at root put on the host.
@@ -252,7 +291,7 @@ func vmsOn(root, host string) ([]string, error) {
 	}
 	var vms []string
 	for _, name := range clusters {
-		c, err := topology.ReadCluster(root, name)
+		c, err := readCluster(root, name)
 		if err != nil {
 			return nil, err
 		}
@@ -265,16 +304,19 @@ func vmsOn(root, host string) ([]string, error) {
 	return vms, nil
 }
 
-// offer is the names of kind that offered matches or the CLI carries, or none when they can't be listed.
+// offer is the names of kind that offered matches, or all of the CLI's own text, or none when they can't be listed.
 func offer(cmd *cobra.Command, kind Kind) ([]cobra.Completion, cobra.ShellCompDirective) {
 	root, err := flags.ProjectRoot(cmd)
 	if err != nil {
 		return nil, cobra.ShellCompDirectiveNoFileComp
 	}
 	names, err := kind(root)
-	if err != nil {
+	switch {
+	case errors.Is(err, errOwnText):
+	case err != nil:
 		return nil, cobra.ShellCompDirectiveNoFileComp
+	default:
+		names = slices.DeleteFunc(names, func(name string) bool { return !offered.MatchString(name) })
 	}
-	names = slices.DeleteFunc(names, func(name string) bool { return !offered.MatchString(name) && !carried(name) })
 	return names, cobra.ShellCompDirectiveNoFileComp
 }
