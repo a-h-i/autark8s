@@ -196,6 +196,13 @@ blank_drive() {
   [ "$output" = "FAIL: the drive $h2 is not on the host" ]
 }
 
+@test "names the host when it has no array at all" {
+  edit -e '/^md /d' -e '/^member /d' -e '/^slave md/d' -e '/^conf /d'
+  run autark8s host prove mirror mirror-a
+  [ "$status" -eq 1 ]
+  [ "$output" = "FAIL: mirror-a has no array, and its host file puts the system on system" ]
+}
+
 @test "names the member that is down" {
   edit "s/^member md2 sdb3 in_sync/member md2 sdb3 faulty/"
   run autark8s host prove mirror mirror-a

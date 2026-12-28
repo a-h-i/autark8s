@@ -122,7 +122,7 @@ grep -qx end <<<"$answer" || fail "the answer of $host was cut short"
 firmware=
 monitor=
 declare -A drive_kernel disk_id part_disk slaves members
-declare -A md_level md_disks md_degraded md_state md_action md_uuid member_state
+declare -A md_level=() md_disks md_degraded md_state md_action md_uuid member_state
 declare -A mount_dev pv_devs boot_marker boot_sector bios_part bios_start bios_nz core_sectors core_sum
 conf=()
 while read -r kind rest; do
@@ -187,6 +187,8 @@ for id in "${want[@]}"; do
 done
 [[ $firmware == bios ]] \
   || fail "$host boots in ${firmware^^} mode, and autark8s host prove mirror proves only a BIOS boot loader"
+
+((${#md_level[@]} > 0)) || fail "$host has no array, and its host file puts the system on $on"
 
 # The arrays on the system drives: those with a member on one of them. Sorted, so
 # the first fault named is the same on every run.
