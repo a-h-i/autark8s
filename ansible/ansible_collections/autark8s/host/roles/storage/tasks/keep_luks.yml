@@ -65,3 +65,8 @@
       ansible.builtin.fail:
         msg: "cryptsetup luksAddKey {{ storage_device }}: {{ storage_key_added.stderr | default(storage_key_added.msg, true) }}"
       when: storage_key_added is not skipped and storage_key_added.rc != 0
+
+- name: Have the drives observed again after opening the LUKS volume or adding a key
+  ansible.builtin.set_fact:
+    storage_observe_again: true
+  when: not storage_kept.item.open or storage_key_added is changed
