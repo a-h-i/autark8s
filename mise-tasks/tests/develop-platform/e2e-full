@@ -31,7 +31,7 @@ stage() {
 
 @test "full accepts its breaks and refuses the cluster and init breaks" {
   require_cluster_tools
-  for step in certificates ingest cluster-sends host-sends host-stops; do
+  for step in certificates ingest cluster-sends alerts sign-in host-sends host-stops; do
     run env STUB_NO_CLUSTER=1 E2E_HOST_MEMORY_MIB=1 E2E_HOST_DISK_GIB=1 "$repo/tests/e2e/run" full --break "$step"
     [ "$status" -eq 1 ]
     [[ "$output" == *"full stage needs DNS, registry and OIDC users"* ]]
@@ -107,5 +107,29 @@ stage() {
   [ "$status" -ne 0 ]
   refused=1
   run e2e_forwarded lgtm svc/loki 3100 /ready
+  [ "$status" -ne 0 ]
+}
+
+@test "full takes an issuer only when it is the namespace's, by DNS-01 alone" {
+  stage
+  good='{"items": [{"spec": {"acme": {"server": "https://acme.ns.internal:8443/acme/acme/directory", "caBundle": "eA==", "solvers": [{"dns01": {"rfc2136": {}}}]}}}]}'
+  e2e_full_issuers_local ns.internal <<<"$good"
+  for change in '.items = []' '.items[0].spec.acme.server = "https://acme-v02.api.letsencrypt.org/directory"' '.items[0].spec.acme.server = "https://evil.example/acme.ns.internal"' \
+    'del(.items[0].spec.acme.caBundle)' '.items[0].spec.acme.solvers = []' '.items[0].spec.acme.solvers += [{"http01": {}}]' '.items += [{"spec": {"selfSigned": {}}}]'; do
+    run e2e_full_issuers_local ns.internal <<<"$(jq "$change" <<<"$good")"
+    [ "$status" -ne 0 ] || {
+      echo "taken after: $change"
+      return 1
+    }
+  done
+}
+
+@test "full takes an alert as delivered only at its own path" {
+  stage
+  kubectl() { echo '/hosts {"text": "*e2e hosts metric*"}'; }
+  e2e_full_alerted hosts "e2e hosts metric"
+  run e2e_full_alerted 'observability|small' "e2e hosts metric"
+  [ "$status" -ne 0 ]
+  run e2e_full_alerted hosts "e2e cluster metric"
   [ "$status" -ne 0 ]
 }
