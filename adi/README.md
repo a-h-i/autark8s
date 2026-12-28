@@ -216,7 +216,7 @@ A change of them takes effect with no restart by hand:
 - **`bridge.yaml` holds no `${…}`.** Kustomize takes the hash before Flux substitutes, so a changed cluster setting would not roll the pods.
 - **The bridge doesn't start with a `bridge.yaml` it refuses,** and the old pods are gone by then. No record is written until it is right; those that exist stay.
 - **The writer Secrets and the TSIG Secret are mounted as folders,** so a new value needs no restart. Kubernetes takes a minute or two to bring it to the pods.
-- **A new zone** also goes in external-dns's `domainFilters` and in the solver's `dnsZones`.
+- **A new zone** also goes in external-dns's `domainFilters` and in the solver's `dnsZones`. When one provider holds a zone below a name another provider writes under, the upper provider's external-dns also lists the lower zone in `excludeDomains`.
 
 ### Its health and logs
 
