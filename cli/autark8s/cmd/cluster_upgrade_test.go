@@ -236,7 +236,7 @@ func TestUpgradeShowsWhyTheDryRunFailedAndUpgradesNothing(t *testing.T) {
 				p := newUpgradeProject(t)
 				p.replay(t, "dry", name)
 				out, err := p.upgrade(t, interact.AsTerminal(strings.NewReader("y\n")), args...)
-				if err == nil || !strings.Contains(err.Error(), reason) || !strings.Contains(err.Error(), "no version changed") {
+				if err == nil || err.Error() != "talosctl upgrade-k8s failed with exit status 1: what it said is above; no version changed" {
 					t.Errorf("got %v", err)
 				}
 				holds(t, out, reason)
@@ -404,10 +404,11 @@ func TestAFailedUpgradeListsWhatIsDone(t *testing.T) {
 	p := newUpgradeProject(t)
 	p.replay(t, "upgrade", "interrupted-at-a-kubelet")
 	out, err := p.upgrade(t, noTerminal(), "--apply")
-	if err == nil || !strings.Contains(err.Error(), "talosctl upgrade-k8s failed: failed upgrading kubelet") {
+	if err == nil || err.Error() != "talosctl upgrade-k8s failed with exit status 1: what it said is above" {
 		t.Errorf("got %v", err)
 	}
 	contains(t, out,
+		"failed upgrading kubelet: error updating node \"10.32.1.12\": context canceled",
 		"  small-cp-1 (10.32.1.10): kube-apiserver, kube-controller-manager, kube-scheduler, kubelet\n  small-cp-2 (10.32.1.12): kube-apiserver, kube-controller-manager, kube-scheduler\n  small-cp-3 (10.32.1.13): kube-apiserver, kube-controller-manager, kube-scheduler\n  small-worker-1 (10.32.1.11): nothing\n",
 		"it carries on from there once small-cp-2 (10.32.1.12) is healthy")
 }

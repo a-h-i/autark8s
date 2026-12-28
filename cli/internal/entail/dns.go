@@ -6,6 +6,7 @@ package entail
 
 import (
 	"cmp"
+	"encoding/base64"
 	"errors"
 	"fmt"
 	"os"
@@ -349,6 +350,7 @@ func clusterIssuerDocs(certs project.Certificates, solvers []DNS01Solver) []any 
 	type acme struct {
 		Server              string        `yaml:"server"`
 		Email               string        `yaml:"email,omitempty"`
+		CABundle            string        `yaml:"caBundle,omitempty"`
 		PrivateKeySecretRef secretRef     `yaml:"privateKeySecretRef"`
 		Solvers             []DNS01Solver `yaml:"solvers"`
 	}
@@ -360,6 +362,10 @@ func clusterIssuerDocs(certs project.Certificates, solvers []DNS01Solver) []any 
 		a := certs.Issuers[name].ACME
 		if a == nil {
 			continue
+		}
+		var caBundle string
+		if len(a.CABundle) > 0 {
+			caBundle = base64.StdEncoding.EncodeToString(a.CABundle)
 		}
 		docs = append(docs, struct {
 			APIVersion string   `yaml:"apiVersion"`
@@ -373,6 +379,7 @@ func clusterIssuerDocs(certs project.Certificates, solvers []DNS01Solver) []any 
 			Spec: spec{ACME: acme{
 				Server:              a.Server,
 				Email:               a.Email,
+				CABundle:            caBundle,
 				PrivateKeySecretRef: secretRef{Name: name + "-account"},
 				Solvers:             solvers,
 			}},

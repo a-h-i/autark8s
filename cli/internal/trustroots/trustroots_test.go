@@ -5,37 +5,13 @@
 package trustroots
 
 import (
-	"crypto/ecdsa"
-	"crypto/elliptic"
-	"crypto/rand"
-	"crypto/x509"
-	"crypto/x509/pkix"
-	"encoding/pem"
-	"math/big"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
-	"time"
-)
 
-// certificate is a self-signed CA certificate named cn, as PEM.
-func certificate(t *testing.T, cn string) string {
-	t.Helper()
-	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
-	if err != nil {
-		t.Fatal(err)
-	}
-	tmpl := &x509.Certificate{
-		SerialNumber: big.NewInt(1), Subject: pkix.Name{CommonName: cn}, IsCA: true, BasicConstraintsValid: true,
-		NotBefore: time.Now(), NotAfter: time.Now().Add(time.Hour), KeyUsage: x509.KeyUsageCertSign,
-	}
-	der, err := x509.CreateCertificate(rand.Reader, tmpl, tmpl, &key.PublicKey, key)
-	if err != nil {
-		t.Fatal(err)
-	}
-	return string(pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: der}))
-}
+	"github.com/a-h-i/autark8s/cli/internal/trustroots/trustrootstest"
+)
 
 func write(t *testing.T, root, rel, text string) {
 	t.Helper()
@@ -57,7 +33,7 @@ func newProject(t *testing.T, trust string) string {
 }
 
 func TestTwoFilesGiveTheirCertificatesInOrder(t *testing.T) {
-	a, b, c := certificate(t, "a"), certificate(t, "b"), certificate(t, "c")
+	a, b, c := trustrootstest.Certificate(t, "a"), trustrootstest.Certificate(t, "b"), trustrootstest.Certificate(t, "c")
 	root := newProject(t, "trust:\n  roots: [trust/b.pem, trust/ac.pem, trust/b.pem]\n")
 	write(t, root, "trust/b.pem", "Subject: b\r\n"+strings.ReplaceAll(b, "\n", "\r\n"))
 	write(t, root, "trust/ac.pem", a+"between\n"+c)
@@ -90,7 +66,7 @@ var keyBlock = "-----BEGIN " + "PRIVATE KEY-----\nMC4CAQAwBQYDK2VwBCIEIA==\n----
 
 // badFiles are files Read refuses, each with the one problem it names; a path ending in / is written by its test.
 func badFiles(t *testing.T) []struct{ path, text, problem string } {
-	root := certificate(t, "root")
+	root := trustrootstest.Certificate(t, "root")
 	return []struct{ path, text, problem string }{
 		{"trust/gone.pem", "", "trust/gone.pem: trust.roots names it, but there is no such file"},
 		{"../outside.pem", "", "../outside.pem leaves the project: name it from the project's root, with no .. part"},
@@ -110,11 +86,11 @@ func badFiles(t *testing.T) []struct{ path, text, problem string } {
 
 func TestABadFileIsRefusedWithItsName(t *testing.T) {
 	outside := filepath.Join(t.TempDir(), "outside.pem")
-	write(t, filepath.Dir(outside), "outside.pem", certificate(t, "outside"))
+	write(t, filepath.Dir(outside), "outside.pem", trustrootstest.Certificate(t, "outside"))
 	for _, f := range badFiles(t) {
 		t.Run(f.path, func(t *testing.T) {
 			root := newProject(t, "trust:\n  roots: [trust/good.pem, \""+f.path+"\"]\n")
-			write(t, root, "trust/good.pem", certificate(t, "good"))
+			write(t, root, "trust/good.pem", trustrootstest.Certificate(t, "good"))
 			switch f.path {
 			case "trust/link.pem":
 				if err := os.Symlink(outside, filepath.Join(root, f.path)); err != nil {
@@ -141,7 +117,7 @@ func TestABadFileIsRefusedWithItsName(t *testing.T) {
 }
 
 func TestASymlinkInsideTheProjectIsRead(t *testing.T) {
-	cert := certificate(t, "root")
+	cert := trustrootstest.Certificate(t, "root")
 	root := newProject(t, "trust:\n  roots: [link.pem]\n")
 	write(t, root, "trust/root.pem", cert)
 	if err := os.Symlink("trust/root.pem", filepath.Join(root, "link.pem")); err != nil {
@@ -170,5 +146,36 @@ func TestInventoryPreservesPEMLinesWhileSyncChecksX509(t *testing.T) {
 	}
 	if _, err := Read(root); err == nil || !strings.Contains(err.Error(), "X.509") {
 		t.Error("sync accepted invalid X.509")
+	}
+}
+
+func TestReadFollowsYAMLAliases(t *testing.T) {
+	cert := trustrootstest.Certificate(t, "aliased")
+	root := newProject(t, "x-roots: &roots [trust/root.pem]\ntrust:\n  roots: *roots\n")
+	write(t, root, "trust/root.pem", cert)
+	got, err := Read(root)
+	if err != nil || string(got) != cert {
+		t.Errorf("got %q, %v", got, err)
+	}
+}
+
+func TestBundleNamesTheFieldInMissingAndListErrors(t *testing.T) {
+	const field = "certificates.issuers.corp.acme.ca_roots"
+	root := t.TempDir()
+	_, err := Bundle(root, field, []any{"trust/gone.pem"})
+	wantMissing := "trust/gone.pem: " + field + " names it, but there is no such file"
+	if err == nil || err.Error() != wantMissing {
+		t.Errorf("missing: got %v, want %q", err, wantMissing)
+	}
+	_, err = Bundle(root, field, []any{1})
+	wantList := "autark8s.yaml: " + field + " must be a list of paths"
+	if err == nil || err.Error() != wantList {
+		t.Errorf("bad list: got %v, want %q", err, wantList)
+	}
+	cert := trustrootstest.Certificate(t, "dup")
+	write(t, root, "trust/dup.pem", cert)
+	got, err := Bundle(root, field, []any{"trust/dup.pem", "trust/dup.pem"})
+	if err != nil || string(got) != cert {
+		t.Errorf("dup: got %q, %v", got, err)
 	}
 }

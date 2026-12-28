@@ -171,3 +171,24 @@ func TestAFileThatCantBeEditedStopsTheRemovalBeforeItStarts(t *testing.T) {
 		t.Errorf("got %v, want %s", err, want)
 	}
 }
+
+func TestAVMThatAMergeBringsInStopsTheRemovalBeforeItStarts(t *testing.T) {
+	t.Parallel()
+	p := newRemovalProject(t)
+	const cp = "cp-1: { host: atlas, vcpu: 2, cpu_pool: exclusive, memory_mib: 4096, storage_pool: vms, system_disk_gib: 20, ip_last_octet: 10 }"
+	p.replace(t, "topology/clusters/ci.yaml", cp, "<<: { "+cp+" }")
+	_, err := p.changesNothing(t, strings.NewReader(""), append([]string{"--apply"}, everyChoice...)...)
+	if want := "topology/clusters/ci.yaml can't be edited: take atlas out of it by hand, then run the command again; nothing was changed"; err == nil || err.Error() != want {
+		t.Errorf("got %v, want %s", err, want)
+	}
+}
+
+func TestLookSaysHowToGoOnWhenTheHostsFileIsGone(t *testing.T) {
+	t.Parallel()
+	p := &removalProject{root: t.TempDir()}
+	p.write(t, "topology/hosts/borealis.yaml", "{}\n")
+	_, err := hostremoval.Look(context.Background(), tool.Plain(p.root), "atlas")
+	if want := "the project has no host atlas; if you deleted its file, restore topology/hosts/atlas.yaml from Git and run the command again"; err == nil || err.Error() != want {
+		t.Errorf("got %v, want %s", err, want)
+	}
+}

@@ -3,23 +3,26 @@
 # License, v. 2.0. If a copy of the MPL was not distributed with this
 # file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-# Each file autark8s.yaml lists in trust.roots exists, resolves inside the
+# Each file autark8s.yaml lists in trust.roots or certificates.issuers.*.acme.ca_roots exists, resolves inside the
 # project, symlinks followed, is UTF-8 text, and holds one or more PEM blocks, every one a
 # CERTIFICATE whose body is base64. Text outside the blocks is allowed, but not a
 # BEGIN line that is not whole. It does not parse X.509. The topology module
-# holds the files to the same rules, except that it cannot resolve a symlink.
+# holds trust.roots to the same rules, except that it cannot resolve a symlink.
 check_trust_roots() {
-  local f path root bad=0 out line
+  local field f path root bad=0 out line
+  local -A checked=()
   # No -q: grep must read the whole list, or pipefail turns the lister's SIGPIPE into a pass.
   check_files | grep -x autark8s.yaml >/dev/null || return 0
   root=$(pwd -P)
-  while IFS= read -r f; do
+  while IFS= read -r field && IFS= read -r f; do
     [[ -n $f ]] || continue
     if [[ ! -f $f ]]; then
-      echo "$f: trust.roots names it, but there is no such file"
+      echo "$f: $field names it, but there is no such file"
       bad=1
       continue
     fi
+    [[ -n ${checked[$f]+x} ]] && continue
+    checked["$f"]=1
     path=$(realpath -- "$f")
     if [[ $path != "$root"/* ]]; then
       echo "$f: resolves to $path, outside the project"
@@ -36,7 +39,16 @@ check_trust_roots() {
       while IFS= read -r line; do echo "$f: $line"; done <<<"$out"
       bad=1
     fi
-  done < <(yq '(.trust.roots // []) | select(tag == "!!seq") | .[]' autark8s.yaml 2>/dev/null)
+  done < <(yq '
+    explode(.) as $doc |
+    (
+      ($doc | select(tag == "!!map") | .trust | select(tag == "!!map") | .roots | select(tag == "!!seq") | .[] | select(tag == "!!str") | ["trust.roots", .]),
+      ($doc | select(tag == "!!map") | .certificates | select(tag == "!!map") | .issuers | select(tag == "!!map") | to_entries[] |
+        .key as $name |
+        (.value | select(tag == "!!map") | .acme | select(tag == "!!map") | .ca_roots | select(tag == "!!seq") | .[] | select(tag == "!!str") | ["certificates.issuers." + $name + ".acme.ca_roots", .])
+      )
+    ) | .[]
+  ' autark8s.yaml 2>/dev/null)
   return "$bad"
 }
 

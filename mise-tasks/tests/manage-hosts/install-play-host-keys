@@ -28,7 +28,7 @@ load ../../../tests/scripts/install_play
   scenario host-1-installed
   passphrase "$sentinel"
   printf '%s ssh-ed25519 AAAArunning\n' "$addr1" >>"$HOME/.ssh/known_hosts"
-  real_run -e "$yes"
+  real_run
   [ "$status" -eq 0 ] || {
     echo "$output"; return 1
   }
@@ -48,7 +48,7 @@ $addr1 ssh-ed25519 AAAAnewsystem" ]
   before=$(cat "$HOME/.ssh/known_hosts")
   real_run --check
   refused_for_key "$before"
-  real_run -e "$yes"
+  real_run
   refused_for_key "$before"
 }
 
@@ -65,7 +65,7 @@ $addr1 ssh-ed25519 AAAAnewsystem" ]
   scenario host-1-installed
   passphrase "$sentinel"
   printf '%s ssh-ed25519 AAAAknown\n' "$addr1" >>"$HOME/.ssh/known_hosts"
-  real_run -e "$yes" -e ansible_port=2222
+  real_run -e ansible_port=2222
   [ "$status" -eq 0 ] || {
     echo "$output"; return 1
   }
@@ -138,7 +138,7 @@ $addr1 ssh-ed25519 AAAAnewsystem" ]
   [[ "$output" != *"autark8s host unlock host-1"* ]]
 }
 
-@test "the jump refuses without this run's guard verdict, and with a warning the run was not told yes to" {
+@test "the jump refuses without this run's guard verdict" {
   cat >"$BATS_TEST_TMPDIR/jump.yml" <<EOF
 - hosts: host-1
   gather_facts: false
@@ -146,9 +146,8 @@ $addr1 ssh-ed25519 AAAAnewsystem" ]
     - ansible.builtin.include_role: { name: autark8s.host.install, tasks_from: jump }
 EOF
   cd "$fx/ansible"
-  for vars in '{}' '{"install_verdict": {"ok": false, "errors": ["G2 running system: x"], "warnings": [], "targets": []}, "install_kickstart_problems": []}' \
-    '{"install_verdict": {"ok": true, "warnings": ["1 VM runs"], "targets": [{"id": "a", "device": "/dev/a"}]}, "install_kickstart_problems": []}' \
-    '{"install_verdict": {"ok": true, "warnings": [], "targets": [{"id": "a", "device": "/dev/a"}]}}'; do
+  for vars in '{}' '{"install_verdict": {"ok": false, "errors": ["G2 running system: x"], "targets": []}, "install_kickstart_problems": []}' \
+    '{"install_verdict": {"ok": true, "targets": [{"id": "a", "device": "/dev/a"}]}}'; do
     capture_inventory "$repo/.cache/bin/autark8s" "$fx" >"$fx/inventory/hosts.yaml" || return 1
     run ansible-playbook "$BATS_TEST_TMPDIR/jump.yml" -e "$vars"
     [ "$status" -ne 0 ] || {

@@ -2,7 +2,7 @@
 
 Brings a running cluster to a newer Kubernetes version. No node reboots and none is drained.
 
-- **Needs:** the cluster running, every node `Ready`. Your age key.
+- **Needs:** the cluster running, every node `Ready` and etcd healthy on every control plane ([how to look](#what-the-dry-run-does-not-see)). Your age key.
 - **Leaves:** every node on the new version, and each VM's config ISO holding it.
 - **Tested with:** patch upgrades within 1.37. An upgrade to another minor was not run, and several components the platform ships don't list 1.38 yet. The version is your choice.
 - **With one control plane,** the API doesn't answer while its API server restarts.
@@ -51,7 +51,7 @@ If an upgrade stopped halfway and can't go on because a control plane's VM is lo
 
 Where that control plane can't be made again on its host, `cluster sync` refuses to take it out of the file, since that changes every other node's machine config. `autark8s cluster tofu <cluster> -- apply` is what is left. It has no guard: every node whose machine config it changes gets the file's version at once, with no order and no check, and the API may stop answering for a short time. Neither way was run after a stopped upgrade.
 
-If the dry run says `kubelet is not healthy` for a node, look at that node's kubelet, `<ip>` being the node's address:
+When `talosctl` itself fails, the command's last line says only that. What `talosctl` said is above it, with the node's address when it is about one node. If that is about a node's kubelet, look at the kubelet, `<ip>` being the node's address:
 
 ```sh
 export TALOSCONFIG="$(autark8s cluster talosconfig <cluster>)"
@@ -59,4 +59,21 @@ talosctl -n <ip> service kubelet
 talosctl -n <ip> logs kubelet
 ```
 
-That message comes from Talos source and was not seen in a run. Then ask for help in [the repository's discussions](https://github.com/a-h-i/autark8s/discussions), and attach no secret there.
+Then ask for help in [the repository's discussions](https://github.com/a-h-i/autark8s/discussions), and attach no secret there.
+
+### What the dry run does not see
+
+The dry run refuses a node that doesn't answer, and one whose kubelet is not healthy. It passes with an etcd member that is not healthy, and with a node that is not `Ready` while its kubelet is healthy. The upgrade then stops at that node after some minutes, with part of the cluster on the new version. What `talosctl` says then names the node, and may not name the fault. In both cases, once the fault was gone, the next run carried on and finished.
+
+To look, before an upgrade or after one stopped, `<ip>` being a control plane's address:
+
+```sh
+eval "$(autark8s cluster kubeconfig <cluster>)"
+kubectl get nodes
+export TALOSCONFIG="$(autark8s cluster talosconfig <cluster>)"
+talosctl -n <ip> service etcd
+```
+
+- Expected: every node `Ready`, and etcd running and healthy on each control plane.
+
+Seen on Talos nodes in containers, not on VMs.

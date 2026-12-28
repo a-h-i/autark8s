@@ -30,7 +30,7 @@ def disk(name, size=512 * GIB, children=(), **kw):
 
 
 def part(name, **kw):
-    return {"name": name, "type": "part", "mountpoints": [None], **kw}
+    return {"name": name, "type": "part", "mountpoint": None, **kw}
 
 
 def outputs():
@@ -43,7 +43,7 @@ def outputs():
         "bootorder": " 07 00 00 00 01 00 02 00\n",
         "lsblk": {
             "blockdevices": [
-                disk(DEV_A, children=[part(DEV_A + "p1", fstype="ext4"), part(DEV_A + "p2")], pttype="gpt"),
+                disk(DEV_A, children=[part(DEV_A + "p1", fstype="ext4"), part(DEV_A + "p2")]),
                 disk(DEV_B),
             ]
         },
@@ -52,7 +52,6 @@ def outputs():
         "addr": [{"ifname": "eno1", "address": MAC, "addr_info": [{"family": "inet", "local": HOST, "prefixlen": 26}]}],
         "route": [{"dev": "eno1", "gateway": "198.51.100.1"}],
         "resolv": "nameserver 185.12.64.1\n",
-        "wipefs": {"signatures": []},
         "pvs": {"report": [{"pv": []}]},
         "processes": {"rc": 1, "stdout": ""},
     }
@@ -164,10 +163,10 @@ def test_the_facts_are_what_the_kickstart_needs():
 
 def test_a_missing_observation_fails_naming_its_command():
     commands = observed()
-    del commands["commands"]["root"]
+    del commands["commands"]["resolv"]
     result = guard(commands)
     assert result["ok"] is False
-    assert result["errors"] == ["observation root is missing: findmnt -n -o SOURCE,FSTYPE /"]
+    assert result["errors"] == ["observation resolv is missing: cat /etc/resolv.conf"]
 
 
 def test_a_failed_command_fails_with_its_exit_code_and_first_stderr_line():
@@ -177,7 +176,7 @@ def test_a_failed_command_fails_with_its_exit_code_and_first_stderr_line():
     ]
 
 
-@pytest.mark.parametrize("key", list(outputs()))
+@pytest.mark.parametrize("key", [k for k in outputs() if k not in ("root", "pvs")])
 def test_a_command_that_failed_never_lets_the_install_through(key):
     result = guard(observed(**{key: {"rc": 2, "stdout": ""}}))
     assert result["ok"] is False
@@ -188,13 +187,13 @@ def test_a_command_that_failed_never_lets_the_install_through(key):
     "result, why",
     [
         ({"rc": 0, "stdout": "  \n"}, "printed nothing"),
-        ({"rc": "0", "stdout": "rootfs rootfs"}, "isn't in its format"),
+        ({"rc": "0", "stdout": "nameserver 192.0.2.1"}, "isn't in its format"),
         ({"rc": 0}, "isn't in its format"),
     ],
     ids=["blank", "rc not a number", "no stdout"],
 )
 def test_an_unreadable_output_fails(result, why):
-    assert errors(observed(root=result)) == [f"observation root {why}: findmnt -n -o SOURCE,FSTYPE /"]
+    assert errors(observed(resolv=result)) == [f"observation resolv {why}: cat /etc/resolv.conf"]
 
 
 @pytest.mark.parametrize("stdout", ["not json", '"a string"'], ids=["not json", "a scalar"])
@@ -205,7 +204,7 @@ def test_a_json_output_that_is_not_an_object_or_list_fails(stdout):
 @pytest.mark.parametrize(
     "key, value, command",
     [
-        ("lsblk", {"devices": []}, "lsblk --json --bytes --paths -o NAME,TYPE,SIZE,FSTYPE,PTTYPE,MOUNTPOINTS"),
+        ("lsblk", {"devices": []}, "lsblk --json --bytes --paths -o NAME,TYPE,SIZE,FSTYPE,MOUNTPOINT"),
         ("addr", {"ifname": "eno1"}, "ip -j -d addr show"),
         ("route", {"dev": "eno1"}, "ip -j route show default"),
     ],
@@ -221,7 +220,6 @@ def test_json_of_the_wrong_shape_fails(key, value, command):
 def test_a_server_running_from_a_drive_is_information(source):
     result = guard(observed(root=f"{source} ext4"))
     assert result["ok"] is True
-    assert result["warnings"] == []
     assert f"/ is {source}, a block device: the server runs an installed system" in result["notes"]
 
 
@@ -355,7 +353,6 @@ def test_a_host_file_without_drives_is_refused():
 def test_a_drive_the_server_lacks_is_refused():
     assert errors(observed(**{"by-id": f"{A} {DEV_A}\n"})) == [
         f"G3 hardware: the drive {B} isn't on the server",
-        f"G3 hardware: the disk {DEV_B} isn't in the host file's hardware.drives",
     ]
 
 
@@ -376,10 +373,21 @@ def test_a_dangling_drive_link_is_refused_and_never_erased():
     assert (result["ok"], result["erases"]) == (False, [])
 
 
-def test_a_disk_the_host_file_does_not_list_is_refused():
+def test_a_disk_the_host_file_does_not_list_is_a_note_and_never_erased():
     lsblk = outputs()["lsblk"]
-    lsblk["blockdevices"].append(disk("/dev/sda"))
-    assert errors(observed(lsblk=lsblk)) == ["G3 hardware: the disk /dev/sda isn't in the host file's hardware.drives"]
+    lsblk["blockdevices"].append(disk("/dev/sda", children=[part("/dev/sda1", fstype="xfs")]))
+    result = guard(observed(lsblk=lsblk))
+    assert (result["ok"], result["errors"]) == (True, [])
+    assert [n for n in result["notes"] if "sda" in n] == [
+        "the disk /dev/sda isn't in the host file: it is left as it is"
+    ]
+    assert result["erases"] == [{"id": B, "device": DEV_B}]
+
+
+def test_a_size_that_lsblk_prints_as_text_is_a_size():
+    lsblk = outputs()["lsblk"]
+    lsblk["blockdevices"][0]["size"] = str(GIB)
+    assert [e for e in errors(observed(lsblk=lsblk)) if "holds 1024 MiB" in e]
 
 
 def test_zram_is_memory_not_a_disk():
@@ -532,11 +540,6 @@ def test_a_mirror_targets_and_destroys_every_drive_of_its_array():
     assert result["erases"] == []
 
 
-def test_a_volume_group_on_a_mirrors_second_drive_is_noted():
-    pvs = {"report": [{"pv": [{"pv_name": DEV_B, "vg_name": "data"}]}]}
-    assert f"volume group data on {DEV_B}: destroyed" in notes(observed(pvs=pvs), declared(storage=mirror()))
-
-
 def test_a_mirror_whose_drives_are_one_device_is_refused():
     result = guard(observed(**{"by-id": f"{A} {DEV_A}\n{B} {DEV_A}\n"}), declared(storage=mirror()))
     assert result["ok"] is False
@@ -609,55 +612,50 @@ def test_a_passphrase_for_an_unencrypted_root_is_a_note():
 
 def test_a_mounted_partition_on_a_host_drive_is_information():
     lsblk = outputs()["lsblk"]
-    lsblk["blockdevices"][1]["children"] = [part(DEV_B + "p1", mountpoints=["/srv", None, "/mnt"])]
+    lsblk["blockdevices"][1]["children"] = [part(DEV_B + "p1", mountpoint="/srv")]
     result = guard(observed(lsblk=lsblk))
-    assert (result["ok"], result["warnings"]) == (True, [])
-    assert f"{DEV_B}p1 is mounted at /srv, /mnt" in result["notes"]
+    assert result["ok"] is True
+    assert f"{DEV_B}p1 is mounted at /srv" in result["notes"]
 
 
 def test_a_mounted_whole_disk_is_information():
     lsblk = outputs()["lsblk"]
-    lsblk["blockdevices"][1]["mountpoints"] = ["/srv"]
+    lsblk["blockdevices"][1]["mountpoint"] = "/srv"
     result = guard(observed(lsblk=lsblk))
-    assert (result["ok"], result["warnings"]) == (True, [])
+    assert result["ok"] is True
     assert f"{DEV_B} is mounted at /srv" in result["notes"]
 
 
 def test_a_mount_nested_below_a_partition_of_the_system_drive_is_information_and_destroyed():
     lsblk = outputs()["lsblk"]
-    lv = {"name": "/dev/mapper/vg-root", "type": "lvm", "mountpoints": ["/"]}
+    lv = {"name": "/dev/mapper/vg-root", "type": "lvm", "mountpoint": "/"}
     lsblk["blockdevices"][0]["children"][1]["children"] = [lv]
     result = guard(observed(root="/dev/mapper/vg-root xfs", lsblk=lsblk))
-    assert (result["ok"], result["warnings"]) == (True, [])
+    assert result["ok"] is True
     assert "/dev/mapper/vg-root is mounted at /" in result["notes"]
     assert "/dev/mapper/vg-root" in result["destroys"]
 
 
-def test_a_running_vm_is_a_warning_and_no_refusal():
-    result = guard(observed(processes="qemu-kvm\n"))
+@pytest.mark.parametrize(
+    "names, said",
+    [
+        ("qemu-kvm\n", "1 VM runs on the server (qemu-kvm): the install ends it"),
+        ("kvm\nkvm\n", "2 VMs run on the server (kvm): the install ends them"),
+        (
+            "qemu-kvm\nqemu-system-x86\nqemu-kvm\n",
+            "3 VMs run on the server (qemu-kvm, qemu-system-x86): the install ends them",
+        ),
+    ],
+    ids=["one", "as Proxmox names it", "of two names"],
+)
+def test_running_vms_are_information(names, said):
+    result = guard(observed(processes=names))
     assert (result["ok"], result["errors"]) == (True, [])
-    assert result["warnings"] == ["1 VM runs on the server (qemu-kvm): the install ends it"]
+    assert said in result["notes"]
 
 
-def test_a_vm_named_as_proxmox_names_it_is_a_warning():
-    result = guard(observed(processes="kvm\nkvm\n"))
-    assert (result["ok"], result["errors"]) == (True, [])
-    assert result["warnings"] == ["2 VMs run on the server (kvm): the install ends them"]
-
-
-def test_running_vms_are_counted_in_one_warning():
-    result = guard(observed(processes="qemu-kvm\nqemu-system-x86\nqemu-kvm\n"))
-    assert result["warnings"] == ["3 VMs run on the server (qemu-kvm, qemu-system-x86): the install ends them"]
-
-
-def test_a_server_with_no_vm_has_no_warning():
-    assert guard()["warnings"] == []
-
-
-def test_a_refused_server_still_shows_its_warning():
-    result = guard(observed(processes="qemu-kvm\n", tools="curl\nchecked"))
-    assert result["ok"] is False
-    assert len(result["warnings"]) == 1
+def test_a_server_with_no_vm_has_no_note_on_vms():
+    assert not any("on the server (" in n for n in notes())
 
 
 def test_a_failed_process_listing_is_not_read_as_none_running():
@@ -674,29 +672,20 @@ def test_the_notes_name_the_clusters_that_list_the_host():
     assert "listed by no cluster" in notes()
 
 
-def test_signatures_and_filesystems_on_the_system_drive_are_noted():
-    wipefs = {"signatures": [{"device": "nvme0n1", "type": "gpt", "offset": "0x200"}]}
-    result = notes(observed(wipefs=wipefs))
-    assert f"signature on the system drive: gpt on {DEV_A} at 0x200" in result
-    assert f"signature on the system drive: ext4 on {DEV_A}p1" in result
+def test_a_system_drive_is_erased_with_what_it_holds_in_one_note():
+    pvs = {"report": [{"pv": [{"pv_name": DEV_A + "p2", "vg_name": "vg0"}, {"pv_name": "/dev/sdz", "vg_name": "x"}]}]}
+    assert [n for n in notes(observed(pvs=pvs)) if A in n or DEV_A in n] == [
+        f"erased: {A} ({DEV_A}): ext4 on {DEV_A}p1, volume group vg0"
+    ]
 
 
-@pytest.mark.parametrize(
-    "device, named",
-    [("nvme1n1", DEV_B), (DEV_B, DEV_B), (f"/dev/disk/by-id/{B}", DEV_B), ("sdz", "sdz")],
-    ids=["short name", "path", "by-id", "unknown"],
-)
-def test_a_signature_on_a_mirror_is_noted_on_the_drive_wipefs_names(device, named):
-    wipefs = {"signatures": [{"device": device, "type": "linux_raid_member", "offset": "0x1000"}]}
-    result = notes(observed(wipefs=wipefs), declared(storage=mirror()))
-    assert f"signature on the system drive: linux_raid_member on {named} at 0x1000" in result
-
-
-def test_a_volume_group_on_a_destroyed_drive_is_noted():
-    pvs = {"report": [{"pv": [{"pv_name": DEV_A + "p1", "vg_name": "vg0"}, {"pv_name": DEV_B, "vg_name": "data"}]}]}
-    result = notes(observed(pvs=pvs))
-    assert f"volume group vg0 on {DEV_A}p1: destroyed" in result
-    assert not any("data" in n for n in result)
+def test_each_drive_of_a_mirror_is_erased_with_what_it_holds():
+    pvs = {"report": [{"pv": [{"pv_name": DEV_B, "vg_name": "data"}]}]}
+    result = notes(observed(pvs=pvs), declared(storage=mirror()))
+    assert [n for n in result if n.startswith("erased: ")] == [
+        f"erased: {A} ({DEV_A}): ext4 on {DEV_A}p1",
+        f"erased: {B} ({DEV_B}): volume group data",
+    ]
 
 
 @pytest.mark.parametrize(
@@ -724,10 +713,10 @@ def test_a_volume_group_the_host_file_puts_on_the_system_is_noted(storage, text)
 
 def test_every_other_host_drive_is_erased_with_what_it_holds():
     lsblk = outputs()["lsblk"]
-    lsblk["blockdevices"][1].update(pttype="gpt", children=[part(DEV_B + "p1", fstype="xfs")])
+    lsblk["blockdevices"][1].update(children=[part(DEV_B + "p1", fstype="xfs")])
     result = guard(observed(lsblk=lsblk))
     assert result["erases"] == [{"id": B, "device": DEV_B}]
-    assert f"erased: {B} ({DEV_B}): gpt, xfs on {DEV_B}p1" in result["notes"]
+    assert f"erased: {B} ({DEV_B}): xfs on {DEV_B}p1" in result["notes"]
 
 
 def test_every_drive_but_the_system_is_erased_in_the_host_files_order():
@@ -737,11 +726,11 @@ def test_every_drive_but_the_system_is_erased_in_the_host_files_order():
     result = guard(observed(lsblk=lsblk, **{"by-id": by_id}), declared(hardware_drives=[A, "nvme-C", B]))
     assert result["ok"] is True
     assert result["erases"] == [{"id": "nvme-C", "device": "/dev/nvme2n1"}, {"id": B, "device": DEV_B}]
-    assert "erased: nvme-C (/dev/nvme2n1): blank" in result["notes"]
+    assert "erased: nvme-C (/dev/nvme2n1): nothing lsblk names" in result["notes"]
 
 
-def test_a_blank_drive_is_erased_as_blank():
-    assert f"erased: {B} ({DEV_B}): blank" in notes()
+def test_a_drive_with_nothing_on_it_is_erased():
+    assert f"erased: {B} ({DEV_B}): nothing lsblk names" in notes()
 
 
 def test_a_drive_id_that_names_the_system_disk_is_never_erased():
@@ -751,24 +740,34 @@ def test_a_drive_id_that_names_the_system_disk_is_never_erased():
 
 
 @pytest.mark.parametrize(
-    "key, value, command",
+    "answer, why",
     [
-        ("wipefs", ["sig"], f"wipefs --json /dev/disk/by-id/{A}"),
-        ("wipefs", {"found": []}, f"wipefs --json /dev/disk/by-id/{A}"),
-        ("pvs", ["pv"], "pvs --reportformat json -o pv_name,vg_name"),
-        ("pvs", {"absent": False}, "pvs --reportformat json -o pv_name,vg_name"),
+        ({"rc": 127, "stdout": "", "stderr": "sh: pvs: not found"}, "failed with exit code 127"),
+        ("not json", "isn't in its format"),
+        ("", "printed nothing"),
+        ({}, "isn't in its format"),
+        (["pv"], "isn't in its format"),
+        ({"report": {"pv": []}}, "isn't in its format"),
+        ({"report": [None]}, "isn't in its format"),
+        ({"report": [{"pv": [{"pv_name": DEV_A}]}]}, "isn't in its format"),
     ],
+    ids=["no pvs", "not json", "blank", "empty", "a list", "no list", "a blank report", "no group"],
 )
-def test_wipefs_or_pvs_of_the_wrong_shape_fails(key, value, command):
-    result = guard(observed(**{key: value}))
-    assert result["ok"] is False
-    assert any(e.startswith(f"observation {key} isn't in its format: ") and command in e for e in result["errors"])
+def test_a_server_whose_volume_groups_cannot_be_read_is_installed_with_a_note(answer, why):
+    result = guard(observed(pvs=answer))
+    assert (result["ok"], result["errors"]) == (True, [])
+    assert any(
+        n.startswith(f"the volume groups on the drives go unnamed: observation pvs {why}") for n in result["notes"]
+    )
 
 
-def test_a_server_without_pvs_is_installed_with_a_note():
-    result = guard(observed(pvs={"absent": True}))
-    assert result["ok"] is True
-    assert "the server has no pvs: the volume groups on the drives it erases go unnamed" in result["notes"]
+def test_a_server_whose_root_cannot_be_read_is_installed_with_a_note():
+    result = guard(observed(root={"rc": 1, "stdout": ""}))
+    assert (result["ok"], result["errors"]) == (True, [])
+    assert (
+        "whether the server runs an installed system isn't known: "
+        "observation root failed with exit code 1: findmnt -n -o SOURCE,FSTYPE /" in result["notes"]
+    )
 
 
 def test_nothing_is_destroyed_without_a_target():
@@ -788,17 +787,6 @@ def test_a_guard_whose_input_could_not_be_read_does_not_hold():
 
 
 # install_commands
-
-
-def test_wipefs_reads_every_system_drive_by_id():
-    commands = {c["key"]: c["cmd"] for c in install_commands(declared(storage=mirror()))}
-    assert commands["wipefs"] == f"wipefs --json /dev/disk/by-id/{A} /dev/disk/by-id/{B}"
-
-
-def test_a_drive_id_is_quoted_for_the_shell():
-    host = declared(storage={"system": {"on": "nvme-A; reboot"}})
-    commands = {c["key"]: c["cmd"] for c in install_commands(host)}
-    assert commands["wipefs"] == "wipefs --json '/dev/disk/by-id/nvme-A; reboot'"
 
 
 # install_collect

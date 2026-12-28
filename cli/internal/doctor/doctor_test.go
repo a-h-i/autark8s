@@ -187,6 +187,16 @@ func TestFixInstallsNoUvInAProjectThatDoesNotListIt(t *testing.T) {
 	}
 }
 
+func TestFixInstallsNothingInAProjectThatListsNoTools(t *testing.T) {
+	m := newUnlockedMise(t, `{}`)
+	if err := (Doctor{Env: tool.Plain(m.root)}).Fix(context.Background(), &bytes.Buffer{}); err != nil {
+		t.Fatal(err)
+	}
+	if calls := m.calls(t); strings.Contains(calls, "install") {
+		t.Errorf("without a tool named, mise installs the person's own too:\n%s", calls)
+	}
+}
+
 func TestTheAdminRoleNamesTheKeyAndWhatInstallsAMissingTool(t *testing.T) {
 	m := newFakeMise(t)
 	for _, name := range []string{"sh", "bash", "git"} {

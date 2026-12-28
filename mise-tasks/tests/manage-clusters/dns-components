@@ -197,3 +197,27 @@ generated_dns() {
     echo "$output"; return 1
   }
 }
+
+@test "a private ACME issuer with ca_roots renders spec.acme.caBundle and passes kustomize check" {
+  copy_project reference
+  yq -i '.observability.ingest.cluster = "observability"' autark8s.yaml
+  mkdir -p trust
+  cp "$repo/fixture-projects/forgejo/trust/fixture-root.pem" trust/private-ca.pem
+  yq -i '.certificates.issuers.private-ca = {"acme": {"server": "https://acme.corp.internal:8443/acme/acme/directory", "challenge": "dns01", "ca_roots": ["trust/private-ca.pem"]}}' autark8s.yaml
+  run autark8s cluster sync observability --files-only
+  [ "$status" -eq 0 ] || {
+    echo "$output"; return 1
+  }
+  local got want
+  got=$(yq 'select(.metadata.name == "private-ca") | .spec.acme.caBundle' kubernetes/observability/configs/generated/clusterissuers.yaml)
+  want=$(base64 <trust/private-ca.pem | tr -d '\n')
+  [ "$got" = "$want" ] || {
+    echo "private-ca caBundle mismatch"
+    return 1
+  }
+  [ "$(yq 'select(.metadata.name == "letsencrypt-dns01") | .spec.acme | has("caBundle")' kubernetes/observability/configs/generated/clusterissuers.yaml)" = "false" ]
+  run autark8s check --only kustomize --only trust-roots --only topology-schema
+  [ "$status" -eq 0 ] || {
+    echo "$output"; return 1
+  }
+}

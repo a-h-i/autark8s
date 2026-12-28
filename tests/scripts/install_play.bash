@@ -419,9 +419,6 @@ nothing_destructive() {
 
 sentinel=correct-horse-battery-staple
 
-# yes: what autark8s host install passes when applied.
-yes='{"autark8s_yes": true}'
-
 # real_run [args]: the install of host-1 for real, against the stub server, with one-second waits and a tenth of a second between the jump's rounds.
 real_run() { real_run_of host-1 "$@"; }
 

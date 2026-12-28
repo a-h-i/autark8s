@@ -34,7 +34,7 @@ State the project's DNS in `autark8s.yaml`: `dns.infra`, `dns.providers` and `dn
 autark8s cluster component add <cluster> infra:envoy-gateway
 ```
 
-`autark8s cluster sync` writes the cluster's external-dns, the ADI bridge and the issuer from what `autark8s.yaml` states ([DNS](../project/dns.md#the-clusters-records-and-certificates)); there is no component to add for them. A cluster that serves nothing to the outside takes `infra:cert-manager:selfsigned` and no writer file.
+`autark8s cluster sync` writes the cluster's external-dns, and when `certificates.issuers` is set also the standalone ADI bridge and its `ClusterIssuer`s, from what `autark8s.yaml` states ([DNS](../project/dns.md#the-clusters-records-and-certificates)); there is no component to add for them. A cluster that serves nothing to the outside takes `infra:cert-manager:selfsigned` and no writer file.
 
 ## 2. State the domain and the ACME issuers
 
@@ -43,18 +43,19 @@ In `autark8s.yaml`, once for every cluster:
 | Setting                            | Set it to                                                                                                                                                                                | Used by                                                                            |
 | ---------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------- |
 | `dns.infra.zone`                   | The name of your zone (`infra.example.com`). The platform's own names are under `<cluster>.<dns.infra.zone>`; an app's name is free ([the convention](../../design/ingress.md#5-names)). | The names of the platform's apps, the ingest's name (`<cluster>.<dns.infra.zone>`) |
-| `certificates.issuers.<name>.acme` | One or more named ACME DNS-01 issuers (`server`, optional `email`, `challenge: dns01`); `autark8s init` writes `letsencrypt-dns01`                                                       | `configs/generated/clusterissuers.yaml` (`ClusterIssuer/<name>`)                   |
+| `certificates.issuers.<name>.acme` | One or more named ACME DNS-01 issuers (`server`, optional `email` and `ca_roots`, `challenge: dns01`); `autark8s init` writes `letsencrypt-dns01`                                        | `configs/generated/clusterissuers.yaml` (`ClusterIssuer/<name>`)                   |
 
 `autark8s cluster sync` writes `dns.infra.zone` as `DNS_DOMAIN` and, when `certificates.issuers.letsencrypt-dns01.acme.email` is set, writes `ACME_EMAIL` to each cluster's `cluster-vars.yaml`, which Flux substitutes wherever a manifest says `${DNS_DOMAIN}` or `${ACME_EMAIL}`, your own apps' included. Never set either by hand: `check` and `cluster sync` refuse a `kubernetes/settings/dns-vars.yaml` that sets one. A project with a cluster must state `dns.infra.zone`; a project with no ACME issuer omits `certificates`; a cluster without a writer file gets no external-dns and no ACME issuer. A cluster's `api_hostname` is below `<cluster>.<dns.infra.zone>`.
 
 - external-dns touches only the zones the cluster writes (excluding any zone below it held at another provider), or `<cluster>.<dns.infra.zone>` in an infra zone it shares, and marks each record with a TXT record that holds `<cluster>-<provider>`. [Adding an app](../runbooks/add-an-app.md) says how a cluster takes a name outside that domain.
 - The ingest's name gets a record and a certificate only when it is in a zone the observability cluster writes. `<cluster>.<dns.infra.zone>`, which it has without a `url`, is one while `dns.infra.provider` is stated. A `url` in [`observability.ingest`](../project/settings.md#observabilityingest) has to be a name under it, or in one of the cluster's `dns.app_zones`.
 - An `https://` ACME directory URL is accepted (see [Settings](../project/settings.md#certificatesissuers) for URL rules), including Let's Encrypt staging or a private ACME server.
+- For a private ACME server, list its PEM CA root files in `ca_roots` on that issuer (or alias `trust.roots`, as [Settings](../project/settings.md#certificatesissuers) shows). `ca_roots` works on any ACME issuer key, including `letsencrypt-dns01` when pointed at a private ACME server for the shipped apps. Issuers omitting `ca_roots` keep `cert-manager`'s public system roots.
 - The apps autark8s ships take their certificates from the issuer named `letsencrypt-dns01`, so keep that name (its `server` may be any ACME directory) or patch their `issuerRef`.
 
 ## 3. Write the credentials
 
-Bare metal has no cloud identity for a pod to assume, so each cluster signs in to a provider with a writer credential of its own, in a Secret encrypted to the admins and the cluster's key: `kubernetes/<cluster>/controllers/dns-<provider>.sops.yaml`. Sync writes a cluster's external-dns and issuer for a provider once that file exists. Make the file with empty values, then fill them in; the keys are those of the provider's driver ([DNS](../project/dns.md#the-clusters-records-and-certificates)):
+Bare metal has no cloud identity for a pod to assume, so each cluster signs in to a provider with a writer credential of its own, in a Secret encrypted to the admins and the cluster's key: `kubernetes/<cluster>/controllers/dns-<provider>.sops.yaml`. Sync writes a cluster's external-dns for a provider, and when `certificates.issuers` is set also its standalone ADI bridge and `ClusterIssuer`s, once that file exists. Make the file with empty values, then fill them in; the keys are those of the provider's driver ([DNS](../project/dns.md#the-clusters-records-and-certificates)):
 
 ```sh
 autark8s secret new --k8s-secret external-dns/dns-<provider> kubernetes/<cluster>/controllers/dns-<provider>.sops.yaml <key>...

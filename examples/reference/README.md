@@ -11,6 +11,7 @@ reference/
 ├── autark8s.yaml                the project's settings
 ├── mise.toml                    the tool pins and the autark8s tools
 ├── .mise/autark8s.toml          the platform-managed tool pins written by `autark8s update`
+├── .mise/conf.d/                autark8s-completion.toml: Tab completion written by `autark8s update`
 ├── .sops.yaml                   who can decrypt what
 ├── accounts/                    provider credentials, encrypted
 ├── topology/

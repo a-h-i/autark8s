@@ -10,7 +10,8 @@
 # system, two encrypted volume groups and one that isn't, and a running VM.
 # The host file doesn't name the drive of the unencrypted one when the wipe runs.
 #   - Before the wipe, the host boots with one of its two system drives gone, then with
-#     the other one gone (vm_boot_alone in tests/host-vm/vm.sh).
+#     the other one gone (vm_boot_alone in tests/host-vm/vm.sh). With both back, the dry run
+#     of `autark8s host configure` must accept it.
 #   - Known text is written where no encryption hides it, and every disk image, read
 #     from outside, must fail the check that a wiped one passes.
 #   - The preview must name every drive and the VM, and the host must run on.
@@ -140,6 +141,11 @@ tree_play "$state/tree-head" host "$state/host.log" --apply || {
   vm_die "host configure failed ($state/host.log)"
 }
 vm_boot_alone "$state/tree-head"
+vm_say "host configure's dry run, after those boots"
+tree_play "$state/tree-head" host "$state/host-again.log" || {
+  tail -n 40 "$state/host-again.log" >&2
+  vm_die "host configure's dry run failed after the host booted from each drive ($state/host-again.log)"
+}
 install_guest
 
 vm_say "writing known text on the drives"

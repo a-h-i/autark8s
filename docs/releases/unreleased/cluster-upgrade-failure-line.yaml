@@ -1,0 +1,7 @@
+component: Fixed
+kind: cli
+body: |-
+  The command's last line repeated the last line `talosctl` printed, which could be one reason of several, such as `timeout`. It now says that `talosctl` failed and that what it said is above, where every reason is.
+custom:
+  Title: |-
+    `autark8s cluster upgrade` no longer ends on one of several reasons when an upgrade fails.

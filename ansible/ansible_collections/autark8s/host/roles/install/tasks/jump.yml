@@ -7,7 +7,6 @@
       - install_verdict.ok is true
       - install_verdict.targets | length > 0
       - install_kickstart_problems | default(['none written']) | length == 0
-      - install_verdict.warnings | length == 0 or autark8s_yes | default(false) | bool
     fail_msg: "The jump runs only after this run's guard. Nothing was changed."
     quiet: true
 

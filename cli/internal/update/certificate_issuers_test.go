@@ -254,13 +254,36 @@ func TestUpdateV023MigratesV022HeaderAndMatchesInitHeader(t *testing.T) {
 		t.Fatalf("%v\n%s", err, res.out)
 	}
 
-	// A new project's header has the line of v0.2.4 too.
-	if _, err := update.Registered()["v0.2.4"].Steps[0].Apply(update.Env{Root: root}); err != nil {
-		t.Fatal(err)
+	// A new project's header has the lines of v0.2.4 and v0.2.5 too.
+	for _, v := range []string{"v0.2.4", "v0.2.5"} {
+		if _, err := update.Registered()[v].Steps[0].Apply(update.Env{Root: root}); err != nil {
+			t.Fatal(err)
+		}
 	}
 	fresh := newProject(t, "v0.2.3", "a")
 	want, _, _ := strings.Cut(read(t, fresh, "autark8s.yaml"), "repo:\n")
 	if got := read(t, root, "autark8s.yaml"); got != want {
 		t.Errorf("autark8s.yaml:\n%s\nwant:\n%s", got, want)
+	}
+}
+
+func TestUpdateV025UpdatesACMEHeaderWithoutChangingIssuers(t *testing.T) {
+	t.Parallel()
+	root := newProject(t, "v0.2.4", "a")
+	oldLine := "# certificates.issuers.<name>.acme: a named ACME DNS-01 issuer (`server`, optional `email`, `challenge: dns01`).\n"
+	newLine := "# certificates.issuers.<name>.acme: a named ACME DNS-01 issuer (`server`, optional `email` and `ca_roots`, `challenge: dns01`).\n"
+	freshText := read(t, root, "autark8s.yaml")
+	if !strings.Contains(freshText, newLine) {
+		t.Fatalf("starter autark8s.yaml missing updated header line:\n%s", freshText)
+	}
+	oldText := strings.Replace(freshText, newLine, oldLine, 1)
+	commitFiles(t, root, map[string]string{"autark8s.yaml": oldText})
+
+	res, err := runUpdate(t, root, update.Options{Releases: releases("v0.2.4", "v0.2.5"), Snapshots: update.Registered(), Apply: true})
+	if err != nil {
+		t.Fatalf("%v\n%s", err, res.out)
+	}
+	if got := read(t, root, "autark8s.yaml"); got != freshText {
+		t.Errorf("autark8s.yaml:\n%s\nwant:\n%s", got, freshText)
 	}
 }

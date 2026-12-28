@@ -126,11 +126,12 @@ vm_prepare() {
 }
 
 # No drive has a bootindex: UEFI firmware keeps the boot order the install leaves in its variables.
+# graphics=off has SeaBIOS print on the serial console, and GRUB through it.
 vm_launch() {
   local firmware=()
   [[ $HOST_VM_FIRMWARE == bios ]] || firmware=(-drive "if=pflash,format=raw,unit=0,readonly=on,file=$VM_OVMF_CODE"
     -drive "if=pflash,format=raw,unit=1,file=$HOST_VM_STATE/vars.fd")
-  qemu-system-x86_64 -name "host-vm-$HOST_VM_NAME" -machine q35,accel=kvm -cpu host -smp 2 -m 4096 \
+  qemu-system-x86_64 -name "host-vm-$HOST_VM_NAME" -machine q35,accel=kvm,graphics=off -cpu host -smp 2 -m 4096 \
     -display none -nodefaults -no-user-config "${firmware[@]}" \
     "${vm_drives[@]}" \
     -netdev "user,id=uplink,hostfwd=tcp:127.0.0.1:$VM_PORT-:22,hostfwd=tcp:127.0.0.1:$VM_API_PORT-:6443" \

@@ -1,0 +1,7 @@
+component: Changed
+kind: host
+body: |-
+  The dry run names each drive it erases once, with what the drive holds. Reading that no longer stops an install: a server without `wipefs`, or with an `lsblk` too old for the columns asked before (Debian 11, AlmaLinux 8), is installed. A disk the host file doesn't list is named and left as it is, where it was a refusal. Running VMs are named under `information`, and the `warnings` list is gone: `autark8s_yes` no longer has a meaning for the install, and a bare `ansible-playbook autark8s.host.install` no longer halts over running VMs.
+custom:
+  Title: |-
+    `autark8s host install` no longer refuses over what a server's drives hold.

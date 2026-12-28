@@ -9,7 +9,20 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/a-h-i/autark8s/cli/internal/trustroots/trustrootstest"
 )
+
+func writeProjectFile(t *testing.T, root, rel, content string) {
+	t.Helper()
+	path := filepath.Join(root, rel)
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, []byte(content), 0o644); err != nil {
+		t.Fatal(err)
+	}
+}
 
 func readCertificatesOf(t *testing.T, text string) (Certificates, error) {
 	t.Helper()
@@ -159,5 +172,122 @@ func TestReadCertificatesFollowsAliases(t *testing.T) {
 		"        challenge: dns01\n")
 	if err == nil || !strings.Contains(err.Error(), "certificates.issuers.letsencrypt-dns01.acme.server") {
 		t.Fatalf("got %v, want server error", err)
+	}
+}
+
+func TestReadCertificatesLoadsCARootsInOrderAndFollowsAliases(t *testing.T) {
+	t.Parallel()
+	a, b := trustrootstest.Certificate(t, "ca-a"), trustrootstest.Certificate(t, "ca-b")
+	root := t.TempDir()
+	writeProjectFile(t, root, "trust/a.pem", a)
+	writeProjectFile(t, root, "trust/b.pem", b)
+	writeProjectFile(t, root, File, "trust:\n"+
+		"  roots: &roots\n"+
+		"    - trust/b.pem\n"+
+		"    - trust/a.pem\n"+
+		"certificates:\n"+
+		"  issuers:\n"+
+		"    company-ca:\n"+
+		"      acme:\n"+
+		"        server: https://acme.corp.internal:8443/acme/acme/directory\n"+
+		"        ca_roots: *roots\n"+
+		"        challenge: dns01\n"+
+		"    letsencrypt-dns01:\n"+
+		"      acme:\n"+
+		"        server: https://acme-v02.api.letsencrypt.org/directory\n"+
+		"        challenge: dns01\n")
+	certs, err := ReadCertificates(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := string(certs.Issuers["company-ca"].ACME.CABundle); got != b+a {
+		t.Errorf("company-ca CABundle mismatch:\ngot:\n%s\nwant:\n%s", got, b+a)
+	}
+	if got := certs.Issuers[LetsEncryptDNS01].ACME.CABundle; len(got) != 0 {
+		t.Errorf("letsencrypt-dns01 should have empty CABundle, got %d bytes", len(got))
+	}
+}
+
+func TestReadCertificatesRefusesInvalidCARootsShapes(t *testing.T) {
+	t.Parallel()
+	for name, tc := range map[string]string{
+		"explicit null":      "ca_roots:",
+		"null":               "ca_roots: null",
+		"empty list":         "ca_roots: []",
+		"scalar":             "ca_roots: trust/a.pem",
+		"mapping":            "ca_roots: { a: b }",
+		"non-string element": "ca_roots: [1]",
+		"empty string item":  "ca_roots: [\"\"]",
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			_, err := readCertificatesOf(t, "certificates:\n"+
+				"  issuers:\n"+
+				"    corp:\n"+
+				"      acme:\n"+
+				"        server: https://acme.corp.internal/dir\n"+
+				"        challenge: dns01\n"+
+				"        "+tc+"\n")
+			const want = "autark8s.yaml: certificates.issuers.corp.acme.ca_roots must be a list of paths"
+			if err == nil || err.Error() != want {
+				t.Errorf("got %v, want exact %q", err, want)
+			}
+		})
+	}
+}
+
+func TestReadCertificatesReturnsTrustRootsErrorsUnwrappedInSortedOrder(t *testing.T) {
+	t.Parallel()
+	root := t.TempDir()
+	writeProjectFile(t, root, "trust/bad.pem", "not pem\n")
+	writeProjectFile(t, root, File, "certificates:\n"+
+		"  issuers:\n"+
+		"    zeta:\n"+
+		"      acme:\n"+
+		"        server: https://acme.corp.internal/dir\n"+
+		"        challenge: dns01\n"+
+		"        ca_roots: [trust/zeta-gone.pem]\n"+
+		"    alpha:\n"+
+		"      acme:\n"+
+		"        server: https://acme.corp.internal/dir\n"+
+		"        challenge: dns01\n"+
+		"        ca_roots: [trust/bad.pem, trust/alpha-gone.pem]\n")
+	_, err := ReadCertificates(root)
+	want := "trust/bad.pem: holds no PEM block\ntrust/alpha-gone.pem: certificates.issuers.alpha.acme.ca_roots names it, but there is no such file"
+	if err == nil || err.Error() != want {
+		t.Fatalf("got %v, want exact %q", err, want)
+	}
+}
+
+func TestReadCertificatesRefusesInvalidX509AndPrivateKeyWithoutLeaking(t *testing.T) {
+	t.Parallel()
+	root := t.TempDir()
+	const sentinel = "MC4CAQAwBQYDK2VwBCIEISENTINELKEY"
+	writeProjectFile(t, root, "trust/key.pem", trustrootstest.Certificate(t, "ok")+"-----BEGIN "+"PRIVATE KEY-----\n"+sentinel+"\n-----END "+"PRIVATE KEY-----\n")
+	writeProjectFile(t, root, "trust/not-x509.pem", "-----BEGIN CERTIFICATE-----\nAAAA+/8=\n-----END CERTIFICATE-----\n")
+	writeProjectFile(t, root, File, "certificates:\n"+
+		"  issuers:\n"+
+		"    corp:\n"+
+		"      acme:\n"+
+		"        server: https://acme.corp.internal/dir\n"+
+		"        challenge: dns01\n"+
+		"        ca_roots: [trust/key.pem]\n")
+	_, err := ReadCertificates(root)
+	if err == nil || err.Error() != "trust/key.pem: block 2 is PRIVATE KEY, not a CERTIFICATE" {
+		t.Fatalf("key: got %v", err)
+	}
+	if strings.Contains(err.Error(), sentinel) {
+		t.Fatalf("key material leaked in error: %v", err)
+	}
+	writeProjectFile(t, root, File, "certificates:\n"+
+		"  issuers:\n"+
+		"    corp:\n"+
+		"      acme:\n"+
+		"        server: https://acme.corp.internal/dir\n"+
+		"        challenge: dns01\n"+
+		"        ca_roots: [trust/not-x509.pem]\n")
+	_, err = ReadCertificates(root)
+	if err == nil || err.Error() != "trust/not-x509.pem: block 1 is not an X.509 certificate" {
+		t.Fatalf("x509: got %v", err)
 	}
 }

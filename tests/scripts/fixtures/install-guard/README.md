@@ -28,13 +28,12 @@ The outputs follow the tools' formats as documented and as printed on a workstat
 | `tools`     | each of `kexec curl cpio sha256sum ssh-keygen` that `command -v` doesn't find, `+apt-get` and `+dnf` where each is there, then `checked` |
 | `firmware`  | `uefi` when `/sys/firmware/efi` exists, `bios` otherwise                                                                                 |
 | `bootorder` | `od -An -v -tx1` of the firmware's `BootOrder` variable, or `none`                                                                       |
-| `lsblk`     | `lsblk --json --bytes --paths -o NAME,TYPE,SIZE,FSTYPE,PTTYPE,MOUNTPOINTS`                                                               |
+| `lsblk`     | `lsblk --json --bytes --paths -o NAME,TYPE,SIZE,FSTYPE,MOUNTPOINT`                                                                       |
 | `by-id`     | each link in `/dev/disk/by-id/` and `readlink -e` of it                                                                                  |
 | `nics`      | each entry of `/sys/class/net` that has a `device`                                                                                       |
 | `addr`      | `ip -j -d addr show`                                                                                                                     |
 | `route`     | `ip -j route show default`                                                                                                               |
 | `resolv`    | `cat /etc/resolv.conf`                                                                                                                   |
-| `wipefs`    | `wipefs --json /dev/disk/by-id/<drive>`, with every system drive named                                                                   |
 | `pvs`       | `pvs --reportformat json -o pv_name,vg_name`                                                                                             |
 | `processes` | the names in `/proc/[0-9]*/comm` that are a VM's: they start with `qemu-system-`, or are `qemu-kvm` or `kvm`                             |
 | `kexec`     | `kexec_load_disabled` and `kexec_load_limit_reboot` of `/proc/sys/kernel`, each with its value where it is there, then `checked`         |

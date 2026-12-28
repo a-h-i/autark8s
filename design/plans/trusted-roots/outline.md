@@ -34,7 +34,6 @@ An adopter's files carry these, so they are costly to change:
 - **OpenBao's sign-in on a cluster that already runs.** Its settings are written only when a cluster is new.
 - **Forgejo's sign-in and object storage.** They read the system store of Forgejo's image; that trust stays the project's to set.
 - **The workstation's tools.** They read the workstation's store, which is the adopter's to set; on the dev platform the root daemon does it.
-- **The issuer's ACME server and CA bundle as settings,** which is [#147](https://github.com/a-h-i/autark8s/issues/147). The demo needs it, so it is built before iteration 4, as its own piece.
 - **A Git repository reached over HTTPS behind a private root.** Nothing on the dev platform needs it or can prove it: its Git service speaks SSH only. An adopter in that case uses the `ssh://` URL.
 - **BuildKit in the Actions runners,** whose pulls and pushes are the project's to set.
 - **The Actions runners' CA,** which serves GitHub Enterprise Server only; nothing stands in for it.

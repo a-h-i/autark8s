@@ -128,7 +128,7 @@ Nothing has touched the server yet.
 
 ## 4. Install the server
 
-> **This erases every drive in the server.** `install`, `configure` and `reboot` each show what they would do, and ask first, so run the commands one at a time.
+> **This erases every drive the host file lists.** `install`, `configure` and `reboot` each show what they would do, and ask first, so run the commands one at a time.
 
 This takes about ten minutes:
 

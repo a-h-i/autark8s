@@ -25,7 +25,7 @@ type Play struct {
 	Hosts []string
 	// Check makes the run a dry run.
 	Check bool
-	// Yes answers a playbook's warnings ahead of time.
+	// Yes answers the warnings of the collection a project has pinned, which can be older than this command.
 	Yes bool
 	// Args go to ansible-playbook as they are.
 	Args []string

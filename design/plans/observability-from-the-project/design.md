@@ -16,21 +16,25 @@ Iteration 2 lands on `main` and is backported to v0.2.
 ## Architecture
 
 ```text
-autark8s.yaml: observability.ingest ────> the host inventory ─> the host's Alloy role runs, or is skipped
+autark8s.yaml: observability.ingest ────> the host inventory ─> the host's Alloy is configured and runs, or is installed and stopped
 ```
 
-- **`alloy_ingest_url_unencrypted` stays** the hosts' own override, in their `group_vars`.
-- **`observability unset`** says until iteration 3 that the hosts go on sending, and asks for nothing.
-- **A project whose hosts have not moved** states no ingest and has the key `alloy_ingest_password` in `ansible/inventory/group_vars/hosts.sops.yaml`: `host install`, `host configure` and `host update` refuse, from iteration 3, and name both `autark8s update` and what to do by hand. sops leaves key names in clear, so no secret is read. `host unlock` and `host reboot` never refuse.
+- **The inventory is the only source of a host's ingest address,** derived from `observability.ingest`. The hosts' own override, `alloy_ingest_url_unencrypted` in their `group_vars`, is removed in v0.3, in one step: the role reads no value a project's files can set, and the release note says so as a breaking change.
+- **The address `https://observability.<dns.infra.zone>` for a project that states no ingest goes too:** such a project's hosts get no address and run no Alloy.
+- **With no ingest, a host has Alloy installed and not running:** the package is installed and `host update` keeps it at the release's version, and its service is neither enabled nor started. No password is needed and no Alloy configuration of ours is written.
+- **Alloy's package restarts its service on an upgrade,** which would start one that is off (`RESTART_ON_UPGRADE` in `/etc/sysconfig/alloy`; seen by the specification agent in a container). The host turns that off, and `host update` itself restarts an Alloy that runs.
+- **Nothing refuses a project for its hosts' password.** v0.2.4's update states an ingest for every project, so a project with a password and no ingest dropped it on purpose. The password is then unused.
+- **No update step.**
+- **Only `host configure` turns a host's Alloy on or off.** It stops and disables a running one once the project states no ingest. `host update` restarts an Alloy that runs when its version changed, and starts none.
 
 ## Iterations
 
 ### 3. A host's Alloy follows the same fact
 
-- **Outcome:** a project with no ingest sets up a host without a monitoring password. Closes #1040.
-- **Holds:** the role and its install skipped without an ingest; the host-side refusal; `host add` no longer naming the password for such a project; the quickstart without its password step.
+- **Outcome:** a project with no ingest sets up a host without a monitoring password, and its hosts send nothing. Closes #1040.
+- **Holds:** Alloy installed and its service off without an ingest; the hosts' address override and the fallback address removed; `host add` no longer naming the password for such a project; the quickstart without its password step.
 - **Shown by:** `host configure` of a fresh host on the dev platform with no ingest stated, and again after one is stated.
-- **Watch:** a host set up before keeps its Alloy when the project drops its ingest: taking it off is out of scope, and the page says so. The role also gives the `alloy` group the audit log, which nothing else needs.
+- **Watch:** a host that sends today, in a project that drops its ingest. The role also gives the `alloy` group the audit log, which nothing else needs.
 - **Release:** v0.3.
 
 ### 4. A new writer needs nothing made by hand

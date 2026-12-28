@@ -3310,6 +3310,26 @@ def test_an_interrupted_pvmove_is_resumed_first_and_nothing_else_is_planned_for_
     assert result["notes"] == ["vms: a pvmove was interrupted; it is resumed, and the next run plans the rest"]
 
 
+def test_the_boot_is_wired_after_a_resumed_pvmove_though_the_rest_is_left_to_the_next_run():
+    after = vms_lvs([{"name": "a", "extents": 1000, "segments": [[1000, 1000]]}])
+    left = ["after the run, the plan still has actions: resize_pv vms, resize_luks vms, resize_partition vms"]
+    assert storage_wiring(render(after), SHRUNK)["errors"] == left
+    assert storage_wiring(render(after), SHRUNK, ["data"])["errors"] == left
+    wiring = storage_wiring(render(after), SHRUNK, ["vms"])
+    assert wiring["errors"] == []
+    assert [luks["vg"] for luks in wiring["luks"]] == ["data", "vms"]
+
+
+def test_a_resumed_pvmove_that_is_still_unfinished_after_the_run_is_an_error():
+    lvs = [
+        {"name": "a", "extents": 1000, "segments": [[20000, 1000]]},
+        {"name": "[pvmove0]", "extents": 1000, "segments": [[1000, 1000]], "attr": "p-C-ao----"},
+    ]
+    assert storage_wiring(render(vms_lvs(lvs)), SHRUNK, ["vms"])["errors"] == [
+        "after the run, the plan still has actions: resume_pvmove vms"
+    ]
+
+
 def test_a_luks_volume_larger_than_its_device_allows_is_refused():
     sc = vms_built()
     sc["drives"][A]["partitions"][3]["content"]["luks"]["size"] = 100 * GIB

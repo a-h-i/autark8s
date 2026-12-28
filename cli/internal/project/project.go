@@ -44,10 +44,6 @@ type Settings struct {
 		URL        string   `yaml:"url"`
 		KnownHosts []string `yaml:"known_hosts"`
 	} `yaml:"repo"`
-	Trust struct {
-		// Roots is any YAML value, so a value of the wrong type fails only the commands that read it.
-		Roots any `yaml:"roots"`
-	} `yaml:"trust"`
 	// Certificates is any YAML value, so a malformed section fails only commands that read it.
 	Certificates any `yaml:"certificates"`
 	DNS          DNS `yaml:"dns"`

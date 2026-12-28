@@ -365,6 +365,8 @@ func TestAddClusterRefusesLeftoverACMEEmailAndInvalidCertificates(t *testing.T) 
 		"leftover acme_email":  {"dns:\n  acme_email: admin@example.com\n  infra: { zone: infra.example.com }\n", "autark8s update"},
 		"null acme_email":      {"dns:\n  acme_email: null\n  infra: { zone: infra.example.com }\n", "autark8s update"},
 		"invalid certificates": {"dns:\n  infra: { zone: infra.example.com }\ncertificates:\n  issuers: {}\n", "certificates.issuers"},
+		"missing ca_roots":     {"dns:\n  infra: { zone: infra.example.com }\ncertificates:\n  issuers:\n    corp:\n      acme: { server: https://acme.corp.internal/dir, challenge: dns01, ca_roots: [trust/gone.pem] }\n", "trust/gone.pem: certificates.issuers.corp.acme.ca_roots names it, but there is no such file"},
+		"empty ca_roots":       {"dns:\n  infra: { zone: infra.example.com }\ncertificates:\n  issuers:\n    corp:\n      acme: { server: https://acme.corp.internal/dir, challenge: dns01, ca_roots: [] }\n", "autark8s.yaml: certificates.issuers.corp.acme.ca_roots must be a list of paths"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			root := projectWithHost(t)

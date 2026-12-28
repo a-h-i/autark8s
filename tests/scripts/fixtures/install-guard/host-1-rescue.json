@@ -9,15 +9,11 @@
     "nvme-EXAMPLE_NVME_960GB_S0000001": {
       "dev": "/dev/nvme1n1",
       "size": 1024209543168,
-      "pttype": null,
-      "signatures": [],
       "children": []
     },
     "nvme-EXAMPLE_NVME_960GB_S0000002": {
       "dev": "/dev/nvme0n1",
       "size": 1024209543168,
-      "pttype": null,
-      "signatures": [],
       "children": []
     }
   },

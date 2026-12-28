@@ -421,11 +421,21 @@ func TestHostRemoveRefusesAndChangesNothing(t *testing.T) {
 		"two moves of one name":    {nil, []string{"--destroy", "ci/cp-1", "--move", "ci/worker-1=borealis", "--move", "obs/worker-1=borealis"}, "obs/worker-1 can't move to borealis: it would be there beside ci/worker-1, and a host can't have two VMs of one name"},
 		"a VM of the same name there": {func(t *testing.T, p *removalProject) { p.replace(t, "topology/clusters/obs.yaml", "obs-cp-1", "cp-1") },
 			append([]string{"--move", "ci/cp-1=castor"}, rest...), "ci/cp-1 can't move to castor: it would be there beside obs/cp-1, and a host can't have two VMs of one name"},
-		"a VM on a live host": {nil, append([]string{"--destroy", "ci/cp-1", "--destroy", "ci/worker-2"}, rest...), "ci/worker-2 is on borealis, not on atlas"},
+		"a move without a host":       {nil, append([]string{"--move", "ci/cp-1"}, rest...), "--move ci/cp-1: write it as <cluster>/<vm>=<host>"},
+		"a drop without a cluster":    {nil, append([]string{"--destroy", "cp-1"}, rest...), "--destroy cp-1: write it as <cluster>/<vm>"},
+		"a VM both moved and dropped": {nil, append([]string{"--move", "ci/cp-1=borealis", "--destroy", "ci/cp-1"}, rest...), "ci/cp-1 is named twice in --move and --destroy"},
+		"a cluster the project lacks": {nil, append([]string{"--move", "cd/cp-1=borealis"}, rest...), "cd/cp-1: the project has no cluster cd"},
+		"a VM its cluster lacks":      {nil, append([]string{"--move", "ci/cp-9=borealis"}, rest...), "ci/cp-9: the cluster ci has no VM cp-9"},
+		"a VM on a live host":         {nil, append([]string{"--destroy", "ci/cp-1", "--destroy", "ci/worker-2"}, rest...), "ci/worker-2 is on borealis, not on atlas"},
 		"no memory": {func(t *testing.T, p *removalProject) {
 			p.replace(t, "topology/hosts/castor.yaml", "memory_mib: 16384", "memory_mib: 9000")
 		},
 			append([]string{"--move", "ci/cp-1=castor"}, rest...), noRoom("castor: memory would be over by 1240 MiB")},
+		"no memory beside a VM that was moved by hand": {func(t *testing.T, p *removalProject) {
+			moveObsByHand(t, p)
+			p.replace(t, "topology/hosts/borealis.yaml", "memory_mib: 65536", "memory_mib: 16384")
+		},
+			ciChoices, noRoom("borealis: memory would be over by 2048 MiB")},
 		"no exclusive CPUs": {func(t *testing.T, p *removalProject) {
 			p.replace(t, "topology/hosts/castor.yaml", "exclusive: [0, 1]", "exclusive: [0]")
 		},
@@ -455,6 +465,14 @@ func TestHostRemoveRefusesAndChangesNothing(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestHostRemoveMovesAVMToAPoolWhoseCapacityIsNotGiven(t *testing.T) {
+	t.Parallel()
+	p := newRemovalProject(t)
+	p.replace(t, "topology/hosts/castor.yaml", "  drives: [{ id: a, type: nvme, capacity_gib: 500 }, { id: b, type: ssd, capacity_gib: 300 }]\n", "")
+	p.mustRemove(t, strings.NewReader(""), "--apply", "--move", "ci/cp-1=castor", "--destroy", "ci/worker-1", "--destroy", "obs/worker-1")
+	p.wantNodes(t, "ci", []string{"borealis", "castor"}, map[string]string{"cp-1": "castor", "worker-2": "borealis"})
 }
 
 func TestHostRemoveRefusesAHostThatAnswersAndHasVMs(t *testing.T) {

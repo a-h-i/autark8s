@@ -35,17 +35,7 @@
       "additionalProperties": false,
       "required": ["roots"],
       "properties": {
-        "roots": {
-          "description": "PEM files of CERTIFICATE blocks, each a path from the project's root: no absolute path, no .. part",
-          "type": "array",
-          "minItems": 1,
-          "uniqueItems": true,
-          "items": {
-            "type": "string",
-            "pattern": "^[^\\n]+$",
-            "not": { "pattern": "^/|(^|/)\\.\\.(/|$)" }
-          }
-        }
+        "roots": { "$ref": "#/$defs/rootFiles" }
       }
     },
     "certificates": {
@@ -225,6 +215,17 @@
       "type": "string",
       "pattern": "^[^@\\s\"$]+@[^@\\s\"$]+\\.[^@\\s\"$]+$"
     },
+    "rootFiles": {
+      "description": "PEM files of CERTIFICATE blocks, each a path from the project's root: no absolute path, no .. part",
+      "type": "array",
+      "minItems": 1,
+      "uniqueItems": true,
+      "items": {
+        "type": "string",
+        "pattern": "^[^\\n]+$",
+        "not": { "pattern": "^/|(^|/)\\.\\.(/|$)" }
+      }
+    },
     "certificateIssuer": {
       "description": "One certificate issuer mechanism, named by its one key",
       "type": "object",
@@ -239,7 +240,8 @@
           "properties": {
             "server": { "$ref": "#/$defs/acmeServer" },
             "email": { "$ref": "#/$defs/acmeEmail" },
-            "challenge": { "const": "dns01" }
+            "challenge": { "const": "dns01" },
+            "ca_roots": { "$ref": "#/$defs/rootFiles" }
           }
         }
       }

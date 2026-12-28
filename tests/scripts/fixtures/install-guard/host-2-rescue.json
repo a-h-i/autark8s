@@ -9,15 +9,11 @@
     "ata-EXAMPLE_HDD_6TB_S0000001": {
       "dev": "/dev/sdb",
       "size": 6001143054336,
-      "pttype": null,
-      "signatures": [],
       "children": []
     },
     "ata-EXAMPLE_HDD_6TB_S0000002": {
       "dev": "/dev/sda",
       "size": 6001143054336,
-      "pttype": null,
-      "signatures": [],
       "children": []
     }
   },

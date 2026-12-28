@@ -7,6 +7,7 @@ package completion
 
 import (
 	"context"
+	"regexp"
 	"slices"
 	"strings"
 
@@ -24,6 +25,9 @@ var Cluster Kind = topology.Clusters
 
 // Host is the kind of a host's name.
 var Host Kind = topology.Hosts
+
+// offered matches a cluster's, a host's or a <cluster>/<vm> name as the schemas allow it; the shell evaluates any other.
+var offered = regexp.MustCompile(`^[a-z][a-z0-9-]*(/[a-z][a-z0-9-]*)?$`)
 
 type lineKey struct{}
 
@@ -106,7 +110,7 @@ func vmsOn(root, host string) ([]string, error) {
 	return vms, nil
 }
 
-// offer is the names of kind in the command's project, or none when they can't be listed.
+// offer is the names of kind in the command's project that the schemas allow, or none when they can't be listed.
 func offer(cmd *cobra.Command, kind Kind) ([]cobra.Completion, cobra.ShellCompDirective) {
 	root, err := flags.ProjectRoot(cmd)
 	if err != nil {
@@ -116,5 +120,6 @@ func offer(cmd *cobra.Command, kind Kind) ([]cobra.Completion, cobra.ShellCompDi
 	if err != nil {
 		return nil, cobra.ShellCompDirectiveNoFileComp
 	}
+	names = slices.DeleteFunc(names, func(name string) bool { return !offered.MatchString(name) })
 	return names, cobra.ShellCompDirectiveNoFileComp
 }

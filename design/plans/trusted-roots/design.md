@@ -48,7 +48,6 @@ autark8s.yaml                trust/company-root.pem
 The order they are built in, and the rules each one follows.
 
 - **Iterations 1 to 3c are built:** 1 settled the setting. 2, 3 and 5 can be built side by side; 4 follows 3.
-- **[#147](https://github.com/a-h-i/autark8s/issues/147) comes before iteration 4,** as its own piece: the demo needs a cluster issuer that takes certificates from the dev platform's ACME service.
 - **Each iteration is one pull request** that changes the docs it affects and adds its release note.
 - **Each "Done when" has two parts:** what the checks and tests show, and a named run on a live machine, by hand, with its evidence in the pull request. The dev platform's end-to-end run is not built, so nothing runs the live part by itself.
 - **A caller that gets the bundle still reaches a public endpoint.** That is proven live once, in iteration 3, not for each caller.
