@@ -176,11 +176,11 @@ components() {
 }
 
 # new_cluster <name>: a cluster folder named <name> in the project, as `autark8s cluster sync`
-# and a copy of another cluster's kustomization.yaml files and <cluster>.autark8s.yaml make it.
+# and a copy of another cluster's kustomization.yaml files and <cluster>.autark8s.yaml make it. It sends no signals.
 new_cluster() {
   local d=$clusters/$1
   mkdir "$d"
-  yq ".name = \"$1\" | .api_hostname = \"k8s.$1.infra.example.com\"" "$project/topology/clusters/ci.yaml" >"$project/topology/clusters/$1.yaml"
+  yq ".name = \"$1\" | .api_hostname = \"k8s.$1.infra.example.com\" | .telemetry.signals = []" "$project/topology/clusters/ci.yaml" >"$project/topology/clusters/$1.yaml"
   cp "$clusters/ci/kustomization.yaml" "$d/"
   cp "$clusters/ci/ci.autark8s.yaml" "$d/$1.autark8s.yaml"
   yq -i "(.resources[] | select(. == \"ci.autark8s.yaml\")) = \"$1.autark8s.yaml\"" "$d/kustomization.yaml"
