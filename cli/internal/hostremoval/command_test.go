@@ -15,7 +15,6 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"runtime"
 	"slices"
 	"strings"
 	"sync"
@@ -26,6 +25,7 @@ import (
 	"github.com/a-h-i/autark8s/cli/internal/hostremoval"
 	"github.com/a-h-i/autark8s/cli/internal/tofu"
 	"github.com/a-h-i/autark8s/cli/internal/tool"
+	"github.com/a-h-i/autark8s/cli/internal/tool/tooltest"
 	"github.com/a-h-i/autark8s/cli/internal/topology"
 )
 
@@ -36,8 +36,8 @@ type removalProject struct{ root string }
 // answering is the file a test puts in a project whose host answers.
 const answering = "answers"
 
-// TestMain puts stubs of findmnt and sops first on PATH for every test, so that the tests can run at once, and has a host
-// answer when its project says so.
+// TestMain puts stubs of sops and of the runtime folder's checks first on PATH for every test, so that the tests can
+// run at once, and has a host answer when its project says so.
 func TestMain(m *testing.M) { os.Exit(runTests(m)) }
 
 func runTests(m *testing.M) int {
@@ -46,10 +46,9 @@ func runTests(m *testing.M) int {
 		panic(err)
 	}
 	defer os.RemoveAll(dir)
-	for name, script := range map[string]string{
-		"findmnt": "#!/bin/sh\necho tmpfs\n",
-		"sops":    "#!/bin/sh\nprintf stub-passphrase-of-a-test\n",
-	} {
+	stubs := map[string]string{"sops": "#!/bin/sh\nprintf stub-passphrase-of-a-test\n"}
+	maps.Copy(stubs, tooltest.RuntimeDirStubs)
+	for name, script := range stubs {
 		if err := os.WriteFile(filepath.Join(dir, name), []byte(script), 0o755); err != nil {
 			panic(err)
 		}
@@ -93,9 +92,6 @@ func removalHostFile(name, address string, memory int, pools string) string {
 
 func newRemovalProject(t *testing.T) *removalProject {
 	t.Helper()
-	if runtime.GOOS != "linux" {
-		t.Skip("findmnt is Linux's")
-	}
 	for _, name := range []string{"tofu", "yq"} {
 		if _, err := exec.LookPath(name); err != nil {
 			if os.Getenv("CI") != "" {
