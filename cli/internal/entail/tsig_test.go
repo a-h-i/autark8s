@@ -134,6 +134,21 @@ func TestANewProviderGetsAKeyAndAFileMissingOneIsMadeFromTheOther(t *testing.T) 
 	}
 }
 
+func TestANewProvidersKeyJoinsTheKeysTheFilesHold(t *testing.T) {
+	root, env := tsigProject(t)
+	writeTSIG(t, root, env, "main")
+	main := tsigKey(t, env, controllersTSIG, "main")
+	if paths := writeTSIG(t, root, env, "main", "aws"); !slices.Equal(paths, []string{controllersTSIG, configsTSIG}) {
+		t.Errorf("wrote %v", paths)
+	}
+	aws := tsigKey(t, env, controllersTSIG, "aws")
+	for _, rel := range []string{controllersTSIG, configsTSIG} {
+		if tsigKey(t, env, rel, "main") != main || tsigKey(t, env, rel, "aws") != aws {
+			t.Errorf("%s: main's key changed, or aws's differs between the files", rel)
+		}
+	}
+}
+
 func readFile(t *testing.T, root, rel string) string {
 	t.Helper()
 	raw, err := os.ReadFile(filepath.Join(root, rel))

@@ -207,6 +207,13 @@ func TestAClustersOwnAdditionsKeepItsAlloy(t *testing.T) {
 		"a patch written in place":                {"patches:\n  - target: { name: alloy }\n    patch: '[]'\n", nil, "the patch of alloy"},
 		"a patch in place that names its object":  {"patches:\n  - patch: |\n      kind: Namespace\n      metadata: { name: alloy }\n", nil, "the patch of Namespace alloy"},
 		"a generator":                             {"configMapGenerator:\n  - { name: alloy-node, namespace: alloy, behavior: merge }\n", nil, "alloy-node"},
+		"a patch aimed at its namespace":          {"patches:\n  - target: { kind: DaemonSet, name: ours, namespace: alloy }\n    patch: '[]'\n", nil, "the patch of ours"},
+		"a folder that sets its namespace":        {"resources:\n  - drop\n", map[string]string{"kustomization.yaml": "namespace: alloy\nresources: [rules.yaml]\n", "rules.yaml": "kind: ConfigMap\nmetadata: { name: rules }\n"}, "drop"},
+		"a folder with a patch aimed at it":       {"components:\n  - drop\n", map[string]string{"kustomization.yaml": "kind: Component\npatches:\n  - target: { name: alloy }\n    patch: '[]'\n"}, "drop"},
+		"a folder with a patch in place":          {"components:\n  - drop\n", map[string]string{"kustomization.yaml": "kind: Component\npatches:\n  - patch: |\n      kind: DaemonSet\n      metadata: { name: ours, namespace: alloy }\n"}, "drop"},
+		"a folder with a patch in a file":         {"components:\n  - drop\n", map[string]string{"kustomization.yaml": "kind: Component\npatches:\n  - path: patch.yaml\n", "patch.yaml": "kind: DaemonSet\nmetadata: { name: ours, namespace: alloy }\n"}, "drop"},
+		"a patch of another namespace's object":   {"patches:\n  - path: drop/patch.yaml\n", map[string]string{"patch.yaml": "kind: Deployment\nmetadata: { name: ours, namespace: ours }\n"}, ""},
+		"another namespace":                       {"resources:\n  - drop/namespace.yaml\n", map[string]string{"namespace.yaml": "kind: Namespace\nmetadata: { name: ours }\n"}, ""},
 		"another namespace's":                     {"resources:\n  - drop/policy.yaml\npatches:\n  - target: { name: alloy, namespace: monitoring }\n    patch: '[]'\n", map[string]string{"policy.yaml": "kind: NetworkPolicy\nmetadata: { name: alloy, namespace: ours }\n"}, ""},
 		"a file that is not there":                {"resources:\n  - drop\n", nil, ""},
 		"a folder that takes itself in":           {"resources:\n  - drop\n", map[string]string{"kustomization.yaml": "resources: [../drop]\n"}, ""},
@@ -395,5 +402,10 @@ func TestASyncMovesTheSettingsOfV02(t *testing.T) {
 	sync(t, root)
 	if got, want := read(t, root, list), "kind: Kustomization\nresources:\n  - generated\n"; got != want {
 		t.Errorf("both listed gives:\n%s", got)
+	}
+	write(t, root, list, "kind: Kustomization\nresources:\n  - repo-vars.yaml\n")
+	sync(t, root)
+	if got, want := read(t, root, list), "kind: Kustomization\nresources:\n  - repo-vars.yaml\n  - generated\n"; got != want {
+		t.Errorf("neither listed gives:\n%s", got)
 	}
 }
