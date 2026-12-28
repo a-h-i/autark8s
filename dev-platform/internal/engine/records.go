@@ -46,16 +46,17 @@ func (e *Engine) Records(ctx context.Context, namespace string) ([]protocol.Reco
 	records := []protocol.Record{}
 	for _, zone := range zones {
 		z.Name = zone
-		addresses, err := z.addresses(ctx)
+		owners, err := z.recordOwners(ctx)
 		if err != nil {
 			return nil, err
 		}
-		for _, a := range addresses {
-			name := strings.TrimSuffix(strings.ToLower(a.Hdr.Name), ".")
+		for name, owner := range owners {
 			if closestZone(name, zones) != zone || reservedService(name, zones[0]) != "" || nameServerRecord(name, zones) {
 				continue
 			}
-			records = append(records, protocol.Record{Name: name, Address: a.A.String()})
+			for _, a := range owner.addresses {
+				records = append(records, protocol.Record{Name: name, Address: a.A.String()})
+			}
 		}
 	}
 	slices.SortFunc(records, func(a, b protocol.Record) int {
@@ -85,30 +86,24 @@ func nameServerRecord(name string, zones []string) bool {
 }
 
 // recordTarget resolves a relative or full name and reads its current A records from the closest zone.
-func (e *Engine) recordTarget(ctx context.Context, namespace, given string) (dnsZone, string, []*dns.A, error) {
+func (e *Engine) recordTarget(ctx context.Context, namespace, given string) (dnsZone, string, recordOwner, error) {
 	z, zones, err := e.recordZones(ctx, namespace)
 	if err != nil {
-		return z, "", nil, err
+		return z, "", recordOwner{}, err
 	}
 	name, err := namespaceDNSName(zones[0], given, "record")
 	if err != nil {
-		return z, "", nil, err
+		return z, "", recordOwner{}, err
 	}
 	if nameServerRecord(name, zones) {
-		return z, "", nil, fail(protocol.CodeRefused, "%s is reserved for the name server: choose another name", name)
+		return z, "", recordOwner{}, fail(protocol.CodeRefused, "%s is reserved for the name server: choose another name", name)
 	}
 	z.Name = closestZone(name, zones)
-	addresses, err := z.addresses(ctx)
+	owners, err := z.recordOwners(ctx)
 	if err != nil {
-		return z, "", nil, err
+		return z, "", recordOwner{}, err
 	}
-	var old []*dns.A
-	for _, a := range addresses {
-		if strings.EqualFold(a.Hdr.Name, dns.Fqdn(name)) {
-			old = append(old, a)
-		}
-	}
-	return z, name, old, nil
+	return z, name, owners[name], nil
 }
 
 // AddRecord adds one IPv4 address unless already present and refuses to replace other addresses.
@@ -124,13 +119,16 @@ func (e *Engine) AddRecord(ctx context.Context, namespace, given, address string
 	if err != nil {
 		return unchanged, err
 	}
-	for _, rr := range old {
+	if old.alias {
+		return unchanged, fail(protocol.CodeConflict, "%s is an alias: choose another name for the address", name)
+	}
+	for _, rr := range old.addresses {
 		if rr.A.String() == address {
 			return unchanged, nil
 		}
 	}
-	if len(old) > 0 {
-		return unchanged, fail(protocol.CodeConflict, "%s already points to %s: remove its addresses first to change them", name, old[0].A)
+	if len(old.addresses) > 0 {
+		return unchanged, fail(protocol.CodeConflict, "%s already points to %s: remove its addresses first to change them", name, old.addresses[0].A)
 	}
 	update := new(dns.Msg).SetUpdate(dns.Fqdn(z.Name))
 	a := &dns.A{Hdr: dns.RR_Header{Name: dns.Fqdn(name), Rrtype: dns.TypeA, Ttl: 60}, A: ip.AsSlice()}
@@ -147,16 +145,16 @@ func (e *Engine) RemoveRecord(ctx context.Context, namespace, given string) (pro
 	e.mu.Lock()
 	defer e.mu.Unlock()
 	z, _, old, err := e.recordTarget(ctx, namespace, given)
-	if err != nil || len(old) == 0 {
+	if err != nil || len(old.addresses) == 0 {
 		return protocol.RecordChange{}, err
 	}
 	update := new(dns.Msg).SetUpdate(dns.Fqdn(z.Name))
 	var removed []string
-	for _, a := range old {
+	for _, a := range old.addresses {
 		update.Used([]dns.RR{a})
 		removed = append(removed, a.A.String())
 	}
-	update.RemoveRRset([]dns.RR{old[0]})
+	update.RemoveRRset([]dns.RR{old.addresses[0]})
 	if err := z.applyRecords(ctx, update); err != nil {
 		return protocol.RecordChange{}, err
 	}
@@ -171,8 +169,14 @@ func (z dnsZone) signRecordRequest(request *dns.Msg) map[string]string {
 	return map[string]string{key: z.Secret}
 }
 
-// addresses reads all A records from a signed transfer, discarding incomplete results.
-func (z dnsZone) addresses(ctx context.Context) ([]*dns.A, error) {
+// recordOwner holds the addresses or alias found at one DNS name.
+type recordOwner struct {
+	addresses []*dns.A
+	alias     bool
+}
+
+// recordOwners reads addresses and aliases from a signed transfer, discarding incomplete results.
+func (z dnsZone) recordOwners(ctx context.Context) (map[string]recordOwner, error) {
 	ctx, cancel := context.WithTimeout(ctx, dnsUpdateLimit)
 	defer cancel()
 	conn, err := (&net.Dialer{}).DialContext(ctx, "tcp4", z.At.String())
@@ -187,18 +191,26 @@ func (z dnsZone) addresses(ctx context.Context) ([]*dns.A, error) {
 	if err != nil {
 		return nil, fail(protocol.CodeInternal, "cannot request zone %s: %v", z.Name, err)
 	}
-	var addresses []*dns.A
+	owners := make(map[string]recordOwner)
 	for part := range parts {
 		if part.Error != nil {
 			return nil, fail(protocol.CodeInternal, "cannot verify or read zone %s: %v", z.Name, part.Error)
 		}
 		for _, rr := range part.RR {
-			if a, ok := rr.(*dns.A); ok {
-				addresses = append(addresses, a)
+			name := strings.TrimSuffix(strings.ToLower(rr.Header().Name), ".")
+			owner := owners[name]
+			switch r := rr.(type) {
+			case *dns.A:
+				owner.addresses = append(owner.addresses, r)
+			case *dns.CNAME:
+				owner.alias = true
+			default:
+				continue
 			}
+			owners[name] = owner
 		}
 	}
-	return addresses, nil
+	return owners, nil
 }
 
 // applyRecords sends a conditional update and requires a signed answer.
@@ -215,7 +227,7 @@ func (z dnsZone) applyRecords(ctx context.Context, request *dns.Msg) error {
 	case dns.RcodeSuccess:
 		return nil
 	case dns.RcodeYXRrset, dns.RcodeNXRrset:
-		return fail(protocol.CodeConflict, "the address changed or an alias exists: check record ls --namespace %s", z.KeyName)
+		return fail(protocol.CodeConflict, "%s changed during the update: try again", strings.TrimSuffix(request.Ns[0].Header().Name, "."))
 	default:
 		return fail(protocol.CodeInternal, "DNS refused the request for %s (code %d): run autark8s-dev namespace up %s", z.Name, answer.Rcode, z.KeyName)
 	}

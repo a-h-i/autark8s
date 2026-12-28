@@ -780,13 +780,11 @@ And a record in the namespace's suffix, which is its first zone, and its name re
 
 ```sh
 zone=$(autark8s-dev zone ls --namespace dev | head -n 1)
-autark8s-dev service show dns --namespace dev
-(umask 077 && autark8s-dev service show dns --namespace dev --json |
-  jq -r '"key \"\(.key.name)\" { algorithm \(.key.algorithm); secret \"\(.key.secret)\"; };"' >dev.key)
-printf 'server 198.51.100.1 10053\nzone %s\nupdate add web.%s 300 A 198.51.100.10\nsend\n' "$zone" "$zone" |
-  nsupdate -k dev.key
+autark8s-dev record add web 198.51.100.10 --namespace dev
+autark8s-dev record ls --namespace dev
 resolvectl query "web.$zone"
 ssh root@198.51.100.10 getent hosts "web.$zone"
+autark8s-dev record rm web --namespace dev
 ```
 
 And a zone of its own for a cluster, `lab.dev.u<uid>.autark8s.internal`:
@@ -871,6 +869,7 @@ ssh root@198.51.100.10 'dev=$(grep -lx 02:00:00:00:00:01 /sys/class/net/*/addres
 - `bucket ls`, `bucket add`, `bucket set` and `bucket rm` print a table of the namespace's buckets, their versioning and object lock.
 - `user ls`, `user add` and `user rm` print a table of the namespace's users, their roles and email addresses.
 - `zone ls`, `zone add` and `zone rm` print the namespace's zones, its suffix first, one to a line.
+- `record add <name> <address>` adds an IPv4 address. Give the name relative to the suffix or in full. `record ls` prints full names and addresses. `record rm <name>` prints every address it removed. When there was none, it says so on standard error and exits 0.
 - `ca show` prints the root in PEM, and with `--json` also its subject, fingerprint and end of validity, and the intermediate.
 - `--ssh-key` reads a public key file; each line that is not empty or a comment is one key. A private key is refused.
 - `--json` prints the engine's answer as it is, for scripts, and a failure as the engine's error body on stderr.

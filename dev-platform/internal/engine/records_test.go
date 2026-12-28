@@ -61,8 +61,11 @@ func TestRecordsFromDNS(t *testing.T) {
 	if _, err := w.client.AddRecord(ctx, "dev", "api.lab", "198.51.100.22"); err == nil || !strings.Contains(err.Error(), "api."+labZone+" already points") {
 		t.Errorf("replace: %v", err)
 	}
-	if _, err := w.client.AddRecord(ctx, "dev", "alias.lab", "198.51.100.22"); err == nil || !strings.Contains(err.Error(), "alias exists") {
+	if _, err := w.client.AddRecord(ctx, "dev", "alias.lab", "198.51.100.22"); err == nil || !strings.Contains(err.Error(), "alias."+labZone+" is an alias") {
 		t.Errorf("alias: %v", err)
+	}
+	if _, err := w.client.AddRecord(ctx, "dev", "raced.lab", "198.51.100.22"); err == nil || !strings.Contains(err.Error(), "raced."+labZone+" changed during the update") {
+		t.Errorf("concurrent change: %v", err)
 	}
 	if got, err := w.client.AddRecord(ctx, "dev", "external", "198.51.100.2"); err != nil || got.Changed {
 		t.Errorf("multiple: %v", err)
@@ -130,8 +133,11 @@ func serveRecordZones(t *testing.T, w *world) {
 					for _, ip := range []string{"198.51.100.3", "198.51.100.2"} {
 						records = append(records, &dns.A{Hdr: dns.RR_Header{Name: "external." + zone, Rrtype: dns.TypeA, Class: dns.ClassINET}, A: net.ParseIP(ip)})
 					}
-				} else if added != nil {
-					records = append(records, added)
+				} else {
+					records = append(records, &dns.CNAME{Hdr: dns.RR_Header{Name: "alias." + zone, Rrtype: dns.TypeCNAME, Class: dns.ClassINET}, Target: "target." + zone})
+					if added != nil {
+						records = append(records, added)
+					}
 				}
 				parts := make(chan *dns.Envelope, 2)
 				parts <- &dns.Envelope{RR: records}
@@ -163,7 +169,7 @@ func serveRecordZones(t *testing.T, w *world) {
 				if len(req.Answer) != 2 || req.Answer[0].Header().Class != dns.ClassNONE || req.Answer[1].Header().Rrtype != dns.TypeCNAME {
 					t.Error("missing add prerequisites")
 				}
-				if req.Ns[0].Header().Name == "alias."+zone {
+				if req.Ns[0].Header().Name == "raced."+zone {
 					reply.Rcode = dns.RcodeYXRrset
 				} else {
 					added = req.Ns[0].(*dns.A)
