@@ -72,6 +72,11 @@ func TestLGTMAddedBeforeAnyWriterGetsItsListWithTheFirst(t *testing.T) {
 	}
 	names(t, p.must(t, ingestClusterArgs("ci")...), `(?m)^created `+regexp.QuoteMeta(ingestList)+`$`)
 	p.accepts(t, map[string]string{"ci": p.passwordOf(t, "ci")})
+	for _, made := range []string{ingestList, p.credential("ci")} {
+		if got := readYAML(t, p.path(made))["type"]; got != "Opaque" {
+			t.Errorf("%s has the type %v, want Opaque, as `autark8s secret new` writes it", made, got)
+		}
+	}
 }
 
 func TestAClusterAlreadyNamedHostsKeepsItsLineByHand(t *testing.T) {

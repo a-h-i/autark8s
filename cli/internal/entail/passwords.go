@@ -733,6 +733,7 @@ func stageSecret(ctx context.Context, env tool.Env, rel, namespace, name string,
 		APIVersion string            `yaml:"apiVersion"`
 		Kind       string            `yaml:"kind"`
 		Metadata   map[string]string `yaml:"metadata"`
+		Type       string            `yaml:"type"`
 		StringData map[string]string `yaml:"stringData"`
-	}{"v1", "Secret", map[string]string{"name": name, "namespace": namespace}, values}, fields...)
+	}{"v1", "Secret", map[string]string{"name": name, "namespace": namespace}, "Opaque", values}, fields...)
 }
