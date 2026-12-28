@@ -8,12 +8,19 @@
   - API servers in a cluster are within one minor of each other. A kubelet is never newer than the API server and at most three minors older. The controller manager and the scheduler are never newer than the API server and at most one minor older. No minor is skipped.
   - The order: the API server, then the controller manager and the scheduler, then the kubelets of every node, then kube-proxy. `talosctl upgrade-k8s` follows it.
   - **Ours, not the policy's:** Talos and the CNI support the version before anything else. `talosctl` checks Talos; nothing checks the CNI.
-  - **Open for iteration 10:** the policy says to drain a node before a minor upgrade of its kubelet, and `talosctl upgrade-k8s` neither cordons nor drains.
+  - **Draining (maintainer, 2026-12-28):** the policy says to drain a node before a minor upgrade of its kubelet, and `talosctl upgrade-k8s` neither cordons nor drains. The command offers a way that attempts to drain, for those who want it. It is not the default.
 - **The design page cites the policy and the order,** and has a flowchart of what the commands do, kept true as each iteration is built.
 - **Removed first, so the new guard starts from nothing.**
   - **Objection (line lead), overruled:** until iteration 10 lands, a sync that changes a machine config while an upgrade is still to be run puts the file's version on every node at once, with no order; v0.2.4 has the guard. The maintainer: `main` does not release itself.
   - **Reopen when** a v0.3 release is prepared before iteration 10 is merged.
 - **Rejected:** a line of our own when sync makes a lost node again in the gap, and a refusal of it. Both are rules by case. A refusal would also leave a host lost during an upgrade no way back without steps by hand.
+
+### The platform's own components declare the Kubernetes versions they support
+
+- **Decided (maintainer, 2026-12-28):** beyond upstream's policy, we check the components the platform ships and a cluster can't do without: Cilium, cert-manager, ExternalDNS, TopoLVM and Envoy Gateway. Each declares the Kubernetes versions it supports as a semver range, and the check resolves the ranges against the version asked for, as a package manager resolves declared ranges.
+- **Why:** these are core parts of the platform, and one that does not support a Kubernetes version can break a cluster badly. Upstream's policy has no reason to speak of them.
+- **Kept simple:** ranges, and nothing else.
+- **Open:** where a range is declared and who keeps it true when a component is bumped; which version of a component the check reads, the one a platform release ships or the one a cluster runs; and whether a version outside a range is refused or reported. Iteration 8 was decided as a warning that never refuses.
 
 ### The order after iteration 3
 
