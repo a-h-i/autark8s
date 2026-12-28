@@ -102,8 +102,8 @@ give up: mise exec autark8s@v0.2.0 -- autark8s update --abort
 ```
 
 1. **Fix the files.** In a file with a conflict, git's markers hold three versions of each part it could not merge: `<<<<<<< ours` is yours, `||||||| <release>` is the file as the release you came from shipped it, and `>>>>>>> <version>` as the version ships it. Keep what you need of both and delete the markers.
-   - **`conflict: line <n> has …`** is a setting of yours that the version ended, in a file the update doesn't change. There are no markers: take the setting out as the line says.
-   - **`sops could not take out …`** needs the age key of one of the file's recipients. Go on where that key is.
+   - **`conflict: line <n> has …`** is a setting of yours that the version ended, in a file the update doesn't change. There are no markers: do what the line says. Only files that git tracks are searched.
+   - **`sops could not take out …`** says why: without the age key of one of the file's recipients, go on where that key is. For any other reason, such as a file that was edited without sops, sops' own message is above it.
 2. **Go on** with the first command. There is nothing to stage, and don't commit: it commits the version, with every other change to a tracked file, and goes on. It names any file still unfixed, refuses a pin on a folder, and refuses when `HEAD` has moved since the stop; `git reset --soft <commit>`, the one it names, undoes your commits. A later version can stop again, and a version deployed on its own ends the update after `--continue` as it does after `update` (section 2, step 6).
 3. **Or give up** with the second command. It discards the stopped version's changes: every file a step of that version changed, and your fixes to them, go back to what the last commit holds. It removes the files the version's steps created, checks out where the update started, and deletes the branch with its commits. It refuses, naming them, while a tracked file that no step of the version changed differs from `HEAD`: commit, stash or undo your change first. A file still untracked at the stopped version stays, even one a step edited, unless a step created it.
 

@@ -7,8 +7,10 @@
 package update
 
 import (
+	"errors"
 	"fmt"
 	"os"
+	"os/exec"
 	"path"
 	"path/filepath"
 	"regexp"
@@ -27,23 +29,31 @@ var hostsIngestHeader = RenameText{Path: projectFile, Pairs: [][2]string{{
 const (
 	hostsSecretsFile = "ansible/inventory/group_vars/hosts.sops.yaml"
 	hostsAddressKey  = "alloy_ingest_url_unencrypted"
+	// sopsNoKey is sops' exit code when no key it has opens the file.
+	sopsNoKey = 128
 )
 
 // HostsAddress takes the hosts' own ingest address out of their secrets file with the project's sops, which needs the age key
 // of one of the file's recipients and keeps every other value and the recipients. It stops while sops can't, and while any
-// other file of the project uses the key, which is the person's to resolve.
+// other file git tracks uses the key, which is the person's to resolve.
 type HostsAddress struct{}
 
-// Apply removes the key and returns the secrets file when it had it.
+// Apply removes the key and returns the secrets file when it had it, or when an earlier run that was cut off changed it.
 func (HostsAddress) Apply(env Env) ([]string, error) {
 	had, err := hasHostsAddress(env.Root)
 	if err != nil {
 		return nil, err
 	}
-	var changed []string
+	// Status, unlike a diff with HEAD, also works in a repository without a commit.
+	changed, err := gitFiles(env.Root, "status", "--porcelain", "--untracked-files=no", "--", hostsSecretsFile)
+	if err != nil {
+		return nil, err
+	}
+	if had || len(changed) > 0 {
+		changed = []string{hostsSecretsFile}
+	}
 	var stop Stop
 	if had {
-		changed = append(changed, hostsSecretsFile)
 		args := []string{"unset", hostsSecretsFile, `["` + hostsAddressKey + `"]`}
 		runErr := env.Run(env.Root, "mise", append([]string{"exec", "sops", "--", "sops"}, args...)...)
 		left, err := hasHostsAddress(env.Root)
@@ -51,9 +61,12 @@ func (HostsAddress) Apply(env Env) ([]string, error) {
 			return changed, err
 		}
 		if runErr != nil || left {
-			stop.Files = append(stop.Files, Unsettled{File: hostsSecretsFile, Why: fmt.Sprintf(
-				"sops could not take out %s, which has no effect any more. Going on tries again: it needs the age key of one of the file's recipients. By hand: `mise exec sops -- sops %s %s '%s'`",
-				hostsAddressKey, args[0], args[1], args[2])})
+			why := "sops' own message is above. Settle what it names; going on tries again"
+			var exit *exec.ExitError
+			if errors.As(runErr, &exit) && exit.ExitCode() == sopsNoKey {
+				why = fmt.Sprintf("Going on tries again: it needs the age key of one of the file's recipients. By hand: `mise exec sops -- sops %s %s '%s'`", args[0], args[1], args[2])
+			}
+			stop.Files = append(stop.Files, Unsettled{File: hostsSecretsFile, Why: fmt.Sprintf("sops could not take out %s, which has no effect any more. %s", hostsAddressKey, why)})
 		}
 	}
 	others, err := usesOfHostsAddress(env.Root)
@@ -85,11 +98,15 @@ func hasHostsAddress(root string) (bool, error) {
 	return len(docs) > 0 && len(docs[0].Content) > 0 && yamledit.Key(docs[0].Content[0], hostsAddressKey) != nil, nil
 }
 
-var hostsAddressWord = regexp.MustCompile(`\b` + hostsAddressKey + `\b`)
+var (
+	hostsAddressWord = regexp.MustCompile(`\b` + hostsAddressKey + `\b`)
+	// collectionFolder is the folder of an installed Ansible collection that a file is in.
+	collectionFolder = regexp.MustCompile(`^(?:.*/)?ansible_collections/[^/]+/[^/]+`)
+)
 
-// usesOfHostsAddress names each file git does not ignore that has the key on a line that is no comment, pages aside.
+// usesOfHostsAddress names each file git tracks that has the key on a line that is no comment, pages aside.
 func usesOfHostsAddress(root string) ([]Unsettled, error) {
-	files, err := gitFiles(root, "ls-files", "--cached", "--others", "--exclude-standard")
+	files, err := gitFiles(root, "ls-files", "--cached")
 	if err != nil {
 		return nil, err
 	}
@@ -114,13 +131,15 @@ func usesOfHostsAddress(root string) ([]Unsettled, error) {
 			if !hostsAddressWord.MatchString(line) || strings.HasPrefix(line, "#") || strings.HasPrefix(line, ";") {
 				continue
 			}
-			with := ""
-			if strings.Contains(path.Base(f), ".sops.") {
-				with = " with `sops edit`"
+			advice := "Take it out"
+			if folder := collectionFolder.FindString(path.Dir(f)); folder != "" {
+				advice = fmt.Sprintf("It is in a copy of a collection, so don't edit it: put a version without the name there, or stop tracking the copy with `git rm -r --cached %s` if `mise run ansible-deps` installs it", folder)
+			} else if strings.Contains(path.Base(f), ".sops.") {
+				advice += " with `sops edit`"
 			}
-			out = append(out, Unsettled{File: f, Why: fmt.Sprintf(
-				"conflict: line %d has %s, the hosts' own address, which has no effect any more. Take it out%s; hosts send to observability.ingest in %s",
-				i+1, hostsAddressKey, with, projectFile)})
+			out = append(out, Unsettled{File: f, Kind: Rechecked, Why: fmt.Sprintf(
+				"conflict: line %d has %s, the hosts' own address, which has no effect any more. %s; hosts send to observability.ingest in %s",
+				i+1, hostsAddressKey, advice, projectFile)})
 			break
 		}
 	}

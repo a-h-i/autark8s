@@ -263,6 +263,130 @@ func TestWithoutAKeyTheUpdateStopsAndGoesOnWhereThereIsOne(t *testing.T) {
 	}
 }
 
+func TestAnUpdateCutOffRightAfterSopsWroteStillCommitsTheHostsFile(t *testing.T) {
+	t.Parallel()
+	root := newProject(t, "v0.2.4", "a")
+	ada := newIdentity(t)
+	commitFiles(t, root, map[string]string{hostsFile: encryptFor(t, hostsPlain, ada)})
+	o := toV030(t, ada.String())
+	cut := o
+	cut.Run = func(dir, name string, args ...string) error {
+		err := o.Run(dir, name, args...)
+		if slices.Contains(args, "unset") {
+			panic("cut off")
+		}
+		return err
+	}
+	func() {
+		defer func() { _ = recover() }()
+		_, _ = runUpdate(t, root, cut)
+		t.Error("the update was not cut off")
+	}()
+
+	if res, err := runWith(t, root, o, update.Continue); err != nil {
+		t.Fatalf("%v\n%s", err, res.out)
+	}
+	if got := changedByUpdate(t, root); !slices.Contains(got, hostsFile) {
+		t.Errorf("the commit has %v, want %s in it", got, hostsFile)
+	}
+	if got := git(t, root, "status", "--porcelain"); got != "" {
+		t.Errorf("left uncommitted:\n%s", got)
+	}
+}
+
+func TestAFixedFileIsTakenWhateverItsFormat(t *testing.T) {
+	t.Parallel()
+	for name, c := range map[string]struct{ file, fixed string }{
+		"a page with an underline that looks like a marker": {"docs/hosts.rst", "Hosts\n=======\n"},
+		"a template named like YAML":                        {"ansible/templates/alloy.yaml", "{% if a %}\na: {{ b }}\n{% endif %}\n"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			start := func(t *testing.T) (string, update.Options) {
+				root := newProject(t, "v0.2.4", "a")
+				commitFiles(t, root, map[string]string{c.file: c.fixed + addressKey + "\n"})
+				o := toV030(t, "")
+				if res, err := runUpdate(t, root, o); !errors.Is(err, update.ErrStopped) {
+					t.Fatalf("got %v, want a stop\n%s", err, res.out)
+				}
+				write(t, root, c.file, c.fixed)
+				return root, o
+			}
+			root, o := start(t)
+			if res, err := runWith(t, root, o, update.Continue); err != nil {
+				t.Errorf("--continue after the fix: %v\n%s", err, res.out)
+			}
+			root, o = start(t)
+			if res, err := runWith(t, root, o, update.Abort); err != nil {
+				t.Errorf("--abort after the fix: %v\n%s", err, res.out)
+			}
+			if got := read(t, root, c.file); !strings.Contains(got, addressKey) {
+				t.Errorf("--abort did not bring %s back:\n%s", c.file, got)
+			}
+		})
+	}
+}
+
+func TestAFileGitDoesNotTrackIsNoConflict(t *testing.T) {
+	t.Parallel()
+	root := newProject(t, "v0.2.4", "a")
+	write(t, root, "notes.txt", addressKey+": https://x.example.com\n")
+	write(t, root, "locked.txt", "x\n")
+	if err := os.Chmod(filepath.Join(root, "locked.txt"), 0); err != nil {
+		t.Fatal(err)
+	}
+	if res, err := runUpdate(t, root, toV030(t, "")); err != nil {
+		t.Fatalf("%v\n%s", err, res.out)
+	}
+}
+
+func TestACommittedCollectionIsToBeUntrackedNotEdited(t *testing.T) {
+	t.Parallel()
+	const folder = "ansible/collections/ansible_collections/autark8s/host"
+	root := newProject(t, "v0.2.4", "a")
+	write(t, root, folder+"/roles/alloy/defaults/main.yml", addressKey+": \"\"\n")
+	git(t, root, "add", "--force", folder)
+	git(t, root, "commit", "-q", "-m", "a vendored collection")
+	o := toV030(t, "")
+
+	res, err := runUpdate(t, root, o)
+	if !errors.Is(err, update.ErrStopped) {
+		t.Fatalf("got %v, want a stop\n%s", err, res.out)
+	}
+	if !strings.Contains(res.out, "git rm -r --cached "+folder+"`") || strings.Contains(res.out, "Take it out") {
+		t.Errorf("the advice for a collection:\n%s", res.out)
+	}
+	git(t, root, "rm", "-r", "-q", "--cached", folder)
+	if res, err := runWith(t, root, o, update.Continue); err != nil {
+		t.Fatalf("--continue after the advice: %v\n%s", err, res.out)
+	}
+}
+
+func TestWhatSopsRefusesForAnotherReasonIsNotBlamedOnTheAgeKey(t *testing.T) {
+	t.Parallel()
+	ada := newIdentity(t)
+	for name, content := range map[string]string{
+		"a MAC that does not match": "added_unencrypted: 1\n" + encryptFor(t, hostsPlain, ada),
+		"a file not encrypted":      hostsPlain,
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			root := newProject(t, "v0.2.4", "a")
+			commitFiles(t, root, map[string]string{hostsFile: content})
+			res, err := runUpdate(t, root, toV030(t, ada.String()))
+			if !errors.Is(err, update.ErrStopped) {
+				t.Fatalf("got %v, want a stop\n%s", err, res.out)
+			}
+			if strings.Contains(res.out, "age key") || !strings.Contains(res.out, "  "+hostsFile+": sops could not take out "+addressKey) {
+				t.Errorf("the stop:\n%s", res.out)
+			}
+			if got := read(t, root, hostsFile); got != content {
+				t.Errorf("the file changed:\n%s", got)
+			}
+		})
+	}
+}
+
 func TestTheHeaderSaysThatHostsFollowTheIngestToo(t *testing.T) {
 	t.Parallel()
 	root := newProject(t, "v0.2.4", "a")

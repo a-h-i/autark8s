@@ -21,7 +21,8 @@ import (
 // stop saves the state of an update that stopped at version v, with the files its steps changed uncommitted, and
 // prints what the operator must do.
 func (o Options) stop(st *state, v string, stopped []Unsettled) error {
-	st.Pending.Stopped, st.Pending.Named = true, files(stopped)
+	st.Pending.Stopped, st.Pending.Named, st.Pending.Rechecked = true, nil, nil
+	st.Pending.name(stopped)
 	if err := st.save(o.Root); err != nil {
 		return err
 	}
@@ -47,15 +48,6 @@ func printUnsettled(out io.Writer, stopped []Unsettled) {
 			return
 		}
 	}
-}
-
-// files lists the files of stopped.
-func files(stopped []Unsettled) []string {
-	out := make([]string, len(stopped))
-	for i, u := range stopped {
-		out[i] = u.File
-	}
-	return out
 }
 
 // runbookURL is the procedure that says how to settle a stop.
@@ -215,7 +207,7 @@ func (o Options) abortState(st *state) error {
 	p := st.pending()
 	var others []string
 	for _, f := range differing {
-		if !slices.Contains(p.Changed, f) && !slices.Contains(p.Named, f) {
+		if !slices.Contains(p.Changed, f) && !slices.Contains(p.Named, f) && !slices.Contains(p.Rechecked, f) {
 			others = append(others, "  "+f)
 		}
 	}
