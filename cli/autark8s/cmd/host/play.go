@@ -30,13 +30,15 @@ type playVerb struct {
 	name, playbook, short, long, example string
 	// install gives each host a new passphrase before the real run, and answers the install's warnings with the yes.
 	install bool
+	// needsPassword refuses a project that states an ingest and lacks the hosts' password for it.
+	needsPassword bool
 	// neverAsks makes a run without --apply end after the dry run.
 	neverAsks bool
 }
 
 var playVerbs = []playVerb{
 	{
-		name: "install", playbook: "install", install: true,
+		name: "install", playbook: "install", install: true, needsPassword: true,
 		short: "Install hosts from scratch, erasing every drive",
 		long: "Installs AlmaLinux on each host from whatever Linux it runs, its installed system or a provider's rescue system, as its host file describes it. **It erases every drive of the server.**\n\n" +
 			"The dry run prints, per host, the kickstart, the drives it would erase and what they hold, the VMs that run there, and what it found as refusals, warnings and information. " +
@@ -46,9 +48,10 @@ var playVerbs = []playVerb{
 		example: "  autark8s host install host-1\n  autark8s host install host-1 host-2 --apply",
 	},
 	{
-		name: "configure", playbook: "host",
+		name: "configure", playbook: "host", needsPassword: true,
 		short: "Set up hosts as their files describe them, their drives included",
 		long: "Installs each host's packages, makes its drives match its `storage` block, and sets up SSH, libvirt, the bridges and VLANs of its clusters, the firewall, the API proxy and the exporters. " +
+			"Alloy sends the host's telemetry to `observability.ingest` of `autark8s.yaml`; in a project that states none, it is installed and off, and one that ran is stopped. " +
 			"The dry run shows the storage plan first, what it would erase, resize and create, then what each role would change.\n\n" +
 			"Read the storage plan before applying: making the drives match can erase them. In a terminal it then asks; outside one it changes the hosts only with `--apply`.",
 		example: "  autark8s host configure host-1 host-2\n  autark8s host configure host-1 -- --diff\n  autark8s host configure host-1 --apply",
@@ -56,7 +59,7 @@ var playVerbs = []playVerb{
 	{
 		name: "update", playbook: "update",
 		short:   "Update every package of hosts",
-		long:    "Updates every package on each host to the newest its repositories have. The dry run lists what would change; in a terminal it then asks, outside one it updates only with `--apply`.",
+		long:    "Updates every package on each host to the newest its repositories have, and Alloy to the version the release names. An Alloy that runs is restarted when its version changed; one that is off stays off. The dry run lists what would change; in a terminal it then asks, outside one it updates only with `--apply`.",
 		example: "  autark8s host update host-1\n  autark8s host update host-1 host-2 --apply",
 	},
 	{
@@ -138,6 +141,16 @@ func checkHosts(root string, hosts []string) error {
 func runPlay(cmd *cobra.Command, session *interact.Session, v playVerb, env tool.Env, hosts, extra []string) error {
 	root := env.Root()
 	out := cmd.OutOrStdout()
+	// An inventory of the person's own gives the address and the password itself.
+	if v.needsPassword && env.Get("ANSIBLE_INVENTORY") == "" {
+		missing, err := project.MissingHostsPassword(root)
+		if err != nil {
+			return err
+		}
+		if missing != "" {
+			return fmt.Errorf("%s states an ingest, and the hosts have no password for it: %s", project.File, missing)
+		}
+	}
 	play := func(check bool, args []string) error {
 		p := ansible.Play{Playbook: v.playbook, Hosts: hosts, Check: check, Args: args}
 		var written []string

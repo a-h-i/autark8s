@@ -62,7 +62,7 @@ The project states its [ingest](../project/settings.md#observabilityingest). The
 
    It writes Alloy and its writer to `kubernetes/<cluster>/controllers/generated/`. A cluster it still names as one without Alloy lists no signals (step 1), or lacks the file of step 2; the sync says which.
 
-**A host:** hosts share the tenant `hosts`, so there is nothing to add here. `autark8s host configure <host>...` installs Alloy on the hosts you name (it dry-runs first; pass `--apply` outside a terminal) ([install-a-host.md](../procedures/install-a-host.md)).
+**A host:** hosts share the tenant `hosts`, so there is nothing to add here. `autark8s host configure <host>...` sets up Alloy on the hosts you name (it dry-runs first; pass `--apply` outside a terminal) ([install-a-host.md](../procedures/install-a-host.md)).
 
 ## 4. Check, commit and push
 

@@ -107,3 +107,41 @@ func TestAddHostReadsTheHardwareOverSSHOnlyWithReadHardware(t *testing.T) {
 		}
 	}
 }
+
+func TestAddHostNamesThePasswordOnlyForAnIngestWithoutOne(t *testing.T) {
+	const install = "  autark8s host install host-1: shows what the install would erase, then installs\n"
+	for name, c := range map[string]struct {
+		ingest, password bool
+		names            bool
+	}{
+		"no ingest":                          {},
+		"no ingest, and a password":          {password: true},
+		"an ingest, and a password":          {ingest: true, password: true},
+		"an ingest, and no password for it ": {ingest: true, names: true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			root, _ := hostProject(t)
+			if c.ingest {
+				if out, err := run(t, "--project", root, "observability", "set", "--url", ingestOutside, "--apply"); err != nil {
+					t.Fatalf("%v\n%s", err, out)
+				}
+			}
+			if c.password {
+				writeFile(t, filepath.Join(root, hostsPasswordFile), hostsPassword)
+			}
+			out, err := run(t, "--project", root, "host", "add", "host-1", "--address", "198.51.100.10", "--region", "west", "--cpus", "4", "--memory-mib", "65536")
+			if err != nil {
+				t.Fatalf("%v\n%s", err, out)
+			}
+			_, next, _ := strings.Cut(out, "next, once the file describes the host:\n")
+			if !strings.HasSuffix(next, install) {
+				t.Errorf("does not end with the install:\n%s", out)
+			}
+			if c.names {
+				names(t, next, "autark8s secret new "+hostsPasswordFile+" alloy_ingest_password", "sops edit "+hostsPasswordFile)
+			} else if strings.Contains(out, "alloy_ingest_password") || next != install {
+				t.Errorf("names more than the install:\n%s", out)
+			}
+		})
+	}
+}

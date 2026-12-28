@@ -107,16 +107,9 @@ storage:
            ip_last_octet: 11
    ```
 
-4. Set a password for the server's monitoring. The server sends its metrics to a monitoring cluster, which you may add later. Until then any random value does, and `openssl rand -hex 32` prints one:
+4. At your DNS provider, add an `A` record for `k8s.demo.example.com` with the server's IPv4 address. Make it a plain record, not a proxied one.
 
-   ```sh
-   autark8s secret new ansible/inventory/group_vars/hosts.sops.yaml alloy_ingest_password
-   sops edit ansible/inventory/group_vars/hosts.sops.yaml
-   ```
-
-5. At your DNS provider, add an `A` record for `k8s.demo.example.com` with the server's IPv4 address. Make it a plain record, not a proxied one.
-
-6. Pin what OpenTofu uses to create the virtual machines, check everything, and push it. Every check should say `PASS`:
+5. Pin what OpenTofu uses to create the virtual machines, check everything, and push it. Every check should say `PASS`:
 
    ```sh
    tofu -chdir=tofu/clusters/demo init -backend=false

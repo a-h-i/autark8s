@@ -139,13 +139,21 @@ Beside Alloy on a host are the pieces that give it something to send. Ansible in
 | Pressure stall information  | A kernel setting, on at boot                                             | `base`              |
 | The API proxy's metrics     | HAProxy's own endpoint, on a host that runs a control plane              | `api_proxy`         |
 
-- **Alloy is set up the same whether the ingest runs or not,** and retries until it answers.
+- **Alloy follows from the project's ingest,** the same `observability.ingest` that decides a cluster's ([above](#what-decides-a-clusters-alloy)). The host inventory gives each host its address, empty for none.
+  - **With an ingest** Alloy runs, whether the ingest answers or not, and retries until it does. It needs the hosts' password: `host install` and `host configure` stop without it before they do anything, so that no host is left half set up. The other host commands run, since an update or an unlock must not wait for a password.
+  - **With none** Alloy is installed and off. Stating an ingest later is then one `host configure`, and `host update` has one path. Rejected: no package at all until there is an ingest.
+  - **The address has one source.** The inventory sets it as each host's own variable, which wins over the project's `group_vars`. Rejected: an address of the hosts' own in their `group_vars`, a second place that says where telemetry goes.
+  - **Only `host configure` turns Alloy on or off.** It stops a running one once the project states no ingest, so a host follows from the project and not from what ran there before. Rejected: to leave it running, and the project says "no ingest" while its hosts send.
+  - **What was put on a host stays when Alloy is turned off:** its configuration, the password and the audit log's access. Nothing reads them while it is off. Rejected: to take them off, which needs a removal path of its own.
+  - **`host update` restarts an Alloy that runs, and starts none.** The package restarts its service on an upgrade, running or not, so the role sets `RESTART_ON_UPGRADE=false` in `/etc/sysconfig/alloy` and restarts Alloy itself.
+  - **A stop that systemd had to force is cleared.** Alloy with unsent data and an ingest that does not answer outlasts its unit's 20 seconds, and the unit would stay failed on a host where Alloy is meant to be off.
+  - **A password without an ingest is unused, and nothing refuses it.** A project without an ingest dropped it on purpose, as v0.2.4's update states one for every project.
 - **What Alloy collects itself:**
   - host metrics, through its built-in node exporter, with each systemd unit's state;
   - each cgroup's CPU, memory, disk I/O and pressure, through its built-in cAdvisor. A service is one cgroup and so is a VM, so this is what each VM costs its host;
   - its own health;
   - the journal, labelled with the unit that wrote each line;
-  - the SELinux audit log. The role lets Alloy's group read that file and nothing else.
+  - the SELinux audit log. Where Alloy sends, the role lets its group read that file and nothing else.
 - **The two exporters and the API proxy's metrics listen on localhost only,** and Alloy scrapes them there.
   - **The libvirt exporter runs unprivileged:** libvirt's read-only socket is open to every user. It comes from the package `autark8s-libvirt-exporter`. [What its metrics mean](libvirt-exporter.md).
   - **The smartctl exporter runs as root,** which the kernel requires for SMART commands, and keeps only the two capabilities they use. It asks the drives every 5 minutes. It comes from the package `autark8s-smartctl-exporter`.

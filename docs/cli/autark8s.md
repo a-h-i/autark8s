@@ -1676,7 +1676,7 @@ Set up hosts as their files describe them, their drives included
 
 **Synopsis**
 
-Installs each host's packages, makes its drives match its `storage` block, and sets up SSH, libvirt, the bridges and VLANs of its clusters, the firewall, the API proxy and the exporters. The dry run shows the storage plan first, what it would erase, resize and create, then what each role would change.
+Installs each host's packages, makes its drives match its `storage` block, and sets up SSH, libvirt, the bridges and VLANs of its clusters, the firewall, the API proxy and the exporters. Alloy sends the host's telemetry to `observability.ingest` of `autark8s.yaml`; in a project that states none, it is installed and off, and one that ran is stopped. The dry run shows the storage plan first, what it would erase, resize and create, then what each role would change.
 
 Read the storage plan before applying: making the drives match can erase them. In a terminal it then asks; outside one it changes the hosts only with `--apply`.
 
@@ -2019,7 +2019,7 @@ Update every package of hosts
 
 **Synopsis**
 
-Updates every package on each host to the newest its repositories have. The dry run lists what would change; in a terminal it then asks, outside one it updates only with `--apply`.
+Updates every package on each host to the newest its repositories have, and Alloy to the version the release names. An Alloy that runs is restarted when its version changed; one that is off stays off. The dry run lists what would change; in a terminal it then asks, outside one it updates only with `--apply`.
 
 Each host is named by its file in `topology/hosts/`. Arguments after `--` go to `ansible-playbook` as they are.
 
@@ -2157,7 +2157,7 @@ Say where the project's telemetry goes
 
 * [autark8s](#autark8s)	 - Create and maintain autark8s projects
 * [autark8s observability set](#autark8s-observability-set)	 - Send the project's telemetry to a cluster of it, or to an address
-* [autark8s observability unset](#autark8s-observability-unset)	 - Stop sending the clusters' telemetry
+* [autark8s observability unset](#autark8s-observability-unset)	 - Stop sending the project's telemetry
 
 ## autark8s observability set
 
@@ -2206,13 +2206,13 @@ autark8s observability set [flags]
 
 ## autark8s observability unset
 
-Stop sending the clusters' telemetry
+Stop sending the project's telemetry
 
 **Synopsis**
 
 Takes `observability.ingest` out of `autark8s.yaml`, and Alloy with its credential out of what every cluster applies. The credential files stay in the project, so stating the ingest again brings each cluster back as it was.
 
-It stops before it changes a file while a cluster needs Alloy or the ingest's name, and says what to take out first: an addition of the cluster's own to Alloy, Alloy in the cluster's own kustomization, or LGTM. It changes no host: a host that sends goes on sending.
+It stops before it changes a file while a cluster needs Alloy or the ingest's name, and says what to take out first: an addition of the cluster's own to Alloy, Alloy in the cluster's own kustomization, or LGTM. It changes no host: one that sends goes on sending until you run `autark8s host configure` on it, which stops its Alloy. The hosts' password stays in the project too.
 
 In a terminal it asks before it writes; elsewhere it writes nothing without `--apply`.
 

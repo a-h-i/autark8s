@@ -1,54 +1,20 @@
 ---
-- name: Refuse a host without the ingest address or password
+- name: Refuse a host with an ingest and no password for it
   ansible.builtin.assert:
-    that:
-      - alloy_ingest_url_unencrypted is defined
-      - alloy_ingest_password is defined
+    that: alloy_ingest_password | default('', true) | length > 0
     fail_msg: >-
-      alloy_ingest_url_unencrypted or alloy_ingest_password isn't set: an admin sets
-      observability.ingest or dns.infra.zone in autark8s.yaml,
-      and adds alloy_ingest_password to ansible/inventory/group_vars/hosts.sops.yaml.
+      alloy_ingest_password isn't set, and the project states an ingest:
+      an admin adds it to ansible/inventory/group_vars/hosts.sops.yaml.
     quiet: true
+  when: alloy_ingest_url | length > 0
 
 - name: Install Alloy at the version this role names
   ansible.builtin.import_tasks: install.yml
 
-- name: Let the alloy group read the audit log
-  ansible.builtin.lineinfile:
-    path: /etc/audit/auditd.conf
-    regexp: "^log_group\\s*="
-    line: log_group = alloy
-  notify: Restart auditd
+- name: Send to the project's ingest
+  ansible.builtin.import_tasks: send.yml
+  when: alloy_ingest_url | length > 0
 
-- name: Let the alloy group into the audit log's directory
-  ansible.builtin.file:
-    path: /var/log/audit
-    group: alloy
-    mode: "0750"
-
-- name: Give Alloy the ingest password
-  ansible.builtin.lineinfile:
-    path: /etc/sysconfig/alloy
-    regexp: "^ALLOY_INGEST_PASSWORD="
-    line: "ALLOY_INGEST_PASSWORD={{ alloy_ingest_password }}"
-    mode: "0600"
-  no_log: true
-  notify: Restart alloy
-
-- name: Write Alloy's config
-  ansible.builtin.template:
-    src: config.alloy.j2
-    dest: /etc/alloy/config.alloy
-    owner: root
-    group: alloy
-    mode: "0640"
-  notify: Reload alloy
-
-- name: Run Alloy
-  ansible.builtin.systemd_service:
-    name: alloy
-    enabled: true
-    state: started
-
-- name: Restart Alloy for a trust store newer than it
-  ansible.builtin.import_tasks: trust_store.yml
+- name: Turn Alloy off in a project without an ingest
+  ansible.builtin.import_tasks: off.yml
+  when: alloy_ingest_url | length == 0

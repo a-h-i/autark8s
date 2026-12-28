@@ -65,6 +65,7 @@ func TestObservabilitySetShowsBothAddressesAndWhatIsLeft(t *testing.T) {
 
 func TestObservabilitySetLeavesOnlyWhatIsStillToBeDone(t *testing.T) {
 	p := newIngestProject(t, []string{"mon", "ci"}, "ci")
+	writeFile(t, p.path(hostsPasswordFile), hostsPassword)
 	const configure = "configure the hosts, which send there from then on: autark8s host configure host-1"
 	left := func(out string) []string {
 		_, list, _ := strings.Cut(out, "left for you:\n")

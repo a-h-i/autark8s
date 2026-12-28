@@ -3,10 +3,11 @@
 # License, v. 2.0. If a copy of the MPL was not distributed with this
 # file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-# Sourced by tests/e2e/run for the init stage: a project from `autark8s init`, one host and a cluster without Alloy, then an ingest and the cluster's
-# credential for it, then its signals taken out by command. The host and the cluster are named as the fixture's, so the other stages' steps and judgements serve this one.
+# Sourced by tests/e2e/run for the init stage: a project from `autark8s init`, one host and a cluster without Alloy, then an ingest, the hosts'
+# password and the cluster's credential for it, then its signals and the ingest taken out by command. The host and the cluster are named as the fixture's, so the other stages' steps and judgements serve this one.
 
 E2E_INGEST_FILE=kubernetes/small/controllers/alloy/alloy-ingest.sops.yaml
+E2E_HOSTS_PASSWORD_FILE=ansible/inventory/group_vars/hosts.sops.yaml
 # What a command says when it asks for a writer or the credential.
 E2E_ASKS='infra:alloy|alloy-ingest|runs no Alloy'
 
@@ -42,8 +43,63 @@ e2e_init_host() {
     "system": {"on": strenv(DRIVE), "boot_gib": 1, "root_gib": 40, "encrypted": true, "fs": "xfs"},
     "volume_groups": {"vms": {"on": strenv(DRIVE), "encrypted": true}}}' "$p/$E2E_HOST_FILE"
   e2e_host_describe
-  e2e_adopter autark8s secret new ansible/inventory/group_vars/hosts.sops.yaml alloy_ingest_password
-  e2e_adopter sops set ansible/inventory/group_vars/hosts.sops.yaml '["alloy_ingest_password"]' "\"$(openssl rand -hex 32)\""
+}
+
+# e2e_host_alloy <active|inactive> <enabled|disabled> [address]: the host has Alloy's package, its service is so, and its config has the address.
+e2e_host_alloy() {
+  local got
+  e2e_host_ssh rpm -q alloy || return 1
+  got=$(e2e_host_ssh 'echo "$(systemctl is-active alloy) $(systemctl is-enabled alloy)"') || return 1
+  echo "Alloy's service: $got"
+  [[ $got == "$1 $2" ]] || return 1
+  [[ -z ${3:-} ]] || e2e_host_ssh grep -F "\"$3/" /etc/alloy/config.alloy
+}
+
+# e2e_host_vms: the ID and name of each VM that runs on the host; a VM that was started again has another ID.
+e2e_host_vms() { e2e_host_ssh virsh list --id --name; }
+
+# Host-quiet: a host set up with no ingest has Alloy installed and off, and still after a reboot.
+e2e_judge_host_quiet() {
+  [[ ! -e $E2E_PROJECT/$E2E_HOSTS_PASSWORD_FILE ]] || e2e_fail host-quiet "the project has a hosts' password"
+  if e2e_broken init:host-quiet; then
+    e2e_host_ssh systemctl enable --now alloy
+  fi
+  e2e_host_alloy inactive disabled || e2e_fail host-quiet "Alloy is not installed and off after host configure with no ingest"
+  e2e_adopter autark8s host reboot "$E2E_HOST_NAME" --apply
+  e2e_host_alloy inactive disabled || e2e_fail host-quiet "Alloy is not installed and off after a reboot"
+}
+
+# Host-sends: with the ingest stated host configure asks for the password, and once it is made the host's Alloy runs with the ingest's address.
+e2e_judge_host_sends() {
+  local log=$E2E_WORK/host-refused.log url
+  url=https://telemetry.$(e2e_init_suffix)
+  if e2e_adopter autark8s host configure "$E2E_HOST_NAME" --apply >"$log" 2>&1; then
+    e2e_fail host-sends "host configure ran with an ingest and no password"
+  fi
+  cat "$log"
+  rg -qF "$E2E_HOSTS_PASSWORD_FILE" "$log" || e2e_fail host-sends "the refusal does not name the password's file"
+  e2e_adopter autark8s secret new "$E2E_HOSTS_PASSWORD_FILE" alloy_ingest_password
+  e2e_adopter sops set "$E2E_HOSTS_PASSWORD_FILE" '["alloy_ingest_password"]' "\"$(openssl rand -hex 32)\""
+  e2e_adopter autark8s host configure "$E2E_HOST_NAME" --apply
+  if e2e_broken init:host-sends; then
+    e2e_host_ssh systemctl stop alloy
+  fi
+  e2e_host_alloy active enabled "$url" || e2e_fail host-sends "Alloy does not run, enabled, with the stated address"
+}
+
+# Host-stops: once the ingest is dropped, host configure turns the host's Alloy off, and its VMs run on.
+e2e_judge_host_stops() {
+  local vms
+  e2e_adopter autark8s observability unset --apply
+  e2e_host_alloy active enabled || e2e_fail host-stops "Alloy stopped before host configure"
+  vms=$(e2e_host_vms)
+  [[ -n $vms ]] || e2e_fail host-stops "no VM runs on the host"
+  e2e_adopter autark8s host configure "$E2E_HOST_NAME" --apply
+  if e2e_broken init:host-stops; then
+    e2e_host_ssh systemctl start alloy
+  fi
+  e2e_host_alloy inactive disabled || e2e_fail host-stops "Alloy is not off after host configure with the ingest dropped"
+  [[ $(e2e_host_vms) == "$vms" ]] || e2e_fail host-stops "a VM of the host did not run on"
 }
 
 # The cluster of `cluster add`, with the bucket's credentials and the quickstart's worker.
@@ -229,9 +285,10 @@ e2e_init_stage() {
   e2e_step hosts "$E2E_WORK/hosts.log" e2e_install_pair
   cat "$E2E_WORK/small-host.known_hosts" >"$E2E_HOME/.ssh/known_hosts"
   e2e_step vms "$E2E_WORK/vms.log" e2e_judge_vms
+  e2e_step host-quiet "$E2E_WORK/host-quiet.log" e2e_judge_host_quiet
   e2e_cluster_stage
-  for step in quiet waits runs fewer none; do
-    e2e_step "$step" "$E2E_WORK/$step.log" "e2e_judge_$step"
+  for step in quiet waits host-sends runs fewer none host-stops; do
+    e2e_step "$step" "$E2E_WORK/$step.log" "e2e_judge_${step//-/_}"
   done
   e2e_say "init: every step passed"
 }

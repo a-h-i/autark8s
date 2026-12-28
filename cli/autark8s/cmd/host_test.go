@@ -394,3 +394,44 @@ func TestWipeNeverAsksAndErasesOnlyWithApply(t *testing.T) {
 		t.Errorf("wrote %q", vars)
 	}
 }
+
+// ingestWithoutPassword is hostProject with an ingest, and file as the hosts' secrets, or none when it is empty.
+func ingestWithoutPassword(t *testing.T, file string) (root, runs string) {
+	t.Helper()
+	root, runs = hostProject(t, "a")
+	if out, err := runIn(t, noTerminal(), "--project", root, "observability", "set", "--url", ingestOutside, "--apply"); err != nil {
+		t.Fatalf("observability set: %v\n%s", err, out)
+	}
+	if file != "" {
+		writeFile(t, filepath.Join(root, hostsPasswordFile), file)
+	}
+	return root, runs
+}
+
+func TestHostConfigureTakesAPasswordNeverFilledInAsNone(t *testing.T) {
+	root, runs := ingestWithoutPassword(t, "alloy_ingest_password: \"\"\nsops: {}\n")
+	_, err := runIn(t, noTerminal(), "--project", root, "host", "configure", "a")
+	if err == nil {
+		t.Fatal("was not refused")
+	}
+	names(t, err.Error(), "sops edit "+hostsPasswordFile)
+	if strings.Contains(err.Error(), "secret new") {
+		t.Errorf("asks for a file that is there: %v", err)
+	}
+	if ran := playbookRuns(t, runs); len(ran) != 0 {
+		t.Errorf("ran %q", ran)
+	}
+}
+
+func TestHostConfigureLeavesThePasswordToAnInventoryOfThePersonsOwn(t *testing.T) {
+	root, runs := ingestWithoutPassword(t, "")
+	custom := filepath.Join(t.TempDir(), "inventory")
+	writeFile(t, custom, "[hosts]\na\n")
+	t.Setenv("ANSIBLE_INVENTORY", custom)
+	if out, err := runIn(t, noTerminal(), "--project", root, "host", "configure", "a"); err != nil {
+		t.Fatalf("%v\n%s", err, out)
+	}
+	if ran := playbookRuns(t, runs); len(ran) != 1 {
+		t.Errorf("ran %q, want the dry run", ran)
+	}
+}

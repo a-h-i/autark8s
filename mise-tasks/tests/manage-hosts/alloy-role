@@ -39,17 +39,17 @@ PLAY
 }
 
 @test "the alloy role refuses a host without the ingest password, before any change" {
-  run ansible-playbook -i localhost, -c local "$BATS_TEST_TMPDIR/play.yml" -e alloy_ingest_url_unencrypted=https://ingest.example.com
+  run ansible-playbook -i localhost, -c local "$BATS_TEST_TMPDIR/play.yml" -e alloy_ingest_url=https://ingest.example.com
   [ "$status" -ne 0 ]
   [[ "$output" == *"alloy_ingest_password isn't set"* ]]
   [[ "$output" == *"group_vars/hosts.sops.yaml"* ]]
   [[ "$output" != *"Add Grafana's RPM repository"* ]]
 }
 
-@test "the alloy role refuses a host without the ingest address, before any change" {
-  run ansible-playbook -i localhost, -c local "$BATS_TEST_TMPDIR/play.yml" -e alloy_ingest_password=placeholder
+@test "the alloy role refuses a host whose ingest password was never filled in, before any change" {
+  run ansible-playbook -i localhost, -c local "$BATS_TEST_TMPDIR/play.yml" -e alloy_ingest_url=https://ingest.example.com -e alloy_ingest_password=
   [ "$status" -ne 0 ]
-  [[ "$output" == *"alloy_ingest_url_unencrypted or alloy_ingest_password isn't set"* ]]
+  [[ "$output" == *"alloy_ingest_password isn't set"* ]]
   [[ "$output" != *"Add Grafana's RPM repository"* ]]
 }
 
@@ -69,7 +69,7 @@ render_config() {
         mode: "0600"
 PLAY
   run ansible-playbook -i localhost, -c local "$BATS_TEST_TMPDIR/render.yml" -e "repo=$repo" -e "out=$BATS_TEST_TMPDIR/config.alloy" \
-    -e alloy_ingest_url_unencrypted=https://ingest.example.com "$@"
+    -e alloy_ingest_url=https://ingest.example.com "$@"
   [ "$status" -eq 0 ] || {
     echo "$output"; return 1
   }

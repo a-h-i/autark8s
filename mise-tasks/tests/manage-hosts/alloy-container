@@ -1,0 +1,79 @@
+#!/usr/bin/env -S scripts/traced bats
+#MISE description="The alloy role on a host that a release before it set up, in a container"
+#MISE depends=["ansible-deps"]
+#MISE sources=[
+#MISE   "scripts/traced",
+#MISE   "ansible/ansible_collections/**",
+#MISE   "images/alma-test-host/Containerfile*",
+#MISE   "scripts/test-slice",
+#MISE   "tests/scripts/test_host.bash",
+#MISE   "!@gitignore",
+#MISE   "!**/__pycache__/**",
+#MISE ]
+#MISE outputs=[".cache/test-notes/manage-hosts-alloy-container"]
+#MISE output="summary"
+#MISE cache={enabled=true, command_inputs=["scripts/test-capabilities"]}
+# shellcheck shell=bats
+# shellcheck disable=SC2154 # test_host.bash sets repo and inventory
+# This Source Code Form is subject to the terms of the Mozilla Public
+# License, v. 2.0. If a copy of the MPL was not distributed with this
+# file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+# The alloy role on an AlmaLinux container with systemd: a host that sends already keeps
+# what it has. Alloy comes from Grafana's repository.
+
+load ../../../tests/scripts/test_host
+
+setup() {
+  repo=$(cd "$BATS_TEST_DIRNAME/../../.." && pwd -P)
+  export BATS_TEST_TIMEOUT=300
+  needs_podman
+  cd "$BATS_TEST_TMPDIR" || return
+  export ANSIBLE_CONFIG=$BATS_TEST_TMPDIR/ansible.cfg ANSIBLE_LOCAL_TEMP=$BATS_TEST_TMPDIR/tmp ANSIBLE_NOCOLOR=1
+  export ANSIBLE_COLLECTIONS_PATH=$repo/ansible:$repo/ansible/collections ANSIBLE_PIPELINING=True
+  : >"$ANSIBLE_CONFIG"
+  start_test_host
+  assert_in_test_host
+  # The image has no auditd, whose log Alloy reads: its config and its folder as the package leaves them, and a restart that does nothing.
+  inside sh -c 'sed -i "s/^enabled=1/enabled=0/" /etc/yum.repos.d/*.repo &&
+    mkdir -p /etc/audit && echo "log_group = root" >/etc/audit/auditd.conf && mkdir -m 0700 /var/log/audit &&
+    ln -s /usr/bin/true /usr/sbin/service'
+  printf '%s\n' '- hosts: hosts' '  roles: [autark8s.host.alloy]' >play.yml
+}
+
+teardown() {
+  stop_test_host
+}
+
+# alloy_role: runs the role for a host that sends to an ingest.
+alloy_role() {
+  run ansible-playbook -i "$inventory" play.yml -e alloy_ingest_url=https://telemetry.example.net -e alloy_ingest_password=sentinel
+  [ "$status" -eq 0 ] || {
+    echo "$output"; return 1
+  }
+}
+
+# state: what the host's Alloy has and is: its files, its access to the audit log, its version and its process.
+state() {
+  inside sh -c 'sha256sum /etc/alloy/* && grep -v "^RESTART_ON_UPGRADE=" /etc/sysconfig/alloy && cat /etc/audit/auditd.conf &&
+    stat -c "%n %U %G %a" /etc/alloy/* /etc/sysconfig/alloy /var/log/audit && rpm -q alloy &&
+    systemctl show -P MainPID alloy && systemctl is-active alloy && systemctl is-enabled alloy'
+}
+
+@test "scenario 8: a host that sends already gets the package's restart turned off, and nothing else changes" {
+  alloy_role
+  # A host of v0.2 has the package's own setting.
+  inside sed -i 's/^RESTART_ON_UPGRADE=.*/RESTART_ON_UPGRADE=true/' /etc/sysconfig/alloy
+  before=$(state)
+  [[ "$before" == *$'\nactive\nenabled' ]]
+  alloy_role
+  [[ "$output" == *"changed=1 "* ]] || {
+    echo "$output"; return 1
+  }
+  [ "$(inside grep ^RESTART_ON_UPGRADE= /etc/sysconfig/alloy)" = RESTART_ON_UPGRADE=false ]
+  diff <(echo "$before") <(state)
+  alloy_role
+  [[ "$output" == *"changed=0 "* ]] || {
+    echo "$output"; return 1
+  }
+}

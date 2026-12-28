@@ -16,7 +16,7 @@ set -eu
 exec /bin/cat "$ANSIBLE_INVENTORY/hosts.yaml"
 PLAYBOOK
   chmod 700 "$work/ansible-playbook" || exit 1
-  env -i HOME="$work" TMPDIR="$work" PATH="$work" "$1" --project "$2" host configure "${host%.yaml}" </dev/null 2>"$work/error" || {
+  env -i HOME="$work" TMPDIR="$work" PATH="$work" "$1" --project "$2" host update "${host%.yaml}" </dev/null 2>"$work/error" || {
     cat "$work/error" >&2; exit 1
   }
 )

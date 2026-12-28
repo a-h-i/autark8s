@@ -55,11 +55,11 @@ func TestInventoryOrderAndScalarTypes(t *testing.T) {
 		if h["provider_id"] != []any{15, "001", 1000, 16, "yes"}[i] {
 			t.Errorf("provider %s: %#v", want, h["provider_id"])
 		}
+		if h["alloy_ingest_url"] != "" {
+			t.Errorf("%s sends to %#v in a project without an ingest", want, h["alloy_ingest_url"])
+		}
 	}
 	vars := group.Hosts.Vars
-	if _, ok := vars["alloy_ingest_url_unencrypted"]; ok {
-		t.Error("unexpected URL")
-	}
 	if !reflect.DeepEqual(vars["admin_ssh_keys"], []any{"first z", "second a"}) {
 		t.Error("wrong keys")
 	}
@@ -122,7 +122,7 @@ func TestInventoryRereadsAndRefusesIncompleteInputs(t *testing.T) {
 	root := t.TempDir()
 	settings := filepath.Join(root, "autark8s.yaml")
 	host := filepath.Join(root, "topology/hosts/a.yaml")
-	write(t, settings, "dns: {infra: {zone: example.org}}", 0600)
+	write(t, settings, "dns: {infra: {zone: example.org}}\nobservability: {ingest: {cluster: observability}}", 0600)
 	write(t, host, "name: a\n"+hostFields, 0600)
 	check := func(want string) {
 		t.Helper()

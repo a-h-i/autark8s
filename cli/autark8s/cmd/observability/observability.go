@@ -73,10 +73,10 @@ func setCommand() *cobra.Command {
 func unsetCommand() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "unset",
-		Short: "Stop sending the clusters' telemetry",
+		Short: "Stop sending the project's telemetry",
 		Long: "Takes `observability.ingest` out of `" + project.File + "`, and Alloy with its credential out of what every cluster applies. The credential files stay in the project, so stating the ingest again brings each cluster back as it was.\n\n" +
 			"It stops before it changes a file while a cluster needs Alloy or the ingest's name, and says what to take out first: an addition of the cluster's own to Alloy, Alloy in the cluster's own kustomization, or LGTM. " +
-			"It changes no host: a host that sends goes on sending.\n\n" +
+			"It changes no host: one that sends goes on sending until you run `autark8s host configure` on it, which stops its Alloy. The hosts' password stays in the project too.\n\n" +
 			"In a terminal it asks before it writes; elsewhere it writes nothing without `--apply`.",
 		Example: "  autark8s observability unset",
 		Args:    cobra.NoArgs,
@@ -236,14 +236,21 @@ func left(cmd *cobra.Command, root string, to project.Ingest, clusters []cluster
 		return err
 	}
 	var next []string
+	configure := "autark8s host configure " + strings.Join(hosts, " ")
+	if len(hosts) == 0 {
+		configure = "autark8s host configure <host>, once you have one"
+	}
 	if !to.Stated() {
-		next = append(next, "the hosts are not changed by this: a host that sends its telemetry goes on sending it")
+		next = append(next, "configure the hosts, which go on sending until then: "+configure)
 	} else {
-		configure := "configure the hosts, which send there from then on"
-		if len(hosts) > 0 {
-			configure += ": autark8s host configure " + strings.Join(hosts, " ")
+		password, err := project.MissingHostsPassword(root)
+		if err != nil {
+			return err
 		}
-		next = append(next, configure)
+		if password != "" {
+			next = append(next, password)
+		}
+		next = append(next, "configure the hosts, which send there from then on: "+configure)
 		if to.Cluster != "" {
 			if _, err := os.Stat(topology.ClusterFile(root, to.Cluster)); errors.Is(err, os.ErrNotExist) {
 				next = append(next, report.NoIngestCluster(to.Cluster))

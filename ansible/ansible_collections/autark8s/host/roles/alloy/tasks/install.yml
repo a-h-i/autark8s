@@ -37,3 +37,10 @@
 - name: End the role in a dry run before Alloy is installed
   ansible.builtin.meta: end_role
   when: ansible_check_mode and alloy_install is changed
+
+# The package's own restart would start an Alloy that is off.
+- name: Keep Alloy's package from restarting it on an upgrade
+  ansible.builtin.lineinfile:
+    path: /etc/sysconfig/alloy
+    regexp: "^RESTART_ON_UPGRADE="
+    line: RESTART_ON_UPGRADE=false

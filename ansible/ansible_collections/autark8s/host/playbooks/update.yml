@@ -1,5 +1,5 @@
 ---
-# Updates every package on a host, and moves Alloy to the version the role names.
+# Updates every package on a host, and moves Alloy to the version the role names. An Alloy that runs is restarted; one that is off stays off.
 - name: Update a host's packages
   hosts: hosts
   tasks:

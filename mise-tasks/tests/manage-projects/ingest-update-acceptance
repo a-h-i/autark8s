@@ -115,7 +115,7 @@ manifests() {
 # hosts_address: where the hosts' Alloy sends. The CLI takes its tools from PATH while the project has no mise.toml.
 hosts_address() {
   mv mise.toml "$BATS_TEST_TMPDIR/mise.toml"
-  capture_inventory "$BATS_FILE_TMPDIR/bin/autark8s" "$project" | yq '.hosts.vars.alloy_ingest_url_unencrypted'
+  capture_inventory "$BATS_FILE_TMPDIR/bin/autark8s" "$project" | yq '[.hosts.hosts[].alloy_ingest_url] | unique | join(" ")'
   mv "$BATS_TEST_TMPDIR/mise.toml" mise.toml
 }
 
@@ -131,8 +131,9 @@ update_states() {
   manifests >"$before"
   comments >"$before.comments"
   [ "$(wc -l <"$before.comments")" -eq 9 ]
-  address=$(hosts_address)
-  [[ $address == https://* ]]
+  # Where v0.2 sends the hosts of a project that states no ingest.
+  address=$(yq '.observability.base_remote_url // "https://observability." + .dns.infra.zone' autark8s.yaml)
+  [[ $address == https://?*.* ]]
 
   run update-project "$project"
   [ "$status" -eq 0 ] || {

@@ -1,0 +1,15 @@
+component: Breaking
+kind: host
+body: |-
+  A host's Alloy now follows from `observability.ingest` in `autark8s.yaml` alone, as each cluster's does. A project that states no ingest sets up its hosts without a monitoring password: Alloy is installed and kept at the release's version, and its service is off ([Hosts](https://github.com/a-h-i/autark8s/blob/main/docs/project/hosts.md#host-configure)). Three things break:
+
+  - **The hosts' own address is gone.** `alloy_ingest_url_unencrypted` in `ansible/inventory/group_vars/hosts.sops.yaml` has no effect any more.
+  - **The fallback address is gone.** Hosts no longer send to `https://observability.<dns.infra.zone>` in a project that states no ingest.
+  - **A host in a project with no ingest stops sending at its next `autark8s host configure`,** which stops and disables its Alloy. The dry run shows it first. What was put on the host before stays there: Alloy's configuration, the password and the access to the audit log.
+
+  In a project that states an ingest and has no `alloy_ingest_password`, `autark8s host install` and `autark8s host configure` stop before the dry run and say how to make it. `autark8s host update` restarts an Alloy that runs when its version changed, and starts none that is off.
+custom:
+  Title: |-
+    A host sends its telemetry to the project's stated ingest, or nowhere.
+  Action: |-
+    look at `observability.ingest` in `autark8s.yaml`. If your hosts send to an address it does not state, state that address with `autark8s observability set`, which moves your clusters to it too. If it is not there and your hosts should go on sending, state it the same way. Take `alloy_ingest_url_unencrypted` out of the hosts' file with `sops edit`. If you run the host commands with an inventory of your own, through `ANSIBLE_INVENTORY`, give the address as `alloy_ingest_url`.

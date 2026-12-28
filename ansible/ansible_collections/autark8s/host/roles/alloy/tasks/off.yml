@@ -1,0 +1,20 @@
+---
+# Stops Alloy and keeps it from starting at boot. Its configuration, password and access to the audit log stay as they are.
+- name: Stop and disable Alloy
+  ansible.builtin.systemd_service:
+    name: alloy
+    enabled: false
+    state: stopped
+
+# An Alloy whose ingest does not answer outlasts its stop timeout, and systemd kills it and calls its unit failed.
+- name: Read whether Alloy's unit is failed
+  ansible.builtin.command: systemctl is-failed alloy # noqa: command-instead-of-module
+  register: alloy_is_failed
+  changed_when: false
+  failed_when: false
+  check_mode: false
+
+- name: Clear the failure of Alloy's unit
+  ansible.builtin.command: systemctl reset-failed alloy # noqa: command-instead-of-module
+  changed_when: true
+  when: alloy_is_failed.rc == 0

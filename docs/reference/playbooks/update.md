@@ -1,6 +1,6 @@
 # The update playbook
 
-Updates every package on a host, and moves Alloy to the version the role names.
+Updates every package on a host, and moves Alloy to the version the role names. An Alloy that runs is restarted; one that is off stays off.
 
 This page is generated from `playbooks/update.yml` in the host collection and the task files it runs: their header comments, task names and modules.
 
@@ -51,9 +51,11 @@ flowchart TB
   n4["Install Alloy"]:::step
   n5[/"Say what a dry run can't show before Alloy is installed"/]:::inform
   n6(["End the role in a dry run before Alloy is installed"]):::stop
+  n7["Keep Alloy's package from restarting it on an upgrade"]:::step
   n1 --> n2
   n2 --> n3
   n3 --> n4
   n4 --> n5
   n5 --> n6
+  n6 --> n7
 ```

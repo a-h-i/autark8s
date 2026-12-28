@@ -657,7 +657,7 @@ From `roles/alloy/tasks/main.yml`.
 
 ```mermaid
 flowchart TB
-  n1{{"Refuse a host without the ingest address or password"}}:::refuse
+  n1{{"Refuse a host with an ingest and no password for it"}}:::refuse
   subgraph p2 ["Install Alloy at the version this role names"]
     n3["Add Grafana's RPM repository"]:::step
     n4[/"Say what a dry run can't show before Grafana's repository is added"/]:::inform
@@ -665,16 +665,24 @@ flowchart TB
     n6["Install Alloy"]:::step
     n7[/"Say what a dry run can't show before Alloy is installed"/]:::inform
     n8(["End the role in a dry run before Alloy is installed"]):::stop
+    n9["Keep Alloy's package from restarting it on an upgrade"]:::step
   end
-  n9["Let the alloy group read the audit log"]:::step
-  n10["Let the alloy group into the audit log's directory"]:::step
-  n11["Give Alloy the ingest password"]:::step
-  n12["Write Alloy's config"]:::step
-  n13["Run Alloy"]:::step
-  subgraph p14 ["Restart Alloy for a trust store newer than it"]
-    n15["Read when Alloy started"]:::step
-    n16["Read when the trust store last changed"]:::step
-    n17["Restart Alloy when it started at or before the trust store's last change"]:::step
+  subgraph p10 ["Send to the project's ingest"]
+    n11["Let the alloy group read the audit log"]:::step
+    n12["Let the alloy group into the audit log's directory"]:::step
+    n13["Give Alloy the ingest password"]:::step
+    n14["Write Alloy's config"]:::step
+    n15["Run Alloy"]:::step
+    subgraph p16 ["Restart Alloy for a trust store newer than it"]
+      n17["Read when Alloy started"]:::step
+      n18["Read when the trust store last changed"]:::step
+      n19["Restart Alloy when it started at or before the trust store's last change"]:::step
+    end
+  end
+  subgraph p20 ["Turn Alloy off in a project without an ingest"]
+    n21["Stop and disable Alloy"]:::step
+    n22["Read whether Alloy's unit is failed"]:::step
+    n23["Clear the failure of Alloy's unit"]:::step
   end
   n1 --> n3
   n3 --> n4
@@ -683,11 +691,15 @@ flowchart TB
   n6 --> n7
   n7 --> n8
   n8 --> n9
-  n9 --> n10
-  n10 --> n11
+  n9 --> n11
   n11 --> n12
   n12 --> n13
-  n13 --> n15
-  n15 --> n16
-  n16 --> n17
+  n13 --> n14
+  n14 --> n15
+  n15 --> n17
+  n17 --> n18
+  n18 --> n19
+  n19 --> n21
+  n21 --> n22
+  n22 --> n23
 ```

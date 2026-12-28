@@ -127,21 +127,22 @@ autark8s cluster sync <cluster>
 
 ### The hosts
 
-Ansible reads the password from `ansible/inventory/group_vars/hosts.sops.yaml`, once for every host:
+A host runs Alloy once the project states an ingest. Make the hosts' password, once for all of them, fill it in with the `sops edit` command it prints, and configure each host:
 
 ```sh
 autark8s secret new ansible/inventory/group_vars/hosts.sops.yaml alloy_ingest_password
+autark8s host configure <host>...
 ```
 
-- **`alloy_ingest_password`** is the one password all hosts share, for the user `hosts`.
-- **The address** is the ingest's, or `https://observability.<dns.infra.zone>` in a project that states none. An `alloy_ingest_url_unencrypted` key in the file takes its place.
-- Change the file with `sops edit`, never in an editor: its integrity check covers the readable value too.
+- **`alloy_ingest_password`** is the one password all hosts share, for the user `hosts`: a random one, such as `openssl rand -hex 32` prints. Its hash goes into `ingest-htpasswd` (above).
+- **The address** is the ingest's, and no file of the hosts changes it.
+- Change the file with `sops edit`, never in an editor.
 - **An ingest whose certificate a private CA signed:** name the CA's root in `trust.roots` of `autark8s.yaml` ([Project settings](../project/settings.md#trustroots)); the host run puts it in each host's trust store, which Alloy reads.
 
 ### Another ingest, or none
 
 - **Move it:** `autark8s observability set --cluster <other>` or `--url <url>` shows the old and the new address and writes every cluster's files.
-- **Stop sending:** `autark8s observability unset`. Take LGTM out first: its listener needs the ingest's name. The credentials' files stay in the project. A host goes on sending.
+- **Stop sending:** `autark8s observability unset`. Take LGTM out first: its listener needs the ingest's name. The credentials' files and the hosts' password stay in the project. A host goes on sending until `autark8s host configure` runs on it, which stops its Alloy.
 
 Each command ends with what is left for you, such as the hosts to configure.
 
