@@ -125,6 +125,20 @@ func NewHandler(e *Engine) http.Handler {
 	routes.Handle("DELETE /v1/namespaces/{name}/services/{kind}", func(r *http.Request) (any, error) {
 		return nil, e.RemoveService(r.Context(), r.PathValue("name"), protocol.ServiceKind(r.PathValue("kind")))
 	})
+	routes.Handle("GET /v1/namespaces/{name}/records", func(r *http.Request) (any, error) {
+		records, err := e.Records(r.Context(), r.PathValue("name"))
+		return protocol.RecordList{Records: records}, err
+	})
+	routes.Handle("PUT /v1/namespaces/{name}/records/{record}", func(r *http.Request) (any, error) {
+		var spec protocol.RecordSpec
+		if err := routes.ReadBody(r, &spec); err != nil {
+			return nil, err
+		}
+		return e.changeRecord(r.Context(), r.PathValue("name"), r.PathValue("record"), &spec)
+	})
+	routes.Handle("DELETE /v1/namespaces/{name}/records/{record}", func(r *http.Request) (any, error) {
+		return e.changeRecord(r.Context(), r.PathValue("name"), r.PathValue("record"), nil)
+	})
 	routes.Handle("GET /v1/namespaces/{name}/zones", func(r *http.Request) (any, error) {
 		zones, err := e.Zones(r.Context(), r.PathValue("name"))
 		return protocol.ZoneList{Zones: zones}, err

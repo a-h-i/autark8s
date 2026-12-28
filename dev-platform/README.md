@@ -195,6 +195,7 @@ dev-platform/
 │   ├── acme.go                  the ACME service: step-ca's container, its CA and configuration, and the certificates the engine gets from it
 │   ├── acmeclient.go            the engine's ACME client, which proves a name with DNS-01
 │   ├── rfc2136.go               the signed DNS updates: a challenge's record, and the names of the services
+│   ├── records.go               signed zone transfers and changes to individual IPv4 addresses
 │   ├── s3.go                    the S3 service: RustFS's container, its names, key pair and certificate, and the bucket requests
 │   ├── s3client.go              the engine's S3 client, for the few requests the bucket requests need
 │   ├── registry.go              the registry: zot's container, its configuration, credential and certificate, and the mirrors
@@ -442,6 +443,7 @@ A service is a stand-in for an outside party, of one namespace, named by its nam
 - **The workstation resolves a namespace's names while its network is up,** whether or not a server runs.
 - **A name looked up before it exists** stays unknown to the workstation for up to a minute after it is added, as systemd-resolved keeps the answer.
 - **Its records are changed with TSIG dynamic updates (RFC 2136),** such as by `nsupdate` or external-dns, with the namespace's key: named as the namespace, `hmac-sha256`, made when the service is first made. The same key may transfer the namespace's zones, which external-dns with `--rfc2136-axfr` and the ADI RFC 2136 driver read records by. Unsigned updates and transfers are refused. A namespace made by an older version takes transfers after `autark8s-dev namespace up`. `service show` prints the key's secret; no list, log or failure carries it.
+- **The engine lists A records from every zone,** including addresses other writers added. It changes one name in its closest zone. Adding the same address twice is safe. To change an address, remove it first. Removal leaves a name with several addresses alone and reports the conflict. Service names and each zone's `ns` address are reserved.
 - **Stop and start** stop its unit and start it again. Starting a service whose network is missing makes the network first.
 - **systemd starts a service that failed again,** 2 seconds later, up to 5 times a minute; after that it is listed as `failed` until it is started.
 - **Before a server starts, its namespace's DNS service runs:** starting a server starts the service when it does not run, whatever the reason: a restart of the workstation, the end of the user's session, or a service that failed. A service systemd is starting again is waited for until it answers, and started afresh when it does not; a start that fails stops the unit, also when the request's time has ended, so systemd does not keep trying behind the error. A zone or vSwitch changed meanwhile is read as the service starts. After a restart of the workstation the service is stopped, as its servers are: the network is gone, and the service listens on it. `namespace up` makes the network and starts the service. A namespace recorded before services existed gets its DNS service the same way.
