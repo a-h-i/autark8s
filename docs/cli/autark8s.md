@@ -1946,7 +1946,7 @@ It shows the moves, the drops and the lost disks, and asks whether the server is
 
 It refuses a host that has VMs and still answers over SSH, and a move to a host that is not in the project, has no room for the VM, or has a VM of the same name. Dropping a cluster's last control plane is allowed: `cluster sync` then fails until its file has one again.
 
-A run that was cut short is finished by the same command. It builds nothing: commit the files, then run `autark8s cluster sync <cluster>` for each cluster it changed. It reads the state of every cluster of the project first, so it needs your age key, and stops at one it can't read.
+A run that was cut short is finished by the same command. It builds nothing: docs/runbooks/remove-a-host-that-is-gone-for-good.md has the steps that bring each cluster it changed back. It reads the state of every cluster of the project first, so it needs your age key, and stops at one it can't read.
 
 ```text
 autark8s host remove <host> [flags]

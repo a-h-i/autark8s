@@ -267,7 +267,7 @@ func (p *removalProject) changesNothing(t *testing.T, in io.Reader, args ...stri
 }
 
 // nextSteps is how every finished removal ends.
-const nextSteps = "atlas is out of the project: commit these files, then run `autark8s cluster sync <cluster>` for each cluster whose file or state changed, in an interrupted run too\n"
+const nextSteps = "atlas is out of the project: go on as docs/runbooks/remove-a-host-that-is-gone-for-good.md says for each cluster whose file or state changed, in an interrupted run too; a host may need `autark8s host configure` before a sync\n"
 
 // everyChoice decides the three VMs of atlas.
 var everyChoice = []string{"--move", "ci/cp-1=borealis", "--destroy", "ci/worker-1", "--move", "obs/worker-1=borealis"}
