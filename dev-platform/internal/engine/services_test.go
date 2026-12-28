@@ -851,6 +851,86 @@ func TestAStartThatFailsStopsAServiceSystemdKeepsRestarting(t *testing.T) {
 	}
 }
 
+func TestAServiceNotUpWhenTheRequestsTimeEndsIsStopped(t *testing.T) {
+	for _, kind := range protocol.ServiceKinds {
+		t.Run(string(kind), func(t *testing.T) {
+			w := newWorld(t)
+			w.mustCreate("dev", "198.51.100.1/24")
+			if _, err := w.client.StopService(ctxTests, "dev", protocol.ServiceDNS); err != nil {
+				t.Fatal(err)
+			}
+			ctx := w.endsAsStarts(serviceUnit("dev", kind))
+			w.containers.silent = kind == protocol.ServiceDNS
+			if _, err := w.engine.StartService(ctx, "dev", kind); err == nil {
+				t.Error("the start succeeded")
+			}
+			want := protocol.ServiceFailed
+			if kind == protocol.ServiceDNS {
+				want = protocol.ServiceStopped
+			}
+			if s, err := w.client.Service(ctxTests, "dev", kind); err != nil || s.State != want {
+				t.Errorf("it is %s, not %s, %v", s.State, want, err)
+			}
+			w.containers.whenStarted, w.containers.silent = nil, false
+			if s, err := w.client.StartService(ctxTests, "dev", kind); err != nil || s.State != protocol.ServiceRunning {
+				t.Errorf("started again it is %s, %v", s.State, err)
+			}
+		})
+	}
+}
+
+func TestAnOIDCServiceNotUpWithItsNewUserWhenTheRequestsTimeEndsIsStopped(t *testing.T) {
+	w := oidcWorld(t)
+	ctx := w.endsAsStarts(devOIDCUnit)
+	if _, err := w.engine.AddUser(ctx, "dev", "ada", protocol.UserSpec{}); err == nil {
+		t.Error("the user was added")
+	}
+	if s, err := w.client.Service(ctxTests, "dev", protocol.ServiceOIDC); err != nil || s.State != protocol.ServiceFailed {
+		t.Errorf("it is %s, %v", s.State, err)
+	}
+}
+
+func TestADNSServiceSystemdStartsAgainIsStoppedWhenTheRequestsTimeEnds(t *testing.T) {
+	w := newWorld(t)
+	w.mustCreate("dev", "198.51.100.1/24")
+	w.containers.restarting(devUnit, devDNS, false)
+	ctx, cancel := context.WithCancel(ctxTests)
+	defer cancel()
+	w.containers.whenAsked = cancel
+	if _, err := w.engine.StartService(ctx, "dev", protocol.ServiceDNS); err == nil {
+		t.Error("the start succeeded")
+	}
+	if s, err := w.client.Service(ctxTests, "dev", protocol.ServiceDNS); err != nil || s.State != protocol.ServiceStopped {
+		t.Errorf("it is %s, %v", s.State, err)
+	}
+}
+
+func TestAnOIDCServiceIsStoppedWhenTheRequestsTimeEndsAsItLosesAUser(t *testing.T) {
+	w := oidcWorld(t)
+	w.mustUser("ada", protocol.UserSpec{})
+	ctx, cancel := context.WithCancel(ctxTests)
+	defer cancel()
+	w.containers.whenStopping = func(string) { cancel() }
+	if _, err := w.engine.RemoveUser(ctx, "dev", "ada"); err == nil {
+		t.Error("the removal succeeded")
+	}
+	if s, err := w.client.Service(ctxTests, "dev", protocol.ServiceOIDC); err != nil || s.State != protocol.ServiceFailed {
+		t.Errorf("it is %s, %v", s.State, err)
+	}
+}
+
+// endsAsStarts is a request's context that ends as a unit's container starts.
+func (w *world) endsAsStarts(unit string) context.Context {
+	ctx, cancel := context.WithCancel(ctxTests)
+	w.t.Cleanup(cancel)
+	w.containers.whenStarted = func(started string) {
+		if started == unit {
+			cancel()
+		}
+	}
+	return ctx
+}
+
 func TestADNSStartWithoutTheNetworkDaemonLeavesTheACMEServiceRunning(t *testing.T) {
 	w := newWorld(t)
 	w.mustCreate("dev", "198.51.100.1/24")
