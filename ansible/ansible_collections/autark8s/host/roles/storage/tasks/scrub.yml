@@ -1,7 +1,7 @@
 ---
-# Erases every signature on storage_scrub_device, an array's superblock with storage_scrub_array, and zeroes its first and
-# last 16 MiB, where LUKS, LVM, md and GPT keep their headers. One command, which a lost connection doesn't stop: a device
-# without a signature looks blank to the next run.
+# Erases every signature on storage_scrub_device and zeroes its first and last 16 MiB, where LUKS, LVM, md and GPT keep
+# their headers. storage_scrub_holds is what mdadm or LVM has to let go of first. One command, which a lost connection
+# doesn't stop: a device without a signature looks blank to the next run.
 - name: Blank {{ storage_scrub_device }}
   ansible.builtin.command:
     argv:
@@ -10,7 +10,10 @@
       - |
         ends=16777216
         size=$(blockdev --getsize64 "$1")
-        [ "$2" = False ] || mdadm --zero-superblock "$1"
+        case $2 in
+          linux_raid_member) mdadm --zero-superblock "$1" ;;
+          LVM2_member) pvremove --force --force --yes "$1" ;;
+        esac
         wipefs --all --force "$1"
         if [ "$size" -le "$ends" ]; then
           blkdiscard --zeroout --offset 0 --length "$size" "$1"
@@ -20,5 +23,5 @@
         fi
       - sh
       - "{{ storage_scrub_device }}"
-      - "{{ storage_scrub_array | default(false) }}"
+      - "{{ storage_scrub_holds | default('') }}"
   changed_when: true

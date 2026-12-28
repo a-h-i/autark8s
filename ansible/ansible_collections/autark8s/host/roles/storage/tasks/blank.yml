@@ -7,5 +7,5 @@
   ansible.builtin.include_tasks: scrub.yml
   vars:
     storage_scrub_device: "{{ storage_device }}"
-    storage_scrub_array: "{{ storage_ref.holds is defined and storage_ref.holds.type == 'linux_raid_member' }}"
+    storage_scrub_holds: "{{ 'linux_raid_member' if storage_ref.holds is defined and storage_ref.holds.type == 'linux_raid_member' else '' }}"
   when: storage_device is truthy

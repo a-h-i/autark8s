@@ -1,7 +1,7 @@
 component: Fixed
 kind: host
 body: |-
-  When a run was stopped while it changed the drives, for example by a lost connection, the next one could refuse to go on until you ran `partx` or rebooted. After a removal it could leave the old keyfile in `/etc/luks`, or old bytes at the start of a drive. No data that the host file keeps was at risk.
+  When a run was stopped while it changed the drives, for example by a lost connection, the next one could refuse to go on until you ran `partx` or rebooted. After a removal it could leave the old keyfile in `/etc/luks`, or old bytes at the start of a drive. A power cut while a removed drive is blanked can still leave old bytes on it. No data that the host file keeps was at risk.
 custom:
   Title: |-
     `autark8s host configure` finishes a storage change that an earlier run left half done.

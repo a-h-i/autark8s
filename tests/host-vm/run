@@ -293,9 +293,8 @@ stopped_run() {
   printf '[defaults]\ncallback_plugins = %s\ncallbacks_enabled = stop_after\n' "$here/callbacks" >"$ansible/ansible.cfg"
   echo "$3" >"$ansible/stop-after"
   ! tree_play "$HOST_VM_STATE/tree-head" host "$2" --apply || vm_die "$1: the run went through ($2)"
-  rm "$ansible/ansible.cfg" "$ansible/stop-after"
-  [[ $(sed -n 's/^TASK \[\(autark8s\.host\.storage : \)\{0,1\}\(.*\)\] \**$/\2/p' "$2" | tail -n 1) == "$3"* ]] \
-    || vm_die "$1: the run ended at another task ($2)"
+  [[ ! -e $ansible/stop-after ]] || vm_die "$1: the run failed before it was stopped ($2)"
+  rm "$ansible/ansible.cfg"
 }
 
 # nothing_left <partition> <drive id...>: stops when a query fails, or when the partition, the group `old` with its pool
