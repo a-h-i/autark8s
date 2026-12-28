@@ -5,7 +5,7 @@ The install playbook's guard (`ansible/ansible_collections/autark8s/host/plugins
 - `observed`: `{"commands": {<key>: {"rc": <exit code>, "stdout": <raw output>, "stderr": <raw errors>}}}`, one entry per command below. The play runs each on the server with `raw`.
 - `declared`: the host's inventory variables (`name`, `ansible_host`, `hardware_drives`, `uplink_mac`, `storage`), `clusters` (the names of the clusters that list it), `has_passphrase`, `passphrase_errors`, and `nameservers` (the role's `install_nameservers`).
 
-The `install_guard` filter returns `{"ok", "errors", "notes", "targets", "destroys", "erases", "facts"}`. `targets` is a list of `{id, device}`, one per system drive, in the host file's order. `facts` is what the kickstart needs from the server: `firmware` (`uefi` or `bios`), `uplink` (the card's `name` and `mac`, and its `address`, `prefix`, `netmask`, `gateway` and `dns`) and `boot_order` (the firmware's boot order as `Boot####` numbers).
+The `install_guard` filter returns `{"ok", "errors", "notes", "targets", "destroys", "erases", "packages", "package_manager", "facts"}`. `targets` is a list of `{id, device}`, one per system drive, in the host file's order. `facts` is what the kickstart needs from the server: `firmware` (`uefi` or `bios`), `uplink` (the card's `name` and `mac`, and its `address`, `prefix`, `netmask`, `gateway` and `dns`) and `boot_order` (the firmware's boot order as `Boot####` numbers).
 
 ## Files
 
@@ -19,8 +19,6 @@ The `install_guard` filter returns `{"ok", "errors", "notes", "targets", "destro
 The outputs follow the tools' formats as documented and as printed on a workstation (util-linux 2.41, iproute2), not as captured from a server.
 
 ## Observation keys
-
-`<drive>` is every system drive: `storage.system.on`, or each drive of the array it names, by its by-id name.
 
 | Key         | Command                                                                                                                                  |
 | ----------- | ---------------------------------------------------------------------------------------------------------------------------------------- |
