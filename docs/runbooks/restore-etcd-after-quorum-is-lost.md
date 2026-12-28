@@ -75,9 +75,10 @@ talosctl -n <ip> reset --graceful=false --reboot --system-labels-to-wipe=EPHEMER
    ```sh
    talosctl -n <ip> service etcd
    talosctl -n <ip> get etcdmembershipstatus
+   talosctl -n <ip> get machinestatus
    ```
 
-   - Expected: `service "etcd" is not registered on any nodes` from the first and `PHASE` `joining` from the second. On Talos 1.14, `STATE` `Preparing` from the first and an error from the second.
+   - Expected, all three at once: `service "etcd" is not registered on any nodes` from the first, `PHASE` `joining` from the second, and `STAGE` `running` (`READY` stays `false`) from the third. On Talos 1.14, `STATE` `Preparing` from the first and an error from the second.
 
 2. **Look at the plan, and answer no when it asks:**
 
