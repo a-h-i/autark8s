@@ -1,0 +1,7 @@
+component: Fixed
+kind: host
+body: |-
+  When a run finds a move of data that an earlier run left unfinished, it finishes the move and leaves the rest of the change to the next run. It then failed with `after the run, the plan still has actions`, before it set up the boot.
+custom:
+  Title: |-
+    `autark8s host configure` no longer fails after it finished an interrupted `pvmove`.

@@ -1,0 +1,7 @@
+component: Changed
+kind: host
+body: |-
+  It read the drives three times per run. It now reads them once when nothing has to change, and again only after it opened a volume, added a key or changed a drive.
+custom:
+  Title: |-
+    `autark8s host configure` is faster, most of all when a host's drives already match its file.

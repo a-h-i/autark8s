@@ -26,7 +26,8 @@
 #             whose install can't run in a VM gets the working tree's image.
 #   in-use    changes the drives of a host whose volume groups hold data, with the storage and libvirt roles alone: it shrinks
 #             an encrypted group under a volume that reaches past the new end and a plain one, then in one run deletes a partition,
-#             grows both groups and removes a third, which LVM's devices file doesn't list, with its mirror. Each run has to take exactly the steps
+#             grows both groups, the encrypted one closed and without its keyfile and the other deactivated, and removes a third,
+#             which LVM's devices file doesn't list, with its mirror. Each run has to take exactly the steps
 #             named for it, a second run of it has to change nothing, and what stays has to keep its layers and its content, also after a reboot.
 #             What it deleted or wiped has to read as zeros at both ends.
 #   clone     sets a mirror up, replaces it by two volume groups, `data` encrypted and `plain` not, and copies the drive of the group --only names
@@ -275,11 +276,13 @@ took_steps() {
   [[ $took == "$wanted" ]] || vm_die "the run took the steps '$took', not '$wanted' ($log)"
 }
 
-# in_use_change <what> <log> <step...>: a run on the host in use, which takes exactly these kinds of steps, and a second, which changes nothing.
+# in_use_change <what> <log> <step...>: a run on the host in use, which takes exactly these kinds of steps, and a second, which changes nothing and reads the drives once.
 in_use_change() {
   run_play "$1" "$HOST_VM_STATE/tree-head" "$2"
   took_steps "${@:2}"
   second_run "$1, a second run" "$HOST_VM_STATE/tree-head" "${2%.log}-again.log"
+  [[ $(grep -c '^included: .*/roles/storage/tasks/observe\.yml for ' "${2%.log}-again.log") == 1 ]] \
+    || vm_die "$1, a second run: it had nothing to change, and didn't read the drives exactly once (${2%.log}-again.log)"
 }
 
 # nothing_left <partition> <drive id...>: stops when a query fails, or when the partition, the group `old` with its pool
@@ -480,6 +483,9 @@ elif [[ $scenario == in-use ]]; then
   mark_ends "$one" 2
   mark_ends "/dev/disk/by-id/$three"
   mark_ends "/dev/disk/by-id/$four"
+  say "the encrypted group is closed and loses its keyfile, and the other one is deactivated"
+  vm_ssh 'mapper=$(pvs --noheadings -o pv_name -S vg_name=data | xargs) && vgchange --activate n data plain && cryptsetup close "$mapper" \
+    && rm /etc/luks/data.key && [[ ! -e $mapper ]]' >&2 || vm_die "can't close the group data and deactivate plain"
   declare_groups 2 2
   in_host_files 'del(.storage.volume_groups.old)'
   in_use_change "a partition and a group on a mirror removed, and both groups to 2 GiB" "$HOST_VM_STATE/remove.log" \

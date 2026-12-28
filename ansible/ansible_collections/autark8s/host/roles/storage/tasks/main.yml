@@ -34,6 +34,7 @@
 
 - name: Observe the drives
   ansible.builtin.include_tasks: observe.yml
+  when: ansible_check_mode or storage_observe_again
 
 - name: Plan the changes
   ansible.builtin.set_fact:
@@ -72,7 +73,9 @@
 
 - name: Observe the drives again
   ansible.builtin.include_tasks: observe.yml
-  when: not ansible_check_mode
+  when:
+    - not ansible_check_mode
+    - storage_plan_result.actions | length > 0
 
 - name: Have udev probe again what sits on the host file's drives
   ansible.builtin.command:

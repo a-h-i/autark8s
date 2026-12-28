@@ -1,10 +1,19 @@
 ---
-# Before observing: assembles arrays, opens and gives a keyfile to each LUKS volume the run keeps, activates VGs.
+# Assembles arrays, activates volume groups and observes the drives, then opens and gives a keyfile to each LUKS volume
+# the run keeps. storage_observe_again says whether that changed what was observed.
 - name: Assemble the arrays found on the drives
   ansible.builtin.command: mdadm --assemble --scan
   register: storage_assemble
   changed_when: "'has been started' in storage_assemble.stderr"
   failed_when: false
+
+- name: Wait for the arrays' devices, which LVM looks for
+  ansible.builtin.command: udevadm settle
+  changed_when: false
+
+- name: Activate the volume groups
+  ansible.builtin.command: vgchange --activate ay
+  changed_when: false
 
 - name: Observe the drives before opening anything
   ansible.builtin.include_tasks: observe.yml
@@ -12,6 +21,7 @@
 - name: Find the LUKS volumes the run keeps
   ansible.builtin.set_fact:
     storage_found_luks: "{{ storage_observed | autark8s.host.storage_prepare(storage_declared) }}"
+    storage_observe_again: false
 
 - name: Look for each LUKS volume's keyfile
   ansible.builtin.stat:
@@ -47,6 +57,7 @@
     loop_var: storage_kept
     label: "{{ storage_kept.item.device }}"
 
-- name: Activate the volume groups
+- name: Activate the volume groups on what was opened
   ansible.builtin.command: vgchange --activate ay
   changed_when: false
+  when: storage_observe_again
