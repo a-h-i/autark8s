@@ -171,6 +171,20 @@ func (t Tools) Links(ctx context.Context) ([]Link, error) {
 	return links, nil
 }
 
+// OverlappingRoute finds a route of the workstation that a subnet would overlap. A route that covers everything
+// does not count: a default route, or one of the two halves a VPN replaces it with.
+func OverlappingRoute(subnet netip.Prefix, routes []Route) (Route, bool) {
+	for _, route := range routes {
+		if route.Type == "broadcast" || route.Dst.Bits() <= 1 {
+			continue
+		}
+		if route.Dst.Overlaps(subnet.Masked()) {
+			return route, true
+		}
+	}
+	return Route{}, false
+}
+
 // Routes reads the IPv4 routes of every table.
 func (t Tools) Routes(ctx context.Context) ([]Route, error) {
 	var raw []ipRoute
