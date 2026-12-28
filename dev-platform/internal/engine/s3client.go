@@ -9,8 +9,6 @@ import (
 	"context"
 	"crypto/hmac"
 	"crypto/sha256"
-	"crypto/tls"
-	"crypto/x509"
 	"encoding/hex"
 	"encoding/xml"
 	"errors"
@@ -54,7 +52,7 @@ type S3Server struct {
 // S3Client sends an S3 service the few requests the engine needs, signed with the namespace's key pair.
 type S3Client struct {
 	// Dial connects to a service's address.
-	Dial func(ctx context.Context, network, address string) (net.Conn, error)
+	Dial dialFunc
 }
 
 // s3Error is a failure an S3 service answered.
@@ -167,12 +165,10 @@ func (c S3Client) RemoveBucket(ctx context.Context, server S3Server, name string
 func (c S3Client) send(ctx context.Context, server S3Server, method, bucket, query string, headers map[string]string, body []byte, into any) error {
 	ctx, cancel := context.WithTimeout(ctx, s3RequestLimit)
 	defer cancel()
-	root, err := x509.ParseCertificate(server.Root)
+	client, err := httpsClient(c.Dial, server.At, server.Root)
 	if err != nil {
 		return err
 	}
-	roots := x509.NewCertPool()
-	roots.AddCert(root)
 	port := strconv.Itoa(int(server.At.Port()))
 	target := url.URL{Scheme: "https", Host: net.JoinHostPort(server.Name, port), Path: "/"}
 	if query != "" {
@@ -189,16 +185,6 @@ func (c S3Client) send(ctx context.Context, server S3Server, method, bucket, que
 		request.Header.Set(name, value)
 	}
 	signS3(request, body, server.ID, server.Secret, time.Now())
-	client := http.Client{
-		Transport: &http.Transport{
-			DialContext: func(ctx context.Context, network, _ string) (net.Conn, error) {
-				return c.Dial(ctx, network, server.At.String())
-			},
-			TLSClientConfig:   &tls.Config{RootCAs: roots, ServerName: server.Name},
-			DisableKeepAlives: true,
-		},
-		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
-	}
 	answer, err := client.Do(request)
 	if err != nil {
 		return err

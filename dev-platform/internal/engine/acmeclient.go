@@ -8,7 +8,6 @@ import (
 	"context"
 	"crypto"
 	"crypto/rand"
-	"crypto/tls"
 	"crypto/x509"
 	"errors"
 	"fmt"
@@ -62,18 +61,9 @@ func (s ACMEServer) directory() string {
 	return fmt.Sprintf("https://%s:%d/acme/", s.Name, s.At.Port()) + acmeProvisioner + "/directory"
 }
 
-// client is an HTTP client that connects to the server's address alone, trusts its root alone and uses no proxy.
+// client is the HTTP client for the server.
 func (s ACMEServer) client() (*http.Client, error) {
-	root, err := x509.ParseCertificate(s.Root)
-	if err != nil {
-		return nil, err
-	}
-	roots := x509.NewCertPool()
-	roots.AddCert(root)
-	dial := func(ctx context.Context, network, _ string) (net.Conn, error) {
-		return (&net.Dialer{}).DialContext(ctx, network, s.At.String())
-	}
-	return &http.Client{Transport: &http.Transport{DialContext: dial, TLSClientConfig: &tls.Config{RootCAs: roots}, DisableKeepAlives: true}}, nil
+	return httpsClient((&net.Dialer{}).DialContext, s.At, s.Root)
 }
 
 func (acmeHTTPS) Ready(ctx context.Context, server ACMEServer) error {
