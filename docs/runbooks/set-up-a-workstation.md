@@ -80,7 +80,7 @@ mise install --locked
 
 - **bash** needs [bash-completion](https://github.com/scop/bash-completion), loaded by your shell. Without it, Tab after `autark8s` prints an error.
 - **zsh and fish** need nothing more.
-- **With mise's shims instead of `mise activate`,** run `mise completion <shell> --tool autark8s --install` once in the project, and add what it prints to your shell's file.
+- **With mise's shims instead of `mise activate`,** run `mise completion <shell> --tool autark8s --install` once in the project, and add any lines it prints for your shell's file.
 
 **The CLI without mise:** get the archive `autark8s-<version>-<os>-<arch>.tar.gz` from [the release](https://github.com/a-h-i/autark8s/releases/tag/@AUTARK8S_TAG@), where `<version>` is the tag without its `v`, and verify it with the GitHub CLI:
 

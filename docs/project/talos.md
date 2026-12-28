@@ -19,7 +19,7 @@ With `issuer_url` empty, as shipped, the API servers trust no OIDC tokens. Fill 
 | `prefix`          | Put before every user name and group, so RBAC names them as `oidc:<name>`. Default `oidc:`. A token whose name or group then starts with `system:` is refused. |
 | `required_claims` | Claims a token must carry, each with an exact value: text, or `true` or `false`. Default none.                                                                 |
 
-The `oidc-schema` check in `autark8s check` holds the file to the built-in schema: no unknown key, so a typo fails; claim names start with a letter or underscore and use only letters, digits and underscores; `prefix` allows only letters, digits, `_`, `.`, `:`, `/` and `-`; `required_claims` values are non-empty with no `'`, `\`, or control characters; `issuer_url` has no whitespace, `?`, `#` or `@`.
+The `oidc-schema` check in `autark8s check` holds the file to the built-in schema: no unknown key, so a typo fails; claim names start with a letter or underscore and use only letters, digits and underscores; `prefix` allows only letters, digits, `_`, `.`, `:`, `/` and `-`; `required_claims` values are non-empty with no `'`, `\`, or control characters; `issuer_url` is empty or starts with `https://`, with no whitespace, `?`, `#` or `@`.
 
 [design/sign-in-and-roles.md](../../design/sign-in-and-roles.md) says how sign-in is designed, and has examples of the file for two kinds of provider.
 

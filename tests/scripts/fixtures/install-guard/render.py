@@ -15,8 +15,7 @@ def lsblk_node(node):
         "type": node.get("type", "part"),
         "size": node.get("size", 0),
         "fstype": node.get("fstype"),
-        "pttype": node.get("pttype"),
-        "mountpoints": node.get("mounts") or [None],
+        "mountpoint": (node.get("mounts") or [None])[0],
     }
     kids = [lsblk_node(c) for c in node.get("children") or []]
     if kids:
@@ -26,7 +25,6 @@ def lsblk_node(node):
 
 def render(sc):
     drives = sc.get("drives", {})
-    system_ids = sc.get("system_drives") or [sc["system_drive"]]
     disks = []
     for did, d in drives.items():
         disks.append(
@@ -35,7 +33,6 @@ def render(sc):
                     "name": d["dev"],
                     "type": "disk",
                     "size": d["size"],
-                    "pttype": d.get("pttype"),
                     "children": d.get("children"),
                 }
             )
@@ -76,19 +73,6 @@ def render(sc):
             "addr_info": [{"family": "inet", "local": "127.0.0.1", "prefixlen": 8}],
         },
     )
-    sigs = []
-    for sid in system_ids:
-        sysd = drives.get(sid)
-        for s in (sysd or {}).get("signatures", []):
-            sigs.append(
-                {
-                    "device": sysd["dev"].rsplit("/", 1)[-1],
-                    "offset": s.get("offset", "0x0"),
-                    "type": s["type"],
-                    "uuid": None,
-                    "label": None,
-                }
-            )
     procs = sc.get("processes", [])
     uplink = next((n["name"] for n in sc.get("nics", []) if n.get("addrs")), None)
     routes = (
@@ -123,7 +107,6 @@ def render(sc):
         "addr": {"rc": 0, "stdout": json.dumps(addrs) + "\n"},
         "route": {"rc": 0, "stdout": json.dumps(routes) + "\n"},
         "resolv": {"rc": 0, "stdout": "".join(f"nameserver {n}\n" for n in sc.get("resolvers", []))},
-        "wipefs": {"rc": 0, "stdout": json.dumps({"signatures": sigs}, indent=3) + "\n"},
         "pvs": {
             "rc": 0,
             "stdout": json.dumps(

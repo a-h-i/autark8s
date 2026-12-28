@@ -1,0 +1,7 @@
+component: Added
+kind: cli
+body: |-
+  ACME DNS-01 issuers under `certificates.issuers.<name>.acme` in `autark8s.yaml` can now list project-relative PEM root certificate files in optional `ca_roots`. `autark8s check`, `autark8s cluster add`, and `autark8s cluster sync` validate `ca_roots` with the same path, symlink, UTF-8, `CERTIFICATE`-block, and X.509 rules as `trust.roots` (and expand YAML anchors and aliases), and `autark8s cluster sync` base64-inlines the bundle into `ClusterIssuer.spec.acme.caBundle` in `configs/generated/clusterissuers.yaml` without deploying `trust-manager` or requiring a Kustomize patch. `autark8s update` updates the `autark8s.yaml` starter header comment to mention `ca_roots`.
+custom:
+  Title: |-
+    ACME DNS-01 issuers support `ca_roots` to trust private ACME servers.

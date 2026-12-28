@@ -1,5 +1,14 @@
 # Decisions
 
+### The upgrade command's own checks and messages
+
+- **Decided (maintainer, 2026-12-28):** the command's messages and the procedure don't depend on the wording of `talosctl`'s errors, and the platform gives its own checks and messages.
+  - **The last line of a failed run repeats none of `talosctl`'s words.** It says that `talosctl` failed and that what it said is above.
+  - **Iteration 3 is a check of our own:** etcd healthy on every control plane and every node `Ready`. It reports what it finds and does not refuse: in a terminal the question still follows, and with `--apply` the upgrade goes on.
+- **Decided (line lead, 2026-12-28):** the check reads structured output, never text made for people, and runs again when `talosctl` fails, so that the command says what is wrong itself.
+- **Why:** `talosctl`'s wording can change with any release, and its last line may be one reason of several; a stopped upgrade ended in only `timeout` ([findings](findings.md#what-the-upgrades-dry-run-catches-on-an-unhealthy-cluster)).
+- **Rejected:** joining the reasons `talosctl` indents under its message into the last line, built first in #1632: it reads another tool's layout as structure. No check at all, with a line in the procedure, chosen first and then given up for the reason above. A check that refuses: the command refuses nothing `talosctl` does not.
+
 ### The guard of the recorded output is a container test
 
 - **Decided (maintainer, 2026-12-26):** iteration 1b is one test. It runs `autark8s cluster upgrade small` on three control planes and a worker of `images/talos-test-node` in rootless podman, checks every component's version, and compares `talosctl`'s step lines with the Go tests' recording. It is a pull request of its own, after the command's.

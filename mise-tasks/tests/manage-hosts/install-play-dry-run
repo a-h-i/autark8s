@@ -35,7 +35,7 @@ load ../../../tests/scripts/install_play
   play --limit host-1
   [ "$status" -ne 0 ]
   [[ "$output" == *"UNREACHABLE"* ]]
-  [[ "$output" == *"observation root failed with exit code 255: findmnt -n -o SOURCE,FSTYPE /"* ]]
+  [[ "$output" == *"observation lsblk failed with exit code 255: lsblk --json --bytes --paths"* ]]
   [[ "$output" == *"Nothing was changed."* ]]
   grep -q "$addr1" "$log/ssh"
   nothing_destructive
@@ -127,8 +127,7 @@ load ../../../tests/scripts/install_play
   [[ "$output" == *"luks_options='--encrypted --luks-version=luks2 --passphrase="*"<luks_passphrase, not shown>"* ]]
   [[ "$output" == *'"earlier_order=0004,0002"'* ]]
   [[ "$output" == *"listed by the clusters: ci, observability, production"* ]]
-  [[ "$output" == *"signature on the system drive: LVM2_member on /dev/nvme1n1p3"* ]]
-  [[ "$output" == *"volume group system on /dev/nvme1n1p3: destroyed"* ]]
+  [[ "$output" == *"erased: nvme-EXAMPLE_NVME_960GB_S0000001 (/dev/nvme1n1): "*"LVM2_member on /dev/nvme1n1p3, volume group system"* ]]
   [[ "$output" == *"vms is declared on this drive: what it holds now is erased, and the storage role makes vms after the install"* ]]
   [[ "$output" == *"erased: nvme-EXAMPLE_NVME_960GB_S0000002 (/dev/nvme0n1)"* ]]
   [[ "$output" == *"Dry run: nothing was changed."* ]]
@@ -156,7 +155,7 @@ load ../../../tests/scripts/install_play
   [[ "$output" != *"rpm.autark8s.org"* ]]
 }
 
-@test "the dry run of a host running its installed system with VMs passes: the root and mounts are information, the VMs a warning" {
+@test "the dry run of a host running its installed system with VMs passes: the root and mounts and the VMs are information" {
   scenario host-1-installed
   passphrase correct-horse-battery-staple
   play --limit host-1 --check
@@ -164,10 +163,10 @@ load ../../../tests/scripts/install_play
     echo "$output"; return 1
   }
   [[ "$output" == *'"refusals": []'* ]]
-  [[ "$output" == *'"warnings": ['*"2 VMs run on the server (qemu-system-x86): the install ends them"* ]]
+  [[ "$output" == *'"information": ['*"2 VMs run on the server (qemu-system-x86): the install ends them"* ]]
   [[ "$output" == *'"information": ['*"/ is /dev/mapper/system-root, a block device: the server runs an installed system"* ]]
   [[ "$output" == *'"information": ['*"/dev/nvme1n1p2 is mounted at /boot"* ]]
-  [[ "$output" == *"Dry run: nothing was changed. To install host-1 despite the warning, answer yes or run again with --apply."* ]]
+  [[ "$output" == *"Dry run: nothing was changed. To install host-1, answer yes or run again with --apply."* ]]
   [ ! -s "$log/ssh-unexpected" ]
   nothing_destructive
 }
@@ -177,7 +176,7 @@ load ../../../tests/scripts/install_play
   passphrase correct-horse-battery-staple
   play --limit host-1 --check
   [ "$status" -ne 0 ]
-  [[ "$output" == *'"refusals": ['*"G2 running system: curl isn't on the server"*"G2 running system: the kernel has kexec switched off: kernel.kexec_load_disabled is 1"*'"warnings": []'* ]]
+  [[ "$output" == *'"refusals": ['*"G2 running system: curl isn't on the server"*"G2 running system: the kernel has kexec switched off: kernel.kexec_load_disabled is 1"* ]]
   [[ "$output" == *"Nothing was changed."* ]]
   [ ! -s "$log/ssh-unexpected" ]
   nothing_destructive
@@ -234,7 +233,7 @@ load ../../../tests/scripts/install_play
   [ "$status" -eq 0 ] || {
     echo "$output"; return 1
   }
-  [[ "$output" == *"volume group system on /dev/nvme1n1p3: destroyed"* ]]
+  [[ "$output" == *"LVM2_member on /dev/nvme1n1p3, volume group system"* ]]
 }
 
 @test "the dry run of a mirrored host shows both target drives, and a kickstart that names both in the host file's order" {

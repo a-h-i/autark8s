@@ -2,7 +2,7 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-// Package trustroots reads the roots trust.roots lists, refusing a file by the trust-roots check's rules and as X.509.
+// Package trustroots reads PEM CA root files, refusing a file by the trust-roots check's rules and as X.509.
 package trustroots
 
 import (
@@ -18,8 +18,10 @@ import (
 	"strings"
 	"unicode/utf8"
 
-	"github.com/a-h-i/autark8s/cli/internal/project"
+	"gopkg.in/yaml.v3"
 )
+
+const settingsFile = "autark8s.yaml"
 
 var (
 	wholeBegin = regexp.MustCompile(`^-----BEGIN ([^-]+)-----$`)
@@ -27,26 +29,39 @@ var (
 	base64Body = regexp.MustCompile(`^[A-Za-z0-9+/]+(=|==)?$`)
 )
 
-// Read gives the certificates of every file the project at root lists, in order, as PEM; nil when it lists none.
+// Read gives the certificates of every file trust.roots lists in the project at root, in order, as PEM; nil when omitted.
 func Read(root string) ([]byte, error) {
-	s, err := project.ReadSettings(root)
+	raw, err := os.ReadFile(filepath.Join(root, settingsFile))
 	if err != nil {
 		return nil, err
 	}
-	return bundle(root, s.Trust.Roots, true)
+	var doc struct {
+		Trust struct {
+			Roots any `yaml:"roots"`
+		} `yaml:"trust"`
+	}
+	if err := yaml.Unmarshal(raw, &doc); err != nil {
+		return nil, fmt.Errorf("%s: %w", filepath.Join(root, settingsFile), err)
+	}
+	return Bundle(root, "trust.roots", doc.Trust.Roots)
+}
+
+// Bundle reads and X.509-validates the PEM files in list for field, relative to root; nil when list is nil.
+func Bundle(root, field string, list any) ([]byte, error) {
+	return bundle(root, field, list, true)
 }
 
 // Inventory preserves certificate body lines and checks PEM syntax only.
 func Inventory(root string, roots any) (string, error) {
-	raw, err := bundle(root, roots, false)
+	raw, err := bundle(root, "trust.roots", roots, false)
 	return string(raw), err
 }
 
-func bundle(root string, roots any, verifyX509 bool) ([]byte, error) {
+func bundle(root, field string, roots any, verifyX509 bool) ([]byte, error) {
 	if roots == nil {
 		return nil, nil
 	}
-	paths, err := listed(roots)
+	paths, err := listed(field, roots)
 	if err != nil || len(paths) == 0 {
 		return nil, err
 	}
@@ -57,7 +72,7 @@ func bundle(root string, roots any, verifyX509 bool) ([]byte, error) {
 	var out []byte
 	var problems []string
 	for _, p := range paths {
-		bodies, fileProblems := readFile(root, resolvedRoot, p)
+		bodies, fileProblems := readFile(root, resolvedRoot, field, p)
 		problems = append(problems, fileProblems...)
 		for i, body := range bodies {
 			if !verifyX509 {
@@ -81,8 +96,8 @@ func bundle(root string, roots any, verifyX509 bool) ([]byte, error) {
 	return out, nil
 }
 
-// listed are the paths trust.roots names, without repeats.
-func listed(roots any) ([]string, error) {
+// listed are the paths field names, without repeats.
+func listed(field string, roots any) ([]string, error) {
 	list, isList := roots.([]any)
 	allPaths := isList
 	var paths []string
@@ -96,19 +111,19 @@ func listed(roots any) ([]string, error) {
 		}
 	}
 	if !allPaths || len(paths) == 0 {
-		return nil, fmt.Errorf("%s: trust.roots must be a list of paths", project.File)
+		return nil, fmt.Errorf("%s: %s must be a list of paths", settingsFile, field)
 	}
 	return paths, nil
 }
 
 // readFile gives the cleaned body of each certificate in the file at p, or the file's problems.
-func readFile(root, resolvedRoot, p string) ([]string, []string) {
+func readFile(root, resolvedRoot, field, p string) ([]string, []string) {
 	if filepath.IsAbs(p) || slices.Contains(strings.Split(p, "/"), "..") {
 		return nil, []string{p + " leaves the project: name it from the project's root, with no .. part"}
 	}
 	file := filepath.Join(root, p)
 	if info, err := os.Stat(file); err != nil || !info.Mode().IsRegular() {
-		return nil, []string{p + ": trust.roots names it, but there is no such file"}
+		return nil, []string{fmt.Sprintf("%s: %s names it, but there is no such file", p, field)}
 	}
 	resolved, err := filepath.EvalSymlinks(file)
 	if err != nil {

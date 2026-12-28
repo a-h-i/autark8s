@@ -7,6 +7,7 @@ package completion
 
 import (
 	"context"
+	"regexp"
 	"slices"
 	"strings"
 
@@ -28,6 +29,9 @@ var Host Kind = topology.Hosts
 
 // Component is the kind of a component's name, each with its summary.
 var Component Kind = components
+
+// offered matches a cluster's, a host's or a <cluster>/<vm> name as the schemas allow it; the shell evaluates any other.
+var offered = regexp.MustCompile(`^[a-z][a-z0-9-]*(/[a-z][a-z0-9-]*)?$`)
 
 type lineKey struct{}
 
@@ -98,6 +102,13 @@ func components(string) ([]string, error) {
 	return names, nil
 }
 
+// carried reports whether name is a component's completion, the CLI's own text and not the project's.
+func carried(name string) bool {
+	plain, summary, _ := strings.Cut(name, "\t")
+	c, ok := component.Find(plain)
+	return ok && summary == c.Summary
+}
+
 // vmsOn lists the VMs that the cluster files of the project at root put on the host.
 func vmsOn(root, host string) ([]string, error) {
 	clusters, err := topology.Clusters(root)
@@ -119,7 +130,7 @@ func vmsOn(root, host string) ([]string, error) {
 	return vms, nil
 }
 
-// offer is the names of kind in the command's project, or none when they can't be listed.
+// offer is the names of kind that the schemas allow or the CLI carries, or none when they can't be listed.
 func offer(cmd *cobra.Command, kind Kind) ([]cobra.Completion, cobra.ShellCompDirective) {
 	root, err := flags.ProjectRoot(cmd)
 	if err != nil {
@@ -129,5 +140,6 @@ func offer(cmd *cobra.Command, kind Kind) ([]cobra.Completion, cobra.ShellCompDi
 	if err != nil {
 		return nil, cobra.ShellCompDirectiveNoFileComp
 	}
+	names = slices.DeleteFunc(names, func(name string) bool { return !offered.MatchString(name) && !carried(name) })
 	return names, cobra.ShellCompDirectiveNoFileComp
 }

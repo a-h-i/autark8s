@@ -67,11 +67,6 @@ The decisions in force. A changed decision is edited in place.
 - **Why:** neither can be proven: the dev platform's Git service speaks SSH only, and nothing stands in for GitHub Enterprise Server. An adopter with such a Git host uses the `ssh://` URL.
 - **This narrows** "the first version covers every caller a project meets".
 
-### #147 comes before iteration 4
-
-- **Decided (Ahmed, 2026-12-18):** the issuer's ACME server and CA bundle as settings (#147) is built as its own piece before iteration 4.
-- **Why:** the demo needs a cluster issuer that takes certificates from the dev platform's ACME service.
-
 ## Iteration 3 is cut in two (2026-12-18)
 
 Source: the lead, in the maintainer's place, with the plan of iteration 3.

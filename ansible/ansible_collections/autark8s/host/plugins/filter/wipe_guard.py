@@ -15,7 +15,6 @@ class WipeGuard(Guard):
     """The install's guard for a run that erases every disk: it asks for no system drive, no passphrase and no drive of the host file."""
 
     run_name = "wipe"
-    optional = ("wipefs", "pvs")
 
     def run(self):
         self.g2()
@@ -25,8 +24,7 @@ class WipeGuard(Guard):
         return {
             "ok": not self.errors and self.held == GUARDS,
             "errors": self.errors,
-            "running": self.warnings,
-            "warnings": [],
+            "running": self.running,
             "notes": self.notes,
             "targets": drives,
             "unencrypted": self._unencrypted(drives),
@@ -65,23 +63,6 @@ class WipeGuard(Guard):
             drives.append({"id": name, "device": device, "gib": gib, "holds": self._holds(disk)})
         return drives
 
-    def _holds(self, disk):
-        """Returns what lsblk and pvs name on a drive: its partition table, file systems, containers and volumes."""
-        groups = self._volume_groups()
-        holds = [disk["pttype"]] if disk.get("pttype") else []
-        for node in _walk(disk):
-            name, kind = node.get("name"), node.get("fstype")
-            if kind or node.get("type") == "lvm":
-                holds.append(f"{kind or 'a volume'} on {name}")
-            if name in groups:
-                holds.append(f"volume group {groups[name]}")
-        return holds
-
-    def _volume_groups(self):
-        report = (self.pvs or {}).get("report") if isinstance(self.pvs, dict) else None
-        volumes = [pv for r in report or [] for pv in r.get("pv") or []]
-        return {pv.get("pv_name"): pv["vg_name"] for pv in volumes if pv.get("vg_name")}
-
     def _unencrypted(self, drives):
         """Returns what lies on the drives outside LUKS, each as "<kind> on <device>"."""
         found = [text for drive in drives for text in _outside_luks(self.disks[drive["device"]])]
@@ -103,7 +84,7 @@ def _outside_luks(node):
 
 
 def wipe_guard(observed, declared):
-    """Returns {ok, errors, running, warnings, notes, targets, unencrypted, packages, package_manager, facts} for one server."""
+    """Returns {ok, errors, running, notes, targets, unencrypted, packages, package_manager, facts} for one server."""
     return WipeGuard(observed, declared).run()
 
 
