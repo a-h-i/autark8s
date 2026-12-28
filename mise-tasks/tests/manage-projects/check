@@ -3227,6 +3227,43 @@ go_pins_tree() {
 CASES
 }
 
+@test "tool-pins passes an image that installs only what images/go declares" {
+  go_pins_tree 1.2.3 sha256:aa
+  mkdir -p "$fx/images/app"
+  cat >"$fx/images/app/Dockerfile" <<'IMAGE'
+# mise install rust, in a comment
+FROM ghcr.io/jdx/mise:1@sha256:aa AS mise
+COPY --from=mise /usr/local/bin/mise /usr/local/bin/mise
+RUN mise trust && mise install --locked go && ln -s "$(mise where go)" /usr/local/go
+IMAGE
+  run autark8s_check --root "$fx" --only tool-pins
+  [ "$status" -eq 0 ] || {
+    echo "$output"; return 1
+  }
+}
+
+@test "tool-pins names a file under images/ that has mise install, use or run another tool" {
+  local line tool
+  go_pins_tree 1.2.3 sha256:aa
+  mkdir -p "$fx/images/app"
+  while IFS='|' read -r tool line; do
+    printf 'FROM a\n%b\n' "$line" >"$fx/images/app/Dockerfile"
+    run autark8s_check --root "$fx" --only tool-pins
+    [[ $status -eq 1 && $output == *"images/app/Dockerfile: mise gets $tool, which images/go/mise.toml does not declare"* ]] || {
+      echo "$line: $output"; return 1
+    }
+  done <<'CASES'
+rust|RUN mise install --locked go rust
+rust|RUN mise install --locked go \\\n  rust
+dotnet|RUN mise trust && mise -y i dotnet
+node@26|RUN CI=1 /usr/local/bin/mise use node@26
+rust|RUN mise exec rust -- rustc --version
+bun@1|RUN mise x bun@1 -- true && true
+swift|RUN ["mise", "install", "swift"]
+go@1.0|RUN mise install go@1.0
+CASES
+}
+
 @test "tool-pins names a collection the repository or a fixture takes at another commit, or not at all" {
   local list=ansible/requirements.yml file
   starter=cli/internal/project/starter/$list.tmpl
