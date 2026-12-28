@@ -338,11 +338,84 @@ e2e_etcd_shown() {
   e2e_adopter talosctl -n "$1" get etcdmembershipstatus 2>&1 || true
 }
 
-# e2e_recover_etcd <stage> <cluster> <control plane's address> <control plane> <worker's address>: steps 1 to 5 of
+# The control planes lost and rebuild lose, the first by name first: the only one, or with --three all three.
+# shellcheck disable=SC2034
+e2e_lost_cps() {
+  E2E_CPS=(small-cp-1) E2E_CP_HOSTS=(small-host)
+  if [[ ${E2E_THREE:-} == true ]]; then
+    E2E_CPS=(small-cp-1 small-cp-2 small-cp-3) E2E_CP_HOSTS=(small-host small-host-2 small-host-3)
+  fi
+}
+
+# The loss: every control plane's VM and volumes are gone from its host, the hosts and their other VMs stay, and step 1 of the recovery pages names nothing.
+e2e_lose_cps() {
+  local i
+  for i in "${!E2E_CPS[@]}"; do
+    e2e_broken "$E2E_STAGE:down" || e2e_destroy_vm "${E2E_CP_HOSTS[i]}" "${E2E_CPS[i]}"
+  done
+  for i in "${!E2E_CPS[@]}"; do
+    e2e_step1_finds down "${E2E_CPS[i]}"
+  done
+  ! kubectl --request-timeout=20s get --raw /readyz >/dev/null 2>&1 || e2e_fail down "the API still answers with every control plane gone"
+}
+
+# e2e_lost_cps_plan <log>: sync's dry run, which applies nothing, makes every lost control plane again, by the pages' rule for the plan (survivor.sh).
+e2e_lost_cps_plan() {
+  local dry=$1 i vm pairs=() stops
+  if e2e_broken "$E2E_STAGE:bootstrap"; then
+    e2e_adopter autark8s cluster tofu small -- taint module.cluster.module.talos_cluster.talos_cluster.this
+  fi
+  e2e_runbook "autark8s cluster sync small" >"$dry"
+  cat "$dry"
+  e2e_plain "$dry"
+  rg -q '^Plan: ' "$dry.plain" || e2e_fail bootstrap "sync printed no plan"
+  for i in "${!E2E_CPS[@]}"; do
+    pairs+=("${E2E_CPS[i]}=${E2E_CP_HOSTS[i]}")
+    vm="module.host[\"${E2E_CP_HOSTS[i]}\"].module.vm[\"${E2E_CPS[i]}\"]"
+    rg -qF "$vm.libvirt_volume.config_iso will be created" "$dry.plain" || e2e_fail bootstrap "the plan does not make ${E2E_CPS[i]}'s config ISO again"
+  done
+  rg -q '^Note: Objects have changed outside of OpenTofu' "$dry.plain" || e2e_fail bootstrap "sync's refresh did not find the VMs and their volumes gone"
+  e2e_no_new_etcd "$dry.plain" bootstrap
+  stops=$(e2e_survivor_plan_refused "$dry.plain" "${pairs[@]}")
+  [[ -z $stops ]] || e2e_fail bootstrap "the page answers no to this plan: $(tr '\n' ';' <<<"$stops")"
+  e2e_say "finding: sync's plan makes the VMs and their volumes again, and leaves talos_cluster alone:"
+  rg -n '^Plan:|will be (created|updated|destroyed|replaced)|would change' "$dry.plain" || true
+}
+
+# e2e_voters <address> <control plane>...: etcd's members, as the node at the address lists them, are these control planes, and each votes.
+e2e_voters() {
+  local ip=$1
+  shift
+  [[ $(e2e_adopter timeout 20 talosctl -n "$ip" etcd members | awk 'NR > 1 { print $3, $NF }' | sort) == "$(printf '%s false\n' "$@" | sort)" ]]
+}
+
+# e2e_joined <address> <control plane>...: the same after a recovery. One control plane is a member at once; others join it within the page's five minutes.
+e2e_joined() {
+  local seconds=0
+  (($# <= 2)) || seconds=300
+  e2e_wait "$seconds" e2e_voters "$@"
+}
+
+# e2e_runbook_repeats <seconds> <command>: runs it as e2e_runbook until it passes, as a page's "repeat" does, and prints the last answer.
+e2e_runbook_repeats() {
+  local end=$((SECONDS + $1)) out
+  until out=$(e2e_runbook "$2" 2>&1); do
+    if ((SECONDS >= end)); then
+      printf '%s\n' "$out"
+      return 1
+    fi
+    sleep 1
+  done
+  printf '%s\n' "$out"
+}
+
+# e2e_recover_etcd <stage> <cluster> <control plane's address> <control planes> <worker's address>: steps 1 to 5 of
 # docs/procedures/start-etcd-from-a-snapshot.md as the adopter, with the credentials taken again from the recovered cluster.
+# The address is that of the first of the control planes, given as one word with spaces between them; the others join it.
 # A worker that left with its host (E2E_DROPPED_WORKER) has its node deleted once the API answers.
 e2e_recover_etcd() {
-  local stage=$1 cluster=$2 cp_ip=$3 cp=$4 worker_ip=$5
+  local stage=$1 cluster=$2 cp_ip=$3 worker_ip=$5 cps
+  read -ra cps <<<"$4"
   rm -f "$KUBECONFIG"
   if ! e2e_broken "$stage:recover"; then
     e2e_runbook "folder=\"\$(autark8s cluster runtime-folder $cluster)\" &&
@@ -353,13 +426,13 @@ e2e_recover_etcd() {
   e2e_runbook 'eval "$(autark8s cluster kubeconfig '"$cluster"')"'
   [[ -s $KUBECONFIG ]] || e2e_fail recover "cluster kubeconfig did not make the kubeconfig the run uses"
   e2e_wait 300 kubectl --request-timeout=20s get --raw /readyz || e2e_fail recover "the API does not answer within 5 minutes of the recovery"
-  e2e_runbook "kubectl get --raw /readyz"
+  e2e_runbook_repeats 60 "kubectl get --raw /readyz"
   if [[ -n ${E2E_DROPPED_WORKER:-} ]]; then
     e2e_runbook "kubectl delete node $E2E_DROPPED_WORKER"
   fi
-  e2e_runbook "talosctl -n $cp_ip etcd members
+  e2e_joined "$cp_ip" "${cps[@]}" || e2e_fail recover "etcd must have these voting members and no other after the recovery: ${cps[*]}; it has: $(e2e_adopter talosctl -n "$cp_ip" etcd members 2>&1)"
+  e2e_runbook_repeats 60 "talosctl -n $cp_ip etcd members
 kubectl get nodes"
-  [[ $(e2e_adopter talosctl -n "$cp_ip" etcd members | awk 'NR > 1 { print $3, $NF }') == "$cp false" ]] || e2e_fail recover "etcd must have one member, $cp, after the recovery"
   e2e_wait 300 e2e_nodes_ready || e2e_fail recover "a node is not Ready within 5 minutes of the recovery"
   if ! e2e_broken "$stage:kubelet"; then
     e2e_runbook "talosctl -n $worker_ip service kubelet restart"

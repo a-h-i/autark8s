@@ -178,7 +178,7 @@ Don't run `autark8s cluster bootstrap`, or `talosctl bootstrap` without a snapsh
    OpenTofu may first say that something of the lost ones `has been deleted`: that is the loss. **Answer yes only when all of this is true of the plan below it.** Otherwise answer no and stop.
 
    - Each lost control plane gets a new VM (`libvirt_domain`) and a new system disk (`libvirt_volume.system_controlplane`).
-   - Every line with `libvirt_domain` or `libvirt_volume` says `will be created`, and names a lost control plane.
+   - Every line that starts with `#` and names a `libvirt_domain` or `libvirt_volume` says `will be created`, and names a lost control plane.
    - `talos_cluster.this` is neither created nor replaced.
    - Nothing is destroyed or replaced but `terraform_data.config_iso` of the lost ones.
 
