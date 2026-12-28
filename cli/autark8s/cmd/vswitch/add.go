@@ -9,6 +9,7 @@ import (
 
 	"github.com/spf13/cobra"
 
+	"github.com/a-h-i/autark8s/cli/autark8s/cmd/completion"
 	"github.com/a-h-i/autark8s/cli/autark8s/cmd/flags"
 	"github.com/a-h-i/autark8s/cli/autark8s/cmd/interact"
 	"github.com/a-h-i/autark8s/cli/autark8s/cmd/report"
@@ -57,5 +58,6 @@ func addCommand() *cobra.Command {
 	cmd.Flags().BoolVar(&fromRobot, "hetzner", false, "import an existing Robot vSwitch by name")
 	cmd.Flags().StringSliceVar(&vswitch.Clusters, "cluster", nil, "a cluster whose nodes are on the vSwitch; repeat it")
 	cmd.Flags().IntVar(&vswitch.VLAN, "vlan", 0, "the vSwitch's VLAN ID, 4000 to 4091 (default: the lowest no vSwitch has)")
+	_ = cmd.RegisterFlagCompletionFunc("cluster", completion.Unused("cluster", completion.Value(completion.Cluster)))
 	return cmd
 }

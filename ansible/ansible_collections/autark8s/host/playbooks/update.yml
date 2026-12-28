@@ -2,6 +2,9 @@
 # Updates every package on a host, and moves Alloy to the version the role names. An Alloy that runs is restarted; one that is off stays off.
 - name: Update a host's packages
   hosts: hosts
+  vars:
+    # A command on the host then runs to its end when the connection to it is lost.
+    ansible_ssh_use_tty: false
   tasks:
     - name: Update every package
       ansible.builtin.dnf:
@@ -13,6 +16,9 @@
 
 - name: Move Alloy to the version its role names
   hosts: hosts
+  vars:
+    # A command on the host then runs to its end when the connection to it is lost.
+    ansible_ssh_use_tty: false
   tasks:
     - name: Install that version of Alloy
       ansible.builtin.include_role:

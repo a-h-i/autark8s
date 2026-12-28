@@ -119,3 +119,33 @@ func TestAClustersTofuRootWritesNoDNSFileAndNoDNSProvider(t *testing.T) {
 		t.Error("versions.tf pins a DNS provider")
 	}
 }
+
+func TestAClustersTofuRootWritesAnAbsoluteModulesFolderRelativeToItself(t *testing.T) {
+	real := tofuProject(t)
+	link := filepath.Join(t.TempDir(), "link")
+	if err := os.Symlink(real, link); err != nil {
+		t.Fatal(err)
+	}
+	for name, c := range map[string]struct{ root, modules, want string }{
+		"in the project": {real, filepath.Join(real, "platform", "modules") + "/", "../../../platform/modules/cluster"},
+		"beside it":      {real, filepath.Join(filepath.Dir(real), "modules"), "../../../../modules/cluster"},
+		"in the root":    {real, filepath.Join(real, "tofu", "clusters", "a", "modules"), "./modules/cluster"},
+		"through a link": {link, filepath.Join(filepath.Dir(real), "modules"), "../../../../modules/cluster"},
+	} {
+		r := goodTofuRoot()
+		r.Modules = c.modules
+		files, err := r.rootFiles(c.root)
+		if err != nil {
+			t.Fatalf("%s: %v", name, err)
+		}
+		var main string
+		for _, f := range files {
+			if filepath.Base(f.path) == "main.tf" {
+				main = string(f.content)
+			}
+		}
+		if want := `"` + c.want + `"`; !strings.Contains(main, want) {
+			t.Errorf("%s: main.tf has no source %s:\n%s", name, want, main)
+		}
+	}
+}

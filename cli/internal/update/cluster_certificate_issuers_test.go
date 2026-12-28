@@ -54,11 +54,6 @@ func TestClusterCertificateIssuersMigratesSelfSignedAndSeedsTopology(t *testing.
 	}
 	write(t, root, "kubernetes/combo/configs/generated/clusterissuers.yaml", string(existing))
 
-	// Legacy v0.1 cluster listing configs/letsencrypt-dns01 gets letsencrypt-dns01 too.
-	writeClusterEntry(t, root, "legacy")
-	write(t, root, "topology/clusters/legacy.yaml", "name: legacy\n")
-	write(t, root, "kubernetes/legacy/configs/kustomization.yaml", "kind: Kustomization\nresources:\n  - ../../autark8s/configs/letsencrypt-dns01\n")
-
 	// Cluster already stating certificates is left untouched.
 	writeClusterEntry(t, root, "kept")
 	write(t, root, "topology/clusters/kept.yaml", "name: kept\ncertificates:\n  issuers: []\n")
@@ -80,7 +75,6 @@ func TestClusterCertificateIssuersMigratesSelfSignedAndSeedsTopology(t *testing.
 		"kubernetes/combo/configs/kustomization.yaml",
 		"kubernetes/combo/configs/generated/clusterissuers.yaml",
 		"kubernetes/combo/configs/generated/kustomization.yaml",
-		"topology/clusters/legacy.yaml",
 	} {
 		if !slices.Contains(changed, want) {
 			t.Errorf("changed %v missing %s", changed, want)
@@ -100,9 +94,6 @@ func TestClusterCertificateIssuersMigratesSelfSignedAndSeedsTopology(t *testing.
 	}
 	if got := read(t, root, "topology/clusters/combo.yaml"); !strings.Contains(got, "certificates:\n  issuers: [company-ca, letsencrypt-dns01, selfsigned]\n") {
 		t.Errorf("combo.yaml:\n%s", got)
-	}
-	if got := read(t, root, "topology/clusters/legacy.yaml"); !strings.Contains(got, "certificates:\n  issuers: [company-ca, letsencrypt-dns01]\n") {
-		t.Errorf("legacy.yaml:\n%s", got)
 	}
 	if got := read(t, root, "kubernetes/ci/configs/kustomization.yaml"); strings.Contains(got, "selfsigned-issuer") || !strings.Contains(got, "  - generated\n") {
 		t.Errorf("ci configs/kustomization.yaml:\n%s", got)
@@ -155,22 +146,16 @@ func TestClusterCertificateIssuersMatchesStarterTemplateCommentAndBlock(t *testi
 	}
 }
 
-func TestClusterCertificateIssuersV01ProjectWithoutCertificatesSeedsLegacyLEAndSelfSigned(t *testing.T) {
+func TestClusterCertificateIssuersV01ProjectWithoutCertificatesSeedsSelfSigned(t *testing.T) {
 	t.Parallel()
 	root := t.TempDir()
 	write(t, root, "autark8s.yaml", "dns: { infra: { zone: infra.example.com } }\n")
-	writeClusterEntry(t, root, "obs")
-	write(t, root, "topology/clusters/obs.yaml", "name: obs\n")
-	write(t, root, "kubernetes/obs/configs/kustomization.yaml", "kind: Kustomization\nresources:\n  - ../../autark8s/configs/letsencrypt-dns01\n")
 	writeClusterEntry(t, root, "ci")
 	write(t, root, "topology/clusters/ci.yaml", "name: ci\n")
 	write(t, root, "kubernetes/ci/configs/kustomization.yaml", "kind: Kustomization\nresources:\n  - ../../autark8s/configs/selfsigned-issuer\n")
 
 	if _, err := (update.ClusterCertificateIssuers{}).Apply(update.Env{Root: root}); err != nil {
 		t.Fatal(err)
-	}
-	if got := read(t, root, "topology/clusters/obs.yaml"); !strings.Contains(got, "certificates:\n  issuers: [letsencrypt-dns01]\n") {
-		t.Errorf("obs.yaml:\n%s", got)
 	}
 	if got := read(t, root, "topology/clusters/ci.yaml"); !strings.Contains(got, "certificates:\n  issuers: [selfsigned]\n") {
 		t.Errorf("ci.yaml:\n%s", got)

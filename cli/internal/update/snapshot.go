@@ -53,7 +53,10 @@ type Snapshot struct {
 	EmbeddedTools bool
 	// RaisesVersions raises the versions of the platform's core parts in the project's files, at this release as the target and every later one.
 	RaisesVersions bool
-	Steps          []Step
+	// PreCheck runs before verifying or branching (when first) and before creating Pending (during proceed or Continue).
+	// A non-empty message stops the update cleanly if earlier versions were committed, or refuses it before changing anything.
+	PreCheck func(root string) (string, error)
+	Steps    []Step
 	// DeployAlone marks a version that must be deployed on its own: Run commits it and ends there, even
 	// when the target is later, and the rest is a later run.
 	DeployAlone bool
@@ -68,7 +71,7 @@ type Snapshots map[string]Snapshot
 const signatureCheckRelease = "v0.1.0"
 
 var registered = Snapshots{
-	"v0.3.0":              {Steps: []Step{acmeCARootsHeader, ClusterCertificateIssuers{}, hostsIngestHeader, HostsAddress{}}},
+	"v0.3.0":              {PreCheck: checkLegacyDNS, Steps: []Step{acmeCARootsHeader, ClusterCertificateIssuers{}, hostsIngestHeader, HostsAddress{}}},
 	"v0.2.4":              {Steps: []Step{observabilityHeader, ObservabilityIngest{}, ClusterIssuers{}}},
 	"v0.2.3":              {Steps: []Step{certificateIssuersHeader, CertificateIssuers{}}},
 	"v0.2.1":              {RaisesVersions: true, Steps: slices.Concat(hostAlertLinks, leftBehind, []Step{runtimeFolderRule, BuildDirDescription{}})},

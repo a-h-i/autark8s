@@ -12,9 +12,10 @@ resources:
   # What the topology entails, written by `autark8s cluster sync`.
   - generated
   - ../../autark8s/controllers/envoy-gateway
-  - ../../autark8s/controllers/external-dns
-  # The IAM user's keys external-dns writes records with.
-  - external-dns-aws.sops.yaml
+  # The ADI bridge's TSIG keys.
+  - adi-bridge-tsig.sops.yaml
+  # The credentials external-dns and the ADI bridge write main with.
+  - dns-main.sops.yaml
 # This cluster's Cilium values, applied after the platform's.
 configMapGenerator:
   - name: cilium-cluster-values
@@ -22,7 +23,6 @@ configMapGenerator:
     files:
       - values.yaml=cilium/values.yaml
 components:
-  - ../../autark8s/controllers/external-dns/provider/route53
   # Points the controllers at the trusted roots' bundle while autark8s.yaml names a root, written by `autark8s cluster sync`.
   - ../../autark8s/controllers/trust-roots/callers
 patches:

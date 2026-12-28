@@ -6,7 +6,8 @@
 # (`load talos_containers`). They set $repo, $project, $runtime, $name and $api.
 # shellcheck disable=SC2154
 
-proxy_image=docker.io/library/haproxy:3.2-alpine@sha256:b0277d2d1dd31051fc74fe5f81b3ed1c9df10046b43a5ec3cf7eb3ce1e7a7d62
+# HAProxy's minor version is AlmaLinux 10's, which the hosts run.
+proxy_image=docker.io/library/haproxy:3.0-alpine@sha256:eec148bb95375dd4cc6392b0a6fa29923cbe176a617edbeda95aa65cf4886042
 
 # talos_image: builds the image of images/talos-test-node unless it is there, and sets $talos_image to its name.
 talos_image() {

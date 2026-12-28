@@ -151,6 +151,31 @@ func TestForgejosDatabaseHasTheNamesThePlatformsForgejoAsksFor(t *testing.T) {
 	}
 }
 
+func TestForgejoOpensAccountsOnlyThroughAnExternalSignIn(t *testing.T) {
+	built, err := yamledit.Decode(builtForgejo(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var service *yaml.Node
+	for _, doc := range built {
+		root := doc.Content[0]
+		if yamledit.Scalar(root, "kind") == "HelmRelease" && at(root, "metadata", "name") == "forgejo" {
+			service = root
+			for _, key := range []string{"spec", "values", "gitea", "config", "service"} {
+				service = yamledit.Get(service, key)
+			}
+		}
+	}
+	set := func(key string) bool { return yamledit.Scalar(service, key) == "true" }
+	disabled, internal, external := set("DISABLE_REGISTRATION"), set("ALLOW_ONLY_INTERNAL_REGISTRATION"), set("ALLOW_ONLY_EXTERNAL_REGISTRATION")
+	if !disabled && !external {
+		t.Error("anyone who reaches Forgejo can register at its own form")
+	}
+	if disabled || internal {
+		t.Error("the first sign-in through an OpenID Connect provider cannot create the person's account")
+	}
+}
+
 // at is the text at the path of keys, or "" when there is none.
 func at(node *yaml.Node, path ...string) string {
 	last := len(path) - 1

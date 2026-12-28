@@ -6,9 +6,21 @@ resources:
   - storage-classes.yaml
   - ../../../autark8s/controllers/trust-roots
   - trust-roots.yaml
+  - ../../../autark8s/controllers/external-dns/common
+  - ../../../autark8s/controllers/adi-bridge
+  - external-dns-main
   - ../../../autark8s/controllers/alloy
+configMapGenerator:
+  - name: adi-bridge
+    namespace: external-dns
+    files:
+      - bridge.yaml
+    options:
+      annotations:
+        kustomize.toolkit.fluxcd.io/substitute: disabled
 patches:
   - path: topolvm-nodes-patch.yaml
+  - path: adi-bridge-patch.yaml
 components:
   - ../../../autark8s/controllers/alloy/signals/metrics
   - ../../../autark8s/controllers/alloy/signals/logs
