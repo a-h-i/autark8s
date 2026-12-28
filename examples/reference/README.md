@@ -29,7 +29,7 @@ reference/
 ├── tofu/
 │   └── clusters/<cluster>/      the cluster's root: the modules it calls, its DNS, its providers, its state's secrets
 └── kubernetes/
-    ├── settings/                the settings every cluster shares: DNS, sign-in, the repo's URLs
+    ├── settings/                the settings every cluster shares: sign-in, the repo's URLs, and generated/ (the ingest)
     └── <cluster>/
         ├── kustomization.yaml   what Flux applies first for this cluster
         ├── cluster-vars.yaml    generated from the topology

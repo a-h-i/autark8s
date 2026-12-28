@@ -54,9 +54,11 @@ It plans the files that follow from the topology, the cluster's DNS, its Kuberne
 
 - **Removing a data disk or a node from the topology deletes its volumes.** So does renaming one or moving a node to another host. A disk moved to another storage pool gets a new volume in place of the old one. Before it asks, the command lists each volume the plan deletes, and each it replaces: the data on a replaced volume doesn't move to the new one.
   - **Each volume in a volume group is overwritten with zeros before it is deleted,** which takes as long as writing all of it. When it can't be, it stays, and the sync fails and says what to do. OpenTofu skips this for a tainted volume, and when the `host` module block is taken out of the root ([talos-vm](../../tofu/modules/talos-vm/README.md#a-volume-is-overwritten-before-it-is-deleted)).
-- **A change to a node's Talos config also shows `terraform_data.config_iso` replaced** for its VM, so the plan counts one more to add and one more to destroy. It writes the VM's config ISO again, from which a node installs, and restarts nothing.
+- **A change to a node's Talos config or set of disks** (adding, removing, or moving a disk to another pool) also shows `terraform_data.config_iso` replaced for its VM, so the plan counts one more to add and one more to destroy. Writing the ISO updates where a node installs from and restarts nothing.
+  - A change to the disks also changes the VM itself, which restarts it.
   - When an ISO can't be written, the sync fails, and no running node gets its change until a sync has written it: the message says what to do ([talos-vm](../../tofu/modules/talos-vm/README.md#when-an-iso-cant-be-written)).
 - **Removing a control plane** can break etcd's quorum: the command warns, and doesn't handle the etcd member.
+- **After a change of `kubernetes_version`, run `autark8s cluster upgrade` first.** Until every node runs that version, `cluster sync` refuses a plan that adds a node or changes a machine config in any other way ([upgrading Kubernetes](../procedures/upgrade-kubernetes.md)).
 
 For any other `tofu` command, run it through `cluster tofu`, with tofu's arguments after `--`:
 
