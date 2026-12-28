@@ -8,7 +8,7 @@
 FROM ghcr.io/siderolabs/talos:v1.15.0@sha256:07e884678628418eb209d0345b7163bc71613cfc174ee3efd0fa36ba3608373d AS talos
 
 # Go at mise.lock's pin; CI=1 skips mise.toml's postinstall hook.
-FROM ghcr.io/jdx/mise:2026.12.18-debian@sha256:be3c27c4f603c8bba9a4ab09ab9d6d1ed98ec06133f20c53ced9de7d54ffca30 AS build
+FROM ghcr.io/jdx/mise:2026.12.19-debian@sha256:f6de56e25a9d34c087a78ab53a4832c6aded259fe48a5763d6d9da5771902ee1 AS build
 WORKDIR /src
 RUN --mount=type=bind,source=mise.toml,target=/src/mise.toml \
   --mount=type=bind,source=mise.lock,target=/src/mise.lock \
