@@ -113,3 +113,19 @@ func TestJournalRefusalKeepsTheReasonWithoutTerminalControls(t *testing.T) {
 		t.Fatalf("exit %d, output %q, error %q", status, out, stderr)
 	}
 }
+
+func TestFailedServerStillShowsConsoleWhenJournalIsUnreadable(t *testing.T) {
+	dir := t.TempDir()
+	fakeEngine(t, answer(protocol.Server{ID: "srv-1", Files: dir, VM: protocol.VMFailed, Unit: "failed-vm.service"}))
+	if err := os.WriteFile(filepath.Join(dir, protocol.ConsoleFile), []byte("kernel panic"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "journalctl"), []byte("#!/bin/sh\necho 'permission denied' >&2\nexit 1\n"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", dir+":"+os.Getenv("PATH"))
+	status, out, stderr := cli("server", "console", "srv-1")
+	if status != 0 || !strings.Contains(stderr, "permission denied") || !strings.HasSuffix(out, "kernel panic") {
+		t.Fatalf("exit %d, output %q, error %q", status, out, stderr)
+	}
+}

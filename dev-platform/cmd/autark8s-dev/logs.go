@@ -49,7 +49,10 @@ func (l *commandLine) logCommand(command string, flags *pflag.FlagSet) request {
 		if server.VM == protocol.VMFailed {
 			fmt.Fprintf(l.stdout, "Server %s failed. Its journal follows.\n", server.ID)
 			if err := printJournal(ctx, l.stdout, server.Unit, false); err != nil {
-				return nil, err
+				if ctx.Err() != nil {
+					return nil, err
+				}
+				fmt.Fprintf(l.stderr, "autark8s-dev: %v\n", err)
 			}
 			fmt.Fprintln(l.stdout, "Serial console (may include earlier boots)")
 		}

@@ -8,7 +8,6 @@ import (
 	"bytes"
 	"context"
 	"fmt"
-	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -33,6 +32,15 @@ func TestInterruptConsole(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(dir, "console.log"), []byte("ready"), 0600); err != nil {
 		t.Fatal(err)
 	}
+	tail := `#!/bin/sh
+read -r _ _ _ _ group _ < /proc/$$/stat
+echo "$group"
+exec sleep 30
+`
+	if err := os.WriteFile(filepath.Join(dir, "tail"), []byte(tail), 0700); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", dir+":"+os.Getenv("PATH"))
 	master, err := os.OpenFile("/dev/ptmx", os.O_RDWR|syscall.O_NOCTTY, 0)
 	if err != nil {
 		t.Fatal(err)
@@ -65,8 +73,12 @@ func TestInterruptConsole(t *testing.T) {
 	if err := cmd.Start(); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := io.ReadFull(out, make([]byte, 5)); err != nil {
+	var group int
+	if _, err := fmt.Fscanln(out, &group); err != nil {
 		t.Fatal(err)
+	}
+	if group == cmd.Process.Pid {
+		t.Errorf("Ctrl+C reaches the reader in group %d", group)
 	}
 	if _, err := master.Write([]byte{3}); err != nil {
 		t.Fatal(err)
