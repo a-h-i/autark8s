@@ -482,7 +482,7 @@ def runs_folder():
     """The folder that holds nothing but the folders of this user's runs."""
     parent = tempfile.gettempdir()
     # macOS allows 103 bytes for a socket's path, and its own temporary folder takes half of them.
-    if parent.startswith("/var/folders/"):
+    if sys.platform == "darwin" and re.fullmatch(r"(/private)?/var/folders/[^/]+/[^/]+/T", parent):
         parent = "/tmp"
     path = os.path.join(parent, f"traced-{os.getuid()}")
     with contextlib.suppress(FileExistsError):
