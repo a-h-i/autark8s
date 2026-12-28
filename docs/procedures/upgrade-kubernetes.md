@@ -2,7 +2,7 @@
 
 Brings a running cluster to a newer Kubernetes version. No node reboots and none is drained.
 
-- **Needs:** the cluster running, every node `Ready` and etcd healthy on every control plane ([how to look](#what-the-dry-run-does-not-see)). Your age key.
+- **Needs:** the cluster running, every node `Ready` and etcd healthy on every control plane ([what the command checks](#what-the-command-checks)). Your age key.
 - **Leaves:** every node on the new version, and each VM's config ISO holding it.
 - **Tested with:** patch upgrades within 1.37. An upgrade to another minor was not run, and several components the platform ships don't list 1.38 yet. The version is your choice.
 - **With one control plane,** the API doesn't answer while its API server restarts.
@@ -61,11 +61,18 @@ talosctl -n <ip> logs kubelet
 
 Then ask for help in [the repository's discussions](https://github.com/a-h-i/autark8s/discussions), and attach no secret there.
 
-### What the dry run does not see
+### What the command checks
 
-The dry run refuses a node that doesn't answer, and one whose kubelet is not healthy. It passes with an etcd member that is not healthy, and with a node that is not `Ready` while its kubelet is healthy. The upgrade then stops at that node after some minutes, with part of the cluster on the new version. What `talosctl` says then names the node, and may not name the fault. In both cases, once the fault was gone, the next run carried on and finished.
+The dry run refuses a node that doesn't answer, and one whose kubelet is not healthy. After it, the command checks that every node is `Ready` and that etcd is healthy on every control plane, and names what is not, above its question:
 
-To look, before an upgrade or after one stopped, `<ip>` being a control plane's address:
+```text
+etcd is not healthy on small-cp-2 (10.32.1.12)
+an upgrade can stop halfway while this lasts
+```
+
+It refuses nothing. Answer `n`, fix what it names, and run the command again. With `--apply` it upgrades all the same, and an upgrade started on such a fault stops after some minutes with part of the cluster on the new version. After a dry run or an upgrade that failed, the same lines say what is wrong.
+
+A fault is named once etcd or Kubernetes has noticed it, which can take about half a minute. A `could not read` line means the command could not tell. To look yourself, `<ip>` being a control plane's address:
 
 ```sh
 eval "$(autark8s cluster kubeconfig <cluster>)"
@@ -76,4 +83,4 @@ talosctl -n <ip> service etcd
 
 - Expected: every node `Ready`, and etcd running and healthy on each control plane.
 
-Seen on Talos nodes in containers, not on VMs.
+Once the fault is gone, run the upgrade again: it carried on and finished on Talos nodes in containers, not tried on VMs.

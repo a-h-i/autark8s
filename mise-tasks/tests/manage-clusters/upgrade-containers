@@ -1,5 +1,5 @@
 #!/usr/bin/env -S scripts/traced bats
-#MISE description="cluster upgrade takes a real cluster in containers to a later patch, printing the recorded step lines"
+#MISE description="cluster upgrade names a fault of a real cluster in containers, and takes it to a later patch with the recorded step lines"
 #MISE depends=["ansible-deps", "build:cli"]
 #MISE sources=[
 #MISE   "scripts/traced",
@@ -28,6 +28,7 @@
 
 # Three Talos control planes, a worker and the hosts' API proxy in rootless podman, and the built CLI's cluster upgrade
 # on a copy of fixture-projects/small with the two control planes added. The nodes pull their images from the network.
+# Before the upgrade it freezes one etcd and then takes the worker's CNI config away, for the command's own check.
 
 load ../../../tests/scripts/test_host
 load ../../../tests/scripts/talos_containers
@@ -196,6 +197,55 @@ same_steps() {
   }
 }
 
+# etcd_healthy <node> <true|false>: what the node's Service resource of etcd says.
+etcd_healthy() {
+  local services
+  services=$(talos -n "$net.${octet[$1]}" get services -o yaml) || return
+  [ "$(yq 'select(.metadata.id == "etcd") | .spec.healthy' <<<"$services")" = "$2" ]
+}
+
+# ready_count <n>: that many nodes are Ready, and no other is listed.
+ready_count() {
+  local listed
+  listed=$(kube get nodes --no-headers) || return
+  [ "$(wc -l <<<"$listed")" -eq 4 ] && [ "$(awk '$2 == "Ready"' <<<"$listed" | wc -l)" -eq "$1" ]
+}
+
+# process_of <node> <name>: the pid here of the process of that name in the node's container.
+process_of() {
+  local init pid parent
+  init=$(podman inspect -f '{{.State.Pid}}' "$name-$1") || return
+  for pid in $(pgrep -x "$2"); do
+    parent=$pid
+    while [ "$parent" -gt 1 ]; do
+      [ "$parent" != "$init" ] || {
+        echo "$pid"
+        return 0
+      }
+      parent=$(awk '/^PPid:/ { print $2 }' "/proc/$parent/status") || return
+    done
+  done
+  return 1
+}
+
+# checked <output>: the lines of the command's own check.
+checked() {
+  tr -d '\r' <<<"$1" | grep -E '^(etcd is not healthy|could not read|an upgrade can stop)|is not Ready$' || true
+}
+
+# dry_run: cluster upgrade with no terminal and no --apply, which changes no version.
+dry_run() {
+  run there timeout $((900 * slower)) autark8s cluster upgrade small </dev/null
+  printf '%s\n' "$output"
+  [ "$status" -eq 0 ] || {
+    echo "the dry run ended with $status"
+    return 1
+  }
+}
+
+# same_lines <expected> <got>: compares them, and shows where they differ.
+same_lines() { diff <(printf '%s\n' "$1") <(printf '%s\n' "$2"); }
+
 @test "cluster upgrade brings every component to the file's version, through the recorded steps" {
   local version question dry upgrade node
   version=$(yq -er .kubernetes_version "$project/topology/clusters/small.yaml")
@@ -216,6 +266,26 @@ same_steps() {
   eventually 300 is_on "$upgrade_from"
   eventually 180 kube -n kube-system wait --for=condition=Ready pod --all --timeout=5s
 
+  local frozen="small-cp-2 ($net.12)" halfway="an upgrade can stop halfway while this lasts" etcd cni
+  etcd=$(process_of small-cp-2 etcd)
+  kill -STOP "$etcd"
+  eventually 90 etcd_healthy small-cp-2 false
+  dry_run
+  kill -CONT "$etcd"
+  # The frozen member's own node can go NotReady, when its kubelet reaches the API through its own API server.
+  same_lines "etcd is not healthy on $frozen"$'\n'"$halfway" "$(checked "$output" | grep -vxF "$frozen is not Ready")"
+  eventually 120 etcd_healthy small-cp-2 true
+  eventually 180 ready_count 4
+
+  cni=/proc/$(podman inspect -f '{{.State.Pid}}' "$name-small-worker-1")/root/etc/cni/net.d/10-flannel.conflist
+  podman unshare mv "$cni" "$cni.away"
+  eventually 60 ready_count 3
+  dry_run
+  podman unshare mv "$cni.away" "$cni"
+  same_lines "small-worker-1 ($net.11) is not Ready"$'\n'"$halfway" "$(checked "$output")"
+  eventually 120 ready_count 4
+  eventually 180 kube -n kube-system wait --for=condition=Ready pod --all --timeout=5s
+
   run there timeout $((900 * slower)) python3 -P "$repo/tests/scripts/answer_yes.py" "$question" autark8s cluster upgrade small
   printf '%s\n' "$output"
   [ "$status" -eq 0 ] || {
@@ -223,6 +293,7 @@ same_steps() {
     return 1
   }
 
+  same_lines "" "$(checked "$output")"
   # kube-proxy's pods are replaced after the command ends.
   eventually 120 is_on "$version"
   dry=$(awk -v question="$question" 'index($0, question) { exit } /^automatically detected/ { on = 1 } on' <<<"$output")

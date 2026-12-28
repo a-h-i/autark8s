@@ -14,9 +14,23 @@ How a running cluster moves to a newer Kubernetes version, and why. The steps ar
 
 It is `talosctl`'s own, image pre-pull included: it prints each component's change on each node and shows that every image can be pulled. It is not read-only: it pulls the images onto every node and applies each control plane's machine config again. Without the pre-pull, an image that can't be pulled would be found only when the upgrade starts.
 
-It is the only check before the upgrade. It refuses a node that doesn't answer, within about 20 seconds, and one whose kubelet is not healthy, about a second after the images are there. It passes with an etcd member that is not healthy, and with a node that is not `Ready` while its kubelet is healthy; the upgrade then stops at that node after 6 to 9 minutes, and a later run finishes it once the fault is gone.
+It refuses a node that doesn't answer, within about 20 seconds, and one whose kubelet is not healthy, about a second after the images are there. It passes with an etcd member that is not healthy, and with a node that is not `Ready` while its kubelet is healthy; the upgrade then stops at that node after 6 to 9 minutes, and a later run finishes it once the fault is gone. [The check](#the-check-of-etcd-and-the-nodes) names those two.
 
 When `talosctl` fails, the command passes on what it said and its own last line repeats none of it: only that `talosctl` failed, and that its words are above. `talosctl`'s wording can change with any release, and its last line may be one reason of several. The command reads `talosctl`'s output for the steps alone, which a test on a real cluster guards, and never for the wording of an error.
+
+## The check of etcd and the nodes
+
+The command says in its own words, with the node's name from the cluster's file, that etcd is not healthy on a control plane or that a node is not `Ready`.
+
+- **When:** after the dry run, whether that passed or failed, and after an upgrade that failed or was stopped at the limit. Not after an interrupt or a successful upgrade.
+- **It reports and never refuses.** It changes neither the exit code nor what is upgraded: the question follows, and `--apply` goes on. A refusal would refuse what `talosctl` does not.
+- **It reads structured output, never text made for people,** and no message of it holds a line of `talosctl`'s or `kubectl`'s. A read that fails is a `could not read` line with a reason of the command's own, and counts as no finding.
+- **etcd** is the `Service` resources of each control plane (`talosctl get services`). A service that does not run has none, so the list is read whole: asking for `etcd` by name would turn its absence into an error to interpret. Talos asks etcd every 20 seconds and gives it 15 to answer, so a fault younger than about half a minute is missed, and without quorum every member fails.
+- **The nodes** are those `kubectl get nodes` lists, matched to the file by `InternalIP` as Talos's upgrade matches them. A node of the file that Kubernetes doesn't list is not a finding. An empty list is no healthy cluster, and the exit status is read before the list: `kubectl` prints an empty one when it fails.
+- **20 seconds for each read,** all at once, asked once: each control plane's services, and the kubeconfig with the list of nodes.
+- **The frozen member's own node may be named too:** its kubelet can reach the API through its own API server, and the node then stops being `Ready`.
+- **Not checked:** a cordoned node, a full disk, memory pressure and pods that are not ready.
+- **Rejected:** no check, with a line in the procedure, which leaves the operator to find the fault after a half-done upgrade. Joining the reasons `talosctl` indents under its message into the last line, which reads another tool's layout as structure.
 
 ## The limit
 

@@ -7,7 +7,7 @@ What is wanted is in [the outline](outline.md); why each choice was made is in [
 ## How versions work today
 
 - **One version of each per cluster:** `talos_version` and `kubernetes_version` in `topology/clusters/<cluster>.yaml`.
-- **Kubernetes is upgraded by `autark8s cluster upgrade`** ([how and why](../../kubernetes-upgrades.md)). It checks nothing of the cluster's health. `cluster sync` reads the version the nodes run only to guard the gap between a bump and the upgrade.
+- **Kubernetes is upgraded by `autark8s cluster upgrade`** ([how and why](../../kubernetes-upgrades.md)). It checks that every node is `Ready` and etcd healthy, and refuses nothing. `cluster sync` reads the version the nodes run only to guard the gap between a bump and the upgrade.
 - **A Talos bump upgrades every node in one apply;** one node at a time only with `-target`, by hand ([Upgrading Talos](../../../docs/procedures/upgrade-talos.md)).
 - **Upstream's upgrade refuses a skipped minor and a Kubernetes version the nodes' Talos does not support.** Nothing checks the versions a platform release supports.
 - **No command shows each node's version.**
@@ -22,7 +22,7 @@ Each is one pull request, proven live. An iteration's detail is written when the
    - **1b: a container test guards the recorded output.** It runs `autark8s cluster upgrade` on three control planes and a worker in rootless podman, from an earlier patch of the fixture's minor, pinned in the test, checks every component's version, and compares `talosctl`'s step lines with the recording the Go tests use ([decision](decisions.md#the-guard-of-the-recorded-output-is-a-container-test), [findings](findings.md#cluster-upgrade-on-talos-nodes-in-rootless-containers)).
    - **The dev platform's [`upgrade` stage](../../../docs/contributing/dev-platform-tests.md#the-upgrade-stage) stays the live proof** of what containers can't show: what `cluster sync` does before and after an upgrade, VMs with their config ISOs, and Cilium. The interrupt and the resume are also run there only. The refusals are covered by the Go tests' recording only.
 2. **Sync guards the gap** is built ([how and why](../../kubernetes-upgrades.md#sync-guards-the-gap)).
-3. **Checks of our own, with our own messages:** etcd is healthy on every control plane and every node is `Ready`, read from structured output and said by the node's name from the cluster's file. The check runs before the question and reports: in a terminal the question still follows, and with `--apply` the upgrade goes on. It runs again when `talosctl` fails, so the command's last lines say what is wrong in its own words ([decisions](decisions.md#the-upgrade-commands-own-checks-and-messages)). The dry run already refuses a node that doesn't answer and a dead kubelet; it misses those two ([what was seen](findings.md#what-the-upgrades-dry-run-catches-on-an-unhealthy-cluster)).
+3. **Checks of our own, with our own messages** is built ([how and why](../../kubernetes-upgrades.md#the-check-of-etcd-and-the-nodes)).
 4. **Verification after:** every node is Ready on the new version.
 5. **A view of the version each node runs.** The reminder of an upgrade still to be run, on a sync with nothing to do, belongs here.
 6. **An etcd snapshot before the upgrade,** from [the snapshot procedure](../../../docs/procedures/take-an-etcd-snapshot.md), once taking and restoring one are commands.
