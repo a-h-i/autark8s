@@ -89,7 +89,8 @@ metadata: { name: mimir, namespace: lgtm }
 spec:
   values:
     distributor: { resources: { requests: { memory: 128Mi } } }
-    ingester: { resources: { requests: { memory: 512Mi } } }
+    ingester: { resources: { requests: { memory: 256Mi } } }
+    kafka: { resources: { requests: { memory: 512Mi } } }
     store_gateway: { resources: { requests: { memory: 128Mi } } }
     compactor: { resources: { requests: { memory: 128Mi } } }
     chunks-cache: { resources: { requests: { memory: 128Mi } } }
@@ -104,6 +105,7 @@ spec:
   values:
     chunksCache: { allocatedMemory: 128 }
     resultsCache: { allocatedMemory: 128 }
+    singleBinary: { resources: { requests: { memory: 512Mi } } }
 ---
 apiVersion: helm.toolkit.fluxcd.io/v2
 kind: HelmRelease
@@ -111,6 +113,13 @@ metadata: { name: tempo, namespace: lgtm }
 spec:
   values:
     tempo: { resources: { requests: { memory: 512Mi } } }
+---
+apiVersion: helm.toolkit.fluxcd.io/v2
+kind: HelmRelease
+metadata: { name: grafana, namespace: lgtm }
+spec:
+  values:
+    resources: { requests: { memory: 256Mi } }
 YAML
   yq -i '.patches += [{"path": "requests-patch.yaml"}]' "$E2E_PROJECT/$F_LGTM/kustomization.yaml"
 }
