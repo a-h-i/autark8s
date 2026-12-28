@@ -1,0 +1,13 @@
+---
+# The package's own restart on an upgrade would start an Alloy that is off.
+- name: Look for the settings of Alloy's package
+  ansible.builtin.stat:
+    path: /etc/sysconfig/alloy
+  register: alloy_package_settings
+
+- name: Turn off the restart of Alloy's package
+  ansible.builtin.lineinfile:
+    path: /etc/sysconfig/alloy
+    regexp: "^RESTART_ON_UPGRADE="
+    line: RESTART_ON_UPGRADE=false
+  when: alloy_package_settings.stat.exists

@@ -24,6 +24,8 @@
 
 load ../../../tests/scripts/test_host
 
+old_version=1.22.0
+
 setup() {
   repo=$(cd "$BATS_TEST_DIRNAME/../../.." && pwd -P)
   export BATS_TEST_TIMEOUT=300
@@ -47,7 +49,7 @@ teardown() {
 
 # alloy_role: runs the role for a host that sends to an ingest.
 alloy_role() {
-  run ansible-playbook -i "$inventory" play.yml -e alloy_ingest_url=https://telemetry.example.net -e alloy_ingest_password=sentinel
+  run ansible-playbook -i "$inventory" play.yml -e alloy_ingest_url=https://telemetry.example.net -e alloy_ingest_password=sentinel "$@"
   [ "$status" -eq 0 ] || {
     echo "$output"; return 1
   }
@@ -76,4 +78,50 @@ state() {
   [[ "$output" == *"changed=0 "* ]] || {
     echo "$output"; return 1
   }
+}
+
+# off: stops Alloy and keeps it from starting at boot, as a person does by hand.
+off() { inside systemctl disable --now alloy; }
+
+# alloy_state: whether the host's Alloy runs, and whether it starts at boot.
+alloy_state() { inside sh -c 'echo "$(systemctl is-active alloy) $(systemctl is-enabled alloy)"'; }
+
+# starts: how often the host's systemd has started Alloy.
+starts() { inside journalctl -u alloy -o cat | grep -c '^Started'; }
+
+@test "the first update of a host whose package still restarts Alloy leaves one that is off as it is" {
+  alloy_role -e "alloy_version=$old_version"
+  inside sed -i 's/^RESTART_ON_UPGRADE=.*/RESTART_ON_UPGRADE=true/' /etc/sysconfig/alloy
+  off
+  before=$(starts)
+  [ "$before" -gt 0 ]
+  run ansible-playbook -i "$inventory" autark8s.host.update
+  [ "$status" -eq 0 ] || {
+    echo "$output"; return 1
+  }
+  [ "$(inside rpm -q --qf '%{VERSION}' alloy)" != "$old_version" ]
+  [ "$(alloy_state)" = "inactive disabled" ]
+  [ "$(starts)" = "$before" ]
+}
+
+# shows_the_stop: a dry run without an ingest shows that it would stop Alloy, and leaves it running.
+shows_the_stop() {
+  run ansible-playbook -i "$inventory" play.yml --check
+  [ "$status" -eq 0 ] && [[ "$output" == *"Stop and disable Alloy] "*([*])$'\n'"changed: "* ]] || {
+    echo "$output"; return 1
+  }
+  [ "$(alloy_state)" = "active enabled" ]
+}
+
+@test "a dry run without an ingest shows Alloy's stop, also where it would upgrade Alloy or add its repository" {
+  shopt -s extglob
+  alloy_role -e "alloy_version=$old_version"
+  shows_the_stop
+  inside rm /etc/yum.repos.d/grafana.repo
+  shows_the_stop
+  run ansible-playbook -i "$inventory" play.yml
+  [ "$status" -eq 0 ] || {
+    echo "$output"; return 1
+  }
+  [ "$(alloy_state)" = "inactive disabled" ]
 }

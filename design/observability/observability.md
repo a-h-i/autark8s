@@ -145,7 +145,8 @@ Beside Alloy on a host are the pieces that give it something to send. Ansible in
   - **The address has one source.** The inventory sets it as each host's own variable, which wins over the project's `group_vars`. Rejected: an address of the hosts' own in their `group_vars`, a second place that says where telemetry goes.
   - **Only `host configure` turns Alloy on or off.** It stops a running one once the project states no ingest, so a host follows from the project and not from what ran there before. Rejected: to leave it running, and the project says "no ingest" while its hosts send.
   - **What was put on a host stays when Alloy is turned off:** its configuration, the password and the audit log's access. Nothing reads them while it is off. Rejected: to take them off, which needs a removal path of its own.
-  - **`host update` restarts an Alloy that runs, and starts none.** The package restarts its service on an upgrade, running or not, so the role sets `RESTART_ON_UPGRADE=false` in `/etc/sysconfig/alloy` and restarts Alloy itself.
+  - **`host update` restarts an Alloy that runs, and starts none.** The package restarts its service on an upgrade, running or not, so the role sets `RESTART_ON_UPGRADE=false` in `/etc/sysconfig/alloy` before it upgrades the package, and restarts Alloy itself.
+  - **Without an ingest, the role stops Alloy before it installs the package,** because a dry run ends where the package would change, and has to show the stop.
   - **A stop that systemd had to force is cleared.** Alloy with unsent data and an ingest that does not answer outlasts its unit's 20 seconds, and the unit would stay failed on a host where Alloy is meant to be off.
   - **A password without an ingest is unused, and nothing refuses it.** A project without an ingest dropped it on purpose, as v0.2.4's update states one for every project.
 - **What Alloy collects itself:**

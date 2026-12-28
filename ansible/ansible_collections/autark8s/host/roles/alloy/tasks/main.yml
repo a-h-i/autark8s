@@ -8,13 +8,14 @@
     quiet: true
   when: alloy_ingest_url | length > 0
 
+# Before the install, where a dry run can end.
+- name: Turn Alloy off in a project without an ingest
+  ansible.builtin.import_tasks: off.yml
+  when: alloy_ingest_url | length == 0
+
 - name: Install Alloy at the version this role names
   ansible.builtin.import_tasks: install.yml
 
 - name: Send to the project's ingest
   ansible.builtin.import_tasks: send.yml
   when: alloy_ingest_url | length > 0
-
-- name: Turn Alloy off in a project without an ingest
-  ansible.builtin.import_tasks: off.yml
-  when: alloy_ingest_url | length == 0

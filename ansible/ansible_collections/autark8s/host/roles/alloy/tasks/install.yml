@@ -1,4 +1,7 @@
 ---
+- name: Keep the installed package from restarting Alloy on an upgrade
+  ansible.builtin.import_tasks: package_restart.yml
+
 # The repo excludes alloy, so a package update never moves it; only alloy_version does.
 - name: Add Grafana's RPM repository
   ansible.builtin.yum_repository:
@@ -38,9 +41,5 @@
   ansible.builtin.meta: end_role
   when: ansible_check_mode and alloy_install is changed
 
-# The package's own restart would start an Alloy that is off.
-- name: Keep Alloy's package from restarting it on an upgrade
-  ansible.builtin.lineinfile:
-    path: /etc/sysconfig/alloy
-    regexp: "^RESTART_ON_UPGRADE="
-    line: RESTART_ON_UPGRADE=false
+- name: Keep a newly installed package from restarting Alloy on an upgrade
+  ansible.builtin.import_tasks: package_restart.yml

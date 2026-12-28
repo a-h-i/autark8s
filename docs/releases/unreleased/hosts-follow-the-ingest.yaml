@@ -7,6 +7,8 @@ body: |-
   - **The fallback address is gone.** Hosts no longer send to `https://observability.<dns.infra.zone>` in a project that states no ingest.
   - **A host in a project with no ingest stops sending at its next `autark8s host configure`,** which stops and disables its Alloy. The dry run shows it first. What was put on the host before stays there: Alloy's configuration, the password and the access to the audit log.
 
+  A project that still has `base_remote_url`, because it has not run `autark8s update` yet, counts as stating that ingest until it moves.
+
   In a project that states an ingest and has no `alloy_ingest_password`, `autark8s host install` and `autark8s host configure` stop before the dry run and say how to make it. `autark8s host update` restarts an Alloy that runs when its version changed, and starts none that is off.
 custom:
   Title: |-

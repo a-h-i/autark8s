@@ -658,48 +658,56 @@ From `roles/alloy/tasks/main.yml`.
 ```mermaid
 flowchart TB
   n1{{"Refuse a host with an ingest and no password for it"}}:::refuse
-  subgraph p2 ["Install Alloy at the version this role names"]
-    n3["Add Grafana's RPM repository"]:::step
-    n4[/"Say what a dry run can't show before Grafana's repository is added"/]:::inform
-    n5(["End the role in a dry run before Grafana's repository is added"]):::stop
-    n6["Install Alloy"]:::step
-    n7[/"Say what a dry run can't show before Alloy is installed"/]:::inform
-    n8(["End the role in a dry run before Alloy is installed"]):::stop
-    n9["Keep Alloy's package from restarting it on an upgrade"]:::step
+  subgraph p2 ["Turn Alloy off in a project without an ingest"]
+    n3["Look for Alloy's unit"]:::step
+    n4["Stop and disable Alloy"]:::step
+    n5["Read whether Alloy's unit is failed"]:::step
+    n6["Clear the failure of Alloy's unit"]:::step
   end
-  subgraph p10 ["Send to the project's ingest"]
-    n11["Let the alloy group read the audit log"]:::step
-    n12["Let the alloy group into the audit log's directory"]:::step
-    n13["Give Alloy the ingest password"]:::step
-    n14["Write Alloy's config"]:::step
-    n15["Run Alloy"]:::step
-    subgraph p16 ["Restart Alloy for a trust store newer than it"]
-      n17["Read when Alloy started"]:::step
-      n18["Read when the trust store last changed"]:::step
-      n19["Restart Alloy when it started at or before the trust store's last change"]:::step
+  subgraph p7 ["Install Alloy at the version this role names"]
+    subgraph p8 ["Keep the installed package from restarting Alloy on an upgrade"]
+      n9["Look for the settings of Alloy's package"]:::step
+      n10["Turn off the restart of Alloy's package"]:::step
     end
+    n11["Add Grafana's RPM repository"]:::step
+    n12[/"Say what a dry run can't show before Grafana's repository is added"/]:::inform
+    n13(["End the role in a dry run before Grafana's repository is added"]):::stop
+    n14["Install Alloy"]:::step
+    n15[/"Say what a dry run can't show before Alloy is installed"/]:::inform
+    n16(["End the role in a dry run before Alloy is installed"]):::stop
+    n17["Keep a newly installed package from restarting Alloy on an upgrade"]:::step
   end
-  subgraph p20 ["Turn Alloy off in a project without an ingest"]
-    n21["Stop and disable Alloy"]:::step
-    n22["Read whether Alloy's unit is failed"]:::step
-    n23["Clear the failure of Alloy's unit"]:::step
+  subgraph p18 ["Send to the project's ingest"]
+    n19["Let the alloy group read the audit log"]:::step
+    n20["Let the alloy group into the audit log's directory"]:::step
+    n21["Give Alloy the ingest password"]:::step
+    n22["Write Alloy's config"]:::step
+    n23["Run Alloy"]:::step
+    subgraph p24 ["Restart Alloy for a trust store newer than it"]
+      n25["Read when Alloy started"]:::step
+      n26["Read when the trust store last changed"]:::step
+      n27["Restart Alloy when it started at or before the trust store's last change"]:::step
+    end
   end
   n1 --> n3
   n3 --> n4
   n4 --> n5
   n5 --> n6
-  n6 --> n7
-  n7 --> n8
-  n8 --> n9
-  n9 --> n11
+  n6 --> n9
+  n9 --> n10
+  n10 --> n11
   n11 --> n12
   n12 --> n13
   n13 --> n14
   n14 --> n15
-  n15 --> n17
-  n17 --> n18
-  n18 --> n19
-  n19 --> n21
+  n15 --> n16
+  n16 --> n17
+  n17 --> n19
+  n19 --> n20
+  n20 --> n21
   n21 --> n22
   n22 --> n23
+  n23 --> n25
+  n25 --> n26
+  n26 --> n27
 ```
