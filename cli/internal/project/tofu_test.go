@@ -121,7 +121,11 @@ func TestAClustersTofuRootWritesNoDNSFileAndNoDNSProvider(t *testing.T) {
 }
 
 func TestAClustersTofuRootWritesAnAbsoluteModulesFolderRelativeToItself(t *testing.T) {
-	real := tofuProject(t)
+	// macOS's temporary folder is reached through a link.
+	real, err := filepath.EvalSymlinks(tofuProject(t))
+	if err != nil {
+		t.Fatal(err)
+	}
 	link := filepath.Join(t.TempDir(), "link")
 	if err := os.Symlink(real, link); err != nil {
 		t.Fatal(err)

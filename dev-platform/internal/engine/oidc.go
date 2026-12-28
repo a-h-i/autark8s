@@ -19,7 +19,6 @@ import (
 	"math/big"
 	mathrand "math/rand/v2"
 	"net/netip"
-	"os"
 	"path/filepath"
 	"regexp"
 	"slices"
@@ -156,106 +155,68 @@ func oidcKeystore(certificate certificateRecord) (keystore, password string, err
 	return string(held), password, err
 }
 
-// oidcFiles are the configuration folder's files, by name.
-func oidcFiles(rec serviceRecord, users []oidcUserRecord, certificate certificateRecord) (map[string]string, error) {
-	key, err := oidcKey(rec)
-	if err != nil {
-		return nil, err
-	}
+// oidcConfig is the mock server's configuration: one issuer, which signs with the engine's key for the users of the
+// record.
+func oidcConfig(key *rsa.PrivateKey, users []oidcUserRecord, keystorePassword string) (string, error) {
 	jwk, err := oidcJWK(key)
 	if err != nil {
-		return nil, err
+		return "", err
 	}
-	keystore, password, err := oidcKeystore(certificate)
-	if err != nil {
-		return nil, err
-	}
-	config, err := json.MarshalIndent(map[string]any{
+	text, err := json.MarshalIndent(map[string]any{
 		"interactiveLogin": true,
 		"httpServer": map[string]any{"type": "NettyWrapper", "ssl": map[string]any{
-			"keystoreFile": oidcConfDir + "/" + oidcKeystoreFile, "keystoreType": "PKCS12", "keystorePassword": password, "keyPassword": password}},
+			"keystoreFile": oidcConfDir + "/" + oidcKeystoreFile, "keystoreType": "PKCS12", "keystorePassword": keystorePassword, "keyPassword": keystorePassword}},
 		"tokenProvider":  map[string]any{"keyProvider": map[string]any{"initialKeys": jwk, "algorithm": "RS256"}},
 		"tokenCallbacks": []any{map[string]any{"issuerId": oidcIssuer, "requestMappings": oidcMappings(users)}},
 	}, "", "  ")
-	return map[string]string{oidcConfigFile: string(config) + "\n", oidcKeystoreFile: keystore}, err
+	return string(text) + "\n", err
 }
 
-// oidcRecord is the record of a namespace's OIDC service, made with a new signing key when it is missing.
-func (e *Engine) oidcRecord(ctx context.Context, name string) (serviceRecord, error) {
-	rec, found, err := e.store.service(ctx, name, protocol.ServiceOIDC)
-	if err != nil || found {
-		return rec, err
-	}
+// oidcService is the OIDC service, mock-oauth2-server. It reads its files, the users among them, as it starts.
+type oidcService struct {
+	client OIDCClient
+	record reader
+}
+
+func (oidcService) about(suffix string) about {
+	return about{Label: "OIDC", Image: OIDCImage, Names: []string{oidcName(suffix)}}
+}
+
+func (oidcService) newSecret() (string, error) {
 	key, err := rsa.GenerateKey(rand.Reader, oidcKeyBits)
 	if err != nil {
-		return serviceRecord{}, err
+		return "", err
 	}
 	der, err := x509.MarshalPKCS8PrivateKey(key)
-	if err != nil {
-		return serviceRecord{}, err
-	}
-	rec = serviceRecord{Namespace: name, Kind: protocol.ServiceOIDC, Secret: base64.StdEncoding.EncodeToString(der)}
-	return rec, e.store.inTx(ctx, func(tx storeTx) error { return tx.insertService(ctx, rec) })
+	return base64.StdEncoding.EncodeToString(der), err
 }
 
-// oidcStart starts or restarts a namespace's OIDC service, with a certificate that is not near its end.
-func (e *Engine) oidcStart(ctx context.Context, ns namespaceRecord, restart bool) error {
-	present, err := e.services.Containers.Present(ctx, OIDCImage)
+func (s oidcService) define(ctx context.Context, of instance) (definition, error) {
+	users, err := s.record.oidcUsers(ctx, of.Namespace.Name)
 	if err != nil {
-		return err
+		return definition{}, err
 	}
-	if !present {
-		return imageMissing(protocol.ServiceOIDC, ns.Name)
-	}
-	rec, err := e.oidcRecord(ctx, ns.Name)
+	key, err := oidcKey(of.Record)
 	if err != nil {
-		return err
+		return definition{}, err
 	}
-	certificate, err := e.certificate(ctx, ns, protocol.ServiceOIDC, aboutOf(protocol.ServiceOIDC, e.suffix(ns.Name)).Names)
+	keystore, password, err := oidcKeystore(of.Certificate)
 	if err != nil {
-		return err
+		return definition{}, err
 	}
-	if err := e.namesPoint(ctx, ns, protocol.ServiceOIDC, ns.Gateways[0].Addr()); err != nil {
-		return err
-	}
-	return e.oidcUp(ctx, ns, rec, certificate, restart)
+	config, err := oidcConfig(key, users, password)
+	server := OIDCServer{At: oidcAddress(of.Namespace), Name: oidcName(of.Suffix), Root: of.Root}
+	return definition{
+		Container: oidcContainer(server.At, of.Folder),
+		Files:     map[string]string{"etc/" + oidcConfigFile: config, "etc/" + oidcKeystoreFile: keystore},
+		Ready:     func(ctx context.Context) error { return s.client.Ready(ctx, server, &key.PublicKey) },
+	}, err
 }
 
-// oidcUp brings an OIDC service's unit up with a certificate and the users of the record. A running service whose files
-// change is started again, since the mock server reads them as it starts.
-func (e *Engine) oidcUp(ctx context.Context, ns namespaceRecord, rec serviceRecord, certificate certificateRecord, restart bool) error {
-	users, err := e.store.oidcUsers(ctx, ns.Name)
-	if err != nil {
-		return err
-	}
-	files, err := oidcFiles(rec, users, certificate)
-	if err != nil {
-		return err
-	}
-	unit, folder := serviceUnit(ns.Name, protocol.ServiceOIDC), e.services.folder(ns.Name, protocol.ServiceOIDC)
-	etc := filepath.Join(folder, "etc")
-	if !holdsFiles(etc, files) {
-		if err := e.services.Containers.Stop(ctx, unit); err != nil {
-			return err
-		}
-		if err := os.MkdirAll(etc, 0o700); err != nil {
-			return err
-		}
-		if err := writeFiles(etc, files); err != nil {
-			return err
-		}
-	}
-	key, err := oidcKey(rec)
-	if err != nil {
-		return err
-	}
-	ca, _, err := e.store.ca(ctx)
-	if err != nil {
-		return err
-	}
-	server := OIDCServer{At: oidcAddress(ns), Name: oidcName(e.suffix(ns.Name)), Root: ca.Root}
-	_, err = e.unitUp(ctx, ns.Name, protocol.ServiceOIDC, oidcContainer(server.At, folder), restart,
-		func(ctx context.Context) error { return e.services.OIDC.Ready(ctx, server, &key.PublicKey) })
+func (s oidcService) view(ctx context.Context, of instance, _ bool, into *protocol.Service) error {
+	ca, _, err := s.record.ca(ctx)
+	into.Address, into.Issuer = oidcAddress(of.Namespace).String(), oidcIssuerURL(of.Suffix)
+	into.Root = certificatePEM(ca.Root)
 	return err
 }
 
@@ -271,7 +232,7 @@ func (e *Engine) applyOIDC(ctx context.Context, ns namespaceRecord, rec serviceR
 	if err != nil {
 		return err
 	}
-	failure := e.oidcUp(ctx, ns, rec, certificate, false)
+	failure := e.run(ctx, ns, rec, oidcService{client: e.services.OIDC, record: e.store.reader}, certificate, false)
 	ending, cancel := afterRequest(ctx)
 	defer cancel()
 	if failure != nil {

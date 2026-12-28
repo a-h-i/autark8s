@@ -34,7 +34,8 @@ import (
 
 // fakeNetd is the network daemon's links, and its part in the user's root.
 type fakeNetd struct {
-	mu sync.Mutex
+	routes []iproute.Route
+	mu     sync.Mutex
 	// links are the links made, by namespace, with what each leads to.
 	links map[string]protocol.LinkSpec
 	// stall: a request for a link waits until its caller gives up.
@@ -129,6 +130,8 @@ func (f *fakeNetd) trustHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	answer(protocol.TrustedRoot{UID: uid, SHA256: fingerprint(root), Root: root, Intermediate: intermediate})
 }
+
+func (f *fakeNetd) Routes(context.Context) ([]iproute.Route, error) { return f.routes, nil }
 
 // Linked is the kernel's view of the links.
 func (f *fakeNetd) Linked(namespace string) (bool, error) {

@@ -317,7 +317,9 @@ A request that succeeds answers 200 with what it made, or 204 with nothing. Any 
 - **Every name of a namespace is under its suffix,** `<namespace>.u<uid>.autark8s.internal`, such as `dev.u1000.autark8s.internal`: `namespace ls` shows it. The UID keeps two users' names apart, and the namespace's name two namespaces'. A project in a namespace takes its domain from it.
 - **Gateways** are given as the network daemon takes them, such as `198.51.100.1/24`: 1 to 16, IPv4, each `/20` or longer, apart from each other. The network daemon also holds each to a private or documentation range that overlaps no route of the workstation's. A namespace and its vSwitches have 256 gateways at most.
 - **A namespace that will hold a cluster takes a documentation range.** A host's firewall lets a cluster's nodes out only to addresses outside the private ranges, so in a private range the nodes cannot reach the namespace's services on its gateway, its DNS service among them. A private range is fine for a namespace of hosts alone.
-- **Two namespaces never share a range, nor a namespace and a vSwitch.** The workstation routes them all. The engine refuses the second, and names the namespace or vSwitch that holds the range.
+- **When the engine receives no gateways,** it keeps an existing namespace's gateways or picks a free `/28` from the documentation ranges. The search starts at a position set by your user ID and wraps around. The first usable address is the gateway, leaving 13 for servers. Give `--gateway` for a larger range.
+- **The engine skips ranges held by your namespaces, vSwitches and live routes. The daemon checks routes again when creating the link.** Another user's network that is down has no route, so if its range is taken, their next `namespace up` names the overlap. To bring it back, resolve the conflicting route or remove and recreate the namespace, which deletes its servers. If a route is taken during a new create, retry the command.
+- **Two of your namespaces never share a range, nor a namespace and a vSwitch.** The workstation routes them all. The engine refuses the second, and names the namespace or vSwitch that holds the range.
 - **Create records the namespace, then makes its network and its link, then starts its DNS service.** When the service cannot start, as when its image cannot be pulled, the create fails, names the cause and leaves nothing of the namespace.
 - **A create of a namespace that already holds every gateway it names** makes its network again, whatever other gateways the namespace holds; a create that names a gateway the namespace lacks is refused.
 - **When the network daemon refuses a new namespace** and made nothing, the namespace is not kept. When the outcome is not known, such as when the engine stops or the request times out, it stays as `creating`; the next create or `up` of it finishes it, and `rm` removes it.
@@ -355,7 +357,7 @@ A request that succeeds answers 200 with what it made, or 204 with nothing. Any 
 
 A server is a local VM that stands in for a provider's dedicated server: hardware, a base OS image and an address go in, a provider ID such as `srv-7f3a` comes out. It exists until it is removed, and a listing shows it whether it runs or not.
 
-- **What a create takes:** a namespace whose network was made (`namespace up` makes it when its creation was cut off); a name, optional, unique in the namespace, and the guest's hostname (the ID when it has none); the image's path; the description of its hardware; the address, in one of the namespace's ranges and not its gateway, network or broadcast address, nor another server's; a resolver, the namespace's first gateway when left out, where its DNS service answers; and 1 to 16 SSH public keys for root.
+- **What a create takes:** a namespace whose network was made (`namespace up` makes it when its creation was cut off); a name, required when the address is omitted, unique in the namespace, and the guest's hostname (the ID when it has none); the image's path; the description of its hardware; the address, in one of the namespace's ranges and not its gateway, network or broadcast address, nor another server's; a resolver, the namespace's first gateway when left out, where its DNS service answers; and 1 to 16 SSH public keys for root.
 - **The description** is a JSON file that orders the hardware as a buyer does. Each field is required, and there are no others; [server.schema.json](server.schema.json) is its JSON Schema, which the package installs as `/usr/share/autark8s-dev/server.schema.json` for an editor or a script. The engine checks every description itself, by the same rules, and says what is wrong with one it refuses.
 
   | Field          | Takes                                                                     |
@@ -449,7 +451,7 @@ A service is a stand-in for an outside party, of one namespace, named by its nam
 - **systemd starts a service that failed again,** 2 seconds later, up to 5 times a minute; after that it is listed as `failed` until it is started.
 - **Before a server starts, its namespace's DNS service runs:** starting a server starts the service when it does not run, whatever the reason: a restart of the workstation, the end of the user's session, or a service that failed. A service systemd is starting again is waited for until it answers, and started afresh when it does not; a start that fails stops the unit, also when the request's time has ended, so systemd does not keep trying behind the error. A zone or vSwitch changed meanwhile is read as the service starts. After a restart of the workstation the service is stopped, as its servers are: the network is gone, and the service listens on it. `namespace up` makes the network and starts the service. A namespace recorded before services existed gets its DNS service the same way.
 - **Removing a namespace removes its DNS service last,** with its zones, key and files. It stopped with the network, before.
-- **Logs** go to the journal: `journalctl --user -u autark8s-dev-dns-<namespace>.service`.
+- **Logs** are in the journal. Read them with `autark8s-dev service logs dns --namespace <namespace>`.
 - **Left:** a holder of the namespace's TSIG key can delete or change the record `acme.<suffix>`, and clients then do not find the ACME service by name until it is put back with an update; the engine dials the gateway and is not affected, and the next start of the DNS service does not bring it back.
 
 #### The Git service
@@ -476,7 +478,7 @@ A service is a stand-in for an outside party, of one namespace, named by its nam
   - **A rename:** a write key can rename a repository the engine made. Its history moves to the new name, which the engine does not hold: it stays in Soft Serve, owned by the admin, readable by the keys that collaborated on it, until `service rm git`. The next sync makes the recorded name again, empty.
   - It cannot make a user or change a setting, and beyond its access it cannot change a repository the engine made except as above.
 - **Not closed:** a key removed while the service is stopped can still reach it between the container's start and the start's sync, which removes it first: under a second.
-- **Logs** go to the journal: `journalctl --user -u autark8s-dev-git-<namespace>.service`.
+- **Logs** are in the journal. Read them with `autark8s-dev service logs git --namespace <namespace>`.
 
 #### The ACME service
 
@@ -498,7 +500,7 @@ It issues certificates for names under the namespace's suffix, to a cluster's ce
 - **The engine gets certificates from it for the services it runs,** for names under the namespace's suffix, a wildcard included, with a key of their own. It makes an account for each order and forgets its key. It keeps the certificate in its record, and gets a new one as the service starts with under 10 days left, with other names, or after the engine's CA was replaced. The S3 service's, the registry's and the OIDC service's are three.
 - **A running service outlasts a failed renewal:** it serves the certificate it has, `service ls` lists it as `running`, and `service show` says when that certificate ends. After the engine's CA was replaced, clients that trust the workstation's store refuse that certificate until a start gets a new one. `service start` answers why the renewal failed. `namespace up` succeeds and warns of each service whose start failed: the reason, when its certificate ends or that its CA was replaced, and the command that tries again. The reason is also in your engine's journal: `journalctl --user -u autark8s-dev-engined.service`.
 - **`service rm acme` leaves a running S3 service, registry and OIDC service as they are,** on the certificates they have. The next start of any of them makes an ACME service again.
-- **Logs** go to the journal: `journalctl --user -u autark8s-dev-acme-<namespace>.service`.
+- **Logs** are in the journal. Read them with `autark8s-dev service logs acme --namespace <namespace>`.
 - **Left:** anyone who reaches the ACME service's port can make accounts and orders, which fill its database. They get no certificate without the namespace's TSIG key, and `service rm acme` starts it afresh.
 
 #### The S3 service
@@ -521,7 +523,7 @@ It is the namespace's object storage, for OpenTofu's state and any client of S3.
 - **A client can open a bucket to everyone.** With the key pair, it can set a bucket policy that lets a request without a key read the bucket. Every user of the workstation, and every server that reaches port 9000, can then read it.
 - **It keeps its buckets and key pair** through a restart of the service.
 - **`service rm s3` removes it with every bucket,** locked objects included, and its key pair: started again it is empty, with another secret key.
-- **Logs** go to the journal: `journalctl --user -u autark8s-dev-s3-<namespace>.service`.
+- **Logs** are in the journal. Read them with `autark8s-dev service logs s3 --namespace <namespace>`.
 - **Left:** a bucket command holds the engine's lock while RustFS answers, up to 20 seconds a request, so a RustFS that hangs has the user's other commands that change something wait.
 
 #### The registry
@@ -541,7 +543,7 @@ It is the namespace's OCI registry: the platform's artifacts for a cluster's Flu
 - **Its files** are in `$XDG_STATE_HOME/autark8s-dev/services/<namespace>/registry/`: `etc/` (its configuration, the certificate and its key, and the user with the password's hash, read-only to the container) and `data/` (what was pushed, and a folder for each mirror). They are the user's alone. The engine's record holds the password and the certificate's key too.
 - **It keeps what it holds and its credential** through a restart of the service, and starts with the public registries out of reach.
 - **`service rm registry` removes it with everything it holds,** and its credential: started again it is empty, with another password.
-- **Logs** go to the journal: `journalctl --user -u autark8s-dev-registry-<namespace>.service`.
+- **Logs** are in the journal. Read them with `autark8s-dev service logs registry --namespace <namespace>`.
 
 **To copy a release of the platform in,** sign in and copy it with its signatures, which `-r` takes along:
 
@@ -617,7 +619,7 @@ How it works:
 - **A token carries** `sub` and `preferred_username`, the user's name; `roles`, a list, left out for a user with no role; and `email` with `email_verified: true`, both left out for a user without an email address. The userinfo endpoint answers the same claims. Tokens are signed with RS256.
 - **It signs in by the authorization code flow,** with PKCE when the client asks for it, and takes refresh tokens. A name that is no user gets past the sign-in page, and then the server fails the client's token request (HTTP 500). Every other grant fails in the same way.
 - **Its files** are in `$XDG_STATE_HOME/autark8s-dev/services/<namespace>/oidc/etc/`: the configuration, which holds the signing key, the users and the keystore's password, and the keystore with the certificate and its key. They are the user's alone, and read-only to the container. No list, log, failure, command line or environment carries a key or the password, and neither does `service show`.
-- **Logs** go to the journal: `journalctl --user -u autark8s-dev-oidc-<namespace>.service`.
+- **Logs** are in the journal. Read them with `autark8s-dev service logs oidc --namespace <namespace>`.
 - **Left:** anyone who reaches the port can make a start fail, by asking the server for another issuer before the engine asks for its own, which takes the engine's key; the next start has the same chance.
 
 ### The CA
@@ -690,7 +692,7 @@ One private CA per user's engine, shared by all of the user's namespaces, whose 
 
 A namespace is `{"name":"dev","gateways":["198.51.100.1/24"],"state":"created","network_exists":true,"suffix":"dev.u1000.autark8s.internal"}`. `state` is `creating` until its network was made once, then `created`; `network_exists` says whether its network is held and its link is on the workstation now. The answer to a create or to its network made again also has `warnings` when a service did not come up, each `{"kind":"s3","message":"the S3 service's start failed: …"}`. A client accepts a `state` it does not know.
 
-A server's request is `{"namespace":"dev","name":"web-1","image":"/images/debian-13.qcow2","description":{"cpu":"Intel Core i7-6700","memory_gib":16,"drives":[{"type":"nvme","capacity_gib":512}]},"address":"198.51.100.10","resolver":"1.1.1.1","ssh_keys":["ssh-ed25519 AAAA… me@example"]}`; `name` and `resolver` may be left out. A server is its request with its hardware in place of the description, and `id`, `gateway` (the namespace's, with its prefix length), `state` (`creating`, `created` or `removing`), `vm` (the state systemd shows), `unit`, `uplink`, `files` and `vswitches` (the IDs of the vSwitches it is attached to). Its hardware is `{"cpu":"Intel Core i7-6700","cpu_shown":"Intel(R) Core(TM) i7-6700 CPU @ 3.40GHz","cores":4,"threads_per_core":2,"memory_mib":16384,"drives":[{"type":"nvme","capacity_gib":512,"serial":"SRV-7F3A-0"}],"mac":"02:00:00:00:00:01"}`, in the server itself; a server made by version 0.1.0 has no `cpu` or `cpu_shown`, and its drives may have a `model`. A client accepts a `state` or `vm` it does not know. The same create again answers the server it made, finishing it and starting it: the server its namespace holds by that name or, without a name, at that address. Another request for a taken name or address is refused, naming the server that holds it.
+A server's request is `{"namespace":"dev","name":"web-1","image":"/images/debian-13.qcow2","description":{"cpu":"Intel Core i7-6700","memory_gib":16,"drives":[{"type":"nvme","capacity_gib":512}]},"address":"198.51.100.10","resolver":"1.1.1.1","ssh_keys":["ssh-ed25519 AAAA… me@example"]}`; `resolver` and either `name` or `address` may be left out. When given only a name for identification, the engine keeps that server's address or picks the first free address in gateway order. A server is its request with its hardware in place of the description, and `id`, `gateway` (the namespace's, with its prefix length), `state` (`creating`, `created` or `removing`), `vm` (the state systemd shows), `unit`, `uplink`, `files` and `vswitches` (the IDs of the vSwitches it is attached to). Its hardware is `{"cpu":"Intel Core i7-6700","cpu_shown":"Intel(R) Core(TM) i7-6700 CPU @ 3.40GHz","cores":4,"threads_per_core":2,"memory_mib":16384,"drives":[{"type":"nvme","capacity_gib":512,"serial":"SRV-7F3A-0"}],"mac":"02:00:00:00:00:01"}`, in the server itself; a server made by version 0.1.0 has no `cpu` or `cpu_shown`, and its drives may have a `model`. A client accepts a `state` or `vm` it does not know. The same create again answers the server it made, finishing it and starting it: the server its namespace holds by that name or, without a name, at that address. Another request for a taken name or address is refused, naming the server that holds it.
 
 A vSwitch's request is `{"namespace":"dev","name":"private","vlan":4000,"gateways":["192.0.2.1/24"]}`; `name` may be left out. A vSwitch is its request with `id`, `state` (`creating`, `created` or `removing`), `servers` (the IDs of the servers attached to it) and `interface` (its VLAN interface in the namespace's network, left out while it is not there). An attachment is a sub-resource of the vSwitch, named by the server's ID: `PUT` makes it and `DELETE` takes it away, each safe to repeat, and each answers the vSwitch.
 
@@ -731,6 +733,7 @@ autark8s-dev server create --namespace <name> [--name <name>] --image <path> --d
   --address <address> --ssh-key <public key file> [--ssh-key ...] [--resolver <address>] [--json]
 autark8s-dev server ls [--namespace <name>] [--json]
 autark8s-dev server show <id> [--json]
+autark8s-dev server console <id> [-f]
 autark8s-dev server stop <id> [--json]
 autark8s-dev server start <id> [--json]
 autark8s-dev server reset <id> [--json]
@@ -745,6 +748,7 @@ autark8s-dev vswitch rm <id> [--json]
 
 autark8s-dev service ls [--namespace <name>] [--json]
 autark8s-dev service show dns|git|acme|s3|registry|oidc --namespace <name> [--json]
+autark8s-dev service logs dns|git|acme|s3|registry|oidc --namespace <name> [-f]
 autark8s-dev service stop dns|git|acme|s3|registry|oidc --namespace <name> [--json]
 autark8s-dev service start dns|git|acme|s3|registry|oidc --namespace <name> [--json]
 autark8s-dev service rm git|acme|s3|registry|oidc --namespace <name> [--json]
@@ -870,12 +874,13 @@ In an autark8s project, the host's file then takes its hardware from the server,
 And a vSwitch it is attached to, which the guest then tags itself on its uplink. The uplink's name depends on the image and on the server's drives, because QEMU puts each NVMe drive on a PCI slot before the NIC: on Debian 13's generic cloud image it is `enp0s1` with no NVMe drive, `enp0s2` with one and `enp0s3` with two. The guest finds it by the server's MAC address, which `server show` prints:
 
 ```sh
-autark8s-dev vswitch create --namespace dev --name public --vlan 4000 --gateway 192.0.2.1/24
+autark8s-dev vswitch create --namespace dev --name private --vlan 4000 --gateway 10.10.0.1/24
 autark8s-dev vswitch attach vsw-91c2 srv-7f3a
-ssh root@198.51.100.10 'dev=$(grep -lx 02:00:00:00:00:01 /sys/class/net/*/address | cut -d/ -f5) && ip link add link "$dev" name vsw type vlan id 4000 && ip address add 192.0.2.10/24 dev vsw && ip link set vsw up'
+ssh root@198.51.100.10 'dev=$(grep -lx 02:00:00:00:00:01 /sys/class/net/*/address | cut -d/ -f5) && ip link add link "$dev" name vsw type vlan id 4000 && ip address add 10.10.0.10/24 dev vsw && ip link set vsw up'
 ```
 
 - `namespace ls` prints a table of each namespace's name, gateways, suffix and status: `up`, `down` (its network or its link is gone) or `creating`.
+- `server console <id>` prints the last 100 lines of the serial console. If the VM failed, the command first shows its journal, since the console may still show an earlier boot. `service logs dns --namespace dev` prints the last 100 journal entries of the DNS service, even after it fails or stops. Use the same command with another service kind for its log. Add `-f` to follow either until Ctrl+C. Both print text only. The command reads your own journal or console file and drops terminal controls. **Logs can contain secrets.** Check the output before sharing it.
 - `server ls` prints a table of each server's ID, name, namespace, address, hardware in short, and status: the VM's state, or `creating` or `removing`. `server show` prints every field of one server, with its unit, uplink, files, console and vSwitches, and the MAC address and serials the engine made: the guest finds its uplink by the one, and its drives' names end in the others.
 - `vswitch ls` prints a table of each vSwitch's ID, name, namespace, VLAN ID, gateways, attached servers and state. `vswitch show` prints one in full, with the ID, name and address of each server attached to it.
 - `service ls` prints a table of each service's namespace, kind, status, address and zones. `service show` prints one in full: its address and port, for DNS its zones, key name, algorithm and secret, for Git its `known_hosts` line, for ACME its directory's URL and, last, the root, for S3 its endpoint, key pair and its certificate's end, for the registry its endpoint, user, password and its certificate's end, for OIDC its issuer's URL, its certificate's end and, last, the root, and its image, unit and files.

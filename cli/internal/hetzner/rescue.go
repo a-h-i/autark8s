@@ -35,37 +35,49 @@ func rescueTarget(hosts []identity, servers []server, target string) (server, st
 			return server{}, "", errors.New("unknown project host")
 		}
 	}
-	s, err := matchServer(servers, address, 0)
+	s, err := serverAt(servers, address)
 	if err != nil {
 		return server{}, "", err
 	}
 	if s.Number == 0 {
-		return server{}, "", errors.New("no Robot server matches the address")
+		return server{}, "", noServerAt(hosts, servers, address)
 	}
-	name := ""
+	name, claimed := "", claims{}
 	for _, h := range hosts {
-		if !strings.HasSuffix(h.Region, ".hetzner") {
+		if !h.onHetzner() {
 			if h.Address == address {
 				return server{}, "", errors.New("address conflicts with non-Hetzner host")
 			}
 			continue
 		}
-		id, err := h.number()
-		if err != nil {
-			return server{}, "", err
-		}
-		if h.Address != address && id != s.Number {
+		if h.Address != address {
+			if _, err := h.is(s); err != nil {
+				return server{}, "", err
+			}
 			continue
 		}
-		if h.Address != address || id != 0 && id != s.Number {
-			return server{}, "", errors.New("provider_id and Robot address disagree")
+		if _, err := h.match(servers); err != nil {
+			return server{}, "", err
 		}
-		if name != "" {
-			return server{}, "", errors.New("multiple project hosts claim this server")
+		if err := claimed.add(h.Name, s.Number); err != nil {
+			return server{}, "", err
 		}
 		name = h.Name
 	}
 	return s, name, nil
+}
+
+// noServerAt says that no server has the address, and what is wrong with the project host recorded there.
+func noServerAt(hosts []identity, servers []server, address string) error {
+	for _, h := range hosts {
+		if h.Address != address {
+			continue
+		}
+		if _, err := h.match(servers); err != nil {
+			return fmt.Errorf("no Robot server matches the address: %w", err)
+		}
+	}
+	return errors.New("no Robot server matches the address")
 }
 
 func (r robot) rescueKeys(ctx context.Context, admins []project.AdminSSHKey) ([]string, error) {
@@ -90,7 +102,7 @@ func (r robot) rescueKeys(ctx context.Context, admins []project.AdminSSHKey) ([]
 func resolveRescue(ctx context.Context, root, target string) (robot, server, string, error) {
 	hosts, err := identities(root)
 	if err != nil {
-		return robot{}, server{}, "", errors.New(printable(err.Error()))
+		return robot{}, server{}, "", err
 	}
 	r, servers, err := inventory(ctx, root)
 	if err != nil {

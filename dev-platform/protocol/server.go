@@ -102,6 +102,9 @@ const (
 	VMStopping VMState = "stopping"
 )
 
+// ConsoleFile is the serial output kept in the server folder across boots.
+const ConsoleFile = "console.log"
+
 // Server is a local VM that stands in for a provider's dedicated server.
 type Server struct {
 	// ID is the server's provider ID, such as srv-7f3a.

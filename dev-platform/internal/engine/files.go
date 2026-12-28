@@ -9,6 +9,8 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+
+	"github.com/a-h-i/autark8s/dev-platform/protocol"
 )
 
 // serverFiles lays out each server's folder of files, and its QMP socket in the runtime folder.
@@ -20,10 +22,12 @@ func (f serverFiles) folder(id string) string { return filepath.Join(f.dir, id) 
 func (f serverFiles) drive(id string, i int) string {
 	return filepath.Join(f.folder(id), fmt.Sprintf("drive%d.raw", i))
 }
-func (f serverFiles) vars(id string) string    { return filepath.Join(f.folder(id), "efivars.fd") }
-func (f serverFiles) seed(id string) string    { return filepath.Join(f.folder(id), "seed.iso") }
-func (f serverFiles) console(id string) string { return filepath.Join(f.folder(id), "console.log") }
-func (f serverFiles) qmp(id string) string     { return filepath.Join(f.runtime, id+".qmp") }
+func (f serverFiles) vars(id string) string { return filepath.Join(f.folder(id), "efivars.fd") }
+func (f serverFiles) seed(id string) string { return filepath.Join(f.folder(id), "seed.iso") }
+func (f serverFiles) console(id string) string {
+	return filepath.Join(f.folder(id), protocol.ConsoleFile)
+}
+func (f serverFiles) qmp(id string) string { return filepath.Join(f.runtime, id+".qmp") }
 
 // remove removes a server's folder and its QMP socket, either of which may be gone already.
 func (f serverFiles) remove(id string) error {

@@ -1,0 +1,17 @@
+body:
+  - type: markdown
+    attributes:
+      value: Welcome! Discussions are public, so please leave out secrets, addresses and keys.
+  - type: textarea
+    id: question
+    attributes:
+      label: What do you want to do, or what happened?
+    validations:
+      required: true
+  - type: textarea
+    id: setup
+    attributes:
+      label: Your version and setup
+      description: Whatever you know, such as the autark8s release and the kind of servers.
+    validations:
+      required: false
