@@ -8,6 +8,7 @@
 #MISE   "fixture-projects/forgejo/**",
 #MISE   "go.work",
 #MISE   "kubernetes/**",
+#MISE   "scripts/lib/lib.sh",
 #MISE   "!@gitignore",
 #MISE ]
 #MISE outputs=[".cache/test-notes/manage-clusters-dns-components"]
@@ -18,19 +19,17 @@
 # License, v. 2.0. If a copy of the MPL was not distributed with this
 # file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-# How a cluster gets its DNS records and certificates end to end: a new cluster by stating `dns`, a cluster from v0.1
-# that lists the v0.1 components until its project moves it, and the reference project, which is on the stated way.
+# How a cluster gets its DNS records and certificates end to end: a new cluster by stating `dns`, the migrated fixture
+# project, the reference project, and refusal of retired v0.1 DNS entries and removed manifest paths.
 # The fixture project and the reference project are copied; sync, check and the layers' builds run on the copies.
 
 setup_file() {
   repo=$(cd "$BATS_TEST_DIRNAME/../../.." && pwd -P)
   # What a tool looks for in the working folder is not looked for in the repository.
   cd "$BATS_FILE_TMPDIR" || return
+  source "$repo/scripts/lib/lib.sh"
   (cd "$repo/cli" && go build -trimpath -buildvcs=false -ldflags "-X main.version=v0.2.0" -o "$BATS_FILE_TMPDIR/bin/autark8s" ./autark8s)
-  # The reference project pins the driver's release; the images its generated files name carry that version.
-  local pinned
-  pinned=$(yq -p toml -oy '.tools."autark8s-dns-route53"[0].version' "$repo/examples/reference/mise.lock")
-  (cd "$repo/adi/drivers/route53" && go build -trimpath -buildvcs=false -ldflags "-X main.version=$pinned" -o "$BATS_FILE_TMPDIR/bin/autark8s-dns-route53" ./cmd/autark8s-dns-route53)
+  (cd "$repo/adi/drivers/route53" && go build -trimpath -buildvcs=false -ldflags "-X main.version=$FIXTURE_DNS_DRIVER_VERSION" -o "$BATS_FILE_TMPDIR/bin/autark8s-dns-route53" ./cmd/autark8s-dns-route53)
 }
 
 setup() {
@@ -81,37 +80,71 @@ generated_dns() {
   }
 }
 
-@test "a cluster that lists v0.1's DNS entries and has no writer file is left alone by check and sync" {
+@test "cluster sync and check unconditionally refuse retired v0.1 DNS entries without writer files or ACME issuers" {
   copy_project forgejo
-  [ "$(v01_entries observability | wc -l)" -eq 4 ]
-  run autark8s cluster sync observability --check
-  [ "$status" -eq 0 ] || {
-    echo "$output"; return 1
-  }
-  run autark8s check --only kustomize --only dns-provider
-  [ "$status" -eq 0 ] || {
-    echo "$output"; return 1
-  }
+  local entry
+  for entry in \
+    "controllers:resources:../../autark8s/controllers/external-dns" \
+    "controllers:components:../../autark8s/controllers/external-dns/provider/route53" \
+    "configs:resources:../../autark8s/configs/letsencrypt-dns01" \
+    "configs:components:../../autark8s/configs/letsencrypt-dns01/provider/azure-dns"; do
+    local layer list path
+    IFS=: read -r layer list path <<<"$entry"
+    copy_project forgejo
+    yq -i 'del(.certificates)' autark8s.yaml
+    yq -i 'del(.certificates)' topology/clusters/ci.yaml
+    mkdir -p "kubernetes/ci/$layer"
+    if [ ! -f "kubernetes/ci/$layer/kustomization.yaml" ]; then
+      printf 'apiVersion: kustomize.config.k8s.io/v1beta1\nkind: Kustomization\nresources: []\n' >"kubernetes/ci/$layer/kustomization.yaml"
+    fi
+    yq -i ".$list += [\"$path\"]" "kubernetes/ci/$layer/kustomization.yaml"
+    run autark8s cluster sync ci --files-only
+    [ "$status" -ne 0 ] || {
+      echo "$entry: expected sync refusal"; return 1
+    }
+    [[ "$output" == *"$path"* && "$output" == *"https://autark8s.org/docs/v0.2/runbooks/move-a-cluster-off-dns-tf/"* && "$output" == *"autark8s cluster sync ci --files-only"* ]] || {
+      echo "$entry: unexpected sync output: $output"; return 1
+    }
+    run autark8s check --only cluster-files
+    [ "$status" -ne 0 ] || {
+      echo "$entry: expected check refusal"; return 1
+    }
+    [[ "$output" == *"$path"* && "$output" == *"https://autark8s.org/docs/v0.2/runbooks/move-a-cluster-off-dns-tf/"* ]] || {
+      echo "$entry: unexpected check output: $output"; return 1
+    }
+    rm -rf "$fx"
+  done
 }
 
-@test "a cluster moves to its writer file alone, and the cluster that has not moved is as it was" {
+@test "kustomize fails on removed v0.1 DNS manifest paths while migrated forgejo ADI clusters build cleanly" {
+  local rel overlay
+  for rel in \
+    controllers/external-dns/provider/azure-dns \
+    controllers/external-dns/provider/route53 \
+    configs/letsencrypt-dns01 \
+    configs/letsencrypt-dns01/provider/azure-dns \
+    configs/letsencrypt-dns01/provider/route53; do
+    overlay="$BATS_TEST_TMPDIR/overlay-$(echo "$rel" | tr / -)"
+    mkdir -p "$overlay"
+    local field=resources
+    [[ $rel == */provider/* ]] && field=components
+    printf 'apiVersion: kustomize.config.k8s.io/v1beta1\nkind: Kustomization\n%s:\n  - %s/%s\n' "$field" "$repo/kubernetes" "$rel" >"$overlay/kustomization.yaml"
+    run kustomize build "$overlay"
+    [ "$status" -ne 0 ] || {
+      echo "$rel unexpectedly built"; return 1
+    }
+  done
   copy_project forgejo
-  local controllers=kubernetes/observability/controllers configs=kubernetes/observability/configs
-  autark8s secret new --k8s-secret external-dns/dns-main "$controllers/dns-main.sops.yaml" access_key_id secret_access_key >/dev/null
-  yq -i 'del(.resources[] | select(test("controllers/external-dns$|external-dns-aws"))) | del(.components[] | select(test("external-dns/provider/")))' "$controllers/kustomization.yaml"
-  yq -i 'del(.resources[] | select(test("letsencrypt-dns01$|cert-manager-route53"))) | del(.components)' "$configs/kustomization.yaml"
-  run autark8s cluster sync observability --files-only
-  [ "$status" -eq 0 ] || {
-    echo "$output"; return 1
-  }
-  [ "$(v01_entries observability)" = "" ]
-  generated_dns observability
+  local c
+  for c in observability production; do
+    [ "$(v01_entries "$c")" = "" ]
+    generated_dns "$c"
+    run autark8s cluster sync "$c" --check
+    [ "$status" -eq 0 ] || {
+      echo "$c: $output"; return 1
+    }
+  done
   run autark8s check --only kustomize
-  [ "$status" -eq 0 ] || {
-    echo "$output"; return 1
-  }
-  [ "$(v01_entries production | wc -l)" -eq 4 ]
-  run autark8s cluster sync production --check
   [ "$status" -eq 0 ] || {
     echo "$output"; return 1
   }
