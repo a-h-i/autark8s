@@ -96,7 +96,7 @@ Then `cat /proc/mdstat` shows every array that had a member on the failed drive 
 
 Skip this step if the provider has already done it. Ask the provider to replace the drive, naming the host and the drive's serial from step 1; at Hetzner, ask support in Robot and name the host by `provider_id` in the host file. Ask for the same model or a drive at least as big. The host is powered down for it.
 
-- When the host is back, unlock it from the repo root: `autark8s host unlock <host>`. It reaches the unlock as fast as usual, since the members removed in step 2 are not waited for. The initramfs waits only for a member the arrays still expect, such as a drive that died between a shutdown and the boot, and then starts the root's array without it (dracut's `rd.retry`; that wait is not measured).
+- When the host is back, unlock it from the repo root: `autark8s host unlock <host>`. It reaches the unlock as fast as usual, since the members removed in step 2 are not waited for. The initramfs waits only for a member the arrays still expect, such as a drive that died between a shutdown and the boot, and then starts the root's array without it (about two minutes). `autark8s host unlock` waits up to four minutes for the prompt.
 - Open a new root SSH shell on the host, and run the naming lines and the check of step 2 again, with the same ids: the check must print `ok`, since `$BAD` is gone and `$GOOD` must still be the drive with the members. Then check that `cat /proc/mdstat` shows those arrays with one member.
 - The removal commands of step 2 are not needed again.
 
