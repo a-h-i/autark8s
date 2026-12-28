@@ -408,6 +408,7 @@ func TestAFailedUpgradeListsWhatIsDone(t *testing.T) {
 		t.Errorf("got %v", err)
 	}
 	contains(t, out,
+		"failed upgrading kubelet: error updating node \"10.32.1.12\": context canceled",
 		"  small-cp-1 (10.32.1.10): kube-apiserver, kube-controller-manager, kube-scheduler, kubelet\n  small-cp-2 (10.32.1.12): kube-apiserver, kube-controller-manager, kube-scheduler\n  small-cp-3 (10.32.1.13): kube-apiserver, kube-controller-manager, kube-scheduler\n  small-worker-1 (10.32.1.11): nothing\n",
 		"it carries on from there once small-cp-2 (10.32.1.12) is healthy")
 }
