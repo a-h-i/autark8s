@@ -55,8 +55,6 @@ autark8s observability set --cluster obs --url "https://observability.$zone" --a
 yq -i '.telemetry.signals = ["metrics", "logs", "audit", "traces"]' topology/clusters/obs.yaml
 for cluster in edge ci; do
   credential=kubernetes/$cluster/controllers/alloy/alloy-ingest.sops.yaml
-  # A later version makes it with `observability set`.
-  [[ ! -e $credential ]] || continue
   autark8s secret new --k8s-secret alloy/alloy-ingest "$credential" username password
   fill_secret "$credential" username password
 done
