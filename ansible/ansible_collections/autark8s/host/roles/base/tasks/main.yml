@@ -22,7 +22,12 @@
     | reject('search', '[" ]psi=1[" ]') | list | length > 0
   changed_when: true
 
+- name: Look for the running kernel's pressure stall information
+  ansible.builtin.stat:
+    path: /proc/pressure
+  register: base_pressure
+
 - name: Say the running kernel lacks pressure stall information until a reboot
   ansible.builtin.debug:
     msg: The next boot turns on pressure stall information (psi=1); the running kernel has it off.
-  when: ansible_facts.cmdline.psi | default('') != '1'
+  when: not base_pressure.stat.exists

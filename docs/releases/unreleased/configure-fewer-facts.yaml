@@ -1,0 +1,7 @@
+component: Changed
+kind: host
+body: |-
+  It collected everything Ansible can find out about a host, twice, and used almost none of it. It now collects only what it uses, once.
+custom:
+  Title: |-
+    `autark8s host configure` starts faster, most of all on a host that was just installed.
