@@ -1,23 +1,25 @@
 # Restoring a Postgres database to an earlier moment
 
-Brings a database back to a moment before its data went wrong, such as just before a migration dropped a table. It restores into a new cluster beside the old one, then points the app at it. The commands are Forgejo's: its database `db-postgres` is restored as `db-postgres-r1`.
+Brings a database back to a moment before its data went wrong, in a new cluster beside the old one. The commands are Forgejo's: `db-postgres` is restored as `db-postgres-r1`.
 
-**Run once,** on a single-node kind cluster with a one-instance database of a few megabytes and an S3 server beside the cluster. Not run: a cluster that reads its project from Git (the run's Flux read an artifact of it), a real object store, a large database, several instances, a database whose old cluster is gone, or another app.
+**Run once:** a dropped table, on a single-node kind cluster, one small instance and an S3 server beside it; Forgejo checked through its API. Not run: a project read from Git, a real object store, a large database, several instances, a lost old cluster, another app, an image rollback or a browser sign-in.
 
 - **Needs:**
   - the time to go back to, in UTC, such as `2026-01-31T14:04:00Z`;
   - the old database running, and its store holding its backups;
   - the app's folder of your project, and the cluster's kubeconfig (`eval "$(autark8s cluster kubeconfig <cluster>)"`).
-- **Leaves:** the app on the restored database, and the old database, untouched, until you remove it.
+- **Leaves:** the app on the restored database, and the old one until step 7.
 - **You lose:** what was written to the database after that time. The repositories on Forgejo's volume are not rolled back.
 
-**If a step shows something else, stop there.** Keep the old cluster and the bucket as they are.
+**If a step shows something else, stop there** and change nothing more. The app can stay stopped, and until step 7 the old cluster, its volume and its backups are all still there. No page covers other cases yet.
 
-Change the cluster by commit: Flux puts back what you change by hand. After each push, have Flux fetch it, and it applies it:
+Change the cluster by commit: Flux puts back what you change by hand. After each push:
 
 ```sh
 flux reconcile source git flux-system
 ```
+
+Expected: `fetched revision`, with your commit. Flux applies it after that, so the next check may show the old state: run it again. Still old after 5 minutes: `flux get kustomizations` shows which layer isn't `True`, and why.
 
 ## 1. Check that a backup is older than the time
 
@@ -46,6 +48,11 @@ Expected: `true`. Then:
 
 ```sh
 kubectl -n forgejo scale deployment forgejo --replicas=0
+```
+
+Expected: `deployment.apps/forgejo scaled`. Then:
+
+```sh
 kubectl -n forgejo get deployment forgejo
 ```
 
@@ -53,20 +60,18 @@ Expected: `0/0`.
 
 ## 3. Archive the last changes
 
-The store receives changes a segment at a time, so the newest may still be only in the database.
-
 ```sh
 primary=$(kubectl -n forgejo get clusters.postgresql.cnpg.io db-postgres -o jsonpath='{.status.currentPrimary}')
 kubectl -n forgejo exec "$primary" -c postgres -- psql -Atc "select pg_walfile_name(pg_switch_wal())"
 ```
 
-It prints a segment's name. Then:
+Expected: a segment's name. Then:
 
 ```sh
 kubectl -n forgejo exec "$primary" -c postgres -- psql -Atc "select last_archived_wal from pg_stat_archiver"
 ```
 
-Expected, within a minute: that name, or a later one. Until then it shows an earlier one: run it again. If it stays earlier, the database isn't reaching its store: `kubectl -n forgejo logs "$primary" -c plugin-barman-cloud` says why.
+Expected, within a minute: that name, or a later one; run it again until then. If it stays earlier, the database isn't reaching its store: `kubectl -n forgejo logs "$primary" -c plugin-barman-cloud` says why.
 
 ## 4. Create the restored cluster
 
@@ -94,7 +99,7 @@ spec:
           serverName: db-postgres
 ```
 
-Give the new cluster the old one's backup schedule and network policies, and let the app reach it:
+Copy the backup schedule and network policies, and let the app in:
 
 ```sh
 cd kubernetes/<cluster>/apps/forgejo/db-postgres
@@ -170,11 +175,11 @@ kubectl -n forgejo get deployment forgejo
 
 Expected, within a few minutes: `1/1`. The new patch leaves out `suspend`, so the release runs again. Sign in and look for what was lost. A pod stuck in `Init`: `kubectl -n forgejo logs deployment/forgejo -c configure-gitea` names the database error.
 
-**Keep this patch:** the platform's Forgejo names `db-postgres`. A later restore takes `db-postgres-r1` as the old database, `serverName` included, and `-r2` as the new one. `barmanObjectName` stays `db-postgres`.
+**Keep this patch:** the platform's Forgejo names `db-postgres`. A later restore starts from the `-r1` files, whose network policies already hold the app's egress, so nothing is appended.
 
 ## 7. Later, remove the old database
 
-Once you have used the restored database long enough to trust it. This deletes the old database's volume.
+Once you trust the restored database. This deletes the old database's volume.
 
 In `apps/forgejo/db-postgres/kustomization.yaml`, remove `cluster.yaml`, `scheduledbackup.yaml` and `networkpolicy.yaml` from `resources`, delete those files, commit and push. Keep `objectstore.yaml` and the credential: the restored cluster uses them.
 
