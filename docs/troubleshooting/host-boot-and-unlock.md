@@ -45,7 +45,7 @@ ssh root@<ip> 'grep -h "^Message=" /run/systemd/ask-password/ask.*; ls /dev/mapp
 - **`autark8s host unlock` says the host asked for no passphrase:** nothing was sent. The host is already unlocked, still rebooting, or not reachable. Or it stayed in the initramfs for four minutes and never asked (not seen live): check it as in [In the initramfs](#in-the-initramfs).
 - **`autark8s host unlock` says the host asked again, or is still asking:** the passphrase in `ansible/inventory/host_vars/<host>.sops.yaml` doesn't open the volume named in the message. Every real `autark8s host install` replaces the passphrase, so a host installed from another checkout, or whose install's file was never committed, may want the one before it. The error prints how to read it from an earlier commit of the file, run from the project's root: `git log --oneline -- <file>`, then `git show <commit>:./<file> | sops decrypt …`.
 - **SSH refuses the host key:** after an install by hand, or a restored `known_hosts`, the address still has the old key. `ssh-keygen -F <ip>` lists what your `known_hosts` holds for it.
-- **The host doesn't boot at all after a run that wrote the system drive's partition table:** GRUB's first stage sits in the same sector as the table. From a rescue system, with the root unlocked and mounted, `grub2-install --target=i386-pc /dev/disk/by-id/<system drive>` writes it again. To compare before a reboot: `dd if=/dev/disk/by-id/<system drive> bs=440 count=1 status=none | sha256sum` before and after the run. On a mirrored system, do it for every drive of the mirror: the storage role adds a partition per volume group to each.
+- **The host doesn't boot at all after a run that wrote the system drive's partition table:** GRUB's first stage sits in the same sector as the table. [Write it again from a rescue system](#write-the-boot-loader-from-a-rescue-system). To compare before a reboot: `dd if=/dev/disk/by-id/<system drive> bs=440 count=1 status=none | sha256sum` before and after the run. On a mirrored system, do it for every drive of the mirror: the storage role adds a partition per volume group to each.
 - **The initramfs never answers, and the host's hardware changed since its last boot:** no card has the host's address in the initramfs. The command line names a card that isn't there.
   - **The uplink's card was replaced:** go to [After a replaced card](#after-a-replaced-card).
   - **A drive or another card was added, taken out or died:** the command line has the card's old name. Go to [A command line with the card's old name](#a-command-line-with-the-cards-old-name).
@@ -147,3 +147,33 @@ What you can do depends on what the provider gives besides SSH.
 - **A read-only console**, such as a serial log: it shows where the boot stops, and changes nothing. A serial port shows the kernel's messages only when the host boots with `console=` naming it ([a screen or a serial port](../concepts/consoles.md)).
 - **A rescue system, or a console you can type into:** a host that never reaches stage 1, because its boot loader, its initramfs or its network there is broken, needs one of these. Boot the rescue system, open the root as above, and fix it from there. At Hetzner: `autark8s hetzner host rescue <host> --reset`, check the server number and address, then run `autark8s hetzner host rescue <host> --reset --apply`, which stops what runs on the host.
 - **With none of these,** a host that doesn't reach stage 1 can't be fixed in place. What is left is the provider's own reinstall of its image, which erases the drives, then [install-a-host.md](../procedures/install-a-host.md) from that image. The data on the host is lost.
+
+## Write the boot loader from a rescue system
+
+For a BIOS host whose GRUB is missing from a drive the firmware starts from, such as a console that stops at `GRUB`. Run on a mirrored host in a VM, from AlmaLinux's installer. In the rescue system, as root:
+
+```sh
+mdadm --assemble --scan
+lsblk -o NAME,SIZE,FSTYPE,TYPE
+```
+
+- `/boot` is the `ext4` of about 1 GiB, and the root the `crypto_LUKS` of about `root_gib`: on a mirrored host each is on an array, such as `md126`, otherwise on a partition. `mdadm` prints `No arrays found` when the rescue system has started them already.
+
+Open the root, which asks for the passphrase (`autark8s host passphrase <host>` prints it), and mount both:
+
+```sh
+cryptsetup open /dev/<the root's device> root
+```
+
+```sh
+vgchange -ay system && mount /dev/system/root /mnt && mount /dev/<the device of /boot> /mnt/boot &&
+  for d in dev proc sys run; do mount --rbind "/$d" "/mnt/$d"; done && findmnt /mnt/boot
+```
+
+Once that prints the line of `/mnt/boot`, write GRUB to the drive, on a mirrored host to each that lacks it:
+
+```sh
+chroot /mnt grub2-install --target=i386-pc /dev/disk/by-id/<drive>
+```
+
+- It prints `Installation finished. No error reported.` With an array of the mirror not whole it also warns about a ``physical volume `(null)'``, which is harmless. Then `sync`, and restart the server from its own drives.
