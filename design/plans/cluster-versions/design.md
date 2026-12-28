@@ -25,7 +25,7 @@ After iteration 3 they are built in this order: 4, 7, 5, 8, 6 ([why](decisions.m
    - **The dev platform's [`upgrade` stage](../../../docs/contributing/dev-platform-tests.md#the-upgrade-stage) stays the live proof** of what containers can't show: what `cluster sync` does before and after an upgrade, VMs with their config ISOs, and Cilium. The interrupt and the resume are also run there only. The refusals are covered by the Go tests' recording only.
 2. **Sync guards the gap** is built ([how and why](../../kubernetes-upgrades.md#sync-guards-the-gap)).
 3. **Checks of our own, with our own messages** is built ([how and why](../../kubernetes-upgrades.md#the-check-of-etcd-and-the-nodes)).
-4. **Verification after:** every node is Ready on the new version ([scenarios](iterations/4-upgrade-verify-scenarios.md)).
+4. **Verification after** is built ([how and why](../../kubernetes-upgrades.md#after-a-successful-upgrade)).
 5. **A view of the version each node runs.** The reminder of an upgrade still to be run, on a sync with nothing to do, belongs here.
 6. **An etcd snapshot before the upgrade,** from [the snapshot procedure](../../../docs/procedures/take-an-etcd-snapshot.md), once taking and restoring one are commands.
 7. **Minor upgrades,** proven live from v1.36 to v1.37.
