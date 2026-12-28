@@ -332,6 +332,42 @@ func TestAFailedCommandPrintsAConfigThatReachesNothing(t *testing.T) {
 	}
 }
 
+func TestAnUnknownSubcommandOfAGroupIsAnError(t *testing.T) {
+	root := t.TempDir()
+	for _, c := range []struct {
+		args  []string
+		group string // the group that refuses nope, or empty for a line that prints help
+	}{
+		{[]string{"cluster", "nope"}, "autark8s cluster"},
+		{[]string{"cluster", "component", "nope"}, "autark8s cluster component"},
+		{[]string{"hetzner", "auction", "nope"}, "autark8s hetzner auction"},
+		{[]string{"cluster", "--project", root, "nope"}, "autark8s cluster"},
+		{[]string{"cluster"}, ""},
+		{[]string{"cluster", "nope", "--help"}, ""},
+		{[]string{"cluster", "-h", "nope"}, ""},
+		{[]string{"help", "cluster", "nope"}, ""},
+	} {
+		cmd, _ := command(t, root, nil, c.args...)
+		var stdout, stderr strings.Builder
+		cmd.Stdout, cmd.Stderr = &stdout, &stderr
+		var exit *exec.ExitError
+		if err := cmd.Run(); err != nil && !errors.As(err, &exit) {
+			t.Fatal(err)
+		}
+		code := cmd.ProcessState.ExitCode()
+		if c.group == "" {
+			if code != 0 || !strings.Contains(stdout.String(), "Usage:") || stderr.String() != "" {
+				t.Errorf("%v: exit %d, stdout %q, stderr %q, want help", c.args, code, stdout.String(), stderr.String())
+			}
+			continue
+		}
+		want := `autark8s: unknown command "nope" for "` + c.group + `"` + "\n"
+		if code != 1 || stdout.String() != "" || stderr.String() != want {
+			t.Errorf("%v: exit %d, stdout %q, stderr %q, want %q", c.args, code, stdout.String(), stderr.String(), want)
+		}
+	}
+}
+
 // runnable is every command under c that runs, without the program's name.
 func runnable(c *cobra.Command) []string {
 	var found []string
