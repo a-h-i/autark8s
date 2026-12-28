@@ -9,17 +9,18 @@ Each page's state, then every open item, as read on `main` on 2026-12-26. An ite
 
 All are published.
 
-| Page                                                         | Stage              | Not proven or not covered                                                                                        |
-| ------------------------------------------------------------ | ------------------ | ---------------------------------------------------------------------------------------------------------------- |
-| `troubleshooting/control-plane-failed.md`                    | parts, by `quorum` | its questions are run by no stage. A dead host, and several lost with one that still runs, end at "ask for help" |
-| `troubleshooting/control-plane-vm-stopped.md`                | `quorum`           | what an operator answers in step 1, and an old VM that comes back after a recovery                               |
-| `runbooks/move-a-control-plane.md`                           | `move`, `move3`    | what the old VM does if a sync starts it again                                                                   |
-| `runbooks/replace-a-control-plane-while-etcd-has-quorum.md`  | `lost3`            | another host than the lost one's: the page stops the reader                                                      |
-| `runbooks/restore-etcd-after-quorum-is-lost.md`              | `restore`          | a cluster of three; an etcd that is broken rather than wiped                                                     |
-| `runbooks/recover-every-control-plane-with-a-snapshot.md`    | `lost`             | a cluster of three; another host was run once by hand                                                            |
-| `runbooks/recover-every-control-plane-without-a-snapshot.md` | `rebuild`          | a cluster of three; another host                                                                                 |
-| `procedures/start-etcd-from-a-snapshot.md`                   | `restore`, `lost`  | more than one worker                                                                                             |
-| `procedures/take-an-etcd-snapshot.md`                        | `restore`, `lost`  |                                                                                                                  |
+| Page                                                         | Stage                                                   | Not proven or not covered                                                                      |
+| ------------------------------------------------------------ | ------------------------------------------------------- | ---------------------------------------------------------------------------------------------- |
+| `troubleshooting/control-plane-failed.md`                    | parts, by `quorum`                                      | its questions are run by no stage. Several lost with one that still runs end at "ask for help" |
+| `troubleshooting/control-plane-vm-stopped.md`                | `quorum`                                                | what an operator answers in step 1, and an old VM that comes back after a recovery             |
+| `runbooks/move-a-control-plane.md`                           | `move`, `move3`                                         | what the old VM does if a sync starts it again                                                 |
+| `runbooks/replace-a-control-plane-while-etcd-has-quorum.md`  | `lost3`                                                 | another host than the lost one's: the page stops the reader                                    |
+| `runbooks/restore-etcd-after-quorum-is-lost.md`              | `restore`                                               | a cluster of three; an etcd that is broken rather than wiped                                   |
+| `runbooks/recover-every-control-plane-with-a-snapshot.md`    | `lost`, `deadhost-snapshot`                             | a cluster of three; another host while the old one lives was run once by hand                  |
+| `runbooks/recover-every-control-plane-without-a-snapshot.md` | `rebuild`, `deadhost-no-snapshot`                       | a cluster of three; another host while the old one lives                                       |
+| `runbooks/remove-a-host-that-is-gone-for-good.md`            | `deadhost`, `deadhost-snapshot`, `deadhost-no-snapshot` | its last step, the erased drives; a dropped control plane; data disks                          |
+| `procedures/start-etcd-from-a-snapshot.md`                   | `restore`, `lost`                                       | more than one worker                                                                           |
+| `procedures/take-an-etcd-snapshot.md`                        | `restore`, `lost`                                       |                                                                                                |
 
 ## Iteration 2: fit for the reader
 
@@ -29,15 +30,10 @@ All are published.
 
 ## Iteration 3a: a dead host
 
-What the discovery showed is in [findings.md](findings.md#a-dead-host).
-
-| Item                                                                                                                                                                                                                        | Kind  |
-| --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----- |
-| The command `autark8s host remove`, with completion of its hosts and VMs                                                                                                                                                    | build |
-| The page "the host is gone for good", and the entry page's route to it                                                                                                                                                      | write |
-| A stage that loses a host for good, with its breaks                                                                                                                                                                         | prove |
-| The page says never to let the old host back on the network, or unlock it, before it is wiped. `autark8s host wipe` and [the retire page](../../../docs/runbooks/retire-a-host.md) exist since for a host that still starts | write |
-| `docs/project/topology.md` says to keep a host listed until its last VM has moved off: it gets the dead host's exception. The entry page says that `check` passes with a dead host                                          | write |
+| Item                                                                                | Kind   |
+| ----------------------------------------------------------------------------------- | ------ |
+| The walk of the dead host's page by an agent with only the published pages          | verify |
+| A dead host with data disks, a dropped control plane, two clusters on one dead host | prove  |
 
 ## Iteration 3b: quorum lost
 

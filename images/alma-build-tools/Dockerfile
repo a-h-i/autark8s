@@ -8,7 +8,7 @@ ARG RELEASE=10
 FROM quay.io/almalinuxorg/almalinux:10.3@sha256:498b0b31dab82c3be22ac50efb8bf865adce85576495da20de8cedc48b29eec6 AS release-10
 
 # Go at mise.lock's pin, not AlmaLinux's; CI=1 skips mise.toml's postinstall hook.
-FROM ghcr.io/jdx/mise:2026.12.18-debian@sha256:be3c27c4f603c8bba9a4ab09ab9d6d1ed98ec06133f20c53ced9de7d54ffca30 AS go
+FROM ghcr.io/jdx/mise:2026.12.19-debian@sha256:f6de56e25a9d34c087a78ab53a4832c6aded259fe48a5763d6d9da5771902ee1 AS go
 WORKDIR /src
 RUN --mount=type=bind,source=mise.toml,target=/src/mise.toml \
   --mount=type=bind,source=mise.lock,target=/src/mise.lock \

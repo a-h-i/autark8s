@@ -44,6 +44,7 @@ sections:
       - docs/runbooks/create-a-cluster.md
       - docs/runbooks/add-a-host-to-a-cluster.md
       - docs/runbooks/retire-a-host.md
+      - docs/runbooks/remove-a-host-that-is-gone-for-good.md
       - docs/runbooks/add-an-app.md
       - docs/runbooks/add-an-observability-tenant.md
       - docs/runbooks/update-a-project.md

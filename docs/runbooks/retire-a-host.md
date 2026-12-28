@@ -3,7 +3,7 @@
 - **The goal:** the host holds none of your data, the project forgets it, and it is cancelled.
 - **Triggered by:** a server is replaced, or leaves every cluster.
 
-**Stop if a result is not what a step says:** change nothing more, and ask in [GitHub Discussions](https://github.com/a-h-i/autark8s/discussions), never with a secret. A host that doesn't answer, with a VM of a cluster still on it, is [not covered](https://github.com/a-h-i/autark8s/issues/378).
+**Stop if a result is not what a step says:** change nothing more, and ask in [GitHub Discussions](https://github.com/a-h-i/autark8s/discussions), never with a secret. A host that is gone for good has [its own page](remove-a-host-that-is-gone-for-good.md).
 
 **Can't be undone:** the wipe and the cancellation.
 
