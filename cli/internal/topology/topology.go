@@ -39,6 +39,11 @@ func VSwitchFile(root, vswitch string) string {
 // HostsDir is the folder of the host topology files in the project at root; an empty root gives the path relative to the project.
 func HostsDir(root string) string { return filepath.Join(root, "topology", "hosts") }
 
+// IsName reports whether name is one plain path element, so a path built from it stays in its folder.
+func IsName(name string) bool {
+	return name == filepath.Base(name) && name != "." && name != ".." && name != string(filepath.Separator)
+}
+
 // TofuDir is the cluster's OpenTofu root in the project at root; an empty root gives the path relative to the project.
 func TofuDir(root, cluster string) string { return filepath.Join(root, "tofu", "clusters", cluster) }
 
@@ -148,7 +153,7 @@ func (c Cluster) FirstControlPlane() (Node, error) {
 // ReadCluster reads the topology file of the cluster in the project at root.
 func ReadCluster(root, cluster string) (Cluster, error) {
 	path := ClusterFile(root, cluster)
-	if filepath.Base(cluster) != cluster || cluster == "." || cluster == ".." {
+	if !IsName(cluster) {
 		return Cluster{}, fmt.Errorf("%q is not a cluster's name", cluster)
 	}
 	raw, err := os.ReadFile(path)
@@ -304,6 +309,9 @@ func ReadHostAddress(root, host string) (string, error) {
 // ReadHost reads the topology file of the host in the project at root.
 func ReadHost(root, host string) (Host, error) {
 	path := HostFile(root, host)
+	if !IsName(host) {
+		return Host{}, fmt.Errorf("%q is not a host's name", host)
+	}
 	var file struct {
 		Address  string   `yaml:"address"`
 		CPUs     CPUs     `yaml:"cpus"`
