@@ -2437,10 +2437,11 @@ YAML
   }
 }
 
-# web_docs_alert <url>: a platform alert in the fixture whose runbook_url is <url>.
+# web_docs_alert <url> [file]: an alert in the fixture's <file>, a platform one by default, whose runbook_url is <url>.
 web_docs_alert() {
-  mkdir -p "$fx/kubernetes/configs/demo"
-  printf 'kind: PrometheusRule\nspec:\n  groups:\n    - rules:\n        - alert: Demo\n          annotations:\n            runbook_url: %s\n' "$1" >"$fx/kubernetes/configs/demo/alerts.yaml"
+  local file=$fx/${2:-kubernetes/configs/demo/alerts.yaml}
+  mkdir -p "$(dirname "$file")"
+  printf 'kind: PrometheusRule\nspec:\n  groups:\n    - rules:\n        - alert: Demo\n          annotations:\n            runbook_url: %s\n' "$1" >"$file"
 }
 
 @test "web-docs passes for a platform alert that links to a page's route under the site's dev docs" {
@@ -2463,6 +2464,24 @@ web_docs_alert() {
   run autark8s_check --root "$fx" --only web-docs
   [ "$status" -eq 1 ]
   [[ "$output" == *"kubernetes/configs/demo/alerts.yaml: runbook_url names runbooks/three, which web-docs/nav.yaml has no page for"* ]]
+}
+
+@test "web-docs fails for an alert of a starter or of the reference project that links to a route the layout lacks" {
+  local file
+  for file in cli/internal/component/starters/demo/alerts.yaml cli/internal/component/starters/demo/alerts.yaml.tmpl \
+    examples/reference/kubernetes/demo/alerts.yaml; do
+    web_docs_tree
+    web_docs_alert https://autark8s.org/docs/latest/runbooks/two/ "$file"
+    run autark8s_check --root "$fx" --only web-docs
+    [ "$status" -eq 0 ] || {
+      echo "$output"; return 1
+    }
+    web_docs_alert https://autark8s.org/docs/latest/runbooks/three/ "$file"
+    run autark8s_check --root "$fx" --only web-docs
+    [ "$status" -eq 1 ]
+    [[ "$output" == *"$file: runbook_url names runbooks/three, which web-docs/nav.yaml has no page for"* ]]
+    rm "$fx/$file"
+  done
 }
 
 @test "web-docs fails for a platform alert that links anywhere but the site's dev docs" {
