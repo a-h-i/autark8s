@@ -9,7 +9,6 @@ import (
 
 	"github.com/a-h-i/autark8s/cli/autark8s/cmd/completion"
 	"github.com/a-h-i/autark8s/cli/autark8s/cmd/flags"
-	"github.com/a-h-i/autark8s/cli/autark8s/cmd/interact"
 	"github.com/a-h-i/autark8s/cli/internal/prove"
 )
 
@@ -40,9 +39,11 @@ func proveMirrorCommand() *cobra.Command {
 		Args:              cobra.ExactArgs(1),
 		ValidArgsFunction: completion.Names(completion.Host),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			defer interact.Interruptible(cmd)()
 			env, err := flags.ProjectEnv(cmd)
 			if err != nil {
+				return err
+			}
+			if err := checkHosts(env.Root(), args); err != nil {
 				return err
 			}
 			return prove.Mirror(cmd.Context(), env, args[0], degraded, cmd.OutOrStdout(), cmd.ErrOrStderr())

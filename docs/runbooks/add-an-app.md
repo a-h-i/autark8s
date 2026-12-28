@@ -3,7 +3,7 @@
 - **The goal:** an app runs on a cluster from this repo, reachable by the people or machines that use it, and by nothing else.
 - **Triggered by:** something new to run: a product of yours, or a third-party tool.
 
-Run every command from the repo root. If a result is not what a step says, stop and ask for help in [GitHub Discussions](https://github.com/a-h-i/autark8s/discussions). Never attach a secret there.
+Run every command from the repo root. If a result is not what a step says, stop. Before the merge, don't merge, and fix what the check names. After it, look first: the checks under "Verify" in [step 8](#8-check-merge-verify). Leave the app and its volumes in place, since taking the app out deletes them. [Troubleshooting](../troubleshooting/README.md#clusters-and-workloads) has the pages for a pod that doesn't start or can't be reached.
 
 Two kinds of statement are on this page. A **rule** is enforced, by a check or by the cluster, and the step names what enforces it. A **convention** is how this repo's own apps are laid out: nothing checks it, and following it keeps your app readable beside the others.
 
@@ -195,4 +195,6 @@ Use `../../../apps/<app>` for your project-local base from step 3; for a single-
 
 ## Removing it
 
-Take `<app>` out of `kubernetes/<cluster>/apps/kustomization.yaml` and merge. Flux deletes what it applied, the namespace and its volumes with it: the data is gone unless you copied it first.
+**This deletes the app's data:** Flux deletes what it applied, the namespace and its volumes with it. Copy what you need first.
+
+Then take `<app>` out of `kubernetes/<cluster>/apps/kustomization.yaml` and merge.

@@ -140,8 +140,12 @@ func (p upgradeProject) hang(t *testing.T, which, run, mark string, nth int) {
 
 func (p upgradeProject) upgrade(t *testing.T, in io.Reader, args ...string) (string, error) {
 	t.Helper()
+	return p.upgradeContext(t.Context(), in, args...)
+}
+
+func (p upgradeProject) upgradeContext(ctx context.Context, in io.Reader, args ...string) (string, error) {
 	os.Remove(filepath.Join(p.answers, "calls"))
-	return runIn(t, in, append([]string{"--project", p.root, "cluster", "upgrade", "small"}, args...)...)
+	return runContext(ctx, in, append([]string{"--project", p.root, "cluster", "upgrade", "small"}, args...)...)
 }
 
 func (p upgradeProject) calls(t *testing.T) []string {
@@ -367,43 +371,39 @@ func TestUpgradeKillsATalosctlThatDoesNotStop(t *testing.T) {
 	p.gone(t)
 }
 
-// signalOnce sends the test's own process, and it alone, the signal once the talosctl has made the file.
-func signalOnce(t *testing.T, file string, sig syscall.Signal) {
+// interruptOnce returns a context that is cancelled, as an interrupt does it, once the talosctl has made the file.
+func interruptOnce(t *testing.T, file string) context.Context {
 	t.Helper()
-	done := make(chan struct{})
-	t.Cleanup(func() { close(done) })
+	ctx, cancel := context.WithCancel(t.Context())
+	t.Cleanup(cancel)
 	go func() {
 		for {
 			if _, err := os.Stat(file); err == nil {
-				_ = syscall.Kill(os.Getpid(), sig)
+				cancel()
 				return
 			}
 			select {
-			case <-done:
+			case <-ctx.Done():
 				return
 			case <-time.After(10 * time.Millisecond):
 			}
 		}
 	}()
+	return ctx
 }
 
 func TestAnInterruptedUpgradeListsWhatIsDoneAndLeavesNoTalosctl(t *testing.T) {
-	for _, sig := range []syscall.Signal{syscall.SIGINT, syscall.SIGTERM, syscall.SIGHUP} {
-		t.Run(sig.String(), func(t *testing.T) {
-			p := newUpgradeProject(t)
-			ready := filepath.Join(p.answers, "ready")
-			p.script(t, "upgrade", p.output(t, "upgrade.out", cut(t, "interrupted-at-the-apiserver", "waiting for kube-apiserver pod update", 2), 1)+": >"+ready+"\nexec sleep 60\n")
-			signalOnce(t, ready, sig)
-			out, err := p.upgrade(t, noTerminal(), "--apply")
-			if err == nil || err.Error() != "context canceled" {
-				t.Errorf("got %v", err)
-			}
-			holds(t, out, "the upgrade of small was interrupted\nthis run finished, on each node:\n",
-				"  small-cp-1 (10.32.1.10): kube-apiserver\n  small-cp-2 (10.32.1.12): nothing\n",
-				"run `autark8s cluster upgrade small` again: it carries on from there once small-cp-2 (10.32.1.12) is healthy\n")
-			p.gone(t)
-		})
+	p := newUpgradeProject(t)
+	ready := filepath.Join(p.answers, "ready")
+	p.script(t, "upgrade", p.output(t, "upgrade.out", cut(t, "interrupted-at-the-apiserver", "waiting for kube-apiserver pod update", 2), 1)+": >"+ready+"\nexec sleep 60\n")
+	out, err := p.upgradeContext(interruptOnce(t, ready), noTerminal(), "--apply")
+	if err == nil || err.Error() != "the upgrade of small was cut off: context canceled" {
+		t.Errorf("got %v", err)
 	}
+	holds(t, out, "this run finished, on each node:\n",
+		"  small-cp-1 (10.32.1.10): kube-apiserver\n  small-cp-2 (10.32.1.12): nothing\n",
+		"run `autark8s cluster upgrade small` again: it carries on from there once small-cp-2 (10.32.1.12) is healthy\n")
+	p.gone(t)
 }
 
 func TestAFailedUpgradeListsWhatIsDone(t *testing.T) {

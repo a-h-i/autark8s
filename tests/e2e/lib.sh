@@ -15,7 +15,7 @@
 #   e2e_leftovers                   removes what killed runs left, and names the namespaces of other runs that are gone
 #   e2e_judge_<step>                one step's judgement; each calls e2e_fail
 # Set here: E2E_RUNS (where each run's pid file, the path of its work folder and kept logs are) and E2E_BUCKET (the state's bucket).
-# The caller sets E2E_STAGE (services, host, cluster, cluster-3-cp, move, move3, lost3, quorum, restore, lost, rebuild, deadhost, deadhost-snapshot, deadhost-no-snapshot, volumes, worker, worker-shared or init), E2E_NS (the namespace), E2E_ROOT (the repo), E2E_WORK (the run's folder),
+# The caller sets E2E_STAGE (services, host, cluster, cluster-3-cp, move, move3, lost3, quorum, restore, lost, rebuild, deadhost, deadhost-snapshot, deadhost-no-snapshot, volumes, worker, worker-shared, init or full), E2E_NS (the namespace), E2E_ROOT (the repo), E2E_WORK (the run's folder),
 # E2E_PROJECT (the copy of the fixture), E2E_GATEWAY (the namespace's gateway with its prefix, made by e2e_gateway) and
 # E2E_BREAK (a step of the stage to make fail, or empty).
 
@@ -373,20 +373,28 @@ e2e_host_address() {
   echo "${address%.*}.$((${address##*.} + ${1:-4}))"
 }
 
+# e2e_dev_offers <noun> <command> <pattern>: the installed build has the command, and its help matches the pattern.
+e2e_dev_offers() {
+  local help
+  help=$(e2e_dev 30 "$1" "$2" --help 2>&1) || return 1
+  # shellcheck disable=SC2053 # The third argument is a pattern.
+  [[ $help == *$3* ]]
+}
+
 # Refuses, before anything is made, a machine the host stage cannot run on.
 e2e_host_preflight() {
-  local free state usage
+  local free state
   e2e_need_tools mise ansible-galaxy ansible-playbook
   e2e_need_tools system ssh-keyscan openssl
-  # The dev platform's usage text says what this build can do: no version is printed anywhere else.
-  usage=$(e2e_dev 30 2>&1 || true)
-  [[ $usage == *"server create --namespace"*"--ssh-key"* ]] \
+  # A command's help says what this build can do: a build without --version still has it.
+  e2e_dev_offers server create "server create --namespace*--description*--ssh-key" \
     || e2e_die "this dev platform cannot make a server the host stage needs: install the current autark8s-dev package (dev-platform/README.md, \"Install it\")"
-  [[ $usage == *"vswitch create"*"vswitch attach"* ]] || e2e_die "install the current autark8s-dev package for vSwitch support"
+  { e2e_dev_offers vswitch create "vswitch create" && e2e_dev_offers vswitch attach "vswitch attach"; } \
+    || e2e_die "install the current autark8s-dev package for vSwitch support"
   if e2e_has_cluster; then
     e2e_need_tools mise flux kubectl
     e2e_need_tools system getent
-    [[ $usage == *"service show dns"*"registry"*"user add"* ]] \
+    { e2e_dev_offers service show "service show dns*registry" && e2e_dev_offers user add "user add"; } \
       || e2e_die "the $E2E_STAGE stage needs DNS, registry and OIDC users: install the current autark8s-dev package (dev-platform/README.md)"
   fi
   free=$(awk '/^MemAvailable:/ { print int($2 / 1024) }' /proc/meminfo)
@@ -603,8 +611,9 @@ e2e_served_key() {
   e2e_adopter ssh-keyscan -t ed25519 "$E2E_HOST_ADDRESS" 2>/dev/null | awk '$2 == "ssh-ed25519" { print $3 }'
 }
 
-e2e_serves_a_key() {
-  [[ -n $(e2e_served_key) ]]
+# The system that unlocks the storage serves the same key as the installed one, and only it has /etc/initrd-release.
+e2e_installed_answers() {
+  e2e_adopter ssh -o ConnectTimeout=10 "root@$E2E_HOST_ADDRESS" 'test ! -e /etc/initrd-release'
 }
 
 # Install: the host serves the key the install recorded, answers as the installed system, and each volume group of its host file
@@ -715,7 +724,7 @@ e2e_select_host() {
   E2E_HOST_FILE=topology/hosts/$1.yaml
   E2E_DESCRIPTION=host
   [[ " ${E2E_LARGE_HOSTS[*]} " != *" $1 "* ]] || E2E_DESCRIPTION=worker
-  [[ $E2E_STAGE != init ]] || E2E_DESCRIPTION=init
+  [[ $E2E_STAGE != init && $E2E_STAGE != full ]] || E2E_DESCRIPTION=$E2E_STAGE
   E2E_HOST_ADDRESS=''
   for i in "${!E2E_HOSTS[@]}"; do
     [[ ${E2E_HOSTS[i]} != "$1" ]] || E2E_HOST_ADDRESS=$(e2e_host_address $((i + 4)))
@@ -753,7 +762,7 @@ e2e_install_host() {
   e2e_host_command install install --apply -- \
     -e 'install_installer_args=console=ttyS0,115200n8' -e '{"install_system_args": "console=tty0 console=ttyS0,115200n8"}'
   e2e_host_command unlock unlock
-  e2e_wait 300 e2e_serves_a_key || e2e_fail install "the installed system does not answer on SSH after the unlock"
+  e2e_wait 300 e2e_installed_answers || e2e_fail install "the installed system does not answer on SSH after the unlock"
   e2e_judge_install
   printf '%s ssh-ed25519 %s\n' "$E2E_HOST_ADDRESS" "$(e2e_recorded_key)" >"$E2E_WORK/$1.known_hosts"
   e2e_host_command configure configure --apply

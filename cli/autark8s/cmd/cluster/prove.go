@@ -8,7 +8,6 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/a-h-i/autark8s/cli/autark8s/cmd/completion"
-	"github.com/a-h-i/autark8s/cli/autark8s/cmd/interact"
 	"github.com/a-h-i/autark8s/cli/internal/access"
 	"github.com/a-h-i/autark8s/cli/internal/prove"
 	"github.com/a-h-i/autark8s/cli/internal/runtimedir"
@@ -35,7 +34,6 @@ func provePublicReplyCommand() *cobra.Command {
 		Args:              cobra.ExactArgs(2),
 		ValidArgsFunction: completion.Names(completion.Cluster),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			defer interact.Interruptible(cmd)()
 			cluster, hostname := args[0], args[1]
 			env, err := open(cmd, cluster)
 			if err != nil {

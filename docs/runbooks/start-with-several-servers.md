@@ -3,7 +3,7 @@
 - **The goal:** a first cluster whose nodes run on two or more servers.
 - **Triggered by:** you start with more than one server.
 
-Follow [the quickstart](../quickstart.md), with the changes below. To add a server to a cluster that already runs, follow [adding a host to a cluster](add-a-host-to-a-cluster.md) instead. If a result is not what a step says, stop and ask for help.
+Follow [the quickstart](../quickstart.md), with the changes below. To add a server to a cluster that already runs, follow [adding a host to a cluster](add-a-host-to-a-cluster.md) instead. If a result is not what a step says, stop, and answer no when a command asks. [Troubleshooting](../troubleshooting/README.md) lists its pages by what you see.
 
 The servers need a private network between them, a [vSwitch](../concepts/networks.md), from your provider.
 

@@ -9,7 +9,6 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"flag"
 	"fmt"
 	"io"
 	"net/netip"
@@ -19,115 +18,17 @@ import (
 	"slices"
 	"strings"
 	"syscall"
-	"text/tabwriter"
-	"time"
+
+	"github.com/spf13/cobra"
+	"github.com/spf13/pflag"
 
 	"github.com/a-h-i/autark8s/dev-platform/protocol"
 )
 
-var usage = "Usage: autark8s-dev namespace|server|vswitch|service|zone|repo|git-key|bucket|user|ca <command>\n\n" +
-	"Namespaces:\n" +
-	"  namespace create <name> --gateway <address/prefix> [--gateway ...] [--json]\n" +
-	"      record a namespace and make its network\n" +
-	"  namespace ls [--json]\n" +
-	"      list every namespace, and whether its network is on the workstation\n" +
-	"  namespace up <name> [--json]\n" +
-	"      make a namespace's network again, as after a restart of the workstation\n" +
-	"  namespace rm <name> [--json]\n" +
-	"      remove a namespace's servers, vSwitches and network, then the namespace\n\n" +
-	"Servers:\n" +
-	"  server create --namespace <name> [--name <name>] --description <file> --image <path>\n" +
-	"                --address <address> --ssh-key <public key file> [--ssh-key ...] [--resolver <address>] [--json]\n" +
-	"      create a server with the hardware a description orders, and start it from a base OS image on its first drive;\n" +
-	"      the description is JSON: {\"cpu\": \"Intel Core i7-6700\", \"memory_gib\": 16, \"drives\": [{\"type\": \"nvme\", \"capacity_gib\": 512}]}\n" +
-	"  server ls [--namespace <name>] [--json]\n" +
-	"      list every server, or one namespace's\n" +
-	"  server show <id> [--json]\n" +
-	"      show one server in full\n" +
-	"  server stop <id> [--json]\n" +
-	"      shut a server down, cutting its power if its guest has not shut down within " + fmt.Sprintf("%d seconds", protocol.StopLimit/time.Second) + "\n" +
-	"  server start <id> [--json]\n" +
-	"      start a server again from its drives\n" +
-	"  server reset <id> [--json]\n" +
-	"      reset a running server without asking its guest, as a provider's hardware reset does\n" +
-	"  server rm <id> [--json]\n" +
-	"      stop a server and remove it with its drives and uplink, detached from every vSwitch\n\n" +
-	"vSwitches:\n" +
-	"  vswitch create --namespace <name> [--name <name>] --vlan <ID> --gateway <address/prefix> [--gateway ...] [--json]\n" +
-	"      create a vSwitch on a VLAN ID, " + vlanRange + ", with the workstation's gateway on each of its subnets\n" +
-	"  vswitch ls [--namespace <name>] [--json]\n" +
-	"      list every vSwitch, or one namespace's\n" +
-	"  vswitch show <id> [--json]\n" +
-	"      show one vSwitch in full, with the servers attached to it\n" +
-	"  vswitch attach <id> <server id> [--json]\n" +
-	"      attach a server of the vSwitch's namespace: its uplink carries the VLAN, which the server tags itself\n" +
-	"  vswitch detach <id> <server id> [--json]\n" +
-	"      detach a server from the vSwitch\n" +
-	"  vswitch rm <id> [--json]\n" +
-	"      detach the vSwitch's servers and remove it\n\n" +
-	"Services (a namespace's DNS service is made, started again and removed with it; its Git, ACME, S3 and OIDC services and its registry start on demand):\n" +
-	"  service ls [--namespace <name>] [--json]\n" +
-	"      list every namespace's services, or one namespace's, without their keys\n" +
-	"  service show dns|git|acme|s3|registry|oidc --namespace <name> [--json]\n" +
-	"      show a namespace's service in full: for DNS its address, zones and TSIG key, secret included; for Git its\n" +
-	"      address and its known_hosts line; for ACME the URL of its directory and the root its certificates chain to;\n" +
-	"      for S3 its endpoint and the namespace's key pair, secret included; for the registry its endpoint, and the user\n" +
-	"      and password a push or a delete needs; for OIDC its issuer's URL and the root\n" +
-	"  service stop dns|git|acme|s3|registry|oidc --namespace <name> [--json]\n" +
-	"      stop a namespace's service; the ACME service stops with the DNS service\n" +
-	"  service start dns|git|acme|s3|registry|oidc --namespace <name> [--json]\n" +
-	"      start a namespace's service, making its network first when it is missing; the first start of any but\n" +
-	"      dns makes it; s3, registry and oidc start the ACME service too, and make it when the namespace has none\n" +
-	"  service rm git|acme|s3|registry|oidc --namespace <name> [--json]\n" +
-	"      remove a namespace's Git service with its repositories and keys, its ACME service with its CA and accounts,\n" +
-	"      its S3 service with its buckets and key pair, its registry with what it holds, or its\n" +
-	"      OIDC service with its users and signing key\n\n" +
-	"Zones:\n" +
-	"  zone add <name> --namespace <name> [--json]\n" +
-	"      add a zone under the namespace's suffix, which namespace ls shows and which is a zone from the start: relative to\n" +
-	"      it, such as lab, or in full\n" +
-	"  zone ls --namespace <name> [--json]\n" +
-	"      list a namespace's zones, its suffix first\n" +
-	"  zone rm <name> --namespace <name> [--json]\n" +
-	"      remove a zone and every record in it\n\n" +
-	"Repositories of a namespace's Git service:\n" +
-	"  repo add <name> --namespace <name> [--json]\n" +
-	"      add a repository, pushed to and cloned from at ssh://git@<gateway>:" + fmt.Sprint(gitPort) + "/<name>.git\n" +
-	"  repo ls --namespace <name> [--json]\n" +
-	"      list a namespace's repositories\n" +
-	"  repo rm <name> --namespace <name> [--json]\n" +
-	"      remove a repository and its history\n\n" +
-	"Keys of a namespace's Git service, each for every repository of the namespace:\n" +
-	"  git-key add <name> --namespace <name> --key <public key file> --access read|write [--json]\n" +
-	"      register a public key: read clones, write also pushes\n" +
-	"  git-key ls --namespace <name> [--json]\n" +
-	"      list a namespace's Git keys\n" +
-	"  git-key rm <name> --namespace <name> [--json]\n" +
-	"      remove a Git key\n\n" +
-	"Buckets of a namespace's S3 service, which must run:\n" +
-	"  bucket add <name> --namespace <name> [--object-lock] [--json]\n" +
-	"      make a bucket; --object-lock turns its versioning on too, and is chosen only here\n" +
-	"  bucket set <name> --namespace <name> --versioning on|suspended [--json]\n" +
-	"      turn a bucket's versioning on, or suspend it; a bucket with object lock keeps it on\n" +
-	"  bucket ls --namespace <name> [--json]\n" +
-	"      list a namespace's buckets, with their versioning and object lock\n" +
-	"  bucket rm <name> --namespace <name> [--json]\n" +
-	"      remove an empty bucket\n\n" +
-	"Users a namespace's OIDC service signs in, by name alone: it asks for no password:\n" +
-	"  user add <name> --namespace <name> [--role <role> ...] [--email <address>] [--json]\n" +
-	"      add a user; a running service starts again, and everyone signs in again\n" +
-	"  user ls --namespace <name> [--json]\n" +
-	"      list a namespace's users, with their roles and email\n" +
-	"  user rm <name> --namespace <name> [--json]\n" +
-	"      remove a user; a token they hold lasts until it ends: an hour after it was made, or whenever the\n" +
-	"      sign-in page was told; only service rm oidc, which drops the signing key, ends every token\n\n" +
-	"The CA, one for all your namespaces, whose root the workstation trusts for names under your namespaces' suffixes:\n" +
-	"  ca show [--json]\n" +
-	"      print the root, making the CA and having the workstation trust its root when there is none\n" +
-	"  ca rm [--json]\n" +
-	"      remove the CA from the engine and its root from the workstation's trust store, once no namespace exists\n"
+// version is the package's version, set at build time with -ldflags "-X main.version=<version>".
+var version = "devel"
 
-// gitPort is the port of every Git service, in the usage.
+// gitPort is the port of every Git service, in the help.
 const gitPort = 2222
 
 // vlanRange is the VLAN IDs a vSwitch may have, in words.
@@ -163,58 +64,35 @@ func untilSignal(parent context.Context, signals ...os.Signal) (context.Context,
 	}
 }
 
-// errUsage: the command was used wrongly; its exit status is 2.
-var errUsage = errors.New("wrong use")
+// errUsage: the command got the wrong arguments; its exit status is 2.
+var errUsage = errors.New("wrong arguments")
 
 // run carries out one command and returns its exit status: 0 done, 1 failed, 2 used wrongly, 128 and the signal's
 // number when a signal ended it.
 func run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
-	if len(args) == 1 && (args[0] == "-h" || args[0] == "--help" || args[0] == "help") {
-		fmt.Fprint(stdout, usage)
-		return 0
-	}
-	if len(args) < 2 || !slices.Contains([]string{"namespace", "server", "vswitch", "service", "zone", "repo", "git-key", "bucket", "user", "ca"}, args[0]) {
-		fmt.Fprint(stderr, usage)
+	line := &commandLine{stdout: stdout, stderr: stderr}
+	root := line.tree()
+	args = longFlags(root, args)
+	if flag := flagBeforeCommand(root, args); flag != "" {
+		fmt.Fprintf(stderr, "autark8s-dev: %s stands before the command: name the command first\n", flag)
 		return 2
 	}
-	noun, command, rest := args[0], args[1], args[2:]
-	flags := flag.NewFlagSet("autark8s-dev "+noun+" "+command, flag.ContinueOnError)
-	flags.SetOutput(stderr)
-	flags.Usage = func() { fmt.Fprint(stderr, usage) }
-	asJSON := flags.Bool("json", false, "print JSON for scripts")
-	var send request
-	switch noun {
-	case "namespace":
-		send = namespaceCommand(command, flags)
-	case "server":
-		send = serverCommand(command, flags)
-	case "service":
-		send = serviceCommand(command, flags)
-	case "zone":
-		send = zoneCommand(command, flags)
-	case "repo":
-		send = repoCommand(command, flags)
-	case "git-key":
-		send = gitKeyCommand(command, flags)
-	case "bucket":
-		send = bucketCommand(command, flags)
-	case "user":
-		send = userCommand(command, flags)
-	case "ca":
-		send = caCommand(command)
-	default:
-		send = vswitchCommand(command, flags)
-	}
-	names, err := parse(flags, rest)
-	if errors.Is(err, flag.ErrHelp) {
-		return 0
-	}
+	root.SetArgs(args)
+	cmd, err := root.ExecuteContextC(ctx)
 	if err != nil {
+		fmt.Fprintf(stderr, "autark8s-dev: %v\nRun '%s --help' for how to use it.\n", err, cmd.CommandPath())
 		return 2
 	}
+	return line.status
+}
+
+// carryOut sends one command's request, prints what comes of it and returns the exit status.
+func (l *commandLine) carryOut(cmd *cobra.Command, send request, names []string) int {
+	ctx, stdout, stderr := cmd.Context(), l.stdout, l.stderr
+	asJSON, _ := cmd.Flags().GetBool("json")
 	socket, err := protocol.EngineSocket()
 	if err != nil {
-		return report(stderr, *asJSON, &protocol.Error{Code: protocol.CodeUnavailable, Source: protocol.SourceEngine, Message: err.Error()})
+		return report(stderr, asJSON, &protocol.Error{Code: protocol.CodeUnavailable, Source: protocol.SourceEngine, Message: err.Error()})
 	}
 	var usageErr *usageError
 	answer, err := send(ctx, protocol.NewEngineClient(socket), names)
@@ -226,15 +104,16 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 		fmt.Fprintf(stderr, "autark8s-dev: %s\n", usageErr.message)
 		return 2
 	case errors.Is(err, errUsage):
-		fmt.Fprint(stderr, usage)
+		fmt.Fprintf(stderr, "autark8s-dev: wrong arguments for %s\nUsage: %s\nRun '%s --help' for how to use it.\n",
+			strings.TrimPrefix(cmd.CommandPath(), "autark8s-dev "), cmd.UseLine(), cmd.CommandPath())
 		return 2
 	case err == nil && answer != nil:
-		err = answer(stdout, *asJSON)
+		err = answer(stdout, asJSON)
 	}
 	if err != nil {
-		return report(stderr, *asJSON, explain(err, socket))
+		return report(stderr, asJSON, explain(err, socket))
 	}
-	if noun == "server" && (command == "create" || command == "start") {
+	if cmd.Parent().Name() == "server" && (cmd.Name() == "create" || cmd.Name() == "start") {
 		tellOfLogout(ctx, stderr)
 	}
 	return 0
@@ -255,8 +134,15 @@ func wrongUse(format string, args ...any) error {
 	return &usageError{message: fmt.Sprintf(format, args...)}
 }
 
+// namespaceCommands is the namespace noun, which prints a namespace's warnings on stderr.
+func namespaceCommands(stderr io.Writer) noun {
+	return func(command string, flags *pflag.FlagSet) request {
+		return namespaceCommand(stderr, command, flags)
+	}
+}
+
 // namespaceCommand declares a namespace command's flags, and returns what sends its request.
-func namespaceCommand(command string, flags *flag.FlagSet) request {
+func namespaceCommand(stderr io.Writer, command string, flags *pflag.FlagSet) request {
 	var gateways gatewayList
 	if command == "create" {
 		flags.Var(&gateways, "gateway", "a gateway address with its prefix length, such as 198.51.100.1/24; repeat for more")
@@ -268,7 +154,7 @@ func namespaceCommand(command string, flags *flag.FlagSet) request {
 					return err
 				}
 				for _, warning := range ns.Warnings {
-					fmt.Fprintf(flags.Output(), "warning: %s\n", warning.Message)
+					fmt.Fprintf(stderr, "warning: %s\n", warning.Message)
 				}
 				return nil
 			}, err
@@ -295,7 +181,7 @@ func namespaceCommand(command string, flags *flag.FlagSet) request {
 }
 
 // serverCommand declares a server command's flags, and returns what sends its request.
-func serverCommand(command string, flags *flag.FlagSet) request {
+func serverCommand(command string, flags *pflag.FlagSet) request {
 	var (
 		spec        protocol.ServerSpec
 		description string
@@ -349,7 +235,7 @@ func serverCommand(command string, flags *flag.FlagSet) request {
 }
 
 // vswitchCommand declares a vSwitch command's flags, and returns what sends its request.
-func vswitchCommand(command string, flags *flag.FlagSet) request {
+func vswitchCommand(command string, flags *pflag.FlagSet) request {
 	var (
 		spec      protocol.ProviderVSwitchSpec
 		gateways  gatewayList
@@ -407,7 +293,7 @@ func vswitchCommand(command string, flags *flag.FlagSet) request {
 }
 
 // serviceCommand declares a service command's flags, and returns what sends its request.
-func serviceCommand(command string, flags *flag.FlagSet) request {
+func serviceCommand(command string, flags *pflag.FlagSet) request {
 	var namespace string
 	flags.StringVar(&namespace, "namespace", "", "the namespace the service is in")
 	return func(ctx context.Context, client *protocol.EngineClient, names []string) (reply, error) {
@@ -441,7 +327,7 @@ func serviceCommand(command string, flags *flag.FlagSet) request {
 }
 
 // zoneCommand declares a zone command's flags, and returns what sends its request.
-func zoneCommand(command string, flags *flag.FlagSet) request {
+func zoneCommand(command string, flags *pflag.FlagSet) request {
 	var namespace string
 	flags.StringVar(&namespace, "namespace", "", "the namespace whose DNS service holds the zone")
 	return func(ctx context.Context, client *protocol.EngineClient, names []string) (reply, error) {
@@ -463,8 +349,53 @@ func zoneCommand(command string, flags *flag.FlagSet) request {
 	}
 }
 
+// recordCommand sends a record request and reports an absent name on standard error.
+func (l *commandLine) recordCommand(command string, flags *pflag.FlagSet) request {
+	namespace := flags.String("namespace", "", "the namespace whose DNS service holds the record")
+	return func(ctx context.Context, client *protocol.EngineClient, names []string) (reply, error) {
+		if *namespace == "" {
+			return nil, wrongUse("record %s needs --namespace", command)
+		}
+		switch {
+		case command == "ls" && len(names) == 0:
+			records, err := client.Records(ctx, *namespace)
+			return func(w io.Writer, asJSON bool) error { return showRecords(w, asJSON, records) }, err
+		case command == "add" && len(names) == 2:
+			change, err := client.AddRecord(ctx, *namespace, names[0], names[1])
+			return func(w io.Writer, asJSON bool) error {
+				if asJSON {
+					return printJSON(w, change)
+				}
+				if change.Changed {
+					_, err := fmt.Fprintf(w, "Added %s %s\n", change.Name, names[1])
+					return err
+				}
+				_, err := fmt.Fprintf(w, "%s already points to %s\n", change.Name, names[1])
+				return err
+			}, err
+		case command == "rm" && len(names) == 1:
+			change, err := client.RemoveRecord(ctx, *namespace, names[0])
+			return func(w io.Writer, asJSON bool) error {
+				if !change.Changed {
+					fmt.Fprintf(l.stderr, "%s has no IPv4 addresses, nothing removed\n", change.Name)
+				}
+				if asJSON {
+					return printJSON(w, change)
+				}
+				if !change.Changed {
+					return nil
+				}
+				_, err := fmt.Fprintf(w, "Removed %s %s\n", change.Name, strings.Join(change.Removed, ", "))
+				return err
+			}, err
+		default:
+			return nil, errUsage
+		}
+	}
+}
+
 // repoCommand declares a repository command's flags, and returns what sends its request.
-func repoCommand(command string, flags *flag.FlagSet) request {
+func repoCommand(command string, flags *pflag.FlagSet) request {
 	var namespace string
 	flags.StringVar(&namespace, "namespace", "", "the namespace whose Git service holds the repository")
 	return func(ctx context.Context, client *protocol.EngineClient, names []string) (reply, error) {
@@ -487,7 +418,7 @@ func repoCommand(command string, flags *flag.FlagSet) request {
 }
 
 // gitKeyCommand declares a Git key command's flags, and returns what sends its request.
-func gitKeyCommand(command string, flags *flag.FlagSet) request {
+func gitKeyCommand(command string, flags *pflag.FlagSet) request {
 	var namespace, keyFile, access string
 	flags.StringVar(&namespace, "namespace", "", "the namespace whose Git service holds the key")
 	if command == "add" {
@@ -518,7 +449,7 @@ func gitKeyCommand(command string, flags *flag.FlagSet) request {
 }
 
 // bucketCommand declares a bucket command's flags, and returns what sends its request.
-func bucketCommand(command string, flags *flag.FlagSet) request {
+func bucketCommand(command string, flags *pflag.FlagSet) request {
 	var namespace, versioning string
 	var objectLock bool
 	flags.StringVar(&namespace, "namespace", "", "the namespace whose S3 service holds the bucket")
@@ -554,7 +485,7 @@ func bucketCommand(command string, flags *flag.FlagSet) request {
 }
 
 // userCommand declares a user command's flags, and returns what sends its request.
-func userCommand(command string, flags *flag.FlagSet) request {
+func userCommand(command string, flags *pflag.FlagSet) request {
 	var namespace string
 	var roles stringList
 	var spec protocol.UserSpec
@@ -684,24 +615,11 @@ func report(stderr io.Writer, asJSON bool, failure *protocol.Error) int {
 	return 1
 }
 
-// parse reads flags wherever they stand among the arguments, and returns the arguments that are not flags.
-func parse(flags *flag.FlagSet, args []string) ([]string, error) {
-	var positional []string
-	for {
-		if err := flags.Parse(args); err != nil {
-			return nil, err
-		}
-		if flags.NArg() == 0 {
-			return positional, nil
-		}
-		positional = append(positional, flags.Arg(0))
-		args = flags.Args()[1:]
-	}
-}
-
 type gatewayList []netip.Prefix
 
 func (g *gatewayList) String() string { return fmt.Sprint(*g) }
+
+func (g *gatewayList) Type() string { return "address/prefix" }
 
 func (g *gatewayList) Set(value string) error {
 	prefix, err := netip.ParsePrefix(value)
@@ -716,12 +634,23 @@ type stringList []string
 
 func (s *stringList) String() string { return strings.Join(*s, ",") }
 
+func (s *stringList) Type() string { return "string" }
+
 func (s *stringList) Set(value string) error {
 	*s = append(*s, value)
 	return nil
 }
 
 type addrFlag struct{ netip.Addr }
+
+func (a *addrFlag) String() string {
+	if !a.IsValid() {
+		return ""
+	}
+	return a.Addr.String()
+}
+
+func (a *addrFlag) Type() string { return "address" }
 
 func (a *addrFlag) Set(value string) error {
 	addr, err := netip.ParseAddr(value)
@@ -730,385 +659,6 @@ func (a *addrFlag) Set(value string) error {
 	}
 	a.Addr = addr
 	return nil
-}
-
-func printJSON(w io.Writer, answer any) error {
-	encoder := json.NewEncoder(w)
-	encoder.SetIndent("", "  ")
-	return encoder.Encode(answer)
-}
-
-// showNamespaces writes the answer as JSON, or the namespaces as a table.
-func showNamespaces(w io.Writer, asJSON bool, answer any, namespaces []protocol.Namespace) error {
-	if asJSON {
-		return printJSON(w, answer)
-	}
-	table := tabwriter.NewWriter(w, 0, 0, 3, ' ', 0)
-	fmt.Fprintln(table, "NAME\tGATEWAYS\tSUFFIX\tSTATUS")
-	for _, ns := range namespaces {
-		fmt.Fprintf(table, "%s\t%s\t%s\t%s\n", ns.Name, joinGateways(ns.Gateways), ns.Suffix, namespaceStatus(ns))
-	}
-	return table.Flush()
-}
-
-// namespaceStatus is "up" or "down" for the namespace's network, or "creating" for a namespace not yet created.
-func namespaceStatus(ns protocol.Namespace) string {
-	switch {
-	case ns.State == protocol.NamespaceCreating:
-		return "creating"
-	case ns.NetworkExists:
-		return "up"
-	default:
-		return "down"
-	}
-}
-
-// showServers writes the answer as JSON, or the servers as a table.
-func showServers(w io.Writer, asJSON bool, answer any, servers []protocol.Server) error {
-	if asJSON {
-		return printJSON(w, answer)
-	}
-	table := tabwriter.NewWriter(w, 0, 0, 3, ' ', 0)
-	fmt.Fprintln(table, "ID\tNAME\tNAMESPACE\tADDRESS\tHARDWARE\tSTATUS")
-	for _, s := range servers {
-		name := s.Name
-		if name == "" {
-			name = "-"
-		}
-		fmt.Fprintf(table, "%s\t%s\t%s\t%s\t%s\t%s\n", s.ID, name, s.Namespace, s.Address, hardware(s), serverStatus(s))
-	}
-	return table.Flush()
-}
-
-// hardware is a server's CPU, memory and drives in short, such as "Intel Core i7-6700, 16 GiB, nvme 512G + hdd 4000G".
-func hardware(s protocol.Server) string {
-	cpu := s.CPU
-	if cpu == "" {
-		cpu = fmt.Sprintf("%d CPUs", s.Cores*s.ThreadsPerCore)
-	}
-	drives := make([]string, len(s.Drives))
-	for i, d := range s.Drives {
-		drives[i] = fmt.Sprintf("%s %dG", d.Type, d.CapacityGiB)
-	}
-	return fmt.Sprintf("%s, %s, %s", cpu, memory(s.MemoryMiB), strings.Join(drives, " + "))
-}
-
-// memory is a size in GiB when it is a whole number of them, and in MiB otherwise.
-func memory(mib int) string {
-	if mib%1024 == 0 {
-		return fmt.Sprintf("%d GiB", mib/1024)
-	}
-	return fmt.Sprintf("%d MiB", mib)
-}
-
-// cpu is a server's CPU in full, such as "Intel Core i7-6700, 4 cores, 8 threads".
-func cpu(s protocol.Server) string {
-	layout := fmt.Sprintf("%d cores, %d threads", s.Cores, s.Cores*s.ThreadsPerCore)
-	if s.CPU == "" {
-		return "the workstation's, " + layout
-	}
-	return s.CPU + ", " + layout
-}
-
-// serverStatus is the VM's state, or "creating" or "removing" for a server whose creation or removal has not ended.
-func serverStatus(s protocol.Server) string {
-	if s.State == protocol.ServerCreating || s.State == protocol.ServerRemoving {
-		return string(s.State)
-	}
-	return string(s.VM)
-}
-
-// showServer writes one server in full, as JSON or as a field on each line.
-func showServer(w io.Writer, asJSON bool, s protocol.Server) error {
-	if asJSON {
-		return printJSON(w, s)
-	}
-	table := tabwriter.NewWriter(w, 0, 0, 2, ' ', 0)
-	row := func(field, format string, args ...any) {
-		fmt.Fprintf(table, "%s:\t"+format+"\n", append([]any{field}, args...)...)
-	}
-	row("ID", "%s", s.ID)
-	if s.Name != "" {
-		row("Name", "%s", s.Name)
-	}
-	row("Namespace", "%s", s.Namespace)
-	row("Status", "%s", serverStatus(s))
-	row("Address", "%s/%d via %s", s.Address, s.Gateway.Bits(), s.Gateway.Addr())
-	row("Resolver", "%s", s.Resolver)
-	row("MAC", "%s", s.MAC)
-	row("CPU", "%s", cpu(s))
-	row("Memory", "%s", memory(s.MemoryMiB))
-	for i, d := range s.Drives {
-		model := ""
-		if d.Model != "" {
-			model = ", model " + d.Model
-		}
-		row(fmt.Sprintf("Drive %d", i), "%s, %d GiB%s, serial %s", d.Type, d.CapacityGiB, model, d.Serial)
-	}
-	row("Image", "%s", s.Image)
-	for _, key := range s.SSHKeys {
-		row("SSH key", "%s", shortKey(key))
-	}
-	row("Unit", "%s", s.Unit)
-	row("Uplink", "%s", s.Uplink)
-	row("vSwitches", "%s", orNone(strings.Join(s.VSwitches, ", ")))
-	row("Files", "%s", s.Files)
-	row("Console", "%s", filepath.Join(s.Files, "console.log"))
-	return table.Flush()
-}
-
-// showServices writes the answer as JSON, or the services as a table.
-func showServices(w io.Writer, asJSON bool, answer any, services []protocol.Service) error {
-	if asJSON {
-		return printJSON(w, answer)
-	}
-	table := tabwriter.NewWriter(w, 0, 0, 3, ' ', 0)
-	fmt.Fprintln(table, "NAMESPACE\tSERVICE\tSTATUS\tADDRESS\tZONES")
-	for _, s := range services {
-		fmt.Fprintf(table, "%s\t%s\t%s\t%s\t%s\n", s.Namespace, s.Kind, serviceStatus(s), s.Address, orNone(strings.Join(s.Zones, ",")))
-	}
-	return table.Flush()
-}
-
-// serviceStatus is a service's state, and says when its certificate has ended, which its next start replaces.
-func serviceStatus(s protocol.Service) string {
-	if s.CertificateEnds != nil && time.Now().After(*s.CertificateEnds) {
-		return string(s.State) + ", its certificate ended"
-	}
-	return string(s.State)
-}
-
-// showService writes a service as JSON, or in full for a person, its key's secret included.
-func showService(w io.Writer, asJSON bool, s protocol.Service) error {
-	if asJSON {
-		return printJSON(w, s)
-	}
-	table := tabwriter.NewWriter(w, 0, 0, 2, ' ', 0)
-	row := func(field, format string, args ...any) {
-		fmt.Fprintf(table, "%s:\t"+format+"\n", append([]any{field}, args...)...)
-	}
-	row("Namespace", "%s", s.Namespace)
-	row("Service", "%s", s.Kind)
-	row("Status", "%s", serviceStatus(s))
-	row("Address", "%s", s.Address)
-	if s.Kind == protocol.ServiceDNS {
-		row("Zones", "%s", orNone(strings.Join(s.Zones, ", ")))
-	}
-	if s.Directory != "" {
-		row("Directory", "%s", s.Directory)
-	}
-	if s.KnownHosts != "" {
-		row("Known hosts", "%s", s.KnownHosts)
-	}
-	if s.Key != nil {
-		row("Key name", "%s", s.Key.Name)
-		row("Algorithm", "%s", s.Key.Algorithm)
-		if s.Key.Secret != "" {
-			row("Secret", "%s", s.Key.Secret)
-		}
-	}
-	if s.Endpoint != "" {
-		row("Endpoint", "%s", s.Endpoint)
-	}
-	if s.AccessKey != nil {
-		row("Access key", "%s", s.AccessKey.ID)
-		if s.AccessKey.Secret != "" {
-			row("Secret key", "%s", s.AccessKey.Secret)
-		}
-	}
-	if s.Credential != nil {
-		row("User", "%s", s.Credential.User)
-		if s.Credential.Password != "" {
-			row("Password", "%s", s.Credential.Password)
-		}
-	}
-	if s.Issuer != "" {
-		row("Issuer", "%s", s.Issuer)
-	}
-	if s.CertificateEnds != nil {
-		row("Certificate until", "%s", s.CertificateEnds.Format(time.DateTime+" MST"))
-	}
-	row("Image", "%s", s.Image)
-	row("Unit", "%s", s.Unit)
-	row("Files", "%s", s.Files)
-	if err := table.Flush(); err != nil {
-		return err
-	}
-	for _, kind := range s.Made {
-		fmt.Fprintf(w, "\nThe namespace had no %s service: this start made it too.\n", kind)
-	}
-	if s.Root == "" {
-		return nil
-	}
-	chained := "every certificate it issues chains"
-	if s.Kind == protocol.ServiceOIDC {
-		chained = "its certificate chains"
-	}
-	_, err := fmt.Fprintf(w, "\nThe root %s to:\n\n%s", chained, s.Root)
-	return err
-}
-
-// showZones writes the zones as JSON, or one to a line.
-func showZones(w io.Writer, asJSON bool, zones []string) error {
-	if zones == nil {
-		zones = []string{}
-	}
-	if asJSON {
-		return printJSON(w, protocol.ZoneList{Zones: zones})
-	}
-	for _, zone := range zones {
-		if _, err := fmt.Fprintln(w, zone); err != nil {
-			return err
-		}
-	}
-	return nil
-}
-
-// showBuckets writes the answer as JSON, or the buckets as a table.
-func showBuckets(w io.Writer, asJSON bool, buckets []protocol.Bucket) error {
-	if asJSON {
-		return printJSON(w, protocol.BucketList{Buckets: buckets})
-	}
-	table := tabwriter.NewWriter(w, 0, 0, 3, ' ', 0)
-	fmt.Fprintln(table, "NAME\tVERSIONING\tOBJECT LOCK")
-	for _, b := range buckets {
-		lock := "no"
-		if b.ObjectLock {
-			lock = "yes"
-		}
-		fmt.Fprintf(table, "%s\t%s\t%s\n", b.Name, b.Versioning, lock)
-	}
-	return table.Flush()
-}
-
-// showUsers writes the users as JSON, or as a table of their names, roles and emails.
-func showUsers(w io.Writer, asJSON bool, users []protocol.User) error {
-	if users == nil {
-		users = []protocol.User{}
-	}
-	if asJSON {
-		return printJSON(w, protocol.UserList{Users: users})
-	}
-	table := tabwriter.NewWriter(w, 0, 0, 3, ' ', 0)
-	fmt.Fprintln(table, "NAME\tROLES\tEMAIL")
-	for _, u := range users {
-		fmt.Fprintf(table, "%s\t%s\t%s\n", u.Name, orNone(strings.Join(u.Roles, ",")), orNone(u.Email))
-	}
-	return table.Flush()
-}
-
-// showRepositories writes the repositories as JSON, or as a table of their names and URLs.
-func showRepositories(w io.Writer, asJSON bool, repositories []protocol.Repository) error {
-	if repositories == nil {
-		repositories = []protocol.Repository{}
-	}
-	if asJSON {
-		return printJSON(w, protocol.RepositoryList{Repositories: repositories})
-	}
-	table := tabwriter.NewWriter(w, 0, 0, 3, ' ', 0)
-	fmt.Fprintln(table, "NAME\tURL")
-	for _, r := range repositories {
-		fmt.Fprintf(table, "%s\t%s\n", r.Name, r.URL)
-	}
-	return table.Flush()
-}
-
-// showGitKeys writes the keys as JSON, or as a table of their names, access and fingerprints.
-func showGitKeys(w io.Writer, asJSON bool, keys []protocol.GitKey) error {
-	if keys == nil {
-		keys = []protocol.GitKey{}
-	}
-	if asJSON {
-		return printJSON(w, protocol.GitKeyList{Keys: keys})
-	}
-	table := tabwriter.NewWriter(w, 0, 0, 3, ' ', 0)
-	fmt.Fprintln(table, "NAME\tACCESS\tFINGERPRINT")
-	for _, k := range keys {
-		fmt.Fprintf(table, "%s\t%s\t%s\n", k.Name, k.Access, k.Fingerprint)
-	}
-	return table.Flush()
-}
-
-// showVSwitches writes the answer as JSON, or the vSwitches as a table.
-func showVSwitches(w io.Writer, asJSON bool, answer any, switches []protocol.ProviderVSwitch) error {
-	if asJSON {
-		return printJSON(w, answer)
-	}
-	table := tabwriter.NewWriter(w, 0, 0, 3, ' ', 0)
-	fmt.Fprintln(table, "ID\tNAME\tNAMESPACE\tVLAN\tGATEWAYS\tSERVERS\tSTATUS")
-	for _, v := range switches {
-		fmt.Fprintf(table, "%s\t%s\t%s\t%d\t%s\t%s\t%s\n", v.ID, orNone(v.Name), v.Namespace, v.VLAN, joinGateways(v.Gateways),
-			orNone(strings.Join(v.Servers, ",")), v.State)
-	}
-	return table.Flush()
-}
-
-// showVSwitch writes one vSwitch in full, as JSON or as a field on each line, with the name and address of each
-// server attached to it.
-func showVSwitch(w io.Writer, asJSON bool, v protocol.ProviderVSwitch, servers []protocol.Server) error {
-	if asJSON {
-		return printJSON(w, v)
-	}
-	table := tabwriter.NewWriter(w, 0, 0, 2, ' ', 0)
-	row := func(field, format string, args ...any) {
-		fmt.Fprintf(table, "%s:\t"+format+"\n", append([]any{field}, args...)...)
-	}
-	row("ID", "%s", v.ID)
-	if v.Name != "" {
-		row("Name", "%s", v.Name)
-	}
-	row("Namespace", "%s", v.Namespace)
-	row("Status", "%s", v.State)
-	row("VLAN", "%d", v.VLAN)
-	for _, gateway := range v.Gateways {
-		row("Gateway", "%s", gateway)
-	}
-	if v.Interface == "" {
-		row("Interface", "missing: run autark8s-dev namespace up %s to make it again", v.Namespace)
-	} else {
-		row("Interface", "%s", v.Interface)
-	}
-	if len(v.Servers) == 0 {
-		row("Servers", "none")
-	}
-	for _, id := range v.Servers {
-		i := slices.IndexFunc(servers, func(s protocol.Server) bool { return s.ID == id })
-		if i < 0 {
-			row("Server", "%s", id)
-			continue
-		}
-		row("Server", "%s, %s, %s", id, orNone(servers[i].Name), servers[i].Address)
-	}
-	return table.Flush()
-}
-
-func joinGateways(gateways []netip.Prefix) string {
-	texts := make([]string, len(gateways))
-	for i, gateway := range gateways {
-		texts[i] = gateway.String()
-	}
-	return strings.Join(texts, ",")
-}
-
-// orNone is a text, or "-" for an empty one.
-func orNone(text string) string {
-	if text == "" {
-		return "-"
-	}
-	return text
-}
-
-// shortKey is a public key's type and comment, without its long middle.
-func shortKey(key string) string {
-	fields := strings.Fields(key)
-	if len(fields) < 2 {
-		return key
-	}
-	short := fields[0] + " " + fields[1][:min(len(fields[1]), 12)] + "..."
-	if len(fields) > 2 {
-		short += " " + strings.Join(fields[2:], " ")
-	}
-	return short
 }
 
 // explain says what failed, and for an engine that cannot be reached, what to do next.

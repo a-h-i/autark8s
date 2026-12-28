@@ -31,6 +31,8 @@ type ServiceHost struct {
 	Git func(context.Context, GitServer) (GitConn, error)
 	// ACME reaches an ACME service.
 	ACME ACMEClient
+	// RecordServer is the endpoint for zone transfers and record changes.
+	RecordServer func(namespaceRecord) netip.AddrPort
 	// Points has names of a DNS service's zone hold an address alone, or none for the zero address.
 	Points func(ctx context.Context, zone dnsZone, names []string, to netip.Addr) error
 	// S3 reaches an S3 service.
@@ -45,7 +47,7 @@ type ServiceHost struct {
 // folder of the engine's state and their containers' IDs in its runtime folder.
 func NewServiceHost(state, runtime string) ServiceHost {
 	dial := (&net.Dialer{}).DialContext
-	return ServiceHost{Containers: Podman{Runtime: runtime}, Dir: filepath.Join(state, "services"), Answers: dnsAnswers,
+	return ServiceHost{Containers: Podman{Runtime: runtime}, Dir: filepath.Join(state, "services"), Answers: dnsAnswers, RecordServer: dnsAddress,
 		Git: dialGit, ACME: acmeHTTPS{}, Points: pointNames, S3: S3Client{Dial: dial}, Registry: RegistryClient{Dial: dial, Limit: registryReadyLimit},
 		OIDC: OIDCClient{Dial: dial}}
 }
@@ -92,6 +94,24 @@ func (e *Engine) pullImage(ctx context.Context, image string) error {
 		return err
 	}
 	return e.services.Containers.Pull(ctx, image)
+}
+
+// dnsService is the DNS service, BIND. It starts with its namespace's network.
+type dnsService struct{}
+
+func (dnsService) about(string) about { return about{Label: "DNS", Image: DNSImage} }
+
+func (dnsService) start(ctx context.Context, e *Engine, ns namespaceRecord, restart bool) error {
+	return e.dnsUp(ctx, ns, restart)
+}
+
+func (dnsService) view(_ context.Context, of instance, secret bool, into *protocol.Service) error {
+	into.Address, into.Zones = dnsAddress(of.Namespace).String(), append([]string{of.Suffix}, of.Record.Zones...)
+	into.Key = &protocol.TSIGKey{Name: of.Namespace.Name, Algorithm: protocol.TSIGAlgorithm}
+	if secret {
+		into.Key.Secret = of.Record.Secret
+	}
+	return nil
 }
 
 // dnsUp brings a namespace's DNS service in line with its network, recording it first when it is missing: its
@@ -160,7 +180,7 @@ func (e *Engine) unitUp(ctx context.Context, name string, kind protocol.ServiceK
 // and is recorded, unless its container runs.
 func (e *Engine) serviceUp(ctx context.Context, ns namespaceRecord, kind protocol.ServiceKind, restart bool) error {
 	if kind == protocol.ServiceDNS {
-		return e.dnsUp(ctx, ns, restart)
+		return dnsService{}.start(ctx, e, ns, restart)
 	}
 	failure, err := e.comeUp(ctx, ns, kind, restart)
 	return errors.Join(failure, err)
@@ -169,20 +189,7 @@ func (e *Engine) serviceUp(ctx context.Context, ns namespaceRecord, kind protoco
 // comeUp is serviceUp's two outcomes apart, for a service that starts on demand: why it did not come up, and a failure
 // to record it.
 func (e *Engine) comeUp(ctx context.Context, ns namespaceRecord, kind protocol.ServiceKind, restart bool) (failure, err error) {
-	start := func(ctx context.Context, ns namespaceRecord, restart bool) error {
-		return e.bring(ctx, ns, kind, restart)
-	}
-	switch kind {
-	case protocol.ServiceGit:
-		start = e.gitStart
-	case protocol.ServiceACME:
-		start = e.acmeStart
-	case protocol.ServiceRegistry:
-		start = e.registryStart
-	case protocol.ServiceOIDC:
-		start = e.oidcStart
-	}
-	failure = start(ctx, ns, restart)
+	failure = serviceOf(kind, e.services, e.store.reader).start(ctx, e, ns, restart)
 	ending, cancel := afterRequest(ctx)
 	defer cancel()
 	down := false
@@ -629,61 +636,11 @@ func (e *Engine) serviceView(ctx context.Context, name string, kind protocol.Ser
 	if rec.Failed && s.State == protocol.ServiceStopped {
 		s.State = protocol.ServiceFailed
 	}
-	if described := serviceOf(kind, e.services); described != nil {
-		described.view(instance{Namespace: ns, Suffix: e.suffix(name), Record: rec, Folder: s.Files}, secret, &s)
-		s.CertificateEnds, err = e.certificateEnds(ctx, name, kind)
-		return s, err
+	if err := serviceOf(kind, e.services, e.store.reader).view(ctx, e.instance(ns, rec), secret, &s); err != nil {
+		return protocol.Service{}, err
 	}
-	if kind == protocol.ServiceGit {
-		at := gitAddress(ns)
-		s.Address = at.String()
-		hostKey, err := readGitHostKey(s.Files)
-		switch {
-		case err == nil:
-			s.KnownHosts = knownHostsLine(at, hostKey)
-		case !errors.Is(err, os.ErrNotExist):
-			return protocol.Service{}, err
-		}
-		return s, nil
-	}
-	if kind == protocol.ServiceACME {
-		server := e.acmeServer(ns, nil)
-		s.Address, s.Directory = server.At.String(), server.directory()
-		root, err := os.ReadFile(filepath.Join(s.Files, "etc", acmeRootFile))
-		if err != nil && !errors.Is(err, os.ErrNotExist) {
-			return protocol.Service{}, err
-		}
-		s.Root = string(root)
-		return s, nil
-	}
-	if kind == protocol.ServiceRegistry {
-		at := registryAddress(ns)
-		s.Address, s.Endpoint = at.String(), fmt.Sprintf("https://%s:%d", registryName(e.suffix(name)), at.Port())
-		s.Credential = &protocol.Credential{User: registryUser(name)}
-		if secret {
-			s.Credential.Password = rec.Secret
-		}
-		s.CertificateEnds, err = e.certificateEnds(ctx, name, kind)
-		return s, err
-	}
-	if kind == protocol.ServiceOIDC {
-		s.Address, s.Issuer = oidcAddress(ns).String(), oidcIssuerURL(e.suffix(name))
-		ca, found, err := e.store.ca(ctx)
-		if err != nil {
-			return protocol.Service{}, err
-		}
-		if found {
-			s.Root = certificatePEM(ca.Root)
-		}
-		s.CertificateEnds, err = e.certificateEnds(ctx, name, kind)
-		return s, err
-	}
-	s.Address, s.Zones = dnsAddress(ns).String(), e.zones(rec)
-	s.Key = &protocol.TSIGKey{Name: name, Algorithm: protocol.TSIGAlgorithm}
-	if secret {
-		s.Key.Secret = rec.Secret
-	}
-	return s, nil
+	s.CertificateEnds, err = e.certificateEnds(ctx, name, kind)
+	return s, err
 }
 
 // AddZone adds a zone under a namespace's suffix to its DNS service, named in full or relative to the suffix. A zone the

@@ -90,9 +90,9 @@ func (s3Service) about(suffix string) about {
 	return about{Label: "S3", Image: S3Image, Names: s3Names(suffix)}
 }
 
-func (s3Service) newSecret() string { return rand.Text() }
+func (s3Service) newSecret() (string, error) { return rand.Text(), nil }
 
-func (s s3Service) define(of instance) (definition, error) {
+func (s s3Service) define(_ context.Context, of instance) (definition, error) {
 	chain, key, err := of.Certificate.files()
 	server := s.server(of)
 	return definition{
@@ -107,13 +107,14 @@ func (s s3Service) define(of instance) (definition, error) {
 	}, err
 }
 
-func (s s3Service) view(of instance, secret bool, into *protocol.Service) {
+func (s s3Service) view(_ context.Context, of instance, secret bool, into *protocol.Service) error {
 	server := s.server(of)
 	into.Address, into.Endpoint = server.At.String(), fmt.Sprintf("https://%s:%d", server.Name, server.At.Port())
 	into.AccessKey = &protocol.AccessKey{ID: server.ID}
 	if secret {
 		into.AccessKey.Secret = server.Secret
 	}
+	return nil
 }
 
 // server is how the engine reaches an S3 service.
@@ -124,7 +125,12 @@ func (s3Service) server(of instance) S3Server {
 // s3Server is how the engine reaches a namespace's S3 service.
 func (e *Engine) s3Server(ctx context.Context, ns namespaceRecord, rec serviceRecord) (S3Server, error) {
 	ca, _, err := e.store.ca(ctx)
-	return s3Service{}.server(instance{Namespace: ns, Suffix: e.suffix(ns.Name), Record: rec, Root: ca.Root}), err
+	if err != nil {
+		return S3Server{}, err
+	}
+	of := e.instance(ns, rec)
+	of.Root = ca.Root
+	return s3Service{}.server(of), nil
 }
 
 // namesPoint has a service's names hold an address in the namespace's DNS service, or none for the zero address.

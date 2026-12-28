@@ -59,7 +59,7 @@ func (m *Manager) MakeLink(ctx context.Context, uid uint32, namespace string, ne
 	}
 	for _, gateway := range spec.Gateways {
 		others := slices.DeleteFunc(slices.Clone(routes), func(r iproute.Route) bool { return r.Dev == link.Name })
-		if route, overlaps := overlappingRoute(gateway, others); overlaps {
+		if route, overlaps := iproute.OverlappingRoute(gateway, others); overlaps {
 			return protocol.Link{}, fail(protocol.CodeConflict, "%s overlaps the route %s on %s", gateway, route.Dst, route.Dev)
 		}
 	}
@@ -202,7 +202,7 @@ func freeName(links []iproute.Link) (string, error) {
 func freeAddress(routes []iproute.Route) (netip.Prefix, error) {
 	pool := protocol.LinkRange()
 	for subnet := netip.PrefixFrom(pool.Addr(), 30); pool.Contains(subnet.Addr()); subnet = netip.PrefixFrom(lastAddress(subnet).Next(), 30) {
-		if _, overlaps := overlappingRoute(subnet, routes); !overlaps {
+		if _, overlaps := iproute.OverlappingRoute(subnet, routes); !overlaps {
 			return netip.PrefixFrom(subnet.Addr().Next(), 30), nil
 		}
 	}

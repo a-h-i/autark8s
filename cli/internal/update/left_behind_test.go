@@ -68,8 +68,10 @@ func TestANewProjectHasTheWordsTheUpdateToV021Brings(t *testing.T) {
 	later := t.TempDir()
 	write(t, later, "AGENTS.md", read(t, leftBehindData, "after.agents.txt"))
 	for _, step := range update.Registered()["v0.3.0"].Steps {
-		if _, err := step.Apply(update.Env{Root: later}); err != nil {
-			t.Fatal(err)
+		if rename, ok := step.(update.RenameText); ok && rename.Path == "AGENTS.md" {
+			if _, err := rename.Apply(update.Env{Root: later}); err != nil {
+				t.Fatal(err)
+			}
 		}
 	}
 	for file, got := range map[string]string{

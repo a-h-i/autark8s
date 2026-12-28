@@ -252,7 +252,7 @@ func TestStorageThatCantBeNamedIsRefusedAndNothingIsPlanned(t *testing.T) {
 		},
 		"no such host": {
 			[]string{"w1: { host: h9, storage_pool: vms, " + data},
-			"w1: data disk data in pool vms: no host file topology/hosts/h9.yaml",
+			"w1: data disk data in pool vms: no host file for h9: topology/hosts/h9.yaml",
 		},
 		"no such volume group": {
 			[]string{"w1: { host: h1, storage_pool: nope, " + data},

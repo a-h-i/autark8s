@@ -29,8 +29,11 @@ func Look(ctx context.Context, env tool.Env, host string) (Seen, error) {
 		return Seen{}, err
 	}
 	seen := Seen{Host: host, Hosts: hosts}
+	if !topology.IsName(host) {
+		return Seen{}, topology.NotAHostName(host)
+	}
 	if !slices.Contains(hosts, host) {
-		return Seen{}, fmt.Errorf("the project has no host %s; if you deleted its file, restore %s from Git and run the command again", host, topology.HostFile("", host))
+		return Seen{}, topology.NoHostFile(host)
 	}
 	names, err := topology.Clusters(env.Root())
 	if err != nil {

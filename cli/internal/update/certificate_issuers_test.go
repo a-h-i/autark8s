@@ -256,8 +256,12 @@ func TestUpdateV023MigratesV022HeaderAndMatchesInitHeader(t *testing.T) {
 
 	// A new project's header has the lines of v0.2.4 and v0.3.0 too.
 	for _, v := range []string{"v0.2.4", "v0.3.0"} {
-		if _, err := update.Registered()[v].Steps[0].Apply(update.Env{Root: root}); err != nil {
-			t.Fatal(err)
+		for _, step := range update.Registered()[v].Steps {
+			if header, ok := step.(update.RenameText); ok {
+				if _, err := header.Apply(update.Env{Root: root}); err != nil {
+					t.Fatal(err)
+				}
+			}
 		}
 	}
 	fresh := newProject(t, "v0.2.3", "a")

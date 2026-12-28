@@ -18,6 +18,7 @@ import (
 
 	"github.com/a-h-i/autark8s/cli/internal/secrets"
 	"github.com/a-h-i/autark8s/cli/internal/tool"
+	"github.com/a-h-i/autark8s/cli/internal/topology"
 )
 
 // passphraseKey is the host variable that holds a host's LUKS passphrase.
@@ -59,16 +60,24 @@ func NewPassphrase(ctx context.Context, env tool.Env, host string) (Passphrase, 
 	return writePassphrase(ctx, env, host, true)
 }
 
-// ReadPassphrase decrypts the host's LUKS passphrase.
-func ReadPassphrase(ctx context.Context, env tool.Env, host string) ([]byte, error) {
-	if err := checkName(host); err != nil {
-		return nil, err
+// CheckPassphraseFile refuses a host that has no file for its LUKS passphrase; it decrypts nothing.
+func CheckPassphraseFile(root, host string) error {
+	if checkName(host) != nil {
+		return topology.NotAHostName(host)
 	}
 	rel := HostVarsSecrets(host)
-	if _, err := os.Stat(filepath.Join(env.Root(), rel)); err != nil {
-		return nil, fmt.Errorf("no passphrase for %s: %s", host, rel)
+	if _, err := os.Stat(filepath.Join(root, rel)); err != nil {
+		return fmt.Errorf("no passphrase for %s: %s", host, rel)
 	}
-	return secrets.Value(ctx, env, rel, passphraseKey)
+	return nil
+}
+
+// ReadPassphrase decrypts the host's LUKS passphrase.
+func ReadPassphrase(ctx context.Context, env tool.Env, host string) ([]byte, error) {
+	if err := CheckPassphraseFile(env.Root(), host); err != nil {
+		return nil, err
+	}
+	return secrets.Value(ctx, env, HostVarsSecrets(host), passphraseKey)
 }
 
 func writePassphrase(ctx context.Context, env tool.Env, host string, replace bool) (Passphrase, error) {

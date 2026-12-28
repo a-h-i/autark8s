@@ -7,6 +7,7 @@ package main
 import (
 	"bufio"
 	"errors"
+	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -56,6 +57,9 @@ func command(t *testing.T, root string, stubs map[string]string, args ...string)
 	tools, runtimeDir := t.TempDir(), t.TempDir()
 
 	write(t, filepath.Join(tools, "bin", "findmnt"), "#!/bin/sh\necho tmpfs\n", 0o755)
+	// macOS asks df and hdiutil whether the folder is on a RAM disk.
+	write(t, filepath.Join(tools, "bin", "df"), "#!/bin/sh\nprintf 'Filesystem\\n/dev/disk9\\n'\n", 0o755)
+	write(t, filepath.Join(tools, "bin", "hdiutil"), "#!/bin/sh\nprintf 'image-path : ram://1\\n/dev/disk9\\n'\n", 0o755)
 	for name, script := range stubs {
 		write(t, filepath.Join(tools, "bin", name), "#!/bin/sh\n"+script+"\n", 0o755)
 	}
@@ -209,11 +213,15 @@ func signalled(t *testing.T, s os.Signal) {
 	if err := cmd.Start(); err != nil {
 		t.Fatal(err)
 	}
-	if line, err := bufio.NewReader(stderr).ReadString('\n'); err != nil || !strings.Contains(line, "waiting for the API proxy of c") {
+	reader := bufio.NewReader(stderr)
+	if line, err := reader.ReadString('\n'); err != nil || !strings.Contains(line, "waiting for the API proxy of c") {
 		t.Errorf("stderr %q, %v", line, err)
 	}
 	if err := cmd.Process.Signal(s); err != nil {
 		t.Fatal(err)
+	}
+	if said, err := io.ReadAll(reader); err != nil || string(said) != "autark8s: interrupted\n" {
+		t.Errorf("stderr goes on %q, %v", said, err)
 	}
 	cmd.Wait()
 	left, err := os.ReadDir(clusterFolder(t, runtimeDir))

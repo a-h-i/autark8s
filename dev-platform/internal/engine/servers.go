@@ -80,7 +80,10 @@ func checkOrder(spec *protocol.ServerOrder) error {
 	if !filepath.IsAbs(spec.Image) {
 		return invalid("the image %q is not an absolute path", spec.Image)
 	}
-	if !spec.Address.Is4() {
+	if !spec.Address.IsValid() && spec.Name == "" {
+		return invalid("give --name when the server has no --address")
+	}
+	if spec.Address.IsValid() && !spec.Address.Is4() {
 		return invalid("a server's address is an IPv4 address")
 	}
 	if spec.Resolver.IsValid() && !spec.Resolver.Is4() {
@@ -147,12 +150,20 @@ func (e *Engine) CreateServer(ctx context.Context, spec protocol.ServerSpec) (pr
 			if err != nil {
 				return err
 			}
-			if !order.Resolver.IsValid() {
+			if !order.Resolver.IsValid() || !order.Address.IsValid() {
 				ns, found, err := tx.namespace(ctx, order.Namespace)
 				if err != nil || !found {
 					return errors.Join(err, errNamespaceGone)
 				}
-				order.Resolver = ns.Gateways[0].Addr()
+				if !order.Resolver.IsValid() {
+					order.Resolver = ns.Gateways[0].Addr()
+				}
+				if !order.Address.IsValid() {
+					order.Address, err = freeServerAddress(ns, held)
+					if err != nil {
+						return err
+					}
+				}
 			}
 			if r, err = newServer(order, hardware, held, all, e.copying); err != nil {
 				return err
@@ -218,6 +229,9 @@ func (e *Engine) heldServer(ctx context.Context, order protocol.ServerOrder, har
 	case i >= 0 && order.Name != "":
 		return serverRecord{}, nil, false, fail(protocol.CodeConflict, "namespace %s holds a server %s (%s) made with another request: remove it first to make it again",
 			order.Namespace, order.Name, held[i].ID)
+	}
+	if !order.Address.IsValid() {
+		return serverRecord{}, held, false, nil
 	}
 	return serverRecord{}, held, false, checkAddress(ns, held, order.Address)
 }
@@ -317,6 +331,9 @@ func (e *Engine) copyDrive(ctx context.Context, id, image string, capacityGiB in
 
 // sameServer says whether an order asks for what a server was made with; a resolver it leaves out is the one the server has.
 func sameServer(order protocol.ServerOrder, hardware protocol.Hardware, made serverRecord) bool {
+	if !order.Address.IsValid() {
+		order.Address = made.Order.Address
+	}
 	if !order.Resolver.IsValid() {
 		order.Resolver = made.Order.Resolver
 	}
@@ -326,6 +343,18 @@ func sameServer(order protocol.ServerOrder, hardware protocol.Hardware, made ser
 		slices.EqualFunc(hardware.Drives, made.Hardware.Drives, func(asked, has protocol.Drive) bool {
 			return asked.Type == has.Type && asked.CapacityGiB == has.CapacityGiB
 		})
+}
+
+// freeServerAddress searches in gateway order, including reservations for servers still being created or removed.
+func freeServerAddress(ns namespaceRecord, held []serverRecord) (netip.Addr, error) {
+	for _, gateway := range ns.Gateways {
+		for addr := gateway.Masked().Addr(); gateway.Contains(addr); addr = addr.Next() {
+			if checkAddress(ns, held, addr) == nil {
+				return addr, nil
+			}
+		}
+	}
+	return netip.Addr{}, fail(protocol.CodeConflict, "namespace %s has no free server address", ns.Name)
 }
 
 // checkAddress holds a server's address to a range of its namespace, apart from the range's gateway, its network and
@@ -520,7 +549,7 @@ func (e *Engine) cutServers(ctx context.Context, name string) error {
 	return e.vms.Cut(ctx, ids)
 }
 
-// removeServers marks servers as being removed, stops them together, then removes each one's uplink, files and
+// removeServers marks servers as being removed, cuts their power, then removes each one's uplink, files and
 // record, in that order. Removing an uplink detaches it from every vSwitch, and removing a record removes its attachments.
 func (e *Engine) removeServers(ctx context.Context, records []serverRecord) error {
 	if len(records) == 0 {
@@ -541,7 +570,7 @@ func (e *Engine) removeServers(ctx context.Context, records []serverRecord) erro
 	for i, r := range records {
 		ids[i] = r.ID
 	}
-	if err := e.vms.Stop(ctx, ids); err != nil {
+	if err := e.vms.Cut(ctx, ids); err != nil {
 		return err
 	}
 	for _, r := range records {
@@ -625,7 +654,7 @@ func (e *Engine) StopServer(ctx context.Context, id string) (protocol.Server, er
 	if err != nil {
 		return protocol.Server{}, err
 	}
-	if err := e.vms.Stop(ctx, []string{r.ID}); err != nil {
+	if err := e.vms.Stop(ctx, r.ID); err != nil {
 		return protocol.Server{}, err
 	}
 	return e.serverView(ctx, r)

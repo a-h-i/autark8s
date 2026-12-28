@@ -1,0 +1,7 @@
+component: Fixed
+kind: cli
+body: |-
+  `autark8s cluster component add` checks the `kustomization.yaml` of every layer the component adds to before it writes. When one is missing, isn't a kustomization, or has a list such as `resources` that is not a list, it fails and writes nothing; until now it could leave part of the component in the cluster's folder.
+custom:
+  Title: |-
+    A broken or missing layer `kustomization.yaml` no longer leaves half a component.

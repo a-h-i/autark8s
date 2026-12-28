@@ -4,7 +4,7 @@ A plan, not a description of the repo. It began as the plan for moving a control
 
 **Goal:** an adopter moves a control plane, or recovers one that partly or fully failed, from the published pages, without a step that can destroy the cluster by a wrong answer.
 
-**Where things stand (2026-12-28):** the entry page, the move, one of three lost, stopped control planes, the three recoveries of a cluster's only control plane, one control plane that outlives the others, every control plane lost in a cluster that had several, and a host that is gone for good are published, and each but the entry page has a stage. Still ending at "ask for help": several control planes lost, all of them or all but one, with a host that is gone for good. [tracking.md](tracking.md) has every open item.
+**Where things stand (2026-12-28):** the entry page, the move, one of three lost, stopped control planes, the three recoveries of a cluster's only control plane, one control plane that outlives the others, every control plane lost in a cluster that had several, and a host that is gone for good are published, and each but the entry page has a stage. Still without steps: several control planes lost, all of them or all but one, with a host that is gone for good. [tracking.md](tracking.md) has every open item.
 
 **Next step:** scenario 6 of [iteration 3b](iterations/3b-quorum-lost.md#pull-requests), the lost control planes' hosts are dead. Iteration 3a is accepted and walked (2026-12-28).
 

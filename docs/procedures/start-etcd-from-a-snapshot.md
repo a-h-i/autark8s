@@ -8,7 +8,7 @@ Makes a control plane whose etcd waits start from a snapshot, and brings the clu
   - the cluster's Talos secrets, `talos/<cluster>/secrets.sops.yaml` in the project: etcd's Secrets are encrypted with a key in it ([secrets.md](../../design/secrets.md)).
 - **Leaves:** every control plane an etcd member, the API answering, every node `Ready`, a new pod able to start on each worker, with the state of the snapshot, and the cluster left for you to inspect.
 
-**If you don't see what a step says, stop:** keep the snapshot and the node as they are, ask for help in [GitHub Discussions](https://github.com/a-h-i/autark8s/discussions), and never attach a snapshot or a secret there.
+**If you don't see what a step says, stop there.** Keep the snapshot and the node as they are. Stay logged in: a logout can delete a snapshot in the runtime folder. There are no steps yet for going on from there: don't wipe the node, and start no other recovery.
 
 `<cluster>` is the cluster, `<ip>` the address of the control plane that waits, or of the first by name if several do, and `<worker-ip>` a worker's. An address is `10.32.<id>.<ip_last_octet>`, from `topology/clusters/<cluster>.yaml`.
 
@@ -30,7 +30,7 @@ For what the commands do, see [Talos's disaster recovery](https://docs.siderolab
    ```
 
    - Expected: `STATE` is `Running`; repeat the command for a minute or two.
-   - **Stop if the recovery command prints an error, or `etcd` goes to `Failed`, or is not `Running` within a few minutes.** Damage can surface late: a damaged snapshot passes the first command and fails here. On Talos 1.15 `etcd` then stays not registered, and `talosctl -n <ip> get etcdmembershipstatus` says `failed to recover etcd from the snapshot` under `ERROR`.
+   - **Stop if the recovery command prints an error, or `etcd` goes to `Failed`, or is not `Running` within a few minutes.** Don't recover again: there are no steps for this yet. Keep the node and every copy of the snapshot. Damage can surface late: a damaged snapshot passes the first command and fails here. On Talos 1.15 `etcd` then stays not registered, and `talosctl -n <ip> get etcdmembershipstatus` says `failed to recover etcd from the snapshot` under `ERROR`.
    - The member has a new ID: the recovery makes a new etcd cluster from the snapshot's data.
 
 2. **Credentials, then the API.** Take them from the recovered cluster, never from before the loss:
@@ -46,6 +46,7 @@ For what the commands do, see [Talos's disaster recovery](https://docs.siderolab
    ```
 
    - Expected: `ok`. Repeat it until it does, for up to five minutes; `cluster kubeconfig` waits for the credentials, not for the API.
+   - **Still no answer after five minutes:** stop here. Don't wipe the node, recover again or run `cluster sync`. To see whether the way to the API is at fault, use only the checks under [Healthy](../troubleshooting/api-unreachable.md#healthy): they change nothing. Leave the rest of that page: there are no steps for this yet.
 
 3. **Check the cluster.**
 
@@ -55,7 +56,7 @@ For what the commands do, see [Talos's disaster recovery](https://docs.siderolab
    ```
 
    - **A worker you dropped with a dead host is still listed,** `NotReady`: the snapshot knows it. Delete it with `kubectl delete node <name>`, once you have checked that `topology/clusters/<cluster>.yaml` no longer names it.
-   - Expected within a few minutes: every control plane, and nothing else, is a member with `LEARNER` `false`, and every node is `Ready`. **If not, stop** and ask for help as above.
+   - Expected within a few minutes: every control plane, and nothing else, is a member with `LEARNER` `false`, and every node is `Ready`. **If not, stop.** Keep every control plane, its disk and every copy of the snapshot, and don't recover or bootstrap another one: there are no steps for this yet.
 
 4. **Restart each worker's kubelet.** A node can be `Ready` and still start no new pod: after a snapshot older than the cluster's last writes the kubelet goes on from a state the restored etcd has not reached. New pods have stayed `Pending` for six minutes, and a Cilium pod stuck `Terminating`.
 

@@ -88,7 +88,6 @@ func playCommand(v playVerb) *cobra.Command {
 		Example:           v.example,
 		ValidArgsFunction: completion.Repeated(completion.Host),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			defer interact.Interruptible(cmd)()
 			root, err := flags.ProjectRoot(cmd)
 			if err != nil {
 				return err
@@ -128,10 +127,10 @@ func playCommand(v playVerb) *cobra.Command {
 func checkHosts(root string, hosts []string) error {
 	for _, h := range hosts {
 		if project.CheckHostName(h) != nil {
-			return fmt.Errorf("no host %q: a host is named by its file in topology/hosts/", h)
+			return topology.NotAHostName(h)
 		}
 		if _, err := os.Stat(topology.HostFile(root, h)); err != nil {
-			return fmt.Errorf("no host file for %s: topology/hosts/%s.yaml", h, h)
+			return topology.NoHostFile(h)
 		}
 	}
 	return nil

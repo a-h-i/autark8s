@@ -31,7 +31,6 @@ func hostKeysCommand() *cobra.Command {
 		Example: "  autark8s repo host-keys\n  autark8s repo host-keys --check",
 		Args:    cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
-			defer interact.Interruptible(cmd)()
 			root, err := flags.ProjectRoot(cmd)
 			if err != nil {
 				return err

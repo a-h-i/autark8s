@@ -7,6 +7,7 @@
 package update
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"io"
@@ -17,6 +18,7 @@ import (
 
 	"github.com/a-h-i/autark8s/cli/internal/buildinfo"
 	"github.com/a-h-i/autark8s/cli/internal/release"
+	"github.com/a-h-i/autark8s/cli/internal/tool"
 	"github.com/a-h-i/autark8s/cli/internal/topology"
 )
 
@@ -222,7 +224,7 @@ func (o Options) proceed(st *state) error {
 // them and the commands that follow, and returns why.
 func (o Options) failed(st *state, v string, cause error, stopped []Unsettled) error {
 	err := fmt.Errorf("%s: %w", v, cause)
-	st.Pending.Named = unionOf(st.Pending.Named, files(stopped))
+	st.Pending.name(stopped)
 	if serr := st.save(o.Root); serr != nil {
 		return errors.Join(err, serr)
 	}
@@ -413,6 +415,9 @@ func (o Options) handOff(target string, args []string) error {
 		fmt.Fprintf(o.Out, "running the CLI of %s, verified (this is %s)\n", target, running)
 		return o.Handoff(o.Root, []string{TargetRunEnv + "=" + o.startedBy()}, cli, args...)
 	})
+	if errors.Is(err, context.Canceled) {
+		return fmt.Errorf("%w before the CLI of %s ran", context.Canceled, target)
+	}
 	if err != nil && !ran {
 		return fmt.Errorf("%s: the CLI is not verified, so it does not run: %w", target, err)
 	}
@@ -435,12 +440,15 @@ func (o Options) startedBy() string {
 func (o Options) apply(st *state, v string) (stopped []Unsettled, err error) {
 	env := o.env(st, v)
 	for _, step := range append([]Step{pinStep{st: st, embeddedTools: o.Snapshots.embedsTools(v)}}, o.Snapshots.For(v).Steps...) {
+		if err := nextStep(); err != nil {
+			return stopped, err
+		}
 		written, err := step.Apply(env)
 		st.Pending.Changed = unionOf(st.Pending.Changed, written)
 		var stop *Stop
 		if errors.As(err, &stop) {
 			stopped = append(stopped, stop.Files...)
-			st.Pending.Named = unionOf(st.Pending.Named, files(stop.Files))
+			st.Pending.name(stop.Files)
 		} else if err != nil {
 			return stopped, err
 		}
@@ -452,10 +460,21 @@ func (o Options) apply(st *state, v string) (stopped []Unsettled, err error) {
 	}
 	// A stopped target is raised by --continue, once its files are fixed.
 	if len(stopped) == 0 && o.raises(st, v) {
+		if err := nextStep(); err != nil {
+			return nil, err
+		}
 		_, err := raiseVersions{st}.Apply(env)
 		return stopped, err
 	}
 	return stopped, nil
+}
+
+// nextStep refuses a step once the update was interrupted.
+func nextStep() error {
+	if err := tool.Interrupted(); err != nil {
+		return fmt.Errorf("%w before its next step", err)
+	}
+	return nil
 }
 
 // env is what the steps of version v work with: From is the last version taken.

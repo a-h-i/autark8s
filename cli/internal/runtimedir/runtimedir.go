@@ -139,6 +139,9 @@ func find(ctx context.Context, env tool.Env) (string, error) {
 	if onRAMDisk(ctx, env, ramDisk()) {
 		return ramDisk(), nil
 	}
+	if ctx.Err() != nil {
+		return "", ctx.Err()
+	}
 	if _, err := os.Lstat(ramDisk()); err == nil {
 		return "", fmt.Errorf("%s is not a RAM disk, and decrypted files go only on one: eject or remove it, and the next command makes the RAM disk there", ramDisk())
 	}
@@ -153,6 +156,9 @@ func linux(ctx context.Context, env tool.Env) (string, error) {
 		return "", errors.New("XDG_RUNTIME_DIR is not set")
 	}
 	out, err := env.Output(ctx, nil, "findmnt", "-no", "FSTYPE", "--target", dir)
+	if err != nil && ctx.Err() != nil {
+		return "", ctx.Err()
+	}
 	if errors.Is(err, exec.ErrNotFound) {
 		return "", fmt.Errorf("cannot tell whether XDG_RUNTIME_DIR (%s) is on tmpfs: no findmnt (util-linux). Decrypted credentials live only in memory", dir)
 	}
