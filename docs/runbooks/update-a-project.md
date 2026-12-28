@@ -22,7 +22,7 @@ It needs the GitHub CLI (`gh`), installed and logged in. A v0.0 project's CLI do
 2. **Verify it** against the release workflow and the release's tag:
 
    ```sh
-   gh attestation verify "$cli_dir"/autark8s-*-<os>-<arch>.tar.gz --repo a-h-i/autark8s \
+   gh attestation verify "${cli_dir:?}"/autark8s-*-<os>-<arch>.tar.gz --repo a-h-i/autark8s \
      --signer-workflow a-h-i/autark8s/.github/workflows/release.yaml --source-ref refs/tags/@AUTARK8S_TAG@
    ```
 
@@ -31,14 +31,14 @@ It needs the GitHub CLI (`gh`), installed and logged in. A v0.0 project's CLI do
 3. **Unpack and run that CLI** from the project's root, then remove `"$cli_dir"`:
 
    ```sh
-   tar -xzf "$cli_dir"/autark8s-*-<os>-<arch>.tar.gz -C "$cli_dir" &&
-     "$cli_dir"/bin/autark8s update &&
+   tar -xzf "${cli_dir:?}"/autark8s-*-<os>-<arch>.tar.gz -C "${cli_dir:?}" &&
+     "${cli_dir:?}"/bin/autark8s update &&
      rm -rf -- "${cli_dir:?}"
    ```
 
    - That run is `update` itself: what section 2 says from its step 2 on is what it does.
-   - If `update` stops, `"$cli_dir"` stays: run `"$cli_dir"/bin/autark8s update --continue` or `--abort` instead of the `mise exec` commands it prints, then remove it with `rm -rf -- "${cli_dir:?}"` once the update ends.
-   - If the directory is gone before you resume, repeat steps 1 and 2 and unpack the archive (`tar -xzf "$cli_dir"/autark8s-*-<os>-<arch>.tar.gz -C "$cli_dir"`) first.
+   - If `update` stops, `"$cli_dir"` stays: in a new shell, set `cli_dir=<printed path>` first, then run `"${cli_dir:?}"/bin/autark8s update --continue` or `--abort` instead of the `mise exec` commands it prints, and remove it with `rm -rf -- "${cli_dir:?}"` once the update ends.
+   - If the path is unknown or the directory is gone before you resume, repeat steps 1 and 2 and unpack the archive (`tar -xzf "${cli_dir:?}"/autark8s-*-<os>-<arch>.tar.gz -C "${cli_dir:?}"`) first.
 
 ## 2. The update
 
