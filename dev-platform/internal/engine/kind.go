@@ -7,7 +7,6 @@ package engine
 import (
 	"context"
 	"os"
-	"slices"
 
 	"github.com/a-h-i/autark8s/dev-platform/protocol"
 )
@@ -30,10 +29,6 @@ type about struct {
 	Label, Image string
 	// Names are what the kind's certificate and its records in the DNS service are for; one with none has neither.
 	Names []string
-	// Needs are the kinds a request to start one of this kind starts first, and makes when they are missing.
-	Needs []protocol.ServiceKind
-	// Follows are the kinds one of this kind is of no use without: it stops before them, and starts again after them.
-	Follows []protocol.ServiceKind
 }
 
 // instance is a namespace's service of a kind, as the kind reads it.
@@ -73,28 +68,17 @@ func aboutOf(kind protocol.ServiceKind, suffix string) about {
 	case protocol.ServiceGit:
 		return about{Label: "Git", Image: GitImage}
 	case protocol.ServiceACME:
-		return about{Label: "ACME", Image: ACMEImage, Follows: []protocol.ServiceKind{protocol.ServiceDNS}}
+		return about{Label: "ACME", Image: ACMEImage}
 	case protocol.ServiceRegistry:
-		return about{Label: "registry", Image: RegistryImage, Names: []string{registryName(suffix)}, Needs: []protocol.ServiceKind{protocol.ServiceACME}}
+		return about{Label: "registry", Image: RegistryImage, Names: []string{registryName(suffix)}}
 	case protocol.ServiceOIDC:
-		return about{Label: "OIDC", Image: OIDCImage, Names: []string{oidcName(suffix)}, Needs: []protocol.ServiceKind{protocol.ServiceACME}}
+		return about{Label: "OIDC", Image: OIDCImage, Names: []string{oidcName(suffix)}}
 	}
 	return about{Label: "DNS", Image: DNSImage}
 }
 
 // serviceName is a kind of service in a sentence.
 func serviceName(kind protocol.ServiceKind) string { return aboutOf(kind, "").Label }
-
-// followers are the kinds that follow a kind.
-func followers(of protocol.ServiceKind) []protocol.ServiceKind {
-	var all []protocol.ServiceKind
-	for _, kind := range protocol.ServiceKinds {
-		if slices.Contains(aboutOf(kind, "").Follows, of) {
-			all = append(all, kind)
-		}
-	}
-	return all
-}
 
 // bring starts or restarts a namespace's service as its kind defines it, recording it first when it is missing, with a
 // certificate that is not near its end when it has names.

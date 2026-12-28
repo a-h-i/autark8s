@@ -227,17 +227,7 @@ func (e *Engine) upWhenRecorded(ctx context.Context, ns namespaceRecord, kind pr
 	return err
 }
 
-// followersUp brings the services of a namespace that follow a kind up, as after one of that kind started.
-func (e *Engine) followersUp(ctx context.Context, ns namespaceRecord, of protocol.ServiceKind) error {
-	for _, kind := range followers(of) {
-		if err := e.upWhenRecorded(ctx, ns, kind, false); err != nil {
-			return err
-		}
-	}
-	return nil
-}
-
-// ensureService starts a namespace's DNS service when it does not run, and then what follows it, as before one of its
+// ensureService starts a namespace's DNS service when it does not run, and then its ACME service, as before one of its
 // servers starts; its network is there.
 func (e *Engine) ensureService(ctx context.Context, name string) error {
 	ns, err := e.recorded(ctx, name)
@@ -251,7 +241,7 @@ func (e *Engine) ensureService(ctx context.Context, name string) error {
 	if err := e.dnsUp(ctx, ns, false); err != nil {
 		return err
 	}
-	return e.followersUp(ctx, ns, protocol.ServiceDNS)
+	return e.upWhenRecorded(ctx, ns, protocol.ServiceACME, false)
 }
 
 // serviceState is the state systemd shows a service's unit in; starting includes a unit systemd is starting again.
@@ -406,10 +396,11 @@ func (e *Engine) StartService(ctx context.Context, name string, kind protocol.Se
 	if err := checkKind(kind); err != nil {
 		return protocol.Service{}, err
 	}
-	about := aboutOf(kind, e.suffix(name))
+	about := aboutOf(kind, "")
 	images := []string{DNSImage, about.Image}
-	for _, need := range about.Needs {
-		images = append(images, aboutOf(need, "").Image)
+	certified := len(about.Names) > 0
+	if certified {
+		images = append(images, ACMEImage)
 	}
 	for _, image := range images {
 		if err := e.pullImage(ctx, image); err != nil {
@@ -429,16 +420,13 @@ func (e *Engine) StartService(ctx context.Context, name string, kind protocol.Se
 		return protocol.Service{}, err
 	}
 	var made []protocol.ServiceKind
-	for _, need := range about.Needs {
-		_, had, err := e.store.service(ctx, name, need)
+	if certified {
+		madeACME, err := e.acmeFirst(ctx, ns)
 		if err != nil {
 			return protocol.Service{}, err
 		}
-		if err := e.serviceUp(ctx, ns, need, false); err != nil {
-			return protocol.Service{}, err
-		}
-		if !had {
-			made = append(made, need)
+		if madeACME {
+			made = append(made, protocol.ServiceACME)
 		}
 	}
 	if err := e.serviceUp(ctx, ns, kind, false); err != nil {
@@ -447,8 +435,10 @@ func (e *Engine) StartService(ctx context.Context, name string, kind protocol.Se
 		}
 		return protocol.Service{}, err
 	}
-	if err := e.followersUp(ctx, ns, kind); err != nil {
-		return protocol.Service{}, err
+	if kind == protocol.ServiceDNS {
+		if err := e.upWhenRecorded(ctx, ns, protocol.ServiceACME, false); err != nil {
+			return protocol.Service{}, err
+		}
 	}
 	s, err := e.serviceView(ctx, name, kind, false)
 	s.Made = made
@@ -466,7 +456,11 @@ func (e *Engine) StopService(ctx context.Context, name string, kind protocol.Ser
 	if _, err := e.recordedService(ctx, name, kind); err != nil {
 		return protocol.Service{}, err
 	}
-	for _, kind := range append(followers(kind), kind) {
+	stopped := []protocol.ServiceKind{kind}
+	if kind == protocol.ServiceDNS {
+		stopped = []protocol.ServiceKind{protocol.ServiceACME, kind}
+	}
+	for _, kind := range stopped {
 		if err := e.services.Containers.Stop(ctx, serviceUnit(name, kind)); err != nil {
 			return protocol.Service{}, err
 		}

@@ -87,7 +87,7 @@ func (c certificateRecord) files() (chain, key string, err error) {
 type s3Service struct{ client S3Client }
 
 func (s3Service) about(suffix string) about {
-	return about{Label: "S3", Image: S3Image, Names: s3Names(suffix), Needs: []protocol.ServiceKind{protocol.ServiceACME}}
+	return about{Label: "S3", Image: S3Image, Names: s3Names(suffix)}
 }
 
 func (s3Service) newSecret() string { return rand.Text() }
@@ -135,6 +135,16 @@ func (e *Engine) namesPoint(ctx context.Context, ns namespaceRecord, kind protoc
 	}
 	suffix := e.suffix(ns.Name)
 	return e.services.Points(ctx, dnsZone{At: dnsAddress(ns), Name: suffix, KeyName: ns.Name, Secret: dns.Secret}, aboutOf(kind, suffix).Names, to)
+}
+
+// acmeFirst starts a namespace's ACME service for a service that takes its certificate from it, and says whether the
+// namespace had none.
+func (e *Engine) acmeFirst(ctx context.Context, ns namespaceRecord) (bool, error) {
+	_, had, err := e.store.service(ctx, ns.Name, protocol.ServiceACME)
+	if err != nil {
+		return false, err
+	}
+	return !had, e.serviceUp(ctx, ns, protocol.ServiceACME, false)
 }
 
 // unname takes the names of a namespace's service out of its DNS service, which a running DNS service alone does.
