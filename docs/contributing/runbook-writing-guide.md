@@ -35,7 +35,6 @@ A step that two runbooks need moves to `procedures/`, so it is written once. It 
 - No check that a script or playbook already makes.
 - A file in the CLI's runtime folder is named through `autark8s cluster runtime-folder`, never by a spelled path. Set a variable and chain the use to it: `folder="$(autark8s cluster runtime-folder <cluster>)" &&`. Written as `"$(…)/file"`, a failed command leaves `/file`, on disk.
 - No account of how the tool works: the code and the design docs hold that.
-- Written to the reader who runs it, whoever that is.
 
 ## A runbook is light to read
 
@@ -50,8 +49,6 @@ A runbook is followed by someone doing the work, often under pressure. It is a c
 - **A change that makes a page longer says what the new words let the reader do.** A review says [what the reader would miss or get wrong](documentation-guide.md#10-a-page-is-light-to-read).
 
 ## A runbook knows where its knowledge ends
-
-A path was run on some clusters, not on every one. A runbook is not all-knowing, and neither are its authors.
 
 - **It covers the case that was run,** and its opening says which. A reader outside it gets a [stop](#a-stop-says-how-to-stop-safely), never a branch nobody ran.
 - **It doesn't invent recovery steps for a fault nobody has seen.** Once it is seen, it gets a troubleshooting page that says what was seen. A guard against a known way to lose data stays, seen or not: the warning rule below decides.
@@ -72,7 +69,7 @@ On a recovery page, for example:
 **If a step shows something else, stop there.** Change nothing, and keep every VM, disk and snapshot. Stay logged in: a logout can delete a snapshot in the runtime folder. Then go back to [A control plane has failed](../troubleshooting/control-plane-failed.md) and answer its questions again. If they lead you back here, there are no steps for your case yet: leave everything as it is.
 ```
 
-- **What it has to say follows from the step.** Where nothing has to be kept, "stop, and look at the failed check" is enough. After the merge in [Adding an app](../runbooks/add-an-app.md), the app and its volumes stay in place, since removing the app deletes them. A step whose safe action differs from the page's stop has its own.
+- **A step whose safe action differs from the page's stop has its own.** Where nothing has to be kept, "stop, and look at the failed check" is enough. After the merge in [Adding an app](../runbooks/add-an-app.md), the app and its volumes stay in place, since removing the app deletes them.
 - **Follow the link as the stopped reader would, from each step.** It can lead back to the same page, or to a command the stop forbids, such as a second wipe.
 - **"Nothing is lost" and the like stand only where they are true at every step the stop covers.** A reader decides on them what may be thrown away.
 - **A stop, a condition or a warning is never removed to make a page smoother.** A stop with nowhere to go is a gap in our pages: the change that finds it says so.
@@ -93,7 +90,7 @@ These prevent damage, and hold without exception:
 - **One decision per code block.** A command that makes a change and the check after it are two blocks, and a command that asks stands alone: a pasted block runs past the point where the reader should stop.
 - **What guards a command stands above it:** the warning, and what must be true. Below it, it is read too late.
 - **A command that asks is answered on the page.** Where the step makes the change, the page lists what the command should show: yes when it does, otherwise no and stop. Where the change must not be made, the answer is no. A question the page doesn't mention invites a yes.
-- **Every "don't" says what to do instead,** even if that is to change nothing. Someone in an outage does something.
+- **Every "don't" says what to do instead,** even if that is to change nothing.
 - **After a command: "Expected".** Without it the reader can't tell when to stop. What nobody knows is asked in review, never guessed on the page.
 
 These let a tired reader follow, also one who uses a screen reader or reads in a second language:
@@ -101,7 +98,7 @@ These let a tired reader follow, also one who uses a screen reader or reads in a
 - **The first screen tells them whether this is their page, and what not to do.** Its sentences are short. Each link there is one more decision before anything is done, so it has those that lead a reader away safely, "Not sure?" and the stop's, and few others.
 - **A step asks them to hold in their head only what that step needs.**
 - **Each value is explained where it is first needed,** with the file that holds it. It never comes from the API while the API is down.
-- **A term the reader may not know,** such as etcd's or Talos's, gets half a sentence on what it is: enough to take the step without leaving the page.
+- **A term the reader may not know,** such as etcd's or Talos's, is explained just enough to take the step without leaving the page.
 - **The machine that runs the VMs is a "host",** as on every other page, and isn't explained again.
 - **No test name, issue number or history.** A limit stays only where it changes what the reader does, in their words: "done once, by hand". What a test ran is in [dev-platform-tests.md](dev-platform-tests.md).
 - **A time names its scale:** "about 5 minutes on a small cluster".

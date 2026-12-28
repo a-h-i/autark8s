@@ -103,7 +103,6 @@ Get the archive from the releases.
 ````
 
 - A tab's label is a bold paragraph; the tab holds everything up to the next label.
-- The first tab is the default.
 - A tab holds any Markdown.
 - GitHub shows the markers as nothing and the tabs as labelled sections, in order.
 
@@ -111,7 +110,7 @@ Get the archive from the releases.
 
 A diagram goes where a reader would otherwise build the picture in their head: what talks to what, what state a thing is in before and after a step, or which answer leads to which page.
 
-- **A diagram replaces words.** The sentences it shows leave the page in the same change. One that only repeats the text is left out.
+- **A diagram replaces words.** The sentences nobody needs any more leave the page in the same change. What a reader who can't see it needs stays, and on a page under Architecture every distinct fact does ([section 11](#11-a-page-under-architecture-is-a-reference)). A diagram that makes nothing clearer than the text is left out.
 - **A second one answers another question.** It stops helping when the reader has to compare the two to understand either, or no longer knows which one to follow: then one picture, a table or a page of its own serves better.
 - **It shows one thing,** with the page's own terms as its labels. A picture that needs a legend is two pictures, or a table.
 - **The page works without it.** A command, a value and a stop condition are in the text, never only in the diagram.
@@ -141,7 +140,7 @@ The measure is the reader, never a count of links, sentences or items: what they
 
 - **To do something** (get started, capabilities, runbooks, procedures, troubleshooting): only what the task needs.
 - **To understand a term** (concepts): a brief explanation, and how to tell which case applies to them. How autark8s uses it, and why, is in `design/`.
-- **To look something up** (project, CLI, playbooks): every field, flag and default, in tables. The text around them stays light.
+- **To look something up** (project, CLI, playbooks): every field, flag and default, in tables.
 - **To dig into how and why** (`design/`, `design/research/` included): what section 11 says, at the length it needs.
 
 Whoever hands a page to the maintainer has read it once as its reader would, and has fixed what stood in that reader's way.
