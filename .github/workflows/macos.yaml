@@ -137,4 +137,5 @@ jobs:
         if: ${{ !cancelled() && steps.project.outcome == 'success' }}
         run: |
           tools=$(cd "$PROJECT" && mise bin-paths | paste -sd: -)
-          PATH=$tools:$PATH go -C cli test ./...
+          # A package takes minutes on macOS, near the default limit of ten.
+          PATH=$tools:$PATH go -C cli test -timeout 20m ./...

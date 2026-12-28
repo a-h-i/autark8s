@@ -66,7 +66,11 @@ func (f *robotReads) RoundTrip(r *http.Request) (*http.Response, error) {
 func newRobotReads(t *testing.T) *robotReads {
 	t.Helper()
 	t.Setenv("HOME", t.TempDir())
-	root := t.TempDir()
+	// macOS's temporary folder is reached through a link, and a shell's $PWD names the folder itself.
+	root, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
 	if _, err := run(t, "init", root); err != nil {
 		t.Fatal(err)
 	}
