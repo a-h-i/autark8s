@@ -1578,7 +1578,7 @@ Describe, install and run the project's hosts
 * [autark8s host add](#autark8s-host-add)	 - Add a host's starter file to the topology
 * [autark8s host capacity](#autark8s-host-capacity)	 - Show what each host has, and what its VMs are allocated
 * [autark8s host configure](#autark8s-host-configure)	 - Set up hosts as their files describe them, their drives included
-* [autark8s host install](#autark8s-host-install)	 - Install hosts from scratch, erasing every drive
+* [autark8s host install](#autark8s-host-install)	 - Install hosts from scratch, erasing the drives their files list
 * [autark8s host passphrase](#autark8s-host-passphrase)	 - Print a host's LUKS passphrase
 * [autark8s host prove](#autark8s-host-prove)	 - Prove, by reading a host and changing nothing, that it works as its host file says
 * [autark8s host pull](#autark8s-host-pull)	 - Replace a host file's hardware block with what its server has
@@ -1713,11 +1713,11 @@ autark8s host configure <host>... [-- <ansible-playbook args>] [flags]
 
 ## autark8s host install
 
-Install hosts from scratch, erasing every drive
+Install hosts from scratch, erasing the drives their files list
 
 **Synopsis**
 
-Installs AlmaLinux on each host from whatever Linux it runs, its installed system or a provider's rescue system, as its host file describes it. **It erases every drive of the server.**
+Installs AlmaLinux on each host from whatever Linux it runs, its installed system or a provider's rescue system, as its host file describes it. **It erases every drive the host file lists.**
 
 The dry run prints, per host, the kickstart, the drives it would erase and what they hold, the VMs that run there, and what it found as refusals and information. In a terminal it then asks; outside one it installs only with `--apply`. A host that is refused, or fails, leaves the others to finish.
 

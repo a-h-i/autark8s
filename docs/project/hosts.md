@@ -55,7 +55,7 @@ autark8s host configure <host> -- --diff     # a dry run that shows what each fi
 
 ## `host install`
 
-Installs a server from whatever Linux it runs, its installed system or a provider's rescue system: it jumps into AlmaLinux's installer with `kexec`, and the installer follows a kickstart written from the host file. **It erases every drive of the server:** the system drives for the new system, the others so no earlier install on them boots.
+Installs a server from whatever Linux it runs, its installed system or a provider's rescue system: it jumps into AlmaLinux's installer with `kexec`, and the installer follows a kickstart written from the host file. **It erases every drive the host file lists:** the system drives for the new system, the others so no earlier install on them boots.
 
 ```sh
 autark8s host install <host>...

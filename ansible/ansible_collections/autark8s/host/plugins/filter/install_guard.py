@@ -157,6 +157,18 @@ class Observation:
             return None
         return value
 
+    def volume_groups(self):
+        """Returns the volume group of each physical volume that has one, by the volume's name."""
+        value = self.json("pvs")
+        if value is None:
+            return {}
+        try:
+            volumes = [pv for report in value["report"] for pv in report["pv"]]
+            return {pv["pv_name"]: pv["vg_name"] for pv in volumes if pv["vg_name"]}
+        except (KeyError, TypeError):
+            self._fail("pvs", "isn't in its format")
+            return {}
+
 
 def _walk(node):
     yield node
@@ -204,7 +216,7 @@ class Guard:
         self.addr = o.json("addr")
         self.route = o.json("route")
         self.resolv = o.text("resolv")
-        self.pvs = o.json("pvs")
+        self.groups = o.volume_groups()
         self.processes = o.text("processes", none_rcs=(1,))
         self.disks = None
         if isinstance(lsblk, dict) and isinstance(lsblk.get("blockdevices"), list):
@@ -495,20 +507,14 @@ class Guard:
 
     def _holds(self, disk):
         """Returns what lsblk and pvs name on a drive: its file systems, containers and volumes."""
-        groups = self._volume_groups()
         holds = []
         for node in _walk(disk):
             name, kind = node.get("name"), node.get("fstype")
             if kind or node.get("type") == "lvm":
                 holds.append(f"{kind or 'a volume'} on {name}")
-            if name in groups:
-                holds.append(f"volume group {groups[name]}")
+            if name in self.groups:
+                holds.append(f"volume group {self.groups[name]}")
         return holds
-
-    def _volume_groups(self):
-        report = self.pvs.get("report") if isinstance(self.pvs, dict) else None
-        volumes = [pv for r in report or [] for pv in r.get("pv") or []]
-        return {pv.get("pv_name"): pv["vg_name"] for pv in volumes if pv.get("vg_name")}
 
     def facts(self):
         """Returns what the kickstart needs from the server: its firmware, the uplink's network, the firmware's boot order."""

@@ -745,8 +745,13 @@ def test_a_drive_id_that_names_the_system_disk_is_never_erased():
         ({"rc": 127, "stdout": "", "stderr": "sh: pvs: not found"}, "failed with exit code 127"),
         ("not json", "isn't in its format"),
         ("", "printed nothing"),
+        ({}, "isn't in its format"),
+        (["pv"], "isn't in its format"),
+        ({"report": {"pv": []}}, "isn't in its format"),
+        ({"report": [None]}, "isn't in its format"),
+        ({"report": [{"pv": [{"pv_name": DEV_A}]}]}, "isn't in its format"),
     ],
-    ids=["no pvs", "not json", "blank"],
+    ids=["no pvs", "not json", "blank", "empty", "a list", "no list", "a blank report", "no group"],
 )
 def test_a_server_whose_volume_groups_cannot_be_read_is_installed_with_a_note(answer, why):
     result = guard(observed(pvs=answer))

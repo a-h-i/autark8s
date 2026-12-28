@@ -37,8 +37,8 @@ type playVerb struct {
 var playVerbs = []playVerb{
 	{
 		name: "install", playbook: "install", install: true,
-		short: "Install hosts from scratch, erasing every drive",
-		long: "Installs AlmaLinux on each host from whatever Linux it runs, its installed system or a provider's rescue system, as its host file describes it. **It erases every drive of the server.**\n\n" +
+		short: "Install hosts from scratch, erasing the drives their files list",
+		long: "Installs AlmaLinux on each host from whatever Linux it runs, its installed system or a provider's rescue system, as its host file describes it. **It erases every drive the host file lists.**\n\n" +
 			"The dry run prints, per host, the kickstart, the drives it would erase and what they hold, the VMs that run there, and what it found as refusals and information. " +
 			"In a terminal it then asks; outside one it installs only with `--apply`. A host that is refused, or fails, leaves the others to finish.\n\n" +
 			"Every real install gives each host a new LUKS passphrase before it starts, in `ansible/inventory/host_vars/<host>.sops.yaml`, and the dry run says whose it would replace. " +

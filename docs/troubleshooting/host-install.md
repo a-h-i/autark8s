@@ -4,7 +4,7 @@
 
 ## Healthy
 
-- The dry run's plan has an empty `refusals` list, `targets` that are the host file's system drives (one, or each drive of the system array, in the host file's order), and a `kickstart` whose `%pre` names those drives in `system_drives` and every other drive of the host in `other_drives`.
+- The dry run's plan has an empty `refusals` list, `targets` that are the host file's system drives (one, or each drive of the system array, in the host file's order), and a `kickstart` whose `%pre` names those drives in `system_drives` and every other drive of the host file in `other_drives`.
 - The real run jumps into the installer, waits for the install, lets the installer reboot, and ends with "`<host>` is installed" and the next commands.
 - The installed host has, on each system drive, an EFI partition (UEFI) or a BIOS boot partition (BIOS), then `/boot` and the root's partition. On a mirror these are RAID 1 arrays named `<host>:esp` (UEFI only), `<host>:boot` and `<host>:root`. An encrypted root is one LUKS2 volume under the volume group `system`.
 
@@ -54,7 +54,7 @@ The play fires the jump, then decides from which system answers: the installer w
 
 ## The install fails
 
-The play prints the installer's last lines, and the server stays in the installer. Every drive of the host may already be erased.
+The play prints the installer's last lines, and the server stays in the installer. Every drive the host file lists may already be erased.
 
 **Logging in to the installer:** it takes the admins' keys. Its host key was made for that run and is in no file of yours, so check nothing against it: `ssh -o UserKnownHostsFile=/dev/null -o StrictHostKeyChecking=no root@<ip>`, and enter no secret there. The logs are `/tmp/anaconda.log`, `/tmp/packaging.log` and `/tmp/ks-script-*.log`.
 
@@ -69,7 +69,7 @@ Likely causes:
 - **"The install ended and the installer no longer answers":** the installer went away before the play could read it. The lines shown are the last ones the play streamed from the installer's logs while it ran.
 - **"The installer stopped answering before the new system's host key was read":** the same, a step later. The play tries each read of the installer again for a minute (`install_read_wait`) before it gives up, and the server was not told to reboot.
 - **"install: the drive `<id>` isn't on the server", or "the drives `<id>` and `<id>` are both ...":** the installer's kernel sees the drives differently from the system the play observed. No drive was changed. `ls -l /dev/disk/by-id/` in the installer shows its names.
-- **`install: <dev> has the partitions <listed> after partitioning, not <expected>`:** `%pre` stopped because the kernel did not list exactly partitions 1, 2 and 3 after partitioning. Every drive of the host is already erased, and no array was made. Check `lsblk -nlpo NAME,TYPE <dev>` in the installer.
+- **`install: <dev> has the partitions <listed> after partitioning, not <expected>`:** `%pre` stopped because the kernel did not list exactly partitions 1, 2 and 3 after partitioning. Every drive the host file lists is already erased, and no array was made. Check `lsblk -nlpo NAME,TYPE <dev>` in the installer.
 - **`mdadm` or `wipefs` fails in `ks-script-*.log`:** an array or a volume of an earlier install still holds a drive. `cat /proc/mdstat` and `lsblk` in the installer show which.
 - **A package or the repository can't be read:** the installer can't reach `install_tree`, or the tree changed during the install. Run the install again.
 - **"The install had not ended after ... seconds":** the installer is still working or hangs. Its console and `/tmp/anaconda.log` show where.
