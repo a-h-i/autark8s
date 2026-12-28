@@ -81,10 +81,11 @@ Where the ingest is a cluster of the project, both sides of a password are files
 - **A credential with empty values holds no password.** sops leaves an empty value in clear, so this is seen without a key.
 - **Making needs no key, reading does.** A new file is encrypted to its recipients with their public keys; the ingest's list can only be changed by someone who opens it. Without an admin's key the writer gets its password and the list waits for the ingest's sync. A run that made nothing says nothing of a list it can't open, so that a sync in the `repo` role stays quiet; the full sync, which needs an admin anyway, says it.
 - **The writer's file is written before the list,** so a run that ends between the two is finished by the next sync.
+- **Both are read again at the write,** which can come minutes after the plan. A password that another run made since stops this one, and a line added since stays.
 - **A list that is missing is made whole or not at all.** One that lacks a writer whose file could not be opened would look finished. With no password yet it is not made: an empty list accepts nobody, and the `sops-encrypted` check asks for a value.
 - **Before LGTM is there,** the writer still gets its password, and adding LGTM makes the list. The first host is set up before the cluster behind the ingest exists.
 - **A user that is not the cluster's name is left alone,** with its line. To follow the user it finds, two clusters with one user would overwrite each other's line at every sync.
-- **No cluster takes the name `hosts`.** An older one that has it is left by hand, since refusing its sync would stop a cluster that works.
+- **No cluster takes the name `hosts`.** An older one that has it is left by hand, since refusing its sync would stop a cluster that works. The line `hosts` is then a person's: the hosts still get their password, and no command brings it in.
 - **A host command makes the password after the yes.** The dry run gives Ansible a stand-in, as `host install` does for a new disk passphrase, so a no leaves the project as it was. Where the hosts have a password, no host command looks at the list.
 - **`cluster sync --check` fails on a cluster without a password,** and can't see a list that is behind, because it runs without a key.
 - **No command prints a password** or its hash.

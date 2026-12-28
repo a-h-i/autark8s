@@ -11,6 +11,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"slices"
 	"strings"
 
 	"github.com/spf13/cobra"
@@ -182,7 +183,8 @@ func runPlay(cmd *cobra.Command, session *interact.Session, v playVerb, env tool
 		}
 		return nil
 	}
-	if session.ApplyGiven() {
+	dryOnly := v.neverAsks || asksForCheck(extra)
+	if session.ApplyGiven() && !asksForCheck(extra) {
 		return play(false, extra)
 	}
 	dryArgs := extra
@@ -204,7 +206,7 @@ func runPlay(cmd *cobra.Command, session *interact.Session, v playVerb, env tool
 			dryArgs = append([]string{"-e", string(vars)}, dryArgs...)
 		}
 	}
-	if err := play(true, dryArgs); err != nil || v.neverAsks {
+	if err := play(true, dryArgs); err != nil || dryOnly {
 		return err
 	}
 	yes, err := session.Confirm(v.name+" "+strings.Join(hosts, ", ")+"?", "nothing changed")
@@ -212,6 +214,11 @@ func runPlay(cmd *cobra.Command, session *interact.Session, v playVerb, env tool
 		return err
 	}
 	return play(false, extra)
+}
+
+// asksForCheck says whether the arguments for ansible-playbook ask for a dry run themselves.
+func asksForCheck(args []string) bool {
+	return slices.ContainsFunc(args, func(a string) bool { return a == "--check" || a == "-C" || a == "-CD" || a == "-DC" })
 }
 
 // writePassword makes the hosts' password and brings it into the ingest's list; an empty plan writes nothing.

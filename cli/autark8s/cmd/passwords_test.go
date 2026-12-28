@@ -78,7 +78,7 @@ func TestAClusterAlreadyNamedHostsKeepsItsLineByHand(t *testing.T) {
 	p := newPasswordProject(t, "mon", "ci")
 	p.renamed(t, "ci", "hosts")
 	p.hostsHavePassword(t, hostsByHand)
-	users := map[string]string{"hosts": hostsByHand}
+	users := map[string]string{"hosts": ciByHand}
 	for state, given := range map[string]func(p ingestProject){
 		"without a credential": func(ingestProject) {},
 		"with one":             func(p ingestProject) { p.hasCredential(t, "hosts", "hosts", ciByHand) },
@@ -95,6 +95,18 @@ func TestAClusterAlreadyNamedHostsKeepsItsLineByHand(t *testing.T) {
 			p.accepts(t, users)
 		})
 	}
+
+	t.Run("and the hosts get their password without a line", func(t *testing.T) {
+		p := p.copied(t)
+		if err := os.Remove(p.path(hostsPasswordFile)); err != nil {
+			t.Fatal(err)
+		}
+		p.hasReceiver(t, users)
+		stubPlaybook(t)
+		names(t, p.must(t, "host", "configure", "host-1", "--apply"), `the cluster hosts .*\bby hand\b`)
+		isMade(t, "the hosts", p.hostsPassword(t), "")
+		p.accepts(t, users)
+	})
 }
 
 // renamed gives a cluster another name in the files a sync reads, as a project from before the name was refused has it.
@@ -227,6 +239,130 @@ func TestTheHostsPasswordJoinsTheSecretsTheyHave(t *testing.T) {
 	}
 }
 
+// A list without every writer would lock the others out, so it is made whole or not at all.
+func TestAMissingListIsMadeWholeOrNotAtAll(t *testing.T) {
+	project := newPasswordProject(t, "mon", "ci")
+	project.hasReceiver(t, nil)
+	project.hasCredential(t, "ci", "ci", ciByHand)
+	project.hostsHavePassword(t, hostsByHand)
+	if err := os.Remove(project.path(ingestList)); err != nil {
+		t.Fatal(err)
+	}
+
+	t.Run("by a sync of one cluster", func(t *testing.T) {
+		p := project.copied(t)
+		p.must(t, "cluster", "sync", "ci", "--files-only")
+		p.accepts(t, map[string]string{"ci": ciByHand, "hosts": hostsByHand})
+	})
+	t.Run("without a key", func(t *testing.T) {
+		p := project.copied(t)
+		keyless(t)
+		names(t, p.must(t, ingestClusterArgs("prod")...), "autark8s cluster sync mon")
+		if _, err := os.Stat(p.path(ingestList)); err == nil {
+			t.Error("made a list that lacks ci and the hosts")
+		}
+	})
+}
+
+// meanwhile stands in for Ansible, whose dry run lasts while another run puts a file in place.
+func meanwhile(t *testing.T, from, to string) {
+	t.Helper()
+	stubTool(t, "ansible-playbook", "#!/bin/sh\ncase \" $* \" in *\" --check \"*) mkdir -p '"+filepath.Dir(to)+"' && cp '"+from+"' '"+to+"' ;; esac\n")
+}
+
+func TestWhatAnotherRunWroteMeanwhileIsKept(t *testing.T) {
+	project := newPasswordProject(t, "mon", "ci")
+	project.hasReceiver(t, map[string]string{strangersUser: strangersPassword})
+
+	t.Run("the hosts' password", func(t *testing.T) {
+		p, other := project.copied(t), project.copied(t)
+		other.hostsHavePassword(t, hostsByHand)
+		meanwhile(t, other.path(hostsPasswordFile), p.path(hostsPasswordFile))
+		if out, err := p.says(t, yes(), "host", "configure", "host-1"); err == nil || !strings.Contains(err.Error(), "run this again") {
+			t.Errorf("%v\n%s", err, out)
+		}
+		if p.hostsPassword(t) != hostsByHand {
+			t.Error("the other run's password is gone")
+		}
+		p.accepts(t, map[string]string{strangersUser: strangersPassword})
+	})
+	t.Run("a line of the list", func(t *testing.T) {
+		p, other := project.copied(t), project.copied(t)
+		other.hasReceiver(t, map[string]string{strangersUser: strangersPassword, "added": hostsByHand})
+		meanwhile(t, other.path(ingestList), p.path(ingestList))
+		if out, err := p.says(t, yes(), "host", "configure", "host-1"); err != nil {
+			t.Fatalf("%v\n%s", err, out)
+		}
+		p.accepts(t, map[string]string{strangersUser: strangersPassword, "added": hostsByHand, "hosts": p.hostsPassword(t)})
+	})
+}
+
+func TestASecretThatIsNotBase64StopsTheCommand(t *testing.T) {
+	project := newPasswordProject(t, "mon", "ci")
+	project.hasReceiver(t, map[string]string{strangersUser: strangersPassword})
+	for file, broken := range map[string]func(ingestProject){
+		project.credential("ci"): func(p ingestProject) {
+			p.encrypted(t, p.credential("ci"), "alloy", "alloy-ingest", "data", map[string]string{"username": "Y2k=", "password": "not-base64-plain"})
+		},
+		ingestList: func(p ingestProject) {
+			p.hasCredential(t, "ci", "ci", ciByHand)
+			p.encrypted(t, ingestList, "lgtm", "ingest-htpasswd", "data", map[string]string{".htpasswd": "c3Ry YW5n"})
+		},
+	} {
+		t.Run(file, func(t *testing.T) {
+			p := project.copied(t)
+			broken(p)
+			p.unchanged(t, func() {
+				out, err := p.says(t, noTerminal(), "cluster", "sync", "ci", "--files-only")
+				if err == nil || !strings.Contains(err.Error(), file) || !strings.Contains(err.Error(), "is not base64") {
+					t.Errorf("%v\n%s", err, out)
+				}
+			})
+		})
+	}
+}
+
+func TestACredentialWithoutAPassword(t *testing.T) {
+	project := newPasswordProject(t, "mon", "ci")
+	project.hasReceiver(t, nil)
+
+	t.Run("and with another user stops the command", func(t *testing.T) {
+		p := project.copied(t)
+		p.hasCredential(t, "ci", "ci-old", "")
+		p.unchanged(t, func() {
+			out, err := p.says(t, noTerminal(), "cluster", "sync", "ci", "--files-only")
+			if err == nil || !strings.Contains(err.Error(), "ci-old") {
+				t.Errorf("%v\n%s", err, out)
+			}
+		})
+	})
+	t.Run("is filled in where its keys are", func(t *testing.T) {
+		p := project.copied(t)
+		p.encrypted(t, p.credential("ci"), "alloy", "alloy-ingest", "data", map[string]string{"username": "", "password": ""})
+		p.must(t, "cluster", "sync", "ci", "--files-only")
+		raw, err := os.ReadFile(p.path(p.credential("ci")))
+		if err != nil || strings.Contains(string(raw), "stringData:") {
+			t.Errorf("the values are not under data: %v", err)
+		}
+		user, err := base64.StdEncoding.DecodeString(p.opened(t, p.credential("ci"), `["data"]["username"]`))
+		if err != nil || string(user) != "ci" {
+			t.Errorf("the user is %q (%v)", user, err)
+		}
+	})
+}
+
+func TestACheckAskedOfAnsibleIsADryRun(t *testing.T) {
+	p := newPasswordProject(t, "mon")
+	p.hasReceiver(t, nil)
+	for _, verb := range []string{"configure", "install"} {
+		runs := stubPlaybook(t)
+		p.unchanged(t, func() { p.must(t, "host", verb, "host-1", "--apply", "--", "--check") })
+		if raw, err := os.ReadFile(runs); err != nil || string(raw) != "dry without\n" {
+			t.Errorf("%s runs %q (%v)", verb, raw, err)
+		}
+	}
+}
+
 func TestSecretsWrittenAsDataAreRead(t *testing.T) {
 	p := newPasswordProject(t, "mon", "ci")
 	p.hasReceiver(t, nil)
@@ -250,7 +386,13 @@ func (p ingestProject) asData(t *testing.T, file, namespace, name string, values
 	for key, value := range values {
 		data[key] = base64.StdEncoding.EncodeToString([]byte(value))
 	}
-	plain, err := json.Marshal(map[string]any{"apiVersion": "v1", "kind": "Secret", "metadata": map[string]string{"name": name, "namespace": namespace}, "data": data})
+	p.encrypted(t, file, namespace, name, "data", data)
+}
+
+// encrypted writes a Secret with the values as they are given, under the block.
+func (p ingestProject) encrypted(t *testing.T, file, namespace, name, block string, values map[string]string) {
+	t.Helper()
+	plain, err := json.Marshal(map[string]any{"apiVersion": "v1", "kind": "Secret", "metadata": map[string]string{"name": name, "namespace": namespace}, block: values})
 	if err != nil {
 		t.Fatal(err)
 	}
