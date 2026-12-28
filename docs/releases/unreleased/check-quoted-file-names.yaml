@@ -4,4 +4,4 @@ body: |-
   Checks passed over a file whose name holds a letter outside ASCII, a quote or a backslash, so an unencrypted `café.sops.yaml` passed `sops-encrypted`. `conflict-markers` and `editorconfig` also failed without saying why when a deleted file was not yet staged, and `editorconfig` failed on a merge that was not finished.
 custom:
   Title: |-
-    `autark8s check` reads every file of the project, whatever its name.
+    `autark8s check` no longer passes over a file whose name git quotes.

@@ -246,7 +246,7 @@ autark8s_check() {
   "${git[@]}" checkout -q main
   printf 'main\n' >"$fx/values.yaml"
   "${git[@]}" commit -qam main
-  run "${git[@]}" merge other
+  run "${git[@]}" -c merge.conflictStyle=merge merge other
   [ "$status" -eq 1 ]
   run autark8s_check --root "$fx" --only conflict-markers --only editorconfig
   [ "$status" -eq 1 ]
