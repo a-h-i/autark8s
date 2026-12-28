@@ -1,0 +1,7 @@
+component: Changed
+kind: cli
+body: |-
+  Before, some commands ended without a word on Ctrl-C, and others were killed by it before they had cleaned up. After a change that was cut off, the line says what to check: a Robot write, for example, now says that its result is uncertain and to check Robot. A command that has not stopped 3 seconds after Ctrl-C is ended, unless it waits for a tool such as `tofu` or `ansible-playbook`. A second Ctrl-C reaches that tool and does not end `autark8s` before it.
+custom:
+  Title: |-
+    Every `autark8s` command says so when it is interrupted, and exits with status 130.

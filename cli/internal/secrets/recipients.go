@@ -74,6 +74,9 @@ func ReEncrypt(ctx context.Context, env tool.Env) ([]string, []Failure, error) {
 		if err == nil {
 			_, err = env.Output(ctx, nil, "sops", d.fix(env.Root())...)
 		}
+		if ctx.Err() != nil {
+			return done, failed, fmt.Errorf("%w with %d of %d secrets re-encrypted", ctx.Err(), len(done), len(drifts))
+		}
 		if err != nil {
 			failed = append(failed, Failure{d.Path, err, d.Err == nil})
 			continue

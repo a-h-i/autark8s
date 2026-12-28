@@ -31,7 +31,6 @@ func setCommand() *cobra.Command {
 		Example: "  autark8s repo set\n  autark8s repo set ssh://git@github.com/example-org/example-project",
 		Args:    cobra.MaximumNArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			defer interact.Interruptible(cmd)()
 			env, err := flags.ProjectEnv(cmd)
 			if err != nil {
 				return err

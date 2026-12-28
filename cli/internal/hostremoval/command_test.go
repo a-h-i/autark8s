@@ -8,7 +8,6 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"io"
 	"io/fs"
@@ -598,12 +597,12 @@ func finishesAfterEachCut(t *testing.T, prepare func(*testing.T, *removalProject
 			ctx, cancel := context.WithCancel(context.Background())
 			defer cancel()
 			out := &cutAfter{n: cut, cancel: cancel}
-			if err := p.remove(ctx, strings.NewReader(""), out, args...); !errors.Is(err, context.Canceled) {
-				t.Fatalf("the cut run ended with %v\n%s", err, out.said.String())
-			}
+			err := p.remove(ctx, strings.NewReader(""), out, args...)
 			said := out.said.String()
-			if !strings.Contains(said, strings.Join(steps[:cut], "\n")+"\n") || strings.Contains(said, steps[cut]) ||
-				!strings.HasSuffix(said, "atlas is not removed yet: run the same command again, and it finishes\n") {
+			if err == nil || err.Error() != "context canceled\natlas is not removed yet: run the same command again, and it finishes" {
+				t.Fatalf("the cut run ended with %v\n%s", err, said)
+			}
+			if !strings.Contains(said, strings.Join(steps[:cut], "\n")+"\n") || strings.Contains(said, steps[cut]) {
 				t.Fatalf("the cut run said\n%s", said)
 			}
 			again := p.mustRemove(t, strings.NewReader(""), args...)

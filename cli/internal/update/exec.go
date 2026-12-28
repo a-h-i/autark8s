@@ -8,12 +8,13 @@ package update
 
 import (
 	"os"
-	"os/exec"
+
+	"github.com/a-h-i/autark8s/cli/internal/tool"
 )
 
 // ExecEnv is Exec with env added to the environment.
 func ExecEnv(dir string, env []string, name string, args ...string) error {
-	cmd := exec.Command(name, args...)
+	cmd := tool.Attached(name, args...)
 	cmd.Dir, cmd.Env = dir, append(os.Environ(), env...)
 	cmd.Stdin, cmd.Stdout, cmd.Stderr = os.Stdin, os.Stdout, os.Stderr
 	return cmd.Run()
@@ -21,7 +22,7 @@ func ExecEnv(dir string, env []string, name string, args ...string) error {
 
 // Exec runs a command in dir with the terminal's output.
 func Exec(dir, name string, args ...string) error {
-	cmd := exec.Command(name, args...)
+	cmd := tool.Attached(name, args...)
 	cmd.Dir = dir
 	cmd.Stdout, cmd.Stderr = os.Stdout, os.Stderr
 	return cmd.Run()

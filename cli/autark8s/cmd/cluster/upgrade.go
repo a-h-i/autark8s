@@ -43,7 +43,6 @@ func upgradeCommand() *cobra.Command {
 		Args:              cobra.MaximumNArgs(1),
 		ValidArgsFunction: completion.Names(completion.Cluster),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			defer interact.Interruptible(cmd)()
 			// A reader of the output that is gone must not end the command before talosctl does.
 			broken := make(chan os.Signal, 1)
 			signal.Notify(broken, syscall.SIGPIPE)
@@ -105,7 +104,7 @@ func (u upgrading) do(ctx context.Context) error {
 	}
 	found := u.run.Check(ctx, u.cluster, u.dir)
 	if ctx.Err() != nil {
-		return ctx.Err()
+		return fmt.Errorf("%w; no version changed", ctx.Err())
 	}
 	u.say(found)
 	if !shown.Followed() {
@@ -149,11 +148,7 @@ func (u upgrading) stopped(what string, p upgrade.Progress, err error, more stri
 		}
 		return err
 	case errors.Is(err, context.Canceled):
-		fmt.Fprintf(u.cmd.ErrOrStderr(), "%s of %s was interrupted\n", what, u.cluster.Name)
-		if more != "" {
-			fmt.Fprintln(u.cmd.ErrOrStderr(), more)
-		}
-		return err
+		err = fmt.Errorf("%s of %s was cut off: %w", what, u.cluster.Name, err)
 	}
 	if more != "" {
 		return fmt.Errorf("%w; %s", err, more)

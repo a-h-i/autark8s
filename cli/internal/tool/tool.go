@@ -16,9 +16,59 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync/atomic"
 	"syscall"
 	"time"
 )
+
+var running atomic.Int32
+
+// Running says whether a tool is being waited for.
+func Running() bool { return running.Load() > 0 }
+
+// AwaitCancel gives ctx a moment to be cancelled: the Ctrl-C that ended a tool can reach this process a little later.
+func AwaitCancel(ctx context.Context) {
+	select {
+	case <-ctx.Done():
+	case <-time.After(50 * time.Millisecond):
+	}
+}
+
+// Cmd is a tool's command: Running sees it run, and once it has failed, its context tells whether it was interrupted.
+type Cmd struct {
+	*exec.Cmd
+	ctx context.Context
+}
+
+// Attached is a tool that has the terminal's signals and no context: it ends by itself.
+func Attached(name string, args ...string) Cmd {
+	return Cmd{exec.Command(name, args...), context.Background()}
+}
+
+func (c Cmd) wait(run func() error) error {
+	running.Add(1)
+	defer running.Add(-1)
+	err := run()
+	if err != nil {
+		AwaitCancel(c.ctx)
+	}
+	return err
+}
+
+// Run is exec.Cmd's.
+func (c Cmd) Run() error { return c.wait(c.Cmd.Run) }
+
+// Output is exec.Cmd's.
+func (c Cmd) Output() (out []byte, err error) {
+	err = c.wait(func() error { out, err = c.Cmd.Output(); return err })
+	return out, err
+}
+
+// CombinedOutput is exec.Cmd's.
+func (c Cmd) CombinedOutput() (out []byte, err error) {
+	err = c.wait(func() error { out, err = c.Cmd.CombinedOutput(); return err })
+	return out, err
+}
 
 // Env is a project's root and the environment its tools run in. Reading it costs a run of mise: read it once per command.
 type Env struct {
@@ -118,8 +168,8 @@ func (e Env) Path(name string) string {
 
 // Command is name with args, to run in the environment. Cancelling ctx leaves this command's tool to end by itself: Ctrl-C reaches it
 // from the terminal, and a second interrupt would make tofu quit without saving its state. A deadline on ctx kills the tool.
-func (e Env) Command(ctx context.Context, name string, args ...string) *exec.Cmd {
-	cmd := exec.CommandContext(ctx, e.Path(name), args...)
+func (e Env) Command(ctx context.Context, name string, args ...string) Cmd {
+	cmd := Cmd{exec.CommandContext(ctx, e.Path(name), args...), ctx}
 	cmd.Dir, cmd.Env = e.dir, e.Vars()
 	if e.only != nil {
 		cmd.Env = append([]string{}, *e.only...)
@@ -183,6 +233,6 @@ fi
 
 // Bash is a command that runs script with the bash on the environment's PATH, which must be bash 5 or later; args are its
 // positional parameters.
-func (e Env) Bash(ctx context.Context, script string, args ...string) *exec.Cmd {
+func (e Env) Bash(ctx context.Context, script string, args ...string) Cmd {
 	return e.Command(ctx, "bash", append([]string{"-c", bash5 + script, "bash"}, args...)...)
 }
