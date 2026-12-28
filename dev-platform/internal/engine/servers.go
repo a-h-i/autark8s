@@ -617,13 +617,16 @@ func (e *Engine) StartServer(ctx context.Context, id string) (protocol.Server, e
 }
 
 // StopServer asks a server's guest to shut down and cuts its power after the stop limit. A stopped server is
-// answered as it is.
+// answered as it is. A request whose wait for the lock left less than the limit is refused, and changes nothing.
 func (e *Engine) StopServer(ctx context.Context, id string) (protocol.Server, error) {
 	e.mu.Lock()
 	defer e.mu.Unlock()
 	r, err := e.recordedServer(ctx, id)
 	if err != nil {
 		return protocol.Server{}, err
+	}
+	if deadline, ok := ctx.Deadline(); ok && time.Until(deadline) < qmpTimeout+e.vms.stopLimit {
+		return protocol.Server{}, fail(protocol.CodeConflict, "the engine was busy with other requests, and too little time is left for server %s to shut down: it was not stopped. Run autark8s-dev server stop %s again", r.ID, r.ID)
 	}
 	if err := e.vms.Stop(ctx, []string{r.ID}); err != nil {
 		return protocol.Server{}, err

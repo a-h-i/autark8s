@@ -256,6 +256,24 @@ func TestStopCutsThePowerAfterTheLimit(t *testing.T) {
 	}
 }
 
+func TestAStopThatWaitedTooLongForTheEngineLeavesTheGuestRunning(t *testing.T) {
+	w := newWorld(t)
+	w.mustCreate("dev", "198.51.100.1/24")
+	s := w.mustServer(w.spec("dev", "", "198.51.100.10"))
+	w.machines.ignoreShutdown = true
+	const waited = 200 * time.Millisecond
+	w.engine.mu.Lock()
+	time.AfterFunc(waited, w.engine.mu.Unlock)
+	ctx, cancel := context.WithTimeout(ctxTests, w.serverHost.StopLimit+qmpTimeout+waited/2)
+	defer cancel()
+	if _, err := w.engine.StopServer(ctx, s.ID); code(err) != protocol.CodeConflict || !strings.Contains(err.Error(), "autark8s-dev server stop "+s.ID) {
+		t.Errorf("a stop with too little time left: %v", err)
+	}
+	if vm, running := w.machines.vm(unit(s.ID)); !running || vm.state != protocol.VMRunning || w.machines.shutdowns != 0 || w.machines.kills != 0 {
+		t.Errorf("its guest was asked to shut down %d times, and had its power cut %d times", w.machines.shutdowns, w.machines.kills)
+	}
+}
+
 func TestAFailedServerIsListedSoAndStartsAgain(t *testing.T) {
 	w := newWorld(t)
 	w.mustCreate("dev", "198.51.100.1/24")
