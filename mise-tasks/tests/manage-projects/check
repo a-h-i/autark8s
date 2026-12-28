@@ -275,12 +275,24 @@ autark8s_check() {
   run autark8s_check --root "$fx" --only kubernetes-links
   [ "$status" -eq 1 ]
   for link in linked other/controllers other/cluster-vars.yaml other/broken; do
-    [[ "$output" == *"kubernetes/$link: a symbolic link, which Flux does not deploy"* ]]
+    [[ "$output" == *"kubernetes/$link: a symbolic link, which Flux leaves out"* ]]
   done
   git -C "$fx" init -q
+  git -C "$fx" add kubernetes/linked
+  echo /kubernetes/linked >"$fx/.gitignore"
   run autark8s_check --root "$fx" --only kubernetes-links
   [ "$status" -eq 1 ]
   [ "$(grep -c 'a symbolic link' <<<"$output")" -eq 4 ]
+}
+
+@test "kubernetes-links fails when it can't list a folder, naming it" {
+  mkdir -p "$fx/kubernetes/closed"
+  chmod 000 "$fx/kubernetes/closed"
+  [ ! -r "$fx/kubernetes/closed" ] || skip "root reads every folder"
+  run autark8s_check --root "$fx" --only kubernetes-links
+  chmod 755 "$fx/kubernetes/closed"
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"kubernetes/closed"* ]]
 }
 
 @test "kubernetes-links passes for a link outside kubernetes/, one git ignores, and a project without kubernetes/" {
