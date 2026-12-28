@@ -1,0 +1,7 @@
+component: Added
+kind: cli
+body: |-
+  After its dry run, the command checks that every node is `Ready` and that etcd is healthy on every control plane, and names what is not, by the node's name in the cluster's file. It refuses nothing: you decide whether to upgrade. It checks again after an upgrade that failed.
+custom:
+  Title: |-
+    `autark8s cluster upgrade` says when etcd or a node is not healthy.
