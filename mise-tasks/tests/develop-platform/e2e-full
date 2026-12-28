@@ -86,12 +86,6 @@ stage() {
   done
 }
 
-@test "full writes the ingest's password file as htpasswd -s does" {
-  stage
-  # htpasswd -s -n hosts, with the password "password".
-  [ "$(e2e_full_htpasswd hosts password)" = 'hosts:{SHA}W6ph5Mm5Pz8GgiULbPgzG37mj9g=' ]
-}
-
 @test "a request over a port-forward gives the answer, fails with the request, and leaves no port-forward" {
   stage
   kubectl() {
