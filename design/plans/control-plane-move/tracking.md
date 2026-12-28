@@ -39,7 +39,7 @@ All are published.
 
 | Item                                                                                                                                                   | Kind            |
 | ------------------------------------------------------------------------------------------------------------------------------------------------------ | --------------- |
-| 4b: the etcd restore covers a running control plane without quorum, and a sync answered yes makes the lost ones again; a stage that loses two of three | write and prove |
+| 4b: the etcd restore covers a running control plane without quorum, and a sync answered yes makes the lost ones again; a stage that loses two of three | review          |
 | 6, after 8 and 9: the same with the lost control planes' hosts dead                                                                                    | write and prove |
 | Whether a survivor that lagged misses the last writes                                                                                                  | discover        |
 | 8 and 9, after 4b: every control plane lost in a cluster that had several, with a snapshot and without                                                 | write and prove |

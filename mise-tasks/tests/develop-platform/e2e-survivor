@@ -4,7 +4,7 @@
 #MISE   "scripts/traced",
 #MISE   "tests/e2e/**",
 #MISE   "tests/scripts/e2e_run.bash",
-#MISE   "tests/scripts/fixtures/lost3/plan",
+#MISE   "tests/scripts/fixtures/survivor/**",
 #MISE ]
 #MISE outputs=[".cache/test-notes/develop-platform-e2e-survivor"]
 #MISE output="summary"
@@ -33,11 +33,10 @@ load ../../../tests/scripts/e2e_run
   done
 }
 
-# The plan of a run that lost small-cp-1, with the same lines for small-cp-3.
+# What sync said it would do in a run that lost small-cp-1 and small-cp-3; tests/scripts/fixtures/survivor holds it.
 survivor_said() {
   source "$repo/tests/e2e/survivor.sh"
-  pairs=(small-cp-1=small-host small-cp-3=small-host-3) plan=$BATS_TEST_TMPDIR/plan copy=$BATS_TEST_TMPDIR/copy
-  { grep -v '^Plan' "$repo/tests/scripts/fixtures/lost3/plan" && sed -n '/small-cp-1/{s/small-cp-1/small-cp-3/; s/"small-host"/"small-host-3"/; p; }' "$repo/tests/scripts/fixtures/lost3/plan" && echo 'Plan: 8 to add, 1 to change, 2 to destroy.'; } >"$plan"
+  pairs=(small-cp-1=small-host small-cp-3=small-host-3) plan=$repo/tests/scripts/fixtures/survivor/plan copy=$BATS_TEST_TMPDIR/copy
 }
 
 @test "survivor goes on with a plan that makes the lost control planes" {

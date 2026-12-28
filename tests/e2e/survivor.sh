@@ -226,6 +226,15 @@ e2e_survivor_etcd_healthy() {
   e2e_adopter timeout 20 talosctl -n "$S_IP" service etcd | awk '$1 == "STATE" { state = $2 } $1 == "HEALTH" { health = $2 } END { exit !(state == "Running" && health == "OK") }'
 }
 
+# The API answers five times, a second apart: each host's proxy learns by itself, within two seconds or so, that it is back.
+e2e_survivor_api() {
+  local _
+  for _ in 1 2 3 4 5; do
+    kubectl --request-timeout=20s get --raw /readyz || return 1
+    sleep 1
+  done
+}
+
 # Step 4 of the page, up to the API's answer, with a kubeconfig made after the recovery.
 e2e_survivor_recover() {
   rm -f "$KUBECONFIG"
@@ -239,8 +248,18 @@ e2e_survivor_recover() {
   [[ $(e2e_quorum_members "$S_IP") =~ ^$S_RUNNING\ [0-9a-f]+\ false$ ]] || e2e_fail recover "$S_RUNNING must be the only member after the recovery"
   e2e_runbook 'eval "$(autark8s cluster kubeconfig small)"'
   [[ -s $KUBECONFIG ]] || e2e_fail recover "cluster kubeconfig did not make the kubeconfig the run uses"
-  e2e_wait 300 kubectl --request-timeout=20s get --raw /readyz || e2e_fail recover "the API does not answer within 5 minutes of the recovery"
+  e2e_wait 300 e2e_survivor_api || e2e_fail recover "the API does not answer within 5 minutes of the recovery"
   e2e_runbook "kubectl get --raw /readyz"
+}
+
+# The worker's kubelet takes an exec: right after the recovery one can fail while the API already answers. It says how long that took.
+e2e_survivor_exec() {
+  local start=$SECONDS
+  until kubectl --request-timeout=20s -n default exec "$L_CLAIM" -- true; do
+    ((SECONDS - start < 120)) || e2e_fail exec "the worker takes no exec within 2 minutes of the recovery"
+    sleep 1
+  done
+  e2e_say "finding: the worker took an exec $((SECONDS - start)) s after the API answered"
 }
 
 # What the survivor held is there.
@@ -327,6 +346,7 @@ e2e_survivor_stage() {
     e2e_step "survivor-$step" "$E2E_WORK/survivor-$step.log" "e2e_survivor_$step"
   done
   e2e_step survivor-state "$E2E_WORK/survivor-state.log" e2e_judge_survivor_state
+  e2e_step survivor-exec "$E2E_WORK/survivor-exec.log" e2e_survivor_exec
   e2e_step survivor-claim "$E2E_WORK/survivor-claim.log" e2e_judge_lost_claim
   e2e_step survivor-gap "$E2E_WORK/survivor-gap.log" e2e_judge_survivor_gap
   e2e_step survivor-sync "$E2E_WORK/survivor-sync.log" e2e_survivor_sync
