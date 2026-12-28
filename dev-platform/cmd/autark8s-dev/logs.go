@@ -12,6 +12,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"syscall"
 	"unicode"
@@ -56,16 +57,16 @@ func (l *commandLine) logCommand(command string, flags *pflag.FlagSet) request {
 			}
 			fmt.Fprintln(l.stdout, "Serial console (may include earlier boots)")
 		}
-		file, err := os.Open(filepath.Join(server.Files, protocol.ConsoleFile))
+		path := filepath.Join(server.Files, protocol.ConsoleFile)
+		_, err = os.Stat(path)
 		if os.IsNotExist(err) {
 			return nil, fmt.Errorf("server %s has no console log yet", server.ID)
 		}
 		if err != nil {
 			return nil, err
 		}
-		defer file.Close()
-		cmd := exec.CommandContext(ctx, "tail", "-n", "100")
-		cmd.Stdin = file
+		// Some versions of tail stop at EOF when following a regular file on standard input.
+		cmd := exec.CommandContext(ctx, "tail", "-n", "100", path)
 		return nil, printLog(cmd, l.stdout, *follow)
 	}
 }
@@ -88,7 +89,7 @@ func logRune(ch rune) rune {
 // printLog drops terminal controls and flushes even a prompt without a newline.
 func printLog(cmd *exec.Cmd, out io.Writer, follow bool) error {
 	if follow {
-		cmd.Args = append(cmd.Args, "-f")
+		cmd.Args = slices.Insert(cmd.Args, 1, "-f")
 	}
 	// Only the command receives the terminal interrupt, so it can report the signal before its child exits.
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}

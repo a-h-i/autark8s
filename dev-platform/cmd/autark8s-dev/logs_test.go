@@ -5,6 +5,7 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"io"
 	"os"
@@ -39,7 +40,7 @@ func TestServiceLogs(t *testing.T) {
 			t.Setenv("PATH", dir)
 			requests := fakeEngine(t, answer(protocol.Service{Unit: "example.service", State: state}))
 			status, out, stderr := cli("service", "logs", "dns", "--namespace", "dev", "-f")
-			if status != 0 || stderr != "" || out != "--user --user-unit=example.service --no-pager -n 100 -f\nfailed[0m\n" {
+			if status != 0 || stderr != "" || out != "-f --user --user-unit=example.service --no-pager -n 100\nfailed[0m\n" {
 				t.Fatalf("exit %d, output %q, error %q", status, out, stderr)
 			}
 			if len(*requests) != 1 || (*requests)[0].path != "/v1/namespaces/dev/services/dns" {
@@ -65,10 +66,13 @@ func TestConsoleFollowsAnUnfinishedLineUntilCancelled(t *testing.T) {
 	r, w := io.Pipe()
 	defer r.Close()
 	done := make(chan int, 1)
-	go func() { done <- run(ctx, []string{"server", "console", "srv-1", "-f"}, w, io.Discard); w.Close() }()
+	var stderr bytes.Buffer
+	go func() { done <- run(ctx, []string{"server", "console", "srv-1", "-f"}, w, &stderr); w.Close() }()
 	for _, want := range []string{"boot", "login:"} {
 		b := make([]byte, len(want))
-		if _, err := io.ReadFull(r, b); err != nil || string(b) != want {
+		if _, err := io.ReadFull(r, b); err != nil {
+			t.Fatalf("waiting for %q: %v, exit %d, stderr %q", want, err, <-done, stderr.String())
+		} else if string(b) != want {
 			t.Fatalf("got %q, error %v", b, err)
 		}
 		if want == "boot" {
