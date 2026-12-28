@@ -75,10 +75,6 @@ Read the versioned adopter documentation at **[autark8s.org/docs](https://autark
 - **[Playbooks](https://autark8s.org/docs/latest/playbooks/install/):** reference pages for each host playbook.
 - **[Architecture](https://autark8s.org/docs/latest/architecture/):** how each part works, and why.
 
-## Join in
-
-Do you run autark8s, or are you thinking about it? Come and say hello in [GitHub Discussions](https://github.com/a-h-i/autark8s/discussions). We'd love to hear how you run it: your servers, your clusters, and what you learned on the way. Questions and requests are just as welcome. Everyone can read along, so leave out secrets and snapshots.
-
 ## Contributing
 
 - **[CONTRIBUTING.md](CONTRIBUTING.md):** how to work on autark8s, and where its guides are.
