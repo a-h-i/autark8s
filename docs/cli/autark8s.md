@@ -1719,7 +1719,7 @@ Install hosts from scratch, erasing every drive
 
 Installs AlmaLinux on each host from whatever Linux it runs, its installed system or a provider's rescue system, as its host file describes it. **It erases every drive of the server.**
 
-The dry run prints, per host, the kickstart, the drives it would erase and what they hold, the VMs that run there, and what it found as refusals, warnings and information. In a terminal it then asks; outside one it installs only with `--apply`, which installs over running VMs. A host that is refused, or fails, leaves the others to finish.
+The dry run prints, per host, the kickstart, the drives it would erase and what they hold, the VMs that run there, and what it found as refusals and information. In a terminal it then asks; outside one it installs only with `--apply`. A host that is refused, or fails, leaves the others to finish.
 
 Every real install gives each host a new LUKS passphrase before it starts, in `ansible/inventory/host_vars/<host>.sops.yaml`, and the dry run says whose it would replace. Commit that file after the install: git's history is the only copy of the passphrase it replaced. `autark8s host passphrase <host>` prints the passphrase.
 

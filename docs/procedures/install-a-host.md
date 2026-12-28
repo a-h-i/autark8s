@@ -18,11 +18,11 @@ The install starts from whatever Linux the server runs: the system installed on 
 **Needs:**
 
 - Root over SSH with your key, and a POSIX shell as root's login shell on the server (bash, dash or busybox sh).
-- `lsblk`, `findmnt`, `ip` and `wipefs`; the dry run says when one is missing. Without `pvs` it names no volume group on the drives it erases, and says so.
+- `lsblk` and `ip`; the dry run says when one is missing. Without `pvs` it names no volume group on the drives it erases, and says so.
 - `kexec`, `curl` and `sha256sum`: where one is missing and the system has `apt-get` or `dnf`, the install adds its package first, as `kexec-tools` in Hetzner's rescue system, and the dry run names the packages. A host autark8s installed has them all already.
 - A workstation that reaches `install_tree`: the install reads the tree's `.treeinfo` there, in the dry run too, and stops if it cannot.
 - A kernel that allows [`kexec`](../concepts/kexec.md): the install refuses a system that has it switched off (`kernel.kexec_load_disabled`).
-- No disks but the ones its host file lists: a system booted from a USB stick or from virtual media shows that medium as a disk, and the install refuses it.
+- Every drive the host file lists. A disk it doesn't list, such as the USB stick the server booted from, is left as it is, and the dry run names it. Take such a disk out when it holds an earlier system: a server with BIOS may boot from it instead of the new one.
 
 How it behaves:
 
@@ -90,11 +90,10 @@ A server whose only console is a serial port ([a screen or a serial port](../con
    autark8s host install <host>
    ```
 
-   It first names the host's LUKS passphrase: `would replace the passphrase of <host> in ansible/inventory/host_vars/<host>.sops.yaml`, or `would create` that file for a host that has none. The real run gives the host a new passphrase before it starts, encrypted to the admins' age keys, and never prints it. Then "Show the plan" prints the `targets` (every system drive: one, or each drive of the system array, in the order of the host file), everything `destroyed` on them, the `installer` it would download, and the `kickstart`, with the passphrase left out. What it found is in three lists:
+   It first names the host's LUKS passphrase: `would replace the passphrase of <host> in ansible/inventory/host_vars/<host>.sops.yaml`, or `would create` that file for a host that has none. The real run gives the host a new passphrase before it starts, encrypted to the admins' age keys, and never prints it. Then "Show the plan" prints the `targets` (every system drive: one, or each drive of the system array, in the order of the host file), everything `destroyed` on them, the `installer` it would download, and the `kickstart`, with the passphrase left out. What it found is in two lists:
 
    - `refusals`: why the install can't go on. It must be empty, and nothing overrides one.
-   - `warnings`: VMs run on the server, and the install ends them. The real run installs over them. Only QEMU's VMs are seen, by their process's name (`qemu-system-*`, `qemu-kvm`, or `kvm` as on Proxmox); a VM of another hypervisor gives no warning.
-   - `information`: what else the server holds, such as the other drives it erases, the system it runs from its drives and what is mounted.
+   - `information`: what each drive it erases holds, the disks it leaves alone, what is mounted, and the VMs that run and that it ends. Only QEMU's VMs are seen, by their process's name (`qemu-system-*`, `qemu-kvm`, or `kvm` as on Proxmox).
 
 2. The install: answer `y` after the dry run, or outside a terminal:
 

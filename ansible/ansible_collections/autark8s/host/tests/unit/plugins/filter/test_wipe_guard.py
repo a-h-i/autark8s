@@ -24,7 +24,7 @@ def node(name, kind, fstype=None, children=(), mounted=None, **more):
         "type": kind,
         "size": 512 * GIB,
         "fstype": fstype,
-        "mountpoints": [mounted],
+        "mountpoint": mounted,
         "children": list(children),
         **more,
     }
@@ -43,8 +43,8 @@ PLAIN = node(
     "LVM2_member",
     [node("/dev/mapper/data-a", "lvm"), node("/dev/mapper/data-b", "lvm", "crypto_LUKS")],
 )
-DISK_A = node(DEV_A, "disk", children=[BOOT, ENCRYPTED], pttype="gpt")
-DISK_B = node(DEV_B, "disk", children=[PLAIN], pttype="gpt")
+DISK_A = node(DEV_A, "disk", children=[BOOT, ENCRYPTED])
+DISK_B = node(DEV_B, "disk", children=[PLAIN])
 
 
 def declared(**changes):
@@ -72,7 +72,6 @@ def observed(**changes):
         "addr": [{"ifname": "eno1", "address": MAC, "addr_info": [{"local": HOST, "prefixlen": 26}]}],
         "route": [{"dev": "eno1", "gateway": "198.51.100.1"}],
         "resolv": "nameserver 185.12.64.1\n",
-        "wipefs": {"signatures": []},
         "pvs": {
             "report": [
                 {
@@ -104,7 +103,6 @@ def test_every_drive_is_a_target_with_what_it_holds():
             "device": DEV_A,
             "gib": 512,
             "holds": [
-                "gpt",
                 "ext4 on /dev/nvme0n1p2",
                 "crypto_LUKS on /dev/nvme0n1p3",
                 "LVM2_member on /dev/mapper/luks-1",
@@ -117,7 +115,6 @@ def test_every_drive_is_a_target_with_what_it_holds():
             "device": DEV_B,
             "gib": 512,
             "holds": [
-                "gpt",
                 "LVM2_member on /dev/sda1",
                 "volume group data",
                 "a volume on /dev/mapper/data-a",
@@ -147,11 +144,9 @@ def test_a_disk_that_shows_no_size_is_said_to_fail_the_wipe():
 
 
 def test_a_host_with_a_dead_system_drive_can_be_wiped():
-    dead = {"rc": 1, "stdout": "", "stderr": "wipefs: error: /dev/disk/by-id/nvme-A: probing initialization failed"}
     alive = {
         "lsblk": {"blockdevices": [DISK_B]},
         "by-id": f"{B} {DEV_B}\n",
-        "wipefs": dead,
         "pvs": {"rc": 5, "stdout": ""},
     }
     verdict = wipe_guard(observed(**alive), declared())
@@ -183,7 +178,7 @@ def test_running_vms_are_named_and_refuse_nothing():
     verdict = wipe_guard(observed(processes="qemu-kvm\n"), declared())
     assert verdict["ok"]
     assert verdict["running"] == ["1 VM runs on the server (qemu-kvm): the wipe ends it"]
-    assert verdict["warnings"] == []
+    assert not any("VM runs" in note for note in verdict["notes"])
 
 
 @pytest.mark.parametrize(
@@ -200,9 +195,9 @@ def test_a_server_that_is_not_the_hosts_or_cannot_jump_is_refused(changes, host,
     assert any(said in e for e in verdict["errors"]), verdict["errors"]
 
 
-COMMANDS = [c["key"] for c in install_commands(declared()) if c["key"] not in ("wipefs", "pvs")]
+COMMANDS = [c["key"] for c in install_commands(declared()) if c["key"] not in ("root", "pvs")]
 # Any text is an answer to these, and a server with no VM prints no process.
-FREE_TEXT = ("root", "by-id", "nics", "resolv", "processes")
+FREE_TEXT = ("by-id", "nics", "resolv", "processes")
 UNREADABLE = (
     [(key, {"rc": 127, "stdout": "", "stderr": "not found"}) for key in COMMANDS]
     + [(key, "") for key in COMMANDS if key != "processes"]

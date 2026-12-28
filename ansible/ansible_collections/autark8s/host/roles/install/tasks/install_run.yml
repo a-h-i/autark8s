@@ -1,6 +1,6 @@
 ---
 # A read-only observation, the guard and the plan; then, outside --check, the jump into the installer, the install and the proof.
-# Every task is per host: a host that is refused, halts or fails leaves the others to go on.
+# Every task is per host: a host that is refused or fails leaves the others to go on.
 - name: Refuse a run that names no host
   ansible.builtin.assert:
     that: ansible_limit is defined
@@ -46,7 +46,6 @@
           installer_arguments: "{{ install_installer_cmdline | default('') }}"
           kickstart: "{{ (install_kickstart_shown | default('')).splitlines() }}"
           refusals: "{{ install_verdict.errors + (install_kickstart_problems | default([])) }}"
-          warnings: "{{ install_verdict.warnings }}"
           information: "{{ install_verdict.notes }}"
 
     - name: Refuse before any change
@@ -64,18 +63,8 @@
     - name: Stop the dry run here
       ansible.builtin.debug:
         msg: >-
-          Dry run: nothing was changed. To install {{ inventory_hostname }}{{ ' despite the warning' if install_verdict.warnings | length > 0 else '' }},
-          answer yes or run again with --apply.
+          Dry run: nothing was changed. To install {{ inventory_hostname }}, answer yes or run again with --apply.
       when: ansible_check_mode
-
-    - name: Halt for a warning unless the run was told yes
-      ansible.builtin.assert:
-        that: install_verdict.warnings | length == 0 or autark8s_yes | default(false) | bool
-        fail_msg: >-
-          {{ install_verdict.warnings | join('; ') }}. Nothing was changed. To install {{ inventory_hostname }}
-          all the same, run autark8s host install {{ inventory_hostname }} --apply, or set autark8s_yes.
-        quiet: true
-      when: not ansible_check_mode
 
     - name: Jump into the installer
       ansible.builtin.include_tasks: jump.yml

@@ -28,7 +28,7 @@ import (
 // playVerb is a host verb that runs a playbook of the host collection.
 type playVerb struct {
 	name, playbook, short, long, example string
-	// install gives each host a new passphrase before the real run, and answers the install's warnings with the yes.
+	// install gives each host a new passphrase before the real run.
 	install bool
 	// neverAsks makes a run without --apply end after the dry run.
 	neverAsks bool
@@ -39,8 +39,8 @@ var playVerbs = []playVerb{
 		name: "install", playbook: "install", install: true,
 		short: "Install hosts from scratch, erasing every drive",
 		long: "Installs AlmaLinux on each host from whatever Linux it runs, its installed system or a provider's rescue system, as its host file describes it. **It erases every drive of the server.**\n\n" +
-			"The dry run prints, per host, the kickstart, the drives it would erase and what they hold, the VMs that run there, and what it found as refusals, warnings and information. " +
-			"In a terminal it then asks; outside one it installs only with `--apply`, which installs over running VMs. A host that is refused, or fails, leaves the others to finish.\n\n" +
+			"The dry run prints, per host, the kickstart, the drives it would erase and what they hold, the VMs that run there, and what it found as refusals and information. " +
+			"In a terminal it then asks; outside one it installs only with `--apply`. A host that is refused, or fails, leaves the others to finish.\n\n" +
 			"Every real install gives each host a new LUKS passphrase before it starts, in `ansible/inventory/host_vars/<host>.sops.yaml`, and the dry run says whose it would replace. " +
 			"Commit that file after the install: git's history is the only copy of the passphrase it replaced. `autark8s host passphrase <host>` prints the passphrase.",
 		example: "  autark8s host install host-1\n  autark8s host install host-1 host-2 --apply",

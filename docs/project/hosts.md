@@ -62,11 +62,11 @@ autark8s host install <host>...
 autark8s host install <host>... --apply
 ```
 
-- The dry run prints, per host, the kickstart, the drives it would erase, what they hold, and the other drives, which are erased too. It lists what it found as refusals, warnings, such as the VMs that run on the server, and information. It names each host whose LUKS passphrase it would replace or create, in `ansible/inventory/host_vars/<host>.sops.yaml`.
-- Every real run replaces each named host's passphrase (or creates one if missing) before it starts; commit the updated `ansible/inventory/host_vars/<host>.sops.yaml` afterwards, because git's history is the only copy of the passphrase it replaced. It refuses unless the server matches its host file, and nothing overrides a refusal. The yes, or `--apply`, also answers the warnings: a server with running VMs is installed over them. It ends by rebooting into the new system and recording its SSH key.
-- Several hosts are installed in one run, each by itself: one that is refused, halts or fails leaves the others to finish. The playbook run without a host named installs nothing.
-- `autark8s host install` is the way to run it: it names hosts by their host files and shows a dry run unless told otherwise. `ansible-playbook autark8s.host.install --limit <limit>` run directly, without `--check`, is a real run: it installs every host the limit matches, `all`, a group or a pattern included, with no dry run first. It halts on a server with running VMs unless `autark8s_yes` is set.
-- It works on UEFI and on BIOS, with the system on one drive or on a RAID 1 mirror. The server needs a kernel that allows `kexec`, `lsblk`, `findmnt`, `ip` and `wipefs`, and a way to reach `install_tree`, AlmaLinux's public mirror by default, as does the workstation, which reads the checksums there. It needs `kexec`, `curl` and `sha256sum` too; where one is missing and the system has `apt-get` or `dnf`, the install adds its package first, as `kexec-tools` in Hetzner's rescue system.
+- The dry run prints, per host, the kickstart, the drives it would erase, what they hold, and the other drives, which are erased too. It lists what it found as refusals and as information, such as the VMs that run on the server and the disks its host file doesn't list, which the install leaves as they are. It names each host whose LUKS passphrase it would replace or create, in `ansible/inventory/host_vars/<host>.sops.yaml`.
+- Every real run replaces each named host's passphrase (or creates one if missing) before it starts; commit the updated `ansible/inventory/host_vars/<host>.sops.yaml` afterwards, because git's history is the only copy of the passphrase it replaced. It refuses unless the server matches its host file, and nothing overrides a refusal. A server with running VMs is installed over them. It ends by rebooting into the new system and recording its SSH key.
+- Several hosts are installed in one run, each by itself: one that is refused or fails leaves the others to finish. The playbook run without a host named installs nothing.
+- `autark8s host install` is the way to run it: it names hosts by their host files and shows a dry run unless told otherwise. `ansible-playbook autark8s.host.install --limit <limit>` run directly, without `--check`, is a real run: it installs every host the limit matches, `all`, a group or a pattern included, with no dry run first.
+- It works on UEFI and on BIOS, with the system on one drive or on a RAID 1 mirror. The server needs a kernel that allows `kexec`, `lsblk` and `ip`, and a way to reach `install_tree`, AlmaLinux's public mirror by default, as does the workstation, which reads the checksums there. It needs `kexec`, `curl` and `sha256sum` too; where one is missing and the system has `apt-get` or `dnf`, the install adds its package first, as `kexec-tools` in Hetzner's rescue system.
 
 ## `host update`
 
@@ -108,12 +108,12 @@ autark8s host wipe <host>... --apply      # erases it at once
 - The preview lists every drive, with what each holds, the running VMs, and the data that isn't encrypted.
 - It refuses a server whose SSH key disagrees with `known_hosts`; with no entry for the host, it trusts the first key presented (check the fingerprint at the provider first).
 - It refuses when what the jump needs is missing (the preview prints each refusal):
-  - a kernel that allows `kexec`; `lsblk`, `findmnt` and `ip`; and `kexec`, `curl` and `sha256sum` where neither `apt-get` nor `dnf` can add them;
+  - a kernel that allows `kexec`; `lsblk` and `ip`; and `kexec`, `curl` and `sha256sum` where neither `apt-get` nor `dnf` can add them;
   - one physical NIC holding the host file's uplink MAC, address, and default route;
   - an SSH key for at least one of `admins` in `autark8s.yaml`, and none with a double quote;
   - a readable `install_tree/.treeinfo` with `sha256` checksums for the installer.
 - The installer uses `install_nameservers`, else the server's non-loopback resolvers in `/etc/resolv.conf`, else the host's own `resolvers_servers`.
-- It starts from the installed system or from a rescue system, and jumps into AlmaLinux's installer as [`host install`](#host-install) does. It needs the same tools on the server except `wipefs`, and no passphrase (`pvs` is optional and adds volume group names to the preview when installed).
+- It starts from the installed system or from a rescue system, and jumps into AlmaLinux's installer as [`host install`](#host-install) does. It needs the same tools on the server, and no passphrase (`pvs` is optional and adds volume group names to the preview when installed).
 - Each drive is overwritten with zeros from start to end in parallel, which takes hours on a large hard disk.
 - The run prints each drive's progress on state change and every ten minutes, and gives up only when no drive moved for 30 minutes (`-- -e install_wipe_wait=<seconds>`).
 - Several hosts are wiped in one run, each by itself: one that is refused or fails leaves the others to finish.
