@@ -11,7 +11,7 @@ import (
 )
 
 // The acceptance tests of scenario 3 of
-// design/plans/observability-from-the-project/iterations/4-passwords-scenarios.md: when the hosts' password is made, and
+// the passwords iteration: when the hosts' password is made, and
 // that the ingest accepts it. That the play takes the stand-in and then the password is in
 // mise-tasks/tests/manage-hosts/alloy-password-acceptance, on a container.
 // Whoever builds the iteration does not change this file.

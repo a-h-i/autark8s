@@ -12,7 +12,7 @@ import (
 )
 
 // The acceptance tests of scenarios 11 and 12 of
-// design/plans/observability-from-the-project/iterations/4-passwords-scenarios.md.
+// the passwords iteration.
 // Whoever builds the iteration does not change this file.
 
 const movedTo = "https://moved.example.net"

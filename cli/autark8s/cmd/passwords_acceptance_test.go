@@ -25,7 +25,7 @@ import (
 )
 
 // The acceptance tests of scenarios 1, 2, 4, 5, 6, 7, 8 and 9 of
-// design/plans/observability-from-the-project/iterations/4-passwords-scenarios.md, and the helpers of the others:
+// the passwords iteration, and the helpers of the others:
 // passwords_hosts_acceptance_test.go has 3, passwords_move_acceptance_test.go has 11 and 12.
 // Whoever builds the iteration does not change this file.
 
