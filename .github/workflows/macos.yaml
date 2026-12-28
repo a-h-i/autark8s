@@ -1,6 +1,6 @@
 name: macos
 # What an adopter runs on a Mac, run as they run it: the CLI built for macOS, on a sample project with the tools it pins,
-# and the Go tests of the CLI's module. Red means that something we ship is broken on a Mac.
+# and the Go tests of the CLI. Red means that something we ship is broken on a Mac.
 # Every day on main, where a failure opens an issue (scheduled-run-issue.yaml), and by hand. The release gate reads the
 # run of the commit it releases, so a release branch gets its run by hand (scripts/cut-release-branch starts a new one's):
 #   gh workflow run macos.yaml --ref release/vX.Y
@@ -93,23 +93,26 @@ jobs:
           done
           trap - EXIT
           diskutil eject "$disk"
-      # The host's address is a documentation address, so no host is touched: each dry run shows that ansible, the
-      # collections, the inventory and its secrets work on macOS as far as the connection. -T 2 is its time limit.
+      # small-host's address is a documentation address, so no host is touched: each dry run must get through ansible, the
+      # collections, and the inventory with its secrets, to a TCP connection to that address, and fail there. -T 2 is its limit.
       - name: Dry runs of the host playbooks
         if: ${{ !cancelled() && steps.project.outcome == 'success' }}
         run: |
           cd "$PROJECT"
           eval "$(mise env -s bash)"
-          declare -A ends=([configure]='UNREACHABLE!' [update]='UNREACHABLE!' [reboot]='UNREACHABLE!'
+          # What install and wipe say besides, once their guard has judged the host they could not read.
+          declare -A says=([configure]='' [update]='' [reboot]=''
             [install]='Nothing was changed.' [wipe]='Nothing was erased.')
           for verb in configure update reboot install wipe; do
             status=0
             out=$(autark8s host "$verb" small-host -- -T 2 2>&1) || status=$?
             echo "$out"
-            if [[ $status == 0 || $out != *"${ends[$verb]}"* ]]; then
-              echo "host $verb: status $status, and its output lacks: ${ends[$verb]}"
-              exit 1
-            fi
+            for want in '[small-host]: UNREACHABLE!' 'ssh: connect to host 198.51.100.21 port 22: ' "${says[$verb]}"; do
+              if [[ $status == 0 || $out != *"$want"* ]]; then
+                echo "host $verb: status $status, and its output lacks: $want"
+                exit 1
+              fi
+            done
           done
       - name: Tab completion in zsh
         if: ${{ !cancelled() && steps.project.outcome == 'success' }}
@@ -138,4 +141,4 @@ jobs:
         run: |
           tools=$(cd "$PROJECT" && mise bin-paths | paste -sd: -)
           # A package takes minutes on macOS, near the default limit of ten.
-          PATH=$tools:$PATH go -C cli test -timeout 20m ./...
+          PATH=$tools:$PATH go -C cli test -timeout 20m ./autark8s/... ./internal/...

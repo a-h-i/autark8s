@@ -13,8 +13,8 @@
 #   - for host-vm and install-vm, the newest push run, or run started by hand, at or
 #     before the commit succeeded;
 #   - the newest run of macos on the commit itself succeeded, whatever its branch: it runs daily on main, and
-#     by hand. WITHOUT_MACOS=true makes this a warning, for the maintainer to release without it, as when GitHub
-#     has no macOS runner to give.
+#     by hand. WITHOUT_MACOS=true leaves that run unread and prints a warning, for the maintainer to release
+#     without it, as when GitHub has no macOS runner to give.
 # With GITHUB_SHA set, it must be the tag's commit. It reads the runs with `gh`, signed
 # in or with GH_TOKEN set, and the history from the repo it runs in, whose tag and
 # origin's release branch must be fetched. Each refusal ends it with status 1 and a line that
@@ -83,12 +83,12 @@ for workflow in check host-vm install-vm; do
   fi
 done
 
-macos=$(gh run list --workflow macos.yaml --commit "$sha" --limit 1 --json databaseId,status,conclusion \
-  --jq '.[] | "run \(.databaseId): \(.status) \(.conclusion)"') || fail "gh run list failed for macos on $sha"
-if [[ $macos != *": completed success" ]]; then
-  reason="${macos:+the newest run of macos on $sha is $macos}"
-  reason=${reason:-"no run of macos on $sha; start it on the branch: gh workflow run macos.yaml --ref $branch"}
-  [[ ${WITHOUT_MACOS:-} == true ]] || fail "$reason"
-  echo "${GITHUB_ACTIONS:+::warning::}release-gate: released without macos: $reason" >&2
+if [[ ${WITHOUT_MACOS:-} == true ]]; then
+  echo "${GITHUB_ACTIONS:+::warning::}release-gate: released without macos, as WITHOUT_MACOS says" >&2
+else
+  macos=$(gh run list --workflow macos.yaml --commit "$sha" --limit 1 --json databaseId,status,conclusion \
+    --jq '.[] | "run \(.databaseId): \(.status) \(.conclusion)"') || fail "gh run list failed for macos on $sha"
+  [[ -n $macos ]] || fail "no run of macos on $sha; start it on the branch: gh workflow run macos.yaml --ref $branch"
+  [[ $macos == *": completed success" ]] || fail "the newest run of macos on $sha is $macos"
 fi
 echo "release-gate: $tag passed its CI on $branch" >&2

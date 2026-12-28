@@ -212,14 +212,15 @@ green() {
   [ "$status" -eq 0 ]
 }
 
-@test "WITHOUT_MACOS=true releases with no green run of macos, and warns" {
+@test "WITHOUT_MACOS=true releases without asking for the macos run, and warns once" {
   git tag v0.0.4 "$branch_tip"
   for workflow in check host-vm install-vm; do
     run_of "$workflow" release/v0.0 "$branch_tip" push success
   done
-  WITHOUT_MACOS=true GITHUB_ACTIONS=true run "$repo/scripts/release-gate" v0.0.4
+  WITHOUT_MACOS=true GITHUB_ACTIONS=true GH_FAIL_ON=macos.yaml run "$repo/scripts/release-gate" v0.0.4
   [ "$status" -eq 0 ]
-  [[ $output == *"::warning::release-gate: released without macos: no run of macos on $branch_tip"* ]]
+  [ "$(grep -c '::warning::release-gate: released without macos' <<<"$output")" -eq 1 ]
+  [[ $output != *"HTTP 502"* ]]
 }
 
 @test "a run of host-vm started by hand on the branch counts" {
