@@ -1,13 +1,13 @@
 # Iteration 3b: quorum lost
 
-Status: approved 2026-12-23, amended 2026-12-24 ([the pages' rules](#the-choices)). Built: 4a-i and 4a-ii, which are scenarios 1, 7, 16, 17, 18, the first half of 12, and the part of 2 that names what is left. Next: 4b, then 6.
+Status: approved 2026-12-23, amended 2026-12-24 ([the pages' rules](#the-choices)). Built: 4a-i and 4a-ii, which are scenarios 1, 7, 16, 17, 18, the first half of 12, and the part of 2 that names what is left; and 4b, which is 3, 4, 11 and the gate of 2, and waits for review. Next: 8 and 9, then 6.
 
 **Decided (Ahmed, 2026-12-23).** The reasons, and what was rejected, are in [The choices](#the-choices).
 
 1. **A lost control plane's VM or disk still exists and can't be started:** the page keeps the disks and stops.
 2. **Two dead hosts:** the reader goes on only if neither host can start again before its old control plane can no longer run, and they accept that the last writes may be lost.
 3. **The order:** 4a-i (the all-lost pages refuse), 4a-ii (start or stop safely), 4b (recover the survivor), then 6 (dead hosts), each its own pull request.
-4. **The cut:** only those four are built now, about 11 to 15 hours of machine time. The other four are deferred.
+4. **The cut:** only those four are built now, about 11 to 15 hours of machine time. The other four are deferred. Changed on 2026-12-28: 8 and 9 come before 6 ([the order](#pull-requests)).
 
 ## Words
 
@@ -165,21 +165,22 @@ Each is a page change with the stage that proves it. 4a-i merged as [#1209](http
 | merged | 4a-i  | Both all-lost pages refuse when a control plane is left                   | 7, 17        | nothing more                                  | 55 min        |
 | merged | 4a-ii | Stopped control planes are started, or the survivor's reader stops safely | 16, 18, 1, 2 | 4a-i, the editor's rename of the restore page | 55 min        |
 | 3rd    | 4b    | One survives, the others are gone                                         | 3, 4, 11     | 4a-ii                                         | 65 min        |
-| 4th    | 6     | One survives, the others' hosts are dead                                  | 6            | 4b, the dead-host page (3a)                   | 95 min        |
-| later  | 2     | Every control plane lost, with a snapshot                                 | 8            | 4a-i                                          | 60 min        |
-| later  | 3     | Every control plane lost, without a snapshot                              | 9            | 2                                             | 65 min        |
+| 4th    | 2     | Every control plane lost, with a snapshot                                 | 8            | 4a-i                                          | 60 min        |
+| 5th    | 3     | Every control plane lost, without a snapshot                              | 9            | 2                                             | 65 min        |
+| 6th    | 6     | One survives, the others' hosts are dead                                  | 6            | 4b, the dead-host page (3a)                   | 95 min        |
 | later  | 1     | A damaged snapshot is retried safely                                      | 12           | 4a-ii                                         | 45 min        |
 | last   | 5     | One survives and has restarted                                            | 5            | 4b                                            | 85 min        |
 
 - **13, 14 and 15** hold in each of them, and so does one warning: no restart before the snapshot. 14 costs up to 110 minutes when all three stages run.
 - **A troubleshooting page, "A control plane's VM is stopped", comes from a spike:** why it stopped is often not known, so no page demands it. It comes with 4a-ii. It doesn't look at the disk: a wiped one that is started waits and changes nothing, and the page's last step stops the reader.
-- **4b hands off only step 1 of `start-etcd-from-a-snapshot`,** and does its own credentials and checks. The procedure's step 2 waits on the first control plane by name, which may be lost, and its step 3 stops on a node that isn't `Ready`, as the lost ones aren't.
+- **4b hands off nothing of `start-etcd-from-a-snapshot` but its last check,** the new pod. The recover command is on the page, because the snapshot has another name there and a reader who forgets it would restore an older file. The page does its own credentials and checks. The procedure's step 2 waits on the first control plane by name, which may be lost, and its step 3 stops on a node that isn't `Ready`, as the lost ones aren't.
 - **7 and 17 are proven with one control plane:** the check reads one host at a time and never asks the cluster, so two more show nothing new. A reader who stops after the first host stays unshown.
 - **4a-i stops its reader safely by itself:** until 4a-ii gives the entry page its route, it says to change nothing and ask for help.
 - **4a-ii also brings the entry page's route,** and puts the first half of 12 into the shared procedure.
 - **Old VMs that return after a recovery are a test of their own** in 18, never part of the run that shows a clean recovery (3, 4, 6).
 - **The times are estimates.** A cluster of three was built in 28 minutes, with 34 GiB, and the recoveries were timed by hand. With the breaks, a pull request takes 2 to 4 hours; two stages fit side by side with 70 GiB free.
 - **The entry page sends nobody to a widened page before its stage has passed.**
+- **Order (Ahmed, 2026-12-28):** 4b, then 8 and 9, which are no longer deferred, then 6. Deferred: 5, and 12's retry.
 
 ## The choices
 

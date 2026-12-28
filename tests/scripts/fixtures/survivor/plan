@@ -1,0 +1,14 @@
+  # module.host["small-host"].module.vm["small-cp-1"].libvirt_domain.this has been deleted
+  # module.host["small-host"].module.vm["small-cp-1"].libvirt_volume.config_iso has been deleted
+  # module.host["small-host-3"].module.vm["small-cp-3"].libvirt_domain.this has been deleted
+  # module.host["small-host-3"].module.vm["small-cp-3"].libvirt_volume.config_iso has been deleted
+  # module.cluster.module.talos_cluster.terraform_data.vms will be updated in-place
+  # module.host["small-host"].module.vm["small-cp-1"].libvirt_domain.this will be created
+  # module.host["small-host"].module.vm["small-cp-1"].libvirt_volume.config_iso will be created
+  # module.host["small-host"].module.vm["small-cp-1"].libvirt_volume.system_controlplane[0] will be created
+  # module.host["small-host"].module.vm["small-cp-1"].terraform_data.config_iso must be replaced
+  # module.host["small-host-3"].module.vm["small-cp-3"].libvirt_domain.this will be created
+  # module.host["small-host-3"].module.vm["small-cp-3"].libvirt_volume.config_iso will be created
+  # module.host["small-host-3"].module.vm["small-cp-3"].libvirt_volume.system_controlplane[0] will be created
+  # module.host["small-host-3"].module.vm["small-cp-3"].terraform_data.config_iso must be replaced
+Plan: 8 to add, 1 to change, 2 to destroy.
