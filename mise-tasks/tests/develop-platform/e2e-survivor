@@ -37,7 +37,7 @@ load ../../../tests/scripts/e2e_run
 survivor_said() {
   source "$repo/tests/e2e/survivor.sh"
   pairs=(small-cp-1=small-host small-cp-3=small-host-3) plan=$BATS_TEST_TMPDIR/plan copy=$BATS_TEST_TMPDIR/copy
-  { grep -v '^Plan' "$repo/tests/scripts/fixtures/lost3/plan" && sed -n '/small-cp-1/{s/small-cp-1/small-cp-3/; s/"small-host"/"small-host-3"/; p}' "$repo/tests/scripts/fixtures/lost3/plan" && echo 'Plan: 8 to add, 1 to change, 2 to destroy.'; } >"$plan"
+  { grep -v '^Plan' "$repo/tests/scripts/fixtures/lost3/plan" && sed -n '/small-cp-1/{s/small-cp-1/small-cp-3/; s/"small-host"/"small-host-3"/; p; }' "$repo/tests/scripts/fixtures/lost3/plan" && echo 'Plan: 8 to add, 1 to change, 2 to destroy.'; } >"$plan"
 }
 
 @test "survivor goes on with a plan that makes the lost control planes" {
