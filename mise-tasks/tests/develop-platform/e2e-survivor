@@ -104,3 +104,85 @@ missing: a new VM for small-cp-3" ]
   run e2e_survivor_gap 100 110 </dev/null
   [ "$output" = "no tick" ]
 }
+
+@test "--dead takes a stage's own breaks, and no other stage or variant" {
+  require_cluster_tools
+  local args
+  for args in "survivor --dead moved --break remove" "survivor --dead moved --break etcd" "survivor --dead dropped --break dropped" \
+    "lost --three --dead moved --break remove" "lost --three --dead moved --break join" "rebuild --three --dead moved --break remove"; do
+    # shellcheck disable=SC2086 # The words are the arguments.
+    run env STUB_NO_CLUSTER=1 "$repo/tests/e2e/run" $args
+    [ "$status" -eq 1 ]
+    [[ "$output" == *"stage needs DNS, registry and OIDC users"* ]]
+  done
+  for args in "survivor --dead" "survivor --dead gone" "survivor --break remove" "survivor --dead moved --break dropped" "survivor --dead dropped --break etcd" \
+    "lost --dead moved" "lost --three --dead dropped" "deadhost --dead moved"; do
+    # shellcheck disable=SC2086 # The words are the arguments.
+    run "$repo/tests/e2e/run" $args
+    [ "$status" -eq 1 ]
+    [[ "$output" == *"usage:"* ]]
+  done
+}
+
+# A plan after dead hosts were taken out: `made <vm> <host>` makes a moved control plane, `again <vm> <host>` a lost one on its own host.
+made() {
+  local vm="module.host[\"$2\"].module.vm[\"$1\"]" part
+  for part in 'libvirt_domain.this' 'libvirt_volume.config_iso' 'libvirt_volume.system_controlplane[0]' 'terraform_data.config_iso'; do
+    echo "  # $vm.$part will be created"
+  done
+}
+
+again() {
+  echo "  # module.host[\"$2\"].module.vm[\"$1\"].libvirt_domain.this has been deleted"
+  made "$1" "$2" | sed 's/terraform_data.config_iso will be created/terraform_data.config_iso must be replaced/'
+}
+
+dead_said() {
+  source "$repo/tests/e2e/deadquorum.sh"
+  plan=$BATS_TEST_TMPDIR/plan talos=module.cluster.module.talos_cluster
+  {
+    echo "  # $talos.talos_cluster.this will be updated in-place"
+    echo '  # module.host["small-host-4"].libvirt_network.out will be created'
+    echo '  # module.host["small-host-4"].libvirt_volume.talos_iso will be created'
+    made small-cp-1 small-host-4
+    again small-cp-3 small-host-3
+    echo 'Plan: 9 to add, 1 to change, 1 to destroy.'
+  } >"$plan"
+}
+
+@test "with a dead host, a plan may make what moved and what was lost, and nothing else" {
+  dead_said
+  local line
+  run e2e_deadquorum_plan_refused "$plan" small-cp-1=small-host-4 small-cp-3=small-host-3 ""
+  [[ $status -eq 0 && -z $output ]]
+  for line in "$talos.talos_cluster.this must be replaced" "$talos.talos_machine.this[\"small-cp-1\"] will be destroyed" \
+    'module.host["small-host-2"].module.vm["small-cp-2"].libvirt_domain.this will be updated in-place' \
+    'module.host["small-host-3"].libvirt_network.out will be created' \
+    'module.host["small-host-4"].module.vm["small-cp-1"].libvirt_volume.system_controlplane[0] must be replaced'; do
+    { echo "  # $line" && cat "$plan"; } >"$plan.copy"
+    run e2e_deadquorum_plan_refused "$plan.copy" small-cp-1=small-host-4 small-cp-3=small-host-3 ""
+    [ "$output" = "unexpected: $line" ]
+  done
+}
+
+@test "with a dead host, a plan that leaves a control plane out, or no plan, stops the reader" {
+  dead_said
+  grep -v 'small-cp-1.*system_controlplane' "$plan" >"$plan.copy"
+  run e2e_deadquorum_plan_refused "$plan.copy" small-cp-1=small-host-4 small-cp-3=small-host-3 ""
+  [ "$output" = "missing: a new system disk for small-cp-1" ]
+  : >"$plan.copy"
+  run e2e_deadquorum_plan_refused "$plan.copy" "" "" small-cp-1
+  [ "$output" = "missing: $talos.talos_machine.this[\"small-cp-1\"] will be destroyed
+the plan does not end 1 to destroy" ]
+}
+
+@test "with a dead host, a plan may forget the control planes that were dropped, and no other" {
+  dead_said
+  printf '  # %s will be destroyed\n' "$talos.talos_machine.this[\"small-cp-1\"]" "$talos.talos_machine.this[\"small-cp-3\"]" >"$plan"
+  echo 'Plan: 0 to add, 0 to change, 2 to destroy.' >>"$plan"
+  run e2e_deadquorum_plan_refused "$plan" "" "" "small-cp-1 small-cp-3"
+  [[ $status -eq 0 && -z $output ]]
+  run e2e_deadquorum_plan_refused "$plan" "" "" small-cp-1
+  [ "$output" = "unexpected: $talos.talos_machine.this[\"small-cp-3\"] will be destroyed
+the plan does not end 1 to destroy" ]
+}
