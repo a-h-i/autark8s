@@ -186,14 +186,12 @@ check_web_docs() {
   done <<<"$md"
 
   local line url
-  local -a alerts=()
-  for f in kubernetes cli/internal/component/starters examples/reference; do
-    [[ ! -d $REPO_ROOT/$f ]] || alerts+=("$f")
-  done
+  local -a alerts
+  mapfile -t alerts < <(grep -E '^(kubernetes|cli/internal/component/starters|examples/reference)/.*\.yaml(\.tmpl)?$' <<<"$files")
   ((${#alerts[@]} == 0)) || while IFS= read -r line; do
     f=${line%%:*}
-    url=${line#*runbook_url:}
-    url=${url#"${url%%[![:space:]\"\']*}"}
+    url=${line#*runbook_url}
+    url=${url#"${url%%[![:space:]:\"\']*}"}
     url=${url%%[\"\' ]*}
     if [[ ! $url =~ ^https://autark8s\.org/docs/latest/([a-z0-9/-]+)/(#.*)?$ ]]; then
       echo "$f: runbook_url $url isn't https://autark8s.org/docs/latest/<route>/"
@@ -202,7 +200,7 @@ check_web_docs() {
       echo "$f: runbook_url names ${BASH_REMATCH[1]}, which web-docs/nav.yaml has no page for"
       bad=1
     fi
-  done < <(cd "$REPO_ROOT" && grep -rHE 'runbook_url:' "${alerts[@]}" --include='*.yaml' --include='*.yaml.tmpl' | LC_ALL=C sort)
+  done < <(cd "$REPO_ROOT" && grep -HE "runbook_url[\"']?:" -- "${alerts[@]}" | LC_ALL=C sort)
   return "$bad"
 }
 
