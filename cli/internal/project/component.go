@@ -15,6 +15,7 @@ import (
 	"github.com/a-h-i/autark8s/cli/internal/kustomization"
 	"github.com/a-h-i/autark8s/cli/internal/release"
 	"github.com/a-h-i/autark8s/cli/internal/topology"
+	"github.com/a-h-i/autark8s/cli/internal/yamledit"
 )
 
 // DNSDocs is the page that says how a project states its DNS.
@@ -70,6 +71,17 @@ func AddComponent(root, cluster, name string) (Added, error) {
 			return Added{}, err
 		}
 	}
+	layers := make([]string, 0, len(c.Entries))
+	for layer := range c.Entries {
+		layers = append(layers, layer)
+	}
+	sort.Strings(layers)
+	// Every layer is checked before the first write, so one that can't take its entries leaves nothing behind.
+	for _, layer := range layers {
+		if err := checkLayer(filepath.Join(dir, layer, "kustomization.yaml"), c.Entries[layer]); err != nil {
+			return Added{}, err
+		}
+	}
 	about := component.Project{Cluster: cluster, Clusters: clusters}
 	var added Added
 	for _, starter := range c.Starters {
@@ -95,11 +107,6 @@ func AddComponent(root, cluster, name string) (Added, error) {
 			added.Created = append(added.Created, filepath.Join(folder, path))
 		}
 	}
-	layers := make([]string, 0, len(c.Entries))
-	for layer := range c.Entries {
-		layers = append(layers, layer)
-	}
-	sort.Strings(layers)
 	for _, layer := range layers {
 		path := filepath.Join(dir, layer, "kustomization.yaml")
 		n, err := kustomization.Add(path, c.Entries[layer])
@@ -168,6 +175,23 @@ func checkFits(root, cluster string, c component.Component) error {
 		}
 		if !has {
 			return fmt.Errorf("%s needs %s: add it to %s first", c.Name, name, cluster)
+		}
+	}
+	return nil
+}
+
+// checkLayer refuses a kustomization that the entries can't be added to, and writes nothing.
+func checkLayer(path string, entries []kustomization.Entry) error {
+	if _, err := kustomization.Has(path, entries); err != nil {
+		return err
+	}
+	docs, err := yamledit.Read(path)
+	if err != nil {
+		return err
+	}
+	for _, e := range entries {
+		if _, err := yamledit.EnsureSeq(docs[0].Content[0], e.List); err != nil {
+			return fmt.Errorf("%s: %w", path, err)
 		}
 	}
 	return nil
