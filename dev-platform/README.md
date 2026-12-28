@@ -447,7 +447,7 @@ A service is a stand-in for an outside party, of one namespace, named by its nam
 - **systemd starts a service that failed again,** 2 seconds later, up to 5 times a minute; after that it is listed as `failed` until it is started.
 - **Before a server starts, its namespace's DNS service runs:** starting a server starts the service when it does not run, whatever the reason: a restart of the workstation, the end of the user's session, or a service that failed. A service systemd is starting again is waited for until it answers, and started afresh when it does not; a start that fails stops the unit, also when the request's time has ended, so systemd does not keep trying behind the error. A zone or vSwitch changed meanwhile is read as the service starts. After a restart of the workstation the service is stopped, as its servers are: the network is gone, and the service listens on it. `namespace up` makes the network and starts the service. A namespace recorded before services existed gets its DNS service the same way.
 - **Removing a namespace removes its DNS service last,** with its zones, key and files. It stopped with the network, before.
-- **Logs** go to the journal: `journalctl --user -u autark8s-dev-dns-<namespace>.service`.
+- **Logs** are in the journal. Read them with `autark8s-dev service logs dns --namespace <namespace>`.
 - **Left:** a holder of the namespace's TSIG key can delete or change the record `acme.<suffix>`, and clients then do not find the ACME service by name until it is put back with an update; the engine dials the gateway and is not affected, and the next start of the DNS service does not bring it back.
 
 #### The Git service
@@ -474,7 +474,7 @@ A service is a stand-in for an outside party, of one namespace, named by its nam
   - **A rename:** a write key can rename a repository the engine made. Its history moves to the new name, which the engine does not hold: it stays in Soft Serve, owned by the admin, readable by the keys that collaborated on it, until `service rm git`. The next sync makes the recorded name again, empty.
   - It cannot make a user or change a setting, and beyond its access it cannot change a repository the engine made except as above.
 - **Not closed:** a key removed while the service is stopped can still reach it between the container's start and the start's sync, which removes it first: under a second.
-- **Logs** go to the journal: `journalctl --user -u autark8s-dev-git-<namespace>.service`.
+- **Logs** are in the journal. Read them with `autark8s-dev service logs git --namespace <namespace>`.
 
 #### The ACME service
 
@@ -496,7 +496,7 @@ It issues certificates for names under the namespace's suffix, to a cluster's ce
 - **The engine gets certificates from it for the services it runs,** for names under the namespace's suffix, a wildcard included, with a key of their own. It makes an account for each order and forgets its key. It keeps the certificate in its record, and gets a new one as the service starts with under 10 days left, with other names, or after the engine's CA was replaced. The S3 service's, the registry's and the OIDC service's are three.
 - **A running service outlasts a failed renewal:** it serves the certificate it has, `service ls` lists it as `running`, and `service show` says when that certificate ends. After the engine's CA was replaced, clients that trust the workstation's store refuse that certificate until a start gets a new one. `service start` answers why the renewal failed. `namespace up` succeeds and warns of each service whose start failed: the reason, when its certificate ends or that its CA was replaced, and the command that tries again. The reason is also in your engine's journal: `journalctl --user -u autark8s-dev-engined.service`.
 - **`service rm acme` leaves a running S3 service, registry and OIDC service as they are,** on the certificates they have. The next start of any of them makes an ACME service again.
-- **Logs** go to the journal: `journalctl --user -u autark8s-dev-acme-<namespace>.service`.
+- **Logs** are in the journal. Read them with `autark8s-dev service logs acme --namespace <namespace>`.
 - **Left:** anyone who reaches the ACME service's port can make accounts and orders, which fill its database. They get no certificate without the namespace's TSIG key, and `service rm acme` starts it afresh.
 
 #### The S3 service
@@ -519,7 +519,7 @@ It is the namespace's object storage, for OpenTofu's state and any client of S3.
 - **A client can open a bucket to everyone.** With the key pair, it can set a bucket policy that lets a request without a key read the bucket. Every user of the workstation, and every server that reaches port 9000, can then read it.
 - **It keeps its buckets and key pair** through a restart of the service.
 - **`service rm s3` removes it with every bucket,** locked objects included, and its key pair: started again it is empty, with another secret key.
-- **Logs** go to the journal: `journalctl --user -u autark8s-dev-s3-<namespace>.service`.
+- **Logs** are in the journal. Read them with `autark8s-dev service logs s3 --namespace <namespace>`.
 - **Left:** a bucket command holds the engine's lock while RustFS answers, up to 20 seconds a request, so a RustFS that hangs has the user's other commands that change something wait.
 
 #### The registry
@@ -539,7 +539,7 @@ It is the namespace's OCI registry: the platform's artifacts for a cluster's Flu
 - **Its files** are in `$XDG_STATE_HOME/autark8s-dev/services/<namespace>/registry/`: `etc/` (its configuration, the certificate and its key, and the user with the password's hash, read-only to the container) and `data/` (what was pushed, and a folder for each mirror). They are the user's alone. The engine's record holds the password and the certificate's key too.
 - **It keeps what it holds and its credential** through a restart of the service, and starts with the public registries out of reach.
 - **`service rm registry` removes it with everything it holds,** and its credential: started again it is empty, with another password.
-- **Logs** go to the journal: `journalctl --user -u autark8s-dev-registry-<namespace>.service`.
+- **Logs** are in the journal. Read them with `autark8s-dev service logs registry --namespace <namespace>`.
 
 **To copy a release of the platform in,** sign in and copy it with its signatures, which `-r` takes along:
 
@@ -615,7 +615,7 @@ How it works:
 - **A token carries** `sub` and `preferred_username`, the user's name; `roles`, a list, left out for a user with no role; and `email` with `email_verified: true`, both left out for a user without an email address. The userinfo endpoint answers the same claims. Tokens are signed with RS256.
 - **It signs in by the authorization code flow,** with PKCE when the client asks for it, and takes refresh tokens. A name that is no user gets past the sign-in page, and then the server fails the client's token request (HTTP 500). Every other grant fails in the same way.
 - **Its files** are in `$XDG_STATE_HOME/autark8s-dev/services/<namespace>/oidc/etc/`: the configuration, which holds the signing key, the users and the keystore's password, and the keystore with the certificate and its key. They are the user's alone, and read-only to the container. No list, log, failure, command line or environment carries a key or the password, and neither does `service show`.
-- **Logs** go to the journal: `journalctl --user -u autark8s-dev-oidc-<namespace>.service`.
+- **Logs** are in the journal. Read them with `autark8s-dev service logs oidc --namespace <namespace>`.
 - **Left:** anyone who reaches the port can make a start fail, by asking the server for another issuer before the engine asks for its own, which takes the engine's key; the next start has the same chance.
 
 ### The CA
@@ -860,7 +860,7 @@ ssh root@198.51.100.10 'dev=$(grep -lx 02:00:00:00:00:01 /sys/class/net/*/addres
 ```
 
 - `namespace ls` prints a table of each namespace's name, gateways, suffix and status: `up`, `down` (its network or its link is gone) or `creating`.
-- `server console <id>` prints the last 100 lines of the serial console. `service logs dns --namespace dev` prints the last 100 journal entries of the DNS service, even after it fails or stops. Use the same command with another service kind for its log. Add `-f` to follow either until Ctrl+C. Both print text only. The command reads your own journal or console file and drops terminal controls. **Logs can contain secrets.** Check the output before sharing it.
+- `server console <id>` prints the last 100 lines of the serial console. If the VM failed, the command first shows its journal, since the console may still show an earlier boot. `service logs dns --namespace dev` prints the last 100 journal entries of the DNS service, even after it fails or stops. Use the same command with another service kind for its log. Add `-f` to follow either until Ctrl+C. Both print text only. The command reads your own journal or console file and drops terminal controls. **Logs can contain secrets.** Check the output before sharing it.
 - `server ls` prints a table of each server's ID, name, namespace, address, hardware in short, and status: the VM's state, or `creating` or `removing`. `server show` prints every field of one server, with its unit, uplink, files, console and vSwitches, and the MAC address and serials the engine made: the guest finds its uplink by the one, and its drives' names end in the others.
 - `vswitch ls` prints a table of each vSwitch's ID, name, namespace, VLAN ID, gateways, attached servers and state. `vswitch show` prints one in full, with the ID, name and address of each server attached to it.
 - `service ls` prints a table of each service's namespace, kind, status, address and zones. `service show` prints one in full: its address and port, for DNS its zones, key name, algorithm and secret, for Git its `known_hosts` line, for ACME its directory's URL and, last, the root, for S3 its endpoint, key pair and its certificate's end, for the registry its endpoint, user, password and its certificate's end, for OIDC its issuer's URL, its certificate's end and, last, the root, and its image, unit and files.

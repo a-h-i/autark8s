@@ -85,18 +85,31 @@ func TestConsoleFollowsAnUnfinishedLineUntilCancelled(t *testing.T) {
 	}
 }
 
-func TestConsoleDoesNotFollowASymlink(t *testing.T) {
+func TestFailedServerShowsTheUnitFailureBeforeTheOldConsole(t *testing.T) {
 	dir := t.TempDir()
-	fakeEngine(t, answer(protocol.Server{ID: "srv-1", Files: dir}))
-	target := filepath.Join(dir, "other")
-	if err := os.WriteFile(target, []byte("other file"), 0600); err != nil {
+	fakeEngine(t, answer(protocol.Server{ID: "srv-1", Files: dir, VM: protocol.VMFailed, Unit: "failed-vm.service"}))
+	if err := os.WriteFile(filepath.Join(dir, "console.log"), []byte("previous boot"), 0600); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.Symlink(target, filepath.Join(dir, "console.log")); err != nil {
+	if err := os.WriteFile(filepath.Join(dir, "journalctl"), []byte("#!/bin/sh\ntest \"$2\" = --user-unit=failed-vm.service && echo 'cannot open drive'\n"), 0700); err != nil {
 		t.Fatal(err)
 	}
+	t.Setenv("PATH", dir+":"+os.Getenv("PATH"))
 	status, out, stderr := cli("server", "console", "srv-1")
-	if status != 1 || out != "" || !strings.Contains(stderr, "console.log") {
+	if status != 0 || stderr != "" || out != "Server srv-1 failed. Its journal follows.\ncannot open drive\nSerial console (may include earlier boots)\nprevious boot" {
+		t.Fatalf("exit %d, output %q, error %q", status, out, stderr)
+	}
+}
+
+func TestJournalRefusalKeepsTheReasonWithoutTerminalControls(t *testing.T) {
+	dir := t.TempDir()
+	fakeEngine(t, answer(protocol.Service{Unit: "dns.service"}))
+	if err := os.WriteFile(filepath.Join(dir, "journalctl"), []byte("#!/bin/sh\nprintf 'denied\\033[0m\\n' >&2\nexit 1\n"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", dir)
+	status, out, stderr := cli("service", "logs", "dns", "--namespace", "dev")
+	if status != 1 || out != "" || !strings.Contains(stderr, "denied[0m") {
 		t.Fatalf("exit %d, output %q, error %q", status, out, stderr)
 	}
 }

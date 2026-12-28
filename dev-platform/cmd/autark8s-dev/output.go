@@ -139,7 +139,7 @@ func showServer(w io.Writer, asJSON bool, s protocol.Server) error {
 	row("Uplink", "%s", s.Uplink)
 	row("vSwitches", "%s", orNone(strings.Join(s.VSwitches, ", ")))
 	row("Files", "%s", s.Files)
-	row("Console", "%s", filepath.Join(s.Files, "console.log"))
+	row("Console", "%s", filepath.Join(s.Files, protocol.ConsoleFile))
 	return table.Flush()
 }
 

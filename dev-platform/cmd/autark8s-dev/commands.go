@@ -247,7 +247,8 @@ func (l *commandLine) servers() *cobra.Command {
 		l.leaf(serverCommand, "ls [--namespace <name>] [--json]", "list servers", "List every server, or one namespace's."),
 		l.leaf(serverCommand, "show <id> [--json]", "show one server", "Show one server in full."),
 		l.textLeaf(l.logCommand, "console <id> [-f]", "read a server's serial console",
-			"Show the last 100 lines of a server's serial console, even after it stops. Output may contain secrets."),
+			"Show the last 100 lines of a server's serial console, even after it stops.\n"+
+				"If the VM failed, show its journal first. Output may contain secrets."),
 		l.leaf(serverCommand, "stop <id> [--json]", "shut a server down",
 			fmt.Sprintf("Shut a server down, cutting its power if its guest has not shut down within %d seconds.", protocol.StopLimit/time.Second)),
 		l.leaf(serverCommand, "start <id> [--json]", "start a server again", "Start a server again from its drives."),

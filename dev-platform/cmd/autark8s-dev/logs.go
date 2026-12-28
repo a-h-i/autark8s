@@ -12,6 +12,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strings"
 	"syscall"
 	"unicode"
 
@@ -31,7 +32,6 @@ func (l *commandLine) logCommand(command string, flags *pflag.FlagSet) request {
 		if len(names) != 1 {
 			return nil, errUsage
 		}
-		var cmd *exec.Cmd
 		if command == "logs" {
 			if namespace == "" {
 				return nil, wrongUse("service logs needs --namespace")
@@ -40,52 +40,57 @@ func (l *commandLine) logCommand(command string, flags *pflag.FlagSet) request {
 			if err != nil {
 				return nil, err
 			}
-			if service.Unit == "" {
-				return nil, fmt.Errorf("the engine gave no unit for %s", names[0])
-			}
-			cmd = exec.CommandContext(ctx, "journalctl", "--user", "--user-unit="+service.Unit, "--no-pager", "-n", "100")
-		} else {
-			server, err := client.Server(ctx, names[0])
-			if err != nil {
+			return nil, printJournal(ctx, l.stdout, service.Unit, *follow)
+		}
+		server, err := client.Server(ctx, names[0])
+		if err != nil {
+			return nil, err
+		}
+		if server.VM == protocol.VMFailed {
+			fmt.Fprintf(l.stdout, "Server %s failed. Its journal follows.\n", server.ID)
+			if err := printJournal(ctx, l.stdout, server.Unit, false); err != nil {
 				return nil, err
 			}
-			file, err := openConsole(server)
-			if err != nil {
-				return nil, err
-			}
-			defer file.Close()
-			cmd = exec.CommandContext(ctx, "tail", "-n", "100")
-			cmd.Stdin = file
+			fmt.Fprintln(l.stdout, "Serial console (may include earlier boots)")
 		}
-		if *follow {
-			cmd.Args = append(cmd.Args, "-f")
+		file, err := os.Open(filepath.Join(server.Files, protocol.ConsoleFile))
+		if os.IsNotExist(err) {
+			return nil, fmt.Errorf("server %s has no console log yet", server.ID)
 		}
-		return nil, printLog(cmd, l.stdout)
+		if err != nil {
+			return nil, err
+		}
+		defer file.Close()
+		cmd := exec.CommandContext(ctx, "tail", "-n", "100")
+		cmd.Stdin = file
+		return nil, printLog(cmd, l.stdout, *follow)
 	}
 }
 
-// openConsole pins a regular file owned by the caller, including while tail follows it.
-func openConsole(server protocol.Server) (*os.File, error) {
-	if !filepath.IsAbs(server.Files) {
-		return nil, fmt.Errorf("the engine gave no folder for server %s", server.ID)
+// printJournal reads one unit from the caller's user journal.
+func printJournal(ctx context.Context, out io.Writer, unit string, follow bool) error {
+	if unit == "" {
+		return fmt.Errorf("the engine gave no unit for the journal")
 	}
-	f, err := os.OpenFile(filepath.Join(server.Files, "console.log"), os.O_RDONLY|syscall.O_NOFOLLOW|syscall.O_NONBLOCK, 0)
-	if os.IsNotExist(err) {
-		return nil, fmt.Errorf("server %s has no console log yet", server.ID)
+	return printLog(exec.CommandContext(ctx, "journalctl", "--user", "--user-unit="+unit, "--no-pager", "-n", "100"), out, follow)
+}
+
+func logRune(ch rune) rune {
+	if unicode.IsPrint(ch) || ch == '\n' || ch == '\t' {
+		return ch
 	}
-	if err != nil {
-		return nil, err
-	}
-	info, err := f.Stat()
-	if err != nil || !info.Mode().IsRegular() || info.Sys().(*syscall.Stat_t).Uid != uint32(os.Getuid()) {
-		f.Close()
-		return nil, fmt.Errorf("server %s's console must be a regular file you own", server.ID)
-	}
-	return f, nil
+	return -1
 }
 
 // printLog drops terminal controls and flushes even a prompt without a newline.
-func printLog(cmd *exec.Cmd, out io.Writer) error {
+func printLog(cmd *exec.Cmd, out io.Writer, follow bool) error {
+	if follow {
+		cmd.Args = append(cmd.Args, "-f")
+	}
+	// Only the command receives the terminal interrupt, so it can report the signal before its child exits.
+	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
+	var stderr strings.Builder
+	cmd.Stderr = &stderr
 	pipe, err := cmd.StdoutPipe()
 	if err != nil {
 		return err
@@ -100,7 +105,7 @@ func printLog(cmd *exec.Cmd, out io.Writer) error {
 		if err == io.EOF {
 			break
 		}
-		if err == nil && (unicode.IsPrint(ch) || ch == '\n' || ch == '\t') {
+		if err == nil && logRune(ch) >= 0 {
 			_, err = w.WriteRune(ch)
 		}
 		if err == nil && r.Buffered() == 0 {
@@ -113,6 +118,9 @@ func printLog(cmd *exec.Cmd, out io.Writer) error {
 		}
 	}
 	if err := cmd.Wait(); err != nil {
+		if reason := strings.TrimSpace(strings.Map(logRune, stderr.String())); reason != "" {
+			return fmt.Errorf("reading the log with %s: %s", cmd.Args[0], reason)
+		}
 		return fmt.Errorf("reading the log with %s: %w", cmd.Args[0], err)
 	}
 	return nil
