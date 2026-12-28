@@ -625,7 +625,7 @@ func stageList(ctx context.Context, env tool.Env, rel string, users map[string]s
 		return secrets.Staged{}, err
 	}
 	if was == nil {
-		return stageSecret(ctx, env, rel, "lgtm", "ingest-htpasswd", map[string]string{listKey: withUsers("", users)})
+		return stageSecret(ctx, env, rel, "lgtm", "ingest-htpasswd", "Opaque", map[string]string{listKey: withUsers("", users)})
 	}
 	list, values, err := openSecret(ctx, env, rel)
 	if err != nil {
@@ -677,7 +677,7 @@ func (w writer) give(ctx context.Context, env tool.Env, was []byte, password str
 	case w.isHosts():
 		return secrets.StageNew(ctx, env, w.file, map[string]string{project.HostsPasswordKey: password}, hosts)
 	case !there:
-		return stageSecret(ctx, env, w.file, alloyNamespace, "alloy-ingest", map[string]string{"username": w.user, "password": password})
+		return stageSecret(ctx, env, w.file, alloyNamespace, "alloy-ingest", "Opaque", map[string]string{"username": w.user, "password": password})
 	}
 	s, _, err := openSecret(ctx, env, w.file)
 	if err != nil {
@@ -713,9 +713,9 @@ func credentials(root string, ingest project.Ingest) ([]string, error) {
 	return files, nil
 }
 
-// createSecret writes a new Kubernetes Secret, encrypted by the project's rule for its path.
+// createSecret writes a new Kubernetes Secret that states no type, encrypted by the project's rule for its path.
 func createSecret(ctx context.Context, env tool.Env, rel, namespace, name string, values map[string]string) error {
-	s, err := stageSecret(ctx, env, rel, namespace, name, values)
+	s, err := stageSecret(ctx, env, rel, namespace, name, "", values)
 	if err != nil {
 		return err
 	}
@@ -723,8 +723,8 @@ func createSecret(ctx context.Context, env tool.Env, rel, namespace, name string
 	return secrets.Commit(s)
 }
 
-// stageSecret makes a new Kubernetes Secret ready. Every value but a username is a secret.
-func stageSecret(ctx context.Context, env tool.Env, rel, namespace, name string, values map[string]string) (secrets.Staged, error) {
+// stageSecret makes a new Kubernetes Secret ready, which states its type unless that is empty. Every value but a username is a secret.
+func stageSecret(ctx context.Context, env tool.Env, rel, namespace, name, typ string, values map[string]string) (secrets.Staged, error) {
 	var fields []secrets.Field
 	for key, value := range values {
 		fields = append(fields, secrets.Field{Key: []string{"stringData", key}, Value: value, Public: key == "username"})
@@ -733,7 +733,7 @@ func stageSecret(ctx context.Context, env tool.Env, rel, namespace, name string,
 		APIVersion string            `yaml:"apiVersion"`
 		Kind       string            `yaml:"kind"`
 		Metadata   map[string]string `yaml:"metadata"`
-		Type       string            `yaml:"type"`
+		Type       string            `yaml:"type,omitempty"`
 		StringData map[string]string `yaml:"stringData"`
-	}{"v1", "Secret", map[string]string{"name": name, "namespace": namespace}, "Opaque", values}, fields...)
+	}{"v1", "Secret", map[string]string{"name": name, "namespace": namespace}, typ, values}, fields...)
 }
