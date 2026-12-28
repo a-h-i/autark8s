@@ -256,6 +256,32 @@ func TestStopCutsThePowerAfterTheLimit(t *testing.T) {
 	}
 }
 
+func TestAStopThatWaitedForTheEngineGivesTheGuestItsFullTime(t *testing.T) {
+	w := newWorld(t)
+	w.serverHost.StopLimit = time.Second
+	limits := DefaultLimits
+	defer func() { DefaultLimits = limits }()
+	DefaultLimits.Work = 600 * time.Millisecond
+	w.restart()
+	w.mustCreate("dev", "198.51.100.1/24")
+	s := w.mustServer(w.spec("dev", "", "198.51.100.10"))
+	w.machines.ignoreShutdown = true
+	const waited, shutsDownIn = 400 * time.Millisecond, 400 * time.Millisecond
+	w.engine.mu.Lock()
+	time.AfterFunc(waited, w.engine.mu.Unlock)
+	time.AfterFunc(waited+shutsDownIn, func() {
+		w.machines.mu.Lock()
+		defer w.machines.mu.Unlock()
+		delete(w.machines.vms, unit(s.ID))
+	})
+	if stopped, err := w.client.StopServer(ctxTests, s.ID); err != nil || stopped.VM != protocol.VMStopped {
+		t.Errorf("stopped %+v, %v", stopped, err)
+	}
+	if w.machines.kills != 0 {
+		t.Error("the power of a guest that was shutting down was cut")
+	}
+}
+
 func TestAFailedServerIsListedSoAndStartsAgain(t *testing.T) {
 	w := newWorld(t)
 	w.mustCreate("dev", "198.51.100.1/24")
@@ -1079,7 +1105,7 @@ func TestTheRequestsThatMayCopyAnImageWorkLongest(t *testing.T) {
 	if _, err := w.client.StopServer(ctx, s.ID); err != nil {
 		t.Fatal(err)
 	}
-	near("shutdown", requestTimeout)
+	near("shutdown", stopTimeout)
 	w.machines.left = nil
 	if _, err := w.client.StartServer(ctx, s.ID); err != nil {
 		t.Fatal(err)
