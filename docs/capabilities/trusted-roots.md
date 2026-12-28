@@ -9,7 +9,7 @@ Let your clusters reach services whose certificates come from your own CA: a com
 
 **Use it when** an object store, a registry or a sign-in issuer that your clusters reach has a certificate your own CA signed.
 
-**Skip it when** everything your clusters reach has a certificate from a public CA. A project that names no root runs no trust-manager, and its apps keep their own roots.
+**Skip it when** everything your clusters reach has a certificate from a public CA. A project that sets no `trust.roots` runs no trust-manager, and its apps keep their own roots. For a private ACME server, `cert-manager` takes its CA roots directly on the issuer via [`certificates.issuers.<name>.acme.ca_roots`](../project/settings.md#certificatesissuers), without deploying trust-manager.
 
 **You need:** the root certificate of your CA, as a PEM file, in the project. Never its key.
 
@@ -28,7 +28,7 @@ Not yet: Grafana's and Radar's sign-in, Alloy on a cluster, Flux and the registr
 
 ## How it works
 
-When `autark8s.yaml` names a root, `autark8s cluster sync` writes it into the cluster's `controllers/generated/` folder, lists trust-manager there, and lists the patches that point the platform's apps and labelled Postgres stores at the bundle in the cluster's `controllers/kustomization.yaml` and `apps/kustomization.yaml`. Taking the root away takes all of that out again. How and why: [design/trusted-roots.md](../../design/trusted-roots.md).
+When `autark8s.yaml` sets `trust.roots`, `autark8s cluster sync` writes it into the cluster's `controllers/generated/` folder, lists trust-manager there, and lists the patches that point the platform's apps and labelled Postgres stores at the bundle in the cluster's `controllers/kustomization.yaml` and `apps/kustomization.yaml`. Taking `trust.roots` away takes all of that out again. Roots named only in `certificates.issuers.<name>.acme.ca_roots` go into `ClusterIssuer.spec.acme.caBundle` instead and do not deploy trust-manager. How and why: [design/trusted-roots.md](../../design/trusted-roots.md).
 
 - **The bundle holds the public roots too,** because an app given a CA file trusts that file alone. They come with trust-manager's chart, so a public CA removed upstream leaves the bundle only when a release updates the chart.
 - **Loki, Mimir, Tempo, the snapshot job and Postgres wait for the bundle.** Their pods mount it (every Mimir pod does, Kafka and the rollout operator excepted), so a pod that starts before trust-manager has written the bundle into its namespace stays in `ContainerCreating` or `Init`, and starts once it is there.

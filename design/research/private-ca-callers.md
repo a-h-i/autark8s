@@ -10,7 +10,7 @@ What each tool the platform runs does when a private root must be trusted, for t
 
 ## Replaces them for that connection
 
-- **cert-manager:** the issuer's `caBundle`, inline. See [cert-manager](cert-manager.md).
+- **cert-manager:** the issuer's `spec.acme.caBundle`, inline base64 PEM (rendered from `certificates.issuers.<name>.acme.ca_roots`). See [cert-manager](cert-manager.md).
 - **The API server:** the authenticator's `certificateAuthority` (the field exists at Kubernetes v1.37). On Talos it is not needed: see Talos.
 - **Loki** (`ca_file`), **Mimir** and **Tempo** (`tls_ca_path`): a file path. Mimir's and Tempo's keys were read on `main` only.
 - **The Postgres backups** (`endpointCA`, a Secret reference) and **the OpenBao snapshot job** (the AWS CLI's `AWS_CA_BUNDLE`).
