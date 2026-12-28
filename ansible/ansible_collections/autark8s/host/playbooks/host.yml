@@ -4,7 +4,8 @@
 # A dry run (--check) shows the storage plan first, complete on a host that lacks packages the other roles use.
 - name: Show a host's storage plan
   hosts: hosts
-  gather_facts: false
+  # The dnf module reads pkg_mgr, and looks for it among all the basic facts when it isn't there.
+  gather_subset: ["!all", "!min", pkg_mgr]
   roles:
     - role: autark8s_repo
       vars:
@@ -15,7 +16,7 @@
 
 - name: Set up a host
   hosts: hosts
-  # The selinux role reads selinux, and the dnf module pkg_mgr.
+  # The selinux role reads selinux.
   gather_subset: ["!all", "!min", selinux, pkg_mgr]
   roles:
     - trust_roots
