@@ -18,6 +18,7 @@ Each statement is a rule, a choice or a sample ([the kinds](README.md#three-kind
 ## 2. The parts, and the line between them
 
 - **Choice: small tools that each do one thing.** A root daemon, an engine daemon and a CLI, in one Go module apart from the `autark8s` CLI, which does not import it. Each daemon listens on a Unix socket that systemd creates and owns.
+- **Choice: the CLI is built on Cobra,** as the `autark8s` CLI is. It gives each command its own help. A group with an unknown command exits 2, and a long flag may be given with one dash, as scripts may have it; `cmd/autark8s-dev` adds both, since Cobra has neither.
 - **Choice: one privileged daemon, with narrow verbs.** `autark8s-dev-netd` takes five requests (a namespace's link, made and removed; the caller's root CA, made, read and untrusted) and checks each one's limit itself: only network namespaces of the caller's, only names derived from the caller's UID, only ranges on an allow-list. It keeps no state, and exits when idle.
   - **Why:** one small place where limits and safety are enforced; everything else runs as the user.
 - **Choice: the group is one trust domain.** The boundary is between the group `autark8s-dev` and root. Membership gives less than the `libvirt` group does, and members are not guarded from each other.
