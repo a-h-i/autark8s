@@ -110,7 +110,7 @@ func hardwareSpan(raw []byte) (start, end int, err error) {
 		trimmed := bytes.TrimLeft(line, " \t")
 		return len(trimmed) < len(line) && bytes.HasPrefix(trimmed, []byte("#"))
 	})
-	return offsetOfLine(raw, yamledit.Key(top, "hardware").Line), end, nil
+	return yamledit.LineStart(raw, yamledit.Key(top, "hardware").Line), end, nil
 }
 
 // past returns the offset after the lines of raw from end on, as long as match accepts them.
@@ -155,15 +155,6 @@ func sameOutsideHardware(before, after []byte) error {
 		return fmt.Errorf("the new hardware block would change %s", strings.Join(differ, ", "))
 	}
 	return nil
-}
-
-// offsetOfLine is the byte offset in raw of the start of line n, counted from 1.
-func offsetOfLine(raw []byte, n int) int {
-	offset := 0
-	for ; n > 1; n-- {
-		offset += bytes.IndexByte(raw[offset:], '\n') + 1
-	}
-	return offset
 }
 
 // hardwareOf is the hardware block of the host file raw.

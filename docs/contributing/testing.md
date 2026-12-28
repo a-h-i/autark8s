@@ -60,7 +60,7 @@ Nothing in CI reaches a real host or cluster: a change to what one runs is trust
 - **A wipe of real drives.** The VM test reads a wiped disk from outside. What a real SSD keeps in spare cells, a hard disk's hours, and a server that doesn't power off are shown nowhere.
 - **A real server's install.** The install VM test is the only real run of the install's jump, install and reboot. A server's firmware, its rescue system and its network are proven only on a real server.
   - The BIOS scenarios have virtio drives: CI's SeaBIOS can't boot from NVMe, so an NVMe drive on BIOS is installed nowhere.
-  - An install over a running host is shown on a UEFI mirror and on BIOS with one drive, not on the other two.
+  - An install over a running host is shown on a UEFI mirror only.
   - A test mirror has two drives, and an unencrypted root is installed nowhere.
   - Stubs and scenarios cover the install's refusals and a run on several hosts.
 - **A real host's setup.** The host VM test runs the network and storage roles on one host file, with QEMU's drives and network card. It doesn't show a second kernel or a boot after a package update. Only a real host shows:
@@ -77,7 +77,8 @@ Nothing in CI reaches a real host or cluster: a change to what one runs is trust
   - a system array of three or more drives;
   - a drive the provider swapped for a new id.
 - **The planner's mirrored states against real tool output.** Its unit tests build the tools' output in the test, and one capture comes from a real host, just installed. No real output backs a system drive present and blank, a failing drive that still answers ([host-storage.md](../troubleshooting/host-storage.md)), or a recovering array.
-- **What the trace of a cached test can't see:** what a container reads through its daemon, a file it only finds present and never opens, and what the environment, the network or the time change. On macOS the list of files is used and not checked. The nightly run covers these.
+- **Shell completion outside Linux with an activated shell and a local CLI.** `completion-container` symlinks a locally built CLI into mise's install path inside a Linux container, so it does not cover macOS, shims, a real release downloaded by mise, or a `--checkout` dev project ([the-project-model.md](../../design/the-project-model.md#mise-delivers-it)).
+- **What the trace of a cached test can't see:** what a container reads through its daemon, a repository folder mounted into a container at another path, a file it only finds present and never opens, and what the environment, the network or the time change. On macOS the list of files is used and not checked. The nightly run covers these.
 
 ## 4. Traps across files
 

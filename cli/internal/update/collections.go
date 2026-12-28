@@ -258,7 +258,7 @@ func gitType(doc []byte, item *yaml.Node) (textEdit, error) {
 // addAfter adds the starter's entry, with the comment above it, on the lines after item's, its dash under item's.
 func (c collection) addAfter(doc []byte, item *yaml.Node) finding {
 	at, _, err := yamledit.EndOfMapping(doc, item)
-	dash := listDash.FindSubmatch(doc[lineStart(doc, item.Line):])
+	dash := listDash.FindSubmatch(doc[yamledit.LineStart(doc, item.Line):])
 	if err != nil || dash == nil {
 		return c.left("the entry to add it after is not written as a plain one")
 	}

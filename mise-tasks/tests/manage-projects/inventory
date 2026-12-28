@@ -474,6 +474,39 @@ bad_roots() {
   done
 }
 
+@test "cluster sync and the trust-roots check give the same problems for bad files in acme.ca_roots" {
+  mkdir -p "$fx/kubernetes/c1/controllers"
+  printf 'apiVersion: kustomize.config.k8s.io/v1beta1\nkind: Kustomization\nresources: []\n' >"$fx/kubernetes/c1/controllers/kustomization.yaml"
+  bad_roots
+  for f in "$fx"/bad/*.pem; do
+    cat >"$fx/autark8s.yaml" <<YAML
+observability:
+  ingest: { url: https://ingest.example.com }
+dns:
+  infra:
+    zone: example.com
+certificates:
+  issuers:
+    corp:
+      acme:
+        server: https://acme.corp.internal/dir
+        challenge: dns01
+        ca_roots:
+          - bad/${f##*/}
+YAML
+    run autark8s check --project "$repo/fixture-projects/forgejo" --root "$fx" --only trust-roots
+    [ "$status" -ne 0 ]
+    check=$(grep -o "bad/.*" <<<"$output")
+    run "$BATS_FILE_TMPDIR/autark8s" cluster sync c1 --check
+    [ "$status" -ne 0 ]
+    cli=$(grep -o "bad/.*" <<<"$output")
+    [ "$cli" = "$check" ] || {
+      printf 'cli:\n%s\ncheck:\n%s\n' "$cli" "$check"
+      false
+    }
+  done
+}
+
 @test "local host variables override inventory, SOPS overrides plain variables and extra vars win" {
   capture_inventory "$BATS_FILE_TMPDIR/autark8s" "$fx" >hosts.yaml
   mkdir group_vars host_vars

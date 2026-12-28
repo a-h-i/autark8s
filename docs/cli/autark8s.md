@@ -1583,6 +1583,7 @@ Describe, install and run the project's hosts
 * [autark8s host prove](#autark8s-host-prove)	 - Prove, by reading a host and changing nothing, that it works as its host file says
 * [autark8s host pull](#autark8s-host-pull)	 - Replace a host file's hardware block with what its server has
 * [autark8s host reboot](#autark8s-host-reboot)	 - Reboot hosts one after another, unlocking each
+* [autark8s host remove](#autark8s-host-remove)	 - Take a host that is gone for good out of the project
 * [autark8s host unlock](#autark8s-host-unlock)	 - Unlock the encrypted root of rebooted hosts
 * [autark8s host update](#autark8s-host-update)	 - Update every package of hosts
 * [autark8s host wipe](#autark8s-host-wipe)	 - Erase every drive of hosts and power them off, without asking
@@ -1913,6 +1914,56 @@ autark8s host reboot <host>... [-- <ansible-playbook args>] [flags]
 ```text
       --apply   make the change without asking; outside a terminal the change is made only with it
   -h, --help    help for reboot
+```
+
+**Options inherited from parent commands**
+
+```text
+      --project string   a folder inside the project to work on (default ".")
+```
+
+**SEE ALSO**
+
+* [autark8s host](#autark8s-host)	 - Describe, install and run the project's hosts
+
+## autark8s host remove
+
+Take a host that is gone for good out of the project
+
+**Synopsis**
+
+For a server that is off and never starts again with its disks, or a retired host whose VMs have all moved off. It changes the project only, and nothing on the server:
+
+- in each `topology/clusters/<cluster>.yaml` that names the host, it takes the host out of `hosts`, gives each of its VMs the host you choose, or drops the VM, and adds that host to `hosts` when it is not there. A node pool left without nodes goes too. The file's comments stay; its blank lines and line breaks inside `{ }` do not
+- it removes the host's VMs, disks and network from every cluster's OpenTofu state that holds them, also when the cluster's file no longer names the host
+- it deletes `topology/hosts/<host>.yaml` and `ansible/inventory/host_vars/<host>.sops.yaml`, without decrypting it
+
+Every VM on the host needs a decision: `--move <cluster>/<vm>=<host>`, or `--destroy <cluster>/<vm>`. In a terminal it asks for each VM you did not name; elsewhere it lists them and changes nothing. A moved VM starts with new, empty disks: every disk on the host is lost.
+
+It shows the moves, the drops and the lost disks, and asks whether the server is off for good. Without a terminal it changes nothing unless given `--apply`.
+
+It refuses a host that has VMs and still answers over SSH, and a move to a host that is not in the project, has no room for the VM, or has a VM of the same name. Dropping a cluster's last control plane is allowed: `cluster sync` then fails until its file has one again.
+
+A run that was cut short is finished by the same command. It builds nothing: commit the files, then run `autark8s cluster sync <cluster>` for each cluster it changed. It reads the state of every cluster of the project first, so it needs your age key, and stops at one it can't read.
+
+```text
+autark8s host remove <host> [flags]
+```
+
+**Examples**
+
+```text
+  autark8s host remove epyc-7502
+  autark8s host remove xeon-e3-1275v6 --move ci/ci-cp-1=xeon-w2145 --destroy ci/ci-services
+```
+
+**Options**
+
+```text
+      --apply                 make the change without asking; outside a terminal the change is made only with it
+      --destroy stringArray   a VM of the host to drop, as <cluster>/<vm>; repeat it for each VM
+  -h, --help                  help for remove
+      --move stringArray      a VM of the host and the host it moves to, as <cluster>/<vm>=<host>; repeat it for each VM
 ```
 
 **Options inherited from parent commands**

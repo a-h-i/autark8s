@@ -1,0 +1,12 @@
+name: %s
+region: fsn1.hetzner
+address: %s
+libvirt_uri: qemu+ssh://root@%s/system
+reserve_mib: 2048
+hardware:
+  memory_mib: %d
+  drives: [{ id: a, type: nvme, capacity_gib: 500 }, { id: b, type: ssd, capacity_gib: 300 }]
+cpus: { exclusive: [0, 1], shared: [2, 3, 4, 5] }
+storage:
+  system: { on: a, boot_gib: 1, root_gib: 50 }
+  volume_groups: { %s }

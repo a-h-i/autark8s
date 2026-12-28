@@ -26,18 +26,27 @@ func Edit(path string, change func(docs []*yaml.Node) (changed bool, err error))
 	if changed, err := change(docs); err != nil || !changed {
 		return err
 	}
+	out, err := Encode(docs)
+	if err != nil {
+		return err
+	}
+	return os.WriteFile(path, out, 0o644)
+}
+
+// Encode writes the documents at indent 2.
+func Encode(docs []*yaml.Node) ([]byte, error) {
 	var out bytes.Buffer
 	enc := yaml.NewEncoder(&out)
 	enc.SetIndent(2)
 	for _, doc := range docs {
 		if err := enc.Encode(doc); err != nil {
-			return err
+			return nil, err
 		}
 	}
 	if err := enc.Close(); err != nil {
-		return err
+		return nil, err
 	}
-	return os.WriteFile(path, out.Bytes(), 0o644)
+	return out.Bytes(), nil
 }
 
 // Read decodes every document of the file at path. An empty file is one document without content.
@@ -134,6 +143,15 @@ func ensure(m *yaml.Node, key string, kind yaml.Kind, what string) (*yaml.Node, 
 	v := &yaml.Node{Kind: kind}
 	m.Content = append(m.Content, &yaml.Node{Kind: yaml.ScalarNode, Value: key}, v)
 	return v, nil
+}
+
+// LineStart is the byte offset in doc of the start of the line, counted from 1. Every line before it has to end in a line feed.
+func LineStart(doc []byte, line int) int {
+	offset := 0
+	for ; line > 1; line-- {
+		offset += bytes.IndexByte(doc[offset:], '\n') + 1
+	}
+	return offset
 }
 
 // EndOfMapping returns the byte offset of the end of the last line a block mapping holds, and the column

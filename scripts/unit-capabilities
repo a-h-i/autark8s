@@ -37,7 +37,7 @@ keeps_holes() {
 }
 
 case ${1:-} in
-  cli) tools age findmnt gitleaks kustomize sops ssh-keygen talosctl tofu ;;
+  cli) tools age findmnt gitleaks kustomize sops ssh-keygen talosctl tofu yq ;;
   dev-platform)
     tools bridge ip jv nsenter ping qemu-img
     can links in_namespace 'ip link add name p type veth peer name q && nft list ruleset && echo 1 >/proc/sys/net/ipv4/conf/p/rp_filter && unshare --net true && nsenter --version && ping -V'

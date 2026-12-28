@@ -680,7 +680,14 @@ topology_reset() {
     '.certificates = {"issuers": {"a": {"acme": {"server": "https://acme.example.com/dir", "email": "a\"b@example.com", "challenge": "dns01"}}}}' \
     '.certificates = {"issuers": {"a": {"acme": {"server": "https://acme.example.com/dir", "email": "a b@example.com", "challenge": "dns01"}}}}' \
     '.certificates = {"issuers": {"a": {"acme": {"server": "https://acme.example.com/dir", "email": "${E}@example.com", "challenge": "dns01"}}}}' \
-    '.certificates = {"issuers": {"a": {"acme": {"server": "https://acme.example.com/dir", "challenge": "http01"}}}}'
+    '.certificates = {"issuers": {"a": {"acme": {"server": "https://acme.example.com/dir", "challenge": "http01"}}}}' \
+    '.certificates = {"issuers": {"a": {"acme": {"server": "https://acme.example.com/dir", "challenge": "dns01", "ca_roots": null}}}}' \
+    '.certificates = {"issuers": {"a": {"acme": {"server": "https://acme.example.com/dir", "challenge": "dns01", "ca_roots": []}}}}' \
+    '.certificates = {"issuers": {"a": {"acme": {"server": "https://acme.example.com/dir", "challenge": "dns01", "ca_roots": "trust/a.pem"}}}}' \
+    '.certificates = {"issuers": {"a": {"acme": {"server": "https://acme.example.com/dir", "challenge": "dns01", "ca_roots": [""]}}}}' \
+    '.certificates = {"issuers": {"a": {"acme": {"server": "https://acme.example.com/dir", "challenge": "dns01", "ca_roots": ["/etc/pki/root.pem"]}}}}' \
+    '.certificates = {"issuers": {"a": {"acme": {"server": "https://acme.example.com/dir", "challenge": "dns01", "ca_roots": ["trust/../root.pem"]}}}}' \
+    '.certificates = {"issuers": {"a": {"acme": {"server": "https://acme.example.com/dir", "challenge": "dns01", "ca_roots": ["trust/a.pem", "trust/a.pem"]}}}}'
   do
     yq "del(.dns.acme_email) | $expr" "$repo/fixture-projects/forgejo/autark8s.yaml" >"$fx/autark8s.yaml"
     run autark8s_check --root "$fx" --only topology-schema
@@ -691,6 +698,15 @@ topology_reset() {
       echo "missing /certificates for: $expr -> $output"; return 1
     }
   done
+}
+
+@test "topology-schema accepts certificates.issuers acme.ca_roots" {
+  topology
+  yq '.certificates.issuers.company-ca = {"acme": {"server": "https://acme.corp.internal:8443/acme/acme/directory", "challenge": "dns01", "ca_roots": ["trust/company-root.pem", "trust/second.pem"]}}' "$repo/fixture-projects/forgejo/autark8s.yaml" >"$fx/autark8s.yaml"
+  run autark8s_check --root "$fx" --only topology-schema
+  [ "$status" -eq 0 ] || {
+    echo "$output"; return 1
+  }
 }
 
 @test "topology-schema fails for a project file section with only a primary, or a bad address" {
@@ -1442,6 +1458,72 @@ roots() {
   run autark8s_check --root "$fx" --only trust-roots
   [ "$status" -eq 1 ]
   [[ "$output" == *"trust/root.pem: block 1 is not base64"* ]]
+}
+
+@test "trust-roots checks certificates.issuers acme.ca_roots without leaking keys" {
+  mkdir -p "$fx/trust"
+  cp "$repo/fixture-projects/forgejo/trust/fixture-root.pem" "$fx/trust/root.pem"
+  printf 'certificates:\n  issuers:\n    corp:\n      acme:\n        server: https://acme.corp.internal/dir\n        challenge: dns01\n        ca_roots:\n          - trust/root.pem\n' >"$fx/autark8s.yaml"
+  run autark8s_check --root "$fx" --only trust-roots
+  [ "$status" -eq 0 ]
+
+  yq -i '.certificates.issuers.corp.acme.ca_roots = ["trust/gone.pem"]' "$fx/autark8s.yaml"
+  run autark8s_check --root "$fx" --only trust-roots
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"trust/gone.pem: certificates.issuers.corp.acme.ca_roots names it, but there is no such file"* ]]
+
+  yq -i '.certificates.issuers.corp.acme.ca_roots = ["trust/key.pem"]' "$fx/autark8s.yaml"
+  local sentinel="MC4CAQAwBQYDK2VwBCIEISENTINELKEY"
+  {
+    cat "$fx/trust/root.pem"
+    printf -- '-----BEGIN %s-----\n%s\n-----END %s-----\n' "PRIVATE KEY" "$sentinel" "PRIVATE KEY"
+  } >"$fx/trust/key.pem"
+  run autark8s_check --root "$fx" --only trust-roots
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"trust/key.pem: block 2 is PRIVATE KEY, not a CERTIFICATE"* ]]
+  [[ "$output" != *"$sentinel"* ]]
+}
+
+@test "trust-roots reports aliased bad files once and missing files per field" {
+  mkdir -p "$fx/trust"
+  cat >"$fx/autark8s.yaml" <<'YAML'
+trust:
+  roots: &roots
+    - trust/bad.pem
+certificates:
+  issuers:
+    corp:
+      acme:
+        server: https://acme.corp.internal/dir
+        challenge: dns01
+        ca_roots: *roots
+YAML
+  printf 'not a cert\n' >"$fx/trust/bad.pem"
+  run autark8s_check --root "$fx" --only trust-roots
+  [ "$status" -eq 1 ]
+  local count
+  count=$(grep -c 'trust/bad.pem: holds no PEM block' <<<"$output")
+  [ "$count" -eq 1 ] || {
+    echo "expected 1 error for bad.pem, got $count:"
+    echo "$output"; return 1
+  }
+
+  rm "$fx/trust/bad.pem"
+  cp "$repo/fixture-projects/forgejo/trust/fixture-root.pem" "$BATS_TEST_TMPDIR/outside.pem"
+  ln -s "$BATS_TEST_TMPDIR/outside.pem" "$fx/trust/bad.pem"
+  run autark8s_check --root "$fx" --only trust-roots
+  [ "$status" -eq 1 ]
+  count=$(grep -c 'trust/bad.pem: resolves to .* outside the project' <<<"$output")
+  [ "$count" -eq 1 ] || {
+    echo "expected 1 symlink error for bad.pem, got $count:"
+    echo "$output"; return 1
+  }
+
+  rm "$fx/trust/bad.pem"
+  run autark8s_check --root "$fx" --only trust-roots
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"trust/bad.pem: trust.roots names it, but there is no such file"* ]]
+  [[ "$output" == *"trust/bad.pem: certificates.issuers.corp.acme.ca_roots names it, but there is no such file"* ]]
 }
 
 @test "kustomize passes for a valid overlay" {

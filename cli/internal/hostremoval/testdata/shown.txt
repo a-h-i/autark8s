@@ -1,0 +1,16 @@
+ci:
+  ci/cp-1 moves to borealis, with new, empty disks
+  ci/worker-1 is dropped
+  lost: cp-1's system disk on atlas
+  lost: worker-1's system disk on atlas
+  lost: worker-1's data disk `ssd` on atlas
+  would remove atlas from the OpenTofu state: 4 objects
+  would change topology/clusters/ci.yaml
+obs:
+  obs/worker-1 moves to borealis, with new, empty disks
+  lost: worker-1's system disk on atlas
+  would remove atlas from the OpenTofu state: 2 objects
+  would change topology/clusters/obs.yaml
+would delete ansible/inventory/host_vars/atlas.sops.yaml
+would delete topology/hosts/atlas.yaml
+no SSH sign-in to atlas at 203.0.113.11. Go on only if the server is off for good: if it starts again, its old VMs run beside the new ones with the same names and addresses, an old control plane can split its cluster, and `cluster sync` does not see it. Never start it or unlock its disks again

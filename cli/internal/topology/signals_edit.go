@@ -87,15 +87,6 @@ func (t signalsText) names() []string {
 	return out
 }
 
-// lineStart is the offset of the first byte of the line, counted from 1.
-func (t signalsText) lineStart(line int) int {
-	at := 0
-	for ; line > 1; line-- {
-		at += bytes.IndexByte(t.raw[at:], '\n') + 1
-	}
-	return at
-}
-
 // lineEnd is the offset after the line break of the line that holds at.
 func (t signalsText) lineEnd(at int) int {
 	if i := bytes.IndexByte(t.raw[at:], '\n'); i >= 0 {
@@ -106,7 +97,7 @@ func (t signalsText) lineEnd(at int) int {
 
 // start is the offset of the node.
 func (t signalsText) start(n *yaml.Node) int {
-	at := t.lineStart(n.Line)
+	at := yamledit.LineStart(t.raw, n.Line)
 	for column := 1; column < n.Column; column++ {
 		_, size := utf8.DecodeRune(t.raw[at:])
 		at += size
@@ -125,7 +116,7 @@ func (t signalsText) end(n *yaml.Node) int {
 
 // before is the text of the node's line up to the node.
 func (t signalsText) before(n *yaml.Node) string {
-	return string(t.raw[t.lineStart(n.Line):t.start(n)])
+	return string(t.raw[yamledit.LineStart(t.raw, n.Line):t.start(n)])
 }
 
 // splice is the file with the bytes from from to to replaced by text.
@@ -193,7 +184,7 @@ func (t signalsText) without(signal string) ([]byte, error) {
 	rest = strings.TrimSpace(rest)
 	switch {
 	case strings.TrimSpace(prefix) == "" && (rest == "" || rest[0] == '#'):
-		return t.splice(t.lineStart(n.Line), t.lineEnd(end), ""), nil
+		return t.splice(yamledit.LineStart(t.raw, n.Line), t.lineEnd(end), ""), nil
 	case i > 0 && t.list.Content[i-1].Line == n.Line:
 		return t.splice(t.end(t.list.Content[i-1]), end, ""), nil
 	case comma:
@@ -210,7 +201,7 @@ func (t signalsText) withoutLine(n *yaml.Node) ([]byte, error) {
 	if !isDash(t.before(n)) {
 		return nil, errLayout
 	}
-	out := t.splice(t.lineStart(n.Line), t.lineEnd(t.end(n)), "")
+	out := t.splice(yamledit.LineStart(t.raw, n.Line), t.lineEnd(t.end(n)), "")
 	if len(t.list.Content) > 1 {
 		return out, nil
 	}

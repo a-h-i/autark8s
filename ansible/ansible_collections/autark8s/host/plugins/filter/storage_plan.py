@@ -920,7 +920,6 @@ class Planner:
             "errors": [],
             "actions": self._ordered(),
             "notes": self.notes,
-            "protected": sorted(self.protected),
             "root_vg_uuid": self.root_vg_uuid,
         }
 
@@ -2794,7 +2793,7 @@ def storage_dump_safe(observed):
     return out
 
 
-def storage_preflight(tree, ident, protected, below=(), mounts=True):
+def storage_preflight(tree, ident, below=(), mounts=True):
     """Returns why a device can't be destroyed, from lsblk's tree (--list) and own row (--nodeps) for its path."""
     rows = json.loads(tree).get("blockdevices") or []
     own = json.loads(ident).get("blockdevices") or []
@@ -2810,8 +2809,6 @@ def storage_preflight(tree, ident, protected, below=(), mounts=True):
     me = found[0]
     problems = []
     for r in rows:
-        if r["name"] in protected:
-            problems.append(f"{r['name']} is protected")
         on = [m for m in r.get("mountpoints") or [] if m]
         if mounts and on:
             problems.append(f"{r['name']} is mounted at {', '.join(on)}")
@@ -3053,7 +3050,7 @@ def main(argv):
     if argv[1:2] == ["--preflight"] and len(argv) == 3:
         with open(argv[2]) as f:
             a = json.load(f)
-        print(json.dumps(storage_preflight(a["tree"], a["ident"], a["protected"], a["below"], a["mounts"])))
+        print(json.dumps(storage_preflight(a["tree"], a["ident"], a["below"], a["mounts"])))
         return 0
     if argv[1:2] == ["--guard"] and len(argv) == 5:
         with open(argv[2]) as f, open(argv[3]) as g, open(argv[4]) as h:

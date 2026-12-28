@@ -914,10 +914,6 @@ def test_a_built_host_plans_nothing(sc, decl):
     assert result["root_vg_uuid"] == lvm_uid("system", "vg")
 
 
-def test_the_plan_carries_the_protected_set_for_the_preflight():
-    assert plan(built())["protected"] == sorted([A1, A2, A3, ROOT_MAPPER, "/dev/mapper/system-root"])
-
-
 def test_a_blank_data_array_is_created_from_its_drives_then_encrypted():
     result = plan(hdd_host(), hdd_declared())
     assert steps(result) == ["create_array hdd", "format_luks hdd", "open_luks hdd", "create_vg hdd"]
@@ -2035,12 +2031,18 @@ def test_a_mirrored_host_plans_nothing_whatever_the_kernel_calls_its_drives():
     assert actions(sc, no_vms()) == []
 
 
-def test_the_plan_of_a_mirrored_host_protects_its_arrays_their_members_and_every_boot_partition():
-    parts = [pnode(d, n) for d in (DEV_H1, DEV_H2) for n in (1, 2, 3, 4)]
+def test_the_guard_refuses_a_mirrored_hosts_arrays_their_members_and_every_boot_partition(tmp_path, capsys):
+    parts = {pnode(d, n) for d in (DEV_H1, DEV_H2) for n in (1, 2, 3, 4)}
     mapper = f"/dev/mapper/luks-{MIRROR_ROOT_LUKS}"
-    assert plan(mirrored(), no_vms())["protected"] == sorted(
-        parts + ["/dev/md0", "/dev/md1", "/dev/md2", mapper, "/dev/mapper/system-root"]
-    )
+    assert guarded(tmp_path, capsys, mirrored(), no_vms()) == parts | {
+        DEV_H1,
+        DEV_H2,
+        "/dev/md0",
+        "/dev/md1",
+        "/dev/md2",
+        mapper,
+        "/dev/mapper/system-root",
+    }
 
 
 @pytest.mark.parametrize(
@@ -2071,20 +2073,22 @@ def test_the_efi_arrays_members_carrying_vfat_are_refused_once_it_isnt_mounted_a
     )
 
 
-def test_an_efi_array_whose_partitions_arent_typed_esp_is_protected_as_mounted_at_boot_efi():
+def test_an_efi_array_whose_partitions_arent_typed_esp_is_protected_as_mounted_at_boot_efi(tmp_path, capsys):
     sc = mirrored()
     for did in (H1, H2):
         sc["drives"][did]["partitions"][0]["type"] = T_RAID
-    assert {"/dev/md0", pnode(DEV_H1, 1), pnode(DEV_H2, 1)} <= set(plan(sc, no_vms())["protected"])
+    assert {"/dev/md0", pnode(DEV_H1, 1), pnode(DEV_H2, 1)} <= guarded(tmp_path, capsys, sc, no_vms())
 
 
-def test_an_efi_array_with_its_superblock_at_the_start_and_not_mounted_is_protected_through_its_partitions():
+def test_an_efi_array_with_its_superblock_at_the_start_and_not_mounted_is_protected_through_its_partitions(
+    tmp_path, capsys
+):
     sc = mirrored()
     sc["arrays"]["0"]["metadata"] = "1.2"
     del sc["arrays"]["0"]["content"]["mount"]
     result = plan(sc, no_vms())
     assert (result["errors"], result["actions"]) == ([], [])
-    assert "/dev/md0" in result["protected"]
+    assert "/dev/md0" in guarded(tmp_path, capsys, sc, no_vms())
 
 
 # The kernel's partitions against the drive's table
@@ -3845,6 +3849,34 @@ def guard(tmp_path, capsys, observation, decl, bad):
     return json.loads(capsys.readouterr().out)["errors"]
 
 
+def guarded(tmp_path, capsys, sc, decl):
+    """The devices of a host that the guard refuses an action on, however it names them: by path, partition number or array UUID."""
+    observation = render(sc)
+    rows = lsblk_rows(json.loads(observation["commands"]["lsblk"]["stdout"])["blockdevices"])
+    ways = {n["name"]: [{"devs": [n["name"]]}] for n in rows}
+    for did, drive in sc["drives"].items():
+        for p in drive.get("partitions", []):
+            ways[pnode(drive["dev"], p["n"])].append({"drive": did, "number": p["n"]})
+    for name, array in sc.get("arrays", {}).items():
+        ways[array["dev"]].append({"uuid": array.get("uuid") or md_uid(name, "md")})
+
+    def refused(way):
+        return guard(tmp_path, capsys, observation, decl, [{"action": "x", "target": "x", **way}]) != []
+
+    return {name for name, tries in ways.items() if all(map(refused, tries))}
+
+
+def test_the_guard_refuses_the_chain_under_the_root_and_boot_and_no_other_device(tmp_path, capsys):
+    assert guarded(tmp_path, capsys, built(), declared()) == {
+        DEV_A,
+        A1,
+        A2,
+        A3,
+        ROOT_MAPPER,
+        "/dev/mapper/system-root",
+    }
+
+
 ROOT_PART = uid(A, 3, "part")
 
 
@@ -5170,36 +5202,33 @@ ME = json.dumps({"blockdevices": [{"name": "/dev/sdb", "maj:min": "8:16"}]})
 
 
 @pytest.mark.parametrize(
-    "tree, protected, below, mounts, problems",
+    "tree, below, mounts, problems",
     [
-        (rows({"name": "/dev/sdb", "type": "disk"}), [], [], True, []),
-        (rows({"name": "/dev/sdb", "type": "disk"}), ["/dev/sdb"], [], True, ["/dev/sdb is protected"]),
+        (rows({"name": "/dev/sdb", "type": "disk"}), [], True, []),
         (
             rows({"name": "/dev/sdb", "type": "disk", "mountpoints": ["/srv", None]}),
-            [],
             [],
             True,
             ["/dev/sdb is mounted at /srv"],
         ),
-        (rows({"name": "/dev/sdb", "type": "disk", "mountpoints": ["/srv"]}), [], [], False, []),
+        (rows({"name": "/dev/sdb", "type": "disk", "mountpoints": ["/srv"]}), [], False, []),
         (
             rows(
                 {"name": "/dev/sdb", "type": "disk"},
                 {"name": "/dev/sdb1", "maj:min": "8:17", "type": "part"},
                 {"name": "/dev/dm-3", "maj:min": "253:3", "type": "crypt"},
             ),
-            [],
             ["part"],
             True,
             ["/dev/dm-3 (crypt) is open on it"],
         ),
     ],
-    ids=["nothing on it", "protected", "mounted", "mounts not checked", "held"],
+    ids=["nothing on it", "mounted", "mounts not checked", "held"],
 )
-def test_the_preflight_passes_a_device_with_nothing_on_it_and_refuses_one_protected_mounted_or_held(
-    tree, protected, below, mounts, problems
+def test_the_preflight_passes_a_device_with_nothing_on_it_and_refuses_one_mounted_or_held(
+    tree, below, mounts, problems
 ):
-    assert storage_preflight(tree, ME, protected, below, mounts) == problems
+    assert storage_preflight(tree, ME, below, mounts) == problems
 
 
 @pytest.mark.parametrize(
@@ -5250,7 +5279,7 @@ def test_the_preflight_passes_a_device_with_nothing_on_it_and_refuses_one_protec
     ],
 )
 def test_the_preflight_refuses_a_device_it_cant_find_exactly_once(tree, ident, problem):
-    assert storage_preflight(tree, ident, []) == [problem]
+    assert storage_preflight(tree, ident) == [problem]
 
 
 NVME_ME = json.dumps({"blockdevices": [{"name": "/dev/nvme0n1p2", "maj:min": "259:2"}]})
@@ -5260,24 +5289,20 @@ NVME_LUKS = {"name": "/dev/mapper/luks-x", "maj:min": "253:0", "type": "crypt"}
 
 
 @pytest.mark.parametrize(
-    "devs, protected, below, mounts, problems",
+    "devs, below, mounts, problems",
     [
-        ([NVME_LUKS, NVME_LV, NVME_PART], [], ["crypt", "lvm"], False, []),
-        ([NVME_LV, NVME_PART], [], ["crypt", "lvm"], False, []),
-        ([NVME_LUKS, NVME_PART], [], [], True, ["/dev/mapper/luks-x (crypt) is open on it"]),
-        ([NVME_LUKS, NVME_LV, NVME_PART], [], ["crypt"], True, ["/dev/mapper/vms-a (lvm) is open on it"]),
-        ([NVME_LUKS, NVME_PART], ["/dev/nvme0n1p2"], ["crypt"], True, ["/dev/nvme0n1p2 is protected"]),
-        ([NVME_LUKS, NVME_PART], ["/dev/mapper/luks-x"], ["crypt"], True, ["/dev/mapper/luks-x is protected"]),
+        ([NVME_LUKS, NVME_LV, NVME_PART], ["crypt", "lvm"], False, []),
+        ([NVME_LV, NVME_PART], ["crypt", "lvm"], False, []),
+        ([NVME_LUKS, NVME_PART], [], True, ["/dev/mapper/luks-x (crypt) is open on it"]),
+        ([NVME_LUKS, NVME_LV, NVME_PART], ["crypt"], True, ["/dev/mapper/vms-a (lvm) is open on it"]),
         (
             [dict(NVME_LV, mountpoints=["/srv"]), NVME_PART],
-            [],
             ["lvm"],
             True,
             ["/dev/mapper/vms-a is mounted at /srv"],
         ),
         (
             [NVME_LUKS, dict(NVME_PART, name="/dev/nvme1n1p2", **{"maj:min": "259:7"})],
-            [],
             ["crypt"],
             False,
             [
@@ -5286,7 +5311,6 @@ NVME_LUKS = {"name": "/dev/mapper/luks-x", "maj:min": "253:0", "type": "crypt"}
         ),
         (
             [NVME_LUKS, NVME_PART, NVME_PART],
-            [],
             ["crypt"],
             False,
             [
@@ -5300,17 +5324,13 @@ NVME_LUKS = {"name": "/dev/mapper/luks-x", "maj:min": "253:0", "type": "crypt"}
         "not encrypted",
         "a LUKS volume open on it",
         "a logical volume the step doesn't allow",
-        "the partition protected",
-        "what sits on it protected",
         "what sits on it mounted",
         "another partition",
         "listed twice",
     ],
 )
-def test_the_preflight_finds_an_nvme_partition_that_lsblk_lists_after_what_sits_on_it(
-    devs, protected, below, mounts, problems
-):
-    assert storage_preflight(rows(*devs), NVME_ME, protected, below, mounts) == problems
+def test_the_preflight_finds_an_nvme_partition_that_lsblk_lists_after_what_sits_on_it(devs, below, mounts, problems):
+    assert storage_preflight(rows(*devs), NVME_ME, below, mounts) == problems
 
 
 def test_the_preflight_knows_a_luks_mapping_by_lsblks_own_name_and_number_for_it():
@@ -5318,4 +5338,4 @@ def test_the_preflight_knows_a_luks_mapping_by_lsblks_own_name_and_number_for_it
         {"blockdevices": [{"name": "/dev/mapper/luks-x", "maj:min": "253:3", "type": "crypt", "mountpoints": [None]}]}
     )
     ident = json.dumps({"blockdevices": [{"name": "/dev/dm-3", "maj:min": "253:3"}]})
-    assert storage_preflight(tree, ident, []) == []
+    assert storage_preflight(tree, ident) == []
