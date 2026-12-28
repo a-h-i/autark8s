@@ -1,0 +1,9 @@
+component: Breaking
+kind: cli
+body: |-
+  `autark8s cluster sync` no longer takes a cluster off `tofu/clusters/<cluster>/dns.tf` or prints notes about `v0.1` `external-dns` ownership TXT records. When `autark8s.yaml` sets `dns.infra.provider` and `tofu/clusters/<cluster>/dns.tf` exists, `cluster sync` (dry run, `--apply`, `--files-only`, `--check`), `autark8s check`, `cluster signal add` and `remove`, and `observability set` and `unset` refuse before decrypting credentials, calling DNS drivers, writing files, or running OpenTofu. Projects without `dns.infra.provider` keep their `dns.tf` and its OpenTofu state untouched, including when `dns.app_zones` use a provider.
+custom:
+  Title: |-
+    `autark8s cluster sync` no longer takes clusters off `dns.tf`.
+  Action: |-
+    move clusters migrating off `dns.tf` on the last `v0.2` release following <https://autark8s.org/docs/v0.2/runbooks/move-a-cluster-off-dns-tf/> before updating to `v0.3.0`. On `v0.3.0`, if you add `dns.infra.provider` to a cluster that still has `tofu/clusters/<cluster>/dns.tf`, remove its resources from OpenTofu state with `autark8s cluster tofu <cluster> -- state rm <address>`, delete `tofu/clusters/<cluster>/dns.tf`, and remove any `dns.tf`-only provider from `versions.tf` before re-locking `.terraform.lock.hcl` (or unset `dns.infra.provider` to keep `dns.tf`).

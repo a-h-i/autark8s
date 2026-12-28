@@ -115,9 +115,6 @@ jobs:
     needs: changes
     if: needs.changes.outputs.images == 'true'
     uses: ./.github/workflows/images.yaml
-    permissions:
-      contents: read
-      security-events: write
   scan-go:
     needs: changes
     if: needs.changes.outputs.scan-go == 'true'

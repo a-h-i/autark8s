@@ -28,9 +28,9 @@ Each section answers one kind of question. Put a page where its reader's questio
 
 **The quickstart is a scenario to try, not documentation.** It takes a newcomer from an empty folder to a running cluster on one server, by the shortest path that works:
 
-- It explains a term in half a sentence, only when a step needs it, and never says anything untrue to be short.
+- It explains a term only when a step needs it and as far as the step needs it, and never says anything untrue to be short.
 - A step holds its own commands. It never sends the reader to another page to finish it.
-- Links wait for "Next steps" at the end, a handful of them. Options, alternatives and the reasons for a design live on the pages they belong to.
+- Links wait for "Next steps" at the end, so that nothing leads off the path. Options, alternatives and the reasons for a design live on the pages they belong to.
 
 Three tests settle most pages:
 
@@ -76,8 +76,8 @@ Every fenced code block in `docs/` and `design/` (including folders excluded fro
 
 A capability is shipped with autark8s, for adopters to switch on with little effort. Its page opens for a reader deciding whether to use it, then shows how:
 
-1. **One or two sentences** on what it gives you, in the reader's terms, not the parts' names.
-2. **Built from:** each project it uses, its name linking to the project's website, with one line on its part.
+1. **What it gives you,** in the reader's terms, not the parts' names: enough to decide whether to read on.
+2. **Built from:** each project it uses, its name linking to the project's website, and its part here.
 3. **Use it when** and **Skip it when:** the cases for it, and the honest cases against it.
 4. **You need:** what the reader must bring that autark8s cannot, such as an account, a credential, a DNS zone or room on a node, each with the step that uses it.
 5. **How it works:** how the parts fit together in a cluster, for the reader who has decided to use it.
@@ -103,7 +103,6 @@ Get the archive from the releases.
 ````
 
 - A tab's label is a bold paragraph; the tab holds everything up to the next label.
-- The first tab is the default.
 - A tab holds any Markdown.
 - GitHub shows the markers as nothing and the tabs as labelled sections, in order.
 
@@ -111,8 +110,8 @@ Get the archive from the releases.
 
 A diagram goes where a reader would otherwise build the picture in their head: what talks to what, what state a thing is in before and after a step, or which answer leads to which page.
 
-- **A diagram replaces words.** The sentences it shows leave the page in the same change. One that only repeats the text is left out.
-- **At most two on a page.** A page that is generated as diagrams, such as a playbook's reference, is the exception.
+- **A diagram replaces words.** The sentences nobody needs any more leave the page in the same change. What a reader who can't see it needs stays, and on a page under Architecture every distinct fact does ([section 11](#11-a-page-under-architecture-is-a-reference)). A diagram that makes nothing clearer than the text is left out.
+- **A second one answers another question.** It stops helping when the reader has to compare the two to understand either, or no longer knows which one to follow: then one picture, a table or a page of its own serves better.
 - **It shows one thing,** with the page's own terms as its labels. A picture that needs a legend is two pictures, or a table.
 - **The page works without it.** A command, a value and a stop condition are in the text, never only in the diagram.
 - **Where one helps:**
@@ -125,20 +124,31 @@ A diagram goes where a reader would otherwise build the picture in their head: w
 
 ## 10. A page is light to read
 
-A reader comes with one question, often in the middle of a task. A page that holds everything we know about its subject hides the answer. [The runbook guide](runbook-writing-guide.md#a-runbook-is-light-to-read) has what it means for steps.
+A reader comes with one question, often in the middle of a task. A page that holds everything we know about its subject hides the answer. [The runbook guide](runbook-writing-guide.md#a-runbook-is-light-to-read) has what it means for steps. For a page under Architecture, [section 11](#11-a-page-under-architecture-is-a-reference) wins over this one.
+
+The measure is the reader, never a count of links, sentences or items: what they need at this point, what they have to hold in their head, and whether they can find their place again. Some use a screen reader, or read in a second language.
 
 - **A sentence earns its place** by changing what the reader does, decides or understands about the page's one subject. The rest leaves the page.
-- **One point per bullet.** A bullet with a condition, an explanation and an exception is split, or loses two of them.
-- **The common case comes first.** A rare one gets a line, or a page of its own.
-- **A link in the text is for what the reader needs at that point,** never back to the page they came from.
-- **Next steps and related concepts go in a `Further reading` list** at the end of the page, five items at most. A page that has none leaves it out.
-- **A page that outgrows its plan is cut, not explained.** Commands, stop conditions and warnings about lost data stay.
+- **One point per bullet.** A bullet with a condition, an explanation and an exception is split, so that the reader can tell which part is theirs.
+- **The common case comes first.** A rare one comes after it or has a page of its own, so that most readers need not read through it.
+- **A link in the text is for what the reader needs at that point:** each one is a decision whether to leave. None goes back to the page they came from, except from a [stop](runbook-writing-guide.md#a-stop-says-how-to-stop-safely).
+- **Next steps and related concepts go in a `Further reading` list** at the end of the page: the pages this reader is likely to want next, not every related one. A page that has none leaves it out.
+- **A page that outgrows its subject is cut or divided.** Commands, stop conditions and warnings about lost data stay.
+- **A review says what the reader would miss or get wrong, and where.** "The warning in step 3 comes after the command it guards" can be judged and fixed. A number, or "too long" alone, can't: name what the reader doesn't need.
 
 **How deep a page goes depends on what its reader came for:**
 
 - **To do something** (get started, capabilities, runbooks, procedures, troubleshooting): only what the task needs.
 - **To understand a term** (concepts): a brief explanation, and how to tell which case applies to them. How autark8s uses it, and why, is in `design/`.
-- **To look something up** (project, CLI, playbooks): every field, flag and default, in tables. The text around them stays light.
-- **To dig into how and why** (`design/`, `design/research/` included): reasons, alternatives, limits and sources, at the length they need. These pages are for adopters, contributors and maintainers alike, and are still readable.
+- **To look something up** (project, CLI, playbooks): every field, flag and default, in tables.
+- **To dig into how and why** (`design/`, `design/research/` included): what section 11 says, at the length it needs.
 
-Whoever hands a page to the maintainer has read it once as its reader would, and has cut it.
+Whoever hands a page to the maintainer has read it once as its reader would, and has fixed what stood in that reader's way.
+
+## 11. A page under Architecture is a reference
+
+These are the pages `web-docs/nav.yaml` lists under Architecture, all in `design/`. Maintainers look things up there. Adopters learn from them how things are done and why, safety above all.
+
+- **Such a page is never made light by dropping a reason, a limit, a guarantee, a rejected alternative or a source.** Without the reason, a maintainer undoes a choice that still holds. Without the limit, an adopter relies on what was never promised.
+- **It is made readable by its order,** so that one part can be read and understood alone: a summary before the detail, one subject per section under a heading that names it, and a table or a picture where it helps.
+- **A page that is too much at once is divided, not shortened:** into sections, or into pages that link to each other. What it says twice may be said once, but every distinct fact stays in the text, also where a diagram shows it.

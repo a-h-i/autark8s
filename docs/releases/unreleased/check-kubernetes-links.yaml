@@ -1,0 +1,7 @@
+component: Changed
+kind: cli
+body: |-
+  Flux leaves every symbolic link out of the repository it fetches, so a cluster's folder or a file that is only there through one is missing for Flux, while `autark8s check` could pass. The new `kubernetes-links` check names each link and fails, also on one that nothing uses; a link that Git ignores is let through. Before you update, look for links with `find kubernetes -type l`. Replace each with the files it stands for, or, to share files between clusters, put them in a folder with its own `kustomization.yaml` and list that folder under `resources:` in each layer that takes it. Look at what your clusters would then get: Flux may not have deployed those files before.
+custom:
+  Title: |-
+    `autark8s check` refuses a symbolic link under `kubernetes/`.

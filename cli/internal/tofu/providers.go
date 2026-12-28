@@ -26,92 +26,6 @@ import (
 type UnusedProviders struct {
 	// Files are the files that state them, in the order Remove writes them.
 	Files []ProviderFile
-	// names are the unused providers.
-	names []string
-}
-
-// Stranded is a resource the state holds beside dns.tf's own that loses its provider with dns.tf.
-type Stranded struct {
-	// Address is the resource's, and Provider the name of the provider it needs, with its alias after a dot.
-	Address, Provider string
-	// Configured is true when dns.tf alone configures the provider, and false when no file names it once dns.tf is gone.
-	Configured bool
-}
-
-// Stranded finds the resources that lose their provider: a plan would fail or lack its settings. A data source is none: a plan drops
-// one that no file declares without its provider.
-func (f DNSFile) Stranded(in InState, unused UnusedProviders) []Stranded {
-	needs := map[string]Stranded{}
-	for _, name := range unused.names {
-		needs[configAddress(name, nil)] = Stranded{Provider: name}
-	}
-	for name, address := range f.providers {
-		needs[address] = Stranded{Provider: name, Configured: true}
-	}
-	var out []Stranded
-	for _, res := range in.others {
-		if !res.managed {
-			continue
-		}
-		for _, provider := range res.providers {
-			if s, ok := needs[eachKey.ReplaceAllString(provider, "$1")]; ok {
-				s.Address = res.address
-				out = append(out, s)
-				break
-			}
-		}
-	}
-	return out
-}
-
-// eachKey is the key of one configuration of an aliased provider with for_each, at the end of its address in the state.
-var eachKey = regexp.MustCompile(`(\]\.[^."\[\]]+)\["?.*$`)
-
-// configAddress is a provider configuration's address in the state, from its name in the root and the sources the root's
-// files give for the providers' names.
-func configAddress(name string, sources map[string]string) string {
-	local, alias, aliased := strings.Cut(name, ".")
-	source := sources[local]
-	if source == "" {
-		source = "hashicorp/" + local
-	}
-	if strings.Count(source, "/") < 2 {
-		source = "registry.opentofu.org/" + source
-	}
-	address := `provider["` + strings.ToLower(source) + `"]`
-	if aliased {
-		address += "." + alias
-	}
-	return address
-}
-
-// requiredSources are the sources a file's required_providers give, by the providers' names; none for a file that does not parse.
-func requiredSources(text string) map[string]string {
-	sources := map[string]string{}
-	body, ok := parseHCL(text)
-	if !ok {
-		return sources
-	}
-	for _, block := range body.Blocks {
-		if block.Type != "terraform" {
-			continue
-		}
-		for _, required := range block.Body.Blocks {
-			if required.Type != "required_providers" {
-				continue
-			}
-			for name, entry := range required.Body.Attributes {
-				value, diags := entry.Expr.Value(nil)
-				if diags.HasErrors() || !value.Type().IsObjectType() || !value.Type().HasAttribute("source") {
-					continue
-				}
-				if source := value.GetAttr("source"); source.Type() == cty.String && source.IsKnown() && !source.IsNull() {
-					sources[name] = source.AsString()
-				}
-			}
-		}
-	}
-	return sources
 }
 
 // ProviderFile is a file of the root that states unused providers.
@@ -147,22 +61,25 @@ var dnsProviders = map[string]string{
 
 const providerLock = ".terraform.lock.hcl"
 
+// configExts are the extensions of the files OpenTofu takes a root's configuration and variables from; each may have .json after it.
+var configExts = []string{".tf", ".tofu", ".tfvars"}
+
+// ConfigFile says whether OpenTofu takes a root's configuration or variables from a file of that name, and in which language.
+func ConfigFile(name string) (hcl, json bool) {
+	stem, json := strings.CutSuffix(name, ".json")
+	// OpenTofu skips hidden files, except the variables it loads by itself.
+	if strings.HasPrefix(name, ".") && !strings.HasSuffix(stem, ".auto.tfvars") {
+		return false, false
+	}
+	known := slices.Contains(configExts, filepath.Ext(stem))
+	return known && !json, known && json
+}
+
 // FindUnusedProviders finds them in a root that has no dns.tf any more. It leaves a block that was changed, a provider another part of
 // the root names, and a whole root that has a module that is not the platform's, JSON configuration, a file that does not parse, text
 // beside such a provider's lock entry, or a versions.tf or lock that is a link or another root's too. A lock entry goes with its
 // provider, an adopter's edits in it included.
 func FindUnusedProviders(projectRoot, cluster string) (UnusedProviders, error) {
-	return findUnused(projectRoot, cluster, false)
-}
-
-// UnusedProviders finds them as FindUnusedProviders does, in the root f is about to leave. A provider in the lock that no file states
-// goes too: an init locks what f implies when versions.tf no longer states it.
-func (f DNSFile) UnusedProviders() (UnusedProviders, error) {
-	return findUnused(f.projectRoot, f.cluster, true)
-}
-
-// findUnused finds the unused providers; leaving says that the root's dns.tf is about to go.
-func findUnused(projectRoot, cluster string, leaving bool) (UnusedProviders, error) {
 	rel := filepath.ToSlash(topology.TofuDir("", cluster))
 	dir := filepath.Join(projectRoot, filepath.FromSlash(rel))
 	if shared, err := sharesFiles(projectRoot, rel); err != nil || shared {
@@ -174,24 +91,21 @@ func findUnused(projectRoot, cluster string, leaving bool) (UnusedProviders, err
 	} else if err != nil {
 		return UnusedProviders{}, err
 	}
-	others, ok, err := otherConfig(dir, leaving)
+	others, ok, err := otherConfig(dir)
 	if err != nil || !ok {
 		return UnusedProviders{}, err
 	}
 	left, stated, unused := string(raw), []string(nil), []string(nil)
 	for _, name := range []string{"aws", "azurerm"} {
 		without, ok := withoutProvider(left, name)
-		if !ok && !leaving {
+		if !ok {
 			continue
-		} else if !ok {
-			without = left
 		}
 		if regexp.MustCompile(`\b` + name + `(\b|_)`).MatchString(without + others) {
 			continue
 		}
-		if unused = append(unused, name); ok {
-			left, stated = without, append(stated, name)
-		}
+		unused = append(unused, name)
+		left, stated = without, append(stated, name)
 	}
 	if len(unused) == 0 {
 		return UnusedProviders{}, nil
@@ -204,7 +118,7 @@ func findUnused(projectRoot, cluster string, leaving bool) (UnusedProviders, err
 	if !ok {
 		return UnusedProviders{}, nil
 	}
-	u := UnusedProviders{names: unused}
+	var u UnusedProviders
 	if len(locked) > 0 {
 		u.Files = append(u.Files, ProviderFile{rel + "/" + providerLock, locked, filepath.Join(dir, providerLock), unlocked})
 	}
@@ -241,9 +155,8 @@ func sharesFiles(projectRoot, rel string) (bool, error) {
 	return false, nil
 }
 
-// otherConfig returns what the root's files other than versions.tf say, and false when the root is one to leave alone: one with a
-// dns.tf is, unless that is leaving.
-func otherConfig(dir string, dnsLeaves bool) (string, bool, error) {
+// otherConfig returns what the root's files other than versions.tf say, and false when the root is one to leave alone, including one with dns.tf.
+func otherConfig(dir string) (string, bool, error) {
 	entries, err := os.ReadDir(dir)
 	if err != nil {
 		return "", false, err
@@ -251,7 +164,7 @@ func otherConfig(dir string, dnsLeaves bool) (string, bool, error) {
 	var text strings.Builder
 	for _, entry := range entries {
 		name := entry.Name()
-		if entry.IsDir() || name == "dns.tf" && dnsLeaves {
+		if entry.IsDir() {
 			continue
 		}
 		asHCL, asJSON := ConfigFile(name)

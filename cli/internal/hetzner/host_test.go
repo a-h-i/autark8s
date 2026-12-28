@@ -4,7 +4,14 @@
 
 package hetzner
 
-import "testing"
+import (
+	"io"
+	"os"
+	"strings"
+	"testing"
+
+	"github.com/a-h-i/autark8s/cli/internal/topology"
+)
 
 func TestAServerWithoutIPv4IsListedAtItsProviderID(t *testing.T) {
 	const address = "198.51.100.11"
@@ -21,6 +28,22 @@ func TestAServerWithoutIPv4IsListedAtItsProviderID(t *testing.T) {
 		hosts := map[string]host{address: {Name: "host-2", Address: address, Region: tc.region, ID: tc.id}}
 		if got := listedAt(without, tc.servers, []string{address}, hosts); got != tc.want {
 			t.Errorf("%s: %q, want %q", tc.name, got, tc.want)
+		}
+	}
+}
+
+func TestStatusRefusesANameThatIsNotOnePathElement(t *testing.T) {
+	root := t.TempDir()
+	if err := os.MkdirAll(topology.HostsDir(root), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{"", ".", "..", "/"} {
+		// Not YAML: reading the file fails before any call to Robot.
+		if err := os.WriteFile(topology.HostFile(root, name), []byte("["), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		if err := Status(t.Context(), root, name, true, io.Discard); err == nil || !strings.Contains(err.Error(), "unknown host") {
+			t.Errorf("%q: got %v", name, err)
 		}
 	}
 }

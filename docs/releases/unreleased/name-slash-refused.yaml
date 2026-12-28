@@ -1,0 +1,7 @@
+component: Fixed
+kind: cli
+body: |-
+  The cluster and host name `/` is refused. A project with a file `topology/clusters/.yaml` or `topology/hosts/.yaml` had it accepted: `autark8s cluster component add / <component>` wrote into `kubernetes/` itself, outside any cluster's folder, and `autark8s hetzner host status /` read the host file.
+custom:
+  Title: |-
+    The cluster or host name `/` is refused.

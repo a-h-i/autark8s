@@ -266,6 +266,64 @@ autark8s_check() {
   [ "$output" = $'PASS conflict-markers\nPASS editorconfig' ]
 }
 
+@test "kubernetes-links fails for a link to a cluster's folder, a layer, a file or nothing, and names each" {
+  project
+  ln -s ci "$fx/kubernetes/linked"
+  mkdir "$fx/kubernetes/other"
+  ln -s ../ci/controllers "$fx/kubernetes/other/controllers"
+  ln -s ../ci/cluster-vars.yaml "$fx/kubernetes/other/cluster-vars.yaml"
+  ln -s nowhere "$fx/kubernetes/other/broken"
+  run autark8s_check --root "$fx" --only kubernetes-links
+  [ "$status" -eq 1 ]
+  for link in linked other/controllers other/cluster-vars.yaml other/broken; do
+    [[ "$output" == *"kubernetes/$link: a symbolic link, which Flux leaves out"* ]]
+  done
+  git -C "$fx" init -q
+  git -C "$fx" add kubernetes/linked
+  echo /kubernetes/linked >"$fx/.gitignore"
+  run autark8s_check --root "$fx" --only kubernetes-links
+  [ "$status" -eq 1 ]
+  [ "$(grep -c 'a symbolic link' <<<"$output")" -eq 4 ]
+}
+
+@test "kubernetes-links fails when it can't list a folder, naming it" {
+  mkdir -p "$fx/kubernetes/closed"
+  chmod 000 "$fx/kubernetes/closed"
+  [ ! -r "$fx/kubernetes/closed" ] || skip "root reads every folder"
+  run autark8s_check --root "$fx" --only kubernetes-links
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"kubernetes/closed"* ]]
+  git -C "$fx" init -q
+  run autark8s_check --root "$fx" --only kubernetes-links
+  chmod 755 "$fx/kubernetes/closed"
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"kubernetes/closed"* ]]
+}
+
+@test "kubernetes-links passes for a link outside kubernetes/, one git ignores, and a project without kubernetes/" {
+  run autark8s_check --root "$fx" --only kubernetes-links
+  [ "$output" = "PASS kubernetes-links" ]
+  project
+  git -C "$fx" init -q
+  ln -s autark8s.yaml "$fx/linked.yaml"
+  ln -s ci "$fx/kubernetes/ignored"
+  echo /kubernetes/ignored >"$fx/.gitignore"
+  run autark8s_check --root "$fx" --only kubernetes-links
+  [ "$output" = "PASS kubernetes-links" ]
+}
+
+@test "a link to a cluster's folder fails kubernetes-links alone, not the checks that build the clusters" {
+  project
+  mkdir "$fx/elsewhere"
+  mv "$fx/kubernetes/ci" "$fx/elsewhere/linked"
+  mv "$fx/elsewhere/linked/ci.autark8s.yaml" "$fx/elsewhere/linked/linked.autark8s.yaml"
+  ln -s ../elsewhere/linked "$fx/kubernetes/linked"
+  run autark8s_check --root "$fx" --only kubernetes-links --only kustomize
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"FAIL kubernetes-links"* ]]
+  [[ "$output" == *"PASS kustomize"* ]]
+}
+
 @test "editorconfig leaves out a file whose name holds a line break, and still checks the others" {
   git -C "$fx" init -q
   printf 'ok\n' >"$fx/first"$'\n'"second.txt"
@@ -3191,6 +3249,81 @@ tool_pins_tree() {
       echo "'$minimum': $status $output"; return 1
     }
   done
+}
+
+# go_pins_tree <version> <checksum>: the root's Go pin, and images/go's with these.
+go_pins_tree() {
+  local at
+  mkdir -p "$fx/images/go"
+  for at in "$fx" "$fx/images/go"; do
+    printf '[tools]\ngo = "1.2.3"\n' >"$at/mise.toml"
+    printf '[[tools.go]]\nversion = "1.2.3"\n[tools.go."platforms.linux-x64"]\nchecksum = "sha256:aa"\n' >"$at/mise.lock"
+  done
+  sed_file "s/1\.2\.3/$1/" "$fx/images/go/mise.toml"
+  sed_file "s/1\.2\.3/$1/; s/sha256:aa/$2/" "$fx/images/go/mise.lock"
+}
+
+@test "tool-pins passes when the images' Go is pinned as the repository's" {
+  go_pins_tree 1.2.3 sha256:aa
+  run autark8s_check --root "$fx" --only tool-pins
+  [ "$status" -eq 0 ] || {
+    echo "$output"; return 1
+  }
+}
+
+@test "tool-pins names the images' Go of another version or checksum, and says what to run" {
+  local version checksum file
+  while read -r version checksum file; do
+    go_pins_tree "$version" "$checksum"
+    run autark8s_check --root "$fx" --only tool-pins
+    [[ $status -eq 1 && $output == *"$file: Go is not pinned as "* && $output == *'run `mise lock` and `mise -C images/go lock`'* ]] || {
+      echo "$version $checksum: $output"; return 1
+    }
+  done <<'CASES'
+1.2.4 sha256:aa images/go/mise.toml
+1.2.3 sha256:bb images/go/mise.lock
+CASES
+}
+
+@test "tool-pins passes an image that installs only what images/go declares" {
+  go_pins_tree 1.2.3 sha256:aa
+  mkdir -p "$fx/images/app"
+  cat >"$fx/images/app/Dockerfile" <<'IMAGE'
+# mise install rust, in a comment
+FROM ghcr.io/jdx/mise:1@sha256:aa AS mise
+COPY --from=mise /usr/local/bin/mise /usr/local/bin/mise
+RUN mise trust && mise install --locked go && ln -s "$(mise where go)" /usr/local/go
+IMAGE
+  run autark8s_check --root "$fx" --only tool-pins
+  [ "$status" -eq 0 ] || {
+    echo "$output"; return 1
+  }
+}
+
+@test "tool-pins names a call of mise under images/ that is not one of its forms" {
+  local file line call
+  go_pins_tree 1.2.3 sha256:aa
+  mkdir -p "$fx/images/app"
+  while IFS='|' read -r file call line; do
+    rm -f "$fx/images/app/Dockerfile" "$fx/images/go/install.sh"
+    printf 'FROM a\n%b\n' "$line" >"$fx/images/$file"
+    run autark8s_check --root "$fx" --only tool-pins
+    [[ $status -eq 1 && $output == *"images/$file: \`$call\` is not \`mise trust\`, \`mise install --locked <tools>\` or \`mise where <tool>\`"* ]] || {
+      echo "$line: $output"; return 1
+    }
+  done <<'CASES'
+app/Dockerfile|mise install --locked go rust|RUN mise install --locked go rust
+app/Dockerfile|mise install --locked go rust|RUN mise install --locked go \\\n  rust
+app/Dockerfile|mise -y i dotnet|RUN mise trust && mise -y i dotnet
+app/Dockerfile|mise use node@26|RUN CI=1 /usr/local/bin/mise use node@26
+app/Dockerfile|mise exec rust -- rustc --version|RUN mise exec rust -- rustc --version
+app/Dockerfile|mise x bun@1 -- true|RUN mise x bun@1 -- true && true
+app/Dockerfile|mise", "install", "swift"]|RUN ["mise", "install", "swift"]
+app/Dockerfile|mise install go@1.0|RUN mise install go@1.0
+app/Dockerfile|mise install --locked -- rust|RUN mise install --locked -- rust
+app/Dockerfile|mise install --locked --jobs 2 go|RUN mise install --locked --jobs 2 go
+go/install.sh|mise install --locked rust|mise install --locked rust
+CASES
 }
 
 @test "tool-pins names a collection the repository or a fixture takes at another commit, or not at all" {
