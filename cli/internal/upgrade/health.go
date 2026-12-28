@@ -12,12 +12,16 @@ import (
 	"fmt"
 	"io"
 	"sync"
+	"time"
 
 	"gopkg.in/yaml.v3"
 
 	"github.com/a-h-i/autark8s/cli/internal/access"
 	"github.com/a-h-i/autark8s/cli/internal/tool"
 )
+
+// AnswerLimit is how long each node has to answer; a test shortens it.
+var AnswerLimit = 20 * time.Second
 
 // Etcd is whether a control plane's etcd is healthy, or why that could not be read.
 type Etcd struct {
