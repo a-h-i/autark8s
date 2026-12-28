@@ -134,6 +134,19 @@ func TestRescueTargetSaysWhyNoServerIsAtAHostsAddress(t *testing.T) {
 	}
 }
 
+func TestRescueTargetGivesEveryReasonAHostDisagrees(t *testing.T) {
+	host := identity{"atlas", addressA, "fsn1.hetzner", 202}
+	held, bare := server{Number: 101, IP: addressA}, server{Number: 202}
+	want := disagree + "202 at 198.51.100.10 does not match Robot server 101 at 198.51.100.10. Robot server 202 for atlas has no IPv4 address"
+	for _, servers := range [][]server{{held, bare}, {bare, held}} {
+		for _, target := range []string{"atlas", addressA} {
+			if _, _, err := rescueTarget([]identity{host}, servers, target); err == nil || err.Error() != want {
+				t.Errorf("%s, server %d first: got %v, want %s", target, servers[0].Number, err, want)
+			}
+		}
+	}
+}
+
 func TestCompareMarksABrokenHostAndGoesOn(t *testing.T) {
 	no := false
 	at := func(number int, ip string) server { return server{Number: number, IP: ip, Cancelled: &no} }

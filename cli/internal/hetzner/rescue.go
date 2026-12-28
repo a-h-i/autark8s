@@ -50,12 +50,14 @@ func rescueTarget(hosts []identity, servers []server, target string) (server, st
 			}
 			continue
 		}
-		is, err := h.is(s)
-		if err != nil {
-			return server{}, "", err
-		}
-		if !is {
+		if h.Address != address {
+			if _, err := h.is(s); err != nil {
+				return server{}, "", err
+			}
 			continue
+		}
+		if _, err := h.match(servers); err != nil {
+			return server{}, "", err
 		}
 		if err := claimed.add(h.Name, s.Number); err != nil {
 			return server{}, "", err
