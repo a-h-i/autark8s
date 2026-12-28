@@ -1,0 +1,160 @@
+#!/usr/bin/env -S scripts/traced bats
+#MISE description="OpenBao's first start and its next ones, on the pinned chart's image, in containers"
+#MISE sources=[
+#MISE   "scripts/traced",
+#MISE   "scripts/test-slice",
+#MISE   "kubernetes/controllers/openbao/helmrelease.yaml",
+#MISE   "kubernetes/controllers/openbao/helmrepository.yaml",
+#MISE   "kubernetes/controllers/openbao/initialize/**",
+#MISE   "mise.lock",
+#MISE   "mise.toml",
+#MISE   "tests/scripts/test_host.bash",
+#MISE   "!@gitignore",
+#MISE ]
+#MISE outputs=[".cache/test-notes/manage-clusters-openbao-first-start"]
+#MISE output="summary"
+#MISE cache={enabled=true, command_inputs=["scripts/test-capabilities"]}
+# shellcheck shell=bats
+# This Source Code Form is subject to the terms of the Mozilla Public
+# License, v. 2.0. If a copy of the MPL was not distributed with this
+# file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+# The chart's own start script, image and config, with the platform's values, initialize.hcl and flags.sh, in rootless podman.
+# A static seal stands in for the KMS, and nothing registers with Kubernetes. Two more containers answer as the OpenID
+# Connect provider and as the other replicas, which say whether they are initialised.
+
+load ../../../tests/scripts/test_host
+
+setup() {
+  # What teardown removes: empty until this run makes it.
+  name=''
+  repo=$(cd "$BATS_TEST_DIRNAME/../../.." && pwd -P)
+  needs_podman
+  cd "$BATS_TEST_TMPDIR" || return
+  export HELM_CACHE_HOME=$BATS_TEST_TMPDIR/helm HELM_CONFIG_HOME=$BATS_TEST_TMPDIR/helm HELM_DATA_HOME=$BATS_TEST_TMPDIR/helm
+  render_chart
+  write_files
+  name=autark8s-openbao-$$-$RANDOM
+  podman network create "$name" >/dev/null
+  podman volume create "$name" >/dev/null
+  start_fake idp 9000 --network-alias idp
+  peers_initialised false
+  start_fake peers 8200 --network-alias openbao-1.openbao-internal.openbao.svc.cluster.local \
+    --network-alias openbao-2.openbao-internal.openbao.svc.cluster.local
+}
+
+teardown() {
+  [ -n "$name" ] || return 0
+  podman rm -f -i -v -t 0 "$name" "$name"-{idp,peers} >/dev/null 2>&1 || true
+  podman volume rm -f "$name" >/dev/null 2>&1 || true
+  podman network rm -f "$name" >/dev/null 2>&1 || true
+}
+
+# render_chart: the pinned chart with the platform's values. Sets $image, and writes the start script and the server's config.
+render_chart() {
+  local release=$repo/kubernetes/controllers/openbao/helmrelease.yaml url version
+  url=$(yq -er .spec.url "$repo/kubernetes/controllers/openbao/helmrepository.yaml") || return
+  version=$(yq -er .spec.chart.spec.version "$release") || return
+  yq -e .spec.values "$release" >values.yaml || return
+  helm template openbao openbao --repo "$url" --version "$version" --namespace openbao --values values.yaml >chart.yaml || return
+  mkdir config initialize account answers
+  yq -er 'select(.kind == "ConfigMap" and .metadata.name == "openbao-config") | .data."extraconfig-from-values.hcl"' chart.yaml \
+    | sed '/^seal "kmip" {/,/^}/d; /^service_registration /d' >config/extraconfig-from-values.hcl || return
+  yq -er 'select(.kind == "StatefulSet") | .spec.template.spec.containers[0].args[0]' chart.yaml >start.sh || return
+  image=$(yq -er 'select(.kind == "StatefulSet") | .spec.template.spec.containers[0].image' chart.yaml)
+}
+
+# write_files: what a cluster supplies. The user `lab`, an admin, is the test's own: a cluster's admins sign in through a browser.
+write_files() {
+  local discovery='{"issuer":"http://idp:9000","authorization_endpoint":"http://idp:9000/a","token_endpoint":"http://idp:9000/t","jwks_uri":"http://idp:9000/k","id_token_signing_alg_values_supported":["RS256"]}'
+  printf 'seal "static" {\n  current_key_id = "test"\n  current_key = "%s"\n}\n' "$(openssl rand -hex 32)" >>config/extraconfig-from-values.hcl
+  cp "$repo/kubernetes/controllers/openbao/initialize/flags.sh" initialize/
+  OIDC_ISSUER_URL=http://idp:9000 OPENBAO_OIDC_CLIENT_ID=openbao OIDC_USERNAME_CLAIM=sub OIDC_GROUPS_CLAIM=groups \
+    flux envsubst --strict <"$repo/kubernetes/controllers/openbao/initialize/initialize.hcl" >initialize/initialize.hcl || return
+  cat >>initialize/initialize.hcl <<'HCL'
+
+initialize "test" {
+  request "enable" {
+    operation = "update"
+    path = "sys/auth/userpass"
+    data = { type = "userpass" }
+  }
+  request "user" {
+    operation = "update"
+    path = "auth/userpass/users/lab"
+    data = {
+      password = "lab"
+      token_policies = ["admin"]
+    }
+  }
+}
+HCL
+  openssl req -x509 -newkey rsa:2048 -nodes -subj /CN=test -keyout /dev/null -out account/ca.crt -days 2 2>/dev/null || return
+  echo token >account/token
+  answer idp "$discovery"
+  chmod -R a+rX config initialize account answers
+}
+
+# answer <name> <JSON>: what the container <name> answers to any request.
+answer() {
+  printf 'HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: %d\r\nConnection: close\r\n\r\n%s' "${#2}" "$2" >"answers/$1"
+}
+
+peers_initialised() {
+  answer peers "{\"initialized\":$1}"
+}
+
+# start_fake <name> <port> <podman run options>
+start_fake() {
+  podman run -d --name "$name-$1" --network "$name" "${@:3}" --timeout 300 -v "$BATS_TEST_TMPDIR/answers:/answers:ro,z" \
+    --entrypoint nc "$image" -lk -p "$2" -e cat "/answers/$1" >/dev/null
+}
+
+# start_openbao: starts openbao-0 as the chart does, on the volume it had, and waits until it is active. Prints its log when it is not.
+start_openbao() {
+  podman rm -f -i -t 5 "$name" >/dev/null
+  podman run -d --name "$name" --network "$name" --hostname openbao-0 --timeout 300 -v "$name:/openbao/data:U" \
+    -v "$BATS_TEST_TMPDIR/config:/openbao/config:ro,z" -v "$BATS_TEST_TMPDIR/initialize:/openbao/userconfig/openbao-initialize:ro,z" \
+    -v "$BATS_TEST_TMPDIR/account:/var/run/secrets/kubernetes.io/serviceaccount:ro,z" \
+    -e HOSTNAME=openbao-0 -e SKIP_CHOWN=true -e SKIP_SETCAP=true -e OPENBAO_OIDC_CLIENT_SECRET=secret -e BAO_RAFT_NODE_ID=openbao-0 \
+    -e BAO_ADDR=http://127.0.0.1:8200 -e BAO_API_ADDR=http://127.0.0.1:8200 -e BAO_CLUSTER_ADDR=https://127.0.0.1:8201 \
+    --entrypoint /bin/sh "$image" -ec "$(cat start.sh)" >/dev/null || return
+  local _
+  for _ in $(seq 120); do
+    if podman exec "$name" bao login -method=userpass username=lab password=lab >/dev/null 2>&1; then return 0; fi
+    [ "$(podman inspect -f '{{.State.Running}}' "$name")" = true ] || break
+    sleep 0.5
+  done
+  podman logs "$name" 2>&1 | grep -E 'WARN|ERROR|^initialize|^error|flags.sh|\\*'
+  return 1
+}
+
+# audit_devices: the devices there are, as path and type.
+audit_devices() {
+  podman exec "$name" bao audit list -format=json | jq -r 'to_entries[] | "\(.key) \(.value.type)"'
+}
+
+# only_the_declared_device: it audits requests, and the API makes no other.
+only_the_declared_device() {
+  [ "$(audit_devices)" = "stdout/ file" ] || return
+  podman logs "$name" 2>/dev/null | grep '^{' | jq -se 'any(.type == "request" and .request.path == "auth/userpass/login/lab")' || return
+  run podman exec "$name" bao audit enable -path=another file file_path=discard
+  [ "$status" -ne 0 ] || return
+  [[ $output == *"cannot enable audit device via API"* ]]
+}
+
+@test "a new OpenBao audits its first request to the one device it ever has, however it starts again" {
+  start_openbao
+  only_the_declared_device
+  podman logs "$name" 2>/dev/null | grep '^{' | jq -se 'any(.type == "request" and .request.path == "sys/mounts/secret")'
+
+  # When openbao-0 finds no initialised peer after an outage, flags.sh loads initialize.hcl again.
+  start_openbao
+  [[ $(podman logs "$name" 2>&1) == *"loading initialize.hcl"* ]]
+  only_the_declared_device
+
+  peers_initialised true
+  start_openbao
+  [[ $(podman logs "$name" 2>&1) == *"joining it instead"* ]]
+  only_the_declared_device
+}
