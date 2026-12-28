@@ -35,6 +35,9 @@ const (
 // maxClusterID is the highest ID the cluster schema allows.
 const maxClusterID = 127
 
+// DataClasses are the kinds of data a cluster may hold.
+var DataClasses = []string{"internal", "customer"}
+
 // Cluster is what a cluster's starter topology file is written from.
 type Cluster struct {
 	Name              string
@@ -54,8 +57,8 @@ func (c Cluster) validate() error {
 	switch {
 	case c.ID < 0 || c.ID > maxClusterID:
 		return fmt.Errorf("id %d: must be 1 to %d", c.ID, maxClusterID)
-	case c.Data != "internal" && c.Data != "customer":
-		return fmt.Errorf("data %q: must be internal or customer", c.Data)
+	case !slices.Contains(DataClasses, c.Data):
+		return fmt.Errorf("data %q: must be %s", c.Data, strings.Join(DataClasses, " or "))
 	case !versionPattern.MatchString(c.TalosVersion):
 		return fmt.Errorf("Talos version %q: must look like v1.2.3", c.TalosVersion)
 	case !versionPattern.MatchString(c.KubernetesVersion):

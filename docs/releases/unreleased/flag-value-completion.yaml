@@ -1,0 +1,9 @@
+component: Added
+kind: cli
+body: |-
+  Tab offers your project's names after `vswitch add --cluster` and `cluster add --host`, and the node pools or VMs of the cluster after `cluster patch add --pool` and `--node`. A flag you repeat offers no value twice.
+
+  It also offers the words that `cluster patch add --role`, `cluster add --data`, `cluster bootstrap --only`, `cluster talosconfig --role` and `check --only` and `--skip` take.
+custom:
+  Title: |-
+    Tab completes the values of flags.

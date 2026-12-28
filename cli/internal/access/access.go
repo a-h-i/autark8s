@@ -32,8 +32,8 @@ import (
 // AdminRole is the Talos role that may do everything.
 const AdminRole = "os:admin"
 
-// talosRoles are the roles Talos knows; it ignores any other in a certificate.
-var talosRoles = []string{
+// TalosRoles are the roles Talos knows; it ignores any other in a certificate.
+var TalosRoles = []string{
 	AdminRole, "os:operator", "os:reader", "os:etcd:backup", "os:image:verifier", "os:meta:writer",
 	"os:content-library:reader", "os:content-library:writer", "os:impersonator",
 }
@@ -51,8 +51,8 @@ func roles(list string) ([]string, error) {
 	var found []string
 	for role := range strings.SplitSeq(list, ",") {
 		role = strings.TrimSpace(role)
-		if !slices.Contains(talosRoles, role) {
-			return nil, fmt.Errorf("unknown Talos role %q: give one or more of %s, separated by commas", role, strings.Join(talosRoles, ", "))
+		if !slices.Contains(TalosRoles, role) {
+			return nil, fmt.Errorf("unknown Talos role %q: give one or more of %s, separated by commas", role, strings.Join(TalosRoles, ", "))
 		}
 		found = append(found, role)
 	}

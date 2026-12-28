@@ -76,7 +76,7 @@ mise install --locked
 
 `--locked` installs only what `mise.lock` records, and checks each download against its checksum.
 
-**Tab completion:** with [mise activated](https://mise.jdx.dev/getting-started.html#activate-mise) in your shell, Tab completes `autark8s` commands, your clusters' and hosts' names inside the project, and the components for `cluster component add`.
+**Tab completion:** with [mise activated](https://mise.jdx.dev/getting-started.html#activate-mise) in your shell, Tab completes `autark8s` commands, your clusters' and hosts' names inside the project, the components for `cluster component add`, and the values of the flags that take one of those names, a node pool or a VM, or a fixed word such as a role or a check.
 
 - **bash** needs [bash-completion](https://github.com/scop/bash-completion), loaded by your shell. Without it, Tab after `autark8s` prints an error.
 - **zsh and fish** need nothing more.

@@ -22,6 +22,9 @@ type Patch struct {
 	Role, Pool, Node string
 }
 
+// PatchRoles are the node roles a patch can be for.
+var PatchRoles = []string{"controlplane", "worker"}
+
 // TalosDocs is the website's page on a project's Talos files and how patches apply.
 var TalosDocs = release.DocsURL("") + "/project/talos/"
 
@@ -71,8 +74,8 @@ func (p Patch) place(c topology.Cluster) (rel, who string, err error) {
 	case p.Role != "" && p.Pool != "":
 		return "", "", errors.New("give --role or --pool, not both")
 	case p.Role != "":
-		if p.Role != "controlplane" && p.Role != "worker" {
-			return "", "", fmt.Errorf("a role is controlplane or worker: %q", p.Role)
+		if !slices.Contains(PatchRoles, p.Role) {
+			return "", "", fmt.Errorf("a role is %s: %q", strings.Join(PatchRoles, " or "), p.Role)
 		}
 		return filepath.Join(p.Role, p.Name+".yaml"), "every " + p.Role + " node", nil
 	case p.Pool != "":

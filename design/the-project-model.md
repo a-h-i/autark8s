@@ -43,21 +43,42 @@ A project holds three kinds of thing. Put in logical terms, the files you write 
 
 ## The shell completes a project's names
 
-On Tab, a command that takes a name of something in the project offers the names its files hold, and `cluster component add` the components too. In an activated shell, mise loads the completion itself; `autark8s completion <shell>` prints the script for anyone else.
+On Tab, a command that takes a name of something in the project offers the names its files hold, and `cluster component add` the components too. A flag that takes such a name, or one of a fixed set of words, offers them for its value. In an activated shell, mise loads the completion itself; `autark8s completion <shell>` prints the script for anyone else.
 
-- **A kind lists one sort of name** (`cli/autark8s/cmd/completion/`), without opening a file of the project.
+- **A kind lists one sort of name** (`cli/autark8s/cmd/completion/`), and these three open no file of the project.
   - `completion.Cluster` is every `topology/clusters/<cluster>.yaml`, and each `cluster` command that takes an existing cluster offers it.
   - `completion.Host` is every `topology/hosts/<host>.yaml`, and each `host` and `hetzner host` command that takes an existing host offers it.
   - `completion.Component` is every component the CLI carries, each with its summary. `cluster component add` offers it after the cluster.
 - **A test finds those commands in the command tree** (`TestTabOffersTheNamesOfTheProject` in `cli/autark8s/main_test.go`): every runnable command under `cluster`, `host` and `hetzner host` unless the test names it as an exception with its reason.
 - **A command says which kinds in one line,** `ValidArgsFunction: completion.Names(completion.Cluster)`, with one kind for each argument that takes a name, in order, or `completion.Repeated(completion.Host)` where it takes several of one, which offers no name twice. A misspelled kind does not compile. No other code can read the kind back from the function.
+- **A flag says its completion in one line too,** with Cobra's `RegisterFlagCompletionFunc`, and it holds whatever arguments are typed:
+
+  | Flag                                 | Offers                                                     |
+  | ------------------------------------ | ---------------------------------------------------------- |
+  | `vswitch add --cluster`              | the clusters                                               |
+  | `cluster add --host`                 | the hosts                                                  |
+  | `observability set --cluster`        | the clusters                                               |
+  | `cluster patch add --pool`, `--node` | the node pools or the VMs of the cluster typed before it   |
+  | `host remove --destroy`, `--move`    | the VMs on the host typed before it, and then another host |
+  | `cluster patch add --role`           | the node roles                                             |
+  | `cluster add --data`                 | the kinds of data                                          |
+  | `cluster bootstrap --only`           | the phases                                                 |
+  | `cluster talosconfig --role`         | the Talos roles                                            |
+  | `check --only`, `--skip`             | the built-in checks, not those of a `--checks` folder      |
+  - **VMs and node pools are read from the cluster files.** Before the cluster or host is typed, or when a file can't be read, nothing is offered.
+  - **Fixed words come from the list the command checks against,** so the two can't differ. They are the CLI's own, so they are offered outside a project too.
+  - **A repeated flag offers no value it already has** (`completion.Unused`), because `cluster add` and `vswitch add` refuse a name given twice. The flag itself is still offered. `host remove --move` and `--destroy` offer a VM again.
+  - **Several values with commas,** such as `--role os:reader,os:operator`, are completed for the first only.
+
+- **A test presses Tab on every flag that takes a value** (`TestTabOnAFlagsValueOffersNoFileNames` in `cli/autark8s/cmd/`) and fails when the shell would offer file names, unless the test names the flag as an exception with its reason: a path, free text, or the two below. Numbers and yes-or-no flags are left out by their type.
+- **Not completed: `host prove mirror --degraded` and `cluster add --storage-pool`,** although the project's files know both. `--degraded` is typed once after a drive fails, and `--storage-pool` has a default, `vms`. A drive's id has capitals and underscores, which the filter on offered names refuses, so it would need a second pattern. Someone who misses it while replacing a drive would change this, `--degraded` first.
 - **The command keeps its `Args`,** `Use`, question and refusal. Cobra gives the completion the arguments typed so far, so nothing declares a count a second time.
 - **Tab only reads the project's files.** It finds the project as the command does, `--project` or upwards, never from `AUTARK8S_PROJECT`. It runs no tool, asks and decrypts nothing, uses no network and makes no runtime folder.
 - **Outside a project,** or when the names can't be listed, it offers nothing and prints no error. Where a command takes one name, the shell offers file names after it.
 - **After `--`, no names are offered, in any command,** also one that would take a name there, such as `host passphrase -- <host>`. The shell offers file names, which `cluster tofu <cluster> -- plan -out ...` needs.
   - Cobra does not tell a completion that `--` was typed: `ArgsLenAtDash()` is the same with and without it. `main` hands the process's arguments to the completion, so only a test of the built command shows this.
   - A flag whose value is itself `--`, such as `--project --`, is not told apart.
-- **The `hetzner host` commands offer every host,** also one that is not at Hetzner, which the command then refuses. "A host" means one thing in every command, and Tab opens no file.
+- **The `hetzner host` commands offer every host,** also one that is not at Hetzner, which the command then refuses. "A host" means one thing in every command, and Tab opens no host file.
 - **Every component is offered,** also one the cluster has, or cannot take and the command then refuses: leaving those out would have Tab open the cluster's files.
 - **Rejected:** components without their summaries. A name such as `app:radar` says little.
 - **A cluster is one that has a topology file,** for `cluster component add` as for every `cluster` command. It refuses a name without one, with or without a folder under `kubernetes/`, as `the project has no cluster <name>` with the file it looked for, and it refuses a topology file it cannot read. Both are refused before anything is written: taking any folder under `kubernetes/` wrote files into one that is no cluster, such as `settings`, and then failed.
