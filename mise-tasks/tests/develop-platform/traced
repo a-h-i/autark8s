@@ -888,3 +888,53 @@ os.execv("./program", ["program"])' '"data/sub/program"'
   run scripts/list-skips
   [[ $output == *"tests:a:one: not traced: it declares no cache, and runs every time"* ]]
 }
+
+# The folders runs keep below this test's temporary folder.
+folders() { find "$BATS_TEST_TMPDIR/tmp" -mindepth 1 -maxdepth 1 -name 'traced.*'; }
+
+# leaves: a task that leaves a read-only folder where temporary files go, and says where it is.
+leaves() {
+  mkdir "$BATS_TEST_TMPDIR/tmp"
+  export TMPDIR=$BATS_TEST_TMPDIR/tmp
+  unset TRACED
+  task '"data/one"' "left=\$(mktemp -d) && touch \"\$left/file\" && chmod 0500 \"\$left\"
+echo \"\$left\" >'$BATS_TEST_TMPDIR/left'
+$1"
+}
+
+@test "what a task leaves where temporary files go is removed with its run, passed or failed" {
+  leaves 'exit "$(cat data/one)"'
+  for status_of_task in 0 1; do
+    echo "$status_of_task" >data/one
+    one
+    [ "$status" -eq "$status_of_task" ]
+    [[ $(cat "$BATS_TEST_TMPDIR/left") == "$TMPDIR"/traced.*/* ]]
+    [ -z "$(folders)" ]
+  done
+}
+
+@test "a run that is stopped removes what its task left, and one that was killed leaves it to the next run" {
+  leaves 'touch "'"$BATS_TEST_TMPDIR"'/up"; [ -e data/quick ] || sleep 60'
+  for signal in INT TERM KILL; do
+    rm -f "$BATS_TEST_TMPDIR/up"
+    setsid mise run tests:a:one >/dev/null 2>&1 3>&- &
+    for _ in $(seq 100); do
+      [ ! -e "$BATS_TEST_TMPDIR/up" ] || break
+      sleep 0.1
+    done
+    [ -n "$(folders)" ]
+    # The task has a process group of its own, which mise signals.
+    kill "-$signal" -- "-$(ps -o pgid= -p "$(pgrep -f "traced bash $co/mise-tasks/tests/a/one")" | tr -d ' ')"
+    wait $! || true
+    [ "$signal" = KILL ] || [ -z "$(folders)" ]
+  done
+  abandoned=$(folders)
+  [ -n "$abandoned" ]
+  mkdir "$TMPDIR/traced.running" "$TMPDIR/traced.new"
+  touch -d '2 minutes ago' "$abandoned" "$TMPDIR/traced.running"
+  exec {held}<"$TMPDIR/traced.running"
+  flock "$held"
+  touch data/quick
+  mise run --force tests:a:one 3>&-
+  [ "$(folders | sort)" = "$TMPDIR/traced.new"$'\n'"$TMPDIR/traced.running" ]
+}
