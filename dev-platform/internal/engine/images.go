@@ -13,6 +13,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"unicode"
 
 	"github.com/a-h-i/autark8s/dev-platform/protocol"
 )
@@ -136,4 +137,37 @@ func asImage(err error, own, image string) error {
 // requestEnded is the error of a request that ended while it read the image a user named.
 func requestEnded(image string, ended error) error {
 	return fmt.Errorf("the request ended while the image %s was read: %w", image, ended)
+}
+
+// A raw disk can boot without a recognizable first sector, so judge only whole small files.
+func checkRawImage(file *os.File) error {
+	info, err := file.Stat()
+	if err != nil {
+		return err
+	}
+	if info.Size() > 1<<20 {
+		return nil
+	}
+	data := make([]byte, info.Size())
+	if _, err := file.ReadAt(data, 0); err != nil {
+		return err
+	}
+	var reason string
+	switch {
+	case len(data) == 0:
+		reason = "is empty"
+	case len(bytes.Trim(data, "\x00")) == 0:
+		reason = "contains only zeros"
+	case bytes.IndexFunc(data, nonTextRune) < 0:
+		reason = "contains only text"
+	case len(data) < 512:
+		reason = "is shorter than one sector"
+	default:
+		return nil
+	}
+	return fail(protocol.CodeInvalid, "the image %s %s: give a bootable qcow2 or raw disk image", file.Name(), reason)
+}
+
+func nonTextRune(r rune) bool {
+	return r == unicode.ReplacementChar || !(unicode.IsPrint(r) || unicode.IsSpace(r))
 }

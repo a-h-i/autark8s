@@ -488,7 +488,7 @@ func TestADrivesFormatIsReadFromTheImagesBytesNotItsName(t *testing.T) {
 	}
 	dir := t.TempDir()
 	raw := filepath.Join(dir, "raw.qcow2")
-	if err := os.WriteFile(raw, bytes.Repeat([]byte("RAW BYTES\n"), 1<<10), 0o600); err != nil {
+	if err := os.WriteFile(raw, bytes.Repeat([]byte("RAW BYTES\x00"), 1<<10), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	qcow2 := filepath.Join(dir, "qcow2.img")
@@ -503,7 +503,7 @@ func TestADrivesFormatIsReadFromTheImagesBytesNotItsName(t *testing.T) {
 			t.Fatalf("a drive from %s: %v", filepath.Base(image), err)
 		}
 	}
-	if head := firstBytes(t, e.files.drive("srv-0001", 0), 10<<10); !bytes.Equal(head, bytes.Repeat([]byte("RAW BYTES\n"), 1<<10)) {
+	if head := firstBytes(t, e.files.drive("srv-0001", 0), 10<<10); !bytes.Equal(head, bytes.Repeat([]byte("RAW BYTES\x00"), 1<<10)) {
 		t.Fatal("a raw image named .qcow2 was not copied as it is")
 	}
 	if head := firstBytes(t, e.files.drive("srv-0002", 0), 4); bytes.Equal(head, []byte("QFI\xfb")) {
@@ -552,5 +552,32 @@ func TestADriveIsNeverWrittenFromAQcow2ImagesExternalDataFile(t *testing.T) {
 	}
 	if _, err := os.Stat(e.files.drive("srv-0001", 0)); !errors.Is(err, os.ErrNotExist) {
 		t.Fatalf("the drive was written: %v", err)
+	}
+}
+
+func TestRawImageMustContainMoreThanTextOrEmptySectors(t *testing.T) {
+	if _, err := exec.LookPath("qemu-img"); err != nil {
+		t.Skip("qemu-img is not installed")
+	}
+	path := filepath.Join(t.TempDir(), "cloud.img")
+	for reason, data := range map[string][]byte{
+		"empty":                   nil,
+		"shorter than one sector": {0xff},
+		"text":                    []byte(`{"name":"` + strings.Repeat("a", 1024) + `"}`),
+		"only zeros":              make([]byte, 4096),
+		"":                        append(make([]byte, 4096), bytes.Repeat([]byte{0xff}, 512)...),
+	} {
+		if err := os.WriteFile(path, data, 0600); err != nil {
+			t.Fatal(err)
+		}
+		e := Engine{images: QemuImg{}}
+		err := e.intakeImage(t.Context(), path, filepath.Join(filepath.Dir(path), "drive.raw"), 1)
+		if reason == "" {
+			if err != nil {
+				t.Error(err)
+			}
+		} else if code(err) != protocol.CodeInvalid || !strings.Contains(err.Error(), path) || !strings.Contains(err.Error(), reason) {
+			t.Errorf("expected refusal naming %s and %q, got %v", path, reason, err)
+		}
 	}
 }

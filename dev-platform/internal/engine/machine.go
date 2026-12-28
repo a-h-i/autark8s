@@ -443,6 +443,11 @@ func (QemuImg) Inspect(ctx context.Context, path string) (Image, error) {
 		return Image{}, fmt.Errorf("qemu-img info %s: %w", path, err)
 	}
 	image.Format = format
+	if format == "raw" {
+		if err := checkRawImage(file); err != nil {
+			return Image{}, err
+		}
+	}
 	return image, nil
 }
 
