@@ -57,27 +57,40 @@ func isName(text string) bool {
 	return len(text) <= protocol.MaxZoneName && !slices.ContainsFunc(strings.Split(text, "."), func(l string) bool { return !protocol.IsLabel(l) })
 }
 
-// zoneName is the full name of the zone a user names: a name ending in .internal is a full one, which the suffix must
-// hold, and any other is relative to the suffix.
-func zoneName(suffix, given string) (string, error) {
-	zone := given
+// zoneName expands a zone relative to the suffix or accepts its full name.
+func zoneName(suffix, given string) (string, error) { return namespaceDNSName(suffix, given, "zone") }
+
+// namespaceDNSName keeps zones and records under the suffix and outside the service names.
+func namespaceDNSName(suffix, given, kind string) (string, error) {
+	name := given
 	if !under(given, protocol.TopDomain) {
-		zone = given + "." + suffix
+		name = given + "." + suffix
 	}
-	if !isName(zone) {
-		return "", fail(protocol.CodeInvalid, "%q is not a zone's name: labels of 1 to 63 lower-case letters, digits and hyphens, not starting or ending with a hyphen, up to %d characters with the namespace's suffix %s",
-			given, protocol.MaxZoneName, suffix)
+	if !isName(name) {
+		return "", fail(protocol.CodeInvalid, "%q is not a %s's name: labels of 1 to 63 lower-case letters, digits and hyphens, not starting or ending with a hyphen, up to %d characters with the namespace's suffix %s",
+			given, kind, protocol.MaxZoneName, suffix)
 	}
-	if !under(zone, suffix) {
-		return "", fail(protocol.CodeRefused, "%s is not under %s, as every name of the namespace is: name a zone relative to it, such as lab, or in full, such as lab.%s",
-			given, suffix, suffix)
+	if !under(name, suffix) {
+		return "", fail(protocol.CodeRefused, "%s is not under %s, as every name of the namespace is: name a %s relative to it, such as lab, or in full, such as lab.%s",
+			given, suffix, kind, suffix)
 	}
+	if label := reservedService(name, suffix); label != "" {
+		if kind == "record" {
+			kind = "name"
+		}
+		return "", fail(protocol.CodeRefused, "%s.%s names the namespace's %s service: choose another %s", label, suffix, label, kind)
+	}
+	return name, nil
+}
+
+// reservedService names the service that owns a name or its parent.
+func reservedService(name, suffix string) string {
 	for _, label := range serviceLabels {
-		if under(zone, label+"."+suffix) {
-			return "", fail(protocol.CodeRefused, "%s.%s names the namespace's %s service: choose another zone", label, suffix, label)
+		if under(name, label+"."+suffix) {
+			return label
 		}
 	}
-	return zone, nil
+	return ""
 }
 
 // newTSIGSecret draws a TSIG key's secret: 32 random bytes, as tsig-keygen makes for hmac-sha256.
