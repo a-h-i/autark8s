@@ -1174,7 +1174,7 @@ Compare Robot servers with project hosts
 
 **Synopsis**
 
-Match servers by main IP. A match is known, even when cancelled. Other servers are new or cancelled. Missing Hetzner hosts are gone. LAST-PAYMENT gives the paid-through date. SYSTEM shows rescue, installed or unreachable for active servers with IPv4. If Robot supplies no IPv4 address, IP shows `-` and SYSTEM shows `not checked`. SSH skips that server.
+Match servers by main IP. A match is known, even when cancelled. Other servers are new or cancelled. Missing Hetzner hosts are gone. LAST-PAYMENT gives the paid-through date. SYSTEM shows rescue, installed or unreachable for active servers with IPv4. If Robot supplies no IPv4 address, the server is matched by `provider_id`, IP shows `-` and SYSTEM shows `not checked`. SSH skips that server.
 
 Read `accounts/hetzner-robot.sops.yaml` with SOPS. No project files or Robot settings change. SSH checks your workstation's known hosts. An unknown or changed key, including a new rescue key, gives `unreachable`. SSH does not add or update keys.
 
@@ -1946,7 +1946,7 @@ It shows the moves, the drops and the lost disks, and asks whether the server is
 
 It refuses a host that has VMs and still answers over SSH, and a move to a host that is not in the project, has no room for the VM, or has a VM of the same name. Dropping a cluster's last control plane is allowed: `cluster sync` then fails until its file has one again.
 
-A run that was cut short is finished by the same command. It builds nothing: commit the files, then run `autark8s cluster sync <cluster>` for each cluster it changed. It reads the state of every cluster of the project first, so it needs your age key, and stops at one it can't read.
+A run that was cut short is finished by the same command. It builds nothing: docs/runbooks/remove-a-host-that-is-gone-for-good.md has the steps that bring each cluster it changed back. It reads the state of every cluster of the project first, so it needs your age key, and stops at one it can't read.
 
 ```text
 autark8s host remove <host> [flags]

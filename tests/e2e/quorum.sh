@@ -105,7 +105,7 @@ e2e_quorum_loss() {
   e2e_quorum_step1 loss "$Q_KEEP_IP" "ask: no leader" "${Q_STOPPED[@]}"
 }
 
-# The entry page's snapshot of the control plane that is left, into a folder that has none.
+# The restore page's snapshot of the control plane that is left, into a folder that has none.
 e2e_quorum_snapshot() {
   local file out before after
   file=$(e2e_adopter autark8s cluster runtime-folder small)/$Q_SNAPSHOT

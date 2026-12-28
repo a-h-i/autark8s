@@ -3789,6 +3789,33 @@ def test_a_system_drive_present_and_blank_is_held_while_the_roots_array_runs_on_
     assert (result["errors"], result["actions"], result["notes"]) == ([], [], [held_note(*why)])
 
 
+@pytest.mark.parametrize(
+    "content, holds",
+    [
+        ({"fs": "ext4"}, "ext4"),
+        (data_luks(label="data archive"), "a LUKS header"),
+        ({"pv": {"vg": "old", "lvs": []}}, "LVM2_member"),
+        ({"md": "old"}, "the md superblock of host:old"),
+    ],
+    ids=["a filesystem", "LUKS", "a physical volume", "an array's member"],
+)
+def test_a_held_system_drive_with_no_partition_table_is_named_with_what_it_holds(content, holds):
+    sc = blank_h2()
+    sc["drives"][H2]["content"] = content
+    if "md" in content:
+        sc["arrays"]["old"] = {"dev": "/dev/md126"}
+    result = plan(sc, mirror_declared())
+    why = [f"{DEV_H2} ({H2}) has no partition table, but holds {holds}"] + GONE_WHY[1:]
+    assert (result["actions"], result["notes"]) == ([], [held_note(*why)])
+
+
+def test_a_held_system_drive_with_mixed_signatures_is_named_with_them():
+    sc = edit(blank_h2(), "wipefs:sdb", wipefs(("xfs", None), ("zfs_member", None)))
+    result = plan(sc, mirror_declared())
+    why = [f"{DEV_H2} ({H2}) has no partition table, but holds mixed signatures (xfs, zfs_member)"] + GONE_WHY[1:]
+    assert (result["actions"], result["notes"]) == ([], [held_note(*why)])
+
+
 def test_a_replacement_partitioned_for_the_system_but_not_yet_for_its_mirror_is_held():
     sc = mirror_built()
     sc["drives"][H2]["partitions"].pop()

@@ -22,13 +22,13 @@ Alert fatigue is real: people who are notified too often stop reading, and then 
 - **An alert has a `runbook_url` when a page exists for it:** a runbook, a procedure or a troubleshooting page. The platform's alerts link to its own pages on the website, as `https://autark8s.org/docs/latest/<route>/`; a release's Kubernetes artifact links to that release's docs, `https://autark8s.org/docs/vX.Y/<route>/`, instead. The alerts a starter writes into a project link to `docs/latest/` too, pinned to no release. A project's alerts may link anywhere, such as a wiki. An alert without one is allowed; a link to a page that doesn't help is not.
 - **Alerts are written by hand,** a short list. The upstream mixins are a reference: a source of expressions, and a list to check against. They aren't installed.
 
-| Rule                                                                                                                           | Enforced by                                                      |
-| ------------------------------------------------------------------------------------------------------------------------------ | ---------------------------------------------------------------- |
-| Every alert has a severity of `critical`, `warning` or `none`, a `summary` and a `description`                                 | The `alert-rules` check                                          |
-| A `runbook_url` that names a file of a repository names one that exists                                                        | The `alert-rules` check                                          |
-| A platform alert's `runbook_url`, in the platform's `kubernetes/`, is a page's route under `https://autark8s.org/docs/latest/` | The `web-docs` check (starter and example alerts aren't scanned) |
-| Every rule's expression parses                                                                                                 | The `alert-rules` check, with the stores' own linters            |
-| Every tenant's Alertmanager config loads                                                                                       | The `alertmanager-config` check                                  |
+| Rule                                                                                                                                                        | Enforced by                                           |
+| ----------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------- |
+| Every alert has a severity of `critical`, `warning` or `none`, a `summary` and a `description`                                                              | The `alert-rules` check                               |
+| A `runbook_url` that names a file of a repository names one that exists                                                                                     | The `alert-rules` check                               |
+| A `runbook_url` in the platform's `kubernetes/`, a component's starter or the reference project is a page's route under `https://autark8s.org/docs/latest/` | The `web-docs` check                                  |
+| Every rule's expression parses                                                                                                                              | The `alert-rules` check, with the stores' own linters |
+| Every tenant's Alertmanager config loads                                                                                                                    | The `alertmanager-config` check                       |
 
 - **The two repeat intervals** are set in each tenant's Alertmanager config, and its message shows all three annotations.
 - **A `warning` that resolves and comes back does notify again** within the day: the daily limit covers only an alert that keeps firing. A rule's `for:` is what keeps a flapping condition quiet.

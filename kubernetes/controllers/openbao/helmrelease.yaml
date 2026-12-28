@@ -64,6 +64,13 @@ spec:
               client_key = "/openbao/userconfig/openbao-kmip/client.key"
             }
 
+            # Never edit or rename this device in place: OpenBao can stop serving (design/openbao.md §8).
+            audit "file" "stdout" {
+              options {
+                file_path = "stdout"
+              }
+            }
+
             telemetry {
               prometheus_retention_time = "30s"
               disable_hostname = true

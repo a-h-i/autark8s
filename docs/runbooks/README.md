@@ -24,7 +24,7 @@ Don't choose from this list: start at [a control plane has failed](../troublesho
 | Runbook                                                                                                | Goal                                                                                                                        |
 | ------------------------------------------------------------------------------------------------------ | --------------------------------------------------------------------------------------------------------------------------- |
 | [replace-a-control-plane-while-etcd-has-quorum.md](replace-a-control-plane-while-etcd-has-quorum.md)   | A cluster with three control planes that lost one control plane's VM has three again                                        |
-| [restore-etcd-after-quorum-is-lost.md](restore-etcd-after-quorum-is-lost.md)                           | A cluster with one control plane has the state of its last snapshot back                                                    |
+| [restore-etcd-after-quorum-is-lost.md](restore-etcd-after-quorum-is-lost.md)                           | A control plane that still runs has a working etcd again, and the lost ones are made new beside it                          |
 | [recover-every-control-plane-with-a-snapshot.md](recover-every-control-plane-with-a-snapshot.md)       | A cluster with one control plane, whose VM and volumes are gone, has it again with its last snapshot's state                |
 | [recover-every-control-plane-without-a-snapshot.md](recover-every-control-plane-without-a-snapshot.md) | A cluster with one control plane, whose VM and volumes are gone and which has no snapshot, is usable again from the project |
 
