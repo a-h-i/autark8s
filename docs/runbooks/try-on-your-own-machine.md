@@ -3,7 +3,7 @@
 - **The goal:** the quickstart's cluster on your own Linux machine, with nothing rented.
 - **Triggered by:** you want to try autark8s, and have no server to spare.
 
-If a result is not what a step says, stop and ask for help.
+If a result is not what a step says, stop there. Read what the command printed, then look in [troubleshooting](../troubleshooting/README.md). You can always [clean up](#4-clean-up) and begin again.
 
 The dev platform makes a server on your machine, as a virtual machine, with a Git repository, a bucket and a domain beside it.
 

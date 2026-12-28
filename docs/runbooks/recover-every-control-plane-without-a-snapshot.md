@@ -8,7 +8,10 @@
 
 If `talos/<cluster>/secrets.sops.yaml`, the cluster's Talos secrets bundle, or every age key that decrypts it is lost for good, the cluster cannot be recovered.
 
-If a result is not what a step says, stop and ask for help in [GitHub Discussions](https://github.com/a-h-i/autark8s/discussions), and never attach a snapshot or a secret there.
+**If a result is not what a step says, stop there.** Change nothing, and keep every VM, disk and any snapshot you find. Where the step names no way on:
+
+- **Before your yes in step 2,** go back to [A control plane has failed](../troubleshooting/control-plane-failed.md) and answer its questions again. If they lead you back here, there are no steps for your case yet: leave everything as it is.
+- **After it,** there are no steps for it yet: leave everything as it is, and don't bootstrap again.
 
 `<cluster>` is the cluster, `<cp>` its control plane, or the first by name if it had several, `<ip>` that one's address, `<worker>` a worker and `<worker-ip>` its address. An address is `10.32.<id>.<ip_last_octet>`, from `topology/clusters/<cluster>.yaml`. If a host's name doesn't resolve, use the `address` in its own file, `topology/hosts/<host>.yaml`.
 

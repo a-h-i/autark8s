@@ -3,7 +3,7 @@
 - **The goal:** an existing cluster has VMs on one more host.
 - **Triggered by:** the cluster needs more capacity, which the Cluster capacity dashboard shows (`dashboards/clusters/capacity.json`; its hosts' room is on Host capacity, `dashboards/hosts/capacity.json`), or nodes on a second host.
 
-Run every command from the repo root. `<cluster>` is the cluster and `<host>` the new host. If a result is not what a step says, stop and ask for help.
+Run every command from the repo root. `<cluster>` is the cluster and `<host>` the new host. **If a result is not what a step says, stop there:** answer no if a command asks, and don't push. Read what the command printed, then look in [troubleshooting](../troubleshooting/README.md).
 
 ## 1. The host's description
 

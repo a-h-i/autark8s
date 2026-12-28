@@ -60,7 +60,7 @@ talosctl -n <ip> service kubelet
 talosctl -n <ip> logs kubelet
 ```
 
-Then ask for help in [the repository's discussions](https://github.com/a-h-i/autark8s/discussions), and attach no secret there.
+If they don't show the cause, leave every node as it is, and don't reset one: there are no further steps here.
 
 ### What the command checks
 

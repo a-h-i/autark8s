@@ -6,7 +6,10 @@
 - **You lose:** with `no leader`, only writes that this control plane had not received. With an older snapshot, every change made after it.
 - **Time:** about 15 minutes on a small cluster.
 
-**If you don't see what a step says, stop:** change nothing, keep every VM, disk and snapshot, ask for help in [GitHub Discussions](https://github.com/a-h-i/autark8s/discussions), and never attach a snapshot or a secret there.
+**If you don't see what a step says, stop there.** Change nothing, and keep every VM, disk and snapshot. Stay logged in: a logout can delete a snapshot in the runtime folder. Where the step names no way on:
+
+- **Before the wipe in step 2,** go back to [A control plane has failed](../troubleshooting/control-plane-failed.md) and answer its questions again. If they lead you back here, there are no steps for your case yet: leave everything as it is.
+- **After it,** there are no steps for it yet: don't wipe again, and leave everything as it is.
 
 `<running>` is the control plane that still runs and `<ip>` its address, `10.32.<id>.<ip_last_octet>`, both from `topology/clusters/<cluster>.yaml`. Run every command from the project's root, in one shell.
 

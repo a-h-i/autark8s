@@ -2,7 +2,7 @@
 
 - **The goal:** a cluster that lost every control plane has them again, with the state of its last snapshot: the API answers, every node is `Ready` and every Kustomization is `True`.
 - **Triggered by:** the VM and volumes of every control plane of the cluster are gone, and a snapshot exists. Not sure? [A control plane has failed](../troubleshooting/control-plane-failed.md).
-- **Don't:** run this recovery while a host does not answer, or while a control plane or its disk still exists. Change nothing and ask for help instead, because that disk may hold newer state than the snapshot. A host that is gone for good is [taken out of the project first](remove-a-host-that-is-gone-for-good.md).
+- **Don't:** run this recovery while a host does not answer, or while a control plane or its disk still exists. Change nothing instead, because that disk may hold newer state than the snapshot. A host that is gone for good is [taken out of the project first](remove-a-host-that-is-gone-for-good.md).
 - **You lose:** every change made since the snapshot, such as an app update or a rotated Secret. A snapshot restores no volume's contents: what a disk lost comes from each app's own backup.
 - **Time:** about 10 minutes on a small cluster, on the same host.
 
@@ -10,7 +10,10 @@
 
 Run every command from the project's root, in one shell.
 
-If a result is not what a step says, stop, ask for help in [GitHub Discussions](https://github.com/a-h-i/autark8s/discussions), and never attach a snapshot or a secret there.
+**If a result is not what a step says, stop there.** Change nothing, and keep every VM, disk and copy of the snapshot. Stay logged in: a logout can delete the snapshot in the runtime folder. Where the step names no way on:
+
+- **Before your yes in step 3,** go back to [A control plane has failed](../troubleshooting/control-plane-failed.md) and answer its questions again. If they lead you back here, there are no steps for your case yet: leave everything as it is.
+- **After it,** there are no steps for it yet: leave everything as it is. Those questions could lead you to a wipe.
 
 ## 1. Before
 
@@ -60,7 +63,7 @@ fi
 
 **After [removing a host that is gone for good](remove-a-host-that-is-gone-for-good.md)** the project and the hosts are ready: go to step 3. Expected there: the plan creates VMs just for what you moved, and the network and Talos ISO on a host new to the cluster; it neither creates nor replaces `talos_cluster`, and destroys nothing but the `talos_machine` of a worker you dropped. Before it asks, sync may print `could not read which Kubernetes version <cluster> runs: <reason>`: expected, since no control plane answers.
 
-**On another host while the old one still answers** has been run once by hand, with a cluster's only control plane. With several, ask for help instead. In `topology/clusters/<cluster>.yaml`, `<cp>`'s `host` becomes `<new-host>`. Keep its `ip_last_octet`, so the address stays. Give it at least the memory it had: a smaller control plane has had the kubelet evict its own scheduler, and the cluster did not come back. Then:
+**On another host while the old one still answers** has been run once by hand, with a cluster's only control plane. With several there are no steps for it yet: change nothing. In `topology/clusters/<cluster>.yaml`, `<cp>`'s `host` becomes `<new-host>`. Keep its `ip_last_octet`, so the address stays. Give it at least the memory it had: a smaller control plane has had the kubelet evict its own scheduler, and the cluster did not come back. Then:
 
 ```sh
 autark8s cluster sync <cluster> --files-only

@@ -8,7 +8,7 @@
 
 **Only for** a control plane that is the cluster's only one on its host, and a new host that runs none of its control planes. The project's DNS must be managed: `dns.infra.provider` is set in `autark8s.yaml`.
 
-The old host's other VMs aren't covered. A new host that already runs exclusive-CPU VMs of this cluster was not run: stop and ask for help.
+The old host's other VMs aren't covered. A new host that already runs exclusive-CPU VMs of this cluster was not run: don't start, there are no steps for it yet.
 
 ```mermaid
 flowchart TB
@@ -22,7 +22,7 @@ flowchart TB
   end
 ```
 
-**If you don't see what a step says, stop:** answer no, keep every running control plane running, ask for help in [GitHub Discussions](https://github.com/a-h-i/autark8s/discussions), and never attach a snapshot or a secret there.
+**If you don't see what a step says, stop:** answer no, keep every running control plane running, and keep every disk and snapshot. If a control plane no longer runs, and you didn't reset it, go to [A control plane has failed](../troubleshooting/control-plane-failed.md). Otherwise, where the step names no way on, there are no steps for it yet.
 
 Until the reset in step 3.3, a stop loses no data. But a cluster that had one control plane needs both while both are voters.
 
@@ -184,7 +184,7 @@ Nothing changes in this step.
    ```
 
    - **You should see** `<n>` members without `<old>`, and `shut off`.
-   - **If not,** `<old>` can't be brought back: keep `<new>` running, don't reset anything again, and ask for help.
+   - **If not,** `<old>` can't be brought back: keep `<new>` running, and don't reset anything again. There are no steps for this yet.
 
 5. **Remove its node,** then go straight on: until step 4.1 is done, a `cluster sync` would start the old VM again.
 

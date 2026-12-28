@@ -33,3 +33,7 @@ You don't need bare-metal servers to evaluate the model:
 
 - Browse the [reference project](../examples/reference/README.md) to see four hosts and three clusters (`production`, `ci`, `observability`) declared end to end.
 - Install the CLI from the [Quickstart](quickstart.md#1-start-a-project) and run `autark8s init` in an empty folder to inspect the generated project structure and offline checks (`autark8s check`).
+
+## Join in
+
+Do you run autark8s, or are you thinking about it? Come and say hello in [GitHub Discussions](https://github.com/a-h-i/autark8s/discussions). We'd love to hear how you run it: your servers, your clusters, and what you learned on the way. Questions and requests are just as welcome. Everyone can read along, so leave out secrets and snapshots.

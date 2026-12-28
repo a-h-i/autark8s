@@ -3,7 +3,10 @@
 - **The goal:** an app runs on a cluster from this repo, reachable by the people or machines that use it, and by nothing else.
 - **Triggered by:** something new to run: a product of yours, or a third-party tool.
 
-Run every command from the repo root. If a result is not what a step says, stop and ask for help in [GitHub Discussions](https://github.com/a-h-i/autark8s/discussions). Never attach a secret there.
+Run every command from the repo root. **If a result is not what a step says, stop there:**
+
+- **Before the merge in step 8,** don't merge, and look at the failed check.
+- **After it,** leave the app and its volumes in place: removing the app deletes them. Look at the revision, the pods and the events, as step 8 says. If they don't explain it, there are no further steps here.
 
 Two kinds of statement are on this page. A **rule** is enforced, by a check or by the cluster, and the step names what enforces it. A **convention** is how this repo's own apps are laid out: nothing checks it, and following it keeps your app readable beside the others.
 

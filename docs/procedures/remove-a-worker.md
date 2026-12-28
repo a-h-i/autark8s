@@ -9,7 +9,7 @@ Takes one worker out of a cluster, and deletes its VM and disks.
 
 This was run on the dev platform with two workers, each with a data disk: the one that left was alone on its host, or beside a control plane. Hosts running other exclusive-CPU VMs were not run (step 6 stops if another node changes). **Stop if this worker is the cluster's last, or has its last data disk:** that was not run.
 
-**Stop means:** answer no, change nothing more, push nothing, and ask for help in [GitHub Discussions](https://github.com/a-h-i/autark8s/discussions), never with a secret. **Stop if a result is not what a step says, or the worker's host doesn't answer.**
+**Stop means:** answer no, change nothing more, push nothing, and keep the worker's VM and disks if they are still there. Until step 6 you can go back, as [step 2](#2-cordon-it) says. After it, there are no steps for it yet. **Stop if a result is not what a step says, or the worker's host doesn't answer.**
 
 `<worker>` and its `<host>` are in `topology/clusters/<cluster>.yaml`; `<host address>` is `address` in `topology/hosts/<host>.yaml`. Work in the project's root, in one shell.
 

@@ -8,7 +8,7 @@ Makes a control plane whose etcd waits start from a snapshot, and brings the clu
   - the cluster's Talos secrets, `talos/<cluster>/secrets.sops.yaml` in the project: etcd's Secrets are encrypted with a key in it ([secrets.md](../../design/secrets.md)).
 - **Leaves:** every control plane an etcd member, the API answering, every node `Ready`, a new pod able to start on each worker, with the state of the snapshot, and the cluster left for you to inspect.
 
-**If you don't see what a step says, stop:** keep the snapshot and the node as they are, ask for help in [GitHub Discussions](https://github.com/a-h-i/autark8s/discussions), and never attach a snapshot or a secret there.
+**If you don't see what a step says, stop:** leave the node as it is, and keep every copy of the snapshot. Stay logged in: a logout can delete the one in the runtime folder. Don't wipe the node or run the recovery again. Where the step says nothing else, there are no steps for it yet.
 
 `<cluster>` is the cluster, `<ip>` the address of the control plane that waits, or of the first by name if several do, and `<worker-ip>` a worker's. An address is `10.32.<id>.<ip_last_octet>`, from `topology/clusters/<cluster>.yaml`.
 
@@ -55,7 +55,7 @@ For what the commands do, see [Talos's disaster recovery](https://docs.siderolab
    ```
 
    - **A worker you dropped with a dead host is still listed,** `NotReady`: the snapshot knows it. Delete it with `kubectl delete node <name>`, once you have checked that `topology/clusters/<cluster>.yaml` no longer names it.
-   - Expected within a few minutes: every control plane, and nothing else, is a member with `LEARNER` `false`, and every node is `Ready`. **If not, stop** and ask for help as above.
+   - Expected within a few minutes: every control plane, and nothing else, is a member with `LEARNER` `false`, and every node is `Ready`. **If not, stop** as above.
 
 4. **Restart each worker's kubelet.** A node can be `Ready` and still start no new pod: after a snapshot older than the cluster's last writes the kubelet goes on from a state the restored etcd has not reached. New pods have stayed `Pending` for six minutes, and a Cilium pod stuck `Terminating`.
 

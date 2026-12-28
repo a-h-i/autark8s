@@ -6,7 +6,7 @@
 - **You lose:** every disk on the host. If no control plane of a cluster is left, also what changed since the last snapshot, or without one all that lived only in the cluster. An app whose volume was on the host needs its data from its own backup.
 - **Time:** about 25 minutes for one small cluster, most of it `host configure`.
 
-**If a result is not what a step says, stop:** change nothing more, ask for help in [GitHub Discussions](https://github.com/a-h-i/autark8s/discussions), and never attach a snapshot or a secret there.
+**If a result is not what a step says, stop:** answer no, change nothing more, and keep every snapshot, and every VM and disk on the other hosts. Stay logged in: a logout can delete a snapshot in the runtime folder. The dead server stays off. Where the step names no way on, there are no steps for it yet.
 
 `<host>` is the dead host and `<cluster>` a cluster that had a VM on it. Run every command from the project's root, in one shell.
 
@@ -27,7 +27,7 @@
   autark8s cluster runtime-folder <cluster>
   ```
 
-- **If some of a cluster's control planes still run, but not most, etcd has lost quorum.** Don't restart or wipe one that still runs: it may hold the newest state. Save it now with the credentials and the first two points for lost control planes in [step 1 of this page](restore-etcd-after-quorum-is-lost.md#1-check-that-a-wipe-is-right), go no further there, and ask for help.
+- **If some of a cluster's control planes still run, but not most, etcd has lost quorum.** Don't restart or wipe one that still runs: it may hold the newest state. Save it now with the credentials and the first two points for lost control planes in [step 1 of this page](restore-etcd-after-quorum-is-lost.md#1-check-that-a-wipe-is-right), and go no further there. There are no steps after that yet: keep the saved state, and leave what runs running.
 
 ## 2. Take it out of the project
 
@@ -81,9 +81,9 @@ What is left of the cluster's control planes, not counting one you moved?
 | Most still run, or it lost none: etcd has quorum   | [Sync it](#sync-it), below                                                                                                 |
 | None, and you have a snapshot                      | [Recover every control plane with a snapshot](recover-every-control-plane-with-a-snapshot.md), then the next cluster       |
 | None, and there is no snapshot                     | [Recover every control plane without a snapshot](recover-every-control-plane-without-a-snapshot.md), then the next cluster |
-| Some still run, but not most: etcd has lost quorum | No page covers it yet: ask for help, and don't sync it                                                                     |
+| Some still run, but not most: etcd has lost quorum | There are no steps for it yet: don't sync it, and leave what runs running                                                  |
 
-A cluster that had several control planes and has none left isn't covered yet either: ask for help, and don't sync it.
+A cluster that had several control planes and has none left isn't covered yet either: don't sync it, and keep any snapshot of it.
 
 When every cluster is back, go to step 6.
 

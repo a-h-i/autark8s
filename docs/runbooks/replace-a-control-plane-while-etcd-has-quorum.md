@@ -10,7 +10,10 @@ This page was run with the VM and its volumes destroyed, and the replacement on 
 
 You remove no etcd member, delete no node and leave the topology as it is.
 
-**Stop means:** change nothing more, keep every disk, ask for help in [GitHub Discussions](https://github.com/a-h-i/autark8s/discussions), and never attach a snapshot or a secret there. **If a result is not what a step says, stop.**
+**If a result is not what a step says, stop.** Stop means: answer no, change nothing more, keep every VM and disk, and leave the control planes that run running.
+
+- **Before your yes in step 2,** go back to [A control plane has failed](../troubleshooting/control-plane-failed.md) and answer its questions again. If they lead you back here, there are no steps for your case yet: leave everything as it is.
+- **After it,** there are no steps for it yet: don't sync again, and leave everything as it is.
 
 `<cluster>` is the cluster, `<dead>` the lost control plane, `<host>` its host, `<dead ip>` its address and `<ip>` and `<other ip>` those of the two that run. An address is `10.32.<id>.<ip_last_octet>`, and `<pool>` is `<dead>`'s `storage_pool`, all from `topology/clusters/<cluster>.yaml`. If the host's name doesn't resolve, use the `address` in its own file, `topology/hosts/<host>.yaml`.
 

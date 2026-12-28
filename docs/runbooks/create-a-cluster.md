@@ -5,7 +5,7 @@
 
 This is one more cluster in a repo that is already your own: the keys, the state bucket, the DNS zone and the settings Flux syncs from are set up as [the quickstart](../quickstart.md) says (steps 1 and 3), and `autark8s doctor admin` passes. This page is the order in which a new cluster uses them.
 
-Run every command from the repo root. If a result is not what a step says, stop and ask for help.
+Run every command from the repo root. **If a result is not what a step says, stop there:** answer no if a command asks. Read what the command printed, then look in [troubleshooting](../troubleshooting/README.md).
 
 ## 1. The topology and the hosts
 
