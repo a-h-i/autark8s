@@ -191,7 +191,9 @@ check_web_docs() {
   ((${#alerts[@]} == 0)) || while IFS= read -r line; do
     f=${line%%:*}
     url=${line#*runbook_url}
-    url=${url#"${url%%[![:space:]:\"\']*}"}
+    url=${url#[\"\']}
+    url=${url#:}
+    url=${url#"${url%%[![:space:]\"\']*}"}
     url=${url%%[\"\' ]*}
     if [[ ! $url =~ ^https://autark8s\.org/docs/latest/([a-z0-9/-]+)/(#.*)?$ ]]; then
       echo "$f: runbook_url $url isn't https://autark8s.org/docs/latest/<route>/"

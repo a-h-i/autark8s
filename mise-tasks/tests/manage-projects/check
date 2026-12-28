@@ -2514,7 +2514,7 @@ web_docs_alert() {
 
 @test "web-docs fails for a platform alert that links anywhere but the site's dev docs" {
   web_docs_tree
-  for url in https://autark8s.org/docs/v0.1/runbooks/two/ https://autark8s.org/docs/runbooks/two/ https://github.com/a-h-i/autark8s/blob/main/docs/runbooks/two.md; do
+  for url in :https://autark8s.org/docs/latest/runbooks/two/ https://autark8s.org/docs/v0.1/runbooks/two/ https://autark8s.org/docs/runbooks/two/ https://github.com/a-h-i/autark8s/blob/main/docs/runbooks/two.md; do
     web_docs_alert "$url"
     run autark8s_check --root "$fx" --only web-docs
     [ "$status" -eq 1 ]
