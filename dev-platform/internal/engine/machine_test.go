@@ -555,16 +555,16 @@ func TestADriveIsNeverWrittenFromAQcow2ImagesExternalDataFile(t *testing.T) {
 	}
 }
 
-func TestRawImageMustContainMoreThanTextOrEmptySectors(t *testing.T) {
+func TestRawImageRefusesTextAndShortFiles(t *testing.T) {
 	if _, err := exec.LookPath("qemu-img"); err != nil {
 		t.Skip("qemu-img is not installed")
 	}
 	path := filepath.Join(t.TempDir(), "cloud.img")
 	for reason, data := range map[string][]byte{
 		"empty":                   nil,
-		"shorter than one sector": {0xff},
+		"shorter than one sector": {0x00},
 		"text":                    []byte(`{"name":"` + strings.Repeat("a", 1024) + `"}`),
-		"only zeros":              make([]byte, 4096),
+		"text/html":               []byte("<html>\xfc" + strings.Repeat("x", 2<<20)),
 		"":                        append(make([]byte, 4096), bytes.Repeat([]byte{0xff}, 512)...),
 	} {
 		if err := os.WriteFile(path, data, 0600); err != nil {
@@ -579,5 +579,49 @@ func TestRawImageMustContainMoreThanTextOrEmptySectors(t *testing.T) {
 		} else if code(err) != protocol.CodeInvalid || !strings.Contains(err.Error(), path) || !strings.Contains(err.Error(), reason) {
 			t.Errorf("expected refusal naming %s and %q, got %v", path, reason, err)
 		}
+	}
+}
+
+func TestQCOW2IntakeAllowsLeaksButRefusesDamage(t *testing.T) {
+	if _, err := exec.LookPath("qemu-img"); err != nil {
+		t.Skip("qemu-img is not installed")
+	}
+	dir := t.TempDir()
+	path := filepath.Join(dir, "cloud.qcow2")
+	if out, err := exec.Command("qemu-img", "create", "-q", "-f", "qcow2", "-o", "cluster_size=65536", path, "1M").CombinedOutput(); err != nil {
+		t.Fatalf("qemu-img create: %v: %s", err, out)
+	}
+	const cluster = 65536
+	// Count an unused fifth cluster in the first refcount block.
+	f, err := os.OpenFile(path, os.O_RDWR, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := f.Truncate(5 * cluster); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.WriteAt([]byte{0, 1}, 2*cluster+4*2); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.Close(); err != nil {
+		t.Fatal(err)
+	}
+	var exit *exec.ExitError
+	if err := exec.Command("qemu-img", "check", "-q", path).Run(); !errors.As(err, &exit) || exit.ExitCode() != 3 {
+		t.Fatalf("expected leaked clusters: %v", err)
+	}
+	e := Engine{images: QemuImg{}}
+	if err := e.intakeImage(t.Context(), path, filepath.Join(dir, "good.raw"), 1); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Truncate(path, cluster); err != nil {
+		t.Fatal(err)
+	}
+	if err := e.firstRead(t.Context(), path, 1); code(err) != protocol.CodeInvalid {
+		t.Fatalf("truncated image before recording: %v", err)
+	}
+	err = e.intakeImage(t.Context(), path, filepath.Join(dir, "bad.raw"), 1)
+	if code(err) != protocol.CodeInvalid || !strings.Contains(err.Error(), path) || !strings.Contains(err.Error(), "damaged") {
+		t.Fatalf("truncated image: %v", err)
 	}
 }
