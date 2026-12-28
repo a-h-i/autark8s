@@ -1,8 +1,8 @@
-Status: draft
+Status: approved 2026-12-28
 
 # Generated secrets: scenarios
 
-Step 1 of [the outline](../outline.md). The scenarios are written with the recommended answer to each [open question](../decisions.md#open-questions), so another answer changes them.
+Step 1 of [the outline](../outline.md). What was decided about it is in [the decisions](../decisions.md#step-1-generated-secrets).
 
 ## What the command does
 
@@ -10,7 +10,7 @@ Step 1 of [the outline](../outline.md). The scenarios are written with the recom
 autark8s secret new --k8s-secret my-app/admin kubernetes/production/apps/my-app/admin.sops.yaml username --generate password
 ```
 
-`username` is left empty, as today. `password` gets a random value.
+`username` is left empty, as today. `password` gets a random value. `--generate` can be repeated.
 
 ## Scenarios
 
@@ -19,15 +19,15 @@ autark8s secret new --k8s-secret my-app/admin kubernetes/production/apps/my-app/
 - **Given** an app that needs a `username`, which I know, and a `password`, which nobody has to know
 - **When** I run the command above
 - **Then** the new file has a value for `password`, and `username` is empty
-- **And** the command names `password` as generated, and prints the command to fill in the rest
-- **Proof:** a unit test of the file's content before it is encrypted
+- **And** the command prints the line it prints today, with the command to fill in the rest
+- **Proof:** a unit test of the file's content before it is encrypted. In the existing test that runs `sops`, one more case: `password` reads `ENC[...]`, and `username` is empty
 
 **2. Nothing is left to fill in**
 
 - **Given** an app that needs only passwords
 - **When** I name every key with `--generate`, and none without it
-- **Then** the command names the keys it generated and asks me for nothing: the file can be committed as it is
-- **Proof:** a unit test of what is printed, for a file with nothing left and for one with a key left
+- **Then** the command prints `created <file>`, as today, and nothing after it: the file can be committed as it is
+- **Proof:** a unit test of whether the line about filling in is printed, for a file with nothing left and for one with a key left
 
 **3. A generated value works wherever I put it**
 
@@ -47,9 +47,10 @@ autark8s secret new --k8s-secret my-app/admin kubernetes/production/apps/my-app/
 
 This holds for `secret new` itself. What the build must show:
 
-- **By how the code is cut:** the value is made where the file's content is put together, and goes from there to `sops` on its standard input. The part that prints gets the names of the keys and never a value. The review checks this in the code.
-- **By the tests that exist:** `cli/internal/secrets` has a test that an encrypted file holds no plain value. Scenario 4 closes the one way around it.
-- **By one run, at acceptance:** see [below](#shown-at-acceptance).
+- **By how the code is cut:** the value is made where the file's content is put together, and goes from there to `sops` on its standard input. The part that prints never gets a value. The review checks this in the code.
+- **By the tests:** the case of scenario 1 that runs `sops` shows that a generated value is encrypted in the file. Scenario 4 closes the one way around it.
+
+The command also says nothing about the keys it generated, not even their names.
 
 **Where it ends:** `sops edit`. A person who fills in `username` opens the whole file, so the generated password is on their screen, and in a temporary file that may be on disk ([#881](https://github.com/a-h-i/autark8s/issues/881)). A file with nothing left to fill in never goes there. The pages must not promise more than this.
 
@@ -70,11 +71,9 @@ This holds for `secret new` itself. What the build must show:
   - [your own OpenTofu roots](../../../../docs/project/your-own-opentofu-roots.md), where the state passphrase is a random one;
   - [the concept page](../../../../docs/concepts/secrets.md) and [the design page](../../../secrets.md#4-adding-or-changing-a-secret);
   - the starter's `AGENTS.md`, so that an agent in an adopter's project generates a password and does not ask for one;
-  - the command's help, its generated page, and a release note.
+  - the command's help, which says today that no value passes through the command, its generated page, and a release note.
 - **Leave the observability pages alone.** #1689 changes them.
 
 ## Shown at acceptance
 
-In a throwaway project, deleted afterwards: the command of scenario 1 and that of scenario 2, with what each printed, and the two files, where every generated value reads `ENC[...]`.
-
-No cluster run: an app reads this Secret as it reads every other one. That an app starts with it is seen with the next app added to one of the maintainer's projects, as the outline says.
+The tests above, passing. There is no run by hand and no cluster run: an app reads this Secret as it reads every other one. That an app starts with it is seen with the next app added to one of the maintainer's projects, as the outline says.

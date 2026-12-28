@@ -9,5 +9,5 @@ A plan, not a description of the repo: it holds what is not built yet. How a sec
 | File                                                                                       | Holds                                                             |
 | ------------------------------------------------------------------------------------------ | ----------------------------------------------------------------- |
 | [outline.md](outline.md)                                                                   | What is wanted and why, agreed on 2026-12-28, and the three steps |
-| [decisions.md](decisions.md)                                                               | What is fixed for step 1, and the five questions that are open    |
-| [iterations/1-generated-secrets-scenarios.md](iterations/1-generated-secrets-scenarios.md) | The scenarios of step 1, in draft                                 |
+| [decisions.md](decisions.md)                                                               | The decisions of step 1, and what was rejected                    |
+| [iterations/1-generated-secrets-scenarios.md](iterations/1-generated-secrets-scenarios.md) | The scenarios of step 1, approved                                 |
