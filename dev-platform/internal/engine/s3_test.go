@@ -228,6 +228,7 @@ func TestARunningServiceGoesOnWithItsCertificateWhenDNSRefusesItsNames(t *testin
 	}{
 		{protocol.ServiceS3, devS3Unit, (*world).served},
 		{protocol.ServiceRegistry, devRegistryUnit, (*world).registryServes},
+		{protocol.ServiceOIDC, devOIDCUnit, (*world).issuerChain},
 	} {
 		t.Run(string(c.kind), func(t *testing.T) {
 			w := s3World(t)

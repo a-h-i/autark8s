@@ -179,8 +179,6 @@ func (e *Engine) comeUp(ctx context.Context, ns namespaceRecord, kind protocol.S
 		start = e.gitStart
 	case protocol.ServiceACME:
 		start = e.acmeStart
-	case protocol.ServiceOIDC:
-		start = e.oidcStart
 	}
 	failure = start(ctx, ns, restart)
 	ending, cancel := afterRequest(ctx)
@@ -630,7 +628,11 @@ func (e *Engine) serviceView(ctx context.Context, name string, kind protocol.Ser
 		s.State = protocol.ServiceFailed
 	}
 	if described := serviceOf(kind, e.services); described != nil {
-		described.view(instance{Namespace: ns, Suffix: e.suffix(name), Record: rec, Folder: s.Files}, secret, &s)
+		of, err := e.instance(ctx, ns, rec)
+		if err != nil {
+			return protocol.Service{}, err
+		}
+		described.view(of, secret, &s)
 		s.CertificateEnds, err = e.certificateEnds(ctx, name, kind)
 		return s, err
 	}
@@ -655,18 +657,6 @@ func (e *Engine) serviceView(ctx context.Context, name string, kind protocol.Ser
 		}
 		s.Root = string(root)
 		return s, nil
-	}
-	if kind == protocol.ServiceOIDC {
-		s.Address, s.Issuer = oidcAddress(ns).String(), oidcIssuerURL(e.suffix(name))
-		ca, found, err := e.store.ca(ctx)
-		if err != nil {
-			return protocol.Service{}, err
-		}
-		if found {
-			s.Root = certificatePEM(ca.Root)
-		}
-		s.CertificateEnds, err = e.certificateEnds(ctx, name, kind)
-		return s, err
 	}
 	s.Address, s.Zones = dnsAddress(ns).String(), e.zones(rec)
 	s.Key = &protocol.TSIGKey{Name: name, Algorithm: protocol.TSIGAlgorithm}
