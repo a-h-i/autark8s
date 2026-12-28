@@ -27,6 +27,8 @@
 #   again, and with a new certificate
 # - a vSwitch create that makes the network again, and whose 75 seconds end while the OIDC service does not answer, leaves
 #   that service stopped and listed as failed, with the reason in the engine's journal; `service start oidc` then brings it up, and the same create finishes
+# - a namespace up that makes the network again while the Git service does not answer succeeds, and warns of that service
+#   alone, naming the command that starts it
 # - another user of the workstation finds no new port of the gateway open but the issuer's, the only address the mock server
 #   listens on; cannot bind that address, and listening there all the same, and on every address of the workstation, gets
 #   none of the connections clients make meanwhile; and reads neither its files nor its process
@@ -579,6 +581,26 @@ same_after "after a start whose time ended"
 keep_engine
 check "the vSwitch create finishes" vswitch
 run "remove the vSwitch" vswitch rm "$(jq -r .id "$state/last.log")"
+
+say "a namespace made again, where one service does not answer"
+check "what holds the network is killed behind the engine" end_network "$a"
+keep_engine
+silence_next "$a" "$git_port" &
+silencing=$!
+check "namespace up succeeds, and answers in JSON" cli namespace up "$a" --json
+answer=$(<"$state/last.log")
+detail
+check "it warns of the Git service alone, with the command that tries again" \
+  jq -e --arg again "autark8s-dev service start git --namespace $a" \
+  '(.warnings | map(.kind)) == ["git"] and (.warnings[0].message | (startswith("the Git service'"'"'s start failed: ") and endswith($again)))' <<<"$answer"
+check "its port is silenced" wait "$silencing"
+check "the Git service is listed as failed" test "$(cli service show git --namespace "$a" --json | jq -r .state)" = failed
+same_after "beside a Git service that failed"
+check "its port takes connections again" unsilence "$a"
+run "the command it named starts it" service start git --namespace "$a"
+check "namespace up on it as it runs succeeds" cli namespace up "$a" --json
+answer=$(<"$state/last.log")
+check "and warns of nothing" jq -e 'has("warnings") | not' <<<"$answer"
 for kind in git s3; do run "remove the $kind service" service rm "$kind" --namespace "$a"; done
 
 say "another zone, and its ACME service"
