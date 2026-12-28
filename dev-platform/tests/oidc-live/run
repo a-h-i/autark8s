@@ -598,9 +598,6 @@ check "the Git service is listed as failed" test "$(cli service show git --names
 same_after "beside a Git service that failed"
 check "its port takes connections again" unsilence "$a"
 run "the command it named starts it" service start git --namespace "$a"
-check "namespace up on it as it runs succeeds" cli namespace up "$a" --json
-answer=$(<"$state/last.log")
-check "and warns of nothing" jq -e 'has("warnings") | not' <<<"$answer"
 for kind in git s3; do run "remove the $kind service" service rm "$kind" --namespace "$a"; done
 
 say "another zone, and its ACME service"

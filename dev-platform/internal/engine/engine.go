@@ -290,11 +290,7 @@ func (e *Engine) makeNetwork(ctx context.Context, ns namespaceRecord) (protocol.
 			return protocol.Namespace{}, err
 		}
 		if failure != nil {
-			warning, err := e.startWarning(ctx, ns.Name, kind, failure)
-			if err != nil {
-				return protocol.Namespace{}, err
-			}
-			warnings = append(warnings, warning)
+			warnings = append(warnings, startWarning(ns.Name, kind, failure))
 		}
 	}
 	view, err := e.view(ctx, ns)

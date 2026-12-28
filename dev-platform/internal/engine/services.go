@@ -219,13 +219,19 @@ func (e *Engine) comeUp(ctx context.Context, ns namespaceRecord, kind protocol.S
 	defer cancel()
 	down := false
 	if failure != nil {
+		if errorCode(failure) == "" {
+			failure = answered(failure)
+		}
 		unit := serviceUnit(ns.Name, kind)
 		state, stateErr := e.serviceState(ending, unit)
 		switch {
 		case stateErr != nil:
 			failure = errors.Join(failure, stateErr)
 		case state == protocol.ServiceRunning:
-			failure = errors.Join(reworded(failure, func(message string) string { return message + ". The " + serviceName(kind) + " service still runs" }), failure)
+			certificate, unread := e.servedCertificate(ending, ns.Name, kind)
+			failure = errors.Join(reworded(failure, func(message string) string {
+				return message + ". The " + serviceName(kind) + " service still runs" + certificate
+			}), failure, unread)
 		default:
 			down = true
 			failure = errors.Join(failure, e.services.Containers.Stop(ending, unit))
@@ -260,29 +266,23 @@ func (e *Engine) upWhenRecorded(ctx context.Context, ns namespaceRecord, kind pr
 	return failure, err
 }
 
-// startWarning says why a service's start failed, what its clients meet when it runs on, and how to try again.
-func (e *Engine) startWarning(ctx context.Context, namespace string, kind protocol.ServiceKind, failure error) (protocol.ServiceWarning, error) {
-	message := failure.Error()
-	var answer *protocol.Error
-	if errors.As(failure, &answer) {
-		message = answer.Message
-	}
-	state, err := e.serviceState(ctx, serviceUnit(namespace, kind))
-	if err != nil {
-		return protocol.ServiceWarning{}, err
-	}
-	certificate := ""
-	if state == protocol.ServiceRunning {
-		if certificate, err = e.servedCertificate(ctx, namespace, kind); err != nil {
-			return protocol.ServiceWarning{}, err
-		}
-	}
-	return protocol.ServiceWarning{Kind: kind, Message: fmt.Sprintf("the %s service's start failed: %s.%s To try again, run autark8s-dev service start %s --namespace %s",
-		serviceName(kind), message, certificate, kind, namespace)}, nil
+// startWarning says why a service's start failed, and how to try again.
+func startWarning(namespace string, kind protocol.ServiceKind, failure error) protocol.ServiceWarning {
+	return protocol.ServiceWarning{Kind: kind, Message: fmt.Sprintf("the %s service's start failed: %s. To try again, run autark8s-dev service start %s --namespace %s",
+		serviceName(kind), answered(failure).Message, kind, namespace)}
 }
 
-// servedCertificate is a sentence on the certificate a running service serves: that it ended, that its CA was replaced,
-// or when it ends. It is empty for a service with none in the record.
+// answered is a failure as the engine answers it.
+func answered(err error) *protocol.Error {
+	var answer *protocol.Error
+	if errors.As(err, &answer) {
+		return answer
+	}
+	return &protocol.Error{Code: protocol.CodeInternal, Message: err.Error()}
+}
+
+// servedCertificate is what a sentence on a running service goes on with about the certificate it serves: that it ended,
+// that its CA was replaced, or when it ends. It is empty for a service with none in the record.
 func (e *Engine) servedCertificate(ctx context.Context, namespace string, kind protocol.ServiceKind) (string, error) {
 	ends, err := e.certificateEnds(ctx, namespace, kind)
 	if err != nil || ends == nil {
@@ -299,11 +299,11 @@ func (e *Engine) servedCertificate(ctx context.Context, namespace string, kind p
 	until := ends.UTC().Format(time.DateTime + " MST")
 	switch now := e.now(); {
 	case now.After(*ends):
-		return " Its certificate ended " + until + ".", nil
+		return ". Its certificate ended " + until, nil
 	case checkCertificate(held, ca.Root, serviceNames(kind, e.suffix(namespace)), now) != nil:
-		return " Its certificate is from a CA that was replaced: clients that trust this workstation's store refuse it.", nil
+		return ". Its certificate is from a CA that was replaced: clients that trust this workstation's store refuse it", nil
 	}
-	return " Its certificate ends " + until + ".", nil
+	return ". Its certificate ends " + until, nil
 }
 
 // ensureService starts a namespace's DNS service when it does not run, and then its ACME service, as before one of its

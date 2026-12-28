@@ -268,7 +268,7 @@ func namespaceCommand(command string, flags *flag.FlagSet) request {
 					return err
 				}
 				for _, warning := range ns.Warnings {
-					fmt.Fprintf(w, "\nwarning: %s\n", warning.Message)
+					fmt.Fprintf(flags.Output(), "warning: %s\n", warning.Message)
 				}
 				return nil
 			}, err
