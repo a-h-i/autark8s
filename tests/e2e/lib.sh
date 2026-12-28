@@ -456,7 +456,7 @@ e2e_plain() {
 }
 
 e2e_host_ssh() {
-  e2e_adopter ssh -o ConnectTimeout=10 "root@$E2E_HOST_ADDRESS" "$@"
+  e2e_adopter ssh "root@$E2E_HOST_ADDRESS" "$@"
 }
 
 # e2e_stop_step: ends the running step and everything it started (its process group).
@@ -605,7 +605,7 @@ e2e_served_key() {
 
 # The system that unlocks the storage serves the same key as the installed one, and only it has /etc/initrd-release.
 e2e_installed_answers() {
-  e2e_host_ssh 'test ! -e /etc/initrd-release'
+  e2e_adopter ssh -o ConnectTimeout=10 "root@$E2E_HOST_ADDRESS" 'test ! -e /etc/initrd-release'
 }
 
 # Install: the host serves the key the install recorded, answers as the installed system, and each volume group of its host file
