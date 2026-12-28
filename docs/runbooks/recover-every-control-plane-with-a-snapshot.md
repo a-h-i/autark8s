@@ -10,7 +10,7 @@
 
 Run every command from the project's root, in one shell.
 
-If a result is not what a step says, stop, ask for help in [GitHub Discussions](https://github.com/a-h-i/autark8s/discussions), and never attach a snapshot or a secret there.
+**If a result is not what a step says, stop there.** Change nothing more, and keep every VM, disk and snapshot. Stay logged in: a logout can delete a snapshot in the runtime folder. Then go back to [a control plane has failed](../troubleshooting/control-plane-failed.md) and answer its questions again. If they lead you back here, or to nothing that fits, there are no steps for your case yet: leave everything as it is.
 
 ## 1. Before
 

@@ -17,7 +17,7 @@ flowchart TB
   with["Recover every control plane<br>with a snapshot"]
   without["Recover every control plane<br>without a snapshot"]
   stopped["A control plane's<br>VM is stopped"]
-  help["Ask for help"]
+  help["No steps yet:<br>keep everything"]
   dead["Remove a host that<br>is gone for good"]
   q1 -->|yes| q2a
   q1 -->|"no leader,<br>no answer,<br>or none runs"| q2b
@@ -74,21 +74,21 @@ ssh root@<host> virsh domstate <vm>
 With several, the first line here that fits any of them is yours:
 
 1. **The host doesn't answer:** [the host doesn't answer](#the-host-doesnt-answer).
-2. **`shut off`:** [a control plane's VM is stopped](control-plane-vm-stopped.md). Another state that isn't `running`: [ask for help](#ask-for-help).
-3. **An error,** but not `failed to get domain`: it doesn't show that the VM is gone. Ask for help.
+2. **`shut off`:** [a control plane's VM is stopped](control-plane-vm-stopped.md). Another state that isn't `running`: [there are no steps for it yet](#no-steps-for-your-case-yet).
+3. **An error,** but not `failed to get domain`: it doesn't show that the VM is gone, and [there are no steps for it yet](#no-steps-for-your-case-yet).
 4. **`running`, or `failed to get domain`,** which means that the VM is gone if both names are right:
 
-| Its VM   | Another one names a leader                                                                                                                                          | It is the only control plane                                                                                                                          | One of several, and none names a leader |
-| -------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------- |
-| **Runs** | No page covers it: ask for help                                                                                                                                     | Question 3 only if `talosctl -n <ip> service etcd` says `Failed`, or [etcd has no data](#etcd-has-no-data). Anything else, or no answer: ask for help | [Several are lost](#several-are-lost)   |
-| **Gone** | [Replace a control plane while etcd has quorum](../runbooks/replace-a-control-plane-while-etcd-has-quorum.md). You lose nothing. About 5 minutes on a small cluster | Question 3                                                                                                                                            | [Several are lost](#several-are-lost)   |
+| Its VM   | Another one names a leader                                                                                                                                          | It is the only control plane                                                                                                                                                                          | One of several, and none names a leader |
+| -------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------- |
+| **Runs** | [There are no steps for it yet](#no-steps-for-your-case-yet)                                                                                                        | Question 3 only if `talosctl -n <ip> service etcd` says `Failed`, or [etcd has no data](#etcd-has-no-data). Anything else, or no answer: [there are no steps for it yet](#no-steps-for-your-case-yet) | [Several are lost](#several-are-lost)   |
+| **Gone** | [Replace a control plane while etcd has quorum](../runbooks/replace-a-control-plane-while-etcd-has-quorum.md). You lose nothing. About 5 minutes on a small cluster | Question 3                                                                                                                                                                                            | [Several are lost](#several-are-lost)   |
 
 ### The host doesn't answer
 
 It may be your network. Don't accept a changed SSH host key without knowing why it changed.
 
 - **It is gone for good:** the server is off and never starts again with its disks: it broke or was cancelled. [Remove it](../runbooks/remove-a-host-that-is-gone-for-good.md): you lose its disks, and the page brings each cluster back. About 25 minutes for one small cluster.
-- **A recovery has begun since it went down, or may have:** keep it off, don't unlock its disks, and ask for help. Its VMs start with it: they can bring the old cluster back beside the new one, and writes are lost.
+- **A recovery has begun since it went down, or may have:** keep it off, and don't unlock its disks: there are no steps for this yet. Its VMs start with it: they can bring the old cluster back beside the new one, and writes are lost.
 - **Otherwise get it back:** [a host doesn't come back](host-boot-and-unlock.md). Then begin again at question 1.
 
 **Don't** take it out of `hosts` by hand, start another runbook, or wipe a control plane that still runs. `cluster sync` fails while a listed host doesn't answer; `autark8s check` still passes, since it only reads files.
@@ -109,11 +109,11 @@ folder="$(autark8s cluster runtime-folder <cluster>)" &&
   ls -l "$folder"
 ```
 
-Look for `etcd.snapshot`, then where you or another admin keep copies. A move's `etcd-before-move.snapshot` isn't tested: if it is all you have, ask for help.
+Look for `etcd.snapshot`, then where you or another admin keep copies. A move's `etcd-before-move.snapshot` isn't tested: if it is all you have, keep it, and [there are no steps for it yet](#no-steps-for-your-case-yet).
 
 | Its VM   | A snapshot: you lose what changed after it                                                                                                     | None anywhere                                                                                                                                                                                                                                       |
 | -------- | ---------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| **Runs** | [Restore etcd after quorum is lost](../runbooks/restore-etcd-after-quorum-is-lost.md). About 5 minutes on a small cluster                      | Don't wipe it: its disk may hold the only copy of the state. Ask for help                                                                                                                                                                           |
+| **Runs** | [Restore etcd after quorum is lost](../runbooks/restore-etcd-after-quorum-is-lost.md). About 5 minutes on a small cluster                      | Don't wipe it: its disk may hold the only copy of the state. [There are no steps for it yet](#no-steps-for-your-case-yet)                                                                                                                           |
 | **Gone** | [Recover every control plane with a snapshot](../runbooks/recover-every-control-plane-with-a-snapshot.md). About 10 minutes on a small cluster | [Recover every control plane without a snapshot](../runbooks/recover-every-control-plane-without-a-snapshot.md). You lose what only etcd held: Secrets made in the cluster, and each volume's link to its data. About 15 minutes on a small cluster |
 
 ### etcd has no data
@@ -137,9 +137,11 @@ Every recovery needs `talos/<cluster>/secrets.sops.yaml` and an age key that dec
 - **Your key doesn't decrypt it:** ask another admin to run the recovery.
 - **The file or every key is lost for good:** the cluster can't be recovered, even from a snapshot. You can [create a new one](../runbooks/create-a-cluster.md) from the project.
 
-## Ask for help
+## No steps for your case yet
 
-Ask in [GitHub Discussions](https://github.com/a-h-i/autark8s/discussions), with your answers to the questions and the exact errors. Discussions are public: never attach a snapshot, a secrets file, a kubeconfig or a talosconfig.
+Nobody has run a recovery for this case yet, so there are no steps we can vouch for. **Keep every VM, disk and snapshot,** leave running what runs, and start nothing that is off. Stay logged in: a logout can delete a snapshot in the runtime folder.
+
+When you have answered all the questions, you are welcome to tell us about your case in [GitHub Discussions](https://github.com/a-h-i/autark8s/discussions), with your answers and the exact errors. Discussions are public: never post a snapshot, a secrets file, a kubeconfig, a talosconfig or any other secret there.
 
 ## Healthy
 

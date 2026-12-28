@@ -6,7 +6,7 @@
 - **You lose:** with `no leader`, only writes that this control plane had not received. With an older snapshot, every change made after it.
 - **Time:** about 15 minutes on a small cluster.
 
-**If you don't see what a step says, stop:** change nothing, keep every VM, disk and snapshot, ask for help in [GitHub Discussions](https://github.com/a-h-i/autark8s/discussions), and never attach a snapshot or a secret there.
+**If you don't see what a step says, stop there.** Change nothing, and keep every VM, disk and snapshot. Stay logged in: a logout can delete a snapshot in the runtime folder. Then go back to [a control plane has failed](../troubleshooting/control-plane-failed.md) and answer its questions again. If they lead you back here, or to nothing that fits, there are no steps for your case yet: leave everything as it is.
 
 `<running>` is the control plane that still runs and `<ip>` its address, `10.32.<id>.<ip_last_octet>`, both from `topology/clusters/<cluster>.yaml`. Run every command from the project's root, in one shell.
 
@@ -149,7 +149,7 @@ Don't run `autark8s cluster bootstrap`, or `talosctl bootstrap` without a snapsh
    ```
 
    - Expected: `STATE` `Running` and `HEALTH` `OK`.
-   - **`Failed`, or not `Running` after a few minutes:** stop, and don't wipe again. A damaged snapshot shows only here.
+   - **`Failed`, or not `Running` after a few minutes:** stop here, and don't wipe again. Keep the node and every copy of the snapshot: there are no steps for this yet. A damaged snapshot shows only here.
 
    ```sh
    talosctl -n <ip> etcd members
@@ -175,7 +175,7 @@ Don't run `autark8s cluster bootstrap`, or `talosctl bootstrap` without a snapsh
    autark8s cluster sync <cluster>
    ```
 
-   OpenTofu may first say that something of the lost ones `has been deleted`: that is the loss. **Answer yes only when all of this is true of the plan below it.** Otherwise answer no and stop.
+   OpenTofu may first say that something of the lost ones `has been deleted`: that is the loss. **Answer yes only when all of this is true of the plan below it.** Otherwise answer no and stop here: keep `<running>` as it is and the snapshot. There are no steps for another plan yet.
 
    - Each lost control plane gets a new VM (`libvirt_domain`) and a new system disk (`libvirt_volume.system_controlplane`).
    - Every line with `libvirt_domain` or `libvirt_volume` says `will be created`, and names a lost control plane.
