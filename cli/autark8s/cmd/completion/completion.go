@@ -6,6 +6,9 @@
 package completion
 
 import (
+	"regexp"
+	"slices"
+
 	"github.com/spf13/cobra"
 
 	"github.com/a-h-i/autark8s/cli/autark8s/cmd/flags"
@@ -18,7 +21,10 @@ type Kind func(root string) ([]string, error)
 // Cluster is the kind of a cluster's name.
 var Cluster Kind = topology.Clusters
 
-// Names completes a command's first argument with the names of kind, and leaves the later ones to the shell.
+// offered matches a cluster's name as the schema allows it; the shell evaluates any other.
+var offered = regexp.MustCompile(`^[a-z][a-z0-9-]*$`)
+
+// Names completes a command's first argument with the names of kind the schema allows, and leaves the later ones to the shell.
 func Names(kind Kind) cobra.CompletionFunc {
 	return func(cmd *cobra.Command, args []string, _ string) ([]cobra.Completion, cobra.ShellCompDirective) {
 		if len(args) > 0 {
@@ -32,6 +38,7 @@ func Names(kind Kind) cobra.CompletionFunc {
 		if err != nil {
 			return nil, cobra.ShellCompDirectiveNoFileComp
 		}
+		names = slices.DeleteFunc(names, func(name string) bool { return !offered.MatchString(name) })
 		return names, cobra.ShellCompDirectiveNoFileComp
 	}
 }
