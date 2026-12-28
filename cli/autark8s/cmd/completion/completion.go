@@ -13,10 +13,11 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/a-h-i/autark8s/cli/autark8s/cmd/flags"
+	"github.com/a-h-i/autark8s/cli/internal/component"
 	"github.com/a-h-i/autark8s/cli/internal/topology"
 )
 
-// Kind lists the names of one sort that the project at root has.
+// Kind lists the names of one sort that a command of the project at root takes.
 type Kind func(root string) ([]string, error)
 
 // Cluster is the kind of a cluster's name.
@@ -24,6 +25,9 @@ var Cluster Kind = topology.Clusters
 
 // Host is the kind of a host's name.
 var Host Kind = topology.Hosts
+
+// Component is the kind of a component's name, each with its summary.
+var Component Kind = components
 
 type lineKey struct{}
 
@@ -38,13 +42,13 @@ func afterDash(cmd *cobra.Command) bool {
 	return len(line) > 0 && slices.Contains(line[:len(line)-1], "--")
 }
 
-// Names completes a command's first argument with the names of kind, and leaves the later ones to the shell.
-func Names(kind Kind) cobra.CompletionFunc {
+// Names completes a command's arguments with the names of one kind each, in order, and leaves those past them to the shell.
+func Names(kinds ...Kind) cobra.CompletionFunc {
 	return func(cmd *cobra.Command, args []string, _ string) ([]cobra.Completion, cobra.ShellCompDirective) {
-		if len(args) > 0 || afterDash(cmd) {
+		if len(args) >= len(kinds) || afterDash(cmd) {
 			return nil, cobra.ShellCompDirectiveDefault
 		}
-		return offer(cmd, kind)
+		return offer(cmd, kinds[len(args)])
 	}
 }
 
@@ -83,6 +87,15 @@ func Move(cmd *cobra.Command, args []string, typed string) ([]cobra.Completion, 
 		hosts[i] = vm + "=" + hosts[i]
 	}
 	return hosts, directive
+}
+
+// components lists the components the CLI carries, the same for every project.
+func components(string) ([]string, error) {
+	var names []string
+	for _, c := range component.List() {
+		names = append(names, cobra.CompletionWithDesc(c.Name, c.Summary))
+	}
+	return names, nil
 }
 
 // vmsOn lists the VMs that the cluster files of the project at root put on the host.

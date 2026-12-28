@@ -48,6 +48,35 @@ func TestNames(t *testing.T) {
 	}
 }
 
+func TestNamesOffersOneKindAPosition(t *testing.T) {
+	root := t.TempDir()
+	if err := os.WriteFile(filepath.Join(root, "autark8s.yaml"), nil, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	cmd := &cobra.Command{}
+	cmd.SetContext(context.Background())
+	flags.AddProject(cmd)
+	if err := cmd.ParseFlags([]string{"--project", root}); err != nil {
+		t.Fatal(err)
+	}
+	first := func(string) ([]string, error) { return []string{"ci"}, nil }
+	second := func(string) ([]string, error) { return []string{"app:zot"}, nil }
+	for _, c := range []struct {
+		args      []string
+		offers    []string
+		directive cobra.ShellCompDirective
+	}{
+		{nil, []string{"ci"}, cobra.ShellCompDirectiveNoFileComp},
+		{[]string{"ci"}, []string{"app:zot"}, cobra.ShellCompDirectiveNoFileComp},
+		{[]string{"ci", "app:zot"}, nil, cobra.ShellCompDirectiveDefault},
+	} {
+		offers, directive := Names(first, second)(cmd, c.args, "")
+		if !slices.Equal(offers, c.offers) || directive != c.directive {
+			t.Errorf("after %q: %q, %d", c.args, offers, directive)
+		}
+	}
+}
+
 func TestRepeatedOffersNoNameTwice(t *testing.T) {
 	root := t.TempDir()
 	if err := os.WriteFile(filepath.Join(root, "autark8s.yaml"), nil, 0o644); err != nil {

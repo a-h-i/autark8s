@@ -39,8 +39,8 @@ type Added struct {
 	component.Guidance
 }
 
-// AddComponent adds a component of the platform to a cluster's layers in the project at root. The
-// cluster's folder under kubernetes/ must exist. A cluster that already has it is left as it is.
+// AddComponent adds a component of the platform to a cluster's layers in the project at root. The cluster
+// needs its topology file and its folder under kubernetes/. A cluster that already has it is left as it is.
 func AddComponent(root, cluster, name string) (Added, error) {
 	if fact, ok := component.Removed(name); ok {
 		return Added{}, fmt.Errorf("%s is not offered: %s", name, instead(fact, cluster))
@@ -48,6 +48,9 @@ func AddComponent(root, cluster, name string) (Added, error) {
 	c, ok := component.Find(name)
 	if !ok {
 		return Added{}, fmt.Errorf("no component %q; there are:\n  %s", name, strings.Join(Components(), "\n  "))
+	}
+	if _, err := topology.ReadCluster(root, cluster); err != nil {
+		return Added{}, err
 	}
 	dir := topology.KubernetesDir(root, cluster)
 	if _, err := os.Stat(dir); errors.Is(err, os.ErrNotExist) {

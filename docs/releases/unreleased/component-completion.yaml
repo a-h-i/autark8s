@@ -1,0 +1,7 @@
+component: Added
+kind: cli
+body: |-
+  In a project, Tab after `autark8s cluster component add` offers the clusters, and after the cluster the components, each with its summary.
+custom:
+  Title: |-
+    Tab offers the clusters and components to `cluster component add`.

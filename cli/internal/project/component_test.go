@@ -99,6 +99,35 @@ func TestAddComponentTwiceChangesNothingTheSecondTime(t *testing.T) {
 	}
 }
 
+func TestAddComponentRefusesAClusterWithoutATopologyFileAndWritesNothing(t *testing.T) {
+	root := clusterWithLayers(t, editedKustomization)
+	for _, folder := range []string{"stray", "broken"} {
+		if err := writeNew(filepath.Join(root, "kubernetes", folder, "apps", "kustomization.yaml"), []byte(editedKustomization)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := os.MkdirAll(filepath.Join(root, "kubernetes", "settings"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := writeNew(topology.ClusterFile(root, "broken"), []byte("name: [\n")); err != nil {
+		t.Fatal(err)
+	}
+	before := tree(t, root)
+	for cluster, refusal := range map[string]string{
+		"settings": "the project has no cluster settings (" + topology.ClusterFile(root, "settings") + ")",
+		"stray":    "the project has no cluster stray (" + topology.ClusterFile(root, "stray") + ")",
+		"broken":   topology.ClusterFile(root, "broken") + ": yaml:",
+	} {
+		_, err := AddComponent(root, cluster, "app:zot")
+		if err == nil || !strings.HasPrefix(err.Error(), refusal) {
+			t.Errorf("%s: got %v, want %q", cluster, err, refusal)
+		}
+		if after := tree(t, root); !maps.Equal(before, after) {
+			t.Errorf("%s: the project changed: %q", cluster, slices.Sorted(maps.Keys(after)))
+		}
+	}
+}
+
 func TestAddComponentMakesAListTheFileLacksAndFillsAnEmptyOne(t *testing.T) {
 	root := clusterWithLayers(t, "apiVersion: kustomize.config.k8s.io/v1beta1\nkind: Kustomization\nresources: []\n")
 	withConfigs(t, root)
@@ -289,8 +318,12 @@ func TestAControllerWithAStarterGetsItsOwnFolderInTheControllersLayer(t *testing
 func TestAddComponentRefusesWhatWouldNotWork(t *testing.T) {
 	root := clusterWithLayers(t, editedKustomization)
 	path := filepath.Join(root, "kubernetes", "a", "controllers", "kustomization.yaml")
+	if err := writeNew(topology.ClusterFile(root, "c"), []byte("name: c\n")); err != nil {
+		t.Fatal(err)
+	}
 	for name, c := range map[string][3]string{
 		"an unknown component":        {"a", "infra:nope", `no component "infra:nope"`},
+		"a cluster the project lacks": {"d", "infra:external-secrets", "the project has no cluster d"},
 		"a cluster with no folder":    {"c", "infra:external-secrets", "the project has no kubernetes folder for cluster c"},
 		"a cluster with no data disk": {"b", "infra:openbao", "no node of b has a data disk"},
 	} {

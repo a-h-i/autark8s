@@ -1,0 +1,9 @@
+component: Changed
+kind: cli
+body: |-
+  `autark8s cluster component add` takes the clusters that have a file in `topology/clusters/`, as the other `cluster` commands do. It refuses any other folder under `kubernetes/`, such as `settings`, and writes nothing; until now it wrote into it. It also refuses a cluster whose topology file it can't read.
+custom:
+  Title: |-
+    A cluster folder with no topology file is refused.
+  Action: |-
+    if you add components to such a cluster, add its `topology/clusters/<cluster>.yaml` first.
