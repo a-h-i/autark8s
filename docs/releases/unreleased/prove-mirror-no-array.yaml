@@ -1,0 +1,7 @@
+component: Fixed
+kind: host
+body: |-
+  On a host without any array, whose host file puts the system on one, it printed an error of its own script. It now prints one `FAIL:` line that says so.
+custom:
+  Title: |-
+    `autark8s host prove mirror` names a host that has no array.
