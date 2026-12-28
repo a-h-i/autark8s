@@ -125,20 +125,31 @@ A diagram goes where a reader would otherwise build the picture in their head: w
 
 ## 10. A page is light to read
 
-A reader comes with one question, often in the middle of a task. A page that holds everything we know about its subject hides the answer. [The runbook guide](runbook-writing-guide.md#a-runbook-is-light-to-read) has what it means for steps.
+A reader comes with one question, often in the middle of a task. A page that holds everything we know about its subject hides the answer. [The runbook guide](runbook-writing-guide.md#a-runbook-is-light-to-read) has what it means for steps. For a page under Architecture, [section 11](#11-a-page-under-architecture-is-a-reference) wins over this one.
+
+The measure is the reader, never a count of links, sentences or items: what they need at this point, what they have to hold in their head, and whether they can find their place again. Some use a screen reader, or read in a second language.
 
 - **A sentence earns its place** by changing what the reader does, decides or understands about the page's one subject. The rest leaves the page.
-- **One point per bullet.** A bullet with a condition, an explanation and an exception is split, or loses two of them.
+- **One point per bullet.** A bullet with a condition, an explanation and an exception is split, so that the reader can tell which part is theirs.
 - **The common case comes first.** A rare one gets a line, or a page of its own.
-- **A link in the text is for what the reader needs at that point,** never back to the page they came from.
-- **Next steps and related concepts go in a `Further reading` list** at the end of the page, five items at most. A page that has none leaves it out.
-- **A page that outgrows its plan is cut, not explained.** Commands, stop conditions and warnings about lost data stay.
+- **A link in the text is for what the reader needs at that point:** each one is a decision whether to leave. None goes back to the page they came from, except from a [stop](runbook-writing-guide.md#a-stop-says-how-to-stop-safely).
+- **Next steps and related concepts go in a `Further reading` list** at the end of the page: the pages this reader is likely to want next, not every related one. A page that has none leaves it out.
+- **A page that outgrows its subject is cut or divided.** Commands, stop conditions and warnings about lost data stay.
+- **A review says what the reader would miss or get wrong, and where.** "The warning in step 3 comes after the command it guards" can be judged and fixed. A number, or "too long" alone, can't: name what the reader doesn't need.
 
 **How deep a page goes depends on what its reader came for:**
 
 - **To do something** (get started, capabilities, runbooks, procedures, troubleshooting): only what the task needs.
 - **To understand a term** (concepts): a brief explanation, and how to tell which case applies to them. How autark8s uses it, and why, is in `design/`.
 - **To look something up** (project, CLI, playbooks): every field, flag and default, in tables. The text around them stays light.
-- **To dig into how and why** (`design/`, `design/research/` included): reasons, alternatives, limits and sources, at the length they need. These pages are for adopters, contributors and maintainers alike, and are still readable.
+- **To dig into how and why** (`design/`, `design/research/` included): reasons, alternatives, limits and sources, at the length they need, as section 11 says.
 
-Whoever hands a page to the maintainer has read it once as its reader would, and has cut it.
+Whoever hands a page to the maintainer has read it once as its reader would, and has fixed what stood in that reader's way.
+
+## 11. A page under Architecture is a reference
+
+These are the pages `web-docs/nav.yaml` lists under Architecture, all in `design/`. Maintainers look things up there. Adopters learn from them how things are done and why, safety above all.
+
+- **Such a page is never made light by dropping a reason, a limit, a guarantee, a rejected alternative or a source.** Without the reason, a maintainer undoes a choice that still holds. Without the limit, an adopter relies on what was never promised.
+- **It is made readable by its order,** so that one part can be read and understood alone: a summary before the detail, one subject per section under a heading that names it, and a table or a picture where it helps.
+- **A page that is too much at once is divided, not shortened:** into sections, or into pages that link to each other. All it held is still there.

@@ -44,20 +44,40 @@ A runbook is followed by someone doing the work, often under pressure. It is a c
 - **What doesn't change what the reader does leaves the page.**
 - **It doesn't state what the reader obviously has.** Nobody moves a control plane without a cluster and a host to move it to, so no section lists them.
 - **It doesn't repeat what a command says itself.** Where a command's refusal needs a next step, one line says so where the command is.
-- **One stop rule, stated once at the top:** if a result is not what a step says, stop and ask for help. A step adds its own only where the answer to a mismatch is something else.
-- **No link the reader must follow to go on,** but the hand-off to a procedure the step uses, and few others.
+- **One [stop](#a-stop-says-how-to-stop-safely), stated once near the top,** for any result that is not what a step says.
+- **No link the reader must follow to go on,** but the hand-off to a procedure the step uses. Each link is one more decision, and a reader who leaves has to find their place again.
 - **A picture where the reader would otherwise build one in their head,** such as what runs before, during and after. [The documentation guide](documentation-guide.md#9-diagrams) says when, and how many.
-- **A change says what it did to the length:** the words before the first step, and the longest step, before and after. A page that grew says what the new words let the reader do.
+- **A change that makes a page longer says what the new words let the reader do.** A review says [what the reader would miss or get wrong](documentation-guide.md#10-a-page-is-light-to-read).
 
 ## A runbook knows where its knowledge ends
 
 A path was run on some clusters, not on every one. A runbook is not all-knowing, and neither are its authors.
 
-- **It covers the case that was run,** and its opening says which. A reader outside it gets a stop and a way to ask for help, never a branch nobody ran.
+- **It covers the case that was run,** and its opening says which. A reader outside it gets a [stop](#a-stop-says-how-to-stop-safely), never a branch nobody ran.
 - **It doesn't invent recovery steps for a fault nobody has seen.** Once it is seen, it gets a troubleshooting page that says what was seen. A guard against a known way to lose data stays, seen or not: the warning rule below decides.
 - **It doesn't decide what is the operator's to decide.** Their workloads, data and environment are theirs: the page says where to look and leaves the judgement. "Inspect the cluster: its nodes, deployments and pods", not a rule for which of their pods to delete.
 - **It doesn't say how another system behaves** unless a step depends on it and a run showed it.
-- **A warning stays only where ignoring it can lose data or leave the reader with no way on.** A review that asks for a sentence says which of the two it prevents.
+- **A warning stands wherever ignoring it can lose data or leave the reader with no way on,** and only there: among many, the one that matters is missed. A review that asks for a sentence says which of the two it prevents.
+
+## A stop says how to stop safely
+
+Someone who sees something unexpected needs to know at once what not to touch and where to go. A stop says both, in this order:
+
+1. **What to leave alone and what to keep.**
+2. **Which of our pages comes next.** Where none covers the case, that there are no steps for it yet.
+
+On a recovery page, for example:
+
+```markdown
+**If a step shows something else, stop there.** Change nothing, and keep every VM, disk and snapshot. Then go back to [A control plane has failed](../troubleshooting/control-plane-failed.md) and answer its questions again. If they lead you back here, there are no steps for your case yet: leave everything as it is.
+```
+
+An ordinary runbook, such as adding an app, needs less: stop, and where to look.
+
+- **Follow the link as the stopped reader would, from each step.** It can lead back to the same page, or to a command the stop forbids, such as a second wipe. A step where that happens has its own stop.
+- **"Nothing is lost" and the like stand only where they are true at every step the stop covers.** A reader decides on them what may be thrown away.
+- **A stop, a condition or a warning is never removed to make a page smoother.** A stop with nowhere to go is a gap in our pages: the change that finds it says so.
+- **A stop never sends the reader to GitHub Discussions.** They need to know now what to leave alone, and an answer there takes time. Only [a control plane has failed](../troubleshooting/control-plane-failed.md) keeps a link, for a reader who has answered all its questions. Beside it stands what never to post there: a snapshot or a secret.
 
 ## Troubleshooting stands apart
 
@@ -69,13 +89,18 @@ A recovery page is read in an outage, possibly at night, by someone who is one w
 
 ### On every recovery page
 
-- **The first screen** has no paragraph or bullet longer than two sentences and at most one link, the way out: "Not sure?".
+These prevent damage, and hold without exception:
+
 - **One decision per code block.** A command that makes a change and the check after it are two blocks, and a command that asks stands alone: a pasted block runs past the point where the reader should stop.
-- **What guards a command stands above it:** the warning, and what must be true.
-- **A command that asks is answered on the page.** Where the step makes the change, the page lists what the command should show: yes when it does, otherwise no and stop. Where the change must not be made, the answer is no.
-- **Every "don't" and "stop" says what to do instead,** even if that is to change nothing and ask for help.
-- **"Ask for help" is one link a page, in its stop rule,** straight to the repository's GitHub Discussions, with the warning in the same sentence: never attach a snapshot or a secret there. Later stops say it in plain words. Only a page whose questions the reader brings along, such as [a control plane has failed](../troubleshooting/control-plane-failed.md), keeps a section for it.
-- **After a command: "Expected".** What nobody knows is asked in review, never guessed on the page.
+- **What guards a command stands above it:** the warning, and what must be true. Below it, it is read too late.
+- **A command that asks is answered on the page.** Where the step makes the change, the page lists what the command should show: yes when it does, otherwise no and stop. Where the change must not be made, the answer is no. A question the page doesn't mention invites a yes.
+- **Every "don't" says what to do instead,** even if that is to change nothing. Someone in an outage does something.
+- **After a command: "Expected".** Without it the reader can't tell when to stop. What nobody knows is asked in review, never guessed on the page.
+
+These let a tired reader follow, also one who uses a screen reader or reads in a second language:
+
+- **The first screen tells them whether this is their page, and what not to do.** Its sentences are short. Each link there is one more decision before anything is done, so it has those that lead a reader away safely, "Not sure?" and the stop's, and few others.
+- **A step asks them to hold in their head only what that step needs.**
 - **Each value is explained where it is first needed,** with the file that holds it. It never comes from the API while the API is down.
 - **A term the reader may not know,** such as etcd's or Talos's, gets half a sentence on what it is.
 - **The machine that runs the VMs is a "host",** as on every other page, and isn't explained again.
@@ -86,7 +111,7 @@ A recovery page is read in an outage, possibly at night, by someone who is one w
 
 Its file name is a verb, then the case in the entry page's words: `recover-every-control-plane-with-a-snapshot`.
 
-It opens with five bullets, each two sentences at most. "Not sure?" and its link don't count:
+It opens with these five bullets, always in this order, so that a reader who opened the wrong page sees it here. Each says only what that takes:
 
 ```markdown
 - **The goal:** <what is true when it is done>
@@ -105,7 +130,7 @@ It opens with five bullets, each two sentences at most. "Not sure?" and its link
 
 The entry page is the troubleshooting page that leads each case to its runbook.
 
-- **Its first screen** says in one sentence who it is for, then whether there is time, and what not to do until the case is known.
+- **Its first screen** says who it is for, then whether there is time, and what not to do until the case is known.
 - **Then it asks questions,** in an order where each needs only the answers before it. A question has its command, and under it every answer the command can give.
 - **Every answer leads somewhere:** a page, the next question, or a passage on the same page.
 - **A link to a runbook says what is lost and how long it takes.** It is the last moment to notice a wrong choice.
