@@ -3,7 +3,7 @@
 - **The goal:** the project, its clusters and its hosts run a newer release of autark8s.
 - **Triggered by:** a new release, which its notes on [the GitHub release](https://github.com/a-h-i/autark8s/releases) announce, or a fix the project needs.
 
-`autark8s update` moves the project's files; it never touches a cluster or a host and pushes nothing. The deploy is the merge of its branch and the steps the release notes give. Run every command from the project's root. If a result is not what a step says, stop and ask for help.
+`autark8s update` moves the project's files; it never touches a cluster or a host and pushes nothing. The deploy is the merge of its branch and the steps the release notes give. Run every command from the project's root. If a result is not what a step says, stop. Before the merge, don't merge. If it was `update` that stopped on a version, [when `update` stops](#when-update-stops) says how to go on or give up. After the merge, answer no when a command asks. [Troubleshooting](../troubleshooting/README.md) lists its pages by what you see.
 
 A v0.0 project's CLI has no `update`: its first update needs v0.1's or a newer CLI, so start with [section 1](#1-the-first-update-of-an-older-project). Any other project starts at [section 2](#2-the-update).
 
@@ -24,7 +24,7 @@ It needs the GitHub CLI (`gh`), installed and logged in. A v0.0 project's CLI do
      --signer-workflow a-h-i/autark8s/.github/workflows/release.yaml --source-ref refs/tags/@AUTARK8S_TAG@
    ```
 
-   - Expected: it exits with status 0 (in a terminal it prints `Verification succeeded!`). Anything else, stop: the archive isn't the release's.
+   - Expected: it exits with status 0 (in a terminal it prints `Verification succeeded!`). Anything else, stop, and don't run it: [a failed check](#what-update-verifies) says what to do.
 
 3. **Run the update with that release's CLI,** from the project's root:
 
@@ -128,7 +128,7 @@ Check: `mise run check`, then the release notes' own steps for each version.
 - **The platform's artifact,** of every version in the range: the cosign signature on the digest `ghcr.io/a-h-i/autark8s/kubernetes:<version>` names, by the release workflow of `a-h-i/autark8s` run on that version's tag, at a commit GitHub shows on `main`, or on `release/vX.Y` for the version's own minor line. The digest written into each cluster's `OCIRepository` is the verified one.
 - **The platform's OpenTofu modules,** of every version in the range, and of the release the project pins when the project pins them by `?digest=`: the cosign signature on the digest `ghcr.io/a-h-i/autark8s/tofu:<version>` names, by the same workflow. A module `source` on `ghcr.io` is pinned by that digest alone, `?digest=sha256:…`: OpenTofu refuses a source with both `?tag=` and `?digest=`. A source by digest must be the verified digest of the release the project pins, or `update` refuses it and lists it. A project made before v0.1.0 has its sources by `?tag=`; v0.1.0's commit replaces each with the verified `?digest=`.
 - **The target CLI** before it runs. The same workflow must attest its build. Updates ending on a release that ships a tools archive also verify that archive.
-- **A failed check** stops `update` with no branch made and every file as it was. It names the version, what failed and what cosign or GitHub said. No flag skips a check. A network that can't reach `ghcr.io` or `api.github.com` fails it too. Don't go on with a release whose signature or attestation is refused: ask the maintainers.
+- **A failed check** stops `update` with no branch made and every file as it was. It names the version, what failed and what cosign or GitHub said. No flag skips a check. A network that can't reach `ghcr.io` or `api.github.com` fails it too. **Don't go on with a release whose signature or attestation is refused:** someone else may have built it. If what cosign or GitHub said is about the network, fix that and run it again. Otherwise stay on the release you have, and report it privately, as [the security policy](../../SECURITY.md#reporting-a-vulnerability) says.
 - **A cluster on a mirror:** its `OCIRepository` has no `verify` block, so its Flux checks nothing. For every version in the update range, patches included, `update` reads the digest the mirror's tag names, and writes it only when it equals the verified one on `ghcr.io`. The mirror must hold every version in the range, not only the ones a cluster deploys: when any digest differs, or the mirror can't be read for any version, it stops before any file changes. It warns at the start and at the end, naming the cluster and its artifact address: that cluster's Flux deploys each release unverified.
 - **Modules on a mirror** keep their `?tag=`. `update` checks the mirror's tag the same way, and warns that OpenTofu fetches that cluster's modules unverified.
 - **What it doesn't verify:** the Ansible collections, which `ansible-galaxy` fetches later and checks no signature of, and, on a mirror, what Flux deploys and OpenTofu fetches later.

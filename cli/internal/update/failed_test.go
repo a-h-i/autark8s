@@ -100,6 +100,31 @@ func TestAnUpdateWhoseFirstStepFailsCanBeAbortedOrContinued(t *testing.T) {
 	}
 }
 
+// It changes PATH, so it is not parallel.
+func TestAnAbortWhoseGitWasInterruptedIsNotDone(t *testing.T) {
+	root := newProject(t, pinned, "a")
+	start := git(t, root, "rev-parse", "HEAD")
+	o := failingAtV003()
+	if _, err := runUpdate(t, root, o); err == nil {
+		t.Fatal("the update did not fail")
+	}
+	real, err := exec.LookPath("git")
+	if err != nil {
+		t.Fatal(err)
+	}
+	bin, path := t.TempDir(), os.Getenv("PATH")
+	if err := os.WriteFile(filepath.Join(bin, "git"), []byte("#!/bin/sh\ncase \"$*\" in *show-ref*) kill -INT $$ ;; esac\nexec "+real+" \"$@\"\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", bin+string(os.PathListSeparator)+path)
+	res, err := runWith(t, root, o, update.Abort)
+	if err == nil || !strings.Contains(err.Error(), "signal: interrupt") || strings.Contains(res.out, "update aborted") {
+		t.Errorf("error %v, output:\n%s", err, res.out)
+	}
+	t.Setenv("PATH", path)
+	aborted(t, root, start, o)
+}
+
 func TestAnUpdateWhoseCommitAHookRefusesCanBeAbortedOrContinued(t *testing.T) {
 	t.Parallel()
 	for _, then := range []string{"abort", "continue"} {

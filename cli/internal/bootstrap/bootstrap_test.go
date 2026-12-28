@@ -76,7 +76,7 @@ case " $* " in
 	*" get nodes "*) late nodes && seq -f 'node/n%g' 50 ;;
 	*" get crd "*) [[ ! -e $S/unreachable ]] || { echo "connection refused" >&2; exit 1; }; [[ ! -e $S/managed ]] || echo crd ;;
 	*" get "*) if grep -qxF -- "$2/$5" $S/managed 2>/dev/null; then echo found; fi ;;
-	*" -f - "*) cat >$S/applied-$(ls $S | grep -c '^applied-').yaml ;;
+	*" -f - "*) [[ ! -e $S/slow ]] || trap '' TERM; cat >$S/applied-$(ls $S | grep -c '^applied-').yaml; [[ ! -e $S/slow ]] || sleep 0.5 ;;
 esac
 `)
 	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
@@ -129,7 +129,12 @@ func (c testCluster) answer(t *testing.T, name, text string) {
 // run plans and installs the phases, and returns the plan's steps and what was logged.
 func (c testCluster) run(t *testing.T, phases ...Phase) (string, error) {
 	t.Helper()
-	ctx, env := context.Background(), envOf(t, c.root)
+	return c.runContext(context.Background(), t, phases...)
+}
+
+func (c testCluster) runContext(ctx context.Context, t *testing.T, phases ...Phase) (string, error) {
+	t.Helper()
+	env := envOf(t, c.root)
 	b, err := Build(ctx, env, release.GitHub{}, "ci", phases, t.TempDir())
 	if err != nil {
 		return "", err
@@ -418,6 +423,30 @@ func TestThePhasesWaitForTheClusterAndGiveUp(t *testing.T) {
 		c.answer(t, file, "1000")
 		if _, err := c.run(t, CNI, Security); err == nil || !strings.Contains(err.Error(), says) {
 			t.Errorf("%s: %v", file, err)
+		}
+	}
+}
+
+func TestACancelDuringTheLastApplyIsAnErrorOnlyWhenWorkIsLeft(t *testing.T) {
+	for _, phases := range [][]Phase{{Security}, {Security, Flux}} {
+		c := newCluster(t)
+		c.answer(t, "slow", "")
+		ctx, cancel := context.WithCancel(t.Context())
+		defer cancel()
+		go func() {
+			for ctx.Err() == nil {
+				if _, err := os.Stat(filepath.Join(c.state, "applied-0.yaml")); err == nil {
+					cancel()
+				}
+				time.Sleep(5 * time.Millisecond)
+			}
+		}()
+		out, err := c.runContext(ctx, t, phases...)
+		if ctx.Err() == nil {
+			t.Fatal("nothing was applied")
+		}
+		if left := len(phases) > 1; left != (err != nil) || left && err.Error() != "context canceled in the flux phase; run the command again to finish" || !strings.HasSuffix(out, "security: done\n") {
+			t.Errorf("%v: error %v\n%s", phases, err, out)
 		}
 	}
 }

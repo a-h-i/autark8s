@@ -13,7 +13,6 @@ import (
 	"runtime"
 	"slices"
 	"strings"
-	"syscall"
 	"testing"
 
 	"github.com/a-h-i/autark8s/cli/autark8s/cmd/interact"
@@ -119,8 +118,13 @@ func (p syncProject) setNode(t *testing.T, node string) {
 // sync runs cluster sync ci with args and fails the test when the run left anything in its private folder.
 func (p syncProject) sync(t *testing.T, in io.Reader, args ...string) (string, error) {
 	t.Helper()
+	return p.syncContext(t.Context(), t, in, args...)
+}
+
+func (p syncProject) syncContext(ctx context.Context, t *testing.T, in io.Reader, args ...string) (string, error) {
+	t.Helper()
 	os.Remove(filepath.Join(p.answers, "calls"))
-	out, err := runIn(t, in, append([]string{"--project", p.root, "cluster", "sync", "ci"}, args...)...)
+	out, err := runContext(ctx, in, append([]string{"--project", p.root, "cluster", "sync", "ci"}, args...)...)
 	left, _ := filepath.Glob(filepath.Join(p.runtimeDir, "autark8s", "*", "*", "ci", ".private.*"))
 	if len(left) > 0 {
 		t.Errorf("left behind: %v", left)
@@ -241,12 +245,13 @@ func TestSyncOnlyShowsATopologyEditUntilItIsAgreedTo(t *testing.T) {
 }
 
 // interrupting is a terminal where the person answers with Ctrl-C.
-type interrupting struct{ t *testing.T }
+type interrupting struct {
+	t      *testing.T
+	cancel context.CancelFunc
+}
 
 func (i interrupting) Read([]byte) (int, error) {
-	if err := syscall.Kill(os.Getpid(), syscall.SIGINT); err != nil {
-		i.t.Error(err)
-	}
+	i.cancel()
 	<-i.t.Context().Done()
 	return 0, io.EOF
 }
@@ -256,7 +261,9 @@ func TestCtrlCAtTheQuestionChangesNothing(t *testing.T) {
 	p.setNode(t, oneDisk)
 	p.answer(t, "plan", "2")
 	before := p.files(t)
-	if _, err := p.sync(t, interact.AsTerminal(interrupting{t})); !errors.Is(err, context.Canceled) || p.files(t) != before || slices.Contains(p.calls(t), "tofu:apply") {
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	if _, err := p.syncContext(ctx, t, interact.AsTerminal(interrupting{t, cancel})); !errors.Is(err, context.Canceled) || p.files(t) != before || slices.Contains(p.calls(t), "tofu:apply") {
 		t.Errorf("%v, ran %v", err, p.calls(t))
 	}
 }

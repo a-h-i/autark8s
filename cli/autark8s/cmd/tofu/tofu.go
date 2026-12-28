@@ -12,7 +12,6 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/a-h-i/autark8s/cli/autark8s/cmd/flags"
-	"github.com/a-h-i/autark8s/cli/autark8s/cmd/interact"
 	"github.com/a-h-i/autark8s/cli/internal/tofu"
 	"github.com/a-h-i/autark8s/cli/internal/tool"
 )
@@ -57,7 +56,6 @@ func Run(cmd *cobra.Command, args []string, rootOf func(projectRoot, name string
 
 // open opens the root, with a Talos certificate when the tofu command needs one.
 func open(cmd *cobra.Command, projectRoot, root string, certificate bool) (tofu.Root, error) {
-	defer interact.Interruptible(cmd)()
 	env, err := tool.For(projectRoot)
 	if err != nil {
 		return tofu.Root{}, err

@@ -341,6 +341,33 @@ func TestAddComponentRefusesWhatWouldNotWork(t *testing.T) {
 	}
 }
 
+func TestAddComponentWritesNothingWhenALayerCannotTakeItsEntries(t *testing.T) {
+	for what, c := range map[string]struct{ layer, content, component, want string }{
+		"no controllers kustomization": {"controllers", "", "infra:cloudnative-pg", "no such file"},
+		"no apps kustomization":        {"apps", "", "app:zot", "no such file"},
+		"resources that is not a list": {"controllers", "resources: x\n", "infra:cloudnative-pg", "resources is not a list"},
+	} {
+		root := clusterWithLayers(t, editedKustomization)
+		withConfigs(t, root)
+		file := filepath.Join(root, "kubernetes", "a", c.layer, "kustomization.yaml")
+		if err := os.Remove(file); err != nil && !errors.Is(err, os.ErrNotExist) {
+			t.Fatal(err)
+		}
+		if c.content != "" {
+			if err := writeNew(file, []byte(c.content)); err != nil {
+				t.Fatal(err)
+			}
+		}
+		before := snapshot(t, root)
+		if _, err := AddComponent(root, "a", c.component); err == nil || !strings.Contains(err.Error(), file) || !strings.Contains(err.Error(), c.want) {
+			t.Errorf("%s: got %v, want %s and %q", what, err, file, c.want)
+		}
+		if !maps.Equal(before, snapshot(t, root)) {
+			t.Errorf("%s: a refused run wrote to the project", what)
+		}
+	}
+}
+
 func TestAClustersKubernetesFolderPinsTheReleaseItIsGiven(t *testing.T) {
 	root := tofuProject(t)
 	digest := "sha256:" + strings.Repeat("ab", 32)

@@ -36,7 +36,6 @@ func bootstrapCommand() *cobra.Command {
 		Args:              cobra.MaximumNArgs(1),
 		ValidArgsFunction: completion.Names(completion.Cluster),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			defer interact.Interruptible(cmd)()
 			phases := bootstrap.Phases
 			if cmd.Flags().Changed("only") {
 				phase, err := bootstrap.ParsePhase(only)

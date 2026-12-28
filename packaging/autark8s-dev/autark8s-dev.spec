@@ -18,7 +18,7 @@ Version:        0.2.3
 Release:        1%{?dist}
 Summary:        Runs an autark8s project on a workstation, with local VMs as its hosts
 # The package's own code is MPL-2.0; the rest is what its modules, vendored, and Go's library are under.
-License:        MPL-2.0 AND BSD-3-Clause AND BSD-2-Clause AND MIT AND blessing
+License:        MPL-2.0 AND Apache-2.0 AND BSD-3-Clause AND BSD-2-Clause AND MIT AND blessing
 URL:            https://autark8s.org
 VCS:            git:https://github.com/a-h-i/autark8s.git
 BugURL:         https://github.com/a-h-i/autark8s/issues
@@ -61,7 +61,7 @@ which the package makes, may use the network daemon.
 cp -p %{SOURCE1} .
 
 %build
-CGO_ENABLED=0 GOPROXY=off GOCACHE=$PWD/.cache go build -mod=vendor -buildmode=pie -trimpath -ldflags '-s -w' -o bin/ ./cmd/...
+CGO_ENABLED=0 GOPROXY=off GOCACHE=$PWD/.cache go build -mod=vendor -buildmode=pie -trimpath -ldflags '-s -w -X main.version=%{version}-%{release}' -o bin/ ./cmd/...
 
 %install
 install -D -p -m 0755 -t %{buildroot}%{_bindir} bin/*

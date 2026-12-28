@@ -39,7 +39,7 @@ func newVMs(t *testing.T, stopLimit time.Duration, running ...string) (vms, *fak
 func TestAStopWithinTheLimitAsksTheGuestAndCutsNoPower(t *testing.T) {
 	v, m := newVMs(t, 2*time.Second, "srv-0001")
 	began := time.Now()
-	if err := v.Stop(context.Background(), []string{"srv-0001"}); err != nil {
+	if err := v.Stop(context.Background(), "srv-0001"); err != nil {
 		t.Fatal(err)
 	}
 	if _, running := m.vm(unit("srv-0001")); running || m.shutdowns != 1 || m.kills != 0 || time.Since(began) >= v.stopLimit {
@@ -58,7 +58,7 @@ func TestAStopReturnsOnlyOnceTheGuestHasShutDown(t *testing.T) {
 		delete(m.vms, unit("srv-0001"))
 	}()
 	began := time.Now()
-	if err := v.Stop(context.Background(), []string{"srv-0001"}); err != nil {
+	if err := v.Stop(context.Background(), "srv-0001"); err != nil {
 		t.Fatal(err)
 	}
 	took := time.Since(began)
@@ -68,19 +68,18 @@ func TestAStopReturnsOnlyOnceTheGuestHasShutDown(t *testing.T) {
 }
 
 func TestAStopAtTheLimitCutsThePower(t *testing.T) {
-	v, m := newVMs(t, 300*time.Millisecond, "srv-0001", "srv-0002")
+	v, m := newVMs(t, 300*time.Millisecond, "srv-0001")
 	m.ignoreShutdown = true
 	began := time.Now()
 	ctx, cancel := context.WithTimeout(context.Background(), v.stopLimit)
 	defer cancel()
-	if err := v.Stop(ctx, []string{"srv-0001", "srv-0002"}); err != nil {
+	if err := v.Stop(ctx, "srv-0001"); err != nil {
 		t.Fatal(err)
 	}
 	took := time.Since(began)
-	_, first := m.vm(unit("srv-0001"))
-	_, second := m.vm(unit("srv-0002"))
-	if first || second || m.shutdowns != 2 || m.kills != 2 || took < v.stopLimit-50*time.Millisecond || took > v.stopLimit+time.Second {
-		t.Fatalf("running %v %v, %d shutdowns, %d kills, after %s", first, second, m.shutdowns, m.kills, took)
+	_, running := m.vm(unit("srv-0001"))
+	if running || m.shutdowns != 1 || m.kills != 1 || took < v.stopLimit-50*time.Millisecond || took > v.stopLimit+time.Second {
+		t.Fatalf("running %v, %d shutdowns, %d kills, after %s", running, m.shutdowns, m.kills, took)
 	}
 	if left := m.left["kill"]; left < killTimeout-5*time.Second || left > killTimeout {
 		t.Fatalf("the power cut had %s", left)
@@ -91,7 +90,7 @@ func TestAStopWhoseQMPSocketDoesNotAnswerCutsThePowerAtOnce(t *testing.T) {
 	v, m := newVMs(t, 2*time.Second, "srv-0001")
 	m.shutdownFailure = errors.New("the VM's QMP socket sent no greeting")
 	began := time.Now()
-	if err := v.Stop(context.Background(), []string{"srv-0001"}); err != nil {
+	if err := v.Stop(context.Background(), "srv-0001"); err != nil {
 		t.Fatal(err)
 	}
 	if _, running := m.vm(unit("srv-0001")); running || m.kills != 1 || time.Since(began) >= v.stopLimit {
@@ -101,7 +100,7 @@ func TestAStopWhoseQMPSocketDoesNotAnswerCutsThePowerAtOnce(t *testing.T) {
 
 func TestAStopOfAUnitThatIsGoneAsksAndCutsNothing(t *testing.T) {
 	v, m := newVMs(t, 2*time.Second)
-	if err := v.Stop(context.Background(), []string{"srv-0001"}); err != nil {
+	if err := v.Stop(context.Background(), "srv-0001"); err != nil {
 		t.Fatal(err)
 	}
 	if m.shutdowns != 0 || m.kills != 0 {
@@ -112,7 +111,7 @@ func TestAStopOfAUnitThatIsGoneAsksAndCutsNothing(t *testing.T) {
 func TestAStopForgetsAFailedUnitWithoutAskingItsGuest(t *testing.T) {
 	v, m := newVMs(t, 2*time.Second, "srv-0001")
 	m.set(unit("srv-0001"), protocol.VMFailed)
-	if err := v.Stop(context.Background(), []string{"srv-0001"}); err != nil {
+	if err := v.Stop(context.Background(), "srv-0001"); err != nil {
 		t.Fatal(err)
 	}
 	if _, held := m.vm(unit("srv-0001")); held || m.shutdowns != 0 || m.kills != 1 {
@@ -126,7 +125,7 @@ func TestAStopWhoseRequestEndsCutsThePowerAtOnce(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	time.AfterFunc(200*time.Millisecond, cancel)
 	began := time.Now()
-	if err := v.Stop(ctx, []string{"srv-0001"}); err != nil {
+	if err := v.Stop(ctx, "srv-0001"); err != nil {
 		t.Fatal(err)
 	}
 	if _, running := m.vm(unit("srv-0001")); running || m.kills != 1 || time.Since(began) > 2*time.Second {
@@ -199,14 +198,13 @@ func TestAStartRunsTheVMOnTheServersFiles(t *testing.T) {
 	}
 }
 
-func TestAStopCutsEveryUnitsPowerThoughOneCutFails(t *testing.T) {
+func TestCutTriesEveryUnitThoughOneCutFails(t *testing.T) {
 	v, m := newVMs(t, 300*time.Millisecond, "srv-0001", "srv-0002", "srv-0003")
-	m.ignoreShutdown = true
 	m.killFailure = map[string]error{unit("srv-0002"): fail(protocol.CodeInternal, "systemctl --user stop %s: exit status 1", unit("srv-0002"))}
-	err := v.Stop(context.Background(), []string{"srv-0001", "srv-0002", "srv-0003"})
+	err := v.Cut(context.Background(), []string{"srv-0001", "srv-0002", "srv-0003"})
 	var failure *protocol.Error
 	if !errors.As(err, &failure) || failure.Code != protocol.CodeInternal || failure.Message != "systemctl --user stop autark8s-dev-srv-0002.service: exit status 1" {
-		t.Fatalf("the stop answered %v", err)
+		t.Fatalf("the cut answered %v", err)
 	}
 	_, first := m.vm(unit("srv-0001"))
 	_, third := m.vm(unit("srv-0003"))

@@ -21,6 +21,7 @@ import (
 	"github.com/creack/pty"
 
 	"github.com/a-h-i/autark8s/cli/internal/openssh"
+	"github.com/a-h-i/autark8s/cli/internal/tool"
 )
 
 // checked holds whatever options follow it: ssh takes the first value it is given for an option.
@@ -80,12 +81,15 @@ func (u Unlocker) Host(ctx context.Context, address string, passphrase []byte) e
 			s.stop()
 		}
 		code := s.wait()
+		if ctx.Err() != nil {
+			return ctx.Err()
+		}
 		if eof && code == 0 && time.Now().Before(deadline) && u.inInitramfs(ctx, address) {
 			if !waiting {
 				waiting = true
 				fmt.Fprintf(u.Err, "%s does not ask for its passphrase yet: waiting up to %.0f minutes. With a drive of its mirror gone, it asks after about two.\n", address, u.AskWait.Minutes())
 			}
-			time.Sleep(2 * time.Second)
+			pause(ctx, 2*time.Second)
 			continue
 		}
 		u.Err.Write(seen)
@@ -106,11 +110,18 @@ func (u Unlocker) Host(ctx context.Context, address string, passphrase []byte) e
 		}
 		return fmt.Errorf("%s did not finish within %s of the passphrase", address, u.AfterWait)
 	}
-	if code := s.wait(); code != 0 {
+	code := s.wait()
+	if ctx.Err() != nil {
+		return unchecked(ctx, address)
+	}
+	if code != 0 {
 		return fmt.Errorf("ssh to %s ended with exit code %d after the passphrase", address, code)
 	}
-	time.Sleep(u.Settle)
+	pause(ctx, u.Settle)
 	out, err := u.ssh(ctx, address, pending)
+	if ctx.Err() != nil {
+		return unchecked(ctx, address)
+	}
 	var asking []string
 	for _, line := range strings.Split(string(out), "\n") {
 		if message, ok := strings.CutPrefix(line, "Message="); ok {
@@ -123,6 +134,18 @@ func (u Unlocker) Host(ctx context.Context, address string, passphrase []byte) e
 	return nil
 }
 
+// unchecked is the error of a run cut off once the passphrase was typed.
+func unchecked(ctx context.Context, address string) error {
+	return fmt.Errorf("%w after the passphrase was sent to %s: whether it was accepted is not known", ctx.Err(), address)
+}
+
+func pause(ctx context.Context, d time.Duration) {
+	select {
+	case <-ctx.Done():
+	case <-time.After(d):
+	}
+}
+
 func (u Unlocker) inInitramfs(ctx context.Context, address string) bool {
 	_, err := u.ssh(ctx, address, initramfs)
 	return err == nil
@@ -133,7 +156,11 @@ func (u Unlocker) ssh(ctx context.Context, address, command string) ([]byte, err
 	args := append(append(openssh.Options(checked...), "-o", "ConnectTimeout=5"), u.SSHOptions...)
 	cmd := exec.CommandContext(ctx, "ssh", append(args, "root@"+address, command)...)
 	cmd.Env = u.Env
-	return cmd.Output()
+	out, err := cmd.Output()
+	if err != nil {
+		tool.AwaitCancel(ctx)
+	}
+	return out, err
 }
 
 // session is the password agent's prompt on the host, in a terminal of its own.
