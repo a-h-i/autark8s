@@ -22,7 +22,11 @@ func TestRecordRefusals(t *testing.T) {
 	w := newWorld(t)
 	w.mustCreate("dev", "198.51.100.1/24")
 	w.mustZone("dev", "lab")
-	for _, name := range []string{"s3", "bucket.s3", "oidc", "registry", "acme", "ns", "ns.lab", "ns.lab." + devSuffix, "outside.internal"} {
+	for name, reason := range map[string]string{
+		"s3": "s3 service", "bucket.s3": "s3 service", "oidc": "oidc service", "registry": "registry service", "acme": "acme service",
+		"ns": "reserved for the name server", "ns.lab": "reserved for the name server", "ns.lab." + devSuffix: "reserved for the name server",
+		"outside.internal": "not under",
+	} {
 		for _, remove := range []bool{false, true} {
 			var err error
 			if remove {
@@ -30,7 +34,7 @@ func TestRecordRefusals(t *testing.T) {
 			} else {
 				_, err = w.client.AddRecord(t.Context(), "dev", name, "198.51.100.21")
 			}
-			if err == nil || (!strings.Contains(err.Error(), "reserved") && !strings.Contains(err.Error(), "not under")) {
+			if err == nil || !strings.Contains(err.Error(), reason) {
 				t.Errorf("%s remove=%v: %v", name, remove, err)
 			}
 		}
@@ -54,13 +58,13 @@ func TestRecordsFromDNS(t *testing.T) {
 			t.Fatalf("add: %v %v", result, err)
 		}
 	}
-	if _, err := w.client.AddRecord(ctx, "dev", "api.lab", "198.51.100.22"); err == nil || !strings.Contains(err.Error(), "already points") {
+	if _, err := w.client.AddRecord(ctx, "dev", "api.lab", "198.51.100.22"); err == nil || !strings.Contains(err.Error(), "api."+labZone+" already points") {
 		t.Errorf("replace: %v", err)
 	}
 	if _, err := w.client.AddRecord(ctx, "dev", "alias.lab", "198.51.100.22"); err == nil || !strings.Contains(err.Error(), "alias exists") {
 		t.Errorf("alias: %v", err)
 	}
-	if _, err := w.client.RemoveRecord(ctx, "dev", "external"); err == nil || !strings.Contains(err.Error(), "several addresses") {
+	if got, err := w.client.AddRecord(ctx, "dev", "external", "198.51.100.2"); err != nil || got.Changed {
 		t.Errorf("multiple: %v", err)
 	}
 	want := []protocol.Record{{Name: "api." + labZone, Address: "198.51.100.21"}, {Name: "external." + devSuffix, Address: "198.51.100.2"}, {Name: "external." + devSuffix, Address: "198.51.100.3"}}
@@ -73,9 +77,21 @@ func TestRecordsFromDNS(t *testing.T) {
 			t.Fatalf("remove: %v %v", result, err)
 		}
 	}
+	if got, err := w.client.RemoveRecord(ctx, "dev", "external"); err != nil || !got.Changed || !slices.Equal(got.Removed, []string{"198.51.100.2", "198.51.100.3"}) {
+		t.Errorf("remove all: %v %v", got, err)
+	}
+	if _, err := w.client.AddRecord(ctx, "dev", "bare.lab", "198.51.100.21"); err == nil || !strings.Contains(err.Error(), "cannot verify") {
+		t.Errorf("unsigned update: %v", err)
+	}
 	w.mustZone("dev", "unsigned")
-	if got, err := w.client.Records(ctx, "dev"); err == nil || !strings.Contains(err.Error(), "cannot verify") || len(got) != 0 {
+	if got, err := w.client.Records(ctx, "dev"); err == nil || !strings.Contains(err.Error(), dns.ErrNoSig.Error()) || len(got) != 0 {
 		t.Errorf("unsigned transfer: %v %v", got, err)
+	}
+	if _, err := w.client.StopService(ctx, "dev", protocol.ServiceDNS); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := w.client.Records(ctx, "dev"); err == nil || !strings.Contains(err.Error(), "autark8s-dev service start dns --namespace dev") {
+		t.Errorf("stopped: %v", err)
 	}
 }
 
@@ -85,8 +101,8 @@ func serveRecordZones(t *testing.T, w *world) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	recordServer = func(namespaceRecord) netip.AddrPort { return listener.Addr().(*net.TCPAddr).AddrPort() }
-	t.Cleanup(func() { recordServer = dnsAddress })
+	w.engine.services.RecordServer = func(namespaceRecord) netip.AddrPort { return listener.Addr().(*net.TCPAddr).AddrPort() }
+
 	var mu sync.Mutex
 	var added *dns.A
 	server := &dns.Server{
@@ -108,6 +124,9 @@ func serveRecordZones(t *testing.T, w *world) {
 				soa := &dns.SOA{Hdr: dns.RR_Header{Name: zone, Rrtype: dns.TypeSOA, Class: dns.ClassINET}, Ns: "ns." + zone, Mbox: "hostmaster." + zone}
 				records := []dns.RR{soa}
 				if zone == devSuffix+"." {
+					for _, label := range []string{"ns", "acme", "bucket.s3", "old.lab"} {
+						records = append(records, &dns.A{Hdr: dns.RR_Header{Name: label + "." + zone, Rrtype: dns.TypeA, Class: dns.ClassINET}, A: net.ParseIP("198.51.100.1")})
+					}
 					for _, ip := range []string{"198.51.100.3", "198.51.100.2"} {
 						records = append(records, &dns.A{Hdr: dns.RR_Header{Name: "external." + zone, Rrtype: dns.TypeA, Class: dns.ClassINET}, A: net.ParseIP(ip)})
 					}
@@ -125,7 +144,15 @@ func serveRecordZones(t *testing.T, w *world) {
 			}
 			reply := new(dns.Msg).SetReply(req)
 			reply.SetTsig("dev.", dns.HmacSHA256, 300, time.Now().Unix())
-			if zone != labZone+"." || len(req.Ns) != 1 || req.Ns[0].Header().Rrtype != dns.TypeA {
+			if req.Ns[0].Header().Name == "bare."+labZone+"." {
+				_ = rw.WriteMsg(new(dns.Msg).SetReply(req))
+				return
+			}
+			if zone == devSuffix+"." && req.Ns[0].Header().Name == "external."+zone {
+				if len(req.Answer) != 2 || req.Ns[0].Header().Class != dns.ClassANY || req.Ns[0].Header().Rrtype != dns.TypeA {
+					t.Error("wrong multi-address removal")
+				}
+			} else if zone != labZone+"." || len(req.Ns) != 1 || req.Ns[0].Header().Rrtype != dns.TypeA {
 				t.Error("update outside lab or not one A record")
 			} else if req.Ns[0].Header().Class == dns.ClassANY {
 				if len(req.Answer) != 1 || added == nil || !dns.IsDuplicate(added, req.Answer[0]) {

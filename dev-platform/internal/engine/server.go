@@ -134,10 +134,10 @@ func NewHandler(e *Engine) http.Handler {
 		if err := routes.ReadBody(r, &spec); err != nil {
 			return nil, err
 		}
-		return e.changeRecord(r.Context(), r.PathValue("name"), r.PathValue("record"), &spec)
+		return e.AddRecord(r.Context(), r.PathValue("name"), r.PathValue("record"), spec.Address)
 	})
 	routes.Handle("DELETE /v1/namespaces/{name}/records/{record}", func(r *http.Request) (any, error) {
-		return e.changeRecord(r.Context(), r.PathValue("name"), r.PathValue("record"), nil)
+		return e.RemoveRecord(r.Context(), r.PathValue("name"), r.PathValue("record"))
 	})
 	routes.Handle("GET /v1/namespaces/{name}/zones", func(r *http.Request) (any, error) {
 		zones, err := e.Zones(r.Context(), r.PathValue("name"))
