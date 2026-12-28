@@ -228,6 +228,7 @@ func TestARunningServiceGoesOnWithItsCertificateWhenDNSRefusesItsNames(t *testin
 	}{
 		{protocol.ServiceS3, devS3Unit, (*world).served},
 		{protocol.ServiceRegistry, devRegistryUnit, (*world).registryServes},
+		{protocol.ServiceOIDC, devOIDCUnit, (*world).issuerChain},
 	} {
 		t.Run(string(c.kind), func(t *testing.T) {
 			w := s3World(t)
@@ -253,6 +254,17 @@ func TestARunningServiceGoesOnWithItsCertificateWhenDNSRefusesItsNames(t *testin
 					c.served(w)[0].Equal(first), bytes.HasPrefix(held.Chain, first.Raw), err)
 			}
 		})
+	}
+}
+
+func TestABucketCommandWhoseRecordCannotBeReadSaysSo(t *testing.T) {
+	w := s3World(t)
+	w.startS3("dev")
+	if _, err := w.engine.store.db.Exec("ALTER TABLE ca RENAME TO moved"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := w.client.Buckets(ctxTests, "dev"); code(err) != protocol.CodeInternal || !strings.Contains(err.Error(), "no such table: ca") {
+		t.Errorf("bucket ls: %v", err)
 	}
 }
 
