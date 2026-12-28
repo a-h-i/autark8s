@@ -5,7 +5,7 @@
 # The release built when none is named.
 ARG RELEASE=resolute
 # A base for each release packaging/distributions.yaml lists; Renovate moves its digest.
-FROM public.ecr.aws/ubuntu/ubuntu:resolute@sha256:7087815535cf58d44cf9cfd89b7d24d51ed4b0e267216bae24cccef765598e96 AS release-resolute
+FROM docker.io/library/ubuntu:resolute@sha256:a8417def3fc37c2d8cf513fe69ef871d415a45a27847779fae461c5047710edd AS release-resolute
 
 # Go at mise.lock's pin, not Ubuntu's; CI=1 skips mise.toml's postinstall hook.
 FROM ghcr.io/jdx/mise:2026.12.19-debian@sha256:f6de56e25a9d34c087a78ab53a4832c6aded259fe48a5763d6d9da5771902ee1 AS go
