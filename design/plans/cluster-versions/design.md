@@ -23,7 +23,7 @@ After iteration 3 they are built in this order: 4, 7, 5, 8, 6 ([why](decisions.m
 1. **`cluster upgrade`: the dry run, then the upgrade** is built ([how and why](../../kubernetes-upgrades.md)).
    - **1b: a container test guards the recorded output.** It runs `autark8s cluster upgrade` on three control planes and a worker in rootless podman, from an earlier patch of the fixture's minor, pinned in the test, checks every component's version, and compares `talosctl`'s step lines with the recording the Go tests use ([decision](decisions.md#the-guard-of-the-recorded-output-is-a-container-test), [findings](findings.md#cluster-upgrade-on-talos-nodes-in-rootless-containers)).
    - **The dev platform's [`upgrade` stage](../../../docs/contributing/dev-platform-tests.md#the-upgrade-stage) stays the live proof** of what containers can't show: what `cluster sync` does before and after an upgrade, VMs with their config ISOs, and Cilium. The interrupt and the resume are also run there only. The refusals are covered by the Go tests' recording only.
-2. **Sync guards the gap** is built ([how and why](../../kubernetes-upgrades.md#sync-guards-the-gap)).
+2. **Sync guards the gap** is built ([how and why](../../kubernetes-upgrades.md#sync-does-not-look-at-the-nodes-versions)).
 3. **Checks of our own, with our own messages** is built ([how and why](../../kubernetes-upgrades.md#the-check-of-etcd-and-the-nodes)).
 4. **Verification after** is built ([how and why](../../kubernetes-upgrades.md#after-a-successful-upgrade)).
 5. **A view of the version each node runs.** The reminder of an upgrade still to be run, on a sync with nothing to do, belongs here.
