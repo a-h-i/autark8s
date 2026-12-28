@@ -1,7 +1,0 @@
-component: Fixed
-kind: cli
-body: |-
-  When `talosctl` gave several reasons for a failure on lines of their own, the command's last line repeated only the last of them, such as `timeout`. It now gives them all, with the node they are about.
-custom:
-  Title: |-
-    `autark8s cluster upgrade` says every reason `talosctl` gave when an upgrade fails.

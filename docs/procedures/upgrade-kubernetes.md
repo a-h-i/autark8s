@@ -51,7 +51,7 @@ If an upgrade stopped halfway and can't go on because a control plane's VM is lo
 
 Where that control plane can't be made again on its host, `cluster sync` refuses to take it out of the file, since that changes every other node's machine config. `autark8s cluster tofu <cluster> -- apply` is what is left. It has no guard: every node whose machine config it changes gets the file's version at once, with no order and no check, and the API may stop answering for a short time. Neither way was run after a stopped upgrade.
 
-If the dry run says `kubelet is not healthy` for a node, look at that node's kubelet, `<ip>` being the node's address:
+The command's last line says only that `talosctl` failed: what `talosctl` said, with the node's address, is above it. If that is about a node's kubelet, look at the kubelet, `<ip>` being the node's address:
 
 ```sh
 export TALOSCONFIG="$(autark8s cluster talosconfig <cluster>)"
@@ -63,7 +63,7 @@ Then ask for help in [the repository's discussions](https://github.com/a-h-i/aut
 
 ### What the dry run does not see
 
-The dry run refuses a node that doesn't answer, and one whose kubelet is not healthy. It passes with an etcd member that is not healthy, and with a node that is not `Ready` while its kubelet is healthy. The upgrade then stops at that node after some minutes, with part of the cluster on the new version. Its last line said `context deadline exceeded` for the node with the etcd member, and `node is not ready` for the other. In both cases, once the fault was gone, the next run carried on and finished. Whether the API kept answering meanwhile was not checked.
+The dry run refuses a node that doesn't answer, and one whose kubelet is not healthy. It passes with an etcd member that is not healthy, and with a node that is not `Ready` while its kubelet is healthy. The upgrade then stops at that node after some minutes, with part of the cluster on the new version. What `talosctl` says then names the node, and may not name the fault. In both cases, once the fault was gone, the next run carried on and finished. Whether the API kept answering meanwhile was not checked.
 
 To look, before an upgrade or after one stopped, `<ip>` being a control plane's address:
 
@@ -74,6 +74,6 @@ export TALOSCONFIG="$(autark8s cluster talosconfig <cluster>)"
 talosctl -n <ip> service etcd
 ```
 
-- Expected: every node `Ready`, and for each control plane `STATE Running` and `HEALTH OK`.
+- Expected: every node `Ready`, and etcd running and healthy on each control plane.
 
 Seen on Talos nodes in containers, with a frozen etcd process and a worker without its CNI config. Not seen on VMs.

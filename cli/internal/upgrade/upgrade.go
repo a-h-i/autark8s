@@ -11,7 +11,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"strings"
+	"os/exec"
 	"sync"
 	"syscall"
 	"time"
@@ -78,11 +78,11 @@ func (r Run) Do(ctx context.Context, dryRun bool) (Progress, error) {
 	case ctx.Err() != nil:
 		return progress, ctx.Err()
 	}
-	reason := stderr.last
-	if reason == "" {
-		reason = err.Error()
+	var exit *exec.ExitError
+	if errors.As(err, &exit) {
+		return progress, fmt.Errorf("talosctl upgrade-k8s failed with %w: what it said is above", err)
 	}
-	return progress, fmt.Errorf("talosctl upgrade-k8s failed: %s", reason)
+	return progress, fmt.Errorf("talosctl upgrade-k8s: %w", err)
 }
 
 // lines passes a stream on as it comes, and reads each whole line of it.
@@ -91,7 +91,6 @@ type lines struct {
 	to   io.Writer
 	read func(string)
 	rest []byte
-	last string // the last message, with the lines indented under it
 }
 
 // Write never fails: a reader that is gone must not stop the reading of talosctl's steps.
@@ -105,28 +104,9 @@ func (l *lines) Write(p []byte) (int, error) {
 		if !found {
 			return len(p), nil
 		}
-		l.line(string(line))
+		l.read(string(line))
 		l.rest = rest
 	}
-}
-
-func (l *lines) line(line string) {
-	switch text := strings.TrimSpace(line); {
-	case text == "":
-	case strings.HasPrefix(line, "\t") && l.last != "":
-		l.last += sep(l.last) + text
-	default:
-		l.last = text
-	}
-	l.read(line)
-}
-
-// sep joins a message to a line that talosctl indented under it.
-func sep(message string) string {
-	if strings.HasSuffix(message, ":") {
-		return " "
-	}
-	return "; "
 }
 
 // end reads the line a stream ended in without a newline.
@@ -134,7 +114,7 @@ func (l *lines) end() {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	if len(l.rest) > 0 {
-		l.line(string(l.rest))
+		l.read(string(l.rest))
 		l.rest = nil
 	}
 }

@@ -14,9 +14,9 @@ How a running cluster moves to a newer Kubernetes version, and why. The steps ar
 
 It is `talosctl`'s own, image pre-pull included: it prints each component's change on each node and shows that every image can be pulled. It is not read-only: it pulls the images onto every node and applies each control plane's machine config again. Without the pre-pull, an image that can't be pulled would be found only when the upgrade starts.
 
-It is also the only check before the upgrade. It refuses a node that doesn't answer, within about 20 seconds, and one whose kubelet is not healthy, about a second after the images are there. It passes with an etcd member that is not healthy, and with a node that is not `Ready` while its kubelet is healthy; the upgrade then stops at that node after 6 to 9 minutes and a later run finishes it.
+It is the only check before the upgrade so far. It refuses a node that doesn't answer, within about 20 seconds, and one whose kubelet is not healthy, about a second after the images are there. It passes with an etcd member that is not healthy, and with a node that is not `Ready` while its kubelet is healthy; the upgrade then stops at that node after 6 to 9 minutes and a later run finishes it.
 
-When `talosctl` fails, the command's last line repeats its last message with the lines indented under it, since `talosctl` puts several reasons for one failure on lines of their own.
+When `talosctl` fails, the command passes on what it said and its own last line repeats none of it: only that `talosctl` failed, and that its words are above. The command reads `talosctl`'s output for the steps alone, which a test on a real cluster guards, and never for the wording of an error.
 
 ## The limit
 
@@ -53,4 +53,3 @@ The gap is the time between a change of `kubernetes_version` and the end of the 
 ## Not offered
 
 - **A repair of a kubelet that doesn't come back.** The only fault seen was an image that doesn't exist, set through a flag the command doesn't pass, and the pre-pull fails on such an image first. The procedure says how to look at the kubelet. Reopen when a kubelet fails to come back for another reason.
-- **A check of etcd and of every node being `Ready`, before the question.** In the two faults seen that the dry run misses, each run once, the upgrade stopped and the next run finished it once the fault was gone. Whether the API kept answering meanwhile was not checked. The check would save the operator those minutes, at the cost of reading `talosctl service` output that may change. The procedure says how to look. Reopen when such a fault is seen to leave a cluster a later run can't finish, or when the command reads the nodes' state for another reason.

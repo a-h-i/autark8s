@@ -236,7 +236,7 @@ func TestUpgradeShowsWhyTheDryRunFailedAndUpgradesNothing(t *testing.T) {
 				p := newUpgradeProject(t)
 				p.replay(t, "dry", name)
 				out, err := p.upgrade(t, interact.AsTerminal(strings.NewReader("y\n")), args...)
-				if err == nil || !strings.Contains(err.Error(), reason) || !strings.Contains(err.Error(), "no version changed") {
+				if err == nil || err.Error() != "talosctl upgrade-k8s failed with exit status 1: what it said is above; no version changed" {
 					t.Errorf("got %v", err)
 				}
 				holds(t, out, reason)
@@ -404,25 +404,12 @@ func TestAFailedUpgradeListsWhatIsDone(t *testing.T) {
 	p := newUpgradeProject(t)
 	p.replay(t, "upgrade", "interrupted-at-a-kubelet")
 	out, err := p.upgrade(t, noTerminal(), "--apply")
-	if err == nil || !strings.Contains(err.Error(), "talosctl upgrade-k8s failed: failed upgrading kubelet") {
+	if err == nil || err.Error() != "talosctl upgrade-k8s failed with exit status 1: what it said is above" {
 		t.Errorf("got %v", err)
 	}
 	contains(t, out,
 		"  small-cp-1 (10.32.1.10): kube-apiserver, kube-controller-manager, kube-scheduler, kubelet\n  small-cp-2 (10.32.1.12): kube-apiserver, kube-controller-manager, kube-scheduler\n  small-cp-3 (10.32.1.13): kube-apiserver, kube-controller-manager, kube-scheduler\n  small-worker-1 (10.32.1.11): nothing\n",
 		"it carries on from there once small-cp-2 (10.32.1.12) is healthy")
-}
-
-func TestAFailedUpgradeSaysEveryReasonTalosctlGave(t *testing.T) {
-	p := newUpgradeProject(t)
-	reasons := "failed upgrading kubelet: error updating node \"10.32.1.11\": 3 error(s) occurred:\n" +
-		"\tnode version mismatch: got \"v1.37.3\", expected \"v1.37.4\"\n\tnode is not ready\n\ttimeout\n"
-	p.script(t, "upgrade", p.output(t, "upgrade.err", reasons, 2)+"exit 1\n")
-	_, err := p.upgrade(t, noTerminal(), "--apply")
-	want := "talosctl upgrade-k8s failed: failed upgrading kubelet: error updating node \"10.32.1.11\": 3 error(s) occurred: " +
-		"node version mismatch: got \"v1.37.3\", expected \"v1.37.4\"; node is not ready; timeout"
-	if err == nil || err.Error() != want {
-		t.Errorf("got %v", err)
-	}
 }
 
 // A run that carries on and stops before any step has finished nothing itself, whatever an earlier run did.
