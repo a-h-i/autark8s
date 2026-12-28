@@ -100,10 +100,10 @@ func (u upgrading) do(ctx context.Context) error {
 	shown, err := u.run.Do(ctx, true)
 	if err != nil {
 		stopped := u.stopped("the dry run", shown, err, "no version changed")
-		u.say(u.check(ctx))
+		u.say(u.run.Check(ctx, u.cluster, u.dir))
 		return stopped
 	}
-	found := u.check(ctx)
+	found := u.run.Check(ctx, u.cluster, u.dir)
 	if ctx.Err() != nil {
 		return ctx.Err()
 	}
@@ -111,7 +111,7 @@ func (u upgrading) do(ctx context.Context) error {
 	if !shown.Followed() {
 		return fmt.Errorf("autark8s can't follow this talosctl's steps: its dry run of %s showed none it knows, so nothing is upgraded. It follows the talosctl the platform pins", name)
 	}
-	if found.fault {
+	if found.Fault() {
 		fmt.Fprintln(u.cmd.ErrOrStderr(), "an upgrade can stop halfway while this lasts")
 	}
 	yes, err := interact.New(u.cmd).Confirm(fmt.Sprintf("upgrade %s to Kubernetes %s?", name, version), name+"'s Kubernetes version is unchanged")
@@ -122,9 +122,9 @@ func (u upgrading) do(ctx context.Context) error {
 	if err != nil {
 		stopped := u.stopped("the upgrade", done, err, "")
 		u.listDone(done)
-		after := u.check(ctx)
+		after := u.run.Check(ctx, u.cluster, u.dir)
 		u.say(after)
-		u.carryOn(done, after.fault)
+		u.carryOn(done, after.Fault())
 		return stopped
 	}
 	fmt.Fprintf(u.cmd.OutOrStdout(), "upgraded %s to Kubernetes %s: run `autark8s cluster sync %s` next\n", name, version, name)
@@ -132,8 +132,8 @@ func (u upgrading) do(ctx context.Context) error {
 }
 
 // say prints what the check found.
-func (u upgrading) say(h health) {
-	for _, line := range h.lines {
+func (u upgrading) say(s upgrade.State) {
+	for _, line := range s.Lines() {
 		fmt.Fprintln(u.cmd.ErrOrStderr(), line)
 	}
 }
@@ -182,7 +182,7 @@ func (u upgrading) slow(long upgrade.TooLong) string {
 func (u upgrading) node(address string) string {
 	for _, n := range u.cluster.Nodes {
 		if u.cluster.Address(n) == address {
-			return n.Name + " (" + address + ")"
+			return upgrade.Named(n.Name, address)
 		}
 	}
 	return address
