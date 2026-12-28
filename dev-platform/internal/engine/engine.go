@@ -17,6 +17,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/a-h-i/autark8s/dev-platform/internal/iproute"
 	"github.com/a-h-i/autark8s/dev-platform/protocol"
 )
 
@@ -105,8 +106,10 @@ func (e *Engine) Create(ctx context.Context, name string, spec protocol.Namespac
 	if err := checkName(name); err != nil {
 		return protocol.Namespace{}, err
 	}
-	if err := checkGateways(spec.Gateways); err != nil {
-		return protocol.Namespace{}, err
+	if len(spec.Gateways) > 0 {
+		if err := checkGateways(spec.Gateways); err != nil {
+			return protocol.Namespace{}, err
+		}
 	}
 	if err := e.pullImage(ctx, DNSImage); err != nil {
 		return protocol.Namespace{}, err
@@ -132,7 +135,12 @@ func (e *Engine) Create(ctx context.Context, name string, spec protocol.Namespac
 		if err != nil {
 			return err
 		}
-		if err := checkOverlaps(records, held, spec.Gateways); err != nil {
+		if len(spec.Gateways) == 0 {
+			spec.Gateways, err = e.freeGateway(ctx, records, held)
+			if err != nil {
+				return err
+			}
+		} else if err := checkOverlaps(records, held, spec.Gateways); err != nil {
 			return err
 		}
 		ns = namespaceRecord{Name: name, Gateways: spec.Gateways, State: protocol.NamespaceCreating}
@@ -160,6 +168,35 @@ func (e *Engine) Create(ctx context.Context, name string, spec protocol.Namespac
 	return protocol.Namespace{}, reworded(err, func(message string) string {
 		return fmt.Sprintf("%s. Namespace %s was not created, and nothing of it is left", message, name)
 	})
+}
+
+// freeGateway starts consecutive users five subnets apart and wraps around the documentation ranges.
+func (e *Engine) freeGateway(ctx context.Context, records []namespaceRecord, switches []vswitchRecord) ([]netip.Prefix, error) {
+	routes, err := e.kernel.Routes(ctx)
+	if err != nil {
+		return nil, err
+	}
+	var pool []netip.Prefix
+	for _, block := range protocol.AllowedRanges() {
+		if block.Addr().IsPrivate() {
+			continue
+		}
+		for addr := block.Addr(); block.Contains(addr); addr = lastAddress(netip.PrefixFrom(addr, 28)).Next() {
+			pool = append(pool, netip.PrefixFrom(addr.Next(), 28))
+		}
+	}
+	first := int(uint64(e.uid) * 5 % uint64(len(pool)))
+	for i := range pool {
+		gateway := pool[(first+i)%len(pool)]
+		if _, overlaps := iproute.OverlappingRoute(gateway, routes); overlaps {
+			continue
+		}
+		candidate := []netip.Prefix{gateway}
+		if checkOverlaps(records, switches, candidate) == nil {
+			return candidate, nil
+		}
+	}
+	return nil, fail(protocol.CodeConflict, "no free /28 in the documentation ranges: give --gateway")
 }
 
 // MakeNetwork makes a recorded namespace's network, its DNS service and its created vSwitches again, as after a

@@ -5,6 +5,7 @@
 package engine
 
 import (
+	"context"
 	"errors"
 	"io/fs"
 	"os"
@@ -12,11 +13,14 @@ import (
 	"strings"
 	"syscall"
 
+	"github.com/a-h-i/autark8s/dev-platform/internal/iproute"
 	"github.com/a-h-i/autark8s/dev-platform/protocol"
 )
 
 // Kernel reads the workstation's side of the namespaces' links, without root.
 type Kernel interface {
+	// Routes reads IPv4 routes from all workstation routing tables.
+	Routes(context.Context) ([]iproute.Route, error)
 	// Linked says whether the workstation holds the link the network daemon made for the user's namespace.
 	Linked(namespace string) (bool, error)
 }
@@ -29,6 +33,10 @@ type Sysfs struct {
 
 // NewSysfs reads the links of the user running the engine.
 func NewSysfs() Sysfs { return Sysfs{Root: "/sys/class/net", UID: uint32(os.Getuid())} }
+
+func (s Sysfs) Routes(ctx context.Context) ([]iproute.Route, error) {
+	return (iproute.Tools{Exec: iproute.RunTool}).Routes(ctx)
+}
 
 func (s Sysfs) Linked(namespace string) (bool, error) {
 	aliases, err := filepath.Glob(filepath.Join(s.Root, protocol.InterfacePrefix+"*", "ifalias"))
