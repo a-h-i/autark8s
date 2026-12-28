@@ -1,0 +1,74 @@
+node: 10.32.1.11
+metadata:
+  namespace: runtime
+  type: Services.v1alpha1.talos.dev
+  id: apid
+  version: 2
+  owner: v1alpha1.ServiceController
+  phase: running
+  created: 2026-12-28T00:50:00Z
+  updated: 2026-12-28T00:50:00Z
+spec:
+  running: true
+  healthy: true
+  unknown: false
+---
+node: 10.32.1.11
+metadata:
+  namespace: runtime
+  type: Services.v1alpha1.talos.dev
+  id: containerd
+  version: 2
+  owner: v1alpha1.ServiceController
+  phase: running
+  created: 2026-12-28T00:50:00Z
+  updated: 2026-12-28T00:50:00Z
+spec:
+  running: true
+  healthy: true
+  unknown: false
+---
+node: 10.32.1.11
+metadata:
+  namespace: runtime
+  type: Services.v1alpha1.talos.dev
+  id: cri
+  version: 2
+  owner: v1alpha1.ServiceController
+  phase: running
+  created: 2026-12-28T00:50:00Z
+  updated: 2026-12-28T00:50:00Z
+spec:
+  running: true
+  healthy: true
+  unknown: false
+---
+node: 10.32.1.11
+metadata:
+  namespace: runtime
+  type: Services.v1alpha1.talos.dev
+  id: kubelet
+  version: 2
+  owner: v1alpha1.ServiceController
+  phase: running
+  created: 2026-12-28T00:50:11Z
+  updated: 2026-12-28T00:50:11Z
+spec:
+  running: true
+  healthy: true
+  unknown: false
+---
+node: 10.32.1.11
+metadata:
+  namespace: runtime
+  type: Services.v1alpha1.talos.dev
+  id: machined
+  version: 2
+  owner: v1alpha1.ServiceController
+  phase: running
+  created: 2026-12-28T00:50:00Z
+  updated: 2026-12-28T00:50:00Z
+spec:
+  running: true
+  healthy: true
+  unknown: false

@@ -75,7 +75,7 @@ func upgradeCommand() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			u := upgrading{cmd: cmd, cluster: c, run: upgrade.Run{
+			u := upgrading{cmd: cmd, cluster: c, dir: dir, run: upgrade.Run{
 				Env: env, Talosconfig: talosconfig, Version: c.KubernetesVersion, Out: cmd.OutOrStdout(), ErrOut: cmd.ErrOrStderr(),
 			}}
 			return u.do(cmd.Context())
@@ -90,16 +90,28 @@ type upgrading struct {
 	cmd     *cobra.Command
 	cluster topology.Cluster
 	run     upgrade.Run
+	// dir is the run's private folder.
+	dir string
 }
 
 func (u upgrading) do(ctx context.Context) error {
 	name, version := u.cluster.Name, u.run.Version
 	shown, err := u.run.Do(ctx, true)
 	if err != nil {
-		return u.stopped("the dry run", shown, err, "no version changed")
+		stopped := u.stopped("the dry run", shown, err, "no version changed")
+		u.say(u.check(ctx))
+		return stopped
 	}
+	found := u.check(ctx)
+	if ctx.Err() != nil {
+		return ctx.Err()
+	}
+	u.say(found)
 	if !shown.Followed() {
 		return fmt.Errorf("autark8s can't follow this talosctl's steps: its dry run of %s showed none it knows, so nothing is upgraded. It follows the talosctl the platform pins", name)
+	}
+	if found.fault {
+		fmt.Fprintln(u.cmd.ErrOrStderr(), "an upgrade can stop halfway while this lasts")
 	}
 	yes, err := interact.New(u.cmd).Confirm(fmt.Sprintf("upgrade %s to Kubernetes %s?", name, version), name+"'s Kubernetes version is unchanged")
 	if err != nil || !yes {
@@ -109,10 +121,20 @@ func (u upgrading) do(ctx context.Context) error {
 	if err != nil {
 		stopped := u.stopped("the upgrade", done, err, "")
 		u.listDone(done)
+		after := u.check(ctx)
+		u.say(after)
+		u.carryOn(done, after.fault)
 		return stopped
 	}
 	fmt.Fprintf(u.cmd.OutOrStdout(), "upgraded %s to Kubernetes %s: run `autark8s cluster sync %s` next\n", name, version, name)
 	return nil
+}
+
+// say prints what the check found.
+func (u upgrading) say(h health) {
+	for _, line := range h.lines {
+		fmt.Fprintln(u.cmd.ErrOrStderr(), line)
+	}
 }
 
 // stopped is the error of a run of talosctl that did not end well; more is what else the person should know of it.
@@ -165,7 +187,7 @@ func (u upgrading) node(address string) string {
 	return address
 }
 
-// listDone lists every node with what this run finished on it, and says how the upgrade carries on.
+// listDone lists every node with what this run finished on it.
 func (u upgrading) listDone(p upgrade.Progress) {
 	out := u.cmd.ErrOrStderr()
 	var addresses []string
@@ -184,6 +206,15 @@ func (u upgrading) listDone(p upgrade.Progress) {
 			done = "nothing"
 		}
 		fmt.Fprintf(out, "  %s: %s\n", u.node(a), done)
+	}
+}
+
+// carryOn says how a stopped upgrade carries on; fault when the check found one, which the lines above name.
+func (u upgrading) carryOn(p upgrade.Progress, fault bool) {
+	out := u.cmd.ErrOrStderr()
+	if fault {
+		fmt.Fprintf(out, "run `autark8s cluster upgrade %s` again once that is fixed: it carries on from there\n", u.cluster.Name)
+		return
 	}
 	healthy := "the cluster is healthy"
 	if step := p.Step(); step.Node != "" {

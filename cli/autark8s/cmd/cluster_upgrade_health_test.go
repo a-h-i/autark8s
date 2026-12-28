@@ -1,0 +1,450 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+package cmd
+
+import (
+	"encoding/json"
+	"io"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"syscall"
+	"testing"
+	"time"
+
+	"github.com/a-h-i/autark8s/cli/autark8s/cmd/interact"
+	"github.com/a-h-i/autark8s/cli/internal/upgrade"
+)
+
+const (
+	etcdLine     = "etcd is not healthy on small-cp-2 (10.32.1.12)\n"
+	workerLine   = "small-worker-1 (10.32.1.11) is not Ready\n"
+	halfwayLine  = "an upgrade can stop halfway while this lasts\n"
+	nodesUnread  = "could not read whether the nodes of small are Ready: "
+	etcdUnread   = "could not read whether etcd is healthy on small-cp-3 (10.32.1.13): "
+	questionLine = "upgrade small to Kubernetes v1.37.4? [y/N] "
+	dryOnly      = "dry run: " + unchanged + "; pass --apply to make the change\n"
+	upgradedLine = "upgraded small to Kubernetes v1.37.4: run `autark8s cluster sync small` next\n"
+	againFixed   = "run `autark8s cluster upgrade small` again once that is fixed: it carries on from there\n"
+	talosFailed  = "talosctl upgrade-k8s failed with exit status 1: what it said is above"
+)
+
+func testdata(t *testing.T, name string) string {
+	t.Helper()
+	raw, err := os.ReadFile(filepath.Join("..", "..", "internal", "upgrade", "testdata", name))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(raw)
+}
+
+// kubeNodes is the recorded answer of `kubectl get nodes` with the Ready condition of the named nodes set to status.
+func kubeNodes(t *testing.T, status string, names ...string) string {
+	t.Helper()
+	var list map[string]any
+	if err := json.Unmarshal([]byte(testdata(t, "kubectl-get-nodes.json")), &list); err != nil {
+		t.Fatal(err)
+	}
+	for _, item := range list["items"].([]any) {
+		node := item.(map[string]any)
+		if !slices.Contains(names, node["metadata"].(map[string]any)["name"].(string)) {
+			continue
+		}
+		for _, c := range node["status"].(map[string]any)["conditions"].([]any) {
+			if condition := c.(map[string]any); condition["type"] == "Ready" {
+				condition["status"] = status
+			}
+		}
+	}
+	out, err := json.Marshal(list)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(out)
+}
+
+// serve makes the reads answer as a healthy cluster: each address serves answers/services-<address>, or the recording.
+func (p upgradeProject) serve(t *testing.T) {
+	t.Helper()
+	for address, name := range map[string]string{
+		"10.32.1.10": "talosctl-get-services.yaml", "10.32.1.12": "talosctl-get-services.yaml", "10.32.1.13": "talosctl-get-services.yaml",
+	} {
+		p.script(t, "services-"+address, p.output(t, "services-"+address+".out", testdata(t, name), 1))
+	}
+	p.script(t, "kubeconfig", "for last; do :; done\necho kubeconfig >\"$last\"\n")
+	p.nodes(t, testdata(t, "kubectl-get-nodes.json"))
+}
+
+func (p upgradeProject) etcd(t *testing.T, address, script string) {
+	t.Helper()
+	p.script(t, "services-"+address, script)
+}
+
+func (p upgradeProject) unhealthyEtcd(t *testing.T, address string) {
+	t.Helper()
+	p.etcd(t, address, p.output(t, "unhealthy.out", testdata(t, "talosctl-get-services-unhealthy.yaml"), 1))
+}
+
+// nodes makes kubectl print the list.
+func (p upgradeProject) nodes(t *testing.T, list string) {
+	t.Helper()
+	p.script(t, "nodes", p.output(t, "nodes.out", list, 1))
+}
+
+func (p upgradeProject) notReady(t *testing.T, names ...string) {
+	t.Helper()
+	p.nodes(t, kubeNodes(t, "False", names...))
+}
+
+// said is what the recorded run of talosctl prints, its standard output and then its standard error.
+func said(t *testing.T, run string) string {
+	t.Helper()
+	r := recording(t, run)
+	return r.Stdout + r.Stderr
+}
+
+func TestAHealthyClusterReadsAsItDidBeforeTheCheck(t *testing.T) {
+	for name, c := range map[string]struct {
+		in    io.Reader
+		args  []string
+		after func(t *testing.T) string
+	}{
+		"a no": {interact.AsTerminal(strings.NewReader("n\n")), nil, func(*testing.T) string { return questionLine + unchanged + "\n" }},
+		"a yes": {interact.AsTerminal(strings.NewReader("y\n")), nil, func(t *testing.T) string {
+			return questionLine + said(t, "upgrade") + upgradedLine
+		}},
+		"apply":       {noTerminal(), []string{"--apply"}, func(t *testing.T) string { return said(t, "upgrade") + upgradedLine }},
+		"no terminal": {noTerminal(), nil, func(*testing.T) string { return dryOnly }},
+	} {
+		t.Run(name, func(t *testing.T) {
+			p := newUpgradeProject(t)
+			out, err := p.upgrade(t, c.in, c.args...)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if want := said(t, "dry-run") + c.after(t); out != want {
+				t.Errorf("got:\n%s\nwant:\n%s", out, want)
+			}
+		})
+	}
+}
+
+func TestUpgradeReportsAFaultBeforeTheQuestionAndRefusesNothing(t *testing.T) {
+	faults := map[string]struct {
+		make  func(t *testing.T, p upgradeProject)
+		lines string
+	}{
+		"an unhealthy etcd": {func(t *testing.T, p upgradeProject) { p.unhealthyEtcd(t, "10.32.1.12") }, etcdLine},
+		"an etcd that does not run": {func(t *testing.T, p upgradeProject) {
+			p.etcd(t, "10.32.1.12", p.output(t, "absent.out", testdata(t, "talosctl-get-services-without-etcd.yaml"), 1))
+		}, etcdLine},
+		"a node that is not Ready": {func(t *testing.T, p upgradeProject) { p.notReady(t, "small-worker-1") }, workerLine},
+		"a node whose Ready is unknown": {func(t *testing.T, p upgradeProject) {
+			p.nodes(t, kubeNodes(t, "Unknown", "small-worker-1"))
+		}, workerLine},
+		"both, etcd first and nodes in the file's order": {func(t *testing.T, p upgradeProject) {
+			p.unhealthyEtcd(t, "10.32.1.12")
+			p.notReady(t, "small-worker-1", "small-cp-2")
+		}, etcdLine + "small-cp-2 (10.32.1.12) is not Ready\n" + workerLine},
+	}
+	answer := func(text string) func() io.Reader {
+		return func() io.Reader { return interact.AsTerminal(strings.NewReader(text)) }
+	}
+	modes := map[string]struct {
+		in    func() io.Reader
+		args  []string
+		calls []string
+		after func(t *testing.T) string
+	}{
+		"a no": {answer("n\n"), nil, []string{dryCall}, func(*testing.T) string { return questionLine + unchanged + "\n" }},
+		"a yes": {answer("y\n"), nil, []string{dryCall, upgradeCall}, func(t *testing.T) string {
+			return questionLine + said(t, "upgrade") + upgradedLine
+		}},
+		"apply": {noTerminal, []string{"--apply"}, []string{dryCall, upgradeCall}, func(t *testing.T) string {
+			return said(t, "upgrade") + upgradedLine
+		}},
+		"no terminal": {noTerminal, nil, []string{dryCall}, func(*testing.T) string { return dryOnly }},
+	}
+	for fault, f := range faults {
+		for mode, m := range modes {
+			t.Run(fault+", "+mode, func(t *testing.T) {
+				p := newUpgradeProject(t)
+				f.make(t, p)
+				out, err := p.upgrade(t, m.in(), m.args...)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if want := said(t, "dry-run") + f.lines + halfwayLine + m.after(t); out != want {
+					t.Errorf("got:\n%s\nwant:\n%s", out, want)
+				}
+				if got := p.calls(t); !slices.Equal(got, m.calls) {
+					t.Errorf("talosctl ran %q", got)
+				}
+			})
+		}
+	}
+}
+
+func TestUpgradeNamesNodesAsTheFileDoesAndByKubernetesWhereItDoesNot(t *testing.T) {
+	p := newUpgradeProject(t)
+	list := strings.NewReplacer("10.32.1.11", "10.32.1.99", `"small-worker-1"`, `"joined-by-hand"`).Replace(kubeNodes(t, "False", "small-worker-1"))
+	p.nodes(t, list)
+	out, err := p.upgrade(t, noTerminal())
+	if err != nil {
+		t.Fatal(err)
+	}
+	// small-worker-1 is in the file and Kubernetes does not list it, which is no finding.
+	if want := said(t, "dry-run") + "joined-by-hand (10.32.1.99) is not Ready\n" + halfwayLine + dryOnly; out != want {
+		t.Errorf("got:\n%s\nwant:\n%s", out, want)
+	}
+}
+
+func TestAFaultThatAppearsAfterTheYesIsNamedWhenTheUpgradeFails(t *testing.T) {
+	for name, c := range map[string]struct {
+		make  func(t *testing.T, p upgradeProject) string
+		lines string
+	}{
+		"a node": {func(t *testing.T, p upgradeProject) string {
+			path := filepath.Join(p.answers, "later.json")
+			writeFile(t, path, kubeNodes(t, "False", "small-worker-1"))
+			return "cp " + path + " " + filepath.Join(p.answers, "nodes.out") + "\n"
+		}, workerLine},
+		"etcd": {func(t *testing.T, p upgradeProject) string {
+			path := filepath.Join(p.answers, "later.yaml")
+			writeFile(t, path, testdata(t, "talosctl-get-services-unhealthy.yaml"))
+			return "cp " + path + " " + filepath.Join(p.answers, "services-10.32.1.12.out") + "\n"
+		}, etcdLine},
+	} {
+		run := recording(t, "interrupted-at-a-kubelet")
+		t.Run(name+" after a failure", func(t *testing.T) {
+			p := newUpgradeProject(t)
+			appears := c.make(t, p)
+			p.script(t, "upgrade", appears+p.output(t, "upgrade.out", run.Stdout, 1)+"exit 1\n")
+			out, err := p.upgrade(t, interact.AsTerminal(strings.NewReader("y\n")))
+			if err == nil || err.Error() != talosFailed {
+				t.Errorf("got %v", err)
+			}
+			want := "  small-worker-1 (10.32.1.11): nothing\n" + c.lines + againFixed
+			if !strings.HasSuffix(out, want) || strings.Contains(out, halfwayLine) {
+				t.Errorf("the output does not end %q:\n%s", want, out)
+			}
+		})
+		t.Run(name+" at the time limit", func(t *testing.T) {
+			p := newUpgradeProject(t)
+			upgrade.Limit = time.Second
+			appears := c.make(t, p)
+			p.script(t, "upgrade", appears+p.output(t, "upgrade.out", cut(t, "upgrade", "waiting for kubelet restart", 2), 1)+"exec sleep 60\n")
+			out, err := p.upgrade(t, noTerminal(), "--apply")
+			if err == nil || !strings.HasPrefix(err.Error(), "the upgrade of small was stopped: kubelet on small-cp-2") {
+				t.Errorf("got %v", err)
+			}
+			want := "  small-worker-1 (10.32.1.11): nothing\n" + c.lines + againFixed
+			if !strings.HasSuffix(out, want) {
+				t.Errorf("the output does not end %q:\n%s", want, out)
+			}
+		})
+	}
+}
+
+func TestAFailedUpgradeTheCheckFindsNothingForReadsAsItDid(t *testing.T) {
+	p := newUpgradeProject(t)
+	p.replay(t, "upgrade", "interrupted-at-a-kubelet")
+	out, err := p.upgrade(t, noTerminal(), "--apply")
+	if err == nil || err.Error() != talosFailed {
+		t.Errorf("got %v", err)
+	}
+	want := "  small-worker-1 (10.32.1.11): nothing\nrun `autark8s cluster upgrade small` again: it carries on from there once small-cp-2 (10.32.1.12) is healthy\n"
+	if !strings.HasSuffix(out, want) {
+		t.Errorf("the output does not end %q:\n%s", want, out)
+	}
+}
+
+func TestAFailedDryRunIsFollowedByWhatTheCheckFinds(t *testing.T) {
+	for how, args := range map[string][]string{"in a terminal": nil, "with --apply": {"--apply"}} {
+		for name, c := range map[string]struct {
+			notReady []string
+			lines    string
+		}{"a fault": {[]string{"small-worker-1"}, workerLine}, "nothing to find": {nil, ""}} {
+			t.Run(name+" "+how, func(t *testing.T) {
+				p := newUpgradeProject(t)
+				p.replay(t, "dry", "skipped-minor")
+				p.notReady(t, c.notReady...)
+				out, err := p.upgrade(t, interact.AsTerminal(strings.NewReader("y\n")), args...)
+				if err == nil || err.Error() != talosFailed+"; no version changed" {
+					t.Errorf("got %v", err)
+				}
+				if want := said(t, "skipped-minor") + c.lines; out != want {
+					t.Errorf("got:\n%s\nwant:\n%s", out, want)
+				}
+				if got := p.calls(t); !slices.Equal(got, []string{dryCall}) {
+					t.Errorf("talosctl ran %q", got)
+				}
+			})
+		}
+	}
+}
+
+// A reason is our own words: none repeats what talosctl or kubectl printed.
+func TestAReadThatFailsIsSaidAndChangesNothingElse(t *testing.T) {
+	const theirs = "their-own-words"
+	fail := "echo " + theirs + " >&2\nexit 1\n"
+	emptyList := `echo '{"apiVersion":"v1","items":[],"kind":"List"}'` + "\n"
+	for name, c := range map[string]struct {
+		make func(t *testing.T, p upgradeProject)
+		line string
+	}{
+		"etcd fails": {func(t *testing.T, p upgradeProject) { p.etcd(t, "10.32.1.13", fail) }, etcdUnread + "talosctl failed"},
+		"etcd hangs": {func(t *testing.T, p upgradeProject) {
+			upgrade.AnswerLimit = time.Second
+			p.etcd(t, "10.32.1.13", "exec sleep 60\n")
+		}, etcdUnread + "no answer within 1s"},
+		"etcd's answer is not understood": {func(t *testing.T, p upgradeProject) {
+			p.etcd(t, "10.32.1.13", "echo '"+theirs+"'\n")
+		}, etcdUnread + "talosctl's answer is not a list of services"},
+		"etcd answers nothing": {func(t *testing.T, p upgradeProject) { p.etcd(t, "10.32.1.13", "true\n") }, etcdUnread + "talosctl's answer is not a list of services"},
+		"etcd states no health": {func(t *testing.T, p upgradeProject) {
+			p.etcd(t, "10.32.1.13", "printf 'metadata:\\n  id: etcd\\nspec: {}\\n'\n")
+		}, etcdUnread + "talosctl's answer is not a list of services"},
+		"no kubeconfig": {func(t *testing.T, p upgradeProject) { p.script(t, "kubeconfig", fail) }, nodesUnread + "no kubeconfig could be fetched"},
+		"kubectl fails and prints an empty list": {func(t *testing.T, p upgradeProject) {
+			p.script(t, "nodes", emptyList+fail)
+		}, nodesUnread + "kubectl failed"},
+		"kubectl hangs": {func(t *testing.T, p upgradeProject) {
+			upgrade.AnswerLimit = time.Second
+			p.script(t, "nodes", "exec sleep 60\n")
+		}, nodesUnread + "no answer within 1s"},
+		"kubectl prints no list":              {func(t *testing.T, p upgradeProject) { p.nodes(t, theirs) }, nodesUnread + "kubectl's answer is not a list of nodes"},
+		"kubectl prints another object":       {func(t *testing.T, p upgradeProject) { p.nodes(t, "{}") }, nodesUnread + "kubectl's answer is not a list of nodes"},
+		"an empty list is no healthy cluster": {func(t *testing.T, p upgradeProject) { p.script(t, "nodes", emptyList) }, nodesUnread + "kubectl listed no node"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			p := newUpgradeProject(t)
+			c.make(t, p)
+			out, err := p.upgrade(t, noTerminal(), "--apply")
+			if err != nil {
+				t.Fatal(err)
+			}
+			if want := said(t, "dry-run") + c.line + "\n" + said(t, "upgrade") + upgradedLine; out != want {
+				t.Errorf("got:\n%s\nwant:\n%s", out, want)
+			}
+		})
+	}
+}
+
+func TestAReadThatFailsStandsBesideTheOtherFindings(t *testing.T) {
+	p := newUpgradeProject(t)
+	p.unhealthyEtcd(t, "10.32.1.12")
+	p.etcd(t, "10.32.1.13", "exit 1\n")
+	p.notReady(t, "small-worker-1")
+	out, err := p.upgrade(t, noTerminal())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := said(t, "dry-run") + etcdLine + etcdUnread + "talosctl failed\n" + workerLine + halfwayLine + dryOnly; out != want {
+		t.Errorf("got:\n%s\nwant:\n%s", out, want)
+	}
+}
+
+func TestAReadThatFailsNeverHidesTheFailureOfTalosctl(t *testing.T) {
+	p := newUpgradeProject(t)
+	p.replay(t, "dry", "skipped-minor")
+	p.etcd(t, "10.32.1.13", "exit 1\n")
+	p.script(t, "kubeconfig", "exit 1\n")
+	out, err := p.upgrade(t, noTerminal())
+	if err == nil || err.Error() != talosFailed+"; no version changed" {
+		t.Errorf("got %v", err)
+	}
+	if want := said(t, "skipped-minor") + etcdUnread + "talosctl failed\n" + nodesUnread + "no kubeconfig could be fetched\n"; out != want {
+		t.Errorf("got:\n%s\nwant:\n%s", out, want)
+	}
+}
+
+// Each read waits for all the others to have started, so reads made one after another would each run out of time.
+func TestTheReadsRunAtOnce(t *testing.T) {
+	p := newUpgradeProject(t)
+	upgrade.AnswerLimit = 5 * time.Second
+	meet := func(name string) string {
+		return ": >" + p.answers + "/at-" + name + "\nwhile [ $(ls " + p.answers + "/at-* | wc -l) -lt 4 ]; do sleep 0.05; done\n"
+	}
+	for _, address := range []string{"10.32.1.10", "10.32.1.12", "10.32.1.13"} {
+		p.etcd(t, address, meet(address)+p.output(t, address+".out", testdata(t, "talosctl-get-services.yaml"), 1))
+	}
+	p.script(t, "kubeconfig", meet("nodes")+"for last; do :; done\necho kubeconfig >\"$last\"\n")
+	out, err := p.upgrade(t, noTerminal())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := said(t, "dry-run") + dryOnly; out != want {
+		t.Errorf("got:\n%s\nwant:\n%s", out, want)
+	}
+}
+
+func TestAnInterruptDuringTheCheckEndsItAtOnceAndSaysNoReadFailed(t *testing.T) {
+	for name, c := range map[string]struct {
+		dry, wantErr, ends string
+		calls              []string
+	}{
+		"before the question":    {"dry-run", "context canceled", "", []string{dryCall}},
+		"after a failed dry run": {"skipped-minor", talosFailed + "; no version changed", "", []string{dryCall}},
+		"after a failed upgrade": {"upgrade-fails", talosFailed, "  small-worker-1 (10.32.1.11): nothing\n" +
+			"run `autark8s cluster upgrade small` again: it carries on from there once small-cp-2 (10.32.1.12) is healthy\n", []string{dryCall, upgradeCall}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			p := newUpgradeProject(t)
+			ready := filepath.Join(p.answers, "ready")
+			hang := ": >" + ready + "\nexec sleep 60\n"
+			switch c.dry {
+			case "upgrade-fails":
+				run := recording(t, "interrupted-at-a-kubelet")
+				later := filepath.Join(p.answers, "hang")
+				writeFile(t, later, hang)
+				p.script(t, "upgrade", "cp "+later+" "+filepath.Join(p.answers, "nodes")+"\n"+p.output(t, "upgrade.out", run.Stdout, 1)+"exit 1\n")
+			default:
+				p.replay(t, "dry", c.dry)
+				p.script(t, "nodes", hang)
+			}
+			signalOnce(t, ready, syscall.SIGINT)
+			begun := time.Now()
+			out, err := p.upgrade(t, noTerminal(), "--apply")
+			if err == nil || err.Error() != c.wantErr {
+				t.Errorf("got %v", err)
+			}
+			if took := time.Since(begun); took > 10*time.Second {
+				t.Errorf("it took %s", took)
+			}
+			if strings.Contains(out, "could not read") || strings.Contains(out, "[y/N]") {
+				t.Errorf("got:\n%s", out)
+			}
+			if !strings.HasSuffix(out, c.ends) {
+				t.Errorf("the output does not end %q:\n%s", c.ends, out)
+			}
+			if got := p.calls(t); !slices.Equal(got, c.calls) {
+				t.Errorf("talosctl ran %q", got)
+			}
+		})
+	}
+}
+
+func TestAClusterWithOneControlPlaneIsCheckedTheSameWay(t *testing.T) {
+	p := newUpgradeProject(t)
+	node := func(name, octet string) string {
+		return "      " + name + ": { host: a, storage_pool: vms, ip_last_octet: " + octet + " }\n"
+	}
+	writeFile(t, filepath.Join(p.root, "topology/clusters/small.yaml"),
+		"name: small\nid: 1\napi_hostname: api.small.example.com\nkubernetes_version: v1.37.4\nnode_pools:\n"+
+			"  controlplane:\n    role: controlplane\n    nodes:\n"+node("small-cp-1", "10")+
+			"  workers:\n    role: worker\n    nodes:\n"+node("small-worker-1", "11"))
+	p.unhealthyEtcd(t, "10.32.1.10")
+	p.script(t, "nodes", "exit 1\n")
+	out, err := p.upgrade(t, interact.AsTerminal(strings.NewReader("n\n")))
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := said(t, "dry-run") + "etcd is not healthy on small-cp-1 (10.32.1.10)\n" + nodesUnread + "kubectl failed\n" + halfwayLine + questionLine + unchanged + "\n"
+	if out != want {
+		t.Errorf("got:\n%s\nwant:\n%s", out, want)
+	}
+}

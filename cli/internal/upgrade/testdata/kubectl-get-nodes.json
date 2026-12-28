@@ -1,0 +1,190 @@
+{
+  "apiVersion": "v1",
+  "kind": "List",
+  "items": [
+    {
+      "apiVersion": "v1",
+      "kind": "Node",
+      "metadata": {
+        "name": "small-cp-1"
+      },
+      "status": {
+        "addresses": [
+          {
+            "address": "10.32.1.10",
+            "type": "InternalIP"
+          },
+          {
+            "address": "small-cp-1",
+            "type": "Hostname"
+          }
+        ],
+        "conditions": [
+          {
+            "type": "NetworkUnavailable",
+            "status": "False",
+            "reason": "FlannelIsUp"
+          },
+          {
+            "type": "MemoryPressure",
+            "status": "False",
+            "reason": "KubeletHasSufficientMemory"
+          },
+          {
+            "type": "DiskPressure",
+            "status": "False",
+            "reason": "KubeletHasNoDiskPressure"
+          },
+          {
+            "type": "PIDPressure",
+            "status": "False",
+            "reason": "KubeletHasSufficientPID"
+          },
+          {
+            "type": "Ready",
+            "status": "True",
+            "reason": "KubeletReady"
+          }
+        ]
+      }
+    },
+    {
+      "apiVersion": "v1",
+      "kind": "Node",
+      "metadata": {
+        "name": "small-cp-2"
+      },
+      "status": {
+        "addresses": [
+          {
+            "address": "10.32.1.12",
+            "type": "InternalIP"
+          },
+          {
+            "address": "small-cp-2",
+            "type": "Hostname"
+          }
+        ],
+        "conditions": [
+          {
+            "type": "NetworkUnavailable",
+            "status": "False",
+            "reason": "FlannelIsUp"
+          },
+          {
+            "type": "MemoryPressure",
+            "status": "False",
+            "reason": "KubeletHasSufficientMemory"
+          },
+          {
+            "type": "DiskPressure",
+            "status": "False",
+            "reason": "KubeletHasNoDiskPressure"
+          },
+          {
+            "type": "PIDPressure",
+            "status": "False",
+            "reason": "KubeletHasSufficientPID"
+          },
+          {
+            "type": "Ready",
+            "status": "True",
+            "reason": "KubeletReady"
+          }
+        ]
+      }
+    },
+    {
+      "apiVersion": "v1",
+      "kind": "Node",
+      "metadata": {
+        "name": "small-cp-3"
+      },
+      "status": {
+        "addresses": [
+          {
+            "address": "10.32.1.13",
+            "type": "InternalIP"
+          },
+          {
+            "address": "small-cp-3",
+            "type": "Hostname"
+          }
+        ],
+        "conditions": [
+          {
+            "type": "NetworkUnavailable",
+            "status": "False",
+            "reason": "FlannelIsUp"
+          },
+          {
+            "type": "MemoryPressure",
+            "status": "False",
+            "reason": "KubeletHasSufficientMemory"
+          },
+          {
+            "type": "DiskPressure",
+            "status": "False",
+            "reason": "KubeletHasNoDiskPressure"
+          },
+          {
+            "type": "PIDPressure",
+            "status": "False",
+            "reason": "KubeletHasSufficientPID"
+          },
+          {
+            "type": "Ready",
+            "status": "True",
+            "reason": "KubeletReady"
+          }
+        ]
+      }
+    },
+    {
+      "apiVersion": "v1",
+      "kind": "Node",
+      "metadata": {
+        "name": "small-worker-1"
+      },
+      "status": {
+        "addresses": [
+          {
+            "address": "10.32.1.11",
+            "type": "InternalIP"
+          },
+          {
+            "address": "small-worker-1",
+            "type": "Hostname"
+          }
+        ],
+        "conditions": [
+          {
+            "type": "NetworkUnavailable",
+            "status": "False",
+            "reason": "FlannelIsUp"
+          },
+          {
+            "type": "MemoryPressure",
+            "status": "False",
+            "reason": "KubeletHasSufficientMemory"
+          },
+          {
+            "type": "DiskPressure",
+            "status": "False",
+            "reason": "KubeletHasNoDiskPressure"
+          },
+          {
+            "type": "PIDPressure",
+            "status": "False",
+            "reason": "KubeletHasSufficientPID"
+          },
+          {
+            "type": "Ready",
+            "status": "True",
+            "reason": "KubeletReady"
+          }
+        ]
+      }
+    }
+  ]
+}
