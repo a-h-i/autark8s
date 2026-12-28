@@ -35,6 +35,7 @@ func upgradeCommand() *cobra.Command {
 			"It first runs `talosctl`'s dry run and shows it: each component's change on each node. The dry run changes no version, but it pulls the new images onto every node and applies each control plane's machine config again.\n\n" +
 			"After the dry run it checks that every node is `Ready` and that etcd is healthy on every control plane, and names what is not: an upgrade can stop halfway while that lasts. The check refuses nothing: the question still follows, and `--apply` still upgrades. It checks again after a dry run or an upgrade that failed or took too long.\n\n" +
 			"In a terminal it then asks before it upgrades; elsewhere it ends after the dry run unless given `--apply`. The upgrade goes one component and one node at a time, and its progress is shown as it happens. When it succeeds, run `autark8s cluster sync <cluster>`.\n\n" +
+			"After an upgrade that succeeded it checks once more, with the version each node's kubelet reports, and says whether every node is `Ready` on the file's version. A node on another version is named, and the command then fails instead of saying `upgraded`. A node that is not `Ready`, an etcd that is not healthy and a read that failed are named and fail nothing.\n\n" +
 			"The start, one image pull, one component on one node, and the manifests may each take 10 minutes; a step that takes longer is stopped. " +
 			"When the upgrade stops, for that or because `talosctl` failed or you interrupted it, it lists the components that this run finished on each node; what an earlier run finished may be missing from the list. Running the command again carries on from there. " +
 			"A node that was in the middle of a step may finish it by itself. No `talosctl` is left running when the command ends.\n\n" +
@@ -127,7 +128,25 @@ func (u upgrading) do(ctx context.Context) error {
 		u.carryOn(done, after.Fault())
 		return stopped
 	}
+	if err := u.verify(ctx); err != nil {
+		return err
+	}
 	fmt.Fprintf(u.cmd.OutOrStdout(), "upgraded %s to Kubernetes %s: run `autark8s cluster sync %s` next\n", name, version, name)
+	return nil
+}
+
+// verify checks the cluster after an upgrade, and fails where a kubelet is on another version.
+func (u upgrading) verify(ctx context.Context) error {
+	after := u.run.Check(ctx, u.cluster, u.dir)
+	after.Wanted = u.run.Version
+	u.say(after)
+	if after.Behind() {
+		name := u.cluster.Name
+		return fmt.Errorf("%s is not on Kubernetes %s on every node: run `autark8s cluster upgrade %s` again", name, u.run.Version, name)
+	}
+	if line := after.Confirmation(); line != "" {
+		fmt.Fprintln(u.cmd.OutOrStdout(), line)
+	}
 	return nil
 }
 

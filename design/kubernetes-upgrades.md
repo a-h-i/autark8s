@@ -22,8 +22,9 @@ When `talosctl` fails, the command passes on what it said and its own last line 
 
 The command says in its own words, with the node's name from the cluster's file, that etcd is not healthy on a control plane or that a node is not `Ready`.
 
-- **When:** after the dry run, whether that passed or failed, and after an upgrade that failed or was stopped at the limit. Not after an interrupt or a successful upgrade.
-- **It reports and never refuses.** It changes neither the exit code nor what is upgraded: the question follows, and `--apply` goes on. A refusal would refuse what `talosctl` does not.
+- **When:** after the dry run, whether that passed or failed, after an upgrade that failed or was stopped at the limit, and [after one that succeeded](#after-a-successful-upgrade). Not after an interrupt.
+- **It reports and never refuses.** Before an upgrade and after a failed one it changes neither the exit code nor what is upgraded: the question follows, and `--apply` goes on. A refusal would refuse what `talosctl` does not.
+- **One check returns what it read, and one place words it.** Every point runs the same check, so a question such as "is a kubelet behind?" is asked of what was read, and the wording can't drift between the points. There is no interface for the wording while text is its only format.
 - **It reads structured output, never text made for people,** and no message of it holds a line of `talosctl`'s or `kubectl`'s. A read that fails is a `could not read` line with a reason of the command's own, and counts as no finding.
 - **etcd** is the `Service` resources of each control plane (`talosctl get services`). A service that does not run has none, so the list is read whole: asking for `etcd` by name would turn its absence into an error to interpret. Talos asks etcd every 20 seconds and gives it 15 to answer, so a fault younger than about half a minute is missed, and without quorum every member fails.
 - **The nodes** are those `kubectl get nodes` lists, matched to the file by `InternalIP` as Talos's upgrade matches them. A node of the file that Kubernetes doesn't list is not a finding. An empty list is no healthy cluster, and the exit status is read before the list: `kubectl` prints an empty one when it fails.
@@ -31,6 +32,20 @@ The command says in its own words, with the node's name from the cluster's file,
 - **The frozen member's own node may be named too:** it can stop being `Ready`.
 - **Not checked:** a cordoned node, a full disk, memory pressure and pods that are not ready.
 - **Rejected:** no check, with a line in the procedure, which leaves the operator to find the fault after a half-done upgrade. Joining the reasons `talosctl` indents under its message into the last line, which reads another tool's layout as structure.
+
+## After a successful upgrade
+
+The command reads once more, with the version each node's kubelet reports, and says whether every node is `Ready` on the file's version. It does not wait and asks nothing twice.
+
+- **What it adds is small on purpose.** `talosctl` already waits on each node for its kubelet's version and its `Ready` before it goes on. The read finds a node that broke later in the run, and states the outcome in the command's own words.
+- **A kubelet on another version is exit 1,** and the command does not say `upgraded`: the outcome did not happen, and a script that chains the upgrade and `cluster sync` must stop.
+- **Anything else is exit 0:** a node that is not `Ready`, an etcd member that is not healthy, a read that failed. The upgrade happened, and the cluster's health is reported and not judged, as before it.
+  - **Rejected:** always exit 0. It reports an outcome that did not happen as a success.
+- **The line that confirms is about the nodes alone,** so an etcd line can stand above it. It is left out when a node is not `Ready`, reports another version or none, or the nodes could not be read.
+- **The number it gives is the nodes Kubernetes lists.** A node of the file that is not listed is no finding.
+- **Versions are compared without the `v`.** The file's schema asks for it, and the command takes either.
+- **Running again** is what the last line of a failed run says. `talosctl` visits every node again: a kubelet whose machine config names another version is patched and restarted. One whose config already names the file's version and that still reports another is not restarted; `talosctl` waits 3 minutes and fails, naming the node's version ([`kubelet.go`](https://github.com/siderolabs/talos/blob/v1.15.0/pkg/cluster/kubernetes/kubelet.go)).
+- **Ctrl-C during this read** drops its lines: the upgrade is done, so the command still says so and exits 0.
 
 ## The limit
 
