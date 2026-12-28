@@ -321,9 +321,33 @@ func asChild(t *testing.T, cmd *exec.Cmd, variable string) {
 	cmd.Env = append(cmd.Env, variable)
 }
 
-// The commit of one release is slow to end, and the update has another release to take.
+// The update has another release to take after the one that it commits.
 func TestAnInterruptedUpdateWaitsForItsCommitAndTakesNoOtherRelease(t *testing.T) {
-	t.Parallel()
+	for name, c := range map[string]struct {
+		// slow is what the stub git does, by the pattern of its arguments.
+		slow        string
+		send        func(*started) error
+		says, calls string
+	}{
+		"SIGTERM to autark8s alone during the commit": {
+			`*" commit "*) : >"$REACHED"; sleep 5; echo ended >>"$CALLS" ;;`,
+			func(s *started) error { return s.cmd.Process.Signal(syscall.SIGTERM) },
+			"autark8s: waiting for `git commit` to end\n", "ended\n"},
+		"Ctrl-C while the state is saved after the commit": {
+			`*" commit "*) : >"$SLOW.made" ;; *" rev-parse HEAD "*) if [ -e "$SLOW.made" ]; then : >"$REACHED"; sleep 1; fi ;;`,
+			func(s *started) error { return syscall.Kill(-s.cmd.Process.Pid, syscall.SIGINT) },
+			"", ""},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			interruptedUpdate(t, c.slow, c.send, c.says, c.calls)
+		})
+	}
+}
+
+// interruptedUpdate interrupts an update where the stub git is slow, checks what it did, and goes on with it.
+func interruptedUpdate(t *testing.T, slowly string, send func(*started) error, says, called string) {
+	t.Helper()
 	record := t.TempDir()
 	reached, slow, calls := filepath.Join(record, "reached"), filepath.Join(record, "slow"), filepath.Join(record, "calls")
 	real, err := exec.LookPath("git")
@@ -332,7 +356,8 @@ func TestAnInterruptedUpdateWaitsForItsCommitAndTakesNoOtherRelease(t *testing.T
 	}
 	root := filepath.Join(t.TempDir(), "infra")
 	stubs := map[string]string{
-		"git": `case " $* " in *" commit "*) if [ -e ` + slow + ` ]; then : >` + reached + `; sleep 5; echo ended >>` + calls + `; fi ;; esac
+		"git": `REACHED=` + reached + ` SLOW=` + slow + ` CALLS=` + calls + `
+if [ -e "$SLOW" ]; then case " $* " in ` + slowly + ` esac; fi
 exec ` + real + ` -c user.name=ada -c user.email=ada@example.com "$@"`,
 		"mise": `echo "mise $*" >>` + calls + `; echo "# locked" >mise.lock`,
 	}
@@ -372,12 +397,12 @@ exec ` + real + ` -c user.name=ada -c user.email=ada@example.com "$@"`,
 	write(t, slow, "", 0o600)
 	run := start(t, goOn())
 	run.await(t, reached)
-	if err := run.cmd.Process.Signal(syscall.SIGTERM); err != nil {
+	if err := send(run); err != nil {
 		t.Fatal(err)
 	}
-	run.ends(t, "autark8s: waiting for `git commit` to end\nautark8s: interrupted: v99.0.3 before its next step\n")
-	if got, _ := os.ReadFile(calls); string(got) != "ended\n" {
-		t.Errorf("it ended after %q, want the end of the commit alone", got)
+	run.ends(t, says+"autark8s: interrupted: v99.0.3 before its next step\n")
+	if got, _ := os.ReadFile(calls); string(got) != called {
+		t.Errorf("it ended after %q, want %q", got, called)
 	}
 	if got := git("log", "--format=%s"); got != "chore(deps): update autark8s to v99.0.2\nstart" {
 		t.Errorf("commits:\n%s", got)

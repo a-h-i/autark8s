@@ -14,13 +14,16 @@ import (
 	"os/exec"
 	"slices"
 	"strings"
+	"syscall"
 
 	"github.com/a-h-i/autark8s/cli/internal/tool"
 )
 
-// git runs git in root and returns its output; a failure carries git's own message.
+// git runs a git that only reads, in root, and returns its output; a failure carries git's own message. The terminal's
+// Ctrl-C does not reach it: an interrupted update still saves its state with it.
 func git(root string, args ...string) (string, error) {
 	cmd := exec.Command("git", gitArgs(root, args)...)
+	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
 	return gitOutput(cmd, cmd.Run, args)
 }
 
