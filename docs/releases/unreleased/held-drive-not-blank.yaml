@@ -1,0 +1,7 @@
+component: Fixed
+kind: host
+body: |-
+  While a mirrored system runs on one drive, the storage plan of `autark8s host configure` called the other one blank whenever it had no partition table, also when a filesystem, a LUKS volume, LVM or an array was on the whole drive. The note now says what the drive holds.
+custom:
+  Title: |-
+    The storage plan no longer calls a system drive blank when something is on it.

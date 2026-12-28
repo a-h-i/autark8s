@@ -1,0 +1,11 @@
+component: Changed
+kind: cli
+body: |-
+  Each cluster now selects which `ClusterIssuer`s it runs under `certificates.issuers` in `topology/clusters/<cluster>.yaml`, naming any issuer declared under `certificates.issuers` in `autark8s.yaml` and/or the predefined `selfsigned` issuer (or `[]` / omitted for zero `ClusterIssuer`s). `autark8s cluster add` seeds `certificates.issuers` with the sorted ACME issuer names from `autark8s.yaml` (omitting `certificates` when none are declared). Adding a new ACME issuer to `autark8s.yaml` later does not roll it out to existing clusters automatically: add its name to each cluster's `certificates.issuers`.
+
+  `infra:cert-manager:selfsigned` is retired from `autark8s cluster component add`, and `autark8s cluster sync` refuses `../../autark8s/configs/selfsigned-issuer` in `kubernetes/<cluster>/configs/kustomization.yaml`. Clusters selecting `selfsigned` render `ClusterIssuer/selfsigned` in `configs/generated/clusterissuers.yaml` without DNS writer files or `adi-bridge`; opted-in ACME issuers wait without failing until a DNS writer file exists. `controllers/cert-manager` remains in base controllers for namespace-scoped `Issuer`s.
+custom:
+  Title: |-
+    Clusters select certificate issuers in `topology/clusters/<cluster>.yaml`, and `infra:cert-manager:selfsigned` is retired.
+  Action: |-
+    run `autark8s update` to populate `certificates.issuers` on existing clusters and migrate `../../autark8s/configs/selfsigned-issuer` to `configs/generated/`.

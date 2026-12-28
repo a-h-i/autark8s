@@ -1,18 +1,5 @@
 # What OpenBao sets up on its first start only; later changes are an admin's, by hand.
 
-initialize "audit" {
-  request "stdout" {
-    operation = "update"
-    path = "sys/audit/stdout"
-    data = {
-      type = "file"
-      options = {
-        file_path = "stdout"
-      }
-    }
-  }
-}
-
 initialize "secrets" {
   request "kv" {
     operation = "update"

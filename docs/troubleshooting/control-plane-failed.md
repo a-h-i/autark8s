@@ -9,6 +9,7 @@ flowchart TB
   q1("1. Does etcd name a leader?")
   q2a("2. The failed one's VM?")
   q2b("2. The only control plane's VM?")
+  q2c("2. One of several,<br>and none names a leader?")
   q3a("3. A snapshot?")
   q3b("3. A snapshot?")
   replace["Replace a control plane<br>while etcd has quorum"]
@@ -23,6 +24,11 @@ flowchart TB
   q2a -->|gone| replace
   q2a -->|"shut off"| stopped
   q2a -->|"its host is<br>gone for good"| dead
+  q1 -->|"no leader,<br>no answer,<br>or none runs"| q2c
+  q2c -->|"one runs and<br>says no leader"| restore
+  q2c -->|"shut off"| stopped
+  q2c -->|"its host is<br>gone for good"| dead
+  q2c -->|"anything else"| help
   q2b -->|"shut off"| stopped
   q2b -->|"its host is<br>gone for good"| dead
   q2b -->|"runs, and etcd has<br>no data or Failed"| q3a
@@ -87,6 +93,13 @@ It may be your network. Don't accept a changed SSH host key without knowing why 
 
 **Don't** take it out of `hosts` by hand, start another runbook, or wipe a control plane that still runs. `cluster sync` fails while a listed host doesn't answer; `autark8s check` still passes, since it only reads files.
 
+### Several are lost
+
+**Don't restart, reset or wipe a control plane that still runs,** nor bootstrap another beside it: it may hold the newest state.
+
+- **One runs and says `no leader`:** [restore etcd after quorum is lost](../runbooks/restore-etcd-after-quorum-is-lost.md). It saves that state first, then makes the others again. You lose only writes that this one had not received. About 15 minutes on a small cluster.
+- **Anything else,** such as none that runs, or one that gives another answer or none: there are no steps yet. Keep every snapshot, VM and disk that is left, and ask for help.
+
 ## 3. Do you have a snapshot?
 
 A file with etcd's whole state. Nothing takes one on a schedule: there is one only if someone took it.
@@ -116,23 +129,7 @@ talosctl -n <ip> get etcdmembershipstatus
 - **Talos 1.15:** `service "etcd" is not registered on any nodes` from the first and `PHASE` `joining` from the second. The first alone can be a node that still boots. An `ERROR` `error getting etcd member list` beside it is expected. `PHASE` `preparing` is not this: ask again after a minute.
 - **Talos 1.14:** `STATE` `Preparing` from the first and an error from the second, which it doesn't know.
 
-## Where there are no steps yet
-
-### Several are lost
-
-**For each one that runs and says `no leader`:** it may hold the newest state. Save that first, and don't restart, reset or wipe it, nor bootstrap another beside it:
-
-```sh
-folder="$(autark8s cluster runtime-folder <cluster>)" &&
-  talosctl -n <ip> etcd snapshot "$folder/etcd-<vm>.snapshot"
-```
-
-- Expected: `etcd snapshot saved`, with a hash, a revision and a key count. Copy the file to a private place of your own: a logout or a reboot can delete it.
-- **An error, or nothing after a minute:** you have no snapshot. Stop the command and change nothing.
-
-Keep every snapshot, VM and disk that is left, and ask for help.
-
-### The secrets can't be read
+## The secrets can't be read
 
 Every recovery needs `talos/<cluster>/secrets.sops.yaml` and an age key that decrypts it.
 

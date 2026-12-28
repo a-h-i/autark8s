@@ -45,6 +45,7 @@ type Cluster struct {
 	APIHostname       string
 	Hosts             []string
 	StoragePool       string
+	Issuers           []string // sorted issuer names from autark8s.yaml, written when non-empty
 }
 
 func (c Cluster) validate() error {

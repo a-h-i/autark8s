@@ -38,12 +38,12 @@ A node's own host reaches the replica on it whatever the policies say (Cilium's 
 OpenBao sets itself up from `kubernetes/controllers/openbao/initialize/initialize.hcl`, once, on the first replica of a new cluster. It needs the auto-unseal of §2.
 
 - **What it makes:**
-  - audit to stdout, so the log collector keeps it;
   - the KV v2 mount `secret`;
   - Kubernetes auth at `auth/kubernetes`, with the roles `namespace-store` (§5) and `snapshot` (§6);
   - the policies `namespace-store`, `snapshot` and `admin`;
   - OIDC auth at `auth/oidc`, from `operator-oidc-vars`, with the role `admin` (§4).
 - **It then revokes its root token.** It makes no recovery keys.
+- **The audit device is there before the first request.** The server's configuration (`helmrelease.yaml`) declares it. Each replica writes the audit lines of the requests it handles to its own stdout, standbys included, where the log collector takes them (§8).
 - **Only `openbao-0` runs it, and only when each other replica is absent or answers that it is uninitialised.** `initialize/flags.sh` decides, in the chart's start script, and logs why. A replica given the file while it waits to join another builds a Raft cluster of its own instead of joining, so the file reaches one replica and never one that has peers.
   - The three replicas start together (`podManagementPolicy: Parallel`), so the others can answer. The headless Service `openbao-internal` lists pods that aren't ready once they have an address, so a name with no DNS record is a pod that doesn't exist or is still Pending.
   - A replica that resolves but doesn't answer within 60 seconds counts as initialised: `openbao-0` then starts without the file and waits to join. On a new cluster that leaves all three uninitialised; delete the pod `openbao-0` to ask again.
@@ -92,4 +92,8 @@ In `kubernetes/configs/openbao/`, from every replica's metrics (one PodMonitor) 
 ## 8. Choices
 
 - **Plain HTTP between pods.** Cilium already encrypts traffic between nodes ([cni.md](networking/cni.md)), and only the policies of §1 admit other pods.
+- **The audit device is declared in the server's configuration, not made through the API.** OpenBao recommends that, and refuses an API request for one unless `unsafe_allow_api_audit_creation` is on, because an audit device can write files in the pod or send to an address.
+  - **Why not turn that option on for the first start alone,** in `initialize.hcl`: it comes back. When all three replicas stop together, `openbao-0` can find its peers absent and load the file again, on a cluster that was set up long ago. It would then allow new devices until its next restart.
+  - **The cost:** the configuration owns the device. OpenBao deletes a declared device that leaves the configuration, and refuses to serve when a declared one differs from the one it stored. The replicas still report Ready then, so a rolling update doesn't stop, and ends with no leader. To change the device, declare the new one under another path, and remove the old one in a later update.
+  - **An audit device made through the API at the same path stops a replica from serving:** disable it (`bao audit disable stdout`) before the replica gets this configuration. A snapshot that holds one can't be restored under this configuration: the restore ends with no leader and no way to sign in.
 - **The chart's own monitor and snapshot agent are not used.** The monitor scrapes the active replica alone, so a sealed standby would go unseen. The agent takes neither a region nor this layout of the ConfigMap, and restarts a failed run in place.
