@@ -11,4 +11,4 @@ A plan, not a description of the repo: it holds what is not built yet. How compl
 | [design.md](design.md)                                                         | How a command gets its completion, and the iterations      |
 | [decisions.md](decisions.md)                                                   | The decisions in force                                     |
 | [findings.md](findings.md)                                                     | What the runs showed: flag positions, and what Cobra gives |
-| [iterations/5-flag-values-scenarios.md](iterations/5-flag-values-scenarios.md) | The scenarios of iteration 5                               |
+| [iterations/6-other-names-scenarios.md](iterations/6-other-names-scenarios.md) | The scenarios of iteration 6                               |

@@ -59,6 +59,23 @@ func TestHetznerReadsMissingIPv4(t *testing.T) {
 				t.Errorf("want server 202 once, got %s", out)
 			}
 		})
+		t.Run(name+"/list with a host file", func(t *testing.T) {
+			f := robotWithAddress(t, field)
+			f.host("host-2", "198.51.100.11", 202)
+			out, err := f.query([]string{"198.51.100.10", "203.0.113.14"}, "list")
+			if err != nil {
+				t.Fatal(err)
+			}
+			var rows [][]string
+			for line := range strings.Lines(out) {
+				if fields := strings.Fields(line); slices.Contains(fields, "202") || slices.Contains(fields, "host-2") {
+					rows = append(rows, fields)
+				}
+			}
+			if len(rows) != 1 || rows[0][0] != "known" || !slices.Contains(rows[0], "202") || !slices.Contains(rows[0], "host-2") {
+				t.Errorf("want server 202 and host-2 in one known row, got %s", out)
+			}
+		})
 		t.Run(name+"/unrelated", func(t *testing.T) {
 			f := robotWithAddress(t, field)
 			f.rescueID = 101

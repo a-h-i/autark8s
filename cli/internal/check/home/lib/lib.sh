@@ -14,13 +14,13 @@ die() {
 }
 
 # flux_clusters: the clusters of the project in the current folder that Flux runs, one per line:
-# those with a kubernetes/<cluster>/<cluster>.autark8s.yaml.
+# those with a kubernetes/<cluster>/<cluster>.autark8s.yaml, but for a <cluster> that is a symbolic link.
 flux_clusters() {
   local d c
   for d in kubernetes/*/; do
     c=${d%/}
     c=${c##*/}
-    [[ -f kubernetes/$c/$c.autark8s.yaml ]] && printf '%s\n' "$c"
+    [[ ! -L kubernetes/$c && -f kubernetes/$c/$c.autark8s.yaml ]] && printf '%s\n' "$c"
   done
   return 0
 }

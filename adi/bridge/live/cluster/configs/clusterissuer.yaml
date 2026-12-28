@@ -1,0 +1,36 @@
+apiVersion: cert-manager.io/v1
+kind: ClusterIssuer
+metadata:
+  name: letsencrypt-dns01
+spec:
+  acme:
+    server: https://${PEBBLE_ADDRESS}:14000/dir
+    skipTLSVerify: true
+    email: ${ACME_EMAIL}
+    privateKeySecretRef:
+      name: letsencrypt-dns01-account
+    solvers:
+      - selector:
+          dnsZones:
+            - adi-main.test
+            - adi-third.test
+        dns01:
+          rfc2136:
+            nameserver: adi-bridge.external-dns.svc.cluster.local:53
+            tsigKeyName: main
+            tsigAlgorithm: HMACSHA512
+            tsigSecretSecretRef:
+              name: adi-bridge-tsig
+              key: main
+      - selector:
+          dnsZones:
+            - adi-second.test
+        dns01:
+          rfc2136:
+            nameserver: adi-bridge.external-dns.svc.cluster.local:53
+            protocol: TCP
+            tsigKeyName: second
+            tsigAlgorithm: HMACSHA256
+            tsigSecretSecretRef:
+              name: adi-bridge-tsig
+              key: second

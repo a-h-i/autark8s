@@ -67,7 +67,7 @@ The engine plays the provider. [A namespace's network](../dev-platform/README.md
   - **Why the layout:** a host file's CPU lists and the nodes' pinning come from it, so a fixture tests pinning on cores of two threads and on one.
 - **Rule: drive types are those the workstation's QEMU can make.** `server create` and `server start` ask QEMU and refuse another, naming what it makes; nothing names a distribution (AlmaLinux's QEMU has no NVMe device). The engine runs `qemu-system-x86_64` from the `PATH`, else `/usr/libexec/qemu-kvm`.
   - **Rejected:** requiring a QEMU from outside the distribution; making an `nvme` drive a SATA one, which gives a server other than the one ordered.
-- **Choice: the image is a path.** `server create` takes a cloud disk image that carries cloud-init; the engine fetches and keeps none. Cost: the caller has an image on disk first.
+- **Choice: the image is a path.** `server create` takes a cloud disk image that carries cloud-init; the engine fetches and keeps none. Cost: the caller has an image on disk first. The engine checks qcow2 metadata for damage and screens the first sector of raw files for text. It requires no particular partition table or boot signature, since UEFI can boot different layouts.
 - **Choice: the first-boot seed stays attached,** a read-only CD-ROM the engine writes itself. A provider's server has none: a minor difference, to revisit if a system installed later runs cloud-init and is changed by it.
 - **Choice: a reset is QEMU's reset in place;** a stop asks the guest to shut down and cuts the power after 30 seconds; either cuts power at once when QEMU's control socket does not answer within 5 seconds. A boot that stalls under KVM with OVMF and an NVMe or IDE drive is a QEMU defect; the VM's unit forbids io_uring so QEMU runs on epoll (`internal/engine/machine.go`).
 - **Choice: a host install on a server uses the serial console,** passed to the installer and the installed system, so every boot shows in the console log. It is a flag of the dev platform's runs, not a default of the platform.
@@ -140,7 +140,7 @@ The platform adds nothing of its own to a project's clusters. It uses what autar
 
 - **A host flow with no provider.** autark8s installs from any Linux over SSH, by `kexec`; `host add --read-hardware` and `host pull` describe a host with no provider ([install-a-host.md](../docs/procedures/install-a-host.md)). `autark8s hetzner` is a convenience on top of it, and the dev platform never runs it.
 - **DNS through an ADI driver.** A cluster's names and API record are written by the `rfc2136` driver ([dns.md](dns.md)); the namespace's DNS service takes the signed updates.
-- **A project names its private root once,** in `trust.roots`: hosts, nodes, the API server's pod and every pod's bundle ([trusted-roots.md](trusted-roots.md)). The sign-in stand-in's certificate, the registry's and the S3 service's are trusted that way. An ACME issuer names the root in its own `ca_roots`, by alias if wanted ([dns.md](dns.md)).
+- **A project names its private root in `trust.roots`** for hosts, nodes, the API server's pod and every pod's bundle ([trusted-roots.md](trusted-roots.md)). The sign-in stand-in's certificate, the registry's and the S3 service's are trusted that way. An ACME issuer names the root in its own `ca_roots`, by alias if wanted ([dns.md](dns.md)).
 - **Not built, and tracked:** a Git host that is not GitHub for image automation's push (#429).
 
 ## 8. Installing it

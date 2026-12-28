@@ -100,13 +100,6 @@ func newPlan(ctx context.Context, w Wanted, drivers map[string]*Driver) (Plan, e
 		}
 		p.steps = append(p.steps, s)
 	}
-	noted := map[string]bool{}
-	for _, s := range p.steps {
-		if !noted[s.zone.Name] {
-			noted[s.zone.Name] = true
-			p.noteOwnership(s)
-		}
-	}
 	for _, zone := range lists.order {
 		c := cleanup(zone, w.Cluster, lists.sets[zone], wanted[zone])
 		if !c.changes.empty() {
@@ -191,21 +184,6 @@ func (p *Plan) newStep(ctx context.Context, z Zone, drivers map[string]*Driver, 
 		}
 	}
 	return s, nil
-}
-
-// noteOwnership notes the TXT sets the zone holds that name the cluster's v0.1 external-dns as their owner: the bridge's
-// external-dns owns them only once they are handed over by hand.
-func (p *Plan) noteOwnership(s step) {
-	held := heldOwnership(s.listed, p.cluster)
-	if len(held) == 0 {
-		return
-	}
-	sets, hold := fmt.Sprintf("%d TXT sets", len(held)), "hold"
-	if len(held) == 1 {
-		sets, hold = "1 TXT set", "holds"
-	}
-	p.notes = append(p.notes, fmt.Sprintf("%s in %s %s external-dns's ownership of %s, such as %s: the bridge's external-dns won't update or delete their records until they are handed over, as the runbook's step %q says",
-		sets, s.zone.Name, hold, ownerName(clusterOwner(p.cluster)), held[0], handOverStep))
 }
 
 // read lists the zone and its parent. A zone its driver can't make must already exist and be delegated by its parent.

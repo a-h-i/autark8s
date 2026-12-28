@@ -3,6 +3,9 @@
 - name: Install the named servers
   hosts: all
   gather_facts: false
+  vars:
+    # A command on the host then runs to its end when the connection to it is lost.
+    ansible_ssh_use_tty: false
   tasks:
     - name: Install the named hosts
       ansible.builtin.include_role:

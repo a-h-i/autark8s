@@ -16,8 +16,9 @@ fi
   echo "check-fixture: no fixture project fixture-projects/$fixture" >&2
   exit 2
 }
+source scripts/lib/lib.sh
 bin=$(mktemp -d)
 trap 'rm -rf "$bin"' EXIT
 go build -C cli -trimpath -buildvcs=false -o "$bin/autark8s" ./autark8s
-go build -C adi/drivers/route53 -trimpath -buildvcs=false -o "$bin/autark8s-dns-route53" ./cmd/autark8s-dns-route53
+go build -C adi/drivers/route53 -trimpath -buildvcs=false -ldflags "-X main.version=$FIXTURE_DNS_DRIVER_VERSION" -o "$bin/autark8s-dns-route53" ./cmd/autark8s-dns-route53
 PATH=$bin:$PATH AUTARK8S_PLATFORM=$PWD/kubernetes autark8s check --root "fixture-projects/$fixture" "$@"

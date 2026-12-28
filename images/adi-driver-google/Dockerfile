@@ -1,13 +1,13 @@
 # The ADI driver autark8s-dns-google (adi/drivers/google), for amd64 and arm64. It runs as a sidecar of the ADI bridge.
 # Build: docker buildx build -f images/adi-driver-google/Dockerfile --build-arg VERSION=<version> .
 
-# Go at mise.lock's pin, for the build host; CI=1 skips mise.toml's postinstall hook.
+# Go at images/go/mise.lock's pin, for the build host.
 FROM --platform=$BUILDPLATFORM ghcr.io/jdx/mise:2026.12.19-debian@sha256:f6de56e25a9d34c087a78ab53a4832c6aded259fe48a5763d6d9da5771902ee1 AS build
 ARG VERSION=dev TARGETOS TARGETARCH
 WORKDIR /src
-RUN --mount=type=bind,source=mise.toml,target=/src/mise.toml \
-  --mount=type=bind,source=mise.lock,target=/src/mise.lock \
-  mise trust && CI=1 mise install --locked go && ln -s "$(mise where go)" /usr/local/go
+RUN --mount=type=bind,source=images/go/mise.toml,target=/src/mise.toml \
+  --mount=type=bind,source=images/go/mise.lock,target=/src/mise.lock \
+  mise trust && mise install --locked go && ln -s "$(mise where go)" /usr/local/go
 ENV PATH=/usr/local/go/bin:$PATH CGO_ENABLED=0 GOTOOLCHAIN=local
 WORKDIR /src/adi/drivers/google
 COPY adi/ /src/adi/

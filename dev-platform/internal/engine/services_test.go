@@ -799,6 +799,57 @@ func TestAFailedStartLeavesNothingStartingBehindItsError(t *testing.T) {
 	}
 }
 
+func TestANetworkMadeAgainUnderAServiceWithACertificateRestartsIt(t *testing.T) {
+	for _, kind := range []protocol.ServiceKind{protocol.ServiceS3, protocol.ServiceRegistry, protocol.ServiceOIDC} {
+		t.Run(string(kind), func(t *testing.T) {
+			w := newWorld(t)
+			w.mustCreate("dev", "198.51.100.1/24")
+			if _, err := w.client.StartService(ctxTests, "dev", kind); err != nil {
+				t.Fatal(err)
+			}
+			var started []string
+			w.containers.whenStarted = func(unit string) { started = append(started, unit) }
+			w.insides.reboot()
+			if _, err := w.client.MakeNetwork(ctxTests, "dev"); err != nil {
+				t.Fatal(err)
+			}
+			if want := []string{devUnit, serviceUnit("dev", protocol.ServiceACME), serviceUnit("dev", kind)}; !slices.Equal(started, want) {
+				t.Errorf("started %v, not %v", started, want)
+			}
+		})
+	}
+}
+
+func TestAServiceWithACertificateWhoseImageIsMissingFailsAndSaysHowToPullIt(t *testing.T) {
+	for kind, image := range map[protocol.ServiceKind]string{protocol.ServiceS3: S3Image, protocol.ServiceRegistry: RegistryImage, protocol.ServiceOIDC: OIDCImage} {
+		t.Run(string(kind), func(t *testing.T) {
+			w := newWorld(t)
+			w.mustCreate("dev", "198.51.100.1/24")
+			if _, err := w.client.StartService(ctxTests, "dev", kind); err != nil {
+				t.Fatal(err)
+			}
+			w.insides.reboot()
+			w.containers.reboot()
+			delete(w.containers.images, image)
+			var logged bytes.Buffer
+			log.SetOutput(&logged)
+			defer log.SetOutput(os.Stderr)
+			if _, err := w.client.MakeNetwork(ctxTests, "dev"); err != nil {
+				t.Errorf("namespace up: %v", err)
+			}
+			if want := image + " is not on this workstation: run autark8s-dev service start " + string(kind) + " --namespace dev, which pulls it"; !strings.Contains(logged.String(), want) {
+				t.Errorf("namespace up logged %q", logged.String())
+			}
+			if s, err := w.client.Service(ctxTests, "dev", kind); err != nil || s.State != protocol.ServiceFailed {
+				t.Errorf("it is %s, %v", s.State, err)
+			}
+			if s, err := w.client.StartService(ctxTests, "dev", kind); err != nil || s.State != protocol.ServiceRunning {
+				t.Errorf("started again it is %s, %v", s.State, err)
+			}
+		})
+	}
+}
+
 func TestAStartThatFailsLeavesARunningServiceRunning(t *testing.T) {
 	for _, kind := range []protocol.ServiceKind{protocol.ServiceS3, protocol.ServiceRegistry, protocol.ServiceOIDC} {
 		t.Run(string(kind), func(t *testing.T) {
