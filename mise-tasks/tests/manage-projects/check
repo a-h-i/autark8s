@@ -3242,25 +3242,29 @@ IMAGE
   }
 }
 
-@test "tool-pins names a file under images/ that has mise install, use or run another tool" {
-  local line tool
+@test "tool-pins names a call of mise under images/ that is not one of its forms" {
+  local file line call
   go_pins_tree 1.2.3 sha256:aa
   mkdir -p "$fx/images/app"
-  while IFS='|' read -r tool line; do
-    printf 'FROM a\n%b\n' "$line" >"$fx/images/app/Dockerfile"
+  while IFS='|' read -r file call line; do
+    rm -f "$fx/images/app/Dockerfile" "$fx/images/go/install.sh"
+    printf 'FROM a\n%b\n' "$line" >"$fx/images/$file"
     run autark8s_check --root "$fx" --only tool-pins
-    [[ $status -eq 1 && $output == *"images/app/Dockerfile: mise gets $tool, which images/go/mise.toml does not declare"* ]] || {
+    [[ $status -eq 1 && $output == *"images/$file: \`$call\` is not \`mise trust\`, \`mise install --locked <tools>\` or \`mise where <tool>\`"* ]] || {
       echo "$line: $output"; return 1
     }
   done <<'CASES'
-rust|RUN mise install --locked go rust
-rust|RUN mise install --locked go \\\n  rust
-dotnet|RUN mise trust && mise -y i dotnet
-node@26|RUN CI=1 /usr/local/bin/mise use node@26
-rust|RUN mise exec rust -- rustc --version
-bun@1|RUN mise x bun@1 -- true && true
-swift|RUN ["mise", "install", "swift"]
-go@1.0|RUN mise install go@1.0
+app/Dockerfile|mise install --locked go rust|RUN mise install --locked go rust
+app/Dockerfile|mise install --locked go rust|RUN mise install --locked go \\\n  rust
+app/Dockerfile|mise -y i dotnet|RUN mise trust && mise -y i dotnet
+app/Dockerfile|mise use node@26|RUN CI=1 /usr/local/bin/mise use node@26
+app/Dockerfile|mise exec rust -- rustc --version|RUN mise exec rust -- rustc --version
+app/Dockerfile|mise x bun@1 -- true|RUN mise x bun@1 -- true && true
+app/Dockerfile|mise", "install", "swift"]|RUN ["mise", "install", "swift"]
+app/Dockerfile|mise install go@1.0|RUN mise install go@1.0
+app/Dockerfile|mise install --locked -- rust|RUN mise install --locked -- rust
+app/Dockerfile|mise install --locked --jobs 2 go|RUN mise install --locked --jobs 2 go
+go/install.sh|mise install --locked rust|mise install --locked rust
 CASES
 }
 

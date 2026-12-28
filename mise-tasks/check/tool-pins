@@ -58,28 +58,25 @@ sys.exit(differ)
 PY
 }
 
-# check_image_tools: no file under images/ has mise install, use or run a tool images/go/mise.toml does not declare.
+# check_image_tools: every call of mise in a file under images/ is one of a few forms, on the tools of images/go/mise.toml.
 check_image_tools() {
   [[ -d $REPO_ROOT/images/go ]] || return 0
   python3 - "$REPO_ROOT" <<'PY'
 import pathlib, re, sys, tomllib
 
 root, bad = pathlib.Path(sys.argv[1]), False
-declared = tomllib.loads((root / "images/go/mise.toml").read_text()).get("tools", {})
-installs = {"install", "i", "use", "u", "exec", "x", "run", "r"}
+pins = {root / "images/go/mise.toml", root / "images/go/mise.lock"}
+tool = "(?:" + "|".join(map(re.escape, tomllib.loads((root / "images/go/mise.toml").read_text())["tools"])) + ")"
+allowed = re.compile(f"mise (trust|install --locked( {tool})+|where {tool})")
 for path in sorted((root / "images").rglob("*")):
-    if path.is_symlink() or not path.is_file() or path.parent == root / "images/go":
+    if path.is_symlink() or not path.is_file() or path in pins:
         continue
-    text = re.sub(r"(?m)^\s*#.*\n?", "", path.read_text(errors="replace")).replace("\\\n", " ")
-    # Quotes, brackets and commas go, so a RUN in its JSON form reads as a command.
-    text = re.sub(r"""["'\[\],]""", " ", text)
-    for found in re.finditer(r"(?<![\w.=-])mise[ \t]+([^&|;()<>`\n]*)", text):
-        words = found[1].split(" -- ")[0].split()
-        at = next((i for i, word in enumerate(words) if word in installs), None)
-        for tool in [] if at is None else words[at + 1 :]:
-            if tool != "--" and not tool.startswith("-") and tool not in declared:
-                print(f"{path.relative_to(root)}: mise gets {tool}, which images/go/mise.toml does not declare")
-                bad = True
+    # Comments, FROM and COPY run nothing.
+    text = re.sub(r"(?m)^\s*(#|FROM |COPY ).*\n?", "", path.read_text(errors="replace")).replace("\\\n", " ")
+    for call in [" ".join(found.split()) for found in re.findall(r"(?<![\w.-])mise(?![\w.:/-])[^&|;()`\n]*", text)]:
+        if not allowed.fullmatch(call):
+            print(f"{path.relative_to(root)}: `{call}` is not `mise trust`, `mise install --locked <tools>` or `mise where <tool>`, on the tools of images/go/mise.toml")
+            bad = True
 sys.exit(bad)
 PY
 }
