@@ -106,20 +106,10 @@ $addr1 ssh-ed25519 AAAAnewsystem" ]
   [[ "$sent" != *AnsiballZ* ]]
 }
 
-@test "a real run on a host with running VMs halts before any change, and says how to install all the same" {
+@test "a host running its installed system with VMs is installed" {
   scenario host-1-installed
   passphrase "$sentinel"
   real_run
-  not_installed
-  [[ "$output" == *"2 VMs run on the server (qemu-system-x86): the install ends them. Nothing was changed. To install host-1 all the same, run autark8s host install host-1 --apply, or set autark8s_yes."* ]]
-  [ ! -e "$STUB_SERVER/ks.cfg" ]
-  nothing_destructive
-}
-
-@test "with autark8s_yes, a host running its installed system with VMs is installed" {
-  scenario host-1-installed
-  passphrase "$sentinel"
-  real_run -e "$yes"
   [ "$status" -eq 0 ] || {
     echo "$output"; return 1
   }
@@ -128,10 +118,10 @@ $addr1 ssh-ed25519 AAAAnewsystem" ]
   [[ "$output" == *"host-1 is installed"* ]]
 }
 
-@test "autark8s_yes overrides no refusal: a kernel with kexec switched off is not installed" {
+@test "a kernel with kexec switched off is not installed" {
   scenario host-1-rescue '.kexec_disabled = true'
   passphrase "$sentinel"
-  real_run -e "$yes"
+  real_run
   not_installed
   [[ "$output" == *"G2 running system: the kernel has kexec switched off: kernel.kexec_load_disabled is 1"*"Nothing was changed."* ]]
   nothing_destructive
@@ -167,14 +157,6 @@ $addr1 ssh-ed25519 AAAAnewsystem" ]
   real_run_of host-1,host-2
   only_host_2_installed
   [[ "$output" == *"the kernel has kexec switched off"* ]]
-  [ ! -e "$STUB_HOSTS/$addr1/server/ks.cfg" ]
-}
-
-@test "a host that halts for its running VMs leaves the other host of the run to be installed" {
-  two_hosts '.processes = ["qemu-kvm"]'
-  real_run_of host-1,host-2
-  only_host_2_installed
-  [[ "$output" == *"1 VM runs on the server (qemu-kvm): the install ends it. Nothing was changed. To install host-1 all the same"* ]]
   [ ! -e "$STUB_HOSTS/$addr1/server/ks.cfg" ]
 }
 
