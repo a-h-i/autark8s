@@ -366,6 +366,18 @@ func TestAHostThatIsNotListedIsRefusedAndNamed(t *testing.T) {
 	}
 }
 
+func TestStoppedAtTagReadsMiseToml(t *testing.T) {
+	t.Parallel()
+	root := t.TempDir()
+	if err := os.WriteFile(filepath.Join(root, "mise.toml"), []byte("[tools.autark8s]\nversion = \"v0.2.5\"\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	got, err := stoppedAtTag(root)
+	if err != nil || got != "v0.2.5" {
+		t.Fatalf("got %q, err=%v; want v0.2.5", got, err)
+	}
+}
+
 func TestAPinOfTheLatestReleaseIsPutBackUnlessThePinChangedMeanwhile(t *testing.T) {
 	r := route{Latest: "v0.2.0", Unreleased: []string{"v0.2.1"}}
 	root := t.TempDir()

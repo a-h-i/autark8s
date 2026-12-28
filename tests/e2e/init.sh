@@ -104,7 +104,7 @@ e2e_judge_host_stops() {
 
 # The cluster of `cluster add`, with the bucket's credentials and the quickstart's worker.
 e2e_init_cluster() {
-  local p=$E2E_PROJECT modules release root=$E2E_PROJECT/tofu/clusters/small
+  local p=$E2E_PROJECT release root=$E2E_PROJECT/tofu/clusters/small
   release=$(git -C "$E2E_ROOT" tag --sort=version:refname | rg '^v\d+\.\d+\.\d+$' | tail -n 1)
   e2e_adopter autark8s cluster add small --host "$E2E_HOST_NAME" --api-hostname "api.small.$(e2e_init_suffix)" \
     --state-s3-bucket "$E2E_BUCKET" --state-s3-endpoint "$(e2e_s3 .endpoint)" --state-s3-region us-east-1 \
@@ -113,8 +113,6 @@ e2e_init_cluster() {
       cat "$E2E_WORK/cluster-add.log"
       e2e_fail init-cluster "autark8s cluster add failed"
     }
-  modules=$(realpath --relative-to="$root" "$E2E_ROOT/tofu/modules")
-  e2e_edit "$root/main.tf" "\"$modules/cluster\"" -e "s#\"$E2E_ROOT/tofu/modules/#\"$modules/#"
   E2E_S3_ID=$(e2e_s3 .access_key.id) E2E_S3_SECRET=$(e2e_s3 .access_key.secret) EDITOR="$E2E_ROOT/tests/e2e/fill-backend" \
     sops edit "$root/backend.sops.yaml" >/dev/null || e2e_fail init-cluster "the state's credentials were not filled in"
   HOST=$E2E_HOST_NAME yq -i '.node_pools.workers = {"role": "worker", "nodes": {"small-worker-1": {

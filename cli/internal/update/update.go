@@ -111,6 +111,17 @@ func Run(o Options) error {
 	if err != nil {
 		return err
 	}
+	if len(steps) > 0 {
+		if check := o.Snapshots.For(steps[0]).PreCheck; check != nil {
+			msg, err := check(o.Root)
+			if err != nil {
+				return err
+			}
+			if msg != "" {
+				return errors.New(msg)
+			}
+		}
+	}
 	digests, mirrors, err := o.verify(o.last(steps, target.tag), steps, pins)
 	if err != nil {
 		return err
@@ -167,6 +178,17 @@ func (o Options) proceed(st *state) error {
 	for len(st.Todo) > 0 {
 		v := st.Todo[0]
 		if st.Pending == nil {
+			if check := o.Snapshots.For(v).PreCheck; check != nil {
+				msg, err := check(o.Root)
+				if err != nil {
+					return err
+				}
+				if msg != "" {
+					last := st.Taken[len(st.Taken)-1]
+					fmt.Fprintf(o.Out, "%s\nended cleanly at %s, short of %s: merge %s, migrate the cluster(s) above on %s, then run update again\n", msg, last, st.Target, st.Branch, last)
+					break
+				}
+			}
 			before, err := gitFiles(o.Root, "ls-files", "--others", "--exclude-standard")
 			if err != nil {
 				return err

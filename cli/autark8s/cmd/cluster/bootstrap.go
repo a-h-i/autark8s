@@ -58,6 +58,7 @@ func bootstrapCommand() *cobra.Command {
 	}
 	interact.AddApply(cmd)
 	cmd.Flags().StringVar(&only, "only", "", "run one phase: cni, security or flux")
+	_ = cmd.RegisterFlagCompletionFunc("only", completion.Words(bootstrap.Phases...))
 	return cmd
 }
 

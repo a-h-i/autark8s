@@ -12,6 +12,7 @@ import (
 
 	"github.com/spf13/cobra"
 
+	"github.com/a-h-i/autark8s/cli/autark8s/cmd/completion"
 	"github.com/a-h-i/autark8s/cli/autark8s/cmd/flags"
 	"github.com/a-h-i/autark8s/cli/autark8s/cmd/interact"
 	"github.com/a-h-i/autark8s/cli/internal/check"
@@ -81,5 +82,8 @@ func checkCommand() *cobra.Command {
 	cmd.Flags().StringArrayVar(&opts.Folders, "checks", nil, "add the checks of this folder")
 	cmd.Flags().StringArrayVar(&opts.Only, "only", nil, "run only this check")
 	cmd.Flags().StringArrayVar(&opts.Skip, "skip", nil, "leave this check out")
+	for _, flag := range []string{"only", "skip"} {
+		_ = cmd.RegisterFlagCompletionFunc(flag, completion.Unused(flag, completion.Words(check.Names()...)))
+	}
 	return cmd
 }

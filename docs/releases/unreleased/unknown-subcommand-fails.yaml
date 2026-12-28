@@ -1,0 +1,9 @@
+component: Fixed
+kind: cli
+body: |-
+  A command group given a subcommand it does not have, such as `autark8s cluster nope`, now prints an error and exits 1. Before, it printed the group's help and exited 0, so a script went on. A group on its own, `--help` and `autark8s help` print help as before.
+custom:
+  Title: |-
+    An unknown subcommand is now an error.
+  Action: |-
+    if a script now fails with `unknown command`, correct the name; the v0.2.0 notes list the renamed ones.

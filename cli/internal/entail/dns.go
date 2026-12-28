@@ -21,8 +21,8 @@ import (
 	"github.com/a-h-i/autark8s/cli/internal/topology"
 )
 
-// dnsRunbook is the runbook that takes a cluster off dns.tf.
-var dnsRunbook = release.DocsURL("") + "/runbooks/move-a-cluster-off-dns-tf/"
+// LegacyDNSRunbook is the v0.2 runbook that moves a cluster off dns.tf and v0.1 DNS entries.
+var LegacyDNSRunbook = release.DocsURL("v0.2") + "/runbooks/move-a-cluster-off-dns-tf/"
 
 // DNSProvider is a DNS provider a cluster writes to through the ADI bridge: by external-dns, and by cert-manager's DNS-01 solver.
 type DNSProvider struct {
@@ -524,7 +524,7 @@ type bridged struct {
 
 // planDNS finds the providers the bridge serves, their TSIG keys, and the entries the cluster's own kustomizations lack,
 // and refuses what they list that the bridge brings or that is gone.
-func (p *Plan) planDNS(controllers, configs string, dns []DNSProvider, allCerts, selectedACME project.Certificates, selfSigned bool) (bridged, error) {
+func (p *Plan) planDNS(controllers, configs string, dns []DNSProvider, selectedACME project.Certificates, selfSigned bool) (bridged, error) {
 	var b bridged
 	own, ownConfigs := path.Join(controllers, "kustomization.yaml"), path.Join(configs, "kustomization.yaml")
 	if err := refuseMissingWriters(p.root, own); err != nil {
@@ -537,11 +537,7 @@ func (p *Plan) planDNS(controllers, configs string, dns []DNSProvider, allCerts,
 	p.HasACMEIssuers = len(selectedACME.Issuers) > 0
 	b.hasACMESolvers = len(b.providers) > 0 && p.HasACMEIssuers
 	b.hasIssuers = b.hasACMESolvers || selfSigned
-	legacyListed, err := lists(filepath.Join(p.root, ownConfigs), "resources", letsencryptDNS01)
-	if err != nil {
-		return b, err
-	}
-	if len(b.all) == 0 && p.HasACMEIssuers && !legacyListed {
+	if len(b.all) == 0 && p.HasACMEIssuers {
 		p.WaitingACMEIssuers = selectedACME.Names()
 	}
 	for _, d := range b.providers {
@@ -553,13 +549,17 @@ func (p *Plan) planDNS(controllers, configs string, dns []DNSProvider, allCerts,
 		}
 	}
 	if b.hasACMESolvers {
-		if p.tsig, err = readTSIG(p.root, controllers, configs, b.providers); err != nil {
+		tsig, err := readTSIG(p.root, controllers, configs, b.providers)
+		if err != nil {
 			return b, err
 		}
+		p.tsig = tsig
 	}
 	if len(b.providers) > 0 {
-		if err := p.refuseOwnDNS(path.Base(path.Dir(controllers)), own, ownConfigs, b.hasACMESolvers, len(allCerts.Issuers) > 0); err != nil {
-			return b, err
+		if b.hasACMESolvers {
+			if err := p.refuseOwnBridge(own); err != nil {
+				return b, err
+			}
 		}
 		if err := p.noteDNSEntries(own, ownConfigs, b.providers, b.hasACMESolvers, b.hasIssuers); err != nil {
 			return b, err
@@ -569,6 +569,7 @@ func (p *Plan) planDNS(controllers, configs string, dns []DNSProvider, allCerts,
 			return b, err
 		}
 	}
+	var err error
 	if b.secretsListed, err = lists(filepath.Join(p.root, own), "resources", TSIGFile); err != nil {
 		return b, err
 	}
@@ -657,35 +658,58 @@ type ownedList struct {
 	parts []listEntry
 }
 
-// refuseOwnDNS refuses what the cluster's own kustomizations list that the generated ones bring.
-func (p *Plan) refuseOwnDNS(cluster, controllers, configs string, hasACMESolvers, legacyRefuseIssuer bool) error {
-	controllersParts := slices.Clone(platformExternalDNS)
-	if hasACMESolvers {
-		controllersParts = append(controllersParts, platformBridge...)
+func legacyLists(controllers, configs string) []ownedList {
+	return []ownedList{
+		{controllers, platformExternalDNS},
+		{configs, platformIssuer},
 	}
-	ownLists := []ownedList{{controllers, controllersParts}}
-	if legacyRefuseIssuer {
-		ownLists = append(ownLists, ownedList{configs, platformIssuer})
-	}
+}
+
+func findListedEntry(root string, ownLists []ownedList) (file, list, entry string, err error) {
 	for _, own := range ownLists {
 		for _, part := range own.parts {
-			values, err := kustomization.Values(filepath.Join(p.root, own.file), part.list)
+			values, err := kustomization.Values(filepath.Join(root, own.file), part.list)
 			if errors.Is(err, os.ErrNotExist) {
 				continue
 			} else if err != nil {
-				return err
+				return "", "", "", err
 			}
 			for _, v := range values {
 				if v = path.Clean(v); v == path.Clean(part.entry) || strings.HasSuffix(part.entry, "/") && strings.HasPrefix(v, part.entry) {
-					if own.file == configs && !hasACMESolvers {
-						return fmt.Errorf("%s lists %s under %s, which cannot be used beside a DNS writer file: remove it there, and list any issuer this cluster should run under certificates.issuers in topology/clusters/%s.yaml; a cluster still on v0.1's external-dns keeps its entries until its records move, so remove its writer file instead, as %s says", own.file, v, part.list, cluster, dnsRunbook)
-					}
-					return fmt.Errorf("%s lists %s under %s, which the cluster's DNS providers in autark8s.yaml bring: remove it there, as %s lists it; a cluster still on v0.1's external-dns keeps its entries until its records move, so remove its writer file instead, as %s says", own.file, v, part.list, Folder, dnsRunbook)
+					return own.file, part.list, v, nil
 				}
 			}
 		}
 	}
-	return nil
+	return "", "", "", nil
+}
+
+// HasLegacyDNSEntry reports whether a cluster's own kustomizations still list retired v0.1 DNS entries.
+func HasLegacyDNSEntry(root, cluster string) (bool, error) {
+	kdir := filepath.ToSlash(topology.KubernetesDir("", cluster))
+	_, _, entry, err := findListedEntry(root, legacyLists(
+		path.Join(kdir, "controllers", "kustomization.yaml"),
+		path.Join(kdir, "configs", "kustomization.yaml"),
+	))
+	return entry != "", err
+}
+
+// refuseLegacyDNS unconditionally refuses retired v0.1 DNS entries in a cluster's own kustomizations.
+func (p *Plan) refuseLegacyDNS(cluster, controllers, configs string) error {
+	file, list, entry, err := findListedEntry(p.root, legacyLists(controllers, configs))
+	if err != nil || entry == "" {
+		return err
+	}
+	return fmt.Errorf("%s lists %s under %s, which was retired in v0.3.0: move the cluster on the last v0.2 release following %s (or remove the v0.1 entries and run `autark8s cluster sync %s --files-only`)", file, entry, list, LegacyDNSRunbook, cluster)
+}
+
+// refuseOwnBridge refuses adi-bridge in the cluster's own controllers kustomization when generated renders it.
+func (p *Plan) refuseOwnBridge(controllers string) error {
+	file, list, entry, err := findListedEntry(p.root, []ownedList{{controllers, platformBridge}})
+	if err != nil || entry == "" {
+		return err
+	}
+	return fmt.Errorf("%s lists %s under %s, which the cluster's DNS providers in autark8s.yaml bring: remove it there, as %s lists it", file, entry, list, Folder)
 }
 
 // noteConfigsGenerated ensures the cluster's configs kustomization exists and lists generated.
