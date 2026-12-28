@@ -39,18 +39,17 @@ First run on a real project on `v0.2.0-rc.2` with `autark8s-dns-azure` 0.2.0 (on
 
 ## 2. The drivers' credentials
 
-1. Make the credentials the drivers write with:
-   - the admin's, `dns/<provider>.sops.yaml`, and
-   - each cluster's writer, `kubernetes/<cluster>/controllers/dns-<provider>.sops.yaml`, except for a cluster that still runs v0.1's external-dns, which gets its writer in step 5 of [section 3](#3-take-each-cluster-over): sync refuses a writer file beside v0.1's entries:
+1. Make the credentials the drivers write with: the admin's, `dns/<provider>.sops.yaml`, and each cluster's writer, `kubernetes/<cluster>/controllers/dns-<provider>.sops.yaml`. A cluster that runs v0.1's external-dns gets its writer only in step 5 of [section 3](#3-take-each-cluster-over): until then, sync refuses one.
 
    ```sh
    autark8s secret new dns/main.sops.yaml tenant_id client_id client_secret
+   # Not for a cluster that runs v0.1's external-dns:
    autark8s secret new --k8s-secret external-dns/dns-main kubernetes/ci/controllers/dns-main.sops.yaml tenant_id client_id client_secret
    ```
 
    For Azure, `subscription_id` and `resource_group` are the driver's settings, not credentials: state them in `dns.providers.main.settings` in `autark8s.yaml`. Don't reuse `dns.tf`'s `dns.sops.yaml`, which holds `subscription_id`.
 
-2. **A cluster that runs v0.1's external-dns and DNS-01 issuer keeps their entries** in its own `kustomization.yaml` files until step 5 of [section 3](#3-take-each-cluster-over). The writer file is what sync needs, and sync refuses a cluster that has one and still lists them. `autark8s cluster component add` no longer adds them; the manifests stay through v0.2 and go in v0.3.0.
+2. **A cluster that runs v0.1's external-dns and DNS-01 issuer keeps their entries** in its own `kustomization.yaml` files until step 5 of [section 3](#3-take-each-cluster-over). `autark8s cluster component add` no longer adds them; the manifests stay through v0.2 and go in v0.3.0.
 
 ## 3. Take each cluster over
 
@@ -107,16 +106,61 @@ First run on a real project on `v0.2.0-rc.2` with `autark8s-dns-azure` 0.2.0 (on
 
 5. **Hand the cluster's external-dns records to the bridge's external-dns,** for each cluster whose v0.1 external-dns made records. Sync writes and deletes no external-dns ownership record; until this is done, the bridge's external-dns never updates or deletes those records.
    - **In the merge that removes v0.1's external-dns:**
-     - remove v0.1's external-dns and DNS-01 issuer entries from the cluster's own `kustomization.yaml` files, and delete the credentials files those entries name;
-     - add the cluster's writer file;
-     - run `autark8s cluster sync <cluster> --apply` before the merge (`--files-only` where the writer's grants already exist);
-     - commit the generated files and `adi-bridge-tsig.sops.yaml` with them: the `cluster-files` check fails on a pull request without them, and Flux prunes v0.1's external-dns before its replacement exists.
+     1. Make the cluster's writer file for each provider as in [section 2](#2-the-drivers-credentials), and fill it from v0.1's external-dns credentials. This one writer answers the DNS-01 challenges too, and is the one `dns.writers` names.
 
-   - **Find them:** the TXT sets in the cluster's zones whose value starts `heritage=external-dns` and holds `external-dns/owner=<cluster>`; Azure keeps the value's quotes. v0.1's external-dns named them `<type>-<name>`, as `a-grafana.ci.infra.example.com` and `a-*.apps.ci.infra.example.com`, unless it set its own `txtPrefix` or `--txt-wildcard-replacement`. Sync's dry run notes how many each zone holds, with one example.
-   - **Either, just before the merge that removes v0.1's external-dns, write for each the TXT the bridge's external-dns reads:** `_<type>-owner.<name>`, the type in lower case and `_wildcard` for a leading `*` (`_a-owner.grafana.ci.infra.example.com`, `_a-owner._wildcard.apps.ci.infra.example.com`). Its value is the old TXT's, with `external-dns/owner=<cluster>-<provider>`, for example `heritage=external-dns,external-dns/owner=ci-main,external-dns/resource=httproute/obs/grafana`. The text holds no quote characters, as the bridge's external-dns writes it through every driver; a tool that takes a TXT value in quotes, such as Route 53's, gets them around the text, not in it. The bridge's names are fixed: no setting changes them.
+        | v0.1's file in `kubernetes/<cluster>/controllers/` | Its values                                   | The writer file's                         |
+        | -------------------------------------------------- | -------------------------------------------- | ----------------------------------------- |
+        | `external-dns-azure.sops.yaml`, in `azure.json`    | `tenantId`, `aadClientId`, `aadClientSecret` | `tenant_id`, `client_id`, `client_secret` |
+        | `external-dns-aws.sops.yaml`                       | `access_key_id`, `secret_access_key`         | the same names                            |
+
+     2. Remove v0.1's external-dns and DNS-01 issuer entries from the cluster's own `kustomization.yaml` files, and delete the credentials files those entries name.
+     3. Run `autark8s cluster sync <cluster>`. Each `dns: would grant` line is a grant the writer still lacks; with a provider in `dns.writers` and no such line, sync found its grants there.
+     4. Run `autark8s cluster sync <cluster> --apply`, or with `--files-only` if step 3 printed no `dns: would` line.
+     5. Commit the generated files and `adi-bridge-tsig.sops.yaml` with the rest: Flux must not prune v0.1's external-dns before its replacement exists.
+     6. Run `mise run check`. Its `kustomize` check builds the rendered bridge with the platform's files, which `kustomize build` by hand can't; its `cluster-files` check fails while a generated file is missing.
+
+   - **Find them:** the TXT sets in the cluster's zones whose value starts `heritage=external-dns` and holds `external-dns/owner=<cluster>`; Azure keeps the value's quotes. v0.1's external-dns named them `<type>-<name>`, as `a-grafana.ci.infra.example.com` and `a-*.apps.ci.infra.example.com`, unless it set its own `txtPrefix` or `--txt-wildcard-replacement`. Sync's dry run notes how many each zone holds, with one example. List each zone's into `old.txt`, a name and a value on each line:
+
+     ```sh
+     az network dns record-set txt list -g <resource_group> -z <zone> --query '[].[fqdn, TXTRecords[0].value[0]]' -o tsv >old.txt
+     # or, at Route 53:
+     aws route53 list-resource-record-sets --hosted-zone-id <id> --query "ResourceRecordSets[?Type=='TXT'].[Name, ResourceRecords[0].Value]" --output text >old.txt
+     ```
+
+   - **Either, just before the merge that removes v0.1's external-dns, write for each the TXT the bridge's external-dns reads:** `_<type>-owner.<name>`, the type in lower case and `_wildcard` for a leading `*`. Its value is the old TXT's, with `external-dns/owner=<cluster>-<provider>`. The text holds no quote characters, as the bridge's external-dns writes it through every driver; a tool that takes a TXT value in quotes, such as Route 53's, gets them around the text, not in it.
+     This writes them to `new.txt` from a zone's `old.txt`, for cluster `ci` and the zone's provider, here `main`. For a `txtPrefix` such as `extdns-%{record_type}.`, put `^extdns-(a|aaaa|cname)\.` in place of `^(a|aaaa|cname)-`; for another `--txt-wildcard-replacement` word than `wildcard`, put it in its place.
+
+     ```sh
+     sed -nE '/external-dns\/owner=ci(,|"|$)/{
+       s/"//g
+       s/\.?[[:space:]]+/ /
+       s/^(a|aaaa|cname)-/_\1-owner./
+       s/^([^ ]*-owner\.)(\*|\\052|wildcard)([. ])/\1_wildcard\3/
+       s/(external-dns\/owner=ci)(,|$)/\1-main\2/
+       p
+     }' old.txt >new.txt
+     ```
+
+     `new.txt` should hold one line for each set sync's note counts, each starting `_a-owner.`, `_aaaa-owner.` or `_cname-owner.`. Write each at the provider, then check them all:
+
+     ```sh
+     while read -r name value; do
+       rest="${name#_}"; type="${rest%%-owner.*}"; record="${rest#*-owner.}"
+       if [ "$(dig +short TXT "$name" | tr -d '"')" = "$value" ] && [ -n "$(dig +short "$type" "${record/#_wildcard/*}")" ]; then
+         echo "ok $name"
+       else
+         echo "WRONG $name"
+       fi
+     done <new.txt
+     ```
+
+     Expected: `ok` on every line. A name written a moment ago can take a few minutes. `WRONG` means the TXT differs from its line, or no record of its type is at the name.
+
    - **Or, once the merge has removed v0.1's external-dns, delete the records and their TXT,** and let the bridge's external-dns make them again. Done before, v0.1's external-dns makes both again, still owned by `<cluster>`. The names don't resolve until the bridge's external-dns makes them.
 
 6. **Delete the old TXT after the merge** that removes v0.1's external-dns, where step 5 wrote the `_<type>-owner.` TXT: each `external-dns/owner=<cluster>` TXT whose record has its `_<type>-owner.` TXT, or whose record is gone. A record v0.1's external-dns made after step 5 gets its `_<type>-owner.` TXT first. Once they are gone, sync's note goes away.
+
+   Neither that nor external-dns's `All records are already up to date` shows that the bridge's external-dns owns the records: it logs the same for records it leaves alone. Look at the provider when a handed-over record's route first changes or goes: the record should follow it.
 
 ## What nobody owns afterwards
 
