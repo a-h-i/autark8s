@@ -6,6 +6,7 @@ package project
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"os"
 	"path"
@@ -39,7 +40,7 @@ var (
 )
 
 // Write encrypts the file by its rule in .sops.yaml and writes it, refusing one that exists. It returns the file's path.
-func (s NewSecret) Write(ctx context.Context, env tool.Env) (string, error) {
+func (s NewSecret) Write(ctx context.Context, env tool.Env) (_ string, failed error) {
 	root := env.Root()
 	rel := path.Clean(filepath.ToSlash(s.Rel))
 	if !filepath.IsLocal(rel) {
@@ -65,10 +66,11 @@ func (s NewSecret) Write(ctx context.Context, env tool.Env) (string, error) {
 		}
 		seen[k] = true
 	}
-	document, err := s.document()
+	document, values, err := s.document()
 	if err != nil {
 		return "", err
 	}
+	defer func() { failed = withoutValues(failed, values) }()
 	plain, err := yaml.Marshal(document)
 	if err != nil {
 		return "", err
@@ -84,6 +86,21 @@ func (s NewSecret) Write(ctx context.Context, env tool.Env) (string, error) {
 		return "", err
 	}
 	return file, writeNew(file, encrypted)
+}
+
+// withoutValues is err with each of values replaced in its text, and err itself when it holds none.
+func withoutValues(err error, values []string) error {
+	if err == nil {
+		return nil
+	}
+	text := err.Error()
+	for _, v := range values {
+		text = strings.ReplaceAll(text, v, "[generated value]")
+	}
+	if text == err.Error() {
+		return err
+	}
+	return errors.New(text)
 }
 
 // checkEncrypted refuses a file in which SOPS left a generated value readable.
@@ -123,18 +140,20 @@ func (s NewSecret) checkPlace(root, rel string) error {
 	return nil
 }
 
-// document is the file's content: each key of Keys with an empty value, then each of Generate with a random one.
-func (s NewSecret) document() (*yaml.Node, error) {
+// document is the file's content, each key of Keys with an empty value, then each of Generate with a random one; and those random ones.
+func (s NewSecret) document() (*yaml.Node, []string, error) {
 	keys := skeleton(s.Keys)
+	var values []string
 	for _, k := range s.Generate {
 		value, err := secrets.Password()
 		if err != nil {
-			return nil, err
+			return nil, nil, err
 		}
+		values = append(values, value)
 		keys.Content = append(keys.Content, mapping(k, value).Content...)
 	}
 	if s.Secret == "" {
-		return keys, nil
+		return keys, values, nil
 	}
 	namespace, name, _ := strings.Cut(s.Secret, "/")
 	typ := s.Type
@@ -145,5 +164,5 @@ func (s NewSecret) document() (*yaml.Node, error) {
 	doc.Content = append(doc.Content, mapping("name", name, "namespace", namespace))
 	doc.Content = append(doc.Content, mapping("type", typ, "stringData").Content...)
 	doc.Content = append(doc.Content, keys)
-	return doc, nil
+	return doc, values, nil
 }

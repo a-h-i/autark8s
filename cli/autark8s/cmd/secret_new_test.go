@@ -34,7 +34,7 @@ func TestSecretNewSaysToFillInOnlyWhenAKeyIsLeftAndNothingAboutGeneratedOnes(t *
 			file := c.want[len("created ") : len("created ")+len("tofu/x.sops.yaml")]
 			out, err := run(t, append([]string{"--project", root, "secret", "new", file}, c.keys...)...)
 			if err != nil {
-				t.Fatal(err)
+				t.Fatal(masked.ReplaceAllString(err.Error(), "<masked>"))
 			}
 			if out != c.want {
 				t.Errorf("printed:\n%s", masked.ReplaceAllString(out, "<masked>"))

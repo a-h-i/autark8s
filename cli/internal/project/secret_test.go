@@ -6,9 +6,13 @@ package project
 
 import (
 	"context"
+	"errors"
+	"fmt"
+	"io/fs"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"testing"
 
@@ -88,7 +92,7 @@ func TestANewKubernetesSecretHasEmptyValuesReadableMetadataAndSOPSsIntegrityChec
 }
 
 func TestANewSecretsContentHasAValueOfItsOwnForEachGeneratedKeyAndNoneForTheOthers(t *testing.T) {
-	document, err := NewSecret{Keys: []string{"username"}, Generate: []string{"password", "token"}}.document()
+	document, _, err := NewSecret{Keys: []string{"username"}, Generate: []string{"password", "token"}}.document()
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -178,5 +182,47 @@ func TestASopsFailureThatIsNoMissingRuleIsNotBlamedOnTheRules(t *testing.T) {
 	_, err := NewSecret{Rel: "tofu/x.sops.yaml", Keys: []string{"a"}}.Write(context.Background(), envOf(t, root))
 	if err == nil || strings.Contains(err.Error(), "no rule in") {
 		t.Errorf("%v", err)
+	}
+}
+
+func TestAnErrorNeverRepeatsAGeneratedValue(t *testing.T) {
+	values := []string{"placeholder-one", "placeholder-two"}
+	got := withoutValues(errors.New("sops: a: placeholder-one\nb: placeholder-two\nc: placeholder-one"), values)
+	if want := "sops: a: [generated value]\nb: [generated value]\nc: [generated value]"; got == nil || got.Error() != want {
+		t.Errorf("%v", got)
+	}
+	kept := fmt.Errorf("encrypt x: %w", fs.ErrPermission)
+	if got := withoutValues(kept, values); got != kept {
+		t.Error("an error that holds no value is not the one given")
+	}
+	if got := withoutValues(nil, values); got != nil {
+		t.Error("no error became one")
+	}
+}
+
+// No message here holds the error's text, which a fault would leave a value in.
+func TestAFailureOfSopsThatEchoesItsInputShowsNoGeneratedValue(t *testing.T) {
+	for name, script := range map[string]string{
+		"a failure":        "#!/bin/sh\ncat >&2\nexit 1\n",
+		"no matching rule": "#!/bin/sh\ncat >&2\necho no matching creation rules >&2\nexit 1\n",
+	} {
+		t.Run(name, func(t *testing.T) {
+			root := secretProject(t)
+			bin := t.TempDir()
+			if err := os.WriteFile(filepath.Join(bin, "sops"), []byte(script), 0o755); err != nil {
+				t.Fatal(err)
+			}
+			t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+			_, err := NewSecret{Rel: "tofu/x.sops.yaml", Generate: []string{"password"}}.Write(context.Background(), envOf(t, root))
+			if err == nil {
+				t.Fatal("no error")
+			}
+			if regexp.MustCompile(`[0-9a-f]{64}`).MatchString(err.Error()) {
+				t.Error("the error holds a generated value")
+			}
+			if !strings.Contains(err.Error(), "password: [generated value]") {
+				t.Error("the error does not keep what sops said, with the value replaced")
+			}
+		})
 	}
 }
