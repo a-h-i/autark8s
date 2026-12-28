@@ -3251,6 +3251,81 @@ tool_pins_tree() {
   done
 }
 
+# go_pins_tree <version> <checksum>: the root's Go pin, and images/go's with these.
+go_pins_tree() {
+  local at
+  mkdir -p "$fx/images/go"
+  for at in "$fx" "$fx/images/go"; do
+    printf '[tools]\ngo = "1.2.3"\n' >"$at/mise.toml"
+    printf '[[tools.go]]\nversion = "1.2.3"\n[tools.go."platforms.linux-x64"]\nchecksum = "sha256:aa"\n' >"$at/mise.lock"
+  done
+  sed_file "s/1\.2\.3/$1/" "$fx/images/go/mise.toml"
+  sed_file "s/1\.2\.3/$1/; s/sha256:aa/$2/" "$fx/images/go/mise.lock"
+}
+
+@test "tool-pins passes when the images' Go is pinned as the repository's" {
+  go_pins_tree 1.2.3 sha256:aa
+  run autark8s_check --root "$fx" --only tool-pins
+  [ "$status" -eq 0 ] || {
+    echo "$output"; return 1
+  }
+}
+
+@test "tool-pins names the images' Go of another version or checksum, and says what to run" {
+  local version checksum file
+  while read -r version checksum file; do
+    go_pins_tree "$version" "$checksum"
+    run autark8s_check --root "$fx" --only tool-pins
+    [[ $status -eq 1 && $output == *"$file: Go is not pinned as "* && $output == *'run `mise lock` and `mise -C images/go lock`'* ]] || {
+      echo "$version $checksum: $output"; return 1
+    }
+  done <<'CASES'
+1.2.4 sha256:aa images/go/mise.toml
+1.2.3 sha256:bb images/go/mise.lock
+CASES
+}
+
+@test "tool-pins passes an image that installs only what images/go declares" {
+  go_pins_tree 1.2.3 sha256:aa
+  mkdir -p "$fx/images/app"
+  cat >"$fx/images/app/Dockerfile" <<'IMAGE'
+# mise install rust, in a comment
+FROM ghcr.io/jdx/mise:1@sha256:aa AS mise
+COPY --from=mise /usr/local/bin/mise /usr/local/bin/mise
+RUN mise trust && mise install --locked go && ln -s "$(mise where go)" /usr/local/go
+IMAGE
+  run autark8s_check --root "$fx" --only tool-pins
+  [ "$status" -eq 0 ] || {
+    echo "$output"; return 1
+  }
+}
+
+@test "tool-pins names a call of mise under images/ that is not one of its forms" {
+  local file line call
+  go_pins_tree 1.2.3 sha256:aa
+  mkdir -p "$fx/images/app"
+  while IFS='|' read -r file call line; do
+    rm -f "$fx/images/app/Dockerfile" "$fx/images/go/install.sh"
+    printf 'FROM a\n%b\n' "$line" >"$fx/images/$file"
+    run autark8s_check --root "$fx" --only tool-pins
+    [[ $status -eq 1 && $output == *"images/$file: \`$call\` is not \`mise trust\`, \`mise install --locked <tools>\` or \`mise where <tool>\`"* ]] || {
+      echo "$line: $output"; return 1
+    }
+  done <<'CASES'
+app/Dockerfile|mise install --locked go rust|RUN mise install --locked go rust
+app/Dockerfile|mise install --locked go rust|RUN mise install --locked go \\\n  rust
+app/Dockerfile|mise -y i dotnet|RUN mise trust && mise -y i dotnet
+app/Dockerfile|mise use node@26|RUN CI=1 /usr/local/bin/mise use node@26
+app/Dockerfile|mise exec rust -- rustc --version|RUN mise exec rust -- rustc --version
+app/Dockerfile|mise x bun@1 -- true|RUN mise x bun@1 -- true && true
+app/Dockerfile|mise", "install", "swift"]|RUN ["mise", "install", "swift"]
+app/Dockerfile|mise install go@1.0|RUN mise install go@1.0
+app/Dockerfile|mise install --locked -- rust|RUN mise install --locked -- rust
+app/Dockerfile|mise install --locked --jobs 2 go|RUN mise install --locked --jobs 2 go
+go/install.sh|mise install --locked rust|mise install --locked rust
+CASES
+}
+
 @test "tool-pins names a collection the repository or a fixture takes at another commit, or not at all" {
   local list=ansible/requirements.yml file
   starter=cli/internal/project/starter/$list.tmpl

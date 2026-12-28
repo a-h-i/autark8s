@@ -31,6 +31,7 @@ if [[ $format == deb ]]; then
   put() { apt-get -qq -y --no-install-recommends --allow-downgrades install "$1" >/dev/null; }
   version() { dpkg-deb --show --showformat '${Version} installed' "$1"; }
   installed_version() { dpkg-query --show --showformat '${Version} ${db:Status-Status}' autark8s-dev; }
+  stamped() { dpkg-query --show --showformat '${Version}' autark8s-dev; }
   changed() { dpkg --verify autark8s-dev; }
   erase() {
     apt-get -qq -y remove autark8s-dev >/dev/null
@@ -50,6 +51,7 @@ else
   put() { dnf -y -q --setopt=install_weak_deps=False install "$1"; }
   version() { rpm -qp "$1"; }
   installed_version() { rpm -q autark8s-dev; }
+  stamped() { rpm -q --queryformat '%{VERSION}-%{RELEASE}' autark8s-dev; }
   changed() { rpm -V autark8s-dev || true; }
   erase() { dnf -y -q --disablerepo='*' remove autark8s-dev; }
   anchors=/etc/pki/ca-trust/source/anchors suffix=pem bundle=/etc/pki/ca-trust/extracted/pem/tls-ca-bundle.pem
@@ -99,6 +101,8 @@ installed() {
   [[ $got == "$want" ]] || fail "the package installed is $got, not $want"
   differ=$(changed)
   [[ -z $differ ]] || fail "installed files are not the package's: $differ"
+  want="autark8s-dev $(stamped)" got=$(/usr/bin/autark8s-dev --version || true)
+  [[ $got == "$want" ]] || fail "autark8s-dev --version says $got, not $want"
   [[ -r $schema ]] || fail "there is no $schema"
   getent group "$group" >/dev/null || fail "there is no group $group"
   [[ -L $system_link ]] || fail "the network daemon's socket is not on"
