@@ -58,7 +58,7 @@ Nothing changes in this step. `<ip>` is the control plane's address, `10.32.<id>
 - You can say which cluster the snapshot is from and when it was taken. The date `ls` shows can be a copy's.
 - You know that the snapshot command finished without an error, and that any copy is complete. Nothing here checks that: a file cut short is listed too.
 
-If step 1.2 said that etcd has no data, there is nothing to wipe: go to step 3.2.
+If step 1.2 said that etcd has no data, there is nothing to wipe: go to step 3.
 
 `EPHEMERAL` is Talos's writable state partition, which holds etcd's data.
 
@@ -78,7 +78,12 @@ talosctl -n <ip> reset --graceful=false --reboot --system-labels-to-wipe=EPHEMER
    talosctl -n <ip> get machinestatus
    ```
 
-   - Expected, all three at once: `service "etcd" is not registered on any nodes` from the first, `PHASE` `joining` from the second, and `STAGE` `running` (`READY` stays `false`) from the third. On Talos 1.14, `STATE` `Preparing` from the first and an error from the second.
+   - Expected, all three at once:
+     - `service "etcd" is not registered on any nodes`;
+     - `PHASE` `joining`, with or without an `ERROR` beside it;
+     - `STAGE` `running`; `READY` stays `false`.
+
+     On Talos 1.14, the first says `STATE` `Preparing` and the second prints an error.
 
 2. **Look at the plan, and answer no when it asks:**
 
