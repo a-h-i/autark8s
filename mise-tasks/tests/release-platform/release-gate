@@ -19,7 +19,7 @@
 
 setup() {
   repo=$(cd "$BATS_TEST_DIRNAME/../../.." && pwd -P)
-  unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_PREFIX GITHUB_SHA GITHUB_ACTIONS
+  unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_PREFIX GITHUB_SHA GITHUB_ACTIONS WITHOUT_MACOS
   mkdir -p "$BATS_TEST_TMPDIR/bin"
   export RUNS=$BATS_TEST_TMPDIR/runs.jsonl
   : >"$RUNS"
@@ -149,6 +149,7 @@ green() {
   run_of check release/v0.0 "$branch_tip" push success
   run_of host-vm release/v0.0 "$branch_tip" schedule failure
   run_of host-vm-nightly release/v0.0 "$branch_tip" workflow_dispatch failure
+  run_of macos release/v0.0 "$branch_tip" push success
   run "$repo/scripts/release-gate" v0.0.4
   [ "$status" -eq 0 ]
 }
@@ -182,32 +183,43 @@ green() {
   [[ $output == *"no run of install-vm on release/v0.0 at or before $branch_tip; start it on the branch: gh workflow run install-vm.yaml --ref release/v0.0"* ]]
 }
 
-@test "a failed push run of macos on the tag's commit is a warning that names the run" {
+@test "a failed newest run of macos on the tag's commit fails it, naming the run" {
   green release/v0.0 "$branch_tip"
   git tag v0.0.4 "$branch_tip"
-  run_of macos release/v0.0 "$branch_tip" push failure
-  GITHUB_ACTIONS=true run "$repo/scripts/release-gate" v0.0.4
-  [ "$status" -eq 0 ]
-  [[ $output == *"::warning::release-gate: macos is advisory: the newest run of macos on release/v0.0 at or before $branch_tip is run 104 (push, on ${branch_tip:0:7}): completed failure"* ]]
-  [[ $output != *"::error::"* ]]
+  run_of macos release/v0.0 "$branch_tip" workflow_dispatch failure
+  run "$repo/scripts/release-gate" v0.0.4
+  [ "$status" -eq 1 ]
+  [[ $output == *"the newest run of macos on $branch_tip is run 104: completed failure"* ]]
 }
 
-@test "a branch with no run of macos is a warning" {
+@test "a green run of macos on an earlier commit doesn't count, and the refusal says how to start one" {
+  green release/v0.0 "$base"
+  git tag v0.0.4 "$branch_tip"
+  run_of check release/v0.0 "$branch_tip" push success
+  run "$repo/scripts/release-gate" v0.0.4
+  [ "$status" -eq 1 ]
+  [[ $output == *"no run of macos on $branch_tip; start it on the branch: gh workflow run macos.yaml --ref release/v0.0"* ]]
+}
+
+@test "the daily run of macos on main counts for the branch's commit" {
+  green release/v0.0 "$base"
   git tag v0.0.4 "$branch_tip"
   for workflow in check host-vm install-vm; do
     run_of "$workflow" release/v0.0 "$branch_tip" push success
   done
+  run_of macos main "$branch_tip" schedule success
   run "$repo/scripts/release-gate" v0.0.4
   [ "$status" -eq 0 ]
-  [[ $output == *"release-gate: macos is advisory: no run of macos on release/v0.0 at or before $branch_tip"* ]]
 }
 
-@test "a green newest run of macos gives no warning" {
-  green release/v0.0 "$branch_tip"
+@test "WITHOUT_MACOS=true releases with no green run of macos, and warns" {
   git tag v0.0.4 "$branch_tip"
-  run "$repo/scripts/release-gate" v0.0.4
+  for workflow in check host-vm install-vm; do
+    run_of "$workflow" release/v0.0 "$branch_tip" push success
+  done
+  WITHOUT_MACOS=true GITHUB_ACTIONS=true run "$repo/scripts/release-gate" v0.0.4
   [ "$status" -eq 0 ]
-  [[ $output != *advisory* ]]
+  [[ $output == *"::warning::release-gate: released without macos: no run of macos on $branch_tip"* ]]
 }
 
 @test "a run of host-vm started by hand on the branch counts" {
@@ -216,6 +228,7 @@ green() {
     run_of "$workflow" release/v0.0 "$branch_tip" push success
   done
   run_of host-vm release/v0.0 "$branch_tip" workflow_dispatch success
+  run_of macos release/v0.0 "$branch_tip" push success
   run "$repo/scripts/release-gate" v0.0.4
   [ "$status" -eq 0 ]
 }
@@ -299,6 +312,7 @@ green() {
   run_of check release/v0.0 "$branch_tip" push success
   run_of adi-live-azure release/v0.0 "$branch_tip" push failure
   run_of adi-live-route53 release/v0.0 "$branch_tip" push failure
+  run_of macos release/v0.0 "$branch_tip" push success
   run "$repo/scripts/release-gate" v0.0.4
   [ "$status" -eq 0 ]
 }

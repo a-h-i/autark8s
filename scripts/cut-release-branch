@@ -6,9 +6,9 @@
 # Usage: scripts/cut-release-branch <vX.Y> <commit>
 #
 # Creates release/vX.Y on origin at <commit>, a commit of main, through the GitHub API, then starts
-# host-vm and install-vm on it: the new branch starts check and macos by itself, and the VM
-# workflows only when the commit itself changes a path they watch. When the branch already exists at
-# <commit> it creates nothing, and starts only those of the two with no run on the branch, so a rerun
+# host-vm, install-vm and macos on it: the new branch starts check by itself, the VM workflows only when
+# the commit itself changes a path they watch, and macos never. When the branch already exists at
+# <commit> it creates nothing, and starts only those of the three with no run on the branch, so a rerun
 # repairs a run that created the branch but started none; at another commit it refuses. It needs
 # <commit> fetched, and `gh` signed in as an admin: the release-branches ruleset lets no other person
 # create the branch. A refusal or failure ends it with status 1 and a line that says why.
@@ -28,7 +28,7 @@ fail() {
   exit 2
 }
 branch=release/$1
-workflows=(host-vm.yaml install-vm.yaml)
+workflows=(host-vm.yaml install-vm.yaml macos.yaml)
 
 sha=$(git rev-parse --verify --quiet "$2^{commit}") || fail "no commit $2 in this repo"
 git fetch --quiet origin +refs/heads/main:refs/remotes/origin/main || fail "could not fetch main from origin"

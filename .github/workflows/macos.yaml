@@ -1,20 +1,13 @@
 name: macos
-# The checks of the platform, the repository and the fixture and the script tests on macOS, with its own tools and
-# Homebrew's bash. It runs on every pull request: a task is replayed while nothing it reads has changed.
-# Advisory: a red run blocks neither a merge nor a release, whose gate prints a warning.
-# Started by hand with `tests`, it runs that test file alone:
-#   gh workflow run macos.yaml --ref <branch> -f tests=mise-tasks/tests/develop-platform/lib
-#   gh workflow run macos.yaml --ref <branch> -f tests=mise-tasks/tests/manage-clusters/helm-values-refs
+# What an adopter runs on a Mac, run as they run it: the CLI built for macOS, on a sample project with the tools it pins,
+# and the Go tests of the CLI's module. Red means that something we ship is broken on a Mac.
+# Every day on main, where a failure opens an issue (scheduled-run-issue.yaml), and by hand. The release gate reads the
+# run of the commit it releases, so a release branch gets its run by hand (scripts/cut-release-branch starts a new one's):
+#   gh workflow run macos.yaml --ref release/vX.Y
 on:
-  push:
-    branches: [main, "release/**"]
-  pull_request:
+  schedule:
+    - cron: "43 3 * * *"
   workflow_dispatch:
-    inputs:
-      tests:
-        description: One test file to run alone, a path under mise-tasks/tests/; empty runs everything
-        type: string
-        default: ""
 permissions:
   contents: read
 # A newer run cancels an older one of the same event and ref; a tag's runs are never cancelled.
@@ -24,34 +17,60 @@ concurrency:
 jobs:
   macos:
     runs-on: macos-latest
-    timeout-minutes: 60
-    env:
-      # Outside the checkout: the gitleaks check reads every file in it.
-      MISE_TASK_CACHE_DIR: /tmp/mise-tasks
-      MISE_TASK_CACHE_MAX_SIZE: 256MiB
-      # Inside the task cache's folder, so that its entry keeps the downloaded schemas for later runs.
-      KUBECONFORM_CACHE: /tmp/mise-tasks/kubeconform
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      # macOS's own bash is 3.2, which the scripts refuse.
-      - name: Homebrew's bash
-        run: brew install --quiet bash
+          # A test of the CLI asks whether a release is tagged.
+          fetch-tags: true
+      # What docs/runbooks/set-up-a-workstation.md asks of a Mac: macOS's own bash is 3.2.
+      - name: bash 5 and xorriso, from Homebrew
+        run: brew install --quiet bash xorriso
+      # mise itself, and the Go that builds the CLI; the project brings its own tools.
       - uses: jdx/mise-action@409a78585f16b1cb5a75497118d8054c35839b01 # v5.6.2
         with:
           version: 2026.12.18
           cache: false
-          install_args: --locked
-      # On GNU tools everything would pass and prove nothing.
-      - name: The tools are macOS's, and bash is 5 or later
+          install_args: --locked go
+          env: false
+      - name: The CLI, built for macOS
         run: |
-          if sed --version >/dev/null 2>&1; then echo "sed on PATH is GNU sed"; exit 1; fi
-          bash -c 'echo "bash $BASH_VERSION"; ((BASH_VERSINFO[0] >= 5))'
-      - uses: ./.github/actions/cache-dependencies
-      - name: Create and reuse the CLI RAM disk with the small fixture
-        shell: bash
+          CGO_ENABLED=0 go -C cli build -trimpath -o "$RUNNER_TEMP/bin/autark8s" ./autark8s
+          echo "$RUNNER_TEMP/bin" >>"$GITHUB_PATH"
+          echo "PROJECT=$RUNNER_TEMP/project" >>"$GITHUB_ENV"
+          echo "SOPS_AGE_KEY_FILE=$RUNNER_TEMP/project/age.key" >>"$GITHUB_ENV"
+      # `autark8s init`, with the hosts, cluster and test key of fixture-projects/small laid over it, and the lock
+      # that fixture-projects/forgejo keeps for the same tools.
+      - name: A sample project, with the tools it pins
+        id: project
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
         run: |
+          autark8s init --checkout "$GITHUB_WORKSPACE" "$PROJECT"
+          tar -C fixture-projects/small --exclude=./ansible/requirements.yml -c . | tar -C "$PROJECT" -x
+          cp -R fixture-projects/forgejo/mise.lock fixture-projects/forgejo/.mise "$PROJECT"
+          cd "$PROJECT"
+          git remote add origin ssh://git@github.com/example-org/small
+          mise trust
+          mise install --locked
+          eval "$(mise env -s bash)"
+          # What a project has on a release and the fixture lacks: its modules inside one package, and each host's uplink.
+          perl -pi -e 's|(\.\./){5}tofu/|$ENV{GITHUB_WORKSPACE}/tofu//|' tofu/clusters/small/main.tf
+          for host in topology/hosts/*.yaml; do yq -i '.hardware.uplink.mac = "00:00:5e:00:53:01"' "$host"; done
+          ansible-galaxy collection build "$GITHUB_WORKSPACE/ansible/ansible_collections/autark8s/host" --output-path "$GITHUB_WORKSPACE/dist"
+          mise run ansible-deps
+      - name: autark8s doctor and check
+        run: |
+          cd "$PROJECT"
+          eval "$(mise env -s bash)"
+          autark8s doctor admin
+          autark8s check
+      - name: Decrypt to the RAM disk, made and then reused
+        if: ${{ !cancelled() && steps.project.outcome == 'success' }}
+        run: |
+          cd "$PROJECT"
+          eval "$(mise env -s bash)"
           unset XDG_RUNTIME_DIR
           disk=/Volumes/autark8s-runtime
           [[ ! -e $disk && ! -L $disk ]]
@@ -61,11 +80,9 @@ jobs:
             fi
           }
           trap cleanup EXIT
-          project=$PWD/fixture-projects/small
-          export SOPS_AGE_KEY_FILE=$project/age.key
           for run in 1 2; do
-            path=$(go -C cli run ./autark8s cluster talosconfig small --project "$project")
-            dir=$(go -C cli run ./autark8s cluster runtime-folder small --project "$project")
+            path=$(autark8s cluster talosconfig small)
+            dir=$(autark8s cluster runtime-folder small)
             if [[ $run == 1 ]]; then
               touch "$disk/reuse"
             fi
@@ -76,21 +93,48 @@ jobs:
           done
           trap - EXIT
           diskutil eject "$disk"
-      # The lints read files and run nothing: Linux's result holds here.
-      - name: Every test file is a task
-        run: scripts/check-test-modes
-      - name: Every task file is run by something
-        run: scripts/check-task-tags
-      - name: The checks and the script tests
-        if: ${{ !inputs.tests }}
-        run: "mise run --continue-on-error check-platform ::: check-fixture ::: 'check:*' ::: 'tests:**'"
-      - name: One file of script tests
-        if: ${{ inputs.tests }}
-        env:
-          TESTS: ${{ inputs.tests }}
-        run: mise run test "$TESTS"
-      - name: Skipped tests
-        if: always()
-        run: scripts/list-skips
-      - uses: ./.github/actions/save-dependencies
-        if: always()
+      # The host's address is a documentation address, so no host is touched: each dry run shows that ansible, the
+      # collections, the inventory and its secrets work on macOS as far as the connection. -T 2 is its time limit.
+      - name: Dry runs of the host playbooks
+        if: ${{ !cancelled() && steps.project.outcome == 'success' }}
+        run: |
+          cd "$PROJECT"
+          eval "$(mise env -s bash)"
+          declare -A ends=([configure]='UNREACHABLE!' [update]='UNREACHABLE!' [reboot]='UNREACHABLE!'
+            [install]='Nothing was changed.' [wipe]='Nothing was erased.')
+          for verb in configure update reboot install wipe; do
+            status=0
+            out=$(autark8s host "$verb" small-host -- -T 2 2>&1) || status=$?
+            echo "$out"
+            if [[ $status == 0 || $out != *"${ends[$verb]}"* ]]; then
+              echo "host $verb: status $status, and its output lacks: ${ends[$verb]}"
+              exit 1
+            fi
+          done
+      - name: Tab completion in zsh
+        if: ${{ !cancelled() && steps.project.outcome == 'success' }}
+        run: |
+          cd "$PROJECT"
+          eval "$(mise env -s bash)"
+          # Ctrl-A puts `echo got:` before the completed line, which the shell then prints.
+          expect <<'EOF'
+          set timeout 60
+          spawn zsh -f -i
+          send "autoload -Uz compinit && compinit -u && source <(autark8s completion zsh) && echo loaded\r"
+          expect {
+            "\nloaded" {}
+            timeout { exit 1 }
+            eof { exit 1 }
+          }
+          send "autark8s host configure small-host-\t\001echo got: \r"
+          expect {
+            "\ngot: autark8s host configure small-host-2" {}
+            timeout { puts "\nTab did not complete the host's name"; exit 1 }
+            eof { exit 1 }
+          }
+          EOF
+      - name: The Go tests of the CLI
+        if: ${{ !cancelled() && steps.project.outcome == 'success' }}
+        run: |
+          tools=$(cd "$PROJECT" && mise bin-paths | paste -sd: -)
+          PATH=$tools:$PATH go -C cli test ./...
