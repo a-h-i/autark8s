@@ -170,7 +170,7 @@ func (e *Engine) unitUp(ctx context.Context, name string, kind protocol.ServiceK
 		return false, nil
 	}
 	if running || state == protocol.ServiceStarting {
-		if err := e.services.Containers.Stop(ctx, unit); err != nil {
+		if err := e.stopUnit(ctx, unit); err != nil {
 			return false, err
 		}
 	}
@@ -179,12 +179,12 @@ func (e *Engine) unitUp(ctx context.Context, name string, kind protocol.ServiceK
 		return false, err
 	}
 	if err := e.services.Containers.Start(ctx, unit, in, c); err != nil {
-		return false, errors.Join(err, e.services.Containers.Stop(ctx, unit))
+		return false, errors.Join(err, e.stopUnit(ctx, unit))
 	}
 	if err := ready(ctx); err != nil {
 		return false, errors.Join(reworded(err, func(message string) string {
 			return message + ": journalctl --user -u " + unit + " says why"
-		}), e.services.Containers.Stop(ctx, unit))
+		}), e.stopUnit(ctx, unit))
 	}
 	return true, nil
 }
@@ -213,12 +213,13 @@ func (e *Engine) comeUp(ctx context.Context, ns namespaceRecord, kind protocol.S
 	case protocol.ServiceOIDC:
 		start = e.oidcStart
 	}
+	failure = start(ctx, ns, restart)
+	ending, cancel := afterRequest(ctx)
+	defer cancel()
 	down := false
-	if failure = start(ctx, ns, restart); failure != nil {
+	if failure != nil {
 		unit := serviceUnit(ns.Name, kind)
-		reading, cancel := context.WithTimeout(context.WithoutCancel(ctx), killTimeout)
-		defer cancel()
-		state, stateErr := e.serviceState(reading, unit)
+		state, stateErr := e.serviceState(ending, unit)
 		switch {
 		case stateErr != nil:
 			failure = errors.Join(failure, stateErr)
@@ -226,10 +227,22 @@ func (e *Engine) comeUp(ctx context.Context, ns namespaceRecord, kind protocol.S
 			failure = errors.Join(reworded(failure, func(message string) string { return message + ". The " + serviceName(kind) + " service still runs" }), failure)
 		default:
 			down = true
-			failure = errors.Join(failure, e.services.Containers.Stop(ctx, unit))
+			failure = errors.Join(failure, e.services.Containers.Stop(ending, unit))
 		}
 	}
-	return failure, e.store.inTx(ctx, func(tx storeTx) error { return tx.setServiceFailed(ctx, ns.Name, kind, down) })
+	return failure, e.store.inTx(ending, func(tx storeTx) error { return tx.setServiceFailed(ending, ns.Name, kind, down) })
+}
+
+// afterRequest is a context to stop and record a service that did not come up in, also once the request's time has ended.
+func afterRequest(ctx context.Context) (context.Context, context.CancelFunc) {
+	return context.WithTimeout(context.WithoutCancel(ctx), killTimeout)
+}
+
+// stopUnit stops a service's unit, also once the request's time has ended.
+func (e *Engine) stopUnit(ctx context.Context, unit string) error {
+	ending, cancel := afterRequest(ctx)
+	defer cancel()
+	return e.services.Containers.Stop(ending, unit)
 }
 
 // upWhenRecorded brings a namespace's service that starts on demand up when the record holds one. It logs why one did not

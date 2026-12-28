@@ -13,16 +13,19 @@ const (
 	Ingest
 	// Signals is a cluster's telemetry.signals.
 	Signals
+	// SelfSigned is a cluster's certificates.issuers entry for selfsigned.
+	SelfSigned
 )
 
 var removed = map[string]Fact{
-	"infra:external-dns:route53":   DNS,
-	"infra:external-dns:azure-dns": DNS,
-	"infra:cert-manager:route53":   DNS,
-	"infra:cert-manager:azure-dns": DNS,
-	"infra:alloy:write-local":      Ingest,
-	"infra:alloy:write-remote":     Ingest,
-	"infra:alloy:traces":           Signals,
+	"infra:external-dns:route53":    DNS,
+	"infra:external-dns:azure-dns":  DNS,
+	"infra:cert-manager:route53":    DNS,
+	"infra:cert-manager:azure-dns":  DNS,
+	"infra:alloy:write-local":       Ingest,
+	"infra:alloy:write-remote":      Ingest,
+	"infra:alloy:traces":            Signals,
+	"infra:cert-manager:selfsigned": SelfSigned,
 }
 
 // Removed is the fact a project states in place of the component, when the component left the catalogue.

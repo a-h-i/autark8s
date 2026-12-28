@@ -101,8 +101,9 @@ type Cluster struct {
 	HasDataDisks      bool     // a node of the cluster has a data disk
 	DNS               ClusterDNS
 
-	path      string
-	telemetry *yaml.Node
+	path         string
+	telemetry    *yaml.Node
+	certificates *yaml.Node
 }
 
 // ClusterDNS is the DNS a cluster's file states beside its resolvers.
@@ -162,14 +163,15 @@ func ReadCluster(root, cluster string) (Cluster, error) {
 // ParseCluster reads a cluster's topology file from raw, the content of the file at path.
 func ParseCluster(path string, raw []byte) (Cluster, error) {
 	var file struct {
-		Name        string     `yaml:"name"`
-		ID          int        `yaml:"id"`
-		APIHostname string     `yaml:"api_hostname"`
-		Kubernetes  string     `yaml:"kubernetes_version"`
-		Hosts       []string   `yaml:"hosts"`
-		DNS         ClusterDNS `yaml:"dns"`
-		Telemetry   yaml.Node  `yaml:"telemetry"`
-		NodePools   map[string]struct {
+		Name         string     `yaml:"name"`
+		ID           int        `yaml:"id"`
+		APIHostname  string     `yaml:"api_hostname"`
+		Kubernetes   string     `yaml:"kubernetes_version"`
+		Hosts        []string   `yaml:"hosts"`
+		DNS          ClusterDNS `yaml:"dns"`
+		Telemetry    yaml.Node  `yaml:"telemetry"`
+		Certificates yaml.Node  `yaml:"certificates"`
+		NodePools    map[string]struct {
 			Role  string `yaml:"role"`
 			Nodes map[string]struct {
 				Host        string `yaml:"host"`
@@ -187,6 +189,9 @@ func ParseCluster(path string, raw []byte) (Cluster, error) {
 	c := Cluster{Name: file.Name, ID: file.ID, APIHostname: file.APIHostname, KubernetesVersion: file.Kubernetes, Hosts: file.Hosts, DNS: file.DNS, Pools: make([]string, 0, len(file.NodePools)), path: path}
 	if file.Telemetry.Kind != 0 {
 		c.telemetry = &file.Telemetry
+	}
+	if file.Certificates.Kind != 0 {
+		c.certificates = &file.Certificates
 	}
 	for pool, p := range file.NodePools {
 		c.Pools = append(c.Pools, pool)

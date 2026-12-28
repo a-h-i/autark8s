@@ -72,12 +72,12 @@ func migrateClusterIssuers(root, cluster string, certs project.Certificates) ([]
 	}
 
 	issuersRel := path.Join(genDir, "clusterissuers.yaml")
-	issuersBytes, err := entail.RenderClusterIssuers(certs, solvers)
+	issuersBytes, err := entail.RenderClusterIssuers(certs, solvers, false)
 	if err != nil {
 		return nil, err
 	}
 	kustomizationRel := path.Join(genDir, "kustomization.yaml")
-	kustomizationBytes, err := entail.RenderConfigsKustomization(true)
+	kustomizationBytes, err := entail.RenderConfigsKustomization(true, true)
 	if err != nil {
 		return nil, err
 	}

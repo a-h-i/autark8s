@@ -128,10 +128,17 @@ func nameEffects(cmd *cobra.Command, cluster string, files entail.Plan) {
 	nameTrustRoots(cmd, cluster, files.TrustRoots)
 }
 
-// nameUnwritten names each DNS provider that no external-dns or DNS-01 solver serves, for want of its writer file.
+// nameUnwritten names each DNS provider that lacks its writer file, and any opted-in ACME issuer waiting on a cluster with no DNS provider.
 func nameUnwritten(cmd *cobra.Command, cluster string, files entail.Plan) {
+	what := "external-dns"
+	if files.HasACMEIssuers {
+		what = "external-dns or DNS-01 solver"
+	}
 	for _, p := range files.Unwritten {
-		fmt.Fprintf(cmd.OutOrStdout(), "dns: no external-dns or DNS-01 solver for %s: it has no kubernetes/%s/controllers/"+entail.WriterFile+" with its writer's credentials\n", p, cluster, p)
+		fmt.Fprintf(cmd.OutOrStdout(), "dns: no %s for %s: it has no kubernetes/%s/controllers/"+entail.WriterFile+" with its writer's credentials\n", what, p, cluster, p)
+	}
+	if len(files.WaitingACMEIssuers) > 0 {
+		fmt.Fprintf(cmd.OutOrStdout(), "dns: no DNS-01 solver for %s: no DNS provider covers %s yet (configure dns.infra.provider or dns.app_zones and its writer file)\n", strings.Join(files.WaitingACMEIssuers, ", "), cluster)
 	}
 }
 

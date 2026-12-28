@@ -20,13 +20,14 @@
   when: storage_erase_dump.stdout is search('(?m)^Keyslots:\n\s+\d+:|Key Slot \d+:\s+ENABLED')
   changed_when: true
 
-- name: Blank {{ storage_action.target }}
-  ansible.builtin.include_tasks: blank.yml
-  vars:
-    storage_ref: "{{ storage_action.at }}"
-
+# While the volume still has its signature, which has a run that was stopped here erased again by the next one.
 - name: Delete the erased volume's keyfile
   ansible.builtin.file:
     path: /etc/luks/{{ storage_action.keyfile }}.key
     state: absent
   when: storage_action.keyfile is truthy
+
+- name: Blank {{ storage_action.target }}
+  ansible.builtin.include_tasks: blank.yml
+  vars:
+    storage_ref: "{{ storage_action.at }}"

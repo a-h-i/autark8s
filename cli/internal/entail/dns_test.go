@@ -152,8 +152,14 @@ func TestTwoDNSProvidersBuildABridgeAnExternalDNSEachAndASolverEach(t *testing.T
 	}
 }
 
+func setIssuers(t *testing.T, root string, issuers string) {
+	t.Helper()
+	write(t, root, "topology/clusters/t.yaml", "name: t\nid: 7\nnode_pools:\n  workers:\n    role: worker\n    nodes:\n      "+node+"\ntelemetry: { signals: [metrics, logs, audit] }\n"+issuers)
+}
+
 func TestMultipleAndCustomACMEIssuersRenderInNameOrderAndRemoveLegacyPatch(t *testing.T) {
 	root := dnsProject(t, "main", "aws")
+	setIssuers(t, root, "certificates: { issuers: [staging, company-ca] }\n")
 	write(t, root, "autark8s.yaml", settingsHead+"dns: { infra: { zone: infra.example.com } }\n"+
 		"certificates:\n"+
 		"  issuers:\n"+
@@ -204,6 +210,7 @@ func TestMultipleAndCustomACMEIssuersRenderInNameOrderAndRemoveLegacyPatch(t *te
 func TestPrivateACMEIssuerWithTwoCARootsRendersCABundleWithoutTrustManager(t *testing.T) {
 	a, b := trustrootstest.Certificate(t, "ca-a"), trustrootstest.Certificate(t, "ca-b")
 	root := dnsProject(t, "main")
+	setIssuers(t, root, "certificates: { issuers: [company-ca] }\n")
 	write(t, root, "trust/a.pem", a)
 	write(t, root, "trust/b.pem", b)
 	write(t, root, "autark8s.yaml", settingsHead+"dns: { infra: { zone: infra.example.com } }\n"+
@@ -234,6 +241,7 @@ func TestPrivateACMEIssuerWithTwoCARootsRendersCABundleWithoutTrustManager(t *te
 func TestAliasedCARootsSetsCABundleOnlyOnOptInIssuer(t *testing.T) {
 	ca := trustrootstest.Certificate(t, "corp-ca")
 	root := dnsProject(t, "main")
+	setIssuers(t, root, "certificates: { issuers: [company-ca, letsencrypt-dns01] }\n")
 	write(t, root, "trust/corp.pem", ca)
 	write(t, root, "autark8s.yaml", settingsHead+"dns: { infra: { zone: infra.example.com } }\n"+
 		"trust:\n"+
@@ -270,6 +278,7 @@ func TestDNSWritersWithoutCertificatesOmitSolversAndKeepGeneratedEmpty(t *testin
 	for name, configsListed := range map[string]bool{"unlisted": false, "listed": true} {
 		t.Run(name, func(t *testing.T) {
 			root := newProject(t, node)
+			setIssuers(t, root, "")
 			write(t, root, "autark8s.yaml", settingsHead+"dns: { infra: { zone: infra.example.com } }\n")
 			write(t, root, ownFile, "kind: Kustomization\nresources: []\n")
 			configsBody := "kind: Kustomization\nresources: []\n"
@@ -594,5 +603,160 @@ func TestAnExternalDNSLeavesTheNamesOfALowerZoneToItsProviderBeforeThatProviders
 	upper := fmt.Sprint(find(t, documents[object](t, build(t, root, "kubernetes/t/controllers")), "HelmRelease", "external-dns-aws").Spec["values"])
 	if !strings.Contains(upper, "excludeDomains:[ci.example.com]") {
 		t.Errorf("the upper zone's external-dns writes the names of a lower zone whose provider has no writer file yet: %s", upper)
+	}
+}
+
+func TestSelectedSubsetOfACMEAndSelfSignedRendersInAlphabeticalOrder(t *testing.T) {
+	root := dnsProject(t, "main", "aws")
+	write(t, root, "autark8s.yaml", settingsHead+"dns: { infra: { zone: infra.example.com } }\n"+
+		"certificates:\n"+
+		"  issuers:\n"+
+		"    letsencrypt-dns01:\n"+
+		"      acme: { server: https://acme-v02.api.letsencrypt.org/directory, email: ops@example.com, challenge: dns01 }\n"+
+		"    company-ca:\n"+
+		"      acme: { server: https://acme.corp.internal:8443/acme/acme/directory, challenge: dns01 }\n")
+	setIssuers(t, root, "certificates: { issuers: [selfsigned, company-ca] }\n")
+
+	p := syncDNS(t, root, twoProviders)
+	if !p.HasACMEIssuers || len(p.WaitingACMEIssuers) != 0 {
+		t.Errorf("HasACMEIssuers=%v WaitingACMEIssuers=%v", p.HasACMEIssuers, p.WaitingACMEIssuers)
+	}
+	issuers := documents[object](t, read(t, root, "kubernetes/t/configs/generated/clusterissuers.yaml"))
+	if len(issuers) != 2 || issuers[0].Metadata.Name != "company-ca" || issuers[1].Metadata.Name != "selfsigned" {
+		t.Fatalf("expected [company-ca selfsigned], got %+v", issuers)
+	}
+	if _, ok := issuers[1].Spec["selfSigned"]; !ok {
+		t.Errorf("selfsigned missing spec.selfSigned: %+v", issuers[1].Spec)
+	}
+	configs := documents[object](t, build(t, root, "kubernetes/t/configs"))
+	find(t, configs, "ClusterIssuer", "company-ca")
+	find(t, configs, "ClusterIssuer", "selfsigned")
+	find(t, configs, "CiliumNetworkPolicy", "cert-manager-to-adi-bridge")
+	controllers := documents[object](t, build(t, root, "kubernetes/t/controllers"))
+	find(t, controllers, "Deployment", "adi-bridge")
+}
+
+func TestSelfSignedOnlyClusterRendersWithoutDNSWritersOrADIBridge(t *testing.T) {
+	root := newProject(t, node)
+	write(t, root, ownFile, "kind: Kustomization\nresources: []\n")
+	write(t, root, "kubernetes/t/configs/kustomization.yaml", "kind: Kustomization\nresources: []\n")
+	platform, err := filepath.Abs("../../../kubernetes")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(platform, filepath.Join(root, "kubernetes", "autark8s")); err != nil {
+		t.Fatal(err)
+	}
+	setIssuers(t, root, "certificates: { issuers: [selfsigned] }\n")
+
+	p := syncDNS(t, root, nil)
+	if p.HasACMEIssuers || len(p.WaitingACMEIssuers) != 0 {
+		t.Errorf("HasACMEIssuers=%v WaitingACMEIssuers=%v", p.HasACMEIssuers, p.WaitingACMEIssuers)
+	}
+	if !strings.Contains(read(t, root, "kubernetes/t/configs/kustomization.yaml"), "- generated\n") {
+		t.Errorf("configs/kustomization.yaml missing generated:\n%s", read(t, root, "kubernetes/t/configs/kustomization.yaml"))
+	}
+	issuers := documents[object](t, read(t, root, "kubernetes/t/configs/generated/clusterissuers.yaml"))
+	if len(issuers) != 1 || issuers[0].Metadata.Name != "selfsigned" {
+		t.Fatalf("expected [selfsigned], got %+v", issuers)
+	}
+	if got := read(t, root, "kubernetes/t/configs/generated/kustomization.yaml"); strings.Contains(got, "provider/adi") {
+		t.Errorf("unexpected ADI component:\n%s", got)
+	}
+	for _, absent := range []string{
+		"kubernetes/t/controllers/generated/adi-bridge-patch.yaml",
+		"kubernetes/t/controllers/" + TSIGFile,
+		"kubernetes/t/configs/" + TSIGFile,
+	} {
+		if _, err := os.Stat(filepath.Join(root, absent)); err == nil {
+			t.Errorf("expected %s to be absent", absent)
+		}
+	}
+	if controllers := build(t, root, "kubernetes/t/controllers"); strings.Contains(controllers, "adi-bridge") {
+		t.Errorf("controllers unexpectedly includes adi-bridge:\n%s", controllers)
+	}
+}
+
+func TestOmittedOrEmptyCertificateIssuersRenderZeroIssuersAndKeepExternalDNS(t *testing.T) {
+	for name, block := range map[string]string{
+		"omitted": "",
+		"empty":   "certificates: { issuers: [] }\n",
+	} {
+		t.Run(name, func(t *testing.T) {
+			root := dnsProject(t, "main")
+			// First render selfsigned to verify subsequent removal.
+			setIssuers(t, root, "certificates: { issuers: [selfsigned] }\n")
+			syncDNS(t, root, twoProviders[:1])
+
+			setIssuers(t, root, block)
+			p := syncDNS(t, root, twoProviders[:1])
+			if p.HasACMEIssuers || len(p.WaitingACMEIssuers) != 0 {
+				t.Errorf("HasACMEIssuers=%v WaitingACMEIssuers=%v", p.HasACMEIssuers, p.WaitingACMEIssuers)
+			}
+			for _, absent := range []string{
+				"kubernetes/t/configs/generated/clusterissuers.yaml",
+				"kubernetes/t/controllers/generated/adi-bridge-patch.yaml",
+			} {
+				if _, err := os.Stat(filepath.Join(root, absent)); err == nil {
+					t.Errorf("expected %s to be absent", absent)
+				}
+			}
+			controllers := documents[object](t, build(t, root, "kubernetes/t/controllers"))
+			find(t, controllers, "HelmRelease", "external-dns-main")
+			if slices.ContainsFunc(controllers, func(d object) bool { return d.Kind == "Deployment" && d.Metadata.Name == "adi-bridge" }) {
+				t.Error("controllers unexpectedly includes adi-bridge")
+			}
+			if got := read(t, root, "kubernetes/t/configs/generated/kustomization.yaml"); !strings.Contains(got, "resources: []\n") || strings.Contains(got, "provider/adi") {
+				t.Errorf("unexpected configs/generated/kustomization.yaml:\n%s", got)
+			}
+			if out := build(t, root, "kubernetes/t/configs"); strings.Contains(out, "ClusterIssuer") {
+				t.Errorf("configs unexpectedly contains ClusterIssuer:\n%s", out)
+			}
+		})
+	}
+}
+
+func TestSelectedACMEIssuerWaitsWithoutDNSProviderAndStillRendersSelfSigned(t *testing.T) {
+	root := newProject(t, node)
+	write(t, root, "kubernetes/t/configs/kustomization.yaml", "kind: Kustomization\nresources: []\n")
+	setIssuers(t, root, "certificates: { issuers: [letsencrypt-dns01, selfsigned] }\n")
+
+	p := syncDNS(t, root, nil)
+	if !p.HasACMEIssuers {
+		t.Error("expected HasACMEIssuers=true")
+	}
+	if !slices.Equal(p.WaitingACMEIssuers, []string{"letsencrypt-dns01"}) {
+		t.Errorf("WaitingACMEIssuers = %v, want [letsencrypt-dns01]", p.WaitingACMEIssuers)
+	}
+	issuers := documents[object](t, read(t, root, "kubernetes/t/configs/generated/clusterissuers.yaml"))
+	if len(issuers) != 1 || issuers[0].Metadata.Name != "selfsigned" {
+		t.Fatalf("expected only [selfsigned], got %+v", issuers)
+	}
+}
+
+func TestUnknownCertificateIssuerIsRefused(t *testing.T) {
+	root := newProject(t, node)
+	setIssuers(t, root, "certificates: { issuers: [unknown-ca] }\n")
+	_, err := For(root, "t", nil)
+	if err == nil || !strings.Contains(err.Error(), "topology/clusters/t.yaml") || !strings.Contains(err.Error(), "unknown-ca") {
+		t.Fatalf("got %v, want refusal naming topology/clusters/t.yaml and unknown-ca", err)
+	}
+}
+
+func TestDNSRefusesLegacyLetsEncryptWhenWriterExistsAndClusterOptsOut(t *testing.T) {
+	root := dnsProject(t, "main")
+	setIssuers(t, root, "certificates: { issuers: [] }\n")
+	write(t, root, "kubernetes/t/configs/kustomization.yaml", "kind: Kustomization\nresources:\n  - ../../autark8s/configs/letsencrypt-dns01\n")
+	_, err := For(root, "t", twoProviders[:1])
+	if err == nil {
+		t.Fatal("expected legacy letsencrypt-dns01 refusal")
+	}
+	for _, want := range []string{"certificates.issuers", "topology/clusters/t.yaml", "so remove its writer file instead"} {
+		if !strings.Contains(err.Error(), want) {
+			t.Errorf("got %q, missing %q", err.Error(), want)
+		}
+	}
+	if strings.Contains(err.Error(), "as generated lists it") {
+		t.Errorf("got %q, should not claim generated lists the issuer when opted out", err.Error())
 	}
 }

@@ -403,7 +403,6 @@ Components:
 - `app:radar`: Radar: a view of the cluster's resources and their health, behind single sign-on
 - `app:zot`: Zot: a pull-through cache of the registries the cluster pulls from
 - `infra:actions-runner-controller`: Actions Runner Controller: the controller for GitHub Actions runner sets, with its metrics
-- `infra:cert-manager:selfsigned`: A self-signed issuer, for a cluster that serves nothing to the outside
 - `infra:cloudnative-pg`: CloudNativePG: the Postgres operator, with its clusters' metrics and alerts
 - `infra:envoy-gateway`: Envoy Gateway: the cluster's Gateway for HTTPS routes, on addresses from its load-balancer pool
 - `infra:external-secrets`: External Secrets Operator, with its alerts

@@ -57,7 +57,6 @@ components:
   # Not shown
   gateway-api-crds: { hidden: true }
   prometheus-operator-crds: { hidden: true }
-  selfsigned-issuer: { hidden: true }
   gateway: { hidden: true }
   alloy-metrics-drop: { hidden: true }
   letsencrypt-dns01: { hidden: true }
