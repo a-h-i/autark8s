@@ -179,7 +179,7 @@ With the old control plane reset and still in the topology, it judges sync's dry
 
 ### The `quorum` stage
 
-`tests/e2e/run quorum` shuts off two of three control planes, `small-cp-1` cleanly and then `small-cp-3` by force, and starts them again by the commands of [the page on a stopped VM](../troubleshooting/control-plane-vm-stopped.md). In between it takes the snapshot of the one that is left, as [the entry page](../troubleshooting/control-plane-failed.md#several-are-lost) says. Then it shuts both off again, wipes and recovers the one that is left, and checks that step 1 of the page stops the reader each time. It needs what `lost3` needs. Allow about 35 minutes: the cluster stage takes about 27, the rest about 4.
+`tests/e2e/run quorum` shuts off two of three control planes, `small-cp-1` cleanly and then `small-cp-3` by force, and starts them again by the commands of [the page on a stopped VM](../troubleshooting/control-plane-vm-stopped.md). In between it takes the snapshot of the one that is left, as step 1 of [the restore page](../runbooks/restore-etcd-after-quorum-is-lost.md) says. Then it shuts both off again, wipes and recovers the one that is left, and checks that step 1 of the page stops the reader each time. It needs what `lost3` needs. Allow about 35 minutes: the cluster stage takes about 27, the rest about 4.
 
 | `--break`  | What passes                                                                                                                                                   | What the break changes         |
 | ---------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------ |
@@ -189,7 +189,29 @@ With the old control plane reset and still in the topology, it judges sync's dry
 | `begun`    | With the one that is left wiped, step 1 says not to start the others.                                                                                         | Skips the wipe.                |
 | `alone`    | With it recovered and leading alone, step 1 says not to start the others, and both are still off.                                                             | Skips the recovery.            |
 
-It also judges, without a break of its own, that the recovery pages' commands name both stopped VMs, and that their logs give the reason the page names. The snapshot's command is run with two stopped VMs, a case the entry page sends to the page on a stopped VM. It doesn't show what an operator answers in step 1, an old VM coming back after a recovery, a host that doesn't answer, or an out-of-memory kill.
+It also judges, without a break of its own, that the recovery pages' commands name both stopped VMs, and that their logs give the reason the page names. It doesn't show what an operator answers in step 1, an old VM coming back after a recovery, a host that doesn't answer, or an out-of-memory kill.
+
+### The `survivor` stage
+
+`tests/e2e/run survivor` cuts off two of three control planes, `small-cp-1` and `small-cp-3`, removes them for good, restores etcd on the one that is left and makes the lost ones again with one sync, by the commands of [the page](../runbooks/restore-etcd-after-quorum-is-lost.md) for lost control planes. It needs what `lost3` needs. Where the page answers sync yes, the stage runs the command and then again with `--apply`.
+
+| `--break`  | What passes                                                                                                                                        | What the break changes                      |
+| ---------- | -------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------- |
+| `snapshot` | The one that is left gives a snapshot without a leader, with a hash, a revision and a key count, and no VM, disk or etcd data changes.             | Takes no snapshot.                          |
+| `gone`     | The page's gate goes on only once no VM and no disk of the lost ones is left.                                                                      | Leaves one disk.                            |
+| `recover`  | etcd is healthy with one member, and the API answers with a kubeconfig made after the recovery.                                                    | Skips the recovery.                         |
+| `object`   | A ConfigMap made just before the loss is there.                                                                                                    | Doesn't make it.                            |
+| `secret`   | A Secret made before the loss has its value.                                                                                                       | Gives it another value.                     |
+| `claim`    | A volume claim on the worker is bound and its file is there.                                                                                       | Removes the file.                           |
+| `gap`      | A pod on the worker wrote the time every second since before the loss, with no gap over five seconds.                                              | Pauses the worker for half a minute.        |
+| `plan`     | The sync's plan makes a VM and a system disk for each lost one, touches no other VM or disk, and neither makes nor replaces `talos_cluster`.       | Leaves `talos_cluster` tainted.             |
+| `etcd`     | Within 10 minutes of the sync exactly the three control planes vote, each answers and names one leader, and every node and Kustomization is Ready. | Pauses a new control plane.                 |
+| `pod`      | A new pod starts on the worker, with neither its kubelet nor Cilium restarted.                                                                     | Pauses the worker.                          |
+| `settled`  | A sync after that changes nothing.                                                                                                                 | Changes the worker's vCPUs in the topology. |
+
+Before the wipe it also judges, without a break of its own, what must stop the reader: a VM that is shut off, a disk left without its VM, and a host that is silent. Nothing in the cluster may change at any of them. It holds the page's rule for the plan to dry runs that start an old VM, meet an old disk and replace `talos_cluster`, and to a copy of the real plan that replaces a system disk; none is applied.
+
+It doesn't show a control plane that restarted before its snapshot, lost ones whose hosts are dead, more than one worker, or whether the one that is left can lack the last writes.
 
 ### The `restore` stage
 
@@ -261,6 +283,41 @@ The stage runs each runbook command as the adopter and prints it first. Before t
 | `lost`      | The volume claim and its volume, the Secret, the certificate and its Secret are gone from the cluster.                                                                                             | Makes the Secret again.                     |
 | `data`      | The claim's file is still on the worker's disk.                                                                                                                                                    | Reads another path.                         |
 | `sync`      | A `cluster sync` after the rebuild prints `small matches its topology: nothing changed`.                                                                                                           | Changes the worker's vCPUs in the topology. |
+
+### The `deadhost` stages
+
+Three stages cut a server's power for good and bring its cluster back on the hosts that are left, by the commands of [the page](../runbooks/remove-a-host-that-is-gone-for-good.md) and, where the only control plane was on it, of the recovery page it leads to. Each runs `cluster` first and needs what `cluster` needs.
+
+| Stage                  | What dies with the host                      | Where it goes                                                     | Memory |
+| ---------------------- | -------------------------------------------- | ----------------------------------------------------------------- | ------ |
+| `deadhost`             | One of three control planes, and the worker  | A host new to the cluster, and one it is on already               | 50 GiB |
+| `deadhost-snapshot`    | The only control plane, and one of 2 workers | A host new to the cluster; the worker is dropped. With a snapshot | 42 GiB |
+| `deadhost-no-snapshot` | The only control plane                       | A host new to the cluster. The worker lives on, with its data     | 34 GiB |
+
+Each stage answers the questions of `host remove` on a terminal, in the page's words. The other commands that ask run without a terminal and then with `--apply`, where the page answers `yes`.
+
+| `--break` | What passes                                                                                                                                   | What the break changes                                         |
+| --------- | --------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------- |
+| `off`     | The dead server doesn't answer, and a sync fails while it is listed.                                                                          | Leaves the server on.                                          |
+| `remove`  | Each VM is on the host that was chosen, a dropped one is out of the topology, and neither the project nor the state names the dead host.      | Drops the last VM that should move.                            |
+| `plan`    | The sync's plan makes the moved VMs, destroys nothing but a dropped worker's `talos_machine`, and neither makes nor replaces `talos_cluster`. | Taints `talos_cluster` in the state.                           |
+| `etcd`    | etcd has the topology's control planes as its voting members, each running on its host and answering.                                         | Pauses the moved one; without a snapshot, skips the bootstrap. |
+| `nodes`   | The nodes are those of the topology, all Ready.                                                                                               | Pauses the worker VM.                                          |
+| `dns`     | The API's name points at the hosts with a control plane alone, and each passes a connection on.                                               | Adds the dead host's address to the answer.                    |
+| `flux`    | Every Flux layer is Ready.                                                                                                                    | Suspends the apps layer.                                       |
+| `pods`    | Every workload is at its wanted count, and stays so for a minute with no container restarting.                                                | Starts a pod that cannot pull its image.                       |
+| `settled` | A sync after that changes nothing.                                                                                                            | Changes the worker's vCPUs in the topology.                    |
+| `object`  | `deadhost`: a ConfigMap made just before the loss is there.                                                                                   | Doesn't make it.                                               |
+| `dropped` | `deadhost-snapshot`: the dropped worker is no node of the cluster.                                                                            | Makes its node again.                                          |
+
+`deadhost-snapshot` also judges `object`, `marker`, `secret` and `claim` as [`lost`](#the-lost-stage) does, and `deadhost-no-snapshot` judges `lost` and `data` as [`rebuild`](#the-rebuild-stage) does.
+
+What they don't prove:
+
+- **The last step of the page,** the erased or destroyed drives, is not run: the server only stays off.
+- **A dead host that held the whole cluster,** its only control plane and its only worker, was run once by hand, with a snapshot and both moved.
+- **A dropped control plane, and a worker with data disks,** are not run. The spare host is on the cluster's vSwitch from the start, so connecting it at a provider is not run either.
+- **An old address that another machine answers on** is covered by the command's own tests alone.
 
 ### The `volumes` stage
 

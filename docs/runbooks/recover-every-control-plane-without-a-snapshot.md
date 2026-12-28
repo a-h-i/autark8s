@@ -1,12 +1,12 @@
 # Recovering every control plane without a snapshot
 
 - **The goal:** a cluster with one control plane, whose VM and volumes are gone and which has no snapshot, has a control plane again: the API answers, every node is `Ready` and Flux applies the project's layers.
-- **Triggered by:** the only control plane's VM is gone, its host answers and no snapshot of it exists. Not sure? [A control plane has failed](../troubleshooting/control-plane-failed.md).
+- **Triggered by:** the only control plane's VM is gone, and no snapshot of it exists. Its host answers, or is gone for good and [out of the project](remove-a-host-that-is-gone-for-good.md). Not sure? [A control plane has failed](../troubleshooting/control-plane-failed.md).
 - **Don't:** bootstrap before you have looked for a snapshot kept elsewhere. After `bootstrap` the old state does not come back, and with a snapshot the case is the page for a control plane with one.
 - **You lose:** everything that existed only in etcd: each volume's binding (the data stays on the worker's disk), the Secrets made in the cluster, and the certificates cert-manager issued with their Secrets. What the project holds comes back through Flux.
 - **Time:** about 15 minutes on a small cluster.
 
-This page is for a cluster whose control plane's VM and disks are gone from the hosts in its topology. It was run with them destroyed on a host that kept running, and the control plane made again on the same host.
+This page is for a cluster whose control plane's VM and disks are gone from the hosts in its topology.
 
 If `talos/<cluster>/secrets.sops.yaml`, the cluster's Talos secrets bundle, or every age key that decrypts it is lost for good, the cluster cannot be recovered.
 
@@ -40,13 +40,19 @@ export TALOSCONFIG="$(autark8s cluster talosconfig <cluster>)"
 
 ## 2. Make the VM again
 
-The sync shows a plan and asks. Expected in the plan, besides lines saying an object `has been deleted`, which only report what is missing, these five, all under `<cp>`'s VM or `talos_cluster`:
+The sync shows a plan and asks. Expected on the same host, besides lines saying an object `has been deleted`, which only report what is missing, these five, all under `<cp>`'s VM or `talos_cluster`:
 
 - will be created: `libvirt_domain.this`, `libvirt_volume.config_iso`, `libvirt_volume.system_controlplane[0]`
 - must be replaced: `terraform_data.config_iso`
 - will be updated in place: `terraform_data.vms`
 
-The summary reads `Plan: 4 to add, 1 to change, 1 to destroy`. **Answer `yes` only when the plan matches;** the apply takes about two minutes. **Otherwise answer `no` and stop,** whatever the plan shows: if it creates or replaces `talos_cluster`, it would start an etcd that step 3 then starts again.
+The summary reads `Plan: 4 to add, 1 to change, 1 to destroy`.
+
+**After [removing a host that is gone for good](remove-a-host-that-is-gone-for-good.md)** expect this instead: the plan creates VMs just for what you moved, and the network and Talos ISO on a host new to the cluster; it neither creates nor replaces `talos_cluster`, and destroys nothing but the `talos_machine` of a worker you dropped.
+
+The sync also prints `could not read which Kubernetes version <cluster> runs: <reason>`: expected, since no control plane answers yet.
+
+**Answer `yes` only when the plan matches;** the apply takes two to five minutes. **Otherwise answer `no` and stop,** whatever the plan shows: if it creates or replaces `talos_cluster`, it would start an etcd that step 3 then starts again.
 
 ```sh
 autark8s cluster sync <cluster>

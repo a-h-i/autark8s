@@ -116,7 +116,7 @@ play() {
   [[ "$output" == *"earlier-release lacks autark8s-host, whose requirements its package repositories do not give yet"* ]]
 }
 
-@test "the storage playbook's setting: a dry run names the missing packages and goes on" {
+@test "autark8s_repo_dry_run_ends false: a dry run names the missing packages and goes on" {
   play --check -e autark8s_repo_dry_run_ends=false
   [[ "$output" == *"lacks-one lacks haproxy. A run with --apply installs them."* ]]
   [[ "$output" == *"a later task ran on lacks-one"* ]]

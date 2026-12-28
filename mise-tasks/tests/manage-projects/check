@@ -2437,10 +2437,11 @@ YAML
   }
 }
 
-# web_docs_alert <url>: a platform alert in the fixture whose runbook_url is <url>.
+# web_docs_alert <url> [file]: an alert in the fixture's <file>, a platform one by default, whose runbook_url is <url>.
 web_docs_alert() {
-  mkdir -p "$fx/kubernetes/configs/demo"
-  printf 'kind: PrometheusRule\nspec:\n  groups:\n    - rules:\n        - alert: Demo\n          annotations:\n            runbook_url: %s\n' "$1" >"$fx/kubernetes/configs/demo/alerts.yaml"
+  local file=$fx/${2:-kubernetes/configs/demo/alerts.yaml}
+  mkdir -p "$(dirname "$file")"
+  printf 'kind: PrometheusRule\nspec:\n  groups:\n    - rules:\n        - alert: Demo\n          annotations:\n            runbook_url: %s\n' "$1" >"$file"
 }
 
 @test "web-docs passes for a platform alert that links to a page's route under the site's dev docs" {
@@ -2465,9 +2466,55 @@ web_docs_alert() {
   [[ "$output" == *"kubernetes/configs/demo/alerts.yaml: runbook_url names runbooks/three, which web-docs/nav.yaml has no page for"* ]]
 }
 
+@test "web-docs fails for an alert of a starter or of the reference project that links to a route the layout lacks" {
+  local file
+  for file in cli/internal/component/starters/demo/alerts.yaml cli/internal/component/starters/demo/alerts.yaml.tmpl \
+    examples/reference/kubernetes/demo/alerts.yaml; do
+    web_docs_tree
+    web_docs_alert https://autark8s.org/docs/latest/runbooks/two/ "$file"
+    run autark8s_check --root "$fx" --only web-docs
+    [ "$status" -eq 0 ] || {
+      echo "$output"; return 1
+    }
+    web_docs_alert https://autark8s.org/docs/latest/runbooks/three/ "$file"
+    run autark8s_check --root "$fx" --only web-docs
+    [ "$status" -eq 1 ]
+    [[ "$output" == *"$file: runbook_url names runbooks/three, which web-docs/nav.yaml has no page for"* ]]
+    rm "$fx/$file"
+  done
+}
+
+@test "web-docs reads a quoted runbook_url key" {
+  local quote
+  for quote in '"' "'"; do
+    web_docs_tree
+    web_docs_alert https://autark8s.org/docs/latest/runbooks/two/
+    sed_file "s/runbook_url/${quote}runbook_url${quote}/" "$fx/kubernetes/configs/demo/alerts.yaml"
+    run autark8s_check --root "$fx" --only web-docs
+    [ "$status" -eq 0 ] || {
+      echo "$output"; return 1
+    }
+    sed_file 's|runbooks/two|runbooks/three|' "$fx/kubernetes/configs/demo/alerts.yaml"
+    run autark8s_check --root "$fx" --only web-docs
+    [ "$status" -eq 1 ]
+    [[ "$output" == *"runbook_url names runbooks/three, which web-docs/nav.yaml has no page for"* ]]
+  done
+}
+
+@test "web-docs leaves out an alert in a file git ignores" {
+  web_docs_tree
+  git -C "$fx" init -q
+  echo '*.local.yaml' >"$fx/.gitignore"
+  web_docs_alert https://autark8s.org/docs/latest/runbooks/three/ examples/reference/alerts.local.yaml
+  run autark8s_check --root "$fx" --only web-docs
+  [ "$status" -eq 0 ] || {
+    echo "$output"; return 1
+  }
+}
+
 @test "web-docs fails for a platform alert that links anywhere but the site's dev docs" {
   web_docs_tree
-  for url in https://autark8s.org/docs/v0.1/runbooks/two/ https://autark8s.org/docs/runbooks/two/ https://github.com/a-h-i/autark8s/blob/main/docs/runbooks/two.md; do
+  for url in :https://autark8s.org/docs/latest/runbooks/two/ https://autark8s.org/docs/v0.1/runbooks/two/ https://autark8s.org/docs/runbooks/two/ https://github.com/a-h-i/autark8s/blob/main/docs/runbooks/two.md; do
     web_docs_alert "$url"
     run autark8s_check --root "$fx" --only web-docs
     [ "$status" -eq 1 ]

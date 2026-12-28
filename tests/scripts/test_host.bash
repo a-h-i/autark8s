@@ -32,8 +32,9 @@ start_test_host() {
   # --cgroups=disabled, which test-slice names, puts the container's systemd in the caller's own cgroup.
   [ -z "$("$repo/scripts/test-slice" --container podman)" ] || slice=(--cgroup-parent "${AUTARK8S_TEST_SLICE-autark8s_tests.slice}")
   new_boot_id
-  # --timeout ends the container of a run that was killed before its teardown.
-  host_id=$(podman run -d --systemd=always --cap-add SYS_CHROOT,AUDIT_WRITE --timeout 300 "${slice[@]}" \
+  # --timeout ends the container of a run that was killed before its teardown. The nightly trace follows the container
+  # too, and takes many times as long.
+  host_id=$(podman run -d --systemd=always --cap-add SYS_CHROOT,AUDIT_WRITE --timeout 3600 "${slice[@]}" \
     -p 127.0.0.1::22 -v "$BATS_TEST_TMPDIR/boot_id:/proc/sys/kernel/random/boot_id:ro,z" "$@" "$image") || return
   host_port=$(podman port "$host_id" 22) && host_port=${host_port##*:}
   ssh-keygen -q -t ed25519 -N '' -f "$key" || return
