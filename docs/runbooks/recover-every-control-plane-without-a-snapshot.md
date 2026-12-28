@@ -38,14 +38,14 @@ export TALOSCONFIG="$(autark8s cluster talosconfig <cluster>)"
 
 ## 2. Make the VMs again
 
-`cluster sync` shows a plan and asks. It first prints `could not read which Kubernetes version <cluster> runs: <reason>`, and says of each lost VM and volume that it `has been deleted`. **Answer `yes` only when all of this is true of the plan below those lines.** Otherwise answer `no` and stop.
+`cluster sync` shows a plan and asks. OpenTofu first says that VMs and volumes `has been deleted`: that is the loss. **Answer `yes` only when all of this is true of the plan below it.** Otherwise answer `no` and stop.
 
 - Each control plane gets a new VM (`libvirt_domain`) and a new system disk (`libvirt_volume.system_controlplane`).
-- Every line with `libvirt_domain` or `libvirt_volume` says `will be created`, and names a control plane.
+- Every line that starts with `#` and names a `libvirt_domain` or `libvirt_volume` says `will be created`, and names a control plane.
 - `talos_cluster.this` is neither created nor replaced: that would start an empty etcd.
 - Nothing is destroyed or replaced but `terraform_data.config_iso` of the control planes.
 
-**After [removing a host that is gone for good](remove-a-host-that-is-gone-for-good.md)** expect this instead: the plan creates VMs just for what you moved, and the network and Talos ISO on a host new to the cluster; it neither creates nor replaces `talos_cluster`, and destroys nothing but the `talos_machine` of a worker you dropped.
+**After [removing a host that is gone for good](remove-a-host-that-is-gone-for-good.md)** expect this instead: the plan creates VMs just for what you moved, and the network and Talos ISO on a host new to the cluster; it neither creates nor replaces `talos_cluster`, and destroys nothing but the `talos_machine` of a worker you dropped. Before it asks, sync may print `could not read which Kubernetes version <cluster> runs: <reason>`: expected, since no control plane answers.
 
 The apply takes two to five minutes. **If it fails, stop.**
 

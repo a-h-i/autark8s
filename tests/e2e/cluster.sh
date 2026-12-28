@@ -347,6 +347,41 @@ e2e_lost_cps() {
   fi
 }
 
+# The loss: every control plane's VM and volumes are gone from its host, the hosts and their other VMs stay, and step 1 of the recovery pages names nothing.
+e2e_lose_cps() {
+  local i
+  for i in "${!E2E_CPS[@]}"; do
+    e2e_broken "$E2E_STAGE:down" || e2e_destroy_vm "${E2E_CP_HOSTS[i]}" "${E2E_CPS[i]}"
+  done
+  for i in "${!E2E_CPS[@]}"; do
+    e2e_step1_finds down "${E2E_CPS[i]}"
+  done
+  ! kubectl --request-timeout=20s get --raw /readyz >/dev/null 2>&1 || e2e_fail down "the API still answers with every control plane gone"
+}
+
+# e2e_lost_cps_plan <log>: sync's dry run, which applies nothing, makes every lost control plane again, by the pages' rule for the plan (survivor.sh).
+e2e_lost_cps_plan() {
+  local dry=$1 i vm pairs=() stops
+  if e2e_broken "$E2E_STAGE:bootstrap"; then
+    e2e_adopter autark8s cluster tofu small -- taint module.cluster.module.talos_cluster.talos_cluster.this
+  fi
+  e2e_runbook "autark8s cluster sync small" >"$dry"
+  cat "$dry"
+  e2e_plain "$dry"
+  rg -q '^Plan: ' "$dry.plain" || e2e_fail bootstrap "sync printed no plan"
+  for i in "${!E2E_CPS[@]}"; do
+    pairs+=("${E2E_CPS[i]}=${E2E_CP_HOSTS[i]}")
+    vm="module.host[\"${E2E_CP_HOSTS[i]}\"].module.vm[\"${E2E_CPS[i]}\"]"
+    rg -qF "$vm.libvirt_volume.config_iso will be created" "$dry.plain" || e2e_fail bootstrap "the plan does not make ${E2E_CPS[i]}'s config ISO again"
+  done
+  rg -q '^Note: Objects have changed outside of OpenTofu' "$dry.plain" || e2e_fail bootstrap "sync's refresh did not find the VMs and their volumes gone"
+  e2e_no_new_etcd "$dry.plain" bootstrap
+  stops=$(e2e_survivor_plan_refused "$dry.plain" "${pairs[@]}")
+  [[ -z $stops ]] || e2e_fail bootstrap "the page answers no to this plan: $(tr '\n' ';' <<<"$stops")"
+  e2e_say "finding: sync's plan makes the VMs and their volumes again, and leaves talos_cluster alone:"
+  rg -n '^Plan:|will be (created|updated|destroyed|replaced)|would change' "$dry.plain" || true
+}
+
 # e2e_voters <address> <control plane>...: etcd's members, as the node at the address lists them, are these control planes, and each votes.
 e2e_voters() {
   local ip=$1

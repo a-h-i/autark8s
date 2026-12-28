@@ -38,9 +38,8 @@ All are published.
 
 | Item                                                                                                                                                        | Kind            |
 | ----------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------- |
-| 6, after 8 and 9: the same with the lost control planes' hosts dead                                                                                         | write and prove |
+| 6: one control plane survives, and the lost ones' hosts are dead                                                                                            | write and prove |
 | Whether a survivor that lagged misses the last writes                                                                                                       | discover        |
-| 8 and 9: every control plane lost in a cluster that had several, with a snapshot and without                                                                | review          |
 | Every control plane lost in a cluster that had several, one of them with a host that is gone for good: the recovery pages' rule for the plan doesn't fit it | write and prove |
 | Deferred: a damaged snapshot retried; a survivor that restarted                                                                                             | none now        |
 

@@ -58,7 +58,7 @@ fi
 
 **On the same hosts** nothing changes in the project: go to step 3.
 
-**After [removing a host that is gone for good](remove-a-host-that-is-gone-for-good.md)** the project and the hosts are ready: go to step 3. Expected there: the plan creates VMs just for what you moved, and the network and Talos ISO on a host new to the cluster; it neither creates nor replaces `talos_cluster`, and destroys nothing but the `talos_machine` of a worker you dropped.
+**After [removing a host that is gone for good](remove-a-host-that-is-gone-for-good.md)** the project and the hosts are ready: go to step 3. Expected there: the plan creates VMs just for what you moved, and the network and Talos ISO on a host new to the cluster; it neither creates nor replaces `talos_cluster`, and destroys nothing but the `talos_machine` of a worker you dropped. Before it asks, sync may print `could not read which Kubernetes version <cluster> runs: <reason>`: expected, since no control plane answers.
 
 **On another host while the old one still answers** has been run once by hand, with a cluster's only control plane. With several, ask for help instead. In `topology/clusters/<cluster>.yaml`, `<cp>`'s `host` becomes `<new-host>`. Keep its `ip_last_octet`, so the address stays. Give it at least the memory it had: a smaller control plane has had the kubelet evict its own scheduler, and the cluster did not come back. Then:
 
@@ -80,6 +80,7 @@ autark8s host configure <new-host>
 
 In step 3 the plan then differs from the same host's:
 
+- Before it asks, sync prints `could not read which Kubernetes version <cluster> runs: <reason>`: expected, since no control plane answers.
 - It moves the API name's DNS record from `<old-host>`'s address to `<new-host>`'s.
 - It updates `<cp>`'s `talos_machine` in place, since the machine config changes with the host.
 - It creates the cluster's network and Talos ISO on `<new-host>` if no VM of `<cluster>` ran there yet.
@@ -91,10 +92,10 @@ The recovery then goes as on the same host.
 
 ## 3. Make the VMs again
 
-`cluster sync` shows a plan and asks. It first prints `could not read which Kubernetes version <cluster> runs: <reason>`, and says of each lost VM and volume that it `has been deleted`. **Answer `yes` only when all of this is true of the plan below those lines.** Otherwise answer `no` and stop.
+`cluster sync` shows a plan and asks. OpenTofu first says that VMs and volumes `has been deleted`: that is the loss. **Answer `yes` only when all of this is true of the plan below it.** Otherwise answer `no` and stop.
 
 - Each control plane gets a new VM (`libvirt_domain`) and a new system disk (`libvirt_volume.system_controlplane`).
-- Every line with `libvirt_domain` or `libvirt_volume` says `will be created`, and names a control plane.
+- Every line that starts with `#` and names a `libvirt_domain` or `libvirt_volume` says `will be created`, and names a control plane.
 - `talos_cluster.this` is neither created nor replaced: that would start an empty etcd.
 - Nothing is destroyed or replaced but `terraform_data.config_iso` of the control planes.
 

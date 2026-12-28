@@ -106,16 +106,8 @@ e2e_lost_churn() {
   e2e_say "finding: the API's revision moved from $before to $(kubectl --request-timeout=30s get --raw '/api/v1/namespaces/default/configmaps?limit=1' | jq -r .metadata.resourceVersion) after the snapshot"
 }
 
-# The disaster: every control plane's VM and volumes are gone from its host. The hosts and their other VMs stay.
 e2e_lost_destroy() {
-  local i
-  for i in "${!E2E_CPS[@]}"; do
-    e2e_broken "$E2E_STAGE:down" || e2e_destroy_vm "${E2E_CP_HOSTS[i]}" "${E2E_CPS[i]}"
-  done
-  for i in "${!E2E_CPS[@]}"; do
-    e2e_step1_finds down "${E2E_CPS[i]}"
-  done
-  ! kubectl --request-timeout=20s get --raw /readyz >/dev/null 2>&1 || e2e_fail down "the API still answers with every control plane gone"
+  e2e_lose_cps
   e2e_lost_credentials
 }
 
@@ -139,27 +131,8 @@ fi'
   e2e_adopter bash -c "folder=\"\$(autark8s cluster runtime-folder $L_CLUSTER)\" && test -f \"\$folder/etcd.snapshot\" && test -r \"\$folder/etcd.snapshot\" && test -s \"\$folder/etcd.snapshot\"" || e2e_fail down "the snapshot is missing or unreadable: the stage stops before sync"
 }
 
-# Nothing is applied: the dry run shows whether sync would bootstrap an empty etcd, and what it makes again.
 e2e_lost_sync_dry() {
-  if e2e_broken "$E2E_STAGE:bootstrap"; then
-    e2e_adopter autark8s cluster tofu "$L_CLUSTER" -- taint module.cluster.module.talos_cluster.talos_cluster.this
-  fi
-  local dry=$E2E_WORK/sync-lost.log i vm pairs stops
-  e2e_runbook "autark8s cluster sync $L_CLUSTER" >"$dry"
-  cat "$dry"
-  e2e_plain "$dry"
-  rg -q '^Plan: ' "$dry.plain" || e2e_fail bootstrap "sync printed no plan"
-  for i in "${!E2E_CPS[@]}"; do
-    vm="module.host[\"${E2E_CP_HOSTS[i]}\"].module.vm[\"${E2E_CPS[i]}\"]"
-    rg -qF "$vm.libvirt_volume.config_iso will be created" "$dry.plain" || e2e_fail bootstrap "the plan does not make ${E2E_CPS[i]}'s config ISO again"
-  done
-  rg -q '^Note: Objects have changed outside of OpenTofu' "$dry.plain" || e2e_fail bootstrap "sync's refresh did not find the VM and its volumes gone"
-  e2e_no_new_etcd "$dry.plain" bootstrap
-  mapfile -t pairs < <(for i in "${!E2E_CPS[@]}"; do echo "${E2E_CPS[i]}=${E2E_CP_HOSTS[i]}"; done)
-  stops=$(e2e_survivor_plan_refused "$dry.plain" "${pairs[@]}")
-  [[ -z $stops ]] || e2e_fail bootstrap "the page answers no to this plan: $(tr '\n' ';' <<<"$stops")"
-  e2e_say "finding: sync's plan makes the VMs and their volumes again, and leaves talos_cluster alone:"
-  rg -n '^Plan:|will be (created|updated|destroyed|replaced)|would change' "$dry.plain" || true
+  e2e_lost_cps_plan "$E2E_WORK/sync-lost.log"
 }
 
 e2e_lost_sync_apply() {
@@ -251,7 +224,7 @@ e2e_lost_stage() {
   cat "$E2E_WORK/lost-sync-dry.log" >&2
   e2e_step lost-sync-apply "$E2E_WORK/lost-sync-apply.log" e2e_lost_sync_apply
   e2e_step lost-recover "$E2E_WORK/lost-recover.log" e2e_lost_recover
-  [[ $E2E_THREE != true ]] || e2e_step lost-join "$E2E_WORK/lost-join.log" e2e_judge_etcd
+  [[ $E2E_THREE != true ]] || e2e_step lost-join "$E2E_WORK/lost-join.log" e2e_judge_etcd join
   for step in nodes pods scheduling flux state secret claim sync; do
     e2e_step "lost-$step" "$E2E_WORK/lost-$step.log" "e2e_judge_lost_$step"
   done

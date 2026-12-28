@@ -320,6 +320,7 @@ members() {
     source "$repo/tests/e2e/$part.sh"
   done
   E2E_WORK=$BATS_TEST_TMPDIR E2E_BREAK='' E2E_THREE=true
+  # shellcheck disable=SC2329 # the stages call it
   e2e_runbook() { cat said; }
   local plan=$repo/tests/scripts/fixtures/survivor/plan vm='module.host["small-host-2"].module.vm["small-cp-2"]'
   { echo 'Note: Objects have changed outside of OpenTofu' && sed -n 's/small-host-3/small-host-2/; s/small-cp-3/small-cp-2/p' "$plan" && cat "$plan"; } >whole
@@ -337,6 +338,20 @@ members() {
     [ "$status" -eq 1 ]
     [[ "$output" == *'unexpected: module.host["small-host-2"].module.vm["small-worker-1"].libvirt_domain.this must be replaced;'* ]]
   done
+}
+
+@test "a control plane that does not join fails join, and etcd in cluster-3-cp" {
+  source "$repo/tests/e2e/lib.sh"
+  source "$repo/tests/e2e/quorum.sh"
+  source "$repo/tests/e2e/three.sh"
+  E2E_BREAK='' E2E_STAGE=rebuild
+  e2e_wait() { return 1; }
+  run e2e_judge_etcd join
+  [ "$status" -eq 1 ]
+  [[ "$output" == "FAIL join: "* ]]
+  run e2e_judge_etcd
+  [ "$status" -eq 1 ]
+  [[ "$output" == "FAIL etcd: "* ]]
 }
 
 @test "rebuild waits for each node by name" {

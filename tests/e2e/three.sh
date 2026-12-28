@@ -28,18 +28,18 @@ e2e_three_project() {
   git -C "$p" add -A
 }
 
-# etcd has a voting member on each control plane, and each answers. --break etcd, or join in lost and rebuild, pauses the third control plane's VM.
+# e2e_judge_etcd [<judgement>]: etcd has a voting member on each control plane, and each answers. --break etcd, or join in lost and rebuild, pauses the third control plane's VM.
 e2e_judge_etcd() {
-  local members
+  local members name=${1:-etcd}
   e2e_quorum_names
   if e2e_broken cluster-3-cp:etcd || e2e_broken "$E2E_STAGE:join"; then
     e2e_select_host small-host-3
     e2e_host_ssh virsh suspend small-cp-3
   fi
-  e2e_wait 60 e2e_quorum_one_leader || e2e_fail etcd "the three members must each answer and name one leader, without an error"
+  e2e_wait 60 e2e_quorum_one_leader || e2e_fail "$name" "the three members must each answer and name one leader, without an error"
   members=$(e2e_quorum_members "$Q_KEEP_IP" | awk '{ print $1, $3 }')
   printf '%s\n' "$members"
-  [[ $members == $'small-cp-1 false\nsmall-cp-2 false\nsmall-cp-3 false' ]] || e2e_fail etcd "etcd must have three voting members, one on each control plane"
+  [[ $members == $'small-cp-1 false\nsmall-cp-2 false\nsmall-cp-3 false' ]] || e2e_fail "$name" "etcd must have three voting members, one on each control plane"
 }
 
 e2e_three_stage() {
