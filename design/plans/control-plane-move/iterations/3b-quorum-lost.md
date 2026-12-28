@@ -1,6 +1,6 @@
 # Iteration 3b: quorum lost
 
-Status: approved 2026-12-23, amended 2026-12-24 ([the pages' rules](#the-choices)). Built: 4a-i and 4a-ii, which are scenarios 1, 7, 16, 17, 18, the first half of 12, and the part of 2 that names what is left; 4b, which is 3, 4, 11 and the gate of 2; and 8 and 9. Next: 6, rewritten as [a draft](#quorum-lost-with-dead-hosts) that waits for Ahmed.
+Status: approved 2026-12-23, amended 2026-12-24 ([the pages' rules](#the-choices)). Built: 4a-i and 4a-ii, which are scenarios 1, 7, 16, 17, 18, the first half of 12, and the part of 2 that names what is left; 4b, which is 3, 4, 11 and the gate of 2; and 8 and 9. Next: 6, rewritten as [6a to 6e](#quorum-lost-with-dead-hosts).
 
 **Decided (Ahmed, 2026-12-23).** The reasons, and what was rejected, are in [The choices](#the-choices).
 
@@ -96,7 +96,7 @@ Status: approved 2026-12-23, amended 2026-12-24 ([the pages' rules](#the-choices
 - **Given** the recovery of 3 with neither restarted, **when** a new pod is made, **then** it runs on the worker within the page's time. The page's hand-off leaves both restarts out.
 - **Break:** the worker is paused. It tests the check, not the missing restart.
 
-**6. The lost control planes' hosts are dead.** Replaced by [Quorum lost, with dead hosts](#quorum-lost-with-dead-hosts), a draft that waits for Ahmed.
+**6. The lost control planes' hosts are dead.** Replaced by [Quorum lost, with dead hosts](#quorum-lost-with-dead-hosts).
 
 **5. The survivor restarted before a snapshot was taken.**
 
@@ -109,7 +109,7 @@ Status: approved 2026-12-23, amended 2026-12-24 ([the pages' rules](#the-choices
 
 ## Quorum lost, with dead hosts
 
-Status: draft, 2026-12-28. It replaces scenario 6 as approved on 2026-12-23, which was written before `autark8s host remove` and the restore page existed.
+Status: approved by Ahmed, 2026-12-28. It replaces scenario 6 as approved on 2026-12-23, which was written before `autark8s host remove` and the restore page existed.
 
 **Outcome:** a cluster that lost quorum, or every control plane, is whole again when some of the lost ones were on hosts that are gone for good. Today both pages stop this reader.
 
@@ -122,6 +122,7 @@ Status: draft, 2026-12-28. It replaces scenario 6 as approved on 2026-12-23, whi
 - **Given** three control planes, two of them on two dead hosts, and a survivor that says "no leader",
 - **when** the operator saves its state, takes both hosts out of the project, moves both control planes to hosts that are left, and follows the restore page,
 - **then** the checks of 3 and 4 hold: three voting members that name one leader, what was made just before the loss is there, and a second sync changes nothing. The project and the API's name no longer name a dead host.
+- **And when** they drop both control planes instead, for want of room, **then** the survivor is the only member and leads, the dropped ones are in neither the topology nor the cluster, and the other checks hold. The page says that this cluster has no spare, and that one of the two is not dropped alone: with two left, losing either stops the cluster.
 - **Before the sync** the API's name still points at both dead hosts. The page's commands reach the survivor all the same, within the times it gives.
 - **Breaks:** one dead host stays in the project, and sync fails with a connection error; a new control plane is paused before the members are asked.
 
@@ -150,21 +151,21 @@ Status: draft, 2026-12-28. It replaces scenario 6 as approved on 2026-12-23, whi
 
 ### How each is shown
 
-| Scenario | By                                                                                                 |
-| -------- | -------------------------------------------------------------------------------------------------- |
-| 6a       | a live run on `gobag`, on the `survivor` stage: the power of two servers is cut                    |
-| 6b       | a live run on the `lost --three` stage, with a snapshot. Without one, see the choices              |
-| 6c       | review. Starting a stopped control plane is run by `quorum`; a dead host with quorum by `deadhost` |
-| 6d, 6e   | review: they are a person's decisions                                                              |
+| Scenario | By                                                                                                                 |
+| -------- | ------------------------------------------------------------------------------------------------------------------ |
+| 6a       | two live runs on `gobag`, on the `survivor` stage, with the power of two servers cut: both moved, and both dropped |
+| 6b       | two live runs, on `lost --three` with a snapshot and on `rebuild --three` without                                  |
+| 6c       | review. Starting a stopped control plane is run by `quorum`; a dead host with quorum by `deadhost`                 |
+| 6d, 6e   | review: they are a person's decisions                                                                              |
 
-### For Ahmed to decide
+### The choices of 2026-12-28
 
-1. **A lost control plane is moved, never dropped.** Both may go to one host, but losing that host then loses quorum again. A reader without room for both stops. **Rejected for now:** going on with one control plane. It needs less room, but no sync that drops the first one by name was run, and it could plan a new `talos_cluster`.
-2. **6b without a snapshot gets no run of its own.** Its parts were each run: `rebuild --three`, `deadhost-no-snapshot`, and the plan by 6b's run. It departs from this plan's rule that no page is widened before its stage has passed. **The alternative:** a third run.
+1. **A lost control plane may be moved or dropped (Ahmed),** and the page offers dropping only once its run has passed. The first control plane by name may change: the `move` stage did that, and its plan changed `talos_cluster` in place. **Rejected:** moving only, which leaves a reader without room with no path.
+2. **6b is run without a snapshot too (Ahmed):** "surprises are abundant". **Rejected:** relying on its parts, which each ran alone.
 
 ### Tried first
 
-**Whether the commands reach the survivor while the API's name points at two dead hosts.** Sync corrects the name, and here it comes after the restore. Nobody has run this. If they don't, the work stops and the way round it comes to Ahmed.
+**Whether the commands reach the survivor while the API's name points at two dead hosts.** The kubeconfig asks the node that answers, and each live host's proxy passes a connection on. But nothing answers at a dead host's address, so the client itself has to go on to the next one until sync corrects the name. Nobody has run this. If they don't, the work stops and the way round it comes to Ahmed.
 
 ### Not covered
 
@@ -222,7 +223,7 @@ Each is a page change with the stage that proves it. 4a-i merged as [#1209](http
 | merged | 4b    | One survives, the others are gone                                         | 3, 4, 11     | 4a-ii                                         | 65 min        |
 | merged | 2     | Every control plane lost, with a snapshot                                 | 8            | 4a-i                                          | 60 min        |
 | merged | 3     | Every control plane lost, without a snapshot                              | 9            | 2                                             | 65 min        |
-| next   | 6     | Quorum lost, with dead hosts                                              | 6a to 6e     | 4b, the dead-host page (3a)                   | 95 + 45 min   |
+| next   | 6     | Quorum lost, with dead hosts                                              | 6a to 6e     | 4b, the dead-host page (3a)                   | 4 runs, 4 h   |
 | later  | 1     | A damaged snapshot is retried safely                                      | 12           | 4a-ii                                         | 45 min        |
 | last   | 5     | One survives and has restarted                                            | 5            | 4b                                            | 85 min        |
 
