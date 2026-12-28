@@ -4,6 +4,7 @@
 #MISE   "scripts/traced",
 #MISE   "tests/e2e/**",
 #MISE   "tests/scripts/e2e_run.bash",
+#MISE   "tests/scripts/fixtures/survivor/**",
 #MISE ]
 #MISE outputs=[".cache/test-notes/develop-platform-e2e-restore"]
 #MISE output="summary"
@@ -16,6 +17,7 @@
 
 # The stages of tests/e2e/run that recover etcd: restore's breaks, and what restore, lost and rebuild share: step 1 of the recovery pages, and etcd waiting without data.
 
+bats_require_minimum_version 1.5.0
 load ../../../tests/scripts/e2e_run
 
 @test "restore accepts its ten breaks and refuses the cluster and host breaks" {
@@ -270,4 +272,78 @@ at() { printf '%s\n' "${@:2}" | jq -s . >"at.$1"; }
     [ "$(e2e_pods_not_ready)" = ns/a ]
     [ "$(e2e_workloads_not_ready)" = "Pod ns/a" ]
   done
+}
+
+@test "lost and rebuild take --three and its join break, and no other stage does" {
+  require_cluster_tools
+  for stage in lost rebuild; do
+    run env STUB_NO_CLUSTER=1 "$repo/tests/e2e/run" "$stage" --three --break join
+    [ "$status" -eq 1 ]
+    [[ "$output" == *"$stage stage needs DNS, registry and OIDC users"* ]]
+    run "$repo/tests/e2e/run" "$stage" --break join
+    [ "$status" -eq 1 ]
+    [[ "$output" == *"usage:"* ]]
+  done
+  run "$repo/tests/e2e/run" restore --three
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"usage:"* ]]
+}
+
+# members <name>=<learner>...: what `talosctl etcd members` prints.
+members() {
+  local member
+  echo 'NODE         ID                 HOSTNAME     PEER URLS                 CLIENT URLS               LEARNER'
+  for member in "$@"; do
+    echo "10.32.1.10   408acb80a68a62b4   ${member%%=*}   https://10.32.1.10:2380   https://10.32.1.10:2379   ${member#*=}"
+  done
+}
+
+@test "a recovery is whole only when every control plane, and no other, votes in etcd" {
+  source "$repo/tests/e2e/cluster.sh"
+  e2e_adopter() { cat listed; }
+  members small-cp-3=false small-cp-1=false small-cp-2=false >listed
+  e2e_voters 10.32.1.10 small-cp-1 small-cp-2 small-cp-3
+  run ! e2e_voters 10.32.1.10 small-cp-1
+  members small-cp-1=false small-cp-2=false small-cp-3=true >listed
+  run ! e2e_voters 10.32.1.10 small-cp-1 small-cp-2 small-cp-3
+  members small-cp-1=false >listed
+  e2e_voters 10.32.1.10 small-cp-1
+  run ! e2e_voters 10.32.1.10 small-cp-1 small-cp-2 small-cp-3
+  : >listed
+  run ! e2e_voters 10.32.1.10 small-cp-1
+}
+
+@test "with --three, lost and rebuild stop at a plan that does not make every control plane again, or does more" {
+  source "$repo/tests/e2e/lib.sh"
+  for part in cluster survivor lost rebuild; do
+    # shellcheck source=/dev/null
+    source "$repo/tests/e2e/$part.sh"
+  done
+  E2E_WORK=$BATS_TEST_TMPDIR E2E_BREAK='' E2E_THREE=true
+  e2e_runbook() { cat said; }
+  local plan=$repo/tests/scripts/fixtures/survivor/plan vm='module.host["small-host-2"].module.vm["small-cp-2"]'
+  { echo 'Note: Objects have changed outside of OpenTofu' && sed -n 's/small-host-3/small-host-2/; s/small-cp-3/small-cp-2/p' "$plan" && cat "$plan"; } >whole
+  for E2E_STAGE in lost rebuild; do
+    "e2e_${E2E_STAGE}_names"
+    cp whole said
+    run "e2e_${E2E_STAGE}_sync_dry"
+    [ "$status" -eq 0 ]
+    grep -vF "$vm.libvirt_domain.this will be created" whole >said
+    run "e2e_${E2E_STAGE}_sync_dry"
+    [ "$status" -eq 1 ]
+    [[ "$output" == *"FAIL bootstrap: the page answers no to this plan: missing: a new VM for small-cp-2;"* ]]
+    { echo '  # module.host["small-host-2"].module.vm["small-worker-1"].libvirt_domain.this must be replaced' && cat whole; } >said
+    run "e2e_${E2E_STAGE}_sync_dry"
+    [ "$status" -eq 1 ]
+    [[ "$output" == *'unexpected: module.host["small-host-2"].module.vm["small-worker-1"].libvirt_domain.this must be replaced;'* ]]
+  done
+}
+
+@test "rebuild waits for each node by name" {
+  source "$repo/tests/e2e/rebuild.sh"
+  kubectl() { printf 'node/small-cp-1\nnode/small-cp-2\nnode/small-worker-10\n'; }
+  e2e_rebuild_listed small-cp-1 small-cp-2
+  run ! e2e_rebuild_listed small-cp-1 small-worker-1
+  kubectl() { return 1; }
+  run ! e2e_rebuild_listed small-cp-1
 }

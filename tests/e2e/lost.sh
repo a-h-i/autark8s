@@ -3,15 +3,16 @@
 # License, v. 2.0. If a copy of the MPL was not distributed with this
 # file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-# Sourced by tests/e2e/run after the cluster stage passes. It destroys the small cluster's only control plane, its VM and its volumes,
-# and brings it back on the same host from an etcd snapshot, with the commands of docs/runbooks/recover-every-control-plane-with-a-snapshot.md,
+# Sourced by tests/e2e/run after the cluster stage passes. It destroys the small cluster's only control plane, or with --three all three, VMs and volumes,
+# and brings them back on the same hosts from an etcd snapshot, with the commands of docs/runbooks/recover-every-control-plane-with-a-snapshot.md,
 # in the run's copy. The second server cannot hold a control plane of the first one's size beside the worker. Each runbook command
 # runs as the adopter (e2e_runbook) and is printed first, so a step's log shows the commands in the order the page gives them.
 # The snapshot holds the cluster's Secrets: it stays in the adopter's runtime folder, which goes with the run unless --keep.
 
 # shellcheck disable=SC2034
 e2e_lost_names() {
-  L_CLUSTER=small L_CP=small-cp-1 L_CP_IP=10.32.1.10 L_HOST=small-host
+  e2e_lost_cps
+  L_CLUSTER=small L_CP_IP=10.32.1.10
   L_TOPOLOGY=topology/clusters/small.yaml
   L_BEFORE=e2e-lost-before L_AFTER=e2e-lost-after L_SECRET=e2e-lost-secret L_SECRET_VALUE=e2e-lost-value
   L_CLAIM=e2e-lost-claim L_FILE_VALUE="e2e-lost-file-$(date +%s%N)" L_WORKER=small-worker-1 L_WORKER_IP=10.32.1.11
@@ -83,7 +84,7 @@ e2e_lost_snapshot() {
 export TALOSCONFIG="$(autark8s cluster talosconfig small)"
 talosctl -n '"$L_CP_IP"' etcd members
 kubectl -n flux-system get kustomizations'
-  [[ $(e2e_adopter talosctl -n "$L_CP_IP" etcd members | awk 'NR > 1 { print $3, $NF }') == "$L_CP false" ]] || e2e_fail snapshot "the cluster must start with one etcd member, $L_CP"
+  e2e_voters "$L_CP_IP" "${E2E_CPS[@]}" || e2e_fail snapshot "the cluster must start with these voting etcd members: ${E2E_CPS[*]}"
   e2e_layers_ready || e2e_fail snapshot "every Flux layer must be Ready before the snapshot"
   e2e_lost_claim
   e2e_lost_make before
@@ -105,13 +106,16 @@ e2e_lost_churn() {
   e2e_say "finding: the API's revision moved from $before to $(kubectl --request-timeout=30s get --raw '/api/v1/namespaces/default/configmaps?limit=1' | jq -r .metadata.resourceVersion) after the snapshot"
 }
 
-# The disaster: the control plane's VM and its volumes are gone from its host. The host and its other VMs stay.
+# The disaster: every control plane's VM and volumes are gone from its host. The hosts and their other VMs stay.
 e2e_lost_destroy() {
-  if ! e2e_broken "$E2E_STAGE:down"; then
-    e2e_destroy_vm "$L_HOST" "$L_CP"
-  fi
-  e2e_step1_finds down "$L_CP"
-  ! kubectl --request-timeout=20s get --raw /readyz >/dev/null 2>&1 || e2e_fail down "the API still answers with the control plane gone"
+  local i
+  for i in "${!E2E_CPS[@]}"; do
+    e2e_broken "$E2E_STAGE:down" || e2e_destroy_vm "${E2E_CP_HOSTS[i]}" "${E2E_CPS[i]}"
+  done
+  for i in "${!E2E_CPS[@]}"; do
+    e2e_step1_finds down "${E2E_CPS[i]}"
+  done
+  ! kubectl --request-timeout=20s get --raw /readyz >/dev/null 2>&1 || e2e_fail down "the API still answers with every control plane gone"
   e2e_lost_credentials
 }
 
@@ -140,17 +144,21 @@ e2e_lost_sync_dry() {
   if e2e_broken "$E2E_STAGE:bootstrap"; then
     e2e_adopter autark8s cluster tofu "$L_CLUSTER" -- taint module.cluster.module.talos_cluster.talos_cluster.this
   fi
-  local dry=$E2E_WORK/sync-lost.log
+  local dry=$E2E_WORK/sync-lost.log i vm pairs stops
   e2e_runbook "autark8s cluster sync $L_CLUSTER" >"$dry"
   cat "$dry"
   e2e_plain "$dry"
   rg -q '^Plan: ' "$dry.plain" || e2e_fail bootstrap "sync printed no plan"
-  rg -q "module\.host\[\"$L_HOST\"\]\.module\.vm\[\"$L_CP\"\]\.libvirt_domain\.this will be created" "$dry.plain" || e2e_fail bootstrap "the plan does not make $L_CP's VM again"
-  rg -q "module\.host\[\"$L_HOST\"\]\.module\.vm\[\"$L_CP\"\]\.libvirt_volume\.system_controlplane\[0\] will be created" "$dry.plain" || e2e_fail bootstrap "the plan does not make $L_CP's system volume again"
-  rg -q "module\.host\[\"$L_HOST\"\]\.module\.vm\[\"$L_CP\"\]\.libvirt_volume\.config_iso will be created" "$dry.plain" || e2e_fail bootstrap "the plan does not make $L_CP's config ISO again"
+  for i in "${!E2E_CPS[@]}"; do
+    vm="module.host[\"${E2E_CP_HOSTS[i]}\"].module.vm[\"${E2E_CPS[i]}\"]"
+    rg -qF "$vm.libvirt_volume.config_iso will be created" "$dry.plain" || e2e_fail bootstrap "the plan does not make ${E2E_CPS[i]}'s config ISO again"
+  done
   rg -q '^Note: Objects have changed outside of OpenTofu' "$dry.plain" || e2e_fail bootstrap "sync's refresh did not find the VM and its volumes gone"
   e2e_no_new_etcd "$dry.plain" bootstrap
-  e2e_say "finding: sync's plan makes the VM and its volumes again, and leaves talos_cluster alone:"
+  mapfile -t pairs < <(for i in "${!E2E_CPS[@]}"; do echo "${E2E_CPS[i]}=${E2E_CP_HOSTS[i]}"; done)
+  stops=$(e2e_survivor_plan_refused "$dry.plain" "${pairs[@]}")
+  [[ -z $stops ]] || e2e_fail bootstrap "the page answers no to this plan: $(tr '\n' ';' <<<"$stops")"
+  e2e_say "finding: sync's plan makes the VMs and their volumes again, and leaves talos_cluster alone:"
   rg -n '^Plan:|will be (created|updated|destroyed|replaced)|would change' "$dry.plain" || true
 }
 
@@ -162,7 +170,7 @@ e2e_lost_sync_apply() {
 }
 
 e2e_lost_recover() {
-  e2e_recover_etcd "$E2E_STAGE" "$L_CLUSTER" "$L_CP_IP" "$L_CP" "$L_WORKER_IP"
+  e2e_recover_etcd "$E2E_STAGE" "$L_CLUSTER" "$L_CP_IP" "${E2E_CPS[*]}" "$L_WORKER_IP"
 }
 
 e2e_judge_lost_nodes() {
@@ -171,7 +179,7 @@ e2e_judge_lost_nodes() {
     e2e_host_ssh virsh suspend small-worker-1
     kubectl --request-timeout=210s wait --for=condition=Ready=Unknown node/small-worker-1 --timeout=120s
   fi
-  e2e_wait 300 e2e_nodes_ready || e2e_fail nodes "both nodes must be Ready after the recovery"
+  e2e_wait 300 e2e_nodes_ready || e2e_fail nodes "every node must be Ready after the recovery"
 }
 
 e2e_judge_lost_pods() {
@@ -241,6 +249,7 @@ e2e_lost_stage() {
   cat "$E2E_WORK/lost-sync-dry.log" >&2
   e2e_step lost-sync-apply "$E2E_WORK/lost-sync-apply.log" e2e_lost_sync_apply
   e2e_step lost-recover "$E2E_WORK/lost-recover.log" e2e_lost_recover
+  [[ $E2E_THREE != true ]] || e2e_step lost-join "$E2E_WORK/lost-join.log" e2e_judge_etcd
   for step in nodes pods scheduling flux state secret claim sync; do
     e2e_step "lost-$step" "$E2E_WORK/lost-$step.log" "e2e_judge_lost_$step"
   done

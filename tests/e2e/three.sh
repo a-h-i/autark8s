@@ -28,11 +28,11 @@ e2e_three_project() {
   git -C "$p" add -A
 }
 
-# etcd has a voting member on each control plane, and each answers. --break etcd pauses the third control plane's VM.
+# etcd has a voting member on each control plane, and each answers. --break etcd, or join in lost and rebuild, pauses the third control plane's VM.
 e2e_judge_etcd() {
   local members
   e2e_quorum_names
-  if e2e_broken cluster-3-cp:etcd; then
+  if e2e_broken cluster-3-cp:etcd || e2e_broken "$E2E_STAGE:join"; then
     e2e_select_host small-host-3
     e2e_host_ssh virsh suspend small-cp-3
   fi
