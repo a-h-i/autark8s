@@ -234,6 +234,49 @@ autark8s_check() {
   [[ "$output" != *"clean.txt"* ]]
 }
 
+@test "conflict-markers names a file whose merge is not finished once" {
+  local git=(git -C "$fx" -c user.name=t -c user.email=t@example.com)
+  "${git[@]}" init -q -b main
+  printf 'base\n' >"$fx/values.yaml"
+  "${git[@]}" add values.yaml
+  "${git[@]}" commit -qm base
+  "${git[@]}" checkout -qb other
+  printf 'other\n' >"$fx/values.yaml"
+  "${git[@]}" commit -qam other
+  "${git[@]}" checkout -q main
+  printf 'main\n' >"$fx/values.yaml"
+  "${git[@]}" commit -qam main
+  run "${git[@]}" -c merge.conflictStyle=merge merge other
+  [ "$status" -eq 1 ]
+  run autark8s_check --root "$fx" --only conflict-markers --only editorconfig
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"PASS editorconfig"* ]]
+  [[ "$output" == *"values.yaml: conflict marker on line 1,5"$'\n'* ]]
+}
+
+@test "conflict-markers and editorconfig pass when the last file of the project is deleted and not yet staged" {
+  git -C "$fx" init -q
+  printf 'a\n' >"$fx/a.txt"
+  printf 'z\n' >"$fx/z.txt"
+  git -C "$fx" add a.txt z.txt
+  rm "$fx/z.txt"
+  run autark8s_check --root "$fx" --only conflict-markers --only editorconfig
+  [ "$status" -eq 0 ]
+  [ "$output" = $'PASS conflict-markers\nPASS editorconfig' ]
+}
+
+@test "editorconfig leaves out a file whose name holds a line break, and still checks the others" {
+  git -C "$fx" init -q
+  printf 'ok\n' >"$fx/first"$'\n'"second.txt"
+  printf 'ok\n' >"$fx/second.txt"
+  run autark8s_check --root "$fx" --only editorconfig
+  [ "$status" -eq 0 ]
+  printf 'a \n' >"$fx/second.txt"
+  run autark8s_check --root "$fx" --only editorconfig
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"second.txt"*"trailing whitespace"* ]]
+}
+
 @test "editorconfig uses the project's .editorconfig when it has one" {
   printf 'a: 1 \n' >"$fx/trail.yaml"
   run autark8s_check --root "$fx" --only editorconfig
@@ -1210,6 +1253,16 @@ plaintext() {
   run autark8s_check --root "$fx" --only sops-encrypted
   [ "$status" -eq 1 ]
   [[ "$output" == *"kubernetes/apps/ci/x/secret.sops.yaml"* ]]
+}
+
+@test "sops-encrypted fails for a file git quotes the name of" {
+  git -C "$fx" init -q
+  plaintext kubernetes/ci/apps/café.sops.yaml
+  plaintext 'kubernetes/ci/apps/a "b".sops.yaml'
+  run autark8s_check --root "$fx" --only sops-encrypted
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"kubernetes/ci/apps/café.sops.yaml: no sops.mac"* ]]
+  [[ "$output" == *'kubernetes/ci/apps/a "b".sops.yaml: no sops.mac'* ]]
 }
 
 @test "sops-encrypted passes for a file with sops.mac" {
