@@ -2,11 +2,6 @@
 apiVersion: kustomize.config.k8s.io/v1beta1
 kind: Kustomization
 resources:
-  - ../../../../../kubernetes/configs/letsencrypt-dns01
+  - clusterissuer.yaml
 components:
   - ../../../../../kubernetes/configs/letsencrypt-dns01/provider/adi
-patches:
-  - path: clusterissuer-patch.yaml
-    target:
-      kind: ClusterIssuer
-      name: letsencrypt-dns01
