@@ -169,7 +169,7 @@ func checkMoved(root string, section *yaml.Node, ingest Ingest) error {
 		"  with an ingest: state observability.ingest in %s, as {cluster: <one of yours>}, {url: <its address>} or both, and remove base_remote_url;\n"+
 		"    a cluster that lists Alloy goes on as it is, or follows the ingest once its Alloy entries are out and telemetry.signals of its topology file lists its signals\n"+
 		"  with none: remove base_remote_url, and each cluster's entries of %s and alloy/alloy-ingest.sops.yaml from its controllers/kustomization.yaml;\n"+
-		"    a host goes on sending, to https://observability.<dns.infra.zone> from its next `autark8s host configure`\n"+
+		"    a host goes on sending until its next `autark8s host configure`, which stops its Alloy\n"+
 		"  then run `autark8s cluster sync <cluster> --files-only` for each cluster",
 		strings.Join(found, "\n  "), File, PlatformAlloy)
 }
@@ -280,7 +280,7 @@ func joinLines(texts ...string) string {
 }
 
 // HostIngestAddress is the address the project's hosts send to: the ingest's, else base_remote_url of a project that has
-// not moved, else https://observability.<dns.infra.zone>. It is empty when the project states none of them.
+// not moved. It is empty when the project states neither.
 func HostIngestAddress(section *yaml.Node, zone string) (string, error) {
 	ingest, err := ParseIngest(section)
 	if err != nil {
@@ -298,8 +298,6 @@ func HostIngestAddress(section *yaml.Node, zone string) (string, error) {
 			return "", fmt.Errorf("observability.base_remote_url in %s %s", File, ingestRule)
 		}
 		return url, nil
-	case zone == "":
-		return "", nil
 	}
-	return "https://observability." + zone, nil
+	return "", nil
 }

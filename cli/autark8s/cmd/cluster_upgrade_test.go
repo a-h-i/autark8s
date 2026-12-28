@@ -51,7 +51,7 @@ func recording(t *testing.T, name string) recorded {
 }
 
 // upgradeProject is a project with the cluster small, and a talosctl that runs answers/dry and answers/upgrade and records each
-// run in answers/calls and its process in answers/pid.
+// upgrade-k8s in answers/calls and its process in answers/pid. Its reads of the cluster answer as a healthy one.
 type upgradeProject struct {
 	root, answers string
 }
@@ -67,10 +67,15 @@ func newUpgradeProject(t *testing.T) upgradeProject {
 	stubTool(t, "sops", "#!/bin/sh\ncase \"$*\" in "+tooltest.TalosCA(t)+" *) exit 1 ;; esac\n")
 	stubTool(t, "talosctl", `#!/bin/sh
 shift 2
+case "$*" in
+*"get services"*) . `+p.answers+`/services-$2; exit ;;
+kubeconfig*) . `+p.answers+`/kubeconfig; exit ;;
+esac
 echo "$*" >>`+p.answers+`/calls
 echo $$ >`+p.answers+`/pid
 case "$*" in *--dry-run*) . `+p.answers+`/dry ;; *) . `+p.answers+`/upgrade ;; esac
 `)
+	stubTool(t, "kubectl", "#!/bin/sh\n. "+p.answers+"/nodes\n")
 	node := func(name, host, octet string) string {
 		return "      " + name + ": { host: " + host + ", storage_pool: vms, ip_last_octet: " + octet + " }\n"
 	}
@@ -80,7 +85,8 @@ case "$*" in *--dry-run*) . `+p.answers+`/dry ;; *) . `+p.answers+`/upgrade ;; e
 			"  workers:\n    role: worker\n    nodes:\n"+node("small-worker-1", "a", "11"))
 	writeFile(t, filepath.Join(p.root, "talos/small/secrets.sops.yaml"), "{}\n")
 	writeFile(t, filepath.Join(p.root, "autark8s.yaml"), "repo: { url: \"ssh://git@github.com/o/p\" }\n")
-	t.Cleanup(func() { upgrade.Limit = 10 * time.Minute })
+	t.Cleanup(func() { upgrade.Limit, upgrade.AnswerLimit = 10*time.Minute, 20*time.Second })
+	p.serve(t)
 	p.replay(t, "dry", "dry-run")
 	p.replay(t, "upgrade", "upgrade")
 	return p

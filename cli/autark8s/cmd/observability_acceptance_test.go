@@ -449,10 +449,7 @@ func TestObservabilityAcceptanceDropTheIngest(t *testing.T) {
 	if raw, err := os.ReadFile(p.path(p.credential("ci"))); err != nil || string(raw) != stated[p.path(p.credential("ci"))] {
 		t.Errorf("the credential file of ci is not as it was: %v", err)
 	}
-	names(t, out, `(?i)\bhosts?\b`)
-	if strings.Contains(out, "host configure") {
-		t.Errorf("asks to configure the hosts, which would send them elsewhere:\n%s", out)
-	}
+	names(t, out, "go on sending until then: autark8s host configure host-1")
 
 	p.must(t, set...)
 	if !maps.Equal(stated, projectTree(t, p.path("kubernetes"))) {

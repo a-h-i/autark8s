@@ -15,6 +15,7 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/a-h-i/autark8s/cli/autark8s/cmd/flags"
+	"github.com/a-h-i/autark8s/cli/internal/component"
 )
 
 func TestNames(t *testing.T) {
@@ -44,6 +45,38 @@ func TestNames(t *testing.T) {
 		offers, directive := Names(c.kind)(cmd, c.args, "")
 		if !slices.Equal(offers, c.offers) || directive != c.directive {
 			t.Errorf("%s: %q, %d", c.name, offers, directive)
+		}
+	}
+}
+
+func TestNamesOffersOneKindAPosition(t *testing.T) {
+	root := t.TempDir()
+	if err := os.WriteFile(filepath.Join(root, "autark8s.yaml"), nil, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	cmd := &cobra.Command{}
+	cmd.SetContext(context.Background())
+	flags.AddProject(cmd)
+	if err := cmd.ParseFlags([]string{"--project", root}); err != nil {
+		t.Fatal(err)
+	}
+	first := func(string) ([]string, error) { return []string{"ci"}, nil }
+	var components []string
+	for _, c := range component.List() {
+		components = append(components, cobra.CompletionWithDesc(c.Name, c.Summary))
+	}
+	for _, c := range []struct {
+		args      []string
+		offers    []string
+		directive cobra.ShellCompDirective
+	}{
+		{nil, []string{"ci"}, cobra.ShellCompDirectiveNoFileComp},
+		{[]string{"ci"}, components, cobra.ShellCompDirectiveNoFileComp},
+		{[]string{"ci", "app:zot"}, nil, cobra.ShellCompDirectiveDefault},
+	} {
+		offers, directive := Names(first, Component)(cmd, c.args, "")
+		if !slices.Equal(offers, c.offers) || directive != c.directive {
+			t.Errorf("after %q: %q, %d", c.args, offers, directive)
 		}
 	}
 }

@@ -2,8 +2,9 @@
 # Alloy on every host: host, systemd unit and cgroup metrics, the journal
 # and the SELinux audit log, pushed to the observability cluster's ingest.
 alloy_version: 1.22.1
-# Every host shares the `hosts` credential. alloy_ingest_url_unencrypted comes from the inventory, and
-# alloy_ingest_password from ansible/inventory/group_vars/hosts.sops.yaml.
+# The project's ingest, which the inventory gives; empty for none, and Alloy is then installed and off.
+alloy_ingest_url: ""
+# Every host shares the `hosts` credential. alloy_ingest_password comes from ansible/inventory/group_vars/hosts.sops.yaml.
 alloy_ingest_username: hosts
 # The trust store's bundle; Alloy reads it only when it starts, so it is restarted when the bundle changed at or after its start.
 alloy_trust_bundle: /etc/pki/ca-trust/extracted/pem/tls-ca-bundle.pem

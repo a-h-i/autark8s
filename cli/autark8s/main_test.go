@@ -20,6 +20,7 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/a-h-i/autark8s/cli/autark8s/cmd"
+	"github.com/a-h-i/autark8s/cli/internal/component"
 	"github.com/a-h-i/autark8s/cli/internal/tool/tooltest"
 )
 
@@ -93,6 +94,7 @@ func project(t *testing.T) string {
 	write(t, filepath.Join(root, "autark8s.yaml"), "observability: { ingest: { cluster: ci, url: https://ingest.example.com/acme } }\nrepo: { url: \"ssh://git@github.com/o/p\" }\ndns: { infra: { zone: infra.example.com } }\ncertificates: { issuers: { letsencrypt-dns01: { acme: { server: https://acme-v02.api.letsencrypt.org/directory, email: admin@example.com, challenge: dns01 } } } }\n", 0o644)
 	write(t, filepath.Join(root, "topology", "hosts", "a.yaml"), "name: a\naddress: 192.0.2.8\nregion: west\nlibvirt_uri: qemu:///system\nreserve_mib: 0\ncpus: {exclusive: [], shared: [0]}\nhardware: {memory_mib: 1, uplink: {mac: '02:00:00:00:00:01'}}\n", 0o644)
 	write(t, filepath.Join(root, "ansible", "inventory", "host_vars", "a.sops.yaml"), "{}\n", 0o644)
+	write(t, filepath.Join(root, "ansible", "inventory", "group_vars", "hosts.sops.yaml"), "alloy_ingest_password: ENC[stub]\n", 0o644)
 	write(t, filepath.Join(root, "topology", "clusters", "c.yaml"), "name: c\nid: 1\nrequirements: {data: internal}\ntalos_version: v1.10.0\nkubernetes_version: v1.33.0\nextensions: []\nhosts: [a]\napi_hostname: api.c.infra.example.com\nnode_pools: { cp: { role: controlplane, nodes: { n: { host: a, ip_last_octet: 10, vcpu: 1, cpu_pool: shared, cpu_shares: 1024, memory_mib: 1024, storage_pool: vms, system_disk_gib: 10 } } } }\n", 0o644)
 	write(t, filepath.Join(root, "talos", "c", "secrets.sops.yaml"), "{}\n", 0o644)
 	write(t, filepath.Join(root, "tofu", "clusters", "c", "state.sops.yaml"), "{}\n", 0o644)
@@ -330,20 +332,6 @@ func TestAFailedCommandPrintsAConfigThatReachesNothing(t *testing.T) {
 	}
 }
 
-// takingACluster is every command under c whose first argument is an existing cluster, without the program's name.
-// `cluster component add` takes a folder under kubernetes/ instead.
-func takingACluster(c *cobra.Command) []string {
-	var found []string
-	path := strings.TrimPrefix(c.CommandPath(), "autark8s ")
-	if words := strings.Fields(c.Use); len(words) > 1 && words[1] == "<cluster>" && path != "cluster component add" {
-		found = append(found, path)
-	}
-	for _, sub := range c.Commands() {
-		found = append(found, takingACluster(sub)...)
-	}
-	return found
-}
-
 // runnable is every command under c that runs, without the program's name.
 func runnable(c *cobra.Command) []string {
 	var found []string
@@ -396,17 +384,44 @@ func TestTabOffersTheNamesOfTheProject(t *testing.T) {
 		press(dir, want, "ShellCompDirectiveNoFileComp", line...)
 	}
 	outside := t.TempDir()
-	commands := takingACluster(cmd.New("test"))
-	for _, known := range []string{"talosconfig", "runtime-folder", "kubeconfig", "tofu", "sync", "upgrade", "bootstrap", "patch add", "prove public-reply"} {
-		if !slices.Contains(commands, "cluster "+known) {
-			t.Errorf("cluster %s is not among the commands that take a cluster: %q", known, commands)
+	tree := cmd.New("test")
+	// taking is every command under the groups that runs and is not excepted.
+	taking := func(excepted map[string]string, groups ...[]string) []string {
+		t.Helper()
+		var found []string
+		for _, group := range groups {
+			under, _, err := tree.Find(group)
+			if err != nil {
+				t.Fatal(err)
+			}
+			for _, command := range runnable(under) {
+				if _, ok := excepted[command]; !ok {
+					found = append(found, command)
+				}
+			}
+		}
+		return found
+	}
+	// Every other command under cluster must offer the clusters.
+	noCluster := map[string]string{"cluster add": "new name"}
+	takingACluster := taking(noCluster, []string{"cluster"})
+	for _, known := range []string{"talosconfig", "runtime-folder", "kubeconfig", "tofu", "sync", "upgrade", "bootstrap", "patch add", "prove public-reply", "component add"} {
+		if !slices.Contains(takingACluster, "cluster "+known) {
+			t.Errorf("cluster %s is not among the commands that take a cluster: %q", known, takingACluster)
 		}
 	}
-	for _, command := range commands {
+	for _, command := range takingACluster {
 		line := append(strings.Fields(command), "")
 		tab(nested, line...)
 		tab(nested, append([]string{"--project", other}, line...)...)
 		tab(outside, line...)
+	}
+	// The argument after the cluster is a component, offered with its summary.
+	components, _ := command(t, "", stubs)
+	components.Dir, components.Args = nested, []string{binary, "__complete", "cluster", "component", "add", "ci", ""}
+	zot, _ := component.Find("app:zot")
+	if out, err := components.Output(); err != nil || !strings.Contains(string(out), "\napp:zot\t"+zot.Summary+"\n") {
+		t.Errorf("app:zot is not offered with its summary: %q, %v", out, err)
 	}
 	// Every other command under host and hetzner host must offer the hosts.
 	noHost := map[string]string{
@@ -415,19 +430,7 @@ func TestTabOffersTheNamesOfTheProject(t *testing.T) {
 		"hetzner host list": "no argument",
 		"hetzner host name": "no argument",
 	}
-	tree := cmd.New("test")
-	var takingAHost []string
-	for _, group := range [][]string{{"host"}, {"hetzner", "host"}} {
-		under, _, err := tree.Find(group)
-		if err != nil {
-			t.Fatal(err)
-		}
-		for _, command := range runnable(under) {
-			if _, excepted := noHost[command]; !excepted {
-				takingAHost = append(takingAHost, command)
-			}
-		}
-	}
+	takingAHost := taking(noHost, []string{"host"}, []string{"hetzner", "host"})
 	for _, known := range []string{"host install", "host configure", "host update", "host reboot", "host wipe", "host unlock", "host passphrase", "host pull", "host prove mirror", "hetzner host status", "hetzner host rescue", "hetzner host reset"} {
 		if !slices.Contains(takingAHost, known) {
 			t.Errorf("%s is not among the commands that take a host: %q", known, takingAHost)

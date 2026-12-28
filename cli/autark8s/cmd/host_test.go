@@ -394,3 +394,63 @@ func TestWipeNeverAsksAndErasesOnlyWithApply(t *testing.T) {
 		t.Errorf("wrote %q", vars)
 	}
 }
+
+// ingestWithoutPassword is hostProject with an ingest, and file as the hosts' secrets, or none when it is empty.
+func ingestWithoutPassword(t *testing.T, file string) (root, runs string) {
+	t.Helper()
+	root, runs = hostProject(t, "a")
+	if out, err := runIn(t, noTerminal(), "--project", root, "observability", "set", "--url", ingestOutside, "--apply"); err != nil {
+		t.Fatalf("observability set: %v\n%s", err, out)
+	}
+	if file != "" {
+		writeFile(t, filepath.Join(root, hostsPasswordFile), file)
+	}
+	return root, runs
+}
+
+func TestHostConfigureTakesAPasswordNeverFilledInAsNone(t *testing.T) {
+	root, runs := ingestWithoutPassword(t, "alloy_ingest_password: \"\"\nsops: {}\n")
+	_, err := runIn(t, noTerminal(), "--project", root, "host", "configure", "a")
+	if err == nil {
+		t.Fatal("was not refused")
+	}
+	names(t, err.Error(), "sops edit "+hostsPasswordFile)
+	if strings.Contains(err.Error(), "secret new") {
+		t.Errorf("asks for a file that is there: %v", err)
+	}
+	if ran := playbookRuns(t, runs); len(ran) != 0 {
+		t.Errorf("ran %q", ran)
+	}
+}
+
+func TestHostConfigureNamesAnIngestItCannotReadBeforeItsPassword(t *testing.T) {
+	root, runs := hostProject(t, "a")
+	settings, err := os.OpenFile(filepath.Join(root, "autark8s.yaml"), os.O_APPEND|os.O_WRONLY, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := settings.WriteString("observability: { base_remote_url: }\n"); err != nil {
+		t.Fatal(err)
+	}
+	settings.Close()
+	_, err = runIn(t, noTerminal(), "--project", root, "host", "configure", "a")
+	if err == nil || !strings.Contains(err.Error(), "observability.base_remote_url") || strings.Contains(err.Error(), "alloy_ingest_password") {
+		t.Errorf("%v, want an error about observability.base_remote_url alone", err)
+	}
+	if ran := playbookRuns(t, runs); len(ran) != 0 {
+		t.Errorf("ran %q", ran)
+	}
+}
+
+func TestHostConfigureLeavesThePasswordToAnInventoryOfThePersonsOwn(t *testing.T) {
+	root, runs := ingestWithoutPassword(t, "")
+	custom := filepath.Join(t.TempDir(), "inventory")
+	writeFile(t, custom, "[hosts]\na\n")
+	t.Setenv("ANSIBLE_INVENTORY", custom)
+	if out, err := runIn(t, noTerminal(), "--project", root, "host", "configure", "a"); err != nil {
+		t.Fatalf("%v\n%s", err, out)
+	}
+	if ran := playbookRuns(t, runs); len(ran) != 1 {
+		t.Errorf("ran %q, want the dry run", ran)
+	}
+}
