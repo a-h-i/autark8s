@@ -307,7 +307,7 @@ A request that succeeds answers 200 with what it made, or 204 with nothing. Any 
 - **systemd owns its socket,** `$XDG_RUNTIME_DIR/autark8s-dev/engine.sock`, open to the user alone (mode 0600). A request starts the engine; it exits 30 seconds after its last connection closes.
 - **Its record is SQLite,** in `$XDG_STATE_HOME/autark8s-dev/engine.db`, by default `~/.local/state/autark8s-dev/engine.db`. The record carries its schema's version, and the engine refuses a record of a newer version. It also refuses one an earlier build of the dev platform made, and says to remove the record's folder. The folder is the user's alone (mode 0700), and one engine at a time holds the record: another one started on it exits, saying so.
 - **A namespace is a network namespace of the user's,** with its bridges, its servers' taps, its vSwitches and its services in it ("A namespace's network", below). On the workstation there is one link to it, and no bridge, tap, VLAN interface or port of it.
-- **Changes run one at a time,** each to its end or its 75 second timeout, whether or not the caller stays. A server's stop has 10 minutes, so that its guest gets its 30 seconds also after a wait for other requests. Each is safe to repeat.
+- **Changes run one at a time,** each to its end or its timeout, whether or not the caller stays, so a stop whose caller gave up still happens when its turn comes, up to 10 minutes later. The timeout is 75 seconds; 10 minutes for a server's stop, whose guest gets its 30 seconds also after a wait for other requests, and for a request that may pull a service's image; and 30 minutes for one that may copy a server's image. Each is safe to repeat.
 
 ### Namespaces
 
