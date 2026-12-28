@@ -627,7 +627,7 @@ func (e *Engine) serviceView(ctx context.Context, name string, kind protocol.Ser
 	if rec.Failed && s.State == protocol.ServiceStopped {
 		s.State = protocol.ServiceFailed
 	}
-	if described := serviceOf(kind, e.services, e.store); described != nil {
+	if described := serviceOf(kind, e.services, e.store.reader); described != nil {
 		of, err := e.instance(ctx, ns, rec)
 		if err != nil {
 			return protocol.Service{}, err

@@ -56,22 +56,22 @@ type definition struct {
 }
 
 // serviceOf is the kind of service that describes itself, or nil. It reaches its services through the host, and reads what
-// is recorded for it alone in the store.
-func serviceOf(kind protocol.ServiceKind, host ServiceHost, store *Store) service {
+// is recorded for it alone.
+func serviceOf(kind protocol.ServiceKind, host ServiceHost, record reader) service {
 	switch kind {
 	case protocol.ServiceS3:
 		return s3Service{client: host.S3}
 	case protocol.ServiceRegistry:
 		return registryService{client: host.Registry}
 	case protocol.ServiceOIDC:
-		return oidcService{client: host.OIDC, store: store}
+		return oidcService{client: host.OIDC, record: record}
 	}
 	return nil
 }
 
 // aboutOf is what holds for a kind of service, with its names under a namespace's suffix.
 func aboutOf(kind protocol.ServiceKind, suffix string) about {
-	if s := serviceOf(kind, ServiceHost{}, nil); s != nil {
+	if s := serviceOf(kind, ServiceHost{}, reader{}); s != nil {
 		return s.about(suffix)
 	}
 	switch kind {
@@ -89,7 +89,7 @@ func serviceName(kind protocol.ServiceKind) string { return aboutOf(kind, "").La
 // bring starts or restarts a namespace's service as its kind defines it, recording it first when it is missing, with a
 // certificate that is not near its end when it has names.
 func (e *Engine) bring(ctx context.Context, ns namespaceRecord, kind protocol.ServiceKind, restart bool) error {
-	s := serviceOf(kind, e.services, e.store)
+	s := serviceOf(kind, e.services, e.store.reader)
 	about := s.about(e.suffix(ns.Name))
 	present, err := e.services.Containers.Present(ctx, about.Image)
 	if err != nil {
@@ -121,7 +121,7 @@ func (e *Engine) run(ctx context.Context, ns namespaceRecord, rec serviceRecord,
 		return err
 	}
 	of.Certificate = certificate
-	d, err := serviceOf(rec.Kind, e.services, e.store).define(ctx, of)
+	d, err := serviceOf(rec.Kind, e.services, e.store.reader).define(ctx, of)
 	if err != nil {
 		return err
 	}

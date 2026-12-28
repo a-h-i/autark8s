@@ -175,7 +175,7 @@ func oidcConfig(key *rsa.PrivateKey, users []oidcUserRecord, keystorePassword st
 // oidcService is the OIDC service, mock-oauth2-server. It reads its files, the users among them, as it starts.
 type oidcService struct {
 	client OIDCClient
-	store  *Store
+	record reader
 }
 
 func (oidcService) about(suffix string) about {
@@ -192,7 +192,7 @@ func (oidcService) newSecret() (string, error) {
 }
 
 func (s oidcService) define(ctx context.Context, of instance) (definition, error) {
-	users, err := s.store.oidcUsers(ctx, of.Namespace.Name)
+	users, err := s.record.oidcUsers(ctx, of.Namespace.Name)
 	if err != nil {
 		return definition{}, err
 	}
