@@ -1,6 +1,6 @@
 # One owner for each rule about a project: decisions
 
-All five were decided by the maintainer on 2026-12-28, from an independent read-only review of `cli/` at `4b585e42`.
+All were decided by the maintainer on 2026-12-28: the owners, the refusing rule and the order from an independent read-only review of `cli/` at `4b585e42`, and the names and the messages from the open questions of this plan.
 
 ## Owners
 
@@ -16,6 +16,24 @@ All five were decided by the maintainer on 2026-12-28, from an independent read-
 - **Rejected:** a check at the command line. Internal callers bypass it.
 - **Rejected:** a package per part. They read the same files and change together.
 
+## Names
+
+### A bad file name is refused, and a person renames it
+
+- **Decided (the maintainer, 2026-12-28):** a cluster or host file whose name breaks the rule, such as `Ci.yaml`, is refused, and the message says what a name may be. `update` renames nothing. A release note says to rename by hand, and what holds the name ([design.md](design.md#a-cluster-that-runs-under-a-refused-name)).
+- **Why:** the name is also in folders, secrets, VMs and state, so a rename of the file alone breaks a cluster that runs.
+- **Rejected:** a rename step in `update`. It can't change the names of VMs that run.
+
+### A file that says another name is refused by every command
+
+- **Decided (the maintainer, 2026-12-28):** `ci.yaml` with `name: other` is refused, by `host pull` and `host remove` for that host too. The message gives both names, and a release note says so.
+- **Why:** either name may be the wrong one, and the way out is one line by hand.
+
+### `host add` refuses `all`, `hosts` and `localhost`
+
+- **Decided (the maintainer, 2026-12-28):** in iteration 2, from one list the inventory shares.
+- **Why:** the inventory refuses the whole project once such a host exists ([inventory.go:31](https://github.com/a-h-i/autark8s/blob/e9b4f879/cli/internal/ansible/inventory.go#L31)).
+
 ## Refusing
 
 ### A command is refused for what it uses, and warned about the rest
@@ -29,6 +47,22 @@ All five were decided by the maintainer on 2026-12-28, from an independent read-
 - **Why:** a refusal for any problem anywhere locks out the person who is repairing the project. Silence writes files from a project nobody understood.
 - **Rejected:** every command loads and checks the whole project first. Simpler for callers, but an unrelated mistake stops every command. Reopen for an explicit audit of a whole project.
 - **Rejected:** a flag that skips validation. It says nothing about what is still checked.
+
+### A misspelt section of `autark8s.yaml` blocks
+
+- **Decided (the maintainer, 2026-12-28):** a section the schema does not know, such as `observabilty`, blocks every command that reads settings, except the repair commands.
+- **Why:** it belongs to no section, so no command can say that it does not use it. Read as "no ingest", it is the fault [#1511](https://github.com/a-h-i/autark8s/issues/1511) describes.
+
+### A project that passes `check` today may stop syncing
+
+- **Decided (the maintainer, 2026-12-28):** accepted, with a release note, where `check` misses the problem, such as a cluster that lists a host with no file. This sets aside what #1511 asks to keep.
+- **Why:** in a full sync, OpenTofu refuses that project later anyway ([outputs.tf:94](https://github.com/a-h-i/autark8s/blob/e9b4f879/tofu/modules/topology/outputs.tf#L94)). `--files-only` and `--check` pass it today, and will not.
+
+### A finding gives the field, not the line
+
+- **Decided (the maintainer, 2026-12-28):** the field is enough. The line that #1511 asks for is waived.
+- **Why:** `check` itself gives a line only for a YAML error, and the field for the rest.
+- **Rejected:** a line for every problem. The position of every value would have to be carried through the schema check.
 
 ## Order
 
