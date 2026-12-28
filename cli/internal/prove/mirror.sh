@@ -47,7 +47,6 @@ fail() {
 host=$1
 degraded=${2:-}
 file=topology/hosts/$host.yaml
-[[ $host =~ ^[a-z0-9-]+$ && -f $file ]] || die "no host file for $host: topology/hosts/$host.yaml"
 on=$(yq '.storage.system.on // ""' "$file")
 mapfile -t drives < <(ON=$on yq '.storage.arrays[strenv(ON)].drives[]' "$file" 2>/dev/null || true)
 ((${#drives[@]} > 0)) || die "$host's system is not on an array: autark8s host prove mirror is for a mirrored host"

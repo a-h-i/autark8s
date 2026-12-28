@@ -105,6 +105,13 @@ func unknownCommand(parent *cobra.Command, name string) error {
 
 // leaf is one command of a noun, with its flags; use starts with its name, and lists its arguments and flags.
 func (l *commandLine) leaf(of noun, use, short, long string) *cobra.Command {
+	cmd := l.textLeaf(of, use, short, long)
+	cmd.Flags().Bool("json", false, "print JSON for scripts")
+	return cmd
+}
+
+// textLeaf builds a command with text output and its own flags.
+func (l *commandLine) textLeaf(of noun, use, short, long string) *cobra.Command {
 	cmd := &cobra.Command{
 		Use:                   use,
 		Short:                 short,
@@ -120,7 +127,6 @@ func (l *commandLine) leaf(of noun, use, short, long string) *cobra.Command {
 		cmd.Use = strings.Replace(cmd.Use, " --namespace <name>", " [--namespace <name>]", 1)
 		ns.Usage += " (default: AUTARK8S_DEV_NAMESPACE, then the only namespace)"
 	}
-	cmd.Flags().Bool("json", false, "print JSON for scripts")
 	cmd.RunE = func(cmd *cobra.Command, args []string) error {
 		// A help flag never sends a request, also one given as false, which Cobra runs the command for.
 		if cmd.Flags().Changed("help") {
@@ -250,6 +256,9 @@ func (l *commandLine) servers() *cobra.Command {
 				`  {"cpu": "Intel Core i7-6700", "memory_gib": 16, "drives": [{"type": "nvme", "capacity_gib": 512}]}`),
 		l.leaf(l.serverCommand, "ls [--namespace <name>] [--json]", "list servers", "List every server, or one namespace's."),
 		l.leaf(l.serverCommand, "show <id> [--json]", "show one server", "Show one server in full."),
+		l.textLeaf(l.logCommand, "console <id> [-f]", "read a server's serial console",
+			"Show the last 100 lines of a server's serial console, even after it stops.\n"+
+				"If the VM failed, show its journal first. Output may contain secrets."),
 		l.leaf(l.serverCommand, "stop <id> [--json]", "shut a server down",
 			fmt.Sprintf("Shut a server down, cutting its power if its guest has not shut down within %d seconds.", protocol.StopLimit/time.Second)),
 		l.leaf(l.serverCommand, "start <id> [--json]", "start a server again", "Start a server again from its drives."),
@@ -291,6 +300,8 @@ func (l *commandLine) services() *cobra.Command {
 				"address and its known_hosts line; for ACME the URL of its directory and the root its certificates chain to;\n"+
 				"for S3 its endpoint and the namespace's key pair, secret included; for the registry its endpoint, and the user\n"+
 				"and password a push or a delete needs; for OIDC its issuer's URL and the root."),
+		l.textLeaf(l.logCommand, "logs "+kinds+" --namespace <name> [-f]", "read a service's log",
+			"Show the last 100 journal entries of a service, even after it stops or fails. Output may contain secrets."),
 		l.leaf(serviceCommand, "stop "+kinds+" --namespace <name> [--json]", "stop a service",
 			"Stop a namespace's service; the ACME service stops with the DNS service."),
 		l.leaf(serviceCommand, "start "+kinds+" --namespace <name> [--json]", "start a service",
