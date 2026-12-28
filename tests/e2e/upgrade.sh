@@ -289,8 +289,9 @@ e2e_judge_upgrade_resume() {
       e2e_fail resume "the second run failed"
     }
     echo "$out"
-    [[ $(tail -n 1 <<<"$out") == "upgraded small to Kubernetes $E2E_TO: run \`autark8s cluster sync small\` next" ]] \
-      || e2e_fail resume "its last line must name the sync"
+    [[ $(tail -n 2 <<<"$out") == "all 4 nodes of small are Ready on Kubernetes $E2E_TO
+upgraded small to Kubernetes $E2E_TO: run \`autark8s cluster sync small\` next" ]] \
+      || e2e_fail resume "its last lines must confirm the nodes and name the sync"
   fi
   e2e_upgrade_run_at resume "$E2E_TO"
 }

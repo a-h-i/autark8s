@@ -8,6 +8,7 @@ import (
 	"context"
 	"fmt"
 	"slices"
+	"strings"
 
 	"github.com/a-h-i/autark8s/cli/internal/topology"
 )
@@ -21,6 +22,8 @@ type State struct {
 	Nodes []ListedNode
 	// NodesErr is why the nodes could not be listed.
 	NodesErr error
+	// Wanted is the version every kubelet should be on; empty, the versions are not compared.
+	Wanted string
 }
 
 // ControlPlane is a control plane of the cluster's file and its etcd.
@@ -33,6 +36,7 @@ type ControlPlane struct {
 type ListedNode struct {
 	Name, Address string
 	Ready         bool
+	Kubelet       string
 }
 
 // Check reads whether etcd is healthy on every control plane and every node is Ready, all at once. The state is empty when
@@ -80,7 +84,7 @@ func inFileOrder(cluster topology.Cluster, listed []KubeNode) []ListedNode {
 	slices.SortStableFunc(listed, func(a, b KubeNode) int { return place(a) - place(b) })
 	var nodes []ListedNode
 	for _, n := range listed {
-		node := ListedNode{Name: n.Name, Ready: n.Ready}
+		node := ListedNode{Name: n.Name, Ready: n.Ready, Kubelet: n.Kubelet}
 		if i := inFile(n); i >= 0 {
 			node.Name, node.Address = cluster.Nodes[i].Name, cluster.Address(cluster.Nodes[i])
 		} else if len(n.Addresses) > 0 {
@@ -98,7 +102,27 @@ func (s State) Fault() bool {
 	return unhealthy || notReady
 }
 
-// Lines are the state as text: a line for each fault and for each read that failed.
+// Behind says whether a node's kubelet reports another version than the wanted one; a node that reports none does not.
+func (s State) Behind() bool {
+	return slices.ContainsFunc(s.Nodes, s.behind)
+}
+
+func (s State) behind(n ListedNode) bool {
+	return s.Wanted != "" && n.Kubelet != "" && withV(n.Kubelet) != withV(s.Wanted)
+}
+
+// Confirmation says that every listed node is Ready on the wanted version, or is empty where that is not so.
+func (s State) Confirmation() string {
+	other := func(n ListedNode) bool { return !n.Ready || n.Kubelet == "" || s.behind(n) }
+	if s.Wanted == "" || len(s.Nodes) == 0 || slices.ContainsFunc(s.Nodes, other) {
+		return ""
+	}
+	return fmt.Sprintf("all %d nodes of %s are Ready on Kubernetes %s", len(s.Nodes), s.Cluster, withV(s.Wanted))
+}
+
+func withV(version string) string { return "v" + strings.TrimPrefix(version, "v") }
+
+// Lines are the state as text: a line for each fault, each kubelet behind and each read that failed.
 func (s State) Lines() []string {
 	var lines []string
 	for _, c := range s.ControlPlanes {
@@ -116,6 +140,9 @@ func (s State) Lines() []string {
 	for _, n := range s.Nodes {
 		if !n.Ready {
 			lines = append(lines, Named(n.Name, n.Address)+" is not Ready")
+		}
+		if s.behind(n) {
+			lines = append(lines, Named(n.Name, n.Address)+" runs Kubernetes "+n.Kubelet)
 		}
 	}
 	return lines
