@@ -105,14 +105,73 @@ func (e *Engine) Create(ctx context.Context, name string, spec protocol.Namespac
 	if err := checkName(name); err != nil {
 		return protocol.Namespace{}, err
 	}
-	if err := checkGateways(spec.Gateways); err != nil {
-		return protocol.Namespace{}, err
+	if len(spec.Gateways) > 0 {
+		if err := checkGateways(spec.Gateways); err != nil {
+			return protocol.Namespace{}, err
+		}
 	}
 	if err := e.pullImage(ctx, DNSImage); err != nil {
 		return protocol.Namespace{}, err
 	}
 	e.mu.Lock()
 	defer e.mu.Unlock()
+	var after netip.Addr
+	for {
+		ns, inserted, err := e.recordNamespace(ctx, name, spec, after)
+		if err != nil {
+			return protocol.Namespace{}, err
+		}
+		made, err := e.makeNetwork(ctx, ns)
+		var notMade *networkNotMade
+		var notStarted *serviceNotStarted
+		switch {
+		case inserted && errors.As(err, &notMade):
+			if undo := e.store.inTx(ctx, func(tx storeTx) error { return tx.removeNamespace(ctx, name) }); undo != nil {
+				return protocol.Namespace{}, errors.Join(err, undo)
+			}
+			if len(spec.Gateways) == 0 && routeOverlap(err) {
+				after = ns.Gateways[0].Addr()
+				continue
+			}
+			return protocol.Namespace{}, err
+		case !inserted || !errors.As(err, &notStarted):
+			return made, err
+		}
+		if _, found, readErr := e.store.namespace(ctx, name); readErr != nil || !found {
+			return protocol.Namespace{}, errors.Join(err, readErr)
+		}
+		if undoErr := e.removeNamespace(ctx, name); undoErr != nil {
+			return protocol.Namespace{}, errors.Join(err, undoErr)
+		}
+		return protocol.Namespace{}, reworded(err, func(message string) string {
+			return fmt.Sprintf("%s. Namespace %s was not created, and nothing of it is left", message, name)
+		})
+	}
+}
+
+// The daemon also reports conflicts for exhausted link names and link addresses.
+func routeOverlap(err error) bool {
+	var failure *protocol.Error
+	return errors.As(err, &failure) && failure.Source == protocol.SourceNetd &&
+		failure.Code == protocol.CodeConflict && strings.Contains(failure.Message, " overlaps the route ")
+}
+
+func freeGateway(records []namespaceRecord, switches []vswitchRecord, after netip.Addr) ([]netip.Prefix, error) {
+	for _, block := range protocol.AllowedRanges() {
+		if block.Addr().IsPrivate() {
+			continue
+		}
+		for addr := block.Addr(); block.Contains(addr); addr = lastAddress(netip.PrefixFrom(addr, 28)).Next() {
+			candidate := []netip.Prefix{netip.PrefixFrom(addr.Next(), 28)}
+			if after.Less(candidate[0].Addr()) && checkOverlaps(records, switches, candidate) == nil {
+				return candidate, nil
+			}
+		}
+	}
+	return nil, fail(protocol.CodeConflict, "no free /28 in the documentation ranges: give --gateway")
+}
+
+func (e *Engine) recordNamespace(ctx context.Context, name string, spec protocol.NamespaceSpec, after netip.Addr) (namespaceRecord, bool, error) {
 	var ns namespaceRecord
 	inserted := false
 	err := e.store.inTx(ctx, func(tx storeTx) error {
@@ -132,34 +191,19 @@ func (e *Engine) Create(ctx context.Context, name string, spec protocol.Namespac
 		if err != nil {
 			return err
 		}
-		if err := checkOverlaps(records, held, spec.Gateways); err != nil {
+		if len(spec.Gateways) == 0 {
+			spec.Gateways, err = freeGateway(records, held, after)
+			if err != nil {
+				return err
+			}
+		} else if err := checkOverlaps(records, held, spec.Gateways); err != nil {
 			return err
 		}
 		ns = namespaceRecord{Name: name, Gateways: spec.Gateways, State: protocol.NamespaceCreating}
 		inserted = true
 		return tx.insertNamespace(ctx, ns)
 	})
-	if err != nil {
-		return protocol.Namespace{}, err
-	}
-	made, err := e.makeNetwork(ctx, ns)
-	var notMade *networkNotMade
-	var notStarted *serviceNotStarted
-	switch {
-	case inserted && errors.As(err, &notMade):
-		return protocol.Namespace{}, errors.Join(err, e.store.inTx(ctx, func(tx storeTx) error { return tx.removeNamespace(ctx, name) }))
-	case !inserted || !errors.As(err, &notStarted):
-		return made, err
-	}
-	if _, found, readErr := e.store.namespace(ctx, name); readErr != nil || !found {
-		return protocol.Namespace{}, errors.Join(err, readErr)
-	}
-	if undoErr := e.removeNamespace(ctx, name); undoErr != nil {
-		return protocol.Namespace{}, errors.Join(err, undoErr)
-	}
-	return protocol.Namespace{}, reworded(err, func(message string) string {
-		return fmt.Sprintf("%s. Namespace %s was not created, and nothing of it is left", message, name)
-	})
+	return ns, inserted, err
 }
 
 // MakeNetwork makes a recorded namespace's network, its DNS service and its created vSwitches again, as after a

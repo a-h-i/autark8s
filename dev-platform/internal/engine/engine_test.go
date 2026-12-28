@@ -187,7 +187,7 @@ func TestARefusalKeepsACreatedNamespace(t *testing.T) {
 	w.mustCreate("dev", "198.51.100.1/24")
 	w.insides.reboot()
 	w.netd.refuse(&protocol.Error{Code: protocol.CodeConflict, Message: "198.51.100.1/24 overlaps the route 198.51.100.0/24 on tun0"})
-	if _, err := w.client.MakeNetwork(context.Background(), "dev"); code(err) != protocol.CodeConflict {
+	if _, err := w.client.MakeNetwork(context.Background(), "dev"); code(err) != protocol.CodeConflict || !strings.Contains(err.Error(), "overlaps the route 198.51.100.0/24 on tun0") {
 		t.Fatalf("a refused make: %v", err)
 	}
 	if listed := w.list(); len(listed) != 1 {
@@ -218,7 +218,7 @@ func TestRefusesWhatIsNotANamespace(t *testing.T) {
 	if _, err := w.create(strings.Repeat("a", protocol.MaxNamespaceName), "198.51.100.1/24"); err != nil {
 		t.Errorf("the longest name: %v", err)
 	}
-	for _, gateways := range [][]string{{}, {"2001:db8::1/64"}, {"198.51.100.1/24", "198.51.100.200/25"}} {
+	for _, gateways := range [][]string{{"2001:db8::1/64"}, {"198.51.100.1/24", "198.51.100.200/25"}} {
 		if _, err := w.create("gw", gateways...); code(err) != protocol.CodeInvalid {
 			t.Errorf("gateways %v: %v", gateways, err)
 		}
@@ -378,5 +378,45 @@ func TestANamespaceWhoseLinkWentIsDownUntilMadeAgain(t *testing.T) {
 	}
 	if ns, err := w.client.MakeNetwork(context.Background(), "dev"); err != nil || !ns.NetworkExists {
 		t.Fatalf("made again: %+v, %v", ns, err)
+	}
+}
+
+func TestAutomaticGatewaySkipsRecordsAndRoutes(t *testing.T) {
+	w := newWorld(t)
+	w.mustCreate("other", "192.0.2.1/28")
+	w.mustVSwitch("other", "lan", 4000, "192.0.2.17/28")
+	w.insides.reboot()
+	w.netd.refuse(&protocol.Error{Code: protocol.CodeConflict, Message: "192.0.2.33/28 overlaps the route 192.0.2.32/28 on a8s0"}, "192.0.2.33/28")
+	ns := w.mustCreate("dev")
+	if !slices.Equal(ns.Gateways, prefixes("192.0.2.49/28")) {
+		t.Fatalf("gateways %v", ns.Gateways)
+	}
+	w.netd.refuse(nil)
+	if again := w.mustCreate("dev"); !slices.Equal(again.Gateways, ns.Gateways) {
+		t.Fatalf("retry chose %v", again.Gateways)
+	}
+}
+
+func TestAutomaticGatewayExhausted(t *testing.T) {
+	w := newWorld(t)
+	w.mustCreate("other", "192.0.2.1/24", "198.51.100.1/24", "203.0.113.1/24")
+	if _, err := w.create("dev"); code(err) != protocol.CodeConflict || !strings.Contains(err.Error(), "--gateway") || len(w.list()) != 1 {
+		t.Fatalf("exhausted pool: %v", err)
+	}
+}
+
+func TestAutomaticGatewaysForConcurrentCreates(t *testing.T) {
+	w := newWorld(t)
+	results := make(chan error, 2)
+	for _, name := range []string{"one", "two"} {
+		go func() { _, err := w.create(name); results <- err }()
+	}
+	for range 2 {
+		if err := <-results; err != nil {
+			t.Error(err)
+		}
+	}
+	if ns := w.list(); len(ns) != 2 || ns[0].Gateways[0].Overlaps(ns[1].Gateways[0]) {
+		t.Fatalf("concurrent creates: %+v", ns)
 	}
 }

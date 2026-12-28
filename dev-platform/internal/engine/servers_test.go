@@ -1126,3 +1126,34 @@ func TestAServerThatRunsOnANetworkThatIsGoneIsStartedOnTheNewOne(t *testing.T) {
 		t.Fatalf("%d kills, %d starts, %d uplinks", w.machines.kills, w.machines.starts, w.insides.uplinkCount())
 	}
 }
+
+func TestAutomaticAddressAfterAnOverlappingCreate(t *testing.T) {
+	w := newWorld(t)
+	w.mustCreate("dev", "192.0.2.1/30", "198.51.100.1/30")
+	spec := w.spec("dev", "web", "192.0.2.2")
+	spec.Address = netip.Addr{}
+	other := spec
+	other.Name = "other"
+	w.images.reading = func(string) {
+		w.images.reading = nil
+		s, err := w.engine.CreateServer(t.Context(), other)
+		if err != nil || s.Address.String() != "192.0.2.2" {
+			t.Errorf("other address %v, %v", s.Address, err)
+		}
+	}
+	s := w.mustServer(spec)
+	if s.Address.String() != "198.51.100.2" {
+		t.Fatalf("web address %v", s.Address)
+	}
+	if again := w.mustServer(spec); again.ID != s.ID {
+		t.Fatalf("retry made %s", again.ID)
+	}
+	spec.Name = "third"
+	if _, err := w.client.CreateServer(t.Context(), spec); code(err) != protocol.CodeConflict {
+		t.Fatalf("full ranges: %v", err)
+	}
+	spec.Name = ""
+	if _, err := w.client.CreateServer(t.Context(), spec); code(err) != protocol.CodeInvalid || !strings.Contains(err.Error(), "--name") {
+		t.Fatalf("unnamed: %v", err)
+	}
+}
