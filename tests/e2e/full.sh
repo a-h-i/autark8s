@@ -38,7 +38,7 @@ e2e_full_secret() {
   for ((i = 1; i <= $#; i += 2)); do keys+=("${!i}"); done
   e2e_adopter autark8s secret new --k8s-secret "$name" "$file" "${keys[@]}"
   while (($#)); do
-    e2e_adopter sops set "$file" "[\"stringData\"][\"$1\"]" "$(jq -n --arg value "$2" '$value')"
+    printf %s "$2" | jq -Rs . | e2e_adopter sops set --value-stdin "$file" "[\"stringData\"][\"$1\"]"
     shift 2
   done
 }
@@ -46,7 +46,7 @@ e2e_full_secret() {
 # The DNS driver of the tree, under the version of its last release: the cluster runs that release's image.
 e2e_full_driver() {
   local release
-  release=$(git -C "$E2E_ROOT" tag --sort=version:refname --list 'adi/drivers/rfc2136/v*' | rg '/v\d+\.\d+\.\d+$' | tail -n 1)
+  release=$(git -C "$E2E_ROOT" tag --sort=version:refname --list 'adi/drivers/rfc2136/v*' | rg '/v\d+\.\d+\.\d+$' | tail -n 1) || true
   [[ -n $release ]] || e2e_fail full-cluster "the repository has no tag of a released rfc2136 driver: git fetch --tags"
   go build -C "$E2E_ROOT/adi/drivers/rfc2136" -ldflags "-X main.version=${release##*/v}" -o "$E2E_WORK/bin/autark8s-dns-rfc2136" ./cmd/autark8s-dns-rfc2136
 }
@@ -182,7 +182,7 @@ e2e_full_observability() {
   e2e_full_secret lgtm/ingest-htpasswd "$F_LGTM/ingest-htpasswd.sops.yaml" .htpasswd "$(e2e_full_htpasswd hosts "$hosts_password" && e2e_full_htpasswd small "$small_password")"
   e2e_full_secret lgtm/grafana-oidc "$F_LGTM/grafana-oidc.sops.yaml" client-secret unused
   e2e_adopter autark8s secret new "$E2E_HOSTS_PASSWORD_FILE" alloy_ingest_password
-  e2e_adopter sops set "$E2E_HOSTS_PASSWORD_FILE" '["alloy_ingest_password"]' "\"$hosts_password\""
+  printf %s "$hosts_password" | jq -Rs . | e2e_adopter sops set --value-stdin "$E2E_HOSTS_PASSWORD_FILE" '["alloy_ingest_password"]'
   e2e_full_requests
   e2e_adopter autark8s cluster sync small --files-only
   git -C "$p" add -A
@@ -229,6 +229,7 @@ e2e_judge_full_certificates() {
   kubectl --request-timeout=130s -n external-dns rollout status deployment/adi-bridge --timeout=120s || e2e_fail certificates "adi-bridge does not run"
   kubectl --request-timeout=30s get clusterissuers -o json | e2e_full_issuers_local "$(e2e_init_suffix)" || e2e_fail certificates "an issuer is not the namespace's ACME service by DNS-01"
   kubectl --request-timeout=130s wait --for=condition=Ready clusterissuer/letsencrypt-dns01 --timeout=120s || e2e_fail certificates "the issuer is not Ready"
+  e2e_wait 900 kubectl --request-timeout=30s -n lgtm get "${F_CERTS[@]/#/certificate/}" || e2e_fail certificates "the stack's certificates are not in the cluster"
   if e2e_broken full:certificates; then
     limit=180
   fi
@@ -250,6 +251,10 @@ e2e_full_stack_ready() {
     | jq -e '([.items[].metadata.name] | sort) == ["grafana", "loki", "mimir", "tempo"] and all(.items[]; any(.status.conditions[]?; .type == "Ready" and .status == "True"))'
 }
 
+e2e_full_workloads_ready() {
+  [[ -z $(e2e_workloads_not_ready) ]]
+}
+
 # e2e_full_push <password> <line>: the status of the ingest's answer to a log line written as the user small.
 e2e_full_push() {
   local auth
@@ -262,7 +267,7 @@ e2e_full_push_taken() {
   [[ $(e2e_full_push "$1" "$2") == 204 ]]
 }
 
-# Ingest: the stack is Ready, the ingest refuses a writer without the password, and keeps a line of one that has it in its tenant.
+# Ingest: the stack is Ready with every pod of it, the ingest refuses a writer without the password, and keeps a line of one that has it in its tenant.
 e2e_judge_full_ingest() {
   local password code line
   password=$(cat "$E2E_WORK/ingest-password")
@@ -272,6 +277,10 @@ e2e_judge_full_ingest() {
     e2e_fail ingest "a release of the stack is not Ready"
   fi
   e2e_wait 600 e2e_layers_ready || e2e_fail ingest "a Flux layer is not Ready"
+  if ! e2e_wait 600 e2e_full_workloads_ready; then
+    e2e_workloads_not_ready
+    e2e_fail ingest "a workload of the cluster is not ready, though its release is"
+  fi
   kubectl --request-timeout=30s -n lgtm get pods
   code=$(e2e_full_push wrong "$line")
   [[ $code == 401 ]] || e2e_fail ingest "the ingest answers a wrong password with $code, not 401"
@@ -382,7 +391,7 @@ e2e_judge_full_cluster_sends() {
 }
 
 # What receives the alerts: it keeps each request as a line, <path> <body>.
-# And one alert that fires per way a rule goes: the cluster's and the hosts' to Mimir's ruler, the cluster's to Loki's.
+# And one alert that fires per way a rule goes: on the cluster's metrics and for the hosts by Mimir's ruler, on the cluster's logs by Loki's.
 e2e_full_receiver() {
   kubectl --request-timeout=30s apply -f - <<'YAML'
 apiVersion: v1
@@ -438,7 +447,7 @@ metadata: { name: cluster-metric, namespace: e2e-alerts }
 spec:
   groups:
     - name: e2e-cluster-metric
-      rules: [{ alert: E2eClusterMetric, expr: vector(1), labels: { severity: warning }, annotations: { summary: e2e cluster metric, description: Fires by design. } }]
+      rules: [{ alert: E2eClusterMetric, expr: 'count(up{cluster="small"}) > 0', labels: { severity: warning }, annotations: { summary: e2e cluster metric, description: Fires by design. } }]
 ---
 apiVersion: monitoring.coreos.com/v1
 kind: PrometheusRule
@@ -446,7 +455,7 @@ metadata: { name: cluster-log, namespace: e2e-alerts, labels: { autark8s.org/rul
 spec:
   groups:
     - name: e2e-cluster-log
-      rules: [{ alert: E2eClusterLog, expr: vector(1), labels: { severity: warning }, annotations: { summary: e2e cluster log, description: Fires by design. } }]
+      rules: [{ alert: E2eClusterLog, expr: 'sum(count_over_time({cluster="small"}[5m])) > 0', labels: { severity: warning }, annotations: { summary: e2e cluster log, description: Fires by design. } }]
 ---
 apiVersion: monitoring.coreos.com/v1
 kind: PrometheusRule
@@ -469,6 +478,7 @@ e2e_judge_full_alerts() {
   local limit=600
   if e2e_broken full:alerts; then
     limit=180
+    flux --timeout=1m suspend kustomization apps
     kubectl --request-timeout=30s -n lgtm delete ciliumnetworkpolicy mimir-alertmanager-egress
   fi
   e2e_full_receiver

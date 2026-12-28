@@ -381,7 +381,7 @@ After the cluster stage's steps and judgements it follows [Observability](../cap
 | `--break`       | What passes                                                                                                                                                                                    | What the break changes                                  |
 | --------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------- |
 | `certificates`  | `adi-bridge` runs, the issuer is the namespace's ACME service by DNS-01 and is Ready, and the ingest's and Grafana's names have the cluster's address and a certificate below the user's root. | Stops the ACME service before the certificates' orders. |
-| `ingest`        | The stack is Ready, and the ingest refuses a wrong password and keeps a line written with the right one.                                                                                       | Writes with another password.                           |
+| `ingest`        | The stack is Ready with every pod of it, and the ingest refuses a wrong password and keeps a line written with the right one.                                                                  | Writes with another password.                           |
 | `cluster-sends` | Something new of the cluster's metrics, logs and audit log arrives, and a pod's trace.                                                                                                         | Takes Alloy off the nodes.                              |
 | `alerts`        | An alert of the cluster's, one of Loki's ruler and one of the hosts' reach their tenant's receiver, and `Watchdog` the dead man's switch.                                                      | Takes away Alertmanager's egress.                       |
 | `sign-in`       | A user of the group `admin` signs in to Grafana and sees the cluster's metrics, logs and trace. A user of neither group doesn't get in.                                                        | Signs in the user of neither group.                     |
@@ -393,7 +393,10 @@ After the cluster stage's steps and judgements it follows [Observability](../cap
 - **The stack's memory requests are lowered in the run's project.** At the platform's they add up to about 21 GiB. The stage shows nothing about the stack's size.
 - **The cluster runs the released DNS driver,** as a cluster pulls it by its version. The commands run the tree's.
 - **The stop is judged with LGTM taken out of the project and nothing pushed,** as `observability unset` refuses while a cluster lists it. The stores stay, to be asked what arrives.
-- **What the run's project patches for Grafana:** the sign-in service's port in its network policy, the trusted roots for its sign-in, and the tenant `observability`, which the ingest's own cluster writes to whatever its name.
+- **What the run's project adds that the starter doesn't write,** so a pass doesn't show that a project without it works:
+  - the tenant `observability` in Grafana's data sources, with an Alertmanager file and a webhook of its own: the ingest's own cluster writes to that tenant whatever its name ([#1683](https://github.com/a-h-i/autark8s/issues/1683));
+  - the sign-in service's port in Grafana's network policy ([#1684](https://github.com/a-h-i/autark8s/issues/1684));
+  - the trusted roots for Grafana's sign-in.
 - **It doesn't show:**
   - dashboards: Grafana syncs them from a Git host over HTTPS, and the namespace's Git service is SSH only;
   - a cluster that sends to another cluster's ingest: this one writes to the stores beside it;

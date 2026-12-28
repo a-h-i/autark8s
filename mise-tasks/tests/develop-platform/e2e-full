@@ -15,8 +15,6 @@
 # License, v. 2.0. If a copy of the MPL was not distributed with this
 # file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-# The full stage of tests/e2e/run: its breaks, and its judgements of a cluster without Alloy and of one with it.
-
 # The full stage of tests/e2e/run: its breaks, and its judgements of what the ingest and its stores answer.
 
 load ../../../tests/scripts/e2e_run
