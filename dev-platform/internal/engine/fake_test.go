@@ -896,6 +896,8 @@ type fakeContainers struct {
 	whenStopping func(unit string)
 	// whenAsked, when set, is called as a DNS service is asked whether it answers.
 	whenAsked func()
+	// unreadable, when set, is a unit whose state can't be read.
+	unreadable string
 	// git is every Git service's Soft Serve.
 	git *fakeGit
 	// acme is every ACME service's step-ca.
@@ -1080,6 +1082,9 @@ func (c *fakeContainers) States(ctx context.Context, units []string) (map[string
 	}
 	states := map[string]protocol.ServiceState{}
 	for _, unit := range units {
+		if unit == c.unreadable {
+			return nil, errors.New("systemctl --user show: exit status 1")
+		}
 		if u, ok := c.units[unit]; ok {
 			states[unit] = u.state
 		}
