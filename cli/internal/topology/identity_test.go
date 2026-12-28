@@ -7,9 +7,12 @@ package topology
 import "testing"
 
 func TestParseHostIdentityKeepsTheProviderIDAsWritten(t *testing.T) {
-	for id, want := range map[string]string{`"0101"`: "0101", "0101": "0101", "101": "101", `""`: ""} {
+	for id, want := range map[string]struct{ tag, value string }{
+		`"0101"`: {"!!str", "0101"}, "0101": {"!!int", "0101"}, "0109": {"!!float", "0109"},
+		"!!binary MTAx": {"!!binary", "MTAx"}, "!custom 101": {"!custom", "101"}, `""`: {"!!str", ""},
+	} {
 		h, err := ParseHostIdentity("a", []byte("name: a\nregion: fsn1.hetzner\naddress: 192.0.2.1\nprovider_id: "+id+"\n"))
-		if err != nil || h.Name != "a" || h.Region != "fsn1.hetzner" || h.Address != "192.0.2.1" || h.ProviderID == nil || *h.ProviderID != want {
+		if err != nil || h.Name != "a" || h.Region != "fsn1.hetzner" || h.Address != "192.0.2.1" || h.ProviderID.Tag != want.tag || h.ProviderID.Value != want.value {
 			t.Errorf("%s: %+v, %v", id, h, err)
 		}
 	}
@@ -34,7 +37,7 @@ func TestParseHostIdentityRefusesAnInvalidIdentity(t *testing.T) {
 }
 
 func TestParseHostIdentityLeavesTheRestOfTheFileToValidate(t *testing.T) {
-	if h, err := ParseHostIdentity("a", []byte("name: a\nregion: r\naddress: 192.0.2.1\nhardware: none\n")); err != nil || h.ProviderID != nil {
+	if h, err := ParseHostIdentity("a", []byte("name: a\nregion: r\naddress: 192.0.2.1\nhardware: none\n")); err != nil || !h.ProviderID.IsZero() {
 		t.Errorf("%+v, %v", h, err)
 	}
 }

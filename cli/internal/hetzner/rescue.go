@@ -40,7 +40,7 @@ func rescueTarget(hosts []identity, servers []server, target string) (server, st
 		return server{}, "", err
 	}
 	if s.Number == 0 {
-		return server{}, "", errors.New("no Robot server matches the address")
+		return server{}, "", noServerAt(hosts, servers, address)
 	}
 	name, claimed := "", claims{}
 	for _, h := range hosts {
@@ -63,6 +63,19 @@ func rescueTarget(hosts []identity, servers []server, target string) (server, st
 		name = h.Name
 	}
 	return s, name, nil
+}
+
+// noServerAt says that no server has the address, and what is wrong with the project host recorded there.
+func noServerAt(hosts []identity, servers []server, address string) error {
+	for _, h := range hosts {
+		if h.Address != address {
+			continue
+		}
+		if _, err := h.match(servers); err != nil {
+			return fmt.Errorf("no Robot server matches the address: %w", err)
+		}
+	}
+	return errors.New("no Robot server matches the address")
 }
 
 func (r robot) rescueKeys(ctx context.Context, admins []project.AdminSSHKey) ([]string, error) {

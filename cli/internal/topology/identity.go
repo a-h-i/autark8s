@@ -15,24 +15,11 @@ type HostIdentity struct {
 	Name    string `yaml:"name"`
 	Region  string `yaml:"region"`
 	Address string `yaml:"address"`
-	// ProviderID is as the file writes it, or nil when it has none.
-	ProviderID *string `yaml:"provider_id"`
+	// ProviderID keeps the value's tag and spelling, and is zero when the file has none.
+	ProviderID yaml.Node `yaml:"provider_id"`
 }
 
-// identitySchema takes each rule from the host schema.
-const identitySchema = `{
-	"$schema": "https://json-schema.org/draft/2020-12/schema",
-	"type": "object",
-	"required": ["name", "region", "address"],
-	"properties": {
-		"name": { "$ref": "host.schema.json#/properties/name" },
-		"region": { "$ref": "host.schema.json#/properties/region" },
-		"address": { "$ref": "host.schema.json#/properties/address" },
-		"provider_id": { "$ref": "host.schema.json#/properties/provider_id" }
-	}
-}`
-
-var hostIdentity = compiled("host", identitySchema)
+var hostIdentity = schema("host", "name", "region", "address", "provider_id")
 
 // ParseHostIdentity reads the identity in the host's topology file; Validate checks the rest of the file.
 func ParseHostIdentity(host string, raw []byte) (HostIdentity, error) {

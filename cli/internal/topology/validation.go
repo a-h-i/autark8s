@@ -30,10 +30,8 @@ var schemas = map[string]func() (*jsonschema.Schema, error){
 	".":                  schema("project"),
 }
 
-func schema(name string) func() (*jsonschema.Schema, error) { return compiled(name, "") }
-
-// compiled gives the shipped schema, or the part of it that refers to its rules by file name.
-func compiled(name, part string) func() (*jsonschema.Schema, error) {
+// schema gives the shipped schema, or only its rules for the named fields.
+func schema(name string, fields ...string) func() (*jsonschema.Schema, error) {
 	return sync.OnceValues(func() (*jsonschema.Schema, error) {
 		path := "share/schemas/" + name + ".schema.json"
 		raw, err := home.FS.ReadFile(path)
@@ -44,6 +42,9 @@ func compiled(name, part string) func() (*jsonschema.Schema, error) {
 		if err != nil {
 			return nil, err
 		}
+		if len(fields) > 0 {
+			narrow(doc.(map[string]any), fields)
+		}
 		c := jsonschema.NewCompiler()
 		c.UseLoader(jsonschema.SchemeURLLoader{})
 		c.AssertFormat()
@@ -51,19 +52,16 @@ func compiled(name, part string) func() (*jsonschema.Schema, error) {
 		if err := c.AddResource(url, doc); err != nil {
 			return nil, err
 		}
-		if part == "" {
-			return c.Compile(url)
-		}
-		doc, err = jsonschema.UnmarshalJSON(strings.NewReader(part))
-		if err != nil {
-			return nil, err
-		}
-		url = "file:///share/schemas/" + name + "-part.schema.json"
-		if err := c.AddResource(url, doc); err != nil {
-			return nil, err
-		}
 		return c.Compile(url)
 	})
+}
+
+// narrow leaves only the rules for the fields in a schema of an object.
+func narrow(schema map[string]any, fields []string) {
+	other := func(name string) bool { return !slices.Contains(fields, name) }
+	maps.DeleteFunc(schema["properties"].(map[string]any), func(name string, _ any) bool { return other(name) })
+	schema["required"] = slices.DeleteFunc(schema["required"].([]any), func(name any) bool { return other(name.(string)) })
+	delete(schema, "additionalProperties")
 }
 
 // SchemaFile reports whether a project-relative path has a topology or project schema.

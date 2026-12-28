@@ -95,7 +95,7 @@ func (files switchInputs) desired(root string, d *project.Declaration, servers [
 		if err != nil {
 			return nil, err
 		}
-		if s.Number != h.Number || s.Cancelled == nil || *s.Cancelled {
+		if s.Number == 0 || s.Cancelled == nil || *s.Cancelled {
 			return nil, fmt.Errorf("%s: no active Robot server %d at %s", name, h.Number, h.Address)
 		}
 		if err := wanted.add(name, s.Number); err != nil {

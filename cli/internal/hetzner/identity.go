@@ -12,6 +12,8 @@ import (
 	"strconv"
 	"strings"
 
+	"gopkg.in/yaml.v3"
+
 	"github.com/a-h-i/autark8s/cli/internal/topology"
 )
 
@@ -30,11 +32,12 @@ func resolve(host string, raw []byte) (identity, error) {
 		return identity{}, err
 	}
 	h := identity{Name: file.Name, Address: file.Address, Region: file.Region}
-	if file.ProviderID == nil {
+	id := file.ProviderID
+	if id.IsZero() {
 		return h, nil
 	}
-	n, err := strconv.Atoi(*file.ProviderID)
-	if err == nil && n > 0 && !strings.HasPrefix(*file.ProviderID, "+") {
+	n, err := strconv.Atoi(id.Value)
+	if id.Kind == yaml.ScalarNode && (id.Tag == "!!int" || id.Tag == "!!str") && err == nil && n > 0 && !strings.HasPrefix(id.Value, "+") {
 		h.Number = n
 	} else if h.onHetzner() {
 		return identity{}, fmt.Errorf("%s: provider_id must be a positive decimal server number", h.Name)
@@ -95,15 +98,13 @@ func identities(root string) ([]identity, error) {
 
 var errNoIPv4 = errors.New("has no IPv4 address")
 
-// is says whether s is the host's server; it refuses a server that only the number or only the address points to.
+// is says whether s is the host's server. A recorded number must agree with the address; only at Hetzner does it point to a server by itself.
 func (h identity) is(s server) (bool, error) {
-	byAddress := h.Address == s.IP
-	byNumber := h.onHetzner() && h.Number != 0 && h.Number == s.Number
-	numberless := !h.onHetzner() || h.Number == 0
+	byAddress, byNumber := h.Address == s.IP, h.Number != 0 && h.Number == s.Number
 	switch {
-	case byAddress && (byNumber || numberless):
+	case byAddress && (byNumber || h.Number == 0):
 		return true, nil
-	case !byAddress && !byNumber:
+	case !byAddress && !(byNumber && h.onHetzner()):
 		return false, nil
 	case s.IP == "":
 		return false, fmt.Errorf("Robot server %d for %s %w", s.Number, h.Name, errNoIPv4)
@@ -113,30 +114,34 @@ func (h identity) is(s server) (bool, error) {
 
 // match finds the host's server, or the zero server when Robot has none; with errNoIPv4 it gives the server too.
 func (h identity) match(servers []server) (server, error) {
-	var bare server
-	var noAddress, disagreement error
-	for _, s := range servers {
-		_, err := h.is(s)
-		switch {
-		case errors.Is(err, errNoIPv4):
-			bare, noAddress = s, err
-		case err != nil && disagreement == nil:
-			disagreement = err
-		}
-	}
-	switch {
-	case disagreement != nil && noAddress != nil:
-		return server{}, fmt.Errorf("%w. %v", disagreement, noAddress)
-	case disagreement != nil:
-		return server{}, disagreement
-	case noAddress != nil:
-		return bare, noAddress
-	}
-	s, err := serverAt(servers, h.Address)
+	addressed, err := serverAt(servers, h.Address)
 	if err != nil {
 		return server{}, fmt.Errorf("%s: %w", h.Name, err)
 	}
-	return s, nil
+	var numbered server
+	for _, s := range servers {
+		if h.Number == 0 || h.Number != s.Number || !h.onHetzner() {
+			continue
+		}
+		if numbered.Number != 0 {
+			return server{}, fmt.Errorf("%s: duplicate Robot server number %d", h.Name, s.Number)
+		}
+		numbered = s
+	}
+	_, numberErr := h.is(numbered)
+	if addressed.Number == 0 {
+		if errors.Is(numberErr, errNoIPv4) {
+			return numbered, numberErr
+		}
+		return server{}, numberErr
+	}
+	if _, err := h.is(addressed); err != nil {
+		if errors.Is(numberErr, errNoIPv4) {
+			return server{}, fmt.Errorf("%w. %v", err, numberErr)
+		}
+		return server{}, err
+	}
+	return addressed, nil
 }
 
 // serverAt finds the one server with the main address, or the zero server.
