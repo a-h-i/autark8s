@@ -149,3 +149,12 @@ func TestPassphrasePrintsTheHostsPassphrase(t *testing.T) {
 		}
 	}
 }
+
+func TestUnlockNeedsNoPasswordForTheIngest(t *testing.T) {
+	root, _ := unlockProject(t)
+	write(t, filepath.Join(root, "autark8s.yaml"), "observability: {ingest: {url: https://telemetry.example.net}}\n", 0o644)
+	out, err := runHost(t, "--project", root, "host", "unlock", "host-a")
+	if err != nil || !strings.Contains(out, "192.0.2.7: passphrase accepted\n") {
+		t.Fatalf("%v\n%s", err, out)
+	}
+}
