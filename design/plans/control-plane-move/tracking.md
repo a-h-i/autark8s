@@ -24,26 +24,25 @@ All are published.
 
 ## Iteration 2: fit for the reader
 
-| Item                                                                                                                                                                                                                  | Kind   |
-| --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------ |
-| The walks left: the etcd restore, stopped control planes, and the entry page's new routes, after 3a and 4b. One of three lost, and the only control plane lost with a snapshot and without, were walked on 2026-12-27 | verify |
+| Item                                                                                                                                                                                                                                | Kind   |
+| ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------ |
+| The walks left: the etcd restore, stopped control planes, and the entry page's new routes, now that 3a and 4b are merged. One of three lost, and the only control plane lost with a snapshot and without, were walked on 2026-12-27 | verify |
 
 ## Iteration 3a: a dead host
 
-| Item                                                                                | Kind   |
-| ----------------------------------------------------------------------------------- | ------ |
-| The walk of the dead host's page by an agent with only the published pages          | verify |
-| A dead host with data disks, a dropped control plane, two clusters on one dead host | prove  |
+| Item                                                                                | Kind  |
+| ----------------------------------------------------------------------------------- | ----- |
+| A dead host with data disks, a dropped control plane, two clusters on one dead host | prove |
 
 ## Iteration 3b: quorum lost
 
-| Item                                                                                                                                                   | Kind            |
-| ------------------------------------------------------------------------------------------------------------------------------------------------------ | --------------- |
-| 4b: the etcd restore covers a running control plane without quorum, and a sync answered yes makes the lost ones again; a stage that loses two of three | review          |
-| 6, after 8 and 9: the same with the lost control planes' hosts dead                                                                                    | write and prove |
-| Whether a survivor that lagged misses the last writes                                                                                                  | discover        |
-| 8 and 9, after 4b: every control plane lost in a cluster that had several, with a snapshot and without                                                 | write and prove |
-| Deferred: a damaged snapshot retried; a survivor that restarted                                                                                        | none now        |
+| Item                                                                                                                                                        | Kind            |
+| ----------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------- |
+| 6, after 8 and 9: the same with the lost control planes' hosts dead                                                                                         | write and prove |
+| Whether a survivor that lagged misses the last writes                                                                                                       | discover        |
+| 8 and 9: every control plane lost in a cluster that had several, with a snapshot and without                                                                | write and prove |
+| Every control plane lost in a cluster that had several, one of them with a host that is gone for good: the recovery pages' rule for the plan doesn't fit it | write and prove |
+| Deferred: a damaged snapshot retried; a survivor that restarted                                                                                             | none now        |
 
 ## Iteration 4: proven as written
 

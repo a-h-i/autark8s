@@ -1,18 +1,16 @@
 # Recovering every control plane without a snapshot
 
-- **The goal:** a cluster with one control plane, whose VM and volumes are gone and which has no snapshot, has a control plane again: the API answers, every node is `Ready` and Flux applies the project's layers.
-- **Triggered by:** the only control plane's VM is gone, and no snapshot of it exists. Its host answers, or is gone for good and [out of the project](remove-a-host-that-is-gone-for-good.md). Not sure? [A control plane has failed](../troubleshooting/control-plane-failed.md).
+- **The goal:** a cluster that lost every control plane, and has no snapshot, has them again: the API answers, every node is `Ready` and Flux applies the project's layers.
+- **Triggered by:** the VM and volumes of every control plane of the cluster are gone, and no snapshot exists. Their hosts answer, or are gone for good and [out of the project](remove-a-host-that-is-gone-for-good.md). Not sure? [A control plane has failed](../troubleshooting/control-plane-failed.md).
 - **Don't:** bootstrap before you have looked for a snapshot kept elsewhere. After `bootstrap` the old state does not come back, and with a snapshot the case is the page for a control plane with one.
 - **You lose:** everything that existed only in etcd: each volume's binding (the data stays on the worker's disk), the Secrets made in the cluster, and the certificates cert-manager issued with their Secrets. What the project holds comes back through Flux.
 - **Time:** about 15 minutes on a small cluster.
-
-This page is for a cluster whose control plane's VM and disks are gone from the hosts in its topology.
 
 If `talos/<cluster>/secrets.sops.yaml`, the cluster's Talos secrets bundle, or every age key that decrypts it is lost for good, the cluster cannot be recovered.
 
 If a result is not what a step says, stop and ask for help in [GitHub Discussions](https://github.com/a-h-i/autark8s/discussions), and never attach a snapshot or a secret there.
 
-`<cluster>` is the cluster, `<cp>` its control plane, `<ip>` the control plane's address, `<worker>` a worker and `<worker-ip>` its address. An address is `10.32.<id>.<ip_last_octet>`, from `topology/clusters/<cluster>.yaml`. If a host's name doesn't resolve, use the `address` in its own file, `topology/hosts/<host>.yaml`.
+`<cluster>` is the cluster, `<cp>` its control plane, or the first by name if it had several, `<ip>` that one's address, `<worker>` a worker and `<worker-ip>` its address. An address is `10.32.<id>.<ip_last_octet>`, from `topology/clusters/<cluster>.yaml`. If a host's name doesn't resolve, use the `address` in its own file, `topology/hosts/<host>.yaml`.
 
 Run every command from the project's root, in one shell.
 
@@ -38,27 +36,24 @@ export TALOSCONFIG="$(autark8s cluster talosconfig <cluster>)"
 
 - Expected: no error.
 
-## 2. Make the VM again
+## 2. Make the VMs again
 
-The sync shows a plan and asks. Expected on the same host, besides lines saying an object `has been deleted`, which only report what is missing, these five, all under `<cp>`'s VM or `talos_cluster`:
+`cluster sync` shows a plan and asks. It first prints `could not read which Kubernetes version <cluster> runs: <reason>`, and says of each lost VM and volume that it `has been deleted`. **Answer `yes` only when all of this is true of the plan below those lines.** Otherwise answer `no` and stop.
 
-- will be created: `libvirt_domain.this`, `libvirt_volume.config_iso`, `libvirt_volume.system_controlplane[0]`
-- must be replaced: `terraform_data.config_iso`
-- will be updated in place: `terraform_data.vms`
-
-The summary reads `Plan: 4 to add, 1 to change, 1 to destroy`.
+- Each control plane gets a new VM (`libvirt_domain`) and a new system disk (`libvirt_volume.system_controlplane`).
+- Every line with `libvirt_domain` or `libvirt_volume` says `will be created`, and names a control plane.
+- `talos_cluster.this` is neither created nor replaced: that would start an empty etcd.
+- Nothing is destroyed or replaced but `terraform_data.config_iso` of the control planes.
 
 **After [removing a host that is gone for good](remove-a-host-that-is-gone-for-good.md)** expect this instead: the plan creates VMs just for what you moved, and the network and Talos ISO on a host new to the cluster; it neither creates nor replaces `talos_cluster`, and destroys nothing but the `talos_machine` of a worker you dropped.
 
-The sync also prints `could not read which Kubernetes version <cluster> runs: <reason>`: expected, since no control plane answers yet.
-
-**Answer `yes` only when the plan matches;** the apply takes two to five minutes. **Otherwise answer `no` and stop,** whatever the plan shows: if it creates or replaces `talos_cluster`, it would start an etcd that step 3 then starts again.
+The apply takes two to five minutes. **If it fails, stop.**
 
 ```sh
 autark8s cluster sync <cluster>
 ```
 
-The new VM installs Talos and restarts once. Repeat these for a minute or two. Expected, all three at once:
+The new VMs install Talos and restart once. Repeat these for a minute or two. Expected, all three at once:
 
 - `service "etcd" is not registered on any nodes`;
 - `PHASE` `joining`, with or without an `ERROR` beside it;
@@ -74,7 +69,7 @@ talosctl -n <ip> get machinestatus
 
 ## 3. Bootstrap etcd
 
-**This cannot be undone:** it starts an empty etcd. Go on only if step 1 showed no VM or volume of a control plane of `<cluster>` and no snapshot, and step 2 ended with etcd waiting. For what `bootstrap` does, read [Talos's disaster recovery](https://docs.siderolabs.com/talos/v1.15/build-and-extend-talos/cluster-operations-and-maintenance/disaster-recovery) for the version in `topology/clusters/<cluster>.yaml` (its first two parts go in the URL, such as `v1.14`).
+**This cannot be undone:** it starts an empty etcd. Go on only if step 1 showed no VM or volume of a control plane of `<cluster>` and no snapshot, and step 2 ended with etcd waiting. **Bootstrap `<cp>` only:** others join it by themselves, and a second bootstrap could start a second cluster. For what `bootstrap` does, read [Talos's disaster recovery](https://docs.siderolabs.com/talos/v1.15/build-and-extend-talos/cluster-operations-and-maintenance/disaster-recovery) for the version in `topology/clusters/<cluster>.yaml` (its first two parts go in the URL, such as `v1.14`).
 
 ```sh
 talosctl -n <ip> bootstrap
@@ -93,11 +88,11 @@ kubectl get --raw /readyz
 talosctl -n <ip> etcd members
 ```
 
-- Expected: `ok`, and one etcd member. Repeat for up to five minutes.
+- Expected: `ok`, and every control plane a member with `LEARNER` `false`. Repeat for up to five minutes.
 
-## 4. Bring the worker back
+## 4. Bring the workers back
 
-Expected within three minutes: `<cp>` is listed, not yet `Ready`: Cilium comes in step 5. The worker's Node object was in the old etcd, so the worker may be missing:
+Expected within three minutes: every control plane is listed, not yet `Ready`: Cilium comes in step 5. The workers' Node objects were in the old etcd, so a worker may be missing:
 
 ```sh
 kubectl get nodes
@@ -109,7 +104,7 @@ If `<worker>` is not listed two minutes after `<cp>` is, restart its kubelet. Do
 talosctl -n <worker-ip> service kubelet restart
 ```
 
-Expected within five minutes: `<cp>` and `<worker>` are both listed:
+Expected within five minutes: every node is listed:
 
 ```sh
 kubectl get nodes
@@ -123,7 +118,7 @@ The command shows what it would do and asks. Expected, in this order: it install
 autark8s cluster bootstrap <cluster>
 ```
 
-Inspect the cluster. Expected within thirty minutes: `<cp>` and `<worker>` are `Ready` and every Kustomization is `True`. What else you find is yours to judge:
+Inspect the cluster. Expected within thirty minutes: every node is `Ready` and every Kustomization is `True`. What else you find is yours to judge:
 
 ```sh
 kubectl get nodes
