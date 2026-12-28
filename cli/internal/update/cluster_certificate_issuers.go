@@ -99,12 +99,12 @@ func migrateClusterCertificateIssuers(root, cluster string, certs project.Certif
 	hasWriter := len(writers) > 0
 
 	var changed []string
-	if err := stateCertificateIssuers(topoPath, topoRaw, certs, hasSelfSigned, hasLegacyLE, hasWriter); err != nil {
+	topoChanged, err := stateCertificateIssuers(topoPath, topoRaw, certs, hasSelfSigned, hasLegacyLE, hasWriter)
+	if err != nil {
 		return nil, err
-	} else if after, readErr := os.ReadFile(topoPath); readErr == nil && !bytes.Equal(after, topoRaw) {
+	}
+	if topoChanged {
 		changed = append(changed, topoRel)
-	} else if readErr != nil {
-		return nil, readErr
 	}
 
 	if !hasSelfSigned {
@@ -114,7 +114,7 @@ func migrateClusterCertificateIssuers(root, cluster string, certs project.Certif
 	genDir := path.Join(kdir, "configs", entail.Folder)
 	issuersRel := path.Join(genDir, "clusterissuers.yaml")
 	issuersPath := filepath.Join(root, issuersRel)
-	solvers, err := readExistingSolvers(issuersPath, issuersRel, cluster)
+	solvers, err := readExistingSolvers(issuersPath, issuersRel, configsRel, cluster)
 	if err != nil {
 		return changed, err
 	}
@@ -156,13 +156,13 @@ func migrateClusterCertificateIssuers(root, cluster string, certs project.Certif
 	return append(changed, kustRel), nil
 }
 
-func stateCertificateIssuers(file string, raw []byte, certs project.Certificates, hasSelfSigned, hasLegacyLE, hasWriter bool) error {
+func stateCertificateIssuers(file string, raw []byte, certs project.Certificates, hasSelfSigned, hasLegacyLE, hasWriter bool) (bool, error) {
 	docs, err := yamledit.Decode(raw)
 	if err != nil {
-		return fmt.Errorf("%s: %w", file, err)
+		return false, fmt.Errorf("%s: %w", file, err)
 	}
 	if len(docs) > 0 && len(docs[0].Content) > 0 && yamledit.Key(docs[0].Content[0], "certificates") != nil {
-		return nil
+		return false, nil
 	}
 	selected := map[string]bool{}
 	if !(hasSelfSigned && !hasWriter) {
@@ -177,7 +177,7 @@ func stateCertificateIssuers(file string, raw []byte, certs project.Certificates
 		selected[project.ReservedIssuer] = true
 	}
 	if len(selected) == 0 {
-		return nil
+		return false, nil
 	}
 	issuers := make([]string, 0, len(selected))
 	for name := range selected {
@@ -187,12 +187,15 @@ func stateCertificateIssuers(file string, raw []byte, certs project.Certificates
 	out := strings.TrimRight(string(raw), "\n") + "\n" + clusterIssuersComment + "certificates:\n  issuers: [" + strings.Join(issuers, ", ") + "]\n"
 	check, err := yamledit.Decode([]byte(out))
 	if err != nil || len(check) != 1 || len(check[0].Content) == 0 || yamledit.Get(check[0].Content[0], "certificates") == nil {
-		return fmt.Errorf("can't add certificates.issuers to %s: it is not one block mapping", file)
+		return false, fmt.Errorf("can't add certificates.issuers to %s: it is not one block mapping", file)
 	}
-	return os.WriteFile(file, []byte(out), 0o644)
+	if err := os.WriteFile(file, []byte(out), 0o644); err != nil {
+		return false, err
+	}
+	return true, nil
 }
 
-func readExistingSolvers(file, rel, cluster string) ([]entail.DNS01Solver, error) {
+func readExistingSolvers(file, rel, configsRel, cluster string) ([]entail.DNS01Solver, error) {
 	raw, err := os.ReadFile(file)
 	if errors.Is(err, os.ErrNotExist) {
 		return nil, nil
@@ -201,7 +204,7 @@ func readExistingSolvers(file, rel, cluster string) ([]entail.DNS01Solver, error
 		return nil, err
 	}
 	if !strings.HasPrefix(string(raw), clusterSyncHeader) {
-		return nil, fmt.Errorf("%s is not as autark8s wrote it: restore it or run `autark8s cluster sync %s --files-only`", rel, cluster)
+		return nil, fmt.Errorf("%s is not as autark8s wrote it: restore it from git, or remove %s from %s first and then run `autark8s cluster sync %s --files-only`", rel, selfSignedEntry, configsRel, cluster)
 	}
 	dec := yaml.NewDecoder(bytes.NewReader(raw))
 	for {

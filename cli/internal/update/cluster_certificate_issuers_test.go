@@ -176,3 +176,29 @@ func TestClusterCertificateIssuersV01ProjectWithoutCertificatesSeedsLegacyLEAndS
 		t.Errorf("ci.yaml:\n%s", got)
 	}
 }
+
+func TestClusterCertificateIssuersRefusesModifiedClusterIssuersWithWorkingAdvice(t *testing.T) {
+	t.Parallel()
+	root := t.TempDir()
+	write(t, root, "autark8s.yaml", "certificates:\n  issuers:\n    letsencrypt-dns01:\n      acme:\n        server: https://acme-v02.api.letsencrypt.org/directory\n        challenge: dns01\n")
+	writeClusterEntry(t, root, "combo")
+	write(t, root, "topology/clusters/combo.yaml", "name: combo\n")
+	write(t, root, "kubernetes/combo/controllers/dns-main.sops.yaml", "kind: Secret\n")
+	write(t, root, "kubernetes/combo/configs/kustomization.yaml", "kind: Kustomization\nresources:\n  - ../../autark8s/configs/selfsigned-issuer\n")
+	write(t, root, "kubernetes/combo/configs/generated/clusterissuers.yaml", "# hand edited\napiVersion: cert-manager.io/v1\nkind: ClusterIssuer\n")
+
+	_, err := (update.ClusterCertificateIssuers{}).Apply(update.Env{Root: root})
+	if err == nil {
+		t.Fatal("expected refusal for hand-edited clusterissuers.yaml")
+	}
+	for _, want := range []string{
+		"kubernetes/combo/configs/generated/clusterissuers.yaml",
+		"restore it from git",
+		"remove ../../autark8s/configs/selfsigned-issuer from kubernetes/combo/configs/kustomization.yaml first",
+		"autark8s cluster sync combo --files-only",
+	} {
+		if !strings.Contains(err.Error(), want) {
+			t.Errorf("error %q missing %q", err.Error(), want)
+		}
+	}
+}

@@ -116,7 +116,10 @@ func TestForAllowsLegacyClusterWithACMEEmailAlongsideCustomIssuers(t *testing.T)
 	certs := "certificates:\n  issuers:\n    letsencrypt-dns01: { acme: { server: https://acme-v02.api.letsencrypt.org/directory, email: admin@example.com, challenge: dns01 } }\n    company-ca: { acme: { server: https://acme.corp.internal:8443/acme/acme/directory, challenge: dns01 } }\n"
 	root := domainProject(t, "dns: { infra: { zone: infra.example.com } }\n"+certs)
 	write(t, root, "kubernetes/t/configs/kustomization.yaml", "kind: Kustomization\nresources:\n  - "+letsencrypt+"\n")
-	sync(t, root)
+	p := sync(t, root)
+	if !p.HasACMEIssuers || len(p.WaitingACMEIssuers) != 0 {
+		t.Errorf("HasACMEIssuers=%v WaitingACMEIssuers=%v, want true and empty on legacy v0.1 cluster", p.HasACMEIssuers, p.WaitingACMEIssuers)
+	}
 	if got := read(t, root, varsFile); !strings.Contains(got, "  ACME_EMAIL: admin@example.com\n") {
 		t.Errorf("cluster-vars.yaml lacks ACME_EMAIL:\n%s", got)
 	}

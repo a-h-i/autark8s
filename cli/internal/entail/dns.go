@@ -558,7 +558,7 @@ func (p *Plan) planDNS(controllers, configs string, dns []DNSProvider, allCerts,
 		}
 	}
 	if len(b.providers) > 0 {
-		if err := p.refuseOwnDNS(own, ownConfigs, b.hasACMESolvers, len(allCerts.Issuers) > 0); err != nil {
+		if err := p.refuseOwnDNS(path.Base(path.Dir(controllers)), own, ownConfigs, b.hasACMESolvers, len(allCerts.Issuers) > 0); err != nil {
 			return b, err
 		}
 		if err := p.noteDNSEntries(own, ownConfigs, b.providers, b.hasACMESolvers, b.hasIssuers); err != nil {
@@ -658,7 +658,7 @@ type ownedList struct {
 }
 
 // refuseOwnDNS refuses what the cluster's own kustomizations list that the generated ones bring.
-func (p *Plan) refuseOwnDNS(controllers, configs string, hasACMESolvers, legacyRefuseIssuer bool) error {
+func (p *Plan) refuseOwnDNS(cluster, controllers, configs string, hasACMESolvers, legacyRefuseIssuer bool) error {
 	controllersParts := slices.Clone(platformExternalDNS)
 	if hasACMESolvers {
 		controllersParts = append(controllersParts, platformBridge...)
@@ -677,6 +677,9 @@ func (p *Plan) refuseOwnDNS(controllers, configs string, hasACMESolvers, legacyR
 			}
 			for _, v := range values {
 				if v = path.Clean(v); v == path.Clean(part.entry) || strings.HasSuffix(part.entry, "/") && strings.HasPrefix(v, part.entry) {
+					if own.file == configs && !hasACMESolvers {
+						return fmt.Errorf("%s lists %s under %s, which cannot be used beside a DNS writer file: remove it there, and list any issuer this cluster should run under certificates.issuers in topology/clusters/%s.yaml; a cluster still on v0.1's external-dns keeps its entries until its records move, so remove its writer file instead, as %s says", own.file, v, part.list, cluster, dnsRunbook)
+					}
 					return fmt.Errorf("%s lists %s under %s, which the cluster's DNS providers in autark8s.yaml bring: remove it there, as %s lists it; a cluster still on v0.1's external-dns keeps its entries until its records move, so remove its writer file instead, as %s says", own.file, v, part.list, Folder, dnsRunbook)
 				}
 			}

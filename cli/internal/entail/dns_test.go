@@ -600,8 +600,9 @@ func TestAnExternalDNSLeavesTheNamesOfALowerZoneToItsProviderBeforeThatProviders
 	if !slices.Equal(p.Unwritten, []string{"main"}) {
 		t.Fatalf("unwritten %v", p.Unwritten)
 	}
-	if again := find(t, documents[object](t, build(t, root, "kubernetes/t/controllers")), "HelmRelease", "external-dns-aws"); !strings.Contains(fmt.Sprint(again.Spec["values"]), "excludeDomains:[ci.example.com]") {
-		t.Errorf("the upper zone's external-dns writes the names of a lower zone whose provider has no writer file yet: %s", again.Spec["values"])
+	upper := fmt.Sprint(find(t, documents[object](t, build(t, root, "kubernetes/t/controllers")), "HelmRelease", "external-dns-aws").Spec["values"])
+	if !strings.Contains(upper, "excludeDomains:[ci.example.com]") {
+		t.Errorf("the upper zone's external-dns writes the names of a lower zone whose provider has no writer file yet: %s", upper)
 	}
 }
 
@@ -747,7 +748,15 @@ func TestDNSRefusesLegacyLetsEncryptWhenWriterExistsAndClusterOptsOut(t *testing
 	setIssuers(t, root, "certificates: { issuers: [] }\n")
 	write(t, root, "kubernetes/t/configs/kustomization.yaml", "kind: Kustomization\nresources:\n  - ../../autark8s/configs/letsencrypt-dns01\n")
 	_, err := For(root, "t", twoProviders[:1])
-	if err == nil || !strings.Contains(err.Error(), "which the cluster's DNS providers in autark8s.yaml bring") {
-		t.Fatalf("got %v, want legacy letsencrypt-dns01 refusal", err)
+	if err == nil {
+		t.Fatal("expected legacy letsencrypt-dns01 refusal")
+	}
+	for _, want := range []string{"certificates.issuers", "topology/clusters/t.yaml", "so remove its writer file instead"} {
+		if !strings.Contains(err.Error(), want) {
+			t.Errorf("got %q, missing %q", err.Error(), want)
+		}
+	}
+	if strings.Contains(err.Error(), "as generated lists it") {
+		t.Errorf("got %q, should not claim generated lists the issuer when opted out", err.Error())
 	}
 }
