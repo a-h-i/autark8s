@@ -11,9 +11,18 @@ import (
 
 func TestHelpIsAboutTheCommandAsked(t *testing.T) {
 	requests := fakeEngine(t, answer(dev))
-	for _, args := range []string{"server create --help", "server create -h", "server create -help", "help server create"} {
+	for args, want := range map[string]string{
+		"server create --help":            "--ssh-key",
+		"server create -h":                "--ssh-key",
+		"server create -help":             "--ssh-key",
+		"help server create":              "--ssh-key",
+		"server rm srv-1 --help=false":    "autark8s-dev server rm",
+		"server rm srv-1 -h=false":        "autark8s-dev server rm",
+		"server rm srv-1 -help=0":         "autark8s-dev server rm",
+		"server rm srv-1 --help --help=0": "autark8s-dev server rm",
+	} {
 		status, stdout, stderr := cli(strings.Fields(args)...)
-		if status != 0 || stderr != "" || !strings.Contains(stdout, "--ssh-key") || strings.Contains(stdout, "vswitch create") {
+		if status != 0 || stderr != "" || !strings.Contains(stdout, want) || strings.Contains(stdout, "vswitch create") {
 			t.Errorf("%s: exit %d, printed %q and %q", args, status, stdout, stderr)
 		}
 	}
@@ -61,7 +70,8 @@ func TestAnUnknownCommandIsNamedAndNeverSucceeds(t *testing.T) {
 
 func TestAFlagBeforeTheCommandSendsNothing(t *testing.T) {
 	requests := fakeEngine(t, answer(dev))
-	for _, args := range []string{"--json server ls", "server --json ls", "server --json --json ls", "server --namespace dev rm srv-1"} {
+	for _, args := range []string{"--json server ls", "server --json ls", "server --json --json ls", "server --namespace dev rm srv-1",
+		"server --help ls", "--help server ls", "--version server ls"} {
 		status, stdout, stderr := cli(strings.Fields(args)...)
 		if status != 2 || stdout != "" || !strings.Contains(stderr, "name the command first") {
 			t.Errorf("%s: exit %d, printed %q and %q", args, status, stdout, stderr)

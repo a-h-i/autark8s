@@ -118,6 +118,10 @@ func (l *commandLine) leaf(of noun, use, short, long string) *cobra.Command {
 	send := of(name, cmd.Flags())
 	cmd.Flags().Bool("json", false, "print JSON for scripts")
 	cmd.RunE = func(cmd *cobra.Command, args []string) error {
+		// A help flag never sends a request, also one given as false, which Cobra runs the command for.
+		if cmd.Flags().Changed("help") {
+			return cmd.Help()
+		}
 		l.status = l.carryOut(cmd, send, args)
 		return nil
 	}
@@ -158,15 +162,17 @@ func (l *commandLine) addHelp(root *cobra.Command) {
 // flagBeforeCommand is a flag that stands where a command's name is due, or "" when there is none.
 func flagBeforeCommand(root *cobra.Command, args []string) string {
 	cmd := root
-	for _, arg := range args {
+	isName := func(arg string) bool { return !strings.HasPrefix(arg, "-") }
+	for n, arg := range args {
 		if !cmd.HasSubCommands() {
 			break
 		}
 		if len(arg) > 1 && strings.HasPrefix(arg, "-") {
-			if !slices.Contains([]string{"-h", "--help", "--version"}, arg) {
-				return arg
+			alone := !slices.ContainsFunc(args[n+1:], isName)
+			if alone && slices.Contains([]string{"-h", "--help", "--version"}, arg) {
+				continue
 			}
-			continue
+			return arg
 		}
 		i := slices.IndexFunc(cmd.Commands(), func(c *cobra.Command) bool { return c.Name() == arg })
 		if i < 0 {
