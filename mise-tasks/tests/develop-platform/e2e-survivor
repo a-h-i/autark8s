@@ -1,0 +1,94 @@
+#!/usr/bin/env -S scripts/traced bats
+#MISE description="Tests for the end-to-end test's survivor stage"
+#MISE sources=[
+#MISE   "scripts/traced",
+#MISE   "tests/e2e/**",
+#MISE   "tests/scripts/e2e_run.bash",
+#MISE   "tests/scripts/fixtures/lost3/plan",
+#MISE ]
+#MISE outputs=[".cache/test-notes/develop-platform-e2e-survivor"]
+#MISE output="summary"
+#MISE cache={enabled=true, command_inputs=["scripts/test-capabilities"]}
+# shellcheck shell=bats
+# shellcheck disable=SC1091,SC2154 # setup and the variables come from the file `load` reads.
+# This Source Code Form is subject to the terms of the Mozilla Public
+# License, v. 2.0. If a copy of the MPL was not distributed with this
+# file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+# The survivor stage of tests/e2e/run: its breaks, and its judgements of a sync's plan and of the ticks of the pod on the worker.
+
+load ../../../tests/scripts/e2e_run
+
+@test "survivor accepts its breaks and refuses the cluster and host breaks" {
+  require_cluster_tools
+  for step in snapshot gone recover object secret claim gap plan etcd pod settled; do
+    run env STUB_NO_CLUSTER=1 "$repo/tests/e2e/run" survivor --break "$step"
+    [ "$status" -eq 1 ]
+    [[ "$output" == *"survivor stage needs DNS, registry and OIDC users"* ]]
+  done
+  for step in commit oidc vms; do
+    run "$repo/tests/e2e/run" survivor --break "$step"
+    [ "$status" -eq 1 ]
+    [[ "$output" == *"usage:"* ]]
+  done
+}
+
+# The plan of a run that lost small-cp-1, with the same lines for small-cp-3.
+survivor_said() {
+  source "$repo/tests/e2e/survivor.sh"
+  pairs=(small-cp-1=small-host small-cp-3=small-host-3) plan=$BATS_TEST_TMPDIR/plan copy=$BATS_TEST_TMPDIR/copy
+  { grep -v '^Plan' "$repo/tests/scripts/fixtures/lost3/plan" && sed -n '/small-cp-1/{s/small-cp-1/small-cp-3/; s/"small-host"/"small-host-3"/; p}' "$repo/tests/scripts/fixtures/lost3/plan" && echo 'Plan: 8 to add, 1 to change, 2 to destroy.'; } >"$plan"
+}
+
+@test "survivor goes on with a plan that makes the lost control planes" {
+  survivor_said
+  run e2e_survivor_plan_refused "$plan" "${pairs[@]}"
+  [[ $status -eq 0 && -z $output ]]
+}
+
+@test "survivor stops at a plan that does anything else" {
+  survivor_said
+  local talos='module.cluster.module.talos_cluster.talos_cluster.this' line
+  for line in "$talos must be replaced" "$talos will be created" "$talos is tainted, so it must be replaced" \
+    'module.host["small-host-2"].module.vm["small-cp-2"].libvirt_domain.this will be updated in-place' \
+    'module.host["small-host-2"].module.vm["small-cp-2"].libvirt_volume.system_controlplane[0] must be replaced' \
+    'module.host["small-host-2"].module.vm["small-cp-2"].terraform_data.config_iso must be replaced' \
+    'module.host["small-host-2"].module.vm["small-worker-2"].libvirt_domain.this will be created' \
+    'module.host["small-host-3"].module.vm["small-cp-3"].libvirt_volume.system_controlplane[0] will be destroyed'; do
+    { echo "  # $line" && cat "$plan"; } >"$copy"
+    run e2e_survivor_plan_refused "$copy" "${pairs[@]}"
+    [ "$output" = "unexpected: $line" ]
+  done
+}
+
+@test "survivor stops at a plan that starts an old VM, keeps an old disk or makes nothing" {
+  survivor_said
+  local vm='module.host["small-host-3"].module.vm["small-cp-3"]'
+  sed '/small-cp-3.*libvirt_domain/s/will be created/will be updated in-place/' "$plan" >"$copy"
+  run e2e_survivor_plan_refused "$copy" "${pairs[@]}"
+  [ "$output" = "unexpected: $vm.libvirt_domain.this will be updated in-place
+missing: a new VM for small-cp-3" ]
+  grep -v 'small-cp-3.*system_controlplane' "$plan" >"$copy"
+  run e2e_survivor_plan_refused "$copy" "${pairs[@]}"
+  [ "$output" = "missing: a new system disk for small-cp-3" ]
+  : >"$copy"
+  run e2e_survivor_plan_refused "$copy" "${pairs[@]}"
+  [ "${#lines[@]}" -eq 4 ]
+}
+
+@test "survivor sees a pod that stood still, also when its clock did" {
+  source "$repo/tests/e2e/survivor.sh"
+  run e2e_survivor_gap 100 110 < <(seq 98 109)
+  [[ $status -eq 0 && -z $output ]]
+  run e2e_survivor_gap 100 140 < <(
+    seq 98 105
+    seq 135 140
+  )
+  [ "$output" = "no tick for 30 s" ]
+  run e2e_survivor_gap 100 140 < <(seq 98 110)
+  [ "$output" = "the last tick is 30 s old" ]
+  run e2e_survivor_gap 100 110 < <(seq 104 110)
+  [ "$output" = "the first tick is 4 s after the loss" ]
+  run e2e_survivor_gap 100 110 </dev/null
+  [ "$output" = "no tick" ]
+}

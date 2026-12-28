@@ -20,11 +20,13 @@ export TALOSCONFIG="$(autark8s cluster talosconfig <cluster>)"
 
 - Expected: no error.
 
-Then follow your case, here and in step 4.
+Then follow your case. You need the same one again in step 4.
 
 <!-- tabs -->
 
-**etcd says `no leader`**
+**Other control planes are lost**
+
+For an etcd that says `no leader`.
 
 1. **Save the state first:**
 
@@ -52,9 +54,9 @@ Then follow your case, here and in step 4.
    - **A VM is `shut off`:** [start it](../troubleshooting/control-plane-vm-stopped.md) instead. You may lose nothing.
    - **Anything else is left, or a host doesn't answer:** stop. That disk may hold newer state.
 
-**etcd has failed, or has no data**
+**It is the only control plane**
 
-Only for a cluster whose one control plane this is, with a snapshot of it. A move's `etcd-before-move.snapshot` isn't one to use: a restore from it isn't tested.
+For an etcd that has failed or has no data, with a snapshot of this control plane. A move's `etcd-before-move.snapshot` isn't one to use: a restore from it isn't tested.
 
 1. **Find out why etcd doesn't run:**
 
@@ -123,11 +125,11 @@ talosctl -n <ip> get machinestatus
 
 ## 4. Start etcd from the snapshot
 
-Don't run `autark8s cluster bootstrap`, or `talosctl bootstrap` without a snapshot: both start an empty cluster. Follow your case instead.
+Don't run `autark8s cluster bootstrap`, or `talosctl bootstrap` without a snapshot: both start an empty cluster. Follow the same case as in step 1 instead: the other one restores another file.
 
 <!-- tabs -->
 
-**etcd says `no leader`**
+**Other control planes are lost**
 
 1. **Recover:**
 
@@ -178,7 +180,9 @@ Don't run `autark8s cluster bootstrap`, or `talosctl bootstrap` without a snapsh
    - `talos_cluster.this` is neither created nor replaced.
    - Nothing is destroyed or replaced but `terraform_data.config_iso` of the lost ones.
 
-**etcd has failed, or has no data**
+   Above the plan, OpenTofu may say that VMs or volumes of the lost ones have `been deleted`: that is the loss.
+
+**It is the only control plane**
 
 1. **Look at the plan, and answer no when it asks:**
 
