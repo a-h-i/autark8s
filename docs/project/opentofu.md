@@ -13,10 +13,10 @@ autark8s cluster add <cluster> --host <host> --api-hostname <name> \
 
 The first cluster's bucket becomes the project's default, `state.default.s3` in `autark8s.yaml`; a later cluster without the `--state-s3-*` flags takes it.
 
-| Flag                                                            | Meaning                                                                                                                                                                                              |
-| --------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `--modules`                                                     | Where the platform's modules are, by default the CLI's own release: the `oci://` address of the module package, with `?tag=@AUTARK8S_TAG@` for one release (`autark8s update` moves it), or a folder |
-| `--state-s3-bucket`, `--state-s3-endpoint`, `--state-s3-region` | This root's state bucket, all three together; without them, the project's default                                                                                                                    |
+| Flag                                                            | Meaning                                                                                                                                                                                                                                                  |
+| --------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `--modules`                                                     | Where the platform's modules are, by default the CLI's own release: the `oci://` address of the module package, with `?tag=@AUTARK8S_TAG@` for one release (`autark8s update` moves it), or a folder. An absolute folder is written relative to the root |
+| `--state-s3-bucket`, `--state-s3-endpoint`, `--state-s3-region` | This root's state bucket, all three together; without them, the project's default                                                                                                                                                                        |
 
 ## What a root holds
 
