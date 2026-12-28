@@ -12,6 +12,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/spf13/pflag"
+
 	"github.com/a-h-i/autark8s/dev-platform/protocol"
 )
 
@@ -141,4 +143,40 @@ func TestTabIsQuietWhenTheEngineIsAbsentFailsOrDoesNotAnswer(t *testing.T) {
 		})
 	}
 	close(release)
+}
+
+// A command added without saying what Tab offers for it fails here.
+func TestTabOffersAValueForEveryArgumentAndNoFilesForAFlagThatTakesNone(t *testing.T) {
+	namesEngine(t)
+	// These take a new name or no argument at all.
+	nothingToOffer := []string{
+		"namespace create", "namespace ls", "server create", "server ls", "vswitch create", "vswitch ls", "service ls",
+		"zone add", "zone ls", "repo add", "repo ls", "git-key add", "git-key ls", "bucket add", "bucket ls", "user add", "user ls",
+		"ca show", "ca rm",
+	}
+	files := []string{"description", "image", "key", "ssh-key"}
+	for _, noun := range (&commandLine{}).tree().Commands() {
+		if noun.Name() == "help" || noun.Name() == "completion" {
+			continue
+		}
+		for _, leaf := range noun.Commands() {
+			command := noun.Name() + " " + leaf.Name()
+			words := []string{noun.Name(), leaf.Name()}
+			if leaf.Flags().Lookup("namespace") != nil {
+				words = append(words, "--namespace", "dev")
+			}
+			if offered := tab(t, append(words, "")...); (len(offered) == 0) != slices.Contains(nothingToOffer, command) {
+				t.Errorf("%s: Tab offers %q", command, offered)
+			}
+			leaf.Flags().VisitAll(func(f *pflag.Flag) {
+				if f.NoOptDefVal != "" || slices.Contains(files, f.Name) {
+					return
+				}
+				_, stdout, _ := cli("__complete", noun.Name(), leaf.Name(), "--"+f.Name, "")
+				if !strings.HasSuffix(stdout, "\n:4\n") && stdout != ":4\n" {
+					t.Errorf("%s --%s: Tab would offer files: %q", command, f.Name, stdout)
+				}
+			})
+		}
+	}
 }
