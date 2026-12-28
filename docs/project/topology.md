@@ -123,6 +123,7 @@ certificates:
 - **Without `certificates`, or with `issuers: []`,** the cluster renders zero `ClusterIssuer`s (while keeping `external-dns` if it has a DNS writer file, and keeping `controllers/cert-manager` for namespace-scoped `Issuer`s).
 - **Selected ACME issuers** wait without failing until the cluster has at least one DNS writer file (`controllers/dns-<provider>.sops.yaml`). `selfsigned` renders immediately.
 - **Order does not matter:** `cluster sync` sorts `ClusterIssuer` manifests by `metadata.name`. Duplicate entries, non-DNS-1123 names, and unknown issuer names are refused by `autark8s check` and `autark8s cluster sync`.
+- **Shipped apps** (`forgejo`, `lgtm`, `radar`) take their certificates from the issuer named `letsencrypt-dns01`, so a cluster that runs them needs that issuer, or a patch of their `issuerRef`.
 
 ### The node network
 
