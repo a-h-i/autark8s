@@ -1,4 +1,4 @@
-Status: draft
+Status: approved 2026-12-28
 
 # `cluster upgrade` verifies the cluster after the upgrade: scenarios
 
