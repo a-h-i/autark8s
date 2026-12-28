@@ -2489,12 +2489,12 @@ web_docs_alert() {
   for quote in '"' "'"; do
     web_docs_tree
     web_docs_alert https://autark8s.org/docs/latest/runbooks/two/
-    sed -i "s/runbook_url/${quote}runbook_url${quote}/" "$fx/kubernetes/configs/demo/alerts.yaml"
+    sed_file "s/runbook_url/${quote}runbook_url${quote}/" "$fx/kubernetes/configs/demo/alerts.yaml"
     run autark8s_check --root "$fx" --only web-docs
     [ "$status" -eq 0 ] || {
       echo "$output"; return 1
     }
-    sed -i 's|runbooks/two|runbooks/three|' "$fx/kubernetes/configs/demo/alerts.yaml"
+    sed_file 's|runbooks/two|runbooks/three|' "$fx/kubernetes/configs/demo/alerts.yaml"
     run autark8s_check --root "$fx" --only web-docs
     [ "$status" -eq 1 ]
     [[ "$output" == *"runbook_url names runbooks/three, which web-docs/nav.yaml has no page for"* ]]
