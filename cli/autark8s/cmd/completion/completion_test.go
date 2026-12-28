@@ -5,11 +5,14 @@
 package completion
 
 import (
+	"bytes"
 	"context"
 	"errors"
+	"io"
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/spf13/cobra"
@@ -120,5 +123,95 @@ func TestOnlyNamesTheSchemasAllowAreOffered(t *testing.T) {
 	vms := func(string) ([]string, error) { return append([]string{"ci/worker-1"}, refused...), nil }
 	if offers, _ := Names(vms)(cmd, nil, ""); !slices.Equal(offers, []string{"ci/worker-1"}) {
 		t.Errorf("a VM: %q", offers)
+	}
+}
+
+func TestARepeatedFlagOffersNoNameTwice(t *testing.T) {
+	root := t.TempDir()
+	if err := os.WriteFile(filepath.Join(root, "autark8s.yaml"), nil, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	listed := func(string) ([]string, error) { return []string{"atlas", "borealis"}, nil }
+	for _, c := range []struct{ typed, offers []string }{
+		{[]string{"--host", "atlas", "--host", ""}, []string{"borealis"}},
+		{[]string{"--host=borealis", "--host="}, []string{"atlas"}},
+		{[]string{"--host", "atlas", "--h"}, []string{"--help", "--host"}},
+	} {
+		cmd := &cobra.Command{Use: "add", Run: func(*cobra.Command, []string) {}}
+		flags.AddProject(cmd)
+		cmd.Flags().StringSlice("host", nil, "")
+		if err := cmd.RegisterFlagCompletionFunc("host", Unused("host", Value(listed))); err != nil {
+			t.Fatal(err)
+		}
+		var out bytes.Buffer
+		cmd.SetOut(&out)
+		cmd.SetErr(io.Discard)
+		cmd.SetArgs(append([]string{cobra.ShellCompRequestCmd, "--project", root}, c.typed...))
+		if err := cmd.Execute(); err != nil {
+			t.Fatal(err)
+		}
+		var offers []string
+		for _, line := range strings.Split(strings.TrimSpace(out.String()), "\n") {
+			if name, _, _ := strings.Cut(line, "\t"); !strings.HasPrefix(name, ":") {
+				offers = append(offers, name)
+			}
+		}
+		slices.Sort(offers)
+		if !slices.Equal(offers, c.offers) {
+			t.Errorf("%q: %q", c.typed, offers)
+		}
+	}
+}
+
+func TestThePoolsAndVMsOfTheTypedCluster(t *testing.T) {
+	root := t.TempDir()
+	for path, text := range map[string]string{
+		"autark8s.yaml":                     "",
+		"topology/clusters/ci.yaml":         "node_pools: { runners: { nodes: { ci-runner: {}, '$(id)': {} } }, controlplane: { nodes: { ci-control: {} } }, 'a b': {} }\n",
+		"topology/clusters/production.yaml": "node_pools: { workers: { nodes: { production-worker: {} } } }\n",
+	} {
+		if err := os.MkdirAll(filepath.Join(root, filepath.Dir(path)), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(root, path), []byte(text), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	cmd := &cobra.Command{}
+	cmd.SetContext(context.Background())
+	flags.AddProject(cmd)
+	if err := cmd.ParseFlags([]string{"--project", root}); err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range []struct {
+		args         []string
+		pools, nodes []string
+	}{
+		{[]string{"ci"}, []string{"controlplane", "runners"}, []string{"ci-control", "ci-runner"}},
+		{nil, nil, nil},
+		{[]string{"gone"}, nil, nil},
+	} {
+		for _, f := range []struct {
+			complete cobra.CompletionFunc
+			offers   []string
+		}{{Pool, c.pools}, {Node, c.nodes}} {
+			offers, directive := f.complete(cmd, c.args, "")
+			if !slices.Equal(offers, f.offers) || directive != cobra.ShellCompDirectiveNoFileComp {
+				t.Errorf("after %q: %q, %d, want %q", c.args, offers, directive, f.offers)
+			}
+		}
+	}
+}
+
+func TestTheCLIsOwnWordsAreOfferedOutsideAProject(t *testing.T) {
+	cmd := &cobra.Command{}
+	cmd.SetContext(context.Background())
+	flags.AddProject(cmd)
+	if err := cmd.ParseFlags([]string{"--project", t.TempDir()}); err != nil {
+		t.Fatal(err)
+	}
+	offers, directive := Words("os:reader", "os:etcd:backup")(cmd, nil, "")
+	if !slices.Equal(offers, []string{"os:reader", "os:etcd:backup"}) || directive != cobra.ShellCompDirectiveNoFileComp {
+		t.Errorf("%q, %d", offers, directive)
 	}
 }

@@ -94,7 +94,11 @@ else
   unreleased="It leaves \`docs/releases/unreleased\` as it is: \`$newest\` is a newer line, and its next release has yet to carry those notes."
 fi
 if git cat-file -e "$tag:$journey/$tag" 2>/dev/null; then
-  unreleased+=" The update journey's scripts of $tag come along in \`$journey/$tag/\`."
+  unreleased+=" The update journey's scripts of $tag come along in \`$journey/$tag/\`"
+  if [[ $line == "$newest" ]]; then
+    unreleased+=", and those \`main\` still has unchanged are deleted from \`$journey/unreleased\`"
+  fi
+  unreleased+=.
 fi
 body="Adds the notes of $tag, released from \`$line\`, so \`main\` holds every release's notes. $unreleased
 

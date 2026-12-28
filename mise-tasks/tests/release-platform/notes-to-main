@@ -160,7 +160,7 @@ journey_scripts() {
   [ "$status" -eq 0 ]
   [ "$(origin diff --no-renames --name-status main release-notes/v0.0.7)" = "$(printf 'A\tdocs/releases/v0.0.7.md\nD\ttests/update-journey/unreleased/01-same.sh\nA\ttests/update-journey/v0.0.7/01-same.sh\nA\ttests/update-journey/v0.0.7/02-changed.sh')" ]
   [[ $(origin ls-tree release-notes/v0.0.7 tests/update-journey/v0.0.7/01-same.sh) == 100755* ]]
-  grep -qF 'scripts of v0.0.7 come along in `tests/update-journey/v0.0.7/`' "$GH_LOG"
+  grep -qF 'scripts of v0.0.7 come along in `tests/update-journey/v0.0.7/`, and those `main` still has unchanged are deleted from `tests/update-journey/unreleased`.' "$GH_LOG"
 }
 
 @test "leaves the update journey's unreleased scripts when a newer line has a release branch" {
@@ -169,6 +169,7 @@ journey_scripts() {
   run "$repo/scripts/notes-to-main" v0.0.7
   [ "$status" -eq 0 ]
   [ "$(origin diff --no-renames --name-status main release-notes/v0.0.7 -- tests)" = "$(printf 'A\ttests/update-journey/v0.0.7/01-same.sh\nA\ttests/update-journey/v0.0.7/02-changed.sh')" ]
+  grep -q 'scripts of v0\.0\.7 come along in `tests/update-journey/v0\.0\.7/`\.$' "$GH_LOG"
 }
 
 @test "starts from main as origin has it now, not as it was fetched" {

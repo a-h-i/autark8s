@@ -7,6 +7,8 @@
   gather_facts: false
   serial: 1
   vars:
+    # A command on the host then runs to its end when the connection to it is lost.
+    ansible_ssh_use_tty: false
     # Extra ssh options for the unlock, such as a jump host.
     reboot_ssh_args: []
     # The command that reboots the host.

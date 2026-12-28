@@ -14,6 +14,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"time"
 
 	"github.com/a-h-i/autark8s/dev-platform/protocol"
 )
@@ -170,7 +171,7 @@ func (e *Engine) unitUp(ctx context.Context, name string, kind protocol.ServiceK
 		return false, nil
 	}
 	if running || state == protocol.ServiceStarting {
-		if err := e.services.Containers.Stop(ctx, unit); err != nil {
+		if err := e.stopUnit(ctx, unit); err != nil {
 			return false, err
 		}
 	}
@@ -179,12 +180,12 @@ func (e *Engine) unitUp(ctx context.Context, name string, kind protocol.ServiceK
 		return false, err
 	}
 	if err := e.services.Containers.Start(ctx, unit, in, c); err != nil {
-		return false, errors.Join(err, e.services.Containers.Stop(ctx, unit))
+		return false, errors.Join(err, e.stopUnit(ctx, unit))
 	}
 	if err := ready(ctx); err != nil {
 		return false, errors.Join(reworded(err, func(message string) string {
 			return message + ": journalctl --user -u " + unit + " says why"
-		}), e.services.Containers.Stop(ctx, unit))
+		}), e.stopUnit(ctx, unit))
 	}
 	return true, nil
 }
@@ -213,37 +214,96 @@ func (e *Engine) comeUp(ctx context.Context, ns namespaceRecord, kind protocol.S
 	case protocol.ServiceOIDC:
 		start = e.oidcStart
 	}
+	failure = start(ctx, ns, restart)
+	ending, cancel := afterRequest(ctx)
+	defer cancel()
 	down := false
-	if failure = start(ctx, ns, restart); failure != nil {
+	if failure != nil {
+		if errorCode(failure) == "" {
+			failure = answered(failure)
+		}
 		unit := serviceUnit(ns.Name, kind)
-		reading, cancel := context.WithTimeout(context.WithoutCancel(ctx), killTimeout)
-		defer cancel()
-		state, stateErr := e.serviceState(reading, unit)
+		state, stateErr := e.serviceState(ending, unit)
 		switch {
 		case stateErr != nil:
 			failure = errors.Join(failure, stateErr)
 		case state == protocol.ServiceRunning:
-			failure = errors.Join(reworded(failure, func(message string) string { return message + ". The " + serviceName(kind) + " service still runs" }), failure)
+			certificate, unread := e.servedCertificate(ending, ns.Name, kind)
+			failure = errors.Join(reworded(failure, func(message string) string {
+				return message + ". The " + serviceName(kind) + " service still runs" + certificate
+			}), failure, unread)
 		default:
 			down = true
-			failure = errors.Join(failure, e.services.Containers.Stop(ctx, unit))
+			failure = errors.Join(failure, e.services.Containers.Stop(ending, unit))
 		}
 	}
-	return failure, e.store.inTx(ctx, func(tx storeTx) error { return tx.setServiceFailed(ctx, ns.Name, kind, down) })
+	return failure, e.store.inTx(ending, func(tx storeTx) error { return tx.setServiceFailed(ending, ns.Name, kind, down) })
 }
 
-// upWhenRecorded brings a namespace's service that starts on demand up when the record holds one. It logs why one did not
-// come up, and fails only to record that.
-func (e *Engine) upWhenRecorded(ctx context.Context, ns namespaceRecord, kind protocol.ServiceKind, restart bool) error {
+// afterRequest is a context to stop and record a service that did not come up in, also once the request's time has ended.
+func afterRequest(ctx context.Context) (context.Context, context.CancelFunc) {
+	return context.WithTimeout(context.WithoutCancel(ctx), killTimeout)
+}
+
+// stopUnit stops a service's unit, also once the request's time has ended.
+func (e *Engine) stopUnit(ctx context.Context, unit string) error {
+	ending, cancel := afterRequest(ctx)
+	defer cancel()
+	return e.services.Containers.Stop(ending, unit)
+}
+
+// upWhenRecorded brings a namespace's service that starts on demand up when the record holds one. It logs and answers why
+// one did not come up, and fails only to record that.
+func (e *Engine) upWhenRecorded(ctx context.Context, ns namespaceRecord, kind protocol.ServiceKind, restart bool) (failure, err error) {
 	_, found, err := e.store.service(ctx, ns.Name, kind)
 	if err != nil || !found {
-		return err
+		return nil, err
 	}
-	failure, err := e.comeUp(ctx, ns, kind, restart)
+	failure, err = e.comeUp(ctx, ns, kind, restart)
 	if failure != nil {
 		log.Printf("the start of namespace %s's %s service failed: %v", ns.Name, serviceName(kind), failure)
 	}
-	return err
+	return failure, err
+}
+
+// startWarning says why a service's start failed, and how to try again.
+func startWarning(namespace string, kind protocol.ServiceKind, failure error) protocol.ServiceWarning {
+	return protocol.ServiceWarning{Kind: kind, Message: fmt.Sprintf("the %s service's start failed: %s. To try again, run autark8s-dev service start %s --namespace %s",
+		serviceName(kind), answered(failure).Message, kind, namespace)}
+}
+
+// answered is a failure as the engine answers it.
+func answered(err error) *protocol.Error {
+	var answer *protocol.Error
+	if errors.As(err, &answer) {
+		return answer
+	}
+	return &protocol.Error{Code: protocol.CodeInternal, Message: err.Error()}
+}
+
+// servedCertificate is what a sentence on a running service goes on with about the certificate it serves: that it ended,
+// that its CA was replaced, or when it ends. It is empty for a service with none in the record.
+func (e *Engine) servedCertificate(ctx context.Context, namespace string, kind protocol.ServiceKind) (string, error) {
+	ends, err := e.certificateEnds(ctx, namespace, kind)
+	if err != nil || ends == nil {
+		return "", err
+	}
+	held, _, err := e.store.certificate(ctx, namespace, kind)
+	if err != nil {
+		return "", err
+	}
+	ca, _, err := e.store.ca(ctx)
+	if err != nil {
+		return "", err
+	}
+	until := ends.UTC().Format(time.DateTime + " MST")
+	switch now := e.now(); {
+	case now.After(*ends):
+		return ". Its certificate ended " + until, nil
+	case checkCertificate(held, ca.Root, serviceNames(kind, e.suffix(namespace)), now) != nil:
+		return ". Its certificate is from a CA that was replaced: clients that trust this workstation's store refuse it", nil
+	}
+	return ". Its certificate ends " + until, nil
 }
 
 // ensureService starts a namespace's DNS service when it does not run, and then its ACME service, as before one of its
@@ -260,7 +320,8 @@ func (e *Engine) ensureService(ctx context.Context, name string) error {
 	if err := e.dnsUp(ctx, ns, false); err != nil {
 		return err
 	}
-	return e.upWhenRecorded(ctx, ns, protocol.ServiceACME, false)
+	_, err = e.upWhenRecorded(ctx, ns, protocol.ServiceACME, false)
+	return err
 }
 
 // serviceState is the state systemd shows a service's unit in; starting includes a unit systemd is starting again.
@@ -454,7 +515,7 @@ func (e *Engine) StartService(ctx context.Context, name string, kind protocol.Se
 		return protocol.Service{}, err
 	}
 	if kind == protocol.ServiceDNS {
-		if err := e.upWhenRecorded(ctx, ns, protocol.ServiceACME, false); err != nil {
+		if _, err := e.upWhenRecorded(ctx, ns, protocol.ServiceACME, false); err != nil {
 			return protocol.Service{}, err
 		}
 	}
