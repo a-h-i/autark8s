@@ -9,21 +9,19 @@
 
 ## Flag values
 
-Open, for the maintainer, with the approval of [the scenarios](iterations/5-flag-values-scenarios.md).
+### A repeated flag offers no name again
 
-### Does a repeated flag offer a name again?
+- **Decided (maintainer, 2026-12-28):** after `cluster add mon --host atlas --host`, Tab offers `borealis` and not `atlas`. The flag itself is still offered. It holds for `cluster add --host`, `vswitch add --cluster`, and `check --only` and `--skip`.
+- **Why:** `cluster add` and `vswitch add` refuse a name given twice, and `host configure` already offers no host twice.
+- **Its cost:** `host remove --move` and `--destroy` still offer a VM again, so flags differ until those follow.
+- **Rejected:** offering every name each time. Tab would offer what the command then refuses.
 
-- **The question:** after `cluster add mon --host atlas --host`, does Tab still offer `atlas`? It concerns `cluster add --host`, `vswitch add --cluster`, and `check --only` and `--skip`.
-- **Recommended:** no. `cluster add` and `vswitch add` refuse a name given twice, and `host configure` already offers no host twice.
-- **Its cost:** a few lines in the completion package and one unit test. `host remove --move` and `--destroy` still offer a VM again, so flags differ until those follow.
-- **The alternative:** offer every name each time. It saves those lines, and offers what the command then refuses.
+### `--degraded` and `--storage-pool` are not completed
 
-### Are `--degraded` and `--storage-pool` completed?
-
-- **The question:** the project's files know both values: the drives of the host's system array, and the volume groups of the first `--host`.
-- **Recommended:** no, both are named exceptions. `--degraded` is typed once after a drive fails, and `--storage-pool` has a default, `vms`.
+- **Decided (maintainer, 2026-12-28):** `host prove mirror --degraded` and `cluster add --storage-pool` are named exceptions, although the project's files know both values.
+- **Why:** `--degraded` is typed once after a drive fails, and `--storage-pool` has a default, `vms`.
 - **Its cost:** a drive's long id, such as `ata-EXAMPLE_HDD_6TB_S0000002`, is still copied by hand from the host file.
-- **The alternative:** complete them. A drive's id has capitals and underscores, which the filter on offered names refuses, so it needs a second pattern. `--storage-pool` has to read another flag first.
+- **Rejected:** completing them. A drive's id has capitals and underscores, which the filter on offered names refuses, so it needs a second pattern. `--storage-pool` has to read another flag first.
 - **What would change it:** someone who misses it while replacing a drive. `--degraded` would then come first.
 
 ## The iterations

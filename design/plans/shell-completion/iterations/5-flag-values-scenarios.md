@@ -1,8 +1,8 @@
-Status: draft
+Status: approved 2026-12-28
 
 # Flag values: scenarios
 
-Iteration 5 of [the plan](../design.md#iterations). Two choices are open in [the decisions](../decisions.md#flag-values).
+Iteration 5 of [the plan](../design.md#iterations). What was decided about it is in [the decisions](../decisions.md#flag-values).
 
 ## What Tab gives today
 
@@ -44,9 +44,8 @@ Of the ten, `check --only` is the one the runbooks and procedures use most.
 
 - **Given** the same project, and `autark8s cluster add mon --host atlas` typed
 - **When** I press Tab after another `--host`
-- **Then** I am offered `borealis`, and not `atlas`
+- **Then** I am offered `borealis`, and not `atlas`. `--host` itself is still offered.
 - **Proof:** a unit test in the completion package
-- **Open:** [the first question](../decisions.md#does-a-repeated-flag-offer-a-name-again)
 
 **Tab offers the node pools and the VMs of the cluster I typed**
 
@@ -87,7 +86,7 @@ A throwaway build with the ten flags showed that it can be done: the names of `f
 
 ## Out of scope
 
-- **`--degraded` and `--storage-pool`:** [the second question](../decisions.md#are---degraded-and---storage-pool-completed).
+- **`--degraded` and `--storage-pool`:** [decided](../decisions.md#--degraded-and---storage-pool-are-not-completed).
 - **Several values with commas,** such as `--host atlas,borealis` or `--role os:reader,os:operator`. Tab offers the first only.
 - **The checks of a `--checks` folder.** `--only` and `--skip` offer the built-in ones.
 - **`host remove --move` and `--destroy`** stay as they are, and offer a VM again.
