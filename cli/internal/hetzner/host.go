@@ -11,6 +11,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"unicode"
@@ -77,7 +78,22 @@ func system(ctx context.Context, root, ip string) string {
 	return "installed"
 }
 
-// List compares main addresses, including cancelled servers.
+// listedAt is the address the project records for s, among hosts keyed by address.
+func listedAt(s server, servers []server, addresses []string, hosts map[string]host) string {
+	if s.IP != "" {
+		return s.IP
+	}
+	for _, address := range addresses {
+		h := hosts[address]
+		held := slices.ContainsFunc(servers, func(other server) bool { return other.IP == address })
+		if strings.HasSuffix(h.Region, ".hetzner") && h.matches(s) && !held {
+			return address
+		}
+	}
+	return ""
+}
+
+// List compares main addresses, or provider IDs where Robot gives none, including cancelled servers.
 func List(ctx context.Context, root string, out io.Writer) error {
 	dir := topology.HostsDir(root)
 	files, err := os.ReadDir(dir)
@@ -120,7 +136,8 @@ func List(ctx context.Context, root string, out io.Writer) error {
 	}
 	row("STATE", "IP", "NUMBER", "PRODUCT", "DC", "LAST-PAYMENT", "ROBOT-NAME", "HOST-FILE", "SYSTEM")
 	for _, s := range servers {
-		h, known := hosts[s.IP]
+		address := listedAt(s, servers, addresses, hosts)
+		h, known := hosts[address]
 		state, current := "new", "-"
 		if *s.Cancelled {
 			state = "cancelled"
@@ -134,7 +151,7 @@ func List(ctx context.Context, root string, out io.Writer) error {
 			current = system(ctx, root, s.IP)
 		}
 		row(state, cmp.Or(s.IP, "-"), strconv.Itoa(s.Number), s.Product, s.DC, cmp.Or(s.Paid, "-"), cmp.Or(s.Name, "-"), cmp.Or(h.Name, "-"), current)
-		delete(hosts, s.IP)
+		delete(hosts, address)
 	}
 	for _, ip := range addresses {
 		if h := hosts[ip]; strings.HasSuffix(h.Region, ".hetzner") {

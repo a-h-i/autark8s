@@ -10,4 +10,4 @@ Status: approved 2026-12-26
 
 **How we will know:** a project made by `init` and `cluster add`, bootstrapped with a worker and no other edit, has every Flux layer Ready; the worker is [#418](https://github.com/a-h-i/autark8s/issues/418). The reference project and the fixtures build the same manifests before and after the update. No adopter reports #639 or #416 again.
 
-**Out of scope:** moving the other derived files that predate [the `generated/` rule](../../the-project-model.md#what-follows-from-the-model); removing Alloy's package from a host; a writer's credential made by a command; an ingest in more than one cluster.
+**Out of scope:** moving the other derived files that predate [the `generated/` rule](../../the-project-model.md#what-follows-from-the-model); removing Alloy's package from a host; rotating a tenant's password; an ingest in more than one cluster.
