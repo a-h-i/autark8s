@@ -27,7 +27,7 @@
 #   in-use    changes the drives of a host whose volume groups hold data, with the storage and libvirt roles alone: it shrinks
 #             an encrypted group under a volume that reaches past the new end and a plain one, then in one run deletes a partition,
 #             grows both groups, the encrypted one closed and without its keyfile and the other deactivated, and removes a third,
-#             which LVM's devices file doesn't list, with its mirror. Each run has to take exactly the steps
+#             which LVM's devices file doesn't list, with its mirror; that run is killed part way, and the next one finishes it. Each run has to take exactly the steps
 #             named for it, a second run of it has to change nothing, and what stays has to keep its layers and its content, also after a reboot.
 #             What it deleted or wiped has to read as zeros at both ends.
 #   clone     sets a mirror up, replaces it by two volume groups, `data` encrypted and `plain` not, and copies the drive of the group --only names
@@ -285,6 +285,19 @@ in_use_change() {
     || vm_die "$1, a second run: it had nothing to change, and didn't read the drives exactly once (${2%.log}-again.log)"
 }
 
+# stopped_run <what> <log> <task>: a run on the host in use that ends, as when it is killed, after the first task whose name starts so.
+stopped_run() {
+  local ansible=$HOST_VM_STATE/tree-head/ansible
+  say "$1"
+  [[ ! -e $ansible/ansible.cfg ]] || vm_die "the tree has an ansible.cfg, which this would replace"
+  printf '[defaults]\ncallback_plugins = %s\ncallbacks_enabled = stop_after\n' "$here/callbacks" >"$ansible/ansible.cfg"
+  echo "$3" >"$ansible/stop-after"
+  ! tree_play "$HOST_VM_STATE/tree-head" host "$2" --apply || vm_die "$1: the run went through ($2)"
+  rm "$ansible/ansible.cfg" "$ansible/stop-after"
+  [[ $(sed -n 's/^TASK \[\(autark8s\.host\.storage : \)\{0,1\}\(.*\)\] \**$/\2/p' "$2" | tail -n 1) == "$3"* ]] \
+    || vm_die "$1: the run ended at another task ($2)"
+}
+
 # nothing_left <partition> <drive id...>: stops when a query fails, or when the partition, the group `old` with its pool
 # and its keyfile, or a signature on one of the drives is still there.
 nothing_left() {
@@ -488,8 +501,9 @@ elif [[ $scenario == in-use ]]; then
     && rm /etc/luks/data.key && [[ ! -e $mapper ]]' >&2 || vm_die "can't close the group data and deactivate plain"
   declare_groups 2 2
   in_host_files 'del(.storage.volume_groups.old)'
-  in_use_change "a partition and a group on a mirror removed, and both groups to 2 GiB" "$HOST_VM_STATE/remove.log" \
-    add_to_devices_file retire_pool remove_vg close_luks erase_luks stop_array delete_partition wipe_drive resize_partition resize_luks resize_pv
+  stopped_run "a run that is killed once it blanked the encrypted volume on the mirror" "$HOST_VM_STATE/stopped.log" "Blank /dev/md"
+  in_use_change "the rest: a partition and the mirror removed, and both groups to 2 GiB" "$HOST_VM_STATE/remove.log" \
+    stop_array delete_partition wipe_drive resize_partition resize_luks resize_pv
   check_groups 2 2
   nothing_left "$one-part2" "$three" "$four"
   ends_blanked
