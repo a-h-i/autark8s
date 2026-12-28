@@ -10,6 +10,8 @@
 #MISE   "docs/**",
 #MISE   "design/**",
 #MISE   "kubernetes/**",
+#MISE   "cli/internal/component/starters/**",
+#MISE   "examples/reference/**",
 #MISE   "!@gitignore",
 #MISE   "!**/__pycache__/**",
 #MISE ]
@@ -34,8 +36,9 @@ source "$(dirname -- "${BASH_SOURCE[0]}")/../../scripts/lib/check-task.sh"
 # - No `was:` is a live route, and none is on two pages.
 # - A glob never takes an excluded file.
 # - The top-level `index` is a listed page or section index.
-# - Every runbook_url under kubernetes/ is https://autark8s.org/docs/latest/<route>/, a route of a page
-#   or index; scripts/publish-oci gives a release its own docs in place of dev.
+# - Every runbook_url under kubernetes/, in a component's starter and in the reference project is
+#   https://autark8s.org/docs/latest/<route>/, a route of a page or index; scripts/publish-oci gives a
+#   release's kubernetes/ its own docs in place of dev.
 
 # _web_docs_regex GLOB: an anchored regex; `*` stops at `/`, `**` does not.
 _web_docs_regex() {
@@ -183,9 +186,13 @@ check_web_docs() {
   done <<<"$md"
 
   local line url
-  [[ ! -d $REPO_ROOT/kubernetes ]] || while IFS= read -r line; do
+  local -a alerts
+  mapfile -t alerts < <(grep -E '^(kubernetes|cli/internal/component/starters|examples/reference)/.*\.yaml(\.tmpl)?$' <<<"$files")
+  ((${#alerts[@]} == 0)) || while IFS= read -r line; do
     f=${line%%:*}
-    url=${line#*runbook_url:}
+    url=${line#*runbook_url}
+    url=${url#[\"\']}
+    url=${url#:}
     url=${url#"${url%%[![:space:]\"\']*}"}
     url=${url%%[\"\' ]*}
     if [[ ! $url =~ ^https://autark8s\.org/docs/latest/([a-z0-9/-]+)/(#.*)?$ ]]; then
@@ -195,7 +202,7 @@ check_web_docs() {
       echo "$f: runbook_url names ${BASH_REMATCH[1]}, which web-docs/nav.yaml has no page for"
       bad=1
     fi
-  done < <(cd "$REPO_ROOT" && grep -rHE 'runbook_url:' kubernetes --include='*.yaml' | LC_ALL=C sort)
+  done < <(cd "$REPO_ROOT" && grep -HE "runbook_url[\"']?:" -- "${alerts[@]}" | LC_ALL=C sort)
   return "$bad"
 }
 
