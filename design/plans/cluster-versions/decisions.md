@@ -21,7 +21,8 @@
 - **Why:** these are core parts of the platform, and one that does not support a Kubernetes version can break a cluster badly. Upstream's policy has no reason to speak of them.
 - **Kept simple:** ranges, and nothing else.
 - **Advisory only (maintainer, 2026-12-28):** in an upgrade the ranges advise and never refuse. An adopter can always go ahead with a version outside one.
-- **Open:** where a range is declared and who keeps it true when a component is bumped, and which version of a component the check reads, the one a platform release ships or the one a cluster runs.
+- **The ranges belong to the platform (maintainer, 2026-12-28):** a range is declared beside the component's version in the platform's manifests, so a release carries the ranges of what it ships. A check keeps them fresh: a component's version can't change without its range being looked at.
+- **Open:** which version of a component the check reads, the one a platform release ships or the one a cluster runs, and how the check knows a range was looked at.
 
 ### The order after iteration 3
 
