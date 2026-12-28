@@ -15,8 +15,8 @@ import (
 	"github.com/a-h-i/autark8s/cli/autark8s/cmd/interact"
 )
 
-// The acceptance tests of scenario 4, and of what `observability set` and `unset` say in scenarios 2 and 5, of
-// design/plans/observability-from-the-project/iterations/3-a-hosts-alloy-scenarios.md.
+// The acceptance tests of scenario 4, and of what `observability set` and `unset` say in scenarios 2 and 5, of a
+// host's Alloy, whose behaviour design/observability/observability.md describes under "What runs on a host".
 // Whoever builds the iteration does not change this file.
 
 const hostsPasswordFile = "ansible/inventory/group_vars/hosts.sops.yaml"

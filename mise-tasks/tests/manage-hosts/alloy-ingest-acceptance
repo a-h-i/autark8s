@@ -19,8 +19,8 @@
 # License, v. 2.0. If a copy of the MPL was not distributed with this
 # file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-# The acceptance tests of scenarios 1, 2, 5, 6 and 7 of
-# design/plans/observability-from-the-project/iterations/3-a-hosts-alloy-scenarios.md: a project's files, through
+# The acceptance tests of scenarios 1, 2, 5, 6 and 7 of a host's Alloy, whose behaviour
+# design/observability/observability.md describes under "What runs on a host": a project's files, through
 # `autark8s host configure` and `host update`, to Alloy on an AlmaLinux container with systemd.
 # Whoever builds the iteration does not change this file.
 #
