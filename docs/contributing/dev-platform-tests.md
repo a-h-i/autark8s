@@ -274,19 +274,19 @@ Three stages cut a server's power for good and bring its cluster back on the hos
 
 Each stage answers the questions of `host remove` on a terminal, in the page's words. The other commands that ask run without a terminal and then with `--apply`, where the page answers `yes`.
 
-| `--break` | What passes                                                                                                                              | What the break changes                                         |
-| --------- | ---------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------- |
-| `off`     | The dead server doesn't answer, and a sync fails while it is listed.                                                                     | Leaves the server on.                                          |
-| `remove`  | Each VM is on the host that was chosen, a dropped one is out of the topology, and neither the project nor the state names the dead host. | Drops the last VM that should move.                            |
-| `plan`    | The sync's plan makes the moved VMs, destroys nothing, and neither makes nor replaces `talos_cluster`.                                   | Taints `talos_cluster` in the state.                           |
-| `etcd`    | etcd has the topology's control planes as its voting members, each running on its host and answering.                                    | Pauses the moved one; without a snapshot, skips the bootstrap. |
-| `nodes`   | The nodes are those of the topology, all Ready.                                                                                          | Pauses the worker VM.                                          |
-| `dns`     | The API's name points at the hosts with a control plane alone, and each passes a connection on.                                          | Adds the dead host's address to the answer.                    |
-| `flux`    | Every Flux layer is Ready.                                                                                                               | Suspends the apps layer.                                       |
-| `pods`    | Every workload is at its wanted count, and stays so for a minute with no container restarting.                                           | Starts a pod that cannot pull its image.                       |
-| `settled` | A sync after that changes nothing.                                                                                                       | Changes the worker's vCPUs in the topology.                    |
-| `object`  | `deadhost`: a ConfigMap made just before the loss is there.                                                                              | Doesn't make it.                                               |
-| `dropped` | `deadhost-snapshot`: the dropped worker is no node of the cluster.                                                                       | Makes its node again.                                          |
+| `--break` | What passes                                                                                                                                   | What the break changes                                         |
+| --------- | --------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------- |
+| `off`     | The dead server doesn't answer, and a sync fails while it is listed.                                                                          | Leaves the server on.                                          |
+| `remove`  | Each VM is on the host that was chosen, a dropped one is out of the topology, and neither the project nor the state names the dead host.      | Drops the last VM that should move.                            |
+| `plan`    | The sync's plan makes the moved VMs, destroys nothing but a dropped worker's `talos_machine`, and neither makes nor replaces `talos_cluster`. | Taints `talos_cluster` in the state.                           |
+| `etcd`    | etcd has the topology's control planes as its voting members, each running on its host and answering.                                         | Pauses the moved one; without a snapshot, skips the bootstrap. |
+| `nodes`   | The nodes are those of the topology, all Ready.                                                                                               | Pauses the worker VM.                                          |
+| `dns`     | The API's name points at the hosts with a control plane alone, and each passes a connection on.                                               | Adds the dead host's address to the answer.                    |
+| `flux`    | Every Flux layer is Ready.                                                                                                                    | Suspends the apps layer.                                       |
+| `pods`    | Every workload is at its wanted count, and stays so for a minute with no container restarting.                                                | Starts a pod that cannot pull its image.                       |
+| `settled` | A sync after that changes nothing.                                                                                                            | Changes the worker's vCPUs in the topology.                    |
+| `object`  | `deadhost`: a ConfigMap made just before the loss is there.                                                                                   | Doesn't make it.                                               |
+| `dropped` | `deadhost-snapshot`: the dropped worker is no node of the cluster.                                                                            | Makes its node again.                                          |
 
 `deadhost-snapshot` also judges `object`, `marker`, `secret` and `claim` as [`lost`](#the-lost-stage) does, and `deadhost-no-snapshot` judges `lost` and `data` as [`rebuild`](#the-rebuild-stage) does.
 

@@ -47,15 +47,17 @@ e2e_deadhost_project() {
 
 # The judgements of what the page's commands print: each prints why the page stops there, and nothing when it goes on.
 
-# e2e_deadhost_plan_refused <sync without colours> <vm=host>...: what keeps the page from answering yes. The plan makes the moved VMs on their hosts
-# and what a host new to the cluster needs, changes Talos in place, and does nothing else.
+# e2e_deadhost_plan_refused <sync without colours> <dropped worker, or empty> <vm=host>...: what keeps the page from answering yes. The plan makes the
+# moved VMs on their hosts and what a host new to the cluster needs, changes Talos in place, forgets the dropped worker's machine, and does nothing else.
 e2e_deadhost_plan_refused() {
-  local plan=$1 move vm host line known
-  shift
+  local plan=$1 drop=$2 move vm host line known destroyed=0
+  shift 2
+  [[ -z $drop ]] || destroyed=1
   while IFS= read -r line; do
     known=false
     case $line in
       'module.cluster.module.talos_cluster.'*' will be updated in-place') known=true ;;
+      "module.cluster.module.talos_cluster.talos_machine.this[\"${drop:-none}\"] will be destroyed") known=true ;;
     esac
     for move in "$@"; do
       vm=${move%%=*} host=${move#*=}
@@ -69,7 +71,7 @@ e2e_deadhost_plan_refused() {
   for move in "$@"; do
     grep -qF "module.host[\"${move#*=}\"].module.vm[\"${move%%=*}\"].libvirt_domain.this will be created" "$plan" || echo "missing: ${move%%=*}'s VM on ${move#*=}"
   done
-  grep -qE '^Plan: [0-9]+ to add, [0-9]+ to change, 0 to destroy\.' "$plan" || echo "the plan does not end 0 to destroy"
+  grep -qE '^Plan: [0-9]+ to add, [0-9]+ to change, '"$destroyed"' to destroy\.' "$plan" || echo "the plan does not end $destroyed to destroy"
 }
 
 # e2e_deadhost_configure_refused <dry run without colours>: what keeps the page from answering yes to host configure.
@@ -184,7 +186,7 @@ e2e_deadhost_sync() {
   cat "$dry"
   e2e_plain "$dry"
   e2e_say "finding: the plan: $(grep -E '^Plan: |^  # [a-z]|would ' "$dry.plain" | tr -s ' ' | tr '\n' ';')"
-  stops=$(e2e_deadhost_plan_refused "$dry.plain" "${D_MOVES[@]}")
+  stops=$(e2e_deadhost_plan_refused "$dry.plain" "$D_DROP" "${D_MOVES[@]}")
   [[ -z $stops ]] || e2e_fail plan "the page answers no to this plan: $(tr '\n' ';' <<<"$stops")"
   e2e_runbook "autark8s cluster sync small --apply" || e2e_fail sync "the apply failed, and the page stops here"
   local start=$SECONDS

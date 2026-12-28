@@ -48,7 +48,7 @@ The sync shows a plan and asks. Expected in the plan, besides lines saying an ob
 
 The summary reads `Plan: 4 to add, 1 to change, 1 to destroy`.
 
-**After [removing a host that is gone for good](remove-a-host-that-is-gone-for-good.md)** `terraform_data.config_iso` is created instead, `<cp>`'s `talos_machine` is updated in place, and a host new to the cluster also gets its `libvirt_network.out` and `libvirt_volume.talos_iso`: `Plan: 6 to add, 2 to change, 0 to destroy`.
+**After [removing a host that is gone for good](remove-a-host-that-is-gone-for-good.md)** `terraform_data.config_iso` is created instead, `<cp>`'s `talos_machine` is updated in place, and a host new to the cluster also gets its `libvirt_network.out` and `libvirt_volume.talos_iso`: `Plan: 6 to add, 2 to change, 0 to destroy`. For each worker you dropped, one more is destroyed: its `talos_machine.this["<worker>"]`, which only takes it out of the state.
 
 **Answer `yes` only when the plan matches;** the apply takes about two minutes. **Otherwise answer `no` and stop,** whatever the plan shows: if it creates or replaces `talos_cluster`, it would start an etcd that step 3 then starts again.
 

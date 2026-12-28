@@ -82,7 +82,7 @@ What did the cluster lose with the host?
 
 ### Sync it
 
-**Answer yes only when** the plan creates VMs just for what you moved, destroys nothing, and neither creates nor replaces `talos_cluster`. Otherwise answer no and stop.
+**Answer yes only when** the plan creates VMs just for what you moved, neither creates nor replaces `talos_cluster`, and destroys nothing but the `talos_machine` of a worker you dropped. Otherwise answer no and stop.
 
 ```sh
 autark8s cluster sync <cluster>

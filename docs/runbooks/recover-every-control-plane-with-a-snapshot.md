@@ -60,7 +60,7 @@ fi
 
 **On the same host** nothing changes in the project: go to step 3.
 
-**After [removing a host that is gone for good](remove-a-host-that-is-gone-for-good.md)** the project and the hosts are ready: go to step 3, where the plan is as below but destroys nothing: `Plan: 6 to add, 2 to change, 0 to destroy` for a host new to the cluster.
+**After [removing a host that is gone for good](remove-a-host-that-is-gone-for-good.md)** the project and the hosts are ready: go to step 3, where the plan is as below but destroys nothing: `Plan: 6 to add, 2 to change, 0 to destroy` for a host new to the cluster. For each worker you dropped, one more is destroyed: its `talos_machine.this["<worker>"]`, which only takes it out of the state.
 
 **On another host** has been run once by hand, not by the test. In `topology/clusters/<cluster>.yaml`, `<cp>`'s `host` becomes `<new-host>`. Keep its `ip_last_octet`, so the address stays. Give it at least the memory it had: a smaller control plane has had the kubelet evict its own scheduler, and the cluster did not come back. Then:
 

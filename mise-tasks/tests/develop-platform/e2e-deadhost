@@ -60,7 +60,7 @@ deadhost_said() {
 
 @test "deadhost goes on with a plan that only makes the moved VMs" {
   deadhost_said
-  run e2e_deadhost_plan_refused "$said/plan" "${moves[@]}"
+  run e2e_deadhost_plan_refused "$said/plan" "" "${moves[@]}"
   [[ $status -eq 0 && -z $output ]]
 }
 
@@ -71,24 +71,36 @@ deadhost_said() {
     'module.host["small-host-3"].module.vm["small-cp-3"].libvirt_domain.this will be updated in-place' \
     'module.host["small-host-2"].module.vm["small-cp-2"].libvirt_volume.system_controlplane[0] will be destroyed'; do
     { echo "  # $line" && cat "$said/plan"; } >"$copy"
-    run e2e_deadhost_plan_refused "$copy" "${moves[@]}"
+    run e2e_deadhost_plan_refused "$copy" "" "${moves[@]}"
     [ "$output" = "unexpected: $line" ]
   done
   sed 's/0 to destroy/1 to destroy/' "$said/plan" >"$copy"
-  run e2e_deadhost_plan_refused "$copy" "${moves[@]}"
+  run e2e_deadhost_plan_refused "$copy" "" "${moves[@]}"
   [ "$output" = "the plan does not end 0 to destroy" ]
 }
 
 @test "deadhost stops at a plan that leaves a moved VM out, and at no plan" {
   deadhost_said
   grep -v 'small-worker-1"\]\.libvirt_domain' "$said/plan" >"$copy"
-  run e2e_deadhost_plan_refused "$copy" "${moves[@]}"
+  run e2e_deadhost_plan_refused "$copy" "" "${moves[@]}"
   [ "$output" = "missing: small-worker-1's VM on small-host-2" ]
   : >"$copy"
-  run e2e_deadhost_plan_refused "$copy" "${moves[@]}"
+  run e2e_deadhost_plan_refused "$copy" "" "${moves[@]}"
   [ "$output" = "missing: small-cp-1's VM on small-host-4
 missing: small-worker-1's VM on small-host-2
 the plan does not end 0 to destroy" ]
+}
+
+@test "deadhost lets a plan destroy the machine of the dropped worker, and no other" {
+  deadhost_said
+  local machine='module.cluster.module.talos_cluster.talos_machine.this["small-worker-2"] will be destroyed'
+  { echo "  # $machine" && sed 's/0 to destroy/1 to destroy/' "$said/plan"; } >"$copy"
+  run e2e_deadhost_plan_refused "$copy" small-worker-2 "${moves[@]}"
+  [[ $status -eq 0 && -z $output ]]
+  run e2e_deadhost_plan_refused "$copy" small-worker-3 "${moves[@]}"
+  [ "$output" = "unexpected: $machine" ]
+  run e2e_deadhost_plan_refused "$said/plan" small-worker-2 "${moves[@]}"
+  [ "$output" = "the plan does not end 1 to destroy" ]
 }
 
 @test "deadhost stops at a configure whose storage plan does something, and at one that shows none" {
