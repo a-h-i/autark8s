@@ -4,7 +4,7 @@
 - **Triggered by:** its host is being retired, or its drives are too slow for etcd. Already failed? [A control plane has failed](../troubleshooting/control-plane-failed.md).
 - **Don't** reboot, update or shut down a host or control plane, except where a step does.
 - **You lose** the old VM, not the cluster's state. The API should stay up: retry a request that fails around the reset.
-- **Time:** 20 minutes with one control plane, 30 with three, in one sitting.
+- **Time:** 20 minutes with one control plane, 30 with three, in one sitting, plus the time to overwrite the old disk: about 35 minutes for 300 GiB on a hard disk.
 
 **Only for** a control plane that is the cluster's only one on its host, and a new host that runs none of its control planes. The project's DNS must be managed: `dns.infra.provider` is set in `autark8s.yaml`.
 
