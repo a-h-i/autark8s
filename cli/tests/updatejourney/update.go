@@ -24,40 +24,40 @@ import (
 // maxStops is how often an update may stop before the journey gives up on it.
 const maxStops = 20
 
-// settle calls start, then goOn as often as the update stops on conflicts, resolving them, and returns the files that had one.
-func settle(m *machine, root string, start, goOn func() (string, error)) ([]string, error) {
+// settle calls start, then goOn as often as the update stops on conflicts, resolving them, and returns the files that had one and the final output.
+func settle(m *machine, root string, start, goOn func() (string, error)) ([]string, string, error) {
 	var settled []string
 	out, err := start()
 	for range maxStops {
 		if err == nil {
-			return settled, nil
+			return settled, out, nil
 		}
 		names, listErr := m.run(root, "", "git", "grep", "-lE", "^<<<<<<< ")
 		if listErr != nil {
-			return settled, failure(out, err)
+			return settled, out, failure(out, err)
 		}
 		for name := range strings.Lines(names) {
 			name = strings.TrimSpace(name)
 			raw, err := os.ReadFile(filepath.Join(root, name))
 			if err != nil {
-				return settled, err
+				return settled, out, err
 			}
 			text, err := resolve(string(raw))
 			if err != nil {
-				return settled, fmt.Errorf("%s: %w", name, err)
+				return settled, out, fmt.Errorf("%s: %w", name, err)
 			}
 			if err := os.WriteFile(filepath.Join(root, name), []byte(text), 0o644); err != nil {
-				return settled, err
+				return settled, out, err
 			}
 			settled = append(settled, name)
 		}
 		out, err = goOn()
 	}
-	return settled, failure(out, fmt.Errorf("the update still stops after %d times", maxStops))
+	return settled, out, failure(out, fmt.Errorf("the update still stops after %d times", maxStops))
 }
 
 // updateToRelease runs the released CLI's update to the published version tag.
-func updateToRelease(m *machine, root, cli, tag string) ([]string, error) {
+func updateToRelease(m *machine, root, cli, tag string) ([]string, string, error) {
 	return settle(m, root,
 		func() (string, error) { return m.inProject(root, cli, "autark8s", "update", "--to", tag) },
 		func() (string, error) { return m.inProject(root, cli, "autark8s", "update", "--continue") })
@@ -108,7 +108,7 @@ func (u unreleased) CLI(version string, _ func(string) error) error {
 func (u unreleased) Tools(string) error { return nil }
 
 // updateToNext runs this source's update to the version in progress.
-func updateToNext(m *machine, root, cli string, r route) ([]string, error) {
+func updateToNext(m *machine, root, cli string, r route) ([]string, string, error) {
 	var out bytes.Buffer
 	opts := update.Options{
 		Root: root, To: r.Next, Build: buildinfo.Parse(r.Next), Out: &out,
