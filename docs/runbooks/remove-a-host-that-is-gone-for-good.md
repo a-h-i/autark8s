@@ -3,7 +3,7 @@
 - **The goal:** the project no longer names the host, and every cluster that had a VM on it is whole on the hosts that are left.
 - **Triggered by:** a server is off and never starts again with its disks: it broke, was cancelled, or is switched off for good. Not sure? [A host doesn't come back](../troubleshooting/host-boot-and-unlock.md).
 - **Don't:** go on while the server could still start. Its old control plane would run beside the new one with the same name and address, and `autark8s cluster sync` would say `nothing changed`.
-- **You lose:** every disk on the host. If it ran a cluster's only control plane, also what changed since the last snapshot, or without one all that lived only in the cluster. An app whose volume was on the host needs its data from its own backup.
+- **You lose:** every disk on the host. If no control plane of a cluster is left, also what changed since the last snapshot, or without one all that lived only in the cluster. An app whose volume was on the host needs its data from its own backup.
 - **Time:** about 25 minutes for one small cluster, most of it `host configure`.
 
 **If a result is not what a step says, stop:** change nothing more, ask for help in [GitHub Discussions](https://github.com/a-h-i/autark8s/discussions), and never attach a snapshot or a secret there.
@@ -19,9 +19,9 @@
   ssh root@<other-host> true
   ```
 
-  Expected: no output and no error.
+  Expected: no output and no error. If the name doesn't resolve, use the `address` in `topology/hosts/<other-host>.yaml`.
 
-- **For a cluster that had its only control plane there, look for a snapshot now:** `etcd.snapshot` in the folder this prints, or a copy someone kept. Stay logged in: a logout can delete that folder.
+- **If no control plane of a cluster is left, look for a snapshot now:** `etcd.snapshot` in the folder this prints, or a copy someone kept. Stay logged in: a logout can delete that folder.
 
   ```sh
   autark8s cluster runtime-folder <cluster>
@@ -72,14 +72,16 @@ It shows the storage plan, then what else would change, and asks. **It can erase
 
 ## 4. Bring each cluster back
 
-What did the cluster lose with the host?
+What is left of the cluster's control planes, not counting one you moved?
 
-| It lost                                          | Go to                                                                                                                      |
-| ------------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------- |
-| One of three control planes, or none             | [Sync it](#sync-it), below                                                                                                 |
-| Its only control plane, and you have a snapshot  | [Recover every control plane with a snapshot](recover-every-control-plane-with-a-snapshot.md), then the next cluster       |
-| Its only control plane, and there is no snapshot | [Recover every control plane without a snapshot](recover-every-control-plane-without-a-snapshot.md), then the next cluster |
-| Two or all of its three control planes           | No page covers it yet: ask for help, and don't sync it                                                                     |
+| Left                                               | Go to                                                                                                                      |
+| -------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------- |
+| Most still run, or it lost none: etcd has quorum   | [Sync it](#sync-it), below                                                                                                 |
+| None, and you have a snapshot                      | [Recover every control plane with a snapshot](recover-every-control-plane-with-a-snapshot.md), then the next cluster       |
+| None, and there is no snapshot                     | [Recover every control plane without a snapshot](recover-every-control-plane-without-a-snapshot.md), then the next cluster |
+| Some still run, but not most: etcd has lost quorum | No page covers it yet: ask for help, and don't sync it                                                                     |
+
+A cluster that had several control planes and has none left isn't covered yet either: ask for help, and don't sync it.
 
 When every cluster is back, go to step 6.
 
