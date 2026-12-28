@@ -368,7 +368,7 @@ It makes one server of 32 GiB, the quickstart's size, so it needs 34 GiB of avai
 
 ### The `full` stage
 
-`tests/e2e/run full` brings up a cluster with everything a real project has, and is the stage to add a judgement to when it needs more than `cluster` gives. Use it for a change to certificates, the shared Gateway, the observability stack, or what a cluster's or a host's Alloy sends.
+`tests/e2e/run full` brings up a cluster with everything a real project has, and is the stage to add a judgement to when it needs more than `cluster` gives. Use it for a change to certificates, the shared Gateway, the observability stack, or what a cluster's or a host's Alloy sends. Allow about 40 minutes.
 
 It takes the project of `init` and adds to it, before the bootstrap:
 
