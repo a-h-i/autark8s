@@ -58,7 +58,7 @@ type vms struct {
 // stopPoll is how often a stop reads whether the guests it asked have shut down.
 const stopPoll = 250 * time.Millisecond
 
-// killTimeout bounds ending a unit apart from the request's own time.
+// killTimeout bounds what ends a unit and records it, apart from the request's own time.
 const killTimeout = 30 * time.Second
 
 // States reads each server's VM state now, by ID.

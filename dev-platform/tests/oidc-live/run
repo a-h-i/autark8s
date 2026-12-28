@@ -563,19 +563,20 @@ run "start $a's Git service" service start git --namespace "$a"
 run "start its S3 service" service start s3 --namespace "$a"
 check "what holds the network is killed behind the engine" end_network "$a"
 keep_engine
-began=$SECONDS
+waiting=$SECONDS
 silence_next "$a" "$git_port" "$acme_port" "$s3_port" "$oidc_port" &
 silencing=$!
 refuses "a vSwitch create that makes the network again, where four services do not answer, fails" vswitch
 detail
-check "their ports took no connection" wait "$silencing"
-check "once its 75 seconds ended" test "$((SECONDS - began))" -ge 74
+check "their ports are silenced" wait "$silencing"
+check "once its 75 seconds ended" test "$((SECONDS - waiting))" -ge 74
 refuses "the OIDC service it waited for is stopped" unit_active oidc "$a"
 check "and listed as failed" test "$(service state)" = failed
 check "the engine's journal says why" grep -F "the start of namespace $a's OIDC service failed" "$state/engine.log"
 check "the ports take connections again" unsilence "$a"
 run "start the OIDC service" service start oidc --namespace "$a"
 same_after "after a start whose time ended"
+keep_engine
 check "the vSwitch create finishes" vswitch
 run "remove the vSwitch" vswitch rm "$(jq -r .id "$state/last.log")"
 for kind in git s3; do run "remove the $kind service" service rm "$kind" --namespace "$a"; done

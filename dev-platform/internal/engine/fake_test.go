@@ -892,6 +892,10 @@ type fakeContainers struct {
 	failing string
 	// whenStarted, when set, is called with each unit as its container starts.
 	whenStarted func(unit string)
+	// whenStopping, when set, is called with each unit as its stop begins.
+	whenStopping func(unit string)
+	// whenAsked, when set, is called as a DNS service is asked whether it answers.
+	whenAsked func()
 	// git is every Git service's Soft Serve.
 	git *fakeGit
 	// acme is every ACME service's step-ca.
@@ -1042,6 +1046,9 @@ func (c *fakeContainers) listening(at netip.AddrPort) bool {
 func (c *fakeContainers) Stop(ctx context.Context, unit string) error {
 	c.mu.Lock()
 	defer c.mu.Unlock()
+	if c.whenStopping != nil {
+		c.whenStopping(unit)
+	}
 	if ctx.Err() != nil {
 		return ctx.Err()
 	}
@@ -1083,6 +1090,9 @@ func (c *fakeContainers) States(ctx context.Context, units []string) (map[string
 func (c *fakeContainers) answers(_ context.Context, at netip.AddrPort) error {
 	c.mu.Lock()
 	defer c.mu.Unlock()
+	if c.whenAsked != nil {
+		c.whenAsked()
+	}
 	unit, ok := c.answering[at]
 	if !ok {
 		return &protocol.Error{Code: protocol.CodeInternal, Message: fmt.Sprintf("the DNS service did not answer on %s", at)}
