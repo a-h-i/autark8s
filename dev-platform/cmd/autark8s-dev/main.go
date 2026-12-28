@@ -367,17 +367,17 @@ func (l *commandLine) recordCommand(command string, flags *pflag.FlagSet) reques
 					return printJSON(w, change)
 				}
 				if change.Changed {
-					_, err := fmt.Fprintf(w, "Added %s %s\n", names[0], names[1])
+					_, err := fmt.Fprintf(w, "Added %s %s\n", change.Name, names[1])
 					return err
 				}
-				_, err := fmt.Fprintf(w, "%s already points to %s\n", names[0], names[1])
+				_, err := fmt.Fprintf(w, "%s already points to %s\n", change.Name, names[1])
 				return err
 			}, err
 		case command == "rm" && len(names) == 1:
 			change, err := client.RemoveRecord(ctx, *namespace, names[0])
 			return func(w io.Writer, asJSON bool) error {
 				if !change.Changed {
-					fmt.Fprintf(l.stderr, "%s has no IPv4 addresses, nothing removed\n", names[0])
+					fmt.Fprintf(l.stderr, "%s has no IPv4 addresses, nothing removed\n", change.Name)
 				}
 				if asJSON {
 					return printJSON(w, change)
@@ -385,7 +385,7 @@ func (l *commandLine) recordCommand(command string, flags *pflag.FlagSet) reques
 				if !change.Changed {
 					return nil
 				}
-				_, err := fmt.Fprintf(w, "Removed %s %s\n", names[0], strings.Join(change.Removed, ", "))
+				_, err := fmt.Fprintf(w, "Removed %s %s\n", change.Name, strings.Join(change.Removed, ", "))
 				return err
 			}, err
 		default:

@@ -21,8 +21,9 @@ type RecordList struct {
 	Records []Record `json:"records"`
 }
 
-// RecordChange reports whether DNS changed and which addresses a removal took away.
+// RecordChange gives the full name even when nothing changed, and the addresses removed.
 type RecordChange struct {
+	Name    string   `json:"name"`
 	Removed []string `json:"removed,omitempty"`
 	Changed bool     `json:"changed"`
 }

@@ -311,11 +311,11 @@ func (l *commandLine) records() *cobra.Command {
 	group.AddCommand(
 		l.leaf(l.recordCommand, "add <name> <address> --namespace <name> [--json]", "add an IPv4 address",
 			"Add an IPv4 address to a name relative to the namespace's suffix, such as k8s.demo, or in full.\n"+
-				"Repeating the address is safe. Remove existing addresses before changing them."),
+				"Find the suffix with namespace ls. To change a name's address, remove the name first."),
 		l.leaf(l.recordCommand, "ls --namespace <name> [--json]", "list IPv4 addresses",
 			"List IPv4 addresses in all the namespace's zones, leaving out service and name server addresses."),
 		l.leaf(l.recordCommand, "rm <name> --namespace <name> [--json]", "remove a name's IPv4 addresses",
-			"Remove all IPv4 addresses of a name relative to the namespace's suffix or in full, including those added by other writers."),
+			"Remove all IPv4 addresses of a name relative to the namespace's suffix or in full, including those added by external-dns."),
 	)
 	return group
 }

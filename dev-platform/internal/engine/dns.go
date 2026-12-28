@@ -75,6 +75,9 @@ func namespaceDNSName(suffix, given, kind string) (string, error) {
 			given, suffix, kind, suffix)
 	}
 	if label := reservedService(name, suffix); label != "" {
+		if kind == "record" {
+			kind = "name"
+		}
 		return "", fail(protocol.CodeRefused, "%s.%s names the namespace's %s service: choose another %s", label, suffix, label, kind)
 	}
 	return name, nil

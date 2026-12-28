@@ -875,20 +875,20 @@ func TestRecordCommands(t *testing.T) {
 		case http.MethodGet:
 			answer(protocol.RecordList{Records: []protocol.Record{{Name: "api." + dev.Suffix, Address: "198.51.100.21"}}})(w, r)
 		case http.MethodPut:
-			answer(protocol.RecordChange{Changed: true})(w, r)
+			answer(protocol.RecordChange{Name: "api." + dev.Suffix, Changed: true})(w, r)
 		case http.MethodDelete:
 			if strings.HasSuffix(r.URL.Path, "/absent") {
-				answer(protocol.RecordChange{})(w, r)
+				answer(protocol.RecordChange{Name: "absent." + dev.Suffix})(w, r)
 				return
 			}
-			answer(protocol.RecordChange{Changed: true, Removed: []string{"198.51.100.21", "198.51.100.22"}})(w, r)
+			answer(protocol.RecordChange{Name: "api." + dev.Suffix, Changed: true, Removed: []string{"198.51.100.21", "198.51.100.22"}})(w, r)
 		}
 	})
 	for _, test := range []struct{ args, out, err string }{
-		{"add api 198.51.100.21", "Added api 198.51.100.21", ""},
+		{"add api 198.51.100.21", "Added api." + dev.Suffix + " 198.51.100.21", ""},
 		{"ls", "NAME ADDRESS api." + dev.Suffix + " 198.51.100.21", ""},
-		{"rm api", "Removed api 198.51.100.21, 198.51.100.22", ""},
-		{"rm absent", "", "absent has no IPv4 addresses, nothing removed"},
+		{"rm api", "Removed api." + dev.Suffix + " 198.51.100.21, 198.51.100.22", ""},
+		{"rm absent", "", "absent." + dev.Suffix + " has no IPv4 addresses, nothing removed"},
 	} {
 		status, out, stderr := cli(strings.Fields("record " + test.args + " --namespace dev")...)
 		if status != 0 || strings.Join(strings.Fields(out), " ") != test.out || strings.TrimSpace(stderr) != test.err {
@@ -900,9 +900,9 @@ func TestRecordCommands(t *testing.T) {
 		t.Errorf("sent %v", *requests)
 	}
 	for _, test := range []struct{ args, json string }{
-		{"add api 198.51.100.21", `{"changed":true}`},
+		{"add api 198.51.100.21", `{"name":"api.dev.u1000.autark8s.internal","changed":true}`},
 		{"ls", `{"records":[{"name":"api.dev.u1000.autark8s.internal","address":"198.51.100.21"}]}`},
-		{"rm api", `{"removed":["198.51.100.21","198.51.100.22"],"changed":true}`},
+		{"rm api", `{"name":"api.dev.u1000.autark8s.internal","removed":["198.51.100.21","198.51.100.22"],"changed":true}`},
 	} {
 		status, out, stderr := cli(strings.Fields("record " + test.args + " --namespace dev --json")...)
 		var compact bytes.Buffer

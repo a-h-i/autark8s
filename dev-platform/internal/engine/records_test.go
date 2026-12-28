@@ -54,7 +54,7 @@ func TestRecordsFromDNS(t *testing.T) {
 	ctx := t.Context()
 	for _, want := range []bool{true, false} {
 		result, err := w.client.AddRecord(ctx, "dev", "api.lab", "198.51.100.21")
-		if err != nil || result.Changed != want {
+		if err != nil || result.Changed != want || result.Name != "api."+labZone {
 			t.Fatalf("add: %v %v", result, err)
 		}
 	}
@@ -75,8 +75,8 @@ func TestRecordsFromDNS(t *testing.T) {
 		t.Fatalf("list: %v %v", got, err)
 	}
 	for _, want := range []bool{true, false} {
-		result, err := w.client.RemoveRecord(ctx, "dev", "api."+labZone)
-		if err != nil || result.Changed != want {
+		result, err := w.client.RemoveRecord(ctx, "dev", "api.lab")
+		if err != nil || result.Changed != want || result.Name != "api."+labZone {
 			t.Fatalf("remove: %v %v", result, err)
 		}
 	}

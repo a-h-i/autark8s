@@ -124,7 +124,7 @@ func (e *Engine) AddRecord(ctx context.Context, namespace, given, address string
 	}
 	for _, rr := range old.addresses {
 		if rr.A.String() == address {
-			return unchanged, nil
+			return protocol.RecordChange{Name: name}, nil
 		}
 	}
 	if len(old.addresses) > 0 {
@@ -137,16 +137,16 @@ func (e *Engine) AddRecord(ctx context.Context, namespace, given, address string
 	if err := z.applyRecords(ctx, update); err != nil {
 		return unchanged, err
 	}
-	return protocol.RecordChange{Changed: true}, nil
+	return protocol.RecordChange{Name: name, Changed: true}, nil
 }
 
 // RemoveRecord removes all addresses only if the set still matches the transfer.
 func (e *Engine) RemoveRecord(ctx context.Context, namespace, given string) (protocol.RecordChange, error) {
 	e.mu.Lock()
 	defer e.mu.Unlock()
-	z, _, old, err := e.recordTarget(ctx, namespace, given)
+	z, name, old, err := e.recordTarget(ctx, namespace, given)
 	if err != nil || len(old.addresses) == 0 {
-		return protocol.RecordChange{}, err
+		return protocol.RecordChange{Name: name}, err
 	}
 	update := new(dns.Msg).SetUpdate(dns.Fqdn(z.Name))
 	var removed []string
@@ -159,7 +159,7 @@ func (e *Engine) RemoveRecord(ctx context.Context, namespace, given string) (pro
 		return protocol.RecordChange{}, err
 	}
 	slices.Sort(removed)
-	return protocol.RecordChange{Changed: true, Removed: removed}, nil
+	return protocol.RecordChange{Name: name, Changed: true, Removed: removed}, nil
 }
 
 // signRecordRequest sets the namespace key for both the request and its answers.
