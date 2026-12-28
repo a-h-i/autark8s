@@ -290,6 +290,10 @@ autark8s_check() {
   chmod 000 "$fx/kubernetes/closed"
   [ ! -r "$fx/kubernetes/closed" ] || skip "root reads every folder"
   run autark8s_check --root "$fx" --only kubernetes-links
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"kubernetes/closed"* ]]
+  git -C "$fx" init -q
+  run autark8s_check --root "$fx" --only kubernetes-links
   chmod 755 "$fx/kubernetes/closed"
   [ "$status" -eq 1 ]
   [[ "$output" == *"kubernetes/closed"* ]]
