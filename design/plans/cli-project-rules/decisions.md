@@ -28,7 +28,7 @@ All were decided by the maintainer on 2026-12-28: the owners, the refusing rule 
 ### A file that says another name is refused by every command
 
 - **Decided (the maintainer, 2026-12-28):** `ci.yaml` with `name: other` is refused, by `host pull` and `host remove` for that host too. The message gives both names, and a release note says so.
-- **Applied (the lead, 2026-12-28):** to every file a command takes a fact from, such as a cluster `host remove` reads, and before any state is read.
+- **Applied (the lead, 2026-12-28):** to every file a command takes a fact from, such as a cluster `host remove` reads, and, for names known when the command starts, before any state is read. A destination typed at the prompt is checked when it is typed.
 - **Why:** either name may be the wrong one, and the way out is one line by hand.
 
 ### `host add` refuses `all`, `hosts` and `localhost`
