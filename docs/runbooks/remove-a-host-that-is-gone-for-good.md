@@ -3,8 +3,8 @@
 - **The goal:** the project no longer names the host, and every cluster that had a VM on it is whole on the hosts that are left.
 - **Triggered by:** a server is off and never starts again with its disks: it broke, was cancelled, or is switched off for good. Not sure? [A host doesn't come back](../troubleshooting/host-boot-and-unlock.md).
 - **Don't:** go on while the server could still start. Its old control plane would run beside the new one with the same name and address, and `autark8s cluster sync` would say `nothing changed`.
-- **You lose:** every disk on the host. If it ran a cluster's only control plane, also what changed since the last snapshot, or without one all that lived only in the cluster.
-- **Time:** about 15 minutes for each cluster, if it is small.
+- **You lose:** every disk on the host. If it ran a cluster's only control plane, also what changed since the last snapshot, or without one all that lived only in the cluster. An app whose volume was on the host needs its data from its own backup.
+- **Time:** about 25 minutes for one small cluster, most of it `host configure`.
 
 **If a result is not what a step says, stop:** change nothing more, ask for help in [GitHub Discussions](https://github.com/a-h-i/autark8s/discussions), and never attach a snapshot or a secret there.
 
@@ -50,7 +50,7 @@ For each cluster it changed, write the files that follow from the topology:
 autark8s cluster sync <cluster> --files-only
 ```
 
-Then check the project. When every check passes, commit. **Don't push before step 5:** the cluster may need what the push takes away.
+Then check the project. When every check passes, commit and push: Flux brings a cluster back from what is pushed.
 
 ```sh
 autark8s check
@@ -77,8 +77,8 @@ What did the cluster lose with the host?
 | It lost                                          | Go to                                                                                                            |
 | ------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------- |
 | One of three control planes, or none             | [Sync it](#sync-it), below                                                                                       |
-| Its only control plane, and you have a snapshot  | [Recover every control plane with a snapshot](recover-every-control-plane-with-a-snapshot.md), then step 5       |
-| Its only control plane, and there is no snapshot | [Recover every control plane without a snapshot](recover-every-control-plane-without-a-snapshot.md), then step 5 |
+| Its only control plane, and you have a snapshot  | [Recover every control plane with a snapshot](recover-every-control-plane-with-a-snapshot.md), then step 6       |
+| Its only control plane, and there is no snapshot | [Recover every control plane without a snapshot](recover-every-control-plane-without-a-snapshot.md), then step 6 |
 
 ### Sync it
 
@@ -88,7 +88,7 @@ What did the cluster lose with the host?
 autark8s cluster sync <cluster>
 ```
 
-## 5. Check each cluster
+## 5. Check each cluster you synced
 
 ```sh
 eval "$(autark8s cluster kubeconfig <cluster>)"
@@ -114,10 +114,6 @@ autark8s cluster sync <cluster>
 ```
 
 - Expected: `<cluster> matches its topology: nothing changed`. If it asks, answer no and stop.
-
-Now push the commit of step 2.
-
-An app whose volume was on the host needs its data from its own backup.
 
 ## 6. Make sure the server never comes back
 
