@@ -20,7 +20,8 @@
 - **Decided (maintainer, 2026-12-28):** beyond upstream's policy, we check the components the platform ships and a cluster can't do without: Cilium, cert-manager, ExternalDNS, TopoLVM and Envoy Gateway. Each declares the Kubernetes versions it supports as a semver range, and the check resolves the ranges against the version asked for, as a package manager resolves declared ranges.
 - **Why:** these are core parts of the platform, and one that does not support a Kubernetes version can break a cluster badly. Upstream's policy has no reason to speak of them.
 - **Kept simple:** ranges, and nothing else.
-- **Open:** where a range is declared and who keeps it true when a component is bumped; which version of a component the check reads, the one a platform release ships or the one a cluster runs; and whether a version outside a range is refused or reported. Iteration 8 was decided as a warning that never refuses.
+- **Advisory only (maintainer, 2026-12-28):** in an upgrade the ranges advise and never refuse. An adopter can always go ahead with a version outside one.
+- **Open:** where a range is declared and who keeps it true when a component is bumped, and which version of a component the check reads, the one a platform release ships or the one a cluster runs.
 
 ### The order after iteration 3
 
