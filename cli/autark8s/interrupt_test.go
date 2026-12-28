@@ -112,6 +112,7 @@ func (s *started) ends(t *testing.T, want string) {
 
 func TestAnInterruptedCommandSaysSo(t *testing.T) {
 	const hang = `: >"$REACHED"; exec sleep 60`
+	const writeAndHang = `for file; do :; done; echo "sops: { age: [{ recipient: age1new }] }" >"$file"; ` + hang
 	for name, c := range map[string]struct {
 		stubs        map[string]string
 		args         []string
@@ -124,8 +125,12 @@ func TestAnInterruptedCommandSaysSo(t *testing.T) {
 			map[string]string{"mise": hang}, []string{"doctor"},
 			"interrupted\n", ""},
 		"secrets, one by one": {
-			map[string]string{"sops": `for file; do :; done; echo "sops: { age: [{ recipient: age1new }] }" >"$file"; ` + hang}, []string{"secret", "sync"},
+			map[string]string{"sops": writeAndHang}, []string{"secret", "sync"},
 			"interrupted: 0 of 1 secrets re-encrypted, and talos/c/secrets.sops.yaml may be too; run the command again to finish\n", ""},
+		"the secrets after an admin's removal": {
+			map[string]string{"sops": writeAndHang}, []string{"admin", "remove", "bob"},
+			"interrupted: autark8s.yaml changed, but the secrets may not be in line with it: 0 of 1 secrets re-encrypted, and talos/c/secrets.sops.yaml may be too; run `autark8s secret sync`\n",
+			"removed admins.bob from autark8s.yaml\nnext: run `autark8s host configure` on each host, which takes the admin's SSH key off it\nwrote .sops.yaml\n"},
 		"a passphrase that was sent": {
 			map[string]string{"sops": "printf secret", "ssh": `case "$*" in *--query) printf 'Passphrase: '; read -r _ ;; *) ` + hang + ` ;; esac`}, []string{"host", "unlock", "a"},
 			"interrupted after the passphrase was sent to 192.0.2.8: whether it was accepted is not known\n", ""},
@@ -151,7 +156,7 @@ func TestAnInterruptedCommandSaysSo(t *testing.T) {
 			if name == "a proof, whose script has the terminal" {
 				write(t, filepath.Join(root, "topology", "hosts", "m.yaml"), "address: 192.0.2.7\nstorage: { arrays: { system: { drives: [ata-A, ata-B] } }, system: { on: system } }\n", 0o644)
 			}
-			if name == "secrets, one by one" {
+			if c.stubs["sops"] == writeAndHang {
 				secretOutOfLine(t, root)
 			}
 			cmd, _ := command(t, root, c.stubs, c.args...)
@@ -194,7 +199,7 @@ func TestACommandThatFinishedItsWorkSaysNothingOfTheSignal(t *testing.T) {
 	}
 }
 
-// secretOutOfLine gives the project an admin, and one secret that is not encrypted to that admin.
+// secretOutOfLine gives the project two admins, one with an age key, and one secret that is not encrypted to it.
 func secretOutOfLine(t *testing.T, root string) {
 	t.Helper()
 	const key = "age1ql3z7hjy54pw3hyww5ayyfg7zqgvc7w3j2elw8zmrj2kudx3aylqxqq9wc"
@@ -202,7 +207,7 @@ func secretOutOfLine(t *testing.T, root string) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	write(t, filepath.Join(root, "autark8s.yaml"), string(raw)+"admins: { ada: { age_key: "+key+" } }\n", 0o644)
+	write(t, filepath.Join(root, "autark8s.yaml"), string(raw)+"admins: { ada: { age_key: "+key+" }, bob: { ssh_key: ssh-ed25519 AAAA } }\n", 0o644)
 	for _, rel := range []string{"ansible/inventory/group_vars/hosts.sops.yaml", "ansible/inventory/host_vars/a.sops.yaml", "tofu/clusters/c/state.sops.yaml"} {
 		if err := os.Remove(filepath.Join(root, rel)); err != nil {
 			t.Fatal(err)
@@ -289,36 +294,43 @@ func TestCtrlCEndsACommandThatIgnoresIt(t *testing.T) {
 	run.ctrlC(t)
 	time.Sleep(200 * time.Millisecond)
 	run.ctrlC(t)
-	run.ends(t, "autark8s: interrupted: the command did not stop by itself, so a change it was making may be half made\n")
+	run.ends(t, "autark8s: interrupted: the command did not stop by itself, so a change it was making may be half made. What it started may still be running\n")
 	if took := time.Since(began); took > 20*time.Second {
 		t.Errorf("it took %s", took)
 	}
 }
 
-// The play goes on for longer than a command that ignores Ctrl-C may.
+// The tool goes on for longer than a command that ignores Ctrl-C may.
 func TestASecondCtrlCStillWaitsForTheTool(t *testing.T) {
-	t.Parallel()
-	record, temp := t.TempDir(), t.TempDir()
-	reached, seen := filepath.Join(record, "reached"), filepath.Join(record, "seen")
-	cmd, _ := command(t, project(t), map[string]string{"ansible-playbook": `trap 'echo interrupt >>` + seen + `' INT
+	for _, tool := range []string{"ansible-playbook", "mise"} {
+		t.Run(tool, func(t *testing.T) {
+			t.Parallel()
+			root, record, temp := project(t), t.TempDir(), t.TempDir()
+			if tool == "mise" {
+				write(t, filepath.Join(root, "mise.toml"), "", 0o644)
+			}
+			reached, seen := filepath.Join(record, "reached"), filepath.Join(record, "seen")
+			cmd, _ := command(t, root, map[string]string{tool: `trap 'echo interrupt >>` + seen + `' INT
 : >` + reached + `
 until [ "$(cat ` + seen + ` 2>/dev/null | wc -l)" -ge 2 ]; do sleep 0.1; done
 sleep 4
 echo ended >>` + seen + `; exit 99`}, "host", "configure", "a", "--apply")
-	cmd.Env = append(cmd.Env, "TMPDIR="+temp)
-	run := start(t, cmd)
-	run.await(t, reached)
-	run.ctrlC(t)
-	run.await(t, seen)
-	time.Sleep(200 * time.Millisecond)
-	run.ctrlC(t)
-	code := run.code()
-	got, _ := os.ReadFile(seen)
-	if code != 130 || string(got) != "interrupt\ninterrupt\nended\n" || strings.Count(run.stderr.String(), "interrupted") != 1 {
-		t.Errorf("exit %d (%s), the tool saw %q before autark8s ended, stderr %q", code, cmd.ProcessState, got, run.stderr.String())
-	}
-	if left, err := os.ReadDir(temp); err != nil || len(left) != 0 {
-		t.Errorf("left %v, %v", left, err)
+			cmd.Env = append(cmd.Env, "TMPDIR="+temp)
+			run := start(t, cmd)
+			run.await(t, reached)
+			run.ctrlC(t)
+			run.await(t, seen)
+			time.Sleep(200 * time.Millisecond)
+			run.ctrlC(t)
+			code := run.code()
+			got, _ := os.ReadFile(seen)
+			if code != 130 || string(got) != "interrupt\ninterrupt\nended\n" || strings.Count(run.stderr.String(), "interrupted") != 1 {
+				t.Errorf("exit %d (%s), the tool saw %q before autark8s ended, stderr %q", code, cmd.ProcessState, got, run.stderr.String())
+			}
+			if left, err := os.ReadDir(temp); err != nil || len(left) != 0 {
+				t.Errorf("left %v, %v", left, err)
+			}
+		})
 	}
 }
 

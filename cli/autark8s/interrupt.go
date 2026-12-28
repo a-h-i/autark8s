@@ -44,7 +44,7 @@ func interruptible(parent context.Context) (ctx context.Context, ignored <-chan 
 				waited = time.Now()
 			}
 		}
-		gaveUp <- errors.New("the command did not stop by itself, so a change it was making may be half made")
+		gaveUp <- errors.New("the command did not stop by itself, so a change it was making may be half made. What it started may still be running")
 	}()
 	return ctx, gaveUp
 }

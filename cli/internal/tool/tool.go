@@ -95,7 +95,7 @@ func For(root string) (Env, error) {
 		return Env{}, err
 	}
 	var stdout, stderr bytes.Buffer
-	cmd := exec.Command(mise, "-C", root, "env", "--json")
+	cmd := Attached(mise, "-C", root, "env", "--json")
 	cmd.Stdout, cmd.Stderr = &stdout, &stderr
 	err = cmd.Run()
 	var vars map[string]string
