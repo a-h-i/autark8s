@@ -195,4 +195,6 @@ Use `../../../apps/<app>` for your project-local base from step 3; for a single-
 
 ## Removing it
 
-Take `<app>` out of `kubernetes/<cluster>/apps/kustomization.yaml` and merge. Flux deletes what it applied, the namespace and its volumes with it: the data is gone unless you copied it first.
+**This deletes the app's data:** Flux deletes what it applied, the namespace and its volumes with it. Copy what you need first.
+
+Then take `<app>` out of `kubernetes/<cluster>/apps/kustomization.yaml` and merge.
