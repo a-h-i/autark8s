@@ -46,8 +46,7 @@ e2e_full_secret() {
 # The DNS driver of the tree, under the version of its last release: the cluster runs that release's image.
 e2e_full_driver() {
   local release
-  release=$(git -C "$E2E_ROOT" tag --sort=version:refname --list 'adi/drivers/rfc2136/v*' | rg '/v\d+\.\d+\.\d+$' | tail -n 1) || true
-  [[ -n $release ]] || e2e_fail full-cluster "the repository has no tag of a released rfc2136 driver: git fetch --tags"
+  release=$(e2e_newest_release adi/drivers/rfc2136/) || e2e_fail full-cluster "GitHub names no release of the rfc2136 driver"
   go build -C "$E2E_ROOT/adi/drivers/rfc2136" -ldflags "-X main.version=${release##*/v}" -o "$E2E_WORK/bin/autark8s-dns-rfc2136" ./cmd/autark8s-dns-rfc2136
 }
 

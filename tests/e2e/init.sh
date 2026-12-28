@@ -102,10 +102,15 @@ e2e_judge_host_stops() {
   [[ $(e2e_host_vms) == "$vms" ]] || e2e_fail host-stops "a VM of the host did not run on"
 }
 
+# e2e_newest_release <tag prefix>: the newest release tag on GitHub; a clone may hold one that is not pushed.
+e2e_newest_release() {
+  git ls-remote --tags --refs --sort=version:refname https://github.com/a-h-i/autark8s "$1v*" | sed 's#.*refs/tags/##' | rg "^$1v\d+\.\d+\.\d+\$" | tail -n 1
+}
+
 # The cluster of `cluster add`, with the bucket's credentials and the quickstart's worker.
 e2e_init_cluster() {
   local p=$E2E_PROJECT release root=$E2E_PROJECT/tofu/clusters/small
-  release=$(git -C "$E2E_ROOT" tag --sort=version:refname | rg '^v\d+\.\d+\.\d+$' | tail -n 1)
+  release=$(e2e_newest_release '') || e2e_fail init-cluster "GitHub names no release of the platform"
   e2e_adopter autark8s cluster add small --host "$E2E_HOST_NAME" --api-hostname "api.small.$(e2e_init_suffix)" \
     --state-s3-bucket "$E2E_BUCKET" --state-s3-endpoint "$(e2e_s3 .endpoint)" --state-s3-region us-east-1 \
     --modules "$E2E_ROOT/tofu/modules" --tag "$release" >"$E2E_WORK/cluster-add.log" 2>&1 \
