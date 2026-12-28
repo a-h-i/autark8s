@@ -124,6 +124,7 @@ func TestSyncRefusesDNSTFBesideInfraProvider(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			p, fake := newOwnDNSTFProject(t)
+			p.write(t, "autark8s.yaml", strings.Replace(dnsProject, "driver: fake", "driver: absent", 1))
 			beforeFiles := p.files(t)
 			beforeZones := zones(t, fake)
 			beforeLog := len(fake.Read(t).Log)
@@ -157,6 +158,7 @@ func TestSyncRepoOnlyModesRefuseDNSTFBesideInfraProvider(t *testing.T) {
 	for _, mode := range []string{"--files-only", "--check"} {
 		t.Run(mode, func(t *testing.T) {
 			p, fake := newOwnDNSTFProject(t)
+			p.write(t, "autark8s.yaml", strings.Replace(dnsProject, "driver: fake", "driver: absent", 1))
 			beforeFiles := p.files(t)
 			beforeLog := len(fake.Read(t).Log)
 			out, err := p.sync(t, noTerminal(), mode)
