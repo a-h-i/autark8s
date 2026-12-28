@@ -28,7 +28,7 @@ The command says in its own words, with the node's name from the cluster's file,
 - **etcd** is the `Service` resources of each control plane (`talosctl get services`). A service that does not run has none, so the list is read whole: asking for `etcd` by name would turn its absence into an error to interpret. Talos asks etcd every 20 seconds and gives it 15 to answer, so a fault younger than about half a minute is missed, and without quorum every member fails.
 - **The nodes** are those `kubectl get nodes` lists, matched to the file by `InternalIP` as Talos's upgrade matches them. A node of the file that Kubernetes doesn't list is not a finding. An empty list is no healthy cluster, and the exit status is read before the list: `kubectl` prints an empty one when it fails.
 - **20 seconds for each read,** all at once, asked once: each control plane's services, and the kubeconfig with the list of nodes.
-- **The frozen member's own node may be named too:** its kubelet can reach the API through its own API server, and the node then stops being `Ready`.
+- **The frozen member's own node may be named too:** it can stop being `Ready`.
 - **Not checked:** a cordoned node, a full disk, memory pressure and pods that are not ready.
 - **Rejected:** no check, with a line in the procedure, which leaves the operator to find the fault after a half-done upgrade. Joining the reasons `talosctl` indents under its message into the last line, which reads another tool's layout as structure.
 

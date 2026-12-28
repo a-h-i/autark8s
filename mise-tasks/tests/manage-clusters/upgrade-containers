@@ -272,7 +272,7 @@ same_lines() { diff <(printf '%s\n' "$1") <(printf '%s\n' "$2"); }
   eventually 90 etcd_healthy small-cp-2 false
   dry_run
   kill -CONT "$etcd"
-  # The frozen member's own node can go NotReady, when its kubelet reaches the API through its own API server.
+  # The frozen member's own node can go NotReady too.
   same_lines "etcd is not healthy on $frozen"$'\n'"$halfway" "$(checked "$output" | grep -vxF "$frozen is not Ready")"
   eventually 120 etcd_healthy small-cp-2 true
   eventually 180 ready_count 4

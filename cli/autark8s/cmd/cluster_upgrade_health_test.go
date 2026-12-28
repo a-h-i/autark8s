@@ -5,6 +5,7 @@
 package cmd
 
 import (
+	"bytes"
 	"encoding/json"
 	"io"
 	"os"
@@ -16,6 +17,7 @@ import (
 	"time"
 
 	"github.com/a-h-i/autark8s/cli/autark8s/cmd/interact"
+	"github.com/a-h-i/autark8s/cli/internal/release"
 	"github.com/a-h-i/autark8s/cli/internal/upgrade"
 )
 
@@ -60,6 +62,21 @@ func kubeNodes(t *testing.T, status string, names ...string) string {
 		}
 	}
 	out, err := json.Marshal(list)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(out)
+}
+
+// reversed is the list of nodes in the opposite order, which is not the file's.
+func reversed(t *testing.T, list string) string {
+	t.Helper()
+	var all map[string]any
+	if err := json.Unmarshal([]byte(list), &all); err != nil {
+		t.Fatal(err)
+	}
+	slices.Reverse(all["items"].([]any))
+	out, err := json.Marshal(all)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -147,7 +164,7 @@ func TestUpgradeReportsAFaultBeforeTheQuestionAndRefusesNothing(t *testing.T) {
 		}, workerLine},
 		"both, etcd first and nodes in the file's order": {func(t *testing.T, p upgradeProject) {
 			p.unhealthyEtcd(t, "10.32.1.12")
-			p.notReady(t, "small-worker-1", "small-cp-2")
+			p.nodes(t, reversed(t, kubeNodes(t, "False", "small-worker-1", "small-cp-2")))
 		}, etcdLine + "small-cp-2 (10.32.1.12) is not Ready\n" + workerLine},
 	}
 	answer := func(text string) func() io.Reader {
@@ -383,14 +400,15 @@ func TestTheReadsRunAtOnce(t *testing.T) {
 }
 
 func TestAnInterruptDuringTheCheckEndsItAtOnceAndSaysNoReadFailed(t *testing.T) {
+	apply := []string{"--apply"}
 	for name, c := range map[string]struct {
 		dry, wantErr, ends string
-		calls              []string
+		args, calls        []string
 	}{
-		"before the question":    {"dry-run", "context canceled", "", []string{dryCall}},
-		"after a failed dry run": {"skipped-minor", talosFailed + "; no version changed", "", []string{dryCall}},
+		"before the question":    {"dry-run", "context canceled", "", nil, []string{dryCall}},
+		"after a failed dry run": {"skipped-minor", talosFailed + "; no version changed", "", apply, []string{dryCall}},
 		"after a failed upgrade": {"upgrade-fails", talosFailed, "  small-worker-1 (10.32.1.11): nothing\n" +
-			"run `autark8s cluster upgrade small` again: it carries on from there once small-cp-2 (10.32.1.12) is healthy\n", []string{dryCall, upgradeCall}},
+			"run `autark8s cluster upgrade small` again: it carries on from there once small-cp-2 (10.32.1.12) is healthy\n", apply, []string{dryCall, upgradeCall}},
 	} {
 		t.Run(name, func(t *testing.T) {
 			p := newUpgradeProject(t)
@@ -408,7 +426,7 @@ func TestAnInterruptDuringTheCheckEndsItAtOnceAndSaysNoReadFailed(t *testing.T) 
 			}
 			signalOnce(t, ready, syscall.SIGINT)
 			begun := time.Now()
-			out, err := p.upgrade(t, noTerminal(), "--apply")
+			out, err := p.upgrade(t, interact.AsTerminal(strings.NewReader("y\n")), c.args...)
 			if err == nil || err.Error() != c.wantErr {
 				t.Errorf("got %v", err)
 			}
@@ -425,6 +443,74 @@ func TestAnInterruptDuringTheCheckEndsItAtOnceAndSaysNoReadFailed(t *testing.T) 
 				t.Errorf("talosctl ran %q", got)
 			}
 		})
+	}
+}
+
+// upgradeInto runs cluster upgrade small with no terminal, its standard output and error apart.
+func (p upgradeProject) upgradeInto(out, errOut io.Writer, args ...string) error {
+	cmd := NewWith("test", func(string) release.Verifier { return fakeVerifier{} })
+	cmd.SetOut(out)
+	cmd.SetErr(errOut)
+	cmd.SetIn(noTerminal())
+	cmd.SetArgs(append([]string{"--project", p.root, "cluster", "upgrade", "small"}, args...))
+	return cmd.Execute()
+}
+
+func TestTheCheckPrintsOnStandardError(t *testing.T) {
+	p := newUpgradeProject(t)
+	p.unhealthyEtcd(t, "10.32.1.12")
+	var out, errOut bytes.Buffer
+	if err := p.upgradeInto(&out, &errOut); err != nil {
+		t.Fatal(err)
+	}
+	if want := etcdLine + halfwayLine + dryOnly; !strings.HasSuffix(errOut.String(), want) || strings.Contains(out.String(), "etcd") {
+		t.Errorf("standard error:\n%s\nstandard output:\n%s", &errOut, &out)
+	}
+}
+
+func TestADryRunStoppedAtTheLimitIsFollowedByWhatTheCheckFinds(t *testing.T) {
+	p := newUpgradeProject(t)
+	upgrade.Limit = time.Second
+	p.hang(t, "dry", "dry-run", "", 1)
+	p.notReady(t, "small-worker-1")
+	out, err := p.upgrade(t, noTerminal())
+	want := "the dry run of small was stopped: the start took more than 1s: talosctl showed no step; no version changed"
+	if err == nil || err.Error() != want {
+		t.Errorf("got %v", err)
+	}
+	if out != workerLine {
+		t.Errorf("got:\n%s", out)
+	}
+}
+
+// listWriter notes whether the file there was made before the list of what is done was written.
+type listWriter struct {
+	file         string
+	listed, late bool
+}
+
+func (w *listWriter) Write(p []byte) (int, error) {
+	if !w.listed && strings.Contains(string(p), "this run finished") {
+		_, err := os.Stat(w.file)
+		w.listed, w.late = true, err == nil
+	}
+	return len(p), nil
+}
+
+// An interrupt during the check must not lose the list.
+func TestAFailedUpgradeListsWhatIsDoneBeforeTheCheckStarts(t *testing.T) {
+	p := newUpgradeProject(t)
+	ready := filepath.Join(p.answers, "ready")
+	later := filepath.Join(p.answers, "hang")
+	writeFile(t, later, ": >"+ready+"\nexec sleep 60\n")
+	p.script(t, "upgrade", "cp "+later+" "+filepath.Join(p.answers, "nodes")+"\nexit 1\n")
+	signalOnce(t, ready, syscall.SIGINT)
+	w := &listWriter{file: ready}
+	if err := p.upgradeInto(io.Discard, w, "--apply"); err == nil {
+		t.Error("the upgrade did not fail")
+	}
+	if !w.listed || w.late {
+		t.Errorf("listed %v, after the check started %v", w.listed, w.late)
 	}
 }
 
