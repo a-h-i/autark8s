@@ -1,16 +1,27 @@
 ---
-# Zeroes the first and last 16 MiB of storage_scrub_device, where LUKS, LVM, md and GPT keep their headers.
-# Its loop has its own variable: a caller may include it from a loop over `item`.
-- name: Read the size of {{ storage_scrub_device }}
-  ansible.builtin.command: blockdev --getsize64 {{ storage_scrub_device }}
-  register: storage_scrub_size
-  changed_when: false
-
-- name: Zero the start and the end of {{ storage_scrub_device }}
-  ansible.builtin.command: >-
-    blkdiscard --zeroout --offset {{ storage_scrub_offset }}
-    --length {{ [16777216, storage_scrub_size.stdout | int] | min }} {{ storage_scrub_device }}
-  loop: "{{ [0, [storage_scrub_size.stdout | int - 16777216, 0] | max] | unique }}"
-  loop_control:
-    loop_var: storage_scrub_offset
+# Erases every signature on storage_scrub_device and zeroes its first and last 16 MiB, where LUKS, LVM, md and GPT keep
+# their headers. storage_scrub_holds is what mdadm or LVM has to let go of first. One command, which a lost connection
+# doesn't stop: a device without a signature looks blank to the next run.
+- name: Blank {{ storage_scrub_device }}
+  ansible.builtin.command:
+    argv:
+      - sh
+      - -euc
+      - |
+        ends=16777216
+        size=$(blockdev --getsize64 "$1")
+        case $2 in
+          linux_raid_member) mdadm --zero-superblock "$1" ;;
+          LVM2_member) pvremove --force --force --yes "$1" ;;
+        esac
+        wipefs --all --force "$1"
+        if [ "$size" -le "$ends" ]; then
+          blkdiscard --zeroout --offset 0 --length "$size" "$1"
+        else
+          blkdiscard --zeroout --offset 0 --length "$ends" "$1"
+          blkdiscard --zeroout --offset "$((size - ends))" --length "$ends" "$1"
+        fi
+      - sh
+      - "{{ storage_scrub_device }}"
+      - "{{ storage_scrub_holds | default('') }}"
   changed_when: true

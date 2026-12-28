@@ -3,5 +3,7 @@
   ansible.builtin.include_tasks: claim.yml
 
 - name: Remove the physical volume on {{ storage_device }}
-  ansible.builtin.command: pvremove --force --force --yes {{ storage_device }}
-  changed_when: true
+  ansible.builtin.include_tasks: scrub.yml
+  vars:
+    storage_scrub_device: "{{ storage_device }}"
+    storage_scrub_holds: LVM2_member
