@@ -1,0 +1,12 @@
+component: Changed
+kind: cli
+body: |-
+  They read a host file and find its server by the same rule as `hetzner host name`, `rescue` and `reset`:
+
+  - `hetzner host list` shows a host as `broken`, with the reason below the list, and goes on with the others. A host is broken when its file is invalid, its `provider_id` and `address` belong to different servers, or another host has the same server.
+  - `hetzner host status` refuses such a file or such numbers. Before, it showed the server with the recorded number.
+custom:
+  Title: |-
+    `autark8s hetzner host list` and `status` no longer trust a `provider_id` that disagrees with the host's address.
+  Action: |-
+    correct the `provider_id` or `address` of a host that `autark8s hetzner host list` shows as `broken`.

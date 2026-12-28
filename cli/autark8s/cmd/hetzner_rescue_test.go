@@ -259,6 +259,6 @@ func TestRescueHistoryFractionalBootTime(t *testing.T) {
 func TestRescueNamesTheBrokenHostFile(t *testing.T) {
 	f := readyRescue(t)
 	writeFile(t, "topology/hosts/spare\x1b[2J.yaml", "name: spare\n")
-	keyReport(t, f.invoke(false, rescueIP), `topology/hosts/spare\?\[2J\.yaml: invalid host identity`)
+	keyReport(t, f.invoke(false, rescueIP), `topology/hosts/spare\?\[2J\.yaml:\n  - at '': missing property 'address'`)
 	f.expect()
 }
