@@ -184,6 +184,8 @@ e2e_judge_lost_nodes() {
 
 e2e_judge_lost_pods() {
   e2e_list_failed_pods
+  # Hubble Relay connects again 30 s after the Cilium restart ended its connection, and counts as Ready for some seconds of them.
+  sleep 45
   e2e_judge_pods_stay 600 e2e_workloads_not_ready gone
   e2e_runbook "kubectl get pods -A"
 }
