@@ -439,6 +439,8 @@ func TestTabOffersTheNamesOfTheProject(t *testing.T) {
 	for _, command := range takingAHost {
 		press(nested, "atlas\nborealis\n:4\n", "ShellCompDirectiveNoFileComp", append(strings.Fields(command), "")...)
 	}
+	press(nested, "ci\nproduction\n:4\n", "ShellCompDirectiveNoFileComp", "vswitch", "add", "ingress", "--cluster", "")
+	press(nested, "atlas\nborealis\n:4\n", "ShellCompDirectiveNoFileComp", "cluster", "add", "mon", "--host", "")
 	press(nested, ":0\n", "ShellCompDirectiveDefault", "host", "configure", "atlas", "--", "")
 	press(nested, ":0\n", "ShellCompDirectiveDefault", "cluster", "tofu", "--", "")
 	if calls, err := os.ReadFile(record); !errors.Is(err, os.ErrNotExist) {

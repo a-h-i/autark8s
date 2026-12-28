@@ -2,7 +2,7 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-// Package completion offers a project's own names when the shell completes a command's argument.
+// Package completion offers a project's own names, and the words the CLI takes, when the shell completes a command's line.
 package completion
 
 import (
@@ -12,6 +12,7 @@ import (
 	"strings"
 
 	"github.com/spf13/cobra"
+	"github.com/spf13/pflag"
 
 	"github.com/a-h-i/autark8s/cli/autark8s/cmd/flags"
 	"github.com/a-h-i/autark8s/cli/internal/component"
@@ -65,6 +66,63 @@ func Repeated(kind Kind) cobra.CompletionFunc {
 		names, directive := offer(cmd, kind)
 		return slices.DeleteFunc(names, func(name string) bool { return slices.Contains(args, name) }), directive
 	}
+}
+
+// Value completes a flag's value with the names of kind, whatever arguments are typed.
+func Value(kind Kind) cobra.CompletionFunc {
+	return func(cmd *cobra.Command, _ []string, _ string) ([]cobra.Completion, cobra.ShellCompDirective) {
+		return offer(cmd, kind)
+	}
+}
+
+// Words completes a flag's value with words of the CLI's own, in a project or outside one.
+func Words[T ~string](words ...T) cobra.CompletionFunc {
+	return func(*cobra.Command, []string, string) ([]cobra.Completion, cobra.ShellCompDirective) {
+		offers := make([]cobra.Completion, len(words))
+		for i, word := range words {
+			offers[i] = cobra.Completion(word)
+		}
+		return offers, cobra.ShellCompDirectiveNoFileComp
+	}
+}
+
+// Unused completes a repeated flag as complete does, without the values the flag already has.
+func Unused(flag string, complete cobra.CompletionFunc) cobra.CompletionFunc {
+	return func(cmd *cobra.Command, args []string, typed string) ([]cobra.Completion, cobra.ShellCompDirective) {
+		offers, directive := complete(cmd, args, typed)
+		given := cmd.Flags().Lookup(flag).Value.(pflag.SliceValue).GetSlice()
+		return slices.DeleteFunc(offers, func(offer string) bool { return slices.Contains(given, offer) }), directive
+	}
+}
+
+// Pool completes a flag's value with the node pools of the cluster that is the command's first argument.
+func Pool(cmd *cobra.Command, args []string, _ string) ([]cobra.Completion, cobra.ShellCompDirective) {
+	return ofCluster(cmd, args, func(c topology.Cluster) []string { return c.Pools })
+}
+
+// Node completes a flag's value with the VMs of the cluster that is the command's first argument.
+func Node(cmd *cobra.Command, args []string, _ string) ([]cobra.Completion, cobra.ShellCompDirective) {
+	return ofCluster(cmd, args, func(c topology.Cluster) []string {
+		var names []string
+		for _, n := range c.Nodes {
+			names = append(names, n.Name)
+		}
+		return names
+	})
+}
+
+// ofCluster offers what names reads from the file of the cluster that is the first argument.
+func ofCluster(cmd *cobra.Command, args []string, names func(topology.Cluster) []string) ([]cobra.Completion, cobra.ShellCompDirective) {
+	if len(args) == 0 {
+		return nil, cobra.ShellCompDirectiveNoFileComp
+	}
+	return offer(cmd, func(root string) ([]string, error) {
+		c, err := topology.ReadCluster(root, args[0])
+		if err != nil {
+			return nil, err
+		}
+		return names(c), nil
+	})
 }
 
 // VM completes a flag's value with the VMs, as <cluster>/<vm>, on the host that is the command's first argument.
