@@ -19,6 +19,7 @@ import (
 
 // Kernel reads the workstation's side of the namespaces' links, without root.
 type Kernel interface {
+	// Routes reads IPv4 routes from all workstation routing tables.
 	Routes(context.Context) ([]iproute.Route, error)
 	// Linked says whether the workstation holds the link the network daemon made for the user's namespace.
 	Linked(namespace string) (bool, error)

@@ -170,23 +170,30 @@ func (e *Engine) Create(ctx context.Context, name string, spec protocol.Namespac
 	})
 }
 
+// freeGateway starts consecutive users five subnets apart and wraps around the documentation ranges.
 func (e *Engine) freeGateway(ctx context.Context, records []namespaceRecord, switches []vswitchRecord) ([]netip.Prefix, error) {
 	routes, err := e.kernel.Routes(ctx)
 	if err != nil {
 		return nil, err
 	}
+	var pool []netip.Prefix
 	for _, block := range protocol.AllowedRanges() {
 		if block.Addr().IsPrivate() {
 			continue
 		}
 		for addr := block.Addr(); block.Contains(addr); addr = lastAddress(netip.PrefixFrom(addr, 28)).Next() {
-			candidate := []netip.Prefix{netip.PrefixFrom(addr.Next(), 28)}
-			if _, overlaps := iproute.OverlappingRoute(candidate[0], routes); overlaps {
-				continue
-			}
-			if checkOverlaps(records, switches, candidate) == nil {
-				return candidate, nil
-			}
+			pool = append(pool, netip.PrefixFrom(addr.Next(), 28))
+		}
+	}
+	first := int(uint64(e.uid) * 5 % uint64(len(pool)))
+	for i := range pool {
+		gateway := pool[(first+i)%len(pool)]
+		if _, overlaps := iproute.OverlappingRoute(gateway, routes); overlaps {
+			continue
+		}
+		candidate := []netip.Prefix{gateway}
+		if checkOverlaps(records, switches, candidate) == nil {
+			return candidate, nil
 		}
 	}
 	return nil, fail(protocol.CodeConflict, "no free /28 in the documentation ranges: give --gateway")

@@ -384,6 +384,7 @@ func TestANamespaceWhoseLinkWentIsDownUntilMadeAgain(t *testing.T) {
 
 func TestAutomaticGatewaySkipsRecordsAndRoutes(t *testing.T) {
 	w := newWorld(t)
+	w.engine.uid = 0
 	w.mustCreate("other", "192.0.2.1/28")
 	w.mustVSwitch("other", "lan", 4000, "192.0.2.17/28")
 	w.insides.reboot()
@@ -424,9 +425,28 @@ func TestAutomaticGatewaysForConcurrentCreates(t *testing.T) {
 
 func TestAutomaticGatewayRefusedAfterSelection(t *testing.T) {
 	w := newWorld(t)
+	w.engine.uid = 0
 	const conflict = "192.0.2.1/28 overlaps the route 192.0.2.0/28 on tun0"
 	w.netd.refuse(&protocol.Error{Code: protocol.CodeConflict, Message: conflict}, "192.0.2.1/28")
 	if _, err := w.create("dev"); code(err) != protocol.CodeConflict || !strings.Contains(err.Error(), conflict) || len(w.list()) != 0 {
 		t.Fatalf("route taken during create: %v", err)
+	}
+}
+
+func TestAutomaticGatewaysSpreadUsersAcrossThePoolAndWrap(t *testing.T) {
+	first := newWorld(t)
+	first.engine.uid = 1027
+	second := newWorld(t)
+	second.engine.uid = 1028
+	for _, name := range []string{"one", "two"} {
+		first.mustCreate(name)
+		second.mustCreate(name)
+	}
+	for _, a := range first.list() {
+		for _, b := range second.list() {
+			if a.Gateways[0].Overlaps(b.Gateways[0]) {
+				t.Fatalf("both users got %s", a.Gateways[0])
+			}
+		}
 	}
 }

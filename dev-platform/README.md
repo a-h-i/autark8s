@@ -315,8 +315,8 @@ A request that succeeds answers 200 with what it made, or 204 with nothing. Any 
 - **Every name of a namespace is under its suffix,** `<namespace>.u<uid>.autark8s.internal`, such as `dev.u1000.autark8s.internal`: `namespace ls` shows it. The UID keeps two users' names apart, and the namespace's name two namespaces'. A project in a namespace takes its domain from it.
 - **Gateways** are given as the network daemon takes them, such as `198.51.100.1/24`: 1 to 16, IPv4, each `/20` or longer, apart from each other. The network daemon also holds each to a private or documentation range that overlaps no route of the workstation's. A namespace and its vSwitches have 256 gateways at most.
 - **A namespace that will hold a cluster takes a documentation range.** A host's firewall lets a cluster's nodes out only to addresses outside the private ranges, so in a private range the nodes cannot reach the namespace's services on its gateway, its DNS service among them. A private range is fine for a namespace of hosts alone.
-- **When the engine receives no gateways,** it keeps an existing namespace's gateways or picks the first free `/28` in `192.0.2.0/24`, `198.51.100.0/24`, then `203.0.113.0/24`. The first usable address is the gateway, leaving 13 for servers. Give `--gateway` for a larger range.
-- **The engine skips ranges held by your namespaces, vSwitches and live routes. The daemon checks routes again when creating the link.** Another user's network that is down has no route, so if its range is taken, their next `namespace up` names the overlap.
+- **When the engine receives no gateways,** it keeps an existing namespace's gateways or picks a free `/28` from the documentation ranges. The search starts at a position set by your user ID and wraps around. The first usable address is the gateway, leaving 13 for servers. Give `--gateway` for a larger range.
+- **The engine skips ranges held by your namespaces, vSwitches and live routes. The daemon checks routes again when creating the link.** Another user's network that is down has no route, so if its range is taken, their next `namespace up` names the overlap. To bring it back, resolve the conflicting route or remove and recreate the namespace, which deletes its servers. If a route is taken during a new create, retry the command.
 - **Two of your namespaces never share a range, nor a namespace and a vSwitch.** The workstation routes them all. The engine refuses the second, and names the namespace or vSwitch that holds the range.
 - **Create records the namespace, then makes its network and its link, then starts its DNS service.** When the service cannot start, as when its image cannot be pulled, the create fails, names the cause and leaves nothing of the namespace.
 - **A create of a namespace that already holds every gateway it names** makes its network again, whatever other gateways the namespace holds; a create that names a gateway the namespace lacks is refused.
@@ -851,9 +851,9 @@ In an autark8s project, the host's file then takes its hardware from the server,
 And a vSwitch it is attached to, which the guest then tags itself on its uplink. The uplink's name depends on the image and on the server's drives, because QEMU puts each NVMe drive on a PCI slot before the NIC: on Debian 13's generic cloud image it is `enp0s1` with no NVMe drive, `enp0s2` with one and `enp0s3` with two. The guest finds it by the server's MAC address, which `server show` prints:
 
 ```sh
-autark8s-dev vswitch create --namespace dev --name public --vlan 4000 --gateway 192.0.2.1/24
+autark8s-dev vswitch create --namespace dev --name private --vlan 4000 --gateway 10.10.0.1/24
 autark8s-dev vswitch attach vsw-91c2 srv-7f3a
-ssh root@198.51.100.10 'dev=$(grep -lx 02:00:00:00:00:01 /sys/class/net/*/address | cut -d/ -f5) && ip link add link "$dev" name vsw type vlan id 4000 && ip address add 192.0.2.10/24 dev vsw && ip link set vsw up'
+ssh root@198.51.100.10 'dev=$(grep -lx 02:00:00:00:00:01 /sys/class/net/*/address | cut -d/ -f5) && ip link add link "$dev" name vsw type vlan id 4000 && ip address add 10.10.0.10/24 dev vsw && ip link set vsw up'
 ```
 
 - `namespace ls` prints a table of each namespace's name, gateways, suffix and status: `up`, `down` (its network or its link is gone) or `creating`.

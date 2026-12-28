@@ -345,6 +345,7 @@ func sameServer(order protocol.ServerOrder, hardware protocol.Hardware, made ser
 		})
 }
 
+// freeServerAddress searches in gateway order, including reservations for servers still being created or removed.
 func freeServerAddress(ns namespaceRecord, held []serverRecord) (netip.Addr, error) {
 	for _, gateway := range ns.Gateways {
 		for addr := gateway.Masked().Addr(); gateway.Contains(addr); addr = addr.Next() {

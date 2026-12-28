@@ -133,6 +133,7 @@ func (f *fakeNetd) trustHTTP(w http.ResponseWriter, r *http.Request) {
 
 func (f *fakeNetd) Routes(context.Context) ([]iproute.Route, error) { return f.routes, nil }
 
+// Linked is the kernel's view of the links.
 func (f *fakeNetd) Linked(namespace string) (bool, error) {
 	_, ok := f.link(namespace)
 	return ok, nil
