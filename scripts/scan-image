@@ -11,7 +11,7 @@
 # (a stage release-<RELEASE>), NAME:RELEASE for each but the one it builds by default.
 # Fails when any finding has a fixed version, whatever its severity; findings
 # without a fix are printed only.
-# --sarif DIR also writes every finding, fixed or not, to DIR/<name>.sarif.
+# --sarif DIR also writes the findings with a fixed version to DIR/<name>.sarif.
 # IMAGE_RUNTIME picks podman or docker; otherwise podman, else docker.
 set -euo pipefail
 repo=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd -P)
@@ -77,7 +77,7 @@ for name in "$@"; do
   fi
   "$runtime" save -o "$tmp/$name.tar" "$image"
   if [[ -n $sarif ]]; then
-    trivy image --quiet --scanners vuln --input "$tmp/$name.tar" --format sarif --output "$sarif/$name.sarif"
+    trivy image --quiet --scanners vuln --input "$tmp/$name.tar" --ignore-unfixed --format sarif --output "$sarif/$name.sarif"
   fi
   echo "== $name"
   trivy image --quiet --scanners vuln --input "$tmp/$name.tar" --format table
