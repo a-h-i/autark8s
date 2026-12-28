@@ -34,3 +34,15 @@ The decisions behind [a cluster's Alloy](../../observability/observability.md#wh
 
 - **Decided (maintainer, 2026-12-28):** the first version makes a missing password and keeps one that is there.
 - **Why:** a rotation has an order of its own between writer and ingest, and a cluster's Alloy reads the password when it starts.
+
+### A move of the ingest names the passwords and does not refuse
+
+- **Decided (maintainer, 2026-12-28):** when the ingest's address becomes another, or is stated again, every credential is named before the prompt, the clusters' and the hosts'. A move from the project's own ingest to one outside it is not refused.
+- **Why:** nothing is sent by the yes itself, and the command can't tell whether the new ingest takes a password.
+- **Rejected:** a refusal with a flag to pass it, which breaks the move that needs no edit. Reopen when a move is found where the line was read past.
+
+### Until iteration 5, a new writer is pointed at its alerts
+
+- **Decided (maintainer, 2026-12-28):** a command that makes a cluster's password names the tenant runbook while the ingest has no Alertmanager config for it.
+- **Why:** a tenant without one loses its alerts with no word, and the password step no longer leads a person there.
+- **Rejected:** releasing iteration 4 only together with 5.

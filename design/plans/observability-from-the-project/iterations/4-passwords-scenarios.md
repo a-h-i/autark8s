@@ -1,4 +1,4 @@
-Status: draft
+Status: approved 2026-12-28
 
 # No tenant's password is made by hand: scenarios
 
@@ -122,9 +122,9 @@ No command and no flag is new. This table is what the scenarios assume; what the
 - **When** I run `autark8s cluster sync ci`
 - **Then** it names the same credentials, before it asks. With `--files-only`, which never asks, it names them and writes
 
-## Choices open
+## Choices the maintainer approved
 
-Each has my recommendation, which the scenarios above assume.
+Approved with the scenarios on 2026-12-28.
 
 1. **`observability set` makes the passwords of the clusters too, not only the hosts'.** The design names only sync for a cluster. Recommended: `set` writes the same files as a sync of each cluster, and an exception would leave them different. The same goes for `cluster add` and `cluster signal add`.
    - It contradicts an approved test of iteration 1. In `TestObservabilityAcceptanceStateTheIngest`, "a cluster that does not exist yet" expects a cluster without its credential to run no Alloy and the file to be named. Your yes changes that case.
