@@ -8,12 +8,9 @@ import (
 	"bytes"
 	"context"
 	"crypto/rand"
-	"crypto/tls"
-	"crypto/x509"
 	"encoding/json"
 	"errors"
 	"fmt"
-	"net"
 	"net/http"
 	"net/netip"
 	"os"
@@ -211,7 +208,7 @@ type RegistryServer struct {
 // RegistryClient asks a registry whether it is ready.
 type RegistryClient struct {
 	// Dial connects to a registry's address.
-	Dial func(ctx context.Context, network, address string) (net.Conn, error)
+	Dial dialFunc
 	// Limit bounds the wait for a registry to be ready.
 	Limit time.Duration
 }
@@ -240,27 +237,15 @@ func (c RegistryClient) Ready(ctx context.Context, server RegistryServer) error 
 
 // ask sends the registry one request with the credential, on a connection of its own.
 func (c RegistryClient) ask(ctx context.Context, server RegistryServer) error {
-	root, err := x509.ParseCertificate(server.Root)
+	client, err := httpsClient(c.Dial, server.At, server.Root)
 	if err != nil {
 		return err
 	}
-	roots := x509.NewCertPool()
-	roots.AddCert(root)
 	request, err := http.NewRequestWithContext(ctx, http.MethodGet, fmt.Sprintf("https://%s:%d/v2/", server.Name, server.At.Port()), nil)
 	if err != nil {
 		return err
 	}
 	request.SetBasicAuth(server.User, server.Password)
-	client := http.Client{
-		Transport: &http.Transport{
-			DialContext: func(ctx context.Context, network, _ string) (net.Conn, error) {
-				return c.Dial(ctx, network, server.At.String())
-			},
-			TLSClientConfig:   &tls.Config{RootCAs: roots, ServerName: server.Name},
-			DisableKeepAlives: true,
-		},
-		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
-	}
 	answer, err := client.Do(request)
 	if err != nil {
 		return err

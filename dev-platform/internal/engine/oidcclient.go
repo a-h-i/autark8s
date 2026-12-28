@@ -7,14 +7,11 @@ package engine
 import (
 	"context"
 	"crypto/rsa"
-	"crypto/tls"
-	"crypto/x509"
 	"encoding/base64"
 	"encoding/json"
 	"fmt"
 	"io"
 	"math/big"
-	"net"
 	"net/http"
 	"net/netip"
 	"time"
@@ -42,7 +39,7 @@ type OIDCServer struct {
 // OIDCClient asks an OIDC service for the key its issuer signs with.
 type OIDCClient struct {
 	// Dial connects to a service's address.
-	Dial func(ctx context.Context, network, address string) (net.Conn, error)
+	Dial dialFunc
 }
 
 // Ready waits until the service's issuer signs with a key, and fails when it signs with another or does not answer in
@@ -72,18 +69,9 @@ func (c OIDCClient) Ready(ctx context.Context, server OIDCServer, want *rsa.Publ
 
 // signingKey reads the one key of the issuer's JSON Web Key set.
 func (c OIDCClient) signingKey(ctx context.Context, server OIDCServer) (*rsa.PublicKey, error) {
-	root, err := x509.ParseCertificate(server.Root)
+	client, err := httpsClient(c.Dial, server.At, server.Root)
 	if err != nil {
 		return nil, err
-	}
-	roots := x509.NewCertPool()
-	roots.AddCert(root)
-	transport := &http.Transport{
-		DialContext: func(ctx context.Context, network, _ string) (net.Conn, error) {
-			return c.Dial(ctx, network, server.At.String())
-		},
-		TLSClientConfig:   &tls.Config{RootCAs: roots, ServerName: server.Name, MinVersion: tls.VersionTLS12},
-		DisableKeepAlives: true,
 	}
 	ctx, cancel := context.WithTimeout(ctx, oidcRequestLimit)
 	defer cancel()
@@ -91,7 +79,7 @@ func (c OIDCClient) signingKey(ctx context.Context, server OIDCServer) (*rsa.Pub
 	if err != nil {
 		return nil, err
 	}
-	response, err := transport.RoundTrip(request)
+	response, err := client.Do(request)
 	if err != nil {
 		return nil, err
 	}
