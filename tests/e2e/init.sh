@@ -52,7 +52,7 @@ e2e_host_alloy() {
   got=$(e2e_host_ssh 'echo "$(systemctl is-active alloy) $(systemctl is-enabled alloy)"') || return 1
   echo "Alloy's service: $got"
   [[ $got == "$1 $2" ]] || return 1
-  [[ -z ${3:-} ]] || e2e_host_ssh grep -F "\"$3/" /etc/alloy/config.alloy
+  [[ -z ${3:-} ]] || e2e_host_ssh "grep -F '\"$3/' /etc/alloy/config.alloy"
 }
 
 # e2e_host_vms: the ID and name of each VM that runs on the host; a VM that was started again has another ID.

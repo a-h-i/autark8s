@@ -117,14 +117,15 @@ load ../../../tests/scripts/e2e_run
 
 @test "init takes a host's Alloy as off or running only with its package, that state and the stated address" {
   source "$repo/tests/e2e/init.sh"
-  e2e_host_ssh() {
-    case $* in
-      'rpm -q alloy') [[ -z ${missing:-} ]] && echo alloy-1.22.1-1.x86_64 ;;
-      *systemctl*) echo "$service" ;;
-      'grep -F "https://telemetry.example.com/ '*) echo 'url = "https://telemetry.example.com/mimir/api/v1/push"' ;;
-      *) return 1 ;;
-    esac
-  }
+  # As ssh does, the host's shell reads the joined words again.
+  e2e_host_ssh() { bash -c "$*"; }
+  rpm() { [[ -z ${missing:-} ]] && echo alloy-1.22.1-1.x86_64; }
+  systemctl() { if [[ $1 == is-active ]]; then echo "${service% *}"; else echo "${service#* }"; fi; }
+  grep() { command grep "${@:1:$#-1}" "$config"; }
+  config=$BATS_TEST_TMPDIR/config.alloy
+  echo 'url = "https://telemetry.example.com/mimir/api/v1/push"' >"$config"
+  export -f rpm systemctl grep
+  export service missing config
   service="inactive disabled"
   e2e_host_alloy inactive disabled
   for service in "active enabled" "active disabled" "inactive enabled" "failed disabled"; do
