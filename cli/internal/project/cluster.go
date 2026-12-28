@@ -73,7 +73,7 @@ func (c Cluster) validate() error {
 	}
 	for i, h := range c.Hosts {
 		if checkName(h) != nil {
-			return fmt.Errorf("host %q is not a host's name", h)
+			return topology.NotAHostName(h)
 		}
 		if slices.Contains(c.Hosts[:i], h) {
 			return fmt.Errorf("host %s is named twice", h)

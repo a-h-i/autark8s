@@ -92,8 +92,12 @@ func TestReadHostGivesSortedVolumeGroups(t *testing.T) {
 	if err != nil || !slices.Equal(h.VolumeGroups, []string{"data", "vms"}) {
 		t.Errorf("%+v, %v", h, err)
 	}
-	if _, err := ReadHost(root, "none"); err == nil || !strings.Contains(err.Error(), "the project has no host none") {
-		t.Errorf("%v", err)
+}
+
+func TestReadHostNamesTheFileAHostLacks(t *testing.T) {
+	_, err := ReadHost(t.TempDir(), "none")
+	if want := "no host file for none: topology/hosts/none.yaml"; err == nil || err.Error() != want {
+		t.Errorf("got %v, want %s", err, want)
 	}
 }
 

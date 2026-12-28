@@ -23,7 +23,7 @@ func TestStatusRefusesANameThatIsNotOnePathElement(t *testing.T) {
 		if err := os.WriteFile(topology.HostFile(root, name), []byte("["), 0o644); err != nil {
 			t.Fatal(err)
 		}
-		if err := Status(t.Context(), root, name, true, io.Discard); err == nil || !strings.Contains(err.Error(), "unknown host") {
+		if err := Status(t.Context(), root, name, true, io.Discard); err == nil || !strings.Contains(err.Error(), "is not a host's name") {
 			t.Errorf("%q: got %v", name, err)
 		}
 	}
