@@ -79,9 +79,9 @@ One survives and the others are gone: `tests/e2e/run survivor`, [the stage's pag
 - **Runs of the `small` fixture share one Talos cluster ID,** and the public discovery service listed another run's node as a member. A stage that reads `get members` could be confused.
 - **Not run:** every control plane's host dead; a rebooted host that brings its control planes back.
 
-All of several are gone: `lost --three` and `rebuild --three`, [the stages' page](../../../docs/contributing/dev-platform-tests.md#the-lost-stage), first run 2026-12-28 on the test rig at 62b2c12d and 671b307b, with the breaks of scenarios 8 and 9.
+All of several are gone: `lost --three` and `rebuild --three`, [the stages' page](../../../docs/contributing/dev-platform-tests.md#the-lost-stage), first run 2026-12-28 on the test rig with the breaks of scenarios 8 and 9, and a full clean run of each the same day at 10342150, in 40 and 43 minutes.
 
 - **The pages held as written.** The plan was 12 to add, 1 to change and 3 to destroy, the three being config ISO entries. Only the first control plane was recovered or bootstrapped, and the others joined by themselves.
-- **Time:** with a snapshot 118 and 144 seconds from the recovery to the end of the Cilium restart; without one 48 seconds from the bootstrap until all three voted, and about 4 minutes from `cluster bootstrap` until every layer was ready.
+- **Time:** with a snapshot 118 to 144 seconds from the recovery to the end of the Cilium restart; without one under two minutes from the bootstrap until all three voted, and about 4 minutes from `cluster bootstrap` until every layer was ready.
 - **The worker does not come back by itself** without a snapshot: two minutes after the control planes registered it was not listed, and it was within a minute of its kubelet's restart.
-- **Hubble Relay stops being ready for some seconds after the Cilium restart:** the restart ends its connection and it tries again after a fixed 30 seconds. `lost` waits that out before it judges the pods. With one control plane this was not seen; that it can happen there is a guess.
+- **Hubble Relay stops being ready for some seconds after the Cilium restart:** the restart ends its connection and it tries again after a fixed 30 seconds. `lost` waits that out before it judges the pods. With one control plane no run has failed on it; that it can happen there is a guess.
