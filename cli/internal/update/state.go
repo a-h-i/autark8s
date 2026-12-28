@@ -32,13 +32,15 @@ const (
 	Asked Kind = iota
 	// Conflict is a file a merge left with git's conflict markers.
 	Conflict
+	// Rechecked is a file the operator must act on, in any format, that its step alone checks again on --continue.
+	Rechecked
 )
 
 // Unsettled is a file a step could not settle, and why.
 type Unsettled struct {
 	File string
 	Kind Kind
-	// Why is the step's own words for a file it asks about.
+	// Why is the step's own words for a file that is no Conflict.
 	Why string
 }
 
@@ -99,8 +101,21 @@ type pending struct {
 	// Named are the files a step stopped on, which --continue waits to see fixed; Changed those the version's steps changed.
 	Named   []string
 	Changed []string
+	// Rechecked are the files a step stopped on and checks again itself, whatever their format.
+	Rechecked []string
 	// UntrackedBefore are the untracked files there were before the version's steps ran.
 	UntrackedBefore []string
+}
+
+// name adds the files a step stopped on.
+func (p *pending) name(stopped []Unsettled) {
+	for _, u := range stopped {
+		if u.Kind == Rechecked {
+			p.Rechecked = unionOf(p.Rechecked, []string{u.File})
+		} else {
+			p.Named = unionOf(p.Named, []string{u.File})
+		}
+	}
 }
 
 // pending returns the version in hand, or an empty one when there is none.

@@ -13,6 +13,7 @@ func TestHelpIsAboutTheCommandAsked(t *testing.T) {
 	requests := fakeEngine(t, answer(dev))
 	for args, want := range map[string]string{
 		"server create --help":            "--ssh-key",
+		"record rm --help":                "all IPv4 addresses",
 		"server create -h":                "--ssh-key",
 		"server create -help":             "--ssh-key",
 		"help server create":              "--ssh-key",

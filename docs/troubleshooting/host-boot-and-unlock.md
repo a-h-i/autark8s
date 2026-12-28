@@ -1,5 +1,7 @@
 # A host doesn't come back after a reboot, or its unlock doesn't work
 
+**Only if someone has begun to recover a cluster that had a VM on this host since the host went down, or may have:** keep the host off, and don't unlock it. Its VMs start with it and can bring the old cluster back beside the new one: see [the host doesn't answer](control-plane-failed.md#the-host-doesnt-answer).
+
 ## Healthy
 
 A host with an encrypted root boots in two stages ([an encrypted root, and its unlock](../concepts/encrypted-root.md)):

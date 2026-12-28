@@ -36,6 +36,8 @@ describe_host topology/hosts/h1.yaml
 autark8s-host-luks-init
 autark8s-secret-skeleton ansible/inventory/group_vars/hosts.sops.yaml alloy_ingest_password
 fill ansible/inventory/group_vars/hosts.sops.yaml alloy_ingest_password
+# The hosts' own address, which v0.3.0 ended.
+sops set ansible/inventory/group_vars/hosts.sops.yaml '["alloy_ingest_url_unencrypted"]' "\"https://observability.$zone\""
 autark8s state set --bucket "$bucket" --region "$bucket_region" --endpoint "$bucket_endpoint"
 zone=$zone yq -i '.data.DNS_DOMAIN = strenv(zone)' kubernetes/settings/dns-vars.yaml
 email=$acme_email yq -i '.data.ACME_EMAIL = strenv(email)' kubernetes/settings/dns-vars.yaml

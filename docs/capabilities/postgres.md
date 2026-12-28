@@ -225,7 +225,7 @@ Fill in the three values with the `sops edit` command it prints, and list the ne
 - **The store's host** is in two places, `endpointURL` and the egress policy: change both together.
 - **A store whose certificate your own CA signed:** name the CA in `trust.roots`, and give the store the label `autark8s.org/trust-roots: "true"`, which sets its `endpointCA` to the trusted roots' bundle ([Trusted roots](trusted-roots.md#your-own-apps)). The label only patches an `ObjectStore` in the cluster's `apps` or `controllers` layer; a store in a separate Flux Kustomization must set `endpointCA` itself. An already-running database needs a rolling restart so the plugin mounts the Secret ([How it works](trusted-roots.md#how-it-works)).
 - **`retentionPolicy`** is how far back a restore can reach.
-- **Restoring** creates a new `Cluster` from the backups: [CloudNativePG's recovery guide](https://cloudnative-pg.io/documentation/current/recovery/).
+- **Restoring** creates a new `Cluster` from the backups, beside the old one: [Restoring a Postgres database](../procedures/restore-postgres.md), with [CloudNativePG's recovery guide](https://cloudnative-pg.io/documentation/current/recovery/) for other targets.
 
 ## 4. Push and check
 

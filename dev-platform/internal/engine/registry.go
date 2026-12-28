@@ -151,99 +151,51 @@ func registryUsers(held, user, password string) (string, error) {
 	return user + ":" + string(made) + "\n", err
 }
 
-// registryRecord is the record of a namespace's registry, made with a new password when it is missing.
-func (e *Engine) registryRecord(ctx context.Context, name string) (serviceRecord, error) {
-	rec, found, err := e.store.service(ctx, name, protocol.ServiceRegistry)
-	if err != nil || found {
-		return rec, err
-	}
-	rec = serviceRecord{Namespace: name, Kind: protocol.ServiceRegistry, Secret: rand.Text()}
-	return rec, e.store.inTx(ctx, func(tx storeTx) error { return tx.insertService(ctx, rec) })
+// registryService is the registry, zot. It serves a new certificate without a restart.
+type registryService struct{ client RegistryClient }
+
+func (registryService) about(suffix string) about {
+	return about{Label: "registry", Image: RegistryImage, Names: []string{registryName(suffix)}}
 }
 
-// registryFiles writes the files a registry reads. A running one whose configuration or user changes is stopped first;
-// a new certificate alone is written beside it, and it serves that one without a restart.
-func (e *Engine) registryFiles(ctx context.Context, ns namespaceRecord, rec serviceRecord, certificate certificateRecord) error {
-	folder := e.services.folder(ns.Name, protocol.ServiceRegistry)
-	etc := filepath.Join(folder, "etc")
-	config, err := registryConfig(registryAddress(ns), registryUser(ns.Name))
+func (registryService) newSecret() string { return rand.Text() }
+
+func (s registryService) define(of instance) (definition, error) {
+	server := s.server(of)
+	config, err := registryConfig(server.At, server.User)
 	if err != nil {
-		return err
+		return definition{}, err
 	}
-	held, err := os.ReadFile(filepath.Join(etc, registryUsersFile))
+	held, err := os.ReadFile(filepath.Join(of.Folder, "etc", registryUsersFile))
 	if err != nil && !errors.Is(err, os.ErrNotExist) {
-		return err
+		return definition{}, err
 	}
-	users, err := registryUsers(string(held), registryUser(ns.Name), rec.Secret)
+	users, err := registryUsers(string(held), server.User, server.Password)
 	if err != nil {
-		return err
+		return definition{}, err
 	}
-	settings := map[string]string{registryConfigFile: config, registryUsersFile: users}
-	if !holdsFiles(etc, settings) {
-		if err := e.services.Containers.Stop(ctx, serviceUnit(ns.Name, protocol.ServiceRegistry)); err != nil {
-			return err
-		}
-		for _, dir := range []string{etc, filepath.Join(folder, "data")} {
-			if err := os.MkdirAll(dir, 0o700); err != nil {
-				return err
-			}
-		}
-		if err := writeFiles(etc, settings); err != nil {
-			return err
-		}
-	}
-	chain, key, err := certificate.files()
-	if err != nil {
-		return err
-	}
-	served := map[string]string{registryCertFile: chain, registryKeyFile: key}
-	if holdsFiles(etc, served) {
-		return nil
-	}
-	return writeFiles(etc, served)
+	chain, key, err := of.Certificate.files()
+	return definition{
+		Container: registryContainer(of.Folder),
+		Files:     map[string]string{"etc/" + registryConfigFile: config, "etc/" + registryUsersFile: users},
+		Live:      map[string]string{"etc/" + registryCertFile: chain, "etc/" + registryKeyFile: key},
+		Ready:     func(ctx context.Context) error { return s.client.Ready(ctx, server) },
+	}, err
 }
 
-// registryStart starts or restarts a namespace's registry, with a certificate that is not near its end. A running one
-// that does not come to serve its certificate is started again.
-func (e *Engine) registryStart(ctx context.Context, ns namespaceRecord, restart bool) error {
-	present, err := e.services.Containers.Present(ctx, RegistryImage)
-	if err != nil {
-		return err
+func (s registryService) view(of instance, secret bool, into *protocol.Service) {
+	server := s.server(of)
+	into.Address, into.Endpoint = server.At.String(), fmt.Sprintf("https://%s:%d", server.Name, server.At.Port())
+	into.Credential = &protocol.Credential{User: server.User}
+	if secret {
+		into.Credential.Password = server.Password
 	}
-	if !present {
-		return imageMissing(protocol.ServiceRegistry, ns.Name)
-	}
-	rec, err := e.registryRecord(ctx, ns.Name)
-	if err != nil {
-		return err
-	}
-	suffix := e.suffix(ns.Name)
-	certificate, err := e.certificate(ctx, ns, protocol.ServiceRegistry, aboutOf(protocol.ServiceRegistry, suffix).Names)
-	if err != nil {
-		return err
-	}
-	if err := e.registryFiles(ctx, ns, rec, certificate); err != nil {
-		return err
-	}
-	if err := e.namesPoint(ctx, ns, protocol.ServiceRegistry, ns.Gateways[0].Addr()); err != nil {
-		return err
-	}
-	ca, _, err := e.store.ca(ctx)
-	if err != nil {
-		return err
-	}
-	server := RegistryServer{At: registryAddress(ns), Name: registryName(suffix), Root: ca.Root, Chain: certificate.Chain,
-		User: registryUser(ns.Name), Password: rec.Secret}
-	ready := func(ctx context.Context) error { return e.services.Registry.Ready(ctx, server) }
-	up := func(restart bool) (bool, error) {
-		return e.unitUp(ctx, ns.Name, protocol.ServiceRegistry, registryContainer(e.services.folder(ns.Name, protocol.ServiceRegistry)), restart, ready)
-	}
-	started, err := up(restart)
-	if err != nil || started || ready(ctx) == nil {
-		return err
-	}
-	_, err = up(true)
-	return err
+}
+
+// server is how the engine reaches a registry.
+func (registryService) server(of instance) RegistryServer {
+	return RegistryServer{At: registryAddress(of.Namespace), Name: registryName(of.Suffix), Root: of.Root, Chain: of.Certificate.Chain,
+		User: registryUser(of.Namespace.Name), Password: of.Record.Secret}
 }
 
 // RegistryServer is a registry as the engine reaches it: its address, its name, the root its certificate chains to, the

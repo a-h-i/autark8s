@@ -224,7 +224,7 @@ func (o Options) proceed(st *state) error {
 // them and the commands that follow, and returns why.
 func (o Options) failed(st *state, v string, cause error, stopped []Unsettled) error {
 	err := fmt.Errorf("%s: %w", v, cause)
-	st.Pending.Named = unionOf(st.Pending.Named, files(stopped))
+	st.Pending.name(stopped)
 	if serr := st.save(o.Root); serr != nil {
 		return errors.Join(err, serr)
 	}
@@ -448,7 +448,7 @@ func (o Options) apply(st *state, v string) (stopped []Unsettled, err error) {
 		var stop *Stop
 		if errors.As(err, &stop) {
 			stopped = append(stopped, stop.Files...)
-			st.Pending.Named = unionOf(st.Pending.Named, files(stop.Files))
+			st.Pending.name(stop.Files)
 		} else if err != nil {
 			return stopped, err
 		}
