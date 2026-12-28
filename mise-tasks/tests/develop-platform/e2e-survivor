@@ -142,6 +142,8 @@ dead_said() {
   plan=$BATS_TEST_TMPDIR/plan talos=module.cluster.module.talos_cluster
   {
     echo "  # $talos.talos_cluster.this will be updated in-place"
+    echo "  # $talos.talos_machine.this[\"small-cp-1\"] will be updated in-place"
+    echo "  # $talos.terraform_data.vms will be updated in-place"
     echo '  # module.host["small-host-4"].libvirt_network.out will be created'
     echo '  # module.host["small-host-4"].libvirt_volume.talos_iso will be created'
     made small-cp-1 small-host-4

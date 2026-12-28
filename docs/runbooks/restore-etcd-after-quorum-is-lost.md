@@ -157,7 +157,7 @@ Don't run `autark8s cluster bootstrap`, or `talosctl bootstrap` without a snapsh
 
    - Expected: one member, `<running>`.
 
-3. **Get new credentials, then ask the API** for up to five minutes:
+3. **Get new credentials, then ask the API** for up to five minutes. After you removed a dead host, each `kubectl` command can hang for 10 seconds per dead host until step 4 is done:
 
    ```sh
    eval "$(autark8s cluster kubeconfig <cluster>)"
