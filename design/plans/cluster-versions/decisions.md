@@ -1,8 +1,23 @@
 # Decisions
 
+### Sync's guards follow upstream's version skew policy
+
+- **Decided (maintainer, 2026-12-28):** the guard of the gap in `cluster sync` is removed, and a new one is designed from [upstream's version skew policy](https://kubernetes.io/releases/version-skew-policy/) and its upgrade order. Two iterations: 9 removes the guard, 10 designs and builds the new one.
+- **Why:** the guard has rules by case: a new node is refused, a node made again passes, and a patch is treated like a minor. That is stricter than the policy within a minor and blind to it across one, and it stands in the way of a recovery, such as taking a lost control plane out of the file. Adding, making again or destroying a node gets no rule of its own beyond the policy and the order.
+- **What we follow** (the policy read on 2026-12-28; it states every rule in minors):
+  - API servers in a cluster are within one minor of each other. A kubelet is never newer than the API server and at most three minors older. The controller manager and the scheduler are never newer than the API server and at most one minor older. No minor is skipped.
+  - The order: the API server, then the controller manager and the scheduler, then the kubelets of every node, then kube-proxy. `talosctl upgrade-k8s` follows it.
+  - **Ours, not the policy's:** Talos and the CNI support the version before anything else. `talosctl` checks Talos; nothing checks the CNI.
+  - **Open for iteration 10:** the policy says to drain a node before a minor upgrade of its kubelet, and `talosctl upgrade-k8s` neither cordons nor drains.
+- **The design page cites the policy and the order,** and has a flowchart of what the commands do, kept true as each iteration is built.
+- **Removed first, so the new guard starts from nothing.**
+  - **Objection (line lead), overruled:** until iteration 10 lands, a sync that changes a machine config while an upgrade is still to be run puts the file's version on every node at once, with no order; v0.2.4 has the guard. The maintainer: `main` does not release itself.
+  - **Reopen when** a v0.3 release is prepared before iteration 10 is merged.
+- **Rejected:** a line of our own when sync makes a lost node again in the gap, and a refusal of it. Both are rules by case. A refusal would also leave a host lost during an upgrade no way back without steps by hand.
+
 ### The order after iteration 3
 
-- **Decided (maintainer, 2026-12-28):** 4 (verification after), 7 (minor upgrades), 5 (the view of versions), 8 (the supported-versions warning), 6 (the etcd snapshot).
+- **Decided (maintainer, 2026-12-28):** 4 (verification after), 9 and 10 (sync's guards, above), 7 (minor upgrades), 5 (the view of versions), 8 (the supported-versions warning), 6 (the etcd snapshot).
 - **Why:** v0.3 is to be more polished and mature. The command is proven only on patch upgrades, which is its largest gap, and v1.36 to v1.37 can be proven now. The snapshot waits until taking and restoring one are commands.
 - **The upgrade work ships with v0.3,** not in a patch of v0.2: #1632 and #1655 are not backported.
 
