@@ -21,28 +21,28 @@
 
   Expected: no output and no error. If the name doesn't resolve, use the `address` in `topology/hosts/<other-host>.yaml`.
 
-- **If no control plane of a cluster is left, look for a snapshot now:** `etcd.snapshot` in the folder this prints, or a copy someone kept. Stay logged in: a logout can delete that folder.
+- **If a cluster has lost most or all of its control planes,** do all of [this](#if-a-cluster-has-lost-most-or-all-of-its-control-planes) before step 2.
 
-  ```sh
-  autark8s cluster runtime-folder <cluster>
-  ```
-
-- **If some of a cluster's control planes still run, but not most, etcd has lost quorum.** Do all of [this](#if-etcd-has-lost-quorum) before step 2.
-
-### If etcd has lost quorum
+### If a cluster has lost most or all of its control planes
 
 Don't restart or wipe a control plane that still runs: it may hold the newest state.
 
-1. **Save its state now,** with the credentials and the first two points for lost control planes in [step 1 of this page](restore-etcd-after-quorum-is-lost.md#1-check-that-a-wipe-is-right), then come back. If it has restarted since the others were lost, or there is no snapshot, stop: there are no steps for this yet. Leave the project as it is, and keep every VM, disk and dead server.
-2. **Look for a lost control plane that can still start,** on each other host:
+1. **Look for a lost one that can still start,** on each other host:
 
    ```sh
    ssh root@<other-host> virsh list --all
    ```
 
-   - **One is `shut off`:** [start it](../troubleshooting/control-plane-vm-stopped.md) before anything else. One on a dead host never answers there: come back once all the others name the same leader. etcd then has quorum, and nothing is wiped.
+   - **One is `shut off`:** [start it](../troubleshooting/control-plane-vm-stopped.md) before anything else. That page asks every control plane at its end, and one on a dead host doesn't answer: come back once all the others name the same leader. etcd then has quorum and nothing is wiped, so go to step 2. If they name none, go on only with a control plane that ran all the time.
 
-3. **Accept what is lost.** The last writes may be only on the dead servers' disks. If you can't accept that, or don't know, stop: leave the project as it is, and keep the servers off, with their drives.
+2. **One still runs:** save its state now, with the credentials and the first two points for lost control planes in [step 1 of this page](restore-etcd-after-quorum-is-lost.md#1-check-that-a-wipe-is-right), then come back. If it has restarted since the others were lost, or there is no snapshot, stop: there are no steps for this yet. Leave the project as it is, and keep every VM, disk and dead server.
+3. **None is left:** look for a snapshot now, `etcd.snapshot` in the folder this prints, or a copy someone kept. Stay logged in: a logout can delete that folder.
+
+   ```sh
+   autark8s cluster runtime-folder <cluster>
+   ```
+
+4. **Accept what is lost.** The last writes may be only on the dead servers' disks. If you can't accept that, or don't know, stop: leave the project as it is, and keep the servers off, with their drives.
 
 ## 2. Take it out of the project
 
