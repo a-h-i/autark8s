@@ -64,10 +64,22 @@ func TestTheUpdateBringsTheStartersWords(t *testing.T) {
 func TestANewProjectHasTheWordsTheUpdateToV021Brings(t *testing.T) {
 	t.Parallel()
 	fresh := newProject(t, "v0.2.1", "a")
+	// A new project's AGENTS.md has the words of v0.3.0 too.
+	later := t.TempDir()
+	write(t, later, "AGENTS.md", read(t, leftBehindData, "after.agents.txt"))
+	for _, step := range update.Registered()["v0.3.0"].Steps {
+		if _, err := step.Apply(update.Env{Root: later}); err != nil {
+			t.Fatal(err)
+		}
+	}
 	for file, got := range map[string]string{
 		"after.outputs.tf": read(t, fresh, rootA+"outputs.tf"), "after.agents.txt": read(t, fresh, "AGENTS.md"),
 	} {
-		if want := read(t, leftBehindData, file); got != want {
+		want := read(t, leftBehindData, file)
+		if file == "after.agents.txt" {
+			want = read(t, later, "AGENTS.md")
+		}
+		if got != want {
 			t.Errorf("%s, in a new project:\n%s\nwant:\n%s", file, got, want)
 		}
 	}
