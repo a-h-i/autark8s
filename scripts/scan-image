@@ -4,14 +4,13 @@
 # file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 # Build each named image under images/ and scan it for vulnerabilities with trivy; talos-test-node is only built.
-# Usage: scripts/scan-image [--sarif DIR] [NAME[:RELEASE]...] | --list
+# Usage: scripts/scan-image [NAME[:RELEASE]...] | --list
 #
 # With no NAME it scans every image --list prints. `mise run scan-images` and CI run this.
 # --list prints every folder of images/, and for one whose Dockerfile or Containerfile has a base for several releases
 # (a stage release-<RELEASE>), NAME:RELEASE for each but the one it builds by default.
 # Fails when any finding has a fixed version, whatever its severity; findings
 # without a fix are printed only.
-# --sarif DIR also writes the findings with a fixed version to DIR/<name>.sarif.
 # IMAGE_RUNTIME picks podman or docker; otherwise podman, else docker.
 set -euo pipefail
 repo=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd -P)
@@ -36,13 +35,6 @@ if [[ ${1-} == --list ]]; then
   exit 0
 fi
 
-sarif=
-if [[ ${1-} == --sarif ]]; then
-  [[ $# -ge 2 ]] || die "--sarif needs a directory"
-  sarif=$2
-  mkdir -p "$sarif"
-  shift 2
-fi
 if [[ $# -eq 0 ]]; then
   mapfile -t names < <(list)
   set -- "${names[@]}"
@@ -76,9 +68,6 @@ for name in "$@"; do
     continue
   fi
   "$runtime" save -o "$tmp/$name.tar" "$image"
-  if [[ -n $sarif ]]; then
-    trivy image --quiet --scanners vuln --input "$tmp/$name.tar" --ignore-unfixed --format sarif --output "$sarif/$name.sarif"
-  fi
   echo "== $name"
   trivy image --quiet --scanners vuln --input "$tmp/$name.tar" --format table
   trivy image --quiet --scanners vuln --input "$tmp/$name.tar" --ignore-unfixed --exit-code 1 --format table >/dev/null \

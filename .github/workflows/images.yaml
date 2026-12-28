@@ -1,15 +1,12 @@
 name: images
 # Builds every image under images/ and scans it with trivy (scripts/scan-image, which names the one it only builds):
 # on pull requests that touch one, and daily, since advisories appear for an unchanged image.
-# A finding with a fixed version fails the job, and main's go to code scanning; the others are in the job's log.
-# GitHub rejects an upload once a repository has had 1,000,000 alerts, and no job here fails on that.
+# A finding with a fixed version fails the job; the others are in its log. None goes to code scanning.
 on:
   push:
     branches: [main, "release/**"]
     paths:
       - images/**
-      - mise.toml
-      - mise.lock
       - scripts/scan-image
       - .github/workflows/images.yaml
   workflow_call:
@@ -36,9 +33,6 @@ jobs:
   scan:
     needs: list
     runs-on: ubuntu-latest
-    permissions:
-      contents: read
-      security-events: write
     strategy:
       fail-fast: false
       matrix:
@@ -58,10 +52,4 @@ jobs:
         env:
           IMAGE_RUNTIME: docker
           IMAGE: ${{ matrix.image }}
-        run: mise exec -- scripts/scan-image --sarif sarif "$IMAGE"
-      - if: ${{ !cancelled() && github.ref == 'refs/heads/main' && hashFiles(format('sarif/{0}.sarif', matrix.image)) != '' }}
-        uses: github/codeql-action/upload-sarif@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4.39.7
-        with:
-          sarif_file: sarif/${{ matrix.image }}.sarif
-          category: image-${{ matrix.image }}
-          wait-for-processing: false
+        run: mise exec -- scripts/scan-image "$IMAGE"

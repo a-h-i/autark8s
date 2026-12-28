@@ -26,6 +26,7 @@ func stubbedTofu(t *testing.T, p *removalProject) tool.Env {
 	t.Helper()
 	state := `{"version":4,"resources":[
 {"module":"module.host[\"atlas\"]","mode":"managed","type":"libvirt_network","name":"out","instances":[{"attributes":{}}]},
+{"module":"module.host[\"atlas\"]","mode":"data","type":"libvirt_node_info","name":"host","instances":[{"attributes":{}}]},
 {"module":"module.host[\"atlas\"].module.vm[\"cp-1\"]","mode":"managed","type":"libvirt_volume","name":"system_controlplane","instances":[{"attributes":{}}]},
 {"module":"module.host[\"atlas\"].module.vm[\"old\"]","mode":"managed","type":"libvirt_volume","name":"data","instances":[{"index_key":"ssd","attributes":{}}]},
 {"module":"module.host[\"atlas\"].module.vm[\"old\"]","mode":"managed","type":"libvirt_volume","name":"config_iso","instances":[{"attributes":{}}]},

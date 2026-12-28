@@ -10,6 +10,7 @@ import (
 	"encoding/binary"
 	"errors"
 	"fmt"
+	"net/http"
 	"os"
 	"path/filepath"
 	"strings"
@@ -136,4 +137,20 @@ func asImage(err error, own, image string) error {
 // requestEnded is the error of a request that ended while it read the image a user named.
 func requestEnded(image string, ended error) error {
 	return fmt.Errorf("the request ended while the image %s was read: %w", image, ended)
+}
+
+// checkRawImage screens the first sector without requiring a particular boot layout.
+func checkRawImage(path string, head []byte) error {
+	var reason string
+	switch kind := http.DetectContentType(head); {
+	case len(head) == 0:
+		reason = "is empty"
+	case strings.HasPrefix(kind, "text/"):
+		reason = "looks like " + kind
+	case len(head) < probeBytes:
+		reason = "is shorter than one sector"
+	default:
+		return nil
+	}
+	return fail(protocol.CodeInvalid, "the image %s %s: give an unpacked, bootable qcow2 or raw disk image", path, reason)
 }

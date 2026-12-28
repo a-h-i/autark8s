@@ -211,7 +211,7 @@ func (e *Engine) oidcStart(ctx context.Context, ns namespaceRecord, restart bool
 	if err != nil {
 		return err
 	}
-	certificate, err := e.certificate(ctx, ns, protocol.ServiceOIDC, serviceNames(protocol.ServiceOIDC, e.suffix(ns.Name)))
+	certificate, err := e.certificate(ctx, ns, protocol.ServiceOIDC, aboutOf(protocol.ServiceOIDC, e.suffix(ns.Name)).Names)
 	if err != nil {
 		return err
 	}
