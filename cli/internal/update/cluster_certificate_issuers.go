@@ -130,11 +130,7 @@ func migrateClusterCertificateIssuers(root, cluster string, certs project.Certif
 	}
 	changed = append(changed, configsRel)
 
-	activeCerts := project.Certificates{}
-	if len(solvers) > 0 {
-		activeCerts = certs
-	}
-	issuersBytes, err := entail.RenderClusterIssuers(activeCerts, solvers, true)
+	issuersBytes, err := entail.RenderClusterIssuers(certs, solvers, true)
 	if err != nil {
 		return changed, err
 	}
