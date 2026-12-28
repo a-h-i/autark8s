@@ -95,7 +95,15 @@ func (l *commandLine) carryOut(cmd *cobra.Command, send request, names []string)
 		return report(stderr, asJSON, &protocol.Error{Code: protocol.CodeUnavailable, Source: protocol.SourceEngine, Message: err.Error()})
 	}
 	var usageErr *usageError
-	answer, err := send(ctx, protocol.NewEngineClient(socket), names)
+	client := protocol.NewEngineClient(socket)
+	err = chooseNamespace(cmd, client)
+	var answer reply
+	if err == nil {
+		answer, err = send(ctx, client, names)
+	}
+	if err == nil && answer != nil {
+		err = answer(stdout, asJSON)
+	}
 	var stopped signalled
 	switch {
 	case err != nil && errors.As(context.Cause(ctx), &stopped):
@@ -107,8 +115,6 @@ func (l *commandLine) carryOut(cmd *cobra.Command, send request, names []string)
 		fmt.Fprintf(stderr, "autark8s-dev: wrong arguments for %s\nUsage: %s\nRun '%s --help' for how to use it.\n",
 			strings.TrimPrefix(cmd.CommandPath(), "autark8s-dev "), cmd.UseLine(), cmd.CommandPath())
 		return 2
-	case err == nil && answer != nil:
-		err = answer(stdout, asJSON)
 	}
 	if err != nil {
 		return report(stderr, asJSON, explain(err, socket))
@@ -166,9 +172,6 @@ func namespaceCommand(stderr io.Writer, command string, flags *pflag.FlagSet) re
 				return showNamespaces(w, asJSON, protocol.NamespaceList{Namespaces: namespaces}, namespaces)
 			}, err
 		case command == "create" && len(names) == 1:
-			if len(gateways) == 0 {
-				return nil, wrongUse("namespace create needs at least one --gateway, such as --gateway 198.51.100.1/24")
-			}
 			return shown(client.CreateNamespace(ctx, names[0], protocol.NamespaceSpec{Gateways: gateways}))
 		case command == "up" && len(names) == 1:
 			return shown(client.MakeNetwork(ctx, names[0]))
@@ -181,10 +184,12 @@ func namespaceCommand(stderr io.Writer, command string, flags *pflag.FlagSet) re
 }
 
 // serverCommand declares a server command's flags, and returns what sends its request.
-func serverCommand(command string, flags *pflag.FlagSet) request {
+func (l *commandLine) serverCommand(command string, flags *pflag.FlagSet) request {
 	var (
 		spec        protocol.ServerSpec
 		description string
+		checksum    string
+		noWait      bool
 		keys        stringList
 		namespace   string
 		address     addrFlag
@@ -192,15 +197,17 @@ func serverCommand(command string, flags *pflag.FlagSet) request {
 	)
 	switch command {
 	case "create":
-		flags.StringVar(&spec.Namespace, "namespace", "", "the namespace the server is in")
+		flags.StringVarP(&spec.Namespace, "namespace", "n", "", "the namespace the server is in")
 		flags.StringVar(&spec.Name, "name", "", "the server's name, unique in its namespace, and its hostname; optional")
-		flags.StringVar(&spec.Image, "image", "", "the base OS image, qcow2 or raw, copied onto the first drive")
-		flags.StringVar(&description, "description", "", "a JSON file of the server's hardware as a buyer orders it: its cpu, memory_gib and drives")
-		flags.Var(&address, "address", "the server's address, in one of its namespace's ranges")
-		flags.Var(&keys, "ssh-key", "a public key file whose keys root accepts; repeat for more")
+		flags.StringVar(&spec.Image, "image", "", "a qcow2 or raw image at a local path or HTTPS URL")
+		flags.StringVar(&checksum, "image-checksum", "", "SHA-256 or SHA-512 digest in hexadecimal")
+		flags.BoolVar(&noWait, "no-wait", false, "skip waiting for SSH (automatic with --json)")
+		flags.StringVar(&description, "description", "", "a JSON hardware description (default: Intel Core i5-9600K, 16 GiB, 64 GiB SSD)")
+		flags.Var(&address, "address", "the server's address (default: first free address in the namespace)")
+		flags.Var(&keys, "ssh-key", "a public key file for root; repeat for more (default: ~/.ssh/*.pub)")
 		flags.Var(&resolver, "resolver", "the DNS server the server uses (default: its namespace's DNS service, on the first gateway)")
 	case "ls":
-		flags.StringVar(&namespace, "namespace", "", "list only this namespace's servers")
+		flags.StringVarP(&namespace, "namespace", "n", "", "list only this namespace's servers")
 	}
 	return func(ctx context.Context, client *protocol.EngineClient, names []string) (reply, error) {
 		shown := func(s protocol.Server, err error) (reply, error) {
@@ -211,7 +218,7 @@ func serverCommand(command string, flags *pflag.FlagSet) request {
 			if err := completeSpec(&spec, description, keys, address, resolver); err != nil {
 				return nil, err
 			}
-			return shown(client.CreateServer(ctx, spec))
+			return l.orderServer(ctx, client, spec, checksum, noWait, len(keys) == 0)
 		case command == "ls" && len(names) == 0:
 			servers, err := client.Servers(ctx, namespace)
 			return func(w io.Writer, asJSON bool) error {
@@ -243,12 +250,12 @@ func vswitchCommand(command string, flags *pflag.FlagSet) request {
 	)
 	switch command {
 	case "create":
-		flags.StringVar(&spec.Namespace, "namespace", "", "the namespace the vSwitch is in")
+		flags.StringVarP(&spec.Namespace, "namespace", "n", "", "the namespace the vSwitch is in")
 		flags.StringVar(&spec.Name, "name", "", "the vSwitch's name, unique in its namespace; optional")
 		flags.IntVar(&spec.VLAN, "vlan", 0, "the vSwitch's VLAN ID, "+vlanRange)
 		flags.Var(&gateways, "gateway", "the workstation's gateway on a subnet, such as 192.0.2.1/24; repeat for more")
 	case "ls":
-		flags.StringVar(&namespace, "namespace", "", "list only this namespace's vSwitches")
+		flags.StringVarP(&namespace, "namespace", "n", "", "list only this namespace's vSwitches")
 	}
 	return func(ctx context.Context, client *protocol.EngineClient, names []string) (reply, error) {
 		shown := func(v protocol.ProviderVSwitch, err error) (reply, error) {
@@ -295,7 +302,7 @@ func vswitchCommand(command string, flags *pflag.FlagSet) request {
 // serviceCommand declares a service command's flags, and returns what sends its request.
 func serviceCommand(command string, flags *pflag.FlagSet) request {
 	var namespace string
-	flags.StringVar(&namespace, "namespace", "", "the namespace the service is in")
+	flags.StringVarP(&namespace, "namespace", "n", "", "the namespace the service is in")
 	return func(ctx context.Context, client *protocol.EngineClient, names []string) (reply, error) {
 		shown := func(s protocol.Service, err error) (reply, error) {
 			return func(w io.Writer, asJSON bool) error { return showService(w, asJSON, s) }, err
@@ -329,7 +336,7 @@ func serviceCommand(command string, flags *pflag.FlagSet) request {
 // zoneCommand declares a zone command's flags, and returns what sends its request.
 func zoneCommand(command string, flags *pflag.FlagSet) request {
 	var namespace string
-	flags.StringVar(&namespace, "namespace", "", "the namespace whose DNS service holds the zone")
+	flags.StringVarP(&namespace, "namespace", "n", "", "the namespace whose DNS service holds the zone")
 	return func(ctx context.Context, client *protocol.EngineClient, names []string) (reply, error) {
 		var zones []string
 		var err error
@@ -351,7 +358,7 @@ func zoneCommand(command string, flags *pflag.FlagSet) request {
 
 // recordCommand sends a record request and reports an absent name on standard error.
 func (l *commandLine) recordCommand(command string, flags *pflag.FlagSet) request {
-	namespace := flags.String("namespace", "", "the namespace whose DNS service holds the record")
+	namespace := flags.StringP("namespace", "n", "", "the namespace whose DNS service holds the record")
 	return func(ctx context.Context, client *protocol.EngineClient, names []string) (reply, error) {
 		if *namespace == "" {
 			return nil, wrongUse("record %s needs --namespace", command)
@@ -397,7 +404,7 @@ func (l *commandLine) recordCommand(command string, flags *pflag.FlagSet) reques
 // repoCommand declares a repository command's flags, and returns what sends its request.
 func repoCommand(command string, flags *pflag.FlagSet) request {
 	var namespace string
-	flags.StringVar(&namespace, "namespace", "", "the namespace whose Git service holds the repository")
+	flags.StringVarP(&namespace, "namespace", "n", "", "the namespace whose Git service holds the repository")
 	return func(ctx context.Context, client *protocol.EngineClient, names []string) (reply, error) {
 		var repositories []protocol.Repository
 		var err error
@@ -420,7 +427,7 @@ func repoCommand(command string, flags *pflag.FlagSet) request {
 // gitKeyCommand declares a Git key command's flags, and returns what sends its request.
 func gitKeyCommand(command string, flags *pflag.FlagSet) request {
 	var namespace, keyFile, access string
-	flags.StringVar(&namespace, "namespace", "", "the namespace whose Git service holds the key")
+	flags.StringVarP(&namespace, "namespace", "n", "", "the namespace whose Git service holds the key")
 	if command == "add" {
 		flags.StringVar(&keyFile, "key", "", "a file of one public key")
 		flags.StringVar(&access, "access", "", "read or write")
@@ -452,7 +459,7 @@ func gitKeyCommand(command string, flags *pflag.FlagSet) request {
 func bucketCommand(command string, flags *pflag.FlagSet) request {
 	var namespace, versioning string
 	var objectLock bool
-	flags.StringVar(&namespace, "namespace", "", "the namespace whose S3 service holds the bucket")
+	flags.StringVarP(&namespace, "namespace", "n", "", "the namespace whose S3 service holds the bucket")
 	switch command {
 	case "add":
 		flags.BoolVar(&objectLock, "object-lock", false, "make the bucket with object lock, which turns its versioning on")
@@ -489,7 +496,7 @@ func userCommand(command string, flags *pflag.FlagSet) request {
 	var namespace string
 	var roles stringList
 	var spec protocol.UserSpec
-	flags.StringVar(&namespace, "namespace", "", "the namespace whose OIDC service signs the user in")
+	flags.StringVarP(&namespace, "namespace", "n", "", "the namespace whose OIDC service signs the user in")
 	if command == "add" {
 		flags.Var(&roles, "role", "a role of the user; repeat for more")
 		flags.StringVar(&spec.Email, "email", "", "the user's email address")
@@ -570,24 +577,32 @@ func completeSpec(spec *protocol.ServerSpec, description string, keyFiles string
 		return wrongUse("server create needs --namespace")
 	case spec.Image == "":
 		return wrongUse("server create needs --image, the path of a base OS image")
-	case description == "":
-		return wrongUse("server create needs --description, a JSON file of the server's cpu, memory_gib and drives")
-	case !address.IsValid():
-		return wrongUse("server create needs --address, the server's address in its namespace")
-	case len(keyFiles) == 0:
-		return wrongUse("server create needs at least one --ssh-key, a public key file, such as ~/.ssh/id_ed25519.pub")
 	}
-	image, err := filepath.Abs(spec.Image)
-	if err != nil {
-		return err
+	spec.Address, spec.Resolver = address.Addr, resolver.Addr
+	if !spec.Address.IsValid() && spec.Name == "" {
+		spec.Name = "server"
 	}
-	if spec.Description, err = os.ReadFile(description); err != nil {
-		return wrongUse("the description: %v", err)
+	spec.Description = json.RawMessage(`{"cpu":"Intel Core i5-9600K","memory_gib":16,"drives":[{"type":"ssd","capacity_gib":64}]}`)
+	if description != "" {
+		raw, err := os.ReadFile(description)
+		if err != nil {
+			return wrongUse("the description: %v", err)
+		}
+		if !json.Valid(raw) {
+			return wrongUse("the description %s is not JSON", description)
+		}
+		spec.Description = raw
 	}
-	if !json.Valid(spec.Description) {
-		return wrongUse("the description %s is not JSON", description)
+	if len(keyFiles) == 0 {
+		home, err := os.UserHomeDir()
+		if err != nil {
+			return err
+		}
+		keyFiles, err = filepath.Glob(filepath.Join(home, ".ssh", "*.pub"))
+		if err != nil {
+			return err
+		}
 	}
-	spec.Image, spec.Address, spec.Resolver = image, address.Addr, resolver.Addr
 	for _, path := range keyFiles {
 		raw, err := os.ReadFile(path)
 		if err != nil {
@@ -601,6 +616,9 @@ func completeSpec(spec *protocol.ServerSpec, description string, keyFiles string
 				spec.SSHKeys = append(spec.SSHKeys, line)
 			}
 		}
+	}
+	if len(spec.SSHKeys) == 0 {
+		return wrongUse("no public keys found: give --ssh-key or add a public key to ~/.ssh")
 	}
 	return nil
 }

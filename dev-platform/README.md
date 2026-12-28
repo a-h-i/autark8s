@@ -714,14 +714,27 @@ A failure answers as the network daemon's do, with the same codes, and with a `s
 
 `autark8s-dev <command> --help`, or `autark8s-dev help <command>`, says what a command does and takes, and `autark8s-dev --version` prints the package's version. The flags come after the command's name, in any place among its arguments.
 
+With a cloud image and an SSH public key in `~/.ssh`, try:
+
 ```sh
-autark8s-dev namespace create <name> --gateway <address/prefix> [--gateway ...] [--json]
+autark8s-dev namespace create dev
+autark8s-dev server create --image ~/images/debian-13-genericcloud-amd64.qcow2
+```
+
+- **Namespace.** Give `--namespace` or `-n`, set `AUTARK8S_DEV_NAMESPACE`, or let the command use the only namespace. With several, it lists the choices. Without a flag or variable, server, vSwitch and service lists still show all namespaces. Removal needs an explicit namespace where it takes one. A server or vSwitch ID works alone.
+- **Server.** With neither name nor address, the name is `server`. Repeat the command to start that same server again or give `--name` for another. The engine chooses a free address. The default description is an Intel Core i5-9600K, 16 GiB of memory and a 64 GiB SSD. All public keys in `~/.ssh/*.pub` grant root access unless you choose the keys with `--ssh-key`.
+- **Login.** The command waits up to four minutes for an SSH greeting, then prints the login command. A timeout leaves the server in place and exits 1. Both `--no-wait` and `--json` skip the wait.
+- **Download.** Give `--image` an HTTPS URL to download the image. Pin a URL or file with `--image-checksum` and its SHA-256 or SHA-512 digest in hexadecimal. A download without a verifiable end needs a pin. The command checks for changes on each request and reports when it uses a cached image offline. A changed image needs another server name.
+- **Cache.** Downloads and pinned files are stored by content under `$XDG_CACHE_HOME/autark8s-dev/images` (normally `~/.cache/autark8s-dev/images`). Old versions stay there for concurrent orders. You can empty this directory when no order is in progress.
+
+```sh
+autark8s-dev namespace create <name> [--gateway <address/prefix> ...] [--json]
 autark8s-dev namespace ls [--json]
 autark8s-dev namespace up <name> [--json]
 autark8s-dev namespace rm <name> [--json]
 
-autark8s-dev server create --namespace <name> [--name <name>] --image <path> --description <file> \
-  --address <address> --ssh-key <public key file> [--ssh-key ...] [--resolver <address>] [--json]
+autark8s-dev server create [--namespace <name>] [--name <name>] --image <path-or-https-url> [--image-checksum <hex>] \
+  [--description <file>] [--address <address>] [--ssh-key <public key file> ...] [--resolver <address>] [--no-wait] [--json]
 autark8s-dev server ls [--namespace <name>] [--json]
 autark8s-dev server show <id> [--json]
 autark8s-dev server stop <id> [--json]
@@ -729,7 +742,7 @@ autark8s-dev server start <id> [--json]
 autark8s-dev server reset <id> [--json]
 autark8s-dev server rm <id> [--json]
 
-autark8s-dev vswitch create --namespace <name> [--name <name>] --vlan <ID> --gateway <address/prefix> [--gateway ...] [--json]
+autark8s-dev vswitch create [--namespace <name>] [--name <name>] --vlan <ID> --gateway <address/prefix> [--gateway ...] [--json]
 autark8s-dev vswitch ls [--namespace <name>] [--json]
 autark8s-dev vswitch show <id> [--json]
 autark8s-dev vswitch attach <id> <server id> [--json]
@@ -737,34 +750,34 @@ autark8s-dev vswitch detach <id> <server id> [--json]
 autark8s-dev vswitch rm <id> [--json]
 
 autark8s-dev service ls [--namespace <name>] [--json]
-autark8s-dev service show dns|git|acme|s3|registry|oidc --namespace <name> [--json]
-autark8s-dev service stop dns|git|acme|s3|registry|oidc --namespace <name> [--json]
-autark8s-dev service start dns|git|acme|s3|registry|oidc --namespace <name> [--json]
+autark8s-dev service show dns|git|acme|s3|registry|oidc [--namespace <name>] [--json]
+autark8s-dev service stop dns|git|acme|s3|registry|oidc [--namespace <name>] [--json]
+autark8s-dev service start dns|git|acme|s3|registry|oidc [--namespace <name>] [--json]
 autark8s-dev service rm git|acme|s3|registry|oidc --namespace <name> [--json]
 
-autark8s-dev zone add <zone> --namespace <name> [--json]
-autark8s-dev zone ls --namespace <name> [--json]
+autark8s-dev zone add <zone> [--namespace <name>] [--json]
+autark8s-dev zone ls [--namespace <name>] [--json]
 autark8s-dev zone rm <zone> --namespace <name> [--json]
 
-autark8s-dev record add <name> <address> --namespace <name> [--json]
-autark8s-dev record ls --namespace <name> [--json]
+autark8s-dev record add <name> <address> [--namespace <name>] [--json]
+autark8s-dev record ls [--namespace <name>] [--json]
 autark8s-dev record rm <name> --namespace <name> [--json]
 
-autark8s-dev repo add <name> --namespace <name> [--json]
-autark8s-dev repo ls --namespace <name> [--json]
+autark8s-dev repo add <name> [--namespace <name>] [--json]
+autark8s-dev repo ls [--namespace <name>] [--json]
 autark8s-dev repo rm <name> --namespace <name> [--json]
 
-autark8s-dev git-key add <name> --namespace <name> --key <public key file> --access read|write [--json]
-autark8s-dev git-key ls --namespace <name> [--json]
+autark8s-dev git-key add <name> [--namespace <name>] --key <public key file> --access read|write [--json]
+autark8s-dev git-key ls [--namespace <name>] [--json]
 autark8s-dev git-key rm <name> --namespace <name> [--json]
 
-autark8s-dev bucket add <name> --namespace <name> [--object-lock] [--json]
-autark8s-dev bucket set <name> --namespace <name> --versioning on|suspended [--json]
-autark8s-dev bucket ls --namespace <name> [--json]
+autark8s-dev bucket add <name> [--namespace <name>] [--object-lock] [--json]
+autark8s-dev bucket set <name> [--namespace <name>] --versioning on|suspended [--json]
+autark8s-dev bucket ls [--namespace <name>] [--json]
 autark8s-dev bucket rm <name> --namespace <name> [--json]
 
-autark8s-dev user add <name> --namespace <name> [--role <role> ...] [--email <address>] [--json]
-autark8s-dev user ls --namespace <name> [--json]
+autark8s-dev user add <name> [--namespace <name>] [--role <role> ...] [--email <address>] [--json]
+autark8s-dev user ls [--namespace <name>] [--json]
 autark8s-dev user rm <name> --namespace <name> [--json]
 
 autark8s-dev ca show [--json]
