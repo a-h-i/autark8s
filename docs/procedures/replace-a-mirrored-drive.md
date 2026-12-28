@@ -8,9 +8,19 @@ Gives a host whose system is on a mirror a new drive in place of a failed one, w
 - **Leaves:** every array whole on both drives, the boot loader on both, and the host file naming the new drive. `autark8s host prove mirror <host>` prints `PASS`.
 - **Covers a BIOS host.** On a UEFI host the steps refill every array, the EFI partition's included, but none gives the new drive a boot entry in the firmware, and `autark8s host prove mirror` refuses a UEFI host. `Missing: no steps are recorded for a UEFI host's boot entry.`
 
-Run the commands marked `ssh` on the host, as root, in one shell kept open from step 1 to step 9: `ssh root@<ip>`. The shell holds names (`GOOD`, `BAD`, `GK`, `BK`, `NEW`) that the steps use; if you lose it, re-run the naming lines of step 2 (`GOOD=` to the end of `members`) and step 4's block before step 6, or only `NEW=` from step 4 after step 6. `<ip>` is the `address` in the host file. Run the rest from the repo root. Steps 2 to 8 change the host or ask the provider, so a person runs them, or says OK to each. Steps 1, 9 and 10 only read.
+Where each step runs:
 
-**The host runs on one drive until step 9 ends.** If that drive fails too, the data is lost. A rebuild takes as long as the arrays are big. On HDDs, `/boot`, the root and a 20 GiB volume group together take a few minutes, and a volume group that takes the rest of two 6 TB drives takes 9 to 14 hours: it syncs at 112 MB/s at its start and 175 MB/s at 28%. The pools stay usable meanwhile, and a reboot only pauses the rebuild. Until step 8 is done, though, a reboot may not come back: step 5 copies GRUB's boot code to the new drive and empties its BIOS boot partition, which stays empty until step 8, so if the firmware tries the new drive first it finds no core image. Whether it then falls through to the good drive is untested. Avoid a reboot until step 8; if one happens and the host doesn't come back, boot a rescue system, and step 8 run from there is the way back. A provider without one has no way back here but a reinstall ([the way back](../troubleshooting/host-boot-and-unlock.md#the-way-back)).
+- **On the host (`ssh root@<ip>`, as root):** steps 1–2, then a fresh root SSH shell after step 3's reboot for step 3's second bullet, steps 4–6, 8, and 9. Keep that shell open so it holds `GOOD`, `BAD`, `GK`, `BK`, and `NEW`; `<ip>` is `address` in the host file.
+- **If you lose that shell:** re-run step 2's naming lines (`GOOD=` through `members`) and step 4's block through step 6 (until every array has its new member), or only `NEW=` from step 4 for step 8.
+- **From the repo root:** `autark8s host unlock <host>` (step 3), step 7, and step 10.
+- **Who runs what:** steps 2–6 and 8 change the host, step 3 asks the provider, and step 7 updates the host file in the repo, so a person runs them, or says OK to each. Steps 1, 9, and 10 only read.
+
+Risks during the rebuild:
+
+- **One drive until step 9 ends:** if the good drive fails too, the data is lost.
+- **Rebuild time:** on HDDs, `/boot`, the root, and a 20 GiB volume group together take a few minutes; a volume group taking the rest of two 6 TB drives takes 9 to 14 hours (112 MB/s at start, 175 MB/s at 28%). The pools stay usable meanwhile, and a reboot only pauses the rebuild.
+- **Avoid a reboot until step 8:** step 5 copies GRUB's boot code to the new drive and empties its BIOS boot partition, which stays empty until step 8, so if firmware tries the new drive first it finds no core image (whether it falls through to the good drive is untested).
+- **If a reboot leaves the host down:** boot a rescue system and run step 8 there. A provider without one has no way back here but a reinstall ([the way back](../troubleshooting/host-boot-and-unlock.md#the-way-back)).
 
 While a big array rebuilds, an `autark8s host configure` run is slow, not hung ([host-storage.md](../troubleshooting/host-storage.md#a-system-on-a-mirror)). What the playbook does, step by step: [host](../reference/playbooks/host.md).
 
@@ -86,8 +96,8 @@ Then `cat /proc/mdstat` shows every array that had a member on the failed drive 
 
 Skip this step if the provider has already done it. Ask the provider to replace the drive, naming the host and the drive's serial from step 1; at Hetzner, ask support in Robot and name the host by `provider_id` in the host file. Ask for the same model or a drive at least as big. The host is powered down for it.
 
-- When the host is back, unlock it: `autark8s host unlock <host>`. It reaches the unlock as fast as usual, since the members removed in step 2 are not waited for. The initramfs waits only for a member the arrays still expect, such as a drive that died between a shutdown and the boot, and then starts the root's array without it (dracut's `rd.retry`; that wait is not measured).
-- Open a new shell, and run the naming lines and the check of step 2 again, with the same ids: the check must print `ok`, since `$BAD` is gone and `$GOOD` must still be the drive with the members. Then check that `cat /proc/mdstat` shows those arrays with one member.
+- When the host is back, unlock it from the repo root: `autark8s host unlock <host>`. It reaches the unlock as fast as usual, since the members removed in step 2 are not waited for. The initramfs waits only for a member the arrays still expect, such as a drive that died between a shutdown and the boot, and then starts the root's array without it (dracut's `rd.retry`; that wait is not measured).
+- Open a new root SSH shell on the host, and run the naming lines and the check of step 2 again, with the same ids: the check must print `ok`, since `$BAD` is gone and `$GOOD` must still be the drive with the members. Then check that `cat /proc/mdstat` shows those arrays with one member.
 - The removal commands of step 2 are not needed again.
 
 ## 4. Find the new drive
@@ -352,6 +362,8 @@ watch -n 60 cat /proc/mdstat
 - Each array in turn shows `recovery = <n>%`, then `[UU]`. At the end every array is `[UU]`, and the alert `ArrayDegraded` stops firing.
 
 ## 10. Prove it
+
+From the repo root:
 
 ```sh
 autark8s host prove mirror <host>
