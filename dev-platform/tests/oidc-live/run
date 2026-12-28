@@ -25,8 +25,8 @@
 # - the issuer signs with the key of the engine's record, and a token from before still verifies, after a restart, after
 #   the server is killed, after the process that holds its network was killed behind the engine and the network made
 #   again, and with a new certificate
-# - a vSwitch create whose 75 seconds end while the OIDC service does not answer leaves that service stopped and listed as
-#   failed, with the reason in the engine's journal; `service start oidc` then brings it up, and the same create finishes
+# - a vSwitch create that makes the network again, and whose 75 seconds end while the OIDC service does not answer, leaves
+#   that service stopped and listed as failed, with the reason in the engine's journal; `service start oidc` then brings it up, and the same create finishes
 # - another user of the workstation finds no new port of the gateway open but the issuer's, the only address the mock server
 #   listens on; cannot bind that address, and listening there all the same, and on every address of the workstation, gets
 #   none of the connections clients make meanwhile; and reads neither its files nor its process
@@ -195,6 +195,15 @@ silence() {
   inside "$namespace" nft "add table ip silence; add chain ip silence input { type filter hook input priority -300; }; add rule ip silence input tcp dport { $(paste -sd, < <(printf '%s\n' "$@")) } drop"
 }
 unsilence() { inside "$1" nft delete table ip silence; }
+
+# silence_next <namespace> <port...>: silences the ports in the network made next for a namespace that has none now.
+silence_next() {
+  local deadline=$((SECONDS + 20))
+  until silence "$@" 2>/dev/null; do
+    ((SECONDS < deadline)) || return 1
+    sleep 0.05
+  done
+}
 
 # vswitch: makes the first namespace's vSwitch, or finishes making it.
 vswitch() { cli vswitch create --namespace "$a" --vlan 4000 --gateway 10.99.0.1/24 --json; }
@@ -552,12 +561,14 @@ same_after "with its new certificate"
 say "a request whose time ends"
 run "start $a's Git service" service start git --namespace "$a"
 run "start its S3 service" service start s3 --namespace "$a"
-for kind in git s3 oidc acme; do run "stop the $kind service" service stop "$kind" --namespace "$a"; done
-check "the four services' ports take no connection" silence "$a" "$git_port" "$acme_port" "$s3_port" "$oidc_port"
+check "what holds the network is killed behind the engine" end_network "$a"
 keep_engine
 began=$SECONDS
-refuses "a vSwitch create that waits for them fails" vswitch
+silence_next "$a" "$git_port" "$acme_port" "$s3_port" "$oidc_port" &
+silencing=$!
+refuses "a vSwitch create that makes the network again, where four services do not answer, fails" vswitch
 detail
+check "their ports took no connection" wait "$silencing"
 check "once its 75 seconds ended" test "$((SECONDS - began))" -ge 74
 refuses "the OIDC service it waited for is stopped" unit_active oidc "$a"
 check "and listed as failed" test "$(service state)" = failed
