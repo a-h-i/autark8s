@@ -1,4 +1,4 @@
-Status: draft
+Status: approved 2026-12-28
 
 # `cluster upgrade` checks etcd and the nodes: scenarios
 
@@ -14,17 +14,16 @@ Iteration 3 of [the plan](../design.md#iterations). `talosctl`'s dry run refuses
 
 **It runs** after the dry run, whether that passed or failed, and again after an upgrade that failed or was stopped at the time limit. It does not run after an interrupt or after an upgrade that succeeded.
 
-**Which nodes:** every node Kubernetes lists, and every node of the file. A node is named as the command's other lines name it, `<name> (<address>)`, with the file's name. One the file doesn't have gets Kubernetes' name.
+**Which nodes:** every node Kubernetes lists. A node of the file that Kubernetes doesn't list is not a finding. A node is named as the command's other lines name it, `<name> (<address>)`, with the file's name. One the file doesn't have gets Kubernetes' name.
 
-**The lines,** on standard error, one for each finding, etcd first, then the nodes, each group in the file's order:
+**The lines,** on standard error, one for each finding, etcd first, then the nodes, each group in the file's order. When `talosctl` fails and the check finds nothing, it prints nothing:
 
-| Finding                                    | Line                                                                          |
-| ------------------------------------------ | ----------------------------------------------------------------------------- |
-| etcd not healthy, or not running           | `etcd is not healthy on small-cp-2 (10.32.1.12)`                              |
-| a node's `Ready` is not true               | `small-worker-1 (10.32.1.11) is not Ready`                                    |
-| a node of the file Kubernetes doesn't list | `small-worker-1 (10.32.1.11) is not in the cluster`                           |
-| etcd's health could not be read            | `could not read whether etcd is healthy on small-cp-3 (10.32.1.13): <reason>` |
-| the nodes could not be read                | `could not read whether the nodes of small are Ready: <reason>`               |
+| Finding                          | Line                                                                          |
+| -------------------------------- | ----------------------------------------------------------------------------- |
+| etcd not healthy, or not running | `etcd is not healthy on small-cp-2 (10.32.1.12)`                              |
+| a node's `Ready` is not true     | `small-worker-1 (10.32.1.11) is not Ready`                                    |
+| etcd's health could not be read  | `could not read whether etcd is healthy on small-cp-3 (10.32.1.13): <reason>` |
+| the nodes could not be read      | `could not read whether the nodes of small are Ready: <reason>`               |
 
 `<reason>` is one line.
 
@@ -142,7 +141,7 @@ The cluster is `small`: control planes `small-cp-1` to `small-cp-3` and `small-w
 
 - **Given** no kubeconfig can be fetched, or `kubectl` fails, hangs or prints something that is not a list of nodes
 - **When** I run the command
-- **Then** I see one `could not read whether the nodes of small are Ready: <reason>` line, and no node is reported as `not Ready` or as missing
+- **Then** I see one `could not read whether the nodes of small are Ready: <reason>` line, and no node is reported as `not Ready`
 - **And** exit code and upgrade are as on a healthy cluster
 - **And** an empty list is "could not read", not a healthy cluster
 - **Level:** Go test
