@@ -147,7 +147,7 @@ func TestPullHardwareRefusesAHostWithoutAFile(t *testing.T) {
 	path := writeHostFile(t, keptHostFile)
 	root := filepath.Dir(filepath.Dir(filepath.Dir(path)))
 	_, _, err := PullHardware(context.Background(), root, "host-2", io.Discard)
-	if err == nil || !strings.Contains(err.Error(), "the project has no host host-2") {
+	if err == nil || !strings.Contains(err.Error(), "no host file for host-2") {
 		t.Errorf("err = %v, want no host file", err)
 	}
 }

@@ -233,7 +233,8 @@ func TestNewPassphraseMakesOneForAHostWithNone(t *testing.T) {
 }
 
 func TestReadPassphraseNamesTheFileAHostWithoutOneLacks(t *testing.T) {
-	if _, err := ReadPassphrase(context.Background(), envOf(t, t.TempDir()), "host-1"); err == nil || !strings.Contains(err.Error(), HostVarsSecrets("host-1")) {
-		t.Errorf("got %v", err)
+	_, err := ReadPassphrase(context.Background(), envOf(t, t.TempDir()), "host-1")
+	if want := "no passphrase for host-1: ansible/inventory/host_vars/host-1.sops.yaml"; err == nil || err.Error() != want {
+		t.Errorf("got %v, want %s", err, want)
 	}
 }

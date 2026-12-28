@@ -38,7 +38,7 @@ func inventory(root string, selected []string) ([]byte, error) {
 	}
 	for _, name := range selected {
 		if hosts[name] == nil {
-			return nil, fmt.Errorf("missing topology/hosts/%s.yaml", name)
+			return nil, topology.NoHostFile(name)
 		}
 	}
 	clusters, err := documents(root, "clusters")
@@ -283,7 +283,7 @@ func addCluster(hosts, cluster object, switches map[string]object) error {
 	for _, member := range cluster["hosts"].([]any) {
 		h := member.(string)
 		if hosts[h] == nil {
-			return fmt.Errorf("missing host file topology/hosts/%s.yaml", h)
+			return topology.NoHostFile(h)
 		}
 		members = append(members, h)
 	}

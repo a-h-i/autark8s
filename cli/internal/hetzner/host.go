@@ -168,7 +168,7 @@ func Status(ctx context.Context, root, name string, noSSH bool, out io.Writer) e
 	}
 	h, err := readHost(topology.HostFile(root, name))
 	if os.IsNotExist(err) {
-		return fmt.Errorf("no host file named %s", name)
+		return topology.NoHostFile(name)
 	}
 	if err != nil {
 		return err

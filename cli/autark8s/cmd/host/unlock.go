@@ -7,7 +7,6 @@ package host
 import (
 	"errors"
 	"fmt"
-	"os"
 	"path/filepath"
 	"strings"
 
@@ -59,9 +58,8 @@ func unlockCommand() *cobra.Command {
 				if addresses[h], err = topology.ReadHostAddress(root, h); err != nil {
 					return err
 				}
-				vars := project.HostVarsSecrets(h)
-				if _, err := os.Stat(filepath.Join(root, vars)); err != nil {
-					return fmt.Errorf("no passphrase for %s: %s", h, vars)
+				if err := project.CheckPassphraseFile(root, h); err != nil {
+					return err
 				}
 			}
 			u := unlockWaits

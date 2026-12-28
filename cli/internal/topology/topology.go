@@ -31,6 +31,11 @@ func HostFile(root, host string) string {
 	return filepath.Join(HostsDir(root), host+".yaml")
 }
 
+// NoHostFile is the error for a host the project has no file for; it names the file relative to the project.
+func NoHostFile(host string) error {
+	return fmt.Errorf("no host file for %s: %s", host, filepath.ToSlash(HostFile("", host)))
+}
+
 // VSwitchFile is the path of the vSwitch's topology file in the project at root.
 func VSwitchFile(root, vswitch string) string {
 	return filepath.Join(root, "topology", "vswitches", vswitch+".yaml")
@@ -324,7 +329,7 @@ func ReadHost(root, host string) (Host, error) {
 		} `yaml:"hardware"`
 	}
 	if err := read(path, &file); errors.Is(err, os.ErrNotExist) {
-		return Host{}, fmt.Errorf("the project has no host %s (%s)", host, path)
+		return Host{}, NoHostFile(host)
 	} else if err != nil {
 		return Host{}, err
 	}

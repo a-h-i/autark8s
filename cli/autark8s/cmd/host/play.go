@@ -131,7 +131,7 @@ func checkHosts(root string, hosts []string) error {
 			return fmt.Errorf("no host %q: a host is named by its file in topology/hosts/", h)
 		}
 		if _, err := os.Stat(topology.HostFile(root, h)); err != nil {
-			return fmt.Errorf("no host file for %s: topology/hosts/%s.yaml", h, h)
+			return topology.NoHostFile(h)
 		}
 	}
 	return nil
