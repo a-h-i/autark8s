@@ -349,6 +349,51 @@ func zoneCommand(command string, flags *pflag.FlagSet) request {
 	}
 }
 
+// recordCommand sends a record request and reports an absent name on standard error.
+func (l *commandLine) recordCommand(command string, flags *pflag.FlagSet) request {
+	namespace := flags.String("namespace", "", "the namespace whose DNS service holds the record")
+	return func(ctx context.Context, client *protocol.EngineClient, names []string) (reply, error) {
+		if *namespace == "" {
+			return nil, wrongUse("record %s needs --namespace", command)
+		}
+		switch {
+		case command == "ls" && len(names) == 0:
+			records, err := client.Records(ctx, *namespace)
+			return func(w io.Writer, asJSON bool) error { return showRecords(w, asJSON, records) }, err
+		case command == "add" && len(names) == 2:
+			change, err := client.AddRecord(ctx, *namespace, names[0], names[1])
+			return func(w io.Writer, asJSON bool) error {
+				if asJSON {
+					return printJSON(w, change)
+				}
+				if change.Changed {
+					_, err := fmt.Fprintf(w, "Added %s %s\n", change.Name, names[1])
+					return err
+				}
+				_, err := fmt.Fprintf(w, "%s already points to %s\n", change.Name, names[1])
+				return err
+			}, err
+		case command == "rm" && len(names) == 1:
+			change, err := client.RemoveRecord(ctx, *namespace, names[0])
+			return func(w io.Writer, asJSON bool) error {
+				if !change.Changed {
+					fmt.Fprintf(l.stderr, "%s has no IPv4 addresses, nothing removed\n", change.Name)
+				}
+				if asJSON {
+					return printJSON(w, change)
+				}
+				if !change.Changed {
+					return nil
+				}
+				_, err := fmt.Fprintf(w, "Removed %s %s\n", change.Name, strings.Join(change.Removed, ", "))
+				return err
+			}, err
+		default:
+			return nil, errUsage
+		}
+	}
+}
+
 // repoCommand declares a repository command's flags, and returns what sends its request.
 func repoCommand(command string, flags *pflag.FlagSet) request {
 	var namespace string

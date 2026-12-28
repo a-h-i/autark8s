@@ -234,6 +234,19 @@ func showService(w io.Writer, asJSON bool, s protocol.Service) error {
 	return err
 }
 
+// showRecords prints one row per address, including each address of a shared name.
+func showRecords(w io.Writer, asJSON bool, records []protocol.Record) error {
+	if asJSON {
+		return printJSON(w, protocol.RecordList{Records: records})
+	}
+	table := tabwriter.NewWriter(w, 0, 0, 3, ' ', 0)
+	fmt.Fprintln(table, "NAME\tADDRESS")
+	for _, record := range records {
+		fmt.Fprintf(table, "%s\t%s\n", record.Name, record.Address)
+	}
+	return table.Flush()
+}
+
 // showZones writes the zones as JSON, or one to a line.
 func showZones(w io.Writer, asJSON bool, zones []string) error {
 	if zones == nil {

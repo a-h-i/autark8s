@@ -120,7 +120,11 @@ func SyncSecrets(ctx context.Context, env tool.Env) (SecretsSync, error) {
 func syncAfterChange(ctx context.Context, env tool.Env) (SecretsSync, error) {
 	s, err := SyncSecrets(ctx, env)
 	if err != nil {
-		err = fmt.Errorf("%s changed, but the secrets are not in line with it: %w; then run `autark8s secret sync`", File, err)
+		are, next := "are not", "then run"
+		if ctx.Err() != nil {
+			are, next = "may not be", "run"
+		}
+		err = fmt.Errorf("%s changed, but the secrets %s in line with it: %w; %s `autark8s secret sync`", File, are, err, next)
 	}
 	return s, err
 }

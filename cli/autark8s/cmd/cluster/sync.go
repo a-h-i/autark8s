@@ -58,7 +58,6 @@ func syncCommand() *cobra.Command {
 		Args:              cobra.MaximumNArgs(1),
 		ValidArgsFunction: completion.Names(completion.Cluster),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			defer interact.Interruptible(cmd)()
 			cluster, err := clusterName(cmd, args)
 			if err != nil {
 				return err

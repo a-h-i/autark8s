@@ -47,14 +47,20 @@ type definition struct {
 	Container Container
 	// Files are what the container reads as it starts, by their path in the service's folder, each in a folder it mounts.
 	Files map[string]string
+	// Live are files, by the same paths, that a running container reads again. One that does not get ready with them is
+	// started again.
+	Live map[string]string
 	// Ready waits until the service answers.
 	Ready func(context.Context) error
 }
 
 // serviceOf is the kind of service that describes itself, which reaches its services through the host, or nil.
 func serviceOf(kind protocol.ServiceKind, host ServiceHost) service {
-	if kind == protocol.ServiceS3 {
+	switch kind {
+	case protocol.ServiceS3:
 		return s3Service{client: host.S3}
+	case protocol.ServiceRegistry:
+		return registryService{client: host.Registry}
 	}
 	return nil
 }
@@ -69,8 +75,6 @@ func aboutOf(kind protocol.ServiceKind, suffix string) about {
 		return about{Label: "Git", Image: GitImage}
 	case protocol.ServiceACME:
 		return about{Label: "ACME", Image: ACMEImage}
-	case protocol.ServiceRegistry:
-		return about{Label: "registry", Image: RegistryImage, Names: []string{registryName(suffix)}}
 	case protocol.ServiceOIDC:
 		return about{Label: "OIDC", Image: OIDCImage, Names: []string{oidcName(suffix)}}
 	}
@@ -118,7 +122,11 @@ func (e *Engine) bring(ctx context.Context, ns namespaceRecord, kind protocol.Se
 			return err
 		}
 	}
-	_, err = e.unitUp(ctx, ns.Name, kind, d.Container, restart, d.Ready)
+	started, err := e.unitUp(ctx, ns.Name, kind, d.Container, restart, d.Ready)
+	if err != nil || started || len(d.Live) == 0 || d.Ready(ctx) == nil {
+		return err
+	}
+	_, err = e.unitUp(ctx, ns.Name, kind, d.Container, true, d.Ready)
 	return err
 }
 
@@ -132,19 +140,24 @@ func (e *Engine) ensureRecord(ctx context.Context, name string, kind protocol.Se
 	return rec, e.store.inTx(ctx, func(tx storeTx) error { return tx.insertService(ctx, rec) })
 }
 
-// filesUp has a service's folder hold the files it is defined with. It stops the service before one changes, and then
-// makes the folders its container mounts.
+// filesUp has a service's folder hold the files it is defined with. It stops the service before one that is not live
+// changes, and then makes the folders its container mounts.
 func (e *Engine) filesUp(ctx context.Context, unit, folder string, d definition) error {
-	if holdsFiles(folder, d.Files) {
-		return nil
-	}
-	if err := e.services.Containers.Stop(ctx, unit); err != nil {
-		return err
-	}
-	for _, m := range d.Container.Mounts {
-		if err := os.MkdirAll(m.Host, 0o700); err != nil {
+	if !holdsFiles(folder, d.Files) {
+		if err := e.services.Containers.Stop(ctx, unit); err != nil {
+			return err
+		}
+		for _, m := range d.Container.Mounts {
+			if err := os.MkdirAll(m.Host, 0o700); err != nil {
+				return err
+			}
+		}
+		if err := writeFiles(folder, d.Files); err != nil {
 			return err
 		}
 	}
-	return writeFiles(folder, d.Files)
+	if holdsFiles(folder, d.Live) {
+		return nil
+	}
+	return writeFiles(folder, d.Live)
 }

@@ -8,18 +8,44 @@ package update
 
 import (
 	"bytes"
+	"context"
+	"errors"
 	"fmt"
 	"os/exec"
 	"slices"
 	"strings"
+	"syscall"
+
+	"github.com/a-h-i/autark8s/cli/internal/tool"
 )
 
-// git runs git in root and returns its output; a failure carries git's own message.
+// git runs a git that only reads, in root, and returns its output; a failure carries git's own message. The terminal's
+// Ctrl-C does not reach it: an interrupted update still saves its state with it.
 func git(root string, args ...string) (string, error) {
-	cmd := exec.Command("git", append([]string{"-C", root, "--literal-pathspecs"}, args...)...)
+	cmd := exec.Command("git", gitArgs(root, args)...)
+	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
+	return gitOutput(cmd, cmd.Run, args)
+}
+
+// gitChange is git for a command that changes the repository: an interrupted update waits for it, and starts no other.
+func gitChange(root string, args ...string) error {
+	cmd := tool.Attached("git", gitArgs(root, args)...)
+	cmd.Name = "git " + args[0]
+	_, err := gitOutput(cmd.Cmd, cmd.Run, args)
+	if errors.Is(err, context.Canceled) {
+		return fmt.Errorf("%w before `git %s`", context.Canceled, args[0])
+	}
+	return err
+}
+
+func gitArgs(root string, args []string) []string {
+	return append([]string{"-C", root, "--literal-pathspecs"}, args...)
+}
+
+func gitOutput(cmd *exec.Cmd, run func() error, args []string) (string, error) {
 	var out, errOut bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &out, &errOut
-	if err := cmd.Run(); err != nil {
+	if err := run(); err != nil {
 		return "", fmt.Errorf("git %s: %w: %s", strings.Join(args, " "), err, strings.TrimSpace(errOut.String()))
 	}
 	return strings.TrimRight(out.String(), "\n"), nil
@@ -105,16 +131,15 @@ func commit(root, message string, files []string) error {
 	if len(add) == 0 {
 		return fmt.Errorf("nothing to commit for %q", message)
 	}
-	if _, err := git(root, append([]string{"add", "--ignore-errors", "--"}, add...)...); err != nil {
+	if err := gitChange(root, append([]string{"add", "--ignore-errors", "--"}, add...)...); err != nil {
 		return err
 	}
-	_, err = git(root, "commit", "--quiet", "-m", message)
-	return err
+	return gitChange(root, "commit", "--quiet", "-m", message)
 }
 
 // commitAll commits the files and every other change to a tracked file.
 func commitAll(root, message string, files []string) error {
-	if _, err := git(root, "add", "--update"); err != nil {
+	if err := gitChange(root, "add", "--update"); err != nil {
 		return err
 	}
 	add, err := projectFiles(root, files, true)
@@ -122,15 +147,14 @@ func commitAll(root, message string, files []string) error {
 		return err
 	}
 	if len(add) > 0 {
-		if _, err := git(root, append([]string{"add", "--ignore-errors", "--"}, add...)...); err != nil {
+		if err := gitChange(root, append([]string{"add", "--ignore-errors", "--"}, add...)...); err != nil {
 			return err
 		}
 	}
 	if _, err := git(root, "diff", "--cached", "--quiet"); err == nil {
 		return fmt.Errorf("nothing to commit for %q", message)
 	}
-	_, err = git(root, "commit", "--quiet", "-m", message)
-	return err
+	return gitChange(root, "commit", "--quiet", "-m", message)
 }
 
 // startBranch makes the update's branch from HEAD and checks it out. It returns the branch HEAD was on, or the
@@ -145,7 +169,7 @@ func startBranch(root string) (start string, detached bool, branch string, err e
 			return "", false, "", err
 		}
 	}
-	if _, err := git(root, "checkout", "-b", branch); err != nil {
+	if err := gitChange(root, "checkout", "-b", branch); err != nil {
 		return "", false, "", err
 	}
 	return start, detached, branch, nil

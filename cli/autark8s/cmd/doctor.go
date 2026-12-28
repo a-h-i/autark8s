@@ -11,7 +11,6 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/a-h-i/autark8s/cli/autark8s/cmd/flags"
-	"github.com/a-h-i/autark8s/cli/autark8s/cmd/interact"
 	"github.com/a-h-i/autark8s/cli/internal/doctor"
 	"github.com/a-h-i/autark8s/cli/internal/tool"
 )
@@ -31,7 +30,6 @@ func doctorCommand() *cobra.Command {
 		Example: "  autark8s doctor\n  autark8s doctor admin --fix",
 		Args:    cobra.MatchAll(cobra.MaximumNArgs(1), cobra.OnlyValidArgs),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			defer interact.Interruptible(cmd)()
 			root, err := flags.ProjectRoot(cmd)
 			if err != nil {
 				return err
@@ -43,11 +41,14 @@ func doctorCommand() *cobra.Command {
 			d := doctor.Doctor{Env: tool.Plain(root)}
 			out := cmd.OutOrStdout()
 			if fix {
-				if err := d.Fix(cmd.Context(), out); err != nil {
+				if err := d.Fix(cmd.Context(), out); err != nil && cmd.Context().Err() == nil {
 					fmt.Fprintln(cmd.ErrOrStderr(), "autark8s: --fix:", err)
 				}
 			}
 			groups := d.Diagnose(cmd.Context(), role)
+			if err := cmd.Context().Err(); err != nil {
+				return err
+			}
 			for _, g := range groups {
 				fmt.Fprintln(out, g.Title)
 				for _, l := range g.Lines {

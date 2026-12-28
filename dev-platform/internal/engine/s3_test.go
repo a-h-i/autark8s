@@ -138,6 +138,15 @@ func TestAnS3StartThatFailsSaysTheACMEServiceWasMade(t *testing.T) {
 	}
 }
 
+func TestAStartKeepsARunningS3ServiceThatDoesNotAnswer(t *testing.T) {
+	w := s3World(t)
+	w.startS3("dev")
+	w.containers.s3.stop(devS3Unit)
+	if s := w.startS3("dev"); s.State != protocol.ServiceRunning || w.containers.s3.starts != 1 {
+		t.Errorf("it is %s after %d starts", s.State, w.containers.s3.starts)
+	}
+}
+
 func TestBucketsAndTheKeyPairOutlastARestartAndGoWithTheService(t *testing.T) {
 	w := s3World(t)
 	w.startS3("dev")

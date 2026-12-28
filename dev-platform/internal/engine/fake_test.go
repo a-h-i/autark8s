@@ -737,10 +737,11 @@ func newWorld(t *testing.T) *world {
 		MemoryMiB: 8192,
 	}
 	w.services = ServiceHost{
-		Containers: w.containers,
-		Dir:        filepath.Join(w.dir, "state", "services"),
-		Answers:    w.containers.answers,
-		Git:        w.containers.git.dial,
+		Containers:   w.containers,
+		Dir:          filepath.Join(w.dir, "state", "services"),
+		Answers:      w.containers.answers,
+		RecordServer: dnsAddress,
+		Git:          w.containers.git.dial,
 	}
 	w.services.ACME = acmeOf{w.containers}
 	w.services.Points, w.services.S3 = w.containers.point, S3Client{Dial: w.containers.dialS3}

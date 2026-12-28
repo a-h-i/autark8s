@@ -209,6 +209,9 @@ func TestWrongUseSendsNothing(t *testing.T) {
 		{"service", "logs", "--namespace", "dev"},
 		{"server", "console"},
 		{"server", "console", "srv-1", "extra"},
+		{"record", "add", "api", "--namespace", "dev"},
+		{"record", "ls", "api", "--namespace", "dev"},
+		{"record", "rm", "api"},
 		{"zone", "ls", "--namespace", "dev", "extra"},
 		{"zone", "rm", "--namespace", "dev"},
 		{"repo", "add", "app"},
@@ -867,5 +870,48 @@ func TestServiceShowOfOIDCPrintsTheIssuerAndTheRoot(t *testing.T) {
 	status, stdout, stderr := cli("service", "show", "oidc", "--namespace", "dev")
 	if status != 0 || !strings.Contains(stdout, "https://oidc.dev.u1000.autark8s.internal:8444/default\n") || !strings.HasSuffix(stdout, "\n\n"+root) {
 		t.Errorf("exit %d: %s%s", status, stdout, stderr)
+	}
+}
+
+func TestRecordCommands(t *testing.T) {
+	requests := fakeEngine(t, func(w http.ResponseWriter, r *http.Request) {
+		switch r.Method {
+		case http.MethodGet:
+			answer(protocol.RecordList{Records: []protocol.Record{{Name: "api." + dev.Suffix, Address: "198.51.100.21"}}})(w, r)
+		case http.MethodPut:
+			answer(protocol.RecordChange{Name: "api." + dev.Suffix, Changed: true})(w, r)
+		case http.MethodDelete:
+			if strings.HasSuffix(r.URL.Path, "/absent") {
+				answer(protocol.RecordChange{Name: "absent." + dev.Suffix})(w, r)
+				return
+			}
+			answer(protocol.RecordChange{Name: "api." + dev.Suffix, Changed: true, Removed: []string{"198.51.100.21", "198.51.100.22"}})(w, r)
+		}
+	})
+	for _, test := range []struct{ args, out, err string }{
+		{"add api 198.51.100.21", "Added api." + dev.Suffix + " 198.51.100.21", ""},
+		{"ls", "NAME ADDRESS api." + dev.Suffix + " 198.51.100.21", ""},
+		{"rm api", "Removed api." + dev.Suffix + " 198.51.100.21, 198.51.100.22", ""},
+		{"rm absent", "", "absent." + dev.Suffix + " has no IPv4 addresses, nothing removed"},
+	} {
+		status, out, stderr := cli(strings.Fields("record " + test.args + " --namespace dev")...)
+		if status != 0 || strings.Join(strings.Fields(out), " ") != test.out || strings.TrimSpace(stderr) != test.err {
+			t.Errorf("%s: %d %q %q", test.args, status, out, stderr)
+		}
+	}
+	want := []sent{{"PUT", "/v1/namespaces/dev/records/api", `{"address":"198.51.100.21"}`}, {"GET", "/v1/namespaces/dev/records", ""}, {"DELETE", "/v1/namespaces/dev/records/api", ""}, {"DELETE", "/v1/namespaces/dev/records/absent", ""}}
+	if !slices.Equal(*requests, want) {
+		t.Errorf("sent %v", *requests)
+	}
+	for _, test := range []struct{ args, json string }{
+		{"add api 198.51.100.21", `{"name":"api.dev.u1000.autark8s.internal","changed":true}`},
+		{"ls", `{"records":[{"name":"api.dev.u1000.autark8s.internal","address":"198.51.100.21"}]}`},
+		{"rm api", `{"name":"api.dev.u1000.autark8s.internal","removed":["198.51.100.21","198.51.100.22"],"changed":true}`},
+	} {
+		status, out, stderr := cli(strings.Fields("record " + test.args + " --namespace dev --json")...)
+		var compact bytes.Buffer
+		if status != 0 || stderr != "" || json.Compact(&compact, []byte(out)) != nil || compact.String() != test.json {
+			t.Errorf("%s: %d %q %q", test.args, status, out, stderr)
+		}
 	}
 }
