@@ -17,7 +17,6 @@ import (
 	"net"
 	"os"
 	"os/exec"
-	"slices"
 	"strings"
 	"syscall"
 	"time"
@@ -51,11 +50,11 @@ type vms struct {
 	machines Machines
 	files    serverFiles
 	firmware []Firmware
-	// stopLimit is how long a stop waits for the guests to shut down before it cuts the power.
+	// stopLimit is how long a stop waits for the guest to shut down before it cuts the power.
 	stopLimit time.Duration
 }
 
-// stopPoll is how often a stop reads whether the guests it asked have shut down.
+// stopPoll is how often a stop reads whether the guest has shut down.
 const stopPoll = 250 * time.Millisecond
 
 // killTimeout bounds what ends a unit and records it, apart from the request's own time.
@@ -106,38 +105,32 @@ func (v vms) Start(ctx context.Context, id string, hardware protocol.Hardware, t
 	return v.machines.Start(ctx, unit(id), in, machine.args())
 }
 
-// Stop asks each server's guest to shut down, waits up to the stop limit for them all, then cuts the power of those
-// still running. A guest that cannot be asked, as when its QMP socket does not answer, has its power cut at once. It
-// leaves each unit forgotten, so a server that failed reads as stopped, and cuts every unit's power even when one cut
-// fails.
-func (v vms) Stop(ctx context.Context, ids []string) error {
+// Stop asks one guest to shut down and cuts power on timeout or a failed request.
+func (v vms) Stop(ctx context.Context, id string) error {
+	ids := []string{id}
 	states, err := v.States(ctx, ids)
 	if err != nil {
 		return err
 	}
-	var asked []string
-	for _, id := range ids {
-		if s := states[id]; s != protocol.VMStopped && s != protocol.VMFailed {
-			if err := v.machines.Shutdown(ctx, v.files.qmp(id)); err != nil {
-				log.Printf("server %s: its guest could not be asked to shut down, so its power is cut: %v", id, err)
-				continue
-			}
-			asked = append(asked, id)
-		}
+	if states[id] == protocol.VMStopped || states[id] == protocol.VMFailed {
+		return v.cut(ctx, ids, states)
+	}
+	if err := v.machines.Shutdown(ctx, v.files.qmp(id)); err != nil {
+		log.Printf("server %s: its guest could not be asked to shut down, so its power is cut: %v", id, err)
+		return v.cut(ctx, ids, states)
 	}
 	deadline := time.Now().Add(v.stopLimit)
-	for len(asked) > 0 && time.Now().Before(deadline) && ctx.Err() == nil {
+	for time.Now().Before(deadline) && ctx.Err() == nil {
 		select {
 		case <-ctx.Done():
 		case <-time.After(stopPoll):
 		}
 		if latest, err := v.States(ctx, ids); err == nil {
 			states = latest
+			if states[id] == protocol.VMStopped || states[id] == protocol.VMFailed {
+				break
+			}
 		}
-		asked = slices.DeleteFunc(asked, func(id string) bool {
-			s := states[id]
-			return s == protocol.VMStopped || s == protocol.VMFailed
-		})
 	}
 	return v.cut(ctx, ids, states)
 }
@@ -443,7 +436,39 @@ func (QemuImg) Inspect(ctx context.Context, path string) (Image, error) {
 		return Image{}, fmt.Errorf("qemu-img info %s: %w", path, err)
 	}
 	image.Format = format
+	if format == "raw" {
+		if err := checkRawImage(path, head[:n]); err != nil {
+			return Image{}, err
+		}
+	}
+	if format == "qcow2" && image.Backing == "" && image.Specific.Data.DataFile == "" {
+		if err := checkQCOW2(ctx, file); err != nil {
+			return Image{}, err
+		}
+	}
 	return image, nil
+}
+
+// checkQCOW2 accepts intact images and those with leaked clusters alone.
+func checkQCOW2(ctx context.Context, file *os.File) error {
+	command := exec.CommandContext(ctx, "qemu-img", "check", "-q", "-f", "qcow2", "/dev/fd/3")
+	command.ExtraFiles = []*os.File{file}
+	out, err := command.CombinedOutput()
+	var exit *exec.ExitError
+	switch {
+	case err == nil:
+		return nil
+	case ctx.Err() != nil:
+		return ctx.Err()
+	case !errors.As(err, &exit):
+		return err
+	case exit.ExitCode() == 3:
+		return nil // Leaked clusters waste space but leave the data intact.
+	case exit.ExitCode() == 2:
+		return fail(protocol.CodeInvalid, "the image %s is damaged or was not closed cleanly: give a complete qcow2 image or repair a copy with qemu-img check -r all", file.Name())
+	default:
+		return fail(protocol.CodeInternal, "qemu-img could not check %s: %v: %s", file.Name(), err, strings.TrimSpace(string(out)))
+	}
 }
 
 // CopyRaw never reads a qcow2 image's backing file, even one the image names.

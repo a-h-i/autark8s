@@ -31,7 +31,6 @@ const (
 	// clusterIssuersComment matches cli/internal/project/cluster.yaml.tmpl above certificates:.
 	clusterIssuersComment = "# Certificate issuers this cluster runs: names from certificates.issuers in autark8s.yaml, and/or selfsigned.\n"
 	selfSignedEntry       = "../../autark8s/configs/selfsigned-issuer"
-	legacyLEEntry         = "../../autark8s/configs/letsencrypt-dns01"
 	generatedComment      = "What the topology entails, written by `autark8s cluster sync`."
 )
 
@@ -82,13 +81,9 @@ func migrateClusterCertificateIssuers(root, cluster string, certs project.Certif
 		return nil, err
 	}
 	var selfSignedValues []string
-	var hasLegacyLE bool
 	for _, v := range resources {
-		switch path.Clean(v) {
-		case selfSignedEntry:
+		if path.Clean(v) == selfSignedEntry {
 			selfSignedValues = append(selfSignedValues, v)
-		case legacyLEEntry:
-			hasLegacyLE = true
 		}
 	}
 	hasSelfSigned := len(selfSignedValues) > 0
@@ -99,7 +94,7 @@ func migrateClusterCertificateIssuers(root, cluster string, certs project.Certif
 	hasWriter := len(writers) > 0
 
 	var changed []string
-	topoChanged, err := stateCertificateIssuers(topoPath, topoRaw, certs, hasSelfSigned, hasLegacyLE, hasWriter)
+	topoChanged, err := stateCertificateIssuers(topoPath, topoRaw, certs, hasSelfSigned, hasWriter)
 	if err != nil {
 		return nil, err
 	}
@@ -130,11 +125,7 @@ func migrateClusterCertificateIssuers(root, cluster string, certs project.Certif
 	}
 	changed = append(changed, configsRel)
 
-	activeCerts := project.Certificates{}
-	if len(solvers) > 0 {
-		activeCerts = certs
-	}
-	issuersBytes, err := entail.RenderClusterIssuers(activeCerts, solvers, true)
+	issuersBytes, err := entail.RenderClusterIssuers(certs, solvers, true)
 	if err != nil {
 		return changed, err
 	}
@@ -156,7 +147,7 @@ func migrateClusterCertificateIssuers(root, cluster string, certs project.Certif
 	return append(changed, kustRel), nil
 }
 
-func stateCertificateIssuers(file string, raw []byte, certs project.Certificates, hasSelfSigned, hasLegacyLE, hasWriter bool) (bool, error) {
+func stateCertificateIssuers(file string, raw []byte, certs project.Certificates, hasSelfSigned, hasWriter bool) (bool, error) {
 	docs, err := yamledit.Decode(raw)
 	if err != nil {
 		return false, fmt.Errorf("%s: %w", file, err)
@@ -169,9 +160,6 @@ func stateCertificateIssuers(file string, raw []byte, certs project.Certificates
 		for _, name := range certs.Names() {
 			selected[name] = true
 		}
-	}
-	if hasLegacyLE {
-		selected[project.LetsEncryptDNS01] = true
 	}
 	if hasSelfSigned {
 		selected[project.ReservedIssuer] = true

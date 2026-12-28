@@ -373,20 +373,28 @@ e2e_host_address() {
   echo "${address%.*}.$((${address##*.} + ${1:-4}))"
 }
 
+# e2e_dev_offers <noun> <command> <pattern>: the installed build has the command, and its help matches the pattern.
+e2e_dev_offers() {
+  local help
+  help=$(e2e_dev 30 "$1" "$2" --help 2>&1) || return 1
+  # shellcheck disable=SC2053 # The third argument is a pattern.
+  [[ $help == *$3* ]]
+}
+
 # Refuses, before anything is made, a machine the host stage cannot run on.
 e2e_host_preflight() {
-  local free state usage
+  local free state
   e2e_need_tools mise ansible-galaxy ansible-playbook
   e2e_need_tools system ssh-keyscan openssl
-  # The dev platform's usage text says what this build can do: no version is printed anywhere else.
-  usage=$(e2e_dev 30 2>&1 || true)
-  [[ $usage == *"server create --namespace"*"--ssh-key"* ]] \
+  # A command's help says what this build can do: a build without --version still has it.
+  e2e_dev_offers server create "server create --namespace*--description*--ssh-key" \
     || e2e_die "this dev platform cannot make a server the host stage needs: install the current autark8s-dev package (dev-platform/README.md, \"Install it\")"
-  [[ $usage == *"vswitch create"*"vswitch attach"* ]] || e2e_die "install the current autark8s-dev package for vSwitch support"
+  { e2e_dev_offers vswitch create "vswitch create" && e2e_dev_offers vswitch attach "vswitch attach"; } \
+    || e2e_die "install the current autark8s-dev package for vSwitch support"
   if e2e_has_cluster; then
     e2e_need_tools mise flux kubectl
     e2e_need_tools system getent
-    [[ $usage == *"service show dns"*"registry"*"user add"* ]] \
+    { e2e_dev_offers service show "service show dns*registry" && e2e_dev_offers user add "user add"; } \
       || e2e_die "the $E2E_STAGE stage needs DNS, registry and OIDC users: install the current autark8s-dev package (dev-platform/README.md)"
   fi
   free=$(awk '/^MemAvailable:/ { print int($2 / 1024) }' /proc/meminfo)

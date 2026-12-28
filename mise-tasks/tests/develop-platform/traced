@@ -14,6 +14,8 @@
 bats_require_minimum_version 1.5.0
 
 setup() {
+  # teardown removes it: never one the caller's environment names.
+  short=
   command -v mise >/dev/null || skip "mise is not installed"
   command -v strace >/dev/null || skip "strace is not installed"
   repo=$(cd "$BATS_TEST_DIRNAME/../../.." && pwd -P)
@@ -41,6 +43,10 @@ EOF
   echo '.cache/' >.gitignore
   echo one >data/one
   git init -q -b work
+}
+
+teardown() {
+  [ -z "$short" ] || rm -rf "$short"
 }
 
 # header: a task file from stdin, its @MISE lines made #MISE: mise reads such a line here as this file's own header.
@@ -894,8 +900,8 @@ folders() { find "$TMPDIR/traced-$UID" -mindepth 1 -maxdepth 1; }
 
 # leaves <commands>: a task that leaves a folder nobody can read where temporary files go, says where it is, and goes on.
 leaves() {
-  mkdir "$BATS_TEST_TMPDIR/tmp"
-  export TMPDIR=$BATS_TEST_TMPDIR/tmp
+  short=$(mktemp -d /tmp/tt.XXXXXX)
+  export TMPDIR=$short
   unset TRACED
   task '"data/one"' "left=\$(mktemp -d) && mkdir \"\$left/in\" && touch \"\$left/in/file\" && chmod 0 \"\$left/in\" \"\$left\"
 echo \"\$left\" >'$BATS_TEST_TMPDIR/left'
@@ -953,6 +959,29 @@ touch '$BATS_TEST_TMPDIR/up'
   mise run tests:a:one 3>&-
   [ "$(folders)" = "$TMPDIR/traced-$UID/running" ]
   [ -d "$TMPDIR/traced-other" ]
+}
+
+@test "a task's temporary folder stays under the caller's while it leaves room for a socket's path, else under /tmp" {
+  local longest pad kept over said
+  leaves true
+  # A check's plugin and a test's gpg-agent use up to 50 of macOS's 103 bytes below the task's folder, which
+  # adds /traced-<uid>/<8 characters>/t to the caller's.
+  longest=$((103 - 50 - ${#UID} - 19))
+  pad=$(printf '%*s' $((longest - ${#short} - 1)) '' | tr ' ' a)
+  kept=$short/$pad
+  # One byte more, in as many characters.
+  over=$short/é${pad:1}
+  mkdir "$kept" "$over"
+  TMPDIR=$kept one
+  [ "$status" -eq 0 ]
+  said=$(cat "$BATS_TEST_TMPDIR/left")
+  [[ $said == "$kept/traced-$UID"/* ]]
+  # Forced: the caller's TMPDIR is no part of the key, so the pass above would be replayed.
+  TMPDIR=$over run mise run -f tests:a:one
+  [ "$status" -eq 0 ]
+  said=$(cat "$BATS_TEST_TMPDIR/left")
+  [[ $said == "/tmp/traced-$UID"/* ]]
+  [ ! -e "$said" ]
 }
 
 @test "a folder for the runs that others can use is refused" {

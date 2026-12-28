@@ -70,7 +70,8 @@
 # - found, not checked: the name each server gives its uplink, with the drives it has
 # - one attached server detached while it runs no longer reaches the others on the VLAN, and does again once attached
 #   again; after a stop and a start it is still attached and reaches them
-# - the third server attached reaches the others; removed, it is no longer listed on the vSwitch
+# - the third server attached reaches the others and ignores the power button. Removal takes under 20 seconds
+#   and leaves it off the vSwitch
 # - removing the vSwitch leaves its servers running and reaching each other on their addresses, and leaves the first
 #   namespace's vSwitch, its interface and its server's reach untouched
 # - the server in the first namespace, alone on its network, stopped and started again, shows its kernel on its
@@ -1865,7 +1866,10 @@ gate "stopping and starting s4"
 say "s5 attached, then removed"
 check "attach s5 to $vb" cli vswitch attach "$vb" "$s5"
 check "s5 reaches s1 on the VLAN now" eventually reaches "$s5_address" "${s1_vlan%/*}"
+check "s5 ignores the power button" ignores_power_button "$s5_address"
+removed_at=$SECONDS
 check "remove s5" cli server rm "$s5"
+check "removing s5 took under 20 seconds ($((SECONDS - removed_at)) seconds)" test $((SECONDS - removed_at)) -lt 20
 check "$vb no longer lists s5" not_attached "$vb" "$s5"
 
 say "removing $vb"

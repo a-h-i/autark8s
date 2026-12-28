@@ -218,7 +218,7 @@ func (e *Engine) registryStart(ctx context.Context, ns namespaceRecord, restart 
 		return err
 	}
 	suffix := e.suffix(ns.Name)
-	certificate, err := e.certificate(ctx, ns, protocol.ServiceRegistry, serviceNames(protocol.ServiceRegistry, suffix))
+	certificate, err := e.certificate(ctx, ns, protocol.ServiceRegistry, aboutOf(protocol.ServiceRegistry, suffix).Names)
 	if err != nil {
 		return err
 	}

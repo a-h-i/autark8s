@@ -23,7 +23,6 @@ import (
 
 func TestMain(m *testing.M) {
 	dnstest.Serve()
-	serveCLI()
 	os.Exit(m.Run())
 }
 

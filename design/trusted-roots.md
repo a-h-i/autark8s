@@ -4,7 +4,7 @@ How a project's private CA roots reach the hosts, and the nodes and the pods of 
 
 ## 1. One setting, read by each tool that needs it
 
-`trust.roots` in `autark8s.yaml` lists PEM files in the project. It is the only place a project names a root.
+`trust.roots` in `autark8s.yaml` lists PEM files in the project. It is the only place a project names a root distributed to hosts, nodes, and pods. An ACME issuer can name its own roots in `certificates.issuers.<name>.acme.ca_roots`.
 
 ```text
 autark8s.yaml: trust.roots ──► trust/company-root.pem

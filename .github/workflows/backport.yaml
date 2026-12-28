@@ -13,9 +13,11 @@ on:
     types: [closed, labeled]
     branches: [main]
 permissions: {}
+# One run at a time, and every waiting one keeps its turn: each label added starts a run.
 concurrency:
   group: backport-${{ github.event.pull_request.number }}
   cancel-in-progress: false
+  queue: max
 jobs:
   backport:
     if: >-

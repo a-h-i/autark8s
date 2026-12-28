@@ -19,6 +19,7 @@ import (
 
 	"github.com/pelletier/go-toml/v2"
 
+	"github.com/a-h-i/autark8s/cli/internal/entail"
 	"github.com/a-h-i/autark8s/cli/internal/release"
 	"github.com/a-h-i/autark8s/cli/internal/update"
 )
@@ -109,21 +110,21 @@ func journey(repo string, seed uint64, keep bool) (err error) {
 	if err := os.CopyFS(direct, os.DirFS(old.root)); err != nil {
 		return err
 	}
-	toNext := func(root string) func() ([]string, error) {
-		return func() ([]string, error) { return updateToNext(m, root, next.cli, r) }
+	toNext := func(root string) func() ([]string, string, error) {
+		return func() ([]string, string, error) { return updateToNext(m, root, next.cli, r) }
 	}
 	ways := []*way{
-		{name: "by way of " + r.Latest, root: old.root, legs: []leg{
-			{r.Latest, latest, between(steps, r.Oldest, r.Latest), func() ([]string, error) { return updateToRelease(m, old.root, old.cli, r.Latest) }},
-			{r.Next, next, between(steps, r.Latest, r.Next), toNext(old.root)},
+		{name: "by way of " + r.Latest, root: old.root, midCLI: latest.cli, legs: []leg{
+			{r.Latest, latest, r.Oldest, false, between(steps, r.Oldest, r.Latest), func() ([]string, string, error) { return updateToRelease(m, old.root, old.cli, r.Latest) }},
+			{r.Next, next, r.Latest, false, between(steps, r.Latest, r.Next), toNext(old.root)},
 		}},
-		{name: "in one update", root: direct, legs: []leg{
-			{r.Next, next, between(steps, r.Oldest, r.Next), toNext(direct)},
+		{name: "in one update", root: direct, midCLI: latest.cli, legs: []leg{
+			{r.Next, next, r.Oldest, true, between(steps, r.Oldest, r.Next), toNext(direct)},
 		}},
 	}
 	var wait sync.WaitGroup
 	for _, w := range ways {
-		wait.Go(func() { w.err = w.travel(m, folder, r, edits) })
+		wait.Go(func() { w.err = w.travel(m, folder, r, steps, edits) })
 	}
 	wait.Wait()
 	var wrong []error
@@ -141,26 +142,28 @@ func journey(repo string, seed uint64, keep bool) (err error) {
 
 // leg is one update of a way: to the version tag, then through its manual steps, to compare with the new project fresh.
 type leg struct {
-	tag     string
-	fresh   project
-	scripts []string
-	goThere func() ([]string, error)
+	tag           string
+	fresh         project
+	from          string
+	expectV02Stop bool
+	scripts       []string
+	goThere       func() ([]string, string, error)
 }
 
 // way is how the project at root gets to this source, and what was found on it.
 type way struct {
-	name, root string
-	legs       []leg
+	name, root, midCLI string
+	legs               []leg
 	// differences are those at the end of each leg that was finished.
 	differences [][]string
 	err         error
 }
 
 // travel goes through the legs, and fails when none met a conflict or the last arrival differs from a new project.
-func (w *way) travel(m *machine, folder string, r route, edits []edit) error {
+func (w *way) travel(m *machine, folder string, r route, steps map[string][]string, edits []edit) error {
 	met := 0
 	for _, l := range w.legs {
-		differences, conflicts, err := w.arrive(m, folder, r, l, edits)
+		differences, conflicts, err := w.arrive(m, folder, r, steps, l, edits)
 		if err != nil {
 			return err
 		}
@@ -176,6 +179,27 @@ func (w *way) travel(m *machine, folder string, r route, edits []edit) error {
 	return nil
 }
 
+// stoppedAtTag reads the autark8s version currently pinned in mise.toml.
+func stoppedAtTag(root string) (string, error) {
+	raw, err := os.ReadFile(filepath.Join(root, "mise.toml"))
+	if err != nil {
+		return "", err
+	}
+	var cfg struct {
+		Tools map[string]struct {
+			Version string `toml:"version"`
+		} `toml:"tools"`
+	}
+	if err := toml.Unmarshal(raw, &cfg); err != nil {
+		return "", err
+	}
+	v := cfg.Tools["autark8s"].Version
+	if v == "" {
+		return "", errors.New("mise.toml has no tools.autark8s.version")
+	}
+	return v, nil
+}
+
 // manualStep runs a script in the project with the latest release in place of an unreleased pin, as update's own commands run.
 func manualStep(m *machine, root, cli, script string, r route) (string, error) {
 	pinned, err := pinLatest(root, r)
@@ -187,15 +211,71 @@ func manualStep(m *machine, root, cli, script string, r route) (string, error) {
 }
 
 // arrive updates the project through the leg, and returns its differences from the new project and the files that had a conflict.
-func (w *way) arrive(m *machine, folder string, r route, l leg, edits []edit) (differences, conflicts []string, err error) {
+func (w *way) arrive(m *machine, folder string, r route, steps map[string][]string, l leg, edits []edit) (differences, conflicts []string, err error) {
 	root, tag, fresh := w.root, l.tag, l.fresh
 	started := time.Now()
-	conflicts, err = l.goThere()
+	var lastOut string
+	conflicts, lastOut, err = l.goThere()
 	if err != nil {
 		return nil, nil, fmt.Errorf("the update to %s failed: %w", tag, err)
 	}
-	fmt.Printf("%s: updated to %s in %s; conflicts resolved: %s\n", w.name, tag, since(started), orNone(conflicts))
-	for _, script := range l.scripts {
+	scripts := l.scripts
+	if tag == r.Next {
+		at, err := stoppedAtTag(root)
+		if err != nil {
+			return nil, nil, err
+		}
+		if at != tag {
+			if !l.expectV02Stop {
+				return nil, nil, fmt.Errorf("unexpected clean stop at %s short of %s\n%s", at, tag, lastOut)
+			}
+			if !strings.Contains(lastOut, entail.LegacyDNSRunbook) {
+				return nil, nil, fmt.Errorf("clean stop at %s missing %s:\n%s", at, entail.LegacyDNSRunbook, lastOut)
+			}
+			if _, serr := os.Stat(filepath.Join(root, ".git", "autark8s-update")); !os.IsNotExist(serr) {
+				return nil, nil, fmt.Errorf("clean stop at %s left .git/autark8s-update/", at)
+			}
+			fmt.Printf("%s: stopped cleanly at %s before %s in %s; conflicts resolved: %s\n", w.name, at, tag, since(started), orNone(conflicts))
+			for _, script := range between(steps, l.from, at) {
+				if out, err := manualStep(m, root, w.midCLI, script, r); err != nil {
+					return nil, nil, fmt.Errorf("the manual step %s failed: %w", rel(folder, script), failure(out, err))
+				}
+				fmt.Printf("%s: ran %s (with %s)\n", w.name, rel(folder, script), filepath.Base(w.midCLI))
+			}
+			if err := m.commit(root, "The manual steps to "+at); err != nil {
+				return nil, nil, err
+			}
+			started = time.Now()
+			more, out2, err := l.goThere()
+			if err != nil {
+				return nil, nil, fmt.Errorf("the second update to %s failed: %w", tag, err)
+			}
+			if strings.Contains(out2, entail.LegacyDNSRunbook) {
+				return nil, nil, fmt.Errorf("second update to %s unexpectedly hit v0.2 stop:\n%s", tag, out2)
+			}
+			at2, err := stoppedAtTag(root)
+			if err != nil {
+				return nil, nil, err
+			}
+			if at2 != tag {
+				return nil, nil, fmt.Errorf("second update stopped at %s, want %s\n%s", at2, tag, out2)
+			}
+			conflicts = append(conflicts, more...)
+			scripts = between(steps, at, tag)
+			fmt.Printf("%s: updated from %s to %s in %s; conflicts resolved: %s\n", w.name, at, tag, since(started), orNone(more))
+		} else {
+			if l.expectV02Stop {
+				return nil, nil, fmt.Errorf("expected clean stop at v0.2 with %s before %s, but update reached %s directly\n%s", entail.LegacyDNSRunbook, tag, tag, lastOut)
+			}
+			if strings.Contains(lastOut, entail.LegacyDNSRunbook) {
+				return nil, nil, fmt.Errorf("update to %s unexpectedly printed v0.2 stop:\n%s", tag, lastOut)
+			}
+			fmt.Printf("%s: updated to %s in %s; conflicts resolved: %s\n", w.name, tag, since(started), orNone(conflicts))
+		}
+	} else {
+		fmt.Printf("%s: updated to %s in %s; conflicts resolved: %s\n", w.name, tag, since(started), orNone(conflicts))
+	}
+	for _, script := range scripts {
 		if out, err := manualStep(m, root, fresh.cli, script, r); err != nil {
 			return nil, nil, fmt.Errorf("the manual step %s failed: %w", rel(folder, script), failure(out, err))
 		}

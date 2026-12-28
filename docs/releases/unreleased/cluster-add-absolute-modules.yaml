@@ -1,0 +1,7 @@
+component: Fixed
+kind: cli
+body: |-
+  `autark8s cluster add --modules` with an absolute folder, or one under `~`, now writes each `source` as a path relative to the cluster's OpenTofu root. Before, it wrote the folder as given, and `tofu init` refused the root with `Local module path escapes module package`. A root made that way is not rewritten: change its `source` lines in `tofu/clusters/<cluster>/main.tf` to a relative path.
+custom:
+  Title: |-
+    `cluster add --modules` takes an absolute folder.

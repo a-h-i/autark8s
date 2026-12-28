@@ -28,6 +28,7 @@ flowchart TB
   q2c -->|"one runs and<br>says no leader"| restore
   q2c -->|"shut off"| stopped
   q2c -->|"its host is<br>gone for good"| dead
+  q2c -->|"all are gone"| q3b
   q2c -->|"anything else"| help
   q2b -->|"shut off"| stopped
   q2b -->|"its host is<br>gone for good"| dead
@@ -98,7 +99,8 @@ It may be your network. Don't accept a changed SSH host key without knowing why 
 **Don't restart, reset or wipe a control plane that still runs,** nor bootstrap another beside it: it may hold the newest state.
 
 - **One runs and says `no leader`:** [restore etcd after quorum is lost](../runbooks/restore-etcd-after-quorum-is-lost.md). It saves that state first, then makes the others again. You lose only writes that this one had not received. About 15 minutes on a small cluster.
-- **Anything else,** such as none that runs, or one that gives another answer or none: there are no steps yet. Keep every snapshot, VM and disk that is left, and ask for help.
+- **All of them are gone:** go to question 3.
+- **Anything else,** such as one that runs and gives another answer or none: there are no steps yet. Keep every snapshot, VM and disk that is left, and ask for help.
 
 ## 3. Do you have a snapshot?
 

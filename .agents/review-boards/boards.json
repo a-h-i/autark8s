@@ -95,7 +95,7 @@
           },
           {
             "name": "the scripts",
-            "paths": ["scripts", "mise-tasks", "tests/scripts"],
+            "paths": ["scripts", "mise-tasks", "tasks.toml", "tests/scripts"],
             "except": ["mise-tasks/tests"]
           },
           {
