@@ -282,11 +282,13 @@ flowchart TB
   n2["Keep time with chrony"]:::step
   n3["Read the kernels' arguments"]:::step
   n4["Turn on pressure stall information, which the kernel ships off"]:::step
-  n5[/"Say the running kernel lacks pressure stall information until a reboot"/]:::inform
+  n5["Look for the running kernel's pressure stall information"]:::step
+  n6[/"Say the running kernel lacks pressure stall information until a reboot"/]:::inform
   n1 --> n2
   n2 --> n3
   n3 --> n4
   n4 --> n5
+  n5 --> n6
 ```
 
 ## resolvers
