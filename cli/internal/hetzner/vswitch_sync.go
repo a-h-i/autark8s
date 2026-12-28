@@ -26,8 +26,16 @@ import (
 
 type switchInputs map[string][]byte
 
-func (files switchInputs) read(path string, target any) error {
+func (files switchInputs) load(path string) ([]byte, error) {
 	data, err := os.ReadFile(path)
+	if err == nil {
+		files[path] = data
+	}
+	return data, err
+}
+
+func (files switchInputs) read(path string, target any) error {
+	data, err := files.load(path)
 	if err != nil {
 		return err
 	}
@@ -35,7 +43,6 @@ func (files switchInputs) read(path string, target any) error {
 	if err := dec.Decode(target); err != nil || dec.Decode(new(yaml.Node)) != io.EOF {
 		return fmt.Errorf("%s: invalid topology YAML", path)
 	}
-	files[path] = data
 	return nil
 }
 
@@ -71,27 +78,29 @@ func (files switchInputs) desired(root string, d *project.Declaration, servers [
 			hosts[h.Value] = true
 		}
 	}
-	wanted := map[int]string{}
+	wanted := claims{}
 	for _, name := range slices.Sorted(maps.Keys(hosts)) {
-		var h identity
-		if err := files.read(topology.HostFile(root, name), &h); err != nil {
+		raw, err := files.load(topology.HostFile(root, name))
+		if err != nil {
 			return nil, err
 		}
-		id, err := h.number()
-		if err != nil || id == 0 || h.Name != name || topology.CheckIPv4(h.Address) != nil {
-			return nil, fmt.Errorf("%s requires matching name, provider_id and IPv4 address", name)
-		}
-		s, err := matchServer(servers, h.Address, id)
+		h, err := resolve(name, raw)
 		if err != nil {
-			return nil, fmt.Errorf("%s: %w", name, err)
+			return nil, err
 		}
-		if s.Number != id || s.Cancelled == nil || *s.Cancelled {
-			return nil, fmt.Errorf("%s: no active Robot server %d at %s", name, id, h.Address)
+		if h.Number == 0 {
+			return nil, fmt.Errorf("%s requires a provider_id", name)
 		}
-		if other := wanted[id]; other != "" {
-			return nil, fmt.Errorf("%s and %s both identify server %d", other, name, id)
+		s, err := h.match(servers)
+		if err != nil {
+			return nil, err
 		}
-		wanted[id] = name
+		if s.Number == 0 || s.Cancelled == nil || *s.Cancelled {
+			return nil, fmt.Errorf("%s: no active Robot server %d at %s", name, h.Number, h.Address)
+		}
+		if err := wanted.add(name, s.Number); err != nil {
+			return nil, err
+		}
 	}
 	return wanted, nil
 }

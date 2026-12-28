@@ -31,6 +31,8 @@ type ServiceHost struct {
 	Git func(context.Context, GitServer) (GitConn, error)
 	// ACME reaches an ACME service.
 	ACME ACMEClient
+	// RecordServer is the endpoint for zone transfers and record changes.
+	RecordServer func(namespaceRecord) netip.AddrPort
 	// Points has names of a DNS service's zone hold an address alone, or none for the zero address.
 	Points func(ctx context.Context, zone dnsZone, names []string, to netip.Addr) error
 	// S3 reaches an S3 service.
@@ -45,7 +47,7 @@ type ServiceHost struct {
 // folder of the engine's state and their containers' IDs in its runtime folder.
 func NewServiceHost(state, runtime string) ServiceHost {
 	dial := (&net.Dialer{}).DialContext
-	return ServiceHost{Containers: Podman{Runtime: runtime}, Dir: filepath.Join(state, "services"), Answers: dnsAnswers,
+	return ServiceHost{Containers: Podman{Runtime: runtime}, Dir: filepath.Join(state, "services"), Answers: dnsAnswers, RecordServer: dnsAddress,
 		Git: dialGit, ACME: acmeHTTPS{}, Points: pointNames, S3: S3Client{Dial: dial}, Registry: RegistryClient{Dial: dial, Limit: registryReadyLimit},
 		OIDC: OIDCClient{Dial: dial}}
 }
@@ -177,10 +179,6 @@ func (e *Engine) comeUp(ctx context.Context, ns namespaceRecord, kind protocol.S
 		start = e.gitStart
 	case protocol.ServiceACME:
 		start = e.acmeStart
-	case protocol.ServiceRegistry:
-		start = e.registryStart
-	case protocol.ServiceOIDC:
-		start = e.oidcStart
 	}
 	failure = start(ctx, ns, restart)
 	ending, cancel := afterRequest(ctx)
@@ -629,8 +627,12 @@ func (e *Engine) serviceView(ctx context.Context, name string, kind protocol.Ser
 	if rec.Failed && s.State == protocol.ServiceStopped {
 		s.State = protocol.ServiceFailed
 	}
-	if described := serviceOf(kind, e.services); described != nil {
-		described.view(instance{Namespace: ns, Suffix: e.suffix(name), Record: rec, Folder: s.Files}, secret, &s)
+	if described := serviceOf(kind, e.services, e.store.reader); described != nil {
+		of, err := e.instance(ctx, ns, rec)
+		if err != nil {
+			return protocol.Service{}, err
+		}
+		described.view(of, secret, &s)
 		s.CertificateEnds, err = e.certificateEnds(ctx, name, kind)
 		return s, err
 	}
@@ -655,28 +657,6 @@ func (e *Engine) serviceView(ctx context.Context, name string, kind protocol.Ser
 		}
 		s.Root = string(root)
 		return s, nil
-	}
-	if kind == protocol.ServiceRegistry {
-		at := registryAddress(ns)
-		s.Address, s.Endpoint = at.String(), fmt.Sprintf("https://%s:%d", registryName(e.suffix(name)), at.Port())
-		s.Credential = &protocol.Credential{User: registryUser(name)}
-		if secret {
-			s.Credential.Password = rec.Secret
-		}
-		s.CertificateEnds, err = e.certificateEnds(ctx, name, kind)
-		return s, err
-	}
-	if kind == protocol.ServiceOIDC {
-		s.Address, s.Issuer = oidcAddress(ns).String(), oidcIssuerURL(e.suffix(name))
-		ca, found, err := e.store.ca(ctx)
-		if err != nil {
-			return protocol.Service{}, err
-		}
-		if found {
-			s.Root = certificatePEM(ca.Root)
-		}
-		s.CertificateEnds, err = e.certificateEnds(ctx, name, kind)
-		return s, err
 	}
 	s.Address, s.Zones = dnsAddress(ns).String(), e.zones(rec)
 	s.Key = &protocol.TSIGKey{Name: name, Algorithm: protocol.TSIGAlgorithm}

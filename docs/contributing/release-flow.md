@@ -93,16 +93,28 @@ A patch made of cherry-picks is prepared the same way on its line's branch:
 
 ## 3. The gate
 
-The release workflow first checks that the tag's commit was tested, with [scripts/release-gate](../../scripts/release-gate). It refuses the release unless all of these hold, counting only the runs of the tag's release branch, never `main`'s:
+The release workflow first checks that the tag's commit was tested, with [scripts/release-gate](../../scripts/release-gate). It refuses the release unless all of these hold, counting only the runs of the tag's release branch, never `main`'s, but for `macos`:
 
 - **The tag's commit is on `release/vX.Y`,** the branch of the tag's own minor. A tag `v0.1.2` on `release/v0.0` is refused, and so is one on a commit that only `main` has.
 - **The workflow runs on the tag.** A run started by hand must be started on the tag itself.
 - **The tag is signed by a release signing key.** It is an annotated tag, signed with OpenPGP by a key in `.github/release-signing-keys/` on `main` (see [Release signing keys](#release-signing-keys)).
-- **Every push run on the tag's commit succeeded,** whatever the workflow, except `macos` and the `adi-live-*` workflows: ADI has versions of its own.
+- **Every push run on the tag's commit succeeded,** whatever the workflow, except the `adi-live-*` workflows: ADI has versions of its own.
 - **`check` ran on that commit.** It has no path filter, so every push to the branch starts one, on the last commit pushed.
 - **For `host-vm` and `install-vm`, the newest run at or before the tag's commit succeeded.** Their path filters skip most commits, so the run that counts is often on an earlier commit.
 
-`macos` is advisory, since GitHub can have no macOS runner to give: the gate prints a warning when its newest run isn't green. Read that run before you go on: a failure of the checks or tests is a fault on an adopter's Mac, and a run that got no runner can be rerun.
+- **The newest run of `macos` on the tag's commit succeeded.** Any branch's run of that commit counts, since it proves the same: the daily run on `main`, or one started by hand. The job runs on no push, so a release branch gets its run by hand: [cutting the branch](#what-starts-on-the-branch) starts it, and after moving the branch up, a cherry-pick or a reset:
+
+  ```sh
+  gh workflow run macos.yaml --ref release/vX.Y
+  ```
+
+A red `macos` run is a fault in what ships to an adopter's Mac. **The maintainer can release without it,** as when GitHub has no macOS runner to give: by starting the release by hand on the tag, with `without_macos`. The gate then prints a warning in place of the refusal:
+
+```sh
+gh workflow run release.yaml --ref <tag> -f tag=<tag> -f publish=true -f without_macos=true
+```
+
+To ask the gate the same before the tag is pushed: `WITHOUT_MACOS=true scripts/release-gate <tag>`.
 
 "Newest" means the last run started, and only that one run is judged. A failed run on the tag's commit is not rescued by a green run on the commit before it. A failed or cancelled push run on the tag's commit itself is rerun: no other run replaces it there. What replaces any other failed newest run is a newer one that passes:
 
@@ -267,9 +279,9 @@ The newest minor line's patches are released from `main` until a breaking change
 
 ### What starts on the branch
 
-- **Creating it** starts the workflows with no path filter, `check` and `macos`. The others start only when the commit itself changes a path they watch, so `scripts/cut-release-branch` starts `host-vm` and `install-vm`.
-- **Moving it up** starts `check` and `macos`, and each workflow that watches a path changed since the commit the branch was on.
-- **Resetting it** compares with the commit it was on in the same way, so what both sides hold starts nothing, though the gate no longer counts the runs on the commits thrown away. Start `host-vm` and `install-vm` by hand.
+- **Creating it** starts the workflow with no path filter, `check`. The others start only when the commit itself changes a path they watch, so `scripts/cut-release-branch` starts `host-vm` and `install-vm`, and `macos`, which no push starts.
+- **Moving it up** starts `check`, and each workflow that watches a path changed since the commit the branch was on. Start `macos` by hand.
+- **Resetting it** compares with the commit it was on in the same way, so what both sides hold starts nothing, though the gate no longer counts the runs on the commits thrown away. Start `host-vm`, `install-vm` and `macos` by hand.
 
 ## 8. Backporting a fix
 
