@@ -134,11 +134,10 @@ Each has my recommendation, which the scenarios above assume.
 5. **A credential with empty values holds no password** where the ingest is the project's own, and is filled in. That needs an admin's key; without one the command stops and names the file. For an ingest outside the project an empty file counts as a credential, as today: changing that is not needed here.
 6. **A user that is not the cluster's name: nothing is touched, and the command says so** (scenario 6). The alternative is to follow the user it finds. Two clusters with one user and two passwords would then overwrite each other's line at every sync, and a cluster with the user `hosts` would lock the hosts out.
 7. **No LGTM on the ingest yet:** the command that makes a password says that the ingest learns it when LGTM is added, and gives the command. Later syncs of that writer say nothing. Adding LGTM needs nobody to remember anything.
-8. **Adding LGTM without an admin's key** adds LGTM as today, and names the ingest's list as left, with the sync that makes it. Recommended over a refusal, since adding a component needs no key today.
-9. **`hosts` is refused by `cluster add` in this iteration.** From here on a command would write two writers to one line. A cluster that already has the name gets no password made and its line is left alone, with a message, since a cluster can't be renamed.
+8. **Adding LGTM without an admin's key** adds LGTM as today, and names the ingest's list as left, with the sync that makes it. Recommended over a refusal, since adding a component needs no key today. In the same way, a `cluster sync --files-only` without a key that has no password to make works as today and stays quiet, although it can't compare the two sides.
+9. **`hosts` is refused by `cluster add` in this iteration.** From here on a command would write two writers to one line. A cluster that already has the name gets no password made and its line is left alone, with a message: refusing its sync would stop a cluster that works.
 10. **`cluster sync --check`, and so `autark8s check`, fails on a writer without a password.** Today such a project passes, and its cluster silently sends nothing. The release note has to say so. It can't see a line that is out of step, because it runs without a key.
 11. **A new writer's alerts.** A tenant without an Alertmanager config loses its alerts, and no alert reports that. Today the password step leads a person to the runbook that adds the config; this iteration takes that step away. Recommended: a command that makes a cluster's password names the runbook while the ingest has no `alertmanager/<cluster>.yaml` for it, until iteration 5. The alternative is to release 4 only together with 5.
-
 12. **A move from the project's own ingest to one outside it only names the passwords; it does not refuse.** The old ingest may still take them, so whoever runs the new address could write there as that tenant. Recommended all the same:
     - Nothing is sent by the yes itself. The clusters send after the commit is pushed, and a host after its next `host configure`, so the line comes in time and says to replace a credential before either.
     - The command can't tell a password it made from one made by hand, nor whether the new ingest takes it. A refusal needs a flag to pass it, and breaks the move that needs no edit.
@@ -182,5 +181,5 @@ With today's CLI at `193cf740`, on a throwaway project with a key made for it, a
 
 1. A new project where a cluster and a host are set up first and LGTM is added after, then a second cluster: every command, its output and the files it changed.
 2. The whole-cluster stage's result: the telemetry of the second cluster and of the host, found in their tenants.
-3. The reference project's files before and after a sync of each cluster, with no difference.
+3. A project with passwords made by hand, before and after a sync of each cluster with its admin's key, with no difference. The reference project can't show it, because nobody holds its keys.
 4. The tenant runbook without its password steps, and the release note.
