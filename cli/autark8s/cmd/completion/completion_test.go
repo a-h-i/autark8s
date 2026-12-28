@@ -65,3 +65,27 @@ func TestRepeatedOffersNoNameTwice(t *testing.T) {
 		t.Errorf("%q, %d", offers, directive)
 	}
 }
+
+func TestOnlyNamesTheSchemasAllowAreOffered(t *testing.T) {
+	root := t.TempDir()
+	if err := os.WriteFile(filepath.Join(root, "autark8s.yaml"), nil, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	cmd := &cobra.Command{}
+	cmd.SetContext(context.Background())
+	flags.AddProject(cmd)
+	if err := cmd.ParseFlags([]string{"--project", root}); err != nil {
+		t.Fatal(err)
+	}
+	refused := []string{"a$(id)b", "a`id`b", "a;id", "a b", "a\nb", "a\tb", "a\x1b[2Jb", "_activeHelp_ a", "-a", "A", "a/b/c", "a/", "/b", ""}
+	names := func(string) ([]string, error) { return append([]string{"ci", "node-2"}, refused...), nil }
+	for name, complete := range map[string]cobra.CompletionFunc{"Names": Names(names), "Repeated": Repeated(names)} {
+		if offers, _ := complete(cmd, nil, ""); !slices.Equal(offers, []string{"ci", "node-2"}) {
+			t.Errorf("%s: %q", name, offers)
+		}
+	}
+	vms := func(string) ([]string, error) { return append([]string{"ci/worker-1"}, refused...), nil }
+	if offers, _ := Names(vms)(cmd, nil, ""); !slices.Equal(offers, []string{"ci/worker-1"}) {
+		t.Errorf("a VM: %q", offers)
+	}
+}
