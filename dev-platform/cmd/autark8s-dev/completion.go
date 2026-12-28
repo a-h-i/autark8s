@@ -24,8 +24,14 @@ const completionLimit = 2 * time.Second
 // offered matches what may be put on the command line or shown beside it; a shell may evaluate anything else.
 var offered = regexp.MustCompile(`^[A-Za-z0-9_][A-Za-z0-9._@-]*$`)
 
+// choice is a value Tab may offer, with what says which it is, both as the engine names them.
+type choice struct {
+	value  string
+	beside []string
+}
+
 // lister asks the engine for what one argument may be, given the namespace and the arguments typed before it. It only reads.
-type lister func(ctx context.Context, client *protocol.EngineClient, namespace string, args []string) ([]string, error)
+type lister func(ctx context.Context, client *protocol.EngineClient, namespace string, args []string) ([]choice, error)
 
 // argumentNames says what each command's arguments are, in order.
 var argumentNames = map[string][]lister{
@@ -34,7 +40,7 @@ var argumentNames = map[string][]lister{
 	"server show":    {serverIDs},
 	"server stop":    {serverIDs},
 	"server start":   {serverIDs},
-	"server reset":   {serverIDs},
+	"server reset":   {resettableServerIDs},
 	"server rm":      {serverIDs},
 	"vswitch show":   {vswitchIDs},
 	"vswitch rm":     {vswitchIDs},
@@ -104,113 +110,121 @@ func completeCommand(cmd *cobra.Command, arguments []lister) {
 
 // offer is what the engine names, or nothing, without a word, when it does not answer in time.
 func offer(cmd *cobra.Command, args []string, list lister) ([]string, cobra.ShellCompDirective) {
-	socket, err := protocol.EngineSocket()
-	if err != nil {
-		return nil, cobra.ShellCompDirectiveNoFileComp
-	}
+	// Without a socket the engine's lists fail, and the fixed ones still answer.
+	socket, _ := protocol.EngineSocket()
 	ctx, cancel := context.WithTimeout(cmd.Context(), completionLimit)
 	defer cancel()
 	var namespace string
 	if flag := cmd.Flags().Lookup("namespace"); flag != nil {
 		namespace = flag.Value.String()
 	}
-	names, err := list(ctx, protocol.NewEngineClient(socket), namespace, args)
+	choices, err := list(ctx, protocol.NewEngineClient(socket), namespace, args)
 	if err != nil {
 		return nil, cobra.ShellCompDirectiveNoFileComp
 	}
-	names = slices.DeleteFunc(names, func(name string) bool {
-		value, _, _ := strings.Cut(name, "\t")
-		return !offered.MatchString(value)
-	})
-	return names, cobra.ShellCompDirectiveNoFileComp
+	return plain(choices), cobra.ShellCompDirectiveNoFileComp
 }
 
-// beside is a value with what says which it is; a part a shell might evaluate is left out.
-func beside(value string, parts ...string) string {
-	parts = slices.DeleteFunc(parts, func(part string) bool { return !offered.MatchString(part) })
-	// bash and fish put the parentheses round it themselves.
-	return cobra.CompletionWithDesc(value, strings.Join(parts, ", "))
+// plain writes the choices for the shell, leaving out each value or part of one that a shell might evaluate.
+func plain(choices []choice) []string {
+	var lines []string
+	for _, c := range choices {
+		if !offered.MatchString(c.value) {
+			continue
+		}
+		parts := slices.DeleteFunc(c.beside, func(part string) bool { return !offered.MatchString(part) })
+		if len(parts) == 0 {
+			lines = append(lines, c.value)
+			continue
+		}
+		// bash and fish put the parentheses round it themselves.
+		lines = append(lines, cobra.CompletionWithDesc(c.value, strings.Join(parts, ", ")))
+	}
+	return lines
 }
 
-func namespaceNames(ctx context.Context, client *protocol.EngineClient, _ string, _ []string) ([]string, error) {
+func namespaceNames(ctx context.Context, client *protocol.EngineClient, _ string, _ []string) ([]choice, error) {
 	namespaces, err := client.Namespaces(ctx)
-	var names []string
+	var names []choice
 	for _, ns := range namespaces {
-		names = append(names, ns.Name)
+		names = append(names, choice{value: ns.Name})
 	}
 	return names, err
 }
 
-func serverIDs(ctx context.Context, client *protocol.EngineClient, namespace string, _ []string) ([]string, error) {
-	servers, err := client.Servers(ctx, namespace)
-	var ids []string
-	for _, s := range servers {
-		ids = append(ids, offeredServer(s))
+func serverIDs(ctx context.Context, client *protocol.EngineClient, _ string, _ []string) ([]choice, error) {
+	return servers(ctx, client, "", func(protocol.Server) bool { return true })
+}
+
+// resettableServerIDs is the servers the engine resets: those whose VM runs or is starting.
+func resettableServerIDs(ctx context.Context, client *protocol.EngineClient, _ string, _ []string) ([]choice, error) {
+	return servers(ctx, client, "", func(s protocol.Server) bool {
+		return serverStatus(s) == string(protocol.VMRunning) || serverStatus(s) == string(protocol.VMStarting)
+	})
+}
+
+// servers is the namespace's servers, or every server, that keep accepts.
+func servers(ctx context.Context, client *protocol.EngineClient, namespace string, keep func(protocol.Server) bool) ([]choice, error) {
+	all, err := client.Servers(ctx, namespace)
+	var ids []choice
+	for _, s := range all {
+		if keep(s) {
+			ids = append(ids, choice{s.ID, []string{s.Name, s.Namespace, serverStatus(s)}})
+		}
 	}
 	return ids, err
 }
 
-func offeredServer(s protocol.Server) string {
-	return beside(s.ID, s.Name, s.Namespace, serverStatus(s))
-}
-
-func vswitchIDs(ctx context.Context, client *protocol.EngineClient, namespace string, _ []string) ([]string, error) {
-	switches, err := client.VSwitches(ctx, namespace)
-	var ids []string
+func vswitchIDs(ctx context.Context, client *protocol.EngineClient, _ string, _ []string) ([]choice, error) {
+	switches, err := client.VSwitches(ctx, "")
+	var ids []choice
 	for _, v := range switches {
-		ids = append(ids, beside(v.ID, v.Name, v.Namespace, fmt.Sprintf("VLAN-%d", v.VLAN)))
+		ids = append(ids, choice{v.ID, []string{v.Name, v.Namespace, fmt.Sprintf("VLAN-%d", v.VLAN)}})
 	}
 	return ids, err
 }
 
 // unattachedServerIDs is the servers of the vSwitch's namespace that are not on it.
-func unattachedServerIDs(ctx context.Context, client *protocol.EngineClient, _ string, args []string) ([]string, error) {
+func unattachedServerIDs(ctx context.Context, client *protocol.EngineClient, _ string, args []string) ([]choice, error) {
 	return serversOf(ctx, client, args[0], false)
 }
 
-func attachedServerIDs(ctx context.Context, client *protocol.EngineClient, _ string, args []string) ([]string, error) {
+func attachedServerIDs(ctx context.Context, client *protocol.EngineClient, _ string, args []string) ([]choice, error) {
 	return serversOf(ctx, client, args[0], true)
 }
 
-func serversOf(ctx context.Context, client *protocol.EngineClient, vswitch string, attached bool) ([]string, error) {
+func serversOf(ctx context.Context, client *protocol.EngineClient, vswitch string, attached bool) ([]choice, error) {
 	v, err := client.VSwitch(ctx, vswitch)
 	if err != nil {
 		return nil, err
 	}
-	servers, err := client.Servers(ctx, v.Namespace)
-	var ids []string
-	for _, s := range servers {
-		if slices.Contains(v.Servers, s.ID) == attached {
-			ids = append(ids, offeredServer(s))
-		}
-	}
-	return ids, err
+	return servers(ctx, client, v.Namespace, func(s protocol.Server) bool { return slices.Contains(v.Servers, s.ID) == attached })
 }
 
-func serviceKinds(context.Context, *protocol.EngineClient, string, []string) ([]string, error) {
-	var kinds []string
+func serviceKinds(context.Context, *protocol.EngineClient, string, []string) ([]choice, error) {
+	var kinds []choice
 	for _, kind := range protocol.ServiceKinds {
-		kinds = append(kinds, string(kind))
+		kinds = append(kinds, choice{value: string(kind)})
 	}
 	return kinds, nil
 }
 
 // removableServiceKinds leaves out DNS, which goes with its namespace.
-func removableServiceKinds(ctx context.Context, client *protocol.EngineClient, namespace string, args []string) ([]string, error) {
+func removableServiceKinds(ctx context.Context, client *protocol.EngineClient, namespace string, args []string) ([]choice, error) {
 	kinds, err := serviceKinds(ctx, client, namespace, args)
-	return slices.DeleteFunc(kinds, func(kind string) bool { return kind == string(protocol.ServiceDNS) }), err
+	return slices.DeleteFunc(kinds, func(kind choice) bool { return kind.value == string(protocol.ServiceDNS) }), err
 }
 
 // inNamespace lists what a namespace holds by name; with no namespace given there is none to ask about.
 func inNamespace[T any](list func(*protocol.EngineClient, context.Context, string) ([]T, error), name func(T) string) lister {
-	return func(ctx context.Context, client *protocol.EngineClient, namespace string, _ []string) ([]string, error) {
+	return func(ctx context.Context, client *protocol.EngineClient, namespace string, _ []string) ([]choice, error) {
 		if namespace == "" {
 			return nil, nil
 		}
 		held, err := list(client, ctx, namespace)
-		var names []string
+		var names []choice
 		for _, one := range held {
-			names = append(names, name(one))
+			names = append(names, choice{value: name(one)})
 		}
 		return names, err
 	}
@@ -225,7 +239,7 @@ var (
 )
 
 // zoneNames is the zones that can be removed: all but the first, the namespace's suffix.
-func zoneNames(ctx context.Context, client *protocol.EngineClient, namespace string, args []string) ([]string, error) {
+func zoneNames(ctx context.Context, client *protocol.EngineClient, namespace string, args []string) ([]choice, error) {
 	zones, err := allZoneNames(ctx, client, namespace, args)
 	if len(zones) == 0 {
 		return nil, err

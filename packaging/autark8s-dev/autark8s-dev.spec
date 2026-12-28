@@ -48,6 +48,8 @@ Requires:       systemd-resolved
 Requires:       ca-certificates
 # Removing the package has the network daemon take its roots out of the trust store.
 Requires(preun): ca-certificates
+# Tab completion in bash.
+Recommends:     bash-completion
 
 %description
 The autark8s dev platform: namespaces with their networks and services, and

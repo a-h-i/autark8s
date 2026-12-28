@@ -707,6 +707,13 @@ A failure answers as the network daemon's do, with the same codes, and with a `s
 
 The package sets up Tab completion for bash, zsh and fish: commands, flags, fixed values and the names the engine holds. A shell that was already open has it after a new one is started.
 
+- **bash** needs the `bash-completion` package, which the package recommends, so dnf and apt install it unless told to leave recommendations out.
+- **zsh** on Fedora, AlmaLinux and Debian needs its completion system switched on, by this line in `~/.zshrc`:
+
+  ```sh
+  autoload -Uz compinit && compinit
+  ```
+
 ```sh
 autark8s-dev namespace create <name> --gateway <address/prefix> [--gateway ...] [--json]
 autark8s-dev namespace ls [--json]

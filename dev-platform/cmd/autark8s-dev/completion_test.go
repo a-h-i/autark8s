@@ -35,7 +35,7 @@ func namesEngine(t *testing.T) *[]sent {
 			"/v1/vswitches":                       protocol.ProviderVSwitchList{VSwitches: []protocol.ProviderVSwitch{vswitch}},
 			"/v1/vswitches/vsw-91c2":              vswitch,
 			"/v1/namespaces/dev/zones":            protocol.ZoneList{Zones: []string{"dev.internal", "lab.dev.internal"}},
-			"/v1/namespaces/dev/repositories":     protocol.RepositoryList{Repositories: []protocol.Repository{{Name: "app"}, {Name: "a b"}}},
+			"/v1/namespaces/dev/repositories":     protocol.RepositoryList{Repositories: []protocol.Repository{{Name: "app"}, {Name: "a b"}, {Name: "good\tbad\x1b[31m"}}},
 			"/v1/namespaces/dev/git-keys":         protocol.GitKeyList{Keys: []protocol.GitKey{{Name: "laptop"}}},
 			"/v1/namespaces/dev/buckets":          protocol.BucketList{Buckets: []protocol.Bucket{{Name: "state"}}},
 			"/v1/namespaces/dev/users":            protocol.UserList{Users: []protocol.User{{Name: "ann@example.org"}, {Name: "-rf"}}},
@@ -68,6 +68,7 @@ func TestTabOffersNames(t *testing.T) {
 		"service start --namespace ":               {"dev", "other"},
 		"server create --namespace ":               {"dev", "other"},
 		"server stop ":                             {host, "srv-0001\tother, stopped"},
+		"server reset ":                            {host},
 		"server ls --namespace ":                   {"dev", "other"},
 		"vswitch show ":                            {"vsw-91c2\tdev, VLAN-100"},
 		"vswitch attach vsw-91c2 ":                 nil,
@@ -104,20 +105,13 @@ func TestTabOffersNames(t *testing.T) {
 	}
 }
 
-func TestTabOffersTheServersOfTheGivenNamespace(t *testing.T) {
-	namesEngine(t)
-	cmd := (&commandLine{}).tree()
-	ls, _, err := cmd.Find([]string{"server", "ls"})
-	if err != nil {
-		t.Fatal(err)
-	}
-	ls.SetContext(t.Context())
-	if err := ls.Flags().Set("namespace", "other"); err != nil {
-		t.Fatal(err)
-	}
-	got, _ := offer(ls, nil, serverIDs)
-	if want := []string{"srv-0001\tother, stopped"}; !slices.Equal(got, want) {
+func TestTabOffersTheFixedKindsWithoutARuntimeFolder(t *testing.T) {
+	t.Setenv("XDG_RUNTIME_DIR", "")
+	if got, want := tab(t, "service", "show", ""), []string{"dns", "git", "acme", "s3", "registry", "oidc"}; !slices.Equal(got, want) {
 		t.Errorf("offers %q, want %q", got, want)
+	}
+	if got := tab(t, "server", "stop", ""); len(got) != 0 {
+		t.Errorf("offers %q", got)
 	}
 }
 
