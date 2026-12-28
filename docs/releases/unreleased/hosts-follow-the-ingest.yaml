@@ -3,7 +3,7 @@ kind: host
 body: |-
   A host's Alloy now follows from `observability.ingest` in `autark8s.yaml` alone, as each cluster's does. A project that states no ingest sets up its hosts without a monitoring password: Alloy is installed and kept at the release's version, and its service is off ([Hosts](https://github.com/a-h-i/autark8s/blob/main/docs/project/hosts.md#host-configure)). Three things break:
 
-  - **The hosts' own address is gone.** `alloy_ingest_url_unencrypted` in `ansible/inventory/group_vars/hosts.sops.yaml` has no effect any more.
+  - **The hosts' own address is gone.** `alloy_ingest_url_unencrypted` in `ansible/inventory/group_vars/hosts.sops.yaml` has no effect any more. It took any address; `observability.ingest` takes only `https://<host>[/<path>]`. An ingest on plain `http` or on another port can no longer be stated: it needs to answer with `https` on port 443.
   - **The fallback address is gone.** Hosts no longer send to `https://observability.<dns.infra.zone>` in a project that states no ingest.
   - **A host in a project with no ingest stops sending at its next `autark8s host configure`,** which stops and disables its Alloy. The dry run shows it first. What was put on the host before stays there: Alloy's configuration, the password and the access to the audit log.
 

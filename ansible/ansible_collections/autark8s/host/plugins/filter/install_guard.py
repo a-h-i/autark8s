@@ -6,7 +6,6 @@
 
 import json
 import re
-import shlex
 import sys
 
 BY_ID = "/dev/disk/by-id/"
@@ -20,6 +19,11 @@ PACKAGES = {
     "sha256sum": {"apt-get": "coreutils", "dnf": "coreutils"},
 }
 MANAGERS = ("apt-get", "dnf")
+# What only describes the server, by what the plan can't say without it.
+OPTIONAL = {
+    "root": "whether the server runs an installed system isn't known",
+    "pvs": "the volume groups on the drives go unnamed",
+}
 KEYS = {
     "root": "findmnt -n -o SOURCE,FSTYPE /",
     "tools": f"for t in {' '.join(PACKAGES)}; do command -v $t >/dev/null 2>&1 || echo $t; done; "
@@ -28,15 +32,13 @@ KEYS = {
     'if [ -r /proc/sys/kernel/$f ]; then echo "$f $(cat /proc/sys/kernel/$f)"; fi; done; echo checked',
     "firmware": "if [ -d /sys/firmware/efi ]; then echo uefi; else echo bios; fi",
     "bootorder": f"if [ -r {BOOT_ORDER} ]; then od -An -v -tx1 {BOOT_ORDER}; else echo none; fi",
-    "lsblk": "lsblk --json --bytes --paths -o NAME,TYPE,SIZE,FSTYPE,PTTYPE,MOUNTPOINTS",
+    "lsblk": "lsblk --json --bytes --paths -o NAME,TYPE,SIZE,FSTYPE,MOUNTPOINT",
     "by-id": f'for l in {BY_ID}*; do printf \'%s %s\\n\' "${{l##*/}}" "$(readlink -e "$l")"; done',
     "nics": 'for n in /sys/class/net/*; do [ -e "$n/device" ] && echo "$n"; done; true',
     "addr": "ip -j -d addr show",
     "route": "ip -j route show default",
     "resolv": "cat /etc/resolv.conf",
-    "wipefs": f"wipefs --json {BY_ID}<drive>",
-    "pvs": "if command -v pvs >/dev/null 2>&1; then pvs --reportformat json -o pv_name,vg_name; "
-    """else echo '{"absent": true}'; fi""",
+    "pvs": "pvs --reportformat json -o pv_name,vg_name",
     "processes": "cat /proc/[0-9]*/comm 2>/dev/null | grep -E '^(qemu-system-|(qemu-)?kvm$)'",
 }
 
@@ -51,19 +53,9 @@ def _drives(declared):
     return [on] if on else []
 
 
-def install_commands(declared):
-    """Returns the commands the play runs on the server, as [{key, cmd}]."""
-    out = []
-    for key in KEYS:
-        cmd = KEYS[key]
-        if key == "wipefs":
-            cmd = "wipefs --json " + " ".join(shlex.quote(BY_ID + d) for d in _drives(declared))
-        out.append({"key": key, "cmd": cmd})
-    return out
-
-
-def _command(key, declared):
-    return KEYS[key].replace("<drive>", (" " + BY_ID).join(_drives(declared)))
+def install_commands(_declared):
+    """Returns the commands the play runs on the server, as [{key, cmd}]: the same for every host."""
+    return [{"key": key, "cmd": cmd} for key, cmd in KEYS.items()]
 
 
 def install_collect(results):
@@ -114,25 +106,24 @@ def _links(text):
 
 
 class Observation:
-    """The raw outputs, read with every failure, blank and missing key recorded as an error naming its command."""
+    """The raw outputs, read with every failure, blank and missing key recorded with its command: as a note for what only describes the server, else as an error."""
 
-    def __init__(self, observed, declared, errors, optional=()):
+    def __init__(self, observed, errors, notes):
         self.cmds = (observed or {}).get("commands") or {}
-        self.optional = optional
-        self.declared = declared
         self.errors = errors
+        self.notes = notes
 
     def _fail(self, key, why):
-        if key in self.optional:
-            return
         err = (
             ((self.cmds.get(key) or {}).get("stderr") or "").strip().splitlines()
             if isinstance(self.cmds.get(key), dict)
             else []
         )
-        self.errors.append(
-            f"observation {key} {why}: {_command(key, self.declared)}{f' (stderr: {err[0]})' if err else ''}"
-        )
+        said = f"observation {key} {why}: {KEYS[key]}{f' (stderr: {err[0]})' if err else ''}"
+        if key in OPTIONAL:
+            self.notes.append(f"{OPTIONAL[key]}: {said}")
+        else:
+            self.errors.append(said)
 
     def text(self, key, none_rcs=()):
         c = self.cmds.get(key)
@@ -166,6 +157,18 @@ class Observation:
             return None
         return value
 
+    def volume_groups(self):
+        """Returns the volume group of each physical volume that has one, by the volume's name."""
+        value = self.json("pvs")
+        if value is None:
+            return {}
+        try:
+            volumes = [pv for report in value["report"] for pv in report["pv"]]
+            return {pv["pv_name"]: pv["vg_name"] for pv in volumes if pv["vg_name"]}
+        except (KeyError, TypeError):
+            self._fail("pvs", "isn't in its format")
+            return {}
+
 
 def _walk(node):
     yield node
@@ -173,22 +176,25 @@ def _walk(node):
         yield from _walk(c)
 
 
+def _bytes(size):
+    """Returns a size as a number: an older lsblk prints it as text."""
+    return int(size) if isinstance(size, str) and size.isdigit() else size
+
+
 def _mounts(node):
-    return [m for m in node.get("mountpoints") or [] if m]
+    return [node["mountpoint"]] if node.get("mountpoint") else []
 
 
 class Guard:
     """Runs the guards G2 to G5 over one observation; ok only when each ran on every input and refused nothing."""
 
-    # What the run is called in the notes and warnings.
+    # What the run is called in the notes.
     run_name = "install"
-    # The observations a run can do without.
-    optional = ()
 
     def __init__(self, observed, declared):
         self.d = declared or {}
         self.errors = []
-        self.warnings = []
+        self.running = []
         self.notes = []
         self.held = set()
         self.targets = []
@@ -196,7 +202,7 @@ class Guard:
         self.erases = []
         self.packages = []
         self.package_manager = None
-        o = Observation(observed, self.d, self.errors, self.optional)
+        o = Observation(observed, self.errors, self.notes)
         self.uplink = None
         self.root = o.text("root")
         self.tools = o.text("tools")
@@ -210,14 +216,13 @@ class Guard:
         self.addr = o.json("addr")
         self.route = o.json("route")
         self.resolv = o.text("resolv")
-        self.wipefs = o.json("wipefs")
-        self.pvs = o.json("pvs")
+        self.groups = o.volume_groups()
         self.processes = o.text("processes", none_rcs=(1,))
         self.disks = None
         if isinstance(lsblk, dict) and isinstance(lsblk.get("blockdevices"), list):
             # A zram device is memory that lsblk lists as a disk.
             self.disks = {
-                n.get("name"): n
+                n.get("name"): {**n, "size": _bytes(n.get("size"))}
                 for n in lsblk["blockdevices"]
                 if n.get("type") == "disk" and not str(n.get("name")).startswith("/dev/zram")
             }
@@ -264,15 +269,15 @@ class Guard:
         if self.tools is not None:
             lines = [l.strip() for l in self.tools.splitlines() if l.strip()]
             if lines[-1:] != ["checked"]:
-                self.errors.append("observation tools isn't in its format: " + _command("tools", self.d))
+                self.errors.append("observation tools isn't in its format: " + KEYS["tools"])
             else:
                 missing = [l for l in lines[:-1] if not l.startswith("+")]
                 p += [f"{t} isn't on the server" for t in self._installable(missing, lines)]
         kexec = self._kexec(p)
         if self.firmware is not None and self.firmware not in ("uefi", "bios"):
-            self.errors.append("observation firmware isn't in its format: " + _command("firmware", self.d))
+            self.errors.append("observation firmware isn't in its format: " + KEYS["firmware"])
             self.firmware = None
-        self.check("G2 running system", [self.root, missing, kexec, self.firmware, self.boot_order], p)
+        self.check("G2 running system", [missing, kexec, self.firmware, self.boot_order], p)
 
     def _kexec(self, problems):
         """Adds why the kernel will refuse to load another kernel; returns none when the observation can't be read."""
@@ -280,7 +285,7 @@ class Guard:
             return None
         lines = [l.split() for l in self.kexec.splitlines() if l.strip()]
         if lines[-1:] != [["checked"]] or any(len(l) != 2 for l in lines[:-1]):
-            self.errors.append("observation kexec isn't in its format: " + _command("kexec", self.d))
+            self.errors.append("observation kexec isn't in its format: " + KEYS["kexec"])
             return None
         limits = dict(lines[:-1])
         if "kexec_load_disabled" not in limits:
@@ -324,7 +329,7 @@ class Guard:
                         p.append(f"the drive {did} is {dev}, not a disk lsblk lists")
             for disk in self.disks:
                 if disk not in seen:
-                    p.append(f"the disk {disk} isn't in the host file's hardware.drives")
+                    self.notes.append(f"the disk {disk} isn't in the host file: it is left as it is")
         return p
 
     def g3(self):
@@ -452,7 +457,7 @@ class Guard:
         ]
 
     def g5(self):
-        """Says what of the host is in use: a mounted drive is information, a running VM a warning."""
+        """Says what of the host is in use: its mounted drives and its running VMs."""
         if self.links is not None and self.disks is not None:
             for did in self.d.get("hardware_drives") or []:
                 disk = self.disks.get(self.links.get(did, ""))
@@ -462,7 +467,7 @@ class Guard:
         vms = [l.strip() for l in (self.processes or "").splitlines() if l.strip()]
         if vms:
             many = len(vms) > 1
-            self.warnings.append(
+            self.running.append(
                 f"{len(vms)} VM{'s run' if many else ' runs'} on the server ({', '.join(sorted(set(vms)))}): "
                 f"the {self.run_name} ends {'them' if many else 'it'}"
             )
@@ -476,29 +481,7 @@ class Guard:
         many = len(self.targets) > 1
         for t in self.targets:
             self.destroys += [n.get("name") for n in _walk(self.disks[t["device"]])]
-        sigs = (self.wipefs or {}).get("signatures") if isinstance(self.wipefs, dict) else None
-        if sigs is None:
-            if self.wipefs is not None:
-                self.errors.append("observation wipefs isn't in its format: " + _command("wipefs", self.d))
-        else:
-            for s in sigs:
-                self.notes.append(
-                    f"signature on the system drive: {s.get('type')} on {self._signed(s, many)} at {s.get('offset')}"
-                )
-        for t in self.targets:
-            for n in list(_walk(self.disks[t["device"]]))[1:]:
-                if n.get("fstype"):
-                    self.notes.append(f"signature on the system drive: {n['fstype']} on {n.get('name')}")
-        report = (self.pvs or {}).get("report") if isinstance(self.pvs, dict) else None
-        if isinstance(self.pvs, dict) and self.pvs.get("absent") is True:
-            self.notes.append("the server has no pvs: the volume groups on the drives it erases go unnamed")
-        elif not isinstance(report, list):
-            if self.pvs is not None:
-                self.errors.append("observation pvs isn't in its format: " + _command("pvs", self.d))
-        else:
-            for pv in [pv for r in report for pv in (r.get("pv") or [])]:
-                if pv.get("pv_name") in self.destroys and pv.get("vg_name"):
-                    self.notes.append(f"volume group {pv['vg_name']} on {pv['pv_name']}: destroyed")
+            self._note_erased(t["id"], t["device"])
         # A volume group the host file declares on a system drive, or on the system array when the system does. The note
         # speaks of the declaration, not of anything found: what the drives hold is listed above.
         on_system = {t["id"] for t in self.targets} | {((self.d.get("storage") or {}).get("system") or {}).get("on")}
@@ -514,21 +497,24 @@ class Guard:
             # Never a system drive, by its id or by the device it shares with one (G3 refuses that case).
             if did in system_ids or other in system_devices or other not in self.disks:
                 continue
-            node = self.disks[other]
-            held = ([node["pttype"]] if node.get("pttype") else []) + [
-                f"{n['fstype']} on {n.get('name')}" for n in list(_walk(node))[1:] if n.get("fstype")
-            ]
             self.erases.append({"id": did, "device": other})
-            self.notes.append(f"erased: {did} ({other}): {', '.join(held) or 'blank'}")
+            self._note_erased(did, other)
 
-    def _signed(self, sig, many):
-        """Returns the system drive's device a wipefs signature is on; wipefs names a disk by the name it was given."""
-        if not many:
-            return self.targets[0]["device"]
-        for t in self.targets:
-            if sig.get("device") in (t["device"], t["device"].rsplit("/", 1)[-1], BY_ID + t["id"]):
-                return t["device"]
-        return sig.get("device")
+    def _note_erased(self, drive, device):
+        self.notes.append(
+            f"erased: {drive} ({device}): {', '.join(self._holds(self.disks[device])) or 'nothing lsblk names'}"
+        )
+
+    def _holds(self, disk):
+        """Returns what lsblk and pvs name on a drive: its file systems, containers and volumes."""
+        holds = []
+        for node in _walk(disk):
+            name, kind = node.get("name"), node.get("fstype")
+            if kind or node.get("type") == "lvm":
+                holds.append(f"{kind or 'a volume'} on {name}")
+            if name in self.groups:
+                holds.append(f"volume group {self.groups[name]}")
+        return holds
 
     def facts(self):
         """Returns what the kickstart needs from the server: its firmware, the uplink's network, the firmware's boot order."""
@@ -539,12 +525,12 @@ class Guard:
         self.g3()
         self.g4()
         self.g5()
+        self.notes += self.running
         self.information()
         ok = not self.errors and self.held == GUARDS
         return {
             "ok": ok,
             "errors": self.errors,
-            "warnings": self.warnings,
             "notes": self.notes,
             "targets": self.targets,
             "destroys": self.destroys,
@@ -556,7 +542,7 @@ class Guard:
 
 
 def install_guard(observed, declared):
-    """Returns {ok, errors, warnings, notes, targets, destroys, erases, packages, package_manager, facts} for one server."""
+    """Returns {ok, errors, notes, targets, destroys, erases, packages, package_manager, facts} for one server."""
     return Guard(observed, declared).run()
 
 

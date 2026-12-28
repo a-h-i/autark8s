@@ -9,21 +9,6 @@
     "nvme-EXAMPLE_NVME_960GB_S0000001": {
       "dev": "/dev/nvme1n1",
       "size": 1024209543168,
-      "pttype": "gpt",
-      "signatures": [
-        {
-          "type": "gpt",
-          "offset": "0x200"
-        },
-        {
-          "type": "gpt",
-          "offset": "0xee7c2baa00"
-        },
-        {
-          "type": "PMBR",
-          "offset": "0x1fe"
-        }
-      ],
       "children": [
         {
           "name": "/dev/nvme1n1p1",
@@ -52,8 +37,6 @@
     "nvme-EXAMPLE_NVME_960GB_S0000002": {
       "dev": "/dev/nvme0n1",
       "size": 1024209543168,
-      "pttype": "gpt",
-      "signatures": [],
       "children": [
         {
           "name": "/dev/nvme0n1p1",

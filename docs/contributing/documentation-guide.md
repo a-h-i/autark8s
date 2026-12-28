@@ -49,7 +49,12 @@ Three tests settle most pages:
 - `design/plans/`: plans for what is not built yet.
 - `docs/releases/**`: each is its GitHub release's description (see [web-docs/README.md](../../web-docs/README.md#where-pages-come-from)).
 
-A page writes `@AUTARK8S_TAG@` where a release's tag goes, never a fixed one. The website puts the tag of the docs it builds in its place, and the latest release's in the docs it builds from `main`. The CLI's reference has it from `cli/gendocs`, which builds the command with the marker as its version.
+A page writes `@AUTARK8S_TAG@` where a release's tag goes, never a fixed one. The website builds only from published full release tags, never from `main`, and puts each release's tag in its place. The CLI's reference has it from `cli/gendocs`, which builds the command with the marker as its version.
+
+Pages on `main` describe current behaviour only, because the website keeps one set of docs per minor line, built from that line's newest published full release ([The website's docs](release-flow.md#the-websites-docs)):
+
+- **No version-history qualifiers** such as "from vX.Y.Z on" (version history belongs in `docs/releases/`), unless what the page describes depends on the release the reader is on or moves to, as in [update-a-project.md](../runbooks/update-a-project.md).
+- **Update actions go in short side notes:** put what an adopter must do when updating from an older release in a short side note, outside the main current-behaviour bullets.
 
 ## 4. Names
 

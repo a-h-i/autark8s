@@ -68,6 +68,7 @@ type Snapshots map[string]Snapshot
 const signatureCheckRelease = "v0.1.0"
 
 var registered = Snapshots{
+	"v0.2.5":              {Steps: []Step{acmeCARootsHeader}},
 	"v0.2.4":              {Steps: []Step{observabilityHeader, ObservabilityIngest{}, ClusterIssuers{}}},
 	"v0.2.3":              {Steps: []Step{certificateIssuersHeader, CertificateIssuers{}}},
 	"v0.2.1":              {RaisesVersions: true, Steps: slices.Concat(hostAlertLinks, leftBehind, []Step{runtimeFolderRule, BuildDirDescription{}})},
@@ -76,6 +77,12 @@ var registered = Snapshots{
 	"v0.0.4":              {Steps: []Step{alertmanagerPatchFix, mimirRulesFix}},
 	"v0.0.3":              {Steps: []Step{AddFile{Path: ".gitleaks.toml", Content: gitleaksV003}}},
 }
+
+// acmeCARootsHeader mentions optional ca_roots in the autark8s.yaml header.
+var acmeCARootsHeader = RenameText{Path: projectFile, Pairs: [][2]string{{
+	"# certificates.issuers.<name>.acme: a named ACME DNS-01 issuer (`server`, optional `email`, `challenge: dns01`).\n",
+	"# certificates.issuers.<name>.acme: a named ACME DNS-01 issuer (`server`, optional `email` and `ca_roots`, `challenge: dns01`).\n",
+}}}
 
 // commandRenames moves the command names in the files a project holds, from the names v0.1.0 ships to v0.2.0's:
 // the admin key checks in mise.toml's tasks and its comment on ansible-deps, and the commands the header of autark8s.yaml names; then it moves the
