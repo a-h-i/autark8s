@@ -64,7 +64,7 @@ spec:
               client_key = "/openbao/userconfig/openbao-kmip/client.key"
             }
 
-            # OpenBao deletes a declared audit device that leaves this config.
+            # Never edit or rename this device in place: OpenBao can stop serving (design/openbao.md §8).
             audit "file" "stdout" {
               options {
                 file_path = "stdout"

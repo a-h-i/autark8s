@@ -25,9 +25,6 @@
 
 load ../../../tests/scripts/test_host
 
-# At file scope: bats starts a test's watchdog before setup.
-export BATS_TEST_TIMEOUT=240
-
 setup() {
   # What teardown removes: empty until this run makes it.
   name=''
@@ -151,7 +148,7 @@ only_the_declared_device() {
   only_the_declared_device
   podman logs "$name" 2>/dev/null | grep '^{' | jq -se 'any(.type == "request" and .request.path == "sys/mounts/secret")'
 
-  # After an outage of every replica, the peers are not initialised either, and flags.sh loads initialize.hcl again.
+  # When openbao-0 finds no initialised peer after an outage, flags.sh loads initialize.hcl again.
   start_openbao
   [[ $(podman logs "$name" 2>&1) == *"loading initialize.hcl"* ]]
   only_the_declared_device
