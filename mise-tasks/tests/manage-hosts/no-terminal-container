@@ -1,0 +1,74 @@
+#!/usr/bin/env -S scripts/traced bats
+#MISE description="The host collection's playbooks ask ssh for no terminal, on a container"
+#MISE depends=["ansible-deps"]
+#MISE sources=[
+#MISE   "scripts/traced",
+#MISE   "ansible/ansible_collections/ansible",
+#MISE   "ansible/ansible_collections/autark8s/host/**",
+#MISE   "images/alma-test-host/Containerfile*",
+#MISE   "scripts/test-slice",
+#MISE   "tests/scripts/test_host.bash",
+#MISE   "!@gitignore",
+#MISE ]
+#MISE outputs=[".cache/test-notes/manage-hosts-no-terminal-container"]
+#MISE output="summary"
+#MISE cache={enabled=true, command_inputs=["scripts/test-capabilities"]}
+# shellcheck shell=bats
+# This Source Code Form is subject to the terms of the Mozilla Public
+# License, v. 2.0. If a copy of the MPL was not distributed with this
+# file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+# Tests that a command a playbook runs on a host doesn't end with the connection: with a terminal, the host's kernel ends it.
+# Pipelining is off, as without the CLI, since Ansible asks for no terminal with it.
+# install-play-dry-run and wipe-play show the same of the playbooks that erase a server.
+
+load ../../../tests/scripts/test_host
+
+setup() {
+  repo=$(cd "$BATS_TEST_DIRNAME/../../.." && pwd -P)
+  export BATS_TEST_TIMEOUT=240
+  needs_podman
+  cd "$BATS_TEST_TMPDIR" || return
+  export ANSIBLE_CONFIG=$BATS_TEST_TMPDIR/ansible.cfg ANSIBLE_LOCAL_TEMP=$BATS_TEST_TMPDIR/tmp ANSIBLE_NOCOLOR=1
+  export ANSIBLE_COLLECTIONS_PATH=$repo/ansible:$repo/ansible/collections ANSIBLE_PIPELINING=False
+  : >"$ANSIBLE_CONFIG"
+  start_test_host
+  assert_in_test_host
+  mkdir stubs
+  cat >stubs/ssh <<EOF
+#!/usr/bin/env bash
+printf '%q ' "\$@" >>$BATS_TEST_TMPDIR/ssh
+echo >>$BATS_TEST_TMPDIR/ssh
+exec $(command -v ssh) "\$@"
+EOF
+  chmod +x stubs/ssh
+  export PATH=$BATS_TEST_TMPDIR/stubs:$PATH
+}
+
+teardown() {
+  stop_test_host
+}
+
+# without_terminal <playbook> [args]: a dry run of the playbook runs modules on the host, and none with a terminal.
+# It may stop at what the container lacks, after its first modules.
+without_terminal() {
+  : >ssh
+  # shellcheck disable=SC2154 # test_host.bash sets it
+  run ansible-playbook -i "$inventory" "autark8s.host.$1" --check "${@:2}"
+  grep -q AnsiballZ ssh || {
+    echo "$1 ran no module: $output"; return 1
+  }
+  if grep -e ' -tt ' ssh; then
+    echo "$1 asked for a terminal"; return 1
+  fi
+}
+
+@test "each play for a host that is set up runs its modules without a terminal" {
+  without_terminal host
+  without_terminal host --start-at-task "Refuse a host without its trusted roots"
+  [[ $output == *"PLAY [Set up a host]"*"Gathering Facts"* ]]
+  without_terminal reboot
+  without_terminal update
+  without_terminal update --start-at-task "Install that version of Alloy"
+  [[ $output == *"PLAY [Move Alloy to the version its role names]"*"Gathering Facts"* ]]
+}
