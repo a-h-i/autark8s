@@ -456,7 +456,7 @@ e2e_plain() {
 }
 
 e2e_host_ssh() {
-  e2e_adopter ssh "root@$E2E_HOST_ADDRESS" "$@"
+  e2e_adopter ssh -o ConnectTimeout=10 "root@$E2E_HOST_ADDRESS" "$@"
 }
 
 # e2e_stop_step: ends the running step and everything it started (its process group).
@@ -603,8 +603,9 @@ e2e_served_key() {
   e2e_adopter ssh-keyscan -t ed25519 "$E2E_HOST_ADDRESS" 2>/dev/null | awk '$2 == "ssh-ed25519" { print $3 }'
 }
 
-e2e_serves_a_key() {
-  [[ -n $(e2e_served_key) ]]
+# The system that unlocks the storage serves the same key as the installed one, and only it has /etc/initrd-release.
+e2e_installed_answers() {
+  e2e_host_ssh 'test ! -e /etc/initrd-release'
 }
 
 # Install: the host serves the key the install recorded, answers as the installed system, and each volume group of its host file
@@ -753,7 +754,7 @@ e2e_install_host() {
   e2e_host_command install install --apply -- \
     -e 'install_installer_args=console=ttyS0,115200n8' -e '{"install_system_args": "console=tty0 console=ttyS0,115200n8"}'
   e2e_host_command unlock unlock
-  e2e_wait 300 e2e_serves_a_key || e2e_fail install "the installed system does not answer on SSH after the unlock"
+  e2e_wait 300 e2e_installed_answers || e2e_fail install "the installed system does not answer on SSH after the unlock"
   e2e_judge_install
   printf '%s ssh-ed25519 %s\n' "$E2E_HOST_ADDRESS" "$(e2e_recorded_key)" >"$E2E_WORK/$1.known_hosts"
   e2e_host_command configure configure --apply
