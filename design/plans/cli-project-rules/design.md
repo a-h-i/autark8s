@@ -1,6 +1,8 @@
 # Design
 
-Status: draft
+Status: approved 2026-12-28
+
+Approved by the maintainer's decisions of 2026-12-28. The [numbered calls](#calls-made-without-the-maintainer) are the lead's and the planner's, each with its reason.
 
 What is wanted and why is in [#1779](https://github.com/a-h-i/autark8s/issues/1779). What was decided, and what was turned down, is in [decisions.md](decisions.md). The places each rule must reach are in [findings.md](findings.md). Line numbers are at `7939de37`.
 
