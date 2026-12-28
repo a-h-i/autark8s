@@ -1,0 +1,22 @@
+component: Fixed
+kind: cluster
+body: |-
+  The Forgejo autark8s ships let anyone who could open its address register an account, because nothing changed Forgejo's own default. The platform now sets `ALLOW_ONLY_EXTERNAL_REGISTRATION: true`, so Forgejo refuses its registration form. An account is still made at a person's first sign-in through a provider you set under `gitea.oauth`, and an admin can still make one. Every account that exists stays and signs in as before, your admin's included.
+
+  To let anyone register again, set this in a patch of the `HelmRelease` `forgejo` in your project, such as `kubernetes/<cluster>/apps/forgejo/hostname-patch.yaml`:
+
+  ```yaml
+  spec:
+    values:
+      gitea:
+        config:
+          service:
+            ALLOW_ONLY_EXTERNAL_REGISTRATION: false
+  ```
+
+  If you already set `ALLOW_ONLY_INTERNAL_REGISTRATION: true`, add the same line: with both true, Forgejo makes no account from a sign-in or the form.
+custom:
+  Title: |-
+    Strangers can no longer register an account on your Forgejo.
+  Action: |-
+    look through the accounts in Forgejo's site administration, and remove those you don't know: the update closes the form, and removes no account made through it.
