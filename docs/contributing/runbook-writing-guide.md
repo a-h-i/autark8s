@@ -66,10 +66,11 @@ Someone who sees something unexpected needs to know at once what not to touch an
 On a recovery page, for example:
 
 ```markdown
-**If a step shows something else, stop there.** Change nothing, and keep every VM, disk and snapshot. Stay logged in: a logout can delete a snapshot in the runtime folder. Then go back to [A control plane has failed](../troubleshooting/control-plane-failed.md) and answer its questions again. If they lead you back here, there are no steps for your case yet: leave everything as it is.
+**If a step shows something else, stop there.** Change nothing, and keep every VM, disk and snapshot. Stay logged in: a logout can delete a snapshot in the runtime folder. If you are still in step 1, go back to [a control plane has failed](../troubleshooting/control-plane-failed.md) and answer its questions again. If they lead you back here, or from step 2 on, there are no steps for your case yet: leave everything as it is.
 ```
 
 - **A step whose safe action differs from the page's stop has its own.** Where nothing has to be kept, "stop, and look at the failed check" is enough. After the merge in [Adding an app](../runbooks/add-an-app.md), the app and its volumes stay in place, since removing the app deletes them.
+- **It sends the reader back only while the page has changed nothing.** After that, the page they return to can lead to a second sync, wipe or bootstrap, so the stop has its own words on what to keep.
 - **Follow the link as the stopped reader would, from each step.** It can lead back to the same page, or to a command the stop forbids, such as a second wipe.
 - **"Nothing is lost" and the like stand only where they are true at every step the stop covers.** A reader decides on them what may be thrown away.
 - **A stop, a condition or a warning is never removed to make a page smoother.** A stop with nowhere to go is a gap in our pages: the change that finds it says so.
