@@ -32,7 +32,7 @@ Seat the board from the files the run reads, as the roster ("Seating a run") say
 - **A `feat` or a breaking change needs a page an adopter would look in,** as the table in `AGENTS.md` ("Where to look") says. When none covers it, write the section, citing the code. Where it belongs is a decision: an issue.
 - **In `merged` and `rotate`, read each page as its reader would,** by the guide for its kind:
   - a runbook, a procedure or a troubleshooting page: [the runbook guide](../../../docs/contributing/runbook-writing-guide.md), its stops included;
-  - a page under Architecture: [a reference](../../../docs/contributing/documentation-guide.md#11-a-page-under-architecture-is-a-reference). The board may propose to divide or order it, and cuts no reason, limit, guarantee, rejected alternative or source from it;
+  - a page under Architecture: [a reference](../../../docs/contributing/documentation-guide.md#11-a-page-under-architecture-is-a-reference), which the board may propose to divide or order. That section says what is never cut from it;
   - any other page: [the documentation guide](../../../docs/contributing/documentation-guide.md#10-a-page-is-light-to-read).
 - **An edit for the reader keeps every step, command, flag, setting, stop, warning and technical claim,** and a link that is the only way to a page. Cutting one is an issue, not an edit. A page that needs nothing is a fine outcome.
 - **Pages on `main` describe current behaviour only,** as [the documentation guide](../../../docs/contributing/documentation-guide.md#3-what-the-website-leaves-out) says.
@@ -51,7 +51,7 @@ Only documents: `docs/`, `design/`, `web-docs/`, `CONTRIBUTING.md`, `AGENTS.md`,
 
 ## What it may merge
 
-Its own pull request whose pages are all internal: `docs/contributing/` and `design/`, read by maintainers and agents. Every other page waits for the maintainer: an adopter reads it, as with a `README.md` beside the code, or it binds every agent and contributor, as `AGENTS.md` and `CONTRIBUTING.md` do.
+Its own pull request whose pages are all internal: written for those who work on autark8s, and not on the website. [`web-docs/nav.yaml`](../../../web-docs/nav.yaml) decides what the website publishes, and everything under Architecture is. Every other page waits for the maintainer: an adopter reads it, as with a published page or a `README.md` beside the code, or it binds every agent and contributor, as `AGENTS.md` and `CONTRIBUTING.md` do.
 
 ## A pull request of the board
 

@@ -28,9 +28,9 @@ Each section answers one kind of question. Put a page where its reader's questio
 
 **The quickstart is a scenario to try, not documentation.** It takes a newcomer from an empty folder to a running cluster on one server, by the shortest path that works:
 
-- It explains a term in half a sentence, only when a step needs it, and never says anything untrue to be short.
+- It explains a term only when a step needs it and as far as the step needs it, and never says anything untrue to be short.
 - A step holds its own commands. It never sends the reader to another page to finish it.
-- Links wait for "Next steps" at the end, a handful of them. Options, alternatives and the reasons for a design live on the pages they belong to.
+- Links wait for "Next steps" at the end, so that nothing leads off the path. Options, alternatives and the reasons for a design live on the pages they belong to.
 
 Three tests settle most pages:
 
@@ -76,8 +76,8 @@ Every fenced code block in `docs/` and `design/` (including folders excluded fro
 
 A capability is shipped with autark8s, for adopters to switch on with little effort. Its page opens for a reader deciding whether to use it, then shows how:
 
-1. **One or two sentences** on what it gives you, in the reader's terms, not the parts' names.
-2. **Built from:** each project it uses, its name linking to the project's website, with one line on its part.
+1. **What it gives you,** in the reader's terms, not the parts' names: enough to decide whether to read on.
+2. **Built from:** each project it uses, its name linking to the project's website, and its part here.
 3. **Use it when** and **Skip it when:** the cases for it, and the honest cases against it.
 4. **You need:** what the reader must bring that autark8s cannot, such as an account, a credential, a DNS zone or room on a node, each with the step that uses it.
 5. **How it works:** how the parts fit together in a cluster, for the reader who has decided to use it.
@@ -131,7 +131,7 @@ The measure is the reader, never a count of links, sentences or items: what they
 
 - **A sentence earns its place** by changing what the reader does, decides or understands about the page's one subject. The rest leaves the page.
 - **One point per bullet.** A bullet with a condition, an explanation and an exception is split, so that the reader can tell which part is theirs.
-- **The common case comes first.** A rare one gets a line, or a page of its own.
+- **The common case comes first.** A rare one comes after it or has a page of its own, so that most readers need not read through it.
 - **A link in the text is for what the reader needs at that point:** each one is a decision whether to leave. None goes back to the page they came from, except from a [stop](runbook-writing-guide.md#a-stop-says-how-to-stop-safely).
 - **Next steps and related concepts go in a `Further reading` list** at the end of the page: the pages this reader is likely to want next, not every related one. A page that has none leaves it out.
 - **A page that outgrows its subject is cut or divided.** Commands, stop conditions and warnings about lost data stay.
@@ -142,7 +142,7 @@ The measure is the reader, never a count of links, sentences or items: what they
 - **To do something** (get started, capabilities, runbooks, procedures, troubleshooting): only what the task needs.
 - **To understand a term** (concepts): a brief explanation, and how to tell which case applies to them. How autark8s uses it, and why, is in `design/`.
 - **To look something up** (project, CLI, playbooks): every field, flag and default, in tables. The text around them stays light.
-- **To dig into how and why** (`design/`, `design/research/` included): reasons, alternatives, limits and sources, at the length they need, as section 11 says.
+- **To dig into how and why** (`design/`, `design/research/` included): what section 11 says, at the length it needs.
 
 Whoever hands a page to the maintainer has read it once as its reader would, and has fixed what stood in that reader's way.
 
@@ -152,4 +152,4 @@ These are the pages `web-docs/nav.yaml` lists under Architecture, all in `design
 
 - **Such a page is never made light by dropping a reason, a limit, a guarantee, a rejected alternative or a source.** Without the reason, a maintainer undoes a choice that still holds. Without the limit, an adopter relies on what was never promised.
 - **It is made readable by its order,** so that one part can be read and understood alone: a summary before the detail, one subject per section under a heading that names it, and a table or a picture where it helps.
-- **A page that is too much at once is divided, not shortened:** into sections, or into pages that link to each other. All it held is still there.
+- **A page that is too much at once is divided, not shortened:** into sections, or into pages that link to each other. What it says twice may be said once, but every distinct fact stays in the text, also where a diagram shows it.

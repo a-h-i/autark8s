@@ -43,7 +43,7 @@ A runbook is followed by someone doing the work, often under pressure. It is a c
 
 - **What doesn't change what the reader does leaves the page.**
 - **It doesn't state what the reader obviously has.** Nobody moves a control plane without a cluster and a host to move it to, so no section lists them.
-- **It doesn't repeat what a command says itself.** Where a command's refusal needs a next step, one line says so where the command is.
+- **It doesn't repeat what a command says itself.** Where a command's refusal needs a next step, the page gives it where the command is.
 - **One [stop](#a-stop-says-how-to-stop-safely), stated once near the top,** for any result that is not what a step says.
 - **No link the reader must follow to go on,** but the hand-off to a procedure the step uses. Each link is one more decision, and a reader who leaves has to find their place again.
 - **A picture where the reader would otherwise build one in their head,** such as what runs before, during and after. [The documentation guide](documentation-guide.md#9-diagrams) says when, and when a second one helps.
@@ -69,12 +69,11 @@ Someone who sees something unexpected needs to know at once what not to touch an
 On a recovery page, for example:
 
 ```markdown
-**If a step shows something else, stop there.** Change nothing, and keep every VM, disk and snapshot. Then go back to [A control plane has failed](../troubleshooting/control-plane-failed.md) and answer its questions again. If they lead you back here, there are no steps for your case yet: leave everything as it is.
+**If a step shows something else, stop there.** Change nothing, and keep every VM, disk and snapshot. Stay logged in: a logout can delete a snapshot in the runtime folder. Then go back to [A control plane has failed](../troubleshooting/control-plane-failed.md) and answer its questions again. If they lead you back here, there are no steps for your case yet: leave everything as it is.
 ```
 
-An ordinary runbook, such as adding an app, needs less: stop, and where to look.
-
-- **Follow the link as the stopped reader would, from each step.** It can lead back to the same page, or to a command the stop forbids, such as a second wipe. A step where that happens has its own stop.
+- **What it has to say follows from the step.** Where nothing has to be kept, "stop, and look at the failed check" is enough. After the merge in [Adding an app](../runbooks/add-an-app.md), the app and its volumes stay in place, since removing the app deletes them. A step whose safe action differs from the page's stop has its own.
+- **Follow the link as the stopped reader would, from each step.** It can lead back to the same page, or to a command the stop forbids, such as a second wipe.
 - **"Nothing is lost" and the like stand only where they are true at every step the stop covers.** A reader decides on them what may be thrown away.
 - **A stop, a condition or a warning is never removed to make a page smoother.** A stop with nowhere to go is a gap in our pages: the change that finds it says so.
 - **A stop never sends the reader to GitHub Discussions.** They need to know now what to leave alone, and an answer there takes time. Only [a control plane has failed](../troubleshooting/control-plane-failed.md) keeps a link, for a reader who has answered all its questions. Beside it stands what never to post there: a snapshot or a secret.
@@ -102,7 +101,7 @@ These let a tired reader follow, also one who uses a screen reader or reads in a
 - **The first screen tells them whether this is their page, and what not to do.** Its sentences are short. Each link there is one more decision before anything is done, so it has those that lead a reader away safely, "Not sure?" and the stop's, and few others.
 - **A step asks them to hold in their head only what that step needs.**
 - **Each value is explained where it is first needed,** with the file that holds it. It never comes from the API while the API is down.
-- **A term the reader may not know,** such as etcd's or Talos's, gets half a sentence on what it is.
+- **A term the reader may not know,** such as etcd's or Talos's, gets half a sentence on what it is: enough to take the step without leaving the page.
 - **The machine that runs the VMs is a "host",** as on every other page, and isn't explained again.
 - **No test name, issue number or history.** A limit stays only where it changes what the reader does, in their words: "done once, by hand". What a test ran is in [dev-platform-tests.md](dev-platform-tests.md).
 - **A time names its scale:** "about 5 minutes on a small cluster".
