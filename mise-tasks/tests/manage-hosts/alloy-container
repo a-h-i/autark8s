@@ -86,6 +86,16 @@ off() { inside systemctl disable --now alloy; }
 # alloy_state: whether the host's Alloy runs, and whether it starts at boot.
 alloy_state() { inside sh -c 'echo "$(systemctl is-active alloy) $(systemctl is-enabled alloy)"'; }
 
+# alloy_is <state>: stops with the state alloy_state gives and the end of Alloy's journal unless it is this one.
+alloy_is() {
+  local now
+  now=$(alloy_state)
+  [ "$now" = "$1" ] || {
+    echo "Alloy is $now, not $1"
+    inside journalctl -u alloy -n 30 --no-pager; return 1
+  }
+}
+
 # starts: how often the host's systemd has started Alloy.
 starts() { inside journalctl -u alloy -o cat | grep -c '^Started'; }
 
@@ -100,7 +110,7 @@ starts() { inside journalctl -u alloy -o cat | grep -c '^Started'; }
     echo "$output"; return 1
   }
   [ "$(inside rpm -q --qf '%{VERSION}' alloy)" != "$old_version" ]
-  [ "$(alloy_state)" = "inactive disabled" ]
+  alloy_is "inactive disabled"
   [ "$(starts)" = "$before" ]
 }
 
@@ -110,7 +120,7 @@ shows_the_stop() {
   [ "$status" -eq 0 ] && [[ "$output" == *"Stop and disable Alloy] "*([*])$'\n'"changed: "* ]] || {
     echo "$output"; return 1
   }
-  [ "$(alloy_state)" = "active enabled" ]
+  alloy_is "active enabled"
 }
 
 @test "a dry run without an ingest shows Alloy's stop, also where it would upgrade Alloy or add its repository" {
@@ -123,5 +133,5 @@ shows_the_stop() {
   [ "$status" -eq 0 ] || {
     echo "$output"; return 1
   }
-  [ "$(alloy_state)" = "inactive disabled" ]
+  alloy_is "inactive disabled"
 }
