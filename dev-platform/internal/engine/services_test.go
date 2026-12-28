@@ -5,11 +5,13 @@
 package engine
 
 import (
+	"bytes"
 	"context"
 	"encoding/base64"
 	"errors"
 	"fmt"
 	"io"
+	"log"
 	"net"
 	"net/http"
 	"net/netip"
@@ -19,6 +21,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/a-h-i/autark8s/dev-platform/protocol"
 )
@@ -793,5 +796,151 @@ func TestAFailedStartLeavesNothingStartingBehindItsError(t *testing.T) {
 	}
 	if w.containers.running(devUnit) {
 		t.Error("systemd is left starting the unit behind the error")
+	}
+}
+
+func TestAStartThatFailsLeavesARunningServiceRunning(t *testing.T) {
+	for _, kind := range []protocol.ServiceKind{protocol.ServiceS3, protocol.ServiceRegistry, protocol.ServiceOIDC} {
+		t.Run(string(kind), func(t *testing.T) {
+			w := oidcWorld(t)
+			started, err := w.client.StartService(ctxTests, "dev", kind)
+			if err != nil {
+				t.Fatal(err)
+			}
+			w.engine.now = func() time.Time { return started.CertificateEnds.Add(-certificateRenewal + time.Hour) }
+			w.containers.acme.refuse = &protocol.Error{Code: protocol.CodeInternal, Message: "no certificate now"}
+			var logged bytes.Buffer
+			log.SetOutput(&logged)
+			defer log.SetOutput(os.Stderr)
+
+			if _, err := w.client.MakeNetwork(ctxTests, "dev"); err != nil {
+				t.Errorf("namespace up: %v", err)
+			}
+			if !strings.Contains(logged.String(), "the start of namespace dev's "+serviceName(kind)+" service failed") || !strings.Contains(logged.String(), "no certificate now") {
+				t.Errorf("namespace up logged %q", logged.String())
+			}
+			if _, err := w.client.StartService(ctxTests, "dev", kind); err == nil || !strings.Contains(err.Error(), "no certificate now. The "+serviceName(kind)+" service still runs") {
+				t.Errorf("service start: %v", err)
+			}
+			if s, err := w.client.Service(ctxTests, "dev", kind); err != nil || s.State != protocol.ServiceRunning || !s.CertificateEnds.Equal(*started.CertificateEnds) {
+				t.Errorf("after the failed renewals it is %s, its certificate ends %v, %v", s.State, s.CertificateEnds, err)
+			}
+			if err := w.containers.Stop(ctxTests, serviceUnit("dev", kind)); err != nil {
+				t.Fatal(err)
+			}
+			if s, err := w.client.Service(ctxTests, "dev", kind); err != nil || s.State != protocol.ServiceStopped {
+				t.Errorf("once its unit ended it is %s, %v", s.State, err)
+			}
+		})
+	}
+}
+
+func TestAStartThatFailsStopsAServiceSystemdKeepsRestarting(t *testing.T) {
+	w := s3World(t)
+	started := w.startS3("dev")
+	w.engine.now = func() time.Time { return started.CertificateEnds.Add(-certificateRenewal + time.Hour) }
+	w.containers.acme.refuse = &protocol.Error{Code: protocol.CodeInternal, Message: "no certificate now"}
+	w.containers.mu.Lock()
+	w.containers.units[devS3Unit].state = protocol.ServiceStarting
+	w.containers.mu.Unlock()
+	if _, err := w.client.StartService(ctxTests, "dev", protocol.ServiceS3); err == nil || !strings.Contains(err.Error(), "no certificate now") || strings.Contains(err.Error(), "still runs") {
+		t.Errorf("service start: %v", err)
+	}
+	if s := w.showS3("dev"); s.State != protocol.ServiceFailed || w.containers.running(devS3Unit) {
+		t.Errorf("it is %s, and its unit is there: %t", s.State, w.containers.running(devS3Unit))
+	}
+}
+
+func TestAServiceNotUpWhenTheRequestsTimeEndsIsStopped(t *testing.T) {
+	for _, kind := range protocol.ServiceKinds {
+		t.Run(string(kind), func(t *testing.T) {
+			w := newWorld(t)
+			w.mustCreate("dev", "198.51.100.1/24")
+			if _, err := w.client.StopService(ctxTests, "dev", protocol.ServiceDNS); err != nil {
+				t.Fatal(err)
+			}
+			ctx := w.endsAsStarts(serviceUnit("dev", kind))
+			w.containers.silent = kind == protocol.ServiceDNS
+			if _, err := w.engine.StartService(ctx, "dev", kind); err == nil {
+				t.Error("the start succeeded")
+			}
+			want := protocol.ServiceFailed
+			if kind == protocol.ServiceDNS {
+				want = protocol.ServiceStopped
+			}
+			if s, err := w.client.Service(ctxTests, "dev", kind); err != nil || s.State != want {
+				t.Errorf("it is %s, not %s, %v", s.State, want, err)
+			}
+			w.containers.whenStarted, w.containers.silent = nil, false
+			if s, err := w.client.StartService(ctxTests, "dev", kind); err != nil || s.State != protocol.ServiceRunning {
+				t.Errorf("started again it is %s, %v", s.State, err)
+			}
+		})
+	}
+}
+
+func TestAnOIDCServiceNotUpWithItsNewUserWhenTheRequestsTimeEndsIsStopped(t *testing.T) {
+	w := oidcWorld(t)
+	ctx := w.endsAsStarts(devOIDCUnit)
+	if _, err := w.engine.AddUser(ctx, "dev", "ada", protocol.UserSpec{}); err == nil {
+		t.Error("the user was added")
+	}
+	if s, err := w.client.Service(ctxTests, "dev", protocol.ServiceOIDC); err != nil || s.State != protocol.ServiceFailed {
+		t.Errorf("it is %s, %v", s.State, err)
+	}
+}
+
+func TestADNSServiceSystemdStartsAgainIsStoppedWhenTheRequestsTimeEnds(t *testing.T) {
+	w := newWorld(t)
+	w.mustCreate("dev", "198.51.100.1/24")
+	w.containers.restarting(devUnit, devDNS, false)
+	ctx, cancel := context.WithCancel(ctxTests)
+	defer cancel()
+	w.containers.whenAsked = cancel
+	if _, err := w.engine.StartService(ctx, "dev", protocol.ServiceDNS); err == nil {
+		t.Error("the start succeeded")
+	}
+	if s, err := w.client.Service(ctxTests, "dev", protocol.ServiceDNS); err != nil || s.State != protocol.ServiceStopped {
+		t.Errorf("it is %s, %v", s.State, err)
+	}
+}
+
+func TestAnOIDCServiceIsStoppedWhenTheRequestsTimeEndsAsItLosesAUser(t *testing.T) {
+	w := oidcWorld(t)
+	w.mustUser("ada", protocol.UserSpec{})
+	ctx, cancel := context.WithCancel(ctxTests)
+	defer cancel()
+	w.containers.whenStopping = func(string) { cancel() }
+	if _, err := w.engine.RemoveUser(ctx, "dev", "ada"); err == nil {
+		t.Error("the removal succeeded")
+	}
+	if s, err := w.client.Service(ctxTests, "dev", protocol.ServiceOIDC); err != nil || s.State != protocol.ServiceFailed {
+		t.Errorf("it is %s, %v", s.State, err)
+	}
+}
+
+// endsAsStarts is a request's context that ends as a unit's container starts.
+func (w *world) endsAsStarts(unit string) context.Context {
+	ctx, cancel := context.WithCancel(ctxTests)
+	w.t.Cleanup(cancel)
+	w.containers.whenStarted = func(started string) {
+		if started == unit {
+			cancel()
+		}
+	}
+	return ctx
+}
+
+func TestADNSStartWithoutTheNetworkDaemonLeavesTheACMEServiceRunning(t *testing.T) {
+	w := newWorld(t)
+	w.mustCreate("dev", "198.51.100.1/24")
+	w.startACME("dev")
+	w.stop()
+	w.start(filepath.Join(w.dir, "nothing.sock"))
+	if _, err := w.client.StartService(ctxTests, "dev", protocol.ServiceDNS); err != nil {
+		t.Errorf("service start dns: %v", err)
+	}
+	if s := w.showACME("dev"); s.State != protocol.ServiceRunning {
+		t.Errorf("the ACME service is %s", s.State)
 	}
 }

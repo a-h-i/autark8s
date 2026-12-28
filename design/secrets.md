@@ -107,8 +107,9 @@ State and plans are encrypted before they leave the machine. The state holds the
 
 ## 6. What can't be recovered
 
-The file in git is the only copy of the first two. Keep the repo and the admins' keys backed up.
+Keep the repo and the admins' keys backed up.
 
-- **A host's disk passphrase,** in its `host_vars` file: without it the host's disks can't be unlocked. Every real install replaces it, so the one before is in git's history only.
-- **An OpenTofu root's state passphrase,** in `state.sops.yaml`: without it the state can't be read.
+- **A host's disk passphrase,** in its `host_vars` file: the file in git is the only copy, and without it the host's disks can't be unlocked. Every real install replaces it, so the one before is in git's history only.
+- **An OpenTofu root's state passphrase,** in `state.sops.yaml`: the file in git is the only copy, and without it the state can't be read.
+- **A cluster's Talos secrets,** in `talos/<cluster>/secrets.sops.yaml`: without them the cluster can't be restored. Once OpenTofu has saved state, the state holds the decrypted bundle too (section 5), so it is a second copy while the state passphrase still decrypts it.
 - **The admins' keys:** if every admin loses theirs, nothing in the repo can be decrypted.

@@ -22,7 +22,7 @@ Serve a cluster's apps over HTTPS at names in your own DNS zone, with no record 
 
 - **One Gateway by default:** autark8s gives a cluster one shared Gateway, so its apps are reached, named and given certificates the same way. It is Envoy Gateway's, on addresses from the cluster's load-balancer pool, which come from its vSwitch file ([Topology](../project/topology.md#vswitchesnameyaml-one-per-vswitch)).
 - **external-dns** writes the records of the cluster's HTTPRoutes into your DNS zone, through the provider's driver.
-- **cert-manager's** `ClusterIssuer`s (one per issuer in `certificates.issuers`, `letsencrypt-dns01` by default) prove each name to the ACME server with a TXT record in the same zone, through the same driver, so no name has to be reachable first.
+- **cert-manager's** `ClusterIssuer`s (the issuers each cluster selects under [`certificates.issuers`](../project/topology.md#certificatesissuers-which-issuers-a-cluster-runs) in `topology/clusters/<cluster>.yaml`, `letsencrypt-dns01` by default) prove each name to the ACME server with a TXT record in the same zone, through the same driver, so no name has to be reachable first.
 - **An app** brings its own `ListenerSet` and certificate, in a namespace with the label `autark8s.org/gateway-attach: "true"` ([Adding an app](../runbooks/add-an-app.md)).
 - **Your own gateways:** the shared Gateway is a default, not the only way in. A cluster can run gateways, ingress controllers and traffic policies of your own beside it, or leave `infra:envoy-gateway` out. The apps autark8s ships attach to the shared Gateway, so a cluster without it reaches them another way.
 
@@ -34,7 +34,7 @@ State the project's DNS in `autark8s.yaml`: `dns.infra`, `dns.providers` and `dn
 autark8s cluster component add <cluster> infra:envoy-gateway
 ```
 
-`autark8s cluster sync` writes the cluster's external-dns, and when `certificates.issuers` is set also the standalone ADI bridge and its `ClusterIssuer`s, from what `autark8s.yaml` states ([DNS](../project/dns.md#the-clusters-records-and-certificates)); there is no component to add for them. A cluster that serves nothing to the outside takes `infra:cert-manager:selfsigned` and no writer file.
+`autark8s cluster sync` writes the cluster's `external-dns`, and for the issuers selected under `certificates.issuers` in `topology/clusters/<cluster>.yaml`, writes `ClusterIssuer`s in `configs/generated/clusterissuers.yaml` (plus the standalone ADI bridge when an opted-in ACME issuer has a DNS writer file) ([DNS](../project/dns.md#the-clusters-records-and-certificates)); there is no component to add for them. A cluster that serves nothing to the outside sets `certificates: { issuers: [selfsigned] }` in `topology/clusters/<cluster>.yaml` with no writer file.
 
 ## 2. State the domain and the ACME issuers
 
@@ -47,6 +47,8 @@ In `autark8s.yaml`, once for every cluster:
 
 `autark8s cluster sync` writes `dns.infra.zone` as `DNS_DOMAIN` and, when `certificates.issuers.letsencrypt-dns01.acme.email` is set, writes `ACME_EMAIL` to each cluster's `cluster-vars.yaml`, which Flux substitutes wherever a manifest says `${DNS_DOMAIN}` or `${ACME_EMAIL}`, your own apps' included. Never set either by hand: `check` and `cluster sync` refuse a `kubernetes/settings/dns-vars.yaml` that sets one. A project with a cluster must state `dns.infra.zone`; a project with no ACME issuer omits `certificates`; a cluster without a writer file gets no external-dns and no ACME issuer. A cluster's `api_hostname` is below `<cluster>.<dns.infra.zone>`.
 
+- Adding a new ACME issuer to `autark8s.yaml` later does not add it to existing clusters automatically: opt each cluster into it under `certificates.issuers` in `topology/clusters/<cluster>.yaml`.
+
 - external-dns touches only the zones the cluster writes (excluding any zone below it held at another provider), or `<cluster>.<dns.infra.zone>` in an infra zone it shares, and marks each record with a TXT record that holds `<cluster>-<provider>`. [Adding an app](../runbooks/add-an-app.md) says how a cluster takes a name outside that domain.
 - The ingest's name gets a record and a certificate only when it is in a zone the observability cluster writes. `<cluster>.<dns.infra.zone>`, which it has without a `url`, is one while `dns.infra.provider` is stated. A `url` in [`observability.ingest`](../project/settings.md#observabilityingest) has to be a name under it, or in one of the cluster's `dns.app_zones`.
 - An `https://` ACME directory URL is accepted (see [Settings](../project/settings.md#certificatesissuers) for URL rules), including Let's Encrypt staging or a private ACME server.
@@ -55,7 +57,7 @@ In `autark8s.yaml`, once for every cluster:
 
 ## 3. Write the credentials
 
-Bare metal has no cloud identity for a pod to assume, so each cluster signs in to a provider with a writer credential of its own, in a Secret encrypted to the admins and the cluster's key: `kubernetes/<cluster>/controllers/dns-<provider>.sops.yaml`. Sync writes a cluster's external-dns for a provider, and when `certificates.issuers` is set also its standalone ADI bridge and `ClusterIssuer`s, once that file exists. Make the file with empty values, then fill them in; the keys are those of the provider's driver ([DNS](../project/dns.md#the-clusters-records-and-certificates)):
+Bare metal has no cloud identity for a pod to assume, so each cluster signs in to a provider with a writer credential of its own, in a Secret encrypted to the admins and the cluster's key: `kubernetes/<cluster>/controllers/dns-<provider>.sops.yaml`. Sync writes a cluster's external-dns for a provider, and when the cluster also opts into an ACME issuer in `topology/clusters/<cluster>.yaml`, its standalone ADI bridge and ACME `ClusterIssuer`s, once that file exists. Make the file with empty values, then fill them in; the keys are those of the provider's driver ([DNS](../project/dns.md#the-clusters-records-and-certificates)):
 
 ```sh
 autark8s secret new --k8s-secret external-dns/dns-<provider> kubernetes/<cluster>/controllers/dns-<provider>.sops.yaml <key>...

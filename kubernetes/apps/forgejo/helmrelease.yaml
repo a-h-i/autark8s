@@ -77,6 +77,9 @@ spec:
         server:
           SSH_PORT: 22
           SSH_LISTEN_PORT: 2222
+        # Accounts are made at a first sign-in through a provider, never at Forgejo's own form.
+        service:
+          ALLOW_ONLY_EXTERNAL_REGISTRATION: true
       # The operator writes the database's password to the Secret db-postgres-app.
       additionalConfigFromEnvs:
         - name: FORGEJO__DATABASE__PASSWD

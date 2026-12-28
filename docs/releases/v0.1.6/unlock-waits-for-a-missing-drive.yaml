@@ -1,0 +1,7 @@
+component: Fixed
+kind: host
+body: |-
+  When a drive of a mirrored system is gone at boot, the host waits about two minutes for it before it asks for the passphrase. `autark8s-unlock` gave up after one, with `asked for no passphrase`. It now waits up to four minutes, and says that it waits.
+custom:
+  Title: |-
+    `autark8s-unlock` waits for a mirrored host that lost a drive.

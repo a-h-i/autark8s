@@ -12,6 +12,7 @@
 #        tests/e2e/run move3 [--keep] [--break quorum|etcd|nodes|pods|flux|api|disk|gone|settled|replace|newhost]
 #        tests/e2e/run lost3 [--keep] [--break loss|quorum|plan|nodes|pods|flux|settled|cilium]
 #        tests/e2e/run quorum [--keep] [--break loss|snapshot|start|begun|alone]
+#        tests/e2e/run survivor [--keep] [--break snapshot|gone|recover|object|secret|claim|gap|plan|etcd|pod|settled]
 #        tests/e2e/run restore [--keep] [--break down|bootstrap|recover|kubelet|nodes|pods|flux|object|marker|secret|mint|nosnapshot|sync]
 #        tests/e2e/run lost [--keep] [--break down|bootstrap|recover|kubelet|nodes|pods|scheduling|flux|object|marker|secret|claim|mint|nosnapshot|sync]
 #        tests/e2e/run rebuild [--keep] [--break down|bootstrap|etcd|worker|nodes|flux|pods|lost|data|sync]
@@ -98,6 +99,19 @@
 #     begun      with both off again and the one that is left wiped, step 1 of the page says not to start them
 #     alone      with that one recovered and leading alone, step 1 of the page says not to start them, and both are still off
 #             It also judges, with no break of its own, that the recovery pages' commands name both stopped VMs, and that their logs give the reason the page names.
+#   survivor  runs cluster on the same three control planes, loses two of them for good, the first by name among them, restores etcd on the one that is
+#             left and makes the lost ones again, by the commands of docs/runbooks/restore-etcd-after-quorum-is-lost.md, and judges:
+#     snapshot   the one that is left gives a snapshot without a leader, with a hash, a revision and a key count, and nothing in the cluster changes
+#     gone       the page's gate goes on only when no VM and no disk of the lost ones is left
+#     recover    etcd has one member and is healthy, and the API answers with a new kubeconfig
+#     object, secret, claim  what was made just before the loss is there, and the claim is bound with its file
+#     gap        a pod on the worker wrote the time each second throughout
+#     plan       the sync's plan makes the lost ones' VMs and disks, touches no other, and neither makes nor replaces talos_cluster
+#     etcd       within 10 minutes the three control planes vote and name one leader, and every node and Flux layer is Ready
+#     pod        a new pod starts on the worker, with neither its kubelet nor Cilium restarted
+#     settled    a sync after that changes nothing
+#             It also judges, with no break of its own, that the gate stops at a VM that is shut off, at a disk without its VM and at a silent host,
+#             and that the page refuses the plans that start an old VM, meet an old disk, or replace talos_cluster or a system disk.
 #   restore   runs cluster, then destroys the etcd data of the small cluster's only control plane and restores it from a snapshot by the
 #             commands of docs/runbooks/restore-etcd-after-quorum-is-lost.md, and judges:
 #     down       after the wipe etcd waits without data and the API does not answer
@@ -220,6 +234,7 @@ usage="usage: tests/e2e/run services [--keep] [--break trust|state|repository|is
        tests/e2e/run move3 [--keep] [--break quorum|etcd|nodes|pods|flux|api|disk|gone|settled|replace|newhost]
        tests/e2e/run lost3 [--keep] [--break loss|quorum|plan|nodes|pods|flux|settled|cilium]
        tests/e2e/run quorum [--keep] [--break loss|snapshot|start|begun|alone]
+       tests/e2e/run survivor [--keep] [--break snapshot|gone|recover|object|secret|claim|gap|plan|etcd|pod|settled]
        tests/e2e/run restore [--keep] [--break down|bootstrap|recover|kubelet|nodes|pods|flux|object|marker|secret|mint|nosnapshot|sync]
        tests/e2e/run lost [--keep] [--break down|bootstrap|recover|kubelet|nodes|pods|scheduling|flux|object|marker|secret|claim|mint|nosnapshot|sync]
        tests/e2e/run rebuild [--keep] [--break down|bootstrap|etcd|worker|nodes|flux|pods|lost|data|sync]
@@ -253,6 +268,10 @@ case $E2E_STAGE in
     ;;
   quorum)
     breaks='loss|snapshot|start|begun|alone' range=documentation
+    E2E_HOSTS=(small-host small-host-2 small-host-3) E2E_HOST_MEMORY_MIB=${caller_memory:-34816} E2E_HOST_DISK_GIB=${caller_disk:-48}
+    ;;
+  survivor)
+    breaks='snapshot|gone|recover|object|secret|claim|gap|plan|etcd|pod|settled' range=documentation
     E2E_HOSTS=(small-host small-host-2 small-host-3) E2E_HOST_MEMORY_MIB=${caller_memory:-34816} E2E_HOST_DISK_GIB=${caller_disk:-48}
     ;;
   restore) breaks='down|bootstrap|recover|kubelet|nodes|pods|flux|object|marker|secret|mint|nosnapshot|sync' range=documentation ;;
@@ -310,25 +329,23 @@ while [[ $# -gt 0 ]]; do
 done
 
 e2e_preflight
-[[ $E2E_STAGE == services ]] || e2e_host_preflight
 e2e_leftovers
+[[ $E2E_STAGE == services ]] || e2e_host_preflight
 
 E2E_NS=$(e2e_namespace_name)
 E2E_WORK='' E2E_PROJECT=''
 made=false
 
 cleanup() {
-  local status=$?
+  local status=$? gone=true
   trap - EXIT
   set +e
   e2e_stop_step
   [[ -z ${E2E_POLLER:-} ]] || kill "$E2E_POLLER" 2>/dev/null
-  rm -f "$E2E_RUNS/$E2E_NS.pid"
   if [[ $status -ne 0 && -n $E2E_WORK ]]; then
     e2e_keep_logs || e2e_say "could not keep logs for $E2E_NS"
   fi
   if [[ $keep == true ]]; then
-    touch "$E2E_RUNS/$E2E_NS.kept"
     if [[ $made == true ]]; then
       e2e_say "kept: namespace $E2E_NS (autark8s-dev namespace rm $E2E_NS), copy $E2E_PROJECT"
       [[ -z $E2E_ON_KEEP ]] || "$E2E_ON_KEEP"
@@ -338,10 +355,15 @@ cleanup() {
   else
     rm -rf -- "${E2E_RUNS:?}/cp-$E2E_NS"
     if [[ $made == true ]]; then
-      e2e_dev 180 namespace rm "$E2E_NS" >/dev/null 2>&1 || e2e_say "the namespace $E2E_NS was not removed: autark8s-dev namespace rm $E2E_NS"
+      e2e_dev 180 namespace rm "$E2E_NS" >/dev/null 2>&1 || {
+        gone=false
+        e2e_say "the namespace $E2E_NS was not removed: autark8s-dev namespace rm $E2E_NS"
+      }
     fi
     [[ -z $E2E_WORK ]] || rm -rf -- "$E2E_WORK"
   fi
+  # Last, so that the next run finishes a cleanup that was killed or that failed.
+  [[ $gone != true ]] || rm -f "$E2E_RUNS/$E2E_NS.pid" "$E2E_RUNS/$E2E_NS.work"
   exit "$status"
 }
 trap cleanup EXIT
@@ -349,8 +371,11 @@ trap 'exit 130' INT TERM
 
 tmp=${TMPDIR:-/tmp}
 E2E_WORK=$(mktemp -d "${tmp%/}/e2e.XXXXXX")
+E2E_WORK=$(cd "$E2E_WORK" && pwd -P)
 E2E_PROJECT=$E2E_WORK/project
 mkdir -p "$E2E_RUNS"
+[[ $keep != true ]] || touch "$E2E_RUNS/$E2E_NS.kept"
+echo "$E2E_WORK" >"$E2E_RUNS/$E2E_NS.work"
 echo $$ >"$E2E_RUNS/$E2E_NS.pid"
 
 # A gateway no other namespace or route of the workstation holds: the network daemon refuses an overlap or a route that is there, so try again.
@@ -387,7 +412,7 @@ if [[ $E2E_STAGE == init ]]; then
   exit 0
 fi
 e2e_step setup "$E2E_WORK/setup.log" e2e_make_project
-if [[ $E2E_STAGE == cluster-3-cp || $E2E_STAGE == upgrade || $E2E_STAGE == move3 || $E2E_STAGE == lost3 || $E2E_STAGE == quorum || $E2E_STAGE == deadhost ]]; then
+if [[ $E2E_STAGE == cluster-3-cp || $E2E_STAGE == upgrade || $E2E_STAGE == move3 || $E2E_STAGE == lost3 || $E2E_STAGE == quorum || $E2E_STAGE == survivor || $E2E_STAGE == deadhost ]]; then
   # shellcheck source=tests/e2e/three.sh
   source "$here/three.sh"
   e2e_three_names
@@ -468,6 +493,13 @@ if [[ $E2E_STAGE == quorum ]]; then
   # shellcheck source=tests/e2e/quorum.sh
   source "$here/quorum.sh"
   e2e_quorum_stage
+fi
+if [[ $E2E_STAGE == survivor ]]; then
+  for part in quorum move lost survivor; do
+    # shellcheck source=/dev/null
+    source "$here/$part.sh"
+  done
+  e2e_survivor_stage
 fi
 if [[ $E2E_STAGE == restore ]]; then
   # shellcheck source=tests/e2e/restore.sh

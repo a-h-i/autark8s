@@ -22,6 +22,7 @@ import (
 
 	"github.com/a-h-i/autark8s/cli/internal/gitrepo"
 	"github.com/a-h-i/autark8s/cli/internal/tool"
+	"github.com/a-h-i/autark8s/cli/internal/topology"
 )
 
 // clusterProject is a project with host-1 and the admin ada, whose age key is a throwaway one; it skips without the
@@ -418,4 +419,58 @@ func TestUnrelatedCommandsIgnoreMalformedCertificates(t *testing.T) {
 	if !strings.Contains(string(got), badCerts) {
 		t.Errorf("certificates section was altered:\n%s", got)
 	}
+}
+
+func TestAddClusterSeedsCertificateIssuersFromProject(t *testing.T) {
+	t.Run("declared ACME issuers sorted", func(t *testing.T) {
+		root := clusterProject(t)
+		const company = "    company-ca: { acme: { server: https://acme.corp.internal/directory, challenge: dns01 } }\n"
+		p := filepath.Join(root, File)
+		orig, err := os.ReadFile(p)
+		if err != nil {
+			t.Fatal(err)
+		}
+		updated := strings.Replace(string(orig), "  issuers:\n", "  issuers:\n"+company, 1)
+		if updated == string(orig) {
+			t.Fatalf("starter autark8s.yaml missing certificates.issuers:\n%s", orig)
+		}
+		if err := os.WriteFile(p, []byte(updated), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := addCluster(t, root, newCluster("ci", bucketA)); err != nil {
+			t.Fatal(err)
+		}
+		raw, err := os.ReadFile(topology.ClusterFile(root, "ci"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		want := "# Certificate issuers this cluster runs: names from certificates.issuers in autark8s.yaml, and/or selfsigned.\ncertificates:\n  issuers: [company-ca, letsencrypt-dns01]\n"
+		if !strings.Contains(string(raw), want) {
+			t.Errorf("topology/clusters/ci.yaml missing %q:\n%s", want, raw)
+		}
+	})
+	t.Run("omitted when project declares none", func(t *testing.T) {
+		root := clusterProject(t)
+		if err := editProject(root, func(doc *yaml.Node) error {
+			for i := 0; i+1 < len(doc.Content); i += 2 {
+				if doc.Content[i].Value == "certificates" {
+					doc.Content = append(doc.Content[:i], doc.Content[i+2:]...)
+					break
+				}
+			}
+			return nil
+		}); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := addCluster(t, root, newCluster("ci", bucketA)); err != nil {
+			t.Fatal(err)
+		}
+		raw, err := os.ReadFile(topology.ClusterFile(root, "ci"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if strings.Contains(string(raw), "certificates:") {
+			t.Errorf("topology/clusters/ci.yaml unexpectedly set certificates:\n%s", raw)
+		}
+	})
 }

@@ -524,7 +524,7 @@ func (e *Engine) gitStart(ctx context.Context, ns namespaceRecord, restart bool)
 	if err := e.syncGit(ctx, server, ns.Name); err != nil {
 		return errors.Join(reworded(err, func(message string) string {
 			return fmt.Sprintf("namespace %s's Git service did not take its keys and repositories, and is stopped: %s", ns.Name, message)
-		}), e.services.Containers.Stop(ctx, unit))
+		}), e.stopUnit(ctx, unit))
 	}
 	return nil
 }

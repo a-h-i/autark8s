@@ -24,6 +24,9 @@ const copyTimeout = 30 * time.Minute
 // service's start.
 const pullTimeout = 10 * time.Minute
 
+// stopTimeout bounds a server's stop: its wait for the requests before it, and then its guest's whole stop limit.
+const stopTimeout = 10 * time.Minute
+
 // DefaultLimits are the limits the daemon runs with.
 var DefaultLimits = serve.Limits{Idle: 30 * time.Second, Read: 15 * time.Second, Work: requestTimeout}
 
@@ -77,7 +80,7 @@ func NewHandler(e *Engine) http.Handler {
 	routes.HandleWithin("POST /v1/servers/{id}/start", copyTimeout, func(r *http.Request) (any, error) {
 		return e.StartServer(r.Context(), r.PathValue("id"))
 	})
-	routes.Handle("POST /v1/servers/{id}/stop", func(r *http.Request) (any, error) {
+	routes.HandleWithin("POST /v1/servers/{id}/stop", stopTimeout, func(r *http.Request) (any, error) {
 		return e.StopServer(r.Context(), r.PathValue("id"))
 	})
 	routes.Handle("POST /v1/servers/{id}/reset", func(r *http.Request) (any, error) {

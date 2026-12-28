@@ -195,6 +195,11 @@ func clusterRoots(root, name string) []string {
 
 // clusterFiles stages the plain files of every part, with the cluster's ID taken.
 func clusterFiles(root string, c NewCluster) ([]file, error) {
+	certs, err := ReadCertificates(root)
+	if err != nil {
+		return nil, err
+	}
+	c.Topology.Issuers = certs.Names()
 	topo, err := c.Topology.topologyFile(root)
 	if err != nil {
 		return nil, err

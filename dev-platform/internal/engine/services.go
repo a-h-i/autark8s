@@ -8,6 +8,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log"
 	"net"
 	"net/netip"
 	"os"
@@ -169,7 +170,7 @@ func (e *Engine) unitUp(ctx context.Context, name string, kind protocol.ServiceK
 		return false, nil
 	}
 	if running || state == protocol.ServiceStarting {
-		if err := e.services.Containers.Stop(ctx, unit); err != nil {
+		if err := e.stopUnit(ctx, unit); err != nil {
 			return false, err
 		}
 	}
@@ -178,18 +179,18 @@ func (e *Engine) unitUp(ctx context.Context, name string, kind protocol.ServiceK
 		return false, err
 	}
 	if err := e.services.Containers.Start(ctx, unit, in, c); err != nil {
-		return false, errors.Join(err, e.services.Containers.Stop(ctx, unit))
+		return false, errors.Join(err, e.stopUnit(ctx, unit))
 	}
 	if err := ready(ctx); err != nil {
 		return false, errors.Join(reworded(err, func(message string) string {
 			return message + ": journalctl --user -u " + unit + " says why"
-		}), e.services.Containers.Stop(ctx, unit))
+		}), e.stopUnit(ctx, unit))
 	}
 	return true, nil
 }
 
 // serviceUp starts or restarts a namespace's service of a kind. A failure of one that starts on demand stops its unit
-// and is recorded.
+// and is recorded, unless its container runs.
 func (e *Engine) serviceUp(ctx context.Context, ns namespaceRecord, kind protocol.ServiceKind, restart bool) error {
 	if kind == protocol.ServiceDNS {
 		return e.dnsUp(ctx, ns, restart)
@@ -212,20 +213,49 @@ func (e *Engine) comeUp(ctx context.Context, ns namespaceRecord, kind protocol.S
 	case protocol.ServiceOIDC:
 		start = e.oidcStart
 	}
-	if failure = start(ctx, ns, restart); failure != nil {
-		failure = errors.Join(failure, e.services.Containers.Stop(ctx, serviceUnit(ns.Name, kind)))
+	failure = start(ctx, ns, restart)
+	ending, cancel := afterRequest(ctx)
+	defer cancel()
+	down := false
+	if failure != nil {
+		unit := serviceUnit(ns.Name, kind)
+		state, stateErr := e.serviceState(ending, unit)
+		switch {
+		case stateErr != nil:
+			failure = errors.Join(failure, stateErr)
+		case state == protocol.ServiceRunning:
+			failure = errors.Join(reworded(failure, func(message string) string { return message + ". The " + serviceName(kind) + " service still runs" }), failure)
+		default:
+			down = true
+			failure = errors.Join(failure, e.services.Containers.Stop(ending, unit))
+		}
 	}
-	return failure, e.store.inTx(ctx, func(tx storeTx) error { return tx.setServiceFailed(ctx, ns.Name, kind, failure != nil) })
+	return failure, e.store.inTx(ending, func(tx storeTx) error { return tx.setServiceFailed(ending, ns.Name, kind, down) })
 }
 
-// upWhenRecorded brings a namespace's service that starts on demand up when the record holds one, failing only to
-// record its failure.
+// afterRequest is a context to stop and record a service that did not come up in, also once the request's time has ended.
+func afterRequest(ctx context.Context) (context.Context, context.CancelFunc) {
+	return context.WithTimeout(context.WithoutCancel(ctx), killTimeout)
+}
+
+// stopUnit stops a service's unit, also once the request's time has ended.
+func (e *Engine) stopUnit(ctx context.Context, unit string) error {
+	ending, cancel := afterRequest(ctx)
+	defer cancel()
+	return e.services.Containers.Stop(ending, unit)
+}
+
+// upWhenRecorded brings a namespace's service that starts on demand up when the record holds one. It logs why one did not
+// come up, and fails only to record that.
 func (e *Engine) upWhenRecorded(ctx context.Context, ns namespaceRecord, kind protocol.ServiceKind, restart bool) error {
 	_, found, err := e.store.service(ctx, ns.Name, kind)
 	if err != nil || !found {
 		return err
 	}
-	_, err = e.comeUp(ctx, ns, kind, restart)
+	failure, err := e.comeUp(ctx, ns, kind, restart)
+	if failure != nil {
+		log.Printf("the start of namespace %s's %s service failed: %v", ns.Name, serviceName(kind), failure)
+	}
 	return err
 }
 

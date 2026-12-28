@@ -6,7 +6,7 @@
 # Usage: dev-platform/tests/acme-live/run
 #
 # Proves a namespace's ACME service on this workstation, with the installed dev platform, step-ca and BIND. Run it
-# as yourself: it calls `sudo` to read the workstation's network rules. The network daemon puts your root in this
+# as yourself: it calls `sudo` to read the workstation's network rules, and to stop and start the network daemon. The network daemon puts your root in this
 # workstation's trust store, and the run takes it out.
 #
 # It runs its own engine, with its record in a folder of its own, started with `sg autark8s-dev` through
@@ -39,6 +39,8 @@
 #   loopback, which the listener must receive, and a client gets a certificate. It cannot bind the gateway's address as
 #   a program does, or open the namespace's network, by its holder's process or a service's
 # - the ACME service runs on while its DNS service is away, and issues again once that one is back
+# - with the network daemon stopped, starting the DNS service leaves the ACME service running, in the same container, and
+#   the engine's log says why its start failed
 # - the DNS service killed, then the ACME service stopped and started alone: a certificate is issued after each, the CA
 #   is the same, and the service knows an account made before
 # - what holds its network killed behind the engine, and the network made again: the same three
@@ -84,7 +86,7 @@ dns_port=$(sed -n 's/^const DNSPort = \([0-9]*\)$/\1/p' "$module/internal/engine
 at=${a_gateway%/*}:$acme_port
 directory=https://acme.$za:$acme_port/acme/acme/directory
 passed=0 failed=0
-server_pid='' engine_pid='' made_server='' attack_pid='' traffic_pid=''
+server_pid='' engine_pid='' made_server='' attack_pid='' traffic_pid='' netd_stopped=false
 
 say() { echo "acme-live: $*"; }
 die() {
@@ -187,6 +189,18 @@ stop_engine() {
 keep_engine() {
   engine_runs || start_engine
 }
+
+# netd <start|stop>: starts or stops the network daemon's socket, and with it the daemon.
+netd() {
+  if [[ $1 == stop ]]; then
+    netd_stopped=true
+    sudo systemctl stop autark8s-dev-netd.socket autark8s-dev-netd.service
+  else
+    sudo systemctl start autark8s-dev-netd.socket && netd_stopped=false
+  fi
+}
+
+acme_container() { podman container inspect --format '{{.Id}}' "autark8s-dev-acme-$a"; }
 
 cli() { "$cli_bin" "$@"; }
 
@@ -471,6 +485,7 @@ cleanup() {
   exec 1>&"$out" 2>&1
   [[ -z $server_pid ]] || kill "$server_pid" 2>/dev/null
   rm -f "$work/traffic"
+  if $netd_stopped; then netd start; fi
   if [[ -e $record ]]; then
     for name in "$a" "$b"; do
       keep_engine && cli namespace rm "$name" >/dev/null 2>&1
@@ -659,6 +674,14 @@ check "the DNS service is stopped behind the engine" systemctl --user stop "auta
 check "the ACME service runs on" unit_active acme "$a"
 run "start the DNS service" service start dns --namespace "$a"
 same_after "after its DNS service was away"
+container=$(acme_container)
+check "the network daemon is stopped" netd stop
+run "start the DNS service" service start dns --namespace "$a"
+check "the ACME service ran on" test "$(acme_container)" = "$container"
+check "the engine's log says why its start failed" grep -F "the start of namespace $a's ACME service failed: " "$state/engine.log"
+detail
+check "the network daemon is started" netd start
+same_after "after the network daemon was away"
 check "what holds the network is killed behind the engine" end_network "$a"
 refuses "the services stopped with it" unit_active acme "$a"
 run "namespace up makes it again" namespace up "$a"
