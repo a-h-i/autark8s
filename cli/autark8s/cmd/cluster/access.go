@@ -63,7 +63,6 @@ func talosconfigCommand() *cobra.Command {
 		ValidArgsFunction: completion.Names(completion.Cluster),
 		Annotations:       map[string]string{OnFailure: os.DevNull},
 		RunE: func(cmd *cobra.Command, args []string) error {
-			defer interact.Interruptible(cmd)()
 			if hours < 1 {
 				return errors.New("--hours needs a positive number")
 			}
@@ -108,7 +107,6 @@ func runtimeFolderCommand() *cobra.Command {
 		Args:              cobra.MaximumNArgs(1),
 		ValidArgsFunction: completion.Names(completion.Cluster),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			defer interact.Interruptible(cmd)()
 			cluster, err := clusterName(cmd, args)
 			if err != nil {
 				return err
@@ -145,7 +143,6 @@ func kubeconfigCommand() *cobra.Command {
 		ValidArgsFunction: completion.Names(completion.Cluster),
 		Annotations:       map[string]string{OnFailure: exportKubeconfig(os.DevNull)},
 		RunE: func(cmd *cobra.Command, args []string) error {
-			defer interact.Interruptible(cmd)()
 			cluster, err := clusterName(cmd, args)
 			if err != nil {
 				return err

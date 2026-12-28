@@ -11,7 +11,6 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
-	"syscall"
 	"testing"
 	"time"
 
@@ -63,7 +62,7 @@ func TestAfterAnUpgradeAFaultIsOnStandardErrorAndTheConfirmationOnStandardOutput
 	p := newUpgradeProject(t)
 	p.duringTheUpgrade(t, p.becomes(t, "services-10.32.1.12.out", testdata(t, "talosctl-get-services-unhealthy.yaml")))
 	var out, errOut bytes.Buffer
-	if err := p.upgradeInto(&out, &errOut, "--apply"); err != nil {
+	if err := p.upgradeInto(t.Context(), &out, &errOut, "--apply"); err != nil {
 		t.Fatal(err)
 	}
 	if !strings.HasSuffix(out.String(), confirmedLine+upgradedLine) {
@@ -177,9 +176,9 @@ func TestAnInterruptAfterAnUpgradeDropsTheReadAndStillSucceeds(t *testing.T) {
 	p := newUpgradeProject(t)
 	ready := filepath.Join(p.answers, "ready")
 	p.duringTheUpgrade(t, p.becomes(t, "nodes", ": >"+ready+"\nexec sleep 60\n"))
-	signalOnce(t, ready, syscall.SIGINT)
+	ctx := interruptOnce(t, ready)
 	begun := time.Now()
-	out, err := p.upgrade(t, noTerminal(), "--apply")
+	out, err := p.upgradeContext(ctx, noTerminal(), "--apply")
 	if err != nil {
 		t.Errorf("got %v", err)
 	}

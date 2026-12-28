@@ -6,6 +6,7 @@ package cmd
 
 import (
 	"bytes"
+	"context"
 	"io"
 	"os"
 	"path/filepath"
@@ -48,13 +49,17 @@ func writeFile(t *testing.T, path, text string) {
 // runIn executes the autark8s command with args on input, and returns what it printed.
 func runIn(t *testing.T, in io.Reader, args ...string) (string, error) {
 	t.Helper()
+	return runContext(t.Context(), in, args...)
+}
+
+func runContext(ctx context.Context, in io.Reader, args ...string) (string, error) {
 	var out bytes.Buffer
 	cmd := NewWith("test", func(string) release.Verifier { return fakeVerifier{} })
 	cmd.SetOut(&out)
 	cmd.SetErr(&out)
 	cmd.SetIn(in)
 	cmd.SetArgs(args)
-	err := cmd.Execute()
+	err := cmd.ExecuteContext(ctx)
 	return out.String(), err
 }
 

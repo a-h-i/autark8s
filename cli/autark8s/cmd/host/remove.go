@@ -5,7 +5,6 @@
 package host
 
 import (
-	"context"
 	"fmt"
 	"io"
 	"slices"
@@ -44,7 +43,6 @@ func removeCommand() *cobra.Command {
 		Args:              cobra.ExactArgs(1),
 		ValidArgsFunction: completion.Names(completion.Host),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			defer interact.Interruptible(cmd)()
 			choices, err := parseChoices(moves, destroys)
 			if err != nil {
 				return err
@@ -112,20 +110,11 @@ func removeHost(cmd *cobra.Command, env tool.Env, host string, choices []hostrem
 	if err != nil || !yes {
 		return err
 	}
-	if err := run(ctx, cmd, plan, env.Root()); err != nil {
+	if err := plan.Run(ctx, env.Root(), out); err != nil {
 		return err
 	}
 	fmt.Fprintf(out, "%s is out of the project: go on as docs/runbooks/remove-a-host-that-is-gone-for-good.md says for each cluster whose file or state changed, in an interrupted run too; a host may need `autark8s host configure` before a sync\n", host)
 	return nil
-}
-
-// run makes the plan; an interrupted one says so, since the command's own error is then silent.
-func run(ctx context.Context, cmd *cobra.Command, plan hostremoval.Plan, root string) error {
-	err := plan.Run(ctx, root, cmd.OutOrStdout())
-	if err != nil && ctx.Err() != nil {
-		fmt.Fprintln(cmd.ErrOrStderr(), err)
-	}
-	return err
 }
 
 // askForTheRest asks where each VM without a choice goes, and refuses an answer the removal can't take.

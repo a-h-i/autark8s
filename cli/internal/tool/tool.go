@@ -16,9 +16,93 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync"
 	"syscall"
 	"time"
 )
+
+var running struct {
+	sync.Mutex
+	names []string
+}
+
+// Running says whether a tool is being waited for, and names the last one started.
+func Running() (name string, ok bool) {
+	running.Lock()
+	defer running.Unlock()
+	if len(running.names) == 0 {
+		return "", false
+	}
+	return running.names[len(running.names)-1], true
+}
+
+// process is the context of the whole process, which a signal cancels.
+var process = context.Background()
+
+// StopWith makes ctx the context of the whole process; it is called before the first tool runs.
+func StopWith(ctx context.Context) { process = ctx }
+
+// Interrupted is the error of the process's context: not nil once a signal came.
+func Interrupted() error { return process.Err() }
+
+// AwaitCancel gives ctx a moment to be cancelled: the Ctrl-C that ended a tool can reach this process a little later.
+func AwaitCancel(ctx context.Context) {
+	select {
+	case <-ctx.Done():
+	case <-time.After(50 * time.Millisecond):
+	}
+}
+
+// Cmd is a tool's command: Running sees it run, and once it has failed, its context tells whether it was interrupted.
+type Cmd struct {
+	*exec.Cmd
+	// Name is what a person is told is waited for: never an argument that may hold a secret. Empty says nothing.
+	Name string
+	ctx  context.Context
+}
+
+// Attached is a tool that has the terminal's signals and ends by itself; after a signal it does not start.
+func Attached(name string, args ...string) Cmd {
+	cmd := Cmd{exec.CommandContext(process, name, args...), filepath.Base(name), process}
+	cmd.Cancel = func() error { return os.ErrProcessDone }
+	return cmd
+}
+
+func (c Cmd) wait(run func() error) error {
+	running.Lock()
+	running.names = append(running.names, c.Name)
+	running.Unlock()
+	defer func() {
+		running.Lock()
+		defer running.Unlock()
+		i := slices.Index(running.names, c.Name)
+		running.names = slices.Delete(running.names, i, i+1)
+	}()
+	err := run()
+	// exec.Cmd gives the context's error also for a tool that got its signal and still succeeded.
+	if err == c.ctx.Err() && c.ProcessState != nil && c.ProcessState.Success() {
+		return nil
+	}
+	if err != nil {
+		AwaitCancel(c.ctx)
+	}
+	return err
+}
+
+// Run is exec.Cmd's.
+func (c Cmd) Run() error { return c.wait(c.Cmd.Run) }
+
+// Output is exec.Cmd's.
+func (c Cmd) Output() (out []byte, err error) {
+	err = c.wait(func() error { out, err = c.Cmd.Output(); return err })
+	return out, err
+}
+
+// CombinedOutput is exec.Cmd's.
+func (c Cmd) CombinedOutput() (out []byte, err error) {
+	err = c.wait(func() error { out, err = c.Cmd.CombinedOutput(); return err })
+	return out, err
+}
 
 // Env is a project's root and the environment its tools run in. Reading it costs a run of mise: read it once per command.
 type Env struct {
@@ -41,7 +125,7 @@ func For(root string) (Env, error) {
 		return Env{}, err
 	}
 	var stdout, stderr bytes.Buffer
-	cmd := exec.Command(mise, "-C", root, "env", "--json")
+	cmd := Attached(mise, "-C", root, "env", "--json")
 	cmd.Stdout, cmd.Stderr = &stdout, &stderr
 	err = cmd.Run()
 	var vars map[string]string
@@ -118,8 +202,8 @@ func (e Env) Path(name string) string {
 
 // Command is name with args, to run in the environment. Cancelling ctx leaves this command's tool to end by itself: Ctrl-C reaches it
 // from the terminal, and a second interrupt would make tofu quit without saving its state. A deadline on ctx kills the tool.
-func (e Env) Command(ctx context.Context, name string, args ...string) *exec.Cmd {
-	cmd := exec.CommandContext(ctx, e.Path(name), args...)
+func (e Env) Command(ctx context.Context, name string, args ...string) Cmd {
+	cmd := Cmd{exec.CommandContext(ctx, e.Path(name), args...), name, ctx}
 	cmd.Dir, cmd.Env = e.dir, e.Vars()
 	if e.only != nil {
 		cmd.Env = append([]string{}, *e.only...)
@@ -183,6 +267,6 @@ fi
 
 // Bash is a command that runs script with the bash on the environment's PATH, which must be bash 5 or later; args are its
 // positional parameters.
-func (e Env) Bash(ctx context.Context, script string, args ...string) *exec.Cmd {
+func (e Env) Bash(ctx context.Context, script string, args ...string) Cmd {
 	return e.Command(ctx, "bash", append([]string{"-c", bash5 + script, "bash"}, args...)...)
 }
