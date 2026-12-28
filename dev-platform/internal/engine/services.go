@@ -223,7 +223,7 @@ func (e *Engine) comeUp(ctx context.Context, ns namespaceRecord, kind protocol.S
 		case stateErr != nil:
 			failure = errors.Join(failure, stateErr)
 		case state == protocol.ServiceRunning:
-			failure = reworded(failure, func(message string) string { return message + ". The " + serviceName(kind) + " service still runs" })
+			failure = errors.Join(reworded(failure, func(message string) string { return message + ". The " + serviceName(kind) + " service still runs" }), failure)
 		default:
 			down = true
 			failure = errors.Join(failure, e.services.Containers.Stop(ctx, unit))
