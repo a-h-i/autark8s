@@ -448,6 +448,15 @@ remove_vg() {
     \"pvs\": [{$at5, \"holds\": {\"type\": \"LVM2_member\", \"uuid\": \"$pv\"}}]}"
 }
 
+@test "removing a volume group blanks the device of its physical volume" {
+  remove_vg
+  passes
+  [ "$(calls '^pvremove --force --force --yes /dev/nvme0n1p5$')" -eq 1 ]
+  scrubbed /dev/nvme0n1p5
+  only_devices_scrubbed 2
+  only_the_drive_written
+}
+
 @test "a physical volume that something opens once its volume group is gone is not removed" {
   changes_after "vgremove --force --select vg_uuid=vg-1" "$(with_child 5 2048 "$held")" "$part6"
   remove_vg

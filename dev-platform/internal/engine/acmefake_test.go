@@ -166,7 +166,10 @@ func (a acmeOf) running(at netip.AddrPort) (Container, bool) {
 	return u.container, !a.containers.acme.silent
 }
 
-func (a acmeOf) Ready(_ context.Context, server ACMEServer) error {
+func (a acmeOf) Ready(ctx context.Context, server ACMEServer) error {
+	if ctx.Err() != nil {
+		return ctx.Err()
+	}
 	a.containers.mu.Lock()
 	defer a.containers.mu.Unlock()
 	if _, ok := a.running(server.At); !ok {

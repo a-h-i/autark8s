@@ -204,6 +204,7 @@ generated_dns() {
   mkdir -p trust
   cp "$repo/fixture-projects/forgejo/trust/fixture-root.pem" trust/private-ca.pem
   yq -i '.certificates.issuers.private-ca = {"acme": {"server": "https://acme.corp.internal:8443/acme/acme/directory", "challenge": "dns01", "ca_roots": ["trust/private-ca.pem"]}}' autark8s.yaml
+  yq -i '.certificates.issuers += ["private-ca"]' topology/clusters/observability.yaml
   run autark8s cluster sync observability --files-only
   [ "$status" -eq 0 ] || {
     echo "$output"; return 1
@@ -220,4 +221,25 @@ generated_dns() {
   [ "$status" -eq 0 ] || {
     echo "$output"; return 1
   }
+}
+
+@test "selfsigned-only ci renders ClusterIssuer/selfsigned without adi-bridge and refuses retired entry" {
+  copy_project reference
+  yq -i '.observability.ingest.cluster = "observability"' autark8s.yaml
+  run autark8s cluster sync ci --files-only
+  [ "$status" -eq 0 ] || {
+    echo "$output"; return 1
+  }
+  [ "$(yq '.metadata.name' kubernetes/ci/configs/generated/clusterissuers.yaml)" = "selfsigned" ]
+  run yq -e '.components' kubernetes/ci/configs/generated/kustomization.yaml
+  [ "$status" -ne 0 ]
+  run rg 'adi-bridge' kubernetes/ci/controllers/generated/kustomization.yaml
+  [ "$status" -ne 0 ]
+  run autark8s cluster component add ci infra:cert-manager:selfsigned
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"certificates.issuers"* && "$output" == *"topology/clusters/ci.yaml"* ]]
+  yq -i '.resources += ["../../autark8s/configs/selfsigned-issuer"]' kubernetes/ci/configs/kustomization.yaml
+  run autark8s cluster sync ci --check
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"configs/selfsigned-issuer"* && "$output" == *"certificates.issuers"* ]]
 }

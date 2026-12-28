@@ -22,6 +22,9 @@ const DNSVars = "kubernetes/settings/dns-vars.yaml"
 // letsencryptDNS01 is the platform's DNS-01 issuer, as a cluster's configs list it.
 const letsencryptDNS01 = "../../autark8s/configs/letsencrypt-dns01"
 
+// selfSignedIssuer is the retired platform self-signed issuer entry.
+const selfSignedIssuer = "../../autark8s/configs/selfsigned-issuer"
+
 // domain is what autark8s.yaml states for every cluster's cluster-vars.yaml and issuers.
 type domain struct {
 	zone, acmeEmail string
@@ -113,4 +116,14 @@ func (p *Plan) refuseMissingACMEEmail(d domain, ownConfigs string) error {
 	}
 	return fmt.Errorf("the cluster lists %s and %s states no certificates.issuers.%s.acme.email: add `certificates: {issuers: {%s: {acme: {server: %s, email: <an address Let's Encrypt writes to>, challenge: dns01}}}}` to it",
 		letsencryptDNS01, project.File, project.LetsEncryptDNS01, project.LetsEncryptDNS01, project.LetsEncryptProductionServer)
+}
+
+// refuseSelfSignedComponent refuses the retired configs/selfsigned-issuer entry in a cluster's configs kustomization.
+func (p *Plan) refuseSelfSignedComponent(cluster, ownConfigs string) error {
+	listed, err := lists(filepath.Join(p.root, ownConfigs), "resources", selfSignedIssuer)
+	if err != nil || !listed {
+		return err
+	}
+	return fmt.Errorf("%s lists %s, which was retired: remove it there, list %q under certificates.issuers in topology/clusters/%s.yaml (or run `autark8s update`), and run `autark8s cluster sync %s --files-only`",
+		ownConfigs, selfSignedIssuer, project.ReservedIssuer, cluster, cluster)
 }

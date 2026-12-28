@@ -51,6 +51,20 @@
         }
       }
     },
+    "certificates": {
+      "description": "Certificate issuers the cluster runs",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["issuers"],
+      "properties": {
+        "issuers": {
+          "description": "Issuer names from certificates.issuers in autark8s.yaml and/or selfsigned. Without certificates, or with an empty list, the cluster runs no ClusterIssuer",
+          "type": "array",
+          "uniqueItems": true,
+          "items": { "type": "string", "pattern": "^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$" }
+        }
+      }
+    },
     "node_pools": {
       "type": "object",
       "minProperties": 1,

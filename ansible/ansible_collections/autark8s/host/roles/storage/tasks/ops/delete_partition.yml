@@ -5,16 +5,16 @@
     storage_ref: "{{ storage_action.at }}"
     storage_ref_optional: true
 
-- name: Delete the partition
-  ansible.builtin.command: sgdisk --delete={{ storage_action.number }} /dev/disk/by-id/{{ storage_action.drive }}
-  changed_when: true
-
-# partx --update leaves the kernel a partition the table no longer has. --delete exits 0 when the kernel has
-# already dropped it, and 1 on any other error, which stops the run.
-- name: Tell the kernel to drop partition {{ storage_action.number }}
-  ansible.builtin.command: partx --delete --nr {{ storage_action.number }} /dev/disk/by-id/{{ storage_action.drive }}
-  changed_when: true
-
-- name: Tell the kernel about the new partition table
-  ansible.builtin.command: partx --update /dev/disk/by-id/{{ storage_action.drive }}
+# One command, which a lost connection doesn't stop: the next run refuses a table that the kernel doesn't have.
+# partx --update leaves the kernel a partition the table no longer has. --delete exits 0 when the kernel has already
+# dropped it, and 1 on any other error, which stops the run.
+- name: "Delete the partition, and tell the kernel: {{ storage_action.target }}"
+  ansible.builtin.command:
+    argv:
+      - sh
+      - -c
+      - sgdisk --delete="$2" "$1" && partx --delete --nr "$2" "$1" && partx --update "$1"
+      - sh
+      - /dev/disk/by-id/{{ storage_action.drive }}
+      - "{{ storage_action.number }}"
   changed_when: true

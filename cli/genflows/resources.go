@@ -81,7 +81,11 @@ func extractClusterOutcome(root, repoDir, cluster string, files []ChangedFile, c
 	resSeen := map[ResourceInfo]bool{}
 
 	changedKustomizations := map[string]bool{}
+	modifiedFiles := map[string]bool{}
 	for _, f := range files {
+		if f.Status == "M" {
+			modifiedFiles[filepath.ToSlash(f.Path)] = true
+		}
 		if (f.Status == "M" || f.Status == "A") && isClusterLayerKustomization(f.Path, cluster) {
 			changedKustomizations[filepath.ToSlash(filepath.Dir(f.Path))] = true
 		}
@@ -93,7 +97,7 @@ func extractClusterOutcome(root, repoDir, cluster string, files []ChangedFile, c
 		}
 		layerDir := filepath.ToSlash(filepath.Dir(f.Path))
 		layer := clusterLayer(layerDir, cluster)
-		addedDirs, addedFiles, addedCMs, nameSuffix, err := addedKustomizationDiff(repoDir, f.Path, f.Status == "A")
+		addedDirs, addedFiles, keptFiles, addedCMs, nameSuffix, err := addedKustomizationDiff(repoDir, f.Path, f.Status == "A")
 		if err != nil {
 			return nil, nil, err
 		}
@@ -105,6 +109,15 @@ func extractClusterOutcome(root, repoDir, cluster string, files []ChangedFile, c
 		for _, resFile := range addedFiles {
 			target := filepath.Join(repoDir, filepath.FromSlash(layerDir), filepath.FromSlash(resFile))
 			if err := readYAMLResources(target, nameSuffix, resSeen); err != nil && !errors.Is(err, os.ErrNotExist) {
+				return nil, nil, err
+			}
+		}
+		for _, resFile := range keptFiles {
+			rel := path.Clean(path.Join(layerDir, resFile))
+			if !modifiedFiles[rel] {
+				continue
+			}
+			if err := addedYAMLResources(repoDir, rel, nameSuffix, resSeen); err != nil && !errors.Is(err, os.ErrNotExist) {
 				return nil, nil, err
 			}
 		}
@@ -174,36 +187,40 @@ func clusterLayer(layerDir, cluster string) string {
 	return rest
 }
 
-func addedKustomizationDiff(repoDir, relPath string, isNew bool) (dirs, files []string, configMaps []configMapGenEntry, nameSuffix string, err error) {
+func addedKustomizationDiff(repoDir, relPath string, isNew bool) (dirs, files, keptFiles []string, configMaps []configMapGenEntry, nameSuffix string, err error) {
 	var before kustomizationFile
 	if !isNew {
 		show := exec.Command("git", "show", "HEAD:"+relPath)
 		show.Dir = repoDir
 		beforeRaw, err := show.Output()
 		if err != nil {
-			return nil, nil, nil, "", err
+			return nil, nil, nil, nil, "", err
 		}
 		if err := yaml.Unmarshal(beforeRaw, &before); err != nil {
-			return nil, nil, nil, "", err
+			return nil, nil, nil, nil, "", err
 		}
 	}
 	afterRaw, err := os.ReadFile(filepath.Join(repoDir, filepath.FromSlash(relPath)))
 	if err != nil {
-		return nil, nil, nil, "", err
+		return nil, nil, nil, nil, "", err
 	}
 	var after kustomizationFile
 	if err := yaml.Unmarshal(afterRaw, &after); err != nil {
-		return nil, nil, nil, "", err
+		return nil, nil, nil, nil, "", err
 	}
 	seenRes := map[string]bool{}
 	for _, v := range before.Resources {
 		seenRes[v] = true
 	}
 	for _, v := range after.Resources {
+		isYAML := strings.HasSuffix(v, ".yaml") || strings.HasSuffix(v, ".yml")
 		if seenRes[v] {
+			if isYAML {
+				keptFiles = append(keptFiles, v)
+			}
 			continue
 		}
-		if strings.HasSuffix(v, ".yaml") || strings.HasSuffix(v, ".yml") {
+		if isYAML {
 			files = append(files, v)
 		} else {
 			dirs = append(dirs, v)
@@ -227,7 +244,7 @@ func addedKustomizationDiff(repoDir, relPath string, isNew bool) (dirs, files []
 			configMaps = append(configMaps, cm)
 		}
 	}
-	return dirs, files, configMaps, after.NameSuffix, nil
+	return dirs, files, keptFiles, configMaps, after.NameSuffix, nil
 }
 
 func resolveEntry(entry string) (id string, platformSubdir string) {
@@ -305,11 +322,42 @@ func applyNameSuffix(kind, name, suffix string) string {
 	return name + suffix
 }
 
+func addedYAMLResources(repoDir, relPath, nameSuffix string, out map[ResourceInfo]bool) error {
+	show := exec.Command("git", "show", "HEAD:"+relPath)
+	show.Dir = repoDir
+	beforeRaw, err := show.Output()
+	if err != nil {
+		return err
+	}
+	before := map[ResourceInfo]bool{}
+	if err := readYAMLResourcesBytes(beforeRaw, nameSuffix, before); err != nil {
+		return err
+	}
+	afterRaw, err := os.ReadFile(filepath.Join(repoDir, filepath.FromSlash(relPath)))
+	if err != nil {
+		return err
+	}
+	after := map[ResourceInfo]bool{}
+	if err := readYAMLResourcesBytes(afterRaw, nameSuffix, after); err != nil {
+		return err
+	}
+	for r := range after {
+		if !before[r] {
+			out[r] = true
+		}
+	}
+	return nil
+}
+
 func readYAMLResources(filePath, nameSuffix string, out map[ResourceInfo]bool) error {
 	raw, err := os.ReadFile(filePath)
 	if err != nil {
 		return err
 	}
+	return readYAMLResourcesBytes(raw, nameSuffix, out)
+}
+
+func readYAMLResourcesBytes(raw []byte, nameSuffix string, out map[ResourceInfo]bool) error {
 	dec := yaml.NewDecoder(bytes.NewReader(raw))
 	for {
 		var node yaml.Node
