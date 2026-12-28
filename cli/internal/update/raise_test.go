@@ -371,7 +371,7 @@ func TestOnlyTheTargetsCommitRaisesTheVersions(t *testing.T) {
 
 	raiseTo(t, root, "v0.2.0", "v0.2.1", "v0.2.3", "v0.2.4", "v0.2.5", "v0.3.0")
 
-	if got := git(t, root, "log", "--format=%s", start+"..HEAD~1", "--", yqPatch); got != "" {
+	if got := git(t, root, "log", "--format=%h %s", start+"..HEAD~1", "--", yqPatch); got != "" {
 		t.Errorf("commits before the target's raised:\n%s", got)
 	}
 	want := newStarters(t, "v0.3.0")
