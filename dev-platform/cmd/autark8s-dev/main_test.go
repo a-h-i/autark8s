@@ -267,6 +267,20 @@ func TestRemoveAndUpSendTheirRequests(t *testing.T) {
 	}
 }
 
+func TestNamespaceUpPrintsItsWarningsAndSucceeds(t *testing.T) {
+	warned := dev
+	warned.Warnings = []protocol.ServiceWarning{{Kind: protocol.ServiceS3, Message: "the S3 service's start failed"}, {Kind: protocol.ServiceOIDC, Message: "the OIDC service's start failed"}}
+	fakeEngine(t, func(w http.ResponseWriter, _ *http.Request) { _ = json.NewEncoder(w).Encode(warned) })
+	status, stdout, _ := cli("namespace", "up", "dev")
+	if want := "\nwarning: the S3 service's start failed\n\nwarning: the OIDC service's start failed\n"; status != 0 || !strings.HasSuffix(stdout, want) {
+		t.Errorf("exit %d: %q", status, stdout)
+	}
+	var answer protocol.Namespace
+	if status, stdout, _ := cli("namespace", "up", "dev", "--json"); status != 0 || json.Unmarshal([]byte(stdout), &answer) != nil || !slices.Equal(answer.Warnings, warned.Warnings) {
+		t.Errorf("with --json: exit %d: %q", status, stdout)
+	}
+}
+
 func TestWithJSONAFailureIsTheErrorBody(t *testing.T) {
 	fakeEngine(t, func(w http.ResponseWriter, _ *http.Request) {
 		w.WriteHeader(http.StatusNotFound)

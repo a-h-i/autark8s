@@ -263,7 +263,15 @@ func namespaceCommand(command string, flags *flag.FlagSet) request {
 	}
 	return func(ctx context.Context, client *protocol.EngineClient, names []string) (reply, error) {
 		shown := func(ns protocol.Namespace, err error) (reply, error) {
-			return func(w io.Writer, asJSON bool) error { return showNamespaces(w, asJSON, ns, []protocol.Namespace{ns}) }, err
+			return func(w io.Writer, asJSON bool) error {
+				if err := showNamespaces(w, asJSON, ns, []protocol.Namespace{ns}); err != nil || asJSON {
+					return err
+				}
+				for _, warning := range ns.Warnings {
+					fmt.Fprintf(w, "\nwarning: %s\n", warning.Message)
+				}
+				return nil
+			}, err
 		}
 		switch {
 		case command == "ls" && len(names) == 0:
