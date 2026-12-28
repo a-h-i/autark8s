@@ -625,7 +625,7 @@ func (e *Engine) StopServer(ctx context.Context, id string) (protocol.Server, er
 	if err != nil {
 		return protocol.Server{}, err
 	}
-	if err := e.vms.Stop(ctx, []string{r.ID}); err != nil {
+	if err := e.vms.Stop(ctx, r.ID); err != nil {
 		return protocol.Server{}, err
 	}
 	return e.serverView(ctx, r)

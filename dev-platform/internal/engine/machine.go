@@ -17,7 +17,6 @@ import (
 	"net"
 	"os"
 	"os/exec"
-	"slices"
 	"strings"
 	"syscall"
 	"time"
@@ -51,11 +50,11 @@ type vms struct {
 	machines Machines
 	files    serverFiles
 	firmware []Firmware
-	// stopLimit is how long a stop waits for the guests to shut down before it cuts the power.
+	// stopLimit is how long a stop waits for the guest to shut down before it cuts the power.
 	stopLimit time.Duration
 }
 
-// stopPoll is how often a stop reads whether the guests it asked have shut down.
+// stopPoll is how often a stop reads whether the guest has shut down.
 const stopPoll = 250 * time.Millisecond
 
 // killTimeout bounds what ends a unit and records it, apart from the request's own time.
@@ -106,38 +105,32 @@ func (v vms) Start(ctx context.Context, id string, hardware protocol.Hardware, t
 	return v.machines.Start(ctx, unit(id), in, machine.args())
 }
 
-// Stop asks each server's guest to shut down, waits up to the stop limit for them all, then cuts the power of those
-// still running. A guest that cannot be asked, as when its QMP socket does not answer, has its power cut at once. It
-// leaves each unit forgotten, so a server that failed reads as stopped, and cuts every unit's power even when one cut
-// fails.
-func (v vms) Stop(ctx context.Context, ids []string) error {
+// Stop asks one guest to shut down and cuts power on timeout or a failed request.
+func (v vms) Stop(ctx context.Context, id string) error {
+	ids := []string{id}
 	states, err := v.States(ctx, ids)
 	if err != nil {
 		return err
 	}
-	var asked []string
-	for _, id := range ids {
-		if s := states[id]; s != protocol.VMStopped && s != protocol.VMFailed {
-			if err := v.machines.Shutdown(ctx, v.files.qmp(id)); err != nil {
-				log.Printf("server %s: its guest could not be asked to shut down, so its power is cut: %v", id, err)
-				continue
-			}
-			asked = append(asked, id)
-		}
+	if states[id] == protocol.VMStopped || states[id] == protocol.VMFailed {
+		return v.cut(ctx, ids, states)
+	}
+	if err := v.machines.Shutdown(ctx, v.files.qmp(id)); err != nil {
+		log.Printf("server %s: its guest could not be asked to shut down, so its power is cut: %v", id, err)
+		return v.cut(ctx, ids, states)
 	}
 	deadline := time.Now().Add(v.stopLimit)
-	for len(asked) > 0 && time.Now().Before(deadline) && ctx.Err() == nil {
+	for time.Now().Before(deadline) && ctx.Err() == nil {
 		select {
 		case <-ctx.Done():
 		case <-time.After(stopPoll):
 		}
 		if latest, err := v.States(ctx, ids); err == nil {
 			states = latest
+			if states[id] == protocol.VMStopped || states[id] == protocol.VMFailed {
+				break
+			}
 		}
-		asked = slices.DeleteFunc(asked, func(id string) bool {
-			s := states[id]
-			return s == protocol.VMStopped || s == protocol.VMFailed
-		})
 	}
 	return v.cut(ctx, ids, states)
 }
