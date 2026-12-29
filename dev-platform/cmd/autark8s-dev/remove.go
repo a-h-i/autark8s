@@ -30,11 +30,8 @@ func terminalInput(stderr io.Writer) io.Reader {
 
 func (l *commandLine) confirmRemoval(cmd *cobra.Command, send request) request {
 	flags := cmd.Flags()
-	if l.input == nil || flags.Lookup("yes") == nil {
-		return send
-	}
 	yes, _ := flags.GetBool("yes")
-	if yes {
+	if l.input == nil || flags.Lookup("yes") == nil || yes {
 		return send
 	}
 	noun := cmd.Parent().Name()
@@ -43,13 +40,9 @@ func (l *commandLine) confirmRemoval(cmd *cobra.Command, send request) request {
 		if len(args) != 1 || flags.Lookup("namespace") != nil && ns == "" {
 			return send(ctx, c, args)
 		}
-		check := removalCheck{EngineClient: c, reasons: make(map[string]string)}
-		preview := func() (string, error) { return check.question(ctx, noun, ns, args[0]) }
+		preview := func() (string, error) { return removal(ctx, c, noun, ns, args[0]) }
 		question, err := preview()
-		if errors.Is(err, errAbsent) {
-			return send(ctx, c, args)
-		}
-		if err != nil {
+		if err != nil && err != errAbsent {
 			return nil, err
 		}
 		if question == "" {
@@ -62,13 +55,10 @@ func (l *commandLine) confirmRemoval(cmd *cobra.Command, send request) request {
 			return nil, errors.New("cancelled, nothing removed")
 		}
 		current, err := preview()
-		if errors.Is(err, errAbsent) {
-			return send(ctx, c, args)
-		}
-		if err != nil {
+		if err != nil && err != errAbsent {
 			return nil, err
 		}
-		if current != question {
+		if err == nil && current != question {
 			return nil, errors.New("what would be removed changed, nothing removed. Run the command again")
 		}
 		return send(ctx, c, args)
@@ -126,30 +116,20 @@ func label(name, id string) string {
 	return name + " (" + id + ")"
 }
 
-type removalCheck struct {
-	*protocol.EngineClient
-	reasons map[string]string
-}
+var errAbsent = errors.New("target absent")
 
-func (c removalCheck) question(ctx context.Context, noun, ns, name string) (string, error) {
+func removal(ctx context.Context, c *protocol.EngineClient, noun, ns, name string) (string, error) {
 	switch noun {
 	case "server":
 		s, err := c.Server(ctx, name)
 		if err != nil {
-			var failure *protocol.Error
-			if errors.As(err, &failure) && failure.Code == protocol.CodeInvalid {
-				return "", err
-			}
-			if absent(err) {
-				return "", errAbsent
-			}
-			return fmt.Sprintf("%s\nCut power to server %s and delete all its drives?", c.unlisted("Server details", err), name), nil
+			return "", targetError(err)
 		}
 		return fmt.Sprintf("Cut power to %s in %s and delete all its drives?", label(s.Name, s.ID), s.Namespace), nil
 	case "repo":
 		repos, err := c.Repositories(ctx, ns)
 		if err != nil {
-			return fmt.Sprintf("%s\nDelete repository %s in %s and its entire history?", c.unlisted("Git repositories", err), name, ns), nil
+			return "", err
 		}
 		if !slices.ContainsFunc(repos, func(r protocol.Repository) bool { return r.Name == name }) {
 			return "", errAbsent
@@ -158,7 +138,7 @@ func (c removalCheck) question(ctx context.Context, noun, ns, name string) (stri
 	case "zone":
 		zones, err := c.Zones(ctx, ns)
 		if err != nil {
-			return fmt.Sprintf("%s\nDelete zone %s in %s and all its records?", c.unlisted("Zones", err), name, ns), nil
+			return "", err
 		}
 		for i, zone := range zones {
 			if i > 0 && (zone == name || zone == name+"."+zones[0]) {
@@ -167,7 +147,7 @@ func (c removalCheck) question(ctx context.Context, noun, ns, name string) (stri
 		}
 		return "", errAbsent
 	case "namespace":
-		return c.namespaceRemoval(ctx, name)
+		return namespaceRemoval(ctx, c, name)
 	case "service":
 		kind := protocol.ServiceKind(name)
 		if kind == protocol.ServiceDNS || !slices.Contains(protocol.ServiceKinds, kind) {
@@ -175,12 +155,12 @@ func (c removalCheck) question(ctx context.Context, noun, ns, name string) (stri
 		}
 		services, err := c.Services(ctx, ns)
 		if err != nil {
-			loss := c.serviceLoss(ctx, protocol.Service{Namespace: ns, Kind: kind})
-			return fmt.Sprintf("%s\nRemove %s in %s?", c.unlisted("Services", err), loss, ns), nil
+			return "", err
 		}
 		for _, s := range services {
 			if s.Kind == kind && s.Namespace == ns {
-				return fmt.Sprintf("This removes the %s service in %s and everything it holds:\n  %s\nRemove it all?", name, ns, c.serviceLoss(ctx, s)), nil
+				loss, err := serviceLoss(ctx, c, s)
+				return fmt.Sprintf("This removes the %s service in %s and everything it holds:\n  %s\nRemove it all?", name, ns, loss), err
 			}
 		}
 		return "", errAbsent
@@ -188,32 +168,30 @@ func (c removalCheck) question(ctx context.Context, noun, ns, name string) (stri
 	return "", errors.New("unknown removal")
 }
 
-var errAbsent = errors.New("nothing removed")
-
-func absent(err error) bool {
+// A missing target still gets DELETE so the engine reports the outcome.
+func targetError(err error) error {
 	var failure *protocol.Error
-	return errors.As(err, &failure) && failure.Code == protocol.CodeNotFound && failure.Source == protocol.SourceEngine
+	if errors.As(err, &failure) && failure.Code == protocol.CodeNotFound && failure.Source == protocol.SourceEngine {
+		return errAbsent
+	}
+	return err
 }
 
-func (c removalCheck) namespaceRemoval(ctx context.Context, ns string) (string, error) {
+func namespaceRemoval(ctx context.Context, c *protocol.EngineClient, ns string) (string, error) {
 	servers, err := c.Servers(ctx, ns)
-	if absent(err) {
-		return "", errAbsent
+	if err != nil {
+		return "", targetError(err)
+	}
+	services, err := c.Services(ctx, ns)
+	if err != nil {
+		return "", targetError(err)
 	}
 	var losses, names []string
 	for _, s := range servers {
 		names = append(names, label(s.Name, s.ID))
 	}
-	if err != nil || len(names) > 0 {
-		losses = append(losses, c.listed("servers with their drives", names, err))
-	}
-
-	services, err := c.Services(ctx, ns)
-	if absent(err) {
-		return "", errAbsent
-	}
-	if err != nil {
-		losses = append(losses, c.unlisted("Services and all their data", err))
+	if len(names) > 0 {
+		losses = append(losses, "servers with their drives: "+strings.Join(names, ", "))
 	}
 	var zones []string
 	order := []protocol.ServiceKind{protocol.ServiceGit, protocol.ServiceS3, protocol.ServiceRegistry, protocol.ServiceOIDC, protocol.ServiceACME}
@@ -225,7 +203,11 @@ func (c removalCheck) namespaceRemoval(ctx context.Context, ns string) (string, 
 			}
 			continue
 		}
-		losses = append(losses, c.serviceLoss(ctx, s))
+		loss, err := serviceLoss(ctx, c, s)
+		if err != nil {
+			return "", err
+		}
+		losses = append(losses, loss)
 	}
 	if len(zones) > 0 {
 		losses = append(losses, "zones with their records: "+strings.Join(zones, ", "))
@@ -236,8 +218,10 @@ func (c removalCheck) namespaceRemoval(ctx context.Context, ns string) (string, 
 	for _, r := range records {
 		names = append(names, r.Name)
 	}
-	if err != nil || len(names) > 0 {
-		losses = append(losses, c.listed("DNS records", slices.Compact(names), err))
+	if err != nil {
+		losses = append(losses, "DNS records, not listed because DNS does not answer")
+	} else if len(names) > 0 {
+		losses = append(losses, "DNS records: "+strings.Join(slices.Compact(names), ", "))
 	}
 
 	switches, err := c.VSwitches(ctx, ns)
@@ -245,8 +229,10 @@ func (c removalCheck) namespaceRemoval(ctx context.Context, ns string) (string, 
 	for _, v := range switches {
 		names = append(names, label(v.Name, v.ID))
 	}
-	if err != nil || len(names) > 0 {
-		losses = append(losses, c.listed("vSwitches", names, err))
+	if err != nil {
+		losses = append(losses, "vSwitches, not listed because the network could not be read")
+	} else if len(names) > 0 {
+		losses = append(losses, "vSwitches: "+strings.Join(names, ", "))
 	}
 	if len(losses) == 0 {
 		return "", nil
@@ -254,7 +240,7 @@ func (c removalCheck) namespaceRemoval(ctx context.Context, ns string) (string, 
 	return "This removes namespace " + ns + " and everything in it:\n  " + strings.Join(losses, "\n  ") + "\nRemove it all?", nil
 }
 
-func (c removalCheck) serviceLoss(ctx context.Context, s protocol.Service) string {
+func serviceLoss(ctx context.Context, c *protocol.EngineClient, s protocol.Service) (string, error) {
 	var names []string
 	switch s.Kind {
 	case protocol.ServiceGit:
@@ -262,52 +248,35 @@ func (c removalCheck) serviceLoss(ctx context.Context, s protocol.Service) strin
 		for _, r := range repos {
 			names = append(names, r.Name)
 		}
-		return c.listed("Git repositories", names, err) + " (history and Git keys included)"
+		return listed("Git repositories", names) + " (history and Git keys included)", err
 	case protocol.ServiceS3:
-		if s.State != "" && s.State != protocol.ServiceRunning {
-			return "S3 buckets, not listed because S3 is " + string(s.State) + " (locked objects and access keys included)"
+		const included = " (locked objects and access keys included)"
+		if s.State != protocol.ServiceRunning {
+			return "S3 buckets, not listed because S3 is " + string(s.State) + included, nil
 		}
 		buckets, err := c.Buckets(ctx, s.Namespace)
+		if err != nil {
+			return "S3 buckets, not listed because S3 does not answer" + included, nil
+		}
 		for _, b := range buckets {
 			names = append(names, b.Name)
 		}
-		return c.listed("S3 buckets", names, err) + " (locked objects and access keys included)"
+		return listed("S3 buckets", names) + included, nil
 	case protocol.ServiceRegistry:
-		return "registry images and password"
+		return "registry images and password", nil
 	case protocol.ServiceOIDC:
 		users, err := c.Users(ctx, s.Namespace)
 		for _, u := range users {
 			names = append(names, u.Name)
 		}
-		return c.listed("OIDC users", names, err) + " (signing key included)"
+		return listed("OIDC users", names) + " (signing key included)", err
 	case protocol.ServiceACME:
-		return "ACME CA, key and accounts"
+		return "ACME CA, key and accounts", nil
 	}
-	return string(s.Kind) + " and all its data"
+	return string(s.Kind) + " and all its data", nil
 }
 
-func (c removalCheck) unlisted(kind string, err error) string {
-	// A different error for the same unavailable list leaves the removal unchanged.
-	if reason, ok := c.reasons[kind]; ok {
-		return reason
-	}
-	reason := err.Error()
-	var failure *protocol.Error
-	if errors.As(err, &failure) {
-		reason = failure.Message
-	}
-	if i := strings.LastIndex(reason, ": "); i >= 0 {
-		reason = reason[i+2:]
-	}
-	line := kind + ", not listed (" + strings.Join(strings.Fields(reason), " ") + ")"
-	c.reasons[kind] = line
-	return line
-}
-
-func (c removalCheck) listed(kind string, names []string, err error) string {
-	if err != nil {
-		return c.unlisted(kind, err)
-	}
+func listed(kind string, names []string) string {
 	if len(names) == 0 {
 		return kind + ": none listed"
 	}

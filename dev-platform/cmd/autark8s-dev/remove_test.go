@@ -89,7 +89,7 @@ func TestYesSkipsInventory(t *testing.T) {
 }
 
 func TestNamespaceRemoval(t *testing.T) {
-	for _, test := range []string{"DNS only", "new server", "zone", "record", "vSwitch", "unavailable"} {
+	for _, test := range []string{"DNS only", "new server", "now empty", "zone", "record", "vSwitch", "unavailable"} {
 		t.Run(test, func(t *testing.T) {
 			reads := 0
 			requests := fakeEngine(t, func(w http.ResponseWriter, r *http.Request) {
@@ -106,12 +106,16 @@ func TestNamespaceRemoval(t *testing.T) {
 						fmt.Fprint(w, `{"services":[{"namespace":"dev","kind":"dns","zones":["dev.test","lab.dev.test"]}]}`)
 						return
 					}
-					if test == "new server" || test == "unavailable" {
+					if test == "new server" || test == "unavailable" || test == "now empty" && reads == 1 {
 						fmt.Fprint(w, `{"services":[{"namespace":"dev","kind":"s3","state":"running"}]}`)
 						return
 					}
 					fmt.Fprint(w, `{"services":[{"namespace":"dev","kind":"dns","zones":["dev.test"]}]}`)
 				case "/v1/namespaces/dev/records":
+					if test == "unavailable" {
+						w.WriteHeader(503)
+						return
+					}
 					if test == "record" {
 						fmt.Fprint(w, `{"records":[{"name":"web.dev.test","address":"192.0.2.1"}]}`)
 						return
@@ -154,12 +158,12 @@ func TestNamespaceRemoval(t *testing.T) {
 				if deletes != 1 || status != 0 || out != "" {
 					t.Fatal(status, out, *requests)
 				}
-			case "new server":
+			case "new server", "now empty":
 				if deletes != 0 || status != 1 || !strings.Contains(out, "backups") || !strings.Contains(out, "changed") {
 					t.Fatal(status, out, *requests)
 				}
 			case "unavailable":
-				if deletes != 1 || status != 0 || !strings.Contains(out, "S3 buckets, not listed") || !strings.Contains(out, "vSwitches, not listed") {
+				if deletes != 1 || status != 0 || !strings.Contains(out, "S3 buckets, not listed") || !strings.Contains(out, "vSwitches, not listed") || !strings.Contains(out, "DNS records, not listed") || strings.Contains(out, "connection refused") {
 					t.Fatal(status, out, *requests)
 				}
 			default:
@@ -211,30 +215,38 @@ func TestDeclineRemoval(t *testing.T) {
 	}
 }
 
-func TestUnavailableRemovalList(t *testing.T) {
-	for _, tc := range []struct{ noun, name, want string }{
-		{"repo", "app", "repository app"},
-		{"zone", "lab", "zone lab"},
-		{"service", "s3", "S3 buckets"},
+func TestRemovalNeedsEngineRecords(t *testing.T) {
+	for _, tc := range []struct{ noun, name, path string }{
+		{"server", "srv-abcd", "/v1/servers/srv-abcd"},
+		{"namespace", "dev", "/v1/servers"},
+		{"namespace", "dev", "/v1/services"},
+		{"repo", "app", "/v1/namespaces/dev/repositories"},
+		{"zone", "lab", "/v1/namespaces/dev/zones"},
+		{"service", "git", "/v1/namespaces/dev/repositories"},
+		{"service", "oidc", "/v1/namespaces/dev/users"},
+		{"service", "s3", "/v1/services"},
 	} {
-		t.Run(tc.noun, func(t *testing.T) {
-			seen := make(map[string]bool)
+		t.Run(tc.noun+tc.path, func(t *testing.T) {
 			requests := fakeEngine(t, func(w http.ResponseWriter, r *http.Request) {
-				if r.Method == "DELETE" {
-					fmt.Fprint(w, "{}")
+				if r.URL.Path == tc.path {
+					w.WriteHeader(503)
+					fmt.Fprint(w, `{"error":{"code":"unavailable","message":"cannot read inventory"}}`)
 					return
 				}
-				w.WriteHeader(503)
-				if seen[r.URL.Path] {
-					fmt.Fprint(w, `{"error":{"code":"unavailable","message":"request timed out"}}`)
-					return
-				}
-				seen[r.URL.Path] = true
-				fmt.Fprint(w, `{"error":{"code":"unavailable","message":"connection refused"}}`)
+				fmt.Fprintf(w, `{"servers":[],"services":[{"namespace":"dev","kind":%q}]}`, tc.name)
 			})
-			status, out := terminalRM(t, "y\n", tc.noun, "rm", tc.name, "-n", "dev")
-			if status != 0 || !strings.Contains(out, "connection refused") || !strings.Contains(out, tc.want) || !strings.Contains(out, "[y/N]") || (*requests)[len(*requests)-1].method != "DELETE" {
-				t.Fatal(status, out, *requests)
+			args := []string{tc.noun, "rm", tc.name}
+			if tc.noun != "namespace" && tc.noun != "server" {
+				args = append(args, "-n", "dev")
+			}
+			status, out := terminalRM(t, "yes\n", args...)
+			if status != 1 || !strings.Contains(out, "cannot read inventory") || strings.Contains(out, "[y/N]") {
+				t.Fatal(status, out)
+			}
+			for _, r := range *requests {
+				if r.method == "DELETE" {
+					t.Fatal(*requests)
+				}
 			}
 		})
 	}
