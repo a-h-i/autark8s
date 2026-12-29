@@ -2,7 +2,7 @@
 
 Status: approved 2026-12-29
 
-How `autark8s host replace-drive` puts a new drive in the place of a failed one, for those who build and change it. **The command isn't built.** Until it is, a person follows [replace-a-mirrored-drive.md](../../docs/procedures/replace-a-mirrored-drive.md), whose steps it takes over.
+How `autark8s host replace-drive` puts a new drive in the place of a failed one, for those who build and change it. **`--new` isn't built.** Until it is, a person fills the new drive by [replace-a-mirrored-drive.md](../../docs/procedures/replace-a-mirrored-drive.md), whose steps the command takes over, and the look without a flag names that page where it will name `--new`.
 
 **The good drive** keeps its copy, **the old drive** goes, **the new drive** comes. **The boot arrays** are those under `/boot` and, where there is one, `/boot/efi`.
 
@@ -52,18 +52,19 @@ It only reads. It prints the drives and arrays, then the first of these that fit
 **Before the first member goes,** all of this holds, or nothing is written:
 
 - `<id>` is a drive of the system array in the host file. It may be gone from the host.
+- **The two ids are two drives.** A host file that names one drive twice is refused, by the look and by `host prove mirror` too.
 - **One and the same good drive covers every array.** Each array is a running RAID 1 of two members, the good drive's is `in_sync`. A refusal says which drive the system is on and which one lacks members.
 - **A resync after an unclean shutdown has ended.** Until then nothing says which drive has the newer data, so `--old` is refused and says how far it is. [How long that is](#with-a-bitmap-and-without) depends on the bitmap.
 - **The good drive can start the host:** what `host prove mirror --degraded <id>` judges, [of the good drive alone](#the-proof). The refusal says that the host wouldn't come up after the swap, and names the procedure's step that writes the boot loader, to be run on the good drive.
 
 **Before it asks, it also says,** and refuses for neither:
 
-- **Which partitions are in no array,** on either drive, except the BIOS boot partition: they aren't copied. The old drive's come from the kernel's list, without a read of the drive. When it is gone or can't be listed, nobody knows whether it held anything else.
+- **Which partitions are in no array,** on either drive, except the BIOS boot partition: they aren't copied. The old drive's come from the kernel's list, without a read of the drive. A partition that md left is not named: udev still has its array's UUID, and that array runs here. When it is gone or can't be listed, nobody knows whether it held anything else.
 - **What of the good drive is already known to be unreadable** ([below](#places-that-cant-be-read)).
 
 **Then, for each array:** read again that the good drive's member is `in_sync`, and take the old drive's out. When the drive is gone, the array forgets the member whose device is gone. It leaves an array with the good drive's member alone.
 
-**When the old drive never answers,** md marks its member `faulty`, but can't remove it while a write waits for that drive. That one wait ends at a time limit, and since the good drive has passed, the run says to switch the host off, have the drive taken out, and give the same command again.
+**When the old drive never answers,** md marks its member `faulty`, but can't remove it while a write waits for that drive. That one wait ends at a time limit, and since the good drive has passed, the run says to switch the host off, have the drive taken out, and give the same command again. When the root has a write that waits too, not even a login ends (seen in a VM). The proof's own limit then ends the run before any check, and it says the same, that nothing was checked, and to keep the drive.
 
 **At the end** the proof is asked again. If it passes, the command prints the serial to have swapped, and the one that must stay. If not, it says not to have the drive swapped, and why.
 
@@ -151,7 +152,7 @@ md copies past a place that the good drive can't read, notes it in the `bad_bloc
 
 `host prove mirror` stays the one judge of whether a drive can start the host. The CLI asks it before and after `--old`, and before `--new`. The play refuses to write when it isn't told that the proof passed. It needs five changes:
 
-- **A judgement of the good drive alone,** for this command: members on the old or the new drive, and a copy onto the new one, are passed over. `--degraded` refuses each of them, so it can't be asked before the first member goes, nor on a rerun of `--new`. It stays as strict as it is, and is what `--old` ends with.
+- **A judgement of the good drive alone,** for this command: members on the old or the new drive, and a copy onto the new one, are passed over. `--degraded` refuses each of them, so it can't be asked before the first member goes, nor on a rerun of `--new`. It is what `--old` ends with, and asks on UEFI for the loader's file too, so that a loader lost since the first proof still stops the swap.
 - **It passes over a volume group on the drive named with `--new`,** and nowhere else. A used drive's group can have started in place of the host's own, and would fail the proof that has to pass before that group is erased. Shown in a VM.
 - **It never reads the drive that goes.** Today it does.
 - **A core image counts only when all of it was read,** at exactly the length its first sector declares. Today it hashes whatever arrives, even nothing.

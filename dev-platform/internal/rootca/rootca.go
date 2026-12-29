@@ -305,3 +305,9 @@ func checkLimits(cert *x509.Certificate, suffix string, pathLength int) error {
 	}
 	return nil
 }
+
+// FedoraBundle is the system bundle TLS clients read.
+const FedoraBundle = "/etc/pki/ca-trust/extracted/pem/tls-ca-bundle.pem"
+
+// DebianBundle is the system bundle TLS clients read.
+const DebianBundle = "/etc/ssl/certs/ca-certificates.crt"
