@@ -58,10 +58,8 @@ flowchart LR
 
 4. **Migrating projects in `v0.3.0` (`autark8s update`):**
    - Extends `v0.3.0`'s `ClusterCertificateIssuers` step (`cli/internal/update/cluster_certificate_issuers.go`):
-     - Detects whether the cluster defines a hand-written `kind: ClusterIssuer` named `letsencrypt-dns01` by walking local YAML files reached via `resources` and `components` of `kubernetes/<cluster>/{,controllers,configs,apps}/kustomization.yaml` (skipping `configs/generated` and `.../autark8s/...`, applying `namePrefix`/`nameSuffix`).
-     - Writes `default_issuer: letsencrypt-dns01` under `certificates:` when either:
-       - `letsencrypt-dns01` is among 2 or more entries seeded in `certificates.issuers`; or
-       - `letsencrypt-dns01` is not in `certificates.issuers` and the cluster reaches a hand-written `ClusterIssuer/letsencrypt-dns01` (writing `issuers: []` when `certificates.issuers` has no entries, or keeping seeded entries such as `[selfsigned]` beside `default_issuer: letsencrypt-dns01`).
+     - Detects whether the cluster has a hand-written `kind: ClusterIssuer` named `letsencrypt-dns01` with a plain YAML read under `kubernetes/` — leaving out `generated/` folders, `kubernetes/autark8s/`, and other clusters' `kubernetes/<other>/` folders — rather than walking Kustomize graphs. If an unreferenced file matches, `autark8s check` safely refuses `default_issuer` and names the line; names constructed via Kustomize `namePrefix`/`nameSuffix` are intentionally not matched.
+     - Writes `default_issuer: letsencrypt-dns01` under `certificates:` when `letsencrypt-dns01` is not the cluster's sole entry in `certificates.issuers` and either `letsencrypt-dns01` is among 2+ seeded `certificates.issuers` entries or that plain YAML read finds `ClusterIssuer/letsencrypt-dns01` (writing `issuers: []` when `certificates.issuers` has no entries, or keeping seeded entries such as `[selfsigned]` beside `default_issuer: letsencrypt-dns01`).
      - Single-issuer clusters without a separate hand-written `ClusterIssuer/letsencrypt-dns01` omit `default_issuer`.
      - For **every** cluster entry that has both `topology/clusters/<cluster>.yaml` and an autark8s-generated `kubernetes/<cluster>/cluster-vars.yaml` — before the early return for clusters without `configs/selfsigned-issuer`, and also when `certificates:` was already present — updates `CLUSTER_ISSUER` in place in `cluster-vars.yaml` so `autark8s check` and `cluster sync --files-only` pass with zero diff right after `autark8s update`.
 
@@ -85,7 +83,7 @@ flowchart LR
 ## Calls made without the user
 
 1. **`default_issuer` takes precedence over `len(certificates.issuers) == 1` in `entail`** so `issuers: [selfsigned]` paired with `default_issuer: letsencrypt-dns01` (or another adopter-made `ClusterIssuer`) resolves to `default_issuer`.
-2. **`autark8s update` detects hand-written `ClusterIssuer/letsencrypt-dns01` by walking local YAML files reached via `resources`/`components` of `kubernetes/<cluster>/{,controllers,configs,apps}`** (excluding `configs/generated` and `.../autark8s/...`, applying `namePrefix`/`nameSuffix`), writing `default_issuer: letsencrypt-dns01` both beside listed issuers and when `issuers` is `[]`.
+2. **`autark8s update` detects hand-written `ClusterIssuer/letsencrypt-dns01` with a plain YAML read under `kubernetes/`** (leaving out `generated/` folders, `kubernetes/autark8s/`, and other clusters' folders), writing `default_issuer: letsencrypt-dns01` whenever `letsencrypt-dns01` is not the cluster's sole entry in `certificates.issuers`.
 3. **Refuse hand-set `CLUSTER_ISSUER` in `kubernetes/settings/dns-vars.yaml`** (outside `HandSetDNSVars`) in `entail` and `certificate-issuers.sh`.
 4. **Check only `cert-manager.io/v1` `Certificate`s with `spec.issuerRef.kind: ClusterIssuer` and `group: ""` or `"cert-manager.io"`** (`cert-manager.io/cluster-issuer` annotations and namespace `Issuer`s are out of scope).
 

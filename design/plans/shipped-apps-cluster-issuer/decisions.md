@@ -26,9 +26,15 @@
 
 ### `autark8s update` keeps every running app on `letsencrypt-dns01` and updates `cluster-vars.yaml`
 
-- **Decided (Ahmed & Stacey, 2026-12-28 & 2026-12-29):** In `v0.3.0`, `ClusterCertificateIssuers` writes `default_issuer: letsencrypt-dns01` whenever `letsencrypt-dns01` is among 2+ seeded `certificates.issuers` entries, **or** whenever `letsencrypt-dns01` is not in `certificates.issuers` and the cluster's local kustomizations reach an adopter-written `ClusterIssuer/letsencrypt-dns01` (writing `issuers: []` if `certificates.issuers` is empty, or keeping seeded entries like `[selfsigned]` beside `default_issuer: letsencrypt-dns01`), and updates `CLUSTER_ISSUER` in place in `kubernetes/<cluster>/cluster-vars.yaml`.
-- **Why:** Guarantees no running `v0.1`/`v0.2` app changes issuer on upgrade (including clusters combining `selfsigned` or `company-ca` with a hand-written `ClusterIssuer/letsencrypt-dns01`, or running only a hand-written `ClusterIssuer/letsencrypt-dns01`), and makes `autark8s check` pass immediately after `autark8s update`.
+- **Decided (Ahmed & Stacey, 2026-12-28 & 2026-12-29):** Upgrading to `v0.3.0` changes no running app's issuer and leaves `autark8s check` passing immediately after `autark8s update`.
+- **Why:** Existing `v0.1` and `v0.2` clusters running shipped apps took their certificates from `letsencrypt-dns01`, whether rendered from `autark8s.yaml` or written by hand.
 - **Rejected:** Letting a single seeded issuer like `[selfsigned]` silently override a hand-written `ClusterIssuer/letsencrypt-dns01`, or requiring manual edits and `cluster sync` runs after `autark8s update`.
+
+### Plain YAML scan in `autark8s update` for hand-written `ClusterIssuer/letsencrypt-dns01`
+
+- **Decided (lead & Stacey, 2026-12-29):** `ClusterCertificateIssuers` detects a hand-written `ClusterIssuer/letsencrypt-dns01` by scanning YAML files under `kubernetes/` — leaving out `generated/` folders, `kubernetes/autark8s/`, and other clusters' `kubernetes/<other>/` folders — for a document with `kind: ClusterIssuer` and `metadata.name: letsencrypt-dns01` (writing `default_issuer: letsencrypt-dns01` whenever `letsencrypt-dns01` is not the cluster's sole entry in `certificates.issuers`, and updating `CLUSTER_ISSUER` in place in `cluster-vars.yaml`).
+- **Why:** Avoids building a Kustomize graph/prefix walker in Go for a one-time migration step. If an unused file triggers a false match, `autark8s check` refuses `default_issuer` and names the line (failing safely rather than silently switching an app's issuer); names constructed via Kustomize `namePrefix`/`nameSuffix` are accepted as not matched.
+- **Rejected:** Following Kustomize `resources`, `components`, `namePrefix`, and `nameSuffix` in Go inside `autark8s update`.
 
 ### `CLUSTER_ISSUER` in `kubernetes/<cluster>/cluster-vars.yaml`
 
