@@ -15,6 +15,15 @@ efi Boot0009* UEFI PXEv4 (MAC:525400005301)	PciRoot(0x0)/Pci(0x6,0x0)/MAC(525400
 efi Boot000A* EFI Internal Shell	FvVol(7cb8bdc9-f8eb-4f34-aaea-3ee4af6516a1)/FvFile(7c04a583-9e3e-4f1c-ad65-e05268d0b4d1)
 efi Boot000B* UEFI HTTPv4 (MAC:525400005301)	PciRoot(0x0)/Pci(0x6,0x0)/MAC(525400005301,1)/IPv4(0.0.0.0,0,DHCP,0.0.0.0,0.0.0.0,0.0.0.0)/Uri(){auto_created_boot_option}
 efi Boot000C* HD(1,GPT,0a16c6a1-3f40-4508-ba73-2a5a7569f69f,0x800,0x80000)/\EFI\almalinux\shimx64.efi	HD(1,GPT,d056685a-a7e6-455f-93e7-fb56827d58b7,0x800,0x32000)/\EFI\BOOT\BOOTX64.EFI
+loader /EFI/BOOT/fbx64.efi
+loader /EFI/BOOT/BOOTX64.EFI
+loader /EFI/almalinux/mmx64.efi
+loader /EFI/almalinux/shim.efi
+loader /EFI/almalinux/shimx64-almalinux.efi
+loader /EFI/almalinux/shimx64.efi
+loader /EFI/almalinux/grub.cfg
+loader /EFI/almalinux/grubx64.efi
+loader /EFI/almalinux/BOOTX64.CSV
 drive nvme-QEMU_NVMe_Ctrl_VMSYS0001 nvme0n1
 boot440 nvme-QEMU_NVMe_Ctrl_VMSYS0001 0 0
 biosboot nvme-QEMU_NVMe_Ctrl_VMSYS0001 none

@@ -8,15 +8,17 @@ autark8s host <verb> <host>... --apply                      # the real run, with
 autark8s host <verb> <host>... [--apply] -- <arguments>     # arguments for ansible-playbook
 ```
 
-| Command          | Playbook  |
-| ---------------- | --------- |
-| `host install`   | `install` |
-| `host configure` | `host`    |
-| `host update`    | `update`  |
-| `host reboot`    | `reboot`  |
-| `host wipe`      | `wipe`    |
+| Command              | Playbook        |
+| -------------------- | --------------- |
+| `host install`       | `install`       |
+| `host configure`     | `host`          |
+| `host update`        | `update`        |
+| `host reboot`        | `reboot`        |
+| `host wipe`          | `wipe`          |
+| `host replace-drive` | `replace_drive` |
 
 - Without `--apply` it shows the dry run first. In a terminal it then asks whether to make the change; outside one it changes nothing. `host wipe` never asks.
+- `host replace-drive` takes one host and no arguments for `ansible-playbook`: [replacing a drive of a mirrored host](../procedures/replace-a-mirrored-drive.md).
 - Every named host needs its host file, and the run is limited to those hosts.
 - Before the first run on a machine, `mise run ansible-deps` installs the collections the playbooks use, pinned in `ansible/requirements.yml`.
 

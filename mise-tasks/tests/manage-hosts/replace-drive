@@ -1,0 +1,245 @@
+#!/usr/bin/env -S scripts/traced bats
+#MISE description="`autark8s host replace-drive`: its playbook and module on a host made of files"
+#MISE depends=["build:cli", "ansible-deps"]
+#MISE sources=[
+#MISE   "scripts/traced",
+#MISE   "ansible/ansible_collections/**",
+#MISE   "!**/__pycache__/**",
+#MISE ]
+#MISE outputs=[".cache/test-notes/manage-hosts-replace-drive"]
+#MISE output="summary"
+#MISE cache={enabled=true, command_inputs=["scripts/test-capabilities"]}
+# shellcheck shell=bats
+# This Source Code Form is subject to the terms of the Mozilla Public
+# License, v. 2.0. If a copy of the MPL was not distributed with this
+# file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+# Tests for `autark8s host replace-drive`: the command, its playbook, filter and module run for real, against a host made of files
+# (tests/unit/plugins/replace_drive_host.py of the collection). Its mdadm records each call with the drive it reaches. The answer
+# to `host prove mirror` comes from a stub ssh. Scenarios are those of `host replace-drive`, step one.
+
+s1=virtio-VMSYS0001 s2=virtio-VMSYS0002
+
+setup() {
+  repo=$PWD
+  host=$BATS_TEST_TMPDIR/host fx=$BATS_TEST_TMPDIR/project bin=$BATS_TEST_TMPDIR/bin
+  export HOME=$BATS_TEST_TMPDIR/home TMPDIR=$BATS_TEST_TMPDIR/tmp ANSIBLE_NOCOLOR=1 PYTHONDONTWRITEBYTECODE=1 HOST=$host
+  export ANSIBLE_COLLECTIONS_PATH=$repo/ansible:$repo/ansible/collections ANSIBLE_LOCAL_TEMP=$BATS_TEST_TMPDIR/ansible-local
+  mkdir -p "$HOME" "$TMPDIR" "$bin" "$fx/topology/hosts" "$fx/ansible/inventory/host_vars"
+  python3 -I "$repo/ansible/ansible_collections/autark8s/host/tests/unit/plugins/replace_drive_host.py" "$host" >/dev/null
+  touch "$fx/autark8s.yaml"
+  cat >"$fx/topology/hosts/m.yaml" <<YAML
+name: m
+address: 192.0.2.7
+region: west
+libvirt_uri: qemu:///system
+reserve_mib: 0
+cpus: { exclusive: [], shared: [0] }
+storage:
+  system: { on: system, boot_gib: 1, root_gib: 8, encrypted: true, fs: xfs }
+  arrays: { system: { raid: 1, drives: [$s1, $s2] } }
+  volume_groups: { vms: { on: system, encrypted: true } }
+hardware:
+  memory_mib: 1024
+  drives: [{ id: $s1, capacity_gib: 14, type: ssd, model: x }, { id: $s2, capacity_gib: 14, type: ssd, model: x }]
+YAML
+  printf 'ansible_connection: local\nansible_python_interpreter: %s\nansible_remote_tmp: %s\nreplace_drive_root: %s\n' \
+    "$(command -v python3)" "$BATS_TEST_TMPDIR/remote" "$host" >"$fx/ansible/inventory/host_vars/m.yml"
+  proof_answers
+  export PATH=$bin:$host/bin:$PATH
+  cd "$fx" || return
+}
+
+# proof_answers: what the host answers to `host prove mirror`, by the members its arrays have at that moment.
+proof_answers() {
+  cat >"$bin/ssh" <<'STUB'
+#!/usr/bin/env bash
+echo ssh >>"$HOST/proofs"
+core=336272fe3260a1c5d8b7e4f09a6c2d1b336272fe3260a1c5d8b7e4f09a6c2d1b
+printf '%s\n' "firmware bios" "mount / dm-1" "mount /boot md126" "mount /boot/efi none" "pv system dm-0" "pv vms dm-2" \
+  "slave dm-0 md127" "slave dm-1 dm-0" "slave dm-2 md125"
+for pair in virtio-VMSYS0001:vda virtio-VMSYS0002:vdb; do
+  id=${pair%:*} d=${pair#*:}
+  if [ ! -e "$HOST/sys/block/$d" ]; then echo "drive $id absent"; continue; fi
+  echo "drive $id $d"
+  if [ "$d" = vda ] && [ -e "$HOST/no-loader" ]; then echo "boot440 $id 0 0"; else echo "boot440 $id 1 2048"; fi
+  printf '%s\n' "biosboot $id ${d}1 2048 512" "coreimage $id 161 $core 82432"
+  for n in 1 2 3 4; do echo "part $d$n $d"; done
+done
+for md in md125 md126 md127; do
+  echo "md $md level=raid1 disks=2 degraded=$(cat "$HOST/sys/block/$md/md/degraded") state=clean action=$(cat "$HOST/sys/block/$md/md/sync_action") uuid=$md"
+  echo "conf ARRAY /dev/md/$md UUID=$md"
+  for m in "$HOST/sys/block/$md"/md/dev-*; do echo "member $md ${m##*/dev-} $(cat "$m/state") 0"; echo "slave $md ${m##*/dev-}"; done
+done
+printf 'monitor active\nend\n'
+STUB
+  chmod +x "$bin/ssh"
+}
+
+# replace [args]: the command on the host.
+replace() { run autark8s host replace-drive m "$@"; }
+
+# says <text>...: the output has each text.
+says() {
+  local text
+  for text in "$@"; do
+    [[ $output == *"$text"* ]] || {
+      printf 'missing: %s\n--- in:\n%s\n' "$text" "$output"; return 1
+    }
+  done
+}
+
+# refused <text>...: the command failed with those words, and no tool that writes was called.
+refused() {
+  [ "$status" -ne 0 ] || {
+    echo "$output"; return 1
+  }
+  says "refused, and nothing was changed" "$@"
+  untouched
+}
+
+untouched() {
+  [ ! -e "$host/calls" ] || {
+    cat "$host/calls"; return 1
+  }
+}
+
+# taken_out <calls>: mdadm was called for each array, and each call reached the old drive or a drive that is gone, and no other.
+taken_out() {
+  [ "$(grep -c '^mdadm ' "$host/calls")" -eq 3 ] && [ "$(sed 's/.* -> //' "$host/calls" | sort -u)" = "$1" ] || {
+    cat "$host/calls"; return 1
+  }
+}
+
+@test "scenario 1: with no flag it prints each drive and the next command, and changes nothing" {
+  replace
+  [ "$status" -eq 0 ]
+  says "$s1: vda, QEMU disk, serial VMSYS0001, 14 GiB" "$s2: vdb, QEMU disk, serial VMSYS0002, 14 GiB" "Nothing is missing" \
+    "autark8s host replace-drive m --old $s2"
+  untouched
+}
+
+@test "scenario 1: --old without --apply shows which drive goes, which stays and what would be done, and changes nothing" {
+  replace --old "$s2"
+  [ "$status" -eq 0 ]
+  says "This one goes: $s2" "This one stays: $s1" "vdb2 leaves md126 (/boot)" "dry run: nothing changed; pass --apply to make the change"
+  untouched
+}
+
+@test "scenario 2: --old takes the drive out of every array, and ends with the serial to swap and the one that stays" {
+  replace --old "$s2" --apply
+  [ "$status" -eq 0 ] || {
+    echo "$output"; return 1
+  }
+  taken_out vdb
+  [ "$(tail -n 3 <<<"$output" | head -n 2)" = "Have swapped:  serial VMSYS0002 ($s2)"$'\n'"Has to stay:   serial VMSYS0001 ($s1)" ] || {
+    echo "$output"; return 1
+  }
+}
+
+@test "scenario 2: a drive that is already gone is forgotten by every array" {
+  python3 - "$host" <<'PY'
+import os, shutil, sys
+root = sys.argv[1]
+shutil.rmtree(f"{root}/sys/block/vdb")
+links = f"{root}/dev/disk/by-id"
+for link in os.listdir(links):
+    if "VMSYS0002" in link:
+        os.unlink(f"{links}/{link}")
+PY
+  replace --old "$s2" --apply
+  [ "$status" -eq 0 ] || {
+    echo "$output"; return 1
+  }
+  taken_out gone
+  says "Have swapped:  $s2, which is already gone from the server"
+}
+
+@test "scenario 3: a good drive without a boot loader is refused, and goes through once it has one" {
+  touch "$host/no-loader"
+  replace --old "$s2" --apply
+  refused "m would not come up again after the swap, for which it is switched off" "Put the boot loader on $s1"
+  rm "$host/no-loader"
+  replace --old "$s2" --apply
+  [ "$status" -eq 0 ]
+  taken_out vdb
+}
+
+@test "scenario 4: the drive the server runs on is refused, and the one with parts missing is named" {
+  echo faulty >"$host/sys/block/md125/md/dev-vdb4/state"
+  replace --old "$s1" --apply
+  refused "$s1 is the drive m runs on, and it has to stay. $s2 is the one with parts missing: md125 (vms)"
+}
+
+@test "scenario 4: while the drives are compared after a crash, either is refused, with how far it is" {
+  echo resync >"$host/sys/block/md127/md/sync_action"
+  echo "4000 / 16000" >"$host/sys/block/md127/md/sync_completed"
+  for drive in "$s1" "$s2"; do
+    replace --old "$drive" --apply
+    refused "still compares its two drives: md127 (/) 25%" "Run the same command again when that has ended"
+  done
+}
+
+@test "scenario 8: an empty list of mounts stops it before any write, and is named" {
+  : >"$host/proc/self/mountinfo"
+  replace --old "$s2" --apply
+  refused "/proc/self/mountinfo: it is empty"
+}
+
+# The second reading is the real run's own, after the one that was shown; the third is made under the lock.
+@test "a name that moves to another drive after it was shown stops the run before any write" {
+  for reading in 2 3; do
+    rm -rf "$host" && python3 -I "$repo/ansible/ansible_collections/autark8s/host/tests/unit/plugins/replace_drive_host.py" "$host" >/dev/null
+    echo "mv sys/block/vdb sys/block/vdc; mkdir -p sys/block/vdb; ln -sfn ../../vdc dev/disk/by-id/$s2" >"$host/before-$reading"
+    replace --old "$s2" --apply
+    [ "$status" -ne 0 ]
+    says "$s2 is no longer the drive that was shown"
+    untouched
+  done
+}
+
+@test "scenario 8: a host that no longer answers is to be switched off, and the drive taken out and kept" {
+  printf '#!/bin/sh\nexec sleep 60\n' >"$bin/ssh"
+  MIRROR_LIMIT=1 replace --old "$s2" --apply
+  [ "$status" -ne 0 ]
+  says "m does not answer" "switch the server off, have that drive taken out and kept, and give the same command again"
+  untouched
+}
+
+@test "scenario 9: a run that was cut off goes on, and with nothing left it says so, changes nothing and succeeds" {
+  rm -r "$host/sys/block/md125/md/dev-vdb4" && echo 1 >"$host/sys/block/md125/md/degraded"
+  replace --old "$s2" --apply
+  [ "$status" -eq 0 ] || {
+    echo "$output"; return 1
+  }
+  [ "$(grep -c '^mdadm ' "$host/calls")" -eq 2 ]
+  rm "$host/calls"
+  replace --old "$s2" --apply
+  [ "$status" -eq 0 ]
+  says "nothing is left to take out" "Have swapped:  serial VMSYS0002 ($s2)"
+  untouched
+}
+
+@test "scenario 10: places that can't be read are listed, and refuse nothing" {
+  printf '60000 8\n70000 16\n' >"$host/sys/block/md125/md/dev-vda4/bad_blocks"
+  replace --old "$s2"
+  [ "$status" -eq 0 ]
+  says "12 KiB of md125 (vms) can't be read on $s1: that data is lost"
+}
+
+@test "when the last proof fails, it says not to have a drive swapped" {
+  echo "touch no-loader" >"$host/before-3"
+  replace --old "$s2" --apply
+  [ "$status" -ne 0 ]
+  taken_out vdb
+  says "do not have a drive swapped: nothing shows that m can start from $s1 alone"
+  [[ $output != *"Have swapped:"* ]]
+}
+
+@test "--apply without a drive, and a drive that is not the system's, are refused" {
+  replace --apply
+  [ "$status" -ne 0 ]
+  says "--apply needs --old"
+  replace --old virtio-OTHER --apply
+  refused "virtio-OTHER is not a drive of the system array of m, which has $s1 and $s2"
+}
