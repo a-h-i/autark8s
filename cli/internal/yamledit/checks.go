@@ -7,6 +7,7 @@ package yamledit
 import (
 	"bytes"
 	"slices"
+	"strings"
 
 	"gopkg.in/yaml.v3"
 )
@@ -58,70 +59,143 @@ func sameData(a, b *yaml.Node) bool {
 	return slices.EqualFunc(a.Content, b.Content, sameData)
 }
 
-// touchedOnly reports whether edited is old with the edits made, and no edit takes a byte that is to be kept.
-func touchedOnly(old, edited []byte, edits []splice, keep []int) bool {
-	for _, e := range edits {
-		if slices.ContainsFunc(keep, func(at int) bool { return e.start <= at && at < e.end }) {
+// untouched reports whether edited is old outside the ranges of the edits, with each edit's text in place of its range.
+func untouched(old, edited []byte, edits []splice) bool {
+	o, n := 0, 0
+	same := func(want []byte) bool {
+		if len(want) > len(edited)-n || !bytes.Equal(edited[n:n+len(want)], want) {
 			return false
 		}
+		n += len(want)
+		return true
 	}
-	return bytes.Equal(spliced(old, edits), edited)
+	for _, e := range edits {
+		if !same(old[o:e.start]) || !same([]byte(e.text)) {
+			return false
+		}
+		o = e.end
+	}
+	return same(old[o:]) && n == len(edited)
 }
 
-// toKeep is where each key that stays starts, and each comment that no removed entry owns.
-// It finds an entry's lines by their indent, apart from the search for what to cut.
-func (d *source) toKeep(m *yaml.Node, removed map[*yaml.Node]bool) []int {
+// cutsOnlyWhatGoes reports whether the edits cut only the removed entries, the comments they own, commas and
+// white space, and no blank line outside an entry. It tells an entry's lines apart from the search for what to cut.
+func (d *source) cutsOnlyWhatGoes(m *yaml.Node, removed map[*yaml.Node]bool, edits []splice) bool {
 	gone := map[*yaml.Node]bool{}
 	owned := map[int]bool{}
 	for i := 0; i+1 < len(m.Content); i += 2 {
-		key := m.Content[i]
+		key, value := m.Content[i], m.Content[i+1]
 		if !removed[key] {
 			continue
 		}
-		walk(key, func(n *yaml.Node) { gone[n] = true })
-		walk(m.Content[i+1], func(n *yaml.Node) { gone[n] = true })
-		first := d.line(d.offset(key))
-		last := first
-		for line := first + 1; line <= len(d.lines); line++ {
-			if d.blank(line) || d.commentOnly(line) {
-				continue
-			}
-			indent := len(d.lead(line))
-			start := d.body[d.lineStart(line)+indent]
-			if indent < key.Column-1 || indent == key.Column-1 && start != '}' && start != ']' {
-				break
-			}
-			last = line
+		last := key.Line
+		for _, part := range []*yaml.Node{key, value} {
+			walk(part, func(n *yaml.Node) {
+				gone[n] = true
+				last = max(last, n.Line)
+			})
 		}
-		for line := d.above(d.offset(key)); line <= last; line++ {
-			if !d.keptOn(m, removed, line) {
-				owned[line] = true
-			}
+		if m.Style&yaml.FlowStyle != 0 || value.Style&yaml.FlowStyle != 0 {
+			last = d.closingLine(d.offset(value), last)
 		}
-	}
-	if m.Style&yaml.FlowStyle != 0 {
-		_, closing := d.braces(m)
-		for line, at := range d.comments {
-			if at > closing {
-				delete(owned, line)
-			}
+		if m.Style&yaml.FlowStyle == 0 {
+			last = d.indentedUntil(last, key.Column-1)
+		}
+		last = d.scalarsUntil(key.Line, last)
+		for line := key.Line; line <= last; line++ {
+			owned[line] = true
+		}
+		for line := key.Line - 1; line >= 1 && d.leads(d.offset(key)) && d.startsWith(line, "#"); line-- {
+			owned[line] = true
 		}
 	}
-	var keep []int
-	for line, at := range d.comments {
-		if !owned[line] {
-			keep = append(keep, at)
-		}
-	}
+	kept := map[int]bool{}
+	shared := map[int]bool{}
 	walk(d.root, func(n *yaml.Node) {
 		if n.Kind != yaml.MappingNode || gone[n] {
 			return
 		}
 		for i := 0; i < len(n.Content); i += 2 {
 			if !gone[n.Content[i]] {
-				keep = append(keep, d.offset(n.Content[i]))
+				kept[d.offset(n.Content[i])] = true
+				// Only an entry of the same map can share a removed entry's comment.
+				shared[n.Content[i].Line] = shared[n.Content[i].Line] || n == m
 			}
 		}
 	})
-	return keep
+	// An empty map's braces give way to a block; no byte of another map's closing brace and after may go.
+	open, closing := -1, len(d.body)
+	if m.Style&yaml.FlowStyle != 0 {
+		open, closing, _ = d.braces(m)
+	}
+	emptied := -1
+	if len(m.Content) == 0 {
+		emptied, closing = closing, len(d.body)
+	}
+	for _, e := range edits {
+		if e.end > e.start && e.end > closing {
+			return false
+		}
+		for at := e.start; at < e.end; at++ {
+			line := d.line(at)
+			separator := strings.IndexByte(" \t\r\n,", d.body[at]) >= 0
+			brace := emptied >= 0 && (at == open || at == emptied)
+			comment := d.body[at] == '#' && d.inComment(at)
+			if kept[at] || !owned[line] && !brace && (d.blank(line) || !separator) || comment && shared[line] {
+				return false
+			}
+		}
+	}
+	return true
+}
+
+func (d *source) startsWith(line int, prefixes ...string) bool {
+	rest := d.body[d.lineStart(line)+len(d.lead(line)) : d.lineEnd(line)]
+	return slices.ContainsFunc(prefixes, func(p string) bool { return bytes.HasPrefix(rest, []byte(p)) })
+}
+
+// indentedUntil is the last line of an entry of a block map: those after it that are indented deeper than its key.
+func (d *source) indentedUntil(last, column int) int {
+	for line := last + 1; line <= len(d.lines); line++ {
+		if d.blank(line) || d.startsWith(line, "#") {
+			continue
+		}
+		indent := len(d.lead(line))
+		if indent < column || indent == column && !d.startsWith(line, "}", "]") {
+			break
+		}
+		last = line
+	}
+	return last
+}
+
+// scalarsUntil is the last line of an entry with the quoted and block scalars that start in it.
+func (d *source) scalarsUntil(first, last int) int {
+	for start, end := range d.opaque {
+		if line := d.line(start); first <= line && line <= last {
+			last = max(last, d.line(end-1))
+		}
+	}
+	return last
+}
+
+// closingLine is the line where the brackets that the value opens are closed, from at least the given line.
+func (d *source) closingLine(value, last int) int {
+	depth := 0
+	for at := value; at < len(d.body) && (d.line(at) <= last || depth > 0); at++ {
+		if end, quoted := d.opaque[at]; quoted {
+			at = end - 1
+		} else if !d.inComment(at) {
+			switch d.body[at] {
+			case '{', '[':
+				depth++
+			case '}', ']':
+				if depth--; depth < 0 {
+					return max(last, d.line(at))
+				}
+			}
+		}
+		last = max(last, d.line(at))
+	}
+	return last
 }

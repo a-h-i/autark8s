@@ -80,7 +80,7 @@ That snapshot is from before #1842 (`d5d3b9a2`), so its two commands are not cou
 
 `yamledit.Apply` edits by position, and `vswitch cluster add` and `remove` are on it. How it works is in [the project model](../../the-project-model.md#how-the-vswitch-file-is-written). `hetzner vswitch sync` still writes the same file with the encoder, until [7.3](#73-the-save-of-hetzner-vswitch-sync).
 
-The module's new code is about 870 lines, and replaces about 320. That is one of the signs named under [Why edits by position](#why-edits-by-position), so **the maintainer is asked again before 7.2.**
+The module's new code is about 1,000 lines, and replaces about 320. That is one of the signs named under [Why edits by position](#why-edits-by-position), so **the maintainer is asked again before 7.2.**
 
 ## The iterations after 7.1
 

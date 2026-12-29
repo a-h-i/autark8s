@@ -6,7 +6,9 @@ package yamledit
 
 import (
 	"bytes"
+	"errors"
 	"fmt"
+	"maps"
 	"slices"
 	"strings"
 	"unicode/utf8"
@@ -72,6 +74,11 @@ func Apply(text []byte, change Change) ([]byte, error) {
 			return nil, change.refuse(key.Line, "the entry has an explicit mapping key, `?`")
 		}
 	}
+	if m.Style&yaml.FlowStyle != 0 {
+		if _, _, ok := d.braces(m); !ok {
+			return nil, change.refuse(m.Line, "the braces of the map can't be found")
+		}
+	}
 	var edits []splice
 	switch {
 	case len(removed) > 0 && braced:
@@ -88,14 +95,26 @@ func Apply(text []byte, change Change) ([]byte, error) {
 	if len(edits) == 0 {
 		return text, nil
 	}
-	out := spliced(body, edits)
+	unkept := change.refuse(m.Line, "the edit would change more than was asked")
+	if !ordered(edits, len(body)) {
+		return nil, unkept
+	}
+	if out, ok := d.checked(text, spliced(body, edits), change, m, removed, edits); ok {
+		return out, nil
+	}
+	return nil, unkept
+}
+
+// checked is the edited text, when both checks take it: every edit reaches the caller through it.
+func (d *source) checked(text, out []byte, change Change, m *yaml.Node, removed map[*yaml.Node]bool, edits []splice) ([]byte, bool) {
+	full := out
 	if bytes.HasPrefix(text, byteOrderMark) {
-		out = append(slices.Clone(byteOrderMark), out...)
+		full = append(slices.Clone(byteOrderMark), out...)
 	}
-	if !means(text, out, change) || !touchedOnly(body, bytes.TrimPrefix(out, byteOrderMark), edits, d.toKeep(m, removed)) {
-		return nil, change.refuse(m.Line, "the edit would change more than was asked")
+	if !means(text, full, change) || !untouched(d.body, out, edits) || !d.cutsOnlyWhatGoes(m, removed, edits) {
+		return nil, false
 	}
-	return out, nil
+	return full, true
 }
 
 // CheckText refuses a text whose lines can't be told apart by their bytes: not UTF-8, or line ends other than all LF or all CRLF.
@@ -155,17 +174,12 @@ func render(entries []Entry) ([]string, error) {
 	return items, nil
 }
 
-// flow writes a value on one line, with the spaces inside braces that the starters have.
+// flow writes on one line what the commands put: a map, an empty list or a plain value.
 func flow(value any) (string, error) {
-	var parts []string
 	switch v := value.(type) {
 	case map[string]any:
-		keys := make([]string, 0, len(v))
-		for k := range v {
-			keys = append(keys, k)
-		}
-		slices.Sort(keys)
-		for _, k := range keys {
+		var parts []string
+		for _, k := range slices.Sorted(maps.Keys(v)) {
 			item, err := render([]Entry{{Key: k, Value: v[k]}})
 			if err != nil {
 				return "", err
@@ -177,14 +191,10 @@ func flow(value any) (string, error) {
 		}
 		return "{ " + strings.Join(parts, ", ") + " }", nil
 	case []any:
-		for _, element := range v {
-			part, err := flow(element)
-			if err != nil {
-				return "", err
-			}
-			parts = append(parts, part)
+		if len(v) > 0 {
+			return "", errors.New("only an empty list can be put")
 		}
-		return "[" + strings.Join(parts, ", ") + "]", nil
+		return "[]", nil
 	}
 	out, err := yaml.Marshal(value)
 	return strings.TrimSuffix(string(out), "\n"), err

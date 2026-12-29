@@ -168,10 +168,16 @@ func (d *source) firstOnLine(offset int) bool {
 	return len(bytes.TrimSpace(d.body[d.lineStart(d.line(offset)):offset])) == 0
 }
 
-// above is the first line of the comments directly above the one the offset starts, or the offset's line.
+// leads reports whether only white space, or a comma before it, is before the offset on its line.
+func (d *source) leads(offset int) bool {
+	before := bytes.TrimSpace(d.body[d.lineStart(d.line(offset)):offset])
+	return len(before) == 0 || string(before) == ","
+}
+
+// above is the first line of the comments directly above an entry that leads its line, or the entry's line.
 func (d *source) above(offset int) int {
 	top := d.line(offset)
-	for d.firstOnLine(offset) && top > 1 && d.commentOnly(top-1) {
+	for d.leads(offset) && top > 1 && d.commentOnly(top-1) {
 		top--
 	}
 	return top

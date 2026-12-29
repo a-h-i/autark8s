@@ -150,6 +150,7 @@ No iteration changes how a file is saved. Whoever does, answers:
 - **A column counts characters:** the value in `é: {k: v}` is at column 4, and at byte 5 (run).
 - **Lines:** the parser ends a line at a lone CR too, and `yamledit.LineStart` only at LF (`yamledit/yamledit.go:149`).
 - **An anchor that changes, changes its aliases,** also those the edit did not name (run by the reviewer).
+- **Removing an anchored entry can retarget an alias** to an earlier anchor of the same name, and the text still parses. A comparison of kinds, tags and values passes it when the two anchored values are equal in those, or differ only below an alias (run by the reviewer on `yamledit.Apply`). A vSwitch file holds no alias. 7.2's alias checks have to compare the target.
 - **`topology.Validate` gives one error** for the file, with its faults as lines of one text (`topology/validation.go:74`). The tree of faults it reads has the place and the kind of each, and they are not handed on. The place holds the number in a list: `known_hosts: [1, okay]` and `[okay, 2]` give the same fault at `/0` and at `/1` (run).
 
 ## What the libraries can keep

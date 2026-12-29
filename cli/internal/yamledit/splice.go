@@ -82,9 +82,9 @@ func (d *source) removeLines(m *yaml.Node, removed map[*yaml.Node]bool) []splice
 	return cuts
 }
 
-// joined merges cuts that meet, and keeps a text without a last line end that way.
+// joined puts the cuts in order, merges those that meet, and leaves a text without a last line end that way.
 func (d *source) joined(cuts []splice) []splice {
-	slices.SortStableFunc(cuts, func(a, b splice) int { return cmp.Compare(a.start, b.start) })
+	slices.SortFunc(cuts, func(a, b splice) int { return cmp.Compare(a.start, b.start) })
 	var out []splice
 	for _, c := range cuts {
 		if n := len(out); n > 0 && c.start <= out[n-1].end {
@@ -94,7 +94,9 @@ func (d *source) joined(cuts []splice) []splice {
 		out = append(out, c)
 	}
 	if n := len(out); n > 0 && out[n-1].end == len(d.body) && !bytes.HasSuffix(d.body, []byte("\n")) && out[n-1].start > 0 {
-		out[n-1].start = d.lineEnd(d.line(out[n-1].start) - 1)
+		if line := d.line(out[n-1].start) - 1; !d.blank(line) {
+			out[n-1].start = d.lineEnd(line)
+		}
 	}
 	return out
 }
@@ -102,6 +104,7 @@ func (d *source) joined(cuts []splice) []splice {
 // valueEnd is the offset after the value that starts at from, inside braces or a brace itself.
 func (d *source) valueEnd(from int) int {
 	depth := 0
+	from = d.content(from)
 	i := from
 	for i < len(d.body) {
 		if end, ok := d.opaque[i]; ok {
@@ -135,18 +138,33 @@ func (d *source) valueEnd(from int) int {
 	return from + len(bytes.TrimRight(d.body[from:i], " \t\r\n"))
 }
 
-// braces is where the map's own braces are.
-func (d *source) braces(m *yaml.Node) (open, closing int) {
-	at := d.offset(m)
-	open = at + bytes.IndexByte(d.body[at:], '{')
-	return open, d.valueEnd(open) - 1
+// content is where the value that starts at the offset goes on after its anchor and tag.
+func (d *source) content(offset int) int {
+	i := d.next(offset)
+	for i < len(d.body) && (d.body[i] == '&' || d.body[i] == '!') {
+		for i < len(d.body) && strings.IndexByte(" \t\r\n", d.body[i]) < 0 {
+			i++
+		}
+		i = d.next(i)
+	}
+	return i
 }
 
-// member is a run of removed entries of a map in braces that share their lines.
-type member struct{ start, end int }
+// braces is where the map's own braces are, when both can be told.
+func (d *source) braces(m *yaml.Node) (open, closing int, ok bool) {
+	open = d.content(d.offset(m))
+	if open >= len(d.body) || d.body[open] != '{' {
+		return 0, 0, false
+	}
+	closing = d.valueEnd(open) - 1
+	return open, closing, closing > open && closing < len(d.body) && d.body[closing] == '}'
+}
 
-func (d *source) removeInBraces(m *yaml.Node, removed map[*yaml.Node]bool) []splice {
-	var runs []member
+// run is removed entries of a map in braces that share their lines, from the first key to the end of the last value.
+type run struct{ start, end int }
+
+func (d *source) runs(m *yaml.Node, removed map[*yaml.Node]bool) []run {
+	var out []run
 	previous := false
 	for i := 0; i+1 < len(m.Content); i += 2 {
 		key := m.Content[i]
@@ -155,34 +173,37 @@ func (d *source) removeInBraces(m *yaml.Node, removed map[*yaml.Node]bool) []spl
 			continue
 		}
 		start, end := d.offset(key), d.valueEnd(d.offset(m.Content[i+1]))
-		if n := len(runs); previous && d.line(runs[n-1].end-1) == d.line(start) {
-			runs[n-1].end = end
+		if n := len(out); previous && d.line(out[n-1].end-1) == d.line(start) {
+			out[n-1].end = end
 		} else {
-			runs = append(runs, member{start, end})
+			out = append(out, run{start, end})
 		}
 		previous = true
 	}
+	return out
+}
+
+func (d *source) removeInBraces(m *yaml.Node, removed map[*yaml.Node]bool) []splice {
 	var cuts []splice
-	for _, r := range runs {
-		cuts = append(cuts, d.removeMember(m, removed, r))
+	for _, r := range d.runs(m, removed) {
+		cuts = append(cuts, d.removeRun(m, removed, r)...)
 	}
 	cuts = d.joined(cuts)
-	open, closing := d.braces(m)
-	if len(removed) == len(m.Content)/2 && d.onlyInside(cuts, open, closing) {
+	open, closing, _ := d.braces(m)
+	if len(removed) == len(m.Content)/2 && d.emptied(cuts, open, closing) {
 		return []splice{{start: open + 1, end: closing}}
 	}
 	return cuts
 }
 
-// onlyInside reports whether the cuts hold every comment between the braces.
-func (d *source) onlyInside(cuts []splice, open, closing int) bool {
-	for _, at := range d.comments {
-		held := slices.ContainsFunc(cuts, func(c splice) bool { return c.start <= at && at < c.end })
-		if open < at && at < closing && !held {
-			return false
-		}
+// emptied reports whether the cuts leave nothing between the braces but white space without a blank line.
+func (d *source) emptied(cuts []splice, open, closing int) bool {
+	within := make([]splice, len(cuts))
+	for i, c := range cuts {
+		within[i] = splice{start: c.start - open - 1, end: c.end - open - 1}
 	}
-	return true
+	rest := spliced(d.body[open+1:closing], within)
+	return len(bytes.TrimSpace(rest)) == 0 && bytes.Count(rest, []byte("\n")) <= 1
 }
 
 // keptOn reports whether an entry that stays starts on the line.
@@ -195,39 +216,68 @@ func (d *source) keptOn(m *yaml.Node, removed map[*yaml.Node]bool, line int) boo
 	return false
 }
 
-// removeMember cuts the run's lines where it has them to itself, and else its bytes with one comma.
-func (d *source) removeMember(m *yaml.Node, removed map[*yaml.Node]bool, r member) splice {
+// spaces is the offset after the spaces and tabs from the given one.
+func (d *source) spaces(offset int) int {
+	for offset < len(d.body) && (d.body[offset] == ' ' || d.body[offset] == '\t') {
+		offset++
+	}
+	return offset
+}
+
+// removeRun cuts the run's lines where it has them to itself, and else its bytes and the comments above it.
+// The one comma that goes with it is cut apart from it, so nothing that stands between them is taken.
+func (d *source) removeRun(m *yaml.Node, removed map[*yaml.Node]bool, r run) []splice {
+	line := d.line(r.end - 1)
 	comma := d.next(r.end)
 	hasComma := comma < len(d.body) && d.body[comma] == ','
-	line := d.line(r.end - 1)
+	commaHere := hasComma && d.line(comma) == line
 	after := r.end
-	if hasComma && d.line(comma) == line {
+	if commaHere {
 		after = comma + 1
 	}
 	rest := bytes.TrimSpace(d.body[after:d.lineEnd(line)])
-	if d.firstOnLine(r.start) && (len(rest) == 0 || rest[0] == '#') && (!hasComma || d.line(comma) == line) {
-		return splice{start: d.lineStart(d.above(r.start)), end: d.lineStart(line + 1)}
-	}
-	cut := splice{start: r.start, end: r.end}
-	if hasComma {
-		cut.end = comma + 1
-		for cut.end < len(d.body) && (d.body[cut.end] == ' ' || d.body[cut.end] == '\t') {
-			cut.end++
+	prefix := strings.TrimSpace(string(d.body[d.lineStart(d.line(r.start)):r.start]))
+	leadingComma := prefix == ","
+	above := d.lineStart(d.above(r.start))
+	if (prefix == "" || leadingComma) && (len(rest) == 0 || rest[0] == '#') && !(leadingComma && commaHere) {
+		cuts := []splice{{start: above, end: d.lineStart(line + 1)}}
+		if hasComma && !commaHere && !leadingComma {
+			cuts = append(cuts, splice{start: comma, end: d.spaces(comma + 1)})
 		}
-	} else if before := d.previous(r.start); d.body[before] == ',' {
-		cut.start = before
+		return cuts
 	}
-	at := cut.end
-	for at < len(d.body) && (d.body[at] == ' ' || d.body[at] == '\t') {
-		at++
+	var cuts []splice
+	if above < d.lineStart(d.line(r.start)) {
+		cuts = append(cuts, splice{start: above, end: d.lineStart(d.line(r.start))})
 	}
-	if d.inComment(at) && !d.keptOn(m, removed, d.line(at)) {
-		cut.end = d.lineEnd(d.line(at))
+	entry := splice{start: r.start, end: r.end}
+	var following []splice
+	if commaHere {
+		entry.end = d.spaces(comma + 1)
+	} else if hasComma {
+		following = []splice{{start: comma, end: d.spaces(comma + 1)}}
+	} else if before := d.previous(r.start); d.body[before] == ',' && d.line(before) == d.line(r.start) {
+		entry.start = before
 	}
-	if cut.end >= d.lineEnd(d.line(cut.end)) {
-		cut.start = len(bytes.TrimRight(d.body[:cut.start], " \t"))
+	if at := d.spaces(entry.end); d.inComment(at) && !d.keptOn(m, removed, d.line(at)) {
+		entry.end = d.lineEnd(d.line(at))
 	}
-	return cut
+	if entry.end >= d.lineEnd(d.line(entry.end)) {
+		entry.start = len(bytes.TrimRight(d.body[:entry.start], " \t"))
+	}
+	return append(append(cuts, entry), following...)
+}
+
+// ordered reports whether the edits lie in the text, one after the other.
+func ordered(edits []splice, length int) bool {
+	done := 0
+	for _, e := range edits {
+		if e.start < done || e.end < e.start || e.end > length {
+			return false
+		}
+		done = e.end
+	}
+	return true
 }
 
 // put adds the items after the map's entries, or as its first.
@@ -238,7 +288,11 @@ func (d *source) put(m *yaml.Node, braced bool, parent *yaml.Node, items []strin
 	}
 	last := len(m.Content) - 2
 	if !braced {
-		indent := strings.Repeat(" ", m.Content[0].Column-1)
+		first := d.offset(m.Content[0])
+		if d.explicit(m.Content[0]) {
+			first = d.previous(first)
+		}
+		indent := strings.Repeat(" ", first-d.lineStart(d.line(first)))
 		at := d.lineEnd(d.entryEnd(m.Content[last], m.Content[last+1]))
 		return []splice{{start: at, end: at, text: eol + indent + strings.Join(items, eol+indent)}}
 	}
@@ -246,14 +300,17 @@ func (d *source) put(m *yaml.Node, braced bool, parent *yaml.Node, items []strin
 	end := d.valueEnd(d.offset(m.Content[last+1]))
 	comma := d.next(end)
 	hasComma := d.body[comma] == ','
-	_, closing := d.braces(m)
-	if !d.firstOnLine(key) || d.line(closing) == d.line(end-1) {
+	open, closing, _ := d.braces(m)
+	if d.line(closing) == d.line(end-1) {
 		if hasComma {
-			return []splice{{start: comma + 1, end: comma + 1, text: " " + strings.Join(items, ", ")}}
+			return []splice{{start: comma + 1, end: comma + 1, text: " " + strings.Join(items, ", ") + ","}}
 		}
 		return []splice{{start: end, end: end, text: ", " + strings.Join(items, ", ")}}
 	}
 	indent := d.lead(d.line(key))
+	if d.line(key) == d.line(open) {
+		indent += "  "
+	}
 	text := eol + indent + strings.Join(items, ","+eol+indent)
 	if hasComma {
 		at := d.lineEnd(d.line(comma))
@@ -266,9 +323,9 @@ func (d *source) put(m *yaml.Node, braced bool, parent *yaml.Node, items []strin
 // putFirst starts a block where the empty braces stand in a block, and else writes inside them.
 func (d *source) putFirst(m *yaml.Node, braced bool, parent *yaml.Node, items []string) []splice {
 	eol := d.eol()
-	open, closing := d.braces(m)
+	open, closing, _ := d.braces(m)
 	inner := string(d.body[open+1 : closing])
-	if !braced && strings.TrimSpace(inner) == "" {
+	if !braced && strings.TrimSpace(inner) == "" && strings.Count(inner, "\n") <= 1 {
 		if d.firstOnLine(open) {
 			indent := d.lead(d.line(open))
 			return []splice{{start: open, end: closing + 1, text: strings.Join(items, eol+indent)}}

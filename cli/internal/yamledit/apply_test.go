@@ -9,6 +9,8 @@ import (
 	"strings"
 	"testing"
 	"unicode/utf16"
+
+	"gopkg.in/yaml.v3"
 )
 
 const (
@@ -84,7 +86,6 @@ func TestApplyEditsAMapInBraces(t *testing.T) {
 	apply(t, line, remove("production"), "clusters: {ci: {addresses: []}} # group\n")
 	apply(t, line, remove("production", "ci"), "clusters: {} # group\n")
 	apply(t, line, put("b"), "clusters: {ci: {addresses: []}, production: {addresses: []}, b: { addresses: [] }} # group\n")
-	apply(t, "clusters: {a: {},}\n", put("b"), "clusters: {a: {}, b: { addresses: [] }}\n")
 	apply(t, "{ name: x, clusters: { a: {} } }\n", remove("a"), "{ name: x, clusters: {} }\n")
 
 	const over = "clusters: {\n  # about a\n  a: {}, # beside a\n  # about b\n  b: {\n    addresses: []\n  },\n\n  # detached\n\n  c: {addresses: [\"}\"]} # beside c\n}\n"
@@ -217,27 +218,164 @@ func TestMeansRefusesAnotherResult(t *testing.T) {
 	}
 }
 
-func TestTouchedOnlyRefusesAnotherEdit(t *testing.T) {
-	const old = "clusters:\n  # kept\n  ci: {}\n  b: {}\n"
-	cut := func(from, to string) splice {
-		start := strings.Index(old, from)
-		return splice{start: start, end: start + len(to), text: ""}
-	}
-	keep := []int{strings.Index(old, "# kept"), strings.Index(old, "ci:")}
-	good := []splice{cut("  b:", "  b: {}\n")}
-	if !touchedOnly([]byte(old), []byte("clusters:\n  # kept\n  ci: {}\n"), good, keep) {
+func TestUntouchedRefusesAByteChangedOutsideTheRanges(t *testing.T) {
+	const old = "a: 1\nb: 2\n"
+	edits := []splice{{start: 5, end: 10}}
+	if !untouched([]byte(old), []byte("a: 1\n"), edits) {
 		t.Error("the named range is refused")
 	}
-	for name, c := range map[string]struct {
-		text  string
-		edits []splice
-	}{
-		"a byte outside the ranges": {"clusters:\n  # kept\n  ci: []\n", good},
-		"a lost comment":            {"clusters:\n  ci: {}\n  b: {}\n", []splice{cut("  # kept", "  # kept\n")}},
-		"a lost key":                {"clusters:\n  # kept\n  b: {}\n", []splice{cut("  ci:", "  ci: {}\n")}},
-	} {
-		if touchedOnly([]byte(old), []byte(c.text), c.edits, keep) {
+	for name, edited := range map[string]string{"changed": "a: 9\n", "cut short": "a: 1", "added to": "a: 1\nc\n"} {
+		if untouched([]byte(old), []byte(edited), edits) {
 			t.Errorf("%s is taken", name)
 		}
 	}
+}
+
+func TestCutsOnlyWhatGoes(t *testing.T) {
+	const block = "clusters:\n  a: {}\n  # detached\n\n  # above\n  b: {} # beside\n  c: {}\n"
+	const braces = "clusters: {\n  a: {}, b: {} # shared\n  # detached\n\n  , c: {}\n} # map\n"
+	for _, c := range []struct {
+		name, text, remove, from, to string
+		ok                           bool
+	}{
+		{"its comments and line", block, "b", "  # above", "  c:", true},
+		{"a blank line", block, "b", "\n  # above", "  c:", false},
+		{"a detached comment", block, "b", "  # detached", "  # above", false},
+		{"a key that stays", block, "b", "  # above", "{}\n", false},
+		{"its bytes", braces, "b", "b: {}", " # shared", true},
+		{"a comment it shares", braces, "b", "b: {}", "\n  # detached", false},
+		{"a comma apart", braces, "c", ", c", " c:", true},
+		{"a comment before its comma", braces, "c", "  # detached", ", c", false},
+		{"the comment after the closing brace", braces, "c", " # map", "\n", false},
+	} {
+		d, err := read([]byte(c.text))
+		if err != nil {
+			t.Fatal(err)
+		}
+		m := Get(d.root, "clusters")
+		start := strings.Index(c.text, c.from)
+		edits := []splice{{start: start, end: start + strings.Index(c.text[start:], c.to)}}
+		if c.name == "a key that stays" || c.name == "the comment after the closing brace" {
+			edits[0].end = len(c.text) - 1
+		}
+		if d.cutsOnlyWhatGoes(m, map[*yaml.Node]bool{Key(m, c.remove): true}, edits) != c.ok {
+			t.Errorf("%s: cutting %q, want taken %v", c.name, c.text[edits[0].start:edits[0].end], c.ok)
+		}
+	}
+}
+
+func TestApplyCutsNothingBetweenAnEntryAndItsComma(t *testing.T) {
+	const first = "clusters: {\n  ci: {addresses: []}\n    # detached\n\n    , prod: {addresses: []}\n} # map\n"
+	apply(t, first, remove("ci"), "clusters: {\n    # detached\n\n    prod: {addresses: []}\n} # map\n")
+	apply(t, first, remove("ci", "prod"), "clusters: {\n    # detached\n\n} # map\n")
+	const shared = "clusters: &group {\n\n  prod: {addresses: []}, # beside\n  ci: {addresses: []}} # map\n"
+	apply(t, shared, remove("ci"), "clusters: &group {\n\n  prod: {addresses: []}, # beside\n  } # map\n")
+	apply(t, "clusters: {\n  a: {}\n  , b: {}, c: {}}\n", remove("b"), "clusters: {\n  a: {}\n  , c: {}}\n")
+}
+
+func TestApplyFindsABraceOutsideComments(t *testing.T) {
+	apply(t, "clusters: &g # {\n  {}\n", put("b"), "clusters: &g # {\n  b: { addresses: [] }\n")
+	apply(t, "clusters: &g # {\n  {ci: {}}\n", remove("ci"), "clusters: &g # {\n  {}\n")
+}
+
+func TestApplyKeepsBlankLinesInsideBraces(t *testing.T) {
+	const both = "clusters: &group {\n\n  ci: {addresses: []},\tprod: {addresses: []}\n} # map\n"
+	apply(t, both, remove("ci", "prod"), "clusters: &group {\n\n} # map\n")
+	apply(t, "clusters: {\n\n}\n", put("b"), "clusters: {\n\n  b: { addresses: [] }\n}\n")
+	apply(t, "clusters:\n  b: {}\n\n  ci: {}", remove("ci"), "clusters:\n  b: {}\n\n")
+}
+
+func TestApplyTakesTheCommentAboveAnEntryThatSharesItsLine(t *testing.T) {
+	const text = "clusters: &group {\n  # above\n  ci: {addresses: []},\tprod: {addresses: []}\n} # map\n"
+	apply(t, text, remove("ci"), "clusters: &group {\n  prod: {addresses: []}\n} # map\n")
+}
+
+// A comment beside an entry on the line of the map's own key goes with the entry.
+func TestApplyTakesTheCommentBesideAnEntryOnTheMapsLine(t *testing.T) {
+	const text = "clusters: &group {ci: {}, # beside\n  prod: {}\n} # map\n"
+	apply(t, text, remove("ci"), "clusters: &group {\n  prod: {}\n} # map\n")
+	apply(t, text, remove("ci", "prod"), "clusters: &group {} # map\n")
+}
+
+// A comment beside the last entry stays beside it, not beside the one put after it.
+func TestApplyPutsBelowTheCommentBesideTheLastEntry(t *testing.T) {
+	apply(t, "clusters: {a: {},\n  b: {} # beside b\n}\n", put("c"), "clusters: {a: {},\n  b: {}, # beside b\n  c: { addresses: [] }\n}\n")
+	apply(t, "clusters: {a: {} # beside a\n}\n", put("c"), "clusters: {a: {}, # beside a\n  c: { addresses: [] }\n}\n")
+	apply(t, "clusters: {\n  a: {}\n  , b: {} # beside b\n}\n", put("c"),
+		"clusters: {\n  a: {}\n  , b: {}, # beside b\n  c: { addresses: [] }\n}\n")
+}
+
+// The end of a removed entry is where its value ends, at whatever indent that is written.
+func TestApplyTakesAnEntryToTheEndOfItsValue(t *testing.T) {
+	apply(t, "clusters:\n  a: 'q\n    # r'\n  b: {}\n", remove("a"), "clusters:\n  b: {}\n")
+	apply(t, "clusters:\n  a: {n: b\n c}\n  b: {}\n", remove("a"), "clusters:\n  b: {}\n")
+}
+
+// The put entry would fall inside the text that the last one keeps to the end of the file.
+func TestApplyRefusesAnEditThatChangesAValue(t *testing.T) {
+	got, err := Apply([]byte("clusters:\n  a: |+\n    t\n\nv: 1\n"), put("b"))
+	const want = "line 2: the edit would change more than was asked; add `b: { addresses: [] }` under clusters by hand"
+	if err == nil || err.Error() != want || got != nil {
+		t.Errorf("%q, %v", got, err)
+	}
+}
+
+// Cuts that the editor should never make, given to the path that every edit of Apply takes.
+func TestAWrongCutNeverReachesTheCaller(t *testing.T) {
+	const text = "clusters:\n  a: {}\n  # detached\n\n  b: {}\n  c: {}\n"
+	d, err := read([]byte(text))
+	if err != nil {
+		t.Fatal(err)
+	}
+	m := Get(d.root, "clusters")
+	removed := map[*yaml.Node]bool{Key(m, "b"): true}
+	cut := func(from, to, with string) []splice {
+		start := strings.Index(text, from)
+		return []splice{{start: start, end: strings.Index(text, to), text: with}}
+	}
+	check := func(edits []splice, out []byte) ([]byte, bool) {
+		return d.checked([]byte(text), out, remove("b"), m, removed, edits)
+	}
+	good := cut("  b:", "  c:", "")
+	got, ok := check(good, spliced(d.body, good))
+	if !ok || string(got) != "clusters:\n  a: {}\n  # detached\n\n  c: {}\n" {
+		t.Errorf("the entry's own lines: %q, %v", got, ok)
+	}
+	for name, edits := range map[string][]splice{
+		"a detached comment too": cut("  # detached", "  c:", ""),
+		"the blank line too":     cut("\n  b:", "  c:", ""),
+		"another value left":     cut("  b:", "  c:", "  d: {}\n"),
+		"nothing cut":            nil,
+	} {
+		if got, ok := check(edits, spliced(d.body, edits)); ok {
+			t.Errorf("%s is taken: %q", name, got)
+		}
+	}
+	corrupted := "clusters:\n  a: {}\n  # corrupted\n\n  c: {}\n"
+	if got, ok := check(good, []byte(corrupted)); ok {
+		t.Errorf("a byte changed outside the cut is taken: %q", got)
+	}
+}
+
+func TestEditsOutOfTheTextOrAcrossEachOtherAreRefused(t *testing.T) {
+	for name, edits := range map[string][]splice{
+		"past the end":   {{start: 5, end: 11}},
+		"ends before":    {{start: 5, end: 4}},
+		"cross each":     {{start: 2, end: 6}, {start: 5, end: 8}},
+		"starts below 0": {{start: -1, end: 2}},
+	} {
+		if ordered(edits, 10) {
+			t.Errorf("%s is taken", name)
+		}
+	}
+}
+
+func TestApplyPutsBesideAnExplicitFirstKey(t *testing.T) {
+	const text = "clusters: # map\n  ? ci\n  : {addresses: []}\n"
+	apply(t, text, put("b"), text+"  b: { addresses: [] }\n")
+}
+
+func TestApplyKeepsATrailingComma(t *testing.T) {
+	apply(t, "clusters: {a: {},}\n", put("b"), "clusters: {a: {}, b: { addresses: [] },}\n")
+	apply(t, "clusters: {a: {}, b: {},}\n", remove("b"), "clusters: {a: {}, }\n")
 }
