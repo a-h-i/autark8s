@@ -108,14 +108,14 @@ missing: a new VM for small-cp-3" ]
 @test "--dead takes a stage's own breaks, and no other stage or variant" {
   require_cluster_tools
   local args
-  for args in "survivor --dead moved --break remove" "survivor --dead moved --break etcd" "survivor --dead dropped --break dropped" "survivor --dead mixed --break etcd" \
-    "lost --three --dead moved --break remove" "lost --three --dead moved --break join" "rebuild --three --dead moved --break remove"; do
+  for args in "survivor --dead moved --break dead" "survivor --dead moved --break etcd" "survivor --dead dropped --break dropped" "survivor --dead mixed --break etcd" \
+    "lost --three --dead moved --break dead" "lost --three --dead moved --break join" "rebuild --three --dead moved --break dead"; do
     # shellcheck disable=SC2086 # The words are the arguments.
     run env STUB_NO_CLUSTER=1 "$repo/tests/e2e/run" $args
     [ "$status" -eq 1 ]
     [[ "$output" == *"stage needs DNS, registry and OIDC users"* ]]
   done
-  for args in "survivor --dead" "survivor --dead gone" "survivor --break remove" "survivor --dead moved --break dropped" "survivor --dead dropped --break etcd" "survivor --dead mixed --break dropped" \
+  for args in "survivor --dead" "survivor --dead gone" "survivor --break dead" "survivor --dead moved --break remove" "survivor --dead moved --break dropped" "survivor --dead dropped --break etcd" "survivor --dead mixed --break dropped" \
     "lost --dead moved" "lost --three --dead dropped" "deadhost --dead moved"; do
     # shellcheck disable=SC2086 # The words are the arguments.
     run "$repo/tests/e2e/run" $args

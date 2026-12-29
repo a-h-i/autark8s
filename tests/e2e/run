@@ -12,10 +12,10 @@
 #        tests/e2e/run move3 [--keep] [--break quorum|etcd|nodes|pods|flux|api|disk|gone|settled|replace|newhost]
 #        tests/e2e/run lost3 [--keep] [--break loss|quorum|plan|nodes|pods|flux|settled|cilium]
 #        tests/e2e/run quorum [--keep] [--break loss|snapshot|start|begun|alone]
-#        tests/e2e/run survivor [--dead moved|dropped|mixed] [--keep] [--break snapshot|gone|recover|object|secret|claim|gap|plan|etcd|pod|settled|remove|dropped]
+#        tests/e2e/run survivor [--dead moved|dropped|mixed] [--keep] [--break snapshot|gone|recover|object|secret|claim|gap|plan|etcd|pod|settled|dead|dropped]
 #        tests/e2e/run restore [--keep] [--break down|bootstrap|recover|kubelet|nodes|pods|flux|object|marker|secret|mint|nosnapshot|sync]
-#        tests/e2e/run lost [--three [--dead moved]] [--keep] [--break down|bootstrap|recover|kubelet|nodes|pods|scheduling|flux|object|marker|secret|claim|mint|nosnapshot|sync|join|remove]
-#        tests/e2e/run rebuild [--three [--dead moved]] [--keep] [--break down|bootstrap|etcd|worker|nodes|flux|pods|lost|data|sync|join|remove]
+#        tests/e2e/run lost [--three [--dead moved]] [--keep] [--break down|bootstrap|recover|kubelet|nodes|pods|scheduling|flux|object|marker|secret|claim|mint|nosnapshot|sync|join|dead]
+#        tests/e2e/run rebuild [--three [--dead moved]] [--keep] [--break down|bootstrap|etcd|worker|nodes|flux|pods|lost|data|sync|join|dead]
 #        tests/e2e/run deadhost [--keep] [--break off|remove|plan|etcd|nodes|dns|flux|pods|settled|object]
 #        tests/e2e/run deadhost-snapshot [--keep] [--break off|remove|plan|dropped|etcd|nodes|dns|flux|pods|settled|object|marker|secret|claim]
 #        tests/e2e/run deadhost-no-snapshot [--keep] [--break off|remove|plan|etcd|nodes|dns|flux|pods|settled|lost|data]
@@ -116,7 +116,7 @@
 #             With --dead the servers of the two lose their power for good, and both control planes move to a fourth host or are dropped;
 #             with mixed one dies with its server, and the other is lost on a host that answers
 #             (tests/e2e/deadquorum.sh). It adds the breaks:
-#     remove     sync makes a plan once no dead host is in the project
+#     dead       sync makes a plan once no dead host is in the project
 #     dropped    the dropped control planes are in neither the topology nor the cluster
 #   restore   runs cluster, then destroys the etcd data of the small cluster's only control plane and restores it from a snapshot by the
 #             commands of docs/runbooks/restore-etcd-after-quorum-is-lost.md, and judges:
@@ -253,10 +253,10 @@ usage="usage: tests/e2e/run services [--keep] [--break trust|state|repository|is
        tests/e2e/run move3 [--keep] [--break quorum|etcd|nodes|pods|flux|api|disk|gone|settled|replace|newhost]
        tests/e2e/run lost3 [--keep] [--break loss|quorum|plan|nodes|pods|flux|settled|cilium]
        tests/e2e/run quorum [--keep] [--break loss|snapshot|start|begun|alone]
-       tests/e2e/run survivor [--dead moved|dropped|mixed] [--keep] [--break snapshot|gone|recover|object|secret|claim|gap|plan|etcd|pod|settled|remove|dropped]
+       tests/e2e/run survivor [--dead moved|dropped|mixed] [--keep] [--break snapshot|gone|recover|object|secret|claim|gap|plan|etcd|pod|settled|dead|dropped]
        tests/e2e/run restore [--keep] [--break down|bootstrap|recover|kubelet|nodes|pods|flux|object|marker|secret|mint|nosnapshot|sync]
-       tests/e2e/run lost [--three [--dead moved]] [--keep] [--break down|bootstrap|recover|kubelet|nodes|pods|scheduling|flux|object|marker|secret|claim|mint|nosnapshot|sync|join|remove]
-       tests/e2e/run rebuild [--three [--dead moved]] [--keep] [--break down|bootstrap|etcd|worker|nodes|flux|pods|lost|data|sync|join|remove]
+       tests/e2e/run lost [--three [--dead moved]] [--keep] [--break down|bootstrap|recover|kubelet|nodes|pods|scheduling|flux|object|marker|secret|claim|mint|nosnapshot|sync|join|dead]
+       tests/e2e/run rebuild [--three [--dead moved]] [--keep] [--break down|bootstrap|etcd|worker|nodes|flux|pods|lost|data|sync|join|dead]
        tests/e2e/run deadhost [--keep] [--break off|remove|plan|etcd|nodes|dns|flux|pods|settled|object]
        tests/e2e/run deadhost-snapshot [--keep] [--break off|remove|plan|dropped|etcd|nodes|dns|flux|pods|settled|object|marker|secret|claim]
        tests/e2e/run deadhost-no-snapshot [--keep] [--break off|remove|plan|etcd|nodes|dns|flux|pods|settled|lost|data]
@@ -352,18 +352,18 @@ while [[ $# -gt 0 ]]; do
     --dead)
       case $E2E_STAGE:$E2E_THREE:${2:-} in
         survivor:false:moved)
-          breaks='snapshot|recover|object|secret|claim|gap|plan|pod|settled|remove|etcd'
+          breaks='snapshot|recover|object|secret|claim|gap|plan|pod|settled|dead|etcd'
           E2E_HOSTS=(small-host small-host-2 small-host-3 small-host-4) E2E_LARGE_HOSTS=(small-host-2 small-host-4)
           E2E_HOST_MEMORY_MIB=${caller_memory:-51200} E2E_HOST_DISK_GIB=${caller_disk:-64}
           ;;
         survivor:false:mixed)
-          breaks='snapshot|recover|object|secret|claim|gap|plan|pod|settled|remove|etcd'
+          breaks='snapshot|recover|object|secret|claim|gap|plan|pod|settled|dead|etcd'
           E2E_HOSTS=(small-host small-host-2 small-host-3 small-host-4)
           E2E_HOST_MEMORY_MIB=${caller_memory:-43008} E2E_HOST_DISK_GIB=${caller_disk:-64}
           ;;
-        survivor:false:dropped) breaks='snapshot|recover|object|secret|claim|gap|plan|pod|settled|remove|dropped' ;;
+        survivor:false:dropped) breaks='snapshot|recover|object|secret|claim|gap|plan|pod|settled|dead|dropped' ;;
         lost:true:moved | rebuild:true:moved)
-          breaks+='|remove'
+          breaks+='|dead'
           E2E_HOSTS=(small-host small-host-2 small-host-3 small-host-4)
           E2E_HOST_MEMORY_MIB=${caller_memory:-43008} E2E_HOST_DISK_GIB=${caller_disk:-64}
           ;;

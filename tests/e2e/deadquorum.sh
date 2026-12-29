@@ -100,11 +100,11 @@ e2e_deadquorum_off() {
   done
 }
 
-# Step 2 of the page, for each dead host in turn. --break remove leaves the last one in the project.
+# Step 2 of the page, for each dead host in turn. --break dead leaves the last one in the project.
 e2e_deadquorum_remove() {
   local pair file=$E2E_PROJECT/topology/clusters/small.yaml
   for D_DEAD in "${N_DEAD[@]}"; do
-    if [[ $D_DEAD == "${N_DEAD[-1]}" ]] && e2e_broken "$E2E_STAGE:remove"; then continue; fi
+    if [[ $D_DEAD == "${N_DEAD[-1]}" ]] && e2e_broken "$E2E_STAGE:dead"; then continue; fi
     D_MOVES=() D_DROP=''
     for pair in "${N_MOVES[@]}"; do
       [[ $(VM=${pair%%=*} yq '.node_pools.controlplane.nodes[strenv(VM)].host' "$file") != "$D_DEAD" ]] || D_MOVES+=("$pair")
@@ -143,7 +143,7 @@ e2e_deadquorum_reach() {
   done
 }
 
-# The page's yes to the sync, with the hosts gone. --break plan taints talos_cluster; --break remove meets the dead host that is still listed.
+# The page's yes to the sync, with the hosts gone. --break plan taints talos_cluster; --break dead meets the dead host that is still listed.
 e2e_deadquorum_sync() {
   local dry=$E2E_WORK/sync-deadquorum.log stops
   if e2e_broken "$E2E_STAGE:plan" || e2e_broken "$E2E_STAGE:bootstrap"; then
