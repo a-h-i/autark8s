@@ -1,14 +1,14 @@
 # A vSwitch: the provider's private network between servers, and the clusters on it.
-name: {{ name .Name }}{{ if .ID }}
+name: {{ text .Name }}{{ if .ID }}
 provider_id: {{ .ID }}{{ end }}
 vlan: {{ .VLAN }}
 # Keep the order of subnets: the position of a subnet sets its routing table on the nodes.
 subnets:{{ if not .Subnets }} []{{ end }}
 {{- range .Subnets }}
-  - { ip: {{ .IP }}, mask: {{ .Mask }}, gateway: {{ .Gateway }} }
+  - { ip: {{ text .IP }}, mask: {{ .Mask }}, gateway: {{ text .Gateway }} }
 {{- end }}
 # Every node of each cluster here is on the vSwitch. addresses: the public addresses the cluster may hand out.
 clusters:{{ if not .Clusters }} {}{{ end }}
 {{- range .Clusters }}
-  {{ name . }}: { addresses: [] }
+  {{ text . }}: { addresses: [] }
 {{- end }}

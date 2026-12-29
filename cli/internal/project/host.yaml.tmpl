@@ -1,8 +1,8 @@
 # A host: what the server is, and what it offers the VMs.
-name: {{ name .Name }}
-region: {{ .Region }}{{ if .ProviderID }}
+name: {{ text .Name }}
+region: {{ text .Region }}{{ if .ProviderID }}
 provider_id: {{ .ProviderID }}{{ end }}
-address: {{ .Address }}
+address: {{ text .Address }}
 libvirt_uri: qemu+ssh://root@{{ .Address }}/system
 # Memory the host keeps for itself, in MiB.
 reserve_mib: 8192
@@ -21,13 +21,13 @@ cpus:
     prefix: {{ . }}
 {{- end }}
 {{- with .Uplink.Gateway }}
-    gateway: {{ . }}
+    gateway: {{ text . }}
 {{- end }}
 {{- end }}
 {{- with .Drives }}
   drives:
 {{- range . }}
-    - id: {{ .ID }}
+    - id: {{ text .ID }}
       capacity_gib: {{ .CapacityGiB }}
       type: {{ .Type }}
       model: {{ quote .Model }}
