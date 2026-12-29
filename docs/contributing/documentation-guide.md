@@ -141,7 +141,7 @@ The measure is the reader, never a count of links, sentences or items: what they
 - **To do something** (get started, capabilities, runbooks, procedures, troubleshooting): only what the task needs.
 - **To understand a term** (concepts): a brief explanation, and how to tell which case applies to them. How autark8s uses it, and why, is in `design/`.
 - **To look something up** (project, CLI, playbooks): every field, flag and default, in tables.
-- **To dig into how and why** (`design/`, `design/research/` included): what section 11 says, at the length it needs.
+- **To dig into how and why** (`design/`, and `design/research/`, which `web-docs/nav.yaml` excludes from Architecture and the website): what section 11 says, at the length it needs.
 
 Whoever hands a page to the maintainer has read it once as its reader would, and has fixed what stood in that reader's way.
 
