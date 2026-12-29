@@ -185,7 +185,7 @@ func TestASopsFailureThatIsNoMissingRuleIsNotBlamedOnTheRules(t *testing.T) {
 
 // The stand-ins write what they are given back transformed; no message here holds an error's text, which a fault would leave a value in.
 func TestAFailureOfSopsWithAGeneratedKeySaysNothingSopsWrote(t *testing.T) {
-	const want = "encrypt tofu/x.sops.yaml: sops: exit status 3; to see what SOPS says, run this with each --generate <key> given as a plain <key>: nothing is generated then"
+	const want = "encrypt tofu/x.sops.yaml: sops: exit status 3; to see what SOPS says, run this with each --generate <key> given as a plain <key>: nothing is generated then, and if that run succeeds, remove the file it made before you run this again"
 	escaped := regexp.MustCompile(`\\u00([0-9a-f]{2})`)
 	decoded := func(text string) string {
 		return escaped.ReplaceAllStringFunc(text, func(e string) string {

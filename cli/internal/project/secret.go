@@ -88,7 +88,7 @@ func (s NewSecret) encrypt(ctx context.Context, env tool.Env, rel string, plain 
 	if len(s.Generate) > 0 {
 		encrypted, err := secrets.EncryptWithoutStderr(ctx, env, rel, plain)
 		if err != nil && ctx.Err() == nil {
-			return nil, fmt.Errorf("%w; to see what SOPS says, run this with each --generate <key> given as a plain <key>: nothing is generated then", err)
+			return nil, fmt.Errorf("%w; to see what SOPS says, run this with each --generate <key> given as a plain <key>: nothing is generated then, and if that run succeeds, remove the file it made before you run this again", err)
 		}
 		return encrypted, err
 	}
