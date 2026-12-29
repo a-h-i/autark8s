@@ -62,7 +62,7 @@ The rules are in [what sync does with a version](../../design/kubernetes-upgrade
 
 ## When it stops
 
-A step that takes more than 10 minutes is stopped, and the command says which one. A failure or an interrupt stops it too. When it is the upgrade that stops, not its dry run, the command lists the components that this run finished on each node. What an earlier run finished may be missing from the list. A node that was in the middle of a step may still finish it by itself. A sync has then applied nothing of its plan. Run what the last lines name, which carries on from there: the same sync, or `autark8s cluster upgrade <cluster> --apply` and then the sync once every machine config already names the new version.
+A step that takes more than 10 minutes is stopped, and the command says which one. A failure or an interrupt stops it too. When it is the upgrade that stops, not its dry run, the command lists the components that this run finished on each node. What an earlier run finished may be missing from the list. A node that was in the middle of a step may still finish it by itself. A sync has then applied nothing of its plan. Run what the last lines name, `autark8s cluster upgrade <cluster>` and then `autark8s cluster sync <cluster>`: the upgrade carries on from there.
 
 When the dry run keeps failing and another change can't wait, set `kubernetes_version` back to what the nodes run, commit it and sync.
 

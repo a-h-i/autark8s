@@ -74,7 +74,7 @@ func upgradeCommand() *cobra.Command {
 				return err
 			}
 			u.kept = "no version changed"
-			u.again = func() string { return fmt.Sprintf("run `autark8s cluster upgrade %s` again", name) }
+			u.again = fmt.Sprintf("run `autark8s cluster upgrade %s` again", name)
 			return u.do(cmd.Context())
 		},
 	}
@@ -91,8 +91,8 @@ type upgrading struct {
 	dir string
 	// kept says what a dry run that ends the run leaves.
 	kept string
-	// again begins the line on carrying on, asked once the upgrade has stopped.
-	again func() string
+	// again begins the line on carrying on.
+	again string
 }
 
 // newUpgrading is a run to the version of the cluster's file, with a certificate that outlasts it written into dir.
@@ -258,14 +258,14 @@ func (u upgrading) listDone(p upgrade.Progress) {
 
 // carryOn says how a stopped upgrade carries on; fault when the check found one, which the lines above name.
 func (u upgrading) carryOn(p upgrade.Progress, fault bool) {
-	out, again := u.cmd.ErrOrStderr(), u.again()
+	out := u.cmd.ErrOrStderr()
 	if fault {
-		fmt.Fprintf(out, "%s once that is fixed: it carries on from there\n", again)
+		fmt.Fprintf(out, "%s once that is fixed: it carries on from there\n", u.again)
 		return
 	}
 	healthy := "the cluster is healthy"
 	if step := p.Step(); step.Node != "" {
 		healthy = u.node(step.Node) + " is healthy"
 	}
-	fmt.Fprintf(out, "%s: it carries on from there once %s\n", again, healthy)
+	fmt.Fprintf(out, "%s: it carries on from there once %s\n", u.again, healthy)
 }

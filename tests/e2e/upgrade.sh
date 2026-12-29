@@ -142,8 +142,8 @@ e2e_judge_upgrade_cutoff() {
   e2e_upgrade_interrupt cutoff "$log" sync
   first=$(e2e_upgrade_address small-cp-1)
   grep -qE "^  small-cp-1 \($first\): kube-apiserver" "$log" || e2e_fail cutoff "it must list what is done on each node"
-  grep -qF "none of the plan's changes are made. Run \`autark8s cluster sync small\` again: it carries on from there once " "$log" \
-    || e2e_fail cutoff "it must say that the plan's changes are not made, and that the next sync carries on"
+  grep -qF "none of the plan's changes are made. Run \`autark8s cluster upgrade small\`, then \`autark8s cluster sync small\`: it carries on from there once " "$log" \
+    || e2e_fail cutoff "it must say that the plan's changes are not made, and name the upgrade command"
   [[ $(e2e_upgrade_versions | grep -c "kubelet $E2E_BUILT") == 4 ]] || e2e_fail cutoff "the interrupt must come before the kubelets"
   e2e_upgrade_patched no || e2e_fail cutoff "the patch must not be applied"
 }

@@ -27,8 +27,8 @@ const (
 	nowThePlan     = "all 4 nodes of ci are Ready on Kubernetes v1.37.4\nupgraded ci to Kubernetes v1.37.4: now the plan's changes\n"
 	stillRuns      = "nothing changed: ci still runs Kubernetes v1.36.8"
 	noneMade       = "none of the plan's changes are made"
-	syncAgain      = "none of the plan's changes are made. Run `autark8s cluster sync ci` again"
-	cp2Healthy     = syncAgain + ": it carries on from there once small-cp-2 (10.32.1.12) is healthy\n"
+	wayOnCI        = "none of the plan's changes are made. Run `autark8s cluster upgrade ci`, then `autark8s cluster sync ci`"
+	cp2Healthy     = wayOnCI + ": it carries on from there once small-cp-2 (10.32.1.12) is healthy\n"
 	stopDryRun     = talosFailed + "; no version changed, and " + noneMade
 )
 
@@ -212,7 +212,7 @@ func TestAnUpgradeThatStopsLeavesThePlanAndTheNextSyncCarriesOn(t *testing.T) {
 		"the check finds a fault": {func(t *testing.T, p skewProject) {
 			p.cluster().replay(t, "upgrade", "interrupted-at-a-kubelet")
 			p.cluster().unhealthyEtcd(t, "10.32.1.12")
-		}, talosFailed, syncAgain + " once that is fixed: it carries on from there\n"},
+		}, talosFailed, wayOnCI + " once that is fixed: it carries on from there\n"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			p := behindAMinor(t)
@@ -285,7 +285,7 @@ func TestAKubeletBehindStopsThePlanAndAnotherFaultDoesNot(t *testing.T) {
 		p := behindAMinor(t)
 		p.cluster().duringTheUpgrade(t, p.cluster().becomes(t, "nodes.out", behind(t, recorded(t), "small-worker-1")))
 		out, err := p.sync(t, noTerminal(), "--apply")
-		want := "ci is not on Kubernetes v1.37.4 on every node, and none of the plan's changes are made: run `autark8s cluster sync ci` again"
+		want := "ci is not on Kubernetes v1.37.4 on every node, and none of the plan's changes are made: run " + upgradeThenSyncCI
 		if err == nil || err.Error() != want {
 			t.Errorf("got %v:\n%s", err, out)
 		}
@@ -405,7 +405,7 @@ func (p skewProject) movesConfigs(t *testing.T) string {
 	return script
 }
 
-const upgradeThenSyncCI = "`autark8s cluster upgrade ci --apply`, then `autark8s cluster sync ci`"
+const upgradeThenSyncCI = "`autark8s cluster upgrade ci`, then `autark8s cluster sync ci`"
 
 func TestAStopWithEveryConfigOnTheVersionNamesTheUpgradeCommand(t *testing.T) {
 	p := behindAMinor(t)

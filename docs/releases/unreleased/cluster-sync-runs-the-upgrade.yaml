@@ -1,7 +1,7 @@
 component: Breaking
 kind: cli
 body: |-
-  In v0.2.4 a sync upgraded nothing. Now, where only an upgrade keeps the cluster from `kubernetes_version`, `autark8s cluster sync` runs `talosctl`'s dry run, asks once, upgrades one component and one node at a time, and then applies the plan it showed. With `--apply` it does both without asking. The dry run changes no version, but it pulls the new images onto every node and applies each control plane's machine config again, also in a sync without `--apply` or one answered `n`. That holds for a plan with nothing else to change, and for any sync after a merged change of `kubernetes_version`. It does not upgrade beside a lost node or without etcd's quorum, and never goes back a version.
+  In v0.2.4 a sync upgraded nothing. Now, where only an upgrade keeps the cluster from `kubernetes_version`, `autark8s cluster sync` runs `talosctl`'s dry run, asks once, upgrades one component and one node at a time, and then applies the plan it showed. With `--apply` it does both without asking. That holds for a plan with nothing else to change, and for any sync after a merged change of `kubernetes_version`. It does not upgrade beside a lost node or without etcd's quorum, and never goes back a version. The dry run changes no version, but it pulls the new images onto every node and applies each control plane's machine config again, also in a sync without `--apply` or one answered `n`.
 custom:
   Title: |-
     `autark8s cluster sync` upgrades Kubernetes when the cluster's file is ahead of its nodes.
