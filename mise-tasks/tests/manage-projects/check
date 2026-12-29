@@ -3469,3 +3469,101 @@ environment_of() {
   MISE_TASK_SKIP='' run environment_of format
   [[ $output == *"ANSIBLE_COLLECTIONS_PATH=$BATS_TEST_TMPDIR/collections"* ]]
 }
+
+@test "certificate-issuers reserves the cluster key even without a topology" {
+  mkdir -p "$fx/kubernetes/settings"
+  for name in dns operator-oidc; do
+    printf 'data: {CLUSTER_ISSUER: private}\n' >"$fx/kubernetes/settings/$name-vars.yaml"
+  done
+  run autark8s_check --root "$fx" --only certificate-issuers
+  [ "$status" -ne 0 ]
+  [[ "$output" == *dns-vars.yaml* && "$output" == *operator-oidc-vars.yaml* ]]
+}
+
+@test "certificate-issuers checks the default even without certificates" {
+  project
+  yq -i '.certificates = {"issuers": [], "default_issuer": "missing"}' "$fx/topology/clusters/ci.yaml"
+  run autark8s_check --root "$fx" --only certificate-issuers
+  [ "$status" -ne 0 ]
+  [[ "$output" == *ci.yaml*default_issuer*missing* ]]
+}
+
+@test "certificate-issuers resolves each cluster separately and counts waiting and hand-written issuers" {
+  project
+  cluster_folder other
+  local apps=$fx/kubernetes/ci/apps topo=$fx/topology/clusters/ci.yaml
+  mkdir -p "$apps"
+  printf 'resources: [objects.yaml]\n' >"$apps/kustomization.yaml"
+  cat >"$apps/objects.yaml" <<'YAML'
+apiVersion: cert-manager.io/v1
+kind: ClusterIssuer
+metadata: {name: private}
+---
+apiVersion: cert-manager.io/v1
+kind: Certificate
+metadata: {name: listener}
+spec:
+  issuerRef: {kind: ClusterIssuer, name: "${CLUSTER_ISSUER}"}
+---
+apiVersion: cert-manager.io/v1
+kind: Certificate
+metadata: {name: second}
+spec:
+  issuerRef: {kind: ClusterIssuer, group: cert-manager.io, name: waiting}
+YAML
+  yq -i '.data.CLUSTER_ISSUER = "private"' "$fx/kubernetes/other/cluster-vars.yaml"
+  yq -i '.certificates.issuers = ["waiting", "another"]' "$topo"
+  run autark8s_check --root "$fx" --only certificate-issuers
+  [ "$status" -ne 0 ]
+  [[ "$output" == *listener*default_issuer*ci.yaml* ]]
+  yq -i '.data.CLUSTER_ISSUER = "private"' "$fx/kubernetes/ci/cluster-vars.yaml"
+  yq -i '.certificates.default_issuer = "private"' "$topo"
+  run autark8s_check --root "$fx" --only certificate-issuers
+  [ "$status" -eq 0 ]
+  yq -i '.certificates.issuers = []' "$topo"
+  run autark8s_check --root "$fx" --only certificate-issuers
+  [ "$status" -ne 0 ]
+  [[ "$output" == *second*waiting*private* ]]
+}
+
+@test "certificate-issuers excludes stale generated names only in configs with topology" {
+  project
+  local configs=$fx/kubernetes/ci/configs
+  mkdir -p "$configs/generated"
+  printf 'resources: [generated/clusterissuers.yaml, listener.yaml]\n' >"$configs/kustomization.yaml"
+  printf 'apiVersion: cert-manager.io/v1\nkind: ClusterIssuer\nmetadata: {name: stale}\n' >"$configs/generated/clusterissuers.yaml"
+  cat >"$configs/listener.yaml" <<'YAML'
+apiVersion: cert-manager.io/v1
+kind: Certificate
+metadata: {name: listener}
+spec:
+  issuerRef: {kind: ClusterIssuer, name: stale}
+YAML
+  run autark8s_check --root "$fx" --only certificate-issuers
+  [ "$status" -ne 0 ]
+  [[ "$output" == *listener*stale*"no ClusterIssuers"* ]]
+  rm "$fx/topology/clusters/ci.yaml"
+  run autark8s_check --root "$fx" --only certificate-issuers
+  [ "$status" -eq 0 ]
+}
+
+@test "certificate-issuers ignores local and external issuers and gives default advice only for the cluster variable" {
+  project
+  local apps=$fx/kubernetes/ci/apps i=0
+  mkdir -p "$apps"
+  printf 'resources: [objects.yaml]\n' >"$apps/kustomization.yaml"
+  for ref in 'name: local' 'kind: Issuer, name: local' 'kind: ClusterIssuer, name: remote, group: example.org'; do
+    i=$((i + 1))
+    printf '%s\n' '---' 'apiVersion: cert-manager.io/v1' 'kind: Certificate' "metadata: {name: listener-$i}" "spec: {issuerRef: {$ref}}" >>"$apps/objects.yaml"
+  done
+  run autark8s_check --root "$fx" --only certificate-issuers
+  [ "$status" -eq 0 ]
+  printf '%s\n' '---' 'apiVersion: cert-manager.io/v1' 'kind: Certificate' 'metadata: {name: test}' 'spec: {issuerRef: {kind: ClusterIssuer, name: "${OTHER}"}}' >>"$apps/objects.yaml"
+  run autark8s_check --root "$fx" --only certificate-issuers
+  [ "$status" -ne 0 ]
+  [[ "$output" == *Certificate/test* && "$output" != *certificates.issuers* ]]
+  sed_file 's/OTHER/CLUSTER_ISSUER/' "$apps/objects.yaml"
+  run autark8s_check --root "$fx" --only certificate-issuers
+  [ "$status" -ne 0 ]
+  [[ "$output" == *Certificate/test*certificates.issuers*ci.yaml* ]]
+}

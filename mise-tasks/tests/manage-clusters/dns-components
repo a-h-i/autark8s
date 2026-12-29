@@ -259,7 +259,7 @@ generated_dns() {
   mkdir -p trust
   cp "$repo/fixture-projects/forgejo/trust/fixture-root.pem" trust/private-ca.pem
   yq -i '.certificates.issuers.private-ca = {"acme": {"server": "https://acme.corp.internal:8443/acme/acme/directory", "challenge": "dns01", "ca_roots": ["trust/private-ca.pem"]}}' autark8s.yaml
-  yq -i '.certificates.issuers += ["private-ca"]' topology/clusters/observability.yaml
+  yq -i '.certificates.issuers += ["private-ca"] | .certificates.default_issuer = "private-ca"' topology/clusters/observability.yaml
   run autark8s cluster sync observability --files-only
   [ "$status" -eq 0 ] || {
     echo "$output"; return 1
