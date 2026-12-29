@@ -17,3 +17,12 @@ From the spike of the Kubernetes upgrade plan, 2026-12-26 (branch `upgrade-conta
 - **Not tried there:** Flux's controllers, a HelmRelease, a DaemonSet with the node's paths such as Alloy's, one control plane.
 - **Cilium can't run in them.** The kernel refuses every eBPF map and program in a rootless container, with every capability given: `mount bpffs` is denied, `map create failed: Operation not permitted`, a program load ends in `-EPERM`. The platform's Cilium 1.20.6 stops in `mount-bpf-fs`, and with every optional eBPF feature off the agent still exits. No Helm value changes it. This plan's own spike, 2026-12-26: branch `cilium-container-spike`, `spike/cilium-containers/REPORT.md`, on Fedora 45 with kernel 7.3.10 and podman 6.2.1.
 - **So a cluster's Flux layers can't become Ready there:** the controllers layer holds Cilium. Not tried: rootful podman, a BPF token, Flux's layer on flannel without Cilium.
+
+## A tenant without an Alertmanager config
+
+Read on 2026-12-29 in the source of Mimir 3.2.7, the version of the pinned chart `mimir-distributed` 6.2.3. Not seen live.
+
+- The chart sets a fallback config, one receiver that sends nowhere (`values.yaml`, `alertmanager.fallbackConfig`).
+- To use it for a tenant with no config, Mimir first stores an empty config for the tenant (`pkg/alertmanager/multitenant.go`, `alertmanagerFromFallbackConfig`).
+- The platform keeps the configs in local storage (`cli/internal/component/starters/lgtm/alertmanager-patch.yaml:18-21`), which is read-only (`pkg/alertmanager/alertstore/local/store.go`, `SetAlertConfig`). The store fails, and Mimir answers that tenant's requests with a 500, "Failed to initialize the Alertmanager".
+- A config that is there and blank takes the fallback without a write (`multitenant.go`, `setConfig`).
