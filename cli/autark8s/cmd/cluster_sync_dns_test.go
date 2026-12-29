@@ -239,6 +239,8 @@ func TestSyncKeepsARootThatMakesItsDNSWhenTheProjectStatesNone(t *testing.T) {
 
 func TestSyncCheckRefusesWhatTheDriverCantMakeWithoutDecrypting(t *testing.T) {
 	p, _ := newDNSProject(t)
+	const vars = "kubernetes/ci/cluster-vars.yaml"
+	p.write(t, vars, p.read(t, vars)+"  CLUSTER_ISSUER: letsencrypt-dns01\n")
 	out, err := p.sync(t, noTerminal(), "--check")
 	if err == nil || !strings.Contains(err.Error(), "dns.zones.dev.example.com has a parent, so autark8s makes it, and the driver of main can't make zones") {
 		t.Fatalf("got %v\n%s", err, out)

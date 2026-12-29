@@ -117,6 +117,9 @@ func (s NewSecret) checkPlace(root, rel string) error {
 	if _, err := os.Stat(topology.ClusterFile(root, cluster)); err != nil {
 		return fmt.Errorf("%s: no cluster's key applies there; put it in a cluster's own folder", rel)
 	}
+	if err := topology.RefusedName(root, topology.ClusterKind, cluster); err != nil {
+		return err
+	}
 	if !secretName.MatchString(s.Secret) {
 		return fmt.Errorf("under kubernetes/ the file is a Secret: add --k8s-secret <namespace>/<name>")
 	}

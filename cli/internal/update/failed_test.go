@@ -100,6 +100,60 @@ func TestAnUpdateWhoseFirstStepFailsCanBeAbortedOrContinued(t *testing.T) {
 	}
 }
 
+func TestContinueAfterAFailedStepAsksToStageOrStashThePersonsOwnChanges(t *testing.T) {
+	t.Parallel()
+	for _, then := range []string{"stage", "stash", "abort"} {
+		t.Run(then, func(t *testing.T) {
+			root := newProject(t, pinned, "a")
+			commitFiles(t, root, map[string]string{"my notes.txt": "old\n", "gone.txt": "old\n"})
+			start := git(t, root, "rev-parse", "HEAD")
+			o := failingAtV003()
+			if _, err := runUpdate(t, root, o); err == nil || !strings.Contains(err.Error(), "network down") {
+				t.Fatalf("error %v, want the step's", err)
+			}
+			write(t, root, "my notes.txt", "mine\n")
+			if err := os.Remove(filepath.Join(root, "gone.txt")); err != nil {
+				t.Fatal(err)
+			}
+			before := git(t, root, "status", "--porcelain")
+
+			res, err := runWith(t, root, o, update.Continue)
+			want := "these tracked files have unstaged changes that no step of the update reported as its own; " +
+				"in " + root + ", stage each with `git add <file>` to commit it with the update, or set it aside with `git stash push -- <file>`, then run --continue again:\n" +
+				"  gone.txt\n  my notes.txt"
+			if err == nil || err.Error() != want {
+				t.Fatalf("error %v, want:\n%s\noutput:\n%s", err, want, res.out)
+			}
+			if git(t, root, "rev-parse", "HEAD") != start || git(t, root, "status", "--porcelain") != before {
+				t.Errorf("a refused --continue changed the project:\n%s", git(t, root, "status", "--porcelain"))
+			}
+
+			switch then {
+			case "stage":
+				git(t, root, "add", "gone.txt")
+				git(t, root, "add", "my notes.txt")
+				continued(t, root, start, o, "added.txt", "mise.toml", "my notes.txt", "gone.txt")
+			case "stash":
+				git(t, root, "stash", "push", "--", "gone.txt")
+				git(t, root, "stash", "push", "--", "my notes.txt")
+				continued(t, root, start, o, "added.txt", "mise.toml")
+				if got := git(t, root, "diff", "--name-only", start, "HEAD", "--", "gone.txt", "my notes.txt"); got != "" {
+					t.Errorf("the commit holds what was stashed:\n%s", got)
+				}
+				git(t, root, "stash", "pop")
+				git(t, root, "stash", "pop")
+				if got := git(t, root, "diff", "--name-only", "HEAD"); got != "gone.txt\nmy notes.txt" {
+					t.Errorf("the stashes brought back:\n%s", got)
+				}
+			case "abort":
+				if _, err := runWith(t, root, o, update.Abort); err == nil || !strings.HasSuffix(err.Error(), "first:\n  gone.txt\n  my notes.txt") {
+					t.Errorf("abort: error %v, want one that names both files", err)
+				}
+			}
+		})
+	}
+}
+
 // It changes PATH, so it is not parallel.
 func TestAnAbortWhoseGitWasInterruptedIsNotDone(t *testing.T) {
 	root := newProject(t, pinned, "a")
@@ -151,6 +205,40 @@ func TestAnUpdateWhoseCommitAHookRefusesCanBeAbortedOrContinued(t *testing.T) {
 				continued(t, root, start, o, "added.txt", "mise.toml")
 			}
 		})
+	}
+}
+
+func TestAChangeStashedAfterAHookRefusedTheCommitComesBackAlone(t *testing.T) {
+	t.Parallel()
+	root := newProject(t, pinned, "a")
+	commitFiles(t, root, map[string]string{"notes.txt": "old\n"})
+	hook := filepath.Join(root, ".git", "hooks", "pre-commit")
+	write(t, root, ".git/hooks/pre-commit", "#!/bin/sh\nexit 1\n")
+	if err := os.Chmod(hook, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	locks := 0
+	o := update.Options{Releases: releases(pinned, "v0.0.3"), Run: func(dir, name string, args ...string) error {
+		if name == "mise" && slices.Equal(args, []string{"lock"}) {
+			locks++
+			write(t, dir, "mise.lock", strings.Repeat("locked\n", locks))
+		}
+		return nil
+	}}
+	if _, err := runUpdate(t, root, o); err == nil || !strings.Contains(err.Error(), "git commit") {
+		t.Fatalf("error %v, want the commit's", err)
+	}
+	if err := os.Remove(hook); err != nil {
+		t.Fatal(err)
+	}
+	write(t, root, "notes.txt", "mine\n")
+	git(t, root, "stash", "push", "--", "notes.txt")
+	if res, err := runWith(t, root, o, update.Continue); err != nil {
+		t.Fatalf("continue: %v\n%s", err, res.out)
+	}
+	git(t, root, "stash", "pop")
+	if got := git(t, root, "status", "--porcelain"); got != "M notes.txt" {
+		t.Errorf("the stash brought back:\n%s", got)
 	}
 }
 

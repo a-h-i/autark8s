@@ -14,6 +14,7 @@ import (
 	"net/http/httptest"
 	"net/netip"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -76,6 +77,16 @@ func cli(args ...string) (int, string, string) {
 	var stdout, stderr bytes.Buffer
 	status := run(context.Background(), args, &stdout, &stderr)
 	return status, stdout.String(), stderr.String()
+}
+
+func TestAFailureIsPrintedWithoutTerminalControls(t *testing.T) {
+	fakeEngine(t, func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusInternalServerError)
+		_ = json.NewEncoder(w).Encode(protocol.ErrorBody{Error: &protocol.Error{Code: protocol.CodeInternal, Message: "QEMU:\x1b[2J one\r\n\u009btwo ☺"}})
+	})
+	if status, stdout, stderr := cli("server", "start", "srv-1"); status != 1 || stdout != "" || stderr != "autark8s-dev: QEMU:[2J one\ntwo ☺\n" {
+		t.Fatalf("exit %d, output %q, error %q", status, stdout, stderr)
+	}
 }
 
 func TestCreateTakesGatewaysAfterTheName(t *testing.T) {
@@ -910,6 +921,51 @@ func TestRecordCommands(t *testing.T) {
 	}
 }
 
+func TestServiceEnvS3(t *testing.T) {
+	s3 := protocol.Service{State: protocol.ServiceRunning, Endpoint: "https://s3.example:9000", AccessKey: &protocol.AccessKey{ID: "id $HOME", Secret: "a'$(echo bad)\n\"b"}}
+	requests := fakeEngine(t, answer(s3))
+	status, out, stderr := cli("service", "env", "s3", "--namespace", "dev")
+	if status != 0 || stderr != "" || !slices.Equal(*requests, []sent{{"GET", "/v1/namespaces/dev/services/s3", ""}}) {
+		t.Fatalf("exit %d, stderr %q, requests %v", status, stderr, *requests)
+	}
+	cmd := exec.Command("/bin/sh", "-ec", `eval "$1"
+exec /bin/sh -ec '
+	test -z "${AWS_SESSION_TOKEN+x}${AWS_PROFILE+x}${AWS_ENDPOINT_URL_S3+x}"
+	test "$AWS_ENDPOINT_URL" = "$1"
+	test "$AWS_REGION" = us-east-1
+	test "$AWS_ACCESS_KEY_ID" = "$2"
+	test "$AWS_SECRET_ACCESS_KEY" = "$3"
+	test -s "$AWS_CA_BUNDLE"
+' sh "$2" "$3" "$4"`, "sh", out, s3.Endpoint, s3.AccessKey.ID, s3.AccessKey.Secret)
+	cmd.Env = []string{"AWS_SESSION_TOKEN=old", "AWS_PROFILE=old", "AWS_ENDPOINT_URL_S3=old"}
+	if err := cmd.Run(); err != nil {
+		t.Fatalf("shell did not receive the S3 settings: %v", err)
+	}
+	s3.State = protocol.ServiceStopped
+	t.Setenv("AUTARK8S_DEV_NAMESPACE", "")
+	fakeEngine(t, func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/v1/namespaces" {
+			answer(protocol.NamespaceList{Namespaces: []protocol.Namespace{dev}})(w, r)
+			return
+		}
+		answer(s3)(w, r)
+	})
+	status, stopped, stderr := cli("service", "env", "s3")
+	if status != 0 || stopped != out || !strings.Contains(stderr, "autark8s-dev service start s3 --namespace dev") {
+		t.Fatalf("stopped S3: exit %d, stderr %q", status, stderr)
+	}
+}
+
+func TestServiceEnvRefusesOtherServicesAndMissingKeys(t *testing.T) {
+	requests := fakeEngine(t, answer(protocol.Service{}))
+	if status, out, _ := cli("service", "env", "dns", "--namespace", "dev"); status != 2 || out != "" || len(*requests) != 0 {
+		t.Fatalf("env dns: exit %d, requests %v", status, *requests)
+	}
+	if status, out, stderr := cli("service", "env", "s3", "--namespace", "dev"); status == 0 || out != "" || stderr == "" {
+		t.Fatalf("env without keys: exit %d, stderr %q", status, stderr)
+	}
+}
+
 func TestImageOnlyOrder(t *testing.T) {
 	t.Setenv("AUTARK8S_DEV_NAMESPACE", "")
 	home := t.TempDir()
@@ -942,7 +998,7 @@ func TestImageOnlyOrder(t *testing.T) {
 	}
 	var spec protocol.ServerSpec
 	last := (*requests)[len(*requests)-1]
-	if json.Unmarshal([]byte(last.body), &spec) != nil || spec.Namespace != "dev" || spec.Name != "server" || spec.Address.IsValid() || len(spec.SSHKeys) != 1 || !strings.Contains(string(spec.Description), `"memory_gib":16`) || !strings.Contains(string(spec.Description), `"ssd"`) {
+	if json.Unmarshal([]byte(last.body), &spec) != nil || spec.Namespace != "dev" || spec.Name != "server" || spec.Address.IsValid() || len(spec.SSHKeys) != 1 || !strings.Contains(string(spec.Description), `"memory_gib":8`) || strings.Count(string(spec.Description), `"type"`) != 1 || !strings.Contains(string(spec.Description), `"ssd"`) {
 		t.Fatal(last)
 	}
 }

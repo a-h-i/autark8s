@@ -1,5 +1,5 @@
 # A cluster: its versions, the hosts it runs on, and its nodes.
-name: {{ .Name }}
+name: {{ name .Name }}
 # Unique per cluster: Cilium's cluster ID, pods in 10.(128+id).0.0/16 and nodes in 10.32.<id>.0/24.
 id: {{ .ID }}
 requirements:
@@ -9,7 +9,7 @@ kubernetes_version: {{ .KubernetesVersion }}
 extensions: [siderolabs/qemu-guest-agent]
 api_hostname: {{ .APIHostname }}
 # Every host the cluster may run VMs on.
-hosts: [{{ range $i, $host := .Hosts }}{{ if $i }}, {{ end }}{{ $host }}{{ end }}]
+hosts: [{{ range $i, $host := .Hosts }}{{ if $i }}, {{ end }}{{ name $host }}{{ end }}]
 # What the cluster sends to the project's ingest, observability.ingest in autark8s.yaml. In a project with none it runs no Alloy.
 telemetry:
   signals: [metrics, logs, audit]
@@ -23,7 +23,7 @@ node_pools:
     role: controlplane
     nodes:
       {{ .Name }}-cp-1:
-        host: {{ index .Hosts 0 }}
+        host: {{ name (index .Hosts 0) }}
         vcpu: 2
         cpu_pool: shared
         cpu_shares: 1024

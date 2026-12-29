@@ -190,7 +190,7 @@ func TestLookRefusesAHostWithoutAFileAndANameThatIsAPath(t *testing.T) {
 	p.write(t, "topology/hosts/borealis.yaml", "{}\n")
 	for host, want := range map[string]string{
 		"atlas":          "no host file for atlas: topology/hosts/atlas.yaml",
-		"../hosts/atlas": `"../hosts/atlas" is not a host's name`,
+		"../hosts/atlas": `"../hosts/atlas" is not a host's name: lower-case letters, digits and dashes, starting with a letter`,
 	} {
 		if _, err := hostremoval.Look(context.Background(), tool.Plain(p.root), host); err == nil || err.Error() != want {
 			t.Errorf("got %v, want %s", err, want)

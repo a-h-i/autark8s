@@ -35,8 +35,15 @@ func (c Cluster) CertificateIssuers() ([]string, error) {
 	var list *yaml.Node
 	for i := 0; i+1 < len(node.Content); i += 2 {
 		key := node.Content[i].Value
+		if key == "default_issuer" {
+			n := yamledit.Deref(node.Content[i+1])
+			if n == nil || n.Tag != "!!str" || !issuerNamePattern.MatchString(n.Value) {
+				return refuse("certificates.default_issuer must be a lower-case DNS-1123 label (1-63 characters)")
+			}
+			continue
+		}
 		if key != "issuers" {
-			return refuse(fmt.Sprintf("certificates.%s: unknown setting (only issuers is allowed)", key))
+			return refuse(fmt.Sprintf("certificates.%s: unknown setting (expected issuers or default_issuer)", key))
 		}
 		list = yamledit.Deref(node.Content[i+1])
 	}
@@ -58,6 +65,23 @@ func (c Cluster) CertificateIssuers() ([]string, error) {
 	}
 	slices.Sort(out)
 	return out, nil
+}
+
+// ClusterIssuer resolves the default for certificates that use the cluster variable.
+func (c Cluster) ClusterIssuer() (string, error) {
+	names, err := c.CertificateIssuers()
+	if err != nil {
+		return "", err
+	}
+	if c.certificates != nil {
+		if n := yamledit.Get(yamledit.Deref(c.certificates), "default_issuer"); n != nil {
+			return yamledit.Deref(n).Value, nil
+		}
+	}
+	if len(names) == 1 {
+		return names[0], nil
+	}
+	return "", nil
 }
 
 func nodeValue(n *yaml.Node) string {

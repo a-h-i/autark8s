@@ -48,6 +48,8 @@
 #   by a new QEMU within 20 seconds, its old one ended by SIGKILL, and answers SSH; another, so held, is removed within
 #   20 seconds
 # - a reset of a stopped server is refused, saying to start it, and leaves it stopped
+# - a start of a server whose drive cannot be read fails with what QEMU said, and leaves it failed, with the start marked
+#   at the end of its console log
 # - removing one server removes its VM, files and uplink, and leaves the other answering
 # - a server removed while its image is copied leaves nothing: its create is refused, saying so, and no record, files
 #   or uplink of it are left
@@ -667,6 +669,11 @@ stops_behind() {
 # console_size <id>: the size of a server's console log.
 console_size() {
   wc -c <"$record/servers/$1/console.log"
+}
+
+# ends_with_start <id>: whether a server's console log ends with the line that marks a start.
+ends_with_start() {
+  tail -n 1 "$record/servers/$1/console.log" | grep -a "^--- autark8s-dev: $1 starts at "
 }
 
 # kernel_unheard <id> <offset>: whether a server's console shows its kernel past offset within a minute, judged from the
@@ -1729,6 +1736,11 @@ check "s1 is listed as stopped" server_is "$s1" stopped
 check "a reset of the stopped s1 is refused, saying to start it" refused_reset "$s1"
 check "s1 is still stopped" server_is "$s1" stopped
 check_not "s1's VM is gone" vm_runs "$s1"
+check "make s1's drive unreadable" chmod 000 "$record/servers/$s1/drive0.raw"
+check "a start of s1 fails with what QEMU said" refused_with "Permission denied" server start "$s1"
+check "s1 is listed as failed" server_is "$s1" failed
+check "s1's console ends with the mark of that start" ends_with_start "$s1"
+check "make s1's drive readable again" chmod 600 "$record/servers/$s1/drive0.raw"
 check "stop $b's Git service" cli service stop git --namespace "$b"
 check "remove the Git service's image, as a prune does, so the service fails to come up" podman rmi "$git_image"
 check "kill what holds $b's network" end_network "$b"

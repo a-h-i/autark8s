@@ -25,6 +25,7 @@ on:
       - ansible/ansible_collections/autark8s/host/playbooks/install.yml
       - ansible/ansible_collections/autark8s/host/playbooks/host.yml
       - ansible/ansible_collections/autark8s/host/playbooks/reboot.yml
+      - ansible/ansible_collections/autark8s/host/playbooks/replace_drive.yml
       - ansible/ansible_collections/autark8s/host/playbooks/wipe.yml
       - ansible/requirements.yml
       - cli/go.mod

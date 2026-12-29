@@ -45,6 +45,8 @@ func (l *commandLine) tree() *cobra.Command {
 		return group(cmd, args)
 	}
 	root.AddCommand(
+		l.textLeaf(statusCommand, "status --namespace <name>", "show a namespace and what runs in it",
+			"Show the network, servers and services of a namespace, with login commands, endpoints and help for failures."),
 		l.namespaces(), l.servers(), l.vswitches(), l.services(), l.zones(), l.records(),
 		l.repositories(), l.gitKeys(), l.buckets(), l.users(), l.rootCA(),
 	)
@@ -113,7 +115,7 @@ func (l *commandLine) leaf(of noun, use, short, long string) *cobra.Command {
 
 func (l *commandLine) destructive(of noun, use, short, long string) *cobra.Command {
 	cmd := l.leaf(of, use+" [--yes] [--json]", short, long)
-	cmd.Flags().Bool("yes", false, "remove without asking")
+	cmd.Flags().Bool("yes", false, "remove without asking (use in scripts started from a terminal)")
 	return cmd
 }
 
@@ -272,7 +274,10 @@ func (l *commandLine) namespaces() *cobra.Command {
 func (l *commandLine) servers() *cobra.Command {
 	group := l.group("server", "Order and run virtual servers", "Order and run virtual servers.")
 	group.AddCommand(
-		l.leaf(l.serverCommand, "create --namespace <name> [--name <name>] [--description <file>] --image <path-or-https-url> "+
+		l.leaf(l.serverCommand, "offers [<name>] [--json]", "list sample servers",
+			"Choose a server for host setup, a disk mirror or the quickstart. See which drives this workstation's QEMU supports.\n"+
+				"Use server offers <name> --json to start a description file."),
+		l.leaf(l.serverCommand, "create --namespace <name> [--name <name>] [--offer <name> | --description <file>] --image <path-or-https-url> "+
 			"[--image-checksum <hex>] [--address <address>] [--ssh-key <public key file> ...] [--resolver <address>] [--no-wait] [--json]",
 			"order a server and start it",
 			"Create a server with the hardware a description orders, and start it from a base OS image on its first drive.\n"+
@@ -280,18 +285,19 @@ func (l *commandLine) servers() *cobra.Command {
 				"The description is JSON:\n\n"+
 				`  {"cpu": "Intel Core i7-6700", "memory_gib": 16, "drives": [{"type": "nvme", "capacity_gib": 512}]}`),
 		l.leaf(l.serverCommand, "ls [--namespace <name>] [--json]", "list servers", "List every server, or one namespace's."),
-		l.leaf(l.serverCommand, "show <id> [--json]", "show one server", "Show one server in full."),
-		l.textLeaf(l.logCommand, "console <id> [-f]", "read a server's serial console",
+		l.leaf(l.serverCommand, "show <name-or-id> [--namespace <name>] [--json]", "show one server", "Show one server in full."),
+		l.textLeaf(l.logCommand, "console <name-or-id> [--namespace <name>] [-f]", "read a server's serial console",
 			"Show the last 100 lines of a server's serial console, even after it stops.\n"+
 				"If the VM failed, show its journal first. Output may contain secrets."),
-		l.leaf(l.serverCommand, "stop <id> [--json]", "shut a server down",
+		l.leaf(l.serverCommand, "stop <name-or-id> [--namespace <name>] [--json]", "shut a server down",
 			fmt.Sprintf("Shut a server down, cutting its power if its guest has not shut down within %d seconds.", protocol.StopLimit/time.Second)),
-		l.leaf(l.serverCommand, "start <id> [--json]", "start a server again", "Start a server again from its drives."),
-		l.leaf(l.serverCommand, "reset <id> [--json]", "reset a running server",
+		l.leaf(l.serverCommand, "start <name-or-id> [--namespace <name>] [--json]", "start a server again", "Start a server again from its drives."),
+		l.leaf(l.serverCommand, "reset <name-or-id> [--namespace <name>] [--json]", "reset a running server",
 			"Reset a running server without asking its guest, as a provider's hardware reset does."),
-		l.destructive(l.serverCommand, "rm <id>", "remove a server",
+		l.destructive(l.serverCommand, "rm <name-or-id> [--namespace <name>]", "remove a server",
 			"Cut power immediately and remove the server with its drives and uplink, detached from every vSwitch."),
 	)
+	addNameFlags(group)
 	return group
 }
 
@@ -302,13 +308,14 @@ func (l *commandLine) vswitches() *cobra.Command {
 			"make a vSwitch on a VLAN ID",
 			"Create a vSwitch on a VLAN ID, "+vlanRange+", with the workstation's gateway on each of its subnets."),
 		l.leaf(vswitchCommand, "ls [--namespace <name>] [--json]", "list vSwitches", "List every vSwitch, or one namespace's."),
-		l.leaf(vswitchCommand, "show <id> [--json]", "show one vSwitch",
+		l.leaf(vswitchCommand, "show <name-or-id> [--namespace <name>] [--json]", "show one vSwitch",
 			"Show one vSwitch in full, with the servers attached to it."),
-		l.leaf(vswitchCommand, "attach <id> <server id> [--json]", "attach a server",
+		l.leaf(vswitchCommand, "attach <name-or-id> <server-name-or-id> [--namespace <name>] [--json]", "attach a server",
 			"Attach a server of the vSwitch's namespace: its uplink carries the VLAN, which the server tags itself."),
-		l.leaf(vswitchCommand, "detach <id> <server id> [--json]", "detach a server", "Detach a server from the vSwitch."),
-		l.leaf(vswitchCommand, "rm <id> [--json]", "remove a vSwitch", "Detach the vSwitch's servers and remove it."),
+		l.leaf(vswitchCommand, "detach <name-or-id> <server-name-or-id> [--namespace <name>] [--json]", "detach a server", "Detach a server from the vSwitch."),
+		l.leaf(vswitchCommand, "rm <name-or-id> [--namespace <name>] [--json]", "remove a vSwitch", "Detach the vSwitch's servers and remove it."),
 	)
+	addNameFlags(group)
 	return group
 }
 
@@ -318,21 +325,26 @@ func (l *commandLine) services() *cobra.Command {
 		"Run a namespace's services. Its DNS service is made, started again and removed with it; its Git, ACME, S3\n"+
 			"and OIDC services and its registry start on demand.")
 	group.AddCommand(
-		l.leaf(serviceCommand, "ls [--namespace <name>] [--json]", "list services",
+		l.leaf(l.serviceCommand, "ls [--namespace <name>] [--json]", "list services",
 			"List every namespace's services, or one namespace's, without their keys."),
-		l.leaf(serviceCommand, "show "+kinds+" --namespace <name> [--json]", "show a service, with its keys",
+		l.leaf(l.serviceCommand, "show "+kinds+" --namespace <name> [--json]", "show a service, with its keys",
 			"Show a namespace's service in full: for DNS its address, zones and TSIG key, secret included; for Git its\n"+
 				"address and its known_hosts line; for ACME the URL of its directory and the root its certificates chain to;\n"+
 				"for S3 its endpoint and the namespace's key pair, secret included; for the registry its endpoint, and the user\n"+
 				"and password a push or a delete needs; for OIDC its issuer's URL and the root."),
+		l.textLeaf(l.serviceCommand, "env s3 --namespace <name>", "set up a shell for S3",
+			"Print shell exports for the S3 endpoint, region, key pair and workstation CA bundle. Output includes the secret key.\n"+
+				"This clears the session token and S3 endpoint override. You lose your AWS profile until you close this shell.\n\n"+
+				"In a terminal:\n  settings=$(autark8s-dev service env s3 --namespace dev) && eval \"$settings\"\n\n"+
+				"In a POSIX shell script:\n  settings=$(autark8s-dev service env s3 --namespace dev) || exit 1\n  eval \"$settings\""),
 		l.textLeaf(l.logCommand, "logs "+kinds+" --namespace <name> [-f]", "read a service's log",
 			"Show the last 100 journal entries of a service, even after it stops or fails. Output may contain secrets."),
-		l.leaf(serviceCommand, "stop "+kinds+" --namespace <name> [--json]", "stop a service",
+		l.leaf(l.serviceCommand, "stop "+kinds+" --namespace <name> [--json]", "stop a service",
 			"Stop a namespace's service; the ACME service stops with the DNS service."),
-		l.leaf(serviceCommand, "start "+kinds+" --namespace <name> [--json]", "start a service",
+		l.leaf(l.serviceCommand, "start "+kinds+" --namespace <name> [--json]", "start a service",
 			"Start a namespace's service, making its network first when it is missing. The first start of any but\n"+
 				"dns makes it; s3, registry and oidc start the ACME service too, and make it when the namespace has none."),
-		l.destructive(serviceCommand, "rm git|acme|s3|registry|oidc --namespace <name>", "remove a service and what it holds",
+		l.destructive(l.serviceCommand, "rm git|acme|s3|registry|oidc --namespace <name>", "remove a service and what it holds",
 			"Remove a namespace's Git service with its repositories and keys, its ACME service with its CA and accounts,\n"+
 				"its S3 service with its buckets and key pair, its registry with what it holds, or its\n"+
 				"OIDC service with its users and signing key."),

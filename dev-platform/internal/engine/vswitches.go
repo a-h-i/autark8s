@@ -157,13 +157,10 @@ func (e *Engine) makeVSwitches(ctx context.Context, ns namespaceRecord) error {
 		}
 		err := e.makeAgain(ctx, v, fmt.Sprintf(
 			"Remove it with autark8s-dev vswitch rm %s, or run autark8s-dev namespace up %s again once the network daemon takes it", v.ID, ns.Name))
-		var failure *protocol.Error
 		if err == nil {
 			continue
 		}
-		if !errors.As(err, &failure) {
-			return err
-		}
+		failure := answered(err)
 		if first == nil {
 			first = failure
 		}

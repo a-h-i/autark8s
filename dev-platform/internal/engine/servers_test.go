@@ -167,7 +167,7 @@ func TestServerCreateListStopStartRemove(t *testing.T) {
 		t.Fatal("the image was changed")
 	}
 	dir := filepath.Join(w.serverHost.Dir, s.ID)
-	if files := w.files(s.ID); !slices.Equal(files, []string{"drive0.raw", "drive1.raw", "drive2.raw", "efivars.fd", "seed.iso"}) {
+	if files := w.files(s.ID); !slices.Equal(files, []string{"console.log", "drive0.raw", "drive1.raw", "drive2.raw", "efivars.fd", "seed.iso"}) {
 		t.Fatalf("the server's folder holds %v", files)
 	}
 	if head := firstBytes(t, filepath.Join(dir, "drive0.raw"), 8192); size(t, filepath.Join(dir, "drive0.raw")) != 20<<30 ||
@@ -296,6 +296,37 @@ func TestAFailedServerIsListedSoAndStartsAgain(t *testing.T) {
 	}
 }
 
+func TestAServerWhoseQEMUEndsAtOnceIsNotAnsweredAsRunning(t *testing.T) {
+	const cause = "Could not open 'drive0.raw': Permission denied"
+	ctx := context.Background()
+	for name, act := range map[string]func(w *world, id string) (protocol.Server, error){
+		"create": func(w *world, _ string) (protocol.Server, error) {
+			return w.client.CreateServer(ctx, w.spec("dev", "new", "198.51.100.11"))
+		},
+		"start": func(w *world, id string) (protocol.Server, error) {
+			if _, err := w.client.StopServer(ctx, id); err != nil {
+				t.Fatal(err)
+			}
+			return w.client.StartServer(ctx, id)
+		},
+		"reset that starts it again": func(w *world, id string) (protocol.Server, error) {
+			w.machines.resetFailure = errors.New("the VM's QMP socket sent no greeting")
+			return w.client.ResetServer(ctx, id)
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			w := newWorld(t)
+			w.mustCreate("dev", "198.51.100.1/24")
+			s := w.mustServer(w.spec("dev", "", "198.51.100.10"))
+			w.machines.endsAtOnce = cause
+			answered, err := act(w, s.ID)
+			if err == nil || !strings.Contains(err.Error(), cause) {
+				t.Fatalf("answered %q, %v", answered.VM, err)
+			}
+		})
+	}
+}
+
 func TestServersOfTwoNamespacesSideBySide(t *testing.T) {
 	w := newWorld(t)
 	w.mustCreate("a", "198.51.100.1/24")
@@ -315,7 +346,7 @@ func TestServersOfTwoNamespacesSideBySide(t *testing.T) {
 		t.Fatalf("a's server is left: running %v, files %v", running, w.files(sa.ID))
 	}
 	listed := w.listServers("")
-	if len(listed) != 1 || listed[0].ID != sb.ID || listed[0].VM != protocol.VMRunning || len(w.files(sb.ID)) != 5 || w.insides.uplinkCount() != 1 {
+	if len(listed) != 1 || listed[0].ID != sb.ID || listed[0].VM != protocol.VMRunning || len(w.files(sb.ID)) != 6 || w.insides.uplinkCount() != 1 {
 		t.Fatalf("b's server after removing a: %+v, files %v, %d uplinks", listed, w.files(sb.ID), w.insides.uplinkCount())
 	}
 	if held := w.insides.names(); !slices.Equal(held, []string{"b"}) {
@@ -566,7 +597,8 @@ func TestARepeatedCreateAnswersTheServer(t *testing.T) {
 		"drives": described("Intel Core i7-6700", 4, drive, drive, drive),
 	} {
 		spec.Description = description
-		if _, err := w.client.CreateServer(context.Background(), spec); code(err) != protocol.CodeConflict || !strings.Contains(err.Error(), first.ID) {
+		if _, err := w.client.CreateServer(context.Background(), spec); code(err) != protocol.CodeConflict || !strings.Contains(err.Error(), first.ID) ||
+			!strings.Contains(err.Error(), "choose another name and leave the address out, or remove it first to make it again") {
 			t.Fatalf("a create with another %s under the same name: %v", name, err)
 		}
 	}
@@ -831,6 +863,39 @@ func TestTheSameRequestAgainAnswersTheServer(t *testing.T) {
 	named.Name, named.Description = "web", unnamed.Description
 	if _, err := w.client.CreateServer(context.Background(), named); code(err) != protocol.CodeConflict || !strings.Contains(err.Error(), first.ID) {
 		t.Fatalf("a named request for the address: %v", err)
+	}
+}
+
+func TestARequestThatDiffersFromTheNamedServerIsRefused(t *testing.T) {
+	w := newWorld(t)
+	w.mustCreate("dev", "198.51.100.1/24")
+	asked := w.spec("dev", "web", "198.51.100.10")
+	made := w.mustServer(asked)
+	nvme := func(gib int) protocol.Drive { return protocol.Drive{Type: protocol.DriveNVMe, CapacityGiB: gib} }
+	ssd, hdd := protocol.Drive{Type: protocol.DriveSSD, CapacityGiB: 100}, protocol.Drive{Type: protocol.DriveHDD, CapacityGiB: 4000}
+	for field, change := range map[string]func(*protocol.ServerSpec){
+		"image":        func(s *protocol.ServerSpec) { s.Image = w.image("other.img", 4096) },
+		"address":      func(s *protocol.ServerSpec) { s.Address = netip.MustParseAddr("198.51.100.11") },
+		"resolver":     func(s *protocol.ServerSpec) { s.Resolver = netip.MustParseAddr("198.51.100.53") },
+		"SSH keys":     func(s *protocol.ServerSpec) { s.SSHKeys = []string{testKey, testKey + " again"} },
+		"CPU":          func(s *protocol.ServerSpec) { s.Description = described("Intel Core i5-9600K", 4, nvme(20), ssd, hdd) },
+		"memory":       func(s *protocol.ServerSpec) { s.Description = described("Intel Core i7-6700", 8, nvme(20), ssd, hdd) },
+		"drive's size": func(s *protocol.ServerSpec) { s.Description = described("Intel Core i7-6700", 4, nvme(21), ssd, hdd) },
+		"drive's type": func(s *protocol.ServerSpec) {
+			s.Description = described("Intel Core i7-6700", 4, nvme(20), protocol.Drive{Type: protocol.DriveHDD, CapacityGiB: 100}, hdd)
+		},
+		"count of drives": func(s *protocol.ServerSpec) { s.Description = described("Intel Core i7-6700", 4, nvme(20), ssd) },
+	} {
+		other := asked
+		change(&other)
+		if _, err := w.client.CreateServer(context.Background(), other); code(err) != protocol.CodeConflict || !strings.Contains(err.Error(), "("+made.ID+") made with another request") {
+			t.Errorf("another %s: %v", field, err)
+		}
+	}
+	spelledOut := asked
+	spelledOut.Resolver, spelledOut.SSHKeys = made.Resolver, []string{" " + testKey + "\n"}
+	if again := w.mustServer(spelledOut); again.ID != made.ID {
+		t.Errorf("the same request, its resolver given, made %+v beside %+v", again, made)
 	}
 }
 

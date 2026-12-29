@@ -37,7 +37,7 @@ func (l *commandLine) confirmRemoval(cmd *cobra.Command, send request) request {
 	noun := cmd.Parent().Name()
 	ns, _ := flags.GetString("namespace")
 	return func(ctx context.Context, c *protocol.EngineClient, args []string) (reply, error) {
-		if len(args) != 1 || flags.Lookup("namespace") != nil && ns == "" {
+		if len(args) != 1 || noun != "server" && flags.Lookup("namespace") != nil && ns == "" {
 			return send(ctx, c, args)
 		}
 		preview := func() (string, error) { return removal(ctx, c, noun, ns, args[0]) }
@@ -87,14 +87,12 @@ func (l *commandLine) accept(ctx context.Context) bool {
 }
 
 func missingRemoval(w io.Writer, cmd *cobra.Command, args []string) {
-	kind := cmd.Parent().Name()
+	kind := resourceLabel(cmd.Parent().Name())
 	switch kind {
 	case "repo":
 		kind = "repository"
 	case "git-key":
 		kind = "Git key"
-	case "vswitch":
-		kind = "vSwitch"
 	case "ca":
 		kind = "CA"
 	}

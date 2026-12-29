@@ -49,8 +49,6 @@ func CheckSubnets(subnets []Subnet) error {
 	return nil
 }
 
-func CheckSwitchName(name string) error { return checkName(name) }
-
 type assignment struct {
 	Addresses []struct {
 		IP     string
@@ -68,15 +66,19 @@ type Declaration struct {
 }
 
 func ReadSwitch(root, name string) (*Declaration, error) {
-	if err := checkName(name); err != nil {
+	if err := topology.CheckName(topology.VSwitchKind, name); err != nil {
 		return nil, err
 	}
 	f, err := openDeclaration(topology.VSwitchFile(root, name))
 	if err != nil {
 		return nil, err
 	}
+	if err := topology.CheckFile(topology.VSwitchKind, name, f.original); err != nil {
+		f.Close()
+		return nil, err
+	}
 	d := &Declaration{switchFile: f}
-	if err := d.parse(name); err != nil {
+	if err := d.parse(); err != nil {
 		f.Close()
 		return nil, fmt.Errorf("%s: %w", f.Path, err)
 	}
@@ -95,7 +97,7 @@ func checkSwitchNode(n *yaml.Node) error {
 	return nil
 }
 
-func (d *Declaration) parse(name string) error {
+func (d *Declaration) parse() error {
 	dec := yaml.NewDecoder(bytes.NewReader(d.original))
 	if err := dec.Decode(&d.doc); err != nil {
 		return err
@@ -108,9 +110,6 @@ func (d *Declaration) parse(name string) error {
 	}
 	if err := d.doc.Decode(d); err != nil {
 		return err
-	}
-	if d.Name != name {
-		return fmt.Errorf("name does not match %s", name)
 	}
 	m := d.doc.Content[0]
 	if n := yamledit.Get(m, "provider_id"); n != nil && (n.Tag != "!!int" || d.ID <= 0) {
@@ -126,7 +125,7 @@ func (d *Declaration) parse(name string) error {
 		return errors.New("clusters must be an explicit map")
 	}
 	for c, a := range d.Clusters {
-		if checkName(c) != nil || a == nil || a.Addresses == nil {
+		if topology.CheckName(topology.ClusterKind, c) != nil || a == nil || a.Addresses == nil {
 			return fmt.Errorf("invalid cluster %s or missing addresses", c)
 		}
 	}
@@ -139,9 +138,6 @@ func (d *Declaration) CheckConflicts(root string, id, vlan int) error {
 		return err
 	}
 	for _, o := range others {
-		if o.Path != topology.VSwitchFile(root, o.Name) {
-			return fmt.Errorf("%s: name %q does not match file", o.Path, o.Name)
-		}
 		if o.Path == d.Path {
 			continue
 		}
@@ -273,14 +269,32 @@ func (d *Declaration) Save(id int) error {
 		return fmt.Errorf("invalid binding %d for %s", id, d.Name)
 	}
 	setSwitchNumber(d.doc.Content[0], "provider_id", id)
+	return d.write(nil)
+}
+
+// write replaces the prepared file with the document, unless check refuses its text.
+func (d *Declaration) write(check func(text []byte) error) error {
+	text, err := d.encode()
+	if err != nil {
+		return err
+	}
+	if check != nil {
+		if err := check(text); err != nil {
+			return err
+		}
+	}
+	return d.replace(text)
+}
+
+func (d *Declaration) encode() ([]byte, error) {
 	var data bytes.Buffer
 	enc := yaml.NewEncoder(&data)
 	enc.SetIndent(2)
 	if err := enc.Encode(&d.doc); err != nil {
-		return err
+		return nil, err
 	}
 	if err := enc.Close(); err != nil {
-		return err
+		return nil, err
 	}
-	return d.replace(data.Bytes())
+	return data.Bytes(), nil
 }
