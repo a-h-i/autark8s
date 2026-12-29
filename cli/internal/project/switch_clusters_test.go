@@ -15,32 +15,29 @@ import (
 )
 
 const (
-	ingressFile = `name: ingress
-provider_id: 42
-vlan: 4000
-# Keep the order of subnets: the position of a subnet sets its routing table on the nodes.
-subnets:
-  - { ip: "198.51.100.0", mask: 29, gateway: "198.51.100.1" }
-  - { ip: "192.0.2.0", mask: 29, gateway: "192.0.2.1" }
-clusters:
-  ci: { addresses: [] } # runs our jobs
-  production: { addresses: [{ ip: "192.0.2.3", prefix: 32 }] }
-`
-	storageFile = `name: storage
-vlan: 4001
-clusters:
-  observability: { addresses: [] }
-`
+	ingressFile = "name: ingress\n" +
+		"provider_id: 42\n" +
+		"vlan: 4000\n" +
+		"# Keep the order of subnets: the position of a subnet sets its routing table on the nodes.\n" +
+		"subnets:\n" +
+		"  - { ip: \"198.51.100.0\", mask: 29, gateway: \"198.51.100.1\" }\n" +
+		"  - { ip: \"192.0.2.0\", mask: 29, gateway: \"192.0.2.1\" }\n" +
+		"clusters:\n" +
+		"  ci: { addresses: [] } # runs our jobs\n" +
+		"  production: { addresses: [{ ip: \"192.0.2.3\", prefix: 32 }] }\n"
+	storageFile = "name: storage\n" +
+		"vlan: 4001\n" +
+		"clusters:\n" +
+		"  observability: { addresses: [] }\n"
 	// ingressHead is ingressFile down to the clusters, as it is written back.
-	ingressHead = `name: ingress
-provider_id: 42
-vlan: 4000
-# Keep the order of subnets: the position of a subnet sets its routing table on the nodes.
-subnets:
-  - {ip: "198.51.100.0", mask: 29, gateway: "198.51.100.1"}
-  - {ip: "192.0.2.0", mask: 29, gateway: "192.0.2.1"}
-clusters:
-`
+	ingressHead = "name: ingress\n" +
+		"provider_id: 42\n" +
+		"vlan: 4000\n" +
+		"# Keep the order of subnets: the position of a subnet sets its routing table on the nodes.\n" +
+		"subnets:\n" +
+		"  - {ip: \"198.51.100.0\", mask: 29, gateway: \"198.51.100.1\"}\n" +
+		"  - {ip: \"192.0.2.0\", mask: 29, gateway: \"192.0.2.1\"}\n" +
+		"clusters:\n"
 	ciLine         = "  ci: {addresses: []} # runs our jobs\n"
 	productionLine = "  production: {addresses: [{ip: \"192.0.2.3\", prefix: 32}]}\n"
 )
@@ -138,21 +135,20 @@ func TestRemovingClustersKeepsTheRestAndItsComments(t *testing.T) {
 }
 
 func TestRemovingAClusterDropsOnlyTheCommentsBesideAndDirectlyAboveIt(t *testing.T) {
-	const raw = `name: spare
-clusters:
-  # about the whole list
-
-  # about a
-  a: {addresses: []} # beside a
-  # below a
-
-  b:
-    addresses:
-      - ip: 192.0.2.3 # inside b
-        prefix: 32
-    # below b
-  c: {addresses: []}
-`
+	const raw = "name: spare\n" +
+		"clusters:\n" +
+		"  # about the whole list\n" +
+		"\n" +
+		"  # about a\n" +
+		"  a: {addresses: []} # beside a\n" +
+		"  # below a\n" +
+		"\n" +
+		"  b:\n" +
+		"    addresses:\n" +
+		"      - ip: 192.0.2.3 # inside b\n" +
+		"        prefix: 32\n" +
+		"    # below b\n" +
+		"  c: {addresses: []}\n"
 	for cluster, want := range map[string]string{
 		"a": "name: spare\nclusters:\n  # about the whole list\n\n  # below a\n  b:\n    addresses:\n      - ip: 192.0.2.3 # inside b\n        prefix: 32\n        # below b\n  c: {addresses: []}\n",
 		"b": "name: spare\nclusters:\n  # about the whole list\n\n  # about a\n  a: {addresses: []} # beside a\n  # below a\n\n  # below b\n\n  c: {addresses: []}\n",
