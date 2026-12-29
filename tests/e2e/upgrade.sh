@@ -3,9 +3,11 @@
 # License, v. 2.0. If a copy of the MPL was not distributed with this
 # file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-# Sourced by tests/e2e/run for the upgrade stage, after three.sh. The copy's cluster is built at E2E_FROM, then upgraded to
-# E2E_TO with `autark8s cluster upgrade`, and every judgement reads what the nodes and the API server's pods run.
+# Sourced by tests/e2e/run for the upgrade stage, after three.sh. The copy's cluster is built at E2E_BUILT, taken to
+# E2E_FROM by `autark8s cluster sync`, which upgrades first, then to E2E_TO with `autark8s cluster upgrade`, and every
+# judgement reads what the nodes and the API server's pods run.
 
+E2E_BUILT=v1.36.8
 E2E_FROM=v1.37.3
 E2E_TO=v1.37.4
 
@@ -19,7 +21,7 @@ e2e_upgrade_address() {
 }
 
 e2e_upgrade_from() {
-  V=$E2E_FROM yq -i '.kubernetes_version = strenv(V)' "$E2E_PROJECT/topology/clusters/small.yaml"
+  V=$E2E_BUILT yq -i '.kubernetes_version = strenv(V)' "$E2E_PROJECT/topology/clusters/small.yaml"
   git -C "$E2E_PROJECT" add -A
 }
 
@@ -94,14 +96,88 @@ e2e_upgrade_restart_a_kubelet() {
   e2e_wait 180 e2e_nodes_ready
 }
 
+# The sysctl that the patch of the first sync sets, as each node has it.
+e2e_upgrade_watches() {
+  local node address value
+  for node in "${E2E_UPGRADE_NODES[@]}"; do
+    address=$(e2e_upgrade_address "$node") || return 1
+    value=$(e2e_adopter talosctl -n "$address" read /proc/sys/fs/inotify/max_user_watches) || return 1
+    echo "$node $value"
+  done
+}
+
+# e2e_upgrade_patched <yes|no>: the patch of the first sync is on every node, or on none.
+e2e_upgrade_patched() {
+  local read set
+  read=$(e2e_upgrade_watches) || return 1
+  set=$(grep -c ' 1234567$' <<<"$read" || true)
+  if [[ $1 == yes ]]; then ((set == ${#E2E_UPGRADE_NODES[@]})); else ((set == 0)); fi
+}
+
+# A sync without --apply, with a patch of every node and the file a minor ahead, shows the plan and the dry run.
+e2e_judge_upgrade_preview() {
+  local before out args=()
+  before=$(e2e_upgrade_instances) || e2e_fail preview "the running components could not be read"
+  V=$E2E_FROM yq -i '.kubernetes_version = strenv(V)' "$E2E_PROJECT/topology/clusters/small.yaml"
+  printf 'machine:\n  sysctls:\n    fs.inotify.max_user_watches: "1234567"\n' >"$E2E_PROJECT/talos/small/patches/all/e2e-first.yaml"
+  if e2e_broken upgrade:preview; then
+    args=(--apply)
+  fi
+  out=$(e2e_adopter autark8s cluster sync small "${args[@]}" 2>&1) || {
+    echo "$out"
+    e2e_fail preview "the sync failed"
+  }
+  echo "$out"
+  grep -qF "would upgrade small from Kubernetes $E2E_BUILT to $E2E_FROM first, one component and one node at a time, and then make this plan's changes" <<<"$out" \
+    || e2e_fail preview "it must say that it upgrades first"
+  grep -qF "dry run: nothing changed: small still runs Kubernetes $E2E_BUILT; pass --apply to make the change" <<<"$out" \
+    || e2e_fail preview "it must say that nothing changed"
+  e2e_upgrade_run_at preview "$E2E_BUILT"
+  e2e_upgrade_kept preview "$before"
+  e2e_upgrade_patched no || e2e_fail preview "the patch must not be applied"
+}
+
+e2e_judge_upgrade_cutoff() {
+  local log=$E2E_WORK/cutoff.log first
+  e2e_upgrade_interrupt cutoff "$log" sync
+  first=$(e2e_upgrade_address small-cp-1)
+  grep -qE "^  small-cp-1 \($first\): kube-apiserver" "$log" || e2e_fail cutoff "it must list what is done on each node"
+  grep -qF "none of the plan's changes are made. Run \`autark8s cluster sync small\` again: it carries on from there once " "$log" \
+    || e2e_fail cutoff "it must say that the plan's changes are not made, and that the next sync carries on"
+  [[ $(e2e_upgrade_versions | grep -c "kubelet $E2E_BUILT") == 4 ]] || e2e_fail cutoff "the interrupt must come before the kubelets"
+  e2e_upgrade_patched no || e2e_fail cutoff "the patch must not be applied"
+}
+
+e2e_judge_upgrade_carried() {
+  local out
+  if ! e2e_broken upgrade:carried; then
+    out=$(e2e_adopter autark8s cluster sync small --apply 2>&1) || {
+      echo "$out"
+      e2e_fail carried "the next sync failed"
+    }
+    echo "$out"
+    grep -qF "upgraded small to Kubernetes $E2E_FROM: now the plan's changes" <<<"$out" \
+      || e2e_fail carried "it must say that the upgrade is done and the plan follows"
+  fi
+  e2e_upgrade_run_at carried "$E2E_FROM"
+  e2e_upgrade_patched yes || e2e_fail carried "the patch must be on every node"
+}
+
+# A bump alone within a minor, without --apply: the sync shows the upgrade it would run.
 e2e_judge_upgrade_sync() {
-  local before
+  local before out
   before=$(e2e_upgrade_instances) || e2e_fail sync "the running components could not be read"
   V=$E2E_TO yq -i '.kubernetes_version = strenv(V)' "$E2E_PROJECT/topology/clusters/small.yaml"
-  e2e_adopter autark8s cluster sync small --apply
+  out=$(e2e_adopter autark8s cluster sync small 2>&1) || {
+    echo "$out"
+    e2e_fail sync "the sync failed"
+  }
+  echo "$out"
   if e2e_broken upgrade:sync; then
     e2e_upgrade_restart_a_kubelet
   fi
+  grep -qF "would upgrade small from Kubernetes $E2E_FROM to $E2E_TO first" <<<"$out" || e2e_fail sync "it must say that it upgrades first"
+  e2e_upgrade_changes "$out" || e2e_fail sync "the dry run must show each component's change on each node"
   sleep 60
   e2e_upgrade_run_at sync "$E2E_FROM"
   e2e_upgrade_kept sync "$before"
@@ -165,34 +241,34 @@ e2e_judge_upgrade_dryrun() {
     || e2e_fail dryrun "it must say that the version is unchanged and name --apply"
 }
 
-# The CLI that runs the upgrade, and the talosctl it started.
+# e2e_upgrade_interrupt <step> <log> <sync|upgrade>: stops the CLI that runs the upgrade, and the talosctl it started.
 e2e_upgrade_interrupt() {
-  local log=$1 pid child status=0 first
+  local step=$1 log=$2 command=$3 pid child status=0 first
   first=$(e2e_upgrade_address small-cp-1)
   # The script itself, not e2e_adopter: it execs, so $! is the command that the signal is for.
-  "$E2E_ADOPTER" autark8s cluster upgrade small --apply >"$log" 2>&1 &
+  "$E2E_ADOPTER" autark8s cluster "$command" small --apply >"$log" 2>&1 &
   pid=$!
   e2e_wait 900 grep -qF "< \"$first\": successfully updated" "$log" || {
     cat "$log"
     kill "$pid" 2>/dev/null || true
-    e2e_fail interrupt "the first API server was not updated within 15 minutes"
+    e2e_fail "$step" "the first API server was not updated within 15 minutes"
   }
   child=$(pgrep -P "$pid" -x talosctl) || {
     cat "$log"
-    e2e_fail interrupt "the command has no talosctl to stop"
+    e2e_fail "$step" "the command has no talosctl to stop"
   }
-  if ! e2e_broken upgrade:interrupt; then
+  if ! e2e_broken "upgrade:$step"; then
     kill -INT "$pid"
   fi
   wait "$pid" || status=$?
   cat "$log"
-  ((status != 0)) || e2e_fail interrupt "an interrupted upgrade must fail"
-  ! kill -0 "$child" 2>/dev/null || e2e_fail interrupt "talosctl $child still runs"
+  ((status != 0)) || e2e_fail "$step" "an interrupted upgrade must fail"
+  ! kill -0 "$child" 2>/dev/null || e2e_fail "$step" "talosctl $child still runs"
 }
 
 e2e_judge_upgrade_interrupt() {
   local log=$E2E_WORK/interrupted.log first
-  e2e_upgrade_interrupt "$log"
+  e2e_upgrade_interrupt interrupt "$log" upgrade
   first=$(e2e_upgrade_address small-cp-1)
   grep -qE "^  small-cp-1 \($first\): kube-apiserver" "$log" || e2e_fail interrupt "it must list what is done on each node"
   grep -qF 'run `autark8s cluster upgrade small` again: it carries on from there once ' "$log" \
@@ -231,11 +307,15 @@ e2e_judge_upgrade_again() {
   e2e_upgrade_kept again "$before"
 }
 
+# A sync after the upgrade writes the version to the config ISOs and restarts nothing; the one after it changes nothing.
 e2e_judge_upgrade_settled() {
+  local before out
+  before=$(e2e_upgrade_instances) || e2e_fail settled "the running components could not be read"
+  e2e_adopter autark8s cluster sync small --apply
+  e2e_upgrade_kept settled "$before"
   if e2e_broken upgrade:settled; then
     yq -i '.node_pools.worker.nodes.small-worker-1.vcpu += 1' "$E2E_PROJECT/topology/clusters/small.yaml"
   fi
-  local out
   out=$(e2e_adopter autark8s cluster sync small 2>&1) || {
     echo "$out"
     e2e_fail settled "sync failed"
@@ -248,7 +328,7 @@ e2e_upgrade_stage() {
   local step
   export TALOSCONFIG
   TALOSCONFIG=$(e2e_adopter autark8s cluster talosconfig small)
-  for step in sync skew dryrun interrupt resume again settled; do
+  for step in preview cutoff carried sync skew dryrun interrupt resume again settled; do
     e2e_step "upgrade-$step" "$E2E_WORK/upgrade-$step.log" "e2e_judge_upgrade_$step"
   done
   e2e_say "upgrade: every step passed"
