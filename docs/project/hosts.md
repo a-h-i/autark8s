@@ -84,7 +84,7 @@ autark8s host update <host>... --apply
 ```
 
 - It doesn't reboot the host. A new kernel takes effect at the next reboot.
-- It also moves Alloy to the version the release names: a running one is restarted, and one that is off stays off.
+- It also moves Alloy to the version the release names. A running one is restarted when its version changed; one that is off stays off.
 
 ## `host reboot`
 
