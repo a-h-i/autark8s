@@ -9,7 +9,7 @@ autark8s vswitch cluster add <vswitch> <cluster>...
 autark8s vswitch cluster remove <vswitch> <cluster>...
 ```
 
-Both edit `topology/vswitches/<vswitch>.yaml` and nothing else. They reach no server and no provider. [Seven questions](#open-questions) are open, and a scenario that waits for one says so. Read scenarios 5 and 6 with most care: the next sync acts on what they leave.
+Both edit `topology/vswitches/<vswitch>.yaml` and nothing else. They reach no server and no provider. [One question](#open-question) is open, and the scenario that waits for it says so. Read scenarios 5 and 6 with most care: the next sync acts on what they leave.
 
 ## The project in the scenarios
 
@@ -37,6 +37,27 @@ clusters:
   observability: { addresses: [] }
 ```
 
+## What it prints
+
+The line that starts with `next:` waits for the [open question](#open-question) where the file has no `provider_id`. This one has it, so the line is settled.
+
+```console
+$ autark8s vswitch cluster add ingress production staging
+production is on ingress already
+changed topology/vswitches/ingress.yaml
+next: `autark8s hetzner vswitch sync ingress`
+
+$ autark8s vswitch cluster remove ingress production observability
+ingress does not list observability
+changed topology/vswitches/ingress.yaml
+production had the public addresses 192.0.2.3/32: run `autark8s cluster sync production --files-only` to take them out of its files
+next: `autark8s hetzner vswitch sync ingress`
+
+$ autark8s vswitch cluster remove ingress observability
+ingress does not list observability
+nothing changed
+```
+
 ## Scenarios
 
 **1. `add` puts clusters on the vSwitch**
@@ -44,7 +65,7 @@ clusters:
 - **Given** the project above
 - **When** I run `autark8s vswitch cluster add ingress staging`
 - **Then** `ingress.yaml` lists `staging` with `addresses: []`
-- **And** its other clusters, its comments and the order of its subnets are as they were
+- **And** its other clusters, its comments and the order of its subnets are as they were. The spacing may change ([how the file is written](#how-the-file-is-written))
 - **And** the same works on a vSwitch whose file says `clusters: {}`, and with several clusters at once
 - **Test:** unit, on the edit as a pure function: the file's bytes and the clusters in, the new bytes out. It compares the whole text, and the result passes the vSwitch schema. One case for the file above, one for `clusters: {}` with two clusters.
 
@@ -52,9 +73,9 @@ clusters:
 
 - **Given** `production` on `ingress` with `192.0.2.3/32`
 - **When** I run `autark8s vswitch cluster add ingress production staging`
-- **Then** `staging` is added, and `production` keeps its address
-- **Test:** unit, the same function, the whole text. Red when the entry is written again with `addresses: []`.
-- **Waits for:** [question 5](#5-what-is-printed-when-nothing-changes), for what is printed.
+- **Then** `staging` is added, `production` keeps its address, and a line says that it is on `ingress` already
+- **And** with `production` alone, the command says so and `nothing changed`, succeeds, writes nothing and gives no next step
+- **Test:** unit, the same function: the whole text, and which clusters were on it already. One case for each line above. Red when the entry is written again with `addresses: []`.
 
 **3. `add` refuses what `vswitch add --cluster` refuses**
 
@@ -70,22 +91,24 @@ clusters:
 
 - **Test:** unit, in `project`, one row each, through the function the command calls: the message, and the file's bytes unchanged. The decision that a cluster is on another vSwitch is [the shared one](#the-decision-that-a-cluster-is-on-one-vswitch).
 
-**4. `remove` drops the cluster's entry**
+**4. `remove` takes off the clusters that are listed, and names the others**
 
 - **Given** the project above
-- **When** I run `autark8s vswitch cluster remove ingress production`
-- **Then** `ingress.yaml` no longer lists `production`
-- **And** both subnets stay, in their order, and so do `ci` and the comments outside the entry
-- **Test:** unit, on the edit as a pure function: the whole text, and it passes the schema.
-- **Waits for:** [question 3](#3-remove-names-a-cluster-that-is-not-on-the-vswitch), for a cluster that is not on it.
+- **When** I run `autark8s vswitch cluster remove ingress production observability`
+- **Then** `ingress.yaml` no longer lists `production`, and a line says that `ingress` does not list `observability`
+- **And** both subnets stay, in their order, and so does `ci`
+- **And** every comment stays, also one below `production`, the last entry. Only a comment beside or directly above the removed entry goes with it
+- **And** with `observability` alone, the command says so and `nothing changed`, succeeds, writes nothing and gives no next step
+- **And** a cluster named twice counts once, as in `cluster signal remove`. `add` refuses it
+- **Test:** unit, on the edit as a pure function: the whole text, which clusters were not listed, and that the text passes the schema. One case for the command above with a comment below the last entry, one with nothing to take off, one with `production` named twice.
 
 **5. Removing the last cluster leaves an explicit empty map**
 
 - **Given** `storage`, with `observability` alone on it
 - **When** I run `autark8s vswitch cluster remove storage observability`
 - **Then** the file says `clusters: {}`, not `clusters:` with nothing after it, which the schema and `hetzner vswitch sync` refuse
+- **And** nothing more is printed than for any other cluster
 - **Test:** unit, the same function: the whole text, and it passes the schema.
-- **Waits for:** [question 2](#2-remove-takes-the-last-cluster-off), for whether it is allowed and what is said.
 
 **6. `remove` repairs a cluster that is on two vSwitches**
 
@@ -93,7 +116,8 @@ clusters:
 - **When** I run `autark8s vswitch cluster remove storage production`
 - **Then** it is taken off `storage` and stays on `ingress`
 - **And** another vSwitch file that can't be read does not stop the command: it uses only the file it edits
-- **Test:** unit, in `project`, on a project with both faults: the text of the edited file. It is red once a copy that checks the other vSwitches, as `add` does, has failed it.
+- **And** a cluster that the project no longer has is taken off too: its topology file is not looked for
+- **Test:** unit, in `project`, on a project with all three faults: the text of the edited file. It is red once a copy that checks the other vSwitches, or looks the cluster up, as `add` does, has failed it.
 
 **7. Each command says what comes next**
 
@@ -103,15 +127,15 @@ clusters:
   - with a `provider_id` in the file: `autark8s hetzner vswitch sync <vswitch>`
   - without one: that the hosts are connected at the provider
 - **Test:** unit, on the line as a pure function of the vSwitch's name and whether it has a `provider_id`.
-- **Waits for:** [question 1](#1-the-next-step-for-a-vswitch-without-a-provider_id), for the words.
+- **Waits for:** [the open question](#open-question), for the words without a `provider_id`.
 
 **8. `remove` names the public addresses that were assigned**
 
 - **Given** `production` on `ingress` with `192.0.2.3/32`, and `ci` with none
 - **When** I remove both
-- **Then** one line names `production` and `192.0.2.3/32`, and no line speaks of addresses for `ci`
-- **Test:** unit, on the lines as a pure function of the entries that were dropped: a cluster with two blocks, both named in the file's order, and one with none.
-- **Waits for:** [question 4](#4-the-words-of-the-address-line), for the words.
+- **Then** one line names `production`, `192.0.2.3/32` and the command that takes them out of its files, and no line speaks of addresses for `ci`
+- **And** for a cluster the project no longer has, the line ends after the addresses, because that command would refuse
+- **Test:** unit, on the lines as a pure function of the entries that were dropped and whether the project has the cluster: one with two blocks, both named in the file's order, one with none, and one the project no longer has.
 
 **9. Tab after `add` offers only what fits**
 
@@ -142,13 +166,18 @@ The rule is written for the other vSwitch and signal commands: offer what the pr
 
 A cluster already on the vSwitch typed is left out of `add`, although the command takes it: it would change nothing.
 
-## Open questions
+## Open question
 
-Each is seen by an adopter and is not settled by the issue. The recommendation comes first.
+**What is the next step for a vSwitch without a `provider_id`?** The maintainer has not decided it.
 
-### 1. The next step for a vSwitch without a `provider_id`
+The line settled on the issue says that the hosts are connected at the provider. That is wrong for one case, a new vSwitch at Hetzner:
 
-The settled line says that the hosts are connected at the provider. That is wrong for one case, a new vSwitch at Hetzner. The [Hetzner guide](../../../../docs/procedures/hetzner-vswitch.md) has the adopter declare it and attach the clusters, and the first `sync --apply` makes it and saves the `provider_id`. An adopter who follows the line makes it in Robot by hand instead. Then `sync` refuses, because the name exists there (`cli/internal/hetzner/vswitch_sync.go:253`). `remove` also needs other words than `add`.
+- The [Hetzner guide](../../../../docs/procedures/hetzner-vswitch.md#declare-or-import) has the adopter declare it with `vswitch add` and attach the clusters. The first `sync --apply` makes it in Robot and saves the `provider_id`.
+- An adopter who follows the line makes it in Robot by hand instead, with the name or the VLAN of the file. `sync` then refuses, because Robot has that name or VLAN (`cli/internal/hetzner/vswitch_sync.go:253`).
+- **It can't be imported either.** `vswitch add --hetzner` imports only when there is no local declaration: it says `storage already exists` (`cli/internal/project/vswitch.go:76`). Under another name with the same VLAN it says `vlan 4001 is vSwitch storage's`.
+- **The way out is by hand:** write the `provider_id` into the file, or remove the file, import, and give the clusters and their addresses again.
+
+`remove` also needs other words than `add`.
 
 - **A, recommended:** one line that covers both cases.
 
@@ -164,56 +193,28 @@ The settled line says that the hosts are connected at the provider. That is wron
 
 With a `provider_id`, the line is ``next: `autark8s hetzner vswitch sync ingress` `` in each option.
 
-### 2. `remove` takes the last cluster off
+## Decided
 
-The file then says `clusters: {}`. The next `hetzner vswitch sync <vswitch> --apply` disconnects every server from the vSwitch, those outside the project included. The preview warns, but `--apply` does not ask, and may be run first.
+By the maintainer, 2026-12-29. For the last three he took the recommendation without objection.
 
-- **A, recommended:** allow it, and print one more line when the file has a `provider_id`: `ingress has no cluster left: the next sync with --apply disconnects every server on it`. Cost: a line beside the next step, and a second place that says what `sync` does.
-- **B:** allow it and say nothing more. Cost: only the sync's preview and the guide tell.
-- **C:** refuse without a flag. Cost: a flag to learn, and it stands in the way of `hetzner vswitch delete`, which needs the empty map.
+- **Removing the last cluster is allowed, and nothing more is said.** The next `hetzner vswitch sync --apply` then disconnects every server. Its preview and the Hetzner guide warn of it.
+  - **Rejected:** a line of warning from `remove`, and a refusal without a flag, which would stand in the way of `hetzner vswitch delete`.
+- **`remove` names a cluster that is not on the vSwitch, and succeeds,** as `cluster signal remove` does. The others named are taken off.
+  - **Rejected:** a refusal of the whole command. The cost accepted: a mistyped name is only seen in the line that says it is not listed.
+- **The file is written as `hetzner vswitch sync` saves it** ([below](#how-the-file-is-written)).
+  - **Rejected:** a text edit of only the lines of the clusters named. The one for signals is 247 lines.
+- **The address line names the command that comes next,** because `autark8s check` fails in `cluster-files` until it was run.
+- **`add` with nothing to change says so and succeeds,** with no next step.
+- **`remove` takes a cluster the project no longer has.** That entry stops `hetzner vswitch sync`, and `topology-schema` passes it. So `remove` never says that the project lacks a cluster: a name that is neither on the vSwitch nor in the project gets the same `ingress does not list nope`.
 
-### 3. `remove` names a cluster that is not on the vSwitch
+## How the file is written
 
-- **A, recommended:** refuse, and write nothing: `cluster staging is not on vSwitch ingress`. A cluster named twice is refused as in `add`. A mistyped name is then never taken for done. Cost: a script that runs `remove` again fails the second time.
-- **B:** name it and leave it, take the others off, and succeed, as `cluster signal remove` does. Cost: `remove ingress prodution` succeeds while `production` stays on. A signal is one of four known words, so a mistyped signal is refused there.
+Both commands save through the save of `hetzner vswitch sync` (`Declaration.Save`, `cli/internal/project/switch_refresh.go:271`), and add no second writer.
 
-### 4. The words of the address line
-
-After `remove`, the cluster's `lb-pools.yaml` still holds the addresses, and `autark8s check` fails in `cluster-files` until it is written again. This was run.
-
-- **A, recommended:** one line for each such cluster, with the command that brings its files in line:
-
-  ```text
-  production had the public addresses 192.0.2.3/32: run `autark8s cluster sync production --files-only` to take them out of its files
-  ```
-
-  Cost: a second command on the screen beside the next step. For a cluster with no topology file (question 7) the line ends after the addresses.
-
-- **B:** the addresses alone: `production had the public addresses 192.0.2.3/32`. Cost: the adopter learns the rest from a failing check.
-
-### 5. What is printed when nothing changes
-
-`add` with only clusters that are on the vSwitch already.
-
-- **A, recommended:** `production is on ingress already`, then `nothing changed`, with success and no next step. The first line is also printed when another cluster was added beside it. These are the words `cluster signal add` uses. Cost: an adopter who has not synced yet is not told to.
-- **B:** the same with the next step. Cost: it asks for a sync when nothing changed.
-- **C:** print nothing. Cost: it looks like it did something.
-
-### 6. What happens to the layout of the file
-
-The comments and the order stay in each option. The way the YAML is written may not.
-
-- **A, recommended:** write the file as `hetzner vswitch sync` saves it. The first edit then also takes out blank lines and turns `{ addresses: [] }` into `{addresses: []}` on lines nobody touched. Cost: a noisier diff, once for each file.
-- **B:** change only the lines of the clusters named, as `cluster signal` does. Cost: a text edit for each way the map can be laid out, and a refusal for the rest. The one for signals is 247 lines.
-
-In both, a comment beside or directly above a removed entry goes with it. Written the simple way, A also loses a comment below the last entry when that entry goes (tried). It is not about the cluster, so the build has to keep it.
-
-### 7. `remove` names a cluster the project no longer has
-
-An entry can outlive its cluster's topology file. `hetzner vswitch sync` then refuses, and `autark8s check --only topology-schema` passes (run). The issue says that a cluster the project does not have is refused, and does not say whether that holds for `remove`.
-
-- **A, recommended:** `remove` takes any cluster the file lists. Cost: none seen, because question 3 already catches a mistyped name.
-- **B:** refuse it, as `add` does. Cost: the entry that stops the sync can only go by hand.
+- **It needs one split.** Today it also writes the `provider_id`, and refuses a file without one (tried). The part that encodes and replaces the file becomes the one call that both use.
+- **The comments and the order stay. The layout may not:** the first edit takes out blank lines and turns `{ addresses: [] }` into `{addresses: []}` on lines nobody touched, once for each file.
+- **The comment below a removed last entry is kept by the edit,** not by the save: taking the entry out of the YAML nodes loses it (tried).
+- **Not this build:** the maintainer wants the ways the CLI writes YAML, `autark8s.yaml`, patch files and kustomizations among them, to become one module that keeps comments. It would replace the encoding inside that one call, and these commands would not change.
 
 ## What the build depends on
 
@@ -221,13 +222,14 @@ It waits for no other pull request.
 
 ### Names and identity: iteration 1 of the rules plan
 
-[Iteration 1](../../cli-project-rules/design.md#the-iterations) gives names one rule in the lookups of `topology`. Its scenarios are in [#1813](https://github.com/a-h-i/autark8s/pull/1813). The edit is in `project`, and these commands get every name through the lookups and add no rule of their own. What a lookup refuses, and its words, are iteration 1's scenarios and not repeated here.
+[Iteration 1](../../cli-project-rules/design.md#the-iterations) gives names one rule in the lookups of `topology`. [Its scenarios](../../cli-project-rules/iterations/1-names-scenarios.md) are approved. The edit is in `project`, and these commands get every name through the lookups and add no rule of their own. What a lookup refuses, and its words, are iteration 1's scenarios and not repeated here.
 
-| Name                    | If iteration 1 is merged | If it is not                                                                                                                                                        |
-| ----------------------- | ------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| The vSwitch             | The lookup refuses       | The read that `hetzner vswitch` uses refuses a bad name, and a file with another name, already                                                                      |
-| The clusters of `add`   | The lookup refuses       | The name check and the lookup that `vswitch add --cluster` uses. A cluster file that says another name is taken, as `vswitch add` takes it, until iteration 1 is in |
-| The other vSwitch files | The folder read refuses  | One that says another name is read, and the refusal in scenario 3 gives the name it says                                                                            |
+| Name                     | If iteration 1 is merged                                 | If it is not                                                                                                                                                        |
+| ------------------------ | -------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| The vSwitch              | The lookup refuses                                       | The read that `hetzner vswitch` uses refuses a bad name, and a file with another name, already                                                                      |
+| The clusters of `add`    | The lookup refuses                                       | The name check and the lookup that `vswitch add --cluster` uses. A cluster file that says another name is taken, as `vswitch add` takes it, until iteration 1 is in |
+| The clusters of `remove` | The grammar alone refuses, and no cluster file is opened | The name check alone, as `vswitch add --cluster` makes it                                                                                                           |
+| The other vSwitch files  | The folder read refuses                                  | One that says another name is read, and the refusal in scenario 3 gives the name it says                                                                            |
 
 So the build does not wait, and does not fill that gap itself. When this comes first, iteration 1 adds the two commands to its table of entry points. When iteration 1 comes first, the build calls its lookups in place of today's name check.
 
@@ -261,9 +263,10 @@ Iteration 6 is merged ([#1780](https://github.com/a-h-i/autark8s/pull/1780)), so
 
 On `main` at `d5e66f19`, with throwaway code that is deleted:
 
-- **The edit on the YAML nodes,** through the read and the encoder the sync uses: comments and the order of subnets stay, and the last removal gives `clusters: {}`. The layout changes and the lost comment of question 6 were seen here.
+- **The edit on the YAML nodes,** through the read and the encoder the sync uses: comments and the order of subnets stay, and the last removal gives `clusters: {}`. The layout changes and the lost comment were seen here.
 - **The refusals of scenario 3,** from `vswitch add --cluster`: a missing cluster and a cluster named twice were run. The words for a cluster on another vSwitch are from its test.
 - **On a copy of `examples/reference`:** `topology-schema` passes after an entry is dropped, with `clusters: {}`, and with a cluster that does not exist. `cluster-files` fails after a cluster with an address is dropped, and passes after `cluster sync production --files-only`.
+- **The import of the open question:** the function that writes an imported vSwitch, given a Robot ID and a file that is there. It refuses the same name, and another name with the same VLAN. It takes another name with another VLAN. That `sync` refuses is in its tests (`no adoption`), which pass.
 - **The command-tree test,** with the two usage lines and no completion: red for all four arguments. This ran on `c658415d`.
 
-Not tried: anything against Robot. What `sync` does with an empty map or a name Robot already has was read in the code.
+Not tried: anything against Robot. What `sync` does with an empty map was read in the code.
