@@ -67,6 +67,11 @@ The decisions behind [a cluster's Alloy](../../observability/observability.md#wh
 - **Why:** no secret in git, and a lost host is shut out alone.
 - **Rejected:** one key for all hosts, encrypted in the project like today's password: a new host would change nothing at the ingest, but one lost host means a new key for all. A certificate from step-ca: needs the CA running at each renewal.
 
+### A command says when the ingest lacks a writer's key
+
+- **Decided (maintainer, 2026-12-29, [on the plan's issue](https://github.com/a-h-i/autark8s/issues/1466#issuecomment-8196395449)):** every case in which the ingest does not know a writer's current key tells the person to sync the ingest's cluster, and why. This is the least it does; whether a new host's first logs may be lost is still open.
+- **Why:** with a key of its own a writer is refused until the ingest's cluster has it, and nothing else would say so.
+
 ### `autark8s-host` depends on `openssl`
 
 - **Decided (maintainer, 2026-12-29):** the host package pulls in `openssl` to sign the token.

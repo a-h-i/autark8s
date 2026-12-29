@@ -83,6 +83,7 @@ kubernetes/<ingest>/apps/lgtm/
   - **A cluster's Alloy** sends its service account token, made for the ingest's address and good for 48 hours, and names its own tenant.
   - **A refused token answers 503,** so a writer buffers and retries where a 401 would make it drop. An alert names a writer that retries for good.
   - **Sync and `autark8s check` read every key set** before it can reach the gateway.
+  - **A command that leaves the ingest without a writer's current key says so:** which cluster to sync, that the change has to be committed and pushed, and what holds until then. A new writer is refused and loses logs after minutes; a removed one's key still opens the ingest. Here that is a cluster added, a cluster removed, and a changed service account key. `autark8s check` repeats it while the derived keys are behind, as it already fails for the derived folder since iteration 5.
 - **Shown by:** on the `full` stage, the platform's own Alloy release sends every signal and syncs its rules with a token, across a renewal and with no restart. A second cluster does the same. A token that names another tenant is refused.
 - **Watch:**
   - A key set that is not valid stops the whole listener, and after a restart of the gateway nobody can write, password writers included.
@@ -101,6 +102,7 @@ kubernetes/<ingest>/apps/lgtm/
   - **`host configure` makes the key on the host and brings its public half into the project.** The next sync of the ingest's cluster lists it. All hosts stay the tenant `hosts`, with a key each.
   - **`autark8s-host` depends on `openssl`,** which signs the token.
   - **Taking a host out of the project** takes its key out, and shuts out that host alone.
+  - **The same message as for a cluster** when a host is configured for the first time, reinstalled with a new key, or taken out.
 - **Shown by:** on the `full` stage, the host's logs and metrics arrive with a token, across a reboot. A second host's key passes, and a removed host's is refused.
 - **Watch:**
   - Each new host changes the ingest's cluster: a commit, a push, a sync. `host configure` says so, as `observability set` reminds of `host configure` today.
