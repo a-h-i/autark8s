@@ -32,6 +32,11 @@
     - `--apply` upgrades unattended.
     - An upgrade that stops halfway is carried on by the next sync, as `cluster upgrade` carries on, and the rest of the plan follows once the upgrade is done.
     - The order is the one iteration 10 holds, and the plan is judged whole: a plan the policy allows is applied as it is, and for one it does not allow, the upgrade runs first and the plan after it. A plan is never split into parts that go before and after an upgrade: that is too complex for what it gives.
+    - A sync whose plan carries only the version upgrades too, within a minor and across one.
+    - `talosctl`'s dry run comes before sync's question, as in `cluster upgrade`: the images it pulls only make the upgrade smoother, and do no harm when the answer is no.
+    - A lost node that the policy forbids making on the file's version is made on the version the cluster runs: sync applies the whole plan with that version, then upgrades, then carries the file's version. The plan is still not split.
+      - **Rejected:** taking the node out of Kubernetes, upgrading, adding it back and upgrading again. Too complicated.
+      - **Open:** how sync gives OpenTofu another version than the file states. The module reads it from the cluster's file, and a variable would need a change to a starter file of every project.
 
 ### The platform's own components declare the Kubernetes versions they support
 
