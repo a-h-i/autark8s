@@ -96,6 +96,7 @@ telemetry:
 ```
 
 - **Every key is optional.** A signal that is not stated keeps the period above, which is today's. A cluster's signal that is not stated takes the project's.
+- **A cluster's `telemetry` may hold `retention` without `signals`.** Its signals are then not stated, as with no `telemetry` at all.
 - **A period is whole days, `1d` or more, or `0` for forever.**
 - **Audit is a period of its own.** A shorter period for logs never shortens it.
 - **The hosts are one tenant** and have no traces. No host has a period of its own.
@@ -104,35 +105,36 @@ telemetry:
 
 **What is derived**
 
-Sync writes one patch for each of the three stores into `apps/lgtm/generated/` of the ingest's cluster, with the rest of iteration 5.
+Sync writes one patch for each of the three stores into `apps/lgtm/generated/` of the ingest's cluster, with the rest of iteration 5. A cluster's own period is derived from its topology file, whatever it sends.
 
-| Stated                    | Mimir              | Loki                                   | Tempo                |
-| ------------------------- | ------------------ | -------------------------------------- | -------------------- |
-| `clusters`                | the default limit  | the default period and the audit rule  | the default period   |
-| `hosts`                   | the tenant `hosts` | the tenant `hosts`, with an audit rule | nothing              |
-| a cluster's own `metrics` | that tenant        |                                        |                      |
-| a cluster's own `logs`    |                    | that tenant's period                   |                      |
-| a cluster's own `audit`   |                    | that tenant's audit rule               |                      |
-| a cluster's own `traces`  |                    |                                        | that tenant's period |
+| Stated                        | Mimir              | Loki                                  | Tempo                |
+| ----------------------------- | ------------------ | ------------------------------------- | -------------------- |
+| `clusters`                    | the default limit  | the default period and the audit rule | the default period   |
+| `hosts`                       | the tenant `hosts` | the tenant `hosts`                    | nothing              |
+| a cluster's own `metrics`     | that tenant        |                                       |                      |
+| a cluster's own `logs`        |                    | that tenant's period                  |                      |
+| an `audit` unlike `clusters`' |                    | that tenant's audit rule              |                      |
+| a cluster's own `traces`      |                    |                                       | that tenant's period |
 
-- **The platform's files name no tenant any more.** Their `hosts` and `ci` overrides go, and their defaults stay as what an ingest without the derived folder gets.
+- **The platform's files keep today's defaults and the hosts' year,** and lose the `ci` override. So an LGTM stack with no derived periods, such as one that is no longer the ingest, keeps what it keeps today. The derived patch states `hosts` over the platform's.
+- **A tenant gets an audit rule of its own only when its audit period differs from `clusters`'.** With the same period it reads the default rule, and so does a person's patch of that rule.
 - **A person's own patch of a period still wins,** as any patch listed in their `kustomization.yaml` does.
-- **A period that becomes shorter is named by sync** before anything is written: the tenant, the signal, the old and the new period, and that data older than the new one is deleted for good once the change reaches the cluster.
+- **A period that becomes shorter is named by sync** before anything is written: the tenant, the signal, the old and the new period, and that data older than the new one is deleted for good once the change reaches the cluster. A cluster whose topology file is gone falls to `clusters`' periods, and is named the same way.
 - **An ingest outside the project:** nothing is derived. The commands warn that the stated retention has no effect here and refuse nothing, as a project may apply it elsewhere itself.
 
 **For a project of today,** in the v0.3.0 update:
 
-- A cluster named `ci` that sends to the project's own ingest gets `retention: { metrics: 14d, logs: 14d }` in its topology file, which is what the platform gave it ([#1905](https://github.com/a-h-i/autark8s/issues/1905)).
+- A cluster named `ci` gets `retention: { metrics: 14d, logs: 14d }` in its topology file when the project has an ingest of its own, which is what the platform gave it ([#1905](https://github.com/a-h-i/autark8s/issues/1905)). That holds for a cluster whose Alloy is kept by hand too.
 - A person's own patch of a period is named, with the key that now states it. It is left in place.
-- The periods are derived in the same step, so the hosts' year is never missing between the release and the first sync.
+- The periods are derived in the same step.
 
 - **Shown by:** on the `full` stage, each store reports the stated periods for the default, for `hosts` and for a cluster with its own, traces among them, with no pod restarted by hand. Sync names a shorter period before it writes. The reference project and the fixtures state nothing and keep today's periods.
 - **Watch:**
-  - **The `hosts` year leaves the platform's files.** An ingest whose derived folder is behind would keep the hosts' data 30 days, and what goes is gone. The update derives, and `cluster-files` fails while the folder is behind.
-  - **Loki:** a tenant with an audit rule of its own no longer reads the default one, so every derived tenant rule list carries the audit rule. A rule's period is a day or more ([findings](findings.md#retention-in-the-three-stores)).
-  - **Tempo:** a tenant's override does not merge with the defaults, so it repeats what the platform's defaults hold, and the two must not drift. This path has no call site or test in the repo today.
+  - **Loki:** a tenant with an audit rule of its own no longer reads the default rules. When one is needed and a person patched the default rules, sync and the update name the patch and stop. A rule's period is a day or more ([findings](findings.md#retention-in-the-three-stores)).
+  - **Tempo:** a tenant's override does not merge with the defaults, so it repeats what the platform's defaults hold, and the two must not drift. A person's own patch of those defaults would not reach a cluster that states `traces`: sync names it. This path has no call site or test in the repo today.
   - **Forever:** Mimir and Loki take `0`. Tempo and Loki's audit rule do not, so there the derivation writes a period of a hundred years.
-  - **A cluster's `telemetry` allows only `signals` today:** the schema, the reader, the signal editor and the v0.2.4 update step all assume it.
+  - **Restarts:** a changed default restarts the store's pods, and so does any tenant's period in Tempo; a tenant's period in Mimir and Loki does not. The derived defaults are spelled as the platform spells them (`30d`, `720h`, `336h`), so a project that states nothing restarts nothing. Tempo's default takes hours, not days.
+  - **A cluster's `telemetry` allows only `signals` today, and requires it:** the schema, the reader, the signal editor and the v0.2.4 update step all assume it. The editor's check that nothing else changed leaves all of `telemetry` out.
   - A cluster named `hosts` is refused by `cluster add` alone, and would share the hosts' tenant.
   - Nothing on the `full` stage is old enough to be deleted. That a shorter period deletes is read in the stores' source, not seen.
 

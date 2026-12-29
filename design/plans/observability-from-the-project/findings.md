@@ -29,7 +29,7 @@ Read on 2026-12-29 in the source of Mimir 3.2.7, the version of the pinned chart
 
 ## Retention in the three stores
 
-Read on 2026-12-29 in the platform's files and upstream's source. Nothing was rendered or run.
+Read on 2026-12-29 in the platform's files and upstream's source. Nothing was run; the charts were rendered once, for the restarts.
 
 - **Today's periods are in the platform's files:** Mimir 30 days with `ci` at 14 days and `hosts` at a year (`kubernetes/apps/lgtm/mimir/helmrelease.yaml:271-280`); Loki 30 days, a year for `{log_type="audit"}` in every tenant, `ci` at 14 days and `hosts` at a year (`loki/helmrelease.yaml:121-137`); Tempo 14 days and no tenant named (`tempo/helmrelease.yaml:64`). No test pins a value.
 - **Loki applies the period in force to every stored chunk,** so a shorter period deletes logs already there (`pkg/compactor/retention/expiration.go`, `Expired`, at v3.7.0). Its retention page says a change is "not retroactive"; the source says otherwise. A period of zero keeps forever.
@@ -37,7 +37,9 @@ Read on 2026-12-29 in the platform's files and upstream's source. Nothing was re
 - **Tempo takes a tenant's period when it is not zero,** and with a default of zero it marks every finished block for deletion (`tempodb/retention.go`, `retainTenant`, at v3.1.1). So Tempo has no value for forever.
 - **Tempo's override for a tenant replaces the defaults for it,** the span metrics' processors among them ([research](../../research/tempo.md#retention-and-per-tenant-overrides), not read again).
 - **Mimir:** a period of zero keeps forever, and the overrides are read again without a restart ([research](../../research/mimir.md#per-tenant-retention), not read again).
-- **Not checked:** whether a change of Tempo's overrides restarts its pods, and what a chart renders for any of this.
+- **Loki copies the default stream rules to a tenant, and a tenant's own list replaces them** (`pkg/validation/limits.go`, at v3.7.0, read by the design's reviewer).
+- **What restarts,** from the reviewer's render of the pinned charts with the platform's values: a tenant's override in Tempo changes the config checksum of its pod; a changed default does so in Loki, and in Mimir on 15 pod templates; a tenant's override in Mimir or Loki changes the runtime ConfigMap only.
+- **Tempo's default period is a Go duration,** which has no `d`; a tenant's is a Prometheus duration and takes it (`tempodb/config.go`, `modules/overrides/config.go`, read by the reviewer).
 
 ## Signing in with tokens
 

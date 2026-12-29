@@ -108,10 +108,16 @@ The decisions behind [a cluster's Alloy](../../observability/observability.md#wh
 - **Decided (maintainer, 2026-12-29):** a cluster may state a period for a signal it does not send. `autark8s check` and sync say so at most, and do not fail.
 - **Why:** the two facts change at different times, and a period stated early does no harm.
 
-### The platform names no tenant's period
+### The platform's `ci` period goes, and the hosts' year stays
 
-- **Decided (maintainer, 2026-12-29):** the `ci` and `hosts` overrides leave the platform's files. The hosts' year is the default of `hosts`, and the update writes 14 days into the topology file of a cluster named `ci` ([#1905](https://github.com/a-h-i/autark8s/issues/1905)).
-- **Why:** a period for a name the platform fixed applied to whichever cluster had that name.
+- **Decided (maintainer, 2026-12-29):** the `ci` override leaves the platform's files, and the update writes 14 days into the topology file of a cluster named `ci` ([#1905](https://github.com/a-h-i/autark8s/issues/1905)).
+- **Why:** a period for a cluster's name the platform fixed applied to whichever cluster had that name.
+- **Proposed by the lead after the design's review, not yet decided:** the hosts' year stays in the platform's files, under the derived one. `hosts` is a tenant the platform names itself, and without the year an LGTM stack that is not the stated ingest would delete its hosts' data after 30 days.
+
+### A cluster's period follows its topology file, not what it sends
+
+- **Decided (lead, 2026-12-29, after the design's review):** a period is derived for every cluster whose topology file states one, and `telemetry` may hold `retention` without `signals`.
+- **Why:** a cluster that stops sending would otherwise fall to the default period and lose stored data. It follows from retention not depending on the signals.
 
 ### A person's own patch of a period wins
 
