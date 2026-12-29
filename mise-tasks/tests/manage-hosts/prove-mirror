@@ -14,15 +14,19 @@
 
 # Tests for `autark8s host prove mirror` against a stub ssh that answers with a scenario:
 # the lines the script's one read-only command prints on a mirrored host. Nothing
-# touches a host. The scenario is a healthy host that each test then breaks.
+# touches a host. The scenario is a healthy BIOS host that each test then breaks, or what a UEFI host in a VM answered.
 
 h1=ata-EXAMPLE_HDD_6TB_S0000001
 h2=ata-EXAMPLE_HDD_6TB_S0000002
 # The sha256 of a core image after its first sector, and of another one.
 core=336272fe3260a1c5d8b7e4f09a6c2d1b336272fe3260a1c5d8b7e4f09a6c2d1b
 stale=6dea27dc6c78f0e1a2b3c4d5e6f708196dea27dc6c78f0e1a2b3c4d5e6f70819
+# The system drives of the recorded UEFI mirror.
+u1=nvme-QEMU_NVMe_Ctrl_VMSYS0001
+u2=nvme-QEMU_NVMe_Ctrl_VMNEW00001
 
 setup() {
+  recorded=$PWD/tests/scripts/fixtures/prove-mirror-uefi
   fx=$BATS_TEST_TMPDIR/repo
   bin=$BATS_TEST_TMPDIR/bin
   export SCENARIO=$BATS_TEST_TMPDIR/scenario SSH_LOG=$BATS_TEST_TMPDIR/ssh.log
@@ -389,11 +393,145 @@ blank_drive() {
   [ "$output" = "FAIL: mdmonitor is inactive, not active" ]
 }
 
-@test "refuses a host that boots in UEFI mode, which it does not prove" {
-  edit 's/^firmware bios/firmware uefi/'
+# uefi <state>: the host is a UEFI mirror in a VM, and answers as it did in that state (tests/scripts/fixtures/prove-mirror-uefi).
+uefi() {
+  cat >"$fx/topology/hosts/mirror-u.yaml" <<YAML
+name: mirror-u
+address: 192.0.2.9
+storage:
+  arrays:
+    system: { raid: 1, drives: [$u1, $u2] }
+  system: { on: system, boot_gib: 1, root_gib: 8, encrypted: true, fs: xfs }
+  volume_groups:
+    vms: { on: system, size_gib: 5, encrypted: true }
+YAML
+  cp "$recorded/$1.txt" "$SCENARIO"
+}
+
+# uefi_fails <state> <message>: the host in that state is not proven, for that reason.
+uefi_fails() {
+  uefi "$1"
+  run autark8s host prove mirror mirror-u
+  [ "$status" -eq 1 ] && [ "$output" = "$2" ] || {
+    echo "$output"; return 1
+  }
+}
+
+# uefi_passes <state> [<drive that was taken out>]
+uefi_passes() {
+  uefi "$1"
+  run autark8s host prove mirror mirror-u ${2:+--degraded "$2"}
+  [ "$status" -eq 0 ] && [ "$output" = "PASS" ] || {
+    echo "$output"; return 1
+  }
+}
+
+@test "UEFI: prints PASS when each drive has its boot entry" {
+  uefi_passes whole
+}
+
+@test "UEFI: a stick's fallback entry fails nothing, plugged in or gone, beside a system drive's own fallback entry" {
+  uefi_passes stick-plugged-in
+  uefi_passes stick-gone
+}
+
+@test "UEFI: names the drive that has no boot entry" {
+  uefi_fails new-entry-missing "FAIL: no active entry in the firmware's boot order names the EFI partition nvme1n1p1 of $u2"
+}
+
+@test "UEFI: an entry whose label looks like the drive's device path is not the drive's entry" {
+  uefi_fails misleading-label "FAIL: no active entry in the firmware's boot order names the EFI partition nvme1n1p1 of $u2"
+}
+
+@test "UEFI: names two drives whose EFI partitions have the same id" {
+  uefi whole
+  local one two
+  one=$(awk '$2 == "nvme0n1p1" && $1 == "part" { print $4 }' "$SCENARIO")
+  two=$(awk '$2 == "nvme1n1p1" && $1 == "part" { print $4 }' "$SCENARIO")
+  edit "s/$two/$one/"
+  run autark8s host prove mirror mirror-u
+  [ "$status" -eq 1 ]
+  [ "$output" = "FAIL: the EFI partitions of $u1 and $u2 have the same id: $one" ]
+}
+
+@test "UEFI: names the drive whose boot entry is inactive" {
+  uefi_fails new-entry-inactive "FAIL: no active entry in the firmware's boot order names the EFI partition nvme1n1p1 of $u2"
+}
+
+@test "UEFI: names the drive whose boot entry is not in the boot order" {
+  uefi_fails new-entry-not-in-order "FAIL: no active entry in the firmware's boot order names the EFI partition nvme1n1p1 of $u2"
+}
+
+@test "UEFI: names the entry left by a drive that is gone" {
+  uefi_fails dead-entry-left "FAIL: the boot entry 0003 names a partition that is gone: 58bea6c9-e024-4ac3-a8ec-3c0cd0da5630"
+}
+
+@test "UEFI: fails when the boot entries can't be read" {
+  uefi_fails entries-unreadable "FAIL: cannot read the firmware's boot order on mirror-u"
+}
+
+# efibootmgr_exits <code>: the host's answer about its firmware now comes from the script that was sent, run with an
+# efibootmgr that prints the recorded listing and exits with that code. The script finds no other tool than sed.
+efibootmgr_exits() {
+  mkdir -p "$bin/host" "$BATS_TEST_TMPDIR/efi"
+  ln -sf "$(command -v sed)" "$bin/host/sed"
+  sed -n 's/^efi //p' "$SCENARIO" >"$BATS_TEST_TMPDIR/listing"
+  printf '#!%s\nwhile IFS= read -r line; do printf "%%s\\n" "$line"; done <"%s"\nexit %s\n' \
+    "$(command -v bash)" "$BATS_TEST_TMPDIR/listing" "$1" >"$bin/host/efibootmgr"
+  cat >"$bin/ssh" <<STUB
+#!$(command -v bash)
+script=\${!#}
+PATH=$bin/host $(command -v bash) -c "\${script//\/sys\/firmware\/efi/$BATS_TEST_TMPDIR/efi}" 2>/dev/null | $(command -v grep) -E '^(firmware|efi) '
+$(command -v grep) -vE '^(firmware|efi) ' "$SCENARIO"
+STUB
+  chmod +x "$bin/ssh" "$bin/host/efibootmgr"
+}
+
+@test "UEFI: a listing of the boot entries counts only when efibootmgr succeeds" {
+  uefi whole
+  efibootmgr_exits 0
+  run autark8s host prove mirror mirror-u
+  [ "$output" = PASS ]
+  efibootmgr_exits 1
+  run autark8s host prove mirror mirror-u
+  [ "$status" -eq 1 ]
+  [ "$output" = "FAIL: cannot read the firmware's boot order on mirror-u" ]
+}
+
+@test "UEFI: an entry that is gone and loads from a folder whose name only starts like the system's fails nothing" {
+  uefi dead-entry-left
+  edit 's/^\(efi Boot0003.*\)almalinux/\1almalinux-old/'
+  grep -q 'Boot0003.*almalinux-old' "$SCENARIO"
+  run autark8s host prove mirror mirror-u
+  [ "$output" = PASS ]
+}
+
+@test "UEFI: fails when the id of a drive's EFI partition can't be read" {
+  uefi whole
+  edit 's/^\(part nvme1n1p1 nvme1n1\) .*/\1/'
+  run autark8s host prove mirror mirror-u
+  [ "$status" -eq 1 ]
+  [ "$output" = "FAIL: cannot read the id of the EFI partition of $u2" ]
+}
+
+@test "UEFI: --degraded passes with the drive gone, or blank, and its boot entry left" {
+  uefi_passes degraded-absent "$u2"
+  uefi_passes degraded-blank "$u2"
+}
+
+@test "UEFI: --degraded fails when the drive that stays has no boot entry" {
+  uefi degraded-absent
+  edit "/^efi Boot.*$(awk '$2 == "nvme0n1p1" && $1 == "part" { print $4 }' "$SCENARIO")/d"
+  run autark8s host prove mirror mirror-u --degraded "$u2"
+  [ "$status" -eq 1 ]
+  [ "$output" = "FAIL: no active entry in the firmware's boot order names the EFI partition nvme0n1p1 of $u1" ]
+}
+
+@test "fails when the host says neither BIOS nor UEFI" {
+  edit '/^firmware /d'
   run autark8s host prove mirror mirror-a
   [ "$status" -eq 1 ]
-  [ "$output" = "FAIL: mirror-a boots in UEFI mode, and autark8s host prove mirror proves only a BIOS boot loader" ]
+  [ "$output" = "FAIL: cannot read whether mirror-a boots with BIOS or UEFI" ]
 }
 
 @test "fails the way ssh fails when the host is unreachable" {
