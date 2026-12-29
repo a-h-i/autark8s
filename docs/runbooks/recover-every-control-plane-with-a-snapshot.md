@@ -58,7 +58,7 @@ fi
 
 **On the same hosts** nothing changes in the project: go to step 3.
 
-**After [removing a host that is gone for good](remove-a-host-that-is-gone-for-good.md)** the project and the hosts are ready: go to step 3. Expected there: the plan creates VMs just for what you moved, and the network and Talos ISO on a host new to the cluster; it neither creates nor replaces `talos_cluster`, and destroys nothing but the `talos_machine` of a worker you dropped. Before it asks, sync may print `could not read which Kubernetes version <cluster> runs: <reason>`: expected, since no control plane answers. This is for a cluster's only control plane: if it had several, [there are no steps for it yet](remove-a-host-that-is-gone-for-good.md#it-had-several-control-planes-and-has-none-left).
+**After [removing a host that is gone for good](remove-a-host-that-is-gone-for-good.md)** the project and the hosts are ready: go to step 3. Expected there: the plan creates VMs just for what you moved, and the network and Talos ISO on a host new to the cluster; it neither creates nor replaces `talos_cluster`, and destroys nothing but the `talos_machine` of a worker you dropped. This is for a cluster's only control plane: if it had several, [there are no steps for it yet](remove-a-host-that-is-gone-for-good.md#it-had-several-control-planes-and-has-none-left).
 
 **On another host while the old one still answers** has been run once by hand, with a cluster's only control plane. With several, bring them back on the same hosts. If one of those can't run its control plane, there are no steps for it yet: leave the topology as it is, and keep every VM, disk and snapshot. In `topology/clusters/<cluster>.yaml`, `<cp>`'s `host` becomes `<new-host>`. Keep its `ip_last_octet`, so the address stays. Give it at least the memory it had: a smaller control plane has had the kubelet evict its own scheduler, and the cluster did not come back. Then:
 
@@ -80,7 +80,6 @@ autark8s host configure <new-host>
 
 In step 3 the plan then differs from the same host's:
 
-- Before it asks, sync prints `could not read which Kubernetes version <cluster> runs: <reason>`: expected, since no control plane answers.
 - It moves the API name's DNS record from `<old-host>`'s address to `<new-host>`'s.
 - It updates `<cp>`'s `talos_machine` in place, since the machine config changes with the host.
 - It creates the cluster's network and Talos ISO on `<new-host>` if no VM of `<cluster>` ran there yet.
