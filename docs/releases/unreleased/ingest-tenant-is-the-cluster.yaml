@@ -8,9 +8,6 @@ custom:
   Title: |-
     An ingest cluster that is not called `observability` shows its own data in Grafana and delivers its own alerts.
   Action: |-
-    nothing, if your ingest cluster is called `observability`, unless you patched Mimir's default `compactor_blocks_retention_period`: it now holds for that tenant too, so to keep 30 days there, state it under `runtimeConfig.overrides` before you update. If your ingest cluster has another name:
+    nothing, if your ingest cluster is called `observability`, unless you patched Mimir's default `compactor_blocks_retention_period`: it now holds for that tenant too, so to keep 30 days there, state it under `runtimeConfig.overrides` before you update.
 
-    - **Before you update,** copy each limit and retention you set for the tenant `observability` in Mimir, Loki or Tempo to the cluster's name, and point a data source or a Radar header of your own at that name.
-    - **After it,** delete the rules left in the tenant `observability`, or they go on firing there. With the header `X-Scope-OrgID: observability`, `GET /prometheus/config/v1/rules` on the Service `mimir-gateway` and `GET /loki/api/v1/rules` on the Service `loki`, both in the namespace `lgtm`, list them by rule namespace. `DELETE` on the same path with `/<rule namespace>` after it, its slashes written as `%2F`, deletes one.
-    - **Then** take out the Alertmanager config, if you gave that tenant one. Until its rules are gone, its `Watchdog` goes on reaching your dead man's switch.
-    - **To go on reading the old data in Grafana,** keep or add `observability` in `OBSERVABILITY_CLUSTER_TENANTS` of `apps/lgtm/grafana-patch.yaml`.
+    If your ingest cluster has another name, what it wrote and its rules stay in the tenant `observability`. The rules go on firing there until you delete them: with the header `X-Scope-OrgID: observability`, `GET` lists them by rule namespace at `/prometheus/config/v1/rules` on the Service `lgtm/mimir-gateway` and at `/loki/api/v1/rules` on the Service `lgtm/loki`, and `DELETE` on the same path with `/<rule namespace>` after it, its slashes written as `%2F`, deletes one. Limits and retention you set for the tenant `observability` are not carried over to the new one.
