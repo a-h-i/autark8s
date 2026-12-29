@@ -33,7 +33,7 @@ After iteration 3 they are built in this order: 4, 9, 10, 12, 7, then [Talos upg
 9. **The guard of the gap leaves `cluster sync`** is built.
 10. **A guard from upstream's version skew policy** in `cluster sync` is built ([how and why](../../kubernetes-upgrades.md#what-sync-holds)).
 11. **An upgrade that attempts to drain each node first,** for those who want it ([decision](decisions.md#syncs-guards-follow-upstreams-version-skew-policy)).
-12. **`cluster sync` runs the upgrade as a step** where iteration 10 refuses, as part of its plan and with no question of its own ([decision](decisions.md#what-the-guard-from-the-policy-holds-in-cluster-sync)). It is built right after 10.
+12. **`cluster sync` runs the upgrade as a step** where iteration 10 refuses, as part of its plan and with no question of its own ([decision](decisions.md#what-the-guard-from-the-policy-holds-in-cluster-sync)). It is built right after 10. Its [scenarios](iterations/12-sync-runs-the-upgrade-scenarios.md) are a draft.
 
 **Not checked yet:** a recovery of a control plane with `ignore_changes` in place, a control plane replaced between the bump and the upgrade, a node reinstalled from its ISO, and a large cluster.
 
