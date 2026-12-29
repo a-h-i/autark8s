@@ -311,21 +311,26 @@ func (l *commandLine) services() *cobra.Command {
 		"Run a namespace's services. Its DNS service is made, started again and removed with it; its Git, ACME, S3\n"+
 			"and OIDC services and its registry start on demand.")
 	group.AddCommand(
-		l.leaf(serviceCommand, "ls [--namespace <name>] [--json]", "list services",
+		l.leaf(l.serviceCommand, "ls [--namespace <name>] [--json]", "list services",
 			"List every namespace's services, or one namespace's, without their keys."),
-		l.leaf(serviceCommand, "show "+kinds+" --namespace <name> [--json]", "show a service, with its keys",
+		l.leaf(l.serviceCommand, "show "+kinds+" --namespace <name> [--json]", "show a service, with its keys",
 			"Show a namespace's service in full: for DNS its address, zones and TSIG key, secret included; for Git its\n"+
 				"address and its known_hosts line; for ACME the URL of its directory and the root its certificates chain to;\n"+
 				"for S3 its endpoint and the namespace's key pair, secret included; for the registry its endpoint, and the user\n"+
 				"and password a push or a delete needs; for OIDC its issuer's URL and the root."),
+		l.textLeaf(l.serviceCommand, "env s3 --namespace <name>", "set up a shell for S3",
+			"Print shell exports for the S3 endpoint, region, key pair and workstation CA bundle. Output includes the secret key.\n"+
+				"This clears the session token and S3 endpoint override. You lose your AWS profile until you close this shell.\n\n"+
+				"In a terminal:\n  settings=$(autark8s-dev service env s3 --namespace dev) && eval \"$settings\"\n\n"+
+				"In a POSIX shell script:\n  settings=$(autark8s-dev service env s3 --namespace dev) || exit 1\n  eval \"$settings\""),
 		l.textLeaf(l.logCommand, "logs "+kinds+" --namespace <name> [-f]", "read a service's log",
 			"Show the last 100 journal entries of a service, even after it stops or fails. Output may contain secrets."),
-		l.leaf(serviceCommand, "stop "+kinds+" --namespace <name> [--json]", "stop a service",
+		l.leaf(l.serviceCommand, "stop "+kinds+" --namespace <name> [--json]", "stop a service",
 			"Stop a namespace's service; the ACME service stops with the DNS service."),
-		l.leaf(serviceCommand, "start "+kinds+" --namespace <name> [--json]", "start a service",
+		l.leaf(l.serviceCommand, "start "+kinds+" --namespace <name> [--json]", "start a service",
 			"Start a namespace's service, making its network first when it is missing. The first start of any but\n"+
 				"dns makes it; s3, registry and oidc start the ACME service too, and make it when the namespace has none."),
-		l.leaf(serviceCommand, "rm git|acme|s3|registry|oidc --namespace <name> [--json]", "remove a service and what it holds",
+		l.leaf(l.serviceCommand, "rm git|acme|s3|registry|oidc --namespace <name> [--json]", "remove a service and what it holds",
 			"Remove a namespace's Git service with its repositories and keys, its ACME service with its CA and accounts,\n"+
 				"its S3 service with its buckets and key pair, its registry with what it holds, or its\n"+
 				"OIDC service with its users and signing key."),

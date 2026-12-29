@@ -48,6 +48,7 @@ var argumentNames = map[string][]lister{
 	"vswitch attach": {vswitchIDs, unattachedServerIDs},
 	"vswitch detach": {vswitchIDs, attachedServerIDs},
 	"service show":   {serviceKinds},
+	"service env":    {envServiceKinds},
 	"service logs":   {serviceKinds},
 	"service start":  {serviceKinds},
 	"service stop":   {serviceKinds},
@@ -208,6 +209,10 @@ func serversOf(ctx context.Context, client *protocol.EngineClient, vswitch strin
 		return nil, err
 	}
 	return servers(ctx, client, v.Namespace, func(s protocol.Server) bool { return slices.Contains(v.Servers, s.ID) == attached })
+}
+
+func envServiceKinds(context.Context, *protocol.EngineClient, string, []string) ([]choice, error) {
+	return []choice{{value: string(protocol.ServiceS3)}}, nil
 }
 
 func serviceKinds(context.Context, *protocol.EngineClient, string, []string) ([]choice, error) {
