@@ -9,7 +9,7 @@ autark8s vswitch cluster add <vswitch> <cluster>...
 autark8s vswitch cluster remove <vswitch> <cluster>...
 ```
 
-Both edit `topology/vswitches/<vswitch>.yaml` and nothing else. They reach no server and no provider. [One question](#open-question) is open, and the scenario that waits for it says so. Read scenarios 5 and 6 with most care: the next sync acts on what they leave.
+Both edit `topology/vswitches/<vswitch>.yaml` and nothing else. They reach no server and no provider. What the maintainer answered is under [Decided](#decided). Read scenarios 5 and 6 with most care: the next sync acts on what they leave.
 
 ## The project in the scenarios
 
@@ -39,7 +39,7 @@ clusters:
 
 ## What it prints
 
-The line that starts with `next:` waits for the [open question](#open-question) where the file has no `provider_id`. This one has it, so the line is settled.
+`ingress` has a `provider_id`, and `storage` has none.
 
 ```console
 $ autark8s vswitch cluster add ingress production staging
@@ -56,6 +56,14 @@ next: `autark8s hetzner vswitch sync ingress`
 $ autark8s vswitch cluster remove ingress observability
 ingress does not list observability
 nothing changed
+
+$ autark8s vswitch cluster add storage staging
+changed topology/vswitches/storage.yaml
+next: connect the hosts of staging at your provider, or at Hetzner run `autark8s hetzner vswitch sync storage`
+
+$ autark8s vswitch cluster remove storage staging
+changed topology/vswitches/storage.yaml
+next: disconnect at your provider the hosts no cluster on storage uses, or at Hetzner run `autark8s hetzner vswitch sync storage`
 ```
 
 ## Scenarios
@@ -124,10 +132,9 @@ nothing changed
 - **Given** a change was written
 - **When** the command ends
 - **Then** it prints the changed-file line, and after it one next-step line:
-  - with a `provider_id` in the file: `autark8s hetzner vswitch sync <vswitch>`
-  - without one: that the hosts are connected at the provider
-- **Test:** unit, on the line as a pure function of the vSwitch's name and whether it has a `provider_id`.
-- **Waits for:** [the open question](#open-question), for the words without a `provider_id`.
+  - with a `provider_id` in the file: the sync command alone
+  - without one: to connect the hosts at the provider after `add`, or to disconnect them after `remove`, or at Hetzner to run the sync
+- **Test:** unit, on the line as a pure function of the command, the vSwitch, whether it has a `provider_id`, and the clusters added. It compares the whole line: `add` and `remove`, each with a `provider_id` and without, and `add` of two clusters, which names both.
 
 **8. `remove` names the public addresses that were assigned**
 
@@ -166,37 +173,13 @@ The rule is written for the other vSwitch and signal commands: offer what the pr
 
 A cluster already on the vSwitch typed is left out of `add`, although the command takes it: it would change nothing.
 
-## Open question
-
-**What is the next step for a vSwitch without a `provider_id`?** The maintainer has not decided it.
-
-The line settled on the issue says that the hosts are connected at the provider. That is wrong for one case, a new vSwitch at Hetzner:
-
-- The [Hetzner guide](../../../../docs/procedures/hetzner-vswitch.md#declare-or-import) has the adopter declare it with `vswitch add` and attach the clusters. The first `sync --apply` makes it in Robot and saves the `provider_id`.
-- An adopter who follows the line makes it in Robot by hand instead, with the name or the VLAN of the file. `sync` then refuses, because Robot has that name or VLAN (`cli/internal/hetzner/vswitch_sync.go:253`).
-- **It can't be imported either.** `vswitch add --hetzner` imports only when there is no local declaration: it says `storage already exists` (`cli/internal/project/vswitch.go:76`). Under another name with the same VLAN it says `vlan 4001 is vSwitch storage's`.
-- **The way out is by hand:** write the `provider_id` into the file, or remove the file, import, and give the clusters and their addresses again.
-
-`remove` also needs other words than `add`.
-
-- **A, recommended:** one line that covers both cases.
-
-  ```text
-  add:    next: connect the hosts of staging at your provider, or at Hetzner run `autark8s hetzner vswitch sync storage`
-  remove: next: disconnect at your provider the hosts no cluster on storage uses, or at Hetzner run `autark8s hetzner vswitch sync storage`
-  ```
-
-  Cost: a longer line, and someone at another provider reads a Hetzner command.
-
-- **B:** the settled line alone. Cost: the wrong path above, on the way the guide describes.
-- **C:** work out from the hosts' files whether they are at Hetzner. Cost: the command reads every host of the clusters, for one line.
-
-With a `provider_id`, the line is ``next: `autark8s hetzner vswitch sync ingress` `` in each option.
-
 ## Decided
 
 By the maintainer, 2026-12-29. For the last three he took the recommendation without objection.
 
+- **Without a `provider_id`, the next-step line names both ways:** connect or disconnect at the provider, or at Hetzner run the sync. This replaces the line on the issue, which named the provider only.
+  - **Why:** a new vSwitch at Hetzner has no `provider_id` until its first `sync --apply`, which makes it in Robot ([the guide](../../../../docs/procedures/hetzner-vswitch.md#declare-or-import)). Someone told only to connect the hosts at the provider makes it in Robot by hand. `sync` then refuses, because Robot has that name or VLAN (`cli/internal/hetzner/vswitch_sync.go:253`). `vswitch add --hetzner` can't import it either, because the file is there (`cli/internal/project/vswitch.go:76`). What is left is to write the `provider_id` by hand, or to remove the file, import, and give the clusters and their addresses again.
+  - **Rejected:** the line on the issue alone, and working out from the hosts' files whether they are at Hetzner, which reads every host of the clusters for one line.
 - **Removing the last cluster is allowed, and nothing more is said.** The next `hetzner vswitch sync --apply` then disconnects every server. Its preview and the Hetzner guide warn of it.
   - **Rejected:** a line of warning from `remove`, and a refusal without a flag, which would stand in the way of `hetzner vswitch delete`.
 - **`remove` names a cluster that is not on the vSwitch, and succeeds,** as `cluster signal remove` does. The others named are taken off.
@@ -266,7 +249,7 @@ On `main` at `d5e66f19`, with throwaway code that is deleted:
 - **The edit on the YAML nodes,** through the read and the encoder the sync uses: comments and the order of subnets stay, and the last removal gives `clusters: {}`. The layout changes and the lost comment were seen here.
 - **The refusals of scenario 3,** from `vswitch add --cluster`: a missing cluster and a cluster named twice were run. The words for a cluster on another vSwitch are from its test.
 - **On a copy of `examples/reference`:** `topology-schema` passes after an entry is dropped, with `clusters: {}`, and with a cluster that does not exist. `cluster-files` fails after a cluster with an address is dropped, and passes after `cluster sync production --files-only`.
-- **The import of the open question:** the function that writes an imported vSwitch, given a Robot ID and a file that is there. It refuses the same name, and another name with the same VLAN. It takes another name with another VLAN. That `sync` refuses is in its tests (`no adoption`), which pass.
+- **An import over a local file:** the function that writes an imported vSwitch, given a Robot ID and a file that is there. It refuses the same name, and another name with the same VLAN. It takes another name with another VLAN. That `sync` refuses is in its tests (`no adoption`), which pass.
 - **The command-tree test,** with the two usage lines and no completion: red for all four arguments. This ran on `c658415d`.
 
 Not tried: anything against Robot. What `sync` does with an empty map was read in the code.
