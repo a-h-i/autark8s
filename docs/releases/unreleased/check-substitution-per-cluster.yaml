@@ -1,0 +1,7 @@
+component: Fixed
+kind: cli
+body: |-
+  A variable defined only in another cluster's `cluster-vars.yaml` could pass the substitution check even though Flux would replace it with an empty string. Settings in `kubernetes/settings/` and its `generated/` folder still apply to every cluster.
+custom:
+  Title: |-
+    `autark8s check` reports missing substitution variables for each cluster.

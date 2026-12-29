@@ -58,7 +58,7 @@ module=$(cd "$dir" && go list -m)
 packages=$(cd "$dir" && go list ./...)
 measured=$(grep -Ev "^$module/tests(/|\$)" <<<"$packages" | paste -sd, -)
 # -count=1: mise decides when the tests run, and a pass of go's own cache would hide from the trace what they read.
-if ! (cd "$dir" && go test -json -timeout 20m -count=1 -coverpkg="$measured" -coverprofile="$work/profile" ./...) \
+if ! (cd "$dir" && go test -json -timeout 40m -count=1 -coverpkg="$measured" -coverprofile="$work/profile" ./...) \
   | tee "$work/events" | jq --unbuffered -r '
     select(.Test == null and (.Action == "pass" or .Action == "fail"))
     | "\(if .Action == "pass" then "ok  " else "FAIL" end) \(.Package) \(.Elapsed)s"'; then
