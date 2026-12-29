@@ -73,6 +73,7 @@ func TestAddHostRefusesWhatTheSchemaWould(t *testing.T) {
 		"an IPv6 address":       {"2001:db8::1", func(h *Host) { h.Address = "2001:db8::1" }},
 		"a host name":           {"host.example.com", func(h *Host) { h.Address = "host.example.com" }},
 		"no CPUs":               {"cpus", func(h *Host) { h.CPUs = nil }},
+		"a CPU twice":           {"at '/cpus/shared': failed uniqueItems validation", func(h *Host) { h.CPUs = []int{0, 0} }},
 		"no memory":             {"memory", func(h *Host) { h.Hardware.MemoryMiB = 0 }},
 		"an upper-case MAC":     {"uplink MAC", func(h *Host) { h.Hardware.Uplink.MAC = "00:00:5E:00:53:54" }},
 		"a prefix over 32":      {"uplink prefix 33", func(h *Host) { h.Hardware.Uplink = Uplink{MAC: "00:00:5e:00:53:54", Prefix: 33} }},
