@@ -6,7 +6,7 @@ Gives a host whose system is on a mirror a new drive in place of a failed one, w
   - the drive failed and is still in the host;
   - the drive failed and the provider has already replaced it with a blank one.
 - **Leaves:** every array whole on both drives, the boot loader on both, and the host file naming the new drive. `autark8s host prove mirror <host>` prints `PASS`.
-- **Covers a BIOS host.** On a UEFI host the steps refill every array, the EFI partition's included, but none gives the new drive a boot entry in the firmware, and `autark8s host prove mirror` refuses a UEFI host. `Missing: no steps are recorded for a UEFI host's boot entry.`
+- **Covers a BIOS host.** On a UEFI host the steps refill every array, the EFI partition's included, but none gives the new drive a boot entry in the firmware, and `autark8s host prove mirror` fails until it has one. `Missing: no steps are recorded for a UEFI host's boot entry.`
 
 Where each step runs:
 
@@ -369,10 +369,11 @@ From the repo root:
 autark8s host prove mirror <host>
 ```
 
-- It prints `PASS`: every array whole, the root, `/boot`, `/boot/efi` (when mounted) and the volume groups on them, the boot loader on both drives with the same core image, `mdadm.conf` naming every array, and `mdmonitor` active.
+- It prints `PASS`: every array whole, the root, `/boot`, `/boot/efi` (when mounted) and the volume groups on them, the boot loader on both drives (on BIOS the same core image on each, on UEFI a boot entry for each one's EFI partition), `mdadm.conf` naming every array, and `mdmonitor` active.
 - Before step 9 ends it prints `FAIL: array <name> is busy with recover: wait for it to end`.
 - `FAIL: the BIOS boot partition of <new id> holds no GRUB core image` means step 8 didn't run. Step 5 copied the good drive's 440 bytes of boot code with the partition table, so the drive's first bytes name GRUB; only `grub2-install` writes the core image. Run step 8.
 - `FAIL: the core image of <id> differs from the one on <other id>` means the two drives' core images were not written by the same GRUB on this system. It doesn't say which drive is wrong.
   - Run step 8: a used drive keeps its old core image when the emptying in step 5 and step 8 were both skipped.
   - If it still fails, the `grub2` packages were updated since the good drive's core image was written. Run step 8's command for the good drive too, with `$GOOD` in place of `$NEW`. This case is untested.
+- On a UEFI host, `FAIL: no active entry in the firmware's boot order names the EFI partition <name> of <new id>` means the new drive has no boot entry, and `FAIL: the boot entry <number> names a partition that is gone` that the failed drive's is still there.
 - Any other line names what is wrong. `FAIL: no boot loader ...`, or a boot code that looks for its core image at another sector than its BIOS boot partition's start, means step 8 didn't write the boot loader to `$NEW`: run it again.
