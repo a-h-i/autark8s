@@ -1,4 +1,4 @@
-Status: draft
+Status: approved 2026-12-29
 
 # `cluster sync` holds the version skew policy: scenarios
 
