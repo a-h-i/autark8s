@@ -57,6 +57,7 @@ func TestAStartedServerSaysWhenALogoutStopsIt(t *testing.T) {
 		})
 	}
 	t.Run("a create", func(t *testing.T) {
+		t.Setenv("HOME", t.TempDir())
 		fakeEngine(t, answer(web))
 		fakeLoginctl(t, remote, off)
 		dir := t.TempDir()
@@ -66,7 +67,7 @@ func TestAStartedServerSaysWhenALogoutStopsIt(t *testing.T) {
 				t.Fatal(err)
 			}
 		}
-		status, _, stderr := cli("server", "create", "--namespace", "dev", "--image", "/i.img",
+		status, _, stderr := cli("server", "create", "--no-wait", "--namespace", "dev", "--image", "/i.img",
 			"--description", description, "--address", "198.51.100.10", "--ssh-key", key)
 		if status != 0 || stderr != line {
 			t.Fatalf("exit %d, %q", status, stderr)

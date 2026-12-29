@@ -97,7 +97,7 @@ func TestAClustersAlloyFollowsTheIngest(t *testing.T) {
 				sends(t, root, c.signals)
 			}
 			if c.credential {
-				write(t, root, credentialPath, "kind: Secret\nmetadata: { name: alloy-ingest, namespace: alloy }\n")
+				write(t, root, credentialPath, "kind: Secret\nmetadata: { name: alloy-ingest, namespace: alloy }\nstringData: { username: \"ENC[t]\", password: \"ENC[p]\" }\n")
 			}
 			if p := sync(t, root); p.Alloy != c.says {
 				t.Errorf("says %+v, want %+v", p.Alloy, c.says)

@@ -214,7 +214,7 @@
 #             and certificates of the namespace's ACME service. It runs the steps and judgements of cluster, then makes the cluster the project's ingest,
 #             with LGTM on the namespace's buckets, and judges:
 #     certificates   the issuer is Ready, and the ingest's name has the cluster's address and a certificate below the user's root
-#     ingest         the stack is Ready, and the ingest refuses a writer with a wrong password and keeps a line of one with the right one
+#     ingest         the stack is Ready, and the ingest refuses a writer with a wrong password and keeps a line of one with the password a command made
 #     cluster-sends  something new of each signal the cluster states arrives
 #     alerts         an alert of the cluster's, one of Loki's and one of the hosts' reach their receiver, and Watchdog the dead man's switch
 #     sign-in        a user of the group admin signs in to Grafana and sees the cluster's metrics, logs and trace; one of neither group doesn't

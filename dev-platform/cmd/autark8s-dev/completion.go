@@ -85,14 +85,14 @@ func completeCommand(cmd *cobra.Command, arguments []lister) {
 		if len(args) >= len(arguments) {
 			return nil, cobra.ShellCompDirectiveNoFileComp
 		}
-		return offer(cmd, args, arguments[len(args)])
+		return offer(cmd.Context(), args, arguments[len(args)], cmd)
 	}
 	cmd.Flags().VisitAll(func(f *pflag.Flag) {
 		var values cobra.CompletionFunc
 		switch f.Name {
 		case "namespace":
 			values = func(cmd *cobra.Command, args []string, _ string) ([]string, cobra.ShellCompDirective) {
-				return offer(cmd, args, namespaceNames)
+				return offer(cmd.Context(), args, namespaceNames, nil)
 			}
 		case "access":
 			values = cobra.FixedCompletions([]string{string(protocol.GitRead), string(protocol.GitWrite)}, cobra.ShellCompDirectiveNoFileComp)
@@ -112,16 +112,22 @@ func completeCommand(cmd *cobra.Command, arguments []lister) {
 }
 
 // offer is what the engine names, or nothing, without a word, when it does not answer in time.
-func offer(cmd *cobra.Command, args []string, list lister) ([]string, cobra.ShellCompDirective) {
+func offer(ctx context.Context, args []string, list lister, scoped *cobra.Command) ([]string, cobra.ShellCompDirective) {
 	// Without a socket the engine's lists fail, and the fixed ones still answer.
 	socket, _ := protocol.EngineSocket()
-	ctx, cancel := context.WithTimeout(cmd.Context(), completionLimit)
+	ctx, cancel := context.WithTimeout(ctx, completionLimit)
 	defer cancel()
+	client := protocol.NewEngineClient(socket)
 	var namespace string
-	if flag := cmd.Flags().Lookup("namespace"); flag != nil {
-		namespace = flag.Value.String()
+	if scoped != nil {
+		if scoped.Parent().Name() == "bucket" && scoped.Name() == "set" {
+			if err := chooseNamespace(ctx, scoped, client); err != nil {
+				return nil, cobra.ShellCompDirectiveNoFileComp
+			}
+		}
+		namespace, _ = scoped.Flags().GetString("namespace")
 	}
-	choices, err := list(ctx, protocol.NewEngineClient(socket), namespace, args)
+	choices, err := list(ctx, client, namespace, args)
 	if err != nil {
 		return nil, cobra.ShellCompDirectiveNoFileComp
 	}

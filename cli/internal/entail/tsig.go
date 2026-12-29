@@ -151,22 +151,5 @@ func (t tsig) other(rel string) string {
 
 // create writes the Secret with values, encrypted by the project's rule for its path.
 func (f tsigFile) create(ctx context.Context, env tool.Env, values map[string]string) error {
-	plain, err := yaml.Marshal(struct {
-		APIVersion string            `yaml:"apiVersion"`
-		Kind       string            `yaml:"kind"`
-		Metadata   map[string]string `yaml:"metadata"`
-		StringData map[string]string `yaml:"stringData"`
-	}{"v1", "Secret", map[string]string{"name": tsigSecret, "namespace": f.namespace}, values})
-	if err != nil {
-		return err
-	}
-	encrypted, err := secrets.Encrypt(ctx, env, f.rel, plain)
-	if err != nil {
-		return err
-	}
-	file := filepath.Join(env.Root(), f.rel)
-	if err := os.MkdirAll(filepath.Dir(file), 0o755); err != nil {
-		return err
-	}
-	return os.WriteFile(file, encrypted, 0o644)
+	return createSecret(ctx, env, f.rel, f.namespace, tsigSecret, values)
 }

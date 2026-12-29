@@ -45,12 +45,12 @@ func signalAddCommand() *cobra.Command {
 		Use:   "add <cluster> <signal>...",
 		Short: "Send more signals from a cluster",
 		Long: "Adds the signals to `telemetry.signals` in the cluster's topology file, after those it lists, and writes the cluster's files that follow, as `autark8s cluster sync <cluster> --files-only` does. The rest of the topology file stays as it is. " + signalNames + "\n\n" +
-			"A signal the cluster sends already is named and left. The cluster runs Alloy once the project states an ingest and the cluster has its credential; the command names what is missing. " +
+			"A signal the cluster sends already is named and left. The cluster runs Alloy once the project states an ingest. Its credential is made as the sync makes it; for an ingest outside the project the command names the file you make. " +
 			"It refuses a cluster whose own kustomization lists Alloy, since the list decides nothing there.\n\n" +
 			"In a terminal it asks before it writes; elsewhere it writes nothing without `--apply`. Commit and push the files, and Flux applies them.",
 		Example:           "  autark8s cluster signal add ci traces\n  autark8s cluster signal add ci metrics logs --apply",
 		Args:              cobra.MinimumNArgs(2),
-		ValidArgsFunction: completion.Names(completion.Cluster),
+		ValidArgsFunction: completion.AddSignals,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			return changeSignals(cmd, args[0], args[1:], nil)
 		},
@@ -70,7 +70,7 @@ func signalRemoveCommand() *cobra.Command {
 			"In a terminal it asks before it writes; elsewhere it writes nothing without `--apply`. Commit and push the files, and Flux applies them.",
 		Example:           "  autark8s cluster signal remove ci audit",
 		Args:              cobra.MinimumNArgs(2),
-		ValidArgsFunction: completion.Names(completion.Cluster),
+		ValidArgsFunction: completion.RemoveSignals,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			return changeSignals(cmd, args[0], nil, args[1:])
 		},
@@ -134,6 +134,9 @@ func changeSignals(cmd *cobra.Command, cluster string, add, remove []string) err
 	}
 	files, err := entail.ForTopology(root, cluster, edited, d.Bridge())
 	if err != nil {
+		return err
+	}
+	if err := files.WithIngestList(cmd.Context(), env); err != nil {
 		return err
 	}
 	if files.Alloy.ByHand {

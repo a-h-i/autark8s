@@ -77,18 +77,22 @@ func (a alloyParts) components() []string {
 }
 
 // writerOf is the writer the ingest gives a cluster that sends the signals, or the credential file it lacks for one. Both are
-// empty for a cluster that sends nothing.
-func writerOf(root, controllers, cluster string, signals []string, ingest project.Ingest) (writer, lacks string) {
-	credential := path.Join(controllers, CredentialFile)
+// empty for a cluster that sends nothing. For the project's own ingest, a file without a password is no credential.
+func writerOf(root, cluster string, signals []string, ingest project.Ingest) (writer, lacks string, err error) {
+	w := clusterWriter(cluster)
 	switch {
 	case !ingest.Stated() || len(signals) == 0:
-		return "", ""
+		return "", "", nil
 	case ingest.Cluster == cluster:
-		return "write/local", ""
-	case exists(filepath.Join(root, credential)):
-		return "write/remote", ""
+		return "write/local", "", nil
+	case !exists(filepath.Join(root, w.file)):
+		return "", w.file, nil
+	case ingest.Cluster != "" && cluster != project.HostsUser:
+		if none, err := lacksPassword(root, w); err != nil || none {
+			return "", w.file, err
+		}
 	}
-	return "", credential
+	return "write/remote", "", nil
 }
 
 // AlloyOf is what keeps the cluster from the Alloy its topology and the ingest would give it; it plans no change.
@@ -101,8 +105,8 @@ func AlloyOf(root string, c topology.Cluster, ingest project.Ingest) (Alloy, err
 	if err != nil || byHand {
 		return Alloy{ByHand: byHand}, err
 	}
-	_, lacks := writerOf(root, path.Dir(project.OwnControllers(c.Name)), c.Name, signals, ingest)
-	return Alloy{Lacks: lacks, NoSignals: ingest.Stated() && !c.StatesSignals()}, nil
+	_, lacks, err := writerOf(root, c.Name, signals, ingest)
+	return Alloy{Lacks: lacks, NoSignals: ingest.Stated() && !c.StatesSignals()}, err
 }
 
 // planAlloy derives the cluster's Alloy from the ingest and its signals, and lists its credential in the cluster's own
@@ -131,7 +135,10 @@ func (p *Plan) planAlloy(controllers string, c topology.Cluster, ingest project.
 	}
 	p.Alloy.NoSignals = ingest.Stated() && !c.StatesSignals()
 	parts := alloyParts{signals: signals}
-	parts.writer, p.Alloy.Lacks = writerOf(p.root, controllers, c.Name, signals, ingest)
+	if parts.writer, p.Alloy.Lacks, err = writerOf(p.root, c.Name, signals, ingest); err != nil {
+		return parts, err
+	}
+	p.planPassword(c.Name, &parts)
 	if parts.writer == "" {
 		if err := p.refuseAdditions(controllers, c.Name); err != nil {
 			return parts, err
@@ -158,6 +165,23 @@ func (p *Plan) planAlloy(controllers string, c topology.Cluster, ingest project.
 		p.edit(own, func(file string) error { return kustomization.Remove(file, credentialEntry) })
 	}
 	return parts, nil
+}
+
+// planPassword makes the password that keeps the cluster from the project's own ingest, and notes the cluster as one that sends
+// there with a password.
+func (p *Plan) planPassword(cluster string, parts *alloyParts) {
+	if p.ingest.Cluster == "" || parts.writer == "write/local" || parts.writer == "" && p.Alloy.Lacks == "" {
+		return
+	}
+	if cluster == project.HostsUser {
+		p.keptByHand(cluster, project.HostsUser)
+		return
+	}
+	p.sends = []writer{clusterWriter(cluster)}
+	if p.Alloy.Lacks != "" {
+		p.makePassword(clusterWriter(cluster))
+		parts.writer, p.Alloy.Lacks = "write/remote", ""
+	}
 }
 
 // noteRemoval notes what goes with the cluster's derived Alloy, for a plan without one.
@@ -369,6 +393,15 @@ func refuseNoIngest(root string) error {
 // compareIngest compares the settings that hold the ingest's address, which move to the generated folder from where
 // v0.2 kept them.
 func (p *Plan) compareIngest(url string) error {
+	had, err := writtenAddress(p.root)
+	if err != nil {
+		return err
+	}
+	if url != "" && url != had {
+		if p.Resent, err = ResentTo(p.root, p.ingest, url); err != nil {
+			return err
+		}
+	}
 	vars, err := render(project.File, []any{observabilityVars(url)})
 	if err != nil {
 		return err
@@ -403,6 +436,26 @@ func (p *Plan) compareIngest(url string) error {
 		p.edit(file, func(file string) error { return kustomization.Replace(file, "resources", ingestVarsFile, Folder) })
 	}
 	return nil
+}
+
+// writtenAddress is the ingest's address as the shared settings have it, or empty.
+func writtenAddress(root string) (string, error) {
+	for _, file := range []string{settingsGenerated + "/" + ingestVarsFile, settingsFolder + "/" + ingestVarsFile} {
+		raw, err := os.ReadFile(filepath.Join(root, file))
+		if errors.Is(err, os.ErrNotExist) {
+			continue
+		} else if err != nil {
+			return "", err
+		}
+		var vars struct {
+			Data map[string]string `yaml:"data"`
+		}
+		if err := yaml.Unmarshal(raw, &vars); err != nil {
+			return "", fmt.Errorf("%s: %w", file, err)
+		}
+		return vars.Data["OBSERVABILITY_REMOTE_URL"], nil
+	}
+	return "", nil
 }
 
 // overlay is what additions reads of a kustomization.

@@ -11,6 +11,7 @@ import (
 	"io"
 	"net"
 	"net/http"
+	"net/http/httptest"
 	"net/netip"
 	"os"
 	"path/filepath"
@@ -201,11 +202,8 @@ func TestWrongUseSendsNothing(t *testing.T) {
 	for _, args := range [][]string{
 		{},
 		{"pool", "ls"},
-		{"service", "show", "dns"},
 		{"service", "ls", "dns"},
 		{"service", "start"},
-		{"zone", "add", "lab"},
-		{"service", "logs", "dns"},
 		{"service", "logs", "--namespace", "dev"},
 		{"server", "console"},
 		{"server", "console", "srv-1", "extra"},
@@ -214,10 +212,8 @@ func TestWrongUseSendsNothing(t *testing.T) {
 		{"record", "rm", "api"},
 		{"zone", "ls", "--namespace", "dev", "extra"},
 		{"zone", "rm", "--namespace", "dev"},
-		{"repo", "add", "app"},
 		{"repo", "ls", "--namespace", "dev", "extra"},
 		{"repo", "rm", "--namespace", "dev"},
-		{"git-key", "ls"},
 		{"git-key", "rm", "me"},
 		{"git-key", "add", "me", "--namespace", "dev", "--access", "read"},
 		{"git-key", "add", "me", "--namespace", "dev", "--key", "missing.pub"},
@@ -226,7 +222,6 @@ func TestWrongUseSendsNothing(t *testing.T) {
 		{"vswitch", "ls", "extra"},
 		{"vswitch", "create", "--namespace", "dev", "--gateway", "192.0.2.1/24"},
 		{"vswitch", "create", "--namespace", "dev", "--vlan", "4000"},
-		{"vswitch", "create", "--vlan", "4000", "--gateway", "192.0.2.1/24"},
 		{"vswitch", "create", "--namespace", "dev", "--vlan", "x", "--gateway", "192.0.2.1/24"},
 		{"vswitch", "attach", "vsw-91c2"},
 		{"vswitch", "detach", "vsw-91c2", "srv-7f3a", "srv-0001"},
@@ -240,7 +235,6 @@ func TestWrongUseSendsNothing(t *testing.T) {
 		{"namespace", "create"},
 		{"namespace", "create", "a", "b"},
 		{"namespace", "create", "a", "--gateway", "198.51.100.1"},
-		{"namespace", "create", "a"},
 		{"namespace", "rm"},
 		{"namespace", "ls", "extra"},
 		{"namespace", "rm", "a", "--gateway", "198.51.100.1/24"},
@@ -329,6 +323,7 @@ var web = protocol.Server{
 func TestServerCreateSendsTheRequest(t *testing.T) {
 	requests := fakeEngine(t, answer(web))
 	dir := t.TempDir()
+	t.Setenv("HOME", dir)
 	keys := filepath.Join(dir, "keys.pub")
 	if err := os.WriteFile(keys, []byte("ssh-ed25519 AAAA one\n\n# a comment\nssh-rsa BBBB two\n"), 0o600); err != nil {
 		t.Fatal(err)
@@ -338,14 +333,14 @@ func TestServerCreateSendsTheRequest(t *testing.T) {
 	if err := os.WriteFile("server.json", []byte(description+"\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	status, stdout, stderr := cli("server", "create", "--namespace", "dev", "--name", "web-1", "--image", "debian.qcow2",
+	status, stdout, stderr := cli("server", "create", "--no-wait", "--namespace", "dev", "--name", "web-1", "--image", "debian.qcow2",
 		"--description", "server.json", "--address", "198.51.100.10", "--ssh-key", keys)
 	if status != 0 {
 		t.Fatalf("exit %d: %s", status, stderr)
 	}
 	var spec protocol.ServerSpec
-	if len(*requests) != 1 || (*requests)[0].method != "POST" || (*requests)[0].path != "/v1/servers" ||
-		json.Unmarshal([]byte((*requests)[0].body), &spec) != nil {
+	if len(*requests) != 2 || (*requests)[1].method != "POST" || (*requests)[1].path != "/v1/servers" ||
+		json.Unmarshal([]byte((*requests)[1].body), &spec) != nil {
 		t.Fatalf("sent %+v", *requests)
 	}
 	if spec.Image != filepath.Join(dir, "debian.qcow2") || string(spec.Description) != strings.ReplaceAll(strings.ReplaceAll(description, ": ", ":"), ", ", ",") || spec.Resolver.IsValid() ||
@@ -714,7 +709,6 @@ func TestBucketCommandsSendTheirRequests(t *testing.T) {
 		}
 	}
 	for _, args := range [][]string{
-		{"bucket", "ls"},
 		{"bucket", "set", "logs", "--namespace", "dev"},
 		{"bucket", "set", "logs", "--namespace", "dev", "--versioning", "off"},
 		{"bucket", "set", "logs", "--namespace", "dev", "--object-lock"},
@@ -847,7 +841,7 @@ func TestUserCommandsSendTheirRequests(t *testing.T) {
 			t.Errorf("%v: exit %d: %s", args, status, stderr)
 		}
 	}
-	for _, args := range [][]string{{"user", "ls"}, {"user", "add", "--namespace", "dev"}, {"user", "rm", "alice", "--namespace", "dev", "--role", "admin"}, {"user", "set", "alice", "--namespace", "dev"}} {
+	for _, args := range [][]string{{"user", "add", "--namespace", "dev"}, {"user", "rm", "alice", "--namespace", "dev", "--role", "admin"}, {"user", "set", "alice", "--namespace", "dev"}} {
 		if status, _, _ := cli(args...); status != 2 {
 			t.Errorf("%v: exit %d, not 2", args, status)
 		}
@@ -913,5 +907,162 @@ func TestRecordCommands(t *testing.T) {
 		if status != 0 || stderr != "" || json.Compact(&compact, []byte(out)) != nil || compact.String() != test.json {
 			t.Errorf("%s: %d %q %q", test.args, status, out, stderr)
 		}
+	}
+}
+
+func TestImageOnlyOrder(t *testing.T) {
+	t.Setenv("AUTARK8S_DEV_NAMESPACE", "")
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	if err := os.Mkdir(filepath.Join(home, ".ssh"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(home, ".ssh", "id.pub"), []byte(web.SSHKeys[0]), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(home, ".ssh", "id-cert.pub"), []byte("certificate"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	requests := fakeEngine(t, func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/v1/namespaces/dev":
+			answer(dev)(w, r)
+		case "/v1/namespaces":
+			answer(protocol.NamespaceList{Namespaces: []protocol.Namespace{dev}})(w, r)
+		default:
+			answer(web)(w, r)
+		}
+	})
+	if status, out, msg := cli("namespace", "create", "dev"); status != 0 || !strings.Contains(out, "198.51.100.1/24") {
+		t.Errorf("namespace: %d %s %s", status, out, msg)
+	}
+	status, out, msg := cli("server", "create", "--image", "cloud.img", "--json")
+	if status != 0 || !json.Valid([]byte(out)) {
+		t.Fatalf("order: %d %s %s", status, out, msg)
+	}
+	var spec protocol.ServerSpec
+	last := (*requests)[len(*requests)-1]
+	if json.Unmarshal([]byte(last.body), &spec) != nil || spec.Namespace != "dev" || spec.Name != "server" || spec.Address.IsValid() || len(spec.SSHKeys) != 1 || !strings.Contains(string(spec.Description), `"memory_gib":16`) || !strings.Contains(string(spec.Description), `"ssd"`) {
+		t.Fatal(last)
+	}
+}
+
+func TestNamespaceSelection(t *testing.T) {
+	t.Setenv("AUTARK8S_DEV_NAMESPACE", "")
+	requests := fakeEngine(t, func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/v1/namespaces" {
+			answer(protocol.NamespaceList{Namespaces: []protocol.Namespace{dev, {Name: "other"}}})(w, r)
+			return
+		}
+		answer(protocol.ServerList{})(w, r)
+	})
+	for _, args := range [][]string{{"service", "show", "dns"}, {"zone", "add", "lab"}, {"repo", "add", "app"}, {"git-key", "ls"}, {"bucket", "ls"}, {"user", "ls"}, {"vswitch", "create", "--vlan", "4000", "--gateway", "192.0.2.1/24"}} {
+		if status, _, msg := cli(args...); status != 2 || !strings.Contains(msg, "dev, other") {
+			t.Fatalf("%v: %d %s", args, status, msg)
+		}
+	}
+	t.Setenv("AUTARK8S_DEV_NAMESPACE", "dev")
+	before := len(*requests)
+	if status, _, _ := cli("zone", "rm", "lab"); status != 2 || len(*requests) != before {
+		t.Fatal("removal used an implicit namespace")
+	}
+	for _, args := range [][]string{{"zone", "ls"}, {"zone", "ls", "-n", "other"}} {
+		cli(args...)
+	}
+	for i, name := range []string{"dev", "other"} {
+		if path := (*requests)[before+i].path; path != "/v1/namespaces/"+name+"/zones" {
+			t.Fatal(path)
+		}
+	}
+}
+
+func TestDefaultNameRetryAndChangedImage(t *testing.T) {
+	existing := web
+	existing.Name = "server"
+	fakeEngine(t, func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == "GET" {
+			answer(protocol.ServerList{Servers: []protocol.Server{existing}})(w, r)
+			return
+		}
+		answer(existing)(w, r)
+	})
+	key := filepath.Join(t.TempDir(), "key.pub")
+	if err := os.WriteFile(key, []byte(web.SSHKeys[0]), 0600); err != nil {
+		t.Fatal(err)
+	}
+	args := []string{"server", "create", "-n", "dev", "--ssh-key", key, "--no-wait", "--image", existing.Image}
+	if status, out, msg := cli(args...); status != 0 || !strings.Contains(out, "already exists") {
+		t.Fatal(status, out, msg)
+	}
+	if status, out, msg := cli(append(args, "--address", existing.Address.String())...); status != 0 || strings.Contains(out, "Give --name") {
+		t.Fatal(status, out, msg)
+	}
+	args[len(args)-1] = "/new.img"
+	if status, _, msg := cli(args...); status != 1 || !strings.Contains(msg, existing.ID) || !strings.Contains(msg, "--name") {
+		t.Fatal(status, msg)
+	}
+}
+
+func TestWaitForAnSSHBanner(t *testing.T) {
+	listener, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer listener.Close()
+	go func() {
+		c, err := listener.Accept()
+		if err == nil {
+			defer c.Close()
+			io.WriteString(c, "SSH-2.0-test\r\n")
+		}
+	}()
+	ctx, cancel := context.WithTimeout(t.Context(), 2*time.Second)
+	defer cancel()
+	if err := waitSSH(ctx, listener.Addr().String()); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestRepeatKeepsOriginalDefaultKeys(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+	requests := fakeEngine(t, func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == "GET" {
+			answer(protocol.ServerList{Servers: []protocol.Server{web}})(w, r)
+			return
+		}
+		answer(web)(w, r)
+	})
+	status, out, msg := cli("server", "create", "-n", "dev", "--name", web.Name, "--image", web.Image, "--no-wait")
+	if status != 0 || !strings.Contains(out, web.ID+" already exists") {
+		t.Fatal(status, out, msg)
+	}
+	var spec protocol.ServerSpec
+	if json.Unmarshal([]byte((*requests)[1].body), &spec) != nil || !slices.Equal(spec.SSHKeys, web.SSHKeys) {
+		t.Fatal("keys changed")
+	}
+}
+
+func TestJSONImageOrderKeepsEngineError(t *testing.T) {
+	t.Setenv("XDG_CACHE_HOME", t.TempDir())
+	site := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { io.WriteString(w, "disk") }))
+	defer site.Close()
+	old := http.DefaultClient
+	http.DefaultClient = site.Client()
+	defer func() { http.DefaultClient = old }()
+	fakeEngine(t, func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == "GET" {
+			answer(protocol.ServerList{})(w, r)
+			return
+		}
+		w.WriteHeader(http.StatusConflict)
+		answer(protocol.ErrorBody{Error: &protocol.Error{Code: protocol.CodeConflict, Message: "address taken"}})(w, r)
+	})
+	key := filepath.Join(t.TempDir(), "key.pub")
+	if err := os.WriteFile(key, []byte(web.SSHKeys[0]), 0600); err != nil {
+		t.Fatal(err)
+	}
+	status, _, msg := cli("server", "create", "-n", "dev", "--ssh-key", key, "--image", site.URL, "--json")
+	if status != 1 || !json.Valid([]byte(msg)) || !strings.Contains(msg, "address taken") {
+		t.Fatal(status, msg)
 	}
 }
