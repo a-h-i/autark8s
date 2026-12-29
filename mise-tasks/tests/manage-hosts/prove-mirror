@@ -658,11 +658,11 @@ if [[ " \$* " == *" skip=1 "* ]]; then
   n=\$((\$(cat "\$DISKS/reads" 2>/dev/null || echo 0) + 1)); echo "\$n" >"\$DISKS/reads"
   [[ \$n != "\${SHORT:-}" ]] || set -- "\${@/count=*/count=8}"
 fi
-# As dd does, it closes its output first and then writes its last line in pieces.
+# dd writes its last line in pieces, while the reader of its output has seen the end already.
 $(command -v dd) "\$@" 2>"\$DISKS/said.\$\$"
 rc=\$?
-exec >&-
 printf %s "\$(cat "\$DISKS/said.\$\$")" >&2
+exec >&-
 sleep 0.2
 echo >&2
 exit "\$rc"
