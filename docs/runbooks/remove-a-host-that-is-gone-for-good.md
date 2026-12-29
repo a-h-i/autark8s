@@ -89,6 +89,8 @@ When every cluster is back, go to step 6.
 
 ### Sync it
 
+With a Kubernetes upgrade still to be run, this sync gives every node whose machine config it changes the file's version at once, and a VM it creates joins on that version. [Upgrading Kubernetes](../procedures/upgrade-kubernetes.md#when-it-stops) says which version the file should name when a stopped upgrade's control plane is taken out.
+
 **Answer yes only when** the plan creates VMs just for what you moved, and the network and Talos ISO on a host new to the cluster; it neither creates nor replaces `talos_cluster`, and destroys nothing but the `talos_machine` of a worker you dropped. Otherwise answer no and stop.
 
 Expected too: Talos and `terraform_data.vms` updated in place, and a change of the API's DNS records.

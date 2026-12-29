@@ -51,7 +51,7 @@ If an upgrade stopped halfway and can't go on because a control plane's VM is lo
 2. Follow [replacing a control plane](../runbooks/replace-a-control-plane-while-etcd-has-quorum.md). Its plan then changes no machine config, and the new node joins on the version the last sync applied.
 3. Set `kubernetes_version` forward again, commit it, and run the upgrade again.
 
-Where that control plane can't be made again on its host, taking it out of the file changes every other node's machine config. `cluster sync` applies that with no guard: every node whose machine config it changes gets the file's version at once, with no order and no check, and the API may stop answering for a short time. Neither way was run after a stopped upgrade.
+Where that control plane can't be made again on its host, taking it out of the file changes every other node's machine config. Before that `cluster sync`, set `kubernetes_version` to the new version, not the one step 1 set it back to: with the old one, the sync takes the components already upgraded back at once. The sync has no guard: every node whose machine config it changes gets the file's version at once, with no order and no check, and the API may stop answering for a short time. Neither way was run after a stopped upgrade.
 
 When `talosctl` itself fails, the command's last line says only that. What `talosctl` said is above it, with the node's address when it is about one node. If that is about a node's kubelet, look at the kubelet, `<ip>` being the node's address:
 
