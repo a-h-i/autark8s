@@ -46,7 +46,7 @@ certificates:
   - `server` (required): an `https://` URL with a host and optional `:port` and `/path` (no userinfo, query, fragment, quotes, whitespace, or `$`).
   - `email` (optional): an email address without quotes, whitespace, or `$`.
   - `challenge` (required): `dns01`.
-  - `ca_roots` (optional): a non-empty list of unique project-relative PEM root certificate files, following the same path, symlink, UTF-8, `CERTIFICATE`-block, and X.509 rules as [`trust.roots`](#trustroots). Works on any ACME issuer key, including `letsencrypt-dns01` when pointed at a private ACME server for the shipped apps. To reuse `trust.roots` via a YAML anchor and alias (`&roots` / `*roots`), place `trust:` above `certificates:` in `autark8s.yaml` because YAML only resolves aliases to earlier anchors:
+  - `ca_roots` (optional): a non-empty list of unique project-relative PEM root certificate files, following the same path, symlink, UTF-8, `CERTIFICATE`-block, and X.509 rules as [`trust.roots`](#trustroots). Works on any ACME issuer key, including `letsencrypt-dns01`. To reuse `trust.roots` via a YAML anchor and alias (`&roots` / `*roots`), place `trust:` above `certificates:` in `autark8s.yaml` because YAML only resolves aliases to earlier anchors:
 
     ```yaml
     # only when hosts, nodes, and pods need this root too
