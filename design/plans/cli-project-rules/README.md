@@ -17,4 +17,4 @@ A plan, not a description of the repo: it holds what is not built yet.
 
 ## Open questions
 
-Three, on iteration 2, for the lead: [its scenarios](iterations/2-starters-scenarios.md#open-questions). For the rest there are none. The maintainer answered six on 2026-12-28 ([decisions.md](decisions.md)). The lead settled three more, found by writing the scenarios of iteration 1, as calls 13 to 15 of [design.md](design.md#calls-made-without-the-maintainer).
+One, on iteration 2, for the maintainer: [the names `cluster add` refuses](iterations/2-starters-scenarios.md#open-question). For the rest there are none. The maintainer answered six on 2026-12-28 ([decisions.md](decisions.md)). The lead settled three more, found by writing the scenarios of iteration 1, as calls 13 to 15 of [design.md](design.md#calls-made-without-the-maintainer).
