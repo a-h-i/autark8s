@@ -126,7 +126,7 @@ Four steps differ. Run their commands in your project's folder.
 
   Expected: it prints nothing.
 
-- **In place of step 3.4,** this adds the DNS record:
+- **In place of adding the DNS record at your provider,** run this:
 
   ```sh
   autark8s-dev record add k8s.demo 198.51.100.21 -n try
