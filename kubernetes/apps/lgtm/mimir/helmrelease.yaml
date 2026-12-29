@@ -278,5 +278,3 @@ spec:
         # A year of the hosts' metrics, for capacity and drive wear trends, as in Loki.
         hosts:
           compactor_blocks_retention_period: 8760h
-        observability:
-          compactor_blocks_retention_period: 30d

@@ -3,6 +3,7 @@
 #MISE sources=[
 #MISE   "scripts/traced",
 #MISE   "ansible/ansible_collections/autark8s/host/roles/install/files/kickstart-boot-entries.sh",
+#MISE   "ansible/ansible_collections/autark8s/host/roles/install/files/kickstart-mirror.sh",
 #MISE   "ansible/ansible_collections/autark8s/host/roles/install/files/kickstart-packages.sh",
 #MISE   "ansible/ansible_collections/autark8s/host/roles/install/files/kickstart-pre.sh",
 #MISE ]
@@ -14,7 +15,7 @@
 # License, v. 2.0. If a copy of the MPL was not distributed with this
 # file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-# Tests for the scripts the install's kickstart runs, with stub tools: the drives' erase and partitioning, the UEFI boot entries, and the host's packages.
+# Tests for the scripts the install's kickstart runs, with stub tools: the drives' erase and partitioning, the UEFI boot entries, the mirror's missing members, and the host's packages.
 
 # sed_i <script> <file>: edits the file in place, as GNU `sed -i` does; BSD sed's -i takes a suffix.
 sed_i() {
@@ -513,4 +514,219 @@ dnf install -y --setopt=install_weak_deps=False autark8s-host" ]
   if grep -q autark8s-host <(tail -n 1 "$CALLS"); then
     echo "autark8s-host was installed after EPEL could not be enabled"; return 1
   fi
+}
+
+# mirror_of <number>...: sysfs of a mirror on /dev/nvme1n1 and /dev/sda whose arrays of those partitions are whole; md<n> holds partition n.
+# mdadm --add then changes it as the kernel does, and a copy that runs ends at the next sleep. ADD_FAILS and COPY_FAILS name the
+# partition where that goes wrong; with COPY_HANGS the copy never ends, and with COPY_NEVER md starts none.
+mirror_of() {
+  local n part
+  rm -rf "$STATE/block"
+  for n; do
+    mkdir -p "$STATE/block/md$n/slaves" "$STATE/block/md$n/md"
+    echo 0 >"$STATE/block/md$n/md/degraded"
+    echo idle >"$STATE/block/md$n/md/sync_action"
+    echo none >"$STATE/block/md$n/md/sync_completed"
+    for part in "nvme1n1p$n" "sda$n"; do
+      member "$n" "$part" in_sync
+    done
+  done
+  cat >"$stubs/mdadm" <<'STUB'
+#!/usr/bin/env bash
+echo "mdadm $*" >> "$CALLS"
+if [[ $2 == --add ]]; then
+  part=${3##*/} md=$STATE/block/${1##*/}
+  [[ $part != "${ADD_FAILS:-none}" ]] || { echo "mdadm: Cannot open $3: Device or resource busy" >&2; exit 1; }
+  touch "$md/slaves/$part"
+  mkdir -p "$md/md/dev-$part"
+  echo spare > "$md/md/dev-$part/state"
+  [[ -n ${COPY_NEVER:-} ]] || echo recover > "$md/md/sync_action"
+fi
+STUB
+  cat >"$stubs/sleep" <<'STUB'
+#!/usr/bin/env bash
+for md in "$STATE"/block/md*/md; do
+  [[ $(<"$md/sync_action") == recover ]] || continue
+  [[ -z ${COPY_HANGS:-} ]] || { echo '589248 / 2093056' > "$md/sync_completed"; exec /bin/sleep "$1"; }
+  echo idle > "$md/sync_action"
+  for state in "$md"/dev-*/state; do
+    [[ $state != */dev-"${COPY_FAILS:-none}"/* ]] || { echo faulty > "$state"; exit 0; }
+    echo in_sync > "$state"
+  done
+  echo 0 > "$md/degraded"
+done
+STUB
+  chmod +x "$stubs"/*
+}
+
+# member <n> <partition> <state>: the partition is a member of md<n>, in that state.
+member() {
+  touch "$STATE/block/md$1/slaves/$2"
+  mkdir -p "$STATE/block/md$1/md/dev-$2"
+  echo "$3" >"$STATE/block/md$1/md/dev-$2/state"
+}
+
+# lose <n> <partition>: md<n> was started without that partition.
+lose() {
+  rm -r "$STATE/block/md$1/slaves/$2" "$STATE/block/md$1/md/dev-$2"
+  echo 1 >"$STATE/block/md$1/md/degraded"
+}
+
+# mirror <array numbers>: runs the mirror script as the kickstart does.
+mirror() {
+  run env PATH="$stubs:$PATH" bash -c 'set -euo pipefail
+system_drives=(nvme-SYS ata-B)
+array_numbers=($1)
+blocks=$STATE/block
+source "$0"
+echo "the script went on"' "$files/kickstart-mirror.sh" "$1"
+}
+
+@test "mirror: whole arrays are left alone, and nothing is said" {
+  mirror_of 1 2 3
+  mirror '1 2 3'
+  [ "$status" -eq 0 ]
+  [ "$output" = "the script went on" ]
+  [ ! -s "$CALLS" ]
+}
+
+@test "mirror: a missing member of /boot is added back on either drive, copied beside the root's sync, and named" {
+  local part id
+  for part in nvme1n1p2 sda2; do
+    id=ata-B
+    [[ $part == sda2 ]] || id=nvme-SYS
+    : >"$CALLS"
+    mirror_of 2 3
+    lose 2 "$part"
+    mirror '2 3'
+    [ "$status" -eq 0 ] || {
+      echo "$output"; return 1
+    }
+    [ "$output" = "install: the array of /boot had lost /dev/$part, on the drive $id: added back
+the script went on" ]
+    [ "$(cat "$CALLS")" = "mdadm /dev/md2 --add /dev/$part" ]
+    [ "$(cat "$STATE/block/md2/md/sync_force_parallel")" = 1 ]
+  done
+}
+
+@test "mirror: the root's copy is not waited for, the EFI partition's is" {
+  mirror_of 1 2 3
+  lose 1 sda1
+  lose 3 sda3
+  mirror '1 2 3'
+  [ "$status" -eq 0 ] || {
+    echo "$output"; return 1
+  }
+  [ "$(cat "$STATE/block/md1/md/dev-sda1/state") $(cat "$STATE/block/md3/md/dev-sda3/state")" = "in_sync spare" ]
+  [ "$(cat "$CALLS")" = "mdadm /dev/md1 --add /dev/sda1
+mdadm /dev/md3 --add /dev/sda3" ]
+  [ "$output" = "install: the array of /boot/efi had lost /dev/sda1, on the drive ata-B: added back
+install: the array of the root had lost /dev/sda3, on the drive ata-B: added back
+the script went on" ]
+}
+
+@test "mirror: a member that can't be added stops the install, and the message names the array, the drive and what to do" {
+  mirror_of 2 3
+  lose 2 sda2
+  ADD_FAILS=sda2 mirror '2 3'
+  [ "$status" -ne 0 ]
+  [ "$output" = "mdadm: Cannot open /dev/sda2: Device or resource busy
+install: the array of /boot lacks /dev/sda2, on the drive ata-B, and it can't be added back. The mirror would keep one copy. Check that drive, then install again" ]
+}
+
+@test "mirror: a member that fails while it is copied stops the install" {
+  mirror_of 2 3
+  lose 2 sda2
+  COPY_FAILS=sda2 mirror '2 3'
+  [ "$status" -ne 0 ]
+  [ "$output" = "install: the array of /boot had lost /dev/sda2, on the drive ata-B: added back
+install: the array of /boot is not whole, and no copy to its missing member runs. Check both system drives, then install again" ]
+}
+
+@test "mirror: a copy of /boot that doesn't end in time stops the install, which says how far it was" {
+  mirror_of 2 3
+  lose 2 sda2
+  COPY_HANGS=yes copy_limit=2 mirror '2 3'
+  [ "$status" -ne 0 ]
+  [ "$output" = "install: the array of /boot had lost /dev/sda2, on the drive ata-B: added back
+install: the array of /boot is not whole after 2 seconds: 589248 / 2093056 sectors are copied. Check both system drives, then install again" ] || {
+    echo "$output"; return 1
+  }
+}
+
+# spare <n> <partition> <sync action>: the partition is in md<n>, and not copied yet.
+spare() {
+  member "$1" "$2" spare
+  echo 1 >"$STATE/block/md$1/md/degraded"
+  echo "$3" >"$STATE/block/md$1/md/sync_action"
+}
+
+@test "mirror: a member of /boot that is there and not copied yet is waited for, whoever added it" {
+  mirror_of 2 3
+  spare 2 nvme1n1p2 recover
+  mirror '2 3'
+  [ "$status" -eq 0 ] || {
+    echo "$output"; return 1
+  }
+  [ "$output" = "the script went on" ]
+  [ "$(cat "$STATE/block/md2/md/dev-nvme1n1p2/state")" = in_sync ]
+  mirror_of 2 3
+  spare 2 nvme1n1p2 idle
+  COPY_NEVER=yes mirror '2 3'
+  [ "$status" -ne 0 ]
+  [ "$output" = "install: the array of /boot is not whole, and no copy to its missing member runs. Check both system drives, then install again" ]
+}
+
+@test "mirror: a member of the root that is not copied yet passes only while the array copies to it" {
+  mirror_of 2 3
+  spare 3 sda3 recover
+  mirror '2 3'
+  [ "$status" -eq 0 ] || {
+    echo "$output"; return 1
+  }
+  [ "$output" = "the script went on" ]
+  mirror_of 2 3
+  spare 3 sda3 idle
+  mirror '2 3'
+  [ "$status" -ne 0 ]
+  [ "$output" = "install: the array of the root is not whole, and no copy to its missing member runs. Check both system drives, then install again" ]
+  mirror_of 2 3
+  lose 3 sda3
+  COPY_NEVER=yes mirror '2 3'
+  [ "$status" -ne 0 ]
+  [ "$output" = "install: the array of the root had lost /dev/sda3, on the drive ata-B: added back
+install: the array of the root is not whole, and no copy to its missing member runs. Check both system drives, then install again" ]
+}
+
+@test "mirror: partitions of one number in two arrays stop the install, and nothing is added" {
+  mirror_of 2 3
+  lose 2 sda2
+  mkdir -p "$STATE/block/md9/slaves" "$STATE/block/md9/md"
+  member 9 sda2 in_sync
+  mirror '2 3'
+  [ "$status" -ne 0 ]
+  [ "$output" = "install: two arrays hold /boot's partitions, nvme1n1p2 sda2: /dev/md2 and /dev/md9" ]
+  [ ! -s "$CALLS" ]
+}
+
+@test "mirror: a member whose drive failed during the install is not added back, and stops the install" {
+  mirror_of 2 3
+  member 3 sda3 faulty,write_error
+  mirror '2 3'
+  [ "$status" -ne 0 ]
+  [ "$output" = "install: the array of the root dropped /dev/sda3, on the drive ata-B, after an error. Check that drive, then install again" ]
+  [ ! -s "$CALLS" ]
+}
+
+@test "mirror: an array that isn't there, or a drive that is gone, stops the install" {
+  mirror_of 3
+  mirror '2 3'
+  [ "$status" -ne 0 ]
+  [ "$output" = "install: no array holds /boot's partitions, nvme1n1p2 sda2" ]
+  mirror_of 2 3
+  sed_i '/^ata-B /d' "$STATE/drives"
+  mirror '2 3'
+  [ "$status" -ne 0 ]
+  [ "$output" = "install: the drive ata-B isn't on the server any more" ]
+  [ ! -s "$CALLS" ]
 }

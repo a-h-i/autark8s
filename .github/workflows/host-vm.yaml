@@ -320,8 +320,8 @@ jobs:
           args=(upgrade --base "$BASE")
           [[ $NO_CHANGE != true ]] || args+=(--no-change)
           exec tests/host-vm/run "${args[@]}"
-      - name: Keep the logs of a failed run
-        if: failure()
+      - name: Keep the logs
+        if: ${{ !cancelled() }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: host-vm-${{ matrix.scenario }}-logs
@@ -329,3 +329,4 @@ jobs:
             .cache/host-vm/run/*/*.log
             .cache/host-vm/image/failed/*.log
           include-hidden-files: true
+          retention-days: 30

@@ -102,13 +102,14 @@ Iteration 1 covers the names of **clusters, hosts and vSwitches**. They share on
 
 A lookup is given a name and finds a file. Two things can be wrong, and they are not the same:
 
-| Who asks                                                               | The name breaks the rule: `Ci`                                           | The file says another name: `ci.yaml` with `name: other`                                                  |
-| ---------------------------------------------------------------------- | ------------------------------------------------------------------------ | --------------------------------------------------------------------------------------------------------- |
-| Any command, for a file it takes a fact from                           | Refused before the file is read. The message says what a name may be     | Refused. The message gives both names, and says to correct the one that is wrong                          |
-| `host pull`                                                            | The same, as today                                                       | The same: the address may be another host's, whose hardware it would write                                |
-| `host remove`, for its host, a `--move` destination, and every cluster | The same                                                                 | The same, before it reads any state                                                                       |
-| A listing, such as `signal list`                                       | Its row says `broken`, the refusal follows, and the other rows are shown | The same, with both names                                                                                 |
-| Tab, and `check`                                                       | Tab leaves it out. `check` fails, as today                               | Tab still offers the file's name, and skips the file where it would read the VMs. `check` fails, as today |
+| Who asks                                                               | The name breaks the rule: `Ci`                                                              | The file says another name: `ci.yaml` with `name: other`                         |
+| ---------------------------------------------------------------------- | ------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------- |
+| Any command, for a file it takes a fact from                           | Refused before the file is read. The message says what a name may be                        | Refused. The message gives both names, and says to correct the one that is wrong |
+| `host pull`                                                            | The same, as today                                                                          | The same: the address may be another host's, whose hardware it would write       |
+| `host remove`, for its host, a `--move` destination, and every cluster | The same                                                                                    | The same, before it reads any state                                              |
+| A listing, such as `signal list`                                       | Its row says `broken`, the refusal follows, and the other rows are shown                    | The same, with both names                                                        |
+| Tab                                                                    | Tab still offers it, and the command refuses it: its filter is about what a shell evaluates | Tab still offers the file's name, and skips the file where it would read the VMs |
+| `check`                                                                | Fails, as today                                                                             | Fails, as today. It prints the name first, then every other fault of the file    |
 
 - The listing follows `hetzner host list`: a broken host is a row, not an error.
 - **Listing a folder is not using its files.** A command that takes only file names from a folder goes on. One that takes a fact from each file uses them all, and refuses a wrong name in any: it can't tell whose fact it is.
@@ -140,7 +141,9 @@ On the new release, `autark8s tofu clusters/Ci -- ...` still opens the cluster's
 The note also says that a file nobody named can stop a command, so an adopter looks at all of them and not only at the cluster they work on. `autark8s check --only topology-schema` lists the ones Git does not ignore:
 
 - One cluster file with a wrong name stops every `cluster add`.
-- One vSwitch file with a wrong name stops `cluster sync` for every cluster, `--check` and `--files-only` included.
+- One vSwitch file with a wrong name stops every `cluster add`, and `cluster sync` for every cluster, `--check` and `--files-only` included.
+- One cluster file with a wrong name stops every `host remove`.
+- Where a cluster of the project is the ingest, a wrong name in another cluster's file can stop the commands that make or change the ingest's list of users, such as a `cluster sync` of the ingest.
 
 ## How a command states what it uses
 
@@ -338,7 +341,7 @@ Each is proven with the built CLI on a throwaway copy of the reference project, 
 
 ## Calls made without the maintainer
 
-The first six and the last answer the independent review of this plan.
+The first six and the twelfth answer the independent review of this plan. The last three are the lead's, on what writing the scenarios of iteration 1 found.
 
 1. **Iteration 1 covers three kinds of name.** Clusters, hosts and vSwitches share a grammar. The other kinds have their own, and one rule for all would refuse names in use.
 2. **The narrower read lands with the stricter one,** in the same pull request. In a later one, a release between the two would lock out the person repairing a project.
@@ -352,6 +355,9 @@ The first six and the last answer the independent review of this plan.
 10. **The grammar of a name stays as it is.** The topology schemas allow a name that ends in a dash or is longer than 63 characters, and a cluster may have one. The ingest's cluster must also be a DNS label, as today, because it becomes a host name.
 11. **An old refused name in `autark8s.yaml` is corrected by a person, not by `update`.** The message gives the key, the rule and the way out: `autark8s observability set --cluster <name>` or `observability unset` for the ingest, a hand edit for `clusters.<name>`. This holds only because iteration 3 lets both commands past the old name.
 12. **A command that takes a fact from every file of a folder refuses a wrong name in any of them.** The cost is that one such file stops every `cluster add`, and every `cluster sync` when it is a vSwitch. The alternative, to take the ID or the VLAN and leave the name, is what the maintainer's decision on files that say another name rules out.
+13. **Tab keeps offering a name that breaks the rule,** such as `Ci`, and the command refuses it. The maintainer decided for iteration 6 of shell completion ([#1780](https://github.com/a-h-i/autark8s/pull/1780)) that Tab has one filter, about what a shell evaluates, and does not check names against the schemas. Iteration 1 does not reopen that.
+14. **`check` prints a wrong name and every other fault of the file, the name first.** Every other command prints the name alone. This follows from the decision that `check` [lists every failure](decisions.md#a-command-is-refused-for-what-it-uses-and-warned-about-the-rest).
+15. **A file with no `name` is refused, and the message says what to add:** `topology/clusters/ci.yaml: it has no name, and the file is ci.yaml: add name: ci`. A read never skips the name, and there are no two names to give.
 
 ## Left to the builder
 

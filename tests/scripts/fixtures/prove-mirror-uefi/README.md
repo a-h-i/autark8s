@@ -1,0 +1,1 @@
+What a UEFI mirror in a VM answered to `autark8s host prove mirror`, one file for each state of its drives and boot entries. The host was installed and configured by the project's own commands, then had its second system drive replaced by [replace-a-mirrored-drive.md](../../../../docs/procedures/replace-a-mirrored-drive.md).
