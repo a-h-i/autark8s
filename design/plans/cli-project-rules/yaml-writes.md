@@ -288,7 +288,7 @@ Outlines: the scenarios of each are written when it is next. Each keeps behaviou
 
 ## Outside this plan
 
-**The undo of `cluster add` erases someone else's edit.** This is not a YAML fault, and moving its writer doesn't fix it. It also loses work without a word, so it should not wait for 7.6. It needs an issue, and none is filed yet.
+**The undo of `cluster add` erases someone else's edit.** This is not a YAML fault, and moving its writer doesn't fix it. It also loses work without a word, so it should not wait for 7.6. It is [#1899](https://github.com/a-h-i/autark8s/issues/1899).
 
 - **To see it:** another program saves `autark8s.yaml` after `cluster add` took its copy for the undo, right before its first write. Then a step fails, and the file is put back without that edit.
 - **Why:** the undo (`project/kept.go:43`, called from `writeCluster` in `project/clusteradd.go`) writes the old text back whatever the file holds by then. It also removes a whole folder that was not there before.

@@ -29,7 +29,7 @@ Functions of the shipped CLI (`cli/autark8s` and `cli/internal`) at `0d2985d2` t
 - **Not counted, YAML made from a template or a format string:** `project/` (`host.go`, `cluster.go`, `vswitch.go`, `kubernetes.go`, `starter.go`, `sops.go`), `component/component.go`, and two generated files of `update` (`RepoBlock.Apply`, `moveIngestVars`).
 - **Not counted, outside the shipped CLI:** nine functions in `cli/genflows` and `cli/tests/updatejourney`.
 
-**Met on the way, not on the list:** `kubernetesCA` puts the library's message into its own, and that can quote the first seven characters of a value in the plain Talos secrets bundle (run with a made-up bundle).
+**Met on the way, not on the list:** `kubernetesCA` puts the library's message into its own, and that can quote the first seven characters of a value in the plain Talos secrets bundle (run with a made-up bundle). Filed as [#1900](https://github.com/a-h-i/autark8s/issues/1900).
 
 ## Files a person edits
 
@@ -51,7 +51,7 @@ New files are written from templates and never over a file: `project/host.go:136
 
 **What fails halfway** (the first two run, the others read):
 
-- **`cluster add` can erase someone else's edit.** It keeps the project file's text before it starts, and puts that back on any error (`project/clusteradd.go:336`, `project/kept.go:43`). Another writer's `concurrent: 1`, saved before a step failed, was gone afterwards. The settings are read again after that copy (`project/admin.go:396`), so an edit in between is in the command's own output too, and a look at the output alone does not notice it (run by the reviewer). A save that refuses would trigger the same undo.
+- **`cluster add` can erase someone else's edit.** It keeps the project file's text before it starts, and puts that back on any error (`project/clusteradd.go:336`, `project/kept.go:43`). Another writer's `concurrent: 1`, saved before a step failed, was gone afterwards. The settings are read again after that copy (`project/admin.go:396`), so an edit in between is in the command's own output too, and a look at the output alone does not notice it (run by the reviewer). A save that refuses would trigger the same undo. Filed as [#1899](https://github.com/a-h-i/autark8s/issues/1899).
 - **`cluster component add`** checks the layers, writes the starters, changes the layers, and only then edits the Flux entry (`project/component.go:79` to `:125`). With a `spec.components` that is not a list, it refused and left `configs/kustomization.yaml` changed.
 - **`entail`** writes secrets and passwords, and then runs its edits on the disk one after another (`entail/entail.go:387` to `:421`).
 - **`host pull`** reads the host's file again after it measured the server (`project/hostpull.go:38`), so an edit made in between is not noticed.
