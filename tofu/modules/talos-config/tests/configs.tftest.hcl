@@ -79,6 +79,16 @@ run "render" {
     error_message = "Empty trust_roots must render no TrustedRootsConfig."
   }
 
+  # Without a pool called runners, no node gets the user namespace settings.
+  assert {
+    condition = alltrue([
+      for c in values(output.machine_configs) : !anytrue([
+        for d in [for d in split("\n---\n", c) : yamldecode(d)] : contains(["SysctlConfig", "CRICustomizationConfig"], try(d.kind, ""))
+      ])
+    ])
+    error_message = "A cluster with no pool called runners must render no SysctlConfig and no CRICustomizationConfig."
+  }
+
   # Without public routes, no node gets a routing rule.
   assert {
     condition = alltrue([
@@ -857,5 +867,66 @@ run "two_controlplanes" {
       ] == [["10.99.0.10", ["api.t.internal"]], ["10.99.0.11", ["api.t.internal"]]]
     ])
     error_message = "Every node must map api_host to 10.99.0.10 and 10.99.0.11, one StaticHostConfig each."
+  }
+}
+
+# A control plane, a worker of the runners pool and one of another pool.
+run "runners_pool" {
+  command = plan
+
+  variables {
+    secrets_bundle = run.setup.bundle
+    vms = {
+      for name, vm in {
+        "t-cp-1"       = { host = "h1", role = "controlplane", octet = 10, pool = "controlplane" }
+        "t-runners-1"  = { host = "h1", role = "worker", octet = 21, pool = "runners" }
+        "t-services-1" = { host = "h2", role = "worker", octet = 22, pool = "services" }
+        } : name => {
+        name               = name
+        host               = vm.host
+        role               = vm.role
+        ip                 = "10.99.0.${vm.octet}"
+        mac                = "52:54:00:99:00:${vm.octet}"
+        out_mac            = "52:54:00:98:00:${vm.octet}"
+        out_ip             = "10.98.0.${vm.octet}"
+        vcpu               = 2
+        memory_mib         = 4096
+        cpu_shares         = 1024
+        preallocate_memory = true
+        vcpu_pins          = ["2", "3"]
+        emulator_cpuset    = "4,5,6,7"
+        storage_pool       = "p1"
+        system_disk_gib    = 20
+        data_disks         = {}
+        labels             = {}
+        taints             = []
+        pool               = vm.pool
+        max_pods           = null
+      }
+    }
+  }
+
+  # Every worker lets pods have user namespaces and has the handler, whatever its pool; the control plane has neither.
+  assert {
+    condition = {
+      for name, c in output.machine_configs : name => [
+        for d in [for d in split("\n---\n", c) : yamldecode(d)] : try(d.name, d.kind)
+        if contains(["SysctlConfig", "CRICustomizationConfig"], try(d.kind, ""))
+      ]
+      } == {
+      "t-cp-1"       = []
+      "t-runners-1"  = ["SysctlConfig", "user-namespaces"]
+      "t-services-1" = ["SysctlConfig", "user-namespaces"]
+    }
+    error_message = "With a pool called runners, every worker and no control plane must carry the SysctlConfig and the CRICustomizationConfig user-namespaces."
+  }
+  assert {
+    condition = alltrue([
+      for name in ["t-runners-1", "t-services-1"] : anytrue([
+        for d in [for d in split("\n---\n", output.machine_configs[name]) : yamldecode(d)] :
+        try(tonumber(d.params["user.max_user_namespaces"]) > 0, false)
+      ])
+    ])
+    error_message = "The workers must allow user namespaces."
   }
 }

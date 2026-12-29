@@ -1,4 +1,4 @@
-# Docker-in-Docker needs privileged containers.
+# Docker-in-Docker needs a privileged container and all capabilities, in a user namespace.
 apiVersion: v1
 kind: Namespace
 metadata:

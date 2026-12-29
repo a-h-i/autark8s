@@ -9,6 +9,9 @@ locals {
   # Talos config documents; see patches/*.yaml.tftpl.
   cert_sans = [var.cluster.api_host]
 
+  # The CI runners and BuildKit run in user namespaces, and may run on any worker.
+  user_namespaces = contains([for vm in var.vms : vm.pool], "runners")
+
   extra_all = [
     for f in sort(fileset(var.extra_patches_dir, "all/*.yaml")) : file("${var.extra_patches_dir}/${f}")
   ]
@@ -54,10 +57,11 @@ data "talos_machine_configuration" "this" {
       trust_roots      = var.trust_roots
     })],
     [templatefile("${path.module}/patches/${each.value.role}.yaml.tftpl", {
-      network   = var.cluster.network
-      cert_sans = local.cert_sans
-      oidc      = var.oidc
-      pod_cidr  = var.cluster.pod_cidr
+      network         = var.cluster.network
+      cert_sans       = local.cert_sans
+      oidc            = var.oidc
+      pod_cidr        = var.cluster.pod_cidr
+      user_namespaces = local.user_namespaces
     })],
     local.extra_all,
     local.extra_role[each.value.role],
