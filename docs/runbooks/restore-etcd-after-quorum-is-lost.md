@@ -86,7 +86,7 @@ Its etcd has failed or has no data, and you have a snapshot of it. A move's `etc
 
    - Expected: the file listed. You can say which cluster it is from and when it was taken: the date shown can be a copy's.
    - **On `STOP: no runtime folder`,** don't wipe and copy nothing: fix the error printed above it, then run the block again.
-   - **On `STOP: no snapshot`,** copy one kept elsewhere to `"$snapshot"` with `cp`, and check again. If there is none, don't wipe: the disk may hold the only copy.
+   - **On `STOP: no snapshot`,** copy one kept elsewhere to `"$snapshot"` with `cp`, and check again. If there is none, don't wipe here, since the disk may hold the only copy: [recreate the cluster](recreate-a-cluster.md), which saves it first.
 
 3. **If etcd has no data,** there is nothing to wipe: go to step 3.
 
@@ -149,7 +149,7 @@ Don't run `autark8s cluster bootstrap`, or `talosctl bootstrap` without a snapsh
    ```
 
    - Expected: `STATE` `Running` and `HEALTH` `OK`.
-   - **`Failed`, or not `Running` after a few minutes:** stop here, and don't wipe again. Keep the node and every copy of the snapshot: there are no steps for this yet. A damaged snapshot shows only here.
+   - **`Failed`, or not `Running` after a few minutes:** stop here, and keep the node and every copy of the snapshot. A damaged snapshot shows only here. If no other is left to try, [recreate the cluster](recreate-a-cluster.md).
 
    ```sh
    talosctl -n <ip> etcd members

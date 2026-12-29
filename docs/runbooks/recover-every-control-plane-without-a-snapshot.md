@@ -12,6 +12,8 @@ If `talos/<cluster>/secrets.sops.yaml`, the cluster's Talos secrets bundle, or e
 
 `<cluster>` is the cluster, `<cp>` its control plane, or the first by name if it had several, `<ip>` that one's address, `<worker>` a worker and `<worker-ip>` its address. An address is `10.32.<id>.<ip_last_octet>`, from `topology/clusters/<cluster>.yaml`. If a host's name doesn't resolve, use the `address` in its own file, `topology/hosts/<host>.yaml`.
 
+**Coming from [recreating a cluster](recreate-a-cluster.md)?** Begin at step 2. `<cp>` is the control plane you wiped, and only the lost ones are made again.
+
 Run every command from the project's root, in one shell.
 
 ## 1. Before
@@ -40,8 +42,8 @@ export TALOSCONFIG="$(autark8s cluster talosconfig <cluster>)"
 
 `cluster sync` shows a plan and asks. OpenTofu first says that VMs and volumes `has been deleted`: that is the loss. **Answer `yes` only when all of this is true of the plan below it.** Otherwise answer `no` and stop.
 
-- Each control plane gets a new VM (`libvirt_domain`) and a new system disk (`libvirt_volume.system_controlplane`).
-- Every line that starts with `#` and names a `libvirt_domain` or `libvirt_volume` says `will be created`, and names a control plane.
+- Each lost control plane gets a new VM (`libvirt_domain`) and a new system disk (`libvirt_volume.system_controlplane`).
+- Every line that starts with `#` and names a `libvirt_domain` or `libvirt_volume` says `will be created`, and names a lost control plane.
 - `talos_cluster.this` is neither created nor replaced: that would start an etcd that step 3 then starts again.
 - Nothing is destroyed or replaced but `terraform_data.config_iso` of the control planes.
 
@@ -71,7 +73,7 @@ talosctl -n <ip> get machinestatus
 
 ## 3. Bootstrap etcd
 
-**This cannot be undone:** it starts an empty etcd. Go on only if step 1 showed no VM or volume of a control plane of `<cluster>` and no snapshot, and step 2 ended with etcd waiting. **Bootstrap `<cp>` only:** others join it by themselves, and a second bootstrap could start a second cluster. For what `bootstrap` does, read [Talos's disaster recovery](https://docs.siderolabs.com/talos/v1.15/build-and-extend-talos/cluster-operations-and-maintenance/disaster-recovery) for the version in `topology/clusters/<cluster>.yaml` (its first two parts go in the URL, such as `v1.14`).
+**This cannot be undone:** it starts an empty etcd. Go on only if step 1, here or on the page you came from, showed no snapshot left to try and nothing left of a lost control plane, and step 2 ended with etcd waiting. **Bootstrap `<cp>` only:** others join it by themselves, and a second bootstrap could start a second cluster. For what `bootstrap` does, read [Talos's disaster recovery](https://docs.siderolabs.com/talos/v1.15/build-and-extend-talos/cluster-operations-and-maintenance/disaster-recovery) for the version in `topology/clusters/<cluster>.yaml` (its first two parts go in the URL, such as `v1.14`).
 
 ```sh
 talosctl -n <ip> bootstrap
@@ -132,7 +134,7 @@ kubectl get deployments,statefulsets,daemonsets -A
 kubectl get pods -A
 ```
 
-**A Kustomization that stays `False`** may need a Secret that someone made by hand and that went with etcd. `kubectl -n flux-system get events` can name it. Make it again from your own copy, and never take out the setting that asks for it.
+**A Kustomization that stays `False`** may need a Secret that someone made by hand and that went with etcd. `kubectl -n flux-system get events` can name it. Make it again from your own copy, and never take out the setting that asks for it. With OpenBao, which is optional, apps wait until it is restored.
 
 ## 6. Check the state
 

@@ -16,6 +16,7 @@ flowchart TB
   restore["Restore etcd<br>after quorum is lost"]
   with["Recover every control plane<br>with a snapshot"]
   without["Recover every control plane<br>without a snapshot"]
+  again["Recreate the cluster"]
   stopped["A control plane's<br>VM is stopped"]
   help["No steps yet:<br>keep everything"]
   dead["Remove a host that<br>is gone for good"]
@@ -28,6 +29,7 @@ flowchart TB
   q2c -->|"one runs and<br>says no leader"| restore
   q2c -->|"shut off"| stopped
   q2c -->|"its host is<br>gone for good"| dead
+  q2c -->|"one runs with no data<br>or Failed, no snapshot"| again
   q2c -->|"all are gone"| q3b
   q2c -->|"anything else"| help
   q2b -->|"shut off"| stopped
@@ -36,6 +38,7 @@ flowchart TB
   q2b -->|"runs, and<br>anything else"| help
   q2b -->|gone| q3b
   q3a -->|yes| restore
+  q3a -->|no| again
   q3b -->|yes| with
   q3b -->|no| without
 ```
@@ -100,6 +103,7 @@ It may be your network. Don't accept a changed SSH host key without knowing why 
 
 - **One runs and says `no leader`:** [restore etcd after quorum is lost](../runbooks/restore-etcd-after-quorum-is-lost.md). It saves that state first, then makes the others again. You lose only writes that this one had not received. About 15 minutes on a small cluster.
 - **All of them are gone:** go to question 3. If one of them was on a host that is gone for good, [remove that host](../runbooks/remove-a-host-that-is-gone-for-good.md) first.
+- **One runs, and [etcd has no data](#etcd-has-no-data) there or `talosctl -n <ip> service etcd` says `Failed`:** if the others are gone and question 3 finds no snapshot, [recreate the cluster](../runbooks/recreate-a-cluster.md). You lose what only etcd held. About 15 minutes on a small cluster.
 - **Anything else,** such as one that runs and gives another answer or none: [there are no steps for it yet](#no-steps-for-your-case-yet). Keep every snapshot, VM and disk that is left.
 
 ## 3. Do you have a snapshot?
@@ -115,7 +119,7 @@ Look for `etcd.snapshot`, then where you or another admin keep copies. A move's 
 
 | Its VM   | A snapshot: you lose what changed after it                                                                                                     | None anywhere                                                                                                                                                                                                                                       |
 | -------- | ---------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| **Runs** | [Restore etcd after quorum is lost](../runbooks/restore-etcd-after-quorum-is-lost.md). About 5 minutes on a small cluster                      | Don't wipe it: its disk may hold the only copy of the state. [There are no steps for it yet](#no-steps-for-your-case-yet)                                                                                                                           |
+| **Runs** | [Restore etcd after quorum is lost](../runbooks/restore-etcd-after-quorum-is-lost.md). About 5 minutes on a small cluster                      | [Recreate the cluster](../runbooks/recreate-a-cluster.md), which saves etcd's file first. You lose what only etcd held: Secrets made in the cluster, and each volume's link to its data. About 15 minutes on a small cluster                        |
 | **Gone** | [Recover every control plane with a snapshot](../runbooks/recover-every-control-plane-with-a-snapshot.md). About 10 minutes on a small cluster | [Recover every control plane without a snapshot](../runbooks/recover-every-control-plane-without-a-snapshot.md). You lose what only etcd held: Secrets made in the cluster, and each volume's link to its data. About 15 minutes on a small cluster |
 
 ### etcd has no data
