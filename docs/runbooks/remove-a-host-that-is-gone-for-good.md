@@ -91,7 +91,7 @@ When every cluster is back, go to step 6.
 
 **Answer yes only when** the plan creates VMs just for what you moved, and the network and Talos ISO on a host new to the cluster; it neither creates nor replaces `talos_cluster`, and destroys nothing but the `talos_machine` of a worker you dropped. Otherwise answer no and stop.
 
-Expected too: Talos and `terraform_data.vms` updated in place, a change of the API's DNS records, and `could not read the Kubernetes version` of a VM you moved, which doesn't run yet.
+Expected too: Talos and `terraform_data.vms` updated in place, and a change of the API's DNS records.
 
 ```sh
 autark8s cluster sync <cluster>
