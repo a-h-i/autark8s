@@ -106,6 +106,11 @@ func serverStatus(s protocol.Server) string {
 	return string(s.VM)
 }
 
+// sshCommand is how to log in to a server.
+func sshCommand(s protocol.Server) string {
+	return "ssh root@" + s.Address.String()
+}
+
 // showServer writes one server in full, as JSON or as a field on each line.
 func showServer(w io.Writer, asJSON bool, s protocol.Server) error {
 	if asJSON {
