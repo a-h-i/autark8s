@@ -72,6 +72,42 @@ func TestANewKubernetesSecretHasEmptyValuesReadableMetadataAndSOPSsIntegrityChec
 	if raw, _ := os.ReadFile(file); strings.Index(string(raw), "user") > strings.Index(string(raw), "password") {
 		t.Errorf("the keys are out of order:\n%s", raw)
 	}
+
+	// No message below holds a value or the file's text.
+	file, err = NewSecret{Rel: "kubernetes/ci/apps/my-app/admin.sops.yaml", Keys: []string{"username"}, Generate: []string{"password"}, Secret: "my-app/admin"}.Write(context.Background(), envOf(t, root))
+	if err != nil {
+		t.Fatal(err)
+	}
+	data, _ := readYAML(t, file)["stringData"].(map[string]any)
+	if password, _ := data["password"].(string); !strings.HasPrefix(password, "ENC[") {
+		t.Error("the generated password is not encrypted")
+	}
+	if len(data) != 2 || data["username"] != "" {
+		t.Error("username is not left empty beside the generated password")
+	}
+}
+
+func TestANewSecretsContentHasAValueOfItsOwnForEachGeneratedKeyAndNoneForTheOthers(t *testing.T) {
+	document, err := NewSecret{Keys: []string{"username"}, Generate: []string{"password", "token"}}.document()
+	if err != nil {
+		t.Fatal(err)
+	}
+	var content map[string]any
+	if err := document.Decode(&content); err != nil {
+		t.Fatal("the content does not decode")
+	}
+	// No message here holds a value.
+	if len(content) != 3 || content["username"] != "" {
+		t.Errorf("%d keys, or username is not empty", len(content))
+	}
+	password, _ := content["password"].(string)
+	token, _ := content["token"].(string)
+	if len(password) != 64 || len(token) != 64 {
+		t.Errorf("password has %d characters and token %d, want 64", len(password), len(token))
+	}
+	if password == token {
+		t.Error("password and token are the same")
+	}
 }
 
 func TestANewSecretsTypeIsSetAndOutsideKubernetesTheKeysSitAtTheTop(t *testing.T) {
@@ -112,10 +148,16 @@ func TestANewSecretIsRefusedAndNothingWrittenWhere(t *testing.T) {
 		"not a secrets file's name":                 {NewSecret{Rel: "tofu/x.yaml", Keys: []string{"a"}}, "must end in .sops.yaml"},
 		"outside the project":                       {NewSecret{Rel: "../x.sops.yaml", Keys: []string{"a"}}, "relative to the project's root"},
 		"a key that is no key":                      {NewSecret{Rel: "tofu/x.sops.yaml", Keys: []string{"a b"}}, "not a key name: a b"},
+		"a key both left empty and generated":       {NewSecret{Rel: "tofu/x.sops.yaml", Keys: []string{"a"}, Generate: []string{"a"}}, "a is given twice"},
+		"a generated key SOPS would leave readable": {NewSecret{Rel: "tofu/x.sops.yaml", Keys: []string{"a"}, Generate: []string{"password_unencrypted"}}, "tofu/x.sops.yaml: SOPS would leave password_unencrypted in plain text"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			if _, err := c.s.Write(context.Background(), envOf(t, root)); err == nil || !strings.Contains(err.Error(), c.says) {
 				t.Errorf("%v", err)
+			}
+			if _, err := os.Stat(filepath.Join(root, "tofu", "x.sops.yaml")); err == nil {
+				t.Error("wrote tofu/x.sops.yaml")
+				os.Remove(filepath.Join(root, "tofu", "x.sops.yaml"))
 			}
 			if _, err := os.Stat(filepath.Join(root, "docs")); err == nil {
 				t.Error("wrote under docs/")

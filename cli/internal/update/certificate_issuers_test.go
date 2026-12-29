@@ -271,6 +271,36 @@ func TestUpdateV023MigratesV022HeaderAndMatchesInitHeader(t *testing.T) {
 	}
 }
 
+func TestUpdateV030LetsAnAgentGenerateASecretInAProjectsAgentsFile(t *testing.T) {
+	t.Parallel()
+	root := newProject(t, "v0.2.4", "a")
+	fresh := read(t, root, "AGENTS.md")
+	old := strings.NewReplacer(
+		" A key that only needs a random value, such as a password, takes `--generate <key>`: the CLI makes the value and prints nothing of it.", "",
+		" A value that only has to be random is not one of them: `--generate <key>` makes it.", "",
+	).Replace(fresh)
+	if len(old) == len(fresh) {
+		t.Fatalf("the starter AGENTS.md does not tell of --generate:\n%s", fresh)
+	}
+	commitFiles(t, root, map[string]string{"AGENTS.md": old})
+
+	res, err := runUpdate(t, root, update.Options{Releases: releases("v0.2.4", "v0.3.0"), Snapshots: update.Registered(), Apply: true})
+	if err != nil {
+		t.Fatalf("%v\n%s", err, res.out)
+	}
+	if got := read(t, root, "AGENTS.md"); got != fresh {
+		t.Errorf("AGENTS.md:\n%s\nwant:\n%s", got, fresh)
+	}
+	for _, step := range update.Registered()["v0.3.0"].Steps {
+		if _, err := step.Apply(update.Env{Root: root}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if got := read(t, root, "AGENTS.md"); got != fresh {
+		t.Errorf("applied again, AGENTS.md:\n%s", got)
+	}
+}
+
 func TestUpdateV030UpdatesACMEHeaderWithoutChangingIssuers(t *testing.T) {
 	t.Parallel()
 	root := newProject(t, "v0.2.4", "a")
