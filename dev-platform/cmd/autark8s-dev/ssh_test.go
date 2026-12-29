@@ -163,6 +163,23 @@ func TestServerSSHEndsSSHWhenTheCommandIsSignalled(t *testing.T) {
 	}
 }
 
+func TestServerSSHSaysHowToForgetAKeyWhateverSSHSuggests(t *testing.T) {
+	dir := t.TempDir()
+	own := filepath.Join(dir, "known_hosts")
+	if err := os.WriteFile(own, []byte("key\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	loginEngine(t, webServer(dir, "198.51.100.21", protocol.VMRunning), dev)
+	// Debian's and Ubuntu's ssh can suggest clearing the caller's file, which leaves the server's key in place.
+	said := "  ssh-keygen -f '/home/me/.ssh/known_hosts' -R '198.51.100.21'\nHost key verification failed.\n"
+	fakeSSH(t, `printf '%s' "`+said+`" >&2; exit 255`)
+	status, out, stderr := cli("server", "ssh", "web")
+	want := said + "autark8s-dev: if you expect the new key, as after a reinstall, forget the old one with: rm " + shellQuote(own) + "\n"
+	if status != 255 || out != "" || stderr != want {
+		t.Fatalf("exit %d, output %q, error %q", status, out, stderr)
+	}
+}
+
 // loginServer is an SSH server that lets anyone in, shows the host key it is given, and answers who logged in to run what.
 type loginServer struct {
 	listener net.Listener

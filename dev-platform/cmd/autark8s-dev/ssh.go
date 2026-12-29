@@ -125,9 +125,8 @@ func (l *commandLine) runSSH(ctx context.Context, server protocol.Server, remote
 	if !errors.As(err, &failed) || failed.ExitCode() < 0 {
 		return err
 	}
-	// Removing the file forgets the key under whatever name ssh stored it; some builds of ssh print a command of their own.
-	refused := bytes.Contains(said, []byte("Host key verification failed")) && !bytes.Contains(said, []byte("ssh-keygen "))
-	if failed.ExitCode() == 255 && checking == "yes" && refused {
+	// Removing the file forgets the key under any name; a command ssh suggests itself may name the caller's file instead.
+	if checking == "yes" && failed.ExitCode() == 255 && bytes.Contains(said, []byte("Host key verification failed")) {
 		fmt.Fprintf(l.stderr, "autark8s-dev: if you expect the new key, as after a reinstall, forget the old one with: rm %s\n", shellQuote(own))
 	}
 	return exitStatus(failed.ExitCode())
