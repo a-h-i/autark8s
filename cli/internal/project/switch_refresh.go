@@ -269,19 +269,14 @@ func (d *Declaration) Save(id int) error {
 		return fmt.Errorf("invalid binding %d for %s", id, d.Name)
 	}
 	setSwitchNumber(d.doc.Content[0], "provider_id", id)
-	return d.write(nil)
+	return d.write()
 }
 
-// write replaces the prepared file with the document, unless check refuses its text.
-func (d *Declaration) write(check func(text []byte) error) error {
+// write replaces the prepared file with the document.
+func (d *Declaration) write() error {
 	text, err := d.encode()
 	if err != nil {
 		return err
-	}
-	if check != nil {
-		if err := check(text); err != nil {
-			return err
-		}
 	}
 	return d.replace(text)
 }

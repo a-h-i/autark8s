@@ -71,13 +71,17 @@ A cluster, a host and a vSwitch are each a file under `topology/`, and the file 
 
 ### How the vSwitch file is written
 
-`hetzner vswitch sync` and these two commands save through one writer (`cli/internal/project/switch_refresh.go`). Only the sync binds a `provider_id`.
+These two commands edit the file's text by position, through `yamledit.Apply` (`cli/internal/yamledit`). `hetzner vswitch sync` encodes the whole file (`cli/internal/project/switch_refresh.go`), and only it binds a `provider_id`. All three save through the same guard (`cli/internal/project/switch_file.go`).
 
+- **A command says which entries, by the path of keys to their map.** It sees no node and no line number.
+- **Only the lines asked for change.** `add` puts an entry after the others, and starts a block for the first one, or writes inside the braces where the map around it is in braces. `remove` of the last cluster leaves `{}` beside the map's key, with its comment and anchor.
+- **A removed entry takes its comments:** those beside it, directly above it and inside it. A comment below the last thing the entry holds stays unless it is directly above the next entry. Blank lines are never joined, so a comment that stands apart stays apart.
+- **Two checks refuse a wrong edit.** The new text has to read as the old values with the change made, and no replaced range may hold a key that stays or a comment no removed entry owns.
+- **A layout that can't be kept is refused, and the file is left as it is,** with the line, the reason and what to write or take out by hand: a text that is not UTF-8, a bare CR, mixed line ends, a Unicode line separator, a key that is there twice, or an explicit mapping key (`? ci`) on an entry to remove.
 - **These commands write only a text that passes the vSwitch schema.** So a schema fault that the edit leaves in the file stops them until it is corrected.
-- **The spacing may change.** The writer encodes the whole file, so blank lines and a UTF-8 byte order mark go, and `{ addresses: [] }` becomes `{addresses: []}`.
-- **A removed entry takes its comments:** those beside it, directly above it and inside it. Every other comment stays, also one below the last entry, and so does the order.
-- **A file that can't be kept that way is refused, and left as it is.** The text to be written has to hold the original's data but for the clusters asked for, and every comment a removed entry does not own. A file that is not UTF-8, and one with a bare CR, mixed line ends or a Unicode line separator, is never rewritten. The shared YAML module that could keep such layouts is [#1834](https://github.com/a-h-i/autark8s/issues/1834).
-- **Rejected:** editing only the text of the named entries, which needs far more code than the save that exists.
+- **The sync's save still rewrites the spacing:** blank lines and a UTF-8 byte order mark go ([#1834](https://github.com/a-h-i/autark8s/issues/1834)).
+- **Positions are byte offsets.** The parser counts a column in characters, and gives an anchored or tagged node the place of the anchor or tag.
+- **Rejected:** editing nodes and encoding the file, which reformats lines nobody asked to change; another YAML library, which is a second parser that can read a file differently.
 
 ## The shell completes a project's names
 

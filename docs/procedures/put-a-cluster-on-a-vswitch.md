@@ -45,7 +45,7 @@ clusters:
 
 To take a cluster off again, run `autark8s vswitch cluster remove <vswitch> <cluster>`. The comments beside, directly above and inside its entry go with it.
 
-Both commands refuse a file whose layout they can't change without losing a comment or a value, such as one with mixed line ends, or one that is not UTF-8, and leave it as it is. Make the change by hand then.
+Both commands change only the entries asked for. They refuse a file whose layout they can't change that way, such as one with mixed line ends or one that is not UTF-8, and leave it as it is. The message names the line and what to write or take out by hand.
 
 Check it: `autark8s check --only topology-schema`. For a cluster already in the repo, run `mise run check` too.
 

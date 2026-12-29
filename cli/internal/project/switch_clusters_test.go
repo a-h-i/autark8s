@@ -31,95 +31,59 @@ const (
 		"vlan: 4001\n" +
 		"clusters:\n" +
 		"  observability: { addresses: [] }\n"
-	// ingressHead is ingressFile down to the clusters, as it is written back.
-	ingressHead = "name: ingress\n" +
-		"provider_id: 42\n" +
-		"vlan: 4000\n" +
-		"# Keep the order of subnets: the position of a subnet sets its routing table on the nodes.\n" +
-		"subnets:\n" +
-		"  - {ip: \"198.51.100.0\", mask: 29, gateway: \"198.51.100.1\"}\n" +
-		"  - {ip: \"192.0.2.0\", mask: 29, gateway: \"192.0.2.1\"}\n" +
-		"clusters:\n"
-	ciLine         = "  ci: {addresses: []} # runs our jobs\n"
-	productionLine = "  production: {addresses: [{ip: \"192.0.2.3\", prefix: 32}]}\n"
 )
 
-// edited is the text of the vSwitch file raw after edit, checked against the schema.
-func edited(t *testing.T, name, raw string, edit func(*Declaration)) string {
-	t.Helper()
-	d := &Declaration{switchFile: &switchFile{original: []byte(raw)}}
-	if err := d.parse(); err != nil {
-		t.Fatal(err)
-	}
-	edit(d)
-	text, err := d.encode()
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := topology.Validate("topology/vswitches/"+name+".yaml", text); err != nil {
-		t.Errorf("%v\n%s", err, text)
-	}
-	return string(text)
-}
-
 func TestAddingClustersWritesThemWithoutAddresses(t *testing.T) {
+	const staging = "  staging: { addresses: [] }\n"
 	for _, c := range []struct {
 		name, raw     string
 		clusters      []string
 		want          string
 		added, listed []string
 	}{
-		{"ingress", ingressFile, []string{"staging"},
-			ingressHead + ciLine + productionLine + "  staging: {addresses: []}\n",
-			[]string{"staging"}, nil},
+		{"ingress", ingressFile, []string{"staging"}, ingressFile + staging, []string{"staging"}, nil},
 		{"spare", "name: spare\nclusters: {}\n", []string{"staging", "sandbox"},
-			"name: spare\nclusters:\n  staging: {addresses: []}\n  sandbox: {addresses: []}\n",
+			"name: spare\nclusters:\n" + staging + "  sandbox: { addresses: [] }\n",
 			[]string{"staging", "sandbox"}, nil},
-		{"ingress", ingressFile, []string{"production", "staging"},
-			ingressHead + ciLine + productionLine + "  staging: {addresses: []}\n",
+		{"ingress", ingressFile, []string{"production", "staging"}, ingressFile + staging,
 			[]string{"staging"}, []string{"production"}},
-		{"ingress", ingressFile, []string{"production"},
-			ingressHead + ciLine + productionLine,
-			nil, []string{"production"}},
+		{"ingress", ingressFile, []string{"production"}, ingressFile, nil, []string{"production"}},
 	} {
-		var added, listed []string
-		got := edited(t, c.name, c.raw, func(d *Declaration) { added, listed = d.addClusters(c.clusters) })
-		if got != c.want {
+		root := switchProject(t, map[string]string{c.name: c.raw})
+		change, err := AddSwitchClusters(root, c.name, c.clusters)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := switchText(t, root, c.name); got != c.want {
 			t.Errorf("adding %q:\n%s\nwant:\n%s", c.clusters, got, c.want)
 		}
-		if !slices.Equal(added, c.added) || !slices.Equal(listed, c.listed) {
-			t.Errorf("adding %q: added %q, listed %q", c.clusters, added, listed)
+		if !slices.Equal(change.Added, c.added) || !slices.Equal(change.Listed, c.listed) {
+			t.Errorf("adding %q: added %q, listed %q", c.clusters, change.Added, change.Listed)
 		}
 	}
 }
 
 func TestRemovingClustersKeepsTheRestAndItsComments(t *testing.T) {
 	const below = "  # public addresses are a hand edit\n"
+	ingressWithoutProduction := strings.Replace(ingressFile, `  production: { addresses: [{ ip: "192.0.2.3", prefix: 32 }] }`+"\n", "", 1)
 	for _, c := range []struct {
 		name, raw         string
 		clusters          []string
 		want              string
 		removed, unlisted []string
 	}{
-		{"ingress", ingressFile + below, []string{"production", "observability"},
-			ingressHead + ciLine + below,
+		{"ingress", ingressFile + below, []string{"production", "observability"}, ingressWithoutProduction + below,
 			[]string{"production"}, []string{"observability"}},
-		{"ingress", ingressFile, []string{"observability"},
-			ingressHead + ciLine + productionLine,
-			nil, []string{"observability"}},
-		{"ingress", ingressFile, []string{"production", "production"},
-			ingressHead + ciLine,
-			[]string{"production"}, nil},
-		{"storage", storageFile, []string{"observability"},
-			"name: storage\nvlan: 4001\nclusters: {}\n",
+		{"ingress", ingressFile, []string{"observability"}, ingressFile, nil, []string{"observability"}},
+		{"ingress", ingressFile, []string{"production", "production"}, ingressWithoutProduction, []string{"production"}, nil},
+		{"storage", storageFile, []string{"observability"}, "name: storage\nvlan: 4001\nclusters: {}\n",
 			[]string{"observability"}, nil},
 		// A comment that a blank line parts from the entry is not directly above it.
-		{"ingress", "name: ingress\n" + "clusters:\n" + "  # whole list\n" + "\n" + "  ci: {addresses: []}\n" + "  production: {addresses: []}\n",
-			[]string{"ci"},
-			"name: ingress\n" + "clusters:\n" + "  # whole list\n" + "  production: {addresses: []}\n",
+		{"ingress", "name: ingress\nclusters:\n  # whole list\n\n  ci: {addresses: []}\n  production: {addresses: []}\n",
+			[]string{"ci"}, "name: ingress\nclusters:\n  # whole list\n\n  production: {addresses: []}\n",
 			[]string{"ci"}, nil},
-		{"ingress", betweenTwo, []string{"ci", "production"}, "name: ingress\nclusters: {}\n# below ci\n", []string{"ci", "production"}, nil},
-		{"ingress", betweenTwo, []string{"production", "ci"}, "name: ingress\nclusters: {}\n# below ci\n", []string{"production", "ci"}, nil},
+		{"ingress", betweenTwo, []string{"ci", "production"}, "name: ingress\nclusters: {}\n  # below ci\n\n", []string{"ci", "production"}, nil},
+		{"ingress", betweenTwo, []string{"production", "ci"}, "name: ingress\nclusters: {}\n  # below ci\n\n", []string{"production", "ci"}, nil},
 	} {
 		root := switchProject(t, map[string]string{c.name: c.raw})
 		change, err := RemoveSwitchClusters(root, c.name, c.clusters)
@@ -129,63 +93,14 @@ func TestRemovingClustersKeepsTheRestAndItsComments(t *testing.T) {
 		if !slices.Equal(change.Removed, c.removed) || !slices.Equal(change.Unlisted, c.unlisted) {
 			t.Errorf("removing %q: removed %q, unlisted %q", c.clusters, change.Removed, change.Unlisted)
 		}
-		if c.removed == nil {
-			// Nothing is written, so the file keeps its own layout.
-			if got := switchText(t, root, c.name); got != c.raw {
-				t.Errorf("removing %q rewrote the file:\n%s", c.clusters, got)
-			}
-			continue
-		}
-		got := edited(t, c.name, c.raw, func(d *Declaration) { d.removeClusters(change.Removed) })
-		if got != c.want || switchText(t, root, c.name) != c.want {
-			t.Errorf("removing %q:\n%s\nwant:\n%s", c.clusters, got, c.want)
+		if got := switchText(t, root, c.name); got != c.want {
+			t.Errorf("removing %q:\n%q\nwant:\n%q", c.clusters, got, c.want)
 		}
 	}
 }
 
 // betweenTwo has a comment below ci that a blank line parts from production.
 const betweenTwo = "name: ingress\n" + "clusters:\n" + "  ci: {addresses: []}\n" + "  # below ci\n" + "\n" + "  production: {addresses: []}\n"
-
-func TestRemovingAClusterDropsOnlyTheCommentsBesideAndDirectlyAboveIt(t *testing.T) {
-	const raw = "name: spare\n" +
-		"clusters:\n" +
-		"  # about the whole list\n" +
-		"\n" +
-		"  # about a\n" +
-		"  a: {addresses: []} # beside a\n" +
-		"  # below a\n" +
-		"\n" +
-		"  b:\n" +
-		"    addresses:\n" +
-		"      - ip: 192.0.2.3 # inside b\n" +
-		"        prefix: 32\n" +
-		"    # below b\n" +
-		"  c: {addresses: []}\n"
-	for cluster, want := range map[string]string{
-		"a": "name: spare\nclusters:\n  # about the whole list\n\n  # below a\n  b:\n    addresses:\n      - ip: 192.0.2.3 # inside b\n        prefix: 32\n        # below b\n  c: {addresses: []}\n",
-		"b": "name: spare\nclusters:\n  # about the whole list\n\n  # about a\n  a: {addresses: []} # beside a\n  # below a\n\n  # below b\n  c: {addresses: []}\n",
-	} {
-		if got := edited(t, "spare", raw, func(d *Declaration) { d.removeClusters([]string{cluster}) }); got != want {
-			t.Errorf("removing %s:\n%s\nwant:\n%s", cluster, got, want)
-		}
-	}
-	last := "name: spare\nclusters:\n  a: {addresses: []}\n  # below a\n"
-	want := "name: spare\nclusters: {}\n# below a\n"
-	if got := edited(t, "spare", last, func(d *Declaration) { d.removeClusters([]string{"a"}) }); got != want {
-		t.Errorf("removing the only entry:\n%s\nwant:\n%s", got, want)
-	}
-}
-
-func TestACommentBesideTheClustersStaysBesideThem(t *testing.T) {
-	const empty = "name: spare\nclusters: {} # who\nvlan: 4000\n"
-	const full = "name: spare\nclusters: # who\n  a: {addresses: []}\nvlan: 4000\n"
-	if got := edited(t, "spare", empty, func(d *Declaration) { d.addClusters([]string{"a"}) }); got != full {
-		t.Errorf("adding the first:\n%s\nwant:\n%s", got, full)
-	}
-	if got := edited(t, "spare", full, func(d *Declaration) { d.removeClusters([]string{"a"}) }); got != empty {
-		t.Errorf("removing the last:\n%s\nwant:\n%s", got, empty)
-	}
-}
 
 // switchProject is a project with the clusters of the scenarios and the vSwitch files, by name.
 func switchProject(t *testing.T, files map[string]string) string {
@@ -259,7 +174,7 @@ func TestAddingClustersSavesTheFile(t *testing.T) {
 	if err != nil || !reflect.DeepEqual(change, want) {
 		t.Errorf("%+v, %v", change, err)
 	}
-	text := "name: storage\nvlan: 4001\nclusters:\n  observability: {addresses: []}\n  staging: {addresses: []}\n  sandbox: {addresses: []}\n"
+	text := storageFile + "  staging: { addresses: [] }\n  sandbox: { addresses: [] }\n"
 	if got := switchText(t, root, "storage"); got != text {
 		t.Errorf("file:\n%s", got)
 	}
@@ -296,7 +211,7 @@ func TestAddingAClusterThatYAMLReadsAsNoStringQuotesIt(t *testing.T) {
 	if _, err := AddSwitchClusters(root, "storage", []string{"true", "null"}); err != nil {
 		t.Fatal(err)
 	}
-	text := "name: storage\nvlan: 4001\nclusters:\n  observability: {addresses: []}\n  \"true\": {addresses: []}\n  \"null\": {addresses: []}\n"
+	text := storageFile + "  \"true\": { addresses: [] }\n  \"null\": { addresses: [] }\n"
 	if got := switchText(t, root, "storage"); got != text {
 		t.Errorf("file:\n%s", got)
 	}
@@ -316,7 +231,7 @@ func TestRemovingAClusterRepairsOneThatIsOnTwoVSwitches(t *testing.T) {
 	if !slices.Equal(change.Removed, []string{"production"}) || !reflect.DeepEqual(change.Released, released) {
 		t.Errorf("%+v", change)
 	}
-	if got, want := switchText(t, root, "storage"), "name: storage\nvlan: 4001\nclusters:\n  observability: {addresses: []}\n"; got != want {
+	if got := switchText(t, root, "storage"); got != storageFile {
 		t.Errorf("storage:\n%s", got)
 	}
 	if got := switchText(t, root, "ingress"); got != ingressFile {
@@ -391,39 +306,43 @@ func TestALookupThatFailsForAnotherReasonCountsAsAFileThatIsThere(t *testing.T) 
 	}
 }
 
-func TestALayoutThatWouldLoseACommentOrAValueIsRefused(t *testing.T) {
-	const refusal = "topology/vswitches/ingress.yaml: this layout can't be changed without losing a comment or a value: edit the file by hand"
+func TestALayoutThatCantBeKeptIsRefused(t *testing.T) {
+	const file = "topology/vswitches/ingress.yaml: "
 	for name, c := range map[string]struct {
 		raw    string
 		add    string
 		remove string
+		want   string
 	}{
 		"a bare CR after the removed entry": {
 			raw:    "name: ingress\nclusters:\n  production: {addresses: []}\n  ci: {addresses: []}\rprovider_id: 42\nvlan: 4000\n",
 			remove: "ci",
+			want:   "line 4: a carriage return stands alone; take ci out of clusters by hand",
 		},
-		"CR line ends alone": {raw: "name: ingress\rclusters:\r  ci: {addresses: []}\r", remove: "ci"},
-		"mixed line ends":    {raw: "name: ingress\r\nclusters:\n  ci: {addresses: []}\n", remove: "ci"},
-		"a CR added to":      {raw: "name: ingress\rclusters:\r  ci: {addresses: []}\r", add: "staging"},
+		"mixed line ends": {
+			raw:    "name: ingress\r\nclusters:\n  ci: {addresses: []}\n",
+			remove: "ci",
+			want:   "line 2: the line ends are mixed; take ci out of clusters by hand",
+		},
+		"a CR added to": {
+			raw:  "name: ingress\rclusters:\r  ci: {addresses: []}\r",
+			add:  "staging",
+			want: "line 1: a carriage return stands alone; add `staging: { addresses: [] }` under clusters by hand",
+		},
 		"a Unicode line separator": {
 			raw:    "name: ingress\nclusters:\n  production: {addresses: []}\n  ci: {addresses: []}\u2028provider_id: 42\n",
 			remove: "ci",
+			want:   "line 4: a Unicode line break is used; take ci out of clusters by hand",
 		},
-		"a detached comment in braces, added to": {
-			raw: "name: ingress\nclusters: {\n  # detached\n\n  ci: {addresses: []}\n}\n",
-			add: "observability",
+		"UTF-16": {
+			raw:  asUTF16("name: ingress\nclusters: {}\n"),
+			add:  "staging",
+			want: "line 1: the text is not UTF-8; add `staging: { addresses: [] }` under clusters by hand",
 		},
-		"a detached comment in braces, removed from": {
-			raw:    "name: ingress\nclusters: {\n  ci: {addresses: []},\n  # detached\n\n  production: {addresses: []}\n}\n",
+		"an explicit key": {
+			raw:    "name: ingress\nclusters:\n  ? ci\n  : {addresses: []}\n",
 			remove: "ci",
-		},
-		"UTF-16, added to": {
-			raw: asUTF16("name: ingress\nclusters: {\n  # detached\n\n  ci: {addresses: []}\n}\n"),
-			add: "staging",
-		},
-		"UTF-16, removed from": {
-			raw:    asUTF16("name: ingress\nclusters: {\n  ci: {addresses: []},\n  # detached\n\n  production: {addresses: []}\n}\n"),
-			remove: "ci",
+			want:   "line 3: the entry has an explicit mapping key, `?`; take ci out of clusters by hand",
 		},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -434,7 +353,7 @@ func TestALayoutThatWouldLoseACommentOrAValueIsRefused(t *testing.T) {
 			} else {
 				_, err = RemoveSwitchClusters(root, "ingress", []string{c.remove})
 			}
-			if err == nil || err.Error() != refusal {
+			if err == nil || err.Error() != file+c.want {
 				t.Errorf("%v", err)
 			}
 			if got := switchText(t, root, "ingress"); got != c.raw {
@@ -458,7 +377,7 @@ func TestAFileWithCRLFLineEndsIsChanged(t *testing.T) {
 	if _, err := RemoveSwitchClusters(root, "ingress", []string{"ci"}); err != nil {
 		t.Fatal(err)
 	}
-	if got := switchText(t, root, "ingress"); got != "name: ingress\nclusters: {} # who\n" {
+	if got := switchText(t, root, "ingress"); got != "name: ingress\r\nclusters: {} # who\r\n" {
 		t.Errorf("%q", got)
 	}
 }

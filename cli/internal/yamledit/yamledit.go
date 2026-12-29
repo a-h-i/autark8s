@@ -2,7 +2,7 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-// Package yamledit changes YAML files through their node tree, keeping their comments.
+// Package yamledit changes YAML files, through their node tree or by position in their text.
 package yamledit
 
 import (
