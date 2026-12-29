@@ -37,6 +37,7 @@ type lister func(ctx context.Context, client *protocol.EngineClient, namespace s
 var argumentNames = map[string][]lister{
 	"namespace up":   {namespaceNames},
 	"namespace rm":   {namespaceNames},
+	"server offers":  {offerChoices},
 	"server show":    {serverIDs},
 	"server console": {serverIDs},
 	"server stop":    {serverIDs},
@@ -97,6 +98,8 @@ func completeCommand(cmd *cobra.Command, arguments []lister) {
 			values = func(cmd *cobra.Command, args []string, _ string) ([]string, cobra.ShellCompDirective) {
 				return offer(cmd.Context(), args, namespaceNames, nil)
 			}
+		case "offer":
+			values = cobra.FixedCompletions(offerNames, cobra.ShellCompDirectiveNoFileComp)
 		case "access":
 			values = cobra.FixedCompletions([]string{string(protocol.GitRead), string(protocol.GitWrite)}, cobra.ShellCompDirectiveNoFileComp)
 		case "versioning":

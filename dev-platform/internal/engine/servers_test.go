@@ -566,7 +566,8 @@ func TestARepeatedCreateAnswersTheServer(t *testing.T) {
 		"drives": described("Intel Core i7-6700", 4, drive, drive, drive),
 	} {
 		spec.Description = description
-		if _, err := w.client.CreateServer(context.Background(), spec); code(err) != protocol.CodeConflict || !strings.Contains(err.Error(), first.ID) {
+		if _, err := w.client.CreateServer(context.Background(), spec); code(err) != protocol.CodeConflict || !strings.Contains(err.Error(), first.ID) ||
+			!strings.Contains(err.Error(), "choose another name and leave the address out, or remove it first to make it again") {
 			t.Fatalf("a create with another %s under the same name: %v", name, err)
 		}
 	}

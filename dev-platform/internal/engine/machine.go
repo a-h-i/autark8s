@@ -21,6 +21,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/a-h-i/autark8s/dev-platform/internal/qemu"
 	"github.com/a-h-i/autark8s/dev-platform/protocol"
 )
 
@@ -202,45 +203,12 @@ type Image struct {
 // Systemd runs VMs as transient units of the user's systemd session, with the workstation's QEMU.
 type Systemd struct{}
 
-// qemuPrograms are the paths distributions install QEMU at, the usual one first; the first one found runs.
-var qemuPrograms = []string{"qemu-system-x86_64", "/usr/libexec/qemu-kvm"}
-
-// qemuProgram is the path of the QEMU that runs the VMs.
-func qemuProgram() (string, error) {
-	for _, program := range qemuPrograms {
-		if path, err := exec.LookPath(program); err == nil {
-			return path, nil
-		}
-	}
-	return "", fail(protocol.CodeUnsupported, "QEMU is not installed: neither %s is there (install the package qemu-system-x86, or qemu-kvm)", strings.Join(qemuPrograms, " on the PATH nor "))
-}
-
 func (Systemd) DriveTypes(ctx context.Context) ([]protocol.DriveType, error) {
-	qemu, err := qemuProgram()
-	if err != nil {
-		return nil, err
-	}
-	out, err := exec.CommandContext(ctx, qemu, "-device", "help").Output()
-	var exit *exec.ExitError
-	switch {
-	case errors.As(err, &exit):
-		return nil, fail(protocol.CodeInternal, "%s -device help: %v: %s", qemu, err, strings.TrimSpace(string(exit.Stderr)))
-	case err != nil:
-		return nil, fail(protocol.CodeInternal, "%s -device help: %v", qemu, err)
-	}
-	has := func(device string) bool { return bytes.Contains(out, []byte(`name "`+device+`",`)) }
-	var types []protocol.DriveType
-	if has("nvme") {
-		types = append(types, protocol.DriveNVMe)
-	}
-	if has("ide-hd") && has("ich9-ahci") {
-		types = append(types, protocol.DriveSSD, protocol.DriveHDD)
-	}
-	return types, nil
+	return qemu.DriveTypes(ctx)
 }
 
 func (Systemd) Start(ctx context.Context, unit string, in Entry, args []string) error {
-	qemu, err := qemuProgram()
+	qemu, err := qemu.Program()
 	if err != nil {
 		return err
 	}

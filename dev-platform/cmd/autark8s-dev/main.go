@@ -90,7 +90,7 @@ func (l *commandLine) carryOut(cmd *cobra.Command, send request, names []string)
 	ctx, stdout, stderr := cmd.Context(), l.stdout, l.stderr
 	asJSON, _ := cmd.Flags().GetBool("json")
 	socket, err := protocol.EngineSocket()
-	if err != nil {
+	if err != nil && cmd.Name() != "offers" {
 		return report(stderr, asJSON, &protocol.Error{Code: protocol.CodeUnavailable, Source: protocol.SourceEngine, Message: err.Error()})
 	}
 	var usageErr *usageError
@@ -187,6 +187,7 @@ func (l *commandLine) serverCommand(command string, flags *pflag.FlagSet) reques
 	var (
 		spec        protocol.ServerSpec
 		description string
+		offer       string
 		checksum    string
 		noWait      bool
 		keys        stringList
@@ -201,7 +202,8 @@ func (l *commandLine) serverCommand(command string, flags *pflag.FlagSet) reques
 		flags.StringVar(&spec.Image, "image", "", "a qcow2 or raw image at a local path or HTTPS URL")
 		flags.StringVar(&checksum, "image-checksum", "", "SHA-256 or SHA-512 digest in hexadecimal")
 		flags.BoolVar(&noWait, "no-wait", false, "skip waiting for SSH (automatic with --json)")
-		flags.StringVar(&description, "description", "", "a JSON hardware description (default: Intel Core i5-9600K, 16 GiB, 64 GiB SSD)")
+		flags.StringVar(&offer, "offer", "single", "a sample server from server offers")
+		flags.StringVar(&description, "description", "", "a JSON hardware description instead of an offer")
 		flags.Var(&address, "address", "the server's address (default: first free address in the namespace)")
 		flags.Var(&keys, "ssh-key", "a public key file for root; repeat for more (default: ~/.ssh/*.pub)")
 		flags.Var(&resolver, "resolver", "the DNS server the server uses (default: its namespace's DNS service, on the first gateway)")
@@ -214,7 +216,10 @@ func (l *commandLine) serverCommand(command string, flags *pflag.FlagSet) reques
 		}
 		switch {
 		case command == "create" && len(names) == 0:
-			if err := completeSpec(&spec, description, keys, address, resolver); err != nil {
+			if flags.Changed("offer") && flags.Changed("description") {
+				return nil, wrongUse("give either --offer or --description, not both")
+			}
+			if err := completeSpec(&spec, description, offer, keys, address, resolver); err != nil {
 				return nil, err
 			}
 			progress := l.stderr
@@ -222,6 +227,8 @@ func (l *commandLine) serverCommand(command string, flags *pflag.FlagSet) reques
 				progress = io.Discard
 			}
 			return orderServer(ctx, client, spec, checksum, noWait, len(keys) == 0, progress)
+		case command == "offers" && len(names) <= 1:
+			return l.serverOffers(ctx, names)
 		case command == "ls" && len(names) == 0:
 			servers, err := client.Servers(ctx, namespace)
 			return func(w io.Writer, asJSON bool) error {
@@ -583,7 +590,7 @@ func gitKeySpec(keyFile, access string) (protocol.GitKeySpec, error) {
 	return protocol.GitKeySpec{Key: keys[0], Access: protocol.GitAccess(access)}, nil
 }
 
-func completeSpec(spec *protocol.ServerSpec, description string, keyFiles stringList, address, resolver addrFlag) error {
+func completeSpec(spec *protocol.ServerSpec, description, offer string, keyFiles stringList, address, resolver addrFlag) error {
 	switch {
 	case spec.Namespace == "":
 		return wrongUse("server create needs --namespace")
@@ -594,7 +601,6 @@ func completeSpec(spec *protocol.ServerSpec, description string, keyFiles string
 	if !spec.Address.IsValid() && spec.Name == "" {
 		spec.Name = "server"
 	}
-	spec.Description = json.RawMessage(`{"cpu":"Intel Core i5-9600K","memory_gib":16,"drives":[{"type":"ssd","capacity_gib":64}]}`)
 	if description != "" {
 		raw, err := os.ReadFile(description)
 		if err != nil {
@@ -602,6 +608,12 @@ func completeSpec(spec *protocol.ServerSpec, description string, keyFiles string
 		}
 		if !json.Valid(raw) {
 			return wrongUse("the description %s is not JSON", description)
+		}
+		spec.Description = raw
+	} else {
+		raw, err := offerDescription(offer)
+		if err != nil {
+			return err
 		}
 		spec.Description = raw
 	}
