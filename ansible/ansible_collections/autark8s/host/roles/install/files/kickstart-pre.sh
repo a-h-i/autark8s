@@ -26,11 +26,11 @@ partition() {
   echo "$dev$2"
 }
 
-# array <name> <metadata> <member...>: a RAID 1 array of those partitions, with nothing of an earlier install inside it.
+# array <name> <metadata> <bitmap> <member...>: a RAID 1 array of those partitions, with nothing of an earlier install inside it.
 array() {
-  local name=$1 metadata=$2
-  shift 2
-  mdadm --create "/dev/md/$name" --run --homehost="$host_name" --level=1 --raid-devices=$# --metadata="$metadata" "$@"
+  local name=$1 metadata=$2 bitmap=$3
+  shift 3
+  mdadm --create "/dev/md/$name" --run --homehost="$host_name" --level=1 --raid-devices=$# --metadata="$metadata" --bitmap="$bitmap" "$@"
   wipefs -a "/dev/md/$name"
   # Anaconda reads the array signature of each member from udev's record, which can be older than what mdadm wrote.
   udevadm trigger --settle --action=change "$@"
@@ -95,15 +95,16 @@ if [[ ${#systems[@]} -eq 1 ]]; then
 else
   if [[ $firmware == uefi ]]; then
     # Metadata 1.0 sits at a member's end, so the firmware reads each member as a plain EFI partition.
-    array esp 1.0 "${firsts[@]}"
+    array esp 1.0 none "${firsts[@]}"
     commands+=("raid /boot/efi --device=esp --useexisting --fstype=efi")
   else
     for part in "${firsts[@]}"; do
       commands+=("part biosboot --fstype=biosboot --onpart=${part##*/}")
     done
   fi
-  array boot 1.2 "${boots[@]}"
-  array root 1.2 "${roots[@]}"
+  array boot 1.2 none "${boots[@]}"
+  # After an unclean shutdown md copies what the bitmap marks, and without one the whole array.
+  array root 1.2 internal "${roots[@]}"
   udevadm settle
   commands+=("raid /boot --device=boot --useexisting --fstype=ext4" "raid pv.system --device=root --useexisting $luks_options")
 fi

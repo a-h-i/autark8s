@@ -88,21 +88,16 @@ It judges what `cluster` judges, with three control planes and the worker Ready,
 
 The judgements run in the order of the table. Each step's output is in its log.
 
-| `--break`   | What passes                                                                                                                                                                                                | What the break changes                             |
-| ----------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------- |
-| `sync`      | A sync with the new version succeeds and says after OpenTofu's output that the upgrade is left, every node runs the old one and no component restarts. A second sync has nothing to do and doesn't say it. | Restarts the worker's kubelet.                     |
-| `config`    | With a sysctl patch added, `sync --apply` is refused, no node gets the patch and no component restarts. With `kubernetes_version` set back, a dry run is not refused.                                      | Sets `kubernetes_version` back before the sync.    |
-| `node`      | With a second worker in the file, a dry run is refused and names it. No VM is made.                                                                                                                        | Sets `kubernetes_version` back before the dry run. |
-| `dryrun`    | Without `--apply`, the command shows each component's change on each node, names `--apply`, and every node stays.                                                                                          | Passes `--apply`.                                  |
-| `interrupt` | Interrupted after the first API server, it fails, lists what it finished on each node and leaves no `talosctl`.                                                                                            | Doesn't interrupt.                                 |
-| `resume`    | The next run succeeds, confirms the nodes, names `cluster sync`, and everything runs v1.37.4.                                                                                                              | Skips the second run.                              |
-| `again`     | A run with nothing left to do shows no `update` line and restarts nothing.                                                                                                                                 | Sets the old version in the copy's file.           |
-| `after`     | The sysctl patch then applies, the nodes have it, every component stays on v1.37.4 and sync says nothing of the upgrade.                                                                                   | Leaves the patch out.                              |
-| `settled`   | A sync then says `small matches its topology: nothing changed`.                                                                                                                                            | Changes the worker's vCPUs in the copy.            |
+| `--break`   | What passes                                                                                                       | What the break changes                   |
+| ----------- | ----------------------------------------------------------------------------------------------------------------- | ---------------------------------------- |
+| `sync`      | A sync with the new version succeeds, every node runs the old one and no component restarts.                      | Restarts the worker's kubelet.           |
+| `dryrun`    | Without `--apply`, the command shows each component's change on each node, names `--apply`, and every node stays. | Passes `--apply`.                        |
+| `interrupt` | Interrupted after the first API server, it fails, lists what it finished on each node and leaves no `talosctl`.   | Doesn't interrupt.                       |
+| `resume`    | The next run succeeds, confirms the nodes, names `cluster sync`, and everything runs v1.37.4.                     | Skips the second run.                    |
+| `again`     | A run with nothing left to do shows no `update` line and restarts nothing.                                        | Sets the old version in the copy's file. |
+| `settled`   | A sync then says `small matches its topology: nothing changed`.                                                   | Changes the worker's vCPUs in the copy.  |
 
-The second worker of `node` has 512 MiB beside the other on `small-host-2`: that 16 GiB server has 15994 MiB of its own, which leaves 890 MiB for it.
-
-It doesn't show a kubelet that does not come back, which the CLI's tests stand in for, a minor upgrade, a single control plane, or the plan of a sync that follows the upgrade in the page's order.
+It doesn't show a kubelet that does not come back, which the CLI's tests stand in for, a minor upgrade, a single control plane, or the plan of a sync that follows the upgrade in the page's order. No live stage shows that a machine config change after an upgrade keeps the new version.
 
 ### The `move` stage
 
@@ -400,12 +395,12 @@ It takes the project of `init` and adds to it, before the bootstrap:
 - **a data disk,** so TopoLVM runs, with `any-disk` as the default storage class;
 - **DNS and certificates:** a DNS writer, the shared Gateway, and the issuer `letsencrypt-dns01` pointed at the namespace's ACME service, with the user's root in its `ca_roots`.
 
-After the cluster stage's steps and judgements it follows [Observability](../capabilities/observability.md): three buckets in the namespace's S3 service, the cluster as the project's ingest, `app:lgtm`, its Secrets, sign-in through the namespace's OIDC service, alerts to a receiver in the cluster, and the hosts' password. The cluster sends all four signals.
+After the cluster stage's steps and judgements it follows [Observability](../capabilities/observability.md): three buckets in the namespace's S3 service, the cluster as the project's ingest, `app:lgtm`, its Secrets, sign-in through the namespace's OIDC service, and alerts to a receiver in the cluster. The commands make the hosts' password and the ingest's list of users. The cluster sends all four signals.
 
 | `--break`       | What passes                                                                                                                                                                                    | What the break changes                                  |
 | --------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------- |
 | `certificates`  | `adi-bridge` runs, the issuer is the namespace's ACME service by DNS-01 and is Ready, and the ingest's and Grafana's names have the cluster's address and a certificate below the user's root. | Stops the ACME service before the certificates' orders. |
-| `ingest`        | The stack is Ready with every pod of it, and the ingest refuses a wrong password and keeps a line written with the right one.                                                                  | Writes with another password.                           |
+| `ingest`        | The stack is Ready with every pod of it, and the ingest refuses a wrong password and keeps a line written with the hosts' own.                                                                 | Writes with another password.                           |
 | `cluster-sends` | Something new of the cluster's metrics, logs and audit log arrives, and a pod's trace.                                                                                                         | Takes Alloy off the nodes.                              |
 | `alerts`        | An alert of the cluster's, one of Loki's ruler and one of the hosts' reach their tenant's receiver, and `Watchdog` the dead man's switch.                                                      | Takes away Alertmanager's egress.                       |
 | `sign-in`       | A user of the group `admin` signs in to Grafana and sees the cluster's metrics, logs and trace. A user of neither group doesn't get in.                                                        | Signs in the user of neither group.                     |
@@ -418,7 +413,6 @@ After the cluster stage's steps and judgements it follows [Observability](../cap
 - **The cluster runs the released DNS driver,** as a cluster pulls it by its version. The commands run the tree's.
 - **The stop is judged with LGTM taken out of the project and nothing pushed,** as `observability unset` refuses while a cluster lists it. The stores stay, to be asked what arrives.
 - **What the run's project adds that the starter doesn't write,** so a pass doesn't show that a project without it works:
-  - the tenant `observability` in Grafana's data sources, with an Alertmanager file and a webhook of its own: the ingest's own cluster writes to that tenant whatever its name ([#1683](https://github.com/a-h-i/autark8s/issues/1683));
   - the sign-in service's port in Grafana's network policy ([#1684](https://github.com/a-h-i/autark8s/issues/1684));
   - the trusted roots for Grafana's sign-in.
 - **It doesn't show:**

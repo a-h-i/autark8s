@@ -19,7 +19,7 @@
 #     hold nothing but zeros. The drives drop the zeros they are sent, so that the
 #     images stay small.
 # The images' largest size, and the lowest free disk and memory, are printed at the end.
-# A failed run keeps its logs in .cache/host-vm/wipe/wipe.<id>/ (or under
+# A run keeps its logs in .cache/host-vm/wipe/wipe.<id>/ (or under
 # $HOST_VM_CACHE). Needs what tests/host-vm/install needs; no root.
 set -euo pipefail
 here=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)
@@ -45,12 +45,7 @@ finish() {
   repo_stop
   vm_stop
   usage
-  if $passed; then
-    rm -rf "$state"
-  else
-    find "$state" -mindepth 1 -maxdepth 1 ! -name '*.log' -exec rm -rf {} +
-    echo "host-vm: the logs are in $state" >&2
-  fi
+  vm_keep_logs "$passed"
 }
 
 # watch_usage: notes the images' size, the free disk and the available memory, in MiB, every five seconds.

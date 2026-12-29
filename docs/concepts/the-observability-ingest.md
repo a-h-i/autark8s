@@ -8,21 +8,21 @@ The project states it once, for every host and cluster, as `observability.ingest
 
 What each cluster runs follows from it, and `autark8s cluster sync` writes it:
 
-| The cluster                        | What it runs                                         |
-| ---------------------------------- | ---------------------------------------------------- |
-| is the ingest                      | Alloy, which writes to the stores beside it          |
-| is another, and has its credential | Alloy, which writes to the ingest                    |
-| is another, without its credential | no Alloy, and `cluster sync` names the file it lacks |
-| is in a project with no ingest     | no Alloy                                             |
-| lists no `telemetry.signals`       | no Alloy, and `cluster sync` says so                 |
+| The cluster                                              | What it runs                                         |
+| -------------------------------------------------------- | ---------------------------------------------------- |
+| is the ingest                                            | Alloy, which writes to the stores beside it          |
+| is another                                               | Alloy, which writes to the ingest                    |
+| has no credential, and the ingest is outside the project | no Alloy, and `cluster sync` names the file it lacks |
+| is in a project with no ingest                           | no Alloy                                             |
+| lists no `telemetry.signals`                             | no Alloy, and `cluster sync` says so                 |
 
 What each host runs follows from it too, at the host's next `autark8s host configure`:
 
-| The project                         | What a host runs                                              |
-| ----------------------------------- | ------------------------------------------------------------- |
-| states an ingest, with the password | Alloy, which writes to the ingest                             |
-| states an ingest, with no password  | what it ran before: `host configure` stops and names the file |
-| states no ingest                    | no Alloy: it is installed, and its service is off             |
+| The project                                               | What a host runs                                              |
+| --------------------------------------------------------- | ------------------------------------------------------------- |
+| states an ingest                                          | Alloy, which writes to the ingest                             |
+| states an ingest outside the project, and has no password | what it ran before: `host configure` stops and names the file |
+| states no ingest                                          | no Alloy: it is installed, and its service is off             |
 
 ## Tenants and passwords
 
@@ -30,11 +30,14 @@ What each host runs follows from it too, at the host's next `autark8s host confi
 - **A writer has a user and a password.** The user is its tenant. A cluster's pair is a Secret in its own folder, `alloy-ingest`. The hosts' password is `alloy_ingest_password`.
 - **The ingest keeps only hashes,** in the Secret `ingest-htpasswd` of the observability cluster. It checks a request's password, then takes the tenant from the user, so a writer can write only to its own.
 
+- **Where the ingest is a cluster of the project, nobody makes a password.** The commands that set a writer up make it when it is missing, and bring its hash into the ingest's list. A password that is there is kept, and the list follows it.
+- **Where it is outside the project,** whoever runs the ingest gives you each password, and you put it in the writer's file.
+
 ## When the hosts need their password
 
 The observability cluster is built on hosts, so the first host is set up before it exists. While the project states no ingest, a host needs no password.
 
-Once you state the ingest, make the hosts' password, `alloy_ingest_password` in `ansible/inventory/group_vars/hosts.sops.yaml`, and configure the hosts. The cluster behind the ingest need not exist yet: Alloy keeps trying. When you build it, put the password's hash in `ingest-htpasswd` under the user `hosts`.
+Once you state the ingest, configure the hosts. The cluster behind it need not exist yet: Alloy keeps trying. When you add LGTM to that cluster, its list gets the hosts and every cluster that has a password by then.
 
 ## Where to go next
 

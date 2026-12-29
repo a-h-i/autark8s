@@ -102,7 +102,7 @@ func TestRepeatedOffersNoNameTwice(t *testing.T) {
 	}
 }
 
-func TestOnlyNamesTheSchemasAllowAreOffered(t *testing.T) {
+func TestOnlyNamesNoShellReadsAsCodeAreOffered(t *testing.T) {
 	root := t.TempDir()
 	if err := os.WriteFile(filepath.Join(root, "autark8s.yaml"), nil, 0o644); err != nil {
 		t.Fatal(err)
@@ -113,16 +113,19 @@ func TestOnlyNamesTheSchemasAllowAreOffered(t *testing.T) {
 	if err := cmd.ParseFlags([]string{"--project", root}); err != nil {
 		t.Fatal(err)
 	}
-	refused := []string{"a$(id)b", "a`id`b", "a;id", "a b", "a\nb", "a\tb", "a\x1b[2Jb", "_activeHelp_ a", "-a", "A", "a/b/c", "a/", "/b", ""}
-	names := func(string) ([]string, error) { return append([]string{"ci", "node-2"}, refused...), nil }
-	for name, complete := range map[string]cobra.CompletionFunc{"Names": Names(names), "Repeated": Repeated(names)} {
-		if offers, _ := complete(cmd, nil, ""); !slices.Equal(offers, []string{"ci", "node-2"}) {
-			t.Errorf("%s: %q", name, offers)
+	kept := []string{"ci", "node-2", "A", "Ada", "a/b/c", "bob@example.org", "net/edge_1", "_x", "9a", "a.b", "a-"}
+	refused := []string{"a$(id)b", "a`id`b", "a;id", "a b", "a\nb", "ab\n", "a\tb", "a\x1b[2Jb", "aéb", "_activeHelp_ a",
+		"-a", "a/-b", ".x", ".", "..", "a/..", "../a", "a/./b", "a/", "/b", "a//b", "@a", ""}
+	for c := ' '; c <= '~'; c++ {
+		if !strings.ContainsRune("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-_.@/", c) {
+			refused = append(refused, "a"+string(c)+"b")
 		}
 	}
-	vms := func(string) ([]string, error) { return append([]string{"ci/worker-1"}, refused...), nil }
-	if offers, _ := Names(vms)(cmd, nil, ""); !slices.Equal(offers, []string{"ci/worker-1"}) {
-		t.Errorf("a VM: %q", offers)
+	names := func(string) ([]string, error) { return slices.Concat(kept, refused), nil }
+	for name, complete := range map[string]cobra.CompletionFunc{"Names": Names(names), "Repeated": Repeated(names)} {
+		if offers, _ := complete(cmd, nil, ""); !slices.Equal(offers, kept) {
+			t.Errorf("%s: %q", name, offers)
+		}
 	}
 }
 
@@ -167,8 +170,8 @@ func TestThePoolsAndVMsOfTheTypedCluster(t *testing.T) {
 	root := t.TempDir()
 	for path, text := range map[string]string{
 		"autark8s.yaml":                     "",
-		"topology/clusters/ci.yaml":         "node_pools: { runners: { nodes: { ci-runner: {}, '$(id)': {} } }, controlplane: { nodes: { ci-control: {} } }, 'a b': {} }\n",
-		"topology/clusters/production.yaml": "node_pools: { workers: { nodes: { production-worker: {} } } }\n",
+		"topology/clusters/ci.yaml":         "name: ci\nnode_pools: { runners: { nodes: { ci-runner: {}, '$(id)': {} } }, controlplane: { nodes: { ci-control: {} } }, 'a b': {} }\n",
+		"topology/clusters/production.yaml": "name: production\nnode_pools: { workers: { nodes: { production-worker: {} } } }\n",
 	} {
 		if err := os.MkdirAll(filepath.Join(root, filepath.Dir(path)), 0o755); err != nil {
 			t.Fatal(err)

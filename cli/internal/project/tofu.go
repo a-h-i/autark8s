@@ -46,7 +46,7 @@ func (t TofuRoot) Module(name string) string {
 }
 
 func (t TofuRoot) validate() error {
-	if err := checkName(t.Cluster); err != nil {
+	if err := topology.CheckName(topology.ClusterKind, t.Cluster); err != nil {
 		return err
 	}
 	switch {

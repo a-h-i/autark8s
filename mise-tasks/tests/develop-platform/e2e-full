@@ -86,12 +86,6 @@ stage() {
   done
 }
 
-@test "full writes the ingest's password file as htpasswd -s does" {
-  stage
-  # htpasswd -s -n hosts, with the password "password".
-  [ "$(e2e_full_htpasswd hosts password)" = 'hosts:{SHA}W6ph5Mm5Pz8GgiULbPgzG37mj9g=' ]
-}
-
 @test "a request over a port-forward gives the answer, fails with the request, and leaves no port-forward" {
   stage
   kubectl() {
@@ -126,7 +120,7 @@ stage() {
   stage
   kubectl() { echo '/hosts {"text": "*e2e hosts metric*"}'; }
   e2e_full_alerted hosts "e2e hosts metric"
-  run e2e_full_alerted 'observability|small' "e2e hosts metric"
+  run e2e_full_alerted small "e2e hosts metric"
   [ "$status" -ne 0 ]
   run e2e_full_alerted hosts "e2e cluster metric"
   [ "$status" -ne 0 ]

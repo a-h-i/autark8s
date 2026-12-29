@@ -45,7 +45,7 @@ export TALOSCONFIG="$(autark8s cluster talosconfig <cluster>)"
 - `talos_cluster.this` is neither created nor replaced: that would start an empty etcd.
 - Nothing is destroyed or replaced but `terraform_data.config_iso` of the control planes.
 
-**After [removing a host that is gone for good](remove-a-host-that-is-gone-for-good.md)** this fits the plan too: a VM and disks created for a worker you moved, the network and Talos ISO created on a host new to the cluster, a change of the API's DNS records, and the `talos_machine` of a worker you dropped destroyed. Before it asks, sync may print `could not read which Kubernetes version <cluster> runs: <reason>`: expected, since no control plane answers.
+**After [removing a host that is gone for good](remove-a-host-that-is-gone-for-good.md)** this fits the plan too: a VM and disks created for a worker you moved, the network and Talos ISO created on a host new to the cluster, a change of the API's DNS records, and the `talos_machine` of a worker you dropped destroyed.
 
 The apply takes two to five minutes. **If it fails, stop.**
 
@@ -142,6 +142,6 @@ autark8s cluster sync <cluster>
 
 The cluster is recovered. What it lost, listed under "You lose", is yours to deal with.
 
-## Further reading
+## Where to go next
 
 - [What can't be recovered](../../design/secrets.md#6-what-cant-be-recovered): the passphrases and keys with no second copy.

@@ -1,0 +1,7 @@
+component: Changed
+kind: host
+body: |-
+  An install on a mirrored system now gives the root's array a write-intent bitmap, as the arrays of `host configure` have. After a crash or a power cut the array copies only what was being written, and not the whole root. Hosts that are already installed stay as they are.
+custom:
+  Title: |-
+    A new host's mirrored root no longer copies itself in full after a crash.

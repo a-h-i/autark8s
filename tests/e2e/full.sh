@@ -12,9 +12,8 @@
 F_CERTS=(observability-tls grafana-tls)
 F_BUCKETS=(e2e-mimir e2e-loki e2e-tempo)
 F_LGTM=kubernetes/small/apps/lgtm
-# The ingest's cluster and the name of its own tenant, which the platform's local writer calls observability.
-F_CLUSTER_TENANTS='observability|small'
-F_TENANT=observability
+# The tenant of the ingest's cluster: its own name.
+F_TENANT=small
 F_ALERTS=http://receiver.e2e-alerts.svc.cluster.local:8080/cgi-bin/alert
 
 e2e_full_project() {
@@ -74,11 +73,6 @@ e2e_full_cluster() {
   git -C "$p" add -A
 }
 
-# One line of the ingest's .htpasswd: <user> <password>.
-e2e_full_htpasswd() {
-  printf '%s:{SHA}%s\n' "$1" "$(printf %s "$2" | openssl dgst -sha1 -binary | base64)"
-}
-
 # The stack's memory requests, lowered to fit one worker: at the platform's they add up to about 21 GiB.
 e2e_full_requests() {
   cat >"$E2E_PROJECT/$F_LGTM/requests-patch.yaml" <<'YAML'
@@ -124,7 +118,7 @@ YAML
 }
 
 # Sign-in to Grafana: the namespace's issuer and its endpoints, and a user in the group admin.
-# In the stack's overlay: the issuer's port in Grafana's network policy, the trusted roots, and the tenant the cluster's telemetry is in.
+# In the stack's overlay: the issuer's port in Grafana's network policy and the trusted roots.
 e2e_full_sign_in() {
   local p=$E2E_PROJECT issuer host
   autark8s-dev user add e2e-admin --role admin --email e2e-admin@example.invalid --namespace "$E2E_NS" >/dev/null
@@ -139,26 +133,23 @@ e2e_full_sign_in() {
     {op: "replace", path: "/spec/egress/0/toFQDNs/0/matchName", value: $host},
     {op: "add", path: "/spec/egress/0/toPorts/0/ports/-", value: {port: $port, protocol: "TCP"}}]') \
     yq -i '.patches += [{"target": {"kind": "CiliumNetworkPolicy", "name": "grafana"}, "patch": strenv(PATCH)}]' "$p/$F_LGTM/kustomization.yaml"
-  TENANTS=$F_CLUSTER_TENANTS yq -i '.spec.values |= (.env.OBSERVABILITY_CLUSTER_TENANTS = strenv(TENANTS) | .env.SSL_CERT_FILE = "/etc/trust-roots/bundle.pem" |
+  yq -i '.spec.values |= (.env.SSL_CERT_FILE = "/etc/trust-roots/bundle.pem" |
     .extraConfigmapMounts = [{"name": "trust-roots", "configMap": "autark8s-trust-roots", "mountPath": "/etc/trust-roots", "readOnly": true}])' "$p/$F_LGTM/grafana-patch.yaml"
 }
 
 # Alert delivery: each tenant's webhook and the dead man's switch at a receiver in the cluster, and Alertmanager's egress to it.
-# The tenant the cluster's rules are in has no file of the starter's, so it gets the cluster's.
 e2e_full_alerting() {
   local p=$E2E_PROJECT
-  sed "s#alertmanager-slack/small#alertmanager-slack/$F_TENANT#; s#small#$F_TENANT#g" "$p/$F_LGTM/alertmanager/small.yaml" >"$p/$F_LGTM/alertmanager/$F_TENANT.yaml"
-  FILE=alertmanager/$F_TENANT.yaml yq -i '.configMapGenerator[0].files += [strenv(FILE)]' "$p/$F_LGTM/kustomization.yaml"
   yq -i '.spec.egress += [{
     "toEndpoints": [{"matchLabels": {"k8s:io.kubernetes.pod.namespace": "e2e-alerts", "app": "receiver"}}],
     "toPorts": [{"ports": [{"port": "8080", "protocol": "TCP"}]}]}]' "$p/$F_LGTM/alertmanager-egress.yaml"
-  e2e_full_secret lgtm/alertmanager-slack "$F_LGTM/alertmanager-slack.sops.yaml" small "$F_ALERTS/small" "$F_TENANT" "$F_ALERTS/$F_TENANT" hosts "$F_ALERTS/hosts"
+  e2e_full_secret lgtm/alertmanager-slack "$F_LGTM/alertmanager-slack.sops.yaml" "$F_TENANT" "$F_ALERTS/$F_TENANT" hosts "$F_ALERTS/hosts"
   e2e_full_secret lgtm/alertmanager-dead-mans-switch "$F_LGTM/alertmanager-dead-mans-switch.sops.yaml" url "$F_ALERTS/watchdog"
 }
 
-# Observability, by the steps of docs/capabilities/observability.md: the buckets, the ingest, the stack and its Secrets, and the hosts' password.
+# Observability, by the steps of docs/capabilities/observability.md: the buckets, the ingest, the stack and its Secrets. The commands make the hosts' password and the ingest's list.
 e2e_full_observability() {
-  local p=$E2E_PROJECT bucket endpoint hosts_password small_password
+  local p=$E2E_PROJECT bucket endpoint
   for bucket in "${F_BUCKETS[@]}"; do
     autark8s-dev bucket add "$bucket" --namespace "$E2E_NS" >/dev/null
   done
@@ -174,14 +165,8 @@ e2e_full_observability() {
     "toPorts": [{"ports": [{"port": strenv(PORT), "protocol": "TCP"}]}]}] | .specs[0].egress anchor = "store"' "$p/$F_LGTM/object-storage-egress.yaml"
   e2e_full_sign_in
   e2e_full_alerting
-  hosts_password=$(openssl rand -hex 32)
-  small_password=$(openssl rand -hex 32)
-  printf %s "$small_password" >"$E2E_WORK/ingest-password"
   e2e_full_secret lgtm/observability-s3 "$F_LGTM/observability-s3.sops.yaml" AWS_ACCESS_KEY_ID "$(e2e_s3 .access_key.id)" AWS_SECRET_ACCESS_KEY "$(e2e_s3 .access_key.secret)"
-  e2e_full_secret lgtm/ingest-htpasswd "$F_LGTM/ingest-htpasswd.sops.yaml" .htpasswd "$(e2e_full_htpasswd hosts "$hosts_password" && e2e_full_htpasswd small "$small_password")"
   e2e_full_secret lgtm/grafana-oidc "$F_LGTM/grafana-oidc.sops.yaml" client-secret unused
-  e2e_adopter autark8s secret new "$E2E_HOSTS_PASSWORD_FILE" alloy_ingest_password
-  printf %s "$hosts_password" | jq -Rs . | e2e_adopter sops set --value-stdin "$E2E_HOSTS_PASSWORD_FILE" '["alloy_ingest_password"]'
   e2e_full_requests
   e2e_adopter autark8s cluster sync small --files-only
   git -C "$p" add -A
@@ -254,10 +239,10 @@ e2e_full_workloads_ready() {
   [[ -z $(e2e_workloads_not_ready) ]]
 }
 
-# e2e_full_push <password> <line>: the status of the ingest's answer to a log line written as the user small.
+# e2e_full_push <password> <line>: the status of the ingest's answer to a log line written as the user hosts.
 e2e_full_push() {
   local auth
-  auth=$(printf 'user = "small:%s"\n' "$1")
+  auth=$(printf 'user = "hosts:%s"\n' "$1")
   jq -n --arg line "$2" --arg now "$(date +%s%N)" '{streams: [{stream: {job: "e2e"}, values: [[$now, $line]]}]}' >"$E2E_WORK/line.json"
   e2e_full_code -K - -H 'Content-Type: application/json' --data-binary "@$E2E_WORK/line.json" "https://$(e2e_full_ingest_host)/loki/api/v1/push" <<<"$auth"
 }
@@ -266,10 +251,10 @@ e2e_full_push_taken() {
   [[ $(e2e_full_push "$1" "$2") == 204 ]]
 }
 
-# Ingest: the stack is Ready with every pod of it, the ingest refuses a writer without the password, and keeps a line of one that has it in its tenant.
+# Ingest: the stack is Ready with every pod of it, the ingest refuses a writer with a wrong password, and keeps a line of one with the password a command made in its tenant.
 e2e_judge_full_ingest() {
   local password code line
-  password=$(cat "$E2E_WORK/ingest-password")
+  password=$(e2e_adopter sops decrypt --extract '["alloy_ingest_password"]' "$E2E_HOSTS_PASSWORD_FILE")
   line="e2e $(openssl rand -hex 8)"
   if ! e2e_wait 1500 e2e_full_stack_ready; then
     kubectl --request-timeout=30s -n lgtm get helmreleases,pods,pvc || true
@@ -287,8 +272,8 @@ e2e_judge_full_ingest() {
     password=another
   fi
   e2e_wait "$(e2e_broken full:ingest && echo 30 || echo 300)" e2e_full_push_taken "$password" "$line" \
-    || e2e_fail ingest "the ingest does not take a line of the user small: $(e2e_full_push "$password" "$line")"
-  e2e_wait 120 e2e_full_has_line small "$line" || e2e_fail ingest "the line is not in the tenant small"
+    || e2e_fail ingest "the ingest does not take a line of the user hosts: $(e2e_full_push "$password" "$line")"
+  e2e_wait 120 e2e_full_has_line hosts "$line" || e2e_fail ingest "the line is not in the tenant hosts"
 }
 
 # e2e_full_ask <mimir|loki|tempo> <tenant> <path> <curl argument...>: a store's answer, past the ingest.
@@ -357,7 +342,7 @@ YAML
 
 # e2e_full_has_trace <trace>: Tempo has the trace, labelled with the cluster.
 e2e_full_has_trace() {
-  e2e_full_ask tempo "$F_CLUSTER_TENANTS" "/api/traces/$1" | jq -e '[.. | objects | select(.key? == "cluster") | .value.stringValue] | index("small") != null'
+  e2e_full_ask tempo "$F_TENANT" "/api/traces/$1" | jq -e '[.. | objects | select(.key? == "cluster") | .value.stringValue] | index("small") != null'
 }
 
 # Cluster-sends: something new of each signal the cluster states arrives.
@@ -375,7 +360,7 @@ e2e_judge_full_cluster_sends() {
   fi
   since=$(date +%s)
   for signal in metrics logs audit; do
-    e2e_wait "$limit" e2e_full_newer "$since" "$([[ $signal == metrics ]] && echo mimir || echo loki)" "$F_CLUSTER_TENANTS" "${selector[$signal]}" \
+    e2e_wait "$limit" e2e_full_newer "$since" "$([[ $signal == metrics ]] && echo mimir || echo loki)" "$F_TENANT" "${selector[$signal]}" \
       || e2e_fail cluster-sends "nothing new of the cluster's $signal arrives"
     echo "$signal: arrives"
   done
@@ -482,8 +467,8 @@ e2e_judge_full_alerts() {
   fi
   e2e_full_receiver
   e2e_wait "$limit" e2e_full_alerted watchdog Watchdog || e2e_fail alerts "Watchdog does not reach the dead man's switch"
-  e2e_wait "$limit" e2e_full_alerted "$F_CLUSTER_TENANTS" "e2e cluster metric" || e2e_fail alerts "an alert on the cluster's metrics is not delivered"
-  e2e_wait "$limit" e2e_full_alerted "$F_CLUSTER_TENANTS" "e2e cluster log" || e2e_fail alerts "an alert of Loki's ruler is not delivered"
+  e2e_wait "$limit" e2e_full_alerted "$F_TENANT" "e2e cluster metric" || e2e_fail alerts "an alert on the cluster's metrics is not delivered"
+  e2e_wait "$limit" e2e_full_alerted "$F_TENANT" "e2e cluster log" || e2e_fail alerts "an alert of Loki's ruler is not delivered"
   e2e_wait "$limit" e2e_full_alerted hosts "e2e hosts metric" || e2e_fail alerts "an alert of the hosts is not delivered"
 }
 
@@ -566,7 +551,7 @@ e2e_judge_full_host_stops() {
   sleep 15
   stopped=$(date +%s)
   sleep 180
-  e2e_full_newer "$stopped" mimir "$F_CLUSTER_TENANTS" 'up{cluster="small"}' || e2e_fail host-stops "the cluster's metrics stopped too, so the ingest can't show that the host's did"
+  e2e_full_newer "$stopped" mimir "$F_TENANT" 'up{cluster="small"}' || e2e_fail host-stops "the cluster's metrics stopped too, so the ingest can't show that the host's did"
   for store in mimir loki; do
     selector=$F_HOST_METRICS
     [[ $store == mimir ]] || selector=$F_HOST_LOGS

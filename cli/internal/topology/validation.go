@@ -76,7 +76,8 @@ func Validate(path string, raw []byte) (map[string]any, error) {
 		return nil, fmt.Errorf("%s: no schema", path)
 	}
 	doc, err := validate(path, raw, schemas[filepath.Dir(path)])
-	if err != nil {
+	var refused *NameError
+	if err != nil && (doc == nil || !errors.As(err, &refused)) {
 		return nil, err
 	}
 	if filepath.Dir(path) == "topology/clusters" {
@@ -86,16 +87,22 @@ func Validate(path string, raw []byte) (map[string]any, error) {
 			nodes := pools[pool].(map[string]any)["nodes"].(map[string]any)
 			for _, name := range slices.Sorted(maps.Keys(nodes)) {
 				if first, ok := owners[name]; ok {
-					return nil, fmt.Errorf("%s: duplicate node %s in node_pools %s and %s", path, name, first, pool)
+					return nil, errors.Join(err, fmt.Errorf("%s: duplicate node %s in node_pools %s and %s", path, name, first, pool))
 				}
 				owners[name] = pool
 			}
 		}
 	}
+	if err != nil {
+		return nil, err
+	}
 	return doc, nil
 }
 
-// validate returns the one document of a project-relative path, checked against the schema and the file's name.
+// kinds are the topology folders whose files carry a name.
+var kinds = map[string]Kind{"topology/hosts": HostKind, "topology/clusters": ClusterKind, "topology/vswitches": VSwitchKind}
+
+// validate checks the one document of a path against its name and schema; a *NameError joins the schema's other faults.
 func validate(path string, raw []byte, schema func() (*jsonschema.Schema, error)) (map[string]any, error) {
 	s, err := schema()
 	if err != nil {
@@ -103,23 +110,57 @@ func validate(path string, raw []byte, schema func() (*jsonschema.Schema, error)
 	}
 	var value any
 	decoder := yaml.NewDecoder(bytes.NewReader(raw))
-	if err := decoder.Decode(&value); err != nil && err != io.EOF {
-		return nil, fmt.Errorf("%s: invalid YAML%s", path, NearLine(err))
+	err = decoder.Decode(&value)
+	wrongName := checkWritten(path, value, raw)
+	if err != nil && err != io.EOF {
+		return nil, errors.Join(wrongName, fmt.Errorf("%s: invalid YAML%s", path, NearLine(err)))
 	}
 	if decoder.Decode(new(yaml.Node)) != io.EOF {
-		return nil, fmt.Errorf("%s: expected one YAML document", path)
+		return nil, errors.Join(wrongName, fmt.Errorf("%s: expected one YAML document", path))
 	}
 	if err := s.Validate(value); err != nil {
 		var lines []string
 		diagnostics(err.(*jsonschema.ValidationError), &lines)
+		if wrongName != nil {
+			lines = withoutName(lines)
+		}
+		if len(lines) == 0 {
+			return nil, wrongName
+		}
 		slices.Sort(lines)
-		return nil, errors.New(path + ":\n" + strings.Join(slices.Compact(lines), "\n"))
+		return nil, errors.Join(wrongName, errors.New(path+":\n"+strings.Join(slices.Compact(lines), "\n")))
 	}
-	doc := value.(map[string]any)
-	if file := filepath.Base(path); path != "autark8s.yaml" && doc["name"] != strings.TrimSuffix(file, ".yaml") {
-		return nil, fmt.Errorf("%s: name is %s, but the file is %s", path, doc["name"], file)
+	doc, _ := value.(map[string]any)
+	return doc, wrongName
+}
+
+// checkWritten is CheckFile for a topology file that holds a mapping; one that doesn't is judged by its file name alone.
+func checkWritten(path string, value any, raw []byte) error {
+	kind, ok := kinds[filepath.ToSlash(filepath.Dir(path))]
+	if !ok {
+		return nil
 	}
-	return doc, nil
+	name := strings.TrimSuffix(filepath.Base(path), ".yaml")
+	if _, mapping := value.(map[string]any); !mapping {
+		return CheckName(kind, name)
+	}
+	return CheckFile(kind, name, raw)
+}
+
+// withoutName leaves out what the schema says of the name itself.
+func withoutName(lines []string) []string {
+	return slices.DeleteFunc(lines, func(line string) bool {
+		return strings.HasPrefix(line, "  - at '/name': ") || line == "  - at '': missing property 'name'"
+	})
+}
+
+// NameAlone returns the refused name in err when it holds one, else err.
+func NameAlone(err error) error {
+	var refused *NameError
+	if errors.As(err, &refused) {
+		return refused
+	}
+	return err
 }
 
 var parserLine = regexp.MustCompile(`^yaml: (?:unmarshal errors:\n  )?line (\d+): `)

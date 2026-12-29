@@ -151,7 +151,7 @@ func TestHostInstallReplacesAPassphraseOnlyWhenAppliedAndSaysToCommitIt(t *testi
 	secret := filepath.Join(root, "ansible", "inventory", "host_vars", "a.sops.yaml")
 	writeFile(t, secret, "luks_passphrase: ENC[old]\n")
 	sops := filepath.Join(t.TempDir(), "sops")
-	stubTool(t, "sops", "#!/bin/sh\necho \"$*\" >>"+sops+"\ncat >/dev/null\n")
+	stubTool(t, "sops", "#!/bin/sh\necho \"$*\" >>"+sops+"\ncat >/dev/null\nprintf 'luks_passphrase: ENC[new]\\n' >\"$5\"\n")
 
 	out, err := runIn(t, noTerminal(), "--project", root, "host", "install", "a")
 	if err != nil {
@@ -168,8 +168,11 @@ func TestHostInstallReplacesAPassphraseOnlyWhenAppliedAndSaysToCommitIt(t *testi
 	if err != nil {
 		t.Fatal(err)
 	}
-	if raw, _ := os.ReadFile(sops); !strings.Contains(string(raw), "set --value-stdin ansible/inventory/host_vars/a.sops.yaml [\"luks_passphrase\"]") {
-		t.Errorf("the passphrase was not replaced: sops ran %q", raw)
+	if raw, _ := os.ReadFile(sops); !strings.Contains(string(raw), " set --value-stdin ") || !strings.Contains(string(raw), "/a.sops.yaml [\"luks_passphrase\"]") {
+		t.Errorf("the passphrase was not set: sops ran %q", raw)
+	}
+	if raw, err := os.ReadFile(secret); err != nil || string(raw) != "luks_passphrase: ENC[new]\n" {
+		t.Errorf("the passphrase was not replaced in the project: %q (%v)", raw, err)
 	}
 	if !strings.Contains(out, "commit ansible/inventory/host_vars/a.sops.yaml") {
 		t.Errorf("no word to commit the file: %q", out)

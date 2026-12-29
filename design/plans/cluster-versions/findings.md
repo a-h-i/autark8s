@@ -125,3 +125,49 @@ A spike of 2026-12-26: `autark8s cluster upgrade small` on `images/talos-test-no
 - **VMs, config ISOs, OpenTofu and `cluster sync`** are not there.
 
 **Not checked:** an interrupted upgrade and its resume, the refusals (the docker spike ran both, above), one control plane, less than 1 GiB a node, whether workloads keep serving, a loaded machine, macOS, and that the comparison goes red on a `talosctl` that prints other lines. No other version was run.
+
+## A minor upgrade from v1.36 to v1.37
+
+A spike on 2026-12-28, with the CLI of `main` at `3461fc33` unchanged, Talos v1.15.0, from v1.36.8 to v1.37.4: on three control planes and a worker in rootless podman, and on the dev platform's VMs with Cilium and no kube-proxy. Raw output is in `work/reports/minor-upgrade-spike/` of the main checkout.
+
+- **It works end to end** on both: exit 0, every node `Ready` on v1.37.4. The run on VMs was interrupted and carried on, not one run.
+- **`talosctl` prints two lines a patch upgrade does not:** `checking for removed Kubernetes component flags` and `checking for removed Kubernetes API resource versions`. Every step is still found, and the list of what is done after an interrupt was right.
+- **A removed feature gate makes the dry run exit 1,** with a table that names nodes by address. Removed flags and API versions were not run.
+- **Time:** the longest step took 83 s and the slowest image pull 7.8 s, on a fast network.
+- **A worker made again while the file was ahead** joined with a kubelet on v1.37.4 while the API servers ran v1.36.8. In containers it went `Ready` and ran a pod, and kept logging `podcertificaterequests ... is forbidden`. Not tried with Cilium.
+- **A second run can skip the checks for removed items** where there is no kube-proxy: `talosctl` takes the version it upgrades from from the control plane's pods and kube-proxy, never from the kubelets ([`detect.go`](https://github.com/siderolabs/talos/blob/v1.15.0/pkg/cluster/kubernetes/detect.go)). Once the control planes are done, it sees v1.37 to v1.37 while kubelets are on v1.36. Seen in containers with kube-proxy deleted and a removed gate set by hand after the first run: the kubelet failed on `unrecognized feature gate`, and the command stopped at its limit naming the node.
+- **A v1.36 kubelet in a rootless container needs the `KubeletInUserNamespace` gate,** which is on by default from v1.37.
+- **Not checked:** one control plane, a released CLI, a slow registry, workloads serving during the upgrade.
+
+## A Talos upgrade with `talosctl`, outside OpenTofu
+
+Two spikes on 2026-12-29, on the dev platform's VMs: three control planes and a worker, Kubernetes v1.37.4, `talosctl` 1.15.0, the Talos provider 0.12.0, from Talos v1.14.7 to v1.14.9 and then to v1.15.0. The host was loaded by other runs, so one failed sample of the API is noise. Raw output is in `work/reports/talos-upgrade-spikes/` of the main checkout.
+
+- **`talosctl upgrade` on one node:** it pulls the installer, installs to the other boot slot, cordons, drains, reboots, waits for the machine and the node to be ready, and removes its cordon. It prints every step. 227 s with the pull, 67 to 110 s with the image there. When it exits 0 the evicted pods are not running yet; they were about 30 s later.
+- **OpenTofu does not see it.** `talos_machine` never reads the node, since the client configuration is write-only.
+  - With the file on the old version, a sync plans no change.
+  - With the file on the new version, the plan updates every node's `talos_machine`, the upgraded ones too, and applying it installs, drains and reboots a node that already runs that version.
+  - A sync like that after all control planes were upgraded drained and rebooted the three at once: the API failed for about 70 s, and the apply ended with an error. The cluster came back by itself.
+- **`ignore_changes = [image]` on `talos_machine` makes OpenTofu agree.** The sync then applied the config in 9 s with no reboot, the next one planned no change, and the hosts' ISOs and config ISOs carried the new version. A worker destroyed and made again came up on the file's Talos.
+  - **Not run:** the image also carries the schematic, so a changed list of extensions would no longer reach a running node through a sync.
+- **`talosctl` checks neither etcd nor the other nodes** before it starts, and does not skip a node already on the version: run again, it installs, drains and reboots again.
+  - Control planes one at a time: 97 to 110 s each, three healthy members each time it exited, at most two short elections, a few failed samples of the API.
+  - Two control planes named in one call: both rebooted together, quorum was lost, the API failed for about 19 s, exit 0, no warning.
+  - Starting the next as soon as the last one's etcd stopped answering broke nothing: etcd runs about 43 s into a reboot.
+- **Interrupted:** during the drain, the node stays cordoned on the old version with the new one installed, and any later reboot starts the new one. During the wait for the reboot, the node upgrades all the same and stays cordoned.
+- **The provider's own way** has the same order, prints only that it is still modifying, upgrades the nodes of one apply together, and checks etcd no more than `talosctl`. Compared on a reinstall of the same version, not on a change of version.
+- **Rootless container nodes can't run it:** Talos refuses an upgrade in container mode (source read, not run).
+- **Today's procedure** rests on `-target`: a plain sync with a new `talos_version` upgrades every node in one apply.
+- **Not checked:** a drain that a webhook blocks, TopoLVM volumes, a cluster that can't fit its pods.
+
+### When a Talos upgrade fails, and the way back
+
+A third spike on 2026-12-29, on the same kind of cluster. Raw output is under `spike3/` of the same folder.
+
+- **A drain that a PodDisruptionBudget blocks:** `talosctl upgrade` installs first, then cordons and drains. It repeats that it is evicting the pod, never names the budget, and after its 5 minutes exits 1. The node keeps running the old Talos, cordoned, with the new one installed as the boot default: any reboot starts it. With the budget removed during the drain, the same run finished and exited 0.
+- **`talosctl rollback`** exits 0 within a second and waits for, cordons and drains nothing. The node reboots into the previous Talos at once. A worker was not `Ready` for about 27 s; a control plane for 68 s, with no change of etcd's leader and three healthy members afterwards. A node rolled back after a failed drain stays cordoned.
+- **A new Talos whose kernel panics does not come back by itself.** The node looped through 33 panics in about 12 minutes on the new slot, with no fallback. `talosctl upgrade` exited 1 after 867 s with no line that says why; only the console shows it. It came back when the other slot was chosen in the boot menu at the console, and stayed back only after `talosctl rollback` set the default. From the source, not run: Talos reverts the default by itself when it fails after `machined` starts.
+- **A sync notices neither a rollback nor a schematic.** A worker that `talos_machine` upgraded and that was then rolled back is not in the next plan, with or without `ignore_changes`. A node destroyed and made again comes up on the file's version.
+- **A change of version by `talos_machine` with `-target`:** 179 s for a worker, the same order as `talosctl`, and it prints only that it is still modifying.
+- **An extension added on an unchanged version,** with `ignore_changes = [image]`: the sync changes each node's machine config and the ISOs, reboots nothing, and the next sync plans no change while every node runs the old schematic. `talosctl upgrade --image` with the new schematic's installer then behaves as any upgrade. A node shows its schematic in `talosctl get extensions`, in `talosctl get imagefactoryschematic` and in the node's annotation `extensions.talos.dev/schematic`. A worker made again comes up with the extension.
+- **Not checked:** a node or a control plane made again while it loops, a failure after `machined` starts, an extension removed.

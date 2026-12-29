@@ -104,6 +104,7 @@ A server whose only console is a serial port ([a screen or a serial port](../con
    - The workstation reads the installer's checksums from `install_tree`, AlmaLinux's public mirror unless you set another. The server downloads the installer from it, checks it against those checksums, and jumps into it. Nothing on a drive has changed until then.
    - The new system then installs its packages itself, with `autark8s-host` from `rpm.autark8s.org` and what that requires from AlmaLinux's and EPEL's mirrors: the server must reach them during the install.
    - It takes about five minutes. The play follows the installer over SSH and prints nothing meanwhile; when the install fails it prints the installer's last lines, and the server stays in the installer.
+   - `install: the array of … had lost …: added back` means that the installer started a mirror with one drive, and the install repaired it. Nothing is left to do. If a later install of the server says it again for the same drive, check that drive.
    - Don't stop it with Ctrl-C after the jump: the installer carries on without the play and reboots into the new system by itself, and nothing has recorded the new host's SSH key. Install again in that case.
    - It ends by letting the installer reboot, checking that what answers has the key the installer made for the new system, and replacing the host's line in your `~/.ssh/known_hosts`. Its last task says what to run next.
 
@@ -137,7 +138,7 @@ autark8s host configure <host>
 
 1. The dry run comes first and changes nothing. Its storage plan is complete on a new host: read `erases`, every action that loses data, and `actions`, what is erased, resized and created so the host matches the host file's `storage` block. `refusals` must be empty. After the storage plan, the dry run shows each role up to the first download or unit the run only pretends to install, says so, and goes on to the next role.
 
-2. Answer `y`, or run it with `--apply`. It runs the roles in [the `host` playbook](../reference/playbooks/host.md#the-roles-in-order) ([hosts.md](../project/hosts.md#host-configure) covers `trust.roots`, resolvers and Alloy). In a project that states no `observability.ingest`, Alloy is installed and off, and needs no password. With one stated, `install` and `configure` stop until the project has [the hosts' password](../capabilities/observability.md#the-hosts). A second run reports `changed=0`.
+2. Answer `y`, or run it with `--apply`. It runs the roles in [the `host` playbook](../reference/playbooks/host.md#the-roles-in-order) ([hosts.md](../project/hosts.md#host-configure) covers `trust.roots`, resolvers and Alloy). In a project that states no `observability.ingest`, Alloy is installed and off, and needs no password. With one stated, the hosts send with [a password they share](../capabilities/observability.md#the-hosts). For an ingest on one of the project's clusters, `install` and `configure` make it when there is none, and name the files to commit. For one outside the project they stop until you have put it in. A second run reports `changed=0`.
 
 The same command applies a change to the host file or to the clusters that list the host.
 

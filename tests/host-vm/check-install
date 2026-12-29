@@ -30,15 +30,18 @@ part() {
   echo "$dev$2"
 }
 
-# array <device> <name> <metadata> <n>: the device is a healthy RAID 1 array of every system drive's nth partition.
+# array <device> <name> <metadata> <n> <bitmap>: the device is a healthy RAID 1 array of every system drive's nth partition,
+# with a write-intent bitmap (yes) or without one (no).
 array() {
-  local dev=$1 md=/sys/block/${1##*/}/md detail want
+  local dev=$1 md=/sys/block/${1##*/}/md detail want bitmap=no
   [[ -d $md ]] || {
     fail "$dev ($2) is not an md array"; return
   }
   detail=$(mdadm --detail --export "$dev")
   [[ $(<"$md/level") == raid1 ]] || fail "$dev ($2) is $(<"$md/level"), not raid1"
   [[ $(<"$md/degraded") == 0 ]] || fail "$dev ($2) is degraded"
+  [[ ! -e $md/bitmap/location || $(<"$md/bitmap/location") == none ]] || bitmap=yes
+  [[ $bitmap == "$5" ]] || fail "$dev ($2) has a write-intent bitmap: $bitmap, not $5"
   grep -qx "MD_NAME=$(hostname):$2" <<<"$detail" || fail "$dev is named $(sed -n 's/^MD_NAME=//p' <<<"$detail"), not $(hostname):$2"
   grep -qx "MD_METADATA=$3" <<<"$detail" || fail "$dev ($2) has metadata $(sed -n 's/^MD_METADATA=//p' <<<"$detail"), not $3"
   want=$(for d in "${drives[@]}"; do basename "$(part "$d" "$4")"; done | sort | xargs)
@@ -77,8 +80,8 @@ if [[ $# -eq 1 ]]; then
   [[ $boot == "$(part "${drives[0]}" 2)" ]] || fail "/boot is $boot, not the system drive's second partition"
 else
   root=$(readlink -f /dev/md/root)
-  array "$boot" boot 1.2 2
-  array "$root" root 1.2 3
+  array "$boot" boot 1.2 2 no
+  array "$root" root 1.2 3 yes
   ls /dev/md/boot /dev/md/root >/dev/null 2>&1 || fail "the arrays are not /dev/md/boot and /dev/md/root: $(ls /dev/md | xargs)"
 fi
 
@@ -88,7 +91,7 @@ if [[ $firmware == uefi ]]; then
   if [[ $# -eq 1 ]]; then
     [[ $efi == "$(part "${drives[0]}" 1)" ]] || fail "/boot/efi is $efi, not the system drive's first partition"
   else
-    array "$efi" esp 1.0 1
+    array "$efi" esp 1.0 1 no
   fi
   entries=$(efibootmgr)
   order=$(sed -n 's/^BootOrder: //p' <<<"$entries")

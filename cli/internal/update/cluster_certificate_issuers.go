@@ -113,18 +113,6 @@ func migrateClusterCertificateIssuers(root, cluster string, certs project.Certif
 	if err != nil {
 		return changed, err
 	}
-	removeEntries := make([]kustomization.Entry, 0, len(selfSignedValues))
-	for _, v := range selfSignedValues {
-		removeEntries = append(removeEntries, kustomization.Entry{List: "resources", Value: v})
-	}
-	if err := kustomization.Remove(configsPath, removeEntries...); err != nil {
-		return changed, err
-	}
-	if _, err := kustomization.Add(configsPath, []kustomization.Entry{{List: "resources", Value: entail.Folder, Comment: generatedComment}}); err != nil {
-		return changed, err
-	}
-	changed = append(changed, configsRel)
-
 	issuersBytes, err := entail.RenderClusterIssuers(certs, solvers, true)
 	if err != nil {
 		return changed, err
@@ -137,14 +125,24 @@ func migrateClusterCertificateIssuers(root, cluster string, certs project.Certif
 	if err := os.MkdirAll(filepath.Join(root, genDir), 0o755); err != nil {
 		return changed, err
 	}
+	changed = append(changed, issuersRel)
 	if err := os.WriteFile(issuersPath, issuersBytes, 0o644); err != nil {
 		return changed, err
 	}
-	changed = append(changed, issuersRel)
+	changed = append(changed, kustRel)
 	if err := os.WriteFile(filepath.Join(root, kustRel), kustBytes, 0o644); err != nil {
 		return changed, err
 	}
-	return append(changed, kustRel), nil
+	// The retired entry goes last: a run after a failed one finds its work by it.
+	changed = append(changed, configsRel)
+	if _, err := kustomization.Add(configsPath, []kustomization.Entry{{List: "resources", Value: entail.Folder, Comment: generatedComment}}); err != nil {
+		return changed, err
+	}
+	removeEntries := make([]kustomization.Entry, 0, len(selfSignedValues))
+	for _, v := range selfSignedValues {
+		removeEntries = append(removeEntries, kustomization.Entry{List: "resources", Value: v})
+	}
+	return changed, kustomization.Remove(configsPath, removeEntries...)
 }
 
 func stateCertificateIssuers(file string, raw []byte, certs project.Certificates, hasSelfSigned, hasWriter bool) (bool, error) {

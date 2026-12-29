@@ -1,3 +1,4 @@
+name: h2
 storage:
   arrays: { mixed: { raid: 1, drives: [hdd-a, ssd-a] } }
   system: { on: nvme-a, encrypted: true }

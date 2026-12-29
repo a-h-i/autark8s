@@ -57,7 +57,7 @@ autark8s observability set --cluster <cluster>
 autark8s cluster component add <cluster> app:lgtm
 ```
 
-`observability set` gives the cluster an Alloy that writes to the stores beside it, and gives each other cluster one that sends here as soon as it has its credential (step 6).
+`observability set` gives the cluster an Alloy that writes to the stores beside it, and gives each other cluster one that sends here, with a password it makes (step 6).
 
 Radar is optional. To add it:
 
@@ -100,26 +100,35 @@ To turn on Grafana's own admin login, for example before the provider works or w
 
 ## 5. The ingest's users
 
-The ingest accepts one user per tenant, with the password that tenant's Alloy sends. The Secret `lgtm/ingest-htpasswd` has one key, `.htpasswd`, with one `<user>:{SHA}…` line per user. Envoy Gateway reads no other hash. Make each line without the password touching a file:
+The ingest accepts one user per tenant, with the password that tenant's Alloy sends. The commands that set a writer up make its password and its user, so there is nothing to do here for this project's clusters and hosts:
 
-```sh
-htpasswd -s -n <tenant>
-```
-
-It asks for the password and prints the line.
+- **The list** is the Secret `lgtm/ingest-htpasswd`, in `ingest-htpasswd.sops.yaml`: one `<user>:{SHA}…` line per user. Envoy Gateway reads no other hash. `component add` makes it from the passwords there are; with none yet, the first writer's sync does.
+- **Changing it needs an admin's key.** A command without one that made a password says so, and `autark8s cluster sync <cluster>` of the ingest's cluster brings in every writer.
+- **The list follows the writer's file.** To change a password, put a random one there with `sops edit`, such as `openssl rand -hex 32` prints, and sync the ingest's cluster. Never one you thought up: the list holds a fast, unsalted hash, which gives such a password away to whoever reads the list.
+- **A line a person added stays,** such as one for a writer from another project. Make it with `htpasswd -s -n <tenant>`, which asks for the password, a random one too, and prints the line.
+- **A cluster that is gone keeps its line,** and its password is accepted until you take the line out.
 
 ## 6. What sends to the ingest
 
 ### The clusters
 
-Every other cluster needs a credential, and runs no Alloy until it has one. Make the file, fill it in with the `sops edit` command it prints, and sync:
+Every other cluster sends with a credential, `controllers/alloy/alloy-ingest.sops.yaml` in its folder. `autark8s observability set`, `cluster add`, `cluster signal add` and `cluster sync` make it when it is missing or empty:
 
 ```sh
-autark8s secret new --k8s-secret alloy/alloy-ingest kubernetes/<cluster>/controllers/alloy/alloy-ingest.sops.yaml username password
 autark8s cluster sync <cluster>
 ```
 
-- `username` is the cluster's name, which the ingest takes as its tenant. `password` is a random one, such as `openssl rand -hex 32`, and its hash goes into `ingest-htpasswd` (above).
+- **The user** is the cluster's name, which the ingest takes as its tenant, and the password is random. A password that is there is kept.
+- **A credential with another user** is left alone, and so is that user's line in the list. The sync says so. When another writer has the same user, a command that would replace the line stops, changes nothing and names both files: give each its own user.
+- **For an ingest outside the project** the password comes from whoever runs it, and the cluster runs no Alloy until you put it in. Make the file, fill it in with the `sops edit` command it prints, and sync:
+
+  ```sh
+  autark8s secret new --k8s-secret alloy/alloy-ingest kubernetes/<cluster>/controllers/alloy/alloy-ingest.sops.yaml username password
+  autark8s cluster sync <cluster>
+  ```
+
+- **`autark8s check` fails** on a cluster that sends to the project's own ingest and has no password.
+- **No cluster is named `hosts`:** it is the user of all hosts.
 - **What it sends** is what its topology file lists in [`telemetry.signals`](../project/topology.md#telemetrysignals-what-a-cluster-sends). `autark8s cluster add` writes `metrics`, `logs` and `audit`; add `traces` for a cluster whose apps send them, with `autark8s cluster signal add <cluster> traces`. `autark8s cluster signal remove` takes a signal out, and `autark8s cluster signal list` shows what each cluster sends, or why it sends nothing.
 - **Without its last signal** a cluster runs no Alloy, and its alert rules are no longer synced. On the ingest's own cluster that goes for the hosts' alert rules too.
 - **An addition of the cluster's own,** such as a `metrics-drop.alloy`, goes in its `controllers/kustomization.yaml` and applies over what sync writes. Take it out before you take the cluster's Alloy away, and a `traces-drop.alloy` before you remove `traces`: the commands stop and name it. They see a traces filter in a file of the cluster's own; `autark8s check` finds the rest, such as one in a patch.
@@ -127,21 +136,21 @@ autark8s cluster sync <cluster>
 
 ### The hosts
 
-A host runs Alloy once the project states an ingest. Make the hosts' password, once for all of them, fill it in with the `sops edit` command it prints, and configure each host:
+A host runs Alloy once the project states an ingest. Configure each host:
 
 ```sh
-autark8s secret new ansible/inventory/group_vars/hosts.sops.yaml alloy_ingest_password
 autark8s host configure <host>...
 ```
 
-- **`alloy_ingest_password`** is the one password all hosts share, for the user `hosts`: a random one, such as `openssl rand -hex 32` prints. Its hash goes into `ingest-htpasswd` (above).
+- **`alloy_ingest_password`,** in `ansible/inventory/group_vars/hosts.sops.yaml`, is the one password all hosts share, for the user `hosts`. `autark8s observability set`, `host add`, `host install` and `host configure` make it when there is none. Commit and push it with the ingest's list.
+- **For an ingest outside the project** you put in the password you were given: `autark8s secret new ansible/inventory/group_vars/hosts.sops.yaml alloy_ingest_password`, then the `sops edit` command it prints. `host install` and `host configure` stop until it is there.
 - **The address** is the ingest's.
 - Change the file with `sops edit`, never in an editor.
 - **An ingest whose certificate a private CA signed:** name the CA's root in `trust.roots` of `autark8s.yaml` ([Project settings](../project/settings.md#trustroots)); the host run puts it in each host's trust store, which Alloy reads.
 
 ### Another ingest, or none
 
-- **Move it:** `autark8s observability set --cluster <other>` or `--url <url>` shows the old and the new address and writes every cluster's files.
+- **Move it:** `autark8s observability set --cluster <other>` or `--url <url>` shows the old and the new address and writes every cluster's files. Before it asks, it names every password the new address will be sent. Whoever runs that address can read them: replace one it is not to have before you push.
 - **Stop sending:** `autark8s observability unset`. Take LGTM out first: its listener needs the ingest's name. The credentials' files and the hosts' password stay in the project. A host goes on sending until `autark8s host configure` runs on it, which stops its Alloy.
 
 Each command ends with what is left for you, such as the hosts to configure.

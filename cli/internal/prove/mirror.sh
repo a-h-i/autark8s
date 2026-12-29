@@ -13,24 +13,31 @@
 #   every system drive and no rebuild under way;
 # - the root, `/boot`, `/boot/efi` and each volume group on the system array sit
 #   on those arrays;
-# - the boot loader is on every system drive: GRUB's boot code in the first
+# - on BIOS, the boot loader is on every system drive: GRUB's boot code in the first
 #   440 bytes, pointing at the start of the drive's BIOS boot partition, which
 #   holds a core image (each drive on its own), and the core image is the same
 #   on every drive. A used drive's old core image differs from this system's,
 #   so a skipped `grub2-install` on such a drive is caught;
+# - on UEFI, the firmware's boot order has an active entry for every system drive's
+#   member of the array under `/boot/efi`, and no entry that loads the installed
+#   system names a partition that is gone. Entries are told apart by partition id
+#   and file, never by label, so another system's or a USB stick's fails nothing;
 # - `/etc/mdadm.conf` names every array and `mdmonitor` is active.
 #
 # Otherwise it prints one line, `FAIL:` and what is wrong, and exits 1.
 #
+# A `WARNING:` line comes before PASS for each drive with places that an array
+# knows it can't read. Members are up and in sync with such places too.
+#
 # `--degraded <drive id>` proves the host after that drive of the system array
 # was failed, removed or replaced by a blank one: every array lacks exactly its
 # member on that drive, runs, and the boot loader is checked on the other
-# drives only. The drive may be gone from the host, or on it and blank.
+# drives only. The drive may be gone from the host, or on it and blank, and its
+# boot entry may name a partition that is gone.
 #
 # Nothing is found by an array's name or a kernel name (`md2`, `sda`): the drives
-# are the host file's ids, and the rest is followed from the mounts. Only a
-# BIOS boot loader is checked: a UEFI host is refused. The host is read, never
-# changed, and no secret is needed.
+# are the host file's ids, and the rest is followed from the mounts. The host is
+# read, never changed, and no secret is needed.
 set -euo pipefail
 
 # die <message>: the arguments or the host file are wrong.
@@ -67,7 +74,12 @@ address=$(yq -e '.address' "$file")
 # below is made on this machine.
 read -r -d '' remote_body <<'EOF' || true
 r() { v=$(cat "$1" 2>/dev/null); echo "${v:-?}" | tr ' ' '_'; }
-if [ -d /sys/firmware/efi ]; then echo "firmware uefi"; else echo "firmware bios"; fi
+if [ -d /sys/firmware/efi ]; then
+  echo "firmware uefi"
+  entries=$(efibootmgr 2>/dev/null) && printf '%s\n' "$entries" | sed 's/^/efi /'
+else
+  echo "firmware bios"
+fi
 for id in $ids; do
   p=/dev/disk/by-id/$id
   if [ -b "$p" ]; then
@@ -96,14 +108,14 @@ done
 for b in /sys/class/block/*; do
   n=${b##*/}
   for s in "$b"/slaves/*; do [ -e "$s" ] && echo "slave $n ${s##*/}"; done
-  if [ -f "$b/partition" ]; then echo "part $n $(basename "$(dirname "$(readlink -f "$b")")")"; fi
+  if [ -f "$b/partition" ]; then echo "part $n $(basename "$(dirname "$(readlink -f "$b")")") $(sed -n 's/^PARTUUID=//p' "$b/uevent" 2>/dev/null)"; fi
 done
 for b in /sys/block/md*; do
   [ -d "$b/md" ] || continue
   n=${b##*/}
   u=$(mdadm --detail --brief "/dev/$n" 2>/dev/null | tr ' ' '\n' | sed -n 's/^UUID=//p')
   echo "md $n level=$(r "$b/md/level") disks=$(r "$b/md/raid_disks") degraded=$(r "$b/md/degraded") state=$(r "$b/md/array_state") action=$(r "$b/md/sync_action") uuid=${u:-?}"
-  for m in "$b"/md/dev-*; do [ -d "$m" ] && echo "member $n ${m##*/dev-} $(r "$m/state")"; done
+  for m in "$b"/md/dev-*; do [ -d "$m" ] && echo "member $n ${m##*/dev-} $(r "$m/state") $(grep -c . "$m/bad_blocks" 2>/dev/null)"; done
 done
 if [ -r /etc/mdadm.conf ]; then sed -n 's/^\(ARRAY .*\)/conf \1/p' /etc/mdadm.conf; fi
 echo "monitor $(systemctl is-active mdmonitor 2>/dev/null | head -n 1)"
@@ -121,10 +133,37 @@ grep -qx end <<<"$answer" || fail "the answer of $host was cut short"
 firmware=
 monitor=
 declare -A drive_kernel disk_id part_disk slaves members
-declare -A md_level=() md_disks md_degraded md_state md_action md_uuid member_state
+declare -A md_level=() md_disks md_degraded md_state md_action md_uuid member_state member_unreadable
 declare -A mount_dev pv_devs boot_marker boot_sector bios_part bios_start bios_nz core_sectors core_sum
+declare -A part_id entry_active entry_part entry_loader
+boot_order=
+boot_entries=()
+partition_ids=" "
 conf=()
+
+# read_boot_entry <line of efibootmgr>: the boot order, or an entry whose device
+# path, which follows the label and a tab, names a GPT partition.
+read_boot_entry() {
+  local line=$1 number active path
+  if [[ $line == "BootOrder: "* ]]; then
+    boot_order=${line#BootOrder: }
+    return
+  fi
+  [[ $line =~ ^Boot([0-9A-Fa-f]{4})(\*?) ]] || return 0
+  number=${BASH_REMATCH[1]} active=${BASH_REMATCH[2]}
+  path=${line##*$'\t'}
+  [[ $line == *$'\t'* && $path =~ (^|/)HD\([0-9]+,GPT,([0-9A-Fa-f-]+),[^\)]*\)(.*) ]] || return 0
+  boot_entries+=("$number")
+  entry_active[$number]=$active
+  entry_part[$number]=${BASH_REMATCH[2],,}
+  entry_loader[$number]=${BASH_REMATCH[3],,}
+}
+
 while read -r kind rest; do
+  if [[ $kind == efi ]]; then
+    read_boot_entry "$rest"
+    continue
+  fi
   set -f # a value such as ? is not a pattern
   # shellcheck disable=SC2086 # the fields of one line
   set -- $rest
@@ -151,7 +190,11 @@ while read -r kind rest; do
     mount) mount_dev[$1]=$2 ;;
     pv) pv_devs[$1]+=" $2" ;;
     slave) slaves[$1]+=" $2" ;;
-    part) part_disk[$1]=$2 ;;
+    part)
+      part_disk[$1]=$2
+      part_id[$1]=${3:-}
+      [[ -z ${3:-} ]] || partition_ids+="$3 "
+      ;;
     md)
       dev=$1
       shift
@@ -170,6 +213,7 @@ while read -r kind rest; do
     member)
       members[$1]+=" $2"
       member_state[$1,$2]=$3
+      member_unreadable[$1,$2]=${4:-0}
       ;;
     conf) conf+=("$rest") ;;
     monitor) monitor=${1:-} ;;
@@ -184,8 +228,7 @@ done
 for id in "${want[@]}"; do
   [[ -n ${drive_kernel[$id]:-} && ${drive_kernel[$id]} != absent ]] || fail "the drive $id is not on the host"
 done
-[[ $firmware == bios ]] \
-  || fail "$host boots in ${firmware^^} mode, and autark8s host prove mirror proves only a BIOS boot loader"
+[[ $firmware == bios || $firmware == uefi ]] || fail "cannot read whether $host boots with BIOS or UEFI"
 
 ((${#md_level[@]} > 0)) || fail "$host has no array, and its host file puts the system on $on"
 
@@ -206,6 +249,7 @@ done
 ((${#mirrors[@]} > 0)) || fail "no array holds a partition of a system drive"
 
 missing=$((${#drives[@]} - ${#want[@]}))
+warnings=()
 for a in "${mirrors[@]}"; do
   [[ ${md_level[$a]} == raid1 ]] || fail "array $a is ${md_level[$a]}, not raid1"
   [[ ${md_disks[$a]} == "${#drives[@]}" ]] \
@@ -228,6 +272,8 @@ for a in "${mirrors[@]}"; do
     state=${member_state[$a,$m]}
     [[ ,$state, == *,in_sync,* && ,$state, != *,faulty,* ]] \
       || fail "member $m of $a on $id is $state, not in_sync"
+    [[ ${member_unreadable[$a,$m]} == 0 ]] \
+      || warnings+=("WARNING: the array $a lists places it can't read in $m on $id: ${member_unreadable[$a,$m]}")
   done
   for id in "${want[@]}"; do
     [[ -n ${on_drive[$id]:-} ]] || fail "array $a has no member on $id"
@@ -269,28 +315,66 @@ for vg in "${vgs[@]}"; do
   for pv in ${pv_devs[$vg]}; do sits_on "the volume group $vg" "$pv"; done
 done
 
-# The boot loader, on each drive on its own: GRUB's boot code in the first 440
-# bytes, which names the sector of its core image; the BIOS boot partition,
+# prove_bios_boot: the boot loader, on each drive on its own: GRUB's boot code in
+# the first 440 bytes, which names the sector of its core image; the BIOS boot partition,
 # which must start at that sector and hold the core image's first sector. The
 # drives' boot codes are not compared: sgdisk copies one with the partition
 # table. Their core images are: only grub2-install writes one. A core image's
 # first sector holds the count of the sectors after it, and those are what
 # is compared, since the first also names where they are on its own drive.
-first=
-for id in "${want[@]}"; do
-  # Counts the host sent: checked as digits first, since bash evaluates a
-  # value compared with -gt as arithmetic, and so would run what it names.
-  [[ ${boot_marker[$id]:-0} =~ ^[0-9]+$ ]] || fail "cannot read the boot code of $id: ${boot_marker[$id]} is not a number"
-  [[ ${bios_nz[$id]:-0} =~ ^[0-9]+$ ]] || fail "cannot read the BIOS boot partition of $id: ${bios_nz[$id]} is not a number"
-  [[ ${boot_marker[$id]:-0} -gt 0 ]] || fail "no boot loader in the first 440 bytes of $id"
-  [[ -n ${bios_part[$id]:-} && ${bios_part[$id]} != none ]] || fail "the drive $id has no BIOS boot partition"
-  [[ ${boot_sector[$id]:-} == "${bios_start[$id]}" ]] \
-    || fail "the boot code of $id looks for its core image at sector ${boot_sector[$id]:-?}, and its BIOS boot partition ${bios_part[$id]} starts at sector ${bios_start[$id]:-?}"
-  [[ ${core_sectors[$id]:-} =~ ^[0-9]+$ && ${core_sum[$id]:-} =~ ^[0-9a-f]{64}$ ]] || fail "cannot read the core image of $id"
-  [[ ${bios_nz[$id]} -gt 0 && ${core_sectors[$id]} =~ [1-9] ]] || fail "the BIOS boot partition of $id holds no GRUB core image"
-  first=${first:-$id}
-  [[ ${core_sum[$id]} == "${core_sum[$first]}" ]] || fail "the core image of $id differs from the one on $first"
-done
+prove_bios_boot() {
+  local id first=
+  for id in "${want[@]}"; do
+    # Counts the host sent: checked as digits first, since bash evaluates a
+    # value compared with -gt as arithmetic, and so would run what it names.
+    [[ ${boot_marker[$id]:-0} =~ ^[0-9]+$ ]] || fail "cannot read the boot code of $id: ${boot_marker[$id]} is not a number"
+    [[ ${bios_nz[$id]:-0} =~ ^[0-9]+$ ]] || fail "cannot read the BIOS boot partition of $id: ${bios_nz[$id]} is not a number"
+    [[ ${boot_marker[$id]:-0} -gt 0 ]] || fail "no boot loader in the first 440 bytes of $id"
+    [[ -n ${bios_part[$id]:-} && ${bios_part[$id]} != none ]] || fail "the drive $id has no BIOS boot partition"
+    [[ ${boot_sector[$id]:-} == "${bios_start[$id]}" ]] \
+      || fail "the boot code of $id looks for its core image at sector ${boot_sector[$id]:-?}, and its BIOS boot partition ${bios_part[$id]} starts at sector ${bios_start[$id]:-?}"
+    [[ ${core_sectors[$id]:-} =~ ^[0-9]+$ && ${core_sum[$id]:-} =~ ^[0-9a-f]{64}$ ]] || fail "cannot read the core image of $id"
+    [[ ${bios_nz[$id]} -gt 0 && ${core_sectors[$id]} =~ [1-9] ]] || fail "the BIOS boot partition of $id holds no GRUB core image"
+    first=${first:-$id}
+    [[ ${core_sum[$id]} == "${core_sum[$first]}" ]] || fail "the core image of $id differs from the one on $first"
+  done
+}
+
+# prove_uefi_boot: the firmware's entry for each drive's own EFI partition, its
+# member of the array under /boot/efi, by the partition's id. No entry of the
+# installed system, which loads from \EFI\almalinux, may name a partition that is
+# gone, unless a drive was taken out, whose entry may be left. The generic
+# \EFI\BOOT is no sign of this system: the firmware writes such entries itself.
+prove_uefi_boot() {
+  local id member efi_array efi_part efi_id entry in_order installed=$'\\efi\\almalinux\\'
+  local -A drive_of=()
+  [[ ${mount_dev["/boot/efi"]:-none} != none ]] || fail "nothing is mounted at /boot/efi"
+  sits_on /boot/efi "${mount_dev["/boot/efi"]}"
+  efi_array=${reached[0]}
+  [[ $boot_order =~ ^[0-9A-Fa-f]{4}(,[0-9A-Fa-f]{4})*$ ]] || fail "cannot read the firmware's boot order on $host"
+  for id in "${want[@]}"; do
+    efi_part=
+    for member in ${members[$efi_array]}; do
+      [[ ${part_disk[$member]:-} != "${drive_kernel[$id]}" ]] || efi_part=$member
+    done
+    efi_id=${part_id[${efi_part:-none}]:-}
+    [[ -n $efi_id ]] || fail "cannot read the id of the EFI partition of $id"
+    [[ -z ${drive_of[$efi_id]:-} ]] || fail "the EFI partitions of ${drive_of[$efi_id]} and $id have the same id: $efi_id"
+    drive_of[$efi_id]=$id
+    in_order=
+    for entry in ${boot_order//,/ }; do
+      [[ ${entry_part[$entry]:-} != "$efi_id" || -z ${entry_active[$entry]} ]] || in_order=$entry
+    done
+    [[ -n $in_order ]] || fail "no active entry in the firmware's boot order names the EFI partition $efi_part of $id"
+  done
+  [[ -z $degraded ]] || return 0
+  for entry in "${boot_entries[@]}"; do
+    [[ ${entry_loader[$entry]} != *"$installed"* || $partition_ids == *" ${entry_part[$entry]} "* ]] \
+      || fail "the boot entry $entry names a partition that is gone: ${entry_part[$entry]}"
+  done
+}
+
+"prove_${firmware}_boot"
 
 ((${#conf[@]} > 0)) || fail "/etc/mdadm.conf names no array"
 named=" "
@@ -308,4 +392,5 @@ for a in "${mirrors[@]}"; do
 done
 [[ $monitor == active ]] || fail "mdmonitor is ${monitor:-unknown}, not active"
 
+((${#warnings[@]} == 0)) || printf '%s\n' "${warnings[@]}"
 echo PASS

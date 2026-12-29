@@ -34,11 +34,7 @@ func (files switchInputs) load(path string) ([]byte, error) {
 	return data, err
 }
 
-func (files switchInputs) read(path string, target any) error {
-	data, err := files.load(path)
-	if err != nil {
-		return err
-	}
+func decodeOne(path string, data []byte, target any) error {
 	dec := yaml.NewDecoder(bytes.NewReader(data))
 	if err := dec.Decode(target); err != nil || dec.Decode(new(yaml.Node)) != io.EOF {
 		return fmt.Errorf("%s: invalid topology YAML", path)
@@ -60,18 +56,25 @@ func (files switchInputs) desired(root string, d *project.Declaration, servers [
 	hosts := map[string]bool{}
 	for _, c := range slices.Sorted(maps.Keys(d.Clusters)) {
 		var cluster struct {
-			Name  string
 			Hosts []yaml.Node
 		}
-		if err := files.read(topology.ClusterFile(root, c), &cluster); err != nil {
+		path := topology.ClusterFile(root, c)
+		raw, err := files.load(path)
+		if err != nil {
 			return nil, err
 		}
-		if cluster.Name != c || len(cluster.Hosts) == 0 {
-			return nil, fmt.Errorf("cluster %s: invalid name or empty hosts", c)
+		if err := topology.CheckFile(topology.ClusterKind, c, raw); err != nil {
+			return nil, err
+		}
+		if err := decodeOne(path, raw, &cluster); err != nil {
+			return nil, err
+		}
+		if len(cluster.Hosts) == 0 {
+			return nil, fmt.Errorf("cluster %s: empty hosts", c)
 		}
 		seen := map[string]bool{}
 		for _, h := range cluster.Hosts {
-			if h.Tag != "!!str" || project.CheckHostName(h.Value) != nil || seen[h.Value] {
+			if h.Tag != "!!str" || topology.CheckName(topology.HostKind, h.Value) != nil || seen[h.Value] {
 				return nil, fmt.Errorf("cluster %s: invalid or duplicate host %q", c, h.Value)
 			}
 			seen[h.Value] = true
@@ -209,14 +212,33 @@ func (r robot) create(ctx context.Context, d *project.Declaration, rows []summar
 	return n.ID, nil
 }
 
+// CheckSyncable refuses a vSwitch whose declaration alone rules out a sync.
+func CheckSyncable(d *project.Declaration) error {
+	if d.ID == 0 && d.VLAN == 0 {
+		return fmt.Errorf("%s needs a vlan before creation", d.Name)
+	}
+	return nil
+}
+
+// CheckDeletable refuses a vSwitch that the project's files rule out deleting.
+func CheckDeletable(root string, d *project.Declaration) error {
+	if d.ID == 0 {
+		return fmt.Errorf("%s lacks a provider_id binding", d.Name)
+	}
+	if len(d.Clusters) != 0 {
+		return fmt.Errorf("%s still has cluster references", d.Name)
+	}
+	return d.CheckConflicts(root, d.ID, 0)
+}
+
 func SyncSwitch(ctx context.Context, root, name string, out io.Writer, apply bool) error {
 	d, err := project.ReadSwitch(root, name)
 	if err != nil {
 		return err
 	}
 	defer d.Close()
-	if d.ID == 0 && d.VLAN == 0 {
-		return fmt.Errorf("%s needs a vlan before creation", name)
+	if err := CheckSyncable(d); err != nil {
+		return err
 	}
 	r, err := accountRobot(ctx, root)
 	if err != nil {
@@ -347,13 +369,7 @@ func DeleteSwitch(ctx context.Context, root, name string, out io.Writer, apply b
 		return err
 	}
 	defer d.Close()
-	if d.ID == 0 {
-		return fmt.Errorf("%s lacks a provider_id binding", name)
-	}
-	if len(d.Clusters) != 0 {
-		return fmt.Errorf("%s still has cluster references", name)
-	}
-	if err := d.CheckConflicts(root, d.ID, 0); err != nil {
+	if err := CheckDeletable(root, d); err != nil {
 		return err
 	}
 	r, err := accountRobot(ctx, root)

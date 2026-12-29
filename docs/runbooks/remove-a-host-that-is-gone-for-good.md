@@ -104,9 +104,11 @@ When every cluster is back, go to step 6.
 
 ### Sync it
 
+With a [Kubernetes upgrade](../procedures/upgrade-kubernetes.md) still to be run or stopped halfway, set `kubernetes_version` back to what the last sync applied and commit it before this sync: a VM it creates joins on the file's version. Once the cluster is whole, set it forward again and run the upgrade. This was not run.
+
 **Answer yes only when** the plan creates VMs just for what you moved, and the network and Talos ISO on a host new to the cluster; it neither creates nor replaces `talos_cluster`, and destroys nothing but the `talos_machine` of a worker you dropped. Otherwise answer no and stop.
 
-Expected too: Talos and `terraform_data.vms` updated in place, a change of the API's DNS records, and `could not read the Kubernetes version` of a VM you moved, which doesn't run yet.
+Expected too: Talos and `terraform_data.vms` updated in place, and a change of the API's DNS records.
 
 ```sh
 autark8s cluster sync <cluster>

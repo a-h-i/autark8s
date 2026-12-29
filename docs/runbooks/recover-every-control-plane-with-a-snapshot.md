@@ -58,7 +58,7 @@ fi
 
 **On the same hosts** nothing changes in the project: go to step 3.
 
-**After [removing a host that is gone for good](remove-a-host-that-is-gone-for-good.md)** the project and the hosts are ready: go to step 3. There this fits the plan too: a VM and disks created for a worker you moved, the network and Talos ISO created on a host new to the cluster, a change of the API's DNS records, and the `talos_machine` of a worker you dropped destroyed. Before it asks, sync may print `could not read which Kubernetes version <cluster> runs: <reason>`: expected, since no control plane answers.
+**After [removing a host that is gone for good](remove-a-host-that-is-gone-for-good.md)** the project and the hosts are ready: go to step 3. There this fits the plan too: a VM and disks created for a worker you moved, the network and Talos ISO created on a host new to the cluster, a change of the API's DNS records, and the `talos_machine` of a worker you dropped destroyed.
 
 **On another host while the old one still answers** has been run once by hand, with a cluster's only control plane. With several, bring them back on the same hosts. If one of those can't run its control plane, there are no steps for it yet: leave the topology as it is, and keep every VM, disk and snapshot. In `topology/clusters/<cluster>.yaml`, `<cp>`'s `host` becomes `<new-host>`. Keep its `ip_last_octet`, so the address stays. Give it at least the memory it had: a smaller control plane has had the kubelet evict its own scheduler, and the cluster did not come back. Then:
 
@@ -80,7 +80,6 @@ autark8s host configure <new-host>
 
 In step 3 the plan then differs from the same host's:
 
-- Before it asks, sync prints `could not read which Kubernetes version <cluster> runs: <reason>`: expected, since no control plane answers.
 - It moves the API name's DNS record from `<old-host>`'s address to `<new-host>`'s.
 - It updates `<cp>`'s `talos_machine` in place, since the machine config changes with the host.
 - It creates the cluster's network and Talos ISO on `<new-host>` if no VM of `<cluster>` ran there yet.

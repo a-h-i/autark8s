@@ -48,6 +48,8 @@ Requires:       systemd-resolved
 Requires:       ca-certificates
 # Removing the package has the network daemon take its roots out of the trust store.
 Requires(preun): ca-certificates
+# Tab completion in bash.
+Recommends:     bash-completion
 
 %description
 The autark8s dev platform: namespaces with their networks and services, and
@@ -62,6 +64,11 @@ cp -p %{SOURCE1} .
 
 %build
 CGO_ENABLED=0 GOPROXY=off GOCACHE=$PWD/.cache go build -mod=vendor -buildmode=pie -trimpath -ldflags '-s -w -X main.version=%{version}-%{release}' -o bin/ ./cmd/...
+# The shells' completion, as the built command writes it.
+mkdir completions
+bin/%{name} completion bash > completions/%{name}
+bin/%{name} completion zsh > completions/_%{name}
+bin/%{name} completion fish > completions/%{name}.fish
 
 %install
 install -D -p -m 0755 -t %{buildroot}%{_bindir} bin/*
@@ -71,6 +78,9 @@ install -D -p -m 0644 %{SOURCE2} %{buildroot}%{_sysusersdir}/%{name}.conf
 install -D -p -m 0644 %{SOURCE3} %{buildroot}%{_presetdir}/80-%{name}.preset
 install -D -p -m 0644 %{SOURCE4} %{buildroot}%{_userpresetdir}/80-%{name}.preset
 install -D -p -m 0644 -t %{buildroot}%{_datadir}/%{name} server.schema.json
+install -D -p -m 0644 completions/%{name} %{buildroot}%{_datadir}/bash-completion/completions/%{name}
+install -D -p -m 0644 completions/_%{name} %{buildroot}%{_datadir}/zsh/site-functions/_%{name}
+install -D -p -m 0644 completions/%{name}.fish %{buildroot}%{_datadir}/fish/vendor_completions.d/%{name}.fish
 install -d %{buildroot}/run/%{name}
 (cd vendor && find . -type f \( -name 'LICENSE*' -o -name 'PATENTS*' \) ! -name LICENSE-LOGO -exec install -D -p -m 0644 {} ../licenses/{} \;)
 
@@ -123,6 +133,9 @@ fi
 %{_userunitdir}/autark8s-dev-engined.socket
 %{_sysusersdir}/%{name}.conf
 %{_datadir}/%{name}/
+%{_datadir}/bash-completion/completions/%{name}
+%{_datadir}/zsh/site-functions/_%{name}
+%{_datadir}/fish/vendor_completions.d/%{name}.fish
 %{_presetdir}/80-%{name}.preset
 %{_userpresetdir}/80-%{name}.preset
 %ghost %dir /run/%{name}

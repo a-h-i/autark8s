@@ -9,6 +9,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 
@@ -35,7 +36,10 @@ func syncCommand() *cobra.Command {
 			"trust-manager with the project's roots while `trust.roots` in `autark8s.yaml` names one, " +
 			"and Alloy with the signals and the writer that `observability.ingest` in `autark8s.yaml` and `telemetry.signals` in the cluster's topology file give it. " +
 			"While it does, the cluster's `controllers/kustomization.yaml` and `apps/kustomization.yaml` list the Component that points the platform's callers at the bundle. " +
-			"A cluster that writes to another's ingest, or to one outside the project, runs Alloy once it has its credential, `controllers/" + entail.CredentialFile + "`, which sync then lists in its `controllers/kustomization.yaml`. A cluster that lists Alloy there itself gets none from sync. " +
+			"A cluster that writes to the ingest of another cluster of the project gets its credential, `controllers/" + entail.CredentialFile + "`, from sync when it has no password: the user is the cluster's name and the password is random. " +
+			"Sync brings that user into the list of users the ingest accepts, and a sync of the ingest's cluster brings in every cluster and the hosts. A password that is there is kept and the list follows it; a credential with another user, and that user's line, are left alone. No password is printed. " +
+			"For an ingest outside the project you make the credential, and the cluster runs no Alloy until then. Sync lists the credential in the cluster's `controllers/kustomization.yaml`. A cluster that lists Alloy there itself gets none from sync. " +
+			"When the ingest's address is new, sync names every credential that will be sent there. " +
 			"It also writes `talos/<cluster>/kubernetes-ca.crt` from the cluster's Talos secrets, decrypting the certificate only, so a run after a CA rotation brings it up to date. " +
 			"Then shows what would change in them, the cluster's DNS, and OpenTofu's plan for the cluster's VMs.\n\n" +
 			"The DNS is what `dns` in `autark8s.yaml` and in the cluster's topology file state: the cluster's infra zone `<cluster>.<dns.infra.zone>` with its delegation and the record of `api_hostname`, the app zones in its `dns.app_zones`, and the grants of its `dns.writers`. " +
@@ -47,13 +51,10 @@ func syncCommand() *cobra.Command {
 			"It writes the files, then applies the plan it showed; the files stay written when the apply fails. Commit and push them, and Flux applies them.\n\n" +
 			"When the last data disk goes, TopoLVM goes with it. The dry run names that, and lists the TopoLVM volumes the cluster still holds when it can read them. " +
 			"It names it too when trust-manager comes or goes.\n\n" +
-			"When OpenTofu's plan changes a node's machine config or adds a node, sync reads from each node's machine config which Kubernetes version it names; a new cluster, and any other plan, asks no node. " +
-			"While a node names another than `kubernetes_version`, sync refuses a plan that changes a machine config beyond the version or adds a node: run `autark8s cluster upgrade <cluster>` first. " +
-			"For a plan that carries only the version, it says after OpenTofu's output that the upgrade is still to be run. With no node answering, it refuses nothing and says that it could not read the version.\n\n" +
 			"A data disk or a node you remove from the topology loses its volumes when the plan is applied. Before it asks, the command lists each volume the plan deletes or replaces.\n\n" +
 			"`--check` and `--files-only` run no OpenTofu and need no cluster, so the `repo` role can use them. They leave `kubernetes-ca.crt` as it is, and make no DNS. " +
 			"Both ask the DNS providers' drivers, without their credentials, so the drivers must be installed; `--check` refuses DNS that needs a capability a driver lacks. " +
-			"`--check` needs no age key; `--files-only` needs one only to add a provider's key to TSIG files that exist, or to copy one TSIG file's key into the other.",
+			"`--check` needs no age key, so it does not see an ingest's list that is behind. `--files-only` needs one only to add a provider's key to TSIG files that exist, to copy one TSIG file's key into the other, or to fill in a credential file with empty values; without one it leaves the ingest's list to an admin's `autark8s cluster sync <ingest>`, and says so when it made a password.",
 		Example:           "  autark8s cluster sync ci\n  autark8s cluster sync ci --apply\n  autark8s cluster sync ci --check",
 		Args:              cobra.MaximumNArgs(1),
 		ValidArgsFunction: completion.Names(completion.Cluster),
@@ -74,10 +75,13 @@ func syncCommand() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			switch {
-			case check:
+			if check {
 				return checkFiles(cluster, files)
-			case filesOnly:
+			}
+			if err := files.WithIngestList(cmd.Context(), env); err != nil {
+				return err
+			}
+			if filesOnly {
 				return writeFiles(cmd, env, cluster, files)
 			}
 			s := sync{cmd: cmd, env: env, cluster: cluster, files: files, dns: c}
@@ -149,6 +153,12 @@ func nameAlloy(cmd *cobra.Command, cluster string, files entail.Plan) {
 	for _, line := range report.Alloy(cluster, files.Alloy) {
 		fmt.Fprintln(cmd.OutOrStdout(), "alloy: "+line)
 	}
+	if line := report.Resent(files.Resent); line != "" {
+		fmt.Fprintln(cmd.OutOrStdout(), line)
+	}
+	for _, line := range report.Passwords(files.Passwords) {
+		fmt.Fprintln(cmd.OutOrStdout(), "alloy: "+line)
+	}
 }
 
 // bundleWarning says what becomes of a pod that mounts the bundle once it is gone.
@@ -199,6 +209,10 @@ func (s sync) run() error {
 	}
 	nameUnwritten(s.cmd, s.cluster, s.files)
 	nameAlloy(s.cmd, s.cluster, s.files)
+	// This run needs an admin's key, so a list it does not open is worth a line.
+	if p := s.files.Passwords; len(p.Made) == 0 && len(p.Unopened) > 0 && (p.NoList || slices.Contains(p.Unopened, p.List)) {
+		fmt.Fprintln(out, "alloy: "+report.NotCompared(p))
+	}
 	dnsPlan, err := s.planDNS()
 	if err != nil {
 		return s.withoutPlan(err)
@@ -246,7 +260,7 @@ func (s sync) run() error {
 	}
 
 	planFile := filepath.Join(private, "plan")
-	vmChanges, gapLine, err := s.plan(ctx, root, private)
+	vmChanges, err := s.plan(ctx, root, private)
 	if err != nil {
 		return s.withoutPlan(err)
 	}
@@ -259,13 +273,7 @@ func (s sync) run() error {
 	if err != nil {
 		return err
 	}
-	sayGap := func() {
-		if gapLine != "" {
-			fmt.Fprintln(out, gapLine)
-		}
-	}
 	if !yes {
-		sayGap()
 		return nil
 	}
 
@@ -284,38 +292,30 @@ func (s sync) run() error {
 	if root, err = root.WithCertificate(ctx); err != nil {
 		return err
 	}
-	if err := root.Apply(ctx, planFile, out, errOut); err != nil {
-		return err
-	}
-	sayGap()
-	return nil
+	return root.Apply(ctx, planFile, out, errOut)
 }
 
-// plan makes OpenTofu's plan in private, and says whether it has changes and what to print after it. It refuses a plan
-// that deletes DNS or that guardGap refuses, and names the volumes it deletes.
-func (s sync) plan(ctx context.Context, root tofu.Root, private string) (bool, string, error) {
+// plan makes OpenTofu's plan in private and says whether it has changes. It refuses a plan that deletes DNS, and names
+// the volumes it deletes.
+func (s sync) plan(ctx context.Context, root tofu.Root, private string) (bool, error) {
 	planFile := filepath.Join(private, "plan")
 	root, err := root.WithCertificate(ctx)
 	if err != nil {
-		return false, "", err
+		return false, err
 	}
 	changes, err := root.Plan(ctx, planFile, s.cmd.OutOrStdout(), s.cmd.ErrOrStderr())
 	if err != nil || !changes {
-		return false, "", err
+		return false, err
 	}
 	plan, err := root.ReadPlan(ctx, planFile)
 	if err != nil {
-		return false, "", err
+		return false, err
 	}
 	if err := s.refuseDNSDeletion(plan.DeletedDNS()); err != nil {
-		return false, "", err
-	}
-	gapLine, err := s.guardGap(ctx, private, plan.Machines())
-	if err != nil {
-		return false, "", err
+		return false, err
 	}
 	s.nameDeleted(plan.DeletedVolumes())
-	return true, gapLine, nil
+	return true, nil
 }
 
 // planDNS lists what the cluster's DNS providers hold and what would change; a cluster with no DNS has an empty plan.

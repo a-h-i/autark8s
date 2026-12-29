@@ -112,7 +112,8 @@ func TestJournalRefusalKeepsTheReasonWithoutTerminalControls(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Setenv("PATH", dir)
-	status, out, stderr := cli("service", "logs", "dns", "--namespace", "dev")
+	t.Setenv("AUTARK8S_DEV_NAMESPACE", "dev")
+	status, out, stderr := cli("service", "logs", "dns")
 	if status != 1 || out != "" || !strings.Contains(stderr, "denied[0m") {
 		t.Fatalf("exit %d, output %q, error %q", status, out, stderr)
 	}
