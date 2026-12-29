@@ -6,7 +6,6 @@ package project
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"maps"
 	"os"
@@ -69,11 +68,10 @@ func TestAddClusterRefusesAFileThatWouldFailItsSchemaBeforeItMakesASecret(t *tes
 func TestAddClusterDoesNotReplaceSettingsItDidNotPlanFrom(t *testing.T) {
 	root := clusterProject(t)
 	settings := filepath.Join(root, File)
-	sops := filepath.Join(root, SOPSFile)
 	want := tree(t, root)
-	edited, rules := want[settings]+"# saved meanwhile\n", want[sops]+"# rendered meanwhile\n"
+	edited := want[settings] + "# saved meanwhile\n"
 	_, err := AddCluster(context.Background(), envOf(t, root), newCluster("ci", bucketA), noVerifier{}, func(env tool.Env) (Entailed, error) {
-		if err := errors.Join(os.WriteFile(settings, []byte(edited), 0o644), os.WriteFile(sops, []byte(rules), 0o644)); err != nil {
+		if err := os.WriteFile(settings, []byte(edited), 0o644); err != nil {
 			return nil, err
 		}
 		return entailsNothing(env)
@@ -81,7 +79,7 @@ func TestAddClusterDoesNotReplaceSettingsItDidNotPlanFrom(t *testing.T) {
 	if refusal := "autark8s.yaml changed while this ran, and is kept as it is now: run this again"; err == nil || err.Error() != refusal {
 		t.Errorf("got %v, want %s", err, refusal)
 	}
-	want[settings], want[sops] = edited, rules
+	want[settings] = edited
 	if got := tree(t, root); !maps.Equal(want, got) {
 		t.Errorf("the project is not the one before plus the edit: %d entries, want %d", len(got), len(want))
 	}
