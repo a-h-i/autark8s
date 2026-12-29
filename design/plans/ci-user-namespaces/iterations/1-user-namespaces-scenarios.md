@@ -14,7 +14,7 @@ For [#1915](https://github.com/a-h-i/autark8s/issues/1915), from [the design](..
 - **When** I merge the update to v0.3 and don't sync
 - **Then** new jobs wait at GitHub and don't fail, for up to the 24 hours GitHub lets a job wait
 - **And** a job that already has a runner goes on, unless it needs BuildKit, which is down: then it fails
-- **And** the pods' events name `user-namespaces`, and the release note and the troubleshooting page say what to run
+- **And** the runner pods' events name `user-namespaces`, and BuildKit's say `no space left on device`; the release note and the troubleshooting page quote both and say what to run
 
 _How sure:_ that the new pods don't start was seen in a trial. That jobs wait, and what running jobs do, is read in the source and in GitHub's documentation. The live run decides, and the note follows it.
 
