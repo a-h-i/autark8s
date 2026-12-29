@@ -158,9 +158,12 @@ func showServices(w io.Writer, asJSON bool, answer any, services []protocol.Serv
 	return table.Flush()
 }
 
-// serviceStatus is a service's state, and says when its certificate has ended, which its next start replaces.
+func certificateEnded(s protocol.Service) bool {
+	return s.CertificateEnds != nil && time.Now().After(*s.CertificateEnds)
+}
+
 func serviceStatus(s protocol.Service) string {
-	if s.CertificateEnds != nil && time.Now().After(*s.CertificateEnds) {
+	if certificateEnded(s) {
 		return string(s.State) + ", its certificate ended"
 	}
 	return string(s.State)

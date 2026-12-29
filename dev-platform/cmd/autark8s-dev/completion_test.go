@@ -67,6 +67,8 @@ func TestTabOffersNames(t *testing.T) {
 	for line, want := range map[string][]string{
 		"namespace rm ":                            {"dev", "other"},
 		"service start --namespace ":               {"dev", "other"},
+		"status --namespace ":                      {"dev", "other"},
+		"status ":                                  nil,
 		"server create --namespace ":               {"dev", "other"},
 		"server stop ":                             {host, "srv-0001\tother, stopped"},
 		"server reset ":                            {host},

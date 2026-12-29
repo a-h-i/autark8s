@@ -44,6 +44,8 @@ func (l *commandLine) tree() *cobra.Command {
 		return group(cmd, args)
 	}
 	root.AddCommand(
+		l.textLeaf(statusCommand, "status --namespace <name>", "show a namespace and what runs in it",
+			"Show the network, servers and services of a namespace, with login commands, endpoints and help for failures."),
 		l.namespaces(), l.servers(), l.vswitches(), l.services(), l.zones(), l.records(),
 		l.repositories(), l.gitKeys(), l.buckets(), l.users(), l.rootCA(),
 	)

@@ -737,6 +737,7 @@ autark8s-dev server create --image ~/images/debian-13-genericcloud-amd64.qcow2
 - **Cache.** Downloads are stored by content under `$XDG_CACHE_HOME/autark8s-dev/images` (normally `~/.cache/autark8s-dev/images`). Old versions stay there for concurrent orders. You can empty this directory when no order is in progress.
 
 ```sh
+autark8s-dev status [--namespace <name>]
 autark8s-dev namespace create <name> [--gateway <address/prefix> ...] [--json]
 autark8s-dev namespace ls [--json]
 autark8s-dev namespace up <name> [--json]
@@ -894,6 +895,7 @@ autark8s-dev vswitch attach vsw-91c2 srv-7f3a
 ssh root@198.51.100.10 'dev=$(grep -lx 02:00:00:00:00:01 /sys/class/net/*/address | cut -d/ -f5) && ip link add link "$dev" name vsw type vlan id 4000 && ip address add 10.10.0.10/24 dev vsw && ip link set vsw up'
 ```
 
+- `status` shows the namespace's network state, the SSH command for each running server and the endpoint of each service. It shows how to start a stopped server or read the console or log after a failure.
 - `namespace ls` prints a table of each namespace's name, gateways, suffix and status: `up`, `down` (its network or its link is gone) or `creating`.
 - `server console <id>` prints the last 100 lines of the serial console. If the VM failed, the command first shows its journal, since the console may still show an earlier boot. `service logs dns --namespace dev` prints the last 100 journal entries of the DNS service, even after it fails or stops. Use the same command with another service kind for its log. Add `-f` to follow either until Ctrl+C. Both print text only. The command reads your own journal or console file and drops terminal controls. **Logs can contain secrets.** Check the output before sharing it.
 - `server ls` prints a table of each server's ID, name, namespace, address, hardware in short, and status: the VM's state, or `creating` or `removing`. `server show` prints every field of one server, with its unit, uplink, files, console and vSwitches, and the MAC address and serials the engine made: the guest finds its uplink by the one, and its drives' names end in the others.

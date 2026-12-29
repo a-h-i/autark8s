@@ -68,6 +68,8 @@ func (l *commandLine) addCompletion(root *cobra.Command) {
 	for _, cmd := range root.Commands() {
 		switch cmd.Name() {
 		case "help":
+		case "status":
+			completeCommand(cmd, nil)
 		case "completion":
 			group := l.group("completion", cmd.Short, cmd.Long)
 			cmd.Args, cmd.RunE, cmd.FParseErrWhitelist = group.Args, group.RunE, group.FParseErrWhitelist
