@@ -46,7 +46,7 @@ How every cluster and host is observed: one observability cluster that all of th
     - Why Pure Git reviews happen on the host: Pure Git uses no provider API, so Grafana cannot open the pull request ([research](../research/grafana.md#git-sync)). Rejected: requiring automated pull requests on every Git host.
   - **Platform dashboards keep their paths, and `dashboards/project/` is the adopter's.** Grafana's platform folders stay as they are, and no shipped file moves in an existing project. Rejected: `dashboards/autark8s/` for platform files, which marks ownership but moves every platform folder and every shipped file.
   - **Plugins are listed in the chart's values,** never installed from the UI, and usage reporting is off.
-- **It watches itself.** It runs Alloy like every cluster, which writes straight to the stores inside the cluster, in the tenant `observability`.
+- **It watches itself.** It runs Alloy like every cluster, which writes straight to the stores inside the cluster, in the tenant named after it.
 - **Buckets and their credential are the admin's to create:** one bucket each for Mimir, Loki and Tempo, named in the cluster's folder, and one credential for all three.
 
 ### Data sources

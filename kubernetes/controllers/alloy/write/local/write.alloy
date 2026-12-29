@@ -1,11 +1,11 @@
-// The observability cluster writes to its own backends, in the tenant
-// `observability`, with no credential. Metrics carry the region; logs
-// also the node's name and zone (labelling convention).
+// The observability cluster writes to its own backends, in the tenant named
+// after it, with no credential. Metrics carry the region; logs also the
+// node's name and zone (labelling convention).
 
 prometheus.remote_write "default" {
   endpoint {
     url     = "http://mimir-gateway.lgtm.svc.cluster.local/api/v1/push"
-    headers = { "X-Scope-OrgID" = "observability" }
+    headers = { "X-Scope-OrgID" = sys.env("CLUSTER_NAME") }
   }
   external_labels = {
     cluster = sys.env("CLUSTER_NAME"),
@@ -16,7 +16,7 @@ prometheus.remote_write "default" {
 loki.write "default" {
   endpoint {
     url       = "http://loki.lgtm.svc.cluster.local:3100/loki/api/v1/push"
-    tenant_id = "observability"
+    tenant_id = sys.env("CLUSTER_NAME")
   }
   external_labels = {
     cluster = sys.env("CLUSTER_NAME"),
@@ -29,6 +29,6 @@ loki.write "default" {
 otelcol.exporter.otlphttp "default" {
   client {
     endpoint = "http://tempo.lgtm.svc.cluster.local:4318"
-    headers  = { "X-Scope-OrgID" = "observability" }
+    headers  = { "X-Scope-OrgID" = sys.env("CLUSTER_NAME") }
   }
 }
