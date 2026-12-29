@@ -124,75 +124,60 @@ type sequenceState int
 const (
 	inText sequenceState = iota
 	afterEscape
-	inIntermediates
 	atControlSequence // just after ESC [
-	inControlSequence
+	inSequence
 	inControlString
 )
 
 // sequenceFilter removes terminal control sequences from a stream; none lasts past its line, so any line may start the stream.
-type sequenceFilter struct{ state sequenceState }
+type sequenceFilter struct {
+	state sequenceState
+	final rune // the lowest rune that ends the sequence
+}
 
 // text is what to print for the stream's next rune, which is never a terminal control.
 func (f *sequenceFilter) text(ch rune) string {
-	switch ch {
-	case '\n':
+	// A C1 control is one rune for ESC and another.
+	if ch >= 0x80 && ch <= 0x9f {
+		f.state, ch = afterEscape, ch-0x40
+	}
+	switch {
+	case ch == '\n':
 		f.state = inText
-		return "\n"
-	case 0x1b:
+	case ch == 0x1b:
 		f.state = afterEscape
 		return ""
-	case 0x18, 0x1a, 0x9c: // CAN, SUB and the string terminator
+	case ch == 0x18 || ch == 0x1a: // CAN and SUB cancel a sequence
 		f.state = inText
 		return ""
-	case 0x9b:
-		f.state = inControlSequence
-		return ""
-	case 0x90, 0x98, 0x9d, 0x9e, 0x9f:
-		f.state = inControlString
-		return ""
-	}
-	switch f.state {
-	case inControlString:
+	case f.state == inControlString:
 		if ch == '\a' {
 			f.state = inText
 		}
 		return ""
-	case afterEscape:
+	case ch < ' ' || ch > '~': // no part of a sequence
+	case f.state == afterEscape:
 		switch {
 		case ch == '[':
-			f.state = atControlSequence
-			return ""
+			f.state, f.final = atControlSequence, '@'
 		case strings.ContainsRune("]PX^_", ch):
 			f.state = inControlString
-			return ""
-		case ch >= ' ' && ch <= '/':
-			f.state = inIntermediates
-			return ""
-		case ch >= '0' && ch <= '~':
+		case ch < '0':
+			f.state, f.final = inSequence, '0'
+		default:
 			f.state = inText
-			return ""
 		}
-	case inIntermediates:
-		if ch >= ' ' && ch <= '~' {
-			if ch >= '0' {
-				f.state = inText
-			}
-			return ""
-		}
-	case atControlSequence, inControlSequence:
-		// Another writer's line, such as a kernel timestamp, can cut into a sequence: its bracket is text.
-		if ch == ' ' && f.state == atControlSequence {
+		return ""
+	// Another writer's line, such as a kernel timestamp, can cut into a sequence: its bracket is text.
+	case f.state == atControlSequence && ch == ' ':
+		f.state = inText
+		return "[ "
+	case f.state != inText && ch != '[':
+		f.state = inSequence
+		if ch >= f.final {
 			f.state = inText
-			return "[ "
 		}
-		if ch >= ' ' && ch <= '~' && ch != '[' {
-			f.state = inControlSequence
-			if ch >= '@' {
-				f.state = inText
-			}
-			return ""
-		}
+		return ""
 	}
 	if logRune(ch) < 0 {
 		return ""
