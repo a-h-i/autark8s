@@ -299,6 +299,36 @@ func TestAwaitAnswersWhatAUnitThatEndsSaidInItsLastRunAlone(t *testing.T) {
 	}
 }
 
+func TestAwaitLeavesNoUnitWhoseQEMUNeverAnswered(t *testing.T) {
+	limit := awaitLimit
+	t.Cleanup(func() { awaitLimit = limit })
+	for _, c := range []struct {
+		name, want     string
+		limit, request time.Duration
+		ended          error
+	}{
+		{"at the limit", "did not answer within 300ms", 300 * time.Millisecond, time.Minute, nil},
+		{"when the request ends first", "the request ended while", time.Minute, 300 * time.Millisecond, context.DeadlineExceeded},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			u := testUnit(t, "hangs")
+			awaitLimit = c.limit
+			if err := runUnit(context.Background(), u, nil, []string{"/bin/sleep", "300"}); err != nil {
+				t.Fatal(err)
+			}
+			ctx, cancel := context.WithTimeout(context.Background(), c.request)
+			defer cancel()
+			err := Systemd{}.Await(ctx, u, filepath.Join(t.TempDir(), "none.qmp"))
+			if err == nil || !strings.Contains(err.Error(), c.want) || (c.ended != nil && !errors.Is(err, c.ended)) {
+				t.Errorf("answered %v, want %q", err, c.want)
+			}
+			if states, err := (Systemd{}).States(context.Background(), []string{u}); states[u] != protocol.VMStopped {
+				t.Errorf("the unit is left %s, %v", states[u], err)
+			}
+		})
+	}
+}
+
 func TestAwaitTellsAQEMUThatRunsFromOneThatCannotOpenItsDrive(t *testing.T) {
 	qemu, err := exec.LookPath("qemu-system-x86_64")
 	if err != nil {

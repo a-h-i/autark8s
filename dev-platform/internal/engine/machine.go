@@ -31,7 +31,8 @@ type Machines interface {
 	// Start runs QEMU with args as a unit inside a namespace's network; a failed unit of that name is forgotten first.
 	Start(ctx context.Context, unit string, in Entry, args []string) error
 	// Await waits until a started unit's QEMU answers on its QMP socket, which it does once it has opened all it was
-	// given; when the unit ends first, it fails with what QEMU said.
+	// given; when the unit ends first, it fails with what QEMU said. A unit that has not answered when the wait ends is
+	// killed.
 	Await(ctx context.Context, unit, qmp string) error
 	// States reads each unit's state now; a unit systemd does not hold is stopped.
 	States(ctx context.Context, units []string) (map[string]protocol.VMState, error)
@@ -276,11 +277,11 @@ func runUnit(ctx context.Context, unit string, properties, command []string) err
 		"--property=KillSignal=SIGKILL", fmt.Sprintf("--property=TimeoutStopSec=%dms", unitStopLimit.Milliseconds())}, properties...), command)
 }
 
-// awaitLimit bounds the wait for a started QEMU to answer, and awaitPoll is how often it is asked.
-const (
-	awaitLimit = 30 * time.Second
-	awaitPoll  = 20 * time.Millisecond
-)
+// awaitLimit bounds the wait for a started QEMU to answer.
+var awaitLimit = 30 * time.Second
+
+// awaitPoll is how often a started QEMU is asked.
+const awaitPoll = 20 * time.Millisecond
 
 func (s Systemd) Await(ctx context.Context, unit, qmp string) error {
 	waiting, cancel := context.WithTimeout(ctx, awaitLimit)
@@ -295,13 +296,25 @@ func (s Systemd) Await(ctx context.Context, unit, qmp string) error {
 			return fail(protocol.CodeInternal, "QEMU ended as %s started: %s(journalctl --user -u %s says more)", unit, lastWords(ctx, unit), unit)
 		}
 		select {
-		case <-ctx.Done():
-			return ctx.Err()
 		case <-waiting.Done():
-			return fail(protocol.CodeInternal, "%s runs, but its QEMU did not answer within %s (journalctl --user -u %s says more)", unit, awaitLimit, unit)
+			return s.giveUp(ctx, unit)
 		case <-time.After(awaitPoll):
 		}
 	}
+}
+
+// giveUp kills a unit whose QEMU did not answer, so that the next start is a new one, and says why the wait ended.
+func (s Systemd) giveUp(ctx context.Context, unit string) error {
+	cut, cancel := context.WithTimeout(context.WithoutCancel(ctx), killTimeout)
+	defer cancel()
+	left := "its power was cut"
+	if err := s.Kill(cut, unit); err != nil {
+		left = fmt.Sprintf("its power could not be cut: %v", err)
+	}
+	if err := ctx.Err(); err != nil {
+		return fmt.Errorf("the request ended while the engine waited for QEMU to answer in %s, and %s: %w", unit, left, err)
+	}
+	return fail(protocol.CodeInternal, "QEMU did not answer within %s in %s, and %s (journalctl --user -u %s says more)", awaitLimit, unit, left, unit)
 }
 
 // journalLimit bounds the wait for the journal to hold what a unit that just ended wrote.
