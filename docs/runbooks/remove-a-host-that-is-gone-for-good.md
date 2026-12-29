@@ -89,7 +89,7 @@ When every cluster is back, go to step 6.
 
 ### Sync it
 
-With a [Kubernetes upgrade](../procedures/upgrade-kubernetes.md) still to be run or stopped halfway, a VM this sync creates joins on the file's version, and across a minor the sync can [refuse](../../design/kubernetes-upgrades.md#what-sync-holds) the plan. Before this sync, set `kubernetes_version` back to the oldest version an API server runs, which the sync names when it refuses, and commit it. With no control plane left nothing names it, and the sync does not refuse: set the version the file held before the change that no upgrade finished. Once the cluster is whole, set it forward again and run the upgrade. This was not run.
+With a [Kubernetes upgrade](../procedures/upgrade-kubernetes.md) still to be run or stopped halfway, a VM this sync creates joins on the file's version, and across a minor the sync can [refuse](../../design/kubernetes-upgrades.md#what-sync-holds) the plan. While a control plane runs, set `kubernetes_version` back to the oldest version an API server runs before this sync, which the sync names when it refuses, and commit it. Once the cluster is whole, set it forward again and run the upgrade. With no control plane left, leave it at the version the upgrade was going to: the sync checks nothing, and a kubelet must not be newer than an API server. This was not run.
 
 **Answer yes only when** the plan creates VMs just for what you moved, and the network and Talos ISO on a host new to the cluster; it neither creates nor replaces `talos_cluster`, and destroys nothing but the `talos_machine` of a worker you dropped. Otherwise answer no and stop.
 
