@@ -32,7 +32,7 @@ if [[ ${!#} == --help ]]; then
   # As a build without help for each command answers: the whole text, on stderr.
   order="--description <file>"
   [[ -z ${STUB_OLD:-} ]] || order="--memory <size>"
-  echo "  server create --namespace <name> [--name <name>] $order --image <path> --address <address> --ssh-key <public key file>" >&2
+  echo "  server create [--namespace <name>] [--name <name>] [$order] --image <path-or-https-url> [--image-checksum <hex>] [--address <address>] [--ssh-key <public key file> ...] [--resolver <address>] [--no-wait] [--json]" >&2
   [[ -n ${STUB_NO_SWITCH:-} ]] || echo "vswitch create vswitch attach" >&2
   [[ -n ${STUB_NO_CLUSTER:-} ]] || echo "service show dns|git|acme|s3|registry|oidc user add" >&2
   exit 0
