@@ -41,6 +41,20 @@ Read on 2026-12-29 in the platform's files and upstream's source. Nothing was ru
 - **What restarts,** from the reviewer's render of the pinned charts with the platform's values: a tenant's override in Tempo changes the config checksum of its pod; a changed default does so in Loki, and in Mimir on 15 pod templates; a tenant's override in Mimir or Loki changes the runtime ConfigMap only.
 - **Tempo's default period is a Go duration,** which has no `d`; a tenant's is a Prometheus duration and takes it (`tempodb/config.go`, `modules/overrides/config.go`, read by the reviewer).
 
+## The periods through a ResourceSet
+
+From a spike on 2026-12-29 with the pinned helm, kustomize and flux-operator and the three pinned charts. Rendered and read; nothing ran on a cluster.
+
+- **Flux merges the values a HelmRelease reads from a ConfigMap first, and its own `spec.values` over them** (helm-controller 1.7.3 of Flux 2.10.2; ran its merge function). Maps merge and lists are replaced. So with the periods in the platform's `spec.values` a rendered default, `ci` or `hosts` has no effect, and with them removed a person's patch of `spec.values` wins over the rendered ones.
+- **One input can hold a map of tenants and the template loops over it** (ran `flux-operator build resourceset`). One input per tenant cannot fill one ConfigMap.
+- **`helm template` of the three charts with the rendered values** showed every period of a test case: defaults, `hosts`, a cluster with three of its own, and an audit rule only for the cluster that states another audit period.
+- **A ConfigMap that is optional and missing gives the chart's own periods:** a day in Tempo, forever in Mimir and Loki (read).
+- **Flux reconciles a HelmRelease at once when a ConfigMap it reads changes,** if the ConfigMap carries `reconcile.fluxcd.io/watch: Enabled`; otherwise at its interval (read).
+- **A ResourceSet reads inputs only from its own namespace** (read).
+- **Moving to this arrangement with no tenant stated changes no pod template** (compared the renders).
+- **Flux does not substitute `${...}` in these three HelmReleases;** each turns it off.
+- **Only a cluster shows:** a HelmRelease waiting and then upgrading, the reconcile at once, and each store taking the config and reporting the periods.
+
 ## Signing in with tokens
 
 From the spike of [#1748](https://github.com/a-h-i/autark8s/issues/1748), run on 2026-12-29 on the `full` stage with Envoy Gateway 1.10.1 and Alloy 1.23.0, a second cluster in kind, and a local gateway for the cases that break things. Its scripts are on the branch `ingest-sign-in-spike`. Seen live unless marked read.

@@ -79,7 +79,7 @@ kubernetes/<ingest>/apps/lgtm/
 
 - **Outcome:** a person states how long a signal is kept, in the project, and edits no store's patch.
 - **Release:** v0.3, built after iteration 5.
-- **A spike comes first,** as the ResourceSet has only made the pools so far: how each of the three charts takes values from a ConfigMap beside the platform's own and a person's patch, and which of them wins; what a stack gets with no input; what a changed ConfigMap restarts or reloads, and when Flux notices it; and that the checks can render it offline.
+- **A spike showed the approach offline** ([findings](findings.md#the-periods-through-a-resourceset)). What only a cluster shows is under "Shown by".
 
 **What is stated**
 
@@ -106,11 +106,12 @@ telemetry:
 
 **What is derived**
 
-Sync writes data only: one input with the project's periods and each cluster's own, into `apps/lgtm/generated/` of every cluster of the project that runs LGTM. A ResourceSet in the platform renders from it a values ConfigMap for each store, which the store's HelmRelease reads. This is how the load-balancer pools are made today.
+Sync writes data only, as it does for the load-balancer pools: the stated periods, as a patch of one input the platform ships. A ResourceSet in the platform renders from that input a values ConfigMap for each store, which the store's HelmRelease reads.
 
+- **The platform's input holds the defaults,** so a stack sync has written nothing for keeps today's periods. Sync writes into `apps/lgtm/generated/` of every cluster of the project that runs LGTM; for the ingest's cluster that is the folder of iteration 5.
 - **The platform owns the shape of the values,** so it changes with the platform and not with files in the project.
-- **The HelmReleases stay ordinary objects.** A person's patch of one still applies, and wins.
-- **For the ingest's cluster the folder is that of iteration 5;** a stack that is no longer the ingest keeps its periods the same way.
+- **The periods leave the HelmReleases' own values.** Flux lays those over the values it reads from a ConfigMap, so they would win. A person's patch of a HelmRelease's values still applies, and wins.
+- **A HelmRelease waits for its ConfigMap** and never falls back to the chart's own periods, which are a day for Tempo and forever for Mimir and Loki.
 - **A cluster's own period is read from its topology file,** whatever it sends.
 
 What the values say:
@@ -124,7 +125,7 @@ What the values say:
 | an `audit` unlike `clusters`' |                    | that tenant's audit rule              |                      |
 | a cluster's own `traces`      |                    |                                       | that tenant's period |
 
-- **The project is the one source of a tenant's period.** The platform's files name no tenant: their `hosts` and `ci` overrides go. They keep the three store-wide values, since without one Mimir and Loki keep forever and Tempo's chart keeps a day, and the rendered values always state over them.
+- **The platform's files name no cluster:** the `ci` override goes.
 - **A tenant gets an audit rule of its own only when its audit period differs from `clusters`'.** With the same period it reads the default rule, and so does a person's patch of that rule.
 - **A period that becomes shorter is named by sync** before anything is written: the tenant, the signal, the old and the new period, and that data older than the new one is deleted for good once the change reaches the cluster. A cluster whose topology file is gone falls to `clusters`' periods, and is named the same way.
 - **An ingest outside the project:** nothing is derived. The commands warn that the stated retention has no effect here and refuse nothing, as a project may apply it elsewhere itself.
@@ -135,12 +136,15 @@ What the values say:
 - A person's own patch of a period is named, with the key that now states it. It is left in place.
 - The periods are derived in the same step, for every cluster that runs LGTM, so the hosts' year is never missing between the release and the first sync.
 
-- **Shown by:** on the `full` stage, each store reports the stated periods for the default, for `hosts` and for a cluster with its own, traces among them, with no pod restarted by hand. Sync names a shorter period before it writes. The reference project and the fixtures state nothing and keep today's periods.
+- **Shown by:** on the `full` stage, a HelmRelease waits for its ConfigMap and then upgrades, a changed period reaches the store without waiting for the interval, and each store reports the stated periods for the default, for `hosts` and for a cluster with its own, traces among them, with no pod restarted by hand. Sync names a shorter period before it writes. The reference project and the fixtures state nothing and keep today's periods.
 - **Watch:**
-  - **The hosts' year exists only in what is derived.** A stack whose derived folder is behind keeps the hosts' data 30 days, and what goes is gone: the update derives, and `cluster-files` fails while a folder is behind, on a stack that is not the ingest too.
   - **Loki:** a tenant with an audit rule of its own no longer reads the default rules. When one is needed and a person patched the default rules, sync and the update name the patch and stop. A rule's period is a day or more ([findings](findings.md#retention-in-the-three-stores)).
   - **Tempo:** a tenant's override does not merge with the defaults, so the template repeats the platform's defaults for it. A person's own patch of those defaults would not reach a cluster that states `traces`: sync names it. This path has no call site or test in the repo today.
-  - **A ResourceSet with no input deletes what it made** ([research](../../research/flux-operator.md)). Here that is three ConfigMaps, never a store.
+  - **A ResourceSet with no input deletes what it made** ([research](../../research/flux-operator.md)). Here that is three ConfigMaps, never a store, and the platform's input is always there.
+  - **A patch that sets a HelmRelease's `valuesFrom` replaces the list,** and the store would lose its periods. No starter or runbook does that today.
+  - **The `helm-values-refs` check wants every such ConfigMap in the Kustomize build,** where a rendered one is not.
+  - **The ConfigMaps carry Flux's watch label,** or a changed period waits for the HelmRelease's next interval.
+  - The checks can render the ConfigMaps offline as the pools' check does, and have to compare the values with what is stated: a schema sees only a ConfigMap.
   - **Zero is refused,** by the schema and the commands: it means forever in Mimir and Loki, and in Tempo it deletes every finished block.
   - **Restarts:** a changed default restarts the store's pods, and so does any tenant's period in Tempo; a tenant's period in Mimir and Loki does not. The derived defaults are spelled as the platform spells them (`30d`, `720h`, `336h`), so a project that states nothing restarts nothing. Tempo's default takes hours, not days.
   - **A cluster's `telemetry` allows only `signals` today, and requires it:** the schema, the reader, the signal editor and the v0.2.4 update step all assume it. The editor's check that nothing else changed leaves all of `telemetry` out.
