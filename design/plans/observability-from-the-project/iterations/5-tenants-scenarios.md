@@ -2,7 +2,7 @@ Status: approved 2026-12-29
 
 # The ingest knows its tenants: scenarios
 
-Iteration 5 of [the plan](../design.md#5-the-ingest-knows-its-tenants). What was decided about it is in [the decisions](../decisions.md#the-ingests-tenants). ★ marks the critical scenarios, to be read one by one.
+Iteration 5 of [the plan](../design.md). What was decided about it is in [the decisions](../decisions.md#the-ingests-tenants). ★ marks the critical scenarios, to be read one by one.
 
 - **The ingest** is the cluster of the project that `observability.ingest.cluster` names. It is called `mon` below. A `url` alone is an ingest outside the project.
 - **A tenant** is each cluster that sends to the ingest, the ingest's own cluster, the hosts together, and every name with a config of its own.

@@ -124,13 +124,16 @@ The ingest's cluster has to know its tenants: Mimir takes an Alertmanager config
 - **The tenants are** the ingest's cluster, each cluster that states signals, the hosts, and each name with a config of its own in `apps/lgtm/alertmanager/`. The last is how a writer from another project becomes one.
 - **Any cluster's sync brings the whole folder in line,** so two branches can only conflict in derived files, which a sync settles.
 - **A person's config wins,** and is copied as it is, so a tenant has one config and never a merge of two.
-- **A tenant without a destination gets a config that sends nowhere.** Without any config Mimir gives it no Alertmanager, and every notification of its rules fails, which `MimirAlertsNotDelivered` reports as if something were broken.
+- **A tenant without a destination gets a config that sends nowhere.** Without any config Mimir tries to store its fallback config for the tenant, which our read-only config storage refuses. The tenant then has no Alertmanager, and every notification of its rules fails, which `MimirAlertsNotDelivered` reports as if something were broken.
 - **A Slack key counts once it has a value.** The config names the key's file, and one that names a missing file is not rendered at all. sops leaves an empty value in clear, so the command sees it without a key.
 - **It is a component,** so the person's own patches apply after it and win.
 - **The derived data sources are pruned:** Grafana deletes one when its tenant goes.
 - **A tenant that goes is named, and nothing stored is deleted.** Its rules stay in Mimir and Loki until a person deletes them.
 - **A project that still makes the configs' ConfigMap itself is refused,** before a command writes a second one of that name.
 - **Rejected: the lists as starter files,** written once. Each new writer needed four edits, and one that was forgotten lost its alerts with no word.
+- **Rejected: a sync that adds what is missing to the person's files.** It never corrects a list, and it edits files a person owns.
+- **Rejected: a config that sends nowhere for a cluster that is gone,** until a person removes it. Something would have to remember a cluster the project no longer has.
+- **Rejected: the ingest is whichever cluster runs LGTM.** A writer may come before LGTM, and an ingest outside the project has no such cluster.
 
 ### What decides a cluster's Alloy
 
