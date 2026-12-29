@@ -730,27 +730,21 @@ def main(command):
     status = 1
     for number in (signal.SIGINT, signal.SIGTERM, signal.SIGHUP):
         signal.signal(number, on_signal)
-    try:
-        with work_folder() as work:
-            notes = None
-            if os.path.basename(command[0]) == "bats":
-                notes = notes_file(root, task, info)
-                command = [*command, "--report-formatter", "tap", "--output", work]
-            try:
-                with interruptible():
-                    status = run_checked(root, task, task_file, info, command, work, source_files)
-            finally:
-                if status:
-                    remove_outputs(root, info)
-                if notes:
-                    write_notes(notes, task, work)
-    finally:
-        # A signal that came during the cleanup fails a run that had passed.
-        if SIGNALS:
-            if not status:
+    with work_folder() as work:
+        notes = None
+        if os.path.basename(command[0]) == "bats":
+            notes = notes_file(root, task, info)
+            command = [*command, "--report-formatter", "tap", "--output", work]
+        try:
+            with interruptible():
+                status = run_checked(root, task, task_file, info, command, work, source_files)
+        finally:
+            if status:
                 remove_outputs(root, info)
-            status = 128 + SIGNALS[0]
-    return status
+            if notes:
+                write_notes(notes, task, work)
+    # A signal that came during the cleanup fails the run too: mise stops at SIGTERM only for a task that failed.
+    return 128 + SIGNALS[0] if SIGNALS else status
 
 
 if __name__ == "__main__":
