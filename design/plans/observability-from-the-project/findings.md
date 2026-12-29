@@ -26,3 +26,17 @@ Read on 2026-12-29 in the source of Mimir 3.2.7, the version of the pinned chart
 - To use it for a tenant with no config, Mimir first stores an empty config for the tenant (`pkg/alertmanager/multitenant.go`, `alertmanagerFromFallbackConfig`).
 - The platform keeps the configs in local storage (`cli/internal/component/starters/lgtm/alertmanager-patch.yaml:18-21`), which is read-only (`pkg/alertmanager/alertstore/local/store.go`, `SetAlertConfig`). The store fails, and Mimir answers that tenant's requests with a 500, "Failed to initialize the Alertmanager".
 - A config that is there and blank takes the fallback without a write (`multitenant.go`, `setConfig`).
+
+## Signing in with tokens
+
+From the spike of [#1748](https://github.com/a-h-i/autark8s/issues/1748), run on 2026-12-29 on the `full` stage with Envoy Gateway 1.10.1 and Alloy 1.23.0, a second cluster in kind, and a local gateway for the cases that break things. Its scripts are on the branch `ingest-sign-in-spike`. Seen live unless marked read.
+
+- **The gateway checks a token against keys given inline,** with no URL to fetch (`SecurityPolicy`, `jwt.providers[].localJWKS`). A policy takes at most 16 providers; a second route with its own policy goes past that.
+- **One provider per tenant, and a rule that ties the provider to `X-Scope-OrgID`,** keeps writers apart: 25 local cases and the ingest's real stores, none passed as another. The writer sends its tenant and the gateway checks it; today the gateway sets it.
+- **A key set that is not JSON, or has no keys, is accepted by the policy and rejected by Envoy,** which then keeps the old listener. After a restart of the gateway there is none. The password list has the same flaw upstream (envoyproxy/gateway#10494, read).
+- **Alloy drops what a 401 refuses and retries what a 503 refuses.** With the refusals turned into 503 (`BackendTrafficPolicy`, `responseOverride`), nothing was lost across an ended token or a writer's API server that was down.
+- **A cluster:** Alloy reads the service account token again for each request (`bearer_token_file`; traces through `local.file` and `otelcol.auth.bearer`), and went through renewals with no restart. The issuer is the cluster's API endpoint. The key set derived from `certs.k8sserviceaccount.key` in the cluster's Talos secrets equals the one the cluster serves. The kubelet renews at 80% of a token's life or after 24 hours (read), so 48 hours leaves a day for an API server that is down.
+- **A host:** a timer signed a token with an Ed25519 key kept on the host, and Alloy read each new one, with SELinux enforcing. Hosts have no `openssl` command. A one-hour token with no "not before" time passed with the clock 15 minutes off either way.
+- **Both schemes at once:** one policy cannot hold both (envoyproxy/gateway#8491, read). A second route that repeats the paths and matches a bearer token can. A host went from password to token by a reload with no line lost.
+- **A stronger hash is not coming soon:** envoyproxy/gateway#8969 and envoyproxy/envoy#36278 are open with no milestone (read on 2026-12-29).
+- **Not tried:** the platform's own Alloy releases and `autark8s update` in this scheme, a host's reboot, a clock that is really off, the renewal after 24 hours, several replicas of the gateway.

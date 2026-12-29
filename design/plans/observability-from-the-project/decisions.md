@@ -48,7 +48,32 @@ The decisions behind [a cluster's Alloy](../../observability/observability.md#wh
 - **Why:** it needs nothing that remembers a cluster the project no longer has.
 - **Rejected:** keeping a config that sends nowhere for the tenant until a person removes it.
 
-### The fix first, then the spike, then the iterations
+### The token sign-in before Slack by command
 
-- **Decided (maintainer, 2026-12-29):** the fix for #1683 is built now. The spike of #1748 comes before iteration 5 (the derived lists) and iteration 6 (Slack by command).
-- **Why:** a fix does not wait behind a spike, and the design of 5 sharpens what the spike has to answer.
+- **Decided (maintainer, 2026-12-29):** the order is iteration 5, then 7, 8 and 9, then 6.
+- **Why:** the tenants' keys go into the folder iteration 5 derives, and iteration 6 only saves typing a key name.
+
+## How writers sign in
+
+### Tokens for the project's own ingest
+
+- **Decided (maintainer, 2026-12-29):** a cluster and a host of the project sign in with a token they renew themselves. The ingest keeps their public keys. Passwords stay only for an ingest outside the project.
+- **Why:** the gateway reads no password hash but unsalted SHA-1, and a stronger one is not coming soon upstream. A token ends by itself, and nothing secret about a writer is in the project or at the ingest.
+- **Rejected:** client certificates: they work at the gateway, but need a private CA that the platform runs, backs up and keeps reachable at every renewal, and it runs none today. Reopen if the platform gets one anyway. Waiting for bcrypt: no date. Rotating passwords by command: the hash stays.
+
+### Each host has a key of its own
+
+- **Decided (maintainer, 2026-12-29):** every host signs with its own key, and its public half goes through the project to the ingest. That each new host changes the ingest's cluster is accepted.
+- **Why:** no secret in git, and a lost host is shut out alone.
+- **Rejected:** one key for all hosts, encrypted in the project like today's password: a new host would change nothing at the ingest, but one lost host means a new key for all. A certificate from step-ca: needs the CA running at each renewal.
+
+### `autark8s-host` depends on `openssl`
+
+- **Decided (maintainer, 2026-12-29):** the host package pulls in `openssl` to sign the token.
+- **Why:** hosts have neither it nor another signer, and it is 1.2 MB from the distribution's own repository.
+- **Rejected:** a small signing program of our own in the package.
+
+### Iteration 9 removes most of iteration 4
+
+- **Decided (maintainer, 2026-12-29):** the commands that make passwords are removed once the writers sign in with tokens.
+- **Why:** making them by command was right for the scheme of the time, and it carries the project until the update replaces it.

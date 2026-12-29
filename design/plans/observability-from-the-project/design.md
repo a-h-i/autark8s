@@ -4,24 +4,19 @@ Status: approved 2026-12-26
 
 The [outline](outline.md) says what is wanted, [findings](findings.md) what the code does today, and [decisions](decisions.md) what was turned down.
 
-Iterations 1 to 4 are built and described in the observability design: [a cluster's Alloy and its signals by command](../../observability/observability.md#what-decides-a-clusters-alloy), [a host's Alloy](../../observability/observability.md#7-what-runs-on-a-host), and [the writers' passwords](../../observability/observability.md#who-makes-a-password). This page holds what is still to be built.
+Iterations 1 to 4 and the fix that made the ingest cluster's tenant its own name are built and described in the observability design: [a cluster's Alloy and its signals by command](../../observability/observability.md#what-decides-a-clusters-alloy), [a host's Alloy](../../observability/observability.md#7-what-runs-on-a-host), and [the writers' passwords](../../observability/observability.md#who-makes-a-password). This page holds what is still to be built.
 
 ## Goals
 
 - One fact says where the project's telemetry goes, and a project that does not state it sends nothing, from its hosts as from its clusters.
 - A new writer needs nothing made by hand.
+- A writer of the project proves who it is with a token it renews itself. The project's own ingest keeps public keys only.
 
 ## Iterations
 
-The maintainer approved what follows on 2026-12-29. The order is the fix, then the spike of [#1748](https://github.com/a-h-i/autark8s/issues/1748), then iterations 5 and 6. The spike may change how a tenant proves who it is, not what the ingest keeps for it.
+The maintainer approved what follows on 2026-12-29. The order is 5, 7, 8, 9, then 6: the token sign-in builds on the derived folder of iteration 5, and iteration 6 only saves typing a key name. All of it is for v0.3.
 
-### The fix: the ingest cluster's tenant is its own name
-
-- **Outcome:** an ingest cluster of any name shows its own data in Grafana and delivers its own alerts, `Watchdog` among them ([#1683](https://github.com/a-h-i/autark8s/issues/1683)).
-- **Holds:** the local writer takes the cluster's name where it has the word `observability` today. Mimir's retention override for that word goes, as it equals the default. The `full` stage loses its workarounds.
-- **Shown by:** the `full` stage, whose ingest cluster is called `small`.
-- **Watch:** a cluster called `observability` keeps its tenant. No stored data moves, and the release note says so in a line.
-- **Release:** v0.3. Built now; it needs neither the spike nor iteration 5.
+Passwords and tokens work side by side from iteration 7 until iteration 9, so the project works after each. What the spike of [#1748](https://github.com/a-h-i/autark8s/issues/1748) showed is in [the findings](findings.md#signing-in-with-tokens).
 
 ### 5. The ingest knows its tenants
 
@@ -79,6 +74,53 @@ kubernetes/<ingest>/apps/lgtm/
 
 **Left to the builder:** the derived files' names; the wording of the notes.
 
+### 7. Clusters sign in with tokens
+
+- **Outcome:** a cluster of the project sends to the project's own ingest with no credential kept for it.
+- **Holds:**
+  - **At the ingest,** a token route beside the password route. Each tenant has its own public keys, derived into `apps/lgtm/generated/` with the rest of iteration 5. A request passes only when the token's keys and the tenant it names belong together.
+  - **A cluster's key** is the public half of its service account key, which is in the project before the cluster is up. `cluster add` writes it out; a cluster of today needs an admin's age key once, in an update step.
+  - **A cluster's Alloy** sends its service account token, made for the ingest's address and good for 48 hours, and names its own tenant.
+  - **A refused token answers 503,** so a writer buffers and retries where a 401 would make it drop. An alert names a writer that retries for good.
+  - **Sync and `autark8s check` read every key set** before it can reach the gateway.
+- **Shown by:** on the `full` stage, the platform's own Alloy release sends every signal and syncs its rules with a token, across a renewal and with no restart. A second cluster does the same. A token that names another tenant is refused.
+- **Watch:**
+  - A key set that is not valid stops the whole listener, and after a restart of the gateway nobody can write, password writers included.
+  - The token route repeats the password route's paths exactly. With a shorter prefix the password route wins.
+  - One policy takes 16 tenants. A project with more needs a second route, which the derivation has to make.
+  - The ingest's cluster has to take the keys before a writer switches. The 503 softens a wrong order, within the writers' buffers.
+  - Traces take the token another way than the other signals. The spike's writer was a plain Deployment, not the platform's release.
+  - The ingest's own cluster writes beside its stores and needs no token.
+  - No command rotates a cluster's service account key today. One that does has to list the new key at the ingest first.
+
+### 8. Hosts sign in with their own key
+
+- **Outcome:** a host sends to the project's own ingest with a key that never leaves it, and the hosts share no password.
+- **Holds:**
+  - **On the host,** a timer signs a token of an hour every few minutes with the host's own key. Alloy reads each new one without a restart.
+  - **`host configure` makes the key on the host and brings its public half into the project.** The next sync of the ingest's cluster lists it. All hosts stay the tenant `hosts`, with a key each.
+  - **`autark8s-host` depends on `openssl`,** which signs the token.
+  - **Taking a host out of the project** takes its key out, and shuts out that host alone.
+- **Shown by:** on the `full` stage, the host's logs and metrics arrive with a token, across a reboot. A second host's key passes, and a removed host's is refused.
+- **Watch:**
+  - Each new host changes the ingest's cluster: a commit, a push, a sync. `host configure` says so, as `observability set` reminds of `host configure` today.
+  - Until the ingest lists its key a new host buffers, within Alloy's limits. Loki's writer gives up after minutes.
+  - A host's token carries no "not before" time, so a clock that is a little off still passes.
+  - Not tried in the spike: a reboot with the timer, and a clock that is really off.
+
+### 9. Passwords leave the project's own ingest
+
+- **Outcome:** the project keeps no password and no SHA-1 line for a writer of its own.
+- **Holds:**
+  - The password route and its list go from the ingest, and the credential files go from the clusters and the hosts, in one update step that needs an admin's age key.
+  - The step refuses to run while a writer of the project still signs in with a password.
+  - An ingest outside the project, stated by `url` alone, keeps its password, kept by hand as today.
+  - The commands stop making passwords. Most of what iteration 4 built goes.
+- **Shown by:** on the `full` stage after the update, every writer still sends, a request with a password is refused, and the project has no credential file for its own ingest. The code scanning alert for SHA-1 has nothing left to name.
+- **Watch:**
+  - A writer from another project that sends with a password has to hand over a public key first. The update names each one and stops.
+  - A running stack going through the update can only be shown at the release candidate.
+
 ### 6. Slack by command
 
 - **Outcome:** nobody types a key name into the Slack secret.
@@ -91,7 +133,7 @@ kubernetes/<ingest>/apps/lgtm/
 
 ### Later, not designed
 
-- **Sync adds LGTM to the ingest's cluster by itself** (the maintainer's idea, 2026-12-29). After the writers' sign-in is settled.
+- **Sync adds LGTM to the ingest's cluster by itself** (the maintainer's idea, 2026-12-29). After iteration 9.
 
 ## Calls made without the maintainer
 
