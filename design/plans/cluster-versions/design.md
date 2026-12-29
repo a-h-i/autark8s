@@ -18,7 +18,7 @@ What the spikes showed, with its evidence, is in [findings.md](findings.md).
 
 Each is one pull request, proven live. An iteration's detail is written when the one before it is accepted.
 
-After iteration 3 they are built in this order: 4, 9, 10, 7, 5, 8, 6 ([why](decisions.md#the-order-after-iteration-3)).
+After iteration 3 they are built in this order: 4, 9, 10, 7, then [Talos upgrades](#talos-upgrades), then 5 and 8 ([why](decisions.md#the-order-after-iteration-3)). 6 and 11 are designed with Talos.
 
 1. **`cluster upgrade`: the dry run, then the upgrade** is built ([how and why](../../kubernetes-upgrades.md)).
    - **1b: a container test guards the recorded output.** It runs `autark8s cluster upgrade` on three control planes and a worker in rootless podman, from an earlier patch of the fixture's minor, pinned in the test, checks every component's version, and compares `talosctl`'s step lines with the recording the Go tests use ([decision](decisions.md#the-guard-of-the-recorded-output-is-a-container-test), [findings](findings.md#cluster-upgrade-on-talos-nodes-in-rootless-containers)).
@@ -36,9 +36,9 @@ After iteration 3 they are built in this order: 4, 9, 10, 7, 5, 8, 6 ([why](deci
 
 **Not checked yet:** a recovery of a control plane with `ignore_changes` in place, a control plane replaced between the bump and the upgrade, a node reinstalled from its ISO, and a large cluster.
 
-## Deferred until after Kubernetes
+## Talos upgrades
 
-Talos upgrades get their own discovery. What was proposed for them, not decided:
+They come after minor upgrades, and their discovery runs beside the iterations. What was proposed for them, not decided:
 
 - **Talos:** one version per cluster, with room for an optional value per node pool, never per node.
 - **Checks:** Kubernetes within the range the cluster's Talos release supports, and both versions within the range the platform release supports.
