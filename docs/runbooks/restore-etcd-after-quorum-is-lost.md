@@ -4,7 +4,7 @@
 - **Triggered by:** a control plane still runs, but its etcd, the cluster's state store, says `no leader` because the others are gone, or has lost its data. Not sure? [A control plane has failed](../troubleshooting/control-plane-failed.md).
 - **Don't** restart or wipe that control plane before its state is saved: it may be the newest there is. Follow the steps in order instead.
 - **You lose:** with `no leader`, only writes that this control plane had not received. With an older snapshot, every change made after it.
-- **Time:** about 15 minutes on a small cluster.
+- **Time:** about 15 minutes on a small cluster with lost control planes; about 5 minutes for the only control plane.
 
 **If you don't see what a step says, stop there.** Change nothing, and keep every VM, disk and snapshot. Stay logged in: a logout can delete a snapshot in the runtime folder. If you are still in step 1, go back to [a control plane has failed](../troubleshooting/control-plane-failed.md) and answer its questions again. If they lead you back here, or from step 2 on, there are no steps for your case yet: leave everything as it is.
 
@@ -183,6 +183,8 @@ Don't run `autark8s cluster bootstrap`, or `talosctl bootstrap` without a snapsh
    - `talos_cluster.this` is neither created nor replaced.
    - Nothing is destroyed or replaced but `terraform_data.config_iso` of the lost ones.
 
+   Expected too: in-place updates, such as `terraform_data.vms will be updated in-place`.
+
 **It is the only control plane**
 
 1. **Look at the plan, and answer no when it asks:**
@@ -193,7 +195,7 @@ Don't run `autark8s cluster bootstrap`, or `talosctl bootstrap` without a snapsh
 
    - Expected: no line that creates or replaces `talos_cluster`: that would start an empty etcd. Other changes can wait until after step 5.
 
-2. **In this shell, follow all of [starting etcd from a snapshot](../procedures/start-etcd-from-a-snapshot.md),** then come back.
+2. **In this shell, follow all 7 steps of [starting etcd from a snapshot](../procedures/start-etcd-from-a-snapshot.md),** then come back to item 3 below.
 
 3. **Reconcile the apps:**
 
@@ -216,9 +218,9 @@ Don't run `autark8s cluster bootstrap`, or `talosctl bootstrap` without a snapsh
    kubectl -n flux-system get kustomizations
    ```
 
-   - Expected: each control plane is a member with `LEARNER` `false`, and answers with the same ID under `LEADER` and nothing under `ERRORS`. Every node is `Ready` and every Kustomization `True`.
+   - Expected: each control plane is a member with `LEARNER` `false`, and answers with the same ID under `LEADER` and nothing under `ERRORS`. Every node is `Ready` and every Kustomization `True`. In the first minutes a Kustomization can still show `True` from before the loss, so look again before you call it done.
 
-2. **Check that a new pod starts on each worker,** with only step 6 of [starting etcd from a snapshot](../procedures/start-etcd-from-a-snapshot.md), unless you followed all of it in step 4.
+2. **In this shell, check that a new pod starts on each worker,** with only step 6 of [starting etcd from a snapshot](../procedures/start-etcd-from-a-snapshot.md), unless you followed all 7 steps in step 4, then come back to item 3 below.
 
 3. **Compare the cluster with the project.** If it asks, answer no.
 
