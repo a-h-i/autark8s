@@ -102,9 +102,7 @@ func (noVerifier) Artifact(string, string) (string, error) {
 	return "", errors.New("nothing to verify")
 }
 
-func entailsNothing(tool.Env) (Entailed, error) {
-	return stubEntailed{write: func() error { return nil }}, nil
-}
+func entailsNothing() (Entailed, error) { return stubEntailed{write: func() error { return nil }}, nil }
 
 func addCluster(t *testing.T, root string, c NewCluster) (ClusterAdded, error) {
 	t.Helper()
@@ -311,7 +309,7 @@ func TestAddClusterThatFailsToWriteWhatItEntailsPutsBackEveryFileThatChanged(t *
 	}
 	before := tree(t, root)
 	broken := errors.New("broken halfway")
-	_, err := AddCluster(context.Background(), envOf(t, root), newCluster("ci", bucketA), noVerifier{}, func(tool.Env) (Entailed, error) {
+	_, err := AddCluster(context.Background(), envOf(t, root), newCluster("ci", bucketA), noVerifier{}, func() (Entailed, error) {
 		return stubEntailed{[]string{changed, removed, created}, func() error {
 			return errors.Join(os.WriteFile(filepath.Join(root, changed), []byte("changed\n"), 0o644),
 				os.Remove(filepath.Join(root, removed)), writeNew(filepath.Join(root, created), []byte("new\n")), broken)
@@ -333,8 +331,11 @@ func TestAddClusterThatCannotUndoNamesWhatIsLeft(t *testing.T) {
 	talos := filepath.Join(root, "talos")
 	t.Cleanup(func() { _ = os.Chmod(talos, 0o755) })
 	broken := errors.New("broken")
-	added, err := AddCluster(context.Background(), envOf(t, root), newCluster("ci", bucketA), noVerifier{}, func(tool.Env) (Entailed, error) {
-		return stubEntailed{write: func() error { return errors.Join(os.Chmod(talos, 0o555), broken) }}, nil
+	added, err := AddCluster(context.Background(), envOf(t, root), newCluster("ci", bucketA), noVerifier{}, func() (Entailed, error) {
+		if err := os.Chmod(talos, 0o555); err != nil {
+			return nil, err
+		}
+		return nil, broken
 	})
 	left := filepath.Join(talos, "ci")
 	if !errors.Is(err, broken) || !errors.Is(err, fs.ErrPermission) || !strings.Contains(err.Error(), "undo: ") || !strings.Contains(err.Error(), left) {

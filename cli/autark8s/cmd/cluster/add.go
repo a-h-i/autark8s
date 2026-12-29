@@ -20,7 +20,6 @@ import (
 	"github.com/a-h-i/autark8s/cli/internal/homepath"
 	"github.com/a-h-i/autark8s/cli/internal/project"
 	"github.com/a-h-i/autark8s/cli/internal/release"
-	"github.com/a-h-i/autark8s/cli/internal/tool"
 )
 
 // stateFlags are the flags of the S3 state backend, with their prompts.
@@ -97,9 +96,9 @@ func addCommand(build buildinfo.Build, verify func(root string) release.Verifier
 				return err
 			}
 			var files entail.Plan
-			added, err := project.AddCluster(cmd.Context(), env, c, verify(root), func(env tool.Env) (project.Entailed, error) {
+			added, err := project.AddCluster(cmd.Context(), env, c, verify(root), func() (project.Entailed, error) {
 				var err error
-				if files, err = entail.For(env.Root(), c.Topology.Name, nil); err != nil {
+				if files, err = entail.For(root, c.Topology.Name, nil); err != nil {
 					return files, err
 				}
 				return files, files.WithIngestList(cmd.Context(), env)

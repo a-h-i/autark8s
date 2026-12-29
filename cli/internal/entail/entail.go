@@ -382,8 +382,8 @@ func (p Plan) Paths() []string {
 	return paths
 }
 
-// Write makes the plan's changes in env's project; a secret is encrypted with the project's keys in env, and
-// changing a file of them that exists needs an age key.
+// Write makes the plan's changes; a secret is encrypted with the project's keys in env, and changing a file of them that exists
+// needs an age key.
 func (p Plan) Write(ctx context.Context, env tool.Env) error {
 	if err := p.tsig.write(ctx, env); err != nil {
 		return err
@@ -395,7 +395,7 @@ func (p Plan) Write(ctx context.Context, env tool.Env) error {
 		if c.secret {
 			continue
 		}
-		file := filepath.Join(env.Root(), c.Path)
+		file := filepath.Join(p.root, c.Path)
 		var err error
 		switch {
 		case c.edit != nil:

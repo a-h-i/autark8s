@@ -14,7 +14,6 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
-	"slices"
 	"strings"
 
 	"gopkg.in/yaml.v3"
@@ -73,7 +72,7 @@ type Entailed interface {
 // the skeletons of the credentials a person fills in; and what entail plans from the topology. It sets the cluster's
 // age key, and the default state backend when the project has none, in the project file, and rewrites .sops.yaml.
 // Modules on ghcr.io by ?tag=, and a release at release.PlatformArtifact, are pinned to the digest verify gives. It writes all of it or nothing.
-func AddCluster(ctx context.Context, env tool.Env, c NewCluster, verify ArtifactVerifier, entail func(tool.Env) (Entailed, error)) (ClusterAdded, error) {
+func AddCluster(ctx context.Context, env tool.Env, c NewCluster, verify ArtifactVerifier, entail func() (Entailed, error)) (ClusterAdded, error) {
 	root := env.Root()
 	name := c.Topology.Name
 	planned, err := os.ReadFile(filepath.Join(root, File))
@@ -112,13 +111,7 @@ func AddCluster(ctx context.Context, env tool.Env, c NewCluster, verify Artifact
 		state = c.Tofu.State.S3
 	}
 	// The cluster's age key is made with its secrets: everything before them is judged with one of the same shape.
-	proposed, err := proposedSettings(planned, name, standInRecipient, state)
-	if err != nil {
-		return ClusterAdded{}, err
-	}
-	withSettings := append(slices.Clone(plain), file{filepath.Join(root, File), proposed})
-	entailed, err := planEntailed(env, withSettings, entail)
-	if err != nil {
+	if _, err := proposedSettings(planned, name, standInRecipient, state); err != nil {
 		return ClusterAdded{}, err
 	}
 	made, err := clusterSecrets(ctx, env, c)
@@ -129,7 +122,7 @@ func AddCluster(ctx context.Context, env tool.Env, c NewCluster, verify Artifact
 	if err != nil {
 		return ClusterAdded{}, err
 	}
-	created, err := writeCluster(ctx, env, name, append(plain, made.files...), settingsChange{planned, text}, entailed)
+	created, err := writeCluster(ctx, env, name, append(plain, made.files...), settingsChange{planned, text}, entail)
 	if err != nil {
 		return ClusterAdded{}, err
 	}
@@ -402,9 +395,9 @@ func (s settingsChange) replace(root string) (kept, error) {
 	return before, os.WriteFile(path, s.text, 0o644)
 }
 
-// writeCluster writes files, replaces the project file, rewrites .sops.yaml, then writes what was entailed, and
+// writeCluster writes files, replaces the project file, rewrites .sops.yaml, then writes what entail plans, and
 // returns the files it wrote of its own. On a failure it puts back what it wrote.
-func writeCluster(ctx context.Context, env tool.Env, name string, files []file, settings settingsChange, entailed Entailed) (created []string, err error) {
+func writeCluster(ctx context.Context, env tool.Env, name string, files []file, settings settingsChange, entail func() (Entailed, error)) (created []string, err error) {
 	root := env.Root()
 	before, err := keep(root, clusterRoots(root, name))
 	if err != nil {
@@ -430,6 +423,10 @@ func writeCluster(ctx context.Context, env tool.Env, name string, files []file, 
 		return nil, err
 	}
 	if _, err = RenderSOPS(root); err != nil {
+		return nil, err
+	}
+	entailed, err := entail()
+	if err != nil {
 		return nil, err
 	}
 	var paths []string
