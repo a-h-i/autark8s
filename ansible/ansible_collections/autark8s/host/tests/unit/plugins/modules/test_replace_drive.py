@@ -34,8 +34,10 @@ def fake_host(tmp_path, monkeypatch):
 
 
 def host(fake):
-    def run(argv):
-        done = subprocess.run(argv, capture_output=True, text=True, check=False)
+    def run(argv, data=None):
+        # A tool of this machine must never be reached: these commands erase drives.
+        assert shutil.which(argv[0]) == f"{fake.root}/bin/{argv[0]}"
+        done = subprocess.run(argv, input=data, capture_output=True, text=True, check=False)
         return done.returncode, done.stdout, done.stderr
 
     return replace_drive.Host(fake.root, run)
@@ -290,7 +292,7 @@ def test_the_reading_for_a_new_drive_says_who_uses_what(fake):
     fake.set("etc/lvm/devices/system.devices", "VERSION=1.1.8\nIDTYPE=crypt_uuid DEVNAME=/dev/dm-2 PVID=aa2")
     fake.set("proc/swaps", "Filename Type Size Used Priority\n/dev/dm-3 partition 8 0 -2\n/swapfile file 8 0 -3")
     fake.mounts("/ /dev/dm-1", "/mnt /dev/vda1", "/mnt /dev/dm-3")
-    reading = host(fake).read_for_new()
+    reading = host(fake).read_for_new(OLD)
     assert reading["problems"] == []
     disk = reading["disks"]["vda"]
     assert (disk["sector"], disk["guid"], disk["holders"]) == (512, "vda-table", [])
@@ -319,7 +321,7 @@ def test_the_reading_for_a_new_drive_says_who_uses_what(fake):
 
 
 def test_a_host_without_a_devices_file_says_so(fake):
-    assert host(fake).read_for_new()["lvm"]["devices_file"] is None
+    assert host(fake).read_for_new(OLD)["lvm"]["devices_file"] is None
 
 
 # Each question a new drive adds: what "none" looks like, and what is no answer.
@@ -329,7 +331,7 @@ SWAPS = "Filename Type Size Used Priority"
 def test_scenario_8_none_is_an_answer(fake):
     # The kernel heads its list of swaps, and has a folder of holders for each drive and partition, also with nothing in them.
     fake.set("proc/swaps", SWAPS)
-    reading = host(fake).read_for_new()
+    reading = host(fake).read_for_new(OLD)
     assert (reading["problems"], reading["swaps"]) == ([], [])
     assert reading["disks"]["vda"]["partitions"][0]["holders"] == []
     # Without a mapping there is no open count to ask for, and no group that LVM would have to list.
@@ -337,7 +339,7 @@ def test_scenario_8_none_is_an_answer(fake):
         shutil.rmtree(f"{fake.root}/sys/block/{name}")
     fake.set("dmsetup-out", "")
     fake.volumes()
-    reading = host(fake).read_for_new()
+    reading = host(fake).read_for_new(OLD)
     assert (reading["problems"], reading["lvm"]["volumes"]) == ([], [])
 
 
@@ -369,19 +371,19 @@ def test_scenario_8_none_is_an_answer(fake):
 )
 def test_scenario_8_no_answer_about_a_new_drive_is_a_problem(fake, file, text, words):
     fake.set(file, text)
-    assert any(words in problem for problem in host(fake).read_for_new()["problems"])
+    assert any(words in problem for problem in host(fake).read_for_new(OLD)["problems"])
 
 
 @pytest.mark.parametrize("folder", ["vda/holders", "vda/vda2/holders", "dm-0/holders", "md125/holders"])
 def test_scenario_8_a_missing_folder_of_holders_is_no_answer(fake, folder):
     shutil.rmtree(f"{fake.root}/sys/block/{folder}")
-    assert any(f"{folder}: No such file" in problem for problem in host(fake).read_for_new()["problems"])
+    assert any(f"{folder}: No such file" in problem for problem in host(fake).read_for_new(OLD)["problems"])
 
 
 @pytest.mark.parametrize("file", ["proc/swaps", "etc/mdadm.conf"])
 def test_scenario_8_a_missing_file_is_no_answer(fake, file):
     os.unlink(f"{fake.root}/{file}")
-    assert any(f"{file}: No such file" in problem for problem in host(fake).read_for_new()["problems"])
+    assert any(f"{file}: No such file" in problem for problem in host(fake).read_for_new(OLD)["problems"])
 
 
 def test_taking_a_drive_out_never_asks_lvm(fake):

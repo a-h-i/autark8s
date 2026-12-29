@@ -88,6 +88,15 @@ cat "$root/pvs-out"
 """
 
 
+# wipefs --json lists <folder>/signatures/<device>, a kind on each line, and prints nothing for a device without one.
+WIPEFS = r"""#!/bin/sh
+root=$(dirname "$0")/..
+[ "$1" = --json ] || { echo "wipefs $*" >>"$root/calls"; exit 1; }
+file=$root/signatures/$(basename "$2")
+[ ! -s "$file" ] || sed '1s/^/{"signatures": [/; s/[a-zA-Z0-9_]*$/{"type": "&"}/; $!s/$/,/; $s/$/]}/' "$file"
+"""
+
+
 def write(root, path, text):
     path = os.path.join(root, path)
     os.makedirs(os.path.dirname(path), exist_ok=True)
@@ -234,7 +243,16 @@ class FakeHost:
         write(self.root, "udev-db", "\n\n".join(records))
 
     def _tools(self):
-        for name, text in {"mdadm": MDADM, "udevadm": UDEVADM, "dmsetup": DMSETUP, "pvs": PVS}.items():
+        for name in ("vgchange", "sfdisk", "sgdisk"):
+            write(self.root, f"bin/{name}", f'#!/bin/sh\necho "{name} $*" >>"$(dirname "$0")/../calls"\nexit 1')
+            os.chmod(os.path.join(self.root, "bin", name), 0o755)
+        for name, text in {
+            "mdadm": MDADM,
+            "udevadm": UDEVADM,
+            "dmsetup": DMSETUP,
+            "pvs": PVS,
+            "wipefs": WIPEFS,
+        }.items():
             path = os.path.join(self.root, "bin", name)
             with open(path, "w", encoding="utf-8") as file:
                 file.write(text)

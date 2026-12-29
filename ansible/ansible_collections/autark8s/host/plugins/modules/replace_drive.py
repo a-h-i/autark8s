@@ -24,6 +24,12 @@ options:
     description: Seconds to wait for one member to leave its array.
     type: int
     default: 60
+  fill:
+    description:
+      - Erases a drive and gives it the good drive's partition table, with GUIDs of its own.
+      - C(good) and C(new) are the two drives as in O(take_out), and C(declared) is what the C(why_not) rules ask of the host file.
+      - Before each change it takes everything it knows of the host again, and stops when the drive may not be written.
+    type: dict
   root:
     description: The folder that holds the host's C(sys), C(proc), C(dev), C(etc) and C(run).
     type: path
@@ -48,25 +54,30 @@ reading:
   type: dict
   returned: always
 done:
-  description: The members that were taken out, one text each.
+  description: What was done, one text each.
   type: list
   elements: str
-  returned: when O(take_out) is given
+  returned: when O(take_out) or O(fill) is given
 """
 
+import contextlib
 import fcntl
 import json
 import os
 import re
+import shutil
 import subprocess
 import tempfile
 import time
+
+from ansible_collections.autark8s.host.plugins.module_utils import drive_steps, new_drive
 
 # The kernel shows at most one page of a list, less its closing byte.
 LIST_LIMIT = 4095
 # Every word the kernel has for what an array is doing.
 ACTIONS = ("idle", "resync", "recover", "check", "repair", "reshape", "frozen")
 IDENTITY = ("name", "size", "diskseq", "serial")
+TOOLS = ("dmsetup", "pvs", "vgchange", "mdadm", "wipefs", "sfdisk", "sgdisk")
 
 
 def _plain(uuid):
@@ -148,9 +159,13 @@ class Host:
             "problems": self.problems,
         }
 
-    def read_for_new(self):
-        """Returns the reading with what only a drive to be filled needs. LVM looks at every drive for it."""
+    def read_for_new(self, new):
+        """Returns the reading with what only filling the drive new needs. LVM looks at every drive for it."""
         reading = self.read()
+        missing = [tool for tool in TOOLS if shutil.which(tool) is None]
+        if missing:
+            self.problems.append(f"the drives without {' and '.join(missing)}: autark8s host configure installs it")
+            return reading
         udev = self._udev()
         for name, disk in reading["disks"].items():
             table = udev.get(name, {})
@@ -167,6 +182,10 @@ class Host:
             mapping["open"] = opened.get(name)
             if mapping["open"] is None:
                 self.problems.append(f"dmsetup info: it does not say how often {name} is open")
+        disk = reading["disks"].get(reading["links"].get(new))
+        if disk:
+            names = [disk["name"], *(part["name"] for part in disk["partitions"])]
+            disk["signatures"] = {name: self._signatures(name) for name in names}
         reading["mounted"] = self._mounted()
         reading["swaps"] = self._swaps()
         reading["mdadm_conf"] = self._mdadm_conf()
@@ -177,6 +196,19 @@ class Host:
             if mapping["uuid"].startswith("LVM-") and mapping["uuid"][4:36] not in listed:
                 self.problems.append(f"pvs: it leaves out the group of {mapping['name']}, which runs here")
         return reading
+
+    def _signatures(self, name):
+        """Returns the kinds of content that wipefs finds on a device."""
+        rc, out, err = self.run(["wipefs", "--json", self.path("dev", name)])
+        try:
+            # It prints nothing at all for a device without a signature.
+            found = [row["type"] for row in json.loads(out)["signatures"]] if out.strip() else []
+        except (ValueError, KeyError, TypeError):
+            found = None
+        if rc != 0 or found is None:
+            self.problems.append(f"wipefs {name}: {err.strip() or 'it is not a list of signatures'}")
+            return []
+        return list(dict.fromkeys(found))
 
     def _open_counts(self):
         command = ["dmsetup", "info", "-c", "--noheadings", "--separator", " ", "-o", "blkdevname,open"]
@@ -449,9 +481,9 @@ def _mdadm(arguments, lock, deadline):
         return out.read().decode("utf-8", "replace").strip()
 
 
-def take_drive_out(host, take_out, wait):
-    """Takes each member out in turn, under the lock, and returns what was done."""
-    done = []
+@contextlib.contextmanager
+def locked(host):
+    """Holds the lock that one run at a time has on the host's drives."""
     with open(host.path("run/autark8s-replace-drive.lock"), "a", encoding="utf-8") as lock:
         try:
             fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
@@ -460,6 +492,13 @@ def take_drive_out(host, take_out, wait):
                 "another run works on this server's drives, or an earlier one still waits for a drive that does not answer. "
                 "If no other run is under way, switch the server off, have the failed drive taken out, and give the same command again"
             ) from error
+        yield lock
+
+
+def take_drive_out(host, take_out, wait):
+    """Takes each member out in turn, under the lock, and returns what was done."""
+    done = []
+    with locked(host) as lock:
         for step in take_out["steps"]:
             try:
                 if check(host.read(), take_out, step):
@@ -470,8 +509,127 @@ def take_drive_out(host, take_out, wait):
     return done
 
 
-def _so_far(done):
-    return f"Done before that: {', '.join(done)}" if done else "Nothing was taken out"
+def _so_far(done, nothing="Nothing was taken out"):
+    return f"Done before that: {', '.join(done)}" if done else nothing
+
+
+def may_write(host, fill):
+    """Returns the host as it is now, or stops unless the shown drive is still there and may be written."""
+    good, new = fill["good"], fill["new"]
+    reading = host.read_for_new(new["id"])
+    if not reading["problems"]:
+        for shown in (good, new):
+            link = reading["links"].get(shown["id"])
+            same_drive(shown, link, reading["disks"].get(link))
+    reasons = new_drive.why_not(reading, fill["declared"], good["id"], new["id"])
+    if reasons:
+        raise Stop("; ".join(reasons))
+    return reading
+
+
+def fill_drive(host, fill):
+    """Erases the drive from the top down and writes its table, under the lock, and returns what was done."""
+    done = []
+    with locked(host):
+        try:
+            erase(host, fill, done)
+            write_table(host, fill, done)
+            # The new partitions can start where older content still is.
+            erase(host, fill, done)
+        except Stop as stop:
+            raise Stop(f"{stop}. {_so_far(done, 'Nothing was written')}") from stop
+    return done
+
+
+def erase(host, fill, done):
+    """Stops or erases one thing, looks at the whole host again, and so on until nothing is left."""
+    before = None
+    while True:
+        step = drive_steps.next_erase(may_write(host, fill), fill["good"]["id"], fill["new"]["id"])
+        if step is None:
+            return
+        if step == before:
+            raise Stop(
+                f"{step['device']} is as it was after the step: {step['does']}. "
+                "A partition with a partition table of its own inside is erased by step 4 of the procedure"
+            )
+        device = host.path("dev", step["device"])
+        if step["does"] == "stop the group":
+            volumes = ",".join(host.path("dev", name) for name in step["on"])
+            command = ["vgchange", "-an", "--devices", volumes, "--select", f"vg_uuid={step['uuid']}"]
+        elif step["does"] == "stop the array":
+            command = ["mdadm", "--stop", device]
+        else:
+            command = ["wipefs", "-a", device]
+        change(host, command)
+        done.append(f"{step['does']} {step['device']}")
+        before = step
+
+
+def write_table(host, fill, done):
+    """Gives the new drive the good one's partitions, with the GUIDs worked out for it, unless it has them."""
+    good, new = fill["good"], fill["new"]
+    if has_whole_table(host, may_write(host, fill), good, new):
+        return
+    dump = change(host, ["sfdisk", "--dump", host.path("dev", good["disk"]["name"])])
+    reading = may_write(host, fill)
+    good_disk = reading["disks"][good["disk"]["name"]]
+    if new_drive.set_aside(reading, good_disk, reading["disks"][new["disk"]["name"]], new["id"]):
+        raise Stop(f"the partition table of {new['id']} is damaged, and its partitions are in use already")
+    script = table_script(dump, good_disk, new["id"])
+    keep = ["--quiet", "--wipe", "never", "--wipe-partitions", "never"]
+    change(host, ["sfdisk", *keep, host.path("dev", new["disk"]["name"])], script)
+    done.append(f"write the partition table of {new['disk']['name']}")
+    if not has_whole_table(host, may_write(host, fill), good, new):
+        raise Stop(f"the partition table of {new['id']} is not the one that was written")
+
+
+def table_script(dump, good_disk, new):
+    """Turns the good drive's table, as sfdisk prints it, into the new drive's: no device named, and GUIDs of its own."""
+    table = new_drive.table(good_disk, new)
+    guids = {part["number"]: part["guid"] for part in table["partitions"]}
+    numbers = {part["name"]: part["number"] for part in good_disk["partitions"]}
+    lines, found = ["label: gpt", f"label-id: {table['guid']}"], []
+    for line in dump.splitlines():
+        if line.startswith("first-lba:"):
+            lines.append(line)
+        device, colon, fields = line.partition(" : ")
+        if colon:
+            number = numbers.get(os.path.basename(device.strip()))
+            fields, count = re.subn(r"\buuid=[0-9A-Fa-f-]+", f"uuid={guids.get(number)}", fields)
+            if number is None or count != 1:
+                raise Stop(f"can't read the good drive's partition table: {line!r}")
+            lines.append(f"{number} : {fields}")
+            found.append(number)
+    if sorted(found) != sorted(guids):
+        raise Stop("can't read the good drive's partition table: it has other partitions than the kernel")
+    return "\n".join([*lines, ""])
+
+
+def has_whole_table(host, reading, good, new):
+    """Says whether the new drive has its table, in the kernel and on the drive, with the second one at its very end."""
+    disk = reading["disks"][new["disk"]["name"]]
+    if not new_drive.has_table(reading["disks"][good["disk"]["name"]], disk, new["id"]):
+        return False
+    path = host.path("dev", disk["name"])
+    try:
+        with open(path, "rb") as file:
+            file.seek(disk["size"] - disk["sector"])
+            end = file.read(8)
+    except OSError as error:
+        raise Stop(f"can't read the end of {new['id']}: {error.strerror}") from error
+    return end == b"EFI PART" and "No problems found" in change(host, ["sgdisk", "--verify", path])
+
+
+def change(host, command, data=None):
+    """Runs one command, waits until udev has seen what it did, and returns what it printed."""
+    rc, out, err = host.run(command, data=data)
+    if rc != 0:
+        raise Stop(f"{' '.join(command[:2])} {command[-1]} failed: {err.strip() or out.strip() or rc}")
+    rc, _out, err = host.run(["udevadm", "settle"])
+    if rc != 0:
+        raise Stop(f"udevadm settle failed: {err.strip() or rc}")
+    return out
 
 
 def main():
@@ -481,8 +639,10 @@ def main():
         argument_spec={
             "take_out": {"type": "dict"},
             "wait": {"type": "int", "default": 60},
+            "fill": {"type": "dict"},
             "root": {"type": "path", "default": "/"},
         },
+        mutually_exclusive=[("take_out", "fill")],
         supports_check_mode=True,
     )
     host = Host(module.params["root"], module.run_command)
@@ -493,6 +653,13 @@ def main():
             module.exit_json(changed=bool(take_out["steps"]), done=[], reading=host.read())
         try:
             result["done"] = take_drive_out(host, take_out, module.params["wait"])
+        except Stop as stop:
+            module.fail_json(msg=f"{stop}.")
+        result["changed"] = bool(result["done"])
+    fill = module.params["fill"]
+    if fill is not None and not module.check_mode:
+        try:
+            result["done"] = fill_drive(host, fill)
         except Stop as stop:
             module.fail_json(msg=f"{stop}.")
         result["changed"] = bool(result["done"])

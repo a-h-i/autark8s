@@ -16,7 +16,7 @@ def why_not(reading, declared, good, new):
     """
     if reading["problems"]:
         return [f"can't read {problem}" for problem in reading["problems"]]
-    good_disk, disk = _disk(reading, good), _disk(reading, new)
+    good_disk, disk = disk_of(reading, good), disk_of(reading, new)
     if good_disk is None:
         return [f"{good} is gone from the server: nothing can be copied"]
     if disk is None:
@@ -24,7 +24,7 @@ def why_not(reading, declared, good, new):
     if disk["name"] == good_disk["name"]:
         return [f"{new} holds the system. Name the new drive"]
     for drive, use in declared["others"].items():
-        if (_disk(reading, drive) or {}).get("name") == disk["name"]:
+        if (disk_of(reading, drive) or {}).get("name") == disk["name"]:
             return [f"{new} is in use: the host file has it for {use}"]
     return (
         _elsewhere(reading, declared, good_disk, disk)
@@ -101,7 +101,7 @@ def _too_small(good_disk, disk, new):
 
 def _in_use(reading, disk, new, aside):
     """Refuses a drive of which anything is mounted, swapped to, held open, or held by something this command doesn't know."""
-    for name in _stack(reading, disk, aside):
+    for name in stack_of(reading, disk, aside):
         targets = [target for source, target in reading["mounted"] if source == name]
         if targets:
             return [f"{new} is in use: {name} is mounted at {' and '.join(targets)}"]
@@ -121,7 +121,7 @@ def _in_use(reading, disk, new, aside):
 def _not_only_here(reading, declared, good_disk, disk, new):
     """Refuses a drive with a part of an array or a volume group that is, or may be, this host's."""
     aside = set_aside(reading, good_disk, disk, new)
-    stack = _stack(reading, disk, aside)
+    stack = stack_of(reading, disk, aside)
     good_arrays = _arrays_of(reading, good_disk)
     whole = [
         array
@@ -152,9 +152,9 @@ def _not_only_here(reading, declared, good_disk, disk, new):
         if others:
             return [f"{name} is on {new} and also on {', '.join(others)}. Look at both drives"]
 
-    ours = _stack(reading, good_disk, [])
+    ours = stack_of(reading, good_disk, [])
     for drive in declared["others"]:
-        ours += _stack(reading, _disk(reading, drive), []) if _disk(reading, drive) else []
+        ours += stack_of(reading, disk_of(reading, drive), []) if disk_of(reading, drive) else []
     return _groups(reading, declared, stack, ours, new)
 
 
@@ -183,7 +183,7 @@ def _guid(new, guid):
     return str(uuid.uuid5(NAMESPACE, f"{new}:{guid.lower()}"))
 
 
-def _disk(reading, drive):
+def disk_of(reading, drive):
     return reading["disks"].get(reading["links"].get(drive))
 
 
@@ -207,7 +207,7 @@ def _arrays_of(reading, disk):
     return {name: array for name, array in reading["arrays"].items() if any(part in array["members"] for part in parts)}
 
 
-def _stack(reading, disk, aside):
+def stack_of(reading, disk, aside):
     """Returns the drive, its partitions and everything on top of them, without what was set aside."""
     found = [disk["name"], *(part for part in _parts(disk) if part not in aside)]
     holders = {part["name"]: part["holders"] for part in disk["partitions"]} | {disk["name"]: disk["holders"]}
