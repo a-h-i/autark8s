@@ -118,7 +118,75 @@ func logRune(ch rune) rune {
 	return -1
 }
 
-// printLog drops terminal controls and flushes even a prompt without a newline.
+// sequenceState is where a stream stands in a terminal control sequence.
+type sequenceState int
+
+const (
+	inText sequenceState = iota
+	afterEscape
+	atControlSequence // just after ESC [
+	inSequence
+	inControlString
+)
+
+// sequenceFilter removes terminal control sequences from a stream; none lasts past its line, so any line may start the stream.
+type sequenceFilter struct {
+	state sequenceState
+	final rune // the lowest rune that ends the sequence
+}
+
+// text is what to print for the stream's next rune, which is never a terminal control.
+func (f *sequenceFilter) text(ch rune) string {
+	// A C1 control is one rune for ESC and another.
+	if ch >= 0x80 && ch <= 0x9f {
+		f.state, ch = afterEscape, ch-0x40
+	}
+	switch {
+	case ch == '\n':
+		f.state = inText
+	case ch == 0x1b:
+		f.state = afterEscape
+		return ""
+	case ch == 0x18 || ch == 0x1a: // CAN and SUB cancel a sequence
+		f.state = inText
+		return ""
+	case f.state == inControlString:
+		if ch == '\a' {
+			f.state = inText
+		}
+		return ""
+	case ch < ' ' || ch > '~': // no part of a sequence
+	case f.state == afterEscape:
+		switch {
+		case ch == '[':
+			f.state, f.final = atControlSequence, '@'
+		case strings.ContainsRune("]PX^_", ch):
+			f.state = inControlString
+		case ch < '0':
+			f.state, f.final = inSequence, '0'
+		default:
+			f.state = inText
+		}
+		return ""
+	// Another writer's line, such as a kernel timestamp, can cut into a sequence: its bracket is text.
+	case f.state == atControlSequence && ch == ' ':
+		f.state = inText
+		return "[ "
+	case f.state != inText && ch != '[':
+		f.state = inSequence
+		if ch >= f.final {
+			f.state = inText
+		}
+		return ""
+	}
+	if logRune(ch) < 0 {
+		return ""
+	}
+	f.state = inText
+	return string(ch)
+}
+
+// printLog drops terminal control sequences and flushes even a prompt without a newline.
 func printLog(cmd *exec.Cmd, out io.Writer, follow bool) error {
 	if follow {
 		cmd.Args = slices.Insert(cmd.Args, 1, "-f")
@@ -136,13 +204,14 @@ func printLog(cmd *exec.Cmd, out io.Writer, follow bool) error {
 	}
 	r := bufio.NewReader(pipe)
 	w := bufio.NewWriter(out)
+	var filter sequenceFilter
 	for {
 		ch, _, err := r.ReadRune()
 		if err == io.EOF {
 			break
 		}
-		if err == nil && logRune(ch) >= 0 {
-			_, err = w.WriteRune(ch)
+		if err == nil {
+			_, err = w.WriteString(filter.text(ch))
 		}
 		if err == nil && r.Buffered() == 0 {
 			err = w.Flush()
