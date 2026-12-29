@@ -7,6 +7,7 @@
 package update
 
 import (
+	"cmp"
 	"fmt"
 	"slices"
 	"strconv"
@@ -61,7 +62,7 @@ func comparePreRelease(a, b string) int {
 		bn, berr := strconv.Atoi(bs[i])
 		switch {
 		case aerr == nil && berr == nil && an != bn:
-			return cmpInt(an, bn)
+			return cmp.Compare(an, bn)
 		case aerr == nil && berr != nil:
 			return -1
 		case aerr != nil && berr == nil:
@@ -70,15 +71,5 @@ func comparePreRelease(a, b string) int {
 			return strings.Compare(as[i], bs[i])
 		}
 	}
-	return cmpInt(len(as), len(bs))
-}
-
-func cmpInt(a, b int) int {
-	switch {
-	case a < b:
-		return -1
-	case a > b:
-		return 1
-	}
-	return 0
+	return cmp.Compare(len(as), len(bs))
 }
