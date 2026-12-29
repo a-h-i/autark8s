@@ -942,7 +942,7 @@ func TestImageOnlyOrder(t *testing.T) {
 	}
 	var spec protocol.ServerSpec
 	last := (*requests)[len(*requests)-1]
-	if json.Unmarshal([]byte(last.body), &spec) != nil || spec.Namespace != "dev" || spec.Name != "server" || spec.Address.IsValid() || len(spec.SSHKeys) != 1 || !strings.Contains(string(spec.Description), `"memory_gib":16`) || !strings.Contains(string(spec.Description), `"ssd"`) {
+	if json.Unmarshal([]byte(last.body), &spec) != nil || spec.Namespace != "dev" || spec.Name != "server" || spec.Address.IsValid() || len(spec.SSHKeys) != 1 || !strings.Contains(string(spec.Description), `"memory_gib":16`) || strings.Count(string(spec.Description), `"type"`) != 1 || !strings.Contains(string(spec.Description), `"ssd"`) {
 		t.Fatal(last)
 	}
 }

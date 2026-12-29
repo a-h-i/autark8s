@@ -17,6 +17,15 @@ import (
 	"github.com/a-h-i/autark8s/dev-platform/protocol"
 )
 
+type description struct {
+	CPU    string  `json:"cpu"`
+	Memory float64 `json:"memory_gib"`
+	Drives []struct {
+		Type        protocol.DriveType `json:"type"`
+		CapacityGiB float64            `json:"capacity_gib"`
+	} `json:"drives"`
+}
+
 //go:embed offers/*.json
 var offers embed.FS
 
@@ -57,16 +66,16 @@ func (l *commandLine) serverOffers(ctx context.Context, names []string) (reply, 
 			return printJSON(w, descriptions)
 		}
 		types, probeErr := qemu.DriveTypes(ctx)
+		if ctx.Err() != nil {
+			return ctx.Err()
+		}
 		if probeErr != nil {
-			fmt.Fprintln(l.stderr, probeErr)
+			fmt.Fprintln(l.stderr, "autark8s-dev:", explain(probeErr, "").Message)
 		}
 		table := tabwriter.NewWriter(w, 0, 0, 3, ' ', 0)
-		fmt.Fprintln(table, "NAME\tMEMORY\tDRIVES\tTHIS WORKSTATION")
+		fmt.Fprintln(table, "NAME\tMEMORY\tDRIVES\tDRIVES WORK HERE")
 		for _, name := range names {
-			var d struct {
-				Memory int              `json:"memory_gib"`
-				Drives []protocol.Drive `json:"drives"`
-			}
+			var d description
 			if err := json.Unmarshal(descriptions[name], &d); err != nil {
 				return err
 			}
@@ -81,12 +90,13 @@ func (l *commandLine) serverOffers(ctx context.Context, names []string) (reply, 
 			} else if !slices.Contains(types, drive.Type) {
 				support = "no, its QEMU has no " + bus
 			}
-			fmt.Fprintf(table, "%s\t%d GiB\t%d x %d GiB %s\t%s\n", name, d.Memory, len(d.Drives), drive.CapacityGiB, kind, support)
+			fmt.Fprintf(table, "%s\t%.0f GiB\t%d x %.0f GiB %s\t%s\n", name, d.Memory, len(d.Drives), drive.CapacityGiB, kind, support)
 		}
 		if err := table.Flush(); err != nil {
 			return err
 		}
-		_, err := fmt.Fprintln(w, "Order one with autark8s-dev server create --offer <name> --image <path or URL>")
+		fmt.Fprintln(w, "Omit --offer for single. Use a pair for a mirror. IMAGE is a path or an HTTPS URL.")
+		_, err := fmt.Fprintln(w, "autark8s-dev server create --offer NAME --image IMAGE")
 		return err
 	}, nil
 }

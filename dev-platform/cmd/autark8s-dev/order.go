@@ -7,6 +7,8 @@ package main
 import (
 	"bufio"
 	"context"
+	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net"
@@ -57,6 +59,10 @@ func chooseNamespace(ctx context.Context, cmd *cobra.Command, client *protocol.E
 }
 
 func orderServer(ctx context.Context, client *protocol.EngineClient, spec protocol.ServerSpec, pin string, noWait, defaultKeys bool, progress io.Writer) (reply, error) {
+	defaultName := !spec.Address.IsValid() && spec.Name == ""
+	if defaultName {
+		spec.Name = "server"
+	}
 	source := spec.Image
 	var existing protocol.Server
 	servers, err := client.Servers(ctx, spec.Namespace)
@@ -102,6 +108,10 @@ func orderServer(ctx context.Context, client *protocol.EngineClient, spec protoc
 	}
 	s, err := client.CreateServer(ctx, spec)
 	if err != nil {
+		var refusal *protocol.Error
+		if defaultName && existing.ID != "" && errors.As(err, &refusal) && refusal.Code == protocol.CodeConflict && differentHardware(spec.Description, existing.Hardware) {
+			refusal.Message = fmt.Sprintf("%s already exists with different hardware: give --name to make another", existing.ID)
+		}
 		return nil, err
 	}
 	return func(w io.Writer, asJSON bool) error {
@@ -130,6 +140,22 @@ func orderServer(ctx context.Context, client *protocol.EngineClient, spec protoc
 		_, err := fmt.Fprintf(w, "ssh root@%s\n", s.Address)
 		return err
 	}, nil
+}
+
+func differentHardware(raw json.RawMessage, held protocol.Hardware) bool {
+	var d description
+	if json.Unmarshal(raw, &d) != nil {
+		return false
+	}
+	if d.CPU != held.CPU || d.Memory*1024 != float64(held.MemoryMiB) || len(d.Drives) != len(held.Drives) {
+		return true
+	}
+	for i, drive := range d.Drives {
+		if drive.Type != held.Drives[i].Type || drive.CapacityGiB != float64(held.Drives[i].CapacityGiB) {
+			return true
+		}
+	}
+	return false
 }
 
 func waitSSH(ctx context.Context, address string) error {

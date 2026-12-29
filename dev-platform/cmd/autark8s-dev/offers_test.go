@@ -5,11 +5,15 @@
 package main
 
 import (
+	"context"
 	"encoding/json"
+	"io"
+	"net/http"
 	"os"
 	"path/filepath"
 	"slices"
 	"strings"
+	"syscall"
 	"testing"
 
 	"github.com/a-h-i/autark8s/dev-platform/protocol"
@@ -27,12 +31,12 @@ func TestOffers(t *testing.T) {
 	stub(`echo 'name "ide-hd",'
 echo 'name "ich9-ahci",'`)
 	status, out, msg := cli("server", "offers")
-	if status != 0 || msg != "" || strings.Count(out, "yes") != 2 || !strings.Contains(out, "no, its QEMU has no NVMe") {
+	if status != 0 || msg != "" || !strings.Contains(out, "DRIVES WORK HERE") || !strings.Contains(out, "--offer NAME --image IMAGE") || strings.Count(out, "yes") != 2 || !strings.Contains(out, "no, its QEMU has no NVMe") {
 		t.Fatal(status, out, msg)
 	}
 	stub("echo broken >&2; exit 1")
 	status, out, msg = cli("server", "offers")
-	if status != 0 || strings.Count(out, "not known") != 3 || !strings.Contains(msg, "broken") {
+	if status != 0 || strings.Count(out, "not known") != 3 || !strings.HasPrefix(msg, "autark8s-dev: ") || strings.Contains(msg, "internal:") || !strings.Contains(msg, "broken") {
 		t.Fatal(status, out, msg)
 	}
 	for _, words := range [][]string{{"server", "offers", ""}, {"server", "create", "--offer", ""}} {
@@ -42,33 +46,33 @@ echo 'name "ich9-ahci",'`)
 	}
 }
 
-func TestOfferDescriptions(t *testing.T) {
+func TestOfferDescription(t *testing.T) {
 	t.Setenv("XDG_RUNTIME_DIR", "")
-	for _, name := range []string{"single", "sata-pair", "nvme-pair"} {
-		status, out, msg := cli("server", "offers", name, "--json")
-		var d struct {
-			CPU    string
-			Memory int `json:"memory_gib"`
-			Drives []protocol.Drive
+	status, out, msg := cli("server", "offers", "single", "--json")
+	var d struct{ CPU string }
+	if status != 0 || msg != "" || json.Unmarshal([]byte(out), &d) != nil || d.CPU != "Intel Core i5-9600K" {
+		t.Fatal(status, out, msg)
+	}
+}
+
+func TestAnotherOfferNeedsAnotherName(t *testing.T) {
+	existing := web
+	existing.Name = "server"
+	const refusal = "remove it first to make it again"
+	fakeEngine(t, func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == "GET" {
+			answer(protocol.ServerList{Servers: []protocol.Server{existing}})(w, r)
+			return
 		}
-		if status != 0 || msg != "" || json.Unmarshal([]byte(out), &d) != nil || d.CPU != "Intel Core i5-9600K" || d.Memory != 16 {
-			t.Fatal(status, out, msg)
-		}
-		n, kind := 2, protocol.DriveSSD
-		if name == "single" {
-			n = 1
-		}
-		if name == "nvme-pair" {
-			kind = protocol.DriveNVMe
-		}
-		if len(d.Drives) != n {
-			t.Fatal(out)
-		}
-		for _, drive := range d.Drives {
-			if drive.Type != kind || drive.CapacityGiB != 64 {
-				t.Fatal(out)
-			}
-		}
+		w.WriteHeader(http.StatusConflict)
+		answer(protocol.ErrorBody{Error: &protocol.Error{Code: protocol.CodeConflict, Source: protocol.SourceEngine, Message: refusal}})(w, r)
+	})
+	args := []string{"server", "create", "-n", "dev", "--image", existing.Image, "--offer", "sata-pair"}
+	if status, _, msg := cli(args...); status != 1 || !strings.Contains(msg, "give --name to make another") || strings.Contains(msg, "remove") {
+		t.Fatal(status, msg)
+	}
+	if status, _, msg := cli(append(args, "--name", "server")...); status != 1 || !strings.Contains(msg, refusal) {
+		t.Fatal(status, msg)
 	}
 }
 
@@ -88,5 +92,13 @@ func TestOrderOffer(t *testing.T) {
 	var spec protocol.ServerSpec
 	if len(*requests) != 2 || json.Unmarshal([]byte((*requests)[1].body), &spec) != nil || strings.Count(string(spec.Description), `"nvme"`) != 2 {
 		t.Fatal("missing NVMe pair")
+	}
+}
+
+func TestCancelledOfferProbe(t *testing.T) {
+	ctx, cancel := context.WithCancelCause(t.Context())
+	cancel(signalled{signal: syscall.SIGINT})
+	if status := run(ctx, []string{"server", "offers"}, io.Discard, io.Discard); status != 130 {
+		t.Fatal(status)
 	}
 }

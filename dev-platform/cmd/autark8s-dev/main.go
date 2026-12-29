@@ -587,9 +587,6 @@ func completeSpec(spec *protocol.ServerSpec, description, offer string, keyFiles
 		return wrongUse("server create needs --image, the path of a base OS image")
 	}
 	spec.Address, spec.Resolver = address.Addr, resolver.Addr
-	if !spec.Address.IsValid() && spec.Name == "" {
-		spec.Name = "server"
-	}
 	if description != "" {
 		raw, err := os.ReadFile(description)
 		if err != nil {
