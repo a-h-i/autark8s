@@ -339,7 +339,7 @@ prove_bios_boot() {
 # gone, unless a drive was taken out, whose entry may be left. The generic
 # \EFI\BOOT is no sign of this system: the firmware writes such entries itself.
 prove_uefi_boot() {
-  local id member efi_array efi_part efi_id entry in_order
+  local id member efi_array efi_part efi_id entry in_order installed='\efi\almalinux'
   local -A drive_of=()
   [[ ${mount_dev["/boot/efi"]:-none} != none ]] || fail "nothing is mounted at /boot/efi"
   sits_on /boot/efi "${mount_dev["/boot/efi"]}"
@@ -362,7 +362,7 @@ prove_uefi_boot() {
   done
   [[ -z $degraded ]] || return 0
   for entry in "${boot_entries[@]}"; do
-    [[ ${entry_loader[$entry]} != *'\efi\almalinux\'* || $partition_ids == *" ${entry_part[$entry]} "* ]] \
+    [[ ${entry_loader[$entry]} != *"$installed"* || $partition_ids == *" ${entry_part[$entry]} "* ]] \
       || fail "the boot entry $entry names a partition that is gone: ${entry_part[$entry]}"
   done
 }
