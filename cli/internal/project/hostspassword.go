@@ -14,40 +14,54 @@ import (
 )
 
 const (
-	hostsSecrets  = "ansible/inventory/group_vars/hosts.sops.yaml"
-	hostsPassword = "alloy_ingest_password"
+	// HostsUser is the user all hosts send their telemetry with, and their tenant.
+	HostsUser = "hosts"
+	// HostsSecrets is the file of the secrets all hosts share, relative to the project's root.
+	HostsSecrets = "ansible/inventory/group_vars/hosts.sops.yaml"
+	// HostsPasswordKey is the key of the hosts' password in HostsSecrets.
+	HostsPasswordKey = "alloy_ingest_password"
 )
 
-// MissingHostsPassword says how to make the password the hosts send their telemetry with. It is empty when the project has the
-// password, or its hosts send nowhere.
-func MissingHostsPassword(root string) (string, error) {
+// MissingHostsPassword says how to make the password the hosts send their telemetry with by hand, and which ingest it is for. It
+// is empty when the project has the password, or its hosts send nowhere.
+func MissingHostsPassword(root string) (string, Ingest, error) {
 	section, err := readObservability(root)
 	if err != nil {
-		return "", err
+		return "", Ingest{}, err
 	}
 	dns, err := ReadDNS(root)
 	if err != nil {
-		return "", err
+		return "", Ingest{}, err
 	}
 	address, err := HostIngestAddress(section, dns.Infra.Zone)
 	if err != nil || address == "" {
-		return "", err
+		return "", Ingest{}, err
 	}
-	fill := "`sops edit " + hostsSecrets + "`, to a random value such as `openssl rand -hex 32` prints"
-	raw, err := os.ReadFile(filepath.Join(root, hostsSecrets))
+	ingest, err := ParseIngest(section)
+	if err != nil {
+		return "", Ingest{}, err
+	}
+	fill := "`sops edit " + HostsSecrets + "`, to a random value such as `openssl rand -hex 32` prints"
+	raw, err := os.ReadFile(filepath.Join(root, HostsSecrets))
 	if errors.Is(err, os.ErrNotExist) {
-		return fmt.Sprintf("make the password the hosts send with, once for all of them: `autark8s secret new %s %s`, then set it with %s", hostsSecrets, hostsPassword, fill), nil
+		return fmt.Sprintf("make the password the hosts send with, once for all of them: `autark8s secret new %s %s`, then set it with %s", HostsSecrets, HostsPasswordKey, fill), ingest, nil
 	}
 	if err != nil {
-		return "", err
+		return "", Ingest{}, err
 	}
+	if lacks, err := LacksHostsPassword(raw); err != nil || !lacks {
+		return "", Ingest{}, err
+	}
+	return fmt.Sprintf("set %s, the password all hosts send with, in %s: %s", HostsPasswordKey, HostsSecrets, fill), ingest, nil
+}
+
+// LacksHostsPassword says whether raw, the file at HostsSecrets, holds no password for the hosts, without decrypting it: sops leaves
+// an empty value as it is, and encrypts any other.
+func LacksHostsPassword(raw []byte) (bool, error) {
 	var secrets map[string]any
 	if err := yaml.Unmarshal(raw, &secrets); err != nil {
-		return "", fmt.Errorf("%s: not a mapping of secrets", hostsSecrets)
+		return false, fmt.Errorf("%s: not a mapping of secrets", HostsSecrets)
 	}
-	// sops leaves an empty value as it is, and encrypts any other.
-	if value := secrets[hostsPassword]; value == nil || value == "" {
-		return fmt.Sprintf("set %s, the password all hosts send with, in %s: %s", hostsPassword, hostsSecrets, fill), nil
-	}
-	return "", nil
+	value := secrets[HostsPasswordKey]
+	return value == nil || value == "", nil
 }

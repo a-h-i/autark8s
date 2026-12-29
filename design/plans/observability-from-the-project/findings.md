@@ -2,11 +2,9 @@
 
 Read on `main` at `102c15aa`, 2026-12-26. What the later iterations rest on.
 
-## The hosts and the credentials
+## A tenant's other parts
 
-- **A writer's credential and its hash are made by hand,** and so are its Alertmanager route and its place in Grafana ([the runbook](../../../docs/runbooks/add-an-observability-tenant.md)). The LGTM starter writes them once, for the clusters there are then (`cli/internal/component/component.go:107`).
-- **sops leaves key names in clear** (`cli/internal/entail/tsig.go:41`), so a command can see that `hosts.sops.yaml` has `alloy_ingest_password` without a key.
-- **A sync makes a TSIG secret with sops and the cluster's rule, and no age key** (`cli/internal/entail/tsig.go`, a reviewer's reading).
+- **A tenant's Alertmanager route and its place in Grafana are made by hand** ([the runbook](../../../docs/runbooks/add-an-observability-tenant.md)). The LGTM starter writes them once, for the clusters there are then (`cli/internal/component/component.go:107`).
 
 ## A cluster in rootless containers
 
