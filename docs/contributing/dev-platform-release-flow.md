@@ -21,7 +21,7 @@ A change to the dev platform's own code is proven on a source build ([live-proof
 1. **List what the version brings:**
 
    ```sh
-   git log --oneline "$(git log -1 --format=%h -- packaging/autark8s-dev/autark8s-dev.spec)"..origin/main -- dev-platform packaging/autark8s-dev
+   git log --oneline "$(git log -1 --format=%h -G'^(Version|Release):' origin/main -- packaging/autark8s-dev/autark8s-dev.spec)"..origin/main -- dev-platform packaging/autark8s-dev
    ```
 
 2. **Change the version,** as [Release a package](../../packaging/README.md#release-a-package) says. The changelog entry has one line for each change a user of the dev platform notices, and what they must do to take it, such as `autark8s-dev namespace up`. A refactor, a test or a page gets no line.
