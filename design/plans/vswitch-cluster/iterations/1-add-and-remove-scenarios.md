@@ -39,7 +39,7 @@ clusters:
 
 ## What it prints
 
-`ingress` has a `provider_id`, and `storage` has none.
+Each command starts from the project above, not from what the one before it left. `ingress` has a `provider_id`, and `storage` has none.
 
 ```console
 $ autark8s vswitch cluster add ingress production staging
@@ -61,7 +61,7 @@ $ autark8s vswitch cluster add storage staging sandbox
 changed topology/vswitches/storage.yaml
 next: connect the hosts of staging, sandbox at your provider, or at Hetzner run `autark8s hetzner vswitch sync storage`
 
-$ autark8s vswitch cluster remove storage staging
+$ autark8s vswitch cluster remove storage observability
 changed topology/vswitches/storage.yaml
 next: disconnect at your provider the hosts no cluster on storage uses, or at Hetzner run `autark8s hetzner vswitch sync storage`
 ```
@@ -94,7 +94,7 @@ next: disconnect at your provider the hosts no cluster on storage uses, or at He
 - **Given** the project above
 - **When** I name a cluster that can't be added, whatever the others are
 - **Then** the command is refused with the words `vswitch add` uses today, writes nothing and prints nothing else
-- **And** the whole request is checked before a cluster counts as on the vSwitch already, in the order `vswitch add` has: every name, for its grammar and for being named twice; then that the project has each cluster; then that none is on another vSwitch
+- **And** the whole request is checked before a cluster counts as on the vSwitch already, in the order `vswitch add` has. First the names, one after the other: each for its grammar, then for being named before. Then that the project has each cluster. Then that none is on another vSwitch
 
   | I run `autark8s vswitch cluster add`                                     | Refused with                                          |
   | ------------------------------------------------------------------------ | ----------------------------------------------------- |
@@ -128,21 +128,33 @@ next: disconnect at your provider the hosts no cluster on storage uses, or at He
 
 **6. `remove` repairs a cluster that is on two vSwitches**
 
-- **Given** `production` listed in `storage.yaml` too, by hand. `cluster sync production` refuses that
+- **Given** `production` listed in `storage.yaml` too, by hand, with the address `203.0.113.7/32`. `cluster sync production` refuses that
 - **When** I run `autark8s vswitch cluster remove storage production`
 - **Then** it is taken off `storage` and stays on `ingress`
 - **And** `ingress.yaml` is as it was, byte for byte
 - **And** another vSwitch file that can't be read does not stop the command: which clusters come off is decided from the file it edits alone
 - **And** a cluster that the project no longer has is taken off too
-- **Test:** unit, in `project`, on a project with all three faults: the text of the edited file, and the bytes of `ingress.yaml`. It is red once a copy that checks the other vSwitches, or refuses a missing cluster, as `add` does, has failed it.
+- **Test:** unit, in `project`, on a project with all three faults: the text of the edited file, the bytes of `ingress.yaml`, and that the result says that the project has no file for `production`, which scenario 9 prints from. It is red once a copy that checks the other vSwitches, or refuses a missing cluster, as `add` does, has failed it.
 
 **7. A file that would fail its schema is not written**
 
-- **Given** `production` on `ingress` with `addresses: [{ ip: "192.0.2.3" }]`, which has no prefix. The read that `hetzner vswitch` uses takes it
+- **Given** `production` on `ingress` with an address the vSwitch schema refuses, such as `{ ip: "192.0.2.3" }` with no prefix. The read that `hetzner vswitch` uses takes it
 - **When** I run `autark8s vswitch cluster remove ingress ci`
-- **Then** it is refused with what the vSwitch schema says of the file as it would be written: `at '/clusters/production/addresses/0': missing property 'prefix'`. The same holds for `add`
-- **And** `autark8s vswitch cluster remove ingress production` is refused before the edit, although the file would then pass, because the address can't be named: `production has an address without an ip or a prefix in topology/vswitches/ingress.yaml: correct it first`
-- **Test:** unit, in `project`, one case on this file: both refusals, and the bytes unchanged after each.
+- **Then** it is refused with what the schema says of the file as it would be written: the path, and `at '/clusters/production/addresses/0': missing property 'prefix'`
+- **And** `autark8s vswitch cluster remove ingress production` is refused before anything is saved, although the file would then pass. An address it has to print must be an IPv4 address with a prefix from 0 to 32, as in the schema: `production has an address in topology/vswitches/ingress.yaml that is not an IPv4 address with a prefix from 0 to 32: correct it first`. The bad value is not printed
+- **What this stops:** a schema fault that the edit leaves in the file stops `add` and `remove` from saving until it is corrected, also one in an entry nobody named, and also while `remove` repairs a cluster on two vSwitches. It does not stop:
+  - `remove`, when the fault is in another file;
+  - a request that changes nothing, because nothing is written;
+  - a `remove` that takes the fault out, but for an address it has to print.
+- **Test:** unit, in `project`: the first refusal once, on the file above. Then removing `production`, one row for each address. Each refusal leaves the bytes unchanged:
+
+  | The address of `production`                | `remove ingress production` |
+  | ------------------------------------------ | --------------------------- |
+  | `{ prefix: 32 }`                           | refused                     |
+  | `{ ip: "192.0.2.3" }`                      | refused                     |
+  | `{ ip: "192.0.2.3\nnext: x", prefix: 32 }` | refused                     |
+  | `{ ip: "192.0.2.3", prefix: 33 }`          | refused                     |
+  | `{ ip: "0.0.0.0", prefix: 0 }`             | taken off                   |
 
 **8. Each command says what comes next**
 
@@ -160,7 +172,7 @@ next: disconnect at your provider the hosts no cluster on storage uses, or at He
 - **Then** one line names `production`, `192.0.2.3/32` and the command that takes them out of its files, and no line speaks of addresses for `ci`
 - **And** for a cluster the project no longer has, the line ends after the addresses, because that command would refuse
 - **How it knows:** before it writes, it looks whether the topology file is there, and does not open it. It looks only for a cluster that comes off and had addresses. The answer changes this line and never whether the cluster comes off. When the lookup fails for another reason, such as a folder it may not read, the line names the command, which then gives the reason
-- **Test:** unit, two more cases of the same function: a removal of a cluster with two blocks, one with none and one the project no longer has, and a removal of two clusters with addresses. In scenario 6 the stale entry has an address, so the case there also shows that the missing file is noticed and does not stop the removal.
+- **Test:** unit, two more cases of the same function: a removal of a cluster with two blocks, one with none and one the project no longer has, and a removal of two clusters with addresses. That a missing file is noticed is in the test of scenario 6. What the lookup's answer means is a pure function with one row here: `fs.ErrPermission` counts as a file that is there.
 
 **10. Tab after `add` offers only what fits**
 
@@ -255,7 +267,7 @@ So the build does not wait, and does not fill that gap itself. When this comes f
 
 ### The checked read of a vSwitch file: iteration 4 of the rules plan
 
-It is not part of this build. The build checks only the text it is about to write, and that it can name the addresses it drops. If the checked read is merged first, the build uses it, and the check of the addresses is not needed.
+It is not part of this build. The build checks only the text it is about to write, and that the addresses it has to print are ones the schema takes. If the checked read is merged first, the build uses it, and the check of the addresses is not needed.
 
 ### The decision that a cluster is on one vSwitch
 
@@ -289,7 +301,7 @@ On `main` at `d5e66f19`, and at `2509f99c` for scenarios 3, 7 and 10, with throw
 
 - **The edit on the YAML nodes,** through the read and the encoder the sync uses: comments and the order of subnets stay, and the last removal gives `clusters: {}`. The layout changes and the lost comment were seen here.
 - **The refusals of scenario 3,** from the function behind `vswitch add --cluster`: the words and the order were run, with two faults at once.
-- **The file of scenario 7:** the read takes an address without a prefix or without an ip, and the schema refuses both.
+- **The addresses of scenario 7:** the read takes every one in the table, and the schema refuses all but the last. The one with a line break would print a second line that looks like a next step.
 - **On a copy of `examples/reference`:** `topology-schema` passes after an entry is dropped, with `clusters: {}`, and with a cluster that does not exist. `cluster-files` fails after a cluster with an address is dropped, and passes after `cluster sync production --files-only`.
 - **An import over a local file:** the function that writes an imported vSwitch, given a Robot ID and a file that is there. It refuses the same name, and another name with the same VLAN. It takes another name with another VLAN. That `sync` refuses is in its tests (`no adoption`), which pass.
 - **The command-tree test,** with the two usage lines and no completion: red for all four arguments. This ran on `c658415d`.
