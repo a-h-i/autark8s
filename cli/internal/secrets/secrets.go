@@ -25,7 +25,16 @@ const sopsConfig = ".sops.yaml"
 // Encrypt returns plain, a YAML document, encrypted by the rule of the project's .sops.yaml that matches rel, the
 // path it will have in the project.
 func Encrypt(ctx context.Context, env tool.Env, rel string, plain []byte) ([]byte, error) {
-	out, err := env.Output(ctx, plain, "sops", "--config", filepath.Join(env.Root(), sopsConfig), "encrypt",
+	return encrypt(ctx, env, env.Output, rel, plain)
+}
+
+// EncryptWithoutStderr is Encrypt for a plain that must not be shown: its error holds nothing sops wrote.
+func EncryptWithoutStderr(ctx context.Context, env tool.Env, rel string, plain []byte) ([]byte, error) {
+	return encrypt(ctx, env, env.OutputWithoutStderr, rel, plain)
+}
+
+func encrypt(ctx context.Context, env tool.Env, output func(context.Context, []byte, string, ...string) ([]byte, error), rel string, plain []byte) ([]byte, error) {
+	out, err := output(ctx, plain, "sops", "--config", filepath.Join(env.Root(), sopsConfig), "encrypt",
 		"--filename-override", filepath.ToSlash(rel), "--input-type", "yaml", "--output-type", "yaml", "/dev/stdin")
 	if err != nil {
 		return nil, fmt.Errorf("encrypt %s: %w", rel, err)

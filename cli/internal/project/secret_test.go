@@ -6,13 +6,11 @@ package project
 
 import (
 	"context"
-	"errors"
-	"fmt"
-	"io/fs"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -92,7 +90,7 @@ func TestANewKubernetesSecretHasEmptyValuesReadableMetadataAndSOPSsIntegrityChec
 }
 
 func TestANewSecretsContentHasAValueOfItsOwnForEachGeneratedKeyAndNoneForTheOthers(t *testing.T) {
-	document, _, err := NewSecret{Keys: []string{"username"}, Generate: []string{"password", "token"}}.document()
+	document, err := NewSecret{Keys: []string{"username"}, Generate: []string{"password", "token"}}.document()
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -185,44 +183,52 @@ func TestASopsFailureThatIsNoMissingRuleIsNotBlamedOnTheRules(t *testing.T) {
 	}
 }
 
-func TestAnErrorNeverRepeatsAGeneratedValue(t *testing.T) {
-	values := []string{"placeholder-one", "placeholder-two"}
-	got := withoutValues(errors.New("sops: a: placeholder-one\nb: placeholder-two\nc: placeholder-one"), values)
-	if want := "sops: a: [generated value]\nb: [generated value]\nc: [generated value]"; got == nil || got.Error() != want {
-		t.Errorf("%v", got)
+// The stand-ins write what they are given back transformed; no message here holds an error's text, which a fault would leave a value in.
+func TestAFailureOfSopsWithAGeneratedKeySaysNothingSopsWrote(t *testing.T) {
+	const want = "encrypt tofu/x.sops.yaml: sops: exit status 3; to see what SOPS says, run this with each --generate <key> given as a plain <key>: nothing is generated then"
+	escaped := regexp.MustCompile(`\\u00([0-9a-f]{2})`)
+	decoded := func(text string) string {
+		return escaped.ReplaceAllStringFunc(text, func(e string) string {
+			c, _ := strconv.ParseUint(e[4:], 16, 8)
+			return string(rune(c))
+		})
 	}
-	kept := fmt.Errorf("encrypt x: %w", fs.ErrPermission)
-	if got := withoutValues(kept, values); got != kept {
-		t.Error("an error that holds no value is not the one given")
-	}
-	if got := withoutValues(nil, values); got != nil {
-		t.Error("no error became one")
-	}
-}
-
-// No message here holds the error's text, which a fault would leave a value in.
-func TestAFailureOfSopsThatEchoesItsInputShowsNoGeneratedValue(t *testing.T) {
 	for name, script := range map[string]string{
-		"a failure":        "#!/bin/sh\ncat >&2\nexit 1\n",
-		"no matching rule": "#!/bin/sh\ncat >&2\necho no matching creation rules >&2\nexit 1\n",
+		"as it was":          `cat >&2`,
+		"split over lines":   `fold -w 32 >&2`,
+		"in unicode escapes": `od -An -v -tx1 | tr -s ' ' '\n' | sed '/^$/d;s/^/\\u00/' | tr -d '\n' >&2`,
+		"no matching rule":   `cat >&2; echo no matching creation rules >&2`,
 	} {
 		t.Run(name, func(t *testing.T) {
-			root := secretProject(t)
-			bin := t.TempDir()
-			if err := os.WriteFile(filepath.Join(bin, "sops"), []byte(script), 0o755); err != nil {
-				t.Fatal(err)
-			}
-			t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
-			_, err := NewSecret{Rel: "tofu/x.sops.yaml", Generate: []string{"password"}}.Write(context.Background(), envOf(t, root))
+			_, err := writeWithSops(t, script, NewSecret{Rel: "tofu/x.sops.yaml", Generate: []string{"password"}})
 			if err == nil {
 				t.Fatal("no error")
 			}
-			if regexp.MustCompile(`[0-9a-f]{64}`).MatchString(err.Error()) {
-				t.Error("the error holds a generated value")
+			if regexp.MustCompile(`[0-9a-f]{64}`).MatchString(strings.ReplaceAll(decoded(err.Error()), "\n", "")) {
+				t.Error("a generated value can be read out of the error")
 			}
-			if !strings.Contains(err.Error(), "password: [generated value]") {
-				t.Error("the error does not keep what sops said, with the value replaced")
+			if err.Error() != want {
+				t.Error("the error is not the fixed one")
 			}
 		})
 	}
+}
+
+func TestAFailureOfSopsWithNoGeneratedKeySaysWhatSopsSaid(t *testing.T) {
+	_, err := writeWithSops(t, `echo why >&2`, NewSecret{Rel: "tofu/x.sops.yaml", Keys: []string{"a"}})
+	if err == nil || err.Error() != "encrypt tofu/x.sops.yaml: sops: why" {
+		t.Errorf("%v", err)
+	}
+}
+
+// writeWithSops writes the secret in a new project where sops is script, which then fails with status 3.
+func writeWithSops(t *testing.T, script string, s NewSecret) (string, error) {
+	t.Helper()
+	root := secretProject(t)
+	bin := t.TempDir()
+	if err := os.WriteFile(filepath.Join(bin, "sops"), []byte("#!/bin/sh\n"+script+"\nexit 3\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+	return s.Write(context.Background(), envOf(t, root))
 }
