@@ -56,6 +56,7 @@ What runs before the kernel reads one member by itself, and doesn't ask md wheth
 
 - **A project with no `observability.ingest` hears nothing** until someone runs one of those two. Alloy is installed on its hosts, and off.
 - **A drive that holds its data and can't start the host has no alert,** for want of GRUB or a boot entry. For GRUB, `host prove mirror` sees it.
+- **A host installed before the install checked its mirror** may have lost a member without a word. If it is the first drive's member of `/boot`, the host may start an old `/boot`, and a kernel update then doesn't take effect: GRUB reads that member without looking at its age. This follows from GRUB's source and was not tried.
 - **Between the install and the first `host configure`, no telemetry runs.** So the install itself has to say that an array lost a member, or stop.
 
 ## When a drive goes

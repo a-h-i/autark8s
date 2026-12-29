@@ -49,7 +49,7 @@
 # a <git-ref> from before autark8s-host takes its packages from where that commit says. A tree uses its own commit's fixture when it has one, and the
 # working tree's otherwise. Every run uses the working tree's tools (mise).
 # --keep leaves the VM running and prints how to reach and stop it. A
-# run keeps its logs in .cache/host-vm/run/<pid>/ (or under $HOST_VM_CACHE).
+# run keeps its logs in .cache/host-vm/run/<scenario>.<id>/ (or under $HOST_VM_CACHE).
 # Needs KVM, QEMU with UEFI firmware (OVMF), openssl, make, podman or docker, and the repo's tools (mise); no root.
 set -euo pipefail
 here=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)
@@ -94,7 +94,7 @@ fi
 
 cache=${HOST_VM_CACHE:-$root/.cache/host-vm}
 mkdir -p "$cache/run"
-HOST_VM_STATE=$(mktemp -d "$cache/run/XXXXXX")
+HOST_VM_STATE=$(mktemp -d "$cache/run/$scenario.XXXXXX")
 export HOST_VM_STATE
 passed=false
 

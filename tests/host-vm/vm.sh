@@ -22,8 +22,9 @@
 #                              throwaway copies: its boot must end well, on arrays that lack one member. Then starts it whole again
 #   vm_ssh <command...>        runs a command on the VM as root
 #   vm_stop                    stops the VM, if one runs
-#   vm_keep_logs <passed>      removes all but the logs of $HOST_VM_STATE, once its VM has stopped; with true, also the
-#                              logs of older passed runs beside it, but for the newest five
+#   vm_keep_logs <passed>      once the VM has stopped, removes all of $HOST_VM_STATE but its logs and the markers that end its
+#                              background workers; with true, also the older passed runs of the same scenario, by the
+#                              folder's name <scenario>.<six characters>, but for the newest five
 #   vm_repo_files <root> [path...]  the files of a repo under those paths, NUL-separated: git's list in a
 #                                   checkout, every file in a plain copy of one
 # The repo's tools (mise) come from $HOST_VM_TOOLS, by default the repo this file is in.
@@ -300,13 +301,15 @@ vm_boot_alone() {
 }
 
 vm_keep_logs() {
-  local passed=$1 old
-  find "$HOST_VM_STATE" -mindepth 1 -maxdepth 1 ! -name '*.log' -exec rm -rf {} +
+  local passed=$1 name=${HOST_VM_STATE##*/} old kept=0
+  find "$HOST_VM_STATE" -mindepth 1 -maxdepth 1 ! -name '*.log' ! -name stopping ! -name install.ended -exec rm -rf {} +
   echo "host-vm: the logs are in $HOST_VM_STATE" >&2
   $passed || return 0
   touch "$HOST_VM_STATE/passed"
-  # shellcheck disable=SC2012 # ls -t orders by time, and mktemp made the names
-  ls -t "${HOST_VM_STATE%/*}"/*/passed | tail -n +6 | while IFS= read -r old; do rm -rf "${old%/passed}"; done
+  while IFS=' ' read -r -d '' _ old; do
+    [[ ${old##*/} == "${name%.*}".?????? ]] || continue
+    ((++kept <= 5)) || rm -rf "$old"
+  done < <(find "${HOST_VM_STATE%/*}" -mindepth 2 -maxdepth 2 -type f -name passed -printf '%T@ %h\0' | sort -zrn)
 }
 
 vm_stop() {

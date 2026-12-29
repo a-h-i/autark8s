@@ -19,10 +19,12 @@
 #   install_evidence <log>      keeps, beside that log of the install playbook and named after it, what tells how a mirror lost a
 #                               member: <log>-arrays.log (/proc/mdstat and each member's record) and Anaconda's own
 #                               <log>-program.log and <log>-storage.log, without the lines that hold the passphrase;
-#                               and warns, in GitHub's log too, when the install added a member back
+#                               and warns, in GitHub's log too, when the install added back a member that
+#                               install_lose_member didn't take out
 #   install_lose_member         run in the background beside install_host: once the installer has mounted the new /boot, takes the
 #                               first drive's member out of its array, as an array that starts without it leaves it.
-#                               The first, as GRUB and the firmware start from that drive
+#                               The first, as GRUB and the firmware start from that drive. Fails when it could not, and else
+#                               leaves $HOST_VM_STATE/member-lost, the words the install must use for that member
 #   install_guest               starts a VM on the installed host, through libvirt
 #   install_check               tests/host-vm/check-install, on the VM, with the passphrase the tree's SOPS file holds
 #   install_power_off           shuts the installed system down and waits for QEMU to end
@@ -216,8 +218,8 @@ install_evidence() {
     "$run" "cat /tmp/$name.log 2>/dev/null || cat /var/log/anaconda/$name.log" </dev/null \
       | grep -vF -e --passphrase -e "$passphrase" >"${log%.log}-$name.log" || true
   done
-  repaired=$(install_repaired "$log")
-  [[ -z $repaired || -e $HOST_VM_STATE/member-lost.log ]] || echo "::warning title=The install repaired a mirror::$repaired (${log%.log}-program.log says when, #766)" >&2
+  repaired=$(install_repaired "$log" | grep -vF -f <(cat "$HOST_VM_STATE/member-lost" 2>/dev/null) || true)
+  [[ -z $repaired ]] || echo "::warning title=The install repaired a mirror::${repaired//$'\n'/; } (${log%.log}-storage.log says when, #766)" >&2
 }
 
 # install_repaired <log>: prints what that install said when it added a member of a mirror back.
@@ -228,12 +230,13 @@ install_repaired() {
 
 install_lose_member() {
   local state=$HOST_VM_STATE member
-  member=/dev/disk/by-id/$(vm_drive_id "${HOST_VM_SYSTEM_SERIALS[0]}")-part2
   until standin_ssh findmnt /mnt/sysroot/boot >/dev/null 2>&1; do
-    [[ -d $state && ! -e $state/install.ended ]] || return 0
+    [[ -d $state && ! -e $state/install.ended ]] || return 1
     sleep 5
   done
-  standin_ssh "member=\$(readlink -e $member) && mdadm /dev/md/boot --fail \$member --remove \$member && cat /proc/mdstat" >"$state/member-lost.log" 2>&1
+  member=$(standin_ssh readlink -e "/dev/disk/by-id/$(vm_drive_id "${HOST_VM_SYSTEM_SERIALS[0]}")-part2") \
+    && standin_ssh "mdadm /dev/md/boot --fail $member --remove $member && cat /proc/mdstat" >"$state/member-lost.log" 2>&1 \
+    && echo "the array of /boot had lost $member," >"$state/member-lost"
 }
 
 install_guest() {

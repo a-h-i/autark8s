@@ -180,7 +180,10 @@ for scenario in "${scenarios[@]}"; do
   vm_say "the scenario $scenario"
   install_setup
   install_packages
-  [[ $scenario != bios-mirror ]] || install_lose_member &
+  if [[ $scenario == bios-mirror ]]; then
+    install_lose_member &
+    member_loss=$!
+  fi
   installed
   case $scenario in
     uefi-mirror-reinstalled)
@@ -188,8 +191,9 @@ for scenario in "${scenarios[@]}"; do
       install_over
       ;;
     bios-mirror)
-      [[ $(install_repaired "$HOST_VM_STATE/install.log") == *" /boot had lost /dev/vda2"* ]] \
-        || vm_die "the install did not say that it added /boot's lost member back: $(<"$HOST_VM_STATE/member-lost.log")"
+      wait "$member_loss" || vm_die "/boot's member was not taken out during the install ($HOST_VM_STATE/member-lost.log)"
+      [[ $(install_repaired "$HOST_VM_STATE/install.log") == *"$(<"$HOST_VM_STATE/member-lost")"* ]] \
+        || vm_die "the install did not say that it added /boot's lost member back ($HOST_VM_STATE/install.log)"
       set_up
       prove_mirror
       vm_boot_alone "$HOST_VM_STATE/tree-head"

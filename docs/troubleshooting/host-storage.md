@@ -164,7 +164,7 @@ ssh root@<ip> 'cat /proc/mdstat; cat /etc/mdadm.conf; systemctl is-active mdmoni
 
 ## Causes seen
 
-- **One array of a mirrored system lacks a member since the install:** AlmaLinux's installer started the array while that partition could not be opened for a moment, and went on without it. Add the member back ([An array is degraded](#an-array-is-degraded)). [How it happens](../../design/mirrored-drives/a-member-lost-at-install.md).
+- **One array of a mirrored system lacks a member since the install:** AlmaLinux's installer starts an array also when it can't open one of its partitions at that moment, and goes on without it. Add the member back ([An array is degraded](#an-array-is-degraded)). [How it happens](../../design/mirrored-drives/a-member-lost-at-install.md).
 - **`degraded` after a reboot, with a volume group missing:** its LUKS volume didn't open. `journalctl -b -u "systemd-cryptsetup@*"` says why; the keyfile or its `crypttab` line is missing. `autark8s host configure <host> --apply` writes both again (if the keyfile exists and isn't 64 bytes, it refuses until you follow the keyfile refusal steps above).
 - **A host installed over an older install asks for the old volume's passphrase at boot:** see [host-boot-and-unlock.md](host-boot-and-unlock.md).
 

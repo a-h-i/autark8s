@@ -61,7 +61,7 @@ Each array goes through this by itself, so `/boot` can lose a member while the r
 - **It doesn't depend on the cause,** which we don't know. Whatever took the member away, the end of the install sees that it is missing.
 - **It says so.** A repair nobody hears of would hide a failing drive, and would keep the cause unknown.
 - **It never adds back a member that md marked `faulty`.** That drive had an error during the install, and the install fails and names it.
-- **It fails the install when an array stays without a member.** Nothing runs on the host yet, so installing again costs the least now.
+- **It fails the install when an array stays without a member,** or when two arrays hold the partitions of one number. Nothing runs on the host yet, so installing again costs the least now.
 - **When it runs doesn't matter for `/etc/mdadm.conf` or the initramfs.** Both name an array by its UUID, which doesn't change when a member is added.
 
 **Not chosen: a udev rule in the installer that stops it from watching whole drives.** It would close the one way we could force. We have not seen that way happen in an install, so we could not tell whether the rule helped. And an install once failed because udev's record of a member was old (#217): telling udev to look less risks bringing that back. A log that shows a partition table read again right before a short start would reopen this.
@@ -81,4 +81,4 @@ A member added back is copied from the other one, and md copies one array of a d
 
 - **Firmware that reads the EFI partition knows nothing of md at all,** so the same holds there. This was not tried.
 
-So the install waits for `/boot` and `/boot/efi`, and has md copy them beside the root's sync: `echo 1 > /sys/block/<md>/md/sync_force_parallel`. 1 GiB took 7.5 seconds beside a root in its first sync. It doesn't wait for the root, which nothing reads before md does.
+So the install waits for `/boot` and `/boot/efi`, and has md copy them beside the root's sync: `echo 1 > /sys/block/<md>/md/sync_force_parallel`. 1 GiB took 7.5 seconds beside a root in its first sync. The wait ends after five minutes at most, or when the copy stops, and the install then fails and says how far the copy was. It holds for every member that isn't copied yet, whoever added it. The install doesn't wait for the root, which nothing reads before md does. It only checks that a copy to the missing member runs or is queued.
