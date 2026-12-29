@@ -35,7 +35,10 @@ Each loses data or leaves a project half changed on `main` today. Paths are belo
 
 - **To see it:** another program saves `autark8s.yaml` after `cluster add` has taken its copy for the undo, right before its first write. Then a step fails. The file is put back as it was before the command, without that edit.
 - **Why:** the undo (`project/kept.go:43`, called from `project/clusteradd.go:335`) writes the old text back whatever the file holds by then. It also removes a whole folder that was not there before, with anything someone put in it.
-- **The fix:** remember what this command wrote. Put a file back, or remove it, only while the path is still the file it wrote, with that content. Remove the files one by one, and a folder only when it is empty. Anything else stays, and the message names it.
+- **The fix** has two halves, and one alone is not enough:
+  - **Put back what the write was made from.** `cluster add` reads `autark8s.yaml` again for its edit (`project/admin.go:396`), after the copy for the undo. An edit saved in between is then part of what the command writes, and putting the older copy back erases it. So each write keeps the exact text it was made from, and that is what the undo puts back. Right before the write the file is compared with it, and the command refuses when it changed.
+  - **Undo only what is still ours.** Put a file back, or remove it, only while the path is still the file this command wrote, with that content. Remove the files one by one, and a folder only when it is empty. Anything else stays, and the message names it.
+- **Its test:** an edit saved after the first copy and before the settings are read again, then a step that fails. The edit is still there, and the command's own change is not. A file that changes after the command wrote it is a case of its own.
 
 ### 4. `cluster component add` refuses after it has written
 
@@ -71,10 +74,10 @@ After #1842, which brings the two commands. It needs none of iterations 1 to 6, 
 
 **It takes every layout #1842 takes, but for these:**
 
-| Refused by 7.1, taken by #1842                  | Why                                                                                                                                |
-| ----------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------- |
-| A file that is not UTF-8, such as UTF-16        | The edit counts and cuts bytes of UTF-8. #1842 takes such a file and turns it into UTF-8, so it does not keep it either            |
-| A cluster to remove that is written with `? ci` | The entry starts at the `?`, which the parser does not give a place for. We think it is rare, and have not checked adopters' files |
+| Refused by 7.1, taken by #1842                                                              | Why                                                                                                                                                                                                                                       |
+| ------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| A file that is not UTF-8, such as UTF-16                                                    | The edit counts and cuts bytes of UTF-8. #1842 takes such a file and turns it into UTF-8, so it does not keep it either                                                                                                                   |
+| A cluster to remove whose entry has an explicit mapping key, `? ci`, in block or flow style | The parser gives the place of the key, and not of the `?`. Finding it takes a search of its own. We think it is rare, and have not checked adopters' files. Adding a cluster is not refused for such a key, nor is removing another entry |
 
 `hetzner vswitch sync` still reformats the same file when it saves. It stays on the encoder, with fault 1 fixed. Moving it brings in the list of subnets, the provider's ID and the checks before Robot, and none of that is needed to see whether the module holds.
 
@@ -82,13 +85,14 @@ After #1842, which brings the two commands. It needs none of iterations 1 to 6, 
 
 7.1 follows what #1842 built. [Its scenario 4](../vswitch-cluster/iterations/1-add-and-remove-scenarios.md) says that only a comment beside or directly above a removed entry goes. **To make that clear:** a comment inside the entry goes too, because what it speaks of is gone.
 
-| The comment is                                                                                              | It                         |
-| ----------------------------------------------------------------------------------------------------------- | -------------------------- |
-| Beside the entry, or directly above it                                                                      | Goes                       |
-| Inside the entry, above something the entry holds                                                           | Goes                       |
-| Below the last thing the entry holds, also when indented like it                                            | Stays                      |
-| Above the entry with a blank line between                                                                   | Stays, with its blank line |
-| On the map: beside `clusters:`, or after the closing brace, as in `clusters: {ci: {addresses: []}} # group` | Stays                      |
+| The comment is                                                                                              | It                                                                                                                 |
+| ----------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------ |
+| Beside the entry, or directly above it                                                                      | Goes                                                                                                               |
+| Inside the entry, above something the entry holds                                                           | Goes                                                                                                               |
+| Below the last thing the entry holds, also when indented like it, with a blank line or no entry after it    | Stays                                                                                                              |
+| Between two entries, with no blank line before the next one                                                 | Belongs to the next one: goes when that is removed, also together with the first, and stays when only the first is |
+| Above the entry with a blank line between                                                                   | Stays, with its blank line                                                                                         |
+| On the map: beside `clusters:`, or after the closing brace, as in `clusters: {ci: {addresses: []}} # group` | Stays                                                                                                              |
 
 - **Several clusters at once:** which comment belongs to which entry is decided on the text as it was, for all of them together. The order they are named in changes nothing.
 - **Blank lines are never joined.** That would put a comment that stands apart directly above an entry, and the next removal would take it.
@@ -106,6 +110,7 @@ if err != nil {
 defer d.Close()
 
 // The names are checked, and with nothing to remove the command ends here.
+// Mixed line ends are refused.
 // The addresses to report are read from the original, and refused when one can't be printed.
 
 // Apply reads and writes no file: the text with the edits made, or an error and no text.
@@ -127,7 +132,7 @@ return change, d.replace(out) // the bytes that were validated
 - **`project` keeps the whole guarded protocol,** in the order of the sketch. The guard in `project/switch_file.go` stays as it is, for the save and for the removal after a cancellation: one regular file, the same file and bytes, claimed by a rename, never installed over another. `yamledit` gets no save of its own until a second kind of file is moved.
 - **`Prepare` is part of it.** Without it `replace` refuses with `declaration was not prepared`.
 - **These two commands never call `d.write`.** It encodes the nodes that were read, which don't hold the edit.
-- **The order of the checks stays:** for `add` the whole request before anything counts as listed already, for `remove` a cluster named twice counts once.
+- **What is refused first stays as in #1842.** For `add`, the whole request before anything counts as listed already. For `remove`, the names, then the line ends, then the addresses. So the line ends are looked at before `Apply` as well. A cluster named twice counts once in `remove`.
 
 ### Two checks on every edit
 
@@ -140,7 +145,7 @@ One check can't do it: comparing values does not see a lost comment, and compari
 
 - **Line ends** other than LF throughout or CRLF throughout, as #1842 does.
 - **Text that is not UTF-8.** A byte order mark of UTF-8 is kept.
-- **A key that is there twice,** where it makes the entry unclear or would still be in the new text. What is inside a removed entry may hold anything, once its addresses have passed: `remove` is how such a fault is repaired.
+- **A key that is there twice,** where it makes the entry unclear or would still be in the new text. A removed entry may hold one in a key the schema does not know, such as `obsolete: {x: 1, x: 2}`: `remove` is how that is repaired. Two `addresses` in one entry are refused when the file is read, as today.
 - **A second document.** `ReadSwitch` refuses it, and an alias or a merge anywhere in the file, so `Apply` needs no rule for aliases here. An anchor is then used by nobody: it goes with its entry, and stays on a map that stays.
 
 **Places are byte offsets.** The parser counts a column in characters, so a column is turned into an offset on its own line. Otherwise an `é` before the entry moves the cut.
@@ -160,9 +165,9 @@ The encoder of `hetzner vswitch sync` stays, and so do its node edits. Until syn
   - The first, a middle, the last and the only entry; two removed at once; an edit that changes nothing.
   - Entries in braces on one line and over several, and the first cluster added inside `{ name: ingress, clusters: {} }`.
   - Every row of [the table of comments](#which-comments-go). The case of #1842 with a comment between two removed clusters, named in both orders.
-  - An anchor on the map and one on the removed entry; a key twice inside the removed entry.
+  - An anchor on the map and one on the removed entry; a removed entry with a key it should not have and that holds a key twice, `obsolete: {x: 1, x: 2}`.
   - Text beyond ASCII before the entry, a byte order mark, Windows line ends, no last line end, a text of several lines after the map.
-- **A row for each refusal,** with its message: mixed line ends, a lone CR, a Unicode line break, UTF-16, `? ci`, a key twice in what stays, a second document.
+- **A row for each refusal,** with its message: mixed line ends, a lone CR, a Unicode line break, UTF-16, an explicit key on the removed entry in block and in flow style, a key twice in what stays, a second document.
 - **A table for each of the two checks,** given wrong results on purpose: a lost comment, swapped keys, a text that became a number, a second document that should not be there.
 - **The guard's tests stay as they are:** `TestSwitchGuard`, `TestSwitchClaimCollision` and `TestSwitchChangedClaim`.
 - **#1842's tests of the two commands stay:** nothing to do, the order of the checks, the addresses.

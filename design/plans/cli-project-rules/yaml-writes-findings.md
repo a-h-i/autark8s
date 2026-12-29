@@ -1,6 +1,6 @@
 # One way to write YAML: findings
 
-What [yaml-writes.md](yaml-writes.md) rests on, read from `main` at `3f04c46d` and from #1842 at `804d9e48`. Paths are below `cli/internal/`. Losses marked "run" were seen with a throwaway test or the built CLI, outside the repository. Three independent reviews checked this page against the code, and what they found is worked in.
+What [yaml-writes.md](yaml-writes.md) rests on, read from `main` at `3f04c46d` and from #1842 at `804d9e48`. Paths are below `cli/internal/`. Losses marked "run" were seen with a throwaway test or the built CLI, outside the repository. Four independent reviews checked this page against the code, and what they found is worked in.
 
 In short: six ways to write, and the most used one, the library's encoder, changes lines nobody touched. The library can't be told otherwise.
 
@@ -24,7 +24,7 @@ New files are written from templates and never over a file: `project/host.go:136
 
 **What fails halfway** (the first two run, the others read):
 
-- **`cluster add` can erase someone else's edit.** It keeps the project file's text before it starts, and puts that back on any error (`project/clusteradd.go:336`, `project/kept.go:43`). Another writer's `concurrent: 1`, saved before a step failed, was gone afterwards. A save that refuses would trigger the same undo.
+- **`cluster add` can erase someone else's edit.** It keeps the project file's text before it starts, and puts that back on any error (`project/clusteradd.go:336`, `project/kept.go:43`). Another writer's `concurrent: 1`, saved before a step failed, was gone afterwards. The settings are read again after that copy (`project/admin.go:396`), so an edit in between is in the command's own output too, and a look at the output alone does not notice it (run by the reviewer). A save that refuses would trigger the same undo.
 - **`cluster component add`** checks the layers, writes the starters, changes the layers, and only then edits the Flux entry (`project/component.go:79` to `:125`). With a `spec.components` that is not a list, it refused and left `configs/kustomization.yaml` changed.
 - **`entail`** writes secrets and passwords, and then runs its edits on the disk one after another (`entail/entail.go:387` to `:421`).
 - **`host pull`** reads the host's file again after it measured the server (`project/hostpull.go:38`), so an edit made in between is not noticed.
@@ -100,20 +100,21 @@ Seen by command (run):
 
 Run on `804d9e48`, with `ci` removed or `staging` added:
 
-| The file                                                 | #1842                                                   |
-| -------------------------------------------------------- | ------------------------------------------------------- |
-| `{ name: ingress, clusters: {} }`, adding                | Taken, and stays in braces                              |
-| `clusters: &group` with `ci` alone                       | Taken: `clusters: &group {}`                            |
-| An anchor on the removed entry                           | Taken                                                   |
-| A key twice inside the removed entry                     | Taken                                                   |
-| A key twice inside another entry                         | Refused by the schema check: `invalid YAML near line 3` |
-| UTF-16 with a byte order mark                            | Taken, and written as UTF-8                             |
-| UTF-8 with a byte order mark                             | Taken, and the mark is dropped                          |
-| `? production`, removed                                  | Taken                                                   |
-| Comments inside the entry                                | Go. One below its last child stays                      |
-| `clusters: {ci: {addresses: []}} # group`                | Taken, and the comment stays                            |
-| Two clusters with a comment between them, in both orders | Taken, with the same result                             |
-| Mixed line ends                                          | Refused                                                 |
+| The file                                                     | #1842                                                                                                           |
+| ------------------------------------------------------------ | --------------------------------------------------------------------------------------------------------------- |
+| `{ name: ingress, clusters: {} }`, adding                    | Taken, and stays in braces                                                                                      |
+| `clusters: &group` with `ci` alone                           | Taken: `clusters: &group {}`                                                                                    |
+| An anchor on the removed entry                               | Taken                                                                                                           |
+| `obsolete: {x: 1, x: 2}` inside the removed entry            | Taken                                                                                                           |
+| Two `addresses` in the removed entry                         | Refused when the file is read (run by the reviewer)                                                             |
+| `obsolete: {x: 1, x: 2}` inside another entry                | Refused by the schema check: `invalid YAML near line 3`                                                         |
+| UTF-16 with a byte order mark                                | Taken, and written as UTF-8                                                                                     |
+| UTF-8 with a byte order mark                                 | Taken, and the mark is dropped                                                                                  |
+| An explicit mapping key on the removed entry, `? production` | Taken, also in braces (the braces run by the reviewer). Refused once with a comment between the `?` and the key |
+| Comments inside the entry                                    | Go. One below its last child stays                                                                              |
+| `clusters: {ci: {addresses: []}} # group`                    | Taken, and the comment stays                                                                                    |
+| Two clusters with a comment between them, in both orders     | Taken, with the same result                                                                                     |
+| Mixed line ends                                              | Refused                                                                                                         |
 
 A save without `Prepare` fails with `declaration was not prepared`.
 

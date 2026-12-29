@@ -6,7 +6,7 @@ For the maintainer. Both are about [iteration 7.1](yaml-writes.md#71-the-module-
 
 - **a. Yes (recommended).** A first edit changes no line nobody asked to change. A layout the module can't keep is refused, with the place and what to write by hand. It is also the trial that shows whether the other files should follow. It costs:
   - **A text editor in `yamledit`.** It replaces about 230 lines of #1842, and may come out longer than they are.
-  - **Two layouts #1842 takes today are refused:** a file that is not UTF-8, and a removed cluster written with `? ci`. Mixed line ends are refused by both.
+  - **Two layouts #1842 takes today are refused:** a file that is not UTF-8, and a removed cluster whose entry has an explicit mapping key, `? ci`. Mixed line ends are refused by both.
   - **Two ways to edit one file, for a while.** `hetzner vswitch sync` goes on reformatting the file that `vswitch cluster add` keeps, until it is moved too.
   - **A decision on #1842 changes.** Its scenarios turned a text edit down for these two commands, and write the file as `sync` does. They expected this module to replace that later.
 - **b. No.** #1842's way stays: a first edit reformats the file, and is refused when a comment or a value would be lost. Only [the four faults](yaml-writes.md#faults-to-fix-now) are fixed. It costs no new code. Blank lines and aligned blocks go, and Prettier, which the starter configures, writes the file differently again, so the change can come back at each edit.
