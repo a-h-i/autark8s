@@ -15,7 +15,7 @@ Run every command from the project's root, in one shell.
 ## 1. Before
 
 - The cluster's Talos secrets decrypt: `talos/<cluster>/secrets.sops.yaml` with an admin's age key ([secrets.md](../../design/secrets.md#6-what-cant-be-recovered)). Without them this case ends here.
-- `<new-host>` is one of the cluster's `hosts`, is configured, and has room for the control plane beside what it runs (step 2 checks).
+- Each host a control plane comes back on is one of the cluster's `hosts`, is configured, and has room for it beside what it runs (for a move to another host, step 2 checks).
 - Every host in the `hosts` of `topology/clusters/<cluster>.yaml` answers, and none holds a VM or a volume of a control plane of `<cluster>`. Run both commands on each host and read each output in full.
 - **If a command fails, a host does not answer, or you see one,** change nothing: a control plane that is left, or only its disk, may hold newer state than the snapshot.
 
@@ -60,7 +60,11 @@ fi
 
 **After [removing a host that is gone for good](remove-a-host-that-is-gone-for-good.md)** the project and the hosts are ready: go to step 3. There this fits the plan too: a VM and disks created for a worker you moved, the network and Talos ISO created on a host new to the cluster, a change of the API's DNS records, and the `talos_machine` of a worker you dropped destroyed.
 
-**On another host while the old one still answers** has been run once by hand, with a cluster's only control plane. With several, bring them back on the same hosts. If one of those can't run its control plane, there are no steps for it yet: leave the topology as it is, and keep every VM, disk and snapshot. In `topology/clusters/<cluster>.yaml`, `<cp>`'s `host` becomes `<new-host>`. Keep its `ip_last_octet`, so the address stays. Give it at least the memory it had: a smaller control plane has had the kubelet evict its own scheduler, and the cluster did not come back. Then:
+**On another host while the old one still answers** has been run once by hand, with a cluster's only control plane.
+
+- **With several control planes:** bring them back on the same hosts. If one of those can't run its control plane, there are no steps for it yet: leave the topology as it is, and keep every VM, disk and snapshot. Otherwise go to step 3.
+
+**With one control plane:** in `topology/clusters/<cluster>.yaml`, `<cp>`'s `host` becomes `<new-host>`. Keep its `ip_last_octet`, so the address stays. Give it at least the memory it had: a smaller control plane has had the kubelet evict its own scheduler, and the cluster did not come back. Then:
 
 ```sh
 autark8s cluster sync <cluster> --files-only

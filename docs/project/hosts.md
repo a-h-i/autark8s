@@ -115,7 +115,7 @@ autark8s host wipe <host>... --apply      # erases it at once
 - **It never asks,** in a terminal either. `--apply` is the only yes, and it ends the VMs that run on the host.
 - **It erases every drive the server has,** those its host file doesn't name too.
 - The preview lists every drive, with what each holds, the running VMs, and the data that isn't encrypted.
-- It refuses a server whose SSH key disagrees with `known_hosts`; with no entry for the host, it trusts the first key presented (check the fingerprint at the provider first).
+- It checks only `~/.ssh/known_hosts` under `<ip>` (or `[<ip>]:<port>` when SSH listens on another port than 22), ignoring `/etc/ssh/ssh_known_hosts`, `UserKnownHostsFile` and host aliases from `~/.ssh/config`, and `@cert-authority` lines. It refuses a server whose SSH key disagrees with that entry; with no matching entry, it trusts the first key presented (check the fingerprint at the provider first).
 - It refuses when what the jump needs is missing (the preview prints each refusal):
   - a kernel that allows `kexec`; `lsblk` and `ip`; and `kexec`, `curl` and `sha256sum` where neither `apt-get` nor `dnf` can add them;
   - one physical NIC holding the host file's uplink MAC, address, and default route;
