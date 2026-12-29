@@ -46,7 +46,7 @@ func clusterRemoveCommand() *cobra.Command {
 		Short: "Take clusters off a vSwitch",
 		Long: "Takes each cluster out of `clusters` in `topology/vswitches/<vswitch>.yaml`, with the public addresses it had there, and names those. The vSwitch's subnets stay. It changes no server and nothing at a provider. " +
 			"A cluster the vSwitch does not list is named and left.\n\n" +
-			"The comments and the order of the file stay, but a comment beside or directly above a removed cluster goes with it; the file's spacing may change.",
+			"A comment beside a removed cluster's entry, directly above it or inside it goes with the entry. The other comments and the order of the file stay; its spacing may change.",
 		Example:           "  autark8s vswitch cluster remove ingress staging",
 		Args:              cobra.MinimumNArgs(2),
 		ValidArgsFunction: completion.RemoveFromSwitch,
