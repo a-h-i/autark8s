@@ -8,9 +8,12 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"os"
+	"os/signal"
 	"path/filepath"
 	"slices"
 	"strings"
+	"syscall"
 	"time"
 
 	"github.com/spf13/cobra"
@@ -208,7 +211,7 @@ type sync struct {
 }
 
 func (s sync) run() error {
-	ctx, out, errOut := s.cmd.Context(), s.cmd.OutOrStdout(), s.cmd.ErrOrStderr()
+	ctx, out := s.cmd.Context(), s.cmd.OutOrStdout()
 	for _, c := range s.files.Changes {
 		fmt.Fprintf(out, "would %s %s\n", c.Action, c.Path)
 	}
@@ -269,11 +272,19 @@ func (s sync) run() error {
 	if err != nil {
 		return s.withoutPlan(err)
 	}
-	if err := s.holdSkew(ctx, private, plan.Machines()); err != nil {
+	skew, err := s.holdSkew(ctx, private, plan.Machines())
+	if err != nil {
 		return err
 	}
 	s.nameDeleted(plan.DeletedVolumes())
-	if !vmChanges && len(s.files.Changes) == 0 && dnsPlan.Empty() {
+	changes := vmChanges || len(s.files.Changes) > 0 || !dnsPlan.Empty()
+	apply := func() error {
+		return s.apply(ctx, root, planFile, vmChanges, dnsPlan)
+	}
+	if skew.Upgrades() {
+		return s.upgradeFirst(ctx, private, skew, nothing, changes, apply)
+	}
+	if !changes {
 		fmt.Fprintf(out, "%s matches its topology: %s\n", s.cluster, nothing)
 		return nil
 	}
@@ -285,7 +296,12 @@ func (s sync) run() error {
 	if !yes {
 		return nil
 	}
+	return apply()
+}
 
+// apply makes the plan's changes: the DNS, the files, then OpenTofu's.
+func (s sync) apply(ctx context.Context, root tofu.Root, planFile string, vmChanges bool, dnsPlan dns.Plan) error {
+	out, errOut := s.cmd.OutOrStdout(), s.cmd.ErrOrStderr()
 	if err := dnsPlan.Apply(ctx, out); err != nil {
 		return err
 	}
@@ -298,10 +314,80 @@ func (s sync) run() error {
 	if !vmChanges {
 		return nil
 	}
-	if root, err = root.WithCertificate(ctx); err != nil {
+	root, err := root.WithCertificate(ctx)
+	if err != nil {
 		return err
 	}
 	return root.Apply(ctx, planFile, out, errOut)
+}
+
+// upgradeFirst upgrades the cluster's Kubernetes, as cluster upgrade does but with sync's one question, and then makes the
+// plan's changes; a plan with no change is the upgrade alone.
+func (s sync) upgradeFirst(ctx context.Context, private string, skew upgrade.Skew, nothing string, changes bool, apply func() error) error {
+	out := s.cmd.OutOrStdout()
+	// A reader of the output that is gone must not end the command before talosctl does.
+	broken := make(chan os.Signal, 1)
+	signal.Notify(broken, syscall.SIGPIPE)
+	defer signal.Stop(broken)
+
+	cluster, err := topology.ReadCluster(s.env.Root(), s.cluster)
+	if err != nil {
+		return err
+	}
+	u, err := newUpgrading(s.cmd, s.env, cluster, private)
+	if err != nil {
+		return err
+	}
+	u.kept = "no version changed, and none of the plan's changes are made"
+	u.again = fmt.Sprintf("none of the plan's changes are made. Run `autark8s cluster sync %s` again", s.cluster)
+	version := u.run.Version
+
+	first, then, question := "", "", fmt.Sprintf("upgrade %s to Kubernetes %s?", s.cluster, version)
+	if changes {
+		first, then = " first", ", and then make this plan's changes"
+		question = fmt.Sprintf("upgrade %s to Kubernetes %s and then make these changes?", s.cluster, version)
+	}
+	fmt.Fprintf(out, "would upgrade %s from Kubernetes %s to %s%s, one component and one node at a time%s\n", s.cluster, skew.From(), skew.File, first, then)
+	found, err := u.preview(ctx)
+	if err != nil {
+		if ctx.Err() == nil {
+			s.nameUnfiled(found, cluster)
+		}
+		return err
+	}
+	yes, err := interact.New(s.cmd).Confirm(question, fmt.Sprintf("%s: %s still runs Kubernetes %s", nothing, s.cluster, skew.From()))
+	if err != nil || !yes {
+		return err
+	}
+	if err := u.apply(ctx); err != nil {
+		return err
+	}
+	behind := u.verify(ctx)
+	switch {
+	case ctx.Err() != nil:
+		return fmt.Errorf("%w: %s is upgraded to Kubernetes %s, and none of the plan's changes are made", ctx.Err(), s.cluster, version)
+	case behind:
+		return fmt.Errorf("%s is not on Kubernetes %s on every node, and none of the plan's changes are made: run `autark8s cluster sync %s` again", s.cluster, version, s.cluster)
+	}
+	if !changes {
+		fmt.Fprintf(out, "upgraded %s to Kubernetes %s\n", s.cluster, version)
+		return nil
+	}
+	fmt.Fprintf(out, "upgraded %s to Kubernetes %s: now the plan's changes\n", s.cluster, version)
+	if err := apply(); err != nil {
+		fmt.Fprintf(s.cmd.ErrOrStderr(), "%s runs Kubernetes %s, but this plan was not applied in full: run `autark8s cluster sync %s` again, which shows a new one\n", s.cluster, version, s.cluster)
+		return err
+	}
+	return nil
+}
+
+// nameUnfiled names each node that Kubernetes lists and the cluster's file does not, which an upgrade waits for.
+func (s sync) nameUnfiled(found upgrade.State, cluster topology.Cluster) {
+	for _, n := range found.Nodes {
+		if !slices.ContainsFunc(cluster.Nodes, func(f topology.Node) bool { return f.Name == n.Name }) {
+			fmt.Fprintf(s.cmd.ErrOrStderr(), "%s is not in the cluster's file, but Kubernetes still lists it. If it is gone for good, run `kubectl delete node %s`, then sync again\n", n.Name, n.Name)
+		}
+	}
 }
 
 // plan makes OpenTofu's plan in private, says whether it has changes and reads them. It refuses a plan that deletes DNS.
@@ -325,31 +411,36 @@ func (s sync) plan(ctx context.Context, root tofu.Root, private string) (bool, t
 	return true, plan, nil
 }
 
-// holdSkew refuses a plan the version skew policy does not allow; it asks the nodes only for a made or changed one.
-func (s sync) holdSkew(ctx context.Context, private string, machines tofu.Machines) error {
-	if len(machines.Made) == 0 && len(machines.Changed) == 0 {
-		return nil
+// holdSkew reads the versions a cluster that exists runs, names what the plan does to them, and refuses a plan the version
+// skew policy does not allow and no upgrade would.
+func (s sync) holdSkew(ctx context.Context, private string, machines tofu.Machines) (upgrade.Skew, error) {
+	none := upgrade.Skew{}
+	if machines.NewCluster {
+		return none, nil
 	}
 	cluster, err := topology.ReadCluster(s.env.Root(), s.cluster)
 	if err != nil {
-		return err
+		return none, err
+	}
+	if cluster.KubernetesVersion == "" && len(machines.Made) == 0 && len(machines.Changed) == 0 {
+		return none, nil
 	}
 	certificate, err := access.Mint(ctx, s.env, s.cluster, access.AdminRole, 1)
 	if err != nil {
-		return err
+		return none, err
 	}
 	talosconfig, err := certificate.Talosconfig(s.env.Root(), s.cluster, private)
 	if err != nil {
-		return err
+		return none, err
 	}
-	skew := upgrade.ReadSkew(ctx, s.env, talosconfig, cluster, machines.Made, machines.Changed)
+	skew := upgrade.ReadSkew(ctx, s.env, talosconfig, cluster, upgrade.Planned{Made: machines.Made, Changed: machines.Changed, Lost: machines.Lost})
 	if ctx.Err() != nil {
-		return ctx.Err()
+		return none, ctx.Err()
 	}
 	for _, line := range skew.Lines() {
 		fmt.Fprintln(s.cmd.ErrOrStderr(), line)
 	}
-	return skew.Refusal()
+	return skew, skew.Refusal()
 }
 
 // planDNS lists what the cluster's DNS providers hold and what would change; a cluster with no DNS has an empty plan.

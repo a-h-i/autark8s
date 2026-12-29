@@ -21,19 +21,19 @@ import (
 const (
 	cp1, cp2, cp3    = "small-cp-1", "small-cp-2", "small-cp-3"
 	wk1, wk2         = "small-worker-1", "small-worker-2"
-	wk1Address       = "10.32.7.11"
+	wk1Address       = "10.32.1.11"
 	held             = "SECRET-CA-KEY"
 	everyNode        = "small-cp-1, small-cp-2, small-cp-3 and small-worker-1"
 	everyCP          = "small-cp-1, small-cp-2 and small-cp-3"
 	anyNodeUnread    = "could not read the Kubernetes version of any node of ci: this plan is not checked against it."
-	worker1Unread    = "could not read the Kubernetes version of small-worker-1 (10.32.7.11): not checked."
+	worker1Unread    = "could not read the Kubernetes version of small-worker-1 (10.32.1.11): not checked."
 	upgradeInOrder   = "Run `autark8s cluster upgrade ci` first, which upgrades in order, then sync again."
 	notAMinorNewer   = "A kubelet must not be a minor newer than an API server."
 	notThreeOlder    = "A kubelet must not be more than three minors older than an API server."
 	movesAllFromSame = "this plan also moves " + everyNode + " from Kubernetes v1.37.3 to v1.37.4, all at once: the API may not answer for a few seconds. `autark8s cluster upgrade ci` does it in order."
 )
 
-var addresses = map[string]string{cp1: "10.32.7.10", cp2: "10.32.7.12", cp3: "10.32.7.13", wk1: wk1Address, wk2: "10.32.7.14"}
+var addresses = map[string]string{cp1: "10.32.1.10", cp2: "10.32.1.12", cp3: "10.32.1.13", wk1: wk1Address, wk2: "10.32.1.14"}
 
 func changeRefused(runs, file, gives, way string) string {
 	return "ci runs Kubernetes " + runs + " and its file says " + file + ", another minor. This plan would give " + gives + " " + file +
@@ -57,13 +57,19 @@ func backTo(version string) string {
 	return "`autark8s cluster upgrade` does not go back a minor: set kubernetes_version to " + version + " (the newest the nodes run), then sync again."
 }
 
-// skewProject is ci with three control planes and a worker; its talosctl answers from answers/node-<address>.
+// skewProject is ci with three control planes and a worker. Its talosctl answers from answers/node-<address>, and runs
+// upgradeProject's scripts for everything an upgrade asks of it.
 type skewProject struct{ syncProject }
 
 func newSkewProject(t *testing.T, version string) skewProject {
 	t.Helper()
 	p := skewProject{newSyncProject(t, noDisk)}
 	p.topology(t, version, cp1, cp2, cp3, wk1)
+	u := p.cluster()
+	u.serve(t)
+	u.replay(t, "dry", "dry-run")
+	u.replay(t, "upgrade", "upgrade")
+	t.Cleanup(func() { upgrade.Limit, upgrade.AnswerLimit = 10*time.Minute, 20*time.Second })
 	stubTool(t, "talosctl", `#!/bin/sh
 echo talosctl >>`+p.answers+`/calls
 case " $* " in
@@ -71,25 +77,41 @@ case " $* " in
 	echo "$4" >>`+p.answers+`/asked
 	[ -e `+p.answers+`/node-$4 ] || { echo "rpc error: connection refused" >&2; exit 1; }
 	. `+p.answers+`/node-$4 ;;
+*" get services "*) . `+p.answers+`/services-$4 ;;
+*" kubeconfig "*) . `+p.answers+`/kubeconfig ;;
+*" upgrade-k8s "*)
+	echo $$ >`+p.answers+`/pid
+	case " $* " in
+	*" --dry-run "*) echo upgrade:dry >>`+p.answers+`/calls; . `+p.answers+`/dry ;;
+	*) echo upgrade:run >>`+p.answers+`/calls; . `+p.answers+`/upgrade ;;
+	esac ;;
 *) for last; do :; done; touch "$last" ;;
 esac
 `)
+	stubTool(t, "kubectl", `#!/bin/sh
+case " $* " in *" get nodes "*) . `+p.answers+`/nodes; exit ;; esac
+echo kubectl >>`+p.answers+`/calls
+case "$*" in *" crd "*) cat `+p.answers+`/crd 2>/dev/null || true ;; *) cat `+p.answers+`/volumes ;; esac
+`)
 	return p
 }
+
+// cluster scripts the upgrade's dry run, upgrade, etcd and node answers.
+func (p skewProject) cluster() upgradeProject { return upgradeProject{p.root, p.answers} }
 
 // topology writes the cluster's file with the nodes named, and the files that follow from it.
 func (p skewProject) topology(t *testing.T, version string, names ...string) {
 	t.Helper()
 	var cps, workers string
 	for _, n := range names {
-		line := "      " + n + ": { host: h6, storage_pool: vms, ip_last_octet: " + strings.TrimPrefix(addresses[n], "10.32.7.") + " }\n"
+		line := "      " + n + ": { host: h6, storage_pool: vms, ip_last_octet: " + strings.TrimPrefix(addresses[n], "10.32.1.") + " }\n"
 		if strings.Contains(n, "-cp-") {
 			cps += line
 		} else {
 			workers += line
 		}
 	}
-	p.write(t, "topology/clusters/ci.yaml", "name: ci\nid: 7\napi_hostname: api.ci.infra.example.com\nkubernetes_version: "+version+
+	p.write(t, "topology/clusters/ci.yaml", "name: ci\nid: 1\napi_hostname: api.ci.infra.example.com\nkubernetes_version: "+version+
 		"\nnode_pools:\n  controlplane:\n    role: controlplane\n    nodes:\n"+cps+"  workers:\n    role: worker\n    nodes:\n"+workers)
 	if _, err := p.sync(t, noTerminal(), "--files-only"); err != nil {
 		t.Fatal(err)
@@ -105,7 +127,7 @@ func config(versions ...string) string {
 		kind, image, _ := strings.Cut(images[i], " ")
 		spec += "---\napiVersion: v1alpha1\nkind: " + kind + "\nimage: " + image + ":" + v + "\n"
 	}
-	return "node: 10.32.7.10\nmetadata:\n  type: MachineConfigs.config.talos.dev\nspec: |\n  " + strings.ReplaceAll(strings.TrimSuffix(spec, "\n"), "\n", "\n  ") + "\n"
+	return "node: 10.32.1.10\nmetadata:\n  type: MachineConfigs.config.talos.dev\nspec: |\n  " + strings.ReplaceAll(strings.TrimSuffix(spec, "\n"), "\n", "\n  ") + "\n"
 }
 
 func (p skewProject) script(t *testing.T, node, script string) {
@@ -284,9 +306,15 @@ func TestSyncPrintsWhatItReadOfVersionsOnStandardError(t *testing.T) {
 	}
 }
 
-func TestSyncNamesOnlyTheNodesThePlanChanges(t *testing.T) {
+// notBrought is the line for the nodes a plan leaves behind the file's version.
+func notBrought(nodes, version string) string {
+	return "this plan does not bring " + nodes + " to Kubernetes " + version + ": run `autark8s cluster upgrade ci` after it"
+}
+
+func TestSyncNamesTheNodesThePlanChangesAndThoseItLeaves(t *testing.T) {
 	p := on(t, "v1.37.4", "v1.37.3", bumped(cp1), bumped(cp2), bumped(cp3), patched(wk1))
-	p.passes(t, "this plan also moves small-worker-1 from Kubernetes v1.37.3 to v1.37.4. `autark8s cluster upgrade ci` does it in order.")
+	p.passes(t, "this plan also moves small-worker-1 from Kubernetes v1.37.3 to v1.37.4. `autark8s cluster upgrade ci` does it in order.",
+		notBrought(everyCP, "v1.37.4"))
 }
 
 func TestSyncNamesEachVersionANodeMovesFrom(t *testing.T) {
@@ -296,45 +324,33 @@ func TestSyncNamesEachVersionANodeMovesFrom(t *testing.T) {
 	p.passes(t, "this plan also moves small-cp-1 and small-worker-1 from Kubernetes v1.37.2 and v1.37.3 to v1.37.4,")
 }
 
-func TestSyncSaysNothingOfVersionsForAnAddedNodeWithinAMinor(t *testing.T) {
+func TestSyncAddsANodeWithinAMinorWithoutAnUpgrade(t *testing.T) {
 	p := on(t, "v1.37.4", "v1.37.3", append(added(wk2), bumped(cp1))...)
 	p.topology(t, "v1.37.4", cp1, cp2, cp3, wk1, wk2)
 	out, err := p.sync(t, interact.AsTerminal(strings.NewReader("y\n")))
-	if err != nil || !slices.Contains(p.calls(t), "tofu:apply") || strings.Contains(out, "Kubernetes") {
-		t.Errorf("%v:\n%s", err, out)
+	if calls := p.calls(t); err != nil || !slices.Contains(calls, "tofu:apply") || slices.Contains(calls, "upgrade:dry") {
+		t.Errorf("%v, ran %v:\n%s", err, calls, out)
 	}
-	contains(t, out, "[y/N]")
+	contains(t, out, "[y/N]", notBrought(everyNode, "v1.37.4"))
 	if got := p.asked(t); slices.Contains(got, addresses[wk2]) || len(got) != 4 {
 		t.Errorf("asked %v", got)
 	}
 }
 
-func TestSyncOfTheVersionAloneAsksNoNode(t *testing.T) {
-	for name, changes := range map[string][]planned{
-		"the version alone":   {bumped(cp1), bumped(cp2), bumped(cp3), bumped(wk1)},
-		"a change of a VM":    {{`module.host["h6"].module.vm["small-worker-1"].libvirt_domain.this`, "libvirt_domain", "this", nil, []string{"update"}, false}},
-		"a VM started again":  {{`module.host["h6"].module.vm["small-worker-1"].libvirt_domain.this`, "libvirt_domain", "this", nil, []string{"create"}, false}},
-		"a node that leaves":  {machineChange(wk2, false, "delete"), volumeMade(wk2, "delete")},
-		"an ISO made again":   {{`module.host["h6"].module.vm["small-worker-1"].libvirt_volume.config_iso`, "libvirt_volume", "config_iso", nil, []string{"create"}, false}},
-		"a data disk added":   {{`module.host["h6"].module.vm["small-worker-1"].libvirt_volume.data["fast"]`, "libvirt_volume", "data", "fast", []string{"create"}, false}},
-		"an untouched config": {machineChange(cp1, true, "no-op")},
-	} {
-		t.Run(name, func(t *testing.T) {
-			p := on(t, "v1.37.4", "v1.36.8", changes...)
-			p.passes(t)
-			if got := p.asked(t); len(got) != 0 {
-				t.Errorf("asked %v", got)
-			}
-		})
+// upgrades runs sync with --apply and requires the dry run, the upgrade and then the plan, in that order.
+func (p skewProject) upgrades(t *testing.T, want ...string) string {
+	t.Helper()
+	out, err := p.sync(t, noTerminal(), "--apply")
+	calls := p.calls(t)
+	dry, run, apply := slices.Index(calls, "upgrade:dry"), slices.Index(calls, "upgrade:run"), slices.Index(calls, "tofu:apply")
+	if err != nil || dry < 0 || run < dry || apply < run {
+		t.Fatalf("%v, ran %v:\n%s", err, calls, out)
 	}
-}
-
-func TestSyncRefusesAConfigChangeAcrossAMinor(t *testing.T) {
-	p := on(t, "v1.37.4", "v1.36.8", patchedAll()...)
-	out := p.refused(t, changeRefused("v1.36.8", "v1.37.4", everyNode, upgradeInOrder))
-	if strings.Contains(out, held) {
-		t.Errorf("it prints what a machine config holds:\n%s", out)
+	if strings.Contains(out, "also moves") || strings.Contains(out, "does not bring") || strings.Contains(out, held) {
+		t.Errorf("it words the plan's versions beside the upgrade:\n%s", out)
 	}
+	contains(t, out, want...)
+	return out
 }
 
 func TestSyncFindsAnotherMinorInEachComponentAlone(t *testing.T) {
@@ -344,46 +360,47 @@ func TestSyncFindsAnotherMinorInEachComponentAlone(t *testing.T) {
 			versions := slices.Repeat([]string{"v1.37.4"}, 4)
 			versions[i] = "v1.36.8"
 			p.components(t, cp1, versions...)
-			p.refused(t, changeRefused("v1.36.8 and v1.37.4", "v1.37.4", cp1, upgradeInOrder))
+			p.upgrades(t, "from Kubernetes v1.36.8 to v1.37.4 first")
 		})
 	}
 }
 
-func TestSyncRefusesAReplacedMachineOfARunningNodeAcrossAMinor(t *testing.T) {
+func TestSyncUpgradesAheadOfAReplacedMachineOfARunningNodeAcrossAMinor(t *testing.T) {
 	p := on(t, "v1.37.4", "v1.36.8", machineChange(wk1, false, "delete", "create"))
-	p.refused(t, changeRefused("v1.36.8", "v1.37.4", wk1, upgradeInOrder))
+	p.upgrades(t)
 }
 
-func TestSyncAllowsAChangeToANodeOnTheFilesMinorWhileOthersAreBehind(t *testing.T) {
+func TestSyncUpgradesWhileANodeThePlanLeavesIsAMinorBehind(t *testing.T) {
 	p := on(t, "v1.37.4", "v1.36.8", patched(cp1))
 	p.runs(t, "v1.37.3", cp1)
-	p.passes(t, "this plan also moves small-cp-1 from Kubernetes v1.37.3 to v1.37.4,")
+	p.upgrades(t, "from Kubernetes v1.36.8 and v1.37.3 to v1.37.4 first")
 }
 
-func TestSyncRefusesAnAddedNodeWhileAnAPIServerIsAMinorBehind(t *testing.T) {
+func TestSyncUpgradesBeforeAnAddedNodeJoins(t *testing.T) {
 	p := on(t, "v1.37.4", "v1.36.8", added(wk2)...)
 	p.topology(t, "v1.37.4", cp1, cp2, cp3, wk1, wk2)
-	p.refused(t, joinRefused(wk2, "v1.37.4", everyCP, "run", "v1.36.8", notAMinorNewer, upgradeThenSync("v1.36.8")))
+	p.upgrades(t, "would upgrade ci from Kubernetes v1.36.8 to v1.37.4 first")
 	if got := p.asked(t); slices.Contains(got, addresses[wk2]) {
 		t.Errorf("it asked the node that is not made yet: %v", got)
 	}
-
-	p.plans(t, append(added(wk2), patchedAll()...)...)
-	p.refused(t, changeRefused("v1.36.8", "v1.37.4", everyNode, upgradeInOrder)+"\n"+
-		joinRefused(wk2, "v1.37.4", everyCP, "run", "v1.36.8", notAMinorNewer, upgradeThenSync("v1.36.8")))
 }
 
-func TestSyncRefusesAMadeNodeWithOneAPIServerStillBehind(t *testing.T) {
+func TestSyncUpgradesBeforeAMadeNodeWithOneAPIServerStillBehind(t *testing.T) {
 	p := on(t, "v1.37.4", "v1.37.4", added(wk2)...)
 	p.topology(t, "v1.37.4", cp1, cp2, cp3, wk1, wk2)
 	p.components(t, cp2, "v1.36.8", "v1.36.7", "v1.36.8", "v1.36.8")
-	p.refused(t, joinRefused(wk2, "v1.37.4", cp2, "runs", "v1.36.7", notAMinorNewer, upgradeThenSync("v1.36.7")))
+	p.upgrades(t, "from Kubernetes v1.36.7 and v1.36.8 to v1.37.4 first")
 }
 
-func TestSyncRefusesANodeMadeAgainAsAnAddedOne(t *testing.T) {
+// without is the way on a refusal names where no upgrade can run.
+func without(what, version string) string {
+	return "No upgrade runs without " + what + ": set kubernetes_version back to " + version + ", sync, then set it forward and sync again."
+}
+
+func TestSyncRefusesALostNodeMadeAgainWhileAnAPIServerIsAMinorBehind(t *testing.T) {
 	p := on(t, "v1.37.4", "v1.36.8", remade(wk1)...)
 	p.silence(wk1)
-	p.refused(t, joinRefused(wk1, "v1.37.4", everyCP, "run", "v1.36.8", notAMinorNewer, upgradeThenSync("v1.36.8")))
+	p.refused(t, joinRefused(wk1, "v1.37.4", everyCP, "run", "v1.36.8", notAMinorNewer, without(wk1, "v1.36.8")))
 	if got := p.asked(t); slices.Contains(got, wk1Address) {
 		t.Errorf("it asked the node that is made again: %v", got)
 	}
@@ -399,17 +416,24 @@ func halfway(t *testing.T, changes ...planned) skewProject {
 	return p
 }
 
-func TestSyncLetsAMadeNodeThroughOnceEveryAPIServerIsOnTheMinor(t *testing.T) {
-	p := halfway(t, remade(wk1)...)
-	p.passes(t)
-	p = halfway(t, added(wk2)...)
-	p.topology(t, "v1.37.4", cp1, cp2, cp3, wk1, wk2)
-	p.passes(t)
+func TestSyncLetsALostNodeThroughOnceEveryAPIServerIsOnTheMinor(t *testing.T) {
+	p := halfway(t, remade(cp3)...)
+	p.silence(cp3)
+	out := p.passes(t, notBrought("small-cp-1, small-cp-2 and small-worker-1", "v1.37.4"))
+	if strings.Contains(out, "would upgrade") || slices.Contains(p.calls(t), "upgrade:dry") {
+		t.Errorf("it upgraded:\n%s", out)
+	}
 }
 
-func TestSyncRefusesAConfigChangeUntilTheUpgradeIsDone(t *testing.T) {
+func TestSyncFinishesAStoppedUpgradeBeforeAnAddedNode(t *testing.T) {
+	p := halfway(t, added(wk2)...)
+	p.topology(t, "v1.37.4", cp1, cp2, cp3, wk1, wk2)
+	p.upgrades(t, "from Kubernetes v1.36.8 to v1.37.4 first")
+}
+
+func TestSyncFinishesAStoppedUpgradeBeforeAConfigChange(t *testing.T) {
 	p := halfway(t, patchedAll()...)
-	p.refused(t, changeRefused("v1.36.8 and v1.37.4", "v1.37.4", everyNode, upgradeInOrder))
+	p.upgrades(t, "from Kubernetes v1.36.8 to v1.37.4 first")
 }
 
 func TestSyncOfMixedMinorsWithTheFileBehindHasTheUpgradeRunBeforeTheSync(t *testing.T) {
@@ -478,15 +502,14 @@ func TestSyncDoesAsBeforeWhereThePlanCannotBreakThePolicy(t *testing.T) {
 	})
 	t.Run("a tainted bootstrap is not a new cluster", func(t *testing.T) {
 		p := on(t, "v1.37.4", "v1.36.8", cluster("delete", "create"), patched(cp1))
-		p.refused(t, changeRefused("v1.36.8", "v1.37.4", cp1, upgradeInOrder))
+		p.upgrades(t)
 	})
 }
 
 func TestSyncDecidesByTheNodesThatAnswerAndNamesThoseThatDoNot(t *testing.T) {
 	p := on(t, "v1.37.4", "v1.36.8", patchedAll()...)
 	p.silence(wk1)
-	out := p.refused(t, changeRefused("v1.36.8", "v1.37.4", everyCP, upgradeInOrder))
-	contains(t, out, worker1Unread+"\n")
+	p.upgrades(t, worker1Unread+"\n", "from Kubernetes v1.36.8 to v1.37.4 first")
 }
 
 func TestSyncAsksEveryNodeAtOnceAndGivesUpAtTheLimit(t *testing.T) {
@@ -498,7 +521,7 @@ func TestSyncAsksEveryNodeAtOnceAndGivesUpAtTheLimit(t *testing.T) {
 		for node, other := range map[string]string{cp1: wk1, wk1: cp1} {
 			p.script(t, node, ": >"+p.answers+"/started-"+node+"\nuntil [ -e "+p.answers+"/started-"+other+" ]; do sleep 0.01; done\ncat "+p.answers+"/config-"+addresses[node]+"\n")
 		}
-		out := p.passes(t, "this plan also moves small-cp-1 and small-worker-1")
+		out := p.passes(t, "this plan also moves small-cp-1 and small-worker-1", notBrought("small-cp-2 and small-cp-3", "v1.37.4"))
 		if strings.Contains(out, "could not read") {
 			t.Errorf("a node was asked after the other:\n%s", out)
 		}
