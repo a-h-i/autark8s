@@ -65,11 +65,9 @@ Its etcd has failed or has no data, and you have a snapshot of it. A move's `etc
    ```sh
    talosctl -n <ip> service etcd
    talosctl -n <ip> get etcdmembershipstatus
-   talosctl -n <ip> logs etcd
    ```
 
-   - Expected: a cause in etcd's own data, or [etcd has no data](../troubleshooting/control-plane-failed.md#etcd-has-no-data) and waits for it: `PHASE` `joining`, or on Talos 1.14 `STATE` `Preparing` and an error from the second command.
-   - **If the cause is outside its data,** such as a full disk or a network it can't reach, fix that instead.
+   - Expected: [etcd has no data](../troubleshooting/control-plane-failed.md#etcd-has-no-data), or it [can't start](../troubleshooting/control-plane-failed.md#etcd-cant-start) for a cause in its data.
    - **If it says `Running` with `HEALTH` `OK`,** etcd is fine: see [a cluster's API doesn't answer](../troubleshooting/api-unreachable.md).
 
 2. **Find the snapshot:**

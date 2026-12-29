@@ -1,7 +1,7 @@
 # Recreating a cluster
 
 - **The goal:** a cluster whose state is lost runs again from the project, and its workers keep their disks.
-- **Triggered by:** a control plane still runs, its etcd, the cluster's state store, has no data or says `Failed`, any others are gone, and no snapshot works. Not sure? [A control plane has failed](../troubleshooting/control-plane-failed.md).
+- **Triggered by:** a control plane still runs, its etcd, the cluster's state store, has no data or can't start, any others are gone, and no snapshot works. Not sure? [A control plane has failed](../troubleshooting/control-plane-failed.md).
 - **Don't** wipe that control plane while its state may still be somewhere: in a snapshot, or on another control plane's disk. Step 1 looks for it.
 - **You lose** for good what only etcd held: the Secrets made in the cluster, the certificates issued in it, and each volume's link to its data. The data stays on the workers' disks.
 - **Time:** about 15 minutes on a small cluster.
@@ -27,11 +27,9 @@ Nothing in the cluster changes in this step.
    ```sh
    talosctl -n <ip> service etcd
    talosctl -n <ip> get etcdmembershipstatus
-   talosctl -n <ip> logs etcd
    ```
 
-   - Expected: `STATE` `Failed`, or [etcd has no data](../troubleshooting/control-plane-failed.md#etcd-has-no-data). After a snapshot that etcd refused, `failed to recover etcd from the snapshot` can stand under `ERROR`.
-   - **`Failed` for a cause outside its data,** such as a full disk or a network it can't reach: fix that instead.
+   - Expected: [etcd has no data](../troubleshooting/control-plane-failed.md#etcd-has-no-data), or it [can't start](../troubleshooting/control-plane-failed.md#etcd-cant-start) for a cause in its data. After a snapshot that etcd refused, `failed to recover etcd from the snapshot` can stand under `ERROR`.
 
 3. **Every other control plane is gone.** Run both on each of the cluster's `hosts`:
 
@@ -49,7 +47,7 @@ Nothing in the cluster changes in this step.
 
 ## 2. Save etcd's file
 
-Only if etcd says `Failed`: its file may be the only copy of the state. Otherwise go to step 3.
+Only if etcd can't start: its file may be the only copy of the state. Otherwise go to step 3.
 
 ```sh
 folder="$(autark8s cluster runtime-folder <cluster>)" &&
@@ -65,7 +63,7 @@ Copy it to a private place of your own, never the repository: it holds every Sec
 
 **This can't be undone, and you take this way once.** Go on only if all of this is true:
 
-- Every check in step 1 passed, and with `Failed` you have the copy of step 2.
+- Every check in step 1 passed, and if etcd can't start, you have the copy of step 2.
 - You accept losing for good what only etcd held, as "You lose" says. If you can't, or don't know, stop.
 
 `EPHEMERAL` is Talos's writable state partition, which holds etcd's data.
