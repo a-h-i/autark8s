@@ -384,6 +384,17 @@ func AddressBlocks(root, cluster string) ([]AddressBlock, error) {
 	return blocks, nil
 }
 
+// SwitchesListing returns the names of the vSwitches among switches that list the cluster, in their order.
+func SwitchesListing(switches []VSwitch, cluster string) []string {
+	var names []string
+	for _, v := range switches {
+		if v.Clusters[cluster] {
+			names = append(names, v.Name)
+		}
+	}
+	return names
+}
+
 // VSwitches reads the vSwitch files of the project at root, sorted by file name.
 func VSwitches(root string) ([]VSwitch, error) {
 	files, err := fs.Glob(os.DirFS(root), VSwitchFile("", "*"))

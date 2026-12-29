@@ -273,14 +273,32 @@ func (d *Declaration) Save(id int) error {
 		return fmt.Errorf("invalid binding %d for %s", id, d.Name)
 	}
 	setSwitchNumber(d.doc.Content[0], "provider_id", id)
+	return d.write(nil)
+}
+
+// write replaces the prepared file with the document, unless check refuses its text.
+func (d *Declaration) write(check func(text []byte) error) error {
+	text, err := d.encode()
+	if err != nil {
+		return err
+	}
+	if check != nil {
+		if err := check(text); err != nil {
+			return err
+		}
+	}
+	return d.replace(text)
+}
+
+func (d *Declaration) encode() ([]byte, error) {
 	var data bytes.Buffer
 	enc := yaml.NewEncoder(&data)
 	enc.SetIndent(2)
 	if err := enc.Encode(&d.doc); err != nil {
-		return err
+		return nil, err
 	}
 	if err := enc.Close(); err != nil {
-		return err
+		return nil, err
 	}
-	return d.replace(data.Bytes())
+	return data.Bytes(), nil
 }

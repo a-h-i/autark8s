@@ -44,12 +44,44 @@ func (v VSwitch) validate() error {
 	case v.VLAN != 0 && !ValidVLAN(v.VLAN):
 		return fmt.Errorf("vlan %d: must be %d to %d", v.VLAN, minVLAN, maxVLAN)
 	}
-	for i, c := range v.Clusters {
-		if checkName(c) != nil {
-			return fmt.Errorf("cluster %q is not a cluster's name", c)
+	return checkNewClusters(v.Clusters)
+}
+
+// checkNewClusters refuses, name by name, one that is no cluster's or is named twice.
+func checkNewClusters(clusters []string) error {
+	for i, c := range clusters {
+		if err := checkClusterName(c); err != nil {
+			return err
 		}
-		if slices.Contains(v.Clusters[:i], c) {
+		if slices.Contains(clusters[:i], c) {
 			return fmt.Errorf("cluster %s is named twice", c)
+		}
+	}
+	return nil
+}
+
+func checkClusterName(cluster string) error {
+	if checkName(cluster) != nil {
+		return fmt.Errorf("cluster %q is not a cluster's name", cluster)
+	}
+	return nil
+}
+
+// checkClustersExist refuses the first cluster the project has no file for.
+func checkClustersExist(root string, clusters []string) error {
+	for _, c := range clusters {
+		if _, err := topology.ReadCluster(root, c); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// checkNotOn refuses the first of the clusters that other, one of the switches, lists.
+func checkNotOn(other topology.VSwitch, switches []topology.VSwitch, clusters []string) error {
+	for _, c := range clusters {
+		if slices.Contains(topology.SwitchesListing(switches, c), other.Name) {
+			return fmt.Errorf("cluster %s is on vSwitch %s already", c, other.Name)
 		}
 	}
 	return nil
@@ -61,10 +93,8 @@ func AddVSwitch(root string, v VSwitch) (string, error) {
 	if err := v.validate(); err != nil {
 		return "", err
 	}
-	for _, c := range v.Clusters {
-		if _, err := topology.ReadCluster(root, c); err != nil {
-			return "", err
-		}
+	if err := checkClustersExist(root, v.Clusters); err != nil {
+		return "", err
 	}
 	others, err := topology.VSwitches(root)
 	if err != nil {
@@ -79,10 +109,8 @@ func AddVSwitch(root string, v VSwitch) (string, error) {
 			return "", fmt.Errorf("provider_id %d already belongs to %s", v.ID, other.Name)
 		}
 		vlans[other.VLAN] = other.Name
-		for _, c := range v.Clusters {
-			if other.Clusters[c] {
-				return "", fmt.Errorf("cluster %s is on vSwitch %s already", c, other.Name)
-			}
+		if err := checkNotOn(other, others, v.Clusters); err != nil {
+			return "", err
 		}
 	}
 	if v.VLAN == 0 {
