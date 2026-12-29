@@ -52,6 +52,9 @@ replace_old() {
   good=$(vm_drive_id "${HOST_VM_SYSTEM_SERIALS[0]}") old=$(vm_drive_id "${HOST_VM_SYSTEM_SERIALS[1]}")
   replace_tree=$1 replace_good=/dev/disk/by-id/$good replace_old_drive=/dev/disk/by-id/$old
   vm_ssh_on_path
+  # Ansible names the connection it keeps open by host and port, and every VM has the same address.
+  mkdir -p "$replace_tree/ansible/inventory/host_vars/$HOST_VM_NAME"
+  echo "ansible_port: $VM_PORT" >"$replace_tree/ansible/inventory/host_vars/$HOST_VM_NAME/port.yml"
   vm_ssh 'for m in /dev/md[0-9]*; do mdadm --wait "$m" || true; done'
   replace_arrays=$(vm_arrays)
   replace_members=$(vm_ssh "for p in \$(lsblk -nro NAME $replace_old_drive | sort -u); do for s in /sys/block/md*/slaves/\$p; do [ ! -e \$s ] || { s=\${s%/slaves/*}; echo \${s##*/} \$(cat /sys/class/block/\$p/partition); }; done; done")
