@@ -1,37 +1,37 @@
 # Decisions
 
-## Cluster topology and default issuer
+## Scope and ownership (2026-12-29 narrowing)
 
-### Optional `certificates.default_issuer` across `certificates.issuers` and reached cluster `ClusterIssuer`s
+### `cluster sync` only writes `CLUSTER_ISSUER`; `autark8s check` owns all `Certificate` and `default_issuer` refusals
 
-- **Decided (Ahmed & Stacey, 2026-12-28; widened after plan review `design-2`, approved by Ahmed, 2026-12-29):** A cluster whose available `ClusterIssuer` set (`certificates.issuers` plus adopter-defined `kind: ClusterIssuer` manifests reached by the cluster's kustomizations outside `configs/generated/clusterissuers.yaml`) has one entry uses that issuer automatically; a cluster with several names `certificates.default_issuer: <name>` from that available set; omitting `default_issuer` with several issuers (or running zero issuers) is allowed unless an unpatched `Certificate` needs `${CLUSTER_ISSUER}`.
-- **Why:** Single-issuer clusters (including a cluster whose sole issuer is an adopter-defined cert-manager `ca:` or `vault:` `ClusterIssuer`) need no extra setting, `autark8s cluster add` can keep seeding all declared ACME issuers without guessing a default, and apps on multi-issuer clusters never silently switch issuer when another issuer is added.
-- **Rejected:** Restricting `default_issuer` and automatic resolution to `certificates.issuers` alone (breaks `v0.2` upgrades or `v0.3` clusters whose `ClusterIssuer` is a non-ACME manifest in `kubernetes/<cluster>/`, or silently switches a `selfsigned` + custom `ClusterIssuer/letsencrypt-dns01` cluster to `selfsigned`); picking the first entry in `certificates.issuers` (alphabetical sorting would silently move apps when adding `company-ca`); per-app issuer settings in topology (Kustomize patches handle per-app overrides).
+- **Decided (Ahmed & Stacey, 2026-12-29):** `cluster sync` (`entail`) computes `CLUSTER_ISSUER` from `topology/clusters/<cluster>.yaml` alone (`certificates.default_issuer` when set, else the sole entry in `certificates.issuers`, else omitted) and neither walks kustomizations nor refuses `Certificate`s. `autark8s check` (`certificate-issuers.sh`, running real `kustomize build` + `cluster_substitute`) does all `Certificate` and `default_issuer` validation.
+- **Reverses:** The earlier decision in #1786 (`09ee7ac9`) to run an offline Go Kustomize overlay/patch walker in `cluster sync` and to auto-discover a cluster's sole adopter-defined `ClusterIssuer` without `default_issuer`.
+- **Why:** Apps reach a cluster by a Git push rather than `cluster sync`, so `autark8s check` before push and in CI is early enough; maintaining a second Kustomize reader in Go duplicates one rule in two places (against `design/plans/cli-project-rules`) and accounted for over half of the iteration's code and edge cases. An operator who skips `autark8s check` learns of a missing issuer when cert-manager does not issue the certificate.
+- **Rejected:** Duplicating Kustomize resource/patch evaluation in Go inside `cluster sync`; running `platform.Compose` + `kustomize` inside `cluster sync` (pulls OCI artifacts during offline `--files-only` runs and reads stale pre-sync files on disk).
 
-### `autark8s update` preserves `letsencrypt-dns01` on multi-issuer clusters and updates `cluster-vars.yaml`
+### `certificates.default_issuer` may name an adopter-made `ClusterIssuer`, and is required when no single `certificates.issuers` entry applies
 
-- **Decided (Ahmed & Stacey, 2026-12-28):** When `autark8s update` to `v0.3.0` finds 2 or more available `ClusterIssuer`s on a cluster (across seeded `certificates.issuers` and reached adopter-defined `ClusterIssuer`s) and `letsencrypt-dns01` is among them, it writes `default_issuer: letsencrypt-dns01`, and updates `CLUSTER_ISSUER` in place in `kubernetes/<cluster>/cluster-vars.yaml` for every cluster that has one.
-- **Why:** Existing `v0.2` clusters running shipped apps took their certificates from `letsencrypt-dns01`, so upgrading to `v0.3.0` changes no running app's issuer and leaves `autark8s check` and `cluster sync --files-only` clean immediately after `autark8s update`.
-- **Rejected:** Requiring upgraded multi-issuer clusters to edit `topology/clusters/<cluster>.yaml` and re-run `cluster sync` by hand after `autark8s update`.
+- **Decided (Ahmed & Stacey, 2026-12-29):** A cluster with one entry in `certificates.issuers` and no `default_issuer` uses that entry; a cluster with several issuers, or whose chosen issuer is an adopter-made `ClusterIssuer` manifest in `kubernetes/<cluster>/`, sets `certificates.default_issuer: <name>` (with `issuers: []` when no topology-rendered issuer is used). Omitting `default_issuer` when `CLUSTER_ISSUER` cannot be inferred is allowed unless an unpatched `Certificate` uses `${CLUSTER_ISSUER}`.
+- **Reverses:** Automatic discovery of a sole adopter-made `ClusterIssuer` when `default_issuer` is omitted (`#1786` `design-2` widening).
+- **Why:** Keeps `cluster sync`'s `CLUSTER_ISSUER` derivation a pure function of `topology/clusters/<cluster>.yaml` with zero filesystem kustomization traversal, while still letting an adopter with a hand-written cert-manager `ca:` or `vault:` `ClusterIssuer` name it in one line (`default_issuer`) instead of patching every shipped app.
+- **Rejected:** Auto-discovering adopter-made `ClusterIssuer`s without `default_issuer` (requires `entail` to walk kustomizations on every sync); picking the first entry in `certificates.issuers` (alphabetical sorting would silently switch apps when adding `company-ca`); per-app topology settings.
 
-## Substitution and manifest delivery
+### Per-cluster `substitution` check split to its own bug-fix pull request
+
+- **Decided (Ahmed & Stacey, 2026-12-29):** Fixing `cli/internal/check/home/check.d/substitution.sh` so a variable defined only in one cluster's `cluster-vars.yaml` is not accepted in another cluster moves to its own small pull request outside #1714 / #1846.
+- **Reverses:** Bundling the `substitution.sh` bug fix into #1714 (#1786 `decisions.md`).
+- **Why:** Cross-cluster variable leakage in `substitution.sh` is an existing bug independent of certificate issuers; `certificate-issuers.sh` already enforces `CLUSTER_ISSUER` per cluster, and `docs/contributing/changes.md` keeps fixes separate from features.
+
+## Migration and manifest delivery
+
+### `autark8s update` keeps every running app on `letsencrypt-dns01` and updates `cluster-vars.yaml`
+
+- **Decided (Ahmed & Stacey, 2026-12-28 & 2026-12-29):** In `v0.3.0`, `ClusterCertificateIssuers` writes `default_issuer: letsencrypt-dns01` whenever `letsencrypt-dns01` is among 2+ seeded `certificates.issuers` entries, **or** whenever `letsencrypt-dns01` is not in `certificates.issuers` and the cluster's local kustomizations reach an adopter-written `ClusterIssuer/letsencrypt-dns01` (writing `issuers: []` if `certificates.issuers` is empty, or keeping seeded entries like `[selfsigned]` beside `default_issuer: letsencrypt-dns01`), and updates `CLUSTER_ISSUER` in place in `kubernetes/<cluster>/cluster-vars.yaml`.
+- **Why:** Guarantees no running `v0.1`/`v0.2` app changes issuer on upgrade (including clusters combining `selfsigned` or `company-ca` with a hand-written `ClusterIssuer/letsencrypt-dns01`, or running only a hand-written `ClusterIssuer/letsencrypt-dns01`), and makes `autark8s check` pass immediately after `autark8s update`.
+- **Rejected:** Letting a single seeded issuer like `[selfsigned]` silently override a hand-written `ClusterIssuer/letsencrypt-dns01`, or requiring manual edits and `cluster sync` runs after `autark8s update`.
 
 ### `CLUSTER_ISSUER` in `kubernetes/<cluster>/cluster-vars.yaml`
 
-- **Decided (Ahmed, 2026-12-29):** `entail` writes the cluster's resolved default issuer to `kubernetes/<cluster>/cluster-vars.yaml` as `CLUSTER_ISSUER` (`omitempty` when unresolved), refuses `CLUSTER_ISSUER` in `kubernetes/settings/dns-vars.yaml` (outside `HandSetDNSVars`), and the shipped apps (`forgejo`, `lgtm`, `radar`) set `spec.issuerRef.name: ${CLUSTER_ISSUER}`.
+- **Decided (Ahmed, 2026-12-29):** `entail` writes the cluster's resolved default issuer to `kubernetes/<cluster>/cluster-vars.yaml` as `CLUSTER_ISSUER` (`omitempty` when unresolved), refuses `CLUSTER_ISSUER` in `kubernetes/settings/dns-vars.yaml`, and the shipped apps (`forgejo`, `lgtm`, `radar`) set `spec.issuerRef.name: ${CLUSTER_ISSUER}`.
 - **Why:** Flux's `apps` Kustomization already substitutes from `cluster-vars`, Kustomize overrides on `spec.issuerRef` run before Flux `postBuild` and win over `${CLUSTER_ISSUER}`, and `CLUSTER_ISSUER` names the exact Kubernetes kind (`ClusterIssuer`) without noise on single-issuer clusters.
-- **Rejected:** `CERTIFICATE_ISSUER` (does not convey that the target must be a cluster-scoped `ClusterIssuer`), `DEFAULT_CLUSTER_ISSUER` (adds `DEFAULT_` noise when 1-issuer clusters never write `default_issuer`), and generating Kustomize patches in `apps/` (scatters generated files into `apps/` where `cluster sync` generates none today).
-
-## Validation in `cluster sync` and `autark8s check`
-
-### Hard error on missing `ClusterIssuer`, with conservative offline `cluster sync` and full `kustomize` in `autark8s check`
-
-- **Decided (Ahmed & Stacey, 2026-12-28; scoped in plan review `design-1`/`cut-1`/`cut-2`):** Both `autark8s cluster sync` (dry run, `--apply`, `--files-only`, `--check`) and `autark8s check` (`certificate-issuers`) fail (not warn) when any cluster-scoped `Certificate` (`kind: ClusterIssuer`, `group: ""` or `"cert-manager.io"`) needs an unresolved `${CLUSTER_ISSUER}` or names a `ClusterIssuer` not in the cluster's available set. `observability`, `cluster signal`, and `cluster add` do not run `Certificate` validation, and `cluster sync` defers to `certificate-issuers` when an overlay uses Kustomize `components` or `replacements` that its offline walker does not evaluate, so `sync` never refuses what `check` accepts.
-- **Why:** A missing `ClusterIssuer` fails silently in the cluster until issuance or renewal fails; scoping offline validation to `cluster sync` keeps unrelated commands unblocked and prevents false refusals in `cluster-files` on advanced Kustomize overlays while `certificate-issuers` evaluates the full `kustomize build`.
-- **Rejected:** Warning only (misses the silent breakage `#1714` exists to prevent); counting `configs/generated/clusterissuers.yaml` on disk as an adopter-defined issuer (hides missing-issuer bugs before `sync` overwrites `clusterissuers.yaml`); running `Certificate` validation inside `entail.ForIngest` (blocks `observability set` across the whole project on one cluster's app mistake).
-
-### Per-cluster `substitution` check
-
-- **Decided (Stacey, 2026-12-28):** `cli/internal/check/home/check.d/substitution.sh` builds each cluster's known `${...}` variables from `kubernetes/<cluster>/cluster-vars.yaml` plus `kubernetes/settings/{,generated/}*-vars.yaml`, rather than unioning `kubernetes/*/cluster-vars.yaml` across all clusters.
-- **Why:** A variable like `CLUSTER_ISSUER` (or `ACME_EMAIL`) present on `production` must not make `substitution` pass on another cluster whose `cluster-vars.yaml` omits it.
-- **Rejected:** Keeping the cross-cluster union in `substitution.sh` (hides missing per-cluster variables whenever at least one other cluster in the project sets them).
+- **Rejected:** `CERTIFICATE_ISSUER`, `DEFAULT_CLUSTER_ISSUER`, and generating Kustomize patches in `apps/`.
