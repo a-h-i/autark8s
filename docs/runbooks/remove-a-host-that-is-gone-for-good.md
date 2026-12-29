@@ -90,6 +90,8 @@ It shows the storage plan, then what else would change, and asks. **It can erase
 
 ## 4. Bring each cluster back
 
+With a [Kubernetes upgrade](../procedures/upgrade-kubernetes.md) still to be run or stopped halfway, set `kubernetes_version` back to what the last sync applied and commit it before its next sync: a VM it creates joins on the file's version. Once the cluster is whole, set it forward again and run the upgrade. This was not run.
+
 What is left of the cluster's control planes, not counting one you moved?
 
 | Left                                                           | Go to                                                                                                                                                                                   |
@@ -103,8 +105,6 @@ What is left of the cluster's control planes, not counting one you moved?
 When every cluster is back, go to step 6.
 
 ### Sync it
-
-With a [Kubernetes upgrade](../procedures/upgrade-kubernetes.md) still to be run or stopped halfway, set `kubernetes_version` back to what the last sync applied and commit it before this sync: a VM it creates joins on the file's version. Once the cluster is whole, set it forward again and run the upgrade. This was not run.
 
 **Answer yes only when** the plan creates VMs just for what you moved, and the network and Talos ISO on a host new to the cluster; it neither creates nor replaces `talos_cluster`, and destroys nothing but the `talos_machine` of a worker you dropped. Otherwise answer no and stop.
 
