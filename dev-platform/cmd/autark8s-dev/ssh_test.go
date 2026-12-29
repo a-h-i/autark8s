@@ -60,7 +60,7 @@ func fakeSSH(t *testing.T, script string) {
 }
 
 func TestServerSSHRunsSSHAsRootWithTheServersOwnKnownHosts(t *testing.T) {
-	const options = "-o StrictHostKeyChecking=accept-new -o GlobalKnownHostsFile=/dev/null -o UpdateHostKeys=no -o ControlMaster=no -o ControlPath=none"
+	const options = " -o GlobalKnownHostsFile=/dev/null -o UpdateHostKeys=no -o ControlMaster=no -o ControlPath=none"
 	for _, c := range []struct {
 		name, own string
 		args      []string
@@ -84,7 +84,11 @@ func TestServerSSHRunsSSHAsRootWithTheServersOwnKnownHosts(t *testing.T) {
 			loginEngine(t, webServer(dir, "198.51.100.21", protocol.VMRunning), dev)
 			fakeSSH(t, `echo "$@"; exit 3`)
 			status, out, stderr := cli(append([]string{"server", "ssh", "web"}, c.args...)...)
-			want := options + " -o UserKnownHostsFile=" + c.known(own, filepath.Join(home, ".ssh", "known_hosts")) + " root@198.51.100.21" + c.after + "\n"
+			checking := "accept-new"
+			if c.own != "" {
+				checking = "yes"
+			}
+			want := "-o StrictHostKeyChecking=" + checking + options + " -o UserKnownHostsFile=" + c.known(own, filepath.Join(home, ".ssh", "known_hosts")) + " root@198.51.100.21" + c.after + "\n"
 			if status != 3 || out != want || stderr != "" {
 				t.Fatalf("exit %d, output %q, want %q, error %q", status, out, want, stderr)
 			}
@@ -274,7 +278,21 @@ func TestServerSSHChecksHostKeys(t *testing.T) {
 	}
 	loginEngine(t, webServer(files, address, protocol.VMRunning), dev)
 	proxy := fmt.Sprintf("env AUTARK8S_TEST_PROXY=%s %s -test.run=^TestProxyToLoginServer$", server.listener.Addr(), os.Args[0])
-	fakeSSH(t, fmt.Sprintf(`exec %s -F /dev/null -o 'ProxyCommand=%s' -o PubkeyAuthentication=no -o BatchMode=yes "$@"`, client, proxy))
+	config := filepath.Join(t.TempDir(), "config")
+	configure := func(lines string) {
+		if err := os.WriteFile(config, []byte(lines), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	configure("")
+	fakeSSH(t, fmt.Sprintf(`exec %s -F %s -o 'ProxyCommand=%s' -o PubkeyAuthentication=no -o BatchMode=yes "$@"`, client, config, proxy))
+	clearing := "autark8s-dev: if you expect the new key, as after a reinstall, forget the old one with: rm " + shellQuote(own) + "\n"
+	forget := func() {
+		t.Helper()
+		if out, err := exec.Command("sh", "-c", "rm "+shellQuote(own)).CombinedOutput(); err != nil {
+			t.Fatalf("forgetting: %v: %s", err, out)
+		}
+	}
 	login := func(step string, key ssh.Signer, accepted bool) {
 		t.Helper()
 		server.key <- key
@@ -283,8 +301,7 @@ func TestServerSSHChecksHostKeys(t *testing.T) {
 		if accepted && (status != 7 || out != "root ran -n hello\n") {
 			t.Fatalf("%s: exit %d, output %q, error %q", step, status, out, stderr)
 		}
-		clearing := "autark8s-dev: if you expect the new key, as after a reinstall, clear the old one with: ssh-keygen -R 198.51.100.21 -f '" + own + "'\n"
-		if !accepted && (status != 255 || out != "" || !strings.Contains(stderr, "Offending ") || !strings.HasSuffix(stderr, clearing)) {
+		if !accepted && (status != 255 || out != "" || !strings.HasSuffix(stderr, clearing)) {
 			t.Fatalf("%s: exit %d, output %q, error %q", step, status, out, stderr)
 		}
 		if after, _ := os.ReadFile(user); string(after) != string(before) {
@@ -303,8 +320,19 @@ func TestServerSSHChecksHostKeys(t *testing.T) {
 
 	third := hostKey(t)
 	login("another key in neither file", third, false)
-	if out, err := exec.Command("sh", "-c", "ssh-keygen -R "+address+" -f "+shellQuote(own)).CombinedOutput(); err != nil {
-		t.Fatalf("clearing: %v: %s", err, out)
-	}
+	forget()
 	login("after clearing", third, true)
+
+	// A config that names the server otherwise finds no key, which is no first login.
+	for _, lines := range []string{"Port 2222\n", "HostKeyAlias elsewhere\n"} {
+		configure(lines)
+		login("another key under "+lines, first, false)
+		forget()
+		login("a first login under "+lines, third, true)
+		login("the same key again under "+lines, third, true)
+		login("another key after it under "+lines, first, false)
+		configure("")
+		forget()
+		login("back without "+lines, third, true)
+	}
 }

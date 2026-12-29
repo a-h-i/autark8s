@@ -93,16 +93,18 @@ func (l *commandLine) runSSH(ctx context.Context, server protocol.Server, remote
 	own := filepath.Join(server.Files, knownHostsFile)
 	// ssh splits the option at spaces and expands % in it.
 	option := func(path string) string { return `"` + strings.ReplaceAll(path, "%", "%%") + `"` }
-	files := option(own)
+	files, checking := option(own), "accept-new"
 	if info, err := os.Stat(own); err == nil && info.Size() > 0 {
 		home, err := os.UserHomeDir()
 		if err != nil {
 			return err
 		}
 		files += " " + option(filepath.Join(home, ".ssh", "known_hosts"))
+		// Only an empty file is a first login, whatever name the caller's ssh config gives the server.
+		checking = "yes"
 	}
 	args := []string{
-		"-o", "StrictHostKeyChecking=accept-new",
+		"-o", "StrictHostKeyChecking=" + checking,
 		"-o", "GlobalKnownHostsFile=/dev/null",
 		"-o", "UpdateHostKeys=no",
 		// A shared connection skips the host key check, and addresses are used again.
@@ -123,10 +125,10 @@ func (l *commandLine) runSSH(ctx context.Context, server protocol.Server, remote
 	if !errors.As(err, &failed) || failed.ExitCode() < 0 {
 		return err
 	}
-	// ssh names the known_hosts file when it refuses a key, but not every build says how to clear it.
-	if failed.ExitCode() == 255 && bytes.Contains(said, []byte(own)) && !bytes.Contains(said, []byte("ssh-keygen ")) {
-		fmt.Fprintf(l.stderr, "autark8s-dev: if you expect the new key, as after a reinstall, clear the old one with: ssh-keygen -R %s -f %s\n",
-			server.Address, shellQuote(own))
+	// Removing the file forgets the key under whatever name ssh stored it; some builds of ssh print a command of their own.
+	refused := bytes.Contains(said, []byte("Host key verification failed")) && !bytes.Contains(said, []byte("ssh-keygen "))
+	if failed.ExitCode() == 255 && checking == "yes" && refused {
+		fmt.Fprintf(l.stderr, "autark8s-dev: if you expect the new key, as after a reinstall, forget the old one with: rm %s\n", shellQuote(own))
 	}
 	return exitStatus(failed.ExitCode())
 }
