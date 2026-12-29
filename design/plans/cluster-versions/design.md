@@ -30,7 +30,7 @@ After iteration 3 they are built in this order: 4, 9, 10, 7, then [Talos upgrade
 6. **An etcd snapshot before the upgrade,** from [the snapshot procedure](../../../docs/procedures/take-an-etcd-snapshot.md), once taking and restoring one are commands.
 7. **Minor upgrades,** proven live from v1.36 to v1.37. A spike ran it on containers and VMs with nothing changed ([findings](findings.md#a-minor-upgrade-from-v136-to-v137)).
 8. **The CLI knows the Kubernetes versions it supports,** and warns, never refuses, when a cluster is outside them or behind. The platform's own components declare theirs as semver ranges ([decision](decisions.md#the-platforms-own-components-declare-the-kubernetes-versions-they-support)).
-9. **The guard of the gap leaves `cluster sync`** ([decision](decisions.md#syncs-guards-follow-upstreams-version-skew-policy)): the read of the nodes, the refusals and their lines, with their tests and pages. The procedure says what a sync can then do while an upgrade is still to be run.
+9. **The guard of the gap leaves `cluster sync`** is built ([how and why](../../kubernetes-upgrades.md#sync-does-not-look-at-the-nodes-versions)).
 10. **A guard from upstream's version skew policy and upgrade order.** Its design comes first, in [the design page](../../kubernetes-upgrades.md), with the flowchart.
 11. **An upgrade that attempts to drain each node first,** for those who want it ([decision](decisions.md#syncs-guards-follow-upstreams-version-skew-policy)).
 
