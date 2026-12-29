@@ -1,6 +1,6 @@
 # The last resort: start again with the control plane that is left
 
-Status: approved by Ahmed, 2026-12-29, with the order of scenario 1 changed the same day: `cluster bootstrap` waits for every node of the topology, so the lost control planes are made again before it. Not built yet.
+Status: approved by Ahmed, 2026-12-29, with the order of scenario 1 changed the same day: `cluster bootstrap` waits for every node of the topology, so the lost control planes are made again before it. On the same day he approved the draft pages, and that "can't start" is `Failed` or an etcd that restarts forever: Talos 1.15 showed the second for a broken file, and no run has shown `Failed`.
 
 **Outcome:** an operator with one control plane left, whose etcd is empty or can't start, and no snapshot that works, gets a working cluster again from the project. The workers and their disks stay.
 
@@ -13,7 +13,7 @@ Status: approved by Ahmed, 2026-12-29, with the order of scenario 1 changed the 
 - **Given** one control plane is left, its etcd has no data, there is no snapshot, and a worker has files on its disk,
 - **when** the operator follows the page,
 - **then** the lost control planes are made again, etcd is bootstrapped, the API answers, every node is `Ready` and every Flux layer is ready. What lived only in the cluster is gone, as the page said. The worker's files are still there, and a second sync changes nothing.
-- **Also when** etcd says `Failed`, after a snapshot it refused or with none.
+- **Also when** etcd can't start, after a snapshot it refused or with none.
 
 **2. Whoever has another way is turned back, with nothing wiped.**
 
@@ -25,12 +25,12 @@ Status: approved by Ahmed, 2026-12-29, with the order of scenario 1 changed the 
 
 - **Given** an operator whose case fits,
 - **when** they reach the wipe,
-- **then** they go on only if the project's Talos secrets open, they have looked everywhere for a snapshot, and they accept losing for good what only etcd held: Secrets made in the cluster, issued certificates, and each volume's link to its data. With `Failed` and no snapshot they first save etcd's file, since it may be the only copy. Ahmed allowed this case on 2026-12-29: otherwise the reader stays stuck.
+- **then** they go on only if the project's Talos secrets open, they have looked everywhere for a snapshot, and they accept losing for good what only etcd held: Secrets made in the cluster, issued certificates, and each volume's link to its data. When etcd can't start they first save etcd's file, since it may be the only copy. Ahmed allowed this case on 2026-12-29: otherwise the reader stays stuck.
 - **They take this way once.** If the cluster doesn't come back, the page stops them with everything kept.
 
 ## Links
 
-From three stops: `control-plane-failed.md` (it runs, no snapshot, etcd has no data or `Failed`), `restore-etcd-after-quorum-is-lost.md` (`Failed` after the restore) and `start-etcd-from-a-snapshot.md` (etcd refuses the snapshot).
+From three stops: `control-plane-failed.md` (it runs, no snapshot, etcd has no data or can't start), `restore-etcd-after-quorum-is-lost.md` (etcd fails after the restore) and `start-etcd-from-a-snapshot.md` (etcd refuses the snapshot).
 
 ## How each is shown
 
