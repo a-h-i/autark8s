@@ -266,7 +266,7 @@ func (l *commandLine) servers() *cobra.Command {
 	group := l.group("server", "Order and run virtual servers", "Order and run virtual servers.")
 	group.AddCommand(
 		l.leaf(l.serverCommand, "offers [<name>] [--json]", "list sample servers",
-			"List the sample servers and whether this workstation's QEMU supports their drives.\n"+
+			"Choose a server for host setup, a disk mirror or the quickstart. See which drives this workstation's QEMU supports.\n"+
 				"Use server offers <name> --json to start a description file."),
 		l.leaf(l.serverCommand, "create --namespace <name> [--name <name>] [--offer <name> | --description <file>] --image <path-or-https-url> "+
 			"[--image-checksum <hex>] [--address <address>] [--ssh-key <public key file> ...] [--resolver <address>] [--no-wait] [--json]",

@@ -20,7 +20,7 @@ import (
 //go:embed offers/*.json
 var offers embed.FS
 
-var offerNames = []string{"single", "sata-pair", "nvme-pair"}
+var offerNames = []string{"single", "cluster", "sata-pair", "nvme-pair"}
 
 func offerChoices(context.Context, *protocol.EngineClient, string, []string) ([]choice, error) {
 	var names []choice
@@ -63,8 +63,8 @@ func (l *commandLine) serverOffers(ctx context.Context, names []string) (reply, 
 		if probeErr != nil {
 			fmt.Fprintln(l.stderr, "autark8s-dev:", explain(probeErr, "").Message)
 		}
-		table := tabwriter.NewWriter(w, 0, 0, 3, ' ', 0)
-		fmt.Fprintln(table, "NAME\tMEMORY\tDRIVES\tDRIVES WORK HERE")
+		table := tabwriter.NewWriter(w, 0, 0, 2, ' ', 0)
+		fmt.Fprintln(table, "NAME\tUSE\tMEMORY\tDRIVES\tDRIVES WORK HERE")
 		for _, name := range names {
 			var d struct {
 				Memory int              `json:"memory_gib"`
@@ -72,6 +72,13 @@ func (l *commandLine) serverOffers(ctx context.Context, names []string) (reply, 
 			}
 			if err := json.Unmarshal(descriptions[name], &d); err != nil {
 				return err
+			}
+			use := "disk mirror"
+			switch name {
+			case "single":
+				use = "host setup"
+			case "cluster":
+				use = "quickstart"
 			}
 			drive := d.Drives[0]
 			kind, bus := "SATA SSD", "SATA"
@@ -84,12 +91,12 @@ func (l *commandLine) serverOffers(ctx context.Context, names []string) (reply, 
 			} else if !slices.Contains(types, drive.Type) {
 				support = "no, its QEMU has no " + bus
 			}
-			fmt.Fprintf(table, "%s\t%d GiB\t%d x %d GiB %s\t%s\n", name, d.Memory, len(d.Drives), drive.CapacityGiB, kind, support)
+			fmt.Fprintf(table, "%s\t%s\t%d GiB\t%d x %d GiB %s\t%s\n", name, use, d.Memory, len(d.Drives), drive.CapacityGiB, kind, support)
 		}
 		if err := table.Flush(); err != nil {
 			return err
 		}
-		fmt.Fprintln(w, "Omit --offer for single. Use a pair for a mirror. IMAGE is a path or an HTTPS URL.")
+		fmt.Fprintln(w, "Omit --offer for single. IMAGE is a path or an HTTPS URL.")
 		_, err := fmt.Fprintln(w, "autark8s-dev server create --offer NAME --image IMAGE")
 		return err
 	}, nil
