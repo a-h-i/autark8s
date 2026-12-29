@@ -179,7 +179,7 @@ func ListSwitches(ctx context.Context, root string, out io.Writer) error {
 }
 
 func SwitchStatus(ctx context.Context, root, name string, out io.Writer) error {
-	if err := project.CheckSwitchName(name); err != nil {
+	if err := topology.CheckName(topology.VSwitchKind, name); err != nil {
 		return err
 	}
 	d, err := project.ReadSwitch(root, name)
@@ -221,8 +221,13 @@ func SwitchStatus(ctx context.Context, root, name string, out io.Writer) error {
 }
 
 func ImportSwitch(ctx context.Context, root string, v project.VSwitch) (string, error) {
-	if err := project.CheckSwitchName(v.Name); err != nil {
+	if err := topology.CheckName(topology.VSwitchKind, v.Name); err != nil {
 		return "", err
+	}
+	for _, c := range v.Clusters {
+		if err := topology.CheckName(topology.ClusterKind, c); err != nil {
+			return "", err
+		}
 	}
 	r, err := accountRobot(ctx, root)
 	if err != nil {

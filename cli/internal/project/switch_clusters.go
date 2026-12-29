@@ -66,7 +66,7 @@ func RemoveSwitchClusters(root, vswitch string, clusters []string) (SwitchChange
 	}
 	defer d.Close()
 	for _, c := range clusters {
-		if err := checkClusterName(c); err != nil {
+		if err := topology.CheckName(topology.ClusterKind, c); err != nil {
 			return SwitchChange{}, err
 		}
 	}

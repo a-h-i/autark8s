@@ -62,8 +62,8 @@ func NewPassphrase(ctx context.Context, env tool.Env, host string) (Passphrase, 
 
 // CheckPassphraseFile refuses a host that has no file for its LUKS passphrase; it decrypts nothing.
 func CheckPassphraseFile(root, host string) error {
-	if checkName(host) != nil {
-		return topology.NotAHostName(host)
+	if err := topology.CheckName(topology.HostKind, host); err != nil {
+		return err
 	}
 	rel := HostVarsSecrets(host)
 	if _, err := os.Stat(filepath.Join(root, rel)); err != nil {
@@ -111,7 +111,7 @@ func writePassphrase(ctx context.Context, env tool.Env, host string, replace boo
 // planPassphrase reads the host's secrets file: Created when there is none, Added when it lacks the key, and else
 // Replaced when replace is set, Kept when not.
 func planPassphrase(root, host string, replace bool) (Passphrase, string, error) {
-	if err := checkName(host); err != nil {
+	if err := topology.CheckName(topology.HostKind, host); err != nil {
 		return Passphrase{}, "", err
 	}
 	rel := HostVarsSecrets(host)

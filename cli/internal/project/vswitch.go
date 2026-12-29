@@ -16,7 +16,7 @@ import (
 //go:embed vswitch.yaml.tmpl
 var vswitchStarter string
 
-var vswitchTemplate = template.Must(template.New("vswitch").Parse(vswitchStarter))
+var vswitchTemplate = template.Must(template.New("vswitch").Funcs(template.FuncMap{"name": yamlName}).Parse(vswitchStarter))
 
 // The VLAN IDs the vSwitch schema allows.
 const (
@@ -37,7 +37,7 @@ type VSwitch struct {
 }
 
 func (v VSwitch) validate() error {
-	if err := checkName(v.Name); err != nil {
+	if err := topology.CheckName(topology.VSwitchKind, v.Name); err != nil {
 		return err
 	}
 	switch {
@@ -50,19 +50,12 @@ func (v VSwitch) validate() error {
 // checkNewClusters refuses, name by name, one that is no cluster's or is named twice.
 func checkNewClusters(clusters []string) error {
 	for i, c := range clusters {
-		if err := checkClusterName(c); err != nil {
+		if err := topology.CheckName(topology.ClusterKind, c); err != nil {
 			return err
 		}
 		if slices.Contains(clusters[:i], c) {
 			return fmt.Errorf("cluster %s is named twice", c)
 		}
-	}
-	return nil
-}
-
-func checkClusterName(cluster string) error {
-	if checkName(cluster) != nil {
-		return fmt.Errorf("cluster %q is not a cluster's name", cluster)
 	}
 	return nil
 }

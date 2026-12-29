@@ -48,7 +48,7 @@ const (
 func edited(t *testing.T, name, raw string, edit func(*Declaration)) string {
 	t.Helper()
 	d := &Declaration{switchFile: &switchFile{original: []byte(raw)}}
-	if err := d.parse(name); err != nil {
+	if err := d.parse(); err != nil {
 		t.Fatal(err)
 	}
 	edit(d)
@@ -222,7 +222,7 @@ func TestAddingClustersIsRefusedWholeAndWritesNothing(t *testing.T) {
 		{clusters: []string{"nope", "nope"}, want: "cluster nope is named twice"},
 		{clusters: []string{"production"}, storage: both, want: "cluster production is on vSwitch storage already"},
 		{clusters: []string{"production"}, gone: "production", want: "the project has no cluster production ("},
-		{clusters: []string{"staging", "Ci"}, want: `cluster "Ci" is not a cluster's name`},
+		{clusters: []string{"staging", "Ci"}, want: `"Ci" is not a cluster's name: lower-case letters, digits and dashes, starting with a letter`},
 	} {
 		root := switchProject(t, map[string]string{"ingress": ingressFile, "storage": storageFile + c.storage})
 		if c.gone != "" {
@@ -269,6 +269,39 @@ func TestAddingClustersSavesTheFile(t *testing.T) {
 	}
 }
 
+// A cluster file that says another name stops add, which looks the cluster up, and not remove.
+func TestAClusterFileThatSaysAnotherNameStopsOnlyAdd(t *testing.T) {
+	root := switchProject(t, map[string]string{"ingress": ingressFile})
+	for _, c := range []string{"staging", "production"} {
+		writeProjectFile(t, root, "topology/clusters/"+c+".yaml", "name: other\n")
+	}
+	_, err := AddSwitchClusters(root, "ingress", []string{"staging"})
+	if want := "topology/clusters/staging.yaml: name is other, but the file is staging.yaml: correct the one that is wrong"; err == nil || err.Error() != want {
+		t.Errorf("got %v, want %s", err, want)
+	}
+	if got := switchText(t, root, "ingress"); got != ingressFile {
+		t.Errorf("rewrote the file:\n%s", got)
+	}
+	change, err := RemoveSwitchClusters(root, "ingress", []string{"production"})
+	if err != nil || !slices.Equal(change.Removed, []string{"production"}) {
+		t.Errorf("remove: %+v, %v", change, err)
+	}
+}
+
+func TestAddingAClusterThatYAMLReadsAsNoStringQuotesIt(t *testing.T) {
+	root := switchProject(t, map[string]string{"storage": storageFile})
+	for _, c := range []string{"true", "null"} {
+		writeProjectFile(t, root, "topology/clusters/"+c+".yaml", "name: \""+c+"\"\n")
+	}
+	if _, err := AddSwitchClusters(root, "storage", []string{"true", "null"}); err != nil {
+		t.Fatal(err)
+	}
+	text := "name: storage\nvlan: 4001\nclusters:\n  observability: {addresses: []}\n  \"true\": {addresses: []}\n  \"null\": {addresses: []}\n"
+	if got := switchText(t, root, "storage"); got != text {
+		t.Errorf("file:\n%s", got)
+	}
+}
+
 func TestRemovingAClusterRepairsOneThatIsOnTwoVSwitches(t *testing.T) {
 	both := storageFile + "  production: { addresses: [{ ip: \"203.0.113.7\", prefix: 32 }] }\n"
 	root := switchProject(t, map[string]string{"ingress": ingressFile, "storage": both, "broken": "name: [\n"})
@@ -294,7 +327,7 @@ func TestRemovingAClusterRepairsOneThatIsOnTwoVSwitches(t *testing.T) {
 func TestRemovingIsRefusedForANameThatIsNoClusters(t *testing.T) {
 	root := switchProject(t, map[string]string{"ingress": ingressFile})
 	_, err := RemoveSwitchClusters(root, "ingress", []string{"production", "Ci"})
-	if err == nil || err.Error() != `cluster "Ci" is not a cluster's name` {
+	if err == nil || err.Error() != `"Ci" is not a cluster's name: lower-case letters, digits and dashes, starting with a letter` {
 		t.Error(err)
 	}
 	if got := switchText(t, root, "ingress"); got != ingressFile {

@@ -34,11 +34,7 @@ func (files switchInputs) load(path string) ([]byte, error) {
 	return data, err
 }
 
-func (files switchInputs) read(path string, target any) error {
-	data, err := files.load(path)
-	if err != nil {
-		return err
-	}
+func decodeOne(path string, data []byte, target any) error {
 	dec := yaml.NewDecoder(bytes.NewReader(data))
 	if err := dec.Decode(target); err != nil || dec.Decode(new(yaml.Node)) != io.EOF {
 		return fmt.Errorf("%s: invalid topology YAML", path)
@@ -60,18 +56,25 @@ func (files switchInputs) desired(root string, d *project.Declaration, servers [
 	hosts := map[string]bool{}
 	for _, c := range slices.Sorted(maps.Keys(d.Clusters)) {
 		var cluster struct {
-			Name  string
 			Hosts []yaml.Node
 		}
-		if err := files.read(topology.ClusterFile(root, c), &cluster); err != nil {
+		path := topology.ClusterFile(root, c)
+		raw, err := files.load(path)
+		if err != nil {
 			return nil, err
 		}
-		if cluster.Name != c || len(cluster.Hosts) == 0 {
-			return nil, fmt.Errorf("cluster %s: invalid name or empty hosts", c)
+		if err := topology.CheckFile(topology.ClusterKind, c, raw); err != nil {
+			return nil, err
+		}
+		if err := decodeOne(path, raw, &cluster); err != nil {
+			return nil, err
+		}
+		if len(cluster.Hosts) == 0 {
+			return nil, fmt.Errorf("cluster %s: empty hosts", c)
 		}
 		seen := map[string]bool{}
 		for _, h := range cluster.Hosts {
-			if h.Tag != "!!str" || project.CheckHostName(h.Value) != nil || seen[h.Value] {
+			if h.Tag != "!!str" || topology.CheckName(topology.HostKind, h.Value) != nil || seen[h.Value] {
 				return nil, fmt.Errorf("cluster %s: invalid or duplicate host %q", c, h.Value)
 			}
 			seen[h.Value] = true
