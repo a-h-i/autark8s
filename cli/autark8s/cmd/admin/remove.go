@@ -9,6 +9,7 @@ import (
 
 	"github.com/spf13/cobra"
 
+	"github.com/a-h-i/autark8s/cli/autark8s/cmd/completion"
 	"github.com/a-h-i/autark8s/cli/autark8s/cmd/flags"
 	"github.com/a-h-i/autark8s/cli/autark8s/cmd/interact"
 	"github.com/a-h-i/autark8s/cli/autark8s/cmd/report"
@@ -17,11 +18,12 @@ import (
 
 func removeCommand() *cobra.Command {
 	return &cobra.Command{
-		Use:     "remove <name>",
-		Short:   "Remove an admin from the project",
-		Long:    "Removes `admins.<name>` from `autark8s.yaml`, with the admin's SSH key and age key, then rewrites `.sops.yaml` and re-encrypts every secret that is out of line with `autark8s.yaml`. A secret the admin could read gets a new data key. Run again after it was interrupted, it finishes the re-encryption, and exits 1 because the admin is already gone, as it does for any name `autark8s.yaml` doesn't have. The last admin with an age key is not removed.",
-		Example: "  autark8s admin remove bob",
-		Args:    cobra.MaximumNArgs(1),
+		Use:               "remove <name>",
+		Short:             "Remove an admin from the project",
+		Long:              "Removes `admins.<name>` from `autark8s.yaml`, with the admin's SSH key and age key, then rewrites `.sops.yaml` and re-encrypts every secret that is out of line with `autark8s.yaml`. A secret the admin could read gets a new data key. Run again after it was interrupted, it finishes the re-encryption, and exits 1 because the admin is already gone, as it does for any name `autark8s.yaml` doesn't have. The last admin with an age key is not removed.",
+		Example:           "  autark8s admin remove bob",
+		Args:              cobra.MaximumNArgs(1),
+		ValidArgsFunction: completion.Names(completion.Admin),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			env, err := flags.ProjectEnv(cmd)
 			if err != nil {

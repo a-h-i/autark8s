@@ -26,7 +26,6 @@ Flags work before, between and after the names today, for the commands and for c
 
 ## Iterations
 
-Each ships alone in a patch release. None needs another, so the order can change. Iterations 1, cluster names, 2, [delivery through mise](../../the-project-model.md#mise-delivers-it), 3, [host names](../../the-project-model.md#the-shell-completes-a-projects-names), 4, [`cluster component add`](../../the-project-model.md#the-shell-completes-a-projects-names), and 5, [flag values](../../the-project-model.md#the-shell-completes-a-projects-names), are built.
+Each ships alone in a patch release. None needs another, so the order can change. Iterations 1, cluster names, 2, [delivery through mise](../../the-project-model.md#mise-delivers-it), 3, [host names](../../the-project-model.md#the-shell-completes-a-projects-names), 4, [`cluster component add`](../../the-project-model.md#the-shell-completes-a-projects-names), 5, [flag values](../../the-project-model.md#the-shell-completes-a-projects-names), and 6, [the other names](../../the-project-model.md#the-shell-completes-a-projects-names), are built.
 
-6. **The other names.** Tab offers admins, OpenTofu roots, and the vSwitches and signals that fit the command ([scenarios](iterations/6-other-names-scenarios.md)).
 7. **A choice in place of the question.** A forgotten name is picked from the list, several for `host configure`.
