@@ -34,12 +34,14 @@ From three stops: `control-plane-failed.md` (it runs, no snapshot, etcd has no d
 
 ## How each is shown
 
-| Scenario | By                                                                                                                        |
-| -------- | ------------------------------------------------------------------------------------------------------------------------- |
-| 1        | One live run and one break, `rebuild --three --one-left`: control planes lost, one left, its etcd wiped, no snapshot used |
-| 2, 3     | Review and a reader's walk: they are a person's answers                                                                   |
+| Scenario | By                                                                                                                                          |
+| -------- | ------------------------------------------------------------------------------------------------------------------------------------------- |
+| 1        | One live run and one break, `rebuild --three --one-left empty` or `broken`: control planes lost, one left, its etcd wiped, no snapshot used |
+| 2, 3     | Review and a reader's walk: they are a person's answers                                                                                     |
 
-No run shows: `Failed` before the wipe, saving etcd's file there, TopoLVM volumes, or OpenBao coming back.
+Both ran on 2026-12-29 on Talos 1.15: `--one-left empty` clean, and `--one-left broken --break sync`, which saved the file of an etcd that can't start, brought the cluster back and failed at the second sync.
+
+No run shows: an etcd that says `Failed`, a second sync that changes nothing after a broken etcd, recovering from the saved file, a cluster's only control plane, TopoLVM volumes, or OpenBao coming back.
 
 ## Not covered
 

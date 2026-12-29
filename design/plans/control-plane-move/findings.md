@@ -95,10 +95,11 @@ All of several are gone: `lost --three` and `rebuild --three`, [the stages' page
 
 ## The last resort
 
-One control plane is left, its etcd has no data or can't start, and there is no snapshot: `tests/e2e/run rebuild --three --one-left`, [the stage's page](../../../docs/contributing/dev-platform-tests.md#the-rebuild-stage), first tried by hand on 2026-12-29 on Talos 1.15.
+One control plane is left, its etcd has no data or can't start, and there is no snapshot: `tests/e2e/run rebuild --three --one-left`, [the stage's page](../../../docs/contributing/dev-platform-tests.md#the-rebuild-stage), first run on 2026-12-29 on Talos 1.15.
 
 - **The lost control planes are made before the bootstrap.** `cluster bootstrap` waits until every node of the topology is registered, so it can't finish without them.
 - **Sync needs no etcd.** It made both in 26 seconds with no etcd running anywhere, and touched neither `talos_cluster` nor the control plane that was left. One bootstrap, on that one, and the others joined.
 - **An etcd with a broken file doesn't say `Failed`.** It says `Waiting`, with `going to restart forever`, and tries again every few seconds. No run has seen `Failed`.
 - **An etcd that refused a snapshot looks like one without data:** not registered and `joining`, with the refusal under `ERROR`. The wipe clears it.
 - **Etcd's file can be copied off a node whose etcd can't start,** in two seconds for 50 MB. Whether such a copy can be recovered from was not tried.
+- **A new cluster's first apply can fail the way the join's did:** `connection refused` on port 50000 while a node booted, one build in three. A second apply went on.
