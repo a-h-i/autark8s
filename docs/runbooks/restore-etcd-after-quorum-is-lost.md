@@ -187,7 +187,7 @@ Don't run `autark8s cluster bootstrap`, or `talosctl bootstrap` without a snapsh
 
    If you dropped a control plane, or `kubernetes_version` is not what the last sync applied, the plan also updates each `talos_machine` in place and replaces each node's `terraform_data.config_iso`; that is expected: its config ISO is written again, and no VM restarts.
 
-   If a Kubernetes upgrade was not finished, sync can refuse this plan, since it asks the control plane that runs: set `kubernetes_version` to the version the refusal says to set for a lost node, commit it, sync again, and finish the upgrade once the cluster is back.
+   If a Kubernetes upgrade was not finished, sync can refuse this plan, since it asks the control plane that runs: set `kubernetes_version` to the version the refusal says to set for a lost node, commit it, sync again, and once the cluster is back set it forward and sync, which finishes the upgrade.
 
 **It is the only control plane**
 

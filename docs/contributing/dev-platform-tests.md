@@ -86,21 +86,24 @@ It judges what `cluster` judges, with three control planes and the worker Ready,
 
 ### The `upgrade` stage
 
-`tests/e2e/run upgrade` builds the three control planes of `cluster-3-cp` at Kubernetes v1.37.3, sets v1.37.4 in the copy and judges [`autark8s cluster upgrade`](../procedures/upgrade-kubernetes.md) ([upgrade.sh](../../tests/e2e/upgrade.sh)). Use it for a change to the command, to what `cluster sync` does with `kubernetes_version` or holds of the version skew policy, or to the pinned `talosctl`. It needs what `cluster-3-cp` needs. Allow about an hour: the cluster stage takes about 30 minutes.
+`tests/e2e/run upgrade` builds the three control planes of `cluster-3-cp` at Kubernetes v1.36.8, takes them to v1.37.3 with `cluster sync` and a patch of every node, then to v1.37.4 with [`autark8s cluster upgrade`](../procedures/upgrade-kubernetes.md) ([upgrade.sh](../../tests/e2e/upgrade.sh)). Use it for a change to either command, to what `cluster sync` does with `kubernetes_version` or holds of the version skew policy, or to the pinned `talosctl`. It needs what `cluster-3-cp` needs. Allow about an hour and a half: the cluster stage takes about 30 minutes.
 
 The judgements run in the order of the table. Each step's output is in its log.
 
-| `--break`   | What passes                                                                                                       | What the break changes                   |
-| ----------- | ----------------------------------------------------------------------------------------------------------------- | ---------------------------------------- |
-| `sync`      | A sync with the new version succeeds, every node runs the old one and no component restarts.                      | Restarts the worker's kubelet.           |
-| `skew`      | A dry run with a patch of every node names the four nodes it moves, one with the file on v1.36.8 is refused.      | Leaves the patch out.                    |
-| `dryrun`    | Without `--apply`, the command shows each component's change on each node, names `--apply`, and every node stays. | Passes `--apply`.                        |
-| `interrupt` | Interrupted after the first API server, it fails, lists what it finished on each node and leaves no `talosctl`.   | Doesn't interrupt.                       |
-| `resume`    | The next run succeeds, confirms the nodes, names `cluster sync`, and everything runs v1.37.4.                     | Skips the second run.                    |
-| `again`     | A run with nothing left to do shows no `update` line and restarts nothing.                                        | Sets the old version in the copy's file. |
-| `settled`   | A sync then says `small matches its topology: nothing changed`.                                                   | Changes the worker's vCPUs in the copy.  |
+| `--break`   | What passes                                                                                                                              | What the break changes                   |
+| ----------- | ---------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------- |
+| `preview`   | A sync without `--apply` shows the plan and the dry run, no component restarts and no node has the patch.                                | Passes `--apply`.                        |
+| `cutoff`    | A sync interrupted after the first API server fails, lists what it finished, applies no patch and leaves no `talosctl`.                  | Doesn't interrupt.                       |
+| `carried`   | The next sync upgrades the rest and applies the patch: everything runs v1.37.3 and every node has it.                                    | Skips the second sync.                   |
+| `sync`      | With v1.37.4 in the file, a sync without `--apply` shows the upgrade it would run, and no component restarts.                            | Restarts the worker's kubelet.           |
+| `skew`      | A dry run with a patch of every node names the four nodes it moves, one with the file on v1.36.8 is refused.                             | Leaves the patch out.                    |
+| `dryrun`    | Without `--apply`, the command shows each component's change on each node, names `--apply`, and every node stays.                        | Passes `--apply`.                        |
+| `interrupt` | Interrupted after the first API server, it fails, lists what it finished on each node and leaves no `talosctl`.                          | Doesn't interrupt.                       |
+| `resume`    | The next run succeeds, confirms the nodes, names `cluster sync`, and everything runs v1.37.4.                                            | Skips the second run.                    |
+| `again`     | A run with nothing left to do shows no `update` line and restarts nothing.                                                               | Sets the old version in the copy's file. |
+| `settled`   | A sync writes the version to the config ISOs and restarts no component, and the next says `small matches its topology: nothing changed`. | Changes the worker's vCPUs in the copy.  |
 
-It doesn't show a kubelet that does not come back, which the CLI's tests stand in for, a minor upgrade, a single control plane, or the plan of a sync that follows the upgrade in the page's order. Of what `cluster sync` holds it shows the line within a minor and the refusal of a changed machine config across one, both as dry runs: not the sync of a yes or a no, a node added or made again, or a node that does not answer. No live stage shows that a machine config change after an upgrade keeps the new version.
+It doesn't show a kubelet that does not come back, a lost node, or etcd without quorum, which the CLI's tests stand in for, a single control plane, a sync with a yes typed at a terminal, or a node added or made again. No live stage shows that a machine config change after an upgrade keeps the new version.
 
 ### The `move` stage
 
