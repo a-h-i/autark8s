@@ -62,7 +62,7 @@ fi
 
 **On another host while the old one still answers** has been run once by hand, with a cluster's only control plane.
 
-- **With several control planes:** bring them back on the same hosts: go to step 3. If one of those can't run its control plane, there are no steps for it yet: leave the topology as it is, and keep every VM, disk and snapshot.
+- **With several control planes:** bring them back on the same hosts. If one of those can't run its control plane, there are no steps for it yet: leave the topology as it is, and keep every VM, disk and snapshot. Otherwise go to step 3.
 
 **With one control plane:** in `topology/clusters/<cluster>.yaml`, `<cp>`'s `host` becomes `<new-host>`. Keep its `ip_last_octet`, so the address stays. Give it at least the memory it had: a smaller control plane has had the kubelet evict its own scheduler, and the cluster did not come back. Then:
 
