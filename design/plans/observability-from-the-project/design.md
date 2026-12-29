@@ -97,7 +97,7 @@ telemetry:
 
 - **Every key is optional.** A signal that is not stated keeps the period above, which is today's. A cluster's signal that is not stated takes the project's.
 - **A cluster's `telemetry` may hold `retention` without `signals`.** Its signals are then not stated, as with no `telemetry` at all.
-- **A period is whole days, `1d` or more, or `0` for forever.**
+- **A period is whole days, `1d` or more.** Nothing states forever.
 - **Audit is a period of its own.** A shorter period for logs never shortens it.
 - **The hosts are one tenant** and have no traces. No host has a period of its own.
 - **Retention does not depend on the signals.** A cluster may state a period for a signal it does not send. At most `autark8s check` and sync note it, and neither fails.
@@ -132,7 +132,7 @@ Sync writes one patch for each of the three stores into `apps/lgtm/generated/` o
 - **Watch:**
   - **Loki:** a tenant with an audit rule of its own no longer reads the default rules. When one is needed and a person patched the default rules, sync and the update name the patch and stop. A rule's period is a day or more ([findings](findings.md#retention-in-the-three-stores)).
   - **Tempo:** a tenant's override does not merge with the defaults, so it repeats what the platform's defaults hold, and the two must not drift. A person's own patch of those defaults would not reach a cluster that states `traces`: sync names it. This path has no call site or test in the repo today.
-  - **Forever:** Mimir and Loki take `0`. Tempo and Loki's audit rule do not, so there the derivation writes a period of a hundred years.
+  - **Zero is refused,** by the schema and the commands: it means forever in Mimir and Loki, and in Tempo it deletes every finished block.
   - **Restarts:** a changed default restarts the store's pods, and so does any tenant's period in Tempo; a tenant's period in Mimir and Loki does not. The derived defaults are spelled as the platform spells them (`30d`, `720h`, `336h`), so a project that states nothing restarts nothing. Tempo's default takes hours, not days.
   - **A cluster's `telemetry` allows only `signals` today, and requires it:** the schema, the reader, the signal editor and the v0.2.4 update step all assume it. The editor's check that nothing else changed leaves all of `telemetry` out.
   - A cluster named `hosts` is refused by `cluster add` alone, and would share the hosts' tenant.

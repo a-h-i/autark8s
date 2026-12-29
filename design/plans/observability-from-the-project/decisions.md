@@ -91,11 +91,11 @@ The decisions behind [a cluster's Alloy](../../observability/observability.md#wh
 - **Why:** a period was a patch on up to three stores, written by hand. After v0.3 the change would break projects and wait for v0.4.
 - **Rejected:** a period for a single host: the hosts are one tenant. A required key: a project that states nothing should not change.
 
-### Zero means forever, and periods are whole days
+### Periods are whole days, and none is forever
 
-- **Decided (maintainer, 2026-12-29):** a period is whole days, or `0` for forever.
-- **Why:** a person who wants to keep everything should be able to say so.
-- **Rejected:** no way to say forever, which the lead proposed because the stores disagree on what zero means. The derivation hides that instead.
+- **Decided (maintainer, 2026-12-29):** a period is whole days, one or more. Zero is refused.
+- **Why:** the stores disagree on zero: forever in Mimir and Loki, and in Tempo a default of zero deletes every finished block. Tempo and Loki's audit rule have no value for forever.
+- **Rejected:** `0` for forever, written as a hundred years where a store has no such value. The maintainer first asked for it and dropped it after the design's review.
 
 ### Traces can be overridden for a cluster
 
