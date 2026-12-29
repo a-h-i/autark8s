@@ -439,7 +439,7 @@ func TestObservabilityAcceptanceStateTheIngest(t *testing.T) {
 		left   []string
 	}{
 		"a cluster of the project": {
-			[]string{"--cluster", "mon"}, map[string]any{"cluster": "mon"}, "https://mon." + ingestZone, localAlloy,
+			[]string{"--cluster", "mon"}, map[string]any{"cluster": "mon"}, "https://mon." + ingestZone, noAlloy,
 			[]string{hostsToConfigure, `(?i)\blgtm\b.*\bmon\b|\bmon\b.*\blgtm\b`},
 		},
 		"a cluster that does not exist yet": {
@@ -483,7 +483,7 @@ func TestObservabilityAcceptanceDropTheIngest(t *testing.T) {
 	p := newIngestProject(t, []string{"mon", "ci"}, "ci")
 	set := []string{"observability", "set", "--cluster", "mon", "--apply"}
 	p.must(t, set...)
-	p.runs(t, "mon", localAlloy)
+	p.runs(t, "mon", noAlloy)
 	p.runs(t, "ci", remoteAlloy)
 	stated := projectTree(t, p.path("kubernetes"))
 
@@ -546,7 +546,10 @@ func TestObservabilityAcceptanceDroppingBreaksNothing(t *testing.T) {
 			[]string{"cluster", "sync", "ci", "--files-only"}, []string{`\bci\b`, ownFilter},
 		},
 		"an addition, and an ingest that leaves the cluster without a credential": {
-			func(t *testing.T, p ingestProject) { p.hasOwnFilter(t, "mon") },
+			func(t *testing.T, p ingestProject) {
+				p.must(t, "cluster", "component", "add", "mon", "app:lgtm")
+				p.hasOwnFilter(t, "mon")
+			},
 			[]string{"observability", "set", "--url", ingestOutside, "--apply"}, []string{`\bmon\b`, ownFilter},
 		},
 	} {

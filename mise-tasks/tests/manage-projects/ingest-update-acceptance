@@ -9,6 +9,7 @@
 #MISE   "scripts/capture-inventory.sh",
 #MISE   "scripts/lib/lib.sh",
 #MISE   "tests/scripts/fixtures/ingest-update/**",
+#MISE   "tests/scripts/fixtures/lgtm-v0.2/**",
 #MISE   "!@gitignore",
 #MISE ]
 #MISE outputs=[".cache/test-notes/manage-projects-ingest-update-acceptance"]
@@ -56,8 +57,10 @@ setup() {
 # own <cluster>: the kustomization of the cluster's controllers, which its people edit.
 own() { echo "kubernetes/$1/controllers/kustomization.yaml"; }
 
-# has_local_writer <cluster>: the cluster has the entries of infra:alloy:write-local, and no credential.
+# has_local_writer <cluster>: the cluster has the entries of infra:alloy:write-local, and no credential. It runs LGTM, which it writes to.
 has_local_writer() {
+  cp -R "$repo/tests/scripts/fixtures/lgtm-v0.2/$1" "kubernetes/$1/apps/lgtm"
+  yq -i '.resources = ["lgtm"]' "kubernetes/$1/apps/kustomization.yaml"
   yq -i '(.components[] | select(. == "*/alloy/write/remote")) |= sub("remote$", "local") | del(.resources[] | select(. == "alloy/alloy-ingest.sops.yaml"))' "$(own "$1")"
   rm -r "kubernetes/$1/controllers/alloy"
 }
@@ -99,7 +102,8 @@ has_comments() {
 
 comments() { grep -rnoh '# mine: .*' autark8s.yaml topology kubernetes | sed 's/^[0-9]*://' | sort; }
 
-# manifests: every object each cluster and the shared settings build, one a line, sorted. The release a cluster pins is left out.
+# manifests: every object each cluster and the shared settings build, one a line, sorted. The release a cluster pins is left out, and so
+# are the ingest's tenants, which tenants-update-acceptance compares.
 manifests() {
   local tree folder
   tree=$(mktemp -d "$BATS_TEST_TMPDIR/tree.XXXXXX")
@@ -107,7 +111,10 @@ manifests() {
   for folder in settings {observability,obs,ci}{,/controllers,/configs,/apps}; do
     kustomize build "$tree/kubernetes/$folder" >"$tree/built.yaml" || return 1
     echo "== $folder"
-    yq -N -o=json -I=0 'select(.kind == "OCIRepository") |= del(.spec.ref) | sort_keys(..)' "$tree/built.yaml" | LC_ALL=C sort
+    yq -N -o=json -I=0 'select(.kind == "OCIRepository") |= del(.spec.ref)
+      | select(.kind == "HelmRelease" and .metadata.name == "grafana") |= del(.spec.values.datasources, .spec.values.env.OBSERVABILITY_CLUSTER_TENANTS)
+      | select(.kind == "ConfigMap" and .metadata.name == "alertmanager-configs") |= del(.data)
+      | sort_keys(..)' "$tree/built.yaml" | LC_ALL=C sort
   done
   rm -r -- "$tree"
 }
