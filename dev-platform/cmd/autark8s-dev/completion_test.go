@@ -77,6 +77,8 @@ func TestTabOffersNames(t *testing.T) {
 		"vswitch attach vsw-91c2 ":                 nil,
 		"vswitch detach vsw-91c2 ":                 {host},
 		"service show ":                            {"dns", "git", "acme", "s3", "registry", "oidc"},
+		"service env ":                             {"s3"},
+		"service env s3 ":                          nil,
 		"service rm ":                              {"git", "acme", "s3", "registry", "oidc"},
 		"record rm --namespace dev ":               {"api.dev.internal"},
 		"record rm ":                               nil,

@@ -293,7 +293,7 @@ func vswitchCommand(command string, flags *pflag.FlagSet) request {
 }
 
 // serviceCommand declares a service command's flags, and returns what sends its request.
-func serviceCommand(command string, flags *pflag.FlagSet) request {
+func (l *commandLine) serviceCommand(command string, flags *pflag.FlagSet) request {
 	var namespace string
 	flags.StringVar(&namespace, "namespace", "", "the namespace the service is in")
 	return func(ctx context.Context, client *protocol.EngineClient, names []string) (reply, error) {
@@ -319,7 +319,12 @@ func serviceCommand(command string, flags *pflag.FlagSet) request {
 				return nil, errUsage
 			}
 			s, err := client.Service(ctx, namespace, kind)
-			return func(w io.Writer, _ bool) error { return showS3Env(w, s) }, err
+			return func(w io.Writer, _ bool) error {
+				if s.State != protocol.ServiceRunning {
+					fmt.Fprintf(l.stderr, "s3 is %s: autark8s-dev service start s3 --namespace %s\n", s.State, namespace)
+				}
+				return showS3Env(w, s)
+			}, err
 		case "show":
 			return shown(client.Service(ctx, namespace, kind))
 		case "start":

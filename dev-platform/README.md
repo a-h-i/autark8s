@@ -826,9 +826,13 @@ And an S3 service with a bucket, read with the AWS CLI:
 autark8s-dev service start s3 --namespace dev
 autark8s-dev bucket add state --namespace dev
 autark8s-dev bucket set state --namespace dev --versioning on
-eval "$(autark8s-dev service env s3 --namespace dev)"
+settings=$(autark8s-dev service env s3 --namespace dev) || exit 1
+eval "$settings"
 aws s3 ls s3://state
 ```
+
+The exports clear `AWS_SESSION_TOKEN`, `AWS_PROFILE` and `AWS_ENDPOINT_URL_S3`. Use a fresh shell to get your usual profile back.
+For Node.js, run `export NODE_EXTRA_CA_CERTS="$AWS_CA_BUNDLE"` before starting the program.
 
 And a registry, with an image pulled through its mirror:
 

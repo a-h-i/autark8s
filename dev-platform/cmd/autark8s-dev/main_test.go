@@ -918,7 +918,7 @@ func TestRecordCommands(t *testing.T) {
 }
 
 func TestServiceEnvS3(t *testing.T) {
-	s3 := protocol.Service{Endpoint: "https://s3.example:9000", AccessKey: &protocol.AccessKey{ID: "id $HOME", Secret: "a'$(echo bad)\n\"b"}}
+	s3 := protocol.Service{State: protocol.ServiceRunning, Endpoint: "https://s3.example:9000", AccessKey: &protocol.AccessKey{ID: "id $HOME", Secret: "a'$(echo bad)\n\"b"}}
 	requests := fakeEngine(t, answer(s3))
 	status, out, stderr := cli("service", "env", "s3", "--namespace", "dev")
 	if status != 0 || stderr != "" || !slices.Equal(*requests, []sent{{"GET", "/v1/namespaces/dev/services/s3", ""}}) {
@@ -926,15 +926,22 @@ func TestServiceEnvS3(t *testing.T) {
 	}
 	cmd := exec.Command("/bin/sh", "-ec", `eval "$1"
 exec /bin/sh -ec '
+	test -z "${AWS_SESSION_TOKEN+x}${AWS_PROFILE+x}${AWS_ENDPOINT_URL_S3+x}"
 	test "$AWS_ENDPOINT_URL" = "$1"
 	test "$AWS_REGION" = us-east-1
 	test "$AWS_ACCESS_KEY_ID" = "$2"
 	test "$AWS_SECRET_ACCESS_KEY" = "$3"
 	test -s "$AWS_CA_BUNDLE"
 ' sh "$2" "$3" "$4"`, "sh", out, s3.Endpoint, s3.AccessKey.ID, s3.AccessKey.Secret)
-	cmd.Env = []string{}
+	cmd.Env = []string{"AWS_SESSION_TOKEN=old", "AWS_PROFILE=old", "AWS_ENDPOINT_URL_S3=old"}
 	if err := cmd.Run(); err != nil {
 		t.Fatalf("shell did not receive the S3 settings: %v", err)
+	}
+	s3.State = protocol.ServiceStopped
+	fakeEngine(t, answer(s3))
+	status, stopped, stderr := cli("service", "env", "s3", "--namespace", "dev")
+	if status != 0 || stopped != out || !strings.Contains(stderr, "autark8s-dev service start s3 --namespace dev") {
+		t.Fatalf("stopped S3: exit %d, stderr %q", status, stderr)
 	}
 }
 

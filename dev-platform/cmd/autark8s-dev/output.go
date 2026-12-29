@@ -426,7 +426,8 @@ func showS3Env(w io.Writer, s protocol.Service) error {
 		return err
 	}
 	quote := func(value string) string { return "'" + strings.ReplaceAll(value, "'", "'\\''") + "'" }
-	_, err = fmt.Fprintf(w, `export AWS_ENDPOINT_URL=%s
+	_, err = fmt.Fprintf(w, `unset AWS_SESSION_TOKEN AWS_PROFILE AWS_ENDPOINT_URL_S3
+export AWS_ENDPOINT_URL=%s
 export AWS_REGION='us-east-1'
 export AWS_ACCESS_KEY_ID=%s
 export AWS_SECRET_ACCESS_KEY=%s
