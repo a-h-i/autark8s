@@ -19,6 +19,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/a-h-i/autark8s/dev-platform/internal/serve"
 	"github.com/a-h-i/autark8s/dev-platform/protocol"
 )
 
@@ -301,6 +302,7 @@ func (e *Engine) RemoveBucket(ctx context.Context, name, bucket string) ([]proto
 	return e.changeBucket(ctx, name, bucket, func(server S3Server) error {
 		err := e.services.S3.RemoveBucket(ctx, server, bucket)
 		if refusedWith(err, "NoSuchBucket") {
+			serve.NothingRemoved(ctx)
 			return nil
 		}
 		return err

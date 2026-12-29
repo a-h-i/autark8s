@@ -37,7 +37,7 @@ check_cluster_issuers() {
   for layer in "" /controllers /configs /apps; do
     dir=$tree/kubernetes/$c$layer
     [[ -f $dir/kustomization.yaml ]] || continue
-    built=$(kustomize build "$dir" 2>/dev/null) || continue
+    built=$(cluster_build "$dir" 2>/dev/null) || continue
     # Keep the origin of a blank name through Flux substitution.
     built=$(yq 'select(.kind == "ClusterIssuer" or .kind == "Certificate") |
       .usesDefault = (.spec.issuerRef.name == "${CLUSTER_ISSUER}")' <<<"$built") || return 1

@@ -70,7 +70,8 @@ It needs the GitHub CLI (`gh`), installed and logged in. A v0.0 project's CLI do
    - a pin on a folder (a development checkout, or a cluster's modules at a path): the project follows that checkout and can't be updated;
    - pins that name different releases: it lists each pin with its release. Make them name one, then run it again;
    - `--to` naming a release GitHub doesn't list, or an older one;
-   - a release in the range that GitHub no longer lists: it names that release and the two it falls between.
+   - a release in the range that GitHub no longer lists: it names that release and the two it falls between;
+   - when `v0.3.0` is the first step (starting on the last `v0.2` release), before verifying or branching: any cluster that still has retired `v0.1` DNS kustomization entries, or `dns.tf` beside `dns.infra.provider` or `DNS_DOMAIN`/`ACME_EMAIL` in `kubernetes/settings/dns-vars.yaml`.
 4. **The branch:** `deps/autark8s`, made from `HEAD` and checked out; `deps/autark8s-1`, `-2`, … when the name is taken.
 5. **One commit per version,** `chore(deps): update autark8s to vX.Y.Z`. Each commit moves every pin of its release, in every cluster: `mise.toml`, `.mise/autark8s.toml`, `ansible/requirements.yml`, each cluster's OpenTofu modules and each cluster's `OCIRepository`. A version whose release needs more also adds a file, writes a block or a setting into a file, as its notes say. Everything else in a file keeps its values and comments, though some versions also change a YAML file's blank lines and indentation. An adopter with another commit convention rewords the commits before merging.
    - **The versions of the platform's core parts in your files:** the last commit, the target's, also raises the ones older than a new project's. They are the Ansible collections in `ansible/requirements.yml` and the `mikefarah/yq` image (tag, and digest when one is set) in each cluster's `apps/lgtm/alertmanager-patch.yaml`. Only where the starter has them: in that second file, the `render-configs` container. A container you added or renamed is yours, and so is the version of every app you deploy, Forgejo too, and every database's ([how we ship apps](../../design/apps.md)).
@@ -83,6 +84,9 @@ It needs the GitHub CLI (`gh`), installed and logged in. A v0.0 project's CLI do
    1. Merge the branch ([section 3](#3-merging-and-what-moves-when)).
    2. Deploy that release as its notes say.
    3. Run `autark8s update` again: it goes on from the merged state to the target.
+
+   The same clean early end applies when `update` reaches the `v0.3.0` DNS migration gate after committing earlier versions (starting on `v0.1` or an earlier `v0.2` release): `update` finishes cleanly at the last `v0.2` release (clearing `.git/autark8s-update/`, offering the tool and dependency installs as step 8 describes, and printing the release-notes links); merge the branch, migrate those clusters, and then run `autark8s update` again.
+
 7. **A stop:** a step or a commit of a version can need you or fail. `update` then stops: fix the cause, then `--continue` retries it and goes on, or `--abort` puts the project back on the branch and commit where `update` started and deletes the update branch. [When `update` stops](#when-update-stops) says how.
 8. **The end:** `update` asks to run `mise install` and `mise run ansible-deps`, which install the tools and collections the new pins name; `--apply` answers for you without asking (`--yes` in a v0.1.0 CLI, which starts the update to v0.2.0). A refusal leaves the commits as they are and prints both commands. Then it prints each version's release-notes link.
 9. **Read each version's notes.** What to run on clusters and hosts, and what a release changes for you, is there.

@@ -50,6 +50,15 @@ Built, with their reasons: [the project model](../../the-project-model.md#names-
 - **Why:** `check` itself gives a line only for a YAML error, and the field for the rest.
 - **Rejected:** a line for every problem. The position of every value would have to be carried through the schema check.
 
+## `cluster add` and its secrets
+
+### The derived files are planned after the secrets and the writes
+
+- **Decided (the maintainer, 2026-12-29):** "drop scenario 3". Iteration 2 does not have `cluster add` plan the files that follow from the topology before its first secret. A refusal there comes after the writes, and the undo takes them back.
+- **Why:** the secrets of a refused run are never used, and the undo removes the files. Planning first needed a temporary copy of the project, or a change to 84 functions that read it.
+- **Rejected:** the temporary copy, whole or of links, and reading the new files from memory in those functions.
+- **Rejected:** only the check for a cluster on two vSwitches, moved ahead of the secrets.
+
 ## Order
 
 ### Six iterations, names first

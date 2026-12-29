@@ -121,7 +121,7 @@ A command names a thing and how far it follows it. It never lists files or passe
 
 ### Before the first write
 
-A command checks everything it uses, and the bytes it is about to write, before its first write or secret. Undoing a write is for a failure while writing, not for an input that could have been read first. Two writers mix the two today. `cluster add` and `host add` are built ([the project model](../../the-project-model.md#files-the-commands-start)):
+A command checks everything it uses, and the bytes it is about to write, before its first write or secret. Undoing a write is for a failure while writing, not for an input that could have been read first. Two writers mix the two today. `host add` is built, and `cluster add` checks its own files and settings before its first secret ([the project model](../../the-project-model.md#files-the-commands-start)). The files it derives are planned after its writes, [as decided](decisions.md#the-derived-files-are-planned-after-the-secrets-and-the-writes):
 
 | Writer         | Today                                                                                                                                                                                                                                               | Separated in                                                    |
 | -------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------- |
@@ -281,6 +281,8 @@ Each is proven with the built CLI on a throwaway copy of the reference project, 
    - **The edits of `host remove`** into `project`: taking the host out of a cluster's file, and deleting the host's files. The order of the steps stays in `hostremoval`.
 6. **Settings readers** merge section by section, when a change touches one. There is no pull request that rewrites them all. `trustroots` is given the listed roots, because it can't import `project`.
    - **Finished when** no production code outside `project` opens or decodes `autark8s.yaml`, except `update`, the shell and OpenTofu. [findings.md](findings.md#settings-readers-left-to-move) lists the readers left. Each merge takes its row out, and the plan's folder stays until the list is empty or the maintainer drops the rest.
+7. **One YAML module** (approved 2026-12-29, [yaml-writes.md](yaml-writes.md)), for [#1834](https://github.com/a-h-i/autark8s/issues/1834). `yamledit` becomes the one owner of encoding, editing and reading YAML, and a command that edits a file a person also edits changes only its own lines. 7.1 is planned in detail: edits by position, with `vswitch cluster add` and `remove` on them, after #1842. 7.2 to 7.14 are outlines that move the other writers, those with a known fault first, and then the readers. `topology` keeps the checked reads and the rules.
+   - Iterations 2 to 6 don't wait for it. Iteration 2 prepares what `cluster add` writes with the encoder of today.
 
 ## Calls made without the maintainer
 
@@ -288,7 +290,7 @@ The first six and the twelfth answer the independent review of this plan. The la
 
 1. **Iteration 1 covers three kinds of name.** Clusters, hosts and vSwitches share a grammar. The other kinds have their own, and one rule for all would refuse names in use.
 2. **The narrower read lands with the stricter one,** in the same pull request. In a later one, a release between the two would lock out the person repairing a project.
-3. **Everything is checked before the first write or secret,** proposed bytes included. Undoing covers a failure while writing, but leaves a promise that nothing was written untrue.
+3. **Everything is checked before the first write or secret,** proposed bytes included, but for [the files `cluster add` derives](decisions.md#the-derived-files-are-planned-after-the-secrets-and-the-writes). Undoing covers a failure while writing, but leaves a promise that nothing was written untrue.
 4. **A finding carries every place it concerns, and `project` hands over settings facts.** Otherwise `topology` would have to know commands, or each caller would decide again whether a finding blocks.
 5. **The CLI checks the module's inputs only for a full `cluster sync`, and iteration 4 is cut by rule.** A forwarded command gets OpenTofu's own refusal, and reading a state must work while an unrelated file is broken. A cut by command would put settings, references, conflicts and the plan into the first pull request.
 6. **Every edit of a stated file is in `project`, and coordination stays above.** `entail` imports `project`, so a plan that also writes derived files can't sit in `project`. `hostremoval` and `update` stay for the same reason, and the signal plan joins them. The issuer rule can move to `topology`, because the declared issuers are passed in.
@@ -306,5 +308,4 @@ The first six and the twelfth answer the independent review of this plan. The la
 
 - The names of the types and functions, and how the three parts are split into files.
 - Whether checking and projecting parse the bytes once or twice.
-- How `cluster add` plans derived files from files not yet written: from bytes in memory, or in a scratch copy.
 - How the runner of `check` learns which findings stopped `cluster-files`, so that it can compare them with those of `topology-schema`.

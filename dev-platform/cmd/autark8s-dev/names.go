@@ -35,7 +35,7 @@ func resourceArguments(kind, verb string) int {
 	switch kind + " " + verb {
 	case "vswitch attach", "vswitch detach":
 		return 2
-	case "vswitch show", "vswitch rm", "server show", "server start", "server stop", "server reset", "server rm", "server console":
+	case "vswitch show", "vswitch rm", "server show", "server start", "server stop", "server reset", "server rm", "server logs":
 		return 1
 	default:
 		return 0
@@ -149,9 +149,9 @@ func lookup(ctx context.Context, client *protocol.EngineClient, kind, value, ns 
 	return selectResource(items, kind, value, ns)
 }
 
-func missingRemoval(cmd *cobra.Command, args []string, err error) bool {
+func missingResource(cmd *cobra.Command, args []string, err error) bool {
 	kind := cmd.Parent().Name()
-	if cmd.Name() != "rm" || resourceArguments(kind, "rm") == 0 || len(args) != 1 || args[0] == "" {
+	if resourceArguments(kind, "rm") == 0 || len(args) != 1 || args[0] == "" {
 		return false
 	}
 	var failure *protocol.Error

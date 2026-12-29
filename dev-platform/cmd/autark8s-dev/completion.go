@@ -39,7 +39,7 @@ var argumentNames = map[string][]lister{
 	"namespace rm":   {namespaceNames},
 	"server offers":  {offerChoices},
 	"server show":    {serverIDs},
-	"server console": {serverIDs},
+	"server logs":    {serverIDs},
 	"server stop":    {serverIDs},
 	"server start":   {serverIDs},
 	"server reset":   {resettableServerIDs},

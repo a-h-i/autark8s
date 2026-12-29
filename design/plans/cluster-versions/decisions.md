@@ -50,10 +50,13 @@
 
 ### The order after iteration 3
 
-- **Decided (maintainer, 2026-12-29):** 9 and 10 (sync's guards), 12 (sync runs the upgrade), 7 (minor upgrades), then Talos upgrades, then 5 (the view of versions) and 8 (the supported-versions warning). 6 (the etcd snapshot) and 11 (draining) are taken into the design for Talos, and are specified once its findings exist.
+- **Decided (maintainer, 2026-12-29):** 9 and 10 (sync's guards), 12 (sync runs the upgrade), 7 (minor upgrades), then Talos upgrades, then 5 (the view of versions) and 8 (the supported-versions warning). 11 (draining) is taken into the design for Talos. 6 (the etcd snapshot) comes later.
 - **Why:** v0.3 is to be more polished and mature. The command is proven only on patch upgrades, which is its largest gap, and v1.36 to v1.37 can be proven now. A Talos upgrade needs a drain, a snapshot and a wait for each node too, so those are designed once for both.
 - **The discovery for Talos starts now,** beside the iterations, as spikes that commit nothing. It answers whether `autark8s` can upgrade a cluster's Talos with one command, as safely as `cluster upgrade` does for Kubernetes, and what that needs. The live runs of 9, 10 and 7 go first on the machine they share; if a spike would hold up 10, 10 wins.
-- **v0.3 waits for iteration 10.**
+- **v0.3 waits for Talos upgrades (maintainer, 2026-12-29).** It holds 12, 7 and the Talos upgrade command. 5, 8 and the etcd snapshot (6) can come after it.
+- **The etcd snapshot (6) is not part of the Talos design (maintainer, 2026-12-29):** it comes later, and can be built beside the other iterations.
+- **The drain (11) belongs first to the Talos upgrade (maintainer, 2026-12-29),** since that is the one that restarts nodes. It is optional there: a restart is usually very fast.
+  - **To settle in the Talos design:** `talosctl upgrade` cordons and drains by itself ([findings](findings.md#a-talos-upgrade-with-talosctl-outside-opentofu)), and a blocked drain left a node cordoned with the new Talos as its boot default. Whether it can be told not to drain, and which of the two is the default, is open.
 - **Until iteration 8 exists,** the procedure for a minor upgrade tells the adopter to check that Cilium and the platform's other components support the new version. It is part of iteration 7.
 - **The upgrade work ships with v0.3,** not in a patch of v0.2: #1632 and #1655 are not backported.
 - **Before (maintainer, 2026-12-28):** 4, 7, 5, 8, 6, with Talos deferred until after Kubernetes.

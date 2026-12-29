@@ -5,12 +5,14 @@
 package main
 
 import (
+	"bufio"
 	"bytes"
 	"context"
 	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strings"
 	"syscall"
 	"testing"
 	"time"
@@ -23,7 +25,7 @@ import (
 // A terminal sends Ctrl+C to every process in its foreground group.
 func TestInterruptConsole(t *testing.T) {
 	if os.Getenv("AUTARK8S_TEST_CONSOLE") == "1" {
-		os.Args = []string{"autark8s-dev", "server", "console", "srv-7f3a", "-f"}
+		os.Args = []string{"autark8s-dev", "server", "logs", "srv-7f3a", "-f"}
 		main()
 		return
 	}
@@ -41,23 +43,7 @@ exec sleep 30
 		t.Fatal(err)
 	}
 	t.Setenv("PATH", dir+":"+os.Getenv("PATH"))
-	master, err := os.OpenFile("/dev/ptmx", os.O_RDWR|syscall.O_NOCTTY, 0)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer master.Close()
-	if err := unix.IoctlSetPointerInt(int(master.Fd()), unix.TIOCSPTLCK, 0); err != nil {
-		t.Fatal(err)
-	}
-	n, err := unix.IoctlGetInt(int(master.Fd()), unix.TIOCGPTN)
-	if err != nil {
-		t.Fatal(err)
-	}
-	terminal, err := os.OpenFile(fmt.Sprintf("/dev/pts/%d", n), os.O_RDWR|syscall.O_NOCTTY, 0)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer terminal.Close()
+	master, terminal := pseudoTerminal(t)
 	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, os.Args[0], "-test.run=^TestInterruptConsole$")
@@ -85,5 +71,57 @@ exec sleep 30
 	}
 	if err := cmd.Wait(); cmd.ProcessState.ExitCode() != 130 || stderr.Len() != 0 {
 		t.Fatalf("exit %v, stderr %q", err, stderr.String())
+	}
+}
+
+func pseudoTerminal(t *testing.T) (*os.File, *os.File) {
+	t.Helper()
+	master, err := os.OpenFile("/dev/ptmx", os.O_RDWR|syscall.O_NOCTTY, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { master.Close() })
+	if err := unix.IoctlSetPointerInt(int(master.Fd()), unix.TIOCSPTLCK, 0); err != nil {
+		t.Fatal(err)
+	}
+	n, err := unix.IoctlGetInt(int(master.Fd()), unix.TIOCGPTN)
+	if err != nil {
+		t.Fatal(err)
+	}
+	terminal, err := os.OpenFile(fmt.Sprintf("/dev/pts/%d", n), os.O_RDWR|syscall.O_NOCTTY, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { terminal.Close() })
+	return master, terminal
+}
+
+func TestInterruptRemoval(t *testing.T) {
+	if os.Getenv("AUTARK8S_TEST_REMOVE") == "1" {
+		os.Args = []string{"autark8s-dev", "server", "rm", "srv-abcd"}
+		main()
+		return
+	}
+	requests := fakeEngine(t, answer(protocol.Server{ID: "srv-abcd", ServerOrder: protocol.ServerOrder{Namespace: "dev"}}))
+	master, terminal := pseudoTerminal(t)
+	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, os.Args[0], "-test.run=^TestInterruptRemoval$")
+	cmd.Env = append(os.Environ(), "AUTARK8S_TEST_REMOVE=1")
+	cmd.Stdin, cmd.Stderr = terminal, terminal
+	cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true, Setctty: true}
+	if err := cmd.Start(); err != nil {
+		t.Fatal(err)
+	}
+	terminal.Close()
+	prompt, err := bufio.NewReader(master).ReadString(']')
+	if err != nil || !strings.Contains(prompt, "[y/N]") {
+		t.Fatalf("prompt %q: %v", prompt, err)
+	}
+	if _, err := master.Write([]byte{3}); err != nil {
+		t.Fatal(err)
+	}
+	if err := cmd.Wait(); cmd.ProcessState.ExitCode() != 130 || len(*requests) != 1 || (*requests)[0].method != "GET" {
+		t.Fatal(err, *requests)
 	}
 }

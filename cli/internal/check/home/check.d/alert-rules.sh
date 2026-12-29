@@ -27,7 +27,7 @@ check_alert_rules() {
   [[ -z ${AUTARK8S_PLATFORM:-} ]] || sources=$(cd -- "$AUTARK8S_PLATFORM/.." && pwd -P)
   tmp=$(mktemp -d)
   while IFS=$'\t' read -r _ d dir; do
-    built=$(kustomize build "$dir" 2>/dev/null) || continue # the kustomize check reports it
+    built=$(cluster_build "$dir" 2>/dev/null) || continue # the kustomize check reports it
     while IFS=$'\t' read -r rule alert severity summary description url; do
       [[ -n $rule ]] || continue
       case $severity in

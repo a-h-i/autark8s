@@ -1821,6 +1821,57 @@ overlay_cm() {
   [[ "$output" == *"UNKNOWN_VAR"* ]]
 }
 
+@test "checks that share a cluster's builds each report a folder that does not build, and the faults of one that does" {
+  overlay_cm "'\${UNKNOWN_VAR}'"
+  mkdir -p "$fx/kubernetes/ci/configs"
+  printf 'apiVersion: kustomize.config.k8s.io/v1beta1\nkind: Kustomization\nresources: [missing.yaml]\n' >"$fx/kubernetes/ci/configs/kustomization.yaml"
+  run autark8s_check --root "$fx" --only alloy-syntax --only helm-values-refs --only substitution
+  [ "$status" -eq 1 ]
+  [ "$(grep -c 'kubernetes/ci/configs: kustomize build failed' <<<"$output")" -eq 2 ]
+  [ "$(grep -c 'missing.yaml' <<<"$output")" -ge 1 ]
+  [[ "$output" == *'kubernetes/ci/apps: ConfigMap n/x: ${UNKNOWN_VAR}'* ]]
+}
+
+@test "checks that read a cluster's builds build each folder once between them" {
+  overlay_cm "'1'"
+  stand_in kustomize "echo \"\$*\" >>'$BATS_TEST_TMPDIR/builds'; exec \"\$real\" \"\$@\""
+  run autark8s_check --root "$fx" --only alloy-syntax --only helm-values-refs --only substitution
+  [ "$status" -eq 0 ]
+  [ "$(grep -c 'kubernetes/ci/apps$' "$BATS_TEST_TMPDIR/builds")" -eq 1 ]
+}
+
+@test "substitution finds an unknown variable beside thousands of known ones" {
+  overlay_cm "'\${KNOWN_VARIABLE_NUMBER_6000} \${UNKNOWN_VAR}'"
+  {
+    printf 'apiVersion: v1\nkind: ConfigMap\nmetadata:\n  name: many-vars\ndata:\n'
+    printf '  KNOWN_VARIABLE_NUMBER_%s: "1"\n' {1..6000}
+  } >"$fx/kubernetes/settings/many-vars.yaml"
+  run autark8s_check --root "$fx" --only substitution
+  [ "$status" -eq 1 ]
+  [[ "$output" == *'${UNKNOWN_VAR} isn'* ]]
+  [[ "$output" != *KNOWN_VARIABLE_NUMBER* ]]
+}
+
+@test "substitution reports only the cluster missing a key used by both clusters" {
+  overlay_cm "'\${CI_ONLY}-\${OIDC_ISSUER_URL}'"
+  cluster_folder other
+  cp -R "$fx/kubernetes/ci/apps" "$fx/kubernetes/other/"
+  yq -i '.data.CI_ONLY = "local"' "$fx/kubernetes/ci/cluster-vars.yaml"
+  run autark8s_check --root "$fx" --only substitution
+  [ "$status" -eq 1 ]
+  [[ "$output" == *'kubernetes/other/apps: ConfigMap n/x: ${CI_ONLY}'* ]]
+  [[ "$output" != *"kubernetes/ci/apps:"* ]]
+  [[ "$output" != *'OIDC_ISSUER_URL'* ]]
+}
+
+@test "substitution names a settings file whose keys it cannot read" {
+  project
+  printf 'data: [\n' >"$fx/kubernetes/settings/broken-vars.yaml"
+  run autark8s_check --root "$fx" --only substitution
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"kubernetes/settings/broken-vars.yaml: its variables can't be read"* ]]
+}
+
 @test "substitution passes on DNS_DOMAIN, which sync writes to cluster-vars" {
   overlay_cm "'\${DNS_DOMAIN}'"
   run autark8s_check --root "$fx" --only substitution

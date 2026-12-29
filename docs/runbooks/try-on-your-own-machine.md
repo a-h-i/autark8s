@@ -139,10 +139,13 @@ Once the quickstart has installed it, also run `autark8s host unlock host-1`.
 
 **Only if this trial made the namespace `try`:** removing it deletes its servers, Git repositories and buckets, whoever made them. If it was there before, leave it alone.
 
-Skip `autark8s-dev ca rm` if you have other namespaces: it removes the root CA shared by all your namespaces and runs only once no namespace remains.
-
 ```sh
 autark8s-dev namespace rm try
+```
+
+Once the namespace is gone, finish cleaning up. Skip `autark8s-dev ca rm` if you have other namespaces: it removes the root CA shared by all your namespaces and runs only once no namespace remains.
+
+```sh
 autark8s-dev ca rm
 ssh-keygen -R 198.51.100.21
 ssh-keygen -R '[198.51.100.17]:2222'

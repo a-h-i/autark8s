@@ -4,8 +4,8 @@
 # file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 # The functions every check may call. `autark8s check` sources this file before a check, in the root of the tree it
-# checks, with REPO_ROOT that root, CHECK_HOME the folder this file is in, under lib/, and CHECK_TREES the folder of the
-# clusters' trees it laid out.
+# checks, with REPO_ROOT that root, CHECK_HOME the folder this file is in, under lib/, CHECK_TREES the folder of the
+# clusters' trees it laid out, and CHECK_BUILDS the folder of what it built of them.
 
 # die <msg>: print the message to stderr and exit 1.
 die() {
@@ -75,6 +75,17 @@ cluster_builds() {
   return 0
 }
 
+# cluster_build <folder>: what kustomize builds of a folder in a cluster's tree. `autark8s check` has built the folders
+# cluster_builds lists, but for one that fails or warns: that one is built here, and says so again.
+cluster_build() {
+  local built=$CHECK_BUILDS/${1#"$CHECK_TREES"/}.yaml
+  if [[ -f $built ]]; then
+    cat -- "$built"
+  else
+    kustomize build "$1"
+  fi
+}
+
 # cluster_substitute <cluster>: stdin with ${VARS} replaced as the layers' postBuild does, from the
 # cluster's cluster-vars.yaml and the settings in kubernetes/settings/{,generated/}*-vars.yaml. Extra arguments go to
 # `flux envsubst`, such as --strict. An object that opts out
@@ -85,10 +96,12 @@ cluster_substitute() {
   shift
   for f in "kubernetes/$c/cluster-vars.yaml" kubernetes/settings/{,generated/}*-vars.yaml; do
     [[ -f $f ]] || continue
-    mapfile -d '' -t -O "${#vars[@]}" vars < <(yq -0 '.data | to_entries | .[] | .key + "=" + .value' "$f")
-    wait "$!" || {
+    # The empty entry at the end says yq read the whole file.
+    mapfile -d '' -t -O "${#vars[@]}" vars < <(yq -0 '.data | to_entries | .[] | .key + "=" + .value' "$f" && printf '\0')
+    [[ ${#vars[@]} -gt 0 && -z ${vars[-1]} ]] || {
       echo "$f: its variables can't be read" >&2; return 1
     }
+    unset 'vars[-1]'
   done
   built=$(cat)
   yq "select(($opts_out) | not)" <<<"$built" | env -i -- ${vars[@]+"${vars[@]}"} "$(command -v flux)" envsubst "$@" || return 1
