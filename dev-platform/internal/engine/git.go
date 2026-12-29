@@ -23,6 +23,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/a-h-i/autark8s/dev-platform/internal/serve"
 	"github.com/a-h-i/autark8s/dev-platform/protocol"
 	"golang.org/x/crypto/ssh"
 	"golang.org/x/crypto/ssh/knownhosts"
@@ -703,6 +704,8 @@ func (e *Engine) RemoveRepository(ctx context.Context, name, repository string) 
 		if err := e.store.inTx(ctx, func(tx storeTx) error { return tx.putRepository(ctx, name, repository, repositoryRemoving) }); err != nil {
 			return nil, err
 		}
+	} else {
+		serve.NothingRemoved(ctx)
 	}
 	if err := e.applyGit(ctx, ns, rec); err != nil {
 		return nil, gitNotApplied(err, "repository "+repository+" is marked as removed", name)
@@ -800,7 +803,13 @@ func (e *Engine) RemoveGitKey(ctx context.Context, name, keyName string) ([]prot
 	if err != nil {
 		return nil, err
 	}
-	if err := e.store.inTx(ctx, func(tx storeTx) error { return tx.removeGitKey(ctx, name, keyName) }); err != nil {
+	if err := e.store.inTx(ctx, func(tx storeTx) error {
+		removed, err := tx.removeGitKey(ctx, name, keyName)
+		if err == nil && !removed {
+			serve.NothingRemoved(ctx)
+		}
+		return err
+	}); err != nil {
 		return nil, err
 	}
 	if err := e.applyGit(ctx, ns, rec); err != nil {

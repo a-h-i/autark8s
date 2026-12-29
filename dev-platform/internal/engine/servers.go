@@ -21,6 +21,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/a-h-i/autark8s/dev-platform/internal/serve"
 	"github.com/a-h-i/autark8s/dev-platform/protocol"
 )
 
@@ -706,6 +707,9 @@ func (e *Engine) RemoveServer(ctx context.Context, id string) error {
 	defer e.mu.Unlock()
 	r, found, err := e.store.server(ctx, id)
 	if err != nil || !found {
+		if err == nil {
+			serve.NothingRemoved(ctx)
+		}
 		return err
 	}
 	return e.removeServers(ctx, []serverRecord{r})

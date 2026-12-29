@@ -15,6 +15,14 @@ type EngineClient struct {
 	socket socket
 }
 
+const RemovedHeader = "Autark8s-Removed"
+
+// OnNothingRemoved returns a client that reports a successful removal of an absent target.
+func (c EngineClient) OnNothingRemoved(report func()) *EngineClient {
+	c.socket.nothingRemoved = report
+	return &c
+}
+
 // NewEngineClient returns a client of the engine on a Unix domain socket.
 func NewEngineClient(socket string) *EngineClient {
 	return &EngineClient{socket: newSocket(socket)}

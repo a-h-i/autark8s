@@ -18,6 +18,7 @@ import (
 	"time"
 
 	"github.com/a-h-i/autark8s/dev-platform/internal/iproute"
+	"github.com/a-h-i/autark8s/dev-platform/internal/serve"
 	"github.com/a-h-i/autark8s/dev-platform/protocol"
 )
 
@@ -262,6 +263,9 @@ func (e *Engine) Remove(ctx context.Context, name string) error {
 func (e *Engine) removeNamespace(ctx context.Context, name string) error {
 	_, found, err := e.store.namespace(ctx, name)
 	if err != nil || !found {
+		if err == nil {
+			serve.NothingRemoved(ctx)
+		}
 		return err
 	}
 	held, err := e.store.servers(ctx, name)

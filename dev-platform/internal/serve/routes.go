@@ -53,6 +53,9 @@ func (rt *Routes) HandleWithin(pattern string, timeout time.Duration, request fu
 		ctx, cancel := context.WithTimeout(context.WithoutCancel(r.Context()), timeout)
 		defer cancel()
 		_ = http.NewResponseController(w).SetWriteDeadline(time.Now().Add(timeout + rt.send))
+		if r.Method == http.MethodDelete {
+			ctx = context.WithValue(ctx, responseHeader{}, w.Header())
+		}
 		value, err := request(r.WithContext(ctx))
 		switch {
 		case err != nil:
@@ -64,6 +67,15 @@ func (rt *Routes) HandleWithin(pattern string, timeout time.Duration, request fu
 			_ = json.NewEncoder(w).Encode(value)
 		}
 	})
+}
+
+type responseHeader struct{}
+
+// NothingRemoved marks a successful DELETE whose target was already absent.
+func NothingRemoved(ctx context.Context) {
+	if header, ok := ctx.Value(responseHeader{}).(http.Header); ok {
+		header.Set(protocol.RemovedHeader, "false")
+	}
 }
 
 // ReadBody reads a request's JSON body into a value, refusing a field the value does not have.
