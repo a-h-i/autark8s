@@ -118,3 +118,18 @@ func TestAddVSwitchKeepsAnExistingFile(t *testing.T) {
 		t.Fatalf("got %v, want ErrExists", err)
 	}
 }
+
+func TestAddVSwitchRefusesByTheFirstFileThatListsACluster(t *testing.T) {
+	root := projectWithClusters(t)
+	for file, text := range map[string]string{
+		"aaa":     "name: aaa\nclusters: {}\n",
+		"ingress": "name: ingress\nclusters: {b: {addresses: []}}\n",
+		"zzz":     "name: zzz\nclusters: {a: {addresses: []}}\n",
+	} {
+		writeProjectFile(t, root, "topology/vswitches/"+file+".yaml", text)
+	}
+	_, err := AddVSwitch(root, VSwitch{Name: "green", Clusters: []string{"a", "b"}})
+	if err == nil || err.Error() != "cluster b is on vSwitch ingress already" {
+		t.Error(err)
+	}
+}
