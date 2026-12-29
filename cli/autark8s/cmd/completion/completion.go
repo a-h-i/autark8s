@@ -7,6 +7,11 @@ package completion
 
 import (
 	"context"
+	"errors"
+	"fmt"
+	"maps"
+	"os"
+	"path/filepath"
 	"regexp"
 	"slices"
 	"strings"
@@ -16,6 +21,9 @@ import (
 
 	"github.com/a-h-i/autark8s/cli/autark8s/cmd/flags"
 	"github.com/a-h-i/autark8s/cli/internal/component"
+	"github.com/a-h-i/autark8s/cli/internal/hetzner"
+	"github.com/a-h-i/autark8s/cli/internal/project"
+	"github.com/a-h-i/autark8s/cli/internal/tofu"
 	"github.com/a-h-i/autark8s/cli/internal/topology"
 )
 
@@ -31,8 +39,29 @@ var Host Kind = topology.Hosts
 // Component is the kind of a component's name, each with its summary.
 var Component Kind = components
 
-// offered matches a cluster's, a host's or a <cluster>/<vm> name as the schemas allow it; the shell evaluates any other.
-var offered = regexp.MustCompile(`^[a-z][a-z0-9-]*(/[a-z][a-z0-9-]*)?$`)
+// Admin is the kind of an admin's name.
+var Admin Kind = admins
+
+// Root is the kind of an OpenTofu root, by its path under tofu/.
+var Root Kind = tofu.Roots
+
+// Switch is the kind of a vSwitch's name, for every vSwitch whose file is valid.
+var Switch = switches(func(string, *project.Declaration) error { return nil })
+
+// SyncableSwitch is the kind of the name of a vSwitch that sync takes.
+var SyncableSwitch = switches(func(_ string, d *project.Declaration) error { return hetzner.CheckSyncable(d) })
+
+// DeletableSwitch is the kind of the name of a vSwitch that delete takes.
+var DeletableSwitch = switches(checkDeletable)
+
+// offered matches names of parts between slashes that no shell reads as code, none a flag, `.`, `..` or empty.
+var offered = regexp.MustCompile(`^[A-Za-z0-9_][A-Za-z0-9_.@-]*(/[A-Za-z0-9_][A-Za-z0-9_.@-]*)*$`)
+
+// AddSignals completes a command's cluster, then the signals its file does not list.
+var AddSignals = signals(false)
+
+// RemoveSignals completes a command's cluster, then the signals its file lists.
+var RemoveSignals = signals(true)
 
 type lineKey struct{}
 
@@ -117,7 +146,7 @@ func ofCluster(cmd *cobra.Command, args []string, names func(topology.Cluster) [
 		return nil, cobra.ShellCompDirectiveNoFileComp
 	}
 	return offer(cmd, func(root string) ([]string, error) {
-		c, err := topology.ReadCluster(root, args[0])
+		c, err := readCluster(root, args[0])
 		if err != nil {
 			return nil, err
 		}
@@ -151,20 +180,107 @@ func Move(cmd *cobra.Command, args []string, typed string) ([]cobra.Completion, 
 	return hosts, directive
 }
 
+// signals completes a cluster, then those signals its file lists or not, as listed says, none twice.
+func signals(listed bool) cobra.CompletionFunc {
+	return func(cmd *cobra.Command, args []string, _ string) ([]cobra.Completion, cobra.ShellCompDirective) {
+		if afterDash(cmd) {
+			return nil, cobra.ShellCompDirectiveDefault
+		}
+		if len(args) == 0 {
+			return offer(cmd, Cluster)
+		}
+		return offer(cmd, func(root string) ([]string, error) {
+			c, err := readCluster(root, args[0])
+			if err != nil {
+				return nil, err
+			}
+			sent, err := c.Signals()
+			if err != nil {
+				return nil, err
+			}
+			return slices.DeleteFunc(topology.SignalNames(), func(s string) bool {
+				return slices.Contains(sent, s) != listed || slices.Contains(args[1:], s)
+			}), nil
+		})
+	}
+}
+
+// admins lists the admins of the project file.
+func admins(root string) ([]string, error) {
+	if err := plain(filepath.Join(root, project.File)); err != nil {
+		return nil, err
+	}
+	settings, err := project.ReadSettings(root)
+	if err != nil {
+		return nil, err
+	}
+	return slices.Sorted(maps.Keys(settings.Admins)), nil
+}
+
+// switches is the kind of a vSwitch whose file is valid and that check does not refuse.
+func switches(check func(root string, d *project.Declaration) error) Kind {
+	return func(root string) ([]string, error) {
+		names, err := topology.VSwitchNames(root)
+		if err != nil {
+			return nil, err
+		}
+		return slices.DeleteFunc(names, func(name string) bool {
+			d, err := project.ReadSwitch(root, name)
+			if err != nil {
+				return true
+			}
+			defer d.Close()
+			return check(root, d) != nil
+		}), nil
+	}
+}
+
+// plain fails unless every path is a regular file and no link: Tab reads no other, as reading one can block the shell.
+func plain(paths ...string) error {
+	for _, path := range paths {
+		info, err := os.Lstat(path)
+		if err != nil {
+			return err
+		}
+		if !info.Mode().IsRegular() {
+			return fmt.Errorf("%s is no regular file", path)
+		}
+	}
+	return nil
+}
+
+// readCluster reads the cluster's topology file when it is plain.
+func readCluster(root, cluster string) (topology.Cluster, error) {
+	if err := plain(topology.ClusterFile(root, cluster)); err != nil {
+		return topology.Cluster{}, err
+	}
+	return topology.ReadCluster(root, cluster)
+}
+
+// checkDeletable is hetzner.CheckDeletable, which reads every vSwitch file, when all of them are plain.
+func checkDeletable(root string, d *project.Declaration) error {
+	names, err := topology.VSwitchNames(root)
+	if err != nil {
+		return err
+	}
+	for _, name := range names {
+		if err := plain(topology.VSwitchFile(root, name)); err != nil {
+			return err
+		}
+	}
+	return hetzner.CheckDeletable(root, d)
+}
+
+// errOwnText comes with names that are the CLI's own text, not the project's, which pass unfiltered.
+var errOwnText = errors.New("the CLI's own text")
+
 // components lists the components the CLI carries, the same for every project.
 func components(string) ([]string, error) {
 	var names []string
 	for _, c := range component.List() {
 		names = append(names, cobra.CompletionWithDesc(c.Name, c.Summary))
 	}
-	return names, nil
-}
-
-// carried reports whether name is a component's completion, the CLI's own text and not the project's.
-func carried(name string) bool {
-	plain, summary, _ := strings.Cut(name, "\t")
-	c, ok := component.Find(plain)
-	return ok && summary == c.Summary
+	return names, errOwnText
 }
 
 // vmsOn lists the VMs that the cluster files of the project at root put on the host.
@@ -175,7 +291,7 @@ func vmsOn(root, host string) ([]string, error) {
 	}
 	var vms []string
 	for _, name := range clusters {
-		c, err := topology.ReadCluster(root, name)
+		c, err := readCluster(root, name)
 		if err != nil {
 			return nil, err
 		}
@@ -188,16 +304,19 @@ func vmsOn(root, host string) ([]string, error) {
 	return vms, nil
 }
 
-// offer is the names of kind that the schemas allow or the CLI carries, or none when they can't be listed.
+// offer is the names of kind that offered matches, or all of the CLI's own text, or none when they can't be listed.
 func offer(cmd *cobra.Command, kind Kind) ([]cobra.Completion, cobra.ShellCompDirective) {
 	root, err := flags.ProjectRoot(cmd)
 	if err != nil {
 		return nil, cobra.ShellCompDirectiveNoFileComp
 	}
 	names, err := kind(root)
-	if err != nil {
+	switch {
+	case errors.Is(err, errOwnText):
+	case err != nil:
 		return nil, cobra.ShellCompDirectiveNoFileComp
+	default:
+		names = slices.DeleteFunc(names, func(name string) bool { return !offered.MatchString(name) })
 	}
-	names = slices.DeleteFunc(names, func(name string) bool { return !offered.MatchString(name) && !carried(name) })
 	return names, cobra.ShellCompDirectiveNoFileComp
 }

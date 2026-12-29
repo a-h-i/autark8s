@@ -209,14 +209,33 @@ func (r robot) create(ctx context.Context, d *project.Declaration, rows []summar
 	return n.ID, nil
 }
 
+// CheckSyncable refuses a vSwitch whose declaration alone rules out a sync.
+func CheckSyncable(d *project.Declaration) error {
+	if d.ID == 0 && d.VLAN == 0 {
+		return fmt.Errorf("%s needs a vlan before creation", d.Name)
+	}
+	return nil
+}
+
+// CheckDeletable refuses a vSwitch that the project's files rule out deleting.
+func CheckDeletable(root string, d *project.Declaration) error {
+	if d.ID == 0 {
+		return fmt.Errorf("%s lacks a provider_id binding", d.Name)
+	}
+	if len(d.Clusters) != 0 {
+		return fmt.Errorf("%s still has cluster references", d.Name)
+	}
+	return d.CheckConflicts(root, d.ID, 0)
+}
+
 func SyncSwitch(ctx context.Context, root, name string, out io.Writer, apply bool) error {
 	d, err := project.ReadSwitch(root, name)
 	if err != nil {
 		return err
 	}
 	defer d.Close()
-	if d.ID == 0 && d.VLAN == 0 {
-		return fmt.Errorf("%s needs a vlan before creation", name)
+	if err := CheckSyncable(d); err != nil {
+		return err
 	}
 	r, err := accountRobot(ctx, root)
 	if err != nil {
@@ -347,13 +366,7 @@ func DeleteSwitch(ctx context.Context, root, name string, out io.Writer, apply b
 		return err
 	}
 	defer d.Close()
-	if d.ID == 0 {
-		return fmt.Errorf("%s lacks a provider_id binding", name)
-	}
-	if len(d.Clusters) != 0 {
-		return fmt.Errorf("%s still has cluster references", name)
-	}
-	if err := d.CheckConflicts(root, d.ID, 0); err != nil {
+	if err := CheckDeletable(root, d); err != nil {
 		return err
 	}
 	r, err := accountRobot(ctx, root)

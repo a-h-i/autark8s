@@ -17,6 +17,9 @@ import (
 // signals are what a cluster's Alloy can send, in the order the generated files list them.
 var signals = []string{"metrics", "logs", "audit", "traces"}
 
+// SignalNames are the signals there are.
+func SignalNames() []string { return slices.Clone(signals) }
+
 // StatesSignals says whether the cluster's topology file has telemetry.signals, an empty list included.
 func (c Cluster) StatesSignals() bool { return c.telemetry != nil }
 
