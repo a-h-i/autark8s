@@ -43,9 +43,10 @@ A project holds three kinds of thing. Put in logical terms, the files you write 
 
 ## Names of clusters, hosts and vSwitches
 
-A cluster, a host and a vSwitch are each a file under `topology/`, and the file name is its name. One rule in `cli/internal/topology/` says what that name may be, and every command that takes one asks it.
+A cluster, a host and a vSwitch are each a file under `topology/`, and the file name is its name. One rule in `cli/internal/topology/` says what that name may be, and every command that takes one asks it. `host capacity` and the shell checks read the files on their own, and don't.
 
 - **The grammar** is lower-case letters, digits and dashes, starting with a letter. The three schemas hold the same pattern, and a test runs names through both.
+- **A `name` is what YAML resolves it to,** and it must be a string: an alias is followed, and a bare `true` or `null` is no string, so the starters quote those.
 - **A file's `name` is its file name.** A file that says another, or none, is refused where a command takes a fact from it, also by `host pull` and `host remove`. Either name may be the wrong one, so a person corrects it.
 - **A bad name is refused before the file is read,** and before any host, cluster or provider is asked.
 - **The name is checked apart from the file's shape.** `host pull` and `host remove` work on a host file with a misspelt `region`, and still refuse a wrong name.

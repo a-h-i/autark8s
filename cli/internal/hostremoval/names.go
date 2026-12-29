@@ -19,8 +19,7 @@ type checkedFiles struct {
 // readNamed reads a file as topology.ReadNamed does.
 type readNamed func(topology.Kind, string) ([]byte, error)
 
-// checkNames gives the first refusal of the names a removal knows: every name's grammar, before any file is read,
-// then what each file says. The host comes first, then the clusters of the folder, then those of the choices and the destinations.
+// checkNames gives the first refusal: all grammar (host, clusters, destinations) before any file, then identity in that order.
 func checkNames(host string, clusters []string, choices []Choice, read readNamed) (checkedFiles, error) {
 	none := checkedFiles{}
 	named := slices.Clone(clusters)

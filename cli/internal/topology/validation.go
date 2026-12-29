@@ -102,8 +102,7 @@ func Validate(path string, raw []byte) (map[string]any, error) {
 // kinds are the topology folders whose files carry a name.
 var kinds = map[string]Kind{"topology/hosts": HostKind, "topology/clusters": ClusterKind, "topology/vswitches": VSwitchKind}
 
-// validate returns the one document of a project-relative path, checked against the file's name and the schema.
-// A refused name is a *NameError, joined with the schema's other faults.
+// validate checks the one document of a path against its name and schema; a *NameError joins the schema's other faults.
 func validate(path string, raw []byte, schema func() (*jsonschema.Schema, error)) (map[string]any, error) {
 	s, err := schema()
 	if err != nil {

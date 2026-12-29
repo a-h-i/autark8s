@@ -10,11 +10,15 @@ import (
 )
 
 func TestTheInventoryRefusesAWrongNameAlone(t *testing.T) {
-	root := t.TempDir()
-	write(t, filepath.Join(root, "autark8s.yaml"), "", 0600)
-	write(t, filepath.Join(root, "topology/hosts/atlas.yaml"), "name: Atlas\nregoin: fsn1\n", 0600)
-	_, err := inventory(root, []string{"atlas"})
-	if want := "topology/hosts/atlas.yaml: name is Atlas, but the file is atlas.yaml: correct the one that is wrong"; err == nil || err.Error() != want {
-		t.Errorf("got %v, want %s", err, want)
+	for line, want := range map[string]string{
+		"name: Atlas\n": "topology/hosts/atlas.yaml: name is Atlas, but the file is atlas.yaml: correct the one that is wrong",
+		"":              "topology/hosts/atlas.yaml: it has no name, and the file is atlas.yaml: add name: atlas",
+	} {
+		root := t.TempDir()
+		write(t, filepath.Join(root, "autark8s.yaml"), "", 0600)
+		write(t, filepath.Join(root, "topology/hosts/atlas.yaml"), line+"regoin: fsn1\n", 0600)
+		if _, err := inventory(root, []string{"atlas"}); err == nil || err.Error() != want {
+			t.Errorf("%q: got %v, want %s", line, err, want)
+		}
 	}
 }

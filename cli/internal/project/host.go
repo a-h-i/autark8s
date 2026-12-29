@@ -23,7 +23,7 @@ import (
 //go:embed host.yaml.tmpl
 var hostStarter string
 
-var hostTemplate = template.Must(template.New("host").Funcs(template.FuncMap{"quote": strconv.Quote}).Parse(hostStarter))
+var hostTemplate = template.Must(template.New("host").Funcs(template.FuncMap{"name": yamlName, "quote": strconv.Quote}).Parse(hostStarter))
 
 var driveIDPattern = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._:+-]*$`)
 

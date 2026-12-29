@@ -27,7 +27,7 @@ func (p Plan) CheckRoom(ctx context.Context, env tool.Env) error {
 		return err
 	}
 	defer os.RemoveAll(copied)
-	if err := p.copyTopology(env.Root(), copied); err != nil {
+	if err := p.copyTopology(copied); err != nil {
 		return err
 	}
 	rooms, err := capacity.Rooms(ctx, env, filepath.Join(copied, "topology"))
@@ -38,36 +38,22 @@ func (p Plan) CheckRoom(ctx context.Context, env tool.Env) error {
 }
 
 // copyTopology writes under dir what the room is worked out from: the destinations' host files and the cluster files, as the plan leaves them.
-func (p Plan) copyTopology(root, dir string) error {
-	edited := map[string][]byte{}
-	var paths []string
+func (p Plan) copyTopology(dir string) error {
+	files := map[string][]byte{}
+	for name, raw := range p.read.clusters {
+		files[topology.ClusterFile("", name)] = raw
+	}
 	for _, c := range p.Clusters {
 		if c.EditsFile {
-			edited[topology.ClusterFile("", c.Cluster)] = c.file
+			files[topology.ClusterFile("", c.Cluster)] = c.file
 		}
 		for _, m := range c.Moves {
-			if path := topology.HostFile("", m.To); !slices.Contains(paths, path) {
-				paths = append(paths, path)
+			if raw, checked := p.read.destinations[m.To]; checked {
+				files[topology.HostFile("", m.To)] = raw
 			}
 		}
 	}
-	clusters, err := topology.Clusters(root)
-	if err != nil {
-		return err
-	}
-	for _, c := range clusters {
-		paths = append(paths, topology.ClusterFile("", c))
-	}
-	for _, path := range paths {
-		content, planned := edited[path]
-		if !planned {
-			content, planned = p.read[path]
-		}
-		if !planned {
-			if content, err = os.ReadFile(filepath.Join(root, path)); err != nil {
-				return err
-			}
-		}
+	for path, content := range files {
 		to := filepath.Join(dir, path)
 		if err := os.MkdirAll(filepath.Dir(to), 0o755); err != nil {
 			return err

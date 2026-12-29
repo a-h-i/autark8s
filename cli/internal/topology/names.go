@@ -68,20 +68,24 @@ func CheckFile(kind Kind, name string, raw []byte) error {
 	if document.Kind != 0 && document.Decode(&file) != nil {
 		return nil
 	}
+	said := &file.Name
+	for said.Kind == yaml.AliasNode {
+		said = said.Alias
+	}
 	path := filepath.ToSlash(kind.file("", name))
 	switch {
-	case file.Name.Kind == 0 || file.Name.Tag == "!!null":
+	case said.Kind == 0 || said.ShortTag() == "!!null":
 		return &NameError{fmt.Sprintf("%s: it has no name, and the file is %s.yaml: add name: %s", path, name, name)}
-	case file.Name.Kind != yaml.ScalarNode:
+	case said.Kind != yaml.ScalarNode || said.ShortTag() != "!!str":
 		return &NameError{fmt.Sprintf("%s: name is not a string, but the file is %s.yaml: correct the one that is wrong", path, name)}
-	case file.Name.Value != name:
-		return &NameError{fmt.Sprintf("%s: name is %s, but the file is %s.yaml: correct the one that is wrong", path, printable(file.Name.Value), name)}
+	case said.Value != name:
+		return &NameError{fmt.Sprintf("%s: name is %s, but the file is %s.yaml: correct the one that is wrong", path, Printable(said.Value), name)}
 	}
 	return nil
 }
 
-// printable quotes a value that is empty or could act on a terminal.
-func printable(value string) string {
+// Printable quotes a value that is empty or could act on a terminal.
+func Printable(value string) string {
 	if value == "" || strings.ContainsFunc(value, func(r rune) bool { return !unicode.IsPrint(r) }) {
 		return strconv.Quote(value)
 	}

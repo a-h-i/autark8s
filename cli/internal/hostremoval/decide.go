@@ -228,8 +228,8 @@ type Plan struct {
 	// Done are the choices an earlier run made, or that name a VM its cluster doesn't have.
 	Done []Choice
 
-	// read are the files whose names were checked, by their path in the project.
-	read map[string][]byte
+	// read are the files whose names were checked.
+	read checkedFiles
 }
 
 // Change is what the removal does to one cluster.
@@ -286,16 +286,11 @@ func (s Seen) Decide(choices []Choice) (Plan, error) {
 	return p, nil
 }
 
-// checkedFiles are the clusters' and destinations' files as they were checked, by their path in the project.
-func (s Seen) checkedFiles() map[string][]byte {
-	files := map[string][]byte{}
+// checkedFiles are the clusters' and destinations' files as they were checked.
+func (s Seen) checkedFiles() checkedFiles {
+	files := checkedFiles{clusters: map[string][]byte{}, destinations: s.destinations}
 	for _, c := range s.Clusters {
-		if c.file != nil {
-			files[topology.ClusterFile("", c.Name)] = c.file
-		}
-	}
-	for host, raw := range s.destinations {
-		files[topology.HostFile("", host)] = raw
+		files.clusters[c.Name] = c.file
 	}
 	return files
 }

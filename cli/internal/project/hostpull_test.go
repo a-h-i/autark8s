@@ -142,7 +142,7 @@ func TestPullHardwareWritesTheBlockAndReportsCPUsNoPoolHolds(t *testing.T) {
 	}
 }
 
-// Scenario 8: a misspelt region does not stop a repair.
+// A misspelt region does not stop a repair.
 func TestPullHardwareTakesAHostWithAMisspeltRegion(t *testing.T) {
 	fakeSSH(t)
 	path := writeHostFile(t, strings.Replace(keptHostFile, "region:", "regoin:", 1))
@@ -152,14 +152,18 @@ func TestPullHardwareTakesAHostWithAMisspeltRegion(t *testing.T) {
 	}
 }
 
-// Scenario 3: the two names are told alone, before the server is asked.
+// The two names are told alone, before the server is asked.
 func TestPullHardwareTellsAWrongNameAlone(t *testing.T) {
 	fakeSSH(t)
-	path := writeHostFile(t, strings.Replace(strings.Replace(keptHostFile, "name: host-1", "name: Host-1", 1), "region:", "regoin:", 1))
-	root := filepath.Dir(filepath.Dir(filepath.Dir(path)))
-	_, _, err := PullHardware(context.Background(), root, "host-1", io.Discard)
-	if want := "topology/hosts/host-1.yaml: name is Host-1, but the file is host-1.yaml: correct the one that is wrong"; err == nil || err.Error() != want {
-		t.Errorf("got %v, want %s", err, want)
+	for line, want := range map[string]string{
+		"name: Host-1": "topology/hosts/host-1.yaml: name is Host-1, but the file is host-1.yaml: correct the one that is wrong",
+		"":             "topology/hosts/host-1.yaml: it has no name, and the file is host-1.yaml: add name: host-1",
+	} {
+		path := writeHostFile(t, strings.Replace(strings.Replace(keptHostFile, "name: host-1", line, 1), "region:", "regoin:", 1))
+		root := filepath.Dir(filepath.Dir(filepath.Dir(path)))
+		if _, _, err := PullHardware(context.Background(), root, "host-1", io.Discard); err == nil || err.Error() != want {
+			t.Errorf("%q: got %v, want %s", line, err, want)
+		}
 	}
 }
 

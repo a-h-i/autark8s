@@ -20,7 +20,7 @@ import (
 //go:embed cluster.yaml.tmpl
 var clusterStarter string
 
-var clusterTemplate = template.Must(template.New("cluster").Parse(clusterStarter))
+var clusterTemplate = template.Must(template.New("cluster").Funcs(template.FuncMap{"name": yamlName}).Parse(clusterStarter))
 
 var versionPattern = regexp.MustCompile(`^v[0-9]+\.[0-9]+\.[0-9]+$`)
 

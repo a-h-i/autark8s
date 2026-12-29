@@ -17,7 +17,7 @@ import (
 	"github.com/a-h-i/autark8s/cli/internal/topology"
 )
 
-// Scenario 10: a destination typed at the prompt is checked when it is typed.
+// A destination typed at the prompt is checked when it is typed.
 func TestAWrongDestinationTypedAtThePromptIsAskedAgain(t *testing.T) {
 	root := t.TempDir()
 	write(t, filepath.Join(root, "topology/hosts/castor.yaml"), "name: other\n", 0o644)
@@ -37,11 +37,11 @@ func TestAWrongDestinationTypedAtThePromptIsAskedAgain(t *testing.T) {
 	if len(choices) != 1 || choices[0].To != "borealis" {
 		t.Errorf("chose %+v", choices)
 	}
-	out := said.String()
-	question := "where does ci/cp-1 go"
-	first := strings.Index(out, "\"Castor\" is not a host's name: lower-case letters, digits and dashes, starting with a letter\n")
-	second := strings.Index(out, "topology/hosts/castor.yaml: name is other, but the file is castor.yaml: correct the one that is wrong\n")
-	if first < 0 || second < first || strings.Count(out, question) != 3 || strings.Index(out[first:], question) < 0 || strings.Index(out[second:], question) < 0 {
-		t.Errorf("the prompt said:\n%s", out)
+	const question = "where does ci/cp-1 go: borealis, castor, or --destroy to drop it: "
+	want := question + "\"Castor\" is not a host's name: lower-case letters, digits and dashes, starting with a letter\n" +
+		question + "topology/hosts/castor.yaml: name is other, but the file is castor.yaml: correct the one that is wrong\n" +
+		question
+	if said.String() != want {
+		t.Errorf("the prompt said %q, want %q", said.String(), want)
 	}
 }

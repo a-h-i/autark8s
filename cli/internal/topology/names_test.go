@@ -42,12 +42,16 @@ func TestALookupRefusesAFileThatSaysAnotherName(t *testing.T) {
 	}
 }
 
-// Scenario 3: a wrong name is told alone, before anything else in the file.
+// A wrong name is told alone, before anything else in the file.
 func TestParseHostIdentityTellsAWrongNameAlone(t *testing.T) {
-	const raw = "name: Atlas\nregoin: fsn1.hetzner\naddress: 192.0.2.1\n"
-	const want = "topology/hosts/atlas.yaml: name is Atlas, but the file is atlas.yaml: correct the one that is wrong"
-	if _, err := ParseHostIdentity("atlas", []byte(raw)); err == nil || err.Error() != want {
-		t.Errorf("got %v, want %s", err, want)
+	for name, want := range map[string]string{
+		"name: Atlas\n": "topology/hosts/atlas.yaml: name is Atlas, but the file is atlas.yaml: correct the one that is wrong",
+		"":              "topology/hosts/atlas.yaml: it has no name, and the file is atlas.yaml: add name: atlas",
+	} {
+		raw := name + "regoin: fsn1.hetzner\naddress: 192.0.2.1\n"
+		if _, err := ParseHostIdentity("atlas", []byte(raw)); err == nil || err.Error() != want {
+			t.Errorf("%q: got %v, want %s", name, err, want)
+		}
 	}
 }
 
@@ -89,5 +93,33 @@ func TestListingAFolderGoesOnPastAWrongName(t *testing.T) {
 	clusters, err := Clusters(root)
 	if err != nil || !slices.Equal(clusters, []string{"Ci", "prod"}) {
 		t.Errorf("clusters %q, %v", clusters, err)
+	}
+}
+
+func TestANameIsWhatTheYAMLResolvesTo(t *testing.T) {
+	for name, tc := range map[string]struct{ cluster, raw, want string }{
+		"a binary tag": {"blue", "name: !!binary blue\n", "name is not a string, but the file is blue.yaml: correct the one that is wrong"},
+		"a custom tag": {"blue", "name: !own blue\n", "name is not a string, but the file is blue.yaml: correct the one that is wrong"},
+		"a bare true":  {"true", "name: true\n", "name is not a string, but the file is true.yaml: correct the one that is wrong"},
+		"an alias":     {"ci", "region: &a ci\nname: *a\n", ""},
+		"a quoted one": {"true", "name: \"true\"\n", ""},
+	} {
+		root := t.TempDir()
+		write(t, ClusterFile(root, tc.cluster), tc.raw)
+		want := tc.want
+		if want != "" {
+			want = "topology/clusters/" + tc.cluster + ".yaml: " + want
+		}
+		_, looked := ReadCluster(root, tc.cluster)
+		_, validated := validate("topology/clusters/"+tc.cluster+".yaml", []byte(tc.raw), schema("cluster", "name"))
+		for by, err := range map[string]error{"lookup": looked, "validation": validated} {
+			got := ""
+			if err != nil {
+				got = err.Error()
+			}
+			if got != want {
+				t.Errorf("%s, by %s: got %q, want %q", name, by, got, want)
+			}
+		}
 	}
 }

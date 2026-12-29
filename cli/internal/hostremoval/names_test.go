@@ -12,7 +12,7 @@ import (
 	"github.com/a-h-i/autark8s/cli/internal/topology"
 )
 
-// Scenario 9: the order in which the names a removal knows are refused.
+// The order in which the names a removal knows are refused.
 func TestCheckNamesRefusesTheFirstWrongNameInOrder(t *testing.T) {
 	move := func(cluster, to string) Choice { return Choice{VM{cluster, "cp-1"}, to} }
 	drop := func(cluster string) Choice { return Choice{VM: VM{cluster, "cp-1"}} }

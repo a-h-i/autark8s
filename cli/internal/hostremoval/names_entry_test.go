@@ -76,7 +76,7 @@ func TestHostRemoveRefusesAWrongNameInItsFlagsBeforeItReadsAState(t *testing.T) 
 	}
 }
 
-// Scenario 8: a misspelt region does not stop a repair.
+// A misspelt region does not stop a repair.
 func TestLookTakesAHostWithAMisspeltRegion(t *testing.T) {
 	p := projectOf(t, map[string]string{"topology/hosts/atlas.yaml": "name: atlas\nregoin: fsn1.hetzner\naddress: 192.0.2.1\n"})
 	if _, err := hostremoval.Look(context.Background(), tool.Plain(p.root), "atlas"); err != nil {

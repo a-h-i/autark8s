@@ -68,17 +68,19 @@ func TestHostAddRefusesABadNameBeforeItReadsTheHardware(t *testing.T) {
 	}
 }
 
-// Scenario 6.
 func TestSignalListShowsAWrongNameAsABrokenRow(t *testing.T) {
 	p := newIngestProject(t, []string{"ci", "prod"})
 	p.replaceFile(t, "topology/clusters/prod.yaml", "name: prod", "name: other")
 	writeFile(t, p.path("topology/clusters/Ci.yaml"), "name: Ci\n")
+	writeFile(t, p.path("topology/clusters/bad\nline.yaml"), "name: x\n")
 	want := "Ci: broken\n" +
+		`"bad\nline": broken` + "\n" +
 		"ci: metrics, logs, audit\n" +
 		"prod: broken\n" +
 		"nothing is sent: the project states no ingest: state one with `autark8s observability set`\n" +
 		"\nBroken clusters:\n" +
 		"\"Ci\" is not a cluster's name: " + nameGrammar + "\n" +
+		`"bad\nline" is not a cluster's name: ` + nameGrammar + "\n" +
 		"topology/clusters/prod.yaml: name is other, but the file is prod.yaml: correct the one that is wrong\n"
 	p.unchanged(t, func() {
 		if out := p.must(t, "cluster", "signal", "list"); out != want {
@@ -91,7 +93,7 @@ func TestSignalListShowsAWrongNameAsABrokenRow(t *testing.T) {
 	})
 }
 
-// Scenario 4: every cluster's file is read, and every reason to stop is listed.
+// Every cluster's file is read, and every reason to stop is listed.
 func TestObservabilitySetListsAWrongNameBesideTheOtherReasons(t *testing.T) {
 	p := newIngestProject(t, []string{"ci", "mon"})
 	p.replaceFile(t, "topology/clusters/ci.yaml", "name: ci", "name: other")

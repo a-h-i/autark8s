@@ -39,6 +39,10 @@ func (files switchInputs) read(path string, target any) error {
 	if err != nil {
 		return err
 	}
+	return decodeOne(path, data, target)
+}
+
+func decodeOne(path string, data []byte, target any) error {
 	dec := yaml.NewDecoder(bytes.NewReader(data))
 	if err := dec.Decode(target); err != nil || dec.Decode(new(yaml.Node)) != io.EOF {
 		return fmt.Errorf("%s: invalid topology YAML", path)
@@ -63,10 +67,14 @@ func (files switchInputs) desired(root string, d *project.Declaration, servers [
 			Hosts []yaml.Node
 		}
 		path := topology.ClusterFile(root, c)
-		if err := files.read(path, &cluster); err != nil {
+		raw, err := files.load(path)
+		if err != nil {
 			return nil, err
 		}
-		if err := topology.CheckFile(topology.ClusterKind, c, files[path]); err != nil {
+		if err := topology.CheckFile(topology.ClusterKind, c, raw); err != nil {
+			return nil, err
+		}
+		if err := decodeOne(path, raw, &cluster); err != nil {
 			return nil, err
 		}
 		if len(cluster.Hosts) == 0 {

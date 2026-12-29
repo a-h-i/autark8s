@@ -236,7 +236,7 @@ func listSignals(cmd *cobra.Command, args []string) error {
 		c, err := topology.ReadCluster(root, name)
 		var refused *topology.NameError
 		if len(args) == 0 && errors.As(err, &refused) {
-			lines, broken = append(lines, name+": broken"), append(broken, refused)
+			lines, broken = append(lines, topology.Printable(name)+": broken"), append(broken, refused)
 			continue
 		}
 		if err != nil {

@@ -41,7 +41,7 @@ func TestCheckFileRefusesAnotherNameAndAMissingOne(t *testing.T) {
 	}
 }
 
-// Scenario 12: the Go rule and the three schemas each give the listed answer.
+// The Go rule and the three schemas each give the listed answer.
 func TestTheNameRuleAndTheSchemasAgree(t *testing.T) {
 	allowed := []string{"ci", "a", "a1-b", "a-", strings.Repeat("a", 70)}
 	refused := []string{"", "Ci", "1ci", "-ci", "ci_1", "ci.1", "a/b", "é", "a b", " a", "a\n"}

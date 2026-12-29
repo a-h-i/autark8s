@@ -5,8 +5,10 @@
 package project
 
 import (
+	"bytes"
 	"context"
 	"maps"
+	"os"
 	"path/filepath"
 	"testing"
 
@@ -33,7 +35,7 @@ func TestReadSwitchRefusesAWrongName(t *testing.T) {
 	}
 }
 
-// Scenario 4: a vSwitch file that has no part in the new cluster stops it before an artifact is verified, so before any secret.
+// A vSwitch file that has no part in the new cluster stops it before an artifact is verified, so before any secret.
 func TestAddClusterRefusesAWrongVSwitchFileBeforeItVerifiesTheModules(t *testing.T) {
 	root := clusterProject(t)
 	if err := writeNew(filepath.Join(root, "topology/vswitches/old.yaml"), []byte("name: other\nclusters: {}\n")); err != nil {
@@ -67,5 +69,36 @@ func TestAddLGTMRefusesAWrongNameInAnyClusterBeforeItsFirstWrite(t *testing.T) {
 	}
 	if !maps.Equal(before, tree(t, root)) {
 		t.Error("the project changed")
+	}
+}
+
+func TestTheStartersWriteANameThatYAMLReadsAsAString(t *testing.T) {
+	for _, name := range []string{"true", "false", "null"} {
+		root := t.TempDir()
+		var host, cluster bytes.Buffer
+		if err := hostTemplate.Execute(&host, Host{Name: name, Region: "fsn1.hetzner", Address: "192.0.2.1", CPUs: []int{0}, Hardware: Hardware{MemoryMiB: 65536}}); err != nil {
+			t.Fatal(err)
+		}
+		c := goodCluster()
+		c.Name, c.ID, c.Hosts = name, 1, []string{name}
+		if err := clusterTemplate.Execute(&cluster, c); err != nil {
+			t.Fatal(err)
+		}
+		vswitch, err := AddVSwitch(root, VSwitch{Name: name})
+		if err != nil {
+			t.Fatal(err)
+		}
+		written, err := os.ReadFile(vswitch)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for folder, raw := range map[string][]byte{"hosts": host.Bytes(), "clusters": cluster.Bytes(), "vswitches": written} {
+			doc, err := topology.Validate("topology/"+folder+"/"+name+".yaml", raw)
+			if err != nil {
+				t.Errorf("%s: %v", folder, err)
+			} else if hosts, ok := doc["hosts"].([]any); ok && hosts[0] != any(name) {
+				t.Errorf("the cluster's hosts: %#v", hosts)
+			}
+		}
 	}
 }

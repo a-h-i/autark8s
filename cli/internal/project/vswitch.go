@@ -16,7 +16,7 @@ import (
 //go:embed vswitch.yaml.tmpl
 var vswitchStarter string
 
-var vswitchTemplate = template.Must(template.New("vswitch").Parse(vswitchStarter))
+var vswitchTemplate = template.Must(template.New("vswitch").Funcs(template.FuncMap{"name": yamlName}).Parse(vswitchStarter))
 
 // The VLAN IDs the vSwitch schema allows.
 const (
