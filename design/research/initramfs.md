@@ -22,10 +22,11 @@ What the Linux kernel accepts as an initramfs, and where the other notes cover w
 
 ## Where the other notes cover an initramfs
 
-| Topic                                                                                                                          | Note                                                     |
-| ------------------------------------------------------------------------------------------------------------------------------ | -------------------------------------------------------- |
-| A kickstart carried inside the installer's initramfs, and starting it with kexec                                               | [host-install.md](host-install.md#booting-the-installer) |
-| An SSH server in the installed system's initramfs (dracut-sshd): a locked root account, when its keys are copied               | [host-install.md](host-install.md)                       |
-| Unlocking LUKS over SSH from the initramfs, and its network from the kernel's parameters                                       | [hetzner.md](hetzner.md)                                 |
-| What dracut puts in: `hostonly`, `mdraid` and `mdadmconf`, `rd.auto`, `rd.md.uuid`, and how long it waits for a degraded array | [host-storage.md](host-storage.md)                       |
-| NetworkManager keeping the initramfs's connection after boot                                                                   | [hetzner.md](hetzner.md)                                 |
+| Topic                                                                                                            | Note                                                        |
+| ---------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------- |
+| A kickstart carried inside the installer's initramfs, and starting it with kexec                                 | [host-install.md](host-install.md#booting-the-installer)    |
+| An SSH server in the installed system's initramfs (dracut-sshd): a locked root account, when its keys are copied | [host-install.md](host-install.md)                          |
+| Unlocking LUKS over SSH from the initramfs, and its network from the kernel's parameters                         | [hetzner.md](hetzner.md)                                    |
+| What dracut puts in: `hostonly`, `mdraid`, `rd.auto`                                                             | [host-storage.md](host-storage.md)                          |
+| `rd.md.uuid`, the copy of `/etc/mdadm.conf`, and how long dracut waits for a degraded array                      | [md-and-the-boot.md](../mirrored-drives/md-and-the-boot.md) |
+| NetworkManager keeping the initramfs's connection after boot                                                     | [hetzner.md](hetzner.md)                                    |

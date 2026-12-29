@@ -2,11 +2,13 @@
 
 How a host keeps its system on two drives, what holds the two copies together, and what we learned about the ways they come apart.
 
-| Page                                                       | What it covers                                                                              |
-| ---------------------------------------------------------- | ------------------------------------------------------------------------------------------- |
-| [a-member-lost-at-install.md](a-member-lost-at-install.md) | How AlmaLinux's installer can start an array with one drive, and why the install repairs it |
+| Page                                                       | What it covers                                                                                    |
+| ---------------------------------------------------------- | ------------------------------------------------------------------------------------------------- |
+| [a-member-lost-at-install.md](a-member-lost-at-install.md) | How AlmaLinux's installer can start an array with one drive, and why the install repairs it       |
+| [md-and-the-boot.md](md-and-the-boot.md)                   | What mdadm, dracut, GRUB and the firmware were found to do on a mirror, each fact with its source |
+| [replace-drive.md](replace-drive.md)                       | The design of a command, not built yet, that puts a new drive in a failed one's place             |
 
-What mdadm, LUKS and dracut do on real drives is in [research/host-storage.md](../research/host-storage.md).
+What mdadm, LUKS and dracut do on any drive is in [research/host-storage.md](../research/host-storage.md).
 
 ## The mirror
 
