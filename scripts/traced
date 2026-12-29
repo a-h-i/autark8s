@@ -520,13 +520,27 @@ def work_folder():
 
 RUNNING = []
 SIGNALS = []
+INTERRUPTIBLE = []
 
 
 def on_signal(number, _):
-    """mise signals the task's whole process group: a running command ends by itself, and this process waits for it."""
+    """mise signals the task's process group and then this process again: a running command ends by itself."""
     SIGNALS.append(number)
-    if not RUNNING:
+    # Only the first signal raises, so none can interrupt what it unwinds.
+    if INTERRUPTIBLE and not RUNNING and len(SIGNALS) == 1:
         sys.exit(128 + number)
+
+
+@contextlib.contextmanager
+def interruptible():
+    """A signal stops this process inside the block; one that comes outside it is kept for later."""
+    INTERRUPTIBLE.append(True)
+    try:
+        if SIGNALS:
+            sys.exit(128 + SIGNALS[0])
+        yield
+    finally:
+        INTERRUPTIBLE.clear()
 
 
 def run_command(command, env):
@@ -722,13 +736,15 @@ def main(command):
             notes = notes_file(root, task, info)
             command = [*command, "--report-formatter", "tap", "--output", work]
         try:
-            status = run_checked(root, task, task_file, info, command, work, source_files)
+            with interruptible():
+                status = run_checked(root, task, task_file, info, command, work, source_files)
         finally:
             if status:
                 remove_outputs(root, info)
             if notes:
                 write_notes(notes, task, work)
-    return status
+    # A signal that came during the cleanup fails the run too: mise stops at SIGTERM only for a task that failed.
+    return 128 + SIGNALS[0] if SIGNALS else status
 
 
 if __name__ == "__main__":

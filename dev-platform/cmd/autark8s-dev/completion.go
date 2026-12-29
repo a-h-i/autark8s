@@ -40,6 +40,7 @@ var argumentNames = map[string][]lister{
 	"server offers":  {offerChoices},
 	"server show":    {serverIDs},
 	"server logs":    {serverIDs},
+	"server ssh":     {serverIDs},
 	"server stop":    {serverIDs},
 	"server start":   {serverIDs},
 	"server reset":   {resettableServerIDs},

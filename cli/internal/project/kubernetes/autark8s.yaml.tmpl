@@ -6,11 +6,11 @@ metadata:
   namespace: flux-system
 spec:
   interval: 1h
-  url: {{ .Artifact }}
+  url: {{ text .Artifact }}
   ref:
-    tag: {{ .Tag }}
+    tag: {{ text .Tag }}
 {{- if .Digest }}
-    digest: {{ .Digest }}
+    digest: {{ text .Digest }}
 {{- end }}
 {{- if .Insecure }}
   insecure: true

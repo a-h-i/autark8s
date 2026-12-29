@@ -263,7 +263,7 @@ Outlines: the scenarios of each are written when it is next. Each keeps behaviou
 - **Moves:** the entries that plan adds, takes out and replaces, also for the other commands that use it, such as `cluster signal` and `observability set`.
 - **Must not change:** which entries `cluster sync` takes out, and that the comment directly above goes with one.
 - **Refuses before the first write:** the plan holds these edits as functions that run after the passwords are written. It holds the new texts instead, made while it plans.
-- **Starts after [iteration 2](iterations/2-starters-scenarios.md) is on `main`** ([#1896](https://github.com/a-h-i/autark8s/pull/1896)). `cluster add` writes starters and settings before `cluster sync`'s plan is made, so a refusal there comes too late. Iteration 2 gives it a planned view of the project, and 7.7 makes the new texts from that, before the first write. Were it not so, `cluster add` keeps the old functions.
+- **`cluster add` keeps the old functions.** It writes starters and settings before `cluster sync`'s plan is made, so a refusal there comes too late, and iteration 2 [gives it no planned view of the project](decisions.md#the-derived-files-are-planned-after-the-secrets-and-the-writes).
 - **Stays:** the three functions, for the steps of `update`.
 
 ### 7.8 `host remove`
@@ -314,7 +314,7 @@ When `cluster add` fails after it wrote the settings, its undo puts `autark8s.ya
 > I am fine with accepting that gap, people usually won't be editing autark8s.yaml at the same time they are running cluster add.
 
 - **Why it is acceptable:** it takes a `cluster add` that fails, and an edit saved in the same short window.
-- **What stays with iteration 2:** the settings are compared before they are written, and the undo leaves them alone when the command never wrote them ([scenario 7](iterations/2-starters-scenarios.md)).
+- **What stays with iteration 2:** the settings are compared before they are written, and the undo leaves them alone when the command never wrote them ([the project model](../../the-project-model.md#files-the-commands-start)).
 - **What would reopen it:** someone loses an edit this way, or `cluster add` gets a slow step after it took the copy for the undo.
 
 ### Also left as it is

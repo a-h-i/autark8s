@@ -20,11 +20,6 @@ All were decided by the maintainer on 2026-12-28: the owners, the refusing rule 
 
 Built, with their reasons: [the project model](../../the-project-model.md#names-of-clusters-hosts-and-vswitches).
 
-### `host add` refuses `all`, `hosts` and `localhost`
-
-- **Decided (the maintainer, 2026-12-28):** in iteration 2, from one list the inventory shares.
-- **Why:** the inventory refuses the whole project once such a host exists ([inventory.go:31](https://github.com/a-h-i/autark8s/blob/b255d1f3/cli/internal/ansible/inventory.go#L31)).
-
 ## Refusing
 
 ### A command is refused for what it uses, and warned about the rest
@@ -54,6 +49,15 @@ Built, with their reasons: [the project model](../../the-project-model.md#names-
 - **Decided (the maintainer, 2026-12-28):** the field is enough. The line that #1511 asks for is waived.
 - **Why:** `check` itself gives a line only for a YAML error, and the field for the rest.
 - **Rejected:** a line for every problem. The position of every value would have to be carried through the schema check.
+
+## `cluster add` and its secrets
+
+### The derived files are planned after the secrets and the writes
+
+- **Decided (the maintainer, 2026-12-29):** "drop scenario 3". Iteration 2 does not have `cluster add` plan the files that follow from the topology before its first secret. A refusal there comes after the writes, and the undo takes them back.
+- **Why:** the secrets of a refused run are never used, and the undo removes the files. Planning first needed a temporary copy of the project, or a change to 84 functions that read it.
+- **Rejected:** the temporary copy, whole or of links, and reading the new files from memory in those functions.
+- **Rejected:** only the check for a cluster on two vSwitches, moved ahead of the secrets.
 
 ## Order
 

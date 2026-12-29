@@ -18,8 +18,12 @@ import (
 //go:embed kubernetes/*.tmpl kubernetes/cilium/*.tmpl
 var kubernetesStarter embed.FS
 
-var kubernetesTemplates = template.Must(template.ParseFS(kubernetesStarter, "kubernetes/*.tmpl"))
-var ciliumTemplates = template.Must(template.ParseFS(kubernetesStarter, "kubernetes/cilium/*.tmpl"))
+var kubernetesTemplates = kubernetesSet("kubernetes/*.tmpl")
+var ciliumTemplates = kubernetesSet("kubernetes/cilium/*.tmpl")
+
+func kubernetesSet(pattern string) *template.Template {
+	return template.Must(template.New("").Funcs(template.FuncMap{"text": yamlText}).ParseFS(kubernetesStarter, pattern))
+}
 
 var (
 	artifactPattern = regexp.MustCompile(`^oci://[a-z0-9.:-]+(/[a-z0-9._-]+)+$`)
