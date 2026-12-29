@@ -33,14 +33,14 @@ part() {
 # array <device> <name> <metadata> <n> <bitmap>: the device is a healthy RAID 1 array of every system drive's nth partition,
 # with a write-intent bitmap (yes) or without one (no).
 array() {
-  local dev=$1 md=/sys/block/${1##*/}/md detail want bitmap=yes
+  local dev=$1 md=/sys/block/${1##*/}/md detail want bitmap=no
   [[ -d $md ]] || {
     fail "$dev ($2) is not an md array"; return
   }
   detail=$(mdadm --detail --export "$dev")
   [[ $(<"$md/level") == raid1 ]] || fail "$dev ($2) is $(<"$md/level"), not raid1"
   [[ $(<"$md/degraded") == 0 ]] || fail "$dev ($2) is degraded"
-  [[ $(<"$md/bitmap/location") != none ]] || bitmap=no
+  [[ ! -e $md/bitmap/location || $(<"$md/bitmap/location") == none ]] || bitmap=yes
   [[ $bitmap == "$5" ]] || fail "$dev ($2) has a write-intent bitmap: $bitmap, not $5"
   grep -qx "MD_NAME=$(hostname):$2" <<<"$detail" || fail "$dev is named $(sed -n 's/^MD_NAME=//p' <<<"$detail"), not $(hostname):$2"
   grep -qx "MD_METADATA=$3" <<<"$detail" || fail "$dev ($2) has metadata $(sed -n 's/^MD_METADATA=//p' <<<"$detail"), not $3"

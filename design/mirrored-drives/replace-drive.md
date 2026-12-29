@@ -151,7 +151,7 @@ Hosts that Hetzner's `installimage` made before our own install still run, and t
 
 A write-intent bitmap tells md after an unclean shutdown which parts of an array may differ, so that it copies those alone.
 
-- **Decided: a new install's root array has one,** by default and without a setting. `/boot` and the EFI partition have none: they are copied in seconds. The install changes in a pull request of its own.
+- **Decided: a new install's root array has one,** by default and without a setting. `/boot` and the EFI partition have none: they are copied in seconds.
 - **Both kinds of root must work.** Hosts of our own install from before that change have a root without one, and it isn't added to them. Hosts of `installimage` have one on every array.
 - **No step depends on it.** Members are added and taken out alike, and a new drive is copied in full either way.
 - **Only the wait before `--old` differs.** With a bitmap that resync is short. Without one it is the whole root: for 40 GiB about five minutes at 150 MB/s (both reckoned, not measured).
