@@ -21,7 +21,10 @@ autark8s-dev namespace rm <name>
 
 - The runner uses Python 3 for deadlines. Each timed step has 40 minutes. On timeout the runner stops the whole process group and performs the usual cleanup.
 - A failing step prints `FAIL <step>: <why>` and exits 1. `--break <step>` makes one fail on purpose, to show that the judgement can.
-- The namespace and the copy of [fixture-projects/small](../../fixture-projects/small/) are removed on every exit; `--keep` leaves both. The script names the namespaces of earlier runs that have no live process, and the run folder of each, which may hold an etcd snapshot with every Secret of the cluster.
+- The namespace and the copy of [fixture-projects/small](../../fixture-projects/small/) are removed on every exit; `--keep` leaves both.
+- **A run that was killed** is cleaned up by the next one of the same user, of any stage (when `XDG_RUNTIME_DIR` is set): its namespace with the servers, its folders and its snapshots.
+- A run started with `--keep` is left. When `XDG_RUNTIME_DIR` is unset, or when a run left no record (as after a reboot), the next run leaves the namespace and names it, the command that removes it, and its run folder if present, which may hold an etcd snapshot with every Secret of the cluster.
+- Logs of failed runs go after three days (when `XDG_RUNTIME_DIR` is set).
 - It starts no VM, needs no root and prints no credential, so it runs on a workstation with the published package as on the rig. It refuses a machine that is not ready, and repairs nothing.
 - No root is committed: the script writes the file the copy's `trust.roots` names from `autark8s-dev ca show` at run time. The root is the user's, shared by every namespace of theirs.
 
@@ -49,8 +52,6 @@ autark8s-dev namespace rm <name>
   ```
 
   `<folder>/adopter` runs a command in the kept copy as the run does: change the copy's host file, then `<folder>/adopter autark8s host configure small-host --apply`. A later run names a kept namespace as kept, not left over.
-
-- **A run that was killed** is cleaned up by the next one of the same user, of any stage: its namespace with the servers, its folders and its snapshots. A run started with `--keep` is left, and so is a namespace whose run left no record, as after a reboot: the next run names it and the command that removes it. Logs of failed runs go after three days.
 
 ### The `cluster` stage
 
@@ -190,7 +191,7 @@ It also judges, without a break of its own, that the recovery pages' commands na
 
 ### The `survivor` stage
 
-`tests/e2e/run survivor` cuts off two of three control planes, `small-cp-1` and `small-cp-3`, removes them for good, restores etcd on the one that is left and makes the lost ones again with one sync, by the commands of [the page](../runbooks/restore-etcd-after-quorum-is-lost.md) for lost control planes. It needs what `lost3` needs. Where the page answers sync yes, the stage runs the command and then again with `--apply`.
+`tests/e2e/run survivor` cuts off two of three control planes, `small-cp-1` and `small-cp-3`, removes them for good, restores etcd on the one that is left and makes the lost ones again with one sync, by the commands of [the page](../runbooks/restore-etcd-after-quorum-is-lost.md) for lost control planes. It needs what `lost3` needs. Allow about 37 minutes on the test rig. Where the page answers sync yes, the stage runs the command and then again with `--apply`.
 
 | `--break`  | What passes                                                                                                                                        | What the break changes                      |
 | ---------- | -------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------- |
