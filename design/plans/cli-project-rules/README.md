@@ -13,8 +13,8 @@ A plan, not a description of the repo: it holds what is not built yet.
 | [design.md](design.md)                                                   | The two diagrams, the owners, when a command refuses, what it prints, the order, the calls |
 | [findings.md](findings.md)                                               | What a plan reads, the rules with more than one owner, the settings readers left           |
 | [decisions.md](decisions.md)                                             | What the maintainer decided, and what was turned down                                      |
-| [iterations/2-starters-scenarios.md](iterations/2-starters-scenarios.md) | The scenarios of iteration 2, a draft, with its entry points                               |
+| [iterations/2-starters-scenarios.md](iterations/2-starters-scenarios.md) | The scenarios of iteration 2, approved, with its entry points                              |
 
 ## Open questions
 
-One, on iteration 2, for the maintainer: [the names `cluster add` refuses](iterations/2-starters-scenarios.md#open-question). For the rest there are none. The maintainer answered six on 2026-12-28 ([decisions.md](decisions.md)). The lead settled three more, found by writing the scenarios of iteration 1, as calls 13 to 15 of [design.md](design.md#calls-made-without-the-maintainer).
+None. The maintainer answered six on 2026-12-28 ([decisions.md](decisions.md)), and one on 2026-12-29: `cluster add` refuses `autark8s` and the nine names YAML can misread ([the scenarios of iteration 2](iterations/2-starters-scenarios.md#decided-by-the-maintainer)). The lead settled three more, found by writing the scenarios of iteration 1, as calls 13 to 15 of [design.md](design.md#calls-made-without-the-maintainer).

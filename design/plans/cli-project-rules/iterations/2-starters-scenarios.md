@@ -1,4 +1,4 @@
-Status: draft
+Status: approved 2026-12-29 (the maintainer, through his answers, after three rounds of independent review)
 
 # Starters write valid files: scenarios
 
@@ -8,24 +8,24 @@ A **starter** is a file a command writes from a template, for the adopter to own
 
 **This iteration covers the starters that are YAML.** `cluster add` also writes OpenTofu files, and [a fault in those](#found-not-in-this-iteration) is an issue of its own.
 
-[One question](#open-question) is open, for the maintainer. Scenario 5 is written as if its recommendation was taken.
+No question is open. The maintainer [decided](#decided-by-the-maintainer) which names `cluster add` refuses.
 
 ## What is wrong today
 
 Each row was run on `main`: with the built CLI on a throwaway project, or, where marked "render", by rendering the starter and giving it to the schema.
 
-| Command                                | Input                                                                                                                                                               | What it writes                                                                       | Refused by                                                                     |
-| -------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------ |
-| `host add`                             | `--region true`, `false` (render) or `null` (render)                                                                                                                | `region: true`                                                                       | `topology-schema`                                                              |
-| `host add --read-hardware` (render)    | a drive ID such as `123456`, `1e5` or `foo:`                                                                                                                        | `id: 123456`                                                                         | `topology-schema`. We know of no real drive with such an ID                    |
-| `cluster add`                          | `--storage-pool true`, where the host has that volume group                                                                                                         | `storage_pool: true`                                                                 | `topology-schema`                                                              |
-| `cluster add`                          | a name of 64 letters                                                                                                                                                | an `api_hostname` with a part longer than a host name may have                       | `topology-schema`                                                              |
-| `cluster add`, without `state.default` | `--state-s3-endpoint HTTPS://s3.example.com`                                                                                                                        | that endpoint in `autark8s.yaml`                                                     | `topology-schema`                                                              |
-| `cluster add`                          | `--tag 1.10`                                                                                                                                                        | `tag: 1.10` in the Flux entry                                                        | `kustomize`                                                                    |
-| `cluster add`                          | the name `true`, `false` or `null`                                                                                                                                  | `true:` as a key in `autark8s.yaml`, and `name: true` in Cilium's values             | `topology-schema`, and `kustomize` ([the question](#open-question))            |
-| `cluster add`                          | the name `autark8s`                                                                                                                                                 | a folder `kubernetes/autark8s/`, where Flux lays the platform's files                | `kustomize`, for every cluster of the project ([the question](#open-question)) |
-| `vswitch add --hetzner` (render)       | a gateway or a subnet that starts with a colon, such as `::1`. One that ends with a colon can fail: the gateway `2001:db8::` does, the subnet `2001:db8::` does not | `{ ip: 2001:db8::, mask: 64, gateway: ::1 }`                                         | `topology-schema`, as invalid YAML                                             |
-| `cluster add`                          | an issuer called `123` in `autark8s.yaml`                                                                                                                           | nothing: it is refused, for `"123" must be a lower-case DNS-1123 label`, which it is | the command itself, wrongly                                                    |
+| Command                                | Input                                                                                                                                                               | What it writes                                                                       | Refused by                                                                                 |
+| -------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------ |
+| `host add`                             | `--region true`, `false` (render) or `null` (render)                                                                                                                | `region: true`                                                                       | `topology-schema`                                                                          |
+| `host add --read-hardware` (render)    | a drive ID such as `123456`, `1e5` or `foo:`                                                                                                                        | `id: 123456`                                                                         | `topology-schema`. We know of no real drive with such an ID                                |
+| `cluster add`                          | `--storage-pool true`, where the host has that volume group                                                                                                         | `storage_pool: true`                                                                 | `topology-schema`                                                                          |
+| `cluster add`                          | a name of 64 letters                                                                                                                                                | an `api_hostname` with a part longer than a host name may have                       | `topology-schema`                                                                          |
+| `cluster add`, without `state.default` | `--state-s3-endpoint HTTPS://s3.example.com`                                                                                                                        | that endpoint in `autark8s.yaml`                                                     | `topology-schema`                                                                          |
+| `cluster add`                          | `--tag 1.10`                                                                                                                                                        | `tag: 1.10` in the Flux entry                                                        | `kustomize`                                                                                |
+| `cluster add`                          | the name `true`, `false` or `null`                                                                                                                                  | `true:` as a key in `autark8s.yaml`, and `name: true` in Cilium's values             | `topology-schema`, and `kustomize` ([the decision](#decided-by-the-maintainer))            |
+| `cluster add`                          | the name `autark8s`                                                                                                                                                 | a folder `kubernetes/autark8s/`, where Flux lays the platform's files                | `kustomize`, for every cluster of the project ([the decision](#decided-by-the-maintainer)) |
+| `vswitch add --hetzner` (render)       | a gateway or a subnet that starts with a colon, such as `::1`. One that ends with a colon can fail: the gateway `2001:db8::` does, the subnet `2001:db8::` does not | `{ ip: 2001:db8::, mask: 64, gateway: ::1 }`                                         | `topology-schema`, as invalid YAML                                                         |
+| `cluster add`                          | an issuer called `123` in `autark8s.yaml`                                                                                                                           | nothing: it is refused, for `"123" must be a lower-case DNS-1123 label`, which it is | the command itself, wrongly                                                                |
 
 **Late refusals.** With two vSwitch files that both list `ci`, `cluster add ci` runs `talosctl` once and `sops` four times, writes its files, and only then refuses and takes them back.
 
@@ -35,7 +35,7 @@ Each row was run on `main`: with the built CLI on a throwaway project, or, where
 
 - **`vswitch add` without `--hetzner`:** every input a person can give it writes a valid file.
 - **`init`:** its `autark8s.yaml` takes no input.
-- **`cluster component add`:** its templates take only the names of clusters, so [the question](#open-question) decides for them.
+- **`cluster component add`:** its templates take only the names of clusters, so [the decision on those](#decided-by-the-maintainer) covers them.
 
 ## What it prints
 
@@ -119,11 +119,12 @@ autark8s: autark8s.yaml changed while this ran, and is kept as it is now: run th
 - The mark shows the order for SSH only. For Robot, the build review reads that the names are checked before the two ways part (`cmd/host/add.go:62-77`).
 - The inventory takes the names from the same list and keeps its messages. `TestInventoryAcceptanceGroupNames` holds them.
 
-**5. `cluster add` refuses a name the platform's files can't hold** ([the question](#open-question))
+**5. `cluster add` refuses a name the platform's files can't hold** ([decided](#decided-by-the-maintainer))
 
 - **Given** any project
 - **When** I run `autark8s cluster add` with one of the names `true`, `false`, `null`, `yes`, `no`, `on`, `off`, `y` and `n`, or with `autark8s`
 - **Then** it is refused with [the text above](#what-it-prints), and nothing is written
+- **And** `null` gets the same words as the other eight names YAML can misread: `no cluster is named null: YAML can read it as true, false or null, and the platform's files need it to be text`
 - **And** a cluster that has such a name already is taken by every other command as today
 - **Test:** unit, in `project`, pure: the rule with each of the ten names, comparing the whole message, and with `one` and `nu`, which are allowed. One of the ten also goes through `AddCluster`, comparing the whole message. Red today.
 
@@ -201,7 +202,6 @@ One note, `Fixed`, area `cli`. **No adopter has to act:** nothing they have need
 >
 > Some names are refused for something new. `host add` refuses `all`, `hosts` and `localhost`, which Ansible takes for something else. `cluster add` refuses `autark8s`, where the platform's own files go, and `true`, `false`, `null`, `yes`, `no`, `on`, `off`, `y` and `n`, which the platform's files can't hold. What you have already is read as before.
 
-- The part about `cluster add`'s names follows [the question](#open-question).
 - `vswitch add true` was fixed by iteration 1. Add it here only if one release brings both.
 
 ## Found, not in this iteration
@@ -218,20 +218,16 @@ One note, `Fixed`, area `cli`. **No adopter has to act:** nothing they have need
 
 - **An admin called `123`.** `autark8s admin add 123 --age <key>` leaves an `autark8s.yaml` that fails `topology-schema`, because the key is written without quotes (`project/admin.go:389`, `yamledit/yamledit.go:144`). The lead decided on a fix of its own: this command writes no starter, and [a fix is its own pull request](../../../../docs/contributing/changes.md#one-change).
 
-## Open question
+## Decided by the maintainer
 
-For the maintainer: **may a new cluster be called `true`, `on` or `autark8s`?** The ten names fail for two reasons.
+**May a new cluster be called `true`, `on` or `autark8s`? No (2026-12-29): `cluster add` refuses all ten names.** They fail for two reasons.
 
-- **Nine that YAML misreads:** `true`, `false`, `null`, `yes`, `no`, `on`, `off`, `y` and `n`. Quoting in our starters is not enough. The platform's manifests take the name by substitution, as in `cluster: ${CLUSTER_NAME}` (`kubernetes/configs/platform-monitoring/cluster.yaml:16`, `flux.yaml:55`). With `true` and `null` quoted by hand in every starter, `autark8s check` still fails: `labels/cluster: got boolean, want string`. Without that edit, the other seven fail in the same place. All nine were run.
-- **`autark8s`:** its folder is `kubernetes/autark8s/`, where Flux lays the platform's files. `cluster add autark8s` succeeds, and then `autark8s check --only kustomize` fails for every cluster of the project: `its tree cannot be laid out`. No quoting helps, so it is refused in each option below.
+- **Nine that YAML misreads:** `true`, `false`, `null`, `yes`, `no`, `on`, `off`, `y` and `n`. Quoting in our starters is not enough. The platform's manifests take the name by substitution, as in `cluster: ${CLUSTER_NAME}` (`kubernetes/configs/platform-monitoring/cluster.yaml:16`, `flux.yaml:55`). With `true` and `null` quoted by hand in every starter, `autark8s check` still fails: `labels/cluster: got boolean, want string`, and `got null` for `null`. Without that edit, the other seven fail in the same place. All nine were run.
+- **`autark8s`:** its folder is `kubernetes/autark8s/`, where Flux lays the platform's files. `cluster add autark8s` succeeds, and then `autark8s check --only kustomize` fails for every cluster of the project: `its tree cannot be laid out`. No quoting helps, so it was refused in each option.
 
-The options:
-
-- **a. `cluster add` refuses all ten (recommended).** One list, with a reason for each kind. A cluster with such a name can't pass `check` today, so nobody loses one that works. Hosts and vSwitches keep these names. It costs a third rule on a new cluster's name, beside the grammar and `hosts`, and one that holds at creation only.
-- **b. Refuse `autark8s`, quote in the starters, and make the platform's manifests hold the other nine.** It costs a change to every manifest that takes the name as a whole value (`controllers/alloy/` and `controllers/external-dns/` have some too), a way to keep quotes through Kustomize and Flux's substitution, which was not tried, and a live run. All that for names nobody has asked for.
-- **c. Refuse `autark8s`, and quote in the starters only.** The least work, and `cluster add true` still leaves a project that fails `check`.
-
-With b or c, `cluster add` must also quote its key in `autark8s.yaml`.
+- **Why:** one list, with a reason for each kind. A cluster with such a name can't pass `check` today, so nobody loses one that works. Hosts and vSwitches keep these names. It costs a third rule on a new cluster's name, beside the grammar and `hosts`, and one that holds at creation only.
+- **Rejected: refuse `autark8s`, quote in the starters, and make the platform's manifests hold the other nine.** It costs a change to every manifest that takes the name as a whole value (`controllers/alloy/` and `controllers/external-dns/` have some too), a way to keep quotes through Kustomize and Flux's substitution, which was not tried, and a live run. All that for names nobody has asked for.
+- **Rejected: refuse `autark8s`, and quote in the starters only.** The least work, and `cluster add true` still leaves a project that fails `check`.
 
 ## Settled by the lead
 
