@@ -118,7 +118,90 @@ func logRune(ch rune) rune {
 	return -1
 }
 
-// printLog drops terminal controls and flushes even a prompt without a newline.
+// sequenceState is where a stream stands in a terminal control sequence.
+type sequenceState int
+
+const (
+	inText sequenceState = iota
+	afterEscape
+	inIntermediates
+	atControlSequence // just after ESC [
+	inControlSequence
+	inControlString
+)
+
+// sequenceFilter removes terminal control sequences from a stream; none lasts past its line, so any line may start the stream.
+type sequenceFilter struct{ state sequenceState }
+
+// text is what to print for the stream's next rune, which is never a terminal control.
+func (f *sequenceFilter) text(ch rune) string {
+	switch ch {
+	case '\n':
+		f.state = inText
+		return "\n"
+	case 0x1b:
+		f.state = afterEscape
+		return ""
+	case 0x18, 0x1a, 0x9c: // CAN, SUB and the string terminator
+		f.state = inText
+		return ""
+	case 0x9b:
+		f.state = inControlSequence
+		return ""
+	case 0x90, 0x98, 0x9d, 0x9e, 0x9f:
+		f.state = inControlString
+		return ""
+	}
+	switch f.state {
+	case inControlString:
+		if ch == '\a' {
+			f.state = inText
+		}
+		return ""
+	case afterEscape:
+		switch {
+		case ch == '[':
+			f.state = atControlSequence
+			return ""
+		case strings.ContainsRune("]PX^_", ch):
+			f.state = inControlString
+			return ""
+		case ch >= ' ' && ch <= '/':
+			f.state = inIntermediates
+			return ""
+		case ch >= '0' && ch <= '~':
+			f.state = inText
+			return ""
+		}
+	case inIntermediates:
+		if ch >= ' ' && ch <= '~' {
+			if ch >= '0' {
+				f.state = inText
+			}
+			return ""
+		}
+	case atControlSequence, inControlSequence:
+		// Another writer's line, such as a kernel timestamp, can cut into a sequence: its bracket is text.
+		if ch == ' ' && f.state == atControlSequence {
+			f.state = inText
+			return "[ "
+		}
+		if ch >= ' ' && ch <= '~' && ch != '[' {
+			f.state = inControlSequence
+			if ch >= '@' {
+				f.state = inText
+			}
+			return ""
+		}
+	}
+	if logRune(ch) < 0 {
+		return ""
+	}
+	f.state = inText
+	return string(ch)
+}
+
+// printLog drops terminal control sequences and flushes even a prompt without a newline.
 func printLog(cmd *exec.Cmd, out io.Writer, follow bool) error {
 	if follow {
 		cmd.Args = slices.Insert(cmd.Args, 1, "-f")
@@ -136,13 +219,14 @@ func printLog(cmd *exec.Cmd, out io.Writer, follow bool) error {
 	}
 	r := bufio.NewReader(pipe)
 	w := bufio.NewWriter(out)
+	var filter sequenceFilter
 	for {
 		ch, _, err := r.ReadRune()
 		if err == io.EOF {
 			break
 		}
-		if err == nil && logRune(ch) >= 0 {
-			_, err = w.WriteRune(ch)
+		if err == nil {
+			_, err = w.WriteString(filter.text(ch))
 		}
 		if err == nil && r.Buffered() == 0 {
 			err = w.Flush()
