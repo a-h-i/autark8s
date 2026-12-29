@@ -8,15 +8,16 @@ Iteration 1 of [the plan](../design.md#the-iterations), for [#1779](https://gith
 - **Another name** is a file whose `name` is not its file name: `ci.yaml` with `name: other`.
 - **A wrong name** is either of the two.
 
-Three cases are [open](#open), because the plan's pages do not settle them.
+What the plan's pages left open is settled in calls 13 to 15 of [the design](../design.md#calls-made-without-the-maintainer).
 
 ## What it prints
 
-The wording is a proposal. What each message must hold is decided.
+The lead agreed the wording on 2026-12-29.
 
 ```text
 "Ci" is not a cluster's name: lower-case letters, digits and dashes, starting with a letter
 topology/clusters/ci.yaml: name is other, but the file is ci.yaml: correct the one that is wrong
+topology/clusters/ci.yaml: it has no name, and the file is ci.yaml: add name: ci
 ```
 
 The first keeps the words that today's two messages have, so the tests that look for either still find them. Hosts and vSwitches get the same with their own word.
@@ -37,8 +38,9 @@ The first keeps the words that today's two messages have, so the tests that look
 - **Given** `topology/clusters/ci.yaml` with `name: other`
 - **When** a command takes a fact from that file, `host pull` and `host remove` on such a host included
 - **Then** it is refused, and the message gives the file, both names, and that the wrong one is to be corrected
+- **And** a file with no `name` is refused too, with the message that says what to add
 - **Reaches:** tables [A](#a-names-a-person-gives), column "Identity", and [C](#c-bytes-a-command-parses-itself)
-- **Test:** unit, in `topology`: the identity check as a pure function of a file's name and its bytes, and one case through the lookup of each kind. Red today: `ReadCluster` and `ReadHost` take the file.
+- **Test:** unit, in `topology`: the identity check as a pure function of a file's name and its bytes, with another name and with none, and one case through the lookup of each kind. Red today: `ReadCluster` and `ReadHost` take the file.
 
 **3. A wrong name is told before anything else in the file**
 
@@ -46,7 +48,8 @@ The first keeps the words that today's two messages have, so the tests that look
 - **When** I run `autark8s host pull atlas`
 - **Then** the refusal is the one about the two names, and says nothing about `region`
 - **And** a bad name is told before another name
-- **Test:** unit, in `topology`: the same function that `host pull` and the Hetzner reads use, with both faults. Red today: `ParseHostIdentity` answers with the region, and `host pull` asks the server.
+- **And** `autark8s check` prints the name first and then the fault in `region`, because it lists every failure
+- **Test:** unit, in `topology`: the same function that `host pull` and the Hetzner reads use, with both faults, and what `check` gets for the same file: both, in that order. Red today: `ParseHostIdentity` answers with the region, and `host pull` asks the server.
 
 **4. A question about every file refuses a wrong name in any of them**
 
@@ -77,7 +80,7 @@ The first keeps the words that today's two messages have, so the tests that look
 - **Given** the clusters `ci` and `prod` with VMs on `atlas`, and `prod.yaml` with `name: other`
 - **When** I press Tab after `autark8s host remove atlas --move`
 - **Then** I am offered the VMs of `ci`, and none of `prod`
-- **And** Tab still offers `prod` as a cluster, and prints no error
+- **And** Tab still offers `prod` as a cluster, as it does `Ci`, and prints no error
 - **Test:** unit, in the completion package. Red once scenario 2 is built, when one refused file empties the whole list.
 
 **8. A misspelt `region` does not stop a repair**
@@ -212,6 +215,7 @@ A throwaway build of the lookup, the folder reads, the order in `validate` and t
 ## For the builder
 
 - **A `name` read from a file is printed so that it can't act on a terminal.** Most commands print it for the first time here. One case in the test of scenario 2 has an escape character in the `name`.
+- **`check` says a name's fault once:** the schema's own line about the same `name`, `failed pattern validation` or `missing property 'name'`, is not printed beside it.
 - **A file that is no YAML, or that the system refuses to read, answers as today.** Its name can't be known, and iteration 4 has the rest.
 - **`cluster sync` reads the vSwitches** in `entail`, before `tofu init`, so scenario 4 needs nothing in `sync.go`.
 - **Nothing else of the shape is refused yet.** `wroker` still reads as a worker until iteration 4.
@@ -219,7 +223,7 @@ A throwaway build of the lookup, the folder reads, the order in `validate` and t
 **Work beside this one**
 
 - **[#1808](https://github.com/a-h-i/autark8s/pull/1808)** removes `cmd/cluster/gap.go`, a caller of `ReadCluster` in the findings, and changes `sync.go`. It is expected first. Whichever comes second merges `main`.
-- **[#1780](https://github.com/a-h-i/autark8s/pull/1780)** has Tab read more names: the vSwitches, and the signals of a cluster. A refused file is skipped there and never empties a list or prints an error. The one exception is its own: `hetzner vswitch delete` offers nothing while any vSwitch file is broken, because the command would refuse. Whoever comes second gives its fixtures `ci`, `logs` and `broken` in `names_test.go` their `name`.
+- **[#1780](https://github.com/a-h-i/autark8s/pull/1780)** has Tab read more names: the vSwitches, and the signals of a cluster. Its filter stays as it is, so Tab offers `Ci` and the command refuses it. A refused file is skipped there and never empties a list or prints an error. The one exception is its own: `hetzner vswitch delete` offers nothing while any vSwitch file is broken, because the command would refuse. Whoever comes second gives its fixtures `ci`, `logs` and `broken` in `names_test.go` their `name`.
 - **[#1764](https://github.com/a-h-i/autark8s/issues/1764)**, `vswitch cluster add` and `remove`, takes both of its names through this rule.
 
 ## The release note
@@ -227,13 +231,11 @@ A throwaway build of the lookup, the folder reads, the order in `validate` and t
 One file in `docs/releases/unreleased/`, read by the reviewer against [the design](../design.md#a-cluster-that-runs-under-a-refused-name). It has an `Action`. It says:
 
 - **What is refused:** a cluster, host or vSwitch file with a bad name, or with another name, by every command that uses it. `autark8s check` refused both already.
-- **What to do before updating:** `autark8s check --only topology-schema` lists the files Git does not ignore. Look at all of them, because a file nobody named can stop a command: one cluster file with a wrong name stops every `cluster add`, and one vSwitch file stops `cluster sync` for every cluster, `--check` and `--files-only` included.
+- **What to do before updating:** `autark8s check --only topology-schema` lists the files Git does not ignore. Look at all of them, because a file nobody named can stop a command: one cluster file with a wrong name stops every `cluster add` and every `host remove`, and one vSwitch file stops `cluster sync` for every cluster, `--check` and `--files-only` included.
 - **How to repair:** for another name, correct the one that is wrong. For a bad name on something never built, rename by hand. `update` renames nothing.
 - **What holds the name:** the file and its `name`, the files that list it, `autark8s.yaml`, the cluster's folders and secrets, the VMs and the OpenTofu state.
 - **For a cluster that runs under a bad name:** it keeps running, it can't be renamed in place, and the new release's commands refuse it. Stay on the release you have, move to a cluster with an allowed name, then update.
 - **Not in it:** steps to rename something that runs, since nobody has tried them, and `host remove`, which is for a host that is gone or retired.
-
-**Recommended beside that:** name `host remove` too, which one cluster file with a wrong name stops. Someone meets it on the day a host died.
 
 ## How it is shown
 
@@ -259,11 +261,3 @@ One file in `docs/releases/unreleased/`, read by the reviewer against [the desig
 - **`host add` with `all`, `hosts` or `localhost`:** iteration 2.
 - **`host pull` against a server.** Its test has a stub ssh today, and nothing it does there changes.
 - **What the shell checks and the OpenTofu module think of a name.** They keep their own rules.
-
-## Open
-
-The pages do not settle these, and an adopter sees each. Nothing above decides them.
-
-1. **Does Tab offer `Ci`?** [The table](../design.md#names) says that Tab leaves out a bad name, which its filter did when the table was written. #1780 widens the filter on purpose, and its page rejects "only the names the schemas allow": after it, Tab offers `Ci`, and with this iteration every command refuses it. **Recommended:** leave it out, by the rule, in the lists of clusters and hosts only. It opens no file, and the filter against shell code stays one. It changes a sentence of #1780's page.
-2. **What does `check` print for a file with a wrong name and another fault?** Today only the other fault. With the name checked first and nothing more, only the name. `check` is to [list every failure](../decisions.md#a-command-is-refused-for-what-it-uses-and-warned-about-the-rest), but the table says only that it "fails, as today". **Recommended:** `check` prints both, the name first, and every other command the name alone.
-3. **What does a file with no `name` say?** It is refused, since a read never skips the name, but the message can't give both names. Most commands take such a file today, and `check` says `missing property 'name'`. **Recommended:** `topology/clusters/ci.yaml: it has no name, and the file is ci.yaml: add name: ci`.

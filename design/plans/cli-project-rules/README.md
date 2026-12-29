@@ -6,7 +6,7 @@ A plan, not a description of the repo: it holds what is not built yet.
 
 **Tracked by:** [#1779](https://github.com/a-h-i/autark8s/issues/1779). Iteration 1 settles it for the names of clusters, hosts and vSwitches.
 
-**Where it stands (2026-12-28):** the plan is approved and nothing is built. The scenarios of iteration 1 are written and wait for a yes, with three open cases.
+**Where it stands (2026-12-28):** the plan is approved and nothing is built. The scenarios of iteration 1 are written and wait for their independent review.
 
 | File                                                               | Holds                                                                                      |
 | ------------------------------------------------------------------ | ------------------------------------------------------------------------------------------ |
@@ -17,4 +17,4 @@ A plan, not a description of the repo: it holds what is not built yet.
 
 ## Open questions
 
-The six of the plan were answered on 2026-12-28, and the answers are in [decisions.md](decisions.md). Writing the scenarios of iteration 1 found [three more](iterations/1-names-scenarios.md#open), for the lead or the maintainer.
+None. The maintainer answered six on 2026-12-28 ([decisions.md](decisions.md)). The lead settled three more, found by writing the scenarios of iteration 1, as calls 13 to 15 of [design.md](design.md#calls-made-without-the-maintainer).
