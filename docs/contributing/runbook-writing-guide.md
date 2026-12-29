@@ -52,6 +52,11 @@ A runbook is followed by someone doing the work, often under pressure. It is a c
 
 - **It covers the case that was run,** and its opening says which. A reader outside it gets a [stop](#a-stop-says-how-to-stop-safely), never a branch nobody ran.
 - **It doesn't invent recovery steps for a fault nobody has seen.** Once it is seen, it gets a troubleshooting page that says what was seen. A guard against a known way to lose data stays, seen or not: the warning rule below decides.
+- **It says when there is no way back.** Some failures have already taken the data: every control plane gone and no snapshot, or the last copy unreadable. The page says so in a line, names what is left (restore a backup, install again), and stops.
+  - It is like the death of someone close. However much it hurts, at some point all that is left to do is to put their things in a box and go on. More steps don't bring anyone back, and they keep the reader from what can still be done.
+  - "Never lose data" is a rule for what our steps and commands do. Keeping an app's data through the loss of a host or a cluster is the app's part, with [replicas](../runbooks/add-an-app.md) and backups outside the cluster.
+  - A command refuses only while something better can be done first, and names it. Where nothing can, it does what is still possible and says what is lost.
+  - "Out of scope" is a full answer.
 - **It doesn't decide what is the operator's to decide.** Their workloads, data and environment are theirs: the page says where to look and leaves the judgement. "Inspect the cluster: its nodes, deployments and pods", not a rule for which of their pods to delete.
 - **It doesn't say how another system behaves** unless a step depends on it and a run showed it.
 - **A warning stands wherever ignoring it can lose data or leave the reader with no way on,** and only there: among many, the one that matters is missed. A review that asks for a sentence says which of the two it prevents.
