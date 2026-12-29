@@ -1,43 +1,58 @@
 # One way to write YAML: findings
 
-What [yaml-writes.md](yaml-writes.md) rests on, read from `main` at `3f04c46d` and from #1842 at `b8c7877d`. Paths are below `cli/internal/`. Losses marked "run" were seen with a throwaway test or the built CLI, outside the repository.
+What [yaml-writes.md](yaml-writes.md) rests on, read from `main` at `3f04c46d` and from #1842 at `804d9e48`. Paths are below `cli/internal/`. Losses marked "run" were seen with a throwaway test or the built CLI, outside the repository. An independent review checked this page against the code, and what it found is worked in.
 
 In short: six ways to write, and the most used one, the library's encoder, changes lines nobody touched. The library can't be told otherwise.
 
 ## Files a person edits
 
-| File                             | Written by                                                                                                                                                                                                           | How                                                                          | Saved                                                                      |
-| -------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------- | -------------------------------------------------------------------------- |
-| `autark8s.yaml`                  | `admin add` and `remove` (`project/admin.go:162`, `:340`), `repo set` and `host-keys` (`project/repo.go:39`), `observability set` and `unset` (`project/ingest.go:195`), `cluster add` (`project/clusteradd.go:356`) | Nodes, then the encoder, through `editProject` (`project/admin.go:396`)      | In place (`yamledit/yamledit.go:33`)                                       |
-| `topology/vswitches/*.yaml`      | `hetzner vswitch sync` (`project/switch_refresh.go:192`, `:271`)                                                                                                                                                     | Nodes, then an encoder of its own                                            | Checked for a change, moved aside, linked in (`project/switch_file.go:89`) |
-| The same                         | `vswitch cluster add` and `remove` (#1842, `project/switch_clusters.go`)                                                                                                                                             | Lines cut from the text, then nodes and the encoder                          | The same, after the schema check                                           |
-| `topology/clusters/*.yaml`       | `cluster signal add` and `remove` (`topology/signals_edit.go:23`)                                                                                                                                                    | Text by position                                                             | In one step; follows links (`cmd/cluster/signal.go:184`)                   |
-| The same                         | `host remove` (`hostremoval/edit.go:20`)                                                                                                                                                                             | Nodes, then the encoder, then read back                                      | In one step (`hostremoval/run.go:73`)                                      |
-| `topology/hosts/*.yaml`          | `host pull` (`project/hostpull.go:57`)                                                                                                                                                                               | Text: the `hardware` block replaced                                          | In place, after a read-back                                                |
-| A cluster's `kustomization.yaml` | `cluster component add` (`project/component.go:112`), `cluster sync` (`entail/entail.go:282`, `entail/trust.go:54`, `entail/alloy.go:165`, `:436`)                                                                   | Nodes, then the encoder (`kustomization/kustomization.go:39`, `:64`, `:125`) | In place                                                                   |
-| A cluster's Flux entry           | `cluster component add` (`project/entry.go:16`)                                                                                                                                                                      | Nodes, then the encoder                                                      | In place                                                                   |
-| Talos patches                    | `cluster patch add` (`project/patch.go:46`)                                                                                                                                                                          | A new file, never an edit                                                    | Refuses one that exists                                                    |
+| File                                                                           | Written by                                                                                                                                                                                                           | How                                                                               | Saved                                                                           |
+| ------------------------------------------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------- | ------------------------------------------------------------------------------- |
+| `autark8s.yaml`                                                                | `admin add` and `remove` (`project/admin.go:162`, `:340`), `repo set` and `host-keys` (`project/repo.go:39`), `observability set` and `unset` (`project/ingest.go:195`), `cluster add` (`project/clusteradd.go:356`) | Nodes, then the encoder, through `editProject` (`project/admin.go:396`)           | In place (`yamledit/yamledit.go:33`)                                            |
+| `topology/vswitches/*.yaml`                                                    | `hetzner vswitch sync` (`project/switch_refresh.go:250`, `:277`)                                                                                                                                                     | Nodes, then an encoder of its own                                                 | Checked for a change, moved aside, linked in (`project/switch_file.go:89`)      |
+| The same                                                                       | `vswitch cluster add` and `remove` (#1842, `project/switch_clusters.go`, `switch_keeps.go`)                                                                                                                          | Nodes and the encoder; a removal cuts the lines from the text first, where it can | The same, after the schema check and one that no other value or comment is lost |
+| The same                                                                       | `hetzner vswitch delete` (`hetzner/vswitch_sync.go:412`)                                                                                                                                                             | The file is removed once Robot confirms                                           | The same guard                                                                  |
+| `topology/clusters/*.yaml`                                                     | `cluster signal add` and `remove` (`topology/signals_edit.go:23`)                                                                                                                                                    | Text by position                                                                  | In one step; follows links (`cli/autark8s/cmd/cluster/signal.go:180`)           |
+| The same                                                                       | `host remove` (`hostremoval/edit.go:20`)                                                                                                                                                                             | Nodes, then the encoder, then read back                                           | In one step (`hostremoval/run.go:78`)                                           |
+| `topology/hosts/*.yaml`                                                        | `host pull` (`project/hostpull.go:57`)                                                                                                                                                                               | Text: the `hardware` block replaced                                               | In place, after a read-back                                                     |
+| A cluster's `kustomization.yaml`                                               | `cluster component add` (`project/component.go:112`), `cluster sync` (`entail/entail.go:282`, `entail/trust.go:54`, `entail/alloy.go:165`, `:436`)                                                                   | Nodes, then the encoder (`kustomization/kustomization.go:39`, `:64`, `:125`)      | In place                                                                        |
+| A cluster's Flux entry                                                         | `cluster component add` (`project/entry.go:16`)                                                                                                                                                                      | Nodes, then the encoder                                                           | In place                                                                        |
+| Talos patches                                                                  | `cluster patch add` (`project/patch.go:46`)                                                                                                                                                                          | A new file, never an edit                                                         | Refuses one that exists                                                         |
+| The shared settings' `kustomization.yaml`, and the image automation's settings | `update` (`update/repo_block.go:130`, `:157`)                                                                                                                                                                        | A new file, and an entry added by nodes                                           | In place                                                                        |
 
-New files are written from templates and never over a file: `project/host.go:136`, used by `init`, `cluster add`, `host add` and `vswitch add`. They are iteration 2.
+New files are written from templates and never over a file: `project/host.go:136`, used by `init`, `cluster add`, `host add` and `vswitch add`, and the starters of a component (`project/component.go:87`). They are iteration 2.
+
+**What fails halfway** (read, and the first one run):
+
+- **`cluster add` can erase someone else's edit.** It keeps the project file's text before it starts, and puts that back on any error (`project/clusteradd.go:336`, `project/kept.go:43`). Another writer's `concurrent: 1`, saved before a step failed, was gone afterwards. A save that refuses would trigger the same undo.
+- **`cluster component add`** checks the layers, writes the starters, changes the layers, and only then edits the Flux entry (`project/component.go:79` to `:125`). An entry it can't edit leaves the rest changed.
+- **`entail`** writes secrets and passwords, and then runs its edits on the disk one after another (`entail/entail.go:387` to `:421`).
+- **`host pull`** reads the host's file again after it measured the server (`project/hostpull.go:38`), so an edit made in between is not noticed.
 
 ### The steps of `update`
 
-| How                             | Steps                                                                                                                                                                                                                                                                         |
-| ------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Nodes, then the encoder         | `update/state_default.go:34`, `certificate_issuers.go:49`, `repo_block.go:164` and `:196`, `generated_folder.go:75`, `left_behind.go:109` when its text edit can't; `kustomization` in `observability_ingest.go:264`, `:427`, `:431` and `cluster_certificate_issuers.go:138` |
-| Text by position or by line     | `raise.go:46` with `collections.go` and `pins_yaml.go:25`, `yamlblock.go:72`, `cluster_resolvers.go:74`, `host_setting.go:49`, `left_behind.go:81` and `:104`, `cluster_certificate_issuers.go:173`                                                                           |
-| Three texts merged, or a rename | `merge.go:96`, `rename_text.go:44`                                                                                                                                                                                                                                            |
+| How                             | Steps                                                                                                                                                                                                                                                                                 |
+| ------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Nodes, then the encoder         | `update/state_default.go:34`, `certificate_issuers.go:49`, `repo_block.go:164` and `:196`, `generated_folder.go:75`, `left_behind.go:109` when its text edit can't; `kustomization` in `observability_ingest.go:264`, `:427`, `:431` and `cluster_certificate_issuers.go:138`, `:145` |
+| Text by position or by line     | `raise.go:46` with `collections.go` and `pins_yaml.go:25`, `yamlblock.go:72`, `cluster_resolvers.go:74`, `host_setting.go:49`, `left_behind.go:81` and `:104`, `cluster_certificate_issuers.go:173`, `observability_ingest.go:447`                                                    |
+| Three texts merged, or a rename | `merge.go:96`, `rename_text.go:44`                                                                                                                                                                                                                                                    |
+| A generated file, whole         | `repo_block.go:123`, `cluster_issuers.go:74`, `cluster_certificate_issuers.go:129` and `:133`, `generated_folder.go:164`, `observability_ingest.go:251`                                                                                                                               |
 
-**Nine places edit text by position or by line today:** `cluster signal`, `host pull`, #1842's cut, and six in `update` (the pins and collections count as one, `left_behind.go` as one).
+**Ten places edit text by position or by line,** nine without #1842: `cluster signal`, `host pull`, #1842's cut, and seven in `update`. The pins, the collections and `raise.go` count as one, and so does `left_behind.go`.
+
+Not all of these are safe:
+
+- **Two steps change a value they don't name** (run): `stateSignals` (`observability_ingest.go:435`) and `stateCertificateIssuers` (`cluster_certificate_issuers.go:148`) cut the line ends at the end of the file before they add their block. A text there written with `|+` and ending in three line ends came back with one. They check only that their own block is there. In a file with Windows line ends, the first adds lines with the other kind.
+- **The pins are written from bytes read earlier,** with no look at the file (`pins.go:141` to `:167`). Both callers read right before they write (`snapshot.go:349`, `module_digest.go:15`), so the gap is short.
 
 ## Files a person does not edit
 
-| File                                                     | Written by                                        | How                                                                                              |
-| -------------------------------------------------------- | ------------------------------------------------- | ------------------------------------------------------------------------------------------------ |
-| `generated/` of a cluster, and the shared settings       | `cluster sync` (`entail/entail.go:426`)           | The whole file, with a line that says not to edit it                                             |
-| `.sops.yaml`                                             | `project/sops.go:78`                              | A template, the whole file. A comment a person added is lost, and its header says not to edit it |
-| `*.sops.yaml`                                            | `secrets/secrets.go:197`, `secrets/recipients.go` | The `sops` program                                                                               |
-| The inventory, the access files, the bootstrap manifests | `ansible/`, `access/`, `bootstrap/`               | The whole file, outside the project's tracked files                                              |
+| File                                                                        | Written by                                                  | How                                                                                                                                            |
+| --------------------------------------------------------------------------- | ----------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------- |
+| `generated/` of a cluster, and the files of the shared settings that say so | `cluster sync` (`entail/entail.go:407`)                     | The whole file, with a line that says not to edit it                                                                                           |
+| `.sops.yaml`                                                                | `project/sops.go:87`                                        | A template, the whole file. A comment a person added is lost, and its header says not to edit it                                               |
+| `*.sops.yaml`                                                               | `secrets/secrets.go:98`, `:135`; `secrets/recipients.go:78` | The `sops` program. The first stages its files and renames them once all are ready and none has changed; the second lets `sops` write in place |
+| The inventory, the access files, the bootstrap manifests                    | `ansible/`, `access/`, `bootstrap/`                         | The whole file, outside the project's tracked files                                                                                            |
 
 ## What each way keeps and loses
 
@@ -56,7 +71,18 @@ New files are written from templates and never over a file: `project/host.go:136
 | A first `---`, Windows line ends | Lost                                                                                 | Kept                                     |
 | `<<: *a`                         | Becomes `!!merge <<: *a`                                                             | Kept                                     |
 
-Run on the YAML of `examples/reference`, the encoder changes 13 of 146 files with no edit at all, and 243 of their lines. All eight topology files are among them: 36 of 67 lines of `ci.yaml`, 69 of 101 of `production.yaml`, 4 of 12 of `ingress.yaml`.
+Run on the YAML of `examples/reference`, the encoder changes 13 of 146 files with no edit at all. Counted by `git diff --numstat`, that is 34 lines added and 243 removed:
+
+| File                 | Added | Removed | Lines before |
+| -------------------- | ----- | ------- | ------------ |
+| `production.yaml`    | 6     | 69      | 100          |
+| `epyc-7502.yaml`     | 4     | 66      | 91           |
+| `observability.yaml` | 4     | 47      | 74           |
+| `ci.yaml`            | 4     | 36      | 66           |
+| `ingress.yaml`       | 4     | 4       | 11           |
+| Each of three hosts  | 3     | 3       | 29           |
+
+Removed lines outnumber added ones because blank lines go, and maps over several lines are folded into one.
 
 Seen by command (run):
 
@@ -64,7 +90,20 @@ Seen by command (run):
 - **`hetzner vswitch sync`,** with `subnets: # routes` and none at Robot: the same, with `[]`. Without that, a removed subnet takes a comment that stands apart above it.
 - **`repo set`:** `SetRepo` has the same fault when it is given no host keys. No command was found that gives it none where the file has some.
 - **`host remove`:** a removed VM takes a comment that stands apart above it. An emptied `hosts:` with a comment is caught by the read-back, and the command refuses.
-- **`vswitch cluster remove` (#1842):** it keeps the comments, and an emptied map reads back. Blank lines and flow spacing still change in the whole file, because the encoder writes it after the cut.
+- **`vswitch cluster add` and `remove` (#1842):** a change that would lose a comment or a value is refused, and so are mixed line ends. Blank lines and flow spacing still change in the whole file, because the encoder writes it.
+
+**Removals differ on the comment directly above,** each with a test that holds it: #1842 and `kustomization.Remove` take it, `cluster signal remove` and `observability unset` keep it.
+
+**What `cluster signal` takes today** (run): any entry of a list in brackets over several lines, the last included; an empty `[]`, filled inside its brackets; a list with an alias in it, for adding another entry; Windows line ends, a lone CR, and text beyond ASCII. It refuses a list that is an alias or has an anchor, an anchored entry that is in use, and an empty `telemetry:`.
+
+## What a check has to know
+
+- **One read of a file is one document.** A plain `yaml.Unmarshal` returns the first and says nothing about the rest, so a lost second document goes unseen (run by the reviewer).
+- **A key that is there twice** parses as nodes without an error, and fails only when it is decoded into a value (run).
+- **A column counts characters:** the value in `é: {k: v}` is at column 4, and at byte 5 (run).
+- **Lines:** the parser ends a line at a lone CR too, and `yamledit.LineStart` only at LF (`yamledit/yamledit.go:149`).
+- **An anchor that changes, changes its aliases,** also those the edit did not name (run by the reviewer).
+- **`topology.Validate` gives one error** for the file, with its faults as lines of one text (`topology/validation.go:74`). The tree of faults it reads has the place and the kind of each, and they are not handed on.
 
 ## What the libraries can keep
 
@@ -79,7 +118,7 @@ For all four, one text was read and written back with no edit, and none came bac
 
 `yaml.v3` gives each node the line and column it **starts** at, and no end. A text edit has to find the end itself: by indent for a block, and by reading to the closing bracket or quote otherwise.
 
-## The trial of text edits
+## The trials of text edits
 
 A throwaway editor of 455 lines, with `set`, `remove` and `add`, a read-back of every result, and no dependency beyond `yaml.v3`. It was run on each entry of each single-document file of `examples/reference` whose kind the CLI edits: the settings, the topology files and the kustomizations, 50 files.
 
@@ -92,6 +131,7 @@ A throwaway editor of 455 lines, with `set`, `remove` and `add`, a read-back of 
 - **No edit changed more than one line that was there.** A removal leaves out the lines of its entry, and changes one more only when it empties the list.
 - **The refusals:** most are the first key of a map inside a list, such as `path` of a patch. No command removes one. The rest are text over several lines, and adding to such a map or to an empty list inside brackets.
 - **By hand** it was tried on an emptied commented key, comments that stand apart, Windows line ends, a missing last line end, and lists in brackets on one line and over several. The last entry of one over several lines was refused.
+- **A second trial,** by the reviewer, written apart and narrower on purpose, on the same 50 files: it made 765 of 804 changes of a value, and 653 of 1125 removals. It skipped the others, such as the only entry of a list and lists in brackets. Every result had the intended values and order. It did not compare comments.
 - **Not tried:** files of several documents, which it refuses and a Flux entry is one of; anchors and aliases beyond refusing them, tabs, and adopters' own files. The figures are from our own layout, which is kinder than theirs may be.
 
 The small fix was tried too: the comment of an emptied key moved to its value in `yamledit.Encode`. An emptied list and an emptied map then read back. The CLI's tests passed with it, but for two: one of `host remove` that expects the message of its own read-back, and one of the dashboards, which the copy did not hold.

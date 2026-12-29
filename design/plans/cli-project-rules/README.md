@@ -14,10 +14,7 @@ A plan, not a description of the repo: it holds what is not built yet.
 | [findings.md](findings.md)                                         | Every place a name comes in, the rules with more than one owner, the settings readers left |
 | [decisions.md](decisions.md)                                       | What the maintainer decided, and what was turned down                                      |
 | [iterations/1-names-scenarios.md](iterations/1-names-scenarios.md) | The scenarios of iteration 1, its entry points to tick off, and the tests that change      |
-| [yaml-writes.md](yaml-writes.md)                                   | Iteration 7: one way to write a YAML file a person edits                                   |
-| [yaml-writes-findings.md](yaml-writes-findings.md)                 | Every place the CLI writes YAML, what each keeps, what the libraries can do                |
-| [questions.md](questions.md)                                       | What the maintainer still decides, all of it on iteration 7                                |
 
 ## Open questions
 
-Five, on iteration 7 ([questions.md](questions.md)). For iterations 1 to 6 there are none. The maintainer answered six on 2026-12-28 ([decisions.md](decisions.md)). The lead settled three more, found by writing the scenarios of iteration 1, as calls 13 to 15 of [design.md](design.md#calls-made-without-the-maintainer).
+Five, on iteration 7, a draft: [yaml-writes.md](yaml-writes.md) is its design, [yaml-writes-findings.md](yaml-writes-findings.md) what it rests on, and [questions.md](questions.md) what the maintainer still decides. For iterations 1 to 6 there are none. The maintainer answered six on 2026-12-28 ([decisions.md](decisions.md)). The lead settled three more, found by writing the scenarios of iteration 1, as calls 13 to 15 of [design.md](design.md#calls-made-without-the-maintainer).

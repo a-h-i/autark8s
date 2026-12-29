@@ -338,7 +338,7 @@ Each is proven with the built CLI on a throwaway copy of the reference project, 
    - [#1764](https://github.com/a-h-i/autark8s/issues/1764) uses the rule of iteration 1. If it is built before this, it brings the shared conflict decision with it rather than one more copy.
 6. **Settings readers** merge section by section, when a change touches one. There is no pull request that rewrites them all. `trustroots` is given the listed roots, because it can't import `project`.
    - **Finished when** no production code outside `project` opens or decodes `autark8s.yaml`, except `update`, the shell and OpenTofu. [findings.md](findings.md#settings-readers-left-to-move) lists the readers left. Each merge takes its row out, and the plan's folder stays until the list is empty or the maintainer drops the rest.
-7. **One way to write YAML** (draft, [yaml-writes.md](yaml-writes.md)), for [#1834](https://github.com/a-h-i/autark8s/issues/1834). A command that edits a file a person also edits changes only its own lines. Four pull requests: the first two are built after iteration 1 and before 2, and 7.3 takes the edit of `host remove` out of iteration 5.
+7. **One way to write YAML** (draft, [yaml-writes.md](yaml-writes.md)), for [#1834](https://github.com/a-h-i/autark8s/issues/1834). A command that edits a file a person also edits changes only its own lines. Five pull requests: 7.1, 7.2 and 7.4a are built after iteration 1 and before 2, and 7.3 takes the edit of `host remove` out of iteration 5.
 
 ## Calls made without the maintainer
 
