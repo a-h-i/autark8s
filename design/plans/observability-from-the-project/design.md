@@ -11,10 +11,11 @@ Iterations 1 to 4 and the fix that made the ingest cluster's tenant its own name
 - One fact says where the project's telemetry goes, and a project that does not state it sends nothing, from its hosts as from its clusters.
 - A new writer needs nothing made by hand.
 - A writer of the project proves who it is with a token it renews itself. The project's own ingest keeps public keys only.
+- How long telemetry is kept is a fact of the project, not a patch on each store.
 
 ## Iterations
 
-The maintainer approved what follows on 2026-12-29. The order is 5, 7, 8, 9, then 6: the token sign-in builds on the derived folder of iteration 5, and iteration 6 only saves typing a key name. All of it is for v0.3.
+The maintainer approved what follows on 2026-12-29. The order is 5, 10, 7, 8, 9, 11, then 6 and 12. Retention and the token sign-in build on the derived folder of iteration 5. Iterations 10 and 11 would break a project after v0.3, so v0.3 may wait for them. Iterations 6 and 12 only add a command and hold nothing back.
 
 Passwords and tokens work side by side from iteration 7 until iteration 9, so the project works after each. What the spike of [#1748](https://github.com/a-h-i/autark8s/issues/1748) showed is in [the findings](findings.md#signing-in-with-tokens).
 
@@ -74,6 +75,69 @@ kubernetes/<ingest>/apps/lgtm/
 
 **Left to the builder:** the derived files' names; the wording of the notes.
 
+### 10. Retention stated in the project
+
+- **Outcome:** a person states how long a signal is kept, in the project, and edits no store's patch.
+- **Release:** v0.3, built after iteration 5.
+
+**What is stated**
+
+```yaml
+# autark8s.yaml
+observability:
+  retention:
+    clusters: { metrics: 30d, logs: 30d, traces: 14d, audit: 365d }
+    hosts: { metrics: 365d, logs: 365d, audit: 365d }
+
+# topology/clusters/<name>.yaml
+telemetry:
+  signals: [metrics, logs]
+  retention: { metrics: 14d, traces: 3d }
+```
+
+- **Every key is optional.** A signal that is not stated keeps the period above, which is today's. A cluster's signal that is not stated takes the project's.
+- **A period is whole days, `1d` or more, or `0` for forever.**
+- **Audit is a period of its own.** A shorter period for logs never shortens it.
+- **The hosts are one tenant** and have no traces. No host has a period of its own.
+- **Retention does not depend on the signals.** A cluster may state a period for a signal it does not send. At most `autark8s check` and sync note it, and neither fails.
+- **A writer from another project** keeps what `clusters` states.
+
+**What is derived**
+
+Sync writes one patch for each of the three stores into `apps/lgtm/generated/` of the ingest's cluster, with the rest of iteration 5.
+
+| Stated                    | Mimir              | Loki                                   | Tempo                |
+| ------------------------- | ------------------ | -------------------------------------- | -------------------- |
+| `clusters`                | the default limit  | the default period and the audit rule  | the default period   |
+| `hosts`                   | the tenant `hosts` | the tenant `hosts`, with an audit rule | nothing              |
+| a cluster's own `metrics` | that tenant        |                                        |                      |
+| a cluster's own `logs`    |                    | that tenant's period                   |                      |
+| a cluster's own `audit`   |                    | that tenant's audit rule               |                      |
+| a cluster's own `traces`  |                    |                                        | that tenant's period |
+
+- **The platform's files name no tenant any more.** Their `hosts` and `ci` overrides go, and their defaults stay as what an ingest without the derived folder gets.
+- **A person's own patch of a period still wins,** as any patch listed in their `kustomization.yaml` does.
+- **A period that becomes shorter is named by sync** before anything is written: the tenant, the signal, the old and the new period, and that data older than the new one is deleted for good once the change reaches the cluster.
+- **An ingest outside the project:** nothing is derived. The commands warn that the stated retention has no effect here and refuse nothing, as a project may apply it elsewhere itself.
+
+**For a project of today,** in the v0.3.0 update:
+
+- A cluster named `ci` that sends to the project's own ingest gets `retention: { metrics: 14d, logs: 14d }` in its topology file, which is what the platform gave it ([#1905](https://github.com/a-h-i/autark8s/issues/1905)).
+- A person's own patch of a period is named, with the key that now states it. It is left in place.
+- The periods are derived in the same step, so the hosts' year is never missing between the release and the first sync.
+
+- **Shown by:** on the `full` stage, each store reports the stated periods for the default, for `hosts` and for a cluster with its own, traces among them, with no pod restarted by hand. Sync names a shorter period before it writes. The reference project and the fixtures state nothing and keep today's periods.
+- **Watch:**
+  - **The `hosts` year leaves the platform's files.** An ingest whose derived folder is behind would keep the hosts' data 30 days, and what goes is gone. The update derives, and `cluster-files` fails while the folder is behind.
+  - **Loki:** a tenant with an audit rule of its own no longer reads the default one, so every derived tenant rule list carries the audit rule. A rule's period is a day or more ([findings](findings.md#retention-in-the-three-stores)).
+  - **Tempo:** a tenant's override does not merge with the defaults, so it repeats what the platform's defaults hold, and the two must not drift. This path has no call site or test in the repo today.
+  - **Forever:** Mimir and Loki take `0`. Tempo and Loki's audit rule do not, so there the derivation writes a period of a hundred years.
+  - **A cluster's `telemetry` allows only `signals` today:** the schema, the reader, the signal editor and the v0.2.4 update step all assume it.
+  - A cluster named `hosts` is refused by `cluster add` alone, and would share the hosts' tenant.
+  - Nothing on the `full` stage is old enough to be deleted. That a shorter period deletes is read in the stores' source, not seen.
+
+**Left to the builder:** the derived patches' names; the wording of the notes; how the derivation learns the old period.
+
 ### 7. Clusters sign in with tokens
 
 - **Outcome:** a cluster of the project sends to the project's own ingest with no credential kept for it.
@@ -124,6 +188,15 @@ kubernetes/<ingest>/apps/lgtm/
   - A writer from another project that sends with a password has to hand over a public key first. The update names each one and stops.
   - A running stack going through the update can only be shown at the release candidate.
 
+### 11. LGTM comes with the ingest
+
+- **Outcome:** stating the ingest brings its stack. Nobody adds `app:lgtm` by hand.
+- **Holds:**
+  - `app:lgtm` leaves the components a person adds. The stated ingest brings it, as it brings Alloy.
+  - Sync adds it once what it needs is there (volumes, DNS, the buckets and their key), and until then names what is missing.
+  - Nothing removes it by itself. When the ingest moves to another cluster or outside the project the old stack keeps running, and `autark8s check` warns about it without failing.
+- **Release:** v0.3, built after iteration 9. Designed when it is reached.
+
 ### 6. Slack by command
 
 - **Outcome:** nobody types a key name into the Slack secret.
@@ -134,9 +207,10 @@ kubernetes/<ingest>/apps/lgtm/
   - `add` is refused until the ingest's cluster runs LGTM, and for a tenant with a file of its own, which it names.
 - **Release:** v0.3.
 
-### Later, not designed
+### 12. Retention by command
 
-- **Sync adds LGTM to the ingest's cluster by itself** (the maintainer's idea, 2026-12-29). After iteration 9.
+- **Outcome:** nobody edits YAML to change a period.
+- **Holds:** `autark8s observability retention set`, beside the other observability commands. Designed when it is reached.
 
 ## Calls made without the maintainer
 

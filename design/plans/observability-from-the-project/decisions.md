@@ -82,3 +82,49 @@ The decisions behind [a cluster's Alloy](../../observability/observability.md#wh
 
 - **Decided (maintainer, 2026-12-29):** the commands that make passwords are removed once the writers sign in with tokens.
 - **Why:** making them by command was right for the scheme of the time, and it carries the project until the update replaces it.
+
+## Retention
+
+### Retention is stated in the project
+
+- **Decided (maintainer, 2026-12-29):** `observability.retention` in `autark8s.yaml` holds a period for each signal, for the clusters and for the hosts. A cluster overrides its own under `telemetry.retention`. Every key is optional and an absent one means today's period. It goes into v0.3, which may wait for it.
+- **Why:** a period was a patch on up to three stores, written by hand. After v0.3 the change would break projects and wait for v0.4.
+- **Rejected:** a period for a single host: the hosts are one tenant. A required key: a project that states nothing should not change.
+
+### Zero means forever, and periods are whole days
+
+- **Decided (maintainer, 2026-12-29):** a period is whole days, or `0` for forever.
+- **Why:** a person who wants to keep everything should be able to say so.
+- **Rejected:** no way to say forever, which the lead proposed because the stores disagree on what zero means. The derivation hides that instead.
+
+### Traces can be overridden for a cluster
+
+- **Decided (maintainer, 2026-12-29):** a cluster states its own period for traces, like the other signals.
+- **Why:** the environments of one application (dev, staging, prod) need different periods for traces, and that is wanted today.
+- **Rejected:** traces for the whole project only, which the lead proposed because Tempo's override for a tenant is untested here.
+
+### Retention does not depend on the signals
+
+- **Decided (maintainer, 2026-12-29):** a cluster may state a period for a signal it does not send. `autark8s check` and sync say so at most, and do not fail.
+- **Why:** the two facts change at different times, and a period stated early does no harm.
+
+### The platform names no tenant's period
+
+- **Decided (maintainer, 2026-12-29):** the `ci` and `hosts` overrides leave the platform's files. The hosts' year is the default of `hosts`, and the update writes 14 days into the topology file of a cluster named `ci` ([#1905](https://github.com/a-h-i/autark8s/issues/1905)).
+- **Why:** a period for a name the platform fixed applied to whichever cluster had that name.
+
+### A person's own patch of a period wins
+
+- **Decided (maintainer, 2026-12-29):** a retention patch a person listed themselves still applies over the derived one. The update names it and the key that now states it.
+- **Why:** it is their file, and removing it could shorten a period and delete data.
+
+### Retention by command comes after
+
+- **Decided (maintainer, 2026-12-29):** `retention set` is planned as a follow-up, to go with the other observability commands. The first version is an edit and a sync.
+
+## LGTM
+
+### LGTM comes with the ingest, in v0.3
+
+- **Decided (maintainer, 2026-12-29):** the stated ingest brings the LGTM stack to its cluster, once what it needs is there. Nothing removes it by itself. It is built after iteration 9 and v0.3 may wait for it.
+- **Why:** it changes how a project gets its stack, which after v0.3 would wait for v0.4.

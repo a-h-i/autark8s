@@ -27,6 +27,18 @@ Read on 2026-12-29 in the source of Mimir 3.2.7, the version of the pinned chart
 - The platform keeps the configs in local storage (`cli/internal/component/starters/lgtm/alertmanager-patch.yaml:18-21`), which is read-only (`pkg/alertmanager/alertstore/local/store.go`, `SetAlertConfig`). The store fails, and Mimir answers that tenant's requests with a 500, "Failed to initialize the Alertmanager".
 - A config that is there and blank takes the fallback without a write (`multitenant.go`, `setConfig`).
 
+## Retention in the three stores
+
+Read on 2026-12-29 in the platform's files and upstream's source. Nothing was rendered or run.
+
+- **Today's periods are in the platform's files:** Mimir 30 days with `ci` at 14 days and `hosts` at a year (`kubernetes/apps/lgtm/mimir/helmrelease.yaml:271-280`); Loki 30 days, a year for `{log_type="audit"}` in every tenant, `ci` at 14 days and `hosts` at a year (`loki/helmrelease.yaml:121-137`); Tempo 14 days and no tenant named (`tempo/helmrelease.yaml:64`). No test pins a value.
+- **Loki applies the period in force to every stored chunk,** so a shorter period deletes logs already there (`pkg/compactor/retention/expiration.go`, `Expired`, at v3.7.0). Its retention page says a change is "not retroactive"; the source says otherwise. A period of zero keeps forever.
+- **Loki's stream rules:** a tenant with rules of its own does not read the default rules, and a rule's period is 24 hours or more ([research](../../research/loki.md#retention), not read again).
+- **Tempo takes a tenant's period when it is not zero,** and with a default of zero it marks every finished block for deletion (`tempodb/retention.go`, `retainTenant`, at v3.1.1). So Tempo has no value for forever.
+- **Tempo's override for a tenant replaces the defaults for it,** the span metrics' processors among them ([research](../../research/tempo.md#retention-and-per-tenant-overrides), not read again).
+- **Mimir:** a period of zero keeps forever, and the overrides are read again without a restart ([research](../../research/mimir.md#per-tenant-retention), not read again).
+- **Not checked:** whether a change of Tempo's overrides restarts its pods, and what a chart renders for any of this.
+
 ## Signing in with tokens
 
 From the spike of [#1748](https://github.com/a-h-i/autark8s/issues/1748), run on 2026-12-29 on the `full` stage with Envoy Gateway 1.10.1 and Alloy 1.23.0, a second cluster in kind, and a local gateway for the cases that break things. Its scripts are on the branch `ingest-sign-in-spike`. Seen live unless marked read.
