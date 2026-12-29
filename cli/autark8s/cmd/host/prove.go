@@ -29,11 +29,11 @@ func proveMirrorCommand() *cobra.Command {
 		Long: "Reads the host, whose `storage.system.on` names an array, over one SSH connection as `root`, and prints `PASS` when: " +
 			"every array on the system drives is RAID1, running, with a member up on every system drive and no rebuild under way; " +
 			"the root, `/boot`, `/boot/efi` and each volume group on the system array sit on those arrays; " +
-			"the boot loader is on every system drive, the same core image on each; " +
+			"the boot loader is on every system drive: on BIOS the same core image on each, on UEFI an active entry in the firmware's boot order for each drive's EFI partition, and none of this system's for a partition that is gone; " +
 			"and `/etc/mdadm.conf` names every array and `mdmonitor` is active. Otherwise it prints one line, `FAIL:` and what is wrong, and exits 1.\n\n" +
 			"`--degraded <drive id>` proves the host after that drive of the system array was failed, removed or replaced by a blank one: " +
 			"every array lacks exactly its member on that drive, runs, and the boot loader is checked on the other drives only.\n\n" +
-			"The drives are the host file's ids; nothing is found by an array's or a kernel name. Only a BIOS boot loader is checked: a UEFI host is refused. " +
+			"The drives are the host file's ids; nothing is found by an array's or a kernel name. " +
 			"The host is read, never changed, and no secret is needed.",
 		Example: "  autark8s host prove mirror xeon-w2145\n  autark8s host prove mirror xeon-w2145 --degraded ata-EXAMPLE_HDD_6TB_S0000002",
 		Args:    cobra.ExactArgs(1),
