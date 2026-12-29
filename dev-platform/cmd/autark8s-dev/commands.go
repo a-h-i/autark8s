@@ -289,6 +289,7 @@ func (l *commandLine) servers() *cobra.Command {
 		l.textLeaf(l.serverLogs, "logs <name-or-id> [--namespace <name>] [-f]", "read a server's log",
 			"Show the last 100 lines of a server's serial console, even after it stops.\n"+
 				"If the VM failed, show its journal first. Output may contain secrets."),
+		l.serverSSH(),
 		l.leaf(l.serverCommand, "stop <name-or-id> [--namespace <name>] [--json]", "shut a server down",
 			fmt.Sprintf("Shut a server down, cutting its power if its guest has not shut down within %d seconds.", protocol.StopLimit/time.Second)),
 		l.leaf(l.serverCommand, "start <name-or-id> [--namespace <name>] [--json]", "start a server again", "Start a server again from its drives."),
