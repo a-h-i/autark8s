@@ -398,7 +398,6 @@ After the cluster stage's steps and judgements it follows [Observability](../cap
 - **The cluster runs the released DNS driver,** as a cluster pulls it by its version. The commands run the tree's.
 - **The stop is judged with LGTM taken out of the project and nothing pushed,** as `observability unset` refuses while a cluster lists it. The stores stay, to be asked what arrives.
 - **What the run's project adds that the starter doesn't write,** so a pass doesn't show that a project without it works:
-  - the tenant `observability` in Grafana's data sources, with an Alertmanager file and a webhook of its own: the ingest's own cluster writes to that tenant whatever its name ([#1683](https://github.com/a-h-i/autark8s/issues/1683));
   - the sign-in service's port in Grafana's network policy ([#1684](https://github.com/a-h-i/autark8s/issues/1684));
   - the trusted roots for Grafana's sign-in.
 - **It doesn't show:**

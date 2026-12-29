@@ -54,7 +54,7 @@ An alert is a `PrometheusRule` in the repo, in the place that matches who should
   - Recorded series count against the tenant's series limit. A label that names something short-lived, such as `pod`, makes new series each time; keep it out of the rule's `by` unless a query joins on it.
 - **Hosts have no cluster to hold their rules,** so the observability cluster holds them.
   - A host rule carries the label `autark8s.org/tenant: hosts`, which the folder's `kustomization.yaml` puts on every file in it.
-  - The observability cluster's Alloy runs two rule syncs: one writes the rules without that label to the tenant `observability`, the other writes the rules with it to `hosts`. Without the label, a host rule would be evaluated against the cluster's data.
+  - The observability cluster's Alloy runs two rule syncs: one writes the rules without that label to the tenant named after the cluster, the other writes the rules with it to `hosts`. Without the label, a host rule would be evaluated against the cluster's data.
 - **`Watchdog` belongs to the observability cluster alone.** It is the one tenant whose config routes it to the dead man's switch; in any other it would notify people for ever.
 
 ### What is covered
@@ -115,7 +115,7 @@ Rules are evaluated by Mimir's ruler in the observability cluster, not where the
 - **Each config is a file in the observability cluster's folder,** one per tenant, which Mimir's Alertmanager loads. Each reads its webhook from a Secret, keyed by tenant. Pointing a tenant at another channel is a new webhook in its Secret.
   - Mimir's Alertmanager config API is off: it would return a tenant's config with its secrets rendered in, and nothing writes through it.
   - `/multitenant_alertmanager/configs`, which lists every tenant's config with no tenant needed, is refused by `mimir-gateway`, and only Mimir's and Loki's rulers and the gateway reach `mimir-alertmanager`'s HTTP port.
-- **A dead man's switch watches the observability cluster itself.** `Watchdog` always fires, and the tenant `observability` sends it every minute to a check-in service outside, through a webhook whose URL is a secret. The service notifies when the pings stop.
+- **A dead man's switch watches the observability cluster itself.** `Watchdog` always fires, and that cluster's own tenant sends it every minute to a check-in service outside, through a webhook whose URL is a secret. The service notifies when the pings stop.
   - Give the check a period and a grace of a couple of minutes each: a lost ping or two then raises nothing, and silence is noticed within about four minutes.
   - It also notifies during a planned restart that leaves alerting down for longer than that.
 
