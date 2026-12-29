@@ -68,6 +68,8 @@ With `--dead`, `survivor`, `lost` and `rebuild` lose quorum or every control pla
 
 - **A second dead host doesn't stop `host remove`:** it asks only the host it takes out.
 - **`kubectl` waits 10 seconds for each dead address of the API's name,** until sync corrects the name; `talosctl` doesn't.
+- **Dropping a control plane changes the Talos config of every node that stays,** because each names the address of every control plane. Sync writes their config ISOs again and restarts nothing. Moving keeps the addresses, so it changes no other node.
+- **`host configure` needs the package mirrors,** also in its dry run: one run ended there when a mirror did not answer for a moment.
 
 ## Quorum lost
 

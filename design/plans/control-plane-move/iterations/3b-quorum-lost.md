@@ -164,6 +164,7 @@ Status: approved by Ahmed, 2026-12-28, and built. It replaces scenario 6 as appr
 2. **6b is run without a snapshot too (Ahmed):** "surprises are abundant". **Rejected:** relying on its parts, which each ran alone.
 3. **A control plane that was shut off, is started, stays alone and says `no leader` stops the reader (Ahmed),** with the project unchanged. It has restarted, so it is scenario 5, whose snapshot command never finished. **Rejected:** treating it as 6a's survivor.
 4. **One dead host, and another control plane gone on a host that answers, has the steps of 6a (Ahmed),** and a run of its own, for the reason of choice 2.
+5. **After dropping, the page expects the config ISO of every VM that stays to be written again (Ahmed, 2026-12-29).** The first run with both dropped found it: the page answered no to its own plan. The next run applied that plan, and neither the survivor nor the worker restarted. **Rejected:** taking the offer to drop out of the page.
 
 ### Tried first
 
