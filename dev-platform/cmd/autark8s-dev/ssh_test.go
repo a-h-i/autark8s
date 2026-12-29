@@ -11,6 +11,7 @@ import (
 	"encoding/binary"
 	"encoding/json"
 	"fmt"
+	"io"
 	"net"
 	"net/http"
 	"net/netip"
@@ -23,7 +24,6 @@ import (
 	"time"
 
 	"golang.org/x/crypto/ssh"
-	"golang.org/x/crypto/ssh/knownhosts"
 
 	"github.com/a-h-i/autark8s/dev-platform/protocol"
 )
@@ -230,13 +230,28 @@ func hostKey(t *testing.T) ssh.Signer {
 	return signer
 }
 
+// ssh runs this as its ProxyCommand, so the test's server answers as port 22 of any address.
+func TestProxyToLoginServer(t *testing.T) {
+	to := os.Getenv("AUTARK8S_TEST_PROXY")
+	if to == "" {
+		return
+	}
+	conn, err := net.Dial("tcp4", to)
+	if err != nil {
+		os.Exit(1)
+	}
+	go func() { _, _ = io.Copy(conn, os.Stdin) }()
+	_, _ = io.Copy(os.Stdout, conn)
+	os.Exit(0)
+}
+
 func TestServerSSHChecksHostKeys(t *testing.T) {
 	client, err := exec.LookPath("ssh")
 	if err != nil {
 		t.Skip("there is no ssh client to check host keys with")
 	}
 	server := startLoginServer(t)
-	address := server.listener.Addr().(*net.TCPAddr)
+	const address = "198.51.100.21"
 	// The folders' names hold what ssh would otherwise split or expand.
 	files := filepath.Join(t.TempDir(), "server files %h")
 	home := filepath.Join(t.TempDir(), "my home")
@@ -247,8 +262,9 @@ func TestServerSSHChecksHostKeys(t *testing.T) {
 	}
 	t.Setenv("HOME", home)
 	own, user := filepath.Join(files, "known_hosts"), filepath.Join(home, ".ssh", "known_hosts")
+	// The line `autark8s host install` writes for a server on port 22: the address and the key, with no comment.
 	line := func(key ssh.Signer) string {
-		return knownhosts.Line([]string{address.String()}, key.PublicKey()) + "\n"
+		return address + " " + string(ssh.MarshalAuthorizedKey(key.PublicKey()))
 	}
 	first, second, stale := hostKey(t), hostKey(t), hostKey(t)
 	trust := func(key ssh.Signer) {
@@ -256,8 +272,9 @@ func TestServerSSHChecksHostKeys(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	loginEngine(t, webServer(files, "127.0.0.1", protocol.VMRunning), dev)
-	fakeSSH(t, fmt.Sprintf(`exec %s -F /dev/null -o Port=%d -o PubkeyAuthentication=no -o BatchMode=yes "$@"`, client, address.Port))
+	loginEngine(t, webServer(files, address, protocol.VMRunning), dev)
+	proxy := fmt.Sprintf("env AUTARK8S_TEST_PROXY=%s %s -test.run=^TestProxyToLoginServer$", server.listener.Addr(), os.Args[0])
+	fakeSSH(t, fmt.Sprintf(`exec %s -F /dev/null -o 'ProxyCommand=%s' -o PubkeyAuthentication=no -o BatchMode=yes "$@"`, client, proxy))
 	login := func(step string, key ssh.Signer, accepted bool) {
 		t.Helper()
 		server.key <- key
@@ -266,7 +283,7 @@ func TestServerSSHChecksHostKeys(t *testing.T) {
 		if accepted && (status != 7 || out != "root ran -n hello\n") {
 			t.Fatalf("%s: exit %d, output %q, error %q", step, status, out, stderr)
 		}
-		clearing := "autark8s-dev: if you expect the new key, as after a reinstall, clear the old one with: ssh-keygen -R 127.0.0.1 -f '" + own + "'\n"
+		clearing := "autark8s-dev: if you expect the new key, as after a reinstall, clear the old one with: ssh-keygen -R 198.51.100.21 -f '" + own + "'\n"
 		if !accepted && (status != 255 || out != "" || !strings.Contains(stderr, "Offending ") || !strings.HasSuffix(stderr, clearing)) {
 			t.Fatalf("%s: exit %d, output %q, error %q", step, status, out, stderr)
 		}
@@ -283,4 +300,11 @@ func TestServerSSHChecksHostKeys(t *testing.T) {
 	login("a key in neither file", second, false)
 	trust(second)
 	login("a key the user trusts", second, true)
+
+	third := hostKey(t)
+	login("another key in neither file", third, false)
+	if out, err := exec.Command("sh", "-c", "ssh-keygen -R "+address+" -f "+shellQuote(own)).CombinedOutput(); err != nil {
+		t.Fatalf("clearing: %v: %s", err, out)
+	}
+	login("after clearing", third, true)
 }
