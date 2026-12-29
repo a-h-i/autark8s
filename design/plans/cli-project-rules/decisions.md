@@ -18,18 +18,7 @@ All were decided by the maintainer on 2026-12-28: the owners, the refusing rule 
 
 ## Names
 
-### A bad file name is refused, and a person renames it
-
-- **Decided (the maintainer, 2026-12-28):** a cluster or host file whose name breaks the rule, such as `Ci.yaml`, is refused, and the message says what a name may be. `update` renames nothing. A release note says to rename by hand, and what holds the name ([design.md](design.md#a-cluster-that-runs-under-a-refused-name)).
-- **Applied (the lead, 2026-12-28):** to vSwitch files too, which share the grammar, and to every command, `host remove` included.
-- **Why:** the name is also in folders, secrets, VMs and state, so a rename of the file alone breaks a cluster that runs.
-- **Rejected:** a rename step in `update`. It can't change the names of VMs that run.
-
-### A file that says another name is refused by every command
-
-- **Decided (the maintainer, 2026-12-28):** `ci.yaml` with `name: other` is refused, by `host pull` and `host remove` for that host too. The message gives both names, and a release note says so.
-- **Applied (the lead, 2026-12-28):** to every file a command takes a fact from, such as a cluster `host remove` reads, and, for names known when the command starts, before any state is read. A destination typed at the prompt is checked when it is typed.
-- **Why:** either name may be the wrong one, and the way out is one line by hand.
+Built, with their reasons: [the project model](../../the-project-model.md#names-of-clusters-hosts-and-vswitches).
 
 ### `host add` refuses `all`, `hosts` and `localhost`
 

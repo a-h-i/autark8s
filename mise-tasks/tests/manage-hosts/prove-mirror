@@ -78,7 +78,7 @@ healthy() {
     for id in "$h1:$a" "$h2:$b"; do
       echo "boot440 ${id%%:*} 1 5000"
       echo "biosboot ${id%%:*} ${id##*:}4 5000 512"
-      echo "coreimage ${id%%:*} 161 $core"
+      echo "coreimage ${id%%:*} 161 $core $((161 * 512))"
     done
     echo "mount / dm-1"
     echo "mount /boot md1"
@@ -306,7 +306,7 @@ PASS" ]
 }
 
 @test "names the drive whose core image is not the one on the first drive" {
-  edit "s/^coreimage $h2 161 .*/coreimage $h2 161 $stale/"
+  edit "s/^coreimage $h2 161 .*/coreimage $h2 161 $stale 82432/"
   run autark8s host prove mirror mirror-a
   [ "$status" -eq 1 ]
   [ "$output" = "FAIL: the core image of $h2 differs from the one on $h1" ]
@@ -326,9 +326,16 @@ PASS" ]
   [ "$output" = "FAIL: cannot read the core image of $h2" ]
 }
 
+@test "names the drive whose core image was cut short, and by how much" {
+  edit "s/^\\(coreimage $h2 161 $core\\) .*/\\1 4096/"
+  run autark8s host prove mirror mirror-a
+  [ "$status" -eq 1 ]
+  [ "$output" = "FAIL: the core image of $h2 can't be read whole: 4096 bytes of 82432" ]
+}
+
 @test "--degraded compares no core image when one drive is left" {
   without_drive "$h2" sdb
-  edit "s/^coreimage $h1 161 .*/coreimage $h1 161 $stale/"
+  edit "s/^coreimage $h1 161 .*/coreimage $h1 161 $stale 82432/"
   run autark8s host prove mirror mirror-a --degraded "$h2"
   [ "$status" -eq 0 ] || {
     echo "$output"; return 1
@@ -557,6 +564,13 @@ STUB
   [ "$output" = "FAIL: cannot read mirror-a over SSH: ssh: connect to host 192.0.2.7 port 22: Connection timed out" ]
 }
 
+@test "gives up on a host that never ends its answer" {
+  printf '#!/bin/sh\necho "firmware bios"\nexec sleep 60\n' >"$bin/ssh"
+  MIRROR_LIMIT=1 run autark8s host prove mirror mirror-a
+  [ "$status" -eq 1 ]
+  [ "$output" = "FAIL: mirror-a did not answer within 1 seconds: a drive may not answer any more" ]
+}
+
 @test "fails when the answer is cut short" {
   edit '/^end$/d'
   run autark8s host prove mirror mirror-a
@@ -576,7 +590,7 @@ STUB
   [ "$output" = "autark8s: no host file for nope: topology/hosts/nope.yaml" ]
   run autark8s host prove mirror ../hosts/mirror-a
   [ "$status" -eq 1 ]
-  [ "$output" = 'autark8s: "../hosts/mirror-a" is not a host'\''s name' ]
+  [ "$output" = 'autark8s: "../hosts/mirror-a" is not a host'\''s name: lower-case letters, digits and dashes, starting with a letter' ]
 }
 
 @test "--degraded takes only a drive of the system array" {
@@ -589,6 +603,100 @@ STUB
   run autark8s host prove mirror mirror-a --degraded
   [ "$status" -eq 1 ]
   [[ "$output" == *"flag needs an argument: --degraded"* ]]
+}
+
+@test "names two ids of one drive" {
+  edit "s/^drive $h2 .*/drive $h2 sda/"
+  run autark8s host prove mirror mirror-a
+  [ "$status" -eq 1 ]
+  [ "$output" = "FAIL: the host file names one drive twice: $h1 and $h2 are both sda" ]
+}
+
+@test "takes no word for what an array does that the kernel doesn't have" {
+  edit 's/^\(md md2 .*action=\)idle/\1resyn/'
+  run autark8s host prove mirror mirror-a
+  [ "$status" -eq 1 ]
+  [ "$output" = "FAIL: cannot read what array md2 is doing: resyn" ]
+}
+
+@test "UEFI: --degraded fails when the loader of the drive that stays is gone" {
+  uefi degraded-absent
+  edit '/^loader .*almalinux.shimx64.efi$/d'
+  run autark8s host prove mirror mirror-u --degraded "$u2"
+  [ "$status" -eq 1 ]
+  [[ $output == "FAIL: the boot entry of $u1 names "*"shimx64.efi, which is not on the EFI partition" ]]
+}
+
+# LVM lists a volume that it was not told of as [unknown].
+@test "--degraded fails when a volume group is also on a volume outside the mirror" {
+  without_drive "$h2" sdb
+  edit 's/^pv vms dm-2$/&\npv vms [unknown]/'
+  run autark8s host prove mirror mirror-a --degraded "$h2"
+  [ "$status" -eq 1 ]
+  [ "$output" = "FAIL: the volume group vms does not sit on a mirror: it sits on [unknown]" ]
+}
+
+# on_the_host: the stub ssh runs what it is sent, on drives made of files, and answers with what that says of the core images.
+on_the_host() {
+  local d
+  export DISKS=$BATS_TEST_TMPDIR/disks
+  mkdir -p "$DISKS/dev/disk/by-id"
+  for d in sda sdb; do
+    : >"$DISKS/dev/$d"
+    head -c $((200 * 512)) /dev/zero | tr '\0' 'x' >"$DISKS/dev/${d}4"
+    printf '\241\000' | dd of="$DISKS/dev/${d}4" bs=1 seek=508 conv=notrunc status=none
+  done
+  ln -s ../../sda "$DISKS/dev/disk/by-id/$h1"
+  ln -s ../../sdb "$DISKS/dev/disk/by-id/$h2"
+  mkdir "$bin/host"
+  printf '#!/bin/sh\nfor d; do :; done\necho "${d##*/}4 21686148-6449-6e6f-744e-656564454649"\n' >"$bin/host/lsblk"
+  for d in findmnt pvs udevadm systemctl; do printf '#!/bin/sh\n' >"$bin/host/$d"; done
+  # What a failing read hands on: SHORT names the read of a core image that ends early, counted from 1.
+  cat >"$bin/host/dd" <<STUB
+#!/bin/bash
+if [[ " \$* " == *" skip=1 "* ]]; then
+  n=\$((\$(cat "\$DISKS/reads" 2>/dev/null || echo 0) + 1)); echo "\$n" >"\$DISKS/reads"
+  [[ \$n != "\${SHORT:-}" ]] || set -- "\${@/count=*/count=8}"
+fi
+# dd writes its last line in pieces, while the reader of its output has seen the end already.
+$(command -v dd) "\$@" 2>"\$DISKS/said.\$\$"
+rc=\$?
+printf %s "\$(cat "\$DISKS/said.\$\$")" >&2
+exec >&-
+sleep 0.2
+echo >&2
+exit "\$rc"
+STUB
+  cat >"$bin/ssh" <<'STUB'
+#!/bin/bash
+body=$(sed -e 's|/dev/disk/|'"$DISKS"'&|; s|"/dev/[$]bp"|"'"$DISKS"'/dev/$bp"|g; s/\[ -b /[ -e /; s|/sys/|'"$DISKS"'/sys/|g' <<<"${!#}")
+own=$(PATH=${0%/*}/host:$PATH bash -c "$body" | grep '^coreimage')
+grep -v '^coreimage' "$SCENARIO" | sed '$d'
+printf '%s\nend\n' "$own"
+STUB
+  chmod +x "$bin/host"/* "$bin/ssh"
+}
+
+@test "the host's own answer holds each core image, read once and whole" {
+  on_the_host
+  run autark8s host prove mirror mirror-a
+  [ "$status" -eq 0 ] || {
+    echo "$output"; return 1
+  }
+  [ "$(cat "$DISKS/reads")" -eq 2 ]
+}
+
+@test "a read of the core image that ends early fails, whichever read it is" {
+  local short
+  on_the_host
+  for short in 1 2; do
+    rm -f "$DISKS/reads"
+    SHORT=$short run autark8s host prove mirror mirror-a
+    [ "$status" -eq 1 ]
+    [[ $output == "FAIL: the core image of "*" can't be read whole: 4096 bytes of 82432" ]] || {
+      echo "$output"; return 1
+    }
+  done
 }
 
 @test "sends one ssh, unshared, with read commands only" {

@@ -35,6 +35,33 @@ type Target struct {
 	Kind, Name, Namespace string
 }
 
+// CheckAdd refuses a file that Add can't add the entries to, and writes nothing.
+func CheckAdd(path string, entries []Entry) error {
+	docs, err := yamledit.Read(path)
+	if err != nil {
+		return err
+	}
+	root, err := kustomizationRoot(path, docs)
+	if err != nil {
+		return err
+	}
+	for _, e := range entries {
+		if _, err := listOf(root, path, e); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// listOf is the list the entry goes in, made when the file lacks it.
+func listOf(root *yaml.Node, path string, e Entry) (*yaml.Node, error) {
+	list, err := yamledit.EnsureSeq(root, e.List)
+	if err != nil {
+		return nil, fmt.Errorf("%s: %w", path, err)
+	}
+	return list, nil
+}
+
 // Add adds the entries the file lacks, keeping its comments, and says how many it added.
 func Add(path string, edits []Entry) (int, error) {
 	added := 0
@@ -44,9 +71,9 @@ func Add(path string, edits []Entry) (int, error) {
 			return false, err
 		}
 		for _, e := range edits {
-			list, err := yamledit.EnsureSeq(root, e.List)
+			list, err := listOf(root, path, e)
 			if err != nil {
-				return false, fmt.Errorf("%s: %w", path, err)
+				return false, err
 			}
 			if hasEntry(list, e) {
 				continue

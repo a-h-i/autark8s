@@ -23,9 +23,9 @@ func TestParseHostIdentityRefusesAnInvalidIdentity(t *testing.T) {
 	for name, tc := range map[string]struct{ raw, want string }{
 		"no region":        {"name: a\naddress: 192.0.2.1\n", path + ":\n  - at '': missing property 'region'"},
 		"address":          {"name: a\nregion: r\naddress: nowhere\n", path + ":\n  - at '/address': invalid ipv4 format"},
-		"name":             {"name: A\nregion: r\naddress: 192.0.2.1\n", path + ":\n  - at '/name': failed pattern validation"},
+		"name":             {"name: A\nregion: r\naddress: 192.0.2.1\n", path + ": name is A, but the file is a.yaml: correct the one that is wrong"},
 		"null provider ID": {"name: a\nregion: r\naddress: 192.0.2.1\nprovider_id:\n", path + ":\n  - at '/provider_id': expected integer or string"},
-		"another's name":   {"name: b\nregion: r\naddress: 192.0.2.1\n", path + ": name is b, but the file is a.yaml"},
+		"another's name":   {"name: b\nregion: r\naddress: 192.0.2.1\n", path + ": name is b, but the file is a.yaml: correct the one that is wrong"},
 		"not YAML":         {"name: [", path + ": invalid YAML near line 1"},
 		"empty":            {"", path + ":\n  - at '': expected object"},
 		"two documents":    {"name: a\n---\nname: a\n", path + ": expected one YAML document"},

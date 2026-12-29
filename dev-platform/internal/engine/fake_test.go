@@ -910,6 +910,8 @@ type fakeContainers struct {
 	whenStarted func(unit string)
 	// whenStopping, when set, is called with each unit as its stop begins.
 	whenStopping func(unit string)
+	// unstoppable is a unit whose stop fails and leaves it as it was.
+	unstoppable string
 	// whenAsked, when set, is called as a DNS service is asked whether it answers.
 	whenAsked func()
 	// unreadable, when set, is a unit whose state can't be read.
@@ -1066,6 +1068,9 @@ func (c *fakeContainers) Stop(ctx context.Context, unit string) error {
 	defer c.mu.Unlock()
 	if c.whenStopping != nil {
 		c.whenStopping(unit)
+	}
+	if unit == c.unstoppable {
+		return errors.New("systemctl --user stop: exit status 1")
 	}
 	if ctx.Err() != nil {
 		return ctx.Err()

@@ -22,15 +22,15 @@ import (
 	"github.com/a-h-i/autark8s/cli/internal/topology"
 )
 
-// Look reads the project's topology, the host's part of every cluster's state, and whether the host answers. It changes no file of the project, and fails when any of them can't be read.
-func Look(ctx context.Context, env tool.Env, host string) (Seen, error) {
+// Look refuses a wrong name the choices or the folder hold, then reads the project's topology, the host's part of every cluster's state, and whether the host answers. It changes no file of the project, and fails when any of them can't be read.
+func Look(ctx context.Context, env tool.Env, host string, choices ...Choice) (Seen, error) {
 	hosts, err := topology.Hosts(env.Root())
 	if err != nil {
 		return Seen{}, err
 	}
-	seen := Seen{Host: host, Hosts: hosts}
-	if !topology.IsName(host) {
-		return Seen{}, topology.NotAHostName(host)
+	seen := Seen{Host: host, Hosts: hosts, Root: env.Root()}
+	if err := topology.CheckName(topology.HostKind, host); err != nil {
+		return Seen{}, err
 	}
 	if !slices.Contains(hosts, host) {
 		return Seen{}, topology.NoHostFile(host)
@@ -39,8 +39,15 @@ func Look(ctx context.Context, env tool.Env, host string) (Seen, error) {
 	if err != nil {
 		return Seen{}, err
 	}
+	checked, err := checkNames(host, names, choices, func(kind topology.Kind, name string) ([]byte, error) {
+		return topology.ReadNamed(env.Root(), kind, name)
+	})
+	if err != nil {
+		return Seen{}, err
+	}
+	seen.destinations = checked.destinations
 	for _, name := range names {
-		c, err := lookAt(ctx, env, name, host)
+		c, err := lookAt(ctx, env, name, host, checked.clusters[name])
 		if err != nil {
 			return Seen{}, fmt.Errorf("%s: %w\nif %s was never built, move %s out of that folder, run the command again, and put it back without %s in it",
 				name, err, name, topology.ClusterFile("", name), host)
@@ -57,11 +64,14 @@ func Look(ctx context.Context, env tool.Env, host string) (Seen, error) {
 	return seen, err
 }
 
-func lookAt(ctx context.Context, env tool.Env, name, host string) (Cluster, error) {
+// lookAt reads one cluster; raw is its file as its name was checked, or nil when it could not be read then.
+func lookAt(ctx context.Context, env tool.Env, name, host string, raw []byte) (Cluster, error) {
 	path := topology.ClusterFile(env.Root(), name)
-	raw, err := os.ReadFile(path)
-	if err != nil {
-		return Cluster{}, err
+	var err error
+	if raw == nil {
+		if raw, err = os.ReadFile(path); err != nil {
+			return Cluster{}, err
+		}
 	}
 	c := Cluster{Name: name, file: raw}
 	if c.Topology, err = topology.ParseCluster(path, raw); err != nil {
