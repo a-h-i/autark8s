@@ -97,6 +97,41 @@ func TestTheSignalsThatAClusterCanGainOrLose(t *testing.T) {
 	wantOffers(t, "the cluster", cmd, AddSignals, nil, []string{"broken", "ci", "logs"})
 }
 
+// onSwitches is a project with the clusters and vSwitches of the vswitch cluster scenarios, but no file for production.
+func onSwitches() map[string]string {
+	files := map[string]string{
+		"topology/vswitches/ingress.yaml": "name: ingress\nprovider_id: 42\nclusters: {ci: {addresses: []}, production: {addresses: []}}\n",
+		"topology/vswitches/storage.yaml": "name: storage\nvlan: 4001\nclusters: {observability: {addresses: []}}\n",
+		"topology/vswitches/spare.yaml":   "name: spare\nclusters: {}\n",
+	}
+	for _, c := range []string{"ci", "observability", "sandbox", "staging"} {
+		files["topology/clusters/"+c+".yaml"] = ""
+	}
+	return files
+}
+
+func TestTheClustersThatAVSwitchCanGain(t *testing.T) {
+	files := onSwitches()
+	files["topology/clusters/production.yaml"] = ""
+	cmd := inProject(t, files)
+	wantOffers(t, "add", cmd, AddToSwitch, nil, []string{"ingress", "spare", "storage"})
+	wantOffers(t, "add", cmd, AddToSwitch, []string{"ingress"}, []string{"sandbox", "staging"})
+	wantOffers(t, "add", cmd, AddToSwitch, []string{"ingress", "staging"}, []string{"sandbox"})
+	files["topology/vswitches/broken.yaml"] = "name: [\n"
+	cmd = inProject(t, files)
+	wantOffers(t, "add with a broken file", cmd, AddToSwitch, nil, []string{"ingress", "spare", "storage"})
+	wantOffers(t, "add with a broken file", cmd, AddToSwitch, []string{"ingress"}, nil)
+}
+
+func TestTheClustersThatAVSwitchCanLose(t *testing.T) {
+	files := onSwitches()
+	files["topology/vswitches/broken.yaml"] = "name: [\n"
+	cmd := inProject(t, files)
+	wantOffers(t, "remove", cmd, RemoveFromSwitch, nil, []string{"ingress", "storage"})
+	wantOffers(t, "remove", cmd, RemoveFromSwitch, []string{"ingress"}, []string{"ci", "production"})
+	wantOffers(t, "remove", cmd, RemoveFromSwitch, []string{"ingress", "ci"}, []string{"production"})
+}
+
 // link moves the project's file aside and leaves a link to it in its place.
 func link(t *testing.T, cmd *cobra.Command, path string) {
 	t.Helper()
@@ -123,6 +158,7 @@ func TestTabReadsNoLinkedFile(t *testing.T) {
 	link(t, cmd, "topology/vswitches/red.yaml")
 	wantOffers(t, "status with a linked file", cmd, Names(Switch), nil, []string{"blue"})
 	wantOffers(t, "delete with a linked peer", cmd, Names(DeletableSwitch), nil, nil)
+	wantOffers(t, "add with a linked vSwitch", cmd, AddToSwitch, []string{"blue"}, nil)
 	link(t, cmd, "topology/clusters/ci.yaml")
 	for what, complete := range map[string]cobra.CompletionFunc{"pools": Pool, "nodes": Node, "add": AddSignals, "remove": RemoveSignals} {
 		wantOffers(t, what, cmd, complete, []string{"ci"}, nil)
