@@ -35,6 +35,8 @@ type robotNames struct {
 	servers []nameServer
 	posts   []string
 	failAt  int
+	// cancelled is the number of the server Robot lists as cancelled.
+	cancelled int
 }
 
 func newRobotNames(t *testing.T) *robotNames {
@@ -61,7 +63,11 @@ func (f *robotNames) RoundTrip(r *http.Request) (*http.Response, error) {
 		resp.Body.Close()
 		var rows []string
 		for _, s := range f.servers {
-			rows = append(rows, s.response())
+			row := s.response()
+			if s.id == f.cancelled {
+				row = strings.Replace(row, `"cancelled":false`, `"cancelled":true`, 1)
+			}
+			rows = append(rows, row)
 		}
 		resp.Body = io.NopCloser(strings.NewReader("[" + strings.Join(rows, ",") + "]"))
 		return resp, nil
