@@ -1,10 +1,10 @@
-Status: draft
+Status: approved 2026-12-29 (the lead, under the maintainer's delegation for the iterations of this plan, after two rounds of independent review)
 
 # Cluster names in `autark8s.yaml`: scenarios
 
 Iteration 3 of [the plan](../design.md#the-iterations), for [#1779](https://github.com/a-h-i/autark8s/issues/1779). Two places in `autark8s.yaml` hold a cluster's name: `observability.ingest.cluster` and the keys of `clusters`. Both get [the name rule](../../../the-project-model.md#names-of-clusters-hosts-and-vswitches) of iteration 1. Lines are at `bb838245`.
 
-No question is open. [What `check` prints](#settled-by-the-lead) and [where the adopter's action goes](#the-release-note) are the lead's calls, for the maintainer to see at the outcome.
+No question is open. [What `check` prints](#settled-by-the-lead) and [where the adopter's action goes](#the-release-note) are the lead's calls, for the maintainer to see at the outcome. The rest is [settled by the specifier](#settled-by-the-specifier).
 
 ## What is wrong today
 
@@ -34,7 +34,7 @@ autark8s cluster add 1ci --host xeon-w2145 --api-hostname k8s.1ci.infra.example.
 
 ## What it prints
 
-All but the stop of `update` was printed by a trial build of this iteration, which is not in the pull request.
+A trial build of this iteration, which is not in the pull request, printed these lines, with two exceptions. The way out at the end of the lines for a name in the file was reworded after it, and no build has printed the stop of `update`.
 
 **A name given to `observability set`,** in the words of iteration 1:
 
@@ -51,12 +51,14 @@ autark8s: "mon-" can't be the ingest: its default address starts with the cluste
 **A name that is in the file already,** to every command that reads the ingest but `observability set` and `unset`. Each is one line:
 
 ```text
-autark8s: autark8s.yaml: observability.ingest.cluster: "1ci" is not a cluster's name: lower-case letters, digits and dashes, starting with a letter; name another with `autark8s observability set --cluster <name>`, or drop the ingest with `autark8s observability unset`
+autark8s: autark8s.yaml: observability.ingest.cluster: "1ci" is not a cluster's name: lower-case letters, digits and dashes, starting with a letter; name another with `autark8s observability set --cluster <name> [--url <url>]`, or, if no cluster needs Alloy or LGTM, drop the ingest with `autark8s observability unset`
 ```
 
 ```text
-autark8s: autark8s.yaml: observability.ingest.cluster: "mon-" can't be the ingest: its default address starts with the cluster's name, and a part of a host name has at most 63 characters and ends in a letter or a digit; name another with `autark8s observability set --cluster <name>`, or drop the ingest with `autark8s observability unset`
+autark8s: autark8s.yaml: observability.ingest.cluster: "mon-" can't be the ingest: its default address starts with the cluster's name, and a part of a host name has at most 63 characters and ends in a letter or a digit; name another with `autark8s observability set --cluster <name> [--url <url>]`, or, if no cluster needs Alloy or LGTM, drop the ingest with `autark8s observability unset`
 ```
+
+`set` states the whole ingest, so a `url` that is left out is lost. `[--url <url>]` is the hint in the line. The sentence "To keep an explicit ingest URL, pass it again with `--url <url>`." is in the docs (E9) and the release note.
 
 **`check`,** here with both faults and an unrelated one:
 
@@ -64,11 +66,11 @@ autark8s: autark8s.yaml: observability.ingest.cluster: "mon-" can't be the inges
 topology-schema:
   autark8s.yaml:
     - at '/dns/infra': additional properties 'colour' not allowed
-    - clusters.1ci: "1ci" is not a cluster's name: lower-case letters, digits and dashes, starting with a letter; if no cluster runs under it, correct or remove the key by hand
-    - observability.ingest.cluster: "1ci" is not a cluster's name: lower-case letters, digits and dashes, starting with a letter; name another with `autark8s observability set --cluster <name>`, or drop the ingest with `autark8s observability unset`
+    - clusters.1ci: "1ci" is not a cluster's name: lower-case letters, digits and dashes, starting with a letter; if this is a stray key and no cluster runs under it, correct or remove it by hand
+    - observability.ingest.cluster: "1ci" is not a cluster's name: lower-case letters, digits and dashes, starting with a letter; name another with `autark8s observability set --cluster <name> [--url <url>]`, or, if no cluster needs Alloy or LGTM, drop the ingest with `autark8s observability unset`
 ```
 
-**`update`,** where it would have to name `mon-` itself. The address is the one the project sends to today:
+**`update`,** where it would have to name `mon-` itself. The address is the one the project sends to today, when that is known and passes the check of `url`. Otherwise the line has `https://<host>` in its place, and never the unchecked text:
 
 ```text
   autark8s.yaml: the cluster mon- has Alloy's local writer, and "mon-" can't be the ingest: its default address starts with the cluster's name, and a part of a host name has at most 63 characters and ends in a letter or a digit: state where the telemetry goes, as `observability: {ingest: {url: https://observability.infra.example.com}}`
@@ -130,35 +132,35 @@ topology-schema:
 - **Then** `topology-schema` fails with [the text above](#what-it-prints): one line for each bad name, with the place, the rule and the way out
 - **Test:** unit, in `topology`, pure, two of them:
   - **The names:** `TestTheNameRuleAndTheSchemasAgree` runs its names through both places of the project schema, each alone in an otherwise valid file, the key as `<name>: {}`. The keys of `clusters` give the same answers as a cluster file's `name`. The ingest differs for `a-` and the name of 70 letters, which it refuses, and takes 63 letters and not 64. Red today for `1ci` in both places.
-  - **The words:** `Validate` of `autark8s.yaml` with the key alone, the ingest alone, and both beside an unrelated fault, comparing the whole text. Red today. A key such as `1 ci` is shown as `<key>`, as today.
+  - **The words:** `Validate` of `autark8s.yaml` with the key alone, the ingest alone, and both beside an unrelated fault, comparing the whole text. Red today. A name such as `1 ci` is shown as `<key>`, in the place and in the quoted reason, and the name itself is nowhere in the text.
 
 **5. `update` does not write an ingest that can't be one**
 
 - **Resolves:** the update stops where I can still say what I want, and not at the first command after it.
 - **Given** a project of v0.2.3 that states no ingest, whose cluster `mon-` has Alloy's local writer
 - **When** I run `autark8s update`, and it reaches v0.2.4
-- **Then** it stops with [the text above](#what-it-prints), and `autark8s.yaml` is as it was
-- **And** once I have stated the ingest as it says, `autark8s update --continue` goes on, and leaves the Alloy of `mon-` as it is
+- **Then** it stops with [the text above](#what-it-prints), and `autark8s.yaml` is as it was when the step began
+- **And** once I have stated the ingest as it says, `autark8s update --continue` goes on, and leaves the `controllers/kustomization.yaml` of `mon-` as it is
 - **Test:** two, both red today:
   - unit, in `project`: `SetIngest` with `mon-` is refused and leaves the file's bytes as they were.
-  - the step, in `update`, on the fixture its tests have (`v023Project`): the whole stop, no changed file named, the settings as they were, and then the step again with the stated `url`.
+  - the step, in `update`, on the fixture its tests have (`v023Project`): the whole stop, no changed file named, the settings as they were when it began. Then `Continue` with the stated `url`: it finishes, and the `controllers/kustomization.yaml` of `mon-` has the same bytes. A second case has a `base_remote_url` that fails the check: the stop has the placeholder, and not that text.
 - **How it was found:** the reviewer traced it in the source. It was then run on that fixture: `main` writes `mon-`, and the trial build refuses it with the settings unchanged. With the `url` stated by hand, the step finishes.
 
 ## The entry points
 
 Paths are below `cli/internal/`, and `cmd/` is `cli/autark8s/cmd/`.
 
-| #   | Place                                                     | What changes                                                                                                                                                                                             | Scenario |
-| --- | --------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------- |
-| E1  | `project/ingest.go:54` `Ingest.Check`                     | Asks `topology.CheckName`, then `dnsLabel`, each with its words. `set` calls it (`cmd/observability/observability.go:56`)                                                                                | 1        |
-| E2  | `project/ingest.go:107`, `:139` `ParseIngest`             | Adds the place and the way out. A second read, by its own name, leaves only the cluster's name unjudged, and keeps the check of the `url` and `checkMoved` (`:143`)                                      | 2, 3     |
-| E3  | `cmd/observability/observability.go:103`                  | `change` reads `from`, and nothing else, with that second read                                                                                                                                           | 3        |
-| E4  | `cmd/observability/observability.go:226` `describe`       | The old name and address go through `topology.Printable`: they are no longer known to be safe for a terminal                                                                                             | 3        |
-| E5  | `check/home/share/schemas/project.schema.json:21`, `:190` | `^[a-z]([a-z0-9-]{0,61}[a-z0-9])?$` for the ingest, `^[a-z][a-z0-9-]*$` for the keys                                                                                                                     | 4        |
-| E6  | `topology/validation.go:113`, `:121` `validate`           | For `autark8s.yaml`, the bad names come from the value it has decoded already, in place of the schema's own lines for them. No second read or decode. `field` (`:179`) still hides what is no plain name | 4        |
-| E7  | `project/ingest.go:195` `SetIngest`                       | Asks `Ingest.Check` before it edits                                                                                                                                                                      | 5        |
-| E8  | `update/observability_ingest.go:121`                      | Returns the refusal as a `Stop`, as `:108` does, and names `autark8s.yaml` as changed only once it is                                                                                                    | 5        |
-| E9  | `docs/project/settings.md:87`, `:121`                     | What each name may be                                                                                                                                                                                    |          |
+| #   | Place                                                     | What changes                                                                                                                                                                                                                       | Scenario |
+| --- | --------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------- |
+| E1  | `project/ingest.go:54` `Ingest.Check`                     | Asks `topology.CheckName`, then `dnsLabel`, each with its words. `set` calls it (`cmd/observability/observability.go:56`)                                                                                                          | 1        |
+| E2  | `project/ingest.go:107`, `:139` `ParseIngest`             | Adds the place and the way out. A second read, by its own name, leaves only the cluster's name unjudged, and keeps the check of the `url` and `checkMoved` (`:143`)                                                                | 2, 3     |
+| E3  | `cmd/observability/observability.go:103`                  | `change` reads `from`, and nothing else, with that second read                                                                                                                                                                     | 3        |
+| E4  | `cmd/observability/observability.go:226` `describe`       | The old name and address go through `topology.Printable`: they are no longer known to be safe for a terminal                                                                                                                       | 3        |
+| E5  | `check/home/share/schemas/project.schema.json:21`, `:190` | `^[a-z]([a-z0-9-]{0,61}[a-z0-9])?$` for the ingest, `^[a-z][a-z0-9-]*$` for the keys                                                                                                                                               | 4        |
+| E6  | `topology/validation.go:113`, `:121` `validate`           | For `autark8s.yaml`, the bad names come from the value it has decoded already, in place of the schema's own lines for them. No second read or decode. `field` (`:179`) still hides what is no plain name, in the quoted reason too | 4        |
+| E7  | `project/ingest.go:195` `SetIngest`                       | Asks `Ingest.Check` before it edits                                                                                                                                                                                                | 5        |
+| E8  | `update/observability_ingest.go:121`                      | Returns a refusal of `Ingest.Check` as a `Stop`, as `:108` does. Any other failure, such as a file that can't be written, stays an error. It names `autark8s.yaml` as changed only once it is                                      | 5        |
+| E9  | `docs/project/settings.md:87`, `:121`                     | What each name may be, and the sentence on keeping a `url`                                                                                                                                                                         |          |
 
 **Get scenario 2 with no change of their own:**
 
@@ -187,7 +189,7 @@ Added to the body:
 
 Added to the action:
 
-> Then look in `autark8s.yaml`, where the release you have accepts such names. Replace a bad `observability.ingest.cluster` with `autark8s observability set --cluster <name>`, or drop the ingest with `autark8s observability unset`; both ask before they write, and need `--apply` outside a terminal. Correct or remove a bad key under `clusters` by hand, but only if no cluster runs under it. If one does, don't rename the key alone: its secrets would lose their rule in `.sops.yaml`.
+> Then look in `autark8s.yaml`, where the release you have may accept such names. Replace a bad `observability.ingest.cluster` with `autark8s observability set --cluster <name>`. To keep an explicit ingest URL, pass it again with `--url <url>`. If no cluster needs Alloy or LGTM, you can drop the ingest with `autark8s observability unset` instead. Both ask before they write, and need `--apply` outside a terminal. A release that refuses the old name already, such as `Mon_1`, refuses both commands too: correct the name by hand, or run them once you have the new CLI. Correct or remove a bad key under `clusters` by hand, but only if it is a stray key and no cluster runs under it. If one does, don't rename the key alone: its secrets would lose their rule in `.sops.yaml`.
 
 - **If iteration 1 ships first,** this needs a breaking note of its own.
 
@@ -195,7 +197,7 @@ Added to the action:
 
 - **`check` gives the key, the rule and the way out in `topology-schema`** (2026-12-29), under call 11 of [the design](../design.md#calls-made-without-the-maintainer).
   - **Rejected:** the schema's own lines, `at '/clusters': additional properties '1ci' not allowed` and `at '/observability/ingest/cluster': failed pattern validation`. They cost only two patterns, and give neither the rule nor the way out.
-- **The line for a key says "if no cluster runs under it".** The reviewer proposed "correct the key under clusters in autark8s.yaml by hand". Renaming the key `ci` alone was run on the copy: `secret sync` then finds no rule for three of the cluster's secrets.
+- **The line for a key says "if this is a stray key and no cluster runs under it".** The reviewer proposed "correct the key under clusters in autark8s.yaml by hand". Renaming the key `ci` alone was run on the copy: `secret sync` then finds no rule for three of the cluster's secrets.
 
 ## Settled by the specifier
 
