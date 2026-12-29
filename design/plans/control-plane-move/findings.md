@@ -92,3 +92,13 @@ All of several are gone: `lost --three` and `rebuild --three`, [the stages' page
 - **Time:** with a snapshot 118 to 144 seconds from the recovery to the end of the Cilium restart; without one under two minutes from the bootstrap until all three voted, and about 4 minutes from `cluster bootstrap` until every layer was ready.
 - **The worker does not come back by itself** without a snapshot: two minutes after the control planes registered it was not listed, and it was within a minute of its kubelet's restart.
 - **Hubble Relay stops being ready for some seconds after the Cilium restart:** the restart ends its connection and it tries again after a fixed 30 seconds. `lost` waits that out before it judges the pods. With one control plane no run has failed on it; that it can happen there is a guess.
+
+## The last resort
+
+One control plane is left, its etcd has no data or can't start, and there is no snapshot: `tests/e2e/run rebuild --three --one-left`, [the stage's page](../../../docs/contributing/dev-platform-tests.md#the-rebuild-stage), first tried by hand on 2026-12-29 on Talos 1.15.
+
+- **The lost control planes are made before the bootstrap.** `cluster bootstrap` waits until every node of the topology is registered, so it can't finish without them.
+- **Sync needs no etcd.** It made both in 26 seconds with no etcd running anywhere, and touched neither `talos_cluster` nor the control plane that was left. One bootstrap, on that one, and the others joined.
+- **An etcd with a broken file doesn't say `Failed`.** It says `Waiting`, with `going to restart forever`, and tries again every few seconds. No run has seen `Failed`.
+- **An etcd that refused a snapshot looks like one without data:** not registered and `joining`, with the refusal under `ERROR`. The wipe clears it.
+- **Etcd's file can be copied off a node whose etcd can't start,** in two seconds for 50 MB. Whether such a copy can be recovered from was not tried.

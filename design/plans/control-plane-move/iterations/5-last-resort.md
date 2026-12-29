@@ -34,10 +34,10 @@ From three stops: `control-plane-failed.md` (it runs, no snapshot, etcd has no d
 
 ## How each is shown
 
-| Scenario | By                                                                                                                             |
-| -------- | ------------------------------------------------------------------------------------------------------------------------------ |
-| 1        | One live run and one break, on the `survivor` stage's cluster: control planes lost, one left, its etcd wiped, no snapshot used |
-| 2, 3     | Review and a reader's walk: they are a person's answers                                                                        |
+| Scenario | By                                                                                                                        |
+| -------- | ------------------------------------------------------------------------------------------------------------------------- |
+| 1        | One live run and one break, `rebuild --three --one-left`: control planes lost, one left, its etcd wiped, no snapshot used |
+| 2, 3     | Review and a reader's walk: they are a person's answers                                                                   |
 
 No run shows: `Failed` before the wipe, saving etcd's file there, TopoLVM volumes, or OpenBao coming back.
 

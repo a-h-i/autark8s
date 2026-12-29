@@ -15,7 +15,7 @@
 #        tests/e2e/run survivor [--dead moved|dropped|mixed] [--keep] [--break snapshot|gone|recover|object|secret|claim|gap|plan|etcd|pod|settled|dead|dropped]
 #        tests/e2e/run restore [--keep] [--break down|bootstrap|recover|kubelet|nodes|pods|flux|object|marker|secret|mint|nosnapshot|sync]
 #        tests/e2e/run lost [--three [--dead moved]] [--keep] [--break down|bootstrap|recover|kubelet|nodes|pods|scheduling|flux|object|marker|secret|claim|mint|nosnapshot|sync|join|dead]
-#        tests/e2e/run rebuild [--three [--dead moved|--one-left]] [--keep] [--break down|bootstrap|etcd|worker|nodes|flux|pods|lost|data|sync|join|dead|left]
+#        tests/e2e/run rebuild [--three [--dead moved|--one-left empty|broken]] [--keep] [--break down|bootstrap|etcd|worker|nodes|flux|pods|lost|data|sync|join|dead|left]
 #        tests/e2e/run deadhost [--keep] [--break off|remove|plan|etcd|nodes|dns|flux|pods|settled|object]
 #        tests/e2e/run deadhost-snapshot [--keep] [--break off|remove|plan|dropped|etcd|nodes|dns|flux|pods|settled|object|marker|secret|claim]
 #        tests/e2e/run deadhost-no-snapshot [--keep] [--break off|remove|plan|etcd|nodes|dns|flux|pods|settled|lost|data]
@@ -158,9 +158,9 @@
 #     data       the claim's file is still on the worker's disk
 #     sync       a sync after the rebuild changes nothing
 #             --three is as for lost, with join.
-#             With --one-left the second control plane by name is left with an empty etcd, and docs/runbooks/recreate-a-cluster.md, which wipes it,
-#             comes first. It judges too:
-#     left       the page goes on for an etcd without data, and after its wipe etcd waits
+#             With --one-left the second control plane by name is left, with an etcd that has no data or one whose file is broken, and
+#             docs/runbooks/recreate-a-cluster.md, which wipes it, comes first. It judges too:
+#     left       the page goes on for that etcd, saves the broken one's file, and after its wipe etcd waits
 #   deadhost  runs cluster on a copy with three control planes, one of them and the worker on small-host, cuts that server's power for good, and
 #             brings the cluster back on the other hosts by the commands of docs/runbooks/remove-a-host-that-is-gone-for-good.md, and judges:
 #     off        the server is off and doesn't answer, and a sync fails while it is listed
@@ -257,7 +257,7 @@ usage="usage: tests/e2e/run services [--keep] [--break trust|state|repository|is
        tests/e2e/run survivor [--dead moved|dropped|mixed] [--keep] [--break snapshot|gone|recover|object|secret|claim|gap|plan|etcd|pod|settled|dead|dropped]
        tests/e2e/run restore [--keep] [--break down|bootstrap|recover|kubelet|nodes|pods|flux|object|marker|secret|mint|nosnapshot|sync]
        tests/e2e/run lost [--three [--dead moved]] [--keep] [--break down|bootstrap|recover|kubelet|nodes|pods|scheduling|flux|object|marker|secret|claim|mint|nosnapshot|sync|join|dead]
-       tests/e2e/run rebuild [--three [--dead moved|--one-left]] [--keep] [--break down|bootstrap|etcd|worker|nodes|flux|pods|lost|data|sync|join|dead|left]
+       tests/e2e/run rebuild [--three [--dead moved|--one-left empty|broken]] [--keep] [--break down|bootstrap|etcd|worker|nodes|flux|pods|lost|data|sync|join|dead|left]
        tests/e2e/run deadhost [--keep] [--break off|remove|plan|etcd|nodes|dns|flux|pods|settled|object]
        tests/e2e/run deadhost-snapshot [--keep] [--break off|remove|plan|dropped|etcd|nodes|dns|flux|pods|settled|object|marker|secret|claim]
        tests/e2e/run deadhost-no-snapshot [--keep] [--break off|remove|plan|etcd|nodes|dns|flux|pods|settled|lost|data]
@@ -337,7 +337,7 @@ case $E2E_STAGE in
   *) e2e_die "$usage" ;;
 esac
 shift
-keep=false E2E_THREE=false E2E_ONE_LEFT=false E2E_DEAD='' E2E_BREAK='' E2E_ON_KEEP='' E2E_STEP_PID=''
+keep=false E2E_THREE=false E2E_ONE_LEFT='' E2E_DEAD='' E2E_BREAK='' E2E_ON_KEEP='' E2E_STEP_PID=''
 while [[ $# -gt 0 ]]; do
   case $1 in
     --keep)
@@ -351,12 +351,12 @@ while [[ $# -gt 0 ]]; do
       shift
       ;;
     --one-left)
-      [[ $E2E_STAGE:$E2E_THREE:$E2E_DEAD == rebuild:true: ]] || e2e_die "$usage"
-      E2E_ONE_LEFT=true breaks+='|left'
-      shift
+      [[ $E2E_STAGE:$E2E_THREE:$E2E_DEAD == rebuild:true: && ${2:-} =~ ^(empty|broken)$ ]] || e2e_die "$usage"
+      E2E_ONE_LEFT=$2 breaks+='|left'
+      shift 2
       ;;
     --dead)
-      [[ $E2E_ONE_LEFT == false ]] || e2e_die "$usage"
+      [[ -z $E2E_ONE_LEFT ]] || e2e_die "$usage"
       case $E2E_STAGE:$E2E_THREE:${2:-} in
         survivor:false:moved)
           breaks='snapshot|recover|object|secret|claim|gap|plan|pod|settled|dead|etcd'

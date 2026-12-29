@@ -291,10 +291,13 @@ at() { printf '%s\n' "${@:2}" | jq -s . >"at.$1"; }
 
 @test "rebuild takes --one-left and its break with --three alone" {
   require_cluster_tools
-  run env STUB_NO_CLUSTER=1 "$repo/tests/e2e/run" rebuild --three --one-left --break left
-  [ "$status" -eq 1 ]
-  [[ "$output" == *"rebuild stage needs DNS, registry and OIDC users"* ]]
-  for args in "rebuild --one-left" "lost --three --one-left" "rebuild --three --break left" "rebuild --three --one-left --dead moved" "rebuild --three --dead moved --one-left"; do
+  for left in empty broken; do
+    run env STUB_NO_CLUSTER=1 "$repo/tests/e2e/run" rebuild --three --one-left "$left" --break left
+    [ "$status" -eq 1 ]
+    [[ "$output" == *"rebuild stage needs DNS, registry and OIDC users"* ]]
+  done
+  for args in "rebuild --one-left empty" "lost --three --one-left empty" "rebuild --three --break left" "rebuild --three --one-left" "rebuild --three --one-left gone" \
+    "rebuild --three --one-left empty --dead moved" "rebuild --three --dead moved --one-left empty"; do
     # shellcheck disable=SC2086 # The words are the arguments.
     run "$repo/tests/e2e/run" $args
     [ "$status" -eq 1 ]
@@ -353,13 +356,29 @@ members() {
   done
 }
 
+# What `talosctl service etcd` said of an etcd with a broken file, on Talos 1.15.
+@test "an etcd that can't start is told from one that starts, waits or runs" {
+  source "$repo/tests/e2e/rebuild.sh"
+  local said='NODE                  10.32.1.12
+ID                    etcd
+STATE                 Waiting
+HEALTH                Fail
+EVENTS                [Waiting]: Error running Containerd(etcd), going to restart forever: task "etcd" failed: exit code 2'
+  e2e_etcd_cannot_start "$said"
+  e2e_etcd_cannot_start 'STATE                 Failed'
+  run ! e2e_etcd_cannot_start "${said/Waiting/Running}"
+  run ! e2e_etcd_cannot_start "${said/going to restart forever/waiting for the network}"
+  run ! e2e_etcd_cannot_start 'service "etcd" is not registered on any nodes'
+  run ! e2e_etcd_cannot_start ''
+}
+
 @test "with one control plane left, rebuild stops at a plan that touches it" {
   source "$repo/tests/e2e/lib.sh"
   for part in cluster survivor rebuild; do
     # shellcheck source=/dev/null
     source "$repo/tests/e2e/$part.sh"
   done
-  E2E_WORK=$BATS_TEST_TMPDIR E2E_BREAK='' E2E_THREE=true E2E_ONE_LEFT=true E2E_STAGE=rebuild
+  E2E_WORK=$BATS_TEST_TMPDIR E2E_BREAK='' E2E_THREE=true E2E_ONE_LEFT=empty E2E_STAGE=rebuild
   # shellcheck disable=SC2329 # the stage calls it
   e2e_runbook() { cat said; }
   e2e_rebuild_names
