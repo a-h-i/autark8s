@@ -8,15 +8,17 @@ autark8s host <verb> <host>... --apply                      # the real run, with
 autark8s host <verb> <host>... [--apply] -- <arguments>     # arguments for ansible-playbook
 ```
 
-| Command          | Playbook  |
-| ---------------- | --------- |
-| `host install`   | `install` |
-| `host configure` | `host`    |
-| `host update`    | `update`  |
-| `host reboot`    | `reboot`  |
-| `host wipe`      | `wipe`    |
+| Command              | Playbook        |
+| -------------------- | --------------- |
+| `host install`       | `install`       |
+| `host configure`     | `host`          |
+| `host update`        | `update`        |
+| `host reboot`        | `reboot`        |
+| `host wipe`          | `wipe`          |
+| `host replace-drive` | `replace_drive` |
 
 - Without `--apply` it shows the dry run first. In a terminal it then asks whether to make the change; outside one it changes nothing. `host wipe` never asks.
+- `host replace-drive` takes one host and no arguments for `ansible-playbook`: [replacing a drive of a mirrored host](../procedures/replace-a-mirrored-drive.md).
 - Every named host needs its host file, and the run is limited to those hosts.
 - Before the first run on a machine, `mise run ansible-deps` installs the collections the playbooks use, pinned in `ansible/requirements.yml`.
 
@@ -53,9 +55,11 @@ autark8s host configure <host> -- --diff     # a dry run that shows what each fi
 - **Telemetry:** Alloy follows from `observability.ingest` of [`autark8s.yaml`](settings.md#observabilityingest), the project's [ingest](../concepts/the-observability-ingest.md).
   - **With an ingest,** Alloy runs and sends there, with `alloy_ingest_password` of the project's `ansible/inventory/group_vars/hosts.sops.yaml`. Without that password `host install` and `host configure` make it, after the dry run and your yes, where the ingest is a cluster of the project. For an ingest outside it they stop before the dry run and say how to put it in ([Observability](../capabilities/observability.md#the-hosts)). The other host commands run without it.
   - **With none,** Alloy is installed and its service is off, and no password is needed. An Alloy that ran is stopped and disabled, which the dry run shows. Its configuration, the password on the host and its access to the audit log stay from before; nothing uses them while Alloy is off.
-  - **The hosts' old address,** `alloy_ingest_url_unencrypted` in `hosts.sops.yaml`, has no effect. `autark8s update` to v0.3.0 takes it out with the age key of one of the file's recipients; without that key it stops and says how to do it by hand, and `--continue` goes on ([When `update` stops](../runbooks/update-a-project.md#when-update-stops)).
+  - **The hosts' old address,** `alloy_ingest_url_unencrypted` in `hosts.sops.yaml`, has no effect.
   - **An inventory of your own** (`ANSIBLE_INVENTORY`) gives the address as `alloy_ingest_url`, and the password. Without the address, Alloy is off.
 - **The host OS is AlmaLinux 10:** the roles use `dnf`, NetworkManager and `grubby`.
+
+> **Updating to v0.3.0:** `autark8s update` takes `alloy_ingest_url_unencrypted` out of `ansible/inventory/group_vars/hosts.sops.yaml` with the age key of one of the file's recipients; without that key it stops and says how to do it by hand, and `--continue` goes on ([When `update` stops](../runbooks/update-a-project.md#when-update-stops)).
 
 ## `host install`
 
@@ -82,6 +86,7 @@ autark8s host update <host>... --apply
 ```
 
 - It doesn't reboot the host. A new kernel takes effect at the next reboot.
+- It also moves Alloy to the version the release names. A running one is restarted when its version changed; one that is off stays off.
 
 ## `host reboot`
 

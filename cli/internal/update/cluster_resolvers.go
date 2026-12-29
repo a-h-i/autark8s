@@ -12,6 +12,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	"gopkg.in/yaml.v3"
@@ -78,7 +79,7 @@ func moveResolvers(doc []byte) ([]byte, error) {
 			return nil, fmt.Errorf("line %d: dns is a flow mapping over several lines: move primary and secondary under dns.resolvers by hand", dns.Line)
 		}
 		end += start + 1
-		return concat(doc[:start], []byte("{ resolvers: "), doc[start:end], []byte(" }"), doc[end:]), nil
+		return slices.Concat(doc[:start], []byte("{ resolvers: "), doc[start:end], []byte(" }"), doc[end:]), nil
 	}
 	end, indent, err := yamledit.EndOfMapping(doc, dns)
 	if err != nil {
@@ -92,7 +93,5 @@ func moveResolvers(doc []byte) ([]byte, error) {
 			lines[i] = pad + l
 		}
 	}
-	return concat(doc[:first], []byte(pad+"resolvers:\n"), []byte(strings.Join(lines, "")), doc[end:]), nil
+	return slices.Concat(doc[:first], []byte(pad+"resolvers:\n"), []byte(strings.Join(lines, "")), doc[end:]), nil
 }
-
-func concat(parts ...[]byte) []byte { return bytes.Join(parts, nil) }

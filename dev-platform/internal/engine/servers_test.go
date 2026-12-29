@@ -835,6 +835,39 @@ func TestTheSameRequestAgainAnswersTheServer(t *testing.T) {
 	}
 }
 
+func TestARequestThatDiffersFromTheNamedServerIsRefused(t *testing.T) {
+	w := newWorld(t)
+	w.mustCreate("dev", "198.51.100.1/24")
+	asked := w.spec("dev", "web", "198.51.100.10")
+	made := w.mustServer(asked)
+	nvme := func(gib int) protocol.Drive { return protocol.Drive{Type: protocol.DriveNVMe, CapacityGiB: gib} }
+	ssd, hdd := protocol.Drive{Type: protocol.DriveSSD, CapacityGiB: 100}, protocol.Drive{Type: protocol.DriveHDD, CapacityGiB: 4000}
+	for field, change := range map[string]func(*protocol.ServerSpec){
+		"image":        func(s *protocol.ServerSpec) { s.Image = w.image("other.img", 4096) },
+		"address":      func(s *protocol.ServerSpec) { s.Address = netip.MustParseAddr("198.51.100.11") },
+		"resolver":     func(s *protocol.ServerSpec) { s.Resolver = netip.MustParseAddr("198.51.100.53") },
+		"SSH keys":     func(s *protocol.ServerSpec) { s.SSHKeys = []string{testKey, testKey + " again"} },
+		"CPU":          func(s *protocol.ServerSpec) { s.Description = described("Intel Core i5-9600K", 4, nvme(20), ssd, hdd) },
+		"memory":       func(s *protocol.ServerSpec) { s.Description = described("Intel Core i7-6700", 8, nvme(20), ssd, hdd) },
+		"drive's size": func(s *protocol.ServerSpec) { s.Description = described("Intel Core i7-6700", 4, nvme(21), ssd, hdd) },
+		"drive's type": func(s *protocol.ServerSpec) {
+			s.Description = described("Intel Core i7-6700", 4, nvme(20), protocol.Drive{Type: protocol.DriveHDD, CapacityGiB: 100}, hdd)
+		},
+		"count of drives": func(s *protocol.ServerSpec) { s.Description = described("Intel Core i7-6700", 4, nvme(20), ssd) },
+	} {
+		other := asked
+		change(&other)
+		if _, err := w.client.CreateServer(context.Background(), other); code(err) != protocol.CodeConflict || !strings.Contains(err.Error(), "("+made.ID+") made with another request") {
+			t.Errorf("another %s: %v", field, err)
+		}
+	}
+	spelledOut := asked
+	spelledOut.Resolver, spelledOut.SSHKeys = made.Resolver, []string{" " + testKey + "\n"}
+	if again := w.mustServer(spelledOut); again.ID != made.ID {
+		t.Errorf("the same request, its resolver given, made %+v beside %+v", again, made)
+	}
+}
+
 func TestNoServerInANamespaceStillBeingCreated(t *testing.T) {
 	w := newWorld(t)
 	w.netd.setStall(true)

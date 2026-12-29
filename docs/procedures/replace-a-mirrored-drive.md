@@ -6,13 +6,13 @@ Gives a host whose system is on a mirror a new drive in place of a failed one, w
   - the drive failed and is still in the host;
   - the drive failed and the provider has already replaced it with a blank one.
 - **Leaves:** every array whole on both drives, the boot loader on both, and the host file naming the new drive. `autark8s host prove mirror <host>` prints `PASS`.
-- **Covers BIOS and UEFI.** It ran on a real BIOS host with HDDs. The UEFI steps, the replacement of either drive of the pair, a used drive and the rescue route ran only in VMs. `autark8s host prove mirror` refuses a UEFI host, so step 10 is for BIOS only.
+- **Covers BIOS and UEFI.** It ran on a real BIOS host with HDDs. The UEFI steps, the replacement of either drive of the pair, a used drive and the rescue route ran only in VMs.
 
 Where each step runs:
 
 - **On the host (`ssh root@<ip>`, as root; `<ip>` is `address` in the host file):** steps 1–2, 4–6, 8 and 9, in one shell. It holds the names and functions the steps use, and step 3's reboot ends it.
 - **In a new shell:** paste step 2's first block, then step 4's block from `NEW=` on. Before step 4, step 2's block is enough.
-- **From the repo root:** `autark8s host unlock <host>` (step 3, an encrypted root only), step 7, and step 10.
+- **From the repo root:** `autark8s host replace-drive <host>` (steps 1 and 2), `autark8s host unlock <host>` (step 3, an encrypted root only), step 7, and step 10.
 - **Who runs what:** steps 2–6 and 8 change the host, step 3 asks the provider, and step 7 updates the host file in the repo, so a person runs them, or says OK to each. Steps 1, 9, and 10 only read.
 
 Risks during the rebuild:
@@ -33,6 +33,8 @@ cat /proc/mdstat
 ls -l /dev/disk/by-id/<id 1> /dev/disk/by-id/<id 2>
 ```
 
+`autark8s host replace-drive <host>`, from the repo root, shows the same with each drive's id and serial, and changes nothing.
+
 `<id 1>` and `<id 2>` are the `drives` of the system array in the host file (`storage.arrays.<array>`).
 
 - **A drive that is gone or dead:** every array with a member on it shows one member missing, `[2/1]` with `[U_]` or `[_U]`.
@@ -41,6 +43,19 @@ ls -l /dev/disk/by-id/<id 1> /dev/disk/by-id/<id 2>
 - Write down the failed drive's id and the other one's, the good drive's. The failed drive's serial is the last part of its id: `S0000001` in `ata-EXAMPLE_HDD_6TB_S0000001`.
 
 ## 2. Take the failed drive's members out of every array
+
+From the repo root, whether the drive is still in the host or already gone:
+
+```sh
+autark8s host replace-drive <host> --old <bad id>
+```
+
+- It shows which drive goes, which one stays and what it would do, and asks before it does it. Outside a terminal, give `--apply` too.
+- It refuses, and changes nothing, while the good drive lacks a part, can't start the host ([put its boot loader back](#the-boot-loader-on-the-drive-that-stays)), or is still being compared after a crash. The message says what to do first.
+- It ends with the serial to have swapped and the one that has to stay. Go on at step 3.
+- **When it says to switch the server off,** the failed drive doesn't answer any more. Do that, have the drive taken out and kept, and give the same command again. A host in that state may take a connection and then say nothing, for minutes: the look without `--old` then ends in an error of Ansible's.
+
+By hand, the rest of this step does the same without looking at the boot loader.
 
 Name the drives. `<good id>` and `<bad id>` are the ids from step 1:
 
@@ -91,6 +106,33 @@ If the drive is gone from the host, such as one Hetzner has already replaced, th
 
 Then `cat /proc/mdstat` shows every array that had a member on the failed drive with one member, `[2/1]`, and none `(F)`. An array on other drives only, such as a data mirror, stays `[UU]`.
 
+### The boot loader on the drive that stays
+
+Only when the command says that the good drive can't start the host. In a root shell on the host, with `<good id>` from step 1:
+
+```sh
+GOOD=/dev/disk/by-id/<good id>
+```
+
+**On a BIOS host:**
+
+```sh
+[ -b "$(readlink -f "${GOOD:?}")" ] && grub2-install --target=i386-pc "$(readlink -f "$GOOD")"
+```
+
+- It prints `Installation finished. No error reported.`
+
+**On a UEFI host,** where the firmware has lost the good drive's boot entry:
+
+```sh
+efibootmgr -q --create --disk "${GOOD:?}" --part 1 --label AlmaLinux --loader '\EFI\almalinux\shimx64.efi'
+efibootmgr
+```
+
+- The new entry is the first in `BootOrder`. A warning that others have the same label is fine.
+
+Then give the command of step 2 again. If it still refuses for the same reason, the host runs until its next reboot and no longer: move its apps away and install it again.
+
 ## 3. The provider replaces the drive
 
 Skip this step if the provider has already done it. Ask the provider to replace the drive, naming the host and the drive's serial from step 1; at Hetzner, ask support in Robot and name the host by `provider_id` in the host file. Ask for the same model or a drive at least as big. The host is powered down for it.
@@ -98,6 +140,13 @@ Skip this step if the provider has already done it. Ask the provider to replace 
 - When the host is back, and its root is encrypted, unlock it from the repo root: `autark8s host unlock <host>`. When members were not removed first, as after a drive that died between a shutdown and the boot, it asks for the passphrase after about two minutes.
 - **It doesn't come back at all:** the firmware may try the new, blank drive first and stop there. Pick the good drive in its boot menu.
 - Open a new root SSH shell on the host, and run the naming lines and the check of step 2 again, with the same ids: the check must print `ok`, since `$BAD` is gone and `$GOOD` must still be the drive with the members. Then check that `cat /proc/mdstat` shows those arrays with one member.
+- **The new drive is a used one, and volumes of the host are missing:** an old volume group on it with the name of one of the host's can have started in its place. This concerns a host without `/etc/lvm/devices/system.devices`. Our own install writes that file. A host that Hetzner's `installimage` installed has none, also when autark8s ran it, before its first release. `pvs --devicesfile "" -o pv_name,vg_name,vg_uuid` then warns `VG name <group> is used by VGs`, and `lsblk -o NAME,SERIAL` shows which `pv_name` is on the new drive. Unmount what is mounted from that one, stop it, and start the host's own (run in a VM):
+
+  ```sh
+  vgchange -an --devices <old pv> --select vg_uuid=<old uuid>
+  vgchange -ay --devices <own pv> --select vg_uuid=<own uuid>
+  mount -a
+  ```
 
 ## 4. Find the new drive
 
@@ -244,6 +293,7 @@ new_ok && echo ok
   - **The only `STOP:` is "holds partitions":** `new_safe && wipefs -a "$NEW"` removes its partition table, and `new_ok && echo ok` should then print `ok`. `new_safe` runs first, so `wipefs` never runs on the good drive, a partition, or a drive with a member in a running array.
   - **"holds a member of an array":** the kernel assembled its old arrays. `cat /proc/mdstat` shows them, with no member on the good drive (`$GK`). `new_clear` stops them and wipes the drive's partitions; then wipe as above. It stops no array that has a member on another drive. Step 5 lists its `STOP:` lines.
   - **`wipefs` prints `Device or resource busy`:** something on an old partition is in use, such as a volume group. Run `new_clear`, and wipe once it prints `cleared`.
+  - **`wipefs` prints `ignoring nested`:** an old partition has a partition table of its own inside, and nothing of it was erased. Check with `lsblk` that nothing of it is mounted, then `new_safe && wipefs -a --force /dev/<that partition of the new drive>`.
 - Run again after step 5, the check stops with "holds partitions": those are the partitions step 5 copied. It isn't a reason to wipe.
 
 ## 5. Copy the partition table from the good drive
@@ -309,7 +359,7 @@ new_safe && BB=$(lsblk -rno NAME,PARTTYPE "/dev/$NK" | awk 'tolower($2) == "2168
   dd if=/dev/zero of="/dev/$BB" bs=512 count="$(blockdev --getsz "/dev/$BB")" status=none && echo "emptied /dev/$BB"
 ```
 
-- It prints `emptied /dev/<name>`, where `<name>` is partition 1 of the new drive, such as `sdb1`, never one of the good drive.
+- It prints `emptied /dev/<name>`, where `<name>` is the new drive's BIOS boot partition, never one of the good drive: partition 1, such as `sdb1`, or 4 on a host that Hetzner's `installimage` installed.
 - It prints nothing when the new drive has no BIOS boot partition. On a UEFI host that is expected; on a BIOS host, look at the partition list above again.
 
 ## 6. Add each member back
@@ -437,10 +487,11 @@ From the repo root:
 autark8s host prove mirror <host>
 ```
 
-- It prints `PASS`: every array whole, the root, `/boot`, `/boot/efi` (when mounted) and the volume groups on them, the boot loader on both drives with the same core image, `mdadm.conf` naming every array, and `mdmonitor` active.
+- It prints `PASS`: every array whole, the root, `/boot`, `/boot/efi` (when mounted) and the volume groups on them, the boot loader on both drives (on BIOS the same core image on each, on UEFI a boot entry for each one's EFI partition), `mdadm.conf` naming every array, and `mdmonitor` active.
 - Before step 9 ends it prints `FAIL: array <name> is busy with recover: wait for it to end`.
 - `FAIL: the BIOS boot partition of <new id> holds no GRUB core image`, `FAIL: no boot loader ...`, or a boot code that looks for its core image at another sector than its BIOS boot partition's start: step 8 didn't write the boot loader to `$NEW`. Run it.
 - `FAIL: the core image of <id> differs from the one on <other id>` means the two drives' core images were not written by the same GRUB on this system. It doesn't say which drive is wrong.
   - Run step 8: a used drive keeps its old core image when the emptying in step 5 and step 8 were both skipped.
   - If it still fails, the `grub2` packages were updated since the good drive's core image was written. Run step 8's command for the good drive too, with `$GOOD` in place of `$NEW`. This case is untested.
+- On a UEFI host, `FAIL: no active entry in the firmware's boot order names the EFI partition <name> of <new id>` has three causes: the new drive has no entry, its entry isn't active, or it isn't in the boot order. Look at them before you make another. `FAIL: the boot entry <number> names a partition that is gone` means that the failed drive's entry is still there.
 - Any other line names what is wrong.

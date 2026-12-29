@@ -21,9 +21,13 @@ autark8s-dev namespace rm <name>
 
 - The runner uses Python 3 for deadlines. Each timed step has 40 minutes. On timeout the runner stops the whole process group and performs the usual cleanup.
 - A failing step prints `FAIL <step>: <why>` and exits 1. `--break <step>` makes one fail on purpose, to show that the judgement can.
-- The namespace and the copy of [fixture-projects/small](../../fixture-projects/small/) are removed on every exit; `--keep` leaves both. The script names the namespaces of earlier runs that have no live process, and the run folder of each, which may hold an etcd snapshot with every Secret of the cluster.
-- It starts no VM, needs no root and prints no credential, so it runs on a workstation with the published package as on the rig. It refuses a machine that is not ready, and repairs nothing.
+- The namespace and the copy of [fixture-projects/small](../../fixture-projects/small/) are removed on every exit; `--keep` leaves both.
+- `services` starts no VM, needs no root and prints no credential, so it runs on a workstation with the published package as on the rig. It refuses a machine that is not ready, and repairs nothing.
 - No root is committed: the script writes the file the copy's `trust.roots` names from `autark8s-dev ca show` at run time. The root is the user's, shared by every namespace of theirs.
+- **A run that was killed** is cleaned up by the next one of the same user, of any stage: its namespace with the servers, its folders and its snapshots. Logs of failed runs go after three days. Both need `XDG_RUNTIME_DIR` to be set.
+- **A run started with `--keep` is left.** The next run names its namespace as kept, with the command that removes the namespace only.
+- **A run it can't identify is left too:** `XDG_RUNTIME_DIR` is unset, or the run left no record, as after a reboot. The next run names the namespace and the command that removes it.
+- **A run folder that is left may hold an etcd snapshot with every Secret of the cluster:** remove `autark8s-e2e/cp-<namespace>`, under `$XDG_RUNTIME_DIR` or `/tmp`, as well. The next run names it for a run it can't identify, not for a kept one.
 
 ### The `host` stage
 
@@ -49,8 +53,6 @@ autark8s-dev namespace rm <name>
   ```
 
   `<folder>/adopter` runs a command in the kept copy as the run does: change the copy's host file, then `<folder>/adopter autark8s host configure small-host --apply`. A later run names a kept namespace as kept, not left over.
-
-- **A run that was killed** is cleaned up by the next one of the same user, of any stage: its namespace with the servers, its folders and its snapshots. A run started with `--keep` is left, and so is a namespace whose run left no record, as after a reboot: the next run names it and the command that removes it. Logs of failed runs go after three days.
 
 ### The `cluster` stage
 
@@ -88,21 +90,16 @@ It judges what `cluster` judges, with three control planes and the worker Ready,
 
 The judgements run in the order of the table. Each step's output is in its log.
 
-| `--break`   | What passes                                                                                                                                                                                                | What the break changes                             |
-| ----------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------- |
-| `sync`      | A sync with the new version succeeds and says after OpenTofu's output that the upgrade is left, every node runs the old one and no component restarts. A second sync has nothing to do and doesn't say it. | Restarts the worker's kubelet.                     |
-| `config`    | With a sysctl patch added, `sync --apply` is refused, no node gets the patch and no component restarts. With `kubernetes_version` set back, a dry run is not refused.                                      | Sets `kubernetes_version` back before the sync.    |
-| `node`      | With a second worker in the file, a dry run is refused and names it. No VM is made.                                                                                                                        | Sets `kubernetes_version` back before the dry run. |
-| `dryrun`    | Without `--apply`, the command shows each component's change on each node, names `--apply`, and every node stays.                                                                                          | Passes `--apply`.                                  |
-| `interrupt` | Interrupted after the first API server, it fails, lists what it finished on each node and leaves no `talosctl`.                                                                                            | Doesn't interrupt.                                 |
-| `resume`    | The next run succeeds, confirms the nodes, names `cluster sync`, and everything runs v1.37.4.                                                                                                              | Skips the second run.                              |
-| `again`     | A run with nothing left to do shows no `update` line and restarts nothing.                                                                                                                                 | Sets the old version in the copy's file.           |
-| `after`     | The sysctl patch then applies, the nodes have it, every component stays on v1.37.4 and sync says nothing of the upgrade.                                                                                   | Leaves the patch out.                              |
-| `settled`   | A sync then says `small matches its topology: nothing changed`.                                                                                                                                            | Changes the worker's vCPUs in the copy.            |
+| `--break`   | What passes                                                                                                       | What the break changes                   |
+| ----------- | ----------------------------------------------------------------------------------------------------------------- | ---------------------------------------- |
+| `sync`      | A sync with the new version succeeds, every node runs the old one and no component restarts.                      | Restarts the worker's kubelet.           |
+| `dryrun`    | Without `--apply`, the command shows each component's change on each node, names `--apply`, and every node stays. | Passes `--apply`.                        |
+| `interrupt` | Interrupted after the first API server, it fails, lists what it finished on each node and leaves no `talosctl`.   | Doesn't interrupt.                       |
+| `resume`    | The next run succeeds, confirms the nodes, names `cluster sync`, and everything runs v1.37.4.                     | Skips the second run.                    |
+| `again`     | A run with nothing left to do shows no `update` line and restarts nothing.                                        | Sets the old version in the copy's file. |
+| `settled`   | A sync then says `small matches its topology: nothing changed`.                                                   | Changes the worker's vCPUs in the copy.  |
 
-The second worker of `node` has 512 MiB beside the other on `small-host-2`: that 16 GiB server has 15994 MiB of its own, which leaves 890 MiB for it.
-
-It doesn't show a kubelet that does not come back, which the CLI's tests stand in for, a minor upgrade, a single control plane, or the plan of a sync that follows the upgrade in the page's order.
+It doesn't show a kubelet that does not come back, which the CLI's tests stand in for, a minor upgrade, a single control plane, or the plan of a sync that follows the upgrade in the page's order. No live stage shows that a machine config change after an upgrade keeps the new version.
 
 ### The `move` stage
 
@@ -195,7 +192,7 @@ It also judges, without a break of its own, that the recovery pages' commands na
 
 ### The `survivor` stage
 
-`tests/e2e/run survivor` cuts off two of three control planes, `small-cp-1` and `small-cp-3`, removes them for good, restores etcd on the one that is left and makes the lost ones again with one sync, by the commands of [the page](../runbooks/restore-etcd-after-quorum-is-lost.md) for lost control planes. It needs what `lost3` needs. Where the page answers sync yes, the stage runs the command and then again with `--apply`.
+`tests/e2e/run survivor` cuts off two of three control planes, `small-cp-1` and `small-cp-3`, removes them for good, restores etcd on the one that is left and makes the lost ones again with one sync, by the commands of [the page](../runbooks/restore-etcd-after-quorum-is-lost.md) for lost control planes. It needs what `lost3` needs. Allow about 37 minutes on the test rig. Where the page answers sync yes, the stage runs the command and then again with `--apply`.
 
 | `--break`  | What passes                                                                                                                                        | What the break changes                      |
 | ---------- | -------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------- |
@@ -398,7 +395,6 @@ After the cluster stage's steps and judgements it follows [Observability](../cap
 - **The cluster runs the released DNS driver,** as a cluster pulls it by its version. The commands run the tree's.
 - **The stop is judged with LGTM taken out of the project and nothing pushed,** as `observability unset` refuses while a cluster lists it. The stores stay, to be asked what arrives.
 - **What the run's project adds that the starter doesn't write,** so a pass doesn't show that a project without it works:
-  - the tenant `observability` in Grafana's data sources, with an Alertmanager file and a webhook of its own: the ingest's own cluster writes to that tenant whatever its name ([#1683](https://github.com/a-h-i/autark8s/issues/1683));
   - the sign-in service's port in Grafana's network policy ([#1684](https://github.com/a-h-i/autark8s/issues/1684));
   - the trusted roots for Grafana's sign-in.
 - **It doesn't show:**

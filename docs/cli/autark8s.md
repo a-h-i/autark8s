@@ -786,8 +786,6 @@ In a terminal it asks before it changes anything; elsewhere it changes nothing w
 
 When the last data disk goes, TopoLVM goes with it. The dry run names that, and lists the TopoLVM volumes the cluster still holds when it can read them. It names it too when trust-manager comes or goes.
 
-When OpenTofu's plan changes a node's machine config or adds a node, sync reads from each node's machine config which Kubernetes version it names; a new cluster, and any other plan, asks no node. While a node names another than `kubernetes_version`, sync refuses a plan that changes a machine config beyond the version or adds a node: run `autark8s cluster upgrade <cluster>` first. For a plan that carries only the version, it says after OpenTofu's output that the upgrade is still to be run. With no node answering, it refuses nothing and says that it could not read the version.
-
 A data disk or a node you remove from the topology loses its volumes when the plan is applied. Before it asks, the command lists each volume the plan deletes or replaces.
 
 `--check` and `--files-only` run no OpenTofu and need no cluster, so the `repo` role can use them. They leave `kubernetes-ca.crt` as it is, and make no DNS. Both ask the DNS providers' drivers, without their credentials, so the drivers must be installed; `--check` refuses DNS that needs a capability a driver lacks. `--check` needs no age key, so it does not see an ingest's list that is behind. `--files-only` needs one only to add a provider's key to TSIG files that exist, to copy one TSIG file's key into the other, or to fill in a credential file with empty values; without one it leaves the ingest's list to an admin's `autark8s cluster sync <ingest>`, and says so when it made a password.
@@ -1589,6 +1587,7 @@ Describe, install and run the project's hosts
 * [autark8s host pull](#autark8s-host-pull)	 - Replace a host file's hardware block with what its server has
 * [autark8s host reboot](#autark8s-host-reboot)	 - Reboot hosts one after another, unlocking each
 * [autark8s host remove](#autark8s-host-remove)	 - Take a host that is gone for good out of the project
+* [autark8s host replace-drive](#autark8s-host-replace-drive)	 - Take a failed drive of a mirrored system out of use
 * [autark8s host unlock](#autark8s-host-unlock)	 - Unlock the encrypted root of rebooted hosts
 * [autark8s host update](#autark8s-host-update)	 - Update every package of hosts
 * [autark8s host wipe](#autark8s-host-wipe)	 - Erase every drive of hosts and power them off, without asking
@@ -1823,11 +1822,11 @@ Prove that a mirrored host keeps its system on the mirror
 
 **Synopsis**
 
-Reads the host, whose `storage.system.on` names an array, over one SSH connection as `root`, and prints `PASS` when: every array on the system drives is RAID1, running, with a member up on every system drive and no rebuild under way; the root, `/boot`, `/boot/efi` and each volume group on the system array sit on those arrays; the boot loader is on every system drive, the same core image on each; and `/etc/mdadm.conf` names every array and `mdmonitor` is active. Otherwise it prints one line, `FAIL:` and what is wrong, and exits 1.
+Reads the host, whose `storage.system.on` names an array, over one SSH connection as `root`, and prints `PASS` when: every array on the system drives is RAID1, running, with a member up on every system drive and no rebuild under way; the root, `/boot`, `/boot/efi` and each volume group on the system array sit on those arrays; the boot loader is on every system drive: on BIOS the same core image on each, on UEFI an active entry in the firmware's boot order for each drive's EFI partition, and none of this system's for a partition that is gone; and `/etc/mdadm.conf` names every array and `mdmonitor` is active. Otherwise it prints one line, `FAIL:` and what is wrong, and exits 1. A `WARNING:` before `PASS` names each member with places the array can't read.
 
 `--degraded <drive id>` proves the host after that drive of the system array was failed, removed or replaced by a blank one: every array lacks exactly its member on that drive, runs, and the boot loader is checked on the other drives only.
 
-The drives are the host file's ids; nothing is found by an array's or a kernel name. Only a BIOS boot loader is checked: a UEFI host is refused. The host is read, never changed, and no secret is needed.
+The drives are the host file's ids; nothing is found by an array's or a kernel name. The host is read, never changed, and no secret is needed.
 
 ```text
 autark8s host prove mirror <host> [flags]
@@ -1971,6 +1970,48 @@ autark8s host remove <host> [flags]
       --destroy stringArray   a VM of the host to drop, as <cluster>/<vm>; repeat it for each VM
   -h, --help                  help for remove
       --move stringArray      a VM of the host and the host it moves to, as <cluster>/<vm>=<host>; repeat it for each VM
+```
+
+**Options inherited from parent commands**
+
+```text
+      --project string   a folder inside the project to work on (default ".")
+```
+
+**SEE ALSO**
+
+* [autark8s host](#autark8s-host)	 - Describe, install and run the project's hosts
+
+## autark8s host replace-drive
+
+Take a failed drive of a mirrored system out of use
+
+**Synopsis**
+
+For a host whose `storage.system.on` names an array of two drives. With no flag it only looks: it prints the drives and arrays, and the next command.
+
+`--old <drive id>` takes that drive out of every array, so that it can be swapped. The drive may already be gone from the server. First it shows which drive goes, which one stays and what would be done; in a terminal it then asks, outside one it changes the host only with `--apply`. It refuses unless the other drive has a whole copy of every array and can start the host. At the end it prints the serial of the drive to have swapped, and of the one that must stay.
+
+The command never picks a drive. Given again after an interruption, it goes on where it was. The new drive is then filled as https://autark8s.org/docs/latest/procedures/replace-a-mirrored-drive/ says, from step 3 on.
+
+```text
+autark8s host replace-drive <host> [flags]
+```
+
+**Examples**
+
+```text
+  autark8s host replace-drive host-1
+  autark8s host replace-drive host-1 --old ata-EXAMPLE_HDD_6TB_S0000002
+  autark8s host replace-drive host-1 --old ata-EXAMPLE_HDD_6TB_S0000002 --apply
+```
+
+**Options**
+
+```text
+      --apply        make the change without asking; outside a terminal the change is made only with it
+  -h, --help         help for replace-drive
+      --old string   the drive to take out, by its id in the host file
 ```
 
 **Options inherited from parent commands**
@@ -2376,23 +2417,23 @@ Make the project's secrets files, and keep them encrypted to the right keys
 **SEE ALSO**
 
 * [autark8s](#autark8s)	 - Create and maintain autark8s projects
-* [autark8s secret new](#autark8s-secret-new)	 - Make an encrypted secrets file with empty values to fill in
+* [autark8s secret new](#autark8s-secret-new)	 - Make an encrypted secrets file, its values empty to fill in or generated
 * [autark8s secret sync](#autark8s-secret-sync)	 - Write .sops.yaml from autark8s.yaml, and re-encrypt the secrets to match
 
 ## autark8s secret new
 
-Make an encrypted secrets file with empty values to fill in
+Make an encrypted secrets file, its values empty to fill in or generated
 
 **Synopsis**
 
-Writes a new `*.sops.yaml` at `<path>`, relative to the project's root, holding each key with an empty value, encrypted by its rule in `.sops.yaml`. Fill in the values with the `sops edit` command it prints: no value passes through this command.
+Writes a new `*.sops.yaml` at `<path>`, relative to the project's root, encrypted by its rule in `.sops.yaml`. Each `<key>` gets an empty value, to fill in with the `sops edit` command it prints. Each `--generate <key>` gets a random value of its own, 64 characters of `0-9a-f`, which the command does not print. Name a key once, one way or the other; with `--generate`, a `<key>` is not needed.
 
 Under `kubernetes/` the file is a Kubernetes Secret, named by `--k8s-secret`, with the keys under `stringData`, and it must sit in a cluster's own folder. Elsewhere the keys sit at the top of the file.
 
-It refuses a file that exists, and a path no rule in `.sops.yaml` matches. The `sops-encrypted` check fails on the file until every key has a value.
+It refuses a file that exists, a path no rule in `.sops.yaml` matches, and a `--generate` key that SOPS would leave in plain text, such as one ending in `_unencrypted` outside `kubernetes/`. The `sops-encrypted` check fails on the file until every key has a value.
 
 ```text
-autark8s secret new <path> <key>... [flags]
+autark8s secret new <path> [<key>...] [flags]
 ```
 
 **Examples**
@@ -2400,14 +2441,16 @@ autark8s secret new <path> <key>... [flags]
 ```text
   autark8s secret new kubernetes/production/apps/zot/s3.sops.yaml access_key secret_key --k8s-secret zot/s3
   autark8s secret new dns/main.sops.yaml access_key_id secret_access_key
+  autark8s secret new --k8s-secret my-app/admin kubernetes/production/apps/my-app/admin.sops.yaml username --generate password
 ```
 
 **Options**
 
 ```text
-  -h, --help                help for new
-      --k8s-secret string   the Kubernetes Secret's <namespace>/<name>; needed under kubernetes/, and only there
-      --type string         the Kubernetes Secret's type, such as kubernetes.io/dockerconfigjson (Opaque)
+      --generate stringArray   a key that gets a random value, which is not printed; repeat it
+  -h, --help                   help for new
+      --k8s-secret string      the Kubernetes Secret's <namespace>/<name>; needed under kubernetes/, and only there
+      --type string            the Kubernetes Secret's type, such as kubernetes.io/dockerconfigjson (Opaque)
 ```
 
 **Options inherited from parent commands**

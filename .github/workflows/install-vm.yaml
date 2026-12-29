@@ -5,7 +5,7 @@ name: install-vm
 #   uefi-mirror-reinstalled  Does a UEFI mirror install, and does `autark8s host configure` set it up? Does
 #                            an install over it, while it runs with a VM on it, put a new system in its place?
 #   bios-one-drive           Does Anaconda take our BIOS boot partition, and does the host boot?
-#   bios-mirror              Does a BIOS mirror install, get set up and reboot, and boot from either
+#   bios-mirror              Does a BIOS mirror install, also when /boot's array loses a member, get set up and reboot, and boot from either
 #                            drive alone?
 #   wipe                     Does a UEFI mirror boot from either drive alone, and is it then still what
 #                            `autark8s host configure` accepts? Does `autark8s host wipe` leave nothing
@@ -25,6 +25,7 @@ on:
       - ansible/ansible_collections/autark8s/host/playbooks/install.yml
       - ansible/ansible_collections/autark8s/host/playbooks/host.yml
       - ansible/ansible_collections/autark8s/host/playbooks/reboot.yml
+      - ansible/ansible_collections/autark8s/host/playbooks/replace_drive.yml
       - ansible/ansible_collections/autark8s/host/playbooks/wipe.yml
       - ansible/requirements.yml
       - cli/go.mod
@@ -115,8 +116,9 @@ jobs:
             jump | wipe) "tests/host-vm/$SCENARIO" ;;
             *) tests/host-vm/install "$SCENARIO" ;;
           esac
-      - name: Keep the logs of a failed scenario
-        if: failure()
+      # A scenario that passed keeps them too: they say how an install went that had to repair its mirror.
+      - name: Keep the logs
+        if: ${{ !cancelled() }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: install-vm-${{ matrix.scenario }}-logs
@@ -125,3 +127,4 @@ jobs:
             .cache/host-vm/jump/*/*.log
             .cache/host-vm/wipe/*/*.log
           include-hidden-files: true
+          retention-days: 30

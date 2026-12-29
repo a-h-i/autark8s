@@ -14,10 +14,10 @@ autark8s tofu dns -- plan
 ## What the root needs
 
 - **Your `.tf` files,** with the backend block among them: the bucket, its endpoint and region, and a state key no other root uses. `autark8s` supplies only the credentials and the encryption.
-- **`state.sops.yaml`,** with the passphrase that encrypts the state and plans. Make the file, then fill in a random passphrase, one line of at least 16 characters, with the `sops edit` command it prints, and commit it. A lost passphrase loses the state.
+- **`state.sops.yaml`,** with the passphrase that encrypts the state and plans. Make the file with a generated passphrase, and commit it. A lost passphrase loses the state.
 
   ```sh
-  autark8s secret new tofu/dns/state.sops.yaml passphrase
+  autark8s secret new tofu/dns/state.sops.yaml --generate passphrase
   ```
 
 - **`backend.sops.yaml`,** with the state bucket's keys, when the bucket needs them. They reach `tofu` as `AWS_ACCESS_KEY_ID` and `AWS_SECRET_ACCESS_KEY`, so an AWS provider in the root uses them too unless you give it its own.
