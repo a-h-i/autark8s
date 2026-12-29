@@ -20,7 +20,6 @@ import (
 
 	"gopkg.in/yaml.v3"
 
-	"github.com/a-h-i/autark8s/cli/internal/atomicfile"
 	"github.com/a-h-i/autark8s/cli/internal/entail"
 	"github.com/a-h-i/autark8s/cli/internal/kustomization"
 	"github.com/a-h-i/autark8s/cli/internal/project"
@@ -127,8 +126,7 @@ func migrateClusterCertificateIssuers(root, cluster string, certs project.Certif
 		return changed, err
 	}
 	changed = append(changed, issuersRel)
-	// Replaced whole: a run after a failed one reads the solvers from it.
-	if err := atomicfile.Write(issuersPath, issuersBytes, 0o644); err != nil {
+	if err := os.WriteFile(issuersPath, issuersBytes, 0o644); err != nil {
 		return changed, err
 	}
 	changed = append(changed, kustRel)
@@ -177,11 +175,7 @@ func stateCertificateIssuers(file string, raw []byte, certs project.Certificates
 	if err != nil || len(check) != 1 || len(check[0].Content) == 0 || yamledit.Get(check[0].Content[0], "certificates") == nil {
 		return false, fmt.Errorf("can't add certificates.issuers to %s: it is not one block mapping", file)
 	}
-	info, err := os.Stat(file)
-	if err != nil {
-		return false, err
-	}
-	if err := atomicfile.Write(file, []byte(out), info.Mode().Perm()); err != nil {
+	if err := os.WriteFile(file, []byte(out), 0o644); err != nil {
 		return false, err
 	}
 	return true, nil
