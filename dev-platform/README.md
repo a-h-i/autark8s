@@ -171,6 +171,7 @@ dev-platform/
 ├── cmd/autark8s-dev-engined/    the engine's command: takes the socket from systemd, opens the record, serves, exits when idle
 ├── cmd/autark8s-dev/            the CLI: a thin client of the engine's protocol
 ├── internal/serve/              the activated socket, the idle exit, the routes as JSON with a timeout each, the error envelope
+├── internal/qemu/               the QEMU program and its drive types, shared by the command and engine
 ├── internal/rootca/             the one rule for a user's CAs: the network daemon makes a root and the engine's intermediate with it, the engine checks them and makes each ACME service's CA with it
 ├── internal/iproute/            `ip` and `bridge`, run on the workstation by the network daemon and inside a namespace by the engine
 ├── internal/hold/               the process that makes a namespace's network namespace and keeps it, with its rules
@@ -732,6 +733,7 @@ autark8s-dev server create --image ~/images/debian-13-genericcloud-amd64.qcow2
 
 - **Namespace.** Give `--namespace` or `-n`, set `AUTARK8S_DEV_NAMESPACE`, or let the command use the only namespace. With several, it lists the choices. Without a flag or variable, server, vSwitch and service lists still show all namespaces. Removal needs an explicit namespace where it takes one. A server or vSwitch ID works alone.
 - **Server.** With neither name nor address, the name is `server`. Repeat the command to start that same server again or give `--name` for another. The engine chooses a free address. The default description is an Intel Core i5-9600K, 16 GiB of memory and a 64 GiB SSD. A new server grants root access to the keys in `~/.ssh/*.pub` except `*-cert.pub`, unless you choose keys with `--ssh-key`. Repeating the order without `--ssh-key` keeps the original keys.
+- **Offers.** `autark8s-dev server offers` shows which sample drives this workstation's QEMU supports. The default `single` has one SATA SSD. `sata-pair` and `nvme-pair` each give you two matching drives for a mirror you configure yourself. Use `--offer sata-pair` to order one, or save `autark8s-dev server offers sata-pair --json > server.json`, edit the file and give `--description server.json` instead.
 - **Login.** The command waits up to four minutes for an SSH greeting, then prints the login command. A timeout leaves the server in place and exits 1. Both `--no-wait` and `--json` skip the wait.
 - **Download.** Give `--image` an HTTPS URL to download the image. Pin a URL or file with `--image-checksum` and its SHA-256 or SHA-512 digest in hexadecimal. A download without a verifiable end needs a pin. A pinned URL uses a verified cache hit without contacting the site. Otherwise the command checks for changes and reports when it uses a cached image offline. Local files are checked in place. A changed image needs another server name.
 - **Cache.** Downloads are stored by content under `$XDG_CACHE_HOME/autark8s-dev/images` (normally `~/.cache/autark8s-dev/images`). Old versions stay there for concurrent orders. You can empty this directory when no order is in progress.
@@ -742,8 +744,9 @@ autark8s-dev namespace ls [--json]
 autark8s-dev namespace up <name> [--json]
 autark8s-dev namespace rm <name> [--json]
 
+autark8s-dev server offers [<name>] [--json]
 autark8s-dev server create [--namespace <name>] [--name <name>] --image <path-or-https-url> [--image-checksum <hex>] \
-  [--description <file>] [--address <address>] [--ssh-key <public key file> ...] [--resolver <address>] [--no-wait] [--json]
+  [--offer <name> | --description <file>] [--address <address>] [--ssh-key <public key file> ...] [--resolver <address>] [--no-wait] [--json]
 autark8s-dev server ls [--namespace <name>] [--json]
 autark8s-dev server show <id> [--json]
 autark8s-dev server console <id> [-f]
