@@ -137,7 +137,7 @@ Every recovery needs `talos/<cluster>/secrets.sops.yaml` and an age key that dec
 
 - **The file is missing:** take it from the project's git history.
 - **Your key doesn't decrypt it:** ask another admin to run the recovery.
-- **No copy of the file, or no admin's key, is left:** look in every clone of the project and every backup of a `keys.txt` first. Without them this cluster can't be recovered, even from a snapshot. [Create a new one](../runbooks/create-a-cluster.md) under another name, since `cluster add` refuses a name the project has already, and bring your apps over from the old cluster's folder in git. Keep the old VMs and disks until you no longer need the volumes' data.
+- **No copy of the file, or no admin's key, is left:** look in every clone of the project and every backup of a `keys.txt` first. Without them this cluster can't be recovered, even from a snapshot. [Create a new cluster](../runbooks/create-a-cluster.md) or re-provision this cluster.
 
 ## No steps for your case yet
 
