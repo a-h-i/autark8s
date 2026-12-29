@@ -114,9 +114,17 @@ def test_the_good_drive_losing_its_copy_stops_the_run(fake, state):
     assert fake.calls() == []
 
 
-def test_a_comparison_that_has_started_since_stops_the_run(fake):
+def test_a_whole_member_that_is_not_the_good_drives_stops_the_run(fake):
     shown = plan(fake)
-    fake.set("sys/block/md125/md/sync_action", "resync")
+    shown["steps"][0]["good_member"] = "vdb4"
+    assert stopped(fake, shown) == f"{GOOD} has no whole copy of md125 any more. Nothing was taken out"
+    assert fake.calls() == []
+
+
+@pytest.mark.parametrize("file, text", [("sync_action", "resync"), ("resync_start", "4096")])
+def test_a_comparison_that_has_started_since_stops_the_run(fake, file, text):
+    shown = plan(fake)
+    fake.set(f"sys/block/md125/md/{file}", text)
     assert stopped(fake, shown) == "md125 compares its two drives after a crash. Nothing was taken out"
     assert fake.calls() == []
 

@@ -155,6 +155,12 @@ def test_the_good_drive_is_refused_when_the_failed_one_is_gone():
     assert refused(recorded("bios-gone"), S1).startswith(f"{S1} is the drive vm-1 runs on, and it has to stay.")
 
 
+@pytest.mark.parametrize("state", ["faulty", "in_sync,faulty", "spare", ""])
+def test_a_drive_whose_part_failed_or_is_being_copied_never_stays_alone(whole, state):
+    member(whole, "vms", "vda4")["state"] = state
+    assert refused(whole, S2).startswith(f"{S2} is the drive vm-1 runs on, and it has to stay.")
+
+
 @pytest.mark.parametrize("old", [S1, S2])
 def test_neither_drive_is_let_go_when_each_has_the_only_copy_of_something(whole, old):
     names = arrays(whole)
