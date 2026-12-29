@@ -18,7 +18,7 @@ What the spikes showed, with its evidence, is in [findings.md](findings.md).
 
 Each is one pull request, proven live. An iteration's detail is written when the one before it is accepted.
 
-After iteration 3 they are built in this order: 4, 9, 10, 7, then [Talos upgrades](#talos-upgrades), then 5 and 8 ([why](decisions.md#the-order-after-iteration-3)). 6 and 11 are designed with Talos.
+After iteration 3 they are built in this order: 4, 9, 10, 12, 7, then [Talos upgrades](#talos-upgrades), then 5 and 8 ([why](decisions.md#the-order-after-iteration-3)). 6 and 11 are designed with Talos.
 
 1. **`cluster upgrade`: the dry run, then the upgrade** is built ([how and why](../../kubernetes-upgrades.md)).
    - **1b: a container test guards the recorded output.** It runs `autark8s cluster upgrade` on three control planes and a worker in rootless podman, from an earlier patch of the fixture's minor, pinned in the test, checks every component's version, and compares `talosctl`'s step lines with the recording the Go tests use ([decision](decisions.md#the-guard-of-the-recorded-output-is-a-container-test), [findings](findings.md#cluster-upgrade-on-talos-nodes-in-rootless-containers)).
@@ -31,9 +31,9 @@ After iteration 3 they are built in this order: 4, 9, 10, 7, then [Talos upgrade
 7. **Minor upgrades,** proven live from v1.36 to v1.37. A spike ran it on containers and VMs with nothing changed ([findings](findings.md#a-minor-upgrade-from-v136-to-v137)).
 8. **The CLI knows the Kubernetes versions it supports,** and warns, never refuses, when a cluster is outside them or behind. The platform's own components declare theirs as semver ranges ([decision](decisions.md#the-platforms-own-components-declare-the-kubernetes-versions-they-support)).
 9. **The guard of the gap leaves `cluster sync`** is built ([how and why](../../kubernetes-upgrades.md#sync-does-not-look-at-the-nodes-versions)).
-10. **A guard from upstream's version skew policy** in `cluster sync` ([what it holds](decisions.md#what-the-guard-from-the-policy-holds-in-cluster-sync); the policy and the order are in [the design page](../../kubernetes-upgrades.md#the-policy-it-follows)). When a plan makes a node or changes a running node's machine config, sync reads the versions the API servers and kubelets run. A node made from the file goes through unless its kubelet would be a minor ahead of an API server. A config change with the file ahead goes through within a minor, with a line that says so, and is refused across one.
-    - **Then sync runs the upgrade as a step,** so that nothing is refused for want of a command the adopter has to run by hand. Not placed yet.
+10. **A guard from upstream's version skew policy** in `cluster sync` ([what it holds](decisions.md#what-the-guard-from-the-policy-holds-in-cluster-sync); the policy and the order are in [the design page](../../kubernetes-upgrades.md#the-policy-it-follows)). When a plan makes a node or changes a running node's machine config, sync reads the versions the API servers and kubelets run. A node made from the file goes through unless its kubelet would be a minor ahead of an API server. A config change with the file ahead goes through within a minor, with a line that says so, and is refused across one. The plan is judged whole ([scenarios](iterations/10-sync-skew-guard-scenarios.md)).
 11. **An upgrade that attempts to drain each node first,** for those who want it ([decision](decisions.md#syncs-guards-follow-upstreams-version-skew-policy)).
+12. **`cluster sync` runs the upgrade as a step** where iteration 10 refuses, as part of its plan and with no question of its own ([decision](decisions.md#what-the-guard-from-the-policy-holds-in-cluster-sync)). It is built right after 10.
 
 **Not checked yet:** a recovery of a control plane with `ignore_changes` in place, a control plane replaced between the bump and the upgrade, a node reinstalled from its ISO, and a large cluster.
 
