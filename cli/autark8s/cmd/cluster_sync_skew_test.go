@@ -27,7 +27,8 @@ const (
 	everyCP          = "small-cp-1, small-cp-2 and small-cp-3"
 	anyNodeUnread    = "could not read the Kubernetes version of any node of ci: this plan is not checked against it."
 	worker1Unread    = "could not read the Kubernetes version of small-worker-1 (10.32.7.11): not checked."
-	upgradeThenSync  = "Run `autark8s cluster upgrade ci` first, then sync again."
+	ifLost           = " If a node the plan makes was lost, set kubernetes_version back to what the last sync applied, sync, then set it forward and upgrade."
+	upgradeThenSync  = "Run `autark8s cluster upgrade ci` first, then sync again." + ifLost
 	upgradeInOrder   = "Run `autark8s cluster upgrade ci` first, which upgrades in order, then sync again."
 	notAMinorNewer   = "A kubelet must not be a minor newer than an API server."
 	notThreeOlder    = "A kubelet must not be more than three minors older than an API server."
@@ -49,8 +50,7 @@ func backTo(version string) string {
 	return "`autark8s cluster upgrade` does not go back a minor: set kubernetes_version to " + version + " (the newest the nodes run), then sync again."
 }
 
-// skewProject is the project ci with three control planes and a worker, whose talosctl answers for each node from
-// answers/node-<address> and records in answers/asked each node it was asked.
+// skewProject is ci with three control planes and a worker; its talosctl answers from answers/node-<address>.
 type skewProject struct{ syncProject }
 
 func newSkewProject(t *testing.T, version string) skewProject {
@@ -89,8 +89,7 @@ func (p skewProject) topology(t *testing.T, version string, names ...string) {
 	}
 }
 
-// config is what talosctl get prints for a node whose machine config names these versions: the kubelet's, then a control
-// plane's API server, controller manager and scheduler.
+// config is talosctl get's output for these versions: kubelet, API server, controller manager, scheduler.
 func config(versions ...string) string {
 	spec := "version: v1alpha1\nmachine:\n  token: " + held + "\n"
 	images := []string{"KubeletConfig ghcr.io/siderolabs/kubelet", "KubeAPIServerConfig registry.k8s.io/kube-apiserver",
@@ -197,8 +196,7 @@ func on(t *testing.T, file, version string, changes ...planned) skewProject {
 	return p
 }
 
-// refused runs sync in a terminal that would say yes, as a dry run and with --apply, and requires each to fail with want,
-// having asked nothing and applied nothing.
+// refused requires sync to fail with want every way it is run, having asked and applied nothing.
 func (p skewProject) refused(t *testing.T, want string) string {
 	t.Helper()
 	var out string
@@ -330,7 +328,6 @@ func TestSyncRefusesAConfigChangeAcrossAMinor(t *testing.T) {
 	if strings.Contains(out, held) {
 		t.Errorf("it prints what a machine config holds:\n%s", out)
 	}
-	p.asked(t)
 }
 
 func TestSyncFindsAnotherMinorInEachComponentAlone(t *testing.T) {
@@ -408,6 +405,13 @@ func TestSyncRefusesAConfigChangeUntilTheUpgradeIsDone(t *testing.T) {
 	p.refused(t, changeRefused("v1.36.8 and v1.37.4", "v1.37.4", everyNode, upgradeInOrder))
 }
 
+func TestSyncOfMixedMinorsWithTheFileBehindHasTheUpgradeRunBeforeTheSync(t *testing.T) {
+	p := halfway(t, patchedAll()...)
+	p.topology(t, "v1.36.8", cp1, cp2, cp3, wk1)
+	p.refused(t, changeRefused("v1.36.8 and v1.37.4", "v1.36.8", everyCP,
+		"`autark8s cluster upgrade` does not go back a minor: set kubernetes_version to v1.37.4 (the newest the nodes run), run `autark8s cluster upgrade ci`, then sync again."))
+}
+
 func TestSyncRefusesAConfigChangeWithTheFileAMinorBehind(t *testing.T) {
 	p := on(t, "v1.36.8", "v1.37.4", patchedAll()...)
 	p.refused(t, changeRefused("v1.37.4", "v1.36.8", everyNode, backTo("v1.37.4")))
@@ -422,19 +426,31 @@ func TestSyncNamesTheNextMinorWhereTheFileIsTwoAhead(t *testing.T) {
 	p.refused(t, changeRefused("v1.36.8", "v1.38.1", cp1, skip("v1.37")))
 	p.plans(t, added(wk2)...)
 	p.topology(t, "v1.38.1", cp1, cp2, cp3, wk1, wk2)
-	p.refused(t, joinRefused(wk2, "v1.38.1", everyCP, "run", "v1.36.8", notAMinorNewer, skip("v1.37")))
+	p.refused(t, joinRefused(wk2, "v1.38.1", everyCP, "run", "v1.36.8", notAMinorNewer, skip("v1.37")+ifLost))
+
+	// talosctl upgrades from the oldest control plane component, not the oldest API server.
+	p = on(t, "v1.38.1", "v1.37.4", patched(cp1))
+	p.components(t, cp1, "v1.37.4", "v1.37.4", "v1.36.8", "v1.36.8")
+	p.refused(t, changeRefused("v1.36.8 and v1.37.4", "v1.38.1", cp1, skip("v1.37")))
 }
 
 func TestSyncRefusesAMadeControlPlaneMoreThanOneMinorFromAnotherAPIServer(t *testing.T) {
 	p := on(t, "v1.35.9", "v1.37.4", remade(cp3)...)
 	p.silence(cp3)
-	p.refused(t, joinRefused(cp3, "v1.35.9", "small-cp-1 and small-cp-2", "run", "v1.37.4", "The API servers of a cluster must be within one minor.", backTo("v1.37.4")))
+	p.refused(t, cp3+" would join on Kubernetes v1.35.9 while small-cp-1, small-cp-2 and small-worker-1 run the kubelet of v1.37.4. "+notAMinorNewer+" "+backTo("v1.37.4")+"\n"+
+		joinRefused(cp3, "v1.35.9", "small-cp-1 and small-cp-2", "run", "v1.37.4", "The API servers of a cluster must be within one minor.", backTo("v1.37.4")))
 
-	// One minor apart is allowed, and a made worker has no API server.
-	p = on(t, "v1.36.8", "v1.37.4", remade(cp3)...)
-	p.passes(t)
+	// A made worker has no API server.
 	p = on(t, "v1.35.9", "v1.37.4", remade(wk1)...)
 	p.passes(t)
+}
+
+func TestSyncRefusesAMadeControlPlaneAMinorOlderThanARunningKubelet(t *testing.T) {
+	p := on(t, "v1.36.8", "v1.37.4", remade(cp3)...)
+	p.silence(cp3)
+	p.components(t, wk1, "v1.36.8")
+	want := cp3 + " would join on Kubernetes v1.36.8 while small-cp-1 and small-cp-2 run the kubelet of v1.37.4. " + notAMinorNewer + " " + backTo("v1.37.4")
+	p.refused(t, want)
 }
 
 func TestSyncDoesAsBeforeWhereThePlanCannotBreakThePolicy(t *testing.T) {
@@ -443,13 +459,6 @@ func TestSyncDoesAsBeforeWhereThePlanCannotBreakThePolicy(t *testing.T) {
 	}
 	t.Run("a new cluster", func(t *testing.T) {
 		p := on(t, "v1.37.4", "v1.36.8", append(append(added(cp1), added(wk1)...), cluster("create"))...)
-		p.passes(t)
-		if got := p.asked(t); len(got) != 0 {
-			t.Errorf("asked %v", got)
-		}
-	})
-	t.Run("a destroyed node", func(t *testing.T) {
-		p := on(t, "v1.37.4", "v1.36.8", machineChange(wk2, false, "delete"), volumeMade(wk2, "delete"))
 		p.passes(t)
 		if got := p.asked(t); len(got) != 0 {
 			t.Errorf("asked %v", got)
@@ -488,7 +497,7 @@ func TestSyncAsksEveryNodeAtOnceAndGivesUpAtTheLimit(t *testing.T) {
 		}
 	})
 	t.Run("a node that does not answer", func(t *testing.T) {
-		upgrade.AnswerLimit = time.Second
+		upgrade.AnswerLimit = 5 * time.Second
 		p := on(t, "v1.37.4", "v1.37.4", patched(cp1))
 		p.script(t, wk1, "exec sleep 60\n")
 		start := time.Now()

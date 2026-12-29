@@ -45,13 +45,16 @@ Brings a running cluster to a newer Kubernetes version. No node reboots and none
 
 A step that takes more than 10 minutes is stopped, and the command says which one. A failure or an interrupt stops it too. When it is the upgrade that stops, not its dry run, the command lists the components that this run finished on each node. What an earlier run finished may be missing from the list. A node that was in the middle of a step may still finish it by itself. Run `autark8s cluster upgrade <cluster>` again: it carries on from there.
 
-If an upgrade stopped halfway and can't go on because a control plane's VM is lost, and etcd still has quorum, replace it on its host:
+If an upgrade stopped halfway and can't go on because a node's VM is lost, and etcd still has quorum, make the node again on its host:
 
 1. Set `kubernetes_version` back to what the last sync applied, and commit it.
-2. Follow [replacing a control plane](../runbooks/replace-a-control-plane-while-etcd-has-quorum.md). Its plan then changes no machine config, and the new node joins on the version the last sync applied.
+2. Make the node again. Its plan then changes no machine config, and the node joins on the version in the file.
+   - For a control plane, follow [replacing a control plane](../runbooks/replace-a-control-plane-while-etcd-has-quorum.md).
+   - For a worker, run `autark8s cluster sync <cluster>`, and answer `y` only when the plan creates nothing but that worker's VM, disks and config ISO.
+   - If the sync refuses a control plane because a kubelet is on a newer minor, set `kubernetes_version` to the version it names, commit it, and sync again: every API server is on that minor already.
 3. Set `kubernetes_version` forward again, commit it, and run the upgrade again.
 
-Where that control plane can't be made again on its host and the host is gone for good, go to [removing a host that is gone for good](../runbooks/remove-a-host-that-is-gone-for-good.md), with `kubernetes_version` as step 1 above set it; this was not run after a stopped upgrade. Otherwise there are no steps yet: leave the control planes that run as they are, and don't take the lost one out of the file.
+Where a lost control plane can't be made again on its host and the host is gone for good, go to [removing a host that is gone for good](../runbooks/remove-a-host-that-is-gone-for-good.md), with `kubernetes_version` as step 1 above set it; this was not run after a stopped upgrade. Otherwise there are no steps yet: leave the control planes that run as they are, and don't take the lost one out of the file.
 
 When `talosctl` itself fails, the command's last line says only that. What `talosctl` said is above it, with the node's address when it is about one node. If that is about a node's kubelet, look at the kubelet, `<ip>` being the node's address:
 

@@ -1,7 +1,7 @@
 component: Changed
 kind: cli
 body: |-
-  In v0.2.4 it refused a plan that changes a machine config or adds a node whenever a node ran another version than `kubernetes_version`, patches included. Now a patch refuses nothing: before it asks, sync says which nodes the plan also moves to the file's version, all at once. Across a minor it refuses a changed machine config, and a node added or made again while an API server is on an older minor than the file, or more than three minors newer than it, or a control plane added or made again more than one minor from another API server. It asks the nodes only when the plan makes one or changes one's machine config, and no longer says that an upgrade is still to be run.
+  In v0.2.4 it refused a plan that changes a machine config or adds a node whenever a node ran another version than `kubernetes_version`, patches included. Within a minor it now refuses nothing: before it asks, sync says which nodes the plan also moves to the file's version. Across a minor it refuses a changed machine config. It refuses a node added or made again while an API server is on an older minor than the file, or more than three minors newer than it. It also refuses a control plane added or made again while a kubelet is on a newer minor than the file, or an API server more than one minor from it.
 custom:
   Title: |-
     `autark8s cluster sync` holds Kubernetes's version skew policy instead of refusing whenever the versions differ.

@@ -98,7 +98,7 @@ The recovery then goes as on the same host.
 - `talos_cluster.this` is neither created nor replaced: that would start an empty etcd.
 - Nothing is destroyed or replaced but `terraform_data.config_iso` of the control planes.
 
-On another host, or after removing one, the plan differs as step 2 says. The apply takes two to five minutes. **If it fails, stop.**
+On another host, or after removing one, the plan differs as step 2 says. The apply takes two to five minutes. **If it fails, stop.** Before it asks, sync says that it could not read the Kubernetes version of any node of the cluster: that is expected here.
 
 ```sh
 autark8s cluster sync <cluster>

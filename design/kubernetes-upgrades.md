@@ -48,7 +48,7 @@ flowchart TD
   plan -- no --> plain["Applies as any sync, asks no node"]
   plan -- yes --> read2["Reads the versions the nodes' machine configs name"]
   read2 -- "no node answers" --> unchecked["Says it could not check, and goes on"]
-  read2 -- "changed node on another minor, a made node's kubelet newer than an API server's minor or more than three older, or a made API server more than one minor from another" --> refuse["Refuses the whole plan, exit 1"]
+  read2 -- "changed node on another minor, a made node's kubelet newer than an API server's minor or more than three older, a made control plane a minor older than a kubelet, or a made API server more than one minor from another" --> refuse["Refuses the whole plan, exit 1"]
   read2 -- "allowed" --> moves["Says which nodes the plan moves to the file's version, then asks"]
 ```
 
@@ -103,21 +103,24 @@ The command reads once more, with the version each node's kubelet reports, and s
 
 A `cluster sync` can move a node's Kubernetes to the file's version outside the command: a node it makes joins on it, and a running node whose machine config it changes gets it at once. Sync holds the skew for these two, and has no rule for anything else.
 
-| The plan                                                               | Sync                                                                                                                                                                         |
-| ---------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| creates the cluster, carries only the version, or only destroys a node | reads no node, and says nothing of versions                                                                                                                                  |
-| makes a node, added or made again                                      | refuses if the kubelet would be a minor newer than an API server, or more than three older; a control plane also if its API server would be more than one minor from another |
-| changes the machine config of a running node on the file's minor       | goes on, and says before its question which nodes it moves to the file's version                                                                                             |
-| changes the machine config of a running node on another minor          | refuses                                                                                                                                                                      |
+| The plan                                                               | Sync                                                                                                                                                                                                             |
+| ---------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| creates the cluster, carries only the version, or only destroys a node | reads no node, and says nothing of versions                                                                                                                                                                      |
+| makes a node, added or made again                                      | refuses if the kubelet would be a minor newer than an API server, or more than three older; a control plane also if a kubelet would be a minor newer than it, or its API server more than one minor from another |
+| changes the machine config of a running node on the file's minor       | goes on, and says before its question which nodes it moves to the file's version                                                                                                                                 |
+| changes the machine config of a running node on another minor          | refuses                                                                                                                                                                                                          |
 
-- **A node is made** when the plan makes its system disk or a new `talos_machine`. A VM that is only defined again starts on the disk and the config it had, so it is not made.
+- **A node is made** when the plan makes its system disk or a new `talos_machine`. A VM that is only defined again starts on the disk it has, so it is not made ([one exception](#what-it-does-not-hold)).
 - **A node is on the file's minor** when every component its machine config names is: the API server, controller manager, scheduler and kubelet, or a worker's kubelet.
 - **A made node's kubelet is held against the API servers alone.** Once every API server is on the file's minor, a node is added or made again with no word, the kubelets still behind.
+- **A made control plane is also held against the running kubelets:** it is refused while one is on a newer minor than the file.
 - **The plan is judged whole:** one change the policy does not allow refuses all of it, and nothing is applied. A refusal comes after the plan and before the question, with or without `--apply`.
-- **Within a minor nothing is refused,** as the policy has no rule there. Where a control plane is among the nodes it names, the line says that they move together: the API may not answer for a few seconds.
+- **Within a minor nothing is refused,** as the policy has no rule there. Where a control plane is among the nodes it names, the line says that they move together: the API may not answer for a few seconds. Seen live with one sysctl beside a patch bump: all kubelets and control-plane components changed within about 15 seconds, and the API failed for about 9 seconds.
 - **The way on a refusal names** is `autark8s cluster upgrade`, and never a run of it that `talosctl` refuses:
   - where a node is a minor ahead of the file, it says to set `kubernetes_version` to the newest the nodes run, since no upgrade goes back a minor;
-  - where the file is two minors or more ahead of the oldest API server, it says to set a version of the next minor, upgrade, and go on from there, since no minor is skipped.
+  - where the file is two minors or more ahead of the oldest API server, controller manager or scheduler, it says to set a version of the next minor, upgrade, and go on from there, since no minor is skipped;
+  - where a changed machine config meets nodes on two minors with the file behind, it says to run the upgrade after setting the version, then sync;
+  - a made node's refusal that names an upgrade also says what to do for a lost node, since an upgrade refuses while a node doesn't answer: set `kubernetes_version` back to what the last sync applied, sync, then set it forward and upgrade.
 - **Rejected:** rules by case, such as refusing every added node while the versions differ. They are stricter than the policy within a minor, blind to it across one, and stand in the way of a recovery. Refusing within a minor blocked one too, such as taking a lost control plane out of the file.
 - **Rejected:** reporting and asking across a minor. It is upstream's own rule, and the way on is one command.
 
@@ -131,6 +134,7 @@ A `cluster sync` can move a node's Kubernetes to the file's version outside the 
 ### What it does not hold
 
 - **A change of the version alone** restarts nothing, so it reads nothing: every node goes on running the old one.
+- **A node made again is missed** when an earlier apply stopped between making its system disk and its VM. The next plan makes only the VM, though the disk is empty and the node installs on the file's version.
 
 ## Not offered
 

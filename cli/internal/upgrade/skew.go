@@ -153,7 +153,7 @@ func (s Skew) Lines() []string {
 // Refusal is why the version skew policy does not allow the plan, or nil. With no node answering it is nil.
 func (s Skew) Refusal() error {
 	var refusals []error
-	for _, refusal := range []string{s.refuseChange(), s.refuseNewerKubelet(), s.refuseOlderKubelet(), s.refuseAPIServerSkew()} {
+	for _, refusal := range []string{s.refuseChange(), s.refuseNewerKubelet(), s.refuseOlderKubelet(), s.refuseOlderServer(), s.refuseAPIServerSkew()} {
 		if refusal != "" {
 			refusals = append(refusals, errors.New(refusal))
 		}
@@ -170,9 +170,14 @@ func (s Skew) refuseChange() string {
 	if !slices.ContainsFunc(moved, otherMinor) {
 		return ""
 	}
+	runs := versions(s.Nodes, "")
+	then := ", then sync again."
+	if semver.MajorMinor(runs[0]) != semver.MajorMinor(runs[len(runs)-1]) {
+		then = fmt.Sprintf(", run `autark8s cluster upgrade %s`, then sync again.", s.Cluster)
+	}
+	way, _ := s.wayOn(fmt.Sprintf("Run `autark8s cluster upgrade %s` first, which upgrades in order, then sync again.", s.Cluster), then)
 	return fmt.Sprintf("%s runs Kubernetes %s and its file says %s, another minor. This plan would give %s %s at once and in no order. %s",
-		s.Cluster, list(versions(s.Nodes, "")), s.File, list(names(moved)), s.File,
-		s.wayOn(fmt.Sprintf("Run `autark8s cluster upgrade %s` first, which upgrades in order, then sync again.", s.Cluster)))
+		s.Cluster, list(runs), s.File, list(names(moved)), s.File, way)
 }
 
 // refuseNewerKubelet refuses a made node whose kubelet would be a minor newer than an API server.
@@ -187,65 +192,84 @@ func (s Skew) refuseOlderKubelet() string {
 	return s.refuseJoin(s.Made, func(behind int) bool { return behind > maxKubeletSkew }, "A kubelet must not be more than three minors older than an API server.", "")
 }
 
-// refuseAPIServerSkew refuses a made control plane whose API server would be more than one minor from another.
+// refuseOlderServer refuses a made control plane that would be a minor older than a running kubelet.
+func (s Skew) refuseOlderServer() string {
+	var newer []Running
+	for _, n := range s.Nodes {
+		if minor(n.Kubelet) > minor(s.File) {
+			newer = append(newer, n)
+		}
+	}
+	return s.joinRefusal(s.MadeControlPlanes, newer, func(n Running) string { return n.Kubelet }, "the kubelet",
+		"A kubelet must not be a minor newer than an API server.", "")
+}
+
+// refuseAPIServerSkew refuses a made control plane whose API server would be more than one minor older than another.
 func (s Skew) refuseAPIServerSkew() string {
-	return s.refuseJoin(s.MadeControlPlanes, func(behind int) bool { return behind < -1 || behind > 1 }, "The API servers of a cluster must be within one minor.",
-		fmt.Sprintf("Run `autark8s cluster upgrade %s` first, then sync again.", s.Cluster))
+	// An API server that much older than another is refused as a kubelet newer than one.
+	return s.refuseJoin(s.MadeControlPlanes, func(behind int) bool { return behind > 1 }, "The API servers of a cluster must be within one minor.", "")
 }
 
 // refuseJoin refuses a plan that makes joining while breaks holds for how many minors newer than the file an API server is.
 func (s Skew) refuseJoin(joining []string, breaks func(behind int) bool, rule, ahead string) string {
-	if len(joining) == 0 {
-		return ""
-	}
 	var servers []Running
 	for _, n := range s.Nodes {
 		if n.APIServer != "" && breaks(minor(n.APIServer)-minor(s.File)) {
 			servers = append(servers, n)
 		}
 	}
-	if len(servers) == 0 {
+	return s.joinRefusal(joining, servers, func(n Running) string { return n.APIServer }, "the API server", rule, ahead)
+}
+
+// joinRefusal words why joining can't be made beside nodes, whose component runs what version says, or "" with neither.
+func (s Skew) joinRefusal(joining []string, nodes []Running, version func(Running) string, component, rule, ahead string) string {
+	if len(joining) == 0 || len(nodes) == 0 {
 		return ""
 	}
 	var found []string
-	for _, n := range servers {
-		found = append(found, n.APIServer)
+	for _, n := range nodes {
+		found = append(found, version(n))
 	}
 	verb := "run"
-	if len(servers) == 1 {
+	if len(nodes) == 1 {
 		verb = "runs"
 	}
-	return fmt.Sprintf("%s would join on Kubernetes %s while %s %s the API server of %s. %s %s",
-		list(joining), s.File, list(names(servers)), verb, list(sorted(found)), rule, s.wayOn(ahead))
+	way, upgrades := s.wayOn(ahead, ", then sync again.")
+	if upgrades {
+		// A lost node does not answer, so no upgrade runs until it is made again.
+		way += " If a node the plan makes was lost, set kubernetes_version back to what the last sync applied, sync, then set it forward and upgrade."
+	}
+	return fmt.Sprintf("%s would join on Kubernetes %s while %s %s %s of %s. %s %s",
+		list(joining), s.File, list(names(nodes)), verb, component, list(sorted(found)), rule, way)
 }
 
-// wayOn is ahead where upgrade can reach the file's version from what the nodes run, and else says what to set it to.
-func (s Skew) wayOn(ahead string) string {
+// wayOn is ahead where upgrade can reach the file's version, and else what to set it to; upgrades is whether it has one run first.
+func (s Skew) wayOn(ahead, then string) (way string, upgrades bool) {
 	all := versions(s.Nodes, "")
 	newest := all[len(all)-1]
 	if semver.Compare(semver.MajorMinor(newest), semver.MajorMinor(s.File)) <= 0 {
 		from := s.upgradesFrom()
 		if minor(s.File)-minor(from) <= 1 {
-			return ahead
+			return ahead, true
 		}
 		return fmt.Sprintf("`autark8s cluster upgrade` skips no minor: set kubernetes_version to a version of %s.%d, run `autark8s cluster upgrade %s`, and go on from there.",
-			semver.Major(from), minor(from)+1, s.Cluster)
+			semver.Major(from), minor(from)+1, s.Cluster), true
 	}
-	return fmt.Sprintf("`autark8s cluster upgrade` does not go back a minor: set kubernetes_version to %s (the newest the nodes run), then sync again.", newest)
+	return fmt.Sprintf("`autark8s cluster upgrade` does not go back a minor: set kubernetes_version to %s (the newest the nodes run)%s", newest, then), false
 }
 
-// upgradesFrom is the oldest API server's version, which talosctl upgrades from, or the oldest of all where none answered.
+// upgradesFrom is the oldest control plane component's version, as talosctl upgrades from, or the oldest of all with none.
 func (s Skew) upgradesFrom() string {
-	var servers []string
+	var components []string
 	for _, n := range s.Nodes {
 		if n.APIServer != "" {
-			servers = append(servers, n.APIServer)
+			components = append(components, n.APIServer, n.ControllerManager, n.Scheduler)
 		}
 	}
-	if len(servers) == 0 {
+	if len(components) == 0 {
 		return versions(s.Nodes, "")[0]
 	}
-	return sorted(servers)[0]
+	return sorted(components)[0]
 }
 
 // moved are the answering nodes the plan changes that do not run the file's version.

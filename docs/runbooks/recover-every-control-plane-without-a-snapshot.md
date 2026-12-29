@@ -47,7 +47,7 @@ export TALOSCONFIG="$(autark8s cluster talosconfig <cluster>)"
 
 **After [removing a host that is gone for good](remove-a-host-that-is-gone-for-good.md)** expect this instead: the plan creates VMs just for what you moved, and the network and Talos ISO on a host new to the cluster; it neither creates nor replaces `talos_cluster`, and destroys nothing but the `talos_machine` of a worker you dropped. This is for a cluster's only control plane: if it had several, [there are no steps for it yet](remove-a-host-that-is-gone-for-good.md#it-had-several-control-planes-and-has-none-left).
 
-The apply takes two to five minutes. **If it fails, stop.**
+The apply takes two to five minutes. **If it fails, stop.** Before it asks, sync says that it could not read the Kubernetes version of any node of the cluster: that is expected here.
 
 ```sh
 autark8s cluster sync <cluster>
