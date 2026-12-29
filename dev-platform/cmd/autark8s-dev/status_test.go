@@ -80,12 +80,37 @@ func TestStatusOfDownNamespace(t *testing.T) {
 	want := `Namespace dev: down. Bring it up with autark8s-dev namespace up dev
 
 SERVERS
-No servers. Make one with autark8s-dev server create --image <path>
+No servers. Make one with autark8s-dev server create --image <path-or-https-url>
 
 SERVICES
 No services.
 `
 	if status != 0 || out != want || stderr != "" {
 		t.Fatalf("exit %d, stdout %q, stderr %q", status, out, stderr)
+	}
+}
+
+func TestStatusUsesTheOnlyNamespaceOnce(t *testing.T) {
+	requests := fakeEngine(t, func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/v1/namespaces":
+			answer(protocol.NamespaceList{Namespaces: []protocol.Namespace{dev}})(w, r)
+		case "/v1/services":
+			answer(protocol.ServiceList{Services: []protocol.Service{{Kind: "dns", State: "running", Address: "198.51.100.1:10053"}}})(w, r)
+		default:
+			answer(protocol.ServerList{})(w, r)
+		}
+	})
+	status, out, stderr := cli("status")
+	if status != 0 || stderr != "" || !strings.HasPrefix(out, "Namespace dev: up\n") || !strings.Contains(out, "198.51.100.1:10053") || len(*requests) != 3 {
+		t.Fatalf("exit %d, stdout %q, stderr %q, requests %v", status, out, stderr, *requests)
+	}
+}
+
+func TestStatusAsksWhichNamespace(t *testing.T) {
+	requests := fakeEngine(t, answer(protocol.NamespaceList{Namespaces: []protocol.Namespace{dev, {Name: "other"}}}))
+	status, out, stderr := cli("status")
+	if status != 2 || out != "" || !strings.Contains(stderr, "choose a namespace with --namespace: dev, other") || len(*requests) != 1 {
+		t.Fatalf("exit %d, stdout %q, stderr %q, requests %v", status, out, stderr, *requests)
 	}
 }

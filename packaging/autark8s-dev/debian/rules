@@ -13,6 +13,10 @@ override_dh_auto_configure:
 
 override_dh_auto_build:
 	cd autark8s-dev && go build -mod=vendor -buildmode=pie -trimpath -ldflags '-s -w -X main.version=$(DEB_VERSION)' -o bin/ ./cmd/...
+	mkdir autark8s-dev/completions
+	autark8s-dev/bin/autark8s-dev completion bash > autark8s-dev/completions/autark8s-dev
+	autark8s-dev/bin/autark8s-dev completion zsh > autark8s-dev/completions/_autark8s-dev
+	autark8s-dev/bin/autark8s-dev completion fish > autark8s-dev/completions/autark8s-dev.fish
 
 execute_after_dh_install:
 	install -D -p -m 0644 sysusers.conf debian/autark8s-dev/usr/lib/sysusers.d/autark8s-dev.conf

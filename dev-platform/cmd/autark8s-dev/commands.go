@@ -21,6 +21,7 @@ import (
 type commandLine struct {
 	stdout, stderr io.Writer
 	status         int
+	onlyNamespace  *protocol.Namespace
 }
 
 // noun makes a noun's command: it declares that command's flags, and returns what sends its request.
@@ -44,13 +45,13 @@ func (l *commandLine) tree() *cobra.Command {
 		return group(cmd, args)
 	}
 	root.AddCommand(
-		l.textLeaf(statusCommand, "status --namespace <name>", "show a namespace and what runs in it",
+		l.textLeaf(l.statusCommand, "status --namespace <name>", "show a namespace and what runs in it",
 			"Show the network, servers and services of a namespace, with login commands, endpoints and help for failures."),
 		l.namespaces(), l.servers(), l.vswitches(), l.services(), l.zones(), l.records(),
 		l.repositories(), l.gitKeys(), l.buckets(), l.users(), l.rootCA(),
 	)
 	l.addHelp(root)
-	root.CompletionOptions.DisableDefaultCmd = true
+	l.addCompletion(root)
 	return root
 }
 
@@ -125,6 +126,10 @@ func (l *commandLine) textLeaf(of noun, use, short, long string) *cobra.Command 
 	name, _, _ := strings.Cut(use, " ")
 	cmd.Flags().SortFlags = false
 	send := of(name, cmd.Flags())
+	if ns := cmd.Flags().Lookup("namespace"); ns != nil && name != "rm" {
+		cmd.Use = strings.Replace(cmd.Use, " --namespace <name>", " [--namespace <name>]", 1)
+		ns.Usage += " (default: AUTARK8S_DEV_NAMESPACE, then the only namespace)"
+	}
 	cmd.RunE = func(cmd *cobra.Command, args []string) error {
 		// A help flag never sends a request, also one given as false, which Cobra runs the command for.
 		if cmd.Flags().Changed("help") {
@@ -143,6 +148,9 @@ func (l *commandLine) addHelp(root *cobra.Command) {
 		Short:         "Help about any command",
 		SilenceUsage:  true,
 		SilenceErrors: true,
+		ValidArgsFunction: func(cmd *cobra.Command, args []string, _ string) ([]string, cobra.ShellCompDirective) {
+			return commandNames(cmd.Root(), args), cobra.ShellCompDirectiveNoFileComp
+		},
 		RunE: func(cmd *cobra.Command, args []string) error {
 			found, rest, err := cmd.Root().Find(args)
 			if err != nil {
@@ -165,6 +173,21 @@ func (l *commandLine) addHelp(root *cobra.Command) {
 		}
 		help(cmd, args)
 	})
+}
+
+// commandNames is the commands under the one that words name.
+func commandNames(root *cobra.Command, words []string) []string {
+	found, rest, err := root.Find(words)
+	if err != nil || len(rest) > 0 {
+		return nil
+	}
+	var names []string
+	for _, c := range found.Commands() {
+		if c.IsAvailableCommand() {
+			names = append(names, cobra.CompletionWithDesc(c.Name(), c.Short))
+		}
+	}
+	return names
 }
 
 // flagBeforeCommand is a flag that stands where a command's name is due, or "" when there is none.
@@ -196,7 +219,12 @@ func longFlags(root *cobra.Command, args []string) []string {
 	takesValue := map[string]bool{}
 	var collect func(*cobra.Command)
 	collect = func(cmd *cobra.Command) {
-		cmd.Flags().VisitAll(func(f *pflag.Flag) { takesValue[f.Name] = f.NoOptDefVal == "" })
+		cmd.Flags().VisitAll(func(f *pflag.Flag) {
+			takesValue[f.Name] = f.NoOptDefVal == ""
+			if f.Shorthand != "" {
+				takesValue[f.Shorthand] = takesValue[f.Name]
+			}
+		})
 		for _, c := range cmd.Commands() {
 			collect(c)
 		}
@@ -225,8 +253,8 @@ func (l *commandLine) namespaces() *cobra.Command {
 		"Make and remove namespaces, each with a network of its own.")
 	of := namespaceCommands(l.stderr)
 	group.AddCommand(
-		l.leaf(of, "create <name> --gateway <address/prefix> [--gateway ...] [--json]",
-			"record a namespace and make its network", "Record a namespace and make its network."),
+		l.leaf(of, "create <name> [--gateway <address/prefix> ...] [--json]",
+			"record a namespace and make its network", "Record a namespace and make its network. Without --gateway the engine chooses a free documentation /28."),
 		l.leaf(of, "ls [--json]", "list every namespace",
 			"List every namespace, and whether its network is on the workstation."),
 		l.leaf(of, "up <name> [--json]", "make a namespace's network again",
@@ -240,23 +268,24 @@ func (l *commandLine) namespaces() *cobra.Command {
 func (l *commandLine) servers() *cobra.Command {
 	group := l.group("server", "Order and run virtual servers", "Order and run virtual servers.")
 	group.AddCommand(
-		l.leaf(serverCommand, "create --namespace <name> [--name <name>] --description <file> --image <path> "+
-			"--address <address> --ssh-key <public key file> [--ssh-key ...] [--resolver <address>] [--json]",
+		l.leaf(l.serverCommand, "create --namespace <name> [--name <name>] [--description <file>] --image <path-or-https-url> "+
+			"[--image-checksum <hex>] [--address <address>] [--ssh-key <public key file> ...] [--resolver <address>] [--no-wait] [--json]",
 			"order a server and start it",
 			"Create a server with the hardware a description orders, and start it from a base OS image on its first drive.\n"+
+				"Without a name or address the server is called server. Give --name to make another.\n"+
 				"The description is JSON:\n\n"+
 				`  {"cpu": "Intel Core i7-6700", "memory_gib": 16, "drives": [{"type": "nvme", "capacity_gib": 512}]}`),
-		l.leaf(serverCommand, "ls [--namespace <name>] [--json]", "list servers", "List every server, or one namespace's."),
-		l.leaf(serverCommand, "show <id> [--json]", "show one server", "Show one server in full."),
+		l.leaf(l.serverCommand, "ls [--namespace <name>] [--json]", "list servers", "List every server, or one namespace's."),
+		l.leaf(l.serverCommand, "show <id> [--json]", "show one server", "Show one server in full."),
 		l.textLeaf(l.logCommand, "console <id> [-f]", "read a server's serial console",
 			"Show the last 100 lines of a server's serial console, even after it stops.\n"+
 				"If the VM failed, show its journal first. Output may contain secrets."),
-		l.leaf(serverCommand, "stop <id> [--json]", "shut a server down",
+		l.leaf(l.serverCommand, "stop <id> [--json]", "shut a server down",
 			fmt.Sprintf("Shut a server down, cutting its power if its guest has not shut down within %d seconds.", protocol.StopLimit/time.Second)),
-		l.leaf(serverCommand, "start <id> [--json]", "start a server again", "Start a server again from its drives."),
-		l.leaf(serverCommand, "reset <id> [--json]", "reset a running server",
+		l.leaf(l.serverCommand, "start <id> [--json]", "start a server again", "Start a server again from its drives."),
+		l.leaf(l.serverCommand, "reset <id> [--json]", "reset a running server",
 			"Reset a running server without asking its guest, as a provider's hardware reset does."),
-		l.leaf(serverCommand, "rm <id> [--json]", "remove a server",
+		l.leaf(l.serverCommand, "rm <id> [--json]", "remove a server",
 			"Stop a server and remove it with its drives and uplink, detached from every vSwitch."),
 	)
 	return group

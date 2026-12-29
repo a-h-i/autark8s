@@ -18,7 +18,7 @@ import (
 )
 
 // statusCommand reads both lists before printing so a failed request cannot look like an empty namespace.
-func statusCommand(_ string, flags *pflag.FlagSet) request {
+func (l *commandLine) statusCommand(_ string, flags *pflag.FlagSet) request {
 	namespace := flags.StringP("namespace", "n", "", "the namespace to show")
 	return func(ctx context.Context, client *protocol.EngineClient, args []string) (reply, error) {
 		if len(args) != 0 {
@@ -27,9 +27,13 @@ func statusCommand(_ string, flags *pflag.FlagSet) request {
 		if *namespace == "" {
 			return nil, wrongUse("status needs --namespace")
 		}
-		ns, err := client.Namespace(ctx, *namespace)
-		if err != nil {
-			return nil, err
+		ns := l.onlyNamespace
+		if ns == nil {
+			named, err := client.Namespace(ctx, *namespace)
+			if err != nil {
+				return nil, err
+			}
+			ns = &named
 		}
 		servers, err := client.Servers(ctx, ns.Name)
 		if err != nil {
@@ -39,7 +43,7 @@ func statusCommand(_ string, flags *pflag.FlagSet) request {
 		if err != nil {
 			return nil, err
 		}
-		return func(w io.Writer, _ bool) error { return showStatus(w, ns, servers, services) }, nil
+		return func(w io.Writer, _ bool) error { return showStatus(w, *ns, servers, services) }, nil
 	}
 }
 
@@ -53,7 +57,7 @@ func showStatus(w io.Writer, ns protocol.Namespace, servers []protocol.Server, s
 	fmt.Fprint(table, "\n\nSERVERS\n")
 	var actions []string
 	if len(servers) == 0 {
-		fmt.Fprintln(table, "No servers. Make one with autark8s-dev server create --image <path>")
+		fmt.Fprintln(table, "No servers. Make one with autark8s-dev server create --image <path-or-https-url>")
 	} else {
 		fmt.Fprintln(table, "ID\tNAME\tSTATUS\tLOGIN")
 	}

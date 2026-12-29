@@ -1,10 +1,38 @@
 # Decisions
 
+### Sync's guards follow upstream's version skew policy
+
+- **Decided (maintainer, 2026-12-28):** the guard of the gap in `cluster sync` is removed, and a new one is designed from [upstream's version skew policy](https://kubernetes.io/releases/version-skew-policy/) and its upgrade order. Two iterations: 9 removes the guard, 10 designs and builds the new one.
+- **Why:** the guard has rules by case: a new node is refused, a node made again passes, and a patch is treated like a minor. That is stricter than the policy within a minor and blind to it across one, and it stands in the way of a recovery, such as taking a lost control plane out of the file. Adding, making again or destroying a node gets no rule of its own beyond the policy and the order.
+- **What we follow** (the policy read on 2026-12-28; it states every rule in minors):
+  - API servers in a cluster are within one minor of each other. A kubelet is never newer than the API server and at most three minors older. The controller manager and the scheduler are never newer than the API server and at most one minor older. No minor is skipped.
+  - The order: the API server, then the controller manager and the scheduler, then the kubelets of every node, then kube-proxy. `talosctl upgrade-k8s` follows it.
+  - **Ours, not the policy's:** Talos and the CNI support the version before anything else. `talosctl` checks Talos; nothing checks the CNI.
+  - **Draining (maintainer, 2026-12-28):** the policy says to drain a node before a minor upgrade of its kubelet, and `talosctl upgrade-k8s` neither cordons nor drains. The command offers a way that attempts to drain, for those who want it. It is not the default.
+- **The design page cites the policy and the order,** and has a flowchart of what the commands do, kept true as each iteration is built.
+- **Removed first, so the new guard starts from nothing.**
+  - **Objection (line lead), overruled:** until iteration 10 lands, a sync that changes a machine config while an upgrade is still to be run puts the file's version on every node at once, with no order; v0.2.4 has the guard. The maintainer: `main` does not release itself.
+  - **Reopen when** a v0.3 release is prepared before iteration 10 is merged.
+- **Rejected:** a line of our own when sync makes a lost node again in the gap, and a refusal of it. Both are rules by case. A refusal would also leave a host lost during an upgrade no way back without steps by hand.
+
+### The platform's own components declare the Kubernetes versions they support
+
+- **Decided (maintainer, 2026-12-28):** beyond upstream's policy, we check the components the platform ships and a cluster can't do without: Cilium, cert-manager, ExternalDNS, TopoLVM and Envoy Gateway. Each declares the Kubernetes versions it supports as a semver range, and the check resolves the ranges against the version asked for, as a package manager resolves declared ranges.
+- **Why:** these are core parts of the platform, and one that does not support a Kubernetes version can break a cluster badly. Upstream's policy has no reason to speak of them.
+- **Kept simple:** ranges, and nothing else.
+- **Advisory only (maintainer, 2026-12-28):** in an upgrade the ranges advise and never refuse. An adopter can always go ahead with a version outside one.
+- **The ranges belong to the platform (maintainer, 2026-12-28):** a range is declared beside the component's version in the platform's manifests, so a release carries the ranges of what it ships. A check keeps them fresh: a component's version can't change without its range being looked at.
+- **Open:** which version of a component the check reads, the one a platform release ships or the one a cluster runs, and how the check knows a range was looked at.
+
 ### The order after iteration 3
 
-- **Decided (maintainer, 2026-12-28):** 4 (verification after), 7 (minor upgrades), 5 (the view of versions), 8 (the supported-versions warning), 6 (the etcd snapshot).
-- **Why:** v0.3 is to be more polished and mature. The command is proven only on patch upgrades, which is its largest gap, and v1.36 to v1.37 can be proven now. The snapshot waits until taking and restoring one are commands.
+- **Decided (maintainer, 2026-12-29):** 9 and 10 (sync's guards), 7 (minor upgrades), then Talos upgrades, then 5 (the view of versions) and 8 (the supported-versions warning). 6 (the etcd snapshot) and 11 (draining) are taken into the design for Talos, and are specified once its findings exist.
+- **Why:** v0.3 is to be more polished and mature. The command is proven only on patch upgrades, which is its largest gap, and v1.36 to v1.37 can be proven now. A Talos upgrade needs a drain, a snapshot and a wait for each node too, so those are designed once for both.
+- **The discovery for Talos starts now,** beside the iterations, as spikes that commit nothing. It answers whether `autark8s` can upgrade a cluster's Talos with one command, as safely as `cluster upgrade` does for Kubernetes, and what that needs. The live runs of 9, 10 and 7 go first on the machine they share; if a spike would hold up 10, 10 wins.
+- **v0.3 waits for iteration 10.**
+- **Until iteration 8 exists,** the procedure for a minor upgrade tells the adopter to check that Cilium and the platform's other components support the new version. It is part of iteration 7.
 - **The upgrade work ships with v0.3,** not in a patch of v0.2: #1632 and #1655 are not backported.
+- **Before (maintainer, 2026-12-28):** 4, 7, 5, 8, 6, with Talos deferred until after Kubernetes.
 
 ### The guard of the recorded output is a container test
 
