@@ -21,9 +21,9 @@ The decisions behind [a cluster's Alloy](../../observability/observability.md#wh
 
 ### The stated ingest stays; LGTM only decides local or remote
 
-- **Decided (maintainer, 2026-12-29):** no cluster name is fixed in the platform. `observability.ingest` says which cluster is the ingest, and whether that cluster runs LGTM decides whether its Alloy writes locally. Its tenant is its own name.
+- **Decided (maintainer, 2026-12-29):** no cluster name is fixed in the platform. `observability.ingest` says which cluster is the ingest, and its tenant is its own name. That cluster runs no Alloy until it runs LGTM, and writes locally from then on.
 - **Why:** a tenant called `observability` matched only a cluster of that name (#1683).
-- **Rejected:** taking the ingest to be whichever cluster runs LGTM. A writer may come before LGTM, and an outside ingest has no such cluster.
+- **Rejected:** taking the ingest to be whichever cluster runs LGTM: a writer may come before LGTM, and an outside ingest has no such cluster. The ingest's cluster as a remote writer before LGTM: a password, a credential and a list line that go unused, sent to an address where nothing listens.
 
 ### autark8s points, it does not move data
 
@@ -32,12 +32,23 @@ The decisions behind [a cluster's Alloy](../../observability/observability.md#wh
 
 ### The ingest's side is derived, and a person's own file wins
 
-- **Decided (maintainer, 2026-12-29):** the tenants' Alertmanager configs, their list and Grafana's tenant list are derived on every sync into a `generated/` folder. A tenant's own file in `apps/lgtm/alertmanager/` wins over the derived one.
+- **Decided (maintainer, 2026-12-29):** the tenants' Alertmanager configs, their list and Grafana's tenant list are derived on every sync into `apps/lgtm/generated/`. A tenant's own file in `apps/lgtm/alertmanager/` wins over the derived one, and a name with such a file is a tenant. At the update, a file that still equals what `component add` wrote becomes derived.
 - **Why:** files written once by `component add` go stale with the next cluster.
 - **Rejected:** sync adding only what is missing to the person's files. It never corrects a list, and it edits files a person owns.
 
 ### A destination is optional, and Slack is the first
 
-- **Decided (maintainer, 2026-12-29):** a tenant's config is built from its destinations. With none it has one receiver that sends nowhere. `autark8s observability slack add <tenant>` writes the tenant's key with an empty value; the key says the tenant sends to Slack.
+- **Decided (maintainer, 2026-12-29):** a tenant's config is built from its destinations. With none it has one receiver that sends nowhere. A tenant sends to Slack when its key is in the Slack secret and filled. `autark8s observability slack add <tenant>` writes the key with an empty value, and comes as an iteration of its own.
 - **Why:** a webhook is a secret from outside that no command can make, and not every tenant wants one.
 - **Rejected:** no config for a tenant without a destination: with read-only storage every notification errors. A setting in `autark8s.yaml` for Slack: a second place to keep in step with the secret.
+
+### A removed cluster's tenant leaves the lists
+
+- **Decided (maintainer, 2026-12-29):** a cluster that is removed or stops sending leaves the derived lists on the next sync. Its rules are deleted by the runbook, and `MimirAlertsNotDelivered` catches a forgotten one.
+- **Why:** it needs nothing that remembers a cluster the project no longer has.
+- **Rejected:** keeping a config that sends nowhere for the tenant until a person removes it.
+
+### The fix first, then the spike, then the iterations
+
+- **Decided (maintainer, 2026-12-29):** the fix for #1683 is built now. The spike of #1748 comes before iteration 5 (the derived lists) and iteration 6 (Slack by command).
+- **Why:** a fix does not wait behind a spike, and the design of 5 sharpens what the spike has to answer.
