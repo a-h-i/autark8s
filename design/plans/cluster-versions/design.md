@@ -31,7 +31,8 @@ After iteration 3 they are built in this order: 4, 9, 10, 7, then [Talos upgrade
 7. **Minor upgrades,** proven live from v1.36 to v1.37. A spike ran it on containers and VMs with nothing changed ([findings](findings.md#a-minor-upgrade-from-v136-to-v137)).
 8. **The CLI knows the Kubernetes versions it supports,** and warns, never refuses, when a cluster is outside them or behind. The platform's own components declare theirs as semver ranges ([decision](decisions.md#the-platforms-own-components-declare-the-kubernetes-versions-they-support)).
 9. **The guard of the gap leaves `cluster sync`** is built ([how and why](../../kubernetes-upgrades.md#sync-does-not-look-at-the-nodes-versions)).
-10. **A guard from upstream's version skew policy and upgrade order.** Its design comes first, in [the design page](../../kubernetes-upgrades.md), with the flowchart.
+10. **A guard from upstream's version skew policy** in `cluster sync` ([what it holds](decisions.md#what-the-guard-from-the-policy-holds-in-cluster-sync); the policy and the order are in [the design page](../../kubernetes-upgrades.md#the-policy-it-follows)). When a plan makes a node or changes a running node's machine config, sync reads the versions the API servers and kubelets run. A node made from the file goes through unless its kubelet would be a minor ahead of an API server. A config change with the file ahead goes through within a minor, with a line that says so, and is refused across one.
+    - **Then sync runs the upgrade as a step,** so that nothing is refused for want of a command the adopter has to run by hand. Not placed yet.
 11. **An upgrade that attempts to drain each node first,** for those who want it ([decision](decisions.md#syncs-guards-follow-upstreams-version-skew-policy)).
 
 **Not checked yet:** a recovery of a control plane with `ignore_changes` in place, a control plane replaced between the bump and the upgrade, a node reinstalled from its ISO, and a large cluster.
