@@ -222,6 +222,15 @@ func TestABadNameInTheFileIsRefusedWithTheWayOut(t *testing.T) {
 	}
 }
 
+func TestAnEmptyClusterOfTheIngestIsForAPersonToCorrect(t *testing.T) {
+	root := t.TempDir()
+	ingestFile(t, root, File, ingestZone+"observability: { ingest: { cluster: '' } }\n")
+	_, err := ReadReplacedIngest(root)
+	if want := "autark8s.yaml: observability.ingest.cluster: must be a string that is not empty; correct it by hand"; err == nil || err.Error() != want {
+		t.Errorf("got %v, want %s", err, want)
+	}
+}
+
 func TestAnIngestThatCannotBeOneIsNotWritten(t *testing.T) {
 	const before = ingestZone + "observability: { ingest: { cluster: mon } } # mine\n"
 	root := t.TempDir()

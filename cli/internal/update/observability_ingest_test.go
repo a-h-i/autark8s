@@ -524,10 +524,36 @@ func TestTheUpdateGoesOnOnceTheIngestItCouldNotNameIsStated(t *testing.T) {
 	}
 	write(t, root, "autark8s.yaml", v023Settings+"observability:\n  ingest: {url: https://observability.infra.example.com}\n")
 	var out bytes.Buffer
-	if _, err := (update.ObservabilityIngest{}).Continue(update.Env{Root: root, Out: &out}); err != nil {
+	files, err := (update.ObservabilityIngest{}).Continue(update.Env{Root: root, Out: &out})
+	if err != nil {
 		t.Fatalf("%v\n%s", err, out.String())
+	}
+	const moved = "kubernetes/settings/generated/observability-vars.yaml"
+	if !slices.Contains(files, moved) || read(t, root, moved) != v023Vars || !strings.Contains(out.String(), "left the Alloy of the cluster mon- as it is") {
+		t.Errorf("did not go on: %v\n%s", files, out.String())
 	}
 	if got := read(t, root, ownFile("mon-")); got != local.kustomization() {
 		t.Errorf("mon-:\n%s", got)
+	}
+}
+
+func TestTheRepairTheStopSuggestsIsOneTheUpdateTakes(t *testing.T) {
+	t.Parallel()
+	for _, cluster := range []string{"true", "null", "mon"} {
+		t.Run(cluster, func(t *testing.T) {
+			root := v023Project(t, v023Settings+"observability:\n  base_remote_url: http://old.example.com\n", map[string]alloyCluster{cluster: local})
+			_, _, err := stateIngest(t, root)
+			var stop *update.Stop
+			if !errors.As(err, &stop) {
+				t.Fatalf("got %v, want a stop", err)
+			}
+			_, suggested, _ := strings.Cut(stop.Files[0].Why, "as `")
+			suggested = strings.ReplaceAll(strings.TrimSuffix(suggested, "`"), "<host>", "new.example.com")
+			write(t, root, "autark8s.yaml", v023Settings+suggested+"\n")
+			var out bytes.Buffer
+			if _, err := (update.ObservabilityIngest{}).Continue(update.Env{Root: root, Out: &out}); err != nil {
+				t.Fatalf("%s: %v\n%s", suggested, err, out.String())
+			}
+		})
 	}
 }

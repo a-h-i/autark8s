@@ -67,6 +67,7 @@ A cluster, a host and a vSwitch are each a file under `topology/`, and the file 
 `observability.ingest.cluster` and the keys of `clusters` follow the same rule. The ingest's cluster starts the ingest's default address, so it must also be a part of a host name: at most 63 characters, ending in a letter or a digit. A cluster it names need not exist yet. The rule, its words and the way out are in `topology`, and `project` asks for them.
 
 - **A bad ingest name stops every command that reads the ingest,** with the way out: `observability set` or `observability unset`. `set` checks the new name, and `update` checks an ingest it has to state itself, which it stops on where the name or the address can't be one.
+- **An empty ingest cluster is corrected by hand,** and the message says so: `set` and `unset` refuse the file's shape.
 - **`observability set` and `unset` don't judge the old name,** which they replace, and print it quoted when it could act on a terminal. They still check the old `url`, since they print the address and a refused one could hold a password.
 - **A bad key under `clusters` stops no command, only `check`.** A refusal would stop someone who is taking an admin's access away, for a key that harms nothing. Renaming the key alone would leave the cluster's secrets without their rule in `.sops.yaml`, so its line says to edit only a stray key.
 - **`update` reads the stated ingest strictly.** v0.2.3 states none, so only the name it finds itself can be bad.
@@ -77,7 +78,7 @@ A cluster, a host and a vSwitch are each a file under `topology/`, and the file 
 
 `cluster add`, `host add` and `vswitch add` write files from templates, for the adopter to own.
 
-- **A text is written as text.** A place in a YAML starter that takes a person's or a provider's text goes through `yamlText` (`cli/internal/project/yamltext.go`): bare where it reads back the same, quoted where YAML would take it for something else. A host's MAC and its drives' models are always quoted instead. A new place or starter needs its case in `TestTheStartersWriteATextAsAString`. The OpenTofu starters don't have this.
+- **A text is written as text.** A place in a YAML starter that takes a person's or a provider's text goes through `YAMLText` (`cli/internal/project/yamltext.go`): bare where it reads back the same, quoted where YAML would take it for something else. A host's MAC and its drives' models are always quoted instead. A new place or starter needs its case in `TestTheStartersWriteATextAsAString`. The OpenTofu starters don't have this.
 - **A topology file that fails its schema is not written,** and no secret is made for it.
 - **`cluster add` judges what it adds to `autark8s.yaml`,** not the whole file: a fault that was there before does not stop it.
 - **`cluster add` plans the files that follow from the topology after it has made its secrets and written.** A refusal there, such as a cluster on two vSwitches, is taken back by the undo, and the secrets are never used.

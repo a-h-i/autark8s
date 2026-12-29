@@ -131,6 +131,14 @@ func TestValidateSaysWhichNamesOfTheSettingsAreBad(t *testing.T) {
 			"clusters: { 1 ci: {} }\nobservability: { ingest: { cluster: 1 ci } }\n",
 			head + "  - clusters.<key>: \"<key>\"" + rule + key + "\n  - observability.ingest.cluster: \"<key>\"" + rule + other,
 		},
+		"an empty name of the ingest": {
+			"observability: { ingest: { cluster: '' } }\n",
+			head + "  - observability.ingest.cluster: must be a string that is not empty; correct it by hand",
+		},
+		"two names that are not plain": {
+			"clusters: { a b: {}, c d: {} }\n",
+			head + "  - clusters.<key>: \"<key>\"" + rule + key + "\n  - clusters.<key>: \"<key>\"" + rule + key,
+		},
 		"a name of the ingest that ends in a dash": {
 			"observability: { ingest: { cluster: mon- } }\n",
 			head + "  - observability.ingest.cluster: \"mon-\" can't be the ingest: its default address starts with the cluster's name, and a part of a host name has at most 63 characters and ends in a letter or a digit" + other,

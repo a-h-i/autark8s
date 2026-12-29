@@ -59,6 +59,9 @@ var hostLabel = regexp.MustCompile(`^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$`)
 // IngestWayOut follows the refusal of an ingest's cluster that is in autark8s.yaml already.
 const IngestWayOut = "; name another with `autark8s observability set --cluster <name> [--url <url>]`, or, if no cluster needs Alloy or LGTM, drop the ingest with `autark8s observability unset`"
 
+// EmptyIngestCluster refuses an empty observability.ingest.cluster, which no command gets past.
+const EmptyIngestCluster = "must be a string that is not empty; correct it by hand"
+
 // CheckIngestName refuses a name that observability.ingest.cluster can't hold.
 func CheckIngestName(name string) error {
 	if err := CheckName(ClusterKind, name); err != nil {

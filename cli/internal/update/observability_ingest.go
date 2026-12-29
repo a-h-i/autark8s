@@ -209,7 +209,7 @@ func cantBeIngest(local, today string, refused error) error {
 	} else {
 		why = "the address the project sends to today can't be the ingest's: " + refused.Error()
 		if local != "" {
-			stated = "cluster: " + local + ", " + stated
+			stated = "cluster: " + project.YAMLText(local) + ", " + stated
 		}
 	}
 	why += fmt.Sprintf(": state where the telemetry goes, as `observability: {ingest: {%s}}`", stated)

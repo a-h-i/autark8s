@@ -124,14 +124,17 @@ func validate(path string, raw []byte, schema func() (*jsonschema.Schema, error)
 		if wrongName != nil {
 			lines = withoutName(lines)
 		}
-		if path == "autark8s.yaml" {
-			lines = sayBadNames(value, lines)
-		}
 		if len(lines) == 0 {
 			return nil, wrongName
 		}
 		slices.Sort(lines)
-		return nil, errors.Join(wrongName, errors.New(path+":\n"+strings.Join(slices.Compact(lines), "\n")))
+		lines = slices.Compact(lines)
+		if path == "autark8s.yaml" {
+			// Two hidden names give the same line, so these are added after the compaction.
+			lines = sayBadNames(value, lines)
+			slices.Sort(lines)
+		}
+		return nil, errors.Join(wrongName, errors.New(path+":\n"+strings.Join(lines, "\n")))
 	}
 	doc, _ := value.(map[string]any)
 	return doc, wrongName

@@ -164,6 +164,9 @@ func parseReplacedIngest(section *yaml.Node) (Ingest, error) {
 		}
 		value, ok := stringScalar(node.Content[i+1])
 		if !ok || value == "" {
+			if key == "cluster" {
+				return Ingest{}, fmt.Errorf("observability.ingest.cluster: %s", topology.EmptyIngestCluster)
+			}
 			return Ingest{}, fmt.Errorf("observability.ingest.%s: must be a string that is not empty", key)
 		}
 		*field = value

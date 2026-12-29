@@ -5,6 +5,7 @@
 package topology
 
 import (
+	"errors"
 	"fmt"
 	"slices"
 	"strconv"
@@ -29,7 +30,11 @@ func sayBadNames(value any, lines []string) []string {
 	observability, _ := file["observability"].(map[string]any)
 	ingest, _ := observability["ingest"].(map[string]any)
 	if name, ok := ingest["cluster"].(string); ok {
-		refused(CheckIngestName(name), name, "observability.ingest.cluster", IngestWayOut, "  - at '/observability/ingest/cluster': ")
+		err, wayOut := CheckIngestName(name), IngestWayOut
+		if name == "" {
+			err, wayOut = errors.New(EmptyIngestCluster), ""
+		}
+		refused(err, name, "observability.ingest.cluster", wayOut, "  - at '/observability/ingest/cluster': ")
 	}
 	clusters, _ := file["clusters"].(map[string]any)
 	for name := range clusters {
