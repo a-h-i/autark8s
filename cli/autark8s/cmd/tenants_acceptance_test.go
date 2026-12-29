@@ -32,18 +32,17 @@ const (
 	slackMount   = "slack_configs /etc/mimir/alertmanager-slack/"
 	deadMans     = "webhook_configs /etc/mimir/alertmanager-dead-mans-switch/url"
 
-	configOfMyOwn = `# Ask ada before you change where these go.
-global:
-  smtp_smarthost: mail.example.com:587
-  smtp_from: alerts@example.com
-route:
-  receiver: mail
-  repeat_interval: 6h
-receivers:
-  - name: mail
-    email_configs:
-      - to: oncall@example.com
-`
+	configOfMyOwn = "# Ask ada before you change where these go.\n" +
+		"global:\n" +
+		"  smtp_smarthost: mail.example.com:587\n" +
+		"  smtp_from: alerts@example.com\n" +
+		"route:\n" +
+		"  receiver: mail\n" +
+		"  repeat_interval: 6h\n" +
+		"receivers:\n" +
+		"  - name: mail\n" +
+		"    email_configs:\n" +
+		"      - to: oncall@example.com\n"
 )
 
 // hasLGTM adds LGTM to the cluster, the project's ingest, with every secret it needs but the Slack webhooks.
@@ -430,27 +429,26 @@ func TestTenantsAcceptanceSlack(t *testing.T) {
 }
 
 // slackConfigOfCI is what LGTM's starter wrote for a tenant ci before its config was derived.
-const slackConfigOfCI = `
-route:
-  receiver: slack
-  group_by: [alertname, namespace]
-  repeat_interval: 24h
-  routes:
-    - matchers: ['severity="critical"']
-      repeat_interval: 30m
-receivers:
-  - name: slack
-    slack_configs:
-      - api_url_file: /etc/mimir/alertmanager-slack/ci
-        send_resolved: true
-        title: '[ci] {{ template "slack.default.title" . }}'
-        text: |-
-          {{ range .Alerts -}}
-          {{ with .Annotations.summary }}*{{ . }}*{{ "\n" }}{{ end -}}
-          {{ with .Annotations.description }}{{ . }}{{ "\n" }}{{ end -}}
-          {{ with .Annotations.runbook_url }}<{{ . }}|Runbook>{{ "\n" }}{{ end -}}
-          {{ end }}
-`
+const slackConfigOfCI = "\n" +
+	"route:\n" +
+	"  receiver: slack\n" +
+	"  group_by: [alertname, namespace]\n" +
+	"  repeat_interval: 24h\n" +
+	"  routes:\n" +
+	"    - matchers: ['severity=\"critical\"']\n" +
+	"      repeat_interval: 30m\n" +
+	"receivers:\n" +
+	"  - name: slack\n" +
+	"    slack_configs:\n" +
+	"      - api_url_file: /etc/mimir/alertmanager-slack/ci\n" +
+	"        send_resolved: true\n" +
+	"        title: '[ci] {{ template \"slack.default.title\" . }}'\n" +
+	"        text: |-\n" +
+	"          {{ range .Alerts -}}\n" +
+	"          {{ with .Annotations.summary }}*{{ . }}*{{ \"\\n\" }}{{ end -}}\n" +
+	"          {{ with .Annotations.description }}{{ . }}{{ \"\\n\" }}{{ end -}}\n" +
+	"          {{ with .Annotations.runbook_url }}<{{ . }}|Runbook>{{ \"\\n\" }}{{ end -}}\n" +
+	"          {{ end }}\n"
 
 // Scenario 5: a config of its own wins over the derived one.
 func TestTenantsAcceptanceAConfigOfItsOwn(t *testing.T) {
