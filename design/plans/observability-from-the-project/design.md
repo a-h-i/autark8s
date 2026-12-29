@@ -107,6 +107,7 @@ kubernetes/<ingest>/apps/lgtm/
   - Until the ingest lists its key a new host buffers, within Alloy's limits. Loki's writer gives up after minutes.
   - A host's token carries no "not before" time, so a clock that is a little off still passes.
   - Not tried in the spike: a reboot with the timer, and a clock that is really off.
+  - **Open for its scenarios** ([asked on the plan's issue](https://github.com/a-h-i/autark8s/issues/1466#issuecomment-8196280940)): whether a new host's first logs, the audit log among them, may be lost while its key is on the way; who names a host whose key never arrives, as the ingest's alert can only say `hosts`; and that a reinstalled host's new key replaces the old one.
 
 ### 9. Passwords leave the project's own ingest
 
