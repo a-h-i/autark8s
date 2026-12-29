@@ -6,8 +6,8 @@ A plan, not a description of the repo: it holds what is not built yet.
 
 **Tracked by:** [#1821](https://github.com/a-h-i/autark8s/issues/1821). **The design** is [replace-drive.md](../../mirrored-drives/replace-drive.md), approved.
 
-| File                                                                    | Holds                                                                                          |
-| ----------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------- |
-| [1-system-mirror-scenarios.md](iterations/1-system-mirror-scenarios.md) | Step one, the system mirror: the scenarios, where each is proven, what is open, what was tried |
+| File                                                                    | Holds                                                                                                      |
+| ----------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------- |
+| [1-system-mirror-scenarios.md](iterations/1-system-mirror-scenarios.md) | Step one, the system mirror: the scenarios, what has no way out, what the design has to change, the proofs |
 
 Step two, data mirrors, gets its scenarios once step one is accepted.
