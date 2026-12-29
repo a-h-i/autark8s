@@ -325,8 +325,7 @@ func (s sync) plan(ctx context.Context, root tofu.Root, private string) (bool, t
 	return true, plan, nil
 }
 
-// holdSkew refuses a plan that the Kubernetes version skew policy does not allow, and says before the question what of it
-// the plan carries. It asks the nodes only when the plan makes one or changes a running one's machine config.
+// holdSkew refuses a plan the version skew policy does not allow; it asks the nodes only for a made or changed one.
 func (s sync) holdSkew(ctx context.Context, private string, machines tofu.Machines) error {
 	if len(machines.Made) == 0 && len(machines.Changed) == 0 {
 		return nil

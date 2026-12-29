@@ -84,8 +84,7 @@ func ReadSkew(ctx context.Context, env tool.Env, talosconfig string, cluster top
 	return s
 }
 
-// running reads the tags of the Kubernetes images in the machine config that `talosctl get` printed, and says whether it
-// found every one the node has.
+// running reads the Kubernetes images' tags in what `talosctl get` printed, and whether it found each the node has.
 func running(raw []byte, controlPlane bool) (Running, bool) {
 	var resource struct{ Spec string }
 	if yaml.Unmarshal(raw, &resource) != nil {
@@ -126,8 +125,7 @@ func tag(image string) string {
 	return ""
 }
 
-// Lines are what a sync says before its question: each node that was not checked, and the nodes the plan moves to the
-// file's version where it is not refused.
+// Lines name each node that was not checked, and the nodes that a plan which is not refused moves to the file's version.
 func (s Skew) Lines() []string {
 	if len(s.Nodes) == 0 {
 		return []string{fmt.Sprintf("could not read the Kubernetes version of any node of %s: this plan is not checked against it.", s.Cluster)}
@@ -176,6 +174,7 @@ func (s Skew) refuseNewerKubelet() string {
 
 // refuseOlderKubelet refuses a made node whose kubelet would be too many minors older than an API server.
 func (s Skew) refuseOlderKubelet() string {
+	// The file is behind such a server, so the way on is never the one for a file ahead.
 	return s.refuseJoin(func(behind int) bool { return behind > maxKubeletSkew }, "A kubelet must not be more than three minors older than an API server.", "")
 }
 
