@@ -36,7 +36,11 @@
     - `talosctl`'s dry run comes before sync's question, as in `cluster upgrade`: the images it pulls only make the upgrade smoother, and do no harm when the answer is no.
     - A lost node that the policy forbids making on the file's version is made on the version the cluster runs: sync applies the whole plan with that version, then upgrades, then carries the file's version. The plan is still not split.
       - **Rejected:** taking the node out of Kubernetes, upgrading, adding it back and upgrading again. Too complicated.
-      - **Open:** how sync gives OpenTofu another version than the file states. The module reads it from the cluster's file, and a variable would need a change to a starter file of every project.
+      - **It is iteration 13 (maintainer, 2026-12-29),** built after 12. In 12 such a plan stays refused, with the way on of two syncs. To try first for the how: sync edits `kubernetes_version` in the cluster's file for the first step and puts it back.
+    - A node added after an upgrade stopped past the API servers: the upgrade finishes first, though the policy would allow the node.
+    - Sync applies the plan the adopter saw. If it can't be applied after the upgrade, sync stops and says to sync again, and that sync makes a new plan.
+    - No upgrade while etcd has lost its quorum. A cluster with one control plane has none to lose while that node runs; two get no exception.
+    - Sync keeps no state of an upgrade: each run reads the nodes and compares them with the file.
 
 ### The platform's own components declare the Kubernetes versions they support
 
@@ -55,7 +59,7 @@
 
 ### The order after iteration 3
 
-- **Decided (maintainer, 2026-12-29):** 9 and 10 (sync's guards), 12 (sync runs the upgrade), 7 (minor upgrades), then Talos upgrades, then 5 (the view of versions) and 8 (the supported-versions warning). 11 (draining) is taken into the design for Talos. 6 (the etcd snapshot) comes later.
+- **Decided (maintainer, 2026-12-29):** 9 and 10 (sync's guards), 12 (sync runs the upgrade), 13 (sync rebuilds a lost node on the version the cluster runs), 7 (minor upgrades), then Talos upgrades, then 5 (the view of versions) and 8 (the supported-versions warning). 11 (draining) is taken into the design for Talos. 6 (the etcd snapshot) comes later.
 - **Why:** v0.3 is to be more polished and mature. The command is proven only on patch upgrades, which is its largest gap, and v1.36 to v1.37 can be proven now. A Talos upgrade needs a drain, a snapshot and a wait for each node too, so those are designed once for both.
 - **The discovery for Talos starts now,** beside the iterations, as spikes that commit nothing. It answers whether `autark8s` can upgrade a cluster's Talos with one command, as safely as `cluster upgrade` does for Kubernetes, and what that needs. The live runs of 9, 10 and 7 go first on the machine they share; if a spike would hold up 10, 10 wins.
 - **v0.3 waits for Talos upgrades (maintainer, 2026-12-29).** It holds 12, 7 and the Talos upgrade command. 5, 8 and the etcd snapshot (6) can come after it.
