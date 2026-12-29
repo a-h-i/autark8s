@@ -42,7 +42,7 @@ ssh root@<ip> 'grep -h "^Message=" /run/systemd/ask-password/ask.*; ls /dev/mapp
 - **`autark8s host unlock` says the host asked for no passphrase:** nothing was sent. The host is already unlocked, still rebooting, or not reachable.
 - **`autark8s host unlock` says the host asked again, or is still asking:** the passphrase in `ansible/inventory/host_vars/<host>.sops.yaml` doesn't open the volume named in the message. Every real `autark8s host install` replaces the passphrase, so a host installed from another checkout, or whose install's file was never committed, may want the one before it. The error prints how to read it from an earlier commit of the file, run from the project's root: `git log --oneline -- <file>`, then `git show <commit>:./<file> | sops decrypt …`.
 - **SSH refuses the host key:** after an install by hand, or a restored `known_hosts`, the address still has the old key. `ssh-keygen -F <ip>` lists what your `known_hosts` holds for it.
-- **The host doesn't boot at all after a run that wrote the system drive's partition table:** GRUB's first stage sits in the same sector as the table. From a rescue system, with the root unlocked and mounted, `grub2-install --target=i386-pc /dev/disk/by-id/<system drive>` writes it again. To compare before a reboot: `dd if=/dev/disk/by-id/<system drive> bs=440 count=1 status=none | sha256sum` before and after the run. On a mirrored system, do it for every drive of the mirror: the storage role adds a partition per volume group to each.
+- **The host doesn't boot at all after a run that wrote the system drive's partition table:** GRUB's first stage sits in the same sector as the table. [Write it again from a rescue system](#write-the-boot-loader-from-a-rescue-system). To compare before a reboot: `dd if=/dev/disk/by-id/<system drive> bs=440 count=1 status=none | sha256sum` before and after the run. On a mirrored system, do it for every drive of the mirror: the storage role adds a partition per volume group to each.
 - **The initramfs never answers, and the host's hardware changed since its last boot:** no card has the host's address in the initramfs. The command line names a card that isn't there.
   - **The uplink's card was replaced:** go to [After a replaced card](#after-a-replaced-card).
   - **A drive or another card was added, taken out or died:** the command line has the card's old name. Go to [A command line with the card's old name](#a-command-line-with-the-cards-old-name).
@@ -139,8 +139,40 @@ The boot is held in the initramfs until step 5. Up to there the initramfs keeps 
 
 What you can do depends on what the provider gives besides SSH.
 
-- **SSH to the initramfs:** a host that reaches stage 1 is reachable as root before its root is open. From there, `cryptsetup open /dev/<root partition> root` with the passphrase typed by a person (`autark8s host passphrase <host>` prints it) opens the root, `mount /dev/mapper/root /sysroot` mounts it, and the files on it can be read and fixed. On a mirrored system, `mdadm --assemble --scan` first; the root's LUKS volume is on the array of about `root_gib` that `cat /proc/mdstat` lists.
+- **SSH to the initramfs, with an encrypted root only:** a host that reaches stage 1 is reachable as root before its root is open. Steps 2 and 3 of [After a replaced card](#after-a-replaced-card) hold the boot there and open the root with `autark8s host unlock`. The root's files are then under `/sysroot`, read-only until `mount -o remount,rw /sysroot`. `rm /run/hold` lets the boot go on. The initramfs of a root that isn't encrypted answers no SSH: use a rescue system.
 - **A power cycle:** a reset or a power-off and on, from the provider's panel or API. It is the way out of a hang, and needs nothing on the host.
 - **A read-only console**, such as a serial log: it shows where the boot stops, and changes nothing. A serial port shows the kernel's messages only when the host boots with `console=` naming it ([a screen or a serial port](../concepts/consoles.md)).
-- **A rescue system, or a console you can type into:** a host that never reaches stage 1, because its boot loader, its initramfs or its network there is broken, needs one of these. Boot the rescue system, open the root as above, and fix it from there. At Hetzner: `autark8s hetzner host rescue <host> --reset`, check the server number and address, then run `autark8s hetzner host rescue <host> --reset --apply`, which stops what runs on the host.
+- **A rescue system, or a console you can type into:** a host that never reaches stage 1, because its boot loader, its initramfs or its network there is broken, needs one of these. Boot the rescue system, open and mount the root as [below](#write-the-boot-loader-from-a-rescue-system), and fix it from there. At Hetzner: `autark8s hetzner host rescue <host> --reset`, check the server number and address, then run `autark8s hetzner host rescue <host> --reset --apply`, which stops what runs on the host.
 - **With none of these,** a host that doesn't reach stage 1 can't be fixed in place. What is left is the provider's own reinstall of its image, which erases the drives, then [install-a-host.md](../procedures/install-a-host.md) from that image. The data on the host is lost.
+
+## Write the boot loader from a rescue system
+
+For a BIOS host whose GRUB is missing from a drive the firmware starts from, such as a console that stops at `GRUB`. Run on mirrored hosts in a VM, with an encrypted root and without, from AlmaLinux's installer. In the rescue system, as root:
+
+```sh
+mdadm --assemble --scan
+lsblk -o NAME,SIZE,FSTYPE,TYPE
+```
+
+- `/boot` is the `ext4` of about 1 GiB, on a mirrored host on an array, such as `md126`, otherwise on a partition.
+- The root is what is on the array or partition of about `root_gib`: `crypto_LUKS` when it is encrypted, `LVM2_member` when it isn't.
+- `mdadm` prints `No arrays found` when the rescue system has started them already.
+
+**An encrypted root only:** open it, which asks for the passphrase (`autark8s host passphrase <host>` prints it):
+
+```sh
+cryptsetup open /dev/<the root's device> root
+```
+
+Then mount the system and write GRUB to `<drive>`, on a mirrored host to each that lacks it:
+
+```sh
+vgchange -ay system && mount /dev/system/root /mnt && mount /dev/<the device of /boot> /mnt/boot &&
+  mount --rbind --make-rslave /dev /mnt/dev && mount --rbind --make-rslave /proc /mnt/proc &&
+  mount --rbind --make-rslave /sys /mnt/sys && mount --rbind --make-rslave /run /mnt/run &&
+  chroot /mnt grub2-install --target=i386-pc /dev/disk/by-id/<drive>
+```
+
+- It prints `Installation finished. No error reported.` With an array of the mirror not whole it also warns about a ``physical volume `(null)'``, which is harmless.
+- Any other end means that GRUB wasn't written: a mount that fails stops it before `grub2-install`. Put right what the last line names, run `umount -lR /mnt`, and run the block again.
+- Then `sync`, and restart the server from its own drives. An encrypted root asks for its passphrase as always.
