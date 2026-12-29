@@ -1,0 +1,9 @@
+component: Fixed
+kind: host
+body: |-
+  On a server with a mirrored system, an install could end with an array that held one of its two drives, seen for `/boot`. The install said nothing, and the host kept one copy of `/boot`. The install now adds the missing drive back and says so, and it stops when an array can't be made whole.
+custom:
+  Title: |-
+    An install on a mirror no longer leaves an array with one drive.
+  Action: |-
+    run `autark8s host prove mirror <host>` for each host with a mirrored system that is already installed, on BIOS or UEFI, or look at its `/proc/mdstat`. If an array shows `[U_]` or `[_U]`, add the drive back as [host-storage.md](https://github.com/a-h-i/autark8s/blob/main/docs/troubleshooting/host-storage.md#an-array-is-degraded) says.

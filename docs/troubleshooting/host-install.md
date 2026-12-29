@@ -71,6 +71,7 @@ Likely causes:
 - **"install: the drive `<id>` isn't on the server", or "the drives `<id>` and `<id>` are both ...":** the installer's kernel sees the drives differently from the system the play observed. No drive was changed. `ls -l /dev/disk/by-id/` in the installer shows its names.
 - **`install: <dev> has the partitions <listed> after partitioning, not <expected>`:** `%pre` stopped because the kernel did not list exactly partitions 1, 2 and 3 after partitioning. Every drive the host file lists is already erased, and no array was made. Check `lsblk -nlpo NAME,TYPE <dev>` in the installer.
 - **`mdadm` or `wipefs` fails in `ks-script-*.log`:** an array or a volume of an earlier install still holds a drive. `cat /proc/mdstat` and `lsblk` in the installer show which.
+- **"install: the array of `<name>` lacks `/dev/<partition>`", "dropped" it or "is not whole":** on a mirrored system, the installer went on with one drive in that array, and the install could not make it whole again. The message names the drive. Look for its errors with `dmesg` in the installer, and have the drive replaced when it shows any. Otherwise install again.
 - **A package or the repository can't be read:** the installer can't reach `install_tree`, or the tree changed during the install. Run the install again.
 - **"The install had not ended after ... seconds":** the installer is still working or hangs. Its console and `/tmp/anaconda.log` show where.
 

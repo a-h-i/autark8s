@@ -8,14 +8,14 @@ Every command is read only unless the page says otherwise.
 
 Run these commands as root on the host they name. `<host>` is the host's name, `<ip>` its main IPv4 address and `<uplink>` its physical NIC.
 
-| Page                                               | When                                                                                          |
-| -------------------------------------------------- | --------------------------------------------------------------------------------------------- |
-| [host-install.md](host-install.md)                 | The install playbook refuses, or the install fails                                            |
-| [host-boot-and-unlock.md](host-boot-and-unlock.md) | A host doesn't come back after a reboot, or its unlock doesn't work                           |
-| [host-storage.md](host-storage.md)                 | A volume group, LUKS volume, mirror or libvirt pool is missing, or the storage plan refuses   |
-| [host-drives-slow.md](host-drives-slow.md)         | A host's drives are saturated (`DriveSaturated`), or the VMs on them write slowly             |
-| [host-network.md](host-network.md)                 | A host's bridges, VLAN port, routes or firewall aren't as expected                            |
-| [host-selinux.md](host-selinux.md)                 | A host service works with SELinux permissive and fails enforcing, often with no denial logged |
+| Page                                               | When                                                                                                                                |
+| -------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------- |
+| [host-install.md](host-install.md)                 | The install playbook refuses, or the install fails                                                                                  |
+| [host-boot-and-unlock.md](host-boot-and-unlock.md) | A host doesn't come back after a reboot, or its unlock doesn't work                                                                 |
+| [host-storage.md](host-storage.md)                 | A volume group, LUKS volume, mirror or libvirt pool is missing, an array is degraded (`ArrayDegraded`), or the storage plan refuses |
+| [host-drives-slow.md](host-drives-slow.md)         | A host's drives are saturated (`DriveSaturated`), or the VMs on them write slowly                                                   |
+| [host-network.md](host-network.md)                 | A host's bridges, VLAN port, routes or firewall aren't as expected                                                                  |
+| [host-selinux.md](host-selinux.md)                 | A host service works with SELinux permissive and fails enforcing, often with no denial logged                                       |
 
 ## Clusters and workloads
 

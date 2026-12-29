@@ -158,4 +158,16 @@ Two spikes on 2026-12-29, on the dev platform's VMs: three control planes and a 
 - **The provider's own way** has the same order, prints only that it is still modifying, upgrades the nodes of one apply together, and checks etcd no more than `talosctl`. Compared on a reinstall of the same version, not on a change of version.
 - **Rootless container nodes can't run it:** Talos refuses an upgrade in container mode (source read, not run).
 - **Today's procedure** rests on `-target`: a plain sync with a new `talos_version` upgrades every node in one apply.
-- **Not checked:** a drain that a PodDisruptionBudget or a webhook blocks, TopoLVM volumes, a cluster that can't fit its pods, `talosctl rollback`, an installer that does not boot.
+- **Not checked:** a drain that a webhook blocks, TopoLVM volumes, a cluster that can't fit its pods.
+
+### When a Talos upgrade fails, and the way back
+
+A third spike on 2026-12-29, on the same kind of cluster. Raw output is under `spike3/` of the same folder.
+
+- **A drain that a PodDisruptionBudget blocks:** `talosctl upgrade` installs first, then cordons and drains. It repeats that it is evicting the pod, never names the budget, and after its 5 minutes exits 1. The node keeps running the old Talos, cordoned, with the new one installed as the boot default: any reboot starts it. With the budget removed during the drain, the same run finished and exited 0.
+- **`talosctl rollback`** exits 0 within a second and waits for, cordons and drains nothing. The node reboots into the previous Talos at once. A worker was not `Ready` for about 27 s; a control plane for 68 s, with no change of etcd's leader and three healthy members afterwards. A node rolled back after a failed drain stays cordoned.
+- **A new Talos whose kernel panics does not come back by itself.** The node looped through 33 panics in about 12 minutes on the new slot, with no fallback. `talosctl upgrade` exited 1 after 867 s with no line that says why; only the console shows it. It came back when the other slot was chosen in the boot menu at the console, and stayed back only after `talosctl rollback` set the default. From the source, not run: Talos reverts the default by itself when it fails after `machined` starts.
+- **A sync notices neither a rollback nor a schematic.** A worker that `talos_machine` upgraded and that was then rolled back is not in the next plan, with or without `ignore_changes`. A node destroyed and made again comes up on the file's version.
+- **A change of version by `talos_machine` with `-target`:** 179 s for a worker, the same order as `talosctl`, and it prints only that it is still modifying.
+- **An extension added on an unchanged version,** with `ignore_changes = [image]`: the sync changes each node's machine config and the ISOs, reboots nothing, and the next sync plans no change while every node runs the old schematic. `talosctl upgrade --image` with the new schematic's installer then behaves as any upgrade. A node shows its schematic in `talosctl get extensions`, in `talosctl get imagefactoryschematic` and in the node's annotation `extensions.talos.dev/schematic`. A worker made again comes up with the extension.
+- **Not checked:** a node or a control plane made again while it loops, a failure after `machined` starts, an extension removed.

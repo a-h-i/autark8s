@@ -24,6 +24,12 @@
 - **The ranges belong to the platform (maintainer, 2026-12-28):** a range is declared beside the component's version in the platform's manifests, so a release carries the ranges of what it ships. A check keeps them fresh: a component's version can't change without its range being looked at.
 - **Open:** which version of a component the check reads, the one a platform release ships or the one a cluster runs, and how the check knows a range was looked at.
 
+### A plain sync after a Talos bump stays as it is until the Talos command
+
+- **Decided (maintainer, 2026-12-29):** nothing is built now against a plain `cluster sync` that, after a change of `talos_version`, upgrades every node in one apply. `ignore_changes = [image]` on `talos_machine` ships with the Talos command, which is then the way to upgrade.
+- **Why:** adopters know it, and [the procedure](../../../docs/procedures/upgrade-talos.md) tells them to apply one node at a time.
+- **Rejected:** a refusal in sync of a plan that changes a running node's Talos image, a rule by case of the kind taken out of sync. And `ignore_changes = [image]` now, by itself (recommended by the line lead and the tech lead): it makes a plain sync harmless, but today's procedure stops working, and it would have to be rewritten to `talosctl upgrade` by hand before the command's checks exist.
+
 ### The order after iteration 3
 
 - **Decided (maintainer, 2026-12-29):** 9 and 10 (sync's guards), 7 (minor upgrades), then Talos upgrades, then 5 (the view of versions) and 8 (the supported-versions warning). 6 (the etcd snapshot) and 11 (draining) are taken into the design for Talos, and are specified once its findings exist.

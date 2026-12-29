@@ -63,6 +63,7 @@ Nothing in CI reaches a real host or cluster: a change to what one runs is trust
   - The BIOS scenarios have virtio drives: CI's SeaBIOS can't boot from NVMe, so an NVMe drive on BIOS is installed nowhere.
   - An install over a running host is shown on a UEFI mirror only.
   - A test mirror has two drives, and an unencrypted root is installed nowhere.
+  - A member of `/boot`'s array that the install adds back is shown on BIOS, where the test takes it out while the packages install. A member of the root's or the EFI partition's array, and an install that refuses, are run on stubs only.
   - Stubs and scenarios cover the install's refusals and a run on several hosts.
 - **A real host's setup.** The host VM test runs the network and storage roles on one host file, with QEMU's drives and network card. It doesn't show a second kernel or a boot after a package update. Only a real host shows:
   - a change to a drive in use on SATA. `tests/host-vm/run in-use` shows one on NVMe, in CI;

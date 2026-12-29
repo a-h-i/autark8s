@@ -38,7 +38,7 @@ After iteration 3 they are built in this order: 4, 9, 10, 7, then [Talos upgrade
 
 ## Talos upgrades
 
-They come after minor upgrades, and their discovery runs beside the iterations. The first two spikes say a command that drives `talosctl upgrade` can do it, once `talos_machine` ignores a change of its image, and that the command has to check etcd and the nodes itself and take one node at a time ([findings](findings.md#a-talos-upgrade-with-talosctl-outside-opentofu)). What was proposed for them, not decided:
+They come after minor upgrades, and their discovery runs beside the iterations. The first two spikes say a command that drives `talosctl upgrade` can do it, once `talos_machine` ignores a change of its image, and that the command has to check etcd and the nodes itself and take one node at a time ([findings](findings.md#a-talos-upgrade-with-talosctl-outside-opentofu)). A third spike on failures says the command reads each node's version and schematic itself, names what blocks a drain, sets its own limit on a reboot, and takes one worker first ([findings](findings.md#when-a-talos-upgrade-fails-and-the-way-back)). What was proposed for them, not decided:
 
 - **Talos:** one version per cluster, with room for an optional value per node pool, never per node.
 - **Checks:** Kubernetes within the range the cluster's Talos release supports, and both versions within the range the platform release supports.
