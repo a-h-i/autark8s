@@ -187,3 +187,37 @@ func TestClusterCertificateIssuersRefusesModifiedClusterIssuersWithWorkingAdvice
 		}
 	}
 }
+
+func TestClusterCertificateIssuersFinishesWhenRunAgainAfterAFailedWrite(t *testing.T) {
+	t.Parallel()
+	root := t.TempDir()
+	write(t, root, "autark8s.yaml", "dns: { infra: { zone: infra.example.com } }\n")
+	writeClusterEntry(t, root, "ci")
+	write(t, root, "topology/clusters/ci.yaml", "name: ci\n")
+	write(t, root, "kubernetes/ci/configs/kustomization.yaml", "kind: Kustomization\nresources:\n  - platform-monitoring\n  - ../../autark8s/configs/selfsigned-issuer\n")
+	generated := "kubernetes/ci/configs/generated/kustomization.yaml"
+	inTheWay := filepath.Join(root, generated)
+	if err := os.MkdirAll(inTheWay, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := (update.ClusterCertificateIssuers{}).Apply(update.Env{Root: root}); err == nil || !strings.Contains(err.Error(), generated) {
+		t.Fatalf("error %v, want the failed write of %s", err, generated)
+	}
+	if err := os.Remove(inTheWay); err != nil {
+		t.Fatal(err)
+	}
+
+	if _, err := (update.ClusterCertificateIssuers{}).Apply(update.Env{Root: root}); err != nil {
+		t.Fatal(err)
+	}
+	want, err := entail.RenderConfigsKustomization(true, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, err := os.ReadFile(inTheWay); err != nil || string(got) != string(want) {
+		t.Errorf("%s: %v\ngot:\n%s\nwant:\n%s", generated, err, got, want)
+	}
+	if got := read(t, root, "kubernetes/ci/configs/kustomization.yaml"); strings.Contains(got, "selfsigned-issuer") || !strings.Contains(got, "  - generated\n") {
+		t.Errorf("configs/kustomization.yaml:\n%s", got)
+	}
+}
