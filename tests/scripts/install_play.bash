@@ -254,7 +254,7 @@ elif cmd.startswith("test -e /tmp/autark8s-installed -o "):
         open(os.path.join(root, "tmp/autark8s-" + how.replace("gone", "failed")), "w").close()
     local = cmd.replace("/mnt/sysroot/tmp/", root + "/sysroot-tmp/").replace("/tmp/autark8s", root + "/tmp/autark8s")
     sys.exit(subprocess.call(["sh", "-c", local.replace("/run/anaconda.pid", root + "/run/anaconda.pid").replace("/proc/", root + "/proc/")]))
-elif cmd.startswith("if [ -e /tmp/autark8s-installed ]; then echo installed; else echo failed;"):
+elif cmd.startswith("if [ -e /tmp/autark8s-installed ]; then echo installed;"):
     if env("STUB_INSTALL") == "gone" or closes("reads", "STUB_CLOSED_READS"):
         sys.exit(255)
     elif env("STUB_INSTALL") == "failed":
@@ -265,7 +265,10 @@ elif cmd.startswith("if [ -e /tmp/autark8s-installed ]; then echo installed; els
     elif env("STUB_INSTALL") == "terminated":
         print("failed\n==> /tmp/anaconda.log <==\nERR kickstart.parsing: Unknown command: a-word-the-installer-rejects")
     else:
-        print("installed")
+        # The play's own command runs here, on the files that stand for the installer's.
+        root = state("installer")
+        open(os.path.join(root, "sysroot-tmp/autark8s-post.log"), "w").write(env("STUB_POST_LOG", "Complete!\n"))
+        sys.exit(subprocess.call(["sh", "-c", cmd.replace("/mnt/sysroot/tmp/", root + "/sysroot-tmp/").replace("/tmp/autark8s-installed", root + "/tmp/autark8s-installed")]))
 elif cmd.startswith("tail -n 200 -F /tmp/anaconda.log "):
     # One stream of the installer's logs, which ends at once.
     print("==> /tmp/packaging.log <==\nInstalling a-package-the-stream-saw\na streamed line with %s in it\n"

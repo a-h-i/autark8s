@@ -172,6 +172,11 @@ sections:
           - design/storage/storage-classes.md
           - design/storage/ceph.md
           - glob: design/storage/*.md
+      - group: Mirrored drives
+        route: mirrored-drives
+        index: design/mirrored-drives/README.md
+        pages:
+          - glob: design/mirrored-drives/*.md
       - group: Observability
         route: observability
         pages:
