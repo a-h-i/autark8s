@@ -44,8 +44,6 @@ type Passwords struct {
 	Unopened []string
 	// ByHand are the clusters whose user is not their name; nothing of theirs is made or changed.
 	ByHand []ByHand
-	// Silent are the clusters whose password is made, and whose alerts the ingest has no Alertmanager config for.
-	Silent []string
 }
 
 // ByHand is a cluster and the user its credential has.
@@ -224,19 +222,19 @@ func ForHosts(ctx context.Context, env tool.Env) (p Plan, byHand string, err err
 	return p, "", p.bringIn(ctx, env, nil)
 }
 
-// ForReceiver plans the ingest's list for an ingest that has LGTM or is about to get it, from the passwords the writers have.
-func ForReceiver(ctx context.Context, env tool.Env) (Plan, error) {
-	p := Plan{root: env.Root()}
+// ForReceiver plans the files of the ingest's own cluster as if it ran LGTM, with the ingest's list from the passwords the writers
+// have.
+func ForReceiver(ctx context.Context, env tool.Env, ingest project.Ingest, dns []DNSProvider) (Plan, error) {
+	p := Plan{root: env.Root(), cluster: ingest.Cluster, ingest: ingest}
 	p.passwords.receives = true
-	var err error
-	if p.ingest, err = project.ReadIngest(p.root); err != nil {
-		return p, err
-	}
-	writers, err := p.writers()
+	c, err := topology.ReadCluster(p.root, ingest.Cluster)
 	if err != nil {
 		return p, err
 	}
-	return p, p.bringIn(ctx, env, writers)
+	if err := p.planCluster(c, dns); err != nil {
+		return p, err
+	}
+	return p, p.WithIngestList(ctx, env)
 }
 
 // writers are all that send to the project's own ingest with a password: every cluster whose Alloy is derived, and the hosts.
@@ -294,8 +292,7 @@ func (p *Plan) bringIn(ctx context.Context, env tool.Env, bring []writer) error 
 	if err := p.leaveHostsLine(); err != nil {
 		return err
 	}
-	apps := path.Join("kubernetes", p.ingest.Cluster, "apps", "lgtm")
-	list := path.Join(apps, "ingest-htpasswd.sops.yaml")
+	list := path.Join(LGTMFolder(p.ingest.Cluster), "ingest-htpasswd.sops.yaml")
 	there := exists(filepath.Join(p.root, list))
 	if !there {
 		lgtm, err := project.RunsLGTM(p.root, p.ingest.Cluster)
@@ -311,11 +308,6 @@ func (p *Plan) bringIn(ctx context.Context, env tool.Env, bring []writer) error 
 		}
 	}
 	p.Passwords.List = list
-	for _, w := range p.passwords.missing {
-		if !w.isHosts() && !exists(filepath.Join(p.root, apps, "alertmanager", w.user+".yaml")) {
-			p.Passwords.Silent = append(p.Passwords.Silent, w.user)
-		}
-	}
 	return p.planList(ctx, env, list, there, bring)
 }
 

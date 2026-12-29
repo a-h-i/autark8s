@@ -450,7 +450,8 @@ func TestTwoLocalWritersStopTheUpdateUntilThePersonStatesTheIngest(t *testing.T)
 	if left := git(t, root, "status", "--porcelain"); left != "" {
 		t.Errorf("not committed:\n%s", left)
 	}
-	for _, c := range []string{"a", "b"} {
-		autark8s(t, "--project", root, "cluster", "sync", c, "--check")
+	if made := read(t, root, "kubernetes/b/controllers/generated/kustomization.yaml"); !strings.Contains(made, "controllers/alloy/write/local\n") {
+		t.Errorf("b lost its local writer:\n%s", made)
 	}
+	autark8s(t, "--project", root, "cluster", "sync", "a", "--check")
 }

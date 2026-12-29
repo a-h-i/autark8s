@@ -6,15 +6,13 @@ package report
 
 import (
 	"fmt"
+	"path"
 	"slices"
 	"strings"
 
 	"github.com/a-h-i/autark8s/cli/internal/entail"
 	"github.com/a-h-i/autark8s/cli/internal/project"
-	"github.com/a-h-i/autark8s/cli/internal/release"
 )
-
-var tenantRunbook = release.DocsURL("") + "/runbooks/add-an-observability-tenant/"
 
 // Passwords says what the plan's passwords leave for a person, one line each. It says nothing of a list that no key here opens
 // while no password is made.
@@ -38,11 +36,8 @@ func Passwords(p entail.Passwords) []string {
 		case c.Cluster:
 			lines = append(lines, fmt.Sprintf("the cluster %s has the name of the user %s, which all hosts send with: its credential and its line in the ingest's list are kept by hand", c.Cluster, c.User))
 		default:
-			lines = append(lines, fmt.Sprintf("%s sends to the ingest as the user %s, not as %s: its credential and that user's line in the ingest's list are kept by hand", c.Cluster, c.User, c.Cluster))
+			lines = append(lines, fmt.Sprintf("%s sends to the ingest as the user %s, not as %s: its credential and that user's line in the ingest's list are kept by hand. Its alerts are those of the tenant %s: keep a config for it in %s/%s.yaml, or they are lost", c.Cluster, c.User, c.Cluster, c.User, path.Join(entail.LGTMFolder(p.Ingest), entail.OwnConfigs), c.User))
 		}
-	}
-	for _, cluster := range p.Silent {
-		lines = append(lines, fmt.Sprintf("the ingest has no Alertmanager config for %s, so its alerts reach nobody: add it as %s says", cluster, tenantRunbook))
 	}
 	return lines
 }

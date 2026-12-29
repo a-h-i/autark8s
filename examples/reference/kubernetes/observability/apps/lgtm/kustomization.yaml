@@ -1,5 +1,5 @@
-# The observability cluster's LGTM stack: the tenants' Grafana data sources
-# and each tenant's Alertmanager config. The Secrets below are examples to replace.
+# The observability cluster's LGTM stack. `autark8s cluster sync` derives its tenants in generated/.
+# The Secrets below are examples to replace.
 apiVersion: kustomize.config.k8s.io/v1beta1
 kind: Kustomization
 resources:
@@ -25,17 +25,6 @@ patches:
   - path: alertmanager-patch.yaml
   - path: tempo-patch.yaml
   - path: grafana-patch.yaml
-generatorOptions:
-  # Mimir's values name it, so it keeps a fixed name.
-  disableNameSuffixHash: true
-configMapGenerator:
-  - name: alertmanager-configs
-    namespace: lgtm
-    options:
-      labels:
-        autark8s.org/alertmanager-config: "true"
-    files:
-      - alertmanager/ci.yaml
-      - alertmanager/hosts.yaml
-      - alertmanager/observability.yaml
-      - alertmanager/production.yaml
+components:
+  # The tenants' Alertmanager configs and Grafana's lists of them, written by `autark8s cluster sync`.
+  - generated

@@ -252,6 +252,8 @@ func listSignals(cmd *cobra.Command, args []string) error {
 			line += ": it states no signals"
 		case len(signals) == 0:
 			line += ", as stated: its list is empty"
+		case alloy.NoLGTM:
+			line += ": none is sent until " + name + " runs LGTM"
 		case alloy.Lacks != "":
 			line += ": none is sent without its credential, " + alloy.Lacks
 		}

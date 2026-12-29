@@ -221,7 +221,7 @@ func TestTheCommandsThatWriteAClustersFilesMakeItsPassword(t *testing.T) {
 		out := p.must(t, ingestClusterArgs("ci")...)
 		password := p.passwordOf(t, "ci")
 		isMade(t, "ci", password, out)
-		names(t, out, `(?m)^created `+regexp.QuoteMeta(p.credential("ci"))+`$`, `(?m)^changed `+regexp.QuoteMeta(ingestList)+`$`, tenantRunbook)
+		names(t, out, `(?m)^created `+regexp.QuoteMeta(p.credential("ci"))+`$`, `(?m)^changed `+regexp.QuoteMeta(ingestList)+`$`)
 		p.accepts(t, map[string]string{strangersUser: strangersPassword, "ci": password})
 		p.runs(t, "ci", remoteAlloy)
 	})
@@ -765,5 +765,15 @@ func TestAHostRunNamesTheIngestsListOnlyWhenItWritesIt(t *testing.T) {
 				t.Errorf("says:\n%s", out)
 			}
 		})
+	}
+}
+
+func TestACredentialWithAnotherUserSaysWhereItsAlertsGo(t *testing.T) {
+	p := newPasswordProject(t, "mon", "ci")
+	p.hasReceiver(t, map[string]string{strangersUser: strangersPassword})
+	p.hasCredential(t, "ci", "farm", ciByHand)
+	out := p.must(t, "cluster", "sync", "ci", "--files-only")
+	if !strings.Contains(out, "kubernetes/mon/apps/lgtm/alertmanager/farm.yaml") {
+		t.Errorf("does not say where the tenant farm needs a config:\n%s", out)
 	}
 }

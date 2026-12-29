@@ -27,6 +27,9 @@ func Alloy(cluster string, a entail.Alloy) []string {
 	if a.NoSignals {
 		lines = append(lines, fmt.Sprintf("%s runs no Alloy: it states no signals. Add what it sends with `autark8s cluster signal add %s metrics logs audit`, or state none in topology/clusters/%s.yaml, as `telemetry: {signals: []}`", cluster, cluster, cluster))
 	}
+	if a.NoLGTM {
+		lines = append(lines, fmt.Sprintf("%s runs no Alloy until it runs LGTM, whose stores it writes to: add it with `autark8s cluster component add %s app:lgtm`", cluster, cluster))
+	}
 	if a.Lacks != "" {
 		lines = append(lines, fmt.Sprintf("%s runs no Alloy: it lacks its credential for the ingest, %s. Make it with `autark8s secret new --k8s-secret alloy/alloy-ingest %s username password`, fill it in with `sops edit`, and run `autark8s cluster sync %s`", cluster, a.Lacks, a.Lacks, cluster))
 	}

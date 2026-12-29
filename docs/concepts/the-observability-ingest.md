@@ -10,7 +10,8 @@ What each cluster runs follows from it, and `autark8s cluster sync` writes it:
 
 | The cluster                                              | What it runs                                         |
 | -------------------------------------------------------- | ---------------------------------------------------- |
-| is the ingest                                            | Alloy, which writes to the stores beside it          |
+| is the ingest, and runs LGTM                             | Alloy, which writes to the stores beside it          |
+| is the ingest, before it runs LGTM                       | no Alloy, and `cluster sync` says so                 |
 | is another                                               | Alloy, which writes to the ingest                    |
 | has no credential, and the ingest is outside the project | no Alloy, and `cluster sync` names the file it lacks |
 | is in a project with no ingest                           | no Alloy                                             |
@@ -26,7 +27,7 @@ What each host runs follows from it too, at the host's next `autark8s host confi
 
 ## Tenants and passwords
 
-- **A tenant is one writer's share of the stack,** with its own alerts. Each cluster is a tenant named after it; all hosts share the tenant `hosts`.
+- **A tenant is one writer's share of the stack,** with its own alerts. Each cluster is a tenant named after it; all hosts share the tenant `hosts`. The files that give a tenant its alerts and its place in Grafana are derived from the project's clusters.
 - **A writer has a user and a password.** The user is its tenant. A cluster's pair is a Secret in its own folder, `alloy-ingest`. The hosts' password is `alloy_ingest_password`.
 - **The ingest keeps only hashes,** in the Secret `ingest-htpasswd` of the observability cluster. It checks a request's password, then takes the tenant from the user, so a writer can write only to its own.
 
