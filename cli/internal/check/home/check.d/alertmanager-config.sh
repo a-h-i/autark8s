@@ -9,7 +9,7 @@
 check_alertmanager_config() {
   local d dir built cm key tmp out bad=0
   while IFS=$'\t' read -r _ d dir; do
-    built=$(kustomize build "$dir" 2>/dev/null) || continue # the kustomize check reports it
+    built=$(cluster_build "$dir" 2>/dev/null) || continue # the kustomize check reports it
     for cm in $(yq -N 'select(.kind == "ConfigMap" and .metadata.labels["autark8s.org/alertmanager-config"] == "true")
       | (.metadata.namespace // "") + "/" + .metadata.name' <<<"$built"); do
       tmp=$(mktemp -d)

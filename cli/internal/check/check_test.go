@@ -61,6 +61,59 @@ func TestAnInterruptedCheckLeavesNoToolRunningThatIgnoredSIGTERM(t *testing.T) {
 	}
 }
 
+func TestAnInterruptStopsTheBuildsTheChecksShare(t *testing.T) {
+	grace := termGrace
+	termGrace = 200 * time.Millisecond
+	t.Cleanup(func() { termGrace = grace })
+	bin, trees, state := t.TempDir(), t.TempDir(), t.TempDir()
+	folder := filepath.Join(trees, "ci", "kubernetes", "ci")
+	if err := os.MkdirAll(folder, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	pidFile := filepath.Join(state, "pid")
+	for file, text := range map[string]string{
+		filepath.Join(folder, "kustomization.yaml"): "",
+		filepath.Join(bin, "kustomize"):             "#!/bin/sh\ntrap '' TERM\nsleep 60 &\necho $! >" + pidFile + "\nwait\n",
+	} {
+		if err := os.WriteFile(file, []byte(text), 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	go func() {
+		for ctx.Err() == nil {
+			if raw, err := os.ReadFile(pidFile); err == nil && strings.HasSuffix(string(raw), "\n") {
+				cancel()
+			}
+			time.Sleep(10 * time.Millisecond)
+		}
+	}()
+
+	env := tool.Plain(t.TempDir())
+	started := time.Now()
+	if err := layOutBuilds(ctx, env.With("PATH", bin+":"+env.Get("PATH")), trees, t.TempDir()); err != nil {
+		t.Fatal(err)
+	}
+	if took := time.Since(started); took > 10*time.Second {
+		t.Errorf("the interrupted builds took %s to end", took)
+	}
+	raw, err := os.ReadFile(pidFile)
+	if err != nil {
+		t.Fatal(err)
+	}
+	pid, err := strconv.Atoi(strings.TrimSpace(string(raw)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for deadline := time.Now().Add(5 * time.Second); alive(pid); time.Sleep(20 * time.Millisecond) {
+		if time.Now().After(deadline) {
+			syscall.Kill(pid, syscall.SIGKILL)
+			t.Fatalf("what the build started, pid %d, outlived the run", pid)
+		}
+	}
+}
+
 // alive says whether pid is a process that has not exited; a zombie has.
 func alive(pid int) bool {
 	if syscall.Kill(pid, 0) != nil {

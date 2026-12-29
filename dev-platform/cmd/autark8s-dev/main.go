@@ -94,6 +94,7 @@ func (l *commandLine) carryOut(cmd *cobra.Command, send request, names []string)
 		return report(stderr, asJSON, &protocol.Error{Code: protocol.CodeUnavailable, Source: protocol.SourceEngine, Message: err.Error()})
 	}
 	var usageErr *usageError
+	var exit exitStatus
 	client := protocol.NewEngineClient(socket)
 	err = resolveArguments(ctx, cmd, client, names)
 	if cmd.Name() == "rm" {
@@ -116,6 +117,8 @@ func (l *commandLine) carryOut(cmd *cobra.Command, send request, names []string)
 	switch {
 	case err != nil && errors.As(context.Cause(ctx), &stopped):
 		return 128 + int(stopped.signal)
+	case errors.As(err, &exit):
+		return int(exit)
 	case errors.As(err, &usageErr):
 		fmt.Fprintf(stderr, "autark8s-dev: %s\n", usageErr.message)
 		return 2

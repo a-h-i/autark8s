@@ -947,6 +947,33 @@ touch '$BATS_TEST_TMPDIR/up'
   ran
 }
 
+@test "a signal while a run cleans up fails it, and stops neither the cleanup nor an earlier signal's status" {
+  leaves true
+  # strace signals scripts/traced, which alone it traces, at each chmod from the second on: the folder's removal.
+  signalled() {
+    MISE_PROJECT_ROOT=$co MISE_TASK_NAME=tests:a:one MISE_TASK_FILE=$co/mise-tasks/tests/a/one run strace \
+      -o "$BATS_TEST_TMPDIR/strace" -e 'trace=?chmod,fchmodat,?rmdir,unlinkat' \
+      -e 'inject=?chmod,fchmodat:signal=TERM:when=2+' "$@" scripts/traced bash mise-tasks/tests/a/one
+    grep -A1 "traced-$UID/" "$BATS_TEST_TMPDIR/strace" | grep -q SIGTERM
+  }
+  made() {
+    task '"data/one"' "left=\$(mktemp -d) && chmod 0 \"\$left\"; touch out; $1"
+    sed -i 's/^#MISE outputs=.*/#MISE outputs=["out"]/' mise-tasks/tests/a/one
+  }
+  # A run that passed fails by the signal, and keeps what it made.
+  made true
+  signalled
+  [ "$status" -eq 143 ]
+  [ -z "$(folders)" ]
+  [ -e out ]
+  # One stopped while its command ran, and signalled again from its first removal on, ends by the first signal.
+  made 'kill -s INT "$PPID"'
+  signalled -e 'inject=?rmdir,unlinkat:signal=TERM'
+  [ "$status" -eq 130 ]
+  [ -z "$(folders)" ]
+  [ ! -e out ]
+}
+
 @test "what a killed run left goes when the next one starts, and a folder in use or of another program stays" {
   leaves "touch '$BATS_TEST_TMPDIR/up'
 [ -e '$BATS_TEST_TMPDIR/quick' ] || sleep 60"

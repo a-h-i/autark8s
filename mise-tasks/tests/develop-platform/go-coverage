@@ -149,6 +149,20 @@ many_packages() {
   [[ $output == *starty*"characters left out"*yend* ]]
 }
 
+@test "the packages and tests that took long are in a table, of a failed run too, and an earlier run's is gone" {
+  module
+  mkdir -p .cache/coverage
+  echo "an earlier run" >.cache/coverage/m.times.md
+  printf 'package a\n\nimport (\n\t"testing"\n\t"time"\n)\n\nfunc TestSlow(t *testing.T) { time.Sleep(1100 * time.Millisecond); t.Fatal("no") }\n' >m/a/slow_test.go
+  run scripts/go-coverage m m
+  [ "$status" -eq 1 ]
+  run cat .cache/coverage/m.times.md
+  [[ ${lines[0]} == "| m | Test | Seconds |" ]]
+  [[ ${lines[2]} == "| \`a\` |  | 1."* ]]
+  [[ ${lines[3]} == "| \`a\` | TestSlow | 1.1"* ]]
+  [[ $output != *earlier* && $output != *'| `b` |  |'* ]]
+}
+
 @test "refuses to run without an area and a module" {
   run scripts/go-coverage m
   [ "$status" -eq 2 ]

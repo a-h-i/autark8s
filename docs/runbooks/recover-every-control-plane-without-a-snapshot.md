@@ -42,7 +42,7 @@ export TALOSCONFIG="$(autark8s cluster talosconfig <cluster>)"
 
 - Each control plane gets a new VM (`libvirt_domain`) and a new system disk (`libvirt_volume.system_controlplane`).
 - Every line that starts with `#` and names a `libvirt_domain` or `libvirt_volume` says `will be created`, and names a control plane.
-- `talos_cluster.this` is neither created nor replaced: that would start an empty etcd.
+- `talos_cluster.this` is neither created nor replaced: that would start an etcd that step 3 then starts again.
 - Nothing is destroyed or replaced but `terraform_data.config_iso` of the control planes.
 
 If `kubernetes_version` is not what the last sync applied, the plan also updates each `talos_machine` in place and replaces each node's `terraform_data.config_iso`; that is expected.
@@ -101,7 +101,7 @@ Expected within three minutes: every control plane is listed, not yet `Ready`: C
 kubectl get nodes
 ```
 
-If `<worker>` is not listed two minutes after `<cp>` is, restart its kubelet. Do this for each worker; a worker's disk, config and certificates need no reset:
+Wait until all control planes are listed, then wait two minutes. If `<worker>` is still not listed, restart its kubelet. Do this for each worker; a worker's disk, config and certificates need no reset:
 
 ```sh
 talosctl -n <worker-ip> service kubelet restart

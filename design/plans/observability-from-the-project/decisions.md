@@ -59,3 +59,61 @@ The decisions behind [a cluster's Alloy](../../observability/observability.md#wh
 
 - **Decided (maintainer, 2026-12-29):** the commands that make passwords are removed once the writers sign in with tokens.
 - **Why:** making them by command was right for the scheme of the time, and it carries the project until the update replaces it.
+
+## Retention
+
+### Retention is stated in the project
+
+- **Decided (maintainer, 2026-12-29):** `observability.retention` in `autark8s.yaml` holds a period for each signal, for the clusters and for the hosts. A cluster overrides its own under `telemetry.retention`. Every key is optional and an absent one means today's period. It goes into v0.3, which may wait for it.
+- **Why:** a period was a patch on up to three stores, written by hand. After v0.3 the change would break projects and wait for v0.4.
+- **Rejected:** a period for a single host: the hosts are one tenant. A required key: a project that states nothing should not change.
+
+### Periods are whole days, and none is forever
+
+- **Decided (maintainer, 2026-12-29):** a period is whole days, one or more. Zero is refused.
+- **Why:** the stores disagree on zero: forever in Mimir and Loki, and in Tempo a default of zero deletes every finished block. Tempo and Loki's audit rule have no value for forever.
+- **Rejected:** `0` for forever, written as a hundred years where a store has no such value. The maintainer first asked for it and dropped it after the design's review.
+
+### Traces can be overridden for a cluster
+
+- **Decided (maintainer, 2026-12-29):** a cluster states its own period for traces, like the other signals.
+- **Why:** the environments of one application (dev, staging, prod) need different periods for traces, and that is wanted today.
+- **Rejected:** traces for the whole project only, which the lead proposed because Tempo's override for a tenant is untested here.
+
+### Retention does not depend on the signals
+
+- **Decided (maintainer, 2026-12-29):** a cluster may state a period for a signal it does not send. `autark8s check` and sync say so at most, and do not fail.
+- **Why:** the two facts change at different times, and a period stated early does no harm.
+
+### The defaults are in the platform's input, and no cluster is named
+
+- **Decided (maintainer, 2026-12-29):** the input the platform ships holds every default, the hosts' year among them, and sync writes only what the project states. The `ci` override goes, and the update writes 14 days into the topology file of a cluster named `ci` ([#1905](https://github.com/a-h-i/autark8s/issues/1905)). The periods are derived for every cluster of the project that runs LGTM.
+- **Why:** one source for every default, read by the same template as what is stated. `hosts` is a tenant like any other. A stack sync has written nothing for keeps the hosts' data a year.
+- **Rejected:** the hosts' year as a line in a store's HelmRelease under a derived one, a second source. The hosts' default in the CLI alone: a stack whose derived folder is behind would delete the hosts' data after 30 days.
+
+### A cluster's period follows its topology file, not what it sends
+
+- **Decided (lead, 2026-12-29, after the design's review):** a period is derived for every cluster whose topology file states one, and `telemetry` may hold `retention` without `signals`.
+- **Why:** a cluster that stops sending would otherwise fall to the default period and lose stored data. It follows from retention not depending on the signals.
+
+### Sync writes the periods as data, and a ResourceSet renders them
+
+- **Decided (maintainer, 2026-12-29):** sync writes one input, and a ResourceSet of the platform renders each store's values from it. Only the settings go this way for now. Whether the whole LGTM app becomes a ResourceSet is decided in the design of iteration 11.
+- **Why:** the platform owns the shape, nothing derived competes with a person's patch, and Tempo's defaults are repeated in one place.
+- **Rejected for now:** the whole app as a ResourceSet. A person's Kustomize patches would no longer reach the stores, an empty input set would delete the stack, and iteration 5 is being built on the derived folder. Derived patches on the three HelmReleases, the first design: the CLI would hold the shape of each store's values.
+
+### A person's own patch of a period wins
+
+- **Decided (maintainer, 2026-12-29):** a retention patch a person listed themselves still applies over the derived one. The update names it and the key that now states it.
+- **Why:** it is their file, and removing it could shorten a period and delete data.
+
+### Retention by command comes after
+
+- **Decided (maintainer, 2026-12-29):** `retention set` is planned as a follow-up, to go with the other observability commands. The first version is an edit and a sync.
+
+## LGTM
+
+### LGTM comes with the ingest, in v0.3
+
+- **Decided (maintainer, 2026-12-29):** the stated ingest brings the LGTM stack to its cluster, once what it needs is there. Nothing removes it by itself. It is built after iteration 9 and v0.3 may wait for it.
+- **Why:** it changes how a project gets its stack, which after v0.3 would wait for v0.4.
