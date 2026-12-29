@@ -55,7 +55,23 @@ A cluster, a host and a vSwitch are each a file under `topology/`, and the file 
 - **`check` lists every failure of such a file,** the name first. Every other command prints the name alone.
 - **`host remove` checks every name it knows before it reads any state:** the grammar of the host, the clusters and the destinations, then what each file says, in that order. A destination typed at the prompt is checked when it is typed. Room is worked out from the checked files of the destinations alone, so a second file that claims a destination's name has no part.
 - **A cluster that runs under a refused name can't be renamed in place:** the name is in its folders, secrets, VMs and state. `update` renames nothing. `autark8s tofu clusters/<name>` still opens its root, because OpenTofu roots keep a rule of their own, as admins, patches, node pools and VMs do.
+- **`host add` refuses `all`, `hosts` and `localhost`,** which Ansible takes for something else, from the list the inventory reads.
+- **`cluster add` refuses ten names, at creation only.** A running cluster can't be renamed, and the name rule is asked for every file, so a refusal there could stop work on the project's other clusters. This is the one place where a name is judged otherwise when it is made than when it is read.
+  - `true`, `false`, `null`, `yes`, `no`, `on`, `off`, `y` and `n`: the platform's manifests take the name by substitution, as in `cluster: ${CLUSTER_NAME}`, and YAML reads those as no string, however the starters quote them.
+  - `autark8s`: `kubernetes/autark8s/` is where Flux lays the platform's files, so the tree of no cluster could be laid out.
+  - **Rejected:** quoting in the platform's manifests, which costs a change to every manifest that takes the name whole, for names nobody has asked for; and quoting in the starters only, which leaves `cluster add true` failing `check`.
 - **Rejected:** a check at the command line, which internal callers would bypass; a rename step in `update`, which can't change the names of VMs that run; a typed name in every signature, for a rule that one lookup holds.
+
+## Files the commands start
+
+`cluster add`, `host add` and `vswitch add` write files from templates, for the adopter to own.
+
+- **A text is written as text.** Every place in a YAML starter that takes a person's or a provider's text goes through `yamlText` (`cli/internal/project/yamltext.go`): bare where it reads back the same, quoted where YAML would take it for something else. A new place or starter needs its case in `TestTheStartersWriteATextAsAString`. The OpenTofu starters don't have this.
+- **A topology file that fails its schema is not written,** and no secret is made for it.
+- **`cluster add` judges what it adds to `autark8s.yaml`,** not the whole file: a fault that was there before does not stop it.
+- **`cluster add` plans the files that follow from the topology before its first secret,** in a temporary copy of the project that holds the files it is about to write. So a refusal, such as a cluster on two vSwitches, writes nothing. The copy leaves `.git` and `.terraform` out, its tools run in the project, and it is removed once the plan is made.
+  - **Rejected:** reading the proposed files from memory, which every reader of a project file would have to take part in.
+- **The settings are replaced only if they are still the text the command planned from.** It compares once, so an edit saved after that is not noticed, and a failure later in the run can still undo it.
 
 ## Clusters on a vSwitch
 

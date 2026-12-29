@@ -20,11 +20,6 @@ All were decided by the maintainer on 2026-12-28: the owners, the refusing rule 
 
 Built, with their reasons: [the project model](../../the-project-model.md#names-of-clusters-hosts-and-vswitches).
 
-### `host add` refuses `all`, `hosts` and `localhost`
-
-- **Decided (the maintainer, 2026-12-28):** in iteration 2, from one list the inventory shares.
-- **Why:** the inventory refuses the whole project once such a host exists ([inventory.go:31](https://github.com/a-h-i/autark8s/blob/b255d1f3/cli/internal/ansible/inventory.go#L31)).
-
 ## Refusing
 
 ### A command is refused for what it uses, and warned about the rest

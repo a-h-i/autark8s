@@ -121,15 +121,12 @@ A command names a thing and how far it follows it. It never lists files or passe
 
 ### Before the first write
 
-A command checks everything it uses, and the bytes it is about to write, before its first write or secret. Undoing a write is for a failure while writing, not for an input that could have been read first. Three writers mix the two today:
+A command checks everything it uses, and the bytes it is about to write, before its first write or secret. Undoing a write is for a failure while writing, not for an input that could have been read first. Two writers mix the two today. `cluster add` and `host add` are built ([the project model](../../the-project-model.md#files-the-commands-start)):
 
-| Writer         | Today                                                                                                                                                                                                                                                                                                                                              | Separated in                                                    |
-| -------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------- |
-| `cluster add`  | Makes the secrets ([clusteradd.go:96](https://github.com/a-h-i/autark8s/blob/b255d1f3/cli/internal/project/clusteradd.go#L96)), writes files and settings, and only then plans the derived files ([clusteradd.go:359](https://github.com/a-h-i/autark8s/blob/b255d1f3/cli/internal/project/clusteradd.go#L359)). A refusal there undoes the writes | Iteration 2                                                     |
-| `cluster sync` | `tofu init` may change the provider lock file ([sync.go:227](https://github.com/a-h-i/autark8s/blob/b255d1f3/cli/autark8s/cmd/cluster/sync.go#L227)) before the module refuses a file                                                                                                                                                              | Iteration 4, last slice                                         |
-| `host remove`  | Runs `tofu init` and reads the state of one cluster before it has read the next ([look.go:73](https://github.com/a-h-i/autark8s/blob/b255d1f3/cli/internal/hostremoval/look.go#L73)), and reads the host's address last. It puts the lock file back                                                                                                | The names in iteration 1, the shape in iteration 4, first slice |
-
-`host add` makes a passphrase before it writes its file ([host.go:128](https://github.com/a-h-i/autark8s/blob/b255d1f3/cli/internal/project/host.go#L128)). Iteration 2 checks the bytes before that.
+| Writer         | Today                                                                                                                                                                                                                                               | Separated in                                                    |
+| -------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------- |
+| `cluster sync` | `tofu init` may change the provider lock file ([sync.go:227](https://github.com/a-h-i/autark8s/blob/b255d1f3/cli/autark8s/cmd/cluster/sync.go#L227)) before the module refuses a file                                                               | Iteration 4, last slice                                         |
+| `host remove`  | Runs `tofu init` and reads the state of one cluster before it has read the next ([look.go:73](https://github.com/a-h-i/autark8s/blob/b255d1f3/cli/internal/hostremoval/look.go#L73)), and reads the host's address last. It puts the lock file back | The names in iteration 1, the shape in iteration 4, first slice |
 
 ### Repairs land with the refusal
 
@@ -258,17 +255,14 @@ Each is proven with the built CLI on a throwaway copy of the reference project, 
 | #   | Iteration                        | What an adopter sees                                                                                                                                                                                     | Depends on             |
 | --- | -------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------- |
 | 1   | One name and identity rule       | Built                                                                                                                                                                                                    | Nothing                |
-| 2   | Starters write valid files       | `vswitch add true` writes a file that passes `check`. A file that would fail is never written, and no secret is made for it. `host add` refuses `all`, `hosts` and `localhost`                           | 1                      |
+| 2   | Starters write valid files       | Built                                                                                                                                                                                                    | 1                      |
 | 3   | Cluster names in `autark8s.yaml` | `observability set --cluster 1ci` is refused instead of advising a `cluster add` that fails. An old setting gets a message with the way out, and `check` refuses it                                      | 1                      |
 | 4   | Checked reads                    | The refusals above, and the warning line on stderr. `check` also lists references and conflicts, so it can fail where it passed. A project with such a problem stops syncing, and a release note says so | 1, 3                   |
 | 5   | Merges that keep behaviour       | Nothing                                                                                                                                                                                                  | 1, and 4 for its reads |
 | 6   | Settings readers                 | Nothing                                                                                                                                                                                                  | 4                      |
 
 1. **One name and identity rule** is built.
-2. **Starters write valid files.** Every string is written as a YAML string, map keys and references too. The new bytes are checked before any write or secret.
-   - `host add` refuses `all`, `hosts` and `localhost`, from one list the inventory shares.
-   - `cluster add` also plans its derived files from the proposed files before it makes a secret.
-   - **Watch:** the age key in `autark8s.yaml` is known only once the secret is made. It is made in memory, and checked before the first write.
+2. **Starters write valid files** is built: [the project model](../../the-project-model.md#files-the-commands-start).
 3. **Cluster names in `autark8s.yaml`.** The ingest's cluster and the keys of `clusters` follow the rule of iteration 1. Naming a cluster that does not exist yet still works.
    - **Watch:** a cluster called `1ci` may exist and run: only `check` and the host plays refuse its file today. No message says that it can't.
 4. **Checked reads,** one rule per pull request. Each brings its refusal in every command that uses the rule, its line in `check`, and its row of [the repairs](#repairs-land-with-the-refusal):

@@ -1,0 +1,9 @@
+component: Fixed
+kind: cli
+body: |-
+  A value that YAML reads as something else, such as a volume group called `null`, a release tag `1.10` or a vSwitch gateway `::1`, was written without quotes, and `autark8s check` refused the file. It is now quoted. A topology file that would not pass its schema is refused before anything is written or a secret is made, and so is a cluster that is in two vSwitch files. `cluster add` also compares `autark8s.yaml` once, right before it replaces it, and refuses if it is no longer the file it planned from.
+
+  Some names are refused for something new. `host add` refuses `all`, `hosts` and `localhost`, which Ansible takes for something else. `cluster add` refuses `autark8s`, where the platform's own files go, and `true`, `false`, `null`, `yes`, `no`, `on`, `off`, `y` and `n`, which the platform's files can't hold. What you have already is read as before.
+custom:
+  Title: |-
+    `cluster add`, `host add` and `vswitch add` write text as text in their YAML files.
