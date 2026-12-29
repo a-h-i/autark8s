@@ -2578,6 +2578,7 @@ Manage the project's vSwitches
 
 * [autark8s](#autark8s)	 - Create and maintain autark8s projects
 * [autark8s vswitch add](#autark8s-vswitch-add)	 - Add a vSwitch's starter file to the topology
+* [autark8s vswitch cluster](#autark8s-vswitch-cluster)	 - Change which clusters are on a vSwitch
 
 ## autark8s vswitch add
 
@@ -2615,3 +2616,97 @@ autark8s vswitch add <name> [flags]
 **SEE ALSO**
 
 * [autark8s vswitch](#autark8s-vswitch)	 - Manage the project's vSwitches
+
+## autark8s vswitch cluster
+
+Change which clusters are on a vSwitch
+
+**Options**
+
+```text
+  -h, --help   help for cluster
+```
+
+**Options inherited from parent commands**
+
+```text
+      --project string   a folder inside the project to work on (default ".")
+```
+
+**SEE ALSO**
+
+* [autark8s vswitch](#autark8s-vswitch)	 - Manage the project's vSwitches
+* [autark8s vswitch cluster add](#autark8s-vswitch-cluster-add)	 - Put clusters on a vSwitch
+* [autark8s vswitch cluster remove](#autark8s-vswitch-cluster-remove)	 - Take clusters off a vSwitch
+
+## autark8s vswitch cluster add
+
+Put clusters on a vSwitch
+
+**Synopsis**
+
+Adds each cluster under `clusters` in `topology/vswitches/<vswitch>.yaml`, with no public addresses, which you add by hand. It changes no server and nothing at a provider. A cluster already on the vSwitch is named and left, with its addresses. One the project does not have, or one on another vSwitch, is refused.
+
+The comments and the order of the file stay; its spacing may change.
+
+```text
+autark8s vswitch cluster add <vswitch> <cluster>... [flags]
+```
+
+**Examples**
+
+```text
+  autark8s vswitch cluster add ingress staging
+```
+
+**Options**
+
+```text
+  -h, --help   help for add
+```
+
+**Options inherited from parent commands**
+
+```text
+      --project string   a folder inside the project to work on (default ".")
+```
+
+**SEE ALSO**
+
+* [autark8s vswitch cluster](#autark8s-vswitch-cluster)	 - Change which clusters are on a vSwitch
+
+## autark8s vswitch cluster remove
+
+Take clusters off a vSwitch
+
+**Synopsis**
+
+Takes each cluster out of `clusters` in `topology/vswitches/<vswitch>.yaml`, with the public addresses it had there, and names those. The vSwitch's subnets stay. It changes no server and nothing at a provider. A cluster the vSwitch does not list is named and left.
+
+The comments and the order of the file stay, but a comment beside or directly above a removed cluster goes with it; the file's spacing may change.
+
+```text
+autark8s vswitch cluster remove <vswitch> <cluster>... [flags]
+```
+
+**Examples**
+
+```text
+  autark8s vswitch cluster remove ingress staging
+```
+
+**Options**
+
+```text
+  -h, --help   help for remove
+```
+
+**Options inherited from parent commands**
+
+```text
+      --project string   a folder inside the project to work on (default ".")
+```
+
+**SEE ALSO**
+
+* [autark8s vswitch cluster](#autark8s-vswitch-cluster)	 - Change which clusters are on a vSwitch

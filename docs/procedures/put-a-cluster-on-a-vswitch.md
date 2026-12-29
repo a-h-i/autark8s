@@ -30,14 +30,20 @@ Use the [Hetzner guide](hetzner-vswitch.md) to declare a new network locally or 
 
 ## 2. The cluster
 
-Add the cluster under `clusters` in the file, with the public addresses it may hand out, or none:
+Put the cluster on the vSwitch, with no public addresses:
+
+```sh
+autark8s vswitch cluster add <vswitch> <cluster>
+```
+
+It adds `<cluster>: { addresses: [] }` under `clusters` in the file. For a cluster that hands out public addresses, edit that entry by hand:
 
 ```yaml
 clusters:
   <cluster>: { addresses: [{ ip: "<address>", prefix: 32 }] }
 ```
 
-Use `{ addresses: [] }` when the cluster takes no public addresses (`addresses` is required).
+To take a cluster off again, run `autark8s vswitch cluster remove <vswitch> <cluster>`.
 
 Check it: `autark8s check --only topology-schema`. For a cluster already in the repo, run `mise run check` too.
 
