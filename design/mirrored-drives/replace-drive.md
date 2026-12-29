@@ -74,22 +74,25 @@ The proof reads structure. It doesn't show that every sector of the good drive c
 
 ### A used drive
 
-What is on the drive doesn't refuse it. **The run without `--apply` lists what will be erased:** each partition, signature, array and volume group, with its size and name, and an array's or a group's other drives that aren't here. It adds that content without a signature can't be shown.
+What is on the drive doesn't refuse it. **The run without `--apply` lists what will be erased:** each partition, signature, array and volume group, with its size and name. For an array or a group with empty slots it says how many, and the ids it has. It doesn't say where the other drive is. It adds that content without a signature can't be shown.
+
+**First, what an earlier run did is set aside.** On a drive with the computed table, a partition that is in the same array as its partner on the good drive is this command's work, copied or not. That partition and everything on its array are left out of all the checks below, and are never erased. The checks hold for the rest of the drive. Shown in a VM: during the first copy of a mounted `/boot`, three of the rows below would have refused the rerun.
 
 **Arrays and volume groups can come up from a used drive by themselves.** The kernel's stack in sysfs, from the drive's partitions upwards, shows which. Everything there is the used drive's, unless one of these holds:
 
-| It is this host's, and the run is refused, when                                                         | Read from                                                                    |
-| ------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------- |
-| anything of it is mounted, swapped to or held open                                                      | sysfs, `/proc/self/mountinfo`, `/proc/swaps`, the open count of each mapping |
-| an array or a volume group on it also has a member or a physical volume on another drive here           | sysfs for arrays, LVM by the group's UUID                                    |
-| an array on it, running or `inactive`, has its UUID in `/etc/mdadm.conf`, unless it is one being filled | `mdadm --detail`                                                             |
-| a physical volume on it is in LVM's devices file                                                        | `/etc/lvm/devices/system.devices`, by its PVID                               |
-| a volume group on it has a name of the host file, and no other drive has that group                     | the host file, LVM by UUID                                                   |
+| It is this host's, and the run is refused, when                                        | Read from                                                                                  |
+| -------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------ |
+| anything of it is mounted, swapped to or held open                                     | sysfs, `/proc/self/mountinfo`, `/proc/swaps`, the open count of each mapping               |
+| an array started on it, or a volume group on it, also has a part on another drive here | the array's UUID on each partition of every drive; `pvs --devicesfile ''` over every drive |
+| an array on it, running or `inactive`, has its UUID in `/etc/mdadm.conf`               | `mdadm --detail`                                                                           |
+| a physical volume on it is in LVM's devices file                                       | `/etc/lvm/devices/system.devices`, by its PVID                                             |
+| a volume group on it has a name of the host file, and no other drive has that group    | the host file, LVM by UUID                                                                 |
 
-- **A name alone makes nothing ours.** An old host's group is often called the same as ours. The UUID tells them apart, and every LVM command gets the device and the UUID: `vgchange -an --devices <pv> --select vg_uuid=<uuid>`. Shown in a VM beside a mounted group of the same name, which kept running.
+- **Looking takes every drive, changing only the named one.** Asked of one drive alone, LVM calls a physical volume on the next drive missing. So who belongs to a group is read over all drives, without the devices file. A member counts as absent only when every drive was read, and otherwise the run is refused. Only then `vgchange -an --devices <pv> --select vg_uuid=<uuid>` gets the one device and the UUID.
+- **A name alone makes nothing ours.** An old host's group is often called the same as ours, and the UUID tells them apart. Shown in a VM beside a mounted group of the same name, which kept running.
 - **The last row is the case that can't be told:** the only group of that name may be the host's own. The run says so and names the UUID.
-- **Active isn't in use.** On a host with a devices file, old arrays came up and no old group did. Without the file the groups came up too, with nothing open.
-- **An array that names a missing second drive is the used drive's.** Its other half stayed in another host.
+- **Active isn't in use.** On a host without LVM's devices file, a used drive's groups come up at the start, with nothing open.
+- **An array or a group with an empty slot is the used drive's,** once no other drive here has a part of it.
 - **An old copy of one of this host's arrays,** on the old drive put back unwiped, isn't in the running array. It is erased, when the good drive runs that array. When nothing runs it, the run is refused.
 - **What can't be read, or a holder of another kind on it, such as an opened LUKS volume,** is a refusal that says what was seen.
 
@@ -109,7 +112,9 @@ Each has a state it must leave, which is read back. A run starts at the first on
 | **8. The other arrays**     | The new member added                                                                                                                                                                                              |
 
 - **A drive that has joined an array is never erased, and gets no table.** If it hasn't the computed one there, the run is refused.
-- **Erasing goes from the top down:** volume groups are made inactive, arrays stopped, then each partition's signatures go, and the drive's table last. So a run that was cut short still sees the partitions that are left. The checks above are read again before each of these.
+- **Erasing goes from the top down:** volume groups are made inactive, arrays stopped, then each partition's signatures go, and the drive's table last. So a run that was cut short still sees the partitions that are left.
+- **Each erase is one command under the lock:** it finds the device again, checks as above, and runs `wipefs -a` without `--force`. That opens the device for itself alone, so what was mounted or started since the check makes it fail, and the run stops. Shown in a VM on a partition that was mounted, in an array, or under an active volume, and on the whole drive.
+- **What `wipefs` left is read back,** since its exit code doesn't say. On a partition with a partition table of its own inside it erases nothing and exits 0. That needs `--force`, and is a refusal that names [the procedure's step](../../docs/procedures/replace-a-mirrored-drive.md#4-find-the-new-drive).
 - **Before each add** the good drive's member of that array is `in_sync`, the slot is free, and the partition is the one with the good member's number.
 - **The new table can bring older content to light,** where its partitions start. Step 2 clears it by the same rules, from every partition that isn't a member of an array being filled.
 - **GRUB comes before any member.** The copied table brings boot code that hangs without a core image. Written at once, GRUB finds `/boot` on the good drive. Shown in a VM: with the new drive first in the boot order and no member on it, the host started.
@@ -143,9 +148,10 @@ Hosts that Hetzner's `installimage` made before our own install still run, and t
 ## What it is made of
 
 - **One pure filter,** `replace_drive_plan`: a reading, the host file and the named drive in; the steps left or the refusals out. No task decides anything.
-- **From the storage role:** its commands for reading a host, the resolver that finds a device again before a write (`storage_resolve`), the check that nothing uses it (`storage_preflight`), and the steps that clear a drive.
+- **From the storage role:** its commands for reading a host, the resolver that finds a device again before a write (`storage_resolve`) and the check that nothing uses it (`storage_preflight`), both inside the locked command.
+- **Not the storage role's scrub** (`scrub.yml`, `wipe_drive.yml`). It checks in one task and erases in the next, and its `wipefs --force` also erases what was mounted in between. It zeroes 16 MiB at each end too, which step 1 doesn't need.
 - **From the procedure:** its commands for the members, GRUB and the boot entry, which ran on BIOS and UEFI. **The table is new in one respect:** the good drive's table is saved to a file, and one `sgdisk` call that names only the new drive loads it with the computed GUIDs. The procedure's call sets random ones; this one hasn't been run.
-- **Not the storage role's planner, nor its `mdadm --examine --scan`.** The planner refuses the whole host when a failing drive makes two tools disagree, and the scan reads every drive. Of the old drive only its name and its members' state in sysfs are read.
+- **Not the storage role's planner, nor its `mdadm --examine --scan`.** The planner refuses the whole host when a failing drive makes two tools disagree, and the scan reads every drive. Of the old drive only its name and its members' state in sysfs are read. The one exception is LVM's look over every drive, when the old one is still in the host at `--new`: it has a time limit, and a refusal when that ends.
 
 ## How it is tested
 
@@ -153,7 +159,8 @@ Hosts that Hetzner's `installimage` made before our own install still run, and t
 - **The tasks, with stub tools that record each call.** The test follows every target, through its links and partitions, to the drive it is on in that reading. A drive that wasn't named may be read, and is written by nothing but md. This is worked out from the calls, never from the plan's names.
 - **A wrong target:** the id's link points at the good drive, or moves between the read and the write. The run must refuse.
 - **A read that fails,** at each write.
-- **Used drives, in a VM with small spare drives:** one with an old array, one with an old volume group named like the host's, each erased and filled while the host's own group stays mounted; and one with a mounted partition, refused with nothing changed. The first two also on a host without a devices file.
+- **Used drives, in a VM with small spare drives:** one with an old array, one with an old volume group named like the host's, each erased and filled while the host's own group stays mounted; and one with a mounted partition, refused with nothing changed. The first two also on a host without a devices file. There, one more: an old group over two used drives, of which one is named, is refused.
+- **Busy between the check and the erase:** a stub mounts the partition in that moment. The run stops, and the file system is whole.
 - **One swap on BIOS and one on UEFI in a VM,** in the mirror jobs of `install-vm` if they fit:
   - The VM is killed between two steps and during one, and the same command finishes.
   - With the VM off, the good drive's backing file is compared with its copy from before: outside the arrays not a byte differs.
@@ -181,7 +188,7 @@ The alert `ArrayDegraded` is how most operators get here. It opens [host-storage
 - **A failing drive that still answers.** No run had one.
 - **No write-intent bitmap on the system arrays of our own install.** After an unclean shutdown md can copy a whole array again: for a root of 40 GiB about five minutes at 150 MB/s (reckoned, not measured). The proposal is to leave it. `--old` is refused until such a copy ends, since nothing says which drive has the newer data.
 
-- **A used drive with a group named like ours can keep our own from starting,** at the boot after the swap, on a host without a devices file ([seen in a VM](md-and-the-boot.md#removing-and-adding-a-member)). The command stops and erases the old one, then names each group of the host file that isn't active. It starts none.
+- **A used drive with a group named like ours can keep our own from starting,** at the start after the swap, on a host without LVM's devices file. Our own install writes one; a host `installimage` made may have none ([the facts](md-and-the-boot.md#removing-and-adding-a-member)). The command stops and erases the old group, then names each group of the host file that isn't active. It starts none.
 
 ## For the build
 
@@ -191,4 +198,4 @@ Left open here on purpose, from the design's review:
 - **A time limit on the operator's machine doesn't stop the command on the host.** The next run finds the lock held, and says so.
 - **The marker of `installimage` counts in one direction.** Without it, the layout and the loader are still judged by what is read.
 - **The backing files are compared by the drive's own sectors,** not by the bytes of the image file.
-- **Tests of a rerun:** in the middle of erasing, after GRUB and before the first member, with a core image cut short, and with a wiped drive that keeps its id. One test with stub tools has a second run come between a read and a write.
+- **Tests of a rerun:** in the middle of erasing, during the first copy with `/boot` mounted, after GRUB and before the first member, with a core image cut short, and with a wiped drive that keeps its id. One test with stub tools has a second run come between a read and a write.

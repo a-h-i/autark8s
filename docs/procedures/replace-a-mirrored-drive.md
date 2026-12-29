@@ -98,6 +98,13 @@ Skip this step if the provider has already done it. Ask the provider to replace 
 - When the host is back, and its root is encrypted, unlock it from the repo root: `autark8s host unlock <host>`. When members were not removed first, as after a drive that died between a shutdown and the boot, it asks for the passphrase after about two minutes.
 - **It doesn't come back at all:** the firmware may try the new, blank drive first and stop there. Pick the good drive in its boot menu.
 - Open a new root SSH shell on the host, and run the naming lines and the check of step 2 again, with the same ids: the check must print `ok`, since `$BAD` is gone and `$GOOD` must still be the drive with the members. Then check that `cat /proc/mdstat` shows those arrays with one member.
+- **The new drive is a used one, and volumes of the host are missing:** an old volume group on it with the name of one of the host's can have started in its place. This concerns a host without `/etc/lvm/devices/system.devices`. Our own install writes that file; a host that Hetzner's `installimage` installed may not have it. `pvs --devicesfile "" -o pv_name,vg_name,vg_uuid` then warns `VG name <group> is used by VGs`, and `lsblk -o NAME,SERIAL` shows which `pv_name` is on the new drive. Unmount what is mounted from that one, stop it, and start the host's own (run in a VM):
+
+  ```sh
+  vgchange -an --devices <old pv> --select vg_uuid=<old uuid>
+  vgchange -ay --devices <own pv> --select vg_uuid=<own uuid>
+  mount -a
+  ```
 
 ## 4. Find the new drive
 
@@ -244,6 +251,7 @@ new_ok && echo ok
   - **The only `STOP:` is "holds partitions":** `new_safe && wipefs -a "$NEW"` removes its partition table, and `new_ok && echo ok` should then print `ok`. `new_safe` runs first, so `wipefs` never runs on the good drive, a partition, or a drive with a member in a running array.
   - **"holds a member of an array":** the kernel assembled its old arrays. `cat /proc/mdstat` shows them, with no member on the good drive (`$GK`). `new_clear` stops them and wipes the drive's partitions; then wipe as above. It stops no array that has a member on another drive. Step 5 lists its `STOP:` lines.
   - **`wipefs` prints `Device or resource busy`:** something on an old partition is in use, such as a volume group. Run `new_clear`, and wipe once it prints `cleared`.
+  - **`wipefs` prints `ignoring nested`:** an old partition has a partition table of its own inside, and nothing of it was erased. Check with `lsblk` that nothing of it is mounted, then `new_safe && wipefs -a --force /dev/<that partition of the new drive>`.
 - Run again after step 5, the check stops with "holds partitions": those are the partitions step 5 copied. It isn't a reason to wipe.
 
 ## 5. Copy the partition table from the good drive
