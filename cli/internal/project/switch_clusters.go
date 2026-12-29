@@ -55,7 +55,7 @@ func AddSwitchClusters(root, vswitch string, clusters []string) (SwitchChange, e
 	if len(change.Added) == 0 {
 		return change, nil
 	}
-	return change, d.saveChecked(root)
+	return change, d.saveChecked()
 }
 
 // RemoveSwitchClusters removes the clusters from the vSwitch's topology file.
@@ -88,7 +88,7 @@ func RemoveSwitchClusters(root, vswitch string, clusters []string) (SwitchChange
 		return SwitchChange{}, err
 	}
 	d.removeClusters(change.Removed)
-	return change, d.saveChecked(root)
+	return change, d.saveChecked()
 }
 
 func (d *Declaration) change() SwitchChange {
@@ -117,7 +117,7 @@ func (d *Declaration) checkCanAdd(root string, clusters []string) error {
 }
 
 // saveChecked replaces the file with the document when its text passes the vSwitch schema.
-func (d *Declaration) saveChecked(root string) error {
+func (d *Declaration) saveChecked() error {
 	if err := d.Prepare(); err != nil {
 		return err
 	}
