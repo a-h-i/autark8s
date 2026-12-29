@@ -45,9 +45,11 @@ export TALOSCONFIG="$(autark8s cluster talosconfig <cluster>)"
 - `talos_cluster.this` is neither created nor replaced: that would start an empty etcd.
 - Nothing is destroyed or replaced but `terraform_data.config_iso` of the control planes.
 
+If `kubernetes_version` is not what the last sync applied, the plan also updates each `talos_machine` in place and replaces each node's `terraform_data.config_iso`; that is expected.
+
 **After [removing a host that is gone for good](remove-a-host-that-is-gone-for-good.md)** expect this instead: the plan creates VMs just for what you moved, and the network and Talos ISO on a host new to the cluster; it neither creates nor replaces `talos_cluster`, and destroys nothing but the `talos_machine` of a worker you dropped. This is for a cluster's only control plane: if it had several, [there are no steps for it yet](remove-a-host-that-is-gone-for-good.md#it-had-several-control-planes-and-has-none-left).
 
-The apply takes two to five minutes. **If it fails, stop.**
+The apply takes two to five minutes. **If it fails, stop.** Before it asks, sync says that it could not read the Kubernetes version of any node of the cluster: that is expected here. It checks nothing, and makes the control planes on the file's version: if a Kubernetes upgrade was not finished, `kubernetes_version` must be the version it was going to, since a kubelet must not be newer than an API server; finish the upgrade once the cluster is back.
 
 ```sh
 autark8s cluster sync <cluster>
