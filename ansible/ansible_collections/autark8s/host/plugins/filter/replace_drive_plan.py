@@ -32,7 +32,7 @@ class _Plan:
         self.arrays = {}
 
     def run(self):
-        refusals = self._scope() or self._unread()
+        refusals = self._scope() or self._unread() or self._one_drive()
         if refusals:
             return self._result([], refusals)
         self.arrays = {name: array for name, array in self.reading["arrays"].items() if self._is_system(array)}
@@ -85,6 +85,16 @@ class _Plan:
 
     def _unread(self):
         return [f"can't read {problem}" for problem in self.reading["problems"]]
+
+    def _one_drive(self):
+        """Refuses a host file whose two ids are names of one drive."""
+        first, second = (self.reading["links"].get(drive) for drive in self.drives)
+        if first is None or first != second:
+            return []
+        return [
+            f"the host file names one drive twice: {self.drives[0]} and {self.drives[1]} are both {first}. "
+            f"Put the id of the other drive in topology/hosts/{self.host}.yaml"
+        ]
 
     # The drives and the arrays.
 
@@ -285,9 +295,10 @@ class _Plan:
             if not disk:
                 found.append(f"{drive} can't be looked at: nobody knows whether it held anything outside the mirror")
                 continue
+            running = [array["uuid"] for array in self.arrays.values() if array["uuid"]]
             in_arrays = [member for array in self.reading["arrays"].values() for member in array["members"]]
             for part in disk["partitions"]:
-                if part["name"] not in in_arrays and part["type"] != BIOS_BOOT and not self._was_member(part):
+                if part["name"] not in in_arrays and part["type"] != BIOS_BOOT and part["array_uuid"] not in running:
                     found.append(f"{part['name']} on {drive} is in no array: it has no copy on the other drive")
         for array in self.arrays:
             member = self.arrays[array]["members"].get(self._whole(array, good))
@@ -297,19 +308,6 @@ class _Plan:
                     f"{least}{member['unreadable'] / 1024:.0f} KiB of {self._title(array)} can't be read on {good}: that data is lost"
                 )
         return ["", "Know before you go on:", *(f"  {line}" for line in found)] if found else []
-
-    def _was_member(self, part):
-        """Says whether a partition's place in an array is free: the other drive's of that number is in an array that lacks a member."""
-        for name, array in self.arrays.items():
-            for drive in self.drives:
-                twins = [
-                    twin["name"]
-                    for twin in (self._disk(drive) or {}).get("partitions", [])
-                    if twin["number"] == part["number"]
-                ]
-                if len(array["members"]) < 2 and any(twin in array["members"] for twin in twins):
-                    return True
-        return False
 
     # No flag: the first of these that fits.
 

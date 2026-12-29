@@ -33,13 +33,13 @@
 # was failed, removed or replaced by a blank one: every array lacks exactly its
 # member on that drive, runs, and the boot loader is checked on the other
 # drives only. The drive may be gone from the host, or on it and blank, and its
-# boot entry may name a partition that is gone.
+# boot entry may name a partition that is gone. On UEFI the entries of a drive that
+# stays must also agree on one loader of the installed system, whose file is there.
 #
 # With `stays` it judges the other drive alone, for `autark8s host replace-drive`,
 # while that drive may still have members: what any other drive holds, and a copy
-# onto it, is passed over. On UEFI the drive's boot entries must also agree on one
-# loader of the installed system, whose file is there. A fault of the boot loader
-# exits 2 here, any other 1.
+# onto it, is passed over. A fault of the boot loader exits 2 here, and no answer in
+# time 3.
 #
 # The drive that was named is never read: one that is failing may never answer.
 # The host has MIRROR_LIMIT seconds for its whole answer.
@@ -93,6 +93,11 @@ if [ -d /sys/firmware/efi ]; then
 else
   echo "firmware bios"
 fi
+# core_image <device> <sectors>: the checksum and the length of what one read gave; dd counts what it handed on, also when a read fails.
+core_image() {
+  read_once=$({ LC_ALL=C dd if="$1" bs=512 skip=1 count="$2" | sha256sum; } 2>&1)
+  echo "$(echo "$read_once" | sed -n 's/^\([0-9a-f]\{64\}\) .*/\1/p') $(echo "$read_once" | sed -n 's/^\([0-9]*\) bytes.*/\1/p')"
+}
 stack=
 climb() { for h in "/sys/class/block/$1"/holders/*; do [ -e "$h" ] && { stack=$stack,/dev/${h##*/}; climb "${h##*/}"; }; done; }
 for id in $ids; do
@@ -107,7 +112,7 @@ for id in $ids; do
     if [ -n "$bp" ]; then
       echo "biosboot $id $bp $(r "/sys/class/block/$bp/start") $(dd if="/dev/$bp" bs=512 count=1 status=none 2>/dev/null | tr -d '\000' | wc -c | tr -d ' ')"
       n=$(od -An -tu2 -j508 -N2 "/dev/$bp" 2>/dev/null | tr -d ' ')
-      echo "coreimage $id ${n:-?} $(dd if="/dev/$bp" bs=512 skip=1 count="${n:-0}" status=none 2>/dev/null | sha256sum | cut -d' ' -f1) $(dd if="/dev/$bp" bs=512 skip=1 count="${n:-0}" status=none 2>/dev/null | wc -c | tr -d ' ')"
+      echo "coreimage $id ${n:-?} $(core_image "/dev/$bp" "${n:-0}")"
     else
       echo "biosboot $id none"
     fi
@@ -212,6 +217,7 @@ while read -r kind rest; do
     firmware) firmware=$1 ;;
     drive)
       drive_kernel[$1]=$2
+      [[ $2 == absent || -z ${disk_id[$2]:-} ]] || fail "the host file names one drive twice: ${disk_id[$2]} and $1 are both $2"
       [[ $2 == absent ]] || disk_id[$2]=$1
       ;;
     boot440)
@@ -302,6 +308,8 @@ for a in "${mirrors[@]}"; do
   case ${md_action[$a]} in
     recover) [[ -n $stays ]] || fail "array $a is busy with recover: wait for it to end" ;;
     resync | reshape) fail "array $a is busy with ${md_action[$a]}: wait for it to end" ;;
+    idle | check | repair | frozen) ;;
+    *) fail "cannot read what array $a is doing: ${md_action[$a]}" ;;
   esac
   declare -A on_drive=()
   for m in ${members[$a]:-}; do
@@ -426,7 +434,7 @@ prove_uefi_boot() {
       [[ ${entry_part[$entry]:-} != "$efi_id" || -z ${entry_active[$entry]} ]] || in_order=$entry
     done
     [[ -n $in_order ]] || fail "no active entry in the firmware's boot order names the EFI partition $efi_part of $id"
-    [[ -z $stays ]] || prove_loader "$id" "$efi_id"
+    [[ -z $degraded ]] || prove_loader "$id" "$efi_id"
   done
   [[ -z $degraded ]] || return 0
   for entry in "${boot_entries[@]}"; do

@@ -18,8 +18,6 @@ import (
 const (
 	stays = "nvme-QEMU_NVMe_Ctrl_VMSYS0001"
 	goes  = "nvme-QEMU_NVMe_Ctrl_VMNEW00001"
-	// loaderFile is the line the host answers for the loader of its boot entries.
-	loaderFile = "loader /EFI/almalinux/shimx64.efi\nend\n"
 )
 
 // staysOn asks about the drive that stays of a UEFI mirror in a VM that answers as it was recorded, after the edits: pairs of an expression and its replacement.
@@ -29,7 +27,7 @@ func staysOn(t *testing.T, edits ...string) (Stays, string) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	answer := strings.TrimSuffix(string(raw), "end\n") + loaderFile
+	answer := string(raw)
 	for i := 0; i < len(edits); i += 2 {
 		edited := regexp.MustCompile("(?m)"+edits[i]).ReplaceAllString(answer, edits[i+1])
 		if edited == answer {
@@ -98,12 +96,20 @@ func TestTheDriveThatStaysIsRefusedForItsOwnFaults(t *testing.T) {
 			Stays{Boot: true, Said: "no boot entry of " + stays + " names a loader of the installed system"},
 		},
 		"its entry names a file that is not there": {
-			[]string{`^loader .*\n`, ""},
+			[]string{`^loader .*/almalinux/shimx64.efi\n`, ""},
 			Stays{Boot: true, Said: `the boot entry of ` + stays + ` names \efi\almalinux\shimx64.efi, which is not on the EFI partition`},
 		},
 		"the monitor does not run": {
 			[]string{`^monitor active`, "monitor inactive"},
 			Stays{Said: "mdmonitor is inactive, not active"},
+		},
+		"what an array does was cut short": {
+			[]string{`action=idle`, "action=resyn"},
+			Stays{Said: "cannot read what array md124 is doing: resyn"},
+		},
+		"both ids name one drive": {
+			[]string{`^(drive ` + goes + `) .*`, "$1 nvme0n1"},
+			Stays{Said: "the host file names one drive twice: " + stays + " and " + goes + " are both nvme0n1"},
 		},
 		"the answer was cut short": {
 			[]string{`^end\n`, ""},

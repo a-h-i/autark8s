@@ -124,8 +124,19 @@ def test_a_removed_drive_is_not_said_to_hold_something_that_has_no_copy():
     assert not any("is in no array: it has no copy" in line for line in decide(recorded("bios-removed"), S2)["lines"])
 
 
+def test_a_partition_that_left_its_array_and_holds_something_else_is_said(whole):
+    drop(whole, "vms", "vdb4")
+    part = next(part for part in whole["disks"]["vdb"]["partitions"] if part["name"] == "vdb4")
+    assert not any("vdb4 on" in line for line in decide(whole, S2)["lines"])
+    for held in ("", "0" * 32):
+        part["array_uuid"] = held
+        decided = decide(whole, S2)
+        assert decided["refusals"] == []
+        assert f"  vdb4 on {S2} is in no array: it has no copy on the other drive" in decided["lines"]
+
+
 def test_what_has_no_copy_or_is_lost_already_is_said_and_refuses_nothing(whole):
-    whole["disks"]["vdb"]["partitions"].append({"name": "vdb5", "number": 5, "size": 1, "type": "x"})
+    whole["disks"]["vdb"]["partitions"].append({"name": "vdb5", "number": 5, "size": 1, "type": "x", "array_uuid": ""})
     member(whole, "vms", "vda4").update(unreadable=12288)
     member(whole, "/", "vda3").update(unreadable=2048000, unreadable_cut=True)
     member(whole, "/", "vdb3").update(unreadable=4096)
@@ -138,6 +149,16 @@ def test_what_has_no_copy_or_is_lost_already_is_said_and_refuses_nothing(whole):
         f"  12 KiB of {names['vms']} (vms) can't be read on {S1}: that data is lost",
         f"  at least 2000 KiB of {names['/']} (/) can't be read on {S1}: that data is lost",
     }
+
+
+def test_on_uefi_the_efi_partitions_array_loses_its_member_too():
+    reading = recorded("uefi-whole")
+    good, old = "nvme-QEMU_NVMe_Ctrl_VMSYS0001", "nvme-QEMU_NVMe_Ctrl_VMSYS0002"
+    decided = decide(reading, old, arrays={"system": {"raid": 1, "drives": [good, old]}})
+    gone = reading["links"][old]
+    assert decided["refusals"] == []
+    assert {step["member"] for step in decided["take_out"]["steps"]} == {f"{gone}p{number}" for number in (1, 2, 3, 4)}
+    assert any("/boot/efi" in line and "leaves" in line for line in decided["lines"])
 
 
 # --old: what is refused.
@@ -168,6 +189,15 @@ def test_neither_drive_is_let_go_when_each_has_the_only_copy_of_something(whole,
     drop(whole, "vms", "vda4")
     said = refused(whole, old)
     assert f"{names['/boot']} (/boot) only on {S1} and {names['vms']} (vms) only on {S2}" in said
+
+
+@pytest.mark.parametrize("old", [None, S1, S2])
+def test_two_ids_of_one_drive_are_refused_in_the_look_too(whole, old):
+    whole["links"][S2] = "vda"
+    said = refused(whole, old)
+    assert said.startswith(
+        f"the host file names one drive twice: {S1} and {S2} are both vda. Put the id of the other drive in"
+    )
 
 
 @pytest.mark.parametrize("old", [S1, S2])
@@ -300,7 +330,7 @@ def test_after_the_removal_the_same_command_proves_the_good_drive(name):
 
 def with_new_drive(reading, parts=()):
     reading["links"]["virtio-VMNEW0001"] = "vde"
-    partitions = [{"name": f"vde{n}", "number": n, "size": 1, "type": "x"} for n in parts]
+    partitions = [{"name": f"vde{n}", "number": n, "size": 1, "type": "x", "array_uuid": ""} for n in parts]
     reading["disks"]["vde"] = {
         "name": "vde",
         "size": 15032385536,

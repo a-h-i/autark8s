@@ -20,6 +20,12 @@ GIB = 2097152
 # Each array, the number of its partition on both drives, and what sits on it.
 ARRAYS = {"md125": (4, "dm-2"), "md126": (2, None), "md127": (3, "dm-0")}
 
+
+def member_uuid(number):
+    """Returns the UUID of the array on the partitions of that number, as udev has it for a member."""
+    return f"0000000{number}-0000-0000-0000-000000000000"
+
+
 MDADM = r"""#!/usr/bin/env python3
 # Takes a member out as mdadm does. It records each call, with the drive behind the member at that moment.
 import json, os, shutil, sys
@@ -84,6 +90,7 @@ class FakeHost:
         self.drive("vda", GOOD, 9)
         self.drive("vdb", OLD, 10)
         for array, (number, holder) in ARRAYS.items():
+            self.udev[array] = {"MD_UUID": f"0000000{number}:00000000:00000000:00000000"}
             self.array(array, [f"vda{number}", f"vdb{number}"], holder)
         for name, mapping, holder in (
             ("dm-0", "luks-root", "dm-1"),
@@ -95,6 +102,7 @@ class FakeHost:
             self._holders(name, holder)
             write(self.root, f"dev/{name}", "")
         write(self.root, "dev/md126", "")
+        self._udevadm()
         self.mounts("/ /dev/dm-1", "/boot /dev/md126", "/proc proc")
         self._tools()
 
@@ -111,7 +119,8 @@ class FakeHost:
         for number in parts:
             write(self.root, f"{base}/{name}{number}/partition", str(number))
             write(self.root, f"{base}/{name}{number}/size", str(2 * GIB))
-            self.udev[f"{name}{number}"] = {"ID_PART_ENTRY_TYPE": BIOS_BOOT if number == 1 else RAID}
+            member = {"ID_FS_TYPE": "linux_raid_member", "ID_FS_UUID": member_uuid(number), "ID_PART_ENTRY_TYPE": RAID}
+            self.udev[f"{name}{number}"] = {"ID_PART_ENTRY_TYPE": BIOS_BOOT} if number == 1 else member
             os.symlink(f"../../{name}{number}", os.path.join(self.root, "dev/disk/by-id", f"{link}-part{number}"))
         self._udevadm()
 

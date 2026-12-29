@@ -116,8 +116,20 @@ def test_the_good_drive_losing_its_copy_stops_the_run(fake, state):
 
 def test_a_whole_member_that_is_not_the_good_drives_stops_the_run(fake):
     shown = plan(fake)
-    shown["steps"][0]["good_member"] = "vdb4"
+    shown["steps"][0].update(good_member="vdb4", member="vda4")
     assert stopped(fake, shown) == f"{GOOD} has no whole copy of md125 any more. Nothing was taken out"
+    assert fake.calls() == []
+
+
+def test_two_ids_of_one_drive_take_nothing_out(fake):
+    shown = plan(fake)
+    shown["old"] = dict(shown["good"], id=OLD)
+    for step in shown["steps"]:
+        step["member"] = step["good_member"]
+    link = f"{fake.root}/dev/disk/by-id/{OLD}"
+    os.unlink(link)
+    os.symlink("../../vda", link)
+    assert stopped(fake, shown) == "vda4 is the copy of md125 that has to stay. Nothing was taken out"
     assert fake.calls() == []
 
 
@@ -138,8 +150,10 @@ def test_a_read_that_fails_stops_the_run(fake):
 
 def test_a_member_that_is_no_partition_of_the_old_drive_is_not_touched(fake):
     shown = plan(fake)
-    shown["steps"][0]["member"] = "vda4"
-    assert stopped(fake, shown) == f"vda4 in md125 is not a partition of {OLD}. Nothing was taken out"
+    fake.drive("vdc", NEW, 11)
+    fake.member("md125", "vdc4")
+    shown["steps"][0]["member"] = "vdc4"
+    assert stopped(fake, shown) == f"vdc4 in md125 is not a partition of {OLD}. Nothing was taken out"
     assert fake.calls() == []
 
 
@@ -207,6 +221,8 @@ def test_an_empty_answer_is_a_problem(fake, path, problem):
     [
         ("proc/self/mountinfo", "21 1 0:21 / /", "is not a mount"),
         ("sys/block/md126/md/raid_disks", "two", "is not a number"),
+        ("sys/block/md126/md/sync_action", "resyn", "'resyn' is no answer of the kernel's"),
+        ("sys/block/md126/md/resync_start", "non", "'non' is no answer of the kernel's"),
         ("sys/block/md126/md/dev-vda2/bad_blocks", "60000", "it is not a list of places"),
     ],
 )
@@ -227,6 +243,25 @@ def test_folders_that_are_gone_or_empty_are_problems(fake):
     os.rename(f"{fake.root}/sys/block", f"{fake.root}/sys/gone")
     problems = host(fake).read()["problems"]
     assert any("sys/block: No such file or directory" in problem for problem in problems)
+
+
+@pytest.mark.parametrize("word", ["idle", "resync", "recover", "check", "repair", "reshape", "frozen"])
+def test_each_word_of_the_kernel_for_what_an_array_does_is_read(fake, word):
+    fake.set("sys/block/md126/md/sync_action", word)
+    reading = host(fake).read()
+    assert (reading["problems"], reading["arrays"]["md126"]["action"]) == ([], word)
+
+
+def test_a_partition_that_left_its_array_still_names_it(fake):
+    take_out(fake, plan(fake))
+    reading = host(fake).read()
+    named = {part["number"]: part["array_uuid"] for part in reading["disks"]["vdb"]["partitions"]}
+    assert named == {
+        1: "",
+        2: reading["arrays"]["md126"]["uuid"],
+        3: reading["arrays"]["md127"]["uuid"],
+        4: reading["arrays"]["md125"]["uuid"],
+    }
 
 
 def test_places_that_cannot_be_read_are_added_up(fake):

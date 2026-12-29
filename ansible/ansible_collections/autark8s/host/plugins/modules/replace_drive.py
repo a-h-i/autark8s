@@ -62,7 +62,14 @@ import time
 
 # The kernel shows at most one page of a list, less its closing byte.
 LIST_LIMIT = 4095
+# Every word the kernel has for what an array is doing.
+ACTIONS = ("idle", "resync", "recover", "check", "repair", "reshape", "frozen")
 IDENTITY = ("name", "size", "diskseq", "serial")
+
+
+def _plain(uuid):
+    """Returns an array's UUID without its separators: udev writes them in two ways."""
+    return (uuid or "").replace("-", "").replace(":", "").lower()
 
 
 class Stop(Exception):
@@ -103,6 +110,14 @@ class Host:
             return None
         return int(text)
 
+    def word(self, known, *parts):
+        """Returns a file's text when it is one of the known words, or a number where None is among them."""
+        text = self.text(*parts)
+        if text is None or text in known or (None in known and text.isdigit()):
+            return text
+        self.problems.append(f"{self.path(*parts)}: {text!r} is no answer of the kernel's")
+        return None
+
     def names(self, *parts):
         """Returns the names in a folder, sorted, or none and a problem."""
         path = self.path(*parts)
@@ -125,7 +140,7 @@ class Host:
             "installimage": os.path.exists(self.path("etc/dracut.conf.d/99-hetzner.conf")),
             "links": self._links(),
             "disks": {name: self._disk(name, udev) for name in disks},
-            "arrays": {name: self._array(name) for name in arrays},
+            "arrays": {name: self._array(name, udev) for name in arrays},
             "mappings": {name: self._mapping(name) for name in blocks if name.startswith("dm-")},
             "mounts": self._mounts(),
             "problems": self.problems,
@@ -175,12 +190,15 @@ class Host:
         for part in self.names("sys/block", name):
             if not os.path.exists(self.path("sys/block", name, part, "partition")):
                 continue
+            seen = udev.get(part, {})
+            of_array = seen.get("ID_FS_UUID") if seen.get("ID_FS_TYPE") == "linux_raid_member" else None
             partitions.append(
                 {
                     "name": part,
                     "number": self.number("sys/block", name, part, "partition"),
                     "size": self._bytes("sys/block", name, part, "size"),
-                    "type": udev.get(part, {}).get("ID_PART_ENTRY_TYPE", "").lower(),
+                    "type": seen.get("ID_PART_ENTRY_TYPE", "").lower(),
+                    "array_uuid": _plain(of_array),
                 }
             )
         return {
@@ -196,7 +214,7 @@ class Host:
         sectors = self.number(*parts)
         return None if sectors is None else sectors * 512
 
-    def _array(self, name):
+    def _array(self, name, udev):
         md = ("sys/block", name, "md")
         members = {}
         for entry in self.names(*md):
@@ -206,8 +224,9 @@ class Host:
             "level": self.text(*md, "level"),
             "slots": self.number(*md, "raid_disks"),
             "state": self.text(*md, "array_state"),
-            "action": self.text(*md, "sync_action"),
-            "resync_start": self.text(*md, "resync_start"),
+            "uuid": _plain(udev.get(name, {}).get("MD_UUID")),
+            "action": self.word(ACTIONS, *md, "sync_action"),
+            "resync_start": self.word(("none", None), *md, "resync_start"),
             "completed": self.text(*md, "sync_completed"),
             "holders": self.names("sys/block", name, "holders"),
             "members": members,
@@ -266,6 +285,8 @@ def check(reading, take_out, step):
     """Refuses a step unless the host still is as it was shown."""
     if reading["problems"]:
         raise Stop("can't read " + "; ".join(reading["problems"]))
+    if step["member"] == step["good_member"]:
+        raise Stop(f"{step['member']} is the copy of {step['array']} that has to stay")
     for shown in (take_out["good"], take_out["old"]):
         link = reading["links"].get(shown["id"])
         same_drive(shown, link, reading["disks"].get(link))

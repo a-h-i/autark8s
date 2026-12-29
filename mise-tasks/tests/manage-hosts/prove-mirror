@@ -605,6 +605,93 @@ STUB
   [[ "$output" == *"flag needs an argument: --degraded"* ]]
 }
 
+@test "names two ids of one drive" {
+  edit "s/^drive $h2 .*/drive $h2 sda/"
+  run autark8s host prove mirror mirror-a
+  [ "$status" -eq 1 ]
+  [ "$output" = "FAIL: the host file names one drive twice: $h1 and $h2 are both sda" ]
+}
+
+@test "takes no word for what an array does that the kernel doesn't have" {
+  edit 's/^\(md md2 .*action=\)idle/\1resyn/'
+  run autark8s host prove mirror mirror-a
+  [ "$status" -eq 1 ]
+  [ "$output" = "FAIL: cannot read what array md2 is doing: resyn" ]
+}
+
+@test "UEFI: --degraded fails when the loader of the drive that stays is gone" {
+  uefi degraded-absent
+  edit '/^loader .*almalinux.shimx64.efi$/d'
+  run autark8s host prove mirror mirror-u --degraded "$u2"
+  [ "$status" -eq 1 ]
+  [[ $output == "FAIL: the boot entry of $u1 names "*"shimx64.efi, which is not on the EFI partition" ]]
+}
+
+# LVM lists a volume that it was not told of as [unknown].
+@test "--degraded fails when a volume group is also on a volume outside the mirror" {
+  without_drive "$h2" sdb
+  edit 's/^pv vms dm-2$/&\npv vms [unknown]/'
+  run autark8s host prove mirror mirror-a --degraded "$h2"
+  [ "$status" -eq 1 ]
+  [ "$output" = "FAIL: the volume group vms does not sit on a mirror: it sits on [unknown]" ]
+}
+
+# on_the_host: the stub ssh runs what it is sent, on drives made of files, and answers with what that says of the core images.
+on_the_host() {
+  local d
+  export DISKS=$BATS_TEST_TMPDIR/disks
+  mkdir -p "$DISKS/dev/disk/by-id"
+  for d in sda sdb; do
+    : >"$DISKS/dev/$d"
+    head -c $((200 * 512)) /dev/zero | tr '\0' 'x' >"$DISKS/dev/${d}4"
+    printf '\241\000' | dd of="$DISKS/dev/${d}4" bs=1 seek=508 conv=notrunc status=none
+  done
+  ln -s ../../sda "$DISKS/dev/disk/by-id/$h1"
+  ln -s ../../sdb "$DISKS/dev/disk/by-id/$h2"
+  mkdir "$bin/host"
+  printf '#!/bin/sh\nfor d; do :; done\necho "${d##*/}4 21686148-6449-6e6f-744e-656564454649"\n' >"$bin/host/lsblk"
+  for d in findmnt pvs udevadm systemctl; do printf '#!/bin/sh\n' >"$bin/host/$d"; done
+  # What a failing read hands on: SHORT names the read of a core image that ends early, counted from 1.
+  cat >"$bin/host/dd" <<STUB
+#!/bin/bash
+if [[ " \$* " == *" skip=1 "* ]]; then
+  n=\$((\$(cat "\$DISKS/reads" 2>/dev/null || echo 0) + 1)); echo "\$n" >"\$DISKS/reads"
+  [[ \$n != "\${SHORT:-}" ]] || set -- "\${@/count=*/count=8}"
+fi
+exec $(command -v dd) "\$@"
+STUB
+  cat >"$bin/ssh" <<'STUB'
+#!/bin/bash
+body=$(sed -e 's|/dev/disk/|'"$DISKS"'&|; s|"/dev/[$]bp"|"'"$DISKS"'/dev/$bp"|g; s/\[ -b /[ -e /; s|/sys/|'"$DISKS"'/sys/|g' <<<"${!#}")
+own=$(PATH=${0%/*}/host:$PATH bash -c "$body" | grep '^coreimage')
+grep -v '^coreimage' "$SCENARIO" | sed '$d'
+printf '%s\nend\n' "$own"
+STUB
+  chmod +x "$bin/host"/* "$bin/ssh"
+}
+
+@test "the host's own answer holds each core image, read once and whole" {
+  on_the_host
+  run autark8s host prove mirror mirror-a
+  [ "$status" -eq 0 ] || {
+    echo "$output"; return 1
+  }
+  [ "$(cat "$DISKS/reads")" -eq 2 ]
+}
+
+@test "a read of the core image that ends early fails, whichever read it is" {
+  local short
+  on_the_host
+  for short in 1 2; do
+    rm -f "$DISKS/reads"
+    SHORT=$short run autark8s host prove mirror mirror-a
+    [ "$status" -eq 1 ]
+    [[ $output == "FAIL: the core image of "*" can't be read whole: 4096 bytes of 82432" ]] || {
+      echo "$output"; return 1
+    }
+  done
+}
+
 @test "sends one ssh, unshared, with read commands only" {
   run autark8s host prove mirror mirror-a
   [ "$status" -eq 0 ]

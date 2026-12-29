@@ -21,7 +21,8 @@
       },
       "resync_start": "none",
       "slots": 2,
-      "state": "clean"
+      "state": "clean",
+      "uuid": "c110a6e1a6be513e9f1e5924b8b2da87"
     },
     "md125": {
       "action": "idle",
@@ -38,7 +39,8 @@
       },
       "resync_start": "none",
       "slots": 2,
-      "state": "clean"
+      "state": "clean",
+      "uuid": "6a0195af074d56da88bee8f57647370b"
     },
     "md126": {
       "action": "idle",
@@ -55,7 +57,8 @@
       },
       "resync_start": "none",
       "slots": 2,
-      "state": "clean"
+      "state": "clean",
+      "uuid": "65fefddab7137a5c6af84225648639ff"
     },
     "md127": {
       "action": "idle",
@@ -72,7 +75,8 @@
       },
       "resync_start": "none",
       "slots": 2,
-      "state": "active"
+      "state": "active",
+      "uuid": "151fe70855b089daa30b5ce83cfcd369"
     }
   },
   "disks": {
@@ -82,24 +86,28 @@
       "name": "vda",
       "partitions": [
         {
+          "array_uuid": "",
           "name": "vda1",
           "number": 1,
           "size": 1048576,
           "type": "21686148-6449-6e6f-744e-656564454649"
         },
         {
+          "array_uuid": "65fefddab7137a5c6af84225648639ff",
           "name": "vda2",
           "number": 2,
           "size": 1073741824,
           "type": "a19d880f-05fc-4d3b-a006-743f0f84911e"
         },
         {
+          "array_uuid": "151fe70855b089daa30b5ce83cfcd369",
           "name": "vda3",
           "number": 3,
           "size": 8589934592,
           "type": "a19d880f-05fc-4d3b-a006-743f0f84911e"
         },
         {
+          "array_uuid": "6a0195af074d56da88bee8f57647370b",
           "name": "vda4",
           "number": 4,
           "size": 5366595072,
@@ -115,24 +123,28 @@
       "name": "vdb",
       "partitions": [
         {
+          "array_uuid": "",
           "name": "vdb1",
           "number": 1,
           "size": 1048576,
           "type": "21686148-6449-6e6f-744e-656564454649"
         },
         {
+          "array_uuid": "65fefddab7137a5c6af84225648639ff",
           "name": "vdb2",
           "number": 2,
           "size": 1073741824,
           "type": "a19d880f-05fc-4d3b-a006-743f0f84911e"
         },
         {
+          "array_uuid": "151fe70855b089daa30b5ce83cfcd369",
           "name": "vdb3",
           "number": 3,
           "size": 8589934592,
           "type": "a19d880f-05fc-4d3b-a006-743f0f84911e"
         },
         {
+          "array_uuid": "6a0195af074d56da88bee8f57647370b",
           "name": "vdb4",
           "number": 4,
           "size": 5366595072,
@@ -191,8 +203,7 @@
   },
   "mounts": {
     "/": "dm-1",
-    "/boot": "md126",
-    "/known": "dm-3"
+    "/boot": "md126"
   },
   "problems": []
 }
