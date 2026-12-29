@@ -4,7 +4,7 @@ Status: draft
 
 Iteration 13 of [the plan](../design.md#iterations). It is not for approval yet: [how](#what-it-has-to-find-out-first) has to be found out first.
 
-**The outcome:** a node is lost while the file is a minor ahead, and one sync makes the cluster whole and upgrades it. After [iteration 12](12-sync-runs-the-upgrade-scenarios.md) it takes two syncs, with the version set back and forward by hand.
+**The outcome:** a node is lost while the file is a minor ahead, and one sync makes the cluster whole and upgrades it. After [iteration 12](../design.md#iterations) it takes two syncs, with the version set back and forward by hand.
 
 ## What is decided
 

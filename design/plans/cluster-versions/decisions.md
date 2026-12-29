@@ -19,29 +19,14 @@
   - **A node made from the file,** added or made again, joins on the file's version. It is let through unless its kubelet would be a minor newer than an API server. So within a minor it always goes through, and across a minor once every API server runs the file's minor. Added and made again are the same case.
   - **A change of a running node's machine config while the file is ahead** moves that node to the file's version, on every node the plan changes at once.
     - **Within a minor it is allowed,** since the policy has no rule there. Sync says before its question that the plan also moves these nodes to the file's version. The cost: the components restart together, and the API failed for about 9 seconds when it was seen.
-    - **Across a minor it is refused:** it breaks the order, skips `talosctl`'s checks for what was removed, and lets a skipped minor through.
-- **Across a minor the guard refuses,** and does not report and ask: it is upstream's own rule, and the way on is one command.
+    - **Across a minor it is never applied as it is:** sync upgrades first, or refuses where no upgrade can run. Applied, it breaks the order, skips `talosctl`'s checks for what was removed, and lets a skipped minor through.
 - **A refusal never names a way on that fails (line lead, 2026-12-29):** where a node is a minor or more ahead of the file, `talosctl` refuses to go back, so the refusal says to set `kubernetes_version` to the newest the nodes run.
 - **A made control plane (line lead, 2026-12-29)** is also refused where its API server would be more than one minor from another, the policy's bound between API servers. Where the file is two minors or more ahead, the refusal names the next minor to upgrade to.
 - **After the review (line lead, 2026-12-29):** a made control plane is refused while a running kubelet is a minor newer than the file, and a made node's refusal that names an upgrade also says the way on for a lost node.
 - **Why not the old guard's rules:** refusing a config change within a minor blocked a recovery, such as taking a lost control plane out of the file, for a rule upstream does not have.
-- **The order is the upgrade's, not sync's (maintainer, 2026-12-29):** where a sync is held back only because the upgrade has not run, the adopter should not have to change anything by hand first. The wanted way on is that sync runs the upgrade as a step, in order, and then goes on. `cluster upgrade` stays a command of its own.
-  - **Two iterations (maintainer, 2026-12-29):** iteration 10 holds the reading of the nodes, the rules and a refusal that names the command. Iteration 12, right after it, makes sync run the upgrade where 10 refuses, and the refusal goes.
-  - **For iteration 12 (maintainer, 2026-12-29):**
-    - The upgrade is part of sync's plan and gets no question of its own: the file is declarative, and a sync makes the cluster what the file says. Sync's dry run says that it will upgrade.
-    - `--apply` upgrades unattended.
-    - An upgrade that stops halfway is carried on by the next sync, as `cluster upgrade` carries on, and the rest of the plan follows once the upgrade is done.
-    - The order is the one iteration 10 holds, and the plan is judged whole: a plan the policy allows is applied as it is, and for one it does not allow, the upgrade runs first and the plan after it. A plan is never split into parts that go before and after an upgrade: that is too complex for what it gives.
-    - A sync whose plan carries only the version upgrades too, within a minor and across one.
-    - `talosctl`'s dry run comes before sync's question, as in `cluster upgrade`: the images it pulls only make the upgrade smoother, and do no harm when the answer is no.
-    - A lost node that the policy forbids making on the file's version is made on the version the cluster runs: sync applies the whole plan with that version, then upgrades, then carries the file's version. The plan is still not split.
-      - **Rejected:** taking the node out of Kubernetes, upgrading, adding it back and upgrading again. Too complicated.
-      - **It is iteration 13 (maintainer, 2026-12-29),** built after 12. In 12 such a plan stays refused, with the way on of two syncs. To try first for the how: sync edits `kubernetes_version` in the cluster's file for the first step and puts it back.
-    - A node added after an upgrade stopped past the API servers: the upgrade finishes first, though the policy would allow the node.
-    - Sync applies the plan the adopter saw. If it can't be applied after the upgrade, sync stops and says to sync again, and that sync makes a new plan.
-    - No upgrade while etcd has lost its quorum. A cluster with one control plane has none to lose while that node runs; two get no exception.
-    - Sync keeps no state of an upgrade: each run of a cluster that exists reads the nodes and compares them with the file.
-    - Sync names the nodes a plan leaves on the old version.
+- **Sync runs the upgrade** where only that keeps the cluster from its file, and is built ([how and why](../../kubernetes-upgrades.md#what-sync-does-with-a-version)).
+  - **For iteration 13 (maintainer, 2026-12-29):** a lost node that the policy forbids making on the file's version is made on the version the cluster runs: sync applies the whole plan with that version, then upgrades, then carries the file's version. The plan is still not split. Until then such a plan stays refused, with the way on of two syncs. To try first for the how: sync edits `kubernetes_version` in the cluster's file for the first step and puts it back.
+    - **Rejected:** taking the node out of Kubernetes, upgrading, adding it back and upgrading again. Too complicated.
 
 ### The platform's own components declare the Kubernetes versions they support
 
