@@ -118,6 +118,8 @@ give up: mise exec autark8s@v0.2.0 -- autark8s update --abort
 
 What happens to the branch is yours: merge it, squash it, open a pull request, or leave it. `update` pushes nothing.
 
+Run a cluster's sync with no [Kubernetes upgrade](../procedures/upgrade-kubernetes.md) open: every node runs the file's `kubernetes_version`.
+
 | What                               | Moves when                                                                                                   |
 | ---------------------------------- | ------------------------------------------------------------------------------------------------------------ |
 | Every cluster's Kubernetes release | The branch is merged to the branch Flux follows (`main`): Flux fetches the new artifact on its next interval |

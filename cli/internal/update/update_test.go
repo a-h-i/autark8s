@@ -467,6 +467,28 @@ func TestWithoutTargetTheNewestFullReleaseIsTheTarget(t *testing.T) {
 	}
 }
 
+func TestAnUpdateNeverMovesToAnOlderRelease(t *testing.T) {
+	t.Parallel()
+	for name, tc := range map[string]struct{ pin, to, says, refuses string }{
+		"named":                              {"v0.0.3", pinned, "", "--to: " + pinned + " is older than the pinned v0.0.3; update only moves forward"},
+		"the newest full one of a candidate": {"v0.1.0-rc.1", "", "already on v0.1.0-rc.1\n", ""},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			root := newProject(t, tc.pin, "a")
+			start := git(t, root, "rev-parse", "HEAD")
+			res, err := runUpdate(t, root, update.Options{Releases: releases(pinned, "v0.0.3", "v0.1.0-rc.1"), To: tc.to, Apply: true})
+			if tc.refuses == "" && err != nil || tc.refuses != "" && (err == nil || err.Error() != tc.refuses) {
+				t.Errorf("error %v, want %q", err, tc.refuses)
+			}
+			if res.out != tc.says {
+				t.Errorf("said %q, want %q", res.out, tc.says)
+			}
+			unchanged(t, root, start)
+		})
+	}
+}
+
 func TestAReleaseGitHubNoLongerListsStopsTheUpdateBeforeAnyChange(t *testing.T) {
 	t.Parallel()
 	root := newProject(t, pinned, "a")
