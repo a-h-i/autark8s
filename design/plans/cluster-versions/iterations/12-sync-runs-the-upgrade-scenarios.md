@@ -116,6 +116,12 @@ The cluster is `small`: three control planes and a worker. Unless a scenario say
 - **And** it refuses nothing: the question follows, and `--apply` goes on
 - **Level:** a Go test
 
+**4b. A sync with nothing else to apply upgrades too**
+
+- **Given** an earlier sync wrote the version to the config ISOs, so the plan is empty and the nodes run v1.36.8
+- **Then** it says `would upgrade small from Kubernetes v1.36.8 to v1.37.4, one component and one node at a time`, asks `upgrade small to Kubernetes v1.37.4? [y/N]`, and ends at `upgraded small to Kubernetes v1.37.4`
+- **Level:** Go tests
+
 ### When the upgrade does not start or finish
 
 **6. Its dry run fails: sync ends before its question**
@@ -253,7 +259,7 @@ A refusal comes before the question, with or without `--apply`, changes nothing 
 - **Given** the nodes run v1.37.3 and the file says v1.37.4
 - **When** the plan changes a machine config, adds a node or makes a lost one again
 - **Then** sync does not upgrade. A config change keeps today's line, `this plan also moves ...`
-- **And** where the plan leaves running nodes on v1.37.3, sync also prints the line of scenario 13. Without it, the next sync would say `nothing changed` with the cluster still on the old patch
+- **And** where the plan leaves running nodes on v1.37.3, sync also prints the line of scenario 13. The next sync then upgrades them
 - **Level:** Go tests; the `upgrade` stage has the config change today
 
 **17. Sync never goes back a version**
@@ -273,7 +279,7 @@ A refusal comes before the question, with or without `--apply`, changes nothing 
 ## Not in this iteration
 
 - **Making a lost node again across a minor in one sync:** [iteration 13](13-sync-rebuilds-a-lost-node-scenarios.md).
-- **An upgrade on a sync whose plan is empty.** Such a sync still reads no node. The reminder belongs to iteration 5.
+- **A reminder of an open upgrade where sync starts none.** It belongs to iteration 5.
 - **Draining** (iteration 11), and the check of the versions the platform's components support (iteration 8).
 
 ## For the builder to verify first
