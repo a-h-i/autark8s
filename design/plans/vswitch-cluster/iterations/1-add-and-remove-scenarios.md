@@ -1,4 +1,4 @@
-Status: draft
+Status: approved 2026-12-29 (the maintainer)
 
 # `vswitch cluster add` and `remove`: scenarios
 
