@@ -24,8 +24,8 @@ whole() {
 
 # recovering: whole, or every other partition of parts is a spare that the array copies to. md takes a moment to start or queue a copy.
 recovering() {
-  local part state try
-  for try in {1..10}; do
+  local part state
+  for _ in {1..10}; do
     ! whole || return 0
     for part in "${parts[@]}"; do
       state=$(cat "$array/md/dev-$part/state")
