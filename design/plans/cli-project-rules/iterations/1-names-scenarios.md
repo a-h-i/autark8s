@@ -1,4 +1,4 @@
-Status: draft
+Status: approved 2026-12-29 (the lead, under the maintainer's delegation for this plan, after an independent review with no finding left to fix)
 
 # One name and identity rule: scenarios
 
@@ -79,7 +79,7 @@ Hosts and vSwitches get the same with their own word. The first keeps `is not a 
 - **Then** it is refused with the message about that file, before anything is written and before a secret is made. Writing and then undoing it is not enough
 - **Reaches:** table [B](#b-folders-a-command-reads), rows "Refused"
 - **Test:** unit, in `topology`: the cluster IDs and the vSwitches of a folder that holds one wrong name, each kind of wrong name once. Then one in each place whose order or whose list the folder read can't show:
-  - **`cluster add` with a wrong vSwitch file that has no part in it,** in `project`: `AddCluster` with all its other input valid, the modules `release.ModuleArtifact + "?tag=v0.1.0"`, and the `noVerifier` its tests have, which refuses every artifact. The source has to be that one: any other, on ghcr.io too, is not verified (`release/modules.go:28`). It expects the whole message about the vSwitch file, and the project as it was. Today the answer is that the modules are not verified. In `AddCluster` that check comes before `clusterSecrets`, so a refusal that wins over it comes before the first secret. It needs no tool, so it gives the same answer on every machine. A look at the files alone would pass today.
+  - **`cluster add` with a wrong vSwitch file that has no part in it,** in `project`: `AddCluster` with all its other input valid, the modules `release.ModuleArtifact + "?tag=v0.1.0"`, and the `noVerifier` its tests have, which refuses every artifact. The source has to name that artifact by a tag: another address, on ghcr.io too, or one without a tag is not verified (`release/modules.go:28`). It expects the whole message about the vSwitch file, and the project as it was. Today the answer is that the modules are not verified. In `AddCluster` that check comes before `clusterSecrets`, so a refusal that wins over it comes before the first secret. It needs no tool, so it gives the same answer on every machine. A look at the files alone would pass today.
   - **`cluster component add <cluster> app:lgtm`,** in `project`.
   - **`observability set`,** in `observability`, with a wrong name in one cluster on Flux and another reason to stop in a second one: both are listed, and nothing changed.
 - Red today, all of them.
@@ -228,7 +228,7 @@ The builder ticks off each row in the pull request. The lookup carries most of t
 These reads are not new. A file read here is now refused for a wrong name, also when that cluster turns out to send nothing, because the name is checked first. All of it is only while the ingest is a cluster of the project. Three reads take part:
 
 - **Every other cluster,** when the ingest itself is worked on, or when its list of users is missing while it runs LGTM. The list is then made whole, so this holds for a command on any cluster, also one that sends nothing (`entail/passwords.go:243`, `:311`).
-- **The clusters that could share a user,** when a line the list already has would change. It leaves out the ingest, the clusters whose password the plan has opened, and those with no password file (`entail/passwords.go:402`).
+- **The clusters that could share a user,** when a line the list already has would change. It leaves out the ingest, the clusters whose password the plan has opened under the cluster's own name as the user, and those with no password file (`entail/passwords.go:402`).
 - **A cluster named `hosts`,** after which the hosts' own user is named, when it has a file and is not the ingest itself (`entail/passwords.go:511`).
 
 | Caller                                                                                                                              | Reads                                                                                                                                                                                      |
