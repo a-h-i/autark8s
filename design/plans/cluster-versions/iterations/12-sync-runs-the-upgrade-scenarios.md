@@ -10,39 +10,48 @@ Iteration 12 of [the plan](../design.md#iterations). [What the maintainer decide
 
 ## The rule
 
-The plan is judged whole, after it is shown and before the question. It is never split.
+The plan is judged whole, after it is made and before the question. It is never split.
 
-| The plan, by what the nodes that answer run                                                                                | Sync                                                            |
-| -------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------- |
-| changes a machine config or adds a node, while a running node is a minor behind the file and an upgrade can bring it there | upgrades first, then applies the plan                           |
-| breaks the policy, and an upgrade can't reach the file's version, or can't run because a node is lost                      | refuses                                                         |
-| makes a lost node again, and the policy allows it                                                                          | applies the plan as it is, and names the nodes it leaves behind |
-| changes a machine config or makes a node within a minor                                                                    | applies the plan as it is, and names the nodes it leaves behind |
-| gives no node a version, and the file is ahead of a running node ([to confirm](#a-bump-with-nothing-else))                 | upgrades first, then applies the plan                           |
-| anything else, or no node answers                                                                                          | as today                                                        |
+| The plan, by what the nodes that answer run                                                                                | Sync                                                                                                                                  |
+| -------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------- |
+| changes a machine config or adds a node, while a running node is a minor behind the file and an upgrade can bring it there | **upgrade first:** upgrades, then applies the plan                                                                                    |
+| gives no node a version, and the file is ahead of a running node, within a minor or across one                             | **upgrade first**                                                                                                                     |
+| brings back a lost node, while an API server is a minor behind the file and an upgrade can bring it there                  | **node first:** applies the whole plan with the version the cluster runs, upgrades, then writes the file's version to the config ISOs |
+| breaks the policy, and neither order can hold it                                                                           | refuses                                                                                                                               |
+| brings back a lost node, and every API server is on the file's minor                                                       | applies the plan as it is, and names the nodes it leaves behind                                                                       |
+| changes a machine config or makes a node within a minor                                                                    | applies the plan as it is, and names the nodes it leaves behind                                                                       |
+| anything else, or no node answers                                                                                          | as today                                                                                                                              |
 
-- **A lost node** is one the cluster had whose VM is gone, with its disk or without, and that this plan makes or starts again. The upgrade fails on it at once while Kubernetes lists it ([seen live](../findings.md#a-control-plane-lost-in-the-middle-of-a-minor-upgrade)). A node that is new to the file is not lost.
 - **The upgrade is the one `cluster upgrade --apply` runs:** `talosctl`'s dry run, the check, the upgrade with its limit per step, and the read after it.
-- **It goes before everything else sync changes:** DNS, the rendered files and the VMs. An upgrade that does not finish leaves all of them as they were.
+- **Upgrade first goes before everything else sync changes:** DNS, the rendered files and the VMs. An upgrade that does not finish leaves all of them as they were.
+
+### Node first
+
+- **A lost node** is one the cluster had whose VM is gone, with its disk or without, and that this plan makes or starts again. A node that is new to the file is not lost.
+- **Why the upgrade can't go first:** it fails on the lost node at once while Kubernetes lists it ([seen live](../findings.md#a-control-plane-lost-in-the-middle-of-a-minor-upgrade)). And the policy forbids making the node on the file's version while an API server is a minor behind.
+- **The version the cluster runs** is the oldest API server's among the nodes that answer. With every node on one version it is that one. After an upgrade that stopped between two API servers it is the older minor, which the policy allows for the lost node.
+- **The plan made with that version is held to the same policy.** If it would take a component of a changed node back a minor, sync refuses.
+- **Why it is not the order for everything:** after an upgrade that stopped halfway, a machine config applied with the older version would take changed control planes back a minor. Upgrading first never does. It also lets `talosctl` find what the new version removed before anything has changed.
 
 ### What each refusal of iteration 10 becomes
 
-| Refused today                                                                | Now            | Why                                                                               |
-| ---------------------------------------------------------------------------- | -------------- | --------------------------------------------------------------------------------- |
-| a config change, the file one minor ahead                                    | upgrades first | the upgrade removes the reason                                                    |
-| a config change, an upgrade stopped halfway                                  | upgrades first | the upgrade carries on                                                            |
-| an added node, an API server one minor behind                                | upgrades first | the upgrade moves the API servers first                                           |
-| a lost node made again, an API server one minor behind                       | refuses        | the policy forbids making it before the upgrade, and the upgrade fails without it |
-| a config change across a minor in a plan that also brings back a lost node   | refuses        | the same: the upgrade fails without the node. The way on named today fails here   |
-| the file two minors or more ahead                                            | refuses        | `talosctl` skips no minor                                                         |
-| the file a minor behind the nodes, a config change or a made control plane   | refuses        | `talosctl` does not go back a minor                                               |
-| a made kubelet more than three minors older, or API servers two minors apart | refuses        | the file is behind there too                                                      |
+| Refused today                                                                         | Now           | Why                                                                            |
+| ------------------------------------------------------------------------------------- | ------------- | ------------------------------------------------------------------------------ |
+| a config change, the file one minor ahead                                             | upgrade first | the upgrade removes the reason                                                 |
+| a config change, an upgrade stopped halfway                                           | upgrade first | the upgrade carries on                                                         |
+| an added node, an API server one minor behind                                         | upgrade first | the upgrade moves the API servers first                                        |
+| a lost node made again, an API server one minor behind                                | node first    | the node is made on the version the cluster runs, and the upgrade can then run |
+| a config change beside a lost node, the changed nodes on the version the cluster runs | node first    | the change is applied with that version                                        |
+| a config change beside a lost node, a changed node on both minors                     | refuses       | the file's version skips the order, and the older one takes the node back      |
+| the file two minors or more ahead                                                     | refuses       | `talosctl` skips no minor                                                      |
+| the file a minor behind the nodes, a config change or a made control plane            | refuses       | `talosctl` does not go back a minor                                            |
+| a made kubelet more than three minors older, or API servers two minors apart          | refuses       | the file is behind there too                                                   |
 
 The last three keep their texts and their ways on.
 
 ## Scenarios
 
-The cluster is `small`: three control planes and a worker. Unless a scenario says otherwise, the nodes run v1.36.8 and the file says v1.37.4.
+The cluster is `small`: three control planes and a worker. Unless a scenario says otherwise, the nodes run v1.36.8 and the file says v1.37.4. The numbers name the scenarios and are not in order.
 
 ### Sync upgrades first
 
@@ -79,7 +88,7 @@ The cluster is `small`: three control planes and a worker. Unless a scenario say
 
 - **Given** scenario 1
 - **When** I answer `n`, or run it outside a terminal without `--apply`
-- **Then** it has printed the `would upgrade` line, ends as today with `nothing changed` or `dry run: nothing changed; pass --apply to make the change`, and exits 0
+- **Then** it has printed what it would do first, ends as today with `nothing changed` or `dry run: nothing changed; pass --apply to make the change`, and exits 0
 - **And** `talosctl upgrade-k8s` was not run, not even its dry run: that pulls images onto every node and applies each control plane's config again
 - **Level:** Go tests; the `upgrade` stage
 
@@ -162,27 +171,92 @@ The cluster is `small`: three control planes and a worker. Unless a scenario say
 - **And** a node that is not `Ready`, an etcd that is not healthy or a read that failed is named, and the plan is applied
 - **Level:** Go tests
 
-### What stays a refusal
+### A lost node comes back first
 
-Each comes before the question, with or without `--apply`, changes nothing and exits 1.
+**11. One sync brings the node back and upgrades**
 
-**11. A lost node while an API server is a minor behind**
-
-- **Given** `small-worker-1` is lost, VM and disk, and the plan makes it again
-- **Then** sync refuses with:
+- **Given** `small-worker-1` is lost, VM and disk, and every other node runs v1.36.8
+- **When** I run `autark8s cluster sync small`
+- **Then** it shows one plan, the one it applies first, made with v1.36.8. Then on standard output, above its one question:
 
   ```text
-  small-worker-1 would join on Kubernetes v1.37.4 while small-cp-1, small-cp-2 and small-cp-3 run the API server of v1.36.8. A kubelet must not be a minor newer than an API server. No upgrade runs without small-worker-1: set kubernetes_version back to v1.36.8, sync, then set it forward and upgrade.
+  would bring back small-worker-1 on Kubernetes v1.36.8, which small runs, with all of this plan's changes
+  would then upgrade small from Kubernetes v1.36.8 to v1.37.4, one component and one node at a time, and write v1.37.4 to the nodes' config ISOs
+  make these changes to small and then upgrade it to Kubernetes v1.37.4? [y/N]
   ```
 
-- **And** that way on ends healthy. It takes two syncs, because the node has to be made on the old version. The first sync makes it on v1.36.8, with no word of an upgrade
-- **Level:** Go tests. The way on [was seen live](../findings.md#a-control-plane-lost-in-the-middle-of-a-minor-upgrade)
+- **And** on `y`, or with `--apply`, it applies that plan and waits until `small-worker-1` is `Ready`. It then upgrades, asking nothing more, and says between the steps:
 
-**12. A lost node once every API server is on the file's minor goes through**
+  ```text
+  small-worker-1 is Ready on Kubernetes v1.36.8: now the upgrade
+  all 4 nodes of small are Ready on Kubernetes v1.37.4
+  upgraded small to Kubernetes v1.37.4: now the nodes' config ISOs
+  ```
+
+- **And** it writes v1.37.4 to the config ISOs, as a sync of the version alone does today, and exits 0. The last lines are OpenTofu's, as in any sync
+- **And** the next sync says `small matches its topology: nothing changed`
+- **And** a node whose VM alone is gone, and a lost control plane, go the same way. For a control plane sync also waits until its etcd is healthy
+- **And** sync does not check etcd and the nodes before this question, as scenario 5 has it: the lost node is what it would name. The upgrade's own check names faults
+- **Level:** Go tests; once by hand on VMs, with a lost worker
+
+**21. A config change beside the lost node is applied with the running version**
+
+- **Given** scenario 11, and a patch that changes every node's machine config
+- **Then** the first step also changes those configs. The running nodes stay on v1.36.8 until the upgrade
+- **And** above the `would then upgrade` line sync says:
+
+  ```text
+  the changed machine configs run on Kubernetes v1.36.8 until the upgrade: a setting only v1.37 knows can stop a component
+  ```
+
+- **Level:** Go tests; once by hand on VMs, together with 11
+
+**22. A control plane lost between two API servers' upgrades**
+
+- **Given** an upgrade stopped with the API server of `small-cp-1` on v1.37.4, `small-cp-2` on v1.36.8 and every kubelet on v1.36.8, and then `small-cp-3` was lost
+- **When** I run the sync, with no config change
+- **Then** it does what scenario 11 says: `small-cp-3` comes back on v1.36.8, `small-cp-1` keeps what it runs, and the upgrade carries on
+- **Level:** Go tests; once by hand on VMs
+
+**23. The node does not come back, or the upgrade stops**
+
+- **Given** scenario 11, and I said yes
+- **When** `small-worker-1` is not `Ready` 10 minutes after the apply
+- **Then** sync starts no upgrade and exits 1 with:
+
+  ```text
+  small-worker-1 (10.32.1.11) is not Ready 10 minutes after it was brought back. The plan's changes are made, and the upgrade to Kubernetes v1.37.4 is not started: run `autark8s cluster sync small` again once small-worker-1 is healthy
+  ```
+
+- **And** when the node came back and the upgrade then fails or stops, sync does what scenarios 6 and 7 say. In place of `none of the plan's changes are made` it says:
+
+  ```text
+  the plan's changes are made, and the nodes' config ISOs still hold Kubernetes v1.36.8
+  ```
+
+- **And** a kubelet found on another version after the upgrade fails the sync in the same way
+- **And** Ctrl-C in the wait or the upgrade ends the same way, with no `talosctl` left running
+- **And** in each case the cluster has its node back, and what the upgrade did not reach runs v1.36.8. The next sync finds a bump alone (scenario 19): it upgrades, then writes the config ISOs
+- **And** when OpenTofu fails in the first step, sync ends with its error, as today, and starts no upgrade
+- **Level:** Go tests
+
+**24. Too many control planes are lost for an upgrade**
+
+- **Given** `small-cp-2` and `small-cp-3` are lost and `small-cp-1` answers, so etcd has no quorum
+- **Then** sync brings both back on v1.36.8, does not wait and does not upgrade. Before its question it says, in place of the `would then upgrade` line:
+
+  ```text
+  small has lost too many control planes to upgrade now: run `autark8s cluster upgrade small` once it is back, then sync again
+  ```
+
+- **And** the [recovery of its etcd](../../../../docs/runbooks/restore-etcd-after-quorum-is-lost.md) goes on from there
+- **Level:** Go tests
+
+**12. A lost node once every API server is on the file's minor**
 
 - **Given** an upgrade stopped with every API server on v1.37.4 and every kubelet on v1.36.8, and then `small-cp-3` was lost
 - **When** I run the sync
-- **Then** it upgrades nothing, applies the plan as it is, and before its question says on standard error:
+- **Then** the policy allows the plan: sync applies it as it is, upgrades nothing, and before its question says on standard error:
 
   ```text
   this plan does not bring small-cp-1, small-cp-2 and small-worker-1 to Kubernetes v1.37.4: run `autark8s cluster upgrade small` after it
@@ -191,16 +265,20 @@ Each comes before the question, with or without `--apply`, changes nothing and e
 - **And** `small-cp-3` joins on v1.37.4, and that command then finishes the upgrade
 - **Level:** Go tests; once by hand on VMs
 
-**13. A config change beside a lost node**
+### What stays a refusal
 
-- **Given** scenario 12, and a patch that changes every node's machine config
-- **Then** sync refuses with:
+Each comes before the question, with or without `--apply`, changes nothing and exits 1.
+
+**13. A config change beside a lost node, with control planes on both minors**
+
+- **Given** scenario 12 or 22, and a patch that changes every node's machine config
+- **Then** sync refuses, in both cases with:
 
   ```text
   small runs Kubernetes v1.36.8 and v1.37.4 and its file says v1.37.4, another minor. This plan would give small-cp-1, small-cp-2 and small-worker-1 v1.37.4 at once and in no order. No upgrade runs without small-cp-3: take the change of the machine configs out, sync, then put it back and sync again.
   ```
 
-- **And** a plan that breaks both this and scenario 11 is refused with both texts
+- **And** that way on works. The first sync is scenario 12 or 22, and the second upgrades first where nodes are still behind
 - **Level:** Go tests
 
 **14. The file is behind the nodes, or two minors ahead**
@@ -208,6 +286,8 @@ Each comes before the question, with or without `--apply`, changes nothing and e
 - **Given** a config change, with the file on v1.36.8 and the nodes on v1.37.4, or the file on v1.38.1 and the nodes on v1.36.8
 - **Then** sync refuses with today's texts, and no `would upgrade` line is printed
 - **Level:** the Go tests of iteration 10, unchanged
+
+### A dead node that leaves the file
 
 **15. A dead node taken out of the file**
 
@@ -220,6 +300,7 @@ Each comes before the question, with or without `--apply`, changes nothing and e
   ```
 
 - **And** the sync after that upgrades and applies the plan. Sync never deletes the node object itself
+- **And** node first does not change this: the file no longer has the node, so no plan makes it again
 - **Level:** Go tests; once by hand on VMs
 
 ### What it must not change
@@ -248,7 +329,7 @@ Each comes before the question, with or without `--apply`, changes nothing and e
 
 ### A bump with nothing else
 
-**To confirm by the maintainer.** Today such a sync writes the version to the config ISOs and upgrades nothing. These two scenarios can be cut without changing the others.
+Until now such a sync writes the version to the config ISOs and upgrades nothing.
 
 **19. A bump alone upgrades too, within a minor and across one**
 
@@ -265,35 +346,40 @@ Each comes before the question, with or without `--apply`, changes nothing and e
 
 **20. A bump that sync does not upgrade for**
 
-- **Given** the same, but the file is behind the nodes, or the plan only starts a lost node's VM again
+- **Given** the same, but the file is behind the nodes, or the plan also starts a lost node's VM again and every API server is on the file's minor
 - **Then** sync applies the plan as today. With the VM, or the file a patch behind, it also prints the line of scenario 12. With the file a minor behind it says nothing: no upgrade goes back
 - **Level:** Go tests
 
-**The two readings:**
-
-- **Yes, it upgrades (my pick).** The file is declarative, and the bump alone is the most common way to ask for an upgrade. Without it, a sysctl changed beside the bump would trigger a minor upgrade, and the bump itself would not. The plain sync would also end in success with the cluster on the old version, and the next one would say `nothing changed`.
-- **No, it stays as today.** This is the letter of "a plan the policy allows is applied as it is", and the smaller build. Then the sync should at least print the line of scenario 12.
-- **The cost of yes:** a bump alone reads the nodes, up to 20 seconds with one that does not answer, and anything that runs `sync --apply` by itself upgrades the cluster when the bump is merged. v0.2.4's notes told adopters that a sync no longer upgrades Kubernetes.
+**What it costs:** a bump alone reads the nodes, up to 20 seconds with one that does not answer. Anything that runs `sync --apply` by itself upgrades the cluster when the bump is merged. v0.2.4's notes told adopters that a sync no longer upgrades Kubernetes.
 
 ## Not in this iteration
 
 - **`talosctl`'s dry run before sync's question.** `autark8s cluster upgrade small` shows it, and asks before it upgrades.
-- **Bringing back a lost node across a minor in one sync.** It needs the node made on a version the file does not state, and a second plan: the split that was decided against.
+- **Going on to the upgrade in scenario 12.** The node is made on the file's version, so the next plan is empty and no later sync could carry on an upgrade that stopped. One command finishes it.
+- **Removing a lost node from Kubernetes and adding it again.** The maintainer rejected it as too complicated.
 - **An upgrade on a sync whose plan is empty.** Such a sync still reads no node. The reminder belongs to iteration 5.
 - **Going back a patch.** Only `cluster upgrade` does that.
 - **Draining** (iteration 11), and the check of the versions the platform's components support (iteration 8).
 
 ## For the maintainer to decide
 
-1. **Does a bump alone upgrade?** Pick: yes ([scenarios 19 and 20](#a-bump-with-nothing-else)).
-2. **An added node after an upgrade stopped past the API servers** (scenario 4). Two decisions meet: the policy allows this plan as it is, and the next sync carries a stopped upgrade on. Pick: carry on first. Otherwise the node is added, the plan is then empty, and no later sync finishes the upgrade. It holds for a config change of a node already on the file's minor too, which iteration 10 lets through while others are behind.
-3. **A lost node across a minor stays a refusal** (scenarios 11 and 13). Pick: refuse before the question, with a way on that was seen to work, and not start an upgrade that is known to fail.
-4. **What sync shows before its question.** Pick: the versions, and the check of etcd and the nodes, which only reads. `talosctl`'s dry run comes after the yes. Its cost: a removed flag is found only then, with nothing changed yet.
-5. **The plan is not made again after the upgrade.** Pick: apply the plan the yes was given to, even with a node that is not `Ready`, which sync names. A new plan could hold changes nobody saw, and the upgrade changes nothing OpenTofu keeps in its state.
-6. **A line for nodes a plan leaves on the old version** (scenarios 12 and 16). Pick: print it. It ends the silence iteration 10 approved for a node added within a minor, because people will now expect sync to upgrade.
+1. **An added node after an upgrade stopped past the API servers** (scenario 4). Two decisions meet: the policy allows this plan as it is, and the next sync carries a stopped upgrade on. Pick: carry on first. Otherwise the node is added, the plan is then empty, and no later sync finishes the upgrade. It holds for a config change of a node already on the file's minor too, which iteration 10 lets through while others are behind.
+2. **What sync shows before its question.** Pick: the versions, and the check of etcd and the nodes, which only reads. `talosctl`'s dry run comes after the yes. Its cost: a removed flag is found only then. With upgrade first nothing has changed yet; with node first the plan is already applied.
+3. **The plan is not made again after the upgrade.** Pick: apply the plan the yes was given to, even with a node that is not `Ready`, which sync names. A new plan could hold changes nobody saw. Node first can't avoid a second plan, for the config ISOs: sync applies it only when it carries the version and nothing else, and otherwise fails and says to sync again.
+4. **A line for nodes a plan leaves on the old version** (scenarios 12 and 16). Pick: print it. It ends the silence iteration 10 approved for a node added within a minor, because people will now expect sync to upgrade.
+5. **A node whose VM alone is gone, across a minor** (scenario 11). Pick: node first too, though the policy allows its plan as it is. One sync then does it all, and a disk left empty by an apply that stopped is never installed on the newer version.
+6. **No upgrade when etcd has lost its quorum** (scenario 24). Pick: bring the nodes back and stop there. An upgrade can't succeed before the recovery, and waiting for it would hold the recovery up.
 
 ## For the builder to verify first
 
+- **How sync gives OpenTofu another Kubernetes version than the file states.** Settle it before building. The `topology` module reads the version from the cluster's file (`tofu/modules/topology/outputs.tf`), and no variable replaces it.
+  - **A variable** needs a change to the modules and to each project's `tofu/clusters/<cluster>/main.tf`, which has to declare it and pass it on. That file is a starter, so the [update journey](../../../../docs/contributing/update-journey.md) applies. OpenTofu ignores a `TF_VAR_` that a root does not declare, so a project without the change would make the node on the file's version, with no error.
+  - **A file sync writes and the module reads,** such as in the root's `.terraform/`, needs a change to the modules alone. One left behind by a killed sync must never reach a later plan.
+  - **Never by editing the cluster's file,** which is the adopter's.
+  - **Either way,** sync has to see that the plan holds the version it asked for before it applies it. Where it can't, it refuses as iteration 10 does.
+- **That a node made on the running version and then upgraded leaves a version-only plan,** and that sync can tell such a plan from any other.
+- **That only the plan to be applied is shown.** Sync has to make one with the file's version to judge it, and today a plan is printed while it is made.
+- **That the wait can't take a lost node for `Ready`** from what Kubernetes last knew of it.
 - **That a plan saved before the upgrade applies cleanly after it,** on VMs, and changes no version. If OpenTofu or the provider refuses it, or it moves a component, stop and say so.
 - **That the plan tells a lost node from one that is replaced while it runs,** by a create with no delete of its system disk or VM, and from a new one, by its `talos_machine`.
 - **That a bump alone can be told from the plan,** and from a change of `talos_version` alone, which must upgrade no Kubernetes.
@@ -307,7 +393,8 @@ Each comes before the question, with or without `--apply`, changes nothing and e
 - **The dev platform's [`upgrade` stage](../../../../docs/contributing/dev-platform-tests.md#the-upgrade-stage), on VMs:** the cluster starts at v1.36.8 and the file says v1.37.3, with a patch of every node.
   - A dry run changes nothing (3), a sync with `--apply` is interrupted after the first API server (9), and the next one finishes and applies the patch (1, 2, 8).
   - Then the file says v1.37.4, and the steps of `cluster upgrade` run as they do today (18). The step that syncs a bump alone with `--apply` and expects no upgrade becomes a dry run that says it would upgrade (19).
-- **Once by hand, on VMs:** the lost nodes of 12 and 15.
-- **Not shown live:** a step past its limit, a failed dry run, an added node, and a cluster with one control plane.
+- **Once by hand, on VMs:** the lost nodes of 11 with 21, 12, 15 and 22.
+  - **Nobody has run node first yet.** The nearest is a spike that did the same by hand on VMs, with a lost control plane: set the version back, sync, set it forward, upgrade ([findings](../findings.md#a-control-plane-lost-in-the-middle-of-a-minor-upgrade)). A lost worker, a config change beside it and the wait between the steps have not been run at all.
+- **Not shown live:** a step past its limit, a failed dry run, an added node, a node that does not come back, a lost quorum, and a cluster with one control plane.
 - **Pages that change with it:** the design page and its flowchart, [the upgrade procedure](../../../../docs/procedures/upgrade-kubernetes.md) with its warning, and the runbooks that say what a sync does with an open upgrade.
 - **Release note:** `Changed`: a sync can now upgrade Kubernetes, and `--apply` does it unattended.
