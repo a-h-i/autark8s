@@ -49,7 +49,8 @@ It is the same rule as for a removed cluster. `cluster signal remove` keeps such
 - A backport by hand, after [7.2](yaml-writes.md#72-admin-add-and-admin-remove) is on `main`. [The release flow](../../../docs/contributing/release-flow.md#8-backporting-a-fix) says to do that when a cherry-pick doesn't apply, and 7.2 rests on a module v0.2 doesn't have.
 - First the fault is confirmed on the released v0.2 binary. By its code v0.2.4 has it.
 - The branch gets the smallest fix that does the same, with 7.2's regression test, in a pull request that names 7.2's.
-- If it can't be done there, it is dropped, and the reason is recorded here.
+- Before the backport is opened, the supported line is checked. If v0.3 has shipped, [SECURITY.md](../../../SECURITY.md) limits v0.2 to security and data-loss fixes, until v0.4 ships or 90 days after v0.3's first release, whichever comes first. A malformed file a person can repair by hand is not by itself data loss, so the fix is first confirmed to qualify.
+- If it doesn't qualify, or can't be done there, it is dropped, and the reason is recorded here.
 - The save of `hetzner vswitch sync` (7.3) is looked at in the same way, if the supported line has that fault.
 
 **Turned down:** no patch, and a fix on the v0.2 branch alone before `main` has one.

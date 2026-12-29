@@ -1,6 +1,6 @@
 # One YAML module for the CLI
 
-Status: draft
+Status: approved 2026-12-29
 
 Iteration 7 of [the plan](design.md#the-iterations), for [#1834](https://github.com/a-h-i/autark8s/issues/1834). What the code does today, and what was tried, is in [yaml-writes-findings.md](yaml-writes-findings.md). What the maintainer decided is in [questions.md](questions.md). Paths are below `cli/internal/`.
 
@@ -196,10 +196,10 @@ The encoder of `hetzner vswitch sync` stays (`Declaration.encode`, behind `Save`
 
 Outlines: the scenarios of each are written when it is next. Each keeps behaviour, but for the fault it fixes and the layout of the file: lines nobody asked to change now stay. A layout the module can't keep is refused, with the place and what to do by hand.
 
-**The rule for every iteration:** no caller gets a new refusal before it can refuse ahead of its own first write. A refusal halfway leaves a command half done, and `update` may then take the step for finished.
+**The rule for every iteration:** no caller gets a new refusal after its first write. A refusal halfway leaves a command half done, and `update` may then take the step for finished.
 
 - **A shared function moves caller by caller.** `kustomization.Add`, `Remove` and `Replace` keep the way they write files today for every caller whose whole plan is not prepared first. The new edit, from text to text, stands beside them until the last caller has moved.
-- **For `update` the unit is the step:** the new text of every file it edits, for all clusters, before it writes one.
+- **For `update` the unit is the step:** before its first write it prepares, for all clusters, every edit that can newly refuse. What else the step writes keeps today's path and behaviour until its own iteration.
 
 | #    | What moves                                                          | Fault it fixes                             | Functions |
 | ---- | ------------------------------------------------------------------- | ------------------------------------------ | --------- |
@@ -242,6 +242,7 @@ Outlines: the scenarios of each are written when it is next. Each keeps behaviou
 - **Fixes:** both cut every line end at the end of the file first. A text there written with `|+` loses its own. In a file with Windows line ends, the block uses them too.
 - **Must not change:** which clusters get which block. A refusal may not skip the step: `--continue` runs again only the steps with a `Continue`, and the one for the certificates has none. So it refuses with a plain error.
 - **Refuses before the first write:** neither step can today. The one for the signals writes `autark8s.yaml` and the shared settings first, and both go cluster by cluster. This iteration makes the new text of every cluster file ahead of all that.
+- **Stays:** what else the two steps write keeps today's path and behaviour until its own iteration: the generated files, the lists of the kustomizations, the settings, and the ConfigMap `updateClusterIssuer` edits. `kustomization.Add`, `Remove` and `Replace` stay for them until 7.10.
 - **When:** `stateCertificateIssuers` runs in the update to v0.3.0, which has no tag yet. Built before that release, half of this fault never reaches anyone.
 
 ### 7.5 `cluster component add`
@@ -262,6 +263,7 @@ Outlines: the scenarios of each are written when it is next. Each keeps behaviou
 - **Moves:** the entries that plan adds, takes out and replaces, also for the other commands that use it, such as `cluster signal` and `observability set`.
 - **Must not change:** which entries `cluster sync` takes out, and that the comment directly above goes with one.
 - **Refuses before the first write:** the plan holds these edits as functions that run after the passwords are written. It holds the new texts instead, made while it plans.
+- **Starts after [iteration 2](iterations/2-starters-scenarios.md) is on `main`** ([#1896](https://github.com/a-h-i/autark8s/pull/1896)). `cluster add` writes starters and settings before `cluster sync`'s plan is made, so a refusal there comes too late. Iteration 2 gives it a planned view of the project, and 7.7 makes the new texts from that, before the first write. Were it not so, `cluster add` keeps the old functions.
 - **Stays:** the three functions, for the steps of `update`.
 
 ### 7.8 `host remove`
