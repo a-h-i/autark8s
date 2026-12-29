@@ -22,6 +22,7 @@
     - **Across a minor it is refused:** it breaks the order, skips `talosctl`'s checks for what was removed, and lets a skipped minor through.
 - **Across a minor the guard refuses,** and does not report and ask: it is upstream's own rule, and the way on is one command.
 - **A refusal never names a way on that fails (line lead, 2026-12-29):** where a node is a minor or more ahead of the file, `talosctl` refuses to go back, so the refusal says to set `kubernetes_version` to the newest the nodes run.
+- **A made control plane (line lead, 2026-12-29)** is also refused where its API server would be more than one minor from another, the policy's bound between API servers. Where the file is two minors or more ahead, the refusal names the next minor to upgrade to.
 - **Why not the old guard's rules:** refusing a config change within a minor blocked a recovery, such as taking a lost control plane out of the file, for a rule upstream does not have.
 - **The order is the upgrade's, not sync's (maintainer, 2026-12-29):** where a sync is held back only because the upgrade has not run, the adopter should not have to change anything by hand first. The wanted way on is that sync runs the upgrade as a step, in order, and then goes on. `cluster upgrade` stays a command of its own.
   - **Two iterations (maintainer, 2026-12-29):** iteration 10 holds the reading of the nodes, the rules and a refusal that names the command. Iteration 12, right after it, makes sync run the upgrade where 10 refuses, and the refusal goes.

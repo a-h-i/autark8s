@@ -48,7 +48,7 @@ flowchart TD
   plan -- no --> plain["Applies as any sync, asks no node"]
   plan -- yes --> read2["Reads the versions the nodes' machine configs name"]
   read2 -- "no node answers" --> unchecked["Says it could not check, and goes on"]
-  read2 -- "changed node on another minor, a made node's kubelet newer than an API server's minor, or more than three older" --> refuse["Refuses the whole plan, exit 1"]
+  read2 -- "changed node on another minor, a made node's kubelet newer than an API server's minor or more than three older, or a made API server more than one minor from another" --> refuse["Refuses the whole plan, exit 1"]
   read2 -- "allowed" --> moves["Says which nodes the plan moves to the file's version, then asks"]
 ```
 
@@ -103,19 +103,21 @@ The command reads once more, with the version each node's kubelet reports, and s
 
 A `cluster sync` can move a node's Kubernetes to the file's version outside the command: a node it makes joins on it, and a running node whose machine config it changes gets it at once. Sync holds the skew for these two, and has no rule for anything else.
 
-| The plan                                                               | Sync                                                                                       |
-| ---------------------------------------------------------------------- | ------------------------------------------------------------------------------------------ |
-| creates the cluster, carries only the version, or only destroys a node | reads no node, and says nothing of versions                                                |
-| makes a node, added or made again                                      | refuses if the kubelet would be a minor newer than an API server, or more than three older |
-| changes the machine config of a running node on the file's minor       | goes on, and says before its question which nodes it moves to the file's version           |
-| changes the machine config of a running node on another minor          | refuses                                                                                    |
+| The plan                                                               | Sync                                                                                                                                                                         |
+| ---------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| creates the cluster, carries only the version, or only destroys a node | reads no node, and says nothing of versions                                                                                                                                  |
+| makes a node, added or made again                                      | refuses if the kubelet would be a minor newer than an API server, or more than three older; a control plane also if its API server would be more than one minor from another |
+| changes the machine config of a running node on the file's minor       | goes on, and says before its question which nodes it moves to the file's version                                                                                             |
+| changes the machine config of a running node on another minor          | refuses                                                                                                                                                                      |
 
 - **A node is made** when the plan makes its system disk or a new `talos_machine`. A VM that is only defined again starts on the disk and the config it had, so it is not made.
 - **A node is on the file's minor** when every component its machine config names is: the API server, controller manager, scheduler and kubelet, or a worker's kubelet.
 - **A made node's kubelet is held against the API servers alone.** Once every API server is on the file's minor, a node is added or made again with no word, the kubelets still behind.
 - **The plan is judged whole:** one change the policy does not allow refuses all of it, and nothing is applied. A refusal comes after the plan and before the question, with or without `--apply`.
-- **Within a minor nothing is refused,** as the policy has no rule there. The line says that the nodes move together: the API may not answer for a few seconds.
-- **The way on a refusal names** is `autark8s cluster upgrade`. Where a node is a minor ahead of the file, `talosctl` refuses to go back, so it says to set `kubernetes_version` to the newest the nodes run.
+- **Within a minor nothing is refused,** as the policy has no rule there. Where a control plane is among the nodes it names, the line says that they move together: the API may not answer for a few seconds.
+- **The way on a refusal names** is `autark8s cluster upgrade`, and never a run of it that `talosctl` refuses:
+  - where a node is a minor ahead of the file, it says to set `kubernetes_version` to the newest the nodes run, since no upgrade goes back a minor;
+  - where the file is two minors or more ahead of the oldest API server, it says to set a version of the next minor, upgrade, and go on from there, since no minor is skipped.
 - **Rejected:** rules by case, such as refusing every added node while the versions differ. They are stricter than the policy within a minor, blind to it across one, and stand in the way of a recovery. Refusing within a minor blocked one too, such as taking a lost control plane out of the file.
 - **Rejected:** reporting and asking across a minor. It is upstream's own rule, and the way on is one command.
 
@@ -129,8 +131,6 @@ A `cluster sync` can move a node's Kubernetes to the file's version outside the 
 ### What it does not hold
 
 - **A change of the version alone** restarts nothing, so it reads nothing: every node goes on running the old one.
-- **A made control plane** is not held against the other API servers when the file is behind them.
-- **A file two minors ahead** is refused like one minor ahead, and the command it names is then refused by `talosctl`, which skips no minor.
 
 ## Not offered
 

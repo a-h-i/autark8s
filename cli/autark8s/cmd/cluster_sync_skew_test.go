@@ -281,7 +281,7 @@ func TestSyncPrintsWhatItReadOfVersionsOnStandardError(t *testing.T) {
 
 func TestSyncNamesOnlyTheNodesThePlanChanges(t *testing.T) {
 	p := on(t, "v1.37.4", "v1.37.3", bumped(cp1), bumped(cp2), bumped(cp3), patched(wk1))
-	p.passes(t, "this plan also moves small-worker-1 from Kubernetes v1.37.3 to v1.37.4, all at once")
+	p.passes(t, "this plan also moves small-worker-1 from Kubernetes v1.37.3 to v1.37.4. `autark8s cluster upgrade ci` does it in order.")
 }
 
 func TestSyncNamesEachVersionANodeMovesFrom(t *testing.T) {
@@ -411,6 +411,30 @@ func TestSyncRefusesAConfigChangeUntilTheUpgradeIsDone(t *testing.T) {
 func TestSyncRefusesAConfigChangeWithTheFileAMinorBehind(t *testing.T) {
 	p := on(t, "v1.36.8", "v1.37.4", patchedAll()...)
 	p.refused(t, changeRefused("v1.37.4", "v1.36.8", everyNode, backTo("v1.37.4")))
+}
+
+func skip(minor string) string {
+	return "`autark8s cluster upgrade` skips no minor: set kubernetes_version to a version of " + minor + ", run `autark8s cluster upgrade ci`, and go on from there."
+}
+
+func TestSyncNamesTheNextMinorWhereTheFileIsTwoAhead(t *testing.T) {
+	p := on(t, "v1.38.1", "v1.36.8", patched(cp1))
+	p.refused(t, changeRefused("v1.36.8", "v1.38.1", cp1, skip("v1.37")))
+	p.plans(t, added(wk2)...)
+	p.topology(t, "v1.38.1", cp1, cp2, cp3, wk1, wk2)
+	p.refused(t, joinRefused(wk2, "v1.38.1", everyCP, "run", "v1.36.8", notAMinorNewer, skip("v1.37")))
+}
+
+func TestSyncRefusesAMadeControlPlaneMoreThanOneMinorFromAnotherAPIServer(t *testing.T) {
+	p := on(t, "v1.35.9", "v1.37.4", remade(cp3)...)
+	p.silence(cp3)
+	p.refused(t, joinRefused(cp3, "v1.35.9", "small-cp-1 and small-cp-2", "run", "v1.37.4", "The API servers of a cluster must be within one minor.", backTo("v1.37.4")))
+
+	// One minor apart is allowed, and a made worker has no API server.
+	p = on(t, "v1.36.8", "v1.37.4", remade(cp3)...)
+	p.passes(t)
+	p = on(t, "v1.35.9", "v1.37.4", remade(wk1)...)
+	p.passes(t)
 }
 
 func TestSyncDoesAsBeforeWhereThePlanCannotBreakThePolicy(t *testing.T) {
