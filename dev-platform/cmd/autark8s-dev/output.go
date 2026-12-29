@@ -420,6 +420,9 @@ func shortKey(key string) string {
 	return short
 }
 
+// shellQuote writes a value as one word of a POSIX shell.
+func shellQuote(value string) string { return "'" + strings.ReplaceAll(value, "'", "'\\''") + "'" }
+
 func showS3Env(w io.Writer, s protocol.Service) error {
 	if s.Endpoint == "" || s.AccessKey == nil || s.AccessKey.ID == "" || s.AccessKey.Secret == "" {
 		return fmt.Errorf("the S3 service did not supply its endpoint and key pair")
@@ -433,13 +436,12 @@ func showS3Env(w io.Writer, s protocol.Service) error {
 	if err != nil {
 		return err
 	}
-	quote := func(value string) string { return "'" + strings.ReplaceAll(value, "'", "'\\''") + "'" }
 	_, err = fmt.Fprintf(w, `unset AWS_SESSION_TOKEN AWS_PROFILE AWS_ENDPOINT_URL_S3
 export AWS_ENDPOINT_URL=%s
 export AWS_REGION='us-east-1'
 export AWS_ACCESS_KEY_ID=%s
 export AWS_SECRET_ACCESS_KEY=%s
 export AWS_CA_BUNDLE=%s
-`, quote(s.Endpoint), quote(s.AccessKey.ID), quote(s.AccessKey.Secret), quote(bundle))
+`, shellQuote(s.Endpoint), shellQuote(s.AccessKey.ID), shellQuote(s.AccessKey.Secret), shellQuote(bundle))
 	return err
 }

@@ -74,6 +74,7 @@ func TestTabOffersNames(t *testing.T) {
 		"server stop ":                             {host, name, "srv-0001\tother, stopped"},
 		"server reset ":                            {host, name},
 		"server logs ":                             {host, name, "srv-0001\tother, stopped"},
+		"server ssh ":                              {host, name, "srv-0001\tother, stopped"},
 		"service logs ":                            {"dns", "git", "acme", "s3", "registry", "oidc"},
 		"server ls --namespace ":                   {"dev", "other"},
 		"vswitch show ":                            {"vsw-91c2\tprivate, dev, VLAN-100", "private\tvsw-91c2, dev, VLAN-100"},
