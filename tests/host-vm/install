@@ -84,10 +84,9 @@ play() {
 
 # prove_mirror: autark8s host prove mirror from the working tree, with an ssh that reaches the VM.
 prove_mirror() {
-  vm_ssh_on_path
   vm_say "proving the mirror with autark8s host prove mirror"
   vm_ssh 'for m in /dev/md[0-9]*; do mdadm --wait "$m" || true; done'
-  tree_exec "$HOST_VM_STATE/tree-head" prove-mirror "$HOST_VM_NAME" >&2 \
+  vm_with_ssh tree_exec "$HOST_VM_STATE/tree-head" prove-mirror "$HOST_VM_NAME" >&2 \
     || vm_die "autark8s host prove mirror did not pass"
 }
 
