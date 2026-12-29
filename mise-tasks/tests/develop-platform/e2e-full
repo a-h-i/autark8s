@@ -97,6 +97,7 @@ stage() {
   }
   curl() { [[ -z ${refused:-} ]] && echo "asked ${*: -1}"; }
   [ "$(e2e_forwarded lgtm svc/loki 3100 /ready)" = "asked http://127.0.0.1:41234/ready" ]
+  [ "$(cat "$BATS_TEST_TMPDIR/ended")" = stopped ]
   refused=1
   run e2e_forwarded lgtm svc/loki 3100 /ready
   [ "$status" -ne 0 ]
