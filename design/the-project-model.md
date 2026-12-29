@@ -57,6 +57,28 @@ A cluster, a host and a vSwitch are each a file under `topology/`, and the file 
 - **A cluster that runs under a refused name can't be renamed in place:** the name is in its folders, secrets, VMs and state. `update` renames nothing. `autark8s tofu clusters/<name>` still opens its root, because OpenTofu roots keep a rule of their own, as admins, patches, node pools and VMs do.
 - **Rejected:** a check at the command line, which internal callers would bypass; a rename step in `update`, which can't change the names of VMs that run; a typed name in every signature, for a rule that one lookup holds.
 
+## Clusters on a vSwitch
+
+`vswitch cluster add` and `remove` edit `clusters` in one vSwitch file, in place of a hand edit. They reach no server and no provider. Both write at once, with no `--apply`, since only a file changes.
+
+- **`add` refuses what `vswitch add --cluster` refuses,** in the same words and order: each name for its grammar and for being named twice, then that the project has each cluster, then that none is on another vSwitch. The last is one decision, `topology.SwitchesListing`, for both commands.
+- **A bad name gets the words of [the name rule](#names-of-clusters-hosts-and-vswitches),** and a cluster file that says another name stops `add`.
+- **`remove` repairs, so it reads the file it edits alone.** It checks each name's grammar and opens no cluster file, so it takes off a cluster that is on two vSwitches, or one the project no longer has. A broken file elsewhere doesn't stop it.
+- **A name that changes nothing is named, and the command succeeds:** on the vSwitch already for `add`, not on it for `remove`. So a mistyped name shows only in that line.
+- **A removed cluster's public addresses are printed,** with the `cluster sync` that takes them out of its files. An address that isn't an IPv4 address with a prefix from 0 to 32 is refused, unprinted.
+- **Removing the last cluster is allowed** and leaves `clusters: {}`. The next `hetzner vswitch sync --apply` then disconnects every server, and its preview warns. A refusal without a flag would stand in the way of `hetzner vswitch delete`.
+- **The next step names both ways without a `provider_id`:** the provider, or at Hetzner the sync. A new vSwitch at Hetzner has no ID until its first sync makes it, and one made by hand in Robot would then be refused by `sync`.
+
+### How the vSwitch file is written
+
+`hetzner vswitch sync` and these two commands save through one writer (`cli/internal/project/switch_refresh.go`). Only the sync binds a `provider_id`.
+
+- **These commands write only a text that passes the vSwitch schema.** So a schema fault that the edit leaves in the file stops them until it is corrected.
+- **The spacing may change.** The writer encodes the whole file, so blank lines and a UTF-8 byte order mark go, and `{ addresses: [] }` becomes `{addresses: []}`.
+- **A removed entry takes its comments:** those beside it, directly above it and inside it. Every other comment stays, also one below the last entry, and so does the order.
+- **A file that can't be kept that way is refused, and left as it is.** The text to be written has to hold the original's data but for the clusters asked for, and every comment a removed entry does not own. A file that is not UTF-8, and one with a bare CR, mixed line ends or a Unicode line separator, is never rewritten. The shared YAML module that could keep such layouts is [#1834](https://github.com/a-h-i/autark8s/issues/1834).
+- **Rejected:** editing only the text of the named entries, which needs far more code than the save that exists.
+
 ## The shell completes a project's names
 
 On Tab, a command that takes a name of something in the project offers the names its files hold, and `cluster component add` the components too. The `hetzner vswitch`, `vswitch cluster` and `cluster signal` commands offer only what fits them. A flag that takes such a name, or one of a fixed set of words, offers them for its value. In an activated shell, mise loads the completion itself; `autark8s completion <shell>` prints the script for anyone else.
