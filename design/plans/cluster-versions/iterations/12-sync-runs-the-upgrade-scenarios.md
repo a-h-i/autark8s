@@ -1,4 +1,4 @@
-Status: draft
+Status: approved 2026-12-29
 
 # `cluster sync` runs the Kubernetes upgrade: scenarios
 
@@ -21,7 +21,7 @@ The plan is judged whole, after it is shown and before the question. It is never
 
 - **The upgrade is the one `cluster upgrade` runs,** in the same order: `talosctl`'s dry run, the check of etcd and the nodes, the question, the upgrade with its limit per step, and the read after it. The question is sync's own, and the only one.
 - **It goes before everything else sync changes:** DNS, the rendered files and the VMs.
-- **Sync keeps no state of an upgrade.** Each run reads the versions the nodes' machine configs name and compares them with the file, and `talosctl` skips what is done. So it reads the nodes on every run of a cluster that exists, not only when the plan gives a node a version: a cluster whose bump an earlier sync already carried has an empty plan and nodes behind the file. The cost is one call per node, at once, and up to 20 seconds for a node that does not answer ([to confirm](#for-the-maintainer-to-decide)).
+- **Sync keeps no state of an upgrade.** Each run reads the versions the nodes' machine configs name and compares them with the file, and `talosctl` skips what is done. So it reads the nodes on every run of a cluster that exists, not only when the plan gives a node a version: a cluster whose bump an earlier sync already carried has an empty plan and nodes behind the file. The cost is one call per node, at once, and up to 20 seconds for a node that does not answer.
 - **Only the plan the adopter saw is applied.** Sync makes no new one after the upgrade.
 - **A lost node** is one the cluster had whose VM is gone, with its disk or without, and that the plan makes or starts again. The upgrade fails on it at once while Kubernetes lists it ([seen live](../findings.md#a-control-plane-lost-in-the-middle-of-a-minor-upgrade)), so sync does not start one. A node new to the file is not lost.
 - **Etcd has its quorum** when it is healthy on more than half of the control planes in the file. Sync reads this before the dry run. A cluster with one control plane has no quorum to lose while that node runs, so this never holds it back.
@@ -275,11 +275,6 @@ A refusal comes before the question, with or without `--apply`, changes nothing 
 - **Making a lost node again across a minor in one sync:** [iteration 13](13-sync-rebuilds-a-lost-node-scenarios.md).
 - **An upgrade on a sync whose plan is empty.** Such a sync still reads no node. The reminder belongs to iteration 5.
 - **Draining** (iteration 11), and the check of the versions the platform's components support (iteration 8).
-
-## For the maintainer to decide
-
-- **The line for nodes a plan leaves on the old version** (scenarios 13, 16 and 17). Pick: print it. It ends the silence iteration 10 approved for a node added within a minor, because people will now expect sync to upgrade.
-- **Sync reads the nodes on every run.** Pick: yes. Reading only when the plan carries a version would leave a cluster whose bump was carried earlier, as v0.2.4 does, behind its file until someone runs `cluster upgrade`.
 
 ## For the builder to verify first
 

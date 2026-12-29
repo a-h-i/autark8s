@@ -18,7 +18,7 @@ What the spikes showed, with its evidence, is in [findings.md](findings.md).
 
 Each is one pull request, proven live. An iteration's detail is written when the one before it is accepted.
 
-After iteration 3 they are built in this order: 4, 9, 10, 12, 13, 7, then [Talos upgrades](#talos-upgrades), then 5 and 8 ([why](decisions.md#the-order-after-iteration-3)). 11 is designed with Talos, as an option. 6 comes later and can run beside the others. v0.3 holds 12, 7 and Talos upgrades.
+After iteration 3 they are built in this order: 4, 9, 10, 12, 13, 7, then [Talos upgrades](#talos-upgrades), then 5 and 8 ([why](decisions.md#the-order-after-iteration-3)). 11 is designed with Talos, as an option. 6 comes later and can run beside the others. v0.3 holds 12, 13, 7 and Talos upgrades.
 
 1. **`cluster upgrade`: the dry run, then the upgrade** is built ([how and why](../../kubernetes-upgrades.md)).
    - **1b: a container test guards the recorded output.** It runs `autark8s cluster upgrade` on three control planes and a worker in rootless podman, from an earlier patch of the fixture's minor, pinned in the test, checks every component's version, and compares `talosctl`'s step lines with the recording the Go tests use ([decision](decisions.md#the-guard-of-the-recorded-output-is-a-container-test), [findings](findings.md#cluster-upgrade-on-talos-nodes-in-rootless-containers)).

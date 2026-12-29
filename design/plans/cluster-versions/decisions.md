@@ -40,7 +40,8 @@
     - A node added after an upgrade stopped past the API servers: the upgrade finishes first, though the policy would allow the node.
     - Sync applies the plan the adopter saw. If it can't be applied after the upgrade, sync stops and says to sync again, and that sync makes a new plan.
     - No upgrade while etcd has lost its quorum. A cluster with one control plane has none to lose while that node runs; two get no exception.
-    - Sync keeps no state of an upgrade: each run reads the nodes and compares them with the file.
+    - Sync keeps no state of an upgrade: each run of a cluster that exists reads the nodes and compares them with the file.
+    - Sync names the nodes a plan leaves on the old version.
 
 ### The platform's own components declare the Kubernetes versions they support
 
@@ -62,7 +63,7 @@
 - **Decided (maintainer, 2026-12-29):** 9 and 10 (sync's guards), 12 (sync runs the upgrade), 13 (sync rebuilds a lost node on the version the cluster runs), 7 (minor upgrades), then Talos upgrades, then 5 (the view of versions) and 8 (the supported-versions warning). 11 (draining) is taken into the design for Talos. 6 (the etcd snapshot) comes later.
 - **Why:** v0.3 is to be more polished and mature. The command is proven only on patch upgrades, which is its largest gap, and v1.36 to v1.37 can be proven now. A Talos upgrade needs a drain, a snapshot and a wait for each node too, so those are designed once for both.
 - **The discovery for Talos starts now,** beside the iterations, as spikes that commit nothing. It answers whether `autark8s` can upgrade a cluster's Talos with one command, as safely as `cluster upgrade` does for Kubernetes, and what that needs. The live runs of 9, 10 and 7 go first on the machine they share; if a spike would hold up 10, 10 wins.
-- **v0.3 waits for Talos upgrades (maintainer, 2026-12-29).** It holds 12, 7 and the Talos upgrade command. 5, 8 and the etcd snapshot (6) can come after it.
+- **v0.3 waits for Talos upgrades (maintainer, 2026-12-29).** It holds 12, 13, 7 and the Talos upgrade command. 5, 8 and the etcd snapshot (6) can come after it.
 - **The etcd snapshot (6) is not part of the Talos design (maintainer, 2026-12-29):** it comes later, and can be built beside the other iterations.
 - **The drain (11) belongs first to the Talos upgrade (maintainer, 2026-12-29),** since that is the one that restarts nodes. It is optional there: a restart is usually very fast.
   - **To settle in the Talos design:** `talosctl upgrade` cordons and drains by itself ([findings](findings.md#a-talos-upgrade-with-talosctl-outside-opentofu)), and a blocked drain left a node cordoned with the new Talos as its boot default. Whether it can be told not to drain, and which of the two is the default, is open.
