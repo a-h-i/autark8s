@@ -87,7 +87,7 @@ func TestReadClusterNamesAFileThatIsNotYAML(t *testing.T) {
 
 func TestReadHostGivesSortedVolumeGroups(t *testing.T) {
 	root := t.TempDir()
-	write(t, HostFile(root, "h"), "storage:\n  volume_groups:\n    vms: { on: a }\n    data: { on: b }\n")
+	write(t, HostFile(root, "h"), "name: h\nstorage:\n  volume_groups:\n    vms: { on: a }\n    data: { on: b }\n")
 	h, err := ReadHost(root, "h")
 	if err != nil || !slices.Equal(h.VolumeGroups, []string{"data", "vms"}) {
 		t.Errorf("%+v, %v", h, err)
@@ -103,7 +103,7 @@ func TestReadHostNamesTheFileAHostLacks(t *testing.T) {
 
 func TestReadHostGivesTheAddressAndTheCPUPools(t *testing.T) {
 	root := t.TempDir()
-	write(t, HostFile(root, "h"), "address: 192.0.2.1\ncpus: { exclusive: [6, 7], shared: [0, 1] }\n")
+	write(t, HostFile(root, "h"), "name: h\naddress: 192.0.2.1\ncpus: { exclusive: [6, 7], shared: [0, 1] }\n")
 	h, err := ReadHost(root, "h")
 	if err != nil || h.Address != "192.0.2.1" || !slices.Equal(h.CPUs.Exclusive, []int{6, 7}) || !slices.Equal(h.CPUs.Shared, []int{0, 1}) {
 		t.Errorf("%+v, %v", h, err)

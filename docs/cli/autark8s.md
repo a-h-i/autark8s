@@ -1587,6 +1587,7 @@ Describe, install and run the project's hosts
 * [autark8s host pull](#autark8s-host-pull)	 - Replace a host file's hardware block with what its server has
 * [autark8s host reboot](#autark8s-host-reboot)	 - Reboot hosts one after another, unlocking each
 * [autark8s host remove](#autark8s-host-remove)	 - Take a host that is gone for good out of the project
+* [autark8s host replace-drive](#autark8s-host-replace-drive)	 - Take a failed drive of a mirrored system out of use
 * [autark8s host unlock](#autark8s-host-unlock)	 - Unlock the encrypted root of rebooted hosts
 * [autark8s host update](#autark8s-host-update)	 - Update every package of hosts
 * [autark8s host wipe](#autark8s-host-wipe)	 - Erase every drive of hosts and power them off, without asking
@@ -1969,6 +1970,48 @@ autark8s host remove <host> [flags]
       --destroy stringArray   a VM of the host to drop, as <cluster>/<vm>; repeat it for each VM
   -h, --help                  help for remove
       --move stringArray      a VM of the host and the host it moves to, as <cluster>/<vm>=<host>; repeat it for each VM
+```
+
+**Options inherited from parent commands**
+
+```text
+      --project string   a folder inside the project to work on (default ".")
+```
+
+**SEE ALSO**
+
+* [autark8s host](#autark8s-host)	 - Describe, install and run the project's hosts
+
+## autark8s host replace-drive
+
+Take a failed drive of a mirrored system out of use
+
+**Synopsis**
+
+For a host whose `storage.system.on` names an array of two drives. With no flag it only looks: it prints the drives and arrays, and the next command.
+
+`--old <drive id>` takes that drive out of every array, so that it can be swapped. The drive may already be gone from the server. First it shows which drive goes, which one stays and what would be done; in a terminal it then asks, outside one it changes the host only with `--apply`. It refuses unless the other drive has a whole copy of every array and can start the host. At the end it prints the serial of the drive to have swapped, and of the one that must stay.
+
+The command never picks a drive. Given again after an interruption, it goes on where it was. The new drive is then filled as https://autark8s.org/docs/latest/procedures/replace-a-mirrored-drive/ says, from step 3 on.
+
+```text
+autark8s host replace-drive <host> [flags]
+```
+
+**Examples**
+
+```text
+  autark8s host replace-drive host-1
+  autark8s host replace-drive host-1 --old ata-EXAMPLE_HDD_6TB_S0000002
+  autark8s host replace-drive host-1 --old ata-EXAMPLE_HDD_6TB_S0000002 --apply
+```
+
+**Options**
+
+```text
+      --apply        make the change without asking; outside a terminal the change is made only with it
+  -h, --help         help for replace-drive
+      --old string   the drive to take out, by its id in the host file
 ```
 
 **Options inherited from parent commands**

@@ -91,10 +91,10 @@ func TestAddVSwitchRefusesWhatWouldNotWork(t *testing.T) {
 		"a cluster the project lacks":   {VSwitch{Name: "x", Clusters: []string{"c"}}, "the project has no cluster c"},
 		"a cluster on another vSwitch":  {VSwitch{Name: "x", Clusters: []string{"a"}}, "cluster a is on vSwitch ingress already"},
 		"a cluster named twice":         {VSwitch{Name: "x", Clusters: []string{"b", "b"}}, "cluster b is named twice"},
-		"a cluster's name with a slash": {VSwitch{Name: "x", Clusters: []string{"../b"}}, `cluster "../b" is not a cluster's name`},
+		"a cluster's name with a slash": {VSwitch{Name: "x", Clusters: []string{"../b"}}, `"../b" is not a cluster's name: lower-case letters, digits and dashes, starting with a letter`},
 		"a VLAN another vSwitch has":    {VSwitch{Name: "x", VLAN: 4000}, "vlan 4000 is vSwitch ingress's"},
 		"a VLAN below the range":        {VSwitch{Name: "x", VLAN: 100}, "vlan 100: must be 4000 to 4091"},
-		"a name with a capital":         {VSwitch{Name: "X"}, `name "X": lower-case letters, digits and dashes`},
+		"a name with a capital":         {VSwitch{Name: "X"}, `"X" is not a vSwitch's name: lower-case letters, digits and dashes, starting with a letter`},
 	} {
 		root := projectWithClusters(t)
 		if _, err := AddVSwitch(root, VSwitch{Name: "ingress", Clusters: []string{"a"}}); err != nil {
