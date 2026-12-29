@@ -321,17 +321,21 @@ func (s Systemd) giveUp(ctx context.Context, unit string) error {
 const journalLimit = time.Second
 
 // lastWords is the end of what a failed unit's own processes wrote in its last run, with a space after it, or nothing
-// when the journal does not give it.
+// when the journal does not give it. It finds the run by its main process: the journal can lack the unit and the
+// invocation of a line whose process ended before the line was read.
 func lastWords(ctx context.Context, unit string) string {
 	ctx, cancel := context.WithTimeout(ctx, journalLimit)
 	defer cancel()
-	run, err := exec.CommandContext(ctx, "systemctl", "--user", "show", "--property=InvocationID", "--value", "--", unit).Output()
-	id := strings.TrimSpace(string(run))
-	if err != nil || id == "" {
+	pid, err := lastRun(ctx, unit, "ExecMainPID")
+	if err != nil || pid == "" || pid == "0" {
+		return ""
+	}
+	since, err := lastRun(ctx, unit, "ExecMainStartTimestamp")
+	if err != nil || since == "" {
 		return ""
 	}
 	for ctx.Err() == nil {
-		out, _ := exec.CommandContext(ctx, "journalctl", "--user", "--quiet", "--no-pager", "--output=cat", "--lines=5", "_SYSTEMD_INVOCATION_ID="+id).Output()
+		out, _ := exec.CommandContext(ctx, "journalctl", "--user", "--quiet", "--no-pager", "--output=cat", "--lines=5", "--since="+since, "_PID="+pid).Output()
 		if words := strings.TrimSpace(string(out)); words != "" {
 			return words + " "
 		}
@@ -341,6 +345,12 @@ func lastWords(ctx context.Context, unit string) string {
 		}
 	}
 	return ""
+}
+
+// lastRun reads one property of a unit's last run, a time as seconds since the epoch.
+func lastRun(ctx context.Context, unit, property string) (string, error) {
+	out, err := exec.CommandContext(ctx, "systemctl", "--user", "show", "--timestamp=unix", "--property="+property, "--value", "--", unit).Output()
+	return strings.TrimSpace(string(out)), err
 }
 
 func (Systemd) States(ctx context.Context, units []string) (map[string]protocol.VMState, error) {
