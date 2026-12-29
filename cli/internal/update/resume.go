@@ -146,7 +146,11 @@ func (o Options) continueState(st *state) error {
 		}
 		return fmt.Errorf("fix these files first:\n%s", strings.Join(lines, "\n"))
 	}
-	if p.Stopped {
+	if !p.Stopped {
+		if err := refuseUnstaged(o.Root, p.Changed); err != nil {
+			return err
+		}
+	} else {
 		if stopped, err := o.continueSteps(st, p.Version); err != nil {
 			return o.failed(st, p.Version, err, stopped)
 		} else if len(stopped) > 0 {
@@ -173,6 +177,19 @@ func (o Options) continueState(st *state) error {
 		}
 	}
 	return o.proceed(st)
+}
+
+// refuseUnstaged refuses unstaged changes to tracked files that no step of the version reported.
+func refuseUnstaged(root string, changed []string) error {
+	unstaged, err := gitFiles(root, "diff", "--name-only", "--relative")
+	if err != nil {
+		return err
+	}
+	others := slices.DeleteFunc(unstaged, func(f string) bool { return slices.Contains(changed, f) })
+	if len(others) == 0 {
+		return nil
+	}
+	return fmt.Errorf("these tracked files have unstaged changes that no step of the update reported as its own; in %s, stage each with `git add <file>` to commit it with the update, or set it aside with `git stash push -- <file>`, then run --continue again:\n  %s", root, strings.Join(others, "\n  "))
 }
 
 // continueSteps runs the steps of the stopped version that wait for the person's answer. It returns the files still not settled.

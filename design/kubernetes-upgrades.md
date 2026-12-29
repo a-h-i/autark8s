@@ -10,6 +10,48 @@ How a running cluster moves to a newer Kubernetes version, and why. The steps ar
 - **It refuses only what `talosctl` refuses:** a lower patch and the next minor go through. The version is the operator's choice, and the dry run shows it before anything changes.
 - **A sync follows.** The upgrade changes the nodes' machine configs, and the sync writes the version into each node's config ISO, which a node installed from its ISO starts on. It restarts nothing.
 
+## The policy it follows
+
+Kubernetes's own rules for versions are [upstream's version skew policy](https://kubernetes.io/releases/version-skew-policy/). The platform follows it and adds no rule by case: adding, making again or destroying a node has none of its own.
+
+- **The skew,** which the policy states in minors only:
+  - the API servers of a cluster are within one minor of each other;
+  - a kubelet is never newer than an API server, and at most three minors older;
+  - the controller manager and the scheduler are never newer than the API server, and at most one minor older;
+  - no minor is skipped.
+- **The order:** the API server, then the controller manager and the scheduler, then the kubelet of every node, control planes included, then kube-proxy. `talosctl upgrade-k8s` goes in that order, one node at a time within each step, so the command does too.
+- **Within a minor the policy has no rule:** a patch upgrade can break none of it.
+- **Beyond the policy, and ours:** the cluster's Talos has to support the version, which `talosctl` checks first, and so do the CNI and the platform's other components, which nothing checks.
+- **Where it is not followed:** the policy says to drain a node before a minor upgrade of its kubelet. `talosctl upgrade-k8s` neither cordons nor drains, so the command doesn't either.
+- **What holds it:** `cluster upgrade` holds the order and the skipped minor, through `talosctl`. `cluster sync` holds the skew [for the nodes its plan gives the file's version](#what-sync-holds).
+
+What the two commands do with a version, start to end:
+
+```mermaid
+flowchart TD
+  bump["kubernetes_version changes in the cluster's file"] --> up["autark8s cluster upgrade"]
+  up --> dry["Dry run of talosctl upgrade-k8s: Talos supports it, no minor skipped, nothing removed, images pulled"]
+  dry -- fails --> stop1["Nothing changed. Check of etcd and the nodes, exit 1"]
+  dry -- passes --> check["Check of etcd and the nodes: reports, never refuses"]
+  check --> ask{"Go on? A question, or --apply"}
+  ask -- no --> stop2["Nothing changed, exit 0"]
+  ask -- yes --> api["API server, on each control plane in turn"]
+  api --> cm["Controller manager, then scheduler"]
+  cm --> kubelet["Kubelet, on each node in turn"]
+  kubelet --> read["Read once more: every node Ready on the file's version?"]
+  api -- "a step fails or passes 10 minutes" --> stop3["What is done per node, the check, exit 1. Run it again to carry on"]
+  cm -- "fails" --> stop3
+  kubelet -- "fails" --> stop3
+  read -- "a kubelet on another version" --> stop4["Exit 1: run it again"]
+  read -- yes --> sync["autark8s cluster sync: writes the version to each node's config ISO, restarts nothing"]
+  bump -. "a sync before the upgrade is done" .-> plan{"Does the plan make a node or change a running node's machine config?"}
+  plan -- no --> plain["Applies as any sync, asks no node"]
+  plan -- yes --> read2["Reads the versions the nodes' machine configs name"]
+  read2 -- "no node answers" --> unchecked["Says it could not check, and goes on"]
+  read2 -- "changed node on another minor, a made node's kubelet newer than an API server's minor or more than three older, a made control plane a minor older than a kubelet, or a made API server more than one minor from another" --> refuse["Refuses the whole plan, exit 1"]
+  read2 -- "allowed" --> moves["Says which nodes the plan moves to the file's version, then asks"]
+```
+
 ## The dry run
 
 It is `talosctl`'s own, image pre-pull included: it prints each component's change on each node and shows that every image can be pulled. It is not read-only: it pulls the images onto every node and applies each control plane's machine config again. Without the pre-pull, an image that can't be pulled would be found only when the upgrade starts.
@@ -57,27 +99,42 @@ The command reads once more, with the version each node's kubelet reports, and s
 - **A stop kills `talosctl`,** with `SIGTERM` and after 5 seconds `SIGKILL`: one that lived on would go on to the next node. A node in the middle of a step may still finish it. Running the command again carries on: `talosctl` skips what is done.
 - **kube-proxy** is patched though the clusters run none, and `talosctl` never says it is done.
 
-## Sync guards the gap
+## What sync holds
 
-The gap is the time between a change of `kubernetes_version` and the end of the upgrade. A sync then that changes a machine config would give every node it changes the new images at once, with no order, wait or check, and a node added then would join on a kubelet newer than the API server. Seen live with one sysctl beside a patch bump: all kubelets and control-plane components changed within about 15 seconds, and the API failed for about 9 seconds. A skipped minor would get through the same way (not run), since its refusal is `upgrade-k8s`'s.
+A `cluster sync` can move a node's Kubernetes to the file's version outside the command: a node it makes joins on it, and a running node whose machine config it changes gets it at once. Sync holds the skew for these two, and has no rule for anything else.
 
-- **When the plan creates or updates a `talos_machine`,** sync reads the Kubernetes images that each node's machine config names, with `talosctl`. The gap is open while the API server, controller manager, scheduler or kubelet of a node names another version than the file.
-  - It then refuses a plan that changes a machine config beyond the version or adds a node, after the plan and before the question. A plan that carries only the version goes through, and sync says that the upgrade is still to be run.
-  - A plan that only changes a config shows it: `machine_configuration_hash` is not known yet. A change of the version alone keeps the hash ([the provider's source](https://github.com/siderolabs/terraform-provider-talos/blob/v0.12.0/pkg/talos/talos_machine_resource.go#L382-L407)).
-  - A plan that creates `talos_cluster.this` and replaces none is a new cluster: no node is read.
-- **The nodes are read,** because the plan can't show the gap: once a sync has carried the version, the state holds the new one while the nodes run the old one. Nor does `talos_machine` read the node here: the client certificate is write-only, and its Read then [returns at once](https://github.com/siderolabs/terraform-provider-talos/blob/v0.12.0/pkg/talos/talos_machine_resource.go#L501).
-  - The machine config is what a sync would overwrite, and it shows a half-done upgrade.
-  - **Not `kubectl get nodes`,** which shows kubelets only and needs the Kubernetes API.
-- **Only when the plan touches a machine config or a node,** so a plain sync is as fast as before and doesn't depend on the nodes answering. A forgotten upgrade is caught at the next machine config change.
-  - A plan that changes only a node's VM, such as a lost node made again, reads nothing. Such a node joins on the file's version. Reopen with minor upgrades.
-- **Each node has 20 seconds,** all at once, asked once. An answer that can't be understood counts as none, and its content is never repeated, since a machine config holds the cluster's secrets.
-  - While any node answers, the nodes that answered decide, and the others are named and not checked. A dead worker doesn't hold up a change of the rest. One that comes back before the apply can still get the change. Reopen with minor upgrades.
-  - With no node answering, sync never refuses: it says before its question that it could not read the version, and goes on. The cluster is down and there is nothing to protect, or its nodes can't be reached and OpenTofu can't apply a machine config to them either. And the [recovery of every control plane on another host](../docs/runbooks/recover-every-control-plane-with-a-snapshot.md#2-where-it-comes-back) changes machine configs while nothing answers. A worker that answers counts, since it is reached through a control plane. The cost: a cluster that is up, whose nodes all miss the 20 seconds, is not checked, and OpenTofu retries each machine config for 10 minutes.
-    - The line comes before the question because it stands in for a refusal, and so it shows when the apply fails too.
-    - **Not a refusal** of a plan that changes a machine config or adds a node: it would leave that recovery no way through, since its apply does not fail by itself.
-    - **Not going on only when the plan makes every control plane's VM:** it reads more of the plan for a case this covers.
-- **One text each** for the refusal and the line, true whichever side is newer: it names the versions the nodes run and the file's, and both ways out.
-- **No override flag:** setting `kubernetes_version` back lets a change through, and `cluster tofu <cluster> -- apply` is there for the rest, as for DNS. `cluster tofu` has no guard.
+| The plan                                                               | Sync                                                                                                                                                                                                             |
+| ---------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| creates the cluster, carries only the version, or only destroys a node | reads no node, and says nothing of versions                                                                                                                                                                      |
+| makes a node, added or made again                                      | refuses if the kubelet would be a minor newer than an API server, or more than three older; a control plane also if a kubelet would be a minor newer than it, or its API server more than one minor from another |
+| changes the machine config of a running node on the file's minor       | goes on, and says before its question which nodes it moves to the file's version                                                                                                                                 |
+| changes the machine config of a running node on another minor          | refuses                                                                                                                                                                                                          |
+
+- **A node is made** when the plan makes its system disk or a new `talos_machine`. A VM that is only defined again starts on the disk it has, so it is not made ([one exception](#what-it-does-not-hold)).
+- **A node is on the file's minor** when every component its machine config names is: the API server, controller manager, scheduler and kubelet, or a worker's kubelet.
+- **A made node's kubelet is held against the API servers alone.** Once every API server is on the file's minor, a node is added or made again with no word, the kubelets still behind.
+- **A made control plane is also held against the running kubelets:** it is refused while one is on a newer minor than the file.
+- **The plan is judged whole:** one change the policy does not allow refuses all of it, and nothing is applied. A refusal comes after the plan and before the question, with or without `--apply`.
+- **Within a minor nothing is refused,** as the policy has no rule there. Where a control plane is among the nodes it names, the line says that they move together: the API may not answer for a few seconds. Seen live with one sysctl beside a patch bump: all kubelets and control-plane components changed within about 15 seconds, and the API failed for about 9 seconds.
+- **The way on a refusal names** is `autark8s cluster upgrade`, and never a run of it that `talosctl` refuses:
+  - where a node is a minor ahead of the file, it says to set `kubernetes_version` to the newest the nodes run, since no upgrade goes back a minor;
+  - where the file is two minors or more ahead of the oldest API server, controller manager or scheduler, it says to set a version of the next minor, upgrade, and go on from there, since no minor is skipped;
+  - where a changed machine config meets nodes on two minors with the file behind, it says to run the upgrade after setting the version, then sync;
+  - a made node's refusal that names an upgrade also says what to do for a lost node, since an upgrade refuses while a node doesn't answer: set `kubernetes_version` back to the oldest API server's version, which the refusal names, sync, then set it forward and upgrade.
+- **Rejected:** rules by case, such as refusing every added node while the versions differ. They are stricter than the policy within a minor, blind to it across one, and stand in the way of a recovery. Refusing within a minor blocked one too, such as taking a lost control plane out of the file.
+- **Rejected:** reporting and asking across a minor. It is upstream's own rule, and the way on is one command.
+
+### How it reads the nodes
+
+- **Each node's machine config,** with `talosctl get machineconfig`, every node at once, asked once, 20 seconds each. It answers with the Kubernetes API down. A node the plan makes is not asked.
+- **A node that does not answer is named and not checked:** those that answer decide.
+- **With no node answering, sync never refuses.** It says that it could not check the plan. A refusal would leave no way to make the control planes of a cluster that is down again. [Recovering them](../docs/runbooks/recover-every-control-plane-with-a-snapshot.md) runs through `cluster sync`.
+- **No message holds what `talosctl` said,** and a machine config holds the cluster's secrets.
+
+### What it does not hold
+
+- **A change of the version alone** restarts nothing, so it reads nothing: every node goes on running the old one.
+- **A node made again is missed** when an earlier apply stopped between making its system disk and its VM. The next plan makes only the VM, though the disk is empty and the node installs on the file's version.
 
 ## Not offered
 

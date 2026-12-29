@@ -133,7 +133,7 @@ e2e_no_new_etcd() {
 e2e_step1_names() {
   local host vms volumes found=''
   for host in "${E2E_HOSTS[@]}"; do
-    [[ $host != "${E2E_DEAD_HOST:-}" ]] || continue
+    [[ " ${E2E_DEAD_HOST:-} " != *" $host "* ]] || continue
     e2e_select_host "$host"
     vms=$(e2e_runbook "ssh root@$E2E_HOST_ADDRESS virsh list --all") || return 1
     volumes=$(e2e_runbook "ssh root@$E2E_HOST_ADDRESS 'pools=\$(virsh pool-list --all --name) || exit 1; for p in \$pools; do echo \"== \$p\"; virsh vol-list \"\$p\" || exit 1; done'") || return 1

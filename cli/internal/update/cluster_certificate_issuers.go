@@ -94,7 +94,11 @@ func migrateClusterCertificateIssuers(root, cluster string, certs project.Certif
 	hasWriter := len(writers) > 0
 
 	var changed []string
-	topoChanged, err := stateCertificateIssuers(topoPath, topoRaw, certs, hasSelfSigned, hasWriter)
+	handwritten, err := hasLegacyIssuer(filepath.Join(root, kdir))
+	if err != nil {
+		return nil, err
+	}
+	topoChanged, err := stateCertificateIssuers(topoPath, topoRaw, certs, hasSelfSigned, hasWriter, handwritten)
 	if err != nil {
 		return nil, err
 	}
@@ -102,6 +106,14 @@ func migrateClusterCertificateIssuers(root, cluster string, certs project.Certif
 		changed = append(changed, topoRel)
 	}
 
+	varsRel := path.Join(kdir, "cluster-vars.yaml")
+	varsChanged, err := updateClusterIssuer(filepath.Join(root, varsRel), topoPath)
+	if err != nil {
+		return changed, err
+	}
+	if varsChanged {
+		changed = append(changed, varsRel)
+	}
 	if !hasSelfSigned {
 		return changed, nil
 	}
@@ -113,18 +125,6 @@ func migrateClusterCertificateIssuers(root, cluster string, certs project.Certif
 	if err != nil {
 		return changed, err
 	}
-	removeEntries := make([]kustomization.Entry, 0, len(selfSignedValues))
-	for _, v := range selfSignedValues {
-		removeEntries = append(removeEntries, kustomization.Entry{List: "resources", Value: v})
-	}
-	if err := kustomization.Remove(configsPath, removeEntries...); err != nil {
-		return changed, err
-	}
-	if _, err := kustomization.Add(configsPath, []kustomization.Entry{{List: "resources", Value: entail.Folder, Comment: generatedComment}}); err != nil {
-		return changed, err
-	}
-	changed = append(changed, configsRel)
-
 	issuersBytes, err := entail.RenderClusterIssuers(certs, solvers, true)
 	if err != nil {
 		return changed, err
@@ -137,23 +137,141 @@ func migrateClusterCertificateIssuers(root, cluster string, certs project.Certif
 	if err := os.MkdirAll(filepath.Join(root, genDir), 0o755); err != nil {
 		return changed, err
 	}
+	changed = append(changed, issuersRel)
 	if err := os.WriteFile(issuersPath, issuersBytes, 0o644); err != nil {
 		return changed, err
 	}
-	changed = append(changed, issuersRel)
+	changed = append(changed, kustRel)
 	if err := os.WriteFile(filepath.Join(root, kustRel), kustBytes, 0o644); err != nil {
 		return changed, err
 	}
-	return append(changed, kustRel), nil
+	// The retired entry goes last: a run after a failed one finds its work by it.
+	changed = append(changed, configsRel)
+	if _, err := kustomization.Add(configsPath, []kustomization.Entry{{List: "resources", Value: entail.Folder, Comment: generatedComment}}); err != nil {
+		return changed, err
+	}
+	removeEntries := make([]kustomization.Entry, 0, len(selfSignedValues))
+	for _, v := range selfSignedValues {
+		removeEntries = append(removeEntries, kustomization.Entry{List: "resources", Value: v})
+	}
+	return changed, kustomization.Remove(configsPath, removeEntries...)
 }
 
-func stateCertificateIssuers(file string, raw []byte, certs project.Certificates, hasSelfSigned, hasWriter bool) (bool, error) {
-	docs, err := yamledit.Decode(raw)
-	if err != nil {
-		return false, fmt.Errorf("%s: %w", file, err)
-	}
-	if len(docs) > 0 && len(docs[0].Content) > 0 && yamledit.Key(docs[0].Content[0], "certificates") != nil {
+func hasLegacyIssuer(dir string) (bool, error) {
+	found := false
+	err := filepath.WalkDir(dir, func(file string, d fs.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		if d.IsDir() && d.Name() == entail.Folder {
+			return filepath.SkipDir
+		}
+		if !d.Type().IsRegular() || (filepath.Ext(file) != ".yaml" && filepath.Ext(file) != ".yml") {
+			return nil
+		}
+		raw, err := os.ReadFile(file)
+		if err != nil {
+			return err
+		}
+		if !bytes.Contains(raw, []byte(project.LetsEncryptDNS01)) {
+			return nil
+		}
+		docs, err := yamledit.Decode(raw)
+		if err != nil {
+			return fmt.Errorf("%s: %w", file, err)
+		}
+		for _, doc := range docs {
+			if len(doc.Content) == 0 {
+				continue
+			}
+			obj := doc.Content[0]
+			if yamledit.Scalar(obj, "kind") == "ClusterIssuer" && yamledit.Scalar(yamledit.Get(obj, "metadata"), "name") == project.LetsEncryptDNS01 {
+				found = true
+				return filepath.SkipAll
+			}
+		}
+		return nil
+	})
+	return found, err
+}
+
+func updateClusterIssuer(file, topo string) (bool, error) {
+	raw, err := os.ReadFile(file)
+	if errors.Is(err, os.ErrNotExist) {
 		return false, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	if !bytes.HasPrefix(raw, []byte(clusterSyncHeader)) {
+		return false, nil
+	}
+	data, err := os.ReadFile(topo)
+	if err != nil {
+		return false, err
+	}
+	c, err := topology.ParseCluster(topo, data)
+	if err != nil {
+		return false, err
+	}
+	issuer, err := c.ClusterIssuer()
+	if err != nil {
+		return false, err
+	}
+	docs, err := yamledit.Decode(raw)
+	if err != nil || len(docs) != 1 || len(docs[0].Content) == 0 {
+		return false, fmt.Errorf("%s: expected one generated ConfigMap", file)
+	}
+	values := yamledit.Get(docs[0].Content[0], "data")
+	if values == nil || values.Kind != yaml.MappingNode {
+		return false, fmt.Errorf("%s: expected ConfigMap data", file)
+	}
+	if yamledit.Scalar(values, "CLUSTER_ISSUER") == issuer {
+		return false, nil
+	}
+	for i := 0; i < len(values.Content); i += 2 {
+		if values.Content[i].Value == "CLUSTER_ISSUER" {
+			values.Content = slices.Delete(values.Content, i, i+2)
+			break
+		}
+	}
+	if issuer != "" {
+		values.Content = append(values.Content, &yaml.Node{Kind: yaml.ScalarNode, Tag: "!!str", Value: "CLUSTER_ISSUER"}, &yaml.Node{Kind: yaml.ScalarNode, Tag: "!!str", Value: issuer})
+	}
+	out, err := yamledit.Encode(docs)
+	if err != nil {
+		return false, err
+	}
+	return true, os.WriteFile(file, out, 0o644)
+}
+
+func stateCertificateIssuers(file string, raw []byte, certs project.Certificates, hasSelfSigned, hasWriter, handwritten bool) (bool, error) {
+	c, err := topology.ParseCluster(file, raw)
+	if err != nil {
+		return false, err
+	}
+	if c.StatesCertificates() {
+		names, err := c.CertificateIssuers()
+		if err != nil {
+			return false, err
+		}
+		if !needsLegacyDefault(names, handwritten) {
+			return false, nil
+		}
+		docs, err := yamledit.Decode(raw)
+		if err != nil {
+			return false, err
+		}
+		block := yamledit.Deref(yamledit.Get(docs[0].Content[0], "certificates"))
+		if yamledit.Key(block, "default_issuer") != nil {
+			return false, nil
+		}
+		block.Content = append(block.Content, &yaml.Node{Kind: yaml.ScalarNode, Value: "default_issuer"}, &yaml.Node{Kind: yaml.ScalarNode, Value: project.LetsEncryptDNS01})
+		out, err := yamledit.Encode(docs)
+		if err != nil {
+			return false, err
+		}
+		return true, os.WriteFile(file, out, 0o644)
 	}
 	selected := map[string]bool{}
 	if !(hasSelfSigned && !hasWriter) {
@@ -164,7 +282,7 @@ func stateCertificateIssuers(file string, raw []byte, certs project.Certificates
 	if hasSelfSigned {
 		selected[project.ReservedIssuer] = true
 	}
-	if len(selected) == 0 {
+	if len(selected) == 0 && !handwritten {
 		return false, nil
 	}
 	issuers := make([]string, 0, len(selected))
@@ -173,6 +291,9 @@ func stateCertificateIssuers(file string, raw []byte, certs project.Certificates
 	}
 	slices.Sort(issuers)
 	out := strings.TrimRight(string(raw), "\n") + "\n" + clusterIssuersComment + "certificates:\n  issuers: [" + strings.Join(issuers, ", ") + "]\n"
+	if needsLegacyDefault(issuers, handwritten) {
+		out += "  default_issuer: " + project.LetsEncryptDNS01 + "\n"
+	}
 	check, err := yamledit.Decode([]byte(out))
 	if err != nil || len(check) != 1 || len(check[0].Content) == 0 || yamledit.Get(check[0].Content[0], "certificates") == nil {
 		return false, fmt.Errorf("can't add certificates.issuers to %s: it is not one block mapping", file)
@@ -181,6 +302,13 @@ func stateCertificateIssuers(file string, raw []byte, certs project.Certificates
 		return false, err
 	}
 	return true, nil
+}
+
+func needsLegacyDefault(names []string, handwritten bool) bool {
+	if slices.Contains(names, project.LetsEncryptDNS01) {
+		return len(names) > 1
+	}
+	return handwritten
 }
 
 func readExistingSolvers(file, rel, configsRel, cluster string) ([]entail.DNS01Solver, error) {

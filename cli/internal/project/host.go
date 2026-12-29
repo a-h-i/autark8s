@@ -23,9 +23,7 @@ import (
 //go:embed host.yaml.tmpl
 var hostStarter string
 
-var hostTemplate = template.Must(template.New("host").Funcs(template.FuncMap{"quote": strconv.Quote}).Parse(hostStarter))
-
-var namePattern = regexp.MustCompile(`^[a-z][a-z0-9-]*$`)
+var hostTemplate = template.Must(template.New("host").Funcs(template.FuncMap{"name": yamlName, "quote": strconv.Quote}).Parse(hostStarter))
 
 var driveIDPattern = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._:+-]*$`)
 
@@ -53,7 +51,7 @@ func CPUsUpTo(n int) []int {
 
 // CheckNewHost verifies the destination before reading hardware or creating secrets.
 func (h Host) CheckNewHost(root string) error {
-	if err := checkName(h.Name); err != nil {
+	if err := topology.CheckName(topology.HostKind, h.Name); err != nil {
 		return err
 	}
 	if err := topology.CheckIPv4(h.Address); err != nil {
@@ -76,16 +74,6 @@ func (h Host) validateStarter() error {
 		return err
 	}
 	return h.Hardware.validate()
-}
-
-// CheckHostName refuses a name no host can have.
-func CheckHostName(name string) error { return checkName(name) }
-
-func checkName(name string) error {
-	if !namePattern.MatchString(name) {
-		return fmt.Errorf("name %q: lower-case letters, digits and dashes, starting with a letter", name)
-	}
-	return nil
 }
 
 func (hw Hardware) validate() error {

@@ -23,6 +23,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/a-h-i/autark8s/dev-platform/internal/serve"
 	"github.com/a-h-i/autark8s/dev-platform/protocol"
 	"golang.org/x/crypto/ssh"
 	"golang.org/x/crypto/ssh/knownhosts"
@@ -542,7 +543,7 @@ func (gitService) start(ctx context.Context, e *Engine, ns namespaceRecord, rest
 	}
 	if err := e.syncGit(ctx, server, ns.Name); err != nil {
 		return errors.Join(reworded(err, func(message string) string {
-			return fmt.Sprintf("namespace %s's Git service did not take its keys and repositories, and is stopped: %s", ns.Name, message)
+			return fmt.Sprintf("the engine could not confirm that namespace %s's Git service took its keys and repositories: %s", ns.Name, message)
 		}), e.stopUnit(ctx, unit))
 	}
 	return nil
@@ -564,7 +565,7 @@ func (e *Engine) applyGit(ctx context.Context, ns namespaceRecord, rec serviceRe
 // gitNotApplied rewords a failure to sync a namespace's Git service after a change the record holds.
 func gitNotApplied(err error, recorded, namespace string) error {
 	return reworded(err, func(message string) string {
-		return fmt.Sprintf("%s, but namespace %s's Git service did not take it: %s. To finish, run the same command again", recorded, namespace, message)
+		return fmt.Sprintf("%s, but the engine could not confirm that namespace %s's Git service took it: %s. To finish, run the same command again", recorded, namespace, message)
 	})
 }
 
@@ -703,6 +704,8 @@ func (e *Engine) RemoveRepository(ctx context.Context, name, repository string) 
 		if err := e.store.inTx(ctx, func(tx storeTx) error { return tx.putRepository(ctx, name, repository, repositoryRemoving) }); err != nil {
 			return nil, err
 		}
+	} else {
+		serve.NothingRemoved(ctx)
 	}
 	if err := e.applyGit(ctx, ns, rec); err != nil {
 		return nil, gitNotApplied(err, "repository "+repository+" is marked as removed", name)
@@ -800,12 +803,18 @@ func (e *Engine) RemoveGitKey(ctx context.Context, name, keyName string) ([]prot
 	if err != nil {
 		return nil, err
 	}
-	if err := e.store.inTx(ctx, func(tx storeTx) error { return tx.removeGitKey(ctx, name, keyName) }); err != nil {
+	if err := e.store.inTx(ctx, func(tx storeTx) error {
+		removed, err := tx.removeGitKey(ctx, name, keyName)
+		if err == nil && !removed {
+			serve.NothingRemoved(ctx)
+		}
+		return err
+	}); err != nil {
 		return nil, err
 	}
 	if err := e.applyGit(ctx, ns, rec); err != nil {
 		return nil, reworded(err, func(message string) string {
-			return fmt.Sprintf("Git key %s is removed from the record, but namespace %s's Git service still has it: %s. To finish, run the same command again, or stop the service with autark8s-dev service stop git --namespace %s",
+			return fmt.Sprintf("Git key %s is removed from the record, but namespace %s's Git service may still accept it: %s. To finish, run the same command again, or stop the service with autark8s-dev service stop git --namespace %s",
 				keyName, name, message, name)
 		})
 	}

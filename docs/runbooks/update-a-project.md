@@ -9,32 +9,36 @@ A v0.0 project's CLI has no `update`: its first update needs v0.1's or a newer C
 
 ## 1. The first update of an older project
 
-It needs the GitHub CLI (`gh`), installed and logged in. A v0.0 project's CLI doesn't know `update`, so the CLI of the release these docs describe, `@AUTARK8S_TAG@`, is started by hand. From then on, the project's own CLI runs `update`. mise installs it without checking who built it, so check the archive first.
+It needs the GitHub CLI (`gh`), installed and logged in. A v0.0 project's CLI doesn't know `update`, so the CLI of the release these docs describe, `@AUTARK8S_TAG@`, is started by hand. From then on, the project's own CLI runs `update`. Check that the release workflow built the archive before you run it.
 
-1. **Download the CLI's archive** of `@AUTARK8S_TAG@` for your machine (`<os>` is `linux` or `darwin`; `<arch>` is `amd64` or `arm64`):
+1. **Download the CLI's archive** of `@AUTARK8S_TAG@` for your machine (`<os>` is `linux` or `darwin`; `<arch>` is `amd64` or `arm64`) into a fresh private directory:
 
    ```sh
-   gh release download @AUTARK8S_TAG@ --repo a-h-i/autark8s --pattern 'autark8s-*-<os>-<arch>.tar.gz' --dir /tmp/autark8s-cli
+   cli_dir="$(mktemp -d)" &&
+     printf '%s\n' "$cli_dir" &&
+     gh release download @AUTARK8S_TAG@ --repo a-h-i/autark8s --pattern 'autark8s-*-<os>-<arch>.tar.gz' --dir "$cli_dir"
    ```
 
 2. **Verify it** against the release workflow and the release's tag:
 
    ```sh
-   gh attestation verify /tmp/autark8s-cli/autark8s-*-<os>-<arch>.tar.gz --repo a-h-i/autark8s \
+   gh attestation verify "${cli_dir:?}"/autark8s-*-<os>-<arch>.tar.gz --repo a-h-i/autark8s \
      --signer-workflow a-h-i/autark8s/.github/workflows/release.yaml --source-ref refs/tags/@AUTARK8S_TAG@
    ```
 
    - Expected: it exits with status 0 (in a terminal it prints `Verification succeeded!`). Anything else, stop, and don't run it: [a failed check](#what-update-verifies) says what to do.
 
-3. **Run the update with that release's CLI,** from the project's root:
+3. **Unpack and run that CLI** from the project's root, then remove `"$cli_dir"`:
 
    ```sh
-   MISE_MINIMUM_RELEASE_AGE=0 mise exec autark8s@@AUTARK8S_TAG@ -- autark8s update
+   tar -xzf "${cli_dir:?}"/autark8s-*-<os>-<arch>.tar.gz -C "${cli_dir:?}" &&
+     "${cli_dir:?}"/bin/autark8s update &&
+     rm -rf -- "${cli_dir:?}"
    ```
 
-   - `MISE_MINIMUM_RELEASE_AGE=0` is needed because mise waits a day after a release before it installs it, and the project doesn't exempt `autark8s` from that wait until this update writes the setting. It is safe here because step 2 checked the archive.
-   - It must run in the project: outside it, mise doesn't know the `autark8s` name.
    - That run is `update` itself: what section 2 says from its step 2 on is what it does.
+   - If `update` stops, `"$cli_dir"` stays: in a new shell, set `cli_dir=<printed path>` first, then run `"${cli_dir:?}"/bin/autark8s update --continue` or `--abort` instead of the `mise exec` commands it prints, and remove it with `rm -rf -- "${cli_dir:?}"` once the update ends.
+   - If the path is unknown or the directory is gone before you resume, repeat steps 1 and 2 and unpack the archive (`tar -xzf "${cli_dir:?}"/autark8s-*-<os>-<arch>.tar.gz -C "${cli_dir:?}"`) first.
 
 ## 2. The update
 
@@ -104,7 +108,10 @@ give up: mise exec autark8s@v0.2.0 -- autark8s update --abort
 1. **Fix the files.** In a file with a conflict, git's markers hold three versions of each part it could not merge: `<<<<<<< ours` is yours, `||||||| <release>` is the file as the release you came from shipped it, and `>>>>>>> <version>` as the version ships it. Keep what you need of both and delete the markers.
    - **`conflict: line <n> has …`** is a setting of yours that the version ended, in a file the update doesn't change. There are no markers: do what the line says. Only files that git tracks are searched.
    - **`sops could not take out …`** says why: without the age key of one of the file's recipients, go on where that key is. For any other reason, such as a file that was edited without sops, sops' own message is above it.
-2. **Go on** with the first command. There is nothing to stage, and don't commit: it commits the version, with every other change to a tracked file, and goes on. It names any file still unfixed, refuses a pin on a folder, and refuses when `HEAD` has moved since the stop; `git reset --soft <commit>`, the one it names, undoes your commits. A later version can stop again, and a version deployed on its own ends the update after `--continue` as it does after `update` (section 2, step 6).
+2. **Go on** with the first command. Don't commit.
+   - **After `stopped at`,** there is nothing to stage: it commits the version, with every other change to a tracked file, and goes on.
+   - **After `failed at`,** for a version that had not stopped before, it runs the version's steps again, commits the files they changed and whatever you staged, and goes on. It refuses, naming them, while a tracked file that no step changed has unstaged changes: `git add <file>` commits yours with the version, and `git stash push -- <file>` leaves it out, for `git stash pop` after the update. Name the files: a bare `git stash` takes the update's changes too. Your edit to a file that a step changed needs no staging and is committed with it, unless the step writes the file again, as it does `mise.lock`.
+   - **Either way,** it names any file still unfixed, refuses a pin on a folder, and refuses when `HEAD` has moved since the stop; `git reset --soft <commit>`, the one it names, undoes your commits. A later version can stop again, and a version deployed on its own ends the update after `--continue` as it does after `update` (section 2, step 6).
 3. **Or give up** with the second command. It discards the stopped version's changes: every file a step of that version changed, and your fixes to them, go back to what the last commit holds. It removes the files the version's steps created, checks out where the update started, and deletes the branch with its commits. It refuses, naming them, while a tracked file that no step of the version changed differs from `HEAD`: commit, stash or undo your change first. A file still untracked at the stopped version stays, even one a step edited, unless a step created it.
 
 - **Another `update` is refused** while one is stopped: it names the branch and the version, and prints the two commands. `--continue` and `--abort` with no update stopped are refused too, and take no `--to`.
@@ -113,6 +120,8 @@ give up: mise exec autark8s@v0.2.0 -- autark8s update --abort
 ## 3. Merging, and what moves when
 
 What happens to the branch is yours: merge it, squash it, open a pull request, or leave it. `update` pushes nothing.
+
+Run a cluster's sync with no [Kubernetes upgrade](../procedures/upgrade-kubernetes.md) open: every node runs the file's `kubernetes_version`.
 
 | What                               | Moves when                                                                                                   |
 | ---------------------------------- | ------------------------------------------------------------------------------------------------------------ |

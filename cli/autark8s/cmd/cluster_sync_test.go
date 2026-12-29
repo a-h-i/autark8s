@@ -55,7 +55,7 @@ case "$name" in
 init) [ ! -e `+p.answers+`/lock ] || echo new >>"`+p.root+`/tofu/clusters/ci/.terraform.lock.hcl" ;;
 plan) for a; do case "$a" in -out=*) echo saved >"${a#-out=}" ;; esac; done; echo "THE PLAN"; cat `+p.answers+`/stderr >&2 2>/dev/null ;;
 show) for last; do :; done; [ "$(cat "$last")" = saved ] || exit 9; cat `+p.answers+`/plan.json 2>/dev/null || echo '{"format_version":"1.2"}' ;;
-apply) for last; do :; done; [ "$(cat "$last")" = saved ] || exit 9; cat `+p.answers+`/apply-says 2>/dev/null ;;
+apply) for last; do :; done; [ "$(cat "$last")" = saved ] || exit 9; echo "THE APPLY" ;;
 state-pull) cat `+p.answers+`/state.json 2>/dev/null ;;
 state-rm) shift 2; [ "$1" = -no-color ] || exit 8; shift; echo "$*" >>`+p.answers+`/removed; cat `+p.answers+`/state-rm-out 2>/dev/null ;;
 esac
@@ -230,7 +230,7 @@ func TestSyncOnlyShowsATopologyEditUntilItIsAgreedTo(t *testing.T) {
 		if err != nil || !slices.Equal(p.calls(t), []string{"tofu:init", "tofu:plan", "tofu:show", "tofu:apply"}) {
 			t.Errorf("%v, ran %v", err, p.calls(t))
 		}
-		contains(t, out, append(would, "created "+syncedFolder+"storage-classes.yaml", "commit and push")...)
+		contains(t, out, append(would, "THE APPLY", "created "+syncedFolder+"storage-classes.yaml", "commit and push")...)
 		contains(t, p.files(t), "autark8s/controllers/topolvm", "kind: StorageClass")
 		if _, err := p.sync(t, noTerminal(), "--check"); err != nil {
 			t.Error(err)
@@ -380,6 +380,8 @@ func TestSyncNamesEachVolumeThePlanDeletesBeforeItApplies(t *testing.T) {
 		deletesTitle      = "this deletes volumes of ci:\n"
 		replacesTitle     = "this replaces volumes of ci:\n"
 	)
+	// A replaced system disk makes its node again, so sync asks the others, and none here answers.
+	remade := map[string]bool{"created before it deletes": true, "a replaced control plane": true}
 	for name, c := range map[string]struct {
 		changes []string
 		says    string
@@ -410,12 +412,16 @@ func TestSyncNamesEachVolumeThePlanDeletesBeforeItApplies(t *testing.T) {
 			p := newSyncProject(t, noDisk)
 			p.answer(t, "plan", "2")
 			p.answer(t, "plan.json", `{"format_version":"1.2","resource_changes":[`+strings.Join(c.changes, ",")+`]}`)
+			shows := manualDNS + "THE PLAN\n"
+			if remade[name] {
+				shows += "could not read the Kubernetes version of any node of ci: this plan is not checked against it.\n"
+			}
 			out, err := p.sync(t, noTerminal())
-			if err != nil || out != manualDNS+"THE PLAN\n"+c.says+dryRunMessage+"\n" {
+			if err != nil || out != shows+c.says+dryRunMessage+"\n" {
 				t.Errorf("the dry run: %v:\n%s", err, out)
 			}
 			out, err = p.sync(t, noTerminal(), "--apply")
-			if err != nil || !strings.HasPrefix(out, manualDNS+"THE PLAN\n"+c.says) || !slices.Contains(p.calls(t), "tofu:apply") {
+			if err != nil || !strings.HasPrefix(out, shows+c.says) || !slices.Contains(p.calls(t), "tofu:apply") {
 				t.Errorf("the apply: %v, ran %v:\n%s", err, p.calls(t), out)
 			}
 		})

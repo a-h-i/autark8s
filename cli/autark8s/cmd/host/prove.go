@@ -10,6 +10,7 @@ import (
 	"github.com/a-h-i/autark8s/cli/autark8s/cmd/completion"
 	"github.com/a-h-i/autark8s/cli/autark8s/cmd/flags"
 	"github.com/a-h-i/autark8s/cli/internal/prove"
+	"github.com/a-h-i/autark8s/cli/internal/topology"
 )
 
 func proveCommand() *cobra.Command {
@@ -30,7 +31,8 @@ func proveMirrorCommand() *cobra.Command {
 			"every array on the system drives is RAID1, running, with a member up on every system drive and no rebuild under way; " +
 			"the root, `/boot`, `/boot/efi` and each volume group on the system array sit on those arrays; " +
 			"the boot loader is on every system drive: on BIOS the same core image on each, on UEFI an active entry in the firmware's boot order for each drive's EFI partition, and none of this system's for a partition that is gone; " +
-			"and `/etc/mdadm.conf` names every array and `mdmonitor` is active. Otherwise it prints one line, `FAIL:` and what is wrong, and exits 1.\n\n" +
+			"and `/etc/mdadm.conf` names every array and `mdmonitor` is active. Otherwise it prints one line, `FAIL:` and what is wrong, and exits 1. " +
+			"A `WARNING:` before `PASS` names each member with places the array can't read.\n\n" +
 			"`--degraded <drive id>` proves the host after that drive of the system array was failed, removed or replaced by a blank one: " +
 			"every array lacks exactly its member on that drive, runs, and the boot loader is checked on the other drives only.\n\n" +
 			"The drives are the host file's ids; nothing is found by an array's or a kernel name. " +
@@ -44,6 +46,9 @@ func proveMirrorCommand() *cobra.Command {
 				return err
 			}
 			if err := checkHosts(env.Root(), args); err != nil {
+				return err
+			}
+			if err := topology.RefusedName(env.Root(), topology.HostKind, args[0]); err != nil {
 				return err
 			}
 			return prove.Mirror(cmd.Context(), env, args[0], degraded, cmd.OutOrStdout(), cmd.ErrOrStderr())

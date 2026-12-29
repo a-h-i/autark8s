@@ -7,15 +7,15 @@
 #        tests/e2e/run host [--keep] [--break install|configure|trust|vms]
 #        tests/e2e/run cluster [--keep] [--break nodes|flux|commit|oidc|bundle]
 #        tests/e2e/run cluster-3-cp [--keep] [--break etcd]
-#        tests/e2e/run upgrade [--keep] [--break sync|config|node|dryrun|interrupt|resume|again|after|settled]
+#        tests/e2e/run upgrade [--keep] [--break sync|skew|dryrun|interrupt|resume|again|settled]
 #        tests/e2e/run move [--keep] [--break etcd|nodes|flux|api|disk|gone|settled|replace]
 #        tests/e2e/run move3 [--keep] [--break quorum|etcd|nodes|pods|flux|api|disk|gone|settled|replace|newhost]
 #        tests/e2e/run lost3 [--keep] [--break loss|quorum|plan|nodes|pods|flux|settled|cilium]
 #        tests/e2e/run quorum [--keep] [--break loss|snapshot|start|begun|alone]
-#        tests/e2e/run survivor [--keep] [--break snapshot|gone|recover|object|secret|claim|gap|plan|etcd|pod|settled]
+#        tests/e2e/run survivor [--dead moved|dropped|mixed] [--keep] [--break snapshot|gone|recover|object|secret|claim|gap|plan|etcd|pod|settled|dead|dropped]
 #        tests/e2e/run restore [--keep] [--break down|bootstrap|recover|kubelet|nodes|pods|flux|object|marker|secret|mint|nosnapshot|sync]
-#        tests/e2e/run lost [--three] [--keep] [--break down|bootstrap|recover|kubelet|nodes|pods|scheduling|flux|object|marker|secret|claim|mint|nosnapshot|sync|join]
-#        tests/e2e/run rebuild [--three] [--keep] [--break down|bootstrap|etcd|worker|nodes|flux|pods|lost|data|sync|join]
+#        tests/e2e/run lost [--three [--dead moved]] [--keep] [--break down|bootstrap|recover|kubelet|nodes|pods|scheduling|flux|object|marker|secret|claim|mint|nosnapshot|sync|join|dead]
+#        tests/e2e/run rebuild [--three [--dead moved]] [--keep] [--break down|bootstrap|etcd|worker|nodes|flux|pods|lost|data|sync|join|dead]
 #        tests/e2e/run deadhost [--keep] [--break off|remove|plan|etcd|nodes|dns|flux|pods|settled|object]
 #        tests/e2e/run deadhost-snapshot [--keep] [--break off|remove|plan|dropped|etcd|nodes|dns|flux|pods|settled|object|marker|secret|claim]
 #        tests/e2e/run deadhost-no-snapshot [--keep] [--break off|remove|plan|etcd|nodes|dns|flux|pods|settled|lost|data]
@@ -46,15 +46,13 @@
 #   cluster-3-cp  is cluster on a copy with three control planes on three hosts (tests/e2e/three.sh), and also judges:
 #     etcd     etcd has a voting member on each control plane, and the three answer, naming one leader without an error
 #   upgrade   runs cluster on the same three control planes at Kubernetes v1.37.3, then sets v1.37.4 in the copy (tests/e2e/upgrade.sh), and judges:
-#     sync       a sync with the new version leaves every node on the old one, with no component restarted, and says the upgrade is left
-#     config     a sync that also adds a sysctl patch is refused, and no node gets the patch or restarts a component
-#     node       a dry run that also adds a second worker is refused and names it
+#     sync       a sync with the new version leaves every node on the old one, with no component restarted
+#     skew       a dry run with a patch of every node names the nodes it would move, and one with the file a minor behind is refused
 #     dryrun     cluster upgrade without --apply shows each component's change on each node, and every node stays
 #     interrupt  an upgrade interrupted after the first API server fails, lists what is done, and leaves no talosctl
 #     resume     the next run finishes, every node runs the new version, and the last lines confirm it and name sync
 #     again      a run with nothing left shows no update line and restarts no component
-#     after      the sysctl patch then applies, every component stays on the new version, and sync says nothing of the upgrade
-#     settled    a sync after that changes nothing
+#     settled    a sync after the upgrade changes nothing
 #   move      runs cluster, then moves the small cluster's control plane to the second host by the commands of
 #             docs/runbooks/move-a-control-plane.md, in the copy, and judges:
 #     etcd      etcd has one member, the new control plane, after the reset
@@ -113,6 +111,11 @@
 #     settled    a sync after that changes nothing
 #             It also judges, with no break of its own, that the gate stops at a VM that is shut off, at a disk without its VM and at a silent host,
 #             and that the page refuses the plans that start an old VM, meet an old disk, or replace talos_cluster or a system disk.
+#             With --dead the servers of the two lose their power for good, and both control planes move to a fourth host or are dropped;
+#             with mixed one dies with its server, and the other is lost on a host that answers
+#             (tests/e2e/deadquorum.sh). It adds the breaks:
+#     dead       sync makes a plan once no dead host is in the project
+#     dropped    the dropped control planes are in neither the topology nor the cluster
 #   restore   runs cluster, then destroys the etcd data of the small cluster's only control plane and restores it from a snapshot by the
 #             commands of docs/runbooks/restore-etcd-after-quorum-is-lost.md, and judges:
 #     down       after the wipe etcd waits without data and the API does not answer
@@ -243,15 +246,15 @@ usage="usage: tests/e2e/run services [--keep] [--break trust|state|repository|is
        tests/e2e/run host [--keep] [--break install|configure|trust|vms]
        tests/e2e/run cluster [--keep] [--break nodes|flux|commit|oidc|bundle]
        tests/e2e/run cluster-3-cp [--keep] [--break etcd]
-       tests/e2e/run upgrade [--keep] [--break sync|config|node|dryrun|interrupt|resume|again|after|settled]
+       tests/e2e/run upgrade [--keep] [--break sync|skew|dryrun|interrupt|resume|again|settled]
        tests/e2e/run move [--keep] [--break etcd|nodes|flux|api|disk|gone|settled|replace]
        tests/e2e/run move3 [--keep] [--break quorum|etcd|nodes|pods|flux|api|disk|gone|settled|replace|newhost]
        tests/e2e/run lost3 [--keep] [--break loss|quorum|plan|nodes|pods|flux|settled|cilium]
        tests/e2e/run quorum [--keep] [--break loss|snapshot|start|begun|alone]
-       tests/e2e/run survivor [--keep] [--break snapshot|gone|recover|object|secret|claim|gap|plan|etcd|pod|settled]
+       tests/e2e/run survivor [--dead moved|dropped|mixed] [--keep] [--break snapshot|gone|recover|object|secret|claim|gap|plan|etcd|pod|settled|dead|dropped]
        tests/e2e/run restore [--keep] [--break down|bootstrap|recover|kubelet|nodes|pods|flux|object|marker|secret|mint|nosnapshot|sync]
-       tests/e2e/run lost [--three] [--keep] [--break down|bootstrap|recover|kubelet|nodes|pods|scheduling|flux|object|marker|secret|claim|mint|nosnapshot|sync|join]
-       tests/e2e/run rebuild [--three] [--keep] [--break down|bootstrap|etcd|worker|nodes|flux|pods|lost|data|sync|join]
+       tests/e2e/run lost [--three [--dead moved]] [--keep] [--break down|bootstrap|recover|kubelet|nodes|pods|scheduling|flux|object|marker|secret|claim|mint|nosnapshot|sync|join|dead]
+       tests/e2e/run rebuild [--three [--dead moved]] [--keep] [--break down|bootstrap|etcd|worker|nodes|flux|pods|lost|data|sync|join|dead]
        tests/e2e/run deadhost [--keep] [--break off|remove|plan|etcd|nodes|dns|flux|pods|settled|object]
        tests/e2e/run deadhost-snapshot [--keep] [--break off|remove|plan|dropped|etcd|nodes|dns|flux|pods|settled|object|marker|secret|claim]
        tests/e2e/run deadhost-no-snapshot [--keep] [--break off|remove|plan|etcd|nodes|dns|flux|pods|settled|lost|data]
@@ -269,7 +272,7 @@ case $E2E_STAGE in
     E2E_HOSTS=(small-host small-host-2 small-host-3) E2E_HOST_MEMORY_MIB=${caller_memory:-34816} E2E_HOST_DISK_GIB=${caller_disk:-48}
     ;;
   upgrade)
-    breaks='sync|config|node|dryrun|interrupt|resume|again|after|settled' range=documentation
+    breaks='sync|skew|dryrun|interrupt|resume|again|settled' range=documentation
     E2E_HOSTS=(small-host small-host-2 small-host-3) E2E_HOST_MEMORY_MIB=${caller_memory:-34816} E2E_HOST_DISK_GIB=${caller_disk:-48}
     ;;
   move) breaks='etcd|nodes|flux|api|disk|gone|settled|replace' range=documentation ;;
@@ -331,7 +334,7 @@ case $E2E_STAGE in
   *) e2e_die "$usage" ;;
 esac
 shift
-keep=false E2E_THREE=false E2E_BREAK='' E2E_ON_KEEP='' E2E_STEP_PID=''
+keep=false E2E_THREE=false E2E_DEAD='' E2E_BREAK='' E2E_ON_KEEP='' E2E_STEP_PID=''
 while [[ $# -gt 0 ]]; do
   case $1 in
     --keep)
@@ -343,6 +346,29 @@ while [[ $# -gt 0 ]]; do
       E2E_THREE=true breaks+='|join'
       E2E_HOSTS=(small-host small-host-2 small-host-3) E2E_HOST_MEMORY_MIB=${caller_memory:-34816} E2E_HOST_DISK_GIB=${caller_disk:-48}
       shift
+      ;;
+    --dead)
+      case $E2E_STAGE:$E2E_THREE:${2:-} in
+        survivor:false:moved)
+          breaks='snapshot|recover|object|secret|claim|gap|plan|pod|settled|dead|etcd'
+          E2E_HOSTS=(small-host small-host-2 small-host-3 small-host-4) E2E_LARGE_HOSTS=(small-host-2 small-host-4)
+          E2E_HOST_MEMORY_MIB=${caller_memory:-51200} E2E_HOST_DISK_GIB=${caller_disk:-64}
+          ;;
+        survivor:false:mixed)
+          breaks='snapshot|recover|object|secret|claim|gap|plan|pod|settled|dead|etcd'
+          E2E_HOSTS=(small-host small-host-2 small-host-3 small-host-4)
+          E2E_HOST_MEMORY_MIB=${caller_memory:-43008} E2E_HOST_DISK_GIB=${caller_disk:-64}
+          ;;
+        survivor:false:dropped) breaks='snapshot|recover|object|secret|claim|gap|plan|pod|settled|dead|dropped' ;;
+        lost:true:moved | rebuild:true:moved)
+          breaks+='|dead'
+          E2E_HOSTS=(small-host small-host-2 small-host-3 small-host-4)
+          E2E_HOST_MEMORY_MIB=${caller_memory:-43008} E2E_HOST_DISK_GIB=${caller_disk:-64}
+          ;;
+        *) e2e_die "$usage" ;;
+      esac
+      E2E_DEAD=$2
+      shift 2
       ;;
     --break)
       [[ -n $breaks && ${2:-} =~ ^($breaks)$ ]] || e2e_die "$usage"
@@ -525,6 +551,18 @@ if [[ $E2E_STAGE == quorum ]]; then
   # shellcheck source=tests/e2e/quorum.sh
   source "$here/quorum.sh"
   e2e_quorum_stage
+fi
+if [[ -n $E2E_DEAD ]]; then
+  for part in quorum move move3 lost3 lost rebuild survivor deadhost deadquorum; do
+    # shellcheck source=/dev/null
+    source "$here/$part.sh"
+  done
+  if [[ $E2E_STAGE == survivor ]]; then
+    e2e_deadquorum_survivor
+  else
+    e2e_deadquorum_all
+  fi
+  exit 0
 fi
 if [[ $E2E_STAGE == survivor ]]; then
   for part in quorum move lost survivor; do

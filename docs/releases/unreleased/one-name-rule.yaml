@@ -1,0 +1,13 @@
+component: Breaking
+kind: cli
+body: |-
+  A command that takes a cluster, host or vSwitch from its file now refuses the file when its name is not lower-case letters, digits and dashes starting with a letter, such as `Ci.yaml`, or when its `name` is not its file name, such as `ci.yaml` with `name: other` or with no `name`. `autark8s check` refused both already. `autark8s host capacity` and some checks read the files on their own, and do not refuse a name.
+
+  A file you did not name can stop a command. One cluster file like that stops every `cluster add` and every `host remove`. One vSwitch file stops every `cluster add` too, and `cluster sync` for every cluster, `--check` and `--files-only` included. Where a cluster of the project is the ingest, a wrong name in another cluster's file can stop the commands that make or change the ingest's list of users: with `obs` as the ingest and `ci.yaml` with `name: other`, `autark8s cluster sync obs` is refused for `ci.yaml`.
+
+  A cluster that runs under a bad name keeps running, but it can't be renamed in place, and this release's commands refuse it. The name is held in its file and its `name`, the files that list it, `autark8s.yaml`, the cluster's folders and secrets, its VMs and its OpenTofu state.
+custom:
+  Title: |-
+    A cluster, host or vSwitch file with a bad name, or with another name, is refused.
+  Action: |-
+    before updating, run `autark8s check --only topology-schema` and correct every file it lists; it lists the files Git does not ignore. Where a `name` differs from the file name, correct the one that is wrong. Rename a bad name by hand only for something never built; `autark8s update` renames nothing. For a cluster that runs under a bad name, stay on the release you have, move to a cluster with an allowed name, then update.

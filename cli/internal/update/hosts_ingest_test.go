@@ -263,7 +263,7 @@ func TestWithoutAKeyTheUpdateStopsAndGoesOnWhereThereIsOne(t *testing.T) {
 	}
 }
 
-func TestAnUpdateCutOffRightAfterSopsWroteStillCommitsTheHostsFile(t *testing.T) {
+func TestAnUpdateCutOffRightAfterSopsWroteCommitsTheHostsFileOnceItIsStaged(t *testing.T) {
 	t.Parallel()
 	root := newProject(t, "v0.2.4", "a")
 	ada := newIdentity(t)
@@ -283,6 +283,10 @@ func TestAnUpdateCutOffRightAfterSopsWroteStillCommitsTheHostsFile(t *testing.T)
 		t.Error("the update was not cut off")
 	}()
 
+	if _, err := runWith(t, root, o, update.Continue); err == nil || !strings.HasSuffix(err.Error(), "run --continue again:\n  "+hostsFile) {
+		t.Fatalf("got %v, want a refusal that names %s", err, hostsFile)
+	}
+	git(t, root, "add", hostsFile)
 	if res, err := runWith(t, root, o, update.Continue); err != nil {
 		t.Fatalf("%v\n%s", err, res.out)
 	}
@@ -337,6 +341,19 @@ func TestAFileGitDoesNotTrackIsNoConflict(t *testing.T) {
 	}
 	if res, err := runUpdate(t, root, toV030(t, "")); err != nil {
 		t.Fatalf("%v\n%s", err, res.out)
+	}
+}
+
+func TestATrackedLinkToAFolderIsNoConflict(t *testing.T) {
+	t.Parallel()
+	root := newProject(t, "v0.2.4", "a")
+	if err := os.Symlink("ansible", filepath.Join(root, "link")); err != nil {
+		t.Fatal(err)
+	}
+	git(t, root, "add", "link")
+	git(t, root, "commit", "-q", "-m", "a link to a folder")
+	if files, err := (update.HostsAddress{}).Apply(update.Env{Root: root}); err != nil || len(files) > 0 {
+		t.Errorf("changed %v, %v", files, err)
 	}
 }
 

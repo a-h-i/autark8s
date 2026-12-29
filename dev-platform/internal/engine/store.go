@@ -817,9 +817,8 @@ func (t storeTx) insertGitKey(ctx context.Context, namespace string, k gitKeyRec
 	return err
 }
 
-func (t storeTx) removeGitKey(ctx context.Context, namespace, name string) error {
-	_, err := t.tx.ExecContext(ctx, "DELETE FROM git_keys WHERE namespace = ? AND name = ?", namespace, name)
-	return err
+func (t storeTx) removeGitKey(ctx context.Context, namespace, name string) (bool, error) {
+	return removedRow(ctx, t.tx, "DELETE FROM git_keys WHERE namespace = ? AND name = ?", namespace, name)
 }
 
 // oidcUserRecord is a user of a namespace's OIDC service as the store holds it; Roles are in order, each once.
@@ -856,9 +855,8 @@ func (t storeTx) insertOIDCUser(ctx context.Context, namespace string, u oidcUse
 	return err
 }
 
-func (t storeTx) removeOIDCUser(ctx context.Context, namespace, name string) error {
-	_, err := t.tx.ExecContext(ctx, "DELETE FROM oidc_users WHERE namespace = ? AND name = ?", namespace, name)
-	return err
+func (t storeTx) removeOIDCUser(ctx context.Context, namespace, name string) (bool, error) {
+	return removedRow(ctx, t.tx, "DELETE FROM oidc_users WHERE namespace = ? AND name = ?", namespace, name)
 }
 
 // certificateRecord is the certificate the engine got from a namespace's ACME service for a service of its own.
@@ -938,4 +936,13 @@ func (t storeTx) setCARemoving(ctx context.Context) error {
 func (t storeTx) removeCA(ctx context.Context) error {
 	_, err := t.tx.ExecContext(ctx, "DELETE FROM ca")
 	return err
+}
+
+func removedRow(ctx context.Context, tx *sql.Tx, query, namespace, name string) (bool, error) {
+	result, err := tx.ExecContext(ctx, query, namespace, name)
+	if err != nil {
+		return false, err
+	}
+	n, err := result.RowsAffected()
+	return n > 0, err
 }

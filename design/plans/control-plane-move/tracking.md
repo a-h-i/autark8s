@@ -9,18 +9,18 @@ Each page's state, then every open item, as read on `main` on 2026-12-26. An ite
 
 All are published.
 
-| Page                                                         | Stage                                                   | Not proven or not covered                                                                     |
-| ------------------------------------------------------------ | ------------------------------------------------------- | --------------------------------------------------------------------------------------------- |
-| `troubleshooting/control-plane-failed.md`                    | parts, by `quorum`                                      | its questions are run by no stage. Several lost, with a host gone for good, have no steps yet |
-| `troubleshooting/control-plane-vm-stopped.md`                | `quorum`                                                | what an operator answers in step 1, and an old VM that comes back after a recovery            |
-| `runbooks/move-a-control-plane.md`                           | `move`, `move3`                                         | what the old VM does if a sync starts it again                                                |
-| `runbooks/replace-a-control-plane-while-etcd-has-quorum.md`  | `lost3`                                                 | another host than the lost one's: the page stops the reader                                   |
-| `runbooks/restore-etcd-after-quorum-is-lost.md`              | `restore`, `survivor`                                   | an etcd that is broken rather than wiped                                                      |
-| `runbooks/recover-every-control-plane-with-a-snapshot.md`    | `lost`, also `--three`, `deadhost-snapshot`             | another host while the old one lives was run once by hand                                     |
-| `runbooks/recover-every-control-plane-without-a-snapshot.md` | `rebuild`, also `--three`, `deadhost-no-snapshot`       | another host while the old one lives                                                          |
-| `runbooks/remove-a-host-that-is-gone-for-good.md`            | `deadhost`, `deadhost-snapshot`, `deadhost-no-snapshot` | its last step, the erased drives; a dropped control plane; data disks                         |
-| `procedures/start-etcd-from-a-snapshot.md`                   | `restore`, `lost`                                       | more than one worker                                                                          |
-| `procedures/take-an-etcd-snapshot.md`                        | `restore`, `lost`                                       |                                                                                               |
+| Page                                                         | Stage                                                                                                       | Not proven or not covered                                                                   |
+| ------------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------- |
+| `troubleshooting/control-plane-failed.md`                    | parts, by `quorum`                                                                                          | its questions are run by no stage                                                           |
+| `troubleshooting/control-plane-vm-stopped.md`                | `quorum`                                                                                                    | what an operator answers in step 1, and an old VM that comes back after a recovery          |
+| `runbooks/move-a-control-plane.md`                           | `move`, `move3`                                                                                             | what the old VM does if a sync starts it again                                              |
+| `runbooks/replace-a-control-plane-while-etcd-has-quorum.md`  | `lost3`                                                                                                     | another host than the lost one's: the page stops the reader                                 |
+| `runbooks/restore-etcd-after-quorum-is-lost.md`              | `restore`, `survivor`, also `--dead`                                                                        | an etcd that is broken rather than wiped                                                    |
+| `runbooks/recover-every-control-plane-with-a-snapshot.md`    | `lost`, also `--three` and `--dead`, `deadhost-snapshot`                                                    | another host while the old one lives was run once by hand                                   |
+| `runbooks/recover-every-control-plane-without-a-snapshot.md` | `rebuild`, also `--three` and `--dead`, `deadhost-no-snapshot`                                              | another host while the old one lives                                                        |
+| `runbooks/remove-a-host-that-is-gone-for-good.md`            | `deadhost`, `deadhost-snapshot`, `deadhost-no-snapshot`, and `survivor`, `lost` and `rebuild` with `--dead` | its last step, the erased drives; a dropped control plane while etcd has quorum; data disks |
+| `procedures/start-etcd-from-a-snapshot.md`                   | `restore`, `lost`                                                                                           | more than one worker                                                                        |
+| `procedures/take-an-etcd-snapshot.md`                        | `restore`, `lost`                                                                                           |                                                                                             |
 
 ## Iteration 2: fit for the reader
 
@@ -30,18 +30,16 @@ All are published.
 
 ## Iteration 3a: a dead host
 
-| Item                                                                                | Kind  |
-| ----------------------------------------------------------------------------------- | ----- |
-| A dead host with data disks, a dropped control plane, two clusters on one dead host | prove |
+| Item                                                                                                      | Kind  |
+| --------------------------------------------------------------------------------------------------------- | ----- |
+| A dead host with data disks, a control plane dropped while etcd has quorum, two clusters on one dead host | prove |
 
 ## Iteration 3b: quorum lost
 
-| Item                                                                                                                                                        | Kind            |
-| ----------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------- |
-| 6: one control plane survives, and the lost ones' hosts are dead                                                                                            | write and prove |
-| Whether a survivor that lagged misses the last writes                                                                                                       | discover        |
-| Every control plane lost in a cluster that had several, one of them with a host that is gone for good: the recovery pages' rule for the plan doesn't fit it | write and prove |
-| Deferred: a damaged snapshot retried; a survivor that restarted                                                                                             | none now        |
+| Item                                                            | Kind     |
+| --------------------------------------------------------------- | -------- |
+| Whether a survivor that lagged misses the last writes           | discover |
+| Deferred: a damaged snapshot retried; a survivor that restarted | none now |
 
 ## Iteration 4: proven as written
 

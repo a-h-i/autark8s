@@ -52,7 +52,7 @@ For an etcd that says `no leader`.
 
    - Expected: every host answers, and no control plane but `<running>` has a VM or a volume. If a host's name doesn't resolve, use the `address` in `topology/hosts/<host>.yaml`.
    - **A VM is `shut off`:** [start it](../troubleshooting/control-plane-vm-stopped.md) instead. You may lose nothing.
-   - **Anything else is left, or a host doesn't answer:** stop. That disk may hold newer state.
+   - **Anything else is left, or a host doesn't answer:** stop. That disk may hold newer state. Only a host that is gone for good is [taken out of the project first](remove-a-host-that-is-gone-for-good.md).
 
 **It is the only control plane**
 
@@ -157,7 +157,7 @@ Don't run `autark8s cluster bootstrap`, or `talosctl bootstrap` without a snapsh
 
    - Expected: one member, `<running>`.
 
-3. **Get new credentials, then ask the API** for up to five minutes:
+3. **Get new credentials, then ask the API** for up to five minutes. After you removed a dead host, each `kubectl` command can hang for 10 seconds per dead host until step 4 is done:
 
    ```sh
    eval "$(autark8s cluster kubeconfig <cluster>)"
@@ -183,6 +183,12 @@ Don't run `autark8s cluster bootstrap`, or `talosctl bootstrap` without a snapsh
    - `talos_cluster.this` is neither created nor replaced.
    - Nothing is destroyed or replaced but `terraform_data.config_iso` of the lost ones.
 
+   **After [removing a host that is gone for good](remove-a-host-that-is-gone-for-good.md)** this fits too: a VM and disks created for a worker you moved, the network and Talos ISO created on a host new to the cluster, a change of the API's DNS records, and the `talos_machine` of a worker you dropped destroyed. A control plane you dropped gets no VM and no disk, and its `talos_machine` is destroyed.
+
+   If you dropped a control plane, or `kubernetes_version` is not what the last sync applied, the plan also updates each `talos_machine` in place and replaces each node's `terraform_data.config_iso`; that is expected: its config ISO is written again, and no VM restarts.
+
+   If a Kubernetes upgrade was not finished, sync can refuse this plan, since it asks the control plane that runs: set `kubernetes_version` to the version the refusal says to set for a lost node, commit it, sync again, and finish the upgrade once the cluster is back.
+
 **It is the only control plane**
 
 1. **Look at the plan, and answer no when it asks:**
@@ -207,6 +213,12 @@ Don't run `autark8s cluster bootstrap`, or `talosctl bootstrap` without a snapsh
 
 ## 5. Check that the cluster is back
 
+If you dropped control planes or workers with a dead host, first delete the node of each:
+
+```sh
+kubectl delete node <dropped>
+```
+
 1. **Ask etcd and the nodes,** and again for up to 10 minutes. `<ips>` is the address of every control plane, with commas between them:
 
    ```sh
@@ -216,7 +228,7 @@ Don't run `autark8s cluster bootstrap`, or `talosctl bootstrap` without a snapsh
    kubectl -n flux-system get kustomizations
    ```
 
-   - Expected: each control plane is a member with `LEARNER` `false`, and answers with the same ID under `LEADER` and nothing under `ERRORS`. Every node is `Ready` and every Kustomization `True`.
+   - Expected: each control plane is a member with `LEARNER` `false`, and answers with the same ID under `LEADER` and nothing under `ERRORS`. Every node is `Ready` and every Kustomization `True`. An app whose volume was on a dead host stays down, or starts empty, until you restore it, and its Kustomization may stay `False`.
 
 2. **Check that a new pod starts on each worker,** with only step 6 of [starting etcd from a snapshot](../procedures/start-etcd-from-a-snapshot.md), unless you followed all of it in step 4.
 

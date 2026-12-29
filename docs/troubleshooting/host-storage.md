@@ -46,6 +46,11 @@ ssh root@<ip> 'mdadm /dev/md/<array> --add /dev/disk/by-id/<the other drive>-par
 - **Don't reboot before `boot` and `esp` show `[UU]`.** GRUB and the firmware may read the member that isn't copied yet, and the host then stops at `grub rescue>`.
 - **`mdadm` can't add it, or the array loses it again:** treat the drive as failed.
 
+**Places that can't be read.** An array shows `[UU]` also when a drive has places it couldn't read or copy: it only lists them. On a mirrored system, `autark8s host prove mirror <host>` warns: `the array <array> lists places it can't read in <partition> on <drive>: <n>`. Each line of `/sys/block/<array>/md/dev-<partition>/bad_blocks` is a first sector and a length.
+
+- **The other drive doesn't list the place:** nothing is lost, and the array reads it from there. Replace the drive that lists it.
+- **Both drives list the same place:** what was there is gone, and no repair of the array brings it back. The app on it restores from its replicas or its backup. When it is the host's own system, [install the host again](../procedures/install-a-host.md).
+
 ## Reading the plan
 
 - `actions` lists, in order, what the run would remove (libvirt pool, volume group, LUKS volume, array, partition, a whole drive with what it holds), resize and create.
@@ -141,7 +146,7 @@ ssh root@<ip> 'cat /proc/mdstat; cat /etc/mdadm.conf; systemctl is-active mdmoni
 - Every array shows `[UU]`.
 - Each drive has the same partitions, at the same numbers and sectors: 1 the EFI partition or, on BIOS, the BIOS boot partition, 2 `/boot`, 3 the root, then one per volume group on the array, named after it.
 - `/etc/mdadm.conf` holds the install's `ARRAY` lines, one per array it made, and one per volume group's array between `# BEGIN storage role` and `# END storage role`. `mdmonitor` is `active`.
-- The kernel command line has `rd.md.uuid=<the root's array>`, and the initramfs holds `mdraid`.
+- The kernel command line has `rd.md.uuid=<the root's array>`, on a host of our own install one for `/boot`'s array too, and the initramfs holds `mdraid`.
 - The storage plan of `autark8s host configure <host>` has no `actions`.
 
 **Degraded:** a drive failed, was removed from the arrays, isn't on the host any more, or is on it and blank, such as a new drive before the replacement procedure copies the partition table to it.

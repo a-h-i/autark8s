@@ -71,7 +71,7 @@ type Snapshots map[string]Snapshot
 const signatureCheckRelease = "v0.1.0"
 
 var registered = Snapshots{
-	"v0.3.0":              {PreCheck: checkLegacyDNS, Steps: []Step{acmeCARootsHeader, ClusterCertificateIssuers{}, hostsIngestHeader, HostsAddress{}, TenantLists{}}},
+	"v0.3.0":              {PreCheck: checkLegacyDNS, Steps: []Step{acmeCARootsHeader, ClusterCertificateIssuers{}, hostsIngestHeader, HostsAddress{}, generatedSecretsRule, TenantLists{}}},
 	"v0.2.4":              {Steps: []Step{observabilityHeader, ObservabilityIngest{}, ClusterIssuers{}}},
 	"v0.2.3":              {Steps: []Step{certificateIssuersHeader, CertificateIssuers{}}},
 	"v0.2.1":              {RaisesVersions: true, Steps: slices.Concat(hostAlertLinks, leftBehind, []Step{runtimeFolderRule, BuildDirDescription{}})},
@@ -86,6 +86,18 @@ var acmeCARootsHeader = RenameText{Path: projectFile, Pairs: [][2]string{{
 	"# certificates.issuers.<name>.acme: a named ACME DNS-01 issuer (`server`, optional `email`, `challenge: dns01`).\n",
 	"# certificates.issuers.<name>.acme: a named ACME DNS-01 issuer (`server`, optional `email` and `ca_roots`, `challenge: dns01`).\n",
 }}}
+
+// generatedSecretsRule tells the agent of a project that `autark8s secret new --generate` makes a random value.
+var generatedSecretsRule = RenameText{Path: "AGENTS.md", Pairs: [][2]string{
+	{
+		"with the `sops edit` command it prints. Never add a key",
+		"with the `sops edit` command it prints. A key that only needs a random value, such as a password, takes `--generate <key>`: the CLI makes the value and prints nothing of it. Never add a key",
+	},
+	{
+		"in one message. Per file:",
+		"in one message. A value that only has to be random is not one of them: `--generate <key>` makes it. Per file:",
+	},
+}}
 
 // commandRenames moves the command names in the files a project holds, from the names v0.1.0 ships to v0.2.0's:
 // the admin key checks in mise.toml's tasks and its comment on ansible-deps, and the commands the header of autark8s.yaml names; then it moves the

@@ -171,6 +171,7 @@ dev-platform/
 ├── cmd/autark8s-dev-engined/    the engine's command: takes the socket from systemd, opens the record, serves, exits when idle
 ├── cmd/autark8s-dev/            the CLI: a thin client of the engine's protocol
 ├── internal/serve/              the activated socket, the idle exit, the routes as JSON with a timeout each, the error envelope
+├── internal/qemu/               the QEMU program and its drive types, shared by the command and engine
 ├── internal/rootca/             the one rule for a user's CAs: the network daemon makes a root and the engine's intermediate with it, the engine checks them and makes each ACME service's CA with it
 ├── internal/iproute/            `ip` and `bridge`, run on the workstation by the network daemon and inside a namespace by the engine
 ├── internal/hold/               the process that makes a namespace's network namespace and keeps it, with its rules
@@ -390,6 +391,7 @@ A server is a local VM that stands in for a provider's dedicated server: hardwar
 - **The state** is what systemd shows now: `running`, `stopped`, `failed`, `starting` or `stopping`. After a restart of the workstation every server is `stopped`.
 - **Stop** is a provider's power-off: it asks the guest to shut down through QEMU's QMP socket, and cuts the power after 30 seconds. When the socket does not answer within 5 seconds, as when another client holds it (QEMU serves one at a time), the power is cut at once. Cutting the power stops the unit, whose QEMU systemd ends with SIGKILL, so a wedged QEMU is stopped too. A stop of a stopped server, or a start of a running one, answers it as it is.
 - **Start** boots the server again from its drives, with the same hardware, address and firmware variables. When its namespace's network is missing, as after a restart of the workstation, it makes the network and the uplink again first. It makes each vSwitch the server is attached to again, and the uplink carries its VLAN, before the VM starts. When one cannot be made, the server does not start, and the failure names the vSwitch and the command that detaches the server from it; a server not attached to that vSwitch starts.
+- **A create, a start, or a reset that starts the VM again answers once QEMU runs:** it has opened the server's drives and answers on its QMP socket, which takes a moment. When QEMU ends first, the command fails with what QEMU said, or with the `journalctl` command that shows it when the engine cannot read the journal. The server stays, listed as `failed`; `server start` tries again. When QEMU has not answered after 30 seconds, or when the request ends, the engine cuts its power and the command fails: the server is `stopped`, and the next start is a new one. The guest's own boot is not waited for here.
 - **Reset** is a provider's hardware reset: the guest is not asked, so nothing is flushed, and a guest that hangs or ignores a shutdown comes back. The VM boots again from its drives with the same hardware, address and firmware variables. QEMU resets it in place, through the QMP socket. When the socket does not answer within 5 seconds, the power is cut and the server started again. A stopped server is refused, with a message that says to start it, and so is one stopping, being created or being removed. A reset repeated resets the server again.
 - **Remove** cuts power immediately (also during namespace removal), removes its unit, then its uplink, which detaches it from every vSwitch, then its files, then its record with its attachments. Removing a server that is not recorded succeeds.
 - **A request that is cut off is finished by the next one.** A server whose creation was cut off is listed as `creating`; the same create again, or `start`, finishes it, and `rm` removes it. A server whose removal was cut off is listed as `removing`, and the next `rm` finishes it. Each file is written beside its name and moved there once whole.
@@ -512,7 +514,7 @@ It is the namespace's object storage, for OpenTofu's state and any client of S3.
 - **Its names are `s3.<suffix>` and `*.s3.<suffix>`,** whatever zones the namespace has. A bucket answers at `https://s3.<suffix>:9000/<bucket>` and at `https://<bucket>.s3.<suffix>:9000`. The engine adds the two records at each start, pointing to the gateway, and `service rm s3` removes them, which needs the DNS service running.
 - **Its certificate** is for those two names and no address, from the namespace's ACME service, and is served with the whole chain below the root. A start with under 10 days left gets a new one, and restarts RustFS, which reads its certificate only as it starts.
 - **A running service does not renew its certificate,** which lasts 30 days. One that runs that long without a start serves a certificate that ended: clients refuse it, and OpenTofu cannot reach its state, until `service start s3`, which also works on a running service. `service ls` then shows it as `running, its certificate ended`.
-- **One key pair per namespace,** made by the engine at the first start. `service show s3` prints the endpoint and the pair. No list, log or failure carries the secret key, and it is in no command line or environment: RustFS reads it from a file of the user's alone. RustFS refuses a request with another key, and one with none. Without a key it answers only its health paths, and an empty list of its sign-in providers.
+- **One key pair per namespace,** made by the engine at the first start. `service show s3` prints the endpoint and the pair. `service env s3` prints shell exports including the secret key. After `eval`, programs started from that shell inherit it. No list, log or failure carries the secret key. RustFS reads it from a file only the user can read. RustFS refuses a request with another key, and one with none. Without a key it answers only its health paths, and an empty list of its sign-in providers.
 - **Buckets are RustFS's own,** and the engine's record holds none: `bucket ls` lists what a client made through S3 too. The bucket commands need the service running.
   - **`bucket add`** makes a bucket, named by 3 to 63 lower-case letters, digits and hyphens. A name with a dot is refused, since the certificate covers one label. Adding a bucket that exists changes nothing.
   - **`--object-lock`** makes it with object lock, which turns its versioning on. `bucket add` refuses to change it on a bucket that exists. A client can still turn it on later through S3, on a bucket whose versioning is on, as AWS allows.
@@ -696,6 +698,8 @@ A server's request is `{"namespace":"dev","name":"web-1","image":"/images/debian
 
 A vSwitch's request is `{"namespace":"dev","name":"private","vlan":4000,"gateways":["192.0.2.1/24"]}`; `name` may be left out. A vSwitch is its request with `id`, `state` (`creating`, `created` or `removing`), `servers` (the IDs of the servers attached to it) and `interface` (its VLAN interface in the namespace's network, left out while it is not there). An attachment is a sub-resource of the vSwitch, named by the server's ID: `PUT` makes it and `DELETE` takes it away, each safe to repeat, and each answers the vSwitch.
 
+A successful DELETE of an absent target carries `Autark8s-Removed: false`, except for DNS records, whose answer carries `changed`.
+
 A record is `{"name":"k8s.demo.dev.u1000.autark8s.internal","address":"198.51.100.21"}`. A record change always answers with the full name, as in `{"name":"k8s.demo.dev.u1000.autark8s.internal","changed":true}`. A removal also gives the addresses it removed in `"removed":["198.51.100.21"]`. Repeating either operation gives `"changed":false`.
 
 A service is `{"namespace":"dev","kind":"dns","state":"running","unit":"autark8s-dev-dns-dev.service","files":"…/services/dev/dns","image":"docker.io/internetsystemsconsortium/bind9@sha256:…","address":"198.51.100.1:10053","zones":["dev.u1000.autark8s.internal"],"key":{"name":"dev","algorithm":"hmac-sha256","secret":"…"}}`. `state` is `running`, `starting`, `stopping`, `stopped` or `failed`, and a client accepts one it does not know. Only reading one service carries `secret`. A Git service is `{"namespace":"dev","kind":"git","state":"running","unit":"autark8s-dev-git-dev.service","files":"…/services/dev/git","image":"docker.io/charmcli/soft-serve@sha256:…","address":"198.51.100.1:2222","known_hosts":"[198.51.100.1]:2222 ssh-ed25519 AAAA…"}`, with no zones or key; `known_hosts` is left out until its first start. An ACME service has `directory`, the URL of its directory, and `root`, the root it runs with in PEM, left out until its first start. An S3 service has `endpoint`, `access_key` (`{"id":"autark8s-dev-dev","secret":"…"}`, its `secret` carried as the DNS service's is) and `certificate_ends`. A registry has `endpoint`, `credential` (`{"user":"autark8s-dev-dev","password":"…"}`, its `password` carried as the DNS service's `secret` is) and `certificate_ends`. An OIDC service has `issuer`, the URL of its issuer, `root`, as an ACME service has it, and `certificate_ends`; nothing of it is secret to its user but its signing key, which no answer carries. The answer to a start that made another service for it names that one's kind in `made`. A create of a namespace, its network made again and a service's start may pull the image, and have 10 minutes.
@@ -731,44 +735,49 @@ autark8s-dev server create --image ~/images/debian-13-genericcloud-amd64.qcow2
 ```
 
 - **Namespace.** Give `--namespace` or `-n`, set `AUTARK8S_DEV_NAMESPACE`, or let the command use the only namespace. With several, it lists the choices. Without a flag or variable, server, vSwitch and service lists still show all namespaces. Removal needs an explicit namespace where it takes one. A server or vSwitch ID works alone.
-- **Server.** With neither name nor address, the name is `server`. Repeat the command to start that same server again or give `--name` for another. The engine chooses a free address. The default description is an Intel Core i5-9600K, 16 GiB of memory and a 64 GiB SSD. A new server grants root access to the keys in `~/.ssh/*.pub` except `*-cert.pub`, unless you choose keys with `--ssh-key`. Repeating the order without `--ssh-key` keeps the original keys.
+- **Server and vSwitch names.** Use a name wherever you give an ID. If several namespaces hold it, choose one with `-n`. For example, `vswitch attach private web` looks for `web` in the namespace of `private`. Removal by name always needs the flag, as in `server rm web -n dev`. A word shaped like an ID, such as `srv-7f3a` or `vsw-91c2`, always means an ID, even after removal. For a resource with such a name or no name, use its ID from `server ls` or `vswitch ls`. Each command looks up names afresh.
+- **Server.** With neither name nor address, the name is `server`. Repeat the command to start that same server again or give `--name` for another. The engine chooses a free address. The default description is an Intel Core i5-9600K, 8 GiB of memory and a 64 GiB SSD. A new server grants root access to the keys in `~/.ssh/*.pub` except `*-cert.pub`, unless you choose keys with `--ssh-key`. Repeating the order without `--ssh-key` keeps the original keys.
+- **Offers.** `autark8s-dev server offers` shows which sample drives this workstation's QEMU supports. Use the default `single` to set up a host or `cluster` for the quickstart’s control plane and worker (32 GiB of memory and a 120 GiB SATA SSD). `sata-pair` and `nvme-pair` each give you two matching drives for a mirror you configure yourself. Use `--offer sata-pair` to order one, or save `autark8s-dev server offers sata-pair --json > server.json`, edit the file and give `--description server.json` instead.
 - **Login.** The command waits up to four minutes for an SSH greeting, then prints the login command. A timeout leaves the server in place and exits 1. Both `--no-wait` and `--json` skip the wait.
 - **Download.** Give `--image` an HTTPS URL to download the image. Pin a URL or file with `--image-checksum` and its SHA-256 or SHA-512 digest in hexadecimal. A download without a verifiable end needs a pin. A pinned URL uses a verified cache hit without contacting the site. Otherwise the command checks for changes and reports when it uses a cached image offline. Local files are checked in place. A changed image needs another server name.
 - **Cache.** Downloads are stored by content under `$XDG_CACHE_HOME/autark8s-dev/images` (normally `~/.cache/autark8s-dev/images`). Old versions stay there for concurrent orders. You can empty this directory when no order is in progress.
 
 ```sh
+autark8s-dev status [--namespace <name>]
 autark8s-dev namespace create <name> [--gateway <address/prefix> ...] [--json]
 autark8s-dev namespace ls [--json]
 autark8s-dev namespace up <name> [--json]
-autark8s-dev namespace rm <name> [--json]
+autark8s-dev namespace rm <name> [--yes] [--json]
 
+autark8s-dev server offers [<name>] [--json]
 autark8s-dev server create [--namespace <name>] [--name <name>] --image <path-or-https-url> [--image-checksum <hex>] \
-  [--description <file>] [--address <address>] [--ssh-key <public key file> ...] [--resolver <address>] [--no-wait] [--json]
+  [--offer <name> | --description <file>] [--address <address>] [--ssh-key <public key file> ...] [--resolver <address>] [--no-wait] [--json]
 autark8s-dev server ls [--namespace <name>] [--json]
-autark8s-dev server show <id> [--json]
-autark8s-dev server console <id> [-f]
-autark8s-dev server stop <id> [--json]
-autark8s-dev server start <id> [--json]
-autark8s-dev server reset <id> [--json]
-autark8s-dev server rm <id> [--json]
+autark8s-dev server show <name-or-id> [--namespace <name>] [--json]
+autark8s-dev server console <name-or-id> [--namespace <name>] [-f]
+autark8s-dev server stop <name-or-id> [--namespace <name>] [--json]
+autark8s-dev server start <name-or-id> [--namespace <name>] [--json]
+autark8s-dev server reset <name-or-id> [--namespace <name>] [--json]
+autark8s-dev server rm <name-or-id> [--namespace <name>] [--yes] [--json]
 
 autark8s-dev vswitch create [--namespace <name>] [--name <name>] --vlan <ID> --gateway <address/prefix> [--gateway ...] [--json]
 autark8s-dev vswitch ls [--namespace <name>] [--json]
-autark8s-dev vswitch show <id> [--json]
-autark8s-dev vswitch attach <id> <server id> [--json]
-autark8s-dev vswitch detach <id> <server id> [--json]
-autark8s-dev vswitch rm <id> [--json]
+autark8s-dev vswitch show <name-or-id> [--namespace <name>] [--json]
+autark8s-dev vswitch attach <name-or-id> <server-name-or-id> [--namespace <name>] [--json]
+autark8s-dev vswitch detach <name-or-id> <server-name-or-id> [--namespace <name>] [--json]
+autark8s-dev vswitch rm <name-or-id> [--namespace <name>] [--json]
 
 autark8s-dev service ls [--namespace <name>] [--json]
+autark8s-dev service env s3 [--namespace <name>]
 autark8s-dev service show dns|git|acme|s3|registry|oidc [--namespace <name>] [--json]
 autark8s-dev service logs dns|git|acme|s3|registry|oidc [--namespace <name>] [-f]
 autark8s-dev service stop dns|git|acme|s3|registry|oidc [--namespace <name>] [--json]
 autark8s-dev service start dns|git|acme|s3|registry|oidc [--namespace <name>] [--json]
-autark8s-dev service rm git|acme|s3|registry|oidc --namespace <name> [--json]
+autark8s-dev service rm git|acme|s3|registry|oidc --namespace <name> [--yes] [--json]
 
 autark8s-dev zone add <zone> [--namespace <name>] [--json]
 autark8s-dev zone ls [--namespace <name>] [--json]
-autark8s-dev zone rm <zone> --namespace <name> [--json]
+autark8s-dev zone rm <zone> --namespace <name> [--yes] [--json]
 
 autark8s-dev record add <name> <address> [--namespace <name>] [--json]
 autark8s-dev record ls [--namespace <name>] [--json]
@@ -776,7 +785,7 @@ autark8s-dev record rm <name> --namespace <name> [--json]
 
 autark8s-dev repo add <name> [--namespace <name>] [--json]
 autark8s-dev repo ls [--namespace <name>] [--json]
-autark8s-dev repo rm <name> --namespace <name> [--json]
+autark8s-dev repo rm <name> --namespace <name> [--yes] [--json]
 
 autark8s-dev git-key add <name> [--namespace <name>] --key <public key file> --access read|write [--json]
 autark8s-dev git-key ls [--namespace <name>] [--json]
@@ -838,12 +847,13 @@ And an S3 service with a bucket, read with the AWS CLI:
 autark8s-dev service start s3 --namespace dev
 autark8s-dev bucket add state --namespace dev
 autark8s-dev bucket set state --namespace dev --versioning on
-s3=$(autark8s-dev service show s3 --namespace dev --json)
-export AWS_REGION=us-east-1
-export AWS_ENDPOINT_URL=$(jq -r .endpoint <<<"$s3") AWS_CA_BUNDLE=/etc/ssl/certs/ca-certificates.crt
-export AWS_ACCESS_KEY_ID=$(jq -r .access_key.id <<<"$s3") AWS_SECRET_ACCESS_KEY=$(jq -r .access_key.secret <<<"$s3")
+settings=$(autark8s-dev service env s3 --namespace dev) && eval "$settings"
 aws s3 ls s3://state
 ```
+
+In a script, use `settings=$(autark8s-dev service env s3 --namespace dev) || exit 1` before `eval "$settings"` so a failure stops the script even when `set -e` would let it continue.
+The exports clear `AWS_SESSION_TOKEN`, `AWS_PROFILE` and `AWS_ENDPOINT_URL_S3`. Use a fresh shell to get your usual profile back.
+For Node.js, run `export NODE_EXTRA_CA_CERTS="$AWS_CA_BUNDLE"` before starting the program.
 
 And a registry, with an image pulled through its mirror:
 
@@ -888,12 +898,16 @@ And a vSwitch it is attached to, which the guest then tags itself on its uplink.
 
 ```sh
 autark8s-dev vswitch create --namespace dev --name private --vlan 4000 --gateway 10.10.0.1/24
-autark8s-dev vswitch attach vsw-91c2 srv-7f3a
+autark8s-dev vswitch attach private web-1 -n dev
 ssh root@198.51.100.10 'dev=$(grep -lx 02:00:00:00:00:01 /sys/class/net/*/address | cut -d/ -f5) && ip link add link "$dev" name vsw type vlan id 4000 && ip address add 10.10.0.10/24 dev vsw && ip link set vsw up'
 ```
 
+- **Before removing data**, `namespace rm`, `server rm`, `service rm`, `repo rm` and `zone rm` list what goes with it and ask when standard input and standard error are terminals. Only `y` or `yes` confirms. Use `--yes` to skip the question. A script started from a terminal inherits it unless you redirect input or standard error. Only an empty namespace goes without a question. Any server, vSwitch, extra zone, added DNS address or optional service counts, even stopped.
+- **Keep other writers out during removal.** The command checks the list again after a yes. Changes after a check, replacement under the same name and writes inside a service can go unseen. Even an absent target gets a DELETE to finish interrupted removals. A target created between the check and DELETE can be removed. Git lists recorded repositories only, and stopped S3 cannot list buckets. If the engine cannot read servers, services, repositories, zones or users, the command stops. If S3 buckets, vSwitches or DNS records cannot be listed, the question warns you and omits those names. Removing a service deletes everything it holds, including unlisted data.
+- **An absent target** still gives exit status 0 and a notice on standard error.
+- `status` shows the namespace's network state, the SSH command for each running server and the endpoint of each service. It shows how to start a stopped server or read the console or log after a failure.
 - `namespace ls` prints a table of each namespace's name, gateways, suffix and status: `up`, `down` (its network or its link is gone) or `creating`.
-- `server console <id>` prints the last 100 lines of the serial console. If the VM failed, the command first shows its journal, since the console may still show an earlier boot. `service logs dns --namespace dev` prints the last 100 journal entries of the DNS service, even after it fails or stops. Use the same command with another service kind for its log. Add `-f` to follow either until Ctrl+C. Both print text only. The command reads your own journal or console file and drops terminal controls. **Logs can contain secrets.** Check the output before sharing it.
+- `server console web-1 -n dev` prints the last 100 lines of the serial console. If the VM failed, the command first shows its journal, since the console may still show an earlier boot. In the console, the line `--- autark8s-dev: <id> starts at <time> ---` begins each start; a reset in place adds none. `service logs dns --namespace dev` prints the last 100 journal entries of the DNS service, even after it fails or stops. Use the same command with another service kind for its log. Add `-f` to follow either until Ctrl+C. Both print text only. The command reads your own journal or console file and drops terminal controls. **Logs can contain secrets.** Check the output before sharing it.
 - `server ls` prints a table of each server's ID, name, namespace, address, hardware in short, and status: the VM's state, or `creating` or `removing`. `server show` prints every field of one server, with its unit, uplink, files, console and vSwitches, and the MAC address and serials the engine made: the guest finds its uplink by the one, and its drives' names end in the others.
 - `vswitch ls` prints a table of each vSwitch's ID, name, namespace, VLAN ID, gateways, attached servers and state. `vswitch show` prints one in full, with the ID, name and address of each server attached to it.
 - `service ls` prints a table of each service's namespace, kind, status, address and zones. `service show` prints one in full: its address and port, for DNS its zones, key name, algorithm and secret, for Git its `known_hosts` line, for ACME its directory's URL and, last, the root, for S3 its endpoint, key pair and its certificate's end, for the registry its endpoint, user, password and its certificate's end, for OIDC its issuer's URL, its certificate's end and, last, the root, and its image, unit and files.

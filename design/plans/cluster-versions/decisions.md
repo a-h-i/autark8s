@@ -11,9 +11,27 @@
   - **Draining (maintainer, 2026-12-28):** the policy says to drain a node before a minor upgrade of its kubelet, and `talosctl upgrade-k8s` neither cordons nor drains. The command offers a way that attempts to drain, for those who want it. It is not the default.
 - **The design page cites the policy and the order,** and has a flowchart of what the commands do, kept true as each iteration is built.
 - **Removed first, so the new guard starts from nothing.**
-  - **Objection (line lead), overruled:** until iteration 10 lands, a sync that changes a machine config while an upgrade is still to be run puts the file's version on every node at once, with no order; v0.2.4 has the guard. The maintainer: `main` does not release itself.
-  - **Reopen when** a v0.3 release is prepared before iteration 10 is merged.
 - **Rejected:** a line of our own when sync makes a lost node again in the gap, and a refusal of it. Both are rules by case. A refusal would also leave a host lost during an upgrade no way back without steps by hand.
+
+### What the guard from the policy holds in `cluster sync`
+
+- **Decided (maintainer, 2026-12-29):** a sync can do two things to a Kubernetes version, and the guard holds the policy for each. Everything else, a destroyed node included, has no rule.
+  - **A node made from the file,** added or made again, joins on the file's version. It is let through unless its kubelet would be a minor newer than an API server. So within a minor it always goes through, and across a minor once every API server runs the file's minor. Added and made again are the same case.
+  - **A change of a running node's machine config while the file is ahead** moves that node to the file's version, on every node the plan changes at once.
+    - **Within a minor it is allowed,** since the policy has no rule there. Sync says before its question that the plan also moves these nodes to the file's version. The cost: the components restart together, and the API failed for about 9 seconds when it was seen.
+    - **Across a minor it is refused:** it breaks the order, skips `talosctl`'s checks for what was removed, and lets a skipped minor through.
+- **Across a minor the guard refuses,** and does not report and ask: it is upstream's own rule, and the way on is one command.
+- **A refusal never names a way on that fails (line lead, 2026-12-29):** where a node is a minor or more ahead of the file, `talosctl` refuses to go back, so the refusal says to set `kubernetes_version` to the newest the nodes run.
+- **A made control plane (line lead, 2026-12-29)** is also refused where its API server would be more than one minor from another, the policy's bound between API servers. Where the file is two minors or more ahead, the refusal names the next minor to upgrade to.
+- **After the review (line lead, 2026-12-29):** a made control plane is refused while a running kubelet is a minor newer than the file, and a made node's refusal that names an upgrade also says the way on for a lost node.
+- **Why not the old guard's rules:** refusing a config change within a minor blocked a recovery, such as taking a lost control plane out of the file, for a rule upstream does not have.
+- **The order is the upgrade's, not sync's (maintainer, 2026-12-29):** where a sync is held back only because the upgrade has not run, the adopter should not have to change anything by hand first. The wanted way on is that sync runs the upgrade as a step, in order, and then goes on. `cluster upgrade` stays a command of its own.
+  - **Two iterations (maintainer, 2026-12-29):** iteration 10 holds the reading of the nodes, the rules and a refusal that names the command. Iteration 12, right after it, makes sync run the upgrade where 10 refuses, and the refusal goes.
+  - **For iteration 12 (maintainer, 2026-12-29):**
+    - The upgrade is part of sync's plan and gets no question of its own: the file is declarative, and a sync makes the cluster what the file says. Sync's dry run says that it will upgrade.
+    - `--apply` upgrades unattended.
+    - An upgrade that stops halfway is carried on by the next sync, as `cluster upgrade` carries on, and the rest of the plan follows once the upgrade is done.
+    - The order is the one iteration 10 holds, and the plan is judged whole: a plan the policy allows is applied as it is, and for one it does not allow, the upgrade runs first and the plan after it. A plan is never split into parts that go before and after an upgrade: that is too complex for what it gives.
 
 ### The platform's own components declare the Kubernetes versions they support
 
@@ -32,7 +50,7 @@
 
 ### The order after iteration 3
 
-- **Decided (maintainer, 2026-12-29):** 9 and 10 (sync's guards), 7 (minor upgrades), then Talos upgrades, then 5 (the view of versions) and 8 (the supported-versions warning). 6 (the etcd snapshot) and 11 (draining) are taken into the design for Talos, and are specified once its findings exist.
+- **Decided (maintainer, 2026-12-29):** 9 and 10 (sync's guards), 12 (sync runs the upgrade), 7 (minor upgrades), then Talos upgrades, then 5 (the view of versions) and 8 (the supported-versions warning). 6 (the etcd snapshot) and 11 (draining) are taken into the design for Talos, and are specified once its findings exist.
 - **Why:** v0.3 is to be more polished and mature. The command is proven only on patch upgrades, which is its largest gap, and v1.36 to v1.37 can be proven now. A Talos upgrade needs a drain, a snapshot and a wait for each node too, so those are designed once for both.
 - **The discovery for Talos starts now,** beside the iterations, as spikes that commit nothing. It answers whether `autark8s` can upgrade a cluster's Talos with one command, as safely as `cluster upgrade` does for Kubernetes, and what that needs. The live runs of 9, 10 and 7 go first on the machine they share; if a spike would hold up 10, 10 wins.
 - **v0.3 waits for iteration 10.**

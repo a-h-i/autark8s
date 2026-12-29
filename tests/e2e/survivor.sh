@@ -18,6 +18,7 @@ e2e_survivor_names() {
   S_RUNNING=$Q_KEEP S_IP=$Q_KEEP_IP S_LOST=("${Q_STOPPED[@]}") S_LOST_HOSTS=("${Q_STOPPED_HOSTS[@]}")
   S_OBJECT=e2e-survivor-before S_SECRET=e2e-survivor-secret S_SECRET_VALUE=e2e-survivor-value S_CLOCK=e2e-survivor-clock
   S_TALOS=module.cluster.module.talos_cluster.talos_cluster.this
+  S_CPS=(small-cp-1 small-cp-2 small-cp-3)
 }
 
 # The judgements of what the page's commands print: each prints why the page stops there, and nothing when it goes on.
@@ -65,6 +66,7 @@ e2e_survivor_gap() {
 e2e_survivor_state() {
   local host
   for host in "${E2E_HOSTS[@]}"; do
+    [[ " ${E2E_DEAD_HOST:-} " != *" $host "* ]] || continue
     e2e_select_host "$host"
     e2e_host_ssh 'virsh list --all; for p in $(virsh pool-list --all --name); do virsh vol-list "$p"; done' | awk -v host="$host" 'NF { $1 = $1; print host, $0 }' || return 1
   done
@@ -224,16 +226,18 @@ e2e_survivor_etcd_healthy() {
 }
 
 # The API answers five times, a second apart: each host's proxy learns by itself, within two seconds or so, that it is back.
+# A kubectl waits 10 s for each silent address of the API's name, so one has a minute; e2e_survivor_recover holds all of it to the page's five.
 e2e_survivor_api() {
   local _
   for _ in 1 2 3 4 5; do
-    kubectl --request-timeout=20s get --raw /readyz || return 1
+    kubectl --request-timeout=60s get --raw /readyz || return 1
     sleep 1
   done
 }
 
 # Step 4 of the page, up to the API's answer, with a kubeconfig made after the recovery.
 e2e_survivor_recover() {
+  local start
   rm -f "$KUBECONFIG"
   if ! e2e_broken survivor:recover; then
     e2e_runbook 'folder="$(autark8s cluster runtime-folder small)" &&
@@ -245,17 +249,20 @@ e2e_survivor_recover() {
   [[ $(e2e_quorum_members "$S_IP") =~ ^$S_RUNNING\ [0-9a-f]+\ false$ ]] || e2e_fail recover "$S_RUNNING must be the only member after the recovery"
   e2e_runbook 'eval "$(autark8s cluster kubeconfig small)"'
   [[ -s $KUBECONFIG ]] || e2e_fail recover "cluster kubeconfig did not make the kubeconfig the run uses"
-  e2e_wait 300 e2e_survivor_api || e2e_fail recover "the API does not answer within 5 minutes of the recovery"
+  start=$SECONDS
+  e2e_wait 300 e2e_survivor_api && ((SECONDS - start <= 300)) || e2e_fail recover "the API does not answer within 5 minutes of the recovery"
+  e2e_say "finding: the API had answered five times $((SECONDS - start)) s after its kubeconfig"
   e2e_runbook "kubectl get --raw /readyz"
 }
 
 # The worker's kubelet takes an exec: right after the recovery one can fail while the API already answers. It says how long that took.
 e2e_survivor_exec() {
   local start=$SECONDS
-  until kubectl --request-timeout=20s -n default exec "$L_CLAIM" -- true; do
+  until kubectl --request-timeout=60s -n default exec "$L_CLAIM" -- true; do
     ((SECONDS - start < 120)) || e2e_fail exec "the worker takes no exec within 2 minutes of the recovery"
     sleep 1
   done
+  ((SECONDS - start <= 120)) || e2e_fail exec "the worker takes no exec within 2 minutes of the recovery"
   e2e_say "finding: the worker took an exec $((SECONDS - start)) s after the API answered"
 }
 
@@ -298,9 +305,9 @@ e2e_survivor_sync() {
   date +%s >"$E2E_WORK/survivor-applied"
 }
 
-# etcd's members are the three control planes, and all of them vote. A new one is a learner at first.
+# etcd's members are the topology's control planes, and all of them vote. A new one is a learner at first.
 e2e_survivor_voters() {
-  [[ $(e2e_quorum_members "$S_IP" | awk '{ print $1, $3 }') == $'small-cp-1 false\nsmall-cp-2 false\nsmall-cp-3 false' ]]
+  [[ $(e2e_quorum_members "$S_IP" | awk '{ print $1, $3 }') == "$(printf '%s false\n' "${S_CPS[@]}")" ]]
 }
 
 # Step 5 of the page, item 1, within its 10 minutes. --break etcd pauses a new control plane before the members are asked.
@@ -311,9 +318,9 @@ e2e_judge_survivor_etcd() {
     e2e_host_ssh virsh suspend "${S_LOST[1]}"
   fi
   left=$((600 - $(date +%s) + $(<"$E2E_WORK/survivor-applied")))
-  e2e_wait "$left" e2e_quorum_one_leader || e2e_fail etcd "the three control planes do not all answer and name one leader within 10 minutes of the sync"
+  e2e_wait "$left" e2e_quorum_one_leader || e2e_fail etcd "the control planes ${S_CPS[*]} do not all answer and name one leader within 10 minutes of the sync"
   left=$((600 - $(date +%s) + $(<"$E2E_WORK/survivor-applied")))
-  e2e_wait "$left" e2e_survivor_voters || e2e_fail etcd "etcd must have exactly three voting members within 10 minutes, one on each control plane: $(e2e_quorum_members "$S_IP")"
+  e2e_wait "$left" e2e_survivor_voters || e2e_fail etcd "etcd must have exactly the voting members ${S_CPS[*]} within 10 minutes: $(e2e_quorum_members "$S_IP")"
   left=$((600 - $(date +%s) + $(<"$E2E_WORK/survivor-applied")))
   e2e_wait "$left" e2e_nodes_ready || e2e_fail etcd "a node is not Ready within 10 minutes of the sync"
   left=$((600 - $(date +%s) + $(<"$E2E_WORK/survivor-applied")))

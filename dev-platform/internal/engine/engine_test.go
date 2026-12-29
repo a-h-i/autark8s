@@ -450,3 +450,56 @@ func TestAutomaticGatewaysSpreadUsersAcrossThePoolAndWrap(t *testing.T) {
 		}
 	}
 }
+
+func TestOnlyRepeatedRemovalReportsNothingRemoved(t *testing.T) {
+	w := newWorld(t)
+	w.mustCreate("dev", "198.51.100.1/24")
+	count := 0
+	client := w.client.OnNothingRemoved(func() { count++ })
+	for i := 0; i < 2; i++ {
+		if err := client.RemoveNamespace(t.Context(), "dev"); err != nil || count != i {
+			t.Fatalf("removal %d: %v, %d notices", i, err, count)
+		}
+	}
+}
+
+func TestAbsentRemovalNotices(t *testing.T) {
+	w := newWorld(t)
+	ctx := t.Context()
+	missing := 0
+	c := w.client.OnNothingRemoved(func() { missing++ })
+	w.mustCreate("dev", "198.51.100.1/24")
+	w.startGit("dev")
+	w.startS3("dev")
+	w.startOIDC("dev")
+	for _, tc := range []struct {
+		name   string
+		remove func() error
+	}{
+		{"namespace", func() error { return c.RemoveNamespace(ctx, "absent") }},
+		{"server", func() error { return c.RemoveServer(ctx, "srv-abcd") }},
+		{"vSwitch", func() error { return c.RemoveVSwitch(ctx, "vsw-abcd") }},
+		{"service", func() error { return c.RemoveService(ctx, "dev", protocol.ServiceRegistry) }},
+		{"zone", func() error { _, err := c.RemoveZone(ctx, "dev", "absent"); return err }},
+		{"repository", func() error { _, err := c.RemoveRepository(ctx, "dev", "absent"); return err }},
+		{"Git key", func() error { _, err := c.RemoveGitKey(ctx, "dev", "absent"); return err }},
+		{"user", func() error { _, err := c.RemoveUser(ctx, "dev", "absent"); return err }},
+		{"bucket", func() error { _, err := c.RemoveBucket(ctx, "dev", "absent"); return err }},
+		{"CA", func() error {
+			if err := w.client.RemoveNamespace(ctx, "dev"); err != nil {
+				return err
+			}
+			if err := w.client.RemoveCA(ctx); err != nil {
+				return err
+			}
+			return c.RemoveCA(ctx)
+		}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			missing = 0
+			if err := tc.remove(); err != nil || missing != 1 {
+				t.Fatalf("%v, %d notices", err, missing)
+			}
+		})
+	}
+}

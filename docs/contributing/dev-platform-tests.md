@@ -21,9 +21,13 @@ autark8s-dev namespace rm <name>
 
 - The runner uses Python 3 for deadlines. Each timed step has 40 minutes. On timeout the runner stops the whole process group and performs the usual cleanup.
 - A failing step prints `FAIL <step>: <why>` and exits 1. `--break <step>` makes one fail on purpose, to show that the judgement can.
-- The namespace and the copy of [fixture-projects/small](../../fixture-projects/small/) are removed on every exit; `--keep` leaves both. The script names the namespaces of earlier runs that have no live process, and the run folder of each, which may hold an etcd snapshot with every Secret of the cluster.
-- It starts no VM, needs no root and prints no credential, so it runs on a workstation with the published package as on the rig. It refuses a machine that is not ready, and repairs nothing.
+- The namespace and the copy of [fixture-projects/small](../../fixture-projects/small/) are removed on every exit; `--keep` leaves both.
+- `services` starts no VM, needs no root and prints no credential, so it runs on a workstation with the published package as on the rig. It refuses a machine that is not ready, and repairs nothing.
 - No root is committed: the script writes the file the copy's `trust.roots` names from `autark8s-dev ca show` at run time. The root is the user's, shared by every namespace of theirs.
+- **A run that was killed** is cleaned up by the next one of the same user, of any stage: its namespace with the servers, its folders and its snapshots. Logs of failed runs go after three days. Both need `XDG_RUNTIME_DIR` to be set.
+- **A run started with `--keep` is left.** The next run names its namespace as kept, with the command that removes the namespace only.
+- **A run it can't identify is left too:** `XDG_RUNTIME_DIR` is unset, or the run left no record, as after a reboot. The next run names the namespace and the command that removes it.
+- **A run folder that is left may hold an etcd snapshot with every Secret of the cluster:** remove `autark8s-e2e/cp-<namespace>`, under `$XDG_RUNTIME_DIR` or `/tmp`, as well. The next run names it for a run it can't identify, not for a kept one.
 
 ### The `host` stage
 
@@ -49,8 +53,6 @@ autark8s-dev namespace rm <name>
   ```
 
   `<folder>/adopter` runs a command in the kept copy as the run does: change the copy's host file, then `<folder>/adopter autark8s host configure small-host --apply`. A later run names a kept namespace as kept, not left over.
-
-- **A run that was killed** is cleaned up by the next one of the same user, of any stage: its namespace with the servers, its folders and its snapshots. A run started with `--keep` is left, and so is a namespace whose run left no record, as after a reboot: the next run names it and the command that removes it. Logs of failed runs go after three days.
 
 ### The `cluster` stage
 
@@ -84,25 +86,21 @@ It judges what `cluster` judges, with three control planes and the worker Ready,
 
 ### The `upgrade` stage
 
-`tests/e2e/run upgrade` builds the three control planes of `cluster-3-cp` at Kubernetes v1.37.3, sets v1.37.4 in the copy and judges [`autark8s cluster upgrade`](../procedures/upgrade-kubernetes.md) ([upgrade.sh](../../tests/e2e/upgrade.sh)). Use it for a change to the command, to what `cluster sync` does with `kubernetes_version`, or to the pinned `talosctl`. It needs what `cluster-3-cp` needs. Allow about an hour: the cluster stage takes about 30 minutes.
+`tests/e2e/run upgrade` builds the three control planes of `cluster-3-cp` at Kubernetes v1.37.3, sets v1.37.4 in the copy and judges [`autark8s cluster upgrade`](../procedures/upgrade-kubernetes.md) ([upgrade.sh](../../tests/e2e/upgrade.sh)). Use it for a change to the command, to what `cluster sync` does with `kubernetes_version` or holds of the version skew policy, or to the pinned `talosctl`. It needs what `cluster-3-cp` needs. Allow about an hour: the cluster stage takes about 30 minutes.
 
 The judgements run in the order of the table. Each step's output is in its log.
 
-| `--break`   | What passes                                                                                                                                                                                                | What the break changes                             |
-| ----------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------- |
-| `sync`      | A sync with the new version succeeds and says after OpenTofu's output that the upgrade is left, every node runs the old one and no component restarts. A second sync has nothing to do and doesn't say it. | Restarts the worker's kubelet.                     |
-| `config`    | With a sysctl patch added, `sync --apply` is refused, no node gets the patch and no component restarts. With `kubernetes_version` set back, a dry run is not refused.                                      | Sets `kubernetes_version` back before the sync.    |
-| `node`      | With a second worker in the file, a dry run is refused and names it. No VM is made.                                                                                                                        | Sets `kubernetes_version` back before the dry run. |
-| `dryrun`    | Without `--apply`, the command shows each component's change on each node, names `--apply`, and every node stays.                                                                                          | Passes `--apply`.                                  |
-| `interrupt` | Interrupted after the first API server, it fails, lists what it finished on each node and leaves no `talosctl`.                                                                                            | Doesn't interrupt.                                 |
-| `resume`    | The next run succeeds, confirms the nodes, names `cluster sync`, and everything runs v1.37.4.                                                                                                              | Skips the second run.                              |
-| `again`     | A run with nothing left to do shows no `update` line and restarts nothing.                                                                                                                                 | Sets the old version in the copy's file.           |
-| `after`     | The sysctl patch then applies, the nodes have it, every component stays on v1.37.4 and sync says nothing of the upgrade.                                                                                   | Leaves the patch out.                              |
-| `settled`   | A sync then says `small matches its topology: nothing changed`.                                                                                                                                            | Changes the worker's vCPUs in the copy.            |
+| `--break`   | What passes                                                                                                       | What the break changes                   |
+| ----------- | ----------------------------------------------------------------------------------------------------------------- | ---------------------------------------- |
+| `sync`      | A sync with the new version succeeds, every node runs the old one and no component restarts.                      | Restarts the worker's kubelet.           |
+| `skew`      | A dry run with a patch of every node names the four nodes it moves, one with the file on v1.36.8 is refused.      | Leaves the patch out.                    |
+| `dryrun`    | Without `--apply`, the command shows each component's change on each node, names `--apply`, and every node stays. | Passes `--apply`.                        |
+| `interrupt` | Interrupted after the first API server, it fails, lists what it finished on each node and leaves no `talosctl`.   | Doesn't interrupt.                       |
+| `resume`    | The next run succeeds, confirms the nodes, names `cluster sync`, and everything runs v1.37.4.                     | Skips the second run.                    |
+| `again`     | A run with nothing left to do shows no `update` line and restarts nothing.                                        | Sets the old version in the copy's file. |
+| `settled`   | A sync then says `small matches its topology: nothing changed`.                                                   | Changes the worker's vCPUs in the copy.  |
 
-The second worker of `node` has 512 MiB beside the other on `small-host-2`: that 16 GiB server has 15994 MiB of its own, which leaves 890 MiB for it.
-
-It doesn't show a kubelet that does not come back, which the CLI's tests stand in for, a minor upgrade, a single control plane, or the plan of a sync that follows the upgrade in the page's order.
+It doesn't show a kubelet that does not come back, which the CLI's tests stand in for, a minor upgrade, a single control plane, or the plan of a sync that follows the upgrade in the page's order. Of what `cluster sync` holds it shows the line within a minor and the refusal of a changed machine config across one, both as dry runs: not the sync of a yes or a no, a node added or made again, or a node that does not answer. No live stage shows that a machine config change after an upgrade keeps the new version.
 
 ### The `move` stage
 
@@ -195,7 +193,7 @@ It also judges, without a break of its own, that the recovery pages' commands na
 
 ### The `survivor` stage
 
-`tests/e2e/run survivor` cuts off two of three control planes, `small-cp-1` and `small-cp-3`, removes them for good, restores etcd on the one that is left and makes the lost ones again with one sync, by the commands of [the page](../runbooks/restore-etcd-after-quorum-is-lost.md) for lost control planes. It needs what `lost3` needs. Where the page answers sync yes, the stage runs the command and then again with `--apply`.
+`tests/e2e/run survivor` cuts off two of three control planes, `small-cp-1` and `small-cp-3`, removes them for good, restores etcd on the one that is left and makes the lost ones again with one sync, by the commands of [the page](../runbooks/restore-etcd-after-quorum-is-lost.md) for lost control planes. It needs what `lost3` needs. Allow about 37 minutes on the test rig. Where the page answers sync yes, the stage runs the command and then again with `--apply`.
 
 | `--break`  | What passes                                                                                                                                        | What the break changes                      |
 | ---------- | -------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------- |
@@ -213,7 +211,27 @@ It also judges, without a break of its own, that the recovery pages' commands na
 
 Before the wipe it also judges, without a break of its own, what must stop the reader: a VM that is shut off, a disk left without its VM, and a host that is silent. Nothing in the cluster may change at any of them. It holds the page's rule for the plan to dry runs that start an old VM, meet an old disk and replace `talos_cluster`, and to a copy of the real plan that replaces a system disk; none is applied.
 
-It doesn't show a control plane that restarted before its snapshot, lost ones whose hosts are dead, more than one worker, or whether the one that is left can lack the last writes.
+It doesn't show a control plane that restarted before its snapshot, more than one worker, or whether the one that is left can lack the last writes.
+
+#### With dead hosts
+
+`--dead` cuts the power of the lost control planes' servers for good and takes these hosts out by the commands of [the page](../runbooks/remove-a-host-that-is-gone-for-good.md), before the page of the stage goes on ([deadquorum.sh](../../tests/e2e/deadquorum.sh)).
+
+| Run                                                         | What dies                                                                   | Where it goes                                                                        | Memory |
+| ----------------------------------------------------------- | --------------------------------------------------------------------------- | ------------------------------------------------------------------------------------ | ------ |
+| `survivor --dead moved`                                     | The hosts of both lost ones                                                 | Both to `small-host-4`, new to the cluster                                           | 50 GiB |
+| `survivor --dead dropped`                                   | The same                                                                    | Both are dropped                                                                     | 34 GiB |
+| `survivor --dead mixed`                                     | The host of the first by name. The other one is lost on a host that answers | The first to `small-host-4`, the other is made again on its host                     | 42 GiB |
+| `lost --three --dead moved`, `rebuild --three --dead moved` | The host of the first by name                                               | To `small-host-4`. The other two are lost on hosts that answer, and made again there | 42 GiB |
+
+The judgements of the stage hold for the control planes there must be at the end, and these are added:
+
+| `--break` | What passes                                                                                        | What the break changes               |
+| --------- | -------------------------------------------------------------------------------------------------- | ------------------------------------ |
+| `dead`    | Sync makes a plan, and it makes only what was moved or lost.                                       | Leaves one dead host in the project. |
+| `dropped` | `survivor --dead dropped`: the dropped control planes are in neither the topology nor the cluster. | Leaves their nodes.                  |
+
+With `dropped`, the run also judges by their boot IDs that the sync restarted neither the control plane that is left nor the worker. Without a break of its own, `survivor` also judges that the page's commands reach the control plane that is left within the page's times while the API's name still points at the dead hosts, and logs each time. On the dev platform a dead server's address may fail at once, where a provider's can stay silent.
 
 ### The `restore` stage
 
@@ -271,7 +289,7 @@ The snapshot holds the cluster's Secrets. It stays in the run's runtime folder, 
 
 ### The `rebuild` stage
 
-`tests/e2e/run rebuild` runs `cluster`, destroys the VM and the volumes of the small cluster's only control plane on its host, and makes the cluster usable again from the project alone, with no snapshot, by the commands of [the runbook](../runbooks/recover-every-control-plane-without-a-snapshot.md). It needs what `cluster` needs. Allow about 40 minutes: the cluster stage takes about 28, the rebuild about 11, of which 1.5 are the new control plane's start and etcd, 2 the worker (the stage waits two minutes to see that it does not join by itself), 1 `cluster bootstrap` and 3 the wait for Flux. It differs from a reader in these ways: it runs `cluster sync` without a terminal and then with `--apply`, and `cluster bootstrap` with `--apply` directly, where the page answers each prompt `yes` (the page's list of bootstrap's steps comes from `cli/internal/bootstrap/install.go`, not from a run; its list of the sync plan from a real run's log); it waits on the API itself, where the page says to repeat the command; it deletes the kubeconfig of before the loss first; it prints the nodes after a two-minute wait, a finding that it does not judge; it does not check that no snapshot exists, nor run step 1 against a host that does not answer, nor list the deployments, StatefulSets and DaemonSets, where the page ends on the reader inspecting the cluster; and it judges the Kustomizations and the pods in their own steps.
+`tests/e2e/run rebuild` runs `cluster`, destroys the VM and the volumes of the small cluster's only control plane on its host, and makes the cluster usable again from the project alone, with no snapshot, by the commands of [the runbook](../runbooks/recover-every-control-plane-without-a-snapshot.md). It needs what `cluster` needs. Allow about 40 minutes: the cluster stage takes about 28, the rebuild about 11, of which 1.5 are the new control plane's start and etcd, 2 the worker (the stage waits two minutes to see that it does not join by itself), 1 `cluster bootstrap` and 3 the wait for Flux. It differs from a reader in these ways: it runs `cluster sync` without a terminal and then with `--apply`, and `cluster bootstrap` with `--apply` directly, where the page answers each prompt `yes` (the page's list of bootstrap's steps comes from `cli/internal/bootstrap/install.go`, not from a run; its rule for accepting the sync plan is enforced by `e2e_survivor_plan_refused` in `tests/e2e/survivor.sh`); it waits on the API itself, where the page says to repeat the command; it deletes the kubeconfig of before the loss first; it prints the nodes after a two-minute wait, a finding that it does not judge; it does not check that no snapshot exists, nor run step 1 against a host that does not answer, nor list the deployments, StatefulSets and DaemonSets, where the page ends on the reader inspecting the cluster; and it judges the Kustomizations and the pods in their own steps.
 
 The stage runs each runbook command as the adopter and prints it first. Before the loss it makes a volume claim on the worker with a file (a directory of the worker's disk: the dev platform has no storage class), a Secret from a value it knows and a certificate that cert-manager issues. In the copy only, it makes the `registry-root` Secret again after `cluster bootstrap`, as the cluster stage does: the pushed digest stands in for the release signature check.
 

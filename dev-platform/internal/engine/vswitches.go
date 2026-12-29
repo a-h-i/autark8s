@@ -14,6 +14,7 @@ import (
 	"strings"
 
 	"github.com/a-h-i/autark8s/dev-platform/internal/iproute"
+	"github.com/a-h-i/autark8s/dev-platform/internal/serve"
 	"github.com/a-h-i/autark8s/dev-platform/protocol"
 )
 
@@ -156,13 +157,10 @@ func (e *Engine) makeVSwitches(ctx context.Context, ns namespaceRecord) error {
 		}
 		err := e.makeAgain(ctx, v, fmt.Sprintf(
 			"Remove it with autark8s-dev vswitch rm %s, or run autark8s-dev namespace up %s again once the network daemon takes it", v.ID, ns.Name))
-		var failure *protocol.Error
 		if err == nil {
 			continue
 		}
-		if !errors.As(err, &failure) {
-			return err
-		}
+		failure := answered(err)
 		if first == nil {
 			first = failure
 		}
@@ -202,6 +200,9 @@ func (e *Engine) RemoveVSwitch(ctx context.Context, id string) error {
 	defer e.mu.Unlock()
 	v, found, err := e.store.vswitch(ctx, id)
 	if err != nil || !found {
+		if err == nil {
+			serve.NothingRemoved(ctx)
+		}
 		return err
 	}
 	if err := e.removeVSwitch(ctx, v); err != nil {

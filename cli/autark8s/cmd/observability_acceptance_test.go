@@ -59,10 +59,7 @@ func newIngestProject(t *testing.T, clusters []string, withCredential ...string)
 	if err != nil {
 		t.Fatal(err)
 	}
-	bin := t.TempDir()
-	if out, err := exec.Command("go", "build", "-buildvcs=false", "-o", bin+"/autark8s", "..").CombinedOutput(); err != nil {
-		t.Fatalf("build the CLI: %v\n%s", err, out)
-	}
+	cli := builtCLI(t)
 	name := strings.Join(clusters, " ") + "|" + strings.Join(withCredential, " ")
 	start, made := startingProjects[name]
 	if !made {
@@ -74,7 +71,7 @@ func newIngestProject(t *testing.T, clusters []string, withCredential ...string)
 	}
 	key := start.key
 	t.Setenv("SOPS_AGE_KEY", key.String())
-	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+	t.Setenv("PATH", filepath.Dir(cli)+string(os.PathListSeparator)+os.Getenv("PATH"))
 	t.Setenv("AUTARK8S_PLATFORM", filepath.Join(repo, "kubernetes"))
 	if os.Getenv("KUBECONFORM_CACHE") == "" {
 		t.Setenv("KUBECONFORM_CACHE", filepath.Join(repo, ".cache", "kubeconform"))
@@ -82,7 +79,7 @@ func newIngestProject(t *testing.T, clusters []string, withCredential ...string)
 	// No test here reaches a cluster or its state.
 	stubTool(t, "tofu", "#!/bin/sh\n[ \"$1\" = fmt ] && exit 0\nexit 1\n")
 
-	p := ingestProject{t.TempDir(), filepath.Join(bin, "autark8s")}
+	p := ingestProject{t.TempDir(), cli}
 	if made {
 		if err := os.CopyFS(p.root, start.files); err != nil {
 			t.Fatal(err)

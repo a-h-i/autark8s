@@ -297,6 +297,7 @@ func TestAddComponentWritesNothingWhenALayerCannotTakeItsEntries(t *testing.T) {
 		"no controllers kustomization": {"controllers", "", "infra:cloudnative-pg", "no such file"},
 		"no apps kustomization":        {"apps", "", "app:zot", "no such file"},
 		"resources that is not a list": {"controllers", "resources: x\n", "infra:cloudnative-pg", "resources is not a list"},
+		"a file of only a comment":     {"controllers", "# later\n", "infra:cloudnative-pg", "is not a kustomization"},
 	} {
 		root := clusterWithLayers(t, editedKustomization)
 		withConfigs(t, root)

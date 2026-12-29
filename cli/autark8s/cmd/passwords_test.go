@@ -238,7 +238,7 @@ func TestTheCommandsThatWriteAClustersFilesMakeItsPassword(t *testing.T) {
 	t.Run("cluster signal add", func(t *testing.T) {
 		p := project.copied(t)
 		p.must(t, ingestClusterArgs("ci")...)
-		p.edit(t, topology("ci"), func(c map[string]any) { c["telemetry"] = map[string]any{"signals": []any{}} })
+		p.sendsNothing(t, "ci")
 		if err := os.Remove(p.path(p.credential("ci"))); err != nil {
 			t.Fatal(err)
 		}
@@ -657,6 +657,42 @@ func TestTwoWritersWithOneUserStopTheCommand(t *testing.T) {
 		p.hasReceiver(t, map[string]string{"prod": ciByHand})
 		p.keepsSecrets(t, func() { p.must(t, "cluster", "sync", "prod", "--files-only") })
 	})
+
+	t.Run("unless the other sends nothing", func(t *testing.T) {
+		p := project.copied(t)
+		p.hasCredential(t, "ci", "prod", ciByHand)
+		p.hasCredential(t, "prod", "prod", strangersPassword)
+		p.hasReceiver(t, map[string]string{"prod": ciByHand})
+		p.sendsNothing(t, "ci")
+		p.must(t, "cluster", "sync", "prod", "--files-only")
+		p.accepts(t, map[string]string{"prod": strangersPassword})
+	})
+}
+
+func TestAClusterWithoutADerivedAlloyGetsNoPassword(t *testing.T) {
+	project := newPasswordProject(t, "mon", "ci")
+	for name, given := range map[string]func(p ingestProject){
+		"it sends nothing": func(p ingestProject) { p.sendsNothing(t, "ci") },
+		"it lists Alloy itself": func(p ingestProject) {
+			p.edit(t, "kubernetes/ci/controllers/kustomization.yaml", func(k map[string]any) {
+				k["resources"] = append(k["resources"].([]any), "../../autark8s/controllers/alloy")
+			})
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			p := project.copied(t)
+			p.hostsHavePassword(t, hostsByHand)
+			p.hasReceiver(t, map[string]string{"hosts": hostsByHand})
+			given(p)
+			p.keepsSecrets(t, func() { p.must(t, "observability", "set", "--cluster", "mon", "--apply") })
+		})
+	}
+}
+
+// sendsNothing states that the cluster has no signals.
+func (p ingestProject) sendsNothing(t *testing.T, cluster string) {
+	t.Helper()
+	p.edit(t, topology(cluster), func(c map[string]any) { c["telemetry"] = map[string]any{"signals": []any{}} })
 }
 
 func TestAFileOfTwoSecretsIsRefused(t *testing.T) {

@@ -1,0 +1,9 @@
+component: Changed
+kind: cluster
+body: |-
+  Forgejo, LGTM and Radar use the cluster's sole listed issuer or its explicit `certificates.default_issuer`. An app's existing issuer patch still wins. `autark8s check` reports missing ClusterIssuers and missing choices. `autark8s update` refreshes generated cluster variables and preserves `letsencrypt-dns01` when listed or found in cluster-local YAML outside generated folders.
+custom:
+  Title: |-
+    Shipped apps use the cluster's certificate issuer.
+  Action: |-
+    choose `certificates.default_issuer` when several issuers are listed or you supply your own. If you keep `letsencrypt-dns01` outside `kubernetes/<cluster>/`, for example in `kubernetes/base/` alongside a sole listed `selfsigned`, update can miss it. Add `default_issuer: letsencrypt-dns01` under `certificates:` in `topology/clusters/<cluster>.yaml` and run `autark8s cluster sync <cluster> --files-only`.

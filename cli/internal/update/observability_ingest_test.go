@@ -161,6 +161,23 @@ func TestAClusterTheUpdateCantDescribeKeepsItsEntries(t *testing.T) {
 	}
 }
 
+func TestAClusterThatDoesNotListItsGeneratedFolderKeepsItsEntries(t *testing.T) {
+	t.Parallel()
+	root := v023Project(t, v023Settings, map[string]alloyCluster{"ci": remote})
+	own := strings.Replace(remote.kustomization(), v023Entry, "", 1)
+	write(t, root, ownFile("ci"), own)
+	out, _, err := stateIngest(t, root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(out, "the cluster ci as it is in "+ownFile("ci")+": it does not list its generated folder") {
+		t.Errorf("said %q", out)
+	}
+	if got := read(t, root, ownFile("ci")); got != own {
+		t.Errorf("its entries changed:\n%s", got)
+	}
+}
+
 // ownConfig is a generator of the cluster's own on a ConfigMap of the platform's Alloy.
 func ownConfig(name, behavior, files string) string {
 	return "configMapGenerator:\n  - { name: " + name + ", namespace: alloy, behavior: " + behavior + ", files: [" + files + "] }\n"
@@ -391,8 +408,16 @@ func TestTheSyncAFailedIssuersStepAsksForIsAccepted(t *testing.T) {
 		t.Fatalf("%v\n%s", err, res.out)
 	}
 	autark8s(t, "--project", root, "cluster", "sync", "a", "--files-only")
+	synced := []string{issuerPatch("a"), "kubernetes/settings/generated/observability-vars.yaml"}
+	if _, err := runWith(t, root, opts, update.Continue); err == nil || !strings.HasSuffix(err.Error(), "run --continue again:\n  "+strings.Join(synced, "\n  ")) {
+		t.Fatalf("got %v, want a refusal that names %v", err, synced)
+	}
+	git(t, root, append([]string{"add"}, synced...)...)
 	if res, err := runWith(t, root, opts, update.Continue); err != nil || !strings.Contains(res.out, "committed v0.2.4") {
 		t.Fatalf("%v\n%s", err, res.out)
+	}
+	if got := git(t, root, "status", "--porcelain"); got != "" {
+		t.Errorf("left uncommitted:\n%s", got)
 	}
 	autark8s(t, "--project", root, "cluster", "sync", "a", "--check")
 }
