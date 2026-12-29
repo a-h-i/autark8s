@@ -81,7 +81,7 @@ exclude:
 - a file is listed twice, or two pages have the same route;
 - a `was:` is the route of a live page or is on two pages;
 - the top-level `index` is not a listed page;
-- a `runbook_url` in `kubernetes/`, `cli/internal/component/starters/` or `examples/reference/` is not `https://autark8s.org/docs/latest/<route>/` for a page or index in `nav.yaml`.
+- a `runbook_url` in `kubernetes/`, `cli/internal/component/starters/` or `examples/reference/` is not `https://autark8s.org/docs/latest/<route>/`, with or without an `#anchor`, for a page or index in `nav.yaml`.
 
 When you add a doc, add it to `nav.yaml`, or add a pattern to `exclude`. A folder listed with a `glob` needs nothing.
 
