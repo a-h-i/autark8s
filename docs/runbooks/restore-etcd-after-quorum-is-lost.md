@@ -183,6 +183,8 @@ Don't run `autark8s cluster bootstrap`, or `talosctl bootstrap` without a snapsh
    - `talos_cluster.this` is neither created nor replaced.
    - Nothing is destroyed or replaced but `terraform_data.config_iso` of the lost ones.
 
+   If a Kubernetes upgrade was not finished, sync can refuse this plan, since it asks the control plane that runs: set `kubernetes_version` to the version the refusal names, commit it, and sync again.
+
 **It is the only control plane**
 
 1. **Look at the plan, and answer no when it asks:**
