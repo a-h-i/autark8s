@@ -1,63 +1,80 @@
-# One way to write YAML
+# One YAML module for the CLI
 
 Status: draft
 
-Iteration 7 of [the plan](design.md#the-iterations), for [#1834](https://github.com/a-h-i/autark8s/issues/1834). What the code does today, and what was tried, is in [yaml-writes-findings.md](yaml-writes-findings.md). What the maintainer decides is in [questions.md](questions.md), and this page is written as if each recommendation there were taken.
+Iteration 7 of [the plan](design.md#the-iterations), for [#1834](https://github.com/a-h-i/autark8s/issues/1834). What the code does today, and what was tried, is in [yaml-writes-findings.md](yaml-writes-findings.md). What the maintainer decided, and what is still open, is in [questions.md](questions.md). Paths are below `cli/internal/`.
 
 In short:
 
-- **The shared package is the cause.** `yamledit` parses a file and writes the whole of it again. No Go YAML library we tried does that without changing lines nobody touched.
-- **Four faults are fixed first,** each as a small change of its own. None waits for the module.
-- **7.1 is the only part planned here:** the module, with `vswitch cluster add` and `remove` moved onto it. It shows on one file whether the way holds.
-- **The other files come later.** This page lists what their plan has to answer, and gives them no order and no size.
+- **`yamledit` becomes the one owner** of encoding, editing and reading YAML in the CLI. Today 72 functions outside it do one of these.
+- **7.1 is planned in detail:** edits by position in the text, with `vswitch cluster add` and `remove` on them.
+- **7.2 to 7.14 are outlines, in order.** Each is one pull request. The writers with a known fault move first, and `admin remove` is the first of them.
+- **Two of the four known faults are about order, not YAML.** `cluster component add` is fixed in the iteration that moves it. The undo of `cluster add` needs a change of its own, outside this plan.
 
-## Faults to fix now
+## What the maintainer decided
 
-Each loses data or leaves a project half changed on `main` today. Paths are below `cli/internal/`. The maintainer decides whether they get issues.
+Asked on 2026-12-29 whether the four faults get issues and small fixes now, he said:
 
-### 1. An emptied list or map under a commented key
+> One unified yaml module, which already exists. It becomes the owner. For encoding, editing and reading
 
-- **To see it:** an `autark8s.yaml` with a comment on its first line, then `admins: # on call`, and `ann` as the only admin, with an SSH key and no age key. `admin remove ann` says `removed admins.ann`. The next command that reads the file fails with `yaml: line 3: could not find expected ':'`.
-- **Also:** the save of `hetzner vswitch sync`, for a file with `subnets: # routes` and at least one subnet, when Robot has none left. It was run without Robot, from the refresh on.
-- **Why:** the encoder writes `{}` or `[]` at the start of the next line.
-- **The fix:** `yamledit.Encode` puts the key's comment on the empty value first, and the save of `hetzner vswitch sync` uses `Encode`. This was tried and reads back.
-- **Watch:** a read-back inside `Encode` changes a message of `host remove` that has a test. It belongs in `Edit`. #1842 changes the vSwitch's encoder too, so whichever is second takes the other in. v0.1.7 and v0.2.4 encode and save the same way, so it may be worth a backport; the command was run on `main` only.
+**How the lead reads it:**
 
-### 2. Two steps of `update` shorten a text at the end of a file
+- No separate small fixes ahead of the module.
+- The package the CLI already has becomes the one owner. Every writer and reader moves onto it.
+- A fault is fixed in the iteration that moves its writer.
 
-- **To see it:** a cluster file that has no `telemetry` or no `certificates` yet, and ends in a text written with `|+` and three line ends. After `stateSignals` (`update/observability_ingest.go:447`) or `stateCertificateIssuers` (`update/cluster_certificate_issuers.go:173`) the text has one. The two functions were run, not a whole update of an old project. `stateSignals` was given `logs`, the other a self-signed issuer.
-- **Why:** both cut every line end at the end of the file before they add their block, and check only that their own block is there.
-- **The fix:** keep the end of the file as it is, and add a line end only where the last line has none. Then read both texts and compare every other value. Refuse if one changed.
-- **Watch:** a text with no line end after it, where adding one changes the value. In a file with Windows line ends, the block has to use them too.
-- **A refusal may not skip the step.** After a `Stop`, `--continue` runs again only the steps with a `Continue`, and the one for the certificates has none. So it is refused with a plain error, before the step's first write: `--continue` then runs the version's steps again. Or the step gets a `Continue`.
+7.1 is built, and a comment directly above a removed cluster goes with it ([his answers](questions.md#decided)).
 
-### 3. A failed `cluster add` erases someone else's edit
+## The module today, and what moves
 
-- **To see it:** another program saves `autark8s.yaml` after `cluster add` has taken its copy for the undo, right before its first write. Then a step fails. The file is put back as it was before the command, without that edit.
-- **Why:** the undo (`project/kept.go:43`, called from `project/clusteradd.go:335`) writes the old text back whatever the file holds by then. It also removes a whole folder that was not there before, with anything someone put in it.
-- **The fix** has two halves, and one alone is not enough:
-  - **Put back what the write was made from.** `cluster add` reads `autark8s.yaml` again for its edit (`project/admin.go:396`), after the copy for the undo. An edit saved in between is then part of what the command writes, and putting the older copy back erases it. So each write keeps the exact text it was made from, and that is what the undo puts back. Right before the write the file is compared with it, and the command refuses when it changed.
-  - **Undo only what is still ours.** Put a file back, or remove it, only while the path is still the file this command wrote, with that content. Remove the files one by one, and a folder only when it is empty. Anything else stays, and the message names it.
-- **Its test:** an edit saved after the first copy and before the settings are read again, then a step that fails. The edit is still there, and the command's own change is not. A file that changes after the command wrote it is a case of its own.
+`yamledit` has one file and imports nothing of the CLI, so any package can use it. It holds:
 
-### 4. `cluster component add` refuses after it has written
+- **Reading:** `Read` and `Decode` give the node tree of every document.
+- **Editing through nodes:** `Edit` and `Encode` write the whole file again, which is what loses blank lines and spacing. `EnsureMap` and `EnsureSeq` add what is missing.
+- **Looking things up in a tree:** `Get`, `Key`, `Scalar`, `Deref`.
+- **Places in the text:** `LineStart` and `EndOfMapping`.
 
-- **To see it:** a cluster whose Flux entry has a `spec.components` that is not a list, whose layers `controllers` and `configs` can take entries, and which does not list the image automation yet. Then `cluster component add` with `infra:image-automation`. It fails with `spec.components is not a list`, and `configs/kustomization.yaml` is changed.
-- **Why:** the layers are checked first, the Flux entry is not (`project/component.go:79` to `:125`).
-- **The fix:** make the new text of every layer and of the Flux entry before the first starter is written, with the encoder of today.
+**Outside it,** counted from the code of `main` at `0d2985d2` ([each file and function](yaml-writes-findings.md#every-place-outside-the-module)):
 
-## The options for the module
+| What they do                                                | Functions |
+| ----------------------------------------------------------- | --------- |
+| Change nodes, then encode the whole file                    | 16        |
+| Edit the text by position                                   | 10        |
+| Encode a whole value or file                                | 13        |
+| Decode bytes                                                | 36        |
+| **Different functions,** as three are in two of these lines | **72**    |
+
+The commands of #1842 are not on `main`, so they are not counted. 7.1 moves them.
+
+### What reading means here
+
+- **Bytes in, a tree or a typed value out.** The caller opens the file, or hands over bytes it already has.
+- **One set of decoder settings.** It is one already: no reader changes the library's defaults, and none refuses an unknown field.
+- **What differs today is the second document.** Of the 36, 28 read the first and ignore the rest, 4 refuse a second, and 4 read on. So the module has a read for each, and its name says which. A reader that moves keeps the one it has. Refusing more is iteration 4's, which [decides it for a project's files](design.md).
+- **An error gives the line, and the library's own words apart from it.** Those can quote the file, and some files are secrets. Each caller keeps its message.
+
+### Where the module stops
+
+- **It judges no project rule.** `topology` keeps the checked reads, the schemas, the rules and the findings. `project` keeps the settings and every change to a project.
+- **It saves no file for them.** A command keeps how it saves today.
+- **Eight functions that decode a node, not bytes, stay.** Four are the hooks the library calls itself, `UnmarshalYAML`.
+- **Starters stay templates.** Their comments are the point of them. Iteration 2 makes each string in them valid YAML, and the function that writes one string goes into the module.
+- **Secrets files are encrypted by `sops`.** The module only turns values into YAML and back.
+- **Out:** `RenameText` and the three-way merge of `update`, which work on any text and may write conflict markers. Shell, OpenTofu and the other Go modules can't import it. `cli/genflows` and `cli/tests/updatejourney` are not in the shipped CLI.
+
+**Done when** no shipped code outside `yamledit` calls the library to encode or to decode bytes, or cuts YAML by position.
+
+## Why edits by position
 
 | Option                                              | A person's file after an edit                                                                       | Costs                                                                                                                                             |
 | --------------------------------------------------- | --------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------- |
-| **A. No module.** The faults above are fixed        | Reads back. Still loses blank lines and spacing, and each removal keeps its own rule                | Nothing more. The next command that removes an entry decides again which comments go                                                              |
+| **A. The encoder of today,** its faults fixed       | Reads back. Still loses blank lines and spacing                                                     | Little                                                                                                                                            |
 | **B. Node edits with one shared rule for comments** | Reformatted: the encoder alone changes the reference project's `ci.yaml` by +4 and -36 of its lines | Little new code. Prettier writes the file differently, so the churn can come back at each edit                                                    |
-| **C. Text edits by position** (recommended)         | Only the asked lines change                                                                         | More code than B, and some layouts are refused. A trial for every kind of file took 455 lines and left cases out. How much 7.1 needs is not known |
+| **C. Text edits by position** (chosen)              | Only the asked lines change                                                                         | More code than B, and some layouts are refused. A trial for every kind of file took 455 lines and left cases out. How much 7.1 needs is not known |
 | **D. Another library**                              | `goccy/go-yaml` keeps blank lines, and still changes spacing and flow style                         | A second YAML parser that can read a file differently from the first, or a move of every reader                                                   |
 
-- **Why C over B:** B can't keep untouched lines, which is what the maintainer asked for, and the library says so itself.
 - **What is not known:** how often an adopter's file would be refused. Two trials on the reference project show only that it can be done ([the trials](yaml-writes-findings.md#the-trials-of-text-edits)).
-- **When to stop at B:** if 7.1 shows that real files are refused often, or that the text code grows past what it replaces.
+- **What would change this:** 7.1 shows that real files are refused often, or that the text code grows past what it replaces. Then the maintainer is asked again before 7.2.
 
 ## 7.1 The module, with the clusters of a vSwitch
 
@@ -79,11 +96,11 @@ After #1842, which brings the two commands. It needs none of iterations 1 to 6, 
 | A file that is not UTF-8, such as UTF-16                                                    | The edit counts and cuts bytes of UTF-8. #1842 takes such a file and turns it into UTF-8, so it does not keep it either                                                                                                                   |
 | A cluster to remove whose entry has an explicit mapping key, `? ci`, in block or flow style | The parser gives the place of the key, and not of the `?`. Finding it takes a search of its own. We think it is rare, and have not checked adopters' files. Adding a cluster is not refused for such a key, nor is removing another entry |
 
-`hetzner vswitch sync` still reformats the same file when it saves. It stays on the encoder, with fault 1 fixed. Moving it brings in the list of subnets, the provider's ID and the checks before Robot, and none of that is needed to see whether the module holds.
+`hetzner vswitch sync` still reformats the same file when it saves. It stays on the encoder until [7.3](#73-the-save-of-hetzner-vswitch-sync). Moving it brings in the list of subnets, the provider's ID and the checks before Robot, and none of that is needed to see whether the module holds.
 
 ### Which comments go
 
-7.1 follows what #1842 built. [Its scenario 4](../vswitch-cluster/iterations/1-add-and-remove-scenarios.md) says that only a comment beside or directly above a removed entry goes. **To make that clear:** a comment inside the entry goes too, because what it speaks of is gone.
+7.1 follows what #1842 built. [Its scenario 4](https://github.com/a-h-i/autark8s/blob/804d9e48/design/plans/vswitch-cluster/iterations/1-add-and-remove-scenarios.md) says that only a comment beside or directly above a removed entry goes. **To make that clear:** a comment inside the entry goes too, because what it speaks of is gone.
 
 | The comment is                                                                                              | It                                                                                                                 |
 | ----------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------ |
@@ -176,65 +193,124 @@ The encoder of `hetzner vswitch sync` stays, and so do its node edits. Until syn
   - The message for a refused layout changes on purpose: it now has the line and what to write. A layout #1842 refuses only for the encoder's sake may be taken.
 - **No new stubs, tracked fixtures or live runs.** `Proven live: no`: it is text in, text out and one local file.
 
-## Later parts
+## The iterations after 7.1
 
-**Not planned in detail, and in no order.** Their order and size are decided once 7.1 is in use. Until then these files are reformatted as today, and an edit made at the same moment can be lost.
+Outlines: the scenarios of each are written when it is next. Each keeps behaviour, but for the fault it fixes and the layout of the file: lines nobody asked to change now stay. A layout the module can't keep is refused before the first write, with the place and what to do by hand.
 
-**Iteration 2 does not wait for them.** It prepares what `cluster add` writes with the encoder of today, behind a function from text to text: the settings with their new recipient, the starters, and the derived files, planned from the proposed project. Several edits of one file are put together. All of it is checked before the first secret, with a stand-in for the key, and again with the real one. A later part then changes only how the text is made.
+| #    | What moves                                                          | Fault it fixes                             | Functions |
+| ---- | ------------------------------------------------------------------- | ------------------------------------------ | --------- |
+| 7.2  | `admin add` and `admin remove`                                      | The file no longer parses                  | see 7.6   |
+| 7.3  | The save of `hetzner vswitch sync`                                  | The same, for `subnets`                    | 2         |
+| 7.4  | Two steps of `update` that add a block at the end of a cluster file | A text at the end of the file is shortened | 2         |
+| 7.5  | `cluster component add`                                             | It refuses after it has written            | 2         |
+| 7.6  | The other edits of `autark8s.yaml`                                  | None known                                 | 1         |
+| 7.7  | Taking entries out of kustomizations                                | None known                                 | 2         |
+| 7.8  | `host remove`                                                       | None known                                 | 1         |
+| 7.9  | `cluster signal` and `host pull`                                    | None known                                 | 5         |
+| 7.10 | The steps of `update` that use the encoder                          | A half-done step is taken for done         | 7         |
+| 7.11 | The steps of `update` that cut text                                 | None known                                 | 5         |
+| 7.12 | Encoding whole files                                                | None known                                 | 13        |
+| 7.13 | Reading the project's own files                                     | None known                                 | 18        |
+| 7.14 | Reading everything else                                             | None known                                 | 14        |
 
-### `autark8s.yaml`, and the settings `cluster add` prepares
+7.2 to 7.5 come first because they hold the faults of the list. The one in 7.10 waits: it takes a project from before v0.2.0 with a `resources` that is not a list, which kustomize refuses to build. After 7.8, no everyday command reformats a file. The rest gives one owner and changes nothing an adopter sees, so it can wait whenever something else matters more.
 
-`admin`, `repo`, `observability` and `cluster add` edit it as nodes. It is the file people comment most freely, and it needs edits of single values and of lists.
+### 7.2 `admin add` and `admin remove`
 
-- **A plain save needs its limits said** (save-3). Its plan answers:
-  - **Is it still the file that was opened?** The same file and the same bytes, not one of the two. Its mode can have changed as well, so that is read again.
-  - **Which file does a link lead to?** The path is resolved again before the save, not only compared. A folder above the file can be swapped too, and nothing holds the folders in place.
-  - **What does a rename lose?** It splits a second hard link off, which keeps the old text. It can replace a read-only file. It loses the group, the access list and the extended attributes. It needs a folder that can be written.
-  - **Several files:** are all compared before the first is replaced, and each once more right before its own turn?
-  - **What stays undetected,** and is said: a write in the last moment, and one through a file that is held open.
-- **A repair may not let a new fault through** (repair-2). Counting faults without their place in a list lets a new one stand in for one that was removed: `known_hosts: [1, okay]` and `[okay, 2]` have the same count. Entries that survive are matched, and every new or changed one is checked in full. Some checks run only once the schema passes, so correcting one fault can bring out an older one.
-- **A changed list keeps the comments of its entries.** `repo.known_hosts` is sorted, so a new line may go in the middle.
+- **Moves:** the edits of `admins` in `autark8s.yaml`. The other callers of `editProject` stay on it until 7.6.
+- **Fixes:** with `admins: # on call` and one admin who has no age key, `admin remove` says `removed admins.ann`, and the next command can't read the file. The encoder writes `{}` at the start of the next line. It becomes `admins: {} # on call`.
+- **Adds to the module:** setting one value, and a rule for aliases, which this file may hold and a vSwitch file may not. One outside the edited range is no reason to refuse.
+- **Must not change:** the order of the checks and the secrets brought in line after it. No schema check is added, so `admin remove` still works on a file with another fault.
 
-### Cluster and host files, with `cluster signal`
+### 7.3 The save of `hetzner vswitch sync`
 
-`cluster signal` and `host pull` edit text by hand, `host remove` uses the encoder.
+- **Moves:** the VLAN, the provider's ID and the list of subnets. From then on a vSwitch file is edited in one way.
+- **Fixes:** the same fault with `subnets: # routes`, when Robot has no subnet left.
+- **Adds to the module:** edits of a list that keep the comments of the entries that stay.
+- **Must not change:** the guard, the checks before Robot is called, and what is saved after a cancellation. A layout that would be refused is found before the first change at Robot.
 
-- **Links differ by command today** (links-2). `host remove` replaces a linked cluster file with a file of its own. `cluster signal` writes to the target. One save that follows links would have `host remove` change another checkout, after it has already changed the state. Each command keeps what it does, or refuses a link before its first change.
-- **Rules that are stricter than `cluster signal` take something away** (signal-2). It removes an anchored entry from a block list, and accepts a file with U+2028 or a lone CR in it.
-- **`cluster signal` has no check of the schema today** (signal-2). A file with an unknown key passes. Adding that check is a choice of its own, and may belong to iteration 4.
-- **`host pull` saves against the file it first read.** Today it reads it again after it measured the server.
+### 7.4 Two steps of `update`
 
-### Kustomizations, the Flux entry and `entail`
+- **Moves:** `stateSignals` and `stateCertificateIssuers`. Each adds a block at the end of a cluster file.
+- **Fixes:** both cut every line end at the end of the file first. A text there written with `|+` loses its own. In a file with Windows line ends, the block uses them too.
+- **Must not change:** which clusters get which block. A refusal may not skip the step: `--continue` runs again only the steps with a `Continue`, and the one for the certificates has none. So it refuses with a plain error before its first write, or gets a `Continue`.
+- **When:** `stateCertificateIssuers` runs in the update to v0.3.0, which has no tag yet. Built before that release, half of this fault never reaches anyone.
 
-`cluster component add`, `cluster sync`, `cluster signal` and `observability set` add and remove entries here. A Flux entry holds several documents.
+### 7.5 `cluster component add`
 
-- **`kustomization.go` is shared** (size-2). `update` calls the same `Add`, `Remove` and `Replace`. Whoever changes them first changes those steps too, or leaves them the old way behind an adapter.
-- **Edits are prepared before passwords are written.** `entail` plans them today as functions that run on the disk afterwards.
+- **Moves:** adding entries to a kustomization (`kustomization.Add`) and to the Flux entry (`addFluxComponents`). The second needs files of several documents.
+- **Fixes, but not by moving alone:** when the Flux entry has a `spec.components` that is not a list, the command refuses after `configs/kustomization.yaml` is changed. The layers are checked before the first write, the Flux entry is not. So this iteration also makes the new text of every layer and of the entry before it writes the first starter. An edit from text to text makes that easy, but the order is the command's.
+- **Must not change:** `kustomization.Add` for its other callers, `cluster sync` and three steps of `update`.
 
-### The steps of `update`
+### 7.6 The other edits of `autark8s.yaml`
 
-About half use the encoder, the others edit text by position.
+- **Moves:** `repo set`, `observability set` and `unset`, and the settings `cluster add` writes. Then `editProject` goes.
+- **Must not change:** the sorted order of `repo.known_hosts` with the comments of its lines, and where `observability unset` leaves a comment.
+- **It doesn't fix the undo of `cluster add`** ([below](#outside-this-plan)).
 
-- **A refusal can skip a migration for good** (resume-2). A stop moves on to the next step, and `--continue` runs again only the steps that say how: two do, `ObservabilityIngest` and `HostsAddress`. So a layout the person has corrected is not tried again.
-- **A step may not be half done** (resume-2). `RepoBlock` creates a file and then adds it to a list. When the list is refused, a second run finds the file, says all is well, and the entry is missing. A step is prepared whole before its first write, and a test refuses a list, corrects it, continues, and finds the entry once.
-- **Some writes can't pass the checks** (scope-2). A three-way merge writes conflict markers on purpose, and `RenameText` replaces text across a file. Either they are named as exceptions, or conflicts are handed over in another way. The plan also says whether its promise holds for a step or for the whole command.
-- **The files are of old releases,** so today's schemas say nothing about them.
-- **The pins are written from bytes read earlier,** without a look at the file. The gap is short today.
+### 7.7 Taking entries out of kustomizations
 
-### Questions that wait with them
+- **Moves:** `kustomization.Remove` and `Replace`, used by `cluster sync`, `cluster signal`, `observability set` and `update`.
+- **Must not change:** which entries `cluster sync` takes out, and that the comment directly above goes with one.
+- **Watch:** `cluster sync` plans these edits as functions that run after the passwords are written. A layout that is refused has to be found before that.
 
-- **Which files are in,** and how much of `update`.
-- **How strict the save is for the other files,** and what it does with a link. For vSwitch files it is settled: they keep their guard.
-- **Which comments a removal takes elsewhere.** The commands differ today ([findings](yaml-writes-findings.md#what-each-way-keeps-and-loses)).
+### 7.8 `host remove`
+
+- **Moves:** the edit of a cluster file. Iteration 5 moves the same code into `project`, and either can be first.
+- **Must not change:** the read-back against the plan and its message. It replaces a linked file with a file of its own, where `cluster signal` writes to the link's target. Each keeps what it does.
+
+### 7.9 `cluster signal` and `host pull`
+
+- **Moves:** two editors that keep the other lines already, with the comparisons each has of its own. The two checks of 7.1 replace those.
+- **Must not change:** what `cluster signal` takes today: an anchored entry nobody uses, U+2028, a lone CR, and a file the schema refuses. What happens to a comment above a removed signal is [question 3](questions.md#3-does-a-comment-above-a-removed-signal-go-too).
+
+### 7.10 The steps of `update` that use the encoder
+
+- **Moves:** seven functions. Then nothing calls `Edit` or `Encode` on nodes, and they go.
+- **Fixes, but not by moving alone:** `RepoBlock` creates a file and then adds it to a list. When the list is refused, a second run finds the file and says all is well. The step has to be prepared whole before its first write.
+- **Must not change:** what a step writes into a project of its old release. Today's schemas say nothing about those files.
+
+### 7.11 The steps of `update` that cut text
+
+- **Moves:** the pins, the raised versions, the resolvers, a renamed setting and the signature check.
+- **Must not change:** the versions they write, and what they leave alone and say so. The pins also edit TOML and OpenTofu files. Only the search for a YAML value moves.
+
+### 7.12 Encoding whole files
+
+- **Moves:** generated files, manifests, the inventory, access files, and the plain text of new secrets.
+- **Must not change:** a byte of what they write. Two indents are in use: 4, the library's default, and 2. The inventory keeps its `!unsafe` tag.
+
+### 7.13 and 7.14 Reading
+
+- **7.13 moves** `topology`, `project`, `secrets`, `trustroots`, the inventory's settings and Hetzner's decoder. **7.14 moves** the derived files, bootstrap, the platform's source, the health answer and the steps of `update`.
+- **Must not change:** which files are taken, what an empty file means, and the messages. Four readers refuse a second document and go on doing so.
+- **Iterations 5 and 6 take some of these readers away.** A reader that is gone needs no move.
+
+## Outside this plan
+
+**The undo of `cluster add` erases someone else's edit.** This is not a YAML fault, and moving its writer doesn't fix it. It also loses work without a word, so it should not wait for 7.6. It needs an issue, and none is filed yet.
+
+- **To see it:** another program saves `autark8s.yaml` after `cluster add` took its copy for the undo, right before its first write. Then a step fails, and the file is put back without that edit.
+- **Why:** the undo (`project/kept.go:43`, called from `writeCluster` in `project/clusteradd.go`) writes the old text back whatever the file holds by then. It also removes a whole folder that was not there before.
+- **The fix has two halves,** both in `project`:
+  - **Put back what the write was made from.** The settings are read again after the copy, so each write keeps the exact text it was made from. The file is compared with it right before the write, and the command refuses when it changed.
+  - **Undo only what is still ours.** A file is put back or removed only while it is still the one this command wrote. Folders go only when empty. What stays is named.
+- **Its test:** an edit saved after the first copy and before the settings are read again, then a step that fails. The edit is still there.
+- **What 7.6 gives it:** the exact text, as a value. The fix can be made before that.
+
+**How a file is saved stays as it is.** An edit made at the same moment as another command can be lost today, and the module doesn't change that. What a stricter save has to answer is [in the findings](yaml-writes-findings.md#what-a-stricter-save-has-to-answer).
+
+**Iterations 2 to 6 don't wait.** Iteration 2 prepares what `cluster add` writes with the encoder of today, behind a function from text to text. 7.6 then changes only how the text is made.
 
 ## Calls made without the maintainer
 
-1. **Only 7.1 is planned in detail** (the lead, 2026-12-29). Two reviews found new faults in the far parts each time, before the first part had shown that the module works.
-2. **`hetzner vswitch sync` stays on the encoder in 7.1,** so one file has two ways of writing for a while.
-3. **7.1 may refuse two layouts #1842 takes** ([the table](#what-an-adopter-sees)). We know of nobody who needs them, and have not asked.
+1. **7.2 to 7.14 are outlines** (the lead, 2026-12-29). Their scenarios are written against the code as it is then.
+2. **`hetzner vswitch sync` stays on the encoder in 7.1,** so one file has two ways of writing until 7.3.
+3. **7.1 may refuse two layouts #1842 takes** ([the table](#what-an-adopter-sees)). We know of nobody who needs them, and have not asked. Since that review, #1842 refuses a file that is not UTF-8 as well, so one layout is left.
 4. **It is iteration 7, though it may be built before the others.** Numbering again would break the references to 2 to 6.
-5. **`yamledit` is changed, not replaced by a new package.** Most writers call it already.
-6. **Secrets files are out.** `sops` writes them, and its own signature covers their values.
+5. **Starters stay templates,** and `sops` goes on writing secrets files. "Encoding" is read as turning values into YAML.
+6. **The undo of `cluster add` is outside,** and `RepoBlock` is inside. The first is about files of every kind, the second about one step that moves anyway.
+7. **Reading comes last.** None of the four faults is in a reader, and no writer waits for them.
 
 ## Left to the builder
 

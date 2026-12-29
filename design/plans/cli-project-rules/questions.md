@@ -1,30 +1,49 @@
 # Open questions
 
-For the maintainer. Both are about [iteration 7.1](yaml-writes.md#71-the-module-with-the-clusters-of-a-vswitch): `vswitch cluster add` and `remove`. What the later parts ask is [listed there](yaml-writes.md#questions-that-wait-with-them), and waits for 7.1.
+For the maintainer, about [iteration 7](yaml-writes.md). Two are open. Neither holds up 7.1.
 
-## 1. Is 7.1 built?
+## 3. Does a comment above a removed signal go too?
 
-- **a. Yes (recommended).** A first edit changes no line nobody asked to change. A layout the module can't keep is refused, with the place and what to write by hand. It is also the trial that shows whether the other files should follow. It costs:
-  - **A text editor in `yamledit`.** It replaces about 230 lines of #1842, and may come out longer than they are.
-  - **Two layouts #1842 takes today are refused:** a file that is not UTF-8, and a removed cluster whose entry has an explicit mapping key, `? ci`. Mixed line ends are refused by both.
-  - **Two ways to edit one file, for a while.** `hetzner vswitch sync` goes on reformatting the file that `vswitch cluster add` keeps, until it is moved too.
-  - **A decision on #1842 changes.** Its scenarios turned a text edit down for these two commands, and write the file as `sync` does. They expected this module to replace that later.
-- **b. No.** #1842's way stays: a first edit reformats the file, and is refused when a comment or a value would be lost. Only [the four faults](yaml-writes.md#faults-to-fix-now) are fixed. It costs no new code. Blank lines and aligned blocks go, and Prettier, which the starter configures, writes the file differently again, so the change can come back at each edit.
+He decided that the comment directly above a removed cluster [goes with it](#2-does-the-comment-directly-above-a-removed-cluster-go-with-it). `admin remove`, `host remove` and the entries `cluster sync` takes out do the same today. `cluster signal remove` keeps it, and the comment then stands above the next signal, as if it were about that one. It matters in [7.9](yaml-writes.md#79-cluster-signal-and-host-pull).
 
-There is no third way that reformats only the hard layouts: the result would fail the check that untouched lines stay, and mixed line ends would be refused all the same.
+- **a. It goes (recommended).** Every command that removes an entry follows one rule. It costs a comment that stays today, such as a heading written directly above the first signal.
+- **b. It stays.** Nothing changes for an adopter. The module then needs a choice about comments, for this one command.
 
-## 2. Does the comment directly above a removed cluster go with it?
+`observability unset` keeps its comment either way. It takes out a setting, not an entry of a list, and a comment there explains the setting.
 
-What is beside and inside the entry goes, and a comment with a blank line below it stays. That a comment **inside** goes makes scenario 4 of #1842 clear, which names only those beside and directly above. #1842 does it already.
+## 4. Does v0.2 get the fix of `admin remove` in a patch?
 
-- **a. It goes (recommended).** It nearly always speaks of that cluster, and scenario 4 says so. It costs a heading written directly above the first cluster, which can't be told from that cluster's own comment. A blank line below the heading keeps it:
+v0.2.4 has the fault: with a comment beside `admins:`, removing the only admin, who has no age key, leaves a file no command can read. [The security policy](../../../SECURITY.md) promises the newest minor line fixes like this one. The fix is 7.2, which needs 7.1 and #1842 first, so it can't be copied to the v0.2 branch alone.
 
-  ```yaml
-  clusters:
-    # The clusters in Falkenstein.
+- **a. No (recommended).** It ships with the first minor release that has 7.2. Nothing is lost without a word: the next command fails, and moving `{}` up beside `admins:` repairs the file. It costs v0.2 a known fault until then, and a line in its notes that says how to repair it.
+- **b. Yes, as a change of its own on the v0.2 branch:** the encoder puts the comment after the empty value. It was tried and reads back. It costs a fix that never lands on `main`, against [the release flow](../../../docs/contributing/release-flow.md#8-backporting-a-fix), and is the separate small fix his first answer turned down.
 
-    # Ann's.
-    ci: { addresses: [] }
-  ```
+## Decided
 
-- **b. It stays.** No comment above an entry is lost; those beside and inside still go. It costs a change to scenario 4, which is approved, and a note about a removed cluster that then stands above the next one and reads as if it were about that.
+By the maintainer on 2026-12-29, in his words as the lead passed them on.
+
+### Do the four YAML faults on `main` get issues and small fixes now?
+
+> One unified yaml module, which already exists. It becomes the owner. For encoding, editing and reading
+
+[How the lead reads it](yaml-writes.md#what-the-maintainer-decided): no separate small fixes, and each fault is fixed in the iteration that moves its writer.
+
+### 1. Is 7.1 built?
+
+> yes, no untouched line changes, unknown layouts refused
+
+A first edit changes no line nobody asked to change. A layout the module can't keep is refused, with the place and what to write by hand. #1842's way, which reformats the file, was turned down.
+
+### 2. Does the comment directly above a removed cluster go with it?
+
+> yes, it goes
+
+What is beside and inside the entry goes too. A heading directly above the first cluster can't be told from that cluster's own comment, and a blank line below the heading keeps it:
+
+```yaml
+clusters:
+  # The clusters in Falkenstein.
+
+  # Ann's.
+  ci: { addresses: [] }
+```
