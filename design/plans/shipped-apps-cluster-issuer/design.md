@@ -1,6 +1,6 @@
 # Design
 
-Status: draft
+Status: approved 2026-12-29
 
 Outline: [outline.md](outline.md). Decisions: [decisions.md](decisions.md). Verified codebase facts: [findings.md](findings.md).
 
@@ -88,7 +88,7 @@ flowchart LR
 ## Calls made without the user
 
 1. **Name the `cluster-vars.yaml` key `CLUSTER_ISSUER`** (omitted when unresolved), and refuse `CLUSTER_ISSUER` in `kubernetes/settings/dns-vars.yaml` outside `HandSetDNSVars`.
-2. **Allow `certificates.default_issuer` (and single-issuer resolution) to count adopter-defined `ClusterIssuer`s reached by the cluster's kustomizations** as well as `certificates.issuers` (flagged for maintainer confirmation in review item `design-2`).
+2. **Allow `certificates.default_issuer` (and single-issuer resolution) to count adopter-defined `ClusterIssuer`s reached by the cluster's kustomizations** as well as `certificates.issuers` (approved by maintainer 2026-12-29).
 3. **Run `Certificate` validation in `cluster sync` and `autark8s check` (`certificate-issuers`) only,** not in `observability`, `cluster signal`, or `cluster add`, and defer to `certificate-issuers` when an overlay uses Kustomize `components` or `replacements` that `sync`'s offline walker does not evaluate.
 4. **Update `CLUSTER_ISSUER` in place in existing `kubernetes/<cluster>/cluster-vars.yaml` files during `v0.3.0`'s `ClusterCertificateIssuers` update step** for every cluster with a topology file, so upgraded projects pass `autark8s check` immediately without pulling in unrelated unsynced edits.
 5. **Keep `autark8s cluster component add` free of issuer refusals, and leave `cert-manager.io/cluster-issuer` Gateway/ListenerSet annotations out of scope** (no platform manifest uses annotation-triggered certificates; only `kind: Certificate` objects with `spec.issuerRef.kind: ClusterIssuer` and `group: ""` / `"cert-manager.io"` are checked).
