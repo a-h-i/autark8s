@@ -1,0 +1,14 @@
+# The gateway's log names path, status and tenant per request.
+apiVersion: gateway.envoyproxy.io/v1alpha1
+kind: EnvoyProxy
+metadata: { name: log, namespace: lgtm }
+spec:
+  telemetry:
+    accessLog:
+      settings:
+        - format:
+            {
+              type: Text,
+              text: "%START_TIME% %REQ(:METHOD)% %REQ(X-ENVOY-ORIGINAL-PATH?:PATH)% %RESPONSE_CODE% tenant=%REQ(X-SCOPE-ORGID)% %RESPONSE_CODE_DETAILS% ua=%REQ(USER-AGENT)%\n",
+            }
+          sinks: [{ type: File, file: { path: /dev/stdout } }]

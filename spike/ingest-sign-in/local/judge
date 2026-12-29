@@ -1,0 +1,44 @@
+#!/usr/bin/env bash
+# Usage: judge <base-url>: sends each case to the local ingest and prints the status and the tenants the backend saw.
+set -uo pipefail
+here=$(dirname "$0")/..; keys=${KEYS:-$HOME/.cache/ingest-spike/keys}; url=$1/mimir/api/v1/push; aud=https://ingest.example
+sa=system:serviceaccount:alloy:alloy
+mint() { "$here/mint-jwt" "$@"; }
+try() {
+  local want=$1 name=$2 out code body
+  shift 2
+  out=$(curl -s -m 10 -w '\n%{http_code}' -X POST "$@" "$url"); code=${out##*$'\n'}; body=${out%$'\n'*}
+  printf '%-4s want %-4s got %s  %-58s %s\n' "$([[ $code == "$want" ]] && echo ok || echo BAD)" "$want" "$code" "$name" \
+    "$(jq -c '.headers["X-Scope-Orgid"]' <<<"$body" 2>/dev/null || head -c 80 <<<"$body")"
+}
+H='X-Scope-OrgID'
+alpha=$(kubectl -n alloy create token alloy --audience "$aud" --duration 10m)
+other=$(kubectl -n default create token other --audience "$aud" --duration 10m)
+api=$(kubectl -n alloy create token alloy --duration 10m)
+beta=$(mint "$keys/beta.pem" https://beta.example:6443 $sa $aud)
+h1=$(mint "$keys/host1.pem" hosts host1 $aud); h2=$(mint "$keys/host2.pem" hosts host2 $aud)
+try 200 "alpha as alpha" -H "Authorization: Bearer $alpha" -H "$H: alpha"
+try 403 "alpha claims beta" -H "Authorization: Bearer $alpha" -H "$H: beta"
+try 403 "alpha claims hosts" -H "Authorization: Bearer $alpha" -H "$H: hosts"
+try 403 "alpha names no tenant" -H "Authorization: Bearer $alpha"
+try 403 "alpha names two tenants in two headers" -H "Authorization: Bearer $alpha" -H "$H: alpha" -H "$H: beta"
+try 403 "alpha names alpha|beta" -H "Authorization: Bearer $alpha" -H "$H: alpha|beta"
+try 403 "alpha's other service account" -H "Authorization: Bearer $other" -H "$H: alpha"
+try 403 "alpha's token for the API server's audience" -H "Authorization: Bearer $api" -H "$H: alpha"
+try 200 "beta as beta" -H "Authorization: Bearer $beta" -H "$H: beta"
+try 403 "beta claims alpha" -H "Authorization: Bearer $beta" -H "$H: alpha"
+try 401 "beta's key signs alpha's issuer" -H "Authorization: Bearer $(mint "$keys/beta.pem" https://kubernetes.default.svc.cluster.local $sa $aud)" -H "$H: alpha"
+try 200 "host 1 as hosts" -H "Authorization: Bearer $h1" -H "$H: hosts"
+try 200 "host 2 as hosts" -H "Authorization: Bearer $h2" -H "$H: hosts"
+try 403 "host 1 claims alpha" -H "Authorization: Bearer $h1" -H "$H: alpha"
+try 401 "a key nobody listed signs as hosts" -H "Authorization: Bearer $(mint "$keys/stranger.pem" hosts host1 $aud)" -H "$H: hosts"
+try 200 "host expired 30 s ago" -H "Authorization: Bearer $(mint "$keys/host1.pem" hosts host1 $aud 60 -90)" -H "$H: hosts"
+try 401 "host expired 90 s ago" -H "Authorization: Bearer $(mint "$keys/host1.pem" hosts host1 $aud 60 -150)" -H "$H: hosts"
+try 200 "host clock 50 s ahead" -H "Authorization: Bearer $(mint "$keys/host1.pem" hosts host1 $aud 600 50)" -H "$H: hosts"
+try 401 "host clock 90 s ahead" -H "Authorization: Bearer $(mint "$keys/host1.pem" hosts host1 $aud 600 90)" -H "$H: hosts"
+try 401 "no credential" -H "$H: alpha"
+try 200 "password of alpha" -u alpha:pw-alpha
+try 200 "password of alpha, claims beta (header replaced)" -u alpha:pw-alpha -H "$H: beta"
+try 401 "wrong password" -u alpha:nope
+try 401 "lower-case bearer" -H "Authorization: bearer $alpha" -H "$H: alpha"
+try 401 "token as query parameter" -G --data-urlencode "access_token=$alpha" -H "$H: alpha"

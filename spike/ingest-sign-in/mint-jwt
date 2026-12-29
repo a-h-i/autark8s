@@ -1,0 +1,16 @@
+#!/usr/bin/env bash
+# Usage: mint-jwt <private-key.pem> <issuer> <subject> <audience> [<lifetime seconds>] [<issued-at offset seconds>]
+# Prints a JWT signed with an Ed25519 (EdDSA) or RSA (RS256) key, using only openssl and coreutils.
+set -euo pipefail
+key=$1 iss=$2 sub=$3 aud=$4 life=${5:-600} offset=${6:-0}
+b64() { basenc --base64url -w0 | tr -d =; }
+kid=$(openssl pkey -in "$key" -pubout -outform DER | openssl dgst -sha256 -binary | b64)
+now=$(($(date +%s) + offset))
+if openssl pkey -in "$key" -noout -text | head -1 | grep -qi ed25519; then alg=EdDSA; else alg=RS256; fi
+input=$(printf '{"alg":"%s","typ":"JWT","kid":"%s"}' "$alg" "$kid" | b64).$(
+  printf '{"iss":"%s","sub":"%s","aud":["%s"],"iat":%d,"nbf":%d,"exp":%d}' "$iss" "$sub" "$aud" "$now" "$now" "$((now + life))" | b64)
+tmp=$(mktemp)
+trap 'rm -f "$tmp"' EXIT
+printf %s "$input" >"$tmp"
+if [[ $alg == EdDSA ]]; then sig=$(openssl pkeyutl -sign -rawin -inkey "$key" -in "$tmp" | b64); else sig=$(openssl dgst -sha256 -sign "$key" "$tmp" | b64); fi
+printf '%s.%s\n' "$input" "$sig"

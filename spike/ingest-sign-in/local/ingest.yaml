@@ -1,0 +1,100 @@
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata: { name: ingest, namespace: lgtm }
+spec:
+  parentRefs: [{ name: public, sectionName: ingest }]
+  rules:
+    - matches: [{ path: { type: PathPrefix, value: /mimir/api/v1/push } }]
+      backendRefs: [{ name: echo, port: 80 }]
+---
+apiVersion: v1
+kind: Service
+metadata: { name: ingest, namespace: lgtm }
+spec:
+  type: ExternalName
+  externalName: envoy-lgtm-public-b98f211e.envoy-gateway-system.svc.cluster.local
+---
+# Today's scheme, on the listener: whatever no other policy covers needs a password.
+apiVersion: gateway.envoyproxy.io/v1alpha1
+kind: SecurityPolicy
+metadata: { name: ingest, namespace: lgtm }
+spec:
+  targetRefs: [{ group: gateway.networking.k8s.io, kind: Gateway, name: public, sectionName: ingest }]
+  basicAuth: { users: { name: ingest-htpasswd }, forwardUsernameHeader: X-Scope-OrgID }
+---
+# The same paths for a request with a bearer token. A shorter path here would lose to the password route's longer one.
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata: { name: ingest-token, namespace: lgtm }
+spec:
+  parentRefs: [{ name: public, sectionName: ingest }]
+  rules:
+    - matches:
+        - path: { type: PathPrefix, value: /mimir/api/v1/push }
+          headers: [{ name: Authorization, type: RegularExpression, value: "Bearer .+" }]
+        - path: { type: PathPrefix, value: /mimir/prometheus/config/v1/rules }
+          headers: [{ name: Authorization, type: RegularExpression, value: "Bearer .+" }]
+        - path: { type: PathPrefix, value: /loki/api/v1 }
+          headers: [{ name: Authorization, type: RegularExpression, value: "Bearer .+" }]
+        - path: { type: PathPrefix, value: /tempo/v1/traces }
+          headers: [{ name: Authorization, type: RegularExpression, value: "Bearer .+" }]
+      backendRefs: [{ name: echo, port: 80 }]
+---
+# A provider per tenant, with that tenant's keys only. A request passes when the tenant it names is the one whose keys verified it.
+apiVersion: gateway.envoyproxy.io/v1alpha1
+kind: SecurityPolicy
+metadata: { name: ingest-token, namespace: lgtm }
+spec:
+  targetRefs: [{ group: gateway.networking.k8s.io, kind: HTTPRoute, name: ingest-token }]
+  jwt:
+    providers:
+      - name: alpha
+        issuer: https://kubernetes.default.svc.cluster.local
+        audiences: ["https://ingest.example"]
+        localJWKS: { type: ValueRef, valueRef: { group: "", kind: ConfigMap, name: ingest-jwks-alpha } }
+      - name: beta
+        issuer: https://beta.example:6443
+        audiences: ["https://ingest.example"]
+        localJWKS: { type: ValueRef, valueRef: { group: "", kind: ConfigMap, name: ingest-jwks-beta } }
+      - name: hosts
+        issuer: hosts
+        audiences: ["https://ingest.example"]
+        localJWKS: { type: ValueRef, valueRef: { group: "", kind: ConfigMap, name: ingest-jwks-hosts } }
+  authorization:
+    defaultAction: Deny
+    rules:
+      - name: alpha
+        action: Allow
+        principal:
+          jwt:
+            {
+              provider: alpha,
+              claims:
+                [
+                  {
+                    name: sub,
+                    values: ["system:serviceaccount:alloy:alloy", "system:serviceaccount:alloy:alloy-rules"],
+                  },
+                ],
+            }
+          headers: [{ name: X-Scope-OrgID, values: [alpha] }]
+      - name: beta
+        action: Allow
+        principal:
+          jwt:
+            {
+              provider: beta,
+              claims:
+                [
+                  {
+                    name: sub,
+                    values: ["system:serviceaccount:alloy:alloy", "system:serviceaccount:alloy:alloy-rules"],
+                  },
+                ],
+            }
+          headers: [{ name: X-Scope-OrgID, values: [beta] }]
+      - name: hosts
+        action: Allow
+        principal:
+          jwt: { provider: hosts, claims: [{ name: iss, values: [hosts] }] }
+          headers: [{ name: X-Scope-OrgID, values: [hosts] }]

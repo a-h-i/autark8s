@@ -1,0 +1,98 @@
+# The pinned Alloy with a projected token of the shortest lifetime Kubernetes gives, for every signal and both rule syncs.
+apiVersion: v1
+kind: ConfigMap
+metadata: { name: alloy, namespace: alloy }
+data:
+  config.alloy: |
+    logging { level = "info" }
+    prometheus.exporter.self "a" { }
+    prometheus.scrape "a" {
+      targets = prometheus.exporter.self.a.targets
+      scrape_interval = "15s"
+      forward_to = [prometheus.remote_write.default.receiver]
+    }
+    prometheus.remote_write "default" {
+      endpoint {
+        url = "http://ingest.lgtm.svc.cluster.local/mimir/api/v1/push"
+        headers = { "X-Scope-OrgID" = "alpha" }
+        bearer_token_file = "/var/run/secrets/ingest/token"
+      }
+    }
+    loki.source.kubernetes "pods" {
+      targets = [{ "__address__" = "alloy", "namespace" = "alloy", "pod" = sys.env("POD"), "container" = "alloy", "__meta_kubernetes_namespace" = "alloy", "__meta_kubernetes_pod_name" = sys.env("POD"), "__meta_kubernetes_pod_container_name" = "alloy", "__meta_kubernetes_pod_uid" = "x" }]
+      forward_to = [loki.write.default.receiver]
+    }
+    loki.write "default" {
+      endpoint {
+        url = "http://ingest.lgtm.svc.cluster.local/loki/api/v1/push"
+        tenant_id = "alpha"
+        bearer_token_file = "/var/run/secrets/ingest/token"
+      }
+    }
+    local.file "token" {
+      filename = "/var/run/secrets/ingest/token"
+      is_secret = true
+    }
+    otelcol.auth.bearer "ingest" { token = local.file.token.content }
+    otelcol.receiver.otlp "default" {
+      http { endpoint = "0.0.0.0:4318" }
+      output { traces = [otelcol.exporter.otlphttp.default.input] }
+    }
+    otelcol.exporter.otlphttp "default" {
+      client {
+        endpoint = "http://ingest.lgtm.svc.cluster.local/tempo"
+        headers = { "X-Scope-OrgID" = "alpha" }
+        auth = otelcol.auth.bearer.ingest.handler
+      }
+    }
+    mimir.rules.kubernetes "default" {
+      address = "http://ingest.lgtm.svc.cluster.local/mimir"
+      tenant_id = "alpha"
+      sync_interval = "30s"
+      bearer_token_file = "/var/run/secrets/ingest/token"
+    }
+    loki.rules.kubernetes "default" {
+      address = "http://ingest.lgtm.svc.cluster.local"
+      tenant_id = "alpha"
+      bearer_token_file = "/var/run/secrets/ingest/token"
+      rule_selector { match_labels = { "autark8s.org/ruler" = "loki" } }
+    }
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata: { name: alloy }
+rules:
+  - { apiGroups: [""], resources: [pods, pods/log, namespaces], verbs: [get, list, watch] }
+  - { apiGroups: [monitoring.coreos.com], resources: [prometheusrules], verbs: [get, list, watch] }
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata: { name: alloy }
+roleRef: { apiGroup: rbac.authorization.k8s.io, kind: ClusterRole, name: alloy }
+subjects: [{ kind: ServiceAccount, name: alloy, namespace: alloy }]
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata: { name: alloy, namespace: alloy }
+spec:
+  selector: { matchLabels: { app: alloy } }
+  template:
+    metadata: { labels: { app: alloy } }
+    spec:
+      serviceAccountName: alloy
+      containers:
+        - name: alloy
+          image: docker.io/grafana/alloy:v1.23.0
+          args: [run, /etc/alloy/config.alloy, --storage.path=/tmp/alloy, "--server.http.listen-addr=0.0.0.0:12345"]
+          env: [{ name: POD, valueFrom: { fieldRef: { fieldPath: metadata.name } } }]
+          volumeMounts:
+            - { name: config, mountPath: /etc/alloy }
+            - { name: ingest-token, mountPath: /var/run/secrets/ingest, readOnly: true }
+      volumes:
+        - { name: config, configMap: { name: alloy } }
+        - name: ingest-token
+          projected:
+            {
+              sources:
+                [{ serviceAccountToken: { audience: "https://ingest.example", expirationSeconds: 600, path: token } }],
+            }
