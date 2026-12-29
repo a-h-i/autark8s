@@ -152,6 +152,8 @@ func TestTheStartersWriteATextAsAString(t *testing.T) {
 		{"a host's address", "address", host(func(h *Host, v string) { h.Address = v })},
 		{"an uplink's gateway", "hardware/uplink/gateway", host(func(h *Host, v string) { h.Hardware.Uplink.Gateway = v })},
 		{"a drive's ID", "hardware/drives/0/id", host(func(h *Host, v string) { h.Hardware.Drives[0].ID = v })},
+		{"an uplink's MAC", "hardware/uplink/mac", host(func(h *Host, v string) { h.Hardware.Uplink.MAC = v })},
+		{"a drive's model", "hardware/drives/0/model", host(func(h *Host, v string) { h.Hardware.Drives[0].Model = v })},
 		{"a cluster's name", "name", cluster(func(c *Cluster, v string) { c.Name = v })},
 		{"a Talos version", "talos_version", cluster(func(c *Cluster, v string) { c.TalosVersion = v })},
 		{"a Kubernetes version", "kubernetes_version", cluster(func(c *Cluster, v string) { c.KubernetesVersion = v })},

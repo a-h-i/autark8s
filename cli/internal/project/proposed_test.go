@@ -6,14 +6,19 @@ package project
 
 import (
 	"context"
+	"errors"
 	"fmt"
+	"io/fs"
 	"maps"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
+	"github.com/a-h-i/autark8s/cli/internal/kustomization"
 	"github.com/a-h-i/autark8s/cli/internal/tool"
+	"github.com/a-h-i/autark8s/cli/internal/trustroots"
 )
 
 func TestTheProposedSettingsAreJudgedByWhatTheyAdd(t *testing.T) {
@@ -100,62 +105,139 @@ func TestAPlanRunsItsToolsInTheProjectAndNamesItWhenItFails(t *testing.T) {
 	}
 }
 
-func TestTheProposedTreeHoldsTheProjectAndTheNewFilesAndWritesNothingThroughALink(t *testing.T) {
-	root, outside := t.TempDir(), t.TempDir()
-	write := func(path, content string) {
-		t.Helper()
+// place writes each file of files, by its path from root; a value starting with "-> " is a link to the rest.
+func place(t *testing.T, root string, files map[string]string) {
+	t.Helper()
+	for rel, content := range files {
+		path := filepath.Join(root, rel)
 		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 			t.Fatal(err)
 		}
-		if err := os.WriteFile(path, []byte(content), 0o644); err != nil {
+		var err error
+		if target, isLink := strings.CutPrefix(content, "-> "); isLink {
+			err = os.Symlink(target, path)
+		} else {
+			err = os.WriteFile(path, []byte(content), 0o644)
+		}
+		if err != nil {
 			t.Fatal(err)
 		}
 	}
-	link := func(target, path string) {
-		t.Helper()
-		if err := os.Symlink(target, path); err != nil {
-			t.Fatal(err)
-		}
-	}
-	write(filepath.Join(root, File), "old\n")
-	write(filepath.Join(root, ".git", "HEAD"), "ref\n")
-	write(filepath.Join(root, "tofu", ".terraform", "provider"), "big\n")
-	write(filepath.Join(root, "shared", "one"), "shared\n")
-	write(filepath.Join(outside, "base"), "base\n")
-	link(filepath.Join(root, "shared"), filepath.Join(root, "linked"))
-	link(outside, filepath.Join(root, "kubernetes"))
+}
 
-	dir, err := proposedTree(root, []file{
+func TestAPlanIsGivenNothingItDoesNotRead(t *testing.T) {
+	root := t.TempDir()
+	place(t, root, map[string]string{
+		File:                               "old\n",
+		".env":                             "synthetic\n",
+		"age.key":                          "synthetic\n",
+		"kubeconfig":                       "synthetic\n",
+		".git/HEAD":                        "synthetic\n",
+		"tofu/clusters/old/plan.tfplan":    "synthetic\n",
+		"talos/old/talosconfig":            "synthetic\n",
+		"ansible/inventory/group_vars/env": "synthetic\n",
+		HostsSecrets:                       "hosts: synthetic\n",
+		"topology/clusters/old.yaml":       "old\n",
+		"kubernetes/settings/vars.yaml":    "vars\n",
+	})
+	var given []string
+	_, err := planEntailed(envOf(t, root), []file{
 		{filepath.Join(root, File), []byte("new\n")},
-		{filepath.Join(root, "kubernetes", "ci", "entry"), []byte("entry\n")},
+		{filepath.Join(root, "topology", "clusters", "ci.yaml"), []byte("ci\n")},
+		{filepath.Join(root, "kubernetes", "ci", "controllers", "kustomization.yaml"), []byte("resources: []\n")},
+		{filepath.Join(root, "tofu", "clusters", "ci", "main.tf"), []byte("tf\n")},
+	}, func(env tool.Env) (Entailed, error) {
+		return stubEntailed{}, filepath.WalkDir(env.Root(), func(path string, d fs.DirEntry, err error) error {
+			if err != nil || d.IsDir() {
+				return err
+			}
+			rel, err := filepath.Rel(env.Root(), path)
+			if d.Type()&fs.ModeSymlink != 0 {
+				rel += " (link)"
+			}
+			given = append(given, rel)
+			return err
+		})
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer os.RemoveAll(dir)
-	read := func(rel string) string {
-		raw, err := os.ReadFile(filepath.Join(dir, rel))
-		if err != nil {
-			return "absent"
+	want := []string{
+		HostsSecrets + " (link)",
+		File,
+		"kubernetes/ci/controllers/kustomization.yaml",
+		"kubernetes/settings (link)",
+		"tofu/clusters/ci/main.tf",
+		"topology/clusters/ci.yaml",
+		"topology/clusters/old.yaml (link)",
+	}
+	slices.Sort(want)
+	slices.Sort(given)
+	if !slices.Equal(given, want) {
+		t.Errorf("the plan is given\n%s\nwant\n%s", strings.Join(given, "\n"), strings.Join(want, "\n"))
+	}
+}
+
+func TestAPlanReadsTheProjectsInputsAndTheNewFilesAndWritesNothingThroughALink(t *testing.T) {
+	root, outside := t.TempDir(), t.TempDir()
+	const certificate = "-----BEGIN CERTIFICATE-----\nAAAA\n-----END CERTIFICATE-----\n"
+	const settings = "trust:\n  roots: [certs/root.pem, topology/ca.pem, certs/linked.pem, certs/out.pem]\ncertificates:\n  issuers:\n    own:\n      acme:\n        ca_roots: [certs/acme.pem]\n"
+	place(t, outside, map[string]string{"settings/base": "base\n", "old/controllers/kustomization.yaml": "resources: [../../../shared/part]\n"})
+	place(t, outside, map[string]string{"out.pem": certificate})
+	place(t, root, map[string]string{
+		"certs/out.pem":                  "-> " + filepath.Join(outside, "out.pem"),
+		File:                             "old\n",
+		"certs/root.pem":                 certificate,
+		"certs/acme.pem":                 certificate,
+		"certs/linked.pem":               "-> root.pem",
+		"kubernetes":                     "-> " + outside,
+		"topology/ca.pem":                certificate,
+		"shared/part/kustomization.yaml": "resources: [../../autark8s/controllers/alloy]\n",
+	})
+	_, err := planEntailed(envOf(t, root), []file{
+		{filepath.Join(root, File), []byte(settings)},
+		{filepath.Join(root, "kubernetes", "ci", "entry"), []byte("entry\n")},
+	}, func(env tool.Env) (Entailed, error) {
+		for rel, want := range map[string]string{File: settings, "kubernetes/ci/entry": "entry\n", "kubernetes/settings/base": "base\n"} {
+			if got, err := os.ReadFile(filepath.Join(env.Root(), rel)); err != nil || string(got) != want {
+				t.Errorf("%s: %q, %v, want %q", rel, got, err, want)
+			}
 		}
-		return string(raw)
-	}
-	for rel, want := range map[string]string{
-		File: "new\n", "kubernetes/ci/entry": "entry\n", "kubernetes/base": "base\n", "linked/one": "shared\n",
-		".git/HEAD": "absent", "tofu/.terraform/provider": "absent",
-	} {
-		if got := read(rel); got != want {
-			t.Errorf("%s: %q, want %q", rel, got, want)
+		for _, p := range []string{"certs/root.pem", "topology/ca.pem", "certs/linked.pem", "certs/acme.pem"} {
+			if _, err := trustroots.Inventory(env.Root(), []any{p}); err != nil {
+				t.Errorf("%s is refused: %v", p, err)
+			}
 		}
+		if _, err := trustroots.Inventory(env.Root(), []any{"certs/out.pem"}); err == nil || !strings.HasSuffix(err.Error(), "outside the project") {
+			t.Errorf("a certificate outside the project: %v", err)
+		}
+		controllers := filepath.Join(env.Root(), "kubernetes", "old", "controllers")
+		if there, err := kustomization.Reaches(controllers, "controllers/alloy"); err != nil || !there {
+			t.Errorf("a kustomization outside kubernetes/ is not followed: %v, %v", there, err)
+		}
+		return entailsNothing(env)
+	})
+	if err != nil {
+		t.Fatal(err)
 	}
-	if target, err := os.Readlink(filepath.Join(dir, "linked")); err != nil || target != filepath.Join(dir, "shared") {
-		t.Errorf("a link into the project leads to %q: %v", target, err)
-	}
-	if entries, err := os.ReadDir(outside); err != nil || len(entries) != 1 {
-		t.Errorf("the folder outside the project changed: %v, %v", entries, err)
+	if _, err := os.Lstat(filepath.Join(outside, "ci")); !errors.Is(err, fs.ErrNotExist) {
+		t.Errorf("a proposed file was written through the project's link: %v", err)
 	}
 	if raw, err := os.ReadFile(filepath.Join(root, File)); err != nil || string(raw) != "old\n" {
 		t.Errorf("the project changed: %q, %v", raw, err)
+	}
+}
+
+func TestAddClusterIsNotStoppedByWhatItsPlanDoesNotRead(t *testing.T) {
+	root := clusterProject(t)
+	locked := filepath.Join(root, "scratch", "locked")
+	place(t, root, map[string]string{"scratch/locked": "synthetic\n"})
+	if err := os.Chmod(locked, 0); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("TMPDIR", root)
+	if _, err := addCluster(t, root, newCluster("ci", bucketA)); err != nil {
+		t.Errorf("got %v", err)
 	}
 }
 

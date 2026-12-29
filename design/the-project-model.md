@@ -66,11 +66,16 @@ A cluster, a host and a vSwitch are each a file under `topology/`, and the file 
 
 `cluster add`, `host add` and `vswitch add` write files from templates, for the adopter to own.
 
-- **A text is written as text.** Every place in a YAML starter that takes a person's or a provider's text goes through `yamlText` (`cli/internal/project/yamltext.go`): bare where it reads back the same, quoted where YAML would take it for something else. A new place or starter needs its case in `TestTheStartersWriteATextAsAString`. The OpenTofu starters don't have this.
+- **A text is written as text.** A place in a YAML starter that takes a person's or a provider's text goes through `yamlText` (`cli/internal/project/yamltext.go`): bare where it reads back the same, quoted where YAML would take it for something else. A host's MAC and its drives' models are always quoted instead. A new place or starter needs its case in `TestTheStartersWriteATextAsAString`. The OpenTofu starters don't have this.
 - **A topology file that fails its schema is not written,** and no secret is made for it.
 - **`cluster add` judges what it adds to `autark8s.yaml`,** not the whole file: a fault that was there before does not stop it.
-- **`cluster add` plans the files that follow from the topology before its first secret,** in a temporary copy of the project that holds the files it is about to write. So a refusal, such as a cluster on two vSwitches, writes nothing. The copy leaves `.git` and `.terraform` out, its tools run in the project, and it is removed once the plan is made.
-  - **Rejected:** reading the proposed files from memory, which every reader of a project file would have to take part in.
+- **`cluster add` plans the files that follow from the topology before its first secret,** in a temporary staging folder. So a refusal, such as a cluster on two vSwitches, writes nothing.
+  - **The folder holds the new cluster's files, the proposed `autark8s.yaml` and the certificates it names,** and links to the rest of what a plan reads: `topology/`, `kubernetes/`, the hosts' secrets file and what a kustomization takes in from elsewhere in the project. No other file of the project is opened.
+  - **Nothing is written through a link:** a folder that a new file goes into is made, and what it holds linked one by one.
+  - **The tools run in the project,** so they use its mise configuration.
+  - **The folder is removed once the plan is made.** A run that is killed leaves it, with the new cluster's plain files and no secret.
+  - **A plan that reads a new part of the project** needs it linked in `proposedTree`.
+  - **Rejected:** a copy of the project, which puts every ignored secret and state file in temporary storage; and reading the proposed files from memory, which every reader of a project file would have to take part in.
 - **The settings are replaced only if they are still the text the command planned from.** It compares once, so an edit saved after that is not noticed, and a failure later in the run can still undo it.
 
 ## Clusters on a vSwitch
