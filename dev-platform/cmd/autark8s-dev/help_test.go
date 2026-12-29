@@ -52,7 +52,7 @@ func TestAnUnknownCommandIsNamedAndNeverSucceeds(t *testing.T) {
 		"sever --version":            `there is no command "sever". Did you mean "server"?`,
 		"server lss --namespace dev": `there is no command "server lss". Did you mean "server ls"?`,
 		"server lss -h":              `there is no command "server lss". Did you mean "server ls"?`,
-		"server bogus":               `there is no command "server bogus".`,
+		"server frobnicate":          `there is no command "server frobnicate".`,
 		"help sever":                 `there is no command "sever". Did you mean "server"?`,
 		"help server lss":            `there is no command "server lss". Did you mean "server ls"?`,
 		"completion nope":            `there is no command "completion nope".`,

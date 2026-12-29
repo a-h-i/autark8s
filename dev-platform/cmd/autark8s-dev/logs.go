@@ -22,26 +22,31 @@ import (
 	"github.com/a-h-i/autark8s/dev-platform/protocol"
 )
 
-// logCommand reads the caller's logs without keeping an engine request open while following.
-func (l *commandLine) logCommand(command string, flags *pflag.FlagSet) request {
-	follow := flags.BoolP("follow", "f", false, "keep printing new output until Ctrl+C")
-	var namespace string
-	if command == "logs" {
-		flags.StringVar(&namespace, "namespace", "", "the namespace the service is in")
-	}
+// serviceLogs reads a service's journal without keeping an engine request open while following.
+func (l *commandLine) serviceLogs(_ string, flags *pflag.FlagSet) request {
+	follow := followFlag(flags)
+	namespace := flags.String("namespace", "", "the namespace the service is in")
 	return func(ctx context.Context, client *protocol.EngineClient, names []string) (reply, error) {
 		if len(names) != 1 {
 			return nil, errUsage
 		}
-		if command == "logs" {
-			if namespace == "" {
-				return nil, wrongUse("service logs needs --namespace")
-			}
-			service, err := client.Service(ctx, namespace, protocol.ServiceKind(names[0]))
-			if err != nil {
-				return nil, err
-			}
-			return nil, printJournal(ctx, l.stdout, service.Unit, *follow)
+		if *namespace == "" {
+			return nil, wrongUse("service logs needs --namespace")
+		}
+		service, err := client.Service(ctx, *namespace, protocol.ServiceKind(names[0]))
+		if err != nil {
+			return nil, err
+		}
+		return nil, printJournal(ctx, l.stdout, service.Unit, *follow)
+	}
+}
+
+// serverLogs reads a server's serial console without keeping an engine request open while following.
+func (l *commandLine) serverLogs(_ string, flags *pflag.FlagSet) request {
+	follow := followFlag(flags)
+	return func(ctx context.Context, client *protocol.EngineClient, names []string) (reply, error) {
+		if len(names) != 1 {
+			return nil, errUsage
 		}
 		server, err := client.Server(ctx, names[0])
 		if err != nil {
@@ -67,8 +72,35 @@ func (l *commandLine) logCommand(command string, flags *pflag.FlagSet) request {
 		}
 		// Some versions of tail stop at EOF when following a regular file on standard input.
 		cmd := exec.CommandContext(ctx, "tail", "-n", "100", path)
-		return nil, printLog(cmd, l.stdout, *follow)
+		out := &lineTracker{out: l.stdout}
+		if err := printLog(cmd, out, *follow); err != nil {
+			return nil, err
+		}
+		if !*follow && serverStatus(server) == string(protocol.VMRunning) {
+			if out.midLine {
+				fmt.Fprintln(l.stderr)
+			}
+			fmt.Fprintf(l.stderr, "This is the server's output, read-only. Log in with %s; journalctl there shows the system's own log.\n", sshCommand(server))
+		}
+		return nil, nil
 	}
+}
+
+func followFlag(flags *pflag.FlagSet) *bool {
+	return flags.BoolP("follow", "f", false, "keep printing new output until Ctrl+C")
+}
+
+// lineTracker records whether what was written ends inside a line.
+type lineTracker struct {
+	out     io.Writer
+	midLine bool
+}
+
+func (t *lineTracker) Write(p []byte) (int, error) {
+	if len(p) > 0 {
+		t.midLine = p[len(p)-1] != '\n'
+	}
+	return t.out.Write(p)
 }
 
 // printJournal reads one unit from the caller's user journal.
