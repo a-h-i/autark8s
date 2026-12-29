@@ -731,6 +731,7 @@ autark8s-dev server create --image ~/images/debian-13-genericcloud-amd64.qcow2
 ```
 
 - **Namespace.** Give `--namespace` or `-n`, set `AUTARK8S_DEV_NAMESPACE`, or let the command use the only namespace. With several, it lists the choices. Without a flag or variable, server, vSwitch and service lists still show all namespaces. Removal needs an explicit namespace where it takes one. A server or vSwitch ID works alone.
+- **Server and vSwitch names.** Use a name wherever you give an ID. If several namespaces hold it, choose one with `-n`. For example, `vswitch attach private web` looks for `web` in the namespace of `private`. Removal by name always needs the flag, as in `server rm web -n dev`. An exact ID wins even when another server has that name. Use the other server's ID from `server ls` in that case, or for an unnamed server. Each command looks up names afresh.
 - **Server.** With neither name nor address, the name is `server`. Repeat the command to start that same server again or give `--name` for another. The engine chooses a free address. The default description is an Intel Core i5-9600K, 16 GiB of memory and a 64 GiB SSD. A new server grants root access to the keys in `~/.ssh/*.pub` except `*-cert.pub`, unless you choose keys with `--ssh-key`. Repeating the order without `--ssh-key` keeps the original keys.
 - **Login.** The command waits up to four minutes for an SSH greeting, then prints the login command. A timeout leaves the server in place and exits 1. Both `--no-wait` and `--json` skip the wait.
 - **Download.** Give `--image` an HTTPS URL to download the image. Pin a URL or file with `--image-checksum` and its SHA-256 or SHA-512 digest in hexadecimal. A download without a verifiable end needs a pin. A pinned URL uses a verified cache hit without contacting the site. Otherwise the command checks for changes and reports when it uses a cached image offline. Local files are checked in place. A changed image needs another server name.
@@ -745,19 +746,19 @@ autark8s-dev namespace rm <name> [--json]
 autark8s-dev server create [--namespace <name>] [--name <name>] --image <path-or-https-url> [--image-checksum <hex>] \
   [--description <file>] [--address <address>] [--ssh-key <public key file> ...] [--resolver <address>] [--no-wait] [--json]
 autark8s-dev server ls [--namespace <name>] [--json]
-autark8s-dev server show <id> [--json]
-autark8s-dev server console <id> [-f]
-autark8s-dev server stop <id> [--json]
-autark8s-dev server start <id> [--json]
-autark8s-dev server reset <id> [--json]
-autark8s-dev server rm <id> [--json]
+autark8s-dev server show <name-or-id> [--namespace <name>] [--json]
+autark8s-dev server console <name-or-id> [--namespace <name>] [-f]
+autark8s-dev server stop <name-or-id> [--namespace <name>] [--json]
+autark8s-dev server start <name-or-id> [--namespace <name>] [--json]
+autark8s-dev server reset <name-or-id> [--namespace <name>] [--json]
+autark8s-dev server rm <name-or-id> [--namespace <name>] [--json]
 
 autark8s-dev vswitch create [--namespace <name>] [--name <name>] --vlan <ID> --gateway <address/prefix> [--gateway ...] [--json]
 autark8s-dev vswitch ls [--namespace <name>] [--json]
-autark8s-dev vswitch show <id> [--json]
-autark8s-dev vswitch attach <id> <server id> [--json]
-autark8s-dev vswitch detach <id> <server id> [--json]
-autark8s-dev vswitch rm <id> [--json]
+autark8s-dev vswitch show <name-or-id> [--namespace <name>] [--json]
+autark8s-dev vswitch attach <name-or-id> <server-name-or-id> [--namespace <name>] [--json]
+autark8s-dev vswitch detach <name-or-id> <server-name-or-id> [--namespace <name>] [--json]
+autark8s-dev vswitch rm <name-or-id> [--namespace <name>] [--json]
 
 autark8s-dev service ls [--namespace <name>] [--json]
 autark8s-dev service show dns|git|acme|s3|registry|oidc [--namespace <name>] [--json]

@@ -49,7 +49,7 @@ func TestAStartedServerSaysWhenALogoutStopsIt(t *testing.T) {
 		"no session, lingering off":    {"", off, ""},
 	} {
 		t.Run(name, func(t *testing.T) {
-			fakeEngine(t, answer(web))
+			fakeEngine(t, withInventory(answer(web)))
 			fakeLoginctl(t, c.session, c.user)
 			if status, stdout, stderr := cli("server", "start", "srv-7f3a"); status != 0 || stdout == "" || stderr != c.says {
 				t.Fatalf("exit %d, printed %q and %q, not %q", status, stdout, stderr, c.says)
@@ -74,14 +74,14 @@ func TestAStartedServerSaysWhenALogoutStopsIt(t *testing.T) {
 		}
 	})
 	t.Run("no loginctl", func(t *testing.T) {
-		fakeEngine(t, answer(web))
+		fakeEngine(t, withInventory(answer(web)))
 		t.Setenv("PATH", t.TempDir())
 		if status, _, stderr := cli("server", "start", "srv-7f3a"); status != 0 || stderr != "" {
 			t.Fatalf("exit %d, %q", status, stderr)
 		}
 	})
 	t.Run("commands that start none", func(t *testing.T) {
-		fakeEngine(t, answer(web))
+		fakeEngine(t, withInventory(answer(web)))
 		fakeLoginctl(t, remote, off)
 		for _, command := range []string{"stop", "reset", "show", "rm"} {
 			if _, _, stderr := cli("server", command, "srv-7f3a"); stderr != "" {

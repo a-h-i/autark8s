@@ -273,18 +273,19 @@ func (l *commandLine) servers() *cobra.Command {
 				"The description is JSON:\n\n"+
 				`  {"cpu": "Intel Core i7-6700", "memory_gib": 16, "drives": [{"type": "nvme", "capacity_gib": 512}]}`),
 		l.leaf(l.serverCommand, "ls [--namespace <name>] [--json]", "list servers", "List every server, or one namespace's."),
-		l.leaf(l.serverCommand, "show <id> [--json]", "show one server", "Show one server in full."),
-		l.textLeaf(l.logCommand, "console <id> [-f]", "read a server's serial console",
+		l.leaf(l.serverCommand, "show <name-or-id> [--namespace <name>] [--json]", "show one server", "Show one server in full."),
+		l.textLeaf(l.logCommand, "console <name-or-id> [--namespace <name>] [-f]", "read a server's serial console",
 			"Show the last 100 lines of a server's serial console, even after it stops.\n"+
 				"If the VM failed, show its journal first. Output may contain secrets."),
-		l.leaf(l.serverCommand, "stop <id> [--json]", "shut a server down",
+		l.leaf(l.serverCommand, "stop <name-or-id> [--namespace <name>] [--json]", "shut a server down",
 			fmt.Sprintf("Shut a server down, cutting its power if its guest has not shut down within %d seconds.", protocol.StopLimit/time.Second)),
-		l.leaf(l.serverCommand, "start <id> [--json]", "start a server again", "Start a server again from its drives."),
-		l.leaf(l.serverCommand, "reset <id> [--json]", "reset a running server",
+		l.leaf(l.serverCommand, "start <name-or-id> [--namespace <name>] [--json]", "start a server again", "Start a server again from its drives."),
+		l.leaf(l.serverCommand, "reset <name-or-id> [--namespace <name>] [--json]", "reset a running server",
 			"Reset a running server without asking its guest, as a provider's hardware reset does."),
-		l.leaf(l.serverCommand, "rm <id> [--json]", "remove a server",
+		l.leaf(l.serverCommand, "rm <name-or-id> [--namespace <name>] [--json]", "remove a server",
 			"Stop a server and remove it with its drives and uplink, detached from every vSwitch."),
 	)
+	addNameFlags(group)
 	return group
 }
 
@@ -295,13 +296,14 @@ func (l *commandLine) vswitches() *cobra.Command {
 			"make a vSwitch on a VLAN ID",
 			"Create a vSwitch on a VLAN ID, "+vlanRange+", with the workstation's gateway on each of its subnets."),
 		l.leaf(vswitchCommand, "ls [--namespace <name>] [--json]", "list vSwitches", "List every vSwitch, or one namespace's."),
-		l.leaf(vswitchCommand, "show <id> [--json]", "show one vSwitch",
+		l.leaf(vswitchCommand, "show <name-or-id> [--namespace <name>] [--json]", "show one vSwitch",
 			"Show one vSwitch in full, with the servers attached to it."),
-		l.leaf(vswitchCommand, "attach <id> <server id> [--json]", "attach a server",
+		l.leaf(vswitchCommand, "attach <name-or-id> <server-name-or-id> [--namespace <name>] [--json]", "attach a server",
 			"Attach a server of the vSwitch's namespace: its uplink carries the VLAN, which the server tags itself."),
-		l.leaf(vswitchCommand, "detach <id> <server id> [--json]", "detach a server", "Detach a server from the vSwitch."),
-		l.leaf(vswitchCommand, "rm <id> [--json]", "remove a vSwitch", "Detach the vSwitch's servers and remove it."),
+		l.leaf(vswitchCommand, "detach <name-or-id> <server-name-or-id> [--namespace <name>] [--json]", "detach a server", "Detach a server from the vSwitch."),
+		l.leaf(vswitchCommand, "rm <name-or-id> [--namespace <name>] [--json]", "remove a vSwitch", "Detach the vSwitch's servers and remove it."),
 	)
+	addNameFlags(group)
 	return group
 }
 

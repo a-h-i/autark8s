@@ -19,12 +19,12 @@ import (
 
 func TestConsoleOfStoppedServer(t *testing.T) {
 	dir := t.TempDir()
-	fakeEngine(t, answer(protocol.Server{ID: "srv-1", Files: dir}))
+	fakeEngine(t, withInventory(answer(protocol.Server{ID: "srv-7f3a", Files: dir})))
 	path := filepath.Join(dir, "console.log")
 	if err := os.WriteFile(path, []byte("old\n"+strings.Repeat("line\r\n", 99)+"boot\x1b]52;c;abc\a\u009b☺"), 0600); err != nil {
 		t.Fatal(err)
 	}
-	status, out, stderr := cli("server", "console", "srv-1")
+	status, out, stderr := cli("server", "console", "srv-7f3a")
 	if status != 0 || stderr != "" || out != strings.Repeat("line\n", 99)+"boot]52;c;abc☺" {
 		t.Fatalf("exit %d, output %q, error %q", status, out, stderr)
 	}
@@ -52,7 +52,7 @@ func TestServiceLogs(t *testing.T) {
 
 func TestConsoleFollowsAnUnfinishedLineUntilCancelled(t *testing.T) {
 	dir := t.TempDir()
-	fakeEngine(t, answer(protocol.Server{ID: "srv-1", Files: dir}))
+	fakeEngine(t, withInventory(answer(protocol.Server{ID: "srv-7f3a", Files: dir})))
 	file, err := os.Create(filepath.Join(dir, "console.log"))
 	if err != nil {
 		t.Fatal(err)
@@ -67,7 +67,7 @@ func TestConsoleFollowsAnUnfinishedLineUntilCancelled(t *testing.T) {
 	defer r.Close()
 	done := make(chan int, 1)
 	var stderr bytes.Buffer
-	go func() { done <- run(ctx, []string{"server", "console", "srv-1", "-f"}, w, &stderr); w.Close() }()
+	go func() { done <- run(ctx, []string{"server", "console", "srv-7f3a", "-f"}, w, &stderr); w.Close() }()
 	for _, want := range []string{"boot", "login:"} {
 		b := make([]byte, len(want))
 		if _, err := io.ReadFull(r, b); err != nil {
@@ -91,7 +91,7 @@ func TestConsoleFollowsAnUnfinishedLineUntilCancelled(t *testing.T) {
 
 func TestFailedServerShowsTheUnitFailureBeforeTheOldConsole(t *testing.T) {
 	dir := t.TempDir()
-	fakeEngine(t, answer(protocol.Server{ID: "srv-1", Files: dir, VM: protocol.VMFailed, Unit: "failed-vm.service"}))
+	fakeEngine(t, withInventory(answer(protocol.Server{ID: "srv-7f3a", Files: dir, VM: protocol.VMFailed, Unit: "failed-vm.service"})))
 	if err := os.WriteFile(filepath.Join(dir, "console.log"), []byte("previous boot"), 0600); err != nil {
 		t.Fatal(err)
 	}
@@ -99,8 +99,8 @@ func TestFailedServerShowsTheUnitFailureBeforeTheOldConsole(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Setenv("PATH", dir+":"+os.Getenv("PATH"))
-	status, out, stderr := cli("server", "console", "srv-1")
-	if status != 0 || stderr != "" || out != "Server srv-1 failed. Its journal follows.\ncannot open drive\nSerial console (may include earlier boots)\nprevious boot" {
+	status, out, stderr := cli("server", "console", "srv-7f3a")
+	if status != 0 || stderr != "" || out != "Server srv-7f3a failed. Its journal follows.\ncannot open drive\nSerial console (may include earlier boots)\nprevious boot" {
 		t.Fatalf("exit %d, output %q, error %q", status, out, stderr)
 	}
 }
@@ -121,7 +121,7 @@ func TestJournalRefusalKeepsTheReasonWithoutTerminalControls(t *testing.T) {
 
 func TestFailedServerStillShowsConsoleWhenJournalIsUnreadable(t *testing.T) {
 	dir := t.TempDir()
-	fakeEngine(t, answer(protocol.Server{ID: "srv-1", Files: dir, VM: protocol.VMFailed, Unit: "failed-vm.service"}))
+	fakeEngine(t, withInventory(answer(protocol.Server{ID: "srv-7f3a", Files: dir, VM: protocol.VMFailed, Unit: "failed-vm.service"})))
 	if err := os.WriteFile(filepath.Join(dir, protocol.ConsoleFile), []byte("kernel panic"), 0600); err != nil {
 		t.Fatal(err)
 	}
@@ -129,7 +129,7 @@ func TestFailedServerStillShowsConsoleWhenJournalIsUnreadable(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Setenv("PATH", dir+":"+os.Getenv("PATH"))
-	status, out, stderr := cli("server", "console", "srv-1")
+	status, out, stderr := cli("server", "console", "srv-7f3a")
 	if status != 0 || !strings.Contains(stderr, "permission denied") || !strings.HasSuffix(out, "kernel panic") {
 		t.Fatalf("exit %d, output %q, error %q", status, out, stderr)
 	}

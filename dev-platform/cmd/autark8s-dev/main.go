@@ -95,7 +95,7 @@ func (l *commandLine) carryOut(cmd *cobra.Command, send request, names []string)
 	}
 	var usageErr *usageError
 	client := protocol.NewEngineClient(socket)
-	err = chooseNamespace(ctx, cmd, client)
+	err = resolveArguments(ctx, cmd, client, names)
 	var answer reply
 	if err == nil {
 		answer, err = send(ctx, client, names)

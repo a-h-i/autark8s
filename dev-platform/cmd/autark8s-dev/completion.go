@@ -126,6 +126,9 @@ func offer(ctx context.Context, args []string, list lister, scoped *cobra.Comman
 			}
 		}
 		namespace, _ = scoped.Flags().GetString("namespace")
+		if scoped.Parent().Name() == "server" || scoped.Parent().Name() == "vswitch" {
+			namespace = nameScope(scoped)
+		}
 	}
 	choices, err := list(ctx, client, namespace, args)
 	if err != nil {
@@ -161,49 +164,72 @@ func namespaceNames(ctx context.Context, client *protocol.EngineClient, _ string
 	return names, err
 }
 
-func serverIDs(ctx context.Context, client *protocol.EngineClient, _ string, _ []string) ([]choice, error) {
-	return servers(ctx, client, "", func(protocol.Server) bool { return true })
+func serverIDs(ctx context.Context, client *protocol.EngineClient, ns string, _ []string) ([]choice, error) {
+	return servers(ctx, client, ns, func(protocol.Server) bool { return true })
 }
 
 // resettableServerIDs is the servers the engine resets: those whose VM runs or is starting.
-func resettableServerIDs(ctx context.Context, client *protocol.EngineClient, _ string, _ []string) ([]choice, error) {
-	return servers(ctx, client, "", func(s protocol.Server) bool {
+func resettableServerIDs(ctx context.Context, client *protocol.EngineClient, ns string, _ []string) ([]choice, error) {
+	return servers(ctx, client, ns, func(s protocol.Server) bool {
 		return serverStatus(s) == string(protocol.VMRunning) || serverStatus(s) == string(protocol.VMStarting)
 	})
 }
 
 // servers is the namespace's servers, or every server, that keep accepts.
 func servers(ctx context.Context, client *protocol.EngineClient, namespace string, keep func(protocol.Server) bool) ([]choice, error) {
-	all, err := client.Servers(ctx, namespace)
+	all, err := client.Servers(ctx, "")
+	taken := make(map[string]bool)
+	for _, s := range all {
+		taken[s.ID] = true
+	}
 	var ids []choice
 	for _, s := range all {
-		if keep(s) {
-			ids = append(ids, choice{s.ID, []string{s.Name, s.Namespace, serverStatus(s)}})
+		if (namespace == "" || namespace == s.Namespace) && keep(s) {
+			ids = append(ids, resourceChoices(taken, s.ID, s.Name, s.Namespace, serverStatus(s))...)
 		}
 	}
 	return ids, err
 }
 
-func vswitchIDs(ctx context.Context, client *protocol.EngineClient, _ string, _ []string) ([]choice, error) {
+func resourceChoices(taken map[string]bool, id, name, ns, state string) []choice {
+	choices := []choice{{id, []string{name, ns, state}}}
+	if name != "" && !taken[name] {
+		choices = append(choices, choice{name, []string{id, ns, state}})
+	}
+	return choices
+}
+
+func vswitchIDs(ctx context.Context, client *protocol.EngineClient, ns string, _ []string) ([]choice, error) {
 	switches, err := client.VSwitches(ctx, "")
+	taken := make(map[string]bool)
+	for _, v := range switches {
+		taken[v.ID] = true
+	}
 	var ids []choice
 	for _, v := range switches {
-		ids = append(ids, choice{v.ID, []string{v.Name, v.Namespace, fmt.Sprintf("VLAN-%d", v.VLAN)}})
+		if ns != "" && ns != v.Namespace {
+			continue
+		}
+		ids = append(ids, resourceChoices(taken, v.ID, v.Name, v.Namespace, fmt.Sprintf("VLAN-%d", v.VLAN))...)
 	}
 	return ids, err
 }
 
 // unattachedServerIDs is the servers of the vSwitch's namespace that are not on it.
-func unattachedServerIDs(ctx context.Context, client *protocol.EngineClient, _ string, args []string) ([]choice, error) {
-	return serversOf(ctx, client, args[0], false)
+func unattachedServerIDs(ctx context.Context, client *protocol.EngineClient, ns string, args []string) ([]choice, error) {
+	return serversOf(ctx, client, ns, args[0], false)
 }
 
-func attachedServerIDs(ctx context.Context, client *protocol.EngineClient, _ string, args []string) ([]choice, error) {
-	return serversOf(ctx, client, args[0], true)
+func attachedServerIDs(ctx context.Context, client *protocol.EngineClient, ns string, args []string) ([]choice, error) {
+	return serversOf(ctx, client, ns, args[0], true)
 }
 
-func serversOf(ctx context.Context, client *protocol.EngineClient, vswitch string, attached bool) ([]choice, error) {
-	v, err := client.VSwitch(ctx, vswitch)
+func serversOf(ctx context.Context, client *protocol.EngineClient, ns, vswitch string, attached bool) ([]choice, error) {
+	item, err := lookup(ctx, client, "vswitch", vswitch, ns, ns != "")
+	if err != nil {
+		return nil, err
+	}
+	v, err := client.VSwitch(ctx, item.id)
 	if err != nil {
 		return nil, err
 	}

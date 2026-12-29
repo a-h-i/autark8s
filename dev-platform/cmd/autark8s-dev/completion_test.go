@@ -28,7 +28,7 @@ func namesEngine(t *testing.T) *[]sent {
 	return fakeEngine(t, func(w http.ResponseWriter, r *http.Request) {
 		of := r.URL.Query().Get("namespace")
 		listed := slices.DeleteFunc(slices.Clone(servers), func(s protocol.Server) bool { return of != "" && s.Namespace != of })
-		vswitch := protocol.ProviderVSwitch{ID: "vsw-91c2", ProviderVSwitchSpec: protocol.ProviderVSwitchSpec{Namespace: "dev", VLAN: 100}, Servers: []string{"srv-9e83"}}
+		vswitch := protocol.ProviderVSwitch{ID: "vsw-91c2", ProviderVSwitchSpec: protocol.ProviderVSwitchSpec{Namespace: "dev", Name: "private", VLAN: 100}, Servers: []string{"srv-9e83"}}
 		answers := map[string]any{
 			"/v1/namespaces":                      protocol.NamespaceList{Namespaces: []protocol.Namespace{{Name: "dev"}, {Name: "other"}, {Name: "a;id"}, {Name: "`id`"}}},
 			"/v1/servers":                         protocol.ServerList{Servers: listed},
@@ -63,19 +63,21 @@ func tab(t *testing.T, words ...string) []string {
 
 func TestTabOffersNames(t *testing.T) {
 	requests := namesEngine(t)
+	name := "host-1\tsrv-9e83, dev, running"
 	host := "srv-9e83\thost-1, dev, running"
 	for line, want := range map[string][]string{
 		"namespace rm ":                            {"dev", "other"},
 		"service start --namespace ":               {"dev", "other"},
 		"server create --namespace ":               {"dev", "other"},
-		"server stop ":                             {host, "srv-0001\tother, stopped"},
-		"server reset ":                            {host},
-		"server console ":                          {host, "srv-0001\tother, stopped"},
+		"server stop ":                             {host, name, "srv-0001\tother, stopped"},
+		"server reset ":                            {host, name},
+		"server console ":                          {host, name, "srv-0001\tother, stopped"},
 		"service logs ":                            {"dns", "git", "acme", "s3", "registry", "oidc"},
 		"server ls --namespace ":                   {"dev", "other"},
-		"vswitch show ":                            {"vsw-91c2\tdev, VLAN-100"},
+		"vswitch show ":                            {"vsw-91c2\tprivate, dev, VLAN-100", "private\tvsw-91c2, dev, VLAN-100"},
+		"vswitch detach private ":                  {host, name},
 		"vswitch attach vsw-91c2 ":                 nil,
-		"vswitch detach vsw-91c2 ":                 {host},
+		"vswitch detach vsw-91c2 ":                 {host, name},
 		"service show ":                            {"dns", "git", "acme", "s3", "registry", "oidc"},
 		"service rm ":                              {"git", "acme", "s3", "registry", "oidc"},
 		"record rm --namespace dev ":               {"api.dev.internal"},

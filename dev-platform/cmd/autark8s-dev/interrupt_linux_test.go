@@ -23,12 +23,12 @@ import (
 // A terminal sends Ctrl+C to every process in its foreground group.
 func TestInterruptConsole(t *testing.T) {
 	if os.Getenv("AUTARK8S_TEST_CONSOLE") == "1" {
-		os.Args = []string{"autark8s-dev", "server", "console", "srv-1", "-f"}
+		os.Args = []string{"autark8s-dev", "server", "console", "srv-7f3a", "-f"}
 		main()
 		return
 	}
 	dir := t.TempDir()
-	fakeEngine(t, answer(protocol.Server{ID: "srv-1", Files: dir}))
+	fakeEngine(t, withInventory(answer(protocol.Server{ID: "srv-7f3a", Files: dir})))
 	if err := os.WriteFile(filepath.Join(dir, "console.log"), []byte("ready"), 0600); err != nil {
 		t.Fatal(err)
 	}
