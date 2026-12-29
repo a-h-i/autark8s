@@ -1,0 +1,6 @@
+#!/usr/bin/env bash
+# On the host: badday.sh <name> expired|absent <url>: ten ticks while the token is bad, then the timer's token is back.
+systemctl stop autark8s-ingest-token.timer
+if [[ $2 == expired ]]; then /usr/local/libexec/autark8s-mint-jwt /etc/autark8s-ingest/key.pem hosts small-host "$3" 60 -600 >/run/autark8s-ingest/t; chgrp alloy /run/autark8s-ingest/t; chmod 640 /run/autark8s-ingest/t; mv /run/autark8s-ingest/t /run/autark8s-ingest/token; else rm -f /run/autark8s-ingest/token; fi
+for i in $(seq 10); do echo "$1 $i"; sleep 1.5; done | systemd-cat -t spike-bad
+sleep 3; systemctl start autark8s-ingest-token.service autark8s-ingest-token.timer; echo "$1 done $(date -u +%T)"
