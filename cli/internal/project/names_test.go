@@ -84,7 +84,10 @@ func TestTheStartersWriteANameThatYAMLReadsAsAString(t *testing.T) {
 		if err := clusterTemplate.Execute(&cluster, c); err != nil {
 			t.Fatal(err)
 		}
-		vswitch, err := AddVSwitch(root, VSwitch{Name: name})
+		if err := writeNew(topology.ClusterFile(root, name), cluster.Bytes()); err != nil {
+			t.Fatal(err)
+		}
+		vswitch, err := AddVSwitch(root, VSwitch{Name: name, Clusters: []string{name}})
 		if err != nil {
 			t.Fatal(err)
 		}

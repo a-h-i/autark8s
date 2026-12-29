@@ -34,14 +34,6 @@ func (files switchInputs) load(path string) ([]byte, error) {
 	return data, err
 }
 
-func (files switchInputs) read(path string, target any) error {
-	data, err := files.load(path)
-	if err != nil {
-		return err
-	}
-	return decodeOne(path, data, target)
-}
-
 func decodeOne(path string, data []byte, target any) error {
 	dec := yaml.NewDecoder(bytes.NewReader(data))
 	if err := dec.Decode(target); err != nil || dec.Decode(new(yaml.Node)) != io.EOF {

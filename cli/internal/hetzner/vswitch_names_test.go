@@ -30,6 +30,7 @@ func TestASwitchSyncTellsAClustersWrongNameBeforeItsHosts(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	defer d.Close()
 	_, err = switchInputs{}.desired(root, d, nil)
 	if want := "topology/clusters/ci.yaml: name is other, but the file is ci.yaml: correct the one that is wrong"; err == nil || err.Error() != want {
 		t.Errorf("got %v, want %s", err, want)
