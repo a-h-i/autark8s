@@ -2,6 +2,8 @@
 
 **Unverified:** no step here has been run against a cluster. The website leaves this page out until they have been.
 
+After a restore of an earlier cluster's snapshot, a replica that restarts can fail to rejoin (`tls: unrecognized name`) while its pod stays Ready. Restarting all three replicas together fixed it the one time it was seen.
+
 Replaces everything a cluster's OpenBao holds with a snapshot from the object store: after a rebuild, or after a lost Raft cluster. Every secret written since the snapshot is lost.
 
 After a first start that failed half way, OpenBao stays sealed and has no admin, so it can't restore yet: delete its three volume claims and pods, fix the cause, let it start again, then follow these steps ([openbao.md](../../design/openbao.md#3-the-first-start)).
@@ -10,7 +12,8 @@ After a first start that failed half way, OpenBao stays sealed and has no admin,
   - the cluster's OpenBao running and unsealed, through the same KMS key the snapshot was sealed with ([openbao.md](../../design/openbao.md#2-unseal));
   - the `admin` role at the operators' OpenID Connect provider;
   - read access to the snapshot bucket, and the `aws` and `bao` CLIs;
-  - the cluster's kubeconfig (`eval "$(autark8s cluster kubeconfig <cluster>)"`).
+  - the cluster's kubeconfig (`eval "$(autark8s cluster kubeconfig <cluster>)"`);
+  - if you ever made the audit device `stdout` through the API, a snapshot taken after you ran `bao audit disable stdout`: restoring an earlier one ends with no leader and no way to sign in ([OpenBao](../../design/openbao.md#8-choices)).
 - **Leaves:** OpenBao holding the snapshot's data, on all three replicas, and every `ExternalSecret` synced from it.
 
 1. **After a rebuild, keep the apps stopped**. A project whose apps generate secrets suspends `apps` through its cluster's `kustomization.yaml` before the rebuild, so no app starts with values the new OpenBao generated; see the reference project's README ([Rebuilding the cluster](../../examples/reference/README.md#rebuilding-the-cluster)). Revert that change after step 6.
