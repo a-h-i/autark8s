@@ -10,7 +10,7 @@
 # kustomize.toolkit.fluxcd.io/substitute: disabled. Flux blanks the operator
 # forms too (${X%/}, ${1}); it leaves the unbraced $labels and $value alone.
 check_substitution() {
-  local shared known c previous= d dir built line id refs ref inner bad=0
+  local shared known c previous='' d dir built line id refs ref inner bad=0
   shared=$(substitution_keys kubernetes/settings/{,generated/}*-vars.yaml) || return 1
   while IFS=$'\t' read -r c d dir; do
     if [[ $c != "$previous" ]]; then
