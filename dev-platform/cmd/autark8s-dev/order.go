@@ -22,7 +22,7 @@ import (
 	"github.com/a-h-i/autark8s/dev-platform/protocol"
 )
 
-func chooseNamespace(cmd *cobra.Command, client *protocol.EngineClient) error {
+func chooseNamespace(ctx context.Context, cmd *cobra.Command, client *protocol.EngineClient) error {
 	flags := cmd.Flags()
 	if flags.Lookup("namespace") == nil || cmd.Name() == "rm" || flags.Changed("namespace") {
 		return nil
@@ -39,7 +39,7 @@ func chooseNamespace(cmd *cobra.Command, client *protocol.EngineClient) error {
 	if cmd.Parent().Name() == "service" && len(flags.Args()) == 0 {
 		return nil
 	}
-	list, err := client.Namespaces(cmd.Context())
+	list, err := client.Namespaces(ctx)
 	if err != nil {
 		return err
 	}

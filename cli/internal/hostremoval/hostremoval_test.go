@@ -10,7 +10,6 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"runtime"
 	"slices"
 	"strings"
 	"testing"
@@ -85,10 +84,6 @@ func TestADiskThatOnlyTheStateHoldsIsLostToo(t *testing.T) {
 
 // Every set of choices is either refused or carried out as chosen, and leaves every other VM and host as they were.
 func TestAPlanDoesWhatWasChosenAndNothingElse(t *testing.T) {
-	// The subtests' own skips leave this test to count no plans.
-	if runtime.GOOS != "linux" {
-		t.Skip("findmnt is Linux's")
-	}
 	t.Parallel()
 	vms := []hostremoval.VM{{Cluster: "ci", Name: "cp-1"}, {Cluster: "ci", Name: "worker-1"}, {Cluster: "obs", Name: "worker-1"}}
 	const undecided = "undecided"

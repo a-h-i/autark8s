@@ -48,7 +48,7 @@ func (l *commandLine) tree() *cobra.Command {
 		l.repositories(), l.gitKeys(), l.buckets(), l.users(), l.rootCA(),
 	)
 	l.addHelp(root)
-	root.CompletionOptions.DisableDefaultCmd = true
+	l.addCompletion(root)
 	return root
 }
 
@@ -145,6 +145,9 @@ func (l *commandLine) addHelp(root *cobra.Command) {
 		Short:         "Help about any command",
 		SilenceUsage:  true,
 		SilenceErrors: true,
+		ValidArgsFunction: func(cmd *cobra.Command, args []string, _ string) ([]string, cobra.ShellCompDirective) {
+			return commandNames(cmd.Root(), args), cobra.ShellCompDirectiveNoFileComp
+		},
 		RunE: func(cmd *cobra.Command, args []string) error {
 			found, rest, err := cmd.Root().Find(args)
 			if err != nil {
@@ -167,6 +170,21 @@ func (l *commandLine) addHelp(root *cobra.Command) {
 		}
 		help(cmd, args)
 	})
+}
+
+// commandNames is the commands under the one that words name.
+func commandNames(root *cobra.Command, words []string) []string {
+	found, rest, err := root.Find(words)
+	if err != nil || len(rest) > 0 {
+		return nil
+	}
+	var names []string
+	for _, c := range found.Commands() {
+		if c.IsAvailableCommand() {
+			names = append(names, cobra.CompletionWithDesc(c.Name(), c.Short))
+		}
+	}
+	return names
 }
 
 // flagBeforeCommand is a flag that stands where a command's name is due, or "" when there is none.

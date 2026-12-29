@@ -159,7 +159,8 @@ func TestAnInterruptedCommandSaysSo(t *testing.T) {
 			map[string]string{"git": hang}, []string{"repo", "set"},
 			"interrupted\n", ""},
 		"the folder for decrypted files": {
-			map[string]string{"findmnt": hang}, []string{"cluster", "upgrade", "c"},
+			// Linux asks findmnt about the folder, and macOS asks df.
+			map[string]string{"findmnt": hang, "df": hang}, []string{"cluster", "upgrade", "c"},
 			"interrupted\n", ""},
 		"a proof, whose script has the terminal": {
 			map[string]string{"ssh": hang}, []string{"host", "prove", "mirror", "m"},
