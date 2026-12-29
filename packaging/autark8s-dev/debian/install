@@ -2,3 +2,6 @@ autark8s-dev/bin/* usr/bin
 autark8s-dev/server.schema.json usr/share/autark8s-dev
 autark8s-dev/systemd/autark8s-dev-engined.* usr/lib/systemd/user
 autark8s-dev/systemd/autark8s-dev-netd.* usr/lib/systemd/system
+autark8s-dev/completions/autark8s-dev usr/share/bash-completion/completions
+autark8s-dev/completions/_autark8s-dev usr/share/zsh/vendor-completions
+autark8s-dev/completions/autark8s-dev.fish usr/share/fish/vendor_completions.d
