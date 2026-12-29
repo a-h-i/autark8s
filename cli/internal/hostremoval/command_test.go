@@ -426,6 +426,11 @@ func TestHostRemoveRefusesAndChangesNothing(t *testing.T) {
 			p.replace(t, "topology/hosts/castor.yaml", "memory_mib: 16384", "memory_mib: 9000")
 		},
 			append([]string{"--move", "ci/cp-1=castor"}, rest...), noRoom("castor: memory would be over by 1240 MiB")},
+		"no memory, beside another host file that claims the destination's name": {func(t *testing.T, p *removalProject) {
+			p.replace(t, "topology/hosts/castor.yaml", "memory_mib: 16384", "memory_mib: 9000")
+			p.write(t, "topology/hosts/spare.yaml", removalHostFile("castor", "203.0.113.14", 65536, "vms: { on: a }"))
+		},
+			append([]string{"--move", "ci/cp-1=castor"}, rest...), noRoom("castor: memory would be over by 1240 MiB")},
 		"no memory beside a VM that was moved by hand": {func(t *testing.T, p *removalProject) {
 			moveObsByHand(t, p)
 			p.replace(t, "topology/hosts/borealis.yaml", "memory_mib: 65536", "memory_mib: 16384")

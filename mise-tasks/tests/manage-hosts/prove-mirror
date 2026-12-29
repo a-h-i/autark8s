@@ -590,7 +590,7 @@ STUB
   [ "$output" = "autark8s: no host file for nope: topology/hosts/nope.yaml" ]
   run autark8s host prove mirror ../hosts/mirror-a
   [ "$status" -eq 1 ]
-  [ "$output" = 'autark8s: "../hosts/mirror-a" is not a host'\''s name' ]
+  [ "$output" = 'autark8s: "../hosts/mirror-a" is not a host'\''s name: lower-case letters, digits and dashes, starting with a letter' ]
 }
 
 @test "--degraded takes only a drive of the system array" {

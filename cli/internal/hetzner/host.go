@@ -148,8 +148,8 @@ func List(ctx context.Context, root string, out io.Writer) error {
 
 // Status shows the Robot server of one project host.
 func Status(ctx context.Context, root, name string, noSSH bool, out io.Writer) error {
-	if !topology.IsName(name) {
-		return topology.NotAHostName(name)
+	if err := topology.CheckName(topology.HostKind, name); err != nil {
+		return err
 	}
 	h, err := readIdentity(root, name)
 	if os.IsNotExist(err) {

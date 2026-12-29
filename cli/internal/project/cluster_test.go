@@ -107,7 +107,7 @@ func TestAClustersTopologyFileRefusesWhatWouldNotWork(t *testing.T) {
 		"a Talos version without the v":  {func(c *Cluster) { c.TalosVersion = "1.14.7" }, `Talos version "1.14.7": must look like v1.2.3`},
 		"a Kubernetes version with no v": {func(c *Cluster) { c.KubernetesVersion = "1.37.4" }, `Kubernetes version "1.37.4": must look like v1.2.3`},
 		"an API name that is no name":    {func(c *Cluster) { c.APIHostname = "not a name" }, `API host name "not a name" is not a host name`},
-		"a name with a capital":          {func(c *Cluster) { c.Name = "CI" }, `name "CI": lower-case letters, digits and dashes`},
+		"a name with a capital":          {func(c *Cluster) { c.Name = "CI" }, `"CI" is not a cluster's name: lower-case letters, digits and dashes, starting with a letter`},
 	} {
 		root := projectWithHost(t)
 		other := goodCluster()

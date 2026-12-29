@@ -76,6 +76,9 @@ func AddCluster(ctx context.Context, env tool.Env, c NewCluster, verify Artifact
 	if err := checkNewCluster(root, name, c.Topology.APIHostname, settings); err != nil {
 		return ClusterAdded{}, err
 	}
+	if err := checkUsedNames(root, c.Topology.Hosts); err != nil {
+		return ClusterAdded{}, err
+	}
 	stateDefault := settings.State.Default == nil
 	if c.Tofu.State.Empty() {
 		if stateDefault {
@@ -115,7 +118,7 @@ func AddCluster(ctx context.Context, env tool.Env, c NewCluster, verify Artifact
 // checkNewCluster refuses a cluster that has any part already, a project that lacks what the cluster's files are
 // rendered from, and one whose .sops.yaml is not what its project file says: the cluster's secrets are encrypted by its rules.
 func checkNewCluster(root, name, apiHostname string, settings Settings) error {
-	if err := checkName(name); err != nil {
+	if err := topology.CheckName(topology.ClusterKind, name); err != nil {
 		return err
 	}
 	if name == HostsUser {
@@ -153,6 +156,19 @@ func checkNewCluster(root, name, apiHostname string, settings Settings) error {
 		return fmt.Errorf("%s is not what %s says: run `autark8s secret sync` first", SOPSFile, File)
 	}
 	return nil
+}
+
+// checkUsedNames refuses a wrong name in what a new cluster takes facts from: its hosts, every cluster and every vSwitch.
+func checkUsedNames(root string, hosts []string) error {
+	for _, h := range hosts {
+		if err := topology.RefusedName(root, topology.HostKind, h); err != nil {
+			return err
+		}
+	}
+	if err := topology.CheckFiles(root, topology.ClusterKind); err != nil {
+		return err
+	}
+	return topology.CheckFiles(root, topology.VSwitchKind)
 }
 
 // byDigest returns modules by the verified digest of its release when it is release.ModuleArtifact by ?tag=, else as given.
