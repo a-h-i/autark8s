@@ -58,7 +58,7 @@ die() {
 fail_code=1
 fail() {
   echo "FAIL: $*"
-  exit "$fail_code"
+  exit "${fail_code:-1}"
 }
 
 host=$1
@@ -160,7 +160,7 @@ watch=$!
 code=0
 wait "$asked" || code=$?
 kill "$watch" 2>/dev/null || true
-[[ ! -e $work/late ]] || fail_code=3 fail "$host did not answer within $limit seconds: a drive may not answer any more"
+[[ ! -e $work/late ]] || fail_code=${stays:+3} fail "$host did not answer within $limit seconds: a drive may not answer any more"
 ((code == 0)) || fail "cannot read $host over SSH: $(head -n 1 "$work/err")"
 answer=$(<"$work/answer")
 grep -qx end <<<"$answer" || fail "the answer of $host was cut short"

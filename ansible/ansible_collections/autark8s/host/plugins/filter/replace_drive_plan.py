@@ -183,18 +183,20 @@ class _Plan:
             "If not, install the host again, and the apps restore"
         )
 
-    def _resync(self):
-        """Refuses while the two drives are compared after a crash: until then nothing says which has the newer data."""
-        busy = [
-            name
+    def _compared(self):
+        """Names the arrays whose two drives are compared after a crash, and how far that is."""
+        return ", ".join(
+            f"{self._title(name)}{self._far(name)}"
             for name, array in self.arrays.items()
             if array["action"] == "resync" or array["resync_start"] != "none"
-        ]
-        if not busy:
+        )
+
+    def _resync(self):
+        """Refuses while the two drives are compared: until then nothing says which has the newer data."""
+        if not self._compared():
             return []
-        far = ", ".join(f"{self._title(name)}{self._far(name)}" for name in busy)
         return [
-            f"after a crash the server still compares its two drives: {far}. Run the same command again when that has ended"
+            f"after a crash the server still compares its two drives: {self._compared()}. Run the same command again when that has ended"
         ]
 
     def _no_start(self, good):
@@ -313,10 +315,15 @@ class _Plan:
 
     def _advice(self):
         first, second = self.drives
-        copying = [name for name, array in self.arrays.items() if array["action"] in ("recover", "resync")]
+        copying = [name for name, array in self.arrays.items() if array["action"] == "recover"]
         stranger = self._stranger()
         if not self.arrays:
             return [f"Neither drive has a part of an array. {PROCEDURE} has the way on."]
+        if not stranger and self._compared():
+            return [
+                f"After a crash the server compares its two drives: {self._compared()}. Until that has ended, no drive can be taken out. Then look again:",
+                f"  {self.command}",
+            ]
         if stranger or (copying and all(self._full(array) for array in self.arrays)):
             return self._being_copied(copying, stranger)
         if not self._lacks(first) and not self._lacks(second):

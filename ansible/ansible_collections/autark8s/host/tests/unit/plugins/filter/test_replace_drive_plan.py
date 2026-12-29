@@ -337,6 +337,15 @@ def test_a_copy_onto_the_replacement_says_how_far_it_is_and_what_to_edit():
     ]
 
 
+def test_a_comparison_after_a_crash_is_not_called_a_copy(whole):
+    root = arrays(whole)["/"]
+    whole["arrays"][root].update(action="resync", resync_start="4000", completed="8000 / 16000")
+    assert advice(whole) == [
+        f"After a crash the server compares its two drives: {root} (/) 50%. Until that has ended, no drive can be taken out. Then look again:",
+        f"  {LOOK}",
+    ]
+
+
 def test_each_drive_with_the_only_copy_of_something_is_said(whole):
     member(whole, "/boot", "vdb2")["state"] = "faulty"
     drop(whole, "vms", "vda4")
