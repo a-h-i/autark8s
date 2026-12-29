@@ -142,6 +142,6 @@ autark8s cluster sync <cluster>
 
 The cluster is recovered. What it lost, listed under "You lose", is yours to deal with.
 
-## Further reading
+## Where to go next
 
 - [What can't be recovered](../../design/secrets.md#6-what-cant-be-recovered): the passphrases and keys with no second copy.
