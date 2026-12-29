@@ -9,3 +9,4 @@ data:
   NODE_CIDR: 10.32.3.0/24
   DNS_DOMAIN: infra.example.com
   ACME_EMAIL: admin@example.com
+  CLUSTER_ISSUER: letsencrypt-dns01

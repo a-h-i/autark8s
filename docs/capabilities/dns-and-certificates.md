@@ -52,8 +52,8 @@ In `autark8s.yaml`, once for every cluster:
 - external-dns touches only the zones the cluster writes (excluding any zone below it held at another provider), or `<cluster>.<dns.infra.zone>` in an infra zone it shares, and marks each record with a TXT record that holds `<cluster>-<provider>`. [Adding an app](../runbooks/add-an-app.md) says how a cluster takes a name outside that domain.
 - The ingest's name gets a record and a certificate only when it is in a zone the observability cluster writes. `<cluster>.<dns.infra.zone>`, which it has without a `url`, is one while `dns.infra.provider` is stated. A `url` in [`observability.ingest`](../project/settings.md#observabilityingest) has to be a name under it, or in one of the cluster's `dns.app_zones`.
 - An `https://` ACME directory URL is accepted (see [Settings](../project/settings.md#certificatesissuers) for URL rules), including Let's Encrypt staging or a private ACME server.
-- For a private ACME server, list its PEM CA root files in `ca_roots` on that issuer (or alias `trust.roots`, as [Settings](../project/settings.md#certificatesissuers) shows). `ca_roots` works on any ACME issuer key, including `letsencrypt-dns01` when pointed at a private ACME server for the shipped apps. Issuers omitting `ca_roots` keep `cert-manager`'s public system roots.
-- The apps autark8s ships take their certificates from the issuer named `letsencrypt-dns01`, so keep that name (its `server` may be any ACME directory) or patch their `issuerRef`.
+- For a private ACME server, list its PEM CA root files in `ca_roots` on that issuer (or alias `trust.roots`, as [Settings](../project/settings.md#certificatesissuers) shows). `ca_roots` works on any ACME issuer key, including `letsencrypt-dns01`. Issuers omitting `ca_roots` keep `cert-manager`'s public system roots.
+- Forgejo, LGTM and Radar use the sole issuer listed for their cluster. With several issuers or a custom manifest, choose [`certificates.default_issuer`](../project/topology.md#certificatesissuers-which-issuers-a-cluster-runs) in the cluster topology. A patch to one app’s `issuerRef` still takes precedence.
 
 ## 3. Write the credentials
 

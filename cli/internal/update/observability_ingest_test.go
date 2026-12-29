@@ -408,8 +408,16 @@ func TestTheSyncAFailedIssuersStepAsksForIsAccepted(t *testing.T) {
 		t.Fatalf("%v\n%s", err, res.out)
 	}
 	autark8s(t, "--project", root, "cluster", "sync", "a", "--files-only")
+	synced := []string{issuerPatch("a"), "kubernetes/settings/generated/observability-vars.yaml"}
+	if _, err := runWith(t, root, opts, update.Continue); err == nil || !strings.HasSuffix(err.Error(), "run --continue again:\n  "+strings.Join(synced, "\n  ")) {
+		t.Fatalf("got %v, want a refusal that names %v", err, synced)
+	}
+	git(t, root, append([]string{"add"}, synced...)...)
 	if res, err := runWith(t, root, opts, update.Continue); err != nil || !strings.Contains(res.out, "committed v0.2.4") {
 		t.Fatalf("%v\n%s", err, res.out)
+	}
+	if got := git(t, root, "status", "--porcelain"); got != "" {
+		t.Errorf("left uncommitted:\n%s", got)
 	}
 	autark8s(t, "--project", root, "cluster", "sync", "a", "--check")
 }

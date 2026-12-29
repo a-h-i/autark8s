@@ -99,7 +99,7 @@ has_comments() {
 
 comments() { grep -rnoh '# mine: .*' autark8s.yaml topology kubernetes | sed 's/^[0-9]*://' | sort; }
 
-# manifests: every object each cluster and the shared settings build, one a line, sorted. The release a cluster pins is left out.
+# manifests: every object each cluster and the shared settings build, one a line, sorted. The release pin and the separately checked issuer key are left out.
 manifests() {
   local tree folder
   tree=$(mktemp -d "$BATS_TEST_TMPDIR/tree.XXXXXX")
@@ -107,7 +107,7 @@ manifests() {
   for folder in settings {observability,obs,ci}{,/controllers,/configs,/apps}; do
     kustomize build "$tree/kubernetes/$folder" >"$tree/built.yaml" || return 1
     echo "== $folder"
-    yq -N -o=json -I=0 'select(.kind == "OCIRepository") |= del(.spec.ref) | sort_keys(..)' "$tree/built.yaml" | LC_ALL=C sort
+    yq -N -o=json -I=0 'select(.kind == "OCIRepository") |= del(.spec.ref) | select(.kind == "ConfigMap" and .metadata.name == "cluster-vars") |= del(.data.CLUSTER_ISSUER) | sort_keys(..)' "$tree/built.yaml" | LC_ALL=C sort
   done
   rm -r -- "$tree"
 }
@@ -148,6 +148,9 @@ update_states() {
     [ "$(signals "$cluster")" = "${stated[$cluster]}" ] || {
       echo "$cluster states the signals $(signals "$cluster"), expected ${stated[$cluster]}"; return 1
     }
+  done
+  for cluster in observability obs ci; do
+    [ "$(yq '.data.CLUSTER_ISSUER' "kubernetes/$cluster/cluster-vars.yaml")" = letsencrypt-dns01 ]
   done
   manifests >"$after"
   diff "$before" "$after"

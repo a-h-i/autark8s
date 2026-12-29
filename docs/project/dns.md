@@ -221,6 +221,7 @@ You don't set these. `autark8s cluster sync` writes `DNS_DOMAIN` (from `dns.infr
 
 - **`DNS_DOMAIN`** builds the names Grafana and Radar answer on, `grafana.<cluster>.<DNS_DOMAIN>` and `radar.<cluster>.<DNS_DOMAIN>`. Sync makes their records and certificates only with `dns.infra.provider`.
 - **`ACME_EMAIL`** is the address the ACME server writes to about `letsencrypt-dns01`'s account, for manifests that use `${ACME_EMAIL}`. Rendered `ClusterIssuer`s hold each issuer's `email` directly.
+- **`CLUSTER_ISSUER`** comes from `certificates.default_issuer` or the sole entry in `certificates.issuers` in the cluster topology. Sync omits it otherwise. Keep this key out of `kubernetes/settings/*-vars.yaml`. Run `autark8s check` to catch a missing choice or a certificate pointing to an unavailable issuer.
 
 The address of an ingest that is a cluster of the project, `https://<cluster>.<dns.infra.zone>`, comes from `dns.infra.zone` too, unless `observability.ingest` gives it a `url` ([Project settings](settings.md#observabilityingest)).
 

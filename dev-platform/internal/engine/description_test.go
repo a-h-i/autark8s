@@ -28,8 +28,12 @@ func TestTheSchemaAndTheEngineAgreeOnEachDescription(t *testing.T) {
 	if _, err := exec.LookPath("jv"); err != nil {
 		t.Skip("jv is not installed")
 	}
-	for folder, good := range map[string]bool{"good": true, "bad": false} {
-		files, err := filepath.Glob(filepath.Join("testdata", "descriptions", folder, "*.json"))
+	for folder, good := range map[string]bool{
+		"testdata/descriptions/good":    true,
+		"testdata/descriptions/bad":     false,
+		"../../cmd/autark8s-dev/offers": true,
+	} {
+		files, err := filepath.Glob(filepath.Join(folder, "*.json"))
 		if err != nil || len(files) == 0 {
 			t.Fatalf("no %s descriptions: %v", folder, err)
 		}
