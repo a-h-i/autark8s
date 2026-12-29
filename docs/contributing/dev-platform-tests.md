@@ -86,7 +86,7 @@ It judges what `cluster` judges, with three control planes and the worker Ready,
 
 ### The `upgrade` stage
 
-`tests/e2e/run upgrade` builds the three control planes of `cluster-3-cp` at Kubernetes v1.36.8, takes them to v1.37.3 with `cluster sync` and a patch of every node, then to v1.37.4 with [`autark8s cluster upgrade`](../procedures/upgrade-kubernetes.md) ([upgrade.sh](../../tests/e2e/upgrade.sh)). Use it for a change to either command, to what `cluster sync` does with `kubernetes_version` or holds of the version skew policy, or to the pinned `talosctl`. It needs what `cluster-3-cp` needs. Allow about an hour and a half: the cluster stage takes about 30 minutes.
+`tests/e2e/run upgrade` builds the three control planes of `cluster-3-cp` at Kubernetes v1.36.8, takes them to v1.37.3 with `cluster sync` and a patch of every node, then to v1.37.4 with [`autark8s cluster upgrade`](../procedures/upgrade-kubernetes.md) ([upgrade.sh](../../tests/e2e/upgrade.sh)). Use it for a change to either command, to what `cluster sync` does with `kubernetes_version` or holds of the version skew policy, or to the pinned `talosctl`. It needs what `cluster-3-cp` needs. Allow about an hour: the cluster stage takes about 30 minutes.
 
 The judgements run in the order of the table. Each step's output is in its log.
 
