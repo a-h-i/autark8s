@@ -46,7 +46,7 @@ certificates:
   - `server` (required): an `https://` URL with a host and optional `:port` and `/path` (no userinfo, query, fragment, quotes, whitespace, or `$`).
   - `email` (optional): an email address without quotes, whitespace, or `$`.
   - `challenge` (required): `dns01`.
-  - `ca_roots` (optional): a non-empty list of unique project-relative PEM root certificate files, following the same path, symlink, UTF-8, `CERTIFICATE`-block, and X.509 rules as [`trust.roots`](#trustroots). Works on any ACME issuer key, including `letsencrypt-dns01` when pointed at a private ACME server for the shipped apps. To reuse `trust.roots` via a YAML anchor and alias (`&roots` / `*roots`), place `trust:` above `certificates:` in `autark8s.yaml` because YAML only resolves aliases to earlier anchors:
+  - `ca_roots` (optional): a non-empty list of unique project-relative PEM root certificate files, following the same path, symlink, UTF-8, `CERTIFICATE`-block, and X.509 rules as [`trust.roots`](#trustroots). Works on any ACME issuer key, including `letsencrypt-dns01`. To reuse `trust.roots` via a YAML anchor and alias (`&roots` / `*roots`), place `trust:` above `certificates:` in `autark8s.yaml` because YAML only resolves aliases to earlier anchors:
 
     ```yaml
     # only when hosts, nodes, and pods need this root too
@@ -61,6 +61,7 @@ certificates:
             challenge: dns01
     ```
 - Each cluster selects which declared issuers (and/or the predefined `selfsigned` issuer) it runs under [`certificates.issuers`](topology.md#certificatesissuers-which-issuers-a-cluster-runs) in `topology/clusters/<cluster>.yaml`. `autark8s cluster add` seeds a new cluster with the sorted ACME issuer names from `autark8s.yaml`. Adding a new ACME issuer to `autark8s.yaml` later does not roll it out automatically: opt each existing cluster into it in `topology/clusters/<cluster>.yaml`.
+- The project defines issuers. Choose the one for shipped apps with `certificates.default_issuer` in the cluster topology when several are listed or you supply a separate manifest.
 - On each cluster with DNS writer files, `autark8s cluster sync` renders one `ClusterIssuer/<name>` per opted-in issuer in `configs/generated/clusterissuers.yaml` (in sorted name order, with account Secret `<name>-account`, `email` omitted when unset, base64-encoded `spec.acme.caBundle` when `ca_roots` is set, and the cluster's ADI-bridge DNS-01 solvers; `selfsigned` renders even without DNS writer files).
 - When `ca_roots` is set on an issuer, `cert-manager` uses only those certificates to verify that issuer's `server` TLS certificate; issuers omitting `ca_roots` omit `spec.acme.caBundle` and keep `cert-manager`'s public system roots. `ca_roots` alone does not deploy `trust-manager` ([Trusted roots](../capabilities/trusted-roots.md)).
 - When a cluster omits `certificates`, sets `certificates.issuers: []`, or selects only `selfsigned` (or when `certificates` is omitted from `autark8s.yaml`), clusters with DNS writer files still get `external-dns` and `bridge.yaml`, without the platform's `adi-bridge` Deployment, `adi-bridge-patch.yaml`, new TSIG Secrets, or ACME DNS-01 solvers.

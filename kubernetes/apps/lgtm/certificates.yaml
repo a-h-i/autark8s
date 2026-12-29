@@ -10,7 +10,7 @@ spec:
     - ${OBSERVABILITY_REMOTE_HOST}
   issuerRef:
     kind: ClusterIssuer
-    name: letsencrypt-dns01
+    name: ${CLUSTER_ISSUER}
 ---
 apiVersion: cert-manager.io/v1
 kind: Certificate
@@ -23,4 +23,4 @@ spec:
     - grafana.${CLUSTER_NAME}.${DNS_DOMAIN}
   issuerRef:
     kind: ClusterIssuer
-    name: letsencrypt-dns01
+    name: ${CLUSTER_ISSUER}
