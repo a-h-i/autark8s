@@ -28,6 +28,7 @@ func TestTabOnAFlagsValueOffersNoFileNames(t *testing.T) {
 		"hetzner auction watch --open-order": free, "host add --address": free, "host add --region": free,
 		"observability set --url": free, "secret new --generate": free, "secret new --k8s-secret": free, "secret new --type": free, "update --to": "only the network knows the releases",
 		"host prove mirror --degraded": "decided: typed once after a drive fails",
+		"host replace-drive --old":     "decided: a person names the drive, the command never offers one",
 		"cluster add --storage-pool":   "decided: it has a default",
 	}
 	pressed := map[string]bool{}
