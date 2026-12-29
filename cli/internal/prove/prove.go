@@ -6,9 +6,13 @@
 package prove
 
 import (
+	"bytes"
 	"context"
 	_ "embed"
+	"errors"
+	"fmt"
 	"io"
+	"os/exec"
 	"strings"
 
 	"github.com/a-h-i/autark8s/cli/internal/openssh"
@@ -25,6 +29,35 @@ var publicReplyScript string
 func Mirror(ctx context.Context, env tool.Env, host, degraded string, out, errOut io.Writer) error {
 	env = env.In(env.Root()).With("SSH_OPTIONS", strings.Join(openssh.Options(), " "))
 	return run(env.Bash(ctx, mirrorScript, host, degraded), out, errOut)
+}
+
+// Stays judges the drive of host's mirror that stays when goes is taken out, while goes may still be in it.
+type Stays struct {
+	Passed bool `json:"passed"`
+	// Boot says that the drive has the system, and can't start the host for want of a boot loader.
+	Boot bool `json:"boot"`
+	// Said is the proof's last line, without its FAIL.
+	Said string `json:"said"`
+}
+
+// ErrNoAnswer says that the host took too long to answer, as one does whose drive never answers.
+var ErrNoAnswer = errors.New("no answer in time")
+
+// MirrorStays asks the proof about the drive that stays when goes is taken out.
+func MirrorStays(ctx context.Context, env tool.Env, host, goes string) (Stays, error) {
+	env = env.In(env.Root()).With("SSH_OPTIONS", strings.Join(openssh.Options(), " "))
+	var out bytes.Buffer
+	err := run(env.Bash(ctx, mirrorScript, host, goes, "stays"), &out, &out)
+	var exit *exec.ExitError
+	if err != nil && !errors.As(err, &exit) || ctx.Err() != nil {
+		return Stays{}, errors.Join(err, ctx.Err())
+	}
+	lines := strings.Split(strings.TrimSpace(out.String()), "\n")
+	said := strings.TrimPrefix(lines[len(lines)-1], "FAIL: ")
+	if exit != nil && exit.ExitCode() == 3 {
+		return Stays{}, fmt.Errorf("%s: %w", said, ErrNoAnswer)
+	}
+	return Stays{Passed: err == nil && said == "PASS", Boot: exit != nil && exit.ExitCode() == 2, Said: said}, nil
 }
 
 // PublicReply proves that hostname's public address answers on the node NIC, through the cluster that kubeconfig and

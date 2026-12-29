@@ -1,0 +1,260 @@
+{
+  "arrays": {
+    "md123": {
+      "action": "idle",
+      "completed": "none",
+      "holders": ["dm-4"],
+      "level": "raid1",
+      "members": {
+        "nvme1n1": {
+          "gone": false,
+          "state": "in_sync",
+          "unreadable": 0,
+          "unreadable_cut": false
+        },
+        "nvme2n1": {
+          "gone": false,
+          "state": "in_sync",
+          "unreadable": 0,
+          "unreadable_cut": false
+        }
+      },
+      "resync_start": "none",
+      "slots": 2,
+      "state": "clean",
+      "uuid": "f4037f70dbd95030b84630ba8c90878f"
+    },
+    "md124": {
+      "action": "idle",
+      "completed": "none",
+      "holders": [],
+      "level": "raid1",
+      "members": {
+        "nvme0n1p1": {
+          "gone": false,
+          "state": "in_sync",
+          "unreadable": 0,
+          "unreadable_cut": false
+        },
+        "nvme3n1p1": {
+          "gone": false,
+          "state": "in_sync",
+          "unreadable": 0,
+          "unreadable_cut": false
+        }
+      },
+      "resync_start": "none",
+      "slots": 2,
+      "state": "clean",
+      "uuid": "e6bf903ba9a8ec87a4c53ce53ea85031"
+    },
+    "md125": {
+      "action": "idle",
+      "completed": "none",
+      "holders": ["dm-2"],
+      "level": "raid1",
+      "members": {
+        "nvme0n1p4": {
+          "gone": false,
+          "state": "in_sync",
+          "unreadable": 0,
+          "unreadable_cut": false
+        },
+        "nvme3n1p4": {
+          "gone": false,
+          "state": "in_sync",
+          "unreadable": 0,
+          "unreadable_cut": false
+        }
+      },
+      "resync_start": "none",
+      "slots": 2,
+      "state": "clean",
+      "uuid": "a4c2e25fc50e5166a74d5cfa645a6f4b"
+    },
+    "md126": {
+      "action": "idle",
+      "completed": "none",
+      "holders": [],
+      "level": "raid1",
+      "members": {
+        "nvme0n1p2": {
+          "gone": false,
+          "state": "in_sync",
+          "unreadable": 0,
+          "unreadable_cut": false
+        },
+        "nvme3n1p2": {
+          "gone": false,
+          "state": "in_sync",
+          "unreadable": 0,
+          "unreadable_cut": false
+        }
+      },
+      "resync_start": "none",
+      "slots": 2,
+      "state": "clean",
+      "uuid": "d0454f568110ed7b188a1e921de6e725"
+    },
+    "md127": {
+      "action": "idle",
+      "completed": "none",
+      "holders": ["dm-0"],
+      "level": "raid1",
+      "members": {
+        "nvme0n1p3": {
+          "gone": false,
+          "state": "in_sync",
+          "unreadable": 0,
+          "unreadable_cut": false
+        },
+        "nvme3n1p3": {
+          "gone": false,
+          "state": "in_sync",
+          "unreadable": 0,
+          "unreadable_cut": false
+        }
+      },
+      "resync_start": "none",
+      "slots": 2,
+      "state": "clean",
+      "uuid": "75f9965a883b2d4699713411ec6da6d9"
+    }
+  },
+  "disks": {
+    "nvme0n1": {
+      "diskseq": 3,
+      "model": "QEMU NVMe Ctrl",
+      "name": "nvme0n1",
+      "partitions": [
+        {
+          "array_uuid": "e6bf903ba9a8ec87a4c53ce53ea85031",
+          "name": "nvme0n1p1",
+          "number": 1,
+          "size": 268435456,
+          "type": "c12a7328-f81f-11d2-ba4b-00a0c93ec93b"
+        },
+        {
+          "array_uuid": "d0454f568110ed7b188a1e921de6e725",
+          "name": "nvme0n1p2",
+          "number": 2,
+          "size": 1073741824,
+          "type": "a19d880f-05fc-4d3b-a006-743f0f84911e"
+        },
+        {
+          "array_uuid": "75f9965a883b2d4699713411ec6da6d9",
+          "name": "nvme0n1p3",
+          "number": 3,
+          "size": 8589934592,
+          "type": "a19d880f-05fc-4d3b-a006-743f0f84911e"
+        },
+        {
+          "array_uuid": "a4c2e25fc50e5166a74d5cfa645a6f4b",
+          "name": "nvme0n1p4",
+          "number": 4,
+          "size": 5099208192,
+          "type": "a19d880f-05fc-4d3b-a006-743f0f84911e"
+        }
+      ],
+      "serial": "VMSYS0001",
+      "size": 15032385536
+    },
+    "nvme1n1": {
+      "diskseq": 2,
+      "model": "QEMU NVMe Ctrl",
+      "name": "nvme1n1",
+      "partitions": [],
+      "serial": "VMDATA0001",
+      "size": 2147483648
+    },
+    "nvme2n1": {
+      "diskseq": 1,
+      "model": "QEMU NVMe Ctrl",
+      "name": "nvme2n1",
+      "partitions": [],
+      "serial": "VMDATA0002",
+      "size": 2147483648
+    },
+    "nvme3n1": {
+      "diskseq": 4,
+      "model": "QEMU NVMe Ctrl",
+      "name": "nvme3n1",
+      "partitions": [
+        {
+          "array_uuid": "e6bf903ba9a8ec87a4c53ce53ea85031",
+          "name": "nvme3n1p1",
+          "number": 1,
+          "size": 268435456,
+          "type": "c12a7328-f81f-11d2-ba4b-00a0c93ec93b"
+        },
+        {
+          "array_uuid": "d0454f568110ed7b188a1e921de6e725",
+          "name": "nvme3n1p2",
+          "number": 2,
+          "size": 1073741824,
+          "type": "a19d880f-05fc-4d3b-a006-743f0f84911e"
+        },
+        {
+          "array_uuid": "75f9965a883b2d4699713411ec6da6d9",
+          "name": "nvme3n1p3",
+          "number": 3,
+          "size": 8589934592,
+          "type": "a19d880f-05fc-4d3b-a006-743f0f84911e"
+        },
+        {
+          "array_uuid": "a4c2e25fc50e5166a74d5cfa645a6f4b",
+          "name": "nvme3n1p4",
+          "number": 4,
+          "size": 5099208192,
+          "type": "a19d880f-05fc-4d3b-a006-743f0f84911e"
+        }
+      ],
+      "serial": "VMSYS0002",
+      "size": 15032385536
+    }
+  },
+  "firmware": "uefi",
+  "installimage": false,
+  "links": {
+    "nvme-QEMU_NVMe_Ctrl_VMDATA0001": "nvme1n1",
+    "nvme-QEMU_NVMe_Ctrl_VMDATA0001_1": "nvme1n1",
+    "nvme-QEMU_NVMe_Ctrl_VMDATA0002": "nvme2n1",
+    "nvme-QEMU_NVMe_Ctrl_VMDATA0002_1": "nvme2n1",
+    "nvme-QEMU_NVMe_Ctrl_VMSYS0001": "nvme0n1",
+    "nvme-QEMU_NVMe_Ctrl_VMSYS0001_1": "nvme0n1",
+    "nvme-QEMU_NVMe_Ctrl_VMSYS0002": "nvme3n1",
+    "nvme-QEMU_NVMe_Ctrl_VMSYS0002_1": "nvme3n1",
+    "nvme-nvme.1b36-564d4441544130303031-51454d55204e564d65204374726c-00000001": "nvme1n1",
+    "nvme-nvme.1b36-564d4441544130303032-51454d55204e564d65204374726c-00000001": "nvme2n1",
+    "nvme-nvme.1b36-564d53595330303031-51454d55204e564d65204374726c-00000001": "nvme0n1",
+    "nvme-nvme.1b36-564d53595330303032-51454d55204e564d65204374726c-00000001": "nvme3n1"
+  },
+  "mappings": {
+    "dm-0": {
+      "holders": ["dm-1"],
+      "name": "luks-115ba1f8-a55d-49d0-aa87-50f73b9746e1"
+    },
+    "dm-1": {
+      "holders": [],
+      "name": "system-root"
+    },
+    "dm-2": {
+      "holders": ["dm-3"],
+      "name": "luks-389c77fe-4dd8-4fe7-982d-473d3e2d68cd"
+    },
+    "dm-3": {
+      "holders": [],
+      "name": "vms-known"
+    },
+    "dm-4": {
+      "holders": [],
+      "name": "luks-7fd959dc-955f-4445-823d-513594a9812c"
+    }
+  },
+  "mounts": {
+    "/": "dm-1",
+    "/boot": "md126",
+    "/boot/efi": "md124"
+  },
+  "problems": []
+}

@@ -342,7 +342,7 @@ func TestHetznerVSwitchBinding(t *testing.T) {
 }
 
 func TestHetznerVSwitchTopology(t *testing.T) {
-	for _, state := range []string{"missing host", "empty hosts", "malformed hosts", "missing ID", "missing IPv4", "stale ID", "conflicting IP", "duplicate server", "denied", "missing credentials", "incomplete members"} {
+	for _, state := range []string{"missing host", "empty hosts", "malformed hosts", "missing ID", "missing IPv4", "stale ID", "conflicting IP", "duplicate server", "unknown server", "cancelled server", "shared server", "denied", "missing credentials", "incomplete members"} {
 		t.Run(state, func(t *testing.T) {
 			f := newSwitchRobot(t)
 			f.network(42, 4013, f.members(4), "")
@@ -371,6 +371,15 @@ func TestHetznerVSwitchTopology(t *testing.T) {
 			case "duplicate server":
 				f.servers = append(f.servers, f.servers[1])
 				reason = "duplicate|ambiguous|202|203.0.113.11"
+			case "unknown server":
+				f.host("host-2", "192.0.2.77", 999)
+				reason = `host-2: no active Robot server 999 at 192\.0\.2\.77`
+			case "cancelled server":
+				f.cancelled = 202
+				reason = `host-2: no active Robot server 202 at 203\.0\.113\.11`
+			case "shared server":
+				f.host("host-2", "198.51.100.10", 101)
+				reason = "multiple project hosts claim Robot server 101: host-1 and host-2"
 			case "denied":
 				f.fault = "denied"
 				reason = "401|unauthorized|denied"

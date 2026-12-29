@@ -24,8 +24,8 @@ const selfSignedIssuer = "../../autark8s/configs/selfsigned-issuer"
 
 // domain is what autark8s.yaml states for every cluster's cluster-vars.yaml and issuers.
 type domain struct {
-	zone, acmeEmail string
-	certs           project.Certificates
+	zone, acmeEmail, issuer string
+	certs                   project.Certificates
 }
 
 // readDomain reads dns.infra.zone and certificates.issuers.letsencrypt-dns01.acme.email, and refuses a project that
@@ -39,7 +39,14 @@ func readDomain(root string, c topology.Cluster) (domain, error) {
 	if err != nil {
 		return domain{}, err
 	}
-	handSet, err := HandSetDNSVars(root)
+	handSet, err := readDNSVars(root)
+	if err != nil {
+		return domain{}, err
+	}
+	if _, ok := handSet["CLUSTER_ISSUER"]; ok {
+		return domain{}, fmt.Errorf("remove CLUSTER_ISSUER from %s and choose the issuer under certificates in topology/clusters/%s.yaml", DNSVars, c.Name)
+	}
+	issuer, err := c.ClusterIssuer()
 	if err != nil {
 		return domain{}, err
 	}
@@ -66,7 +73,7 @@ func readDomain(root string, c topology.Cluster) (domain, error) {
 			return domain{}, fmt.Errorf("%s sets %s, which cluster-vars.yaml gets from %s: remove %s from %s", DNSVars, key, statedAs[key], key, DNSVars)
 		}
 	}
-	return domain{zone: d.Infra.Zone, acmeEmail: acmeEmail, certs: certs}, nil
+	return domain{issuer: issuer, zone: d.Infra.Zone, acmeEmail: acmeEmail, certs: certs}, nil
 }
 
 // statedAs is where autark8s.yaml states what dns-vars.yaml used to set.
@@ -77,6 +84,20 @@ var statedAs = map[string]string{
 
 // HandSetDNSVars returns the DNS_DOMAIN and ACME_EMAIL keys set in dns-vars.yaml; it may be absent.
 func HandSetDNSVars(root string) (map[string]string, error) {
+	data, err := readDNSVars(root)
+	if err != nil {
+		return nil, err
+	}
+	set := map[string]string{}
+	for key := range statedAs {
+		if v, ok := data[key]; ok {
+			set[key] = v
+		}
+	}
+	return set, nil
+}
+
+func readDNSVars(root string) (map[string]string, error) {
 	raw, err := os.ReadFile(filepath.Join(root, DNSVars))
 	if errors.Is(err, os.ErrNotExist) {
 		return nil, nil
@@ -89,13 +110,7 @@ func HandSetDNSVars(root string) (map[string]string, error) {
 	if err := yaml.Unmarshal(raw, &m); err != nil {
 		return nil, fmt.Errorf("%s: %w", DNSVars, err)
 	}
-	set := map[string]string{}
-	for key := range statedAs {
-		if v, ok := m.Data[key]; ok {
-			set[key] = v
-		}
-	}
-	return set, nil
+	return m.Data, nil
 }
 
 // refuseSelfSignedComponent refuses the retired configs/selfsigned-issuer entry in a cluster's configs kustomization.

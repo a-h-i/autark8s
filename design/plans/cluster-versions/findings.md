@@ -171,3 +171,13 @@ A third spike on 2026-12-29, on the same kind of cluster. Raw output is under `s
 - **A change of version by `talos_machine` with `-target`:** 179 s for a worker, the same order as `talosctl`, and it prints only that it is still modifying.
 - **An extension added on an unchanged version,** with `ignore_changes = [image]`: the sync changes each node's machine config and the ISOs, reboots nothing, and the next sync plans no change while every node runs the old schematic. `talosctl upgrade --image` with the new schematic's installer then behaves as any upgrade. A node shows its schematic in `talosctl get extensions`, in `talosctl get imagefactoryschematic` and in the node's annotation `extensions.talos.dev/schematic`. A worker made again comes up with the extension.
 - **Not checked:** a node or a control plane made again while it loops, a failure after `machined` starts, an extension removed.
+
+## What `cluster sync` can tell from a plan, and a worker made halfway through a minor upgrade
+
+A run of 2026-12-29 on the dev platform's VMs: three control planes and a worker with Cilium and no kube-proxy, Talos v1.15.0, built at Kubernetes v1.36.8 with the file on v1.37.4. Raw output is in `work/reports/iteration-10/` of the iteration's worktree.
+
+- **A VM that is only gone,** its disk kept: the plan creates `libvirt_domain` and updates `terraform_data.vms`. No `talos_machine` changes. The VM starts on its old disk and config.
+- **A node made again,** VM and system disk gone: the plan also creates `libvirt_volume.system` (`system_controlplane` on a control plane) and replaces the node's `terraform_data.config_iso`. `talos_machine` is still unchanged, so the volume is what tells a made node apart. An added node creates its `talos_machine` too.
+- **An upgrade interrupted at the first kubelet** left every control plane's machine config on v1.37.4 for the API server, controller manager and scheduler, and every kubelet on v1.36.8.
+- **A worker made again then** joined with a kubelet on v1.37.4 beside the others on v1.36.8. It was `Ready` 100 s after the apply, ran 20 pods, was still `Ready` five minutes later, and its kubelet logged no `forbidden` line, unlike a worker ahead of the API servers ([a minor upgrade](#a-minor-upgrade-from-v136-to-v137)).
+- **`cluster upgrade` with the file a minor behind the nodes** fails in its dry run: `unsupported upgrade path 1.37->1.36`.

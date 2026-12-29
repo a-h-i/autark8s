@@ -58,7 +58,7 @@ It plans the files that follow from the topology, the cluster's DNS, its Kuberne
   - A change to the disks also changes the VM itself, which restarts it.
   - When an ISO can't be written, the sync fails, and no running node gets its change until a sync has written it: the message says what to do ([talos-vm](../../tofu/modules/talos-vm/README.md#when-an-iso-cant-be-written)).
 - **Removing a control plane** can break etcd's quorum: the command warns, and doesn't handle the etcd member.
-- **After a change of `kubernetes_version`, run `autark8s cluster upgrade` first.** Until every node runs that version, a sync that changes a machine config gives each node it changes that version at once, and a node added or made again joins on it ([upgrading Kubernetes](../procedures/upgrade-kubernetes.md)).
+- **After a change of `kubernetes_version`, run `autark8s cluster upgrade` first.** Until every node runs that version, a sync that changes a machine config gives each node it changes that version at once, and a node added or made again joins on it. Across a minor, sync refuses what [Kubernetes's version skew policy](../../design/kubernetes-upgrades.md#what-sync-holds) does not allow ([upgrading Kubernetes](../procedures/upgrade-kubernetes.md)).
 
 For any other `tofu` command, run it through `cluster tofu`, with tofu's arguments after `--`:
 

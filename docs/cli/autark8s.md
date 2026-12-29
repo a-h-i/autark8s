@@ -786,6 +786,8 @@ In a terminal it asks before it changes anything; elsewhere it changes nothing w
 
 When the last data disk goes, TopoLVM goes with it. The dry run names that, and lists the TopoLVM volumes the cluster still holds when it can read them. It names it too when trust-manager comes or goes.
 
+When OpenTofu's plan makes a node, added or made again, or changes a node's machine config beyond the Kubernetes version, sync reads from each node's machine config which version it names, and holds Kubernetes's version skew policy; a new cluster, and any other plan, asks no node. It refuses a made node whose kubelet would be a minor newer than an API server, or more than three minors older, a made control plane that would be a minor older than a running kubelet or whose API server would be more than one minor from another, and a changed machine config of a node on another minor than `kubernetes_version`: nothing of the plan is applied, and `autark8s cluster upgrade <cluster>` upgrades in order. Within a minor it refuses nothing, and says before it asks which nodes the plan also moves to the file's version. A node that does not answer within 20 seconds is named and not checked; with none answering, sync says so and refuses nothing.
+
 A data disk or a node you remove from the topology loses its volumes when the plan is applied. Before it asks, the command lists each volume the plan deletes or replaces.
 
 `--check` and `--files-only` run no OpenTofu and need no cluster, so the `repo` role can use them. They leave `kubernetes-ca.crt` as it is, and make no DNS. Both ask the DNS providers' drivers, without their credentials, so the drivers must be installed; `--check` refuses DNS that needs a capability a driver lacks. `--check` needs no age key, so it does not see an ingest's list that is behind. `--files-only` needs one only to add a provider's key to TSIG files that exist, to copy one TSIG file's key into the other, or to fill in a credential file with empty values; without one it leaves the ingest's list to an admin's `autark8s cluster sync <ingest>`, and says so when it made a password.
@@ -1587,6 +1589,7 @@ Describe, install and run the project's hosts
 * [autark8s host pull](#autark8s-host-pull)	 - Replace a host file's hardware block with what its server has
 * [autark8s host reboot](#autark8s-host-reboot)	 - Reboot hosts one after another, unlocking each
 * [autark8s host remove](#autark8s-host-remove)	 - Take a host that is gone for good out of the project
+* [autark8s host replace-drive](#autark8s-host-replace-drive)	 - Take a failed drive of a mirrored system out of use
 * [autark8s host unlock](#autark8s-host-unlock)	 - Unlock the encrypted root of rebooted hosts
 * [autark8s host update](#autark8s-host-update)	 - Update every package of hosts
 * [autark8s host wipe](#autark8s-host-wipe)	 - Erase every drive of hosts and power them off, without asking
@@ -1969,6 +1972,48 @@ autark8s host remove <host> [flags]
       --destroy stringArray   a VM of the host to drop, as <cluster>/<vm>; repeat it for each VM
   -h, --help                  help for remove
       --move stringArray      a VM of the host and the host it moves to, as <cluster>/<vm>=<host>; repeat it for each VM
+```
+
+**Options inherited from parent commands**
+
+```text
+      --project string   a folder inside the project to work on (default ".")
+```
+
+**SEE ALSO**
+
+* [autark8s host](#autark8s-host)	 - Describe, install and run the project's hosts
+
+## autark8s host replace-drive
+
+Take a failed drive of a mirrored system out of use
+
+**Synopsis**
+
+For a host whose `storage.system.on` names an array of two drives. With no flag it only looks: it prints the drives and arrays, and the next command.
+
+`--old <drive id>` takes that drive out of every array, so that it can be swapped. The drive may already be gone from the server. First it shows which drive goes, which one stays and what would be done; in a terminal it then asks, outside one it changes the host only with `--apply`. It refuses unless the other drive has a whole copy of every array and can start the host. At the end it prints the serial of the drive to have swapped, and of the one that must stay.
+
+The command never picks a drive. Given again after an interruption, it goes on where it was. The new drive is then filled as https://autark8s.org/docs/latest/procedures/replace-a-mirrored-drive/ says, from step 3 on.
+
+```text
+autark8s host replace-drive <host> [flags]
+```
+
+**Examples**
+
+```text
+  autark8s host replace-drive host-1
+  autark8s host replace-drive host-1 --old ata-EXAMPLE_HDD_6TB_S0000002
+  autark8s host replace-drive host-1 --old ata-EXAMPLE_HDD_6TB_S0000002 --apply
+```
+
+**Options**
+
+```text
+      --apply        make the change without asking; outside a terminal the change is made only with it
+  -h, --help         help for replace-drive
+      --old string   the drive to take out, by its id in the host file
 ```
 
 **Options inherited from parent commands**
@@ -2522,7 +2567,7 @@ A release whose notes say it must be deployed on its own ends the update: `updat
 
 A v0.0 project's CLI has no `update`: its first update is started by hand with v0.1's or a newer CLI, as https://autark8s.org/docs/latest/runbooks/update-a-project/ says.
 
-A step of a release can stop the update, for a file it could not merge or something for you to do: the release is left uncommitted in the working tree, the releases before it committed on the branch, and `update` exits with status 1, printing each file to fix and why, and the two commands that follow. Fix the files, then `autark8s update --continue` refuses while a file the stop named still has conflict markers or, for a YAML file, does not parse; otherwise it commits the release, with every other change to a tracked file, and goes on. `autark8s update --abort` refuses while a tracked file no step changed differs from HEAD; otherwise it checks out where the update started, discards the release's changes, removes the files its steps created, and deletes the branch. Both run in the CLI of the release the update moves to, and print their commands naming the CLI you started it with. A step or a commit that fails leaves the update to `--continue` and `--abort` too, and `update` prints both: `--continue` runs the release's steps again, or only commits a release that had stopped. Another `update` is refused while one is stopped or has failed.
+A step of a release can stop the update, for a file it could not merge or something for you to do: the release is left uncommitted in the working tree, the releases before it committed on the branch, and `update` exits with status 1, printing each file to fix and why, and the two commands that follow. Fix the files, then `autark8s update --continue` refuses while a file the stop named still has conflict markers or, for a YAML file, does not parse; otherwise it commits the release, with every other change to a tracked file, and goes on. `autark8s update --abort` refuses while a tracked file no step changed differs from HEAD; otherwise it checks out where the update started, discards the release's changes, removes the files its steps created, and deletes the branch. Both run in the CLI of the release the update moves to, and print their commands naming the CLI you started it with. A step or a commit that fails leaves the update to `--continue` and `--abort` too, and `update` prints both: `--continue` runs the release's steps again, or only commits a release that had stopped. Before it runs the steps again it refuses, naming them, while tracked files that no step changed have unstaged changes: `git add` commits them with the release, `git stash push -- <file>` leaves them out. Another `update` is refused while one is stopped or has failed.
 
 At the end it asks to run `mise install` and `mise run ansible-deps`, and prints each release's notes: what to run on clusters and hosts is there.
 
@@ -2578,6 +2623,7 @@ Manage the project's vSwitches
 
 * [autark8s](#autark8s)	 - Create and maintain autark8s projects
 * [autark8s vswitch add](#autark8s-vswitch-add)	 - Add a vSwitch's starter file to the topology
+* [autark8s vswitch cluster](#autark8s-vswitch-cluster)	 - Change which clusters are on a vSwitch
 
 ## autark8s vswitch add
 
@@ -2615,3 +2661,97 @@ autark8s vswitch add <name> [flags]
 **SEE ALSO**
 
 * [autark8s vswitch](#autark8s-vswitch)	 - Manage the project's vSwitches
+
+## autark8s vswitch cluster
+
+Change which clusters are on a vSwitch
+
+**Options**
+
+```text
+  -h, --help   help for cluster
+```
+
+**Options inherited from parent commands**
+
+```text
+      --project string   a folder inside the project to work on (default ".")
+```
+
+**SEE ALSO**
+
+* [autark8s vswitch](#autark8s-vswitch)	 - Manage the project's vSwitches
+* [autark8s vswitch cluster add](#autark8s-vswitch-cluster-add)	 - Put clusters on a vSwitch
+* [autark8s vswitch cluster remove](#autark8s-vswitch-cluster-remove)	 - Take clusters off a vSwitch
+
+## autark8s vswitch cluster add
+
+Put clusters on a vSwitch
+
+**Synopsis**
+
+Adds each cluster under `clusters` in `topology/vswitches/<vswitch>.yaml`, with no public addresses, which you add by hand. It changes no server and nothing at a provider. A cluster already on the vSwitch is named and left, with its addresses. One the project does not have, or one on another vSwitch, is refused.
+
+The comments and the order of the file stay; its spacing may change. A file that is not UTF-8, or whose layout can't be kept that way, is refused and left as it is: edit it by hand.
+
+```text
+autark8s vswitch cluster add <vswitch> <cluster>... [flags]
+```
+
+**Examples**
+
+```text
+  autark8s vswitch cluster add ingress staging
+```
+
+**Options**
+
+```text
+  -h, --help   help for add
+```
+
+**Options inherited from parent commands**
+
+```text
+      --project string   a folder inside the project to work on (default ".")
+```
+
+**SEE ALSO**
+
+* [autark8s vswitch cluster](#autark8s-vswitch-cluster)	 - Change which clusters are on a vSwitch
+
+## autark8s vswitch cluster remove
+
+Take clusters off a vSwitch
+
+**Synopsis**
+
+Takes each cluster out of `clusters` in `topology/vswitches/<vswitch>.yaml`, with the public addresses it had there, and names those. The vSwitch's subnets stay. It changes no server and nothing at a provider. A cluster the vSwitch does not list is named and left.
+
+A comment beside a removed cluster's entry, directly above it or inside it goes with the entry. The other comments and the order of the file stay; its spacing may change. A file that is not UTF-8, or whose layout can't be kept that way, is refused and left as it is: edit it by hand.
+
+```text
+autark8s vswitch cluster remove <vswitch> <cluster>... [flags]
+```
+
+**Examples**
+
+```text
+  autark8s vswitch cluster remove ingress staging
+```
+
+**Options**
+
+```text
+  -h, --help   help for remove
+```
+
+**Options inherited from parent commands**
+
+```text
+      --project string   a folder inside the project to work on (default ".")
+```
+
+**SEE ALSO**
+
+* [autark8s vswitch cluster](#autark8s-vswitch-cluster)	 - Change which clusters are on a vSwitch

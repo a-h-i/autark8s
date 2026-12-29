@@ -385,7 +385,7 @@ func TestVariablesAndPoolsComeFromTheTopologyAndTheSettings(t *testing.T) {
 		t.Errorf("pool %+v", p)
 	}
 	vars := documents[object](t, read(t, root, "kubernetes/t/cluster-vars.yaml"))[0]
-	if len(vars.Data) != 4 || vars.Data["DNS_DOMAIN"] != "infra.example.com" || vars.Data["ACME_EMAIL"] != "admin@example.com" || vars.Data["CLUSTER_NAME"] != "t" || vars.Data["NODE_CIDR"] != "10.32.7.0/24" || vars.Metadata.Name != "cluster-vars" || vars.Metadata.Namespace != "flux-system" {
+	if len(vars.Data) != 5 || vars.Data["CLUSTER_ISSUER"] != "letsencrypt-dns01" || vars.Data["DNS_DOMAIN"] != "infra.example.com" || vars.Data["ACME_EMAIL"] != "admin@example.com" || vars.Data["CLUSTER_NAME"] != "t" || vars.Data["NODE_CIDR"] != "10.32.7.0/24" || vars.Metadata.Name != "cluster-vars" || vars.Metadata.Namespace != "flux-system" {
 		t.Errorf("cluster-vars %+v", vars)
 	}
 	ingest := documents[object](t, read(t, root, "kubernetes/settings/generated/observability-vars.yaml"))[0]

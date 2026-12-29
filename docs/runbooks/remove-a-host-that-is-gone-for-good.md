@@ -90,7 +90,7 @@ It shows the storage plan, then what else would change, and asks. **It can erase
 
 ## 4. Bring each cluster back
 
-If a control plane still runs, and a [Kubernetes upgrade](../procedures/upgrade-kubernetes.md) is still to be run or stopped halfway, set `kubernetes_version` back to what the last sync applied and commit it before its next sync: a VM it creates joins on the file's version. Once the cluster is whole, set it forward again and run the upgrade. With no control plane left, leave `kubernetes_version` at the version the upgrade was going to: a kubelet must not be newer than an API server. This was not run.
+With a [Kubernetes upgrade](../procedures/upgrade-kubernetes.md) still to be run or stopped halfway, a VM the cluster's next sync creates joins on the file's version, and across a minor the sync can [refuse](../../design/kubernetes-upgrades.md#what-sync-holds) the plan. If a control plane still runs, set `kubernetes_version` back to what the last sync applied and commit it before its next sync; if the sync refuses, set the version it says to set. Once the cluster is whole, set it forward again and run the upgrade. With no control plane left, leave `kubernetes_version` at the version the upgrade was going to: a kubelet must not be newer than an API server. This was not run.
 
 What is left of the cluster's control planes, not counting one you moved?
 
@@ -109,6 +109,8 @@ When every cluster is back, go to step 6.
 **Answer yes only when** the plan creates VMs just for what you moved, and the network and Talos ISO on a host new to the cluster; it neither creates nor replaces `talos_cluster`, and destroys nothing but the `talos_machine` of a worker you dropped. Otherwise answer no and stop.
 
 Expected too: Talos and `terraform_data.vms` updated in place, and a change of the API's DNS records.
+
+If `kubernetes_version` is not what the last sync applied, the plan also updates each `talos_machine` in place and replaces each node's `terraform_data.config_iso`; that is expected.
 
 ```sh
 autark8s cluster sync <cluster>

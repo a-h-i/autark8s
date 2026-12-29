@@ -122,7 +122,7 @@ func projectFiles(root string, files []string, tracked bool) ([]string, error) {
 	return slices.DeleteFunc(out, func(path string) bool { return !slices.Contains(files, path) }), nil
 }
 
-// commit stages the files, removals too, but none that is ignored, and commits them.
+// commit stages the files, removals too, but none that is ignored, and commits them with what is staged already. It unstages them when the commit fails.
 func commit(root, message string, files []string) error {
 	add, err := projectFiles(root, files, true)
 	if err != nil {
@@ -134,7 +134,12 @@ func commit(root, message string, files []string) error {
 	if err := gitChange(root, append([]string{"add", "--ignore-errors", "--"}, add...)...); err != nil {
 		return err
 	}
-	return gitChange(root, "commit", "--quiet", "-m", message)
+	if err := gitChange(root, "commit", "--quiet", "-m", message); err != nil {
+		// A `git stash push` of any file also stores what is staged.
+		_ = gitChange(root, append([]string{"reset", "--quiet", "--"}, add...)...)
+		return err
+	}
+	return nil
 }
 
 // commitAll commits the files and every other change to a tracked file.

@@ -63,6 +63,12 @@ var AddSignals = signals(false)
 // RemoveSignals completes a command's cluster, then the signals its file lists.
 var RemoveSignals = signals(true)
 
+// AddToSwitch completes a command's vSwitch, then the clusters that are on none.
+var AddToSwitch = switchClusters(Switch, func(root, _ string) ([]string, error) { return freeClusters(root) })
+
+// RemoveFromSwitch completes a command's vSwitch that lists a cluster, then the clusters on it.
+var RemoveFromSwitch = switchClusters(switches(checkHasClusters), clustersOn)
+
 type lineKey struct{}
 
 // WithLine returns ctx with line, the words the process was started with, the last being the one to complete.
@@ -205,6 +211,72 @@ func signals(listed bool) cobra.CompletionFunc {
 	}
 }
 
+// switchClusters completes a vSwitch of the kind, then those clusters that fit it, none twice.
+func switchClusters(vswitch Kind, fit func(root, vswitch string) ([]string, error)) cobra.CompletionFunc {
+	return func(cmd *cobra.Command, args []string, _ string) ([]cobra.Completion, cobra.ShellCompDirective) {
+		if afterDash(cmd) {
+			return nil, cobra.ShellCompDirectiveDefault
+		}
+		if len(args) == 0 {
+			return offer(cmd, vswitch)
+		}
+		return offer(cmd, func(root string) ([]string, error) {
+			names, err := fit(root, args[0])
+			if err != nil {
+				return nil, err
+			}
+			return slices.DeleteFunc(names, func(name string) bool { return slices.Contains(args[1:], name) }), nil
+		})
+	}
+}
+
+// freeClusters lists the clusters on no vSwitch, when every vSwitch file is plain and can be read.
+func freeClusters(root string) ([]string, error) {
+	if err := plainSwitches(root); err != nil {
+		return nil, err
+	}
+	switches, err := topology.VSwitches(root)
+	if err != nil {
+		return nil, err
+	}
+	clusters, err := topology.Clusters(root)
+	if err != nil {
+		return nil, err
+	}
+	return slices.DeleteFunc(clusters, func(c string) bool { return len(topology.SwitchesListing(switches, c)) > 0 }), nil
+}
+
+// clustersOn lists the clusters the vSwitch's file lists, sorted.
+func clustersOn(root, vswitch string) ([]string, error) {
+	d, err := project.ReadSwitch(root, vswitch)
+	if err != nil {
+		return nil, err
+	}
+	defer d.Close()
+	return slices.Sorted(maps.Keys(d.Clusters)), nil
+}
+
+func checkHasClusters(_ string, d *project.Declaration) error {
+	if len(d.Clusters) == 0 {
+		return fmt.Errorf("%s lists no cluster", d.Name)
+	}
+	return nil
+}
+
+// plainSwitches fails unless every vSwitch file is plain.
+func plainSwitches(root string) error {
+	names, err := topology.VSwitchNames(root)
+	if err != nil {
+		return err
+	}
+	for _, name := range names {
+		if err := plain(topology.VSwitchFile(root, name)); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
 // admins lists the admins of the project file.
 func admins(root string) ([]string, error) {
 	if err := plain(filepath.Join(root, project.File)); err != nil {
@@ -259,14 +331,8 @@ func readCluster(root, cluster string) (topology.Cluster, error) {
 
 // checkDeletable is hetzner.CheckDeletable, which reads every vSwitch file, when all of them are plain.
 func checkDeletable(root string, d *project.Declaration) error {
-	names, err := topology.VSwitchNames(root)
-	if err != nil {
+	if err := plainSwitches(root); err != nil {
 		return err
-	}
-	for _, name := range names {
-		if err := plain(topology.VSwitchFile(root, name)); err != nil {
-			return err
-		}
 	}
 	return hetzner.CheckDeletable(root, d)
 }

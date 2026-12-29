@@ -380,6 +380,8 @@ func TestSyncNamesEachVolumeThePlanDeletesBeforeItApplies(t *testing.T) {
 		deletesTitle      = "this deletes volumes of ci:\n"
 		replacesTitle     = "this replaces volumes of ci:\n"
 	)
+	// A replaced system disk makes its node again, so sync asks the others, and none here answers.
+	remade := map[string]bool{"created before it deletes": true, "a replaced control plane": true}
 	for name, c := range map[string]struct {
 		changes []string
 		says    string
@@ -410,12 +412,16 @@ func TestSyncNamesEachVolumeThePlanDeletesBeforeItApplies(t *testing.T) {
 			p := newSyncProject(t, noDisk)
 			p.answer(t, "plan", "2")
 			p.answer(t, "plan.json", `{"format_version":"1.2","resource_changes":[`+strings.Join(c.changes, ",")+`]}`)
+			shows := manualDNS + "THE PLAN\n"
+			if remade[name] {
+				shows += "could not read the Kubernetes version of any node of ci: this plan is not checked against it.\n"
+			}
 			out, err := p.sync(t, noTerminal())
-			if err != nil || out != manualDNS+"THE PLAN\n"+c.says+dryRunMessage+"\n" {
+			if err != nil || out != shows+c.says+dryRunMessage+"\n" {
 				t.Errorf("the dry run: %v:\n%s", err, out)
 			}
 			out, err = p.sync(t, noTerminal(), "--apply")
-			if err != nil || !strings.HasPrefix(out, manualDNS+"THE PLAN\n"+c.says) || !slices.Contains(p.calls(t), "tofu:apply") {
+			if err != nil || !strings.HasPrefix(out, shows+c.says) || !slices.Contains(p.calls(t), "tofu:apply") {
 				t.Errorf("the apply: %v, ran %v:\n%s", err, p.calls(t), out)
 			}
 		})

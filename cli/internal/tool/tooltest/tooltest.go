@@ -14,15 +14,17 @@ import (
 )
 
 // Main runs a package's tests with the stand-in mise first on PATH, and exits; a package's TestMain calls it.
-func Main(m *testing.M) {
+func Main(m *testing.M) { os.Exit(Run(m)) }
+
+// Run is Main for a TestMain with something of its own to clean up: it returns the exit code.
+func Run(m *testing.M) int {
 	remove, err := mise()
 	if err != nil {
 		fmt.Fprintln(os.Stderr, err)
-		os.Exit(1)
+		return 1
 	}
-	code := m.Run()
-	remove()
-	os.Exit(code)
+	defer remove()
+	return m.Run()
 }
 
 // mise puts first on the process's PATH a mise whose `env` gives the caller's PATH, trusting any mise.toml; its other
