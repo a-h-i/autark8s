@@ -30,7 +30,7 @@ For what the commands do, see [Talos's disaster recovery](https://docs.siderolab
    ```
 
    - Expected: `STATE` is `Running`; repeat the command for a minute or two.
-   - **Stop if the recovery command prints an error, or `etcd` goes to `Failed`, or is not `Running` within a few minutes.** Don't recover again. Keep the node and every copy of the snapshot. If no other is left to try, [recreate the cluster](../runbooks/recreate-a-cluster.md). Damage can surface late: a damaged snapshot passes the first command and fails here. On Talos 1.15 `etcd` then stays not registered, and `talosctl -n <ip> get etcdmembershipstatus` says `failed to recover etcd from the snapshot` under `ERROR`.
+   - **Stop if the recovery command prints an error, or `etcd` goes to `Failed`, or is not `Running` within a few minutes.** Don't recover again or wipe here. Keep the node and every copy of the snapshot. If no other is left to try, go to [recreating a cluster](../runbooks/recreate-a-cluster.md). Damage can surface late: a damaged snapshot passes the first command and fails here. On Talos 1.15 `etcd` then stays not registered, and `talosctl -n <ip> get etcdmembershipstatus` says `failed to recover etcd from the snapshot` under `ERROR`.
    - The member has a new ID: the recovery makes a new etcd cluster from the snapshot's data.
 
 2. **Credentials, then the API.** Take them from the recovered cluster, never from before the loss:

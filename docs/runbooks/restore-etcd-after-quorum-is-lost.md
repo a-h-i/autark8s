@@ -149,7 +149,7 @@ Don't run `autark8s cluster bootstrap`, or `talosctl bootstrap` without a snapsh
    ```
 
    - Expected: `STATE` `Running` and `HEALTH` `OK`.
-   - **`Failed`, or not `Running` after a few minutes:** stop here, and keep the node and every copy of the snapshot. A damaged snapshot shows only here. If no other is left to try, [recreate the cluster](recreate-a-cluster.md).
+   - **`Failed`, or not `Running` after a few minutes:** stop here, and don't wipe again. Keep the node and every copy of the snapshot. A damaged snapshot shows only here. If no other is left to try, go to [recreating a cluster](recreate-a-cluster.md).
 
    ```sh
    talosctl -n <ip> etcd members
