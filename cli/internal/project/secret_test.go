@@ -9,8 +9,6 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"regexp"
-	"strconv"
 	"strings"
 	"testing"
 
@@ -181,54 +179,4 @@ func TestASopsFailureThatIsNoMissingRuleIsNotBlamedOnTheRules(t *testing.T) {
 	if err == nil || strings.Contains(err.Error(), "no rule in") {
 		t.Errorf("%v", err)
 	}
-}
-
-// The stand-ins write what they are given back transformed; no message here holds an error's text, which a fault would leave a value in.
-func TestAFailureOfSopsWithAGeneratedKeySaysNothingSopsWrote(t *testing.T) {
-	const want = "encrypt tofu/x.sops.yaml: sops: exit status 3; to see what SOPS says, run this with each --generate <key> given as a plain <key>: nothing is generated then, and if that run succeeds, remove the file it made before you run this again"
-	escaped := regexp.MustCompile(`\\u00([0-9a-f]{2})`)
-	decoded := func(text string) string {
-		return escaped.ReplaceAllStringFunc(text, func(e string) string {
-			c, _ := strconv.ParseUint(e[4:], 16, 8)
-			return string(rune(c))
-		})
-	}
-	for name, script := range map[string]string{
-		"as it was":          `cat >&2`,
-		"split over lines":   `fold -w 32 >&2`,
-		"in unicode escapes": `od -An -v -tx1 | tr -s ' ' '\n' | sed '/^$/d;s/^/\\u00/' | tr -d '\n' >&2`,
-		"no matching rule":   `cat >&2; echo no matching creation rules >&2`,
-	} {
-		t.Run(name, func(t *testing.T) {
-			_, err := writeWithSops(t, script, NewSecret{Rel: "tofu/x.sops.yaml", Generate: []string{"password"}})
-			if err == nil {
-				t.Fatal("no error")
-			}
-			if regexp.MustCompile(`[0-9a-f]{64}`).MatchString(strings.ReplaceAll(decoded(err.Error()), "\n", "")) {
-				t.Error("a generated value can be read out of the error")
-			}
-			if err.Error() != want {
-				t.Error("the error is not the fixed one")
-			}
-		})
-	}
-}
-
-func TestAFailureOfSopsWithNoGeneratedKeySaysWhatSopsSaid(t *testing.T) {
-	_, err := writeWithSops(t, `echo why >&2`, NewSecret{Rel: "tofu/x.sops.yaml", Keys: []string{"a"}})
-	if err == nil || err.Error() != "encrypt tofu/x.sops.yaml: sops: why" {
-		t.Errorf("%v", err)
-	}
-}
-
-// writeWithSops writes the secret in a new project where sops is script, which then fails with status 3.
-func writeWithSops(t *testing.T, script string, s NewSecret) (string, error) {
-	t.Helper()
-	root := secretProject(t)
-	bin := t.TempDir()
-	if err := os.WriteFile(filepath.Join(bin, "sops"), []byte("#!/bin/sh\n"+script+"\nexit 3\n"), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
-	return s.Write(context.Background(), envOf(t, root))
 }

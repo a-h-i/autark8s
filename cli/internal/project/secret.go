@@ -73,7 +73,10 @@ func (s NewSecret) Write(ctx context.Context, env tool.Env) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	encrypted, err := s.encrypt(ctx, env, rel, plain)
+	encrypted, err := secrets.Encrypt(ctx, env, rel, plain)
+	if err != nil && strings.Contains(err.Error(), "no matching creation rules") {
+		return "", fmt.Errorf("%w: no rule in %s matches %s", err, SOPSFile, rel)
+	}
 	if err != nil {
 		return "", err
 	}
@@ -81,22 +84,6 @@ func (s NewSecret) Write(ctx context.Context, env tool.Env) (string, error) {
 		return "", err
 	}
 	return file, writeNew(file, encrypted)
-}
-
-// encrypt is plain encrypted by its rule. With a key to generate, an error holds nothing sops wrote, which could repeat a value.
-func (s NewSecret) encrypt(ctx context.Context, env tool.Env, rel string, plain []byte) ([]byte, error) {
-	if len(s.Generate) > 0 {
-		encrypted, err := secrets.EncryptWithoutStderr(ctx, env, rel, plain)
-		if err != nil && ctx.Err() == nil {
-			return nil, fmt.Errorf("%w; to see what SOPS says, run this with each --generate <key> given as a plain <key>: nothing is generated then, and if that run succeeds, remove the file it made before you run this again", err)
-		}
-		return encrypted, err
-	}
-	encrypted, err := secrets.Encrypt(ctx, env, rel, plain)
-	if err != nil && strings.Contains(err.Error(), "no matching creation rules") {
-		return nil, fmt.Errorf("%w: no rule in %s matches %s", err, SOPSFile, rel)
-	}
-	return encrypted, err
 }
 
 // checkEncrypted refuses a file in which SOPS left a generated value readable.

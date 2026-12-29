@@ -222,16 +222,6 @@ func (e Env) Command(ctx context.Context, name string, args ...string) Cmd {
 
 // Output runs name with stdin and returns what it printed; an error holds what the tool wrote to stderr. Cancelling ctx stops the tool with SIGTERM.
 func (e Env) Output(ctx context.Context, stdin []byte, name string, args ...string) ([]byte, error) {
-	var stderr bytes.Buffer
-	return e.output(ctx, &stderr, stdin, name, args...)
-}
-
-// OutputWithoutStderr is Output for a stdin that must not be shown: what the tool writes to stderr is dropped, so no error holds it.
-func (e Env) OutputWithoutStderr(ctx context.Context, stdin []byte, name string, args ...string) ([]byte, error) {
-	return e.output(ctx, nil, stdin, name, args...)
-}
-
-func (e Env) output(ctx context.Context, stderr *bytes.Buffer, stdin []byte, name string, args ...string) ([]byte, error) {
 	cmd := e.Command(ctx, name, args...)
 	kill := cmd.Cancel
 	cmd.Cancel = func() error {
@@ -241,11 +231,8 @@ func (e Env) output(ctx context.Context, stderr *bytes.Buffer, stdin []byte, nam
 		return kill()
 	}
 	cmd.Stdin = bytes.NewReader(stdin)
-	var stdout bytes.Buffer
-	cmd.Stdout = &stdout
-	if stderr != nil {
-		cmd.Stderr = stderr
-	}
+	var stdout, stderr bytes.Buffer
+	cmd.Stdout, cmd.Stderr = &stdout, &stderr
 	if err := cmd.Run(); err != nil {
 		if errors.Is(ctx.Err(), context.DeadlineExceeded) {
 			return nil, fmt.Errorf("%s did not answer in time", name)
@@ -253,10 +240,8 @@ func (e Env) output(ctx context.Context, stderr *bytes.Buffer, stdin []byte, nam
 		if ctx.Err() != nil {
 			return nil, ctx.Err()
 		}
-		if stderr != nil {
-			if text := strings.TrimSpace(stderr.String()); text != "" {
-				return nil, &outputError{name + ": " + text, err}
-			}
+		if text := strings.TrimSpace(stderr.String()); text != "" {
+			return nil, &outputError{name + ": " + text, err}
 		}
 		return nil, fmt.Errorf("%s: %w", name, err)
 	}
