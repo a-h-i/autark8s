@@ -6,13 +6,14 @@ A plan, not a description of the repo: it holds what is not built yet.
 
 **Tracked by:** [#1779](https://github.com/a-h-i/autark8s/issues/1779). Iteration 1 settled it for the names of clusters, hosts and vSwitches.
 
-**Where it stands (2026-12-29):** the plan is approved and iterations 1 and 2 are built. Iterations 3 to 6 are not. What iteration 2 built moved to [the project model](../../the-project-model.md#files-the-commands-start). What iteration 1 built moved to [the project model](../../the-project-model.md#names-of-clusters-hosts-and-vswitches) (the rule and who asks it, identity, folder reads and lists, the order of `host remove`, a cluster under a refused name) and [the topology page](../../../docs/project/topology.md) (what a name may be).
+**Where it stands (2026-12-29):** the plan is approved and iterations 1 and 2 are built. Iterations 3 to 6 are not. The [scenarios of iteration 3](iterations/3-names-in-settings-scenarios.md) are approved. What iteration 2 built moved to [the project model](../../the-project-model.md#files-the-commands-start). What iteration 1 built moved to [the project model](../../the-project-model.md#names-of-clusters-hosts-and-vswitches) (the rule and who asks it, identity, folder reads and lists, the order of `host remove`, a cluster under a refused name) and [the topology page](../../../docs/project/topology.md) (what a name may be).
 
-| File                         | Holds                                                                                      |
-| ---------------------------- | ------------------------------------------------------------------------------------------ |
-| [design.md](design.md)       | The two diagrams, the owners, when a command refuses, what it prints, the order, the calls |
-| [findings.md](findings.md)   | What a plan reads, rules with two owners, settings readers left, faults not fixed          |
-| [decisions.md](decisions.md) | What the maintainer decided, and what was turned down                                      |
+| File                                                                                       | Holds                                                                                      |
+| ------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------ |
+| [design.md](design.md)                                                                     | The two diagrams, the owners, when a command refuses, what it prints, the order, the calls |
+| [findings.md](findings.md)                                                                 | What a plan reads, rules with two owners, settings readers left, faults not fixed          |
+| [decisions.md](decisions.md)                                                               | What the maintainer decided, and what was turned down                                      |
+| [iterations/3-names-in-settings-scenarios.md](iterations/3-names-in-settings-scenarios.md) | The scenarios of iteration 3                                                               |
 
 ## Open questions
 
