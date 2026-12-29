@@ -137,7 +137,7 @@ autark8s host configure <host>
 
 1. The dry run comes first and changes nothing. Its storage plan is complete on a new host: read `erases`, every action that loses data, and `actions`, what is erased, resized and created so the host matches the host file's `storage` block. `refusals` must be empty. After the storage plan, the dry run shows each role up to the first download or unit the run only pretends to install, says so, and goes on to the next role.
 
-2. Answer `y`, or run it with `--apply`. It runs the roles in [the `host` playbook](../reference/playbooks/host.md#the-roles-in-order) ([hosts.md](../project/hosts.md#host-configure) covers `trust.roots`, resolvers and Alloy). In a project that states no `observability.ingest`, Alloy is installed and off, and needs no password. With one stated, `install` and `configure` stop until the project has [the hosts' password](../capabilities/observability.md#the-hosts). A second run reports `changed=0`.
+2. Answer `y`, or run it with `--apply`. It runs the roles in [the `host` playbook](../reference/playbooks/host.md#the-roles-in-order) ([hosts.md](../project/hosts.md#host-configure) covers `trust.roots`, resolvers and Alloy). In a project that states no `observability.ingest`, Alloy is installed and off, and needs no password. With one stated, the hosts send with [a password they share](../capabilities/observability.md#the-hosts). For an ingest on one of the project's clusters, `install` and `configure` make it when there is none, and name the files to commit. For one outside the project they stop until you have put it in. A second run reports `changed=0`.
 
 The same command applies a change to the host file or to the clusters that list the host.
 

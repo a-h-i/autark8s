@@ -241,12 +241,21 @@ func (e Env) Output(ctx context.Context, stdin []byte, name string, args ...stri
 			return nil, ctx.Err()
 		}
 		if text := strings.TrimSpace(stderr.String()); text != "" {
-			return nil, fmt.Errorf("%s: %s", name, text)
+			return nil, &outputError{name + ": " + text, err}
 		}
 		return nil, fmt.Errorf("%s: %w", name, err)
 	}
 	return stdout.Bytes(), nil
 }
+
+// outputError says what the tool wrote to stderr, and wraps how it ended.
+type outputError struct {
+	text string
+	err  error
+}
+
+func (e *outputError) Error() string { return e.text }
+func (e *outputError) Unwrap() error { return e.err }
 
 func isFile(path string) bool {
 	info, err := os.Stat(path)

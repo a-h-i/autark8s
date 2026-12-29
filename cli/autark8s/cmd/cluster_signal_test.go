@@ -30,7 +30,7 @@ func TestASignalAddedBeforeTheClusterCanSendIsKept(t *testing.T) {
 		},
 		"no credential": {
 			func(t *testing.T, p ingestProject) {
-				p.must(t, "observability", "set", "--cluster", "mon", "--apply")
+				p.must(t, "observability", "set", "--url", ingestOutside, "--apply")
 			},
 			[]string{"ci runs no Alloy", project.credential("ci"), "autark8s secret new --k8s-secret alloy/alloy-ingest"},
 			func(t *testing.T, p ingestProject) {

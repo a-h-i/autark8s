@@ -18,7 +18,7 @@ What the spikes showed, with its evidence, is in [findings.md](findings.md).
 
 Each is one pull request, proven live. An iteration's detail is written when the one before it is accepted.
 
-After iteration 3 they are built in this order: 4, 7, 5, 8, 6 ([why](decisions.md#the-order-after-iteration-3)).
+After iteration 3 they are built in this order: 4, 9, 10, 7, then [Talos upgrades](#talos-upgrades), then 5 and 8 ([why](decisions.md#the-order-after-iteration-3)). 6 and 11 are designed with Talos.
 
 1. **`cluster upgrade`: the dry run, then the upgrade** is built ([how and why](../../kubernetes-upgrades.md)).
    - **1b: a container test guards the recorded output.** It runs `autark8s cluster upgrade` on three control planes and a worker in rootless podman, from an earlier patch of the fixture's minor, pinned in the test, checks every component's version, and compares `talosctl`'s step lines with the recording the Go tests use ([decision](decisions.md#the-guard-of-the-recorded-output-is-a-container-test), [findings](findings.md#cluster-upgrade-on-talos-nodes-in-rootless-containers)).
@@ -28,14 +28,17 @@ After iteration 3 they are built in this order: 4, 7, 5, 8, 6 ([why](decisions.m
 4. **Verification after** is built ([how and why](../../kubernetes-upgrades.md#after-a-successful-upgrade)).
 5. **A view of the version each node runs.** The reminder of an upgrade still to be run, on a sync with nothing to do, belongs here.
 6. **An etcd snapshot before the upgrade,** from [the snapshot procedure](../../../docs/procedures/take-an-etcd-snapshot.md), once taking and restoring one are commands.
-7. **Minor upgrades,** proven live from v1.36 to v1.37.
-8. **The CLI knows the Kubernetes versions it supports,** and warns, never refuses, when a cluster is outside them or behind.
+7. **Minor upgrades,** proven live from v1.36 to v1.37. A spike ran it on containers and VMs with nothing changed ([findings](findings.md#a-minor-upgrade-from-v136-to-v137)).
+8. **The CLI knows the Kubernetes versions it supports,** and warns, never refuses, when a cluster is outside them or behind. The platform's own components declare theirs as semver ranges ([decision](decisions.md#the-platforms-own-components-declare-the-kubernetes-versions-they-support)).
+9. **The guard of the gap leaves `cluster sync`** ([decision](decisions.md#syncs-guards-follow-upstreams-version-skew-policy)): the read of the nodes, the refusals and their lines, with their tests and pages. The procedure says what a sync can then do while an upgrade is still to be run.
+10. **A guard from upstream's version skew policy and upgrade order.** Its design comes first, in [the design page](../../kubernetes-upgrades.md), with the flowchart.
+11. **An upgrade that attempts to drain each node first,** for those who want it ([decision](decisions.md#syncs-guards-follow-upstreams-version-skew-policy)).
 
 **Not checked yet:** a recovery of a control plane with `ignore_changes` in place, a control plane replaced between the bump and the upgrade, a node reinstalled from its ISO, and a large cluster.
 
-## Deferred until after Kubernetes
+## Talos upgrades
 
-Talos upgrades get their own discovery. What was proposed for them, not decided:
+They come after minor upgrades, and their discovery runs beside the iterations. What was proposed for them, not decided:
 
 - **Talos:** one version per cluster, with room for an optional value per node pool, never per node.
 - **Checks:** Kubernetes within the range the cluster's Talos release supports, and both versions within the range the platform release supports.

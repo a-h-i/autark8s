@@ -118,6 +118,9 @@ func checkNewCluster(root, name, apiHostname string, settings Settings) error {
 	if err := checkName(name); err != nil {
 		return err
 	}
+	if name == HostsUser {
+		return fmt.Errorf("no cluster is named %s: it is the user all hosts send their telemetry with, and a cluster sends with its own name", HostsUser)
+	}
 	if _, ok := settings.Clusters[name]; ok {
 		return fmt.Errorf("clusters.%s is in %s already: remove it to add the cluster again", name, File)
 	}
