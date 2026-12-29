@@ -6,7 +6,7 @@ A plan, not a description of the repo: it holds what is not built yet.
 
 **Tracked by:** [#1779](https://github.com/a-h-i/autark8s/issues/1779). Iteration 1 settles it for the names of clusters, hosts and vSwitches.
 
-**Where it stands (2026-12-28):** the plan is approved and nothing is built. The scenarios of iteration 1 are written and wait for their independent review.
+**Where it stands (2026-12-28):** the plan is approved and nothing is built. The scenarios of iteration 1 are written and were revised after their first independent review. They stay a draft until a review has no finding.
 
 | File                                                               | Holds                                                                                      |
 | ------------------------------------------------------------------ | ------------------------------------------------------------------------------------------ |

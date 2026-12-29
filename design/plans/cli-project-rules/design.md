@@ -141,7 +141,7 @@ On the new release, `autark8s tofu clusters/Ci -- ...` still opens the cluster's
 The note also says that a file nobody named can stop a command, so an adopter looks at all of them and not only at the cluster they work on. `autark8s check --only topology-schema` lists the ones Git does not ignore:
 
 - One cluster file with a wrong name stops every `cluster add`.
-- One vSwitch file with a wrong name stops `cluster sync` for every cluster, `--check` and `--files-only` included.
+- One vSwitch file with a wrong name stops every `cluster add`, and `cluster sync` for every cluster, `--check` and `--files-only` included.
 - One cluster file with a wrong name stops every `host remove`.
 
 ## How a command states what it uses

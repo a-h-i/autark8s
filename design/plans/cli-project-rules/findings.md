@@ -50,14 +50,14 @@ A wrong name is one that breaks the rule, or that is not the file's. Listing fil
 
 ### Places that parse bytes or test for a file themselves
 
-| Place                                                       | After iteration 1                                                              |
-| ----------------------------------------------------------- | ------------------------------------------------------------------------------ |
-| `cmd/cluster/signal.go:117`, `:151`, `entail/entail.go:166` | The identity of the bytes is checked. The name was, in the lookup before       |
-| `project/clusteradd.go:204`, `hostremoval/edit.go:52`       | Nothing: they read back what the command itself made                           |
-| `hostremoval/look.go:67`                                    | The identity of the bytes, before `tofu` runs. The shape waits for iteration 4 |
-| `hetzner/vswitch_sync.go:66`, `:74`                         | The rule from `topology`. It refuses another `name` already                    |
-| `project/secret.go:90`                                      | The lookup, for the cluster in the path of `secret new`                        |
-| `entail/alloy.go:116`                                       | Nothing until iteration 3, which holds the ingest's cluster to the rule        |
+| Place                                                       | After iteration 1                                                                                                  |
+| ----------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------ |
+| `cmd/cluster/signal.go:117`, `:151`, `entail/entail.go:166` | The identity of the bytes is checked, and in `signal.go`, which opens the file with no lookup before, the name too |
+| `project/clusteradd.go:204`, `hostremoval/edit.go:52`       | Nothing: they read back what the command itself made                                                               |
+| `hostremoval/look.go:67`                                    | The identity of the bytes, before `tofu` runs. The shape waits for iteration 4                                     |
+| `hetzner/vswitch_sync.go:66`, `:74`                         | The rule from `topology`. It refuses another `name` already                                                        |
+| `project/secret.go:90`                                      | The lookup, for the cluster in the path of `secret new`                                                            |
+| `entail/alloy.go:116`                                       | Nothing until iteration 3, which holds the ingest's cluster to the rule                                            |
 
 ## What a plan of the module reads
 
