@@ -2111,7 +2111,11 @@ Erases every drive of each host, from whatever Linux it runs, its installed syst
 
 **It never asks,** unlike the other host commands. Without `--apply` it changes nothing: it lists, per host, every drive of the server, what it holds and the VMs that run there. With `--apply` it erases them at once, running VMs included.
 
-Every drive the server has is overwritten from start to end, those its host file doesn't name too, which takes hours on a large hard disk. It refuses a server whose SSH key disagrees with your `known_hosts`, and with no entry for the host it trusts the first key the server presents. It also refuses when something the jump into the installer needs is missing, such as a kernel that allows `kexec`, the host file's uplink on the server, or an admin's SSH key, and says what. A host with a drive that could not be erased, or that is missing, stays on, and the command fails and names the drive.
+Every drive the server has is overwritten from start to end, those its host file doesn't name too, which takes hours on a large hard disk.
+
+It checks the server's SSH key only against the entry in your `~/.ssh/known_hosts` for the host file's address (`<ip>`, or `[<ip>]:<port>` on another port than 22), and refuses a server that answers with another key. It does not check against `/etc/ssh/ssh_known_hosts`, the files or host names your `~/.ssh/config` sets, or `@cert-authority` lines. **With no such entry, it trusts the first key the server presents, for that run only,** as it does with `-- -e install_accept_new_host_key=true` even when the entry holds another key. The key is not saved, so the run with `--apply` trusts whatever answers then: before it, check the fingerprint at the provider and put the server's key in `~/.ssh/known_hosts` under that address.
+
+It also refuses when something the jump into the installer needs is missing, such as a kernel that allows `kexec`, the host file's uplink on the server, or an admin's SSH key, and says what. A host with a drive that could not be erased, or that is missing, stays on, and the command fails and names the drive.
 
 Each host is named by its file in `topology/hosts/`. Arguments after `--` go to `ansible-playbook` as they are.
 
