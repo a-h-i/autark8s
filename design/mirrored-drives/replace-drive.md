@@ -80,18 +80,19 @@ What is on the drive doesn't refuse it. **The run without `--apply` lists what w
 
 **Arrays and volume groups can come up from a used drive by themselves.** The kernel's stack in sysfs, from the drive's partitions upwards, shows which. Everything there is the used drive's, unless one of these holds:
 
-| It is this host's, and the run is refused, when                                        | Read from                                                                                  |
-| -------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------ |
-| anything of it is mounted, swapped to or held open                                     | sysfs, `/proc/self/mountinfo`, `/proc/swaps`, the open count of each mapping               |
-| an array started on it, or a volume group on it, also has a part on another drive here | the array's UUID on each partition of every drive; `pvs --devicesfile ''` over every drive |
-| an array on it, running or `inactive`, has its UUID in `/etc/mdadm.conf`               | `mdadm --detail`                                                                           |
-| a physical volume on it is in LVM's devices file                                       | `/etc/lvm/devices/system.devices`, by its PVID                                             |
-| a volume group on it has a name of the host file, and no other drive has that group    | the host file, LVM by UUID                                                                 |
+| It is this host's, and the run is refused, when                                               | Read from                                                                                  |
+| --------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------ |
+| anything of it is mounted, swapped to or held open                                            | sysfs, `/proc/self/mountinfo`, `/proc/swaps`, the open count of each mapping               |
+| an array started on it, or a volume group on it, also has a part on another drive here        | the array's UUID on each partition of every drive; `pvs --devicesfile ''` over every drive |
+| an array on it, running or `inactive`, has its UUID in `/etc/mdadm.conf`                      | `mdadm --detail`                                                                           |
+| a physical volume on it is in LVM's devices file                                              | `/etc/lvm/devices/system.devices`, by its PVID, where there is one                         |
+| a volume group on it has a name of the host file, and no other drive has a group of that name | the host file, LVM by UUID                                                                 |
 
 - **Looking takes every drive, changing only the named one.** Asked of one drive alone, LVM calls a physical volume on the next drive missing. So who belongs to a group is read over all drives, without the devices file. A member counts as absent only when every drive was read, and otherwise the run is refused. Only then `vgchange -an --devices <pv> --select vg_uuid=<uuid>` gets the one device and the UUID.
 - **A name alone makes nothing ours.** An old host's group is often called the same as ours, and the UUID tells them apart. Shown in a VM beside a mounted group of the same name, which kept running.
-- **The last row is the case that can't be told:** the only group of that name may be the host's own. The run says so and names the UUID.
-- **Active isn't in use.** On a host without LVM's devices file, a used drive's groups come up at the start, with nothing open.
+- **The last row is the case that can't be told:** the only group of that name may be the host's own, or the host's own may be on a volume that is still locked. The run says so and names the UUID.
+- **A host that `installimage` installed has no devices file,** also when autark8s ran it, before its first release. The row about that file never holds there, so an old group with a name of the host file is told by the last row alone. When the host's own group is seen on another drive, the old one is erased.
+- **Active isn't in use.** Without the devices file a used drive's groups come up at the start, with nothing open. One can also come up in place of the host's own and be mounted there. That is refused as mounted, and the refusal names [the procedure's step](../../docs/procedures/replace-a-mirrored-drive.md#3-the-provider-replaces-the-drive).
 - **An array or a group with an empty slot is the used drive's,** once no other drive here has a part of it.
 - **An old copy of one of this host's arrays,** on the old drive put back unwiped, isn't in the running array. It is erased, when the good drive runs that array. When nothing runs it, the run is refused.
 - **What can't be read, or a holder of another kind on it, such as an opened LUKS volume,** is a refusal that says what was seen.
@@ -159,7 +160,7 @@ Hosts that Hetzner's `installimage` made before our own install still run, and t
 - **The tasks, with stub tools that record each call.** The test follows every target, through its links and partitions, to the drive it is on in that reading. A drive that wasn't named may be read, and is written by nothing but md. This is worked out from the calls, never from the plan's names.
 - **A wrong target:** the id's link points at the good drive, or moves between the read and the write. The run must refuse.
 - **A read that fails,** at each write.
-- **Used drives, in a VM with small spare drives:** one with an old array, one with an old volume group named like the host's, each erased and filled while the host's own group stays mounted; and one with a mounted partition, refused with nothing changed. The first two also on a host without a devices file. There, one more: an old group over two used drives, of which one is named, is refused.
+- **Used drives, in a VM with small spare drives:** one with an old array, one with an old volume group named like the host's, each erased and filled while the host's own group stays mounted; and one with a mounted partition, refused with nothing changed. **All of them are in step one, and run again on a host without a devices file,** as `installimage` left them. There the old group is started in place of the host's own first, and is erased while the host's stays whole. Two more there are refused: an old group over two used drives of which one is named, and an old group with a name of the host file when no other drive has one.
 - **Busy between the check and the erase:** a stub mounts the partition in that moment. The run stops, and the file system is whole.
 - **One swap on BIOS and one on UEFI in a VM,** in the mirror jobs of `install-vm` if they fit:
   - The VM is killed between two steps and during one, and the same command finishes.
@@ -179,7 +180,7 @@ The alert `ArrayDegraded` is how most operators get here. It opens [host-storage
 
 ## Two steps
 
-1. **The system mirror of two drives,** on BIOS and UEFI. A used drive as the new one is part of it. Refused, with the procedure named: a mirror of three, and a drive that is also in a data mirror.
+1. **The system mirror of two drives,** on BIOS and UEFI. A used drive as the new one is part of it, also on a host without LVM's devices file. Refused, with the procedure named: a mirror of three, and a drive that is also in a data mirror.
 2. **Data mirrors,** arrays of whole drives. They have no table and no boot files, and `host prove mirror` doesn't judge them, so they need a proof of their own first.
 
 ## What is still hard
@@ -188,7 +189,7 @@ The alert `ArrayDegraded` is how most operators get here. It opens [host-storage
 - **A failing drive that still answers.** No run had one.
 - **No write-intent bitmap on the system arrays of our own install.** After an unclean shutdown md can copy a whole array again: for a root of 40 GiB about five minutes at 150 MB/s (reckoned, not measured). The proposal is to leave it. `--old` is refused until such a copy ends, since nothing says which drive has the newer data.
 
-- **A used drive with a group named like ours can keep our own from starting,** at the start after the swap, on a host without LVM's devices file. Our own install writes one; a host `installimage` made may have none ([the facts](md-and-the-boot.md#removing-and-adding-a-member)). The command stops and erases the old group, then names each group of the host file that isn't active. It starts none.
+- **A used drive with a group named like ours can keep our own from starting,** at the start after the swap, on a host without LVM's devices file. Our own install writes one; a host that `installimage` installed has none, also when autark8s ran it, before its first release ([the facts](md-and-the-boot.md#removing-and-adding-a-member)). The command stops and erases the old group, then names each group of the host file that isn't active. It starts none.
 
 ## For the build
 
