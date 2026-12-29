@@ -187,7 +187,7 @@ The builder ticks off each row in the pull request. Paths are below `cli/interna
 ## Where other work touches the same code
 
 - **[#1858](https://github.com/a-h-i/autark8s/pull/1858), the YAML writes.** None of its four faults is fixed here.
-  - **`cluster add`'s undo** (`project/kept.go:43`, `project/clusteradd.go:356`) is in the function E7 and E8 change. Scenario 7 brings the comparison, and an undo that leaves settings alone which the command never wrote. The rest stays with #1858: once the settings are written and a later step fails, the undo can still erase an edit saved since.
+  - **`cluster add`'s undo** (`project/kept.go:43`, `project/clusteradd.go:356`) is in the function E7 and E8 change. Scenario 7 brings the comparison, and an undo that leaves settings alone which the command never wrote. The rest is a limit the maintainer accepted ([#1899](https://github.com/a-h-i/autark8s/issues/1899)), and nothing here changes it: once the settings are written and a later step fails, the undo can still erase an edit saved since.
   - **The settings are a function from text to text,** with today's encoder inside. The module can replace the encoder later without a change here. The fault of an emptied key sits in that encoder too, and `cluster add` empties none.
   - **`cluster component add`'s late refusal** is in code this iteration does not touch.
 - **[#1842](https://github.com/a-h-i/autark8s/pull/1842), `vswitch cluster add` and `remove`.** It splits the checks of `AddVSwitch` into functions and leaves the rendering at E12. Whoever is second brings the other in.

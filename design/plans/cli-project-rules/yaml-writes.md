@@ -9,11 +9,11 @@ In short:
 - **`yamledit` becomes the one owner** of encoding, editing and reading YAML in the CLI. Today 72 functions outside it do one of these.
 - **7.1 is planned in detail:** edits by position in the text, with `vswitch cluster add` and `remove` on them.
 - **7.2 to 7.14 are outlines, in order.** The writers with a known fault move first, and `admin remove` is the first of them.
-- **Two of the four known faults are about order, not YAML.** `cluster component add` is fixed in the iteration that moves it. The undo of `cluster add` needs a change of its own, outside this plan.
+- **Three known faults are fixed on the way,** each where its writer moves. The one of `cluster component add` is about order, not YAML. That the undo of `cluster add` can erase an edit saved meanwhile is [an accepted limit](#an-accepted-limit-the-undo-of-cluster-add).
 
 ## What the maintainer decided
 
-Asked on 2026-12-29 whether the four faults get issues and small fixes now, he said:
+Asked on 2026-12-29 whether the four faults found until then get issues and small fixes now, he said:
 
 > One unified yaml module, which already exists. It becomes the owner. For encoding, editing and reading
 
@@ -255,7 +255,7 @@ Outlines: the scenarios of each are written when it is next. Each keeps behaviou
 - **Moves:** `repo set`, `observability set` and `unset`, and the settings `cluster add` writes. Then `editProject` goes.
 - **Must not change:** the sorted order of `repo.known_hosts` with the comments of its lines, and where `observability unset` leaves a comment.
 - **Refuses before the first write:** `cluster add` edits the settings after it wrote other files. Its new text is made ahead of them, by iteration 2's preparation or here.
-- **It doesn't fix the undo of `cluster add`** ([below](#outside-this-plan)).
+- **Stays:** the undo of `cluster add`, with [its accepted limit](#an-accepted-limit-the-undo-of-cluster-add).
 
 ### 7.7 The kustomizations `cluster sync` plans
 
@@ -305,15 +305,17 @@ Two changes that don't need each other, and each can land alone.
 
 ## Outside this plan
 
-**The undo of `cluster add` erases someone else's edit.** This is not a YAML fault, and moving its writer doesn't fix it. It also loses work without a word, so it should not wait for 7.6. It is [#1899](https://github.com/a-h-i/autark8s/issues/1899).
+### An accepted limit: the undo of `cluster add`
 
-- **To see it:** another program saves `autark8s.yaml` after `cluster add` took its copy for the undo, right before its first write. Then a step fails, and the file is put back without that edit.
-- **Why:** the undo (`project/kept.go:43`, called from `writeCluster` in `project/clusteradd.go`) writes the old text back whatever the file holds by then. It also removes a whole folder that was not there before.
-- **The fix has two halves,** both in `project`:
-  - **Put back what the write was made from.** The settings are read again after the copy, so each write keeps the exact text it was made from. The file is compared with it right before the write, and the command refuses when it changed.
-  - **Undo only what is still ours.** A file is put back or removed only while it is still the one this command wrote. Folders go only when empty. What stays is named.
-- **Its test:** an edit saved after the first copy and before the settings are read again, then a step that fails. The edit is still there.
-- **What 7.6 gives it:** the exact text, as a value. The fix can be made before that.
+When `cluster add` fails after it wrote the settings, its undo puts `autark8s.yaml` back as it was. An edit someone saved since then goes with it. The maintainer accepted this on 2026-12-29 and closed [#1899](https://github.com/a-h-i/autark8s/issues/1899):
+
+> I am fine with accepting that gap, people usually won't be editing autark8s.yaml at the same time they are running cluster add.
+
+- **Why it is acceptable:** it takes a `cluster add` that fails, and an edit saved in the same short window.
+- **What stays with iteration 2:** the settings are compared before they are written, and the undo leaves them alone when the command never wrote them ([scenario 7](iterations/2-starters-scenarios.md)).
+- **What would reopen it:** someone loses an edit this way, or `cluster add` gets a slow step after it took the copy for the undo.
+
+### Also left as it is
 
 **How a file is saved stays as it is.** An edit made at the same moment as another command can be lost today, and the module doesn't change that. What a stricter save has to answer is [in the findings](yaml-writes-findings.md#what-a-stricter-save-has-to-answer).
 
@@ -326,8 +328,8 @@ Two changes that don't need each other, and each can land alone.
 3. **7.1 may refuse one layout #1842 takes** ([the table](#what-an-adopter-sees)). We know of nobody who needs it, and have not asked.
 4. **It is iteration 7, though it may be built before the others.** Numbering again would break the references to 2 to 6.
 5. **Starters stay templates,** and `sops` goes on writing secrets files. "Encoding" is read as turning values into YAML.
-6. **The undo of `cluster add` is outside,** and `RepoBlock` is inside. The first is about files of every kind, the second about one step that moves anyway.
-7. **Reading is listed last.** None of the four faults is in a reader. It needs none of the writers, so it can come earlier.
+6. **The half-done step of `RepoBlock` is repaired in 7.10.** It is no YAML fault, but the step moves there anyway.
+7. **Reading is listed last.** None of the known faults is in a reader. It needs none of the writers, so it can come earlier.
 
 ## Left to the builder
 

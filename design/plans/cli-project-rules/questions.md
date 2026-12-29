@@ -10,7 +10,7 @@ By the maintainer on 2026-12-29, in his words as the lead passed them on.
 
 > One unified yaml module, which already exists. It becomes the owner. For encoding, editing and reading
 
-[How the lead reads it](yaml-writes.md#what-the-maintainer-decided): no separate small fixes, and each fault is fixed in the iteration that moves its writer.
+[How the lead reads it](yaml-writes.md#what-the-maintainer-decided): no separate small fixes, and each fault is fixed in the iteration that moves its writer. One of the four, the undo of `cluster add`, he then accepted as [a limit](yaml-writes.md#an-accepted-limit-the-undo-of-cluster-add).
 
 ### 1. Is 7.1 built?
 
