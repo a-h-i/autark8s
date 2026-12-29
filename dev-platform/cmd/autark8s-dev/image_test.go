@@ -232,3 +232,40 @@ func TestSlowDownloadKeepsMoving(t *testing.T) {
 		}
 	})
 }
+
+func TestACertificateFailureIsToldWithoutTheQueryDespiteTheCache(t *testing.T) {
+	dir := t.TempDir()
+	server := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { fmt.Fprint(w, "data") }))
+	defer server.Close()
+	source := server.URL + "/image?signature=secret"
+	if _, err := download(t.Context(), server.Client(), dir, source, "", io.Discard); err != nil {
+		t.Fatal(err)
+	}
+	untrusting := &http.Client{}
+	path, err := download(t.Context(), untrusting, dir, source, "", io.Discard)
+	if err == nil || !strings.Contains(err.Error(), "from 127.0.0.1: ") || !strings.Contains(err.Error(), "certificate") || strings.Contains(err.Error(), "secret") {
+		t.Fatal(path, err)
+	}
+}
+
+func TestAnUnchangedImageIsKeptByItsDate(t *testing.T) {
+	dir := t.TempDir()
+	const modified = "Mon, 28 Dec 2026 10:00:00 GMT"
+	server := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("If-Modified-Since") == modified {
+			w.WriteHeader(http.StatusNotModified)
+			return
+		}
+		w.Header().Set("Last-Modified", modified)
+		fmt.Fprint(w, "data")
+	}))
+	defer server.Close()
+	first, err := download(t.Context(), server.Client(), dir, server.URL, "", io.Discard)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var notice strings.Builder
+	if again, err := download(t.Context(), server.Client(), dir, server.URL, "", &notice); err != nil || again != first || notice.Len() != 0 {
+		t.Fatal(again, err, notice.String())
+	}
+}
