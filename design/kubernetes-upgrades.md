@@ -10,6 +10,42 @@ How a running cluster moves to a newer Kubernetes version, and why. The steps ar
 - **It refuses only what `talosctl` refuses:** a lower patch and the next minor go through. The version is the operator's choice, and the dry run shows it before anything changes.
 - **A sync follows.** The upgrade changes the nodes' machine configs, and the sync writes the version into each node's config ISO, which a node installed from its ISO starts on. It restarts nothing.
 
+## The policy it follows
+
+Kubernetes's own rules for versions are [upstream's version skew policy](https://kubernetes.io/releases/version-skew-policy/). The platform follows it and adds no rule by case: adding, making again or destroying a node has none of its own.
+
+- **The skew,** which the policy states in minors only:
+  - the API servers of a cluster are within one minor of each other;
+  - a kubelet is never newer than an API server, and at most three minors older;
+  - the controller manager and the scheduler are never newer than the API server, and at most one minor older;
+  - no minor is skipped.
+- **The order:** the API server, then the controller manager and the scheduler, then the kubelet of every node, control planes included, then kube-proxy. `talosctl upgrade-k8s` goes in that order, one node at a time within each step, so the command does too.
+- **Within a minor the policy has no rule:** a patch upgrade can break none of it.
+- **Beyond the policy, and ours:** the cluster's Talos has to support the version, which `talosctl` checks first, and so do the CNI and the platform's other components, which nothing checks.
+- **Where it is not followed:** the policy says to drain a node before a minor upgrade of its kubelet. `talosctl upgrade-k8s` neither cordons nor drains, so the command doesn't either.
+- **What holds it today:** `cluster upgrade` holds the order and the skipped minor, through `talosctl`. [`cluster sync` holds nothing](#sync-does-not-look-at-the-nodes-versions).
+
+What the two commands do with a version, start to end:
+
+```mermaid
+flowchart TD
+  bump["kubernetes_version changes in the cluster's file"] --> up["autark8s cluster upgrade"]
+  up --> dry["Dry run of talosctl upgrade-k8s: Talos supports it, no minor skipped, nothing removed, images pulled"]
+  dry -- fails --> stop1["Nothing changed. Check of etcd and the nodes, exit 1"]
+  dry -- passes --> check["Check of etcd and the nodes: reports, never refuses"]
+  check --> ask{"Go on? A question, or --apply"}
+  ask -- no --> stop2["Nothing changed, exit 0"]
+  ask -- yes --> api["API server, on each control plane in turn"]
+  api --> cm["Controller manager, then scheduler"]
+  cm --> kubelet["Kubelet, on each node in turn"]
+  kubelet --> read["Read once more: every node Ready on the file's version?"]
+  api -- "a step fails or passes 10 minutes" --> stop3["What is done per node, the check, exit 1. Run it again to carry on"]
+  cm -- "fails" --> stop3
+  kubelet -- "fails" --> stop3
+  read -- "a kubelet on another version" --> stop4["Exit 1: run it again"]
+  read -- yes --> sync["autark8s cluster sync: writes the version to each node's config ISO, restarts nothing"]
+```
+
 ## The dry run
 
 It is `talosctl`'s own, image pre-pull included: it prints each component's change on each node and shows that every image can be pulled. It is not read-only: it pulls the images onto every node and applies each control plane's machine config again. Without the pre-pull, an image that can't be pulled would be found only when the upgrade starts.

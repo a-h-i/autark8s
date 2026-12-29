@@ -15,6 +15,18 @@
   - **Reopen when** a v0.3 release is prepared before iteration 10 is merged.
 - **Rejected:** a line of our own when sync makes a lost node again in the gap, and a refusal of it. Both are rules by case. A refusal would also leave a host lost during an upgrade no way back without steps by hand.
 
+### What the guard from the policy holds in `cluster sync`
+
+- **Decided (maintainer, 2026-12-29):** a sync can do two things to a Kubernetes version, and the guard holds the policy for each. Everything else, a destroyed node included, has no rule.
+  - **A node made from the file,** added or made again, joins on the file's version. It is let through unless its kubelet would be a minor newer than an API server. So within a minor it always goes through, and across a minor once every API server runs the file's minor. Added and made again are the same case.
+  - **A change of a running node's machine config while the file is ahead** moves that node to the file's version, on every node the plan changes at once.
+    - **Within a minor it is allowed,** since the policy has no rule there. Sync says before its question that the plan also moves these nodes to the file's version. The cost: the components restart together, and the API failed for about 9 seconds when it was seen.
+    - **Across a minor it is refused:** it breaks the order, skips `talosctl`'s checks for what was removed, and lets a skipped minor through.
+- **Across a minor the guard refuses,** and does not report and ask: it is upstream's own rule, and the way on is one command.
+- **Why not the old guard's rules:** refusing a config change within a minor blocked a recovery, such as taking a lost control plane out of the file, for a rule upstream does not have.
+- **The order is the upgrade's, not sync's (maintainer, 2026-12-29):** where a sync is held back only because the upgrade has not run, the adopter should not have to change anything by hand first. The wanted way on is that sync runs the upgrade as a step, in order, and then goes on. `cluster upgrade` stays a command of its own.
+  - **Open:** whether that is part of iteration 10 or an iteration right after it (the line lead proposes after: 10 then holds the reading of the nodes, the rules and a refusal that names the command, and the step replaces the refusal); whether sync asks before it upgrades; what `--apply` does; and what sync does with the rest of its plan when the upgrade stops halfway.
+
 ### The platform's own components declare the Kubernetes versions they support
 
 - **Decided (maintainer, 2026-12-28):** beyond upstream's policy, we check the components the platform ships and a cluster can't do without: Cilium, cert-manager, ExternalDNS, TopoLVM and Envoy Gateway. Each declares the Kubernetes versions it supports as a semver range, and the check resolves the ranges against the version asked for, as a package manager resolves declared ranges.
