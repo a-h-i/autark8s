@@ -167,7 +167,7 @@ func TestServerCreateListStopStartRemove(t *testing.T) {
 		t.Fatal("the image was changed")
 	}
 	dir := filepath.Join(w.serverHost.Dir, s.ID)
-	if files := w.files(s.ID); !slices.Equal(files, []string{"drive0.raw", "drive1.raw", "drive2.raw", "efivars.fd", "seed.iso"}) {
+	if files := w.files(s.ID); !slices.Equal(files, []string{"console.log", "drive0.raw", "drive1.raw", "drive2.raw", "efivars.fd", "seed.iso"}) {
 		t.Fatalf("the server's folder holds %v", files)
 	}
 	if head := firstBytes(t, filepath.Join(dir, "drive0.raw"), 8192); size(t, filepath.Join(dir, "drive0.raw")) != 20<<30 ||
@@ -296,6 +296,37 @@ func TestAFailedServerIsListedSoAndStartsAgain(t *testing.T) {
 	}
 }
 
+func TestAServerWhoseQEMUEndsAtOnceIsNotAnsweredAsRunning(t *testing.T) {
+	const cause = "Could not open 'drive0.raw': Permission denied"
+	ctx := context.Background()
+	for name, act := range map[string]func(w *world, id string) (protocol.Server, error){
+		"create": func(w *world, _ string) (protocol.Server, error) {
+			return w.client.CreateServer(ctx, w.spec("dev", "new", "198.51.100.11"))
+		},
+		"start": func(w *world, id string) (protocol.Server, error) {
+			if _, err := w.client.StopServer(ctx, id); err != nil {
+				t.Fatal(err)
+			}
+			return w.client.StartServer(ctx, id)
+		},
+		"reset that starts it again": func(w *world, id string) (protocol.Server, error) {
+			w.machines.resetFailure = errors.New("the VM's QMP socket sent no greeting")
+			return w.client.ResetServer(ctx, id)
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			w := newWorld(t)
+			w.mustCreate("dev", "198.51.100.1/24")
+			s := w.mustServer(w.spec("dev", "", "198.51.100.10"))
+			w.machines.endsAtOnce = cause
+			answered, err := act(w, s.ID)
+			if err == nil || !strings.Contains(err.Error(), cause) {
+				t.Fatalf("answered %q, %v", answered.VM, err)
+			}
+		})
+	}
+}
+
 func TestServersOfTwoNamespacesSideBySide(t *testing.T) {
 	w := newWorld(t)
 	w.mustCreate("a", "198.51.100.1/24")
@@ -315,7 +346,7 @@ func TestServersOfTwoNamespacesSideBySide(t *testing.T) {
 		t.Fatalf("a's server is left: running %v, files %v", running, w.files(sa.ID))
 	}
 	listed := w.listServers("")
-	if len(listed) != 1 || listed[0].ID != sb.ID || listed[0].VM != protocol.VMRunning || len(w.files(sb.ID)) != 5 || w.insides.uplinkCount() != 1 {
+	if len(listed) != 1 || listed[0].ID != sb.ID || listed[0].VM != protocol.VMRunning || len(w.files(sb.ID)) != 6 || w.insides.uplinkCount() != 1 {
 		t.Fatalf("b's server after removing a: %+v, files %v, %d uplinks", listed, w.files(sb.ID), w.insides.uplinkCount())
 	}
 	if held := w.insides.names(); !slices.Equal(held, []string{"b"}) {
