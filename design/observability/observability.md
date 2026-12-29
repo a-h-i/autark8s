@@ -125,6 +125,7 @@ The ingest's cluster has to know its tenants: Mimir takes an Alertmanager config
 - **Any cluster's sync brings the whole folder in line,** so two branches can only conflict in derived files, which a sync settles.
 - **A person's config wins,** and is copied as it is, so a tenant has one config and never a merge of two.
 - **A tenant without a destination gets a config that sends nowhere.** Without any config Mimir tries to store its fallback config for the tenant, which our read-only config storage refuses. The tenant then has no Alertmanager, and every notification of its rules fails, which `MimirAlertsNotDelivered` reports as if something were broken.
+- **A new tenant's config takes a minute or two to load** after Flux applies it. An alert sent before that is refused and sent again at the next evaluation, and `MimirAlertsNotDelivered` names the tenant for 30 minutes.
 - **A Slack key counts once it has a value.** The config names the key's file, and one that names a missing file is not rendered at all. sops leaves an empty value in clear, so the command sees it without a key.
 - **It is a component,** so the person's own patches apply after it and win.
 - **The derived data sources are pruned:** Grafana deletes one when its tenant goes.

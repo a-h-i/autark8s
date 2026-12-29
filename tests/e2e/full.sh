@@ -596,9 +596,10 @@ e2e_judge_full_tenants() {
   e2e_wait 300 e2e_full_late_seen "$jar" "$line" || e2e_fail tenants "Grafana does not show the line of $F_LATE among the clusters'"
   echo "a second writer: in Grafana, with nothing edited at the ingest"
 
+  # Mimir answers an alert with 500 until it has loaded the config of its tenant.
+  e2e_wait 300 e2e_full_late_loaded || e2e_fail tenants "Mimir's metrics do not say that the config of $F_LATE is loaded"
   e2e_wait 60 e2e_full_late_rule "$password" || e2e_fail tenants "the ingest does not take a rule of $F_LATE"
   e2e_wait 600 e2e_full_late_fires || e2e_fail tenants "the alert of $F_LATE is not in its Alertmanager"
-  e2e_wait 300 e2e_full_late_loaded || e2e_fail tenants "Mimir's metrics do not say that the config of $F_LATE is loaded"
   # A group's first notification follows 30 seconds after the alert, and the counters are scraped each minute.
   sleep 180
   e2e_full_late_fires || e2e_fail tenants "the alert of $F_LATE left its Alertmanager"
@@ -614,6 +615,7 @@ e2e_judge_full_tenants() {
   e2e_adopter autark8s cluster sync small --files-only
   e2e_full_late_pushed "Give the second writer a webhook"
   e2e_wait 900 e2e_full_alerted "$F_LATE" "e2e late metric" || e2e_fail tenants "the alert of $F_LATE does not reach its webhook"
+  ! e2e_full_alerted "$F_TENANT" "Tenant $F_LATE had" || e2e_fail tenants "$F_LATE is reported while it is still a writer"
   echo "a webhook: its alert arrives"
 
   rm -r "${p:?}/kubernetes/${F_LATE:?}" "${p:?}/topology/clusters/${F_LATE:?}.yaml"
