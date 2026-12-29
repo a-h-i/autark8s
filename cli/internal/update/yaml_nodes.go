@@ -107,6 +107,11 @@ func saysNothing(doc *yaml.Node) bool {
 			return false
 		}
 	}
+	for key := range pairs(yamledit.Get(root, "metadata")) {
+		if key.Value != "name" && key.Value != "namespace" {
+			return false
+		}
+	}
 	spec := yamledit.Get(root, "spec")
 	for key, value := range pairs(spec) {
 		if key.Value != "values" || len(value.Content) > 0 {

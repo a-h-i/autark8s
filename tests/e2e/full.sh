@@ -547,6 +547,16 @@ e2e_full_late_fires() {
   e2e_full_ask mimir "$F_LATE" /alertmanager/api/v2/alerts | jq -e 'any(.[]; .labels.alertname == "E2eLate")'
 }
 
+# e2e_full_late_loaded: Mimir's scraped metrics say that the second writer's config is loaded.
+e2e_full_late_loaded() {
+  e2e_full_ask mimir "$F_TENANT" /prometheus/api/v1/query --data-urlencode "query=cortex_alertmanager_config_last_reload_successful{user=\"$F_LATE\"} == 1" | jq -e '.data.result | length > 0'
+}
+
+# e2e_full_late_rules: the second writer's rules as Mimir's ruler has them; a tenant without any is answered with 404.
+e2e_full_late_rules() {
+  e2e_forwarded lgtm svc/mimir-gateway 80 /prometheus/config/v1/rules -H "X-Scope-OrgID: $F_LATE" --no-fail -w '\n%{http_code}\n'
+}
+
 # e2e_full_late_failures: how many notifications of the second writer's failed, by what Mimir counts; nothing when the ingest's own tenant can't be asked.
 e2e_full_late_failures() {
   e2e_full_ask mimir "$F_TENANT" /prometheus/api/v1/query \
@@ -564,7 +574,7 @@ e2e_full_late_pushed() {
 # Tenants: a cluster added later is a tenant with nothing edited at the ingest; its alerts go nowhere without an error, then to its webhook;
 # once it is out of the project it leaves Grafana, and the rule it left behind is reported until it is deleted.
 e2e_judge_full_tenants() {
-  local p=$E2E_PROJECT jar password line hand failures
+  local p=$E2E_PROJECT jar password line hand failures received rules
   jar=$(e2e_full_signed_in e2e-admin) || e2e_fail tenants "the admin can't sign in to Grafana"
   e2e_full_late_sources "$jar" 0 || e2e_fail tenants "Grafana has a data source of $F_LATE before it is added"
 
@@ -588,12 +598,15 @@ e2e_judge_full_tenants() {
 
   e2e_wait 60 e2e_full_late_rule "$password" || e2e_fail tenants "the ingest does not take a rule of $F_LATE"
   e2e_wait 600 e2e_full_late_fires || e2e_fail tenants "the alert of $F_LATE is not in its Alertmanager"
+  e2e_wait 300 e2e_full_late_loaded || e2e_fail tenants "Mimir's metrics do not say that the config of $F_LATE is loaded"
   # A group's first notification follows 30 seconds after the alert, and the counters are scraped each minute.
   sleep 180
   e2e_full_late_fires || e2e_fail tenants "the alert of $F_LATE left its Alertmanager"
   failures=$(e2e_full_late_failures) || e2e_fail tenants "Mimir's counters can't be asked"
   [[ $failures == 0 ]] || e2e_fail tenants "$failures notifications of $F_LATE failed, though it has no destination"
-  ! e2e_full_alerted "$F_LATE" . || e2e_fail tenants "an alert of $F_LATE was sent before it had a webhook"
+  received=$(kubectl --request-timeout=30s -n e2e-alerts exec receiver -- cat /tmp/alerts) || e2e_fail tenants "the receiver can't be read"
+  [[ -n $received ]] || e2e_fail tenants "the receiver lost what it got before"
+  ! rg "^/$F_LATE " <<<"$received" || e2e_fail tenants "an alert of $F_LATE was sent before it had a webhook"
   kubectl --request-timeout=30s -n lgtm logs mimir-alertmanager-0 --all-containers --since=10m | rg "$F_LATE" || true
   echo "no destination: its alert fires, nothing is sent, and nothing failed"
 
@@ -612,9 +625,11 @@ e2e_judge_full_tenants() {
   e2e_wait 1500 e2e_full_alerted "$F_TENANT" "Tenant $F_LATE had" || e2e_fail tenants "the rule $F_LATE left behind is not reported"
   echo "a forgotten rule: MimirAlertsNotDelivered names $F_LATE"
 
-  e2e_forwarded lgtm svc/mimir-gateway 80 /prometheus/config/v1/rules -H "X-Scope-OrgID: $F_LATE" | rg '^e2e/late:' || e2e_fail tenants "the rules of $F_LATE are not listed"
+  e2e_full_late_rules | rg '^e2e/late:' || e2e_fail tenants "the rules of $F_LATE are not listed"
   e2e_forwarded lgtm svc/mimir-gateway 80 /prometheus/config/v1/rules/e2e%2Flate -X DELETE -H "X-Scope-OrgID: $F_LATE"
-  ! e2e_forwarded lgtm svc/mimir-gateway 80 /prometheus/config/v1/rules -H "X-Scope-OrgID: $F_LATE" | rg '^e2e/late:' || e2e_fail tenants "the rules of $F_LATE are still there"
+  rules=$(e2e_full_late_rules) || e2e_fail tenants "Mimir can't be asked for the rules of $F_LATE"
+  rg -q '^(200|404)$' <<<"$rules" || e2e_fail tenants "Mimir does not say which rules $F_LATE has: $rules"
+  ! rg '^e2e/late:' <<<"$rules" || e2e_fail tenants "the rules of $F_LATE are still there"
   e2e_full_has_line "$F_LATE" "$line" || e2e_fail tenants "what $F_LATE stored is gone"
   echo "its rules: deleted as the runbook says, and what it stored is still there"
 }

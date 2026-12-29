@@ -25,7 +25,7 @@ For a cluster of this project and for the hosts, nothing has to be edited here. 
    autark8s secret new --k8s-secret lgtm/alertmanager-slack kubernetes/<observability-cluster>/apps/lgtm/alertmanager-slack.sops.yaml <tenant>
    ```
 
-3. **Or to anything else:** write a config of its own, `kubernetes/<observability-cluster>/apps/lgtm/alertmanager/<tenant>.yaml`. It takes the place of the derived one, which is a good start: copy `generated/alertmanager/<tenant>.yaml`. A receiver's host goes in `alertmanager-egress.yaml`.
+3. **Or to anything else:** write a config of its own, `kubernetes/<observability-cluster>/apps/lgtm/alertmanager/<tenant>.yaml`. It takes the place of the derived one, which is a good start: copy `generated/alertmanager/<tenant>.yaml`. A writer from another project has none yet: copy the one of `hosts` and put the tenant's name where it says `hosts`. A receiver's host goes in `alertmanager-egress.yaml`.
 4. **Bring the derived files in line** after 1, 2 or 3:
 
    ```sh

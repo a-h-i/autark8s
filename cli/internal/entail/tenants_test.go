@@ -93,6 +93,15 @@ func TestAWebhookInBase64Counts(t *testing.T) {
 	}
 }
 
+func TestAnEmptyKeyWinsOverTheOneInBase64(t *testing.T) {
+	root := receiver(t)
+	write(t, root, lgtm+SlackFile, "kind: Secret\ndata: { t: \"ENC[x]\" }\nstringData: { t: \"\" }\n")
+	keys, err := SlackKeys(root, "obs")
+	if err != nil || keys["t"] {
+		t.Errorf("the key counts as filled: %v, %v", keys, err)
+	}
+}
+
 func TestATenantsConfigThatChangesReachesTheIngestWithAnyClustersSync(t *testing.T) {
 	root := receiver(t)
 	own := lgtm + "alertmanager/partner.yaml"

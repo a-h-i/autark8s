@@ -180,6 +180,7 @@ func (m *tenantMove) takeGenerator() []string {
 	generators.Content = slices.DeleteFunc(generators.Content, func(n *yaml.Node) bool { return n == g })
 	if len(generators.Content) == 0 {
 		m.checkComments(m.own, "configMapGenerator", yamledit.Key(m.root(), "configMapGenerator"))
+		m.checkAnchors(m.own, "configMapGenerator", generators)
 		takeKey(m.root(), "configMapGenerator")
 	}
 	m.takeGeneratorOptions()
@@ -276,7 +277,7 @@ func (m *tenantMove) takeGrafanaLists(tenants entail.TenantSet) error {
 			m.unsettled(m.own, "a patch written in place lists the tenants (%s). Move it to %s", strings.Join(namesIn(inline), ", "), entail.GrafanaPatch)
 		}
 		if file := yamledit.Scalar(p, "path"); file != "" {
-			if err := m.takeGrafanaPatch(file, tenants); err != nil {
+			if err := m.takeGrafanaPatch(p, file, tenants); err != nil {
 				return err
 			}
 		}
@@ -284,15 +285,15 @@ func (m *tenantMove) takeGrafanaLists(tenants entail.TenantSet) error {
 	for _, p := range items(yamledit.Get(m.root(), "patchesStrategicMerge")) {
 		if listsTenants(p) {
 			m.unsettled(m.own, "a patch written in place lists the tenants (%s). Move it to %s", strings.Join(namesIn(p), ", "), entail.GrafanaPatch)
-		} else if err := m.takeGrafanaPatch(p.Value, tenants); err != nil {
+		} else if err := m.takeGrafanaPatch(p, p.Value, tenants); err != nil {
 			return err
 		}
 	}
 	return nil
 }
 
-// takeGrafanaPatch takes the tenants out of the patch file the kustomization lists as entry.
-func (m *tenantMove) takeGrafanaPatch(entry string, tenants entail.TenantSet) error {
+// takeGrafanaPatch takes the tenants out of the patch file entry, which the kustomization lists in the node listed.
+func (m *tenantMove) takeGrafanaPatch(listed *yaml.Node, entry string, tenants entail.TenantSet) error {
 	rel := path.Join(m.folder, entry)
 	docs, err := yamledit.Read(filepath.Join(m.env.Root, rel))
 	if os.IsNotExist(err) {
@@ -323,6 +324,10 @@ func (m *tenantMove) takeGrafanaPatch(entry string, tenants entail.TenantSet) er
 			}
 		}
 		lists.empty = len(docs) == 1 && saysNothing(doc)
+	}
+	if lists.empty {
+		m.checkComments(m.own, "the patch "+entry, listed)
+		m.checkAnchors(m.own, "the patch "+entry, listed)
 	}
 	m.patches = append(m.patches, lists)
 	return nil
@@ -380,6 +385,7 @@ func (m *tenantMove) takeSources(file string, values *yaml.Node, name string, de
 func (m *tenantMove) takeEmpty(file string, parent *yaml.Node, key string) {
 	if v := yamledit.Get(parent, key); v != nil && len(v.Content) == 0 {
 		m.checkComments(file, key, yamledit.Key(parent, key), v)
+		m.checkAnchors(file, key, v)
 		takeKey(parent, key)
 	}
 }

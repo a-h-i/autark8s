@@ -176,6 +176,17 @@ func TestTheUpdateStopsBeforeItLosesWhatAPersonWrote(t *testing.T) {
 				edited(t, root, listsGrafana, "ci|obs|observability", "&all ci|obs|observability")
 			}, listsGrafana, "&all",
 		},
+		"an anchor on a mapping the lists leave empty": {
+			func(t *testing.T, root string) {
+				edited(t, root, listsGrafana, "    env:\n", "    env: &shared\n")
+				edited(t, root, listsGrafana, "    datasources:\n      # One", "    extra: *shared\n    datasources:\n      # One")
+			}, listsGrafana, "&shared",
+		},
+		"a comment on the entry of a patch that goes": {
+			func(t *testing.T, root string) {
+				edited(t, root, listsOwn, "  - path: grafana-patch.yaml\n", "  # Managed by operations.\n  - path: grafana-patch.yaml\n")
+			}, listsOwn, "Managed by operations",
+		},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
@@ -196,6 +207,21 @@ func TestTheUpdateStopsBeforeItLosesWhatAPersonWrote(t *testing.T) {
 				t.Errorf("%d files became %d", len(before), len(after))
 			}
 		})
+	}
+}
+
+func TestAPatchThatAlsoAnnotatesStays(t *testing.T) {
+	t.Parallel()
+	root := listsProject(t)
+	edited(t, root, listsGrafana, "  namespace: lgtm\n", "  namespace: lgtm\n  annotations: { example.org/owner: ops }\n")
+	if _, stops := movesLists(t, root); stops != nil {
+		t.Fatalf("stops on %v", stops)
+	}
+	if left := read(t, root, listsGrafana); !strings.Contains(left, "example.org/owner: ops") {
+		t.Errorf("the annotation is gone:\n%s", left)
+	}
+	if own := read(t, root, listsOwn); !strings.Contains(own, "path: grafana-patch.yaml") {
+		t.Errorf("the patch is no longer listed:\n%s", own)
 	}
 }
 

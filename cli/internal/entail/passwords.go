@@ -119,9 +119,9 @@ func parseSecret(rel string, raw []byte) (secretFile, error) {
 	return s, secrets.OneDocument(rel, raw, &s)
 }
 
-// value is the key's value as the file has it.
+// value is the key's value as the file has it; Kubernetes takes stringData over data, empty or not.
 func (s secretFile) value(key string) string {
-	if v := s.StringData[key]; v != "" {
+	if v, there := s.StringData[key]; there {
 		return v
 	}
 	return s.Data[key]
