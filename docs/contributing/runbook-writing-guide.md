@@ -52,7 +52,7 @@ A runbook is followed by someone doing the work, often under pressure. It is a c
 
 - **It covers the case that was run,** and its opening says which. A reader outside it gets a [stop](#a-stop-says-how-to-stop-safely), never a branch nobody ran.
 - **It doesn't invent recovery steps for a fault nobody has seen.** Once it is seen, it gets a troubleshooting page that says what was seen. A guard against a known way to lose data stays, seen or not: the warning rule below decides.
-- **It says when there is no way back.** Some failures have already taken the data. The page says so, points at what survived and what can still be done, and stops there: more steps bring nothing back, and keep the reader from the rest. "Out of scope" is a full answer.
+- **It says when there is no way back.** Someone on a recovery page hopes their data can be saved, and every step they read seems to promise it. Where a failure has already taken the data, that hope is false, and it costs them time they need for what survived. So the page says plainly what is gone, points at what is left, and stops there. "Out of scope" is a full answer.
 - **It doesn't decide what is the operator's to decide.** Their workloads, data and environment are theirs: the page says where to look and leaves the judgement. "Inspect the cluster: its nodes, deployments and pods", not a rule for which of their pods to delete.
 - **It doesn't say how another system behaves** unless a step depends on it and a run showed it.
 - **A warning stands wherever ignoring it can lose data or leave the reader with no way on,** and only there: among many, the one that matters is missed. A review that asks for a sentence says which of the two it prevents.
