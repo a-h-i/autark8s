@@ -27,8 +27,6 @@ const (
 	everyCP          = "small-cp-1, small-cp-2 and small-cp-3"
 	anyNodeUnread    = "could not read the Kubernetes version of any node of ci: this plan is not checked against it."
 	worker1Unread    = "could not read the Kubernetes version of small-worker-1 (10.32.7.11): not checked."
-	ifLost           = " If a node the plan makes was lost, set kubernetes_version back to what the last sync applied, sync, then set it forward and upgrade."
-	upgradeThenSync  = "Run `autark8s cluster upgrade ci` first, then sync again." + ifLost
 	upgradeInOrder   = "Run `autark8s cluster upgrade ci` first, which upgrades in order, then sync again."
 	notAMinorNewer   = "A kubelet must not be a minor newer than an API server."
 	notThreeOlder    = "A kubelet must not be more than three minors older than an API server."
@@ -40,6 +38,15 @@ var addresses = map[string]string{cp1: "10.32.7.10", cp2: "10.32.7.12", cp3: "10
 func changeRefused(runs, file, gives, way string) string {
 	return "ci runs Kubernetes " + runs + " and its file says " + file + ", another minor. This plan would give " + gives + " " + file +
 		" at once and in no order. " + way
+}
+
+// ifLost is the way on for a lost node, naming the oldest API server's version.
+func ifLost(version string) string {
+	return " If a node the plan makes was lost, set kubernetes_version back to " + version + ", sync, then set it forward and upgrade."
+}
+
+func upgradeThenSync(oldest string) string {
+	return "Run `autark8s cluster upgrade ci` first, then sync again." + ifLost(oldest)
 }
 
 func joinRefused(made, file, servers, verb, versions, rule, way string) string {
@@ -356,27 +363,27 @@ func TestSyncAllowsAChangeToANodeOnTheFilesMinorWhileOthersAreBehind(t *testing.
 func TestSyncRefusesAnAddedNodeWhileAnAPIServerIsAMinorBehind(t *testing.T) {
 	p := on(t, "v1.37.4", "v1.36.8", added(wk2)...)
 	p.topology(t, "v1.37.4", cp1, cp2, cp3, wk1, wk2)
-	p.refused(t, joinRefused(wk2, "v1.37.4", everyCP, "run", "v1.36.8", notAMinorNewer, upgradeThenSync))
+	p.refused(t, joinRefused(wk2, "v1.37.4", everyCP, "run", "v1.36.8", notAMinorNewer, upgradeThenSync("v1.36.8")))
 	if got := p.asked(t); slices.Contains(got, addresses[wk2]) {
 		t.Errorf("it asked the node that is not made yet: %v", got)
 	}
 
 	p.plans(t, append(added(wk2), patchedAll()...)...)
 	p.refused(t, changeRefused("v1.36.8", "v1.37.4", everyNode, upgradeInOrder)+"\n"+
-		joinRefused(wk2, "v1.37.4", everyCP, "run", "v1.36.8", notAMinorNewer, upgradeThenSync))
+		joinRefused(wk2, "v1.37.4", everyCP, "run", "v1.36.8", notAMinorNewer, upgradeThenSync("v1.36.8")))
 }
 
 func TestSyncRefusesAMadeNodeWithOneAPIServerStillBehind(t *testing.T) {
 	p := on(t, "v1.37.4", "v1.37.4", added(wk2)...)
 	p.topology(t, "v1.37.4", cp1, cp2, cp3, wk1, wk2)
 	p.components(t, cp2, "v1.36.8", "v1.36.7", "v1.36.8", "v1.36.8")
-	p.refused(t, joinRefused(wk2, "v1.37.4", cp2, "runs", "v1.36.7", notAMinorNewer, upgradeThenSync))
+	p.refused(t, joinRefused(wk2, "v1.37.4", cp2, "runs", "v1.36.7", notAMinorNewer, upgradeThenSync("v1.36.7")))
 }
 
 func TestSyncRefusesANodeMadeAgainAsAnAddedOne(t *testing.T) {
 	p := on(t, "v1.37.4", "v1.36.8", remade(wk1)...)
 	p.silence(wk1)
-	p.refused(t, joinRefused(wk1, "v1.37.4", everyCP, "run", "v1.36.8", notAMinorNewer, upgradeThenSync))
+	p.refused(t, joinRefused(wk1, "v1.37.4", everyCP, "run", "v1.36.8", notAMinorNewer, upgradeThenSync("v1.36.8")))
 	if got := p.asked(t); slices.Contains(got, wk1Address) {
 		t.Errorf("it asked the node that is made again: %v", got)
 	}
@@ -426,7 +433,7 @@ func TestSyncNamesTheNextMinorWhereTheFileIsTwoAhead(t *testing.T) {
 	p.refused(t, changeRefused("v1.36.8", "v1.38.1", cp1, skip("v1.37")))
 	p.plans(t, added(wk2)...)
 	p.topology(t, "v1.38.1", cp1, cp2, cp3, wk1, wk2)
-	p.refused(t, joinRefused(wk2, "v1.38.1", everyCP, "run", "v1.36.8", notAMinorNewer, skip("v1.37")+ifLost))
+	p.refused(t, joinRefused(wk2, "v1.38.1", everyCP, "run", "v1.36.8", notAMinorNewer, skip("v1.37")+ifLost("v1.36.8")))
 
 	// talosctl upgrades from the oldest control plane component, not the oldest API server.
 	p = on(t, "v1.38.1", "v1.37.4", patched(cp1))

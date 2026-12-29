@@ -120,7 +120,7 @@ A `cluster sync` can move a node's Kubernetes to the file's version outside the 
   - where a node is a minor ahead of the file, it says to set `kubernetes_version` to the newest the nodes run, since no upgrade goes back a minor;
   - where the file is two minors or more ahead of the oldest API server, controller manager or scheduler, it says to set a version of the next minor, upgrade, and go on from there, since no minor is skipped;
   - where a changed machine config meets nodes on two minors with the file behind, it says to run the upgrade after setting the version, then sync;
-  - a made node's refusal that names an upgrade also says what to do for a lost node, since an upgrade refuses while a node doesn't answer: set `kubernetes_version` back to what the last sync applied, sync, then set it forward and upgrade.
+  - a made node's refusal that names an upgrade also says what to do for a lost node, since an upgrade refuses while a node doesn't answer: set `kubernetes_version` back to the oldest API server's version, which the refusal names, sync, then set it forward and upgrade.
 - **Rejected:** rules by case, such as refusing every added node while the versions differ. They are stricter than the policy within a minor, blind to it across one, and stand in the way of a recovery. Refusing within a minor blocked one too, such as taking a lost control plane out of the file.
 - **Rejected:** reporting and asking across a minor. It is upstream's own rule, and the way on is one command.
 

@@ -237,7 +237,13 @@ func (s Skew) joinRefusal(joining []string, nodes []Running, version func(Runnin
 	way, upgrades := s.wayOn(ahead, ", then sync again.")
 	if upgrades {
 		// A lost node does not answer, so no upgrade runs until it is made again.
-		way += " If a node the plan makes was lost, set kubernetes_version back to what the last sync applied, sync, then set it forward and upgrade."
+		var servers []string
+		for _, n := range s.Nodes {
+			if n.APIServer != "" {
+				servers = append(servers, n.APIServer)
+			}
+		}
+		way += fmt.Sprintf(" If a node the plan makes was lost, set kubernetes_version back to %s, sync, then set it forward and upgrade.", sorted(servers)[0])
 	}
 	return fmt.Sprintf("%s would join on Kubernetes %s while %s %s %s of %s. %s %s",
 		list(joining), s.File, list(names(nodes)), verb, component, list(sorted(found)), rule, way)
