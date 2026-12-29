@@ -141,7 +141,7 @@ next: disconnect at your provider the hosts no cluster on storage uses, or at He
 - **Given** `production` on `ingress` with an address the vSwitch schema refuses, such as `{ ip: "192.0.2.3" }` with no prefix. The read that `hetzner vswitch` uses takes it
 - **When** I run `autark8s vswitch cluster remove ingress ci`
 - **Then** it is refused with what the schema says of the file as it would be written: the path, and `at '/clusters/production/addresses/0': missing property 'prefix'`
-- **And** `autark8s vswitch cluster remove ingress production` is refused before anything is saved, although the file would then pass. An address it has to print must be an IPv4 address with a prefix from 0 to 32, as in the schema: `production has an address in topology/vswitches/ingress.yaml that is not an IPv4 address with a prefix from 0 to 32: correct it first`. The bad value is not printed
+- **And** `autark8s vswitch cluster remove ingress production` is refused before anything is saved, although the file would then pass. An address it has to print must be an IPv4 address with a prefix from 0 to 32, as in the schema: `production has an address in topology/vswitches/ingress.yaml that is not an IPv4 address with a prefix from 0 to 32: correct it first`. The bad value is not printed. The address is checked as it is written in the file, before it is converted: the read turns a prefix of `32.5` into 32
 - **What this stops:** a schema fault that the edit leaves in the file stops `add` and `remove` from saving until it is corrected, also one in an entry nobody named, and also while `remove` repairs a cluster on two vSwitches. It does not stop:
   - `remove`, when the fault is in another file;
   - a request that changes nothing, because nothing is written;
@@ -154,6 +154,7 @@ next: disconnect at your provider the hosts no cluster on storage uses, or at He
   | `{ ip: "192.0.2.3" }`                      | refused                     |
   | `{ ip: "192.0.2.3\nnext: x", prefix: 32 }` | refused                     |
   | `{ ip: "192.0.2.3", prefix: 33 }`          | refused                     |
+  | `{ ip: "192.0.2.3", prefix: 32.5 }`        | refused                     |
   | `{ ip: "0.0.0.0", prefix: 0 }`             | taken off                   |
 
 **8. Each command says what comes next**
