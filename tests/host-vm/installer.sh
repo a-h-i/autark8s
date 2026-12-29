@@ -229,14 +229,22 @@ install_repaired() {
 }
 
 install_lose_member() {
-  local state=$HOST_VM_STATE member
+  local state=$HOST_VM_STATE member n
   until standin_ssh findmnt /mnt/sysroot/boot >/dev/null 2>&1; do
     [[ -d $state && ! -e $state/install.ended ]] || return 1
     sleep 5
   done
-  member=$(standin_ssh readlink -e "/dev/disk/by-id/$(vm_drive_id "${HOST_VM_SYSTEM_SERIALS[0]}")-part2") \
-    && standin_ssh "mdadm /dev/md/boot --fail $member && timeout 30 sh -c 'until mdadm /dev/md/boot --remove $member; do sleep 0.2; done' && cat /proc/mdstat" >"$state/member-lost.log" 2>&1 \
-    && echo "the array of /boot had lost $member," >"$state/member-lost"
+  member=$(standin_ssh readlink -e "/dev/disk/by-id/$(vm_drive_id "${HOST_VM_SYSTEM_SERIALS[0]}")-part2") || return 1
+  standin_ssh "mdadm /dev/md/boot --fail $member" >"$state/member-lost.log" 2>&1 || return 1
+  # A failed member stays busy until its last write has ended.
+  for ((n = 0; n < 30; n++)); do
+    if standin_ssh "mdadm /dev/md/boot --remove $member && cat /proc/mdstat" >>"$state/member-lost.log" 2>&1; then
+      echo "the array of /boot had lost $member," >"$state/member-lost"
+      return 0
+    fi
+    sleep 1
+  done
+  return 1
 }
 
 install_guest() {
