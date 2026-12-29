@@ -12,7 +12,7 @@ Where each step runs:
 
 - **On the host (`ssh root@<ip>`, as root; `<ip>` is `address` in the host file):** steps 1–2, 4–6, 8 and 9, in one shell. It holds the names and functions the steps use, and step 3's reboot ends it.
 - **In a new shell:** paste step 2's first block, then step 4's block from `NEW=` on. Before step 4, step 2's block is enough.
-- **From the repo root:** `autark8s host unlock <host>` (step 3), step 7, and step 10.
+- **From the repo root:** `autark8s host unlock <host>` (step 3, an encrypted root only), step 7, and step 10.
 - **Who runs what:** steps 2–6 and 8 change the host, step 3 asks the provider, and step 7 updates the host file in the repo, so a person runs them, or says OK to each. Steps 1, 9, and 10 only read.
 
 Risks during the rebuild:
@@ -95,7 +95,7 @@ Then `cat /proc/mdstat` shows every array that had a member on the failed drive 
 
 Skip this step if the provider has already done it. Ask the provider to replace the drive, naming the host and the drive's serial from step 1; at Hetzner, ask support in Robot and name the host by `provider_id` in the host file. Ask for the same model or a drive at least as big. The host is powered down for it.
 
-- When the host is back, unlock it from the repo root: `autark8s host unlock <host>`. When members were not removed first, as after a drive that died between a shutdown and the boot, it asks for the passphrase after about two minutes.
+- When the host is back, and its root is encrypted, unlock it from the repo root: `autark8s host unlock <host>`. When members were not removed first, as after a drive that died between a shutdown and the boot, it asks for the passphrase after about two minutes.
 - **It doesn't come back at all:** the firmware may try the new, blank drive first and stop there. Pick the good drive in its boot menu.
 - Open a new root SSH shell on the host, and run the naming lines and the check of step 2 again, with the same ids: the check must print `ok`, since `$BAD` is gone and `$GOOD` must still be the drive with the members. Then check that `cat /proc/mdstat` shows those arrays with one member.
 
@@ -196,12 +196,11 @@ new_clear() { # stops those arrays, and erases the signatures on the new drive's
   echo "cleared $NEW"
 }
 new_whole() { # waits until the arrays of partitions 1 to 3 (/boot/efi, /boot and the root) are rebuilt on the new drive
-  local md part n idle
+  local md part n
   [ -n "$(members "$GK")" ] || { echo "STOP: no array has a member on $GOOD"; return 1; }
   members "$GK" | while read -r md part; do
     n=$(cat "/sys/block/$GK/$part/partition") || { echo "STOP: $md has no partition of $GOOD"; exit 1; }
     [ "$n" -le 3 ] || continue
-    idle=0
     while :; do
       part=$(members "$NK" | sed -n "s/^$md //p")
       case $(cat "/sys/block/$md/md/dev-$part/state" 2>/dev/null) in
@@ -209,15 +208,14 @@ new_whole() { # waits until the arrays of partitions 1 to 3 (/boot/efi, /boot an
         *faulty*) echo "STOP: the member of $md on $NEW failed"; exit 1 ;;
         *in_sync*) echo "$md is whole"; break ;;
       esac
-      case $(cat "/sys/block/$md/md/sync_action") in recover) idle=0 ;; *) idle=$((idle + 1)) ;; esac
-      [ "$idle" -lt 3 ] || { echo "STOP: $md isn't rebuilding"; exit 1; }
-      sleep 5
+      echo "$md: $(cat "/sys/block/$md/md/sync_action") $(grep -A2 "^$md " /proc/mdstat | grep -oE '(recovery|resync) *=.*')"
+      sleep 10
     done
   done
 }
 new_add() { # adds the new drive's partition to each array that has the good drive's and not yet the new one's, the volume groups' last
   new_same || return 1
-  local md part n has other waited=
+  local md part n has state other waited=
   other=$({ members "$GK" | sed 's/ .*/ good/'; members "$NK" | sed 's/ .*/ new/'; } | sort -u | awk '$2 == "good" { g[$1] } $2 == "new" && !($1 in g) { print $1 }')
   [ -z "$other" ] || { echo "STOP: $NEW holds a member of an old array: $other"; return 1; }
   for md in $(members "$GK" | while read -r md part; do echo "$(cat "/sys/block/$GK/$part/partition") $md"; done | sort -n | cut -d' ' -f2); do
@@ -228,7 +226,8 @@ new_add() { # adds the new drive's partition to each array that has the good dri
     if [ -z "$has" ]; then
       mdadm "/dev/$md" --add "$NEW-part$n" || { echo "STOP: $md didn't take $NEW-part$n"; return 1; }
     elif [ "$(cat "/sys/block/$NK/$has/partition")" = "$n" ]; then
-      echo "$md has $has already: $(cat "/sys/block/$md/md/dev-$has/state")"
+      state=$(cat "/sys/block/$md/md/dev-$has/state"); echo "$md has $has already: $state"
+      case $state in "" | *faulty*) echo "STOP: the member of $md on $NEW failed"; return 1 ;; esac
     else
       echo "STOP: $md has $has, not partition $n of $NEW"; return 1
     fi
@@ -319,10 +318,11 @@ new_safe && BB=$(lsblk -rno NAME,PARTTYPE "/dev/$NK" | awk 'tolower($2) == "2168
 new_add
 ```
 
-- It adds the new drive's partitions in order. After `/boot/efi`, `/boot` and the root it waits until they are rebuilt, a few minutes on HDDs, and prints `<array> is whole` for each. Only then does it add the volume groups' partitions, whose rebuild can take hours and would hold up step 8.
+- It adds the new drive's partitions in order. After `/boot/efi`, `/boot` and the root it waits until they are rebuilt, a few minutes on HDDs, and prints how far each one is every 10 seconds, then `<array> is whole`. Only then does it add the volume groups' partitions, whose rebuild can take hours and would hold up step 8.
 - It prints `mdadm: added /dev/disk/by-id/<new id>-part<n>` once for each array, and ends with `every array has its member on <new id>`.
 - **After an interruption, or when one array failed,** run it again. For an array that has its new member it prints `<array> has <part> already:` and the member's state, `spare` while it rebuilds and `in_sync` after, and it adds only the missing ones. In a new shell, run the naming lines of step 2 and step 4's block first; step 4's `new_ok` then stops with "holds a member of an array", which is expected here. Don't clear anything: the new members are already rebuilding.
-- `cat /proc/mdstat` shows one array with `recovery = <n>%`; others wait with `resync=DELAYED`.
+- **Ctrl-C is safe during the wait:** the rebuild goes on without it, and `new_add` run again waits on.
+- **The number stands still for some minutes:** press Ctrl-C and look at `dmesg` for errors of either drive. With errors on `$GOOD`, look at that drive before anything else. With none, `echo idle >/sys/block/<array>/md/sync_action` starts the rebuild again. `resync=DELAYED` is no fault: that array waits for another one.
 - **If a volume group's array rebuilds while `/boot` or the root waits,** as when its partition was added by hand, this makes it give way. Among the arrays that wait the kernel picks any, so run it again if that one gets another turn:
 
   ```sh
@@ -331,8 +331,7 @@ new_add
 
 - A `STOP:` line says why it ended early. The arrays before it have their new member:
   - **"holds a member of an old array",** with the array's name: the array has no member on the good drive. If the drive's old contents made it, `new_clear` stops and clears it, unless an array already has a new member: then run `old_array <array> && mdadm --stop /dev/<array>` for that one array, such as `md125`, and `new_add` again. `old_array` makes the checks of `new_clear`, and a `STOP:` line from it means the same as in step 5. **"is one of the host's arrays"** here can also be an array that has lost its member on the good drive: the new drive then holds its only copy, so stop, and look at `$GOOD` before anything else.
-  - **"has no member on … any more"** or **"the member of … failed",** or a state with `faulty` in it: the new drive was lost during the rebuild, and the good one still has the data. `dmesg` says why. Replace the new drive: go back to step 2 with its id as `<bad id>`.
-  - **"isn't rebuilding":** the array has its member, but the kernel copies nothing. `dmesg` says why, such as a read error on `$GOOD`: then look at `$GOOD` before anything else. If it names none, `echo idle >/sys/block/<array>/md/sync_action` lets it start: then run `new_add` again.
+  - **"has no member on … any more"** or **"the member of … failed":** the new drive was lost during the rebuild, and the good one still has the data. `dmesg` says why. Replace the new drive: go back to step 2 with its id as `<bad id>`.
   - **"didn't take":** `mdadm` prints the reason before it.
   - **"not partition … of":** an array got another partition of `$NEW` than the good drive's number. Stop and look at `cat /proc/mdstat`.
   - The lines of `new_same`: step 5 says what each means. Once an array has its new member, erase nothing on `$NEW`.
@@ -380,7 +379,7 @@ done
 - It prints `Installing for i386-pc platform.` and `Installation finished. No error reported.`
 - It can take a minute during a rebuild. It may print ``warning: Couldn't find physical volume `(null)'`` twice: the core image is the same as the good drive's either way, and step 10 checks that.
 
-**On a UEFI host** step 6 has refilled the EFI partition, but the firmware's boot entries name each drive's by its id, and the new one has a new id. Many firmwares start such a drive anyway, from the fallback loader in `EFI/BOOT`; the entry is for those that don't. This gives each drive an active entry in the boot order, and then deletes the failed drive's:
+**On a UEFI host** step 6 has refilled the EFI partition, but the firmware's boot entries name each drive's by its id, and the new one has a new id. Many firmwares start such a drive anyway, from the fallback loader in `EFI/BOOT`; the entry is for those that don't. List the boot order, and the entries by the partition they name, since their label is the same for both drives:
 
 ```sh
 entries() { # prints "<number> <partition>" of each boot entry that loads AlmaLinux, or "<number> dead" when its partition is gone
@@ -388,40 +387,39 @@ entries() { # prints "<number> <partition>" of each boot entry that loads AlmaLi
     if [ -b "/dev/disk/by-partuuid/$id" ]; then echo "$n $(readlink -f "/dev/disk/by-partuuid/$id")"; else echo "$n dead"; fi
   done
 }
-entry_of() { entries | sed -n "s|^\(....\) $(readlink -f "$1-part1")\$|\1|p" | head -n 1; }
-boot_order() { efibootmgr | sed -n 's/^BootOrder: //p'; }
-new_entry() {
-  new_same || return 1
-  local drive n order last=none
-  udevadm settle
-  for drive in "$GOOD" "$NEW"; do
-    [ -n "$(entry_of "$drive")" ] ||
-      efibootmgr -q --create-only --disk "$drive" --part 1 --label AlmaLinux --loader '\EFI\almalinux\shimx64.efi'
-    n=$(entry_of "$drive")
-    [ -n "$n" ] || { echo "STOP: $drive has no boot entry"; return 1; }
-    order=$(boot_order)
-    case ",$order," in
-      *",$n,"*) ;;
-      *",$last,"*) efibootmgr -q -o "$(echo "$order" | sed "s/$last/$last,$n/")" ;;
-      *) efibootmgr -q -o "${order:+$order,}$n" ;;
-    esac
-    efibootmgr | grep -q "^Boot$n\*" || efibootmgr -q -b "$n" -a
-    case ",$(boot_order)," in *",$n,"*) ;; *) echo "STOP: $n, the entry of $drive, isn't in the boot order"; return 1 ;; esac
-    efibootmgr | grep -q "^Boot$n\*" || { echo "STOP: $n, the entry of $drive, isn't active"; return 1; }
-    last=$n
-  done
-  for n in $(entries | sed -n 's/ dead$//p'); do
-    efibootmgr -q -b "$n" -B || { echo "STOP: the dead entry $n is still there"; return 1; }
-  done
-  efibootmgr | grep BootOrder; entries
-  echo "both drives have a boot entry"
-}
-new_entry
+echo "good: $(readlink -f "$GOOD-part1"), new: $(readlink -f "$NEW-part1")"; efibootmgr | grep BootOrder; entries
 ```
 
-- It prints the boot order, one entry for each drive, and `both drives have a boot entry`. The new entry comes right after the good drive's, so a network entry that comes first stays first. `efibootmgr` warns that other entries have the same label, which is fine: they are told apart by the partition they name.
-- It deletes nothing before both entries are there, active and in the boot order, and it leaves alone the entries that don't load AlmaLinux from a drive, such as the network's.
-- After an interruption or a `STOP:` line, run the block again. In a new shell, run step 2's naming lines and step 4's block first.
+- It prints the good drive's entry, and a `dead` one, the failed drive's. Write down the whole `BootOrder` line and both numbers.
+- In a new shell, run step 2's naming lines and set `NEW=` as in step 4 first.
+
+Make the new drive's entry, unless the list already has one for its partition:
+
+```sh
+efibootmgr -q --create-only --disk "${NEW:?name NEW again: step 4}" --part 1 --label AlmaLinux --loader '\EFI\almalinux\shimx64.efi'
+entries
+```
+
+- The list now has an entry for the new drive's partition. A warning that others have the same label is fine.
+
+Set the boot order: the numbers you wrote down, all of them, with the new one right after the good drive's. `0003,0002,0000` becomes `0003,0002,000B,0000` when `0002` is the good drive's and `000B` the new one:
+
+```sh
+efibootmgr -q -o <the numbers>
+efibootmgr | grep -E 'BootOrder|almalinux'
+```
+
+- **Every number that was in `BootOrder` before is still in it,** and the new one is too. A lost one, such as the network's, may be the way into a rescue system: set the order again.
+- Both drives' entries have a `*` after the number. One without it is not used: `efibootmgr -q -b <number> -a`.
+
+Only then delete the `dead` entry, by its number:
+
+```sh
+efibootmgr -q -b <dead number> -B
+efibootmgr | grep BootOrder; entries
+```
+
+- The dead number is gone from both, and nothing else is.
 
 ## 9. Wait for the rebuild
 
