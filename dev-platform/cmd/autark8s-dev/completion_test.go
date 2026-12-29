@@ -87,6 +87,7 @@ func TestTabOffersNames(t *testing.T) {
 		"repo rm --namespace nowhere ":             nil,
 		"repo rm ":                                 nil,
 		"git-key rm --namespace dev ":              {"laptop"},
+		"bucket set --namespace ":                  {"dev", "other"},
 		"bucket set --namespace dev ":              {"state"},
 		"bucket rm --namespace dev ":               {"state"},
 		"user rm --namespace dev ":                 {"ann@example.org"},
@@ -179,5 +180,31 @@ func TestTabOffersAValueForEveryArgumentAndNoFilesForAFlagThatTakesNone(t *testi
 				}
 			})
 		}
+	}
+}
+
+func TestTabUsesTheOrdersNamespaceForBucketSet(t *testing.T) {
+	t.Setenv("AUTARK8S_DEV_NAMESPACE", "")
+	fakeEngine(t, func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/v1/namespaces":
+			answer(protocol.NamespaceList{Namespaces: []protocol.Namespace{dev}})(w, r)
+		case "/v1/namespaces/dev/buckets":
+			answer(protocol.BucketList{Buckets: []protocol.Bucket{{Name: "state"}}})(w, r)
+		case "/v1/namespaces/other/buckets":
+			answer(protocol.BucketList{Buckets: []protocol.Bucket{{Name: "backup"}}})(w, r)
+		default:
+			http.NotFound(w, r)
+		}
+	})
+	if got := tab(t, "bucket", "set", ""); !slices.Equal(got, []string{"state"}) {
+		t.Error(got)
+	}
+	t.Setenv("AUTARK8S_DEV_NAMESPACE", "other")
+	if got := tab(t, "bucket", "set", ""); !slices.Equal(got, []string{"backup"}) {
+		t.Error(got)
+	}
+	if got := tab(t, "bucket", "rm", ""); len(got) != 0 {
+		t.Error(got)
 	}
 }

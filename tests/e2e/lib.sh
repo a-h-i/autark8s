@@ -387,7 +387,7 @@ e2e_host_preflight() {
   e2e_need_tools mise ansible-galaxy ansible-playbook
   e2e_need_tools system ssh-keyscan openssl
   # A command's help says what this build can do: a build without --version still has it.
-  e2e_dev_offers server create "server create --namespace*--description*--ssh-key" \
+  e2e_dev_offers server create "server create *--description*--ssh-key" \
     || e2e_die "this dev platform cannot make a server the host stage needs: install the current autark8s-dev package (dev-platform/README.md, \"Install it\")"
   { e2e_dev_offers vswitch create "vswitch create" && e2e_dev_offers vswitch attach "vswitch attach"; } \
     || e2e_die "install the current autark8s-dev package for vSwitch support"
