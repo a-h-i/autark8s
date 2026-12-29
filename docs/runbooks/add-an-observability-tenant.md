@@ -5,7 +5,7 @@
 
 Run every command from the repo root. If a result is not what a step says, stop. Before the push, don't push. After it, [step 5](#5-check-on-the-clusters) names the logs that say what is wrong.
 
-Choose the tenant name once: usually the cluster's name (`ci`), `hosts` (shared by every host), or `observability` (the observability cluster itself). It is the username on the ingest hostname (not a secret; the password is), its key in every list below, and its `X-Scope-OrgID` in Mimir, Loki and Tempo.
+Choose the tenant name once: the cluster's name (`ci`), also for the observability cluster itself, or `hosts` (shared by every host). It is the username on the ingest hostname (not a secret; the password is), its key in every list below, and its `X-Scope-OrgID` in Mimir, Loki and Tempo.
 
 ## 1. The password
 
