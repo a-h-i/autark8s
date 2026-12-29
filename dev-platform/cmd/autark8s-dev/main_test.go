@@ -389,7 +389,7 @@ func TestServerListShowsTheStatus(t *testing.T) {
 }
 
 func TestServerShowPrintsEveryField(t *testing.T) {
-	fakeEngine(t, withInventory(answer(web)))
+	fakeEngine(t, answer(web))
 	_, stdout, _ := cli("server", "show", "srv-7f3a")
 	for _, want := range []string{"Address:    198.51.100.10/24 via 198.51.100.1", "CPU:        Intel Core i7-6700, 4 cores, 8 threads", "Memory:     16 GiB",
 		"MAC:        02:00:00:00:00:01", "Drive 1:    hdd, 4000 GiB, serial SRV-7F3A-1",
@@ -404,7 +404,7 @@ func TestAServerOfVersion010IsShownAsItWasMade(t *testing.T) {
 	old := web
 	old.Hardware = protocol.Hardware{Cores: 2, ThreadsPerCore: 1, MemoryMiB: 1536, MAC: "02:00:00:00:00:01",
 		Drives: []protocol.Drive{{Type: protocol.DriveNVMe, CapacityGiB: 20, Model: "EXAMPLE NVME", Serial: "S1"}}}
-	fakeEngine(t, withInventory(answer(old)))
+	fakeEngine(t, answer(old))
 	_, stdout, _ := cli("server", "show", "srv-7f3a")
 	for _, want := range []string{"CPU:        the workstation's, 2 cores, 2 threads", "Memory:     1536 MiB", "Drive 0:    nvme, 20 GiB, model EXAMPLE NVME, serial S1"} {
 		if !strings.Contains(stdout, want) {
@@ -418,13 +418,13 @@ func TestAServerOfVersion010IsShownAsItWasMade(t *testing.T) {
 }
 
 func TestServerStartStopResetRemoveSendTheirRequests(t *testing.T) {
-	requests := fakeEngine(t, withInventory(func(w http.ResponseWriter, r *http.Request) {
+	requests := fakeEngine(t, func(w http.ResponseWriter, r *http.Request) {
 		if r.Method == http.MethodDelete {
 			w.WriteHeader(http.StatusNoContent)
 			return
 		}
 		_ = json.NewEncoder(w).Encode(web)
-	}))
+	})
 	for _, command := range []string{"stop", "start", "reset", "rm"} {
 		if status, _, stderr := cli("server", command, "srv-7f3a"); status != 0 {
 			t.Fatalf("%s: exit %d: %s", command, status, stderr)
@@ -434,16 +434,7 @@ func TestServerStartStopResetRemoveSendTheirRequests(t *testing.T) {
 	for _, r := range *requests {
 		got = append(got, r.method+" "+r.path)
 	}
-	want := []string{
-		"GET /v1/servers",
-		"POST /v1/servers/srv-7f3a/stop",
-		"GET /v1/servers",
-		"POST /v1/servers/srv-7f3a/start",
-		"GET /v1/servers",
-		"POST /v1/servers/srv-7f3a/reset",
-		"DELETE /v1/servers/srv-7f3a",
-	}
-	if !slices.Equal(got, want) {
+	if strings.Join(got, ", ") != "POST /v1/servers/srv-7f3a/stop, POST /v1/servers/srv-7f3a/start, POST /v1/servers/srv-7f3a/reset, DELETE /v1/servers/srv-7f3a" {
 		t.Fatalf("sent %v", got)
 	}
 }
@@ -491,13 +482,13 @@ func TestVSwitchListTakesANamespace(t *testing.T) {
 }
 
 func TestVSwitchShowNamesItsServers(t *testing.T) {
-	requests := fakeEngine(t, withInventory(func(w http.ResponseWriter, r *http.Request) {
+	requests := fakeEngine(t, func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path == "/v1/servers" && r.URL.Query().Get("namespace") == "dev" {
 			_ = json.NewEncoder(w).Encode(protocol.ServerList{Servers: []protocol.Server{web}})
 			return
 		}
 		_ = json.NewEncoder(w).Encode(private)
-	}))
+	})
 	_, stdout, _ := cli("vswitch", "show", "vsw-91c2")
 	for _, want := range []string{"VLAN:       4000", "Gateway:    192.0.2.129/26", "Interface:  br0.4000",
 		"Server:     srv-7f3a, web-1, 198.51.100.10", "Server:     srv-0001\n"} {
@@ -505,7 +496,7 @@ func TestVSwitchShowNamesItsServers(t *testing.T) {
 			t.Fatalf("printed no %q:\n%s", want, stdout)
 		}
 	}
-	if len(*requests) != 3 || (*requests)[0].path != "/v1/vswitches" || (*requests)[1].path != "/v1/vswitches/vsw-91c2" {
+	if len(*requests) != 2 || (*requests)[0].path != "/v1/vswitches/vsw-91c2" {
 		t.Fatalf("sent %+v", *requests)
 	}
 }
@@ -513,13 +504,13 @@ func TestVSwitchShowNamesItsServers(t *testing.T) {
 func TestVSwitchShowSaysItsInterfaceIsMissing(t *testing.T) {
 	missing := private
 	missing.Interface = ""
-	fakeEngine(t, withInventory(func(w http.ResponseWriter, r *http.Request) {
+	fakeEngine(t, func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path == "/v1/servers" {
 			_ = json.NewEncoder(w).Encode(protocol.ServerList{})
 			return
 		}
 		_ = json.NewEncoder(w).Encode(missing)
-	}))
+	})
 	_, stdout, _ := cli("vswitch", "show", "vsw-91c2")
 	if !strings.Contains(stdout, "Interface:  missing: run autark8s-dev namespace up dev to make it again") {
 		t.Fatalf("printed:\n%s", stdout)
@@ -527,13 +518,13 @@ func TestVSwitchShowSaysItsInterfaceIsMissing(t *testing.T) {
 }
 
 func TestVSwitchAttachDetachRemoveSendTheirRequests(t *testing.T) {
-	requests := fakeEngine(t, withInventory(func(w http.ResponseWriter, r *http.Request) {
+	requests := fakeEngine(t, func(w http.ResponseWriter, r *http.Request) {
 		if r.Method == http.MethodDelete && !strings.Contains(r.URL.Path, "/servers/") {
 			w.WriteHeader(http.StatusNoContent)
 			return
 		}
 		_ = json.NewEncoder(w).Encode(private)
-	}))
+	})
 	for _, args := range [][]string{{"attach", "vsw-91c2", "srv-7f3a"}, {"detach", "vsw-91c2", "srv-7f3a"}, {"rm", "vsw-91c2"}} {
 		if status, _, stderr := cli(append([]string{"vswitch"}, args...)...); status != 0 {
 			t.Fatalf("%v: exit %d: %s", args, status, stderr)
@@ -543,16 +534,7 @@ func TestVSwitchAttachDetachRemoveSendTheirRequests(t *testing.T) {
 	for _, r := range *requests {
 		got = append(got, r.method+" "+r.path)
 	}
-	want := []string{
-		"GET /v1/vswitches",
-		"GET /v1/servers",
-		"PUT /v1/vswitches/vsw-91c2/servers/srv-7f3a",
-		"GET /v1/vswitches",
-		"GET /v1/servers",
-		"DELETE /v1/vswitches/vsw-91c2/servers/srv-7f3a",
-		"DELETE /v1/vswitches/vsw-91c2",
-	}
-	if !slices.Equal(got, want) {
+	if strings.Join(got, ", ") != "PUT /v1/vswitches/vsw-91c2/servers/srv-7f3a, DELETE /v1/vswitches/vsw-91c2/servers/srv-7f3a, DELETE /v1/vswitches/vsw-91c2" {
 		t.Fatalf("sent %v", got)
 	}
 }
@@ -560,7 +542,7 @@ func TestVSwitchAttachDetachRemoveSendTheirRequests(t *testing.T) {
 func TestServerShowPrintsItsVSwitches(t *testing.T) {
 	attached := web
 	attached.VSwitches = []string{"vsw-91c2", "vsw-04be"}
-	fakeEngine(t, withInventory(answer(attached)))
+	fakeEngine(t, answer(attached))
 	_, stdout, _ := cli("server", "show", "srv-7f3a")
 	if !strings.Contains(stdout, "vSwitches:  vsw-91c2, vsw-04be") {
 		t.Fatalf("printed:\n%s", stdout)

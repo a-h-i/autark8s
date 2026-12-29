@@ -54,10 +54,13 @@ func addNameFlags(group *cobra.Command) {
 	}
 }
 
-func nameScope(cmd *cobra.Command) string {
+func nameScope(cmd *cobra.Command, args []string) string {
 	if cmd.Flags().Changed("namespace") || cmd.Name() == "rm" {
 		ns, _ := cmd.Flags().GetString("namespace")
 		return ns
+	}
+	if len(args) > 0 && validID(cmd.Parent().Name(), args[0]) {
+		return ""
 	}
 	return os.Getenv("AUTARK8S_DEV_NAMESPACE")
 }
@@ -71,23 +74,30 @@ func resolveArguments(ctx context.Context, cmd *cobra.Command, client *protocol.
 	if len(args) != count {
 		return errUsage
 	}
-	ns := nameScope(cmd)
-	if cmd.Flags().Changed("namespace") && ns == "" {
+	ns := nameScope(cmd, args)
+	explicit := cmd.Flags().Changed("namespace")
+	if explicit && ns == "" {
 		return &protocol.Error{Code: protocol.CodeInvalid, Message: "--namespace needs a name"}
 	}
-	if cmd.Name() == "rm" && ns == "" {
-		if validID(kind, args[0]) {
-			return nil
-		}
-		return &protocol.Error{Code: protocol.CodeInvalid, Message: "removing by name needs an explicit --namespace (-n)"}
+	firstID := validID(kind, args[0])
+	needsServer := count == 2 && !validID("server", args[1])
+	if firstID && !explicit && !needsServer {
+		return nil
 	}
-	item, err := lookup(ctx, client, kind, args[0], ns, cmd.Flags().Changed("namespace"))
+	if cmd.Name() == "rm" && !explicit {
+		name := args[0]
+		if !offered.MatchString(name) {
+			name = "NAME"
+		}
+		return &protocol.Error{Code: protocol.CodeInvalid, Message: fmt.Sprintf("to remove by name, give the namespace with autark8s-dev %s rm %s -n NAMESPACE (AUTARK8S_DEV_NAMESPACE does not count here)", kind, name)}
+	}
+	item, err := lookup(ctx, client, kind, args[0], ns)
 	if err != nil {
 		return err
 	}
 	args[0] = item.id
-	if count == 2 {
-		server, err := lookup(ctx, client, "server", args[1], item.namespace, true)
+	if needsServer {
+		server, err := lookup(ctx, client, "server", args[1], item.namespace)
 		if err != nil {
 			return err
 		}
@@ -96,10 +106,30 @@ func resolveArguments(ctx context.Context, cmd *cobra.Command, client *protocol.
 	return nil
 }
 
-func lookup(ctx context.Context, client *protocol.EngineClient, kind, value, ns string, explicit bool) (resource, error) {
+func lookup(ctx context.Context, client *protocol.EngineClient, kind, value, ns string) (resource, error) {
+	if validID(kind, value) {
+		var actual string
+		if kind == "server" {
+			server, err := client.Server(ctx, value)
+			if err != nil {
+				return resource{}, err
+			}
+			actual = server.Namespace
+		} else {
+			v, err := client.VSwitch(ctx, value)
+			if err != nil {
+				return resource{}, err
+			}
+			actual = v.Namespace
+		}
+		if ns != "" && actual != ns {
+			return resource{}, &protocol.Error{Code: protocol.CodeConflict, Message: fmt.Sprintf("%s is in namespace %s, outside namespace %s", value, actual, ns)}
+		}
+		return resource{id: value, namespace: actual}, nil
+	}
 	var items []resource
 	if kind == "server" {
-		list, err := client.Servers(ctx, "")
+		list, err := client.Servers(ctx, ns)
 		if err != nil {
 			return resource{}, err
 		}
@@ -107,7 +137,7 @@ func lookup(ctx context.Context, client *protocol.EngineClient, kind, value, ns 
 			items = append(items, resource{s.ID, s.Name, s.Namespace})
 		}
 	} else {
-		list, err := client.VSwitches(ctx, "")
+		list, err := client.VSwitches(ctx, ns)
 		if err != nil {
 			return resource{}, err
 		}
@@ -115,19 +145,17 @@ func lookup(ctx context.Context, client *protocol.EngineClient, kind, value, ns 
 			items = append(items, resource{v.ID, v.Name, v.Namespace})
 		}
 	}
-	return selectResource(items, kind, value, ns, explicit)
+	return selectResource(items, kind, value, ns)
 }
 
-func selectResource(items []resource, kind, value, ns string, explicit bool) (resource, error) {
+func selectResource(items []resource, kind, value, ns string) (resource, error) {
+	label := kind
+	if kind == "vswitch" {
+		label = "vSwitch"
+	}
 	var match resource
 	var namespaces []string
 	for _, item := range items {
-		if value != "" && item.id == value {
-			if explicit && item.namespace != ns {
-				return resource{}, &protocol.Error{Code: protocol.CodeConflict, Message: fmt.Sprintf("%s is in namespace %s, outside namespace %s", value, item.namespace, ns)}
-			}
-			return item, nil
-		}
 		if value != "" && item.name == value && (ns == "" || item.namespace == ns) {
 			match = item
 			namespaces = append(namespaces, item.namespace)
@@ -139,13 +167,10 @@ func selectResource(items []resource, kind, value, ns string, explicit bool) (re
 		if ns != "" {
 			where = " in namespace " + ns
 		}
-		return resource{}, &protocol.Error{Code: protocol.CodeNotFound, Message: fmt.Sprintf("there is no %s %q%s", kind, value, where)}
+		return resource{}, &protocol.Error{Code: protocol.CodeNotFound, Message: fmt.Sprintf("there is no %s %q%s, see autark8s-dev %s ls", label, value, where, kind)}
 	case 1:
-		if !validID(kind, match.id) || match.namespace == "" {
-			return resource{}, &protocol.Error{Code: protocol.CodeInvalid, Message: "engine returned an incomplete " + kind}
-		}
 		return match, nil
 	default:
-		return resource{}, &protocol.Error{Code: protocol.CodeConflict, Message: fmt.Sprintf("choose a namespace for %s %q with --namespace: %s", kind, value, strings.Join(namespaces, ", "))}
+		return resource{}, &protocol.Error{Code: protocol.CodeConflict, Message: fmt.Sprintf("choose a namespace for %s %q with --namespace: %s", label, value, strings.Join(namespaces, ", "))}
 	}
 }

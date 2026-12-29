@@ -7,6 +7,7 @@ package main
 import (
 	"encoding/json"
 	"net/http"
+	"slices"
 	"strings"
 	"testing"
 
@@ -42,7 +43,13 @@ func TestNamesSelectTheSwitchThenItsServer(t *testing.T) {
 
 func TestRemovalByNameNeedsAnExplicitNamespace(t *testing.T) {
 	t.Setenv("AUTARK8S_DEV_NAMESPACE", "dev")
-	requests := fakeEngine(t, answer(protocol.ServerList{Servers: []protocol.Server{web}}))
+	requests := fakeEngine(t, func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/v1/servers/srv-7f3a" {
+			answer(web)(w, r)
+			return
+		}
+		answer(protocol.ServerList{Servers: []protocol.Server{web}})(w, r)
+	})
 	for _, args := range [][]string{{"web-1"}, {"web-1", "-n", "other"}, {"", "-n", "dev"}, {"srv-7f3a", "-n", "other"}} {
 		status, _, stderr := cli(append([]string{"server", "rm"}, args...)...)
 		if status == 0 || !strings.Contains(stderr, "namespace") {
@@ -56,51 +63,66 @@ func TestRemovalByNameNeedsAnExplicitNamespace(t *testing.T) {
 	}
 }
 
-func TestNamesFollowCurrentOwnershipAndExactIDsWin(t *testing.T) {
-	t.Setenv("AUTARK8S_DEV_NAMESPACE", "dev")
+func TestGoneIDNeverSelectsAnotherServerByName(t *testing.T) {
 	alias := web
 	alias.Name, alias.ID = web.ID, "srv-1111"
-	list := []protocol.Server{alias, web}
 	requests := fakeEngine(t, func(w http.ResponseWriter, r *http.Request) {
-		if r.Method == "GET" {
-			answer(protocol.ServerList{Servers: list})(w, r)
+		if r.URL.Path == "/v1/servers" {
+			answer(protocol.ServerList{Servers: []protocol.Server{alias}})(w, r)
 			return
 		}
-		w.WriteHeader(http.StatusNoContent)
+		w.WriteHeader(http.StatusNotFound)
+		answer(protocol.ErrorBody{Error: &protocol.Error{Code: protocol.CodeNotFound, Source: protocol.SourceEngine, Message: "there is no server srv-7f3a"}})(w, r)
 	})
-	for _, want := range []string{web.ID, alias.ID} {
-		status, _, stderr := cli("server", "rm", web.ID, "-n", "dev")
-		if status != 0 || (*requests)[len(*requests)-1].path != "/v1/servers/"+want {
-			t.Fatalf("%s: %s %+v", want, stderr, *requests)
-		}
-		list = []protocol.Server{alias}
+	status, _, stderr := cli("server", "rm", web.ID, "-n", "dev", "--json")
+	var failure protocol.ErrorBody
+	if status != 1 || json.Unmarshal([]byte(stderr), &failure) != nil || failure.Error == nil || failure.Error.Code != protocol.CodeNotFound || failure.Error.Source != protocol.SourceEngine || len(*requests) != 1 || (*requests)[0].method != "GET" {
+		t.Fatalf("exit %d: %s %+v", status, stderr, *requests)
 	}
 }
 
-func withInventory(next http.HandlerFunc) http.HandlerFunc {
-	return func(w http.ResponseWriter, r *http.Request) {
-		if r.URL.RawQuery != "" {
-			next(w, r)
-			return
-		}
-		switch r.URL.Path {
-		case "/v1/servers":
-			answer(protocol.ServerList{Servers: []protocol.Server{web}})(w, r)
-		case "/v1/vswitches":
-			answer(protocol.ProviderVSwitchList{VSwitches: []protocol.ProviderVSwitch{private}})(w, r)
-		default:
-			next(w, r)
-		}
-	}
-}
-
-func TestTabOmitsNamesShadowedByIDs(t *testing.T) {
+func TestTabOnlyOffersUsableNames(t *testing.T) {
+	t.Setenv("AUTARK8S_DEV_NAMESPACE", "")
+	other := web
+	other.Namespace, other.ID, other.VM = "other", "srv-1111", protocol.VMStopped
 	alias := web
-	alias.Name, alias.ID = web.ID, "srv-1111"
-	fakeEngine(t, answer(protocol.ServerList{Servers: []protocol.Server{alias, web}}))
-	got := tab(t, "server", "rm", "")
-	if len(got) != 3 || got[0] != "srv-1111\tsrv-7f3a, dev, running" || got[1] != "srv-7f3a\tweb-1, dev, running" || got[2] != "web-1\tsrv-7f3a, dev, running" {
+	alias.Name, alias.ID = "srv-dead", "srv-2222"
+	fakeEngine(t, func(w http.ResponseWriter, r *http.Request) {
+		list := []protocol.Server{web, alias}
+		if r.URL.Query().Get("namespace") == "" {
+			list = append(list, other)
+		}
+		answer(protocol.ServerList{Servers: list})(w, r)
+	})
+	for line, want := range map[string][]string{
+		"server reset ":     {"srv-7f3a", "srv-2222"},
+		"server rm ":        {"srv-7f3a", "srv-2222", "srv-1111"},
+		"server rm -n dev ": {"srv-7f3a", "web-1", "srv-2222"},
+	} {
+		got := tab(t, strings.Split(line, " ")...)
+		for i, v := range got {
+			got[i], _, _ = strings.Cut(v, "\t")
+		}
+		if !slices.Equal(got, want) {
+			t.Errorf("%s offers %q", line, got)
+		}
+	}
+}
+
+func TestTabUsesTheSwitchIDDespiteTheDefaultNamespace(t *testing.T) {
+	namesEngine(t)
+	t.Setenv("AUTARK8S_DEV_NAMESPACE", "other")
+	got := tab(t, "vswitch", "detach", "vsw-91c2", "")
+	if !slices.Equal(got, []string{"srv-9e83\thost-1, dev, running", "host-1\tsrv-9e83, dev, running"}) {
 		t.Fatalf("offered %q", got)
+	}
+}
+
+func TestUnknownSwitchNamesTheList(t *testing.T) {
+	fakeEngine(t, answer(protocol.ProviderVSwitchList{}))
+	status, _, stderr := cli("vswitch", "show", "unknown")
+	if status == 0 || !strings.Contains(stderr, "vSwitch") || !strings.Contains(stderr, "autark8s-dev vswitch ls") {
+		t.Fatalf("exit %d: %s", status, stderr)
 	}
 }
 
@@ -131,22 +153,18 @@ func TestNameScopeAndJSON(t *testing.T) {
 
 func TestSwitchRemovalByName(t *testing.T) {
 	t.Setenv("AUTARK8S_DEV_NAMESPACE", "dev")
-	requests := fakeEngine(t, withInventory(func(w http.ResponseWriter, r *http.Request) { w.WriteHeader(http.StatusNoContent) }))
-	if status, _, stderr := cli("vswitch", "rm", "private"); status == 0 || !strings.Contains(stderr, "--namespace") || len(*requests) != 0 {
+	requests := fakeEngine(t, func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == "GET" {
+			answer(protocol.ProviderVSwitchList{VSwitches: []protocol.ProviderVSwitch{private}})(w, r)
+			return
+		}
+		w.WriteHeader(http.StatusNoContent)
+	})
+	if status, _, stderr := cli("vswitch", "rm", "private"); status == 0 || !strings.Contains(stderr, "autark8s-dev vswitch rm private -n NAMESPACE") || !strings.Contains(stderr, "AUTARK8S_DEV_NAMESPACE") || len(*requests) != 0 {
 		t.Fatalf("exit %d: %s %+v", status, stderr, *requests)
 	}
 	status, _, stderr := cli("vswitch", "rm", "private", "-n", "dev")
 	if status != 0 || len(*requests) != 2 || (*requests)[1].method != "DELETE" || (*requests)[1].path != "/v1/vswitches/vsw-91c2" {
-		t.Fatalf("exit %d: %s %+v", status, stderr, *requests)
-	}
-}
-
-func TestRemovalRejectsAnIncompleteMatch(t *testing.T) {
-	broken := web
-	broken.ID = ""
-	requests := fakeEngine(t, answer(protocol.ServerList{Servers: []protocol.Server{broken}}))
-	status, _, stderr := cli("server", "rm", "web-1", "-n", "dev")
-	if status == 0 || !strings.Contains(stderr, "incomplete") || len(*requests) != 1 || (*requests)[0].method != "GET" {
 		t.Fatalf("exit %d: %s %+v", status, stderr, *requests)
 	}
 }

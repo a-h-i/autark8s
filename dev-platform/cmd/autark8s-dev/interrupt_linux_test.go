@@ -28,7 +28,7 @@ func TestInterruptConsole(t *testing.T) {
 		return
 	}
 	dir := t.TempDir()
-	fakeEngine(t, withInventory(answer(protocol.Server{ID: "srv-7f3a", Files: dir})))
+	fakeEngine(t, answer(protocol.Server{ID: "srv-7f3a", Files: dir}))
 	if err := os.WriteFile(filepath.Join(dir, "console.log"), []byte("ready"), 0600); err != nil {
 		t.Fatal(err)
 	}

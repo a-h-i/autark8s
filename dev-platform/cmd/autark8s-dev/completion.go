@@ -127,12 +127,21 @@ func offer(ctx context.Context, args []string, list lister, scoped *cobra.Comman
 		}
 		namespace, _ = scoped.Flags().GetString("namespace")
 		if scoped.Parent().Name() == "server" || scoped.Parent().Name() == "vswitch" {
-			namespace = nameScope(scoped)
+			namespace = nameScope(scoped, args)
+			if namespace == "" && scoped.Flags().Changed("namespace") {
+				return nil, cobra.ShellCompDirectiveNoFileComp
+			}
 		}
 	}
 	choices, err := list(ctx, client, namespace, args)
 	if err != nil {
 		return nil, cobra.ShellCompDirectiveNoFileComp
+	}
+	if scoped != nil && scoped.Name() == "rm" && namespace == "" {
+		kind := scoped.Parent().Name()
+		if kind == "server" || kind == "vswitch" {
+			choices = slices.DeleteFunc(choices, func(c choice) bool { return !validID(kind, c.value) })
+		}
 	}
 	return plain(choices), cobra.ShellCompDirectiveNoFileComp
 }
@@ -177,40 +186,37 @@ func resettableServerIDs(ctx context.Context, client *protocol.EngineClient, ns 
 
 // servers is the namespace's servers, or every server, that keep accepts.
 func servers(ctx context.Context, client *protocol.EngineClient, namespace string, keep func(protocol.Server) bool) ([]choice, error) {
-	all, err := client.Servers(ctx, "")
-	taken := make(map[string]bool)
+	all, err := client.Servers(ctx, namespace)
+	counts := make(map[string]int)
 	for _, s := range all {
-		taken[s.ID] = true
+		counts[s.Name]++
 	}
 	var ids []choice
 	for _, s := range all {
-		if (namespace == "" || namespace == s.Namespace) && keep(s) {
-			ids = append(ids, resourceChoices(taken, s.ID, s.Name, s.Namespace, serverStatus(s))...)
+		if keep(s) {
+			ids = append(ids, resourceChoices("server", counts, s.ID, s.Name, s.Namespace, serverStatus(s))...)
 		}
 	}
 	return ids, err
 }
 
-func resourceChoices(taken map[string]bool, id, name, ns, state string) []choice {
+func resourceChoices(kind string, counts map[string]int, id, name, ns, state string) []choice {
 	choices := []choice{{id, []string{name, ns, state}}}
-	if name != "" && !taken[name] {
+	if name != "" && counts[name] == 1 && !validID(kind, name) {
 		choices = append(choices, choice{name, []string{id, ns, state}})
 	}
 	return choices
 }
 
 func vswitchIDs(ctx context.Context, client *protocol.EngineClient, ns string, _ []string) ([]choice, error) {
-	switches, err := client.VSwitches(ctx, "")
-	taken := make(map[string]bool)
+	switches, err := client.VSwitches(ctx, ns)
+	counts := make(map[string]int)
 	for _, v := range switches {
-		taken[v.ID] = true
+		counts[v.Name]++
 	}
 	var ids []choice
 	for _, v := range switches {
-		if ns != "" && ns != v.Namespace {
-			continue
-		}
-		ids = append(ids, resourceChoices(taken, v.ID, v.Name, v.Namespace, fmt.Sprintf("VLAN-%d", v.VLAN))...)
+		ids = append(ids, resourceChoices("vswitch", counts, v.ID, v.Name, v.Namespace, fmt.Sprintf("VLAN-%d", v.VLAN))...)
 	}
 	return ids, err
 }
@@ -225,13 +231,19 @@ func attachedServerIDs(ctx context.Context, client *protocol.EngineClient, ns st
 }
 
 func serversOf(ctx context.Context, client *protocol.EngineClient, ns, vswitch string, attached bool) ([]choice, error) {
-	item, err := lookup(ctx, client, "vswitch", vswitch, ns, ns != "")
+	if !validID("vswitch", vswitch) {
+		item, err := lookup(ctx, client, "vswitch", vswitch, ns)
+		if err != nil {
+			return nil, err
+		}
+		vswitch = item.id
+	}
+	v, err := client.VSwitch(ctx, vswitch)
 	if err != nil {
 		return nil, err
 	}
-	v, err := client.VSwitch(ctx, item.id)
-	if err != nil {
-		return nil, err
+	if ns != "" && ns != v.Namespace {
+		return nil, nil
 	}
 	return servers(ctx, client, v.Namespace, func(s protocol.Server) bool { return slices.Contains(v.Servers, s.ID) == attached })
 }
