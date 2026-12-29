@@ -8,6 +8,8 @@ import (
 	"context"
 	"crypto/sha256"
 	"crypto/sha512"
+	"crypto/tls"
+	"crypto/x509"
 	"fmt"
 	"io"
 	"net"
@@ -15,6 +17,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"testing/synctest"
 	"time"
@@ -241,17 +244,22 @@ func TestACertificateFailureIsToldWithoutTheQueryDespiteTheCache(t *testing.T) {
 	if _, err := download(t.Context(), server.Client(), dir, source, "", io.Discard); err != nil {
 		t.Fatal(err)
 	}
-	untrusting := &http.Client{}
+	untrusting := &http.Client{Transport: &http.Transport{TLSClientConfig: &tls.Config{RootCAs: x509.NewCertPool()}}}
 	path, err := download(t.Context(), untrusting, dir, source, "", io.Discard)
-	if err == nil || !strings.Contains(err.Error(), "from 127.0.0.1: ") || !strings.Contains(err.Error(), "certificate") || strings.Contains(err.Error(), "secret") {
+	if err == nil || !strings.Contains(err.Error(), server.Listener.Addr().(*net.TCPAddr).IP.String()) || !strings.Contains(err.Error(), "certificate") || strings.Contains(err.Error(), "secret") {
 		t.Fatal(path, err)
 	}
 }
 
-func TestAnUnchangedImageIsKeptByItsDate(t *testing.T) {
+func TestAnImageIsKeptUntilTheSiteSaysItChanged(t *testing.T) {
 	dir := t.TempDir()
 	const modified = "Mon, 28 Dec 2026 10:00:00 GMT"
+	var changed atomic.Bool
 	server := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if changed.Load() {
+			fmt.Fprint(w, "new data")
+			return
+		}
 		if r.Header.Get("If-Modified-Since") == modified {
 			w.WriteHeader(http.StatusNotModified)
 			return
@@ -260,12 +268,22 @@ func TestAnUnchangedImageIsKeptByItsDate(t *testing.T) {
 		fmt.Fprint(w, "data")
 	}))
 	defer server.Close()
-	first, err := download(t.Context(), server.Client(), dir, server.URL, "", io.Discard)
-	if err != nil {
-		t.Fatal(err)
-	}
 	var notice strings.Builder
-	if again, err := download(t.Context(), server.Client(), dir, server.URL, "", &notice); err != nil || again != first || notice.Len() != 0 {
-		t.Fatal(again, err, notice.String())
+	get := func() string {
+		t.Helper()
+		notice.Reset()
+		path, err := download(t.Context(), server.Client(), dir, server.URL, "", &notice)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return path
+	}
+	first := get()
+	if again := get(); again != first || notice.Len() != 0 {
+		t.Errorf("unchanged: %s after %s, saying %q", again, first, notice.String())
+	}
+	changed.Store(true)
+	if data, err := os.ReadFile(get()); err != nil || string(data) != "new data" {
+		t.Errorf("changed: %q, %v", data, err)
 	}
 }
