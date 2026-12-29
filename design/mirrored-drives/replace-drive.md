@@ -1,6 +1,8 @@
 # Replacing a drive with a command
 
-How `autark8s host replace-drive` puts a new drive in the place of a failed one, for those who build and change it. **The command isn't built, and this is a draft.** Until it is, a person follows [replace-a-mirrored-drive.md](../../docs/procedures/replace-a-mirrored-drive.md), whose steps it takes over.
+Status: draft
+
+How `autark8s host replace-drive` puts a new drive in the place of a failed one, for those who build and change it. **The command isn't built.** Until it is, a person follows [replace-a-mirrored-drive.md](../../docs/procedures/replace-a-mirrored-drive.md), whose steps it takes over.
 
 **The good drive** keeps its copy, **the old drive** goes, **the new drive** comes. **The boot arrays** are those under `/boot` and, where there is one, `/boot/efi`.
 
@@ -98,7 +100,7 @@ The proof reads structure. It doesn't show that every sector of the good drive c
 
 ## The proof
 
-`host prove mirror` stays the one judge of whether a drive can start the host. The CLI asks it before and after `--old`, and before `--new`. The play refuses to write when it isn't told that the proof passed. It needs three changes, and its support for UEFI ([#1814](https://github.com/a-h-i/autark8s/pull/1814)):
+`host prove mirror` stays the one judge of whether a drive can start the host. The CLI asks it before and after `--old`, and before `--new`. The play refuses to write when it isn't told that the proof passed. It judges BIOS and UEFI hosts, and needs three changes:
 
 - **A judgement of the good drive alone,** for this command: members on the old or the new drive, and a copy onto the new one, are passed over. `--degraded` refuses each of them, so it can't be asked before the first member goes, nor on a rerun of `--new`. It stays as strict as it is, and is what `--old` ends with.
 - **It never reads the drive that goes.** Today it reads the first sectors of every drive.
@@ -141,7 +143,7 @@ A swap took about four minutes in a VM, of the 60 a job has. The extra starts ar
 The alert `ArrayDegraded` is how most operators get here, so the command ships with the page it opens.
 
 - **`docs/troubleshooting/mirror-lost-a-drive.md`** is new, with one symptom and one question: did the drive fail, or did the array only lose track of it? The first leads here, the second to adding the member back.
-- **`runbook_url` of `ArrayDegraded` changes in the same pull request,** so adopters update their alert files once. [host-storage.md](../../docs/troubleshooting/host-storage.md#a-system-on-a-mirror) gives up to the page what a degraded and a rebuilding array look like.
+- **`runbook_url` of `ArrayDegraded` changes in the same pull request,** so adopters update their alert files once. The page takes over the section [An array is degraded](../../docs/troubleshooting/host-storage.md#an-array-is-degraded), which asks that question today and leads to the procedure.
 - **The procedure stays whole** as the way on after a refusal.
 - **During a replacement** `ArrayDegraded` fires for each array until it is whole. `DriveDisappeared` fires 30 minutes after the old drive is gone, for up to a day, unless the new one takes its kernel name. `DriveSaturated` is silent while anything is copied. Who hears nothing is in [the overview](README.md#who-is-told-and-who-isnt).
 
