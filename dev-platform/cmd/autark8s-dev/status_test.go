@@ -60,7 +60,7 @@ oidc stopped https://issuer
 s3 failed https://s3
 
 db is stopped: autark8s-dev server start srv-2
-srv-3 failed: autark8s-dev server console srv-3
+srv-3 failed: autark8s-dev server logs srv-3
 srv-4 is being created. If interrupted: autark8s-dev server start srv-4
 srv-5 is being removed. If interrupted: autark8s-dev server rm srv-5
 acme's certificate ended: autark8s-dev service start acme --namespace dev
