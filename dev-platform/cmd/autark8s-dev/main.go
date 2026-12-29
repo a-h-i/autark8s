@@ -95,7 +95,11 @@ func (l *commandLine) carryOut(cmd *cobra.Command, send request, names []string)
 	}
 	var usageErr *usageError
 	client := protocol.NewEngineClient(socket)
-	err = chooseNamespace(ctx, cmd, client)
+	err = resolveArguments(ctx, cmd, client, names)
+	if err != nil && missingRemoval(cmd, names, err) {
+		fmt.Fprintf(stderr, "%s %q not found in namespace %s, nothing removed\n", resourceLabel(cmd.Parent().Name()), names[0], nameScope(cmd, names))
+		return 0
+	}
 	var answer reply
 	if err == nil {
 		answer, err = send(ctx, client, names)
