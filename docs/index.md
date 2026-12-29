@@ -8,9 +8,10 @@ autark8s is an open-source platform for running production Kubernetes infrastruc
 
 You keep a single Git repository—your **project**—that declares your hosts, clusters, settings, and encrypted secrets. The **platform** arrives as signed, pinned releases: the `autark8s` CLI, Ansible host collection, OpenTofu modules, and a read-only Kubernetes OCI artifact ([A project and the platform](concepts/project-and-platform.md)).
 
-- **Hosts** run minimal AlmaLinux 10 with LUKS-encrypted drives, nftables, libvirt/KVM, and Grafana Alloy (off when no observability ingest is set), applied by Ansible.
+- **Hosts** run minimal AlmaLinux 10 with LUKS-encrypted drives, nftables, libvirt/KVM, and Grafana Alloy, applied by Ansible.
 - **Nodes** are [Talos Linux](concepts/talos-linux.md) VMs provisioned by OpenTofu—multiple isolated clusters can share one physical server, or one cluster can span servers over a private VLAN.
 - **Clusters** reconcile from Git via [Flux](concepts/flux-and-the-three-layers.md), starting with Cilium (WireGuard encryption, default-deny network policies, L2 announcements and DSR), cert-manager, metrics, and Alloy, with optional capabilities switched on per cluster.
+- **Telemetry:** Alloy on hosts and clusters runs only once the project states an [observability ingest](concepts/the-observability-ingest.md).
 - **No lock-in:** every file in your project is plain input for standard tools (Ansible, OpenTofu, Talos, Flux, Kubernetes). Nothing needs a service of ours to keep running.
 
 ## Where to start
