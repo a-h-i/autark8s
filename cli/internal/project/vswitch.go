@@ -77,10 +77,10 @@ func checkClustersExist(root string, clusters []string) error {
 	return nil
 }
 
-// checkNotOn refuses the first of the clusters that other, one of the switches, lists.
-func checkNotOn(other topology.VSwitch, switches []topology.VSwitch, clusters []string) error {
+// checkNotOn refuses the first of the clusters that the vSwitch lists.
+func checkNotOn(other topology.VSwitch, clusters []string) error {
 	for _, c := range clusters {
-		if slices.Contains(topology.SwitchesListing(switches, c), other.Name) {
+		if len(topology.SwitchesListing([]topology.VSwitch{other}, c)) > 0 {
 			return fmt.Errorf("cluster %s is on vSwitch %s already", c, other.Name)
 		}
 	}
@@ -109,7 +109,7 @@ func AddVSwitch(root string, v VSwitch) (string, error) {
 			return "", fmt.Errorf("provider_id %d already belongs to %s", v.ID, other.Name)
 		}
 		vlans[other.VLAN] = other.Name
-		if err := checkNotOn(other, others, v.Clusters); err != nil {
+		if err := checkNotOn(other, v.Clusters); err != nil {
 			return "", err
 		}
 	}

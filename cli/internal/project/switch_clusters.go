@@ -109,7 +109,7 @@ func (d *Declaration) checkCanAdd(root string, clusters []string) error {
 	}
 	others := slices.DeleteFunc(switches, func(v topology.VSwitch) bool { return v.Path == d.Path })
 	for _, other := range others {
-		if err := checkNotOn(other, others, clusters); err != nil {
+		if err := checkNotOn(other, clusters); err != nil {
 			return err
 		}
 	}
@@ -154,36 +154,97 @@ func (d *Declaration) addClusters(clusters []string) (added, listed []string) {
 	return added, listed
 }
 
-// removeClusters takes the listed clusters out of the document, keeping the comments below their entries.
+// removeClusters takes the listed clusters out of the document, with the comments beside, directly above and inside their entries.
 func (d *Declaration) removeClusters(clusters []string) {
+	// Cutting an entry's lines leaves every other comment where it is.
+	if d.cutEntries(clusters) {
+		return
+	}
+	// Entries that share their lines, as in a map on one line, can only leave the parsed document.
 	m := d.clustersNode()
-	for _, c := range clusters {
-		for i := 0; i < len(m.Content); i += 2 {
-			if m.Content[i].Value != c {
-				continue
-			}
-			below := footComments(m.Content[i], m.Content[i+1])
-			// What stands above the entry but for a blank line is not directly above it.
-			if head := m.Content[i].HeadComment; strings.Contains(head, "\n\n") {
-				below = joinComments(head[:strings.LastIndex(head, "\n\n")], below)
-			}
+	for i := len(m.Content) - 2; i >= 0; i -= 2 {
+		if slices.Contains(clusters, m.Content[i].Value) {
 			m.Content = slices.Delete(m.Content, i, i+2)
-			if len(m.Content) == 0 {
-				d.setClustersStyle(yaml.FlowStyle)
-			}
-			switch {
-			case i > 0:
-				previous := m.Content[i-2]
-				previous.FootComment = joinComments(previous.FootComment, below)
-			case len(m.Content) > 0:
-				m.Content[0].HeadComment = joinComments(below, m.Content[0].HeadComment)
-			default:
-				key := yamledit.Key(d.doc.Content[0], "clusters")
-				key.FootComment = joinComments(below, key.FootComment)
-			}
-			break
 		}
 	}
+	if len(m.Content) == 0 {
+		d.setClustersStyle(yaml.FlowStyle)
+	}
+}
+
+// cutEntries removes the entries' lines from the file and reads it again, and reports whether that left exactly the other clusters.
+func (d *Declaration) cutEntries(clusters []string) bool {
+	lines := strings.SplitAfter(string(d.original), "\n")
+	cut := make([]bool, len(lines))
+	m := d.clustersNode()
+	var kept []string
+	for i := 0; i < len(m.Content); i += 2 {
+		key := m.Content[i]
+		if !slices.Contains(clusters, key.Value) {
+			kept = append(kept, key.Value)
+			continue
+		}
+		first, end, ok := entryLines(lines, key.Line-1, key.Column-1)
+		if !ok {
+			return false
+		}
+		for line := first; line < end; line++ {
+			cut[line] = true
+		}
+	}
+	if len(kept) == 0 {
+		// A key with nothing under it reads as null.
+		key := yamledit.Key(d.doc.Content[0], "clusters")
+		if m.Style&yaml.FlowStyle == 0 {
+			lines[key.Line-1] = strings.Replace(lines[key.Line-1], ":", ": {}", 1)
+		}
+	}
+	var text strings.Builder
+	for i, line := range lines {
+		if !cut[i] {
+			text.WriteString(line)
+		}
+	}
+	var doc yaml.Node
+	if err := yaml.Unmarshal([]byte(text.String()), &doc); err != nil || len(doc.Content) == 0 {
+		return false
+	}
+	left := yamledit.Get(doc.Content[0], "clusters")
+	if left == nil || left.Kind != yaml.MappingNode {
+		return false
+	}
+	var names []string
+	for i := 0; i < len(left.Content); i += 2 {
+		names = append(names, left.Content[i].Value)
+	}
+	if !slices.Equal(names, kept) {
+		return false
+	}
+	d.doc = doc
+	return true
+}
+
+// entryLines returns the lines of the entry whose key is at the line and column, from the comments directly above it to before end.
+func entryLines(lines []string, key, column int) (first, end int, ok bool) {
+	if strings.TrimSpace(lines[key][:column]) != "" {
+		return 0, 0, false
+	}
+	first = key
+	for first > 0 && strings.HasPrefix(strings.TrimSpace(lines[first-1]), "#") {
+		first--
+	}
+	end = key + 1
+	for i := key + 1; i < len(lines); i++ {
+		text := strings.TrimSpace(lines[i])
+		if text == "" || strings.HasPrefix(text, "#") {
+			continue
+		}
+		if len(lines[i])-len(strings.TrimLeft(lines[i], " ")) <= column {
+			break
+		}
+		end = i + 1
+	}
+	return first, end, true
 }
 
 // setClustersStyle restyles the empty cluster map, keeping the comment beside it on the line of its key.
@@ -195,23 +256,6 @@ func (d *Declaration) setClustersStyle(style yaml.Style) {
 		return
 	}
 	key.LineComment, m.LineComment = cmp.Or(key.LineComment, m.LineComment), ""
-}
-
-// footComments collects the comments on lines below any part of the nodes.
-func footComments(nodes ...*yaml.Node) string {
-	var comments string
-	for _, n := range nodes {
-		comments = joinComments(comments, footComments(n.Content...))
-		comments = joinComments(comments, n.FootComment)
-	}
-	return comments
-}
-
-func joinComments(above, below string) string {
-	if above == "" || below == "" {
-		return above + below
-	}
-	return above + "\n\n" + below
 }
 
 // released returns the public addresses of those clusters that have some, and whether the project has each one's file.

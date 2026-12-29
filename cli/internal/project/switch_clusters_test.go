@@ -111,6 +111,13 @@ func TestRemovingClustersKeepsTheRestAndItsComments(t *testing.T) {
 		{"storage", storageFile, []string{"observability"},
 			"name: storage\nvlan: 4001\nclusters: {}\n",
 			[]string{"observability"}, nil},
+		// A comment that a blank line parts from the entry is not directly above it.
+		{"ingress", "name: ingress\n" + "clusters:\n" + "  # whole list\n" + "\n" + "  ci: {addresses: []}\n" + "  production: {addresses: []}\n",
+			[]string{"ci"},
+			"name: ingress\n" + "clusters:\n" + "  # whole list\n" + "  production: {addresses: []}\n",
+			[]string{"ci"}, nil},
+		{"ingress", betweenTwo, []string{"ci", "production"}, "name: ingress\nclusters: {}\n# below ci\n", []string{"ci", "production"}, nil},
+		{"ingress", betweenTwo, []string{"production", "ci"}, "name: ingress\nclusters: {}\n# below ci\n", []string{"production", "ci"}, nil},
 	} {
 		root := switchProject(t, map[string]string{c.name: c.raw})
 		change, err := RemoveSwitchClusters(root, c.name, c.clusters)
@@ -134,6 +141,9 @@ func TestRemovingClustersKeepsTheRestAndItsComments(t *testing.T) {
 	}
 }
 
+// betweenTwo has a comment below ci that a blank line parts from production.
+const betweenTwo = "name: ingress\n" + "clusters:\n" + "  ci: {addresses: []}\n" + "  # below ci\n" + "\n" + "  production: {addresses: []}\n"
+
 func TestRemovingAClusterDropsOnlyTheCommentsBesideAndDirectlyAboveIt(t *testing.T) {
 	const raw = "name: spare\n" +
 		"clusters:\n" +
@@ -151,7 +161,7 @@ func TestRemovingAClusterDropsOnlyTheCommentsBesideAndDirectlyAboveIt(t *testing
 		"  c: {addresses: []}\n"
 	for cluster, want := range map[string]string{
 		"a": "name: spare\nclusters:\n  # about the whole list\n\n  # below a\n  b:\n    addresses:\n      - ip: 192.0.2.3 # inside b\n        prefix: 32\n        # below b\n  c: {addresses: []}\n",
-		"b": "name: spare\nclusters:\n  # about the whole list\n\n  # about a\n  a: {addresses: []} # beside a\n  # below a\n\n  # below b\n\n  c: {addresses: []}\n",
+		"b": "name: spare\nclusters:\n  # about the whole list\n\n  # about a\n  a: {addresses: []} # beside a\n  # below a\n\n  # below b\n  c: {addresses: []}\n",
 	} {
 		if got := edited(t, "spare", raw, func(d *Declaration) { d.removeClusters([]string{cluster}) }); got != want {
 			t.Errorf("removing %s:\n%s\nwant:\n%s", cluster, got, want)
