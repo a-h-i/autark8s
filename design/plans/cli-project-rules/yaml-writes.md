@@ -90,7 +90,7 @@ The file, the line, why, and a layout that works, as `cluster signal` does today
 
 - **`topology` gives the faults as data:** the place, the kind and the property, from the tree it already walks for its message. A place in a list is given without its number, because a removal moves the numbers. This is the part of iteration 4's findings that 7.2 and 7.3 need, brought forward. References and conflicts stay there.
 - **`project` compares:** a fault the new text has more often than the old refuses the edit, and only that fault is named. The old ones are left, and mentioned.
-- **The case, in one test with one faulty file:** `autark8s.yaml` with a misspelt section. `repo set` to a good URL is written. An edit that puts a number where the schema wants a string is refused, and the message names that alone.
+- **The case, in one test with one faulty file:** `autark8s.yaml` with a misspelt section. `repo set` to a good URL is written. An edit that puts a number where the schema wants a string is refused, and the message names that alone. 7.3 has the same case for `host remove` and `host pull`, on a file with a misspelt `region`.
 - **`cluster signal` and `vswitch cluster`** are no repairs. They go on asking for a file without faults.
 - A kustomization and a Flux entry have no schema of ours. The two checks are all they get.
 
@@ -103,7 +103,7 @@ The file, the line, why, and a layout that works, as `cluster signal` does today
 | vSwitch files    | As today: a regular file with one name. A symbolic link and a second hard link are refused                                                                                                                    | As today, for the save **and** the removal after a cancellation: the same file and bytes, claimed by a rename, looked at again, installed without overwriting. A collision puts it back, or says where the original is |
 | Every other file | A symbolic link is followed once, when the file is opened. The save goes to that target, and refuses if the link leads elsewhere by then. The target is a regular file. A second hard link keeps the old text | The same file and bytes as when it was opened, compared right before a rename puts the new text there                                                                                                                  |
 
-- **Why the vSwitch keeps more:** its commands spend minutes with Robot between reading and saving, and one of them deletes the file. A link would let it change or delete a file nobody named.
+- **Why the vSwitch keeps more:** its commands wait for Robot between reading and saving, and one of them deletes the file. A link would let it change or delete a file nobody named.
 - **Shared mechanics:** both live in `yamledit`: opening, comparing, staging beside the file, and putting it in place. The claim is today's code moved, with its tests.
 - **What the plain save can't detect:** a save by someone else between the comparison and the rename, and a program that holds the old file open and writes to it afterwards. Those writes are lost. The claim closes the first, and not the second. Neither notices that a folder above the file was swapped.
 - **What an adopter can notice:** most writers write in place today. A rename needs a folder that can be written. It keeps the permission bits, and not another owner or an access list.
