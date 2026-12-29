@@ -30,6 +30,7 @@ Each array goes through this by itself, so `/boot` can lose a member while the r
   [    2.926899] md/raid1:md127: active with 2 out of 2 mirrors     <- root
   ```
 
+- **On an installed host,** BIOS or UEFI, `autark8s host prove mirror <host>` prints `FAIL:` and names the array that lacks a member.
 - **In Anaconda's `storage.log`,** under `/var/log/anaconda` on the host and in `/tmp` in the installer. This is the line to look for:
 
   ```text

@@ -42,7 +42,7 @@ ssh root@<ip> 'cat /proc/mdstat; lsblk -o NAME,SERIAL,TYPE,MOUNTPOINTS; journalc
 ssh root@<ip> 'mdadm /dev/md/<array> --add /dev/disk/by-id/<the other drive>-part<n> && mdadm --wait /dev/md/<array>; cat /proc/mdstat'
 ```
 
-- `mdadm: added`, and then `[UU]`. `/boot` takes seconds, once no other array on the same drives syncs.
+- `mdadm: added`, and then `[UU]`. `/boot` takes seconds, once no other array on the same drives syncs. On a mirrored system, `autark8s host prove mirror <host>` then prints `PASS`, on BIOS and on UEFI.
 - **Don't reboot before `boot` and `esp` show `[UU]`.** GRUB and the firmware may read the member that isn't copied yet, and the host then stops at `grub rescue>`.
 - **`mdadm` can't add it, or the array loses it again:** treat the drive as failed.
 
