@@ -9,32 +9,36 @@ A v0.0 project's CLI has no `update`: its first update needs v0.1's or a newer C
 
 ## 1. The first update of an older project
 
-It needs the GitHub CLI (`gh`), installed and logged in. A v0.0 project's CLI doesn't know `update`, so the CLI of the release these docs describe, `@AUTARK8S_TAG@`, is started by hand. From then on, the project's own CLI runs `update`. mise installs it without checking who built it, so check the archive first.
+It needs the GitHub CLI (`gh`), installed and logged in. A v0.0 project's CLI doesn't know `update`, so the CLI of the release these docs describe, `@AUTARK8S_TAG@`, is started by hand. From then on, the project's own CLI runs `update`. Check that the release workflow built the archive before you run it.
 
-1. **Download the CLI's archive** of `@AUTARK8S_TAG@` for your machine (`<os>` is `linux` or `darwin`; `<arch>` is `amd64` or `arm64`):
+1. **Download the CLI's archive** of `@AUTARK8S_TAG@` for your machine (`<os>` is `linux` or `darwin`; `<arch>` is `amd64` or `arm64`) into a fresh private directory:
 
    ```sh
-   gh release download @AUTARK8S_TAG@ --repo a-h-i/autark8s --pattern 'autark8s-*-<os>-<arch>.tar.gz' --dir /tmp/autark8s-cli
+   cli_dir="$(mktemp -d)" &&
+     printf '%s\n' "$cli_dir" &&
+     gh release download @AUTARK8S_TAG@ --repo a-h-i/autark8s --pattern 'autark8s-*-<os>-<arch>.tar.gz' --dir "$cli_dir"
    ```
 
 2. **Verify it** against the release workflow and the release's tag:
 
    ```sh
-   gh attestation verify /tmp/autark8s-cli/autark8s-*-<os>-<arch>.tar.gz --repo a-h-i/autark8s \
+   gh attestation verify "${cli_dir:?}"/autark8s-*-<os>-<arch>.tar.gz --repo a-h-i/autark8s \
      --signer-workflow a-h-i/autark8s/.github/workflows/release.yaml --source-ref refs/tags/@AUTARK8S_TAG@
    ```
 
    - Expected: it exits with status 0 (in a terminal it prints `Verification succeeded!`). Anything else, stop, and don't run it: [a failed check](#what-update-verifies) says what to do.
 
-3. **Run the update with that release's CLI,** from the project's root:
+3. **Unpack and run that CLI** from the project's root, then remove `"$cli_dir"`:
 
    ```sh
-   MISE_MINIMUM_RELEASE_AGE=0 mise exec autark8s@@AUTARK8S_TAG@ -- autark8s update
+   tar -xzf "${cli_dir:?}"/autark8s-*-<os>-<arch>.tar.gz -C "${cli_dir:?}" &&
+     "${cli_dir:?}"/bin/autark8s update &&
+     rm -rf -- "${cli_dir:?}"
    ```
 
-   - `MISE_MINIMUM_RELEASE_AGE=0` is needed because mise waits a day after a release before it installs it, and the project doesn't exempt `autark8s` from that wait until this update writes the setting. It is safe here because step 2 checked the archive.
-   - It must run in the project: outside it, mise doesn't know the `autark8s` name.
    - That run is `update` itself: what section 2 says from its step 2 on is what it does.
+   - If `update` stops, `"$cli_dir"` stays: in a new shell, set `cli_dir=<printed path>` first, then run `"${cli_dir:?}"/bin/autark8s update --continue` or `--abort` instead of the `mise exec` commands it prints, and remove it with `rm -rf -- "${cli_dir:?}"` once the update ends.
+   - If the path is unknown or the directory is gone before you resume, repeat steps 1 and 2 and unpack the archive (`tar -xzf "${cli_dir:?}"/autark8s-*-<os>-<arch>.tar.gz -C "${cli_dir:?}"`) first.
 
 ## 2. The update
 
@@ -113,6 +117,8 @@ give up: mise exec autark8s@v0.2.0 -- autark8s update --abort
 ## 3. Merging, and what moves when
 
 What happens to the branch is yours: merge it, squash it, open a pull request, or leave it. `update` pushes nothing.
+
+Run a cluster's sync with no [Kubernetes upgrade](../procedures/upgrade-kubernetes.md) open: every node runs the file's `kubernetes_version`.
 
 | What                               | Moves when                                                                                                   |
 | ---------------------------------- | ------------------------------------------------------------------------------------------------------------ |

@@ -111,3 +111,28 @@ func TestTheUpdateKeepsARepositoryItHasNoPlaceFor(t *testing.T) {
 		}
 	}
 }
+
+func TestTheUpdateTakesAnImageAutomationFileOnlyWhenItHoldsTheSettings(t *testing.T) {
+	t.Parallel()
+	const data = "IMAGE_AUTOMATION_BRANCH: deploy"
+	for name, tc := range map[string]struct{ branch, refuses string }{
+		"the same settings": {"deploy", ""},
+		"another value":     {"main", automationPath + " exists already: move the IMAGE_AUTOMATION_ keys of " + repoVarsPath + " into it"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			root := v010Repo(t, "REPO_URL: https://github.com/o/p", "REPO_SYNC_URL: ssh://git@github.com/o/p", data)
+			own := "# ours\ndata:\n  IMAGE_AUTOMATION_BRANCH: " + tc.branch + "\n"
+			write(t, root, automationPath, own)
+			_, err := (update.RepoBlock{}).Apply(update.Env{Root: root, Out: io.Discard})
+			if tc.refuses == "" && err != nil || tc.refuses != "" && (err == nil || err.Error() != tc.refuses) {
+				t.Errorf("error %v, want %q", err, tc.refuses)
+			}
+			if got := read(t, root, automationPath); got != own {
+				t.Errorf("the project's own file changed:\n%s", got)
+			}
+			if kept := strings.Contains(read(t, root, repoVarsPath), data); kept != (tc.refuses != "") {
+				t.Errorf("the setting is still in %s: %v", repoVarsPath, kept)
+			}
+		})
+	}
+}

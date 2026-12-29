@@ -46,6 +46,8 @@ One commit, on `main`, not pushed until step 9: a push deploys the Kubernetes pa
 
 ## 7. The VMs
 
+Start with no [Kubernetes upgrade](../procedures/upgrade-kubernetes.md) open: every node runs the file's `kubernetes_version`.
+
 1. **When step 2 put the cluster on a vSwitch:** [put-a-cluster-on-a-vswitch.md](../procedures/put-a-cluster-on-a-vswitch.md), step 4, every part of it. Its plan also creates the new VMs, as below.
 2. **Otherwise:** `autark8s cluster sync <cluster>`. It shows the plan and asks: read it before you answer.
 

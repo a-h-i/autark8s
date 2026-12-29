@@ -198,7 +198,7 @@ kubectl get namespaces --watch
 
 That is how you run it from here: a push to `main` changes what the cluster runs. You have a server with encrypted drives and a firewall, a cluster whose pods reach only what you allow, and secrets that are safe to keep in Git.
 
-## Next steps
+## Where to go next
 
 - [Run your first app](runbooks/add-an-app.md).
 - [Give your apps names and HTTPS certificates](capabilities/dns-and-certificates.md), with public addresses from your provider.
