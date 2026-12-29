@@ -9,7 +9,7 @@
 check_alloy_syntax() {
   local d dir built cm tmp out bad=0
   while IFS=$'\t' read -r _ d dir; do
-    if ! built=$(kustomize build "$dir" 2>&1); then
+    if ! built=$(cluster_build "$dir" 2>&1); then
       echo "$d: kustomize build failed"
       sed 's/^/  /' <<<"$built"
       bad=1

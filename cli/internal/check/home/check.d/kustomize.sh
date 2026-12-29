@@ -22,7 +22,7 @@ check_kustomize() {
     check_kustomize_base "$c" "$tree" || bad=1
   done
   while IFS=$'\t' read -r c d dir; do
-    if ! built=$(kustomize build "$dir" 2>&1); then
+    if ! built=$(cluster_build "$dir" 2>&1); then
       echo "$d: kustomize build failed"
       sed 's/^/  /' <<<"$built"
       bad=1

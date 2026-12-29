@@ -4,8 +4,8 @@
 # file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 # The functions every check may call. `autark8s check` sources this file before a check, in the root of the tree it
-# checks, with REPO_ROOT that root, CHECK_HOME the folder this file is in, under lib/, and CHECK_TREES the folder of the
-# clusters' trees it laid out.
+# checks, with REPO_ROOT that root, CHECK_HOME the folder this file is in, under lib/, CHECK_TREES the folder of the
+# clusters' trees it laid out, and CHECK_BUILDS the folder of what it built of them.
 
 # die <msg>: print the message to stderr and exit 1.
 die() {
@@ -73,6 +73,17 @@ cluster_builds() {
     done
   done
   return 0
+}
+
+# cluster_build <folder>: what kustomize builds of a folder in a cluster's tree. `autark8s check` has built the folders
+# cluster_builds lists, but for one that fails or warns: that one is built here, and says so again.
+cluster_build() {
+  local built=$CHECK_BUILDS/${1#"$CHECK_TREES"/}.yaml
+  if [[ -f $built ]]; then
+    cat -- "$built"
+  else
+    kustomize build "$1"
+  fi
 }
 
 # cluster_substitute <cluster>: stdin with ${VARS} replaced as the layers' postBuild does, from the

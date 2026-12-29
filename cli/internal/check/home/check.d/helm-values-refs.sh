@@ -10,7 +10,7 @@
 check_helm_values_refs() {
   local d dir built have want ref bad=0
   while IFS=$'\t' read -r _ d dir; do
-    if ! built=$(kustomize build "$dir" 2>&1); then
+    if ! built=$(cluster_build "$dir" 2>&1); then
       echo "$d: kustomize build failed"
       bad=1
       continue
