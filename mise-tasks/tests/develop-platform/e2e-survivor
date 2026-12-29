@@ -139,6 +139,7 @@ again() {
 
 dead_said() {
   source "$repo/tests/e2e/deadquorum.sh"
+  e2e_fail() { echo "FAIL $1: $2" && exit 1; }
   plan=$BATS_TEST_TMPDIR/plan talos=module.cluster.module.talos_cluster
   {
     echo "  # $talos.talos_cluster.this will be updated in-place"
@@ -214,7 +215,6 @@ the plan does not end 3 to destroy" ]
 @test "a node that restarted during the sync, or doesn't answer, fails the run" {
   dead_said
   local S_IP=10.32.1.12 E2E_WORK=$BATS_TEST_TMPDIR boot=11111111-2222-3333-4444-555555555555
-  e2e_fail() { echo "FAIL $1: $2" && exit 1; }
   e2e_say() { echo "$1"; }
   e2e_adopter() { echo "$boot"; }
   e2e_deadquorum_boots >"$E2E_WORK/boots"
@@ -226,4 +226,22 @@ the plan does not end 3 to destroy" ]
   e2e_adopter() { return 1; }
   run e2e_deadquorum_running
   [[ $status -eq 1 && $output == "FAIL running: the boot IDs of the nodes that stay cannot be read" ]]
+}
+
+@test "a dropped control plane that is still a node is told from nodes that can't be read" {
+  dead_said
+  local N_DROPS=(small-cp-1) E2E_STAGE=survivor E2E_PROJECT=$BATS_TEST_TMPDIR/dropped
+  mkdir -p "$E2E_PROJECT/topology/clusters"
+  : >"$E2E_PROJECT/topology/clusters/small.yaml"
+  e2e_broken() { return 0; }
+  kubectl() { echo "$said"; }
+  local said='Error from server (NotFound): nodes "small-cp-1" not found'
+  run e2e_deadquorum_dropped
+  [ "$status" -eq 0 ]
+  said=$'NAME         STATUS     ROLES           AGE   VERSION\nsmall-cp-1   NotReady   control-plane   30m   v1.37.4'
+  run e2e_deadquorum_dropped
+  [[ $status -eq 1 && $output == *"FAIL dropped: small-cp-1 is still a node of the cluster" ]]
+  said='Unable to connect to the server: dial tcp 192.0.2.1:6443: connect: connection refused'
+  run e2e_deadquorum_dropped
+  [[ $status -eq 1 && $output == *"FAIL dropped: the nodes cannot be read" ]]
 }

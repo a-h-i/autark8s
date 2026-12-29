@@ -190,7 +190,9 @@ e2e_deadquorum_dropped() {
   done
   for vm in "${N_DROPS[@]}"; do
     answer=$(kubectl --request-timeout=60s get node "$vm" 2>&1 || true)
-    [[ $answer == *NotFound* ]] || e2e_fail dropped "$vm is still a node of the cluster, or the nodes cannot be read"
+    echo "$answer"
+    [[ $'\n'$answer != *$'\n'"$vm "* ]] || e2e_fail dropped "$vm is still a node of the cluster"
+    [[ $answer == *NotFound* ]] || e2e_fail dropped "the nodes cannot be read"
     ! grep -q "$vm" "$E2E_PROJECT/topology/clusters/small.yaml" || e2e_fail dropped "$vm is still in the topology"
   done
 }
