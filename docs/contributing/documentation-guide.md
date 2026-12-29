@@ -30,7 +30,7 @@ Each section answers one kind of question. Put a page where its reader's questio
 
 - It explains a term only when a step needs it and as far as the step needs it, and never says anything untrue to be short.
 - A step holds its own commands. It never sends the reader to another page to finish it.
-- Links wait for "Next steps" at the end, so that nothing leads off the path. Options, alternatives and the reasons for a design live on the pages they belong to.
+- Links wait for "Where to go next" at the end, so that nothing leads off the path. Options, alternatives and the reasons for a design live on the pages they belong to.
 
 Three tests settle most pages:
 
@@ -132,7 +132,7 @@ The measure is the reader, never a count of links, sentences or items: what they
 - **One point per bullet.** A bullet with a condition, an explanation and an exception is split, so that the reader can tell which part is theirs.
 - **The common case comes first.** A rare one comes after it or has a page of its own, so that most readers need not read through it.
 - **A link in the text is for what the reader needs at that point:** each one is a decision whether to leave. None goes back to the page they came from, except from a [stop](runbook-writing-guide.md#a-stop-says-how-to-stop-safely).
-- **Next steps and related concepts go in a `Further reading` list** at the end of the page: the pages this reader is likely to want next, not every related one. A page that has none leaves it out.
+- **Next steps and related concepts go in a `Where to go next` list** at the end of the page: the pages this reader is likely to want next, not every related one. A page that has none leaves it out.
 - **A page that outgrows its subject is cut or divided.** Commands, stop conditions and warnings about lost data stay.
 - **A review says what the reader would miss or get wrong, and where.** "The warning in step 3 comes after the command it guards" can be judged and fixed. A number, or "too long" alone, can't: name what the reader doesn't need.
 

@@ -2,14 +2,15 @@
 
 Brings a running cluster to a newer Kubernetes version. No node reboots and none is drained.
 
-- **Needs:** the cluster running, every node `Ready` and etcd healthy on every control plane ([what the command checks](#what-the-command-checks)). Your age key.
+- **Needs:** the cluster running, every node `Ready` and etcd healthy on every control plane ([what the command checks](#what-the-command-checks)), and no other change of the cluster waiting for a sync. Your age key.
 - **Leaves:** every node on the new version, and each VM's config ISO holding it.
 - **Tested with:** patch upgrades within 1.37. An upgrade to another minor was not run, and several components the platform ships don't list 1.38 yet. The version is your choice.
 - **With one control plane,** the API doesn't answer while its API server restarts.
 
+> **Warning:** from the change in step 1 until step 2 succeeds, sync no other change of the cluster. A `cluster sync` then that changes a machine config gives every node it changes the new version at once, with no order and no check, and the API may stop answering for a short time. A node added or made again then joins on the new version, newer than the API servers. Run step 2 first, or, where every node runs the same version, set `kubernetes_version` back to it.
+
 1. **Change `kubernetes_version`** in `topology/clusters/<cluster>.yaml`, and commit it.
 
-   - Until step 2 is done, and while a node answers, `cluster sync` refuses a plan that changes a node's machine config in any other way or adds a node. Run step 2 first, or, where every node runs the same version, set `kubernetes_version` back to it.
    - To go back a patch on purpose, lower the version and run step 2 right after.
 
 2. **Upgrade,** in the project's root:
@@ -47,10 +48,10 @@ A step that takes more than 10 minutes is stopped, and the command says which on
 If an upgrade stopped halfway and can't go on because a control plane's VM is lost, and etcd still has quorum, replace it on its host:
 
 1. Set `kubernetes_version` back to what the last sync applied, and commit it.
-2. Follow [replacing a control plane](../runbooks/replace-a-control-plane-while-etcd-has-quorum.md). Its plan then changes no machine config, so sync does not refuse it.
+2. Follow [replacing a control plane](../runbooks/replace-a-control-plane-while-etcd-has-quorum.md). Its plan then changes no machine config, and the new node joins on the version the last sync applied.
 3. Set `kubernetes_version` forward again, commit it, and run the upgrade again.
 
-Where that control plane can't be made again on its host, `cluster sync` refuses to take it out of the file, since that changes every other node's machine config. `autark8s cluster tofu <cluster> -- apply` is what is left. It has no guard: every node whose machine config it changes gets the file's version at once, with no order and no check, and the API may stop answering for a short time. Neither way was run after a stopped upgrade.
+Where that control plane can't be made again on its host and the host is gone for good, go to [removing a host that is gone for good](../runbooks/remove-a-host-that-is-gone-for-good.md), with `kubernetes_version` as step 1 above set it; this was not run after a stopped upgrade. Otherwise there are no steps yet: leave the control planes that run as they are, and don't take the lost one out of the file.
 
 When `talosctl` itself fails, the command's last line says only that. What `talosctl` said is above it, with the node's address when it is about one node. If that is about a node's kubelet, look at the kubelet, `<ip>` being the node's address:
 

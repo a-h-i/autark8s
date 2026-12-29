@@ -181,13 +181,13 @@ sfdisk --wipe always --wipe-partitions always /dev/nvme1n1
 udevadm settle
 sfdisk --wipe always --wipe-partitions always /dev/nvme0n1
 udevadm settle
-mdadm --create /dev/md/esp --run --homehost=host-1 --level=1 --raid-devices=2 --metadata=1.0 /dev/nvme1n1p1 /dev/nvme0n1p1
+mdadm --create /dev/md/esp --run --homehost=host-1 --level=1 --raid-devices=2 --metadata=1.0 --bitmap=none /dev/nvme1n1p1 /dev/nvme0n1p1
 wipefs -a /dev/md/esp
 udevadm trigger --settle --action=change /dev/nvme1n1p1 /dev/nvme0n1p1
-mdadm --create /dev/md/boot --run --homehost=host-1 --level=1 --raid-devices=2 --metadata=1.2 /dev/nvme1n1p2 /dev/nvme0n1p2
+mdadm --create /dev/md/boot --run --homehost=host-1 --level=1 --raid-devices=2 --metadata=1.2 --bitmap=none /dev/nvme1n1p2 /dev/nvme0n1p2
 wipefs -a /dev/md/boot
 udevadm trigger --settle --action=change /dev/nvme1n1p2 /dev/nvme0n1p2
-mdadm --create /dev/md/root --run --homehost=host-1 --level=1 --raid-devices=2 --metadata=1.2 /dev/nvme1n1p3 /dev/nvme0n1p3
+mdadm --create /dev/md/root --run --homehost=host-1 --level=1 --raid-devices=2 --metadata=1.2 --bitmap=internal /dev/nvme1n1p3 /dev/nvme0n1p3
 wipefs -a /dev/md/root
 udevadm trigger --settle --action=change /dev/nvme1n1p3 /dev/nvme0n1p3
 udevadm settle" ]
@@ -219,7 +219,7 @@ raid pv.system --device=root --useexisting $luks" ]
   [ "$status" -eq 0 ] || {
     echo "$output"; return 1
   }
-  grep -qx 'mdadm --create /dev/md/root --run --homehost=host-1 --level=1 --raid-devices=3 --metadata=1.2 /dev/nvme1n1p3 /dev/nvme0n1p3 /dev/sda3' "$CALLS"
+  grep -qx 'mdadm --create /dev/md/root --run --homehost=host-1 --level=1 --raid-devices=3 --metadata=1.2 --bitmap=internal /dev/nvme1n1p3 /dev/nvme0n1p3 /dev/sda3' "$CALLS"
   [ "$(sed -n 1p "$STATE/storage.ks")" = "ignoredisk --only-use=nvme1n1,nvme0n1,sda" ]
 }
 
@@ -319,7 +319,7 @@ part pv.system --onpart=sda3 $luks" ]
     [ "$status" -eq 0 ] || {
       echo "$output"; return 1
     }
-    [ "$(sed -n 's/^mdadm --create \([^ ]*\) .* --metadata=[^ ]* /\1 /p' "$CALLS")" = "/dev/md/esp /dev/nvme1n1p1 /dev/sda1
+    [ "$(sed -n 's/^mdadm --create \([^ ]*\) .* --metadata=[^ ]* --bitmap=[^ ]* /\1 /p' "$CALLS")" = "/dev/md/esp /dev/nvme1n1p1 /dev/sda1
 /dev/md/boot /dev/nvme1n1p2 /dev/sda2
 /dev/md/root /dev/nvme1n1p3 /dev/sda3" ]
   done
