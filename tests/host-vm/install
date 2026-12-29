@@ -6,7 +6,7 @@
 # Usage: tests/host-vm/install [--keep] [<scenario>...]
 #
 # Runs the install playbook against throwaway VMs, one for each scenario; with none named, all three:
-#   uefi-mirror-reinstalled  installs it, runs host configure, and installs over it while it runs with a VM on it
+#   uefi-mirror-reinstalled  installs it, runs host configure, proves the mirror, and installs over it while it runs with a VM on it
 #   bios-one-drive           installs it
 #   bios-mirror              installs it, sets it up, proves the mirror, and boots it from each drive
 # tests/host-vm/image installs a UEFI host with one drive, and checks it in the same way.
@@ -187,6 +187,7 @@ for scenario in "${scenarios[@]}"; do
   case $scenario in
     uefi-mirror-reinstalled)
       configure
+      prove_mirror
       install_over
       ;;
     bios-mirror)

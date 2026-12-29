@@ -229,6 +229,9 @@ func Clusters(root string) ([]string, error) { return fileNames(root, ClusterFil
 // Hosts returns the names of the hosts the topology of the project at root has, sorted.
 func Hosts(root string) ([]string, error) { return fileNames(root, HostFile("", "*")) }
 
+// VSwitchNames returns the names of the vSwitches the topology of the project at root has a file for, sorted.
+func VSwitchNames(root string) ([]string, error) { return fileNames(root, VSwitchFile("", "*")) }
+
 // fileNames returns the names, without .yaml, of the files in the project at root that the pattern matches, sorted.
 func fileNames(root, pattern string) ([]string, error) {
 	files, err := fs.Glob(os.DirFS(root), pattern)
