@@ -103,21 +103,22 @@ flowchart TB
       end
       n59[["Read the last lines the installer streamed"]]:::operator
       n60{{"Refuse to reboot a failed install"}}:::refuse
-      n61{{"Refuse to reboot an installer that stopped answering"}}:::refuse
-      n62{{"Refuse to reboot without the new system's host key"}}:::refuse
-      n63[["Let the installer reboot"]]:::operator
-      n64[["Trust only the new system's host key from here on"]]:::operator
+      n61[/"Say what the install repaired"/]:::inform
+      n62{{"Refuse to reboot an installer that stopped answering"}}:::refuse
+      n63{{"Refuse to reboot without the new system's host key"}}:::refuse
+      n64[["Let the installer reboot"]]:::operator
+      n65[["Trust only the new system's host key from here on"]]:::operator
     end
-    subgraph p65 ["Prove the installed system answers"]
-      n66["Wait for the installed system"]:::step
-      n67["Read what answers"]:::step
-      n68[["Write the new host key to known_hosts"]]:::operator
-      n69[/"Say what comes next"/]:::inform
+    subgraph p66 ["Prove the installed system answers"]
+      n67["Wait for the installed system"]:::step
+      n68["Read what answers"]:::step
+      n69[["Write the new host key to known_hosts"]]:::operator
+      n70[/"Say what comes next"/]:::inform
     end
   end
-  subgraph p70 ["Always, at the end"]
-    n71["Stop the stream of the installer's logs"]:::step
-    n72[["Remove this run's known_hosts file and what it streamed"]]:::operator
+  subgraph p71 ["Always, at the end"]
+    n72["Stop the stream of the installer's logs"]:::step
+    n73[["Remove this run's known_hosts file and what it streamed"]]:::operator
   end
   n1 --> n4
   n4 --> n5
@@ -168,10 +169,11 @@ flowchart TB
   n61 --> n62
   n62 --> n63
   n63 --> n64
-  n64 -->|"not a dry run"| n66
-  n66 --> n67
+  n64 --> n65
+  n65 -->|"not a dry run"| n67
   n67 --> n68
   n68 --> n69
-  n69 --> n71
-  n71 --> n72
+  n69 --> n70
+  n70 --> n72
+  n72 --> n73
 ```

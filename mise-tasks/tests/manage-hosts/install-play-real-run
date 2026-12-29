@@ -78,8 +78,23 @@ $addr1 ssh-ed25519 AAAAnewsystem" ]
     echo "$output" | tail -n 30; return 1
   }
   grep -qx 'system_drives=(ata-EXAMPLE_HDD_6TB_S0000001 ata-EXAMPLE_HDD_6TB_S0000002)' "$STUB_SERVER/ks.cfg"
+  grep -qx 'array_numbers=(1 2 3)' "$STUB_SERVER/ks.cfg"
   [ -e "$STUB_SERVER/jumped" ]
   [ -e "$STUB_SERVER/released" ]
+  [[ "$output" != *"Say what the install repaired"*"install: "* ]]
+}
+
+@test "an install that added a member of the mirror back says so" {
+  scenario_mirror
+  STUB_POST_LOG='Complete!
+install: the array of /boot had lost /dev/sdb2, on the drive ata-B: added back
+' play --limit host-2 -e "luks_passphrase=$sentinel" -e install_installer_wait=1 \
+    -e install_install_wait=1 -e install_reboot_wait=1 -e install_jump_poll=0.1
+  [ "$status" -eq 0 ] || {
+    echo "$output" | tail -n 30; return 1
+  }
+  [ -e "$STUB_SERVER/released" ]
+  [[ "$output" == *"install: the array of /boot had lost /dev/sdb2, on the drive ata-B: added back"* ]]
 }
 
 @test "secret never in output: at -vvvv --diff, the passphrase is in no output and in no file but the kickstart in the server's memory" {
