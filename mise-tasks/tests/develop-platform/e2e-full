@@ -120,7 +120,7 @@ stage() {
   stage
   kubectl() { echo '/hosts {"text": "*e2e hosts metric*"}'; }
   e2e_full_alerted hosts "e2e hosts metric"
-  run e2e_full_alerted 'observability|small' "e2e hosts metric"
+  run e2e_full_alerted small "e2e hosts metric"
   [ "$status" -ne 0 ]
   run e2e_full_alerted hosts "e2e cluster metric"
   [ "$status" -ne 0 ]

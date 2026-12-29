@@ -8,4 +8,9 @@ custom:
   Title: |-
     An ingest cluster that is not called `observability` shows its own data in Grafana and delivers its own alerts.
   Action: |-
-    if your ingest cluster has another name and you gave the tenant `observability` an Alertmanager config, take that config out. The rules written there before stay, and its `Watchdog` would go on reaching your dead man's switch. To go on reading the old data in Grafana, keep or add `observability` in `OBSERVABILITY_CLUSTER_TENANTS` of `apps/lgtm/grafana-patch.yaml`. If you patched Mimir's default `compactor_blocks_retention_period`, it now holds for the tenant `observability` too: to keep 30 days there, state it under `runtimeConfig.overrides` before you update.
+    nothing, if your ingest cluster is called `observability`, unless you patched Mimir's default `compactor_blocks_retention_period`: it now holds for that tenant too, so to keep 30 days there, state it under `runtimeConfig.overrides` before you update. If your ingest cluster has another name:
+
+    - **Before you update,** copy each limit and retention you set for the tenant `observability` in Mimir, Loki or Tempo to the cluster's name, and point a data source or a Radar header of your own at that name.
+    - **After it,** delete the rules left in the tenant `observability`, or they go on firing there. With the header `X-Scope-OrgID: observability`, `GET /prometheus/config/v1/rules` on the Service `mimir-gateway` and `GET /loki/api/v1/rules` on the Service `loki`, both in the namespace `lgtm`, list them by rule namespace. `DELETE` on the same path with `/<rule namespace>` after it, its slashes written as `%2F`, deletes one.
+    - **Then** take out the Alertmanager config, if you gave that tenant one. Until its rules are gone, its `Watchdog` goes on reaching your dead man's switch.
+    - **To go on reading the old data in Grafana,** keep or add `observability` in `OBSERVABILITY_CLUSTER_TENANTS` of `apps/lgtm/grafana-patch.yaml`.
