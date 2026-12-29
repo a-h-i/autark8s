@@ -286,7 +286,7 @@ func (l *commandLine) servers() *cobra.Command {
 				`  {"cpu": "Intel Core i7-6700", "memory_gib": 16, "drives": [{"type": "nvme", "capacity_gib": 512}]}`),
 		l.leaf(l.serverCommand, "ls [--namespace <name>] [--json]", "list servers", "List every server, or one namespace's."),
 		l.leaf(l.serverCommand, "show <name-or-id> [--namespace <name>] [--json]", "show one server", "Show one server in full."),
-		l.textLeaf(l.logCommand, "console <name-or-id> [--namespace <name>] [-f]", "read a server's serial console",
+		l.textLeaf(l.serverLogs, "logs <name-or-id> [--namespace <name>] [-f]", "read a server's log",
 			"Show the last 100 lines of a server's serial console, even after it stops.\n"+
 				"If the VM failed, show its journal first. Output may contain secrets."),
 		l.leaf(l.serverCommand, "stop <name-or-id> [--namespace <name>] [--json]", "shut a server down",
@@ -337,7 +337,7 @@ func (l *commandLine) services() *cobra.Command {
 				"This clears the session token and S3 endpoint override. You lose your AWS profile until you close this shell.\n\n"+
 				"In a terminal:\n  settings=$(autark8s-dev service env s3 --namespace dev) && eval \"$settings\"\n\n"+
 				"In a POSIX shell script:\n  settings=$(autark8s-dev service env s3 --namespace dev) || exit 1\n  eval \"$settings\""),
-		l.textLeaf(l.logCommand, "logs "+kinds+" --namespace <name> [-f]", "read a service's log",
+		l.textLeaf(l.serviceLogs, "logs "+kinds+" --namespace <name> [-f]", "read a service's log",
 			"Show the last 100 journal entries of a service, even after it stops or fails. Output may contain secrets."),
 		l.leaf(l.serviceCommand, "stop "+kinds+" --namespace <name> [--json]", "stop a service",
 			"Stop a namespace's service; the ACME service stops with the DNS service."),

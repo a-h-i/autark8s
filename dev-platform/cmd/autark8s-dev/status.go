@@ -65,7 +65,7 @@ func showStatus(w io.Writer, ns protocol.Namespace, servers []protocol.Server, s
 		switch state {
 		case string(protocol.VMRunning):
 			if network == "up" {
-				login = "ssh root@" + s.Address.String()
+				login = sshCommand(s)
 			}
 		case string(protocol.ServerCreating):
 			actions = append(actions, fmt.Sprintf("%s is being created. If interrupted: autark8s-dev server start %s", name, s.ID))
@@ -74,7 +74,7 @@ func showStatus(w io.Writer, ns protocol.Namespace, servers []protocol.Server, s
 		case string(protocol.VMStopped):
 			actions = append(actions, fmt.Sprintf("%s is stopped: autark8s-dev server start %s", name, s.ID))
 		case string(protocol.VMFailed):
-			actions = append(actions, fmt.Sprintf("%s failed: autark8s-dev server console %s", name, s.ID))
+			actions = append(actions, fmt.Sprintf("%s failed: autark8s-dev server logs %s", name, s.ID))
 		}
 		fmt.Fprintf(table, "%s\t%s\t%s\t%s\n", s.ID, orNone(s.Name), state, login)
 	}

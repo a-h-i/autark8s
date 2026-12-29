@@ -25,7 +25,7 @@ import (
 // A terminal sends Ctrl+C to every process in its foreground group.
 func TestInterruptConsole(t *testing.T) {
 	if os.Getenv("AUTARK8S_TEST_CONSOLE") == "1" {
-		os.Args = []string{"autark8s-dev", "server", "console", "srv-7f3a", "-f"}
+		os.Args = []string{"autark8s-dev", "server", "logs", "srv-7f3a", "-f"}
 		main()
 		return
 	}
