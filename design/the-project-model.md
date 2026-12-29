@@ -45,7 +45,7 @@ A project holds three kinds of thing. Put in logical terms, the files you write 
 
 A cluster, a host and a vSwitch are each a file under `topology/`, and the file name is its name. One rule in `cli/internal/topology/` says what that name may be, and every command that takes one asks it. `host capacity` and the shell checks read the files on their own, and don't.
 
-- **The grammar** is lower-case letters, digits and dashes, starting with a letter. The three schemas hold the same pattern, and a test runs names through both.
+- **The grammar** is lower-case letters, digits and dashes, starting with a letter. The three schemas hold the same pattern, as does the project schema for the keys of `clusters`, and tests run names through both.
 - **A `name` is what YAML resolves it to,** and it must be a string: an alias is followed, and a bare `true` or `null` is no string, so the starters quote those.
 - **A file's `name` is its file name.** A file that says another, or none, is refused where a command takes a fact from it, also by `host pull` and `host remove`. Either name may be the wrong one, so a person corrects it.
 - **A bad name is refused before the file is read,** and before any host, cluster or provider is asked.
@@ -61,6 +61,17 @@ A cluster, a host and a vSwitch are each a file under `topology/`, and the file 
   - `autark8s`: `kubernetes/autark8s/` is where Flux lays the platform's files, so the tree of no cluster could be laid out.
   - **Rejected:** quoting in the platform's manifests, which costs a change to every manifest that takes the name whole, for names nobody has asked for; and quoting in the starters only, which leaves `cluster add true` failing `check`.
 - **Rejected:** a check at the command line, which internal callers would bypass; a rename step in `update`, which can't change the names of VMs that run; a typed name in every signature, for a rule that one lookup holds.
+
+### Where `autark8s.yaml` names a cluster
+
+`observability.ingest.cluster` and the keys of `clusters` follow the same rule. The ingest's cluster starts the ingest's default address, so it must also be a part of a host name: at most 63 characters, ending in a letter or a digit. A cluster it names need not exist yet. The rule, its words and the way out are in `topology`, and `project` asks for them.
+
+- **A bad ingest name stops every command that reads the ingest,** with the way out: `observability set` or `observability unset`. `set` checks the new name, and `update` checks an ingest it has to state itself, which it stops on where the name or the address can't be one.
+- **`observability set` and `unset` don't judge the old name,** which they replace, and print it quoted when it could act on a terminal. They still check the old `url`, since they print the address and a refused one could hold a password.
+- **A bad key under `clusters` stops no command, only `check`.** A refusal would stop someone who is taking an admin's access away, for a key that harms nothing. Renaming the key alone would leave the cluster's secrets without their rule in `.sops.yaml`, so its line says to edit only a stray key.
+- **`update` reads the stated ingest strictly.** v0.2.3 states none, so only the name it finds itself can be bad.
+- **`check` gives the key, the rule and the way out,** one line for each bad name. **Rejected:** the schema's own lines, which give neither the rule nor the way out.
+- **`set` takes `hosts`, `autark8s` and the nine names YAML can misread,** which `cluster add` refuses at creation only: a cluster may have such a name already, and telling the two apart is a rule for names nobody has asked for.
 
 ## Files the commands start
 

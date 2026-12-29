@@ -479,3 +479,55 @@ func TestTwoLocalWritersStopTheUpdateUntilThePersonStatesTheIngest(t *testing.T)
 		autark8s(t, "--project", root, "cluster", "sync", c, "--check")
 	}
 }
+
+func TestAnIngestThatCannotBeOneStopsTheUpdateBeforeItIsWritten(t *testing.T) {
+	t.Parallel()
+	const (
+		rule   = "a part of a host name has at most 63 characters and ends in a letter or a digit"
+		named  = "the cluster mon- has Alloy's local writer, and \"mon-\" can't be the ingest: its default address starts with the cluster's name, and " + rule + ": state where the telemetry goes, as `observability: {ingest: {url: "
+		badURL = "observability:\n  base_remote_url: http://old.example.com\n"
+		wrong  = "the address the project sends to today can't be the ingest's: observability.ingest.url must be https://<host>[/<path>], with no port, query or trailing slash: state where the telemetry goes, as `observability: {ingest: {"
+	)
+	for name, c := range map[string]struct {
+		settings string
+		clusters map[string]alloyCluster
+		why      string
+	}{
+		"a name":                  {"", map[string]alloyCluster{"mon-": local}, named + "https://observability.infra.example.com}}`"},
+		"a name and a bad url":    {badURL, map[string]alloyCluster{"mon-": local}, named + "https://<host>}}`"},
+		"a bad url, local writer": {badURL, map[string]alloyCluster{"mon": local}, wrong + "cluster: mon, url: https://<host>}}`"},
+		"a bad url, no writer":    {badURL, map[string]alloyCluster{"ci": remote}, wrong + "url: https://<host>}}`"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			root := v023Project(t, v023Settings+c.settings, c.clusters)
+			before := read(t, root, "autark8s.yaml")
+			_, files, err := stateIngest(t, root)
+			var stop *update.Stop
+			if !errors.As(err, &stop) {
+				t.Fatalf("got %v, want a stop", err)
+			}
+			if want := []update.Unsettled{{File: "autark8s.yaml", Why: c.why}}; !slices.Equal(stop.Files, want) {
+				t.Errorf("stops with %+v, want %+v", stop.Files, want)
+			}
+			if got := read(t, root, "autark8s.yaml"); len(files) > 0 || got != before {
+				t.Errorf("changed %v:\n%s", files, got)
+			}
+		})
+	}
+}
+
+func TestTheUpdateGoesOnOnceTheIngestItCouldNotNameIsStated(t *testing.T) {
+	t.Parallel()
+	root := v023Project(t, v023Settings, map[string]alloyCluster{"mon-": local})
+	if _, _, err := stateIngest(t, root); err == nil {
+		t.Fatal("not stopped")
+	}
+	write(t, root, "autark8s.yaml", v023Settings+"observability:\n  ingest: {url: https://observability.infra.example.com}\n")
+	var out bytes.Buffer
+	if _, err := (update.ObservabilityIngest{}).Continue(update.Env{Root: root, Out: &out}); err != nil {
+		t.Fatalf("%v\n%s", err, out.String())
+	}
+	if got := read(t, root, ownFile("mon-")); got != local.kustomization() {
+		t.Errorf("mon-:\n%s", got)
+	}
+}

@@ -124,6 +124,9 @@ func validate(path string, raw []byte, schema func() (*jsonschema.Schema, error)
 		if wrongName != nil {
 			lines = withoutName(lines)
 		}
+		if path == "autark8s.yaml" {
+			lines = sayBadNames(value, lines)
+		}
 		if len(lines) == 0 {
 			return nil, wrongName
 		}

@@ -53,6 +53,23 @@ func CheckName(kind Kind, name string) error {
 	return &NameError{fmt.Sprintf("%q is not a %s's name: lower-case letters, digits and dashes, starting with a letter", name, kind)}
 }
 
+// hostLabel is what one part of a host name can be.
+var hostLabel = regexp.MustCompile(`^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$`)
+
+// IngestWayOut follows the refusal of an ingest's cluster that is in autark8s.yaml already.
+const IngestWayOut = "; name another with `autark8s observability set --cluster <name> [--url <url>]`, or, if no cluster needs Alloy or LGTM, drop the ingest with `autark8s observability unset`"
+
+// CheckIngestName refuses a name that observability.ingest.cluster can't hold.
+func CheckIngestName(name string) error {
+	if err := CheckName(ClusterKind, name); err != nil {
+		return err
+	}
+	if hostLabel.MatchString(name) {
+		return nil
+	}
+	return &NameError{fmt.Sprintf("%q can't be the ingest: its default address starts with the cluster's name, and a part of a host name has at most 63 characters and ends in a letter or a digit", name)}
+}
+
 // CheckFile refuses a bad file name, and then a `name` in raw that is not the file's. A file that is no YAML passes.
 func CheckFile(kind Kind, name string, raw []byte) error {
 	if err := CheckName(kind, name); err != nil {
