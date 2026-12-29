@@ -7,7 +7,7 @@ How a project states its DNS, and what `autark8s cluster sync` makes from it: ea
 1. **State it in `autark8s.yaml`,** once for the project: your domain, the providers and app zones under `dns`, and your ACME DNS-01 issuers under `certificates.issuers` ([below](#autark8syaml)). Sync writes the domain as `DNS_DOMAIN` and, when `letsencrypt-dns01.acme.email` is set, the address as `ACME_EMAIL` ([below](#dns_domain-and-acme_email)).
 2. **Add the cluster's `api_hostname`** below `<cluster>.<dns.infra.zone>`, such as `k8s.ci.infra.example.com`, in the cluster's topology file.
 3. **Pin each provider's driver** in `mise.toml`, make its credentials file, and fill it in ([below](#the-drivers-and-their-credentials)).
-4. **State it in the cluster's file:** the app zones it writes, and the writer it writes them as ([below](#the-clusters-file)).
+4. **State it in the cluster's file:** the app zones it writes, the writer it writes them as, and the ACME issuer(s) it selects under `certificates.issuers` ([below](#the-clusters-file)).
 5. **Run the dry run,** `autark8s cluster sync <cluster>`. It shows each change to the DNS by zone, the files that would change and OpenTofu's plan. It names the writer file the cluster lacks: `dns: no external-dns or DNS-01 solver for <provider>: it has no kubernetes/<cluster>/controllers/dns-<provider>.sops.yaml …`.
 6. **Make the writer file** ([below](#the-clusters-records-and-certificates)), then run `autark8s cluster sync <cluster> --apply`.
 7. **Commit and push.** Flux applies the files.
@@ -73,6 +73,8 @@ dns:
   app_zones: [apps.example.com] # names from autark8s.yaml's dns.zones
   writers:
     main: arn:aws:iam::123456789012:user/autark8s-ci # the identity the provider's driver grants the zones to
+certificates:
+  issuers: [letsencrypt-dns01] # issuers from autark8s.yaml's certificates.issuers (or selfsigned)
 ```
 
 - **`dns.writers.<provider>`** is an identity you made at the provider for the cluster, in the form its driver takes: an Azure service principal's object id, an IAM user's ARN, a Google service account's email. Sync grants it each zone the cluster writes at that provider, and never revokes a grant.
