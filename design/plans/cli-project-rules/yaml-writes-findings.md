@@ -1,6 +1,6 @@
 # One way to write YAML: findings
 
-What [yaml-writes.md](yaml-writes.md) rests on, read from `main` at `3f04c46d` and from #1842 at `804d9e48`. Paths are below `cli/internal/`. Losses marked "run" were seen with a throwaway test or the built CLI, outside the repository. Two independent reviews checked this page against the code, and what they found is worked in.
+What [yaml-writes.md](yaml-writes.md) rests on, read from `main` at `3f04c46d` and from #1842 at `804d9e48`. Paths are below `cli/internal/`. Losses marked "run" were seen with a throwaway test or the built CLI, outside the repository. Three independent reviews checked this page against the code, and what they found is worked in.
 
 In short: six ways to write, and the most used one, the library's encoder, changes lines nobody touched. The library can't be told otherwise.
 
@@ -95,6 +95,27 @@ Seen by command (run):
 **Removals differ on the comment directly above,** each with a test that holds it: #1842 and `kustomization.Remove` take it, `cluster signal remove` and `observability unset` keep it.
 
 **What `cluster signal` takes today** (run): any entry of a list in brackets over several lines, the last included; an empty `[]`, filled inside its brackets; a list with an alias in it, for adding another entry; Windows line ends, a lone CR, and text beyond ASCII. It also removes an anchored entry of a block list that nothing uses, and takes a file with U+2028 in it. It refuses a list that is an alias, an anchored entry that is in use, an anchored entry in brackets on one line, and an empty `telemetry:`. It adds to a list that has an anchor. It does not check the schema: a file with an unknown key at the top is edited.
+
+## What #1842 takes and refuses
+
+Run on `804d9e48`, with `ci` removed or `staging` added:
+
+| The file                                                 | #1842                                                   |
+| -------------------------------------------------------- | ------------------------------------------------------- |
+| `{ name: ingress, clusters: {} }`, adding                | Taken, and stays in braces                              |
+| `clusters: &group` with `ci` alone                       | Taken: `clusters: &group {}`                            |
+| An anchor on the removed entry                           | Taken                                                   |
+| A key twice inside the removed entry                     | Taken                                                   |
+| A key twice inside another entry                         | Refused by the schema check: `invalid YAML near line 3` |
+| UTF-16 with a byte order mark                            | Taken, and written as UTF-8                             |
+| UTF-8 with a byte order mark                             | Taken, and the mark is dropped                          |
+| `? production`, removed                                  | Taken                                                   |
+| Comments inside the entry                                | Go. One below its last child stays                      |
+| `clusters: {ci: {addresses: []}} # group`                | Taken, and the comment stays                            |
+| Two clusters with a comment between them, in both orders | Taken, with the same result                             |
+| Mixed line ends                                          | Refused                                                 |
+
+A save without `Prepare` fails with `declaration was not prepared`.
 
 ## Where commands differ on links, and on stopping
 

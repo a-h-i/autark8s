@@ -1,24 +1,23 @@
 # Open questions
 
-For the maintainer. All three are about [iteration 7.1](yaml-writes.md#71-the-module-with-the-clusters-of-a-vswitch): `vswitch cluster add` and `remove`. What the later parts ask is [listed there](yaml-writes.md#questions-that-wait-with-them), and waits for 7.1.
+For the maintainer. Both are about [iteration 7.1](yaml-writes.md#71-the-module-with-the-clusters-of-a-vswitch): `vswitch cluster add` and `remove`. What the later parts ask is [listed there](yaml-writes.md#questions-that-wait-with-them), and waits for 7.1.
 
-## 1. May a first edit change lines nobody asked to change?
+## 1. Is 7.1 built?
 
-- **a. No (recommended).** Costs a text editor in `yamledit`. It replaces about 230 lines of #1842, and may come out longer than they are. Some layouts are refused.
-- **b. Yes, the file is reformatted.** Costs nothing: #1842 does this, and refuses when a comment or a value would be lost. Blank lines and aligned blocks go, and Prettier, which the starter configures, writes the file differently again. If this is the answer, 7.1 is not built, and the four faults are all that is left of the iteration for now.
+- **a. Yes (recommended).** A first edit changes no line nobody asked to change. A layout the module can't keep is refused, with the place and what to write by hand. It is also the trial that shows whether the other files should follow. It costs:
+  - **A text editor in `yamledit`.** It replaces about 230 lines of #1842, and may come out longer than they are.
+  - **Two layouts #1842 takes today are refused:** a file that is not UTF-8, and a removed cluster written with `? ci`. Mixed line ends are refused by both.
+  - **Two ways to edit one file, for a while.** `hetzner vswitch sync` goes on reformatting the file that `vswitch cluster add` keeps, until it is moved too.
+  - **A decision on #1842 changes.** Its scenarios turned a text edit down for these two commands, and write the file as `sync` does. They expected this module to replace that later.
+- **b. No.** #1842's way stays: a first edit reformats the file, and is refused when a comment or a value would be lost. Only [the four faults](yaml-writes.md#faults-to-fix-now) are fixed. It costs no new code. Blank lines and aligned blocks go, and Prettier, which the starter configures, writes the file differently again, so the change can come back at each edit.
 
-## 2. What happens to a layout the module can't change?
+There is no third way that reformats only the hard layouts: the result would fail the check that untouched lines stay, and mixed line ends would be refused all the same.
 
-For example a file with mixed line ends.
+## 2. Does the comment directly above a removed cluster go with it?
 
-- **a. It is refused, and the adopter edits by hand (recommended).** The message gives the line and the reason. Costs the adopter that edit. For these two commands it is the whole job, because they change one file and nothing else.
-- **b. The library reformats that file.** Fewer refusals, not none: what it writes needs the same checks. Costs two ways of writing to keep, and whether a file is reformatted then depends on its layout.
+What is beside and inside the entry goes, and a comment with a blank line below it stays. That a comment **inside** goes makes scenario 4 of #1842 clear, which names only those beside and directly above. #1842 does it already.
 
-## 3. Which comments go with a removed cluster?
-
-What is beside and inside the entry goes with it, and a comment with a blank line below it stays. The question is the comment **directly above**.
-
-- **a. It goes (recommended).** It nearly always speaks of that cluster, and #1842 does this. Costs a heading written directly above the first cluster, which can't be told from that cluster's own comment. A blank line below the heading keeps it:
+- **a. It goes (recommended).** It nearly always speaks of that cluster, and scenario 4 says so. It costs a heading written directly above the first cluster, which can't be told from that cluster's own comment. A blank line below the heading keeps it:
 
   ```yaml
   clusters:
@@ -28,4 +27,4 @@ What is beside and inside the entry goes with it, and a comment with a blank lin
     ci: { addresses: [] }
   ```
 
-- **b. It stays.** Nothing a person wrote is lost. Costs a note about a removed cluster that then stands above the next one, and reads as if it were about that.
+- **b. It stays.** No comment above an entry is lost; those beside and inside still go. It costs a change to scenario 4, which is approved, and a note about a removed cluster that then stands above the next one and reads as if it were about that.
