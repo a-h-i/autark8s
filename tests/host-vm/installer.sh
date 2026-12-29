@@ -235,7 +235,7 @@ install_lose_member() {
     sleep 5
   done
   member=$(standin_ssh readlink -e "/dev/disk/by-id/$(vm_drive_id "${HOST_VM_SYSTEM_SERIALS[0]}")-part2") \
-    && standin_ssh "mdadm /dev/md/boot --fail $member --remove $member && cat /proc/mdstat" >"$state/member-lost.log" 2>&1 \
+    && standin_ssh "mdadm /dev/md/boot --fail $member && timeout 30 sh -c 'until mdadm /dev/md/boot --remove $member; do sleep 0.2; done' && cat /proc/mdstat" >"$state/member-lost.log" 2>&1 \
     && echo "the array of /boot had lost $member," >"$state/member-lost"
 }
 
