@@ -512,7 +512,7 @@ It is the namespace's object storage, for OpenTofu's state and any client of S3.
 - **Its names are `s3.<suffix>` and `*.s3.<suffix>`,** whatever zones the namespace has. A bucket answers at `https://s3.<suffix>:9000/<bucket>` and at `https://<bucket>.s3.<suffix>:9000`. The engine adds the two records at each start, pointing to the gateway, and `service rm s3` removes them, which needs the DNS service running.
 - **Its certificate** is for those two names and no address, from the namespace's ACME service, and is served with the whole chain below the root. A start with under 10 days left gets a new one, and restarts RustFS, which reads its certificate only as it starts.
 - **A running service does not renew its certificate,** which lasts 30 days. One that runs that long without a start serves a certificate that ended: clients refuse it, and OpenTofu cannot reach its state, until `service start s3`, which also works on a running service. `service ls` then shows it as `running, its certificate ended`.
-- **One key pair per namespace,** made by the engine at the first start. `service show s3` prints the endpoint and the pair. No list, log or failure carries the secret key, and it is in no command line or environment: RustFS reads it from a file of the user's alone. RustFS refuses a request with another key, and one with none. Without a key it answers only its health paths, and an empty list of its sign-in providers.
+- **One key pair per namespace,** made by the engine at the first start. `service show s3` prints the endpoint and the pair. `service env s3` prints shell exports including the secret key. After `eval`, programs started from that shell inherit it. No list, log or failure carries the secret key. RustFS reads it from a file only the user can read. RustFS refuses a request with another key, and one with none. Without a key it answers only its health paths, and an empty list of its sign-in providers.
 - **Buckets are RustFS's own,** and the engine's record holds none: `bucket ls` lists what a client made through S3 too. The bucket commands need the service running.
   - **`bucket add`** makes a bucket, named by 3 to 63 lower-case letters, digits and hyphens. A name with a dot is refused, since the certificate covers one label. Adding a bucket that exists changes nothing.
   - **`--object-lock`** makes it with object lock, which turns its versioning on. `bucket add` refuses to change it on a bucket that exists. A client can still turn it on later through S3, on a bucket whose versioning is on, as AWS allows.
@@ -738,6 +738,7 @@ autark8s-dev vswitch detach <id> <server id> [--json]
 autark8s-dev vswitch rm <id> [--json]
 
 autark8s-dev service ls [--namespace <name>] [--json]
+autark8s-dev service env s3 --namespace <name>
 autark8s-dev service show dns|git|acme|s3|registry|oidc --namespace <name> [--json]
 autark8s-dev service logs dns|git|acme|s3|registry|oidc --namespace <name> [-f]
 autark8s-dev service stop dns|git|acme|s3|registry|oidc --namespace <name> [--json]
@@ -816,10 +817,7 @@ And an S3 service with a bucket, read with the AWS CLI:
 autark8s-dev service start s3 --namespace dev
 autark8s-dev bucket add state --namespace dev
 autark8s-dev bucket set state --namespace dev --versioning on
-s3=$(autark8s-dev service show s3 --namespace dev --json)
-export AWS_REGION=us-east-1
-export AWS_ENDPOINT_URL=$(jq -r .endpoint <<<"$s3") AWS_CA_BUNDLE=/etc/ssl/certs/ca-certificates.crt
-export AWS_ACCESS_KEY_ID=$(jq -r .access_key.id <<<"$s3") AWS_SECRET_ACCESS_KEY=$(jq -r .access_key.secret <<<"$s3")
+eval "$(autark8s-dev service env s3 --namespace dev)"
 aws s3 ls s3://state
 ```
 

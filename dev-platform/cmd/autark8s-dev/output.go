@@ -9,12 +9,14 @@ import (
 	"fmt"
 	"io"
 	"net/netip"
+	"os"
 	"path/filepath"
 	"slices"
 	"strings"
 	"text/tabwriter"
 	"time"
 
+	"github.com/a-h-i/autark8s/dev-platform/internal/rootca"
 	"github.com/a-h-i/autark8s/dev-platform/protocol"
 )
 
@@ -408,4 +410,27 @@ func shortKey(key string) string {
 		short += " " + strings.Join(fields[2:], " ")
 	}
 	return short
+}
+
+func showS3Env(w io.Writer, s protocol.Service) error {
+	if s.Endpoint == "" || s.AccessKey == nil || s.AccessKey.ID == "" || s.AccessKey.Secret == "" {
+		return fmt.Errorf("the S3 service did not supply its endpoint and key pair")
+	}
+	bundle := rootca.FedoraBundle
+	_, err := os.Stat(bundle)
+	if os.IsNotExist(err) {
+		bundle = rootca.DebianBundle
+		_, err = os.Stat(bundle)
+	}
+	if err != nil {
+		return err
+	}
+	quote := func(value string) string { return "'" + strings.ReplaceAll(value, "'", "'\\''") + "'" }
+	_, err = fmt.Fprintf(w, `export AWS_ENDPOINT_URL=%s
+export AWS_REGION='us-east-1'
+export AWS_ACCESS_KEY_ID=%s
+export AWS_SECRET_ACCESS_KEY=%s
+export AWS_CA_BUNDLE=%s
+`, quote(s.Endpoint), quote(s.AccessKey.ID), quote(s.AccessKey.Secret), quote(bundle))
+	return err
 }

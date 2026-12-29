@@ -290,6 +290,9 @@ func (l *commandLine) services() *cobra.Command {
 				"address and its known_hosts line; for ACME the URL of its directory and the root its certificates chain to;\n"+
 				"for S3 its endpoint and the namespace's key pair, secret included; for the registry its endpoint, and the user\n"+
 				"and password a push or a delete needs; for OIDC its issuer's URL and the root."),
+		l.textLeaf(serviceCommand, "env s3 --namespace <name>", "set up a shell for S3",
+			"Print shell exports for the S3 endpoint, region, key pair and workstation CA bundle. Output includes the secret key.\n"+
+				"Use eval \"$(autark8s-dev service env s3 --namespace dev)\" in a POSIX shell."),
 		l.textLeaf(l.logCommand, "logs "+kinds+" --namespace <name> [-f]", "read a service's log",
 			"Show the last 100 journal entries of a service, even after it stops or fails. Output may contain secrets."),
 		l.leaf(serviceCommand, "stop "+kinds+" --namespace <name> [--json]", "stop a service",

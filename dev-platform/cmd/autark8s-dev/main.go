@@ -306,7 +306,7 @@ func serviceCommand(command string, flags *pflag.FlagSet) request {
 				return showServices(w, asJSON, protocol.ServiceList{Services: services}, services)
 			}, err
 		}
-		if len(names) != 1 || !slices.Contains([]string{"show", "start", "stop", "rm"}, command) {
+		if len(names) != 1 || !slices.Contains([]string{"show", "env", "start", "stop", "rm"}, command) {
 			return nil, errUsage
 		}
 		if namespace == "" {
@@ -314,6 +314,12 @@ func serviceCommand(command string, flags *pflag.FlagSet) request {
 		}
 		kind := protocol.ServiceKind(names[0])
 		switch command {
+		case "env":
+			if kind != protocol.ServiceS3 {
+				return nil, errUsage
+			}
+			s, err := client.Service(ctx, namespace, kind)
+			return func(w io.Writer, _ bool) error { return showS3Env(w, s) }, err
 		case "show":
 			return shown(client.Service(ctx, namespace, kind))
 		case "start":

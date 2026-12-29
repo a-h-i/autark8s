@@ -13,6 +13,7 @@ import (
 	"net/http"
 	"net/netip"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -913,5 +914,36 @@ func TestRecordCommands(t *testing.T) {
 		if status != 0 || stderr != "" || json.Compact(&compact, []byte(out)) != nil || compact.String() != test.json {
 			t.Errorf("%s: %d %q %q", test.args, status, out, stderr)
 		}
+	}
+}
+
+func TestServiceEnvS3(t *testing.T) {
+	s3 := protocol.Service{Endpoint: "https://s3.example:9000", AccessKey: &protocol.AccessKey{ID: "id $HOME", Secret: "a'$(echo bad)\n\"b"}}
+	requests := fakeEngine(t, answer(s3))
+	status, out, stderr := cli("service", "env", "s3", "--namespace", "dev")
+	if status != 0 || stderr != "" || !slices.Equal(*requests, []sent{{"GET", "/v1/namespaces/dev/services/s3", ""}}) {
+		t.Fatalf("exit %d, stderr %q, requests %v", status, stderr, *requests)
+	}
+	cmd := exec.Command("/bin/sh", "-ec", `eval "$1"
+exec /bin/sh -ec '
+	test "$AWS_ENDPOINT_URL" = "$1"
+	test "$AWS_REGION" = us-east-1
+	test "$AWS_ACCESS_KEY_ID" = "$2"
+	test "$AWS_SECRET_ACCESS_KEY" = "$3"
+	test -s "$AWS_CA_BUNDLE"
+' sh "$2" "$3" "$4"`, "sh", out, s3.Endpoint, s3.AccessKey.ID, s3.AccessKey.Secret)
+	cmd.Env = []string{}
+	if err := cmd.Run(); err != nil {
+		t.Fatalf("shell did not receive the S3 settings: %v", err)
+	}
+}
+
+func TestServiceEnvRefusesOtherServicesAndMissingKeys(t *testing.T) {
+	requests := fakeEngine(t, answer(protocol.Service{}))
+	if status, out, _ := cli("service", "env", "dns", "--namespace", "dev"); status != 2 || out != "" || len(*requests) != 0 {
+		t.Fatalf("env dns: exit %d, requests %v", status, *requests)
+	}
+	if status, out, stderr := cli("service", "env", "s3", "--namespace", "dev"); status == 0 || out != "" || stderr == "" {
+		t.Fatalf("env without keys: exit %d, stderr %q", status, stderr)
 	}
 }
