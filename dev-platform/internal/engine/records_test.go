@@ -64,7 +64,7 @@ func TestRecordsFromDNS(t *testing.T) {
 	if _, err := w.client.AddRecord(ctx, "dev", "alias.lab", "198.51.100.22"); err == nil || !strings.Contains(err.Error(), "alias."+labZone+" is an alias") {
 		t.Errorf("alias: %v", err)
 	}
-	if _, err := w.client.AddRecord(ctx, "dev", "raced.lab", "198.51.100.22"); err == nil || !strings.Contains(err.Error(), "raced."+labZone+" changed during the update") {
+	if _, err := w.client.AddRecord(ctx, "dev", "raced.lab", "198.51.100.22"); err == nil || !strings.Contains(err.Error(), "raced."+labZone+" changed during the update: try again") {
 		t.Errorf("concurrent change: %v", err)
 	}
 	if got, err := w.client.AddRecord(ctx, "dev", "external", "198.51.100.2"); err != nil || got.Changed {
@@ -80,7 +80,7 @@ func TestRecordsFromDNS(t *testing.T) {
 			t.Fatalf("remove: %v %v", result, err)
 		}
 	}
-	if _, err := w.client.RemoveRecord(ctx, "dev", "external"); err == nil || !strings.Contains(err.Error(), "external."+devSuffix+" changed during the update") {
+	if _, err := w.client.RemoveRecord(ctx, "dev", "external"); err == nil || !strings.Contains(err.Error(), "external."+devSuffix+" changed during the update: try again") {
 		t.Errorf("concurrent change before a removal: %v", err)
 	}
 	if got, err := w.client.RemoveRecord(ctx, "dev", "external"); err != nil || !got.Changed || !slices.Equal(got.Removed, []string{"198.51.100.2", "198.51.100.3"}) {
