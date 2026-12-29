@@ -311,6 +311,7 @@ func (l *commandLine) services() *cobra.Command {
 		l.textLeaf(l.serviceCommand, "env s3 --namespace <name>", "set up a shell for S3",
 			"Print shell exports for the S3 endpoint, region, key pair and workstation CA bundle. Output includes the secret key.\n"+
 				"This clears the session token and S3 endpoint override. You lose your AWS profile until you close this shell.\n\n"+
+				"In a terminal:\n  settings=$(autark8s-dev service env s3 --namespace dev) && eval \"$settings\"\n\n"+
 				"In a POSIX shell script:\n  settings=$(autark8s-dev service env s3 --namespace dev) || exit 1\n  eval \"$settings\""),
 		l.textLeaf(l.logCommand, "logs "+kinds+" --namespace <name> [-f]", "read a service's log",
 			"Show the last 100 journal entries of a service, even after it stops or fails. Output may contain secrets."),
