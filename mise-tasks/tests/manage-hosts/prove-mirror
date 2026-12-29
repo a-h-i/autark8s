@@ -477,6 +477,42 @@ uefi_passes() {
   uefi_fails entries-unreadable "FAIL: cannot read the firmware's boot order on mirror-u"
 }
 
+# efibootmgr_exits <code>: the host's answer about its firmware now comes from the script that was sent, run with an
+# efibootmgr that prints the recorded listing and exits with that code. The script finds no other tool than sed.
+efibootmgr_exits() {
+  mkdir -p "$bin/host" "$BATS_TEST_TMPDIR/efi"
+  ln -sf "$(command -v sed)" "$bin/host/sed"
+  sed -n 's/^efi //p' "$SCENARIO" >"$BATS_TEST_TMPDIR/listing"
+  printf '#!%s\nwhile IFS= read -r line; do printf "%%s\\n" "$line"; done <"%s"\nexit %s\n' \
+    "$(command -v bash)" "$BATS_TEST_TMPDIR/listing" "$1" >"$bin/host/efibootmgr"
+  cat >"$bin/ssh" <<STUB
+#!$(command -v bash)
+script=\${!#}
+PATH=$bin/host $(command -v bash) -c "\${script//\/sys\/firmware\/efi/$BATS_TEST_TMPDIR/efi}" 2>/dev/null | $(command -v grep) -E '^(firmware|efi) '
+$(command -v grep) -vE '^(firmware|efi) ' "$SCENARIO"
+STUB
+  chmod +x "$bin/ssh" "$bin/host/efibootmgr"
+}
+
+@test "UEFI: a listing of the boot entries counts only when efibootmgr succeeds" {
+  uefi whole
+  efibootmgr_exits 0
+  run autark8s host prove mirror mirror-u
+  [ "$output" = PASS ]
+  efibootmgr_exits 1
+  run autark8s host prove mirror mirror-u
+  [ "$status" -eq 1 ]
+  [ "$output" = "FAIL: cannot read the firmware's boot order on mirror-u" ]
+}
+
+@test "UEFI: an entry that is gone and loads from a folder whose name only starts like the system's fails nothing" {
+  uefi dead-entry-left
+  edit 's/^\(efi Boot0003.*\)almalinux/\1almalinux-old/'
+  grep -q 'Boot0003.*almalinux-old' "$SCENARIO"
+  run autark8s host prove mirror mirror-u
+  [ "$output" = PASS ]
+}
+
 @test "UEFI: fails when the id of a drive's EFI partition can't be read" {
   uefi whole
   edit 's/^\(part nvme1n1p1 nvme1n1\) .*/\1/'

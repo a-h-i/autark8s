@@ -73,7 +73,7 @@ read -r -d '' remote_body <<'EOF' || true
 r() { v=$(cat "$1" 2>/dev/null); echo "${v:-?}" | tr ' ' '_'; }
 if [ -d /sys/firmware/efi ]; then
   echo "firmware uefi"
-  efibootmgr 2>/dev/null | sed 's/^/efi /'
+  entries=$(efibootmgr 2>/dev/null) && printf '%s\n' "$entries" | sed 's/^/efi /'
 else
   echo "firmware bios"
 fi
@@ -339,7 +339,7 @@ prove_bios_boot() {
 # gone, unless a drive was taken out, whose entry may be left. The generic
 # \EFI\BOOT is no sign of this system: the firmware writes such entries itself.
 prove_uefi_boot() {
-  local id member efi_array efi_part efi_id entry in_order installed='\efi\almalinux'
+  local id member efi_array efi_part efi_id entry in_order installed=$'\\efi\\almalinux\\'
   local -A drive_of=()
   [[ ${mount_dev["/boot/efi"]:-none} != none ]] || fail "nothing is mounted at /boot/efi"
   sits_on /boot/efi "${mount_dev["/boot/efi"]}"
