@@ -24,6 +24,8 @@ import (
 	"github.com/a-h-i/autark8s/cli/internal/runtimedir"
 	"github.com/a-h-i/autark8s/cli/internal/tofu"
 	"github.com/a-h-i/autark8s/cli/internal/tool"
+	"github.com/a-h-i/autark8s/cli/internal/topology"
+	"github.com/a-h-i/autark8s/cli/internal/upgrade"
 )
 
 func syncCommand() *cobra.Command {
@@ -51,6 +53,9 @@ func syncCommand() *cobra.Command {
 			"It writes the files, then applies the plan it showed; the files stay written when the apply fails. Commit and push them, and Flux applies them.\n\n" +
 			"When the last data disk goes, TopoLVM goes with it. The dry run names that, and lists the TopoLVM volumes the cluster still holds when it can read them. " +
 			"It names it too when trust-manager comes or goes.\n\n" +
+			"When OpenTofu's plan makes a node, added or made again, or changes a node's machine config beyond the Kubernetes version, sync reads from each node's machine config which version it names, and holds Kubernetes's version skew policy; a new cluster, and any other plan, asks no node. " +
+			"It refuses a made node whose kubelet would be a minor newer than an API server, or more than three minors older, and a changed machine config of a node on another minor than `kubernetes_version`: nothing of the plan is applied, and `autark8s cluster upgrade <cluster>` upgrades in order. " +
+			"Within a minor it refuses nothing, and says before it asks which nodes the plan also moves to the file's version. A node that does not answer within 20 seconds is named and not checked; with none answering, sync says so and refuses nothing.\n\n" +
 			"A data disk or a node you remove from the topology loses its volumes when the plan is applied. Before it asks, the command lists each volume the plan deletes or replaces.\n\n" +
 			"`--check` and `--files-only` run no OpenTofu and need no cluster, so the `repo` role can use them. They leave `kubernetes-ca.crt` as it is, and make no DNS. " +
 			"Both ask the DNS providers' drivers, without their credentials, so the drivers must be installed; `--check` refuses DNS that needs a capability a driver lacks. " +
@@ -260,10 +265,14 @@ func (s sync) run() error {
 	}
 
 	planFile := filepath.Join(private, "plan")
-	vmChanges, err := s.plan(ctx, root, private)
+	vmChanges, plan, err := s.plan(ctx, root, private)
 	if err != nil {
 		return s.withoutPlan(err)
 	}
+	if err := s.holdSkew(ctx, private, plan.Machines()); err != nil {
+		return err
+	}
+	s.nameDeleted(plan.DeletedVolumes())
 	if !vmChanges && len(s.files.Changes) == 0 && dnsPlan.Empty() {
 		fmt.Fprintf(out, "%s matches its topology: %s\n", s.cluster, nothing)
 		return nil
@@ -295,27 +304,53 @@ func (s sync) run() error {
 	return root.Apply(ctx, planFile, out, errOut)
 }
 
-// plan makes OpenTofu's plan in private and says whether it has changes. It refuses a plan that deletes DNS, and names
-// the volumes it deletes.
-func (s sync) plan(ctx context.Context, root tofu.Root, private string) (bool, error) {
+// plan makes OpenTofu's plan in private, says whether it has changes and reads them. It refuses a plan that deletes DNS.
+func (s sync) plan(ctx context.Context, root tofu.Root, private string) (bool, tofu.Plan, error) {
 	planFile := filepath.Join(private, "plan")
 	root, err := root.WithCertificate(ctx)
 	if err != nil {
-		return false, err
+		return false, tofu.Plan{}, err
 	}
 	changes, err := root.Plan(ctx, planFile, s.cmd.OutOrStdout(), s.cmd.ErrOrStderr())
 	if err != nil || !changes {
-		return false, err
+		return false, tofu.Plan{}, err
 	}
 	plan, err := root.ReadPlan(ctx, planFile)
 	if err != nil {
-		return false, err
+		return false, tofu.Plan{}, err
 	}
 	if err := s.refuseDNSDeletion(plan.DeletedDNS()); err != nil {
-		return false, err
+		return false, tofu.Plan{}, err
 	}
-	s.nameDeleted(plan.DeletedVolumes())
-	return true, nil
+	return true, plan, nil
+}
+
+// holdSkew refuses a plan that the Kubernetes version skew policy does not allow, and says before the question what of it
+// the plan carries. It asks the nodes only when the plan makes one or changes a running one's machine config.
+func (s sync) holdSkew(ctx context.Context, private string, machines tofu.Machines) error {
+	if len(machines.Made) == 0 && len(machines.Changed) == 0 {
+		return nil
+	}
+	cluster, err := topology.ReadCluster(s.env.Root(), s.cluster)
+	if err != nil {
+		return err
+	}
+	certificate, err := access.Mint(ctx, s.env, s.cluster, access.AdminRole, 1)
+	if err != nil {
+		return err
+	}
+	talosconfig, err := certificate.Talosconfig(s.env.Root(), s.cluster, private)
+	if err != nil {
+		return err
+	}
+	skew := upgrade.ReadSkew(ctx, s.env, talosconfig, cluster, machines.Made, machines.Changed)
+	if ctx.Err() != nil {
+		return ctx.Err()
+	}
+	for _, line := range skew.Lines() {
+		fmt.Fprintln(s.cmd.ErrOrStderr(), line)
+	}
+	return skew.Refusal()
 }
 
 // planDNS lists what the cluster's DNS providers hold and what would change; a cluster with no DNS has an empty plan.

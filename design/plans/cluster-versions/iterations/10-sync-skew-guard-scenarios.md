@@ -123,7 +123,12 @@ The nodes run v1.36.8 and the file says v1.37.4.
 **10. The file behind the nodes is refused the same way**
 
 - **Given** the nodes run v1.37.4 and the file says v1.36.8, with a config change
-- **Then** it fails with the text of scenario 5 and the versions in their places: one text, whichever side is newer
+- **Then** it fails with the first two sentences of scenario 5, the versions in their places, and then, since `autark8s cluster upgrade` does not go back a minor:
+
+  ```text
+  `autark8s cluster upgrade` does not go back a minor: set kubernetes_version to v1.37.4 (the newest the nodes run), then sync again.
+  ```
+
 - **Level:** a Go test
 
 ### What it never gets in the way of
@@ -160,7 +165,12 @@ The nodes run v1.36.8 and the file says v1.37.4.
 **14. Kubelets more than three minors behind**
 
 - **Given** the API servers name v1.37.4, the file says v1.33.9, and the plan adds a node
-- **Then** it is refused, and the text says that a kubelet must not be more than three minors older than an API server
+- **Then** it fails with:
+
+  ```text
+  small-worker-2 would join on Kubernetes v1.33.9 while small-cp-1, small-cp-2 and small-cp-3 run the API server of v1.37.4. A kubelet must not be more than three minors older than an API server. `autark8s cluster upgrade` does not go back a minor: set kubernetes_version to v1.37.4 (the newest the nodes run), then sync again.
+  ```
+
 - **Level:** a Go test
 
 ## For the builder to verify first

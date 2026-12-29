@@ -23,6 +23,8 @@ type Change struct {
 	Actions             []string
 	// Scope is a role assignment's scope; the rest of a resource's values, secrets among them, is not kept.
 	Scope string
+	// ConfigUnknown is whether a talos_machine's machine_configuration_hash is not known before the apply.
+	ConfigUnknown bool
 }
 
 // ReadPlan reads the plan saved in file into its resource changes. The plan's JSON holds secrets: no error repeats it.
@@ -37,8 +39,11 @@ func (r Root) ReadPlan(ctx context.Context, file string) (Plan, error) {
 			Address, Type, Name string
 			Index               any
 			Change              struct {
-				Actions []string `json:"actions"`
-				Before  struct {
+				Actions      []string `json:"actions"`
+				AfterUnknown struct {
+					Hash any `json:"machine_configuration_hash"`
+				} `json:"after_unknown"`
+				Before struct {
 					Scope any `json:"scope"`
 				} `json:"before"`
 			}
@@ -50,7 +55,8 @@ func (r Root) ReadPlan(ctx context.Context, file string) (Plan, error) {
 	p := Plan{}
 	for _, c := range plan.ResourceChanges {
 		scope, _ := c.Change.Before.Scope.(string)
-		p.Changes = append(p.Changes, Change{c.Address, c.Type, c.Name, c.Index, c.Change.Actions, scope})
+		unknown, _ := c.Change.AfterUnknown.Hash.(bool)
+		p.Changes = append(p.Changes, Change{c.Address, c.Type, c.Name, c.Index, c.Change.Actions, scope, unknown})
 	}
 	return p, nil
 }

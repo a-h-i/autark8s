@@ -1,0 +1,520 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+package cmd
+
+import (
+	"encoding/json"
+	"io"
+	"os"
+	"slices"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/a-h-i/autark8s/cli/autark8s/cmd/interact"
+	"github.com/a-h-i/autark8s/cli/internal/release"
+	"github.com/a-h-i/autark8s/cli/internal/upgrade"
+)
+
+const (
+	cp1, cp2, cp3    = "small-cp-1", "small-cp-2", "small-cp-3"
+	wk1, wk2         = "small-worker-1", "small-worker-2"
+	wk1Address       = "10.32.7.11"
+	held             = "SECRET-CA-KEY"
+	everyNode        = "small-cp-1, small-cp-2, small-cp-3 and small-worker-1"
+	everyCP          = "small-cp-1, small-cp-2 and small-cp-3"
+	anyNodeUnread    = "could not read the Kubernetes version of any node of ci: this plan is not checked against it."
+	worker1Unread    = "could not read the Kubernetes version of small-worker-1 (10.32.7.11): not checked."
+	upgradeThenSync  = "Run `autark8s cluster upgrade ci` first, then sync again."
+	upgradeInOrder   = "Run `autark8s cluster upgrade ci` first, which upgrades in order, then sync again."
+	notAMinorNewer   = "A kubelet must not be a minor newer than an API server."
+	notThreeOlder    = "A kubelet must not be more than three minors older than an API server."
+	movesAllFromSame = "this plan also moves " + everyNode + " from Kubernetes v1.37.3 to v1.37.4, all at once: the API may not answer for a few seconds. `autark8s cluster upgrade ci` does it in order."
+)
+
+var addresses = map[string]string{cp1: "10.32.7.10", cp2: "10.32.7.12", cp3: "10.32.7.13", wk1: wk1Address, wk2: "10.32.7.14"}
+
+func changeRefused(runs, file, gives, way string) string {
+	return "ci runs Kubernetes " + runs + " and its file says " + file + ", another minor. This plan would give " + gives + " " + file +
+		" at once and in no order. " + way
+}
+
+func joinRefused(made, file, servers, verb, versions, rule, way string) string {
+	return made + " would join on Kubernetes " + file + " while " + servers + " " + verb + " the API server of " + versions + ". " + rule + " " + way
+}
+
+func backTo(version string) string {
+	return "`autark8s cluster upgrade` does not go back a minor: set kubernetes_version to " + version + " (the newest the nodes run), then sync again."
+}
+
+// skewProject is the project ci with three control planes and a worker, whose talosctl answers for each node from
+// answers/node-<address> and records in answers/asked each node it was asked.
+type skewProject struct{ syncProject }
+
+func newSkewProject(t *testing.T, version string) skewProject {
+	t.Helper()
+	p := skewProject{newSyncProject(t, noDisk)}
+	p.topology(t, version, cp1, cp2, cp3, wk1)
+	stubTool(t, "talosctl", `#!/bin/sh
+echo talosctl >>`+p.answers+`/calls
+case " $* " in
+*" get machineconfig v1alpha1 "*)
+	echo "$4" >>`+p.answers+`/asked
+	[ -e `+p.answers+`/node-$4 ] || { echo "rpc error: connection refused" >&2; exit 1; }
+	. `+p.answers+`/node-$4 ;;
+*) for last; do :; done; touch "$last" ;;
+esac
+`)
+	return p
+}
+
+// topology writes the cluster's file with the nodes named, and the files that follow from it.
+func (p skewProject) topology(t *testing.T, version string, names ...string) {
+	t.Helper()
+	var cps, workers string
+	for _, n := range names {
+		line := "      " + n + ": { host: h6, storage_pool: vms, ip_last_octet: " + strings.TrimPrefix(addresses[n], "10.32.7.") + " }\n"
+		if strings.Contains(n, "-cp-") {
+			cps += line
+		} else {
+			workers += line
+		}
+	}
+	p.write(t, "topology/clusters/ci.yaml", "name: ci\nid: 7\napi_hostname: api.ci.infra.example.com\nkubernetes_version: "+version+
+		"\nnode_pools:\n  controlplane:\n    role: controlplane\n    nodes:\n"+cps+"  workers:\n    role: worker\n    nodes:\n"+workers)
+	if _, err := p.sync(t, noTerminal(), "--files-only"); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// config is what talosctl get prints for a node whose machine config names these versions: the kubelet's, then a control
+// plane's API server, controller manager and scheduler.
+func config(versions ...string) string {
+	spec := "version: v1alpha1\nmachine:\n  token: " + held + "\n"
+	images := []string{"KubeletConfig ghcr.io/siderolabs/kubelet", "KubeAPIServerConfig registry.k8s.io/kube-apiserver",
+		"KubeControllerManagerConfig registry.k8s.io/kube-controller-manager", "KubeSchedulerConfig registry.k8s.io/kube-scheduler"}
+	for i, v := range versions {
+		kind, image, _ := strings.Cut(images[i], " ")
+		spec += "---\napiVersion: v1alpha1\nkind: " + kind + "\nimage: " + image + ":" + v + "\n"
+	}
+	return "node: 10.32.7.10\nmetadata:\n  type: MachineConfigs.config.talos.dev\nspec: |\n  " + strings.ReplaceAll(strings.TrimSuffix(spec, "\n"), "\n", "\n  ") + "\n"
+}
+
+func (p skewProject) script(t *testing.T, node, script string) {
+	t.Helper()
+	p.answer(t, "node-"+addresses[node], script)
+}
+
+// runs makes the nodes answer with these versions; one version is every component's.
+func (p skewProject) runs(t *testing.T, version string, nodes ...string) {
+	t.Helper()
+	for _, n := range nodes {
+		versions := []string{version}
+		if strings.Contains(n, "-cp-") {
+			versions = slices.Repeat(versions, 4)
+		}
+		p.components(t, n, versions...)
+	}
+}
+
+func (p skewProject) components(t *testing.T, node string, versions ...string) {
+	t.Helper()
+	p.answer(t, "config-"+addresses[node], config(versions...))
+	p.script(t, node, "cat "+p.answers+"/config-"+addresses[node]+"\n")
+}
+
+func (p skewProject) silence(node string) { os.Remove(p.answers + "/node-" + addresses[node]) }
+
+func (p skewProject) asked(t *testing.T) []string {
+	t.Helper()
+	asked := strings.Fields(p.stubbed(t, "asked"))
+	os.Remove(p.answers + "/asked")
+	slices.Sort(asked)
+	return asked
+}
+
+// planned is one resource change of a plan.
+type planned struct {
+	address, typ, name string
+	index              any
+	actions            []string
+	unknownConfig      bool
+}
+
+func machineChange(node string, unknown bool, actions ...string) planned {
+	return planned{`module.talos_cluster.talos_machine.this["` + node + `"]`, "talos_machine", "this", node, actions, unknown}
+}
+
+// bumped is a talos_machine that a change of the version alone updates, patched one whose config differs beyond it.
+func bumped(node string) planned  { return machineChange(node, false, "update") }
+func patched(node string) planned { return machineChange(node, true, "update") }
+
+func volumeMade(node string, actions ...string) planned {
+	name := "system"
+	if strings.Contains(node, "-cp-") {
+		name = "system_controlplane"
+	}
+	return planned{`module.host["h6"].module.vm["` + node + `"].libvirt_volume.` + name + `[0]`, "libvirt_volume", name, 0, actions, false}
+}
+
+// added is a node new to the file, and remade one whose VM is gone, with its disk.
+func added(node string) []planned {
+	return []planned{machineChange(node, false, "create"), volumeMade(node, "create")}
+}
+func remade(node string) []planned {
+	return []planned{bumped(node), volumeMade(node, "create")}
+}
+
+func patchedAll() []planned { return []planned{patched(cp1), patched(cp2), patched(cp3), patched(wk1)} }
+
+func (p skewProject) plans(t *testing.T, changes ...planned) {
+	t.Helper()
+	var resources []map[string]any
+	for _, c := range changes {
+		unknown := map[string]any{}
+		if c.unknownConfig {
+			unknown["machine_configuration_hash"] = true
+		}
+		resources = append(resources, map[string]any{"address": c.address, "type": c.typ, "name": c.name, "index": c.index,
+			"change": map[string]any{"actions": c.actions, "after_unknown": unknown}})
+	}
+	raw, err := json.Marshal(map[string]any{"format_version": "1.2", "resource_changes": resources})
+	if err != nil {
+		t.Fatal(err)
+	}
+	p.answer(t, "plan", "2")
+	p.answer(t, "plan.json", string(raw))
+}
+
+// on is a project whose file says file and whose four nodes run version.
+func on(t *testing.T, file, version string, changes ...planned) skewProject {
+	t.Helper()
+	p := newSkewProject(t, file)
+	p.runs(t, version, cp1, cp2, cp3, wk1)
+	p.plans(t, changes...)
+	return p
+}
+
+// refused runs sync in a terminal that would say yes, as a dry run and with --apply, and requires each to fail with want,
+// having asked nothing and applied nothing.
+func (p skewProject) refused(t *testing.T, want string) string {
+	t.Helper()
+	var out string
+	for how, args := range map[string][]string{"in a terminal": nil, "with --apply": {"--apply"}, "a dry run": {}} {
+		var in io.Reader = interact.AsTerminal(strings.NewReader("y\n"))
+		if how == "a dry run" {
+			in = noTerminal()
+		}
+		before := p.files(t)
+		var err error
+		out, err = p.sync(t, in, args...)
+		if err == nil || err.Error() != want {
+			t.Errorf("%s: got %v\nwant %s", how, err, want)
+		}
+		if strings.Contains(out, "[y/N]") || strings.Contains(out, "dry run:") || strings.Contains(out, "also moves") {
+			t.Errorf("%s: it went on:\n%s", how, out)
+		}
+		if slices.Contains(p.calls(t), "tofu:apply") || p.files(t) != before {
+			t.Errorf("%s: it changed something: %v", how, p.calls(t))
+		}
+		contains(t, out, "THE PLAN")
+	}
+	return out
+}
+
+// passes runs sync with --apply and requires it to apply the plan without a word of versions beyond want.
+func (p skewProject) passes(t *testing.T, want ...string) string {
+	t.Helper()
+	out, err := p.sync(t, noTerminal(), "--apply")
+	if err != nil || !slices.Contains(p.calls(t), "tofu:apply") {
+		t.Fatalf("%v, ran %v:\n%s", err, p.calls(t), out)
+	}
+	if strings.Count(out, "Kubernetes") != len(want) || strings.Contains(out, held) {
+		t.Errorf("it says %d things of versions, want %d:\n%s", strings.Count(out, "Kubernetes"), len(want), out)
+	}
+	contains(t, out, want...)
+	return out
+}
+
+func TestSyncSaysWhichNodesAConfigChangeMovesWithinAMinor(t *testing.T) {
+	p := on(t, "v1.37.4", "v1.37.3", patchedAll()...)
+	p.passes(t, movesAllFromSame)
+
+	for name, c := range map[string]struct {
+		in    io.Reader
+		apply bool
+	}{"a no": {interact.AsTerminal(strings.NewReader("n\n")), false}, "a dry run": {noTerminal(), false}, "a yes": {interact.AsTerminal(strings.NewReader("y\n")), true}} {
+		before := p.files(t)
+		out, err := p.sync(t, c.in)
+		if err != nil || slices.Contains(p.calls(t), "tofu:apply") != c.apply || !c.apply && p.files(t) != before {
+			t.Errorf("%s: %v, ran %v", name, err, p.calls(t))
+		}
+		question := "[y/N]"
+		if name == "a dry run" {
+			question = "dry run:"
+		}
+		if strings.Count(out, movesAllFromSame+"\n") != 1 || strings.Index(out, movesAllFromSame) > strings.Index(out, question) {
+			t.Errorf("%s: the line is not there once, before the question:\n%s", name, out)
+		}
+	}
+}
+
+func TestSyncPrintsWhatItReadOfVersionsOnStandardError(t *testing.T) {
+	p := on(t, "v1.37.4", "v1.37.3", patched(cp1))
+	p.silence(wk1)
+	var out, errOut strings.Builder
+	cmd := NewWith("test", func(string) release.Verifier { return fakeVerifier{} })
+	cmd.SetOut(&out)
+	cmd.SetErr(&errOut)
+	cmd.SetIn(noTerminal())
+	cmd.SetArgs([]string{"--project", p.root, "cluster", "sync", "ci"})
+	if err := cmd.ExecuteContext(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	contains(t, errOut.String(), "this plan also moves small-cp-1", worker1Unread)
+	if strings.Contains(out.String(), "Kubernetes") {
+		t.Errorf("standard output holds it:\n%s", out.String())
+	}
+}
+
+func TestSyncNamesOnlyTheNodesThePlanChanges(t *testing.T) {
+	p := on(t, "v1.37.4", "v1.37.3", bumped(cp1), bumped(cp2), bumped(cp3), patched(wk1))
+	p.passes(t, "this plan also moves small-worker-1 from Kubernetes v1.37.3 to v1.37.4, all at once")
+}
+
+func TestSyncNamesEachVersionANodeMovesFrom(t *testing.T) {
+	p := on(t, "v1.37.4", "v1.37.4", patchedAll()...)
+	p.runs(t, "v1.37.2", cp1)
+	p.runs(t, "v1.37.3", wk1)
+	p.passes(t, "this plan also moves small-cp-1 and small-worker-1 from Kubernetes v1.37.2 and v1.37.3 to v1.37.4,")
+}
+
+func TestSyncSaysNothingOfVersionsForAnAddedNodeWithinAMinor(t *testing.T) {
+	p := on(t, "v1.37.4", "v1.37.3", append(added(wk2), bumped(cp1))...)
+	p.topology(t, "v1.37.4", cp1, cp2, cp3, wk1, wk2)
+	out, err := p.sync(t, interact.AsTerminal(strings.NewReader("y\n")))
+	if err != nil || !slices.Contains(p.calls(t), "tofu:apply") || strings.Contains(out, "Kubernetes") {
+		t.Errorf("%v:\n%s", err, out)
+	}
+	contains(t, out, "[y/N]")
+	if got := p.asked(t); slices.Contains(got, addresses[wk2]) || len(got) != 4 {
+		t.Errorf("asked %v", got)
+	}
+}
+
+func TestSyncOfTheVersionAloneAsksNoNode(t *testing.T) {
+	for name, changes := range map[string][]planned{
+		"the version alone":   {bumped(cp1), bumped(cp2), bumped(cp3), bumped(wk1)},
+		"a change of a VM":    {{`module.host["h6"].module.vm["small-worker-1"].libvirt_domain.this`, "libvirt_domain", "this", nil, []string{"update"}, false}},
+		"a VM started again":  {{`module.host["h6"].module.vm["small-worker-1"].libvirt_domain.this`, "libvirt_domain", "this", nil, []string{"create"}, false}},
+		"a node that leaves":  {machineChange(wk2, false, "delete"), volumeMade(wk2, "delete")},
+		"an ISO made again":   {{`module.host["h6"].module.vm["small-worker-1"].libvirt_volume.config_iso`, "libvirt_volume", "config_iso", nil, []string{"create"}, false}},
+		"a data disk added":   {{`module.host["h6"].module.vm["small-worker-1"].libvirt_volume.data["fast"]`, "libvirt_volume", "data", "fast", []string{"create"}, false}},
+		"an untouched config": {machineChange(cp1, true, "no-op")},
+	} {
+		t.Run(name, func(t *testing.T) {
+			p := on(t, "v1.37.4", "v1.36.8", changes...)
+			p.passes(t)
+			if got := p.asked(t); len(got) != 0 {
+				t.Errorf("asked %v", got)
+			}
+		})
+	}
+}
+
+func TestSyncRefusesAConfigChangeAcrossAMinor(t *testing.T) {
+	p := on(t, "v1.37.4", "v1.36.8", patchedAll()...)
+	out := p.refused(t, changeRefused("v1.36.8", "v1.37.4", everyNode, upgradeInOrder))
+	if strings.Contains(out, held) {
+		t.Errorf("it prints what a machine config holds:\n%s", out)
+	}
+	p.asked(t)
+}
+
+func TestSyncFindsAnotherMinorInEachComponentAlone(t *testing.T) {
+	for i, component := range []string{"the kubelet", "the API server", "the controller manager", "the scheduler"} {
+		t.Run(component, func(t *testing.T) {
+			p := on(t, "v1.37.4", "v1.37.4", patched(cp1))
+			versions := slices.Repeat([]string{"v1.37.4"}, 4)
+			versions[i] = "v1.36.8"
+			p.components(t, cp1, versions...)
+			p.refused(t, changeRefused("v1.36.8 and v1.37.4", "v1.37.4", cp1, upgradeInOrder))
+		})
+	}
+}
+
+func TestSyncRefusesAReplacedMachineOfARunningNodeAcrossAMinor(t *testing.T) {
+	p := on(t, "v1.37.4", "v1.36.8", machineChange(wk1, false, "delete", "create"))
+	p.refused(t, changeRefused("v1.36.8", "v1.37.4", wk1, upgradeInOrder))
+}
+
+func TestSyncAllowsAChangeToANodeOnTheFilesMinorWhileOthersAreBehind(t *testing.T) {
+	p := on(t, "v1.37.4", "v1.36.8", patched(cp1))
+	p.runs(t, "v1.37.3", cp1)
+	p.passes(t, "this plan also moves small-cp-1 from Kubernetes v1.37.3 to v1.37.4,")
+}
+
+func TestSyncRefusesAnAddedNodeWhileAnAPIServerIsAMinorBehind(t *testing.T) {
+	p := on(t, "v1.37.4", "v1.36.8", added(wk2)...)
+	p.topology(t, "v1.37.4", cp1, cp2, cp3, wk1, wk2)
+	p.refused(t, joinRefused(wk2, "v1.37.4", everyCP, "run", "v1.36.8", notAMinorNewer, upgradeThenSync))
+	if got := p.asked(t); slices.Contains(got, addresses[wk2]) {
+		t.Errorf("it asked the node that is not made yet: %v", got)
+	}
+
+	p.plans(t, append(added(wk2), patchedAll()...)...)
+	p.refused(t, changeRefused("v1.36.8", "v1.37.4", everyNode, upgradeInOrder)+"\n"+
+		joinRefused(wk2, "v1.37.4", everyCP, "run", "v1.36.8", notAMinorNewer, upgradeThenSync))
+}
+
+func TestSyncRefusesAMadeNodeWithOneAPIServerStillBehind(t *testing.T) {
+	p := on(t, "v1.37.4", "v1.37.4", added(wk2)...)
+	p.topology(t, "v1.37.4", cp1, cp2, cp3, wk1, wk2)
+	p.components(t, cp2, "v1.36.8", "v1.36.7", "v1.36.8", "v1.36.8")
+	p.refused(t, joinRefused(wk2, "v1.37.4", cp2, "runs", "v1.36.7", notAMinorNewer, upgradeThenSync))
+}
+
+func TestSyncRefusesANodeMadeAgainAsAnAddedOne(t *testing.T) {
+	p := on(t, "v1.37.4", "v1.36.8", remade(wk1)...)
+	p.silence(wk1)
+	p.refused(t, joinRefused(wk1, "v1.37.4", everyCP, "run", "v1.36.8", notAMinorNewer, upgradeThenSync))
+	if got := p.asked(t); slices.Contains(got, wk1Address) {
+		t.Errorf("it asked the node that is made again: %v", got)
+	}
+}
+
+// halfway is an upgrade stopped after the control planes: their components are on the file's version, the kubelets not.
+func halfway(t *testing.T, changes ...planned) skewProject {
+	t.Helper()
+	p := on(t, "v1.37.4", "v1.36.8", changes...)
+	for _, n := range []string{cp1, cp2, cp3} {
+		p.components(t, n, "v1.36.8", "v1.37.4", "v1.37.4", "v1.37.4")
+	}
+	return p
+}
+
+func TestSyncLetsAMadeNodeThroughOnceEveryAPIServerIsOnTheMinor(t *testing.T) {
+	p := halfway(t, remade(wk1)...)
+	p.passes(t)
+	p = halfway(t, added(wk2)...)
+	p.topology(t, "v1.37.4", cp1, cp2, cp3, wk1, wk2)
+	p.passes(t)
+}
+
+func TestSyncRefusesAConfigChangeUntilTheUpgradeIsDone(t *testing.T) {
+	p := halfway(t, patchedAll()...)
+	p.refused(t, changeRefused("v1.36.8 and v1.37.4", "v1.37.4", everyNode, upgradeInOrder))
+}
+
+func TestSyncRefusesAConfigChangeWithTheFileAMinorBehind(t *testing.T) {
+	p := on(t, "v1.36.8", "v1.37.4", patchedAll()...)
+	p.refused(t, changeRefused("v1.37.4", "v1.36.8", everyNode, backTo("v1.37.4")))
+}
+
+func TestSyncDoesAsBeforeWhereThePlanCannotBreakThePolicy(t *testing.T) {
+	cluster := func(actions ...string) planned {
+		return planned{"module.talos_cluster.talos_cluster.this", "talos_cluster", "this", nil, actions, false}
+	}
+	t.Run("a new cluster", func(t *testing.T) {
+		p := on(t, "v1.37.4", "v1.36.8", append(append(added(cp1), added(wk1)...), cluster("create"))...)
+		p.passes(t)
+		if got := p.asked(t); len(got) != 0 {
+			t.Errorf("asked %v", got)
+		}
+	})
+	t.Run("a destroyed node", func(t *testing.T) {
+		p := on(t, "v1.37.4", "v1.36.8", machineChange(wk2, false, "delete"), volumeMade(wk2, "delete"))
+		p.passes(t)
+		if got := p.asked(t); len(got) != 0 {
+			t.Errorf("asked %v", got)
+		}
+	})
+	t.Run("every node on the file's version", func(t *testing.T) {
+		p := on(t, "v1.37.4", "v1.37.4", append(patchedAll(), added(wk2)...)...)
+		p.topology(t, "v1.37.4", cp1, cp2, cp3, wk1, wk2)
+		p.passes(t)
+	})
+	t.Run("a tainted bootstrap is not a new cluster", func(t *testing.T) {
+		p := on(t, "v1.37.4", "v1.36.8", cluster("delete", "create"), patched(cp1))
+		p.refused(t, changeRefused("v1.36.8", "v1.37.4", cp1, upgradeInOrder))
+	})
+}
+
+func TestSyncDecidesByTheNodesThatAnswerAndNamesThoseThatDoNot(t *testing.T) {
+	p := on(t, "v1.37.4", "v1.36.8", patchedAll()...)
+	p.silence(wk1)
+	out := p.refused(t, changeRefused("v1.36.8", "v1.37.4", everyCP, upgradeInOrder))
+	contains(t, out, worker1Unread+"\n")
+}
+
+func TestSyncAsksEveryNodeAtOnceAndGivesUpAtTheLimit(t *testing.T) {
+	t.Cleanup(func() { upgrade.AnswerLimit = 20 * time.Second })
+	t.Run("at once", func(t *testing.T) {
+		upgrade.AnswerLimit = 10 * time.Second
+		p := on(t, "v1.37.4", "v1.37.3", patched(cp1), patched(wk1))
+		// Each node answers only once the other was asked too.
+		for node, other := range map[string]string{cp1: wk1, wk1: cp1} {
+			p.script(t, node, ": >"+p.answers+"/started-"+node+"\nuntil [ -e "+p.answers+"/started-"+other+" ]; do sleep 0.01; done\ncat "+p.answers+"/config-"+addresses[node]+"\n")
+		}
+		out := p.passes(t, "this plan also moves small-cp-1 and small-worker-1")
+		if strings.Contains(out, "could not read") {
+			t.Errorf("a node was asked after the other:\n%s", out)
+		}
+	})
+	t.Run("a node that does not answer", func(t *testing.T) {
+		upgrade.AnswerLimit = time.Second
+		p := on(t, "v1.37.4", "v1.37.4", patched(cp1))
+		p.script(t, wk1, "exec sleep 60\n")
+		start := time.Now()
+		p.passes(t, worker1Unread)
+		if time.Since(start) > 30*time.Second {
+			t.Error("it waited past the limit")
+		}
+	})
+}
+
+func TestSyncWithNoNodeAnsweringGoesOnAndSaysSo(t *testing.T) {
+	for name, script := range map[string]string{
+		"it fails":                   `echo "` + held + `"; echo "rpc error: connection refused" >&2; exit 1`,
+		"its answer is not YAML":     `echo '{` + held + `'`,
+		"its answer is not a config": `echo '` + held + `'`,
+		"its config names no image":  `printf 'spec: |\n  token: ` + held + `\n'`,
+		"its config is not YAML":     `printf 'spec: |\n  {` + held + `\n'`,
+		"its image is not a string":  `printf 'spec: |\n  kind: KubeletConfig\n  image: [` + held + `]\n'`,
+		"its image has no version":   `printf 'spec: |\n  kind: KubeletConfig\n  image: registry.example.com:5000/kubelet\n'`,
+	} {
+		t.Run(name, func(t *testing.T) {
+			p := on(t, "v1.37.4", "v1.36.8", append(patchedAll(), added(wk2)...)...)
+			p.topology(t, "v1.37.4", cp1, cp2, cp3, wk1, wk2)
+			for _, n := range []string{cp1, cp2, cp3, wk1} {
+				p.script(t, n, script+"\n")
+			}
+			out := p.passes(t, anyNodeUnread)
+			if strings.Count(out, anyNodeUnread) != 1 || strings.Contains(out, "small-worker-1 (10") {
+				t.Errorf("more than the one line:\n%s", out)
+			}
+		})
+	}
+	t.Run("before it asks", func(t *testing.T) {
+		p := on(t, "v1.37.4", "v1.36.8", patched(cp1))
+		for _, n := range []string{cp1, cp2, cp3, wk1} {
+			p.silence(n)
+		}
+		out, err := p.sync(t, interact.AsTerminal(strings.NewReader("n\n")))
+		if err != nil || strings.Index(out, anyNodeUnread) > strings.Index(out, "[y/N]") || !strings.Contains(out, anyNodeUnread) {
+			t.Errorf("%v:\n%s", err, out)
+		}
+	})
+}
+
+func TestSyncRefusesAMadeNodeMoreThanThreeMinorsBehindAnAPIServer(t *testing.T) {
+	p := on(t, "v1.33.9", "v1.37.4", added(wk2)...)
+	p.topology(t, "v1.33.9", cp1, cp2, cp3, wk1, wk2)
+	p.refused(t, joinRefused(wk2, "v1.33.9", everyCP, "run", "v1.37.4", notThreeOlder, backTo("v1.37.4")))
+
+	p = on(t, "v1.34.9", "v1.37.4", added(wk2)...)
+	p.topology(t, "v1.34.9", cp1, cp2, cp3, wk1, wk2)
+	p.passes(t)
+}
