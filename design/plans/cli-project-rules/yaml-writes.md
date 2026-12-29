@@ -2,7 +2,7 @@
 
 Status: draft
 
-Iteration 7 of [the plan](design.md#the-iterations), for [#1834](https://github.com/a-h-i/autark8s/issues/1834). What the code does today, and what was tried, is in [yaml-writes-findings.md](yaml-writes-findings.md). What the maintainer decided, and what is still open, is in [questions.md](questions.md). Paths are below `cli/internal/`.
+Iteration 7 of [the plan](design.md#the-iterations), for [#1834](https://github.com/a-h-i/autark8s/issues/1834). What the code does today, and what was tried, is in [yaml-writes-findings.md](yaml-writes-findings.md). What the maintainer decided is in [questions.md](questions.md). Paths are below `cli/internal/`.
 
 In short:
 
@@ -23,7 +23,7 @@ Asked on 2026-12-29 whether the four faults get issues and small fixes now, he s
 - The package the CLI already has becomes the one owner. Every writer and reader moves onto it.
 - A fault is fixed in the iteration that moves its writer.
 
-7.1 is built, and a comment directly above a removed cluster goes with it ([his answers](questions.md#decided)).
+7.1 is built, and a comment directly above a removed cluster or signal goes with it. The fix of `admin remove` is backported to v0.2 if possible ([his answers](questions.md#decided)).
 
 ## The module today, and what moves
 
@@ -217,7 +217,7 @@ Outlines: the scenarios of each are written when it is next. Each keeps behaviou
 | 7.13 | Reading the project's own files                                     | None known                                 | 18        |
 | 7.14 | Reading everything else                                             | None known                                 | 14        |
 
-7.2 to 7.5 come first because they hold the faults of the list. The one in 7.10 waits: it takes a project from before v0.2.0 with a `resources` that is not a list, which kustomize refuses to build. After 7.8, no everyday command reformats a file. An adopter still sees some of the rest: a refused layout, the answer to [question 3](questions.md#3-does-a-comment-above-a-removed-signal-go-too), and the repair in 7.10. 7.12 to 7.14 change nothing an adopter sees.
+7.2 to 7.5 come first because they hold the faults of the list. The one in 7.10 waits: it takes a project from before v0.2.0 with a `resources` that is not a list, which kustomize refuses to build. After 7.8, no everyday command reformats a file. An adopter still sees some of the rest: a refused layout, the comment that goes [with a removed signal](questions.md#3-does-the-comment-directly-above-a-removed-signal-go-too), and the repair in 7.10. 7.12 to 7.14 change nothing an adopter sees.
 
 ### 7.2 `admin add` and `admin remove`
 
@@ -227,6 +227,7 @@ Outlines: the scenarios of each are written when it is next. Each keeps behaviou
 - **Other documents of the file stay as they are.** The encoder keeps them today, and only the first is edited.
 - **Its tests, among others:** a valid second document, an alias that has nothing to do with the edit, and one that depends on it.
 - **Must not change:** the order of the checks and the secrets brought in line after it. No schema check is added, so `admin remove` still works on a file with another fault.
+- **Afterwards:** [the backport to v0.2](questions.md#4-does-v02-get-the-fix-of-admin-remove-in-a-patch), if it is possible.
 
 ### 7.3 The save of `hetzner vswitch sync`
 
@@ -273,7 +274,8 @@ Outlines: the scenarios of each are written when it is next. Each keeps behaviou
 Two changes that don't need each other, and each can land alone.
 
 - **Moves:** two editors that keep the other lines already, with the comparisons each has of its own. The two checks of 7.1 replace those.
-- **Must not change:** what `cluster signal` takes today: an anchored entry nobody uses, U+2028, a lone CR, and a file the schema refuses. What happens to a comment above a removed signal is [question 3](questions.md#3-does-a-comment-above-a-removed-signal-go-too).
+- **Must not change:** what `cluster signal` takes today: an anchored entry nobody uses, U+2028, a lone CR, and a file the schema refuses.
+- **Changes on purpose:** the comment directly above a removed signal goes with it, [as he decided](questions.md#3-does-the-comment-directly-above-a-removed-signal-go-too).
 
 ### 7.10 The steps of `update` that use the encoder
 
