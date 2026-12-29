@@ -108,7 +108,7 @@ telemetry:
 
 Sync writes data only, as it does for the load-balancer pools: the stated periods, as a patch of one input the platform ships. A ResourceSet in the platform renders from that input a values ConfigMap for each store, which the store's HelmRelease reads.
 
-- **The platform's input holds the defaults,** so a stack sync has written nothing for keeps today's periods. Sync writes into `apps/lgtm/generated/` of every cluster of the project that runs LGTM; for the ingest's cluster that is the folder of iteration 5.
+- **The platform's input holds every default,** the hosts' year among them, and sync writes only what the project states. So a stack sync has written nothing for keeps today's periods. Sync writes into `apps/lgtm/generated/` of every cluster of the project that runs LGTM; for the ingest's cluster that is the folder of iteration 5.
 - **The platform owns the shape of the values,** so it changes with the platform and not with files in the project.
 - **The periods leave the HelmReleases' own values.** Flux lays those over the values it reads from a ConfigMap, so they would win. A person's patch of a HelmRelease's values still applies, and wins.
 - **A HelmRelease waits for its ConfigMap** and never falls back to the chart's own periods, which are a day for Tempo and forever for Mimir and Loki.
@@ -125,7 +125,7 @@ What the values say:
 | an `audit` unlike `clusters`' |                    | that tenant's audit rule              |                      |
 | a cluster's own `traces`      |                    |                                       | that tenant's period |
 
-- **The platform's files name no cluster:** the `ci` override goes.
+- **The platform names no cluster:** the `ci` override goes. `hosts` is a tenant like any other, whose default is a year.
 - **A tenant gets an audit rule of its own only when its audit period differs from `clusters`'.** With the same period it reads the default rule, and so does a person's patch of that rule.
 - **A period that becomes shorter is named by sync** before anything is written: the tenant, the signal, the old and the new period, and that data older than the new one is deleted for good once the change reaches the cluster. A cluster whose topology file is gone falls to `clusters`' periods, and is named the same way.
 - **An ingest outside the project:** nothing is derived. The commands warn that the stated retention has no effect here and refuse nothing, as a project may apply it elsewhere itself.

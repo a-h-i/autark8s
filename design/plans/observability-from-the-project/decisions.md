@@ -108,11 +108,11 @@ The decisions behind [a cluster's Alloy](../../observability/observability.md#wh
 - **Decided (maintainer, 2026-12-29):** a cluster may state a period for a signal it does not send. `autark8s check` and sync say so at most, and do not fail.
 - **Why:** the two facts change at different times, and a period stated early does no harm.
 
-### The platform names no tenant's period
+### The defaults are in the platform's input, and no cluster is named
 
-- **Decided (maintainer, 2026-12-29):** the `ci` and `hosts` overrides leave the platform's files. The hosts' year is the default of `hosts`, and the update writes 14 days into the topology file of a cluster named `ci` ([#1905](https://github.com/a-h-i/autark8s/issues/1905)). The periods are derived for every cluster of the project that runs LGTM.
-- **Why:** the project is the one source of a period. A stack that is no longer the ingest still holds data, so it is derived for too.
-- **Rejected:** keeping the hosts' year in the platform's files under the derived one, which the lead proposed after the review to protect a stack nothing is derived for. It keeps a second source.
+- **Decided (maintainer, 2026-12-29):** the input the platform ships holds every default, the hosts' year among them, and sync writes only what the project states. The `ci` override goes, and the update writes 14 days into the topology file of a cluster named `ci` ([#1905](https://github.com/a-h-i/autark8s/issues/1905)). The periods are derived for every cluster of the project that runs LGTM.
+- **Why:** one source for every default, read by the same template as what is stated. `hosts` is a tenant like any other. A stack sync has written nothing for keeps the hosts' data a year.
+- **Rejected:** the hosts' year as a line in a store's HelmRelease under a derived one, a second source. The hosts' default in the CLI alone: a stack whose derived folder is behind would delete the hosts' data after 30 days.
 
 ### A cluster's period follows its topology file, not what it sends
 
