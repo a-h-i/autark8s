@@ -264,12 +264,20 @@ killed_run() {
   [ -d "$XDG_RUNTIME_DIR/autark8s-e2e/logs-e2e-new-abc123" ]
 }
 
-@test "a namespace of a run that still runs is not named" {
+@test "a run that still runs keeps its namespace, its folders and its record, and is not named" {
   export STUB_FAIL_START=s3 STUB_NAMESPACES='{"namespaces":[{"name":"e2e-live-abc123"}]}'
-  mkdir -p "$XDG_RUNTIME_DIR/autark8s-e2e"
-  echo $$ >"$XDG_RUNTIME_DIR/autark8s-e2e/e2e-live-abc123.pid"
+  local runs=$XDG_RUNTIME_DIR/autark8s-e2e
+  mkdir -p "$runs/cp-e2e-live-abc123" "$TMPDIR/e2e.abcdef"
+  echo $$ >"$runs/e2e-live-abc123.pid"
+  echo "$TMPDIR/e2e.abcdef" >"$runs/e2e-live-abc123.work"
   run "$repo/tests/e2e/run" services
-  [[ "$output" != *"left over"* ]]
+  [[ "$output" != *e2e-live-abc123* ]]
+  [ -d "$TMPDIR/e2e.abcdef" ]
+  [ -d "$runs/cp-e2e-live-abc123" ]
+  [ -e "$runs/e2e-live-abc123.pid" ]
+  [ -e "$runs/e2e-live-abc123.work" ]
+  run grep -x "namespace rm e2e-live-abc123" "$STUB_LOG"
+  [ "$status" -eq 1 ]
 }
 
 @test "the services stage's namespace stays in a private range" {
