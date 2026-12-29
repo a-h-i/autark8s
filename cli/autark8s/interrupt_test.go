@@ -170,7 +170,7 @@ func TestAnInterruptedCommandSaysSo(t *testing.T) {
 			t.Parallel()
 			root, reached := project(t), filepath.Join(t.TempDir(), "reached")
 			if name == "a proof, whose script has the terminal" {
-				write(t, filepath.Join(root, "topology", "hosts", "m.yaml"), "address: 192.0.2.7\nstorage: { arrays: { system: { drives: [ata-A, ata-B] } }, system: { on: system } }\n", 0o644)
+				write(t, filepath.Join(root, "topology", "hosts", "m.yaml"), "name: m\naddress: 192.0.2.7\nstorage: { arrays: { system: { drives: [ata-A, ata-B] } }, system: { on: system } }\n", 0o644)
 			}
 			if c.stubs["sops"] == writeAndHang {
 				secretOutOfLine(t, root)

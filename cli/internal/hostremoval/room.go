@@ -37,33 +37,32 @@ func (p Plan) CheckRoom(ctx context.Context, env tool.Env) error {
 	return p.refuseFull(rooms)
 }
 
-// copyTopology writes the host and cluster files as the plan leaves them under dir.
+// copyTopology writes under dir what the room is worked out from: the destinations' host files and the cluster files, as the plan leaves them.
 func (p Plan) copyTopology(root, dir string) error {
-	files := map[string][]byte{}
+	edited := map[string][]byte{}
+	var paths []string
 	for _, c := range p.Clusters {
 		if c.EditsFile {
-			files[topology.ClusterFile("", c.Cluster)] = c.file
+			edited[topology.ClusterFile("", c.Cluster)] = c.file
 		}
-	}
-	hosts, err := topology.Hosts(root)
-	if err != nil {
-		return err
+		for _, m := range c.Moves {
+			if path := topology.HostFile("", m.To); !slices.Contains(paths, path) {
+				paths = append(paths, path)
+			}
+		}
 	}
 	clusters, err := topology.Clusters(root)
 	if err != nil {
 		return err
 	}
-	var paths []string
-	for _, h := range hosts {
-		if h != p.Host {
-			paths = append(paths, topology.HostFile("", h))
-		}
-	}
 	for _, c := range clusters {
 		paths = append(paths, topology.ClusterFile("", c))
 	}
 	for _, path := range paths {
-		content, planned := files[path]
+		content, planned := edited[path]
+		if !planned {
+			content, planned = p.read[path]
+		}
 		if !planned {
 			if content, err = os.ReadFile(filepath.Join(root, path)); err != nil {
 				return err

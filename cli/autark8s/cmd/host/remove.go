@@ -86,7 +86,7 @@ func parseChoices(moves, destroys []string) ([]hostremoval.Choice, error) {
 
 func removeHost(cmd *cobra.Command, env tool.Env, host string, choices []hostremoval.Choice) error {
 	ctx, out, session := cmd.Context(), cmd.OutOrStdout(), interact.New(cmd)
-	seen, err := hostremoval.Look(ctx, env, host)
+	seen, err := hostremoval.Look(ctx, env, host, choices...)
 	if err != nil {
 		return err
 	}

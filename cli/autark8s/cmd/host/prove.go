@@ -10,6 +10,7 @@ import (
 	"github.com/a-h-i/autark8s/cli/autark8s/cmd/completion"
 	"github.com/a-h-i/autark8s/cli/autark8s/cmd/flags"
 	"github.com/a-h-i/autark8s/cli/internal/prove"
+	"github.com/a-h-i/autark8s/cli/internal/topology"
 )
 
 func proveCommand() *cobra.Command {
@@ -44,6 +45,9 @@ func proveMirrorCommand() *cobra.Command {
 				return err
 			}
 			if err := checkHosts(env.Root(), args); err != nil {
+				return err
+			}
+			if err := topology.RefusedName(env.Root(), topology.HostKind, args[0]); err != nil {
 				return err
 			}
 			return prove.Mirror(cmd.Context(), env, args[0], degraded, cmd.OutOrStdout(), cmd.ErrOrStderr())

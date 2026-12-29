@@ -1,3 +1,4 @@
+name: h5
 storage:
   arrays: { system: { raid: 1, drives: [hdd-a, hdd-b] } }
   system: { on: system, encrypted: true }

@@ -52,7 +52,7 @@ type Cluster struct {
 }
 
 func (c Cluster) validate() error {
-	if err := checkName(c.Name); err != nil {
+	if err := topology.CheckName(topology.ClusterKind, c.Name); err != nil {
 		return err
 	}
 	switch {
@@ -72,8 +72,8 @@ func (c Cluster) validate() error {
 		return errors.New("storage pool is empty")
 	}
 	for i, h := range c.Hosts {
-		if checkName(h) != nil {
-			return topology.NotAHostName(h)
+		if err := topology.CheckName(topology.HostKind, h); err != nil {
+			return err
 		}
 		if slices.Contains(c.Hosts[:i], h) {
 			return fmt.Errorf("host %s is named twice", h)

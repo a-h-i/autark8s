@@ -41,6 +41,21 @@ A project holds three kinds of thing. Put in logical terms, the files you write 
 - **One rule for a destructive step.** The dry run names it, and `--apply` runs it, nothing more: no typed name, no second force flag.
 - **Plain files throughout.** What you state and what follows are files for standard tools, and nothing in them needs a service of ours ([Principles](../README.md#principles)).
 
+## Names of clusters, hosts and vSwitches
+
+A cluster, a host and a vSwitch are each a file under `topology/`, and the file name is its name. One rule in `cli/internal/topology/` says what that name may be, and every command that takes one asks it.
+
+- **The grammar** is lower-case letters, digits and dashes, starting with a letter. The three schemas hold the same pattern, and a test runs names through both.
+- **A file's `name` is its file name.** A file that says another, or none, is refused where a command takes a fact from it, also by `host pull` and `host remove`. Either name may be the wrong one, so a person corrects it.
+- **A bad name is refused before the file is read,** and before any host, cluster or provider is asked.
+- **The name is checked apart from the file's shape.** `host pull` and `host remove` work on a host file with a misspelt `region`, and still refuse a wrong name.
+- **A command that takes a fact from every file of a folder refuses a wrong name in any of them,** as `cluster add` does for the cluster IDs: it can't tell whose fact it is. The cost is that one such file stops it. Listing the file names goes on.
+- **What shows a wrong name without stopping:** `cluster signal list` and `hetzner host list` give it a `broken` row. Tab offers a bad name, and skips a file whose VMs it would have to read.
+- **`check` lists every failure of such a file,** the name first. Every other command prints the name alone.
+- **`host remove` checks every name it knows before it reads any state:** the grammar of the host, the clusters and the destinations, then what each file says, in that order. A destination typed at the prompt is checked when it is typed. Room is worked out from the checked files of the destinations alone, so a second file that claims a destination's name has no part.
+- **A cluster that runs under a refused name can't be renamed in place:** the name is in its folders, secrets, VMs and state. `update` renames nothing. `autark8s tofu clusters/<name>` still opens its root, because OpenTofu roots keep a rule of their own, as admins, patches, node pools and VMs do.
+- **Rejected:** a check at the command line, which internal callers would bypass; a rename step in `update`, which can't change the names of VMs that run; a typed name in every signature, for a rule that one lookup holds.
+
 ## The shell completes a project's names
 
 On Tab, a command that takes a name of something in the project offers the names its files hold, and `cluster component add` the components too. The `hetzner vswitch` and `cluster signal` commands offer only what fits them. A flag that takes such a name, or one of a fixed set of words, offers them for its value. In an activated shell, mise loads the completion itself; `autark8s completion <shell>` prints the script for anyone else.
@@ -58,7 +73,7 @@ On Tab, a command that takes a name of something in the project offers the names
 - **A command says which kinds in one line,** `ValidArgsFunction: completion.Names(completion.Cluster)`, with one kind for each argument that takes a name, in order, or `completion.Repeated(completion.Host)` where it takes several of one, which offers no name twice. `cluster signal add` and `remove` set `completion.AddSignals` and `RemoveSignals`, which are such functions themselves. A misspelled kind does not compile. No other code can read the kind back from the function.
 - **A test presses Tab on every argument of every usage line** (`TestTabOnAnArgumentOffersNoFileNames` in `cli/autark8s/cmd/`), up to `--`, and fails when the shell would offer file names, unless the test names the argument as an exception with its reason: a new name, a path or free text. `admin add <name>` is a new name, although it also takes an admin who gets a second kind of key: offering the admins would suggest that the name has to exist. The test does not show that the names are of the right sort.
 - **One filter keeps shell code out of Tab,** for every kind and every flag's names. A name is letters, digits, `-`, `_`, `.`, `@` and `/`, and each part between slashes starts with a letter, a digit or `_`: no flag, no `..` and no empty folder. A component's own summary passes beside it.
-  - It does not check a name against the schemas. A cluster file named `Ci.yaml` is offered, and some commands refuse it.
+  - It does not check a name against the schemas. A cluster file named `Ci.yaml` is offered, and [the command refuses it](#names-of-clusters-hosts-and-vswitches).
   - **Rejected:** a filter for each kind, which keeps shell code out in several places. Also rejected: only the names the schemas allow, which leaves out an admin `Ada` without a word.
 - **A flag says its completion in one line too,** with Cobra's `RegisterFlagCompletionFunc`, and it holds whatever arguments are typed:
 

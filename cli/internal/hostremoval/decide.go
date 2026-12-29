@@ -62,6 +62,28 @@ type Seen struct {
 	// Hosts are the project's, the one to remove included.
 	Hosts    []string
 	Clusters []Cluster
+	// Root is the project's folder, where a destination's file is looked up.
+	Root string
+
+	// destinations are the destinations' files as their names were checked; Look makes it.
+	destinations map[string][]byte
+}
+
+// lookUp refuses a destination with a wrong name, and keeps the file it checked. One the project has no file for passes.
+func (s Seen) lookUp(host string) error {
+	if err := topology.CheckName(topology.HostKind, host); err != nil {
+		return err
+	}
+	if _, known := s.destinations[host]; known || !slices.Contains(s.Hosts, host) {
+		return nil
+	}
+	raw, err := checkFile(func(kind topology.Kind, name string) ([]byte, error) {
+		return topology.ReadNamed(s.Root, kind, name)
+	}, topology.HostKind, host)
+	if err == nil && raw != nil && s.destinations != nil {
+		s.destinations[host] = raw
+	}
+	return err
 }
 
 // Cluster is one cluster of the project.
@@ -151,6 +173,11 @@ func (s Seen) check(c Choice) error {
 		return fmt.Errorf("%s: the project has no cluster %s", c.VM, c.Cluster)
 	}
 	node, found := s.Clusters[i].node(c.Name)
+	if c.To != "" && c.To != s.Host {
+		if err := s.lookUp(c.To); err != nil {
+			return err
+		}
+	}
 	switch {
 	case c.To == s.Host:
 		return fmt.Errorf("%s can't move to %s: that is the host being removed", c.VM, c.To)
@@ -200,6 +227,9 @@ type Plan struct {
 	Clusters []Change
 	// Done are the choices an earlier run made, or that name a VM its cluster doesn't have.
 	Done []Choice
+
+	// read are the files whose names were checked, by their path in the project.
+	read map[string][]byte
 }
 
 // Change is what the removal does to one cluster.
@@ -237,7 +267,7 @@ func (s Seen) Decide(choices []Choice) (Plan, error) {
 	if len(left) > 0 {
 		return Plan{}, fmt.Errorf("no decision for %s", join(left))
 	}
-	p := Plan{Host: s.Host}
+	p := Plan{Host: s.Host, read: s.checkedFiles()}
 	for _, c := range s.Clusters {
 		if !c.names(s.Host) && c.State.Objects == 0 {
 			continue
@@ -254,6 +284,20 @@ func (s Seen) Decide(choices []Choice) (Plan, error) {
 		}
 	}
 	return p, nil
+}
+
+// checkedFiles are the clusters' and destinations' files as they were checked, by their path in the project.
+func (s Seen) checkedFiles() map[string][]byte {
+	files := map[string][]byte{}
+	for _, c := range s.Clusters {
+		if c.file != nil {
+			files[topology.ClusterFile("", c.Name)] = c.file
+		}
+	}
+	for host, raw := range s.destinations {
+		files[topology.HostFile("", host)] = raw
+	}
+	return files
 }
 
 func (c Cluster) change(host string, choices []Choice) (Change, error) {

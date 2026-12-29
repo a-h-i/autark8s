@@ -67,6 +67,9 @@ func AddComponent(root, cluster, name string) (Added, error) {
 		return Added{}, err
 	}
 	if name == "app:lgtm" {
+		if err := topology.CheckFiles(root, topology.ClusterKind); err != nil {
+			return Added{}, err
+		}
 		if err := checkIngestCluster(root, cluster); err != nil {
 			return Added{}, err
 		}
