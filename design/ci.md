@@ -38,7 +38,7 @@ A suggested shape for running GitHub Actions jobs on your own hardware, with the
 - **An ephemeral runner per job.** Each job gets a fresh runner pod, deleted when the job ends, so no file, process or credential leaks to the next job. A job also can't wedge a long-lived runner for the jobs after it. The example is ARC's runner scale sets: `kubernetes/apps/arc-runners/` and the controller in `kubernetes/controllers/actions-runner-controller/`.
   - The cost: every job pays to start a pod and its volume, which an idle runner hides ([Idle runners](#idle-runners-and-the-maximum)).
 - **A Docker daemon beside the runner,** for jobs that use `container:`, mount the workspace into it or run `docker compose`. We suggest ARC's Docker-in-Docker mode, the one that gives a job a Docker daemon: a `dind` container runs `dockerd` beside the runner, so each runner pod has its own daemon, deleted with it. ARC's other mode, Kubernetes mode, starts each of a job's containers as a pod of its own ([ARC's documentation](https://docs.github.com/en/actions/how-tos/manage-runners/use-actions-runner-controller/deploy-runner-scale-sets#using-docker-in-docker-or-kubernetes-mode-for-containers)).
-  - The cost: the runner pod is privileged, so its namespace is labelled Pod Security `privileged` (`kubernetes/apps/arc-runners/namespace.yaml`). Nothing else may share that namespace. The network rules in [§1](#1-goals-and-rules) contain the pod, not the node, so plan for a job that becomes root there ([§6](#6-reaching-the-outside)).
+  - The cost: the runner pod has all capabilities and a privileged container, so its namespace is labelled Pod Security `privileged` (`kubernetes/apps/arc-runners/namespace.yaml`). Nothing else may share that namespace. The network rules in [§1](#1-goals-and-rules) contain the pod, not the node, so plan for a job that becomes root there ([§6](#6-reaching-the-outside)).
 - **Two sizes, each its own scale set.** Most jobs need little memory; a few need a lot. One size for all means either a big reservation for every job or OOM kills for the big ones. A job picks with `runs-on`:
   - `autark8s-ci-lite`, for jobs that only build or check: 4 GiB, a 10 GiB volume.
   - `autark8s-ci-heavy`, for test suites and anything that runs many containers: 10 GiB and 3.5 CPUs requested, a 13 GiB volume.
@@ -53,11 +53,29 @@ A suggested shape for running GitHub Actions jobs on your own hardware, with the
 The example copies the chart's Docker-in-Docker pod into its own `template`, with `containerMode` unset, because the chart's own `dind` layout can't be changed. What it changes, and why:
 
 - **dockerd runs at the pod's MTU.** At the default 1500, a job's network drops packets on the overlay. The `dind` container reads `eth0`'s MTU and passes it to dockerd for its bridges and every network a job creates.
-- **dockerd puts job containers under the pod's cgroup** (`--cgroup-parent`). `dind` is privileged, so it shares the node's cgroup namespace. Docker's default parent sits at the node's root, outside the pod's memory limit and out of the pod's metrics.
+- **The pod runs in a user namespace:** root in a job is an ordinary user on the node ([below](#a-user-namespace)).
+- **dockerd puts job containers under the pod's cgroup** (`--cgroup-parent`), inside the pod's memory limit and in its metrics. In its own cgroup namespace that is Docker's default. It matters where a cluster makes `dind` privileged again: it then shares the node's cgroup namespace, and Docker's default parent would sit at the node's root.
 - **One memory limit for the whole pod,** under `template.spec.resources`. The containers set none of their own, so a job's memory can sit in the runner or in `dind` and either may use all of it. A limit on each container would reserve it twice.
 - **The `dind` and init images are pinned by tag and digest.** A node keeps its old copy of a tag the registry has rebuilt; a new digest makes the next runner pull it.
 - **Docker Compose in the runner.** An init container copies the plugin from the `dind` image, since the runner's image ships without it.
 - **dockerd pulls through Zot** ([§5](#5-the-image-cache)): a `hosts.toml` per upstream, mounted from a ConfigMap (`examples/reference/kubernetes/ci/apps/arc-runners/registry-mirrors-patch.yaml`).
+
+### A user namespace
+
+The runner pods and BuildKit run with `hostUsers: false`, so every user ID in the pod is another, unprivileged one on the node. What makes that work:
+
+- **The nodes allow it.** Talos sets `user.max_user_namespaces` to 0. The machine config of every worker raises it when the cluster has a pool called `runners` (`tofu/modules/talos-config/patches/worker.yaml.tftpl`), since BuildKit runs on another pool. Other clusters keep Talos's default.
+- **`dind` can write its cgroup.** Kubernetes gives an unprivileged container a read-only one, and `dockerd` makes a cgroup per job container. The same machine config adds a containerd handler, `user-namespaces`, which is Talos's default one with writable cgroups. The RuntimeClass of that name is in `kubernetes/configs/actions-runner-controller/`. BuildKit doesn't need it.
+- **`dind` isn't `privileged`.** It has all capabilities, `procMount: Unmasked` and no seccomp profile. All of them count only inside the pod's user namespace.
+- **One init container is `privileged`, and only runs `true`.** containerd makes a pod's `/sys` writable when one of its containers is privileged, and `docker run --privileged` in a job needs that; `docker/setup-buildx-action` starts such a container. It is in the user namespace too, and ends before the runner starts. It is the last init container, so a cluster's patches by position keep their meaning.
+
+**The cost:**
+
+- **An image with an ID above 65535 fails,** as Kubernetes gives each pod 65536 of them. [The capability page](../docs/capabilities/ci-runners.md#user-namespaces) has the ways out.
+- **The handler repeats Talos's default one,** as a containerd handler doesn't inherit. The `talos-validate` check compares the two on the Talos image the repository pins, so a Talos release that changes its default fails the pull request that brings it.
+- **A pod does not start on a node without the setting.** The nodes get it at `autark8s cluster sync`, so a cluster that gets these parts by an update is synced first.
+
+**No setting turns it off:** the way back is a patch on the capability page.
 
 ### A volume per job
 
@@ -84,9 +102,8 @@ The example copies the chart's Docker-in-Docker pod into its own `template`, wit
 - **One long-lived buildkitd, shared by every job.** Layers, cache mounts and the Dockerfile frontend's images survive between runs, and every workflow and branch shares them. The alternative, a BuildKit per job with a remote cache, starts cold and pushes and pulls its cache every time. The example is `kubernetes/apps/buildkit/`, with a cache volume of 110 GiB in `examples/reference/kubernetes/ci/apps/buildkit/kustomization.yaml`.
   - **Why not a Docker build in each runner's own daemon:** it starts with an empty cache, and the pod's volume dies with the job.
   - **The cost:** one more service every job depends on, and a cache that all branches share. A PR's build can write cache entries that a release build later reads. If that matters for you, give release builds a BuildKit of their own.
-- **It runs privileged,** so its namespace is labelled Pod Security `privileged`.
+- **It runs privileged in a user namespace** ([§3](#a-user-namespace)), so root in a build step is an ordinary user on the node. Its namespace is labelled Pod Security `privileged`.
   - **Rootless BuildKit is the safer variant,** and the one BuildKit's own examples recommend against container breakout: it runs as an ordinary user. It still needs seccomp and AppArmor set to `Unconfined` ([BuildKit's rootless example](https://github.com/moby/buildkit/blob/master/examples/kubernetes/pod.rootless.yaml)), which the stricter Pod Security levels refuse, so its namespace is relaxed either way.
-  - The cost of the example's choice: a build step that breaks out of its container is root on the node. The network rules in [§1](#1-goals-and-rules) and a node of its own for the services limit what that reaches; consider rootless if your builds run code you don't trust.
 - **Jobs connect with buildx's `remote` driver over plain TCP.** A network policy admits only the runner namespace. Every job could read a client certificate, so mTLS would add no barrier.
 - **Builds reach the internet on 80 and 443, and Zot.** `RUN` steps share buildkitd's network, which is open for the same reason as the runners' ([§6](#6-reaching-the-outside); `buildkit-egress.yaml`, [network-policies.md](networking/network-policies.md#4-what-pods-may-reach-outside)).
 - **Garbage collection is built in,** from `examples/reference/kubernetes/ci/apps/buildkit/buildkitd.toml`, with two policies: drop everything unused for two weeks, and stay under 80% of the volume. One policy can't do both: with a space limit set, collection stops once usage is under it. The cache has a PVC of its own, so a wrong setting can fill only that.

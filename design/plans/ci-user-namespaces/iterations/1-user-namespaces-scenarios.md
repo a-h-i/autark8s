@@ -1,10 +1,8 @@
-Status: draft
+Status: approved 2026-12-29
 
 # The runners and BuildKit in a user namespace: scenarios
 
 For [#1915](https://github.com/a-h-i/autark8s/issues/1915), from [the design](../design.md). The cluster is `ci`: a node for the runners, a node for the services, and the two runner sets of the starters.
-
-The maintainer decided the design on 2026-12-29. Scenarios 1 to 3 were rewritten to that decision and wait for a yes.
 
 **★ marks the critical scenarios,** to be read one by one: 1, 2, 3 and 5.
 

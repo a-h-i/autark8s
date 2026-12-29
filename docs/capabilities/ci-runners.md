@@ -23,13 +23,15 @@ Run your GitHub Actions jobs on your own cluster instead of on GitHub's hosted r
 
 - a GitHub organisation or repository, and the right to register a GitHub App on it (step 2);
 - a Docker Hub account, for a read-only access token (step 3);
-- a node pool named `runners` and a services node (sizes in step 1).
+- a node pool named `runners` and a services node (sizes in step 1). The name matters: `autark8s cluster sync` prepares the cluster's workers for [user namespaces](#user-namespaces) when a pool has it.
 
 ## How it works
 
 - **A runner set** is one size of runner, with a name a workflow puts in `runs-on`. ARC keeps between its least and its most runners, and starts one pod per job.
 - **Two sets to start from:** `autark8s-ci-lite`, 4 GiB, for jobs that only build or check, and `autark8s-ci-heavy`, 10 GiB, for test suites and other heavy jobs. They are starter files: resize them, rename them, remove one, or add sets of your own ([Runner sets](#runner-sets)).
 - **Every set** registers with the same organisation or repository, and runs on the nodes of the `runners` pool (`autark8s.org/pool: runners`, [Topology](../project/topology.md#node_poolspool)).
+
+- **Root in a job is an ordinary user on the node.** The runner pods and BuildKit run in [user namespaces](#user-namespaces).
 
 ## 1. Add the parts to the cluster
 
@@ -93,3 +95,47 @@ The value of `credentials.json` is `{"index.docker.io": {"username": "<user>", "
 ## 4. Push and check
 
 Commit and push. Once the cluster's `apps` layer is Ready, the two runner sets show under your organisation's Actions settings, Runners. [CI jobs are slow or queued](../troubleshooting/ci-jobs-slow-or-queued.md) says what to check when jobs wait.
+
+## User namespaces
+
+Every user ID in a runner pod or in BuildKit is another, unprivileged one on the node. `container:` jobs, service containers, `docker compose`, `docker/setup-buildx-action`, image builds and `docker run --privileged` work in it.
+
+**An image with a user or a file whose ID is above 65535 fails,** as each pod has 65536 IDs. Two ways out:
+
+- Rebuild the image with lower IDs.
+- Give each pod more: set `userNamespaces.idsPerPod` in [the kubelet's configuration](https://kubernetes.io/docs/concepts/workloads/pods/user-namespaces/), a multiple of 65536, in a Talos patch of yours for the cluster's workers.
+
+**A job that can't run in a user namespace** needs its runner set back in the node's. Add this to the set's own `kustomization.yaml`, under `patches`:
+
+```yaml
+- target:
+    kind: HelmRelease
+  patch: |-
+    - op: replace
+      path: /spec/values/template/spec/hostUsers
+      value: true
+    - op: remove
+      path: /spec/values/template/spec/runtimeClassName
+    # The test fails the build if the base's third init container stops being dind.
+    - op: test
+      path: /spec/values/template/spec/initContainers/2/name
+      value: dind
+    - op: replace
+      path: /spec/values/template/spec/initContainers/2/securityContext
+      value:
+        privileged: true
+```
+
+The other sets stay as they are. For BuildKit, add this under `patches` in `buildkit/kustomization.yaml`:
+
+```yaml
+- target:
+    kind: StatefulSet
+    name: buildkitd
+  patch: |-
+    - op: replace
+      path: /spec/template/spec/hostUsers
+      value: true
+```
+
+A cluster with no pool named `runners` needs both patches, on every set.

@@ -125,12 +125,22 @@ give up: mise exec autark8s@v0.2.0 -- autark8s update --abort
 
 What happens to the branch is yours: merge it, squash it, open a pull request, or leave it. `update` pushes nothing.
 
+**Read the notes before you merge.** Where one says to sync a cluster before the merge, do it on the update branch, with its tools (`mise install`), and commit what sync wrote:
+
+```sh
+autark8s cluster sync <cluster>
+git add kubernetes/ talos/ tofu/
+git commit -m "chore: sync <cluster>"
+```
+
+With nothing to commit, go on. Until the merge, nobody syncs that cluster from `main`: that undoes the sync. To give the update up after it, do exactly that.
+
 Run a cluster's sync with no [Kubernetes upgrade](../procedures/upgrade-kubernetes.md) open: every node runs the file's `kubernetes_version`.
 
 | What                               | Moves when                                                                                                   |
 | ---------------------------------- | ------------------------------------------------------------------------------------------------------------ |
 | Every cluster's Kubernetes release | The branch is merged to the branch Flux follows (`main`): Flux fetches the new artifact on its next interval |
-| Each cluster's OpenTofu modules    | After the merge, run `autark8s cluster sync <cluster>`, as the notes say                                     |
+| Each cluster's OpenTofu modules    | At `autark8s cluster sync <cluster>`: after the merge, unless the notes say before                           |
 | The hosts' collection              | `mise run ansible-deps` installs it; the hosts follow at their next `autark8s host` run                      |
 | The tools                          | `mise install` installs them                                                                                 |
 
