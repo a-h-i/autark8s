@@ -183,7 +183,7 @@ Don't run `autark8s cluster bootstrap`, or `talosctl bootstrap` without a snapsh
    - `talos_cluster.this` is neither created nor replaced.
    - Nothing is destroyed or replaced but `terraform_data.config_iso` of the lost ones.
 
-   **After [removing a host that is gone for good](remove-a-host-that-is-gone-for-good.md)** this fits too: the network and Talos ISO created on a host new to the cluster, a change of the API's DNS records, and `could not read the Kubernetes version` of a VM you moved. A control plane you dropped gets no VM and no disk, and its `talos_machine` is destroyed.
+   **After [removing a host that is gone for good](remove-a-host-that-is-gone-for-good.md)** this fits too: the network and Talos ISO created on a host new to the cluster, a change of the API's DNS records, and `could not read the Kubernetes version` of a VM you moved. A control plane you dropped gets no VM and no disk, and its `talos_machine` is destroyed. Then `terraform_data.config_iso` of every VM that stays is replaced too: its config ISO is written again, without a restart.
 
 **It is the only control plane**
 

@@ -15,7 +15,7 @@
 e2e_deadquorum_names() {
   e2e_move_names
   D_CP=small-cp-1 D_CP_IP=10.32.1.10 D_CP_HOST=small-host-4 D_DROP=''
-  N_LOST=() N_DROPS=()
+  N_LOST=() N_DROPS=() N_STAYS=(small-cp-2=small-host-2 small-worker-1=small-host-2)
   case $E2E_STAGE-$E2E_DEAD in
     survivor-moved)
       N_DEAD=(small-host small-host-3) D_LIVE=(small-host-2 small-host-4)
@@ -42,13 +42,15 @@ e2e_deadquorum_names() {
 
 # e2e_deadquorum_plan_refused <sync without colours> <moved vm=host, with spaces> <lost vm=host, with spaces> <dropped vm, with spaces>: what keeps the
 # pages from answering yes. The plan makes each moved and each lost control plane and what a host new to the cluster needs, changes Talos in place,
-# replaces only the lost ones' config ISO entry, forgets each dropped one's machine, and does nothing else.
+# replaces only the lost ones' config ISO entry, forgets each dropped one's machine, and does nothing else. Once one is dropped, the config ISO entry of each VM
+# that stays (N_STAYS) must be replaced too.
 e2e_deadquorum_plan_refused() {
-  local plan=$1 pair vm line known machine
-  local -a moves lost drops
+  local plan=$1 pair vm line known machine gone
+  local -a moves lost drops stays=()
   read -ra moves <<<"$2"
   read -ra lost <<<"$3"
   read -ra drops <<<"$4"
+  ((${#drops[@]} == 0)) || stays=("${N_STAYS[@]}")
   while IFS= read -r line; do
     known=false
     case $line in
@@ -56,6 +58,9 @@ e2e_deadquorum_plan_refused() {
     esac
     for pair in "${drops[@]}"; do
       [[ $line != "module.cluster.module.talos_cluster.talos_machine.this[\"$pair\"] will be destroyed" ]] || known=true
+    done
+    for pair in "${stays[@]}"; do
+      [[ $line != "module.host[\"${pair#*=}\"].module.vm[\"${pair%%=*}\"].terraform_data.config_iso must be replaced" ]] || known=true
     done
     for pair in "${moves[@]}"; do
       case $line in
@@ -80,8 +85,12 @@ e2e_deadquorum_plan_refused() {
     machine="module.cluster.module.talos_cluster.talos_machine.this[\"$pair\"] will be destroyed"
     grep -qF "$machine" "$plan" || echo "missing: $machine"
   done
-  grep -qE '^Plan: [0-9]+ to add, [0-9]+ to change, '"$((${#lost[@]} + ${#drops[@]}))"' to destroy\.' "$plan" \
-    || echo "the plan does not end $((${#lost[@]} + ${#drops[@]})) to destroy"
+  for pair in "${stays[@]}"; do
+    machine="module.host[\"${pair#*=}\"].module.vm[\"${pair%%=*}\"].terraform_data.config_iso must be replaced"
+    grep -qF "$machine" "$plan" || echo "missing: $machine"
+  done
+  gone=$((${#lost[@]} + ${#drops[@]} + ${#stays[@]}))
+  grep -qE "^Plan: [0-9]+ to add, [0-9]+ to change, $gone to destroy\." "$plan" || echo "the plan does not end $gone to destroy"
 }
 
 # The disaster: the power of each dead server is cut, and the control planes on hosts that answer are gone with their disks.
@@ -149,8 +158,28 @@ e2e_deadquorum_sync() {
   e2e_say "finding: the plan: $(grep -E '^Plan: |^  # [a-z]|would |could not read' "$dry.plain" | tr -s ' ' | tr '\n' ';')"
   stops=$(e2e_deadquorum_plan_refused "$dry.plain" "${N_MOVES[*]}" "${N_LOST[*]}" "${N_DROPS[*]}")
   [[ -z $stops ]] || e2e_fail plan "the page answers no to this plan: $(tr '\n' ';' <<<"$stops")"
+  if ((${#N_DROPS[@]})); then
+    e2e_deadquorum_boots >"$E2E_WORK/boots" || e2e_fail running "the boot IDs of the nodes that stay cannot be read before the sync"
+  fi
   e2e_runbook "autark8s cluster sync small --apply" || e2e_fail sync "the apply failed, and the page stops here"
   date +%s >"$E2E_WORK/survivor-applied"
+}
+
+# The boot ID of each node that stays, which is another one after any restart.
+e2e_deadquorum_boots() {
+  local ip id
+  for ip in "$S_IP" 10.32.1.11; do
+    id=$(e2e_adopter timeout 20 talosctl -n "$ip" read /proc/sys/kernel/random/boot_id) && [[ $id =~ ^[0-9a-f-]{36}$ ]] || return 1
+    echo "$ip $id"
+  done
+}
+
+# The sync that wrote the config ISOs of the nodes that stay restarted none of them.
+e2e_deadquorum_running() {
+  local after
+  after=$(e2e_deadquorum_boots) || e2e_fail running "the boot IDs of the nodes that stay cannot be read"
+  [[ $after == "$(<"$E2E_WORK/boots")" ]] || e2e_fail running "a node that stays has restarted since the sync: $(diff "$E2E_WORK/boots" - <<<"$after")"
+  e2e_say "finding: no node that stays has restarted since before the sync: $(tr '\n' ';' <<<"$after")"
 }
 
 # The nodes of the control planes that were dropped are deleted, as the page says. --break dropped leaves them.
@@ -223,6 +252,7 @@ e2e_deadquorum_survivor() {
   [[ $E2E_DEAD != dropped ]] || e2e_step survivor-dropped "$E2E_WORK/survivor-dropped.log" e2e_deadquorum_dropped
   e2e_step survivor-etcd "$E2E_WORK/survivor-etcd.log" e2e_judge_survivor_etcd
   e2e_step survivor-pod "$E2E_WORK/survivor-pod.log" e2e_judge_survivor_pod
+  [[ $E2E_DEAD != dropped ]] || e2e_step survivor-running "$E2E_WORK/survivor-running.log" e2e_deadquorum_running
   e2e_step survivor-dns "$E2E_WORK/survivor-dns.log" e2e_deadquorum_dns
   e2e_step survivor-settled "$E2E_WORK/survivor-settled.log" e2e_judge_move_settled
   rg --no-filename 'finding:' "$E2E_WORK"/survivor-*.log >&2 || true

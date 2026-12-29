@@ -233,7 +233,7 @@ The judgements of the stage hold for the control planes there must be at the end
 | `remove`  | Sync makes a plan, and it makes only what was moved or lost.                                       | Leaves one dead host in the project. |
 | `dropped` | `survivor --dead dropped`: the dropped control planes are in neither the topology nor the cluster. | Leaves their nodes.                  |
 
-Without a break of its own, `survivor` also judges that the page's commands reach the control plane that is left within the page's times while the API's name still points at the dead hosts, and logs each time. On the dev platform a dead server's address may fail at once, where a provider's can stay silent.
+With `dropped`, the run also judges by their boot IDs that the sync restarted neither the control plane that is left nor the worker. Without a break of its own, `survivor` also judges that the page's commands reach the control plane that is left within the page's times while the API's name still points at the dead hosts, and logs each time. On the dev platform a dead server's address may fail at once, where a provider's can stay silent.
 
 ### The `restore` stage
 

@@ -173,18 +173,57 @@ dead_said() {
   run e2e_deadquorum_plan_refused "$plan.copy" small-cp-1=small-host-4 small-cp-3=small-host-3 ""
   [ "$output" = "missing: a new system disk for small-cp-1" ]
   : >"$plan.copy"
+  local N_STAYS=(small-cp-2=small-host-2)
   run e2e_deadquorum_plan_refused "$plan.copy" "" "" small-cp-1
   [ "$output" = "missing: $talos.talos_machine.this[\"small-cp-1\"] will be destroyed
-the plan does not end 1 to destroy" ]
+missing: module.host[\"small-host-2\"].module.vm[\"small-cp-2\"].terraform_data.config_iso must be replaced
+the plan does not end 2 to destroy" ]
 }
 
-@test "with a dead host, a plan may forget the control planes that were dropped, and no other" {
+# The lines of the plan that `survivor --dead dropped` was shown.
+@test "with a dead host, a plan may forget the control planes that were dropped, and writes the ISO of what stays again" {
   dead_said
-  printf '  # %s will be destroyed\n' "$talos.talos_machine.this[\"small-cp-1\"]" "$talos.talos_machine.this[\"small-cp-3\"]" >"$plan"
-  echo 'Plan: 0 to add, 0 to change, 2 to destroy.' >>"$plan"
+  local line isos='module.host["small-host-2"].module.vm["small-cp-2"].terraform_data.config_iso must be replaced
+module.host["small-host-2"].module.vm["small-worker-1"].terraform_data.config_iso must be replaced'
+  local N_STAYS=(small-cp-2=small-host-2 small-worker-1=small-host-2)
+  {
+    echo "  # $talos.talos_cluster.this will be updated in-place"
+    echo "  # $talos.talos_machine.this[\"small-cp-1\"] will be destroyed"
+    echo '  # (because key ["small-cp-1"] is not in for_each map)'
+    echo "  # $talos.talos_machine.this[\"small-cp-2\"] will be updated in-place"
+    echo "  # $talos.talos_machine.this[\"small-cp-3\"] will be destroyed"
+    echo '  # (because key ["small-cp-3"] is not in for_each map)'
+    echo "  # $talos.talos_machine.this[\"small-worker-1\"] will be updated in-place"
+    echo "  # $talos.terraform_data.vms will be updated in-place"
+    while IFS= read -r line; do echo "  # $line"; done <<<"$isos"
+    echo 'Plan: 2 to add, 4 to change, 4 to destroy.'
+  } >"$plan"
   run e2e_deadquorum_plan_refused "$plan" "" "" "small-cp-1 small-cp-3"
   [[ $status -eq 0 && -z $output ]]
   run e2e_deadquorum_plan_refused "$plan" "" "" small-cp-1
   [ "$output" = "unexpected: $talos.talos_machine.this[\"small-cp-3\"] will be destroyed
-the plan does not end 1 to destroy" ]
+the plan does not end 3 to destroy" ]
+  grep -v 'small-worker-1.*config_iso' "$plan" >"$plan.copy"
+  run e2e_deadquorum_plan_refused "$plan.copy" "" "" "small-cp-1 small-cp-3"
+  [ "$output" = 'missing: module.host["small-host-2"].module.vm["small-worker-1"].terraform_data.config_iso must be replaced' ]
+  echo '  # module.host["small-host-2"].module.vm["small-worker-1"].libvirt_domain.this will be updated in-place' >>"$plan"
+  run e2e_deadquorum_plan_refused "$plan" "" "" "small-cp-1 small-cp-3"
+  [ "$output" = 'unexpected: module.host["small-host-2"].module.vm["small-worker-1"].libvirt_domain.this will be updated in-place' ]
+}
+
+@test "a node that restarted during the sync, or doesn't answer, fails the run" {
+  dead_said
+  local S_IP=10.32.1.12 E2E_WORK=$BATS_TEST_TMPDIR boot=11111111-2222-3333-4444-555555555555
+  e2e_fail() { echo "FAIL $1: $2" && exit 1; }
+  e2e_say() { echo "$1"; }
+  e2e_adopter() { echo "$boot"; }
+  e2e_deadquorum_boots >"$E2E_WORK/boots"
+  run e2e_deadquorum_running
+  [[ $status -eq 0 && $output == "finding: no node that stays has restarted"* ]]
+  boot=99999999-2222-3333-4444-555555555555
+  run e2e_deadquorum_running
+  [[ $status -eq 1 && $output == "FAIL running: a node that stays has restarted since the sync:"* ]]
+  e2e_adopter() { return 1; }
+  run e2e_deadquorum_running
+  [[ $status -eq 1 && $output == "FAIL running: the boot IDs of the nodes that stay cannot be read" ]]
 }
