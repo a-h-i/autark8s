@@ -8,15 +8,33 @@ What mdadm, dracut, GRUB and the firmware were found to do on a host whose syste
 - **"NVMe host":** a BIOS host with two 894 GiB NVMe drives, 2026-12-03, the same versions. No drive was failed on it.
 - **"VM":** hosts that `host install` and `host configure` made in a VM, BIOS and UEFI, 2026-12-29 (AlmaLinux 10.3: kernel 6.12.0-264, mdadm 4.4, dracut 107, systemd 257, grub2 2.12).
 
-The two hosts were installed with Hetzner's `installimage`, before autark8s had an install of its own. What only that made is left out.
+The HDD host and the NVMe host were installed with Hetzner's `installimage`, before autark8s had an install of its own. Such hosts still run, and their layout is not the one our install makes.
 
-## What the install leaves
+## What our own install leaves
 
 - **`/boot`, the root and the EFI partition have no write-intent bitmap; a volume group's array has one.** The install creates its arrays without `--bitmap` and without a terminal, and the storage role asks for one. So an unclean shutdown can make the first three sync again in full, 1 GiB and the size of the root. V (VM: `/proc/mdstat`); V (code): `kickstart-pre.sh`, `tasks/ops/create_array.yml`.
 - **An EFI partition's member reads as two things:** `wipefs` finds `linux_raid_member` and `vfat` on it, where `lsblk` shows one. The storage planner accepts exactly that pair on a member of the `/boot/efi` array, and refuses any other disagreement between the two tools. V (HDD host and VM).
 - **`/etc/mdadm.conf` holds two kinds of `ARRAY` line:** Anaconda's for the arrays the install made, by UUID, and the storage role's for the volume groups' between its markers. The initramfs holds a copy. V (VM: `lsinitrd -f etc/mdadm.conf`).
 - **The kernel's command line names two arrays,** the root's and `/boot`'s, each with an `rd.md.uuid=` that Anaconda wrote. So both assemble in the initramfs, on UEFI too, and the EFI partition's and the volume groups' after the root is mounted. V (VM: `/proc/cmdline`, the kernel log).
 - **`systemctl is-enabled mdmonitor` prints `disabled` while the service runs.** V (VM). `is-active` is the question to ask.
+
+## What a host that installimage installed has
+
+What a host installed before our own installer has, on BIOS. UEFI was not looked at.
+
+- **One array per `PART` line, three in all, on a BIOS host too:** `md0` for `/boot/efi` (vfat), `md1` for `/boot` (ext4) and `md2` for the root's LUKS volume, each a RAID1 of the same partition on both drives. V (HDD host: `lsblk`, `/proc/mdstat`).
+- **The EFI partition's array has metadata 1.0, the others 1.2.** Metadata 1.0 puts the superblock at the end, so each member also reads as a plain vfat file system from its start. V (HDD host: `mdadm --detail --scan`); V (code): the rescue system's `/root/.oldroot/nfs/install/functions.sh`, "make ESP always RAID1 and use metadata 1.0 (end of partition)".
+- **Each drive has four partitions:** 1 the EFI partition (256 MiB), 2 `/boot` (1 GiB), 3 the root (40 GiB), 4 a BIOS boot partition (1 MiB). The rest of each drive is free. V (HDD host).
+- **The arrays are named after the rescue system:** `rescue:0`, `rescue:1`, `rescue:2` in their superblocks, since they were made while the hostname was `rescue`. V (HDD host: `mdadm --examine`).
+- **`/etc/mdadm.conf` exists after the install** and names the three arrays by UUID, as `/dev/md/0` to `/dev/md/2`. So `mdmonitor` is enabled and running from the first boot. V (HDD host).
+- **Every array has an internal write-intent bitmap,** and the first boot runs a check of each in turn. V (HDD host: `/proc/mdstat`).
+- **The root is one LUKS volume, on `md2`,** and `/etc/crypttab` has one line. `post-install.sh`'s rule of exactly one LUKS volume holds. V (HDD host).
+- **`/etc/fstab` mounts `/boot` and `/boot/efi` by file system UUID,** and the root as `/dev/system/root`. V (HDD host).
+- **installimage's `99-hetzner.conf` adds `mdraid` and sets `mdadmconf="yes"`,** so the initramfs holds a copy of `/etc/mdadm.conf` as it was when the initramfs was built. V (HDD host: `/etc/dracut.conf.d/99-hetzner.conf`, `lsinitrd --mod`); https://man7.org/linux/man-pages/man5/dracut.conf.5.html (`mdadmconf`)
+- **The kernel command line has `rd.auto=1`,** and `rd.luks.uuid=` of the root's LUKS volume from `post-install.sh`. It names no array until `host configure` adds `rd.md.uuid=` for the root's. Then only that one assembles in the initramfs. V (HDD host: `/proc/cmdline`).
+- **The installed system has no `sgdisk` and no `strings`** until the storage role installs `gdisk`. V (HDD host).
+- **installimage makes the same shape on NVMe drives:** three arrays (`/boot/efi` with metadata 1.0, `/boot`, the root's LUKS volume), named `rescue:0` to `rescue:2`, a BIOS boot partition as partition 4 of each drive, and GRUB on both, each boot code pointing at sector 2048. The partitions are `nvme<n>n1p<n>`. V (NVMe host: `lsblk`, `/proc/mdstat`, `mdadm --examine`).
+- **A volume group on the mirror is then partition 5 of each drive,** after the BIOS boot partition. Seen on running hosts, 2026-12-29, with the EFI partition's array, partition 4 and the bitmaps as above.
 
 ## The boot
 

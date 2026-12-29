@@ -309,7 +309,7 @@ new_safe && BB=$(lsblk -rno NAME,PARTTYPE "/dev/$NK" | awk 'tolower($2) == "2168
   dd if=/dev/zero of="/dev/$BB" bs=512 count="$(blockdev --getsz "/dev/$BB")" status=none && echo "emptied /dev/$BB"
 ```
 
-- It prints `emptied /dev/<name>`, where `<name>` is partition 1 of the new drive, such as `sdb1`, never one of the good drive.
+- It prints `emptied /dev/<name>`, where `<name>` is the new drive's BIOS boot partition, never one of the good drive: partition 1, such as `sdb1`, or 4 on a host that Hetzner's `installimage` installed.
 - It prints nothing when the new drive has no BIOS boot partition. On a UEFI host that is expected; on a BIOS host, look at the partition list above again.
 
 ## 6. Add each member back

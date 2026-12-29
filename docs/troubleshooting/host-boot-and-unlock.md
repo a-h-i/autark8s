@@ -12,7 +12,7 @@ A host with an encrypted root boots in two stages ([an encrypted root, and its u
 A host whose system is on a mirror (`storage.system.on` names an array) boots the same way:
 
 - The boot loader is on every drive of the mirror, so the firmware boots from either.
-- The initramfs assembles the arrays the command line names with `rd.md.uuid=`, the root's and `/boot`'s, then asks for the root's passphrase.
+- The initramfs assembles the arrays the command line names with `rd.md.uuid=`, then asks for the root's passphrase.
 - With a drive whose members were removed from the arrays first (`mdadm --fail --remove`), it doesn't wait: the root's array starts a few seconds into the boot. Only a member the arrays still expect and that is missing, such as a drive that died between a shutdown and the boot, makes it wait, up to two thirds of `rd.retry`, before it starts the root's array degraded. In a VM the passphrase prompt came 131 seconds into such a boot.
 
 ## Which stage is it in
@@ -35,7 +35,7 @@ ssh root@<ip> 'grep -h "^Message=" /run/systemd/ask-password/ask.*; ls /dev/mapp
 - `Message=` names the volume that is asked for. The root's volume shows with the drive's model; its id is the `rd.luks.uuid=` value on the command line.
 - `/dev/mapper` lists `luks-<id>` once a volume is open.
 - The command line holds `rd.neednet=1 ip=<address>::<gateway>:<netmask>:::none BOOTIF=01-<the uplink's MAC, with dashes>` and `rd.luks.uuid=<the root's LUKS id>`.
-- On a mirrored system, it also holds an `rd.md.uuid=` for the root's array and one for `/boot`'s, and `cat /proc/mdstat` shows both, `[UU]`, or `[U_]` with a drive gone.
+- On a mirrored system, it also holds `rd.md.uuid=<the root's array>`, on a host of our own install one for `/boot`'s array too, and `cat /proc/mdstat` shows the arrays it names, `[UU]`, or `[U_]` with a drive gone.
 
 ## Causes seen
 
