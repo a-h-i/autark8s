@@ -1,6 +1,6 @@
 # Design
 
-Status: approved 2026-12-26
+Status: approved 2026-12-29
 
 The [outline](outline.md) says what is wanted, [findings](findings.md) what the code does today, and [decisions](decisions.md) what was turned down.
 
