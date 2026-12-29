@@ -207,6 +207,15 @@ blank_drive() {
   [ "$output" = "FAIL: member sdb3 of md2 on $h2 is faulty, not in_sync" ]
 }
 
+@test "prints PASS after a warning for each member with places the array can't read" {
+  edit -e '/^member /s/$/ 0/' -e "s/^\(member md2 sdb3 in_sync\) 0/\1 3/" -e "s/^\(member md127 sda5 in_sync\) 0/\1 1/"
+  run autark8s host prove mirror mirror-a
+  [ "$status" -eq 0 ]
+  [ "$output" = "WARNING: the array md127 lists places it can't read in sda5 on $h1: 1
+WARNING: the array md2 lists places it can't read in sdb3 on $h2: 3
+PASS" ]
+}
+
 @test "names the array that is missing a member" {
   edit -e '/^slave md127 sdb5$/d' -e '/^member md127 sdb5 /d' -e 's/^\(md md127 .*\)degraded=0/\1degraded=1/'
   run autark8s host prove mirror mirror-a
