@@ -107,6 +107,38 @@ e2e_judge_upgrade_sync() {
   e2e_upgrade_kept sync "$before"
 }
 
+# A patch that changes every node's machine config.
+e2e_upgrade_patch() {
+  printf 'machine:\n  sysctls:\n    vm.max_map_count: "262144"\n' >"$E2E_PROJECT/talos/small/patches/all/e2e-skew.yaml"
+}
+
+# Both syncs are dry runs, so a guard that lets one through changes nothing.
+e2e_judge_upgrade_skew() {
+  local before out status=0 cluster=$E2E_PROJECT/topology/clusters/small.yaml moved
+  before=$(e2e_upgrade_instances) || e2e_fail skew "the running components could not be read"
+  if ! e2e_broken upgrade:skew; then
+    e2e_upgrade_patch
+  fi
+  out=$(e2e_adopter autark8s cluster sync small 2>&1) || {
+    echo "$out"
+    e2e_fail skew "a change within a minor must not be refused"
+  }
+  echo "$out"
+  moved="this plan also moves small-cp-1, small-cp-2, small-cp-3 and small-worker-1 from Kubernetes $E2E_FROM to $E2E_TO, all at once"
+  grep -qF "$moved" <<<"$out" || e2e_fail skew "it must say which nodes the plan moves to the file's version"
+
+  V=v1.36.8 yq -i '.kubernetes_version = strenv(V)' "$cluster"
+  out=$(e2e_adopter autark8s cluster sync small 2>&1) || status=$?
+  V=$E2E_TO yq -i '.kubernetes_version = strenv(V)' "$cluster"
+  rm "$E2E_PROJECT/talos/small/patches/all/e2e-skew.yaml"
+  echo "$out"
+  ((status == 1)) || e2e_fail skew "a change across a minor must be refused"
+  grep -qF "small runs Kubernetes $E2E_FROM and its file says v1.36.8, another minor." <<<"$out" \
+    || e2e_fail skew "the refusal must name what the nodes run"
+  e2e_upgrade_run_at skew "$E2E_FROM"
+  e2e_upgrade_kept skew "$before"
+}
+
 # e2e_upgrade_changes <output>: the dry run names each component's change on each node, and nothing else.
 e2e_upgrade_changes() {
   local from=${E2E_FROM#v} to=${E2E_TO#v} component expected=''
@@ -216,7 +248,7 @@ e2e_upgrade_stage() {
   local step
   export TALOSCONFIG
   TALOSCONFIG=$(e2e_adopter autark8s cluster talosconfig small)
-  for step in sync dryrun interrupt resume again settled; do
+  for step in sync skew dryrun interrupt resume again settled; do
     e2e_step "upgrade-$step" "$E2E_WORK/upgrade-$step.log" "e2e_judge_upgrade_$step"
   done
   e2e_say "upgrade: every step passed"

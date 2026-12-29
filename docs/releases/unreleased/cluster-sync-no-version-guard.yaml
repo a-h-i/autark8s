@@ -1,9 +1,0 @@
-component: Changed
-kind: cli
-body: |-
-  In v0.2.4 it refused a plan that changes a machine config or adds a node while a node ran another version than `kubernetes_version`, and said that the upgrade was still to be run. Now it does neither. Such a sync gives each node it changes the file's version at once, with no order and no check, and a node added or made again joins on it.
-custom:
-  Title: |-
-    `autark8s cluster sync` no longer checks which Kubernetes version the nodes run.
-  Action: |-
-    after a change of `kubernetes_version`, run `autark8s cluster upgrade <cluster>` before you sync any other change of the cluster.

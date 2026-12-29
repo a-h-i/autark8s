@@ -7,7 +7,7 @@ Brings a running cluster to a newer Kubernetes version. No node reboots and none
 - **Tested with:** patch upgrades within 1.37. An upgrade to another minor was not run, and several components the platform ships don't list 1.38 yet. The version is your choice.
 - **With one control plane,** the API doesn't answer while its API server restarts.
 
-> **Warning:** from the change in step 1 until step 2 succeeds, sync no other change of the cluster. A `cluster sync` then that changes a machine config gives every node it changes the new version at once, with no order and no check, and the API may stop answering for a short time. A node added or made again then joins on the new version, newer than the API servers. Run step 2 first, or, where every node runs the same version, set `kubernetes_version` back to it.
+> **Warning:** from the change in step 1 until step 2 succeeds, sync no other change of the cluster. Within a minor, a `cluster sync` then that changes a machine config gives every node it changes the new version at once, with no order: it says so before it asks, and the API may not answer for a few seconds. A node added or made again joins on the new version. Across a minor the sync [refuses](../../design/kubernetes-upgrades.md#what-sync-holds) a changed machine config, and a node added or made again while an API server is on the older minor. Run step 2 first, or, where every node runs the same version, set `kubernetes_version` back to it.
 
 1. **Change `kubernetes_version`** in `topology/clusters/<cluster>.yaml`, and commit it.
 
@@ -45,13 +45,16 @@ Brings a running cluster to a newer Kubernetes version. No node reboots and none
 
 A step that takes more than 10 minutes is stopped, and the command says which one. A failure or an interrupt stops it too. When it is the upgrade that stops, not its dry run, the command lists the components that this run finished on each node. What an earlier run finished may be missing from the list. A node that was in the middle of a step may still finish it by itself. Run `autark8s cluster upgrade <cluster>` again: it carries on from there.
 
-If an upgrade stopped halfway and can't go on because a control plane's VM is lost, and etcd still has quorum, replace it on its host:
+If an upgrade stopped halfway and can't go on because a node's VM is lost, and etcd still has quorum, make the node again on its host:
 
 1. Set `kubernetes_version` back to what the last sync applied, and commit it.
-2. Follow [replacing a control plane](../runbooks/replace-a-control-plane-while-etcd-has-quorum.md). Its plan then changes no machine config, and the new node joins on the version the last sync applied.
+2. Make the node again. Its plan then changes no machine config, and the node joins on the version in the file.
+   - For a control plane, follow [replacing a control plane](../runbooks/replace-a-control-plane-while-etcd-has-quorum.md).
+   - For a worker, run `autark8s cluster sync <cluster>`, and answer `y` only when the plan creates nothing but that worker's VM, disks and config ISO.
+   - If the sync refuses, set `kubernetes_version` to the version the refusal says to set, commit it, and sync again. If `kubernetes_version` is not what the last sync applied, the plan also updates each `talos_machine` in place and replaces each node's `terraform_data.config_iso`; that is expected.
 3. Set `kubernetes_version` forward again, commit it, and run the upgrade again.
 
-Where that control plane can't be made again on its host and the host is gone for good, go to [removing a host that is gone for good](../runbooks/remove-a-host-that-is-gone-for-good.md), with `kubernetes_version` as step 1 above set it; this was not run after a stopped upgrade. Otherwise there are no steps yet: leave the control planes that run as they are, and don't take the lost one out of the file.
+Where a lost control plane can't be made again on its host and the host is gone for good, go to [removing a host that is gone for good](../runbooks/remove-a-host-that-is-gone-for-good.md), with `kubernetes_version` as step 1 above set it; this was not run after a stopped upgrade. Otherwise there are no steps yet: leave the control planes that run as they are, and don't take the lost one out of the file.
 
 When `talosctl` itself fails, the command's last line says only that. What `talosctl` said is above it, with the node's address when it is about one node. If that is about a node's kubelet, look at the kubelet, `<ip>` being the node's address:
 

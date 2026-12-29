@@ -23,7 +23,7 @@ Kubernetes's own rules for versions are [upstream's version skew policy](https:/
 - **Within a minor the policy has no rule:** a patch upgrade can break none of it.
 - **Beyond the policy, and ours:** the cluster's Talos has to support the version, which `talosctl` checks first, and so do the CNI and the platform's other components, which nothing checks.
 - **Where it is not followed:** the policy says to drain a node before a minor upgrade of its kubelet. `talosctl upgrade-k8s` neither cordons nor drains, so the command doesn't either.
-- **What holds it today:** `cluster upgrade` holds the order and the skipped minor, through `talosctl`. [`cluster sync` holds nothing](#sync-does-not-look-at-the-nodes-versions).
+- **What holds it:** `cluster upgrade` holds the order and the skipped minor, through `talosctl`. `cluster sync` holds the skew [for the nodes its plan gives the file's version](#what-sync-holds).
 
 What the two commands do with a version, start to end:
 
@@ -44,6 +44,12 @@ flowchart TD
   kubelet -- "fails" --> stop3
   read -- "a kubelet on another version" --> stop4["Exit 1: run it again"]
   read -- yes --> sync["autark8s cluster sync: writes the version to each node's config ISO, restarts nothing"]
+  bump -. "a sync before the upgrade is done" .-> plan{"Does the plan make a node or change a running node's machine config?"}
+  plan -- no --> plain["Applies as any sync, asks no node"]
+  plan -- yes --> read2["Reads the versions the nodes' machine configs name"]
+  read2 -- "no node answers" --> unchecked["Says it could not check, and goes on"]
+  read2 -- "changed node on another minor, a made node's kubelet newer than an API server's minor or more than three older, a made control plane a minor older than a kubelet, or a made API server more than one minor from another" --> refuse["Refuses the whole plan, exit 1"]
+  read2 -- "allowed" --> moves["Says which nodes the plan moves to the file's version, then asks"]
 ```
 
 ## The dry run
@@ -93,13 +99,42 @@ The command reads once more, with the version each node's kubelet reports, and s
 - **A stop kills `talosctl`,** with `SIGTERM` and after 5 seconds `SIGKILL`: one that lived on would go on to the next node. A node in the middle of a step may still finish it. Running the command again carries on: `talosctl` skips what is done.
 - **kube-proxy** is patched though the clusters run none, and `talosctl` never says it is done.
 
-## Sync does not look at the nodes' versions
+## What sync holds
 
-`autark8s cluster sync` asks no node which Kubernetes it runs, so it plans and applies a change of a machine config, or a new node, as any other. Between a change of `kubernetes_version` and the end of the upgrade:
+A `cluster sync` can move a node's Kubernetes to the file's version outside the command: a node it makes joins on it, and a running node whose machine config it changes gets it at once. Sync holds the skew for these two, and has no rule for anything else.
 
-- **A sync that carries only the version** restarts nothing: every node goes on running the old one.
-- **A change of a machine config** gives each node it changes the file's version at once, with no order, wait or check. Seen live with one sysctl beside a patch bump: all kubelets and control-plane components changed within about 15 seconds, and the API failed for about 9 seconds. A skipped minor gets through the same way (not run), since its refusal is `upgrade-k8s`'s.
-- **A node made from the file,** added or made again, joins on the file's version, so its kubelet can be newer than the API servers.
+| The plan                                                               | Sync                                                                                                                                                                                                             |
+| ---------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| creates the cluster, carries only the version, or only destroys a node | reads no node, and says nothing of versions                                                                                                                                                                      |
+| makes a node, added or made again                                      | refuses if the kubelet would be a minor newer than an API server, or more than three older; a control plane also if a kubelet would be a minor newer than it, or its API server more than one minor from another |
+| changes the machine config of a running node on the file's minor       | goes on, and says before its question which nodes it moves to the file's version                                                                                                                                 |
+| changes the machine config of a running node on another minor          | refuses                                                                                                                                                                                                          |
+
+- **A node is made** when the plan makes its system disk or a new `talos_machine`. A VM that is only defined again starts on the disk it has, so it is not made ([one exception](#what-it-does-not-hold)).
+- **A node is on the file's minor** when every component its machine config names is: the API server, controller manager, scheduler and kubelet, or a worker's kubelet.
+- **A made node's kubelet is held against the API servers alone.** Once every API server is on the file's minor, a node is added or made again with no word, the kubelets still behind.
+- **A made control plane is also held against the running kubelets:** it is refused while one is on a newer minor than the file.
+- **The plan is judged whole:** one change the policy does not allow refuses all of it, and nothing is applied. A refusal comes after the plan and before the question, with or without `--apply`.
+- **Within a minor nothing is refused,** as the policy has no rule there. Where a control plane is among the nodes it names, the line says that they move together: the API may not answer for a few seconds. Seen live with one sysctl beside a patch bump: all kubelets and control-plane components changed within about 15 seconds, and the API failed for about 9 seconds.
+- **The way on a refusal names** is `autark8s cluster upgrade`, and never a run of it that `talosctl` refuses:
+  - where a node is a minor ahead of the file, it says to set `kubernetes_version` to the newest the nodes run, since no upgrade goes back a minor;
+  - where the file is two minors or more ahead of the oldest API server, controller manager or scheduler, it says to set a version of the next minor, upgrade, and go on from there, since no minor is skipped;
+  - where a changed machine config meets nodes on two minors with the file behind, it says to run the upgrade after setting the version, then sync;
+  - a made node's refusal that names an upgrade also says what to do for a lost node, since an upgrade refuses while a node doesn't answer: set `kubernetes_version` back to the oldest API server's version, which the refusal names, sync, then set it forward and upgrade.
+- **Rejected:** rules by case, such as refusing every added node while the versions differ. They are stricter than the policy within a minor, blind to it across one, and stand in the way of a recovery. Refusing within a minor blocked one too, such as taking a lost control plane out of the file.
+- **Rejected:** reporting and asking across a minor. It is upstream's own rule, and the way on is one command.
+
+### How it reads the nodes
+
+- **Each node's machine config,** with `talosctl get machineconfig`, every node at once, asked once, 20 seconds each. It answers with the Kubernetes API down. A node the plan makes is not asked.
+- **A node that does not answer is named and not checked:** those that answer decide.
+- **With no node answering, sync never refuses.** It says that it could not check the plan. A refusal would leave no way to make the control planes of a cluster that is down again. [Recovering them](../docs/runbooks/recover-every-control-plane-with-a-snapshot.md) runs through `cluster sync`.
+- **No message holds what `talosctl` said,** and a machine config holds the cluster's secrets.
+
+### What it does not hold
+
+- **A change of the version alone** restarts nothing, so it reads nothing: every node goes on running the old one.
+- **A node made again is missed** when an earlier apply stopped between making its system disk and its VM. The next plan makes only the VM, though the disk is empty and the node installs on the file's version.
 
 ## Not offered
 
