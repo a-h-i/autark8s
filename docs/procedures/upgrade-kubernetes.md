@@ -21,7 +21,7 @@ Brings a running cluster to a newer Kubernetes version. No node reboots and none
 
    It first shows the dry run: a line such as `update kubelet: 1.37.3 -> 1.37.4` for each component on each node. The dry run changes no version, but it is not free of effects: it pulls the new images onto every node and applies each control plane's machine config again. Answer `y` to upgrade. Outside a terminal, `--apply` upgrades without asking.
 
-   - Expected: the upgrade's progress, then `all <n> nodes of <cluster> are Ready on Kubernetes <version>` (omitted when `kubectl get nodes` fails or a node reports no kubelet version; see [What the command checks](#what-the-command-checks)) and ``upgraded <cluster> to Kubernetes <version>: run `autark8s cluster sync <cluster>` next``.
+   - Expected: the upgrade's progress, then `all <n> nodes of <cluster> are Ready on Kubernetes <version>` (omitted when a node is not `Ready`, `kubectl get nodes` fails, or a node reports no kubelet version; see [What the command checks](#what-the-command-checks)) and ``upgraded <cluster> to Kubernetes <version>: run `autark8s cluster sync <cluster>` next``.
    - A line `<node> (<ip>) runs Kubernetes <version>` on stderr means its kubelet reports a version other than the target (not only older), and the command fails. Run it again. If it fails at that node again, see [When it stops](#when-it-stops).
 
 3. **Sync:**
@@ -74,7 +74,7 @@ an upgrade can stop halfway while this lasts
 
 It refuses nothing. Answer `n`, fix what it names, and run the command again. With `--apply` it upgrades all the same, and an upgrade started on such a fault can stop after some minutes with part of the cluster on the new version. After a dry run or an upgrade that failed, it checks again and names what it finds.
 
-After an upgrade that succeeded it checks once more, with each node's kubelet version. A node that is not `Ready` or an etcd that is not healthy is named, and the command still succeeds: the upgrade happened and need not be run again. When `etcd` is unhealthy while all listed nodes are `Ready` on the target version, `all <n> nodes of <cluster> are Ready on Kubernetes <version>` is still printed below the `etcd is not healthy` line. When `kubectl get nodes` fails (`could not read whether the nodes of <cluster> are Ready: ...`) or a node reports no kubelet version, the command still exits 0 and prints `upgraded ...` without the `all <n> nodes of <cluster> are Ready on Kubernetes <version>` line. Look into it as below, and go on to step 3 once the fault is gone.
+After an upgrade that succeeded it checks once more, with each node's kubelet version. A node that is not `Ready` or an etcd that is not healthy is named, and the command still succeeds: the upgrade happened and need not be run again. When `etcd` is unhealthy while all listed nodes are `Ready` on the target version, `all <n> nodes of <cluster> are Ready on Kubernetes <version>` is still printed below the `etcd is not healthy` line. When a node is not `Ready`, `kubectl get nodes` fails (`could not read whether the nodes of <cluster> are Ready: ...`), or a node reports no kubelet version, the command still exits 0 and prints `upgraded ...` without the `all <n> nodes of <cluster> are Ready on Kubernetes <version>` line. Look into it as below, and go on to step 3 once the fault is gone.
 
 A fault is named once etcd or Kubernetes has noticed it, which can take about half a minute. A `could not read` line means the command could not tell. To look yourself, `<ip>` being a control plane's address:
 
