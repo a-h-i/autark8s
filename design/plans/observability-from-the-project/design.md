@@ -105,7 +105,7 @@ telemetry:
 
 **What is derived**
 
-Sync writes one patch for each of the three stores into `apps/lgtm/generated/` of the ingest's cluster, with the rest of iteration 5. A cluster's own period is derived from its topology file, whatever it sends.
+Sync writes one patch for each of the three stores into `apps/lgtm/generated/` of every cluster of the project that runs LGTM. For the ingest's cluster that is the folder of iteration 5; a stack that is no longer the ingest keeps its periods the same way. A cluster's own period is derived from its topology file, whatever it sends.
 
 | Stated                        | Mimir              | Loki                                  | Tempo                |
 | ----------------------------- | ------------------ | ------------------------------------- | -------------------- |
@@ -116,7 +116,7 @@ Sync writes one patch for each of the three stores into `apps/lgtm/generated/` o
 | an `audit` unlike `clusters`' |                    | that tenant's audit rule              |                      |
 | a cluster's own `traces`      |                    |                                       | that tenant's period |
 
-- **The platform's files keep today's defaults and the hosts' year,** and lose the `ci` override. So an LGTM stack with no derived periods, such as one that is no longer the ingest, keeps what it keeps today. The derived patch states `hosts` over the platform's.
+- **The project is the one source of a tenant's period.** The platform's files name no tenant: their `hosts` and `ci` overrides go. They keep the three store-wide values, since without one Mimir and Loki keep forever and Tempo's chart keeps a day, and the derived patch always states over them.
 - **A tenant gets an audit rule of its own only when its audit period differs from `clusters`'.** With the same period it reads the default rule, and so does a person's patch of that rule.
 - **A person's own patch of a period still wins,** as any patch listed in their `kustomization.yaml` does.
 - **A period that becomes shorter is named by sync** before anything is written: the tenant, the signal, the old and the new period, and that data older than the new one is deleted for good once the change reaches the cluster. A cluster whose topology file is gone falls to `clusters`' periods, and is named the same way.
@@ -126,10 +126,11 @@ Sync writes one patch for each of the three stores into `apps/lgtm/generated/` o
 
 - A cluster named `ci` gets `retention: { metrics: 14d, logs: 14d }` in its topology file when the project has an ingest of its own, which is what the platform gave it ([#1905](https://github.com/a-h-i/autark8s/issues/1905)). That holds for a cluster whose Alloy is kept by hand too.
 - A person's own patch of a period is named, with the key that now states it. It is left in place.
-- The periods are derived in the same step.
+- The periods are derived in the same step, for every cluster that runs LGTM, so the hosts' year is never missing between the release and the first sync.
 
 - **Shown by:** on the `full` stage, each store reports the stated periods for the default, for `hosts` and for a cluster with its own, traces among them, with no pod restarted by hand. Sync names a shorter period before it writes. The reference project and the fixtures state nothing and keep today's periods.
 - **Watch:**
+  - **The hosts' year exists only in what is derived.** A stack whose derived folder is behind keeps the hosts' data 30 days, and what goes is gone: the update derives, and `cluster-files` fails while a folder is behind, on a stack that is not the ingest too.
   - **Loki:** a tenant with an audit rule of its own no longer reads the default rules. When one is needed and a person patched the default rules, sync and the update name the patch and stop. A rule's period is a day or more ([findings](findings.md#retention-in-the-three-stores)).
   - **Tempo:** a tenant's override does not merge with the defaults, so it repeats what the platform's defaults hold, and the two must not drift. A person's own patch of those defaults would not reach a cluster that states `traces`: sync names it. This path has no call site or test in the repo today.
   - **Zero is refused,** by the schema and the commands: it means forever in Mimir and Loki, and in Tempo it deletes every finished block.
