@@ -150,6 +150,26 @@ func TestTheUpdateToV020LeavesTopoLVMThatAPersonChangedAndNamesIt(t *testing.T) 
 	}
 }
 
+func TestAClusterWhoseOnlyPatchWasTopoLVMsIsLeftWithoutPatches(t *testing.T) {
+	t.Parallel()
+	root := v010Project(t, true)
+	const after = "namePrefix: ours-\n"
+	own := read(t, root, ownControllers)
+	patches := "patches:\n" + topolvmPatch + "  - path: topolvm/default.yaml\n"
+	if !strings.HasSuffix(own, patches) {
+		t.Fatalf("the patches changed:\n%s", own)
+	}
+	rest := strings.TrimSuffix(own, patches)
+	write(t, root, ownControllers, rest+"patches:\n"+topolvmPatch+after)
+	if _, err := (update.GeneratedFolder{}).Apply(update.Env{Root: root}); err != nil {
+		t.Fatal(err)
+	}
+	want := strings.Replace(rest, topolvmEntries, v023Entry, 1) + after
+	if got := read(t, root, ownControllers); got != want {
+		t.Errorf("left:\n%s\nwant:\n%s", got, want)
+	}
+}
+
 func TestTheUpdateToV020ThatCantWriteTheFolderLeavesTheClustersFilesAsTheyWere(t *testing.T) {
 	t.Parallel()
 	root := v010Project(t, true)
