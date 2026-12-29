@@ -39,9 +39,9 @@ A sketch: the names are the builder's.
 ```go
 // Apply returns raw with the edits made, or an error and no text. It reads and writes no file.
 out, err := yamledit.Apply(raw,
-	yamledit.Set("ssh-ed25519 ...", "admins", "ann", "ssh_key"),
-	yamledit.Remove("clusters", "ci"),
-	yamledit.Append(entry, "resources"))
+    yamledit.Set("ssh-ed25519 ...", "admins", "ann", "ssh_key"),
+    yamledit.Remove("clusters", "ci"),
+    yamledit.Append(entry, "resources"))
 
 file, err := yamledit.Open(path) // file.Raw is what was read
 err = file.Save(out, check)      // check judges the text before it replaces the file
