@@ -264,6 +264,14 @@ killed_run() {
   [ -d "$XDG_RUNTIME_DIR/autark8s-e2e/logs-e2e-new-abc123" ]
 }
 
+@test "a namespace of a run that still runs is not named" {
+  export STUB_FAIL_START=s3 STUB_NAMESPACES='{"namespaces":[{"name":"e2e-live-abc123"}]}'
+  mkdir -p "$XDG_RUNTIME_DIR/autark8s-e2e"
+  echo $$ >"$XDG_RUNTIME_DIR/autark8s-e2e/e2e-live-abc123.pid"
+  run "$repo/tests/e2e/run" services
+  [[ "$output" != *"left over"* ]]
+}
+
 @test "a run that still runs keeps its namespace, its folders and its record, and is not named" {
   export STUB_FAIL_START=s3 STUB_NAMESPACES='{"namespaces":[{"name":"e2e-live-abc123"}]}'
   local runs=$XDG_RUNTIME_DIR/autark8s-e2e
@@ -271,11 +279,14 @@ killed_run() {
   echo $$ >"$runs/e2e-live-abc123.pid"
   echo "$TMPDIR/e2e.abcdef" >"$runs/e2e-live-abc123.work"
   run "$repo/tests/e2e/run" services
+  # The stage got past the leftovers, to the failure the stub was asked for.
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"the s3 service did not start"* ]]
   [[ "$output" != *e2e-live-abc123* ]]
   [ -d "$TMPDIR/e2e.abcdef" ]
   [ -d "$runs/cp-e2e-live-abc123" ]
-  [ -e "$runs/e2e-live-abc123.pid" ]
-  [ -e "$runs/e2e-live-abc123.work" ]
+  [ "$(cat "$runs/e2e-live-abc123.pid")" = $$ ]
+  [ "$(cat "$runs/e2e-live-abc123.work")" = "$TMPDIR/e2e.abcdef" ]
   run grep -x "namespace rm e2e-live-abc123" "$STUB_LOG"
   [ "$status" -eq 1 ]
 }
