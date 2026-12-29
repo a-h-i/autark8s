@@ -237,5 +237,5 @@ A test-only root is allowed when a check needs a module's output without a provi
 | A check has a passing fixture and a failing one that asserts the message                                                                                                                                                                                                       | Review, in [mise-tasks/tests/manage-projects/check](../../mise-tasks/tests/manage-projects/check)                        |
 
 - **A check installs nothing.** One that reads what `mise run setup` installs fails when it is missing, with a message that names the command.
-- **A check lists files with `check_files`,** which returns what git would commit: tracked files, plus untracked ones that aren't ignored. It outputs one path per line, unquoted and deduplicated (so non-ASCII, quotes, backslashes, and unmerged entries work), and skips deleted files and names with a line break.
+- **A check lists files with `check_files`,** which returns what git would commit: tracked files, plus untracked ones that aren't ignored. It prints each path once, one per line and unquoted, and leaves out deleted files and names with a line break.
 - **A new check is trusted only after it has failed on a case that must fail.** A query that prints nothing makes a check pass on everything.
