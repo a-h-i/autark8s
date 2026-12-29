@@ -1,197 +1,154 @@
 # Replacing a drive with a command
 
-How `autark8s host replace-drive` puts a new drive in the place of a failed one, for those who build and change it. **The command isn't built.** Until it is, a person follows [replace-a-mirrored-drive.md](../../docs/procedures/replace-a-mirrored-drive.md), whose steps this design takes over.
+How `autark8s host replace-drive` puts a new drive in the place of a failed one, for those who build and change it. **The command isn't built, and this is a draft.** Until it is, a person follows [replace-a-mirrored-drive.md](../../docs/procedures/replace-a-mirrored-drive.md), whose steps it takes over.
 
-- **The good drive** is the one that keeps its copy (in a mirror of three, the first that is whole), **the old drive** the one that goes, **the new drive** the one that comes.
-- **The boot files** are what a host reads before md runs: GRUB on BIOS, the EFI partition on UEFI, and `/boot` on both. **The boot arrays** are those under `/boot` and, where there is one, `/boot/efi`.
+**The good drive** keeps its copy, **the old drive** goes, **the new drive** comes. **The boot arrays** are those under `/boot` and, where there is one, `/boot/efi`.
 
-## One command, run twice
+## A person names the drive
 
 ```sh
-autark8s host replace-drive <host> [--old <id>] [--new <id>] [--apply]
+autark8s host replace-drive <host>                        # says what it sees
+autark8s host replace-drive <host> --old <id> [--apply]   # takes that drive out of its arrays
+autark8s host replace-drive <host> --new <id> [--apply]   # fills that drive
 ```
 
 ```mermaid
-flowchart TB
-  read["Read the host"] --> state{"Which state?"}
-  state -->|"the old drive is in an array"| out["Take its members out"]
-  out --> proof["Prove that the good drive starts the host alone"]
-  proof --> person["A person swaps the drive"]
-  person -->|"run it again"| read
-  state -->|"a new drive is there"| table["Copy the partition table"]
-  table --> boot["Make the new drive start the host"]
-  boot --> fill["Refill the root, then the volume groups"]
-  fill --> check["Prove the mirror"]
-  state -->|"anything else"| refuse["Refuse, and say why"]
+flowchart LR
+  look["No flag:<br>what it sees, and<br>the next command"] --> old["--old:<br>the old drive leaves<br>every array"]
+  old --> swap["A person<br>swaps the drive"]
+  swap --> new["--new:<br>the new drive<br>is filled"]
+  new --> edit["A person edits the host file,<br>then host prove mirror"]
 ```
 
-- **It keeps no state of its own.** Each run reads the host and goes on from what it finds. So running it again after an interruption is always right, and there is no resume flag.
-- **Without `--apply` it changes nothing.** It names the good, the old and the new drive by id, model and size, with each step it would take.
-- **It reads again before each write.** A read that is empty, fails or can't be understood is a refusal, never "nothing there".
-- **It is a playbook,** `autark8s.host.replace_drive`, as the other host commands are. It takes one host, since a person stands beside it.
-- **What stays with a person:** finding and swapping the drive, editing the host file, and the [rescue](../../docs/troubleshooting/host-boot-and-unlock.md) of a host that doesn't start.
+- **The arrays don't say which drive is meant.** After one member is taken out, a drive being removed looks like one that md lost track of. A spare looks like a replacement. So the command never picks a drive, and never says that one is healthy.
+- **Each flag does one thing,** and the two aren't given together.
+- **The same command again finishes an interrupted run.** Nothing is remembered between runs: each reads the host and starts at the first thing not done.
+- **`--old` and `--new` change nothing by themselves.** They show each drive by id, model, serial and size, and each step. Then they ask in a terminal, or take `--apply`, like every host command.
+- **A read that is empty, fails, takes too long or can't be understood is a refusal,** never "nothing there".
+- **A tool the host lacks is a refusal** that names `host configure`, which brings it.
+- **It is a playbook,** `autark8s.host.replace_drive`, for one host at a time.
+- **Two runs at once:** each write takes a lock on the host (`flock`) and reads its own target again under it, so the second run stops there.
 
-## Two layouts, one set of rules
+## No flag: what it sees
 
-Our own install lays a mirror out one way. Hosts that Hetzner's `installimage` made before it are still running, and their drives are older, so the command meets them first.
+It only reads. It prints the drives and arrays, then one of these, with the ids filled in:
 
-| On each drive            | Our install                                      | `installimage`, on BIOS                         |
-| ------------------------ | ------------------------------------------------ | ----------------------------------------------- |
-| **BIOS boot partition**  | Number 1, on BIOS only                           | Number 4, and yet the first on the drive        |
-| **EFI partition**        | Number 1, on UEFI only: an array of metadata 1.0 | Number 1, on BIOS too: an array of metadata 1.0 |
-| **`/boot` and the root** | Numbers 2 and 3                                  | Numbers 2 and 3                                 |
-| **Volume groups on it**  | From number 4                                    | From number 5                                   |
-| **Names of the arrays**  | `<host>:esp`, `<host>:boot`, `<host>:root`       | `rescue:0`, `rescue:1`, `rescue:2`              |
-| **Write-intent bitmap**  | On the volume groups' arrays only                | On every array                                  |
+| It sees                                                                  | It prints                                                                                                                                                    |
+| ------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Every array whole                                                        | Nothing is missing. To take out a drive that reports errors: `--old`, once for each of the two drives                                                        |
+| A member `faulty` or missing, or a drive gone, and the other drive whole | Both readings: the drive failed (`--old <id>`), or md lost track of it ([the alert's page](#what-an-operator-sees)). A drive that is gone has only the first |
+| No array has a member of the old drive                                   | Have the drive with that serial swapped. Then `--new <id>`, for each drive that could be it                                                                  |
+| Some of the new drive's steps done                                       | The same `--new <id>` again                                                                                                                                  |
+| Every array has both members                                             | How far each copy is, what to change in the host file, and `host prove mirror`                                                                               |
 
-`installimage` on UEFI was never recorded. The rules below don't need to know it.
+## `--old`: take a drive out
 
-- **An array's role comes from what is mounted or opened on it,** down the chain from `/`, `/boot`, `/boot/efi` and each volume group. It never comes from a partition's number, an array's name or its metadata version.
-- **An array with no role found is treated as data,** and goes last. `/boot` or `/` with no array under it is a refusal, and so is `/boot/efi` on UEFI.
-- **The firmware decides how the host starts,** read from the running kernel. An array under `/boot/efi` says nothing about it: a BIOS host may have one.
-- **The BIOS boot partition is found by its type.** On BIOS there must be exactly one on each drive. None, or two, is a refusal.
-- **A member's partner is the partition of the same number on the good drive,** since the table was copied from it. That is the only use of a number, and it holds for any layout.
-- **A partition of the good drive in no array, other than the BIOS boot partition,** can't be refilled. The run names it, leaves the new one empty and goes on.
-- **A tool the host lacks is a refusal that names `host configure`,** which brings it. On these hosts `sgdisk` came with the storage role.
+**Before the first member goes,** all of this holds, or nothing is written:
 
-## The states
+- `<id>` is a drive of the system array in the host file. It may be gone from the host.
+- **One and the same good drive covers every array.** Each array is a running RAID 1 of two members, and the good drive's is `in_sync`.
+- **The good drive can start the host:** what `host prove mirror --degraded <id>` judges, [of the good drive alone](#the-proof).
+- **Every partition of the good drive is in an array,** except the BIOS boot partition. Any other means that the old drive may hold something with no copy.
 
-Everything is judged from one reading: the drives by id, sysfs for each array and member, the partition tables, what each partition holds, and the firmware's boot entries. The host file says which drives belong to which array.
+**Then, for each array:** read again that the good drive's member is `in_sync`, and take the old drive's out. When the drive is gone, the array forgets the member whose device is gone. It leaves an array with the good drive's member alone.
 
-| State                   | How it is recognised                                                                                            | What the run does                                                   |
-| ----------------------- | --------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------- |
-| **Whole**               | Every array has an `in_sync` member on each of its drives                                                       | Nothing, unless `--old` names a drive to take out                   |
-| **Failed, still there** | A member is `faulty`, and its drive answers                                                                     | Takes out every member of that drive                                |
-| **Gone, still listed**  | A drive of the host file isn't on the host, and an array still has a member whose device is gone                | Has the arrays forget it                                            |
-| **Ready for the swap**  | No array has a member of the old drive, and no new drive is there                                               | Proves the good drive, names the drive to swap, and ends            |
-| **Lost track of**       | An array misses a member, no member is `faulty`, and the drive that should hold it is `in_sync` in other arrays | Refuses: the drive didn't fail. It names the page that adds it back |
-| **New drive, blank**    | A whole drive that the host file doesn't name, or names and no array has, with no signature and no partition    | Copies the partition table                                          |
-| **New drive, in use**   | The same, with anything on it                                                                                   | Refuses, unless `--new` names it                                    |
-| **Table copied**        | Its partitions have the good drive's numbers, starts and sizes, and GUIDs of their own                          | Clears them, then goes on with the boot files                       |
-| **Partly filled**       | Some arrays have their member on the new drive                                                                  | Adds the missing ones, in order                                     |
-| **Copying**             | Every array has its member, and one is still being rebuilt                                                      | Says how far each one is                                            |
+**At the end** the proof is asked again. If it passes, the command prints the serial to have swapped. If not, it says not to have the drive swapped, and why.
 
-- **The table is compared by number, start and size,** never by the order on the drive, which differs from the order of the numbers on an `installimage` host.
-- **An array of two whole drives, a data mirror, has fewer states:** there is no table and no boot file, and the drive itself is the member.
-- **One case can't be told apart.** On a data mirror whose only member on a drive is gone, a drive that was taken out and one that md lost track of look the same. The run then names both readings and changes nothing without `--old` or `--new`.
-- **A drive wiped and put back keeps its id.** It is the new drive because it is blank and in no array, whatever its name.
+The proof reads structure. It doesn't show that every sector of the good drive can be read, or that the firmware will start it.
 
-## The writes
+## `--new`: fill a drive
 
-In this order. Each one is a single command on the host, which runs to its end when the connection is lost.
+**Before any write, on every run:**
 
-| Write                                                                   | What must be true before it                                                      | An interruption after it leaves                                    | What the next run does        |
-| ----------------------------------------------------------------------- | -------------------------------------------------------------------------------- | ------------------------------------------------------------------ | ----------------------------- |
-| **1. Take out a member** of the old drive                               | Every array the old drive is in has an `in_sync` member on a good drive          | Some arrays with one member, the others as they were               | Takes out the rest            |
-| **2. Clear the new drive,** when `--new` names it                       | It is in no array with another drive, and no array on it is in `/etc/mdadm.conf` | A drive that is blank, or still holds something                    | Clears it again, or goes on   |
-| **3. Copy the partition table**                                         | The new drive is blank, isn't the good one, and is at least as big               | The whole table, or none: one command writes it with its new GUIDs | Goes on, or copies it         |
-| **4. Clear the new partitions,** all of them                            | The table and the kernel agree, and no partition is in an array                  | Some partitions with an old signature                              | Clears those that are in none |
-| **5. BIOS: write GRUB**                                                 | The one partition of the type BIOS boot is empty                                 | A core image that is whole, or not                                 | Writes it when it differs     |
-| **6. Add the boot arrays:** `/boot`, and `/boot/efi` where there is one | The good drive's member is `in_sync`                                             | A copy under way, which md goes on with                            | Waits for it                  |
-| **7. UEFI: the boot entry**                                             | `/boot/efi` is whole on the new drive                                            | An entry in no boot order, or a dead one still there               | Does what is missing          |
-| **8. Add the root, then the volume groups**                             | The boot files are whole on the new drive                                        | Copies under way, and arrays still to add                          | Adds the rest                 |
+- `<id>` is a whole drive, and not the good one, under any of its names.
+- **The host file doesn't name it,** except in the place of the old drive.
+- The old drive is in no array, and the good drive passes the checks of `--old`.
+- Nothing uses it: no mount, no open volume, no array but the ones being filled.
+- It is at least as big as the good drive, with sectors of the same size.
+- **It holds nothing, or this command's own table.** Nothing means no partition, no signature, and zeros in its first and last 16 MiB. Anything else is a refusal that names [the procedure's step](../../docs/procedures/replace-a-mirrored-drive.md#4-find-the-new-drive) for a used drive. The command erases nothing.
 
-- **GRUB comes before any member.** The copied table brings the good drive's boot code with it, and that code hangs at `GRUB` for want of a core image. A person writes GRUB last, so a reboot during the rebuild hits that. Written at once, it finds `/boot` on the good drive. Shown in a VM: with the new drive first in the boot order and no member on it yet, the host started.
-- **Write 4 clears every partition of the new drive,** the BIOS boot partition included, whatever its number. A used drive can hold an old core image there.
-- **Write 5 depends on the firmware, and so does write 7.** A BIOS host with an EFI partition gets GRUB and no boot entry. The entry of write 7 takes its partition number from the member under `/boot/efi`.
-- **On BIOS, an array under `/boot/efi` goes in with `/boot`,** though the host starts without it: 256 MiB cost nothing, and one order is simpler than two.
-- **`/boot` is waited for before the root goes in.** GRUB reads a member without asking whether it is copied ([why](a-member-lost-at-install.md#why-the-install-waits-for-boot)). A new member that took the second place in its array didn't stop the host while it was copied, one that took the first place did. So the window is `/boot`'s own copy, and the run says not to reboot during it.
-- **The root goes before the volume groups, and is waited for.** The kernel picks any of the arrays that wait, so adding them together lets a volume group of many hours go first ([md_do_sync](https://github.com/torvalds/linux/blob/v6.12/drivers/md/md.c)). It did in six VM runs of six.
-- **The wait has no deadline.** It prints how far each array is, and ends only when the copy is done or the member is lost. Stopping it is safe.
-- **The dead boot entry goes last,** once the new one is in the order. Entries are told apart by partition id. The new order is the old one with the new entry added, and a write that would lose any other number is a refusal.
+**How it knows its own table.** Each GUID on the new drive, the disk's and every partition's, is computed from the good drive's GUID in that place and from `<id>`, as the storage role computes those of the partitions it makes. On a rerun the table must be exactly the one it would write: the same numbers, starts, sizes, types and GUIDs. Somebody's data can have the same sizes, never those GUIDs. A copied, half-written or changed table isn't it, and is refused.
 
-## How it ends
+**The steps.** Each has a state it must leave, which is read back. A run starts at the first one that isn't reached.
 
-- **Before the swap** with what `host prove mirror --degraded <old id>` checks. If the good drive can't start the host alone, the run says not to have the drive swapped, and why.
-- **After the swap,** once the volume groups are filling and every other array is whole. It doesn't wait the 9 to 14 hours a large hard disk takes. It says how far each array is, and that `host prove mirror` is still to be run.
-- **When every array is whole,** also on a later run, with what `host prove mirror` checks.
-- **It names what to change in the host file:** the `drives` line of each array that lists the old id, with the new id in the same place, and `host pull` for the `hardware` block. It edits neither.
+| Step                        | The state it must leave                                                                                                                          |
+| --------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------ |
+| **1. Partition table**      | The computed table, its second header at the drive's end, the kernel agreeing, and each partition empty or a member of the array it is meant for |
+| **2. BIOS: GRUB**           | Boot code that points at the drive's own BIOS boot partition, and the good drive's core image there                                              |
+| **3. The boot arrays**      | The new member `in_sync` in each                                                                                                                 |
+| **4. UEFI: the boot entry** | An active entry for the new drive's EFI partition in the boot order, with every number that was there                                            |
+| **5. UEFI: the dead entry** | No entry of this system names a partition that is gone                                                                                           |
+| **6. The root**             | The new member `in_sync`                                                                                                                         |
+| **7. The other arrays**     | The new member added                                                                                                                             |
 
-## What it refuses
+- **Before each add** the good drive's member of that array is `in_sync`, the slot is free, and the partition is the one with the good member's number.
+- **An old signature that the new table brings to light,** or an old array that starts from it, is a refusal that names the procedure's step. Only the first and last 16 MiB were read before.
+- **GRUB comes before any member.** The copied table brings boot code that hangs without a core image. Written at once, GRUB finds `/boot` on the good drive. Shown in a VM: with the new drive first in the boot order and no member on it, the host started.
+- **GRUB is written again when its state isn't reached,** never cleared. If it was written and still differs, the good drive's comes from an older GRUB package. The run says so and goes on; the final proof needs the procedure's step for that.
+- **Don't reboot from step 1 until `/boot` is whole.** The run says it before step 1. GRUB and the firmware read a member [without asking whether it is copied](a-member-lost-at-install.md#why-the-install-waits-for-boot).
+- **The root is waited for before the volume groups go in.** The kernel picks any array that waits ([md_do_sync](https://github.com/torvalds/linux/blob/v6.12/drivers/md/md.c)), and with all added at once the volume group went first in six VM runs of six.
+- **A wait has no deadline.** It prints how far the copy is, and Ctrl-C is safe. It stops when either member is lost, `faulty` or can't be read, and names the drive.
+- **The loader's path is read from the good drive's own boot entry,** and the file must be there. The generic `\EFI\BOOT` doesn't count. No such entry, or two that differ, is a refusal, already at `--old`.
+- **A dead entry is deleted only when it is the only one,** loads the same path, and step 4 is reached. Otherwise the run names them and leaves them.
 
-- **A host without a mirror,** or an `--old` that the host file has in no array.
-- **A good drive that isn't whole:** an array the old drive is in has no `in_sync` member elsewhere, or a member on the good drive is `faulty`.
-- **An old and a good drive that are the same,** or two drives with one partition id. A clone answers to the other's names.
-- **A new drive that is too small,** by bytes.
-- **A new drive that holds something,** unless `--new` names it. The refusal says what it holds.
-- **More than one drive that could be the new one,** until `--new` names it.
-- **A new drive the host uses:** mounted, in a volume group that is open, or in an array of `/etc/mdadm.conf`.
-- **A kernel that has other partitions than the table,** on the new drive after the copy.
-- **A partition on the new drive in the wrong array.**
-- **Any reading it can't understand.**
+**At the end** it says how far the volume groups are, which can take 9 to 14 hours on a large hard disk. **It leaves the full proof to the operator:** put the new id in the old one's place in the array's `drives`, run `host pull`, and `host prove mirror` once the copies end. The proof reads its drives from the host file, so before the edit it can't pass. Handing it a pair of ids would save one command, hours later, for a second way to call it.
 
-There is no flag to go on anyway. The procedure stays for what the command refuses.
+## The proof
 
-## What an operator sees
+`host prove mirror` stays the one judge of whether a drive can start the host. The CLI asks it before and after `--old`, and before `--new`. The play refuses to write when it isn't told that the proof passed. It needs three changes, and its support for UEFI ([#1814](https://github.com/a-h-i/autark8s/pull/1814)):
 
-The alert `ArrayDegraded` is how most operators get here, so the command ships with the page it opens. The telemetry, and who hears nothing, is in [the folder's overview](README.md#who-is-told-and-who-isnt).
+- **A judgement of the good drive alone,** for this command: members on the old or the new drive, and a copy onto the new one, are passed over. `--degraded` refuses each of them, so it can't be asked before the first member goes, nor on a rerun of `--new`. It stays as strict as it is, and is what `--old` ends with.
+- **It never reads the drive that goes.** Today it reads the first sectors of every drive.
+- **A limit on the whole answer, held on the operator's machine.** A read that a failing drive never answers can't be stopped on the host.
 
-- **`docs/troubleshooting/mirror-lost-a-drive.md`** is new and has one symptom: a mirror that has lost a drive. It opens with the one question that matters:
-  - **The drive failed:** `host replace-drive`.
-  - **The array only lost track of it:** the drive answers, has no errors and is whole in the other arrays. Add the member back.
-- **`runbook_url` of `ArrayDegraded` opens that page,** changed in the pull request that ships the command, so adopters update their alert files once.
-- **[host-storage.md](../../docs/troubleshooting/host-storage.md#a-system-on-a-mirror) gives up to it** what a degraded and a rebuilding array look like. It keeps what a healthy mirror looks like, and how the storage plan reads one that isn't whole.
-- **The procedure** shrinks to the swap itself, what a person does when the command refuses, and a link here.
+## Two layouts
 
-What the alerts do meanwhile, read from their rules:
+Hosts that Hetzner's `installimage` made before our own install still run, and their drives are older. On BIOS they have [another layout](md-and-the-boot.md#what-a-host-that-installimage-installed-has): an array under `/boot/efi`, and the BIOS boot partition as number 4, though it comes first on the drive.
 
-| Alert              | During a replacement                                                                                                                                         |
-| ------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `ArrayDegraded`    | Fires for each array until that array is whole, for hours on a large volume group. A member being copied doesn't count as active                             |
-| `DriveDisappeared` | Fires 30 minutes after the old drive is gone, and stops within a day. It goes by the kernel's name, so it stays quiet when the new drive takes the old one's |
-| `DriveSaturated`   | Silent while any array of the host is copied                                                                                                                 |
+- **An array's role comes from what is mounted or opened on it,** down the chain from `/`, `/boot` and `/boot/efi`. It never comes from a partition's number, an array's name or its metadata version. An array with no role goes last.
+- **The firmware decides between GRUB and a boot entry,** read from the running kernel. An array under `/boot/efi` says nothing about it.
+- **The BIOS boot partition is found by its type.** The good drive has exactly one on BIOS.
+- **On UEFI, `/boot/efi` is an array of metadata 1.0,** which the firmware can read as a plain partition.
+- **A layout nobody recorded is refused:** `installimage` on UEFI, known by its `/etc/dracut.conf.d/99-hetzner.conf`.
 
 ## What it is made of
 
-**Reused:**
-
-- **From the storage role:** the commands it reads a host with; the resolver, which finds a device again by what stays with it before each write (`storage_resolve`); the check that nothing uses a device (`storage_preflight`); and the steps that clear a drive and a partition (`wipe_drive.yml`, `scrub.yml`).
-- **From the procedure:** its commands for the members, the table, GRUB and the boot entry, which ran on BIOS and UEFI.
-- **`host prove mirror`,** which the CLI runs after the play. It judges on the operator's machine, so a second copy in the playbook would drift from it.
-
-**New:**
-
-- **One pure filter,** `replace_drive_plan`: a reading and the host file in, a state and the steps left or the refusals out. No task decides anything.
-- **The playbook,** which reads, asks the filter, takes one step and reads again.
-- **The reads of the boot entries and of each member's state,** which the storage role doesn't have.
-
-**Not reused: the storage role's planner.** It refuses the whole host when two tools disagree about a device, and a failing drive makes them disagree. That is right for a run that may erase, and wrong for the one that replaces that very drive. So this filter reads the good and the new drive in full, and asks the old one for nothing but its name and its members' state.
+- **One pure filter,** `replace_drive_plan`: a reading, the host file and the named drive in; the steps left or the refusals out. No task decides anything.
+- **From the storage role:** its commands for reading a host, the resolver that finds a device again before a write (`storage_resolve`), and the check that nothing uses it (`storage_preflight`).
+- **From the procedure:** its commands for the members, GRUB and the boot entry, which ran on BIOS and UEFI. **The table is new in one respect:** the good drive's table is saved to a file, and one `sgdisk` call that names only the new drive loads it with the computed GUIDs. The procedure's call sets random ones; this one hasn't been run.
+- **Not the storage role's planner, nor its `mdadm --examine --scan`.** The planner refuses the whole host when a failing drive makes two tools disagree, and the scan reads every drive. Of the old drive only its name and its members' state in sysfs are read.
 
 ## How it is tested
 
-| What                                                                                             | Where                                                                   |
-| ------------------------------------------------------------------------------------------------ | ----------------------------------------------------------------------- |
-| **Every state and every refusal,** and each read empty, failed or cut short                      | Unit tests of the filter, on answers recorded from VMs, in both layouts |
-| **An invariant on every plan,** worked out from the reading alone: no write names the good drive | The same tests, on every recorded reading                               |
-| **The commands and their order**                                                                 | The tasks with stub tools, as `storage-ops` does                        |
-| **The arrays with the real mdadm,** the run stopped after each write and started again           | A VM with small spare drives, whose system isn't touched                |
-| **One whole swap on BIOS and one on UEFI,** ending with a start from the new drive alone         | The two mirror jobs of `install-vm`, which have such a host running     |
+- **The filter,** on answers recorded from VMs: each refusal, each step's state, and each read empty, failed or cut short. For the `installimage` layout there is a [whole host](../../tests/scripts/fixtures/storage-plan/README.md) with example ids. Its other states come from a VM laid out like it by hand.
+- **The tasks, with stub tools that record each call.** The test follows every target, through its links and partitions, to the drive it is on in that reading. A drive that wasn't named may be read, and is written by nothing but md. This is worked out from the calls, never from the plan's names.
+- **A wrong target:** the id's link points at the good drive, or moves between the read and the write. The run must refuse.
+- **A read that fails,** at each write.
+- **One swap on BIOS and one on UEFI in a VM,** in the mirror jobs of `install-vm` if they fit:
+  - The VM is killed between two steps and during one, and the same command finishes.
+  - With the VM off, the good drive's backing file is compared with its copy from before: outside the arrays not a byte differs.
+  - The host then starts from each drive alone, on copies, with its known data.
+- **Left out,** since they only make the list longer: two runs at once in a VM, a power cut at every write, and every name a drive can have.
+- **What no test shows:** real firmware, a drive that answers slowly or with errors, and hours of rebuilding.
 
-- **A whole swap took about four minutes in a VM,** restarts included, without the start from the new drive alone. The jobs have a limit of 60 minutes. Whether it fits is measured before it is added.
-- **The `installimage` layout is recorded already,** as a whole host: [host-c-installed.capture.json](../../tests/scripts/fixtures/storage-plan/README.md), from a real BIOS host just installed, with every id an example. It has no volume group on the mirror, and it lacks the reads this command adds.
-- **The rest comes from a VM laid out like it by hand:** the same partitions, metadata, names and bitmaps, a volume group on number 5, and drives with made-up serials. A swap there records each state, and no real host is read. That run is also the one proof of the command on that layout. Whether a VM job repeats it is decided by what it costs.
-- **What no test shows:** `installimage`'s own output on UEFI, real firmware, a drive that answers slowly or with errors, and hours of rebuilding.
+A swap took about four minutes in a VM, of the 60 a job has. The extra starts are measured before they are added.
 
-## What differs from what was agreed
+## What an operator sees
 
-- **`--old` is added.** `DriveFailing` can fire while every array is whole. Nothing in the arrays then says which drive should go, so a person has to.
-- **One flag names the new drive,** `--new`, and it also allows its erasure. Naming a drive by its serial is the moment of care, and a second flag would only repeat it.
-- **GRUB is written before the members,** where the procedure writes it after them. The reason is above.
-- **The run after the swap ends before the volume groups are whole.** Ending with the full proof would keep it, and the operator's terminal, open for up to 14 hours.
-- **The arrays are tested in a VM, not in the storage tests' container.** That container has no drive, no loop device and no device mapper, and it shares the kernel of the machine it runs on. Giving it md would let a test reach the arrays of a developer's workstation.
+The alert `ArrayDegraded` is how most operators get here, so the command ships with the page it opens.
+
+- **`docs/troubleshooting/mirror-lost-a-drive.md`** is new, with one symptom and one question: did the drive fail, or did the array only lose track of it? The first leads here, the second to adding the member back.
+- **`runbook_url` of `ArrayDegraded` changes in the same pull request,** so adopters update their alert files once. [host-storage.md](../../docs/troubleshooting/host-storage.md#a-system-on-a-mirror) gives up to the page what a degraded and a rebuilding array look like.
+- **The procedure stays whole** as the way on after a refusal.
+- **During a replacement** `ArrayDegraded` fires for each array until it is whole. `DriveDisappeared` fires 30 minutes after the old drive is gone, for up to a day, unless the new one takes its kernel name. `DriveSaturated` is silent while anything is copied. Who hears nothing is in [the overview](README.md#who-is-told-and-who-isnt).
 
 ## Two steps
 
-Both are meant for v0.3, a pull request each:
+1. **The system mirror of two drives,** on BIOS and UEFI. Refused, with the procedure named: a used drive, a mirror of three, and a drive that is also in a data mirror.
+2. **Data mirrors,** arrays of whole drives. They have no table and no boot files, and `host prove mirror` doesn't judge them, so they need a proof of their own first.
 
-1. **The system mirror,** on BIOS and UEFI and in both layouts. A mistake there costs the host, and it has all the boot files. Until step 2, a drive of a data mirror is a refusal that names the procedure, and nothing is written, also when the same drive is in both.
-2. **Data mirrors:** arrays of whole drives. They add the drive itself as a member and leave out the table and the boot files. The states and the order of the writes stay.
+## What is still hard
 
-## What the trials say is hard
-
-- **Which drive is which.** The kernel's names swap between boots, a pulled drive leaves idle arrays at `[UU]`, and an NVMe drive has several ids. Everything goes by the id in the host file, found again before each write.
-- **What a used drive brings back.** With the table copied to the same places, old arrays and volume groups start by themselves, at once, and hold the partitions.
-- **The moments when a reboot hurts.** They are short now, but a person has to know them. The run says before it starts which step it is.
-- **A host whose system arrays have no write-intent bitmap,** which is every host of our own install. After an unclean shutdown md can copy the whole array again instead of what changed. For a root of 40 GiB that is about five minutes at the 150 MB/s of a large hard disk (reckoned, not measured), and `/boot` takes seconds. The host runs meanwhile. The proposal is to leave it: the install isn't changed for this command, which works with a bitmap and without.
-- **A failing drive that still answers.** No run had one that reads slowly or badly. A read of it may hang, so each one needs a limit.
-- **A rebuild that stands still.** `echo idle` to the array's `sync_action` starts one again that was held back. No run had one that hung by itself.
+- **A drive with raw data and no signature** past its first 16 MiB looks blank. Only the person who names it, by the serial on the provider's ticket, can know. The run shows that serial before it asks.
+- **A failing drive that still answers.** No run had one.
+- **No write-intent bitmap on the system arrays of our own install.** After an unclean shutdown md can copy a whole array again: for a root of 40 GiB about five minutes at 150 MB/s (reckoned, not measured). The proposal is to leave it. `--old` is refused until such a copy ends, since nothing says which drive has the newer data.
