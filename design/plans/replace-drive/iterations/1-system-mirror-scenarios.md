@@ -1,4 +1,4 @@
-Status: draft
+Status: approved 2026-12-29
 
 # `host replace-drive`, step one: scenarios
 
@@ -122,15 +122,6 @@ What the command says, and what is left. It builds no rescue for any of these.
 - **A power cut in the seconds while `/boot` is copied.** The server may need someone to pick `S1` in the boot menu. `S1` is unharmed.
 - **Which drive is the bad one when both look whole,** and data on a used drive that no tool recognises. The command shows what it can, and I decide.
 - **What an app lost.** The command names the part of the server, not the files.
-
-## What the design has to change
-
-The design page is approved and not changed here. Scenarios 2, 5, 6, 9 and 10 need this first:
-
-1. **A used drive must not block its own erase (6).** With the other `vms` started, `host prove mirror` fails, and the design writes nothing until it passes. The judgement of `S1` has to pass over what sits on the drive named with `--new`.
-2. **The unreadable places have to be read (10).** The mirror records them and still calls both drives whole. The command reads that list before it asks, and after each copy.
-3. **`--new` waits when the server compares its drives after a power cut (9).** Read strictly, the design refuses. Nothing is at risk while it waits.
-4. **The words:** which drive stays, which one it copies from, and that a run with nothing left to do succeeds.
 
 ## How each is proven
 
