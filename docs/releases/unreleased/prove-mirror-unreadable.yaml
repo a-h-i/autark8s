@@ -1,0 +1,7 @@
+component: Added
+kind: host
+body: |-
+  `autark8s host prove mirror` warns when an array lists places on a drive that it can't read. Such an array shows `[UU]` and passed without a word. It still prints `PASS`: [host-storage.md](https://github.com/a-h-i/autark8s/blob/main/docs/troubleshooting/host-storage.md#an-array-is-degraded) says what the warning means.
+custom:
+  Title: |-
+    `autark8s host prove mirror` names places on a mirror that can't be read.
