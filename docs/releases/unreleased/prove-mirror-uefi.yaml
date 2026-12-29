@@ -1,0 +1,7 @@
+component: Added
+kind: host
+body: |-
+  It refused such a host before. It now checks there that each drive's EFI partition has an active entry in the firmware's boot order, and that no entry of this system names a partition that is gone.
+custom:
+  Title: |-
+    `autark8s host prove mirror` proves a UEFI host too.
