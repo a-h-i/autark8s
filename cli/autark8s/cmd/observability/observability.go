@@ -189,11 +189,11 @@ func plan(cmd *cobra.Command, env tool.Env, to project.Ingest) ([]clusterPlan, e
 		if _, err := os.Stat(topology.ClusterFile(env.Root(), e.Cluster)); errors.Is(err, os.ErrNotExist) {
 			continue
 		}
+		var files entail.Plan
 		c, err := dns.Read(cmd.Context(), env, e.Cluster)
-		if err != nil {
-			return nil, entail.Plan{}, err
+		if err == nil {
+			files, err = entail.ForIngest(env.Root(), e.Cluster, c.Bridge(), to)
 		}
-		files, err := entail.ForIngest(env.Root(), e.Cluster, c.Bridge(), to)
 		if err != nil {
 			if !slices.Contains(stops, err.Error()) {
 				stops = append(stops, err.Error())

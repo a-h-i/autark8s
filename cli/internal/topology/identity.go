@@ -25,7 +25,7 @@ var hostIdentity = schema("host", "name", "region", "address", "provider_id")
 func ParseHostIdentity(host string, raw []byte) (HostIdentity, error) {
 	path := filepath.ToSlash(HostFile("", host))
 	if _, err := validate(path, raw, hostIdentity); err != nil {
-		return HostIdentity{}, err
+		return HostIdentity{}, NameAlone(err)
 	}
 	var h HostIdentity
 	if err := yaml.Unmarshal(raw, &h); err != nil {

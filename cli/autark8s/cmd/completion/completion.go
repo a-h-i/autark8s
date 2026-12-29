@@ -292,6 +292,10 @@ func vmsOn(root, host string) ([]string, error) {
 	var vms []string
 	for _, name := range clusters {
 		c, err := readCluster(root, name)
+		var refused *topology.NameError
+		if errors.As(err, &refused) {
+			continue
+		}
 		if err != nil {
 			return nil, err
 		}

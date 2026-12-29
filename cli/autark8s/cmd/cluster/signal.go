@@ -231,8 +231,14 @@ func listSignals(cmd *cobra.Command, args []string) error {
 		}
 	}
 	var lines []string
+	var broken []error
 	for _, name := range clusters {
 		c, err := topology.ReadCluster(root, name)
+		var refused *topology.NameError
+		if len(args) == 0 && errors.As(err, &refused) {
+			lines, broken = append(lines, topology.Printable(name)+": broken"), append(broken, refused)
+			continue
+		}
 		if err != nil {
 			return err
 		}
@@ -262,6 +268,9 @@ func listSignals(cmd *cobra.Command, args []string) error {
 	}
 	for _, line := range lines {
 		fmt.Fprintln(cmd.OutOrStdout(), line)
+	}
+	if len(broken) > 0 {
+		fmt.Fprintf(cmd.OutOrStdout(), "\nBroken clusters:\n%v\n", errors.Join(broken...))
 	}
 	return nil
 }
