@@ -1,12 +1,13 @@
 component: Breaking
 kind: cluster
 body: |-
-  Root in a job, or in a build step, is now an ordinary user on the node. What jobs do today keeps working: `container:` jobs, service containers, `docker compose`, `docker/setup-buildx-action`, image builds and `docker run --privileged`. The pods start only on nodes with new settings, which `autark8s cluster sync` brings to every worker of a cluster with a pool named `runners`. No node reboots. A cluster that runs neither the CI runners nor BuildKit needs nothing.
+  Root in a job, or in a build step, is now an ordinary user on the node. What jobs do today keeps working: `container:` jobs, service containers, `docker compose`, `docker/setup-buildx-action`, image builds and `docker run --privileged`. The pods start only on nodes with new settings, which `autark8s cluster sync` brings to every worker of a cluster with a pool named `runners`. No node reboots, and a job that runs during the sync goes on. A cluster that runs neither the CI runners nor BuildKit needs nothing.
 
   - **BuildKit restarts once, at the merge,** so a build that runs at that moment fails. It keeps its cache.
   - **If you merged first,** new jobs wait at GitHub, which cancels a job after 24 hours in the queue. Jobs that already have a runner go on, but fail when they need BuildKit, which is down. The events of the waiting runner pods name `user-namespaces`, and those of `buildkitd-0` say `no space left on device`, though no disk is full. Run `autark8s cluster sync <cluster>` from `main`: the pods then start by themselves.
   - **A cluster with no pool named `runners`** gets no settings from a sync. If it runs the runners or BuildKit, add the patches that take them out of the user namespace ([CI runners](https://github.com/a-h-i/autark8s/blob/main/docs/capabilities/ci-runners.md#user-namespaces)) on the update branch, before the merge.
   - **An image with a user or a file whose ID is above 65535 no longer runs in a job.** The same page has the ways out.
+  - **Not promised, but tried:** a kind cluster in a job works. `docker/setup-qemu-action` fails on a Talos node, as it did before.
   - **Your own patches by position keep their meaning.** Three kinds need a change, and `autark8s check` does not find them. Take out one that sets `dind`'s `securityContext` or `privileged`. Copy the new init container `writable-sys` into one that replaces the whole list of init containers. Take `hostPID` and `hostIPC` out of the pod: Kubernetes refuses them in a user namespace.
 custom:
   Title: |-

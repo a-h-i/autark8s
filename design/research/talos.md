@@ -108,6 +108,19 @@ Checked on 2026-10-31 with talosctl v1.14.4 (`talosctl gen config --config-patch
   - A privileged pod with `hostPID` still reaches the host's LVM with `nsenter -m -u -i -n -p -t 1`, as TopoLVM's lvmd does. V: observed on a test cluster, Talos v1.14.4, TopoLVM 0.42.0
 - **Where the CAs moved:** the Kubernetes CA is in `KubeAPIServerCAConfig.issuingCA.cert` (plain PEM, not base64), and the secretbox key in `KubeEtcdEncryptionConfig`. The OS CA stays in v1alpha1 `machine.ca`. V: talosctl v1.14.4
 
+## User namespaces
+
+Checked 2026-12-29 with Talos v1.15.0, containerd v2.3.9 and Kubernetes v1.37.4 on the dev platform.
+
+- **Without `user.max_user_namespaces`, a pod with `hostUsers: false` doesn't start.** The event says `failed to start noop process for unshare: fork/exec /proc/self/exe: no space left on device`. V (tried)
+- **With a RuntimeClass whose handler the node lacks, the kubelet refuses the pod first** and names the handler. It asks containerd for its handlers every 5 seconds, so it sees a new one without a restart. V (code): Kubernetes `pkg/kubelet/userns/userns_manager.go` and `updateRuntimeUp` in `pkg/kubelet/kubelet.go`; tried
+- **`SysctlConfig` and `CRICustomizationConfig` apply without a reboot.** A change of the second restarts containerd by itself. Running pods, and the containers of a Docker daemon inside one, go on. V (tried)
+- **The default handler** is in the image at `/etc/cri/conf.d/00-base.part`. It is the same in v1.14.4 and v1.15.0. V (code): Talos `hack/cri-plugin.part`
+- **containerd makes a pod's `/sys` writable when any container of the pod is privileged,** init containers included. V (code): containerd `internal/cri/server/podsandbox/sandbox_run.go`, Kubernetes `HasPrivilegedContainer`
+- **`procMount: Unmasked` needs `hostUsers: false`,** and `hostPID` and `hostIPC` are refused with it. V (code): Kubernetes `pkg/apis/core/validation/validation.go`
+- **On by default from Kubernetes v1.33,** user namespaces and `procMount` both. V (code): Kubernetes `pkg/features/kube_features.go`
+- **The kernel has no `binfmt_misc`.** `docker/setup-qemu-action` in a pod fails with `cannot mount binfmt_misc filesystem ... no such device`, in a user namespace or not. V (tried)
+
 ## A private root on a node
 
 Checked 2026-12-17 and 2026-12-18. Tried with Talos v1.14.7 and Kubernetes v1.37.3 in Docker (`talosctl cluster create docker`), a throwaway root, and an HTTPS issuer with a certificate from it, named by the authenticator the platform's Talos patch renders, with no `certificateAuthority`. **L.** Not tried: a node in a VM; a control plane of three, one replaced at a time; whether the `talos_machine` resource's apply restarts anything.

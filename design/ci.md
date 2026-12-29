@@ -75,7 +75,12 @@ The runner pods and BuildKit run with `hostUsers: false`, so every user ID in th
 - **The handler repeats Talos's default one,** as a containerd handler doesn't inherit. The `talos-validate` check compares the two on the Talos image the repository pins, so a Talos release that changes its default fails the pull request that brings it.
 - **A pod does not start on a node without the setting.** The nodes get it at `autark8s cluster sync`, so a cluster that gets these parts by an update is synced first.
 
-**No setting turns it off:** the way back is a patch on the capability page.
+**Choices:**
+
+- **No setting turns it off:** the way back is a patch on the capability page.
+- **Every worker of a cluster with a `runners` pool gets the settings.** Rejected: every worker of every cluster, which turns off one of Talos's hardening defaults where nothing is gained.
+- **Only the release note says to sync first.** Rejected: a Job in `infra-configs` that ends only on a synced node, so that Flux holds the apps until then. Every CI cluster would carry it for one update.
+- **No promise for kind or QEMU.** kind works in a job; `docker/setup-qemu-action` can't, as Talos's kernel has no `binfmt_misc` ([talos.md](research/talos.md#user-namespaces)).
 
 ### A volume per job
 

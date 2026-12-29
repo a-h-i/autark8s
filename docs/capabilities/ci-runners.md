@@ -100,7 +100,7 @@ Commit and push. Once the cluster's `apps` layer is Ready, the two runner sets s
 
 Every user ID in a runner pod or in BuildKit is another, unprivileged one on the node. `container:` jobs, service containers, `docker compose`, `docker/setup-buildx-action`, image builds and `docker run --privileged` work in it.
 
-**An image with a user or a file whose ID is above 65535 fails,** as each pod has 65536 IDs. Two ways out:
+**An image with a user or a file whose ID is above 65535 fails,** as each pod has 65536 IDs. A build step that gives a file such an ID says `Invalid argument`. Two ways out:
 
 - Rebuild the image with lower IDs.
 - Give each pod more: set `userNamespaces.idsPerPod` in [the kubelet's configuration](https://kubernetes.io/docs/concepts/workloads/pods/user-namespaces/), a multiple of 65536, in a Talos patch of yours for the cluster's workers.

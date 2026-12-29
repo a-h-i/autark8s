@@ -2,7 +2,7 @@ Status: approved 2026-12-29
 
 # The runners and BuildKit in a user namespace: scenarios
 
-For [#1915](https://github.com/a-h-i/autark8s/issues/1915), from [the design](../design.md). The cluster is `ci`: a node for the runners, a node for the services, and the two runner sets of the starters.
+For [#1915](https://github.com/a-h-i/autark8s/issues/1915). The cluster is `ci`: a node for the runners, a node for the services, and the two runner sets of the starters.
 
 **★ marks the critical scenarios,** to be read one by one: 1, 2, 3 and 5.
 
@@ -91,13 +91,13 @@ _How sure:_ read in the source, not run.
 
 ## How each is shown
 
-| Scenarios        | By                                                                                                           |
-| ---------------- | ------------------------------------------------------------------------------------------------------------ |
-| 1, 2, 3, 5, 6, 8 | the live run on barn with real GitHub jobs, the update both ways round ([the proof](../design.md#the-proof)) |
-| 4                | rendered: the `kustomize` check on the fixture project, and the update journey                               |
-| 7                | the live run, with an image made for it                                                                      |
-| 9                | the live run, by adding the CI components to a cluster made with the change                                  |
-| 10, 11           | tests: the OpenTofu test of the machine configs, and the test of the handler on a changed copy               |
+| Scenarios        | By                                                                                             |
+| ---------------- | ---------------------------------------------------------------------------------------------- |
+| 1, 2, 3, 5, 6, 8 | the live run on barn with real GitHub jobs, the update both ways round                         |
+| 4                | rendered: the `kustomize` check on the fixture project, and the update journey                 |
+| 7                | the live run, with an image made for it                                                        |
+| 9                | the live run, by adding the CI components to a cluster made with the change                    |
+| 10, 11           | tests: the OpenTofu test of the machine configs, and the test of the handler on a changed copy |
 
 No separate acceptance tests are proposed: what could be misread here shows only on a cluster with GitHub, so the live run is the acceptance.
 
