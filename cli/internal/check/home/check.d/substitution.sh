@@ -10,7 +10,7 @@
 # kustomize.toolkit.fluxcd.io/substitute: disabled. Flux blanks the operator
 # forms too (${X%/}, ${1}); it leaves the unbraced $labels and $value alone.
 check_substitution() {
-  local shared known c previous='' d dir built line id refs ref inner bad=0
+  local shared known c previous='' d dir built found bad=0
   shared=$(substitution_keys kubernetes/settings/{,generated/}*-vars.yaml) || return 1
   while IFS=$'\t' read -r c d dir; do
     if [[ $c != "$previous" ]]; then
@@ -18,19 +18,28 @@ check_substitution() {
       known+=$'\n'"$shared"
       previous=$c
     fi
-    built=$(kustomize build "$dir" 2>/dev/null) || continue # the kustomize check reports it
-    while IFS=$'\t' read -r id line; do
-      refs=$(grep -oE '\$\{[^}]*\}' <<<"$line" | sort -u) || continue
-      [[ -n $refs ]] || continue
-      while IFS= read -r ref; do
-        inner=${ref:2:-1}
-        [[ $inner =~ ^[A-Za-z_][A-Za-z0-9_]*:?[-=] ]] && continue
-        grep -qxF -- "$inner" <<<"$known" && continue
-        echo "$d: $id: $ref isn't a cluster-vars key; Flux would rewrite it"
-        bad=1
-      done <<<"$refs"
-    done < <(yq -N 'select(.metadata.annotations["kustomize.toolkit.fluxcd.io/substitute"] != "disabled")
-      | .kind + " " + (.metadata.namespace // "") + "/" + .metadata.name + "\t" + (. | @json)' <<<"$built")
+    built=$(cluster_build "$dir" 2>/dev/null) || continue # the kustomize check reports it
+    # \047 is a single quote.
+    found=$(yq -N 'select(.metadata.annotations["kustomize.toolkit.fluxcd.io/substitute"] != "disabled")
+      | .kind + " " + (.metadata.namespace // "") + "/" + .metadata.name + "\t" + (. | @json)' <<<"$built" \
+      | FOLDER=$d KNOWN=$known awk -F '\t' '
+        BEGIN { n = split(ENVIRON["KNOWN"], keys, "\n"); for (i = 1; i <= n; i++) known[keys[i]] }
+        {
+          split("", seen)
+          rest = $2
+          while (match(rest, /[$][{][^}]*[}]/)) {
+            ref = substr(rest, RSTART, RLENGTH)
+            rest = substr(rest, RSTART + RLENGTH)
+            name = substr(ref, 3, length(ref) - 3)
+            if (ref in seen || name in known || name ~ /^[A-Za-z_][A-Za-z0-9_]*:?[-=]/) continue
+            seen[ref]
+            print ENVIRON["FOLDER"] ": " $1 ": " ref " isn\047t a cluster-vars key; Flux would rewrite it"
+          }
+        }')
+    [[ -z $found ]] || {
+      printf '%s\n' "$found"
+      bad=1
+    }
   done < <(cluster_builds)
   return "$bad"
 }

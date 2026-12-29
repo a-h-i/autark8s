@@ -25,7 +25,7 @@ check_lb_pools() {
   for c in $(flux_clusters); do
     [[ -f topology/clusters/$c.yaml && -f kubernetes/$c/kustomization.yaml ]] || continue
     tree=$(cluster_tree "$c") || continue # the kustomize check reports it
-    if ! built=$(kustomize build "$tree/kubernetes/$c" 2>&1); then
+    if ! built=$(cluster_build "$tree/kubernetes/$c" 2>&1); then
       echo "$c: kubernetes/$c does not build"
       sed 's/^/  /' <<<"$built"
       bad=1
@@ -67,7 +67,7 @@ lb_pools_overlay() {
   local c=$1 blocks=$2 cluster_built=$3 work=$4 tree=$5 configs built rset providers out merged pools got
   configs=kubernetes/$c/configs
   [[ -f $configs/kustomization.yaml ]] || return 0
-  built=$(kustomize build "$tree/$configs" 2>/dev/null) || return 0
+  built=$(cluster_build "$tree/$configs" 2>/dev/null) || return 0
   rset=$work/rset.yaml
   yq 'select(.kind == "ResourceSet" and .metadata.name == "lb-pools")' <<<"$built" >"$rset"
   [[ -s $rset ]] || return 0
