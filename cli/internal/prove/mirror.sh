@@ -26,6 +26,9 @@
 #
 # Otherwise it prints one line, `FAIL:` and what is wrong, and exits 1.
 #
+# A `WARNING:` line comes before PASS for each drive with places that an array
+# knows it can't read. Members are up and in sync with such places too.
+#
 # `--degraded <drive id>` proves the host after that drive of the system array
 # was failed, removed or replaced by a blank one: every array lacks exactly its
 # member on that drive, runs, and the boot loader is checked on the other
@@ -113,7 +116,7 @@ for b in /sys/block/md*; do
   n=${b##*/}
   u=$(mdadm --detail --brief "/dev/$n" 2>/dev/null | tr ' ' '\n' | sed -n 's/^UUID=//p')
   echo "md $n level=$(r "$b/md/level") disks=$(r "$b/md/raid_disks") degraded=$(r "$b/md/degraded") state=$(r "$b/md/array_state") action=$(r "$b/md/sync_action") uuid=${u:-?}"
-  for m in "$b"/md/dev-*; do [ -d "$m" ] && echo "member $n ${m##*/dev-} $(r "$m/state")"; done
+  for m in "$b"/md/dev-*; do [ -d "$m" ] && echo "member $n ${m##*/dev-} $(r "$m/state") $(grep -c . "$m/bad_blocks" 2>/dev/null)"; done
 done
 if [ -r /etc/mdadm.conf ]; then sed -n 's/^\(ARRAY .*\)/conf \1/p' /etc/mdadm.conf; fi
 echo "monitor $(systemctl is-active mdmonitor 2>/dev/null | head -n 1)"
@@ -131,7 +134,7 @@ grep -qx end <<<"$answer" || fail "the answer of $host was cut short"
 firmware=
 monitor=
 declare -A drive_kernel disk_id part_disk slaves members
-declare -A md_level md_disks md_degraded md_state md_action md_uuid member_state
+declare -A md_level md_disks md_degraded md_state md_action md_uuid member_state member_unreadable
 declare -A mount_dev pv_devs boot_marker boot_sector bios_part bios_start bios_nz core_sectors core_sum
 declare -A part_id entry_active entry_part entry_loader
 boot_order=
@@ -211,6 +214,7 @@ while read -r kind rest; do
     member)
       members[$1]+=" $2"
       member_state[$1,$2]=$3
+      member_unreadable[$1,$2]=${4:-0}
       ;;
     conf) conf+=("$rest") ;;
     monitor) monitor=${1:-} ;;
@@ -244,6 +248,7 @@ done
 ((${#mirrors[@]} > 0)) || fail "no array holds a partition of a system drive"
 
 missing=$((${#drives[@]} - ${#want[@]}))
+warnings=()
 for a in "${mirrors[@]}"; do
   [[ ${md_level[$a]} == raid1 ]] || fail "array $a is ${md_level[$a]}, not raid1"
   [[ ${md_disks[$a]} == "${#drives[@]}" ]] \
@@ -266,6 +271,8 @@ for a in "${mirrors[@]}"; do
     state=${member_state[$a,$m]}
     [[ ,$state, == *,in_sync,* && ,$state, != *,faulty,* ]] \
       || fail "member $m of $a on $id is $state, not in_sync"
+    [[ ${member_unreadable[$a,$m]} == 0 ]] \
+      || warnings+=("WARNING: the array $a lists places it can't read in $m on $id: ${member_unreadable[$a,$m]}")
   done
   for id in "${want[@]}"; do
     [[ -n ${on_drive[$id]:-} ]] || fail "array $a has no member on $id"
@@ -384,4 +391,5 @@ for a in "${mirrors[@]}"; do
 done
 [[ $monitor == active ]] || fail "mdmonitor is ${monitor:-unknown}, not active"
 
+((${#warnings[@]} == 0)) || printf '%s\n' "${warnings[@]}"
 echo PASS
