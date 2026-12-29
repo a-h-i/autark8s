@@ -547,7 +547,7 @@ STUB
 #!/usr/bin/env bash
 for md in "$STATE"/block/md*/md; do
   [[ $(<"$md/sync_action") == recover ]] || continue
-  [[ -z ${COPY_HANGS:-} ]] || { echo '589248 / 2093056' > "$md/sync_completed"; exec /usr/bin/sleep "$1"; }
+  [[ -z ${COPY_HANGS:-} ]] || { echo '589248 / 2093056' > "$md/sync_completed"; exec /bin/sleep "$1"; }
   echo idle > "$md/sync_action"
   for state in "$md"/dev-*/state; do
     [[ $state != */dev-"${COPY_FAILS:-none}"/* ]] || { echo faulty > "$state"; exit 0; }
@@ -649,7 +649,9 @@ install: the array of /boot is not whole, and no copy to its missing member runs
   COPY_HANGS=yes copy_limit=2 mirror '2 3'
   [ "$status" -ne 0 ]
   [ "$output" = "install: the array of /boot had lost /dev/sda2, on the drive ata-B: added back
-install: the array of /boot is not whole after 2 seconds: 589248 / 2093056 sectors are copied. Check both system drives, then install again" ]
+install: the array of /boot is not whole after 2 seconds: 589248 / 2093056 sectors are copied. Check both system drives, then install again" ] || {
+    echo "$output"; return 1
+  }
 }
 
 # spare <n> <partition> <sync action>: the partition is in md<n>, and not copied yet.
