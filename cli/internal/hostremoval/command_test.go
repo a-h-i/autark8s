@@ -40,6 +40,15 @@ const answering = "answers"
 // run at once, and has a host answer when its project says so.
 func TestMain(m *testing.M) { os.Exit(runTests(m)) }
 
+// quickKeys runs the real OpenTofu with the fewest rounds it accepts for the key of an encrypted state: its default takes most of a second for each state it reads.
+const quickKeys = `#!/bin/sh
+TF_ENCRYPTION=$(printf '%%s\n' "$TF_ENCRYPTION" | sed '/^key_provider "pbkdf2"/a\
+  iterations = 200000
+')
+export TF_ENCRYPTION
+exec '%s' "$@"
+`
+
 func runTests(m *testing.M) int {
 	dir, err := os.MkdirTemp("", "hostremoval.")
 	if err != nil {
@@ -48,6 +57,9 @@ func runTests(m *testing.M) int {
 	defer os.RemoveAll(dir)
 	stubs := map[string]string{"sops": "#!/bin/sh\nprintf stub-passphrase-of-a-test\n"}
 	maps.Copy(stubs, tooltest.RuntimeDirStubs)
+	if tofu, err := exec.LookPath("tofu"); err == nil {
+		stubs["tofu"] = fmt.Sprintf(quickKeys, tofu)
+	}
 	for name, script := range stubs {
 		if err := os.WriteFile(filepath.Join(dir, name), []byte(script), 0o755); err != nil {
 			panic(err)
