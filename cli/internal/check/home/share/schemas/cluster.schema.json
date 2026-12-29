@@ -57,8 +57,13 @@
       "additionalProperties": false,
       "required": ["issuers"],
       "properties": {
+        "default_issuer": {
+          "description": "ClusterIssuer for apps that use CLUSTER_ISSUER. Defaults to the sole listed issuer.",
+          "type": "string",
+          "pattern": "^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$"
+        },
         "issuers": {
-          "description": "Issuer names from certificates.issuers in autark8s.yaml and/or selfsigned. Without certificates, or with an empty list, the cluster runs no ClusterIssuer",
+          "description": "Issuer names from certificates.issuers in autark8s.yaml and/or selfsigned. An empty list generates no ClusterIssuer",
           "type": "array",
           "uniqueItems": true,
           "items": { "type": "string", "pattern": "^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$" }
