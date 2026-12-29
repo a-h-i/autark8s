@@ -59,12 +59,17 @@ func TestHostAddRefusesABadNameBeforeItReadsTheHardware(t *testing.T) {
 	if _, err := run(t, "init", root); err != nil {
 		t.Fatal(err)
 	}
-	_, err := run(t, "--project", root, "host", "add", "Epyc", "--address", "198.51.100.10", "--region", "fsn1.hetzner", "--read-hardware")
-	if want := "\"Epyc\" is not a host's name: " + nameGrammar; err == nil || err.Error() != want {
-		t.Errorf("got %v, want %s", err, want)
-	}
-	if _, err := os.Stat(mark); err == nil {
-		t.Error("ran ssh")
+	for name, want := range map[string]string{
+		"Epyc":      "\"Epyc\" is not a host's name: " + nameGrammar,
+		"localhost": "no host is named localhost: it is Ansible's name for the workstation, whose own tasks would run on this host",
+	} {
+		_, err := run(t, "--project", root, "host", "add", name, "--address", "198.51.100.10", "--region", "fsn1.hetzner", "--read-hardware")
+		if err == nil || err.Error() != want {
+			t.Errorf("got %v, want %s", err, want)
+		}
+		if _, err := os.Stat(mark); err == nil {
+			t.Error("ran ssh")
+		}
 	}
 }
 

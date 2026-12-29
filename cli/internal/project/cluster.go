@@ -112,6 +112,9 @@ func (c *Cluster) topologyFile(root string) (file, error) {
 	if err := clusterTemplate.Execute(&out, c); err != nil {
 		return file{}, err
 	}
+	if err := checkSchema(topology.ClusterFile("", c.Name), out.Bytes()); err != nil {
+		return file{}, err
+	}
 	return file{topology.ClusterFile(root, c.Name), out.Bytes()}, nil
 }
 

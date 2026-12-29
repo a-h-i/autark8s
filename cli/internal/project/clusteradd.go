@@ -5,13 +5,17 @@
 package project
 
 import (
+	"bytes"
 	"context"
 	"encoding/base64"
 	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
+	"strings"
 
 	"gopkg.in/yaml.v3"
 
@@ -26,6 +30,9 @@ type file struct {
 	path    string
 	content []byte
 }
+
+// standInRecipient has the shape of a cluster's age key, for what is judged before the key is made.
+var standInRecipient = "age1" + strings.Repeat("q", 58)
 
 var talosContract = regexp.MustCompile(`^v[0-9]+\.[0-9]+`)
 
@@ -66,10 +73,14 @@ type Entailed interface {
 // the skeletons of the credentials a person fills in; and what entail plans from the topology. It sets the cluster's
 // age key, and the default state backend when the project has none, in the project file, and rewrites .sops.yaml.
 // Modules on ghcr.io by ?tag=, and a release at release.PlatformArtifact, are pinned to the digest verify gives. It writes all of it or nothing.
-func AddCluster(ctx context.Context, env tool.Env, c NewCluster, verify ArtifactVerifier, entail func() (Entailed, error)) (ClusterAdded, error) {
+func AddCluster(ctx context.Context, env tool.Env, c NewCluster, verify ArtifactVerifier, entail func(tool.Env) (Entailed, error)) (ClusterAdded, error) {
 	root := env.Root()
 	name := c.Topology.Name
-	settings, err := ReadSettings(root)
+	planned, err := os.ReadFile(filepath.Join(root, File))
+	if err != nil {
+		return ClusterAdded{}, err
+	}
+	settings, err := parseSettings(root, planned)
 	if err != nil {
 		return ClusterAdded{}, err
 	}
@@ -96,19 +107,29 @@ func AddCluster(ctx context.Context, env tool.Env, c NewCluster, verify Artifact
 	if err != nil {
 		return ClusterAdded{}, err
 	}
+	var state *S3State
+	if stateDefault {
+		state = c.Tofu.State.S3
+	}
+	// The cluster's age key is made with its secrets: everything before them is judged with one of the same shape.
+	proposed, err := proposedSettings(planned, name, standInRecipient, state)
+	if err != nil {
+		return ClusterAdded{}, err
+	}
+	withSettings := append(slices.Clone(plain), file{filepath.Join(root, File), proposed})
+	entailed, err := planEntailed(env, withSettings, entail)
+	if err != nil {
+		return ClusterAdded{}, err
+	}
 	made, err := clusterSecrets(ctx, env, c)
 	if err != nil {
 		return ClusterAdded{}, err
 	}
-	created, err := writeCluster(ctx, env, root, name, append(plain, made.files...), func(file *yaml.Node) error {
-		if err := setIn(file, []string{"clusters", name, "age_key"}, made.recipient); err != nil {
-			return err
-		}
-		if stateDefault {
-			return setStateDefault(file, *c.Tofu.State.S3)
-		}
-		return nil
-	}, entail)
+	text, err := proposedSettings(planned, name, made.recipient, state)
+	if err != nil {
+		return ClusterAdded{}, err
+	}
+	created, err := writeCluster(ctx, env, name, append(plain, made.files...), settingsChange{planned, text}, entailed)
 	if err != nil {
 		return ClusterAdded{}, err
 	}
@@ -119,6 +140,9 @@ func AddCluster(ctx context.Context, env tool.Env, c NewCluster, verify Artifact
 // rendered from, and one whose .sops.yaml is not what its project file says: the cluster's secrets are encrypted by its rules.
 func checkNewCluster(root, name, apiHostname string, settings Settings) error {
 	if err := topology.CheckName(topology.ClusterKind, name); err != nil {
+		return err
+	}
+	if err := checkNewClusterName(name); err != nil {
 		return err
 	}
 	if name == HostsUser {
@@ -154,6 +178,17 @@ func checkNewCluster(root, name, apiHostname string, settings Settings) error {
 	}
 	if !current {
 		return fmt.Errorf("%s is not what %s says: run `autark8s secret sync` first", SOPSFile, File)
+	}
+	return nil
+}
+
+// checkNewClusterName refuses a name the platform's files can't hold; a cluster that has one is read as any other.
+func checkNewClusterName(name string) error {
+	switch name {
+	case "true", "false", "null", "yes", "no", "on", "off", "y", "n":
+		return fmt.Errorf("no cluster is named %s: YAML can read it as true, false or null, and the platform's files need it to be text", name)
+	case "autark8s":
+		return fmt.Errorf("no cluster is named %s: kubernetes/%s/ is where Flux lays the platform's files", name, name)
 	}
 	return nil
 }
@@ -346,20 +381,42 @@ func kubernetesCA(bundle []byte) ([]byte, error) {
 	return ca, nil
 }
 
-// writeCluster writes files, changes the project file with edit, rewrites .sops.yaml, then writes what entail plans,
-// and returns the files it wrote of its own. On a failure it puts the project back as it was.
-func writeCluster(ctx context.Context, env tool.Env, root, name string, files []file, edit func(file *yaml.Node) error, entail func() (Entailed, error)) (created []string, err error) {
-	before, err := keep(root, append(clusterRoots(root, name), filepath.Join(root, File), filepath.Join(root, SOPSFile)))
+// settingsChange is the project file's text a command planned from, and the text it replaces it with.
+type settingsChange struct{ planned, text []byte }
+
+// replace puts the new text in the project file at root, only over the text the command planned from, and returns
+// what puts that and .sops.yaml back.
+func (s settingsChange) replace(root string) (kept, error) {
+	path := filepath.Join(root, File)
+	now, err := os.ReadFile(path)
+	if err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return kept{}, err
+	}
+	if err != nil || !bytes.Equal(now, s.planned) {
+		return kept{}, fmt.Errorf("%s changed while this ran, and is kept as it is now: run this again", File)
+	}
+	before, err := keep(root, []string{path, filepath.Join(root, SOPSFile)})
+	if err != nil {
+		return kept{}, err
+	}
+	return before, os.WriteFile(path, s.text, 0o644)
+}
+
+// writeCluster writes files, replaces the project file, rewrites .sops.yaml, then writes what was entailed, and
+// returns the files it wrote of its own. On a failure it puts back what it wrote.
+func writeCluster(ctx context.Context, env tool.Env, name string, files []file, settings settingsChange, entailed Entailed) (created []string, err error) {
+	root := env.Root()
+	before, err := keep(root, clusterRoots(root, name))
 	if err != nil {
 		return nil, err
 	}
-	var beforeEntailed kept
+	var beforeSettings, beforeEntailed kept
 	defer func() {
 		if err == nil {
 			return
 		}
 		created = nil
-		if undo := errors.Join(beforeEntailed.restore(), before.restore()); undo != nil {
+		if undo := errors.Join(beforeEntailed.restore(), beforeSettings.restore(), before.restore()); undo != nil {
 			err = errors.Join(err, fmt.Errorf("undo: %w", undo))
 		}
 	}()
@@ -369,14 +426,10 @@ func writeCluster(ctx context.Context, env tool.Env, root, name string, files []
 		}
 		created = append(created, f.path)
 	}
-	if err = editProject(root, edit); err != nil {
+	if beforeSettings, err = settings.replace(root); err != nil {
 		return nil, err
 	}
 	if _, err = RenderSOPS(root); err != nil {
-		return nil, err
-	}
-	entailed, err := entail()
-	if err != nil {
 		return nil, err
 	}
 	var paths []string

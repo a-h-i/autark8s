@@ -122,6 +122,9 @@ func AddVSwitch(root string, v VSwitch) (string, error) {
 	if err := vswitchTemplate.Execute(&out, v); err != nil {
 		return "", err
 	}
+	if err := checkSchema(topology.VSwitchFile("", v.Name), out.Bytes()); err != nil {
+		return "", err
+	}
 	path := topology.VSwitchFile(root, v.Name)
 	return path, writeNew(path, out.Bytes())
 }

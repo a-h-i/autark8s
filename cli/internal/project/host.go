@@ -13,6 +13,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strconv"
 	"text/template"
 
@@ -49,9 +50,29 @@ func CPUsUpTo(n int) []int {
 	return cpus
 }
 
+// AnsibleGroups are groups of every inventory.
+var AnsibleGroups = []string{"all", "hosts"}
+
+// AnsibleWorkstation is a host name Ansible takes for the workstation.
+const AnsibleWorkstation = "localhost"
+
+// CheckNewHostName refuses a new host's name that breaks the name rule or that Ansible takes for something else.
+func CheckNewHostName(name string) error {
+	if err := topology.CheckName(topology.HostKind, name); err != nil {
+		return err
+	}
+	if slices.Contains(AnsibleGroups, name) {
+		return fmt.Errorf("no host is named %s: it is an Ansible group, and a play for it would run on every host", name)
+	}
+	if name == AnsibleWorkstation {
+		return fmt.Errorf("no host is named %s: it is Ansible's name for the workstation, whose own tasks would run on this host", name)
+	}
+	return nil
+}
+
 // CheckNewHost verifies the destination before reading hardware or creating secrets.
 func (h Host) CheckNewHost(root string) error {
-	if err := topology.CheckName(topology.HostKind, h.Name); err != nil {
+	if err := CheckNewHostName(h.Name); err != nil {
 		return err
 	}
 	if err := topology.CheckIPv4(h.Address); err != nil {
@@ -111,6 +132,9 @@ func AddHost(ctx context.Context, env tool.Env, h Host) (string, Passphrase, err
 	}
 	var out bytes.Buffer
 	if err := hostTemplate.Execute(&out, h); err != nil {
+		return "", Passphrase{}, err
+	}
+	if err := checkSchema(topology.HostFile("", h.Name), out.Bytes()); err != nil {
 		return "", Passphrase{}, err
 	}
 	passphrase, err := HostPassphrase(ctx, env, h.Name)
