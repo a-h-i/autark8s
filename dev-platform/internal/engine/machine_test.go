@@ -221,6 +221,95 @@ func TestKillCutsAUnitAtOnceThoughItIgnoresSIGTERMAndSIGABRT(t *testing.T) {
 	}
 }
 
+// testUnit names a unit of systemd for a test, which skips without a user session and forgets the unit at its end.
+func testUnit(t *testing.T, name string) string {
+	t.Helper()
+	if exec.Command("systemctl", "--user", "show-environment").Run() != nil {
+		t.Skip("no systemd user session")
+	}
+	u := fmt.Sprintf("autark8s-dev-test-%s-%d.service", name, os.Getpid())
+	t.Cleanup(func() {
+		_ = systemctl(context.Background(), "stop", u)
+		_ = systemctl(context.Background(), "reset-failed", u)
+	})
+	return u
+}
+
+func TestAwaitAnswersWhatAUnitThatEndsSaidInItsLastRunAlone(t *testing.T) {
+	ctx, u := context.Background(), testUnit(t, "ends")
+	for _, said := range []string{"the first cause", "the second cause"} {
+		if err := runUnit(ctx, u, nil, []string{"/bin/sh", "-c", "sleep 0.2; echo '" + said + "' >&2; exit 1"}); err != nil {
+			t.Fatal(err)
+		}
+		err := Systemd{}.Await(ctx, u, filepath.Join(t.TempDir(), "none.qmp"))
+		want := fmt.Sprintf("QEMU ended as %s started: %s (journalctl --user -u %s says more)", u, said, u)
+		var failure *protocol.Error
+		if !errors.As(err, &failure) || failure.Message != want {
+			t.Fatalf("got %v, want %s", err, want)
+		}
+	}
+}
+
+func TestAwaitLeavesNoUnitWhoseQEMUNeverAnswered(t *testing.T) {
+	limit := awaitLimit
+	t.Cleanup(func() { awaitLimit = limit })
+	for _, c := range []struct {
+		name, want     string
+		limit, request time.Duration
+		ended          error
+	}{
+		{"at the limit", "did not answer within 300ms", 300 * time.Millisecond, time.Minute, nil},
+		{"when the request ends first", "the request ended while", time.Minute, 300 * time.Millisecond, context.DeadlineExceeded},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			u := testUnit(t, "hangs")
+			awaitLimit = c.limit
+			if err := runUnit(context.Background(), u, nil, []string{"/bin/sleep", "300"}); err != nil {
+				t.Fatal(err)
+			}
+			ctx, cancel := context.WithTimeout(context.Background(), c.request)
+			defer cancel()
+			err := Systemd{}.Await(ctx, u, filepath.Join(t.TempDir(), "none.qmp"))
+			if err == nil || !strings.Contains(err.Error(), c.want) || (c.ended != nil && !errors.Is(err, c.ended)) {
+				t.Errorf("answered %v, want %q", err, c.want)
+			}
+			if states, err := (Systemd{}).States(context.Background(), []string{u}); states[u] != protocol.VMStopped {
+				t.Errorf("the unit is left %s, %v", states[u], err)
+			}
+		})
+	}
+}
+
+func TestAwaitTellsAQEMUThatRunsFromOneThatCannotOpenItsDrive(t *testing.T) {
+	qemu, err := exec.LookPath("qemu-system-x86_64")
+	if err != nil {
+		t.Skip("qemu-system-x86_64 is not installed")
+	}
+	ctx, u, dir := context.Background(), testUnit(t, "qemu"), t.TempDir()
+	drive, qmp := filepath.Join(dir, "drive0.raw"), filepath.Join(dir, "qmp")
+	start := func() error {
+		if err := runUnit(ctx, u, nil, []string{qemu, "-machine", "none", "-display", "none", "-nodefaults",
+			"-drive", "file=" + drive + ",if=none,id=drive0,format=raw", "-qmp", "unix:" + qmp + ",server=on,wait=off"}); err != nil {
+			t.Fatal(err)
+		}
+		return Systemd{}.Await(ctx, u, qmp)
+	}
+	if err := start(); err == nil || !strings.Contains(err.Error(), "Could not open '"+drive+"': No such file or directory") {
+		t.Fatalf("without its drive: %v", err)
+	}
+	if err := os.WriteFile(drive, make([]byte, 1<<20), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	began := time.Now()
+	if err := start(); err != nil {
+		t.Fatalf("with its drive: %v", err)
+	}
+	t.Logf("answered after %s", time.Since(began))
+	if states, err := (Systemd{}).States(ctx, []string{u}); states[u] != protocol.VMRunning {
+		t.Fatalf("after Await: %s, %v", states[u], err)
+	}
+}
+
 func TestAProgramInAServersUnitCannotSetUpIoUring(t *testing.T) {
 	if exec.Command("systemctl", "--user", "show-environment").Run() != nil {
 		t.Skip("no systemd user session")

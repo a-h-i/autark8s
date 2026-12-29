@@ -644,12 +644,12 @@ func readKeys(spec *protocol.ServerSpec, keyFiles []string) error {
 	return nil
 }
 
-// report prints a failure, as the protocol's error body with --json, and returns the exit status 1.
+// report prints a failure without terminal controls, or as the protocol's error body with --json, and returns the exit status 1.
 func report(stderr io.Writer, asJSON bool, failure *protocol.Error) int {
 	if asJSON {
 		_ = json.NewEncoder(stderr).Encode(protocol.ErrorBody{Error: failure})
 	} else {
-		fmt.Fprintf(stderr, "autark8s-dev: %s\n", failure.Message)
+		fmt.Fprintf(stderr, "autark8s-dev: %s\n", strings.Map(logRune, failure.Message))
 	}
 	return 1
 }

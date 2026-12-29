@@ -79,6 +79,16 @@ func cli(args ...string) (int, string, string) {
 	return status, stdout.String(), stderr.String()
 }
 
+func TestAFailureIsPrintedWithoutTerminalControls(t *testing.T) {
+	fakeEngine(t, func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusInternalServerError)
+		_ = json.NewEncoder(w).Encode(protocol.ErrorBody{Error: &protocol.Error{Code: protocol.CodeInternal, Message: "QEMU:\x1b[2J one\r\n\u009btwo ☺"}})
+	})
+	if status, stdout, stderr := cli("server", "start", "srv-1"); status != 1 || stdout != "" || stderr != "autark8s-dev: QEMU:[2J one\ntwo ☺\n" {
+		t.Fatalf("exit %d, output %q, error %q", status, stdout, stderr)
+	}
+}
+
 func TestCreateTakesGatewaysAfterTheName(t *testing.T) {
 	requests := fakeEngine(t, answer(dev))
 	status, stdout, stderr := cli("namespace", "create", "dev", "--gateway", "198.51.100.1/24", "--gateway=203.0.113.1/28")
