@@ -170,7 +170,7 @@ Status: approved by Ahmed, 2026-12-28, and built. It replaces scenario 6 as appr
 
 **Whether the commands reach the survivor while the API's name points at two dead hosts.** The kubeconfig asks the node that answers, and each live host's proxy passes a connection on. But nothing answers at a dead host's address, so the client itself has to go on to the next one until sync corrects the name. If they don't, the work stops and the way round it comes to Ahmed.
 
-**They do,** seen on 2026-12-28 with the power of two hosts cut. With both addresses silent, `talosctl` and `cluster kubeconfig` took under a second and each `kubectl` call 20 seconds, 10 for each dead host. On the dev platform a dead server's address refuses instead, and `kubectl` took 1 to 8 seconds.
+**They do,** seen on 2026-12-28 with the power of two hosts cut. With both addresses silent, `talosctl` and `cluster kubeconfig` took under a second and each `kubectl` call 20 seconds, 10 for each dead host. On the dev platform a dead server's address refuses instead, and a `kubectl` call took from under a tenth of a second to 8 seconds.
 
 ### Not covered
 

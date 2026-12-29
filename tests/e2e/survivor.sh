@@ -262,6 +262,7 @@ e2e_survivor_exec() {
     ((SECONDS - start < 120)) || e2e_fail exec "the worker takes no exec within 2 minutes of the recovery"
     sleep 1
   done
+  ((SECONDS - start <= 120)) || e2e_fail exec "the worker takes no exec within 2 minutes of the recovery"
   e2e_say "finding: the worker took an exec $((SECONDS - start)) s after the API answered"
 }
 

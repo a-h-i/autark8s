@@ -36,7 +36,7 @@ Don't restart or wipe a control plane that still runs: it may hold the newest st
    - **One is `shut off`:** [start it](../troubleshooting/control-plane-vm-stopped.md) before anything else. That page asks every control plane at its end, and one on a dead host doesn't answer: come back once all the others name the same leader. etcd then has quorum and nothing is wiped, so go to step 2. If they name none, go on only with a control plane that ran all the time.
 
 2. **One still runs:** save its state now, with the credentials and the first two points for lost control planes in [step 1 of this page](restore-etcd-after-quorum-is-lost.md#1-check-that-a-wipe-is-right), then come back. If it has restarted since the others were lost, or there is no snapshot, stop: there are no steps for this yet. Leave the project as it is, and keep every VM, disk and dead server.
-3. **None is left:** look for a snapshot now, `etcd.snapshot` in the folder this prints, or a copy someone kept. Stay logged in: a logout can delete that folder.
+3. **None is left:** look for a snapshot now, `etcd.snapshot` in the folder this prints, or a copy someone kept.
 
    ```sh
    autark8s cluster runtime-folder <cluster>
@@ -49,7 +49,7 @@ Don't restart or wipe a control plane that still runs: it may hold the newest st
 The command asks where each VM of the host goes. Type the name of a host with room for it, or `--destroy` to drop it. `autark8s host capacity` shows the room on each host.
 
 - **Move a control plane, don't drop it.** With two left of three, losing either one stops the cluster: that is worse than having one. You would also have to remove the dropped one's etcd member by hand. Where you can, choose a host without another control plane of that cluster.
-- **No room, etcd has lost quorum, and every lost control plane was on a dead host?** Then you can drop all of them, never only some. The cluster runs on the one that is left, with no spare: losing that one stops it.
+- **No room, etcd has lost quorum, one control plane still runs, and every lost one was on a dead host?** Then you can drop all of them, never only some. The cluster runs on the one that is left, with no spare: losing that one stops it.
 - **A worker you have no room for** can be dropped.
 
 Then it shows what moves, what is dropped and which disks are lost. **Answer yes only when that is right and the server is off for good.**
@@ -80,7 +80,7 @@ Only for a cluster that had a control plane on the dead host, or that now has a 
 
 **A host new to a cluster on a vSwitch?** Connect it with your provider first, as step 3 of [putting a cluster on a vSwitch](../procedures/put-a-cluster-on-a-vswitch.md) says.
 
-Run this on each host that is new to the cluster, and on each that now runs one of its control planes. The others need nothing.
+Run this on each host that is new to the cluster, and on each that runs or will run one of its control planes. The others need nothing.
 
 ```sh
 autark8s host configure <other-host>
