@@ -38,22 +38,16 @@ const (
 // other file git tracks uses the key, which is the person's to resolve.
 type HostsAddress struct{}
 
-// Apply removes the key and returns the secrets file when it had it, or when an earlier run that was cut off changed it.
+// Apply removes the key and returns the secrets file when it had it.
 func (HostsAddress) Apply(env Env) ([]string, error) {
 	had, err := hasHostsAddress(env.Root)
 	if err != nil {
 		return nil, err
 	}
-	// Status, unlike a diff with HEAD, also works in a repository without a commit.
-	changed, err := gitFiles(env.Root, "status", "--porcelain", "--untracked-files=no", "--", hostsSecretsFile)
-	if err != nil {
-		return nil, err
-	}
-	if had || len(changed) > 0 {
-		changed = []string{hostsSecretsFile}
-	}
+	var changed []string
 	var stop Stop
 	if had {
+		changed = []string{hostsSecretsFile}
 		args := []string{"unset", hostsSecretsFile, `["` + hostsAddressKey + `"]`}
 		runErr := env.Run(env.Root, "mise", append([]string{"exec", "sops", "--", "sops"}, args...)...)
 		left, err := hasHostsAddress(env.Root)
