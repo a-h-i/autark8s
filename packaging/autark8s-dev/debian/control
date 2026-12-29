@@ -27,6 +27,8 @@ Depends:
  udev,
  uidmap,
  ${misc:Depends}
+Recommends:
+ bash-completion
 Description: run an autark8s project on a workstation, with local VMs as its hosts
  The autark8s dev platform: namespaces with their networks and services, and
  servers as local VMs, for running an autark8s project on one workstation.
