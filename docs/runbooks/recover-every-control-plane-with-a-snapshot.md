@@ -15,7 +15,7 @@ Run every command from the project's root, in one shell.
 ## 1. Before
 
 - The cluster's Talos secrets decrypt: `talos/<cluster>/secrets.sops.yaml` with an admin's age key ([secrets.md](../../design/secrets.md#6-what-cant-be-recovered)). Without them this case ends here.
-- For a cluster with one control plane moving to another host, `<new-host>` is one of the cluster's `hosts`, is configured, and has room for the control plane beside what it runs (step 2 checks).
+- Each host a control plane comes back on is one of the cluster's `hosts`, is configured, and has room for it beside what it runs (for a move to another host, step 2 checks).
 - Every host in the `hosts` of `topology/clusters/<cluster>.yaml` answers, and none holds a VM or a volume of a control plane of `<cluster>`. Run both commands on each host and read each output in full.
 - **If a command fails, a host does not answer, or you see one,** change nothing: a control plane that is left, or only its disk, may hold newer state than the snapshot.
 
@@ -62,7 +62,7 @@ fi
 
 **On another host while the old one still answers** has been run once by hand, with a cluster's only control plane.
 
-- **With several control planes:** bring them back on the same hosts. If one of those can't run its control plane, there are no steps for it yet: leave the topology as it is, and keep every VM, disk and snapshot.
+- **With several control planes:** bring them back on the same hosts: go to step 3. If one of those can't run its control plane, there are no steps for it yet: leave the topology as it is, and keep every VM, disk and snapshot.
 
 **With one control plane:** in `topology/clusters/<cluster>.yaml`, `<cp>`'s `host` becomes `<new-host>`. Keep its `ip_last_octet`, so the address stays. Give it at least the memory it had: a smaller control plane has had the kubelet evict its own scheduler, and the cluster did not come back. Then:
 
