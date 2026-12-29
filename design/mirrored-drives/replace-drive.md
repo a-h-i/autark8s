@@ -1,6 +1,6 @@
 # Replacing a drive with a command
 
-Status: draft
+Status: approved 2026-12-29
 
 How `autark8s host replace-drive` puts a new drive in the place of a failed one, for those who build and change it. **The command isn't built.** Until it is, a person follows [replace-a-mirrored-drive.md](../../docs/procedures/replace-a-mirrored-drive.md), whose steps it takes over.
 
@@ -49,7 +49,8 @@ It only reads. It prints the drives and arrays, then the first of these that fit
 **Before the first member goes,** all of this holds, or nothing is written:
 
 - `<id>` is a drive of the system array in the host file. It may be gone from the host.
-- **One and the same good drive covers every array.** Each array is a running RAID 1 of two members, and the good drive's is `in_sync`.
+- **One and the same good drive covers every array.** Each array is a running RAID 1 of two members, the good drive's is `in_sync`, and none is resyncing.
+- **A resync after an unclean shutdown has ended.** Until then nothing says which drive has the newer data, so `--old` is refused and says how far it is. [How long that is](#with-a-bitmap-and-without) depends on the bitmap.
 - **The good drive can start the host:** what `host prove mirror --degraded <id>` judges, [of the good drive alone](#the-proof).
 - **Every partition of the good drive is in an array,** except the BIOS boot partition. Any other means that the old drive may hold something with no copy.
 - **The old drive has the same partitions,** by number, start and size as the kernel lists them, without a read of the drive. An extra one is a refusal: the mirrors don't cover it. When the drive is gone or can't be listed, the run says before it asks, and again at the end, that nobody knows whether it held anything else.
@@ -146,6 +147,15 @@ Hosts that Hetzner's `installimage` made before our own install still run, and t
 - **On UEFI, `/boot/efi` is an array of metadata 1.0,** which the firmware can read as a plain partition.
 - **A layout nobody recorded is refused:** `installimage` on UEFI, known by its `/etc/dracut.conf.d/99-hetzner.conf`.
 
+## With a bitmap and without
+
+A write-intent bitmap tells md after an unclean shutdown which parts of an array may differ, so that it copies those alone.
+
+- **Decided: a new install's root array has one,** by default and without a setting. `/boot` and the EFI partition have none: they are copied in seconds. The install changes in a pull request of its own.
+- **Both kinds of root must work.** Hosts of our own install from before that change have a root without one, and it isn't added to them. Hosts of `installimage` have one on every array.
+- **No step depends on it.** Members are added and taken out alike, and a new drive is copied in full either way.
+- **Only the wait before `--old` differs.** With a bitmap that resync is short. Without one it is the whole root: for 40 GiB about five minutes at 150 MB/s (both reckoned, not measured).
+
 ## What it is made of
 
 - **One pure filter,** `replace_drive_plan`: a reading, the host file and the named drive in; the steps left or the refusals out. No task decides anything.
@@ -187,7 +197,6 @@ The alert `ArrayDegraded` is how most operators get here. It opens [host-storage
 
 - **Raw data without a signature can't be shown.** Only the person who names the drive can know of it.
 - **A failing drive that still answers.** No run had one.
-- **No write-intent bitmap on the system arrays of our own install.** After an unclean shutdown md can copy a whole array again: for a root of 40 GiB about five minutes at 150 MB/s (reckoned, not measured). The proposal is to leave it. `--old` is refused until such a copy ends, since nothing says which drive has the newer data.
 
 - **A used drive with a group named like ours can keep our own from starting,** at the start after the swap, on a host without LVM's devices file. Our own install writes one; a host that `installimage` installed has none, also when autark8s ran it, before its first release ([the facts](md-and-the-boot.md#removing-and-adding-a-member)). The command stops and erases the old group, then names each group of the host file that isn't active. It starts none.
 

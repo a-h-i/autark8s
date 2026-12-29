@@ -6,7 +6,7 @@ How a host keeps its system on two drives, what holds the two copies together, a
 | ---------------------------------------------------------- | ------------------------------------------------------------------------------------------------- |
 | [a-member-lost-at-install.md](a-member-lost-at-install.md) | How AlmaLinux's installer can start an array with one drive, and why the install repairs it       |
 | [md-and-the-boot.md](md-and-the-boot.md)                   | What mdadm, dracut, GRUB and the firmware were found to do on a mirror, each fact with its source |
-| [replace-drive.md](replace-drive.md)                       | A draft, not built: the command that puts a new drive in a failed one's place                     |
+| [replace-drive.md](replace-drive.md)                       | The design of a command, not built yet, that puts a new drive in a failed one's place             |
 
 What mdadm, LUKS and dracut do on any drive is in [research/host-storage.md](../research/host-storage.md).
 
