@@ -68,6 +68,8 @@ func TestTabOffersNames(t *testing.T) {
 	for line, want := range map[string][]string{
 		"namespace rm ":                            {"dev", "other"},
 		"service start --namespace ":               {"dev", "other"},
+		"status --namespace ":                      {"dev", "other"},
+		"status ":                                  nil,
 		"server create --namespace ":               {"dev", "other"},
 		"server stop ":                             {host, name, "srv-0001\tother, stopped"},
 		"server reset ":                            {host, name},
@@ -79,6 +81,8 @@ func TestTabOffersNames(t *testing.T) {
 		"vswitch attach vsw-91c2 ":                 nil,
 		"vswitch detach vsw-91c2 ":                 {host, name},
 		"service show ":                            {"dns", "git", "acme", "s3", "registry", "oidc"},
+		"service env ":                             {"s3"},
+		"service env s3 ":                          nil,
 		"service rm ":                              {"git", "acme", "s3", "registry", "oidc"},
 		"record rm --namespace dev ":               {"api.dev.internal"},
 		"record rm ":                               nil,

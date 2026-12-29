@@ -77,7 +77,7 @@ func TestForRefusesAClusterInAProjectThatStatesNoInfraZone(t *testing.T) {
 }
 
 func TestForRefusesAHandSetValueInDNSVars(t *testing.T) {
-	for _, key := range []string{"DNS_DOMAIN", "ACME_EMAIL"} {
+	for _, key := range []string{"DNS_DOMAIN", "ACME_EMAIL", "CLUSTER_ISSUER"} {
 		t.Run(key, func(t *testing.T) {
 			root := domainProject(t, "dns: { infra: { zone: infra.example.com } }\n"+leIssuer)
 			write(t, root, dnsVarsFile, "apiVersion: v1\nkind: ConfigMap\nmetadata: { name: dns-vars }\ndata:\n  "+key+": x.example.com\n  AWS_REGION: eu-west-1\n")

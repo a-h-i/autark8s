@@ -8,6 +8,8 @@ import (
 	"context"
 	"crypto/sha256"
 	"crypto/sha512"
+	"crypto/tls"
+	"crypto/x509"
 	"fmt"
 	"io"
 	"net"
@@ -15,6 +17,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"testing/synctest"
 	"time"
@@ -231,4 +234,56 @@ func TestSlowDownloadKeepsMoving(t *testing.T) {
 			t.Fatal(err)
 		}
 	})
+}
+
+func TestACertificateFailureIsToldWithoutTheQueryDespiteTheCache(t *testing.T) {
+	dir := t.TempDir()
+	server := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { fmt.Fprint(w, "data") }))
+	defer server.Close()
+	source := server.URL + "/image?signature=secret"
+	if _, err := download(t.Context(), server.Client(), dir, source, "", io.Discard); err != nil {
+		t.Fatal(err)
+	}
+	untrusting := &http.Client{Transport: &http.Transport{TLSClientConfig: &tls.Config{RootCAs: x509.NewCertPool()}}}
+	path, err := download(t.Context(), untrusting, dir, source, "", io.Discard)
+	if err == nil || !strings.Contains(err.Error(), server.Listener.Addr().(*net.TCPAddr).IP.String()) || !strings.Contains(err.Error(), "certificate") || strings.Contains(err.Error(), "secret") {
+		t.Fatal(path, err)
+	}
+}
+
+func TestAnImageIsKeptUntilTheSiteSaysItChanged(t *testing.T) {
+	dir := t.TempDir()
+	const modified = "Mon, 28 Dec 2026 10:00:00 GMT"
+	var changed atomic.Bool
+	server := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if changed.Load() {
+			fmt.Fprint(w, "new data")
+			return
+		}
+		if r.Header.Get("If-Modified-Since") == modified {
+			w.WriteHeader(http.StatusNotModified)
+			return
+		}
+		w.Header().Set("Last-Modified", modified)
+		fmt.Fprint(w, "data")
+	}))
+	defer server.Close()
+	var notice strings.Builder
+	get := func() string {
+		t.Helper()
+		notice.Reset()
+		path, err := download(t.Context(), server.Client(), dir, server.URL, "", &notice)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return path
+	}
+	first := get()
+	if again := get(); again != first || notice.Len() != 0 {
+		t.Errorf("unchanged: %s after %s, saying %q", again, first, notice.String())
+	}
+	changed.Store(true)
+	if data, err := os.ReadFile(get()); err != nil || string(data) != "new data" {
+		t.Errorf("changed: %q, %v", data, err)
+	}
 }

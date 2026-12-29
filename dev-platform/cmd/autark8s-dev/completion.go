@@ -37,6 +37,7 @@ type lister func(ctx context.Context, client *protocol.EngineClient, namespace s
 var argumentNames = map[string][]lister{
 	"namespace up":   {namespaceNames},
 	"namespace rm":   {namespaceNames},
+	"server offers":  {offerChoices},
 	"server show":    {serverIDs},
 	"server console": {serverIDs},
 	"server stop":    {serverIDs},
@@ -48,6 +49,7 @@ var argumentNames = map[string][]lister{
 	"vswitch attach": {vswitchIDs, unattachedServerIDs},
 	"vswitch detach": {vswitchIDs, attachedServerIDs},
 	"service show":   {serviceKinds},
+	"service env":    {envServiceKinds},
 	"service logs":   {serviceKinds},
 	"service start":  {serviceKinds},
 	"service stop":   {serviceKinds},
@@ -67,6 +69,8 @@ func (l *commandLine) addCompletion(root *cobra.Command) {
 	for _, cmd := range root.Commands() {
 		switch cmd.Name() {
 		case "help":
+		case "status":
+			completeCommand(cmd, nil)
 		case "completion":
 			group := l.group("completion", cmd.Short, cmd.Long)
 			cmd.Args, cmd.RunE, cmd.FParseErrWhitelist = group.Args, group.RunE, group.FParseErrWhitelist
@@ -94,6 +98,8 @@ func completeCommand(cmd *cobra.Command, arguments []lister) {
 			values = func(cmd *cobra.Command, args []string, _ string) ([]string, cobra.ShellCompDirective) {
 				return offer(cmd.Context(), args, namespaceNames, nil)
 			}
+		case "offer":
+			values = cobra.FixedCompletions(offerNames, cobra.ShellCompDirectiveNoFileComp)
 		case "access":
 			values = cobra.FixedCompletions([]string{string(protocol.GitRead), string(protocol.GitWrite)}, cobra.ShellCompDirectiveNoFileComp)
 		case "versioning":
@@ -246,6 +252,10 @@ func serversOf(ctx context.Context, client *protocol.EngineClient, ns, vswitch s
 		return nil, nil
 	}
 	return servers(ctx, client, v.Namespace, func(s protocol.Server) bool { return slices.Contains(v.Servers, s.ID) == attached })
+}
+
+func envServiceKinds(context.Context, *protocol.EngineClient, string, []string) ([]choice, error) {
+	return []choice{{value: string(protocol.ServiceS3)}}, nil
 }
 
 func serviceKinds(context.Context, *protocol.EngineClient, string, []string) ([]choice, error) {
