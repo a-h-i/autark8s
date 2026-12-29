@@ -1,0 +1,7 @@
+component: Fixed
+kind: cli
+body: |-
+  `autark8s check` now and then failed its `kustomize` check on a good project, saying that `cluster-vars.yaml` or a file in `kubernetes/settings/` "can't be read", and passed when run again. It no longer does. A file that really can't be read is still refused and named.
+custom:
+  Title: |-
+    `autark8s check` no longer fails a good project at random.
