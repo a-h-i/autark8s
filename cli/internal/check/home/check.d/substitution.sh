@@ -20,10 +20,12 @@ check_substitution() {
     fi
     built=$(cluster_build "$dir" 2>/dev/null) || continue # the kustomize check reports it
     # \047 is a single quote.
-    found=$(yq -N 'select(.metadata.annotations["kustomize.toolkit.fluxcd.io/substitute"] != "disabled")
+    found=$(
+      set -o pipefail
+      yq -N 'select(.metadata.annotations["kustomize.toolkit.fluxcd.io/substitute"] != "disabled")
       | .kind + " " + (.metadata.namespace // "") + "/" + .metadata.name + "\t" + (. | @json)' <<<"$built" \
-      | FOLDER=$d KNOWN=$known awk -F '\t' '
-        BEGIN { n = split(ENVIRON["KNOWN"], keys, "\n"); for (i = 1; i <= n; i++) known[keys[i]] }
+        | FOLDER=$d awk -F '\t' '
+        NR == FNR { known[$0]; next }
         {
           split("", seen)
           rest = $2
@@ -35,7 +37,11 @@ check_substitution() {
             seen[ref]
             print ENVIRON["FOLDER"] ": " $1 ": " ref " isn\047t a cluster-vars key; Flux would rewrite it"
           }
-        }')
+        }' <(printf '%s\n' "$known") -
+    ) || {
+      echo "$d: its variables can't be read"
+      bad=1
+    }
     [[ -z $found ]] || {
       printf '%s\n' "$found"
       bad=1

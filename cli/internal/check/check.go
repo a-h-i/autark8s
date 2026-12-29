@@ -246,7 +246,7 @@ func layOutBuilds(ctx context.Context, env tool.Env, trees, builds string) error
 			var out, warnings bytes.Buffer
 			cmd := env.Command(ctx, "kustomize", "build", filepath.Join(trees, folder))
 			cmd.Stdout, cmd.Stderr = &out, &warnings
-			if err := cmd.Run(); err != nil || warnings.Len() > 0 {
+			if err := runGroup(cmd); err != nil || warnings.Len() > 0 {
 				return
 			}
 			file := filepath.Join(builds, folder+".yaml")
@@ -272,6 +272,28 @@ func fluxClusters(root string) []string {
 // termGrace is the longest an interrupted check has to stop after SIGTERM before its process group is killed.
 var termGrace = 5 * time.Second
 
+// runGroup runs cmd in a process group of its own, which a cancel ends: what cmd started stops with it.
+func runGroup(cmd tool.Cmd) error {
+	interrupted := false
+	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
+	cmd.Cancel = func() error {
+		if err := syscall.Kill(-cmd.Process.Pid, syscall.SIGTERM); errors.Is(err, syscall.ESRCH) {
+			return os.ErrProcessDone
+		} else if err != nil {
+			return err
+		}
+		interrupted = true
+		return nil
+	}
+	cmd.WaitDelay = termGrace
+	err := cmd.Run()
+	if interrupted {
+		// A tool that outlived the SIGTERM must not outlive the run, which removes its TMPDIR.
+		syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL)
+	}
+	return err
+}
+
 // runOne runs one selected check.
 func runOne(ctx context.Context, env tool.Env, name string, item entry) Result {
 	if item.native != nil {
@@ -283,26 +305,9 @@ func runOne(ctx context.Context, env tool.Env, name string, item entry) Result {
 	}
 	script := `source "$CHECK_HOME/lib/lib.sh" && source "$1" && "check_${2//-/_}"`
 	cmd := env.Bash(ctx, script, item.origin, name)
-	// A check's tools stop with it: it runs in a process group of its own, which a cancel ends.
-	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
-	interrupted := false
-	cmd.Cancel = func() error {
-		if err := syscall.Kill(-cmd.Process.Pid, syscall.SIGTERM); errors.Is(err, syscall.ESRCH) {
-			return os.ErrProcessDone
-		} else if err != nil {
-			return err
-		}
-		interrupted = true
-		return nil
-	}
-	cmd.WaitDelay = termGrace
 	var out bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &out, &out
-	err := cmd.Run()
-	if interrupted {
-		// A tool that outlived the SIGTERM must not outlive the run, which removes its TMPDIR.
-		syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL)
-	}
+	err := runGroup(cmd)
 	var exited *exec.ExitError
 	if err != nil && !errors.As(err, &exited) {
 		fmt.Fprintf(&out, "the check could not be run to its end: %v\n", err)

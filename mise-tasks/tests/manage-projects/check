@@ -1832,6 +1832,26 @@ overlay_cm() {
   [[ "$output" == *'kubernetes/ci/apps: ConfigMap n/x: ${UNKNOWN_VAR}'* ]]
 }
 
+@test "checks that read a cluster's builds build each folder once between them" {
+  overlay_cm "'1'"
+  stand_in kustomize "echo \"\$*\" >>'$BATS_TEST_TMPDIR/builds'; exec \"\$real\" \"\$@\""
+  run autark8s_check --root "$fx" --only alloy-syntax --only helm-values-refs --only substitution
+  [ "$status" -eq 0 ]
+  [ "$(grep -c 'kubernetes/ci/apps$' "$BATS_TEST_TMPDIR/builds")" -eq 1 ]
+}
+
+@test "substitution finds an unknown variable beside thousands of known ones" {
+  overlay_cm "'\${KNOWN_VARIABLE_NUMBER_6000} \${UNKNOWN_VAR}'"
+  {
+    printf 'apiVersion: v1\nkind: ConfigMap\nmetadata:\n  name: many-vars\ndata:\n'
+    printf '  KNOWN_VARIABLE_NUMBER_%s: "1"\n' {1..6000}
+  } >"$fx/kubernetes/settings/many-vars.yaml"
+  run autark8s_check --root "$fx" --only substitution
+  [ "$status" -eq 1 ]
+  [[ "$output" == *'${UNKNOWN_VAR} isn'* ]]
+  [[ "$output" != *KNOWN_VARIABLE_NUMBER* ]]
+}
+
 @test "substitution reports only the cluster missing a key used by both clusters" {
   overlay_cm "'\${CI_ONLY}-\${OIDC_ISSUER_URL}'"
   cluster_folder other
