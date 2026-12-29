@@ -1821,6 +1821,26 @@ overlay_cm() {
   [[ "$output" == *"UNKNOWN_VAR"* ]]
 }
 
+@test "substitution reports only the cluster missing a key used by both clusters" {
+  overlay_cm "'\${CI_ONLY}-\${OIDC_ISSUER_URL}'"
+  cluster_folder other
+  cp -R "$fx/kubernetes/ci/apps" "$fx/kubernetes/other/"
+  yq -i '.data.CI_ONLY = "local"' "$fx/kubernetes/ci/cluster-vars.yaml"
+  run autark8s_check --root "$fx" --only substitution
+  [ "$status" -eq 1 ]
+  [[ "$output" == *'kubernetes/other/apps: ConfigMap n/x: ${CI_ONLY}'* ]]
+  [[ "$output" != *"kubernetes/ci/apps:"* ]]
+  [[ "$output" != *'OIDC_ISSUER_URL'* ]]
+}
+
+@test "substitution names a settings file whose keys it cannot read" {
+  project
+  printf 'data: [\n' >"$fx/kubernetes/settings/broken-vars.yaml"
+  run autark8s_check --root "$fx" --only substitution
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"kubernetes/settings/broken-vars.yaml: its variables can't be read"* ]]
+}
+
 @test "substitution passes on DNS_DOMAIN, which sync writes to cluster-vars" {
   overlay_cm "'\${DNS_DOMAIN}'"
   run autark8s_check --root "$fx" --only substitution
