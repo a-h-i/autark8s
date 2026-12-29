@@ -289,19 +289,3 @@ func (c *EngineClient) RemoveUser(ctx context.Context, namespace, name string) (
 	var out UserList
 	return out.Users, c.socket.do(ctx, http.MethodDelete, UserPath(namespace, name), nil, &out)
 }
-
-// RemovalTarget names a validated target, including one whose removal is unfinished.
-type RemovalTarget struct {
-	Name    string `json:"name"`
-	Present bool   `json:"present"`
-}
-
-func (c *EngineClient) RepositoryRemoval(ctx context.Context, namespace, name string) (RemovalTarget, error) {
-	var out RemovalTarget
-	return out, c.socket.do(ctx, http.MethodGet, RepositoryPath(namespace, name), nil, &out)
-}
-
-func (c *EngineClient) ZoneRemoval(ctx context.Context, namespace, name string) (RemovalTarget, error) {
-	var out RemovalTarget
-	return out, c.socket.do(ctx, http.MethodGet, ZonePath(namespace, name), nil, &out)
-}

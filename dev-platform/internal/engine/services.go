@@ -690,9 +690,15 @@ func (e *Engine) AddZone(ctx context.Context, name, given string) ([]string, err
 // RemoveZone removes a zone and its records from a namespace's DNS service; the zone's record goes last, so a removal
 // cut off is finished by the next. A zone the namespace does not hold is removed, and the suffix is kept.
 func (e *Engine) RemoveZone(ctx context.Context, name, given string) ([]string, error) {
-	zone, err := e.removableZone(name, given)
+	if err := checkName(name); err != nil {
+		return nil, err
+	}
+	zone, err := zoneName(e.suffix(name), given)
 	if err != nil {
 		return nil, err
+	}
+	if zone == e.suffix(name) {
+		return nil, fail(protocol.CodeRefused, "%s is the suffix of every name of namespace %s: it goes with its namespace", zone, name)
 	}
 	if err := e.pullImage(ctx, DNSImage); err != nil {
 		return nil, err
@@ -740,27 +746,4 @@ func (e *Engine) Zones(ctx context.Context, name string) ([]string, error) {
 		return nil, err
 	}
 	return e.zones(rec), nil
-}
-
-func (e *Engine) removableZone(name, given string) (string, error) {
-	if err := checkName(name); err != nil {
-		return "", err
-	}
-	zone, err := zoneName(e.suffix(name), given)
-	if err != nil {
-		return "", err
-	}
-	if zone == e.suffix(name) {
-		return "", fail(protocol.CodeRefused, "%s is the suffix of every name of namespace %s: it goes with its namespace", zone, name)
-	}
-	return zone, nil
-}
-
-func (e *Engine) zoneRemoval(ctx context.Context, name, given string) (protocol.RemovalTarget, error) {
-	zone, err := e.removableZone(name, given)
-	if err != nil {
-		return protocol.RemovalTarget{}, err
-	}
-	zones, err := e.Zones(ctx, name)
-	return protocol.RemovalTarget{Name: zone, Present: slices.Contains(zones, zone)}, err
 }

@@ -97,7 +97,7 @@ func (l *commandLine) carryOut(cmd *cobra.Command, send request, names []string)
 	client := protocol.NewEngineClient(socket)
 	err = chooseNamespace(ctx, cmd, client)
 	if err == nil && cmd.Name() == "rm" {
-		client = client.OnNothingRemoved(func() { fmt.Fprintln(stderr, "nothing removed") })
+		client = client.OnNothingRemoved(func() { missingRemoval(stderr, cmd, names) })
 		send = l.confirmRemoval(cmd, send)
 	}
 	var answer reply

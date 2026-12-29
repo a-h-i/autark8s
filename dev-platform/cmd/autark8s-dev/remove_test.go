@@ -24,6 +24,9 @@ func TestAskBeforeRemovingServer(t *testing.T) {
 			if !strings.Contains(out, "web (srv-abcd)") || !strings.Contains(out, "drives") || !strings.Contains(out, "[y/N]") {
 				t.Fatal(out)
 			}
+			if reply == "yes" && !strings.Contains(out, "[y/N] \n") {
+				t.Fatal(out)
+			}
 			if ((*requests)[len(*requests)-1].method == "DELETE") != (reply == "yes\n") {
 				t.Fatal(*requests)
 			}
@@ -55,13 +58,25 @@ func terminalRM(t *testing.T, reply string, args ...string) (int, string) {
 }
 
 func TestAbsentAtTerminal(t *testing.T) {
-	requests := fakeEngine(t, func(w http.ResponseWriter, r *http.Request) {
-		w.WriteHeader(404)
-		fmt.Fprint(w, `{"error":{"code":"not_found","source":"engine","message":"no such server"}}`)
-	})
-	status, out := terminalRM(t, "yes\n", "server", "rm", "srv-abcd")
-	if status != 0 || out != "nothing removed\n" || len(*requests) != 1 || (*requests)[0].method != "GET" {
-		t.Fatal(status, out, *requests)
+	for _, when := range []string{"before", "during"} {
+		t.Run(when, func(t *testing.T) {
+			first := true
+			fakeEngine(t, func(w http.ResponseWriter, r *http.Request) {
+				if r.Method == "DELETE" {
+					w.Header().Set("Autark8s-Removed", "false")
+				}
+				if when == "during" && first {
+					first = false
+					fmt.Fprint(w, `{"repositories":[{"name":"app"}]}`)
+					return
+				}
+				fmt.Fprint(w, `{"repositories":[]}`)
+			})
+			status, out := terminalRM(t, "yes\n", "repo", "rm", "app", "-n", "dev", "--json")
+			if status != 0 || !strings.Contains(out, `repository "app" not found in namespace dev, nothing removed`) || !strings.Contains(out, `"repositories": []`) || strings.Contains(out, "[y/N]") != (when == "during") {
+				t.Fatal(status, out)
+			}
+		})
 	}
 }
 
@@ -74,37 +89,60 @@ func TestYesSkipsInventory(t *testing.T) {
 }
 
 func TestNamespaceRemoval(t *testing.T) {
-	for _, test := range []string{"DNS only", "new server", "unreadable"} {
+	for _, test := range []string{"DNS only", "new server", "zone", "record", "vSwitch", "unavailable"} {
 		t.Run(test, func(t *testing.T) {
 			reads := 0
 			requests := fakeEngine(t, func(w http.ResponseWriter, r *http.Request) {
 				switch r.URL.Path {
 				case "/v1/servers":
 					reads++
-					if test == "unreadable" {
-						fmt.Fprint(w, "{}")
-						return
-					}
-					if reads == 2 {
+					if test == "new server" && reads == 2 {
 						fmt.Fprint(w, `{"servers":[{"name":"web","id":"srv-abcd","namespace":"dev"}]}`)
 						return
 					}
 					fmt.Fprint(w, `{"servers":[]}`)
 				case "/v1/services":
-					if test == "new server" {
+					if test == "zone" {
+						fmt.Fprint(w, `{"services":[{"namespace":"dev","kind":"dns","zones":["dev.test","lab.dev.test"]}]}`)
+						return
+					}
+					if test == "new server" || test == "unavailable" {
 						fmt.Fprint(w, `{"services":[{"namespace":"dev","kind":"s3","state":"running"}]}`)
 						return
 					}
 					fmt.Fprint(w, `{"services":[{"namespace":"dev","kind":"dns","zones":["dev.test"]}]}`)
+				case "/v1/namespaces/dev/records":
+					if test == "record" {
+						fmt.Fprint(w, `{"records":[{"name":"web.dev.test","address":"192.0.2.1"}]}`)
+						return
+					}
+					fmt.Fprint(w, `{"records":[]}`)
 				case "/v1/namespaces/dev/buckets":
+					if test == "unavailable" {
+						w.WriteHeader(503)
+						fmt.Fprint(w, `{"error":{"code":"unavailable","message":"connection refused"}}`)
+						return
+					}
 					fmt.Fprint(w, `{"buckets":[{"name":"backups"}]}`)
 				case "/v1/vswitches":
+					if test == "vSwitch" {
+						fmt.Fprint(w, `{"vswitches":[{"name":"private","id":"vsw-abcd"}]}`)
+						return
+					}
+					if test == "unavailable" {
+						w.WriteHeader(503)
+						return
+					}
 					fmt.Fprint(w, `{"vswitches":[]}`)
 				default:
 					w.WriteHeader(204)
 				}
 			})
-			status, out := terminalRM(t, "yes\n", "namespace", "rm", "dev")
+			reply := "yes\n"
+			if test == "zone" || test == "record" || test == "vSwitch" {
+				reply = "no\n"
+			}
+			status, out := terminalRM(t, reply, "namespace", "rm", "dev")
 			deletes := 0
 			for _, req := range *requests {
 				if req.method == "DELETE" {
@@ -120,8 +158,13 @@ func TestNamespaceRemoval(t *testing.T) {
 				if deletes != 0 || status != 1 || !strings.Contains(out, "backups") || !strings.Contains(out, "changed") {
 					t.Fatal(status, out, *requests)
 				}
-			case "unreadable":
-				if deletes != 0 || status != 1 || !strings.Contains(out, "incomplete") {
+			case "unavailable":
+				if deletes != 1 || status != 0 || !strings.Contains(out, "S3 buckets, not listed") || !strings.Contains(out, "vSwitches, not listed") {
+					t.Fatal(status, out, *requests)
+				}
+			default:
+				want := map[string]string{"zone": "lab.dev.test", "record": "web.dev.test", "vSwitch": "private"}[test]
+				if deletes != 0 || status != 1 || !strings.Contains(out, want) {
 					t.Fatal(status, out, *requests)
 				}
 			}
@@ -133,10 +176,11 @@ func TestDeclineRemoval(t *testing.T) {
 	for _, tc := range []struct{ noun, name, want string }{
 		{"repo", "app", "repository app in dev and its entire history"},
 		{"zone", "lab", "zone lab.dev.test and all its records"},
-		{"service", "git", "all repositories, history and keys (app)"},
-		{"service", "s3", "all buckets, including locked objects"},
-		{"service", "oidc", "signing key and all users (alice)"},
-		{"service", "registry", "all images and its password"},
+		{"zone", "lab.dev.test", "zone lab.dev.test and all its records"},
+		{"service", "git", "Git repositories: app"},
+		{"service", "s3", "S3 buckets, not listed because S3 is stopped"},
+		{"service", "oidc", "OIDC users: alice"},
+		{"service", "registry", "registry images"},
 		{"service", "acme", "CA, key and accounts"},
 	} {
 		t.Run(tc.noun+" "+tc.name, func(t *testing.T) {
@@ -146,10 +190,8 @@ func TestDeclineRemoval(t *testing.T) {
 					fmt.Fprintf(w, `{"services":[{"namespace":"dev","kind":%q,"state":"stopped"}]}`, tc.name)
 				case "/v1/namespaces/dev/repositories":
 					fmt.Fprint(w, `{"repositories":[{"name":"app"}]}`)
-				case "/v1/namespaces/dev/repositories/app":
-					fmt.Fprint(w, `{"name":"app","present":true}`)
-				case "/v1/namespaces/dev/zones/lab":
-					fmt.Fprint(w, `{"name":"lab.dev.test","present":true}`)
+				case "/v1/namespaces/dev/zones":
+					fmt.Fprint(w, `{"zones":["dev.test","lab.dev.test"]}`)
 				case "/v1/namespaces/dev/users":
 					fmt.Fprint(w, `{"users":[{"name":"alice"}]}`)
 				default:
@@ -164,6 +206,35 @@ func TestDeclineRemoval(t *testing.T) {
 				if req.method != "GET" {
 					t.Fatal(*requests)
 				}
+			}
+		})
+	}
+}
+
+func TestUnavailableRemovalList(t *testing.T) {
+	for _, tc := range []struct{ noun, name, want string }{
+		{"repo", "app", "repository app"},
+		{"zone", "lab", "zone lab"},
+		{"service", "s3", "S3 buckets"},
+	} {
+		t.Run(tc.noun, func(t *testing.T) {
+			seen := make(map[string]bool)
+			requests := fakeEngine(t, func(w http.ResponseWriter, r *http.Request) {
+				if r.Method == "DELETE" {
+					fmt.Fprint(w, "{}")
+					return
+				}
+				w.WriteHeader(503)
+				if seen[r.URL.Path] {
+					fmt.Fprint(w, `{"error":{"code":"unavailable","message":"request timed out"}}`)
+					return
+				}
+				seen[r.URL.Path] = true
+				fmt.Fprint(w, `{"error":{"code":"unavailable","message":"connection refused"}}`)
+			})
+			status, out := terminalRM(t, "y\n", tc.noun, "rm", tc.name, "-n", "dev")
+			if status != 0 || !strings.Contains(out, "connection refused") || !strings.Contains(out, tc.want) || !strings.Contains(out, "[y/N]") || (*requests)[len(*requests)-1].method != "DELETE" {
+				t.Fatal(status, out, *requests)
 			}
 		})
 	}

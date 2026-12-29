@@ -669,14 +669,12 @@ One private CA per user's engine, shared by all of the user's namespaces, whose 
 | Remove a service           | `DELETE /v1/namespaces/{name}/services/{kind}`          | none                                           | 204; `refused` for `dns`      |
 | List a namespace's zones   | `GET /v1/namespaces/{name}/zones`                       | none                                           | `{"zones":[…]}`               |
 | Add a zone                 | `PUT /v1/namespaces/{name}/zones/{zone}`                | none                                           | `{"zones":[…]}`               |
-| Check a zone               | `GET /v1/namespaces/{name}/zones/{zone}`                | none                                           | The removal target            |
 | Remove a zone              | `DELETE /v1/namespaces/{name}/zones/{zone}`             | none                                           | `{"zones":[…]}`               |
 | List A records             | `GET /v1/namespaces/{name}/records`                     | none                                           | `{"records":[…]}`             |
 | Add an address             | `PUT /v1/namespaces/{name}/records/{record}`            | `{"address":"198.51.100.21"}`                  | The record change             |
 | Remove all addresses       | `DELETE /v1/namespaces/{name}/records/{record}`         | none                                           | The record change             |
 | List the repositories      | `GET /v1/namespaces/{name}/repositories`                | none                                           | `{"repositories":[…]}`        |
 | Add a repository           | `PUT /v1/namespaces/{name}/repositories/{repo}`         | none                                           | `{"repositories":[…]}`        |
-| Check a repository         | `GET /v1/namespaces/{name}/repositories/{repo}`         | none                                           | The removal target            |
 | Remove a repository        | `DELETE /v1/namespaces/{name}/repositories/{repo}`      | none                                           | `{"repositories":[…]}`        |
 | List the Git keys          | `GET /v1/namespaces/{name}/git-keys`                    | none                                           | `{"keys":[…]}`                |
 | Add a Git key              | `PUT /v1/namespaces/{name}/git-keys/{key}`              | `{"key":"ssh-ed25519 AAAA…","access":"read"}`  | `{"keys":[…]}`                |
@@ -698,7 +696,7 @@ A server's request is `{"namespace":"dev","name":"web-1","image":"/images/debian
 
 A vSwitch's request is `{"namespace":"dev","name":"private","vlan":4000,"gateways":["192.0.2.1/24"]}`; `name` may be left out. A vSwitch is its request with `id`, `state` (`creating`, `created` or `removing`), `servers` (the IDs of the servers attached to it) and `interface` (its VLAN interface in the namespace's network, left out while it is not there). An attachment is a sub-resource of the vSwitch, named by the server's ID: `PUT` makes it and `DELETE` takes it away, each safe to repeat, and each answers the vSwitch.
 
-A removal target is `{"name":"app","present":true}`. A zone has its full name. A repository whose removal was interrupted is still present until the service deletes it. A successful DELETE of an absent target carries `Autark8s-Removed: false`, except for DNS records, whose answer carries `changed`.
+A successful DELETE of an absent target carries `Autark8s-Removed: false`, except for DNS records, whose answer carries `changed`.
 
 A record is `{"name":"k8s.demo.dev.u1000.autark8s.internal","address":"198.51.100.21"}`. A record change always answers with the full name, as in `{"name":"k8s.demo.dev.u1000.autark8s.internal","changed":true}`. A removal also gives the addresses it removed in `"removed":["198.51.100.21"]`. Repeating either operation gives `"changed":false`.
 
@@ -896,8 +894,8 @@ autark8s-dev vswitch attach vsw-91c2 srv-7f3a
 ssh root@198.51.100.10 'dev=$(grep -lx 02:00:00:00:00:01 /sys/class/net/*/address | cut -d/ -f5) && ip link add link "$dev" name vsw type vlan id 4000 && ip address add 10.10.0.10/24 dev vsw && ip link set vsw up'
 ```
 
-- **Before removing data**, `namespace rm`, `server rm`, `service rm`, `repo rm` and `zone rm` list what goes with it and ask when standard input and standard error are terminals. Only `y` or `yes` confirms. Use `--yes` to skip the question. A namespace with only its network, vSwitches and default DNS zone (including its records) goes without a question. Any server, extra zone or optional service counts, even stopped.
-- **Keep other writers out during removal.** The command checks the list again after a yes. Changes after a check, replacement under the same name and writes inside a service can go unseen. Git lists recorded repositories only, and stopped S3 cannot list buckets. Removing either service deletes everything it holds.
+- **Before removing data**, `namespace rm`, `server rm`, `service rm`, `repo rm` and `zone rm` list what goes with it and ask when standard input and standard error are terminals. Only `y` or `yes` confirms. Use `--yes` to skip the question. A script started from a terminal inherits it unless you redirect input or standard error. Only an empty namespace goes without a question. Any server, vSwitch, extra zone, added DNS address or optional service counts, even stopped.
+- **Keep other writers out during removal.** The command checks the list again after a yes. Changes after a check, replacement under the same name and writes inside a service can go unseen. Even an absent target gets a DELETE to finish interrupted removals. A target created between the check and DELETE can be removed. Git lists recorded repositories only, and stopped S3 cannot list buckets. When names cannot be listed, the question says so. Removing a service deletes everything it holds, including unlisted data.
 - **An absent target** still gives exit status 0 and a notice on standard error.
 - `namespace ls` prints a table of each namespace's name, gateways, suffix and status: `up`, `down` (its network or its link is gone) or `creating`.
 - `server console <id>` prints the last 100 lines of the serial console. If the VM failed, the command first shows its journal, since the console may still show an earlier boot. `service logs dns --namespace dev` prints the last 100 journal entries of the DNS service, even after it fails or stops. Use the same command with another service kind for its log. Add `-f` to follow either until Ctrl+C. Both print text only. The command reads your own journal or console file and drops terminal controls. **Logs can contain secrets.** Check the output before sharing it.

@@ -16,7 +16,6 @@ import (
 	"strings"
 	"syscall"
 
-	"github.com/a-h-i/autark8s/dev-platform/internal/serve"
 	"github.com/a-h-i/autark8s/dev-platform/protocol"
 	_ "modernc.org/sqlite"
 )
@@ -818,7 +817,7 @@ func (t storeTx) insertGitKey(ctx context.Context, namespace string, k gitKeyRec
 	return err
 }
 
-func (t storeTx) removeGitKey(ctx context.Context, namespace, name string) error {
+func (t storeTx) removeGitKey(ctx context.Context, namespace, name string) (bool, error) {
 	return removedRow(ctx, t.tx, "DELETE FROM git_keys WHERE namespace = ? AND name = ?", namespace, name)
 }
 
@@ -856,7 +855,7 @@ func (t storeTx) insertOIDCUser(ctx context.Context, namespace string, u oidcUse
 	return err
 }
 
-func (t storeTx) removeOIDCUser(ctx context.Context, namespace, name string) error {
+func (t storeTx) removeOIDCUser(ctx context.Context, namespace, name string) (bool, error) {
 	return removedRow(ctx, t.tx, "DELETE FROM oidc_users WHERE namespace = ? AND name = ?", namespace, name)
 }
 
@@ -939,14 +938,11 @@ func (t storeTx) removeCA(ctx context.Context) error {
 	return err
 }
 
-func removedRow(ctx context.Context, tx *sql.Tx, query, namespace, name string) error {
+func removedRow(ctx context.Context, tx *sql.Tx, query, namespace, name string) (bool, error) {
 	result, err := tx.ExecContext(ctx, query, namespace, name)
 	if err != nil {
-		return err
+		return false, err
 	}
 	n, err := result.RowsAffected()
-	if err == nil && n == 0 {
-		serve.NothingRemoved(ctx)
-	}
-	return err
+	return n > 0, err
 }

@@ -803,7 +803,13 @@ func (e *Engine) RemoveGitKey(ctx context.Context, name, keyName string) ([]prot
 	if err != nil {
 		return nil, err
 	}
-	if err := e.store.inTx(ctx, func(tx storeTx) error { return tx.removeGitKey(ctx, name, keyName) }); err != nil {
+	if err := e.store.inTx(ctx, func(tx storeTx) error {
+		removed, err := tx.removeGitKey(ctx, name, keyName)
+		if err == nil && !removed {
+			serve.NothingRemoved(ctx)
+		}
+		return err
+	}); err != nil {
 		return nil, err
 	}
 	if err := e.applyGit(ctx, ns, rec); err != nil {
@@ -813,16 +819,4 @@ func (e *Engine) RemoveGitKey(ctx context.Context, name, keyName string) ([]prot
 		})
 	}
 	return e.gitKeyList(ctx, name)
-}
-
-func (e *Engine) repositoryRemoval(ctx context.Context, name, repository string) (protocol.RemovalTarget, error) {
-	if err := checkRepositoryName(repository); err != nil {
-		return protocol.RemovalTarget{}, err
-	}
-	if _, _, err := e.gitRequest(ctx, name); err != nil {
-		return protocol.RemovalTarget{}, err
-	}
-	records, err := e.store.repositories(ctx, name)
-	present := slices.ContainsFunc(records, func(r repositoryRecord) bool { return r.Name == repository })
-	return protocol.RemovalTarget{Name: repository, Present: present}, err
 }
