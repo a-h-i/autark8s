@@ -236,7 +236,11 @@ func (e *Engine) applyOIDC(ctx context.Context, ns namespaceRecord, rec serviceR
 	ending, cancel := afterRequest(ctx)
 	defer cancel()
 	if failure != nil {
-		failure = errors.Join(failure, e.services.Containers.Stop(ending, unit))
+		stopErr := e.services.Containers.Stop(ending, unit)
+		if stopErr == nil {
+			failure = reworded(failure, func(message string) string { return "it did not start with the change, and is stopped: " + message })
+		}
+		failure = errors.Join(failure, stopErr)
 	}
 	return errors.Join(failure, e.store.inTx(ending, func(tx storeTx) error {
 		return tx.setServiceFailed(ending, ns.Name, protocol.ServiceOIDC, failure != nil)
@@ -320,7 +324,7 @@ func (e *Engine) changeUsers(ctx context.Context, name, changed string, change f
 	}
 	if err := e.applyOIDC(ctx, ns, rec); err != nil {
 		return nil, reworded(err, func(message string) string {
-			return fmt.Sprintf("%s in the record, but namespace %s's OIDC service did not start with it, and is stopped: %s. To finish, run autark8s-dev service start oidc --namespace %s",
+			return fmt.Sprintf("%s in the record, but the engine could not confirm that namespace %s's OIDC service took it: %s. To finish, run autark8s-dev service start oidc --namespace %s",
 				changed, name, message, name)
 		})
 	}

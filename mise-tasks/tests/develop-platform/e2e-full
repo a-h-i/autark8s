@@ -86,26 +86,22 @@ stage() {
   done
 }
 
-@test "full writes the ingest's password file as htpasswd -s does" {
-  stage
-  # htpasswd -s -n hosts, with the password "password".
-  [ "$(e2e_full_htpasswd hosts password)" = 'hosts:{SHA}W6ph5Mm5Pz8GgiULbPgzG37mj9g=' ]
-}
-
 @test "a request over a port-forward gives the answer, fails with the request, and leaves no port-forward" {
   stage
   kubectl() {
-    echo "$BASHPID" >"$BATS_TEST_TMPDIR/pid"
+    trap 'kill "$!"; echo stopped >>"$BATS_TEST_TMPDIR/ended"; exit' TERM
+    sleep 60 &
     echo 'Forwarding from 127.0.0.1:41234 -> 80'
-    exec sleep 60
+    wait
+    echo "ended by itself" >>"$BATS_TEST_TMPDIR/ended"
   }
   curl() { [[ -z ${refused:-} ]] && echo "asked ${*: -1}"; }
   [ "$(e2e_forwarded lgtm svc/loki 3100 /ready)" = "asked http://127.0.0.1:41234/ready" ]
-  run kill -0 "$(cat "$BATS_TEST_TMPDIR/pid")"
-  [ "$status" -ne 0 ]
+  [ "$(cat "$BATS_TEST_TMPDIR/ended")" = stopped ]
   refused=1
   run e2e_forwarded lgtm svc/loki 3100 /ready
   [ "$status" -ne 0 ]
+  [ "$(cat "$BATS_TEST_TMPDIR/ended")" = $'stopped\nstopped' ]
 }
 
 @test "full takes an issuer only when it is the namespace's, by DNS-01 alone" {
@@ -126,7 +122,7 @@ stage() {
   stage
   kubectl() { echo '/hosts {"text": "*e2e hosts metric*"}'; }
   e2e_full_alerted hosts "e2e hosts metric"
-  run e2e_full_alerted 'observability|small' "e2e hosts metric"
+  run e2e_full_alerted small "e2e hosts metric"
   [ "$status" -ne 0 ]
   run e2e_full_alerted hosts "e2e cluster metric"
   [ "$status" -ne 0 ]

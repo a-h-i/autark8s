@@ -24,7 +24,7 @@ SOPS encrypts a file's values to a list of recipients, and leaves its keys reada
 - **The CLI writes it** from `autark8s.yaml`, when `autark8s admin add --age`, `autark8s admin remove` or `autark8s cluster add` changes the age keys, or you run `autark8s secret sync`. Never edit it by hand.
 - **A new recipient** doesn't open the files already encrypted: `autark8s admin add --age` re-encrypts them ([adding an admin](../procedures/add-an-admin.md)), and `autark8s secret sync` re-encrypts any file whose recipients don't match `.sops.yaml`.
 - **A removed recipient** may still know every value it could read. `autark8s admin remove` re-encrypts every file without it and with a new data key (`sops rotate`), so it can't read what is written later. Run again after an interruption, it finishes, and exits 1 because the admin is already gone. `autark8s secret sync --check` names every file still encrypted to a key its rule doesn't name. Change each value it could read where the value comes from.
-- **A new secret** is made with `autark8s secret new`, which writes the file encrypted with empty values. Fill it in with `sops edit`, never in an editor.
+- **A new secret** is made with `autark8s secret new`, which writes the file encrypted. A key is left empty for you to fill in, or, with `--generate`, gets a random value that is not printed. Fill in the empty ones with `sops edit`, never in an editor.
 
 ## Plain text only in memory
 

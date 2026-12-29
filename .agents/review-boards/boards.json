@@ -189,7 +189,14 @@
       },
       "rotate": {
         "covers": ["**/*.md"],
-        "leave_out": ["docs/releases", "design/plans", "design/research", "design/assets/*/*.md"],
+        "leave_out": [
+          "docs/releases",
+          "design/plans",
+          "design/research",
+          "design/assets/*/*.md",
+          "docs/cli/autark8s.md",
+          "docs/reference/playbooks"
+        ],
         "parts": [
           {
             "name": "the runbooks",

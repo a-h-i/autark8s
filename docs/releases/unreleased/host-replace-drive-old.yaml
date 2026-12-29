@@ -1,0 +1,9 @@
+component: Added
+kind: host
+body: |-
+  With no flag it shows the drives and arrays of a host whose system is on two mirrored drives, and the next command. With `--old <drive id>` it takes that drive out of every array. It refuses while the other drive lacks a part or could not start the host, and ends with the serial to have swapped and the one that must stay. The new drive is still filled by hand, by [the procedure](https://autark8s.org/docs/latest/procedures/replace-a-mirrored-drive/).
+
+  `autark8s host prove mirror` is stricter: it fails when a boot loader's core image can't be read whole and when the host file names one drive twice, and with `--degraded` on UEFI when the boot entries of the drive that stays don't agree on one loader of the installed system, or its file is gone. It gives up on a host that hasn't answered after three minutes.
+custom:
+  Title: |-
+    `autark8s host replace-drive` takes a failed drive of a mirrored system out of use.

@@ -1,0 +1,9 @@
+component: Added
+kind: cli
+body: |-
+  In a project, Tab offers the vSwitches after `autark8s hetzner vswitch status`, `sync` and `delete`, the admins after `admin remove`, the OpenTofu roots after `tofu`, and the signals after `cluster signal add` and `remove`.
+
+  `sync`, `delete` and the signal commands offer only what your project's files show they can act on.
+custom:
+  Title: |-
+    Tab completes vSwitches, admins, OpenTofu roots and signals.

@@ -94,53 +94,11 @@ flowchart LR
 
 ## Names
 
-Iteration 1 covers the names of **clusters, hosts and vSwitches**. They share one grammar, in the schemas and in Go: lower-case letters, digits and dashes, starting with a letter.
-
-- **Out:** admins, Talos patches, node pools, VMs and OpenTofu roots keep their own rules. An admin may be `A.B@example` ([owners.go:13](https://github.com/a-h-i/autark8s/blob/b255d1f3/cli/internal/project/owners.go#L13)), so the cluster's rule would refuse people who are there today.
-- **What that leaves open in #1779:** it names `admin add` among the commands that must agree, and asks which other kinds are in. Iteration 1 does not give those kinds one owner. Its pull request says so on the issue, and closes it only for the three kinds.
-- **Where it must hold:** [findings.md](findings.md#where-a-name-comes-in) lists every entry point, folder read and direct parse.
-
-A lookup is given a name and finds a file. Two things can be wrong, and they are not the same:
-
-| Who asks                                                               | The name breaks the rule: `Ci`                                           | The file says another name: `ci.yaml` with `name: other`                                                  |
-| ---------------------------------------------------------------------- | ------------------------------------------------------------------------ | --------------------------------------------------------------------------------------------------------- |
-| Any command, for a file it takes a fact from                           | Refused before the file is read. The message says what a name may be     | Refused. The message gives both names, and says to correct the one that is wrong                          |
-| `host pull`                                                            | The same, as today                                                       | The same: the address may be another host's, whose hardware it would write                                |
-| `host remove`, for its host, a `--move` destination, and every cluster | The same                                                                 | The same, before it reads any state                                                                       |
-| A listing, such as `signal list`                                       | Its row says `broken`, the refusal follows, and the other rows are shown | The same, with both names                                                                                 |
-| Tab, and `check`                                                       | Tab leaves it out. `check` fails, as today                               | Tab still offers the file's name, and skips the file where it would read the VMs. `check` fails, as today |
-
-- The listing follows `hetzner host list`: a broken host is a row, not an error.
-- **Listing a folder is not using its files.** A command that takes only file names from a folder goes on. One that takes a fact from each file uses them all, and refuses a wrong name in any: it can't tell whose fact it is.
-  - So one `Ci.yaml` stops `cluster add`, which needs every cluster's ID, and one vSwitch file with another name stops `cluster sync`, which asks every vSwitch whether the cluster is on it. A host play refuses both today.
-- **A lenient read may skip a field such as `region`, never the name.** So the name is checked on its own, before the shape. Today the schema is asked first, and its refusal hides the other name ([validation.go:119](https://github.com/a-h-i/autark8s/blob/b255d1f3/cli/internal/topology/validation.go#L119)).
-
-`host remove` checks every name known when the command starts before `tofu` runs, in this order, and stops at the first that is wrong:
-
-1. The grammar of each name: the host, the clusters in the folder, then the clusters and destinations of `--move` and `--destroy`.
-2. The name each file says: the host's, also when no VM is on it, then every cluster's, then each destination's.
-
-So when two faults coincide, a name that breaks the rule comes before a file that says another name, and the host comes before a cluster, and that before a destination. A destination typed at the prompt is known only after the state was read. It gets the same lookup when it is typed, before the plan is made.
-
-**Whether a destination has room** is worked out from the checked files of the destinations alone, and from every cluster for what its VMs take. So a second file that claims a destination's name is never used. The alternative was to check the name in every host file. It is not taken, because a wrong name in a host that has no part in the move would then stop the removal.
+Built: [the project model](../../the-project-model.md#names-of-clusters-hosts-and-vswitches). The settings' cluster names are iteration 3.
 
 ### A cluster that runs under a refused name
 
-`cluster add` makes no such cluster, so its files were written by hand. `autark8s check` refuses the file today, and so does every host play, for the whole project: the inventory checks each cluster file.
-
-From iteration 1, every command that takes the cluster's name refuses it, `cluster sync`, `cluster kubeconfig` and `cluster upgrade` included. The cluster itself keeps running. **No command renames it, and it can't be renamed in place.** Its adopter can:
-
-- **Stay on the release they have.** Its commands keep taking the name. This is for the time until the next step is done, because no later fix reaches them.
-- **Move to a new cluster.** On that release, add a cluster with an allowed name, move the workloads and their data to it, then take the old cluster out. Then move to the new release.
-
-On the new release, `autark8s tofu clusters/Ci -- ...` still opens the cluster's OpenTofu root, because roots keep their own rule. It is there to look at the state or take the VMs down, not to run the cluster with.
-
-**The release note says what holds the name:** the file and its `name`, the files that list it, `autark8s.yaml`, the cluster's folders and secrets, the VMs and the OpenTofu state. Renaming by hand is enough only for a file whose cluster or host was never built. The note gives no steps for one that runs until they have been tried, and it does not send anyone to `host remove`: that is for a host that is gone or retired, and its disks are lost.
-
-The note also says that a file nobody named can stop a command, so an adopter looks at all of them and not only at the cluster they work on. `autark8s check --only topology-schema` lists the ones Git does not ignore:
-
-- One cluster file with a wrong name stops every `cluster add`.
-- One vSwitch file with a wrong name stops `cluster sync` for every cluster, `--check` and `--files-only` included.
+Built: its release note, and [the project model](../../the-project-model.md#names-of-clusters-hosts-and-vswitches).
 
 ## How a command states what it uses
 
@@ -177,16 +135,15 @@ A command checks everything it uses, and the bytes it is about to write, before 
 
 Each pull request that makes a shared read stricter brings the narrower read for the repair commands that share it, with two scenarios: the repair that still works, and the refusal that stays.
 
-| Lands with             | Still works                                                                                 | Still refused                                                                                                                         |
-| ---------------------- | ------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------- |
-| 1: names               | `host pull` and `host remove` on a host with a misspelt `region`                            | `host pull` and `host remove` on a file with a wrong name; `host remove` with a wrong name in a cluster it reads, or in a destination |
-| 3: names in settings   | `observability set` and `unset` on a file that holds `1ci`                                  | `set` to a new bad name; `unset` while a cluster still runs Alloy or LGTM                                                             |
-| 4: the cluster's shape | `host remove` when a cluster has a misspelt field it does not need                          | `host remove` when a cluster's hosts or VMs can't be read                                                                             |
-| 4: the host's shape    | `host pull` and `host remove` on a host with a misspelt `region`                            | `host pull` without a usable address                                                                                                  |
-| 4: the vSwitch's shape | The refresh in `hetzner vswitch sync` while another vSwitch has a bad subnet                | The same refresh when a subnet of its own has no address or no mask: it needs both to keep the order, which sets the routing tables   |
-| 4: settings            | `admin remove`, `repo set`, `observability set` and `unset` with a fault in another section | `admin remove` for the last admin with an age key, or when the admins can't be read                                                   |
-| 4: references          | `host remove` while another cluster lists a host with no file                               | `host remove` for a host with no file                                                                                                 |
-| 4: conflicts           | The refresh in `hetzner vswitch sync` while two clusters share an ID                        | The same refresh when its own ID or VLAN is another vSwitch's                                                                         |
+| Lands with             | Still works                                                                                 | Still refused                                                                                                                       |
+| ---------------------- | ------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------- |
+| 3: names in settings   | `observability set` and `unset` on a file that holds `1ci`                                  | `set` to a new bad name; `unset` while a cluster still runs Alloy or LGTM                                                           |
+| 4: the cluster's shape | `host remove` when a cluster has a misspelt field it does not need                          | `host remove` when a cluster's hosts or VMs can't be read                                                                           |
+| 4: the host's shape    | `host pull` and `host remove` on a host with a misspelt `region`                            | `host pull` without a usable address                                                                                                |
+| 4: the vSwitch's shape | The refresh in `hetzner vswitch sync` while another vSwitch has a bad subnet                | The same refresh when a subnet of its own has no address or no mask: it needs both to keep the order, which sets the routing tables |
+| 4: settings            | `admin remove`, `repo set`, `observability set` and `unset` with a fault in another section | `admin remove` for the last admin with an age key, or when the admins can't be read                                                 |
+| 4: references          | `host remove` while another cluster lists a host with no file                               | `host remove` for a host with no file                                                                                               |
+| 4: conflicts           | The refresh in `hetzner vswitch sync` while two clusters share an ID                        | The same refresh when its own ID or VLAN is another vSwitch's                                                                       |
 
 `observability set` and `unset` both read the old ingest first ([observability.go:103](https://github.com/a-h-i/autark8s/blob/b255d1f3/cli/autark8s/cmd/observability/observability.go#L103)). So the narrower read takes the old value as it stands, only to show it. The new value, the DNS settings and the plan of every cluster are checked in full. This is only for the ingest `set` replaces: an unknown section still blocks `set`, and not `unset`.
 
@@ -298,20 +255,16 @@ So `cluster-files` leaves out a cause only when that very finding is in the othe
 
 Each is proven with the built CLI on a throwaway copy of the reference project, before and after. No cluster is needed unless a pull request says so.
 
-| #   | Iteration                        | What an adopter sees                                                                                                                                                                                                                                                                                                                | Depends on             |
-| --- | -------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------- |
-| 1   | One name and identity rule       | Every command refuses the same cluster, host and vSwitch names, with one message. A file whose `name` is not its own is refused where it is looked up. One such cluster file stops every `cluster add`, and one such vSwitch file every `cluster sync`. [A release note](#a-cluster-that-runs-under-a-refused-name) says what to do | Nothing                |
-| 2   | Starters write valid files       | `vswitch add true` writes a file that passes `check`. A file that would fail is never written, and no secret is made for it. `host add` refuses `all`, `hosts` and `localhost`                                                                                                                                                      | 1                      |
-| 3   | Cluster names in `autark8s.yaml` | `observability set --cluster 1ci` is refused instead of advising a `cluster add` that fails. An old setting gets a message with the way out, and `check` refuses it                                                                                                                                                                 | 1                      |
-| 4   | Checked reads                    | The refusals above, and the warning line on stderr. `check` also lists references and conflicts, so it can fail where it passed. A project with such a problem stops syncing, and a release note says so                                                                                                                            | 1, 3                   |
-| 5   | Merges that keep behaviour       | Nothing                                                                                                                                                                                                                                                                                                                             | 1, and 4 for its reads |
-| 6   | Settings readers                 | Nothing                                                                                                                                                                                                                                                                                                                             | 4                      |
+| #   | Iteration                        | What an adopter sees                                                                                                                                                                                     | Depends on             |
+| --- | -------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------- |
+| 1   | One name and identity rule       | Built                                                                                                                                                                                                    | Nothing                |
+| 2   | Starters write valid files       | `vswitch add true` writes a file that passes `check`. A file that would fail is never written, and no secret is made for it. `host add` refuses `all`, `hosts` and `localhost`                           | 1                      |
+| 3   | Cluster names in `autark8s.yaml` | `observability set --cluster 1ci` is refused instead of advising a `cluster add` that fails. An old setting gets a message with the way out, and `check` refuses it                                      | 1                      |
+| 4   | Checked reads                    | The refusals above, and the warning line on stderr. `check` also lists references and conflicts, so it can fail where it passed. A project with such a problem stops syncing, and a release note says so | 1, 3                   |
+| 5   | Merges that keep behaviour       | Nothing                                                                                                                                                                                                  | 1, and 4 for its reads |
+| 6   | Settings readers                 | Nothing                                                                                                                                                                                                  | 4                      |
 
-1. **One name and identity rule** is #1779, for [three kinds of name](#names). The rule sits in `topology`, where a cluster, host or vSwitch is looked up, and the commands that make a name use it too. A test runs names through the Go rule and the schemas, so they can't drift.
-   - `host prove mirror` looks the host up in Go before its shell runs. Today it checks the name and that the file exists, and not the name in the file ([prove.go:46](https://github.com/a-h-i/autark8s/blob/b255d1f3/cli/autark8s/cmd/host/prove.go#L46)).
-   - The message says what a name may be. Today's one, `"Ci" is not a host's name`, does not ([topology.go:40](https://github.com/a-h-i/autark8s/blob/b255d1f3/cli/internal/topology/topology.go#L40)).
-   - `host remove` checks every name known when the command starts before `tofu` runs, and a destination typed at the prompt when it is typed. Its scenarios take the host, a cluster and a destination one by one, each with a bad name and with another name, then two faults at once, and a host with no VMs. One more has a second host file that claims the destination's name and more memory: a move without room is still refused.
-   - **Watch:** a new check in the lookup alone misses the places that read a folder or parse bytes. [findings.md](findings.md#where-a-name-comes-in) says what each does.
+1. **One name and identity rule** is built.
 2. **Starters write valid files.** Every string is written as a YAML string, map keys and references too. The new bytes are checked before any write or secret.
    - `host add` refuses `all`, `hosts` and `localhost`, from one list the inventory shares.
    - `cluster add` also plans its derived files from the proposed files before it makes a secret.
@@ -338,7 +291,7 @@ Each is proven with the built CLI on a throwaway copy of the reference project, 
 
 ## Calls made without the maintainer
 
-The first six and the last answer the independent review of this plan.
+The first six and the twelfth answer the independent review of this plan. The last three are the lead's, on what writing the scenarios of iteration 1 found.
 
 1. **Iteration 1 covers three kinds of name.** Clusters, hosts and vSwitches share a grammar. The other kinds have their own, and one rule for all would refuse names in use.
 2. **The narrower read lands with the stricter one,** in the same pull request. In a later one, a release between the two would lock out the person repairing a project.
@@ -352,6 +305,9 @@ The first six and the last answer the independent review of this plan.
 10. **The grammar of a name stays as it is.** The topology schemas allow a name that ends in a dash or is longer than 63 characters, and a cluster may have one. The ingest's cluster must also be a DNS label, as today, because it becomes a host name.
 11. **An old refused name in `autark8s.yaml` is corrected by a person, not by `update`.** The message gives the key, the rule and the way out: `autark8s observability set --cluster <name>` or `observability unset` for the ingest, a hand edit for `clusters.<name>`. This holds only because iteration 3 lets both commands past the old name.
 12. **A command that takes a fact from every file of a folder refuses a wrong name in any of them.** The cost is that one such file stops every `cluster add`, and every `cluster sync` when it is a vSwitch. The alternative, to take the ID or the VLAN and leave the name, is what the maintainer's decision on files that say another name rules out.
+13. **Built:** what Tab does with a wrong name.
+14. **Built:** what `check` prints for a wrong name.
+15. **Built:** a file with no `name`.
 
 ## Left to the builder
 

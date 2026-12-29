@@ -121,7 +121,7 @@ func TestAToolThatHadTheTerminalGivesItsExitCode(t *testing.T) {
 
 func TestAProofThatFailsGivesItsExitCodeAndAutark8sAddsNothing(t *testing.T) {
 	root := project(t)
-	write(t, filepath.Join(root, "topology", "hosts", "m.yaml"), "address: 192.0.2.7\nstorage: { arrays: { system: { drives: [ata-A, ata-B] } }, system: { on: system } }\n", 0o644)
+	write(t, filepath.Join(root, "topology", "hosts", "m.yaml"), "name: m\naddress: 192.0.2.7\nstorage: { arrays: { system: { drives: [ata-A, ata-B] } }, system: { on: system } }\n", 0o644)
 	code, stderr := run(t, root, map[string]string{"ssh": "echo refused >&2; exit 255"}, "host", "prove", "mirror", "m")
 	if code != 1 || stderr != "" {
 		t.Errorf("exit %d, stderr %q", code, stderr)
@@ -389,8 +389,10 @@ func runnable(c *cobra.Command) []string {
 
 func TestTabOffersTheNamesOfTheProject(t *testing.T) {
 	root, other, record := t.TempDir(), project(t), filepath.Join(t.TempDir(), "mise-calls")
-	write(t, filepath.Join(root, "autark8s.yaml"), "{}\n", 0o644)
+	write(t, filepath.Join(root, "autark8s.yaml"), "admins: {bob: {}}\n", 0o644)
 	write(t, filepath.Join(root, "mise.toml"), "[tools]\ntalosctl = \"1.10.0\"\n", 0o644)
+	write(t, filepath.Join(root, "topology", "vswitches", "blue.yaml"), "name: blue\nprovider_id: 1\nclusters: {}\n", 0o644)
+	write(t, filepath.Join(root, "tofu", "dns", "state.sops.yaml"), "{}\n", 0o644)
 	write(t, filepath.Join(root, "topology", "clusters", "ci.yaml"), "{}\n", 0o644)
 	write(t, filepath.Join(root, "topology", "clusters", "production.yaml"), "{}\n", 0o644)
 	write(t, filepath.Join(root, "topology", "hosts", "atlas.yaml"), "{}\n", 0o644)
@@ -484,6 +486,11 @@ func TestTabOffersTheNamesOfTheProject(t *testing.T) {
 	}
 	press(nested, "ci\nproduction\n:4\n", "ShellCompDirectiveNoFileComp", "vswitch", "add", "ingress", "--cluster", "")
 	press(nested, "atlas\nborealis\n:4\n", "ShellCompDirectiveNoFileComp", "cluster", "add", "mon", "--host", "")
+	for _, command := range []string{"status", "sync", "delete"} {
+		press(nested, "blue\n:4\n", "ShellCompDirectiveNoFileComp", "hetzner", "vswitch", command, "")
+	}
+	press(nested, "bob\n:4\n", "ShellCompDirectiveNoFileComp", "admin", "remove", "")
+	press(nested, "dns\n:4\n", "ShellCompDirectiveNoFileComp", "tofu", "")
 	press(nested, ":0\n", "ShellCompDirectiveDefault", "host", "configure", "atlas", "--", "")
 	press(nested, ":0\n", "ShellCompDirectiveDefault", "cluster", "tofu", "--", "")
 	if calls, err := os.ReadFile(record); !errors.Is(err, os.ErrNotExist) {

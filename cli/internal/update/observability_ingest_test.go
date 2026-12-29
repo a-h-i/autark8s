@@ -161,6 +161,23 @@ func TestAClusterTheUpdateCantDescribeKeepsItsEntries(t *testing.T) {
 	}
 }
 
+func TestAClusterThatDoesNotListItsGeneratedFolderKeepsItsEntries(t *testing.T) {
+	t.Parallel()
+	root := v023Project(t, v023Settings, map[string]alloyCluster{"ci": remote})
+	own := strings.Replace(remote.kustomization(), v023Entry, "", 1)
+	write(t, root, ownFile("ci"), own)
+	out, _, err := stateIngest(t, root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(out, "the cluster ci as it is in "+ownFile("ci")+": it does not list its generated folder") {
+		t.Errorf("said %q", out)
+	}
+	if got := read(t, root, ownFile("ci")); got != own {
+		t.Errorf("its entries changed:\n%s", got)
+	}
+}
+
 // ownConfig is a generator of the cluster's own on a ConfigMap of the platform's Alloy.
 func ownConfig(name, behavior, files string) string {
 	return "configMapGenerator:\n  - { name: " + name + ", namespace: alloy, behavior: " + behavior + ", files: [" + files + "] }\n"

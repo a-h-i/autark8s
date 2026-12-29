@@ -63,6 +63,7 @@ Nothing in CI reaches a real host or cluster: a change to what one runs is trust
   - The BIOS scenarios have virtio drives: CI's SeaBIOS can't boot from NVMe, so an NVMe drive on BIOS is installed nowhere.
   - An install over a running host is shown on a UEFI mirror only.
   - A test mirror has two drives, and an unencrypted root is installed nowhere.
+  - A member of `/boot`'s array that the install adds back is shown on BIOS, where the test takes it out while the packages install. A member of the root's or the EFI partition's array, and an install that refuses, are run on stubs only.
   - Stubs and scenarios cover the install's refusals and a run on several hosts.
 - **A real host's setup.** The host VM test runs the network and storage roles on one host file, with QEMU's drives and network card. It doesn't show a second kernel or a boot after a package update. Only a real host shows:
   - a change to a drive in use on SATA. `tests/host-vm/run in-use` shows one on NVMe, in CI;
@@ -70,8 +71,8 @@ Nothing in CI reaches a real host or cluster: a change to what one runs is trust
   - adding a kept volume group's PV to the LVM devices file when it is missing there;
   - the boot order with an unencrypted volume group.
 - **An interrupted `pvmove`.** Only a stub has run the step that finishes one. In a VM, LVM finishes a move whose data is all copied as soon as the role activates the volume groups, so the step needs a move still copying when the role reads the drives.
-- **A mirrored host beyond BIOS with HDDs and an install on NVMe.** [replace-a-mirrored-drive.md](../procedures/replace-a-mirrored-drive.md) marks its own untested steps. Beyond those, no test or run covers:
-  - a drive replacement on NVMe;
+- **A drive replacement.** No test runs [replace-a-mirrored-drive.md](../procedures/replace-a-mirrored-drive.md). By hand it ran on a real BIOS host with HDDs, and in VMs on BIOS with virtio drives and on UEFI with NVMe. No run covers a new drive of another size, the failed drive put back, a drive with read errors, or SATA on UEFI.
+- **A mirrored host in other states.** No test or run covers:
   - a UEFI host on real firmware after its install;
   - a volume group's array with a drive absent at boot. It waits 90 seconds in `crypttab`, past mdadm's 30-second last resort; one VM run showed this, and no test does. The install VM test boots a mirrored system from each of its drives alone;
   - a kernel update on a mirrored host;

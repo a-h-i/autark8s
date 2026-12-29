@@ -15,7 +15,7 @@
 # Before the jump, `autark8s host add --read-hardware` and `autark8s host pull`
 # must read that starting system's hardware as the VM has it.
 # The play is told not to wait for the install, so it ends by itself there,
-# and nothing the installer does afterwards is looked at. A failed run keeps
+# and nothing the installer does afterwards is looked at. A run keeps
 # its logs in .cache/host-vm/jump/<system>.<id>/ (or under $HOST_VM_CACHE).
 # Needs KVM, QEMU, podman or docker, and the repo's tools (mise); no root.
 set -euo pipefail
@@ -39,12 +39,7 @@ passed=false
 finish() {
   [[ -n ${HOST_VM_STATE:-} ]] || return 0
   vm_stop
-  if $passed; then
-    rm -rf "$HOST_VM_STATE"
-  else
-    find "$HOST_VM_STATE" -mindepth 1 -maxdepth 1 ! -name '*.log' -exec rm -rf {} +
-    echo "host-vm: the logs are in $HOST_VM_STATE" >&2
-  fi
+  vm_keep_logs "$passed"
 }
 
 # expect <what> <got> <pattern>: fails unless the pattern matches what the installer said.
