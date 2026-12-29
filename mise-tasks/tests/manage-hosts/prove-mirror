@@ -78,7 +78,7 @@ healthy() {
     for id in "$h1:$a" "$h2:$b"; do
       echo "boot440 ${id%%:*} 1 5000"
       echo "biosboot ${id%%:*} ${id##*:}4 5000 512"
-      echo "coreimage ${id%%:*} 161 $core"
+      echo "coreimage ${id%%:*} 161 $core $((161 * 512))"
     done
     echo "mount / dm-1"
     echo "mount /boot md1"
@@ -306,7 +306,7 @@ PASS" ]
 }
 
 @test "names the drive whose core image is not the one on the first drive" {
-  edit "s/^coreimage $h2 161 .*/coreimage $h2 161 $stale/"
+  edit "s/^coreimage $h2 161 .*/coreimage $h2 161 $stale 82432/"
   run autark8s host prove mirror mirror-a
   [ "$status" -eq 1 ]
   [ "$output" = "FAIL: the core image of $h2 differs from the one on $h1" ]
@@ -326,9 +326,16 @@ PASS" ]
   [ "$output" = "FAIL: cannot read the core image of $h2" ]
 }
 
+@test "names the drive whose core image was cut short, and by how much" {
+  edit "s/^\\(coreimage $h2 161 $core\\) .*/\\1 4096/"
+  run autark8s host prove mirror mirror-a
+  [ "$status" -eq 1 ]
+  [ "$output" = "FAIL: the core image of $h2 can't be read whole: 4096 bytes of 82432" ]
+}
+
 @test "--degraded compares no core image when one drive is left" {
   without_drive "$h2" sdb
-  edit "s/^coreimage $h1 161 .*/coreimage $h1 161 $stale/"
+  edit "s/^coreimage $h1 161 .*/coreimage $h1 161 $stale 82432/"
   run autark8s host prove mirror mirror-a --degraded "$h2"
   [ "$status" -eq 0 ] || {
     echo "$output"; return 1
@@ -555,6 +562,13 @@ STUB
   run autark8s host prove mirror mirror-a
   [ "$status" -eq 1 ]
   [ "$output" = "FAIL: cannot read mirror-a over SSH: ssh: connect to host 192.0.2.7 port 22: Connection timed out" ]
+}
+
+@test "gives up on a host that never ends its answer" {
+  printf '#!/bin/sh\necho "firmware bios"\nexec sleep 60\n' >"$bin/ssh"
+  MIRROR_LIMIT=1 run autark8s host prove mirror mirror-a
+  [ "$status" -eq 1 ]
+  [ "$output" = "FAIL: mirror-a did not answer within 1 seconds: a drive may not answer any more" ]
 }
 
 @test "fails when the answer is cut short" {

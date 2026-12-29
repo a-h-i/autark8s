@@ -1,0 +1,409 @@
+# This Source Code Form is subject to the terms of the Mozilla Public
+# License, v. 2.0. If a copy of the MPL was not distributed with this
+# file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+"""Decides how a drive of a mirrored system is replaced: a reading of the host and its host file in, what to say, the steps or the refusals out."""
+
+PROCEDURE = "https://autark8s.org/docs/latest/procedures/replace-a-mirrored-drive/"
+DEGRADED = "https://autark8s.org/docs/latest/troubleshooting/host-storage/#an-array-is-degraded"
+BIOS_BOOT = "21686148-6449-6e6f-744e-656564454649"
+RUNNING = ("clean", "active", "active-idle", "write-pending", "read-auto")
+IDENTITY = ("name", "size", "diskseq", "serial")
+SYSTEM_MOUNTS = ("/", "/boot", "/boot/efi")
+
+
+def replace_drive_plan(reading, declared, old=None, proof=None, shown=None):
+    """Returns {lines, refusals, take_out}: what to tell the person, why nothing may be done, and the steps for the module.
+
+    declared is {host, storage, hardware_drives}. old is the drive to take out, or nothing to only look. proof is what
+    `host prove mirror` said of the other drive: {passed, boot, said}. shown is the take_out the person said yes to.
+    """
+    return _Plan(reading, declared, old, proof, shown).run()
+
+
+class _Plan:
+    def __init__(self, reading, declared, old, proof, shown):
+        self.reading = reading
+        self.host = declared["host"]
+        self.storage = declared["storage"]
+        self.known_drives = declared.get("hardware_drives") or []
+        self.old, self.proof, self.shown = old, proof, shown
+        self.command = f"autark8s host replace-drive {self.host}"
+        self.arrays = {}
+
+    def run(self):
+        refusals = self._scope() or self._unread()
+        if refusals:
+            return self._result([], refusals)
+        self.arrays = {name: array for name, array in self.reading["arrays"].items() if self._is_system(array)}
+        if self.old is None:
+            return self._result(self._drive_lines() + self._array_lines() + ["", *self._advice()])
+        good = next(drive for drive in self.drives if drive != self.old)
+        take_out = {"good": self._shown(good), "old": self._shown(self.old), "steps": self._steps(good)}
+        refusals = self._other(take_out) or self._no_good_copy(good) or self._resync() or self._no_start(good)
+        lines = self._drive_lines(good) + self._array_lines() + self._warnings(good)
+        if refusals:
+            return self._result(lines, refusals)
+        steps = [f"  {step['member']} leaves {self._title(step['array'])}" for step in take_out["steps"]]
+        lines += (
+            ["", "To do:", *steps]
+            if steps
+            else ["", f"{self.old} is in no array of the system: nothing is left to take out."]
+        )
+        return self._result(lines, take_out=take_out)
+
+    def _result(self, lines, refusals=(), take_out=None):
+        return {"lines": lines, "refusals": list(refusals), "take_out": take_out}
+
+    # What the command doesn't cover, and what could not be read.
+
+    def _scope(self):
+        """Refuses a host or a drive this command is not made for."""
+        by_hand = f"Follow {PROCEDURE} by hand"
+        name = (self.storage.get("system") or {}).get("on")
+        arrays = self.storage.get("arrays") or {}
+        self.drives = (arrays.get(name) or {}).get("drives") or []
+        if not self.drives:
+            return [f"the system of {self.host} is not on an array: this command is for a mirrored system"]
+        if len(self.drives) != 2:
+            return [
+                f"the system of {self.host} is on {len(self.drives)} drives, and this command knows a mirror of two. {by_hand}"
+            ]
+        for other, array in arrays.items():
+            shared = [drive for drive in array["drives"] if drive in self.drives]
+            if other != name and shared:
+                return [f"{shared[0]} is also in the array {other}, which this command does not cover. {by_hand}"]
+        if self.old is not None and self.old not in self.drives:
+            return [
+                f"{self.old} is not a drive of the system array of {self.host}, which has {' and '.join(self.drives)}"
+            ]
+        if self.reading["firmware"] == "uefi" and self.reading["installimage"]:
+            return [
+                f"{self.host} was installed by Hetzner's installimage and starts with UEFI, which this command does not know. {by_hand}"
+            ]
+        return []
+
+    def _unread(self):
+        return [f"can't read {problem}" for problem in self.reading["problems"]]
+
+    # The drives and the arrays.
+
+    def _disk(self, drive):
+        name = self.reading["links"].get(drive)
+        return self.reading["disks"].get(name) if name else None
+
+    def _shown(self, drive):
+        return {"id": drive, "disk": self._disk(drive)}
+
+    def _parts(self, drive):
+        disk = self._disk(drive)
+        return [part["name"] for part in disk["partitions"]] if disk else []
+
+    def _is_system(self, array):
+        parts = [part for drive in self.drives for part in self._parts(drive)]
+        return any(member in parts for member in array["members"])
+
+    def _members(self, array, drive):
+        parts = self._parts(drive)
+        return {
+            name: member
+            for name, member in self.arrays[array]["members"].items()
+            if name in parts and not member["gone"]
+        }
+
+    def _whole(self, array, drive):
+        """Returns the drive's member that has a whole copy of the array, or nothing."""
+        for name, member in self._members(array, drive).items():
+            states = member["state"].split(",")
+            if "in_sync" in states and "faulty" not in states:
+                return name
+        return None
+
+    def _lacks(self, drive):
+        return [array for array in self.arrays if not self._whole(array, drive)]
+
+    def _steps(self, good):
+        """Returns each member that goes: the old drive's, and those whose drive is gone."""
+        steps = []
+        for array in self.arrays:
+            good_member = self._whole(array, good)
+            old = self._members(array, self.old)
+            for name, member in self.arrays[array]["members"].items():
+                if good_member and (name in old or member["gone"]):
+                    steps.append({"array": array, "member": name, "gone": member["gone"], "good_member": good_member})
+        return steps
+
+    # Why nothing may be written.
+
+    def _other(self, take_out):
+        """Refuses drives that are not the ones the person said yes to."""
+        if not self.shown:
+            return []
+        changed = []
+        for role in ("good", "old"):
+            before, now = self.shown[role]["disk"], take_out[role]["disk"]
+            if (before is None) != (now is None) or (now and any(before[key] != now[key] for key in IDENTITY)):
+                changed.append(
+                    f"{take_out[role]['id']} is no longer the drive that was shown. Look again: {self.command}"
+                )
+        return changed
+
+    def _no_good_copy(self, good):
+        """Refuses unless the drive that would stay has a whole copy of every array."""
+        lacks = self._lacks(good)
+        if not self.arrays:
+            return ["neither drive has a part of an array: this is not the mirror the host file describes"]
+        if not lacks:
+            return self._odd_arrays()
+        if self._lacks(self.old):
+            return [self._split()]
+        return [
+            f"{self.old} is the drive {self.host} runs on, and it has to stay. "
+            f"{good} is the one with parts missing: {self._titles(lacks)}"
+        ]
+
+    def _odd_arrays(self):
+        """Refuses an array that is no running mirror of two."""
+        odd = []
+        for name, array in self.arrays.items():
+            if array["level"] != "raid1" or array["slots"] != 2:
+                odd.append(
+                    f"{self._title(name)} is a {array['level']} of {array['slots']}, and this command knows a mirror of two"
+                )
+            elif array["state"] not in RUNNING:
+                odd.append(f"{self._title(name)} is not running: it is {array['state']}")
+        return odd
+
+    def _split(self):
+        only = [
+            f"{self._titles(self._lacks(other))} only on {drive}" for drive, other in (self.drives, self.drives[::-1])
+        ]
+        return (
+            f"neither drive is whole: {' and '.join(only)}. If both drives still work, add the missing parts back: {DEGRADED}. "
+            "If not, install the host again, and the apps restore"
+        )
+
+    def _resync(self):
+        """Refuses while the two drives are compared after a crash: until then nothing says which has the newer data."""
+        busy = [
+            name
+            for name, array in self.arrays.items()
+            if array["action"] == "resync" or array["resync_start"] != "none"
+        ]
+        if not busy:
+            return []
+        far = ", ".join(f"{self._title(name)}{self._far(name)}" for name in busy)
+        return [
+            f"after a crash the server still compares its two drives: {far}. Run the same command again when that has ended"
+        ]
+
+    def _no_start(self, good):
+        """Refuses unless `host prove mirror` said that the drive that stays can start the host."""
+        if self.proof and self.proof["passed"]:
+            return []
+        said = self.proof["said"] if self.proof else "it was not asked"
+        if self.proof and self.proof["boot"]:
+            return [
+                f"{self.host} would not come up again after the swap, for which it is switched off: {said}. "
+                f"Put the boot loader on {good}, as {PROCEDURE}#the-boot-loader-on-the-drive-that-stays says, and give the same command again"
+            ]
+        return [f"nothing shows that {self.host} can run on {good} alone: {said}"]
+
+    # What a person reads.
+
+    def _title(self, array):
+        on = self._on(array)
+        return f"{array} ({on})" if on else array
+
+    def _titles(self, arrays):
+        return ", ".join(self._title(array) for array in arrays)
+
+    def _on(self, array):
+        """Returns what is on an array: where it is mounted, or its volume group."""
+        found, below = [], [array]
+        for device in below:
+            found += [target for target, source in self.reading["mounts"].items() if source == device]
+            node = self.reading["mappings"].get(device) or self.arrays.get(device) or {}
+            below += [holder for holder in node.get("holders", []) if holder not in below]
+        system = [target for target in SYSTEM_MOUNTS if target in found]
+        if system:
+            return system[0]
+        names = [(self.reading["mappings"].get(device) or {}).get("name", "") for device in below]
+        groups = [
+            group
+            for group, declared in (self.storage.get("volume_groups") or {}).items()
+            if declared["on"] == self.storage["system"]["on"]
+        ]
+        for group in groups:
+            # LVM doubles a hyphen of a name, and sets one between the group and the volume.
+            if any(name.startswith(group.replace("-", "--") + "-") for name in names):
+                return group
+        return groups[0] if len(groups) == 1 else ""
+
+    def _far(self, array):
+        done, _, total = (self.arrays[array]["completed"] or "").partition(" / ")
+        if done.isdigit() and total.isdigit() and int(total):
+            return f" {100 * int(done) // int(total)}%"
+        return " waits for its turn"
+
+    def _describe(self, drive):
+        disk = self._disk(drive)
+        if not disk:
+            return f"{drive}: gone from the server"
+        gib = disk["size"] / 2**30
+        model = f"{disk['model']}, " if disk["model"] else ""
+        return f"{drive}: {disk['name']}, {model}serial {disk['serial'] or 'unknown'}, {gib:.0f} GiB"
+
+    def _drive_lines(self, good=None):
+        if good is None:
+            return ["The drives of the system:", *(f"  {self._describe(drive)}" for drive in self.drives)]
+        return [f"This one goes: {self._describe(self.old)}", f"This one stays: {self._describe(good)}"]
+
+    def _array_lines(self):
+        lines = ["", "The arrays:"]
+        for name, array in self.arrays.items():
+            states = [f"{member} {self._state(data)}" for member, data in array["members"].items()]
+            busy = f"; {array['action']}{self._far(name)}" if array["action"] in ("resync", "recover") else ""
+            lines.append(f"  {self._title(name)}: {', '.join(states)}{busy}")
+        return lines
+
+    @staticmethod
+    def _state(member):
+        states = member["state"].split(",")
+        for state, words in (("faulty", "failed"), ("in_sync", "whole")):
+            if state in states:
+                return f"{words}, its drive gone" if member["gone"] else words
+        return "being copied"
+
+    def _warnings(self, good):
+        """Says what a swap loses, and what is lost already. Neither is a refusal."""
+        found = []
+        for drive in (self.old, good):
+            disk = self._disk(drive)
+            if not disk:
+                found.append(f"{drive} can't be looked at: nobody knows whether it held anything outside the mirror")
+                continue
+            in_arrays = [member for array in self.reading["arrays"].values() for member in array["members"]]
+            for part in disk["partitions"]:
+                if part["name"] not in in_arrays and part["type"] != BIOS_BOOT and not self._was_member(part):
+                    found.append(f"{part['name']} on {drive} is in no array: it has no copy on the other drive")
+        for array in self.arrays:
+            member = self.arrays[array]["members"].get(self._whole(array, good))
+            if member and (member["unreadable"] or member["unreadable_cut"]):
+                least = "at least " if member["unreadable_cut"] else ""
+                found.append(
+                    f"{least}{member['unreadable'] / 1024:.0f} KiB of {self._title(array)} can't be read on {good}: that data is lost"
+                )
+        return ["", "Know before you go on:", *(f"  {line}" for line in found)] if found else []
+
+    def _was_member(self, part):
+        """Says whether a partition's place in an array is free: the other drive's of that number is in an array that lacks a member."""
+        for name, array in self.arrays.items():
+            for drive in self.drives:
+                twins = [
+                    twin["name"]
+                    for twin in (self._disk(drive) or {}).get("partitions", [])
+                    if twin["number"] == part["number"]
+                ]
+                if len(array["members"]) < 2 and any(twin in array["members"] for twin in twins):
+                    return True
+        return False
+
+    # No flag: the first of these that fits.
+
+    def _advice(self):
+        first, second = self.drives
+        copying = [name for name, array in self.arrays.items() if array["action"] in ("recover", "resync")]
+        stranger = self._stranger()
+        if not self.arrays:
+            return [f"Neither drive has a part of an array. {PROCEDURE} has the way on."]
+        if stranger or (copying and all(self._full(array) for array in self.arrays)):
+            return self._being_copied(copying, stranger)
+        if not self._lacks(first) and not self._lacks(second):
+            return [
+                "Nothing is missing. To take out a drive that reports errors, name it:",
+                *(f"  {self.command} --old {drive}" for drive in self.drives),
+            ]
+        if self._lacks(first) and self._lacks(second):
+            return [self._split()[0].upper() + self._split()[1:] + "."]
+        bad = first if self._lacks(first) else second
+        if self._left(bad):
+            return self._still_there(bad)
+        return self._after_removal(bad)
+
+    def _full(self, array):
+        return len([member for member in self.arrays[array]["members"].values() if not member["gone"]]) == 2
+
+    def _stranger(self):
+        """Returns the drive outside the host file's mirror that has a member in every array, or nothing."""
+        for link, name in self.reading["links"].items():
+            parts = self._parts(link)
+            mine = [self._disk(drive) for drive in self.drives]
+            if self.reading["disks"][name] in mine or not parts:
+                continue
+            if all(any(member in parts for member in array["members"]) for array in self.arrays.values()):
+                return name
+        return None
+
+    def _being_copied(self, copying, stranger):
+        lines = [f"{self._title(array)} is being copied:{self._far(array)}" for array in copying] or [
+            "Every array has both its parts."
+        ]
+        if stranger:
+            missing = next((drive for drive in self.drives if self._lacks(drive)), self.drives[1])
+            names = " or ".join(link for link, name in self.reading["links"].items() if name == stranger)
+            lines.append(
+                f"In topology/hosts/{self.host}.yaml, put {names} in the place of {missing}, then run autark8s host pull {self.host}."
+            )
+        return [*lines, f"When every copy has ended: autark8s host prove mirror {self.host}"]
+
+    def _left(self, bad):
+        """Returns whether an array still has a member of that drive, or one whose drive is gone."""
+        return any(
+            self._members(array, bad) or any(m["gone"] for m in self.arrays[array]["members"].values())
+            for array in self.arrays
+        )
+
+    def _still_there(self, bad):
+        lines = [f"{bad} lacks its part of {self._titles(self._lacks(bad))}."]
+        if not self._disk(bad):
+            return [f"{bad} is gone from the server. Go on with:", f"  {self.command} --old {bad}"]
+        return [
+            *lines,
+            f"The drive failed: {self.command} --old {bad}",
+            f"The drive works, and the array only lost its part: add it back, {DEGRADED}",
+        ]
+
+    def _after_removal(self, bad):
+        fresh = [
+            (link, name)
+            for link, name in self.reading["links"].items()
+            if link not in self.known_drives and link not in self.drives and not self._in_use(name)
+        ]
+        again = f"  {self.command} --old {bad}"
+        if not fresh:
+            return [
+                f"No array has a part of {bad}. This proves that the other drive can start the server, and says which one to have swapped:",
+                again,
+            ]
+        return [
+            f"No array has a part of {bad}, and the host file does not name these drives of the server:",
+            *(f"  {self._describe(link)}" for link, _name in fresh),
+            f"If one is the replacement, go on at step 4 of {PROCEDURE}. If none is:",
+            again,
+        ]
+
+    def _in_use(self, name):
+        parts = [name, *(part["name"] for part in self.reading["disks"][name]["partitions"])]
+        known = [self._disk(drive) for drive in [*self.known_drives, *self.drives]]
+        used = [member for array in self.reading["arrays"].values() for member in array["members"]]
+        return self.reading["disks"][name] in known or any(
+            part in used or part in self.reading["mounts"].values() for part in parts
+        )
+
+
+class FilterModule:
+    """The replace_drive_plan filter."""
+
+    def filters(self):
+        return {"replace_drive_plan": replace_drive_plan}

@@ -1,0 +1,163 @@
+{
+  "arrays": {
+    "md124": {
+      "action": "idle",
+      "completed": "none",
+      "holders": ["dm-2"],
+      "level": "raid1",
+      "members": {
+        "vdb": {
+          "gone": false,
+          "state": "in_sync",
+          "unreadable": 0,
+          "unreadable_cut": false
+        },
+        "vdc": {
+          "gone": false,
+          "state": "in_sync",
+          "unreadable": 0,
+          "unreadable_cut": false
+        }
+      },
+      "resync_start": "none",
+      "slots": 2,
+      "state": "clean"
+    },
+    "md125": {
+      "action": "idle",
+      "completed": "none",
+      "holders": ["dm-3"],
+      "level": "raid1",
+      "members": {
+        "vda4": {
+          "gone": false,
+          "state": "in_sync",
+          "unreadable": 0,
+          "unreadable_cut": false
+        }
+      },
+      "resync_start": "none",
+      "slots": 2,
+      "state": "read-auto"
+    },
+    "md126": {
+      "action": "idle",
+      "completed": "none",
+      "holders": ["dm-0"],
+      "level": "raid1",
+      "members": {
+        "vda3": {
+          "gone": false,
+          "state": "in_sync",
+          "unreadable": 0,
+          "unreadable_cut": false
+        }
+      },
+      "resync_start": "none",
+      "slots": 2,
+      "state": "clean"
+    },
+    "md127": {
+      "action": "idle",
+      "completed": "none",
+      "holders": [],
+      "level": "raid1",
+      "members": {
+        "vda2": {
+          "gone": false,
+          "state": "in_sync",
+          "unreadable": 0,
+          "unreadable_cut": false
+        }
+      },
+      "resync_start": "none",
+      "slots": 2,
+      "state": "clean"
+    }
+  },
+  "disks": {
+    "vda": {
+      "diskseq": 1,
+      "model": "",
+      "name": "vda",
+      "partitions": [
+        {
+          "name": "vda1",
+          "number": 1,
+          "size": 1048576,
+          "type": "21686148-6449-6e6f-744e-656564454649"
+        },
+        {
+          "name": "vda2",
+          "number": 2,
+          "size": 1073741824,
+          "type": "a19d880f-05fc-4d3b-a006-743f0f84911e"
+        },
+        {
+          "name": "vda3",
+          "number": 3,
+          "size": 8589934592,
+          "type": "a19d880f-05fc-4d3b-a006-743f0f84911e"
+        },
+        {
+          "name": "vda4",
+          "number": 4,
+          "size": 5366595072,
+          "type": "a19d880f-05fc-4d3b-a006-743f0f84911e"
+        }
+      ],
+      "serial": "VMSYS0001",
+      "size": 15032385536
+    },
+    "vdb": {
+      "diskseq": 2,
+      "model": "",
+      "name": "vdb",
+      "partitions": [],
+      "serial": "VMDATA0001",
+      "size": 2147483648
+    },
+    "vdc": {
+      "diskseq": 3,
+      "model": "",
+      "name": "vdc",
+      "partitions": [],
+      "serial": "VMDATA0002",
+      "size": 2147483648
+    }
+  },
+  "firmware": "bios",
+  "installimage": false,
+  "links": {
+    "virtio-VMDATA0001": "vdb",
+    "virtio-VMDATA0002": "vdc",
+    "virtio-VMSYS0001": "vda"
+  },
+  "mappings": {
+    "dm-0": {
+      "holders": ["dm-1"],
+      "name": "luks-d6323226-2c01-4e27-8867-3acc13b71e62"
+    },
+    "dm-1": {
+      "holders": [],
+      "name": "system-root"
+    },
+    "dm-2": {
+      "holders": [],
+      "name": "luks-f2f9261f-653f-4d93-b939-c10273829566"
+    },
+    "dm-3": {
+      "holders": ["dm-4"],
+      "name": "luks-6de4b589-5225-433a-be98-201dbe65abcc"
+    },
+    "dm-4": {
+      "holders": [],
+      "name": "vms-known"
+    }
+  },
+  "mounts": {
+    "/": "dm-1",
+    "/boot": "md127"
+  },
+  "problems": []
+}

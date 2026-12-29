@@ -1,0 +1,7 @@
+component: Added
+kind: host
+body: |-
+  With no flag it shows the drives and arrays of a host whose system is on two mirrored drives, and the next command. With `--old <drive id>` it takes that drive out of every array. It refuses while the other drive lacks a part or could not start the host, and ends with the serial to have swapped and the one that must stay. The new drive is still filled by hand, by [the procedure](https://autark8s.org/docs/latest/procedures/replace-a-mirrored-drive/).
+custom:
+  Title: |-
+    `autark8s host replace-drive` takes a failed drive of a mirrored system out of use.

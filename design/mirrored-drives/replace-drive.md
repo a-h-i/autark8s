@@ -2,7 +2,7 @@
 
 Status: approved 2026-12-29
 
-How `autark8s host replace-drive` puts a new drive in the place of a failed one, for those who build and change it. **The command isn't built.** Until it is, a person follows [replace-a-mirrored-drive.md](../../docs/procedures/replace-a-mirrored-drive.md), whose steps it takes over.
+How `autark8s host replace-drive` puts a new drive in the place of a failed one, for those who build and change it. **`--new` isn't built.** Until it is, a person fills the new drive by [replace-a-mirrored-drive.md](../../docs/procedures/replace-a-mirrored-drive.md), whose steps the command takes over, and the look without a flag names that page where it will name `--new`.
 
 **The good drive** keeps its copy, **the old drive** goes, **the new drive** comes. **The boot arrays** are those under `/boot` and, where there is one, `/boot/efi`.
 
@@ -63,7 +63,7 @@ It only reads. It prints the drives and arrays, then the first of these that fit
 
 **Then, for each array:** read again that the good drive's member is `in_sync`, and take the old drive's out. When the drive is gone, the array forgets the member whose device is gone. It leaves an array with the good drive's member alone.
 
-**When the old drive never answers,** md marks its member `faulty`, but can't remove it while a write waits for that drive. That one wait ends at a time limit, and since the good drive has passed, the run says to switch the host off, have the drive taken out, and give the same command again.
+**When the old drive never answers,** md marks its member `faulty`, but can't remove it while a write waits for that drive. That one wait ends at a time limit, and since the good drive has passed, the run says to switch the host off, have the drive taken out, and give the same command again. When the root has a write that waits too, not even a login ends (seen in a VM). The proof's own limit then ends the run before any check, and it says the same, that nothing was checked, and to keep the drive.
 
 **At the end** the proof is asked again. If it passes, the command prints the serial to have swapped, and the one that must stay. If not, it says not to have the drive swapped, and why.
 
