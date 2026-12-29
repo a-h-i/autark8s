@@ -1,0 +1,7 @@
+component: Fixed
+kind: cli
+body: |-
+  What `talosctl` wrote to standard output and to standard error could be shown out of order, such as the reason a dry run failed above the lines that came before it. Where both go to one place, such as a terminal or one log file, they now keep the order `talosctl` wrote them in.
+custom:
+  Title: |-
+    `autark8s cluster upgrade` shows the lines of `talosctl` in their order.
