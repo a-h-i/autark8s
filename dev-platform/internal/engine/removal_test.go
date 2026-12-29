@@ -28,8 +28,8 @@ func TestARemovalWhosePowerCutFailsKeepsTheServer(t *testing.T) {
 		if err != nil || len(left) != 1 || left[0].ID != s.ID || left[0].State != protocol.ServerRemoving {
 			t.Fatalf("after %s: %v %v", what, left, err)
 		}
-		if !slices.Contains(w.files(s.ID), "drive0.raw") {
-			t.Fatalf("%s took the drive of a running VM: %v", what, w.files(s.ID))
+		if !slices.Contains(w.files(s.ID), "drive0.raw") || w.insides.uplinkCount() != 1 {
+			t.Fatalf("%s took from a running VM: files %v, %d uplinks", what, w.files(s.ID), w.insides.uplinkCount())
 		}
 	}
 	w.machines.killFailure = nil
