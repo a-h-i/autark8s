@@ -1,6 +1,6 @@
 # Design
 
-Status: draft
+Status: approved 2026-12-29
 
 The outcome is in [#1915](https://github.com/a-h-i/autark8s/issues/1915). In a user namespace, root in a pod is an ordinary user on the node. What was run and read is in [findings.md](findings.md).
 
@@ -9,56 +9,64 @@ The outcome is in [#1915](https://github.com/a-h-i/autark8s/issues/1915). In a u
 | Where                                          | Change                                                                                                                                                                                           |
 | ---------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | `tofu/modules/talos-config`                    | Two documents on every worker of a cluster that has a `runners` pool: `user.max_user_namespaces`, and a containerd handler `user-namespaces`, which is Talos's default one with writable cgroups |
-| `kubernetes/configs/actions-runner-controller` | The RuntimeClass `user-namespaces`, and the Job `needs-cluster-sync` ([the update](#the-update))                                                                                                 |
+| `kubernetes/configs/actions-runner-controller` | The RuntimeClass `user-namespaces`                                                                                                                                                               |
 | `kubernetes/apps/arc-runners/scale-set`        | `hostUsers: false` and the RuntimeClass. `dind` gets all capabilities, `procMount: Unmasked` and no seccomp profile in place of `privileged`. A fourth init container, privileged, runs `true`   |
 | `kubernetes/apps/buildkit`                     | `hostUsers: false`                                                                                                                                                                               |
-| Pages                                          | `design/ci.md`, `docs/capabilities/ci-runners.md`, the troubleshooting page and the release note                                                                                                 |
+| Pages                                          | [The pages](#the-pages) and the release note                                                                                                                                                     |
 
 - **The fourth init container** is there because containerd makes a pod's `/sys` writable only when one of its containers is privileged, and `docker run --privileged` in a job needs that. `setup-buildx-action` starts such a container. It is in the pod's user namespace too, and ends before the runner starts.
 - **`autark8s update` gets no step.** No starter file changes.
 
 ## The update
 
-`autark8s update` moves only files. Flux moves the pods once the branch is merged, and the nodes move at `autark8s cluster sync`, which [the runbook](../../../docs/runbooks/update-a-project.md#3-merging-and-what-moves-when) puts after the merge. So by the documented order the pods change first. With nothing done about it, new runner pods and BuildKit would not start until the sync: jobs wait at GitHub, and only the pods' events say why.
+`autark8s update` moves only files. Flux moves the pods once the branch is merged, and the nodes move at `autark8s cluster sync`. New pods don't start on a node that isn't synced, and the old pods should run on one that is, which the proof shows. **So a cluster with CI is synced from the update branch, before the merge.** The release note says so, and nothing else holds the pods back.
 
-**The pick: Flux holds the apps until the nodes are ready.** The Job `needs-cluster-sync` runs `true` on a node of the `runners` pool, in a user namespace and with the RuntimeClass, so it can only finish on a node that has the setting. It is in the `infra-configs` layer, which waits for what it applies, and the `apps` layer depends on that one.
+### What the note says
 
-```mermaid
-flowchart TD
-  merge["The update branch is merged"] --> configs["infra-configs applies the Job needs-cluster-sync"]
-  configs --> ready{"Does the runners' node have the setting?"}
-  ready -- "no" --> hold["apps is not applied: the old runners and BuildKit go on. infra-configs is not ready and names the Job"]
-  hold --> sync["autark8s cluster sync"]
-  sync --> ready
-  ready -- "yes" --> apps["apps applies: new runner pods, and BuildKit restarts once"]
-```
+Under Breaking, for each cluster that runs the CI runners or BuildKit:
 
-- **The adopter does what they do today:** merge, then sync. Syncing from the update branch before the merge works too, and then nothing is held.
-- **How they are told:** the release note, the Job's name in `flux get kustomizations`, and the alert `FluxResourceNotReady` after 30 minutes. The troubleshooting page has the Job's name.
-- **What it costs:** until the sync, no change to any app of that cluster is applied. The Job checks one runners' node. When a sync fails on another node, sync itself says so.
-- **A new cluster** has the setting from its first boot, so the Job finishes at once.
-- **Not run yet.** That Flux holds the layer is read in its source, not tried, so it is the first thing the build tries. If it doesn't hold, the fallback is the note alone, with the sync before the merge, and the maintainer is asked again.
+1. Finish a Kubernetes upgrade that is open. `cluster sync` can refuse the plan until then.
+2. On the update branch, with the new tools installed (`mise install`):
 
-Turned down:
+   ```sh
+   autark8s cluster sync <cluster>
+   git add kubernetes/ talos/ tofu/
+   git commit -m "chore: sync <cluster>"
+   ```
 
-- **The release note alone:** no code, but whoever merges first has no CI until they sync.
-- **A switch that `cluster sync` writes into the cluster's files:** `autark8s check` fails until those files are written, and `--files-only` writes them without touching a node. The switch would be merged together with the pods.
-- **The node setting in a v0.2 release first:** v0.2 stays as it is, and `update` can't see whether the nodes were synced.
+   Sync shows its plan and asks. No node reboots. With nothing to commit, go on.
+
+3. Merge the branch. Until then nobody syncs that cluster from `main`: that takes the setting off the nodes again. Whoever gives the update up after the sync does exactly that.
+4. BuildKit restarts once at the merge, so a build that runs at that moment fails.
+
+The other clusters are synced after the merge, as always.
+
+**For who merged first,** the note and the troubleshooting page say:
+
+- New jobs wait at GitHub, which cancels a job after 24 hours in the queue. Jobs that already have a runner go on, but fail when they need BuildKit, which is down.
+- The pods in `arc-runners` don't get to `Running`, and `kubectl -n arc-runners describe pod <pod>` names `user-namespaces`.
+- `autark8s cluster sync <cluster>` from `main` is all it takes. The pods then start by themselves.
+
+**For a cluster with no pool called `runners`,** a sync puts nothing on the nodes, so it doesn't help. Whoever runs BuildKit or the runners there adds [the way back](#adopters-patches) on the update branch, before the merge.
+
+### Does the rest of v0.3 allow a sync before the merge?
+
+Yes, as read in the code of v0.2.0 to `main` ([findings](findings.md#read-in-the-source)): nothing else in v0.3 needs the merge first. The release that ships this looks again at what landed since.
 
 ## Adopters' patches
 
 The starters patch by position: `volumes/0` and `initContainers/2` of a scale set, `containers/0` and `volumeClaimTemplates/0` of BuildKit. **The new init container goes last, so every position stays.** Rendered with the reference and the fixture project, the only differences are the lines of this change.
 
-| An adopter's own patch                                                                         | After the update                                                              |
-| ---------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------- |
-| changes, adds or inserts by position, as the starters do                                       | means the same                                                                |
-| sends the runners to another pool of the cluster                                               | works: every worker of the cluster has the setting                            |
-| sets `dind`'s `securityContext` or `privileged`, or replaces the whole list of init containers | still builds, and `dind` doesn't work. The note says what to take out or copy |
-| uses `hostPID` or `hostIPC` in the pod                                                         | still builds, and Kubernetes refuses the pod. The note says so                |
+| An adopter's own patch                                                                         | After the update                                                                           |
+| ---------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------ |
+| changes, adds or inserts by position, as the starters do                                       | means the same                                                                             |
+| sends the runners to another pool of the cluster                                               | works when the cluster also has a pool called `runners`: every worker then has the setting |
+| sets `dind`'s `securityContext` or `privileged`, or replaces the whole list of init containers | still builds, and `dind` doesn't work. The note says what to take out or copy              |
+| uses `hostPID` or `hostIPC` in the pod                                                         | still builds, and Kubernetes refuses the pod. The note says so                             |
 
 The last two can't be told from the files with certainty, and we know of nobody who does either, so they get a line in the note and no check.
 
-**The way back,** for a job that can't run in a user namespace, is a patch on the capability page: `hostUsers: true`, no `runtimeClassName`, and `dind`'s `securityContext` back to `privileged: true`. It builds.
+**The way back,** for a job that can't run in a user namespace, is a patch on the capability page: `hostUsers: true`, no `runtimeClassName`, and `dind`'s `securityContext` back to `privileged: true`. It builds. For BuildKit it is `hostUsers: true` alone.
 
 ## Talos upgrades
 
@@ -68,16 +76,27 @@ The last two can't be told from the files with certainty, and we know of nobody 
 
 What touches the plan for cluster versions ([#1401](https://github.com/a-h-i/autark8s/issues/1401)), to be settled between the two leads:
 
-- **The first sync on v0.3 changes the machine config of every worker of a CI cluster.** While those nodes are a Kubernetes minor behind the file, `cluster sync` refuses that plan, so the apps stay held until the upgrade. Its iteration 12 upgrades first; its iteration 13 covers a lost node.
+- **The first sync on v0.3 changes the machine config of every worker of a CI cluster.** While those nodes are a Kubernetes minor behind the file, `cluster sync` refuses that plan. So the order is upgrade, sync, merge. Its iteration 12 upgrades first; its iteration 13 covers a lost node.
 - **That sync restarts containerd on all those workers at once.** A Talos upgrade takes one node at a time.
-- **The Job doesn't run again after a Talos upgrade.** The upgrade command could check the handler on the node it just upgraded.
 - **Kubernetes v1.33 is the oldest that works** without feature gates. A warning about supported versions could know this.
+
+## The pages
+
+- **`docs/runbooks/update-a-project.md`, section 3,** says to sync after the merge. It needs:
+  - the step before the merge: read the notes, and where one says so, sync that cluster from the update branch and commit what sync wrote;
+  - in the table, for the OpenTofu modules: at `autark8s cluster sync <cluster>`, after the merge unless the notes say before;
+  - that nobody syncs the cluster from `main` between that sync and the merge, and that a sync from `main` undoes it when the update is given up.
+- **`docs/troubleshooting/ci-jobs-slow-or-queued.md`:** what who merged first sees, and the sync.
+- **`docs/capabilities/ci-runners.md`:** the user namespace, the pool's name as a condition, the limit on IDs and the way back.
+- **`design/ci.md`:** how it works and why. In §4 the bullet "The cost of the example's choice" goes. What replaces it is about the user namespace only: root in a build step is an ordinary user on the node.
 
 ## The proof
 
 On barn, with one kept `tests/e2e/run volumes` cluster whose worker pool is called `runners` in the run's copy:
 
-1. **The update:** the cluster runs the old manifests and takes a job. Flux gets the new ones: the apps are held, and a second job still runs. Then `cluster sync`, with a job running: the hold ends, BuildKit restarts with its cache, and the next job runs in the new pod.
+1. **The update, both ways round,** from the old manifests and the old modules:
+   - **Merge first:** Flux gets the new manifests. A job that waits, one that runs, and one that needs BuildKit show what each does, and the pods' events give the note its words. Then `cluster sync` alone, and the waiting job runs.
+   - **Sync first:** the cluster goes back to the old form, and a job runs on it. Then `cluster sync` with a job running, a job on the old pods, the new manifests, and a job on the new pods. BuildKit still has its cache.
 2. **Real GitHub jobs through ARC,** before and after: `container:`, a service container, `docker compose`, `setup-buildx-action`, an image build on the shared BuildKit, and `docker run --privileged`.
 3. **kind and `setup-qemu-action`,** once each before and after, to say what happens.
 
@@ -95,17 +114,19 @@ Zot and its Docker Hub token are left out: Docker falls back to the registries.
 - **A larger ID range per pod.** An image with IDs above 65535 is a known limit, and the page names the kubelet setting that raises it.
 - **A new stage of `tests/e2e/run`.** It would need the GitHub App on every run.
 
-**A smaller first version is BuildKit alone:** one line and one kernel setting, with no handler, RuntimeClass, extra init container or GitHub App. It would try the hold first. It is not the pick, because both parts ship in v0.3 and need the same sync. If the App can't be had in time, it is the part to ship.
+**If the GitHub App can't be had in time,** BuildKit alone is the part to ship: one line and one kernel setting, with no handler, RuntimeClass or extra init container.
 
-## Decisions for the maintainer
+## Decided
 
-1. **What happens when Flux is ahead of the nodes?** Pick: Flux holds the apps. The alternative is the note alone, which is simpler and stops CI for whoever merges first.
-2. **Which nodes get the setting?** Pick: every worker of a cluster with a `runners` pool, the name the page already asks for. The alternative is every worker of every cluster. That needs no rule, but turns off one of Talos's hardening defaults on clusters that gain nothing from it.
-3. **Do we promise kind or QEMU?** Pick: neither. No page promises them today. The note says what the proof showed.
-4. **Is the note under Breaking?** Pick: yes. Some images stop working, and the apps wait for a sync.
-5. **The names** `user-namespaces`, for the RuntimeClass and the handler, and `needs-cluster-sync`. An adopter's patch may carry the first.
-6. **The proof's repository, App and slot,** as above.
+By the maintainer, 2026-12-29:
+
+- **A release note only, for a Flux that is ahead of the nodes.** Turned down: a Job in `infra-configs` that finishes only on a synced node, so that Flux holds the apps until then. It would keep CI running for who merges first, at the price of a part that every CI cluster carries for one update. Also turned down: a switch that `cluster sync` writes into the cluster's files, and the node setting in a v0.2 release first.
+- **Every worker of a cluster with a `runners` pool gets the setting.** Turned down: every worker of every cluster, which turns off one of Talos's hardening defaults where nothing is gained.
+- **No promise for kind or QEMU.** Both are tried, and the note says what happened.
+- **The note is under Breaking.**
+- **The RuntimeClass and the handler are called `user-namespaces`.** An adopter's patch may carry the name.
+- **The test repository and the GitHub App** are asked for when the build needs them.
 
 ## Left to the builder
 
-The Job's image, the value of `user.max_user_namespaces`, where the test of the handler lives, and the words of the pages.
+The value of `user.max_user_namespaces`, where the test of the handler lives, and the words of the pages.
