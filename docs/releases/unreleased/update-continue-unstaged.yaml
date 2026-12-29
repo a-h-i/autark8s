@@ -1,0 +1,7 @@
+component: Changed
+kind: cli
+body: |-
+  Before, when a step of an update failed and you changed another file to get past it, `--continue` committed the release without your change and did not say so. It now refuses before it changes anything, and names the files: `git add` puts them in the release's commit, and `git stash push -- <file>` keeps them out of it. The files the update changed itself need no staging, and an update that stopped on a conflict goes on as before.
+custom:
+  Title: |-
+    `autark8s update --continue` after a failed step asks you to stage or stash your own changes.
