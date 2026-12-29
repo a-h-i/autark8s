@@ -1,0 +1,14 @@
+# A refused token answers 503 instead of 401 or 403, which every writer retries; a 401 makes them drop what they hold.
+apiVersion: gateway.envoyproxy.io/v1alpha1
+kind: BackendTrafficPolicy
+metadata: { name: ingest-token-retry, namespace: lgtm }
+spec:
+  targetRefs: [{ group: gateway.networking.k8s.io, kind: HTTPRoute, name: ingest-token-2 }]
+  responseOverride:
+    - match: { statusCodes: [{ type: Value, value: 401 }, { type: Value, value: 403 }] }
+      response:
+        {
+          statusCode: 503,
+          contentType: text/plain,
+          body: { type: Inline, inline: "The ingest does not take this token yet." },
+        }

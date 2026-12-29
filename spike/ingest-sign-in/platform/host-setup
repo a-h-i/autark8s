@@ -1,0 +1,42 @@
+#!/usr/bin/env bash
+# Usage: host-setup <audience> [<lifetime s>] [<every s>]: on a host, as root, with mint-jwt in /usr/local/libexec/autark8s-mint-jwt.
+# Makes the host's key once, and a timer that writes a fresh token beside Alloy. Prints the public key.
+set -euo pipefail
+aud=$1 life=${2:-3600} every=${3:-600} dir=/etc/autark8s-ingest
+install -d -m 0700 "$dir"
+[[ -s $dir/key.pem ]] || (umask 077 && openssl genpkey -algorithm ed25519 -out "$dir/key.pem")
+cat >/usr/local/libexec/autark8s-ingest-token <<EOF
+#!/usr/bin/env bash
+set -euo pipefail
+umask 027
+/usr/local/libexec/autark8s-mint-jwt $dir/key.pem hosts "\$(hostname -s)" $aud $life >/run/autark8s-ingest/token.new
+chgrp alloy /run/autark8s-ingest/token.new
+mv -f /run/autark8s-ingest/token.new /run/autark8s-ingest/token
+EOF
+chmod 0755 /usr/local/libexec/autark8s-ingest-token
+cat >/etc/systemd/system/autark8s-ingest-token.service <<EOF
+[Unit]
+Description=Sign a short-lived token for the observability ingest
+Before=alloy.service
+[Service]
+Type=oneshot
+RuntimeDirectory=autark8s-ingest
+RuntimeDirectoryPreserve=yes
+ExecStart=/usr/local/libexec/autark8s-ingest-token
+[Install]
+WantedBy=multi-user.target
+EOF
+cat >/etc/systemd/system/autark8s-ingest-token.timer <<EOF
+[Unit]
+Description=Sign the ingest token again before it ends
+[Timer]
+OnActiveSec=$every
+OnUnitActiveSec=$every
+AccuracySec=5s
+[Install]
+WantedBy=timers.target
+EOF
+systemctl daemon-reload
+systemctl enable -q autark8s-ingest-token.service autark8s-ingest-token.timer
+systemctl restart autark8s-ingest-token.service autark8s-ingest-token.timer
+openssl pkey -in "$dir/key.pem" -pubout

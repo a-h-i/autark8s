@@ -1,0 +1,5 @@
+#!/usr/bin/env bash
+# Usage: otlp.sh <alloy otlp url> [<service>]: sends one span and prints its trace ID.
+t=$(openssl rand -hex 16); n=$(date +%s)000000000
+curl -s -o /dev/null -w "%{http_code} " -H 'Content-Type: application/json' "$1/v1/traces" -d "{\"resourceSpans\":[{\"resource\":{\"attributes\":[{\"key\":\"service.name\",\"value\":{\"stringValue\":\"${2:-spike}\"}}]},\"scopeSpans\":[{\"spans\":[{\"traceId\":\"$t\",\"spanId\":\"$(openssl rand -hex 8)\",\"name\":\"spike-span\",\"kind\":1,\"startTimeUnixNano\":\"$n\",\"endTimeUnixNano\":\"$n\"}]}]}]}"
+echo "$t"

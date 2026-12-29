@@ -1,0 +1,19 @@
+#!/usr/bin/env bash
+# Usage: host-switch token|password: on a host, as root: moves Alloy's two writers between the ingest token and the password, with a reload.
+set -euo pipefail
+c=/etc/alloy/config.alloy
+[[ -s $c.password ]] || cp -p "$c" "$c.password"
+if [[ $1 == password ]]; then cat "$c.password" >"$c"; else
+  python3 - "$c" <<'PY'
+import re, sys
+p = sys.argv[1]
+s = open(p + ".password").read()
+block = re.compile(r"    basic_auth \{.*?\n    \}\n", re.S)
+assert len(block.findall(s)) == 2
+token = '    bearer_token_file = "/run/autark8s-ingest/token"\n'
+s = block.sub(token + '    headers = { "X-Scope-OrgID" = "hosts" }\n', s, count=1)
+s = block.sub(token + '    tenant_id = "hosts"\n', s, count=1)
+open(p, "w").write(s)
+PY
+fi
+systemctl reload alloy

@@ -1,0 +1,42 @@
+# The second candidate: client certificates of a private CA. The writer's DNS name names its tenant, so one rule covers every tenant.
+# Envoy's CEL has no string concatenation: the certificate's DNS name is the bare tenant.
+apiVersion: gateway.networking.k8s.io/v1
+kind: Gateway
+metadata: { name: mtls, namespace: lgtm }
+spec:
+  gatewayClassName: eg
+  listeners:
+    - name: ingest
+      protocol: HTTPS
+      port: 443
+      hostname: ingest.example
+      tls: { mode: Terminate, certificateRefs: [{ name: srv }] }
+---
+apiVersion: gateway.envoyproxy.io/v1alpha1
+kind: ClientTrafficPolicy
+metadata: { name: mtls, namespace: lgtm }
+spec:
+  targetRefs: [{ group: gateway.networking.k8s.io, kind: Gateway, name: mtls }]
+  tls:
+    { clientValidation: { mode: VerifyIfGiven, caCertificateRefs: [{ group: "", kind: ConfigMap, name: writers-ca }] } }
+---
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata: { name: ingest-mtls, namespace: lgtm }
+spec:
+  parentRefs: [{ name: mtls }]
+  rules:
+    - matches: [{ path: { type: PathPrefix, value: /mimir/api/v1/push } }]
+      backendRefs: [{ name: echo, port: 80 }]
+---
+apiVersion: gateway.envoyproxy.io/v1alpha1
+kind: SecurityPolicy
+metadata: { name: ingest-mtls, namespace: lgtm }
+spec:
+  targetRefs: [{ group: gateway.networking.k8s.io, kind: HTTPRoute, name: ingest-mtls }]
+  authorization:
+    defaultAction: Deny
+    rules:
+      - name: tenant
+        action: Allow
+        cel: connection.mtls && connection.dns_san_peer_certificate == request.headers['x-scope-orgid']

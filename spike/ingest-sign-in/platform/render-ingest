@@ -1,0 +1,28 @@
+#!/usr/bin/env python3
+"""Usage: render-ingest <ingest-httproute.json> <audience> <tenant>=<issuer>=<jwks file>[=<subject>,...]...
+
+Prints the token route and its SecurityPolicy: the password route's own rules for requests with a bearer token,
+a provider per tenant with that tenant's keys, and a rule per tenant that ties the provider to X-Scope-OrgID.
+"""
+import copy, json, sys
+
+route, audience, tenants = json.load(open(sys.argv[1])), sys.argv[2], [t.split("=") for t in sys.argv[3:]]
+rules = copy.deepcopy(route["spec"]["rules"])
+for rule in rules:
+    for match in rule["matches"]:
+        match["headers"] = [{"name": "Authorization", "type": "RegularExpression", "value": "Bearer .+"}]
+providers, allows = [], []
+for name, issuer, keys, *subjects in tenants:
+    providers.append({"name": name, "issuer": issuer, "audiences": [audience],
+                      "localJWKS": {"type": "Inline", "inline": json.dumps(json.load(open(keys)))}})
+    claim = {"name": "sub", "values": subjects[0].split(",")} if subjects else {"name": "iss", "values": [issuer]}
+    allows.append({"name": name, "action": "Allow", "principal": {
+        "jwt": {"provider": name, "claims": [claim]}, "headers": [{"name": "X-Scope-OrgID", "values": [name]}]}})
+meta = {"name": "ingest-token", "namespace": "lgtm"}
+objects = [
+    {"apiVersion": "gateway.networking.k8s.io/v1", "kind": "HTTPRoute", "metadata": meta,
+     "spec": {"parentRefs": route["spec"]["parentRefs"], "rules": rules}},
+    {"apiVersion": "gateway.envoyproxy.io/v1alpha1", "kind": "SecurityPolicy", "metadata": meta, "spec": {
+        "targetRefs": [{"group": "gateway.networking.k8s.io", "kind": "HTTPRoute", "name": "ingest-token"}],
+        "jwt": {"providers": providers}, "authorization": {"defaultAction": "Deny", "rules": allows}}}]
+print(json.dumps({"apiVersion": "v1", "kind": "List", "items": objects}, indent=2))
