@@ -94,9 +94,14 @@ else
   echo "firmware bios"
 fi
 # core_image <device> <sectors>: the checksum and the length of what one read gave; dd counts what it handed on, also when a read fails.
+# dd and sha256sum end at the same time: the checksum is written once dd has ended.
 core_image() {
-  read_once=$({ LC_ALL=C dd if="$1" bs=512 skip=1 count="$2" | sha256sum; } 2>&1)
-  echo "$(echo "$read_once" | sed -n 's/^\([0-9a-f]\{64\}\) .*/\1/p') $(echo "$read_once" | sed -n 's/^\([0-9]*\) bytes.*/\1/p')"
+  read_once=$(
+    exec 3>&1
+    sum=$(LC_ALL=C dd if="$1" bs=512 skip=1 count="$2" 2>&3 | sha256sum)
+    echo "sum $sum"
+  )
+  echo "$(echo "$read_once" | sed -n 's/^sum \([0-9a-f]\{64\}\) .*/\1/p') $(echo "$read_once" | sed -n 's/^\([0-9]*\) bytes.*/\1/p')"
 }
 stack=
 climb() { for h in "/sys/class/block/$1"/holders/*; do [ -e "$h" ] && { stack=$stack,/dev/${h##*/}; climb "${h##*/}"; }; done; }
