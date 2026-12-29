@@ -138,3 +138,24 @@ A spike on 2026-12-28, with the CLI of `main` at `3461fc33` unchanged, Talos v1.
 - **A second run can skip the checks for removed items** where there is no kube-proxy: `talosctl` takes the version it upgrades from from the control plane's pods and kube-proxy, never from the kubelets ([`detect.go`](https://github.com/siderolabs/talos/blob/v1.15.0/pkg/cluster/kubernetes/detect.go)). Once the control planes are done, it sees v1.37 to v1.37 while kubelets are on v1.36. Seen in containers with kube-proxy deleted and a removed gate set by hand after the first run: the kubelet failed on `unrecognized feature gate`, and the command stopped at its limit naming the node.
 - **A v1.36 kubelet in a rootless container needs the `KubeletInUserNamespace` gate,** which is on by default from v1.37.
 - **Not checked:** one control plane, a released CLI, a slow registry, workloads serving during the upgrade.
+
+## A Talos upgrade with `talosctl`, outside OpenTofu
+
+Two spikes on 2026-12-29, on the dev platform's VMs: three control planes and a worker, Kubernetes v1.37.4, `talosctl` 1.15.0, the Talos provider 0.12.0, from Talos v1.14.7 to v1.14.9 and then to v1.15.0. The host was loaded by other runs, so one failed sample of the API is noise. Raw output is in `work/reports/talos-upgrade-spikes/` of the main checkout.
+
+- **`talosctl upgrade` on one node:** it pulls the installer, installs to the other boot slot, cordons, drains, reboots, waits for the machine and the node to be ready, and removes its cordon. It prints every step. 227 s with the pull, 67 to 110 s with the image there. When it exits 0 the evicted pods are not running yet; they were about 30 s later.
+- **OpenTofu does not see it.** `talos_machine` never reads the node, since the client configuration is write-only.
+  - With the file on the old version, a sync plans no change.
+  - With the file on the new version, the plan updates every node's `talos_machine`, the upgraded ones too, and applying it installs, drains and reboots a node that already runs that version.
+  - A sync like that after all control planes were upgraded drained and rebooted the three at once: the API failed for about 70 s, and the apply ended with an error. The cluster came back by itself.
+- **`ignore_changes = [image]` on `talos_machine` makes OpenTofu agree.** The sync then applied the config in 9 s with no reboot, the next one planned no change, and the hosts' ISOs and config ISOs carried the new version. A worker destroyed and made again came up on the file's Talos.
+  - **Not run:** the image also carries the schematic, so a changed list of extensions would no longer reach a running node through a sync.
+- **`talosctl` checks neither etcd nor the other nodes** before it starts, and does not skip a node already on the version: run again, it installs, drains and reboots again.
+  - Control planes one at a time: 97 to 110 s each, three healthy members each time it exited, at most two short elections, a few failed samples of the API.
+  - Two control planes named in one call: both rebooted together, quorum was lost, the API failed for about 19 s, exit 0, no warning.
+  - Starting the next as soon as the last one's etcd stopped answering broke nothing: etcd runs about 43 s into a reboot.
+- **Interrupted:** during the drain, the node stays cordoned on the old version with the new one installed, and any later reboot starts the new one. During the wait for the reboot, the node upgrades all the same and stays cordoned.
+- **The provider's own way** has the same order, prints only that it is still modifying, upgrades the nodes of one apply together, and checks etcd no more than `talosctl`. Compared on a reinstall of the same version, not on a change of version.
+- **Rootless container nodes can't run it:** Talos refuses an upgrade in container mode (source read, not run).
+- **Today's procedure** rests on `-target`: a plain sync with a new `talos_version` upgrades every node in one apply.
+- **Not checked:** a drain that a PodDisruptionBudget or a webhook blocks, TopoLVM volumes, a cluster that can't fit its pods, `talosctl rollback`, an installer that does not boot.
