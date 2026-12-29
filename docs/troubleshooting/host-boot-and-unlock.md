@@ -142,38 +142,40 @@ The boot is held in the initramfs until step 5. Up to there the initramfs keeps 
 
 What you can do depends on what the provider gives besides SSH.
 
-- **SSH to the initramfs:** a host that reaches stage 1 is reachable as root before its root is open. From there, `cryptsetup open /dev/<root partition> root` with the passphrase typed by a person (`autark8s host passphrase <host>` prints it) opens the root, `mount /dev/mapper/root /sysroot` mounts it, and the files on it can be read and fixed. On a mirrored system, `mdadm --assemble --scan` first; the root's LUKS volume is on the array of about `root_gib` that `cat /proc/mdstat` lists.
+- **SSH to the initramfs:** a host that reaches stage 1 is reachable as root before its root is open. Steps 2 and 3 of [After a replaced card](#after-a-replaced-card) hold the boot there and open the root with `autark8s host unlock`. The root's files are then under `/sysroot`, read-only until `mount -o remount,rw /sysroot`. `rm /run/hold` lets the boot go on.
 - **A power cycle:** a reset or a power-off and on, from the provider's panel or API. It is the way out of a hang, and needs nothing on the host.
 - **A read-only console**, such as a serial log: it shows where the boot stops, and changes nothing. A serial port shows the kernel's messages only when the host boots with `console=` naming it ([a screen or a serial port](../concepts/consoles.md)).
-- **A rescue system, or a console you can type into:** a host that never reaches stage 1, because its boot loader, its initramfs or its network there is broken, needs one of these. Boot the rescue system, open the root as above, and fix it from there. At Hetzner: `autark8s hetzner host rescue <host> --reset`, check the server number and address, then run `autark8s hetzner host rescue <host> --reset --apply`, which stops what runs on the host.
+- **A rescue system, or a console you can type into:** a host that never reaches stage 1, because its boot loader, its initramfs or its network there is broken, needs one of these. Boot the rescue system, open and mount the root as [below](#write-the-boot-loader-from-a-rescue-system), and fix it from there. At Hetzner: `autark8s hetzner host rescue <host> --reset`, check the server number and address, then run `autark8s hetzner host rescue <host> --reset --apply`, which stops what runs on the host.
 - **With none of these,** a host that doesn't reach stage 1 can't be fixed in place. What is left is the provider's own reinstall of its image, which erases the drives, then [install-a-host.md](../procedures/install-a-host.md) from that image. The data on the host is lost.
 
 ## Write the boot loader from a rescue system
 
-For a BIOS host whose GRUB is missing from a drive the firmware starts from, such as a console that stops at `GRUB`. Run on a mirrored host in a VM, from AlmaLinux's installer. In the rescue system, as root:
+For a BIOS host whose GRUB is missing from a drive the firmware starts from, such as a console that stops at `GRUB`. Run on mirrored hosts in a VM, with an encrypted root and without, from AlmaLinux's installer. In the rescue system, as root:
 
 ```sh
 mdadm --assemble --scan
 lsblk -o NAME,SIZE,FSTYPE,TYPE
 ```
 
-- `/boot` is the `ext4` of about 1 GiB, and the root the `crypto_LUKS` of about `root_gib`: on a mirrored host each is on an array, such as `md126`, otherwise on a partition. `mdadm` prints `No arrays found` when the rescue system has started them already.
+- `/boot` is the `ext4` of about 1 GiB, on a mirrored host on an array, such as `md126`, otherwise on a partition.
+- The root is what is on the array or partition of about `root_gib`: `crypto_LUKS` when it is encrypted, `LVM2_member` when it isn't.
+- `mdadm` prints `No arrays found` when the rescue system has started them already.
 
-Open the root, which asks for the passphrase (`autark8s host passphrase <host>` prints it), and mount both:
+**An encrypted root only:** open it, which asks for the passphrase (`autark8s host passphrase <host>` prints it):
 
 ```sh
 cryptsetup open /dev/<the root's device> root
 ```
 
+Then mount the system and write GRUB to `<drive>`, on a mirrored host to each that lacks it:
+
 ```sh
 vgchange -ay system && mount /dev/system/root /mnt && mount /dev/<the device of /boot> /mnt/boot &&
-  for d in dev proc sys run; do mount --rbind "/$d" "/mnt/$d"; done && findmnt /mnt/boot
+  mount --rbind --make-rslave /dev /mnt/dev && mount --rbind --make-rslave /proc /mnt/proc &&
+  mount --rbind --make-rslave /sys /mnt/sys && mount --rbind --make-rslave /run /mnt/run &&
+  chroot /mnt grub2-install --target=i386-pc /dev/disk/by-id/<drive>
 ```
 
-Once that prints the line of `/mnt/boot`, write GRUB to the drive, on a mirrored host to each that lacks it:
-
-```sh
-chroot /mnt grub2-install --target=i386-pc /dev/disk/by-id/<drive>
-```
-
-- It prints `Installation finished. No error reported.` With an array of the mirror not whole it also warns about a ``physical volume `(null)'``, which is harmless. Then `sync`, and restart the server from its own drives.
+- It prints `Installation finished. No error reported.` With an array of the mirror not whole it also warns about a ``physical volume `(null)'``, which is harmless.
+- Any other end means that GRUB wasn't written: a mount that fails stops it before `grub2-install`. Put right what the last line names, run `umount -lR /mnt`, and run the block again.
+- Then `sync`, and restart the server from its own drives. An encrypted root asks for its passphrase as always.

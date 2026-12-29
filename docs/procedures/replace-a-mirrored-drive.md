@@ -81,10 +81,10 @@ done
 
 - Each array prints only `mdadm: hot removed /dev/<part> from /dev/<array>`.
 
-If Hetzner has already replaced it, its members are gone, and the arrays only have to forget them:
+If the drive is gone from the host, such as one Hetzner has already replaced, the arrays only have to forget its members:
 
 ```sh
-[ "$ok" = yes ] && for b in /sys/block/md*; do mdadm /dev/"${b##*/}" --remove detached; done
+[ "$ok" = yes ] && for b in /sys/block/md*; do mdadm /dev/"${b##*/}" --fail detached --remove detached; done
 ```
 
 - Nothing is printed for an array that has no member to forget.
@@ -195,26 +195,35 @@ new_clear() { # stops those arrays, and erases the signatures on the new drive's
   udevadm settle
   echo "cleared $NEW"
 }
-new_whole() { # waits until the arrays of partitions 1 to 3 (/boot/efi, /boot and the root) are rebuilt
-  local md part
+new_whole() { # waits until the arrays of partitions 1 to 3 (/boot/efi, /boot and the root) are rebuilt on the new drive
+  local md part n idle
+  [ -n "$(members "$GK")" ] || { echo "STOP: no array has a member on $GOOD"; return 1; }
   members "$GK" | while read -r md part; do
-    [ "$(cat "/sys/block/$GK/$part/partition")" -le 3 ] || continue
-    until [ "$(cat "/sys/block/$md/md/degraded")" = 0 ]; do
-      grep -qs faulty "/sys/block/$md"/md/dev-*/state && { echo "STOP: a member of $md failed"; exit 1; }
+    n=$(cat "/sys/block/$GK/$part/partition") || { echo "STOP: $md has no partition of $GOOD"; exit 1; }
+    [ "$n" -le 3 ] || continue
+    idle=0
+    while :; do
+      part=$(members "$NK" | sed -n "s/^$md //p")
+      case $(cat "/sys/block/$md/md/dev-$part/state" 2>/dev/null) in
+        "") echo "STOP: $md has no member on $NEW any more"; exit 1 ;;
+        *faulty*) echo "STOP: the member of $md on $NEW failed"; exit 1 ;;
+        *in_sync*) echo "$md is whole"; break ;;
+      esac
+      case $(cat "/sys/block/$md/md/sync_action") in recover) idle=0 ;; *) idle=$((idle + 1)) ;; esac
+      [ "$idle" -lt 3 ] || { echo "STOP: $md isn't rebuilding"; exit 1; }
       sleep 5
     done
-    echo "$md is whole"
   done
 }
 new_add() { # adds the new drive's partition to each array that has the good drive's and not yet the new one's, the volume groups' last
   new_same || return 1
-  local md part n has other
+  local md part n has other waited=
   other=$({ members "$GK" | sed 's/ .*/ good/'; members "$NK" | sed 's/ .*/ new/'; } | sort -u | awk '$2 == "good" { g[$1] } $2 == "new" && !($1 in g) { print $1 }')
   [ -z "$other" ] || { echo "STOP: $NEW holds a member of an old array: $other"; return 1; }
   for md in $(members "$GK" | while read -r md part; do echo "$(cat "/sys/block/$GK/$part/partition") $md"; done | sort -n | cut -d' ' -f2); do
     part=$(members "$GK" | sed -n "s/^$md //p")
     n=$(cat "/sys/block/$GK/$part/partition") || { echo "STOP: $md has no single partition of $GOOD"; return 1; }
-    [ "$n" -le 3 ] || new_whole || return 1
+    [ "$n" -le 3 ] || [ -n "$waited" ] || { new_whole && waited=yes; } || return 1
     has=$(members "$NK" | sed -n "s/^$md //p")
     if [ -z "$has" ]; then
       mdadm "/dev/$md" --add "$NEW-part$n" || { echo "STOP: $md didn't take $NEW-part$n"; return 1; }
@@ -224,6 +233,7 @@ new_add() { # adds the new drive's partition to each array that has the good dri
       echo "STOP: $md has $has, not partition $n of $NEW"; return 1
     fi
   done
+  [ -n "$waited" ] || new_whole || return 1
   echo "every array has its member on $NEW"
 }
 new_ok && echo ok
@@ -288,9 +298,9 @@ new_same && new_clear
   - **"has a member that isn't a partition of":** an array holds something of `$NEW` and something else. Nothing was stopped or wiped. After step 6 that is expected: there is nothing to clear. Before it, `cat /proc/mdstat` shows the array's members: if it is one of the host's, `$NEW` names a drive the host uses, so check it against step 4.
   - **"is one of the host's arrays":** an array on `$NEW` alone is named in `/etc/mdadm.conf`, so it is the host's own and running on one drive. Nothing was stopped or wiped. `$NEW` names a drive the host uses: check it against step 4.
   - **"can't tell whether":** `mdadm --detail` gives no UUID for that array, or `/etc/mdadm.conf` is missing or can't be read. Nothing was stopped or wiped. Look at both by hand, and go on only when the file can be read: without it, one of the host's arrays looks like an old one.
-  - **"is in use":** something on that old array was started. `lsblk "/dev/$NK"` shows what, such as a volume group, which `vgchange -an <volume group>` stops. Nothing was wiped. Then run `new_clear` again.
+  - **"is in use":** something on that old array was started. `lsblk "/dev/$NK"` shows what, such as a volume group, which `vgchange -an <volume group>` stops. The old arrays before it are already stopped, and nothing was wiped. Then run `new_clear` again.
   - **"holds a member of an array":** an old array came up after the others were stopped. Nothing was wiped. Run `new_clear` again.
-  - **"wipefs failed on":** the same, for something on that partition itself. The partitions before it are wiped. Then run `new_clear` again.
+  - **"wipefs failed on":** something holds that partition open, such as an old volume group made on it directly. `lsblk "/dev/$NK"` shows it, and `vgchange -an <volume group>` stops it. The partitions before it are wiped. Then run `new_clear` again.
 
 Empty the new drive's BIOS boot partition. On a used drive it may hold an old core image:
 
@@ -321,7 +331,8 @@ new_add
 
 - A `STOP:` line says why it ended early. The arrays before it have their new member:
   - **"holds a member of an old array",** with the array's name: the array has no member on the good drive. If the drive's old contents made it, `new_clear` stops and clears it, unless an array already has a new member: then run `old_array <array> && mdadm --stop /dev/<array>` for that one array, such as `md125`, and `new_add` again. `old_array` makes the checks of `new_clear`, and a `STOP:` line from it means the same as in step 5. **"is one of the host's arrays"** here can also be an array that has lost its member on the good drive: the new drive then holds its only copy, so stop, and look at `$GOOD` before anything else.
-  - **"a member of … failed",** or a state with `faulty` in it: a drive failed during the rebuild. `cat /proc/mdstat` marks it `(F)`, and `dmesg` says why.
+  - **"has no member on … any more"** or **"the member of … failed",** or a state with `faulty` in it: the new drive was lost during the rebuild, and the good one still has the data. `dmesg` says why. Replace the new drive: go back to step 2 with its id as `<bad id>`.
+  - **"isn't rebuilding":** the array has its member, but the kernel copies nothing. `dmesg` says why, such as a read error on `$GOOD`: then look at `$GOOD` before anything else. If it names none, `echo idle >/sys/block/<array>/md/sync_action` lets it start: then run `new_add` again.
   - **"didn't take":** `mdadm` prints the reason before it.
   - **"not partition … of":** an array got another partition of `$NEW` than the good drive's number. Stop and look at `cat /proc/mdstat`.
   - The lines of `new_same`: step 5 says what each means. Once an array has its new member, erase nothing on `$NEW`.
@@ -369,7 +380,7 @@ done
 - It prints `Installing for i386-pc platform.` and `Installation finished. No error reported.`
 - It can take a minute during a rebuild. It may print ``warning: Couldn't find physical volume `(null)'`` twice: the core image is the same as the good drive's either way, and step 10 checks that.
 
-**On a UEFI host** step 6 has refilled the EFI partition, but the firmware's boot entries name each drive's by its id, and the new one has a new id. Many firmwares start such a drive anyway, from the fallback loader in `EFI/BOOT`; the entry is for those that don't. List the entries by the partition they name, never by their label, which is the same for both drives:
+**On a UEFI host** step 6 has refilled the EFI partition, but the firmware's boot entries name each drive's by its id, and the new one has a new id. Many firmwares start such a drive anyway, from the fallback loader in `EFI/BOOT`; the entry is for those that don't. This gives each drive an active entry in the boot order, and then deletes the failed drive's:
 
 ```sh
 entries() { # prints "<number> <partition>" of each boot entry that loads AlmaLinux, or "<number> dead" when its partition is gone
@@ -377,23 +388,40 @@ entries() { # prints "<number> <partition>" of each boot entry that loads AlmaLi
     if [ -b "/dev/disk/by-partuuid/$id" ]; then echo "$n $(readlink -f "/dev/disk/by-partuuid/$id")"; else echo "$n dead"; fi
   done
 }
-echo "good: $(readlink -f "$GOOD-part1"), new: $(readlink -f "$NEW-part1")"; entries
+entry_of() { entries | sed -n "s|^\(....\) $(readlink -f "$1-part1")\$|\1|p" | head -n 1; }
+boot_order() { efibootmgr | sed -n 's/^BootOrder: //p'; }
+new_entry() {
+  new_same || return 1
+  local drive n order last=none
+  udevadm settle
+  for drive in "$GOOD" "$NEW"; do
+    [ -n "$(entry_of "$drive")" ] ||
+      efibootmgr -q --create-only --disk "$drive" --part 1 --label AlmaLinux --loader '\EFI\almalinux\shimx64.efi'
+    n=$(entry_of "$drive")
+    [ -n "$n" ] || { echo "STOP: $drive has no boot entry"; return 1; }
+    order=$(boot_order)
+    case ",$order," in
+      *",$n,"*) ;;
+      *",$last,"*) efibootmgr -q -o "$(echo "$order" | sed "s/$last/$last,$n/")" ;;
+      *) efibootmgr -q -o "${order:+$order,}$n" ;;
+    esac
+    efibootmgr | grep -q "^Boot$n\*" || efibootmgr -q -b "$n" -a
+    case ",$(boot_order)," in *",$n,"*) ;; *) echo "STOP: $n, the entry of $drive, isn't in the boot order"; return 1 ;; esac
+    efibootmgr | grep -q "^Boot$n\*" || { echo "STOP: $n, the entry of $drive, isn't active"; return 1; }
+    last=$n
+  done
+  for n in $(entries | sed -n 's/ dead$//p'); do
+    efibootmgr -q -b "$n" -B || { echo "STOP: the dead entry $n is still there"; return 1; }
+  done
+  efibootmgr | grep BootOrder; entries
+  echo "both drives have a boot entry"
+}
+new_entry
 ```
 
-- It prints the good drive's entry and a `dead` one, the failed drive's. If the new drive has an entry, skip the next block.
-
-Give the new drive an entry, right after the good drive's in the boot order:
-
-```sh
-LIVE=$(entries | sed -n "s|^\(....\) $(readlink -f "$GOOD-part1")\$|\1|p")
-efibootmgr -q --create-only --disk "$NEW" --part 1 --label AlmaLinux --loader '\EFI\almalinux\shimx64.efi'
-ADD=$(entries | sed -n "s|^\(....\) $(readlink -f "$NEW-part1")\$|\1|p")
-[ ${#LIVE} = 4 ] && [ ${#ADD} = 4 ] && efibootmgr -q -o "$(efibootmgr | sed -n 's/^BootOrder: //p' | sed "s/$LIVE/$LIVE,$ADD/")"
-efibootmgr | grep BootOrder; entries
-```
-
-- It warns that other entries have the same label, which is fine. The new drive's partition now has an entry, whose number follows the good drive's in `BootOrder`, so a network entry that comes first stays first.
-- Delete each `dead` entry: `efibootmgr -q -b <number> -B`. Leave the entries it doesn't list, such as the network's.
+- It prints the boot order, one entry for each drive, and `both drives have a boot entry`. The new entry comes right after the good drive's, so a network entry that comes first stays first. `efibootmgr` warns that other entries have the same label, which is fine: they are told apart by the partition they name.
+- It deletes nothing before both entries are there, active and in the boot order, and it leaves alone the entries that don't load AlmaLinux from a drive, such as the network's.
+- After an interruption or a `STOP:` line, run the block again. In a new shell, run step 2's naming lines and step 4's block first.
 
 ## 9. Wait for the rebuild
 
