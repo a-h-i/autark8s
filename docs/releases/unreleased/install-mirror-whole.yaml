@@ -1,0 +1,9 @@
+component: Fixed
+kind: host
+body: |-
+  On a server with a mirrored system, AlmaLinux's installer now and then started an array with one of its two drives, seen for `/boot`. The install went on and said nothing, and the host kept one copy of `/boot`. The install now adds the missing drive back and says so, and it stops when an array can't be made whole.
+custom:
+  Title: |-
+    An install on a mirror no longer leaves an array with one drive.
+  Action: |-
+    look at `/proc/mdstat` on each host with a mirrored system that is already installed, or on BIOS run `autark8s host prove mirror <host>`. If an array shows `[U_]` or `[_U]`, add the drive back as [host-storage.md](https://github.com/a-h-i/autark8s/blob/main/docs/troubleshooting/host-storage.md#an-array-is-degraded) says.

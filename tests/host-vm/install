@@ -8,7 +8,8 @@
 # Runs the install playbook against throwaway VMs, one for each scenario; with none named, all three:
 #   uefi-mirror-reinstalled  installs it, runs host configure, and installs over it while it runs with a VM on it
 #   bios-one-drive           installs it
-#   bios-mirror              installs it, sets it up, proves the mirror, and boots it from each drive
+#   bios-mirror              installs it while /boot's array loses a member, which the install must add back, sets it up, proves
+#                            the mirror, and boots it from each drive
 # tests/host-vm/image installs a UEFI host with one drive, and checks it in the same way.
 # Installs it: the VM starts in AlmaLinux's installer, which runs from memory as a rescue system does, and
 #   `autark8s host install` installs the host file of that machine (tests/host-vm/vm.sh) on it. `autark8s host
@@ -24,7 +25,7 @@
 #   (vm_boot_alone in tests/host-vm/vm.sh). tests/host-vm/wipe does the same on UEFI.
 # tests/host-vm/jump shows the way into the installer from other systems.
 # --keep leaves the last VM running and prints how to reach and stop it. A
-# failed run keeps its logs in .cache/host-vm/install/<scenario>.<id>/ (or under
+# run keeps its logs, of the passed ones the newest five, in .cache/host-vm/install/<scenario>.<id>/ (or under
 # $HOST_VM_CACHE). Needs KVM, QEMU (with OVMF for the uefi scenarios), make,
 # podman or docker, and the repo's tools (mise); no root.
 set -euo pipefail
@@ -65,13 +66,7 @@ finish() {
     return
   fi
   vm_stop
-  if $passed; then
-    rm -rf "$HOST_VM_STATE"
-  else
-    rm -rf "$HOST_VM_STATE"/*.qcow2 "$HOST_VM_STATE"/tree-* "$HOST_VM_STATE"/id_ed25519* "$HOST_VM_STATE"/age.key \
-      "$HOST_VM_STATE"/vars.fd "$HOST_VM_STATE"/standin.* "$HOST_VM_STATE"/rpm "$HOST_VM_STATE"/rpm-key.pub
-    echo "host-vm: the logs are in $HOST_VM_STATE" >&2
-  fi
+  vm_keep_logs "$passed"
 }
 
 # play <what> <log> [--apply]: host configure from the working tree, and the end of its log when it fails.
@@ -155,6 +150,7 @@ install_over() {
   vm_say "the install with --apply, from the host's own disk"
   if ! install_play "$state/running-install.log" --apply; then
     tail -n 60 "$state/running-install.log" >&2
+    install_evidence "$state/running-install.log"
     vm_fail "the install over the running host failed ($state/running-install.log)"
   fi
   vm_say "opening the root with autark8s host unlock"
@@ -164,6 +160,7 @@ install_over() {
   vm_wait_ssh 300
   [[ $(vm_ssh cat /proc/sys/kernel/random/boot_id) != "${before%%$'\n'*}" ]] || vm_die "the host was not booted again"
   vm_ssh 'test ! -e /usr/local/of-the-old-system' || vm_die "the host still has a file of the old system: it was not installed again"
+  install_evidence "$state/running-install.log"
   vm_say "checking what the install over the running host left"
   install_check
 }
@@ -183,6 +180,7 @@ for scenario in "${scenarios[@]}"; do
   vm_say "the scenario $scenario"
   install_setup
   install_packages
+  [[ $scenario != bios-mirror ]] || install_lose_member &
   installed
   case $scenario in
     uefi-mirror-reinstalled)
@@ -190,6 +188,8 @@ for scenario in "${scenarios[@]}"; do
       install_over
       ;;
     bios-mirror)
+      [[ $(install_repaired "$HOST_VM_STATE/install.log") == *" /boot had lost /dev/vda2"* ]] \
+        || vm_die "the install did not say that it added /boot's lost member back: $(<"$HOST_VM_STATE/member-lost.log")"
       set_up
       prove_mirror
       vm_boot_alone "$HOST_VM_STATE/tree-head"

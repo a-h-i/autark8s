@@ -22,6 +22,8 @@
 #                              throwaway copies: its boot must end well, on arrays that lack one member. Then starts it whole again
 #   vm_ssh <command...>        runs a command on the VM as root
 #   vm_stop                    stops the VM, if one runs
+#   vm_keep_logs <passed>      removes all but the logs of $HOST_VM_STATE, once its VM has stopped; with true, also the
+#                              logs of older passed runs beside it, but for the newest five
 #   vm_repo_files <root> [path...]  the files of a repo under those paths, NUL-separated: git's list in a
 #                                   checkout, every file in a plain copy of one
 # The repo's tools (mise) come from $HOST_VM_TOOLS, by default the repo this file is in.
@@ -295,6 +297,16 @@ vm_boot_alone() {
   vm_launch
   vm_unlock "$tree"
   vm_booted
+}
+
+vm_keep_logs() {
+  local passed=$1 old
+  find "$HOST_VM_STATE" -mindepth 1 -maxdepth 1 ! -name '*.log' -exec rm -rf {} +
+  echo "host-vm: the logs are in $HOST_VM_STATE" >&2
+  $passed || return 0
+  touch "$HOST_VM_STATE/passed"
+  # shellcheck disable=SC2012 # ls -t orders by time, and mktemp made the names
+  ls -t "${HOST_VM_STATE%/*}"/*/passed | tail -n +6 | while IFS= read -r old; do rm -rf "${old%/passed}"; done
 }
 
 vm_stop() {

@@ -67,12 +67,18 @@ dracut_unlock={{ lookup('ansible.builtin.file', role_path ~ '/../storage/files/d
 networkmanager_unlock={{ lookup('ansible.builtin.file', role_path ~ '/../storage/files/networkmanager-unlock.conf') | quote }}
 {{ lookup('ansible.builtin.file', 'kickstart-packages.sh') }}
 {{ lookup('ansible.builtin.file', 'kickstart-post.sh') }}
+system_drives=({{ install_verdict.targets | map(attribute='id') | map('quote') | join(' ') }})
 {% if install_verdict.facts.firmware == 'uefi' %}
 
 earlier_order={{ install_verdict.facts.boot_order | join(',') | quote }}
-system_drives=({{ install_verdict.targets | map(attribute='id') | map('quote') | join(' ') }})
 partitions=/dev/disk/by-partuuid
 {{ lookup('ansible.builtin.file', 'kickstart-boot-entries.sh') }}
+{% endif %}
+{% if install_verdict.targets | length > 1 %}
+
+array_numbers=({{ '1 2 3' if install_verdict.facts.firmware == 'uefi' else '2 3' }})
+blocks=/sys/block
+{{ lookup('ansible.builtin.file', 'kickstart-mirror.sh') }}
 {% endif %}
 %end
 

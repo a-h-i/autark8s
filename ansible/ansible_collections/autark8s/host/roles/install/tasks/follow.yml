@@ -43,7 +43,8 @@
 - name: Read how the install ended
   ansible.builtin.command:
     argv: >-
-      {{ install_ssh + ['if [ -e /tmp/autark8s-installed ]; then echo installed; else echo failed;
+      {{ install_ssh + ['if [ -e /tmp/autark8s-installed ]; then echo installed;
+      grep "^install: " /mnt/sysroot/tmp/autark8s-post.log || true; else echo failed;
       tail -n 30 /tmp/ks-script-*.log /mnt/sysroot/tmp/ks-script-*.log /mnt/sysroot/tmp/autark8s-post.log 2> /dev/null;
       tail -n 15 /tmp/packaging.log /tmp/anaconda.log 2> /dev/null;
       tail -v -n 60 /tmp/storage.log 2> /dev/null; fi'] }}
@@ -92,6 +93,11 @@
       {{ (install_ended.stdout_lines[1:] or install_streamed.stdout_lines)
       | reject('search', install_passphrase_lines) | join('\n') }}
     quiet: true
+
+- name: Say what the install repaired
+  ansible.builtin.debug:
+    msg: "{{ install_ended.stdout_lines[1:] }}"
+  when: install_ended.stdout_lines | length > 1
 
 - name: Refuse to reboot an installer that stopped answering
   ansible.builtin.assert:

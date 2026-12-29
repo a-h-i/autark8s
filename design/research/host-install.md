@@ -47,6 +47,7 @@ What Anaconda, kickstart, kexec, UEFI boot entries and QEMU's firmware do, as fa
   - `mdadm --create --homehost=<name>` names the arrays `<name>:boot` and so on, whatever the installer's own hostname is. L.
   - On BIOS, `part biosboot --fstype=biosboot --onpart=<partition>`, once for each drive's BIOS boot partition, and Anaconda installs GRUB's boot code on every drive of the mirror. L: the first sector of each drive; `autark8s-prove-mirror`.
   - Anaconda then writes `/etc/mdadm.conf` with the arrays, puts `rd.md.uuid=` for them on the kernel's command line, and writes one UEFI boot entry for each member of the EFI array. L.
+  - Anaconda stops and starts those arrays again, and can lose a member there: [a-member-lost-at-install.md](../mirrored-drives/a-member-lost-at-install.md).
 - **The boot loader is installed before the `%post` scripts run** ("Installing boot loader", then "Running post-installation scripts"). L.
 
 ## What the installer leaves on the installed system

@@ -16,6 +16,13 @@
 #   install_play <log> [options...] [-- ansible-playbook args...]  the install playbook through `autark8s host install`,
 #                               with those options, against whatever system the VM runs now
 #   install_wipe <log> [options...]  the wipe playbook through `autark8s host wipe`, in the same way
+#   install_evidence <log>      keeps, beside that log of the install playbook and named after it, what tells how a mirror lost a
+#                               member: <log>-arrays.log (/proc/mdstat and each member's record) and Anaconda's own
+#                               <log>-program.log and <log>-storage.log, without the lines that hold the passphrase;
+#                               and warns, in GitHub's log too, when the install added a member back
+#   install_lose_member         run in the background beside install_host: once the installer has mounted the new /boot, takes the
+#                               first drive's member out of its array, as an array that starts without it leaves it.
+#                               The first, as GRUB and the firmware start from that drive
 #   install_guest               starts a VM on the installed host, through libvirt
 #   install_check               tests/host-vm/check-install, on the VM, with the passphrase the tree's SOPS file holds
 #   install_power_off           shuts the installed system down and waits for QEMU to end
@@ -184,6 +191,7 @@ install_host() {
   if ! install_play "$state/install.log" --apply -- -e install_accept_new_host_key=true; then
     touch "$state/install.ended"
     tail -n 60 "$state/install.log" >&2
+    install_evidence "$state/install.log"
     vm_fail "the install playbook failed (install.log)"
   fi
   touch "$state/install.ended"
@@ -194,6 +202,38 @@ install_host() {
     cat "$state/unlock.log" >&2; exit 1
   }
   vm_wait_ssh 300
+  install_evidence "$state/install.log"
+}
+
+install_evidence() {
+  local log=$1 run=vm_ssh passphrase name repaired
+  passphrase=$(tree_passphrase "$HOST_VM_STATE/tree-head") || return 0
+  vm_ssh true 2>/dev/null || run=standin_ssh
+  "$run" 'cat /proc/mdstat; lsblk -nrpo NAME,TYPE | while read -r dev type; do [ "$type" != part ] || mdadm --examine "$dev" 2>&1; done' \
+    </dev/null >"${log%.log}-arrays.log" || true
+  for name in program storage; do
+    # The installer has its logs in /tmp, and copies them to the new system at its end.
+    "$run" "cat /tmp/$name.log 2>/dev/null || cat /var/log/anaconda/$name.log" </dev/null \
+      | grep -vF -e --passphrase -e "$passphrase" >"${log%.log}-$name.log" || true
+  done
+  repaired=$(install_repaired "$log")
+  [[ -z $repaired || -e $HOST_VM_STATE/member-lost.log ]] || echo "::warning title=The install repaired a mirror::$repaired (${log%.log}-program.log says when, #766)" >&2
+}
+
+# install_repaired <log>: prints what that install said when it added a member of a mirror back.
+# The log holds the kickstart too, where the message has a variable in the device's place.
+install_repaired() {
+  grep -oE 'install: the array of [a-z/ ]+ had lost /dev/[^"]*added back' "$1" || true
+}
+
+install_lose_member() {
+  local state=$HOST_VM_STATE member
+  member=/dev/disk/by-id/$(vm_drive_id "${HOST_VM_SYSTEM_SERIALS[0]}")-part2
+  until standin_ssh findmnt /mnt/sysroot/boot >/dev/null 2>&1; do
+    [[ -d $state && ! -e $state/install.ended ]] || return 0
+    sleep 5
+  done
+  standin_ssh "member=\$(readlink -e $member) && mdadm /dev/md/boot --fail \$member --remove \$member && cat /proc/mdstat" >"$state/member-lost.log" 2>&1
 }
 
 install_guest() {
