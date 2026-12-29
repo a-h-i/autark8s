@@ -372,7 +372,7 @@ It makes one server of 32 GiB, the quickstart's size, so it needs 34 GiB of avai
 
 ### The `full` stage
 
-`tests/e2e/run full` brings up a cluster with everything a real project has, and is the stage to add a judgement to when it needs more than `cluster` gives. Use it for a change to certificates, the shared Gateway, the observability stack, or what a cluster's or a host's Alloy sends. Allow about 40 minutes.
+`tests/e2e/run full` brings up a cluster with everything a real project has, and is the stage to add a judgement to when it needs more than `cluster` gives. Use it for a change to certificates, the shared Gateway, the observability stack, or what a cluster's or a host's Alloy sends. Allow about 65 minutes.
 
 It takes the project of `init` and adds to it, before the bootstrap:
 
@@ -382,15 +382,16 @@ It takes the project of `init` and adds to it, before the bootstrap:
 
 After the cluster stage's steps and judgements it follows [Observability](../capabilities/observability.md): three buckets in the namespace's S3 service, the cluster as the project's ingest, `app:lgtm`, its Secrets, sign-in through the namespace's OIDC service, and alerts to a receiver in the cluster. The commands make the hosts' password and the ingest's list of users. The cluster sends all four signals.
 
-| `--break`       | What passes                                                                                                                                                                                    | What the break changes                                  |
-| --------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------- |
-| `certificates`  | `adi-bridge` runs, the issuer is the namespace's ACME service by DNS-01 and is Ready, and the ingest's and Grafana's names have the cluster's address and a certificate below the user's root. | Stops the ACME service before the certificates' orders. |
-| `ingest`        | The stack is Ready with every pod of it, and the ingest refuses a wrong password and keeps a line written with the hosts' own.                                                                 | Writes with another password.                           |
-| `cluster-sends` | Something new of the cluster's metrics, logs and audit log arrives, and a pod's trace.                                                                                                         | Takes Alloy off the nodes.                              |
-| `alerts`        | An alert of the cluster's, one of Loki's ruler and one of the hosts' reach their tenant's receiver, and `Watchdog` the dead man's switch.                                                      | Takes away Alertmanager's egress.                       |
-| `sign-in`       | A user of the group `admin` signs in to Grafana and sees the cluster's metrics, logs and trace. A user of neither group doesn't get in.                                                        | Signs in the user of neither group.                     |
-| `host-sends`    | Nothing of the host is there until `host configure` runs with the ingest stated; then its metrics and log lines arrive.                                                                        | Stops the host's Alloy.                                 |
-| `host-stops`    | After `observability unset` and `host configure` nothing new of the host arrives, and the cluster's metrics still do.                                                                          | Starts the host's Alloy again.                          |
+| `--break`       | What passes                                                                                                                                                                                                           | What the break changes                                  |
+| --------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------- |
+| `certificates`  | `adi-bridge` runs, the issuer is the namespace's ACME service by DNS-01 and is Ready, and the ingest's and Grafana's names have the cluster's address and a certificate below the user's root.                        | Stops the ACME service before the certificates' orders. |
+| `ingest`        | The stack is Ready with every pod of it, and the ingest refuses a wrong password and keeps a line written with the hosts' own.                                                                                        | Writes with another password.                           |
+| `cluster-sends` | Something new of the cluster's metrics, logs and audit log arrives, and a pod's trace.                                                                                                                                | Takes Alloy off the nodes.                              |
+| `alerts`        | An alert of the cluster's, one of Loki's ruler and one of the hosts' reach their tenant's receiver, and `Watchdog` the dead man's switch.                                                                             | Takes away Alertmanager's egress.                       |
+| `sign-in`       | A user of the group `admin` signs in to Grafana and sees the cluster's metrics, logs and trace. A user of neither group doesn't get in.                                                                               | Signs in the user of neither group.                     |
+| `tenants`       | A cluster added later is in Grafana with nothing edited at the ingest. Its alert fails nothing without a webhook, and arrives with one. Taken out of the project it leaves Grafana, and the rule it left is reported. | Leaves the derived files out of the push.               |
+| `host-sends`    | Nothing of the host is there until `host configure` runs with the ingest stated; then its metrics and log lines arrive.                                                                                               | Stops the host's Alloy.                                 |
+| `host-stops`    | After `observability unset` and `host configure` nothing new of the host arrives, and the cluster's metrics still do.                                                                                                 | Starts the host's Alloy again.                          |
 
 - **It needs** 34 GiB of available memory and 80 GiB of free disk, and what else `cluster` needs. It makes one server of 32 GiB, with a control plane of 6 GiB and a worker of 16 GiB.
 - **To add a judgement:** a function in [full.sh](../../tests/e2e/full.sh), its step in `e2e_full_stage`, and its `--break` in [run](../../tests/e2e/run). Write it against a cluster kept with `--keep`. `host-stops` stays last, as it leaves the host's Alloy off.
@@ -402,7 +403,7 @@ After the cluster stage's steps and judgements it follows [Observability](../cap
   - the trusted roots for Grafana's sign-in.
 - **It doesn't show:**
   - dashboards: Grafana syncs them from a Git host over HTTPS, and the namespace's Git service is SSH only;
-  - a cluster that sends to another cluster's ingest: this one writes to the stores beside it;
+  - a second cluster's own Alloy: the step `tenants` adds the cluster to the project and never builds it, and writes with its password itself;
   - Radar and OpenBao, which a project adds by choice.
 
 ## 3. A session older than its group

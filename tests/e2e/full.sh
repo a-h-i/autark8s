@@ -133,8 +133,17 @@ e2e_full_sign_in() {
     {op: "replace", path: "/spec/egress/0/toFQDNs/0/matchName", value: $host},
     {op: "add", path: "/spec/egress/0/toPorts/0/ports/-", value: {port: $port, protocol: "TCP"}}]') \
     yq -i '.patches += [{"target": {"kind": "CiliumNetworkPolicy", "name": "grafana"}, "patch": strenv(PATCH)}]' "$p/$F_LGTM/kustomization.yaml"
-  yq -i '.spec.values |= (.env.SSL_CERT_FILE = "/etc/trust-roots/bundle.pem" |
-    .extraConfigmapMounts = [{"name": "trust-roots", "configMap": "autark8s-trust-roots", "mountPath": "/etc/trust-roots", "readOnly": true}])' "$p/$F_LGTM/grafana-patch.yaml"
+  cat >"$p/$F_LGTM/grafana-patch.yaml" <<'YAML'
+apiVersion: helm.toolkit.fluxcd.io/v2
+kind: HelmRelease
+metadata: { name: grafana, namespace: lgtm }
+spec:
+  values:
+    env: { SSL_CERT_FILE: /etc/trust-roots/bundle.pem }
+    extraConfigmapMounts:
+      - { name: trust-roots, configMap: autark8s-trust-roots, mountPath: /etc/trust-roots, readOnly: true }
+YAML
+  yq -i '.patches += [{"path": "grafana-patch.yaml"}]' "$p/$F_LGTM/kustomization.yaml"
 }
 
 # Alert delivery: each tenant's webhook and the dead man's switch at a receiver in the cluster, and Alertmanager's egress to it.
@@ -239,16 +248,16 @@ e2e_full_workloads_ready() {
   [[ -z $(e2e_workloads_not_ready) ]]
 }
 
-# e2e_full_push <password> <line>: the status of the ingest's answer to a log line written as the user hosts.
+# e2e_full_push <password> <line> [user]: the status of the ingest's answer to a log line written as the user, or as hosts.
 e2e_full_push() {
   local auth
-  auth=$(printf 'user = "hosts:%s"\n' "$1")
+  auth=$(printf 'user = "%s:%s"\n' "${3:-hosts}" "$1")
   jq -n --arg line "$2" --arg now "$(date +%s%N)" '{streams: [{stream: {job: "e2e"}, values: [[$now, $line]]}]}' >"$E2E_WORK/line.json"
   e2e_full_code -K - -H 'Content-Type: application/json' --data-binary "@$E2E_WORK/line.json" "https://$(e2e_full_ingest_host)/loki/api/v1/push" <<<"$auth"
 }
 
 e2e_full_push_taken() {
-  [[ $(e2e_full_push "$1" "$2") == 204 ]]
+  [[ $(e2e_full_push "$@") == 204 ]]
 }
 
 # Ingest: the stack is Ready with every pod of it, the ingest refuses a writer with a wrong password, and keeps a line of one with the password a command made in its tenant.
@@ -508,6 +517,108 @@ e2e_judge_full_sign_in() {
   [[ $(e2e_full_browser "$jar" -o /dev/null -w '%{http_code}' "$grafana/api/user") == 401 ]] || e2e_fail sign-in "a user of neither group is signed in to Grafana"
 }
 
+# The second writer: a cluster of the project that is never built. The step writes what its Alloy would, with its password.
+F_LATE=late
+
+# e2e_full_grafana <jar> <path>: Grafana's answer to the signed-in user.
+e2e_full_grafana() {
+  e2e_full_browser "$1" -f "https://$(e2e_full_grafana_host)$2"
+}
+
+# e2e_full_late_sources <jar> <count>: Grafana has that many data sources of the second writer's own.
+e2e_full_late_sources() {
+  e2e_full_grafana "$1" /api/datasources | jq -e --arg t "$F_LATE" --argjson n "$2" '[.[].uid | select(. == "alertmanager-" + $t or . == "mimir-rules-" + $t)] | length == $n'
+}
+
+# e2e_full_late_seen <jar> <line>: Grafana shows the second writer's line among the clusters'.
+e2e_full_late_seen() {
+  e2e_full_grafana "$1" "/api/datasources/proxy/uid/loki-clusters/loki/api/v1/query_range?query=%7Bjob%3D%22e2e%22%7D&since=1h" | rg -q "$2"
+}
+
+# e2e_full_late_rule: writes an alert that always fires as the second writer, through the ingest as its Alloy does.
+e2e_full_late_rule() {
+  local rule='{name: e2e-late, rules: [{alert: E2eLate, expr: vector(1), labels: {severity: warning}, annotations: {summary: e2e late metric}}]}'
+  [[ $(e2e_full_code -K - -H 'Content-Type: application/yaml' --data-binary "$rule" "https://$(e2e_full_ingest_host)/mimir/prometheus/config/v1/rules/e2e%2Flate" \
+    <<<"user = \"$F_LATE:$1\"") == 202 ]]
+}
+
+# e2e_full_late_fires: the second writer's Alertmanager has its alert.
+e2e_full_late_fires() {
+  e2e_full_ask mimir "$F_LATE" /alertmanager/api/v2/alerts | jq -e 'any(.[]; .labels.alertname == "E2eLate")'
+}
+
+# e2e_full_late_failures: how many notifications of the second writer's failed, by what Mimir counts; nothing when the ingest's own tenant can't be asked.
+e2e_full_late_failures() {
+  e2e_full_ask mimir "$F_TENANT" /prometheus/api/v1/query \
+    --data-urlencode "query=sum({__name__=~\"cortex_alertmanager_notifications_failed_total|cortex_prometheus_notifications_(errors|dropped)_total\", user=\"$F_LATE\"})" \
+    | jq -er 'select(.status == "success") | .data.result[0].value[1] // "0"'
+}
+
+# e2e_full_late_pushed <message>: commits what the commands changed, and has Flux apply it.
+e2e_full_late_pushed() {
+  e2e_push "$1"
+  flux --timeout=5m reconcile source git flux-system
+  flux --timeout=10m reconcile kustomization apps
+}
+
+# Tenants: a cluster added later is a tenant with nothing edited at the ingest; its alerts go nowhere without an error, then to its webhook;
+# once it is out of the project it leaves Grafana, and the rule it left behind is reported until it is deleted.
+e2e_judge_full_tenants() {
+  local p=$E2E_PROJECT jar password line hand failures
+  jar=$(e2e_full_signed_in e2e-admin) || e2e_fail tenants "the admin can't sign in to Grafana"
+  e2e_full_late_sources "$jar" 0 || e2e_fail tenants "Grafana has a data source of $F_LATE before it is added"
+
+  e2e_adopter autark8s cluster add "$F_LATE" --host "$E2E_HOST_NAME" --api-hostname "api.$F_LATE.$(e2e_init_suffix)" \
+    --state-s3-bucket "$E2E_BUCKET" --state-s3-endpoint "$(e2e_s3 .endpoint)" --state-s3-region us-east-1 \
+    --modules "$E2E_ROOT/tofu/modules" --tag "$(e2e_newest_release '')"
+  hand=$(git -C "$p" status --porcelain --untracked-files=all -- "$F_LGTM" | rg -v "$F_LGTM/(generated/|ingest-htpasswd\.sops\.yaml)" || true)
+  [[ -z $hand ]] || e2e_fail tenants "adding a cluster changed more at the ingest than what is derived: $hand"
+  git -C "$p" status --short -- "$F_LGTM"
+  if e2e_broken full:tenants; then
+    git -C "$p" checkout -- "$F_LGTM/generated"
+    git -C "$p" clean -fdq -- "$F_LGTM/generated"
+  fi
+  e2e_full_late_pushed "Add a second writer"
+  password=$(e2e_adopter sops decrypt --extract '["stringData"]["password"]' "kubernetes/$F_LATE/controllers/alloy/alloy-ingest.sops.yaml")
+  line="e2e late $(openssl rand -hex 8)"
+  e2e_wait 300 e2e_full_push_taken "$password" "$line" "$F_LATE" || e2e_fail tenants "the ingest does not take a line of $F_LATE"
+  e2e_wait "$(e2e_broken full:tenants && echo 120 || echo 600)" e2e_full_late_sources "$jar" 2 || e2e_fail tenants "Grafana has no data sources of $F_LATE"
+  e2e_wait 300 e2e_full_late_seen "$jar" "$line" || e2e_fail tenants "Grafana does not show the line of $F_LATE among the clusters'"
+  echo "a second writer: in Grafana, with nothing edited at the ingest"
+
+  e2e_wait 60 e2e_full_late_rule "$password" || e2e_fail tenants "the ingest does not take a rule of $F_LATE"
+  e2e_wait 600 e2e_full_late_fires || e2e_fail tenants "the alert of $F_LATE is not in its Alertmanager"
+  # A group's first notification follows 30 seconds after the alert, and the counters are scraped each minute.
+  sleep 180
+  e2e_full_late_fires || e2e_fail tenants "the alert of $F_LATE left its Alertmanager"
+  failures=$(e2e_full_late_failures) || e2e_fail tenants "Mimir's counters can't be asked"
+  [[ $failures == 0 ]] || e2e_fail tenants "$failures notifications of $F_LATE failed, though it has no destination"
+  ! e2e_full_alerted "$F_LATE" . || e2e_fail tenants "an alert of $F_LATE was sent before it had a webhook"
+  kubectl --request-timeout=30s -n lgtm logs mimir-alertmanager-0 --all-containers --since=10m | rg "$F_LATE" || true
+  echo "no destination: its alert fires, nothing is sent, and nothing failed"
+
+  e2e_adopter sops set "$F_LGTM/alertmanager-slack.sops.yaml" "[\"stringData\"][\"$F_LATE\"]" "\"$F_ALERTS/$F_LATE\""
+  e2e_adopter autark8s cluster sync small --files-only
+  e2e_full_late_pushed "Give the second writer a webhook"
+  e2e_wait 900 e2e_full_alerted "$F_LATE" "e2e late metric" || e2e_fail tenants "the alert of $F_LATE does not reach its webhook"
+  echo "a webhook: its alert arrives"
+
+  rm -r "${p:?}/kubernetes/${F_LATE:?}" "${p:?}/topology/clusters/${F_LATE:?}.yaml"
+  e2e_adopter autark8s cluster sync small --files-only | tee "$E2E_WORK/tenant-leaves"
+  rg -q "^tenants: $F_LATE leaves the ingest" "$E2E_WORK/tenant-leaves" || e2e_fail tenants "the sync does not say that $F_LATE leaves"
+  e2e_full_late_pushed "Take the second writer out"
+  e2e_wait 900 e2e_full_late_sources "$jar" 0 || e2e_fail tenants "Grafana still has a data source of $F_LATE"
+  echo "a writer that goes: out of Grafana"
+  e2e_wait 1500 e2e_full_alerted "$F_TENANT" "Tenant $F_LATE had" || e2e_fail tenants "the rule $F_LATE left behind is not reported"
+  echo "a forgotten rule: MimirAlertsNotDelivered names $F_LATE"
+
+  e2e_forwarded lgtm svc/mimir-gateway 80 /prometheus/config/v1/rules -H "X-Scope-OrgID: $F_LATE" | rg '^e2e/late:' || e2e_fail tenants "the rules of $F_LATE are not listed"
+  e2e_forwarded lgtm svc/mimir-gateway 80 /prometheus/config/v1/rules/e2e%2Flate -X DELETE -H "X-Scope-OrgID: $F_LATE"
+  ! e2e_forwarded lgtm svc/mimir-gateway 80 /prometheus/config/v1/rules -H "X-Scope-OrgID: $F_LATE" | rg '^e2e/late:' || e2e_fail tenants "the rules of $F_LATE are still there"
+  e2e_full_has_line "$F_LATE" "$line" || e2e_fail tenants "what $F_LATE stored is gone"
+  echo "its rules: deleted as the runbook says, and what it stored is still there"
+}
+
 F_HOST_METRICS='up{host="small-host"}'
 F_HOST_LOGS='{host="small-host"}'
 
@@ -578,7 +689,7 @@ e2e_full_stage() {
   e2e_step vms "$E2E_WORK/vms.log" e2e_judge_vms
   e2e_cluster_stage
   e2e_step observability "$E2E_WORK/observability.log" e2e_full_observability
-  for step in certificates ingest cluster-sends alerts sign-in host-sends host-stops; do
+  for step in certificates ingest cluster-sends alerts sign-in tenants host-sends host-stops; do
     e2e_step "$step" "$E2E_WORK/$step.log" "e2e_judge_full_${step//-/_}"
   done
   e2e_say "full: every step passed"
