@@ -24,7 +24,7 @@ flowchart LR
 
 - **The arrays don't say which drive is meant.** A drive being removed looks like one that md lost track of, and a spare like a replacement. So the command never picks a drive, and never says that one is healthy.
 - **Each flag does one thing,** and the two aren't given together.
-- **The same command again finishes an interrupted run.** Nothing is remembered between runs: each reads the host and starts at the first thing not done. With nothing left to do it writes nothing, and succeeds unless [data is known to be lost](#places-that-cant-be-read).
+- **The same command again finishes an interrupted run.** Nothing is remembered between runs: each reads the host and starts at the first thing not done. With nothing left to do it says so, writes nothing, and succeeds unless [data is known to be lost](#places-that-cant-be-read).
 - **`--old` and `--new` change nothing by themselves.** They show each drive by id, model, serial and size, and each step: `--old` which drive goes and which one must stay, `--new` which one it copies from and which one it fills. Then they ask in a terminal, or take `--apply`, like every host command. **That is the consent, also to erase a used drive.**
 - **The drive that was shown is the drive that is written.** Its serial, size and the kernel's `diskseq` are kept for the run and compared inside each locked write, which then works on that device and not on the link again. Any other disk stops the run.
 - **A read that is empty, fails, takes too long or can't be understood is a refusal,** never "nothing there". Only a list that is empty on a healthy host, such as that of [unreadable places](#places-that-cant-be-read), may be empty, when its read is known to have succeeded.
@@ -142,7 +142,7 @@ Each has a state it must leave, which is read back. A run starts at the first on
 
 md copies past a place that the good drive can't read, notes it in the `bad_blocks` list of both members, and calls the copy `in_sync`. Shown in a VM.
 
-- **The run reads that list** of the good drive's member in every array, before it asks and after each copy. The kernel shows its first 4 KiB. When they are full, the total is given as "at least" that much.
+- **The run reads that list** of the good drive's member in every array, before it asks and after each copy. The kernel shows at most 4,095 bytes of it, and can cut the last line short. At that length only whole lines are counted, and the total is given as "at least" that much.
 - **The rest is copied, and nothing is refused.** With any such place the run ends with an error, also when nothing is left to do: the copy is finished but not whole, how much is missing, and in which array, by what is on it.
 - **Most show up only during the copy,** since md knows a place only once it has tried it. For an array that is still copying when the run ends, the run says to give the same command again after the copy. `host prove mirror`, which comes then too, prints a `WARNING` for them.
 - **The list holds 512 entries for each member.** Beyond that md gives the copy up and the new member never gets `in_sync`. By the kernel's source, an array without such a list gives up at the first place. The run says that the copy can't be finished and that the host has to be installed again.
@@ -184,7 +184,7 @@ A write-intent bitmap tells md after an unclean shutdown which parts of an array
 
 ## How it is tested
 
-- **The filter,** on answers recorded from VMs: each refusal, each step's state, and each read empty, failed or cut short. Among them are a core image cut short, a full list of unreadable places and a wiped drive that keeps its id. For the `installimage` layout there is a [whole host](../../tests/scripts/fixtures/storage-plan/README.md) with example ids.
+- **The filter,** on answers recorded from VMs: each refusal, each step's state, and each read empty, failed or cut short. Among them are a core image cut short, a list of unreadable places of 4,095 bytes, cut inside a line and a wiped drive that keeps its id. For the `installimage` layout there is a [whole host](../../tests/scripts/fixtures/storage-plan/README.md) with example ids.
 - **The tasks, with stub tools that record each call.** The test follows every target, through its links and partitions, to the drive it is on in that reading. A drive that wasn't named may be read, and is written by nothing but md. Between the yes and a write the link moves to another drive that would pass every check, a read fails, a partition is mounted or a second run comes, and each time the run stops.
 - **Used drives, in a VM without a devices file,** laid out as `installimage` does: an old array, an old group started in place of the host's own, two used drives that share a group, and a mounted partition. The first two are erased while the host's own group stays whole, and the others are refused. With a devices file no old group starts ([seen in a VM](md-and-the-boot.md#removing-and-adding-a-member)), and the refusal for a volume in that file only compares its PVID, so the filter's tests show it.
 - **Places that can't be read, in a VM:** the good drive's member on a device that gives errors.
