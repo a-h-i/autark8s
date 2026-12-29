@@ -390,6 +390,79 @@ func without3(t *testing.T) string {
 	return string(out)
 }
 
+// movesConfigs is a script that leaves every machine config of the four nodes naming the file's version.
+func (p skewProject) movesConfigs(t *testing.T) string {
+	t.Helper()
+	var script string
+	for _, n := range []string{cp1, cp2, cp3, wk1} {
+		versions := []string{"v1.37.4"}
+		if strings.Contains(n, "-cp-") {
+			versions = slices.Repeat(versions, 4)
+		}
+		p.answer(t, "moved-"+addresses[n], config(versions...))
+		script += "cp " + p.answers + "/moved-" + addresses[n] + " " + p.answers + "/config-" + addresses[n] + "\n"
+	}
+	return script
+}
+
+const upgradeThenSyncCI = "`autark8s cluster upgrade ci --apply`, then `autark8s cluster sync ci`"
+
+func TestAStopWithEveryConfigOnTheVersionNamesTheUpgradeCommand(t *testing.T) {
+	p := behindAMinor(t)
+	p.cluster().script(t, "upgrade", p.movesConfigs(t)+"exit 1\n")
+	out, err := p.sync(t, noTerminal(), "--apply")
+	if err == nil {
+		t.Fatalf("it succeeded:\n%s", out)
+	}
+	contains(t, out, noneMade+". Run "+upgradeThenSyncCI+": it carries on from there once ")
+	if strings.Contains(out, "sync ci` again") {
+		t.Errorf("it says a next sync carries on:\n%s", out)
+	}
+	// The next sync finds nothing due, which is why it is not the way on.
+	p.calls(t)
+	out, err = p.sync(t, noTerminal(), "--apply")
+	if calls := p.calls(t); err != nil || slices.Contains(calls, "upgrade:dry") {
+		t.Errorf("%v, ran %v:\n%s", err, calls, out)
+	}
+}
+
+func TestAKubeletLeftBehindWithEveryConfigOnTheVersionNamesTheUpgradeCommand(t *testing.T) {
+	p := behindAMinor(t)
+	p.cluster().script(t, "upgrade", p.movesConfigs(t))
+	p.cluster().nodes(t, strings.Replace(testdata(t, "kubectl-get-nodes.json"), "v1.37.4", "v1.36.8", 1))
+	out, err := p.sync(t, noTerminal(), "--apply")
+	want := "ci is not on Kubernetes v1.37.4 on every node, and none of the plan's changes are made: run " + upgradeThenSyncCI
+	if err == nil || err.Error() != want || slices.Contains(p.calls(t), "tofu:apply") {
+		t.Errorf("got %v\nwant %s\n%s", err, want, out)
+	}
+}
+
+func TestControlPlanesThePlanAddsDoNotCountForTheQuorum(t *testing.T) {
+	p := on(t, "v1.37.4", "v1.36.8", append(added(cp2), added(cp3)...)...)
+	p.topology(t, "v1.37.4", cp1, cp2, cp3, wk1)
+	p.cluster().unhealthyEtcd(t, "10.32.1.12")
+	p.cluster().unhealthyEtcd(t, "10.32.1.13")
+	p.upgrades(t)
+}
+
+func TestTwoControlPlanesWithOneUnhealthyHaveNoQuorum(t *testing.T) {
+	p := on(t, "v1.37.4", "v1.36.8", bumped(cp1), bumped(cp2), bumped(wk1))
+	p.topology(t, "v1.37.4", cp1, cp2, wk1)
+	p.cluster().unhealthyEtcd(t, "10.32.1.12")
+	out, err := p.sync(t, noTerminal(), "--apply")
+	if calls := p.calls(t); err != nil || slices.Contains(calls, "upgrade:dry") {
+		t.Errorf("%v, ran %v:\n%s", err, calls, out)
+	}
+	contains(t, out, "etcd of ci has no quorum")
+}
+
+// A node whose disk and VM are replaced while it runs is not lost.
+func TestSyncUpgradesAheadOfANodeReplacedWhileItRuns(t *testing.T) {
+	vm := planned{`module.host["h6"].module.vm["small-worker-1"].libvirt_domain.this`, "libvirt_domain", "this", nil, []string{"delete", "create"}, false}
+	p := on(t, "v1.37.4", "v1.36.8", bumped(wk1), vm, volumeMade(wk1, "delete", "create"))
+	p.upgrades(t)
+}
+
 func TestNoUpgradeWhileEtcdHasNoQuorum(t *testing.T) {
 	noQuorum := func(t *testing.T, file string, changes ...planned) skewProject {
 		t.Helper()

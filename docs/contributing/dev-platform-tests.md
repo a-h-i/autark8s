@@ -103,7 +103,7 @@ The judgements run in the order of the table. Each step's output is in its log.
 | `again`     | A run with nothing left to do shows no `update` line and restarts nothing.                                                               | Sets the old version in the copy's file. |
 | `settled`   | A sync writes the version to the config ISOs and restarts no component, and the next says `small matches its topology: nothing changed`. | Changes the worker's vCPUs in the copy.  |
 
-It doesn't show a kubelet that does not come back, a lost node, or etcd without quorum, which the CLI's tests stand in for, a single control plane, a sync with a yes typed at a terminal, or a node added or made again. No live stage shows that a machine config change after an upgrade keeps the new version.
+It doesn't show a kubelet that does not come back, a lost node, or etcd without quorum, which the CLI's tests stand in for, a single control plane, a sync with a yes typed at a terminal, or a node added or made again.
 
 ### The `move` stage
 

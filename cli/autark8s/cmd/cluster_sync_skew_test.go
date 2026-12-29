@@ -27,7 +27,6 @@ const (
 	everyCP          = "small-cp-1, small-cp-2 and small-cp-3"
 	anyNodeUnread    = "could not read the Kubernetes version of any node of ci: this plan is not checked against it."
 	worker1Unread    = "could not read the Kubernetes version of small-worker-1 (10.32.1.11): not checked."
-	upgradeInOrder   = "Run `autark8s cluster upgrade ci` first, which upgrades in order, then sync again."
 	notAMinorNewer   = "A kubelet must not be a minor newer than an API server."
 	notThreeOlder    = "A kubelet must not be more than three minors older than an API server."
 	movesAllFromSame = "this plan also moves " + everyNode + " from Kubernetes v1.37.3 to v1.37.4, all at once: the API may not answer for a few seconds. `autark8s cluster upgrade ci` does it in order."
@@ -43,10 +42,6 @@ func changeRefused(runs, file, gives, way string) string {
 // ifLost is the way on for a lost node, naming the oldest API server's version.
 func ifLost(version string) string {
 	return " If a node the plan makes was lost, set kubernetes_version back to " + version + ", sync, then set it forward and upgrade."
-}
-
-func upgradeThenSync(oldest string) string {
-	return "Run `autark8s cluster upgrade ci` first, then sync again." + ifLost(oldest)
 }
 
 func joinRefused(made, file, servers, verb, versions, rule, way string) string {

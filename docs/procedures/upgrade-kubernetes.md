@@ -2,9 +2,9 @@
 
 Brings a running cluster to a newer Kubernetes version. No node reboots and none is drained.
 
-- **Needs:** the cluster running, every node `Ready` and etcd healthy on every control plane ([what is checked](#what-is-checked)). Your age key.
+- **Needs:** the cluster running, every node `Ready` and etcd healthy on every control plane ([what is checked](#what-is-checked)), and no change of `talos_version` waiting for a sync ([upgrading Talos](upgrade-talos.md)). Your age key.
 - **Leaves:** every node on the new version, and each VM's config ISO holding it.
-- **Tested with:** patch upgrades within 1.37. An upgrade to another minor was not run with these commands, and several components the platform ships don't list 1.38 yet. The version is your choice.
+- **Tested with:** patch upgrades within 1.37, and from 1.36 to 1.37. Several components the platform ships don't list 1.38 yet. The version is your choice.
 - **With one control plane,** the API doesn't answer while its API server restarts.
 
 > **Warning:** once a change of `kubernetes_version` is merged, the cluster's next `autark8s cluster sync` upgrades Kubernetes, and `--apply` does it without asking. That includes a sync you run for another change, and a job that runs one on a merge. Within a minor, a sync that changes a machine config or makes a node does not upgrade first: it gives those nodes the new version at once, with no order, and says so before it asks.
@@ -19,11 +19,11 @@ Brings a running cluster to a newer Kubernetes version. No node reboots and none
    autark8s cluster sync <cluster>
    ```
 
-   It shows the plan, which updates each node's `talos_machine` and replaces each config ISO, and then `would upgrade <cluster> from Kubernetes <old> to <version> first, one component and one node at a time, and then make this plan's changes`. Next comes the dry run: a line such as `update kubelet: 1.37.3 -> 1.37.4` for each component on each node. The dry run changes no version, but it is not free of effects: it pulls the new images onto every node and applies each control plane's machine config again. Answer `y` to upgrade and then apply the plan. Outside a terminal, `--apply` does both without asking.
+   It shows the plan, which updates each node's `talos_machine` and replaces each config ISO, and then `would upgrade <cluster> from Kubernetes <old> to <version> first, one component and one node at a time, and then make this plan's changes`. Next comes the dry run: a line such as `update kubelet: 1.37.3 -> 1.37.4` for each component on each node. The dry run changes no version, but it is not free of effects: it pulls the new images onto every node and applies each control plane's machine config again. Answer `n` if a `talos_machine` in the plan changes `image`: that is a Talos upgrade. Answer `y` to upgrade and then apply the plan. Outside a terminal, `--apply` does both without asking.
 
    - Expected: the upgrade's progress, then `all <n> nodes of <cluster> are Ready on Kubernetes <version>` (omitted when a node is not `Ready`, `kubectl get nodes` fails, or a node reports no kubelet version; see [What is checked](#what-is-checked)), `upgraded <cluster> to Kubernetes <version>: now the plan's changes` and the apply.
    - A sync with nothing else to apply, because an earlier one wrote the version to the config ISOs, upgrades and ends at `upgraded <cluster> to Kubernetes <version>`.
-   - A line `<node> (<ip>) runs Kubernetes <version>` on stderr means its kubelet reports a version other than the target, and the sync fails with none of the plan applied. Sync again. If it fails at that node again, see [When it stops](#when-it-stops).
+   - A line `<node> (<ip>) runs Kubernetes <version>` on stderr means its kubelet reports a version other than the target, and the sync fails with none of the plan applied. Run the commands its last line names. If it fails at that node again, see [When it stops](#when-it-stops).
    - `<cluster> runs Kubernetes <version>, but this plan was not applied in full`: sync again, which shows a new plan.
 
 3. **Check the nodes:**
@@ -62,7 +62,9 @@ The rules are in [what sync does with a version](../../design/kubernetes-upgrade
 
 ## When it stops
 
-A step that takes more than 10 minutes is stopped, and the command says which one. A failure or an interrupt stops it too. When it is the upgrade that stops, not its dry run, the command lists the components that this run finished on each node. What an earlier run finished may be missing from the list. A node that was in the middle of a step may still finish it by itself. A sync has then applied nothing of its plan. Run the command again: it carries on from there.
+A step that takes more than 10 minutes is stopped, and the command says which one. A failure or an interrupt stops it too. When it is the upgrade that stops, not its dry run, the command lists the components that this run finished on each node. What an earlier run finished may be missing from the list. A node that was in the middle of a step may still finish it by itself. A sync has then applied nothing of its plan. Run what the last lines name, which carries on from there: the same sync, or `autark8s cluster upgrade <cluster> --apply` and then the sync once every machine config already names the new version.
+
+When the dry run keeps failing and another change can't wait, set `kubernetes_version` back to what the nodes run, commit it and sync.
 
 If an upgrade stopped halfway and can't go on because a node's VM is lost, and etcd still has quorum, make the node again on its host:
 

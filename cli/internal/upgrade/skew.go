@@ -57,7 +57,7 @@ func (r Running) versions() []string {
 }
 
 // Planned is what a plan does to the cluster's nodes, by name.
-type Planned struct{ Made, Changed, Lost []string }
+type Planned struct{ Made, Added, Changed, Lost []string }
 
 // ReadSkew asks every node of the cluster that the plan does not make, all at once and one time each, for its machine config,
 // and etcd for its health where an upgrade is due.
@@ -96,16 +96,16 @@ func ReadSkew(ctx context.Context, env tool.Env, talosconfig string, cluster top
 		}
 	}
 	if s.due() && len(s.Lost) == 0 {
-		s.NoQuorum = !quorum(ctx, env, talosconfig, cluster)
+		s.NoQuorum = !quorum(ctx, env, talosconfig, cluster, plan.Added)
 	}
 	return s
 }
 
-// quorum says whether etcd is healthy on more than half of the control planes; a cluster with one has none to lose.
-func quorum(ctx context.Context, env tool.Env, talosconfig string, cluster topology.Cluster) bool {
+// quorum says whether etcd is healthy on more than half of the control planes not added; one alone has none to lose.
+func quorum(ctx context.Context, env tool.Env, talosconfig string, cluster topology.Cluster, added []string) bool {
 	var addresses []string
 	for _, n := range cluster.Nodes {
-		if n.ControlPlane {
+		if n.ControlPlane && !slices.Contains(added, n.Name) {
 			addresses = append(addresses, cluster.Address(n))
 		}
 	}

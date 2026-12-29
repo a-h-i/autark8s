@@ -56,7 +56,6 @@ flowchart TD
   due -- yes --> can{"No node lost, and etcd on quorum?"}
   can -- no --> policy
   can -- yes --> dry
-  ask -- "yes, from a sync" --> api
   read -- "yes, from a sync" --> apply["Applies the plan it showed"]
 ```
 
@@ -121,7 +120,7 @@ A sync judges its whole plan, after it shows it and before it asks. It never spl
 | creates the cluster                                                                            | reads no node                                                                           |
 
 - **It reads the nodes on every run of a cluster that exists,** a dry run and one with an empty plan included: an earlier sync may have carried the bump into the config ISOs, so that the plan is empty and the nodes are behind. It costs one call per node, at once, and up to 20 seconds for a node that does not answer.
-- **It keeps no state of an upgrade.** Each run compares what the nodes run with the file, and `talosctl` skips what is done. An upgrade that stopped is carried on by the next sync.
+- **It keeps no state of an upgrade.** Each run compares what the nodes run with the file, and `talosctl` skips what is done. The next sync carries on an upgrade that stopped while a machine config names an older version. `talosctl` writes a node's config before it waits for the kubelet, so a stop at the last kubelet or at the manifests, and a kubelet left behind, can leave every config on the file's version. Sync then reads the configs again and says to run `cluster upgrade --apply`, which visits every node and the manifests, and after it `cluster sync`.
 - **The upgrade goes before everything else sync changes:** DNS, the rendered files and the VMs. Its question is sync's one question.
   - With a change to apply: `would upgrade <cluster> from Kubernetes <from> to <version> first, one component and one node at a time, and then make this plan's changes`, then `upgrade <cluster> to Kubernetes <version> and then make these changes?`.
   - With nothing else to apply: the same line without `first` and without its last part, then `upgrade <cluster> to Kubernetes <version>?`.
@@ -130,7 +129,7 @@ A sync judges its whole plan, after it shows it and before it asks. It never spl
 - **An interrupt stops the sync** and applies nothing of the plan.
 - **A lost node** is one the cluster had whose VM is gone, with its disk or without, and that the plan makes or starts again: the plan creates the VM or system disk and no `talos_machine`. The upgrade fails on it while Kubernetes lists it, so sync starts none. A node new to the file is not lost.
   - With its disk kept, it starts on what the disk holds, whatever version that is.
-- **Etcd has its quorum** when it is healthy on more than half of the control planes in the file, read before the dry run. A cluster with one control plane has none to lose.
+- **Etcd has its quorum** when it is healthy on more than half of the control planes in the file, those the plan adds aside, read before the dry run. A cluster with one control plane has none to lose.
 - **A node taken out of the file that Kubernetes still lists** makes the dry run fail. Sync then names it and says to delete the node object, which it never does itself.
 - **A node is made** when the plan makes its system disk or a new `talos_machine`. A VM that is only defined again starts on the disk it has, so it is not made ([one exception](#what-it-does-not-hold)).
 - **A node is on the file's minor** when every component its machine config names is: the API server, controller manager, scheduler and kubelet, or a worker's kubelet.
@@ -154,6 +153,7 @@ A sync judges its whole plan, after it shows it and before it asks. It never spl
 
 ### What it does not hold
 
+- **A running node whose `host` changes counts as lost:** the plan deletes its VM on one host and creates it on another. Sync starts no upgrade beside it.
 - **A node made again is missed** when an earlier apply stopped between making its system disk and its VM. The next plan makes only the VM, so the node counts as lost with its disk kept, though the disk is empty and it installs on the file's version.
 
 ## Not offered

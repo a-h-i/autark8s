@@ -238,6 +238,6 @@ kubectl delete node <dropped>
    autark8s cluster sync <cluster>
    ```
 
-   - Expected: `<cluster> matches its topology: nothing changed`, or only the other changes you saw in step 4.
+   - Expected: `<cluster> matches its topology: nothing changed`, or only the other changes you saw in step 4. Where the nodes run an older version than `kubernetes_version`, this sync offers the [Kubernetes upgrade](../procedures/upgrade-kubernetes.md).
 
 **The restore is done.** Inspect your apps, make again what was lost, and only now delete the snapshot and its copies.

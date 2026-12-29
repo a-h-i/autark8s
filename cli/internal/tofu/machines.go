@@ -15,6 +15,8 @@ type Machines struct {
 	NewCluster bool
 	// Made are the nodes installed anew: added, or made again with a new system disk.
 	Made []string
+	// Added are the made nodes the cluster did not have.
+	Added []string
 	// Changed are the other nodes whose machine config differs beyond the Kubernetes version.
 	Changed []string
 	// Lost are the nodes the cluster had whose VM is gone, with its disk or without, and that the plan makes or starts again.
@@ -47,12 +49,13 @@ func (p Plan) Machines() Machines {
 			changed = append(changed, fmt.Sprint(c.Index))
 		}
 	}
-	for _, names := range []*[]string{&made, &changed, &lost} {
+	for _, names := range []*[]string{&made, &added, &changed, &lost} {
 		slices.Sort(*names)
 		*names = slices.Compact(*names)
 	}
 	return Machines{
 		Made:    made,
+		Added:   added,
 		Changed: slices.DeleteFunc(changed, func(n string) bool { return slices.Contains(made, n) }),
 		Lost:    slices.DeleteFunc(lost, func(n string) bool { return slices.Contains(added, n) }),
 	}
