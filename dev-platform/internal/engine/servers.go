@@ -15,6 +15,7 @@ import (
 	"net/netip"
 	"os"
 	"path/filepath"
+	"reflect"
 	"regexp"
 	"slices"
 	"strings"
@@ -337,8 +338,7 @@ func sameServer(order protocol.ServerOrder, hardware protocol.Hardware, made ser
 	if !order.Resolver.IsValid() {
 		order.Resolver = made.Order.Resolver
 	}
-	return order.Namespace == made.Order.Namespace && order.Name == made.Order.Name && order.Image == made.Order.Image &&
-		order.Address == made.Order.Address && order.Resolver == made.Order.Resolver && slices.Equal(order.SSHKeys, made.Order.SSHKeys) &&
+	return reflect.DeepEqual(order, made.Order) &&
 		hardware.CPU == made.Hardware.CPU && hardware.MemoryMiB == made.Hardware.MemoryMiB &&
 		slices.EqualFunc(hardware.Drives, made.Hardware.Drives, func(asked, has protocol.Drive) bool {
 			return asked.Type == has.Type && asked.CapacityGiB == has.CapacityGiB
