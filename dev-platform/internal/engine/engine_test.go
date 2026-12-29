@@ -450,3 +450,15 @@ func TestAutomaticGatewaysSpreadUsersAcrossThePoolAndWrap(t *testing.T) {
 		}
 	}
 }
+
+func TestOnlyRepeatedRemovalReportsNothingRemoved(t *testing.T) {
+	w := newWorld(t)
+	w.mustCreate("dev", "198.51.100.1/24")
+	count := 0
+	client := w.client.OnNothingRemoved(func() { count++ })
+	for i := 0; i < 2; i++ {
+		if err := client.RemoveNamespace(t.Context(), "dev"); err != nil || count != i {
+			t.Fatalf("removal %d: %v, %d notices", i, err, count)
+		}
+	}
+}

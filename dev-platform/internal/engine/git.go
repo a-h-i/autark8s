@@ -23,6 +23,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/a-h-i/autark8s/dev-platform/internal/serve"
 	"github.com/a-h-i/autark8s/dev-platform/protocol"
 	"golang.org/x/crypto/ssh"
 	"golang.org/x/crypto/ssh/knownhosts"
@@ -703,6 +704,8 @@ func (e *Engine) RemoveRepository(ctx context.Context, name, repository string) 
 		if err := e.store.inTx(ctx, func(tx storeTx) error { return tx.putRepository(ctx, name, repository, repositoryRemoving) }); err != nil {
 			return nil, err
 		}
+	} else {
+		serve.NothingRemoved(ctx)
 	}
 	if err := e.applyGit(ctx, ns, rec); err != nil {
 		return nil, gitNotApplied(err, "repository "+repository+" is marked as removed", name)
@@ -810,4 +813,16 @@ func (e *Engine) RemoveGitKey(ctx context.Context, name, keyName string) ([]prot
 		})
 	}
 	return e.gitKeyList(ctx, name)
+}
+
+func (e *Engine) repositoryRemoval(ctx context.Context, name, repository string) (protocol.RemovalTarget, error) {
+	if err := checkRepositoryName(repository); err != nil {
+		return protocol.RemovalTarget{}, err
+	}
+	if _, _, err := e.gitRequest(ctx, name); err != nil {
+		return protocol.RemovalTarget{}, err
+	}
+	records, err := e.store.repositories(ctx, name)
+	present := slices.ContainsFunc(records, func(r repositoryRecord) bool { return r.Name == repository })
+	return protocol.RemovalTarget{Name: repository, Present: present}, err
 }

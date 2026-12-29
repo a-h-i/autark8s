@@ -15,6 +15,14 @@ type EngineClient struct {
 	socket socket
 }
 
+const RemovedHeader = "Autark8s-Removed"
+
+// OnNothingRemoved returns a client that reports a successful removal of an absent target.
+func (c EngineClient) OnNothingRemoved(report func()) *EngineClient {
+	c.socket.nothingRemoved = report
+	return &c
+}
+
 // NewEngineClient returns a client of the engine on a Unix domain socket.
 func NewEngineClient(socket string) *EngineClient {
 	return &EngineClient{socket: newSocket(socket)}
@@ -280,4 +288,20 @@ func (c *EngineClient) AddUser(ctx context.Context, namespace, name string, spec
 func (c *EngineClient) RemoveUser(ctx context.Context, namespace, name string) ([]User, error) {
 	var out UserList
 	return out.Users, c.socket.do(ctx, http.MethodDelete, UserPath(namespace, name), nil, &out)
+}
+
+// RemovalTarget names a validated target, including one whose removal is unfinished.
+type RemovalTarget struct {
+	Name    string `json:"name"`
+	Present bool   `json:"present"`
+}
+
+func (c *EngineClient) RepositoryRemoval(ctx context.Context, namespace, name string) (RemovalTarget, error) {
+	var out RemovalTarget
+	return out, c.socket.do(ctx, http.MethodGet, RepositoryPath(namespace, name), nil, &out)
+}
+
+func (c *EngineClient) ZoneRemoval(ctx context.Context, namespace, name string) (RemovalTarget, error) {
+	var out RemovalTarget
+	return out, c.socket.do(ctx, http.MethodGet, ZonePath(namespace, name), nil, &out)
 }

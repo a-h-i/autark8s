@@ -14,6 +14,7 @@ import (
 	"strings"
 
 	"github.com/a-h-i/autark8s/dev-platform/internal/iproute"
+	"github.com/a-h-i/autark8s/dev-platform/internal/serve"
 	"github.com/a-h-i/autark8s/dev-platform/protocol"
 )
 
@@ -202,6 +203,9 @@ func (e *Engine) RemoveVSwitch(ctx context.Context, id string) error {
 	defer e.mu.Unlock()
 	v, found, err := e.store.vswitch(ctx, id)
 	if err != nil || !found {
+		if err == nil {
+			serve.NothingRemoved(ctx)
+		}
 		return err
 	}
 	if err := e.removeVSwitch(ctx, v); err != nil {

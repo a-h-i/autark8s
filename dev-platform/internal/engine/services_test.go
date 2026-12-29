@@ -1151,3 +1151,18 @@ func TestADNSStartWithoutTheNetworkDaemonLeavesTheACMEServiceRunning(t *testing.
 		t.Errorf("the ACME service is %s", s.State)
 	}
 }
+
+func TestZoneRemovalPreview(t *testing.T) {
+	w := newWorld(t)
+	w.mustCreate("dev", "198.51.100.1/24")
+	w.mustZone("dev", "lab")
+	for _, name := range []string{"lab", labZone} {
+		target, err := w.client.ZoneRemoval(t.Context(), "dev", name)
+		if err != nil || !target.Present || target.Name != labZone {
+			t.Fatal(name, target, err)
+		}
+	}
+	if _, err := w.client.ZoneRemoval(t.Context(), "dev", devSuffix); code(err) != protocol.CodeRefused {
+		t.Fatal(err)
+	}
+}

@@ -69,7 +69,7 @@ var errUsage = errors.New("wrong arguments")
 // run carries out one command and returns its exit status: 0 done, 1 failed, 2 used wrongly, 128 and the signal's
 // number when a signal ended it.
 func run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
-	line := &commandLine{stdout: stdout, stderr: stderr}
+	line := &commandLine{input: terminalInput(stderr), stdout: stdout, stderr: stderr}
 	root := line.tree()
 	args = longFlags(root, args)
 	if flag := flagBeforeCommand(root, args); flag != "" {
@@ -96,6 +96,10 @@ func (l *commandLine) carryOut(cmd *cobra.Command, send request, names []string)
 	var usageErr *usageError
 	client := protocol.NewEngineClient(socket)
 	err = chooseNamespace(ctx, cmd, client)
+	if err == nil && cmd.Name() == "rm" {
+		client = client.OnNothingRemoved(func() { fmt.Fprintln(stderr, "nothing removed") })
+		send = l.confirmRemoval(cmd, send)
+	}
 	var answer reply
 	if err == nil {
 		answer, err = send(ctx, client, names)

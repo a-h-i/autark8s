@@ -20,6 +20,7 @@ import (
 // commandLine is one run of the command: where it prints, and the status it ends with.
 type commandLine struct {
 	stdout, stderr io.Writer
+	input          io.Reader
 	status         int
 }
 
@@ -107,6 +108,12 @@ func unknownCommand(parent *cobra.Command, name string) error {
 func (l *commandLine) leaf(of noun, use, short, long string) *cobra.Command {
 	cmd := l.textLeaf(of, use, short, long)
 	cmd.Flags().Bool("json", false, "print JSON for scripts")
+	return cmd
+}
+
+func (l *commandLine) destructive(of noun, use, short, long string) *cobra.Command {
+	cmd := l.leaf(of, use+" [--yes] [--json]", short, long)
+	cmd.Flags().Bool("yes", false, "remove without asking")
 	return cmd
 }
 
@@ -256,7 +263,7 @@ func (l *commandLine) namespaces() *cobra.Command {
 			"List every namespace, and whether its network is on the workstation."),
 		l.leaf(of, "up <name> [--json]", "make a namespace's network again",
 			"Make a namespace's network again, as after a restart of the workstation."),
-		l.leaf(of, "rm <name> [--json]", "remove a namespace",
+		l.destructive(of, "rm <name>", "remove a namespace",
 			"Remove a namespace's servers, vSwitches and network, then the namespace."),
 	)
 	return group
@@ -282,8 +289,8 @@ func (l *commandLine) servers() *cobra.Command {
 		l.leaf(l.serverCommand, "start <id> [--json]", "start a server again", "Start a server again from its drives."),
 		l.leaf(l.serverCommand, "reset <id> [--json]", "reset a running server",
 			"Reset a running server without asking its guest, as a provider's hardware reset does."),
-		l.leaf(l.serverCommand, "rm <id> [--json]", "remove a server",
-			"Stop a server and remove it with its drives and uplink, detached from every vSwitch."),
+		l.destructive(l.serverCommand, "rm <id>", "remove a server",
+			"Cut power immediately and remove the server with its drives and uplink, detached from every vSwitch."),
 	)
 	return group
 }
@@ -325,7 +332,7 @@ func (l *commandLine) services() *cobra.Command {
 		l.leaf(serviceCommand, "start "+kinds+" --namespace <name> [--json]", "start a service",
 			"Start a namespace's service, making its network first when it is missing. The first start of any but\n"+
 				"dns makes it; s3, registry and oidc start the ACME service too, and make it when the namespace has none."),
-		l.leaf(serviceCommand, "rm git|acme|s3|registry|oidc --namespace <name> [--json]", "remove a service and what it holds",
+		l.destructive(serviceCommand, "rm git|acme|s3|registry|oidc --namespace <name>", "remove a service and what it holds",
 			"Remove a namespace's Git service with its repositories and keys, its ACME service with its CA and accounts,\n"+
 				"its S3 service with its buckets and key pair, its registry with what it holds, or its\n"+
 				"OIDC service with its users and signing key."),
@@ -340,7 +347,7 @@ func (l *commandLine) zones() *cobra.Command {
 			"Add a zone under the namespace's suffix, which namespace ls shows and which is a zone from the start:\n"+
 				"relative to it, such as lab, or in full."),
 		l.leaf(zoneCommand, "ls --namespace <name> [--json]", "list zones", "List a namespace's zones, its suffix first."),
-		l.leaf(zoneCommand, "rm <name> --namespace <name> [--json]", "remove a zone", "Remove a zone and every record in it."),
+		l.destructive(zoneCommand, "rm <name> --namespace <name>", "remove a zone", "Remove a zone and every record in it."),
 	)
 	return group
 }
@@ -365,7 +372,7 @@ func (l *commandLine) repositories() *cobra.Command {
 		l.leaf(repoCommand, "add <name> --namespace <name> [--json]", "add a repository",
 			fmt.Sprintf("Add a repository, pushed to and cloned from at ssh://git@<gateway>:%d/<name>.git.", gitPort)),
 		l.leaf(repoCommand, "ls --namespace <name> [--json]", "list repositories", "List a namespace's repositories."),
-		l.leaf(repoCommand, "rm <name> --namespace <name> [--json]", "remove a repository", "Remove a repository and its history."),
+		l.destructive(repoCommand, "rm <name> --namespace <name>", "remove a repository", "Remove a repository and its history."),
 	)
 	return group
 }

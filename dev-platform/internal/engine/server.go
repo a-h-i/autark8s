@@ -147,6 +147,9 @@ func NewHandler(e *Engine) http.Handler {
 		zones, err := e.AddZone(r.Context(), r.PathValue("name"), r.PathValue("zone"))
 		return protocol.ZoneList{Zones: zones}, err
 	})
+	routes.Handle("GET /v1/namespaces/{name}/zones/{zone}", func(r *http.Request) (any, error) {
+		return e.zoneRemoval(r.Context(), r.PathValue("name"), r.PathValue("zone"))
+	})
 	routes.Handle("DELETE /v1/namespaces/{name}/zones/{zone}", func(r *http.Request) (any, error) {
 		zones, err := e.RemoveZone(r.Context(), r.PathValue("name"), r.PathValue("zone"))
 		return protocol.ZoneList{Zones: zones}, err
@@ -158,6 +161,9 @@ func NewHandler(e *Engine) http.Handler {
 	routes.Handle("PUT /v1/namespaces/{name}/repositories/{repository}", func(r *http.Request) (any, error) {
 		repositories, err := e.AddRepository(r.Context(), r.PathValue("name"), r.PathValue("repository"))
 		return protocol.RepositoryList{Repositories: repositories}, err
+	})
+	routes.Handle("GET /v1/namespaces/{name}/repositories/{repository}", func(r *http.Request) (any, error) {
+		return e.repositoryRemoval(r.Context(), r.PathValue("name"), r.PathValue("repository"))
 	})
 	routes.Handle("DELETE /v1/namespaces/{name}/repositories/{repository}", func(r *http.Request) (any, error) {
 		repositories, err := e.RemoveRepository(r.Context(), r.PathValue("name"), r.PathValue("repository"))

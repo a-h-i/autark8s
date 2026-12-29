@@ -677,3 +677,18 @@ func TestStoppingAFailedGitServiceClearsItsFailure(t *testing.T) {
 		t.Errorf("stopped: %+v, %v", s, err)
 	}
 }
+
+func TestRemovalPreviewIncludesAnInterruptedRepository(t *testing.T) {
+	w := newWorld(t)
+	w.mustCreate("dev", "198.51.100.1/24")
+	w.startGit("dev")
+	w.mustRepo("dev", "app")
+	w.containers.git.cut(1)
+	if _, err := w.client.RemoveRepository(t.Context(), "dev", "app"); err == nil || !strings.Contains(err.Error(), "marked as removed") {
+		t.Fatal(err)
+	}
+	target, err := w.client.RepositoryRemoval(t.Context(), "dev", "app")
+	if err != nil || !target.Present || target.Name != "app" {
+		t.Fatal(target, err)
+	}
+}

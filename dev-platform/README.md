@@ -669,12 +669,14 @@ One private CA per user's engine, shared by all of the user's namespaces, whose 
 | Remove a service           | `DELETE /v1/namespaces/{name}/services/{kind}`          | none                                           | 204; `refused` for `dns`      |
 | List a namespace's zones   | `GET /v1/namespaces/{name}/zones`                       | none                                           | `{"zones":[…]}`               |
 | Add a zone                 | `PUT /v1/namespaces/{name}/zones/{zone}`                | none                                           | `{"zones":[…]}`               |
+| Check a zone               | `GET /v1/namespaces/{name}/zones/{zone}`                | none                                           | The removal target            |
 | Remove a zone              | `DELETE /v1/namespaces/{name}/zones/{zone}`             | none                                           | `{"zones":[…]}`               |
 | List A records             | `GET /v1/namespaces/{name}/records`                     | none                                           | `{"records":[…]}`             |
 | Add an address             | `PUT /v1/namespaces/{name}/records/{record}`            | `{"address":"198.51.100.21"}`                  | The record change             |
 | Remove all addresses       | `DELETE /v1/namespaces/{name}/records/{record}`         | none                                           | The record change             |
 | List the repositories      | `GET /v1/namespaces/{name}/repositories`                | none                                           | `{"repositories":[…]}`        |
 | Add a repository           | `PUT /v1/namespaces/{name}/repositories/{repo}`         | none                                           | `{"repositories":[…]}`        |
+| Check a repository         | `GET /v1/namespaces/{name}/repositories/{repo}`         | none                                           | The removal target            |
 | Remove a repository        | `DELETE /v1/namespaces/{name}/repositories/{repo}`      | none                                           | `{"repositories":[…]}`        |
 | List the Git keys          | `GET /v1/namespaces/{name}/git-keys`                    | none                                           | `{"keys":[…]}`                |
 | Add a Git key              | `PUT /v1/namespaces/{name}/git-keys/{key}`              | `{"key":"ssh-ed25519 AAAA…","access":"read"}`  | `{"keys":[…]}`                |
@@ -695,6 +697,8 @@ A namespace is `{"name":"dev","gateways":["198.51.100.1/24"],"state":"created","
 A server's request is `{"namespace":"dev","name":"web-1","image":"/images/debian-13.qcow2","description":{"cpu":"Intel Core i7-6700","memory_gib":16,"drives":[{"type":"nvme","capacity_gib":512}]},"address":"198.51.100.10","resolver":"1.1.1.1","ssh_keys":["ssh-ed25519 AAAA… me@example"]}`; `resolver` and either `name` or `address` may be left out. When given only a name for identification, the engine keeps that server's address or picks the first free address in gateway order. A server is its request with its hardware in place of the description, and `id`, `gateway` (the namespace's, with its prefix length), `state` (`creating`, `created` or `removing`), `vm` (the state systemd shows), `unit`, `uplink`, `files` and `vswitches` (the IDs of the vSwitches it is attached to). Its hardware is `{"cpu":"Intel Core i7-6700","cpu_shown":"Intel(R) Core(TM) i7-6700 CPU @ 3.40GHz","cores":4,"threads_per_core":2,"memory_mib":16384,"drives":[{"type":"nvme","capacity_gib":512,"serial":"SRV-7F3A-0"}],"mac":"02:00:00:00:00:01"}`, in the server itself; a server made by version 0.1.0 has no `cpu` or `cpu_shown`, and its drives may have a `model`. A client accepts a `state` or `vm` it does not know. The same create again answers the server it made, finishing it and starting it: the server its namespace holds by that name or, without a name, at that address. Another request for a taken name or address is refused, naming the server that holds it.
 
 A vSwitch's request is `{"namespace":"dev","name":"private","vlan":4000,"gateways":["192.0.2.1/24"]}`; `name` may be left out. A vSwitch is its request with `id`, `state` (`creating`, `created` or `removing`), `servers` (the IDs of the servers attached to it) and `interface` (its VLAN interface in the namespace's network, left out while it is not there). An attachment is a sub-resource of the vSwitch, named by the server's ID: `PUT` makes it and `DELETE` takes it away, each safe to repeat, and each answers the vSwitch.
+
+A removal target is `{"name":"app","present":true}`. A zone has its full name. A repository whose removal was interrupted is still present until the service deletes it. A successful DELETE of an absent target carries `Autark8s-Removed: false`, except for DNS records, whose answer carries `changed`.
 
 A record is `{"name":"k8s.demo.dev.u1000.autark8s.internal","address":"198.51.100.21"}`. A record change always answers with the full name, as in `{"name":"k8s.demo.dev.u1000.autark8s.internal","changed":true}`. A removal also gives the addresses it removed in `"removed":["198.51.100.21"]`. Repeating either operation gives `"changed":false`.
 
@@ -740,7 +744,7 @@ autark8s-dev server create --image ~/images/debian-13-genericcloud-amd64.qcow2
 autark8s-dev namespace create <name> [--gateway <address/prefix> ...] [--json]
 autark8s-dev namespace ls [--json]
 autark8s-dev namespace up <name> [--json]
-autark8s-dev namespace rm <name> [--json]
+autark8s-dev namespace rm <name> [--yes] [--json]
 
 autark8s-dev server create [--namespace <name>] [--name <name>] --image <path-or-https-url> [--image-checksum <hex>] \
   [--description <file>] [--address <address>] [--ssh-key <public key file> ...] [--resolver <address>] [--no-wait] [--json]
@@ -750,7 +754,7 @@ autark8s-dev server console <id> [-f]
 autark8s-dev server stop <id> [--json]
 autark8s-dev server start <id> [--json]
 autark8s-dev server reset <id> [--json]
-autark8s-dev server rm <id> [--json]
+autark8s-dev server rm <id> [--yes] [--json]
 
 autark8s-dev vswitch create [--namespace <name>] [--name <name>] --vlan <ID> --gateway <address/prefix> [--gateway ...] [--json]
 autark8s-dev vswitch ls [--namespace <name>] [--json]
@@ -764,11 +768,11 @@ autark8s-dev service show dns|git|acme|s3|registry|oidc [--namespace <name>] [--
 autark8s-dev service logs dns|git|acme|s3|registry|oidc [--namespace <name>] [-f]
 autark8s-dev service stop dns|git|acme|s3|registry|oidc [--namespace <name>] [--json]
 autark8s-dev service start dns|git|acme|s3|registry|oidc [--namespace <name>] [--json]
-autark8s-dev service rm git|acme|s3|registry|oidc --namespace <name> [--json]
+autark8s-dev service rm git|acme|s3|registry|oidc --namespace <name> [--yes] [--json]
 
 autark8s-dev zone add <zone> [--namespace <name>] [--json]
 autark8s-dev zone ls [--namespace <name>] [--json]
-autark8s-dev zone rm <zone> --namespace <name> [--json]
+autark8s-dev zone rm <zone> --namespace <name> [--yes] [--json]
 
 autark8s-dev record add <name> <address> [--namespace <name>] [--json]
 autark8s-dev record ls [--namespace <name>] [--json]
@@ -776,7 +780,7 @@ autark8s-dev record rm <name> --namespace <name> [--json]
 
 autark8s-dev repo add <name> [--namespace <name>] [--json]
 autark8s-dev repo ls [--namespace <name>] [--json]
-autark8s-dev repo rm <name> --namespace <name> [--json]
+autark8s-dev repo rm <name> --namespace <name> [--yes] [--json]
 
 autark8s-dev git-key add <name> [--namespace <name>] --key <public key file> --access read|write [--json]
 autark8s-dev git-key ls [--namespace <name>] [--json]
@@ -892,6 +896,9 @@ autark8s-dev vswitch attach vsw-91c2 srv-7f3a
 ssh root@198.51.100.10 'dev=$(grep -lx 02:00:00:00:00:01 /sys/class/net/*/address | cut -d/ -f5) && ip link add link "$dev" name vsw type vlan id 4000 && ip address add 10.10.0.10/24 dev vsw && ip link set vsw up'
 ```
 
+- **Before removing data**, `namespace rm`, `server rm`, `service rm`, `repo rm` and `zone rm` list what goes with it and ask when standard input and standard error are terminals. Only `y` or `yes` confirms. Use `--yes` to skip the question. A namespace with only its network, vSwitches and default DNS zone (including its records) goes without a question. Any server, extra zone or optional service counts, even stopped.
+- **Keep other writers out during removal.** The command checks the list again after a yes. Changes after a check, replacement under the same name and writes inside a service can go unseen. Git lists recorded repositories only, and stopped S3 cannot list buckets. Removing either service deletes everything it holds.
+- **An absent target** still gives exit status 0 and a notice on standard error.
 - `namespace ls` prints a table of each namespace's name, gateways, suffix and status: `up`, `down` (its network or its link is gone) or `creating`.
 - `server console <id>` prints the last 100 lines of the serial console. If the VM failed, the command first shows its journal, since the console may still show an earlier boot. `service logs dns --namespace dev` prints the last 100 journal entries of the DNS service, even after it fails or stops. Use the same command with another service kind for its log. Add `-f` to follow either until Ctrl+C. Both print text only. The command reads your own journal or console file and drops terminal controls. **Logs can contain secrets.** Check the output before sharing it.
 - `server ls` prints a table of each server's ID, name, namespace, address, hardware in short, and status: the VM's state, or `creating` or `removing`. `server show` prints every field of one server, with its unit, uplink, files, console and vSwitches, and the MAC address and serials the engine made: the guest finds its uplink by the one, and its drives' names end in the others.
