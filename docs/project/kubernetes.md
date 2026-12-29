@@ -17,16 +17,17 @@ kubernetes/
     ├── lb-pools.yaml            generated: one entry per public address block of the cluster
     ├── controllers/             CRDs, operators and controllers
     │   ├── adi-bridge-tsig.sops.yaml
-    │   │                        generated: TSIG keys for each DNS provider, when DNS writer files and certificates.issuers exist
+    │   │                        generated: TSIG keys for each DNS provider, when DNS writer files and opted-in ACME issuers (in topology/clusters/<cluster>.yaml) exist
     │   └── generated/           generated: Alloy, its signals and its writer, while the project has an ingest;
     │                            TopoLVM and its storage classes, while a node has a data disk;
     │                            trust-manager and your roots, while autark8s.yaml names one;
     │                            external-dns-<provider> and bridge.yaml, while the cluster has DNS writer files;
-    │                            the RFC 2136 ADI bridge, when certificates.issuers is also declared
+    │                            the RFC 2136 ADI bridge, when DNS writer files and opted-in ACME issuers also exist
     ├── configs/                 cluster-wide resources: issuers, the Gateway, alerts, RBAC
     │   ├── adi-bridge-tsig.sops.yaml
-    │   │                        generated: the same TSIG keys for cert-manager's solvers, when DNS writer files and certificates.issuers exist
-    │   └── generated/           generated: clusterissuers.yaml and its ADI network policy, when DNS writer files and certificates.issuers exist
+    │   │                        generated: the same TSIG keys for cert-manager's solvers, when DNS writer files and opted-in ACME issuers exist
+    │   └── generated/           generated: clusterissuers.yaml for selfsigned or opted-in ACME issuers with DNS writer files;
+    │                            the ADI network policy, only when DNS writer files and opted-in ACME issuers exist
     └── apps/                    the apps the cluster runs
 ```
 
