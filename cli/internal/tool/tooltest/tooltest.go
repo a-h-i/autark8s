@@ -27,11 +27,13 @@ func Run(m *testing.M) int {
 	return m.Run()
 }
 
-// talosctl is a script around the real talosctl, which takes half a second of CPU for new secrets: it makes them once
-// for the same arguments, and every later call gets the same ones.
+// talosctl is a script around the real talosctl, which takes half a second of CPU for new secrets: it keeps those it made
+// for a Talos version, and later calls get the same ones. Calls that start before the first one ends make their own.
 const talosctl = `#!/bin/sh
-[ "$1 $2" = "gen secrets" ] || exec '%[1]s' "$@"
-made='%[2]s'/$(printf %%s "$*" | tr -c 'A-Za-z0-9.' _)
+case "$*" in
+"gen secrets --talos-version "*" -o -") made='%[2]s'/secrets-$4 ;;
+*) exec '%[1]s' "$@" ;;
+esac
 if [ ! -e "$made" ]; then
 	'%[1]s' "$@" >"$made.$$" || exit
 	mv "$made.$$" "$made"
