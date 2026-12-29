@@ -91,17 +91,18 @@ What is on the drive doesn't refuse it. **The run without `--apply` lists what w
 
 **Arrays and volume groups can come up from a used drive by themselves.** The kernel's stack in sysfs, from the drive's partitions upwards, shows which. Everything there is the used drive's, unless one of these holds:
 
-| It is this host's, and the run is refused, when                                               | Read from                                                                                  |
-| --------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------ |
-| anything of it is mounted, swapped to or held open                                            | sysfs, `/proc/self/mountinfo`, `/proc/swaps`, the open count of each mapping               |
-| an array started on it, or a volume group on it, also has a part on another drive here        | the array's UUID on each partition of every drive; `pvs --devicesfile ''` over every drive |
-| an array on it, running or `inactive`, has its UUID in `/etc/mdadm.conf`                      | `mdadm --detail`                                                                           |
-| a physical volume on it is in LVM's devices file                                              | `/etc/lvm/devices/system.devices`, by its PVID, where there is one                         |
-| a volume group on it has a name of the host file, and no other drive has a group of that name | the host file, LVM by UUID                                                                 |
+| It is this host's, and the run is refused, when                                                                | Read from                                                                                  |
+| -------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------ |
+| anything of it is mounted, swapped to or held open                                                             | sysfs, `/proc/self/mountinfo`, `/proc/swaps`, the open count of each mapping               |
+| an array started on it, or a volume group on it, also has a part on another drive here                         | the array's UUID on each partition of every drive; `pvs --devicesfile ''` over every drive |
+| an array on it, running or `inactive`, has its UUID in `/etc/mdadm.conf`                                       | `mdadm --detail`                                                                           |
+| a physical volume on it is in LVM's devices file                                                               | `/etc/lvm/devices/system.devices`, by its PVID, where there is one                         |
+| a volume group on it has a name of the host file, and no drive of the host file has another group of that name | the host file, LVM by UUID                                                                 |
 
 - **Looking takes every drive, changing only the named one.** Asked of one drive, LVM calls a volume on the next one missing. So who belongs to a group is read over all drives, without the devices file. A member counts as absent only when every drive was read, and otherwise the run is refused. Only then `vgchange -an --devices <pv> --select vg_uuid=<uuid>` gets the one device and the UUID.
-- **A name alone makes nothing ours.** The UUID tells two groups apart. Shown in a VM.
-- **The last row is the case that can't be told:** the only group of that name may be the host's own, or the host's own may be on a volume that is still locked. The run names the UUID, and says to start the host's own first or to erase the drive by the procedure.
+- **A name alone makes nothing ours.** The UUID tells two groups apart. Shown in a VM. Only a group on the good drive or on another drive of the host file shows that the host's own is elsewhere: one on a second used drive does not.
+- **LVM's list has to have every group that runs here,** which the kernel's own id of each volume names. A list without one is no answer.
+- **The last row is the case that can't be told:** that group may be the host's own, or the host's own may be on a volume that is still locked. The run names the UUID, and says to start the host's own first or to erase the drive by the procedure.
 - **A host that `installimage` installed has no devices file** ([the facts](md-and-the-boot.md#removing-and-adding-a-member)). There a used drive's groups come up at the start, and one can come up in place of the host's own. It is erased when the host's own is seen on another drive. The command then names each group of the host file that isn't active, with [the procedure's step](../../docs/procedures/replace-a-mirrored-drive.md#3-the-provider-replaces-the-drive) that starts it by its UUID, and starts none.
 - **Active isn't in use,** but mounted is: a used drive's group that was mounted in place of the host's own is refused, and the refusal names the same step.
 - **An old copy of one of this host's arrays,** on the old drive put back unwiped, isn't in the running array. It is erased, when the good drive runs that array. When nothing runs it, the run is refused.

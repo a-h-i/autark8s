@@ -55,7 +55,9 @@ done:
 """
 
 import fcntl
+import json
 import os
+import re
 import subprocess
 import tempfile
 import time
@@ -145,6 +147,94 @@ class Host:
             "mounts": self._mounts(),
             "problems": self.problems,
         }
+
+    def read_for_new(self):
+        """Returns the reading with what only a drive to be filled needs. LVM looks at every drive for it."""
+        reading = self.read()
+        udev = self._udev()
+        for name, disk in reading["disks"].items():
+            table = udev.get(name, {})
+            disk["sector"] = self.number("sys/block", name, "queue/logical_block_size")
+            disk["guid"] = table.get("ID_PART_TABLE_UUID", "").lower()
+            disk["holders"] = self.names("sys/block", name, "holders")
+            for part in disk["partitions"]:
+                part["start"] = self.number("sys/block", name, part["name"], "start")
+                part["guid"] = udev.get(part["name"], {}).get("ID_PART_ENTRY_UUID", "").lower()
+                part["holders"] = self.names("sys/block", name, part["name"], "holders")
+        opened = self._open_counts() if reading["mappings"] else {}
+        for name, mapping in reading["mappings"].items():
+            mapping["uuid"] = self.text("sys/block", name, "dm/uuid") or ""
+            mapping["open"] = opened.get(name)
+            if mapping["open"] is None:
+                self.problems.append(f"dmsetup info: it does not say how often {name} is open")
+        reading["mounted"] = self._mounted()
+        reading["swaps"] = self._swaps()
+        reading["mdadm_conf"] = self._mdadm_conf()
+        reading["lvm"] = {"volumes": self._volumes(), "devices_file": self._devices_file()}
+        listed = [volume["group_uuid"].replace("-", "") for volume in reading["lvm"]["volumes"]]
+        for name, mapping in reading["mappings"].items():
+            # The kernel's id of an LVM mapping is LVM-, the UUID of its group and its own.
+            if mapping["uuid"].startswith("LVM-") and mapping["uuid"][4:36] not in listed:
+                self.problems.append(f"pvs: it leaves out the group of {mapping['name']}, which runs here")
+        return reading
+
+    def _open_counts(self):
+        command = ["dmsetup", "info", "-c", "--noheadings", "--separator", " ", "-o", "blkdevname,open"]
+        rc, out, err = self.run(command)
+        rows = [line.split() for line in out.splitlines()]
+        if rc != 0 or not all(len(row) == 2 and row[1].isdigit() for row in rows):
+            self.problems.append(f"dmsetup info: {err.strip() or 'it is not a list of counts'}")
+            return {}
+        return {name: int(count) for name, count in rows}
+
+    def _swaps(self):
+        """Returns the kernel names of the devices the host swaps to."""
+        lines = (self.text("proc/swaps") or "").splitlines()
+        if not lines or not lines[0].startswith("Filename"):
+            self.problems.append(f"{self.path('proc/swaps')}: it is not a list of swaps")
+        return [self._kernel_name(line.split()[0]) for line in lines[1:] if line.startswith("/dev/")]
+
+    def _mdadm_conf(self):
+        """Returns the UUIDs of the arrays the host names as its own."""
+        text = self.text("etc/mdadm.conf") or ""
+        found = [_plain(uuid) for uuid in re.findall(r"(?im)^\s*ARRAY\b.*\bUUID=([0-9a-f:]+)", text)]
+        if not found:
+            self.problems.append(f"{self.path('etc/mdadm.conf')}: it names no array")
+        return found
+
+    def _volumes(self):
+        """Returns each LVM volume of every drive, also of those LVM was told to pass over."""
+        columns = ("pv_name", "pv_uuid", "vg_name", "vg_uuid")
+        rc, out, err = self.run(["pvs", "--devicesfile", "", "--reportformat", "json", "-o", ",".join(columns)])
+        try:
+            rows = [[row[column] for column in columns] for row in json.loads(out)["report"][0]["pv"]]
+        except (ValueError, KeyError, IndexError, TypeError):
+            rows = None
+        if rc != 0 or rows is None:
+            self.problems.append(f"pvs: {err.strip() or 'it is not a list of volumes'}")
+            return []
+        return [
+            {
+                # LVM lists a volume that it can't find as [unknown].
+                "device": self._kernel_name(device) if device.startswith("/dev/") else "",
+                "uuid": volume.replace("-", ""),
+                "group": group,
+                "group_uuid": group_uuid,
+            }
+            for device, volume, group, group_uuid in rows
+        ]
+
+    def _devices_file(self):
+        """Returns the ids of the volumes in LVM's devices file, or None on a host without one."""
+        if not os.path.exists(self.path("etc/lvm/devices/system.devices")):
+            return None
+        found = re.findall(r"\bPVID=(\w+)", self.text("etc/lvm/devices/system.devices") or "")
+        if not found:
+            self.problems.append(f"{self.path('etc/lvm/devices/system.devices')}: it names no volume")
+        return found
+
+    def _kernel_name(self, device):
+        return os.path.basename(os.path.realpath(self.path(device[1:])))
 
     def _is_disk(self, name):
         """Says whether a block device is a drive: it has hardware below it, and isn't one path of several to it."""
@@ -256,7 +346,14 @@ class Host:
 
     def _mounts(self):
         """Returns the kernel name of the block device mounted at each place."""
-        mounts = {}
+        mounts = {target: source for source, target in self._mounted()}
+        if "/" not in mounts:
+            self.problems.append(f"{self.path('proc/self/mountinfo')}: it names no root")
+        return mounts
+
+    def _mounted(self):
+        """Returns each mount of a block device: its kernel name and the place."""
+        found = []
         for line in (self.text("proc/self/mountinfo") or "").splitlines():
             fields = line.split()
             if " - " not in line or len(fields) < 10:
@@ -264,10 +361,8 @@ class Host:
                 continue
             target, source = fields[4], fields[fields.index("-") + 2]
             if source.startswith("/dev/"):
-                mounts[target] = os.path.basename(os.path.realpath(self.path(source[1:])))
-        if "/" not in mounts:
-            self.problems.append(f"{self.path('proc/self/mountinfo')}: it names no root")
-        return mounts
+                found.append([self._kernel_name(source), target])
+        return found
 
 
 def same_drive(shown, link, disk):
