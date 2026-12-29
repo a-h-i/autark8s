@@ -124,7 +124,7 @@ What the values say:
 | an `audit` unlike `clusters`' |                    | that tenant's audit rule              |                      |
 | a cluster's own `traces`      |                    |                                       | that tenant's period |
 
-- **The project is the one source of a tenant's period.** The platform's files name no tenant: their `hosts` and `ci` overrides go. They keep the three store-wide values, since without one Mimir and Loki keep forever and Tempo's chart keeps a day, and the derived patch always states over them.
+- **The project is the one source of a tenant's period.** The platform's files name no tenant: their `hosts` and `ci` overrides go. They keep the three store-wide values, since without one Mimir and Loki keep forever and Tempo's chart keeps a day, and the rendered values always state over them.
 - **A tenant gets an audit rule of its own only when its audit period differs from `clusters`'.** With the same period it reads the default rule, and so does a person's patch of that rule.
 - **A period that becomes shorter is named by sync** before anything is written: the tenant, the signal, the old and the new period, and that data older than the new one is deleted for good once the change reaches the cluster. A cluster whose topology file is gone falls to `clusters`' periods, and is named the same way.
 - **An ingest outside the project:** nothing is derived. The commands warn that the stated retention has no effect here and refuse nothing, as a project may apply it elsewhere itself.
