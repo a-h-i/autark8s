@@ -1,0 +1,91 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+package main
+
+import (
+	"net/http"
+	"net/netip"
+	"slices"
+	"strings"
+	"testing"
+
+	"github.com/a-h-i/autark8s/dev-platform/protocol"
+)
+
+func TestStatus(t *testing.T) {
+	running := protocol.Server{ID: "srv-1", ServerOrder: protocol.ServerOrder{Name: "web", Address: netip.MustParseAddr("198.51.100.21")}, VM: protocol.VMRunning}
+	stopped := protocol.Server{ID: "srv-2", ServerOrder: protocol.ServerOrder{Name: "db"}, VM: protocol.VMStopped}
+	failed := protocol.Server{ID: "srv-3", VM: protocol.VMFailed}
+	requests := fakeEngine(t, func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/v1/namespaces/dev":
+			answer(dev)(w, r)
+		case "/v1/servers":
+			answer(protocol.ServerList{Servers: []protocol.Server{running, stopped, failed}})(w, r)
+		case "/v1/services":
+			answer(protocol.ServiceList{Services: []protocol.Service{
+				{Kind: "dns", State: "running", Address: "198.51.100.1:10053"},
+				{Kind: "acme", State: "running", Directory: "https://ca/directory"},
+				{Kind: "oidc", State: "stopped", Issuer: "https://issuer"},
+				{Kind: "s3", State: "failed", Endpoint: "https://s3", Address: "198.51.100.1:9000"},
+			}})(w, r)
+		}
+		if r.URL.Path != "/v1/namespaces/dev" && r.URL.Query().Get("namespace") != "dev" {
+			t.Errorf("unscoped request %s", r.URL)
+		}
+	})
+	status, out, stderr := cli("status", "--namespace", "dev")
+	want := `Namespace dev: up
+
+SERVERS
+ID NAME STATUS LOGIN
+srv-1 web running ssh root@198.51.100.21
+srv-2 db stopped
+srv-3 - failed
+
+SERVICES
+KIND STATUS ENDPOINT
+dns running 198.51.100.1:10053
+acme running https://ca/directory
+oidc stopped https://issuer
+s3 failed https://s3
+
+db is stopped: autark8s-dev server start srv-2
+srv-3 failed: autark8s-dev server console srv-3
+s3 failed: autark8s-dev service logs s3 --namespace dev
+`
+	lines := strings.Split(out, "\n")
+	for i, line := range lines {
+		lines[i] = strings.Join(strings.Fields(line), " ")
+	}
+	if status != 0 || stderr != "" || strings.Join(lines, "\n") != want {
+		t.Fatalf("exit %d, stdout %q, stderr %q", status, out, stderr)
+	}
+	if !slices.Equal(*requests, []sent{{"GET", "/v1/namespaces/dev", ""}, {"GET", "/v1/servers", ""}, {"GET", "/v1/services", ""}}) {
+		t.Errorf("sent %v", *requests)
+	}
+}
+
+func TestStatusOfDownNamespace(t *testing.T) {
+	fakeEngine(t, func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/v1/namespaces/dev" {
+			answer(protocol.Namespace{Name: "dev"})(w, r)
+			return
+		}
+		answer(struct{}{})(w, r)
+	})
+	status, out, stderr := cli("status", "--namespace", "dev")
+	want := `Namespace dev: down. Bring it up with autark8s-dev namespace up dev
+
+SERVERS
+No servers. Make one with autark8s-dev server create --image <path>
+
+SERVICES
+No services.
+`
+	if status != 0 || out != want || stderr != "" {
+		t.Fatalf("exit %d, stdout %q, stderr %q", status, out, stderr)
+	}
+}
