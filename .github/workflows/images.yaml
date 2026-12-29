@@ -1,8 +1,9 @@
 name: images
 # Builds every image under images/ and scans it with trivy (scripts/scan-image): on pull requests
 # that touch one, and daily, since advisories appear for an unchanged image.
-# Every finding goes to code scanning; a finding with a fixed version fails the job, except in
-# bsd-userland, which tests compatibility and is never released.
+# A finding with a fixed version fails the job, except in bsd-userland, which tests compatibility and
+# is never released; main's go to code scanning, the others are in the job's log.
+# GitHub rejects an upload once a repository has had 1,000,000 alerts, and no job here fails on that.
 on:
   push:
     branches: [main, "release/**"]
@@ -56,8 +57,9 @@ jobs:
           IMAGE_RUNTIME: docker
           IMAGE: ${{ matrix.image }}
         run: mise exec -- scripts/scan-image --sarif sarif "$IMAGE"
-      - if: ${{ !cancelled() && hashFiles(format('sarif/{0}.sarif', matrix.image)) != '' }}
+      - if: ${{ !cancelled() && github.ref == 'refs/heads/main' && hashFiles(format('sarif/{0}.sarif', matrix.image)) != '' }}
         uses: github/codeql-action/upload-sarif@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5
         with:
           sarif_file: sarif/${{ matrix.image }}.sarif
           category: image-${{ matrix.image }}
+          wait-for-processing: false
