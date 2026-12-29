@@ -1,6 +1,6 @@
 # Restoring OpenBao from a snapshot
 
-**Unverified:** no step here has been run against a cluster. The website leaves this page out until they have been. When verifying this draft, check replica rejoin after a restore: a replica restarting after restoring a snapshot has been observed to stall with `tls: unrecognized name` while its pod stays Ready.
+**Unverified:** no step here has been run against a cluster. The website leaves this page out until they have been.
 
 Replaces everything a cluster's OpenBao holds with a snapshot from the object store: after a rebuild, or after a lost Raft cluster. Every secret written since the snapshot is lost.
 
@@ -8,7 +8,6 @@ After a first start that failed half way, OpenBao stays sealed and has no admin,
 
 - **Needs:**
   - the cluster's OpenBao running and unsealed, through the same KMS key the snapshot was sealed with ([openbao.md](../../design/openbao.md#2-unseal));
-  - a snapshot without an API-created `stdout` audit device: restoring one under the declared audit configuration ends with no leader and no way to sign in ([openbao.md](../../design/openbao.md#8-choices));
   - the `admin` role at the operators' OpenID Connect provider;
   - read access to the snapshot bucket, and the `aws` and `bao` CLIs;
   - the cluster's kubeconfig (`eval "$(autark8s cluster kubeconfig <cluster>)"`).
