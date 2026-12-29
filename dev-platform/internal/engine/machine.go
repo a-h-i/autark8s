@@ -21,6 +21,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/a-h-i/autark8s/dev-platform/internal/qemu"
 	"github.com/a-h-i/autark8s/dev-platform/protocol"
 )
 
@@ -30,6 +31,10 @@ type Machines interface {
 	DriveTypes(ctx context.Context) ([]protocol.DriveType, error)
 	// Start runs QEMU with args as a unit inside a namespace's network; a failed unit of that name is forgotten first.
 	Start(ctx context.Context, unit string, in Entry, args []string) error
+	// Await waits until a started unit's QEMU answers on its QMP socket, which it does once it has opened all it was
+	// given; when the unit ends first, it fails with what QEMU said. A unit that has not answered when the wait ends is
+	// killed.
+	Await(ctx context.Context, unit, qmp string) error
 	// States reads each unit's state now; a unit systemd does not hold is stopped.
 	States(ctx context.Context, units []string) (map[string]protocol.VMState, error)
 	// Shutdown asks a VM's guest to shut down through its QMP socket; a VM that does not run is left alone.
@@ -78,7 +83,7 @@ func (v vms) States(ctx context.Context, ids []string) (map[string]protocol.VMSt
 }
 
 // Start starts a server's VM on its files, with the firmware its variables were made from, on its uplink's tap
-// inside its namespace's network.
+// inside its namespace's network, and returns once its QEMU runs. It marks the start in the console log.
 func (v vms) Start(ctx context.Context, id string, hardware protocol.Hardware, tap string, in Entry) error {
 	vars, err := os.Stat(v.files.vars(id))
 	if err != nil {
@@ -102,7 +107,13 @@ func (v vms) Start(ctx context.Context, id string, hardware protocol.Hardware, t
 		Console:   v.files.console(id),
 		QMP:       v.files.qmp(id),
 	}
-	return v.machines.Start(ctx, unit(id), in, machine.args())
+	if err := v.files.markStart(id, time.Now()); err != nil {
+		return err
+	}
+	if err := v.machines.Start(ctx, unit(id), in, machine.args()); err != nil {
+		return err
+	}
+	return v.machines.Await(ctx, unit(id), v.files.qmp(id))
 }
 
 // Stop asks one guest to shut down and cuts power on timeout or a failed request.
@@ -202,45 +213,12 @@ type Image struct {
 // Systemd runs VMs as transient units of the user's systemd session, with the workstation's QEMU.
 type Systemd struct{}
 
-// qemuPrograms are the paths distributions install QEMU at, the usual one first; the first one found runs.
-var qemuPrograms = []string{"qemu-system-x86_64", "/usr/libexec/qemu-kvm"}
-
-// qemuProgram is the path of the QEMU that runs the VMs.
-func qemuProgram() (string, error) {
-	for _, program := range qemuPrograms {
-		if path, err := exec.LookPath(program); err == nil {
-			return path, nil
-		}
-	}
-	return "", fail(protocol.CodeUnsupported, "QEMU is not installed: neither %s is there (install the package qemu-system-x86, or qemu-kvm)", strings.Join(qemuPrograms, " on the PATH nor "))
-}
-
 func (Systemd) DriveTypes(ctx context.Context) ([]protocol.DriveType, error) {
-	qemu, err := qemuProgram()
-	if err != nil {
-		return nil, err
-	}
-	out, err := exec.CommandContext(ctx, qemu, "-device", "help").Output()
-	var exit *exec.ExitError
-	switch {
-	case errors.As(err, &exit):
-		return nil, fail(protocol.CodeInternal, "%s -device help: %v: %s", qemu, err, strings.TrimSpace(string(exit.Stderr)))
-	case err != nil:
-		return nil, fail(protocol.CodeInternal, "%s -device help: %v", qemu, err)
-	}
-	has := func(device string) bool { return bytes.Contains(out, []byte(`name "`+device+`",`)) }
-	var types []protocol.DriveType
-	if has("nvme") {
-		types = append(types, protocol.DriveNVMe)
-	}
-	if has("ide-hd") && has("ich9-ahci") {
-		types = append(types, protocol.DriveSSD, protocol.DriveHDD)
-	}
-	return types, nil
+	return qemu.DriveTypes(ctx)
 }
 
 func (Systemd) Start(ctx context.Context, unit string, in Entry, args []string) error {
-	qemu, err := qemuProgram()
+	qemu, err := qemu.Program()
 	if err != nil {
 		return err
 	}
@@ -265,6 +243,82 @@ func runUnit(ctx context.Context, unit string, properties, command []string) err
 		"--property=Type=exec", "--property=NoNewPrivileges=yes",
 		"--property=SystemCallFilter=~io_uring_setup", "--property=SystemCallErrorNumber=ENOSYS",
 		"--property=KillSignal=SIGKILL", fmt.Sprintf("--property=TimeoutStopSec=%dms", unitStopLimit.Milliseconds())}, properties...), command)
+}
+
+// awaitLimit bounds the wait for a started QEMU to answer.
+var awaitLimit = 30 * time.Second
+
+// awaitPoll is how often a started QEMU is asked.
+const awaitPoll = 20 * time.Millisecond
+
+func (s Systemd) Await(ctx context.Context, unit, qmp string) error {
+	waiting, cancel := context.WithTimeout(ctx, awaitLimit)
+	defer cancel()
+	for {
+		// QEMU's main loop answers a command, and runs only once every drive and device is set up.
+		if qmpCommand(waiting, qmp, "query-status") == nil {
+			return nil
+		}
+		states, err := s.States(waiting, []string{unit})
+		if err == nil && (states[unit] == protocol.VMFailed || states[unit] == protocol.VMStopped) {
+			return fail(protocol.CodeInternal, "QEMU ended as %s started: %s(journalctl --user -u %s says more)", unit, lastWords(ctx, unit), unit)
+		}
+		select {
+		case <-waiting.Done():
+			return s.giveUp(ctx, unit)
+		case <-time.After(awaitPoll):
+		}
+	}
+}
+
+// giveUp kills a unit whose QEMU did not answer, so that the next start is a new one, and says why the wait ended.
+func (s Systemd) giveUp(ctx context.Context, unit string) error {
+	cut, cancel := context.WithTimeout(context.WithoutCancel(ctx), killTimeout)
+	defer cancel()
+	left := "its power was cut"
+	if err := s.Kill(cut, unit); err != nil {
+		left = fmt.Sprintf("its power could not be cut: %v", err)
+	}
+	if err := ctx.Err(); err != nil {
+		return fmt.Errorf("the request ended while the engine waited for QEMU to answer in %s, and %s: %w", unit, left, err)
+	}
+	return fail(protocol.CodeInternal, "QEMU did not answer within %s in %s, and %s (journalctl --user -u %s says more)", awaitLimit, unit, left, unit)
+}
+
+// journalLimit bounds the wait for the journal to hold what a unit that just ended wrote.
+const journalLimit = time.Second
+
+// lastWords is the end of what a failed unit's own processes wrote in its last run, with a space after it, or nothing
+// when the journal does not give it. It finds the run by its main process: the journal can lack the unit and the
+// invocation of a line whose process ended before the line was read.
+func lastWords(ctx context.Context, unit string) string {
+	ctx, cancel := context.WithTimeout(ctx, journalLimit)
+	defer cancel()
+	pid, err := lastRun(ctx, unit, "ExecMainPID")
+	if err != nil || pid == "" || pid == "0" {
+		return ""
+	}
+	since, err := lastRun(ctx, unit, "ExecMainStartTimestamp")
+	if err != nil || since == "" {
+		return ""
+	}
+	for ctx.Err() == nil {
+		out, _ := exec.CommandContext(ctx, "journalctl", "--user", "--quiet", "--no-pager", "--output=cat", "--lines=5", "--since="+since, "_PID="+pid).Output()
+		if words := strings.TrimSpace(string(out)); words != "" {
+			return words + " "
+		}
+		select {
+		case <-ctx.Done():
+		case <-time.After(awaitPoll):
+		}
+	}
+	return ""
+}
+
+// lastRun reads one property of a unit's last run, a time as seconds since the epoch.
+func lastRun(ctx context.Context, unit, property string) (string, error) {
+	out, err := exec.CommandContext(ctx, "systemctl", "--user", "show", "--timestamp=unix", "--property="+property, "--value", "--", unit).Output()
+	return strings.TrimSpace(string(out)), err
 }
 
 func (Systemd) States(ctx context.Context, units []string) (map[string]protocol.VMState, error) {

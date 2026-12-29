@@ -1,5 +1,5 @@
 # A host: what the server is, and what it offers the VMs.
-name: {{ .Name }}
+name: {{ name .Name }}
 region: {{ .Region }}{{ if .ProviderID }}
 provider_id: {{ .ProviderID }}{{ end }}
 address: {{ .Address }}

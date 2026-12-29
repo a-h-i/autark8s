@@ -457,6 +457,8 @@ type fakeMachines struct {
 	ignoreShutdown bool
 	// startFailure: the answer to every start.
 	startFailure error
+	// endsAtOnce: what QEMU says as it ends right after a start, while systemd still shows its unit running.
+	endsAtOnce string
 	// whenStarting runs as a VM's unit is started.
 	whenStarting func(unit string)
 	// shutdownFailure: the answer to every request to shut a guest down, as from a QMP socket that does not answer.
@@ -505,6 +507,16 @@ func (m *fakeMachines) Start(ctx context.Context, unit string, in Entry, args []
 	m.starts++
 	m.vms[unit] = &fakeVM{state: protocol.VMRunning, in: in, args: args}
 	return nil
+}
+
+func (m *fakeMachines) Await(_ context.Context, unit, _ string) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.endsAtOnce == "" {
+		return nil
+	}
+	m.vms[unit].state = protocol.VMFailed
+	return errors.New(m.endsAtOnce)
 }
 
 func (m *fakeMachines) States(_ context.Context, units []string) (map[string]protocol.VMState, error) {
@@ -898,6 +910,8 @@ type fakeContainers struct {
 	whenStarted func(unit string)
 	// whenStopping, when set, is called with each unit as its stop begins.
 	whenStopping func(unit string)
+	// unstoppable is a unit whose stop fails and leaves it as it was.
+	unstoppable string
 	// whenAsked, when set, is called as a DNS service is asked whether it answers.
 	whenAsked func()
 	// unreadable, when set, is a unit whose state can't be read.
@@ -1054,6 +1068,9 @@ func (c *fakeContainers) Stop(ctx context.Context, unit string) error {
 	defer c.mu.Unlock()
 	if c.whenStopping != nil {
 		c.whenStopping(unit)
+	}
+	if unit == c.unstoppable {
+		return errors.New("systemctl --user stop: exit status 1")
 	}
 	if ctx.Err() != nil {
 		return ctx.Err()

@@ -170,8 +170,8 @@ func TestThePoolsAndVMsOfTheTypedCluster(t *testing.T) {
 	root := t.TempDir()
 	for path, text := range map[string]string{
 		"autark8s.yaml":                     "",
-		"topology/clusters/ci.yaml":         "node_pools: { runners: { nodes: { ci-runner: {}, '$(id)': {} } }, controlplane: { nodes: { ci-control: {} } }, 'a b': {} }\n",
-		"topology/clusters/production.yaml": "node_pools: { workers: { nodes: { production-worker: {} } } }\n",
+		"topology/clusters/ci.yaml":         "name: ci\nnode_pools: { runners: { nodes: { ci-runner: {}, '$(id)': {} } }, controlplane: { nodes: { ci-control: {} } }, 'a b': {} }\n",
+		"topology/clusters/production.yaml": "name: production\nnode_pools: { workers: { nodes: { production-worker: {} } } }\n",
 	} {
 		if err := os.MkdirAll(filepath.Join(root, filepath.Dir(path)), 0o755); err != nil {
 			t.Fatal(err)

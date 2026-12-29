@@ -36,9 +36,6 @@ func NoHostFile(host string) error {
 	return fmt.Errorf("no host file for %s: %s", host, filepath.ToSlash(HostFile("", host)))
 }
 
-// NotAHostName is the error for a name no host can have.
-func NotAHostName(name string) error { return fmt.Errorf("%q is not a host's name", name) }
-
 // VSwitchFile is the path of the vSwitch's topology file in the project at root.
 func VSwitchFile(root, vswitch string) string {
 	return filepath.Join(root, "topology", "vswitches", vswitch+".yaml")
@@ -46,11 +43,6 @@ func VSwitchFile(root, vswitch string) string {
 
 // HostsDir is the folder of the host topology files in the project at root; an empty root gives the path relative to the project.
 func HostsDir(root string) string { return filepath.Join(root, "topology", "hosts") }
-
-// IsName reports whether name is one plain path element, so a path built from it stays in its folder.
-func IsName(name string) bool {
-	return name == filepath.Base(name) && name != "." && name != ".." && name != string(filepath.Separator)
-}
 
 // TofuDir is the cluster's OpenTofu root in the project at root; an empty root gives the path relative to the project.
 func TofuDir(root, cluster string) string { return filepath.Join(root, "tofu", "clusters", cluster) }
@@ -161,10 +153,7 @@ func (c Cluster) FirstControlPlane() (Node, error) {
 // ReadCluster reads the topology file of the cluster in the project at root.
 func ReadCluster(root, cluster string) (Cluster, error) {
 	path := ClusterFile(root, cluster)
-	if !IsName(cluster) {
-		return Cluster{}, fmt.Errorf("%q is not a cluster's name", cluster)
-	}
-	raw, err := os.ReadFile(path)
+	raw, err := ReadNamed(root, ClusterKind, cluster)
 	if errors.Is(err, os.ErrNotExist) {
 		return Cluster{}, fmt.Errorf("the project has no cluster %s (%s)", cluster, path)
 	} else if err != nil {
@@ -173,8 +162,11 @@ func ReadCluster(root, cluster string) (Cluster, error) {
 	return ParseCluster(path, raw)
 }
 
-// ParseCluster reads a cluster's topology file from raw, the content of the file at path.
+// ParseCluster reads a cluster's topology file from raw, the content of the file at path, and refuses a wrong name.
 func ParseCluster(path string, raw []byte) (Cluster, error) {
+	if err := CheckFile(ClusterKind, strings.TrimSuffix(filepath.Base(path), ".yaml"), raw); err != nil {
+		return Cluster{}, err
+	}
 	var file struct {
 		Name         string     `yaml:"name"`
 		ID           int        `yaml:"id"`
@@ -319,10 +311,6 @@ func ReadHostAddress(root, host string) (string, error) {
 
 // ReadHost reads the topology file of the host in the project at root.
 func ReadHost(root, host string) (Host, error) {
-	path := HostFile(root, host)
-	if !IsName(host) {
-		return Host{}, NotAHostName(host)
-	}
 	var file struct {
 		Address  string   `yaml:"address"`
 		CPUs     CPUs     `yaml:"cpus"`
@@ -334,10 +322,14 @@ func ReadHost(root, host string) (Host, error) {
 			} `yaml:"drives"`
 		} `yaml:"hardware"`
 	}
-	if err := read(path, &file); errors.Is(err, os.ErrNotExist) {
+	raw, err := ReadNamed(root, HostKind, host)
+	if errors.Is(err, os.ErrNotExist) {
 		return Host{}, NoHostFile(host)
 	} else if err != nil {
 		return Host{}, err
+	}
+	if err := yaml.Unmarshal(raw, &file); err != nil {
+		return Host{}, fmt.Errorf("%s: %w", HostFile(root, host), err)
 	}
 	h := Host{Address: file.Address, CPUs: file.CPUs, Storage: file.Storage, DriveTypes: make(map[string]string, len(file.Hardware.Drives))}
 	if h.Storage != nil {
@@ -401,8 +393,12 @@ func VSwitches(root string) ([]VSwitch, error) {
 				Addresses []AddressBlock `yaml:"addresses"`
 			} `yaml:"clusters"`
 		}
-		if err := read(path, &file); err != nil {
+		raw, err := ReadNamed(root, VSwitchKind, strings.TrimSuffix(filepath.Base(f), ".yaml"))
+		if err != nil {
 			return nil, err
+		}
+		if err := yaml.Unmarshal(raw, &file); err != nil {
+			return nil, fmt.Errorf("%s: %w", path, err)
 		}
 		v := VSwitch{Path: path, ProviderID: file.ProviderID, Name: file.Name, VLAN: file.VLAN, Clusters: make(map[string]bool, len(file.Clusters)), Blocks: make(map[string][]AddressBlock, len(file.Clusters))}
 		for c, on := range file.Clusters {
@@ -411,16 +407,4 @@ func VSwitches(root string) ([]VSwitch, error) {
 		switches = append(switches, v)
 	}
 	return switches, nil
-}
-
-// read parses the YAML file at path into out; a missing file's error satisfies errors.Is(err, os.ErrNotExist).
-func read(path string, out any) error {
-	raw, err := os.ReadFile(path)
-	if err != nil {
-		return err
-	}
-	if err := yaml.Unmarshal(raw, out); err != nil {
-		return fmt.Errorf("%s: %w", path, err)
-	}
-	return nil
 }

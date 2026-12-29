@@ -241,9 +241,9 @@ type trustFamily struct {
 
 var trustFamilies = []trustFamily{
 	{name: "Fedora's", tool: "update-ca-trust", args: []string{"extract"}, anchors: "/etc/pki/ca-trust/source/anchors",
-		suffix: ".pem", bundle: "/etc/pki/ca-trust/extracted/pem/tls-ca-bundle.pem"},
+		suffix: ".pem", bundle: rootca.FedoraBundle},
 	{name: "Debian's and Ubuntu's", tool: "update-ca-certificates", args: []string{"--fresh"}, anchors: "/usr/local/share/ca-certificates",
-		suffix: ".crt", bundle: "/etc/ssl/certs/ca-certificates.crt"},
+		suffix: ".crt", bundle: rootca.DebianBundle},
 }
 
 // findTrustStore finds the one family of trust store whose tool and anchors' folder the workstation under root has.

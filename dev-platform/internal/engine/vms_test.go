@@ -240,3 +240,30 @@ func TestRemovingAServersFilesRemovesItsFolderAndQMPSocketAndNothingElse(t *test
 		}
 	}
 }
+
+func TestEachStartIsMarkedOnALineOfItsOwnInTheConsoleLog(t *testing.T) {
+	files := serverFiles{dir: t.TempDir()}
+	if err := os.MkdirAll(files.folder("srv-0001"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	first := time.Date(2026, 12, 28, 10, 0, 0, 0, time.UTC)
+	for i, said := range []string{"login: ", "Power down\r\n", ""} {
+		if err := files.markStart("srv-0001", first.Add(time.Duration(i)*time.Hour)); err != nil {
+			t.Fatal(err)
+		}
+		log, err := os.OpenFile(files.console("srv-0001"), os.O_WRONLY|os.O_APPEND, 0)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := log.WriteString(said); err != nil {
+			t.Fatal(err)
+		}
+		log.Close()
+	}
+	want := "--- autark8s-dev: srv-0001 starts at 2026-12-28T10:00:00Z ---\nlogin: \n" +
+		"--- autark8s-dev: srv-0001 starts at 2026-12-28T11:00:00Z ---\nPower down\r\n" +
+		"--- autark8s-dev: srv-0001 starts at 2026-12-28T12:00:00Z ---\n"
+	if got, err := os.ReadFile(files.console("srv-0001")); err != nil || string(got) != want {
+		t.Fatalf("the console log: %q, %v", got, err)
+	}
+}

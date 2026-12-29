@@ -32,8 +32,6 @@ type UnusedProviders struct {
 type ProviderFile struct {
 	// Rel is its path, relative to the project's root.
 	Rel string
-	// Names are the unused providers it states.
-	Names []string
 	// path is its path on disk, and without what it says once they are out.
 	path, without string
 }
@@ -64,8 +62,8 @@ const providerLock = ".terraform.lock.hcl"
 // configExts are the extensions of the files OpenTofu takes a root's configuration and variables from; each may have .json after it.
 var configExts = []string{".tf", ".tofu", ".tfvars"}
 
-// ConfigFile says whether OpenTofu takes a root's configuration or variables from a file of that name, and in which language.
-func ConfigFile(name string) (hcl, json bool) {
+// configFile says whether OpenTofu takes a root's configuration or variables from a file of that name, and in which language.
+func configFile(name string) (hcl, json bool) {
 	stem, json := strings.CutSuffix(name, ".json")
 	// OpenTofu skips hidden files, except the variables it loads by itself.
 	if strings.HasPrefix(name, ".") && !strings.HasSuffix(stem, ".auto.tfvars") {
@@ -95,7 +93,7 @@ func FindUnusedProviders(projectRoot, cluster string) (UnusedProviders, error) {
 	if err != nil || !ok {
 		return UnusedProviders{}, err
 	}
-	left, stated, unused := string(raw), []string(nil), []string(nil)
+	left, unused := string(raw), []string(nil)
 	for _, name := range []string{"aws", "azurerm"} {
 		without, ok := withoutProvider(left, name)
 		if !ok {
@@ -104,8 +102,7 @@ func FindUnusedProviders(projectRoot, cluster string) (UnusedProviders, error) {
 		if regexp.MustCompile(`\b` + name + `(\b|_)`).MatchString(without + others) {
 			continue
 		}
-		unused = append(unused, name)
-		left, stated = without, append(stated, name)
+		left, unused = without, append(unused, name)
 	}
 	if len(unused) == 0 {
 		return UnusedProviders{}, nil
@@ -114,17 +111,15 @@ func FindUnusedProviders(projectRoot, cluster string) (UnusedProviders, error) {
 	if err != nil && !os.IsNotExist(err) {
 		return UnusedProviders{}, err
 	}
-	unlocked, locked, ok := withoutLocks(string(lock), unused)
+	unlocked, ok := withoutLocks(string(lock), unused)
 	if !ok {
 		return UnusedProviders{}, nil
 	}
 	var u UnusedProviders
-	if len(locked) > 0 {
-		u.Files = append(u.Files, ProviderFile{rel + "/" + providerLock, locked, filepath.Join(dir, providerLock), unlocked})
+	if unlocked != string(lock) {
+		u.Files = append(u.Files, ProviderFile{rel + "/" + providerLock, filepath.Join(dir, providerLock), unlocked})
 	}
-	if len(stated) > 0 {
-		u.Files = append(u.Files, ProviderFile{rel + "/versions.tf", stated, filepath.Join(dir, "versions.tf"), left})
-	}
+	u.Files = append(u.Files, ProviderFile{rel + "/versions.tf", filepath.Join(dir, "versions.tf"), left})
 	return u, nil
 }
 
@@ -167,7 +162,7 @@ func otherConfig(dir string) (string, bool, error) {
 		if entry.IsDir() {
 			continue
 		}
-		asHCL, asJSON := ConfigFile(name)
+		asHCL, asJSON := configFile(name)
 		if asJSON || name == "dns.tf" || name == "dns.tofu" {
 			return "", false, nil
 		} else if !asHCL {
@@ -224,11 +219,11 @@ func withoutProvider(versions, name string) (string, bool) {
 	return versions, false
 }
 
-// withoutLocks returns the lock file without the providers, and those it held. ok is false when it does not parse or one of them shares a line with something else.
-func withoutLocks(lock string, names []string) (without string, held []string, ok bool) {
+// withoutLocks returns the lock file without the providers. ok is false when it does not parse or one of them shares a line with something else.
+func withoutLocks(lock string, names []string) (without string, ok bool) {
 	body, ok := parseHCL(lock)
 	if !ok {
-		return lock, nil, false
+		return lock, false
 	}
 	for _, block := range slices.Backward(body.Blocks) {
 		if block.Type != "provider" || len(block.Labels) != 1 {
@@ -240,7 +235,7 @@ func withoutLocks(lock string, names []string) (without string, held []string, o
 		}
 		start, end := linesOf(lock, block.Range())
 		if strings.TrimSpace(lock[start:end]) != lock[block.Range().Start.Byte:block.Range().End.Byte] {
-			return lock, nil, false
+			return lock, false
 		}
 		// The empty line that sets it off goes too: the one below, or above the last block.
 		if below := emptyLine.FindString(lock[end:]); below != "" {
@@ -248,10 +243,9 @@ func withoutLocks(lock string, names []string) (without string, held []string, o
 		} else if above := strings.TrimRight(lock[:start], "\r\n"); end == len(lock) && above != "" {
 			start = len(above) + len(emptyLine.FindString(lock[len(above):]))
 		}
-		lock, held = lock[:start]+lock[end:], append(held, name)
+		lock = lock[:start] + lock[end:]
 	}
-	slices.Sort(held)
-	return lock, held, true
+	return lock, true
 }
 
 var emptyLine = regexp.MustCompile(`^\r?\n`)

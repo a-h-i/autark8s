@@ -10,4 +10,4 @@ spec:
     - radar.${CLUSTER_NAME}.${DNS_DOMAIN}
   issuerRef:
     kind: ClusterIssuer
-    name: letsencrypt-dns01
+    name: ${CLUSTER_ISSUER}

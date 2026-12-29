@@ -12,7 +12,7 @@ Where each step runs:
 
 - **On the host (`ssh root@<ip>`, as root; `<ip>` is `address` in the host file):** steps 1–2, 4–6, 8 and 9, in one shell. It holds the names and functions the steps use, and step 3's reboot ends it.
 - **In a new shell:** paste step 2's first block, then step 4's block from `NEW=` on. Before step 4, step 2's block is enough.
-- **From the repo root:** `autark8s host unlock <host>` (step 3, an encrypted root only), step 7, and step 10.
+- **From the repo root:** `autark8s host replace-drive <host>` (steps 1 and 2), `autark8s host unlock <host>` (step 3, an encrypted root only), step 7, and step 10.
 - **Who runs what:** steps 2–6 and 8 change the host, step 3 asks the provider, and step 7 updates the host file in the repo, so a person runs them, or says OK to each. Steps 1, 9, and 10 only read.
 
 Risks during the rebuild:
@@ -33,6 +33,8 @@ cat /proc/mdstat
 ls -l /dev/disk/by-id/<id 1> /dev/disk/by-id/<id 2>
 ```
 
+`autark8s host replace-drive <host>`, from the repo root, shows the same with each drive's id and serial, and changes nothing.
+
 `<id 1>` and `<id 2>` are the `drives` of the system array in the host file (`storage.arrays.<array>`).
 
 - **A drive that is gone or dead:** every array with a member on it shows one member missing, `[2/1]` with `[U_]` or `[_U]`.
@@ -41,6 +43,19 @@ ls -l /dev/disk/by-id/<id 1> /dev/disk/by-id/<id 2>
 - Write down the failed drive's id and the other one's, the good drive's. The failed drive's serial is the last part of its id: `S0000001` in `ata-EXAMPLE_HDD_6TB_S0000001`.
 
 ## 2. Take the failed drive's members out of every array
+
+From the repo root, whether the drive is still in the host or already gone:
+
+```sh
+autark8s host replace-drive <host> --old <bad id>
+```
+
+- It shows which drive goes, which one stays and what it would do, and asks before it does it. Outside a terminal, give `--apply` too.
+- It refuses, and changes nothing, while the good drive lacks a part, can't start the host ([put its boot loader back](#the-boot-loader-on-the-drive-that-stays)), or is still being compared after a crash. The message says what to do first.
+- It ends with the serial to have swapped and the one that has to stay. Go on at step 3.
+- **When it says to switch the server off,** the failed drive doesn't answer any more. Do that, have the drive taken out and kept, and give the same command again. A host in that state may take a connection and then say nothing, for minutes: the look without `--old` then ends in an error of Ansible's.
+
+By hand, the rest of this step does the same without looking at the boot loader.
 
 Name the drives. `<good id>` and `<bad id>` are the ids from step 1:
 
@@ -90,6 +105,33 @@ If the drive is gone from the host, such as one Hetzner has already replaced, th
 - Nothing is printed for an array that has no member to forget.
 
 Then `cat /proc/mdstat` shows every array that had a member on the failed drive with one member, `[2/1]`, and none `(F)`. An array on other drives only, such as a data mirror, stays `[UU]`.
+
+### The boot loader on the drive that stays
+
+Only when the command says that the good drive can't start the host. In a root shell on the host, with `<good id>` from step 1:
+
+```sh
+GOOD=/dev/disk/by-id/<good id>
+```
+
+**On a BIOS host:**
+
+```sh
+[ -b "$(readlink -f "${GOOD:?}")" ] && grub2-install --target=i386-pc "$(readlink -f "$GOOD")"
+```
+
+- It prints `Installation finished. No error reported.`
+
+**On a UEFI host,** where the firmware has lost the good drive's boot entry:
+
+```sh
+efibootmgr -q --create --disk "${GOOD:?}" --part 1 --label AlmaLinux --loader '\EFI\almalinux\shimx64.efi'
+efibootmgr
+```
+
+- The new entry is the first in `BootOrder`. A warning that others have the same label is fine.
+
+Then give the command of step 2 again. If it still refuses for the same reason, the host runs until its next reboot and no longer: move its apps away and install it again.
 
 ## 3. The provider replaces the drive
 

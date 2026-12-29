@@ -1,3 +1,4 @@
+name: h4
 storage:
   system: { on: nvme-a, encrypted: true }
   volume_groups: { ghost: { on: nvme-z, encrypted: true } }

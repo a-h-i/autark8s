@@ -76,9 +76,9 @@ func TestTheVSwitchesThatEachCommandTakes(t *testing.T) {
 
 func TestTheSignalsThatAClusterCanGainOrLose(t *testing.T) {
 	cmd := inProject(t, map[string]string{
-		"topology/clusters/ci.yaml":     "telemetry: {signals: [logs, metrics]}\n",
-		"topology/clusters/logs.yaml":   "",
-		"topology/clusters/broken.yaml": "telemetry: {signals: [nothing]}\n",
+		"topology/clusters/ci.yaml":     "name: ci\ntelemetry: {signals: [logs, metrics]}\n",
+		"topology/clusters/logs.yaml":   "name: logs\n",
+		"topology/clusters/broken.yaml": "name: broken\ntelemetry: {signals: [nothing]}\n",
 	})
 	all := []string{"metrics", "logs", "audit", "traces"}
 	for _, c := range []struct {
@@ -116,7 +116,7 @@ func link(t *testing.T, cmd *cobra.Command, path string) {
 func TestTabReadsNoLinkedFile(t *testing.T) {
 	cmd := inProject(t, map[string]string{
 		"autark8s.yaml":                "admins: {bob: {}}\n",
-		"topology/clusters/ci.yaml":    "telemetry: {signals: [logs]}\nnode_pools: {w: {nodes: {n1: {host: atlas}}}}\n",
+		"topology/clusters/ci.yaml":    "name: ci\ntelemetry: {signals: [logs]}\nnode_pools: {w: {nodes: {n1: {host: atlas}}}}\n",
 		"topology/vswitches/blue.yaml": "name: blue\nprovider_id: 1\nclusters: {}\n",
 		"topology/vswitches/red.yaml":  "name: red\nprovider_id: 2\nclusters: {}\n",
 	})

@@ -15,6 +15,7 @@ import (
 	"net/netip"
 	"os"
 	"path/filepath"
+	"reflect"
 	"regexp"
 	"slices"
 	"strings"
@@ -227,7 +228,7 @@ func (e *Engine) heldServer(ctx context.Context, order protocol.ServerOrder, har
 	case i >= 0 && sameServer(order, hardware, held[i]):
 		return held[i], held, true, nil
 	case i >= 0 && order.Name != "":
-		return serverRecord{}, nil, false, fail(protocol.CodeConflict, "namespace %s holds a server %s (%s) made with another request: remove it first to make it again",
+		return serverRecord{}, nil, false, fail(protocol.CodeConflict, "namespace %s holds a server %s (%s) made with another request: choose another name and leave the address out, or remove it first to make it again",
 			order.Namespace, order.Name, held[i].ID)
 	}
 	if !order.Address.IsValid() {
@@ -337,8 +338,7 @@ func sameServer(order protocol.ServerOrder, hardware protocol.Hardware, made ser
 	if !order.Resolver.IsValid() {
 		order.Resolver = made.Order.Resolver
 	}
-	return order.Namespace == made.Order.Namespace && order.Name == made.Order.Name && order.Image == made.Order.Image &&
-		order.Address == made.Order.Address && order.Resolver == made.Order.Resolver && slices.Equal(order.SSHKeys, made.Order.SSHKeys) &&
+	return reflect.DeepEqual(order, made.Order) &&
 		hardware.CPU == made.Hardware.CPU && hardware.MemoryMiB == made.Hardware.MemoryMiB &&
 		slices.EqualFunc(hardware.Drives, made.Hardware.Drives, func(asked, has protocol.Drive) bool {
 			return asked.Type == has.Type && asked.CapacityGiB == has.CapacityGiB

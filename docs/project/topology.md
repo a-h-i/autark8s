@@ -4,6 +4,7 @@ A project's `topology/` folder declares what each physical host offers (`hosts/`
 
 - **How changes take effect:** edit the files under `topology/`, then run `autark8s check` to validate schema and capacity rules, `autark8s host configure <host>` for host-side bridges and storage, and `autark8s cluster sync <cluster>` to regenerate derived Kubernetes files (cluster settings, load-balancer pools, TopoLVM storage classes) and apply OpenTofu VM changes.
 - **Every field is required** unless its table says optional, and a file's `name` must match its filename.
+- **The name of a host, a cluster or a vSwitch** is lower-case letters, digits and dashes, starting with a letter. A command refuses a file with another name, or with a `name` that is not its filename.
 - **Examples:** [examples/reference/topology/](../../examples/reference/topology/) shows four hosts, one vSwitch, and three clusters (`observability`, `ci`, and `production`) using documentation IP addresses—replace them with your own.
 
 ## `hosts/<name>.yaml`: one per host
@@ -116,6 +117,7 @@ A list of the `ClusterIssuer`s rendered in `kubernetes/<cluster>/configs/generat
 ```yaml
 certificates:
   issuers: [letsencrypt-dns01, selfsigned]
+  default_issuer: letsencrypt-dns01
 ```
 
 - Each entry is either `selfsigned` (predefined, requiring no DNS writer credentials or `adi-bridge`) or an issuer key declared under [`certificates.issuers`](settings.md#certificatesissuers) in `autark8s.yaml`.
@@ -123,7 +125,9 @@ certificates:
 - **Without `certificates`, or with `issuers: []`,** the cluster renders zero `ClusterIssuer`s (while keeping `external-dns` if it has a DNS writer file, and keeping `controllers/cert-manager` for namespace-scoped `Issuer`s).
 - **Selected ACME issuers** wait without failing until the cluster has at least one DNS writer file (`controllers/dns-<provider>.sops.yaml`). `selfsigned` renders immediately.
 - **Order does not matter:** `cluster sync` sorts `ClusterIssuer` manifests by `metadata.name`. Duplicate entries, non-DNS-1123 names, and unknown issuer names are refused by `autark8s check` and `autark8s cluster sync`.
-- **Shipped apps** (`forgejo`, `lgtm`, `radar`) take their certificates from the issuer named `letsencrypt-dns01`, so a cluster that runs them needs that issuer, or a patch of their `issuerRef`.
+- **Forgejo, LGTM and Radar** use the sole listed issuer automatically. To choose among several, set `certificates.default_issuer` to a lower-case DNS-1123 label (1–63 characters). An explicit choice takes precedence even with one listed issuer.
+- To use a `ClusterIssuer` you manage yourself, set `default_issuer` to its name and include its manifest in the cluster's Kustomize build. Keep `issuers: []` if you generate none.
+- Run `autark8s cluster sync <cluster> --files-only`, then `autark8s check`. A cluster needs no default until a certificate uses `${CLUSTER_ISSUER}`. You can still patch one certificate's `spec.issuerRef.name` to another available issuer.
 
 ### The node network
 

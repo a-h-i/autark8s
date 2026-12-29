@@ -15,6 +15,7 @@ import (
 	"github.com/a-h-i/autark8s/cli/internal/entail"
 	"github.com/a-h-i/autark8s/cli/internal/hetzner"
 	"github.com/a-h-i/autark8s/cli/internal/project"
+	"github.com/a-h-i/autark8s/cli/internal/topology"
 )
 
 func addCommand() *cobra.Command {
@@ -56,6 +57,9 @@ func addCommand() *cobra.Command {
 				required = append(required, interact.Flag(cmd, "cpus", "how many CPUs the host has, counting threads"), interact.Flag(cmd, "memory-mib", "the host's memory in MiB"))
 			}
 			if err := session.Fill(required, nil); err != nil {
+				return err
+			}
+			if err := topology.CheckName(topology.HostKind, name); err != nil {
 				return err
 			}
 			host.Name = name

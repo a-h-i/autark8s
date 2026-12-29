@@ -253,7 +253,7 @@ It waits for no other pull request.
 
 ### Names and identity: iteration 1 of the rules plan
 
-[Iteration 1](../../cli-project-rules/design.md#the-iterations) gives names one rule in the lookups of `topology`. [Its scenarios](../../cli-project-rules/iterations/1-names-scenarios.md) are approved. The edit is in `project`, and these commands get every name through the lookups and add no rule of their own. What a lookup refuses, and its words, are iteration 1's scenarios and not repeated here.
+[Iteration 1](../../cli-project-rules/design.md#the-iterations) gives names one rule in the lookups of `topology`. It is built ([the project model](../../../the-project-model.md#names-of-clusters-hosts-and-vswitches)). The edit is in `project`, and these commands get every name through the lookups and add no rule of their own. What a lookup refuses, and its words, are that rule's, in `cli/internal/topology/names.go`, and not repeated here.
 
 | Name                     | If iteration 1 is merged                                 | If it is not                                                                                                                                                        |
 | ------------------------ | -------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
