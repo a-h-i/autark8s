@@ -57,9 +57,31 @@ A cluster, a host and a vSwitch are each a file under `topology/`, and the file 
 - **A cluster that runs under a refused name can't be renamed in place:** the name is in its folders, secrets, VMs and state. `update` renames nothing. `autark8s tofu clusters/<name>` still opens its root, because OpenTofu roots keep a rule of their own, as admins, patches, node pools and VMs do.
 - **Rejected:** a check at the command line, which internal callers would bypass; a rename step in `update`, which can't change the names of VMs that run; a typed name in every signature, for a rule that one lookup holds.
 
+## Clusters on a vSwitch
+
+`vswitch cluster add` and `remove` edit `clusters` in one vSwitch file, in place of a hand edit. They reach no server and no provider. Both write at once, with no `--apply`, since only a file changes.
+
+- **`add` refuses what `vswitch add --cluster` refuses,** in the same words and order: each name for its grammar and for being named twice, then that the project has each cluster, then that none is on another vSwitch. The last is one decision, `topology.SwitchesListing`, for both commands.
+- **A bad name gets the words of [the name rule](#names-of-clusters-hosts-and-vswitches),** and a cluster file that says another name stops `add`.
+- **`remove` repairs, so it reads the file it edits alone.** It checks each name's grammar and opens no cluster file, so it takes off a cluster that is on two vSwitches, or one the project no longer has. A broken file elsewhere doesn't stop it.
+- **A name that changes nothing is named, and the command succeeds:** on the vSwitch already for `add`, not on it for `remove`. So a mistyped name shows only in that line.
+- **A removed cluster's public addresses are printed,** with the `cluster sync` that takes them out of its files. An address that isn't an IPv4 address with a prefix from 0 to 32 is refused, unprinted.
+- **Removing the last cluster is allowed** and leaves `clusters: {}`. The next `hetzner vswitch sync --apply` then disconnects every server, and its preview warns. A refusal without a flag would stand in the way of `hetzner vswitch delete`.
+- **The next step names both ways without a `provider_id`:** the provider, or at Hetzner the sync. A new vSwitch at Hetzner has no ID until its first sync makes it, and one made by hand in Robot would then be refused by `sync`.
+
+### How the vSwitch file is written
+
+`hetzner vswitch sync` and these two commands save through one writer (`cli/internal/project/switch_refresh.go`). Only the sync binds a `provider_id`.
+
+- **These commands write only a text that passes the vSwitch schema.** So a schema fault that the edit leaves in the file stops them until it is corrected.
+- **The spacing may change.** The writer encodes the whole file, so blank lines and a UTF-8 byte order mark go, and `{ addresses: [] }` becomes `{addresses: []}`.
+- **A removed entry takes its comments:** those beside it, directly above it and inside it. Every other comment stays, also one below the last entry, and so does the order.
+- **A file that can't be kept that way is refused, and left as it is.** The text to be written has to hold the original's data but for the clusters asked for, and every comment a removed entry does not own. A file that is not UTF-8, and one with a bare CR, mixed line ends or a Unicode line separator, is never rewritten. The shared YAML module that could keep such layouts is [#1834](https://github.com/a-h-i/autark8s/issues/1834).
+- **Rejected:** editing only the text of the named entries, which needs far more code than the save that exists.
+
 ## The shell completes a project's names
 
-On Tab, a command that takes a name of something in the project offers the names its files hold, and `cluster component add` the components too. The `hetzner vswitch` and `cluster signal` commands offer only what fits them. A flag that takes such a name, or one of a fixed set of words, offers them for its value. In an activated shell, mise loads the completion itself; `autark8s completion <shell>` prints the script for anyone else.
+On Tab, a command that takes a name of something in the project offers the names its files hold, and `cluster component add` the components too. The `hetzner vswitch`, `vswitch cluster` and `cluster signal` commands offer only what fits them. A flag that takes such a name, or one of a fixed set of words, offers them for its value. In an activated shell, mise loads the completion itself; `autark8s completion <shell>` prints the script for anyone else.
 
 - **A kind lists one sort of name** (`cli/autark8s/cmd/completion/`). These four read no file's content.
   - `completion.Cluster` is every `topology/clusters/<cluster>.yaml`, and each `cluster` command that takes an existing cluster offers it.
@@ -69,9 +91,10 @@ On Tab, a command that takes a name of something in the project offers the names
 - **These read files, and no secret:**
   - `completion.Admin` is every admin in `autark8s.yaml`, for `admin remove`.
   - `completion.Switch`, `SyncableSwitch` and `DeletableSwitch` are the vSwitches that `status`, `sync` and `delete` take as far as the files tell: every one whose file is valid, those with a `provider_id` or a `vlan`, and those bound and with no cluster. `sync` and `delete` refuse by the same functions (`hetzner.CheckSyncable`, `hetzner.CheckDeletable`), so `delete` offers none when any vSwitch file can't be read.
+  - `completion.AddToSwitch` offers the vSwitches `Switch` does, then the clusters on no vSwitch, and none when a vSwitch file can't be read. `completion.RemoveFromSwitch` offers the valid vSwitches that list a cluster, then the clusters on that one, also one without a topology file. Neither offers a cluster typed twice.
   - `completion.AddSignals` and `RemoveSignals` offer the cluster, then the signals its file does not list, or lists, none typed twice.
 - **A test finds those commands in the command tree** (`TestTabOffersTheNamesOfTheProject` in `cli/autark8s/main_test.go`): every runnable command under `cluster`, `host` and `hetzner host` unless the test names it as an exception with its reason.
-- **A command says which kinds in one line,** `ValidArgsFunction: completion.Names(completion.Cluster)`, with one kind for each argument that takes a name, in order, or `completion.Repeated(completion.Host)` where it takes several of one, which offers no name twice. `cluster signal add` and `remove` set `completion.AddSignals` and `RemoveSignals`, which are such functions themselves. A misspelled kind does not compile. No other code can read the kind back from the function.
+- **A command says which kinds in one line,** `ValidArgsFunction: completion.Names(completion.Cluster)`, with one kind for each argument that takes a name, in order, or `completion.Repeated(completion.Host)` where it takes several of one, which offers no name twice. `cluster signal` and `vswitch cluster` `add` and `remove` set `completion.AddSignals`, `RemoveSignals`, `AddToSwitch` and `RemoveFromSwitch`, which are such functions themselves. A misspelled kind does not compile. No other code can read the kind back from the function.
 - **A test presses Tab on every argument of every usage line** (`TestTabOnAnArgumentOffersNoFileNames` in `cli/autark8s/cmd/`), up to `--`, and fails when the shell would offer file names, unless the test names the argument as an exception with its reason: a new name, a path or free text. `admin add <name>` is a new name, although it also takes an admin who gets a second kind of key: offering the admins would suggest that the name has to exist. The test does not show that the names are of the right sort.
 - **One filter keeps shell code out of Tab,** for every kind and every flag's names. A name is letters, digits, `-`, `_`, `.`, `@` and `/`, and each part between slashes starts with a letter, a digit or `_`: no flag, no `..` and no empty folder. A component's own summary passes beside it.
   - It does not check a name against the schemas. A cluster file named `Ci.yaml` is offered, and [the command refuses it](#names-of-clusters-hosts-and-vswitches).

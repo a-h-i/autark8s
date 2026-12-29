@@ -24,7 +24,7 @@ autark8s vswitch add blue --hetzner --cluster ci
 
 Import needs one active network named blue and no local declaration. It copies the ID, VLAN and ordered subnets. Leave off `--vlan`. Both forms accept repeated `--cluster` and neither changes membership.
 
-**Omitting every cluster writes `clusters: {}`. Applying sync then disconnects every server, including servers outside the project.** After a clusterless import, add the clusters to `topology/vswitches/blue.yaml` before syncing unless you intend to empty it. A new empty network is allowed.
+**Omitting every cluster writes `clusters: {}`. Applying sync then disconnects every server, including servers outside the project.** After a clusterless import, add the clusters with `autark8s vswitch cluster add blue <cluster>...` before syncing unless you intend to empty it. A new empty network is allowed.
 
 ## Review membership and apply
 
@@ -35,6 +35,8 @@ autark8s hetzner vswitch sync blue
 autark8s hetzner vswitch sync blue --apply
 autark8s hetzner vswitch status blue
 ```
+
+`sync` refuses a vSwitch with neither a `provider_id` nor a `vlan`.
 
 The preview makes no changes. Running `--apply` reads both sides fresh once (it does not use a saved plan), prints the preview, checks that local files did not change during the run, and applies without prompting. It saves the confirmed local fields, then requests exactly the union of the clusters' hosts. For example, ci uses A and B, prod uses B and C, and Robot has B, D and E. One batch adds A and C. As soon as Robot accepts it, another removes D and E, even if E is unmanaged. B stays. **Replacements may still be connecting when removals start.** For continuity, add the new hosts first, sync and verify readiness before removing old hosts from the topology and syncing again.
 
@@ -53,7 +55,7 @@ IPv4 routing tables start at 210. With A, B, C and D in order, removing unused B
 
 ## Cancel and recreate a vSwitch
 
-Move workloads and address assignments first. Remove cluster references from the declaration, leaving `clusters: {}`. Check that its ID still belongs to active ingress. Cancellation affects all listed servers and subnets immediately.
+Move workloads and address assignments first. Take every cluster off with `autark8s vswitch cluster remove ingress <cluster>...`, which leaves `clusters: {}`. Check that its ID still belongs to active ingress. Cancellation affects all listed servers and subnets immediately.
 
 ```sh
 autark8s hetzner vswitch delete ingress
@@ -83,4 +85,4 @@ Verify the new ID differs from 42 and all other predecessors.
 
 ## Moving from autark8s-robot
 
-Replace `vswitch create` with local declaration and sync. Replace `pull` with import. There is no local-only `pull --force`: bound `sync --apply` refreshes `vlan` and `subnets` and also reconciles server membership (adding missing hosts and removing extra or unmanaged servers), so review the preview first. Replace manual add/remove commands with topology edits and reviewed sync. Use the new list and status commands above. Replace typed `--confirm` with the delete preview and explicit `--apply`.
+Replace `vswitch create` with local declaration and sync. Replace `pull` with import. There is no local-only `pull --force`: bound `sync --apply` refreshes `vlan` and `subnets` and also reconciles server membership (adding missing hosts and removing extra or unmanaged servers), so review the preview first. Replace manual add/remove commands with `autark8s vswitch cluster add` and `remove` and a reviewed sync. Use the new list and status commands above. Replace typed `--confirm` with the delete preview and explicit `--apply`.
