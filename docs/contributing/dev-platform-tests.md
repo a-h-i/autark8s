@@ -22,11 +22,12 @@ autark8s-dev namespace rm <name>
 - The runner uses Python 3 for deadlines. Each timed step has 40 minutes. On timeout the runner stops the whole process group and performs the usual cleanup.
 - A failing step prints `FAIL <step>: <why>` and exits 1. `--break <step>` makes one fail on purpose, to show that the judgement can.
 - The namespace and the copy of [fixture-projects/small](../../fixture-projects/small/) are removed on every exit; `--keep` leaves both.
-- **A run that was killed** is cleaned up by the next one of the same user, of any stage (when `XDG_RUNTIME_DIR` is set): its namespace with the servers, its folders and its snapshots.
-- A run started with `--keep` is left. When `XDG_RUNTIME_DIR` is unset, or when a run left no record (as after a reboot), the next run leaves the namespace and names it, the command that removes it, and its run folder if present, which may hold an etcd snapshot with every Secret of the cluster.
-- Logs of failed runs go after three days (when `XDG_RUNTIME_DIR` is set).
-- It starts no VM, needs no root and prints no credential, so it runs on a workstation with the published package as on the rig. It refuses a machine that is not ready, and repairs nothing.
+- `services` starts no VM, needs no root and prints no credential, so it runs on a workstation with the published package as on the rig. It refuses a machine that is not ready, and repairs nothing.
 - No root is committed: the script writes the file the copy's `trust.roots` names from `autark8s-dev ca show` at run time. The root is the user's, shared by every namespace of theirs.
+- **A run that was killed** is cleaned up by the next one of the same user, of any stage: its namespace with the servers, its folders and its snapshots. Logs of failed runs go after three days. Both need `XDG_RUNTIME_DIR` to be set.
+- **A run started with `--keep` is left.** The next run names its namespace as kept, with the command that removes the namespace only.
+- **A run it can't identify is left too:** `XDG_RUNTIME_DIR` is unset, or the run left no record, as after a reboot. The next run names the namespace and the command that removes it.
+- **A run folder that is left may hold an etcd snapshot with every Secret of the cluster:** remove `autark8s-e2e/cp-<namespace>`, under `$XDG_RUNTIME_DIR` or `/tmp`, as well. The next run names it for a run it can't identify, not for a kept one.
 
 ### The `host` stage
 
