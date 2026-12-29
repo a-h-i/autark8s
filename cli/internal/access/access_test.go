@@ -16,7 +16,6 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"runtime"
 	"slices"
 	"strings"
 	"testing"
@@ -50,18 +49,6 @@ func stub(t *testing.T, name, script string) {
 	dir := t.TempDir()
 	write(t, filepath.Join(dir, name), "#!/bin/sh\n"+script+"\n", 0o755)
 	t.Setenv("PATH", dir+string(os.PathListSeparator)+os.Getenv("PATH"))
-}
-
-// inMemory sets XDG_RUNTIME_DIR to a folder findmnt says is on tmpfs, and returns it.
-func inMemory(t *testing.T) string {
-	t.Helper()
-	if runtime.GOOS != "linux" {
-		t.Skip("findmnt is Linux's")
-	}
-	stub(t, "findmnt", "echo tmpfs")
-	dir := t.TempDir()
-	t.Setenv("XDG_RUNTIME_DIR", dir)
-	return dir
 }
 
 // cluster is a project with the cluster t, whose Talos secrets are made here and encrypted to an age key made here.
@@ -117,7 +104,7 @@ func mode(t *testing.T, path string) os.FileMode {
 }
 
 func TestTheCertificateHasItsRoleAndLifetimeAndChainsToTheClustersCA(t *testing.T) {
-	inMemory(t)
+	tooltest.RuntimeDir(t)
 	root := cluster(t)
 	started := time.Now()
 	c, err := Mint(context.Background(), envOf(t, root), "t", "os:reader,os:operator", 1)
@@ -237,7 +224,7 @@ func TestTheTalosconfigIsForTheFirstControlPlaneThroughTheAPIName(t *testing.T) 
 }
 
 func TestAClusterWithoutTalosSecretsIsNamed(t *testing.T) {
-	inMemory(t)
+	tooltest.RuntimeDir(t)
 	if _, err := Mint(context.Background(), envOf(t, t.TempDir()), "t", AdminRole, 1); err == nil || !strings.Contains(err.Error(), "no Talos secrets for t: talos/t/secrets.sops.yaml") {
 		t.Errorf("got %v", err)
 	}
@@ -260,7 +247,7 @@ echo fetched >"$last"`)
 }
 
 func TestTheKubeconfigIsFetchedAgainUntilTheAPIAnswers(t *testing.T) {
-	inMemory(t)
+	tooltest.RuntimeDir(t)
 	root, count := fakeTalos(t, "3")
 	env := envOf(t, root)
 	dir := clusterFolder(t, env)
@@ -280,7 +267,7 @@ func TestTheKubeconfigIsFetchedAgainUntilTheAPIAnswers(t *testing.T) {
 }
 
 func TestTheKubeconfigFetchGivesUpWithWhatTheAPISaid(t *testing.T) {
-	inMemory(t)
+	tooltest.RuntimeDir(t)
 	root, count := fakeTalos(t, "1000")
 	env := envOf(t, root)
 	dir := clusterFolder(t, env)
@@ -295,7 +282,7 @@ func TestTheKubeconfigFetchGivesUpWithWhatTheAPISaid(t *testing.T) {
 }
 
 func TestTheKubeconfigRequestNamesTheControlPlaneThatTakesIt(t *testing.T) {
-	inMemory(t)
+	tooltest.RuntimeDir(t)
 	root, count := fakeTalos(t, "0")
 	env := envOf(t, root)
 	if _, err := Kubeconfig(context.Background(), env, "t", clusterFolder(t, env), Wait{Tries: 1, Log: &bytes.Buffer{}}); err != nil {

@@ -10,7 +10,6 @@ import (
 	"io"
 	"os"
 	"path/filepath"
-	"runtime"
 	"slices"
 	"strings"
 	"testing"
@@ -38,12 +37,7 @@ type syncProject struct {
 
 func newSyncProject(t *testing.T, node string) syncProject {
 	t.Helper()
-	if runtime.GOOS != "linux" {
-		t.Skip("findmnt is Linux's")
-	}
-	p := syncProject{t.TempDir(), t.TempDir(), t.TempDir()}
-	t.Setenv("XDG_RUNTIME_DIR", p.runtimeDir)
-	stubTool(t, "findmnt", "#!/bin/sh\necho tmpfs\n")
+	p := syncProject{t.TempDir(), t.TempDir(), tooltest.RuntimeDir(t)}
 	stubTool(t, "sops", "#!/bin/sh\necho sops >>"+p.answers+"/calls\ncase \"$*\" in "+tooltest.TalosCA(t)+" *) printf eA== ;; esac\n")
 	stubTool(t, "talosctl", "#!/bin/sh\necho talosctl >>"+p.answers+"/calls\nfor last; do :; done; touch \"$last\"\n")
 	stubTool(t, "kubectl", `#!/bin/sh

@@ -9,7 +9,6 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"runtime"
 	"strings"
 	"testing"
 
@@ -21,9 +20,6 @@ import (
 // each change to the cluster is written to.
 func bootstrapProject(t *testing.T) (root, changes string) {
 	t.Helper()
-	if runtime.GOOS != "linux" {
-		t.Skip("findmnt is Linux's")
-	}
 	for _, name := range []string{"kustomize", "flux"} {
 		if _, err := exec.LookPath(name); err != nil {
 			t.Skip(name + " is not installed")
@@ -52,8 +48,7 @@ func bootstrapProject(t *testing.T) (root, changes string) {
 		t.Fatal(err)
 	}
 	t.Setenv("AUTARK8S_PLATFORM", platform)
-	t.Setenv("XDG_RUNTIME_DIR", t.TempDir())
-	stubTool(t, "findmnt", "#!/bin/sh\necho tmpfs\n")
+	tooltest.RuntimeDir(t)
 	stubTool(t, "sops", "#!/bin/sh\ncase \"$*\" in "+tooltest.TalosCA(t)+" *) printf eA== ;; esac\n")
 	stubTool(t, "talosctl", "#!/bin/sh\nfor last; do :; done; touch \"$last\"\n")
 	stubTool(t, "helm", "#!/bin/sh\necho helm >>"+changes+"\n")

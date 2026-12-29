@@ -42,6 +42,7 @@ if [[ $format == deb ]]; then
     gone /usr/bin/autark8s-dev-netd /run/autark8s-dev
     apt-get -qq -y purge autark8s-dev >/dev/null
   }
+  zsh_functions=/usr/share/zsh/vendor-completions
   anchors=/usr/local/share/ca-certificates suffix=crt bundle=/etc/ssl/certs/ca-certificates.crt
   rebuild=(update-ca-certificates --fresh)
   apt-get -qq update
@@ -54,6 +55,7 @@ else
   stamped() { rpm -q --queryformat '%{VERSION}-%{RELEASE}' autark8s-dev; }
   changed() { rpm -V autark8s-dev || true; }
   erase() { dnf -y -q --disablerepo='*' remove autark8s-dev; }
+  zsh_functions=/usr/share/zsh/site-functions
   anchors=/etc/pki/ca-trust/source/anchors suffix=pem bundle=/etc/pki/ca-trust/extracted/pem/tls-ca-bundle.pem
   rebuild=(update-ca-trust extract)
 fi
@@ -74,6 +76,9 @@ next=$(built "$work/next")
 local_build=$(built "$work/local")
 
 group=autark8s-dev member=dev-member schema=/usr/share/autark8s-dev/server.schema.json
+# Where each shell looks for a completion by itself.
+completions=(/usr/share/bash-completion/completions/autark8s-dev "$zsh_functions/_autark8s-dev"
+  /usr/share/fish/vendor_completions.d/autark8s-dev.fish)
 
 failed=0
 fail() {
@@ -96,7 +101,7 @@ gone() {
 
 # installed PACKAGE: the package of that file is the one installed, whole, with its group and both sockets on.
 installed() {
-  local want got differ
+  local want got differ file
   want=$(version "$1") got=$(installed_version || true)
   [[ $got == "$want" ]] || fail "the package installed is $got, not $want"
   differ=$(changed)
@@ -104,6 +109,9 @@ installed() {
   want="autark8s-dev $(stamped)" got=$(/usr/bin/autark8s-dev --version || true)
   [[ $got == "$want" ]] || fail "autark8s-dev --version says $got, not $want"
   [[ -r $schema ]] || fail "there is no $schema"
+  for file in "${completions[@]}"; do
+    [[ -s $file ]] || fail "there is no $file"
+  done
   getent group "$group" >/dev/null || fail "there is no group $group"
   [[ -L $system_link ]] || fail "the network daemon's socket is not on"
   [[ -L $user_link ]] || fail "the engine's socket is not on for every user"
@@ -142,7 +150,7 @@ installed "$package"
 
 step=erase
 erase
-gone "$system_link" "$user_link" /usr/bin/autark8s-dev-netd /run/autark8s-dev "${schema%/*}"
+gone "$system_link" "$user_link" /usr/bin/autark8s-dev-netd /run/autark8s-dev "${schema%/*}" "${completions[@]}"
 diff "$work/store" <(store) || fail "the trust store is not as before the install"
 is_member || fail "$member left the group"
 

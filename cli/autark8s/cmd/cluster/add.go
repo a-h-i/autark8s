@@ -43,6 +43,7 @@ func addCommand(build buildinfo.Build, verify func(root string) release.Verifier
 			"`tofu/clusters/<name>/`, the OpenTofu root, with its state passphrase; and `kubernetes/<name>/`, the cluster's Flux entry pinned to the platform's release, with the files `autark8s cluster sync` renders from the topology. " +
 			"It makes the cluster's age key and Flux deploy key into `talos/<name>/bootstrap.sops.yaml`, sets `clusters.<name>.age_key` in `autark8s.yaml` and rewrites `.sops.yaml`, so the cluster can decrypt its own secrets under `kubernetes/<name>/`.\n\n" +
 			"Every secret is made in memory and encrypted to the admins; none is printed. A cluster that has any part already is refused, and a run that fails leaves nothing behind.\n\n" +
+			"In a project whose ingest is another of its clusters, the new one gets its password for it, as `autark8s cluster sync` makes it. No cluster is named `hosts`, the user all hosts send with.\n\n" +
 			"The OpenTofu state is kept where the `--state-s3-*` flags say, all three together, or else where `state.default` in `autark8s.yaml` says. The first cluster's state becomes the default when the project has none.\n\n" +
 			"The state bucket's credentials are left empty in `backend.sops.yaml`, and the command prints how to fill them in.\n\n" +
 			"Without `--modules` and `--tag` it takes this CLI's release. Given the modules on `ghcr.io` by `?tag=`, it verifies their signature with `cosign` and writes the sources by `?digest=`. It pins autark8s's own Kubernetes artifact by its verified digest too; one on a mirror or of a fork needs `--digest`.\n\n" +
@@ -97,15 +98,17 @@ func addCommand(build buildinfo.Build, verify func(root string) release.Verifier
 			var files entail.Plan
 			added, err := project.AddCluster(cmd.Context(), env, c, verify(root), func() (project.Entailed, error) {
 				var err error
-				files, err = entail.For(root, c.Topology.Name, nil)
-				return files, err
+				if files, err = entail.For(root, c.Topology.Name, nil); err != nil {
+					return files, err
+				}
+				return files, files.WithIngestList(cmd.Context(), env)
 			})
 			if err != nil {
 				return err
 			}
 			report.Created(cmd.OutOrStdout(), root, added.Created...)
 			report.Plan(cmd.OutOrStdout(), files)
-			return printAdded(cmd, root, c, added, files.Alloy)
+			return printAdded(cmd, root, c, added, files)
 		},
 	}
 	f := cmd.Flags()
@@ -140,7 +143,7 @@ func stateGiven(cmd *cobra.Command) bool {
 }
 
 // printAdded prints what else was written, then what a person does next.
-func printAdded(cmd *cobra.Command, root string, c project.NewCluster, added project.ClusterAdded, alloy entail.Alloy) error {
+func printAdded(cmd *cobra.Command, root string, c project.NewCluster, added project.ClusterAdded, files entail.Plan) error {
 	out, name := cmd.OutOrStdout(), c.Topology.Name
 	fmt.Fprintf(out, "set clusters.%s.age_key in %s\n", name, project.File)
 	if added.StateDefault {
@@ -157,7 +160,11 @@ func printAdded(cmd *cobra.Command, root string, c project.NewCluster, added pro
 	}
 	fmt.Fprintf(out, "  add this public key to the project's Git repository as a read-only deploy key named flux-%s:\n    %s\n", name, added.DeployKey)
 	fmt.Fprintf(out, "  once its hosts are installed, configure them, which makes the cluster's bridge: autark8s host configure %s\n", strings.Join(c.Topology.Hosts, " "))
-	for _, line := range report.Alloy(name, alloy) {
+	lines := append(report.Alloy(name, files.Alloy), report.Passwords(files.Passwords)...)
+	if line := report.Resent(files.Resent); line != "" {
+		lines = append(lines, line)
+	}
+	for _, line := range lines {
 		fmt.Fprintf(out, "  %s\n", line)
 	}
 	return nil

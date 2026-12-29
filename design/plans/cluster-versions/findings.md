@@ -125,3 +125,16 @@ A spike of 2026-12-26: `autark8s cluster upgrade small` on `images/talos-test-no
 - **VMs, config ISOs, OpenTofu and `cluster sync`** are not there.
 
 **Not checked:** an interrupted upgrade and its resume, the refusals (the docker spike ran both, above), one control plane, less than 1 GiB a node, whether workloads keep serving, a loaded machine, macOS, and that the comparison goes red on a `talosctl` that prints other lines. No other version was run.
+
+## A minor upgrade from v1.36 to v1.37
+
+A spike on 2026-12-28, with the CLI of `main` at `3461fc33` unchanged, Talos v1.15.0, from v1.36.8 to v1.37.4: on three control planes and a worker in rootless podman, and on the dev platform's VMs with Cilium and no kube-proxy. Raw output is in `work/reports/minor-upgrade-spike/` of the main checkout.
+
+- **It works end to end** on both: exit 0, every node `Ready` on v1.37.4. The run on VMs was interrupted and carried on, not one run.
+- **`talosctl` prints two lines a patch upgrade does not:** `checking for removed Kubernetes component flags` and `checking for removed Kubernetes API resource versions`. Every step is still found, and the list of what is done after an interrupt was right.
+- **A removed feature gate makes the dry run exit 1,** with a table that names nodes by address. Removed flags and API versions were not run.
+- **Time:** the longest step took 83 s and the slowest image pull 7.8 s, on a fast network.
+- **A worker made again while the file was ahead** joined with a kubelet on v1.37.4 while the API servers ran v1.36.8. In containers it went `Ready` and ran a pod, and kept logging `podcertificaterequests ... is forbidden`. Not tried with Cilium.
+- **A second run can skip the checks for removed items** where there is no kube-proxy: `talosctl` takes the version it upgrades from from the control plane's pods and kube-proxy, never from the kubelets ([`detect.go`](https://github.com/siderolabs/talos/blob/v1.15.0/pkg/cluster/kubernetes/detect.go)). Once the control planes are done, it sees v1.37 to v1.37 while kubelets are on v1.36. Seen in containers with kube-proxy deleted and a removed gate set by hand after the first run: the kubelet failed on `unrecognized feature gate`, and the command stopped at its limit naming the node.
+- **A v1.36 kubelet in a rootless container needs the `KubeletInUserNamespace` gate,** which is on by default from v1.37.
+- **Not checked:** one control plane, a released CLI, a slow registry, workloads serving during the upgrade.
