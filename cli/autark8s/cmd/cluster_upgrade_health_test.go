@@ -14,6 +14,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 
@@ -493,7 +494,7 @@ func TestTalosctlsLinesKeepTheirOrderWhereBothStreamsAreOneFile(t *testing.T) {
 	}
 	errOut := os.NewFile(uintptr(fd), out.Name())
 	defer errOut.Close()
-	if err := p.upgradeInto(out, errOut); err == nil {
+	if err := p.upgradeInto(t.Context(), out, errOut); err == nil {
 		t.Error("the dry run did not fail")
 	}
 	raw, err := os.ReadFile(out.Name())
@@ -509,7 +510,7 @@ func TestTalosctlsStreamsStayApartWhereTheyGoToTwoPlaces(t *testing.T) {
 	p := newUpgradeProject(t)
 	_, wantOut, wantErr := p.alternating(t)
 	var out, errOut bytes.Buffer
-	if err := p.upgradeInto(&out, &errOut); err == nil {
+	if err := p.upgradeInto(t.Context(), &out, &errOut); err == nil {
 		t.Error("the dry run did not fail")
 	}
 	if out.String() != wantOut || !strings.HasPrefix(errOut.String(), wantErr) {
