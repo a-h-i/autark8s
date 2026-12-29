@@ -308,6 +308,8 @@ The stage runs each runbook command as the adopter and prints it first. Before t
 
 **With `--three`** the cluster has three control planes on three hosts, as `lost3` has, and loses all of them. The first by name is bootstrapped, and the others join it. It needs 34 GiB. The same judgements hold for every control plane, and one is added, with its own break: `join` passes when etcd has a voting member on each control plane, and each answers and names one leader; the break pauses the third control plane's VM.
 
+**With `--three --one-left`** two of the three are lost, `small-cp-1` and `small-cp-3`, and the run empties the etcd of `small-cp-2`. The commands of [recreating a cluster](../runbooks/recreate-a-cluster.md) come first: they wipe that control plane, and the stage goes on at the runbook's sync, which makes the lost ones again. The one that is left is bootstrapped. The judgements of `--three` hold, and one is added: `left` passes when the page's commands show an etcd without data, and it waits after the page's wipe; the break leaves etcd its data. No run shows an etcd that says `Failed`, or the copy of etcd's file.
+
 ### The `deadhost` stages
 
 Three stages cut a server's power for good and bring its cluster back on the hosts that are left, by the commands of [the page](../runbooks/remove-a-host-that-is-gone-for-good.md) and, where the only control plane was on it, of the recovery page it leads to. Each runs `cluster` first and needs what `cluster` needs.
