@@ -50,7 +50,7 @@ func TestRemovalByNameNeedsAnExplicitNamespace(t *testing.T) {
 		}
 		answer(protocol.ServerList{Servers: []protocol.Server{web}})(w, r)
 	})
-	for _, args := range [][]string{{"web-1"}, {"web-1", "-n", "other"}, {"", "-n", "dev"}, {"srv-7f3a", "-n", "other"}} {
+	for _, args := range [][]string{{"web-1"}, {"", "-n", "dev"}, {"srv-7f3a", "-n", "other"}} {
 		status, _, stderr := cli(append([]string{"server", "rm"}, args...)...)
 		if status == 0 || !strings.Contains(stderr, "namespace") {
 			t.Errorf("%v: %d %q", args, status, stderr)
@@ -74,10 +74,49 @@ func TestGoneIDNeverSelectsAnotherServerByName(t *testing.T) {
 		w.WriteHeader(http.StatusNotFound)
 		answer(protocol.ErrorBody{Error: &protocol.Error{Code: protocol.CodeNotFound, Source: protocol.SourceEngine, Message: "there is no server srv-7f3a"}})(w, r)
 	})
-	status, _, stderr := cli("server", "rm", web.ID, "-n", "dev", "--json")
-	var failure protocol.ErrorBody
-	if status != 1 || json.Unmarshal([]byte(stderr), &failure) != nil || failure.Error == nil || failure.Error.Code != protocol.CodeNotFound || failure.Error.Source != protocol.SourceEngine || len(*requests) != 1 || (*requests)[0].method != "GET" {
-		t.Fatalf("exit %d: %s %+v", status, stderr, *requests)
+	status, out, stderr := cli("server", "rm", web.ID, "-n", "dev", "--json")
+	if status != 0 || out != "" || stderr != "server \"srv-7f3a\" not found in namespace dev, nothing removed\n" || len(*requests) != 1 || (*requests)[0].method != "GET" {
+		t.Fatalf("exit %d: %s %s %+v", status, out, stderr, *requests)
+	}
+}
+
+func TestRemovalOfAbsentResources(t *testing.T) {
+	requests := fakeEngine(t, func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/v1/servers":
+			answer(protocol.ServerList{Servers: []protocol.Server{web}})(w, r)
+		case "/v1/vswitches":
+			answer(protocol.ProviderVSwitchList{})(w, r)
+		default:
+			w.WriteHeader(http.StatusNotFound)
+			answer(protocol.ErrorBody{Error: &protocol.Error{Code: protocol.CodeNotFound, Source: protocol.SourceEngine, Message: "there is no vSwitch vsw-dead"}})(w, r)
+		}
+	})
+	for command, want := range map[string]string{
+		"server rm web-1 -n other":   "server \"web-1\" not found in namespace other, nothing removed\n",
+		"vswitch rm private -n dev":  "vSwitch \"private\" not found in namespace dev, nothing removed\n",
+		"vswitch rm vsw-dead -n dev": "vSwitch \"vsw-dead\" not found in namespace dev, nothing removed\n",
+	} {
+		status, out, stderr := cli(strings.Fields(command)...)
+		if status != 0 || out != "" || stderr != want {
+			t.Errorf("%s: exit %d %q %q", command, status, out, stderr)
+		}
+	}
+	for _, r := range *requests {
+		if r.method != "GET" {
+			t.Fatalf("unsafe request %+v", r)
+		}
+	}
+}
+
+func TestRemovalStillReportsAnUnknownNamespace(t *testing.T) {
+	fakeEngine(t, func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusNotFound)
+		answer(protocol.ErrorBody{Error: &protocol.Error{Code: protocol.CodeNotFound, Source: protocol.SourceEngine, Message: "there is no namespace typo"}})(w, r)
+	})
+	status, _, stderr := cli("server", "rm", "web", "-n", "typo")
+	if status != 1 || !strings.Contains(stderr, "there is no namespace typo") {
+		t.Fatalf("exit %d: %s", status, stderr)
 	}
 }
 

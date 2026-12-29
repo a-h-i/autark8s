@@ -6,6 +6,7 @@ package main
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"os"
 	"regexp"
@@ -148,11 +149,28 @@ func lookup(ctx context.Context, client *protocol.EngineClient, kind, value, ns 
 	return selectResource(items, kind, value, ns)
 }
 
-func selectResource(items []resource, kind, value, ns string) (resource, error) {
-	label := kind
-	if kind == "vswitch" {
-		label = "vSwitch"
+func missingRemoval(cmd *cobra.Command, args []string, err error) bool {
+	kind := cmd.Parent().Name()
+	if cmd.Name() != "rm" || resourceArguments(kind, "rm") == 0 || len(args) != 1 || args[0] == "" {
+		return false
 	}
+	var failure *protocol.Error
+	if !errors.As(err, &failure) || failure.Code != protocol.CodeNotFound {
+		return false
+	}
+	// A missing list names an absent namespace, while a missing ID names the target.
+	return validID(kind, args[0]) || failure.Source == ""
+}
+
+func resourceLabel(kind string) string {
+	if kind == "vswitch" {
+		return "vSwitch"
+	}
+	return kind
+}
+
+func selectResource(items []resource, kind, value, ns string) (resource, error) {
+	label := resourceLabel(kind)
 	var match resource
 	var namespaces []string
 	for _, item := range items {
