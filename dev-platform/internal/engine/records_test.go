@@ -80,6 +80,9 @@ func TestRecordsFromDNS(t *testing.T) {
 			t.Fatalf("remove: %v %v", result, err)
 		}
 	}
+	if _, err := w.client.RemoveRecord(ctx, "dev", "external"); err == nil || !strings.Contains(err.Error(), "external."+devSuffix+" changed during the update") {
+		t.Errorf("concurrent change before a removal: %v", err)
+	}
 	if got, err := w.client.RemoveRecord(ctx, "dev", "external"); err != nil || !got.Changed || !slices.Equal(got.Removed, []string{"198.51.100.2", "198.51.100.3"}) {
 		t.Errorf("remove all: %v %v", got, err)
 	}
@@ -108,6 +111,8 @@ func serveRecordZones(t *testing.T, w *world) {
 
 	var mu sync.Mutex
 	var added *dns.A
+	// The first removal of external finds other addresses than the engine read.
+	raced := false
 	server := &dns.Server{
 		Listener: listener, TsigSecret: map[string]string{"dev.": w.showDNS("dev").Key.Secret},
 		MsgAcceptFunc: func(dns.Header) dns.MsgAcceptAction { return dns.MsgAccept },
@@ -157,6 +162,10 @@ func serveRecordZones(t *testing.T, w *world) {
 			if zone == devSuffix+"." && req.Ns[0].Header().Name == "external."+zone {
 				if len(req.Answer) != 2 || req.Ns[0].Header().Class != dns.ClassANY || req.Ns[0].Header().Rrtype != dns.TypeA {
 					t.Error("wrong multi-address removal")
+				}
+				if !raced {
+					raced = true
+					reply.Rcode = dns.RcodeNXRrset
 				}
 			} else if zone != labZone+"." || len(req.Ns) != 1 || req.Ns[0].Header().Rrtype != dns.TypeA {
 				t.Error("update outside lab or not one A record")
