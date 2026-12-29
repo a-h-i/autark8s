@@ -227,7 +227,7 @@ func (e *Engine) heldServer(ctx context.Context, order protocol.ServerOrder, har
 	case i >= 0 && sameServer(order, hardware, held[i]):
 		return held[i], held, true, nil
 	case i >= 0 && order.Name != "":
-		return serverRecord{}, nil, false, fail(protocol.CodeConflict, "namespace %s holds a server %s (%s) made with another request: remove it first to make it again",
+		return serverRecord{}, nil, false, fail(protocol.CodeConflict, "namespace %s holds a server %s (%s) made with another request: choose another name and leave the address out, or remove it first to make it again",
 			order.Namespace, order.Name, held[i].ID)
 	}
 	if !order.Address.IsValid() {

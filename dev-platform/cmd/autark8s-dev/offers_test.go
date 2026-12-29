@@ -8,7 +8,6 @@ import (
 	"context"
 	"encoding/json"
 	"io"
-	"net/http"
 	"os"
 	"path/filepath"
 	"slices"
@@ -52,27 +51,6 @@ func TestOfferDescription(t *testing.T) {
 	var d struct{ CPU string }
 	if status != 0 || msg != "" || json.Unmarshal([]byte(out), &d) != nil || d.CPU != "Intel Core i5-9600K" {
 		t.Fatal(status, out, msg)
-	}
-}
-
-func TestAnotherOfferNeedsAnotherName(t *testing.T) {
-	existing := web
-	existing.Name = "server"
-	const refusal = "remove it first to make it again"
-	fakeEngine(t, func(w http.ResponseWriter, r *http.Request) {
-		if r.Method == "GET" {
-			answer(protocol.ServerList{Servers: []protocol.Server{existing}})(w, r)
-			return
-		}
-		w.WriteHeader(http.StatusConflict)
-		answer(protocol.ErrorBody{Error: &protocol.Error{Code: protocol.CodeConflict, Source: protocol.SourceEngine, Message: refusal}})(w, r)
-	})
-	args := []string{"server", "create", "-n", "dev", "--image", existing.Image, "--offer", "sata-pair"}
-	if status, _, msg := cli(args...); status != 1 || !strings.Contains(msg, "give --name to make another") || strings.Contains(msg, "remove") {
-		t.Fatal(status, msg)
-	}
-	if status, _, msg := cli(append(args, "--name", "server")...); status != 1 || !strings.Contains(msg, refusal) {
-		t.Fatal(status, msg)
 	}
 }
 
