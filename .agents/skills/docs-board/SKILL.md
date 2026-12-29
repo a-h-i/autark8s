@@ -39,7 +39,7 @@ Seat the board from the files the run reads, as the roster ("Seating a run") say
 - **In `rotate`, run a page's steps** where it is a runbook, a procedure, a troubleshooting page or a CLI page: on a throwaway project made with the CLI built from the checkout, or on the dev platform in a namespace the run removes after ([`live-proofs.md`](../../../docs/contributing/live-proofs.md)). A step that fails is a finding: a fix to the page where the code backs it, else a `bug` issue with the `area/` label of the code.
 - **In `open`, an issue the code settles is fixed.** Skip one with an assignee, an open pull request that names it, or a question only the maintainer can answer.
 - **Rank by what a wrong page costs an adopter:** a runbook step that fails beats a clumsy sentence.
-- **Leave out,** in every scope, what the `rotate` scope's `leave_out` names in [`boards.json`](../../review-boards/boards.json): release notes, research, plans, the logos' licences and the generated pages. A part's folders can hold such a page, and it is still left out.
+- **Leave out,** in every scope, what the `rotate` scope's `leave_out` names in [`boards.json`](../../review-boards/boards.json). A part's folders can hold such a page, and it is still left out.
 
 ## What it may change
 
