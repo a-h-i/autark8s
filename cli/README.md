@@ -31,7 +31,7 @@ cli/
 │       ├── add/, admin/, host/, repo/, secret/, vswitch/
 │       │                        the other commands with subcommands
 │       ├── tofu/                the tofu command, in a folder because `cluster tofu` runs it too
-│       ├── completion/          offers the project's names when the shell completes an argument
+│       ├── completion/          offers a project's own names and the words the CLI takes when the shell completes a command's line
 │       ├── flags/               the flags every command shares
 │       ├── interact/            the rules every command follows for prompts, flags and `--apply`
 │       └── report/              prints the files a command wrote, relative to the project's root
