@@ -168,6 +168,17 @@ clusters:
 	}
 }
 
+func TestACommentBesideTheClustersStaysBesideThem(t *testing.T) {
+	const empty = "name: spare\nclusters: {} # who\nvlan: 4000\n"
+	const full = "name: spare\nclusters: # who\n  a: {addresses: []}\nvlan: 4000\n"
+	if got := edited(t, "spare", empty, func(d *Declaration) { d.addClusters([]string{"a"}) }); got != full {
+		t.Errorf("adding the first:\n%s\nwant:\n%s", got, full)
+	}
+	if got := edited(t, "spare", full, func(d *Declaration) { d.removeClusters([]string{"a"}) }); got != empty {
+		t.Errorf("removing the last:\n%s\nwant:\n%s", got, empty)
+	}
+}
+
 // switchProject is a project with the clusters of the scenarios and the vSwitch files, by name.
 func switchProject(t *testing.T, files map[string]string) string {
 	t.Helper()

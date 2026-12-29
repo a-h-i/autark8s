@@ -4,6 +4,7 @@
 package project
 
 import (
+	"cmp"
 	"errors"
 	"fmt"
 	"io/fs"
@@ -140,7 +141,7 @@ func (d *Declaration) addClusters(clusters []string) (added, listed []string) {
 			continue
 		}
 		if len(m.Content) == 0 {
-			m.Style &^= yaml.FlowStyle
+			d.setClustersStyle(0)
 		}
 		key := &yaml.Node{Kind: yaml.ScalarNode, Tag: "!!str", Value: c}
 		addresses := &yaml.Node{Kind: yaml.SequenceNode, Style: yaml.FlowStyle}
@@ -167,6 +168,9 @@ func (d *Declaration) removeClusters(clusters []string) {
 				below = joinComments(head[:strings.LastIndex(head, "\n\n")], below)
 			}
 			m.Content = slices.Delete(m.Content, i, i+2)
+			if len(m.Content) == 0 {
+				d.setClustersStyle(yaml.FlowStyle)
+			}
 			switch {
 			case i > 0:
 				previous := m.Content[i-2]
@@ -180,6 +184,17 @@ func (d *Declaration) removeClusters(clusters []string) {
 			break
 		}
 	}
+}
+
+// setClustersStyle restyles the empty cluster map, keeping the comment beside it on the line of its key.
+func (d *Declaration) setClustersStyle(style yaml.Style) {
+	key, m := yamledit.Key(d.doc.Content[0], "clusters"), d.clustersNode()
+	m.Style = style
+	if style == yaml.FlowStyle {
+		m.LineComment, key.LineComment = cmp.Or(m.LineComment, key.LineComment), ""
+		return
+	}
+	key.LineComment, m.LineComment = cmp.Or(key.LineComment, m.LineComment), ""
 }
 
 // footComments collects the comments on lines below any part of the nodes.
