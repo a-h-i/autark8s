@@ -33,8 +33,8 @@ const talosctl = `#!/bin/sh
 [ "$1 $2" = "gen secrets" ] || exec '%[1]s' "$@"
 made='%[2]s'/$(printf %%s "$*" | tr -c 'A-Za-z0-9.' _)
 if [ ! -e "$made" ]; then
-  '%[1]s' "$@" >"$made.$$" || exit
-  mv "$made.$$" "$made"
+	'%[1]s' "$@" >"$made.$$" || exit
+	mv "$made.$$" "$made"
 fi
 exec cat "$made"
 `

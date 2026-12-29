@@ -43,7 +43,7 @@ func TestMain(m *testing.M) { os.Exit(runTests(m)) }
 // quickKeys runs the real OpenTofu with the fewest rounds it accepts for the key of an encrypted state: its default takes most of a second for each state it reads.
 const quickKeys = `#!/bin/sh
 TF_ENCRYPTION=$(printf '%%s\n' "$TF_ENCRYPTION" | sed '/^key_provider "pbkdf2"/a\
-  iterations = 200000
+iterations = 200000
 ')
 export TF_ENCRYPTION
 exec '%s' "$@"
