@@ -3,7 +3,7 @@ kind: cli
 body: |-
   `autark8s vswitch cluster add <vswitch> <cluster>...` and `autark8s vswitch cluster remove <vswitch> <cluster>...` edit the `clusters` map in `topology/vswitches/<vswitch>.yaml`, so no edit by hand is needed. A cluster is added without public addresses. `remove` names the addresses a removed cluster had. Neither changes a server or anything at a provider: the command says what to do next ([Putting a cluster on a vSwitch](https://github.com/a-h-i/autark8s/blob/main/docs/procedures/put-a-cluster-on-a-vswitch.md)).
 
-  `remove` takes with a cluster's entry the comments beside it, directly above it and inside it. The other comments and the order of the file stay, but a change may rewrite its spacing.
+  `remove` takes with a cluster's entry the comments beside it, directly above it and inside it. The other comments and the order of the file stay, but a change may rewrite its spacing. A file whose layout can't be kept that way is refused and left as it is, to be edited by hand.
 custom:
   Title: |-
     `autark8s vswitch cluster` puts clusters on a vSwitch and takes them off.

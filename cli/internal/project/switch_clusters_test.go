@@ -355,3 +355,58 @@ func TestALookupThatFailsForAnotherReasonCountsAsAFileThatIsThere(t *testing.T) 
 		t.Error("fs.ErrPermission says the file is not there")
 	}
 }
+
+func TestALayoutThatWouldLoseACommentOrAValueIsRefused(t *testing.T) {
+	const refusal = "topology/vswitches/ingress.yaml: this layout can't be changed without losing a comment or a value: edit the file by hand"
+	for name, c := range map[string]struct {
+		raw    string
+		add    string
+		remove string
+	}{
+		"a bare CR after the removed entry": {
+			raw:    "name: ingress\nclusters:\n  production: {addresses: []}\n  ci: {addresses: []}\rprovider_id: 42\nvlan: 4000\n",
+			remove: "ci",
+		},
+		"CR line ends alone": {raw: "name: ingress\rclusters:\r  ci: {addresses: []}\r", remove: "ci"},
+		"mixed line ends":    {raw: "name: ingress\r\nclusters:\n  ci: {addresses: []}\n", remove: "ci"},
+		"a CR added to":      {raw: "name: ingress\rclusters:\r  ci: {addresses: []}\r", add: "staging"},
+		"a Unicode line separator": {
+			raw:    "name: ingress\nclusters:\n  production: {addresses: []}\n  ci: {addresses: []}\u2028provider_id: 42\n",
+			remove: "ci",
+		},
+		"a detached comment in braces, added to": {
+			raw: "name: ingress\nclusters: {\n  # detached\n\n  ci: {addresses: []}\n}\n",
+			add: "observability",
+		},
+		"a detached comment in braces, removed from": {
+			raw:    "name: ingress\nclusters: {\n  ci: {addresses: []},\n  # detached\n\n  production: {addresses: []}\n}\n",
+			remove: "ci",
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			root := switchProject(t, map[string]string{"ingress": c.raw})
+			var err error
+			if c.add != "" {
+				_, err = AddSwitchClusters(root, "ingress", []string{c.add})
+			} else {
+				_, err = RemoveSwitchClusters(root, "ingress", []string{c.remove})
+			}
+			if err == nil || err.Error() != refusal {
+				t.Errorf("%v", err)
+			}
+			if got := switchText(t, root, "ingress"); got != c.raw {
+				t.Errorf("rewrote the file:\n%q", got)
+			}
+		})
+	}
+}
+
+func TestAFileWithCRLFLineEndsIsChanged(t *testing.T) {
+	root := switchProject(t, map[string]string{"ingress": "name: ingress\r\nclusters: # who\r\n  ci: {addresses: []}\r\n"})
+	if _, err := RemoveSwitchClusters(root, "ingress", []string{"ci"}); err != nil {
+		t.Fatal(err)
+	}
+	if got := switchText(t, root, "ingress"); got != "name: ingress\nclusters: {} # who\n" {
+		t.Errorf("%q", got)
+	}
+}

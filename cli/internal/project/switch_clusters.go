@@ -55,7 +55,7 @@ func AddSwitchClusters(root, vswitch string, clusters []string) (SwitchChange, e
 	if len(change.Added) == 0 {
 		return change, nil
 	}
-	return change, d.saveChecked()
+	return change, d.saveChecked(nil, change.Added)
 }
 
 // RemoveSwitchClusters removes the clusters from the vSwitch's topology file.
@@ -84,11 +84,14 @@ func RemoveSwitchClusters(root, vswitch string, clusters []string) (SwitchChange
 	if len(change.Removed) == 0 {
 		return change, nil
 	}
+	if !oneKindOfLineEnd(d.original) {
+		return SwitchChange{}, d.unsafeLayout()
+	}
 	if change.Released, err = d.released(root, change.Removed); err != nil {
 		return SwitchChange{}, err
 	}
 	d.removeClusters(change.Removed)
-	return change, d.saveChecked()
+	return change, d.saveChecked(change.Removed, nil)
 }
 
 func (d *Declaration) change() SwitchChange {
@@ -116,16 +119,28 @@ func (d *Declaration) checkCanAdd(root string, clusters []string) error {
 	return nil
 }
 
-// saveChecked replaces the file with the document when its text passes the vSwitch schema.
-func (d *Declaration) saveChecked() error {
+// saveChecked replaces the file with the document when its text passes the vSwitch schema and keeps all but the change.
+func (d *Declaration) saveChecked(removed, added []string) error {
+	if !oneKindOfLineEnd(d.original) {
+		return d.unsafeLayout()
+	}
 	if err := d.Prepare(); err != nil {
 		return err
 	}
 	rel := filepath.ToSlash(topology.VSwitchFile("", d.Name))
 	return d.write(func(text []byte) error {
-		_, err := topology.Validate(rel, text)
-		return err
+		if _, err := topology.Validate(rel, text); err != nil {
+			return err
+		}
+		if !keepsTheRest(d.original, text, removed, added) {
+			return d.unsafeLayout()
+		}
+		return nil
 	})
+}
+
+func (d *Declaration) unsafeLayout() error {
+	return fmt.Errorf("%s: this layout can't be changed without losing a comment or a value: edit the file by hand", filepath.ToSlash(topology.VSwitchFile("", d.Name)))
 }
 
 func (d *Declaration) clustersNode() *yaml.Node {
@@ -192,10 +207,10 @@ func (d *Declaration) cutEntries(clusters []string) bool {
 			cut[line] = true
 		}
 	}
-	if len(kept) == 0 {
+	if len(kept) == 0 && m.Style&yaml.FlowStyle == 0 {
 		// A key with nothing under it reads as null.
 		key := yamledit.Key(d.doc.Content[0], "clusters")
-		if m.Style&yaml.FlowStyle == 0 {
+		if key.Line <= len(lines) {
 			lines[key.Line-1] = strings.Replace(lines[key.Line-1], ":", ": {}", 1)
 		}
 	}
@@ -226,7 +241,7 @@ func (d *Declaration) cutEntries(clusters []string) bool {
 
 // entryLines returns the lines of the entry whose key is at the line and column, from the comments directly above it to before end.
 func entryLines(lines []string, key, column int) (first, end int, ok bool) {
-	if strings.TrimSpace(lines[key][:column]) != "" {
+	if key < 0 || key >= len(lines) || column < 0 || column > len(lines[key]) || strings.TrimSpace(lines[key][:column]) != "" {
 		return 0, 0, false
 	}
 	first = key
