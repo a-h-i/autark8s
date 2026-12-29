@@ -2374,23 +2374,23 @@ Make the project's secrets files, and keep them encrypted to the right keys
 **SEE ALSO**
 
 * [autark8s](#autark8s)	 - Create and maintain autark8s projects
-* [autark8s secret new](#autark8s-secret-new)	 - Make an encrypted secrets file with empty values to fill in
+* [autark8s secret new](#autark8s-secret-new)	 - Make an encrypted secrets file, its values empty to fill in or generated
 * [autark8s secret sync](#autark8s-secret-sync)	 - Write .sops.yaml from autark8s.yaml, and re-encrypt the secrets to match
 
 ## autark8s secret new
 
-Make an encrypted secrets file with empty values to fill in
+Make an encrypted secrets file, its values empty to fill in or generated
 
 **Synopsis**
 
-Writes a new `*.sops.yaml` at `<path>`, relative to the project's root, holding each key with an empty value, encrypted by its rule in `.sops.yaml`. Fill in the values with the `sops edit` command it prints: no value passes through this command.
+Writes a new `*.sops.yaml` at `<path>`, relative to the project's root, encrypted by its rule in `.sops.yaml`. Each `<key>` gets an empty value, to fill in with the `sops edit` command it prints. Each `--generate <key>` gets a random value of its own, 64 characters of `0-9a-f`, which the command does not print. Name a key once, one way or the other; with `--generate`, a `<key>` is not needed.
 
 Under `kubernetes/` the file is a Kubernetes Secret, named by `--k8s-secret`, with the keys under `stringData`, and it must sit in a cluster's own folder. Elsewhere the keys sit at the top of the file.
 
-It refuses a file that exists, and a path no rule in `.sops.yaml` matches. The `sops-encrypted` check fails on the file until every key has a value.
+It refuses a file that exists, a path no rule in `.sops.yaml` matches, and a `--generate` key that SOPS would leave in plain text, such as one ending in `_unencrypted` outside `kubernetes/`. The `sops-encrypted` check fails on the file until every key has a value.
 
 ```text
-autark8s secret new <path> <key>... [flags]
+autark8s secret new <path> [<key>...] [flags]
 ```
 
 **Examples**
@@ -2398,14 +2398,16 @@ autark8s secret new <path> <key>... [flags]
 ```text
   autark8s secret new kubernetes/production/apps/zot/s3.sops.yaml access_key secret_key --k8s-secret zot/s3
   autark8s secret new dns/main.sops.yaml access_key_id secret_access_key
+  autark8s secret new --k8s-secret my-app/admin kubernetes/production/apps/my-app/admin.sops.yaml username --generate password
 ```
 
 **Options**
 
 ```text
-  -h, --help                help for new
-      --k8s-secret string   the Kubernetes Secret's <namespace>/<name>; needed under kubernetes/, and only there
-      --type string         the Kubernetes Secret's type, such as kubernetes.io/dockerconfigjson (Opaque)
+      --generate stringArray   a key that gets a random value, which is not printed; repeat it
+  -h, --help                   help for new
+      --k8s-secret string      the Kubernetes Secret's <namespace>/<name>; needed under kubernetes/, and only there
+      --type string            the Kubernetes Secret's type, such as kubernetes.io/dockerconfigjson (Opaque)
 ```
 
 **Options inherited from parent commands**

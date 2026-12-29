@@ -20,7 +20,7 @@ func TestTabOnAnArgumentOffersNoFileNames(t *testing.T) {
 	const name, path, free = "a new name", "a path", "free text"
 	fileNames := map[string]string{
 		"admin add <name>": name, "cluster add <name>": name, "cluster patch add [<name>]": name, "host add <name>": name,
-		"vswitch add <name>": name, "secret new <key>": name,
+		"vswitch add <name>": name, "secret new [<key>...]": name,
 		"init [directory]": path, "secret new <path>": path,
 		"cluster prove public-reply <hostname>": free, "repo set [url]": free,
 	}
