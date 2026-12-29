@@ -11,8 +11,6 @@
   - **Draining (maintainer, 2026-12-28):** the policy says to drain a node before a minor upgrade of its kubelet, and `talosctl upgrade-k8s` neither cordons nor drains. The command offers a way that attempts to drain, for those who want it. It is not the default.
 - **The design page cites the policy and the order,** and has a flowchart of what the commands do, kept true as each iteration is built.
 - **Removed first, so the new guard starts from nothing.**
-  - **Objection (line lead), overruled:** until iteration 10 lands, a sync that changes a machine config while an upgrade is still to be run puts the file's version on every node at once, with no order; v0.2.4 has the guard. The maintainer: `main` does not release itself.
-  - **Reopen when** a v0.3 release is prepared before iteration 10 is merged.
 - **Rejected:** a line of our own when sync makes a lost node again in the gap, and a refusal of it. Both are rules by case. A refusal would also leave a host lost during an upgrade no way back without steps by hand.
 
 ### What the guard from the policy holds in `cluster sync`
@@ -23,6 +21,7 @@
     - **Within a minor it is allowed,** since the policy has no rule there. Sync says before its question that the plan also moves these nodes to the file's version. The cost: the components restart together, and the API failed for about 9 seconds when it was seen.
     - **Across a minor it is refused:** it breaks the order, skips `talosctl`'s checks for what was removed, and lets a skipped minor through.
 - **Across a minor the guard refuses,** and does not report and ask: it is upstream's own rule, and the way on is one command.
+- **A refusal never names a way on that fails (line lead, 2026-12-29):** where a node is a minor or more ahead of the file, `talosctl` refuses to go back, so the refusal says to set `kubernetes_version` to the newest the nodes run.
 - **Why not the old guard's rules:** refusing a config change within a minor blocked a recovery, such as taking a lost control plane out of the file, for a rule upstream does not have.
 - **The order is the upgrade's, not sync's (maintainer, 2026-12-29):** where a sync is held back only because the upgrade has not run, the adopter should not have to change anything by hand first. The wanted way on is that sync runs the upgrade as a step, in order, and then goes on. `cluster upgrade` stays a command of its own.
   - **Two iterations (maintainer, 2026-12-29):** iteration 10 holds the reading of the nodes, the rules and a refusal that names the command. Iteration 12, right after it, makes sync run the upgrade where 10 refuses, and the refusal goes.
