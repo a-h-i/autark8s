@@ -4,12 +4,14 @@
 package project
 
 import (
+	"encoding/binary"
 	"io/fs"
 	"os"
 	"reflect"
 	"slices"
 	"strings"
 	"testing"
+	"unicode/utf16"
 
 	"github.com/a-h-i/autark8s/cli/internal/topology"
 )
@@ -382,6 +384,14 @@ func TestALayoutThatWouldLoseACommentOrAValueIsRefused(t *testing.T) {
 			raw:    "name: ingress\nclusters: {\n  ci: {addresses: []},\n  # detached\n\n  production: {addresses: []}\n}\n",
 			remove: "ci",
 		},
+		"UTF-16, added to": {
+			raw: asUTF16("name: ingress\nclusters: {\n  # detached\n\n  ci: {addresses: []}\n}\n"),
+			add: "staging",
+		},
+		"UTF-16, removed from": {
+			raw:    asUTF16("name: ingress\nclusters: {\n  ci: {addresses: []},\n  # detached\n\n  production: {addresses: []}\n}\n"),
+			remove: "ci",
+		},
 	} {
 		t.Run(name, func(t *testing.T) {
 			root := switchProject(t, map[string]string{"ingress": c.raw})
@@ -399,6 +409,15 @@ func TestALayoutThatWouldLoseACommentOrAValueIsRefused(t *testing.T) {
 			}
 		})
 	}
+}
+
+// asUTF16 is text in little-endian UTF-16 after its byte order mark.
+func asUTF16(text string) string {
+	raw := []byte{0xff, 0xfe}
+	for _, unit := range utf16.Encode([]rune(text)) {
+		raw = binary.LittleEndian.AppendUint16(raw, unit)
+	}
+	return string(raw)
 }
 
 func TestAFileWithCRLFLineEndsIsChanged(t *testing.T) {

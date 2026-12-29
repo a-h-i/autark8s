@@ -6,14 +6,18 @@ package project
 import (
 	"slices"
 	"strings"
+	"unicode/utf8"
 
 	"gopkg.in/yaml.v3"
 
 	"github.com/a-h-i/autark8s/cli/internal/yamledit"
 )
 
-// oneKindOfLineEnd reports whether every line of text ends in LF, or every one in CRLF.
-func oneKindOfLineEnd(text []byte) bool {
+// readsByLine reports whether text is UTF-8 whose lines all end in LF, or all in CRLF.
+func readsByLine(text []byte) bool {
+	if !utf8.Valid(text) {
+		return false
+	}
 	s := string(text)
 	crlf := strings.Count(s, "\r\n")
 	if strings.Count(s, "\r") != crlf || strings.ContainsAny(s, "\u0085\u2028\u2029") {
@@ -22,7 +26,7 @@ func oneKindOfLineEnd(text []byte) bool {
 	return crlf == 0 || crlf == strings.Count(s, "\n")
 }
 
-// keepsTheRest reports whether edited holds original's data but for the removed and added clusters, and every comment no removed entry owns.
+// keepsTheRest reports whether edited holds original's data but for the removed and added clusters, and every comment no removed entry owns; it compares one document of each.
 func keepsTheRest(original, edited []byte, removed, added []string) bool {
 	var before, after yaml.Node
 	if yaml.Unmarshal(original, &before) != nil || yaml.Unmarshal(edited, &after) != nil || len(before.Content) == 0 {

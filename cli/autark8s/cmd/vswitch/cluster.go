@@ -32,7 +32,7 @@ func clusterAddCommand() *cobra.Command {
 		Short: "Put clusters on a vSwitch",
 		Long: "Adds each cluster under `clusters` in `topology/vswitches/<vswitch>.yaml`, with no public addresses, which you add by hand. It changes no server and nothing at a provider. " +
 			"A cluster already on the vSwitch is named and left, with its addresses. One the project does not have, or one on another vSwitch, is refused.\n\n" +
-			"The comments and the order of the file stay; its spacing may change. A file whose layout can't be kept that way is refused and left as it is: edit it by hand.",
+			"The comments and the order of the file stay; its spacing may change. A file that is not UTF-8, or whose layout can't be kept that way, is refused and left as it is: edit it by hand.",
 		Example:           "  autark8s vswitch cluster add ingress staging",
 		Args:              cobra.MinimumNArgs(2),
 		ValidArgsFunction: completion.AddToSwitch,
@@ -46,7 +46,7 @@ func clusterRemoveCommand() *cobra.Command {
 		Short: "Take clusters off a vSwitch",
 		Long: "Takes each cluster out of `clusters` in `topology/vswitches/<vswitch>.yaml`, with the public addresses it had there, and names those. The vSwitch's subnets stay. It changes no server and nothing at a provider. " +
 			"A cluster the vSwitch does not list is named and left.\n\n" +
-			"A comment beside a removed cluster's entry, directly above it or inside it goes with the entry. The other comments and the order of the file stay; its spacing may change. A file whose layout can't be kept that way is refused and left as it is: edit it by hand.",
+			"A comment beside a removed cluster's entry, directly above it or inside it goes with the entry. The other comments and the order of the file stay; its spacing may change. A file that is not UTF-8, or whose layout can't be kept that way, is refused and left as it is: edit it by hand.",
 		Example:           "  autark8s vswitch cluster remove ingress staging",
 		Args:              cobra.MinimumNArgs(2),
 		ValidArgsFunction: completion.RemoveFromSwitch,

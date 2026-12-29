@@ -84,7 +84,7 @@ func RemoveSwitchClusters(root, vswitch string, clusters []string) (SwitchChange
 	if len(change.Removed) == 0 {
 		return change, nil
 	}
-	if !oneKindOfLineEnd(d.original) {
+	if !readsByLine(d.original) {
 		return SwitchChange{}, d.unsafeLayout()
 	}
 	if change.Released, err = d.released(root, change.Removed); err != nil {
@@ -121,7 +121,7 @@ func (d *Declaration) checkCanAdd(root string, clusters []string) error {
 
 // saveChecked replaces the file with the document when its text passes the vSwitch schema and keeps all but the change.
 func (d *Declaration) saveChecked(removed, added []string) error {
-	if !oneKindOfLineEnd(d.original) {
+	if !readsByLine(d.original) {
 		return d.unsafeLayout()
 	}
 	if err := d.Prepare(); err != nil {
