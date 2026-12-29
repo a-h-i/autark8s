@@ -18,7 +18,7 @@ import (
 )
 
 // statusCommand reads both lists before printing so a failed request cannot look like an empty namespace.
-func (l *commandLine) statusCommand(_ string, flags *pflag.FlagSet) request {
+func statusCommand(_ string, flags *pflag.FlagSet) request {
 	namespace := flags.StringP("namespace", "n", "", "the namespace to show")
 	return func(ctx context.Context, client *protocol.EngineClient, args []string) (reply, error) {
 		if len(args) != 0 {
@@ -27,13 +27,9 @@ func (l *commandLine) statusCommand(_ string, flags *pflag.FlagSet) request {
 		if *namespace == "" {
 			return nil, wrongUse("status needs --namespace")
 		}
-		ns := l.onlyNamespace
-		if ns == nil {
-			named, err := client.Namespace(ctx, *namespace)
-			if err != nil {
-				return nil, err
-			}
-			ns = &named
+		ns, err := client.Namespace(ctx, *namespace)
+		if err != nil {
+			return nil, err
 		}
 		servers, err := client.Servers(ctx, ns.Name)
 		if err != nil {
@@ -43,21 +39,22 @@ func (l *commandLine) statusCommand(_ string, flags *pflag.FlagSet) request {
 		if err != nil {
 			return nil, err
 		}
-		return func(w io.Writer, _ bool) error { return showStatus(w, *ns, servers, services) }, nil
+		return func(w io.Writer, _ bool) error { return showStatus(w, ns, servers, services) }, nil
 	}
 }
 
 func showStatus(w io.Writer, ns protocol.Namespace, servers []protocol.Server, services []protocol.Service) error {
 	table := tabwriter.NewWriter(w, 0, 0, 3, ' ', 0)
-	state := namespaceStatus(ns)
-	fmt.Fprintf(table, "Namespace %s: %s", ns.Name, state)
-	if state == "down" {
+	network := namespaceStatus(ns)
+	fmt.Fprintf(table, "Namespace %s: %s", ns.Name, network)
+	if network != "up" {
 		fmt.Fprintf(table, ". Bring it up with autark8s-dev namespace up %s", ns.Name)
 	}
 	fmt.Fprint(table, "\n\nSERVERS\n")
 	var actions []string
 	if len(servers) == 0 {
-		fmt.Fprintln(table, "No servers. Make one with autark8s-dev server create --image <path-or-https-url>")
+		fmt.Fprintln(table, "No servers. Replace IMAGE with a path or an HTTPS URL.")
+		fmt.Fprintf(table, "autark8s-dev server create --namespace %s --image IMAGE\n", ns.Name)
 	} else {
 		fmt.Fprintln(table, "ID\tNAME\tSTATUS\tLOGIN")
 	}
@@ -67,7 +64,13 @@ func showStatus(w io.Writer, ns protocol.Namespace, servers []protocol.Server, s
 		login := ""
 		switch state {
 		case string(protocol.VMRunning):
-			login = "ssh root@" + s.Address.String()
+			if network == "up" {
+				login = "ssh root@" + s.Address.String()
+			}
+		case string(protocol.ServerCreating):
+			actions = append(actions, fmt.Sprintf("%s is being created. If interrupted: autark8s-dev server start %s", name, s.ID))
+		case string(protocol.ServerRemoving):
+			actions = append(actions, fmt.Sprintf("%s is being removed. If interrupted: autark8s-dev server rm %s", name, s.ID))
 		case string(protocol.VMStopped):
 			actions = append(actions, fmt.Sprintf("%s is stopped: autark8s-dev server start %s", name, s.ID))
 		case string(protocol.VMFailed):
@@ -84,8 +87,11 @@ func showStatus(w io.Writer, ns protocol.Namespace, servers []protocol.Server, s
 	for _, s := range services {
 		endpoint := cmp.Or(s.Endpoint, s.Directory, s.Issuer, s.Address)
 		fmt.Fprintf(table, "%s\t%s\t%s\n", s.Kind, serviceStatus(s), endpoint)
+		start := fmt.Sprintf("autark8s-dev service start %s --namespace %s", s.Kind, ns.Name)
 		if s.State == protocol.ServiceFailed {
-			actions = append(actions, fmt.Sprintf("%s failed: autark8s-dev service logs %s --namespace %s", s.Kind, s.Kind, ns.Name))
+			actions = append(actions, fmt.Sprintf("%s failed: autark8s-dev service logs %s --namespace %s, then %s", s.Kind, s.Kind, ns.Name, start))
+		} else if s.State == protocol.ServiceRunning && certificateEnded(s) {
+			actions = append(actions, fmt.Sprintf("%s's certificate ended: %s", s.Kind, start))
 		}
 	}
 	if len(actions) > 0 {

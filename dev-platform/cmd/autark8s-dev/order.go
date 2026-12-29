@@ -22,38 +22,38 @@ import (
 	"github.com/a-h-i/autark8s/dev-platform/protocol"
 )
 
-func chooseNamespace(ctx context.Context, cmd *cobra.Command, client *protocol.EngineClient) (*protocol.Namespace, error) {
+func chooseNamespace(ctx context.Context, cmd *cobra.Command, client *protocol.EngineClient) error {
 	flags := cmd.Flags()
 	if flags.Lookup("namespace") == nil || cmd.Name() == "rm" || flags.Changed("namespace") {
-		return nil, nil
+		return nil
 	}
 	if ns := os.Getenv("AUTARK8S_DEV_NAMESPACE"); ns != "" {
-		return nil, flags.Set("namespace", ns)
+		return flags.Set("namespace", ns)
 	}
 	if cmd.Name() == "ls" {
 		switch cmd.Parent().Name() {
 		case "service", "server", "vswitch":
-			return nil, nil
+			return nil
 		}
 	}
 	if cmd.Parent().Name() == "service" && len(flags.Args()) == 0 {
-		return nil, nil
+		return nil
 	}
 	list, err := client.Namespaces(ctx)
 	if err != nil {
-		return nil, err
+		return err
 	}
 	switch len(list) {
 	case 0:
-		return nil, wrongUse("create a namespace first with autark8s-dev namespace create <name>")
+		return wrongUse("create a namespace first with autark8s-dev namespace create <name>")
 	case 1:
-		return &list[0], flags.Set("namespace", list[0].Name)
+		return flags.Set("namespace", list[0].Name)
 	}
 	names := make([]string, len(list))
 	for i, n := range list {
 		names[i] = n.Name
 	}
-	return nil, wrongUse("choose a namespace with --namespace: %s", strings.Join(names, ", "))
+	return wrongUse("choose a namespace with --namespace: %s", strings.Join(names, ", "))
 }
 
 func orderServer(ctx context.Context, client *protocol.EngineClient, spec protocol.ServerSpec, pin string, noWait, defaultKeys bool, progress io.Writer) (reply, error) {

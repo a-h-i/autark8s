@@ -123,7 +123,7 @@ func offer(ctx context.Context, args []string, list lister, scoped *cobra.Comman
 	var namespace string
 	if scoped != nil {
 		if scoped.Parent().Name() == "bucket" && scoped.Name() == "set" {
-			if _, err := chooseNamespace(ctx, scoped, client); err != nil {
+			if err := chooseNamespace(ctx, scoped, client); err != nil {
 				return nil, cobra.ShellCompDirectiveNoFileComp
 			}
 		}
