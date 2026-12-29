@@ -1,10 +1,10 @@
 # The last resort: start again with the control plane that is left
 
-Status: approved by Ahmed, 2026-12-29. Not built yet.
+Status: approved by Ahmed, 2026-12-29, with the order of scenario 1 changed the same day: `cluster bootstrap` waits for every node of the topology, so the lost control planes are made again before it. Not built yet.
 
 **Outcome:** an operator with one control plane left, whose etcd is empty or can't start, and no snapshot that works, gets a working cluster again from the project. The workers and their disks stay.
 
-**It delivers:** steps on `docs/runbooks/recreate-a-cluster.md`: check, accept the loss, wipe etcd's data on that control plane, then go on at "Bootstrap etcd" of the page for recovering without a snapshot. No command is added, and no VM is destroyed. The page for recovering without a snapshot also gets a small note: with the optional OpenBao, apps wait until it is restored.
+**It delivers:** steps on `docs/runbooks/recreate-a-cluster.md`: check, accept the loss, wipe etcd's data on that control plane, then go on at "Make the VMs again" of the page for recovering without a snapshot. No command is added, and no VM is destroyed. The page for recovering without a snapshot also gets a small note: with the optional OpenBao, apps wait until it is restored.
 
 ## Scenarios
 
@@ -12,7 +12,7 @@ Status: approved by Ahmed, 2026-12-29. Not built yet.
 
 - **Given** one control plane is left, its etcd has no data, there is no snapshot, and a worker has files on its disk,
 - **when** the operator follows the page,
-- **then** the API answers, every node is `Ready` and every Flux layer is ready. Lost control planes are made again after that. What lived only in the cluster is gone, as the page said. The worker's files are still there, and a second sync changes nothing.
+- **then** the lost control planes are made again, etcd is bootstrapped, the API answers, every node is `Ready` and every Flux layer is ready. What lived only in the cluster is gone, as the page said. The worker's files are still there, and a second sync changes nothing.
 - **Also when** etcd says `Failed`, after a snapshot it refused or with none.
 
 **2. Whoever has another way is turned back, with nothing wiped.**
