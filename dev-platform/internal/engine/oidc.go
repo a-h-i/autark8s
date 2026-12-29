@@ -324,7 +324,7 @@ func (e *Engine) changeUsers(ctx context.Context, name, changed string, change f
 	}
 	if err := e.applyOIDC(ctx, ns, rec); err != nil {
 		return nil, reworded(err, func(message string) string {
-			return fmt.Sprintf("%s in the record, but namespace %s's OIDC service did not take it: %s. To finish, run autark8s-dev service start oidc --namespace %s",
+			return fmt.Sprintf("%s in the record, but the engine could not confirm that namespace %s's OIDC service took it: %s. To finish, run autark8s-dev service start oidc --namespace %s",
 				changed, name, message, name)
 		})
 	}
