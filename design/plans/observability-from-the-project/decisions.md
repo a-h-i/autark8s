@@ -119,6 +119,12 @@ The decisions behind [a cluster's Alloy](../../observability/observability.md#wh
 - **Decided (lead, 2026-12-29, after the design's review):** a period is derived for every cluster whose topology file states one, and `telemetry` may hold `retention` without `signals`.
 - **Why:** a cluster that stops sending would otherwise fall to the default period and lose stored data. It follows from retention not depending on the signals.
 
+### Sync writes the periods as data, and a ResourceSet renders them
+
+- **Decided (maintainer, 2026-12-29):** sync writes one input, and a ResourceSet of the platform renders each store's values from it. Only the settings go this way for now. Whether the whole LGTM app becomes a ResourceSet is decided in the design of iteration 11.
+- **Why:** the platform owns the shape, nothing derived competes with a person's patch, and Tempo's defaults are repeated in one place.
+- **Rejected for now:** the whole app as a ResourceSet. A person's Kustomize patches would no longer reach the stores, an empty input set would delete the stack, and iteration 5 is being built on the derived folder. Derived patches on the three HelmReleases, the first design: the CLI would hold the shape of each store's values.
+
 ### A person's own patch of a period wins
 
 - **Decided (maintainer, 2026-12-29):** a retention patch a person listed themselves still applies over the derived one. The update names it and the key that now states it.

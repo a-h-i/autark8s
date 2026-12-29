@@ -79,6 +79,7 @@ kubernetes/<ingest>/apps/lgtm/
 
 - **Outcome:** a person states how long a signal is kept, in the project, and edits no store's patch.
 - **Release:** v0.3, built after iteration 5.
+- **A spike comes first,** as the ResourceSet has only made the pools so far: how each of the three charts takes values from a ConfigMap beside the platform's own and a person's patch, and which of them wins; what a stack gets with no input; what a changed ConfigMap restarts or reloads, and when Flux notices it; and that the checks can render it offline.
 
 **What is stated**
 
@@ -105,7 +106,14 @@ telemetry:
 
 **What is derived**
 
-Sync writes one patch for each of the three stores into `apps/lgtm/generated/` of every cluster of the project that runs LGTM. For the ingest's cluster that is the folder of iteration 5; a stack that is no longer the ingest keeps its periods the same way. A cluster's own period is derived from its topology file, whatever it sends.
+Sync writes data only: one input with the project's periods and each cluster's own, into `apps/lgtm/generated/` of every cluster of the project that runs LGTM. A ResourceSet in the platform renders from it a values ConfigMap for each store, which the store's HelmRelease reads. This is how the load-balancer pools are made today.
+
+- **The platform owns the shape of the values,** so it changes with the platform and not with files in the project.
+- **The HelmReleases stay ordinary objects.** A person's patch of one still applies, and wins.
+- **For the ingest's cluster the folder is that of iteration 5;** a stack that is no longer the ingest keeps its periods the same way.
+- **A cluster's own period is read from its topology file,** whatever it sends.
+
+What the values say:
 
 | Stated                        | Mimir              | Loki                                  | Tempo                |
 | ----------------------------- | ------------------ | ------------------------------------- | -------------------- |
@@ -118,7 +126,6 @@ Sync writes one patch for each of the three stores into `apps/lgtm/generated/` o
 
 - **The project is the one source of a tenant's period.** The platform's files name no tenant: their `hosts` and `ci` overrides go. They keep the three store-wide values, since without one Mimir and Loki keep forever and Tempo's chart keeps a day, and the derived patch always states over them.
 - **A tenant gets an audit rule of its own only when its audit period differs from `clusters`'.** With the same period it reads the default rule, and so does a person's patch of that rule.
-- **A person's own patch of a period still wins,** as any patch listed in their `kustomization.yaml` does.
 - **A period that becomes shorter is named by sync** before anything is written: the tenant, the signal, the old and the new period, and that data older than the new one is deleted for good once the change reaches the cluster. A cluster whose topology file is gone falls to `clusters`' periods, and is named the same way.
 - **An ingest outside the project:** nothing is derived. The commands warn that the stated retention has no effect here and refuse nothing, as a project may apply it elsewhere itself.
 
@@ -132,14 +139,15 @@ Sync writes one patch for each of the three stores into `apps/lgtm/generated/` o
 - **Watch:**
   - **The hosts' year exists only in what is derived.** A stack whose derived folder is behind keeps the hosts' data 30 days, and what goes is gone: the update derives, and `cluster-files` fails while a folder is behind, on a stack that is not the ingest too.
   - **Loki:** a tenant with an audit rule of its own no longer reads the default rules. When one is needed and a person patched the default rules, sync and the update name the patch and stop. A rule's period is a day or more ([findings](findings.md#retention-in-the-three-stores)).
-  - **Tempo:** a tenant's override does not merge with the defaults, so it repeats what the platform's defaults hold, and the two must not drift. A person's own patch of those defaults would not reach a cluster that states `traces`: sync names it. This path has no call site or test in the repo today.
+  - **Tempo:** a tenant's override does not merge with the defaults, so the template repeats the platform's defaults for it. A person's own patch of those defaults would not reach a cluster that states `traces`: sync names it. This path has no call site or test in the repo today.
+  - **A ResourceSet with no input deletes what it made** ([research](../../research/flux-operator.md)). Here that is three ConfigMaps, never a store.
   - **Zero is refused,** by the schema and the commands: it means forever in Mimir and Loki, and in Tempo it deletes every finished block.
   - **Restarts:** a changed default restarts the store's pods, and so does any tenant's period in Tempo; a tenant's period in Mimir and Loki does not. The derived defaults are spelled as the platform spells them (`30d`, `720h`, `336h`), so a project that states nothing restarts nothing. Tempo's default takes hours, not days.
   - **A cluster's `telemetry` allows only `signals` today, and requires it:** the schema, the reader, the signal editor and the v0.2.4 update step all assume it. The editor's check that nothing else changed leaves all of `telemetry` out.
   - A cluster named `hosts` is refused by `cluster add` alone, and would share the hosts' tenant.
   - Nothing on the `full` stage is old enough to be deleted. That a shorter period deletes is read in the stores' source, not seen.
 
-**Left to the builder:** the derived patches' names; the wording of the notes; how the derivation learns the old period.
+**Left to the builder:** the input's name; the wording of the notes; how the derivation learns the old period.
 
 ### 7. Clusters sign in with tokens
 
@@ -198,6 +206,7 @@ Sync writes one patch for each of the three stores into `apps/lgtm/generated/` o
   - `app:lgtm` leaves the components a person adds. The stated ingest brings it, as it brings Alloy.
   - Sync adds it once what it needs is there (volumes, DNS, the buckets and their key), and until then names what is missing.
   - Nothing removes it by itself. When the ingest moves to another cluster or outside the project the old stack keeps running, and `autark8s check` warns about it without failing.
+  - **Decided in its design:** whether the whole app becomes a ResourceSet rendered from settings, as iteration 10 does for the periods. It decides how a person changes the stack's sizes and limits, which are Kustomize patches today and would not reach objects the operator makes.
 - **Release:** v0.3, built after iteration 9. Designed when it is reached.
 
 ### 6. Slack by command
