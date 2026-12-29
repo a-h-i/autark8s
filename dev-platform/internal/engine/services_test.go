@@ -732,6 +732,29 @@ func TestAVSwitchMadeWhoseRangesTheDNSServiceRefusesSaysItWasMade(t *testing.T) 
 	}
 }
 
+func TestAVSwitchMadeWhoseRangesCannotBeWrittenSaysItWasMade(t *testing.T) {
+	w := newWorld(t)
+	w.mustCreate("dev", "198.51.100.1/24")
+	etc := filepath.Join(w.services.folder("dev", protocol.ServiceDNS), "etc")
+	if err := errors.Join(os.RemoveAll(etc), os.WriteFile(etc, nil, 0o600)); err != nil {
+		t.Fatal(err)
+	}
+	_, err := w.createVSwitch("dev", "lan", 4000, "192.0.2.1/28")
+	if code(err) != protocol.CodeInternal || !regexp.MustCompile(`vSwitch vsw-[0-9a-f]{4} was made, but namespace dev's DNS service did not take its ranges: .*not a directory\. To finish, create it again`).MatchString(err.Error()) {
+		t.Fatalf("answered %v", err)
+	}
+	listed, _ := w.client.VSwitches(ctxTests, "dev")
+	if len(listed) != 1 || listed[0].State != protocol.VSwitchCreated {
+		t.Fatalf("listed %+v", listed)
+	}
+	if err := os.Remove(etc); err != nil {
+		t.Fatal(err)
+	}
+	if again, err := w.createVSwitch("dev", "lan", 4000, "192.0.2.1/28"); err != nil || again.ID != listed[0].ID {
+		t.Fatalf("created again: %+v, %v", again, err)
+	}
+}
+
 func TestAServiceSystemdGaveUpOnIsListedFailedAndStartsAgain(t *testing.T) {
 	w := newWorld(t)
 	w.mustCreate("dev", "198.51.100.1/24")

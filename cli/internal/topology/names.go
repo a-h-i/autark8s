@@ -1,0 +1,129 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+package topology
+
+import (
+	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
+	"regexp"
+	"strconv"
+	"strings"
+	"unicode"
+
+	"gopkg.in/yaml.v3"
+)
+
+// Kind is what a topology file with a name describes.
+type Kind string
+
+// The kinds of topology file, each with the word a message calls it by.
+const (
+	ClusterKind Kind = "cluster"
+	HostKind    Kind = "host"
+	VSwitchKind Kind = "vSwitch"
+)
+
+func (k Kind) file(root, name string) string {
+	switch k {
+	case ClusterKind:
+		return ClusterFile(root, name)
+	case HostKind:
+		return HostFile(root, name)
+	}
+	return VSwitchFile(root, name)
+}
+
+// namePattern is the grammar of the names of clusters, hosts and vSwitches; the schemas hold the same one.
+var namePattern = regexp.MustCompile(`^[a-z][a-z0-9-]*$`)
+
+// NameError refuses a name, or a file that says another one.
+type NameError struct{ message string }
+
+func (e *NameError) Error() string { return e.message }
+
+// CheckName refuses a name that no file of the kind can have.
+func CheckName(kind Kind, name string) error {
+	if namePattern.MatchString(name) {
+		return nil
+	}
+	return &NameError{fmt.Sprintf("%q is not a %s's name: lower-case letters, digits and dashes, starting with a letter", name, kind)}
+}
+
+// CheckFile refuses a bad file name, and then a `name` in raw that is not the file's. A file that is no YAML passes.
+func CheckFile(kind Kind, name string, raw []byte) error {
+	if err := CheckName(kind, name); err != nil {
+		return err
+	}
+	var document yaml.Node
+	if yaml.Unmarshal(raw, &document) != nil {
+		return nil
+	}
+	var file struct {
+		Name yaml.Node `yaml:"name"`
+	}
+	if document.Kind != 0 && document.Decode(&file) != nil {
+		return nil
+	}
+	said := &file.Name
+	for said.Kind == yaml.AliasNode {
+		said = said.Alias
+	}
+	path := filepath.ToSlash(kind.file("", name))
+	switch {
+	case said.Kind == 0 || said.ShortTag() == "!!null":
+		return &NameError{fmt.Sprintf("%s: it has no name, and the file is %s.yaml: add name: %s", path, name, name)}
+	case said.Kind != yaml.ScalarNode || said.ShortTag() != "!!str":
+		return &NameError{fmt.Sprintf("%s: name is not a string, but the file is %s.yaml: correct the one that is wrong", path, name)}
+	case said.Value != name:
+		return &NameError{fmt.Sprintf("%s: name is %s, but the file is %s.yaml: correct the one that is wrong", path, Printable(said.Value), name)}
+	}
+	return nil
+}
+
+// Printable quotes a value that is empty or could act on a terminal.
+func Printable(value string) string {
+	if value == "" || strings.ContainsFunc(value, func(r rune) bool { return !unicode.IsPrint(r) }) {
+		return strconv.Quote(value)
+	}
+	return value
+}
+
+// ReadNamed reads the file of the kind that is looked up by name, and refuses a wrong name. A bad one is refused before the file is opened.
+func ReadNamed(root string, kind Kind, name string) ([]byte, error) {
+	if err := CheckName(kind, name); err != nil {
+		return nil, err
+	}
+	raw, err := os.ReadFile(kind.file(root, name))
+	if err != nil {
+		return nil, err
+	}
+	return raw, CheckFile(kind, name, raw)
+}
+
+// RefusedName is ReadNamed's refusal of the name alone: a file that is missing or can't be read passes.
+func RefusedName(root string, kind Kind, name string) error {
+	_, err := ReadNamed(root, kind, name)
+	var refused *NameError
+	if errors.As(err, &refused) {
+		return refused
+	}
+	return nil
+}
+
+// CheckFiles refuses the project at root when a file of the kind has a wrong name; a file that can't be read passes.
+func CheckFiles(root string, kind Kind) error {
+	names, err := fileNames(root, kind.file("", "*"))
+	if err != nil {
+		return err
+	}
+	for _, name := range names {
+		if err := RefusedName(root, kind, name); err != nil {
+			return err
+		}
+	}
+	return nil
+}

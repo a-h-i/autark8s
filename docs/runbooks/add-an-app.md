@@ -156,13 +156,13 @@ Use `../../../apps/<app>` for your project-local base from step 3; for a single-
            - { op: add, path: /spec/listeners/0/hostname, value: <hostname> }
      ```
 2. **Settings every cluster has:** a manifest may use `${CLUSTER_NAME}` and `${DNS_DOMAIN}` (`dns.infra.zone`), which Flux fills in from the cluster's `cluster-vars.yaml`, in your own layer too. **Rule:** the `substitution` check fails on a `${NAME}` that no settings file defines.
-3. **Secrets.** Create each file empty and encrypted, then ask for every value in one message:
+3. **Secrets.** Create each file encrypted. A value that only has to be random, such as a password nobody has to know, takes `--generate <key>`: the command makes it and prints nothing of it. Every other key is left empty:
 
    ```sh
-   autark8s secret new --k8s-secret <app>/<name> kubernetes/<cluster>/apps/<app>/<name>.sops.yaml <key>...
+   autark8s secret new --k8s-secret <app>/<name> kubernetes/<cluster>/apps/<app>/<name>.sops.yaml <key>... --generate <key>
    ```
 
-   Fill each one in with the `sops edit <file>` command the script prints. **Rule:** the `sops-encrypted` check fails while a key has no value, so an unfilled secret can't be pushed.
+   Ask for every empty value in one message, and fill each file in with the `sops edit <file>` command the CLI prints. A file with no empty key is ready to commit. **Rule:** the `sops-encrypted` check fails while a key has no value, so an unfilled secret can't be pushed.
 
 4. **Switch it on:** add `<app>` to `resources` in `kubernetes/<cluster>/apps/kustomization.yaml`.
 

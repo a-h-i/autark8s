@@ -60,7 +60,7 @@ func TestIdentitiesNamesABrokenFileOnPrintableLines(t *testing.T) {
 		t.Fatal(err)
 	}
 	_, err := identities(root)
-	if want := "topology/hosts/at?[2Jlas.yaml:\n  - at '': missing property 'address'"; err == nil || err.Error() != want {
+	if want := `"at\x1b[2Jlas" is not a host's name: lower-case letters, digits and dashes, starting with a letter`; err == nil || err.Error() != want {
 		t.Errorf("got %v, want %s", err, want)
 	}
 }

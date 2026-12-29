@@ -136,3 +136,17 @@ func TestCancellationCleansUpBeforeVariableWrites(t *testing.T) {
 		t.Error("playbook ran")
 	}
 }
+
+func TestVariablesWrittenBeforeTheRunReachThePlay(t *testing.T) {
+	root, records := fakeAnsible(t)
+	err := Run(t.Context(), envOf(t, root), Play{Playbook: "host", Hosts: []string{"a"}, BeforeRun: func() error {
+		write(t, filepath.Join(root, "ansible", "inventory", "group_vars", "hosts.sops.yaml"), "x: y\n", 0o644)
+		return nil
+	}}, &bytes.Buffer{}, &bytes.Buffer{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := lines(t, filepath.Join(records, "inventory")); len(got) != 2 || !strings.HasPrefix(got[0], "group_vars -> "+root) {
+		t.Errorf("the inventory has %q, want the new group_vars beside hosts.yaml", got)
+	}
+}

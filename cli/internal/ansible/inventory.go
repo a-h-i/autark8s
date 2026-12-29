@@ -98,7 +98,7 @@ func documents(root, kind string) (map[string]object, error) {
 		}
 		doc, err := topology.Validate(path, raw)
 		if err != nil {
-			return nil, err
+			return nil, topology.NameAlone(err)
 		}
 		docs[name] = doc
 	}

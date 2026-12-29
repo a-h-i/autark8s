@@ -106,6 +106,24 @@ built() {
   [[ "$output" != *ALLOY_INGEST* ]]
 }
 
+# tenants <ConfigMap> <file>: what the Alloy file of the cluster all-local gives as each tenant, in order.
+tenants() {
+  built all-local ConfigMap "$1" ".data[\"$2\"]" | sed -nE 's/.*(tenant_id|"X-Scope-OrgID") *= *([^ ]+).*/\2/p'
+}
+
+@test "the local writer's tenant is the cluster's own name, and the hosts' rules go to hosts" {
+  local own='sys.env("CLUSTER_NAME")'
+  every_signal local
+  [ "$(env_of all-local alloy CLUSTER_NAME)" = '${CLUSTER_NAME}' ]
+  [ "$(env_of all-local alloy-rules CLUSTER_NAME)" = '${CLUSTER_NAME}' ]
+  run tenants alloy-node write.alloy
+  echo "$output"
+  [ "$output" = "$own"$'\n'"$own"$'\n'"$own" ]
+  run tenants alloy-rules rules.alloy
+  echo "$output"
+  [ "$output" = "$own"$'\n''"hosts"'$'\n'"$own"$'\n''"hosts"' ]
+}
+
 # A release with no rules of its own gets the chart's, which grant both, so none counts as "*".
 @test "neither Alloy release may read Secrets or ConfigMaps" {
   local cluster release

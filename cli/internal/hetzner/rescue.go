@@ -100,6 +100,11 @@ func (r robot) rescueKeys(ctx context.Context, admins []project.AdminSSHKey) ([]
 }
 
 func resolveRescue(ctx context.Context, root, target string) (robot, server, string, error) {
+	if topology.CheckIPv4(target) != nil {
+		if err := topology.CheckName(topology.HostKind, target); err != nil {
+			return robot{}, server{}, "", err
+		}
+	}
 	hosts, err := identities(root)
 	if err != nil {
 		return robot{}, server{}, "", err

@@ -42,7 +42,14 @@ func (r Root) OnHost(ctx context.Context, host string) (HostState, error) {
 
 // ForgetHost removes the host's module from the state, and nothing at the host.
 func (r Root) ForgetHost(ctx context.Context, host string) error {
-	return r.StateRemove(ctx, []string{hostModule(host)})
+	out, err := r.Command(ctx, "state", "rm", "-no-color", hostModule(host)).CombinedOutput()
+	switch {
+	case err == nil:
+		return nil
+	case ctx.Err() != nil:
+		return ctx.Err()
+	}
+	return fmt.Errorf("tofu state rm: %w\n%s", err, out)
 }
 
 var lastKey = regexp.MustCompile(`\["([^"]+)"\]$`)
@@ -65,7 +72,7 @@ func onHost(all []stateResource, host string) HostState {
 		}
 		for _, i := range res.instances {
 			key := ""
-			if m := lastKey.FindStringSubmatch(i.Address); m != nil {
+			if m := lastKey.FindStringSubmatch(i); m != nil {
 				key = m[1]
 			}
 			if v := describe(res.address, name, key); !v.ISO {

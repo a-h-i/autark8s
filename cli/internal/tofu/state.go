@@ -5,23 +5,17 @@
 package tofu
 
 import (
-	"context"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"strconv"
 )
 
-// stateInstance is one instance in the state, carrying only its address.
-type stateInstance struct {
-	Address string
-}
-
-// stateResource is a resource or data source of a state.
+// stateResource is a resource or data source of a state. The address of a data source lacks its "data.".
 type stateResource struct {
-	address   string
-	managed   bool
-	instances []stateInstance
+	address string
+	managed bool
+	// instances are the addresses of its instances.
+	instances []string
 }
 
 // parseState lists what a pulled state holds; an empty one holds nothing.
@@ -43,16 +37,13 @@ func parseState(raw []byte) ([]stateResource, error) {
 	}
 	var all []stateResource
 	for _, res := range state.Resources {
-		address, managed := res.Type+"."+res.Name, res.Mode == "managed"
-		if !managed {
-			address = res.Mode + "." + address
-		}
+		address := res.Type + "." + res.Name
 		if res.Module != "" {
 			address = res.Module + "." + address
 		}
-		parsed := stateResource{address: address, managed: managed}
+		parsed := stateResource{address: address, managed: res.Mode == "managed"}
 		for _, i := range res.Instances {
-			parsed.instances = append(parsed.instances, stateInstance{Address: address + indexSuffix(i.IndexKey)})
+			parsed.instances = append(parsed.instances, address+indexSuffix(i.IndexKey))
 		}
 		all = append(all, parsed)
 	}
@@ -68,20 +59,4 @@ func indexSuffix(key any) string {
 		return "[" + strconv.FormatFloat(k, 'f', -1, 64) + "]"
 	}
 	return ""
-}
-
-// StateRemove removes the resources and data sources at addresses, with all their instances, from the state; nothing is deleted at a
-// provider.
-func (r Root) StateRemove(ctx context.Context, addresses []string) error {
-	if len(addresses) == 0 {
-		return nil
-	}
-	out, err := r.Command(ctx, append([]string{"state", "rm", "-no-color"}, addresses...)...).CombinedOutput()
-	switch {
-	case err == nil:
-		return nil
-	case ctx.Err() != nil:
-		return ctx.Err()
-	}
-	return fmt.Errorf("tofu state rm: %w\n%s", err, out)
 }

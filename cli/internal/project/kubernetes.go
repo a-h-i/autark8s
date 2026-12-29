@@ -44,7 +44,7 @@ type KubernetesFolder struct {
 }
 
 func (k KubernetesFolder) validate() error {
-	if err := checkName(k.Cluster); err != nil {
+	if err := topology.CheckName(topology.ClusterKind, k.Cluster); err != nil {
 		return err
 	}
 	switch {

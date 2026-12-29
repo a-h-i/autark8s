@@ -9,6 +9,7 @@
 # playbook set up (tests/host-vm/fixture/variants/wipe.yaml): a mirrored, encrypted
 # system, two encrypted volume groups and one that isn't, and a running VM.
 # The host file doesn't name the drive of the unencrypted one when the wipe runs.
+#   - `autark8s host replace-drive --old` takes a drive out, scenarios 1 to 3 (tests/host-vm/replace.sh).
 #   - Before the wipe, the host boots with one of its two system drives gone, then with
 #     the other one gone (vm_boot_alone in tests/host-vm/vm.sh). With both back, the dry run
 #     of `autark8s host configure` must accept it.
@@ -19,7 +20,7 @@
 #     hold nothing but zeros. The drives drop the zeros they are sent, so that the
 #     images stay small.
 # The images' largest size, and the lowest free disk and memory, are printed at the end.
-# A failed run keeps its logs in .cache/host-vm/wipe/wipe.<id>/ (or under
+# A run keeps its logs in .cache/host-vm/wipe/wipe.<id>/ (or under
 # $HOST_VM_CACHE). Needs what tests/host-vm/install needs; no root.
 set -euo pipefail
 here=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)
@@ -28,6 +29,7 @@ source "$here/vm.sh"
 source "$here/tree.sh"
 source "$here/repo.sh"
 source "$here/installer.sh"
+source "$here/replace.sh"
 [[ $# -eq 0 ]] || vm_die "usage: tests/host-vm/wipe"
 
 cache=${HOST_VM_CACHE:-$root/.cache/host-vm}
@@ -45,12 +47,7 @@ finish() {
   repo_stop
   vm_stop
   usage
-  if $passed; then
-    rm -rf "$state"
-  else
-    find "$state" -mindepth 1 -maxdepth 1 ! -name '*.log' -exec rm -rf {} +
-    echo "host-vm: the logs are in $state" >&2
-  fi
+  vm_keep_logs "$passed"
 }
 
 # watch_usage: notes the images' size, the free disk and the available memory, in MiB, every five seconds.
@@ -140,6 +137,7 @@ tree_play "$state/tree-head" host "$state/host.log" --apply || {
   tail -n 40 "$state/host.log" >&2
   vm_die "host configure failed ($state/host.log)"
 }
+replace_old "$state/tree-head"
 vm_boot_alone "$state/tree-head"
 vm_say "host configure's dry run, after those boots"
 tree_play "$state/tree-head" host "$state/host-again.log" || {

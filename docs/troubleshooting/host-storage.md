@@ -24,6 +24,33 @@ Under each volume group:
 ssh root@<ip> 'cat /etc/crypttab; ls -l /etc/luks/; grubby --info=ALL | grep -c rd.luks.uuid; for d in $(blkid -t TYPE=crypto_LUKS -o device); do echo "$d $(cryptsetup luksDump $d | grep -c ": luks2")"; done'
 ```
 
+## An array is degraded
+
+`/proc/mdstat` shows `[U_]` or `[_U]`, or the alert `ArrayDegraded` fires: an array runs on one drive. The host goes on, and a second failure loses what the array holds. Find out first whether the drive failed or the array only lost its member:
+
+```sh
+ssh root@<ip> 'cat /proc/mdstat; lsblk -o NAME,SERIAL,TYPE,MOUNTPOINTS; journalctl -k | grep -i -e md/raid -e "I/O error"; ls -l /dev/disk/by-id/ | grep -e "-part"'
+```
+
+- **`recovery = <n>%`, or `resync=DELAYED`:** the member is back, and the array copies to it or waits for its turn. Let it run.
+- **The drive failed:** it is gone from `lsblk`, a member shows `(F)`, the kernel logged errors on it, or every array lacks its member on that drive. Replace it. On a system array, that is [replace-a-mirrored-drive.md](../procedures/replace-a-mirrored-drive.md).
+- **The array only lost its member:** other arrays still use the same drive, and the kernel logged no error on it. Add the member back, as below.
+
+**Adding a member back.** On the system's arrays, the missing member is the partition with the same number as the one that is left, on the other drive: 1 for `esp` (UEFI), 2 for `boot`, 3 for `root`.
+
+```sh
+ssh root@<ip> 'mdadm /dev/md/<array> --add /dev/disk/by-id/<the other drive>-part<n> && mdadm --wait /dev/md/<array>; cat /proc/mdstat'
+```
+
+- `mdadm: added`, and then `[UU]`. `/boot` takes seconds, once no other array on the same drives syncs. On a mirrored system, `autark8s host prove mirror <host>` then prints `PASS`, on BIOS and on UEFI.
+- **Don't reboot before `boot` and `esp` show `[UU]`.** GRUB and the firmware may read the member that isn't copied yet, and the host then stops at `grub rescue>`.
+- **`mdadm` can't add it, or the array loses it again:** treat the drive as failed.
+
+**Places that can't be read.** An array shows `[UU]` also when a drive has places it couldn't read or copy: it only lists them. On a mirrored system, `autark8s host prove mirror <host>` warns: `the array <array> lists places it can't read in <partition> on <drive>: <n>`. Each line of `/sys/block/<array>/md/dev-<partition>/bad_blocks` is a first sector and a length.
+
+- **The other drive doesn't list the place:** nothing is lost, and the array reads it from there. Replace the drive that lists it.
+- **Both drives list the same place:** what was there is gone, and no repair of the array brings it back. The app on it restores from its replicas or its backup. When it is the host's own system, [install the host again](../procedures/install-a-host.md).
+
 ## Reading the plan
 
 - `actions` lists, in order, what the run would remove (libvirt pool, volume group, LUKS volume, array, partition, a whole drive with what it holds), resize and create.
@@ -119,7 +146,7 @@ ssh root@<ip> 'cat /proc/mdstat; cat /etc/mdadm.conf; systemctl is-active mdmoni
 - Every array shows `[UU]`.
 - Each drive has the same partitions, at the same numbers and sectors: 1 the EFI partition or, on BIOS, the BIOS boot partition, 2 `/boot`, 3 the root, then one per volume group on the array, named after it.
 - `/etc/mdadm.conf` holds the install's `ARRAY` lines, one per array it made, and one per volume group's array between `# BEGIN storage role` and `# END storage role`. `mdmonitor` is `active`.
-- The kernel command line has `rd.md.uuid=<the root's array>`, and the initramfs holds `mdraid`.
+- The kernel command line has `rd.md.uuid=<the root's array>`, on a host of our own install one for `/boot`'s array too, and the initramfs holds `mdraid`.
 - The storage plan of `autark8s host configure <host>` has no `actions`.
 
 **Degraded:** a drive failed, was removed from the arrays, isn't on the host any more, or is on it and blank, such as a new drive before the replacement procedure copies the partition table to it.
@@ -132,7 +159,7 @@ ssh root@<ip> 'cat /proc/mdstat; cat /etc/mdadm.conf; systemctl is-active mdmoni
   - a stray partition on a system drive, which the plan would delete.
 - **A LUKS volume, LVM or an array on a whole system drive** can refuse the plan too, with "a removal would reach the system drive /dev/<drive>; nothing was planned". The note, where the plan prints one, says what the drive holds.
 - **A failing drive that still answers but reads badly** refuses the whole plan instead of holding it, and the `host` play stops at the storage role. The refusals say two tools disagree about a device on that drive, such as "wipefs finds a partition table (…) on /dev/<drive>, and sfdisk reads none", or "mdadm --detail of /dev/<array> names …, and mdadm --examine --scan names …". The device they name is on the failing drive. Nothing is changed while the plan refuses. Take its members out of the arrays (step 2 of the procedure), and have it swapped or wipe it: once the drive is gone or blank, the plan holds with its note and the play runs.
-- Replace the drive with [replace-a-mirrored-drive.md](../procedures/replace-a-mirrored-drive.md). Afterwards, on a BIOS host, `autark8s host prove mirror <host>` prints `PASS` when every array, the boot loader and `mdadm.conf` are as they should be; `autark8s host prove mirror <host> --degraded <drive id>` proves a host that is meant to be missing that drive.
+- Replace the drive with [replace-a-mirrored-drive.md](../procedures/replace-a-mirrored-drive.md). Afterwards `autark8s host prove mirror <host>` prints `PASS` when every array, the boot loader (on UEFI, each drive's boot entry) and `mdadm.conf` are as they should be; `autark8s host prove mirror <host> --degraded <drive id>` proves a host that is meant to be missing that drive.
 
 **Rebuilding:** a member was added back, and the array copies to it.
 
@@ -142,6 +169,7 @@ ssh root@<ip> 'cat /proc/mdstat; cat /etc/mdadm.conf; systemctl is-active mdmoni
 
 ## Causes seen
 
+- **One array of a mirrored system lacks a member since the install:** AlmaLinux's installer starts an array also when it can't open one of its partitions at that moment, and goes on without it. Add the member back ([An array is degraded](#an-array-is-degraded)). [How it happens](../../design/mirrored-drives/a-member-lost-at-install.md).
 - **`degraded` after a reboot, with a volume group missing:** its LUKS volume didn't open. `journalctl -b -u "systemd-cryptsetup@*"` says why; the keyfile or its `crypttab` line is missing. `autark8s host configure <host> --apply` writes both again (if the keyfile exists and isn't 64 bytes, it refuses until you follow the keyfile refusal steps above).
 - **A host installed over an older install asks for the old volume's passphrase at boot:** see [host-boot-and-unlock.md](host-boot-and-unlock.md).
 

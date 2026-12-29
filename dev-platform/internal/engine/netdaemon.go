@@ -97,12 +97,13 @@ func madeNothing(err error) bool {
 	return errors.As(err, &failure) && failure.Code != protocol.CodeInternal
 }
 
-// reworded is a failure with its message rewritten, keeping its code and source.
+// reworded is a failure as the engine answers it, with its message rewritten, and nil when nothing failed. The cause is
+// left in the message alone.
 func reworded(err error, message func(string) string) error {
-	var failure *protocol.Error
-	if !errors.As(err, &failure) {
-		return err
+	if err == nil {
+		return nil
 	}
+	failure := answered(err)
 	return &protocol.Error{Code: failure.Code, Source: failure.Source, Message: message(failure.Message)}
 }
 

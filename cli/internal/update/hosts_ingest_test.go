@@ -340,6 +340,19 @@ func TestAFileGitDoesNotTrackIsNoConflict(t *testing.T) {
 	}
 }
 
+func TestATrackedLinkToAFolderIsNoConflict(t *testing.T) {
+	t.Parallel()
+	root := newProject(t, "v0.2.4", "a")
+	if err := os.Symlink("ansible", filepath.Join(root, "link")); err != nil {
+		t.Fatal(err)
+	}
+	git(t, root, "add", "link")
+	git(t, root, "commit", "-q", "-m", "a link to a folder")
+	if files, err := (update.HostsAddress{}).Apply(update.Env{Root: root}); err != nil || len(files) > 0 {
+		t.Errorf("changed %v, %v", files, err)
+	}
+}
+
 func TestACommittedCollectionIsToBeUntrackedNotEdited(t *testing.T) {
 	t.Parallel()
 	const folder = "ansible/collections/ansible_collections/autark8s/host"
