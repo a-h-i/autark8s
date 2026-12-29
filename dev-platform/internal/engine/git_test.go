@@ -269,7 +269,7 @@ func TestAGitRequestCutOffIsFinishedByTheNextStart(t *testing.T) {
 		t.Errorf("a repository being removed is listed: %+v, %v", listed, err)
 	}
 	w.containers.git.cut(1)
-	if _, err := w.client.RemoveGitKey(ctxTests, "dev", "me"); err == nil || !strings.Contains(err.Error(), "still has it") {
+	if _, err := w.client.RemoveGitKey(ctxTests, "dev", "me"); err == nil || !strings.Contains(err.Error(), "may still accept it") {
 		t.Fatalf("a key removal cut off: %v", err)
 	}
 	w.startGit("dev")
@@ -278,6 +278,47 @@ func TestAGitRequestCutOffIsFinishedByTheNextStart(t *testing.T) {
 	}
 	if w.containers.git.canWrite(devGit, key, "app") {
 		t.Error("after a start a removed key still pushes")
+	}
+}
+
+func TestAGitSyncThatCannotBeRecordedSaysOnlyWhatIsKnown(t *testing.T) {
+	w := newWorld(t)
+	w.mustCreate("dev", "198.51.100.1/24")
+	w.startGit("dev")
+	w.mustRepo("dev", "app")
+	w.mustRepo("dev", "old")
+	mine, other := newPublicKey(t), newPublicKey(t)
+	w.mustGitKey("dev", "me", mine, protocol.GitWrite)
+	w.containers.git.cut(1)
+	if _, err := w.client.RemoveRepository(ctxTests, "dev", "old"); err == nil {
+		t.Fatal("a removal cut off succeeded")
+	}
+	if _, err := w.engine.store.db.Exec("CREATE TRIGGER refuse BEFORE DELETE ON repositories BEGIN SELECT RAISE(ABORT, 'disk full'); END"); err != nil {
+		t.Fatal(err)
+	}
+
+	_, err := w.client.RemoveGitKey(ctxTests, "dev", "me")
+	if err == nil || !strings.Contains(err.Error(), "namespace dev's Git service may still accept it: ") ||
+		!strings.Contains(err.Error(), "disk full") || !strings.Contains(err.Error(), "service stop git --namespace dev") {
+		t.Errorf("the key's removal says %v", err)
+	}
+	if w.containers.git.canWrite(devGit, mine, "app") {
+		t.Error("the service still accepts the removed key")
+	}
+
+	_, err = w.client.AddGitKey(ctxTests, "dev", "other", protocol.GitKeySpec{Key: other, Access: protocol.GitWrite})
+	if err == nil || !strings.Contains(err.Error(), "Git key other is recorded, but the engine could not confirm that namespace dev's Git service took it: ") ||
+		!strings.Contains(err.Error(), "run the same command again") {
+		t.Errorf("the key's addition says %v", err)
+	}
+	if !w.containers.git.canWrite(devGit, other, "app") {
+		t.Error("the service does not accept the added key")
+	}
+
+	w.containers.unstoppable = serviceUnit("dev", protocol.ServiceGit)
+	_, err = w.client.StartService(ctxTests, "dev", protocol.ServiceGit)
+	if err == nil || !strings.Contains(err.Error(), "disk full") || !strings.Contains(err.Error(), "The Git service still runs") || strings.Contains(err.Error(), "is stopped") {
+		t.Errorf("the start says %v", err)
 	}
 }
 

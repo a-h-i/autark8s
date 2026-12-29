@@ -180,7 +180,7 @@ func TestAUserRemovedWhileTheServiceCannotStartDoesNotSignIn(t *testing.T) {
 	w.mustUser("alice", protocol.UserSpec{})
 	w.containers.oidc.broken = true
 	_, err := w.client.RemoveUser(ctxTests, "dev", "alice")
-	if err == nil || !strings.Contains(err.Error(), "user alice is removed in the record") || !strings.Contains(err.Error(), "service start oidc --namespace dev") {
+	if err == nil || !strings.Contains(err.Error(), "user alice is removed in the record") || !strings.Contains(err.Error(), "is stopped") || !strings.Contains(err.Error(), "service start oidc --namespace dev") {
 		t.Errorf("the removal says %v", err)
 	}
 	if s, err := w.client.Service(ctxTests, "dev", protocol.ServiceOIDC); err != nil || s.State != protocol.ServiceFailed {
@@ -190,6 +190,38 @@ func TestAUserRemovedWhileTheServiceCannotStartDoesNotSignIn(t *testing.T) {
 	w.startOIDC("dev")
 	if w.issuer(devOIDCUnit).signIn("alice") != nil {
 		t.Error("alice still signs in")
+	}
+}
+
+func TestAUserRemovedWhoseRunningServiceIsNotTouchedIsNotToldItStopped(t *testing.T) {
+	w := oidcWorld(t)
+	w.mustUser("alice", protocol.UserSpec{})
+	if _, err := w.engine.store.db.Exec("ALTER TABLE certificates RENAME TO moved"); err != nil {
+		t.Fatal(err)
+	}
+	_, err := w.client.RemoveUser(ctxTests, "dev", "alice")
+	if err == nil || !strings.Contains(err.Error(), "user alice is removed in the record, but the engine could not confirm that namespace dev's OIDC service took it") ||
+		!strings.Contains(err.Error(), "no such table: certificates") || !strings.Contains(err.Error(), "service start oidc --namespace dev") || strings.Contains(err.Error(), "is stopped") {
+		t.Errorf("the removal says %v", err)
+	}
+	if !w.containers.running(devOIDCUnit) {
+		t.Error("the service does not run")
+	}
+}
+
+func TestAUserRemovedFromTheServiceWhoseStateCannotBeRecordedIsNotToldItFailed(t *testing.T) {
+	w := oidcWorld(t)
+	w.mustUser("alice", protocol.UserSpec{})
+	if _, err := w.engine.store.db.Exec("CREATE TRIGGER refuse BEFORE UPDATE OF failed ON services BEGIN SELECT RAISE(ABORT, 'disk full'); END"); err != nil {
+		t.Fatal(err)
+	}
+	_, err := w.client.RemoveUser(ctxTests, "dev", "alice")
+	if err == nil || !strings.Contains(err.Error(), "user alice is removed in the record, but the engine could not confirm that namespace dev's OIDC service took it: ") ||
+		!strings.Contains(err.Error(), "disk full") || !strings.Contains(err.Error(), "service start oidc --namespace dev") {
+		t.Errorf("the removal says %v", err)
+	}
+	if !w.containers.running(devOIDCUnit) || w.issuer(devOIDCUnit).signIn("alice") != nil {
+		t.Error("the service does not run without alice")
 	}
 }
 
