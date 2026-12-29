@@ -143,6 +143,7 @@ The note also says that a file nobody named can stop a command, so an adopter lo
 - One cluster file with a wrong name stops every `cluster add`.
 - One vSwitch file with a wrong name stops every `cluster add`, and `cluster sync` for every cluster, `--check` and `--files-only` included.
 - One cluster file with a wrong name stops every `host remove`.
+- Where a cluster of the project is the ingest, a wrong name in another cluster's file can stop the commands that make or change the ingest's list of users, such as a `cluster sync` of the ingest.
 
 ## How a command states what it uses
 
