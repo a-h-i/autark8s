@@ -263,6 +263,8 @@ Writes every part of a new cluster: `topology/clusters/<name>.yaml` with one con
 
 Every secret is made in memory and encrypted to the admins; none is printed. A cluster that has any part already is refused, and a run that fails leaves nothing behind.
 
+In a project whose ingest is another of its clusters, the new one gets its password for it, as `autark8s cluster sync` makes it. No cluster is named `hosts`, the user all hosts send with.
+
 The OpenTofu state is kept where the `--state-s3-*` flags say, all three together, or else where `state.default` in `autark8s.yaml` says. The first cluster's state becomes the default when the project has none.
 
 The state bucket's credentials are left empty in `backend.sops.yaml`, and the command prints how to fill them in.
@@ -392,7 +394,7 @@ Add an optional part of the platform to a cluster
 
 Adds the component's entries to the cluster's `kustomization.yaml` files under `kubernetes/<cluster>/`, keeping what is there. An app also gets a folder of starter files under `kubernetes/<cluster>/apps/`, which the cluster owns from then on. A cluster that already has the component is left as it is.
 
-Secrets are not written: the command says which files to add and which values to change.
+Secrets are not written: the command says which files to add and which values to change. The exception is the list of users that the ingest accepts, which comes with `app:lgtm`: it has every cluster and the hosts that have a password already.
 
 Components:
 
@@ -662,7 +664,7 @@ Send more signals from a cluster
 
 Adds the signals to `telemetry.signals` in the cluster's topology file, after those it lists, and writes the cluster's files that follow, as `autark8s cluster sync <cluster> --files-only` does. The rest of the topology file stays as it is. The signals are `metrics`, `logs`, `audit` and `traces`.
 
-A signal the cluster sends already is named and left. The cluster runs Alloy once the project states an ingest and the cluster has its credential; the command names what is missing. It refuses a cluster whose own kustomization lists Alloy, since the list decides nothing there.
+A signal the cluster sends already is named and left. The cluster runs Alloy once the project states an ingest. Its credential is made as the sync makes it; for an ingest outside the project the command names the file you make. It refuses a cluster whose own kustomization lists Alloy, since the list decides nothing there.
 
 In a terminal it asks before it writes; elsewhere it writes nothing without `--apply`. Commit and push the files, and Flux applies them.
 
@@ -774,7 +776,7 @@ Bring a cluster in line with its topology
 
 **Synopsis**
 
-Renders the files that follow from the topology: the cluster's `cluster-vars.yaml` and `lb-pools.yaml`, `generated/observability-vars.yaml` and `repo-vars.yaml` in `kubernetes/settings/`, and `kubernetes/<cluster>/controllers/generated/`, which lists TopoLVM with its storage classes while a node has a data disk, trust-manager with the project's roots while `trust.roots` in `autark8s.yaml` names one, and Alloy with the signals and the writer that `observability.ingest` in `autark8s.yaml` and `telemetry.signals` in the cluster's topology file give it. While it does, the cluster's `controllers/kustomization.yaml` and `apps/kustomization.yaml` list the Component that points the platform's callers at the bundle. A cluster that writes to another's ingest, or to one outside the project, runs Alloy once it has its credential, `controllers/alloy/alloy-ingest.sops.yaml`, which sync then lists in its `controllers/kustomization.yaml`. A cluster that lists Alloy there itself gets none from sync. It also writes `talos/<cluster>/kubernetes-ca.crt` from the cluster's Talos secrets, decrypting the certificate only, so a run after a CA rotation brings it up to date. Then shows what would change in them, the cluster's DNS, and OpenTofu's plan for the cluster's VMs.
+Renders the files that follow from the topology: the cluster's `cluster-vars.yaml` and `lb-pools.yaml`, `generated/observability-vars.yaml` and `repo-vars.yaml` in `kubernetes/settings/`, and `kubernetes/<cluster>/controllers/generated/`, which lists TopoLVM with its storage classes while a node has a data disk, trust-manager with the project's roots while `trust.roots` in `autark8s.yaml` names one, and Alloy with the signals and the writer that `observability.ingest` in `autark8s.yaml` and `telemetry.signals` in the cluster's topology file give it. While it does, the cluster's `controllers/kustomization.yaml` and `apps/kustomization.yaml` list the Component that points the platform's callers at the bundle. A cluster that writes to the ingest of another cluster of the project gets its credential, `controllers/alloy/alloy-ingest.sops.yaml`, from sync when it has no password: the user is the cluster's name and the password is random. Sync brings that user into the list of users the ingest accepts, and a sync of the ingest's cluster brings in every cluster and the hosts. A password that is there is kept and the list follows it; a credential with another user, and that user's line, are left alone. No password is printed. For an ingest outside the project you make the credential, and the cluster runs no Alloy until then. Sync lists the credential in the cluster's `controllers/kustomization.yaml`. A cluster that lists Alloy there itself gets none from sync. When the ingest's address is new, sync names every credential that will be sent there. It also writes `talos/<cluster>/kubernetes-ca.crt` from the cluster's Talos secrets, decrypting the certificate only, so a run after a CA rotation brings it up to date. Then shows what would change in them, the cluster's DNS, and OpenTofu's plan for the cluster's VMs.
 
 The DNS is what `dns` in `autark8s.yaml` and in the cluster's topology file state: the cluster's infra zone `<cluster>.<dns.infra.zone>` with its delegation and the record of `api_hostname`, the app zones in its `dns.app_zones`, and the grants of its `dns.writers`. Each provider's driver, `autark8s-dns-<driver>`, makes them with the credentials of `dns.providers.<name>.credentials`, decrypted into memory. It writes a TXT marker beside each record it makes, marks an existing unmarked record whose values match what the cluster wants, and changes or deletes only the records its markers say are the cluster's. It never deletes a zone, and it refuses an OpenTofu plan that deletes a DNS resource it didn't make; apply that by hand with `autark8s cluster tofu <cluster> -- apply`. Where a driver lacks a capability, the dry run says what it does in its place. The DNS is made before the files are written and the plan applied.
 
@@ -788,7 +790,7 @@ When OpenTofu's plan changes a node's machine config or adds a node, sync reads 
 
 A data disk or a node you remove from the topology loses its volumes when the plan is applied. Before it asks, the command lists each volume the plan deletes or replaces.
 
-`--check` and `--files-only` run no OpenTofu and need no cluster, so the `repo` role can use them. They leave `kubernetes-ca.crt` as it is, and make no DNS. Both ask the DNS providers' drivers, without their credentials, so the drivers must be installed; `--check` refuses DNS that needs a capability a driver lacks. `--check` needs no age key; `--files-only` needs one only to add a provider's key to TSIG files that exist, or to copy one TSIG file's key into the other.
+`--check` and `--files-only` run no OpenTofu and need no cluster, so the `repo` role can use them. They leave `kubernetes-ca.crt` as it is, and make no DNS. Both ask the DNS providers' drivers, without their credentials, so the drivers must be installed; `--check` refuses DNS that needs a capability a driver lacks. `--check` needs no age key, so it does not see an ingest's list that is behind. `--files-only` needs one only to add a provider's key to TSIG files that exist, to copy one TSIG file's key into the other, or to fill in a credential file with empty values; without one it leaves the ingest's list to an admin's `autark8s cluster sync <ingest>`, and says so when it made a password.
 
 ```text
 autark8s cluster sync <cluster> [flags]
@@ -1601,6 +1603,8 @@ Writes `topology/hosts/<name>.yaml` with every CPU shared and no storage. Edit i
 
 It gives the host a random LUKS passphrase in `ansible/inventory/host_vars/<name>.sops.yaml`, encrypted to the admins' age keys by `.sops.yaml`, unless that file holds one; it never prints it.
 
+In a project whose ingest is one of its clusters, it also makes the password all hosts send their telemetry with, unless there is one, and brings it into the list of users the ingest accepts.
+
 With `--read-hardware` it reads the server's memory, CPUs, uplink (its MAC, prefix and gateway) and drives over SSH as `root@<address>`, with your `ssh` and its settings, and changes nothing on the server. With `--hetzner`, Robot supplies the region and server number. Hardware reads then require noninteractive root login and a key already trusted by your SSH client, including in rescue. Without `--read-hardware`, give `--cpus` and `--memory-mib`, and add the uplink and the drives by hand.
 
 ```text
@@ -1679,7 +1683,7 @@ Set up hosts as their files describe them, their drives included
 
 **Synopsis**
 
-Installs each host's packages, makes its drives match its `storage` block, and sets up SSH, libvirt, the bridges and VLANs of its clusters, the firewall, the API proxy and the exporters. Alloy sends the host's telemetry to `observability.ingest` of `autark8s.yaml`; in a project that states none, it is installed and off, and one that ran is stopped. The dry run shows the storage plan first, what it would erase, resize and create, then what each role would change.
+Installs each host's packages, makes its drives match its `storage` block, and sets up SSH, libvirt, the bridges and VLANs of its clusters, the firewall, the API proxy and the exporters. Alloy sends the host's telemetry to `observability.ingest` of `autark8s.yaml`; in a project that states none, it is installed and off, and one that ran is stopped. Where the ingest is a cluster of the project and the hosts have no password for it, the change makes one, before the hosts change. The dry run shows the storage plan first, what it would erase, resize and create, then what each role would change.
 
 Read the storage plan before applying: making the drives match can erase them. In a terminal it then asks; outside one it changes the hosts only with `--apply`.
 
@@ -2172,7 +2176,11 @@ Sets `observability.ingest` in `autark8s.yaml`, where every host and cluster of 
 
 `--cluster` names the cluster of the project that is the ingest; it need not exist yet. Its address is `https://<cluster>.<dns.infra.zone>`, unless `--url` gives another. `--url` alone is an ingest outside the project. The command states the whole ingest: a `--url` you leave out is taken out.
 
-A cluster runs Alloy when its topology file lists what it sends in `telemetry.signals`, as `autark8s cluster add` writes it. The ingest's own cluster runs it with the local writer. Any other runs it with the remote writer once it has its credential file, `controllers/alloy/alloy-ingest.sops.yaml`, and runs none until then. A cluster whose own kustomization lists Alloy is left as it is.
+A cluster runs Alloy when its topology file lists what it sends in `telemetry.signals`, as `autark8s cluster add` writes it. The ingest's own cluster runs it with the local writer. Any other runs it with the remote writer and its credential file, `controllers/alloy/alloy-ingest.sops.yaml`. A cluster whose own kustomization lists Alloy is left as it is.
+
+With `--cluster`, the command makes the password of every cluster that sends and has none, and of the hosts, and brings each into the list of users the ingest accepts. With `--url` alone you make them, and a cluster runs no Alloy until then. No password is printed.
+
+When the address is new, it names every password the project has before it asks: the new address will be sent them.
 
 It stops before it changes a file when a cluster would lose an Alloy that its own kustomization adds to. In a terminal it asks before it writes; elsewhere it writes nothing without `--apply`. It ends with what is left for you.
 
