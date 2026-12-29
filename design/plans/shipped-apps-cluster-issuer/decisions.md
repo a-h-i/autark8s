@@ -32,9 +32,9 @@
 
 ### Plain YAML scan in `autark8s update` for hand-written `ClusterIssuer/letsencrypt-dns01`
 
-- **Decided (lead & Stacey, 2026-12-29):** `ClusterCertificateIssuers` detects a hand-written `ClusterIssuer/letsencrypt-dns01` by scanning YAML files under `kubernetes/` — leaving out `generated/` folders, `kubernetes/autark8s/`, and other clusters' `kubernetes/<other>/` folders — for a document with `kind: ClusterIssuer` and `metadata.name: letsencrypt-dns01` (writing `default_issuer: letsencrypt-dns01` whenever `letsencrypt-dns01` is not the cluster's sole entry in `certificates.issuers`, and updating `CLUSTER_ISSUER` in place in `cluster-vars.yaml`).
-- **Why:** Avoids building a Kustomize graph/prefix walker in Go for a one-time migration step. If an unused file triggers a false match, `autark8s check` refuses `default_issuer` and names the line (failing safely rather than silently switching an app's issuer); names constructed via Kustomize `namePrefix`/`nameSuffix` are accepted as not matched.
-- **Rejected:** Following Kustomize `resources`, `components`, `namePrefix`, and `nameSuffix` in Go inside `autark8s update`.
+- **Decided (Ahmed, Stacey & lead, 2026-12-29):** `ClusterCertificateIssuers` detects a hand-written `ClusterIssuer/letsencrypt-dns01` by scanning YAML files under `kubernetes/<cluster>/` (leaving out `generated/` folders) for a document with `kind: ClusterIssuer` and `metadata.name: letsencrypt-dns01` (writing `default_issuer: letsencrypt-dns01` whenever `letsencrypt-dns01` is not the cluster's sole entry in `certificates.issuers`, and updating `CLUSTER_ISSUER` in place in `cluster-vars.yaml`).
+- **Why:** Avoids building a Kustomize graph/prefix walker in Go for a one-time migration step, and scoping to `kubernetes/<cluster>/` (since `kubernetes/settings/` reconciles in `flux-system` before `cert-manager` CRDs exist) avoids false matches onto unrelated `[selfsigned]` clusters. If an unused file inside `kubernetes/<cluster>/` triggers a false match, `autark8s check` refuses `default_issuer` and names the line; names constructed via Kustomize `namePrefix`/`nameSuffix` are accepted as not matched.
+- **Rejected:** Following Kustomize `resources`, `components`, `namePrefix`, and `nameSuffix` in Go inside `autark8s update`; scanning shared folders outside `kubernetes/<cluster>/` (risks false matches onto `[selfsigned]` clusters like `ci`).
 
 ### `CLUSTER_ISSUER` in `kubernetes/<cluster>/cluster-vars.yaml`
 

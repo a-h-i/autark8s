@@ -1,6 +1,6 @@
 # Iteration 1 scenarios: shipped apps follow the cluster's certificate issuer
 
-Status: draft
+Status: approved 2026-12-29
 
 Outline: [../outline.md](../outline.md). Design: [../design.md](../design.md).
 
@@ -38,7 +38,7 @@ Outline: [../outline.md](../outline.md). Design: [../design.md](../design.md).
 
 **Scenario 6: `autark8s update` changes no running app's issuer, and `check` passes right after it**
 
-- **Given** an existing `v0.1` or `v0.2` project upgrading to `v0.3.0` has single-issuer clusters (`letsencrypt-dns01` or `selfsigned`), multi-issuer clusters containing `letsencrypt-dns01`, or a cluster with an adopter-written `ClusterIssuer/letsencrypt-dns01` (alone or beside `selfsigned` / another listed issuer)
+- **Given** an existing `v0.1` or `v0.2` project upgrading to `v0.3.0` has single-issuer clusters (`letsencrypt-dns01` or `selfsigned`), multi-issuer clusters containing `letsencrypt-dns01`, or a cluster with an adopter-written `ClusterIssuer/letsencrypt-dns01` under `kubernetes/<cluster>/` outside `generated/` (alone or beside `selfsigned` / another listed issuer, without matching files outside `kubernetes/<cluster>/`)
 - **When** `autark8s update` upgrades the project to `v0.3.0`
 - **Then** every cluster that ran `letsencrypt-dns01` resolves `CLUSTER_ISSUER: letsencrypt-dns01` in `kubernetes/<cluster>/cluster-vars.yaml` (via `default_issuer: letsencrypt-dns01` whenever `letsencrypt-dns01` is not the sole entry in `certificates.issuers`), `selfsigned`-only clusters resolve `CLUSTER_ISSUER: selfsigned` without `default_issuer`, `autark8s check` passes immediately, and `autark8s cluster sync <cluster> --files-only` produces no diff
 
