@@ -19,9 +19,9 @@
 #   on every drive. A used drive's old core image differs from this system's,
 #   so a skipped `grub2-install` on such a drive is caught;
 # - on UEFI, the firmware's boot order has an active entry for every system drive's
-#   member of the array under `/boot/efi`, and no entry that loads the same file
-#   names a partition that is gone. Entries are told apart by partition id and
-#   file, never by label, so another system's or a USB stick's fails nothing;
+#   member of the array under `/boot/efi`, and no entry that loads the installed
+#   system names a partition that is gone. Entries are told apart by partition id
+#   and file, never by label, so another system's or a USB stick's fails nothing;
 # - `/etc/mdadm.conf` names every array and `mdmonitor` is active.
 #
 # Otherwise it prints one line, `FAIL:` and what is wrong, and exits 1.
@@ -73,17 +73,7 @@ read -r -d '' remote_body <<'EOF' || true
 r() { v=$(cat "$1" 2>/dev/null); echo "${v:-?}" | tr ' ' '_'; }
 if [ -d /sys/firmware/efi ]; then
   echo "firmware uefi"
-  if entries=$(efibootmgr 2>/dev/null); then
-    echo "bootorder $(printf '%s\n' "$entries" | sed -n 's/^BootOrder: //p')"
-    printf '%s\n' "$entries" | tr -d '\\' | sed -n \
-      -e 's/^Boot\([0-9A-Fa-f]\{4\}\)\* .*HD([0-9]*,GPT,\([0-9A-Fa-f-]*\),[^)]*)\(.*\)/\1 active \2 \3/p' \
-      -e 's/^Boot\([0-9A-Fa-f]\{4\}\)  *.*HD([0-9]*,GPT,\([0-9A-Fa-f-]*\),[^)]*)\(.*\)/\1 inactive \2 \3/p' |
-      while read -r n active id loader; do
-        id=$(echo "$id" | tr 'A-F' 'a-f')
-        if [ -e "/dev/disk/by-partuuid/$id" ]; then there=present; else there=gone; fi
-        echo "bootentry $n $active $there $id $(echo "$loader" | tr 'A-Z ' 'a-z_')"
-      done
-  fi
+  efibootmgr 2>/dev/null | sed 's/^/efi /'
 else
   echo "firmware bios"
 fi
@@ -142,11 +132,35 @@ monitor=
 declare -A drive_kernel disk_id part_disk slaves members
 declare -A md_level=() md_disks md_degraded md_state md_action md_uuid member_state
 declare -A mount_dev pv_devs boot_marker boot_sector bios_part bios_start bios_nz core_sectors core_sum
-declare -A part_id entry_active entry_there entry_part entry_loader
+declare -A part_id entry_active entry_part entry_loader
 boot_order=
 boot_entries=()
+partition_ids=" "
 conf=()
+
+# read_boot_entry <line of efibootmgr>: the boot order, or an entry whose device
+# path, which follows the label and a tab, names a GPT partition.
+read_boot_entry() {
+  local line=$1 number active path
+  if [[ $line == "BootOrder: "* ]]; then
+    boot_order=${line#BootOrder: }
+    return
+  fi
+  [[ $line =~ ^Boot([0-9A-Fa-f]{4})(\*?) ]] || return 0
+  number=${BASH_REMATCH[1]} active=${BASH_REMATCH[2]}
+  path=${line##*$'\t'}
+  [[ $line == *$'\t'* && $path =~ (^|/)HD\([0-9]+,GPT,([0-9A-Fa-f-]+),[^\)]*\)(.*) ]] || return 0
+  boot_entries+=("$number")
+  entry_active[$number]=$active
+  entry_part[$number]=${BASH_REMATCH[2],,}
+  entry_loader[$number]=${BASH_REMATCH[3],,}
+}
+
 while read -r kind rest; do
+  if [[ $kind == efi ]]; then
+    read_boot_entry "$rest"
+    continue
+  fi
   set -f # a value such as ? is not a pattern
   # shellcheck disable=SC2086 # the fields of one line
   set -- $rest
@@ -176,14 +190,7 @@ while read -r kind rest; do
     part)
       part_disk[$1]=$2
       part_id[$1]=${3:-}
-      ;;
-    bootorder) boot_order=${1:-} ;;
-    bootentry)
-      boot_entries+=("$1")
-      entry_active[$1]=$2
-      entry_there[$1]=$3
-      entry_part[$1]=$4
-      entry_loader[$1]=${5:-}
+      [[ -z ${3:-} ]] || partition_ids+="$3 "
       ;;
     md)
       dev=$1
@@ -327,11 +334,13 @@ prove_bios_boot() {
 }
 
 # prove_uefi_boot: the firmware's entry for each drive's own EFI partition, its
-# member of the array under /boot/efi, by the partition's id. The entries that
-# load the same file as one of those are this system's: none may name a partition
-# that is gone, unless a drive was taken out, whose entry may be left.
+# member of the array under /boot/efi, by the partition's id. No entry of the
+# installed system, which loads from \EFI\almalinux, may name a partition that is
+# gone, unless a drive was taken out, whose entry may be left. The generic
+# \EFI\BOOT is no sign of this system: the firmware writes such entries itself.
 prove_uefi_boot() {
-  local id member efi_array efi_part entry in_order ours=" "
+  local id member efi_array efi_part efi_id entry in_order
+  local -A drive_of=()
   [[ ${mount_dev["/boot/efi"]:-none} != none ]] || fail "nothing is mounted at /boot/efi"
   sits_on /boot/efi "${mount_dev["/boot/efi"]}"
   efi_array=${reached[0]}
@@ -341,18 +350,19 @@ prove_uefi_boot() {
     for member in ${members[$efi_array]}; do
       [[ ${part_disk[$member]:-} != "${drive_kernel[$id]}" ]] || efi_part=$member
     done
-    [[ -n $efi_part && -n ${part_id[$efi_part]:-} ]] || fail "cannot read the id of the EFI partition of $id"
+    efi_id=${part_id[${efi_part:-none}]:-}
+    [[ -n $efi_id ]] || fail "cannot read the id of the EFI partition of $id"
+    [[ -z ${drive_of[$efi_id]:-} ]] || fail "the EFI partitions of ${drive_of[$efi_id]} and $id have the same id: $efi_id"
+    drive_of[$efi_id]=$id
     in_order=
     for entry in ${boot_order//,/ }; do
-      [[ ${entry_part[$entry]:-} == "${part_id[$efi_part]}" && ${entry_active[$entry]} == active ]] || continue
-      in_order=$entry
-      ours+="${entry_loader[$entry]} "
+      [[ ${entry_part[$entry]:-} != "$efi_id" || -z ${entry_active[$entry]} ]] || in_order=$entry
     done
     [[ -n $in_order ]] || fail "no active entry in the firmware's boot order names the EFI partition $efi_part of $id"
   done
   [[ -z $degraded ]] || return 0
   for entry in "${boot_entries[@]}"; do
-    [[ ${entry_there[$entry]} == present || $ours != *" ${entry_loader[$entry]} "* ]] \
+    [[ ${entry_loader[$entry]} != *'\efi\almalinux\'* || $partition_ids == *" ${entry_part[$entry]} "* ]] \
       || fail "the boot entry $entry names a partition that is gone: ${entry_part[$entry]}"
   done
 }

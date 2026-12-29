@@ -1,7 +1,19 @@
 firmware uefi
-bootorder 0003,0002,0000,0001,0004,0006,0007,000A,0005,0008,0009,000B
-bootentry 0002 active present 201d1669-b1c3-4c57-bbad-0ad55af4c61a /efialmalinuxshimx64.efi
-bootentry 0003 active gone 58bea6c9-e024-4ac3-a8ec-3c0cd0da5630 /efialmalinuxshimx64.efi
+efi BootCurrent: 0002
+efi Timeout: 0 seconds
+efi BootOrder: 0003,0002,0000,0001,0004,0006,0007,000A,0005,0008,0009,000B
+efi Boot0000* BootManagerMenuApp	FvVol(7cb8bdc9-f8eb-4f34-aaea-3ee4af6516a1)/FvFile(eec25bdc-67f2-4d95-b1d5-f81b2039d11d)
+efi Boot0001* EFI Firmware Setup	FvVol(7cb8bdc9-f8eb-4f34-aaea-3ee4af6516a1)/FvFile(462caa21-7614-4503-836e-8ab6f4662331)
+efi Boot0002* AlmaLinux	HD(1,GPT,201d1669-b1c3-4c57-bbad-0ad55af4c61a,0x800,0x80000)/\EFI\almalinux\shimx64.efi
+efi Boot0003* AlmaLinux	HD(1,GPT,58bea6c9-e024-4ac3-a8ec-3c0cd0da5630,0x800,0x80000)/\EFI\almalinux\shimx64.efi
+efi Boot0004* UEFI QEMU NVMe Ctrl VMSYS0001 1	PciRoot(0x0)/Pci(0x1,0x0)/NVMe(0x1,00-00-00-00-00-00-00-00){auto_created_boot_option}
+efi Boot0005* UEFI QEMU NVMe Ctrl VMNEW00001 1	PciRoot(0x0)/Pci(0x2,0x0)/NVMe(0x1,00-00-00-00-00-00-00-00){auto_created_boot_option}
+efi Boot0006* UEFI QEMU NVMe Ctrl VMDATA0001 1	PciRoot(0x0)/Pci(0x3,0x0)/NVMe(0x1,00-00-00-00-00-00-00-00){auto_created_boot_option}
+efi Boot0007* UEFI QEMU NVMe Ctrl VMDATA0002 1	PciRoot(0x0)/Pci(0x4,0x0)/NVMe(0x1,00-00-00-00-00-00-00-00){auto_created_boot_option}
+efi Boot0008* UEFI QEMU NVMe Ctrl VMSTICK001 1	PciRoot(0x0)/Pci(0x5,0x0)/NVMe(0x1,00-00-00-00-00-00-00-00){auto_created_boot_option}
+efi Boot0009* UEFI PXEv4 (MAC:525400005301)	PciRoot(0x0)/Pci(0x6,0x0)/MAC(525400005301,1)/IPv4(0.0.0.0,0,DHCP,0.0.0.0,0.0.0.0,0.0.0.0){auto_created_boot_option}
+efi Boot000A* EFI Internal Shell	FvVol(7cb8bdc9-f8eb-4f34-aaea-3ee4af6516a1)/FvFile(7c04a583-9e3e-4f1c-ad65-e05268d0b4d1)
+efi Boot000B* UEFI HTTPv4 (MAC:525400005301)	PciRoot(0x0)/Pci(0x6,0x0)/MAC(525400005301,1)/IPv4(0.0.0.0,0,DHCP,0.0.0.0,0.0.0.0,0.0.0.0)/Uri(){auto_created_boot_option}
 drive nvme-QEMU_NVMe_Ctrl_VMSYS0001 nvme0n1
 boot440 nvme-QEMU_NVMe_Ctrl_VMSYS0001 0 0
 biosboot nvme-QEMU_NVMe_Ctrl_VMSYS0001 none
@@ -9,26 +21,26 @@ drive nvme-QEMU_NVMe_Ctrl_VMNEW00001 nvme1n1
 boot440 nvme-QEMU_NVMe_Ctrl_VMNEW00001 0 0
 biosboot nvme-QEMU_NVMe_Ctrl_VMNEW00001 none
 mount / dm-1
-mount /boot md126
-mount /boot/efi md125
+mount /boot md127
+mount /boot/efi md124
 pv system dm-0
 pv data dm-4
 pv vms dm-2
-slave dm-0 md127
+slave dm-0 md126
 slave dm-1 dm-0
-slave dm-2 md124
+slave dm-2 md125
 slave dm-3 dm-2
 slave dm-4 md123
 slave md123 nvme2n1
-slave md123 nvme4n1
-slave md124 nvme0n1p4
-slave md124 nvme1n1p4
-slave md125 nvme0n1p1
-slave md125 nvme1n1p1
-slave md126 nvme0n1p2
-slave md126 nvme1n1p2
-slave md127 nvme0n1p3
-slave md127 nvme1n1p3
+slave md123 nvme3n1
+slave md124 nvme0n1p1
+slave md124 nvme1n1p1
+slave md125 nvme0n1p4
+slave md125 nvme1n1p4
+slave md126 nvme0n1p3
+slave md126 nvme1n1p3
+slave md127 nvme0n1p2
+slave md127 nvme1n1p2
 part nvme0n1p1 nvme0n1 201d1669-b1c3-4c57-bbad-0ad55af4c61a
 part nvme0n1p2 nvme0n1 6306eb9f-4149-4ba6-a236-80bbc6611c00
 part nvme0n1p3 nvme0n1 82c3201f-d8ab-4bc6-9ff6-57d2696c7136
@@ -37,21 +49,22 @@ part nvme1n1p1 nvme1n1 0a16c6a1-3f40-4508-ba73-2a5a7569f69f
 part nvme1n1p2 nvme1n1 d5d9ccfb-f8f8-4bad-a442-b91324855fee
 part nvme1n1p3 nvme1n1 6611223d-68de-4cfb-aa4b-d5198c142564
 part nvme1n1p4 nvme1n1 6c6164d8-4cb3-4b55-a866-7634a7d0ba4f
+part nvme4n1p1 nvme4n1 d056685a-a7e6-455f-93e7-fb56827d58b7
 md md123 level=raid1 disks=2 degraded=0 state=clean action=idle uuid=f4037f70:dbd95030:b84630ba:8c90878f
 member md123 nvme2n1 in_sync
-member md123 nvme4n1 in_sync
-md md124 level=raid1 disks=2 degraded=0 state=clean action=idle uuid=a4c2e25f:c50e5166:a74d5cfa:645a6f4b
-member md124 nvme0n1p4 in_sync
-member md124 nvme1n1p4 in_sync
-md md125 level=raid1 disks=2 degraded=0 state=clean action=idle uuid=6f563a95:b35a4e34:cc20b151:e7e7478f
-member md125 nvme0n1p1 in_sync
-member md125 nvme1n1p1 in_sync
-md md126 level=raid1 disks=2 degraded=0 state=clean action=idle uuid=9cc76b6b:4341ba32:adeb8ace:5b4a12b0
-member md126 nvme0n1p2 in_sync
-member md126 nvme1n1p2 in_sync
-md md127 level=raid1 disks=2 degraded=0 state=clean action=idle uuid=19eb8377:501b85ef:99bcb508:c3ace727
-member md127 nvme0n1p3 in_sync
-member md127 nvme1n1p3 in_sync
+member md123 nvme3n1 in_sync
+md md124 level=raid1 disks=2 degraded=0 state=clean action=idle uuid=6f563a95:b35a4e34:cc20b151:e7e7478f
+member md124 nvme0n1p1 in_sync
+member md124 nvme1n1p1 in_sync
+md md125 level=raid1 disks=2 degraded=0 state=clean action=idle uuid=a4c2e25f:c50e5166:a74d5cfa:645a6f4b
+member md125 nvme0n1p4 in_sync
+member md125 nvme1n1p4 in_sync
+md md126 level=raid1 disks=2 degraded=0 state=active action=idle uuid=19eb8377:501b85ef:99bcb508:c3ace727
+member md126 nvme0n1p3 in_sync
+member md126 nvme1n1p3 in_sync
+md md127 level=raid1 disks=2 degraded=0 state=clean action=idle uuid=9cc76b6b:4341ba32:adeb8ace:5b4a12b0
+member md127 nvme0n1p2 in_sync
+member md127 nvme1n1p2 in_sync
 conf ARRAY /dev/md/boot level=raid1 num-devices=2 UUID=9cc76b6b:4341ba32:adeb8ace:5b4a12b0
 conf ARRAY /dev/md/esp level=raid1 num-devices=2 UUID=6f563a95:b35a4e34:cc20b151:e7e7478f
 conf ARRAY /dev/md/root level=raid1 num-devices=2 UUID=19eb8377:501b85ef:99bcb508:c3ace727

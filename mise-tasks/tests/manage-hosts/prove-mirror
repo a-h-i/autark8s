@@ -437,13 +437,28 @@ uefi_passes() {
   uefi_passes whole
 }
 
-@test "UEFI: a stick's entry fails nothing, neither plugged in nor gone" {
+@test "UEFI: a stick's fallback entry fails nothing, plugged in or gone, beside a system drive's own fallback entry" {
   uefi_passes stick-plugged-in
   uefi_passes stick-gone
 }
 
 @test "UEFI: names the drive that has no boot entry" {
   uefi_fails new-entry-missing "FAIL: no active entry in the firmware's boot order names the EFI partition nvme1n1p1 of $u2"
+}
+
+@test "UEFI: an entry whose label looks like the drive's device path is not the drive's entry" {
+  uefi_fails misleading-label "FAIL: no active entry in the firmware's boot order names the EFI partition nvme1n1p1 of $u2"
+}
+
+@test "UEFI: names two drives whose EFI partitions have the same id" {
+  uefi whole
+  local one two
+  one=$(awk '$2 == "nvme0n1p1" && $1 == "part" { print $4 }' "$SCENARIO")
+  two=$(awk '$2 == "nvme1n1p1" && $1 == "part" { print $4 }' "$SCENARIO")
+  edit "s/$two/$one/"
+  run autark8s host prove mirror mirror-u
+  [ "$status" -eq 1 ]
+  [ "$output" = "FAIL: the EFI partitions of $u1 and $u2 have the same id: $one" ]
 }
 
 @test "UEFI: names the drive whose boot entry is inactive" {
@@ -477,7 +492,7 @@ uefi_passes() {
 
 @test "UEFI: --degraded fails when the drive that stays has no boot entry" {
   uefi degraded-absent
-  edit '/^bootentry 0002 /d'
+  edit "/^efi Boot.*$(awk '$2 == "nvme0n1p1" && $1 == "part" { print $4 }' "$SCENARIO")/d"
   run autark8s host prove mirror mirror-u --degraded "$u2"
   [ "$status" -eq 1 ]
   [ "$output" = "FAIL: no active entry in the firmware's boot order names the EFI partition nvme0n1p1 of $u1" ]
