@@ -51,11 +51,16 @@ type Settings struct {
 
 // ReadSettings reads the project file of the project at root.
 func ReadSettings(root string) (Settings, error) {
-	var s Settings
 	raw, err := os.ReadFile(filepath.Join(root, File))
 	if err != nil {
-		return s, err
+		return Settings{}, err
 	}
+	return parseSettings(root, raw)
+}
+
+// parseSettings reads the text of the project file of the project at root.
+func parseSettings(root string, raw []byte) (Settings, error) {
+	var s Settings
 	if err := yaml.Unmarshal(raw, &s); err != nil {
 		return s, fmt.Errorf("%s: %w", filepath.Join(root, File), err)
 	}

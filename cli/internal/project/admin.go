@@ -396,16 +396,26 @@ func setIn(file *yaml.Node, path []string, value string) error {
 func editProject(root string, change func(file *yaml.Node) error) error {
 	path := filepath.Join(root, File)
 	return yamledit.Edit(path, func(docs []*yaml.Node) (bool, error) {
-		doc := docs[0]
-		if len(doc.Content) == 0 {
-			doc.Content = []*yaml.Node{{Kind: yaml.MappingNode}}
+		err := changeSettings(docs[0], change)
+		if errors.Is(err, errNotMapping) {
+			return false, fmt.Errorf("%s %w", path, err)
 		}
-		if doc.Content[0].Kind != yaml.MappingNode {
-			return false, fmt.Errorf("%s is not a mapping", path)
-		}
-		if err := change(doc.Content[0]); err != nil {
+		if err != nil {
 			return false, fmt.Errorf("%s: %w", File, err)
 		}
 		return true, nil
 	})
+}
+
+var errNotMapping = errors.New("is not a mapping")
+
+// changeSettings makes change to the mapping of the project file's document.
+func changeSettings(doc *yaml.Node, change func(file *yaml.Node) error) error {
+	if len(doc.Content) == 0 {
+		doc.Content = []*yaml.Node{{Kind: yaml.MappingNode}}
+	}
+	if doc.Content[0].Kind != yaml.MappingNode {
+		return errNotMapping
+	}
+	return change(doc.Content[0])
 }

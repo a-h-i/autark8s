@@ -20,7 +20,7 @@ import (
 //go:embed cluster.yaml.tmpl
 var clusterStarter string
 
-var clusterTemplate = template.Must(template.New("cluster").Funcs(template.FuncMap{"name": yamlName}).Parse(clusterStarter))
+var clusterTemplate = template.Must(template.New("cluster").Funcs(template.FuncMap{"text": yamlText}).Parse(clusterStarter))
 
 var versionPattern = regexp.MustCompile(`^v[0-9]+\.[0-9]+\.[0-9]+$`)
 
@@ -110,6 +110,9 @@ func (c *Cluster) topologyFile(root string) (file, error) {
 	}
 	var out bytes.Buffer
 	if err := clusterTemplate.Execute(&out, c); err != nil {
+		return file{}, err
+	}
+	if err := checkSchema(topology.ClusterFile("", c.Name), out.Bytes()); err != nil {
 		return file{}, err
 	}
 	return file{topology.ClusterFile(root, c.Name), out.Bytes()}, nil

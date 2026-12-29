@@ -8,6 +8,7 @@
 # Runs the Go module's tests, writes its line coverage to .cache/coverage/<area>.lcov and holds it to the area's
 # minimum (scripts/check-coverage). A line counts as covered when any test of the module runs a block that holds it
 # (`-coverpkg`). Packages under the module's `tests/` folder are not measured. A failing test writes no file.
+# Writes how long the packages and the slowest tests took to .cache/coverage/<area>.times.md, passed or failed.
 # Prints a line for each package; when it fails, also the output of each failed test and, last, their names.
 set -euo pipefail
 (($# == 2)) || {
@@ -51,17 +52,32 @@ failures='
     "\nFailed:", (.[] | "  " + .name)
 '
 
+# A jq program: a Markdown table of each package that took a second or more, and of the ten slowest tests.
+# shellcheck disable=SC2016
+times='
+  def rows: sort_by(-.Elapsed) | .[] | "| `\(.Package | ltrimstr($module + "/"))` | \(.Test // "") | \(.Elapsed) |";
+  [inputs | select(.Elapsed and (.Action == "pass" or .Action == "fail"))]
+  | "| \($area) | Test | Seconds |", "| --- | --- | ---: |",
+    (map(select(.Test == null and .Elapsed >= 1)) | rows),
+    (map(select(.Test and (.Test | contains("/") | not))) | sort_by(-.Elapsed) | .[:10] | rows)
+'
+
 work=$(mktemp -d) && trap 'rm -rf -- "$work"' EXIT
 lcov=.cache/coverage/$area.lcov
-rm -f -- "$lcov"
+times_file=.cache/coverage/$area.times.md
+rm -f -- "$lcov" "$times_file"
+mkdir -p .cache/coverage
 module=$(cd "$dir" && go list -m)
 packages=$(cd "$dir" && go list ./...)
 measured=$(grep -Ev "^$module/tests(/|\$)" <<<"$packages" | paste -sd, -)
 # -count=1: mise decides when the tests run, and a pass of go's own cache would hide from the trace what they read.
-if ! (cd "$dir" && go test -json -timeout 40m -count=1 -coverpkg="$measured" -coverprofile="$work/profile" ./...) \
+status=0
+(cd "$dir" && go test -json -timeout 40m -count=1 -coverpkg="$measured" -coverprofile="$work/profile" ./...) \
   | tee "$work/events" | jq --unbuffered -r '
     select(.Test == null and (.Action == "pass" or .Action == "fail"))
-    | "\(if .Action == "pass" then "ok  " else "FAIL" end) \(.Package) \(.Elapsed)s"'; then
+    | "\(if .Action == "pass" then "ok  " else "FAIL" end) \(.Package) \(.Elapsed)s"' || status=$?
+jq -rn --arg area "$area" --arg module "$module" "$times" "$work/events" >"$times_file"
+if ((status)); then
   jq -rn "$failures" "$work/events"
   exit 1
 fi
@@ -80,7 +96,6 @@ awk -v module="$module" -v dir="$dir" '
   END { for (key in hits) print key "\t" hits[key] }
 ' "$work/profile" | LC_ALL=C sort -t "$(printf '\t')" -k1,1 -k2,2n >"$work/lines"
 
-mkdir -p .cache/coverage
 awk -F '\t' '
   function close_record() { if (file != "") printf "LF:%d\nLH:%d\nend_of_record\n", found, hit }
   $1 != file { close_record(); file = $1; found = hit = 0; print "SF:" file }
