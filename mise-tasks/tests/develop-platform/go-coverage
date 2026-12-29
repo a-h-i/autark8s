@@ -122,7 +122,7 @@ many_packages() {
 
 @test "a test that times out is named, and not the parallel one that waited for it" {
   module
-  sed -i.bak 's/-timeout 20m/-timeout 2s/' scripts/go-coverage
+  sed -i.bak 's/-timeout 40m/-timeout 2s/' scripts/go-coverage
   printf 'package a\n\nimport (\n\t"testing"\n\t"time"\n)\n\nfunc TestWaits(t *testing.T) { t.Parallel() }\n\nfunc TestHangs(t *testing.T) { time.Sleep(time.Hour) }\n' >m/a/hang_test.go
   run scripts/go-coverage m m
   [ "$status" -eq 1 ]
