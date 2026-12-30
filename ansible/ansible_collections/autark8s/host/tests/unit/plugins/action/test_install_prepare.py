@@ -47,7 +47,8 @@ class Remote:
         return self.answer
 
 
-HOOK = "usr/lib/dracut/hooks/pre-trigger/55-driver-updates-genrules.sh"
+HOOK = "usr/lib/dracut/hooks/pre-trigger/99-autark8s-no-oemdrv.sh"
+needs_bash = pytest.mark.skipif(shutil.which("bash") is None, reason="bash is not installed")
 
 
 def newc(archive):
@@ -111,25 +112,52 @@ def test_every_call_makes_another_key():
     assert first["key"] != second["key"]
 
 
-@pytest.mark.skipif(shutil.which("bash") is None, reason="bash is not installed")
-def test_the_archive_replaces_the_installers_driver_updates_hook_with_one_that_only_waits_for_udev(tmp_path):
+OEMDRV_RULES = (
+    'SUBSYSTEM=="block", KERNEL=="disk/by-label/OEMDRV", RUN+="/sbin/initqueue --settled --onetime --name x x"\n'
+    'SUBSYSTEM=="block", SYMLINK=="disk/by-label/OEMDRV", RUN+="/sbin/initqueue --settled --onetime --name x x"\n'
+)
+NAMED_RULE = 'SUBSYSTEM=="block", KERNEL=="sdb1", RUN+="/sbin/initqueue --settled --onetime --name y y"\n'
+
+
+def run_hook(tmp_path):
+    """Runs the archive's hook as dracut does, with its `die`, on the rules in tmp_path/rules in place of udev's."""
     remote, _ = prepared()
     mode, data = newc(remote.stdin)[HOOK]
     assert mode == 0o100755
-    hook = tmp_path / "hook.sh"
-    hook.write_bytes(data)
-    for folder in ("settled", "finished"):
-        (tmp_path / "hooks" / "initqueue" / folder).mkdir(parents=True)
-    path = tmp_path / "bin"
-    path.mkdir()
-    for tool in ("driver-updates", "initqueue", "udevadm"):
-        (path / tool).write_text(f"#!/bin/sh\necho {tool} >>{tmp_path}/ran\n")
-        (path / tool).chmod(0o755)
-    env = {"PATH": f"{path}:{os.environ['PATH']}", "hookdir": str(tmp_path / "hooks")}
-    subprocess.run(["bash", str(hook)], env=env, check=True)
-    written = sorted(str(f.relative_to(tmp_path / "hooks")) for f in (tmp_path / "hooks").rglob("*.sh"))
-    assert written == ["initqueue/finished/wait_for_settle.sh", "initqueue/settled/settle_done.sh"]
-    assert not (tmp_path / "ran").exists()
+    assert b"/etc/udev/rules.d" in data
+    (tmp_path / "hook.sh").write_bytes(data.replace(b"/etc/udev/rules.d", str(tmp_path / "rules").encode()))
+    prelude = 'die() { echo "$*"; exit 7; }; . "$1"'
+    env = {"PATH": os.environ["PATH"]}
+    return subprocess.run(
+        ["bash", "-c", prelude, "hook", str(tmp_path / "hook.sh")], env=env, capture_output=True, text=True
+    )
+
+
+@pytest.fixture
+def rules(tmp_path):
+    (tmp_path / "rules").mkdir()
+    file = tmp_path / "rules" / "90-anaconda.rules"
+    file.write_text(OEMDRV_RULES + NAMED_RULE)
+    return file
+
+
+@needs_bash
+def test_the_hook_removes_the_rules_for_a_drive_labelled_oemdrv_and_keeps_the_others(tmp_path, rules):
+    done = run_hook(tmp_path)
+    assert (done.returncode, done.stdout) == (0, "")
+    assert rules.read_text() == NAMED_RULE
+
+
+@needs_bash
+@pytest.mark.skipif(os.geteuid() == 0, reason="root writes to a read-only folder")
+def test_the_hook_stops_an_install_whose_rule_for_the_label_it_could_not_remove(tmp_path, rules):
+    rules.parent.chmod(0o555)
+    try:
+        done = run_hook(tmp_path)
+    finally:
+        rules.parent.chmod(0o755)
+    assert done.returncode == 7
+    assert "a udev rule still reads a drive labelled OEMDRV" in done.stdout
 
 
 @pytest.mark.skipif(shutil.which("cpio") is None, reason="cpio is not installed")

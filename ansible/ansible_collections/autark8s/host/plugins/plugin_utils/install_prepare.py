@@ -29,11 +29,17 @@ ERROR_CHARS = 500
 SECRET_LINE = 16
 FILE_MODE = 0o100600
 HOOK_MODE = 0o100755
-# Replaces the installer's hook that reads driver updates from a drive labelled OEMDRV; the lines kept are that hook's last.
-DRIVER_UPDATES_HOOK = "usr/lib/dracut/hooks/pre-trigger/55-driver-updates-genrules.sh"
-NO_DRIVER_UPDATES = b"""#!/usr/bin/bash
-echo '> /tmp/settle.done' > "$hookdir/initqueue/settled/settle_done.sh"
-echo '[ -f /tmp/settle.done ]' > "$hookdir/initqueue/finished/wait_for_settle.sh"
+# Sorts after the installer's own pre-trigger hooks, which write the rules, and runs before udev is told of the drives.
+OEMDRV_HOOK = "usr/lib/dracut/hooks/pre-trigger/99-autark8s-no-oemdrv.sh"
+NO_OEMDRV = b"""#!/usr/bin/bash
+command -v die >/dev/null || . /lib/dracut-lib.sh
+for autark8s_file in /etc/udev/rules.d/*.rules; do
+    [ -f "$autark8s_file" ] && sed -i '/OEMDRV/d' "$autark8s_file"
+done
+unset autark8s_file
+if grep -rqs OEMDRV /etc/udev/rules.d /run/udev/rules.d; then
+    die "autark8s: a udev rule still reads a drive labelled OEMDRV, which the install never does"
+fi
 """
 
 
@@ -84,12 +90,8 @@ def _entry(name, mode, data):
 
 
 def _archive(name, data):
-    """Returns a cpio newc archive of that file, mode 0600, the hook that reads no driver updates, and the trailer."""
-    return (
-        _entry(name, FILE_MODE, data)
-        + _entry(DRIVER_UPDATES_HOOK, HOOK_MODE, NO_DRIVER_UPDATES)
-        + _entry("TRAILER!!!", 0, b"")
-    )
+    """Returns a cpio newc archive of that file, mode 0600, the hook that reads no drive by its label, and the trailer."""
+    return _entry(name, FILE_MODE, data) + _entry(OEMDRV_HOOK, HOOK_MODE, NO_OEMDRV) + _entry("TRAILER!!!", 0, b"")
 
 
 def _command(script, tree, checksums, cmdline):
