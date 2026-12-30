@@ -42,7 +42,7 @@ A build with `--local` ([Build and check a unit](../../packaging/README.md#build
 sudo dnf --refresh downgrade autark8s-dev
 ```
 
-A package tried before its release, such as CI's build of the release's pull request, has the published version itself. Once that is published, put it in place with:
+CI's build of a release's pull request has the same version as the release, so `dnf upgrade` leaves it there too. Once the release is published:
 
 ```sh
 sudo dnf --refresh reinstall autark8s-dev
