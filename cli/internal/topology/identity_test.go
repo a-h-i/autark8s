@@ -26,7 +26,7 @@ func TestParseHostIdentityRefusesAnInvalidIdentity(t *testing.T) {
 		"name":             {"name: A\nregion: r\naddress: 192.0.2.1\n", path + ": name is A, but the file is a.yaml: correct the one that is wrong"},
 		"null provider ID": {"name: a\nregion: r\naddress: 192.0.2.1\nprovider_id:\n", path + ":\n  - at '/provider_id': expected integer or string"},
 		"another's name":   {"name: b\nregion: r\naddress: 192.0.2.1\n", path + ": name is b, but the file is a.yaml: correct the one that is wrong"},
-		"not YAML":         {"name: [", path + ": invalid YAML near line 1"},
+		"not YAML":         {"name: [", path + ": invalid YAML near line 2"},
 		"empty":            {"", path + ":\n  - at '': expected object"},
 		"two documents":    {"name: a\n---\nname: a\n", path + ": expected one YAML document"},
 	} {

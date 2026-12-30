@@ -35,7 +35,7 @@ type member struct {
 type network struct {
 	summary
 	Server []member
-	Subnet []project.Subnet
+	Subnet []topology.Subnet
 }
 
 func (s summary) valid() bool {
@@ -78,7 +78,7 @@ func (n network) validate() error {
 			return fmt.Errorf("unknown status for server %d", m.Number)
 		}
 	}
-	return project.CheckSubnets(n.Subnet)
+	return topology.CheckSubnets(n.Subnet)
 }
 
 func (r robot) switches(ctx context.Context, confirm bool) ([]summary, error) {

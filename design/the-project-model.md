@@ -99,13 +99,12 @@ A cluster, a host and a vSwitch are each a file under `topology/`, and the file 
 
 ### How the vSwitch file is written
 
-`hetzner vswitch sync` and these two commands save through one writer (`cli/internal/project/switch_refresh.go`). Only the sync binds a `provider_id`.
+The two commands take the vSwitch from the facade, `cli/internal/model`, change it in memory and save it. `hetzner vswitch sync` saves through a writer of its own (`cli/internal/project/switch_refresh.go`), and only it binds a `provider_id`. Both replace the file only while it is the one that was read, and `model` also refuses when a cluster file or another vSwitch file it decided from has changed.
 
-- **These commands write only a text that passes the vSwitch schema.** So a schema fault that the edit leaves in the file stops them until it is corrected.
-- **The spacing may change.** The writer encodes the whole file, so blank lines and a UTF-8 byte order mark go, and `{ addresses: [] }` becomes `{addresses: []}`.
-- **A removed entry takes its comments:** those beside it, directly above it and inside it. Every other comment stays, also one below the last entry, and so does the order.
-- **A file that can't be kept that way is refused, and left as it is.** The text to be written has to hold the original's data but for the clusters asked for, and every comment a removed entry does not own. A file that is not UTF-8, and one with a bare CR, mixed line ends or a Unicode line separator, is never rewritten. The shared YAML module that could keep such layouts is [#1834](https://github.com/a-h-i/autark8s/issues/1834).
-- **Rejected:** editing only the text of the named entries, which needs far more code than the save that exists.
+- **The file is written anew** by the YAML layer, `cli/internal/yamledit`, which promises nothing about spacing, blank lines or comments.
+- **The rules are `topology`'s.** A fault in `clusters`, such as an alias, a null or what the schema refuses, stops the change before it is made and the save after it. So does a field at the top of the file that the schema does not know, at the save.
+- **A fault nothing used only warns,** in one line on stderr before the write: in the vSwitch's `vlan`, `provider_id` or `subnets`, and for `add` in the other vSwitch files and the named cluster files. The line points at `autark8s check`, and names the fault itself where `check` does not list it.
+- **Neither command asks whether an address is inside a subnet.** The OpenTofu module does ([rule A3](../docs/project/topology.md)).
 
 ## The shell completes a project's names
 

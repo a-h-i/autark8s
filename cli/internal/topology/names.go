@@ -14,7 +14,7 @@ import (
 	"strings"
 	"unicode"
 
-	"gopkg.in/yaml.v3"
+	"github.com/a-h-i/autark8s/cli/internal/yamledit"
 )
 
 // Kind is what a topology file with a name describes.
@@ -78,28 +78,26 @@ func CheckFile(kind Kind, name string, raw []byte) error {
 	if err := CheckName(kind, name); err != nil {
 		return err
 	}
-	var document yaml.Node
-	if yaml.Unmarshal(raw, &document) != nil {
+	file, err := yamledit.Parse(raw)
+	if err != nil {
 		return nil
 	}
-	var file struct {
-		Name yaml.Node `yaml:"name"`
+	root := file.Docs()[0]
+	var document struct {
+		Name any `yaml:"name"`
 	}
-	if document.Kind != 0 && document.Decode(&file) != nil {
+	if root.Decode(&document) != nil {
 		return nil
 	}
-	said := &file.Name
-	for said.Kind == yaml.AliasNode {
-		said = said.Alias
-	}
+	said, isText := root.Get("name").Text()
 	path := filepath.ToSlash(kind.file("", name))
 	switch {
-	case said.Kind == 0 || said.ShortTag() == "!!null":
+	case document.Name == nil:
 		return &NameError{fmt.Sprintf("%s: it has no name, and the file is %s.yaml: add name: %s", path, name, name)}
-	case said.Kind != yaml.ScalarNode || said.ShortTag() != "!!str":
+	case !isText:
 		return &NameError{fmt.Sprintf("%s: name is not a string, but the file is %s.yaml: correct the one that is wrong", path, name)}
-	case said.Value != name:
-		return &NameError{fmt.Sprintf("%s: name is %s, but the file is %s.yaml: correct the one that is wrong", path, Printable(said.Value), name)}
+	case said != name:
+		return &NameError{fmt.Sprintf("%s: name is %s, but the file is %s.yaml: correct the one that is wrong", path, Printable(said), name)}
 	}
 	return nil
 }

@@ -19,6 +19,8 @@ import (
 	"strings"
 
 	"gopkg.in/yaml.v3"
+
+	"github.com/a-h-i/autark8s/cli/internal/yamledit"
 )
 
 // ClusterFile is the path of the cluster's topology file in the project at root.
@@ -388,7 +390,10 @@ func SwitchesListing(switches []VSwitch, cluster string) []string {
 }
 
 // VSwitches reads the vSwitch files of the project at root, sorted by file name.
-func VSwitches(root string) ([]VSwitch, error) {
+func VSwitches(root string) ([]VSwitch, error) { return OtherVSwitches(root, "") }
+
+// OtherVSwitches is VSwitches without the file of the vSwitch of that name, which it does not open.
+func OtherVSwitches(root, name string) ([]VSwitch, error) {
 	files, err := fs.Glob(os.DirFS(root), VSwitchFile("", "*"))
 	if err != nil {
 		return nil, err
@@ -396,6 +401,9 @@ func VSwitches(root string) ([]VSwitch, error) {
 	switches := make([]VSwitch, 0, len(files))
 	for _, f := range files {
 		path := filepath.Join(root, f)
+		if path == VSwitchFile(root, name) {
+			continue
+		}
 		var file struct {
 			ProviderID int    `yaml:"provider_id"`
 			Name       string `yaml:"name"`
@@ -408,7 +416,11 @@ func VSwitches(root string) ([]VSwitch, error) {
 		if err != nil {
 			return nil, err
 		}
-		if err := yaml.Unmarshal(raw, &file); err != nil {
+		document, err := yamledit.Parse(raw)
+		if err == nil {
+			err = document.Docs()[0].Decode(&file)
+		}
+		if err != nil {
 			return nil, fmt.Errorf("%s: %w", path, err)
 		}
 		v := VSwitch{Path: path, ProviderID: file.ProviderID, Name: file.Name, VLAN: file.VLAN, Clusters: make(map[string]bool, len(file.Clusters)), Blocks: make(map[string][]AddressBlock, len(file.Clusters))}
