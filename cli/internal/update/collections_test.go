@@ -60,13 +60,16 @@ func TestTheUpdateMovesTheCollectionsAndThenTheInstallTask(t *testing.T) {
 	for _, name := range five {
 		entries += "  - name: " + name + "\n    version: 0.0.1\n"
 	}
-	root := versionsProject(t, map[string]string{requirementsFile: listAt("v0.2.0", entries)})
+	list := func(tag, entries string) string {
+		return strings.Replace(listAt(tag, entries), "collections:", "collections: &deps", 1)
+	}
+	root := versionsProject(t, map[string]string{requirementsFile: list("v0.2.0", entries)})
 	want := fromGitHub(t, append(five, filtering)...)
 
 	for _, tag := range []string{"v0.2.1", "v0.2.2"} {
 		res := raiseTo(t, root, "v0.2.0", "v0.2.1", tag)
 
-		assertFiles(t, root, map[string]string{requirementsFile: listAt(tag, want)})
+		assertFiles(t, root, map[string]string{requirementsFile: list(tag, want)})
 		if got := leftLines(res.out); got != nil {
 			t.Errorf("%s left: %v", tag, got)
 		}
