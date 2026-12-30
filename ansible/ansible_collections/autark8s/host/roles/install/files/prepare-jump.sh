@@ -9,8 +9,9 @@
 # Needs kexec, curl, cpio, sha256sum and ssh-keygen on the server; it installs nothing.
 # Makes an SSH host key for the installer and puts it in the kickstart, fetches
 # the installer's kernel and initrd from the tree and checks them against the
-# tree's .treeinfo, packs the kickstart into the initrd, and loads both with
-# kexec. Prints the key's public half as its last line.
+# tree's .treeinfo, packs the kickstart into the initrd, with a hook that removes the
+# installer's rules for a drive labelled OEMDRV, and loads both with kexec.
+# Prints the key's public half as its last line.
 set -eu
 tree=$1
 arguments=$2
@@ -39,15 +40,34 @@ for file in vmlinuz initrd.img; do
     }
 done
 
+# Sorts after the installer's own pre-trigger hooks, which write the rules, and runs before udev is told of the drives.
+hook=usr/lib/dracut/hooks/pre-trigger/99-autark8s-no-oemdrv.sh
+mkdir -p "${hook%/*}"
+cat >"$hook" <<'HOOK'
+#!/usr/bin/bash
+command -v die >/dev/null || . /lib/dracut-lib.sh
+for autark8s_file in /etc/udev/rules.d/*.rules; do
+    [ -f "$autark8s_file" ] && sed -i '/OEMDRV/d' "$autark8s_file"
+done
+unset autark8s_file
+if grep -rqs OEMDRV /etc/udev/rules.d /run/udev/rules.d; then
+    die "autark8s: a udev rule still reads a drive labelled OEMDRV, which the install never does"
+fi
+HOOK
+chmod 755 "$hook"
+
 # The kernel reads an uncompressed archive only at an offset that is a multiple of four; zero bytes may precede it.
 echo ks.cfg | cpio --quiet -o -H newc >ks.cpio
+# An archive of its own, at a multiple of four too: cpio fills ks.cpio up to a multiple of 512.
+# It names no folder: one would give the initrd's own folder this umask's mode.
+echo "$hook" | cpio --quiet -o -H newc >hook.cpio
 pad=$(((4 - $(wc -c <initrd.img) % 4) % 4))
 {
   cat initrd.img
   [ "$pad" -eq 0 ] || head -c "$pad" /dev/zero
-  cat ks.cpio
+  cat ks.cpio hook.cpio
 } >initrd-ks.img
-rm -f ks.cfg ks.cpio initrd.img
+rm -rf ks.cfg ks.cpio hook.cpio initrd.img usr
 kexec -l vmlinuz --initrd=initrd-ks.img \
   --command-line="inst.ks=file:/ks.cfg inst.repo=$tree inst.sshd inst.nosave=all_ks inst.text inst.noninteractive $arguments"
 echo "AUTARK8S-INSTALLER-HOSTKEY $(cut -d' ' -f1,2 installer_key.pub)"

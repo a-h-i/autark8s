@@ -14,6 +14,9 @@
 #                               alma is AlmaLinux's installer, debian the system tests/host-vm/standin-debian builds
 #   install_play <log> [options...] [-- ansible-playbook args...]  the install playbook through autark8s-ansible,
 #                               with those options, against whatever system the VM runs now
+#   install_label_oemdrv        labels a data drive OEMDRV, on the alma system install_host started; install_host calls it when
+#                               the caller sets install_oemdrv=true, and names a file of the initrd as a driver disk
+#   install_check_oemdrv        fails unless the installer read that file as a driver disk and looked for none on a drive
 #   install_check               tests/host-vm/check-install, on the VM
 #   install_power_off           shuts the installed system down and waits for QEMU to end
 # The install's log is $HOST_VM_STATE/install.log. Meanwhile a login as root with an empty password is tried
@@ -139,8 +142,24 @@ VARS
     -e "@$here/fixture/vars.yml" -e "@$state/install-connection.yml" "${packages[@]}" "$@" >"$log" 2>&1
 }
 
+install_label_oemdrv() {
+  standin_ssh mkfs.ext4 -q -F -L OEMDRV "/dev/disk/by-id/$(vm_drive_id VMDATA0002)" || vm_fail "could not label a data drive"
+}
+
+install_check_oemdrv() {
+  local looked
+  looked=$(vm_ssh "grep -F ' driver-updates[' /var/log/anaconda/journal.log") || vm_die "the installer's journal on the host names no driver disk"
+  grep -qF "Processing: $install_named_disk" <<<"$looked" || vm_die "the installer did not read the driver disk the arguments name"
+  looked=$(grep -vF "$install_named_disk" <<<"$looked" | grep -E 'OEMDRV|Examining|mounting' || true)
+  [[ -z $looked ]] || vm_die "the installer looked for driver updates on the server's drives: $(head -n 3 <<<"$looked")"
+}
+
+# A file every initrd has stands in for a driver disk packed into it.
+install_named_disk=/etc/os-release
+install_oemdrv=false
+
 install_host() {
-  local standin=$1 state=$HOST_VM_STATE deadline started
+  local standin=$1 state=$HOST_VM_STATE deadline started named=()
   rm -f "$state/stopping" "$state/install.ended"
   "standin_$standin"
   vm_say "starting the VM in $standin, run from memory, which stands in for a rescue system"
@@ -163,9 +182,13 @@ install_host() {
       sleep 3
     done
   ) &
+  if $install_oemdrv; then
+    install_label_oemdrv
+    named=(-e "{\"install_installer_args\": \"console=ttyS0,115200 inst.dd=$install_named_disk\"}")
+  fi
   vm_say "running the install playbook"
   started=$SECONDS
-  if ! install_play "$state/install.log" --apply -- -e install_accept_new_host_key=true; then
+  if ! install_play "$state/install.log" --apply -- -e install_accept_new_host_key=true "${named[@]}"; then
     touch "$state/install.ended"
     tail -n 60 "$state/install.log" >&2
     vm_fail "the install playbook failed (install.log)"

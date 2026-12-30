@@ -78,3 +78,65 @@ sys.exit(1) if data[size:start].strip(b"\0") else print(start)' "$1" "$2"
   (cd "$BATS_TEST_TMPDIR/out" && tail -c +9 "$kept" | cpio --quiet -i)
   grep -q 'BEGIN OPENSSH PRIVATE KEY' "$BATS_TEST_TMPDIR/out/ks.cfg"
 }
+
+hook=usr/lib/dracut/hooks/pre-trigger/99-autark8s-no-oemdrv.sh
+
+# unpack: the archive that follows the kickstart's in the initrd, unpacked in $out, with $archive the archive.
+unpack() {
+  prepare 8
+  [ "$status" -eq 0 ]
+  out=$BATS_TEST_TMPDIR/out archive=$BATS_TEST_TMPDIR/hook.cpio
+  mkdir "$out"
+  python3 -I -c '
+import sys
+data = open(sys.argv[1], "rb").read()
+start = data.index(b"070701", data.index(b"TRAILER!!!"))
+assert start % 4 == 0
+sys.stdout.buffer.write(data[start:])' "$kept" >"$archive"
+  (cd "$out" && cpio --quiet -id <"$archive")
+}
+
+# run_hook: runs that hook as dracut does, with its `die`, on the rules in $rules in place of udev's.
+run_hook() {
+  grep -q /etc/udev/rules.d "$out/$hook"
+  sed "s|/etc/udev/rules.d|$rules|g" "$out/$hook" >"$BATS_TEST_TMPDIR/hook.sh"
+  run bash -c 'die() { echo "$*"; exit 7; }; . "$1"' hook "$BATS_TEST_TMPDIR/hook.sh"
+}
+
+# udev_rules: a folder of rules with two for the label OEMDRV and one for a drive the arguments name.
+udev_rules() {
+  rules=$BATS_TEST_TMPDIR/rules
+  named='SUBSYSTEM=="block", KERNEL=="sdb1", RUN+="/sbin/initqueue --settled --onetime --name y y"'
+  mkdir "$rules"
+  cat >"$rules/90-anaconda.rules" <<RULES
+SUBSYSTEM=="block", KERNEL=="disk/by-label/OEMDRV", RUN+="/sbin/initqueue --settled --onetime --name x x"
+SUBSYSTEM=="block", SYMLINK=="disk/by-label/OEMDRV", RUN+="/sbin/initqueue --settled --onetime --name x x"
+$named
+RULES
+}
+
+@test "the initrd gets the hook that reads no drive by its label, after the kickstart, and no folder" {
+  unpack
+  [ "$(cpio --quiet -t <"$archive")" = "$hook" ]
+  [[ "$(ls -l "$out/$hook")" == "-rwxr-xr-x"* ]]
+}
+
+@test "the hook removes the rules for a drive labelled OEMDRV and keeps the others" {
+  unpack
+  udev_rules
+  run_hook
+  [ "$status" -eq 0 ]
+  [ -z "$output" ]
+  [ "$(cat "$rules/90-anaconda.rules")" = "$named" ]
+}
+
+@test "the hook stops an install whose rule for the label it could not remove" {
+  [ "$(id -u)" -ne 0 ] || skip "root writes to a read-only folder"
+  unpack
+  udev_rules
+  chmod 555 "$rules"
+  run_hook
+  chmod 755 "$rules"
+  [ "$status" -eq 7 ]
+  [[ "$output" == *"a udev rule still reads a drive labelled OEMDRV"* ]]
+}

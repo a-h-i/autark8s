@@ -464,6 +464,18 @@ nothing_destructive() {
   nothing_destructive
 }
 
+@test "installer arguments that name a driver disk by the label OEMDRV are refused before the jump, as a dry run too" {
+  scenario host-1-rescue
+  passphrase correct-horse-battery-staple
+  play --limit host-1 --check -e install_installer_args=inst.dd=LABEL=OEMDRV
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"install_installer_args names a driver disk by the label OEMDRV"*"Nothing was changed."* ]]
+  play --limit host-1 -e install_installer_args=inst.dd=LABEL=OEMDRV
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"install_installer_args names a driver disk by the label OEMDRV"* ]]
+  nothing_destructive
+}
+
 @test "the dry run refuses a missing or invalid passphrase as the real run does" {
   scenario host-1-rescue
   play --limit host-1 --check
