@@ -5,7 +5,9 @@
 package cmd
 
 import (
+	"errors"
 	"io"
+	"maps"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -168,5 +170,45 @@ func TestRepoHostKeysOfARepositoryOverHTTPSAsksNoHost(t *testing.T) {
 	}
 	if _, err := os.Stat(asked); err == nil {
 		t.Error("asked the host for its keys")
+	}
+}
+
+func TestRepoSetRefusesBeforeTheFirstWrite(t *testing.T) {
+	for name, c := range map[string]struct {
+		before func(t *testing.T, root, vars string)
+		says   string
+	}{
+		"the settings and repo-vars.yaml are one file": {func(t *testing.T, root, vars string) {
+			if err := os.MkdirAll(filepath.Dir(vars), 0o755); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.RemoveAll(vars); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.Symlink(filepath.Join(root, "autark8s.yaml"), vars); err != nil {
+				t.Fatal(err)
+			}
+		}, "are the same file"},
+		"the settings and repo-vars.yaml are one file by a hard link": {func(t *testing.T, root, vars string) {
+			if err := errors.Join(os.MkdirAll(filepath.Dir(vars), 0o755), os.RemoveAll(vars), os.Link(filepath.Join(root, "autark8s.yaml"), vars)); err != nil {
+				t.Fatal(err)
+			}
+		}, "are the same file"},
+		"repo-vars.yaml can't be read": {func(t *testing.T, _, vars string) {
+			writeFile(t, vars, "data: [\n")
+		}, "repo-vars.yaml"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			root := repoProject(t, forgeKey)
+			c.before(t, root, filepath.Join(root, "kubernetes/settings/repo-vars.yaml"))
+			before := projectTree(t, root)
+			out, err := run(t, "--project", root, "repo", "set", forge, "--apply")
+			if err == nil || !strings.Contains(err.Error(), c.says) {
+				t.Fatalf("got %v\n%s", err, out)
+			}
+			if after := projectTree(t, root); !maps.Equal(after, before) {
+				t.Errorf("changed the project:\n%s", out)
+			}
+		})
 	}
 }

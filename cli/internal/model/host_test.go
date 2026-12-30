@@ -5,39 +5,27 @@
 package model
 
 import (
-	"context"
 	"errors"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
 	"github.com/a-h-i/autark8s/cli/internal/project"
-	"github.com/a-h-i/autark8s/cli/internal/tool/tooltest"
 )
-
-// stubSOPS puts a sops on PATH that runs the shell line.
-func stubSOPS(t *testing.T, line string) {
-	t.Helper()
-	bin := t.TempDir()
-	if err := os.WriteFile(filepath.Join(bin, "sops"), []byte("#!/bin/sh\n"+line+"\n"), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
-}
 
 var starter = project.Host{Name: "host-1", Region: "fsn1.hetzner", Address: "198.51.100.10", CPUs: project.CPUsUpTo(4), Hardware: project.Hardware{MemoryMiB: 65536}}
 
-func TestANewHostIsWrittenWithItsPassphraseAndNeverOverAnother(t *testing.T) {
-	stubSOPS(t, "echo 'luks_passphrase: ENC[x]'")
+func TestANewHostIsWrittenAndNeverOverAnother(t *testing.T) {
 	root := t.TempDir()
 	added, err := Open(root).AddHost(starter)
 	if err != nil {
 		t.Fatal(err)
 	}
-	path, passphrase, err := added.Save(context.Background(), tooltest.Env(t, root))
-	if err != nil || path != filepath.Join(root, "topology/hosts/host-1.yaml") || passphrase.Status != project.PassphraseCreated {
-		t.Fatalf("%s, %+v, %v", path, passphrase, err)
+	path := filepath.Join(root, "topology/hosts/host-1.yaml")
+	if saved, err := added.Save(); err != nil || !slices.Equal(saved.Created, []string{path}) {
+		t.Fatalf("%+v, %v", saved, err)
 	}
 	text, _ := os.ReadFile(path)
 	for _, line := range []string{"name: host-1", "region: fsn1.hetzner", "address: 198.51.100.10", "libvirt_uri: qemu+ssh://root@198.51.100.10/system", "  shared: [0, 1, 2, 3]", "  memory_mib: 65536"} {
@@ -45,31 +33,8 @@ func TestANewHostIsWrittenWithItsPassphraseAndNeverOverAnother(t *testing.T) {
 			t.Errorf("no line %q in:\n%s", line, text)
 		}
 	}
-	if _, err := os.Stat(filepath.Join(root, project.HostVarsSecrets("host-1"))); err != nil {
-		t.Error(err)
-	}
 	if _, err := Open(root).AddHost(starter); !errors.Is(err, project.ErrExists) {
 		t.Errorf("a second one: got %v, want ErrExists", err)
-	}
-	if _, _, err := added.Save(context.Background(), tooltest.Env(t, root)); !errors.Is(err, project.ErrExists) {
-		t.Errorf("a file that appeared meanwhile: got %v, want ErrExists", err)
-	}
-}
-
-func TestAHostThatCantHaveItsPassphraseIsNotWritten(t *testing.T) {
-	stubSOPS(t, "echo 'no matching creation rules found' >&2; exit 1")
-	root := t.TempDir()
-	added, err := Open(root).AddHost(starter)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, _, err := added.Save(context.Background(), tooltest.Env(t, root)); err == nil || !strings.Contains(err.Error(), "admin add") {
-		t.Errorf("got %v", err)
-	}
-	for _, rel := range []string{"topology/hosts/host-1.yaml", project.HostVarsSecrets("host-1")} {
-		if _, err := os.Stat(filepath.Join(root, rel)); err == nil {
-			t.Errorf("%s was written", rel)
-		}
 	}
 }
 

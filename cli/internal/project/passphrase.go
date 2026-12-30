@@ -23,11 +23,14 @@ import (
 // passphraseKey is the host variable that holds a host's LUKS passphrase.
 const passphraseKey = "luks_passphrase"
 
-// Passphrase says what HostPassphrase or NewPassphrase did: Created the host's secrets file, Added the key to it,
-// Replaced the one there, or Kept it.
+// Passphrase is a host's LUKS passphrase to be made: Created makes the host's secrets file, Added adds the key to it, Replaced
+// replaces the one there, and Kept leaves it.
 type Passphrase struct {
 	Path   string
 	Status string
+
+	host string
+	was  []byte // the file as it was planned from, or nil
 }
 
 // The statuses of a Passphrase.
@@ -43,20 +46,54 @@ func HostVarsSecrets(host string) string {
 	return filepath.Join("ansible", "inventory", "host_vars", host+".sops.yaml")
 }
 
-// PlanNewPassphrase says what NewPassphrase would do for the host, and changes nothing.
-func PlanNewPassphrase(root, host string) (Passphrase, error) {
-	p, _, err := planPassphrase(root, host, true)
-	return p, err
+// PlanPassphrase plans a random LUKS passphrase for the host, for one that has none or, with replace, for any. It changes nothing.
+func PlanPassphrase(root, host string, replace bool) (Passphrase, error) {
+	if err := topology.CheckName(topology.HostKind, host); err != nil {
+		return Passphrase{}, err
+	}
+	rel := HostVarsSecrets(host)
+	p := Passphrase{Path: filepath.Join(root, rel), host: host}
+	raw, err := os.ReadFile(p.Path)
+	if errors.Is(err, fs.ErrNotExist) {
+		p.Status = PassphraseCreated
+		return p, nil
+	}
+	if err != nil {
+		return p, err
+	}
+	vars, err := secretKeys(raw)
+	if err != nil {
+		return p, fmt.Errorf("%s: invalid YAML%s", rel, topology.NearLine(err))
+	}
+	p.was = raw
+	switch _, ok := vars[passphraseKey]; {
+	case !ok:
+		p.Status = PassphraseAdded
+	case replace:
+		p.Status = PassphraseReplaced
+	default:
+		p.Status = PassphraseKept
+	}
+	return p, nil
 }
 
-// HostPassphrase gives the host a random LUKS passphrase in its encrypted host variables unless it has one.
-func HostPassphrase(ctx context.Context, env tool.Env, host string) (Passphrase, error) {
-	return writePassphrase(ctx, env, host, false)
-}
-
-// NewPassphrase gives the host a new random LUKS passphrase in its encrypted host variables, replacing the one it has.
-func NewPassphrase(ctx context.Context, env tool.Env, host string) (Passphrase, error) {
-	return writePassphrase(ctx, env, host, true)
+// Stage makes the host's encrypted variables ready with a new passphrase. One that is Kept has none.
+func (p Passphrase) Stage(ctx context.Context, env tool.Env) (secrets.Staged, error) {
+	passphrase, err := luksPassphrase()
+	if err != nil {
+		return secrets.Staged{}, err
+	}
+	rel, field := HostVarsSecrets(p.host), secrets.Field{Key: []string{passphraseKey}, Value: passphrase}
+	var staged secrets.Staged
+	if p.Status == PassphraseCreated {
+		staged, err = secrets.StageNew(ctx, env, rel, map[string]string{passphraseKey: passphrase}, field)
+	} else {
+		staged, err = secrets.Stage(ctx, env, rel, p.was, field)
+	}
+	if err != nil {
+		return staged, fmt.Errorf("%w: the passphrase is encrypted to the admins' age keys; with none, add one with autark8s admin add <name> --age <key>", err)
+	}
+	return staged, nil
 }
 
 // CheckPassphraseFile refuses a host that has no file for its LUKS passphrase; it decrypts nothing.
@@ -79,65 +116,6 @@ func ReadPassphrase(ctx context.Context, env tool.Env, host string) ([]byte, err
 	return secrets.Value(ctx, env, HostVarsSecrets(host), passphraseKey)
 }
 
-func writePassphrase(ctx context.Context, env tool.Env, host string, replace bool) (Passphrase, error) {
-	planned, rel, err := planPassphrase(env.Root(), host, replace)
-	if err != nil || planned.Status == PassphraseKept {
-		return planned, err
-	}
-	done := Passphrase{Path: planned.Path}
-	passphrase, err := luksPassphrase()
-	if err != nil {
-		return done, err
-	}
-	if planned.Status == PassphraseCreated {
-		plain, err := yamledit.Marshal(map[string]string{passphraseKey: passphrase})
-		if err != nil {
-			return done, err
-		}
-		encrypted, err := secrets.Encrypt(ctx, env, rel, plain)
-		if err != nil {
-			return done, noPassphrase(err)
-		}
-		if err := writeNew(planned.Path, encrypted); err != nil {
-			return done, err
-		}
-	} else if err := secrets.Set(ctx, env, rel, passphrase, passphraseKey); err != nil {
-		return done, noPassphrase(err)
-	}
-	return planned, nil
-}
-
-// planPassphrase reads the host's secrets file: Created when there is none, Added when it lacks the key, and else
-// Replaced when replace is set, Kept when not.
-func planPassphrase(root, host string, replace bool) (Passphrase, string, error) {
-	if err := topology.CheckName(topology.HostKind, host); err != nil {
-		return Passphrase{}, "", err
-	}
-	rel := HostVarsSecrets(host)
-	p := Passphrase{Path: filepath.Join(root, rel)}
-	raw, err := os.ReadFile(p.Path)
-	if errors.Is(err, fs.ErrNotExist) {
-		p.Status = PassphraseCreated
-		return p, rel, nil
-	}
-	if err != nil {
-		return p, rel, err
-	}
-	vars, err := secretKeys(raw)
-	if err != nil {
-		return p, rel, fmt.Errorf("%s: invalid YAML%s", rel, topology.NearLine(err))
-	}
-	switch _, ok := vars[passphraseKey]; {
-	case !ok:
-		p.Status = PassphraseAdded
-	case replace:
-		p.Status = PassphraseReplaced
-	default:
-		p.Status = PassphraseKept
-	}
-	return p, rel, nil
-}
-
 // secretKeys is the content of an encrypted file, whose values stay encrypted.
 func secretKeys(raw []byte) (map[string]any, error) {
 	file, err := yamledit.Parse(raw)
@@ -146,10 +124,6 @@ func secretKeys(raw []byte) (map[string]any, error) {
 	}
 	var keys map[string]any
 	return keys, file.Docs()[0].Decode(&keys)
-}
-
-func noPassphrase(err error) error {
-	return fmt.Errorf("%w: the passphrase is encrypted to the admins' age keys; with none, add one with autark8s admin add <name> --age <key>", err)
 }
 
 // luksPassphrase is 64 random bytes as hex.

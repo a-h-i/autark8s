@@ -44,6 +44,8 @@ const (
 	Create Action = "create"
 	Update Action = "change"
 	Remove Action = "remove"
+	// Replace is an Update that takes a host's passphrase out.
+	Replace Action = "replace the passphrase in"
 )
 
 // Change is a file that differs from what the topology entails.
@@ -52,7 +54,7 @@ type Change struct {
 	Path   string
 	Action Action
 
-	// secret says the change is to a TSIG file, a credential or the ingest's list, which sops writes.
+	// secret says the change is to a TSIG file, a credential, a host's passphrase or the ingest's list, which sops writes.
 	secret bool
 }
 
@@ -89,6 +91,8 @@ type Plan struct {
 	tsig      []tsig
 	periods   Periods
 	passwords passwords
+	// passphrases are those of hosts that the plan makes.
+	passphrases []project.Passphrase
 	// clusters are all clusters of the project, as they will be; without them, each one's file is read when it is asked for.
 	clusters []topology.Cluster
 	// sends is the cluster, when it sends to the project's own ingest with a password.
@@ -103,12 +107,7 @@ func newPlan(root string) Plan { return Plan{root: root, files: model.NewFiles()
 // text is the file at rel as the plan leaves it.
 func (p *Plan) text(rel string) ([]byte, error) { return p.files.Text(filepath.Join(p.root, rel)) }
 
-// CheckRepoVars fails when the project's repo-vars.yaml holds a key that writing it from the repo block would lose.
-func CheckRepoVars(root string) error {
-	p := newPlan(root)
-	return p.checkRepoVars()
-}
-
+// checkRepoVars fails when the project's repo-vars.yaml holds a key that writing it from the repo block would lose.
 func (p *Plan) checkRepoVars() error {
 	raw, err := p.text(RepoVars)
 	if errors.Is(err, os.ErrNotExist) {
@@ -419,6 +418,40 @@ func (p Plan) Paths() []string {
 	return paths
 }
 
+// ForFiles is the changes of files that a caller planned.
+func ForFiles(root string, files *model.Files) Plan {
+	p := Plan{root: root, files: files}
+	add := func(action Action, paths []string) {
+		for _, path := range paths {
+			rel, _ := filepath.Rel(root, path)
+			p.Changes = append(p.Changes, Change{Path: filepath.ToSlash(rel), Action: action})
+		}
+	}
+	planned := files.Changes()
+	add(Create, planned.Created)
+	add(Update, planned.Changed)
+	add(Remove, planned.Removed)
+	return p
+}
+
+// ForPassphrases plans a new LUKS passphrase for each of the hosts that has none, or with replace for each one.
+func ForPassphrases(root string, replace bool, hosts ...string) (Plan, error) {
+	p := newPlan(root)
+	actions := map[string]Action{project.PassphraseCreated: Create, project.PassphraseAdded: Update, project.PassphraseReplaced: Replace}
+	for _, host := range hosts {
+		passphrase, err := project.PlanPassphrase(root, host, replace)
+		if err != nil {
+			return p, err
+		}
+		if passphrase.Status == project.PassphraseKept {
+			continue
+		}
+		p.passphrases = append(p.passphrases, passphrase)
+		p.Changes = append(p.Changes, Change{Path: filepath.ToSlash(project.HostVarsSecrets(host)), Action: actions[passphrase.Status], secret: true})
+	}
+	return p, nil
+}
+
 // Join is the changes of the plans for one project as one plan, which makes each once. What the plans say to a person stays with them.
 func Join(first Plan, others ...Plan) (Plan, error) {
 	all := newPlan(first.root)
@@ -435,6 +468,7 @@ func Join(first Plan, others ...Plan) (Plan, error) {
 		}
 		all.tsig = append(all.tsig, p.tsig...)
 		all.passwords.join(p.passwords)
+		all.passphrases = append(all.passphrases, p.passphrases...)
 	}
 	return all, nil
 }
@@ -467,11 +501,9 @@ func (p Plan) Save(ctx context.Context, env tool.Env) ([]Change, error) {
 	if err := p.Check(); err != nil {
 		return nil, err
 	}
-	if err := p.WriteSecrets(ctx, env); err != nil {
-		return nil, err
-	}
-	if p.files == nil {
-		return nil, nil
+	secret, err := p.WriteSecrets(ctx, env)
+	if err != nil || p.files == nil {
+		return secret, err
 	}
 	saved, err := p.files.Save()
 	written := slices.Concat(saved.Created, saved.Changed, saved.Removed)
@@ -486,9 +518,9 @@ func (p Plan) Write(ctx context.Context, env tool.Env) error {
 	return err
 }
 
-// WriteSecrets makes the plan's changes of secrets, all or none. A secret is encrypted with the project's keys in env, and changing
-// a file of them that exists needs an age key.
-func (p Plan) WriteSecrets(ctx context.Context, env tool.Env) error {
+// WriteSecrets makes the plan's changes of secrets once every one is encrypted, and returns those it made, also with an error. A
+// secret is encrypted with the project's keys in env, and changing a file of them that exists needs an age key.
+func (p Plan) WriteSecrets(ctx context.Context, env tool.Env) ([]Change, error) {
 	var staged []secrets.Staged
 	defer func() {
 		for _, s := range staged {
@@ -498,7 +530,7 @@ func (p Plan) WriteSecrets(ctx context.Context, env tool.Env) error {
 	if p.passwords.makes() {
 		unlock, err := lock(ctx, env.Root())
 		if err != nil {
-			return err
+			return nil, err
 		}
 		defer unlock()
 	}
@@ -510,15 +542,20 @@ func (p Plan) WriteSecrets(ctx context.Context, env tool.Env) error {
 		more, err := stage(ctx, env)
 		staged = append(staged, more...)
 		if err != nil {
-			return err
+			return nil, err
 		}
 	}
-	return secrets.Commit(staged...)
-}
-
-// Secrets are the changes WriteSecrets makes.
-func (p Plan) Secrets() []Change {
-	return slices.DeleteFunc(slices.Clone(p.Changes), func(c Change) bool { return !c.secret })
+	for _, passphrase := range p.passphrases {
+		s, err := passphrase.Stage(ctx, env)
+		if err != nil {
+			return nil, err
+		}
+		staged = append(staged, s)
+	}
+	done, err := secrets.Commit(staged...)
+	return slices.DeleteFunc(slices.Clone(p.Changes), func(c Change) bool {
+		return !c.secret || !slices.Contains(done, c.Path)
+	}), err
 }
 
 // render writes the generated file's header and its documents.

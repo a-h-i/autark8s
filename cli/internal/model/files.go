@@ -184,21 +184,25 @@ func (f *Files) Save() (Saved, error) {
 	return saved, each(planned.Removed, &saved.Removed, func(path string, _ []byte) error { return os.Remove(path) })
 }
 
-// OneFile gives the first two of the paths that lead to one file through links, or nothing. A path without a file is passed over.
+// OneFile gives the first two of the paths that are one file, by a link of either kind, or nothing. A path without a file is passed over.
 func OneFile(paths ...string) (one, other string, err error) {
-	leads := map[string]string{}
+	type file struct {
+		path string
+		info os.FileInfo
+	}
+	var seen []file
 	for _, path := range paths {
-		target, err := filepath.EvalSymlinks(path)
+		info, err := os.Stat(path)
 		if errors.Is(err, os.ErrNotExist) {
 			continue
 		}
 		if err != nil {
 			return "", "", err
 		}
-		if first, twice := leads[target]; twice {
-			return first, path, nil
+		if i := slices.IndexFunc(seen, func(f file) bool { return os.SameFile(f.info, info) }); i >= 0 {
+			return seen[i].path, path, nil
 		}
-		leads[target] = path
+		seen = append(seen, file{path, info})
 	}
 	return "", "", nil
 }

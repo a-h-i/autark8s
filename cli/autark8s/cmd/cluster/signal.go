@@ -159,10 +159,11 @@ func changeSignals(cmd *cobra.Command, cluster string, apply func(*model.Cluster
 	if err := files.Check(); err != nil {
 		return err
 	}
-	if err := files.WriteSecrets(cmd.Context(), env); err != nil {
+	made, err := files.WriteSecrets(cmd.Context(), env)
+	report.Changes(out, made)
+	if err != nil {
 		return err
 	}
-	report.Changes(out, files.Secrets())
 	saved, err := c.Save()
 	report.Saved(out, root, saved)
 	if err != nil {

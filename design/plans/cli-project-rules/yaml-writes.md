@@ -141,12 +141,12 @@ Pull request 7 was a stack of three:
 - **`Resolve`, built:** `dns` and `entail` read from it, with `cluster sync`, `cluster signal`, `component add` of LGTM and `observability` ([the project model](../../the-project-model.md#how-a-clusters-commands-read-and-write-its-files)). It takes a cluster with no host and no VM, which the schema refuses, as `cluster sync` did.
 - **`cluster add`, built:** `p.AddCluster` plans the cluster in memory and resolves it before an artifact is verified or a secret is made, and `Save` writes all of it or nothing. `Settings` has `SetClusterKey`, `DefaultState` and `SetDefaultState` for it. `project` no longer uses `gopkg.in/yaml.v3`.
 
-Known limit: four commands and `update` write derived files after other changes of theirs, so a derived file that can't be made stops them with those changes made. `cluster add` undoes its files then, and stays that way ([decisions.md](decisions.md#the-derived-files-are-planned-after-the-secrets-and-the-writes)). `repo set` saves the settings first, and `host add` the host file: pull request 8 takes both, with `host configure`, which writes only the hosts' password and its list. `update` saves topology and tenant files as it goes, and pull request 9 takes it.
+Known limit: `cluster add` and `update` write derived files after other changes of theirs, so a derived file that can't be made stops them with those changes made. `cluster add` undoes its files then, and stays that way ([decisions.md](decisions.md#the-derived-files-are-planned-after-the-secrets-and-the-writes)). `update` saves topology and tenant files as it goes, and pull request 9 takes it.
 
 Pull request 8 is a stack of three:
 
 - **The host plays, built:** the inventory comes from `Project.Topology` and `Settings.ForHosts`, and `topology.CheckAcross` holds the rules between files. `mirror.sh` takes the host's drives from the CLI. The files `trust.roots` and an issuer's `ca_roots` name are read once with the cluster's other files, and guarded with them.
-- **The writes:** `repo set`, `repo host-keys`, `host add`, `host configure` and `host install` check every text before the first write.
+- **The writes, built:** `repo set`, `repo host-keys`, `host add`, `host configure` and `host install` check every text before the first write. A host's passphrase is one of the secrets of an `entail` plan, so every passphrase and the hosts' password are encrypted before the first is written.
 - **`check` and Tab.**
 
 Known limit: each play of a host command reads the project again, so the real run can use other files than the dry run showed.

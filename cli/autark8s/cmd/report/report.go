@@ -63,26 +63,19 @@ func Plan(w io.Writer, p entail.Plan) { Changes(w, p.Changes) }
 func Save(ctx context.Context, w io.Writer, env tool.Env, p entail.Plan) error {
 	made, err := p.Save(ctx, env)
 	Changes(w, made)
+	for _, c := range made {
+		if err != nil && c.Action == entail.Replace {
+			fmt.Fprintf(w, "the host still has the passphrase that was replaced: take the committed file back with `git restore %s`\n", c.Path)
+		}
+	}
 	return err
 }
 
 // Changes prints a line for each change that was made.
 func Changes(w io.Writer, changes []entail.Change) {
-	done := map[entail.Action]string{entail.Create: "created", entail.Update: "changed", entail.Remove: "removed"}
+	done := map[entail.Action]string{entail.Create: "created", entail.Update: "changed", entail.Remove: "removed", entail.Replace: "replaced the passphrase in"}
 	for _, c := range changes {
 		fmt.Fprintf(w, "%s %s\n", done[c.Action], c.Path)
-	}
-}
-
-// Passphrase prints the file HostPassphrase or NewPassphrase created or changed, and nothing for one it kept.
-func Passphrase(w io.Writer, root string, p project.Passphrase) {
-	switch p.Status {
-	case project.PassphraseCreated:
-		Created(w, root, p.Path)
-	case project.PassphraseAdded:
-		Changed(w, root, p.Path)
-	case project.PassphraseReplaced:
-		fmt.Fprintf(w, "replaced the passphrase in %s\n", Path(root, p.Path))
 	}
 }
 
