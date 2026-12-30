@@ -88,7 +88,7 @@ Then check the members:
 talosctl -n <ip> etcd members
 ```
 
-- Expected: every control plane is listed, with `LEARNER` `false`.
+- Expected: every control plane is listed, with `LEARNER` `false`. Then the cluster is back: `eval "$(autark8s cluster kubeconfig <cluster>)"`, and `kubectl get nodes` shows every node `Ready` within a few minutes.
 - **The VM you started waits for `talosctl bootstrap`, or its etcd still has no data, as the first line of [step 1](#1-has-a-recovery-begun-since-it-stopped) says** (check with `talosctl -n <ip> service etcd` and `get etcdmembershipstatus` from step 1 if it isn't listed): stop here, even if the others name a leader. Don't bootstrap it, with or without a snapshot. Leave the VM as it is, and keep its disk and every snapshot: there are no steps for this yet.
 - **Different nonzero IDs under `LEADER`:** go to [an old VM came back](#an-old-vm-came-back).
 - **Still `no leader`:** go to [several are lost](control-plane-failed.md#several-are-lost), which leads to the page that saves the state you have.
