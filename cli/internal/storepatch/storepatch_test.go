@@ -38,7 +38,9 @@ patches:
 - { path: other.yaml }
 - { path: elsewhere.yaml }
 - { path: broken.yaml, target: { name: loki } }
-patchesStrategicMerge: [two.yaml]
+patchesStrategicMerge:
+- two.yaml
+- "kind: HelmRelease\nmetadata: { name: mimir }\n"
 patchesJson6902:
 - { path: json.yaml, target: { group: helm.toolkit.fluxcd.io, version: v2, kind: HelmRelease, name: tempo } }
 `)
@@ -61,7 +63,8 @@ patchesJson6902:
 		got = append(got, p.File+" "+p.Release)
 	}
 	want := []string{
-		"kubernetes/mon/apps/lgtm/two.yaml loki", "kubernetes/mon/apps/lgtm/two.yaml tempo", "kubernetes/mon/apps/lgtm/mimir.yaml mimir",
+		"kubernetes/mon/apps/lgtm/two.yaml loki", "kubernetes/mon/apps/lgtm/two.yaml tempo", "kubernetes/mon/apps/lgtm/kustomization.yaml mimir",
+		"kubernetes/mon/apps/lgtm/mimir.yaml mimir",
 		"kubernetes/mon/apps/lgtm/json.yaml tempo", "kubernetes/mon/apps/kustomization.yaml loki", "kubernetes/mon/apps/kustomization.yaml tempo",
 	}
 	if !slices.Equal(got, want) {
