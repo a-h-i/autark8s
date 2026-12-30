@@ -81,16 +81,15 @@ def next_entry(entries, partitions, good_part, new_part):
         order = [*entries["order"][:place], entry["number"], *entries["order"][place:]]
         return {"does": "put the boot entry in the boot order", "order": order}
     dead = dead_entries(entries, partitions, good_part)
-    if len(dead) == 1 and partitions is not None:
+    if len(dead) == 1 and all(partitions):
         return {"does": "delete the dead boot entry", "number": dead[0]["number"]}
     return None
 
 
 def dead_entries(entries, partitions, good_part):
-    """Returns the entries that load this system from a partition that is gone. partitions is None when not every id is known."""
+    """Returns the entries that load this system from none of these partitions. An id that could not be read is empty in the list."""
     good, _why = installed(entries, good_part)
-    known = partitions or []
-    return [e for e in entries["entries"] if good and _same_loader(e, good) and e["part"] not in known]
+    return [e for e in entries["entries"] if good and _same_loader(e, good) and e["part"] not in partitions]
 
 
 def _of_system(entry):

@@ -78,6 +78,22 @@ def good_drive(reading, drives, new):
     return next((d for d, names in parts.items() if arrays and all(_whole(array, names) for array in arrays)), None)
 
 
+def failed(reading, new):
+    """Says that the new drive failed while it was filled, and the way out, or nothing. It asks nothing that was read from the drive."""
+    disk = new_drive.disk_of(reading, new)
+    parts = [part["name"] for part in disk["partitions"]] if disk else []
+    for name, array in reading["arrays"].items():
+        others = [member for member in array["members"] if member not in parts]
+        mine = [array["members"][part] for part in parts if part in array["members"]]
+        if _whole(array, others) and any(m["gone"] or "faulty" in m["state"].split(",") for m in mine):
+            return f"{new} failed while {name} was copied to it. {way_out(new)}"
+    return ""
+
+
+def way_out(new):
+    return f"Put its id in the host file, take it out with --old {new}, and fill another"
+
+
 def next_join(reading, good, new, grub_tried):
     """Returns the next step that makes a drive with the new table a part of the system, or None when only copies are left.
 
@@ -86,7 +102,7 @@ def next_join(reading, good, new, grub_tried):
     good_disk, disk = new_drive.disk_of(reading, good), new_drive.disk_of(reading, new)
     arrays = members(reading, good_disk, disk)
     for name, row in arrays.items():
-        why = _broken(reading["arrays"][name], name, row, good, new)
+        why = _broken(reading["arrays"][name], name, row, good, new) or failed(reading, new)
         if why:
             return {"does": "stop", "why": why}
     compared = comparing(reading, good_disk)
@@ -140,15 +156,12 @@ def _mounted_on(reading, array):
 
 
 def _broken(array, name, row, good, new):
-    """Says why this array can't be filled: a member that failed, or no free place."""
+    """Says why this array can't be filled: no whole copy, or no free place."""
     if not _whole(array, [row["good"]]):
         return f"{good} has no whole copy of {name} any more: the copy can't be finished. Install the host again, and the apps restore"
     if row["new"] is None:
         return f"{new} has no partition for {name}"
-    member = array["members"].get(row["new"])
-    if member and (member["gone"] or "faulty" in member["state"].split(",")):
-        return f"{new} failed while {name} was copied to it. Put its id in the host file, take it out with --old {new}, and fill another"
-    if member is None and (array["slots"] != 2 or len(array["members"]) != 1):
+    if row["new"] not in array["members"] and (array["slots"] != 2 or len(array["members"]) != 1):
         return f"{name} has no free place for {new}"
     return ""
 
@@ -179,9 +192,8 @@ def _entry(reading, arrays, good_disk, disk):
 
 
 def partition_ids(reading):
-    """Returns the id of every partition of the host, or None when one of them is not known."""
-    ids = [part["guid"] for disk in reading["disks"].values() for part in disk["partitions"]]
-    return ids if all(ids) else None
+    """Returns the id of every partition of the host, empty where it is not known."""
+    return [part["guid"] for disk in reading["disks"].values() for part in disk["partitions"]]
 
 
 def _whole(array, parts):

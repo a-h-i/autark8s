@@ -15,6 +15,9 @@
       host: "{{ inventory_hostname }}"
       storage: "{{ storage | default({}) }}"
       hardware_drives: "{{ hardware_drives | default([]) }}"
+    replace_drive_silent: >-
+      {{ '\n' }}One of the drives may not answer any more: the kernel's log names it (dmesg). Switch {{ inventory_hostname }} off, have that drive
+      taken out and kept, and start again: autark8s host replace-drive {{ inventory_hostname }}
     replace_drive_look_at:
       new: "{{ replace_drive_new | default('') }}"
       drives: "{{ (storage.arrays[storage.system.on] | default({})).drives | default([]) }}"
@@ -27,12 +30,18 @@
         fail_msg: "Name one host: autark8s host replace-drive <host>. Nothing was contacted."
         quiet: true
 
-    - name: Read the drives and arrays
-      autark8s.host.replace_drive:
-        root: "{{ replace_drive_root | default('/') }}"
-        look_at: "{{ replace_drive_look_at if replace_drive_new is defined else omit }}"
-      register: replace_drive_read
-      timeout: "{{ replace_drive_read_limit | default(120) }}"
+    - name: Look at the host
+      block:
+        - name: Read the drives and arrays
+          autark8s.host.replace_drive:
+            root: "{{ replace_drive_root | default('/') }}"
+            look_at: "{{ replace_drive_look_at if replace_drive_new is defined else omit }}"
+          register: replace_drive_read
+          timeout: "{{ replace_drive_read_limit | default(120) }}"
+      rescue:
+        - name: Say what to do about a drive that does not answer
+          ansible.builtin.fail:
+            msg: "{{ ansible_failed_result.msg }}{{ replace_drive_silent if ansible_failed_result.timedout is defined else '' }}"
 
     - name: Decide what is to be done
       ansible.builtin.set_fact:
@@ -79,15 +88,21 @@
         - replace_drive_done is changed
         - not ansible_check_mode
 
-    - name: Fill the new drive until it is done or a copy takes longer
-      autark8s.host.replace_drive:
-        fill: "{{ replace_drive_plan.fill | combine({'again': replace_drive_again | default(false)}) }}"
-        look_at: "{{ replace_drive_look_at }}"
-        root: "{{ replace_drive_root | default('/') }}"
-        patience: "{{ replace_drive_patience | default(20) }}"
-      register: replace_drive_filled
-      timeout: "{{ replace_drive_fill_limit | default(300) }}"
+    - name: Fill the new drive
       when: replace_drive_plan.fill is not none
+      block:
+        - name: Fill the new drive until it is done or a copy takes longer
+          autark8s.host.replace_drive:
+            fill: "{{ replace_drive_plan.fill | combine({'again': replace_drive_again | default(false)}) }}"
+            look_at: "{{ replace_drive_look_at }}"
+            root: "{{ replace_drive_root | default('/') }}"
+            patience: "{{ replace_drive_patience | default(20) }}"
+          register: replace_drive_filled
+          timeout: "{{ replace_drive_fill_limit | default(300) }}"
+      rescue:
+        - name: Say what to do about a drive that does not answer
+          ansible.builtin.fail:
+            msg: "{{ ansible_failed_result.msg }}{{ replace_drive_silent if ansible_failed_result.timedout is defined else '' }}"
 
     - name: Keep what is left for the person who runs this
       ansible.builtin.copy:

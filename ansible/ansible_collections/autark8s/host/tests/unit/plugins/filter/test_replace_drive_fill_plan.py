@@ -146,6 +146,13 @@ def test_scenario_8_what_can_not_be_read_is_named(server):
     assert "can't read" in server.plan()["refusals"][0] and "proc/swaps" in server.plan()["refusals"][0]
 
 
+def test_a_new_drive_that_failed_is_named_before_what_can_not_be_read_on_it(server):
+    server.filled()
+    write(server.root, "sys/block/md125/md/dev-vdc4/state", "faulty")
+    os.unlink(server.path("dev/vdc1"))
+    assert server.refused().startswith(f"{NEW} failed while md125 was copied to it. Put its id in the host file")
+
+
 def test_a_host_without_a_whole_copy_has_nothing_to_copy_from(server):
     write(server.root, "sys/block/md126/md/dev-vda2/state", "faulty")
     assert "neither drive is whole" in server.refused()

@@ -11,7 +11,7 @@ import shutil
 from unittest import mock
 
 import pytest
-from ansible_collections.autark8s.host.plugins.module_utils import drive_steps, new_drive
+from ansible_collections.autark8s.host.plugins.module_utils import boot_loader, drive_steps, new_drive
 from ansible_collections.autark8s.host.plugins.modules import replace_drive
 from ansible_collections.autark8s.host.tests.unit.plugins.replace_drive_host import (
     GOOD,
@@ -283,9 +283,21 @@ def test_a_good_drive_that_fails_during_the_copy_ends_the_run(server, place, num
 def test_a_new_drive_that_fails_during_the_copy_is_named_with_the_way_out(server):
     server.copies = False
     server.fill(server.shown())
+    shown = server.shown()
     write(server.root, "sys/block/md126/md/dev-vdc2/state", "faulty")
-    assert f"{NEW} failed while md126 was copied to it" in server.stopped(server.shown())
+    # Nothing on it can be read any more.
+    os.unlink(server.path("dev/vdc1"))
+    said = server.stopped(shown)
+    assert f"{NEW} failed while md126 was copied to it" in said and f"take it out with --old {NEW}" in said
     assert server.writes == ALL[:-2]
+
+
+def test_a_new_drive_that_is_pulled_during_the_copy_is_named_with_the_way_out(server):
+    server.copies = False
+    server.fill(server.shown())
+    shown = server.shown()
+    server.fake.pull("vdc")
+    assert f"{NEW} is gone from the server. Put its id in the host file" in server.stopped(shown)
 
 
 def test_a_copy_that_the_server_gave_up_ends_the_wait(server):
@@ -298,10 +310,81 @@ def test_a_copy_that_the_server_gave_up_ends_the_wait(server):
     assert "the server gave up copying md126" in server.stopped(shown)
 
 
-def test_scenario_9_after_a_crash_nothing_is_written_before_the_drives_are_compared(server):
+def test_when_both_drives_failed_the_good_one_is_named(server):
     server.copies = False
-    write(server.root, "sys/block/md127/md/sync_action", "resync")
+    server.fill(server.shown())
+    for member in ("vda2", "vdc2"):
+        write(server.root, f"sys/block/md126/md/dev-{member}/state", "faulty")
+    assert f"{GOOD} has no whole copy of md126" in server.stopped(server.shown())
+
+
+@pytest.mark.parametrize("file, text", [("sync_action", "resync"), ("resync_start", "0")])
+def test_scenario_9_after_a_crash_nothing_is_written_before_the_drives_are_compared(server, file, text):
+    server.copies = False
+    write(server.root, f"sys/block/md127/md/{file}", text)
     assert (server.fill(server.shown()), server.waiting, server.writes) == ([], "md127", [])
+
+
+def test_an_array_that_nobody_writes_to_is_not_waited_for(server):
+    write(server.root, "sys/block/md125/md/array_state", "read-auto")
+    write(server.root, "sys/block/md125/md/resync_start", "0")
+    server.fill(server.shown())
+    assert server.writes == ALL
+
+
+def test_an_array_with_a_third_place_is_not_filled(server):
+    server.fill(server.shown())
+    server.fake.without_member("md125", "vdc4")
+    server.writes.clear()
+    write(server.root, "sys/block/md125/md/raid_disks", "3")
+    assert f"md125 has no free place for {NEW}" in server.stopped(server.shown())
+    assert server.writes == []
+
+
+def test_an_array_that_did_not_take_the_member_stops_it(server, monkeypatch):
+    monkeypatch.setattr(server.fake, "member", lambda *_: None)
+    assert "the step had no effect: add md126" in server.stopped(server.shown())
+
+
+def test_a_good_drive_with_two_bios_boot_partitions_is_not_judged(server):
+    server.fill(server.shown())
+    server.writes.clear()
+    for part in ("vda2", "vdc2"):
+        server.fake.udev[part] |= {"ID_PART_ENTRY_TYPE": boot_loader.BIOS_BOOT}
+    server.fake._udevadm()
+    assert "can't read the boot loader of vda: it has 2 BIOS boot partitions" in server.stopped(server.shown())
+    assert server.writes == []
+
+
+def test_the_good_drive_is_the_one_with_a_whole_copy_of_an_array(server):
+    reading = replace_drive.Host(server.root, server.run).read_for_new(NEW)
+    assert drive_steps.good_drive(reading, [OLD, GOOD], NEW) == GOOD
+    reading["arrays"]["md127"]["members"]["vda3"]["state"] = "in_sync,faulty"
+    assert drive_steps.good_drive(reading, [OLD, GOOD], NEW) is None
+    reading["arrays"] = {}
+    assert drive_steps.good_drive(reading, [OLD, GOOD], NEW) is None
+
+
+SAME = {"code": True, "points_to": 2048, "start": 2048, "whole": True, "sectors": 60, "sum": "a"}
+
+
+@pytest.mark.parametrize(
+    "other, same",
+    [
+        ({}, True),
+        ({"code": False}, False),
+        ({"points_to": 34}, False),
+        ({"whole": False}, False),
+        ({"sum": "b"}, False),
+    ],
+)
+def test_the_new_drives_grub_is_the_good_drives(other, same):
+    assert boot_loader.same_grub({"good": SAME, "new": SAME | other}) is same
+
+
+def test_two_drives_without_a_core_image_are_not_the_same_grub():
+    none = SAME | {"sectors": 0}
+    assert not boot_loader.same_grub({"good": none, "new": none})
 
 
 @pytest.fixture(name="uefi")
@@ -368,6 +451,10 @@ def test_an_entry_whose_partition_may_still_be_there_is_not_deleted(uefi):
     "change, words",
     [
         (lambda s: s.entries.pop("0002"), "no boot entry of the good drive names a loader"),
+        (
+            lambda s: s.entries.update({"0002": (False, *s.entries["0002"][1:])}),
+            "no boot entry of the good drive names a loader",
+        ),
         (lambda s: s.entries.update({"0007": (True, "x", "0a-1", "\\EFI\\other\\a.efi")}), "name two loaders"),
         (lambda s: os.unlink(s.path("boot/efi/EFI/almalinux/shimx64.efi")), "it is not on the EFI partition"),
         (lambda s: s.order.clear(), "it names no boot order"),

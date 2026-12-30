@@ -333,3 +333,12 @@ filled() {
   says "[new old]"
   untouched
 }
+
+@test "scenario 8: a drive that gives no answer at --new is named as the likely cause, with the way on" {
+  new_drive
+  printf '#!/bin/sh\nexec sleep 60\n' >"$host/bin/dmsetup"
+  echo 'replace_drive_read_limit: 2' >>ansible/inventory/host_vars/m.yml
+  replace --new "$s3" --apply
+  [ "$status" -ne 0 ]
+  says "One of the drives may not answer any more" "start again: autark8s host replace-drive m"
+}

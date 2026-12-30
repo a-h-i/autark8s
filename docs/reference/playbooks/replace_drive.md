@@ -31,20 +31,32 @@ flowchart TB
 ```mermaid
 flowchart TB
   n1{{"Refuse a run that does not name one host"}}:::refuse
-  n2["Read the drives and arrays"]:::step
-  n3["Decide what is to be done"]:::step
-  n4[["Keep what was decided for the person who runs this"]]:::operator
-  n5{{"Refuse before any change"}}:::refuse
-  n6["Take the drive out of its arrays"]:::step
-  n7{{"Refuse to call it done while an array still has a part of the drive"}}:::refuse
-  n8["Fill the new drive until it is done or a copy takes longer"]:::step
-  n9[["Keep what is left for the person who runs this"]]:::operator
-  n1 --> n2
-  n2 --> n3
-  n3 --> n4
-  n4 --> n5
-  n5 --> n6
+  subgraph p2 ["Look at the host"]
+    n3["Read the drives and arrays"]:::step
+  end
+  subgraph p4 ["If a task fails"]
+    n5{{"Say what to do about a drive that does not answer"}}:::refuse
+  end
+  n6["Decide what is to be done"]:::step
+  n7[["Keep what was decided for the person who runs this"]]:::operator
+  n8{{"Refuse before any change"}}:::refuse
+  n9["Take the drive out of its arrays"]:::step
+  n10{{"Refuse to call it done while an array still has a part of the drive"}}:::refuse
+  subgraph p11 ["Fill the new drive"]
+    n12["Fill the new drive until it is done or a copy takes longer"]:::step
+  end
+  subgraph p13 ["If a task fails"]
+    n14{{"Say what to do about a drive that does not answer"}}:::refuse
+  end
+  n15[["Keep what is left for the person who runs this"]]:::operator
+  n1 --> n3
+  n3 -.->|"a task fails"| n5
+  n3 --> n6
   n6 --> n7
   n7 --> n8
   n8 --> n9
+  n9 --> n10
+  n10 --> n12
+  n12 -.->|"a task fails"| n14
+  n12 --> n15
 ```

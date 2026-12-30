@@ -588,7 +588,11 @@ def may_write(host, fill, boot=False):
     """Returns the host as it is now, or stops unless the shown drive is still there and may be written."""
     good, new = fill["good"], fill["new"]
     reading = host.read_for_new(new["id"])
+    if drive_steps.failed(reading, new["id"]):
+        raise Stop(drive_steps.failed(reading, new["id"]))
     if not reading["problems"]:
+        if new["id"] not in reading["links"]:
+            raise Stop(f"{new['id']} is gone from the server. {drive_steps.way_out(new['id'])}")
         for shown in (good, new):
             link = reading["links"].get(shown["id"])
             same_drive(shown, link, reading["disks"].get(link))

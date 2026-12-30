@@ -441,7 +441,8 @@ class _FillPlan(_Plan):
         self.new = new
 
     def run(self):
-        refusals = self._scope() or self._unread() or self._one_drive()
+        failed = drive_steps.failed(self.reading, self.new)
+        refusals = self._scope() or ([failed] if failed else []) or self._unread() or self._one_drive()
         if refusals:
             return self._result([], refusals)
         self.arrays = {name: array for name, array in self.reading["arrays"].items() if self._is_system(array)}
