@@ -20,6 +20,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/a-h-i/autark8s/cli/internal/model"
 	"github.com/a-h-i/autark8s/cli/internal/project"
 	"github.com/a-h-i/autark8s/cli/internal/secrets"
 	"github.com/a-h-i/autark8s/cli/internal/tool"
@@ -196,7 +197,8 @@ func (p *Plan) WithIngestList(ctx context.Context, env tool.Env) error {
 // ForWriters plans the missing passwords of every writer to the ingest, the hosts included, and the ingest's list. It is empty
 // for an ingest outside the project.
 func ForWriters(ctx context.Context, env tool.Env, ingest project.Ingest) (Plan, error) {
-	p := Plan{root: env.Root(), ingest: ingest}
+	p := newPlan(env.Root())
+	p.ingest = ingest
 	writers, err := p.writers()
 	if err != nil {
 		return p, err
@@ -216,7 +218,7 @@ func ForWriters(ctx context.Context, env tool.Env, ingest project.Ingest) (Plan,
 // ForHosts plans the hosts' missing password and their line in the ingest's list. It is empty when they have one, or send
 // nowhere. For an ingest outside the project, byHand says how to make the password.
 func ForHosts(ctx context.Context, env tool.Env) (p Plan, byHand string, err error) {
-	p = Plan{root: env.Root()}
+	p = newPlan(env.Root())
 	byHand, ingest, err := project.MissingHostsPassword(p.root)
 	if err != nil || byHand == "" || ingest.Cluster == "" {
 		return p, byHand, err
@@ -226,16 +228,16 @@ func ForHosts(ctx context.Context, env tool.Env) (p Plan, byHand string, err err
 	return p, "", p.bringIn(ctx, env, nil)
 }
 
-// ForReceiver plans the files of the ingest's own cluster as if it ran LGTM, with the ingest's list from the passwords the writers
-// have.
-func ForReceiver(ctx context.Context, env tool.Env, ingest project.Ingest, dns []DNSProvider) (Plan, error) {
-	p := Plan{root: env.Root(), cluster: ingest.Cluster, ingest: ingest}
-	p.passwords.receives = true
-	c, err := topology.ReadCluster(p.root, ingest.Cluster)
+// ForReceiver is ForCluster for the ingest's own cluster as if it ran LGTM, with the ingest's list from the passwords the writers have.
+func ForReceiver(ctx context.Context, env tool.Env, c *model.Cluster, ingest project.Ingest, dns []DNSProvider) (Plan, error) {
+	root := env.Root()
+	stated, err := topology.ParseCluster(topology.ClusterFile(root, c.Name()), c.Topology())
 	if err != nil {
-		return p, err
+		return Plan{root: root}, err
 	}
-	if err := p.planCluster(c, dns); err != nil {
+	p := Plan{root: root, files: c.Files(), cluster: stated.Name, ingest: ingest}
+	p.passwords.receives = true
+	if err := p.planCluster(stated, dns); err != nil {
 		return p, err
 	}
 	return p, p.WithIngestList(ctx, env)
@@ -564,23 +566,15 @@ func withUsers(list string, users map[string]string) string {
 	return out.String()
 }
 
-// write makes the missing passwords, and brings them and the known ones into the ingest's list. The list goes in place first: a run
-// that ends before a writer's file is there leaves its password missing, so the next one makes it anew, with its line.
-func (w passwords) write(ctx context.Context, env tool.Env) error {
-	if len(w.missing) == 0 && w.list == "" {
-		return nil
+// makes says there is a password or a list to write.
+func (w passwords) makes() bool { return len(w.missing) > 0 || w.list != "" }
+
+// stage makes ready the missing passwords, and brings them and the known ones into the ingest's list. The list goes in place first:
+// a run that ends before a writer's file is there leaves its password missing, so the next one makes it anew, with its line.
+func (w passwords) stage(ctx context.Context, env tool.Env) (staged []secrets.Staged, err error) {
+	if !w.makes() {
+		return nil, nil
 	}
-	unlock, err := lock(ctx, env.Root())
-	if err != nil {
-		return err
-	}
-	defer unlock()
-	var staged []secrets.Staged
-	defer func() {
-		for _, s := range staged {
-			s.Discard()
-		}
-	}()
 	users := maps.Clone(w.known)
 	if users == nil {
 		users = map[string]string{}
@@ -588,20 +582,20 @@ func (w passwords) write(ctx context.Context, env tool.Env) error {
 	for _, m := range w.missing {
 		was, err := readNow(env.Root(), m.file)
 		if err != nil {
-			return err
+			return staged, err
 		}
 		if lacks, err := lacksPassword(env.Root(), m); err != nil {
-			return err
+			return staged, err
 		} else if !lacks {
-			return fmt.Errorf("%s got a password while this ran, and it is kept: run this again", m.file)
+			return staged, fmt.Errorf("%s got a password while this ran, and it is kept: run this again", m.file)
 		}
 		password, err := secrets.Password()
 		if err != nil {
-			return err
+			return staged, err
 		}
 		s, err := m.give(ctx, env, was, password)
 		if err != nil {
-			return err
+			return staged, err
 		}
 		staged = append(staged, s)
 		if !m.isHosts() || !w.hostsByHand {
@@ -611,11 +605,11 @@ func (w passwords) write(ctx context.Context, env tool.Env) error {
 	if w.list != "" {
 		s, err := stageList(ctx, env, w.list, users)
 		if err != nil {
-			return err
+			return staged, err
 		}
 		staged = slices.Insert(staged, 0, s)
 	}
-	return secrets.Commit(staged...)
+	return staged, nil
 }
 
 // stageList makes the list ready with the users in it, from the list as it is now, which can have more lines than the plan saw.
@@ -711,16 +705,6 @@ func credentials(root string, ingest project.Ingest) ([]string, error) {
 		}
 	}
 	return files, nil
-}
-
-// createSecret writes a new Kubernetes Secret that states no type, encrypted by the project's rule for its path.
-func createSecret(ctx context.Context, env tool.Env, rel, namespace, name string, values map[string]string) error {
-	s, err := stageSecret(ctx, env, rel, namespace, name, "", values)
-	if err != nil {
-		return err
-	}
-	defer s.Discard()
-	return secrets.Commit(s)
 }
 
 // stageSecret makes a new Kubernetes Secret ready, which states its type unless that is empty. Every value but a username is a secret.

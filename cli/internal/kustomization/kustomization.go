@@ -5,6 +5,7 @@
 package kustomization
 
 import (
+	"bytes"
 	"errors"
 	"fmt"
 	"maps"
@@ -98,6 +99,18 @@ func AddTo(root *yaml.Node, path string, edits []Entry) (int, error) {
 	return added, nil
 }
 
+// RemoveText is Remove for raw, the content of the file at path: it returns the new content, or raw when no entry is there.
+func RemoveText(path string, raw []byte, entries ...Entry) ([]byte, error) {
+	docs, root, err := parse(path, raw)
+	if err != nil {
+		return nil, err
+	}
+	if !RemoveFrom(root, entries...) {
+		return raw, nil
+	}
+	return yamledit.Encode(docs)
+}
+
 // Remove takes the entries out of their lists, in one write: each with its comment, and a list's key once the list is empty.
 func Remove(file string, entries ...Entry) error {
 	return yamledit.Edit(file, func(docs []*yaml.Node) (bool, error) {
@@ -163,34 +176,41 @@ func removeEntry(root *yaml.Node, e Entry) bool {
 	return len(kept) < before
 }
 
-// Replace puts the path value in the place of old in the list, with the comments of old, or adds it when old is not there.
-// A list that has both loses old.
-func Replace(file, list, old, value string) error {
+// Replace is ReplaceText for the file at path.
+func Replace(path, list, old, value string) error {
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		return err
+	}
+	text, err := ReplaceText(path, raw, list, old, value)
+	if err != nil || bytes.Equal(text, raw) {
+		return err
+	}
+	return os.WriteFile(path, text, 0o644)
+}
+
+// ReplaceText puts the path value in the place of old in the list of raw, the content of the file at path, with the comments of
+// old, or adds it when old is not there. A list that has both loses old.
+func ReplaceText(path string, raw []byte, list, old, value string) ([]byte, error) {
 	was, is := Entry{List: list, Value: old}, Entry{List: list, Value: value}
-	if there, err := Has(file, []Entry{is}); err != nil {
-		return err
-	} else if there {
-		return Remove(file, was)
+	docs, root, err := parse(path, raw)
+	if err != nil {
+		return nil, err
 	}
-	if there, err := Has(file, []Entry{was}); err != nil {
-		return err
-	} else if !there {
-		_, err := Add(file, []Entry{is})
-		return err
+	seq := yamledit.Get(root, list)
+	switch {
+	case seq != nil && hasEntry(seq, is):
+		return RemoveText(path, raw, was)
+	case seq == nil || !hasEntry(seq, was):
+		return AddText(path, raw, []Entry{is})
 	}
-	return yamledit.Edit(file, func(docs []*yaml.Node) (bool, error) {
-		root, err := kustomizationRoot(file, docs)
-		if err != nil {
-			return false, err
+	for _, n := range seq.Content {
+		if matches(n, was) {
+			n.Value = value
+			break
 		}
-		for _, n := range yamledit.Get(root, list).Content {
-			if matches(n, was) {
-				n.Value = value
-				break
-			}
-		}
-		return true, nil
-	})
+	}
+	return yamledit.Encode(docs)
 }
 
 // File is the kustomization in folder, under whichever name kustomize reads it by; kustomization.yaml when there is none.
@@ -316,11 +336,16 @@ func HasText(path string, raw []byte, entries []Entry) (bool, error) {
 
 // Values returns the entries of the kustomization's list: for patches, the paths of their files.
 func Values(path, list string) ([]string, error) {
-	docs, err := yamledit.Read(path)
+	raw, err := os.ReadFile(path)
 	if err != nil {
 		return nil, err
 	}
-	root, err := kustomizationRoot(path, docs)
+	return ValuesText(path, raw, list)
+}
+
+// ValuesText is Values for raw, the content of the file at path.
+func ValuesText(path string, raw []byte, list string) ([]string, error) {
+	_, root, err := parse(path, raw)
 	if err != nil {
 		return nil, err
 	}

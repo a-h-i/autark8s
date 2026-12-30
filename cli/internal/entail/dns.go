@@ -570,10 +570,10 @@ func (p *Plan) planDNS(controllers, configs string, dns []DNSProvider, selectedA
 		}
 	}
 	var err error
-	if b.secretsListed, err = lists(filepath.Join(p.root, own), "resources", TSIGFile); err != nil {
+	if b.secretsListed, err = p.listed(own, "resources", TSIGFile); err != nil {
 		return b, err
 	}
-	b.configsListed, err = lists(filepath.Join(p.root, ownConfigs), "resources", Folder)
+	b.configsListed, err = p.listed(ownConfigs, "resources", Folder)
 	return b, err
 }
 
@@ -717,7 +717,7 @@ func (p *Plan) noteConfigsGenerated(configs string) error {
 	if !exists(filepath.Join(p.root, configs)) {
 		return fmt.Errorf("no %s: `autark8s cluster add` makes a cluster's Kubernetes folder", configs)
 	}
-	listed, err := lists(filepath.Join(p.root, configs), generatedEntry.List, generatedEntry.Value)
+	listed, err := p.listed(configs, generatedEntry.List, generatedEntry.Value)
 	if err != nil {
 		return err
 	}
@@ -746,7 +746,7 @@ func (p *Plan) noteDNSEntries(controllers, configs string, providers []DNSProvid
 	}
 	for _, file := range []string{controllers, configs} {
 		for _, e := range want[file] {
-			listed, err := lists(filepath.Join(p.root, file), e.List, e.Value)
+			listed, err := p.listed(file, e.List, e.Value)
 			if err != nil {
 				return err
 			}

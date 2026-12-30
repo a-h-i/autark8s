@@ -275,3 +275,15 @@ func TestASignalChangeRefusesAMisspeltDataDiskAndPlansNoRemoval(t *testing.T) {
 		})
 	}
 }
+
+func TestASignalWhoseFilesCannotFollowLeavesTheTopologyAsItWas(t *testing.T) {
+	p := newSendingProject(t)
+	writeFile(t, p.path("kubernetes/settings/kustomization.yaml"), "kind: Kustomization\nresources: bad\n")
+	for _, args := range [][]string{{"signal", "add", "ci", "traces", "--apply"}, {"sync", "ci", "--files-only"}} {
+		p.unchanged(t, func() {
+			if out, err := p.says(t, noTerminal(), append([]string{"cluster"}, args...)...); err == nil || !strings.Contains(err.Error(), "kubernetes/settings/kustomization.yaml") {
+				t.Errorf("%v: %v\n%s", args, err, out)
+			}
+		})
+	}
+}

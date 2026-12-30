@@ -142,7 +142,7 @@ func TestSetHardwareComparesTheDataAndNotItsLayout(t *testing.T) {
 			continue
 		}
 		// Ansible reads YAML 1.1, where a bare 10:20:30:40:50:10 is a number.
-		if !strings.Contains(string(text), "'10:20:30:40:50:10'") || !strings.Contains(string(text), "'1e3'") {
+		if !strings.Contains(string(text), `"10:20:30:40:50:10"`) || !strings.Contains(string(text), `"1e3"`) {
 			t.Errorf("%s: a text is not quoted:\n%s", name, text)
 		}
 		again, err := h.SetHardware(hw)

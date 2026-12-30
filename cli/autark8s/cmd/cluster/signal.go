@@ -117,7 +117,7 @@ func changeSignals(cmd *cobra.Command, cluster string, apply func(*model.Cluster
 	if err != nil {
 		return err
 	}
-	files, err := entail.ForTopology(root, cluster, c.Topology(), d.Bridge(), ingest)
+	files, err := entail.ForCluster(root, c, d.Bridge(), ingest)
 	if err != nil {
 		return err
 	}
@@ -152,12 +152,16 @@ func changeSignals(cmd *cobra.Command, cluster string, apply func(*model.Cluster
 	if err != nil || !yes {
 		return err
 	}
-	saved, err := c.Save()
-	report.Changed(out, root, saved.Changed...)
-	if err != nil {
+	if err := c.Check(); err != nil {
 		return err
 	}
-	if err := write(cmd, env, files); err != nil {
+	if err := files.WriteSecrets(cmd.Context(), env); err != nil {
+		return err
+	}
+	report.Changes(out, files.Secrets())
+	saved, err := c.Save()
+	report.Saved(out, root, saved)
+	if err != nil {
 		return err
 	}
 	fmt.Fprintln(out, "commit and push these files: Flux applies them")

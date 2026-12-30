@@ -327,6 +327,9 @@ func (s sync) run() error {
 // apply makes the plan's changes: the DNS, the files, then OpenTofu's.
 func (s sync) apply(ctx context.Context, root tofu.Root, planFile string, vmChanges bool, dnsPlan dns.Plan) error {
 	out, errOut := s.cmd.OutOrStdout(), s.cmd.ErrOrStderr()
+	if err := s.files.Check(); err != nil {
+		return err
+	}
 	if err := dnsPlan.Apply(ctx, out); err != nil {
 		return err
 	}
@@ -385,6 +388,9 @@ func (s sync) upgradeFirst(ctx context.Context, private string, cluster topology
 	}
 	yes, err := interact.New(s.cmd).Confirm(question, fmt.Sprintf("%s: %s still runs Kubernetes %s", nothing, s.cluster, skew.From()))
 	if err != nil || !yes {
+		return err
+	}
+	if err := s.files.Check(); err != nil {
 		return err
 	}
 	if err := u.apply(ctx); err != nil {

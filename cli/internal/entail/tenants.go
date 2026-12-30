@@ -147,7 +147,8 @@ func configsIn(root, folder string) ([]string, error) {
 // ForTenants compares the derived folder of the ingest's LGTM with the whole project, as it is without the configs of their own of the
 // tenants in without. It leaves the kustomization of LGTM to the caller, and changes nothing.
 func ForTenants(root string, ingest project.Ingest, without []string) (Plan, error) {
-	p := Plan{root: root, ingest: ingest}
+	p := newPlan(root)
+	p.ingest = ingest
 	tenants, err := ReadTenants(root, ingest.Cluster, topology.Cluster{})
 	if err != nil {
 		return p, err
@@ -235,25 +236,15 @@ func (p *Plan) listDerived(own string, slack bool) error {
 	if err := p.listFolder(own); err != nil {
 		return err
 	}
-	listed, err := lists(filepath.Join(p.root, own), SlackEntry.List, SlackFile)
-	if err != nil {
-		return err
+	if slack {
+		return p.addEntries(own, SlackEntry)
 	}
-	if slack && !listed {
-		p.edit(own, addEntries(SlackEntry))
-	} else if !slack && listed {
-		p.edit(own, func(file string) error { return kustomization.Remove(file, SlackEntry) })
-	}
-	return nil
+	return p.removeEntry(own, SlackEntry)
 }
 
 // listFolder lists the derived folder in the person's kustomization of LGTM.
 func (p *Plan) listFolder(own string) error {
-	listed, err := lists(filepath.Join(p.root, own), TenantsEntry.List, Folder)
-	if err == nil && !listed {
-		p.edit(own, addEntries(TenantsEntry))
-	}
-	return err
+	return p.addEntries(own, TenantsEntry)
 }
 
 // SlackKeys are the keys of the Slack file of the cluster's LGTM, each with whether it is filled; nil without the file. It needs no

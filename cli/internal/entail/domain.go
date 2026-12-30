@@ -10,8 +10,6 @@ import (
 	"os"
 	"path/filepath"
 
-	"gopkg.in/yaml.v3"
-
 	"github.com/a-h-i/autark8s/cli/internal/project"
 	"github.com/a-h-i/autark8s/cli/internal/topology"
 )
@@ -107,7 +105,7 @@ func readDNSVars(root string) (map[string]string, error) {
 	var m struct {
 		Data map[string]string `yaml:"data"`
 	}
-	if err := yaml.Unmarshal(raw, &m); err != nil {
+	if err := decode(raw, &m); err != nil {
 		return nil, fmt.Errorf("%s: %w", DNSVars, err)
 	}
 	return m.Data, nil
@@ -115,7 +113,7 @@ func readDNSVars(root string) (map[string]string, error) {
 
 // refuseSelfSignedComponent refuses the retired configs/selfsigned-issuer entry in a cluster's configs kustomization.
 func (p *Plan) refuseSelfSignedComponent(cluster, ownConfigs string) error {
-	listed, err := lists(filepath.Join(p.root, ownConfigs), "resources", selfSignedIssuer)
+	listed, err := p.listed(ownConfigs, "resources", selfSignedIssuer)
 	if err != nil || !listed {
 		return err
 	}

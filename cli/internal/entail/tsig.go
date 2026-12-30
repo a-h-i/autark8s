@@ -16,8 +16,6 @@ import (
 	"slices"
 	"strings"
 
-	"gopkg.in/yaml.v3"
-
 	"github.com/a-h-i/autark8s/cli/internal/secrets"
 	"github.com/a-h-i/autark8s/cli/internal/tool"
 )
@@ -32,9 +30,10 @@ type tsig struct {
 
 type tsigFile struct {
 	rel, namespace string
-	// keys are the providers whose key the file holds; exists says the file does.
-	keys   []string
-	exists bool
+	// keys are the providers whose key the file holds.
+	keys []string
+	// was is the file as it was read, or nil when there is none.
+	was []byte
 }
 
 // readTSIG finds the keys the TSIG files in the controllers and configs folders lack for providers, without decrypting
@@ -55,10 +54,10 @@ func readTSIG(root, controllers, configs string, providers []DNSProvider) (tsig,
 			var secret struct {
 				StringData map[string]any `yaml:"stringData"`
 			}
-			if err := yaml.Unmarshal(raw, &secret); err != nil {
+			if err := decode(raw, &secret); err != nil {
 				return t, fmt.Errorf("%s: %w", file.rel, err)
 			}
-			file.exists = true
+			file.was = raw
 			for key := range secret.StringData {
 				file.keys = append(file.keys, key)
 			}
@@ -73,13 +72,13 @@ func readTSIG(root, controllers, configs string, providers []DNSProvider) (tsig,
 	return t, nil
 }
 
-// changes are the files write creates or changes.
+// changes are the files stage makes ready.
 func (t tsig) changes() []Change {
 	var changes []Change
 	for _, f := range t.files {
 		if slices.ContainsFunc(t.providers, func(p string) bool { return !slices.Contains(f.keys, p) }) {
 			action := Update
-			if !f.exists {
+			if f.was == nil {
 				action = Create
 			}
 			changes = append(changes, Change{Path: f.rel, Action: action, secret: true})
@@ -88,37 +87,43 @@ func (t tsig) changes() []Change {
 	return changes
 }
 
-// write gives each file the keys it lacks: a file that doesn't exist is made encrypted, which needs no age key; a key added
-// to a file that exists needs one. A key one file holds is copied into the other, so both stay the same.
-func (t tsig) write(ctx context.Context, env tool.Env) error {
-	if len(t.providers) == 0 {
-		return nil
-	}
+// stage makes ready each file with the keys it lacks: a file that doesn't exist is made encrypted, which needs no age key; a key
+// added to a file that exists needs one. A key one file holds is copied into the other, so both stay the same.
+func (t tsig) stage(ctx context.Context, env tool.Env) ([]secrets.Staged, error) {
 	values := map[string]string{}
 	for _, p := range t.providers {
 		value, err := t.held(ctx, env, p)
 		if err != nil {
-			return err
+			return nil, err
 		}
 		values[p] = value
 	}
+	var staged []secrets.Staged
 	for _, f := range t.files {
-		if !f.exists {
-			if err := f.create(ctx, env, values); err != nil {
-				return err
+		var fields []secrets.Field
+		for _, p := range t.providers {
+			if !slices.Contains(f.keys, p) {
+				fields = append(fields, secrets.Field{Key: []string{"stringData", p}, Value: values[p]})
 			}
+		}
+		if len(fields) == 0 {
 			continue
 		}
-		for _, p := range t.providers {
-			if slices.Contains(f.keys, p) {
-				continue
-			}
-			if err := secrets.Set(ctx, env, f.rel, values[p], "stringData", p); err != nil {
-				return err
-			}
+		s, err := f.stage(ctx, env, values, fields)
+		if err != nil {
+			return staged, err
 		}
+		staged = append(staged, s)
 	}
-	return nil
+	return staged, nil
+}
+
+// stage makes ready the Secret with values when there is none, encrypted by the project's rule for its path, or with the fields added.
+func (f tsigFile) stage(ctx context.Context, env tool.Env, values map[string]string, fields []secrets.Field) (secrets.Staged, error) {
+	if f.was == nil {
+		return stageSecret(ctx, env, f.rel, f.namespace, tsigSecret, "", values)
+	}
+	return secrets.Stage(ctx, env, f.rel, f.was, fields...)
 }
 
 // held is the provider's key from the file that holds it, or a new one when none does.
@@ -147,9 +152,4 @@ func (t tsig) other(rel string) string {
 		}
 	}
 	return rel
-}
-
-// create writes the Secret with values, encrypted by the project's rule for its path.
-func (f tsigFile) create(ctx context.Context, env tool.Env, values map[string]string) error {
-	return createSecret(ctx, env, f.rel, f.namespace, tsigSecret, values)
 }

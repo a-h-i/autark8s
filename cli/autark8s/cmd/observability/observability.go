@@ -169,6 +169,11 @@ func change(cmd *cobra.Command, to project.Ingest) error {
 	if err != nil || !yes {
 		return err
 	}
+	for _, files := range append([]entail.Plan{shared, writers}, plans(clusters)...) {
+		if err := files.Check(); err != nil {
+			return err
+		}
+	}
 	if from != to {
 		if err := settings.Save(); err != nil {
 			return err
@@ -229,11 +234,19 @@ func plan(cmd *cobra.Command, env tool.Env, to project.Ingest) ([]clusterPlan, e
 	return clusters, shared, err
 }
 
+func plans(clusters []clusterPlan) []entail.Plan {
+	var out []entail.Plan
+	for _, c := range clusters {
+		out = append(out, c.files)
+	}
+	return out
+}
+
 // changed lists each change once: every cluster's plan has the shared settings, and its own credential as writers has it.
 func changed(clusters []clusterPlan, shared, writers entail.Plan) []string {
 	var lines []string
-	for _, p := range append([]clusterPlan{{files: shared}, {files: writers}}, clusters...) {
-		for _, c := range p.files.Changes {
+	for _, p := range append([]entail.Plan{shared, writers}, plans(clusters)...) {
+		for _, c := range p.Changes {
 			if line := string(c.Action) + " " + c.Path; !slices.Contains(lines, line) {
 				lines = append(lines, line)
 			}

@@ -8,10 +8,9 @@ import (
 	"fmt"
 	"strings"
 
-	"gopkg.in/yaml.v3"
-
 	"github.com/a-h-i/autark8s/cli/internal/gitrepo"
 	"github.com/a-h-i/autark8s/cli/internal/topology"
+	"github.com/a-h-i/autark8s/cli/internal/yamledit"
 )
 
 type metadata struct {
@@ -58,18 +57,11 @@ func repoVars(url gitrepo.URL) any {
 	}{url.HTTPS(), url.String()})
 }
 
-// quoted is a string written in double quotes.
-type quoted string
-
-func (q quoted) MarshalYAML() (any, error) {
-	return &yaml.Node{Kind: yaml.ScalarNode, Style: yaml.DoubleQuotedStyle, Value: string(q)}, nil
-}
-
 // pools has one load-balancer pool per address block.
 func pools(blocks []topology.AddressBlock) []any {
 	type defaults struct {
-		IP     quoted `yaml:"ip"`
-		Prefix int    `yaml:"prefix"`
+		IP     yamledit.Quoted `yaml:"ip"`
+		Prefix int             `yaml:"prefix"`
 	}
 	type spec struct {
 		Type     string   `yaml:"type"`
@@ -86,7 +78,7 @@ func pools(blocks []topology.AddressBlock) []any {
 			Name:      fmt.Sprintf("lb-pool-%s-%d", strings.ReplaceAll(b.IP, ".", "-"), b.Prefix),
 			Namespace: "flux-system",
 			Labels:    map[string]string{"autark8s.org/resourceset": "lb-pools"},
-		}, spec{"Static", defaults{quoted(b.IP), b.Prefix}}})
+		}, spec{"Static", defaults{yamledit.Quoted(b.IP), b.Prefix}}})
 	}
 	return docs
 }
