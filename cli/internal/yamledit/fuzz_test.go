@@ -91,30 +91,20 @@ func documents(text []byte) ([]any, error) {
 	return all, nil
 }
 
-var (
-	words      = regexp.MustCompile(`[\pL\pN_]{6,}`)
-	lineNumber = regexp.MustCompile(`line \d+`)
-)
+// ownError is every error of the layer in full; only a line number varies, so none can hold a value.
+var ownError = regexp.MustCompile(`^(the changed YAML does not read back: )?(` +
+	`yaml: cannot read (line \d+|a value)|` +
+	`the changed YAML reads back as other data|` +
+	`line \d+: cannot (append to what is not a list|set a key in what is not a map|remove a key that a merge also gives|` +
+	`use a map unless its keys are plain strings, each once)|` +
+	`cannot remove a document|cannot change a value that (an alias or a merge also reads|is not in the file)|` +
+	`a Node is not a value: decode it first|a key is not UTF-8)$`)
 
-// ownWords are the words of the layer's errors, which a text may hold too.
-const ownWords = "yaml cannot read a value the changed YAML does not read back as other data " +
-	"cannot use a map unless its keys are plain strings, each once change a value that an alias or a merge also reads " +
-	"append to what is not a list set a key in what is not a map remove a document a key that a merge also gives " +
-	"that is not in the file a Node is not a value: decode it first a key is not UTF-8"
-
-// quotesNothing fails the test when err holds a word of the text, or of given, that is not one of the layer's own.
-func quotesNothing(t *testing.T, err error, text []byte, given ...string) {
+// quotesNothing fails the test when err is not one of the layer's own errors.
+func quotesNothing(t *testing.T, err error) {
 	t.Helper()
-	if err == nil {
-		return
-	}
-	message := lineNumber.ReplaceAllString(err.Error(), "")
-	for _, source := range append(given, string(text)) {
-		for _, word := range words.FindAllString(source, -1) {
-			if strings.Contains(message, word) && !strings.Contains(ownWords, word) {
-				t.Errorf("the error %q quotes %q", err, word)
-			}
-		}
+	if err != nil && !ownError.MatchString(err.Error()) {
+		t.Errorf("the error %q is not one of the layer's, so it may quote the file", err)
 	}
 }
 
@@ -125,7 +115,7 @@ func FuzzParse(f *testing.F) {
 	}
 	f.Fuzz(func(t *testing.T, text []byte) {
 		file, err := Parse(text)
-		quotesNothing(t, err, text)
+		quotesNothing(t, err)
 		if (file == nil) == (err == nil) {
 			t.Fatalf("file %v, error %v", file, err)
 		}
@@ -135,8 +125,8 @@ func FuzzParse(f *testing.F) {
 		for _, doc := range file.Docs() {
 			var number int
 			var record struct{ A, B int }
-			quotesNothing(t, doc.Decode(&number), text)
-			quotesNothing(t, doc.Decode(&record), text)
+			quotesNothing(t, doc.Decode(&number))
+			quotesNothing(t, doc.Decode(&record))
 		}
 	})
 }
@@ -157,7 +147,7 @@ func FuzzRoundTrip(f *testing.F) {
 		}
 		out, err := file.Bytes()
 		if err != nil {
-			quotesNothing(t, err, text)
+			quotesNothing(t, err)
 			return
 		}
 		if _, err := Parse(out); err != nil {
@@ -346,9 +336,11 @@ func FuzzChange(f *testing.F) {
 			}
 			items := node.Items()
 			if s.item >= len(items) {
-				if _, err := file.Bytes(); err == nil {
+				_, err := file.Bytes()
+				if err == nil {
 					t.Fatalf("%q: no item %d at %v", text, s.item, path)
 				}
+				quotesNothing(t, err)
 				return
 			}
 			node = items[s.item]
@@ -378,7 +370,7 @@ func FuzzChange(f *testing.F) {
 
 		out, err := file.Bytes()
 		if err != nil {
-			quotesNothing(t, err, text, append(keys, s, key)...)
+			quotesNothing(t, err)
 			return
 		}
 		if !possible {
