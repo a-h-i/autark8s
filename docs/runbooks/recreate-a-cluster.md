@@ -79,4 +79,4 @@ talosctl -n <ip> reset --graceful=false --reboot --system-labels-to-wipe=EPHEMER
 
 In this shell, go on at [Make the VMs again](recover-every-control-plane-without-a-snapshot.md#2-make-the-vms-again) and follow that page to its end. Its `<cp>` is `<running>`. If no other control plane was lost, `cluster sync` changes nothing there.
 
-If a Kubernetes upgrade was not finished, sync can refuse: set `kubernetes_version` to the version the refusal says to set for a lost node, commit it, sync again, and finish the upgrade once the cluster is back.
+If a Kubernetes upgrade was not finished, sync can refuse: set `kubernetes_version` to the version the refusal says to set, commit it and sync again. Once the cluster is back, set it forward, commit it and follow [upgrading Kubernetes](../procedures/upgrade-kubernetes.md).
