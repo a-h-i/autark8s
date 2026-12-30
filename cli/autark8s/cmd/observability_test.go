@@ -308,7 +308,7 @@ func TestObservabilityGetsPastABadNameOfTheOldIngest(t *testing.T) {
 }
 
 func TestTheIngestComesAndGoesWithoutThePeriods(t *testing.T) {
-	const retention = "  retention:\n    # a quarter\n    clusters: { metrics: 90d }\n"
+	const retention = "  retention:\n    # a quarter\n    clusters:\n      metrics: 90d\n"
 	root := t.TempDir()
 	file := filepath.Join(root, "autark8s.yaml")
 	if err := os.WriteFile(file, []byte("dns: { infra: { zone: infra.example.com } }\nobservability:\n"+retention), 0o644); err != nil {
