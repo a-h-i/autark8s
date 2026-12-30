@@ -1,4 +1,4 @@
-Status: draft
+Status: approved 2026-12-30
 
 # Retention stated in the project: scenarios
 
@@ -84,7 +84,7 @@ A period is a Prometheus duration of 24 hours or more. `1.5d` is none. The other
 **★ 6. LGTM on a cluster that is not the ingest keeps its periods**
 
 - **Given** `mon` with LGTM, and 90 days of logs stated for `prod`
-- **When** the project's ingest moves to another cluster or to an address outside the project, or is dropped
+- **When** the project's ingest moves to another cluster or to an address outside the project
 - **Then** the periods in force in the stack of `mon` are as before
 - **And** a period I change later is in force there after a sync of any cluster
 
@@ -145,6 +145,7 @@ The approval covers these too. They were found by reading, not by a run. The spe
 - **"Build the same manifests", from [the outline](../outline.md).** It was written for iterations 1 to 4. Here the periods leave the HelmReleases on purpose, so the manifests differ. Scenarios 1 and 8 hold the periods in force instead.
 - **`retention set`:** iteration 12. Here a person edits the file and syncs.
 - **Forever, and a period for a single host:** decided against.
+- **An ingest that is dropped while its cluster runs LGTM.** `observability unset` refuses that today, so the case of scenario 6 cannot arise.
 - **Periods for a cluster that gets the CI runners.** Adding `app:arc-runners` changes nothing in a cluster's `telemetry`: its periods and signals are the operator's judgement.
 - **A period of its own for a writer from another project.** It has the clusters' periods, or a patch as today.
 - **A patch that sets a HelmRelease's `valuesFrom`.** It would take the periods away. No starter or runbook has one; the design watches it.
