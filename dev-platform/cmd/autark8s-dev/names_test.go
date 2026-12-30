@@ -207,3 +207,21 @@ func TestSwitchRemovalByName(t *testing.T) {
 		t.Fatalf("exit %d: %s %+v", status, stderr, *requests)
 	}
 }
+
+func TestAServerCommandTakesAName(t *testing.T) {
+	t.Setenv("AUTARK8S_DEV_NAMESPACE", "")
+	requests := fakeEngine(t, func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/v1/servers" {
+			answer(protocol.ServerList{Servers: []protocol.Server{web}})(w, r)
+			return
+		}
+		answer(web)(w, r)
+	})
+	for _, verb := range []string{"start", "stop", "reset"} {
+		*requests = nil
+		status, _, stderr := cli("server", verb, "web-1", "-n", "dev")
+		if status != 0 || len(*requests) != 2 || (*requests)[1].path != "/v1/servers/srv-7f3a/"+verb {
+			t.Errorf("%s: exit %d: %s %+v", verb, status, stderr, *requests)
+		}
+	}
+}
