@@ -623,8 +623,8 @@ func TestWhatANodeOrTalosctlSaysReachesNoTerminalControl(t *testing.T) {
 		t.Fatal(err)
 	}
 	p.nodes(t, string(hostile))
-	for _, which := range []string{"dry", "upgrade"} {
-		run := recording(t, map[string]string{"dry": "dry-run", "upgrade": "upgrade"}[which])
+	for which, name := range map[string]string{"dry": "dry-run", "upgrade": "upgrade"} {
+		run := recording(t, name)
 		p.script(t, which, p.output(t, which+".out", run.Stdout+"\tkept\x1b[1A\x9b\n", 1)+p.output(t, which+".err", "partial\x1b[2J", 2))
 	}
 

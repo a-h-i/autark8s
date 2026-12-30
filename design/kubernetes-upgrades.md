@@ -58,7 +58,7 @@ It is `talosctl`'s own, image pre-pull included: it prints each component's chan
 
 It refuses a node that doesn't answer, within about 20 seconds, and one whose kubelet is not healthy, about a second after the images are there. It passes with an etcd member that is not healthy, and with a node that is not `Ready` while its kubelet is healthy; the upgrade then stops at that node after 6 to 9 minutes, and a later run finishes it once the fault is gone. [The check](#the-check-of-etcd-and-the-nodes) names those two.
 
-When `talosctl` fails, the command passes on what it said and its own last line repeats none of it: only that `talosctl` failed, and that its words are above. `talosctl`'s wording can change with any release, and its last line may be one reason of several. The command reads `talosctl`'s output for the steps alone, which a test on a real cluster guards, and never for the wording of an error.
+When `talosctl` fails, the command passes on what it said and its own last line repeats none of it: only that `talosctl` failed, and that its words are above. It passes them on a whole line at a time, with what a terminal would act on replaced by `?`, as it does for what a node reports of itself. `talosctl`'s wording can change with any release, and its last line may be one reason of several. The command reads `talosctl`'s output for the steps alone, which a test on a real cluster guards, and never for the wording of an error.
 
 ## The check of etcd and the nodes
 
