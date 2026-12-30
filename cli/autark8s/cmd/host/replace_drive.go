@@ -212,7 +212,7 @@ func (r driveReplacement) proveGood(ctx context.Context, fill driveFill) (prove.
 	if other == fill.Good.ID {
 		other = fill.Declared.Drives[1]
 	}
-	proof, err := prove.MirrorStays(ctx, r.env, r.host, other)
+	proof, err := prove.MirrorFills(ctx, r.env, r.host, other)
 	if err != nil || proof.Passed {
 		return proof, err
 	}
