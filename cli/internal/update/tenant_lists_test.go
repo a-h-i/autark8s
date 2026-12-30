@@ -7,6 +7,7 @@ package update_test
 import (
 	"bytes"
 	"errors"
+	"maps"
 	"os"
 	"path/filepath"
 	"strings"
@@ -187,6 +188,44 @@ func TestTheUpdateStopsBeforeItLosesWhatAPersonWrote(t *testing.T) {
 				edited(t, root, listsOwn, "  - path: grafana-patch.yaml\n", "  # Managed by operations.\n  - path: grafana-patch.yaml\n")
 			}, listsOwn, "Managed by operations",
 		},
+		"a comment on the second entry of a patch that goes": {
+			func(t *testing.T, root string) {
+				edited(t, root, listsOwn, "  - path: grafana-patch.yaml\n", "  - path: grafana-patch.yaml\n  # Managed by operations.\n  - path: ./grafana-patch.yaml\n")
+			}, listsOwn, "Managed by operations",
+		},
+		"a patch in a component of the person's": {
+			func(t *testing.T, root string) {
+				movesPatchTo(t, root, "ours", "patches: [{ path: grafana-patch.yaml }]\n")
+				edited(t, root, listsFolder+"ours/grafana-patch.yaml", "ci|obs|observability", "ci|obs|observability|partner")
+			}, listsFolder + "ours/grafana-patch.yaml", "OBSERVABILITY_CLUSTER_TENANTS",
+		},
+		"a patch in a component beside the cluster's folder": {
+			func(t *testing.T, root string) {
+				movesPatchTo(t, root, "../../../shared", "patchesStrategicMerge: [grafana-patch.yaml]\n")
+			}, "kubernetes/shared/grafana-patch.yaml", "OBSERVABILITY_CLUSTER_TENANTS",
+		},
+		"a patch written in place in a component": {
+			func(t *testing.T, root string) {
+				movesPatchTo(t, root, "ours", "patches:\n  - target: { kind: HelmRelease, name: grafana }\n    patch: |\n      - { op: add, path: /spec/values/env/OBSERVABILITY_CLUSTER_TENANTS, value: ci }\n")
+			}, listsFolder + "ours/kustomization.yaml", "OBSERVABILITY_CLUSTER_TENANTS",
+		},
+		"the generator in a component": {
+			func(t *testing.T, root string) {
+				edited(t, root, listsOwn, "configMapGenerator:\n", "components: [ours]\nx-was:\n")
+				movesPatchTo(t, root, "", "")
+				ownComponent(t, root, "ours", "configMapGenerator: [{ name: alertmanager-configs, namespace: lgtm, files: [ci.yaml] }]\n")
+			}, listsFolder + "ours/kustomization.yaml", "alertmanager-configs",
+		},
+		"components without a list": {
+			func(t *testing.T, root string) {
+				write(t, root, listsOwn, read(t, root, listsOwn)+"components:\n")
+			}, listsOwn, "`components` is no list",
+		},
+		"a patch that is not there": {
+			func(t *testing.T, root string) {
+				edited(t, root, listsOwn, "  - path: tempo-patch.yaml\n", "  - path: tempo-patch.yaml\n  - path: gone.yaml\n")
+			}, listsOwn, "gone.yaml",
+		},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
@@ -207,6 +246,78 @@ func TestTheUpdateStopsBeforeItLosesWhatAPersonWrote(t *testing.T) {
 				t.Errorf("%d files became %d", len(before), len(after))
 			}
 		})
+	}
+}
+
+// ownComponent writes a component of the person's, in a folder relative to LGTM's.
+func ownComponent(t *testing.T, root, folder, text string) {
+	t.Helper()
+	if err := os.MkdirAll(filepath.Join(root, listsFolder, folder), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	write(t, root, filepath.Join(listsFolder, folder, "kustomization.yaml"), "apiVersion: kustomize.config.k8s.io/v1alpha1\nkind: Component\n"+text)
+}
+
+// movesPatchTo moves Grafana's patch out of LGTM's kustomization, into a component when it has a folder.
+func movesPatchTo(t *testing.T, root, folder, text string) {
+	t.Helper()
+	edited(t, root, listsOwn, "  - path: grafana-patch.yaml\n", "")
+	if folder == "" {
+		return
+	}
+	ownComponent(t, root, folder, text)
+	write(t, root, listsOwn, read(t, root, listsOwn)+"components: ["+folder+"]\n")
+	if err := os.Rename(filepath.Join(root, listsGrafana), filepath.Join(root, listsFolder, folder, "grafana-patch.yaml")); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestAPatchListedTwiceGoesOnce(t *testing.T) {
+	t.Parallel()
+	root := listsProject(t)
+	edited(t, root, listsOwn, "  - path: grafana-patch.yaml\n", "  - path: grafana-patch.yaml\n  - path: ./grafana-patch.yaml\n")
+	if _, stops := movesLists(t, root); stops != nil {
+		t.Fatalf("stops on %v", stops)
+	}
+	if own := read(t, root, listsOwn); strings.Contains(own, "grafana-patch") || !strings.Contains(own, "- generated") {
+		t.Errorf("the kustomization is\n%s", own)
+	}
+}
+
+func TestAWriteThatFailsLeavesTheStepToRunAgain(t *testing.T) {
+	t.Parallel()
+	whole := listsProject(t)
+	movesLists(t, whole)
+
+	root := listsProject(t)
+	before := filesOf(t, root)
+	write(t, root, listsFolder+"generated", "in the way")
+	if _, err := (update.TenantLists{}).Apply(update.Env{Root: root, Out: &bytes.Buffer{}}); err == nil {
+		t.Fatal("does not fail")
+	}
+	for file, text := range before {
+		if read(t, root, file) != text {
+			t.Errorf("changed %s", file)
+		}
+	}
+	if err := os.Remove(filepath.Join(root, listsFolder, "generated")); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := (update.TenantLists{}).Continue(update.Env{Root: root, Out: &bytes.Buffer{}}); err != nil {
+		t.Fatal(err)
+	}
+	if got, want := filesOf(t, root), filesOf(t, whole); !maps.Equal(got, want) {
+		t.Errorf("continued, the project has\n%v\nwant\n%v", got, want)
+	}
+}
+
+func TestTheHostsInGrafanasListAreToldToGo(t *testing.T) {
+	t.Parallel()
+	root := listsProject(t)
+	edited(t, root, listsGrafana, "ci|obs|observability", "ci|hosts|obs|observability")
+	_, stops := movesLists(t, root)
+	if len(stops) != 1 || !strings.Contains(stops[0].Why, "has hosts") || !strings.Contains(stops[0].Why, "Take it out") || strings.Contains(stops[0].Why, "hosts.yaml") {
+		t.Errorf("stops on %+v", stops)
 	}
 }
 

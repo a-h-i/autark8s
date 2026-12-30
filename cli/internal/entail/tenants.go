@@ -36,8 +36,10 @@ const (
 )
 
 var (
-	tenantsEntry = kustomization.Entry{List: "components", Value: Folder, Comment: "The tenants' Alertmanager configs and Grafana's lists of them, written by `autark8s cluster sync`."}
-	slackEntry   = kustomization.Entry{List: "resources", Value: SlackFile, Comment: "Each tenant's Slack incoming webhook URL, under a key named after the tenant."}
+	// TenantsEntry lists the derived folder in the kustomization of the ingest's LGTM.
+	TenantsEntry = kustomization.Entry{List: "components", Value: Folder, Comment: "The tenants' Alertmanager configs and Grafana's lists of them, written by `autark8s cluster sync`."}
+	// SlackEntry lists the Slack file there, while the project has one.
+	SlackEntry = kustomization.Entry{List: "resources", Value: SlackFile, Comment: "Each tenant's Slack incoming webhook URL, under a key named after the tenant."}
 
 	// tenantName is a name that can be the key of a ConfigMap, a tenant of Mimir and an entry of Grafana's list.
 	tenantName = regexp.MustCompile(`^[A-Za-z0-9_-][A-Za-z0-9._-]*$`)
@@ -141,13 +143,20 @@ func configsIn(root, folder string) ([]string, error) {
 	return names, nil
 }
 
-// ForTenants compares the derived folder of the ingest's LGTM with the whole project, whether or not its cluster lists LGTM yet. It
-// changes nothing.
-func ForTenants(root string, ingest project.Ingest) (Plan, error) {
+// ForTenants compares the derived folder of the ingest's LGTM with the whole project, as it is without the configs of their own of the
+// tenants in without. It leaves the kustomization of LGTM to the caller, and changes nothing.
+func ForTenants(root string, ingest project.Ingest, without []string) (Plan, error) {
 	p := Plan{root: root, ingest: ingest}
-	p.passwords.receives = true
-	err := p.planTenants(topology.Cluster{})
-	return p, err
+	tenants, err := ReadTenants(root, ingest.Cluster, topology.Cluster{})
+	if err != nil {
+		return p, err
+	}
+	keys, err := SlackKeys(root, ingest.Cluster)
+	if err != nil {
+		return p, err
+	}
+	tenants.Own = slices.DeleteFunc(tenants.Own, func(t string) bool { return slices.Contains(without, t) })
+	return p, p.deriveTenants(tenants, keys)
 }
 
 // receives says whether the ingest is a cluster of the project that runs LGTM, or is about to.
@@ -185,8 +194,15 @@ func (p *Plan) planTenants(changed topology.Cluster) error {
 		return err
 	}
 	p.noteSlack(tenants, keys)
+	if err := p.deriveTenants(tenants, keys); err != nil {
+		return err
+	}
+	return p.listDerived(own, keys != nil)
+}
 
-	generated := path.Join(folder, Folder)
+// deriveTenants compares the files of the derived folder with what the tenants and the filled Slack keys make of them.
+func (p *Plan) deriveTenants(tenants TenantSet, keys map[string]bool) error {
+	generated := path.Join(LGTMFolder(p.ingest.Cluster), Folder)
 	files, err := derivedFiles(p.root, p.ingest.Cluster, tenants, keys)
 	if err != nil {
 		return err
@@ -208,26 +224,26 @@ func (p *Plan) planTenants(changed topology.Cluster) error {
 			}
 		}
 	}
-	return p.listDerived(own, keys != nil)
+	return nil
 }
 
 // listDerived lists the derived folder in the person's kustomization, and the Slack file while it is there.
 func (p *Plan) listDerived(own string, slack bool) error {
 	file := filepath.Join(p.root, own)
-	listed, err := lists(file, tenantsEntry.List, Folder)
+	listed, err := lists(file, TenantsEntry.List, Folder)
 	if err != nil {
 		return err
 	}
 	if !listed {
-		p.edit(own, addEntries(tenantsEntry))
+		p.edit(own, addEntries(TenantsEntry))
 	}
-	if listed, err = lists(file, slackEntry.List, SlackFile); err != nil {
+	if listed, err = lists(file, SlackEntry.List, SlackFile); err != nil {
 		return err
 	}
 	if slack && !listed {
-		p.edit(own, addEntries(slackEntry))
+		p.edit(own, addEntries(SlackEntry))
 	} else if !slack && listed {
-		p.edit(own, func(file string) error { return kustomization.Remove(file, slackEntry) })
+		p.edit(own, func(file string) error { return kustomization.Remove(file, SlackEntry) })
 	}
 	return nil
 }

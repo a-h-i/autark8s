@@ -9,8 +9,6 @@ import (
 	"slices"
 	"strings"
 	"testing"
-
-	"github.com/a-h-i/autark8s/cli/internal/project"
 )
 
 const lgtm = "kubernetes/t/apps/lgtm/"
@@ -118,13 +116,8 @@ func TestAKustomizationThatStillMakesTheConfigsIsRefused(t *testing.T) {
 	root := receiver(t)
 	own := lgtm + "kustomization.yaml"
 	write(t, root, own, read(t, root, own)+"configMapGenerator:\n  - { name: "+ConfigsMap+", namespace: lgtm }\n")
-	for name, plan := range map[string]func() error{
-		"a sync":    func() error { _, err := For(root, "t", nil); return err },
-		"an update": func() error { _, err := ForTenants(root, project.Ingest{Cluster: "t"}); return err },
-	} {
-		if err := plan(); err == nil || !strings.Contains(err.Error(), own) || !strings.Contains(err.Error(), "autark8s update") {
-			t.Errorf("%s: %v", name, err)
-		}
+	if _, err := For(root, "t", nil); err == nil || !strings.Contains(err.Error(), own) || !strings.Contains(err.Error(), "autark8s update") {
+		t.Error(err)
 	}
 }
 

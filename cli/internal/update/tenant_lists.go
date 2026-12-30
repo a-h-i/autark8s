@@ -71,11 +71,20 @@ func (TenantLists) Apply(env Env) ([]string, error) {
 		return nil, err
 	}
 	m := tenantMove{env: env, ingest: ingest, folder: entail.LGTMFolder(ingest.Cluster)}
-	if listed, err := m.read(); err != nil || !listed {
+	listed, err := m.read()
+	if err != nil {
 		return nil, err
 	}
-	if err := m.settle(); err != nil {
+	if listed {
+		err = m.settle()
+	} else {
+		err = m.checkFolders(false)
+	}
+	if err != nil {
 		return nil, err
+	}
+	if !listed && len(m.stop.Files) == 0 {
+		return nil, nil
 	}
 	if len(m.stop.Files) > 0 {
 		return nil, &m.stop
@@ -96,11 +105,15 @@ type tenantMove struct {
 	unchanged []string // the tenants whose config goes: the derived one takes its place
 	toSlack   []string // the tenants whose unchanged config stays, as it sends to webhooks the project does not hold
 	silent    []string // the tenants in unchanged without a filled Slack key
+
+	hasSlack bool        // the project has the Slack file
+	derived  entail.Plan // the derived folder, as it is once the lists are out
 }
 
 // grafanaLists is a patch file with Grafana's lists of the tenants.
 type grafanaLists struct {
 	entry string // as the kustomization lists it
+	file  string // relative to the project's root
 	docs  []*yaml.Node
 	// empty says nothing is left in the file but the name of what it patches.
 	empty bool
@@ -144,7 +157,143 @@ func (m *tenantMove) settle() error {
 	if err := m.settleConfigs(listed, tenants); err != nil {
 		return err
 	}
-	return m.takeGrafanaLists(tenants)
+	if err := m.takeGrafanaLists(tenants); err != nil {
+		return err
+	}
+	if err := m.checkFolders(true); err != nil {
+		return err
+	}
+	return m.listDerived()
+}
+
+// listDerived lists the derived folder in place of what goes, and works out its files.
+func (m *tenantMove) listDerived() error {
+	list := entail.TenantsEntry.List
+	if n := yamledit.Get(m.root(), list); n != nil && n.Kind != yaml.SequenceNode {
+		m.unsettled(m.own, "`%s` is no list, and autark8s adds %s/ to it. Make it one, or take the key out", list, entail.Folder)
+	}
+	if len(m.stop.Files) > 0 {
+		return nil
+	}
+	for _, p := range m.patches {
+		if p.empty {
+			kustomization.RemoveFrom(m.root(), kustomization.Entry{List: "patches", Value: p.entry}, kustomization.Entry{List: "patchesStrategicMerge", Value: p.entry})
+		}
+	}
+	if !m.hasSlack {
+		kustomization.RemoveFrom(m.root(), entail.SlackEntry)
+	}
+	if _, err := kustomization.AddTo(m.root(), m.own, []kustomization.Entry{entail.TenantsEntry}); err != nil {
+		return err
+	}
+	var err error
+	m.derived, err = entail.ForTenants(m.env.Root, m.ingest, m.unchanged)
+	return err
+}
+
+// checkFolders notes each list of the tenants that the ingest's LGTM takes in from another file than its own kustomization and, when
+// read says that the step read them, that kustomization's patches. Otherwise it notes only a generator of their configs.
+func (m *tenantMove) checkFolders(read bool) error {
+	top := filepath.Join(m.env.Root, m.folder)
+	folders, err := kustomization.Folders(top)
+	if err != nil {
+		return err
+	}
+	seen := map[string]bool{}
+	for _, folder := range folders {
+		if folder == filepath.Join(top, entail.Folder) {
+			continue
+		}
+		file := kustomization.File(folder)
+		docs, err := yamledit.Read(file)
+		if os.IsNotExist(err) {
+			continue
+		} else if err != nil {
+			return err
+		}
+		lists := []string{"resources", "patchesJson6902"}
+		if folder != top {
+			lists = append(lists, "patches", "patchesStrategicMerge")
+			m.checkKustomization(m.relative(file), docs, read)
+		}
+		if !read {
+			continue
+		}
+		for _, list := range lists {
+			if err := m.checkListed(file, list, seen); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
+}
+
+// checkKustomization notes what a kustomization that LGTM takes in has itself of the tenants' lists.
+func (m *tenantMove) checkKustomization(file string, docs []*yaml.Node, patches bool) {
+	for _, doc := range docs {
+		if len(doc.Content) == 0 {
+			continue
+		}
+		root := doc.Content[0]
+		for _, g := range items(yamledit.Get(root, "configMapGenerator")) {
+			if yamledit.Scalar(g, "name") == entail.ConfigsMap {
+				m.unsettled(file, "it makes %s, and the update reads only the generator in %s. Move it there, with its configs in %s/", entail.ConfigsMap, m.own, entail.OwnConfigs)
+			}
+		}
+		if !patches {
+			continue
+		}
+		for _, list := range []string{"patches", "patchesStrategicMerge", "patchesJson6902"} {
+			for _, p := range items(yamledit.Get(root, list)) {
+				if p.Kind == yaml.MappingNode {
+					p = yamledit.Get(p, "patch")
+				}
+				if p != nil && strings.ContainsAny(p.Value, "\n{") && listsTenants(p) {
+					m.elsewhere(file, namesIn(p))
+				}
+			}
+		}
+	}
+}
+
+// checkListed notes the files in the kustomization's list that have Grafana's lists of the tenants.
+func (m *tenantMove) checkListed(file, list string, seen map[string]bool) error {
+	entries, err := kustomization.Values(file, list)
+	if err != nil {
+		return err
+	}
+	for _, entry := range entries {
+		listed := filepath.Join(filepath.Dir(file), entry)
+		if info, err := os.Stat(listed); err != nil || !info.Mode().IsRegular() || seen[listed] {
+			continue
+		}
+		seen[listed] = true
+		docs, err := yamledit.Read(listed)
+		if err != nil {
+			return err
+		}
+		var names []string
+		for _, doc := range docs {
+			names = append(names, namesIn(doc)...)
+		}
+		if len(names) > 0 {
+			m.elsewhere(m.relative(listed), slices.Compact(slices.Sorted(slices.Values(names))))
+		}
+	}
+	return nil
+}
+
+func (m *tenantMove) elsewhere(file string, names []string) {
+	m.unsettled(file, "it has %s, which the update takes only out of a patch file that %s lists. List the patch there instead", strings.Join(names, ", "), m.own)
+}
+
+// relative is the file by its path in the project.
+func (m *tenantMove) relative(file string) string {
+	rel, err := filepath.Rel(m.env.Root, file)
+	if err != nil {
+		return file
+	}
+	return filepath.ToSlash(rel)
 }
 
 // takeGenerator takes the generator out, and returns the tenants whose configs it lists.
@@ -238,6 +387,7 @@ func (m *tenantMove) settleConfigs(listed []string, tenants entail.TenantSet) er
 	if err != nil {
 		return err
 	}
+	m.hasSlack = keys != nil
 	if keys != nil && !inOwn {
 		m.unsettled(m.own, "%s is in the folder and not in the list `resources`, where autark8s puts it from this release on. List it, or move the file out of the folder", entail.SlackFile)
 		return nil
@@ -295,8 +445,15 @@ func (m *tenantMove) takeGrafanaLists(tenants entail.TenantSet) error {
 // takeGrafanaPatch takes the tenants out of the patch file entry, which the kustomization lists in the node listed.
 func (m *tenantMove) takeGrafanaPatch(listed *yaml.Node, entry string, tenants entail.TenantSet) error {
 	rel := path.Join(m.folder, entry)
+	if i := slices.IndexFunc(m.patches, func(l grafanaLists) bool { return l.file == rel }); i >= 0 {
+		m.checkEntry(m.patches[i], listed)
+		return nil
+	}
 	docs, err := yamledit.Read(filepath.Join(m.env.Root, rel))
 	if os.IsNotExist(err) {
+		if listed.Kind == yaml.MappingNode {
+			m.unsettled(m.own, "it lists the patch %s, which is not there. Put it back, or take it out of the list", entry)
+		}
 		return nil
 	} else if err != nil {
 		return err
@@ -304,7 +461,7 @@ func (m *tenantMove) takeGrafanaPatch(listed *yaml.Node, entry string, tenants e
 	if !slices.ContainsFunc(docs, listsTenants) {
 		return nil
 	}
-	lists := grafanaLists{entry: entry, docs: docs}
+	lists := grafanaLists{entry: entry, file: rel, docs: docs}
 	for _, doc := range docs {
 		if len(doc.Content) == 0 {
 			continue
@@ -325,12 +482,17 @@ func (m *tenantMove) takeGrafanaPatch(listed *yaml.Node, entry string, tenants e
 		}
 		lists.empty = len(docs) == 1 && saysNothing(doc)
 	}
-	if lists.empty {
-		m.checkComments(m.own, "the patch "+entry, listed)
-		m.checkAnchors(m.own, "the patch "+entry, listed)
-	}
+	m.checkEntry(lists, listed)
 	m.patches = append(m.patches, lists)
 	return nil
+}
+
+// checkEntry notes what a person wrote on the entry, in the node listed, of a patch file that goes.
+func (m *tenantMove) checkEntry(patch grafanaLists, listed *yaml.Node) {
+	if patch.empty {
+		m.checkComments(m.own, "the patch "+patch.entry, listed)
+		m.checkAnchors(m.own, "the patch "+patch.entry, listed)
+	}
 }
 
 // takeTenantList takes Grafana's list of the clusters out of its environment.
@@ -344,7 +506,11 @@ func (m *tenantMove) takeTenantList(file string, values *yaml.Node, tenants enta
 		return
 	}
 	for _, t := range strings.Split(list.Value, "|") {
-		if t = strings.TrimSpace(t); t != "" && !slices.Contains(tenants.Clusters, t) {
+		switch t = strings.TrimSpace(t); {
+		case t == "" || slices.Contains(tenants.Clusters, t):
+		case t == project.HostsUser:
+			m.unsettled(file, "%s has %s, the tenant of the hosts, and Grafana lists only clusters there. Take it out of the list", entail.TenantListEnv, t)
+		default:
 			m.unsettled(file, "%s has %s, which no config of the ingest and no cluster that sends to it is for. Take it out of the list, or give it a config in %s/%s.yaml", entail.TenantListEnv, t, path.Join(m.folder, entail.OwnConfigs), t)
 		}
 	}
@@ -420,7 +586,8 @@ func (m *tenantMove) checkAnchors(file, part string, n *yaml.Node) {
 	}
 }
 
-// write makes the changes settle worked out, derives the folder, and says what stays the person's.
+// write makes the changes settle worked out, and says what stays the person's. The kustomization comes last: while it makes the
+// ConfigMap of the configs, the step is not done, and runs again.
 func (m *tenantMove) write() ([]string, error) {
 	var changed []string
 	save := func(rel string, docs []*yaml.Node) error {
@@ -435,25 +602,16 @@ func (m *tenantMove) write() ([]string, error) {
 		changed = append(changed, rel)
 		return os.Remove(filepath.Join(m.env.Root, rel))
 	}
-	for _, n := range []*yaml.Node{m.docs[0], m.root(), first(m.root())} {
-		n.HeadComment = strings.Replace(n.HeadComment, " LGTM stack: "+lgtmHeader, " LGTM stack. "+lgtmHeaderNow, 1)
+	if err := m.derived.Write(context.Background(), tool.Env{}); err != nil {
+		return nil, err
 	}
-	if err := save(m.own, m.docs); err != nil {
-		return changed, err
-	}
+	changed = append(changed, m.derived.Paths()...)
 	for _, p := range m.patches {
-		rel := path.Join(m.folder, p.entry)
-		if !p.empty {
-			if err := save(rel, p.docs); err != nil {
+		if p.empty {
+			if err := remove(p.file); err != nil {
 				return changed, err
 			}
-			continue
-		}
-		if err := remove(rel); err != nil {
-			return changed, err
-		}
-		own := filepath.Join(m.env.Root, m.own)
-		if err := kustomization.Remove(own, kustomization.Entry{List: "patches", Value: p.entry}, kustomization.Entry{List: "patchesStrategicMerge", Value: p.entry}); err != nil {
+		} else if err := save(p.file, p.docs); err != nil {
 			return changed, err
 		}
 	}
@@ -466,12 +624,10 @@ func (m *tenantMove) write() ([]string, error) {
 	// Fails while the folder holds a config of the person's.
 	_ = os.Remove(filepath.Join(m.env.Root, configs))
 
-	files, err := entail.ForTenants(m.env.Root, m.ingest)
-	if err != nil {
-		return changed, err
+	for _, n := range []*yaml.Node{m.docs[0], m.root(), first(m.root())} {
+		n.HeadComment = strings.Replace(n.HeadComment, " LGTM stack: "+lgtmHeader, " LGTM stack. "+lgtmHeaderNow, 1)
 	}
-	changed = append(changed, files.Paths()...)
-	if err := files.Write(context.Background(), tool.Env{}); err != nil {
+	if err := save(m.own, m.docs); err != nil {
 		return changed, err
 	}
 	m.say()
