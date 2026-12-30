@@ -99,3 +99,53 @@ func TestContinueWritesARequirementsFileRemovedDuringAStopAnew(t *testing.T) {
 		t.Errorf("the output does not say the file was written anew:\n%s", res.out)
 	}
 }
+
+func TestUpdateWritesNoRequirementsFileThroughALinkedFolder(t *testing.T) {
+	t.Parallel()
+	root := newProject(t, pinned, "a")
+	outside := t.TempDir()
+	git(t, root, "rm", "-q", "-r", "ansible")
+	if err := os.Symlink(outside, filepath.Join(root, "ansible")); err != nil {
+		t.Fatal(err)
+	}
+	git(t, root, "add", "ansible")
+	git(t, root, "commit", "-q", "-m", "link the ansible folder")
+
+	res, err := runUpdate(t, root, update.Options{Releases: releases(pinned, "v0.0.3")})
+
+	refusedRequirements(t, root, res, err, filepath.Join(root, "ansible")+" is a symlink: move it aside before retrying")
+	if entries, err := os.ReadDir(outside); err != nil || len(entries) != 0 {
+		t.Errorf("the update wrote outside the project: %v %v", entries, err)
+	}
+}
+
+func TestUpdateWritesNoRequirementsFileThatGitIgnores(t *testing.T) {
+	t.Parallel()
+	root := withoutRequirements(t)
+	write(t, root, ".gitignore", read(t, root, ".gitignore")+requirements+"\n")
+	git(t, root, "commit", "-q", "-a", "-m", "ignore the requirements")
+
+	res, err := runUpdate(t, root, update.Options{Releases: releases(pinned, "v0.0.3")})
+
+	refusedRequirements(t, root, res, err, requirements+" is ignored: remove the ignore rule before update --continue")
+	if _, err := os.Lstat(filepath.Join(root, requirements)); !errors.Is(err, fs.ErrNotExist) {
+		t.Errorf("the update wrote %s: %v", requirements, err)
+	}
+}
+
+// refusedRequirements checks that the update failed for the reason, claimed no write, and can be aborted to a clean tree.
+func refusedRequirements(t *testing.T, root string, res outcome, err error, reason string) {
+	t.Helper()
+	if err == nil || !strings.Contains(err.Error(), reason) {
+		t.Fatalf("error %v, want %q\n%s", err, reason, res.out)
+	}
+	if strings.Contains(res.out, wroteAnew) || strings.Contains(res.out, "committed v") {
+		t.Errorf("the output claims a write or a commit:\n%s", res.out)
+	}
+	if res, err := runWith(t, root, update.Options{Releases: releases(pinned, "v0.0.3")}, update.Abort); err != nil {
+		t.Fatalf("%v\n%s", err, res.out)
+	}
+	if status := git(t, root, "status", "--porcelain"); status != "" {
+		t.Errorf("--abort did not leave a clean tree:\n%s", status)
+	}
+}

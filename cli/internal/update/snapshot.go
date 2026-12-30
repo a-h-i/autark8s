@@ -9,10 +9,13 @@ package update
 
 import (
 	"embed"
+	"errors"
 	"fmt"
 	"io"
 	"io/fs"
+	"os"
 	"path"
+	"path/filepath"
 	"slices"
 	"strings"
 
@@ -375,8 +378,18 @@ func (s pinStep) Apply(env Env) ([]string, error) {
 	return append(changed, locked...), err
 }
 
-// restoreRequirements writes the starter's requirements file for the version when the project has none, and says so.
+// restoreRequirements writes a missing requirements file from the starter, unless its path has a link or git ignores it.
 func restoreRequirements(env Env) ([]string, error) {
+	_, err := os.Lstat(filepath.Join(env.Root, filepath.FromSlash(ansibleFile)))
+	if !errors.Is(err, fs.ErrNotExist) {
+		return nil, err
+	}
+	if _, err := readLockFile(env.Root, ansibleFile); err != nil {
+		return nil, err
+	}
+	if err := checkOutput(env.Root, ansibleFile, false, nil); err != nil {
+		return nil, err
+	}
 	content, err := project.Requirements(project.Platform{Release: env.Version})
 	if err != nil {
 		return nil, err
