@@ -269,7 +269,7 @@ func TestAnACMEServiceThatDoesNotComeUpLeavesItsNamespaceRunning(t *testing.T) {
 	w := newWorld(t)
 	w.mustCreate("dev", "198.51.100.1/24")
 	w.containers.acme.silent = true
-	if _, err := w.client.StartService(ctxTests, "dev", protocol.ServiceACME); err == nil || !strings.Contains(err.Error(), "journalctl --user -u "+devACMEUnit) {
+	if _, err := w.client.StartService(ctxTests, "dev", protocol.ServiceACME); err == nil || !strings.Contains(err.Error(), journalCommand(devACMEUnit)) {
 		t.Fatalf("a start that does not answer: %v", err)
 	}
 	if _, err := w.client.MakeNetwork(ctxTests, "dev"); err != nil {

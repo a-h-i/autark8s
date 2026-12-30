@@ -171,7 +171,7 @@ func (e *Engine) unitUp(ctx context.Context, name string, kind protocol.ServiceK
 	}
 	if err := ready(ctx); err != nil {
 		return false, errors.Join(reworded(err, func(message string) string {
-			return message + ": journalctl --user -u " + unit + " says why"
+			return message + ": " + journalCommand(unit) + " says why"
 		}), e.stopUnit(ctx, unit))
 	}
 	return true, nil
