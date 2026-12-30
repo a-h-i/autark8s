@@ -169,6 +169,8 @@ patches:
       - { op: replace, path: /spec/values/gitea/additionalConfigFromEnvs/0/valueFrom/secretKeyRef/name, value: db-postgres-r1-app }
 ```
 
+If your app mirrors `examples/reference` (where `additionalConfigFromEnvs[0]` points at `forgejo-db`), keep that line and update the `PushSecret`'s `selector.secret.name` in `database-credentials.yaml` to `db-postgres-r1-app` instead.
+
 ```sh
 kubectl -n forgejo get deployment forgejo
 ```
