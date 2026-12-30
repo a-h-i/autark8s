@@ -15,3 +15,26 @@ portSelector:
 ingress:
   - subnet: ${jsonencode(rule.from)}
 %{ endfor ~}
+%{ if user_namespaces ~}
+---
+# Pods with hostUsers: false: Talos allows no user namespaces by default. The value is Talos's own, from its guide.
+apiVersion: v1alpha1
+kind: SysctlConfig
+params:
+  user.max_user_namespaces: "11255"
+%{ endif ~}
+%{ if handler ~}
+---
+# The handler of the RuntimeClass user-namespaces: Talos's default one, runc, with writable cgroups.
+apiVersion: v1alpha1
+kind: CRICustomizationConfig
+name: user-namespaces
+content: |
+  [plugins."io.containerd.cri.v1.runtime".containerd.runtimes.user-namespaces]
+    runtime_type = "io.containerd.runc.v2"
+    base_runtime_spec = "/etc/cri/conf.d/base-spec.json"
+    cgroup_writable = true
+
+  [plugins."io.containerd.cri.v1.runtime".containerd.runtimes.user-namespaces.options]
+    ShimCgroup = "/podruntime/shim"
+%{ endif ~}

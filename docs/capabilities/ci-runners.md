@@ -23,13 +23,15 @@ Run your GitHub Actions jobs on your own cluster instead of on GitHub's hosted r
 
 - a GitHub organisation or repository, and the right to register a GitHub App on it (step 2);
 - a Docker Hub account, for a read-only access token (step 3);
-- a node pool named `runners` and a services node (sizes in step 1).
+- a node pool named `runners`, with [`user_namespaces: true`](#user-namespaces), and a services node (sizes in step 1).
 
 ## How it works
 
 - **A runner set** is one size of runner, with a name a workflow puts in `runs-on`. ARC keeps between its least and its most runners, and starts one pod per job.
 - **Two sets to start from:** `autark8s-ci-lite`, 4 GiB, for jobs that only build or check, and `autark8s-ci-heavy`, 10 GiB, for test suites and other heavy jobs. They are starter files: resize them, rename them, remove one, or add sets of your own ([Runner sets](#runner-sets)).
 - **Every set** registers with the same organisation or repository, and runs on the nodes of the `runners` pool (`autark8s.org/pool: runners`, [Topology](../project/topology.md#node_poolspool)).
+
+- **Root in a job is an ordinary user on the node.** The runner pods and BuildKit run in [user namespaces](#user-namespaces).
 
 ## 1. Add the parts to the cluster
 
@@ -49,6 +51,8 @@ Each app gets a folder of starter files under `kubernetes/<cluster>/apps/`. They
 | `zot/registries-patch.yaml`                   | The registries the cache serves                                                      |
 | `zot/helmrelease-patch.yaml`                  | The cache's volume size                                                              |
 | `buildkit/kustomization.yaml`                 | The cache's volume size and the memory request and limit                             |
+
+In `topology/clusters/<cluster>.yaml`, set `user_namespaces: true` on the `runners` pool, and run `autark8s cluster sync <cluster>`. Without it no runner and no BuildKit starts ([User namespaces](#user-namespaces)).
 
 ### Runner sets
 
@@ -93,3 +97,61 @@ The value of `credentials.json` is `{"index.docker.io": {"username": "<user>", "
 ## 4. Push and check
 
 Commit and push. Once the cluster's `apps` layer is Ready, the two runner sets show under your organisation's Actions settings, Runners. [CI jobs are slow or queued](../troubleshooting/ci-jobs-slow-or-queued.md) says what to check when jobs wait.
+
+## User namespaces
+
+Every user ID in a runner pod or in BuildKit is another, unprivileged one on the node. `container:` jobs, service containers, `docker compose`, `docker/setup-buildx-action`, image builds and `docker run --privileged` work in it.
+
+The nodes need two Talos settings for this. The pool the runners use asks for them, in `topology/clusters/<cluster>.yaml`:
+
+```yaml
+node_pools:
+  runners:
+    role: worker
+    taints: [{ key: autark8s.org/pool, value: runners, effect: NoSchedule }]
+    user_namespaces: true
+    nodes:
+      # as they are
+```
+
+`autark8s cluster sync <cluster>` then brings, with no reboot:
+
+- the containerd handler `user-namespaces`, to the workers of that pool;
+- `user.max_user_namespaces`, to every worker of the cluster, as BuildKit can run on any of them.
+
+**Runners on another pool,** or on more than one: set the field on each pool they use. The pool's name doesn't matter to it. **A cluster with BuildKit and no runners** takes it on any worker pool.
+
+**An image with a user or a file whose ID is above 65535 fails,** as each pod has 65536 IDs. A build step that gives a file such an ID says `Invalid argument`. A pull says `failed to Lchown`, with a hint about `/etc/subuid` that doesn't apply here. Rebuild the image with lower IDs, or take what runs it, the runner set or BuildKit, out of the user namespace, as below.
+
+**A job that can't run in a user namespace** needs its runner set back in the node's. Add this to the set's own `kustomization.yaml`, under `patches`:
+
+```yaml
+- target:
+    kind: HelmRelease
+  patch: |-
+    - op: replace
+      path: /spec/values/template/spec/hostUsers
+      value: true
+    - op: remove
+      path: /spec/values/template/spec/runtimeClassName
+    # The test fails the build if the base's third init container stops being dind.
+    - op: test
+      path: /spec/values/template/spec/initContainers/2/name
+      value: dind
+    - op: replace
+      path: /spec/values/template/spec/initContainers/2/securityContext
+      value:
+        privileged: true
+```
+
+The other sets stay as they are. For BuildKit, add this under `patches` in `buildkit/kustomization.yaml`:
+
+```yaml
+- target:
+    kind: StatefulSet
+    name: buildkitd
+  patch: |-
+    - op: replace
+      path: /spec/template/spec/hostUsers
+      value: true
+```

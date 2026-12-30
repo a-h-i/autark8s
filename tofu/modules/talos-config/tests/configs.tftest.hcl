@@ -41,7 +41,7 @@ variables {
       vcpu_pins    = ["2", "3"], emulator_cpuset = "4,5,6,7"
       storage_pool = "p1", system_disk_gib = 20, data_disks = {}
       labels       = {}, taints = []
-      pool         = "controlplane", max_pods = null
+      pool         = "controlplane", max_pods = null, user_namespaces = false
     }
     "t-w-1" = {
       name         = "t-w-1", host = "h2", role = "worker", ip = "10.99.0.21", mac = "52:54:00:99:00:21", out_mac = "52:54:00:98:00:21", out_ip = "10.98.0.21"
@@ -50,7 +50,7 @@ variables {
       storage_pool = "p1", system_disk_gib = 20, data_disks = { data = { gib = 20, storage_pool = "p1" } }
       labels       = {}
       taints       = [{ key = "dedicated", value = "workers", effect = "NoSchedule" }]
-      pool         = "workers", max_pods = 200
+      pool         = "runners", max_pods = 200, user_namespaces = false
     }
   }
 }
@@ -77,6 +77,17 @@ run "render" {
       ])
     ])
     error_message = "Empty trust_roots must render no TrustedRootsConfig."
+  }
+
+  # Without user_namespaces on a pool, no node gets the user namespace settings, though t-w-1's pool is called runners.
+  assert {
+    condition = alltrue([
+      for c in values(output.machine_configs) : !anytrue([
+        for d in [for d in split("\n---\n", c) : yamldecode(d)] :
+        can(d.params["user.max_user_namespaces"]) || try(d.kind == "CRICustomizationConfig" && d.name == "user-namespaces", false)
+      ])
+    ])
+    error_message = "Without user_namespaces on a pool, no node must set user.max_user_namespaces or carry the handler user-namespaces, whatever its pool is called."
   }
 
   # Without public routes, no node gets a routing rule.
@@ -380,7 +391,7 @@ run "render" {
       for d in [for d in split("\n---\n", output.machine_configs["t-cp-1"]) : yamldecode(d)] :
       try(d.kind, "") == "KubeNodeConfig" && try(d.labels.pool-patch, "") == "yes"
     ])
-    error_message = "The pools/workers/ patch must apply to the workers pool and nothing else."
+    error_message = "The pools/runners/ patch must apply to the runners pool and nothing else."
   }
 
   # 13. The audit policy: control planes only; Talos rejects it elsewhere.
@@ -857,5 +868,58 @@ run "two_controlplanes" {
       ] == [["10.99.0.10", ["api.t.internal"]], ["10.99.0.11", ["api.t.internal"]]]
     ])
     error_message = "Every node must map api_host to 10.99.0.10 and 10.99.0.11, one StaticHostConfig each."
+  }
+}
+
+# A control plane, a worker of a pool with user_namespaces and one of a pool without.
+run "user_namespaces" {
+  command = plan
+
+  variables {
+    secrets_bundle = run.setup.bundle
+    vms = {
+      for name, vm in {
+        "t-cp-1"       = { host = "h1", role = "controlplane", octet = 10, pool = "controlplane" }
+        "t-jobs-1"     = { host = "h1", role = "worker", octet = 21, pool = "jobs" }
+        "t-services-1" = { host = "h2", role = "worker", octet = 22, pool = "services" }
+        } : name => {
+        name               = name
+        host               = vm.host
+        role               = vm.role
+        ip                 = "10.99.0.${vm.octet}"
+        mac                = "52:54:00:99:00:${vm.octet}"
+        out_mac            = "52:54:00:98:00:${vm.octet}"
+        out_ip             = "10.98.0.${vm.octet}"
+        vcpu               = 2
+        memory_mib         = 4096
+        cpu_shares         = 1024
+        preallocate_memory = true
+        vcpu_pins          = ["2", "3"]
+        emulator_cpuset    = "4,5,6,7"
+        storage_pool       = "p1"
+        system_disk_gib    = 20
+        data_disks         = {}
+        labels             = {}
+        taints             = []
+        pool               = vm.pool
+        max_pods           = null
+        user_namespaces    = vm.pool == "jobs"
+      }
+    }
+  }
+
+  # Every worker lets pods have user namespaces, and only the pool with user_namespaces has the handler; the control plane has neither.
+  assert {
+    condition = {
+      for name, c in output.machine_configs : name => [
+        anytrue([for d in split("\n---\n", c) : try(tonumber(yamldecode(d).params["user.max_user_namespaces"]) > 0, false)]),
+        anytrue([for d in split("\n---\n", c) : try(yamldecode(d).kind == "CRICustomizationConfig" && yamldecode(d).name == "user-namespaces", false)]),
+      ]
+      } == {
+      "t-cp-1"       = [false, false]
+      "t-jobs-1"     = [true, true]
+      "t-services-1" = [true, false]
+    }
+    error_message = "With user_namespaces on one pool, every worker must set user.max_user_namespaces, only that pool's workers must carry the handler user-namespaces, and the control plane neither."
   }
 }

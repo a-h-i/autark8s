@@ -13,7 +13,10 @@
 #   - the API server's authentication config, with kube-apiserver itself, run
 #     offline in a container (podman or docker): talosctl doesn't compile CEL.
 #     This runs for every config with a JWT authenticator, and skips with a note
-#     when neither podman nor docker is installed.
+#     when neither podman nor docker is installed;
+#   - the containerd handler user-namespaces, against the default one in the
+#     Talos image of images/talos-test-node (tests/talos/cri-handler). It skips
+#     likewise.
 # Then renders the first cluster once more with a test OIDC provider
 # (https://issuer.example.com), so the authenticator is checked too.
 # Nothing here touches a cluster or a real secret.
@@ -96,6 +99,23 @@ authn_compiles() {
   esac
 }
 
+# handler_follows_talos <machine config>
+handler_follows_talos() {
+  if [[ -z $runtime ]]; then
+    echo "skipped: the comparison with Talos's default containerd handler, as neither podman nor docker is installed"
+    return 0
+  fi
+  local image
+  image=$(awk '$1 == "FROM" && $2 ~ /^ghcr.io\/siderolabs\/talos:/ { print $2 }' "$root/images/talos-test-node/Containerfile")
+  # The image has no command of its own, and the container never starts.
+  cid=$("$runtime" create "$image" none)
+  "$runtime" cp "$cid:/etc/cri/conf.d/00-base.part" "$work/00-base.part"
+  remove_container
+  "$root/tests/talos/cri-handler" "$1" "$work/00-base.part" \
+    || die "FAIL: Talos changed its default containerd handler in ${image%@*}; bring user-namespaces in tofu/modules/talos-config/patches/worker.yaml.tftpl in line"
+  echo "the containerd handler user-namespaces follows the default one of ${image%@*}"
+}
+
 # validate_cluster <cluster> [<name> <OIDC settings file>]: the name labels the
 # output and the work folder; the file replaces talos/oidc.yaml.
 validate_cluster() {
@@ -148,6 +168,7 @@ rendered=0
 for c in "${clusters[@]}"; do
   validate_cluster "$c"
 done
+handler_follows_talos "$work/ci/configs/ci-runners.yaml"
 cat >"$work/oidc.yaml" <<'OIDC'
 issuer_url: https://issuer.example.com
 client_id: test-client

@@ -102,6 +102,10 @@ run "valid" {
     error_message = "A pool's max_pods overrides the cluster's."
   }
   assert {
+    condition     = output.vms["t-w-1"].user_namespaces && !output.vms["t-cp-1"].user_namespaces
+    error_message = "A node gets its pool's user_namespaces, and false when the pool has none."
+  }
+  assert {
     condition     = output.hosts["h1"].address == "192.0.2.11" && output.hosts["h1"].iso_pool == "images"
     error_message = "A host carries its address, and its first dir pool holds the ISOs."
   }

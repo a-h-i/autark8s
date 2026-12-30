@@ -46,11 +46,12 @@ locals {
         for n, vm in try(pool.nodes, {}) : {
           name = n
           vm = merge(vm, {
-            pool     = p
-            role     = try(pool.role, "")
-            labels   = merge(try(pool.labels, {}), { "autark8s.org/pool" = p })
-            taints   = try(pool.taints, [])
-            max_pods = try(pool.max_pods, try(local.raw.max_pods, null))
+            pool            = p
+            role            = try(pool.role, "")
+            labels          = merge(try(pool.labels, {}), { "autark8s.org/pool" = p })
+            taints          = try(pool.taints, [])
+            max_pods        = try(pool.max_pods, try(local.raw.max_pods, null))
+            user_namespaces = try(pool.user_namespaces, false)
             # The address is 10.32.<id>.<ip_last_octet>, and the MAC is QEMU's prefix plus its last three octets.
             ip  = try("10.32.${local.id}.${vm.ip_last_octet}", "")
             mac = try(format("52:54:00:20:%02x:%02x", local.id, vm.ip_last_octet), "")
@@ -171,8 +172,9 @@ locals {
           "topology.kubernetes.io/region" = try(local.all_hosts[local.raw_vms[n].host].region, "unknown")
         }
       )
-      taints   = local.raw_vms[n].taints
-      max_pods = local.raw_vms[n].max_pods
+      taints          = local.raw_vms[n].taints
+      max_pods        = local.raw_vms[n].max_pods
+      user_namespaces = local.raw_vms[n].user_namespaces
     }
   }
 

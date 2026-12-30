@@ -21,7 +21,7 @@ func TestGuidanceNamesEveryFileFromTheProjectRootAndLeavesNoPlaceholder(t *testi
 		}
 		for _, ch := range g.Changes {
 			texts = append(texts, ch.File)
-			if !strings.HasPrefix(ch.File, "kubernetes/") {
+			if !strings.HasPrefix(ch.File, "kubernetes/") && ch.File != "topology/clusters/ci.yaml" {
 				t.Errorf("%s: change file %q is not from the project's root", c.Name, ch.File)
 			}
 		}

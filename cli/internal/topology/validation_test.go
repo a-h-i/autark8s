@@ -48,6 +48,28 @@ func TestNodeNamesAreUniqueWithinOneCluster(t *testing.T) {
 	}
 }
 
+func TestOnlyAWorkerPoolRunsPodsInUserNamespaces(t *testing.T) {
+	cluster := func(controlplane, worker string) []byte {
+		node := "vcpu: 1, cpu_pool: shared, cpu_shares: 1024, memory_mib: 1024, storage_pool: vms, system_disk_gib: 10, host: a"
+		return []byte("name: ci\nid: 7\nrequirements: {data: internal}\ntalos_version: v1.15.0\nkubernetes_version: v1.37.4\nextensions: []\napi_hostname: api.example.org\nhosts: [a]\nnode_pools:\n" +
+			"  cp: {role: controlplane, " + controlplane + "nodes: {cp-1: {ip_last_octet: 10, " + node + "}}}\n" +
+			"  jobs: {role: worker, " + worker + "nodes: {jobs-1: {ip_last_octet: 11, " + node + "}}}\n")
+	}
+	for _, worker := range []string{"", "user_namespaces: true, ", "user_namespaces: false, "} {
+		if _, err := Validate("topology/clusters/ci.yaml", cluster("", worker)); err != nil {
+			t.Errorf("a worker pool with %q: %v", worker, err)
+		}
+	}
+	for want, raw := range map[string][]byte{
+		"/node_pools/cp/user_namespaces":   cluster("user_namespaces: true, ", ""),
+		"/node_pools/jobs/user_namespaces": cluster("", "user_namespaces: runners, "),
+	} {
+		if _, err := Validate("topology/clusters/ci.yaml", raw); err == nil || !strings.Contains(err.Error(), want) {
+			t.Errorf("got %v, want a refusal of %s", err, want)
+		}
+	}
+}
+
 func TestAFileHoldsOneYAMLDocument(t *testing.T) {
 	for path, doc := range map[string]string{
 		"topology/vswitches/sw.yaml": "name: sw\nvlan: 4000\nclusters: {}\n",
