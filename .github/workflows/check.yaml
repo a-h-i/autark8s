@@ -5,8 +5,8 @@ name: check
 # publish-deb-test.yaml and publish-rpm-test.yaml instead. The job summary holds each unit test area's
 # line coverage and minimum, and the LCOV files are stored as an artifact: `coverage` on a pull request,
 # for ci.yaml's comment, and `coverage-base` otherwise, to compare later pull requests with. The adopter's
-# update journey runs here too, replayed the same way. The integration tests of cluster signals and the ingest run in a
-# job of their own, with a task cache of their own.
+# update journey runs here too, replayed the same way. The parts run side by side, each in a job with a task cache of its
+# own (scripts/check-part), and so do the integration tests of cluster signals and the ingest.
 # Each night on main and when started by hand (gh workflow run check.yaml --ref <branch>), it runs
 # every test, check, lint and the update journey with no stored result, and checks each cached task's list of files,
 # with strace. When the release workflow calls it with `uncached`, it runs the tests and the journey
@@ -33,16 +33,22 @@ concurrency:
   cancel-in-progress: ${{ !startsWith(github.ref, 'refs/tags/') && github.ref != 'refs/heads/main' }}
 jobs:
   check:
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [hosts, others, units, journey]
     runs-on: ubuntu-latest
     env:
+      PART: ${{ matrix.part }}
       UNCACHED: ${{ inputs.uncached || github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' }}
-      # Outside the checkout: the gitleaks check reads every file in it.
-      MISE_TASK_CACHE_DIR: /tmp/mise-tasks
+      # Outside the checkout: the gitleaks check reads every file in it. A saved entry is found again only for the same
+      # path, so no part gets the entry of another.
+      MISE_TASK_CACHE_DIR: /tmp/mise-tasks-${{ matrix.part }}
       # Each saved entry holds the whole folder, in a repository whose caches share 10 GB: mise drops the least
       # recently used results and builds past this size.
       MISE_TASK_CACHE_MAX_SIZE: 256MiB
       # Inside the task cache's folder, so that its entry keeps the downloaded schemas for later runs.
-      KUBECONFORM_CACHE: /tmp/mise-tasks/kubeconform
+      KUBECONFORM_CACHE: /tmp/mise-tasks-${{ matrix.part }}/kubeconform
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -74,43 +80,32 @@ jobs:
         run: scripts/check-task-tags
       - uses: ./.github/actions/cache-dependencies
         if: env.UNCACHED != 'true'
-      - name: Static checks and tests
-        if: env.UNCACHED != 'true'
+      # One run of mise, so that its jobs hold one limit over every task of the part.
+      - name: Checks and tests
+        if: matrix.part != 'journey'
         env:
+          MISE_TASK_CACHE: ${{ env.UNCACHED == 'true' && 'off' || 'read-write' }}
+          # Each task is traced at night, and by a start by hand: a release only runs the tests.
+          TRACED: ${{ env.UNCACHED == 'true' && !inputs.uncached && '1' || '' }}
+          TESTS_ONLY: ${{ inputs.uncached }}
           # publish-deb-test.yaml and publish-rpm-test.yaml run the tests of publishing, on a change to what they test,
           # and the cli-race job runs unit:cli-race, at night.
-          MISE_TASK_SKIP: tests:release-platform:publish-deb,tests:release-platform:publish-rpm,tests:release-platform:verify-rpm-repo,unit:cli-race
-        # One run of mise, so that its jobs hold one limit over the checks and every test task.
+          MISE_TASK_SKIP: unit:cli-race${{ env.UNCACHED != 'true' && ',tests:release-platform:publish-deb,tests:release-platform:publish-rpm,tests:release-platform:verify-rpm-repo' || '' }}
         run: |
           set -o pipefail
-          mise run --continue-on-error check ::: 'tests:**' ::: 'unit:*' 2>&1 | tee "$RUNNER_TEMP/run.log"
-      - name: Tests, with no stored result
-        if: env.UNCACHED == 'true'
-        env:
-          MISE_TASK_CACHE: "off"
-          # Each task is traced at night, and by a start by hand: a release only runs the tests.
-          TRACED: ${{ !inputs.uncached && '1' || '' }}
-          # The signals-ingest job runs the first; the cli-race job the second, and a release does not.
-          MISE_TASK_SKIP: integration:signals-ingest,unit:cli-race
-        run: mise run test
-      - name: Static checks, with no stored result
-        if: ${{ !cancelled() && env.UNCACHED == 'true' && !inputs.uncached }}
-        env:
-          MISE_TASK_CACHE: "off"
-          TRACED: "1"
-        run: mise run --continue-on-error check
+          scripts/check-part "$PART" 2>&1 | tee "$RUNNER_TEMP/run.log"
       # A step of its own: no other task gets the token, which its downloads need for GitHub's rate limit.
       - name: The adopter's update journey
-        if: ${{ !cancelled() }}
+        if: matrix.part == 'journey'
         env:
           GITHUB_TOKEN: ${{ github.token }}
           MISE_TASK_CACHE: ${{ env.UNCACHED == 'true' && 'off' || 'read-write' }}
           TRACED: ${{ env.UNCACHED == 'true' && !inputs.uncached && '1' || '' }}
         run: |
           set -o pipefail
-          scripts/update-journey 2>&1 | tee -a "$RUNNER_TEMP/run.log"
+          scripts/update-journey 2>&1 | tee "$RUNNER_TEMP/run.log"
       - name: Coverage in the job summary
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && matrix.part == 'units' }}
         run: |
           {
             echo "## Line coverage of the unit tests"
@@ -119,7 +114,7 @@ jobs:
           } >>"$GITHUB_STEP_SUMMARY"
       # Only the areas whose tests ran in this job: a replayed pass has no times. In the log too, which the API serves.
       - name: Time of the Go tests that ran
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && matrix.part == 'units' }}
         run: |
           for times in .cache/coverage/*.times.md; do
             [[ -e $times ]] || continue
@@ -127,7 +122,7 @@ jobs:
             cat "$times"
           done | tee -a "$GITHUB_STEP_SUMMARY"
       - name: Store the coverage files
-        if: ${{ !cancelled() && !inputs.uncached }}
+        if: ${{ !cancelled() && !inputs.uncached && matrix.part == 'units' }}
         # A store that GitHub refuses costs a comparison, not the check.
         continue-on-error: true
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -152,7 +147,7 @@ jobs:
     runs-on: ubuntu-latest
     env:
       UNCACHED: ${{ inputs.uncached || github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' }}
-      # Not the check job's folder: an entry's version holds its path, so neither job's entry replaces the other's.
+      # A folder of its own, as each part of the check job has.
       MISE_TASK_CACHE_DIR: /tmp/mise-tasks-signals-ingest
       MISE_TASK_CACHE_MAX_SIZE: 256MiB
       KUBECONFORM_CACHE: /tmp/mise-tasks-signals-ingest/kubeconform
