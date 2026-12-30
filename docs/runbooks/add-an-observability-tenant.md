@@ -19,13 +19,15 @@ For a cluster of this project and for the hosts, nothing has to be edited here. 
 1. **Only for a writer from another project:**
    - **Its line in the ingest's password file:** the file holds one `<tenant>:{SHA}…` line per tenant, and Envoy Gateway reads only `{SHA}` hashes. `sops edit kubernetes/<observability-cluster>/apps/lgtm/ingest-htpasswd.sops.yaml` opens it (`observability` in `examples/reference/`); add the line that `htpasswd -s -n <tenant>` prints under `.htpasswd` (entering the password when prompted keeps it out of process arguments). The whole file is encrypted, usernames included.
    - **Its Alertmanager config,** `kubernetes/<observability-cluster>/apps/lgtm/alertmanager/<tenant>.yaml`, as in 3: the file is what makes it a tenant, in Grafana too.
-2. **Its alerts to Slack:** create an incoming webhook of its own, in the channel its alerts go to. Then `sops edit kubernetes/<observability-cluster>/apps/lgtm/alertmanager-slack.sops.yaml`, and add the URL under the key `<tenant>`. In a project without that file, make it first:
+2. **Its alerts to Slack:** create an incoming webhook of its own, in the channel its alerts go to. The key feeds only a derived config. A tenant with a config of its own, so every writer from another project, also needs a Slack receiver in that config, as in 3. Then `sops edit kubernetes/<observability-cluster>/apps/lgtm/alertmanager-slack.sops.yaml`, and add the URL under the key `<tenant>`. In a project without that file, make it first:
 
    ```sh
    autark8s secret new --k8s-secret lgtm/alertmanager-slack kubernetes/<observability-cluster>/apps/lgtm/alertmanager-slack.sops.yaml <tenant>
    ```
 
-3. **Or to anything else:** write a config of its own, `kubernetes/<observability-cluster>/apps/lgtm/alertmanager/<tenant>.yaml`. It takes the place of the derived one, which is a good start: copy `generated/alertmanager/<tenant>.yaml`. A writer from another project has none yet: copy the one of `hosts` and put the tenant's name where it says `hosts`. A receiver's host goes in `alertmanager-egress.yaml`.
+3. **Or to anything else:** write a config of its own, `kubernetes/<observability-cluster>/apps/lgtm/alertmanager/<tenant>.yaml`. It takes the place of the derived one, and is used as it is. The derived one is a good start: copy `generated/alertmanager/<tenant>.yaml`. A receiver's host goes in `alertmanager-egress.yaml`.
+   - **A writer from another project** has none yet. Copy the one of a tenant that already sends to Slack, other than the observability cluster's own, which also feeds the dead man's switch. Put the new tenant's name where it says the other's.
+   - **Its Slack receiver** reads the webhook from the tenant's key file: `api_url_file: /etc/mimir/alertmanager-slack/<tenant>`. Fill in the key (2) before you push: a config that names a missing key file is not loaded.
 4. **Bring the derived files in line** after 1, 2 or 3:
 
    ```sh
