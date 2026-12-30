@@ -155,6 +155,9 @@ func mergeFile(path, ours, base, theirs, baseTag, theirsTag string) (string, mer
 		return merged, mergedConflict, nil
 	}
 	if accepted(path, merged) {
+		if merged == ours {
+			return ours, mergedNothing, nil
+		}
 		return merged, mergedByGit, nil
 	}
 	whole := "<<<<<<< ours\n" + withNewline(ours) + "||||||| " + baseTag + "\n" + withNewline(base) + "=======\n" + withNewline(theirs) + ">>>>>>> " + theirsTag + "\n"

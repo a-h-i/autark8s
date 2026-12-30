@@ -257,3 +257,26 @@ func TestACRLFFileKeepsItsCommentsWithNoLineAdded(t *testing.T) {
 		t.Errorf("Bytes: %q, %v", got, err)
 	}
 }
+
+func TestEveryLineBreakOfYAMLStaysOne(t *testing.T) {
+	for text, want := range map[string]string{
+		"q: \"a\r\r\n  b\"":        "a\nb",
+		"q: |\n  a\r\r\n  b\n":     "a\n\nb\n",
+		"q: \"a\\r\\r\\n  b\"\r\n": "a\r\r\n  b",
+	} {
+		docs, err := Decode([]byte(text))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := Scalar(docs[0].Content[0], "q"); got != want {
+			t.Errorf("Decode of %q: %q, want %q", text, got, want)
+		}
+		file, err := Parse([]byte(text))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got, _ := file.Docs()[0].Get("q").Text(); got != want {
+			t.Errorf("Parse of %q: %q, want %q", text, got, want)
+		}
+	}
+}

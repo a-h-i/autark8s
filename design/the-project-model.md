@@ -27,7 +27,10 @@ A project holds three kinds of thing. Put in logical terms, the files you write 
   - **A new derived file follows this.** A file whose reader fixes its place, as sops does for `.sops.yaml`, stays where that reader looks.
   - **Still beside your files:** `repo-vars.yaml` in `kubernetes/settings/`, a cluster's `cluster-vars.yaml` and `lb-pools.yaml`, the `adi-bridge-tsig.sops.yaml` files, and the trusted roots' lines in `components:` of your kustomizations. Each moves with the next change to its part, as a step of `autark8s update`.
 - **A release reaches your files as a merge, one release at a time.** `autark8s update` changes only what each release needs. A file you may have edited is merged three ways, never written again whole, so your edits stay and a conflict stops for you to settle. Releases are taken in turn, because each one's snapshot is written against the files of the release before it. The target release's CLI does the work, so every snapshot up to the target is there.
-- **A file that autark8s rewrites comes out with LF line ends.** CRLF is read as LF first, so a change works the same on both, and `autark8s update` names each file it converted in one line. The other commands write LF too, and don't print that line yet. A file that is only read stays as it is.
+- **A file that autark8s rewrites comes out with LF line ends.** CRLF is read as LF first, so a change works the same on both, and `autark8s update` names each file it converted in one line. The other commands write LF too, and don't print that line yet. A file that is only read, or that a merge leaves as it is, keeps its line ends.
+
+  Known limits of `update`: it finds the files with CRLF through git, so it converts a provider lock that git ignores, or a file that also has a lone CR, without the line. `--abort` can't bring back an ignored file. With git's `core.autocrlf=true` it can leave a converted file with LF, which git takes as unchanged.
+
 - **Whoever has the file bumps the version.** A project with Forgejo:
 
   | What                                                 | Where                                        | Who bumps it                       |

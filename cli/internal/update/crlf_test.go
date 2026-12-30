@@ -145,3 +145,18 @@ func TestAContinuedUpdateSaysWhichFilesWithCRLFItWrote(t *testing.T) {
 		t.Errorf("notes.txt is %q", got)
 	}
 }
+
+func TestAMergeThatChangesNothingLeavesTheFileAndItsLineEnds(t *testing.T) {
+	t.Parallel()
+	for _, text := range []string{"# mine\n" + valuesTheirs, toCRLF("# mine\n" + valuesTheirs)} {
+		root := t.TempDir()
+		write(t, root, "values.yaml", text)
+		changed, err := valuesMerge("values.yaml").Apply(update.Env{Root: root, From: pinned, Version: "v0.0.3", Out: io.Discard})
+		if err != nil || len(changed) != 0 {
+			t.Errorf("from %q: changed %v, %v", text, changed, err)
+		}
+		if got := read(t, root, "values.yaml"); got != text {
+			t.Errorf("from %q: %q", text, got)
+		}
+	}
+}

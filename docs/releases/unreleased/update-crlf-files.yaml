@@ -1,7 +1,7 @@
 component: Fixed
 kind: cli
 body: |-
-  In a project whose files have CRLF line ends, as Git on Windows can check them out, `autark8s update` left out comments a release adds to `autark8s.yaml` and `mise.toml`, and did not say so. A file that merges cleanly with LF stopped the update with one conflict over the whole file. Now an update changes such a file as it does one with LF, writes it with LF, the OpenTofu lock file included, and names it in one line. A file it does not write keeps its line ends.
+  In a project whose files have CRLF line ends, as Git on Windows can check them out, `autark8s update` left out comments a release adds to `autark8s.yaml` and `mise.toml`, and did not say so. A file that merges cleanly with LF stopped the update with one conflict over the whole file. Now an update changes such a file as it does one with LF, writes it with LF, the OpenTofu lock file included, and names it in one line. A file it has nothing to change in keeps its line ends.
 
   Commands other than `update` wrote these files with LF already, but could add an empty line after each comment line. They no longer do. Only `update` prints the line about the line ends for now.
 custom:
