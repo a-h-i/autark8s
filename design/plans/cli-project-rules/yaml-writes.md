@@ -111,6 +111,7 @@ Each row is one pull request, with its release note where an adopter sees a refu
 
 3, 4 and 5 can be built side by side. [The list of 72 functions](yaml-writes-findings.md) says which pull request moves each.
 
+- **[#1903](https://github.com/a-h-i/autark8s/pull/1903) adds YAML code that moves too, once it is merged:** `update/yaml_nodes.go` and `update/tenant_lists.go` in 9, its changes to `kustomization` and `project/component.go` in 5, and to `entail` in 6. The facade gets no type for its tenant lists under `kubernetes/<ingest>/apps/lgtm/generated/`: they are derived files, which `entail` writes and no command changes.
 - **Iterations 4 to 6 are no longer work of their own.** A refusal of iteration 4 needs a place where every command reads, and the facade is that place. Built first, each would change the readers that the adoption then deletes. What a command prints, the repairs and the decisions stay as [design.md](design.md) has them.
 - **A command gets a checked read** from `p.Cluster(name)`. So the scenarios of 4.1 ([#1943](https://github.com/a-h-i/autark8s/pull/1943)) hold for pull request 5: what is printed and refused stays, and their interface section gives way to this page.
 - **What a plan reads (4.7) has no row.** #1943 proposes to drop it, because OpenTofu refuses such a file itself before it changes a VM. This page agrees.
