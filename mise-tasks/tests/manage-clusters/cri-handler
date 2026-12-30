@@ -17,6 +17,8 @@
 
 setup() {
   repo=$(cd "$BATS_TEST_DIRNAME/../../.." && pwd -P)
+  # yq looks for a file named as its expression, in the folder it runs in.
+  cd "$BATS_TEST_TMPDIR" || return
   cat >"$BATS_TEST_TMPDIR/base.part" <<'TOML'
 version = 4
 

@@ -7,6 +7,9 @@
 #MISE   "adi/**",
 #MISE   "cli/**",
 #MISE   "go.work",
+#MISE   "fixture-projects/**",
+#MISE   "kubernetes/**",
+#MISE   "!@gitignore",
 #MISE ]
 #MISE outputs=[".cache/test-notes/develop-platform-e2e-run"]
 #MISE output="summary"
