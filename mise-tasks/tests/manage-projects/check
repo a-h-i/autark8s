@@ -3546,9 +3546,13 @@ environment_of() {
   local apps=$fx/kubernetes/ci/apps controllers=$fx/kubernetes/ci/controllers topo=$fx/topology/clusters/ci.yaml
   mkdir -p "$apps" "$controllers"
   printf 'resources: [issuer.yaml]\n' >"$controllers/kustomization.yaml"
-  printf 'apiVersion: cert-manager.io/v1\nkind: ClusterIssuer\nmetadata: {name: private}\n' >"$controllers/issuer.yaml"
+  printf 'apiVersion: cert-manager.io/v1\nkind: ClusterIssuer\nmetadata: {name: base}\n' >"$controllers/issuer.yaml"
   printf 'resources: [objects.yaml]\n' >"$apps/kustomization.yaml"
   cat >"$apps/objects.yaml" <<'YAML'
+apiVersion: cert-manager.io/v1
+kind: ClusterIssuer
+metadata: {name: private}
+---
 apiVersion: cert-manager.io/v1
 kind: Certificate
 metadata: {name: listener}
@@ -3560,6 +3564,12 @@ kind: Certificate
 metadata: {name: second}
 spec:
   issuerRef: {kind: ClusterIssuer, group: cert-manager.io, name: waiting}
+---
+apiVersion: cert-manager.io/v1
+kind: Certificate
+metadata: {name: third}
+spec:
+  issuerRef: {kind: ClusterIssuer, name: base}
 YAML
   yq -i '.data.CLUSTER_ISSUER = "private"' "$fx/kubernetes/other/cluster-vars.yaml"
   yq -i '.certificates.issuers = ["waiting", "another"]' "$topo"
