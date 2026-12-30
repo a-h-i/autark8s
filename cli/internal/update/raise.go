@@ -19,6 +19,7 @@ import (
 
 	"github.com/a-h-i/autark8s/cli/internal/atomicfile"
 	"github.com/a-h-i/autark8s/cli/internal/component"
+	"github.com/a-h-i/autark8s/cli/internal/textfile"
 	"github.com/a-h-i/autark8s/cli/internal/yamledit"
 )
 
@@ -123,7 +124,7 @@ func (r raiseVersions) raise(env Env, rel string, find func([]byte) ([]finding, 
 		leave("the versions", "it is not a regular file")
 		return false, nil
 	}
-	doc, err := os.ReadFile(path)
+	doc, err := textfile.Read(path)
 	if err != nil {
 		return false, err
 	}

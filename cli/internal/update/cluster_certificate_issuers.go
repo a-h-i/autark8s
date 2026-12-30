@@ -23,6 +23,7 @@ import (
 	"github.com/a-h-i/autark8s/cli/internal/entail"
 	"github.com/a-h-i/autark8s/cli/internal/kustomization"
 	"github.com/a-h-i/autark8s/cli/internal/project"
+	"github.com/a-h-i/autark8s/cli/internal/textfile"
 	"github.com/a-h-i/autark8s/cli/internal/topology"
 	"github.com/a-h-i/autark8s/cli/internal/yamledit"
 )
@@ -65,7 +66,7 @@ func (ClusterCertificateIssuers) Apply(env Env) ([]string, error) {
 func migrateClusterCertificateIssuers(root, cluster string, certs project.Certificates) ([]string, error) {
 	topoRel := filepath.ToSlash(topology.ClusterFile("", cluster))
 	topoPath := filepath.Join(root, topoRel)
-	topoRaw, err := os.ReadFile(topoPath)
+	topoRaw, err := textfile.Read(topoPath)
 	if errors.Is(err, os.ErrNotExist) {
 		return nil, nil
 	}

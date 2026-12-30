@@ -19,6 +19,7 @@ import (
 
 	"github.com/a-h-i/autark8s/cli/internal/atomicfile"
 	"github.com/a-h-i/autark8s/cli/internal/release"
+	"github.com/a-h-i/autark8s/cli/internal/textfile"
 	"github.com/a-h-i/autark8s/cli/internal/topology"
 )
 
@@ -83,7 +84,7 @@ func FindUnusedProviders(projectRoot, cluster string) (UnusedProviders, error) {
 	if shared, err := sharesFiles(projectRoot, rel); err != nil || shared {
 		return UnusedProviders{}, err
 	}
-	raw, err := os.ReadFile(filepath.Join(dir, "versions.tf"))
+	raw, err := textfile.Read(filepath.Join(dir, "versions.tf"))
 	if os.IsNotExist(err) {
 		return UnusedProviders{}, nil
 	} else if err != nil {
@@ -107,7 +108,7 @@ func FindUnusedProviders(projectRoot, cluster string) (UnusedProviders, error) {
 	if len(unused) == 0 {
 		return UnusedProviders{}, nil
 	}
-	lock, err := os.ReadFile(filepath.Join(dir, providerLock))
+	lock, err := textfile.Read(filepath.Join(dir, providerLock))
 	if err != nil && !os.IsNotExist(err) {
 		return UnusedProviders{}, err
 	}
@@ -238,17 +239,15 @@ func withoutLocks(lock string, names []string) (without string, ok bool) {
 			return lock, false
 		}
 		// The empty line that sets it off goes too: the one below, or above the last block.
-		if below := emptyLine.FindString(lock[end:]); below != "" {
-			end += len(below)
-		} else if above := strings.TrimRight(lock[:start], "\r\n"); end == len(lock) && above != "" {
-			start = len(above) + len(emptyLine.FindString(lock[len(above):]))
+		if strings.HasPrefix(lock[end:], "\n") {
+			end++
+		} else if above := strings.TrimRight(lock[:start], "\n"); end == len(lock) && above != "" {
+			start = len(above) + 1
 		}
 		lock = lock[:start] + lock[end:]
 	}
 	return lock, true
 }
-
-var emptyLine = regexp.MustCompile(`^\r?\n`)
 
 // linesOf is where the lines the range is on start and end in text.
 func linesOf(text string, r hcl.Range) (start, end int) {

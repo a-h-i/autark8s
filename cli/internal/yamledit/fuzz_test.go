@@ -58,6 +58,8 @@ var seeds = []string{
 	"? [1]\n: a\n",
 	"? {a: 1}\n: b\n",
 	"a: 1\r\nb:\n  - c\rd: 2\r\n",
+	"0\r\r\n0",
+	"\xff\xfe0\r", // UTF-16, with 0D in a character
 	"a: \xff\xfe\n",
 	"\xef\xbb\xbfa: 1\n",
 	"a: |\n  one\n  two\nb: >-\n  three\n\n  four\n",
