@@ -129,7 +129,7 @@ func clearBound(ctx context.Context, unit string) error {
 
 // journalCommand is the command that shows a unit of transient's in the journal, also a line whose unit the journal lost.
 func journalCommand(unit string) string {
-	return fmt.Sprintf("journalctl --user USER_UNIT=%[1]s + SYSLOG_IDENTIFIER=%[1]s", unit)
+	return fmt.Sprintf("journalctl --user _SYSTEMD_USER_UNIT=%[1]s + USER_UNIT=%[1]s + SYSLOG_IDENTIFIER=%[1]s", unit)
 }
 
 // transient runs a command as a transient unit of the user's session, forgetting a failed unit of that name first. Its
@@ -266,7 +266,7 @@ func (h HeldInsides) connectInternet(ctx context.Context, name string, t iproute
 			return nil
 		}
 		if time.Now().After(deadline) {
-			return fail(protocol.CodeInternal, "pasta brought namespace %s no way to the internet within %s: %s says why", name, internetLimit, journalCommand(unit))
+			return fail(protocol.CodeInternal, "pasta brought namespace %s no way to the internet within %s: journalctl --user -u %s says why", name, internetLimit, unit)
 		}
 		select {
 		case <-ctx.Done():

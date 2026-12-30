@@ -138,14 +138,16 @@ const (
 	unitFailed   = "d9b373ed55a64feb8242e02dbe79a49c"
 )
 
-// lastRunFailed says whether a unit's last run failed by itself: systemd also calls a unit failed whose power was cut, after it says that it stops it.
+// lastRunFailed says whether a unit's last run failed by itself: systemd also says that a unit failed after it stopped one by cutting its power.
 func lastRunFailed(ctx context.Context, unit string) (bool, error) {
-	out, err := exec.CommandContext(ctx, "journalctl", "--user", "--quiet", "--no-pager", "--output=cat", "--output-fields=MESSAGE_ID", "-n", "2",
-		"USER_UNIT="+unit, "MESSAGE_ID="+unitStarting, "MESSAGE_ID="+unitStopping, "MESSAGE_ID="+unitFailed).Output()
-	if err != nil {
-		return false, fmt.Errorf("reading how the last run of %s ended with journalctl: %w", unit, err)
+	var events strings.Builder
+	cmd := exec.CommandContext(ctx, "journalctl", "--user", "--quiet", "--no-pager", "--output=cat", "--output-fields=MESSAGE_ID", "-n", "2",
+		"USER_UNIT="+unit, "MESSAGE_ID="+unitStarting, "MESSAGE_ID="+unitStopping, "MESSAGE_ID="+unitFailed)
+	if err := printLog(cmd, &events, false); err != nil {
+		return false, err
 	}
-	return string(out) == unitStarting+"\n"+unitFailed+"\n", nil
+	last := strings.Fields(events.String())
+	return len(last) > 0 && last[len(last)-1] == unitFailed && last[0] != unitStopping, nil
 }
 
 func logRune(ch rune) rune {

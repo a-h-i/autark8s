@@ -257,6 +257,7 @@ func TestAStoppedServersLogsShowTheJournalWhenItsLastRunFailed(t *testing.T) {
 		events     []string
 	}{
 		{"failed", shown, []string{starting, failed}},
+		{"failed before it started", shown, []string{failed}},
 		{"power cut", "", []string{stopping, failed}},
 		{"ran after a failure", "", []string{failed, starting}},
 		{"never started", "", nil},
@@ -290,14 +291,16 @@ func TestAStoppedServersLogsTellAFailureFromAStopInTheRealJournal(t *testing.T) 
 	}
 	const fails, runs = "echo cannot open drive >&2; exit 1", "exec sleep 300"
 	for _, c := range []struct {
-		name   string
-		runs   []string
-		failed bool
+		name string
+		runs []string
+		// failures are the runs that systemd says failed, power cuts too.
+		failures int
+		failed   bool
 	}{
-		{"failed", []string{fails}, true},
-		{"power cut", []string{runs}, false},
-		{"ended by itself after a failure", []string{fails, "exit 0"}, false},
-		{"failed after a power cut", []string{runs, fails}, true},
+		{"failed", []string{fails}, 1, true},
+		{"power cut", []string{runs}, 1, false},
+		{"ended by itself after a failure", []string{fails, "exit 0"}, 1, false},
+		{"failed after a power cut", []string{runs, fails}, 2, true},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			unit := fmt.Sprintf("autark8s-dev-test-stopped-%d.service", time.Now().UnixNano())
@@ -314,7 +317,15 @@ func TestAStoppedServersLogsTellAFailureFromAStopInTheRealJournal(t *testing.T) 
 				systemctl("stop")
 				systemctl("reset-failed")
 			}
-			time.Sleep(300 * time.Millisecond) // the journal takes in what the unit left
+			said := func() string {
+				out, _ := exec.Command("journalctl", "--user", "--quiet", "--no-pager", "--output=cat", "USER_UNIT="+unit).Output()
+				return string(out)
+			}
+			for deadline := time.Now().Add(5 * time.Second); strings.Count(said(), "Started ") < len(c.runs) || strings.Count(said(), "Failed with result") < c.failures; time.Sleep(20 * time.Millisecond) {
+				if time.Now().After(deadline) {
+					t.Fatalf("the journal holds only %q", said())
+				}
+			}
 			dir := t.TempDir()
 			if err := os.WriteFile(filepath.Join(dir, protocol.ConsoleFile), []byte("boot"), 0600); err != nil {
 				t.Fatal(err)

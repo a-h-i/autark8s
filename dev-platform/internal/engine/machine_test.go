@@ -250,9 +250,9 @@ func TestAwaitAnswersWhatAUnitThatEndsSaidInItsLastRunAlone(t *testing.T) {
 	}
 }
 
-func TestTheCommandAFailedStartNamesShowsALineThatLostItsUnit(t *testing.T) {
+func TestTheCommandAFailedStartNamesShowsEveryLineOfTheUnit(t *testing.T) {
 	ctx, u := context.Background(), testUnit(t, "names")
-	if err := runUnit(ctx, u, nil, []string{"/bin/sh", "-c", "exit 1"}); err != nil {
+	if err := runUnit(ctx, u, nil, []string{"/bin/sh", "-c", "systemd-cat --identifier=own sh -c 'echo said under its own name; sleep 0.3'; exit 1"}); err != nil {
 		t.Fatal(err)
 	}
 	err := Systemd{}.Await(ctx, u, filepath.Join(t.TempDir(), "none.qmp"))
@@ -271,8 +271,10 @@ func TestTheCommandAFailedStartNamesShowsALineThatLostItsUnit(t *testing.T) {
 	for deadline := time.Now().Add(5 * time.Second); !strings.Contains(string(out), "the lost cause") && time.Now().Before(deadline); time.Sleep(awaitPoll) {
 		out, _ = exec.Command("sh", "-c", command+" --no-pager").CombinedOutput()
 	}
-	if !strings.Contains(string(out), "the lost cause") || !strings.Contains(string(out), "Failed with result") {
-		t.Fatalf("%s shows %s", command, out)
+	for _, want := range []string{"the lost cause", "said under its own name", "Failed with result"} {
+		if !strings.Contains(string(out), want) {
+			t.Errorf("%s lacks %q: %s", command, want, out)
+		}
 	}
 }
 
