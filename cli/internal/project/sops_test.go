@@ -5,6 +5,7 @@ package project
 
 import (
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"sync"
@@ -88,5 +89,34 @@ func TestTheSOPSConfigNeedsAnAdminWhoCanDecrypt(t *testing.T) {
 	}
 	if _, err := os.Stat(filepath.Join(root, SOPSFile)); err == nil {
 		t.Error("wrote the file")
+	}
+}
+
+func TestSOPSTakesTheConfigOfAClusterWithAnUnusualName(t *testing.T) {
+	if _, err := exec.LookPath("sops"); err != nil {
+		t.Skip("sops is not installed")
+	}
+	names := []string{"ci.dev", "Mon_1", "a: b #c", "two\nlines"}
+	keys := Keys{Admins: map[string]AdminEntry{"ada": {AgeKey: testAge("a")}}, Clusters: map[string]ClusterEntry{}}
+	for _, name := range names {
+		keys.Clusters[name] = ClusterEntry{AgeKey: testAge(name)}
+	}
+	root := t.TempDir()
+	if _, err := RenderSOPS(root, keys); err != nil {
+		t.Fatal(err)
+	}
+	encrypt := func(folder string) (string, error) {
+		path := filepath.Join(root, "kubernetes", folder, "x.sops.yaml")
+		writeTestFile(t, path, "stringData: {key: example-value}\n")
+		out, err := exec.Command("sops", "--config", filepath.Join(root, SOPSFile), "encrypt", path).CombinedOutput()
+		return string(out), err
+	}
+	for _, name := range names {
+		if out, err := encrypt(name); err != nil || !strings.Contains(out, testAge(name)) || !strings.Contains(out, testAge("a")) {
+			t.Errorf("%q: %v, or it lacks a recipient:\n%s", name, err, out)
+		}
+	}
+	if out, err := encrypt("cixdev"); err == nil {
+		t.Errorf("the rule of ci.dev takes another cluster's file:\n%s", out)
 	}
 }

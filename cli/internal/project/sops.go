@@ -13,6 +13,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"sort"
+	"strconv"
 	"strings"
 	"text/template"
 
@@ -26,24 +27,42 @@ const SOPSFile = ".sops.yaml"
 //go:embed sops.yaml.tmpl
 var sopsTemplate string
 
-type recipient struct{ Name, Key string }
+// recipient is an admin's or a cluster's age key; kind is admin or cluster.
+type recipient struct{ kind, Name, Key string }
 
 var anchorName = regexp.MustCompile(`^[A-Za-z0-9_-]+$`)
 
-// Anchor is the admin's YAML anchor. A name with a character an anchor can't hold is written in hex, after admin_, which no other name gets.
+// Anchor is the recipient's YAML anchor. A name with a character an anchor can't hold is written in hex, after admin_ or cluster_, which no other name gets.
 func (r recipient) Anchor() string {
 	if anchorName.MatchString(r.Name) {
-		return "admin-" + r.Name
+		return r.kind + "-" + r.Name
 	}
-	return "admin_" + hex.EncodeToString([]byte(r.Name))
+	return r.kind + "_" + hex.EncodeToString([]byte(r.Name))
 }
 
-// Comment is the admin's name when the anchor doesn't show it.
+// Comment is the name when the anchor doesn't show it.
 func (r recipient) Comment() string {
 	if anchorName.MatchString(r.Name) {
 		return ""
 	}
 	return r.Name
+}
+
+// Quoted is the name as a YAML key, and on one line of a comment.
+func (r recipient) Quoted() string {
+	if anchorName.MatchString(r.Name) {
+		return r.Name
+	}
+	return strconv.Quote(r.Name)
+}
+
+// PathRegex matches the secrets of the cluster of this name, as YAML text.
+func (r recipient) PathRegex() string {
+	path := `kubernetes/` + regexp.QuoteMeta(r.Name) + `/.*\.sops\.ya?ml$`
+	if anchorName.MatchString(r.Name) {
+		return path
+	}
+	return strconv.Quote(path)
 }
 
 // sopsConfig returns the SOPS configuration the keys give: a rule per cluster that has an age key, and one for what
@@ -52,7 +71,7 @@ func sopsConfig(keys Keys) ([]byte, error) {
 	var admins, clusters []recipient
 	for name, a := range keys.Admins {
 		if a.AgeKey != "" {
-			admins = append(admins, recipient{name, a.AgeKey})
+			admins = append(admins, recipient{"admin", name, a.AgeKey})
 		}
 	}
 	if len(admins) == 0 {
@@ -60,7 +79,7 @@ func sopsConfig(keys Keys) ([]byte, error) {
 	}
 	for name, c := range keys.Clusters {
 		if c.AgeKey != "" {
-			clusters = append(clusters, recipient{name, c.AgeKey})
+			clusters = append(clusters, recipient{"cluster", name, c.AgeKey})
 		}
 	}
 	sort.Slice(admins, func(i, j int) bool { return admins[i].Name < admins[j].Name })
