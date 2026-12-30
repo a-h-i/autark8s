@@ -12,5 +12,4 @@ A plan, not a description of the repo: what is built is described in [the design
 | [design.md](design.md)                                                                                       | What is still to be built: the upgrade and the iterations |
 | [decisions.md](decisions.md)                                                                                 | The decisions in force                                    |
 | [findings.md](findings.md)                                                                                   | What the spikes and the source reads showed               |
-| [iterations/12-sync-runs-the-upgrade-scenarios.md](iterations/12-sync-runs-the-upgrade-scenarios.md)         | The scenarios of iteration 12, a draft                    |
 | [iterations/13-sync-rebuilds-a-lost-node-scenarios.md](iterations/13-sync-rebuilds-a-lost-node-scenarios.md) | The scenarios of iteration 13, an early draft             |
