@@ -2,7 +2,7 @@
 
 Brings a database back to a moment before its data went wrong, in a new cluster beside the old one. The commands are Forgejo's: `db-postgres` is restored as `db-postgres-r1`.
 
-**Run once:** a dropped table, on a single-node kind cluster, one small instance and an S3 server beside it; Forgejo checked through its API. Not run: a project read from Git, a real object store, a large database, several instances, a lost old cluster, another app, an image rollback or a browser sign-in.
+**Run once:** a dropped table, on a single-node kind cluster, one small instance and an S3 server beside it; Forgejo checked through its API. Not run: a project read from Git, a real object store, a large database, several instances, a lost old cluster, another app, an image rollback, a browser sign-in or an OpenBao/`PushSecret` setup (as in `examples/reference`).
 
 - **Needs:**
   - the time to go back to, in UTC, such as `2026-01-31T14:04:00Z`;
@@ -161,7 +161,7 @@ Expected: a `db-postgres-r1` backup, `completed`. Wait for it.
 
 First remove what did the damage: a migration that runs as the app starts would run again.
 
-- **If your app mirrors `examples/reference`** (where `apps/forgejo/kustomization.yaml` already points `additionalConfigFromEnvs[0]` at `forgejo-db`), keep that existing `forgejo-db` reference, replace step 2's suspend patch with just the `HOST` operation from the patch below, and update the `PushSecret`'s `selector.secret.name` in `database-credentials.yaml` to `db-postgres-r1-app`.
+- **If your app mirrors `examples/reference`** (where `apps/forgejo/kustomization.yaml` already points `additionalConfigFromEnvs[0]` at `forgejo-db`), keep that existing `forgejo-db` reference, replace step 2's suspend patch with just the `HOST` operation from the patch below, and update the `PushSecret`'s `selector.secret.name` in `database-credentials.yaml` to `db-postgres-r1-app`. Both `PushSecret` and `ExternalSecret` sync on a `10m` `refreshInterval`, not immediately.
 - **Otherwise,** in `apps/forgejo/kustomization.yaml`, replace step 2's patch with this one:
 
 ```yaml
