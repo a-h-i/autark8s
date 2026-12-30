@@ -1,0 +1,7 @@
+component: Fixed
+kind: cli
+body: |-
+  Before, `autark8s update` stopped with `no such file or directory` in a project without `ansible/requirements.yml`. It now writes the file as a new project has it, says so, and goes on; `--abort` removes it again. Collections you had listed there yourself are not in the new file. The CLI you start the update with needs this fix too: while your project pins an older release, run `mise exec autark8s@<release> -- autark8s update`.
+custom:
+  Title: |-
+    `autark8s update` writes a missing `ansible/requirements.yml` again.

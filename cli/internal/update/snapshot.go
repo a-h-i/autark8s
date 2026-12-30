@@ -9,12 +9,14 @@ package update
 
 import (
 	"embed"
+	"fmt"
 	"io"
 	"io/fs"
 	"path"
 	"slices"
 	"strings"
 
+	"github.com/a-h-i/autark8s/cli/internal/project"
 	"github.com/a-h-i/autark8s/cli/internal/release"
 )
 
@@ -344,13 +346,19 @@ type pinStep struct {
 	embeddedTools bool
 }
 
-// Apply edits each pin through the keys of its file, then locks the tools, even when no pin moved.
+// Apply writes a missing requirements file, edits each pin through the keys of its file, then locks the tools, even when no pin moved.
 func (s pinStep) Apply(env Env) ([]string, error) {
+	changed, err := restoreRequirements(env)
+	if err != nil {
+		return changed, err
+	}
+	s.st.Pending.Changed = unionOf(s.st.Pending.Changed, changed)
 	pins, err := readPins(env.Root)
 	if err != nil {
-		return nil, err
+		return changed, err
 	}
-	changed, err := pins.apply(env.Version, env.Digests)
+	moved, err := pins.apply(env.Version, env.Digests)
+	changed = unionOf(changed, moved)
 	if err != nil {
 		return changed, err
 	}
@@ -365,6 +373,19 @@ func (s pinStep) Apply(env Env) ([]string, error) {
 	}
 	locked, err := lockProject(env, s.st)
 	return append(changed, locked...), err
+}
+
+// restoreRequirements writes the starter's requirements file for the version when the project has none, and says so.
+func restoreRequirements(env Env) ([]string, error) {
+	content, err := project.Requirements(project.Platform{Release: env.Version})
+	if err != nil {
+		return nil, err
+	}
+	written, err := AddFile{Path: ansibleFile, Content: string(content)}.Apply(env)
+	if len(written) > 0 && err == nil {
+		fmt.Fprintf(env.Out, "%s was missing: wrote it anew from the starter\n", ansibleFile)
+	}
+	return written, err
 }
 
 // lockFile is the file mise lock writes.
