@@ -47,7 +47,7 @@ A cluster, a host and a vSwitch are each a file under `topology/`, and the file 
 
 - **The grammar** is lower-case letters, digits and dashes, starting with a letter. The three schemas hold the same pattern, as does the project schema for the keys of `clusters`, and tests run names through both.
 - **A `name` is what YAML resolves it to,** and it must be a string: an alias is followed, and a bare `true` or `null` is no string, so the starters quote those.
-- **A value of these files has no tag but a plain type's,** such as `!!str`. One such as `!!binary` is refused with its line, because its text in the file is not what it stands for, and a command could match on the one and change the other.
+- **A scalar value of these files has no tag but a plain type's,** such as `!!str`. One such as `!!binary` is refused with its line, because its text in the file is not what it stands for, and a command could match on the one and change the other. A custom tag on a list or a mapping is not examined.
 - **A file's `name` is its file name.** A file that says another, or none, is refused where a command takes a fact from it, also by `host pull` and `host remove`. Either name may be the wrong one, so a person corrects it.
 - **A bad name is refused before the file is read,** and before any host, cluster or provider is asked.
 - **The name is checked apart from the file's shape.** `host pull` and `host remove` work on a host file with a misspelt `region`, and still refuse a wrong name.

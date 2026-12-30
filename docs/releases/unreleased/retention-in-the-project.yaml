@@ -4,7 +4,7 @@ body: |-
   How long LGTM keeps each signal is stated in the project, not in patches of Mimir, Loki and Tempo: `observability.retention` in `autark8s.yaml` for the clusters and for the hosts, and `telemetry.retention` in a cluster's topology file for that cluster alone. `autark8s cluster sync` derives the periods for every cluster of the project that runs LGTM.
 
   - **A project that states nothing keeps today's periods:** 30 days of metrics and logs, 14 days of traces and a year of the audit log, and a year of everything for the hosts.
-  - **The platform no longer has periods for a cluster named `ci`.** `autark8s update` states its 14 days of metrics and logs in its topology file. It writes that file anew: its settings stay as they are, and its comments and layout may change. It stops at a setting at the top of that file that autark8s does not know, and names it.
+  - **The platform no longer has periods for a cluster named `ci`.** `autark8s update` states its 14 days of metrics and logs in its topology file. It writes that file anew: its settings stay as they are, and its comments and layout may change. It stops before it writes when that file has a setting at its top that autark8s does not know, or a `telemetry` section that is not valid, and names the fault.
   - **A shorter period is named by the command that brings it.** Older data is deleted for good once Flux applies it.
   - **A patch of your own that sets a period stays, and wins.** `autark8s update` names each.
 custom:

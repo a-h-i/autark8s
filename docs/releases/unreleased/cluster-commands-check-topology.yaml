@@ -7,9 +7,14 @@ body: |-
   - `kubeconfig`, `talosconfig`, `bootstrap`, `upgrade`, `signal list` and `component add` of another component refuse a fault in the settings they use, and give one warning line for a fault elsewhere in the file. `component add` also refuses a setting at the top of the file that autark8s does not know, such as `telemetri`. `upgrade` refuses a `kubernetes_version` without its `v`, such as `1.37.4`, which it accepted before: write `kubernetes_version: v1.37.4`.
   - All of them refuse a file with more than one YAML document.
 
-  `cluster signal` and `component add <cluster> app:lgtm` also refuse a section of `autark8s.yaml` that autark8s does not know, such as `certficates`. `signal add`, `signal remove` and `component add <cluster> app:lgtm` refuse a fault in its `observability`, `certificates`, `dns`, `repo` and `trust` too, since the files they write are made from these.
+  Some also check `autark8s.yaml`:
 
-  Every command that reads a cluster, host or vSwitch file refuses a value with a YAML tag such as `!!binary`, and names its line.
+  - `signal list` refuses a section that autark8s does not know, such as `certficates`, and a fault inside `observability`. It gives a warning for a fault in another section.
+  - `signal add`, `signal remove` and `component add <cluster> app:lgtm` refuse both, and a fault in `certificates`, `dns`, `repo` or `trust` too, since the files they write are made from these.
+
+  A command that changes the cluster's files refuses when one of them changed since it read it, and when two files it would change are links to one.
+
+  Every command that reads a cluster, host or vSwitch file refuses a single value, such as a name or a number, with a YAML tag such as `!!binary`, and names its line. A tag on a list or a mapping is not checked.
 
   `signal add` and `signal remove` write the topology file anew: its settings stay as they are, and its comments and layout may change. `component add` does the same to the cluster's Flux entry when a component adds to it, and leaves nothing written when that file can't take the change.
 custom:

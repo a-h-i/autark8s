@@ -276,8 +276,8 @@ func (c *Cluster) Save() (Saved, error) {
 	return saved, nil
 }
 
-// Check is what Save refuses, without writing: an unknown field of the topology file, a changed one that breaks a rule, and a
-// file that changed since it was read.
+// Check is what Save refuses, without writing: an unknown field of the topology file, a changed one that breaks a rule, two
+// files to change that are one, and a file that changed since it was read.
 func (c *Cluster) Check() error {
 	if err := topology.CheckKnownClusterFields(c.rel, c.Topology()); err != nil {
 		return err
@@ -294,6 +294,17 @@ func (c *Cluster) Check() error {
 		if _, err := os.Lstat(file.Path); err == nil {
 			return fmt.Errorf("%s: %w", file.Path, project.ErrExists)
 		}
+	}
+	writes := map[string]string{}
+	for _, path := range c.changed {
+		target, err := filepath.EvalSymlinks(path)
+		if err != nil {
+			return err
+		}
+		if other, twice := writes[target]; twice {
+			return fmt.Errorf("%s and %s are the same file, and each needs its own change: make them two files", other, path)
+		}
+		writes[target] = path
 	}
 	for path, held := range c.read {
 		now, err := os.ReadFile(path)

@@ -332,10 +332,21 @@ func TestAProjectWithoutLGTMOrWithoutCiStatesNothing(t *testing.T) {
 
 func TestATopologyFileTheUpdateCantAddToIsNamed(t *testing.T) {
 	t.Parallel()
-	root := retentionProject(t, "")
-	write(t, root, ciFile, "name: ci\nnode_pool: {}\n")
-	_, stops := keepsRetention(t, root, update.KeepRetention.Apply)
-	if len(stops) != 1 || stops[0].File != ciFile || !strings.Contains(stops[0].Why, "'node_pool' not allowed") || !strings.Contains(stops[0].Why, "{ logs: 14d, metrics: 14d }") {
-		t.Errorf("stops on %v", stops)
+	for text, want := range map[string]string{
+		"name: ci\nnode_pool: {}\n":                  "'node_pool' not allowed",
+		"name: ci\ntelemetry: { signals: [oops] }\n": "/telemetry/signals/0",
+		"name: ci\n---\nname: ci\n":                  "YAML document",
+	} {
+		root := retentionProject(t, "")
+		write(t, root, ciFile, text)
+		_, stops := keepsRetention(t, root, update.KeepRetention.Apply)
+		if len(stops) != 1 || stops[0].File != ciFile || !strings.Contains(stops[0].Why, want) || !strings.Contains(stops[0].Why, "{ logs: 14d, metrics: 14d }") {
+			t.Errorf("%q: stops on %v", text, stops)
+		} else if strings.Contains(stops[0].Why, ciFile) {
+			t.Errorf("%q: names the file twice: %s", text, stops[0].Why)
+		}
+		if got := read(t, root, ciFile); got != text {
+			t.Errorf("%q becomes\n%s", text, got)
+		}
 	}
 }

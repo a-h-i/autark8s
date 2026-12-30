@@ -430,7 +430,8 @@ func (k *retentionKeeper) addTopology() map[string]*facade.Cluster {
 			for _, signal := range slices.Sorted(maps.Keys(own)) {
 				lines = append(lines, signal+": "+own[signal])
 			}
-			k.unsettled(file, "%s. State the periods the platform had for %s yourself: telemetry.retention with { %s }", err, cluster, strings.Join(lines, ", "))
+			why := strings.TrimSpace(strings.TrimPrefix(err.Error(), file+":"))
+			k.unsettled(file, "%s. State the periods the platform had for %s yourself: telemetry.retention with { %s }", why, cluster, strings.Join(lines, ", "))
 			continue
 		}
 		files[file] = c

@@ -338,3 +338,25 @@ func TestSignalsChangeBesideThePeriods(t *testing.T) {
 		}
 	}
 }
+
+func TestTwoFilesThatAreOneFileRefuseTheSave(t *testing.T) {
+	root := clusterProject(t, "")
+	if err := os.Remove(filepath.Join(root, ciConfigs)); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink("../controllers/kustomization.yaml", filepath.Join(root, ciConfigs)); err != nil {
+		t.Fatal(err)
+	}
+	before := files(t, root)
+	c := openCluster(t, root)
+	if _, err := c.AddComponent("infra:cloudnative-pg"); err != nil {
+		t.Fatal(err)
+	}
+	_, err := c.Save()
+	if err == nil || !strings.Contains(err.Error(), filepath.Join(root, ciControllers)) || !strings.Contains(err.Error(), filepath.Join(root, ciConfigs)) {
+		t.Errorf("got %v, want a refusal that names both files", err)
+	}
+	if !maps.Equal(before, files(t, root)) {
+		t.Error("a refused save wrote a file")
+	}
+}

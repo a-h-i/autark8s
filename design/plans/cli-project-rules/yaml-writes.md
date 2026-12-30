@@ -127,7 +127,9 @@ Known limit: `main` accepts an anchored `name` key in a cluster, host or vSwitch
 
 Known limit: `vswitch add` does not see a vSwitch or cluster file edited between its read and its write, as in [#1899](https://github.com/a-h-i/autark8s/issues/1899).
 
-Known limit: where two kustomizations that one component changes link to the same file, the second write drops the first's entry.
+Known limit: where two files that one change would write link to the same file, `Save` refuses and names both.
+
+Known limit: the refusal of a tag is for a scalar value, such as `!!binary` on a signal's name. A custom tag on a list or a mapping, such as `signals: !own [logs]`, is not examined.
 
 Pull request 7 also settles two faults of the derived files, which `main` has too:
 
