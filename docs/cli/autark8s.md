@@ -1533,7 +1533,7 @@ Preview creation, local refresh and exact membership
 
 **Synopsis**
 
-Apply saves confirmed Robot fields, then queues additions before removals without waiting for readiness. All extra servers are removed, even unmanaged ones. An empty cluster map disconnects everyone. Check status after applying.
+Apply saves confirmed Robot fields, writing the file anew so its spacing, comments and order may change, then queues additions before removals without waiting for readiness. All extra servers are removed, even unmanaged ones. An empty cluster map disconnects everyone. Check status after applying.
 
 ```text
 autark8s hetzner vswitch sync <name> [flags]

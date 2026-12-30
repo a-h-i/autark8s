@@ -19,7 +19,7 @@
 #        tests/e2e/run deadhost [--keep] [--break off|remove|plan|etcd|nodes|dns|flux|pods|settled|object]
 #        tests/e2e/run deadhost-snapshot [--keep] [--break off|remove|plan|dropped|etcd|nodes|dns|flux|pods|settled|object|marker|secret|claim]
 #        tests/e2e/run deadhost-no-snapshot [--keep] [--break off|remove|plan|etcd|nodes|dns|flux|pods|settled|lost|data]
-#        tests/e2e/run volumes [--keep] [--break ready|create|remove|archive|log]
+#        tests/e2e/run volumes [--keep] [--break ready|create|scope|remove|archive|log]
 #        tests/e2e/run worker|worker-shared [--keep]
 #        tests/e2e/run init [--keep] [--break host-quiet|quiet|waits|host-sends|runs|fewer|none|host-stops]
 #        tests/e2e/run full [--keep] [--break certificates|ingest|cluster-sends|alerts|sign-in|tenants|host-sends|host-stops]
@@ -190,6 +190,7 @@
 #   volumes   runs cluster on a copy whose worker has a data disk on a second drive of its host, so the cluster runs TopoLVM, and judges:
 #     ready     lvmd is ready on the worker, and the node publishes the data disk's free space
 #     create    a claim is bound to a logical volume of the worker, and its pod keeps a file on it
+#     scope     TopoLVM's node service account may write its own node's Node and volumes, and is refused another node's
 #     remove    the volume and its logical volume go with the claim
 #     archive   no new LVM archive or backup file is in the worker's /tmp
 #     log       lvmd logged the volume it made and removed, and no error
@@ -268,7 +269,7 @@ usage="usage: tests/e2e/run services [--keep] [--break trust|state|repository|is
        tests/e2e/run deadhost [--keep] [--break off|remove|plan|etcd|nodes|dns|flux|pods|settled|object]
        tests/e2e/run deadhost-snapshot [--keep] [--break off|remove|plan|dropped|etcd|nodes|dns|flux|pods|settled|object|marker|secret|claim]
        tests/e2e/run deadhost-no-snapshot [--keep] [--break off|remove|plan|etcd|nodes|dns|flux|pods|settled|lost|data]
-       tests/e2e/run volumes [--keep] [--break ready|create|remove|archive|log]
+       tests/e2e/run volumes [--keep] [--break ready|create|scope|remove|archive|log]
        tests/e2e/run worker|worker-shared [--keep]
        tests/e2e/run init [--keep] [--break host-quiet|quiet|waits|host-sends|runs|fewer|none|host-stops]
        tests/e2e/run full [--keep] [--break certificates|ingest|cluster-sends|alerts|sign-in|tenants|host-sends|host-stops]"
@@ -320,7 +321,7 @@ case $E2E_STAGE in
     E2E_HOSTS=(small-host small-host-2 small-host-3) E2E_HOST_MEMORY_MIB=${caller_memory:-34816} E2E_HOST_DISK_GIB=${caller_disk:-48}
     ;;
   volumes)
-    breaks='ready|create|remove|archive|log' range=documentation
+    breaks='ready|create|scope|remove|archive|log' range=documentation
     E2E_DATA_DRIVES=(["small-host-2"]=ssd)
     ;;
   worker)

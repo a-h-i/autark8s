@@ -64,8 +64,8 @@ func files(t *testing.T, root string) map[string]string {
 	return texts
 }
 
-// data is the content of a file of the project with one YAML document.
-func data(t *testing.T, root, path string) map[string]any {
+// fileData is the content of a file of the project with one YAML document.
+func fileData(t *testing.T, root, path string) map[string]any {
 	t.Helper()
 	var content map[string]any
 	if err := yaml.Unmarshal([]byte(files(t, root)[path]), &content); err != nil {
@@ -76,7 +76,7 @@ func data(t *testing.T, root, path string) map[string]any {
 
 func TestSignalsAreChangedInMemoryAndSavedOnce(t *testing.T) {
 	root := clusterProject(t, "telemetry: { signals: [traces, logs] }\n")
-	want := data(t, root, ciFile)
+	want := fileData(t, root, ciFile)
 	want["telemetry"] = map[string]any{"signals": []any{"logs", "metrics"}}
 	before := files(t, root)
 	c := openCluster(t, root)
@@ -101,7 +101,7 @@ func TestSignalsAreChangedInMemoryAndSavedOnce(t *testing.T) {
 	if err != nil || !reflect.DeepEqual(saved, Saved{Changed: []string{filepath.Join(root, ciFile)}}) {
 		t.Errorf("saved %+v, %v", saved, err)
 	}
-	if got := data(t, root, ciFile); !reflect.DeepEqual(got, want) {
+	if got := fileData(t, root, ciFile); !reflect.DeepEqual(got, want) {
 		t.Errorf("the file holds %v, want %v", got, want)
 	}
 }
@@ -122,7 +122,7 @@ func TestTheLastSignalLeavesAnEmptyListAndTheFirstMakesOne(t *testing.T) {
 		if _, err := c.Save(); err != nil {
 			t.Fatal(err)
 		}
-		if got := data(t, root, ciFile)["telemetry"]; !reflect.DeepEqual(got, map[string]any{"signals": step.want}) {
+		if got := fileData(t, root, ciFile)["telemetry"]; !reflect.DeepEqual(got, map[string]any{"signals": step.want}) {
 			t.Errorf("telemetry is %v, want the signals %v", got, step.want)
 		}
 	}
@@ -193,8 +193,8 @@ func TestASecondComponentBuildsOnTheFirstBeforeTheSave(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if want := []any{"ours", "../../autark8s/controllers/external-secrets", "openbao"}; !reflect.DeepEqual(data(t, root, ciControllers)["resources"], want) {
-		t.Errorf("the controllers are %v, want %v", data(t, root, ciControllers)["resources"], want)
+	if want := []any{"ours", "../../autark8s/controllers/external-secrets", "openbao"}; !reflect.DeepEqual(fileData(t, root, ciControllers)["resources"], want) {
+		t.Errorf("the controllers are %v, want %v", fileData(t, root, ciControllers)["resources"], want)
 	}
 	starter := filepath.Join(root, "kubernetes/ci/controllers/openbao/kustomization.yaml")
 	if !slices.Contains(saved.Created, starter) || len(slices.Compact(slices.Clone(saved.Created))) != len(saved.Created) {

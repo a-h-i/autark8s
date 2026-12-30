@@ -12,27 +12,7 @@ import (
 
 	"github.com/a-h-i/autark8s/cli/internal/release"
 	"github.com/a-h-i/autark8s/cli/internal/tool/tooltest"
-	"github.com/a-h-i/autark8s/cli/internal/topology"
 )
-
-func TestReadSwitchRefusesAWrongName(t *testing.T) {
-	root := t.TempDir()
-	if _, err := ReadSwitch(root, "Blue"); err == nil || err.Error() != `"Blue" is not a vSwitch's name: lower-case letters, digits and dashes, starting with a letter` {
-		t.Errorf("no file: %v", err)
-	}
-	if err := writeNew(topology.VSwitchFile(root, "Blue"), []byte("name: [")); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := ReadSwitch(root, "Blue"); err == nil || err.Error() != `"Blue" is not a vSwitch's name: lower-case letters, digits and dashes, starting with a letter` {
-		t.Errorf("no YAML: %v", err)
-	}
-	if err := writeNew(topology.VSwitchFile(root, "blue"), []byte("name: red\nclusters: {}\n")); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := ReadSwitch(root, "blue"); err == nil || err.Error() != "topology/vswitches/blue.yaml: name is red, but the file is blue.yaml: correct the one that is wrong" {
-		t.Errorf("another name: %v", err)
-	}
-}
 
 // A vSwitch file that has no part in the new cluster stops it before an artifact is verified, so before any secret.
 func TestAddClusterRefusesAWrongVSwitchFileBeforeItVerifiesTheModules(t *testing.T) {

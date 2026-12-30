@@ -6,7 +6,6 @@ package project
 import (
 	"bytes"
 	_ "embed"
-	"fmt"
 	"text/template"
 
 	"github.com/a-h-i/autark8s/cli/internal/topology"
@@ -17,15 +16,6 @@ var vswitchStarter string
 
 var vswitchTemplate = template.Must(template.New("vswitch").Funcs(template.FuncMap{"text": YAMLText}).Parse(vswitchStarter))
 
-// The VLAN IDs the vSwitch schema allows.
-const (
-	minVLAN = 4000
-	maxVLAN = 4091
-)
-
-// ValidVLAN says whether a vSwitch may have the VLAN ID.
-func ValidVLAN(vlan int) bool { return vlan >= minVLAN && vlan <= maxVLAN }
-
 // VSwitch is what a vSwitch's starter topology file is written from.
 type VSwitch struct {
 	ID       int
@@ -35,62 +25,14 @@ type VSwitch struct {
 	Clusters []string
 }
 
-func (v VSwitch) validate() error {
-	if err := topology.CheckName(topology.VSwitchKind, v.Name); err != nil {
-		return err
-	}
-	switch {
-	case v.VLAN != 0 && !ValidVLAN(v.VLAN):
-		return fmt.Errorf("vlan %d: must be %d to %d", v.VLAN, minVLAN, maxVLAN)
-	}
-	return topology.CheckNewClusters(v.Clusters)
-}
-
-// AddVSwitch writes the vSwitch's starter topology file into the project at root: its VLAN and the
-// clusters on it, with no public addresses. It never overwrites a file.
-func AddVSwitch(root string, v VSwitch) (string, error) {
-	if err := v.validate(); err != nil {
-		return "", err
-	}
-	if err := topology.CheckClustersExist(root, v.Clusters); err != nil {
-		return "", err
-	}
-	others, err := topology.VSwitches(root)
-	if err != nil {
-		return "", err
-	}
-	vlans := map[int]string{}
-	for _, other := range others {
-		if v.ID != 0 && other.Name == v.Name {
-			return "", fmt.Errorf("%s already exists", v.Name)
-		}
-		if v.ID != 0 && other.ProviderID == v.ID {
-			return "", fmt.Errorf("provider_id %d already belongs to %s", v.ID, other.Name)
-		}
-		vlans[other.VLAN] = other.Name
-		if err := topology.CheckNotOn(other, v.Clusters); err != nil {
-			return "", err
-		}
-	}
-	if v.VLAN == 0 {
-		for vlan := minVLAN; vlan <= maxVLAN && v.VLAN == 0; vlan++ {
-			if _, taken := vlans[vlan]; !taken {
-				v.VLAN = vlan
-			}
-		}
-		if v.VLAN == 0 {
-			return "", fmt.Errorf("every VLAN from %d to %d is taken", minVLAN, maxVLAN)
-		}
-	} else if other, taken := vlans[v.VLAN]; taken {
-		return "", fmt.Errorf("vlan %d is vSwitch %s's", v.VLAN, other)
-	}
+// VSwitchText is the vSwitch's starter topology file, with its clusters and no public addresses.
+func VSwitchText(v VSwitch) ([]byte, error) {
 	var out bytes.Buffer
 	if err := vswitchTemplate.Execute(&out, v); err != nil {
-		return "", err
+		return nil, err
 	}
-	if err := checkSchema(topology.VSwitchFile("", v.Name), out.Bytes()); err != nil {
-		return "", err
-	}
-	path := topology.VSwitchFile(root, v.Name)
-	return path, writeNew(path, out.Bytes())
+	return out.Bytes(), checkSchema(topology.VSwitchFile("", v.Name), out.Bytes())
 }
+
+// WriteNew writes a file that must not exist yet.
+func WriteNew(path string, content []byte) error { return writeNew(path, content) }

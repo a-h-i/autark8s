@@ -71,17 +71,19 @@ func (f *HeldFile) Prepare() error {
 	if err := f.check(f.Path); err != nil {
 		return err
 	}
-	dir, err := os.MkdirTemp(filepath.Dir(f.Path), ".autark8s-vswitch-")
-	if err != nil {
-		return err
+	if f.dir == "" {
+		dir, err := os.MkdirTemp(filepath.Dir(f.Path), ".autark8s-vswitch-")
+		if err != nil {
+			return err
+		}
+		f.dir = dir
 	}
-	f.dir = dir
-	probe := filepath.Join(dir, "probe")
+	probe := filepath.Join(f.dir, "probe")
 	if err := os.WriteFile(probe, nil, 0600); err != nil {
 		return err
 	}
 	defer os.Remove(probe)
-	link := filepath.Join(dir, "link")
+	link := filepath.Join(f.dir, "link")
 	if err := os.Link(probe, link); err != nil {
 		return err
 	}

@@ -13,6 +13,7 @@ import (
 	"strings"
 	"unicode"
 
+	"github.com/a-h-i/autark8s/cli/internal/model"
 	"github.com/a-h-i/autark8s/cli/internal/printable"
 	"github.com/a-h-i/autark8s/cli/internal/project"
 	"github.com/a-h-i/autark8s/cli/internal/topology"
@@ -39,7 +40,7 @@ type network struct {
 }
 
 func (s summary) valid() bool {
-	return s.ID > 0 && project.ValidVLAN(s.VLAN) && strings.TrimSpace(s.Name) != "" && strings.IndexFunc(s.Name, unicode.IsControl) < 0 && s.Cancelled != nil
+	return s.ID > 0 && topology.ValidVLAN(s.VLAN) && strings.TrimSpace(s.Name) != "" && strings.IndexFunc(s.Name, unicode.IsControl) < 0 && s.Cancelled != nil
 }
 
 func (s summary) print(out io.Writer) {
@@ -179,18 +180,19 @@ func ListSwitches(ctx context.Context, root string, out io.Writer) error {
 	return nil
 }
 
-func SwitchStatus(ctx context.Context, root, name string, out io.Writer) error {
-	if err := topology.CheckName(topology.VSwitchKind, name); err != nil {
-		return err
-	}
-	d, err := project.ReadSwitch(root, name)
+func SwitchStatus(ctx context.Context, root, name string, out, warnings io.Writer) error {
+	p := model.Open(root)
+	v, err := p.VSwitch(name)
 	if err != nil && !errors.Is(err, os.ErrNotExist) {
 		return err
 	}
 	id := 0
 	if err == nil {
-		defer d.Close()
-		id = d.ID
+		defer v.Close()
+		if id, err = v.ID(); err != nil {
+			return err
+		}
+		v.WarnUnused("clusters")
 	}
 	r, err := accountRobot(ctx, root)
 	if err != nil {
@@ -200,6 +202,7 @@ func SwitchStatus(ctx context.Context, root, name string, out io.Writer) error {
 	if err != nil {
 		return err
 	}
+	warn(warnings, p)
 	if id != 0 {
 		for _, s := range rows {
 			if s.ID == id && *s.Cancelled {
@@ -221,27 +224,28 @@ func SwitchStatus(ctx context.Context, root, name string, out io.Writer) error {
 	return nil
 }
 
-func ImportSwitch(ctx context.Context, root string, v project.VSwitch) (string, error) {
+// ImportSwitch plans the file of a vSwitch that Robot has, in the project p at root.
+func ImportSwitch(ctx context.Context, p *model.Project, root string, v project.VSwitch) (*model.NewVSwitch, error) {
 	if err := topology.CheckName(topology.VSwitchKind, v.Name); err != nil {
-		return "", err
+		return nil, err
 	}
 	for _, c := range v.Clusters {
 		if err := topology.CheckName(topology.ClusterKind, c); err != nil {
-			return "", err
+			return nil, err
 		}
 	}
 	r, err := accountRobot(ctx, root)
 	if err != nil {
-		return "", err
+		return nil, err
 	}
 	rows, err := r.switches(ctx, false)
 	if err != nil {
-		return "", err
+		return nil, err
 	}
 	n, err := r.resolve(ctx, rows, v.Name, 0)
 	if err != nil {
-		return "", err
+		return nil, err
 	}
 	v.ID, v.VLAN, v.Subnets = n.ID, n.VLAN, n.Subnet
-	return project.AddVSwitch(root, v)
+	return p.AddVSwitch(v)
 }

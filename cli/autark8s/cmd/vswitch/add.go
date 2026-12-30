@@ -14,6 +14,7 @@ import (
 	"github.com/a-h-i/autark8s/cli/autark8s/cmd/interact"
 	"github.com/a-h-i/autark8s/cli/autark8s/cmd/report"
 	"github.com/a-h-i/autark8s/cli/internal/hetzner"
+	"github.com/a-h-i/autark8s/cli/internal/model"
 	"github.com/a-h-i/autark8s/cli/internal/project"
 )
 
@@ -39,15 +40,23 @@ func addCommand() *cobra.Command {
 				return err
 			}
 			vswitch.Name = name
-			var path string
+			p := model.Open(root)
+			var added *model.NewVSwitch
 			if fromRobot {
 				if cmd.Flags().Changed("vlan") {
 					return fmt.Errorf("--hetzner cannot be combined with --vlan")
 				}
-				path, err = hetzner.ImportSwitch(cmd.Context(), root, vswitch)
+				added, err = hetzner.ImportSwitch(cmd.Context(), p, root, vswitch)
 			} else {
-				path, err = project.AddVSwitch(root, vswitch)
+				added, err = p.AddVSwitch(vswitch)
 			}
+			if err != nil {
+				return err
+			}
+			if warning := p.Elsewhere(); warning != "" {
+				fmt.Fprintln(cmd.ErrOrStderr(), warning)
+			}
+			path, err := added.Save()
 			if err != nil {
 				return err
 			}

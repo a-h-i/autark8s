@@ -144,9 +144,6 @@ func AddHost(ctx context.Context, env tool.Env, h Host) (string, Passphrase, err
 	return path, passphrase, writeNew(path, out.Bytes())
 }
 
-// WriteNew writes a file that must not exist yet.
-func WriteNew(path string, content []byte) error { return writeNew(path, content) }
-
 // writeNew writes a file that must not exist yet, creating its folder: to a temporary file beside it, then linked into place, so a file that appears meanwhile is never replaced.
 func writeNew(path string, content []byte) error {
 	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
