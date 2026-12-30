@@ -20,7 +20,8 @@ Go tools find the module from `cli/`: open your editor there, or run its Go lint
 ```
 cli/
 ├── autark8s/
-│   ├── main.go                  builds the command and runs it; nothing else
+│   ├── main.go                  builds the command, wires interruption, and runs it
+│   ├── interrupt.go             handles Ctrl-C, SIGTERM and SIGHUP with a 3-second wait
 │   └── cmd/
 │       ├── root.go              the autark8s command
 │       ├── init.go              a command without subcommands: one file
@@ -76,4 +77,5 @@ The help is the command's reference: `--help` prints it, and `mise run cli-docs`
 - **It asks through `interact`,** which owns `--apply`, the terminal check and the answer.
 - **It runs the project's pinned tools, or stops with an error,** never whatever is on `PATH` in their place. A project whose `mise.toml` mise refuses, such as an untrusted one, stops the command with mise's error.
   - Cancelling a command sends SIGTERM to a tool whose output the command reads. Streaming runs (`tofu` plan, apply and init, `ansible-playbook`) end by themselves: a second interrupt would make `tofu` quit without saving its state.
+  - `interrupt.go` handles `Ctrl-C`, `SIGTERM` and `SIGHUP` (when not already ignored) process-wide with a 3-second wait, waits for `tool.Attached` commands (including mutating `git` commands in `update`), and exits `130` (or `0` when the work finished).
 - **It finds the project by itself:** the nearest folder, from the working folder upwards, that holds `autark8s.yaml`. `--project <folder>` starts the search elsewhere.
