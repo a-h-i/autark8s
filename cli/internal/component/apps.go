@@ -70,6 +70,7 @@ var buildkit = Component{
 	}},
 	Changes: []Change{
 		{File: "kubernetes/%s/apps/buildkit/kustomization.yaml", What: "the cache's volume size and the memory limit, for your node"},
+		{File: "topology/clusters/%s.yaml", What: "user_namespaces: true on a worker pool, if none has it: https://autark8s.org/docs/latest/capabilities/ci-runners/#user-namespaces"},
 	},
 }
 
