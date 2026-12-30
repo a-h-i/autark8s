@@ -33,9 +33,9 @@ Passwords and tokens work side by side from iteration 7 until iteration 9, so th
   - A key set that is not valid stops the whole listener, and after a restart of the gateway nobody can write, password writers included.
   - The token route repeats the password route's paths exactly. With a shorter prefix the password route wins.
   - One policy takes 16 tenants. A project with more needs a second route, which the derivation has to make.
-  - The ingest's cluster has to take the keys before a writer switches. The 503 softens a wrong order, within the writers' buffers.
+  - The ingest's cluster has to take the keys before a writer switches. The 503 softens a wrong order, within the writers' buffers, but only once the token route is there. Before that the password route answers a token with 401, and Alloy drops what it sent.
   - Traces take the token another way than the other signals. The spike's writer was a plain Deployment, not the platform's release.
-  - The ingest's own cluster writes beside its stores and needs no token.
+  - The ingest's own cluster writes beside its stores and needs no token. It is the only cluster of the `full` stage, so showing a token there takes a second one.
   - No command rotates a cluster's service account key today. One that does has to list the new key at the ingest first.
 
 ### 8. Hosts sign in with their own key
