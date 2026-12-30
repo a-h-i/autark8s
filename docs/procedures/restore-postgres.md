@@ -161,7 +161,7 @@ Expected: a `db-postgres-r1` backup, `completed`. Wait for it.
 
 First remove what did the damage: a migration that runs as the app starts would run again.
 
-- **If your app mirrors `examples/reference`** (where `apps/forgejo/kustomization.yaml` already points `additionalConfigFromEnvs[0]` at `forgejo-db`), keep that existing `forgejo-db` reference, replace step 2's suspend patch with just the `HOST` operation from the patch below, and update the `PushSecret`'s `selector.secret.name` in `database-credentials.yaml` to `db-postgres-r1-app`. Both `PushSecret` and `ExternalSecret` sync on a `10m` `refreshInterval`, not immediately.
+- **If your app mirrors `examples/reference`** (where `apps/forgejo/kustomization.yaml` already points `additionalConfigFromEnvs[0]` at `forgejo-db`), keep that existing `forgejo-db` reference, replace step 2's suspend patch with just the `HOST` operation from the patch below, and update the `PushSecret`'s `selector.secret.name` in `database-credentials.yaml` to `db-postgres-r1-app`. Flux applies the changed `PushSecret` and it pushes at once; only the `ExternalSecret` waits up to `10m` (`refreshInterval: 10m`) before reading the new password, and Forgejo can't sign in to the database until then. To sync it now: `kubectl -n forgejo annotate externalsecret forgejo-db force-sync=$(date +%s) --overwrite`.
 - **Otherwise,** in `apps/forgejo/kustomization.yaml`, replace step 2's patch with this one:
 
 ```yaml
@@ -178,7 +178,7 @@ Then commit and push.
 kubectl -n forgejo get deployment forgejo
 ```
 
-Expected, within a few minutes: `1/1`. The new patch leaves out `suspend`, so the release runs again. Sign in and look for what was lost. A pod stuck in `Init`: `kubectl -n forgejo logs deployment/forgejo -c configure-gitea` names the database error.
+Expected, within a few minutes (up to 10 minutes with `examples/reference` unless the `ExternalSecret` is force-synced): `1/1`. The new patch leaves out `suspend`, so the release runs again. Sign in and look for what was lost. A pod stuck in `Init`: `kubectl -n forgejo logs deployment/forgejo -c configure-gitea` names the database error.
 
 **Keep this patch:** the platform's Forgejo names `db-postgres`. A later restore copies the `-r1` files as `-r2` and sets the source's `serverName` to `db-postgres-r1`; `barmanObjectName` stays `db-postgres`. Their network policies already hold the app's egress: append nothing.
 
