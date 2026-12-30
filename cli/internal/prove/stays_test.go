@@ -99,6 +99,10 @@ func TestTheDriveThatStaysIsRefusedForItsOwnFaults(t *testing.T) {
 			[]string{`^loader .*/almalinux/shimx64.efi\n`, ""},
 			Stays{Boot: true, Said: `the boot entry of ` + stays + ` names \efi\almalinux\shimx64.efi, which is not on the EFI partition`},
 		},
+		"its entries name two loaders": {
+			[]string{`^(efi Boot0004\*?).*`, "$1 other\tHD(1,GPT,201d1669-b1c3-4c57-bbad-0ad55af4c61a,0x800,0x80000)/\\EFI\\almalinux\\grubx64.efi"},
+			Stays{Boot: true, Said: "the boot entries of " + stays + ` name two loaders: \efi\almalinux\shimx64.efi and \efi\almalinux\grubx64.efi`},
+		},
 		"the monitor does not run": {
 			[]string{`^monitor active`, "monitor inactive"},
 			Stays{Said: "mdmonitor is inactive, not active"},
