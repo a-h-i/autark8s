@@ -68,14 +68,43 @@ func TestSwitchConcurrentCreateEdit(t *testing.T) {
 	}
 }
 
+func TestSwitchFileThatCannotBeSavedCreatesNothing(t *testing.T) {
+	f := newSwitchRobot(t)
+	f.catalog = "[]"
+	const file = "name: blue\nvlan: 4012\nclusters: {}\nextra: .nan\n"
+	writeFile(t, switchFile, file)
+	keyReport(t, f.invoke(false, false, nil, applyBlue), "reads back")
+	if got := blueContent(t); got != file {
+		t.Fatal(got)
+	}
+}
+
 func TestSwitchUnsafeInput(t *testing.T) {
 	for _, raw := range []string{"clusters: {<<: {}}", "clusters: {}\n---\nclusters: {}", "clusters: {}\nclusters: {}", "clusters: {ci: {addresses: null}}", "clusters: {}\nsubnets: [null]"} {
 		t.Run(raw, func(t *testing.T) {
 			f := newSwitchRobot(t)
 			writeFile(t, switchFile, boundBlue+raw+"\n")
-			keyReport(t, f.invoke(false, false, nil, cancelBlue), "blue.yaml")
+			command := cancelBlue
+			if strings.Contains(raw, "subnets") {
+				command = applyBlue // delete reads no subnet
+			}
+			keyReport(t, f.invoke(false, false, nil, command), "blue.yaml")
 		})
 	}
+}
+
+func TestSwitchDeleteWarnsOfAFaultItDoesNotUse(t *testing.T) {
+	f := newSwitchRobot(t)
+	writeFile(t, switchFile, emptyBlue+"subnets: [null]\n")
+	keyReport(t, f.invoke(true, false, nil, deleteBlue), "warning: .*blue.yaml", "cancel")
+}
+
+func TestSwitchRefreshRepairsAFileWithAnUnknownField(t *testing.T) {
+	f := newSwitchRobot(t)
+	f.network(42, 4013, "", switchSubnet(0))
+	writeFile(t, switchFile, emptyBlue+"subnet: typo\n")
+	keyReport(t, f.invoke(true, true, nil, applyBlue), "warning: .*blue.yaml", "4012 -> 4013")
+	checkBlue(t, "name: blue\nprovider_id: 42\nvlan: 4013\nclusters: {}\nsubnet: typo\nsubnets: ["+switchSubnet(0)+"]\n")
 }
 
 func TestSwitchIncompleteMember(t *testing.T) {
@@ -256,7 +285,7 @@ func TestSwitchInputRechecks(t *testing.T) {
 					f.afterWrite = edit
 					writes = []string{"create name=blue&vlan=4012"}
 				}
-				err = hetzner.SyncSwitch(t.Context(), f.root, "blue", &out, true)
+				err = hetzner.SyncSwitch(t.Context(), f.root, "blue", &out, io.Discard, true)
 				if err == nil || !strings.Contains(err.Error(), path+" changed") || !slices.Equal(f.writes, writes) {
 					t.Fatalf("error %v, writes %v, output %s", err, f.writes, out.String())
 				}
@@ -275,7 +304,7 @@ func TestSwitchEditBeforeCancel(t *testing.T) {
 	writeFile(t, switchFile, emptyBlue)
 	edited := emptyBlue + "# edited\n"
 	out := editOnOutput{edit: func() { writeFile(t, switchFile, edited) }}
-	err := hetzner.DeleteSwitch(t.Context(), f.root, "blue", &out, true)
+	err := hetzner.DeleteSwitch(t.Context(), f.root, "blue", &out, io.Discard, true)
 	if err == nil || !strings.Contains(err.Error(), "changed") || len(f.writes) != 0 || blueContent(t) != edited {
 		t.Fatalf("error %v, writes %v, declaration %s", err, f.writes, blueContent(t))
 	}

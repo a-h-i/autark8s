@@ -2,7 +2,7 @@
 
 Status: approved 2026-12-30 (the maintainer decided the shape; two design reviews)
 
-Iteration 7 of [the plan](design.md#the-iterations), for [#1834](https://github.com/a-h-i/autark8s/issues/1834). It also carries iterations 4 to 6. What the maintainer decided, in his words, is in [decisions.md](decisions.md#the-yaml-layer-and-the-facade). Of it, [the base layer](#1-the-base-layer-cliinternalyamledit) is built, with `admin remove` on it, and the facade is started: `VSwitch` with `vswitch cluster add` and `remove`, the warning line, and `Settings` with `admin`, `repo`, `observability` and `secret`. The rest is not.
+Iteration 7 of [the plan](design.md#the-iterations), for [#1834](https://github.com/a-h-i/autark8s/issues/1834). It also carries iterations 4 to 6. What the maintainer decided, in his words, is in [decisions.md](decisions.md#the-yaml-layer-and-the-facade). Of it, [the base layer](#1-the-base-layer-cliinternalyamledit) is built, with `admin remove` on it, and the facade is started: `VSwitch`, the `vswitch` and `hetzner vswitch` commands on it, the warning line, and `Settings` with `admin`, `repo`, `observability` and `secret`. The rest is not.
 
 ```mermaid
 flowchart TB
@@ -55,7 +55,7 @@ A command opens the project, takes a thing from it, changes it in memory and sav
 
 ### Where the rules run
 
-The facade has no rule of its own. It calls `topology`, and `project` for what a setting means, such as the last admin with an age key. The vSwitch's rules outside the schema are in `topology`: `CheckSubnets` and the refusal of aliases and nulls. `checkAddresses` moves from `project` in pull request 3, with its only caller, so `vswitch cluster add` and `remove` don't run it.
+The facade has no rule of its own. It calls `topology`, and `project` for what a setting means, such as the last admin with an age key. The vSwitch's rules outside the schema are in `topology`: `CheckSubnets` and the refusal of aliases and nulls. `CheckAddresses` runs when the subnets change, so `vswitch cluster add` and `remove` don't run it.
 
 - **Reading:** opening a file checks its name, and that it is one YAML document. A method checks the parts it reads. `Resolve` checks each whole file it follows, and refuses a listed host with no file, or an ID used twice. A command that needs one whole file, such as `cluster patch add`, opens it with `p.WholeCluster`.
 - **A rule across files runs in the change that needs it.** `AddClusters` refuses a cluster the project lacks or one on another vSwitch. `RemoveClusters` opens no other file, as today.
@@ -115,7 +115,7 @@ Each row is one pull request, with its release note where an adopter sees a refu
 | --- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----- | ---------------------------------------- |
 | 1   | The base layer, with `admin remove`                                                                                                                                                                                                                                                                               |       | #1938                                    |
 | 2   | Built: the facade, with `VSwitch`, `vswitch cluster add` and `remove`, and the warning line                                                                                                                                                                                                                       | 1     | The rules on a vSwitch's clusters        |
-| 3   | The rest of `VSwitch`: `vswitch add`, `hetzner vswitch status`, `sync` and `delete`. Only the vSwitch's own file: how `sync` reads clusters and hosts, and its guard on them, wait for 6                                                                                                                          | 2     | 4.3, 4.6 for vSwitches, 5 (conflicts)    |
+| 3   | Built: the rest of `VSwitch`: `vswitch add`, `hetzner vswitch status`, `sync` and `delete`. Only the vSwitch's own file: how `sync` reads clusters and hosts, and its guard on them, wait for 6                                                                                                                   | 2     | 4.3, 4.6 for vSwitches, 5 (conflicts)    |
 | 4   | Built: `Settings`, with `admin`, `repo`, `observability` and `secret`. `cluster sync`, `cluster add` and the other readers of `autark8s.yaml` still pass an unknown field: they move in 5, 7 and 8                                                                                                                | 2     | 4.4 for its commands                     |
 | 5   | `Cluster`: `cluster signal`, `component`, `patch`, `upgrade`, `bootstrap`, `kubeconfig` and `talosconfig`. A pull request of tests only goes first: it completes their cluster files. `kustomization` needs a function beside `Add`, `Remove` and `Replace` that returns the text, built from what is there on v3 | 2     | 4.1, 5 (the signal plan)                 |
 | 6   | `Host`: `host add`, `pull`, `remove`, `unlock`, `passphrase`, `prove`, `replace-drive`, and `hetzner host`, with the clusters and hosts `hetzner vswitch sync` reads                                                                                                                                              | 3, 5  | 4.2, 5 (`host remove`, Hetzner decoding) |
@@ -123,9 +123,9 @@ Each row is one pull request, with its release note where an adopter sees a refu
 | 8   | The whole project: the host plays with their inventory, `check` and Tab                                                                                                                                                                                                                                           | 7     | 5 (missing host file), 6                 |
 | 9   | What no command holds: `update`'s steps, `kustomization`, `genflows`, the test tools. The old functions of `yamledit` go                                                                                                                                                                                          | 8     | The last `gopkg.in/yaml.v3`              |
 
-Pull request 3 also moves the provider's checks of a vSwitch file, no merge key and an integer as an integer, into `topology`: until then `vswitch cluster add` and `remove` pass such a fault without a word.
-
 Known limit: `main` accepts an anchored `name` key in a cluster, host or vSwitch file, or another key there that is anchored or not a string; the facade's YAML layer reads no name from such a map, so the file is refused.
+
+Known limit: `vswitch add` does not see a vSwitch or cluster file edited between its read and its write, as in [#1899](https://github.com/a-h-i/autark8s/issues/1899).
 
 3, 4 and 5 can be built side by side. [The list of 72 functions](yaml-writes-findings.md) says which pull request moves each.
 

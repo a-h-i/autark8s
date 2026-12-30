@@ -28,7 +28,7 @@ func TestSyncAndDeleteRefuseFromTheFilesBeforeRobot(t *testing.T) {
 		}
 	}
 	for _, c := range []struct {
-		command func(context.Context, string, string, io.Writer, bool) error
+		command func(context.Context, string, string, io.Writer, io.Writer, bool) error
 		name    string
 		want    string
 	}{
@@ -37,7 +37,7 @@ func TestSyncAndDeleteRefuseFromTheFilesBeforeRobot(t *testing.T) {
 		{DeleteSwitch, "used", "used still has cluster references"},
 		{DeleteSwitch, "twin", "provider_id 7 already belongs to used"},
 	} {
-		err := c.command(context.Background(), root, c.name, io.Discard, false)
+		err := c.command(context.Background(), root, c.name, io.Discard, io.Discard, false)
 		if err == nil || err.Error() != c.want {
 			t.Errorf("%s: %v, want %q", c.name, err, c.want)
 		}

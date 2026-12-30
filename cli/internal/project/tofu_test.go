@@ -153,3 +153,17 @@ func TestAClustersTofuRootWritesAnAbsoluteModulesFolderRelativeToItself(t *testi
 		}
 	}
 }
+
+// projectWithClusters returns a project that has the clusters a and b.
+func projectWithClusters(t *testing.T) string {
+	t.Helper()
+	root := projectWithHost(t)
+	for _, name := range []string{"a", "b"} {
+		c := goodCluster()
+		c.Name = name
+		if _, err := addTopology(root, c); err != nil {
+			t.Fatal(err)
+		}
+	}
+	return root
+}
