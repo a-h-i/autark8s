@@ -549,17 +549,17 @@ func (gitService) start(ctx context.Context, e *Engine, ns namespaceRecord, rest
 	return nil
 }
 
-// applyGit syncs a namespace's Git service with its record when the service runs, or once systemd has it running again.
+// applyGit syncs a namespace's Git service with its record unless it is stopped or failed, waiting for one that is between states to answer.
 func (e *Engine) applyGit(ctx context.Context, ns namespaceRecord, rec serviceRecord) error {
 	state, err := e.serviceState(ctx, serviceUnit(ns.Name, protocol.ServiceGit))
-	if err != nil || state != protocol.ServiceRunning && state != protocol.ServiceStarting {
+	if err != nil || state == protocol.ServiceStopped || state == protocol.ServiceFailed {
 		return err
 	}
 	server, err := e.gitServer(ns, rec)
 	if err != nil {
 		return err
 	}
-	if state == protocol.ServiceStarting {
+	if state != protocol.ServiceRunning {
 		if err := e.gitReady(ctx, server); err != nil {
 			return err
 		}

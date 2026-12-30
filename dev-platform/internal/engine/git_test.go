@@ -5,6 +5,7 @@
 package engine
 
 import (
+	"context"
 	"crypto/ed25519"
 	"crypto/rand"
 	"net/netip"
@@ -719,18 +720,35 @@ func TestStoppingAFailedGitServiceClearsItsFailure(t *testing.T) {
 	}
 }
 
-func TestAGitKeyRemovedWhileItsServiceRestartsNoLongerReads(t *testing.T) {
+func TestAGitKeyRemovedWhileSystemdRestartsItsServiceNoLongerReads(t *testing.T) {
+	for _, state := range []protocol.ServiceState{protocol.ServiceStopping, protocol.ServiceStarting} {
+		w := newWorld(t)
+		w.mustCreate("dev", "198.51.100.1/24")
+		w.startGit("dev")
+		w.mustRepo("dev", "app")
+		key := newPublicKey(t)
+		w.mustGitKey("dev", "me", key, protocol.GitWrite)
+		w.containers.units[devGitUnit].state = state
+		w.containers.git.refuse = 1
+		if _, err := w.client.RemoveGitKey(ctxTests, "dev", "me"); err != nil {
+			t.Fatalf("%s: %v", state, err)
+		}
+		if w.containers.git.canRead(devGit, key, "app") {
+			t.Errorf("a key removed while its service is %s still reads", state)
+		}
+	}
+}
+
+func TestAGitKeyRemovedFromAServiceThatDoesNotComeBackIsNotAnsweredAsDropped(t *testing.T) {
 	w := newWorld(t)
 	w.mustCreate("dev", "198.51.100.1/24")
 	w.startGit("dev")
-	w.mustRepo("dev", "app")
-	key := newPublicKey(t)
-	w.mustGitKey("dev", "me", key, protocol.GitWrite)
-	w.containers.restarting(devGitUnit, devGit, true)
-	if _, err := w.client.RemoveGitKey(ctxTests, "dev", "me"); err != nil {
-		t.Fatal(err)
-	}
-	if w.containers.git.canRead(devGit, key, "app") {
-		t.Error("a key removed while systemd restarts the service still reads")
+	w.mustGitKey("dev", "me", newPublicKey(t), protocol.GitWrite)
+	w.containers.units[devGitUnit].state = protocol.ServiceStarting
+	ctx, cancel := context.WithCancel(ctxTests)
+	defer cancel()
+	w.containers.git.refuse, w.containers.git.whenRefused = 1000, cancel
+	if _, err := w.engine.RemoveGitKey(ctx, "dev", "me"); err == nil || !strings.Contains(err.Error(), "may still accept it") {
+		t.Errorf("the removal: %v", err)
 	}
 }
