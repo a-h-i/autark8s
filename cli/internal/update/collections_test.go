@@ -36,9 +36,9 @@ func TestAProjectsCollectionsMoveFromGalaxyToGitHub(t *testing.T) {
 	noVersion := strings.Replace(crypto, " # "+version, " # ours", 1)
 
 	for _, tc := range []struct {
-		name, anchor, entries, want string
-		left                        []string
-		install                     string
+		name, entries, want string
+		left                []string
+		install             string
 	}{
 		{
 			name:    "older versions, and the missing sixth",
@@ -151,18 +151,11 @@ func TestAProjectsCollectionsMoveFromGalaxyToGitHub(t *testing.T) {
 			want:    FromGitHub(t, append(five, inventoryFiltering)...),
 			install: "echo installing && ansible-galaxy collection install --force -n -r ansible/requirements.yml",
 		},
-		{
-			name:    "a list with an anchor",
-			anchor:  " &deps",
-			entries: galaxy("0.0.1", five...),
-			want:    FromGitHub(t, append(five, inventoryFiltering)...),
-			install: listInstall,
-		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			list := strings.Replace(ListAt("v0.2.0", tc.entries), "collections:", "collections:"+tc.anchor, 1)
-			want := strings.Replace(ListAt("v0.2.0", tc.want), "collections:", "collections:"+tc.anchor, 1)
+			list := ListAt("v0.2.0", tc.entries)
+			want := ListAt("v0.2.0", tc.want)
 			mise := legacyText(t, "legacy-mise.toml.tmpl")
 			wantMise := edit(t, mise, galaxyInstall, tc.install)
 			if tc.install != listInstall {

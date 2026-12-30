@@ -6,6 +6,7 @@ package update
 
 import (
 	"bytes"
+	"errors"
 	"maps"
 	"os"
 	"path"
@@ -254,5 +255,56 @@ func TestAVersionWrittenAsAnAliasIsKeptAndNamed(t *testing.T) {
 	}
 	if got := strings.Join(left, "\n"); got != strings.Join(want, "\n") {
 		t.Errorf("left:\n%s\nwant:\n%s", got, strings.Join(want, "\n"))
+	}
+}
+
+func TestATextThatCannotBeReadIsNamedAndNotWritten(t *testing.T) {
+	t.Parallel()
+	var out bytes.Buffer
+	edited, behind := raiseText(&out, "list.yml", []byte("a: 1\n"), func([]byte) ([]finding, error) {
+		return nil, errors.New("it is not readable")
+	})
+
+	if edited != nil || behind != nil {
+		t.Errorf("edited %q, behind %q, want neither", edited, behind)
+	}
+	if want := "left the versions in list.yml as it is: it is not readable\n"; out.String() != want {
+		t.Errorf("printed %q, want %q", out.String(), want)
+	}
+}
+
+func TestATextWithNoEditIsNoWork(t *testing.T) {
+	t.Parallel()
+	var out bytes.Buffer
+	edited, behind := raiseText(&out, "list.yml", []byte("a: 1\n"), func([]byte) ([]finding, error) {
+		return []finding{{what: "a", why: notPlain}}, nil
+	})
+
+	if edited != nil || behind != nil {
+		t.Errorf("edited %q, behind %q, want neither", edited, behind)
+	}
+	if want := "left a in list.yml as it is: " + notPlain + "\n"; out.String() != want {
+		t.Errorf("printed %q, want %q", out.String(), want)
+	}
+}
+
+func TestSeveralRaisedValuesAreNamedInOrder(t *testing.T) {
+	t.Parallel()
+	var out bytes.Buffer
+	edited, behind := raiseText(&out, "list.yml", []byte("a: 1\nb: 1\n"), func([]byte) ([]finding, error) {
+		return []finding{
+			{what: "a", raised: "2", edits: []textEdit{{3, 4, "2"}}},
+			{what: "b", raised: "3", edits: []textEdit{{8, 9, "3"}}},
+		}, nil
+	})
+
+	if want := "a: 2\nb: 3\n"; string(edited) != want {
+		t.Errorf("edited %q, want %q", edited, want)
+	}
+	if want := []string{"a to 2", "b to 3"}; !slices.Equal(behind, want) {
+		t.Errorf("behind %q, want %q", behind, want)
+	}
+	if out.Len() != 0 {
+		t.Errorf("printed %q", out.String())
 	}
 }
