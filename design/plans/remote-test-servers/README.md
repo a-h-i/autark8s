@@ -16,7 +16,7 @@ A plan, not a description of the repo: nothing here is built yet.
 | 2     | Two boxes: the overlay on a real network                                                         | not started |
 | 3     | Three boxes: etcd quorum, a lost host, a rolling upgrade                                         | not started |
 
-The first host is one OVH Kimsufi KS-1. The overlay is built on the dev platform first, and its design is a plan of its own.
+The first host is one OVH Kimsufi KS-1. The overlay is built on the dev platform first, and its design is [a cluster on any machine](../any-machine/README.md).
 
 | File                         | Holds                                            |
 | ---------------------------- | ------------------------------------------------ |
