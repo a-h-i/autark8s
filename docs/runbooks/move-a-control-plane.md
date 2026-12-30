@@ -160,7 +160,7 @@ Nothing changes in this step.
 
    - It ends with `401`.
 
-2. **Take a snapshot,** a last copy of etcd before its member is wiped. It holds the cluster's Secrets: leave it where it is. `<kept ip>` is a control plane that stays, or `<old ip>` when the cluster had only one.
+2. **Take a snapshot,** a last copy of etcd before its member is wiped. Leave it where it is: its Secrets are encrypted, but everything else in it can be read. `<kept ip>` is a control plane that stays, or `<old ip>` when the cluster had only one.
 
    ```sh
    folder="$(autark8s cluster runtime-folder <cluster>)" &&
