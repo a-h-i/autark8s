@@ -86,7 +86,7 @@
         root: "{{ replace_drive_root | default('/') }}"
         patience: "{{ replace_drive_patience | default(20) }}"
       register: replace_drive_filled
-      timeout: "{{ replace_drive_fill_limit | default(900) }}"
+      timeout: "{{ replace_drive_fill_limit | default(300) }}"
       when: replace_drive_plan.fill is not none
 
     - name: Keep what is left for the person who runs this
