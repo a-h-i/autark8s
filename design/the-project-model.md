@@ -130,6 +130,7 @@ The `host` and `hetzner host` commands take a host from the facade (`cli/interna
 - **`pull` and `remove` are repairs,** so a field at the top of the file that the schema does not know does not stop them.
 - **`pull` compares data.** A `hardware` block that states what the server has is left as it is, however it is laid out. It does not judge the block it replaces, but does judge the new one. A file without the block is refused: `pull` updates hardware and does not add it.
 - **`remove` judges `hosts` and `node_pools` of every cluster,** also of one that does not list the host: a VM with a misspelt field could be on it. Of a destination it judges `hardware`, `storage`, `cpus` and `reserve_mib`, which say whether there is room. It reads all of this before OpenTofu runs for the first time, and checks before its first change that no file it would change was edited meanwhile.
+- **`remove` refuses two files that are one through a link,** of all cluster files and the two it deletes, before OpenTofu runs. A change of the one would be a change of the other.
 - **`remove` refuses to leave a cluster with no VM,** and so also with no host, before it changes a state or a file. The cluster schema refuses such a file, and there is no command that removes a cluster ([#932](https://github.com/a-h-i/autark8s/issues/932)). Its cost: a dead host with every VM of a cluster stays in the project until one of them can move.
 - **A host's file is deleted last,** so that a removal cut short can be finished by the same command.
 

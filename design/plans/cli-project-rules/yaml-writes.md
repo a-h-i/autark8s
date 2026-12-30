@@ -124,13 +124,17 @@ Each row is one pull request, with its release note where an adopter sees a refu
 | 8   | The whole project: the host plays with their inventory, `check` and Tab                                                                                                                                                                                | 7     | 5 (missing host file), 6                 |
 | 9   | What no command holds: `update`'s steps, `kustomization`, `genflows`, the test tools. The old functions of `yamledit` go                                                                                                                               | 8     | The last `gopkg.in/yaml.v3`              |
 
-Known limit: `main` accepts an anchored `name` key in a cluster, host or vSwitch file, or another key there that is anchored or not a string; the facade's YAML layer reads no name from such a map, so the file is refused.
+Known limit: a cluster, host or vSwitch file with a key at its top level that is anchored or not a string is refused whole, by every command that reads it, since the YAML layer reads no name from such a map.
 
 Known limit: `vswitch add` does not see a vSwitch or cluster file edited between its read and its write, as in [#1899](https://github.com/a-h-i/autark8s/issues/1899).
 
 Known limit: `host replace-drive` checks the `address` and `storage` it uses, and then its play refuses a fault anywhere under `topology/`, so it prints no warning line. Pull request 8 moves the plays.
 
-Known limit: where two files that one change would write link to the same file, `Save` refuses and names both.
+Known limit: `host prove mirror` checks `address` and `storage`, and then `mirror.sh` reads the file again. In pull request 8 the script takes the values the CLI held instead.
+
+Known limit: where two files that one change would write link to the same file, `Save` refuses and names both. `host remove` refuses the same of every cluster file and the files it deletes.
+
+Known limit: `host remove` does not see a destination's host file, or a cluster file it does not change, edited by hand between its check and its changes. The maintainer accepted such edits during a command as a limit.
 
 Known limit: the refusal of a tag is for a scalar value, such as `!!binary` on a signal's name. A custom tag on a list or a mapping, such as `signals: !own [logs]`, is not examined.
 
