@@ -6,7 +6,7 @@ See every cluster's and every host's metrics, logs and traces in one Grafana, wi
 
 - [Mimir](https://grafana.com/oss/mimir/), [Loki](https://grafana.com/oss/loki/) and [Tempo](https://grafana.com/oss/tempo/). They store the metrics, logs and traces, in an object store.
 - [Grafana](https://grafana.com/oss/grafana/). It shows them, with the platform's dashboards.
-- [Alertmanager](https://prometheus.io/docs/alerting/latest/alertmanager/). It sends the alerts, to Slack by default.
+- [Alertmanager](https://prometheus.io/docs/alerting/latest/alertmanager/). It sends the alerts where you say, with Slack built in.
 - [Alloy](https://grafana.com/docs/alloy/latest/). It collects on every cluster and every host, and sends to the stack.
 
 **Optional:** [Radar](https://radarhq.io), a web view of a cluster: what is broken, why, and what changed. It reads the stack's metrics, so it runs on the cluster that holds the stack.
@@ -20,12 +20,12 @@ See every cluster's and every host's metrics, logs and traces in one Grafana, wi
 - [DNS and certificates](dns-and-certificates.md), with the shared Gateway, and volumes, from a [data disk](../project/topology.md) on a node of the cluster that holds the stack (step 1);
 - an S3-compatible object store, with three buckets (step 2);
 - an OpenID Connect provider, for signing in to Grafana, and Radar if you add it (step 3);
-- somewhere to send the alerts, a Slack workspace by default, and a dead man's switch service that notices when they stop (step 4).
+- a dead man's switch service that notices when the alerts stop, and, to be sent them, somewhere they can go: Slack is built in and optional (step 4).
 
 ## How it works
 
 - **The ingest** is the one address everything sends to. The project states it in `observability.ingest` of `autark8s.yaml` ([Project settings](../project/settings.md#observabilityingest)), and each cluster's Alloy follows from it. The observability cluster's listener and certificate take its host, which has to be a name the cluster writes ([DNS and certificates](dns-and-certificates.md)).
-- **Tenants:** each cluster is a tenant, named after it, and the hosts share the tenant `hosts`. A tenant has its own alerts, sent to its own receiver: a Slack channel by default.
+- **Tenants:** each cluster is a tenant, named after it, and the hosts share the tenant `hosts`. A tenant has its own alerts, sent to its own receiver once you give it one, such as a Slack channel.
 - **A tenant may hold 150,000 series,** Mimir's default. Past it, Mimir drops the tenant's new series and the writer sees no error. `MimirTenantNearSeriesLimit` warns at 80% for 15 minutes. A cluster whose pods come and go, such as CI runners, makes new series with each pod. To raise one tenant's limit, add a patch of Mimir's `HelmRelease` to `patches` in the observability cluster's `apps/lgtm/kustomization.yaml`:
 
   ```yaml
@@ -130,7 +130,7 @@ autark8s cluster sync <cluster>
 ```
 
 - **The user** is the cluster's name, which the ingest takes as its tenant, and the password is random. A password that is there is kept.
-- **A credential with another user** is left alone, and so is that user's line in the list. Its alerts are the tenant's of that user, which needs a config of its own, `apps/lgtm/alertmanager/<user>.yaml`. The sync says so. When another writer has the same user, a command that would replace the line stops, changes nothing and names both files: give each its own user.
+- **A credential with another user** is left alone, and so is that user's line in the list. Its alerts are the tenant's of that user. When that is no tenant yet, neither a cluster that sends signals nor `hosts`, it needs a config of its own, `apps/lgtm/alertmanager/<user>.yaml`, and the sync says so. When another writer has the same user, a command that would replace the line stops, changes nothing and names both files: give each its own user.
 - **For an ingest outside the project** the password comes from whoever runs it, and the cluster runs no Alloy until you put it in. Make the file, fill it in with the `sops edit` command it prints, and sync:
 
   ```sh

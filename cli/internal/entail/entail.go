@@ -87,6 +87,8 @@ type Plan struct {
 	ingest    project.Ingest
 	tsig      tsig
 	passwords passwords
+	// changed is the topology of the plan's cluster, as it will be.
+	changed topology.Cluster
 	// sends is the cluster, when it sends to the project's own ingest with a password.
 	sends []writer
 	// lists are the entries each of the cluster's own kustomizations lacks, by file.
@@ -189,7 +191,7 @@ func forCluster(root, cluster string, c topology.Cluster, dns []DNSProvider, ing
 // planCluster plans every file of the plan's cluster, whose topology is c, and the tenants of the project's ingest.
 func (p *Plan) planCluster(c topology.Cluster, dns []DNSProvider) error {
 	root, cluster, ingest := p.root, p.cluster, p.ingest
-	p.lists = map[string][]kustomization.Entry{}
+	p.lists, p.changed = map[string][]kustomization.Entry{}, c
 	folder := filepath.ToSlash(topology.KubernetesDir("", cluster))
 	controllers := path.Join(folder, "controllers")
 	own := path.Join(controllers, "kustomization.yaml")

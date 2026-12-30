@@ -36,7 +36,11 @@ func Passwords(p entail.Passwords) []string {
 		case c.Cluster:
 			lines = append(lines, fmt.Sprintf("the cluster %s has the name of the user %s, which all hosts send with: its credential and its line in the ingest's list are kept by hand", c.Cluster, c.User))
 		default:
-			lines = append(lines, fmt.Sprintf("%s sends to the ingest as the user %s, not as %s: its credential and that user's line in the ingest's list are kept by hand. Its alerts are those of the tenant %s: keep a config for it in %s/%s.yaml, or they are lost", c.Cluster, c.User, c.Cluster, c.User, path.Join(entail.LGTMFolder(p.Ingest), entail.OwnConfigs), c.User))
+			line := fmt.Sprintf("%s sends to the ingest as the user %s, not as %s: its credential and that user's line in the ingest's list are kept by hand. Its alerts are those of the tenant %s", c.Cluster, c.User, c.Cluster, c.User)
+			if !c.IsTenant {
+				line += fmt.Sprintf(": keep a config for it in %s/%s.yaml, or they are lost", path.Join(entail.LGTMFolder(p.Ingest), entail.OwnConfigs), c.User)
+			}
+			lines = append(lines, line)
 		}
 	}
 	return lines

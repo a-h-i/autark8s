@@ -813,3 +813,20 @@ func TestACredentialWithAnotherUserSaysWhereItsAlertsGo(t *testing.T) {
 		t.Errorf("does not say where the tenant farm needs a config:\n%s", out)
 	}
 }
+
+func TestACredentialWithTheUserOfATenantNeedsNoConfig(t *testing.T) {
+	project := newPasswordProject(t, "mon", "ci", "prod")
+	for _, user := range []string{"prod", "hosts"} {
+		t.Run(user, func(t *testing.T) {
+			p := project.copied(t)
+			p.hostsHavePassword(t, ciByHand)
+			p.hasCredential(t, "prod", "prod", ciByHand)
+			p.hasReceiver(t, map[string]string{"prod": ciByHand, "hosts": ciByHand})
+			p.hasCredential(t, "ci", user, ciByHand)
+			out := p.must(t, "cluster", "sync", "ci", "--files-only")
+			if !strings.Contains(out, "those of the tenant "+user) || strings.Contains(out, "alertmanager/"+user+".yaml, or") {
+				t.Errorf("says of the tenant %s:\n%s", user, out)
+			}
+		})
+	}
+}

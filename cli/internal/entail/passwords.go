@@ -47,7 +47,11 @@ type Passwords struct {
 }
 
 // ByHand is a cluster and the user its credential has.
-type ByHand struct{ Cluster, User string }
+type ByHand struct {
+	Cluster, User string
+	// IsTenant says the user is a tenant of the ingest on its own account, which has a config.
+	IsTenant bool
+}
 
 // Resent are the credentials that a new address of the ingest will be sent; the zero value is none.
 type Resent struct {
@@ -358,7 +362,11 @@ func (p *Plan) planList(ctx context.Context, env tool.Env, list string, there bo
 		case err != nil:
 			return err
 		case user != w.user:
-			p.keptByHand(w.user, user)
+			tenants, err := ReadTenants(p.root, p.ingest.Cluster, p.changed)
+			if err != nil {
+				return err
+			}
+			p.keptByHand(ByHand{w.user, user, slices.Contains(tenants.All, user)})
 		default:
 			known[w.user] = password
 		}
@@ -458,8 +466,8 @@ func sendsSomewhere(root, cluster string) (bool, error) {
 }
 
 // keptByHand notes, once, a cluster whose credential has another user.
-func (p *Plan) keptByHand(cluster, user string) {
-	if note := (ByHand{cluster, user}); !slices.Contains(p.Passwords.ByHand, note) {
+func (p *Plan) keptByHand(note ByHand) {
+	if !slices.Contains(p.Passwords.ByHand, note) {
 		p.Passwords.ByHand = append(p.Passwords.ByHand, note)
 	}
 }
@@ -512,7 +520,7 @@ func (p *Plan) leaveHostsLine() error {
 		return err
 	}
 	p.passwords.hostsByHand = true
-	p.keptByHand(project.HostsUser, project.HostsUser)
+	p.keptByHand(ByHand{project.HostsUser, project.HostsUser, true})
 	p.Passwords.Made = slices.DeleteFunc(p.Passwords.Made, func(user string) bool { return user == project.HostsUser })
 	return nil
 }

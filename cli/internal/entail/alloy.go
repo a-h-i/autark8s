@@ -193,7 +193,7 @@ func (p *Plan) planPassword(cluster string, parts *alloyParts) {
 		return
 	}
 	if cluster == project.HostsUser {
-		p.keptByHand(cluster, project.HostsUser)
+		p.keptByHand(ByHand{cluster, project.HostsUser, true})
 		return
 	}
 	p.sends = []writer{clusterWriter(cluster)}
