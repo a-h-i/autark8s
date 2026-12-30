@@ -66,7 +66,6 @@ func newSkewProject(t *testing.T, version string) skewProject {
 	u.replay(t, "upgrade", "upgrade")
 	t.Cleanup(func() { upgrade.Limit, upgrade.AnswerLimit = 10*time.Minute, 20*time.Second })
 	stubTool(t, "talosctl", `#!/bin/sh
-talosconfig=$2
 echo talosctl >>`+p.answers+`/calls
 case " $* " in
 *" get machineconfig v1alpha1 "*)
