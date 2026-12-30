@@ -10,6 +10,8 @@ import (
 	"net/http"
 	"strings"
 	"testing"
+
+	"github.com/a-h-i/autark8s/dev-platform/protocol"
 )
 
 func TestAskBeforeRemovingServer(t *testing.T) {
@@ -42,6 +44,43 @@ func TestMissingServer(t *testing.T) {
 	status, out, err := cli("server", "rm", "srv-abcd", "--json")
 	if status != 0 || out != "" || !strings.Contains(err, "nothing removed") {
 		t.Fatal(status, out, err)
+	}
+}
+
+func TestMissingServerAtTerminal(t *testing.T) {
+	fakeEngine(t, func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == "DELETE" {
+			w.Header().Set("Autark8s-Removed", "false")
+			w.WriteHeader(204)
+			return
+		}
+		w.WriteHeader(404)
+		answer(protocol.ErrorBody{Error: &protocol.Error{Code: protocol.CodeNotFound, Source: protocol.SourceEngine, Message: "there is no server srv-abcd"}})(w, r)
+	})
+	status, out := terminalRM(t, "", "server", "rm", "srv-abcd")
+	if status != 0 || !strings.Contains(out, "nothing removed") || strings.Contains(out, "[y/N]") {
+		t.Fatal(status, out)
+	}
+}
+
+func TestNothingIsRemovedWhenTheTargetCannotBeReadAgain(t *testing.T) {
+	reads := 0
+	requests := fakeEngine(t, func(w http.ResponseWriter, r *http.Request) {
+		if reads++; reads > 1 {
+			w.WriteHeader(503)
+			fmt.Fprint(w, `{"error":{"code":"unavailable","message":"cannot read the server"}}`)
+			return
+		}
+		fmt.Fprint(w, `{"id":"srv-abcd","namespace":"lab","name":"web"}`)
+	})
+	status, out := terminalRM(t, "yes\n", "server", "rm", "srv-abcd")
+	if status != 1 || !strings.Contains(out, "[y/N]") || !strings.Contains(out, "cannot read the server") {
+		t.Fatal(status, out)
+	}
+	for _, r := range *requests {
+		if r.method != "GET" {
+			t.Fatal(*requests)
+		}
 	}
 }
 
@@ -89,14 +128,14 @@ func TestYesSkipsInventory(t *testing.T) {
 }
 
 func TestNamespaceRemoval(t *testing.T) {
-	for _, test := range []string{"DNS only", "new server", "now empty", "zone", "record", "vSwitch", "unavailable"} {
+	for _, test := range []string{"DNS only", "new server", "now empty", "server", "zone", "record", "vSwitch", "unavailable"} {
 		t.Run(test, func(t *testing.T) {
 			reads := 0
 			requests := fakeEngine(t, func(w http.ResponseWriter, r *http.Request) {
 				switch r.URL.Path {
 				case "/v1/servers":
 					reads++
-					if test == "new server" && reads == 2 {
+					if test == "server" || test == "new server" && reads == 2 {
 						fmt.Fprint(w, `{"servers":[{"name":"web","id":"srv-abcd","namespace":"dev"}]}`)
 						return
 					}
@@ -143,7 +182,7 @@ func TestNamespaceRemoval(t *testing.T) {
 				}
 			})
 			reply := "yes\n"
-			if test == "zone" || test == "record" || test == "vSwitch" {
+			if test == "server" || test == "zone" || test == "record" || test == "vSwitch" {
 				reply = "no\n"
 			}
 			status, out := terminalRM(t, reply, "namespace", "rm", "dev")
@@ -167,7 +206,7 @@ func TestNamespaceRemoval(t *testing.T) {
 					t.Fatal(status, out, *requests)
 				}
 			default:
-				want := map[string]string{"zone": "lab.dev.test", "record": "web.dev.test", "vSwitch": "private"}[test]
+				want := map[string]string{"server": "web (srv-abcd)", "zone": "lab.dev.test", "record": "web.dev.test", "vSwitch": "private"}[test]
 				if deletes != 0 || status != 1 || !strings.Contains(out, want) {
 					t.Fatal(status, out, *requests)
 				}
