@@ -1,0 +1,11 @@
+component: Changed
+kind: cli
+body: |-
+  `autark8s hetzner vswitch status`, `sync` and `delete` now refuse only a fault in the part of `topology/vswitches/<vswitch>.yaml` they use: `status` the `provider_id`; `delete` the `provider_id` and `clusters`; `sync` also `vlan` and `subnets`. A fault elsewhere in that file, or in another vSwitch file, prints one warning line and the command goes on. `vswitch add` prints the same line for the vSwitch and cluster files it reads.
+
+  `sync` now refuses a field the file's schema does not know inside a subnet or a cluster entry. It checks that a cluster's public addresses are inside the subnets only when it changes the subnets. It writes the file anew, so its spacing, comments and order may change.
+
+  A `vlan` or `provider_id` written as another kind of number, such as `1e3` or `4000.0`, or given by a merge key, now prints a warning on the commands that do not use it. The words of the refusals for a bad vSwitch file have changed.
+custom:
+  Title: |-
+    `hetzner vswitch status`, `sync` and `delete` judge only what they use in a vSwitch file.

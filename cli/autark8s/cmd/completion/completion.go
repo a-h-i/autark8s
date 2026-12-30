@@ -22,6 +22,7 @@ import (
 	"github.com/a-h-i/autark8s/cli/autark8s/cmd/flags"
 	"github.com/a-h-i/autark8s/cli/internal/component"
 	"github.com/a-h-i/autark8s/cli/internal/hetzner"
+	"github.com/a-h-i/autark8s/cli/internal/model"
 	"github.com/a-h-i/autark8s/cli/internal/project"
 	"github.com/a-h-i/autark8s/cli/internal/tofu"
 	"github.com/a-h-i/autark8s/cli/internal/topology"
@@ -46,10 +47,10 @@ var Admin Kind = admins
 var Root Kind = tofu.Roots
 
 // Switch is the kind of a vSwitch's name, for every vSwitch whose file is valid.
-var Switch = switches(func(string, *project.Declaration) error { return nil })
+var Switch = switches(func(_, _ string, v *model.VSwitch) error { return readable(v) })
 
 // SyncableSwitch is the kind of the name of a vSwitch that sync takes.
-var SyncableSwitch = switches(func(_ string, d *project.Declaration) error { return hetzner.CheckSyncable(d) })
+var SyncableSwitch = switches(func(_, name string, v *model.VSwitch) error { return hetzner.CheckSyncable(name, v) })
 
 // DeletableSwitch is the kind of the name of a vSwitch that delete takes.
 var DeletableSwitch = switches(checkDeletable)
@@ -248,19 +249,29 @@ func freeClusters(root string) ([]string, error) {
 
 // clustersOn lists the clusters the vSwitch's file lists, sorted.
 func clustersOn(root, vswitch string) ([]string, error) {
-	d, err := project.ReadSwitch(root, vswitch)
+	v, err := model.Open(root).VSwitch(vswitch)
 	if err != nil {
 		return nil, err
 	}
-	defer d.Close()
-	return slices.Sorted(maps.Keys(d.Clusters)), nil
+	defer v.Close()
+	return v.Clusters()
 }
 
-func checkHasClusters(_ string, d *project.Declaration) error {
-	if len(d.Clusters) == 0 {
-		return fmt.Errorf("%s lists no cluster", d.Name)
+func checkHasClusters(_, name string, v *model.VSwitch) error {
+	clusters, err := v.Clusters()
+	if err == nil && len(clusters) == 0 {
+		err = fmt.Errorf("%s lists no cluster", name)
 	}
-	return nil
+	return err
+}
+
+// readable fails unless every part of the vSwitch's file is valid.
+func readable(v *model.VSwitch) error {
+	_, idErr := v.ID()
+	_, vlanErr := v.VLAN()
+	_, subnetsErr := v.Subnets()
+	_, clustersErr := v.Clusters()
+	return errors.Join(idErr, vlanErr, subnetsErr, clustersErr)
 }
 
 // plainSwitches fails unless every vSwitch file is plain.
@@ -290,19 +301,19 @@ func admins(root string) ([]string, error) {
 }
 
 // switches is the kind of a vSwitch whose file is valid and that check does not refuse.
-func switches(check func(root string, d *project.Declaration) error) Kind {
+func switches(check func(root, name string, v *model.VSwitch) error) Kind {
 	return func(root string) ([]string, error) {
 		names, err := topology.VSwitchNames(root)
 		if err != nil {
 			return nil, err
 		}
 		return slices.DeleteFunc(names, func(name string) bool {
-			d, err := project.ReadSwitch(root, name)
+			v, err := model.Open(root).VSwitch(name)
 			if err != nil {
 				return true
 			}
-			defer d.Close()
-			return check(root, d) != nil
+			defer v.Close()
+			return check(root, name, v) != nil
 		}), nil
 	}
 }
@@ -330,11 +341,11 @@ func readCluster(root, cluster string) (topology.Cluster, error) {
 }
 
 // checkDeletable is hetzner.CheckDeletable, which reads every vSwitch file, when all of them are plain.
-func checkDeletable(root string, d *project.Declaration) error {
+func checkDeletable(root, name string, v *model.VSwitch) error {
 	if err := plainSwitches(root); err != nil {
 		return err
 	}
-	return hetzner.CheckDeletable(root, d)
+	return hetzner.CheckDeletable(name, v)
 }
 
 // errOwnText comes with names that are the CLI's own text, not the project's, which pass unfiltered.

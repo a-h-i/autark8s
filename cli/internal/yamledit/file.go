@@ -179,6 +179,9 @@ func (n *Node) Get(keys ...string) *Node {
 // Exists says there is a value here.
 func (n *Node) Exists() bool { return n.raw != nil }
 
+// Shared says the value is read from more than one place, such as a key a merge gives.
+func (n *Node) Shared() bool { return n.shared }
+
 // Items is the items of a list, or none.
 func (n *Node) Items() []*Node {
 	if !n.Exists() || deref(n.raw).Kind != yaml.SequenceNode {

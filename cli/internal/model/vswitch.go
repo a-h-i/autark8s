@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"maps"
 	"math"
 	"net/netip"
 	"os"
@@ -47,9 +48,13 @@ type VSwitch struct {
 	file    *project.HeldFile
 	yaml    *yamledit.File
 	root    *yamledit.Node
-	read    map[string][]byte // the other files a change was decided from, by path
-	changed bool
+	read    reads           // the other files a change was decided from
+	changed map[string]bool // the parts to be written
+	saved   bool            // the file is no longer the one that was read
 }
+
+// reads is the content of each file that was read, by path.
+type reads map[string][]byte
 
 // VSwitch reads the vSwitch's file, and refuses a wrong name and what is not one YAML document; Close releases it.
 func (p *Project) VSwitch(name string) (*VSwitch, error) {
@@ -60,7 +65,7 @@ func (p *Project) VSwitch(name string) (*VSwitch, error) {
 	if err != nil {
 		return nil, err
 	}
-	v := &VSwitch{project: p, name: name, rel: filepath.ToSlash(topology.VSwitchFile("", name)), file: file, read: map[string][]byte{}}
+	v := &VSwitch{project: p, name: name, rel: filepath.ToSlash(topology.VSwitchFile("", name)), file: file, read: reads{}, changed: map[string]bool{}}
 	if err := v.parse(); err != nil {
 		file.Close()
 		return nil, err
@@ -127,7 +132,7 @@ func (v *VSwitch) AddClusters(clusters ...string) (ClusterChange, error) {
 			continue
 		}
 		v.root.Set(map[string]any{"addresses": []any{}}, "clusters", c)
-		v.changed = true
+		v.changed["clusters"] = true
 		change.Added = append(change.Added, c)
 	}
 	return change, nil
@@ -139,11 +144,11 @@ func (v *VSwitch) checkCanAdd(clusters []string) error {
 		return err
 	}
 	for _, c := range clusters {
-		if _, err := topology.ReadClusterFrom(v.remember, v.project.root, c); err != nil {
+		if _, err := topology.ReadClusterFrom(v.read.file, v.project.root, c); err != nil {
 			return err
 		}
 	}
-	others, err := topology.OtherVSwitches(v.remember, v.project.root, v.name)
+	others, err := topology.OtherVSwitches(v.read.file, v.project.root, v.name)
 	if err != nil {
 		return err
 	}
@@ -152,41 +157,41 @@ func (v *VSwitch) checkCanAdd(clusters []string) error {
 			return err
 		}
 	}
-	v.warnOfClusters(clusters)
-	v.warnOfVSwitches(others)
+	v.project.warnOfClusters(v.read, clusters)
+	v.project.warnOfVSwitches(v.read, others)
 	return nil
 }
 
-func (v *VSwitch) warnOfClusters(clusters []string) {
+func (p *Project) warnOfClusters(read reads, clusters []string) {
 	for _, c := range clusters {
 		rel := filepath.ToSlash(topology.ClusterFile("", c))
-		_, fault := topology.Validate(rel, v.read[topology.ClusterFile(v.project.root, c)])
-		v.project.unused(rel, fault)
+		_, fault := topology.Validate(rel, read[topology.ClusterFile(p.root, c)])
+		p.unused(rel, fault)
 	}
 }
 
-func (v *VSwitch) warnOfVSwitches(others []topology.VSwitch) {
+func (p *Project) warnOfVSwitches(read reads, others []topology.VSwitch) {
 	for _, other := range others {
 		rel := filepath.ToSlash(topology.VSwitchFile("", other.Name))
-		raw := v.read[other.Path]
+		raw := read[other.Path]
 		fault := topology.CheckParts(rel, raw, topology.VSwitchParts...)
 		if fault == nil {
 			fault = topology.CheckKnownFields(rel, raw)
 		}
-		v.project.unused(rel, fault)
+		p.unused(rel, fault)
 	}
 }
 
-// remember reads the file at path, which the change depends on, once.
-func (v *VSwitch) remember(path string) ([]byte, error) {
-	if raw, ok := v.read[path]; ok {
+// file reads the file at path once.
+func (r reads) file(path string) ([]byte, error) {
+	if raw, ok := r[path]; ok {
 		return raw, nil
 	}
 	raw, err := os.ReadFile(path)
 	if err != nil {
 		return nil, err
 	}
-	v.read[path] = raw
+	r[path] = raw
 	return raw, nil
 }
 
@@ -215,7 +220,7 @@ func (v *VSwitch) RemoveClusters(clusters ...string) (ClusterChange, error) {
 	change.Released = released
 	for _, c := range change.Removed {
 		v.root.Get("clusters", c).Remove()
-		v.changed = true
+		v.changed["clusters"] = true
 	}
 	if err := v.checkWhatStays(); err != nil {
 		return ClusterChange{}, err
@@ -225,7 +230,7 @@ func (v *VSwitch) RemoveClusters(clusters ...string) (ClusterChange, error) {
 
 // checkWhatStays refuses a fault in the clusters that a removal leaves.
 func (v *VSwitch) checkWhatStays() error {
-	if !v.changed {
+	if len(v.changed) == 0 {
 		return v.checkClusters()
 	}
 	// On the nodes, whose lines are those of the file as it was read.
@@ -239,50 +244,259 @@ func (v *VSwitch) checkWhatStays() error {
 	return topology.CheckParts(v.rel, text, "clusters")
 }
 
-// Check is what Save refuses, without writing.
-func (v *VSwitch) Check() error {
-	if !v.changed {
-		return nil
+// Path is the path of the vSwitch's file.
+func (v *VSwitch) Path() string { return v.file.Path }
+
+// part decodes the top-level field into out, when the field has no fault.
+func (v *VSwitch) part(name string, out any) error {
+	if err := topology.CheckParts(v.rel, v.file.Content(), name); err != nil {
+		return err
 	}
-	_, err := v.text()
-	return err
+	if err := v.root.Get(name).Decode(out); err != nil {
+		return fmt.Errorf("%s: %w", v.rel, err)
+	}
+	return nil
+}
+
+// ID is the provider's ID of the vSwitch, or 0.
+func (v *VSwitch) ID() (id int, err error) { return id, v.part("provider_id", &id) }
+
+// VLAN is the vSwitch's VLAN, or 0.
+func (v *VSwitch) VLAN() (vlan int, err error) { return vlan, v.part("vlan", &vlan) }
+
+// Subnets is the subnets the provider routes to the vSwitch, in file order.
+func (v *VSwitch) Subnets() (subnets []topology.Subnet, err error) {
+	return subnets, v.part("subnets", &subnets)
+}
+
+// Clusters is the names of the clusters on the vSwitch, sorted.
+func (v *VSwitch) Clusters() ([]string, error) {
+	blocks, err := v.blocks()
+	return slices.Sorted(maps.Keys(blocks)), err
+}
+
+// blocks is the address blocks of each cluster on the vSwitch.
+func (v *VSwitch) blocks() (map[string][]topology.AddressBlock, error) {
+	var clusters map[string]struct {
+		Addresses []topology.AddressBlock `yaml:"addresses"`
+	}
+	if err := v.part("clusters", &clusters); err != nil {
+		return nil, err
+	}
+	blocks := map[string][]topology.AddressBlock{}
+	for name, on := range clusters {
+		blocks[name] = on.Addresses
+	}
+	return blocks, nil
+}
+
+// WarnUnused records the faults in the named parts, and unknown fields, which the command does not use.
+func (v *VSwitch) WarnUnused(parts ...string) {
+	for _, part := range parts {
+		v.project.unused(v.rel, topology.CheckParts(v.rel, v.file.Content(), part))
+	}
+	v.project.unused(v.rel, topology.CheckKnownFields(v.rel, v.file.Content()))
+}
+
+// CheckConflicts refuses the ID, the VLAN or a listed cluster that another vSwitch has; 0 is no ID and no VLAN.
+func (v *VSwitch) CheckConflicts(id, vlan int) error {
+	read := reads{}
+	others, err := topology.OtherVSwitches(read.file, v.project.root, v.name)
+	if err != nil {
+		return err
+	}
+	v.project.warnOfVSwitches(read, others)
+	return topology.CheckConflicts(others, id, vlan, slices.Sorted(maps.Keys(v.listed())))
+}
+
+// MovedTable is a subnet whose routing table changes.
+type MovedTable struct {
+	Subnet   string
+	From, To int
+}
+
+// NetworkChange is what setting a vSwitch's VLAN and subnets does.
+type NetworkChange struct {
+	VLANWas, VLAN   int
+	SubnetsWere     []topology.Subnet
+	Subnets         []topology.Subnet
+	SubnetsReplaced bool
+	Moved           []MovedTable
+}
+
+// Changed says the file is to be written for the change.
+func (c NetworkChange) Changed() bool { return c.SubnetsReplaced || c.VLAN != c.VLANWas }
+
+// SetNetwork sets the VLAN and the routed subnets, keeping the order of those the file has.
+func (v *VSwitch) SetNetwork(vlan int, routed []topology.Subnet) (NetworkChange, error) {
+	was, err := v.VLAN()
+	if err != nil {
+		return NetworkChange{}, err
+	}
+	had, err := v.Subnets()
+	if err != nil {
+		return NetworkChange{}, err
+	}
+	change := NetworkChange{VLANWas: was, VLAN: vlan, SubnetsWere: had, Subnets: topology.KeepOrder(had, routed)}
+	change.SubnetsReplaced = !slices.EqualFunc(change.Subnets, had, func(a, b topology.Subnet) bool { return a.CIDR() == b.CIDR() && a.Gateway == b.Gateway })
+	old, next := topology.RoutingTables(had), topology.RoutingTables(change.Subnets)
+	for _, s := range change.Subnets {
+		if key := s.CIDR(); old[key] != 0 && old[key] != next[key] {
+			change.Moved = append(change.Moved, MovedTable{key, old[key], next[key]})
+		}
+	}
+	if vlan != was {
+		v.root.Set(vlan, "vlan")
+		v.changed["vlan"] = true
+	}
+	if change.SubnetsReplaced {
+		v.root.Set(change.Subnets, "subnets")
+		v.changed["subnets"] = true
+	}
+	if change.Changed() {
+		_, err = v.text()
+	}
+	return change, err
+}
+
+// SetID binds the vSwitch to the provider's ID; a binding is never replaced by another.
+func (v *VSwitch) SetID(id int) error {
+	was, err := v.ID()
+	if err != nil {
+		return err
+	}
+	if id <= 0 || was != 0 && was != id {
+		return fmt.Errorf("invalid binding %d for %s", id, v.name)
+	}
+	if was != id {
+		v.root.Set(id, "provider_id")
+		v.changed["provider_id"] = true
+	}
+	return nil
+}
+
+// Check is what Save and Delete refuse, without writing the file.
+func (v *VSwitch) Check() error {
+	if v.saved {
+		return v.read.unchanged()
+	}
+	if len(v.changed) > 0 {
+		if _, err := v.text(); err != nil {
+			return err
+		}
+	} else if err := v.read.unchanged(); err != nil {
+		return err
+	}
+	return v.file.Prepare()
 }
 
 // Save writes the changed file; with nothing changed it writes nothing.
 func (v *VSwitch) Save() error {
-	if !v.changed {
+	if len(v.changed) == 0 {
 		return nil
 	}
 	text, err := v.text()
 	if err != nil {
 		return err
 	}
-	return v.file.Write(text)
+	if err := v.file.Write(text); err != nil {
+		return err
+	}
+	v.saved, v.changed = true, map[string]bool{}
+	return nil
 }
 
-// text is the changed file, when it passes the rules and no file it was decided from changed.
+// Delete removes the file, unless it changed since it was read.
+func (v *VSwitch) Delete() error {
+	if err := v.Check(); err != nil {
+		return err
+	}
+	return v.file.Remove()
+}
+
+// text is the changed file, when it passes the rules of the changed parts and no file it was decided from changed.
 func (v *VSwitch) text() ([]byte, error) {
 	text, err := v.yaml.Bytes()
 	if err != nil {
 		return nil, fmt.Errorf("%s: %w", v.rel, err)
 	}
-	if err := topology.CheckParts(v.rel, text, "clusters"); err != nil {
+	if err := topology.CheckParts(v.rel, text, slices.Sorted(maps.Keys(v.changed))...); err != nil {
 		return nil, err
 	}
-	if err := topology.CheckKnownFields(v.rel, text); err != nil {
-		return nil, err
+	// A network or ID that the provider gives is a repair, so an unknown field does not stop it.
+	if v.changed["clusters"] {
+		if err := topology.CheckKnownFields(v.rel, text); err != nil {
+			return nil, err
+		}
+	}
+	if v.changed["subnets"] {
+		if err := v.checkAddresses(); err != nil {
+			return nil, err
+		}
 	}
 	if err := v.file.Unchanged(); err != nil {
 		return nil, err
 	}
-	for path, was := range v.read {
+	return text, v.read.unchanged()
+}
+
+func (v *VSwitch) checkAddresses() error {
+	blocks, err := v.blocks()
+	if err != nil {
+		return err
+	}
+	var subnets []topology.Subnet
+	if err := v.root.Get("subnets").Decode(&subnets); err != nil {
+		return fmt.Errorf("%s: %w", v.rel, err)
+	}
+	return topology.CheckAddresses(blocks, subnets)
+}
+
+func (r reads) unchanged() error {
+	for path, was := range r {
 		now, err := os.ReadFile(path)
 		if err != nil || !bytes.Equal(now, was) {
-			return nil, errors.Join(fmt.Errorf("%s changed during operation", path), err)
+			return errors.Join(fmt.Errorf("%s changed during operation", path), err)
 		}
 	}
-	return text, nil
+	return nil
 }
+
+// NewVSwitch is a vSwitch's starter file, to be saved.
+type NewVSwitch struct {
+	path string
+	text []byte
+}
+
+// AddVSwitch plans the file of a new vSwitch; a VLAN of 0 takes the lowest no vSwitch has.
+func (p *Project) AddVSwitch(spec project.VSwitch) (*NewVSwitch, error) {
+	if err := topology.CheckNewVSwitch(spec.Name, spec.VLAN, spec.Clusters); err != nil {
+		return nil, err
+	}
+	read := reads{}
+	for _, c := range spec.Clusters {
+		if _, err := topology.ReadClusterFrom(read.file, p.root, c); err != nil {
+			return nil, err
+		}
+	}
+	others, err := topology.OtherVSwitches(read.file, p.root, "")
+	if err != nil {
+		return nil, err
+	}
+	if spec.VLAN, err = topology.PlaceVSwitch(others, spec.Name, spec.ID, spec.VLAN, spec.Clusters); err != nil {
+		return nil, err
+	}
+	text, err := project.VSwitchText(spec)
+	if err != nil {
+		return nil, err
+	}
+	p.warnOfClusters(read, spec.Clusters)
+	p.warnOfVSwitches(read, others)
+	return &NewVSwitch{path: topology.VSwitchFile(p.root, spec.Name), text: text}, nil
+}
+
+// Save writes the file, which must not exist yet, and gives its path.
+func (n *NewVSwitch) Save() (string, error) { return n.path, project.WriteNew(n.path, n.text) }
 
 // released is the public addresses of those clusters that have some, and whether the project has each one's file.
 func (v *VSwitch) released(clusters []string) ([]Released, error) {

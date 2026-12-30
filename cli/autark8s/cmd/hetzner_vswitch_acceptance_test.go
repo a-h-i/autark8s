@@ -296,9 +296,9 @@ func TestHetznerVSwitchRefusal(t *testing.T) {
 		{"incomplete inventory", applyBlue, "name: blue\nvlan: 4012\nclusters: {}\n", "[{}]", "invalid or duplicate Robot vSwitch identity"},
 		{"unbound delete", cancelBlue, "name: blue\nvlan: 4012\nclusters: {}\n", "", "bound|provider_id|binding"},
 		{"in use", cancelBlue, ciBlue, "", "cluster|ci"},
-		{"missing clusters", applyBlue, boundBlue, "", "clusters must be an explicit map"},
+		{"missing clusters", applyBlue, boundBlue, "", "missing property 'clusters'"},
 		{"null clusters", applyBlue, boundBlue + "clusters: null\n", "", "nulls, aliases and merges are unsafe"},
-		{"wrong clusters", applyBlue, boundBlue + "clusters: [ci]\n", "", "cannot unmarshal !!seq"},
+		{"wrong clusters", applyBlue, boundBlue + "clusters: [ci]\n", "", "/clusters': expected object"},
 		{"unknown cluster", applyBlue, boundBlue + "clusters: {absent: {addresses: []}}\n", "", "absent"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

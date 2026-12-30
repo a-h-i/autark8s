@@ -20,7 +20,7 @@ import (
 
 	"gopkg.in/yaml.v3"
 
-	"github.com/a-h-i/autark8s/cli/internal/project"
+	"github.com/a-h-i/autark8s/cli/internal/model"
 	"github.com/a-h-i/autark8s/cli/internal/topology"
 )
 
@@ -52,9 +52,9 @@ func (files switchInputs) check() error {
 	return nil
 }
 
-func (files switchInputs) desired(root string, d *project.Declaration, servers []server) (map[int]string, error) {
+func (files switchInputs) desired(root string, clusters []string, servers []server) (map[int]string, error) {
 	hosts := map[string]bool{}
-	for _, c := range slices.Sorted(maps.Keys(d.Clusters)) {
+	for _, c := range clusters {
 		var cluster struct {
 			Hosts []yaml.Node
 		}
@@ -192,8 +192,8 @@ func (r robot) submit(ctx context.Context, out io.Writer, id int, diff membershi
 	return err
 }
 
-func (r robot) create(ctx context.Context, d *project.Declaration, rows []summary) (int, error) {
-	form := url.Values{"name": {d.Name}, "vlan": {strconv.Itoa(d.VLAN)}}
+func (r robot) create(ctx context.Context, name string, vlan int, rows []summary) (int, error) {
+	form := url.Values{"name": {name}, "vlan": {strconv.Itoa(vlan)}}
 	var n network
 	if err := r.request(ctx, http.MethodPost, "/vswitch", strings.NewReader(form.Encode()), &n); err != nil {
 		return 0, fmt.Errorf("creation %s: %w", outcome(err), err)
@@ -201,7 +201,7 @@ func (r robot) create(ctx context.Context, d *project.Declaration, rows []summar
 	if err := n.validate(); err != nil {
 		return 0, err
 	}
-	if n.Name != d.Name || n.VLAN != d.VLAN || *n.Cancelled || len(n.Server) != 0 || len(n.Subnet) != 0 {
+	if n.Name != name || n.VLAN != vlan || *n.Cancelled || len(n.Server) != 0 || len(n.Subnet) != 0 {
 		return 0, fmt.Errorf("unexpected created vSwitch details for ID %d", n.ID)
 	}
 	for _, s := range rows {
@@ -212,34 +212,95 @@ func (r robot) create(ctx context.Context, d *project.Declaration, rows []summar
 	return n.ID, nil
 }
 
-// CheckSyncable refuses a vSwitch whose declaration alone rules out a sync.
-func CheckSyncable(d *project.Declaration) error {
-	if d.ID == 0 && d.VLAN == 0 {
-		return fmt.Errorf("%s needs a vlan before creation", d.Name)
+// declaration is what a sync reads from the vSwitch's file.
+type declaration struct {
+	id, vlan int
+	clusters []string
+}
+
+func declared(v *model.VSwitch) (d declaration, err error) {
+	if d.id, err = v.ID(); err != nil {
+		return d, err
 	}
-	return nil
+	if d.vlan, err = v.VLAN(); err != nil {
+		return d, err
+	}
+	if _, err = v.Subnets(); err != nil {
+		return d, err
+	}
+	d.clusters, err = v.Clusters()
+	return d, err
+}
+
+// CheckSyncable refuses a vSwitch whose file alone rules out a sync.
+func CheckSyncable(name string, v *model.VSwitch) error {
+	d, err := declared(v)
+	if err == nil && d.id == 0 && d.vlan == 0 {
+		err = fmt.Errorf("%s needs a vlan before creation", name)
+	}
+	return err
 }
 
 // CheckDeletable refuses a vSwitch that the project's files rule out deleting.
-func CheckDeletable(root string, d *project.Declaration) error {
-	if d.ID == 0 {
-		return fmt.Errorf("%s lacks a provider_id binding", d.Name)
-	}
-	if len(d.Clusters) != 0 {
-		return fmt.Errorf("%s still has cluster references", d.Name)
-	}
-	return d.CheckConflicts(root, d.ID, 0)
-}
-
-func SyncSwitch(ctx context.Context, root, name string, out io.Writer, apply bool) error {
-	d, err := project.ReadSwitch(root, name)
+func CheckDeletable(name string, v *model.VSwitch) error {
+	id, err := v.ID()
 	if err != nil {
 		return err
 	}
-	defer d.Close()
-	if err := CheckSyncable(d); err != nil {
+	if id == 0 {
+		return fmt.Errorf("%s lacks a provider_id binding", name)
+	}
+	clusters, err := v.Clusters()
+	if err != nil {
 		return err
 	}
+	if len(clusters) != 0 {
+		return fmt.Errorf("%s still has cluster references", name)
+	}
+	return v.CheckConflicts(id, 0)
+}
+
+// reportNetwork prints what the refresh of the vSwitch's file changes.
+func reportNetwork(out io.Writer, path string, change model.NetworkChange) {
+	for _, m := range change.Moved {
+		fmt.Fprintf(out, "Warning: %s routing table %d -> %d, reapply affected node configuration\n", m.Subnet, m.From, m.To)
+	}
+	if !change.Changed() {
+		return
+	}
+	fmt.Fprintf(out, "Update %s VLAN %d -> %d\n", path, change.VLANWas, change.VLAN)
+	if change.SubnetsReplaced {
+		for _, s := range change.SubnetsWere {
+			fmt.Fprintf(out, "old subnet %s gateway %s\n", s.CIDR(), s.Gateway)
+		}
+		for _, s := range change.Subnets {
+			fmt.Fprintf(out, "new subnet %s gateway %s\n", s.CIDR(), s.Gateway)
+		}
+	}
+}
+
+// warn prints the line about what is wrong and not used, when there is one.
+func warn(out io.Writer, p *model.Project) {
+	if warning := p.Elsewhere(); warning != "" {
+		fmt.Fprintln(out, warning)
+	}
+}
+
+func SyncSwitch(ctx context.Context, root, name string, out, warnings io.Writer, apply bool) error {
+	p := model.Open(root)
+	v, err := p.VSwitch(name)
+	if err != nil {
+		return err
+	}
+	defer v.Close()
+	if err := CheckSyncable(name, v); err != nil {
+		return err
+	}
+	d, err := declared(v)
+	if err != nil {
+		return err
+	}
+	v.WarnUnused()
 	r, err := accountRobot(ctx, root)
 	if err != nil {
 		return err
@@ -249,37 +310,37 @@ func SyncSwitch(ctx context.Context, root, name string, out io.Writer, apply boo
 		return err
 	}
 	n := network{}
-	create := d.ID == 0
+	create := d.id == 0
 	if create {
 		for _, s := range rows {
-			if !*s.Cancelled && (s.Name == name || s.VLAN == d.VLAN) {
+			if !*s.Cancelled && (s.Name == name || s.VLAN == d.vlan) {
 				return fmt.Errorf("%s: Robot ID %d already exists with this name or VLAN, verify status and repair the binding or import explicitly", name, s.ID)
 			}
 		}
-		n.Name, n.VLAN = name, d.VLAN
+		n.Name, n.VLAN = name, d.vlan
 	} else {
-		n, err = r.resolve(ctx, rows, name, d.ID)
+		n, err = r.resolve(ctx, rows, name, d.id)
 		if err != nil {
 			return err
 		}
 	}
-	if err := d.CheckConflicts(root, n.ID, n.VLAN); err != nil {
+	if err := v.CheckConflicts(n.ID, n.VLAN); err != nil {
 		return err
 	}
 	var servers []server
-	if len(d.Clusters) > 0 || len(n.Server) > 0 {
+	if len(d.clusters) > 0 || len(n.Server) > 0 {
 		servers, err = r.servers(ctx)
 		if err != nil {
 			return err
 		}
 	}
 	files := switchInputs{}
-	wanted, err := files.desired(root, d, servers)
+	wanted, err := files.desired(root, d.clusters, servers)
 	if err != nil {
 		return err
 	}
 	if create {
-		fmt.Fprintf(out, "Create %s VLAN %d and save confirmed provider_id in %s\n", name, n.VLAN, d.Path)
+		fmt.Fprintf(out, "Create %s VLAN %d and save confirmed provider_id in %s\n", name, n.VLAN, v.Path())
 	} else {
 		n.summary.print(out)
 	}
@@ -287,11 +348,14 @@ func SyncSwitch(ctx context.Context, root, name string, out io.Writer, apply boo
 	if err != nil {
 		return err
 	}
-	changed, err := d.Refresh(out, n.VLAN, n.Subnet)
+	refresh, err := v.SetNetwork(n.VLAN, n.Subnet)
 	if err != nil {
 		return err
 	}
-	if len(d.Clusters) == 0 && len(n.Server) > 0 {
+	warn(warnings, p)
+	reportNetwork(out, v.Path(), refresh)
+	changed := refresh.Changed()
+	if len(d.clusters) == 0 && len(n.Server) > 0 {
 		fmt.Fprintln(out, "Warning: explicit empty clusters will disconnect all servers")
 	}
 	reportBatch(out, "Add", "", diff.add)
@@ -315,28 +379,32 @@ func SyncSwitch(ctx context.Context, root, name string, out io.Writer, apply boo
 	if err := files.check(); err != nil {
 		return err
 	}
-	if err := d.Prepare(); err != nil {
+	if err := v.Check(); err != nil {
 		return err
 	}
 	if create {
-		n.ID, err = r.create(ctx, d, rows)
+		n.ID, err = r.create(ctx, name, n.VLAN, rows)
 		if err != nil {
-			return fmt.Errorf("%w, verify Robot with list and status before retrying %s", err, d.Path)
+			return fmt.Errorf("%w, verify Robot with list and status before retrying %s", err, v.Path())
 		}
-		if err := d.CheckConflicts(root, n.ID, n.VLAN); err != nil {
+		if err := v.CheckConflicts(n.ID, n.VLAN); err != nil {
 			return fmt.Errorf("%w, verify created ID %d manually", err, n.ID)
 		}
 		fmt.Fprintf(out, "Created %s ID %d\n", name, n.ID)
 	}
 	if create || changed {
-		if err := d.Save(n.ID); err != nil {
-			return fmt.Errorf("Robot ID %d, cannot save %s, verify binding manually before retry: %w", n.ID, d.Path, err)
+		err := v.SetID(n.ID)
+		if err == nil {
+			err = v.Save()
+		}
+		if err != nil {
+			return fmt.Errorf("Robot ID %d, cannot save %s, verify binding manually before retry: %w", n.ID, v.Path(), err)
 		}
 	}
 	if len(diff.add)+len(diff.remove) == 0 {
 		return nil
 	}
-	if err := files.check(); err != nil {
+	if err := errors.Join(v.Check(), files.check()); err != nil {
 		return err
 	}
 	err = r.submit(ctx, out, n.ID, diff)
@@ -363,15 +431,21 @@ func alreadyCancelled(err error) bool {
 	return errors.As(err, &refused) && (refused.is(http.StatusConflict, "CONFLICT") || refused.is(http.StatusNotFound, "NOT_FOUND"))
 }
 
-func DeleteSwitch(ctx context.Context, root, name string, out io.Writer, apply bool) error {
-	d, err := project.ReadSwitch(root, name)
+func DeleteSwitch(ctx context.Context, root, name string, out, warnings io.Writer, apply bool) error {
+	p := model.Open(root)
+	v, err := p.VSwitch(name)
 	if err != nil {
 		return err
 	}
-	defer d.Close()
-	if err := CheckDeletable(root, d); err != nil {
+	defer v.Close()
+	if err := CheckDeletable(name, v); err != nil {
 		return err
 	}
+	id, err := v.ID()
+	if err != nil {
+		return err
+	}
+	v.WarnUnused()
 	r, err := accountRobot(ctx, root)
 	if err != nil {
 		return err
@@ -380,41 +454,42 @@ func DeleteSwitch(ctx context.Context, root, name string, out io.Writer, apply b
 	if err != nil {
 		return err
 	}
-	n, err := r.resolve(ctx, rows, name, d.ID)
+	n, err := r.resolve(ctx, rows, name, id)
 	if err != nil {
 		return err
 	}
+	warn(warnings, p)
 	n.print(out)
 	for _, m := range n.Server {
 		if m.Status != "ready" {
 			fmt.Fprintf(out, "Warning: server %d reports %s. Immediate cancellation includes this server.\n", m.Number, m.Status)
 		}
 	}
-	fmt.Fprintf(out, "Cancel %s ID %d immediately and delete %s after confirmation\n", name, d.ID, d.Path)
+	fmt.Fprintf(out, "Cancel %s ID %d immediately and delete %s after confirmation\n", name, id, v.Path())
 	if !apply {
 		return nil
 	}
-	if err := d.Prepare(); err != nil {
+	if err := v.Check(); err != nil {
 		return err
 	}
-	err = r.request(ctx, http.MethodDelete, switchPath(d.ID), strings.NewReader("cancellation_date=now"), nil)
+	err = r.request(ctx, http.MethodDelete, switchPath(id), strings.NewReader("cancellation_date=now"), nil)
 	var cancelled bool
 	var unread error
 	if err == nil || alreadyCancelled(err) {
-		cancelled, unread = r.confirmed(ctx, d.ID, name)
+		cancelled, unread = r.confirmed(ctx, id, name)
 	}
 	if unread != nil {
-		return fmt.Errorf("cancellation unconfirmed for ID %d, kept %s, verify in Robot: %w", d.ID, d.Path, unread)
+		return fmt.Errorf("cancellation unconfirmed for ID %d, kept %s, verify in Robot: %w", id, v.Path(), unread)
 	}
 	if err != nil && !cancelled {
-		return fmt.Errorf("cancellation %s for ID %d, verify in Robot before retry: %w", outcome(err), d.ID, err)
+		return fmt.Errorf("cancellation %s for ID %d, verify in Robot before retry: %w", outcome(err), id, err)
 	}
 	if !cancelled {
-		return fmt.Errorf("cancellation unconfirmed for ID %d, kept %s, verify in Robot", d.ID, d.Path)
+		return fmt.Errorf("cancellation unconfirmed for ID %d, kept %s, verify in Robot", id, v.Path())
 	}
-	if err := d.Remove(); err != nil {
-		return fmt.Errorf("cancelled ID %d, review %s manually: %w", d.ID, d.Path, err)
+	if err := v.Delete(); err != nil {
+		return fmt.Errorf("cancelled ID %d, review %s manually: %w", id, v.Path(), err)
 	}
-	fmt.Fprintf(out, "Cancelled ID %d and removed %s\n", d.ID, d.Path)
+	fmt.Fprintf(out, "Cancelled ID %d and removed %s\n", id, v.Path())
 	return nil
 }
