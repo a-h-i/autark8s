@@ -4,6 +4,7 @@
 package project
 
 import (
+	"context"
 	"crypto/ecdsa"
 	"crypto/ed25519"
 	"crypto/elliptic"
@@ -371,5 +372,28 @@ func TestAdminSSHKeysNamesTheLineOfBrokenSettings(t *testing.T) {
 	_, err := AdminSSHKeys(root)
 	if want := "cannot read settings in autark8s.yaml near line 2"; err == nil || err.Error() != want {
 		t.Fatalf("got %v, want %s", err, want)
+	}
+}
+
+func TestRemoveAdminUnderACommentedKeyLeavesAFileThatReads(t *testing.T) {
+	root := t.TempDir()
+	writeProjectFile(t, root, File, "admins: # who\n  ada:\n    ssh_key: "+testKey("ssh-ed25519", 1)+"\n")
+	if removed, err := RemoveAdmin(context.Background(), envOf(t, root), "ada"); err != nil || !removed.Removed {
+		t.Fatalf("removed %v, %v", removed.Removed, err)
+	}
+	if have, err := ReadSettings(root); err != nil || len(have.Admins) != 0 {
+		t.Errorf("admins %v, %v", have.Admins, err)
+	}
+}
+
+func TestRemoveAdminWritesNothingForAnAdminAMergeGives(t *testing.T) {
+	root := t.TempDir()
+	text := "x-team: &team\n  ada:\n    ssh_key: " + testKey("ssh-ed25519", 1) + "\nadmins:\n  <<: *team\n"
+	writeProjectFile(t, root, File, text)
+	if removed, err := RemoveAdmin(context.Background(), envOf(t, root), "ada"); err == nil || removed.Removed {
+		t.Errorf("removed %v, %v", removed.Removed, err)
+	}
+	if after, _ := os.ReadFile(filepath.Join(root, File)); string(after) != text {
+		t.Errorf("the file changed:\n%s", after)
 	}
 }

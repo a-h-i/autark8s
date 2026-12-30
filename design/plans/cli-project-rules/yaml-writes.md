@@ -2,7 +2,7 @@
 
 Status: approved 2026-12-30 (the maintainer decided the shape; two design reviews)
 
-Iteration 7 of [the plan](design.md#the-iterations), for [#1834](https://github.com/a-h-i/autark8s/issues/1834). It also carries iterations 4 to 6. What the maintainer decided, in his words, is in [decisions.md](decisions.md#the-yaml-layer-and-the-facade). Nothing here is built.
+Iteration 7 of [the plan](design.md#the-iterations), for [#1834](https://github.com/a-h-i/autark8s/issues/1834). It also carries iterations 4 to 6. What the maintainer decided, in his words, is in [decisions.md](decisions.md#the-yaml-layer-and-the-facade). Of it, [the base layer](#1-the-base-layer-cliinternalyamledit) is built, with `admin remove` on it. The rest is not.
 
 ```mermaid
 flowchart TB
@@ -22,6 +22,8 @@ flowchart TB
 ```
 
 ## 1. The base layer: `cli/internal/yamledit`
+
+Built: `cli/internal/yamledit/file.go`.
 
 It reads YAML, holds it, changes it and writes it, on `go.yaml.in/yaml/v4`, with one set of load and dump options in one place. Nothing of autark8s is in it.
 
