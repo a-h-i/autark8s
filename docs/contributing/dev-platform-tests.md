@@ -353,12 +353,13 @@ What they don't prove:
 
 ### The `volumes` stage
 
-`tests/e2e/run volumes` runs `cluster` with a data disk on the worker, so the small cluster runs TopoLVM, then makes a volume and removes it. Use it for a change to TopoLVM's manifests, to how a data disk becomes a volume group, or to the storage classes `cluster sync` writes. It needs what `cluster` needs. Allow about 25 minutes: what it adds to the cluster stage takes under a minute.
+`tests/e2e/run volumes` runs `cluster` with a data disk on the worker, so the small cluster runs TopoLVM, then makes a volume, tries what TopoLVM's node service account may write, and removes the volume. Use it for a change to TopoLVM's manifests, to how a data disk becomes a volume group, or to the storage classes `cluster sync` writes. It needs what `cluster` needs. Allow about 25 minutes: what it adds to the cluster stage takes under a minute.
 
 | `--break` | What passes                                                                                                | What the break changes                      |
 | --------- | ---------------------------------------------------------------------------------------------------------- | ------------------------------------------- |
 | `ready`   | lvmd is ready on the worker, and the node publishes the data disk's free space.                            | Takes lvmd off the worker.                  |
 | `create`  | A claim of the class `any-disk` is bound, its pod keeps a file on it, and the node has one logical volume. | Cordons the worker.                         |
+| `scope`   | TopoLVM's node service account may write its own node's Node and volumes, and is refused another node's.   | Deletes the volumes policy's binding.       |
 | `remove`  | The volume and its logical volume go with the claim.                                                       | Sets the volume's reclaim policy to Retain. |
 | `archive` | No new LVM archive or backup file is in the worker's `/tmp`.                                               | Sets `LVM_SYSTEM_DIR=/tmp` on lvmd.         |
 | `log`     | lvmd logged the volume it made and the one it removed, and no error.                                       | Asks for a volume larger than the disk.     |

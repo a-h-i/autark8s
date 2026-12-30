@@ -1,0 +1,60 @@
+# The chart lets the service account topolvm-node write every Node and every LogicalVolume. These policies
+# leave it those of the node its pod runs on, which the API server reads from the pod's token.
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicy
+metadata:
+  name: topolvm-node-own-node
+spec:
+  failurePolicy: Fail
+  matchConstraints:
+    resourceRules:
+      - apiGroups: [""]
+        apiVersions: ["*"]
+        resources: ["nodes"]
+        operations: ["UPDATE"]
+  matchConditions:
+    - name: topolvm-node
+      expression: request.userInfo.username == "system:serviceaccount:topolvm-system:topolvm-node"
+  validations:
+    - expression: request.name in request.userInfo.?extra["authentication.kubernetes.io/node-name"].orValue([])
+      message: topolvm-node may change only the Node its pod runs on
+    - expression: object.?spec == oldObject.?spec
+      message: topolvm-node may not change a Node's spec, which holds its taints
+    - expression: object.metadata.?ownerReferences == oldObject.metadata.?ownerReferences
+      message: topolvm-node may not change a Node's owner references
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicyBinding
+metadata:
+  name: topolvm-node-own-node
+spec:
+  policyName: topolvm-node-own-node
+  validationActions: ["Deny"]
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicy
+metadata:
+  name: topolvm-node-own-volumes
+spec:
+  failurePolicy: Fail
+  matchConstraints:
+    resourceRules:
+      - apiGroups: ["topolvm.io"]
+        apiVersions: ["*"]
+        resources: ["logicalvolumes", "logicalvolumes/status"]
+        operations: ["CREATE", "UPDATE", "DELETE"]
+  matchConditions:
+    - name: topolvm-node
+      expression: request.userInfo.username == "system:serviceaccount:topolvm-system:topolvm-node"
+  validations:
+    - expression: >-
+        [object, oldObject].all(volume, volume == null || volume.spec.nodeName in request.userInfo.?extra["authentication.kubernetes.io/node-name"].orValue([]))
+      message: topolvm-node may change only the LogicalVolumes of the node its pod runs on
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicyBinding
+metadata:
+  name: topolvm-node-own-volumes
+spec:
+  policyName: topolvm-node-own-volumes
+  validationActions: ["Deny"]
