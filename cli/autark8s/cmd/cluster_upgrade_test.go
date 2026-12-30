@@ -61,6 +61,7 @@ func newUpgradeProject(t *testing.T) upgradeProject {
 	tooltest.RuntimeDir(t)
 	stubTool(t, "sops", "#!/bin/sh\ncase \"$*\" in "+tooltest.TalosCA(t)+" *) exit 1 ;; esac\n")
 	stubTool(t, "talosctl", `#!/bin/sh
+talosconfig=$2
 shift 2
 case "$*" in
 *"get services"*) . `+p.answers+`/services-$2; exit ;;
@@ -105,6 +106,22 @@ func (p upgradeProject) replay(t *testing.T, which, run string) {
 	t.Helper()
 	r := recording(t, run)
 	p.script(t, which, p.output(t, which+".out", r.Stdout, 1)+p.output(t, which+".err", r.Stderr, 2)+"exit "+strconv.Itoa(r.Exit)+"\n")
+}
+
+// lose makes the node at address gone: an upgrade-k8s that takes its kubeconfig from it fails, as from --nodes or else the talosconfig.
+func (p upgradeProject) lose(t *testing.T, address string) {
+	t.Helper()
+	for _, which := range []string{"dry", "upgrade"} {
+		script, err := os.ReadFile(filepath.Join(p.answers, which))
+		if err != nil {
+			t.Fatal(err)
+		}
+		p.script(t, which, `node=$(grep -A1 'nodes:' "$talosconfig" | tail -n 1 | tr -d ' -')
+previous=
+for arg; do [ "$previous" != --nodes ] || node=$arg; previous=$arg; done
+[ "$node" != `+address+` ] || { echo "rpc error: connection to `+address+` refused" >&2; exit 1; }
+`+string(script))
+	}
 }
 
 // cut is the recorded standard output of run up to and with its nth line that holds mark.
@@ -170,8 +187,8 @@ func (p upgradeProject) gone(t *testing.T) {
 }
 
 const (
-	dryCall     = "upgrade-k8s --to v1.37.4 --dry-run"
-	upgradeCall = "upgrade-k8s --to v1.37.4"
+	dryCall     = "upgrade-k8s --nodes 127.0.0.1 --to v1.37.4 --dry-run"
+	upgradeCall = "upgrade-k8s --nodes 127.0.0.1 --to v1.37.4"
 	unchanged   = "small's Kubernetes version is unchanged"
 )
 
@@ -472,5 +489,13 @@ func TestUpgradeRefusesAClusterWithNoKubernetesVersion(t *testing.T) {
 	}
 	if got := p.calls(t); got != nil {
 		t.Errorf("talosctl ran %q", got)
+	}
+}
+
+func TestAnUpgradeStartsWithTheFirstControlPlaneLost(t *testing.T) {
+	p := newUpgradeProject(t)
+	p.lose(t, "10.32.1.10")
+	if out, err := p.upgrade(t, noTerminal(), "--apply"); err != nil {
+		t.Fatalf("%v:\n%s", err, out)
 	}
 }

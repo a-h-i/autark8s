@@ -29,7 +29,7 @@ const stopDelay = 5 * time.Second
 
 var errLimit = errors.New("a step took too long")
 
-// Run is one upgrade of a cluster's Kubernetes to Version, with a talosconfig that names one control plane.
+// Run is one upgrade of a cluster's Kubernetes to Version, with a talosconfig whose endpoint is the cluster's API name.
 type Run struct {
 	Env                  tool.Env
 	Talosconfig, Version string
@@ -48,7 +48,8 @@ func (r Run) Do(ctx context.Context, dryRun bool) (Progress, error) {
 	ctx, cancel := context.WithCancelCause(ctx)
 	defer cancel(nil)
 
-	args := []string{"--talosconfig", r.Talosconfig, "upgrade-k8s", "--to", r.Version}
+	// The control plane that takes the connection gives the kubeconfig, so no particular one has to be up.
+	args := []string{"--talosconfig", r.Talosconfig, "upgrade-k8s", "--nodes", "127.0.0.1", "--to", r.Version}
 	if dryRun {
 		args = append(args, "--dry-run")
 	}

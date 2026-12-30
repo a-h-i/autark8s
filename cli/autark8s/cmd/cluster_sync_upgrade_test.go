@@ -565,3 +565,14 @@ func TestSyncWaitsForTalosctlWhenTheReaderOfItsOutputIsGone(t *testing.T) {
 		t.Error("the command ended before talosctl did")
 	}
 }
+
+func TestASyncUpgradesWithTheFirstControlPlaneLost(t *testing.T) {
+	p := behindAMinor(t)
+	p.silence(cp1)
+	p.cluster().lose(t, "10.32.1.10")
+	out, err := p.sync(t, noTerminal(), "--apply")
+	if err != nil {
+		t.Fatalf("%v:\n%s", err, out)
+	}
+	contains(t, out, "upgraded ci to Kubernetes v1.37.4: now the plan's changes\n")
+}

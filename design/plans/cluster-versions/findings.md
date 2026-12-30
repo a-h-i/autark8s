@@ -229,5 +229,14 @@ A spike on 2026-12-30 for iteration 13, on the dev platform's VMs with the CLI o
 Read in the source on 2026-12-30 for iteration 13. Nothing here was run.
 
 - **TopoLVM deletes storage claims when a Node object is deleted.** `topolvm-node` puts the finalizer `topolvm.io/node` on its Node, and on the Node's deletion the controller deletes the claims selected to that node, also where the data disk outlived the VM ([research](../../research/topolvm.md#a-node-that-is-deleted)). The clean-up runs in one controller pod; if that pod ran on the lost node, the deletion waits for it to be scheduled elsewhere.
-- **An upgrade can't start when the file's first control plane is the lost one.** The `talosconfig` that `cluster upgrade` and `cluster sync` give `talosctl` names the cluster's first control plane (`cli/internal/access/access.go`, `Talosconfig`), and `talosctl upgrade-k8s` takes its kubeconfig from that node. Every spike lost the third control plane.
 - **Not verified:** that only nodes with a data disk carry the finalizer.
+
+## An upgrade with the file's first control plane lost
+
+Run on 2026-12-30 on the dev platform's VMs, three control planes and a worker on v1.37.3, the file on v1.37.4, the lost VM undefined or suspended. Raw output is in `work/reports/iteration-13/` of the branch's worktree.
+
+- **The fault:** with the first control plane lost, `cluster upgrade` exits 1 at `talosctl`'s first call, also after `kubectl delete node`. With the third lost and its Node deleted, it exits 0. A `cluster sync` that upgrades does the same.
+- **The cause:** `talosctl upgrade-k8s` takes its kubeconfig from the node it is given, which was the talosconfig's, the first control plane.
+- **The fix:** the node is `127.0.0.1`, so the control plane that takes the connection answers, as `cluster kubeconfig` has it. An upgrade with `--apply` and the sync that then made the lost node again passed.
+- **While Kubernetes lists a lost control plane,** the upgrade still fails on it, whichever it is.
+- **Still the first control plane:** the default node of `cluster talosconfig`, so a `talosctl` command without `--nodes` goes to it, and the node of OpenTofu's `talos_cluster`.
