@@ -13,14 +13,13 @@ Iteration 10 of [the plan](../design.md#10-retention-stated-in-the-project). Wha
 
 No command and no flag is new. What the design left open here is under [Choices made](#choices-made).
 
-| Command                                                                                           | The periods of every cluster that runs LGTM                                   | Writes              |
-| ------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------- | ------------------- |
-| `cluster sync` of any cluster, `cluster signal add` and `remove`, `observability set` and `unset` | brought in line with what is stated                                           | as today, on a yes  |
-| `cluster sync --files-only`, `cluster add`                                                        | the same                                                                      | as today, at once   |
-| `cluster component add <ingest> app:lgtm`                                                         | made                                                                          | as today, at once   |
-| `cluster component add <cluster> app:arc-runners`                                                 | the cluster's topology file gets its periods, and the rest is brought in line | as today, at once   |
-| `cluster sync --check`, `autark8s check`                                                          | compared; fails and names each file that is behind                            | nothing             |
-| `autark8s update` to v0.3.0                                                                       | made, with the 14 days of a cluster `ci`                                      | as each update step |
+| Command                                                                                           | The periods of every cluster that runs LGTM        | Writes              |
+| ------------------------------------------------------------------------------------------------- | -------------------------------------------------- | ------------------- |
+| `cluster sync` of any cluster, `cluster signal add` and `remove`, `observability set` and `unset` | brought in line with what is stated                | as today, on a yes  |
+| `cluster sync --files-only`, `cluster add`                                                        | the same                                           | as today, at once   |
+| `cluster component add <ingest> app:lgtm`                                                         | made                                               | as today, at once   |
+| `cluster sync --check`, `autark8s check`                                                          | compared; fails and names each file that is behind | nothing             |
+| `autark8s update` to v0.3.0                                                                       | made, with the 14 days of a cluster `ci`           | as each update step |
 
 ## Scenarios
 
@@ -111,24 +110,6 @@ A period is a Prometheus duration of 24 hours or more. `1.5d` is none. The other
 - **And** `ci` states 14 days of metrics and logs in its topology file, also when its Alloy is kept by hand, and the rest of that file is as I wrote it
 - **And** my patch is left in place, and named with the key that now states it
 
-**9. The CI runners' starter gives its cluster shorter periods and no traces**
-
-- **Given** the cluster `build`, which can take the CI runners
-- **When** I run `autark8s cluster component add build app:arc-runners`
-- **Then** its topology file is as the table says, the rest of the file is as I wrote it, and the command says what it changed there
-- **And** its files follow in the same run, so a sync afterwards changes nothing. A period this shortens gets the info line of scenario 5
-
-| The file has under `telemetry`                                | Afterwards                                                     |
-| ------------------------------------------------------------- | -------------------------------------------------------------- |
-| `signals: [metrics, logs, audit]`, as `cluster add` writes it | the same signals, and 14 days of metrics and of logs           |
-| `signals: [metrics, logs, traces]`                            | `signals: [metrics, logs]`, and 14 days of metrics and of logs |
-| 60 days of logs                                               | still 60 days of logs, and 14 days of metrics                  |
-
-- **When** I add traces or change a period later, and run the same command again
-- **Then** nothing changes, as the cluster has the component already
-- **When** I take the component out of the cluster
-- **Then** `telemetry` stays as it is
-
 ## Choices made
 
 The maintainer approved these on 2026-12-30.
@@ -164,6 +145,7 @@ The approval covers these too. They were found by reading, not by a run. The spe
 - **"Build the same manifests", from [the outline](../outline.md).** It was written for iterations 1 to 4. Here the periods leave the HelmReleases on purpose, so the manifests differ. Scenarios 1 and 8 hold the periods in force instead.
 - **`retention set`:** iteration 12. Here a person edits the file and syncs.
 - **Forever, and a period for a single host:** decided against.
+- **Periods for a cluster that gets the CI runners.** Adding `app:arc-runners` changes nothing in a cluster's `telemetry`: its periods and signals are the operator's judgement.
 - **A period of its own for a writer from another project.** It has the clusters' periods, or a patch as today.
 - **A patch that sets a HelmRelease's `valuesFrom`.** It would take the periods away. No starter or runbook has one; the design watches it.
 - **The update stopping on a patch of Loki's audit rules.** The design names it, but a v0.2 project states no audit period, so no tenant needs a rule of its own then.
@@ -180,7 +162,6 @@ With the pinned `kustomize`, `flux-operator` and `yq`, at `68680770`. The input 
 | 4 to 6   | Not run: the keys do not exist. Three of today's tenant tests ran on the helpers these need: a cluster added, one that goes, and an ingest that moves away from LGTM. They pass                                                                                                    |
 | 7        | A JSON patch that adds `prod` builds with the empty maps, in Mimir and in Loki; for Mimir it fails without them. For Mimir, laid over the rendered values it wins. Patches of the three default periods build. The patches of the audit rules and of Tempo's defaults were not run |
 | 8        | One test of `tenants-update-acceptance` ran on a v0.2 project with LGTM, and passes. It is the shape needed                                                                                                                                                                        |
-| 9        | Not run. The tests of today add LGTM through the same command, and change the signals of a cluster through `cluster signal`                                                                                                                                                        |
 | Choice 7 | `replace` on the hosts' period in Mimir and in Loki, and on the first audit rule, builds today and fails with the empty maps                                                                                                                                                       |
 
 **What does not exist yet, and comes with the acceptance tests:**
@@ -194,7 +175,7 @@ All run on files. They read the periods in force, not the names of the derived f
 
 | Scenarios | File                                                           | Level                                                                                        |
 | --------- | -------------------------------------------------------------- | -------------------------------------------------------------------------------------------- |
-| 1 to 7, 9 | `cli/autark8s/cmd/retention_acceptance_test.go`                | Go, through the CLI: its output and files, and the offline render where a period is in force |
+| 1 to 7    | `cli/autark8s/cmd/retention_acceptance_test.go`                | Go, through the CLI: its output and files, and the offline render where a period is in force |
 | 8         | `mise-tasks/tests/manage-projects/retention-update-acceptance` | bats, with the updater and the v0.2 project with LGTM, then the render                       |
 
 **The fixture and the reference project.** `fixture-projects/forgejo` states the 14 days of `ci` in the builder's change, and a case of scenario 1 holds that today's periods are in force there. `examples/reference` is on v0.2.5, whose CLI does not know the key, so it gets the 14 days from its own `autark8s update` in the pull request the release opens. No test here can show that earlier.
@@ -222,5 +203,4 @@ Each is looked at on the dev platform's `full` stage (`tests/e2e/run full`), in 
 2. The info line for a shorter period, and for a cluster that is gone.
 3. The `full` stage's result, with what each store reports.
 4. A v0.2 project before and after the update: the periods in force for every tenant, side by side.
-5. A cluster that gets the CI runners: the command's output, and its topology file before and after.
-6. The tenant runbook without its patches of three stores, and the release note.
+5. The tenant runbook without its patches of three stores, and the release note.

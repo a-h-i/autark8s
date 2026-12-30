@@ -81,10 +81,11 @@ The decisions behind [a cluster's Alloy](../../observability/observability.md#wh
 - **Why:** cutting retention, and the data with it, is a valid thing to want.
 - **Rejected:** refusing without a flag, which would stop every script that syncs.
 
-### The CI runners' starter states its periods
+### A starter never changes a cluster's telemetry
 
-- **Decided (maintainer, 2026-12-30):** adding `app:arc-runners` to a cluster writes 14 days of metrics and logs into its topology file, where the file states none, and takes `traces` out of its signals. The platform still names no cluster, and the update still goes by the name `ci` for projects of today.
-- **Why:** a new project that takes the CI starter gets the periods the platform gave a cluster `ci`, stated where a person sees and changes them.
+- **Decided (maintainer, 2026-12-30):** adding a component, `app:arc-runners` included, changes nothing in a cluster's `telemetry`.
+- **Why:** no `cluster component add` edits a topology file, and the periods and signals of a CI cluster are the operator's judgement.
+- **Rejected:** the runners' starter writing 14 days of metrics and logs, and taking `traces` out of the signals.
 
 ### Traces can be overridden for a cluster
 
