@@ -7,11 +7,21 @@ package topology
 import (
 	"errors"
 	"fmt"
+	"maps"
 	"net/netip"
 	"slices"
 
 	"github.com/a-h-i/autark8s/cli/internal/yamledit"
 )
+
+// The VLAN IDs a vSwitch may have.
+const (
+	minVLAN = 4000
+	maxVLAN = 4091
+)
+
+// ValidVLAN says whether a vSwitch may have the VLAN ID.
+func ValidVLAN(vlan int) bool { return vlan >= minVLAN && vlan <= maxVLAN }
 
 // VSwitchParts are the top-level fields of a vSwitch file.
 var VSwitchParts = []string{"name", "provider_id", "vlan", "subnets", "clusters"}
@@ -50,12 +60,115 @@ func CheckSubnets(subnets []Subnet) error {
 	return nil
 }
 
+// KeepOrder is the routed subnets, those the file has first and in its order, as their positions set the routing tables.
+func KeepOrder(had, routed []Subnet) []Subnet {
+	remaining := map[string]Subnet{}
+	for _, s := range routed {
+		remaining[s.CIDR()] = s
+	}
+	ordered := []Subnet{}
+	for _, list := range [][]Subnet{had, routed} {
+		for _, s := range list {
+			if now, ok := remaining[s.CIDR()]; ok {
+				ordered = append(ordered, now)
+				delete(remaining, s.CIDR())
+			}
+		}
+	}
+	return ordered
+}
+
+// RoutingTables is the routing table of each IPv4 subnet.
+func RoutingTables(subnets []Subnet) map[string]int {
+	tables := map[string]int{}
+	for _, s := range subnets {
+		if ip, _ := netip.ParseAddr(s.IP); ip.Is4() {
+			tables[s.CIDR()] = 210 + len(tables)
+		}
+	}
+	return tables
+}
+
+// CheckAddresses refuses a cluster's address block that is not an aligned IPv4 block inside one of the subnets.
+func CheckAddresses(blocks map[string][]AddressBlock, subnets []Subnet) error {
+	for _, c := range slices.Sorted(maps.Keys(blocks)) {
+		for _, b := range blocks[c] {
+			block, err := netip.ParsePrefix(fmt.Sprintf("%s/%d", b.IP, b.Prefix))
+			if err != nil || !block.Addr().Is4() || block.Masked() != block || !slices.ContainsFunc(subnets, func(s Subnet) bool {
+				p, _ := netip.ParsePrefix(s.CIDR())
+				return p.Bits() <= block.Bits() && p.Contains(block.Addr())
+			}) {
+				return fmt.Errorf("%s assigned address %s outside refreshed subnets", c, b.IP)
+			}
+		}
+	}
+	return nil
+}
+
+// CheckConflicts refuses a provider_id, VLAN or cluster that one of the other vSwitches has; 0 is no ID and no VLAN.
+func CheckConflicts(others []VSwitch, id, vlan int, clusters []string) error {
+	for _, o := range others {
+		if id != 0 && o.ProviderID == id {
+			return fmt.Errorf("provider_id %d already belongs to %s", id, o.Name)
+		}
+		if vlan != 0 && o.VLAN == vlan {
+			return fmt.Errorf("VLAN %d already belongs to %s", vlan, o.Name)
+		}
+		for _, c := range clusters {
+			if o.Clusters[c] {
+				return fmt.Errorf("cluster %s already belongs to %s", c, o.Name)
+			}
+		}
+	}
+	return nil
+}
+
+// PlaceVSwitch refuses what a new vSwitch would share with another, and gives its VLAN: the lowest free one for 0.
+func PlaceVSwitch(others []VSwitch, name string, id, vlan int, clusters []string) (int, error) {
+	vlans := map[int]string{}
+	for _, other := range others {
+		if id != 0 && other.Name == name {
+			return 0, fmt.Errorf("%s already exists", name)
+		}
+		if id != 0 && other.ProviderID == id {
+			return 0, fmt.Errorf("provider_id %d already belongs to %s", id, other.Name)
+		}
+		vlans[other.VLAN] = other.Name
+		if err := CheckNotOn(other, clusters); err != nil {
+			return 0, err
+		}
+	}
+	if vlan != 0 {
+		if other, taken := vlans[vlan]; taken {
+			return 0, fmt.Errorf("vlan %d is vSwitch %s's", vlan, other)
+		}
+		return vlan, nil
+	}
+	for free := minVLAN; free <= maxVLAN; free++ {
+		if _, taken := vlans[free]; !taken {
+			return free, nil
+		}
+	}
+	return 0, fmt.Errorf("every VLAN from %d to %d is taken", minVLAN, maxVLAN)
+}
+
+// CheckNewVSwitch refuses a new vSwitch's name, its VLAN when one is asked for, and its clusters' names.
+func CheckNewVSwitch(name string, vlan int, clusters []string) error {
+	if err := CheckName(VSwitchKind, name); err != nil {
+		return err
+	}
+	if vlan != 0 && !ValidVLAN(vlan) {
+		return fmt.Errorf("vlan %d: must be %d to %d", vlan, minVLAN, maxVLAN)
+	}
+	return CheckNewClusters(clusters)
+}
+
 // RuleError is a fault the schema does not describe, so `autark8s check` does not list it.
 type RuleError struct{ message string }
 
 func (e *RuleError) Error() string { return e.message }
 
-// CheckNoIndirection refuses a null, alias or merge in the named fields of a vSwitch file, or anywhere in it with none named.
+// CheckNoIndirection refuses a null, alias or merge in or giving the named fields of a vSwitch file, or anywhere in it with none named.
 func CheckNoIndirection(raw []byte, parts ...string) error {
 	file, err := yamledit.Parse(raw)
 	if err != nil {
@@ -66,7 +179,11 @@ func CheckNoIndirection(raw []byte, parts ...string) error {
 	if len(parts) > 0 {
 		nodes = nodes[:0]
 		for _, part := range parts {
-			nodes = append(nodes, root.Get(part))
+			node := root.Get(part)
+			if node.Exists() && node.Shared() {
+				return &RuleError{fmt.Sprintf("invalid vSwitch YAML: %s comes from a merge, which is unsafe for clusters or provider fields", part)}
+			}
+			nodes = append(nodes, node)
 		}
 	}
 	return CheckNodes(nodes...)
@@ -90,6 +207,9 @@ func CheckParts(path string, raw []byte, parts ...string) error {
 	if _, err := validate(path, raw, schema("vswitch", parts...)); err != nil {
 		return err
 	}
+	if err := checkIntegers(raw, parts); err != nil {
+		return fmt.Errorf("%s: %w", path, err)
+	}
 	if !slices.Contains(parts, "subnets") {
 		return nil
 	}
@@ -105,6 +225,27 @@ func CheckParts(path string, raw []byte, parts ...string) error {
 	}
 	if err != nil {
 		return fmt.Errorf("%s: %w", path, &RuleError{err.Error()})
+	}
+	return nil
+}
+
+// checkIntegers refuses a provider_id or vlan written as another number, such as 1e3, which the schema takes.
+func checkIntegers(raw []byte, parts []string) error {
+	file, err := yamledit.Parse(raw)
+	if err != nil {
+		return err
+	}
+	for _, part := range []string{"provider_id", "vlan"} {
+		if !slices.Contains(parts, part) {
+			continue
+		}
+		var value any
+		if err := file.Docs()[0].Get(part).Decode(&value); err != nil {
+			return err
+		}
+		if _, float := value.(float64); float {
+			return &RuleError{"invalid " + part + ": write it as an integer"}
+		}
 	}
 	return nil
 }

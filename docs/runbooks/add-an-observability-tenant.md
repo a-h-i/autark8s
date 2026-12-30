@@ -34,10 +34,10 @@ For a cluster of this project and for the hosts, nothing has to be edited here. 
    autark8s cluster sync <observability-cluster> --files-only
    ```
 
-5. **Its retention,** only where it differs from 30 days of logs and metrics and 14 days of traces (Loki retains `{log_type="audit"}` streams for `8760h`, 1 year, across tenants): patch the `mimir`, `loki`, or `tempo` `HelmRelease` in `kubernetes/<observability-cluster>/apps/lgtm/kustomization.yaml` (as [Observability](../capabilities/observability.md#how-it-works) shows for `max_global_series_per_user`).
-   - **Mimir:** `spec.values.runtimeConfig.overrides.<tenant>.compactor_blocks_retention_period` (default `30d`).
-   - **Loki:** `spec.values.loki.runtimeConfig.overrides.<tenant>.retention_period` (default `720h`, 30 days).
-   - **Tempo:** `spec.values.tempo.per_tenant_overrides.<tenant>.compaction.block_retention` (default `336h`, 14 days via `spec.values.tempo.retention`). A Tempo per-tenant block replaces `overrides.defaults` wholesale for that tenant, so also include `metrics_generator.processors: [service-graphs, span-metrics]` in the tenant's entry.
+5. **How long it is kept,** only where that differs from [the project's periods](../project/settings.md#observabilityretention):
+   - **A cluster of this project:** state it in [`telemetry.retention`](../project/topology.md#telemetryretention-how-long-a-clusters-signals-are-kept) of its topology file, before you run the command of step 3.
+   - **The hosts:** `observability.retention.hosts` in `autark8s.yaml`, then the command of 4.
+   - **A writer from another project** has the periods of `observability.retention.clusters`.
 
 ## 3. In the writer
 

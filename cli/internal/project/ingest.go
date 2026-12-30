@@ -7,12 +7,12 @@ package project
 import (
 	"errors"
 	"fmt"
+	"maps"
 	"path"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
-
-	"gopkg.in/yaml.v3"
 
 	"github.com/a-h-i/autark8s/cli/internal/kustomization"
 	"github.com/a-h-i/autark8s/cli/internal/topology"
@@ -31,9 +31,9 @@ const (
 // Ingest is where the project's telemetry goes: observability.ingest of autark8s.yaml. The zero value is no ingest.
 type Ingest struct {
 	// Cluster is the project's cluster that is the ingest; empty when the ingest is outside the project.
-	Cluster string
+	Cluster string `yaml:"cluster,omitempty"`
 	// URL is the address as stated; empty for the cluster's own name.
-	URL string
+	URL string `yaml:"url,omitempty"`
 }
 
 // Stated says the project has an ingest.
@@ -75,24 +75,24 @@ func (i Ingest) checkURL() error {
 // ReadIngest reads the project's ingest. It refuses a value it does not understand, and a project that has not moved to
 // observability.ingest.
 func ReadIngest(root string) (Ingest, error) {
-	return readIngest(root, ParseIngest)
-}
-
-// ReadReplacedIngest is ReadIngest for a command that states the ingest anew: the cluster's name it replaces is not judged.
-func ReadReplacedIngest(root string) (Ingest, error) {
-	return readIngest(root, parseReplacedIngest)
-}
-
-func readIngest(root string, parse func(*yaml.Node) (Ingest, error)) (Ingest, error) {
-	section, err := readObservability(root)
+	settings, err := openSettings(root)
 	if err != nil {
 		return Ingest{}, err
 	}
-	ingest, err := parse(section)
+	ingest, err := ParseIngest(settings)
 	if err != nil {
 		return Ingest{}, fmt.Errorf("%s: %w", File, err)
 	}
-	return ingest, checkMoved(root, section, ingest)
+	return ingest, checkMoved(root, settings, ingest)
+}
+
+// ReplacedIngest is ReadIngest for a command that states the ingest anew: the cluster's name it replaces is not judged.
+func ReplacedIngest(root string, settings *yamledit.Node) (Ingest, error) {
+	ingest, err := parseReplacedIngest(settings)
+	if err != nil {
+		return Ingest{}, fmt.Errorf("%s: %w", File, err)
+	}
+	return ingest, checkMoved(root, settings, ingest)
 }
 
 // ReadIngestAddress is ReadIngest with the address telemetry is sent to.
@@ -109,23 +109,42 @@ func ReadIngestAddress(root string) (Ingest, string, error) {
 	return ingest, url, err
 }
 
-func readObservability(root string) (*yaml.Node, error) {
-	if _, err := ReadSettings(root); err != nil {
-		return nil, err
-	}
-	docs, err := yamledit.Read(filepath.Join(root, File))
+// ReadRetention reads how long the project states its telemetry is kept: observability.retention of autark8s.yaml, for its clusters
+// and for its hosts. It refuses a value it does not understand.
+func ReadRetention(root string) (clusters, hosts topology.Retention, err error) {
+	settings, err := openSettings(root)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
-	if len(docs[0].Content) == 0 {
-		return nil, nil
+	section, _, err := observability(settings)
+	if err == nil {
+		clusters, hosts, err = topology.ProjectRetention(section)
 	}
-	return yamledit.Get(docs[0].Content[0], "observability"), nil
+	if err != nil {
+		return nil, nil, fmt.Errorf("%s: %w", File, err)
+	}
+	return clusters, hosts, nil
 }
 
-// ParseIngest reads ingest of the observability section, nil for none. No malformed value is read as no ingest.
-func ParseIngest(section *yaml.Node) (Ingest, error) {
-	ingest, err := parseReplacedIngest(section)
+// observability is the section of the settings, and whether they have one.
+func observability(settings *yamledit.Node) (section any, stated bool, err error) {
+	var file map[string]any
+	err = settings.Decode(&file)
+	section, stated = file["observability"]
+	return section, stated, err
+}
+
+// oldAddress is observability.base_remote_url, which observability.ingest replaces, and whether the settings have it.
+func oldAddress(settings *yamledit.Node) (value any, stated bool) {
+	section, _, _ := observability(settings)
+	fields, _ := section.(map[string]any)
+	value, stated = fields["base_remote_url"]
+	return value, stated
+}
+
+// ParseIngest reads observability.ingest of the settings. No malformed value is read as no ingest.
+func ParseIngest(settings *yamledit.Node) (Ingest, error) {
+	ingest, err := parseReplacedIngest(settings)
 	if err != nil {
 		return ingest, err
 	}
@@ -136,48 +155,46 @@ func ParseIngest(section *yaml.Node) (Ingest, error) {
 }
 
 // parseReplacedIngest is ParseIngest that leaves the cluster's name unjudged.
-func parseReplacedIngest(section *yaml.Node) (Ingest, error) {
-	section = yamledit.Deref(section)
-	if section == nil || section.Kind == 0 {
-		return Ingest{}, nil
+func parseReplacedIngest(settings *yamledit.Node) (Ingest, error) {
+	section, stated, err := observability(settings)
+	if err != nil || !stated {
+		return Ingest{}, err
 	}
-	if section.Kind != yaml.MappingNode {
+	fields, ok := section.(map[string]any)
+	if !ok {
 		return Ingest{}, errors.New("observability: must be a mapping")
 	}
-	if err := section.Decode(new(map[string]any)); err != nil {
-		return Ingest{}, fmt.Errorf("observability: %w", err)
-	}
-	if yamledit.Key(section, "ingest") == nil {
+	value, stated := fields["ingest"]
+	if !stated {
 		return Ingest{}, nil
 	}
 	const shape = "observability.ingest: must have cluster, url or both"
-	node := yamledit.Deref(yamledit.Get(section, "ingest"))
-	if node.Kind != yaml.MappingNode || len(node.Content) == 0 {
+	settingsOf, ok := value.(map[string]any)
+	if !ok || len(settingsOf) == 0 {
 		return Ingest{}, errors.New(shape)
 	}
 	var ingest Ingest
-	for i := 0; i+1 < len(node.Content); i += 2 {
-		key := node.Content[i].Value
+	for _, key := range slices.Sorted(maps.Keys(settingsOf)) {
 		field := map[string]*string{"cluster": &ingest.Cluster, "url": &ingest.URL}[key]
 		if field == nil {
 			return Ingest{}, fmt.Errorf("observability.ingest.%s: unknown setting; %s", key, shape)
 		}
-		value, ok := stringScalar(node.Content[i+1])
-		if !ok || value == "" {
+		text, _ := settingsOf[key].(string)
+		if text == "" {
 			if key == "cluster" {
 				return Ingest{}, fmt.Errorf("observability.ingest.cluster: %s", topology.EmptyIngestCluster)
 			}
 			return Ingest{}, fmt.Errorf("observability.ingest.%s: must be a string that is not empty", key)
 		}
-		*field = value
+		*field = text
 	}
 	return ingest, ingest.checkURL()
 }
 
 // checkMoved refuses a project that still has what observability.ingest replaces, naming each and the ways to move.
-func checkMoved(root string, section *yaml.Node, ingest Ingest) error {
+func checkMoved(root string, settings *yamledit.Node, ingest Ingest) error {
 	var found []string
-	if yamledit.Key(yamledit.Deref(section), "base_remote_url") != nil {
+	if _, stated := oldAddress(settings); stated {
 		found = append(found, File+" has observability.base_remote_url, which observability.ingest replaces")
 	}
 	if !ingest.Stated() {
@@ -225,114 +242,37 @@ func RunsLGTM(root, cluster string) (bool, error) {
 	return kustomization.Reaches(filepath.Join(root, "kubernetes", cluster, "apps"), "apps/lgtm")
 }
 
-// SetIngest states the ingest in the project file, or takes the key out for the zero value, keeping the file's comments. It takes
+// StateIn states the ingest in the settings, or takes the key out for the zero value, and the section once it is empty. It takes
 // out base_remote_url, which the ingest replaces.
-func SetIngest(root string, ingest Ingest) error {
-	if err := ingest.Check(); err != nil {
-		return err
+func (i Ingest) StateIn(settings *yamledit.Node) {
+	settings.Get("observability", "base_remote_url").Remove()
+	if i.Stated() {
+		settings.Set(i, "observability", "ingest")
+		return
 	}
-	return editProject(root, func(file *yaml.Node) error {
-		if !ingest.Stated() {
-			removeIngest(file, "base_remote_url", "ingest")
-			return nil
-		}
-		section, err := yamledit.EnsureMap(file, "observability")
-		if err != nil {
-			return err
-		}
-		section.Style = 0
-		node, err := yamledit.EnsureMap(section, "ingest")
-		if err != nil {
-			return err
-		}
-		for _, kv := range [][2]string{{"cluster", ingest.Cluster}, {"url", ingest.URL}} {
-			if kv[1] == "" {
-				removeKey(node, kv[0])
-				continue
-			}
-			value := yamledit.Get(node, kv[0])
-			if value == nil {
-				value = &yaml.Node{}
-				node.Content = append(node.Content, &yaml.Node{Kind: yaml.ScalarNode, Value: kv[0]}, value)
-			}
-			value.SetString(kv[1])
-		}
-		if old := yamledit.Get(section, "base_remote_url"); old != nil && old.LineComment != "" {
-			address := node.Content[len(node.Content)-1]
-			address.LineComment = joinLines(address.LineComment, old.LineComment)
-		}
-		removeIngest(file, "base_remote_url")
-		return nil
-	})
-}
-
-// removeIngest takes the keys out of the observability section, and the section once it is empty.
-func removeIngest(file *yaml.Node, keys ...string) {
-	key, section := yamledit.Key(file, "observability"), yamledit.Get(file, "observability")
-	var left string
-	for _, k := range keys {
-		left = joinLines(left, removeKey(section, k))
+	settings.Get("observability", "ingest").Remove()
+	section, stated, err := observability(settings)
+	if fields, ok := section.(map[string]any); err == nil && stated && ok && len(fields) == 0 {
+		settings.Get("observability").Remove()
 	}
-	if section != nil && len(section.Content) == 0 {
-		key.HeadComment = joinLines(key.HeadComment, left)
-		removeKey(file, "observability")
-	}
-}
-
-// removeKey takes key and its value out of the mapping m. A comment above the key stays, above what follows it; it is
-// returned when nothing is left in m.
-func removeKey(m *yaml.Node, key string) string {
-	if m == nil {
-		return ""
-	}
-	for i := 0; i+1 < len(m.Content); i += 2 {
-		if m.Content[i].Value != key {
-			continue
-		}
-		k, v := m.Content[i], m.Content[i+1]
-		m.Content = append(m.Content[:i], m.Content[i+2:]...)
-		comment := joinLines(k.HeadComment, k.FootComment, v.FootComment)
-		switch {
-		case comment == "":
-		case i < len(m.Content):
-			m.Content[i].HeadComment = joinLines(comment, m.Content[i].HeadComment)
-		case i > 0:
-			m.Content[i-2].FootComment = joinLines(m.Content[i-2].FootComment, comment)
-		default:
-			return comment
-		}
-		break
-	}
-	return ""
-}
-
-// joinLines joins the texts that are not empty, one per line.
-func joinLines(texts ...string) string {
-	var kept []string
-	for _, t := range texts {
-		if t != "" {
-			kept = append(kept, t)
-		}
-	}
-	return strings.Join(kept, "\n")
 }
 
 // HostIngestAddress is the address the project's hosts send to: the ingest's, else base_remote_url of a project that has
 // not moved. It is empty when the project states neither.
-func HostIngestAddress(section *yaml.Node, zone string) (string, error) {
-	ingest, err := ParseIngest(section)
+func HostIngestAddress(settings *yamledit.Node, zone string) (string, error) {
+	ingest, err := ParseIngest(settings)
 	if err != nil {
 		return "", fmt.Errorf("%s: %w", File, err)
 	}
-	old := yamledit.Get(yamledit.Deref(section), "base_remote_url")
+	old, hasOld := oldAddress(settings)
 	switch {
-	case old != nil && ingest.Stated():
+	case hasOld && ingest.Stated():
 		return "", fmt.Errorf("%s has both observability.base_remote_url and observability.ingest: remove base_remote_url", File)
 	case ingest.Stated():
 		return ingest.Address(zone)
-	case old != nil:
-		url, ok := stringScalar(old)
-		if !ok || !ingestURL.MatchString(url) {
+	case hasOld:
+		url, _ := old.(string)
+		if !ingestURL.MatchString(url) {
 			return "", fmt.Errorf("observability.base_remote_url in %s %s", File, ingestRule)
 		}
 		return url, nil

@@ -19,10 +19,10 @@
 #        tests/e2e/run deadhost [--keep] [--break off|remove|plan|etcd|nodes|dns|flux|pods|settled|object]
 #        tests/e2e/run deadhost-snapshot [--keep] [--break off|remove|plan|dropped|etcd|nodes|dns|flux|pods|settled|object|marker|secret|claim]
 #        tests/e2e/run deadhost-no-snapshot [--keep] [--break off|remove|plan|etcd|nodes|dns|flux|pods|settled|lost|data]
-#        tests/e2e/run volumes [--keep] [--break ready|create|remove|archive|log]
+#        tests/e2e/run volumes [--keep] [--break ready|create|scope|remove|archive|log]
 #        tests/e2e/run worker|worker-shared [--keep]
 #        tests/e2e/run init [--keep] [--break host-quiet|quiet|waits|host-sends|runs|fewer|none|host-stops]
-#        tests/e2e/run full [--keep] [--break certificates|ingest|cluster-sends|alerts|sign-in|tenants|host-sends|host-stops]
+#        tests/e2e/run full [--keep] [--break certificates|ingest|cluster-sends|alerts|sign-in|tenants|host-sends|retention|host-stops]
 #
 # Runs an adopter's commands on a small project against the dev platform's services, in a namespace of its own:
 #   services  makes the namespace and starts its S3, Git and OIDC services (its CA is the user's, which the system trusts),
@@ -190,6 +190,7 @@
 #   volumes   runs cluster on a copy whose worker has a data disk on a second drive of its host, so the cluster runs TopoLVM, and judges:
 #     ready     lvmd is ready on the worker, and the node publishes the data disk's free space
 #     create    a claim is bound to a logical volume of the worker, and its pod keeps a file on it
+#     scope     TopoLVM's node service account may write its own node's Node and volumes, and is refused another node's
 #     remove    the volume and its logical volume go with the claim
 #     archive   no new LVM archive or backup file is in the worker's /tmp
 #     log       lvmd logged the volume it made and removed, and no error
@@ -235,6 +236,7 @@
 #     alerts         an alert of the cluster's, one of Loki's and one of the hosts' reach their receiver, and Watchdog the dead man's switch
 #     sign-in        a user of the group admin signs in to Grafana and sees the cluster's metrics, logs and trace; one of neither group doesn't
 #     host-sends     nothing of the host is there until host configure runs with the ingest stated; then its metrics and log lines arrive
+#     retention      each store keeps today's periods with nothing stated, then those the project states, minutes after the push
 #     host-stops     after `observability unset` and host configure nothing new of the host arrives, and the cluster's metrics still do
 # The dev platform's vSwitch create and attach stand in for the provider's VLAN 4000 network.
 # In the copy only, the pushed digest replaces release signature verification and certSecretRef supplies the project root.
@@ -268,10 +270,10 @@ usage="usage: tests/e2e/run services [--keep] [--break trust|state|repository|is
        tests/e2e/run deadhost [--keep] [--break off|remove|plan|etcd|nodes|dns|flux|pods|settled|object]
        tests/e2e/run deadhost-snapshot [--keep] [--break off|remove|plan|dropped|etcd|nodes|dns|flux|pods|settled|object|marker|secret|claim]
        tests/e2e/run deadhost-no-snapshot [--keep] [--break off|remove|plan|etcd|nodes|dns|flux|pods|settled|lost|data]
-       tests/e2e/run volumes [--keep] [--break ready|create|remove|archive|log]
+       tests/e2e/run volumes [--keep] [--break ready|create|scope|remove|archive|log]
        tests/e2e/run worker|worker-shared [--keep]
        tests/e2e/run init [--keep] [--break host-quiet|quiet|waits|host-sends|runs|fewer|none|host-stops]
-       tests/e2e/run full [--keep] [--break certificates|ingest|cluster-sends|alerts|sign-in|tenants|host-sends|host-stops]"
+       tests/e2e/run full [--keep] [--break certificates|ingest|cluster-sends|alerts|sign-in|tenants|host-sends|retention|host-stops]"
 E2E_STAGE=${1:-}
 case $E2E_STAGE in
   services) breaks='trust|state|repository|issuer' range=private ;;
@@ -320,7 +322,7 @@ case $E2E_STAGE in
     E2E_HOSTS=(small-host small-host-2 small-host-3) E2E_HOST_MEMORY_MIB=${caller_memory:-34816} E2E_HOST_DISK_GIB=${caller_disk:-48}
     ;;
   volumes)
-    breaks='ready|create|remove|archive|log' range=documentation
+    breaks='ready|create|scope|remove|archive|log' range=documentation
     E2E_DATA_DRIVES=(["small-host-2"]=ssd)
     ;;
   worker)
@@ -338,7 +340,7 @@ case $E2E_STAGE in
     E2E_HOSTS=(small-host) E2E_HOST_MEMORY_MIB=${caller_memory:-34816} E2E_HOST_DISK_GIB=${caller_disk:-48}
     ;;
   full)
-    breaks='certificates|ingest|cluster-sends|alerts|sign-in|tenants|host-sends|host-stops' range=documentation
+    breaks='certificates|ingest|cluster-sends|alerts|sign-in|tenants|host-sends|retention|host-stops' range=documentation
     E2E_HOSTS=(small-host) E2E_HOST_MEMORY_MIB=${caller_memory:-34816} E2E_HOST_DISK_GIB=${caller_disk:-80}
     ;;
   *) e2e_die "$usage" ;;

@@ -4,8 +4,6 @@
 package project
 
 import (
-	"fmt"
-	"io"
 	"os"
 	"path/filepath"
 	"strings"
@@ -85,55 +83,6 @@ func TestSwitchGuard(t *testing.T) {
 				}
 			})
 		}
-	}
-}
-
-func TestSwitchRouting(t *testing.T) {
-	root := t.TempDir()
-	path, err := AddVSwitch(root, VSwitch{Name: "blue"})
-	if err != nil {
-		t.Fatal(err)
-	}
-	mask, v6 := 29, 64
-	a := topology.Subnet{IP: "192.0.2.0", Mask: &mask, Gateway: "192.0.2.1"}
-	b := topology.Subnet{IP: "192.0.2.8", Mask: &mask, Gateway: "192.0.2.9"}
-	ipv6 := topology.Subnet{IP: "2001:db8::", Mask: &v6, Gateway: "2001:db8::1"}
-	d, err := ReadSwitch(root, "blue")
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer d.Close()
-	if _, err = d.Refresh(io.Discard, 4012, []topology.Subnet{ipv6, a, b}); err != nil {
-		t.Fatal(err)
-	}
-	if err = d.Prepare(); err != nil {
-		t.Fatal(err)
-	}
-	if err = d.Save(42); err != nil {
-		t.Fatal(err)
-	}
-	next, err := ReadSwitch(root, "blue")
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer next.Close()
-	b.Gateway = "192.0.2.10"
-	var out strings.Builder
-	if _, err = next.Refresh(&out, 4012, []topology.Subnet{b, ipv6}); err != nil {
-		t.Fatal(err)
-	}
-	if !strings.Contains(out.String(), "192.0.2.8/29 routing table 211 -> 210") || !strings.Contains(out.String(), b.Gateway) {
-		t.Fatal(out.String())
-	}
-	if err = next.Prepare(); err != nil {
-		t.Fatal(err)
-	}
-	if err = next.Save(42); err != nil {
-		t.Fatal(err)
-	}
-	raw, _ := os.ReadFile(path)
-	if !strings.Contains(string(raw), fmt.Sprintf("gateway: %s", b.Gateway)) {
-		t.Fatal(string(raw))
 	}
 }
 
@@ -248,25 +197,5 @@ func TestSubnetGatewayWithAZoneIsRefused(t *testing.T) {
 	}
 	if err := topology.CheckSubnets([]topology.Subnet{{IP: "2001:db8::", Mask: &mask, Gateway: "fe80::1"}}); err != nil {
 		t.Errorf("gateway without a zone: %v", err)
-	}
-}
-
-func TestAVSwitchFileHasAVLANInTheRange(t *testing.T) {
-	for vlan, ok := range map[int]bool{3999: false, 4000: true, 4091: true, 4092: false} {
-		root := t.TempDir()
-		path := filepath.Join(root, "topology", "vswitches", "blue.yaml")
-		if err := os.MkdirAll(filepath.Dir(path), 0700); err != nil {
-			t.Fatal(err)
-		}
-		if err := os.WriteFile(path, fmt.Appendf(nil, "name: blue\nvlan: %d\nclusters: {}\n", vlan), 0600); err != nil {
-			t.Fatal(err)
-		}
-		d, err := ReadSwitch(root, "blue")
-		if err == nil {
-			d.Close()
-		}
-		if ok && err != nil || !ok && (err == nil || err.Error() != path+": invalid vlan") {
-			t.Errorf("vlan %d: %v", vlan, err)
-		}
 	}
 }

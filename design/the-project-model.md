@@ -85,11 +85,22 @@ A cluster, a host and a vSwitch are each a file under `topology/`, and the file 
   - **Rejected:** planning them first, which needs a temporary copy of the project, or a change to every function that reads it.
 - **The settings are replaced only if they are still the text the command planned from.** It compares once, so an edit saved after that is not noticed, and a failure later in the run can still undo it.
 
+## How the settings are changed
+
+`admin`, `repo`, `observability` and `secret sync` take `autark8s.yaml` from the facade, `cli/internal/model`, as `Settings`. They change it in memory and save it. `admin add --age` and `admin remove` save with the secrets: the file, then `.sops.yaml` and the re-encryption.
+
+- **A command is refused for a fault in the sections it uses,** before its first write. The keys are `admins` and `clusters`, since every secret is encrypted to both.
+- **A field at the top of the file that the schema does not know refuses these commands.** It could be any section, misspelt: with `admns:` for `admins:`, `admin add` would lock the other admins out, and with `clustrs:` for `clusters:`, `secret sync` would drop the clusters' rules from `.sops.yaml`.
+- **Three repairs go past such a field:** `admin remove`, `repo set` and `observability unset`. `admin remove` saves the removal and then refuses to touch `.sops.yaml` or a secret, naming the field. That is its one refusal after a write: access is taken out of the file first, and `secret sync` finishes once the field is corrected.
+- **A fault in a section the command does not use only warns,** in one line on stderr.
+- **A repair does not judge what it replaces or takes out:** `admin remove` the admin, `repo set` the old URL.
+- **The file is written anew** by the YAML layer, so its spacing and comments may change, and only while it is the text that was read.
+
 ## Clusters on a vSwitch
 
 `vswitch cluster add` and `remove` edit `clusters` in one vSwitch file, in place of a hand edit. They reach no server and no provider. Both write at once, with no `--apply`, since only a file changes.
 
-- **`add` refuses what `vswitch add --cluster` refuses,** in the same words and order: each name for its grammar and for being named twice, then that the project has each cluster, then that none is on another vSwitch. The last is one decision, `topology.SwitchesListing`, for both commands.
+- **`add` refuses what `vswitch add --cluster` refuses,** in the same words and order: each name for its grammar and for being named twice, then that the project has each cluster, then that none is on another vSwitch. Both take that last decision from `topology`.
 - **A bad name gets the words of [the name rule](#names-of-clusters-hosts-and-vswitches),** and a cluster file that says another name stops `add`.
 - **`remove` repairs, so it reads the file it edits alone.** It checks each name's grammar and opens no cluster file, so it takes off a cluster that is on two vSwitches, or one the project no longer has. A broken file elsewhere doesn't stop it.
 - **A name that changes nothing is named, and the command succeeds:** on the vSwitch already for `add`, not on it for `remove`. So a mistyped name shows only in that line.
@@ -99,12 +110,14 @@ A cluster, a host and a vSwitch are each a file under `topology/`, and the file 
 
 ### How the vSwitch file is written
 
-The two commands take the vSwitch from the facade, `cli/internal/model`, change it in memory and save it. `hetzner vswitch sync` saves through a writer of its own (`cli/internal/project/switch_refresh.go`), and only it binds a `provider_id`. Both replace the file only while it is the one that was read, and `model` also refuses when a cluster file or another vSwitch file it decided from has changed.
+Every command that reads or changes a vSwitch file takes it from the facade, `cli/internal/model`, changes it in memory and saves it. Only `hetzner vswitch sync` sets the network and binds a `provider_id`. The file is replaced or deleted only while it is the one that was read, and `cluster add`, `sync` and `delete` also refuse when a file they decided from has changed. `sync` leaves the cluster and host files to a guard of its own.
 
 - **The file is written anew** by the YAML layer, `cli/internal/yamledit`, which promises nothing about spacing, blank lines or comments.
 - **The rules are `topology`'s.** A fault in `clusters`, such as an alias, a null or what the schema refuses, stops the change and the save. `remove` judges only the entries it leaves, so it takes out a faulty one, but still refuses an address it would have to print that is not one. So does a field at the top of the file that the schema does not know, at the save.
 - **A fault nothing used only warns,** in one line on stderr before the write: in the vSwitch's `vlan`, `provider_id` or `subnets`, and for `add` in the other vSwitch files and the named cluster files. The line points at `autark8s check`, and names the fault itself where `check` does not list it.
-- **Neither command asks whether an address is inside a subnet.** The OpenTofu module does ([rule A3](../docs/project/topology.md)).
+- **Neither command asks whether an address is inside a subnet.** The refresh in `sync` asks when it changes the subnets, and the OpenTofu module always does ([rule A3](../docs/project/topology.md)).
+
+`status`, `sync` and `delete` judge the parts they use, and warn about the others: `status` uses the `provider_id`, `delete` also `clusters`, and `sync` also `vlan` and `subnets`. The refresh in `sync` repairs, so a field at the top of the file that the schema does not know does not stop it.
 
 ## The shell completes a project's names
 

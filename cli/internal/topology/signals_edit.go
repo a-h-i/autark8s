@@ -22,21 +22,21 @@ import (
 // those of add put after the ones that stay. Every other line is as it was. It refuses a layout it can't edit that way.
 func EditSignals(raw []byte, add, remove []string) ([]byte, error) {
 	out := raw
-	steps := make([]func(signalsText) ([]byte, error), 0, len(add)+len(remove))
+	steps := make([]func(telemetryText) ([]byte, error), 0, len(add)+len(remove))
 	for _, s := range remove {
-		steps = append(steps, func(t signalsText) ([]byte, error) { return t.without(s) })
+		steps = append(steps, func(t telemetryText) ([]byte, error) { return t.without(s) })
 	}
 	for _, s := range add {
-		steps = append(steps, func(t signalsText) ([]byte, error) { return t.with(s) })
+		steps = append(steps, func(t telemetryText) ([]byte, error) { return t.with(s) })
 	}
-	want, err := readSignalsText(raw)
+	want, err := readTelemetryText(raw)
 	if err != nil {
 		return nil, err
 	}
 	expected := slices.DeleteFunc(want.names(), func(s string) bool { return slices.Contains(remove, s) })
 	expected = append(expected, add...)
 	for _, step := range steps {
-		text, err := readSignalsText(out)
+		text, err := readTelemetryText(out)
 		if err != nil {
 			return nil, errLayout
 		}
@@ -52,32 +52,63 @@ func EditSignals(raw []byte, add, remove []string) ([]byte, error) {
 
 var errLayout = errors.New("can't change telemetry.signals in the way the file is laid out: write it as `telemetry: {signals: [metrics, logs]}`, or edit it by hand and run `autark8s cluster sync`")
 
-// signalsText is a topology file with the place of its list of signals; list is nil when the file has none.
-type signalsText struct {
+// telemetryText is a topology file with the places of its telemetry and its list of signals; each is nil when the file has none.
+type telemetryText struct {
 	raw       []byte
+	telemetry *yaml.Node
 	key, list *yaml.Node
 }
 
-func readSignalsText(raw []byte) (signalsText, error) {
+func readTelemetryText(raw []byte) (telemetryText, error) {
 	docs, err := yamledit.Decode(raw)
 	if err != nil {
-		return signalsText{}, err
+		return telemetryText{}, err
 	}
 	if len(docs) != 1 || len(docs[0].Content) == 0 || docs[0].Content[0].Kind != yaml.MappingNode {
-		return signalsText{}, errLayout
+		return telemetryText{}, errLayout
 	}
 	telemetry := yamledit.Get(docs[0].Content[0], "telemetry")
 	if telemetry == nil {
-		return signalsText{raw: raw}, nil
+		return telemetryText{raw: raw}, nil
 	}
-	list := yamledit.Get(telemetry, "signals")
-	if list == nil || list.Kind != yaml.SequenceNode {
-		return signalsText{}, errLayout
+	if telemetry.Kind != yaml.MappingNode || len(telemetry.Content) == 0 {
+		return telemetryText{}, errLayout
 	}
-	return signalsText{raw, yamledit.Key(telemetry, "signals"), list}, nil
+	t := telemetryText{raw: raw, telemetry: telemetry, key: yamledit.Key(telemetry, "signals")}
+	if t.key == nil {
+		return t, nil
+	}
+	if t.list = yamledit.Get(telemetry, "signals"); t.list.Kind != yaml.SequenceNode {
+		return telemetryText{}, errLayout
+	}
+	return t, nil
 }
 
-func (t signalsText) names() []string {
+// value is what telemetry has under the key, or nil.
+func (t telemetryText) value(key string) *yaml.Node { return yamledit.Get(t.telemetry, key) }
+
+// withTelemetry is the file with a telemetry section of one entry at its end.
+func (t telemetryText) withTelemetry(entry string) []byte {
+	return t.insertLine(len(t.raw), "telemetry:"+t.newline()+"  "+entry)
+}
+
+// withEntry is the file with the entry, a key and its value on one line, added to the mapping m, after its last or in its braces.
+func (t telemetryText) withEntry(m *yaml.Node, entry string) ([]byte, error) {
+	if m.Kind != yaml.MappingNode || len(m.Content) == 0 {
+		return nil, errLayout
+	}
+	if m.Style&yaml.FlowStyle != 0 {
+		at := t.start(m.Content[0])
+		return t.splice(at, at, entry+", "), nil
+	}
+	end, indent, err := yamledit.EndOfMapping(t.raw, m)
+	if err != nil {
+		return nil, errLayout
+	}
+	return t.insertLine(t.lineEnd(end), strings.Repeat(" ", indent)+entry), nil
+}
+
+func (t telemetryText) names() []string {
 	var out []string
 	if t.list != nil {
 		for _, n := range t.list.Content {
@@ -88,7 +119,7 @@ func (t signalsText) names() []string {
 }
 
 // lineEnd is the offset after the line break of the line that holds at.
-func (t signalsText) lineEnd(at int) int {
+func (t telemetryText) lineEnd(at int) int {
 	if i := bytes.IndexByte(t.raw[at:], '\n'); i >= 0 {
 		return at + i + 1
 	}
@@ -96,7 +127,7 @@ func (t signalsText) lineEnd(at int) int {
 }
 
 // start is the offset of the node.
-func (t signalsText) start(n *yaml.Node) int {
+func (t telemetryText) start(n *yaml.Node) int {
 	at := yamledit.LineStart(t.raw, n.Line)
 	for column := 1; column < n.Column; column++ {
 		_, size := utf8.DecodeRune(t.raw[at:])
@@ -106,7 +137,7 @@ func (t signalsText) start(n *yaml.Node) int {
 }
 
 // end is the offset after a scalar written plain or in quotes.
-func (t signalsText) end(n *yaml.Node) int {
+func (t telemetryText) end(n *yaml.Node) int {
 	size := len(n.Value)
 	if n.Style&(yaml.SingleQuotedStyle|yaml.DoubleQuotedStyle) != 0 {
 		size += 2
@@ -115,17 +146,17 @@ func (t signalsText) end(n *yaml.Node) int {
 }
 
 // before is the text of the node's line up to the node.
-func (t signalsText) before(n *yaml.Node) string {
+func (t telemetryText) before(n *yaml.Node) string {
 	return string(t.raw[yamledit.LineStart(t.raw, n.Line):t.start(n)])
 }
 
 // splice is the file with the bytes from from to to replaced by text.
-func (t signalsText) splice(from, to int, text string) []byte {
+func (t telemetryText) splice(from, to int, text string) []byte {
 	return slices.Concat(t.raw[:from], []byte(text), t.raw[to:])
 }
 
 // newline is the line break the file uses.
-func (t signalsText) newline() string {
+func (t telemetryText) newline() string {
 	if bytes.Contains(t.raw, []byte("\r\n")) {
 		return "\r\n"
 	}
@@ -133,16 +164,19 @@ func (t signalsText) newline() string {
 }
 
 // insertLine is the file with a line of its own at the offset, which starts a line or ends the file.
-func (t signalsText) insertLine(at int, line string) []byte {
+func (t telemetryText) insertLine(at int, line string) []byte {
 	if at > 0 && t.raw[at-1] != '\n' {
 		return t.splice(at, at, t.newline()+line)
 	}
 	return t.splice(at, at, line+t.newline())
 }
 
-func (t signalsText) with(signal string) ([]byte, error) {
+func (t telemetryText) with(signal string) ([]byte, error) {
+	if t.telemetry == nil {
+		return t.withTelemetry("signals: [" + signal + "]"), nil
+	}
 	if t.list == nil {
-		return t.insertLine(len(t.raw), "telemetry:"+t.newline()+"  signals: ["+signal+"]"), nil
+		return t.withEntry(t.telemetry, "signals: ["+signal+"]")
 	}
 	flow := t.list.Style&yaml.FlowStyle != 0
 	if len(t.list.Content) == 0 {
@@ -169,7 +203,7 @@ func (t signalsText) with(signal string) ([]byte, error) {
 	return added.insertLine(added.lineEnd(at), prefix+signal), nil
 }
 
-func (t signalsText) without(signal string) ([]byte, error) {
+func (t telemetryText) without(signal string) ([]byte, error) {
 	i := slices.Index(t.names(), signal)
 	if i < 0 {
 		return t.raw, nil
@@ -197,7 +231,7 @@ func (t signalsText) without(signal string) ([]byte, error) {
 }
 
 // withoutLine takes the line of an entry out of a list with one to a line; the last one leaves `[]` beside the key.
-func (t signalsText) withoutLine(n *yaml.Node) ([]byte, error) {
+func (t telemetryText) withoutLine(n *yaml.Node) ([]byte, error) {
 	if !isDash(t.before(n)) {
 		return nil, errLayout
 	}
@@ -223,17 +257,28 @@ func closes(rest string) bool {
 
 // onlySignalsDiffer says whether after states the signals, and all that before states beside them.
 func onlySignalsDiffer(before, after []byte, signals []string) bool {
-	text, err := readSignalsText(after)
+	text, err := readTelemetryText(after)
 	if err != nil || text.list == nil && len(signals) > 0 || !slices.Equal(text.names(), signals) {
 		return false
 	}
-	var was, is map[string]any
-	if yaml.Unmarshal(before, &was) != nil || yaml.Unmarshal(after, &is) != nil {
-		return false
+	return onlyTelemetryDiffers(before, after, "signals")
+}
+
+// onlyTelemetryDiffers says whether both files hold the same beside the key of telemetry.
+func onlyTelemetryDiffers(before, after []byte, key string) bool {
+	beside := func(raw []byte) (map[string]any, error) {
+		var file map[string]any
+		err := yaml.Unmarshal(raw, &file)
+		if telemetry, ok := file["telemetry"].(map[string]any); ok {
+			if delete(telemetry, key); len(telemetry) == 0 {
+				delete(file, "telemetry")
+			}
+		}
+		return file, err
 	}
-	delete(was, "telemetry")
-	delete(is, "telemetry")
-	return reflect.DeepEqual(was, is)
+	was, errBefore := beside(before)
+	is, errAfter := beside(after)
+	return errBefore == nil && errAfter == nil && reflect.DeepEqual(was, is)
 }
 
 // CheckSignals refuses a name that is no signal.

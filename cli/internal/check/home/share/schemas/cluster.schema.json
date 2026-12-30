@@ -38,16 +38,27 @@
     "max_pods": { "$ref": "#/$defs/max_pods" },
     "dns": { "$ref": "#/$defs/dns" },
     "telemetry": {
-      "description": "What the cluster sends to the project's observability.ingest",
+      "description": "What the cluster sends to the project's observability.ingest, and how long that is kept",
       "type": "object",
       "additionalProperties": false,
-      "required": ["signals"],
+      "minProperties": 1,
       "properties": {
         "signals": {
-          "description": "The signals its Alloy sends. Without telemetry, or with an empty list, it sends nothing and the cluster runs no Alloy",
+          "description": "The signals its Alloy sends. Without it, or with an empty list, it sends nothing and the cluster runs no Alloy",
           "type": "array",
           "uniqueItems": true,
           "items": { "enum": ["metrics", "logs", "audit", "traces"] }
+        },
+        "retention": {
+          "description": "How long the project's LGTM keeps each signal of the cluster. One without a period has that of observability.retention.clusters in autark8s.yaml",
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "metrics": { "$ref": "#/$defs/period" },
+            "logs": { "$ref": "#/$defs/period" },
+            "traces": { "$ref": "#/$defs/period" },
+            "audit": { "$ref": "#/$defs/period" }
+          }
         }
       }
     },
@@ -78,6 +89,12 @@
     }
   },
   "$defs": {
+    "period": {
+      "description": "A Prometheus duration of 24h or more, such as 30d, 48h or 1y. No store keeps for ever",
+      "type": "string",
+      "minLength": 1,
+      "pattern": "^([0-9]+y)?([0-9]+w)?([0-9]+d)?([0-9]+h)?([0-9]+m)?([0-9]+s)?([0-9]+ms)?$"
+    },
     "dns": {
       "description": "The nodes' resolvers, and the cluster's app zones and writers",
       "type": "object",

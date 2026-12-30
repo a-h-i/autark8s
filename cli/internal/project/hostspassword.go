@@ -11,11 +11,13 @@ import (
 	"path/filepath"
 
 	"gopkg.in/yaml.v3"
+
+	"github.com/a-h-i/autark8s/cli/internal/topology"
 )
 
 const (
 	// HostsUser is the user all hosts send their telemetry with, and their tenant.
-	HostsUser = "hosts"
+	HostsUser = topology.HostsTenant
 	// HostsSecrets is the file of the secrets all hosts share, relative to the project's root.
 	HostsSecrets = "ansible/inventory/group_vars/hosts.sops.yaml"
 	// HostsPasswordKey is the key of the hosts' password in HostsSecrets.
@@ -25,19 +27,19 @@ const (
 // MissingHostsPassword says how to make the password the hosts send their telemetry with by hand, and which ingest it is for. It
 // is empty when the project has the password, or its hosts send nowhere.
 func MissingHostsPassword(root string) (string, Ingest, error) {
-	section, err := readObservability(root)
+	settings, err := openSettings(root)
 	if err != nil {
 		return "", Ingest{}, err
 	}
-	dns, err := ReadDNS(root)
+	dns, err := ParseDNS(settings)
 	if err != nil {
 		return "", Ingest{}, err
 	}
-	address, err := HostIngestAddress(section, dns.Infra.Zone)
+	address, err := HostIngestAddress(settings, dns.Infra.Zone)
 	if err != nil || address == "" {
 		return "", Ingest{}, err
 	}
-	ingest, err := ParseIngest(section)
+	ingest, err := ParseIngest(settings)
 	if err != nil {
 		return "", Ingest{}, err
 	}

@@ -1,0 +1,71 @@
+# Renders the periods of the input `retention` into the ConfigMap that each store's HelmRelease takes values from.
+# Flux lays the HelmRelease's own values over them, so a patch of those wins.
+apiVersion: fluxcd.controlplane.io/v1
+kind: ResourceSet
+metadata:
+  name: retention
+  namespace: lgtm
+  annotations:
+    # The template's $ is its own.
+    kustomize.toolkit.fluxcd.io/substitute: disabled
+spec:
+  inputsFrom:
+    - kind: ResourceSetInputProvider
+      name: retention
+  resourcesTemplate: |
+    <<- $clusters := inputs.clusters >>
+    <<- $mimir := dict >>
+    <<- $loki := dict >>
+    <<- $tempo := dict >>
+    <<- range $tenant, $own := inputs.tenants >>
+      <<- with get $own "metrics" >>
+        <<- $_ := set $mimir $tenant (dict "compactor_blocks_retention_period" .) >>
+      <<- end >>
+      <<- $limits := dict >>
+      <<- with get $own "logs" >>
+        <<- $_ := set $limits "retention_period" . >>
+      <<- end >>
+      <</* A tenant with rules of its own does not read the default ones. */>>
+      <<- $audit := get $own "audit" | default $clusters.audit >>
+      <<- if ne $audit $clusters.audit >>
+        <<- $_ := set $limits "retention_stream" (list (dict "selector" "{log_type=\"audit\"}" "priority" 1 "period" $audit)) >>
+      <<- end >>
+      <<- if $limits >>
+        <<- $_ := set $loki $tenant $limits >>
+      <<- end >>
+      <</* Tempo reads none of its defaults for a tenant with an override, and refuses every trace at a rate of 0, so they are repeated. */>>
+      <<- with get $own "traces" >>
+        <<- $_ := set $tempo $tenant (dict
+              "compaction" (dict "block_retention" .)
+              "ingestion" (dict "rate_limit_bytes" 30000000 "burst_size_bytes" 30000000 "max_traces_per_user" 10000)
+              "global" (dict "max_bytes_per_trace" 5000000)
+              "read" (dict "max_bytes_per_tag_values_query" 1000000)
+              "metrics_generator" (dict "processors" (list "service-graphs" "span-metrics") "generate_native_histograms" "classic")) >>
+      <<- end >>
+    <<- end >>
+    <<- $stores := dict
+          "mimir" (dict
+            "mimir" (dict "structuredConfig" (dict "limits" (dict "compactor_blocks_retention_period" $clusters.metrics)))
+            "runtimeConfig" (dict "overrides" $mimir))
+          "loki" (dict "loki" (dict
+            "limits_config" (dict
+              "retention_period" $clusters.logs
+              "retention_stream" (list (dict "selector" "{log_type=\"audit\"}" "priority" 1 "period" $clusters.audit)))
+            "runtimeConfig" (dict "overrides" $loki)))
+          "tempo" (dict "tempo" (dict
+            "retention" $clusters.traces
+            "per_tenant_overrides" $tempo)) >>
+    <<- range $store, $values := $stores >>
+    ---
+    apiVersion: v1
+    kind: ConfigMap
+    metadata:
+      name: << $store >>-retention
+      namespace: lgtm
+      labels:
+        # Flux upgrades the store as soon as a period changes.
+        reconcile.fluxcd.io/watch: Enabled
+    data:
+      values.yaml: |
+        << toYaml $values | indent 4 | trim >>
+    <<- end >>

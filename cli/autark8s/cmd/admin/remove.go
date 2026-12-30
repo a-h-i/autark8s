@@ -6,6 +6,7 @@ package admin
 import (
 	"errors"
 	"fmt"
+	"strings"
 
 	"github.com/spf13/cobra"
 
@@ -13,6 +14,7 @@ import (
 	"github.com/a-h-i/autark8s/cli/autark8s/cmd/flags"
 	"github.com/a-h-i/autark8s/cli/autark8s/cmd/interact"
 	"github.com/a-h-i/autark8s/cli/autark8s/cmd/report"
+	"github.com/a-h-i/autark8s/cli/internal/model"
 	"github.com/a-h-i/autark8s/cli/internal/project"
 )
 
@@ -36,22 +38,48 @@ func removeCommand() *cobra.Command {
 			if err := interact.New(cmd).Fill([]interact.Value{interact.Arg("name", "the admin to remove", &name)}, nil); err != nil {
 				return err
 			}
-			removed, err := project.RemoveAdmin(cmd.Context(), env, name)
+			p := model.Open(env.Root())
+			settings, err := p.Settings()
+			if err != nil {
+				return err
+			}
+			removed, err := settings.RemoveAdmin(name)
+			if err != nil {
+				return err
+			}
+			report.Elsewhere(cmd.ErrOrStderr(), p)
+			// Also when the admin was gone already: it finishes an interrupted removal.
+			synced, saved, err := settings.SaveWithSecrets(cmd.Context(), env)
+			if !removed.Removed {
+				err = notThere(name, removed.Left, err)
+			}
 			out := cmd.OutOrStdout()
-			if removed.Removed {
+			if saved {
 				fmt.Fprintf(out, "removed admins.%s from %s\n", name, project.File)
 				fmt.Fprintln(out, "next: run `autark8s host configure` on each host, which takes the admin's SSH key off it")
 			}
-			if !removed.Secrets.Nothing() {
-				err = errors.Join(err, report.Secrets(out, removed.Secrets))
+			if !synced.Nothing() {
+				err = errors.Join(err, report.Secrets(out, synced))
 			}
 			switch {
-			case removed.HadAgeKey:
+			case saved && removed.HadAgeKey:
 				fmt.Fprintln(out, "then: change every value the admin could read where it comes from, such as a provider's key or password, and put the new one in with sops edit. The admin may know the old values, and git keeps the old files.")
-			case !removed.Removed && len(removed.Secrets.ReEncrypted) > 0:
+			case !removed.Removed && len(synced.ReEncrypted) > 0:
 				fmt.Fprintln(out, "if this finished an interrupted removal, change every value that admin could read where it comes from, and run `autark8s host configure` on each host")
 			}
 			return err
 		},
 	}
+}
+
+// notThere says that the project has no admin of that name, with why its secrets are not in line, if they are not.
+func notThere(name string, admins []string, sync error) error {
+	missing := fmt.Errorf("%s has no admin %s: nobody was removed; its admins are %s", project.File, name, strings.Join(admins, ", "))
+	if len(admins) == 0 {
+		missing = fmt.Errorf("%s has no admins: nobody was removed", project.File)
+	}
+	if sync != nil {
+		return fmt.Errorf("%w; and its secrets can't be brought in line: %w", missing, sync)
+	}
+	return missing
 }

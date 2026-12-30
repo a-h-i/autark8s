@@ -106,6 +106,7 @@ func addCommand(build buildinfo.Build, verify func(root string) release.Verifier
 			if err != nil {
 				return err
 			}
+			nameRetention(cmd, files)
 			report.Created(cmd.OutOrStdout(), root, added.Created...)
 			report.Plan(cmd.OutOrStdout(), files)
 			return printAdded(cmd, root, c, added, files)

@@ -413,6 +413,37 @@ func VSwitches(root string) ([]VSwitch, error) { return OtherVSwitches(os.ReadFi
 
 // OtherVSwitches is VSwitches with each file's content taken from read, and without the vSwitch of that name, whose file it does not read.
 func OtherVSwitches(read Reader, root, name string) ([]VSwitch, error) {
+	return eachVSwitch(read, root, name, func(document *yamledit.Node, v *VSwitch) error {
+		var file struct {
+			ProviderID int    `yaml:"provider_id"`
+			Name       string `yaml:"name"`
+			VLAN       int    `yaml:"vlan"`
+			Clusters   map[string]struct {
+				Addresses []AddressBlock `yaml:"addresses"`
+			} `yaml:"clusters"`
+		}
+		if err := document.Decode(&file); err != nil {
+			return err
+		}
+		v.ProviderID, v.Name, v.VLAN = file.ProviderID, file.Name, file.VLAN
+		v.Clusters, v.Blocks = make(map[string]bool, len(file.Clusters)), make(map[string][]AddressBlock, len(file.Clusters))
+		for c, on := range file.Clusters {
+			v.Clusters[c], v.Blocks[c] = true, on.Addresses
+		}
+		return nil
+	})
+}
+
+// OtherVSwitchIDs is OtherVSwitches with only the name and provider_id of each, so no other field is judged.
+func OtherVSwitchIDs(read Reader, root, name string) ([]VSwitch, error) {
+	return eachVSwitch(read, root, name, func(document *yamledit.Node, v *VSwitch) error {
+		v.Name = strings.TrimSuffix(filepath.Base(v.Path), ".yaml")
+		return document.Get("provider_id").Decode(&v.ProviderID)
+	})
+}
+
+// eachVSwitch decodes each vSwitch file but that of name.
+func eachVSwitch(read Reader, root, name string, decode func(*yamledit.Node, *VSwitch) error) ([]VSwitch, error) {
 	files, err := fs.Glob(os.DirFS(root), VSwitchFile("", "*"))
 	if err != nil {
 		return nil, err
@@ -423,28 +454,17 @@ func OtherVSwitches(read Reader, root, name string) ([]VSwitch, error) {
 		if path == VSwitchFile(root, name) {
 			continue
 		}
-		var file struct {
-			ProviderID int    `yaml:"provider_id"`
-			Name       string `yaml:"name"`
-			VLAN       int    `yaml:"vlan"`
-			Clusters   map[string]struct {
-				Addresses []AddressBlock `yaml:"addresses"`
-			} `yaml:"clusters"`
-		}
 		raw, err := readNamed(read, root, VSwitchKind, strings.TrimSuffix(filepath.Base(f), ".yaml"))
 		if err != nil {
 			return nil, err
 		}
+		v := VSwitch{Path: path}
 		document, err := yamledit.Parse(raw)
 		if err == nil {
-			err = document.Docs()[0].Decode(&file)
+			err = decode(document.Docs()[0], &v)
 		}
 		if err != nil {
 			return nil, fmt.Errorf("%s: %w", path, err)
-		}
-		v := VSwitch{Path: path, ProviderID: file.ProviderID, Name: file.Name, VLAN: file.VLAN, Clusters: make(map[string]bool, len(file.Clusters)), Blocks: make(map[string][]AddressBlock, len(file.Clusters))}
-		for c, on := range file.Clusters {
-			v.Clusters[c], v.Blocks[c] = true, on.Addresses
 		}
 		switches = append(switches, v)
 	}

@@ -3,6 +3,7 @@
 #MISE depends=["build:cli"]
 #MISE sources=[
 #MISE   "scripts/traced",
+#MISE   "tests/scripts/fixtures/prove-mirror-uefi/**",
 #MISE ]
 #MISE outputs=[".cache/test-notes/manage-hosts-prove-mirror"]
 #MISE output="summary"

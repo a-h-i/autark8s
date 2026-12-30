@@ -1,0 +1,349 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+package model
+
+import (
+	"bytes"
+	"context"
+	"errors"
+	"fmt"
+	"maps"
+	"os"
+	"path/filepath"
+	"slices"
+
+	"github.com/a-h-i/autark8s/cli/internal/project"
+	"github.com/a-h-i/autark8s/cli/internal/tool"
+	"github.com/a-h-i/autark8s/cli/internal/topology"
+	"github.com/a-h-i/autark8s/cli/internal/yamledit"
+)
+
+// Settings is the project file, held to be changed and saved.
+type Settings struct {
+	project *Project
+	path    string
+	raw     []byte // the file as it was read, or last saved
+	yaml    *yamledit.File
+	root    *yamledit.Node
+	changed []string // the sections a change touched
+}
+
+// AdminRemoved is what removing an admin did.
+type AdminRemoved struct {
+	Removed   bool     // false when the project had no such admin
+	HadAgeKey bool     // the admin could decrypt the secrets, or it can't be told
+	Left      []string // the admins that stay, by name
+}
+
+// IngestChange is the ingest a change replaces, and the address telemetry was sent to and is.
+type IngestChange struct {
+	From    project.Ingest
+	Was, Is string
+}
+
+// Settings reads the project file, and refuses what is not one YAML document.
+func (p *Project) Settings() (*Settings, error) {
+	path := filepath.Join(p.root, project.File)
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		return nil, err
+	}
+	file, err := yamledit.Parse(raw)
+	if err != nil {
+		return nil, fmt.Errorf("%s: %w", path, err)
+	}
+	if len(file.Docs()) > 1 {
+		return nil, fmt.Errorf("%s: expected one YAML document", path)
+	}
+	return &Settings{project: p, path: path, raw: raw, yaml: file, root: file.Docs()[0]}, nil
+}
+
+// uses refuses an unknown field at the top of the file and a fault in the sections, and notes one in any other.
+func (s *Settings) uses(sections ...string) error {
+	if err := topology.CheckKnownSettings(s.raw); err != nil {
+		return err
+	}
+	if err := topology.CheckSettings(s.raw, sections...); err != nil {
+		return err
+	}
+	s.project.unused(project.File, topology.CheckOtherSettings(s.raw, sections...))
+	return nil
+}
+
+// repairs notes an unknown field at the top of the file and a fault outside the sections, and refuses neither.
+func (s *Settings) repairs(sections ...string) {
+	s.project.unused(project.File, topology.CheckKnownSettings(s.raw))
+	s.project.unused(project.File, topology.CheckOtherSettings(s.raw, sections...))
+}
+
+// Keys are the admins' and the clusters' keys, which the secrets are encrypted to.
+func (s *Settings) Keys() (project.Keys, error) {
+	if err := s.uses("admins", "clusters"); err != nil {
+		return project.Keys{}, err
+	}
+	return project.ParseKeys(s.root)
+}
+
+// KeyProblems lists what is wrong with the admins' SSH keys, and with the admins' and the clusters' age keys. Without a
+// problem in a key, it refuses any other fault in their sections.
+func (s *Settings) KeyProblems(ssh, age bool) ([]string, error) {
+	if err := topology.CheckKnownSettings(s.raw); err != nil {
+		return nil, err
+	}
+	parse, used := project.ParseAdminKeys, []string{"admins"}
+	if age {
+		parse, used = project.ParseKeys, append(used, "clusters")
+	}
+	keys, err := parse(s.root)
+	if err != nil {
+		return nil, err
+	}
+	s.project.unused(project.File, topology.CheckOtherSettings(s.raw, used...))
+	var problems []string
+	if ssh {
+		problems = append(problems, keys.SSHProblems()...)
+	}
+	if age {
+		problems = append(problems, keys.AgeProblems()...)
+	}
+	if len(problems) > 0 {
+		return problems, nil
+	}
+	return nil, topology.CheckSettings(s.raw, used...)
+}
+
+// AddAdmin gives the admin those of the keys it lacks, and returns them.
+func (s *Settings) AddAdmin(name string, given project.AdminKeys) (project.AdminKeys, error) {
+	parse, used := project.ParseAdminKeys, []string{"admins"}
+	if given.Age != "" {
+		parse, used = project.ParseKeys, append(used, "clusters")
+	}
+	if err := s.uses(used...); err != nil {
+		return project.AdminKeys{}, err
+	}
+	keys, err := parse(s.root)
+	if err != nil {
+		return project.AdminKeys{}, err
+	}
+	added, err := keys.Claim(name, given)
+	if err != nil {
+		return project.AdminKeys{}, err
+	}
+	if added.SSH != "" {
+		s.set("admins", added.SSH, name, "ssh_key")
+	}
+	if added.Age != "" {
+		s.set("admins", added.Age, name, "age_key")
+	}
+	_, err = s.text("admins")
+	return added, err
+}
+
+// RemoveAdmin takes the admin out, without judging what it takes out. The last admin with an age key stays: nobody could
+// decrypt after.
+func (s *Settings) RemoveAdmin(name string) (AdminRemoved, error) {
+	var file struct {
+		Admins map[string]any `yaml:"admins"`
+	}
+	if err := s.root.Decode(&file); err != nil {
+		return AdminRemoved{}, fmt.Errorf("%s: %w", project.File, err)
+	}
+	hadAgeKey, err := project.CheckRemoval(s.root, name)
+	if err != nil {
+		return AdminRemoved{}, err
+	}
+	_, there := file.Admins[name]
+	if there {
+		s.root.Get("admins", name).Remove()
+		s.changed = append(s.changed, "admins")
+		delete(file.Admins, name)
+	}
+	if _, err := s.text("admins"); err != nil {
+		return AdminRemoved{}, err
+	}
+	keys, err := project.ParseAdminKeys(s.root)
+	if err != nil {
+		return AdminRemoved{}, err
+	}
+	used := []string{"admins"}
+	if keys.AnAdminDecrypts() {
+		// The secrets are encrypted to the clusters' keys too.
+		used = append(used, "clusters")
+		if err := topology.CheckSettings(s.raw, "clusters"); err != nil {
+			return AdminRemoved{}, err
+		}
+	}
+	s.repairs(used...)
+	return AdminRemoved{Removed: there, HadAgeKey: hadAgeKey, Left: slices.Sorted(maps.Keys(file.Admins))}, nil
+}
+
+// Repo is the project's repository, and fails when the file names none.
+func (s *Settings) Repo() (project.Repo, error) {
+	if err := topology.CheckKnownSettings(s.raw); err != nil {
+		return project.Repo{}, err
+	}
+	repo, err := project.ParseRepo(s.root)
+	if err != nil {
+		return project.Repo{}, err
+	}
+	return repo, s.uses("repo")
+}
+
+// ReplacedRepo is the repository as the file has it, for a command that states it anew: its URL is not judged.
+func (s *Settings) ReplacedRepo() (project.StatedRepo, error) {
+	return project.ParseStatedRepo(s.root)
+}
+
+// SetRepo states the repository, and judges the section as it leaves it.
+func (s *Settings) SetRepo(to project.Repo) error {
+	from, err := project.ParseStatedRepo(s.root)
+	if err != nil {
+		return err
+	}
+	if from.URL != to.URL.String() {
+		s.set("repo", to.URL.String(), "url")
+	}
+	if !slices.Equal(from.KnownHosts, to.KnownHosts) {
+		s.set("repo", append([]string{}, to.KnownHosts...), "known_hosts")
+	}
+	if _, err := s.text("repo"); err != nil {
+		return err
+	}
+	s.repairs("repo")
+	return nil
+}
+
+// SetIngest states the ingest. The name of the cluster it replaces is not judged.
+func (s *Settings) SetIngest(to project.Ingest) (IngestChange, error) {
+	if err := to.Check(); err != nil {
+		return IngestChange{}, err
+	}
+	if err := topology.CheckKnownSettings(s.raw); err != nil {
+		return IngestChange{}, err
+	}
+	from, err := project.ReplacedIngest(s.project.root, s.root)
+	if err != nil {
+		return IngestChange{}, err
+	}
+	used := []string{"observability"}
+	dns, err := project.ParseDNS(s.root)
+	if to.URL == "" {
+		used = append(used, "dns")
+		if err != nil {
+			return IngestChange{}, err
+		}
+	}
+	change := IngestChange{From: from}
+	change.Was, _ = from.Address(dns.Infra.Zone) // no address without the zone, which the change may be the way out of
+	if change.Is, err = to.Address(dns.Infra.Zone); err != nil {
+		return IngestChange{}, err
+	}
+	if err := topology.CheckSettings(s.raw, used[1:]...); err != nil {
+		return IngestChange{}, err
+	}
+	if err := s.stateIngest(from, to); err != nil {
+		return IngestChange{}, err
+	}
+	s.project.unused(project.File, topology.CheckOtherSettings(s.raw, used...))
+	return change, nil
+}
+
+// UnsetIngest takes the ingest out. The name of its cluster is not judged.
+func (s *Settings) UnsetIngest() (IngestChange, error) {
+	from, err := project.ReplacedIngest(s.project.root, s.root)
+	if err != nil {
+		return IngestChange{}, err
+	}
+	dns, _ := project.ParseDNS(s.root) // only for the address it was
+	change := IngestChange{From: from}
+	change.Was, _ = from.Address(dns.Infra.Zone)
+	if err := s.stateIngest(from, project.Ingest{}); err != nil {
+		return IngestChange{}, err
+	}
+	s.repairs("observability")
+	return change, nil
+}
+
+func (s *Settings) stateIngest(from, to project.Ingest) error {
+	if from != to {
+		to.StateIn(s.root)
+		s.changed = append(s.changed, "observability")
+	}
+	_, err := s.text("observability")
+	return err
+}
+
+// set puts value at the path of keys in the section.
+func (s *Settings) set(section string, value any, keys ...string) {
+	s.root.Set(value, append([]string{section}, keys...)...)
+	s.changed = append(s.changed, section)
+}
+
+// text is the file as the changes leave it, when the sections in it pass their rules.
+func (s *Settings) text(sections ...string) ([]byte, error) {
+	text, err := s.yaml.Bytes()
+	if err != nil {
+		return nil, fmt.Errorf("%s: %w", project.File, err)
+	}
+	return text, topology.CheckSettings(text, sections...)
+}
+
+// Save writes the changed file, unless it changed since it was read; with nothing changed it writes nothing.
+func (s *Settings) Save() error {
+	if len(s.changed) == 0 {
+		return nil
+	}
+	text, err := s.text(s.changed...)
+	if err != nil {
+		return err
+	}
+	if err := s.checkUnchanged(); err != nil {
+		return err
+	}
+	if err := os.WriteFile(s.path, text, 0o644); err != nil {
+		return err
+	}
+	s.raw, s.changed = text, nil
+	return nil
+}
+
+// checkUnchanged refuses a file that is no longer the text it was read or saved as.
+func (s *Settings) checkUnchanged() error {
+	if now, err := os.ReadFile(s.path); err != nil || !bytes.Equal(now, s.raw) {
+		return errors.Join(fmt.Errorf("%s changed while this ran, and is kept as it is now: run this again", project.File), err)
+	}
+	return nil
+}
+
+// SaveWithSecrets is Save, and then brings the secrets in line with the keys, unless no admin has an age key: such a project
+// has no secrets. saved says the file was written, also when the secrets then fail.
+func (s *Settings) SaveWithSecrets(ctx context.Context, env tool.Env) (synced project.SecretsSync, saved bool, err error) {
+	held, err := project.ParseAdminKeys(s.root)
+	if err != nil {
+		return synced, false, err
+	}
+	saved = len(s.changed) > 0
+	if err := s.Save(); err != nil {
+		return synced, false, err
+	}
+	if !held.AnAdminDecrypts() {
+		return synced, saved, nil
+	}
+	keys, err := s.Keys()
+	if err == nil {
+		err = s.checkUnchanged()
+	}
+	if err == nil {
+		synced, err = project.SyncSecrets(ctx, env, keys)
+	}
+	if err != nil && saved {
+		are, next := "are not", "then run"
+		if ctx.Err() != nil {
+			are, next = "may not be", "run"
+		}
+		err = fmt.Errorf("%s changed, but the secrets %s in line with it: %w; %s `autark8s secret sync`", project.File, are, err, next)
+	}
+	return synced, saved, err
+}

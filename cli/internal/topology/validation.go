@@ -67,7 +67,9 @@ func compile(name string, change func(map[string]any)) func() (*jsonschema.Schem
 func narrow(schema map[string]any, fields []string) {
 	other := func(name string) bool { return !slices.Contains(fields, name) }
 	maps.DeleteFunc(schema["properties"].(map[string]any), func(name string, _ any) bool { return other(name) })
-	schema["required"] = slices.DeleteFunc(schema["required"].([]any), func(name any) bool { return other(name.(string)) })
+	if required, ok := schema["required"].([]any); ok {
+		schema["required"] = slices.DeleteFunc(required, func(name any) bool { return other(name.(string)) })
+	}
 	delete(schema, "additionalProperties")
 }
 
@@ -101,6 +103,9 @@ func Validate(path string, raw []byte) (map[string]any, error) {
 		}
 	}
 	if err != nil {
+		return nil, err
+	}
+	if err := checkRetention(path, doc); err != nil {
 		return nil, err
 	}
 	return doc, nil

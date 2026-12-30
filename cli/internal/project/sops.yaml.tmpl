@@ -13,20 +13,20 @@ x-admins: &admins
 # Cluster keys: one per cluster.
 x-cluster-keys:
 {{- range .Clusters }}
-  {{ .Name }}: &cluster-{{ .Name }} {{ .Key }}
+  {{ .Quoted }}: &{{ .Anchor }} {{ .Key }}
 {{- end }}
 {{ end }}
 creation_rules:
 {{- range $c := .Clusters }}
-  # The {{ $c.Name }} cluster's secrets: admins plus the cluster's key. Only data and stringData are
+  # The {{ $c.Quoted }} cluster's secrets: admins plus the cluster's key. Only data and stringData are
   # encrypted: Flux can't decrypt a manifest whose apiVersion, kind or metadata is encrypted.
-  - path_regex: kubernetes/{{ $c.Name }}/.*\.sops\.ya?ml$
+  - path_regex: {{ $c.PathRegex }}
     encrypted_regex: ^(data|stringData)$
     age:
 {{- range $.Admins }}
       - *{{ .Anchor }}
 {{- end }}
-      - *cluster-{{ $c.Name }}
+      - *{{ $c.Anchor }}
 {{- end }}
   # Talos, OpenTofu and Ansible secrets, and the credentials of outside accounts and DNS providers: admins only.
   - path_regex: (talos|tofu|ansible|accounts|dns)/.*\.sops\.ya?ml$
