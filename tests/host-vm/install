@@ -38,7 +38,7 @@ source "$here/repo.sh"
 source "$here/installer.sh"
 source "$here/replace.sh"
 
-all=(uefi-mirror-reinstalled bios-one-drive bios-mirror)
+all=(uefi-mirror-reinstalled bios-one-drive bios-mirror both-from-bios both-from-uefi)
 keep=false
 scenarios=()
 while [[ $# -gt 0 ]]; do
@@ -162,7 +162,8 @@ for scenario in "${scenarios[@]}"; do
   case $scenario in
     uefi-mirror-reinstalled) vm_variant uefi-mirror ;;
     bios-one-drive) vm_variant bios ;;
-    bios-mirror) vm_variant bios-mirror ;;
+    bios-mirror | both-from-bios) vm_variant bios-mirror ;;
+    both-from-uefi) vm_variant uefi-mirror ;;
   esac
   HOST_VM_STATE=$(mktemp -d "$cache/install/$scenario.XXXXXX")
   export HOST_VM_STATE
@@ -178,6 +179,24 @@ for scenario in "${scenarios[@]}"; do
   fi
   installed
   case $scenario in
+    both-from-*)
+      vm_say "SPIKE: installed and unlocked as $HOST_VM_FIRMWARE"
+      vm_boot_alone "$HOST_VM_STATE/tree-head"
+      vm_say "SPIKE: booted from each drive alone as $HOST_VM_FIRMWARE"
+      vm_power_off
+      if [[ $HOST_VM_FIRMWARE == bios ]]; then
+        HOST_VM_FIRMWARE=uefi
+        cp "$VM_OVMF_VARS" "$HOST_VM_STATE/vars.fd"
+      else
+        HOST_VM_FIRMWARE=bios
+      fi
+      vm_launch
+      vm_unlock "$HOST_VM_STATE/tree-head"
+      vm_booted
+      vm_ssh 'if [ -d /sys/firmware/efi ]; then echo "SPIKE: now started as uefi"; efibootmgr; else echo "SPIKE: now started as bios"; fi' >&2
+      vm_boot_alone "$HOST_VM_STATE/tree-head"
+      vm_say "SPIKE: booted from each drive alone as $HOST_VM_FIRMWARE"
+      ;;
     uefi-mirror-reinstalled)
       configure
       prove_mirror
