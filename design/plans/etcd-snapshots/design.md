@@ -28,7 +28,7 @@ Each is one pull request. Iterations 1 to 3 update their own runbooks and releas
 1. **Take and decrypt a local file.**
    - **Shown by:** a restore on the dev platform from a file that `take` made.
    - **Brings** the project's `.gitignore` line, and the snapshot procedure's new steps.
-   - **Watch:** `talosctl` can leave a bad file at the final path and exit non-zero ([findings](findings.md#talosctl-etcd-snapshot)).
+   - **Watch:** `talosctl` can leave a bad file at the final path and exit non-zero ([findings](findings.md#talosctl-etcd-snapshot)). `decrypt` keeps the cluster and the time in the name of the file it writes, so that a snapshot still says whose it is.
 2. **The bucket.** `etcd.backups` holds the recipients, the bucket and its credential, and `take` uploads there.
    - **Shown by:** a restore from a downloaded object.
 3. **The schedule and its alert.**

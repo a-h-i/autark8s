@@ -18,7 +18,9 @@ Read on 2026-12-30 in the source of the versions named, unless a line says it wa
 - **Nothing ties a snapshot to its cluster.** It prints the file's hash, revision and key count, not whose it is. A draft of the restore page kept the path in a shell variable, and someone recovering two clusters in one shell could have restored one's snapshot on the other. A review found it. The page now builds the path from the cluster's name.
 - **It prints the hash before the upload,** and the upload or the bootstrap can still be refused. The pages have to say that a printed hash is not yet a restore.
 
-A command that knows its cluster can refuse the first two, and the pages get shorter by those warnings.
+A command of ours can refuse an empty path. To refuse another cluster's snapshot it needs proof of origin from the file itself: it knows the cluster it restores to, and a file's name is only a hint. To try, not tested: compare the `kube-root-ca.crt` in the snapshot with the cluster's own Kubernetes CA, which has to allow for a rotated one.
+
+The pages already avoid both, by building the path from the cluster's name.
 
 ## `talos-backup`
 
