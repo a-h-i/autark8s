@@ -525,6 +525,35 @@ func render(v any, listIndent string) string {
 	return strings.Join(lines, "\n") + "\n"
 }
 
+// comment is "#" and some text on one line.
+func (d *draw) comment() string {
+	inner := []rune("az09 \t#:-?,[]{}&*!|>'\"%@`<=é")
+	text := []rune{'#'}
+	for range d.next(8) {
+		text = append(text, inner[d.next(len(inner))])
+	}
+	return string(text)
+}
+
+// commented puts comments above and after the lines of text, and at its end.
+func (d *draw) commented(text string) string {
+	var out strings.Builder
+	for line := range strings.Lines(text) {
+		if d.next(4) == 1 {
+			out.WriteString(strings.Repeat(" ", d.next(5)) + d.comment() + "\n")
+		}
+		out.WriteString(strings.TrimSuffix(line, "\n"))
+		if d.next(4) == 1 {
+			out.WriteString(" " + d.comment())
+		}
+		out.WriteString("\n")
+	}
+	if d.next(4) == 1 {
+		out.WriteString(d.comment() + "\n")
+	}
+	return out.String()
+}
+
 // target is a place a change may be made: a path that exists, and a key to add under it or none.
 type target struct {
 	path []step
@@ -559,13 +588,14 @@ func targets(data any, op int, path []step) []target {
 	return all
 }
 
-// FuzzPlain holds that plain block YAML is parsed, written and changed as asked, and never refused.
+// FuzzPlain holds that plain block YAML, comments and all, is parsed, written and changed as asked, and never refused.
 func FuzzPlain(f *testing.F) {
 	for i := range 200 {
 		sum := sha256.Sum256([]byte{byte(i)})
-		f.Add(sum[:], uint8(i), uint16(i*7))
+		notes := sha256.Sum256(sum[:])
+		f.Add(sum[:], notes[:], uint8(i), uint16(i*7))
 	}
-	f.Fuzz(func(t *testing.T, shape []byte, op uint8, pick uint16) {
+	f.Fuzz(func(t *testing.T, shape, comments []byte, op uint8, pick uint16) {
 		d := &draw{shape}
 		listIndent := []string{"", "  "}[d.next(2)]
 		var docs []any
@@ -574,7 +604,7 @@ func FuzzPlain(f *testing.F) {
 			docs = append(docs, d.document())
 			text = append(text, render(docs[len(docs)-1], listIndent))
 		}
-		source := []byte(strings.Join(text, "---\n"))
+		source := []byte((&draw{comments}).commented(strings.Join(text, "---\n")))
 		if got, err := documents(source); err != nil || !reflect.DeepEqual(got, docs) {
 			t.Fatalf("the test rendered %q, which holds %#v (%v), not %#v", source, got, err, docs)
 		}
