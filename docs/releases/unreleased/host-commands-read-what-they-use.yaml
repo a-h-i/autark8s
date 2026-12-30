@@ -10,7 +10,7 @@ body: |-
 
   `host replace-drive` is the exception: its playbook still refuses a fault anywhere under `topology/`, so it stops there and prints no warning line. It checks `address` and `storage` first, and names a fault in them without `inventory:` in front.
 
-  Some faults make the whole file unreadable, and refuse every command above, wherever they are: more than one YAML document, a single value with a tag such as `!!binary`, and a key at the top of the file with an anchor. New are the refusal of a second document by `host unlock`, `host prove mirror` and `host pull`, and of a tag by `host prove mirror`. `host passphrase` still asks only that the host file exists, and does not look at what is in it.
+  Some faults get the host file refused as a whole, wherever in it they are: more than one YAML document, a single value with a tag such as `!!binary`, and a key at the top of the file with an anchor. A command that needs that file stops; `hetzner host list` shows its host as `broken` and still lists the others. New are the refusal of a second document by `host unlock`, `host prove mirror` and `host pull`, and of a tag by `host prove mirror`. `host passphrase` still asks only that the host file exists, and does not look at what is in it.
 
   `host pull` compares what the `hardware` block states: one that differs from the server only in comments, order of the settings or layout is left as it is. When the hardware did change, it writes the whole file anew: the settings and comments outside the block stay, and blank lines, line breaks and quotes may change. It now also replaces a block written in braces, or an empty one. It still refuses a file without a `hardware` block. It stops without writing when the file was edited while it ran.
 
