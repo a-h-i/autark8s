@@ -1,5 +1,8 @@
 ---
-# Looks at the mirrored system of one host, and with replace_drive_old takes that drive out of its arrays: --limit <host>.
+# Looks at the mirrored system of one host: --limit <host>. With replace_drive_old it takes that drive out of its arrays, and with
+# replace_drive_new it fills that drive from the good one; while a copy runs it ends, its report names the array in waiting, and the
+# next run goes on. replace_drive_again says that a run before this one has written the boot loader, and the report says it on.
+# A run that writes needs replace_drive_shown, the plan that a person said yes to, and replace_drive_proof.
 # `autark8s host replace-drive` runs it. replace_drive_report is a file on the workstation that gets what the filter
 # replace_drive_plan returned; replace_drive_proof is what `host prove mirror` said of the drive that stays.
 # replace_drive_root is for tests: a folder that stands for the host.
@@ -13,6 +16,12 @@
       host: "{{ inventory_hostname }}"
       storage: "{{ storage | default({}) }}"
       hardware_drives: "{{ hardware_drives | default([]) }}"
+    replace_drive_silent: >-
+      One of the drives may not answer any more: the kernel's log names it (dmesg). Switch {{ inventory_hostname }} off, have that drive
+      taken out and kept, and start again: autark8s host replace-drive {{ inventory_hostname }}
+    replace_drive_look_at:
+      new: "{{ replace_drive_new | default('') }}"
+      drives: "{{ (storage.arrays[storage.system.on] | default({})).drives | default([]) }}"
   tasks:
     - name: Refuse a run that does not name one host
       ansible.builtin.assert:
@@ -22,17 +31,24 @@
         fail_msg: "Name one host: autark8s host replace-drive <host>. Nothing was contacted."
         quiet: true
 
-    - name: Read the drives and arrays
-      autark8s.host.replace_drive:
-        root: "{{ replace_drive_root | default('/') }}"
-      register: replace_drive_read
-      timeout: "{{ replace_drive_read_limit | default(120) }}"
+    - name: Look at the host
+      block:
+        - name: Read the drives and arrays
+          autark8s.host.replace_drive:
+            root: "{{ replace_drive_root | default('/') }}"
+            look_at: "{{ replace_drive_look_at if replace_drive_new is defined else omit }}"
+          register: replace_drive_read
+          timeout: "{{ replace_drive_read_limit | default(120) }}"
+      rescue:
+        - name: Say what to do about a drive that does not answer
+          ansible.builtin.fail:
+            msg: "{{ ansible_failed_result.msg }}{{ ' ' ~ replace_drive_silent if ansible_failed_result.timedout is defined else '' }}"
 
     - name: Decide what is to be done
       ansible.builtin.set_fact:
         replace_drive_plan: >-
           {{ replace_drive_read.reading | autark8s.host.replace_drive_plan(replace_drive_declared, replace_drive_old | default(none),
-          replace_drive_proof | default(none), replace_drive_shown | default(none)) }}
+          replace_drive_proof | default(none), replace_drive_shown | default(none), replace_drive_new | default(none)) }}
 
     - name: Keep what was decided for the person who runs this
       ansible.builtin.copy:
@@ -46,8 +62,19 @@
     - name: Refuse before any change
       ansible.builtin.assert:
         that: replace_drive_plan.refusals | length == 0
-        fail_msg: "{{ replace_drive_plan.refusals | join('\n') }}\nNothing was changed."
+        fail_msg: "{{ replace_drive_plan.refusals | join('\n') }}{{ '' if replace_drive_shown is defined else '\nNothing was changed.' }}"
         quiet: true
+
+    - name: Refuse to write what nobody was shown, or without the proof
+      ansible.builtin.assert:
+        that:
+          - replace_drive_shown | default({}, true) | length > 0
+          - (replace_drive_proof | default({}, true)).passed | default(false) is true
+        fail_msg: "This playbook writes only for autark8s host replace-drive, which shows the drives, proves the good one and asks. Nothing was changed."
+        quiet: true
+      when:
+        - replace_drive_plan.fill is not none or replace_drive_plan.take_out is not none
+        - not ansible_check_mode
 
     - name: Take the drive out of its arrays
       autark8s.host.replace_drive:
@@ -71,4 +98,36 @@
           replace_drive_proof, replace_drive_shown | default(none)) }}
       when:
         - replace_drive_done is changed
+        - not ansible_check_mode
+
+    - name: Fill the new drive
+      when: replace_drive_plan.fill is not none
+      block:
+        - name: Fill the new drive until it is done or a copy takes longer
+          autark8s.host.replace_drive:
+            fill: "{{ replace_drive_plan.fill | combine({'again': replace_drive_again | default(false)}) }}"
+            look_at: "{{ replace_drive_look_at }}"
+            root: "{{ replace_drive_root | default('/') }}"
+            patience: "{{ replace_drive_patience | default(20) }}"
+          register: replace_drive_filled
+          timeout: "{{ replace_drive_fill_limit | default(300) }}"
+      rescue:
+        - name: Say what to do about a drive that does not answer
+          ansible.builtin.fail:
+            msg: "{{ ansible_failed_result.msg }}{{ ' ' ~ replace_drive_silent if ansible_failed_result.timedout is defined else '' }}"
+
+    - name: Keep what is left for the person who runs this
+      ansible.builtin.copy:
+        content: "{{ replace_drive_left | combine({'waiting': replace_drive_filled.waiting, 'again': replace_drive_loader_tried}) | to_json }}"
+        dest: "{{ replace_drive_report }}"
+        mode: "0600"
+      delegate_to: localhost
+      changed_when: false
+      vars:
+        replace_drive_loader_tried: "{{ replace_drive_again | default(false) or 'write the boot loader' in replace_drive_filled.done }}"
+        replace_drive_left: >-
+          {{ replace_drive_filled.reading | autark8s.host.replace_drive_plan(replace_drive_declared, none,
+          replace_drive_proof, replace_drive_shown, replace_drive_new) }}
+      when:
+        - replace_drive_plan.fill is not none
         - not ansible_check_mode

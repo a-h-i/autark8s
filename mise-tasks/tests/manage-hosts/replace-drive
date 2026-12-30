@@ -18,7 +18,7 @@
 # (tests/unit/plugins/replace_drive_host.py of the collection). Its mdadm records each call with the drive it reaches. The answer
 # to `host prove mirror` comes from a stub ssh. Scenarios are those of `host replace-drive`, step one.
 
-s1=virtio-VMSYS0001 s2=virtio-VMSYS0002
+s1=virtio-VMSYS0001 s2=virtio-VMSYS0002 s3=virtio-VMNEW0001
 
 setup() {
   repo=$PWD
@@ -239,7 +239,199 @@ PY
 @test "--apply without a drive, and a drive that is not the system's, are refused" {
   replace --apply
   [ "$status" -ne 0 ]
-  says "--apply needs --old"
+  says "--apply needs --old or --new"
   replace --old virtio-OTHER --apply
   refused "virtio-OTHER is not a drive of the system array of m, which has $s1 and $s2"
+}
+
+# new_drive: s2 is gone, and s3, a drive with another customer's system, is in its place. Its tools change the host as the real ones do.
+new_drive() {
+  rm -rf "$host" && python3 -I "$repo/ansible/ansible_collections/autark8s/host/tests/unit/plugins/replace_drive_host.py" "$host" new
+  echo "replace_drive_patience: 0" >>"$fx/ansible/inventory/host_vars/m.yml"
+}
+
+# filled <count>: that many calls of tools that write, and each reached the new drive.
+filled() {
+  [ "$(wc -l <"$host/calls")" -eq "$1" ] && [ "$(sed 's/.* -> //' "$host/calls" | sort -u)" = vdc ] || {
+    cat "$host/calls"; return 1
+  }
+}
+
+@test "scenario 1 and 6: --new without --apply shows what would be erased, and changes nothing" {
+  new_drive
+  replace --new "$s3"
+  [ "$status" -eq 0 ] || {
+    echo "$output"; return 1
+  }
+  says "Copied from: $s1" "Filled:      $s3" "partition vdc1, 2.0 GiB: ext4" "volume vms-theirs" "Don't reboot m" "dry run: nothing changed"
+  untouched
+}
+
+@test "scenario 5, 6 and 9: --new erases and fills the drive, waits for the copies, and given again does nothing" {
+  new_drive
+  replace --new "$s3" --apply
+  [ "$status" -eq 0 ] || {
+    echo "$output"; return 1
+  }
+  filled 11
+  says "Being copied: md126 (/boot) 25%" "Being copied: md127 (/) 25%" "m can start from either drive, and may be rebooted" "put $s3 in the place of $s2"
+  rm "$host/calls"
+  replace --new "$s3" --apply
+  [ "$status" -eq 0 ]
+  says "nothing is left to do"
+  untouched
+}
+
+@test "scenario 5 and 9: given again while only the root is still copied, --new erases nothing, and waits before it says that the server may be rebooted" {
+  new_drive
+  replace --new "$s3" --apply
+  [ "$status" -eq 0 ]
+  rm "$host/calls"
+  echo spare >"$host/sys/block/md127/md/dev-vdc3/state"
+  echo recover >"$host/sys/block/md127/md/sync_action"
+  echo "25 / 100" >"$host/sys/block/md127/md/sync_completed"
+  replace --new "$s3"
+  [ "$status" -eq 0 ]
+  says "wait until md127 (/) is whole on both drives" "dry run: nothing changed"
+  [[ $output != *"may be rebooted"* && $output != *"erase"* ]]
+  echo 12 >"$host/copying/md127-vdc3"
+  replace --new "$s3" --apply
+  [ "$status" -eq 0 ] || {
+    echo "$output"; return 1
+  }
+  says "Being copied: md127 (/) 25%" "m can start from either drive, and may be rebooted"
+  [[ ${output%%may be rebooted*} == *"Being copied: md127"* ]]
+  untouched
+}
+
+@test "scenario 7: --new with the drive that holds the system is refused" {
+  new_drive
+  replace --new "$s1" --apply
+  refused "$s1 holds the system. Name the new drive"
+}
+
+@test "scenario 3: a good drive that can't start the host is not copied from" {
+  new_drive
+  touch "$host/no-loader"
+  replace --new "$s3" --apply
+  refused "nothing shows that m can start from $s1" "Put the boot loader on that drive"
+}
+
+@test "scenario 8 and 9: an answer that is missing in the middle of --new stops it there, and it says what was done and not that nothing changed" {
+  new_drive
+  echo ': >proc/swaps' >"$host/after-dmsetup"
+  replace --new "$s3" --apply
+  [ "$status" -ne 0 ]
+  says "proc/swaps" "Done before that: stop the volume dm-9"
+  [ "$(cat "$host/calls")" = "dmsetup dm-9 -> vdc" ]
+  [[ $output != *"othing was changed"* ]]
+}
+
+@test "scenario 9: a later round that is refused does not say that nothing was changed" {
+  new_drive
+  echo ': >proc/swaps' >"$host/after-mdadm-add"
+  replace --new "$s3" --apply
+  [ "$status" -ne 0 ]
+  says "proc/swaps"
+  filled 9
+  [[ $output != *"othing was changed"* ]]
+}
+
+@test "scenario 9: a comparison that starts after the yes is waited for, and the boot loader is still written" {
+  new_drive
+  # The look and the real run read the server first; the writer's own reading is the third.
+  echo 'echo resync >sys/block/md127/md/sync_action' >"$host/before-3"
+  echo 'echo idle >sys/block/md127/md/sync_action' >"$host/before-5"
+  replace --new "$s3" --apply
+  [ "$status" -eq 0 ] || {
+    echo "$output"; return 1
+  }
+  filled 11
+  grep -q grub2-install "$host/calls"
+  says "may be rebooted"
+}
+
+@test "scenario 5 and 9: what changes before the last reading is said to be left, and not that the server may be rebooted" {
+  new_drive
+  replace --new "$s3" --apply
+  [ "$status" -eq 0 ]
+  last=$(<"$host/readings")
+  new_drive
+  echo 'echo spare >sys/block/md127/md/dev-vdc3/state' >"$host/before-$last"
+  replace --new "$s3" --apply
+  [ "$status" -ne 0 ]
+  says "this is left to do: wait until md127 (/) is whole on both drives" "give the same command again"
+  [[ $output != *"may be rebooted"* ]]
+}
+
+@test "the playbook by itself writes nothing without what was shown and the proof" {
+  new_drive
+  python3 - "$s1" "$s2" "$host" >"$BATS_TEST_TMPDIR/inventory.yml" <<'INV'
+import json, sys
+good, old, root = sys.argv[1:]
+print(json.dumps({"all": {"hosts": {"m": {
+    "ansible_connection": "local", "ansible_python_interpreter": sys.executable, "replace_drive_root": root, "hardware_drives": [good, old],
+    "storage": {"system": {"on": "system"}, "arrays": {"system": {"drives": [good, old]}}, "volume_groups": {"vms": {"on": "system"}}}}}}}))
+INV
+  play() {
+    run ansible-playbook autark8s.host.replace_drive -i "$BATS_TEST_TMPDIR/inventory.yml" --limit m -e "{\"replace_drive_report\": \"$BATS_TEST_TMPDIR/report\"}" "$@"
+  }
+  play -e "{\"replace_drive_new\": \"$s3\"}" --check
+  [ "$status" -eq 0 ] || {
+    echo "$output"; return 1
+  }
+  shown=$(jq -c '{replace_drive_shown: .fill}' "$BATS_TEST_TMPDIR/report")
+  proof='{"replace_drive_proof": {"passed": true, "boot": false, "said": ""}}'
+  play -e "{\"replace_drive_new\": \"$s3\"}"
+  [ "$status" -ne 0 ] && says "writes only for autark8s host replace-drive"
+  play -e "{\"replace_drive_new\": \"$s3\"}" -e "$proof"
+  [ "$status" -ne 0 ] && says "writes only for autark8s host replace-drive"
+  play -e "{\"replace_drive_new\": \"$s3\"}" -e '{"replace_drive_shown": {}}' -e "$proof"
+  [ "$status" -ne 0 ] && says "writes only for autark8s host replace-drive"
+  play -e "{\"replace_drive_new\": \"$s3\"}" -e "$shown"
+  [ "$status" -ne 0 ]
+  untouched
+  play -e "{\"replace_drive_new\": \"$s3\"}" -e "$shown" -e "$proof"
+  [ "$status" -eq 0 ] || {
+    echo "$output"; return 1
+  }
+  [ -s "$host/calls" ]
+}
+
+@test "scenario 9: a crash is waited for before anything is written" {
+  new_drive
+  echo resync >"$host/sys/block/md127/md/sync_action"
+  echo "10 / 100" >"$host/sys/block/md127/md/sync_completed"
+  echo 'echo idle >sys/block/md127/md/sync_action' >"$host/before-3"
+  replace --new "$s3" --apply
+  [ "$status" -eq 0 ] || {
+    echo "$output"; return 1
+  }
+  says "The server still compares its two drives: md127 (/) 10%"
+  filled 11
+}
+
+@test "scenario 10: with places that can't be read the rest is copied, and it ends with an error that says how much is lost" {
+  new_drive
+  printf '60000 8\n70000 16\n' >"$host/sys/block/md125/md/dev-vda4/bad_blocks"
+  replace --new "$s3" --apply
+  [ "$status" -ne 0 ]
+  filled 11
+  says "the copy is not whole: 12 KiB of md125 (vms) can't be read on $s1, and that data is lost. The rest was copied"
+}
+
+@test "--old and --new are not given together" {
+  replace --old "$s2" --new "$s3" --apply
+  [ "$status" -ne 0 ]
+  says "[new old]"
+  untouched
+}
+
+@test "scenario 8: a drive that gives no answer at --new is named as the likely cause, with the way on" {
+  new_drive
+  printf '#!/bin/sh\nexec sleep 60\n' >"$host/bin/dmsetup"
+  echo 'replace_drive_read_limit: 2' >>ansible/inventory/host_vars/m.yml
+  replace --new "$s3" --apply
+  [ "$status" -ne 0 ]
+  says "second(s). One of the drives may not answer any more" "start again: autark8s host replace-drive m"
 }
