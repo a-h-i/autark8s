@@ -6,6 +6,7 @@
 
 import fcntl
 import os
+import shutil
 import subprocess
 
 import pytest
@@ -33,8 +34,10 @@ def fake_host(tmp_path, monkeypatch):
 
 
 def host(fake):
-    def run(argv):
-        done = subprocess.run(argv, capture_output=True, text=True, check=False)
+    def run(argv, data=None):
+        # A tool of this machine must never be reached: these commands erase drives.
+        assert shutil.which(argv[0]) == f"{fake.root}/bin/{argv[0]}"
+        done = subprocess.run(argv, input=data, capture_output=True, text=True, check=False)
         return done.returncode, done.stdout, done.stderr
 
     return replace_drive.Host(fake.root, run)
@@ -65,6 +68,16 @@ def test_a_drive_that_is_there_leaves_every_array_and_no_other_drive_is_written(
         "mdadm /dev/md127 --fail /dev/vdb3 --remove /dev/vdb3 -> vdb",
     ]
     assert plan(fake)["steps"] == []
+
+
+def test_scenario_8_looking_and_taking_out_never_wait_for_udev(fake):
+    # It could wait for the drive that no longer answers.
+    server, asked = host(fake), []
+    run = server.run
+    server.run = lambda argv, **more: asked.append(argv) or run(argv, **more)
+    server.read_for_new(OLD)
+    replace_drive.take_drive_out(server, plan(fake), 5)
+    assert asked and ["udevadm", "settle"] not in asked
 
 
 def test_the_members_of_a_drive_that_is_gone_are_forgotten(fake):
@@ -276,3 +289,90 @@ def test_a_list_as_long_as_the_kernel_shows_counts_its_whole_lines_only(fake):
     member = host(fake).read()["arrays"]["md125"]["members"]["vda4"]
     assert member["unreadable_cut"]
     assert member["unreadable"] == 8 * 512 * (len(lines.splitlines()) - 1)
+
+
+def test_a_name_that_goes_while_the_names_are_read_is_a_drive_that_was_pulled(fake, monkeypatch):
+    read = os.readlink
+
+    def pulled(path):
+        if os.path.basename(path).startswith(OLD):
+            os.unlink(path)
+        return read(path)
+
+    monkeypatch.setattr(os, "readlink", pulled)
+    reading = host(fake).read()
+    assert (reading["problems"], reading["links"]) == ([], {GOOD: "vda"})
+
+
+# What only a drive to be filled needs.
+
+
+def test_the_reading_for_a_new_drive_says_who_uses_what(fake):
+    fake.set("proc/swaps", "Filename Type Size Used Priority\n/dev/dm-3 partition 8 0 -2\n/swapfile file 8 0 -3")
+    fake.mounts("/ /dev/dm-1", "/mnt /dev/vda1", "/mnt /dev/dm-3")
+    reading = host(fake).read_for_new(OLD)
+    assert reading["problems"] == []
+    disk = reading["disks"]["vda"]
+    assert (disk["sector"], disk["guid"], disk["holders"]) == (512, "vda-table", [])
+    assert {key: disk["partitions"][1][key] for key in ("start", "guid", "holders")} == {
+        "start": 8388608,
+        "guid": "0a-2",
+        "holders": [],
+    }
+    assert reading["mappings"]["dm-2"] == {
+        "name": "luks-vms",
+        "holders": ["dm-3"],
+        "open": 1,
+    }
+    assert reading["mounted"] == [["dm-1", "/"], ["vda1", "/mnt"], ["dm-3", "/mnt"]]
+    assert reading["swaps"] == ["dm-3"]
+
+
+# Each question a new drive adds: what "none" looks like, and what is no answer.
+SWAPS = "Filename Type Size Used Priority"
+
+
+def test_scenario_8_none_is_an_answer(fake):
+    # The kernel heads its list of swaps, and has a folder of holders for each drive and partition, also with nothing in them.
+    fake.set("proc/swaps", SWAPS)
+    reading = host(fake).read_for_new(OLD)
+    assert (reading["problems"], reading["swaps"]) == ([], [])
+    assert reading["disks"]["vda"]["partitions"][0]["holders"] == []
+    # Without a mapping there is no open count to ask for.
+    for name in ("dm-0", "dm-1", "dm-2", "dm-3"):
+        shutil.rmtree(f"{fake.root}/sys/block/{name}")
+    fake.set("dmsetup-out", "")
+    reading = host(fake).read_for_new(OLD)
+    assert reading["problems"] == []
+
+
+@pytest.mark.parametrize(
+    "file, text, words",
+    [
+        # dmsetup has a line for each mapping of the kernel's.
+        ("dmsetup-out", "", "how often dm-0 is open"),
+        ("dmsetup-out", "dm-0 1\ndm-1 1\ndm-2 1", "how often dm-3 is open"),
+        ("dmsetup-out", "dm-0 many", "it is not a list of counts"),
+        # The list of swaps has its heading.
+        ("proc/swaps", "", "proc/swaps: it is empty"),
+        ("proc/swaps", "/dev/dm-3 partition", "proc/swaps: it is not a list of swaps"),
+        ("proc/swaps", SWAPS + "\n/dev/dm-3 partition 8", "proc/swaps: it has a row that is not a swap"),
+        ("proc/swaps", SWAPS + "\ndm-3", "proc/swaps: it has a row that is not a swap"),
+        ("sys/block/vda/queue/logical_block_size", "", "logical_block_size: it is empty"),
+        ("sys/block/vda/vda2/start", "x", "'x' is not a number"),
+    ],
+)
+def test_scenario_8_no_answer_about_a_new_drive_is_a_problem(fake, file, text, words):
+    fake.set(file, text)
+    assert any(words in problem for problem in host(fake).read_for_new(OLD)["problems"])
+
+
+@pytest.mark.parametrize("folder", ["vda/holders", "vda/vda2/holders", "dm-0/holders", "md125/holders"])
+def test_scenario_8_a_missing_folder_of_holders_is_no_answer(fake, folder):
+    shutil.rmtree(f"{fake.root}/sys/block/{folder}")
+    assert any(f"{folder}: No such file" in problem for problem in host(fake).read_for_new(OLD)["problems"])
+
+
+def test_scenario_8_a_missing_list_of_swaps_is_no_answer(fake):
+    os.unlink(f"{fake.root}/proc/swaps")
+    assert any("proc/swaps: No such file" in problem for problem in host(fake).read_for_new(OLD)["problems"])

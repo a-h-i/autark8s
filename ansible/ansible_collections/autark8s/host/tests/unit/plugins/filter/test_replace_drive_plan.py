@@ -215,7 +215,7 @@ def test_a_good_drive_that_cannot_start_the_server_is_refused_with_the_step(whol
     assert said.startswith(
         f"vm-1 would not come up again after the swap, for which it is switched off: {NO_LOADER['said']}. Put the boot loader on {S1}"
     )
-    assert "replace-a-mirrored-drive/#the-boot-loader-on-the-drive-that-stays" in said
+    assert "replace-a-mirrored-drive-by-hand/#the-boot-loader-on-the-drive-that-stays" in said
 
 
 @pytest.mark.parametrize(
@@ -345,7 +345,7 @@ def with_new_drive(reading, parts=()):
 def test_a_drive_the_host_file_does_not_name_is_listed_as_a_possible_replacement():
     lines = advice(with_new_drive(recorded("bios-gone")))
     assert "  virtio-VMNEW0001: vde, serial VMNEW0001, 14 GiB" in lines
-    assert any("go on at step 4 of" in line for line in lines)
+    assert f"  {LOOK} --new virtio-VMNEW0001" in lines
 
 
 def test_a_copy_onto_the_replacement_says_how_far_it_is_and_what_to_edit():

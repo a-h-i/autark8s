@@ -80,6 +80,7 @@ sections:
       - docs/procedures/take-an-etcd-snapshot.md
       - docs/procedures/update-a-host.md
       - docs/procedures/replace-a-mirrored-drive.md
+      - docs/procedures/replace-a-mirrored-drive-by-hand.md
       - docs/procedures/change-statefulset-volume-claims.md
       - glob: docs/procedures/*.md
   - label: Troubleshooting

@@ -5,10 +5,12 @@
 package prove
 
 import (
+	"context"
 	"errors"
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 	"testing"
 
@@ -22,6 +24,11 @@ const (
 
 // staysOn asks about the drive that stays of a UEFI mirror in a VM that answers as it was recorded, after the edits: pairs of an expression and its replacement.
 func staysOn(t *testing.T, edits ...string) (Stays, string) {
+	t.Helper()
+	return askedOn(t, MirrorStays, edits...)
+}
+
+func askedOn(t *testing.T, ask func(context.Context, tool.Env, string, string) (Stays, error), edits ...string) (Stays, string) {
 	t.Helper()
 	raw, err := os.ReadFile("../../../tests/scripts/fixtures/prove-mirror-uefi/whole.txt")
 	if err != nil {
@@ -44,7 +51,7 @@ func staysOn(t *testing.T, edits ...string) (Stays, string) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	got, err := MirrorStays(t.Context(), env, "m", goes)
+	got, err := ask(t.Context(), env, "m", goes)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -71,6 +78,22 @@ func TestTheDriveThatStaysPassesWhateverTheOtherOneHolds(t *testing.T) {
 				t.Errorf("the host was not told to leave %s alone", goes)
 			}
 		})
+	}
+}
+
+func TestAnArrayOnTheOtherDriveAloneIsPassedOverOnlyWhenThatDriveIsFilled(t *testing.T) {
+	onlyTheOther := []string{`^member md125 nvme0n1p4.*\n`, "", `^slave md125 nvme0n1p4\n`, ""}
+	lacks := Stays{Said: "array md125 has no member on " + stays}
+	if got, _ := askedOn(t, MirrorStays, onlyTheOther...); got != lacks {
+		t.Errorf("to take the other out: got %+v, want %+v", got, lacks)
+	}
+	lost := Stays{Said: "the volume group vms sits on md125, which is not an array of the system drives"}
+	if got, _ := askedOn(t, MirrorFills, onlyTheOther...); got != lost {
+		t.Errorf("with a volume group of the host file on it: got %+v, want %+v", got, lost)
+	}
+	apart := append(slices.Clone(onlyTheOther), `^slave dm-2 md125`, "slave dm-2 md124")
+	if got, _ := askedOn(t, MirrorFills, apart...); got != (Stays{Passed: true, Said: "PASS"}) {
+		t.Errorf("to fill the other: got %+v, want a pass", got)
 	}
 }
 

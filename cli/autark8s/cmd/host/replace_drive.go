@@ -12,8 +12,10 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
+	"time"
 
 	"github.com/spf13/cobra"
 
@@ -25,21 +27,26 @@ import (
 	"github.com/a-h-i/autark8s/cli/internal/tool"
 )
 
-const replaceDriveProcedure = "https://autark8s.org/docs/latest/procedures/replace-a-mirrored-drive/"
+// unreachable is what ansible-playbook exits with when the host does not answer.
+const unreachable = 4
+
+const replaceDriveByHand = "https://autark8s.org/docs/latest/procedures/replace-a-mirrored-drive-by-hand/"
 
 func replaceDriveCommand() *cobra.Command {
-	var old string
+	var old, fresh string
 	cmd := &cobra.Command{
 		Use:   "replace-drive <host>",
-		Short: "Take a failed drive of a mirrored system out of use",
+		Short: "Replace a failed drive of a mirrored system",
 		Long: "For a host whose `storage.system.on` names an array of two drives. With no flag it only looks: it prints the drives and arrays, and the next command.\n\n" +
 			"`--old <drive id>` takes that drive out of every array, so that it can be swapped. The drive may already be gone from the server. " +
 			"First it shows which drive goes, which one stays and what would be done; in a terminal it then asks, outside one it changes the host only with `--apply`. " +
 			"It refuses unless the other drive has a whole copy of every array and can start the host. " +
 			"At the end it prints the serial of the drive to have swapped, and of the one that must stay.\n\n" +
-			"The command never picks a drive. Given again after an interruption, it goes on where it was. " +
-			"The new drive is then filled as " + replaceDriveProcedure + " says, from step 3 on.",
-		Example:           "  autark8s host replace-drive host-1\n  autark8s host replace-drive host-1 --old ata-EXAMPLE_HDD_6TB_S0000002\n  autark8s host replace-drive host-1 --old ata-EXAMPLE_HDD_6TB_S0000002 --apply",
+			"`--new <drive id>` fills the drive that was put in: it erases it, whatever is on it, and copies everything from the drive that stayed. " +
+			"First it shows both drives and what would be erased, and asks in the same way. It refuses a drive that the server uses. " +
+			"It then waits for the copies and prints how far they are. Ctrl-C is safe: the copy goes on without it.\n\n" +
+			"The command never picks a drive. Given again after an interruption, it goes on where it was, and erases nothing that was copied.",
+		Example:           "  autark8s host replace-drive host-1\n  autark8s host replace-drive host-1 --old ata-EXAMPLE_HDD_6TB_S0000002\n  autark8s host replace-drive host-1 --old ata-EXAMPLE_HDD_6TB_S0000002 --apply\n  autark8s host replace-drive host-1 --new ata-EXAMPLE_HDD_6TB_S0000003 --apply",
 		Args:              cobra.ExactArgs(1),
 		ValidArgsFunction: completion.Names(completion.Host),
 		RunE: func(cmd *cobra.Command, args []string) error {
@@ -55,14 +62,19 @@ func replaceDriveCommand() *cobra.Command {
 			if cmd.Flags().Changed("old") {
 				return replacement.takeOut(cmd.Context(), session, old)
 			}
+			if cmd.Flags().Changed("new") {
+				return replacement.fill(cmd.Context(), session, fresh)
+			}
 			if session.ApplyGiven() {
-				return errors.New("--apply needs --old: with no drive named there is nothing to change")
+				return errors.New("--apply needs --old or --new: with no drive named there is nothing to change")
 			}
 			_, err = replacement.play(cmd.Context(), true, nil)
 			return err
 		},
 	}
 	cmd.Flags().StringVar(&old, "old", "", "the drive to take out, by its id in the host file")
+	cmd.Flags().StringVar(&fresh, "new", "", "the drive to erase and fill, by its name in /dev/disk/by-id on the host")
+	cmd.MarkFlagsMutuallyExclusive("old", "new")
 	interact.AddApply(cmd)
 	return cmd
 }
@@ -79,6 +91,35 @@ type drivePlan struct {
 	Lines    []string      `json:"lines"`
 	Refusals []string      `json:"refusals"`
 	TakeOut  *driveTakeOut `json:"take_out"`
+	Fill     *driveFill    `json:"fill"`
+	// The rest is set with Fill.
+	Steps []string `json:"steps"`
+	// Left is Steps without a boot loader that stays different, which End tells of.
+	Left      []string `json:"left"`
+	Comparing string   `json:"comparing"`
+	Copying   []string `json:"copying"`
+	End       []string `json:"end"`
+	Lost      []string `json:"lost"`
+	// Waiting names the array whose copy has to end before the next step.
+	Waiting string `json:"waiting"`
+	// Again is true once a round of this run has written the boot loader.
+	Again bool `json:"again"`
+}
+
+type driveFill struct {
+	Good shownDrive `json:"good"`
+	New  shownDrive `json:"new"`
+	// Erases is false when what is left only adds to the drive, or waits.
+	Erases bool `json:"erases"`
+	// Drives are the two that the host file has for the system.
+	Drives []string `json:"drives"`
+}
+
+func (f driveFill) question(host string) string {
+	if f.Erases {
+		return fmt.Sprintf("erase %s on %s, and fill it from %s?", f.New.ID, host, f.Good.ID)
+	}
+	return fmt.Sprintf("go on filling %s on %s from %s? Nothing is erased", f.New.ID, host, f.Good.ID)
 }
 
 type driveTakeOut struct {
@@ -139,6 +180,111 @@ func (r driveReplacement) takeOut(ctx context.Context, session *interact.Session
 	return r.sayWhatToSwap(ctx, *plan.TakeOut)
 }
 
+// fill shows what filling the new drive does, does it on the person's yes, and stays until the system is copied.
+func (r driveReplacement) fill(ctx context.Context, session *interact.Session, fresh string) error {
+	vars := map[string]any{"replace_drive_new": fresh}
+	plan, err := r.play(ctx, true, vars)
+	if err != nil {
+		return err
+	}
+	if plan.Fill == nil {
+		return errors.New("the playbook did not say what it would do")
+	}
+	var proof prove.Stays
+	if plan.Comparing == "" {
+		if proof, err = r.proveGood(ctx, *plan.Fill); err != nil {
+			return err
+		}
+	}
+	if len(plan.Steps) > 0 {
+		yes, err := session.Confirm(plan.Fill.question(r.host), "nothing changed")
+		if err != nil || !yes {
+			return err
+		}
+		if plan, err = r.waitForComparison(ctx, plan, vars, &proof); err != nil {
+			return err
+		}
+		if plan, err = r.fillRounds(ctx, *plan.Fill, proof, vars); err != nil {
+			return err
+		}
+		if len(plan.Left) > 0 {
+			return fmt.Errorf("%s changed at the end of the run, and this is left to do: %s. Don't reboot it, and give the same command again", r.host, strings.Join(plan.Left, ", "))
+		}
+	}
+	fmt.Fprintln(r.out, "\n"+strings.Join(plan.End, "\n"))
+	if len(plan.Lost) > 0 {
+		return fmt.Errorf("the copy is not whole: %s can't be read on %s, and that data is lost. The rest was copied", strings.Join(plan.Lost, ", "), plan.Fill.Good.ID)
+	}
+	return nil
+}
+
+// proveGood asks whether the drive that is copied from can start the host.
+func (r driveReplacement) proveGood(ctx context.Context, fill driveFill) (prove.Stays, error) {
+	other := fill.Drives[0]
+	if other == fill.Good.ID {
+		other = fill.Drives[1]
+	}
+	proof, err := prove.MirrorFills(ctx, r.env, r.host, other)
+	if err != nil || proof.Passed {
+		return proof, err
+	}
+	refused := fmt.Errorf("refused, and nothing was changed:\nnothing shows that %s can start from %s: %s", r.host, fill.Good.ID, proof.Said)
+	if proof.Boot {
+		return proof, fmt.Errorf("%w. Put the boot loader on that drive, as %s#the-boot-loader-on-the-drive-that-stays says, and give the same command again", refused, replaceDriveByHand)
+	}
+	return proof, refused
+}
+
+// waitForComparison waits until the host has compared its two drives after a crash: before that the proof can't be asked.
+func (r driveReplacement) waitForComparison(ctx context.Context, plan drivePlan, vars map[string]any, proof *prove.Stays) (drivePlan, error) {
+	if plan.Comparing == "" {
+		return plan, nil
+	}
+	shown, said := *plan.Fill, ""
+	for plan.Comparing != "" {
+		if plan.Comparing != said {
+			said = plan.Comparing
+			fmt.Fprintf(r.out, "The server still compares its two drives: %s\n", said)
+		}
+		select {
+		case <-ctx.Done():
+			return plan, ctx.Err()
+		case <-time.After(10 * time.Second):
+		}
+		var err error
+		if plan, err = r.playQuietly(ctx, true, vars); err != nil {
+			return plan, err
+		}
+	}
+	plan.Fill = &shown
+	var err error
+	*proof, err = r.proveGood(ctx, shown)
+	return plan, err
+}
+
+// fillRounds runs the playbook until no copy holds up a step. Each round reads the host again and goes on where it is.
+func (r driveReplacement) fillRounds(ctx context.Context, shown driveFill, proof prove.Stays, vars map[string]any) (drivePlan, error) {
+	vars["replace_drive_proof"], vars["replace_drive_shown"] = proof, shown
+	plan, err := r.play(ctx, false, vars)
+	said := ""
+	for err == nil && plan.Waiting != "" {
+		vars["replace_drive_again"] = plan.Again
+		if now := strings.Join(append(plan.Copying, plan.Comparing), ", "); now != said {
+			said = now
+			fmt.Fprintf(r.out, "Being copied: %s\n", strings.TrimSuffix(now, ", "))
+		}
+		plan, err = r.playQuietly(ctx, false, vars)
+	}
+	if err == nil && plan.Fill == nil {
+		err = errors.New("the playbook did not say what is left")
+	}
+	var exit *exec.ExitError
+	if ctx.Err() != nil || errors.As(err, &exit) && exit.ExitCode() == unreachable {
+		fmt.Fprintf(r.errOut, "\nThe run was cut off. Once %s answers, give the same command again: it goes on where it was, and erases nothing that was copied.\n", r.host)
+	}
+	return plan, err
+}
+
 // sayWhatToSwap asks the proof once more, and only then names the drive to have swapped.
 func (r driveReplacement) sayWhatToSwap(ctx context.Context, done driveTakeOut) error {
 	var said bytes.Buffer
@@ -155,12 +301,30 @@ func (r driveReplacement) sayWhatToSwap(ctx context.Context, done driveTakeOut) 
 		fmt.Fprintf(r.out, "Have swapped:  serial %s\n", done.Old.serial())
 	}
 	fmt.Fprintf(r.out, "Has to stay:   serial %s\n", done.Good.serial())
-	fmt.Fprintf(r.out, "Then go on at step 3 of %s\n", replaceDriveProcedure)
+	fmt.Fprintf(r.out, "Once it is swapped, this names the new drive: autark8s host replace-drive %s\n", r.host)
 	return nil
 }
 
 // play runs the playbook, prints what it decided, and returns it.
 func (r driveReplacement) play(ctx context.Context, check bool, vars map[string]any) (drivePlan, error) {
+	plan, err := r.playTo(ctx, check, vars, r.out, r.errOut)
+	if check && plan.Lines != nil {
+		fmt.Fprintln(r.out, strings.Join(plan.Lines, "\n"))
+	}
+	return plan, err
+}
+
+// playQuietly runs the playbook, and prints its output only when it fails.
+func (r driveReplacement) playQuietly(ctx context.Context, check bool, vars map[string]any) (drivePlan, error) {
+	var said bytes.Buffer
+	plan, err := r.playTo(ctx, check, vars, &said, &said)
+	if err != nil && ctx.Err() == nil {
+		_, _ = r.errOut.Write(said.Bytes())
+	}
+	return plan, err
+}
+
+func (r driveReplacement) playTo(ctx context.Context, check bool, vars map[string]any, out, errOut io.Writer) (drivePlan, error) {
 	folder, err := os.MkdirTemp("", "autark8s-replace-drive.")
 	if err != nil {
 		return drivePlan{}, err
@@ -176,7 +340,12 @@ func (r driveReplacement) play(ctx context.Context, check bool, vars map[string]
 		return drivePlan{}, err
 	}
 	run := ansible.Play{Playbook: "replace_drive", Hosts: []string{r.host}, Check: check, Args: []string{"-e", string(extra)}}
-	played := ansible.Run(ctx, r.env, run, r.out, r.errOut)
+	env := r.env
+	if env.Get("ANSIBLE_SSH_EXTRA_ARGS") == "" {
+		// A host that loses its power in the middle of a task closes no connection.
+		env = env.With("ANSIBLE_SSH_EXTRA_ARGS", "-o ServerAliveInterval=10 -o ServerAliveCountMax=4")
+	}
+	played := ansible.Run(ctx, env, run, out, errOut)
 	raw, err := os.ReadFile(report)
 	if played != nil && os.IsNotExist(err) {
 		return drivePlan{}, played
@@ -188,11 +357,12 @@ func (r driveReplacement) play(ctx context.Context, check bool, vars map[string]
 	if err := json.Unmarshal(raw, &plan); err != nil {
 		return drivePlan{}, errors.Join(played, err)
 	}
-	if check {
-		fmt.Fprintln(r.out, strings.Join(plan.Lines, "\n"))
-	}
 	if len(plan.Refusals) > 0 {
-		return plan, fmt.Errorf("refused, and nothing was changed:\n%s", strings.Join(plan.Refusals, "\n"))
+		said := "refused, and nothing was changed"
+		if !check {
+			said = "stopped"
+		}
+		return plan, fmt.Errorf("%s:\n%s", said, strings.Join(plan.Refusals, "\n"))
 	}
 	return plan, played
 }

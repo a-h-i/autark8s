@@ -3,7 +3,7 @@
 # License, v. 2.0. If a copy of the MPL was not distributed with this
 # file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-# mirror.sh <host> [<degraded drive id> [stays]]: run by `autark8s host prove mirror`, in the project's root.
+# mirror.sh <host> [<degraded drive id> [stays|fill]]: run by `autark8s host prove mirror`, in the project's root.
 #
 # Proves that a mirrored host (`storage.system.on` names an array) keeps its
 # system on the mirror. Reads the host over one SSH connection and prints
@@ -38,7 +38,8 @@
 #
 # With `stays` it judges the other drive alone, for `autark8s host replace-drive`,
 # while that drive may still have members: what any other drive holds, and a copy
-# onto it, is passed over. A fault of the boot loader exits 2 here, and no answer in
+# onto it, is passed over. `fill` is the same while the named drive is about to be
+# erased: an array that has no member on the drive that stays is passed over too. A fault of the boot loader exits 2 here, and no answer in
 # time 3.
 #
 # The drive that was named is never read: one that is failing may never answer.
@@ -291,7 +292,9 @@ mirrors=()
 declare -A is_mirror
 for a in "${all_md[@]}"; do
   for m in ${members[$a]:-} ${slaves[$a]:-}; do
-    if [[ -n ${disk_id[${part_disk[$m]:-$m}]:-} ]]; then
+    id=${disk_id[${part_disk[$m]:-$m}]:-}
+    [[ $stays != fill || $id == "${want[0]}" ]] || continue
+    if [[ -n $id ]]; then
       mirrors+=("$a")
       is_mirror[$a]=1
       break
