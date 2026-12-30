@@ -51,7 +51,8 @@ type Cluster struct {
 	Issuers           []string // sorted issuer names from autark8s.yaml, written when non-empty
 }
 
-func (c Cluster) validate() error {
+// Check refuses what no cluster can be, without looking at the project.
+func (c Cluster) Check() error {
 	if err := topology.CheckName(topology.ClusterKind, c.Name); err != nil {
 		return err
 	}
@@ -82,40 +83,27 @@ func (c Cluster) validate() error {
 	return nil
 }
 
-// topologyFile is the cluster's starter topology file, one control plane node on the first host, with its ID
-// taken: the lowest free one when c.ID is 0.
-func (c *Cluster) topologyFile(root string) (file, error) {
-	if err := c.validate(); err != nil {
-		return file{}, err
+// Text is the cluster's starter topology file, one control plane node on the first host, which has these volume groups. Its ID is the
+// lowest that is not taken when c.ID is 0; taken are the names of the other clusters by their IDs.
+func (c Cluster) Text(volumeGroups []string, taken map[int]string) ([]byte, error) {
+	if err := c.Check(); err != nil {
+		return nil, err
 	}
-	for _, h := range c.Hosts {
-		host, err := topology.ReadHost(root, h)
-		if err != nil {
-			return file{}, err
-		}
-		if h == c.Hosts[0] && !slices.Contains(host.VolumeGroups, c.StoragePool) {
-			return file{}, fmt.Errorf("host %s has no volume group %s (it has: %s)", h, c.StoragePool, orNone(host.VolumeGroups))
-		}
-	}
-	used, err := topology.ClusterIDs(root)
-	if err != nil {
-		return file{}, err
+	if !slices.Contains(volumeGroups, c.StoragePool) {
+		return nil, fmt.Errorf("host %s has no volume group %s (it has: %s)", c.Hosts[0], c.StoragePool, orNone(volumeGroups))
 	}
 	if c.ID == 0 {
-		if c.ID = lowestFree(used); c.ID == 0 {
-			return file{}, fmt.Errorf("every cluster ID up to %d is taken", maxClusterID)
+		if c.ID = lowestFree(taken); c.ID == 0 {
+			return nil, fmt.Errorf("every cluster ID up to %d is taken", maxClusterID)
 		}
-	} else if other, taken := used[c.ID]; taken {
-		return file{}, fmt.Errorf("id %d is cluster %s's", c.ID, other)
+	} else if other, has := taken[c.ID]; has {
+		return nil, fmt.Errorf("id %d is cluster %s's", c.ID, other)
 	}
 	var out bytes.Buffer
 	if err := clusterTemplate.Execute(&out, c); err != nil {
-		return file{}, err
+		return nil, err
 	}
-	if err := checkSchema(topology.ClusterFile("", c.Name), out.Bytes()); err != nil {
-		return file{}, err
-	}
-	return file{topology.ClusterFile(root, c.Name), out.Bytes()}, nil
+	return out.Bytes(), checkSchema(topology.ClusterFile("", c.Name), out.Bytes())
 }
 
 func lowestFree(used map[int]string) int {

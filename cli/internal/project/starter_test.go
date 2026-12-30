@@ -148,7 +148,7 @@ func TestInitStatesTheDomainAndTheACMEIssuerInTheProjectFile(t *testing.T) {
 	if _, err := Init(dir, Platform{}); err != nil {
 		t.Fatal(err)
 	}
-	d, err := ReadDNS(dir)
+	d, err := dnsIn(dir)
 	if err != nil {
 		t.Fatal(err)
 	}

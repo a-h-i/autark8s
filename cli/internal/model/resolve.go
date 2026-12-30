@@ -6,6 +6,8 @@ package model
 
 import (
 	"path/filepath"
+	"slices"
+	"strings"
 
 	"github.com/a-h-i/autark8s/cli/internal/project"
 	"github.com/a-h-i/autark8s/cli/internal/topology"
@@ -110,14 +112,24 @@ func (s *Settings) forClusters() (used UsedSettings, err error) {
 
 // withOthers is the cluster, as it is given, among all clusters of the project.
 func (c *Cluster) withOthers(own topology.Cluster) ([]topology.Cluster, error) {
+	all, err := c.others()
+	if err != nil {
+		return nil, err
+	}
+	all = append(all, own)
+	slices.SortFunc(all, func(a, b topology.Cluster) int { return strings.Compare(a.Name, b.Name) })
+	return all, nil
+}
+
+// others are the project's other clusters, with the ID and the telemetry of each.
+func (c *Cluster) others() ([]topology.Cluster, error) {
 	names, err := c.project.Clusters()
 	if err != nil {
 		return nil, err
 	}
-	var all []topology.Cluster
+	var others []topology.Cluster
 	for _, name := range names {
 		if name == c.name {
-			all = append(all, own)
 			continue
 		}
 		raw, err := topology.ReadClusterText(c.files.Text, c.project.root, name)
@@ -131,9 +143,9 @@ func (c *Cluster) withOthers(own topology.Cluster) ([]topology.Cluster, error) {
 		}
 		_, fault := topology.WholeCluster(rel, raw)
 		c.project.unused(rel, fault)
-		all = append(all, other)
+		others = append(others, other)
 	}
-	return all, nil
+	return others, nil
 }
 
 // host is the host of that name, once its file is judged against its schema.

@@ -28,10 +28,7 @@ type Cluster struct {
 
 // Cluster reads the cluster's topology file, and refuses a wrong name and what is not one YAML document.
 func (p *Project) Cluster(name string) (*Cluster, error) {
-	c := &Cluster{
-		project: p, name: name, path: topology.ClusterFile(p.root, name),
-		rel: filepath.ToSlash(topology.ClusterFile("", name)), files: NewFiles(), parts: map[string]bool{},
-	}
+	c := p.newCluster(name)
 	raw, err := topology.ReadClusterText(c.files.Text, p.root, name)
 	if err != nil {
 		return nil, err
@@ -42,6 +39,14 @@ func (p *Project) Cluster(name string) (*Cluster, error) {
 	_, fault := topology.Validate(c.rel, raw)
 	p.unused(c.rel, fault)
 	return c, nil
+}
+
+// newCluster is the cluster of that name before its files are read.
+func (p *Project) newCluster(name string) *Cluster {
+	return &Cluster{
+		project: p, name: name, path: topology.ClusterFile(p.root, name),
+		rel: filepath.ToSlash(topology.ClusterFile("", name)), files: NewFiles(), parts: map[string]bool{},
+	}
 }
 
 // WholeCluster is Cluster for a command that uses the whole topology file: it refuses any fault in it.

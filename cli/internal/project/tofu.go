@@ -77,7 +77,7 @@ func relativeModules(root, cluster, modules string) (string, error) {
 }
 
 // rootFiles are the cluster's OpenTofu root: the state's backend, a libvirt provider per host and the autark8s modules.
-func (t TofuRoot) rootFiles(root string) ([]file, error) {
+func (t TofuRoot) rootFiles(root string) ([]FileText, error) {
 	if err := t.validate(); err != nil {
 		return nil, err
 	}
@@ -88,13 +88,13 @@ func (t TofuRoot) rootFiles(root string) ([]file, error) {
 			return nil, err
 		}
 	}
-	var files []file
+	var files []FileText
 	for _, f := range t.files() {
 		var out bytes.Buffer
 		if err := tofuTemplates.ExecuteTemplate(&out, f[1], t); err != nil {
 			return nil, err
 		}
-		files = append(files, file{filepath.Join(dir, f[0]), out.Bytes()})
+		files = append(files, FileText{filepath.Join(dir, f[0]), out.Bytes()})
 	}
 	return files, nil
 }

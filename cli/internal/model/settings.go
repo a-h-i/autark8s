@@ -194,6 +194,38 @@ func (s *Settings) RemoveAdmin(name string) (AdminRemoved, error) {
 	return AdminRemoved{Removed: there, HadAgeKey: hadAgeKey, Left: slices.Sorted(maps.Keys(file.Admins))}, nil
 }
 
+// SetClusterKey states the cluster's age key, which its own secrets are encrypted to.
+func (s *Settings) SetClusterKey(cluster, ageKey string) error {
+	if err := s.uses("clusters"); err != nil {
+		return err
+	}
+	s.set("clusters", ageKey, cluster, "age_key")
+	_, err := s.text("clusters")
+	return err
+}
+
+// DefaultState is the backend of a new cluster that is given none, or nil when the project states none.
+func (s *Settings) DefaultState() (*project.StateBackend, error) {
+	if err := s.known(); err != nil {
+		return nil, err
+	}
+	state, err := project.ParseState(s.root)
+	if err != nil {
+		return nil, fmt.Errorf("%s: %w", project.File, err)
+	}
+	return state.Default, s.uses("state")
+}
+
+// SetDefaultState states the backend of a new cluster that is given none.
+func (s *Settings) SetDefaultState(to project.StateBackend) error {
+	if err := s.uses("state"); err != nil {
+		return err
+	}
+	s.set("state", to, "default")
+	_, err := s.text("state")
+	return err
+}
+
 // Repo is the project's repository, and fails when the file names none.
 func (s *Settings) Repo() (project.Repo, error) {
 	if err := topology.CheckKnownSettings(s.raw); err != nil {

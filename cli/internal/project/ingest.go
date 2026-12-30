@@ -100,20 +100,6 @@ func ReplacedIngest(root string, settings *yamledit.Node) (Ingest, error) {
 	return ingest, checkMoved(root, settings, ingest)
 }
 
-// ReadIngestAddress is ReadIngest with the address telemetry is sent to.
-func ReadIngestAddress(root string) (Ingest, string, error) {
-	ingest, err := ReadIngest(root)
-	if err != nil {
-		return Ingest{}, "", err
-	}
-	d, err := ReadDNS(root)
-	if err != nil {
-		return Ingest{}, "", err
-	}
-	url, err := ingest.Address(d.Infra.Zone)
-	return ingest, url, err
-}
-
 // ReadRetention reads how long the project states its telemetry is kept: observability.retention of autark8s.yaml, for its clusters
 // and for its hosts. It refuses a value it does not understand.
 func ReadRetention(root string) (clusters, hosts topology.Retention, err error) {

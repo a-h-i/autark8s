@@ -258,23 +258,6 @@ func fileNames(root, pattern string) ([]string, error) {
 	return names, nil
 }
 
-// ClusterIDs returns the name each cluster file of the project at root gives, by the file's ID.
-func ClusterIDs(root string) (map[int]string, error) {
-	names, err := Clusters(root)
-	if err != nil {
-		return nil, err
-	}
-	ids := map[int]string{}
-	for _, name := range names {
-		c, err := ReadCluster(root, name)
-		if err != nil {
-			return nil, err
-		}
-		ids[c.ID] = c.Name
-	}
-	return ids, nil
-}
-
 // VSwitch is what the commands read from a vSwitch's topology file.
 type VSwitch struct {
 	Path       string

@@ -10,6 +10,8 @@ import (
 	"slices"
 	"strings"
 	"testing"
+
+	"github.com/a-h-i/autark8s/cli/internal/topology/topologytest"
 )
 
 func write(t *testing.T, path, content string) {
@@ -35,10 +37,6 @@ func TestReadClusterGivesIDPoolsAndDataDisks(t *testing.T) {
 	}
 	if b, _ := ReadCluster(root, "b"); b.HasDataDisks {
 		t.Errorf("b has no data disk: %+v", b)
-	}
-	ids, err := ClusterIDs(root)
-	if err != nil || ids[3] != "a" || ids[4] != "b" || len(ids) != 2 {
-		t.Errorf("ids %v, %v", ids, err)
 	}
 }
 
@@ -71,7 +69,7 @@ func TestReadHostRefusesANameThatIsNotOnePathElement(t *testing.T) {
 	}
 	write(t, ClusterFile(root, "c"), "name: c\n")
 	for _, name := range []string{"../clusters/c", "", ".", "..", "/"} {
-		if _, err := ReadHost(root, name); err == nil || !strings.Contains(err.Error(), "is not a host's name") {
+		if _, err := ReadHostText(root, name); err == nil || !strings.Contains(err.Error(), "is not a host's name") {
 			t.Errorf("%q: got %v", name, err)
 		}
 	}
@@ -85,26 +83,23 @@ func TestReadClusterNamesAFileThatIsNotYAML(t *testing.T) {
 	}
 }
 
-func TestReadHostGivesSortedVolumeGroups(t *testing.T) {
-	root := t.TempDir()
-	write(t, HostFile(root, "h"), "name: h\nstorage:\n  volume_groups:\n    vms: { on: a }\n    data: { on: b }\n")
-	h, err := ReadHost(root, "h")
+func TestAHostGivesItsSortedVolumeGroups(t *testing.T) {
+	text := topologytest.Host(t, "name: h\nstorage: { volume_groups: { vms: { on: a }, data: { on: b } } }\n")
+	h, err := HostParts("topology/hosts/h.yaml", []byte(text), "storage")
 	if err != nil || !slices.Equal(h.VolumeGroups, []string{"data", "vms"}) {
 		t.Errorf("%+v, %v", h, err)
 	}
 }
 
 func TestReadHostNamesTheFileAHostLacks(t *testing.T) {
-	_, err := ReadHost(t.TempDir(), "none")
+	_, err := ReadHostText(t.TempDir(), "none")
 	if want := "no host file for none: topology/hosts/none.yaml"; err == nil || err.Error() != want {
 		t.Errorf("got %v, want %s", err, want)
 	}
 }
 
-func TestReadHostGivesTheAddressAndTheCPUPools(t *testing.T) {
-	root := t.TempDir()
-	write(t, HostFile(root, "h"), "name: h\naddress: 192.0.2.1\ncpus: { exclusive: [6, 7], shared: [0, 1] }\n")
-	h, err := ReadHost(root, "h")
+func TestAHostGivesItsAddressAndTheCPUPools(t *testing.T) {
+	h, err := HostParts("topology/hosts/h.yaml", []byte("name: h\naddress: 192.0.2.1\ncpus: { exclusive: [6, 7], shared: [0, 1] }\n"), "address", "cpus")
 	if err != nil || h.Address != "192.0.2.1" || !slices.Equal(h.CPUs.Exclusive, []int{6, 7}) || !slices.Equal(h.CPUs.Shared, []int{0, 1}) {
 		t.Errorf("%+v, %v", h, err)
 	}
