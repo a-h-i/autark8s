@@ -230,11 +230,11 @@ generated_dns() {
 @test "the reference project is on the stated way: no v0.1 DNS entry, no difference from sync, and its layers build" {
   copy_project reference
   # The reference project takes a release's update once the release is out: it states its ingest here, as the update does, and
-  # its settings follow.
+  # its settings follow. The update also derives the periods telemetry is kept for.
   yq -i '.observability.ingest.cluster = "observability"' autark8s.yaml
   autark8s cluster sync ci --files-only >/dev/null
   run diff -rq "$repo/examples/reference/kubernetes" kubernetes
-  ! grep -qvE '^$|kubernetes/settings' <<<"$output" || {
+  ! grep -qvE '^$|kubernetes/settings|apps/lgtm/generated(/kustomization\.yaml differ|: retention-patch\.yaml)$' <<<"$output" || {
     echo "a sync changes: $output"; return 1
   }
   local c
