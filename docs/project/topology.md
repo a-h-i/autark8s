@@ -207,6 +207,8 @@ node_pools:
 | `data_disks.<name>` | Optional. `gib` and an optional `storage_pool`. A node may have several, on different types of storage. The name is the disk's virtio serial, and the name of its LVM volume group and TopoLVM device class, so it matches `^[a-z][a-z0-9-]*$` and isn't `system`.       |
 | `ip_last_octet`     | The last number of the VM's address, 10 to 254, unique in the cluster: its address is `10.32.<id>.<ip_last_octet>`. Its MAC is `52:54:00` plus the address's last three numbers in hex, such as `52:54:00:20:02:0a` for `10.32.2.10`. Never change it on a running node. |
 
+**`data_disks`:** 10 GiB of each disk stay free, so a disk of `gib: 16` holds volumes of 6 GiB in all, a little less after LVM's own bookkeeping. `autark8s check` doesn't compare a disk with the volumes your apps ask for. When a disk is too small, the pod and its claim stay `Pending`, and the pod's events say `did not have enough free storage`. Flux can report the `apps` layer as Ready all the same.
+
 ## `vswitches/<name>.yaml`: one per vSwitch
 
 A vSwitch is a provider's private layer-2 network between servers, reached on a VLAN of each server's uplink. Hetzner calls it a vSwitch. See the [Hetzner vSwitch guide](../procedures/hetzner-vswitch.md) for binding, membership and routing table changes.
