@@ -1,0 +1,7 @@
+component: Changed
+kind: cli
+body: |-
+  `autark8s check` builds each folder of a cluster once and shares the result between its checks, where each check built it again. On the reference project it takes about half the processor time. It finds the same faults.
+custom:
+  Title: |-
+    `autark8s check` takes about half the processor time.

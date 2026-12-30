@@ -16,7 +16,7 @@ import (
 //go:embed vswitch.yaml.tmpl
 var vswitchStarter string
 
-var vswitchTemplate = template.Must(template.New("vswitch").Funcs(template.FuncMap{"name": yamlName}).Parse(vswitchStarter))
+var vswitchTemplate = template.Must(template.New("vswitch").Funcs(template.FuncMap{"text": YAMLText}).Parse(vswitchStarter))
 
 // The VLAN IDs the vSwitch schema allows.
 const (
@@ -120,6 +120,9 @@ func AddVSwitch(root string, v VSwitch) (string, error) {
 	}
 	var out bytes.Buffer
 	if err := vswitchTemplate.Execute(&out, v); err != nil {
+		return "", err
+	}
+	if err := checkSchema(topology.VSwitchFile("", v.Name), out.Bytes()); err != nil {
 		return "", err
 	}
 	path := topology.VSwitchFile(root, v.Name)

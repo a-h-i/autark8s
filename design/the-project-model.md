@@ -45,7 +45,7 @@ A project holds three kinds of thing. Put in logical terms, the files you write 
 
 A cluster, a host and a vSwitch are each a file under `topology/`, and the file name is its name. One rule in `cli/internal/topology/` says what that name may be, and every command that takes one asks it. `host capacity` and the shell checks read the files on their own, and don't.
 
-- **The grammar** is lower-case letters, digits and dashes, starting with a letter. The three schemas hold the same pattern, and a test runs names through both.
+- **The grammar** is lower-case letters, digits and dashes, starting with a letter. The three schemas hold the same pattern, as does the project schema for the keys of `clusters`, and tests run names through both.
 - **A `name` is what YAML resolves it to,** and it must be a string: an alias is followed, and a bare `true` or `null` is no string, so the starters quote those.
 - **A file's `name` is its file name.** A file that says another, or none, is refused where a command takes a fact from it, also by `host pull` and `host remove`. Either name may be the wrong one, so a person corrects it.
 - **A bad name is refused before the file is read,** and before any host, cluster or provider is asked.
@@ -55,7 +55,35 @@ A cluster, a host and a vSwitch are each a file under `topology/`, and the file 
 - **`check` lists every failure of such a file,** the name first. Every other command prints the name alone.
 - **`host remove` checks every name it knows before it reads any state:** the grammar of the host, the clusters and the destinations, then what each file says, in that order. A destination typed at the prompt is checked when it is typed. Room is worked out from the checked files of the destinations alone, so a second file that claims a destination's name has no part.
 - **A cluster that runs under a refused name can't be renamed in place:** the name is in its folders, secrets, VMs and state. `update` renames nothing. `autark8s tofu clusters/<name>` still opens its root, because OpenTofu roots keep a rule of their own, as admins, patches, node pools and VMs do.
+- **`host add` refuses `all`, `hosts` and `localhost`,** which Ansible takes for something else, from the list the inventory reads.
+- **`cluster add` refuses ten names, at creation only.** A running cluster can't be renamed, and the name rule is asked for every file, so a refusal there could stop work on the project's other clusters. This is the one place where a name is judged otherwise when it is made than when it is read.
+  - `true`, `false`, `null`, `yes`, `no`, `on`, `off`, `y` and `n`: the platform's manifests take the name by substitution, as in `cluster: ${CLUSTER_NAME}`, and YAML reads those as no string, however the starters quote them.
+  - `autark8s`: `kubernetes/autark8s/` is where Flux lays the platform's files, so the tree of no cluster could be laid out.
+  - **Rejected:** quoting in the platform's manifests, which costs a change to every manifest that takes the name whole, for names nobody has asked for; and quoting in the starters only, which leaves `cluster add true` failing `check`.
 - **Rejected:** a check at the command line, which internal callers would bypass; a rename step in `update`, which can't change the names of VMs that run; a typed name in every signature, for a rule that one lookup holds.
+
+### Where `autark8s.yaml` names a cluster
+
+`observability.ingest.cluster` and the keys of `clusters` follow the same rule. The ingest's cluster starts the ingest's default address, so it must also be a part of a host name: at most 63 characters, ending in a letter or a digit. A cluster it names need not exist yet. The rule, its words and the way out are in `topology`, and `project` asks for them.
+
+- **A bad ingest name stops every command that reads the ingest,** with the way out: `observability set` or `observability unset`. `set` checks the new name, and `update` checks an ingest it has to state itself, which it stops on where the name or the address can't be one.
+- **An empty ingest cluster is corrected by hand,** and the message says so: `set` and `unset` refuse the file's shape.
+- **`observability set` and `unset` don't judge the old name,** which they replace, and print it quoted when it could act on a terminal. They still check the old `url`, since they print the address and a refused one could hold a password.
+- **A bad key under `clusters` stops no command, only `check`.** A refusal would stop someone who is taking an admin's access away, for a key that harms nothing. Renaming the key alone would leave the cluster's secrets without their rule in `.sops.yaml`, so its line says to edit only a stray key.
+- **`update` reads the stated ingest strictly.** v0.2.3 states none, so only the name it finds itself can be bad.
+- **`check` gives the key, the rule and the way out,** one line for each bad name. **Rejected:** the schema's own lines, which give neither the rule nor the way out.
+- **`set` takes `hosts`, `autark8s` and the nine names YAML can misread,** which `cluster add` refuses at creation only: a cluster may have such a name already, and telling the two apart is a rule for names nobody has asked for.
+
+## Files the commands start
+
+`cluster add`, `host add` and `vswitch add` write files from templates, for the adopter to own.
+
+- **A text is written as text.** A place in a YAML starter that takes a person's or a provider's text goes through `YAMLText` (`cli/internal/project/yamltext.go`): bare where it reads back the same, quoted where YAML would take it for something else. A host's MAC and its drives' models are always quoted instead. A new place or starter needs its case in `TestTheStartersWriteATextAsAString`. The OpenTofu starters don't have this.
+- **A topology file that fails its schema is not written,** and no secret is made for it.
+- **`cluster add` judges what it adds to `autark8s.yaml`,** not the whole file: a fault that was there before does not stop it.
+- **`cluster add` plans the files that follow from the topology after it has made its secrets and written.** A refusal there, such as a cluster on two vSwitches, is taken back by the undo, and the secrets are never used.
+  - **Rejected:** planning them first, which needs a temporary copy of the project, or a change to every function that reads it.
+- **The settings are replaced only if they are still the text the command planned from.** It compares once, so an edit saved after that is not noticed, and a failure later in the run can still undo it.
 
 ## Clusters on a vSwitch
 

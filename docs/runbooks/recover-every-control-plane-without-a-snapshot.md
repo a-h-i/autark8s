@@ -42,12 +42,12 @@ export TALOSCONFIG="$(autark8s cluster talosconfig <cluster>)"
 
 - Each control plane gets a new VM (`libvirt_domain`) and a new system disk (`libvirt_volume.system_controlplane`).
 - Every line that starts with `#` and names a `libvirt_domain` or `libvirt_volume` says `will be created`, and names a control plane.
-- `talos_cluster.this` is neither created nor replaced: that would start an empty etcd.
+- `talos_cluster.this` is neither created nor replaced: that would start an etcd that step 3 then starts again.
 - Nothing is destroyed or replaced but `terraform_data.config_iso` of the control planes.
 
 If `kubernetes_version` is not what the last sync applied, the plan also updates each `talos_machine` in place and replaces each node's `terraform_data.config_iso`; that is expected.
 
-**After [removing a host that is gone for good](remove-a-host-that-is-gone-for-good.md)** expect this instead: the plan creates VMs just for what you moved, and the network and Talos ISO on a host new to the cluster; it neither creates nor replaces `talos_cluster`, and destroys nothing but the `talos_machine` of a worker you dropped. This is for a cluster's only control plane: if it had several, [there are no steps for it yet](remove-a-host-that-is-gone-for-good.md#it-had-several-control-planes-and-has-none-left).
+**After [removing a host that is gone for good](remove-a-host-that-is-gone-for-good.md)** this fits the plan too: a VM and disks created for a worker you moved, the network and Talos ISO created on a host new to the cluster, a change of the API's DNS records, and the `talos_machine` of a worker you dropped destroyed.
 
 The apply takes two to five minutes. **If it fails, stop.** Before it asks, sync says that it could not read the Kubernetes version of any node of the cluster: that is expected here. It checks nothing, and makes the control planes on the file's version: if a Kubernetes upgrade was not finished, `kubernetes_version` must be the version it was going to, since a kubelet must not be newer than an API server; finish the upgrade once the cluster is back.
 
@@ -101,7 +101,7 @@ Expected within three minutes: every control plane is listed, not yet `Ready`: C
 kubectl get nodes
 ```
 
-If `<worker>` is not listed two minutes after `<cp>` is, restart its kubelet. Do this for each worker; a worker's disk, config and certificates need no reset:
+Wait until all control planes are listed, then wait two minutes. If `<worker>` is still not listed, restart its kubelet. Do this for each worker; a worker's disk, config and certificates need no reset:
 
 ```sh
 talosctl -n <worker-ip> service kubelet restart

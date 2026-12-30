@@ -23,6 +23,7 @@ import (
 	"regexp"
 	"slices"
 
+	"github.com/a-h-i/autark8s/dev-platform/internal/serve"
 	"github.com/a-h-i/autark8s/dev-platform/protocol"
 	"software.sslmate.com/src/go-pkcs12"
 )
@@ -363,6 +364,12 @@ func (e *Engine) RemoveUser(ctx context.Context, name, user string) ([]protocol.
 		return nil, err
 	}
 	return e.changeUsers(ctx, name, "user "+user+" is removed", func([]oidcUserRecord) error {
-		return e.store.inTx(ctx, func(tx storeTx) error { return tx.removeOIDCUser(ctx, name, user) })
+		return e.store.inTx(ctx, func(tx storeTx) error {
+			removed, err := tx.removeOIDCUser(ctx, name, user)
+			if err == nil && !removed {
+				serve.NothingRemoved(ctx)
+			}
+			return err
+		})
 	})
 }

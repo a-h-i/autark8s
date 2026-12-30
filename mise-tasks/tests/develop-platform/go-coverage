@@ -122,7 +122,7 @@ many_packages() {
 
 @test "a test that times out is named, and not the parallel one that waited for it" {
   module
-  sed -i.bak 's/-timeout 20m/-timeout 2s/' scripts/go-coverage
+  sed -i.bak 's/-timeout 40m/-timeout 2s/' scripts/go-coverage
   printf 'package a\n\nimport (\n\t"testing"\n\t"time"\n)\n\nfunc TestWaits(t *testing.T) { t.Parallel() }\n\nfunc TestHangs(t *testing.T) { time.Sleep(time.Hour) }\n' >m/a/hang_test.go
   run scripts/go-coverage m m
   [ "$status" -eq 1 ]
@@ -147,6 +147,20 @@ many_packages() {
   ((${#output} < 65536))
   [[ $output == *firstx*"characters left out"*xlast* ]]
   [[ $output == *starty*"characters left out"*yend* ]]
+}
+
+@test "the packages and tests that took long are in a table, of a failed run too, and an earlier run's is gone" {
+  module
+  mkdir -p .cache/coverage
+  echo "an earlier run" >.cache/coverage/m.times.md
+  printf 'package a\n\nimport (\n\t"testing"\n\t"time"\n)\n\nfunc TestSlow(t *testing.T) { time.Sleep(1100 * time.Millisecond); t.Fatal("no") }\n' >m/a/slow_test.go
+  run scripts/go-coverage m m
+  [ "$status" -eq 1 ]
+  run cat .cache/coverage/m.times.md
+  [[ ${lines[0]} == "| m | Test | Seconds |" ]]
+  [[ ${lines[2]} == "| \`a\` |  | 1."* ]]
+  [[ ${lines[3]} == "| \`a\` | TestSlow | 1.1"* ]]
+  [[ $output != *earlier* && $output != *'| `b` |  |'* ]]
 }
 
 @test "refuses to run without an area and a module" {

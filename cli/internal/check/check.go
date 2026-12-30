@@ -15,6 +15,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 	"sync"
@@ -63,11 +64,11 @@ func Run(ctx context.Context, env tool.Env, github release.GitHub, opts Options)
 		return nil, err
 	}
 	defer os.RemoveAll(work)
-	checkHome, trees, tmp := filepath.Join(work, "home"), filepath.Join(work, "trees"), filepath.Join(work, "tmp")
+	checkHome, trees, builds, tmp := filepath.Join(work, "home"), filepath.Join(work, "trees"), filepath.Join(work, "builds"), filepath.Join(work, "tmp")
 	if err := layOutHome(checkHome); err != nil {
 		return nil, err
 	}
-	for _, d := range []string{trees, tmp} {
+	for _, d := range []string{trees, builds, tmp} {
 		if err := os.Mkdir(d, 0o700); err != nil {
 			return nil, err
 		}
@@ -84,12 +85,24 @@ func Run(ctx context.Context, env tool.Env, github release.GitHub, opts Options)
 	if err != nil {
 		return nil, err
 	}
-	env = env.With("REPO_ROOT", root).With("CHECK_HOME", checkHome).With("CHECK_TREES", trees).With("TMPDIR", tmp).With("AUTARK8S", self)
+	env = env.With("REPO_ROOT", root).With("CHECK_HOME", checkHome).With("CHECK_TREES", trees).With("CHECK_BUILDS", builds).With("TMPDIR", tmp).With("AUTARK8S", self)
 	if _, err := os.Stat(filepath.Join(root, project.File)); err == nil {
 		env = env.With("AUTARK8S_PROJECT", root)
 	}
 	if err := layOutTrees(ctx, env, github, trees); err != nil {
 		return nil, err
+	}
+
+	readers := 0
+	for _, name := range names {
+		if files[name].native == nil && readsBuilds(files[name].origin) {
+			readers++
+		}
+	}
+	if readers > 1 {
+		if err := layOutBuilds(ctx, env, trees, builds); err != nil {
+			return nil, err
+		}
 	}
 
 	results := make([]Result, len(names))
@@ -198,6 +211,52 @@ func layOutTrees(ctx context.Context, env tool.Env, github release.GitHub, trees
 	return nil
 }
 
+// readsBuilds says whether the check in file calls cluster_build of lib/lib.sh.
+func readsBuilds(file string) bool {
+	script, err := os.ReadFile(file)
+	return err == nil && bytes.Contains(script, []byte("cluster_build "))
+}
+
+// layOutBuilds builds each folder Flux builds for a cluster, once for every check that reads it, and writes what
+// kustomize prints to builds/<the folder in trees>.yaml. A build that fails or warns is left out: cluster_build repeats
+// it, so that each check reports it as its own.
+func layOutBuilds(ctx context.Context, env tool.Env, trees, builds string) error {
+	var folders []string
+	for _, layer := range []string{"", "controllers", "configs", "apps"} {
+		found, err := fs.Glob(os.DirFS(trees), filepath.Join("*", "kubernetes", "*", layer, "kustomization.yaml"))
+		if err != nil {
+			return err
+		}
+		for _, file := range found {
+			parts := strings.Split(file, "/")
+			if parts[0] == parts[2] {
+				folders = append(folders, filepath.Dir(file))
+			}
+		}
+	}
+	errs := make([]error, len(folders))
+	slots := make(chan struct{}, runtime.GOMAXPROCS(0))
+	var wg sync.WaitGroup
+	for i, folder := range folders {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			slots <- struct{}{}
+			defer func() { <-slots }()
+			var out, warnings bytes.Buffer
+			cmd := env.Command(ctx, "kustomize", "build", filepath.Join(trees, folder))
+			cmd.Stdout, cmd.Stderr = &out, &warnings
+			if err := runGroup(cmd); err != nil || warnings.Len() > 0 {
+				return
+			}
+			file := filepath.Join(builds, folder+".yaml")
+			errs[i] = errors.Join(os.MkdirAll(filepath.Dir(file), 0o700), os.WriteFile(file, out.Bytes(), 0o600))
+		}()
+	}
+	wg.Wait()
+	return errors.Join(errs...)
+}
+
 // fluxClusters are the clusters with a kubernetes/<cluster>/<cluster>.autark8s.yaml, sorted.
 func fluxClusters(root string) []string {
 	entries, _ := os.ReadDir(filepath.Join(root, "kubernetes"))
@@ -213,6 +272,28 @@ func fluxClusters(root string) []string {
 // termGrace is the longest an interrupted check has to stop after SIGTERM before its process group is killed.
 var termGrace = 5 * time.Second
 
+// runGroup runs cmd in a process group of its own, which a cancel ends: what cmd started stops with it.
+func runGroup(cmd tool.Cmd) error {
+	interrupted := false
+	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
+	cmd.Cancel = func() error {
+		if err := syscall.Kill(-cmd.Process.Pid, syscall.SIGTERM); errors.Is(err, syscall.ESRCH) {
+			return os.ErrProcessDone
+		} else if err != nil {
+			return err
+		}
+		interrupted = true
+		return nil
+	}
+	cmd.WaitDelay = termGrace
+	err := cmd.Run()
+	if interrupted {
+		// A tool that outlived the SIGTERM must not outlive the run, which removes its TMPDIR.
+		syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL)
+	}
+	return err
+}
+
 // runOne runs one selected check.
 func runOne(ctx context.Context, env tool.Env, name string, item entry) Result {
 	if item.native != nil {
@@ -224,26 +305,9 @@ func runOne(ctx context.Context, env tool.Env, name string, item entry) Result {
 	}
 	script := `source "$CHECK_HOME/lib/lib.sh" && source "$1" && "check_${2//-/_}"`
 	cmd := env.Bash(ctx, script, item.origin, name)
-	// A check's tools stop with it: it runs in a process group of its own, which a cancel ends.
-	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
-	interrupted := false
-	cmd.Cancel = func() error {
-		if err := syscall.Kill(-cmd.Process.Pid, syscall.SIGTERM); errors.Is(err, syscall.ESRCH) {
-			return os.ErrProcessDone
-		} else if err != nil {
-			return err
-		}
-		interrupted = true
-		return nil
-	}
-	cmd.WaitDelay = termGrace
 	var out bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &out, &out
-	err := cmd.Run()
-	if interrupted {
-		// A tool that outlived the SIGTERM must not outlive the run, which removes its TMPDIR.
-		syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL)
-	}
+	err := runGroup(cmd)
 	var exited *exec.ExitError
 	if err != nil && !errors.As(err, &exited) {
 		fmt.Fprintf(&out, "the check could not be run to its end: %v\n", err)

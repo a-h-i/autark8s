@@ -1,33 +1,33 @@
 # A cluster: its versions, the hosts it runs on, and its nodes.
-name: {{ name .Name }}
+name: {{ text .Name }}
 # Unique per cluster: Cilium's cluster ID, pods in 10.(128+id).0.0/16 and nodes in 10.32.<id>.0/24.
 id: {{ .ID }}
 requirements:
   data: {{ .Data }}
-talos_version: {{ .TalosVersion }}
-kubernetes_version: {{ .KubernetesVersion }}
+talos_version: {{ text .TalosVersion }}
+kubernetes_version: {{ text .KubernetesVersion }}
 extensions: [siderolabs/qemu-guest-agent]
-api_hostname: {{ .APIHostname }}
+api_hostname: {{ text .APIHostname }}
 # Every host the cluster may run VMs on.
-hosts: [{{ range $i, $host := .Hosts }}{{ if $i }}, {{ end }}{{ name $host }}{{ end }}]
+hosts: [{{ range $i, $host := .Hosts }}{{ if $i }}, {{ end }}{{ text $host }}{{ end }}]
 # What the cluster sends to the project's ingest, observability.ingest in autark8s.yaml. In a project with none it runs no Alloy.
 telemetry:
   signals: [metrics, logs, audit]
 {{- if .Issuers }}
 # Certificate issuers this cluster runs: names from certificates.issuers in autark8s.yaml, and/or selfsigned.
 certificates:
-  issuers: [{{ range $i, $issuer := .Issuers }}{{ if $i }}, {{ end }}{{ $issuer }}{{ end }}]
+  issuers: [{{ range $i, $issuer := .Issuers }}{{ if $i }}, {{ end }}{{ text $issuer }}{{ end }}]
 {{- end }}
 node_pools:
   controlplane:
     role: controlplane
     nodes:
       {{ .Name }}-cp-1:
-        host: {{ name (index .Hosts 0) }}
+        host: {{ text (index .Hosts 0) }}
         vcpu: 2
         cpu_pool: shared
         cpu_shares: 1024
         memory_mib: 6144
-        storage_pool: {{ .StoragePool }}
+        storage_pool: {{ text .StoragePool }}
         system_disk_gib: 20
         ip_last_octet: 10

@@ -18,6 +18,7 @@ import (
 	"strings"
 
 	"github.com/a-h-i/autark8s/dev-platform/internal/rootca"
+	"github.com/a-h-i/autark8s/dev-platform/internal/serve"
 	"github.com/a-h-i/autark8s/dev-platform/protocol"
 )
 
@@ -128,6 +129,9 @@ func (e *Engine) RemoveCA(ctx context.Context) error {
 	ca, found, err := e.store.ca(ctx)
 	if err != nil {
 		return err
+	}
+	if !found {
+		serve.NothingRemoved(ctx)
 	}
 	if found && ca.State == caHeld {
 		records, err := e.store.namespaces(ctx)

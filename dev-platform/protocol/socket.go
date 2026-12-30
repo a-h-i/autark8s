@@ -45,8 +45,9 @@ func (e *DialError) Unwrap() error { return e.Err }
 
 // socket sends requests as JSON over HTTP on a Unix domain socket, each on a connection of its own.
 type socket struct {
-	path string
-	http *http.Client
+	nothingRemoved func()
+	path           string
+	http           *http.Client
 }
 
 func newSocket(path string) socket { return dialing(path, nil) }
@@ -129,6 +130,9 @@ func (s socket) do(ctx context.Context, method, path string, body, out any) erro
 			return failed.Error
 		}
 		return fmt.Errorf("%s %s: HTTP %d", method, path, resp.StatusCode)
+	}
+	if method == http.MethodDelete && resp.Header.Get(RemovedHeader) == "false" && s.nothingRemoved != nil {
+		s.nothingRemoved()
 	}
 	if out == nil {
 		return nil

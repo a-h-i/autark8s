@@ -1,3 +1,57 @@
+autark8s-dev (0.3.0-1) trixie; urgency=medium
+
+  * Changed: read this before you upgrade, and check your scripts:
+    - At a terminal, namespace rm, server rm, service rm, repo rm and zone rm
+      now say what is lost and ask. A script started from a terminal is asked
+      too, also with --json. Give these five --yes to skip the question; any
+      answer but y or yes removes nothing and exits 1.
+    - server create now waits up to 4 minutes for SSH, prints more, and exits 1
+      when SSH does not answer, though the server stays. In a script, or for an
+      image without SSH, give --no-wait or --json.
+    - server create, server start and server reset now exit 1 with QEMU's own
+      words when QEMU ends as it starts. Before, they could answer success for a
+      server that never ran.
+    - server rm and namespace rm cut the power at once and no longer let a guest
+      shut down. Run server stop first if the guest must finish something
+      elsewhere.
+    - server create refuses an image that is empty, text or a damaged qcow2.
+      Give an unpacked qcow2 or raw disk image.
+    - A command without --namespace now takes AUTARK8S_DEV_NAMESPACE, or the
+      only namespace there is, where it was refused with exit 2. A removal never
+      picks its namespace itself.
+  * New: order a server:
+    - server create needs only --image. The server gets 8 GiB of memory, a 64
+      GiB SSD, a free address and the public keys in ~/.ssh.
+    - --image takes an HTTPS URL too, and --image-checksum pins it. Downloads
+      stay in ~/.cache/autark8s-dev/images until you delete them.
+    - server offers lists sample servers, and server create --offer orders one.
+    - namespace create chooses a free /28 when --gateway is left out.
+  * New: work with what runs:
+    - status shows a namespace's servers and services, how to log in, and what
+      to run next.
+    - server logs and service logs show the last 100 lines, and follow with -f.
+      For a running server, server logs without -f also says how to log in. Each
+      start of a server adds a line to its console log.
+    - A server's or a vSwitch's name works in place of its ID. To remove by
+      name, name the namespace with -n, the new short form of --namespace.
+    - record add, ls and rm manage a namespace's IPv4 addresses in DNS.
+    - service env s3 prints a shell's settings for S3, the secret key included.
+    - Each command has its own --help, a mistyped one is named, and --version
+      prints the version.
+    - Tab completes commands, flags and names in bash, zsh and fish. Open a new
+      shell; bash needs the package bash-completion.
+  * Fixed:
+    - A failed start, as when a certificate cannot be renewed, leaves a running
+      service running, and stops one that did not come up.
+    - namespace up warns of each service whose start failed, and names the
+      command that tries again.
+    - server stop gives the guest its full 30 seconds to shut down, also after a
+      wait for other requests.
+    - A request that fails halfway says what it made and how to finish it.
+    - A removal that finds nothing says so on standard error, and still exits 0.
+
+ -- autark8s maintainers <maintainers@autark8s.org>  Tue, 29 Dec 2026 12:00:00 +0000
+
 autark8s-dev (0.2.3-1) trixie; urgency=medium
 
   * A namespace's key may transfer its zones, so a DNS client lists a zone's

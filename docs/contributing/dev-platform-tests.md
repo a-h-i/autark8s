@@ -211,7 +211,27 @@ It also judges, without a break of its own, that the recovery pages' commands na
 
 Before the wipe it also judges, without a break of its own, what must stop the reader: a VM that is shut off, a disk left without its VM, and a host that is silent. Nothing in the cluster may change at any of them. It holds the page's rule for the plan to dry runs that start an old VM, meet an old disk and replace `talos_cluster`, and to a copy of the real plan that replaces a system disk; none is applied.
 
-It doesn't show a control plane that restarted before its snapshot, lost ones whose hosts are dead, more than one worker, or whether the one that is left can lack the last writes.
+It doesn't show a control plane that restarted before its snapshot, more than one worker, or whether the one that is left can lack the last writes.
+
+#### With dead hosts
+
+`--dead` cuts the power of the lost control planes' servers for good and takes these hosts out by the commands of [the page](../runbooks/remove-a-host-that-is-gone-for-good.md), before the page of the stage goes on ([deadquorum.sh](../../tests/e2e/deadquorum.sh)).
+
+| Run                                                         | What dies                                                                   | Where it goes                                                                        | Memory |
+| ----------------------------------------------------------- | --------------------------------------------------------------------------- | ------------------------------------------------------------------------------------ | ------ |
+| `survivor --dead moved`                                     | The hosts of both lost ones                                                 | Both to `small-host-4`, new to the cluster                                           | 50 GiB |
+| `survivor --dead dropped`                                   | The same                                                                    | Both are dropped                                                                     | 34 GiB |
+| `survivor --dead mixed`                                     | The host of the first by name. The other one is lost on a host that answers | The first to `small-host-4`, the other is made again on its host                     | 42 GiB |
+| `lost --three --dead moved`, `rebuild --three --dead moved` | The host of the first by name                                               | To `small-host-4`. The other two are lost on hosts that answer, and made again there | 42 GiB |
+
+The judgements of the stage hold for the control planes there must be at the end, and these are added:
+
+| `--break` | What passes                                                                                        | What the break changes               |
+| --------- | -------------------------------------------------------------------------------------------------- | ------------------------------------ |
+| `dead`    | Sync makes a plan, and it makes only what was moved or lost.                                       | Leaves one dead host in the project. |
+| `dropped` | `survivor --dead dropped`: the dropped control planes are in neither the topology nor the cluster. | Leaves their nodes.                  |
+
+With `dropped`, the run also judges by their boot IDs that the sync restarted neither the control plane that is left nor the worker. Without a break of its own, `survivor` also judges that the page's commands reach the control plane that is left within the page's times while the API's name still points at the dead hosts, and logs each time. On the dev platform a dead server's address may fail at once, where a provider's can stay silent.
 
 ### The `restore` stage
 

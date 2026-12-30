@@ -8,6 +8,7 @@ import (
 	"bytes"
 	"context"
 	"io"
+	"net/netip"
 	"os"
 	"path/filepath"
 	"strings"
@@ -17,16 +18,107 @@ import (
 	"github.com/a-h-i/autark8s/dev-platform/protocol"
 )
 
-func TestConsoleOfStoppedServer(t *testing.T) {
+func TestLogsOfStoppedServer(t *testing.T) {
 	dir := t.TempDir()
-	fakeEngine(t, answer(protocol.Server{ID: "srv-1", Files: dir}))
+	fakeEngine(t, answer(protocol.Server{ID: "srv-7f3a", Files: dir, VM: protocol.VMStopped}))
 	path := filepath.Join(dir, "console.log")
 	if err := os.WriteFile(path, []byte("old\n"+strings.Repeat("line\r\n", 99)+"boot\x1b]52;c;abc\a\u009b☺"), 0600); err != nil {
 		t.Fatal(err)
 	}
-	status, out, stderr := cli("server", "console", "srv-1")
-	if status != 0 || stderr != "" || out != strings.Repeat("line\n", 99)+"boot]52;c;abc☺" {
+	status, out, stderr := cli("server", "logs", "srv-7f3a")
+	if status != 0 || stderr != "" || out != strings.Repeat("line\n", 99)+"boot☺" {
 		t.Fatalf("exit %d, output %q, error %q", status, out, stderr)
+	}
+}
+
+func TestServerLogsDropWholeTerminalSequences(t *testing.T) {
+	for _, c := range []struct{ name, console, want string }{
+		{"colours", "[\x1b[0;32m  OK  \x1b[0m] Started\r\n", "[  OK  ] Started\n"},
+		{"cursor and mode", "\x1b[2J\x1b[?7l\x1b[1;1Ha\x1b7b\x1b8c\x1bcd\x1b(Be", "abcde"},
+		{"titles and device strings", "a\x1b]0;title\ab\x1b]3008;start=x\x1b\\c\x1bP+q544e\x1b\\d\x1b_x\u009ce", "abcde"},
+		{"one-rune forms", "a\u009b31mb\u009d0;title\u009cc\u0090q\ad", "abcd"},
+		{"cancelled", "a\x1b[31\x18b\x1b]0;t\x1ac", "abc"},
+		{"a control inside", "a\x1b[3\r1mb", "ab"},
+		{"unfinished at the end of a line", "a\x1b]0;title\nb\x1b[31\nc\x1b\nd", "a\nb\nc\nd"},
+		{"unfinished at the end of the output", "a\x1b[0;3", "a"},
+		{"other text after an escape", "a\x1b[☺b\x1b\tc", "a☺b\tc"},
+		{"broken by another", "a\x1b[3\x1b[31mb", "ab"},
+		{"a kernel line after an escape", "\x1b[    1.194573] systemd[1]: up\n", "[    1.194573] systemd[1]: up\n"},
+		{"a kernel line after an introducer", "\x1b[[    1.1] up\n", "[    1.1] up\n"},
+		{"a kernel line among parameters", "\x1b[0;1;3[    1.1] up\n", "[    1.1] up\n"},
+		{"the first of the 100 lines inside one", "\x1b]0;one\ntwo\a\n" + strings.Repeat("x\n", 99), "two\n" + strings.Repeat("x\n", 99)},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			dir := t.TempDir()
+			if err := os.WriteFile(filepath.Join(dir, protocol.ConsoleFile), []byte(c.console), 0600); err != nil {
+				t.Fatal(err)
+			}
+			fakeEngine(t, answer(protocol.Server{ID: "srv-7f3a", Files: dir, VM: protocol.VMStopped}))
+			status, out, stderr := cli("server", "logs", "srv-7f3a")
+			if status != 0 || stderr != "" || out != c.want {
+				t.Fatalf("exit %d, output %q, want %q, error %q", status, out, c.want, stderr)
+			}
+		})
+	}
+}
+
+func TestServerLogsFollowASequenceCutBetweenReads(t *testing.T) {
+	dir := t.TempDir()
+	fakeEngine(t, answer(protocol.Server{ID: "srv-7f3a", Files: dir, VM: protocol.VMRunning}))
+	file, err := os.Create(filepath.Join(dir, protocol.ConsoleFile))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer file.Close()
+	ctx, cancel := context.WithTimeout(t.Context(), 8*time.Second)
+	defer cancel()
+	r, w := io.Pipe()
+	defer r.Close()
+	done := make(chan int, 1)
+	var stderr bytes.Buffer
+	go func() { done <- run(ctx, []string{"server", "logs", "srv-7f3a", "-f"}, w, &stderr); w.Close() }()
+	// Each write is read before the next is made, so every one ends inside a sequence.
+	for _, step := range []struct{ write, want string }{{"a\x1b[0;3", "a"}, {"2mb\x1b]0;ti", "b"}, {"tle\ac\x1b", "c"}, {"[1md", "d"}} {
+		if _, err := file.WriteString(step.write); err != nil {
+			t.Fatal(err)
+		}
+		b := make([]byte, len(step.want))
+		if _, err := io.ReadFull(r, b); err != nil {
+			t.Fatalf("waiting for %q: %v, exit %d, stderr %q", step.want, err, <-done, stderr.String())
+		} else if string(b) != step.want {
+			t.Fatalf("got %q, want %q", b, step.want)
+		}
+	}
+	cancel()
+	<-done
+}
+
+func TestServerLogsSayHowToLogInToARunningServer(t *testing.T) {
+	const hint = "This is the server's output, read-only. Log in with ssh root@198.51.100.21; journalctl there shows the system's own log.\n"
+	for _, c := range []struct {
+		name, console, stderr string
+		server                protocol.Server
+	}{
+		{"after a whole line", "booted\n", hint, protocol.Server{VM: protocol.VMRunning}},
+		{"after a prompt", "web login: ", "\n" + hint, protocol.Server{VM: protocol.VMRunning}},
+		{"after no output", "", hint, protocol.Server{VM: protocol.VMRunning}},
+		{"stopped", "web login: ", "", protocol.Server{VM: protocol.VMStopped}},
+		{"starting", "booted\n", "", protocol.Server{VM: protocol.VMStarting}},
+		{"being created", "booted\n", "", protocol.Server{VM: protocol.VMRunning, State: protocol.ServerCreating}},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			dir := t.TempDir()
+			if err := os.WriteFile(filepath.Join(dir, protocol.ConsoleFile), []byte(c.console), 0600); err != nil {
+				t.Fatal(err)
+			}
+			server := c.server
+			server.ID, server.Files, server.Address = "srv-7f3a", dir, netip.MustParseAddr("198.51.100.21")
+			fakeEngine(t, answer(server))
+			status, out, stderr := cli("server", "logs", "srv-7f3a")
+			if status != 0 || out != c.console || stderr != c.stderr {
+				t.Fatalf("exit %d, output %q, error %q", status, out, stderr)
+			}
+		})
 	}
 }
 
@@ -40,7 +132,7 @@ func TestServiceLogs(t *testing.T) {
 			t.Setenv("PATH", dir)
 			requests := fakeEngine(t, answer(protocol.Service{Unit: "example.service", State: state}))
 			status, out, stderr := cli("service", "logs", "dns", "--namespace", "dev", "-f")
-			if status != 0 || stderr != "" || out != "-f --user --user-unit=example.service --no-pager -n 100\nfailed[0m\n" {
+			if status != 0 || stderr != "" || out != "-f --user --user-unit=example.service --no-pager -n 100\nfailed\n" {
 				t.Fatalf("exit %d, output %q, error %q", status, out, stderr)
 			}
 			if len(*requests) != 1 || (*requests)[0].path != "/v1/namespaces/dev/services/dns" {
@@ -50,9 +142,9 @@ func TestServiceLogs(t *testing.T) {
 	}
 }
 
-func TestConsoleFollowsAnUnfinishedLineUntilCancelled(t *testing.T) {
+func TestServerLogsFollowAnUnfinishedLineUntilCancelled(t *testing.T) {
 	dir := t.TempDir()
-	fakeEngine(t, answer(protocol.Server{ID: "srv-1", Files: dir}))
+	fakeEngine(t, answer(protocol.Server{ID: "srv-7f3a", Files: dir, VM: protocol.VMRunning}))
 	file, err := os.Create(filepath.Join(dir, "console.log"))
 	if err != nil {
 		t.Fatal(err)
@@ -67,7 +159,7 @@ func TestConsoleFollowsAnUnfinishedLineUntilCancelled(t *testing.T) {
 	defer r.Close()
 	done := make(chan int, 1)
 	var stderr bytes.Buffer
-	go func() { done <- run(ctx, []string{"server", "console", "srv-1", "-f"}, w, &stderr); w.Close() }()
+	go func() { done <- run(ctx, []string{"server", "logs", "srv-7f3a", "-f"}, w, &stderr); w.Close() }()
 	for _, want := range []string{"boot", "login:"} {
 		b := make([]byte, len(want))
 		if _, err := io.ReadFull(r, b); err != nil {
@@ -87,11 +179,14 @@ func TestConsoleFollowsAnUnfinishedLineUntilCancelled(t *testing.T) {
 	case <-time.After(3 * time.Second):
 		t.Fatal("still following after cancellation")
 	}
+	if strings.Contains(stderr.String(), "ssh root@") {
+		t.Fatalf("a login hint while following: %q", stderr.String())
+	}
 }
 
 func TestFailedServerShowsTheUnitFailureBeforeTheOldConsole(t *testing.T) {
 	dir := t.TempDir()
-	fakeEngine(t, answer(protocol.Server{ID: "srv-1", Files: dir, VM: protocol.VMFailed, Unit: "failed-vm.service"}))
+	fakeEngine(t, answer(protocol.Server{ID: "srv-7f3a", Files: dir, VM: protocol.VMFailed, Unit: "failed-vm.service"}))
 	if err := os.WriteFile(filepath.Join(dir, "console.log"), []byte("previous boot"), 0600); err != nil {
 		t.Fatal(err)
 	}
@@ -99,8 +194,8 @@ func TestFailedServerShowsTheUnitFailureBeforeTheOldConsole(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Setenv("PATH", dir+":"+os.Getenv("PATH"))
-	status, out, stderr := cli("server", "console", "srv-1")
-	if status != 0 || stderr != "" || out != "Server srv-1 failed. Its journal follows.\ncannot open drive\nSerial console (may include earlier boots)\nprevious boot" {
+	status, out, stderr := cli("server", "logs", "srv-7f3a")
+	if status != 0 || stderr != "" || out != "Server srv-7f3a failed. Its journal follows.\ncannot open drive\nSerial console (may include earlier boots)\nprevious boot" {
 		t.Fatalf("exit %d, output %q, error %q", status, out, stderr)
 	}
 }
@@ -121,7 +216,7 @@ func TestJournalRefusalKeepsTheReasonWithoutTerminalControls(t *testing.T) {
 
 func TestFailedServerStillShowsConsoleWhenJournalIsUnreadable(t *testing.T) {
 	dir := t.TempDir()
-	fakeEngine(t, answer(protocol.Server{ID: "srv-1", Files: dir, VM: protocol.VMFailed, Unit: "failed-vm.service"}))
+	fakeEngine(t, answer(protocol.Server{ID: "srv-7f3a", Files: dir, VM: protocol.VMFailed, Unit: "failed-vm.service"}))
 	if err := os.WriteFile(filepath.Join(dir, protocol.ConsoleFile), []byte("kernel panic"), 0600); err != nil {
 		t.Fatal(err)
 	}
@@ -129,7 +224,7 @@ func TestFailedServerStillShowsConsoleWhenJournalIsUnreadable(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Setenv("PATH", dir+":"+os.Getenv("PATH"))
-	status, out, stderr := cli("server", "console", "srv-1")
+	status, out, stderr := cli("server", "logs", "srv-7f3a")
 	if status != 0 || !strings.Contains(stderr, "permission denied") || !strings.HasSuffix(out, "kernel panic") {
 		t.Fatalf("exit %d, output %q, error %q", status, out, stderr)
 	}

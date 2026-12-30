@@ -100,7 +100,7 @@ func change(cmd *cobra.Command, to project.Ingest) error {
 		return err
 	}
 	root, out := env.Root(), cmd.OutOrStdout()
-	from, err := project.ReadIngest(root)
+	from, err := project.ReadReplacedIngest(root)
 	if err != nil {
 		return err
 	}
@@ -224,6 +224,7 @@ func changed(clusters []clusterPlan, shared, writers entail.Plan) []string {
 
 // describe is the ingest for a person: its address and its cluster.
 func describe(i project.Ingest, address string) string {
+	name := topology.Printable(i.Cluster)
 	switch {
 	case !i.Stated():
 		return "nowhere"
@@ -231,9 +232,9 @@ func describe(i project.Ingest, address string) string {
 		return address + ", outside the project"
 	}
 	if address == "" {
-		return "the cluster " + i.Cluster
+		return "the cluster " + name
 	}
-	return address + ", the cluster " + i.Cluster
+	return topology.Printable(address) + ", the cluster " + name
 }
 
 // left says what the ingest leaves for a person.

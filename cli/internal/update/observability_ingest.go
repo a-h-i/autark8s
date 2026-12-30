@@ -7,6 +7,7 @@
 package update
 
 import (
+	"errors"
 	"fmt"
 	"os"
 	"path"
@@ -164,7 +165,8 @@ func withTopology(env Env, clusters []alloyOf) ([]alloyOf, error) {
 func (s ObservabilityIngest) Continue(env Env) ([]string, error) { return s.Apply(env) }
 
 // ingestToday is the ingest that says what the project does before it states one: the cluster with the local writer, and the
-// address when it is not that cluster's own. It is the zero value for a project with no address at all.
+// address when it is not that cluster's own. It is the zero value for a project with no address at all, and a Stop for one
+// that can't be an ingest.
 func ingestToday(root string, clusters []alloyOf, section *yaml.Node, zone string) (project.Ingest, error) {
 	today, err := addressToday(root, section, zone)
 	if err != nil {
@@ -176,15 +178,42 @@ func ingestToday(root string, clusters []alloyOf, section *yaml.Node, zone strin
 			local = append(local, c.cluster)
 		}
 	}
+	var ingest project.Ingest
 	switch {
 	case len(local) > 1:
-		return project.Ingest{}, twoIngests(local, today)
+		return ingest, twoIngests(local, today)
 	case len(local) == 0:
-		return project.Ingest{URL: today}, nil
+		ingest.URL = today
 	case zone != "" && today == "https://"+local[0]+"."+zone:
-		return project.Ingest{Cluster: local[0]}, nil
+		ingest.Cluster = local[0]
+	default:
+		ingest = project.Ingest{Cluster: local[0], URL: today}
 	}
-	return project.Ingest{Cluster: local[0], URL: today}, nil
+	if err := ingest.Check(); err != nil {
+		return project.Ingest{}, cantBeIngest(ingest.Cluster, today, err)
+	}
+	return ingest, nil
+}
+
+// cantBeIngest stops on today's ingest, which refused says can't be stated; it offers today's address only if that is one.
+func cantBeIngest(local, today string, refused error) error {
+	address := "https://<host>"
+	if today != "" && (project.Ingest{URL: today}).Check() == nil {
+		address = today
+	}
+	stated := "url: " + address
+	var why string
+	var name *topology.NameError
+	if errors.As(refused, &name) {
+		why = fmt.Sprintf("the cluster %s has Alloy's local writer, and %s", topology.Printable(local), name)
+	} else {
+		why = "the address the project sends to today can't be the ingest's: " + refused.Error()
+		if local != "" {
+			stated = "cluster: " + project.YAMLText(local) + ", " + stated
+		}
+	}
+	why += fmt.Sprintf(": state where the telemetry goes, as `observability: {ingest: {%s}}`", stated)
+	return &Stop{Files: []Unsettled{{File: projectFile, Why: why}}}
 }
 
 func twoIngests(local []string, today string) error {

@@ -69,7 +69,7 @@ var errUsage = errors.New("wrong arguments")
 // run carries out one command and returns its exit status: 0 done, 1 failed, 2 used wrongly, 128 and the signal's
 // number when a signal ended it.
 func run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
-	line := &commandLine{stdout: stdout, stderr: stderr}
+	line := &commandLine{input: terminalInput(stderr), stdout: stdout, stderr: stderr}
 	root := line.tree()
 	args = longFlags(root, args)
 	if flag := flagBeforeCommand(root, args); flag != "" {
@@ -94,8 +94,18 @@ func (l *commandLine) carryOut(cmd *cobra.Command, send request, names []string)
 		return report(stderr, asJSON, &protocol.Error{Code: protocol.CodeUnavailable, Source: protocol.SourceEngine, Message: err.Error()})
 	}
 	var usageErr *usageError
+	var exit exitStatus
 	client := protocol.NewEngineClient(socket)
-	err = chooseNamespace(ctx, cmd, client)
+	err = resolveArguments(ctx, cmd, client, names)
+	if cmd.Name() == "rm" {
+		notice := func() { missingRemoval(stderr, cmd, names) }
+		if missingResource(cmd, names, err) {
+			notice()
+			return 0
+		}
+		client = client.OnNothingRemoved(notice)
+		send = l.confirmRemoval(cmd, send)
+	}
 	var answer reply
 	if err == nil {
 		answer, err = send(ctx, client, names)
@@ -107,6 +117,8 @@ func (l *commandLine) carryOut(cmd *cobra.Command, send request, names []string)
 	switch {
 	case err != nil && errors.As(context.Cause(ctx), &stopped):
 		return 128 + int(stopped.signal)
+	case errors.As(err, &exit):
+		return int(exit)
 	case errors.As(err, &usageErr):
 		fmt.Fprintf(stderr, "autark8s-dev: %s\n", usageErr.message)
 		return 2

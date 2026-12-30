@@ -71,6 +71,89 @@ func TestTheNameRuleAndTheSchemasAgree(t *testing.T) {
 	}
 }
 
+// The two places of the project schema that hold a cluster's name, each alone in an otherwise valid file.
+func TestTheNameRuleAndTheProjectSchemaAgree(t *testing.T) {
+	long := strings.Repeat("a", 70)
+	allowed := []string{"ci", "a", "a1-b", "a-", long}
+	refused := []string{"", "Ci", "1ci", "-ci", "ci_1", "ci.1", "a/b", "é", "a b", " a", "a\n"}
+	s, err := schema("project")()
+	if err != nil {
+		t.Fatal(err)
+	}
+	passes := func(value any) error {
+		raw, err := yaml.Marshal(value)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var doc any
+		if err := yaml.Unmarshal(raw, &doc); err != nil {
+			t.Fatal(err)
+		}
+		return s.Validate(doc)
+	}
+	ingest := func(name string) any {
+		return map[string]any{"observability": map[string]any{"ingest": map[string]any{"cluster": name}}}
+	}
+	for name, want := range answers(allowed, refused) {
+		if err := passes(map[string]any{"clusters": map[string]any{name: map[string]any{}}}); (err == nil) != want {
+			t.Errorf("a key of clusters, %q: %v", name, err)
+		}
+	}
+	allowed = []string{"ci", "a", "a1-b", strings.Repeat("a", 63)}
+	refused = append(refused, "a-", long, strings.Repeat("a", 64))
+	for name, want := range answers(allowed, refused) {
+		if err := passes(ingest(name)); (err == nil) != want {
+			t.Errorf("the ingest's cluster, %q: %v", name, err)
+		}
+		if err := CheckIngestName(name); (err == nil) != want {
+			t.Errorf("the Go rule of the ingest, %q: %v", name, err)
+		}
+	}
+}
+
+func TestValidateSaysWhichNamesOfTheSettingsAreBad(t *testing.T) {
+	const (
+		rule  = " is not a cluster's name: lower-case letters, digits and dashes, starting with a letter"
+		key   = "; if this is a stray key and no cluster runs under it, correct or remove it by hand"
+		other = "; name another with `autark8s observability set --cluster <name> [--url <url>]`, or, if no cluster needs Alloy or LGTM, drop the ingest with `autark8s observability unset`"
+		head  = "autark8s.yaml:\n"
+	)
+	keyLine := "  - clusters.1ci: \"1ci\"" + rule + key
+	ingestLine := "  - observability.ingest.cluster: \"1ci\"" + rule + other
+	for name, c := range map[string]struct{ raw, want string }{
+		"a key":     {"clusters: { 1ci: {} }\n", head + keyLine},
+		"an ingest": {"observability: { ingest: { cluster: 1ci } }\n", head + ingestLine},
+		"both, and another fault": {
+			"clusters: { 1ci: {}, ok: {} }\nobservability: { ingest: { cluster: 1ci } }\ndns: { infra: { zone: a.example.com, colour: red } }\n",
+			head + "  - at '/dns/infra': additional properties 'colour' not allowed\n" + keyLine + "\n" + ingestLine,
+		},
+		"a name that is not plain": {
+			"clusters: { 1 ci: {} }\nobservability: { ingest: { cluster: 1 ci } }\n",
+			head + "  - clusters.<key>: \"<key>\"" + rule + key + "\n  - observability.ingest.cluster: \"<key>\"" + rule + other,
+		},
+		"an empty name of the ingest": {
+			"observability: { ingest: { cluster: '' } }\n",
+			head + "  - observability.ingest.cluster: must be a string that is not empty; correct it by hand",
+		},
+		"two names that are not plain": {
+			"clusters: { a b: {}, c d: {} }\n",
+			head + "  - clusters.<key>: \"<key>\"" + rule + key + "\n  - clusters.<key>: \"<key>\"" + rule + key,
+		},
+		"a name of the ingest that ends in a dash": {
+			"observability: { ingest: { cluster: mon- } }\n",
+			head + "  - observability.ingest.cluster: \"mon-\" can't be the ingest: its default address starts with the cluster's name, and a part of a host name has at most 63 characters and ends in a letter or a digit" + other,
+		},
+	} {
+		got := ""
+		if _, err := Validate("autark8s.yaml", []byte(c.raw)); err != nil {
+			got = err.Error()
+		}
+		if got != c.want {
+			t.Errorf("%s:\n got %q\nwant %q", name, got, c.want)
+		}
+	}
+}
+
 func answers(allowed, refused []string) map[string]bool {
 	all := map[string]bool{}
 	for _, n := range allowed {

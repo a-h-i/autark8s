@@ -16,6 +16,7 @@ import (
 	"slices"
 	"time"
 
+	"github.com/a-h-i/autark8s/dev-platform/internal/serve"
 	"github.com/a-h-i/autark8s/dev-platform/protocol"
 )
 
@@ -547,6 +548,9 @@ func (e *Engine) RemoveService(ctx context.Context, name string, kind protocol.S
 		return err
 	}
 	if _, found, err := e.store.service(ctx, name, kind); err != nil || !found {
+		if err == nil {
+			serve.NothingRemoved(ctx)
+		}
 		return err
 	}
 	if len(aboutOf(kind, "").Names) > 0 {
@@ -710,6 +714,7 @@ func (e *Engine) RemoveZone(ctx context.Context, name, given string) ([]string, 
 		return nil, err
 	}
 	if !slices.Contains(rec.Zones, zone) {
+		serve.NothingRemoved(ctx)
 		return e.zones(rec), nil
 	}
 	rec.Zones = slices.DeleteFunc(rec.Zones, func(z string) bool { return z == zone })

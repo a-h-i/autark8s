@@ -181,3 +181,16 @@ A run of 2026-12-29 on the dev platform's VMs: three control planes and a worker
 - **An upgrade interrupted at the first kubelet** left every control plane's machine config on v1.37.4 for the API server, controller manager and scheduler, and every kubelet on v1.36.8.
 - **A worker made again then** joined with a kubelet on v1.37.4 beside the others on v1.36.8. It was `Ready` 100 s after the apply, ran 20 pods, was still `Ready` five minutes later, and its kubelet logged no `forbidden` line, unlike a worker ahead of the API servers ([a minor upgrade](#a-minor-upgrade-from-v136-to-v137)).
 - **`cluster upgrade` with the file a minor behind the nodes** fails in its dry run: `unsupported upgrade path 1.37->1.36`.
+
+## A control plane lost in the middle of a minor upgrade
+
+Run on the dev platform's VMs at `866ad8a9`, Talos v1.15.0, three control planes and a worker, v1.36.8 to v1.37.4. Lost: the VM and both its volumes destroyed. Two states: the upgrade stopped before the lost node's API server moved, and after every API server moved with two kubelets still to go.
+
+- **`cluster upgrade` does not carry on without the dead node** while Kubernetes lists it: the dry run exits 1 in 3 to 4 seconds and nothing changes. It takes its nodes from Kubernetes, not from the cluster's file, so taking the node out of the file does not help it.
+- **Once the Node object is deleted, the upgrade runs,** whether or not the dead etcd member is still listed. Run to the end in the later state: every node on v1.37.4 in 15 seconds.
+- **With the dead node left in the file, the two commands are enough.** Sync makes it again, on the version the refusal names where it refuses first, and the upgrade then finishes. The way back of the upgrade procedure, "When it stops", worked in both states.
+- **With the node taken out of the file while Kubernetes lists it, they are stuck.** Sync refuses with the file on either minor and names the upgrade, and the upgrade fails on the dead node. [The runbook for a host that is gone for good](../../../docs/runbooks/remove-a-host-that-is-gone-for-good.md) does not end there: its "sync it" step is refused.
+- **The way out that ended healthy:** `kubectl delete node` for the dead control plane, `cluster upgrade --apply`, `cluster sync --apply`, then `talosctl etcd remove-member`. Two control planes and the worker `Ready` on v1.37.4, every Kustomization `True`, a ConfigMap made before the loss still there. No page names `kubectl delete node` for a control plane.
+- **Sync removes neither the Node object nor the etcd member** of a control plane taken out of the file.
+- **For a sync that runs the upgrade as a step:** it meets the same failure for a dead node that Kubernetes lists. Making a node again needs no upgrade first; dropping one needs its Node object gone first.
+- **Not run:** the upgrade to the end from the earlier state with the Node deleted, the removal case in the earlier state beyond previews, a dead worker, two dead control planes, and a control plane moved to another host.

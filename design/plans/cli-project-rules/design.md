@@ -94,7 +94,7 @@ flowchart LR
 
 ## Names
 
-Built: [the project model](../../the-project-model.md#names-of-clusters-hosts-and-vswitches). The settings' cluster names are iteration 3.
+Built: [the project model](../../the-project-model.md#names-of-clusters-hosts-and-vswitches).
 
 ### A cluster that runs under a refused name
 
@@ -121,15 +121,12 @@ A command names a thing and how far it follows it. It never lists files or passe
 
 ### Before the first write
 
-A command checks everything it uses, and the bytes it is about to write, before its first write or secret. Undoing a write is for a failure while writing, not for an input that could have been read first. Three writers mix the two today:
+A command checks everything it uses, and the bytes it is about to write, before its first write or secret. Undoing a write is for a failure while writing, not for an input that could have been read first. Two writers mix the two today. `host add` is built, and `cluster add` checks its own files and settings before its first secret ([the project model](../../the-project-model.md#files-the-commands-start)). The files it derives are planned after its writes, [as decided](decisions.md#the-derived-files-are-planned-after-the-secrets-and-the-writes):
 
-| Writer         | Today                                                                                                                                                                                                                                                                                                                                              | Separated in                                                    |
-| -------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------- |
-| `cluster add`  | Makes the secrets ([clusteradd.go:96](https://github.com/a-h-i/autark8s/blob/b255d1f3/cli/internal/project/clusteradd.go#L96)), writes files and settings, and only then plans the derived files ([clusteradd.go:359](https://github.com/a-h-i/autark8s/blob/b255d1f3/cli/internal/project/clusteradd.go#L359)). A refusal there undoes the writes | Iteration 2                                                     |
-| `cluster sync` | `tofu init` may change the provider lock file ([sync.go:227](https://github.com/a-h-i/autark8s/blob/b255d1f3/cli/autark8s/cmd/cluster/sync.go#L227)) before the module refuses a file                                                                                                                                                              | Iteration 4, last slice                                         |
-| `host remove`  | Runs `tofu init` and reads the state of one cluster before it has read the next ([look.go:73](https://github.com/a-h-i/autark8s/blob/b255d1f3/cli/internal/hostremoval/look.go#L73)), and reads the host's address last. It puts the lock file back                                                                                                | The names in iteration 1, the shape in iteration 4, first slice |
-
-`host add` makes a passphrase before it writes its file ([host.go:128](https://github.com/a-h-i/autark8s/blob/b255d1f3/cli/internal/project/host.go#L128)). Iteration 2 checks the bytes before that.
+| Writer         | Today                                                                                                                                                                                                                                               | Separated in                                                    |
+| -------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------- |
+| `cluster sync` | `tofu init` may change the provider lock file ([sync.go:227](https://github.com/a-h-i/autark8s/blob/b255d1f3/cli/autark8s/cmd/cluster/sync.go#L227)) before the module refuses a file                                                               | Iteration 4, last slice                                         |
+| `host remove`  | Runs `tofu init` and reads the state of one cluster before it has read the next ([look.go:73](https://github.com/a-h-i/autark8s/blob/b255d1f3/cli/internal/hostremoval/look.go#L73)), and reads the host's address last. It puts the lock file back | The names in iteration 1, the shape in iteration 4, first slice |
 
 ### Repairs land with the refusal
 
@@ -137,7 +134,6 @@ Each pull request that makes a shared read stricter brings the narrower read for
 
 | Lands with             | Still works                                                                                 | Still refused                                                                                                                       |
 | ---------------------- | ------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------- |
-| 3: names in settings   | `observability set` and `unset` on a file that holds `1ci`                                  | `set` to a new bad name; `unset` while a cluster still runs Alloy or LGTM                                                           |
 | 4: the cluster's shape | `host remove` when a cluster has a misspelt field it does not need                          | `host remove` when a cluster's hosts or VMs can't be read                                                                           |
 | 4: the host's shape    | `host pull` and `host remove` on a host with a misspelt `region`                            | `host pull` without a usable address                                                                                                |
 | 4: the vSwitch's shape | The refresh in `hetzner vswitch sync` while another vSwitch has a bad subnet                | The same refresh when a subnet of its own has no address or no mask: it needs both to keep the order, which sets the routing tables |
@@ -145,7 +141,7 @@ Each pull request that makes a shared read stricter brings the narrower read for
 | 4: references          | `host remove` while another cluster lists a host with no file                               | `host remove` for a host with no file                                                                                               |
 | 4: conflicts           | The refresh in `hetzner vswitch sync` while two clusters share an ID                        | The same refresh when its own ID or VLAN is another vSwitch's                                                                       |
 
-`observability set` and `unset` both read the old ingest first ([observability.go:103](https://github.com/a-h-i/autark8s/blob/b255d1f3/cli/autark8s/cmd/observability/observability.go#L103)). So the narrower read takes the old value as it stands, only to show it. The new value, the DNS settings and the plan of every cluster are checked in full. This is only for the ingest `set` replaces: an unknown section still blocks `set`, and not `unset`.
+An unknown section of `autark8s.yaml` still blocks `observability set`, and not `unset`.
 
 ## A finding
 
@@ -258,19 +254,15 @@ Each is proven with the built CLI on a throwaway copy of the reference project, 
 | #   | Iteration                        | What an adopter sees                                                                                                                                                                                     | Depends on             |
 | --- | -------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------- |
 | 1   | One name and identity rule       | Built                                                                                                                                                                                                    | Nothing                |
-| 2   | Starters write valid files       | `vswitch add true` writes a file that passes `check`. A file that would fail is never written, and no secret is made for it. `host add` refuses `all`, `hosts` and `localhost`                           | 1                      |
-| 3   | Cluster names in `autark8s.yaml` | `observability set --cluster 1ci` is refused instead of advising a `cluster add` that fails. An old setting gets a message with the way out, and `check` refuses it                                      | 1                      |
+| 2   | Starters write valid files       | Built                                                                                                                                                                                                    | 1                      |
+| 3   | Cluster names in `autark8s.yaml` | Built                                                                                                                                                                                                    | 1                      |
 | 4   | Checked reads                    | The refusals above, and the warning line on stderr. `check` also lists references and conflicts, so it can fail where it passed. A project with such a problem stops syncing, and a release note says so | 1, 3                   |
 | 5   | Merges that keep behaviour       | Nothing                                                                                                                                                                                                  | 1, and 4 for its reads |
 | 6   | Settings readers                 | Nothing                                                                                                                                                                                                  | 4                      |
 
 1. **One name and identity rule** is built.
-2. **Starters write valid files.** Every string is written as a YAML string, map keys and references too. The new bytes are checked before any write or secret.
-   - `host add` refuses `all`, `hosts` and `localhost`, from one list the inventory shares.
-   - `cluster add` also plans its derived files from the proposed files before it makes a secret.
-   - **Watch:** the age key in `autark8s.yaml` is known only once the secret is made. It is made in memory, and checked before the first write.
-3. **Cluster names in `autark8s.yaml`.** The ingest's cluster and the keys of `clusters` follow the rule of iteration 1. Naming a cluster that does not exist yet still works.
-   - **Watch:** a cluster called `1ci` may exist and run: only `check` and the host plays refuse its file today. No message says that it can't.
+2. **Starters write valid files** is built: [the project model](../../the-project-model.md#files-the-commands-start).
+3. **Cluster names in `autark8s.yaml`** is built: [the project model](../../the-project-model.md#where-autark8syaml-names-a-cluster).
 4. **Checked reads,** one rule per pull request. Each brings its refusal in every command that uses the rule, its line in `check`, and its row of [the repairs](#repairs-land-with-the-refusal):
    1. **The shape of a cluster file.** It also brings the warning line, `cluster-files` saying a refusal once, and `host remove` reading the hosts and VMs of every cluster before it runs `tofu`.
    2. **The shape of a host file.**
@@ -287,6 +279,8 @@ Each is proven with the built CLI on a throwaway copy of the reference project, 
    - **The edits of `host remove`** into `project`: taking the host out of a cluster's file, and deleting the host's files. The order of the steps stays in `hostremoval`.
 6. **Settings readers** merge section by section, when a change touches one. There is no pull request that rewrites them all. `trustroots` is given the listed roots, because it can't import `project`.
    - **Finished when** no production code outside `project` opens or decodes `autark8s.yaml`, except `update`, the shell and OpenTofu. [findings.md](findings.md#settings-readers-left-to-move) lists the readers left. Each merge takes its row out, and the plan's folder stays until the list is empty or the maintainer drops the rest.
+7. **One YAML module** (approved 2026-12-29, [yaml-writes.md](yaml-writes.md)), for [#1834](https://github.com/a-h-i/autark8s/issues/1834). `yamledit` becomes the one owner of encoding, editing and reading YAML, and a command that edits a file a person also edits changes only its own lines. 7.1 is planned in detail: edits by position, with `vswitch cluster add` and `remove` on them, after #1842. 7.2 to 7.14 are outlines that move the other writers, those with a known fault first, and then the readers. `topology` keeps the checked reads and the rules.
+   - Iterations 2 to 6 don't wait for it. Iteration 2 prepares what `cluster add` writes with the encoder of today.
 
 ## Calls made without the maintainer
 
@@ -294,7 +288,7 @@ The first six and the twelfth answer the independent review of this plan. The la
 
 1. **Iteration 1 covers three kinds of name.** Clusters, hosts and vSwitches share a grammar. The other kinds have their own, and one rule for all would refuse names in use.
 2. **The narrower read lands with the stricter one,** in the same pull request. In a later one, a release between the two would lock out the person repairing a project.
-3. **Everything is checked before the first write or secret,** proposed bytes included. Undoing covers a failure while writing, but leaves a promise that nothing was written untrue.
+3. **Everything is checked before the first write or secret,** proposed bytes included, but for [the files `cluster add` derives](decisions.md#the-derived-files-are-planned-after-the-secrets-and-the-writes). Undoing covers a failure while writing, but leaves a promise that nothing was written untrue.
 4. **A finding carries every place it concerns, and `project` hands over settings facts.** Otherwise `topology` would have to know commands, or each caller would decide again whether a finding blocks.
 5. **The CLI checks the module's inputs only for a full `cluster sync`, and iteration 4 is cut by rule.** A forwarded command gets OpenTofu's own refusal, and reading a state must work while an unrelated file is broken. A cut by command would put settings, references, conflicts and the plan into the first pull request.
 6. **Every edit of a stated file is in `project`, and coordination stays above.** `entail` imports `project`, so a plan that also writes derived files can't sit in `project`. `hostremoval` and `update` stay for the same reason, and the signal plan joins them. The issuer rule can move to `topology`, because the declared issuers are passed in.
@@ -302,7 +296,7 @@ The first six and the twelfth answer the independent review of this plan. The la
 8. **A host play keeps using the whole project,** because the inventory it builds holds every host, cluster and vSwitch, and the settings ([inventory.go:26](https://github.com/a-h-i/autark8s/blob/b255d1f3/cli/internal/ansible/inventory.go#L26)). A smaller inventory would be a change of its own.
 9. **Tab and `check` print no warning line.** Tab offers nothing it can't read, and `check` lists the findings themselves.
 10. **The grammar of a name stays as it is.** The topology schemas allow a name that ends in a dash or is longer than 63 characters, and a cluster may have one. The ingest's cluster must also be a DNS label, as today, because it becomes a host name.
-11. **An old refused name in `autark8s.yaml` is corrected by a person, not by `update`.** The message gives the key, the rule and the way out: `autark8s observability set --cluster <name>` or `observability unset` for the ingest, a hand edit for `clusters.<name>`. This holds only because iteration 3 lets both commands past the old name.
+11. **Built:** an old refused name in `autark8s.yaml` is corrected by a person, not by `update`.
 12. **A command that takes a fact from every file of a folder refuses a wrong name in any of them.** The cost is that one such file stops every `cluster add`, and every `cluster sync` when it is a vSwitch. The alternative, to take the ID or the VLAN and leave the name, is what the maintainer's decision on files that say another name rules out.
 13. **Built:** what Tab does with a wrong name.
 14. **Built:** what `check` prints for a wrong name.
@@ -312,5 +306,4 @@ The first six and the twelfth answer the independent review of this plan. The la
 
 - The names of the types and functions, and how the three parts are split into files.
 - Whether checking and projecting parse the bytes once or twice.
-- How `cluster add` plans derived files from files not yet written: from bytes in memory, or in a scratch copy.
 - How the runner of `check` learns which findings stopped `cluster-files`, so that it can compare them with those of `topology-schema`.

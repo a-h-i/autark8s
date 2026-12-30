@@ -20,6 +20,7 @@ import (
 // commandLine is one run of the command: where it prints, and the status it ends with.
 type commandLine struct {
 	stdout, stderr io.Writer
+	input          io.Reader
 	status         int
 }
 
@@ -109,6 +110,12 @@ func unknownCommand(parent *cobra.Command, name string) error {
 func (l *commandLine) leaf(of noun, use, short, long string) *cobra.Command {
 	cmd := l.textLeaf(of, use, short, long)
 	cmd.Flags().Bool("json", false, "print JSON for scripts")
+	return cmd
+}
+
+func (l *commandLine) destructive(of noun, use, short, long string) *cobra.Command {
+	cmd := l.leaf(of, use+" [--yes] [--json]", short, long)
+	cmd.Flags().Bool("yes", false, "remove without asking (use in scripts started from a terminal)")
 	return cmd
 }
 
@@ -258,7 +265,7 @@ func (l *commandLine) namespaces() *cobra.Command {
 			"List every namespace, and whether its network is on the workstation."),
 		l.leaf(of, "up <name> [--json]", "make a namespace's network again",
 			"Make a namespace's network again, as after a restart of the workstation."),
-		l.leaf(of, "rm <name> [--json]", "remove a namespace",
+		l.destructive(of, "rm <name>", "remove a namespace",
 			"Remove a namespace's servers, vSwitches and network, then the namespace."),
 	)
 	return group
@@ -278,18 +285,20 @@ func (l *commandLine) servers() *cobra.Command {
 				"The description is JSON:\n\n"+
 				`  {"cpu": "Intel Core i7-6700", "memory_gib": 16, "drives": [{"type": "nvme", "capacity_gib": 512}]}`),
 		l.leaf(l.serverCommand, "ls [--namespace <name>] [--json]", "list servers", "List every server, or one namespace's."),
-		l.leaf(l.serverCommand, "show <id> [--json]", "show one server", "Show one server in full."),
-		l.textLeaf(l.logCommand, "console <id> [-f]", "read a server's serial console",
+		l.leaf(l.serverCommand, "show <name-or-id> [--namespace <name>] [--json]", "show one server", "Show one server in full."),
+		l.textLeaf(l.serverLogs, "logs <name-or-id> [--namespace <name>] [-f]", "read a server's log",
 			"Show the last 100 lines of a server's serial console, even after it stops.\n"+
 				"If the VM failed, show its journal first. Output may contain secrets."),
-		l.leaf(l.serverCommand, "stop <id> [--json]", "shut a server down",
+		l.serverSSH(),
+		l.leaf(l.serverCommand, "stop <name-or-id> [--namespace <name>] [--json]", "shut a server down",
 			fmt.Sprintf("Shut a server down, cutting its power if its guest has not shut down within %d seconds.", protocol.StopLimit/time.Second)),
-		l.leaf(l.serverCommand, "start <id> [--json]", "start a server again", "Start a server again from its drives."),
-		l.leaf(l.serverCommand, "reset <id> [--json]", "reset a running server",
+		l.leaf(l.serverCommand, "start <name-or-id> [--namespace <name>] [--json]", "start a server again", "Start a server again from its drives."),
+		l.leaf(l.serverCommand, "reset <name-or-id> [--namespace <name>] [--json]", "reset a running server",
 			"Reset a running server without asking its guest, as a provider's hardware reset does."),
-		l.leaf(l.serverCommand, "rm <id> [--json]", "remove a server",
-			"Stop a server and remove it with its drives and uplink, detached from every vSwitch."),
+		l.destructive(l.serverCommand, "rm <name-or-id> [--namespace <name>]", "remove a server",
+			"Cut power immediately and remove the server with its drives and uplink, detached from every vSwitch."),
 	)
+	addNameFlags(group)
 	return group
 }
 
@@ -300,13 +309,14 @@ func (l *commandLine) vswitches() *cobra.Command {
 			"make a vSwitch on a VLAN ID",
 			"Create a vSwitch on a VLAN ID, "+vlanRange+", with the workstation's gateway on each of its subnets."),
 		l.leaf(vswitchCommand, "ls [--namespace <name>] [--json]", "list vSwitches", "List every vSwitch, or one namespace's."),
-		l.leaf(vswitchCommand, "show <id> [--json]", "show one vSwitch",
+		l.leaf(vswitchCommand, "show <name-or-id> [--namespace <name>] [--json]", "show one vSwitch",
 			"Show one vSwitch in full, with the servers attached to it."),
-		l.leaf(vswitchCommand, "attach <id> <server id> [--json]", "attach a server",
+		l.leaf(vswitchCommand, "attach <name-or-id> <server-name-or-id> [--namespace <name>] [--json]", "attach a server",
 			"Attach a server of the vSwitch's namespace: its uplink carries the VLAN, which the server tags itself."),
-		l.leaf(vswitchCommand, "detach <id> <server id> [--json]", "detach a server", "Detach a server from the vSwitch."),
-		l.leaf(vswitchCommand, "rm <id> [--json]", "remove a vSwitch", "Detach the vSwitch's servers and remove it."),
+		l.leaf(vswitchCommand, "detach <name-or-id> <server-name-or-id> [--namespace <name>] [--json]", "detach a server", "Detach a server from the vSwitch."),
+		l.leaf(vswitchCommand, "rm <name-or-id> [--namespace <name>] [--json]", "remove a vSwitch", "Detach the vSwitch's servers and remove it."),
 	)
+	addNameFlags(group)
 	return group
 }
 
@@ -328,14 +338,14 @@ func (l *commandLine) services() *cobra.Command {
 				"This clears the session token and S3 endpoint override. You lose your AWS profile until you close this shell.\n\n"+
 				"In a terminal:\n  settings=$(autark8s-dev service env s3 --namespace dev) && eval \"$settings\"\n\n"+
 				"In a POSIX shell script:\n  settings=$(autark8s-dev service env s3 --namespace dev) || exit 1\n  eval \"$settings\""),
-		l.textLeaf(l.logCommand, "logs "+kinds+" --namespace <name> [-f]", "read a service's log",
+		l.textLeaf(l.serviceLogs, "logs "+kinds+" --namespace <name> [-f]", "read a service's log",
 			"Show the last 100 journal entries of a service, even after it stops or fails. Output may contain secrets."),
 		l.leaf(l.serviceCommand, "stop "+kinds+" --namespace <name> [--json]", "stop a service",
 			"Stop a namespace's service; the ACME service stops with the DNS service."),
 		l.leaf(l.serviceCommand, "start "+kinds+" --namespace <name> [--json]", "start a service",
 			"Start a namespace's service, making its network first when it is missing. The first start of any but\n"+
 				"dns makes it; s3, registry and oidc start the ACME service too, and make it when the namespace has none."),
-		l.leaf(l.serviceCommand, "rm git|acme|s3|registry|oidc --namespace <name> [--json]", "remove a service and what it holds",
+		l.destructive(l.serviceCommand, "rm git|acme|s3|registry|oidc --namespace <name>", "remove a service and what it holds",
 			"Remove a namespace's Git service with its repositories and keys, its ACME service with its CA and accounts,\n"+
 				"its S3 service with its buckets and key pair, its registry with what it holds, or its\n"+
 				"OIDC service with its users and signing key."),
@@ -350,7 +360,7 @@ func (l *commandLine) zones() *cobra.Command {
 			"Add a zone under the namespace's suffix, which namespace ls shows and which is a zone from the start:\n"+
 				"relative to it, such as lab, or in full."),
 		l.leaf(zoneCommand, "ls --namespace <name> [--json]", "list zones", "List a namespace's zones, its suffix first."),
-		l.leaf(zoneCommand, "rm <name> --namespace <name> [--json]", "remove a zone", "Remove a zone and every record in it."),
+		l.destructive(zoneCommand, "rm <name> --namespace <name>", "remove a zone", "Remove a zone and every record in it."),
 	)
 	return group
 }
@@ -375,7 +385,7 @@ func (l *commandLine) repositories() *cobra.Command {
 		l.leaf(repoCommand, "add <name> --namespace <name> [--json]", "add a repository",
 			fmt.Sprintf("Add a repository, pushed to and cloned from at ssh://git@<gateway>:%d/<name>.git.", gitPort)),
 		l.leaf(repoCommand, "ls --namespace <name> [--json]", "list repositories", "List a namespace's repositories."),
-		l.leaf(repoCommand, "rm <name> --namespace <name> [--json]", "remove a repository", "Remove a repository and its history."),
+		l.destructive(repoCommand, "rm <name> --namespace <name>", "remove a repository", "Remove a repository and its history."),
 	)
 	return group
 }
