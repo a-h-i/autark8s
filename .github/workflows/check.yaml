@@ -5,7 +5,8 @@ name: check
 # publish-deb-test.yaml and publish-rpm-test.yaml instead. The job summary holds each unit test area's
 # line coverage and minimum, and the LCOV files are stored as an artifact: `coverage` on a pull request,
 # for ci.yaml's comment, and `coverage-base` otherwise, to compare later pull requests with. The adopter's
-# update journey runs here too, replayed the same way.
+# update journey runs here too, replayed the same way. The integration tests of cluster signals and the ingest run in a
+# job of their own, with a task cache of their own.
 # Each night on main and when started by hand (gh workflow run check.yaml --ref <branch>), it runs
 # every test, check, lint and the update journey with no stored result, and checks each cached task's list of files,
 # with strace. When the release workflow calls it with `uncached`, it runs the tests and the journey
@@ -87,6 +88,8 @@ jobs:
           MISE_TASK_CACHE: "off"
           # Each task is traced at night, and by a start by hand: a release only runs the tests.
           TRACED: ${{ !inputs.uncached && '1' || '' }}
+          # The signals-ingest job runs these.
+          MISE_TASK_SKIP: integration:signals-ingest
         run: mise run test
       - name: Static checks, with no stored result
         if: ${{ !cancelled() && env.UNCACHED == 'true' && !inputs.uncached }}
@@ -138,6 +141,49 @@ jobs:
         if: always()
         run: scripts/list-skips
       # mise only warns, among the run's other lines, and the task then runs again on every change.
+      - name: Every pass is stored
+        if: always() && env.UNCACHED != 'true'
+        run: scripts/check-stored "$RUNNER_TEMP/run.log"
+      - uses: ./.github/actions/save-dependencies
+        if: always() && env.UNCACHED != 'true'
+  signals-ingest:
+    runs-on: ubuntu-latest
+    env:
+      UNCACHED: ${{ inputs.uncached || github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' }}
+      # Not the check job's folder: an entry's version holds its path, so neither job's entry replaces the other's.
+      MISE_TASK_CACHE_DIR: /tmp/mise-tasks-signals-ingest
+      MISE_TASK_CACHE_MAX_SIZE: 256MiB
+      KUBECONFORM_CACHE: /tmp/mise-tasks-signals-ingest/kubeconform
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: jdx/mise-action@409a78585f16b1cb5a75497118d8054c35839b01 # v5.6.2
+        with:
+          version: 2026.12.18
+          cache: false
+          install_args: --locked
+      # For the traced run at night.
+      - name: strace
+        run: command -v strace || { sudo apt-get update && sudo apt-get install -y --no-install-recommends strace; }
+      - uses: ./.github/actions/cache-dependencies
+        if: env.UNCACHED != 'true'
+      - name: Integration tests of cluster signals and the ingest
+        env:
+          MISE_TASK_CACHE: ${{ env.UNCACHED == 'true' && 'off' || 'read-write' }}
+          TRACED: ${{ env.UNCACHED == 'true' && !inputs.uncached && '1' || '' }}
+        run: |
+          set -o pipefail
+          mise run integration:signals-ingest 2>&1 | tee "$RUNNER_TEMP/run.log"
+      # Only when the tests ran in this job: a replayed pass has no times.
+      - name: Time of the Go tests that ran
+        if: ${{ !cancelled() }}
+        run: |
+          for times in .cache/coverage/*.times.md; do
+            [[ -e $times ]] || continue
+            echo
+            cat "$times"
+          done | tee -a "$GITHUB_STEP_SUMMARY"
       - name: Every pass is stored
         if: always() && env.UNCACHED != 'true'
         run: scripts/check-stored "$RUNNER_TEMP/run.log"

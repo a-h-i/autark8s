@@ -1,0 +1,32 @@
+#!/usr/bin/env -S scripts/traced bash
+#MISE description="Go integration tests of cluster signals and the ingest"
+#MISE sources=[
+#MISE   "scripts/traced",
+#MISE   "scripts/go-coverage",
+#MISE   "mise.lock",
+#MISE   "go.work",
+#MISE   "cli/**",
+#MISE   "adi/**",
+#MISE   "!adi/bridge/**",
+#MISE   "!adi/drivers/*/**",
+#MISE   "adi/drivers/rfc2136/**",
+#MISE   "adi/drivers/route53/**",
+#MISE   "kubernetes/**",
+#MISE   "fixture-projects/forgejo/topology/hosts/ryzen-8700.yaml",
+#MISE   "tests/scripts/fixtures/lgtm-v0.2/**",
+#MISE   ".sops.yaml",
+#MISE   ".sops.yml",
+#MISE   "!@gitignore",
+#MISE ]
+#MISE outputs=[".cache/integration/signals-ingest"]
+#MISE output="summary"
+#MISE cache={enabled=true, command_inputs=["scripts/test-capabilities", "scripts/unit-capabilities cli"]}
+# shellcheck shell=bash
+# This Source Code Form is subject to the terms of the Mozilla Public
+# License, v. 2.0. If a copy of the MPL was not distributed with this
+# file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+set -euo pipefail
+scripts/go-coverage signals-ingest cli --only tests/ingest
+mkdir -p .cache/integration
+echo passed >.cache/integration/signals-ingest

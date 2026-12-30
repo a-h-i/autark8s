@@ -4,8 +4,8 @@
 # file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 # The tests, as `mise run test` runs them. Usage: scripts/run-tests [<file>...]
-# Without a file: every script test task (mise-tasks/tests/) and unit test task (mise-tasks/unit/). With script test
-# files: only those, each as its task.
+# Without a file: every script test task (mise-tasks/tests/), unit test task (mise-tasks/unit/) and integration test task
+# (mise-tasks/integration/). With script test files: only those, each as its task.
 # One failing test fails the run, after the others have run. Tasks print one line when they pass, so the run ends
 # with the list of what they skipped (scripts/list-skips). A workflow adds that list to the job's summary itself.
 set -uo pipefail
@@ -23,7 +23,7 @@ run() {
 }
 
 if (($# == 0)); then
-  run 'tests:**' ::: 'unit:*'
+  run 'tests:**' ::: 'unit:*' ::: 'integration:*'
 fi
 
 tasks=()
