@@ -306,3 +306,27 @@ func TestObservabilityGetsPastABadNameOfTheOldIngest(t *testing.T) {
 		})
 	}
 }
+
+func TestTheIngestComesAndGoesWithoutThePeriods(t *testing.T) {
+	const retention = "  retention:\n    # a quarter\n    clusters: { metrics: 90d }\n"
+	root := t.TempDir()
+	file := filepath.Join(root, "autark8s.yaml")
+	if err := os.WriteFile(file, []byte("dns: { infra: { zone: infra.example.com } }\nobservability:\n"+retention), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	for _, args := range [][]string{{"set", "--url", ingestOutside}, {"unset"}} {
+		if out, err := run(t, append([]string{"--project", root, "observability"}, append(args, "--apply")...)...); err != nil {
+			t.Fatalf("%v: %v\n%s", args, err, out)
+		}
+		raw, err := os.ReadFile(file)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !strings.Contains(string(raw), retention) {
+			t.Errorf("after %v the file is\n%s", args, raw)
+		}
+		if has := strings.Contains(string(raw), "ingest:"); has != (args[0] == "set") {
+			t.Errorf("after %v the file is\n%s", args, raw)
+		}
+	}
+}
