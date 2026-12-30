@@ -111,7 +111,7 @@ observability:
 - **A period** is a Prometheus duration of `24h` or more, such as `48h`, `30d`, `4w` or `1y`. There is none for forever: state a long one.
 - **After an edit,** run `autark8s cluster sync <cluster>` for any one cluster, commit and push. It writes the periods for every cluster of the project that runs LGTM.
 - **A shorter period deletes data.** The command names each period that becomes shorter. Once Flux has applied it, what is older is deleted for good.
-- **A patch of your own** of Mimir's, Loki's or Tempo's `HelmRelease` that sets a period wins over what is stated.
+- **A patch of your own** of Mimir's, Loki's or Tempo's `HelmRelease` that sets a period wins over what is stated. One that sets `spec.valuesFrom` has to keep the platform's entry, the ConfigMap `<store>-retention`, first in its list: sync refuses it otherwise.
 - **In a project where no cluster runs LGTM** it has no effect, and `autark8s check` says so.
 - `autark8s observability set` and `unset` leave it as it is.
 

@@ -24,6 +24,9 @@ func Retention(r entail.Retention) []string {
 	if len(r.Shorter) > 0 {
 		lines = append(lines, fmt.Sprintf("data older than that is deleted for good once the change reaches %s", strings.Join(r.Stacks, " and ")))
 	}
+	for _, file := range r.Unread {
+		lines = append(lines, fmt.Sprintf("%s can't be read, so a period in it that becomes shorter is not named here: compare it in git before you push", file))
+	}
 	if r.Unapplied {
 		lines = append(lines, "no cluster of this project runs LGTM: the periods it states have no effect here")
 	}

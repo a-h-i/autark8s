@@ -321,6 +321,22 @@ func (k *retentionKeeper) settle() {
 			k.addFrom(s)
 		}
 	}
+	stated := k.withAdded()
+	for _, s := range k.stacks {
+		reach := entail.Periods{}
+		if s.reached {
+			reach = stated
+		}
+		for _, r := range entail.Refused(s.patches, reach) {
+			k.unsettled(r.File, "it %s", r.Why)
+		}
+		k.compare(s, s.after(stated))
+		k.namePatches(s)
+	}
+}
+
+// withAdded are the stated periods and those to add.
+func (k *retentionKeeper) withAdded() entail.Periods {
 	with := entail.Periods{Clusters: k.stated.Clusters, Tenants: maps.Clone(k.stated.Tenants)}
 	for cluster, own := range k.add {
 		all := topology.Retention{}
@@ -328,10 +344,7 @@ func (k *retentionKeeper) settle() {
 		maps.Copy(all, own)
 		with.Tenants[cluster] = all
 	}
-	for _, s := range k.stacks {
-		k.compare(s, s.after(with))
-		k.namePatches(s)
-	}
+	return with
 }
 
 // addFrom takes up each period of one of the project's clusters that only the platform's old values gave it.
@@ -354,7 +367,8 @@ func (k *retentionKeeper) addFrom(s lgtmStack) {
 
 // compare notes each period that would change in the LGTM, but for those the person states.
 func (k *retentionKeeper) compare(s lgtmStack, after kept) {
-	tenants := slices.Concat([]string{"", topology.HostsTenant}, k.clusters, s.tenants)
+	known := slices.Concat([]string{"", topology.HostsTenant}, k.clusters, s.tenants)
+	tenants := slices.AppendSeq(slices.Clone(known), maps.Keys(s.before))
 	slices.Sort(tenants)
 	for _, tenant := range slices.Compact(tenants) {
 		for _, signal := range topology.SignalNames() {
@@ -366,15 +380,24 @@ func (k *retentionKeeper) compare(s lgtmStack, after kept) {
 			if tenant != "" && s.before[tenant][signal] == "" && after[tenant][signal] == "" {
 				continue // As every tenant's, which is noted once.
 			}
-			k.noteChange(s, tenant, signal, was, is)
+			// A tenant that only the platform's old values name may not be there, and loses nothing by a longer period.
+			if slices.Contains(known, tenant) || shorter(is, was) {
+				k.noteChange(s, tenant, signal, was, is)
+			}
 		}
 	}
 }
 
 func (k *retentionKeeper) noteChange(s lgtmStack, tenant, signal, was, is string) {
 	files := s.patchesOf(signal)
+	outside := tenant != "" && k.key(tenant, signal) == ""
 	switch {
-	case tenant != "" && k.key(tenant, signal) == "":
+	case outside && shorter(is, was):
+		for _, file := range files {
+			k.unsettled(file, "with it %s would keep the %s of %s %s from this version on, not %s, and delete what is older: the platform no longer has a period for %s, which is no cluster of this project. In the patch, set %s to %s, or to a shorter period if that data may go",
+				s.cluster, signal, tenant, inWords(is), inWords(was), tenant, overrideOf(tenant, signal), was)
+		}
+	case outside:
 		k.says = append(k.says, fmt.Sprintf("%s is no cluster of this project, and the platform no longer has periods for it: %s keeps its %s %s, not %s. A patch of your own can set another",
 			tenant, s.cluster, signal, inWords(is), inWords(was)))
 	case !s.reached:
@@ -491,18 +514,35 @@ func (k *retentionKeeper) addTopology() map[string][]byte {
 	return files
 }
 
+// overrideOf is where a store's HelmRelease has a tenant's period, below spec.values.
+func overrideOf(tenant, signal string) string {
+	if signal == "metrics" {
+		return "runtimeConfig.overrides." + tenant + ".compactor_blocks_retention_period"
+	}
+	return "loki.runtimeConfig.overrides." + tenant + ".retention_period"
+}
+
+// shorter says whether a is a shorter period than b; none and zero are for ever.
+func shorter(a, b string) bool {
+	x, xOK := lengthOf(a)
+	y, yOK := lengthOf(b)
+	return xOK && yOK && x != 0 && (y == 0 || x < y)
+}
+
 // samePeriod says whether two periods last as long; no period and zero are both for ever.
 func samePeriod(a, b string) bool {
-	length := func(text string) (time.Duration, bool) {
-		if text == "" {
-			return 0, true
-		}
-		d, err := model.ParseDuration(text)
-		return time.Duration(d), err == nil
-	}
-	x, xOK := length(a)
-	y, yOK := length(b)
+	x, xOK := lengthOf(a)
+	y, yOK := lengthOf(b)
 	return a == b || xOK && yOK && x == y
+}
+
+// lengthOf is how long a store's period lasts, zero for ever, and whether it is one.
+func lengthOf(text string) (time.Duration, bool) {
+	if text == "" {
+		return 0, true
+	}
+	d, err := model.ParseDuration(text)
+	return time.Duration(d), err == nil
 }
 
 // inDays is the period in days when it is a whole number of them.

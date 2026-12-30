@@ -266,7 +266,7 @@ flowchart LR
   - **Not taken: derived patches of the three HelmReleases.** The CLI would hold each store's shape, and they would compete with a person's own patch.
 - **A HelmRelease waits for its ConfigMap.** The reference is not optional: a chart's own periods are a day for Tempo and forever for the others.
 - **The ConfigMaps carry Flux's watch label,** so a store is upgraded as soon as a period changes, not at the HelmRelease's next interval.
-- **A person's own patch of a HelmRelease wins,** since Flux lays a release's own values over those it reads from a ConfigMap. The platform keeps the maps of overrides there, empty, so that a JSON patch that adds a tenant still has its path. A patch that sets `valuesFrom` replaces the list, and takes the periods away.
+- **A person's own patch of a HelmRelease wins,** since Flux lays a release's own values over those it reads from a ConfigMap. The platform keeps the maps of overrides there, empty, so that a JSON patch that adds a tenant still has its path. A patch that sets `valuesFrom` replaces the list, and would leave the store the chart's own period, so sync and the update refuse one without the platform's entry.
 
 ### What the template has to know of each store
 

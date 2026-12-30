@@ -153,6 +153,44 @@ func TestShorterPeriodsAreNamedOnceByTenantAndSignal(t *testing.T) {
 	}
 }
 
+func TestADerivedFileThatCantBeReadIsNamed(t *testing.T) {
+	root := withLGTM(t, "", "")
+	sync(t, root)
+	write(t, root, periodsOfT, "<<<<<<< ours\nspec: {}\n=======\n")
+	p := planOfReceiver(t, root)
+	if !slices.Equal(p.Retention.Unread, []string{periodsOfT}) {
+		t.Errorf("names %v", p.Retention.Unread)
+	}
+	writePlan(t, root, p)
+	if p := planOfReceiver(t, root); len(p.Retention.Unread) > 0 {
+		t.Errorf("once written anew it names %v", p.Retention.Unread)
+	}
+}
+
+func TestAPatchThatTakesThePeriodsAwayIsRefused(t *testing.T) {
+	const mine = lgtmOfT + "mine.yaml"
+	for name, c := range map[string]struct {
+		target, patch string
+		refused       bool
+	}{
+		"a list of its own":            {"", "kind: HelmRelease\nmetadata: { name: loki }\nspec: { valuesFrom: [{ kind: Secret, name: mine }] }\n", true},
+		"no list":                      {"", "kind: HelmRelease\nmetadata: { name: loki }\nspec: { valuesFrom: null }\n", true},
+		"an operation that removes it": {", target: { name: loki }", "[{ op: remove, path: /spec/valuesFrom/0 }]", true},
+		"a list with the periods":      {"", "kind: HelmRelease\nmetadata: { name: loki }\nspec: { valuesFrom: [{ kind: ConfigMap, name: loki-retention }, { kind: Secret, name: mine }] }\n", false},
+		"an operation that adds one":   {", target: { name: loki }", "[{ op: add, path: /spec/valuesFrom/-, value: { kind: Secret, name: mine } }]", false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			root := withLGTM(t, "", "")
+			write(t, root, mine, c.patch)
+			write(t, root, lgtmOfT+"kustomization.yaml", "kind: Kustomization\nresources: [../../../autark8s/apps/lgtm]\npatches: [{ path: mine.yaml"+c.target+" }]\n")
+			_, err := For(root, "t", nil)
+			if refused := err != nil && strings.Contains(err.Error(), mine+" takes the ConfigMap loki-retention out"); refused != c.refused || err != nil && !refused {
+				t.Errorf("refused %v: %v", refused, err)
+			}
+		})
+	}
+}
+
 func TestWhereAStatedPeriodHasNoEffect(t *testing.T) {
 	notes := func(root string) Retention {
 		t.Helper()

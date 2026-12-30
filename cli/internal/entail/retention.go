@@ -73,6 +73,8 @@ type Retention struct {
 	Shorter []Shorter
 	// Stacks are the clusters whose stores the periods in Shorter are of.
 	Stacks []string
+	// Unread are the derived files that can't be read, so that no period in them is compared.
+	Unread []string
 	// Unapplied says the project states periods and none of its clusters runs LGTM.
 	Unapplied bool
 	// Unreached are the clusters whose LGTM the stated periods don't reach, as it has no folder of its own.
@@ -188,14 +190,14 @@ func renderRetention(stated Periods) ([]byte, error) {
 	return render("observability.retention in "+project.File+" and telemetry.retention of the clusters", []any{retentionPatch(stated)})
 }
 
-// derivedPeriods are the periods in force by the derived folder of the cluster's LGTM: the platform's where it has none that can be
-// read.
-func derivedPeriods(root, cluster string) (Periods, error) {
+// derivedPeriods are the periods in force by the derived folder of the cluster's LGTM, and whether they can be read: the platform's
+// where there is no such file or it is no patch.
+func derivedPeriods(root, cluster string) (periods Periods, readable bool, err error) {
 	raw, err := os.ReadFile(filepath.Join(root, LGTMFolder(cluster), Folder, RetentionPatch))
 	if errors.Is(err, os.ErrNotExist) {
-		return Periods{}.InForce(), nil
+		return Periods{}.InForce(), true, nil
 	} else if err != nil {
-		return Periods{}, err
+		return Periods{}, false, err
 	}
 	var patch struct {
 		Spec struct {
@@ -203,9 +205,9 @@ func derivedPeriods(root, cluster string) (Periods, error) {
 		} `yaml:"spec"`
 	}
 	if yaml.Unmarshal(raw, &patch) != nil {
-		return Periods{}.InForce(), nil
+		return Periods{}.InForce(), false, nil
 	}
-	return patch.Spec.Values.InForce(), nil
+	return patch.Spec.Values.InForce(), true, nil
 }
 
 // LGTMStacks are the clusters of the project that run LGTM, and those of them with the folder the periods are derived into.
@@ -251,10 +253,16 @@ func (p *Plan) planRetention(c topology.Cluster) error {
 			return err
 		}
 	}
-	for _, stack := range stacks {
-		if err := p.checkStorePatches(stack); err != nil {
+	for _, stack := range all {
+		reach := Periods{}
+		if slices.Contains(stacks, stack) {
+			reach = stated
+		}
+		if err := p.checkStorePatches(stack, reach); err != nil {
 			return err
 		}
+	}
+	for _, stack := range stacks {
 		if err := p.noteShorter(stack, c); err != nil {
 			return err
 		}
@@ -316,7 +324,7 @@ func notesOn(stated Periods, all, derived []string) Retention {
 	if !stated.states() {
 		return Retention{}
 	}
-	return Retention{Unapplied: len(all) == 0, Unreached: slices.DeleteFunc(all, func(c string) bool { return slices.Contains(derived, c) })}
+	return Retention{Unapplied: len(all) == 0, Unreached: slices.DeleteFunc(slices.Clone(all), func(c string) bool { return slices.Contains(derived, c) })}
 }
 
 // unsent are the signals the cluster has a period for and does not send.
@@ -368,9 +376,12 @@ func RetentionNotes(root string) (Retention, error) {
 
 // noteShorter notes each period that the plan makes shorter in the cluster's LGTM.
 func (p *Plan) noteShorter(stack string, c topology.Cluster) error {
-	before, err := derivedPeriods(p.root, stack)
+	before, readable, err := derivedPeriods(p.root, stack)
 	if err != nil {
 		return err
+	}
+	if !readable {
+		p.Retention.Unread = append(p.Retention.Unread, path.Join(LGTMFolder(stack), Folder, RetentionPatch))
 	}
 	tenants, err := topology.Clusters(p.root)
 	if err != nil {
@@ -436,26 +447,25 @@ func (p *Plan) deriveStack(stack string) error {
 	return p.listFolder(ownKustomization(p.root, stack))
 }
 
-// checkStorePatches refuses a person's patch of Loki's default rules that a stated period would switch off for a tenant, and notes
-// one of Tempo's defaults that does not reach a cluster.
-func (p *Plan) checkStorePatches(stack string) error {
+// checkStorePatches refuses what Refused has for the cluster's LGTM, and notes a patch of Tempo's defaults that does not reach a
+// cluster. periods are those that reach the LGTM.
+func (p *Plan) checkStorePatches(stack string, periods Periods) error {
 	patches, err := storepatch.Read(p.root, stack, path.Join(LGTMFolder(stack), Folder))
 	if err != nil {
 		return err
 	}
+	if refused := Refused(patches, periods); len(refused) > 0 {
+		return fmt.Errorf("%s %s", refused[0].File, refused[0].Why)
+	}
 	var traces []string
-	for tenant, own := range p.periods.Tenants {
+	for tenant, own := range periods.Tenants {
 		if own["traces"] != "" {
 			traces = append(traces, tenant)
 		}
 	}
 	slices.Sort(traces)
-	rules := p.periods.ownRules()
 	for _, patch := range patches {
-		switch {
-		case patch.Release == "loki" && len(rules) > 0 && sets(patch, "loki", "limits_config", "retention_stream"):
-			return refuseOwnRules(patch.File, rules, p.periods.InForce())
-		case patch.Release == "tempo" && len(traces) > 0 && sets(patch, "tempo", "overrides", "defaults"):
+		if patch.Release == "tempo" && len(traces) > 0 && sets(patch, "tempo", "overrides", "defaults") {
 			if p.Retention.Passed == nil {
 				p.Retention.Passed = map[string][]string{}
 			}
@@ -463,6 +473,50 @@ func (p *Plan) checkStorePatches(stack string) error {
 		}
 	}
 	return nil
+}
+
+// RefusedPatch is a person's patch that the periods can't be derived beside, and why, as the rest of a sentence about it.
+type RefusedPatch struct{ File, Why string }
+
+// Refused are the patches that take a store's periods away, and those of Loki's default rules that a period would switch off for a
+// tenant.
+func Refused(patches []storepatch.Patch, periods Periods) []RefusedPatch {
+	var out []RefusedPatch
+	for _, store := range storepatch.Releases {
+		if file := losesPeriods(patches, store); file != "" {
+			out = append(out, RefusedPatch{file, fmt.Sprintf("takes the ConfigMap %[1]s-retention out of `spec.valuesFrom` of the HelmRelease %[1]s, which reads there how long it keeps telemetry. The chart's own period would hold: a day in Tempo, and for ever in Mimir and Loki. A list in a patch replaces the platform's, so put `{ kind: ConfigMap, name: %[1]s-retention }` first in yours", store)})
+		}
+	}
+	rules := periods.ownRules()
+	for _, patch := range patches {
+		if patch.Release == "loki" && len(rules) > 0 && sets(patch, "loki", "limits_config", "retention_stream") {
+			out = append(out, RefusedPatch{patch.File, whyOwnRules(rules, periods.InForce())})
+		}
+	}
+	return out
+}
+
+// losesPeriods is the file of the patch after which the store's HelmRelease no longer reads its periods; empty when it does.
+func losesPeriods(patches []storepatch.Patch, store string) string {
+	name, file := store+"-retention", ""
+	release := PlatformValues()
+	release["spec"].(map[string]any)["valuesFrom"] = []any{map[string]any{"kind": "ConfigMap", "name": name}}
+	for _, patch := range patches {
+		if patch.Release != store {
+			continue
+		}
+		release, _ = patch.Apply(release)
+		from, _ := storepatch.At(release, "spec", "valuesFrom").([]any)
+		reads := slices.ContainsFunc(from, func(entry any) bool {
+			return storepatch.At(entry, "kind") == "ConfigMap" && storepatch.At(entry, "name") == name
+		})
+		if reads {
+			file = ""
+		} else if file == "" {
+			file = patch.File
+		}
+	}
+	return file
 }
 
 // PlatformValues are the parts of a store's HelmRelease that hold periods, as the platform has them: maps without a period.
@@ -483,7 +537,7 @@ func sets(patch storepatch.Patch, keys ...string) bool {
 	return !reflect.DeepEqual(was, storepatch.At(patched, at...))
 }
 
-func refuseOwnRules(file string, tenants []string, periods Periods) error {
+func whyOwnRules(tenants []string, periods Periods) string {
 	var why []string
 	for _, t := range tenants {
 		key := "telemetry.retention.audit in topology/clusters/" + t + ".yaml"
@@ -493,6 +547,6 @@ func refuseOwnRules(file string, tenants []string, periods Periods) error {
 		why = append(why, fmt.Sprintf("  %s needs an audit rule of its own, as its audit is kept %s and the clusters' %s. State the clusters' period for it as %s, and put its own rules in your patch, under loki.runtimeConfig.overrides.%s.retention_stream",
 			t, periods.Of(t, "audit"), periods.Clusters["audit"], key, t))
 	}
-	return fmt.Errorf("%s changes Loki's default retention rules, and a tenant with a rule of its own does not read those: your rules would not hold for %s\n%s",
-		file, strings.Join(tenants, ", "), strings.Join(why, "\n"))
+	return fmt.Sprintf("changes Loki's default retention rules, and a tenant with a rule of its own does not read those: your rules would not hold for %s\n%s",
+		strings.Join(tenants, ", "), strings.Join(why, "\n"))
 }

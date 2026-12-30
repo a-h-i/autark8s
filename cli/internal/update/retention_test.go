@@ -197,6 +197,86 @@ func TestTheUpdateStopsBeforeAPeriodChanges(t *testing.T) {
 	}
 }
 
+// The platform kept the tenants ci and observability by name, and neither has to be a cluster of the project.
+func TestTheUpdateStopsBeforeADepartedTenantLosesData(t *testing.T) {
+	t.Parallel()
+	const metrics = "compactor_blocks_retention_period"
+	defaults := "mimir: { structuredConfig: { limits: { " + metrics + ": %s } } }"
+	for name, c := range map[string]struct{ period, kept, tenant, was string }{
+		"observability": {"20d", "ci: { " + metrics + ": 14d }", "observability", "30d"},
+		"ci":            {"7d", "observability: { " + metrics + ": 30d }", "ci", "14d"},
+		"under a day":   {"12h", "observability: { " + metrics + ": 30d }", "ci", "14d"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			patch := func(more string) string {
+				return storePatch("mimir", "{ "+strings.Replace(defaults, "%s", c.period, 1)+", runtimeConfig: { overrides: { "+c.kept+more+" } } }")
+			}
+			root := retentionProject(t, patch(""))
+			for _, cluster := range []string{"ci", "observability"} {
+				if err := os.Remove(filepath.Join(root, "topology/clusters", cluster+".yaml")); err != nil {
+					t.Fatal(err)
+				}
+			}
+			before := filesOf(t, root)
+			_, stops := keepsRetention(t, root, update.KeepRetention.Apply)
+			if len(stops) != 1 || stops[0].File != mine {
+				t.Fatalf("stops on %+v", stops)
+			}
+			for _, want := range []string{"metrics of " + c.tenant + " for " + c.period, "not for " + c.was, "runtimeConfig.overrides." + c.tenant + "." + metrics + " to " + c.was} {
+				if !strings.Contains(stops[0].Why, want) {
+					t.Errorf("stops with %q, without %q", stops[0].Why, want)
+				}
+			}
+			for file, text := range filesOf(t, root) {
+				if before[file] != text {
+					t.Errorf("changes %s", file)
+				}
+			}
+			write(t, root, mine, patch(", "+c.tenant+": { "+metrics+": "+c.was+" }"))
+			if _, stops := keepsRetention(t, root, update.KeepRetention.Continue); stops != nil {
+				t.Errorf("still stops on %v", stops)
+			}
+		})
+	}
+}
+
+func TestTheUpdateStopsAtAPatchThePeriodsCantStandBeside(t *testing.T) {
+	t.Parallel()
+	rules := storePatch("loki", `{ loki: { limits_config: { retention_stream: [{ selector: '{log_type="audit"}', priority: 1, period: 8760h }, { selector: '{app="x"}', priority: 2, period: 48h }] } } }`)
+	from := func(first string) string {
+		return "kind: HelmRelease\nmetadata: { name: tempo }\nspec: { valuesFrom: [" + first + "{ kind: Secret, name: mine }] }\n"
+	}
+	for name, c := range map[string]struct {
+		stated, patch, settled, says string
+	}{
+		"rules of Loki's that an audit period would switch off": {"retention: { hosts: { audit: 2y } }, ", rules, "[]\n", "your rules would not hold for hosts"},
+		"a list of values without the periods":                  {"", from(""), from("{ kind: ConfigMap, name: tempo-retention }, "), "{ kind: ConfigMap, name: tempo-retention }"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			root := retentionProject(t, c.patch)
+			edited(t, root, "autark8s.yaml", "ingest: {", c.stated+"ingest: {")
+			before := filesOf(t, root)
+			for _, run := range []func(update.KeepRetention, update.Env) ([]string, error){update.KeepRetention.Apply, update.KeepRetention.Continue} {
+				_, stops := keepsRetention(t, root, run)
+				if len(stops) != 1 || stops[0].File != mine || !strings.Contains(stops[0].Why, c.says) {
+					t.Fatalf("stops on %+v", stops)
+				}
+			}
+			for file, text := range filesOf(t, root) {
+				if before[file] != text {
+					t.Errorf("changes %s", file)
+				}
+			}
+			write(t, root, mine, c.settled)
+			if _, stops := keepsRetention(t, root, update.KeepRetention.Continue); stops != nil {
+				t.Errorf("still stops on %v", stops)
+			}
+		})
+	}
+}
+
 func TestTheUpdateGoesOnOnceThePeriodIsStated(t *testing.T) {
 	t.Parallel()
 	root := jsonPatch(t, "mimir", "[{ op: replace, path: /spec/values/mimir/structuredConfig/limits/compactor_blocks_retention_period, value: 60d }]")

@@ -3,7 +3,7 @@ kind: cluster
 body: |-
   The cluster that is the project's ingest wrote its own metrics, logs, traces and rules to a tenant called `observability`, whatever the cluster was called. Its Grafana and its Alertmanager config use the cluster's name, so with any other name Grafana did not show that cluster and its alerts, `Watchdog` among them, were not delivered. The tenant is now the cluster's own name. A cluster called `observability` keeps its tenant, and its data stays where it is. For a cluster of another name, what it wrote before stays in the tenant `observability`: nothing moves it.
 
-  Mimir's own retention entry for the tenant `observability` is gone. It was 30 days, the platform's default for every tenant.
+  Mimir's own retention entry for the tenant `observability` is gone. It was 30 days, the platform's default for every tenant. With a shorter default of your own, `autark8s update` stops and has you state the 30 days for that tenant in your patch.
 custom:
   Title: |-
     An ingest cluster that is not called `observability` shows its own data in Grafana and delivers its own alerts.

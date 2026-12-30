@@ -318,11 +318,11 @@ e2e_full_newer() {
   ((newest > $1))
 }
 
-# e2e_full_send_trace <trace>: a pod sends one span to the Alloy of its node, as an app does.
+# e2e_full_send_trace <trace> [service]: a pod sends one span of the service, e2e by default, to the Alloy of its node, as an app does.
 e2e_full_send_trace() {
   local now span
   now=$(date +%s)
-  span=$(jq -nc --arg trace "$1" --arg now "$now" '{resourceSpans: [{resource: {attributes: [{key: "service.name", value: {stringValue: "e2e"}}]},
+  span=$(jq -nc --arg trace "$1" --arg service "${2:-e2e}" --arg now "$now" '{resourceSpans: [{resource: {attributes: [{key: "service.name", value: {stringValue: $service}}]},
     scopeSpans: [{spans: [{traceId: $trace, spanId: $trace[:16], name: "e2e-span", kind: 1, startTimeUnixNano: ($now + "000000000"), endTimeUnixNano: ($now + "500000000")}]}]}]}')
   kubectl --request-timeout=30s -n default apply -f - <<YAML
 apiVersion: v1
@@ -708,7 +708,7 @@ e2e_full_periods_are() {
   [[ $(e2e_full_periods) == "$1" ]]
 }
 
-# e2e_full_deployed <release> <last|first>: when Flux deployed the release, in seconds.
+# e2e_full_deployed <release> <last|first>: when Flux began to deploy the release, in seconds; nothing while it is not Ready.
 e2e_full_deployed() {
   kubectl --request-timeout=30s -n lgtm get helmrelease "$1" -o json \
     | jq -er --arg which "$2Deployed" 'any(.status.conditions[]; .type == "Ready" and .status == "True") as $ready | select($ready) | .status.history[0][$which] | fromdate'
@@ -721,6 +721,11 @@ e2e_full_upgraded() {
     (($(e2e_full_deployed "$store" last || echo 0) >= $1)) || return 1
   done
   e2e_full_workloads_ready
+}
+
+# e2e_full_map_changed <store>: when the store's ConfigMap of periods last changed, in seconds.
+e2e_full_map_changed() {
+  kubectl --request-timeout=30s -n lgtm get configmap "$1-retention" --show-managed-fields -o json | jq -er '[.metadata.managedFields[].time | fromdate] | max'
 }
 
 # e2e_full_unwatched: takes Flux's watch label off the ConfigMaps of the periods, by a patch of the project's.
@@ -741,7 +746,7 @@ e2e_full_no_label() {
 
 # Retention: each store keeps today's periods with nothing stated, and those the project states soon after Flux has them.
 e2e_judge_full_retention() {
-  local p=$E2E_PROJECT store made since trace pods limit=600
+  local p=$E2E_PROJECT store made since trace pods changed followed limit=600
   local before="$F_UNSTATED: metrics 720 logs 720 audit 8760 traces 336
 hosts: metrics 8760 logs 8760 audit 8760
 $F_TENANT: metrics 720 logs 720 audit 8760 traces 336"
@@ -772,8 +777,12 @@ $F_TENANT: metrics 1080 logs 48 audit 9600 traces 72"
     kubectl --request-timeout=30s -n lgtm get helmreleases,configmaps || true
     e2e_fail retention "Flux did not upgrade the stores within $limit s of the new periods"
   }
+  # At their interval of 30 minutes the three would not all follow their ConfigMap this closely.
   for store in mimir loki tempo; do
-    echo "$store: upgraded $(($(e2e_full_deployed "$store" last) - since)) s after the push"
+    changed=$(e2e_full_map_changed "$store") || e2e_fail retention "$store's ConfigMap does not say when it changed"
+    followed=$(($(e2e_full_deployed "$store" last) - changed)) || e2e_fail retention "Flux does not say when it upgraded $store"
+    echo "$store: its upgrade began $followed s after its ConfigMap changed"
+    ((changed >= since && followed >= 0 && followed <= 120)) || e2e_fail retention "$store did not follow its ConfigMap at once"
   done
   if ! e2e_wait 300 e2e_full_periods_are "$after"; then
     e2e_full_periods || true
@@ -786,9 +795,9 @@ $F_TENANT: metrics 1080 logs 48 audit 9600 traces 72"
   kubectl --request-timeout=60s -n default delete pod e2e-trace --ignore-not-found
   since=$(date +%s)
   trace=$(openssl rand -hex 16)
-  e2e_full_send_trace "$trace"
+  e2e_full_send_trace "$trace" e2e-retention
   e2e_wait 180 e2e_full_has_trace "$trace" || e2e_fail retention "a trace sent after the change does not arrive"
-  e2e_wait 300 e2e_full_newer "$since" mimir "$F_TENANT" 'traces_spanmetrics_calls_total{service="e2e"}' || e2e_fail retention "Tempo makes no metrics from the cluster's traces"
+  e2e_wait 300 e2e_full_newer "$since" mimir "$F_TENANT" 'traces_spanmetrics_calls_total{service="e2e-retention"}' || e2e_fail retention "Tempo makes no metrics from the cluster's traces"
   echo "a trace after the change: arrives, with its span metrics"
 }
 
