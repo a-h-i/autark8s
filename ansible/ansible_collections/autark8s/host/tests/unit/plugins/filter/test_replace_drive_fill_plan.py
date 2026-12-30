@@ -121,6 +121,27 @@ def test_scenario_5_a_large_volume_is_still_copied_at_the_end_with_how_far_it_is
     assert "Still being copied, while the server works: md125 (vms) 25%" in plan["end"]
 
 
+@pytest.mark.parametrize("array, part, what", [("md126", "vdc2", "/boot"), ("md127", "vdc3", "/")])
+def test_scenario_9_cut_off_in_the_last_copy_the_system_needs_it_still_waits(server, array, part, what):
+    server.filled()
+    write(server.root, f"sys/block/{array}/md/dev-{part}/state", "spare")
+    write(server.root, f"sys/block/{array}/md/sync_action", "recover")
+    plan = server.plan()
+    assert plan["steps"] == [f"wait until {array} ({what}) is whole on both drives"]
+    assert plan["fill"]["erases"] is False
+    assert not any("nothing is left to do" in line for line in plan["lines"])
+
+
+def test_what_was_not_shown_as_erased_is_not_erased_by_the_real_run(server):
+    assert server.plan()["fill"]["erases"] is True
+    server.filled()
+    shown = server.plan()["fill"]
+    server.fake.without_member("md125", "vdc4")
+    server.signatures["vdc4"] = ["ext4"]
+    assert server.plan()["fill"]["erases"] is True
+    assert server.plan(shown=shown, proof=PASSED)["fill"]["erases"] is False
+
+
 def test_scenario_6_a_group_of_the_host_that_is_not_started_is_named(server):
     server.storage = STORAGE | {"volume_groups": {"vms": {"on": "system"}}}
     shutil.rmtree(server.path("sys/block/dm-3"))

@@ -105,12 +105,21 @@ type drivePlan struct {
 type driveFill struct {
 	Good shownDrive `json:"good"`
 	New  shownDrive `json:"new"`
+	// Erases is false when what is left only adds to the drive, or waits.
+	Erases bool `json:"erases"`
 	// Declared is what the host file says of drives and volume groups.
 	Declared struct {
 		Drives []string          `json:"drives"`
 		Others map[string]string `json:"others"`
 		Groups []string          `json:"groups"`
 	} `json:"declared"`
+}
+
+func (f driveFill) question(host string) string {
+	if f.Erases {
+		return fmt.Sprintf("erase %s on %s, and fill it from %s?", f.New.ID, host, f.Good.ID)
+	}
+	return fmt.Sprintf("go on filling %s on %s from %s? Nothing is erased", f.New.ID, host, f.Good.ID)
 }
 
 type driveTakeOut struct {
@@ -188,7 +197,7 @@ func (r driveReplacement) fill(ctx context.Context, session *interact.Session, f
 		}
 	}
 	if len(plan.Steps) > 0 {
-		yes, err := session.Confirm(fmt.Sprintf("erase %s on %s, and fill it from %s?", fresh, r.host, plan.Fill.Good.ID), "nothing changed")
+		yes, err := session.Confirm(plan.Fill.question(r.host), "nothing changed")
 		if err != nil || !yes {
 			return err
 		}

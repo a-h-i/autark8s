@@ -282,6 +282,28 @@ filled() {
   untouched
 }
 
+@test "scenario 5 and 9: given again while only the root is still copied, --new erases nothing, and waits before it says that the server may be rebooted" {
+  new_drive
+  replace --new "$s3" --apply
+  [ "$status" -eq 0 ]
+  rm "$host/calls"
+  echo spare >"$host/sys/block/md127/md/dev-vdc3/state"
+  echo recover >"$host/sys/block/md127/md/sync_action"
+  echo "25 / 100" >"$host/sys/block/md127/md/sync_completed"
+  replace --new "$s3"
+  [ "$status" -eq 0 ]
+  says "wait until md127 (/) is whole on both drives" "dry run: nothing changed"
+  [[ $output != *"may be rebooted"* && $output != *"erase"* ]]
+  echo 12 >"$host/copying/md127-vdc3"
+  replace --new "$s3" --apply
+  [ "$status" -eq 0 ] || {
+    echo "$output"; return 1
+  }
+  says "Being copied: md127 (/) 25%" "m can start from either drive, and may be rebooted"
+  [[ ${output%%may be rebooted*} == *"Being copied: md127"* ]]
+  untouched
+}
+
 @test "scenario 7: --new with the drive that holds the system is refused" {
   new_drive
   replace --new "$s1" --apply

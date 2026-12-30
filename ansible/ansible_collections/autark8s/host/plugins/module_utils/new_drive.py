@@ -129,19 +129,20 @@ def _not_only_here(reading, declared, good_disk, disk, new):
         for array in good_arrays.values()
         if any(array["members"].get(part, {}).get("state") == "in_sync" for part in _parts(good_disk))
     ]
+    here = {name: list(disk["member_of"].get(name, [])) for name in stack}
+    for name in stack:
+        if name in reading["arrays"]:
+            here[name].append(reading["arrays"][name]["uuid"])
+        if "" in here[name]:
+            return [_untold("array", name, new)]
     running = {array["uuid"] for array in whole}
-    unknown = [name for name in stack if name in reading["arrays"] and not reading["arrays"][name]["uuid"]]
-    if unknown:
-        return [f"can't read which array {unknown[0]} on {new} is"]
-    here = {part["array_uuid"] for part in disk["partitions"] if part["name"] in stack}
-    here |= {reading["arrays"][name]["uuid"] for name in stack if name in reading["arrays"]}
-    for array in sorted(here - running - {""}):
+    for array in sorted({uuid for uuids in here.values() for uuid in uuids} - running):
         others = [
-            part["name"]
+            device["name"]
             for other in reading["disks"].values()
             if other["name"] != disk["name"]
-            for part in other["partitions"]
-            if part["array_uuid"] == array
+            for device in (other, *other["partitions"])
+            if device["array_uuid"] == array
         ]
         if others:
             return [f"the array {array} is on {new} and also on {', '.join(others)}. Look at both drives"]
@@ -156,17 +157,33 @@ def _not_only_here(reading, declared, good_disk, disk, new):
     ours = stack_of(reading, good_disk, [])
     for drive in declared["others"]:
         ours += stack_of(reading, disk_of(reading, drive), []) if disk_of(reading, drive) else []
-    return _groups(reading, declared, stack, ours, new)
+    return _groups(reading, declared, disk, stack, ours, new)
 
 
-def _groups(reading, declared, stack, ours, new):
+def _untold(kind, device, new):
+    return (
+        f"can't read which {kind} {device} on {new} belongs to, so it may be this server's. "
+        f"If you know that it isn't, erase this drive by hand: {BY_HAND}#4-find-the-new-drive"
+    )
+
+
+def _groups(reading, declared, disk, stack, ours, new):
     """Refuses a volume group that is, or may be, this host's. Only one on a drive of the host file shows that the host's own is elsewhere."""
     volumes = reading["lvm"]["volumes"]
     here = [volume for volume in volumes if volume["device"] in stack]
+    listed = [volume["device"] for volume in here]
+    for name in stack:
+        kinds = disk["signatures"].get(name, [])
+        # LVM passes over a member of an array, and leaves out a copy of a volume that it has seen already.
+        if "LVM2_member" in kinds and "linux_raid_member" not in kinds and name not in listed:
+            return [_untold("volume group", name, new)]
     for volume in here:
+        # A volume in no group has no name of one either.
+        if volume["group"] and not volume["group_uuid"]:
+            return [_untold("volume group", volume["device"], new)]
         if volume["uuid"] in (reading["lvm"]["devices_file"] or []):
             return [f"{volume['device']} on {new} is in this server's list of LVM devices, so it is this server's"]
-    for group in sorted({volume["group_uuid"] for volume in here} - {""}):
+    for group in sorted({volume["group_uuid"] for volume in here if volume["group"]}):
         name = next(volume["group"] for volume in here if volume["group_uuid"] == group)
         others = [v["device"] for v in volumes if v["group_uuid"] == group and v["device"] not in stack and v["device"]]
         if others:

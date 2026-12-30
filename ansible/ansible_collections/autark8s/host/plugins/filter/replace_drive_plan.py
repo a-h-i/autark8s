@@ -464,6 +464,9 @@ class _FillPlan(_Plan):
         ours = new_drive.has_table(good_disk, disk, self.new)
         self.rows = drive_steps.members(self.reading, good_disk, disk if ours else {"partitions": []})
         steps = self._to_do(good, good_disk, disk, ours)
+        erases = not ours or bool(drive_steps.contents(self.reading, good, self.new))
+        # A real run erases only when that was shown.
+        fill["erases"] = self.shown["erases"] if self.shown else erases
         plan = self._result(self._fill_lines(good, steps, ours))
         lost = self._lost(good)
         return plan | {
@@ -519,6 +522,10 @@ class _FillPlan(_Plan):
         steps += [f"copy {self._title(name)}" for name, row in self.rows.items() if row["state"] is None]
         if "entry" in kinds and self._entry_left(boot, good_disk, disk):
             steps.append("put it in the firmware's boot order")
+        if not steps:
+            left = drive_steps.next_join(self.reading, good, self.new, False)
+            if left and left["does"] == "wait":
+                steps.append(f"wait until {self._title(left['array'])} is whole on both drives")
         return steps
 
     def _entry_left(self, boot, good_disk, disk):

@@ -18,6 +18,7 @@ from ansible_collections.autark8s.host.tests.unit.plugins.replace_drive_host imp
     LOADER,
     NEW,
     OLD,
+    OWN,
     THEIRS,
     ServerInUse,
     write,
@@ -33,7 +34,7 @@ class Server(ServerInUse):
         reading = replace_drive.Host(self.root, self.run).read_for_new(NEW)
         assert new_drive.why_not(reading, DECLARED, GOOD, NEW) == []
         drives = {drive: {"id": drive, "disk": reading["disks"][reading["links"][drive]]} for drive in (GOOD, NEW)}
-        return {"good": drives[GOOD], "new": drives[NEW], "declared": DECLARED}
+        return {"good": drives[GOOD], "new": drives[NEW], "declared": DECLARED, "erases": True}
 
     def contents(self):
         return drive_steps.contents(replace_drive.Host(self.root, self.run).read_for_new(NEW), GOOD, NEW)
@@ -131,8 +132,21 @@ def test_scenario_9_what_was_copied_is_never_erased(server, state):
     assert server.writes == ["wipefs vdc3 -> vdc", "mdadm vdc3 -> vdc"]
 
 
+def test_content_that_was_not_shown_is_not_erased(server):
+    server.fill(server.shown())
+    server.writes.clear()
+    server.fake.without_member("md125", "vdc4")
+    shown = server.shown() | {"erases": False}
+    server.signatures["vdc4"] = ["ext4"]
+    assert "vdc4 has content now that was not shown" in server.stopped(shown)
+    assert server.writes == []
+    server.signatures["vdc4"] = []
+    server.fill(shown)
+    assert server.writes == ["mdadm vdc4 -> vdc"]
+
+
 def test_what_the_new_partitions_bring_back_is_cleared_but_for_the_bios_boot_partition(server):
-    server.brought_back = {"vdc1": ["ext4"], "vdc3": ["LVM2_member"]}
+    server.brought_back = {"vdc1": ["ext4"], "vdc3": ["xfs"]}
     server.fill(server.shown())
     assert server.writes == [*ERASED, TABLE, "wipefs vdc3 -> vdc", GRUB, *MEMBERS]
 
@@ -471,3 +485,66 @@ def uefi_stop(server, shown):
         server.fill(shown)
     assert not any(line.startswith("efibootmgr") for line in server.writes)
     return str(stop.value)
+
+
+# Scenario 7 and 8: whose array it is has to be told.
+
+
+def reading_of(server):
+    return replace_drive.Host(server.root, server.run).read_for_new(NEW)
+
+
+def why_not(server):
+    return new_drive.why_not(reading_of(server), DECLARED, GOOD, NEW)
+
+
+def test_scenario_7_a_stopped_member_that_does_not_say_its_array_is_refused(server):
+    shown = server.shown()
+    shutil.rmtree(server.path("sys/block/md9"))
+    shutil.rmtree(server.path("sys/block/dm-9"))
+    server.fake.volumes(*OWN)
+    server.fake.udev["vdc2"]["ID_FS_TYPE"] = "linux_raid_member"
+    server.fake._udevadm()
+    assert why_not(server) == []
+    server.member_of = None
+    assert f"can't read which array vdc2 on {NEW} belongs to" in why_not(server)[0]
+    assert "can't read which array vdc2" in server.stopped(shown)
+    assert server.writes == []
+
+
+def test_scenario_8_a_drive_that_udev_says_nothing_of_is_refused_with_the_way_on(server):
+    for device in ("vdc2", "vda3"):
+        server.fake.unseen = [device]
+        server.fake._udevadm()
+        assert f"which array {device} belongs to: udev does not say" in why_not(server)[0]
+        assert f"udevadm trigger --settle /dev/{device}" in why_not(server)[0]
+
+
+def test_scenario_8_a_member_on_another_drive_that_does_not_say_its_array_is_refused(server):
+    del server.fake.udev["vda3"]["ID_FS_UUID"]
+    server.fake._udevadm()
+    assert "which array vda3 belongs to: udev does not say" in why_not(server)[0]
+
+
+def test_an_array_that_mdadm_conf_names_without_its_uuid_is_refused(server):
+    conf = server.text("etc/mdadm.conf")
+    write(server.root, "etc/mdadm.conf", conf + "\nARRAY /dev/md/x\n  UUID=99999999:00000000:00000000:00000000")
+    assert "is named in /etc/mdadm.conf" in why_not(server)[0]
+    write(server.root, "etc/mdadm.conf", conf + "\nARRAY /dev/md/x devices=/dev/vdc2")
+    assert "or one without its UUID" in why_not(server)[0]
+
+
+def test_scenario_8_each_reading_asks_for_the_mounts_once_and_refuses_a_list_without_the_root(server):
+    asked = []
+
+    class Counting(replace_drive.Host):
+        def _mounted(self):
+            asked.append(1)
+            return super()._mounted()
+
+    reading = Counting(server.root, server.run).read_for_new(NEW)
+    assert len(asked) == 1
+    assert reading["mounts"] == {target: source for source, target in reading["mounted"]}
+    shown = server.shown()
+    server.before[3] = lambda: server.fake.mounts("/proc proc")
+    assert "it names no root" in server.stopped(shown)

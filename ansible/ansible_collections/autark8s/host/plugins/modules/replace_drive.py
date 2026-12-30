@@ -91,6 +91,7 @@ from ansible_collections.autark8s.host.plugins.module_utils import boot_loader, 
 LIST_LIMIT = 4095
 # Every word the kernel has for what an array is doing.
 ACTIONS = ("idle", "resync", "recover", "check", "repair", "reshape", "frozen")
+RAID_MEMBER = "linux_raid_member"
 IDENTITY = ("name", "size", "diskseq", "serial")
 # Between two copies md is idle for a moment.
 IDLE_LIMIT = 10
@@ -100,6 +101,11 @@ TOOLS = ("dmsetup", "pvs", "vgchange", "mdadm", "wipefs", "sfdisk", "sgdisk")
 def _plain(uuid):
     """Returns an array's UUID without its separators: udev writes them in two ways."""
     return (uuid or "").replace("-", "").replace(":", "").lower()
+
+
+def _array_of(seen):
+    """Returns the array that a device is a member of, from its udev record."""
+    return _plain(seen.get("ID_FS_UUID")) if seen.get("ID_FS_TYPE") == RAID_MEMBER else ""
 
 
 class Stop(Exception):
@@ -113,6 +119,7 @@ class Host:
         self.root = root
         self.run = run
         self.problems = []
+        self.udev = {}
 
     def path(self, *parts):
         return os.path.join(self.root, *parts)
@@ -159,7 +166,8 @@ class Host:
 
     def read(self):
         self.problems = []
-        udev = self._udev()
+        self.udev = udev = self._udev()
+        mounted = self._mounted()
         blocks = self.names("sys/block")
         if not blocks:
             self.problems.append(f"{self.path('sys/block')}: it lists no drive")
@@ -172,7 +180,8 @@ class Host:
             "disks": {name: self._disk(name, udev) for name in disks},
             "arrays": {name: self._array(name, udev) for name in arrays},
             "mappings": {name: self._mapping(name) for name in blocks if name.startswith("dm-")},
-            "mounts": self._mounts(),
+            "mounted": mounted,
+            "mounts": {target: source for source, target in mounted},
             "problems": self.problems,
         }
 
@@ -183,8 +192,17 @@ class Host:
         if missing:
             self.problems.append(f"the drives without {' and '.join(missing)}: autark8s host configure installs it")
             return reading
-        udev = self._udev()
+        udev = self.udev
         for name, disk in reading["disks"].items():
+            for device in (name, *(part["name"] for part in disk["partitions"])):
+                seen = udev.get(device, {})
+                unnamed = seen.get("ID_FS_TYPE") == RAID_MEMBER and not seen.get("ID_FS_UUID")
+                # On the new drive wipefs is asked too, and why_not judges its answer.
+                if "USEC_INITIALIZED" not in seen or (unnamed and name != reading["links"].get(new)):
+                    self.problems.append(
+                        f"which array {device} belongs to: udev does not say. "
+                        f"On the server, run udevadm trigger --settle /dev/{device}, then give the same command again"
+                    )
             table = udev.get(name, {})
             disk["sector"] = self.number("sys/block", name, "queue/logical_block_size")
             disk["guid"] = table.get("ID_PART_TABLE_UUID", "").lower()
@@ -202,8 +220,14 @@ class Host:
         disk = reading["disks"].get(reading["links"].get(new))
         if disk:
             names = [disk["name"], *(part["name"] for part in disk["partitions"])]
-            disk["signatures"] = {name: self._signatures(name) for name in names}
-        reading["mounted"] = self._mounted()
+            found = {name: self._signatures(name) for name in names}
+            disk["signatures"] = {
+                name: list(dict.fromkeys(row["type"] for row in rows)) for name, rows in found.items()
+            }
+            disk["member_of"] = {
+                name: [_plain(row.get("uuid")) for row in rows if row["type"] == RAID_MEMBER]
+                for name, rows in found.items()
+            }
         reading["swaps"] = self._swaps()
         reading["mdadm_conf"] = self._mdadm_conf()
         reading["lvm"] = {"volumes": self._volumes(), "devices_file": self._devices_file()}
@@ -268,17 +292,18 @@ class Host:
                 self.problems.append(f"the loader {entry['loader']}: it is not on the EFI partition")
 
     def _signatures(self, name):
-        """Returns the kinds of content that wipefs finds on a device."""
+        """Returns what wipefs finds on a device: a row for each, with its type and uuid."""
         rc, out, err = self.run(["wipefs", "--json", self.path("dev", name)])
         try:
             # It prints nothing at all for a device without a signature.
-            found = [row["type"] for row in json.loads(out)["signatures"]] if out.strip() else []
+            found = json.loads(out)["signatures"] if out.strip() else []
+            whole = all(row["type"] for row in found)
         except (ValueError, KeyError, TypeError):
-            found = None
-        if rc != 0 or found is None:
+            whole = False
+        if rc != 0 or not whole:
             self.problems.append(f"wipefs {name}: {err.strip() or 'it is not a list of signatures'}")
             return []
-        return list(dict.fromkeys(found))
+        return found
 
     def _open_counts(self):
         command = ["dmsetup", "info", "-c", "--noheadings", "--separator", " ", "-o", "blkdevname,open"]
@@ -298,11 +323,13 @@ class Host:
 
     def _mdadm_conf(self):
         """Returns the UUIDs of the arrays the host names as its own."""
-        text = self.text("etc/mdadm.conf") or ""
-        found = [_plain(uuid) for uuid in re.findall(r"(?im)^\s*ARRAY\b.*\bUUID=([0-9a-f:]+)", text)]
-        if not found:
-            self.problems.append(f"{self.path('etc/mdadm.conf')}: it names no array")
-        return found
+        # A line that starts with a space goes on with the one before it.
+        text = re.sub(r"\n[ \t]+", " ", self.text("etc/mdadm.conf") or "")
+        lines = re.findall(r"(?im)^ARRAY\b.*", text)
+        found = [re.search(r"(?i)\bUUID=([0-9a-f:]+)", line) for line in lines]
+        if not all(found) or not found:
+            self.problems.append(f"{self.path('etc/mdadm.conf')}: it names no array, or one without its UUID")
+        return [_plain(uuid[1]) for uuid in found if uuid]
 
     def _volumes(self):
         """Returns each LVM volume of every drive, also of those LVM was told to pass over."""
@@ -384,18 +411,18 @@ class Host:
             if not os.path.exists(self.path("sys/block", name, part, "partition")):
                 continue
             seen = udev.get(part, {})
-            of_array = seen.get("ID_FS_UUID") if seen.get("ID_FS_TYPE") == "linux_raid_member" else None
             partitions.append(
                 {
                     "name": part,
                     "number": self.number("sys/block", name, part, "partition"),
                     "size": self._bytes("sys/block", name, part, "size"),
                     "type": seen.get("ID_PART_ENTRY_TYPE", "").lower(),
-                    "array_uuid": _plain(of_array),
+                    "array_uuid": _array_of(seen),
                 }
             )
         return {
             "name": name,
+            "array_uuid": _array_of(known),
             "size": self._bytes("sys/block", name, "size"),
             "diskseq": self.number("sys/block", name, "diskseq"),
             "serial": known.get("ID_SERIAL_SHORT") or known.get("ID_SERIAL") or "",
@@ -447,13 +474,6 @@ class Host:
     def _mapping(self, name):
         return {"name": self.text("sys/block", name, "dm/name"), "holders": self.names("sys/block", name, "holders")}
 
-    def _mounts(self):
-        """Returns the kernel name of the block device mounted at each place."""
-        mounts = {target: source for source, target in self._mounted()}
-        if "/" not in mounts:
-            self.problems.append(f"{self.path('proc/self/mountinfo')}: it names no root")
-        return mounts
-
     def _mounted(self):
         """Returns each mount of a block device: its kernel name and the place."""
         found = []
@@ -465,6 +485,8 @@ class Host:
             target, source = fields[4], fields[fields.index("-") + 2]
             if source.startswith("/dev/"):
                 found.append([self._kernel_name(source), target])
+        if "/" not in [target for _source, target in found]:
+            self.problems.append(f"{self.path('proc/self/mountinfo')}: it names no root")
         return found
 
 
@@ -689,6 +711,10 @@ def erase(host, fill, done):
         step = drive_steps.next_erase(may_write(host, fill), fill["good"]["id"], fill["new"]["id"])
         if step is None:
             return
+        if not fill["erases"]:
+            raise Stop(
+                f"{step['device']} has content now that was not shown. Give the same command again: it shows it, and asks"
+            )
         if step == before:
             raise Stop(
                 f"{step['device']} is as it was after the step: {step['does']}. "

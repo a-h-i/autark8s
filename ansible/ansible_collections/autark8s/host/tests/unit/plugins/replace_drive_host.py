@@ -121,6 +121,8 @@ class FakeHost:
     def __init__(self, root):
         self.root = str(root)
         self.udev = {}
+        # The devices of which udev has nothing but their names.
+        self.unseen = []
         write(self.root, "proc/self/mountinfo", "")
         for folder in ("etc", "run", "sys/firmware", "dev/disk/by-id", "bin"):
             os.makedirs(os.path.join(self.root, folder), exist_ok=True)
@@ -266,6 +268,7 @@ class FakeHost:
         records = []
         for name, known in self.udev.items():
             lines = [f"P: /devices/{name}", f"N: {name}", f"E: DEVNAME=/dev/{name}", "E: SUBSYSTEM=block"]
+            lines += [] if name in self.unseen else ["E: USEC_INITIALIZED=1"]
             records.append("\n".join(lines + [f"E: {key}={value}" for key, value in known.items()]))
         write(self.root, "udev-db", "\n\n".join(records))
 
@@ -342,8 +345,11 @@ class ServerInUse:
             done = subprocess.run([self.path(f"bin/{tool}")], capture_output=True, text=True, check=False)
             return done.returncode, done.stdout, done.stderr
         if argv[:2] == ["wipefs", "--json"]:
-            rows = ", ".join(f'{{"type": "{kind}"}}' for kind in self.signatures.get(target, []))
-            return 0, f'{{"signatures": [{rows}]}}' if rows else "", ""
+            rows = [
+                {"type": kind, "uuid": self.member_of if kind == "linux_raid_member" else None}
+                for kind in self.signatures.get(target, [])
+            ]
+            return 0, json.dumps({"signatures": rows}) if rows else "", ""
         if argv[:2] == ["sgdisk", "--verify"]:
             return 0, self.verified, ""
         if argv[:2] == ["sfdisk", "--dump"]:
@@ -397,6 +403,8 @@ class ServerInUse:
         self.fake._udevadm()
 
     brought_back = {}
+    # The array that wipefs reads on a member.
+    member_of = "99999999-0000-0000-0000-000000000000"
     core = b"core of the good drive"
     # How many readings of the host a copy lasts; 0 leaves it to tick.
     slow = 0

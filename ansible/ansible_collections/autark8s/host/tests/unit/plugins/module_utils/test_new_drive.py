@@ -36,6 +36,9 @@ def disk(name, *partitions, size=SIZE, sector=512):
         "guid": f"{name}-0",
         "partitions": list(partitions),
         "holders": [],
+        "array_uuid": "",
+        "signatures": {},
+        "member_of": {},
     }
 
 
@@ -78,6 +81,9 @@ def one_drive_left():
 
 def used(host, *partitions):
     host["disks"]["sdc"]["partitions"] = list(partitions)
+    host["disks"]["sdc"]["member_of"] = {
+        part["name"]: [part["array_uuid"]] for part in partitions if part["array_uuid"]
+    }
     return host["disks"]["sdc"]
 
 
@@ -207,6 +213,38 @@ def test_an_array_that_does_not_say_which_it_is(host):
     used(host, part("sdc", 1))
     host["arrays"]["md9"] = array("", sdc1="in_sync")
     refused(host, "can't read which array md9")
+
+
+@pytest.mark.parametrize("device", ["sdc", "sdc1"])
+def test_a_member_of_an_array_that_can_not_be_told(host, device):
+    used(host, part("sdc", 1))["member_of"][device] = [""]
+    refused(host, f"can't read which array {device} on {S3} belongs to")
+    refused(host, "erase this drive by hand: https://")
+
+
+def test_a_whole_drive_that_is_a_member_counts_like_a_partition(host):
+    host["disks"]["sdc"]["member_of"]["sdc"] = ["shared"]
+    assert why(host) == []
+    host["disks"]["sdd"]["array_uuid"] = "shared"
+    refused(host, "the array shared is on ata-S3 and also on sdd")
+    host["mdadm_conf"].append("shared")
+    host["disks"]["sdd"]["array_uuid"] = ""
+    refused(host, "named in /etc/mdadm.conf")
+
+
+def test_a_volume_whose_group_can_not_be_told(host):
+    new = used(host, part("sdc", 1))
+    new["signatures"]["sdc1"] = ["LVM2_member"]
+    refused(host, f"can't read which volume group sdc1 on {S3} belongs to")
+    host["lvm"]["volumes"].append(volume("sdc1", "a", "[unknown]", ""))
+    refused(host, f"can't read which volume group sdc1 on {S3} belongs to")
+    host["lvm"]["volumes"][-1]["group"] = ""
+    assert why(host) == []
+
+
+def test_a_volume_inside_a_member_of_an_array_is_not_expected_in_lvms_list(host):
+    used(host, part("sdc", 1, "theirs"))["signatures"]["sdc1"] = ["linux_raid_member", "LVM2_member"]
+    assert why(host) == []
 
 
 def test_a_volume_in_the_devices_file(host):

@@ -99,6 +99,17 @@ replace_outside() {
   vm_ssh "sfdisk --dump $replace_good; dd if=$replace_good bs=1M count=1 status=none | sha256sum"
 }
 
+# replace_root <command...>: runs it in the VM, with m the array under the root and p the new drive's partition in it.
+replace_root() {
+  vm_ssh "m=\$(lsblk -nsro NAME,TYPE \"\$(findmnt -no SOURCE /)\" | awk '\$2 == \"raid1\" { print \$1; exit }')
+    for p in \$(lsblk -nro NAME $replace_old_drive); do [ ! -e /sys/block/\$m/md/dev-\$p ] || break; done; $*"
+}
+
+# replace_ended: right after the command said that the server may be rebooted, the root is whole on the new drive.
+replace_ended() {
+  [[ $(replace_root "cat /sys/block/\$m/md/dev-\$p/state") == *in_sync* ]] || vm_die "--new ended before the root was copied: $(vm_ssh cat /proc/mdstat)"
+}
+
 replace_new() {
   local tree=$1 before run new=${replace_old_drive##*/}
   before=$(replace_outside)
@@ -111,7 +122,7 @@ replace_new() {
   vm_ssh 'for d in $(lsblk -dnro NAME); do sync "/dev/$d"; done'
   replace_run refused "The run was cut off" --new "$new" --apply &
   run=$!
-  until vm_ssh "m=\$(lsblk -nsro NAME,TYPE \"\$(findmnt -no SOURCE /)\" | awk '\$2 == \"raid1\" { print \$1; exit }'); grep -q recover /sys/block/\$m/md/sync_action" 2>/dev/null; do
+  until replace_root "grep -q recover /sys/block/\$m/md/sync_action" 2>/dev/null; do
     kill -0 "$run" 2>/dev/null || vm_die "host replace-drive --new ended before the root was copied"
     sleep 1
   done
@@ -123,9 +134,17 @@ replace_new() {
 
   vm_say "replace-drive, scenarios 5 and 6: the same command goes on to the end"
   replace_run passes "$HOST_VM_NAME can start from either drive, and may be rebooted." --new "$new" --apply
+  replace_ended
   vm_ssh 'for m in /dev/md[0-9]*; do mdadm --wait "$m" || true; done'
   [[ $(vm_arrays) == "$replace_arrays" ]] || vm_die "the arrays are not whole after --new: $(vm_ssh cat /proc/mdstat)"
   replace_run passes "nothing is left to do" --new "$new" --apply
+
+  vm_say "replace-drive, scenario 9: with only the root still being copied, it waits before it says that the server may be rebooted"
+  replace_root "echo 2000 >/proc/sys/dev/raid/speed_limit_max; mdadm /dev/\$m --fail /dev/\$p --remove /dev/\$p; mdadm --zero-superblock /dev/\$p; mdadm /dev/\$m --add /dev/\$p; udevadm settle" >&2
+  replace_run passes "is whole on both drives" --new "$new"
+  vm_ssh 'echo 200000 >/proc/sys/dev/raid/speed_limit_max'
+  replace_run passes "$HOST_VM_NAME can start from either drive, and may be rebooted." --new "$new" --apply
+  replace_ended
   [[ $(replace_outside) == "$before" ]] || vm_die "host replace-drive --new changed the good drive outside its arrays"
   vm_with_ssh tree_host "$tree" prove mirror "$HOST_VM_NAME" >&2 || vm_die "the mirror is not whole after host replace-drive --new"
 }
