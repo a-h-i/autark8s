@@ -713,8 +713,9 @@ STUB
     echo "$output"; return 1
   }
   for drive in dd od lsblk; do grep -q "^$drive .*/dev/sda" "$DISKS/asked"; done
-  if grep '/dev/sdb' "$DISKS/asked"; then return 1; fi
-  grep -qx 'pvs --devices /dev/md127 .*' "$DISKS/asked"
+  if grep -e /dev/sdb -e "$h2" "$DISKS/asked"; then return 1; fi
+  grep -q '^pvs --devices /dev/md127 ' "$DISKS/asked"
+  if grep '^pvs' "$DISKS/asked" | grep -v '^pvs --devices /dev/md127 '; then return 1; fi
 }
 
 @test "sends one ssh, unshared, with read commands only" {
