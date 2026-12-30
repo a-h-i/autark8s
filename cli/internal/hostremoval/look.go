@@ -47,6 +47,9 @@ func Look(ctx context.Context, env tool.Env, project *model.Project, host string
 	if err := seen.open(names, choices); err != nil {
 		return Seen{}, err
 	}
+	if err := checkLinks(env.Root(), names, host); err != nil {
+		return Seen{}, err
+	}
 	for i := range seen.Clusters {
 		c := &seen.Clusters[i]
 		if err := c.readState(ctx, env, host); err != nil {
@@ -62,6 +65,29 @@ func Look(ctx context.Context, env tool.Env, project *model.Project, host string
 	}
 	seen.Answers, err = Answers(ctx, env, seen.Address)
 	return seen, err
+}
+
+// checkLinks refuses two files that are one, of the clusters' and those deleted with the host: a change of the one would be a change of the other.
+func checkLinks(root string, clusters []string, host string) error {
+	var paths []string
+	for _, name := range clusters {
+		paths = append(paths, topology.ClusterFile(root, name))
+	}
+	for _, rel := range (Plan{Host: host}).Files() {
+		paths = append(paths, filepath.Join(root, rel))
+	}
+	one, other, err := model.OneFile(paths...)
+	if err != nil || one == "" {
+		return err
+	}
+	return fmt.Errorf("%s and %s are the same file: make them two files, then run the command again; nothing was changed", relative(root, one), relative(root, other))
+}
+
+func relative(root, path string) string {
+	if rel, err := filepath.Rel(root, path); err == nil {
+		return filepath.ToSlash(rel)
+	}
+	return path
 }
 
 // checkNames refuses a name in the folder or the choices that no file can have, before any file is opened.

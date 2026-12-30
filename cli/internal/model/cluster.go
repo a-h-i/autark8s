@@ -368,16 +368,12 @@ func (c *Cluster) Check() error {
 			return fmt.Errorf("%s: %w", file.Path, project.ErrExists)
 		}
 	}
-	writes := map[string]string{}
-	for _, path := range c.changed {
-		target, err := filepath.EvalSymlinks(path)
-		if err != nil {
-			return err
-		}
-		if other, twice := writes[target]; twice {
-			return fmt.Errorf("%s and %s are the same file, and each needs its own change: make them two files", other, path)
-		}
-		writes[target] = path
+	one, other, err := OneFile(c.changed...)
+	if err != nil {
+		return err
+	}
+	if one != "" {
+		return fmt.Errorf("%s and %s are the same file, and each needs its own change: make them two files", one, other)
 	}
 	for path, held := range c.read {
 		now, err := os.ReadFile(path)
@@ -386,6 +382,25 @@ func (c *Cluster) Check() error {
 		}
 	}
 	return nil
+}
+
+// OneFile gives the first two of the paths that lead to one file through links, or nothing. A path without a file is passed over.
+func OneFile(paths ...string) (one, other string, err error) {
+	leads := map[string]string{}
+	for _, path := range paths {
+		target, err := filepath.EvalSymlinks(path)
+		if errors.Is(err, os.ErrNotExist) {
+			continue
+		}
+		if err != nil {
+			return "", "", err
+		}
+		if first, twice := leads[target]; twice {
+			return first, path, nil
+		}
+		leads[target] = path
+	}
+	return "", "", nil
 }
 
 // replace writes text to the file at path, or the one it links to, whole and with the mode it has.

@@ -8,6 +8,7 @@ import (
 	"bytes"
 	"context"
 	"fmt"
+	"maps"
 	"os"
 	"path/filepath"
 	"slices"
@@ -54,6 +55,55 @@ func TestLookLeavesTheProvidersLockFileAsItWas(t *testing.T) {
 	}
 	if after := p.files(t); len(after) != len(before) || after["tofu/clusters/ci/.terraform.lock.hcl"] != "old\n" {
 		t.Errorf("the lock files changed: %d files, were %d; ci's holds %q", len(after), len(before), after["tofu/clusters/ci/.terraform.lock.hcl"])
+	}
+}
+
+// The cluster is named as the host, so one file can stand for both. This tofu leaves a file in the project when it runs.
+func TestLinkedFilesStopTheRemovalBeforeTofuRuns(t *testing.T) {
+	t.Parallel()
+	const clusterRel, hostRel, varsRel = "topology/clusters/ci.yaml", "topology/hosts/ci.yaml", "ansible/inventory/host_vars/ci.sops.yaml"
+	both := strings.ReplaceAll(ciFile, "atlas", "ci") + "address: 203.0.113.11\n"
+	host := removalHostFile("ci", "203.0.113.11", 65536, "vms: { on: a, encrypted: true }")
+	for name, c := range map[string]struct {
+		files     map[string]string
+		link, to  string
+		one, same string
+	}{
+		"the cluster's file is a link to the host's": {map[string]string{hostRel: both}, clusterRel, hostRel, clusterRel, hostRel},
+		"the host's file is a link to the cluster's": {map[string]string{clusterRel: both}, hostRel, clusterRel, clusterRel, hostRel},
+		"a cluster that no longer names the host": {
+			map[string]string{hostRel: strings.NewReplacer("[ci, borealis]", "[borealis]", "host: ci", "host: borealis").Replace(both)}, clusterRel, hostRel, clusterRel, hostRel},
+		"the host vars are a link to the cluster's":  {map[string]string{clusterRel: both, hostRel: host}, varsRel, clusterRel, clusterRel, varsRel},
+		"the host's file is a link to the host vars": {map[string]string{varsRel: host}, hostRel, varsRel, varsRel, hostRel},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			p := newRemovalProject(t)
+			bin := t.TempDir()
+			if err := os.WriteFile(filepath.Join(bin, "tofu"), []byte("#!/bin/sh\ntouch '"+filepath.Join(p.root, "ran")+"'\nexit 1\n"), 0o755); err != nil {
+				t.Fatal(err)
+			}
+			env := tool.Plain(p.root).With("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+			if c.link == clusterRel {
+				if err := os.Remove(filepath.Join(p.root, clusterRel)); err != nil {
+					t.Fatal(err)
+				}
+			}
+			for rel, text := range c.files {
+				p.write(t, rel, text)
+			}
+			if err := os.Symlink(filepath.Join(p.root, c.to), filepath.Join(p.root, c.link)); err != nil {
+				t.Fatal(err)
+			}
+			before := p.files(t)
+			_, err := hostremoval.Look(context.Background(), env, model.Open(p.root), "ci")
+			if want := c.one + " and " + c.same + " are the same file: make them two files, then run the command again; nothing was changed"; err == nil || err.Error() != want {
+				t.Errorf("got  %v\nwant %s", err, want)
+			}
+			if after := p.files(t); !maps.Equal(after, before) {
+				t.Error("a file changed, or tofu ran")
+			}
+		})
 	}
 }
 
