@@ -9,14 +9,13 @@ import shutil
 import subprocess
 
 import pytest
-from cryptography.hazmat.primitives import serialization
-
 from ansible_collections.autark8s.host.plugins.plugin_utils.install_jump import NOSHARE
 from ansible_collections.autark8s.host.plugins.plugin_utils.install_prepare import (
     PLACEHOLDER,
     check_arguments,
     prepare,
 )
+from cryptography.hazmat.primitives import serialization
 
 SSH = ["ssh", "-o", "BatchMode=yes", "-p", "22", "-l", "root", "192.0.2.10"]
 KICKSTART = f"text\nautopart --passphrase=made-up-passphrase\ncat > /etc/ssh/key << 'KEY'\n{PLACEHOLDER}\nKEY\n"
@@ -44,6 +43,9 @@ class Remote:
         self.calls += 1
         self.argv, self.stdin = argv, stdin
         return self.answer
+
+
+HOOK = "var/lib/dracut/hooks/pre-trigger/55-driver-updates-genrules.sh"
 
 
 def newc(archive):
@@ -79,7 +81,7 @@ def prepared(**changes):
 def test_the_archive_holds_the_kickstart_with_the_private_key_in_place_of_the_placeholder():
     remote, result = prepared()
     files = newc(remote.stdin)
-    assert list(files) == ["ks.cfg"]
+    assert list(files) == ["ks.cfg", HOOK]
     mode, data = files["ks.cfg"]
     assert mode == 0o100600
     text = data.decode()
@@ -107,11 +109,19 @@ def test_every_call_makes_another_key():
     assert first["key"] != second["key"]
 
 
+def test_the_archive_replaces_the_installers_driver_updates_hook_with_one_that_reads_no_drive():
+    remote, _ = prepared()
+    mode, data = newc(remote.stdin)[HOOK]
+    assert mode == 0o100755
+    assert data.startswith(b"#!/usr/bin/bash\n")
+    assert b"driver-updates" not in data and b"OEMDRV" not in data
+
+
 @pytest.mark.skipif(shutil.which("cpio") is None, reason="cpio is not installed")
 def test_cpio_reads_the_archive(tmp_path):
     remote, _ = prepared()
     listing = subprocess.run(["cpio", "-t", "--quiet"], input=remote.stdin, capture_output=True, check=True)
-    assert listing.stdout.split() == [b"ks.cfg"]
+    assert listing.stdout.split() == [b"ks.cfg", HOOK.encode()]
     subprocess.run(["cpio", "-id", "--quiet"], input=remote.stdin, cwd=tmp_path, check=True)
     assert PLACEHOLDER not in (tmp_path / "ks.cfg").read_text()
     assert (tmp_path / "ks.cfg").stat().st_mode & 0o777 == 0o600
