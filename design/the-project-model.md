@@ -85,6 +85,17 @@ A cluster, a host and a vSwitch are each a file under `topology/`, and the file 
   - **Rejected:** planning them first, which needs a temporary copy of the project, or a change to every function that reads it.
 - **The settings are replaced only if they are still the text the command planned from.** It compares once, so an edit saved after that is not noticed, and a failure later in the run can still undo it.
 
+## How the settings are changed
+
+`admin`, `repo`, `observability` and `secret sync` take `autark8s.yaml` from the facade, `cli/internal/model`, as `Settings`. They change it in memory and save it. `admin add --age` and `admin remove` save with the secrets: the file, then `.sops.yaml` and the re-encryption.
+
+- **A command is refused for a fault in the sections it uses,** before its first write. The keys are `admins` and `clusters`, since every secret is encrypted to both.
+- **A field at the top of the file that the schema does not know refuses these commands.** It could be any section, misspelt: with `admns:` for `admins:`, `admin add` would lock the other admins out, and with `clustrs:` for `clusters:`, `secret sync` would drop the clusters' rules from `.sops.yaml`.
+- **Three repairs go past such a field:** `admin remove`, `repo set` and `observability unset`. `admin remove` saves the removal and then refuses to touch `.sops.yaml` or a secret, naming the field. That is its one refusal after a write: access is taken out of the file first, and `secret sync` finishes once the field is corrected.
+- **A fault in a section the command does not use only warns,** in one line on stderr.
+- **A repair does not judge what it replaces or takes out:** `admin remove` the admin, `repo set` the old URL.
+- **The file is written anew** by the YAML layer, so its spacing and comments may change, and only while it is the text that was read.
+
 ## Clusters on a vSwitch
 
 `vswitch cluster add` and `remove` edit `clusters` in one vSwitch file, in place of a hand edit. They reach no server and no provider. Both write at once, with no `--apply`, since only a file changes.
@@ -99,13 +110,12 @@ A cluster, a host and a vSwitch are each a file under `topology/`, and the file 
 
 ### How the vSwitch file is written
 
-`hetzner vswitch sync` and these two commands save through one writer (`cli/internal/project/switch_refresh.go`). Only the sync binds a `provider_id`.
+The two commands take the vSwitch from the facade, `cli/internal/model`, change it in memory and save it. `hetzner vswitch sync` saves through a writer of its own (`cli/internal/project/switch_refresh.go`), and only it binds a `provider_id`. Both replace the file only while it is the one that was read, and `model` also refuses when a cluster file or another vSwitch file it decided from has changed.
 
-- **These commands write only a text that passes the vSwitch schema.** So a schema fault that the edit leaves in the file stops them until it is corrected.
-- **The spacing may change.** The writer encodes the whole file, so blank lines and a UTF-8 byte order mark go, and `{ addresses: [] }` becomes `{addresses: []}`.
-- **A removed entry takes its comments:** those beside it, directly above it and inside it. Every other comment stays, also one below the last entry, and so does the order.
-- **A file that can't be kept that way is refused, and left as it is.** The text to be written has to hold the original's data but for the clusters asked for, and every comment a removed entry does not own. A file that is not UTF-8, and one with a bare CR, mixed line ends or a Unicode line separator, is never rewritten. The shared YAML module that could keep such layouts is [#1834](https://github.com/a-h-i/autark8s/issues/1834).
-- **Rejected:** editing only the text of the named entries, which needs far more code than the save that exists.
+- **The file is written anew** by the YAML layer, `cli/internal/yamledit`, which promises nothing about spacing, blank lines or comments.
+- **The rules are `topology`'s.** A fault in `clusters`, such as an alias, a null or what the schema refuses, stops the change and the save. `remove` judges only the entries it leaves, so it takes out a faulty one, but still refuses an address it would have to print that is not one. So does a field at the top of the file that the schema does not know, at the save.
+- **A fault nothing used only warns,** in one line on stderr before the write: in the vSwitch's `vlan`, `provider_id` or `subnets`, and for `add` in the other vSwitch files and the named cluster files. The line points at `autark8s check`, and names the fault itself where `check` does not list it.
+- **Neither command asks whether an address is inside a subnet.** The OpenTofu module does ([rule A3](../docs/project/topology.md)).
 
 ## The shell completes a project's names
 
@@ -148,7 +158,7 @@ On Tab, a command that takes a name of something in the project offers the names
 
 - **A test presses Tab on every flag that takes a value** (`TestTabOnAFlagsValueOffersNoFileNames` in `cli/autark8s/cmd/`) and fails when the shell would offer file names, unless the test names the flag as an exception with its reason: a path, free text, or the two below. Numbers and yes-or-no flags are left out by their type.
 - **Not completed: `host prove mirror --degraded` and `cluster add --storage-pool`,** although the project's files know both. `--degraded` is typed once after a drive fails, and `--storage-pool` has a default, `vms`. Someone who misses it while replacing a drive would change this, `--degraded` first.
-- **The command keeps its `Args`,** `Use`, question and refusal. Cobra gives the completion the arguments typed so far, so nothing declares a count a second time.
+- **The command keeps its `Args`,** `Use`, question and refusal. Cobra gives the completion the arguments typed so far, without the flags, so a flag may stand anywhere among the names and nothing declares a count a second time.
 - **Tab reads no linked file,** and no other that is not a regular one: reading a link to a pipe or a terminal would block the shell, and a repository can carry one. It offers nothing that would take reading it. What the commands read is unchanged.
 - **Tab only reads the project's files.** It finds the project as the command does, `--project` or upwards, never from `AUTARK8S_PROJECT`. It runs no tool, asks and decrypts nothing, uses no network and makes no runtime folder.
 - **Outside a project,** or when the names can't be listed, it offers nothing and prints no error. Where a command takes one name, the shell offers file names after it.
@@ -180,6 +190,7 @@ On Tab, a command that takes a name of something in the project offers the names
 - **With shims nothing is loaded:** `mise completion <shell> --tool autark8s --install` does it once.
 - **bash needs bash-completion.** Accepted: leaving bash out would leave those who have it with nothing.
 - **Not tried:** macOS.
+- **Rejected:** `.mise/conf.d/autark8s.toml` as the file's name. It shares its name with the tools' file, and reads as the place for any later setting.
 - **Rejected:** an enter hook in the tools' file. It runs a script of ours in the adopter's shell, and leaving the project does not undo it.
 - **Rejected:** mise's `packslip:` backend. It needs signed release manifests and another backend for the CLI in every project.
 - **Rejected:** adding the file once and leaving it to the adopter. A later fix would have to merge with their edits.

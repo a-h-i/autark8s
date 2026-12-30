@@ -43,9 +43,9 @@ clusters:
   <cluster>: { addresses: [{ ip: "<address>", prefix: 32 }] }
 ```
 
-To take a cluster off again, run `autark8s vswitch cluster remove <vswitch> <cluster>`. The comments beside, directly above and inside its entry go with it.
+To take a cluster off again, run `autark8s vswitch cluster remove <vswitch> <cluster>`.
 
-Both commands refuse a file whose layout they can't change without losing a comment or a value, such as one with mixed line ends, or one that is not UTF-8, and leave it as it is. Make the change by hand then.
+Both commands write the file anew: its spacing, comments and order may change.
 
 Check it: `autark8s check --only topology-schema`. For a cluster already in the repo, run `mise run check` too.
 

@@ -18,37 +18,6 @@ import (
 	"github.com/a-h-i/autark8s/cli/internal/yamledit"
 )
 
-type Subnet struct {
-	IP      string
-	Mask    *int
-	Gateway string
-}
-
-func (s Subnet) CIDR() string { return fmt.Sprintf("%s/%d", s.IP, *s.Mask) }
-
-func CheckSubnets(subnets []Subnet) error {
-	seen := map[netip.Prefix]bool{}
-	count := 0
-	for _, s := range subnets {
-		if s.Mask == nil {
-			return errors.New("missing subnet mask")
-		}
-		p, err := netip.ParsePrefix(s.CIDR())
-		gateway, gerr := netip.ParseAddr(s.Gateway)
-		if err != nil || gerr != nil || gateway.Zone() != "" || p.Masked() != p || gateway.Is4() != p.Addr().Is4() || seen[p] {
-			return errors.New("invalid or duplicate subnet or gateway")
-		}
-		seen[p] = true
-		if p.Addr().Is4() {
-			count++
-		}
-	}
-	if count > 43 {
-		return errors.New("more than 43 IPv4 routing tables")
-	}
-	return nil
-}
-
 type assignment struct {
 	Addresses []struct {
 		IP     string
@@ -56,11 +25,11 @@ type assignment struct {
 	}
 }
 type Declaration struct {
-	*switchFile
+	*HeldFile
 	Name     string
 	ID       int `yaml:"provider_id"`
 	VLAN     int
-	Subnets  []Subnet
+	Subnets  []topology.Subnet
 	Clusters map[string]*assignment
 	doc      yaml.Node
 }
@@ -69,7 +38,7 @@ func ReadSwitch(root, name string) (*Declaration, error) {
 	if err := topology.CheckName(topology.VSwitchKind, name); err != nil {
 		return nil, err
 	}
-	f, err := openDeclaration(topology.VSwitchFile(root, name))
+	f, err := HoldFile(topology.VSwitchFile(root, name))
 	if err != nil {
 		return nil, err
 	}
@@ -77,24 +46,12 @@ func ReadSwitch(root, name string) (*Declaration, error) {
 		f.Close()
 		return nil, err
 	}
-	d := &Declaration{switchFile: f}
+	d := &Declaration{HeldFile: f}
 	if err := d.parse(); err != nil {
 		f.Close()
 		return nil, fmt.Errorf("%s: %w", f.Path, err)
 	}
 	return d, nil
-}
-
-func checkSwitchNode(n *yaml.Node) error {
-	if n.Kind == yaml.AliasNode || n.Tag == "!!merge" || n.Tag == "!!null" {
-		return fmt.Errorf("invalid vSwitch YAML at line %d: nulls, aliases and merges are unsafe for clusters or provider fields", n.Line)
-	}
-	for _, child := range n.Content {
-		if err := checkSwitchNode(child); err != nil {
-			return err
-		}
-	}
-	return nil
 }
 
 func (d *Declaration) parse() error {
@@ -105,7 +62,7 @@ func (d *Declaration) parse() error {
 	if dec.Decode(new(yaml.Node)) != io.EOF {
 		return errors.New("expected one YAML document")
 	}
-	if err := checkSwitchNode(&d.doc); err != nil {
+	if err := topology.CheckNoIndirection(d.original); err != nil {
 		return err
 	}
 	if err := d.doc.Decode(d); err != nil {
@@ -129,7 +86,7 @@ func (d *Declaration) parse() error {
 			return fmt.Errorf("invalid cluster %s or missing addresses", c)
 		}
 	}
-	return CheckSubnets(d.Subnets)
+	return topology.CheckSubnets(d.Subnets)
 }
 
 func (d *Declaration) CheckConflicts(root string, id, vlan int) error {
@@ -156,14 +113,14 @@ func (d *Declaration) CheckConflicts(root string, id, vlan int) error {
 	return nil
 }
 
-func (d *Declaration) checkAddresses(subnets []Subnet) error {
+func (d *Declaration) checkAddresses(subnets []topology.Subnet) error {
 	for c, a := range d.Clusters {
 		for _, b := range a.Addresses {
 			if b.Prefix == nil {
 				return fmt.Errorf("%s missing address prefix", c)
 			}
 			block, err := netip.ParsePrefix(fmt.Sprintf("%s/%d", b.IP, *b.Prefix))
-			if err != nil || !block.Addr().Is4() || block.Masked() != block || !slices.ContainsFunc(subnets, func(s Subnet) bool {
+			if err != nil || !block.Addr().Is4() || block.Masked() != block || !slices.ContainsFunc(subnets, func(s topology.Subnet) bool {
 				p, _ := netip.ParsePrefix(s.CIDR())
 				return p.Bits() <= block.Bits() && p.Contains(block.Addr())
 			}) {
@@ -174,7 +131,7 @@ func (d *Declaration) checkAddresses(subnets []Subnet) error {
 	return nil
 }
 
-func tables(subnets []Subnet) map[string]int {
+func tables(subnets []topology.Subnet) map[string]int {
 	result := map[string]int{}
 	for _, s := range subnets {
 		ip, _ := netip.ParseAddr(s.IP)
@@ -185,13 +142,13 @@ func tables(subnets []Subnet) map[string]int {
 	return result
 }
 
-func (d *Declaration) Refresh(out io.Writer, vlan int, remote []Subnet) (bool, error) {
+func (d *Declaration) Refresh(out io.Writer, vlan int, remote []topology.Subnet) (bool, error) {
 	if err := d.checkAddresses(remote); err != nil {
 		return false, err
 	}
 	old := tables(d.Subnets)
-	var ordered []Subnet
-	remaining := map[string]Subnet{}
+	var ordered []topology.Subnet
+	remaining := map[string]topology.Subnet{}
 	for _, s := range remote {
 		remaining[s.CIDR()] = s
 	}
@@ -213,7 +170,7 @@ func (d *Declaration) Refresh(out io.Writer, vlan int, remote []Subnet) (bool, e
 			fmt.Fprintf(out, "Warning: %s routing table %d -> %d, reapply affected node configuration\n", key, old[key], next[key])
 		}
 	}
-	changed := !slices.EqualFunc(ordered, d.Subnets, func(a, b Subnet) bool { return a.CIDR() == b.CIDR() && a.Gateway == b.Gateway })
+	changed := !slices.EqualFunc(ordered, d.Subnets, func(a, b topology.Subnet) bool { return a.CIDR() == b.CIDR() && a.Gateway == b.Gateway })
 	if !changed && d.VLAN == vlan {
 		return false, nil
 	}

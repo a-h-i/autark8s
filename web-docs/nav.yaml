@@ -153,6 +153,7 @@ sections:
       - design/dns.md
       - design/hosts.md
       - design/control-plane.md
+      - design/control-plane-recovery.md
       - design/ci.md
       - design/dev-platform.md
       - design/opentofu.md

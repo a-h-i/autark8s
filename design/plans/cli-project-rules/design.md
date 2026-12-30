@@ -165,18 +165,13 @@ A finding says what is wrong, its kind, and **every place it concerns**: a file 
 
 **Proposed, not built.** The names are the reference project's. Warnings go to stderr, so a command whose output is read by a shell stays usable.
 
-A broken host the command does not use. Today the command says nothing about it:
+A fault in what the command opened and does not use. The line covers no file the command did not open ([the facade](yaml-writes.md#where-the-rules-run)):
 
 ```console
-$ autark8s cluster sync ci --files-only
-warning: topology/hosts/epyc-7502.yaml has 2 problems, and this command does not use it: `autark8s check` lists them
-ci's files match its topology
-```
-
-Several such files stay on one line, and each is named. `check` looks only at files Git does not ignore, so the line never sends anyone there for one it skips:
-
-```console
-warning: this command does not use 2 files that have problems: topology/hosts/epyc-7502.yaml (`autark8s check` lists them), topology/hosts/old.yaml (ignored by Git, so `check` skips it: missing property 'address')
+$ autark8s vswitch cluster add ingress staging
+warning: this command does not use what is wrong in topology/vswitches/ingress.yaml: run `autark8s check`
+changed topology/vswitches/ingress.yaml
+next: `autark8s hetzner vswitch sync ingress`
 ```
 
 A broken cluster in use. Today the first line would say that `api_hostname` is empty and not below the infra zone:

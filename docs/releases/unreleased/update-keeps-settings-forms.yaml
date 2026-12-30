@@ -1,0 +1,7 @@
+component: Fixed
+kind: cli
+body: |-
+  Where `mise.toml` wrote its settings as dotted keys (`settings.jobs = 4`) or an inline table (`settings = { ... }`), an update from before `v0.1.0` added a second `[settings]` table, which is not valid TOML. It now adds `minimum_release_age_excludes` in the form your file uses, and keeps your values.
+custom:
+  Title: |-
+    `autark8s update` no longer breaks a `mise.toml` with dotted or inline settings.

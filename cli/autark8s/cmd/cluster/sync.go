@@ -379,7 +379,7 @@ func (s sync) upgradeFirst(ctx context.Context, private string, cluster topology
 	found, err := u.preview(ctx)
 	if err != nil {
 		if ctx.Err() == nil {
-			s.nameUnfiled(found, cluster)
+			s.nameUnfiled(found)
 		}
 		return err
 	}
@@ -415,9 +415,9 @@ func plannedNodes(m tofu.Machines) upgrade.Planned {
 }
 
 // nameUnfiled names each node that Kubernetes lists and the cluster's file does not, which an upgrade waits for.
-func (s sync) nameUnfiled(found upgrade.State, cluster topology.Cluster) {
+func (s sync) nameUnfiled(found upgrade.State) {
 	for _, n := range found.Nodes {
-		if !slices.ContainsFunc(cluster.Nodes, func(f topology.Node) bool { return f.Name == n.Name }) {
+		if n.Unfiled {
 			fmt.Fprintf(s.cmd.ErrOrStderr(), "%s is not in the cluster's file, but Kubernetes still lists it. If it is gone for good, run `kubectl delete node %s`, then sync again\n", n.Name, n.Name)
 		}
 	}

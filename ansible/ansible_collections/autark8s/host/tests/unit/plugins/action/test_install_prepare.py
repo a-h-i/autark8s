@@ -4,6 +4,7 @@
 
 """Unit tests of the install's preparation: the key and the archive made in memory, and the one ssh call, with ssh given as a function."""
 
+import os
 import shlex
 import shutil
 import subprocess
@@ -46,6 +47,10 @@ class Remote:
         return self.answer
 
 
+HOOK = "usr/lib/dracut/hooks/pre-trigger/99-autark8s-no-oemdrv.sh"
+needs_bash = pytest.mark.skipif(shutil.which("bash") is None, reason="bash is not installed")
+
+
 def newc(archive):
     """Parses a cpio newc archive into {name: (mode, data)}, checking its framing."""
     files, at = {}, 0
@@ -79,7 +84,7 @@ def prepared(**changes):
 def test_the_archive_holds_the_kickstart_with_the_private_key_in_place_of_the_placeholder():
     remote, result = prepared()
     files = newc(remote.stdin)
-    assert list(files) == ["ks.cfg"]
+    assert list(files) == ["ks.cfg", HOOK]
     mode, data = files["ks.cfg"]
     assert mode == 0o100600
     text = data.decode()
@@ -107,11 +112,59 @@ def test_every_call_makes_another_key():
     assert first["key"] != second["key"]
 
 
+OEMDRV_RULES = (
+    'SUBSYSTEM=="block", KERNEL=="disk/by-label/OEMDRV", RUN+="/sbin/initqueue --settled --onetime --name x x"\n'
+    'SUBSYSTEM=="block", SYMLINK=="disk/by-label/OEMDRV", RUN+="/sbin/initqueue --settled --onetime --name x x"\n'
+)
+NAMED_RULE = 'SUBSYSTEM=="block", KERNEL=="sdb1", RUN+="/sbin/initqueue --settled --onetime --name y y"\n'
+
+
+def run_hook(tmp_path):
+    """Runs the archive's hook as dracut does, with its `die`, on the rules in tmp_path/rules in place of udev's."""
+    remote, _ = prepared()
+    mode, data = newc(remote.stdin)[HOOK]
+    assert mode == 0o100755
+    assert b"/etc/udev/rules.d" in data
+    (tmp_path / "hook.sh").write_bytes(data.replace(b"/etc/udev/rules.d", str(tmp_path / "rules").encode()))
+    prelude = 'die() { echo "$*"; exit 7; }; . "$1"'
+    env = {"PATH": os.environ["PATH"]}
+    return subprocess.run(
+        ["bash", "-c", prelude, "hook", str(tmp_path / "hook.sh")], env=env, capture_output=True, text=True
+    )
+
+
+@pytest.fixture
+def rules(tmp_path):
+    (tmp_path / "rules").mkdir()
+    file = tmp_path / "rules" / "90-anaconda.rules"
+    file.write_text(OEMDRV_RULES + NAMED_RULE)
+    return file
+
+
+@needs_bash
+def test_the_hook_removes_the_rules_for_a_drive_labelled_oemdrv_and_keeps_the_others(tmp_path, rules):
+    done = run_hook(tmp_path)
+    assert (done.returncode, done.stdout) == (0, "")
+    assert rules.read_text() == NAMED_RULE
+
+
+@needs_bash
+@pytest.mark.skipif(os.geteuid() == 0, reason="root writes to a read-only folder")
+def test_the_hook_stops_an_install_whose_rule_for_the_label_it_could_not_remove(tmp_path, rules):
+    rules.parent.chmod(0o555)
+    try:
+        done = run_hook(tmp_path)
+    finally:
+        rules.parent.chmod(0o755)
+    assert done.returncode == 7
+    assert "a udev rule still reads a drive labelled OEMDRV" in done.stdout
+
+
 @pytest.mark.skipif(shutil.which("cpio") is None, reason="cpio is not installed")
 def test_cpio_reads_the_archive(tmp_path):
     remote, _ = prepared()
     listing = subprocess.run(["cpio", "-t", "--quiet"], input=remote.stdin, capture_output=True, check=True)
-    assert listing.stdout.split() == [b"ks.cfg"]
+    assert listing.stdout.split() == [b"ks.cfg", HOOK.encode()]
     subprocess.run(["cpio", "-id", "--quiet"], input=remote.stdin, cwd=tmp_path, check=True)
     assert PLACEHOLDER not in (tmp_path / "ks.cfg").read_text()
     assert (tmp_path / "ks.cfg").stat().st_mode & 0o777 == 0o600

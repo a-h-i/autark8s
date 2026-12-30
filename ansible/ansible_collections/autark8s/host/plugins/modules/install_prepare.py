@@ -12,6 +12,7 @@ short_description: Prepare the install's jump on the server with one ssh call
 description:
   - 'Runs on the workstation (C(delegate_to: localhost)) and runs ssh from the given command.'
   - Renders the kickstart, makes the installer's SSH host key and a cpio archive of the kickstart, with the private key in place of the line C(@INSTALLER_HOST_KEY@), in memory.
+  - The archive also holds a hook that removes the installer's rules for a drive labelled C(OEMDRV), so the installer reads no driver disk by that label.
   - Sends the archive on the standard input of one ssh call, which runs the given script on the server in a folder in its memory.
   - Never returns, logs or writes the private key, the kickstart or the archive.
   - Skipped in check mode.

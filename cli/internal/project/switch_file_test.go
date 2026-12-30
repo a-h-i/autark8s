@@ -10,6 +10,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/a-h-i/autark8s/cli/internal/topology"
 )
 
 func TestSwitchGuard(t *testing.T) {
@@ -24,7 +26,7 @@ func TestSwitchGuard(t *testing.T) {
 					}
 				}
 				write(path, "original")
-				f, err := openDeclaration(path)
+				f, err := HoldFile(path)
 				if err != nil {
 					t.Fatal(err)
 				}
@@ -93,15 +95,15 @@ func TestSwitchRouting(t *testing.T) {
 		t.Fatal(err)
 	}
 	mask, v6 := 29, 64
-	a := Subnet{"192.0.2.0", &mask, "192.0.2.1"}
-	b := Subnet{"192.0.2.8", &mask, "192.0.2.9"}
-	ipv6 := Subnet{"2001:db8::", &v6, "2001:db8::1"}
+	a := topology.Subnet{IP: "192.0.2.0", Mask: &mask, Gateway: "192.0.2.1"}
+	b := topology.Subnet{IP: "192.0.2.8", Mask: &mask, Gateway: "192.0.2.9"}
+	ipv6 := topology.Subnet{IP: "2001:db8::", Mask: &v6, Gateway: "2001:db8::1"}
 	d, err := ReadSwitch(root, "blue")
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer d.Close()
-	if _, err = d.Refresh(io.Discard, 4012, []Subnet{ipv6, a, b}); err != nil {
+	if _, err = d.Refresh(io.Discard, 4012, []topology.Subnet{ipv6, a, b}); err != nil {
 		t.Fatal(err)
 	}
 	if err = d.Prepare(); err != nil {
@@ -117,7 +119,7 @@ func TestSwitchRouting(t *testing.T) {
 	defer next.Close()
 	b.Gateway = "192.0.2.10"
 	var out strings.Builder
-	if _, err = next.Refresh(&out, 4012, []Subnet{b, ipv6}); err != nil {
+	if _, err = next.Refresh(&out, 4012, []topology.Subnet{b, ipv6}); err != nil {
 		t.Fatal(err)
 	}
 	if !strings.Contains(out.String(), "192.0.2.8/29 routing table 211 -> 210") || !strings.Contains(out.String(), b.Gateway) {
@@ -141,7 +143,7 @@ func TestSwitchClaimCollision(t *testing.T) {
 		if err := os.WriteFile(path, []byte("original"), 0600); err != nil {
 			t.Fatal(err)
 		}
-		f, err := openDeclaration(path)
+		f, err := HoldFile(path)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -189,7 +191,7 @@ func TestSwitchChangedClaim(t *testing.T) {
 					}
 				}
 				write(path, "original")
-				f, err := openDeclaration(path)
+				f, err := HoldFile(path)
 				if err != nil {
 					t.Fatal(err)
 				}
@@ -240,11 +242,11 @@ func TestSwitchChangedClaim(t *testing.T) {
 func TestSubnetGatewayWithAZoneIsRefused(t *testing.T) {
 	mask := 64
 	for _, gateway := range []string{"fe80::1%eth0", "fe80::1%x\x1b[2J", "fe80::1%x }\nextra: { injected: yes"} {
-		if err := CheckSubnets([]Subnet{{IP: "2001:db8::", Mask: &mask, Gateway: gateway}}); err == nil {
+		if err := topology.CheckSubnets([]topology.Subnet{{IP: "2001:db8::", Mask: &mask, Gateway: gateway}}); err == nil {
 			t.Errorf("gateway %q was accepted", gateway)
 		}
 	}
-	if err := CheckSubnets([]Subnet{{IP: "2001:db8::", Mask: &mask, Gateway: "fe80::1"}}); err != nil {
+	if err := topology.CheckSubnets([]topology.Subnet{{IP: "2001:db8::", Mask: &mask, Gateway: "fe80::1"}}); err != nil {
 		t.Errorf("gateway without a zone: %v", err)
 	}
 }

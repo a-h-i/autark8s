@@ -28,7 +28,7 @@ Each is one pull request. Iterations 1 to 3 update their own runbooks and releas
 1. **Take and decrypt a local file.**
    - **Shown by:** a restore on the dev platform from a file that `take` made.
    - **Brings** the project's `.gitignore` line, and the snapshot procedure's new steps.
-   - **Watch:** `talosctl` can leave a bad file at the final path and exit non-zero ([findings](findings.md#talosctl-etcd-snapshot)).
+   - **Watch:** `talosctl` can leave a bad file at the final path and exit non-zero ([findings](findings.md#talosctl-etcd-snapshot)). `decrypt` keeps the cluster and the time in the name of the file it writes, so that a snapshot still says whose it is.
 2. **The bucket.** `etcd.backups` holds the recipients, the bucket and its credential, and `take` uploads there.
    - **Shown by:** a restore from a downloaded object.
 3. **The schedule and its alert.**
@@ -37,7 +37,8 @@ Each is one pull request. Iterations 1 to 3 update their own runbooks and releas
 4. **Walk the runbooks as an adopter.**
    - **Shown by:** someone who built none of it takes, finds, decrypts and restores a snapshot on the dev platform from the published pages alone, for each runbook that uses one.
    - **The walk** checks that the pages agree with each other, and notes every step that is copied by hand, looked up elsewhere or easy to get wrong.
-   - **The commands are then reworked or added to** where the walk shows a need. Candidates: listing the bucket's snapshots, `decrypt` fetching the latest one, and a wrapper over `talosctl bootstrap --recover-from`.
+   - **The commands are then reworked or added to** where the walk shows a need. Candidates: listing the bucket's snapshots, `decrypt` fetching the latest one, and a wrapper over `talosctl bootstrap --recover-from`, which has [reasons already](findings.md#talosctl-bootstrap---recover-from).
+   - **What no run has shown yet** about a restore, to be covered on the way where it is cheap: a snapshot that etcd refuses, and the try after it; an etcd without data, where only a broken one was run; more than one worker; a TopoLVM volume that is bound again; a recovery on another host while the old one lives.
    - **Before v0.3 is tagged,** while names and flags can still change without breaking an adopter. A large rework is a pull request of its own.
 
 ## How the job reaches the Talos API

@@ -4,7 +4,6 @@
 package project
 
 import (
-	"context"
 	"crypto/ecdsa"
 	"crypto/ed25519"
 	"crypto/elliptic"
@@ -12,15 +11,12 @@ import (
 	"crypto/rsa"
 	"encoding/base64"
 	"encoding/binary"
-	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 
 	"filippo.io/age"
 	"golang.org/x/crypto/ssh"
-
-	"github.com/a-h-i/autark8s/cli/internal/tool/tooltest"
 )
 
 // testKey is a made-up public key of the kind, well formed; fill tells two apart.
@@ -152,7 +148,7 @@ func TestAgeRecipientRefusesWhatIsNotARecipient(t *testing.T) {
 	}
 }
 
-func TestCheckAdminSSHKeysNamesEachAdminWhoseKeyIsWrong(t *testing.T) {
+func TestSSHProblemsNamesEachAdminWhoseKeyIsWrong(t *testing.T) {
 	root := tofuProject(t)
 	good := testKey("ssh-ed25519", 1)
 	for name, key := range map[string]string{
@@ -166,13 +162,10 @@ func TestCheckAdminSSHKeysNamesEachAdminWhoseKeyIsWrong(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	if _, _, err := addAge(t, root, "hal", testAge("h")); err != nil {
+	if err := setValue(root, []string{"admins", "hal", "age_key"}, testAge("h")); err != nil {
 		t.Fatal(err)
 	}
-	problems, err := CheckAdminSSHKeys(root)
-	if err != nil {
-		t.Fatal(err)
-	}
+	problems := readKeys(t, root).SSHProblems()
 	var named []string
 	for _, p := range problems {
 		named = append(named, strings.SplitN(p, ":", 2)[0])
@@ -185,7 +178,7 @@ func TestCheckAdminSSHKeysNamesEachAdminWhoseKeyIsWrong(t *testing.T) {
 	}
 }
 
-func TestCheckAgeKeysNamesEachAdminWhoseKeyIsWrong(t *testing.T) {
+func TestAgeProblemsNamesEachAdminWhoseKeyIsWrong(t *testing.T) {
 	root := tofuProject(t)
 	if err := setValue(root, []string{"clusters", "b", "age_key"}, testAge("b")); err != nil {
 		t.Fatal(err)
@@ -209,10 +202,7 @@ func TestCheckAgeKeysNamesEachAdminWhoseKeyIsWrong(t *testing.T) {
 	if err := setValue(root, []string{"admins", "ivy", "ssh_key"}, testKey("ssh-ed25519", 1)); err != nil {
 		t.Fatal(err)
 	}
-	problems, err := CheckAgeKeys(root)
-	if err != nil {
-		t.Fatal(err)
-	}
+	problems := readKeys(t, root).AgeProblems()
 	var named []string
 	for _, p := range problems {
 		named = append(named, strings.SplitN(p, ":", 2)[0])
@@ -225,7 +215,7 @@ func TestCheckAgeKeysNamesEachAdminWhoseKeyIsWrong(t *testing.T) {
 	}
 }
 
-func TestCheckAgeKeysNamesEachClusterWhoseKeyIsWrong(t *testing.T) {
+func TestAgeProblemsNamesEachClusterWhoseKeyIsWrong(t *testing.T) {
 	root := tofuProject(t)
 	shared := testAge("shared")
 	for cluster, key := range map[string]string{"a": shared, "b": shared, "c": "not-an-age-key", "d": testAge("d")} {
@@ -236,10 +226,7 @@ func TestCheckAgeKeysNamesEachClusterWhoseKeyIsWrong(t *testing.T) {
 	if err := setValue(root, []string{"admins", "ada", "age_key"}, shared); err != nil {
 		t.Fatal(err)
 	}
-	problems, err := CheckAgeKeys(root)
-	if err != nil {
-		t.Fatal(err)
-	}
+	problems := readKeys(t, root).AgeProblems()
 	want := []string{"the b cluster: the key is the a cluster's too", "the c cluster: the key is not an age recipient", "ada: the key is the a cluster's too"}
 	if len(problems) != len(want) {
 		t.Fatalf("problems:\n%s", strings.Join(problems, "\n"))
@@ -251,7 +238,7 @@ func TestCheckAgeKeysNamesEachClusterWhoseKeyIsWrong(t *testing.T) {
 	}
 }
 
-func TestCheckAgeKeysPassesClustersAndAdminsWithTheirOwnKeys(t *testing.T) {
+func TestAgeProblemsPassesClustersAndAdminsWithTheirOwnKeys(t *testing.T) {
 	root := tofuProject(t)
 	for cluster, key := range map[string]string{"a": testAge("a"), "b": testAge("b")} {
 		if err := setValue(root, []string{"clusters", cluster, "age_key"}, key); err != nil {
@@ -261,110 +248,24 @@ func TestCheckAgeKeysPassesClustersAndAdminsWithTheirOwnKeys(t *testing.T) {
 	if err := setValue(root, []string{"admins", "ada", "age_key"}, testAge("ada")); err != nil {
 		t.Fatal(err)
 	}
-	if problems, err := CheckAgeKeys(root); err != nil || len(problems) != 0 {
-		t.Errorf("problems %v, %v", problems, err)
+	if problems := readKeys(t, root).AgeProblems(); len(problems) != 0 {
+		t.Errorf("problems %v", problems)
 	}
 }
 
-func TestAddAdminSSHKeyAddsTheKeyWithoutItsCommentAndKeepsTheFile(t *testing.T) {
-	root := tofuProject(t)
-	path := filepath.Join(root, File)
-	before, _ := os.ReadFile(path)
-	key := testKey("ssh-ed25519", 1)
-	changed, err := addSSH(t, root, "ada", key+" ada@laptop")
-	if err != nil || !changed {
-		t.Fatalf("changed %v, %v", changed, err)
-	}
-	if changed, err := addSSH(t, root, "grace", testKey("ssh-ed25519", 2)); err != nil || !changed {
-		t.Fatalf("second admin: changed %v, %v", changed, err)
-	}
-	after, _ := os.ReadFile(path)
-	if !strings.HasPrefix(string(after), strings.TrimRight(string(before), "\n")) {
-		t.Errorf("the file's earlier content changed:\n%s", after)
-	}
-	want := "admins:\n  ada:\n    ssh_key: " + key + "\n  grace:\n    ssh_key: "
-	if !strings.Contains(string(after), want) || strings.Contains(string(after), "ada@laptop") {
-		t.Errorf("no %q in:\n%s", want, after)
-	}
-}
-
-func TestAddAdminSSHKeyTwiceChangesNothingTheSecondTime(t *testing.T) {
-	root := tofuProject(t)
-	key := testKey("ssh-ed25519", 1)
-	if _, err := addSSH(t, root, "ada", key); err != nil {
-		t.Fatal(err)
-	}
-	before, _ := os.ReadFile(filepath.Join(root, File))
-	changed, err := addSSH(t, root, "ada", key+" another comment")
-	after, _ := os.ReadFile(filepath.Join(root, File))
-	if err != nil || changed || string(before) != string(after) {
-		t.Fatalf("changed %v, %v", changed, err)
-	}
-}
-
-func TestAddAdminSSHKeyTakesTheKeysFileAndReadsOnlyThePublicOne(t *testing.T) {
-	root := tofuProject(t)
+func TestAnSSHKeyIsTakenFromItsFileAndOnlyThePublicOneIsRead(t *testing.T) {
 	dir := t.TempDir()
 	key := testKey("ssh-ed25519", 1)
 	// The file beside the public key stands for the private key: reading it would fail the run.
-	if err := os.WriteFile(filepath.Join(dir, "id"), []byte("not for reading\n"), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(dir, "id.pub"), []byte(key+" ada@laptop\n"), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	if changed, err := addSSH(t, root, "ada", filepath.Join(dir, "id")); err != nil || !changed {
-		t.Fatalf("the name without .pub: changed %v, %v", changed, err)
-	}
-	if changed, err := addSSH(t, root, "ada", filepath.Join(dir, "id.pub")); err != nil || changed {
-		t.Fatalf("the name with .pub, the same key: changed %v, %v", changed, err)
-	}
-	raw, _ := os.ReadFile(filepath.Join(root, File))
-	if !strings.Contains(string(raw), "  ada:\n    ssh_key: "+key+"\n") {
-		t.Errorf("no key in:\n%s", raw)
-	}
-	if _, err := addSSH(t, root, "eve", filepath.Join(dir, "absent")); err == nil || !strings.Contains(err.Error(), "absent.pub") {
-		t.Errorf("a file that is not there: %v", err)
-	}
-}
-
-func TestAddAdminSSHKeyRefusesWhatIsNotANewNamedPublicKey(t *testing.T) {
-	root := tofuProject(t)
-	key := testKey("ssh-ed25519", 1)
-	if _, err := addSSH(t, root, "ada", key); err != nil {
-		t.Fatal(err)
-	}
-	before, _ := os.ReadFile(filepath.Join(root, File))
-	for name, c := range map[string][2]string{
-		"a name with a space":          {"ada l", testKey("ssh-ed25519", 3)},
-		"no name":                      {"", testKey("ssh-ed25519", 3)},
-		"a private key's first line":   {"eve", "-----BEGIN OPENSSH PRIVATE KEY-----"},
-		"a kind it does not take":      {"eve", testKey("ssh-dss", 3)},
-		"data that is not base64":      {"eve", "ssh-ed25519 not*base64"},
-		"data of another kind":         {"eve", "ssh-rsa " + strings.Fields(key)[1]},
-		"an admin who has another key": {"ada", testKey("ssh-ed25519", 3)},
-		"a key another admin has":      {"eve", key},
-	} {
-		if changed, err := addSSH(t, root, c[0], c[1]); err == nil || changed {
-			t.Errorf("%s: accepted", name)
+	writeTestFile(t, filepath.Join(dir, "id"), "not for reading\n")
+	writeTestFile(t, filepath.Join(dir, "id.pub"), key+" ada@laptop\n")
+	for _, name := range []string{"id", "id.pub"} {
+		if got, err := (Keys{}).Claim("ada", AdminKeys{SSH: filepath.Join(dir, name)}); err != nil || got.SSH != key {
+			t.Errorf("%s: %+v, %v", name, got, err)
 		}
 	}
-	if after, _ := os.ReadFile(filepath.Join(root, File)); string(after) != string(before) {
-		t.Error("a refused run changed the file")
-	}
-}
-
-func TestProjectFileEditsKeepItsMode(t *testing.T) {
-	root := tofuProject(t)
-	path := filepath.Join(root, File)
-	if err := os.Chmod(path, 0o600); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := addSSH(t, root, "ada", testKey("ssh-ed25519", 1)); err != nil {
-		t.Fatal(err)
-	}
-	if info, _ := os.Stat(path); info.Mode().Perm() != 0o600 {
-		t.Errorf("mode became %v", info.Mode().Perm())
+	if _, err := (Keys{}).Claim("eve", AdminKeys{SSH: filepath.Join(dir, "absent")}); err == nil || !strings.Contains(err.Error(), "absent.pub") {
+		t.Errorf("a file that is not there: %v", err)
 	}
 }
 
@@ -374,28 +275,5 @@ func TestAdminSSHKeysNamesTheLineOfBrokenSettings(t *testing.T) {
 	_, err := AdminSSHKeys(root)
 	if want := "cannot read settings in autark8s.yaml near line 2"; err == nil || err.Error() != want {
 		t.Fatalf("got %v, want %s", err, want)
-	}
-}
-
-func TestRemoveAdminUnderACommentedKeyLeavesAFileThatReads(t *testing.T) {
-	root := t.TempDir()
-	writeProjectFile(t, root, File, "admins: # who\n  ada:\n    ssh_key: "+testKey("ssh-ed25519", 1)+"\n")
-	if removed, err := RemoveAdmin(context.Background(), tooltest.Env(t, root), "ada"); err != nil || !removed.Removed {
-		t.Fatalf("removed %v, %v", removed.Removed, err)
-	}
-	if have, err := ReadSettings(root); err != nil || len(have.Admins) != 0 {
-		t.Errorf("admins %v, %v", have.Admins, err)
-	}
-}
-
-func TestRemoveAdminWritesNothingForAnAdminAMergeGives(t *testing.T) {
-	root := t.TempDir()
-	text := "x-team: &team\n  ada:\n    ssh_key: " + testKey("ssh-ed25519", 1) + "\nadmins:\n  <<: *team\n"
-	writeProjectFile(t, root, File, text)
-	if removed, err := RemoveAdmin(context.Background(), tooltest.Env(t, root), "ada"); err == nil || removed.Removed {
-		t.Errorf("removed %v, %v", removed.Removed, err)
-	}
-	if after, _ := os.ReadFile(filepath.Join(root, File)); string(after) != text {
-		t.Errorf("the file changed:\n%s", after)
 	}
 }

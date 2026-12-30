@@ -116,6 +116,9 @@ type fakeGit struct {
 	// cutAfter, when above zero, counts down the engine's commands still answered; the command it reaches zero on is
 	// cut off before it runs, as by a dropped connection.
 	cutAfter int
+	// refuse counts down the dials still refused, as while a container starts; whenRefused, when set, is called on each.
+	refuse      int
+	whenRefused func()
 }
 
 func newFakeGit() *fakeGit {
@@ -220,6 +223,13 @@ func (g *fakeGit) dial(_ context.Context, server GitServer) (GitConn, error) {
 	g.mu.Lock()
 	defer g.mu.Unlock()
 	s, ok := g.listening[server.At]
+	if ok && g.refuse > 0 {
+		g.refuse--
+		ok = false
+		if g.whenRefused != nil {
+			g.whenRefused()
+		}
+	}
 	if !ok {
 		return nil, &protocol.Error{Code: protocol.CodeUnavailable, Message: fmt.Sprintf("the Git service on %s cannot be reached: connection refused", server.At)}
 	}

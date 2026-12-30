@@ -4,22 +4,18 @@
 package project
 
 import (
-	"context"
 	"crypto/rsa"
 	"errors"
 	"fmt"
 	"maps"
 	"os"
-	"path/filepath"
 	"slices"
 	"strings"
 
 	"filippo.io/age"
 	"golang.org/x/crypto/ssh"
-	"gopkg.in/yaml.v3"
 
 	"github.com/a-h-i/autark8s/cli/internal/homepath"
-	"github.com/a-h-i/autark8s/cli/internal/tool"
 	"github.com/a-h-i/autark8s/cli/internal/topology"
 	"github.com/a-h-i/autark8s/cli/internal/yamledit"
 )
@@ -112,81 +108,92 @@ func CheckAdminAge(given string) error {
 // An empty one is not given.
 type AdminKeys struct{ SSH, Age string }
 
-// AdminAdded says what AddAdmin did: whether each key changed the project file, and, when an age key was
-// given, what bringing the secrets in line did.
-type AdminAdded struct {
-	SSHChanged, AgeChanged bool
-	Secrets                SecretsSync
-}
-
-// AddAdmin sets the keys of admins.<name> in the project file of the project at root, and brings the
-// secrets in line when an age key was given. Both keys are checked before either is written; an admin who has a
-// key already changes nothing for it.
-func AddAdmin(ctx context.Context, env tool.Env, name string, keys AdminKeys) (AdminAdded, error) {
-	root := env.Root()
-	var added AdminAdded
+// Claim returns those of the given keys that the admin does not have yet, each as the project file holds it. It refuses
+// a key of another holder, and a second key of one kind.
+func (k Keys) Claim(name string, given AdminKeys) (AdminKeys, error) {
 	if err := checkAdminName(name); err != nil {
-		return added, err
+		return AdminKeys{}, err
 	}
-	if keys.SSH == "" && keys.Age == "" {
-		return added, errors.New("give an SSH key or an age key")
+	if given.SSH == "" && given.Age == "" {
+		return AdminKeys{}, errors.New("give an SSH key or an age key")
 	}
-	if keys.SSH != "" {
-		key, err := keyOrFile(keys.SSH)
-		if err != nil {
-			return added, err
-		}
-		keys.SSH = key
-	}
-	if keys.Age != "" {
-		if err := CheckAdminAge(keys.Age); err != nil {
-			return added, err
-		}
-	}
-	have, err := ReadSettings(root)
-	if err != nil {
-		return added, err
-	}
+	var claimed AdminKeys
 	me := adminHolder(name)
-	if keys.SSH != "" {
-		if added.SSHChanged, err = sshOwners(have).claim(me, sshIdentity(keys.SSH), sshHint); err != nil {
-			return AdminAdded{}, err
-		}
-	}
-	if keys.Age != "" {
-		if added.AgeChanged, err = ageOwners(have).claim(me, keys.Age, ageHint); err != nil {
-			return AdminAdded{}, err
-		}
-	}
-	if added.SSHChanged || added.AgeChanged {
-		err := editProject(root, func(file *yaml.Node) error {
-			if added.SSHChanged {
-				if err := setIn(file, []string{"admins", name, "ssh_key"}, keys.SSH); err != nil {
-					return err
-				}
-			}
-			if added.AgeChanged {
-				return setIn(file, []string{"admins", name, "age_key"}, keys.Age)
-			}
-			return nil
-		})
+	if given.SSH != "" {
+		key, err := keyOrFile(given.SSH)
 		if err != nil {
-			return AdminAdded{}, err
+			return AdminKeys{}, err
+		}
+		added, err := sshOwners(k).claim(me, sshIdentity(key), "remove it there first, or give this key a name of its own")
+		if err != nil {
+			return AdminKeys{}, err
+		}
+		if added {
+			claimed.SSH = key
 		}
 	}
-	switch {
-	case added.AgeChanged:
-		added.Secrets, err = syncAfterChange(ctx, env)
-	case keys.Age != "":
-		added.Secrets, err = SyncSecrets(ctx, env)
+	if given.Age != "" {
+		if err := CheckAdminAge(given.Age); err != nil {
+			return AdminKeys{}, err
+		}
+		added, err := ageOwners(k).claim(me, given.Age, "remove the admin first, as the old key must stop decrypting")
+		if err != nil {
+			return AdminKeys{}, err
+		}
+		if added {
+			claimed.Age = given.Age
+		}
 	}
-	return added, err
+	return claimed, nil
 }
 
-const (
-	sshHint = "remove it there first, or give this key a name of its own"
-	ageHint = "remove the admin first, as the old key must stop decrypting"
-)
+// AnAdminDecrypts says whether an admin holds an age key, without which the project has no secrets.
+func (k Keys) AnAdminDecrypts() bool {
+	for _, admin := range k.Admins {
+		if admin.AgeKey != "" {
+			return true
+		}
+	}
+	return false
+}
+
+// CheckRemoval refuses to take the admin out of the settings when no other admin holds an age key, unless the admin
+// surely holds none. It says whether the admin may hold one. Nothing else in an entry counts.
+func CheckRemoval(settings *yamledit.Node, name string) (mayDecrypt bool, err error) {
+	var file struct {
+		Admins map[string]any `yaml:"admins"`
+	}
+	if err := settings.Decode(&file); err != nil {
+		return false, fmt.Errorf("%s: %w", File, err)
+	}
+	key, readable := entryAgeKey(file.Admins[name])
+	if readable && (key == nil || key == "") {
+		return false, nil
+	}
+	for other, entry := range file.Admins {
+		held, _ := entryAgeKey(entry)
+		if text, _ := held.(string); other != name && text != "" {
+			return true, nil
+		}
+	}
+	if !readable {
+		return true, fmt.Errorf("can't tell whether %s has an age key, and no other admin has one: correct admins.%s in %s first", name, name, File)
+	}
+	return true, fmt.Errorf("%s is the only admin with an age key: nobody could decrypt the project's secrets after", name)
+}
+
+// entryAgeKey is age_key of an admin's entry, and false when the entry is no mapping.
+func entryAgeKey(entry any) (key any, readable bool) {
+	switch fields := entry.(type) {
+	case nil:
+		return nil, true
+	case map[string]any:
+		return fields["age_key"], true
+	case map[any]any: // a mapping with a key that is not text
+		return fields["age_key"], true
+	}
+	return nil, false
+}
 
 // AdminSSHKey holds a validated project key and its owner.
 type AdminSSHKey struct {
@@ -194,14 +201,10 @@ type AdminSSHKey struct {
 	Public     ssh.PublicKey
 }
 
-// CheckAdminSSHKeys lists invalid stored keys in admin order.
-func CheckAdminSSHKeys(root string) ([]string, error) {
-	have, err := ReadSettings(root)
-	if err != nil {
-		return nil, err
-	}
-	_, problems := adminSSHKeys(have)
-	return problems, nil
+// SSHProblems lists the admins' invalid SSH keys, in admin order.
+func (k Keys) SSHProblems() []string {
+	_, problems := k.adminSSHKeys()
+	return problems
 }
 
 // AdminSSHKeys returns all configured SSH keys in admin order or refuses the whole set.
@@ -215,7 +218,7 @@ func AdminSSHKeys(root string) ([]AdminSSHKey, error) {
 			return nil, errors.New("invalid admin name in autark8s.yaml")
 		}
 	}
-	keys, problems := adminSSHKeys(have)
+	keys, problems := have.adminSSHKeys()
 	if len(problems) > 0 {
 		return nil, errors.New(strings.Join(problems, "\n"))
 	}
@@ -225,12 +228,12 @@ func AdminSSHKeys(root string) ([]AdminSSHKey, error) {
 	return keys, nil
 }
 
-func adminSSHKeys(have Settings) ([]AdminSSHKey, []string) {
+func (k Keys) adminSSHKeys() ([]AdminSSHKey, []string) {
 	var keys []AdminSSHKey
 	owners := map[string]string{}
 	var problems []string
-	for _, name := range slices.Sorted(maps.Keys(have.Admins)) {
-		key := have.Admins[name].SSHKey
+	for _, name := range slices.Sorted(maps.Keys(k.Admins)) {
+		key := k.Admins[name].SSHKey
 		if key == "" {
 			continue
 		}
@@ -268,19 +271,15 @@ func ageRecipient(recipient string) error {
 	return err
 }
 
-// CheckAgeKeys returns what is wrong with the age keys in the project file of the project at root, one
-// line per admin or cluster that holds one, clusters first: a key that does not parse, or another holder has.
-func CheckAgeKeys(root string) ([]string, error) {
-	have, err := ReadSettings(root)
-	if err != nil {
-		return nil, err
-	}
-	owners := ageOwners(have)
+// AgeProblems lists what is wrong with the age keys, one line per admin or cluster that holds one, clusters first:
+// a key that does not parse, or another holder has.
+func (k Keys) AgeProblems() []string {
+	owners := ageOwners(k)
 	var holders []holder
-	for _, name := range slices.Sorted(maps.Keys(have.Clusters)) {
+	for _, name := range slices.Sorted(maps.Keys(k.Clusters)) {
 		holders = append(holders, clusterHolder(name))
 	}
-	for _, name := range slices.Sorted(maps.Keys(have.Admins)) {
+	for _, name := range slices.Sorted(maps.Keys(k.Admins)) {
 		holders = append(holders, adminHolder(name))
 	}
 	var problems []string
@@ -297,138 +296,5 @@ func CheckAgeKeys(root string) ([]string, error) {
 			problems = append(problems, fmt.Sprintf("%s: %s too", h, heldBy(owner)))
 		}
 	}
-	return problems, nil
-}
-
-// AdminRemoved says what RemoveAdmin did, also when it fails.
-type AdminRemoved struct {
-	// Removed says the admin left the project file.
-	Removed bool
-	// HadAgeKey says the admin it removed could decrypt the secrets.
-	HadAgeKey bool
-	Secrets   SecretsSync
-}
-
-// RemoveAdmin removes admins.<name> from the project file of the project at root, and brings the secrets in line with
-// the file, also for a name it doesn't have, which finishes an interrupted removal and then fails.
-// The last admin with an age key stays: nobody could decrypt after.
-// A project where no admin has an age key has no secrets to bring in line.
-func RemoveAdmin(ctx context.Context, env tool.Env, name string) (AdminRemoved, error) {
-	root := env.Root()
-	have, err := ReadSettings(root)
-	if err != nil {
-		return AdminRemoved{}, err
-	}
-	admin, ok := have.Admins[name]
-	if !ok {
-		missing := fmt.Errorf("%s has no admin %s: nobody was removed; its admins are %s", File, name, strings.Join(slices.Sorted(maps.Keys(have.Admins)), ", "))
-		if len(have.Admins) == 0 {
-			missing = fmt.Errorf("%s has no admins: nobody was removed", File)
-		}
-		if !anotherAdminHoldsAnAgeKey(ageOwners(have), name) {
-			return AdminRemoved{}, missing
-		}
-		synced, err := SyncSecrets(ctx, env)
-		if err != nil {
-			missing = fmt.Errorf("%w; and its secrets can't be brought in line: %w", missing, err)
-		}
-		return AdminRemoved{Secrets: synced}, missing
-	}
-	if admin.AgeKey != "" && !anotherAdminHoldsAnAgeKey(ageOwners(have), name) {
-		return AdminRemoved{}, fmt.Errorf("%s is the only admin with an age key: nobody could decrypt the project's secrets after", name)
-	}
-	if err := removeAdminEntry(root, name); err != nil {
-		return AdminRemoved{}, err
-	}
-	removed := AdminRemoved{Removed: true, HadAgeKey: admin.AgeKey != ""}
-	if !anotherAdminHoldsAnAgeKey(ageOwners(have), name) {
-		return removed, nil
-	}
-	removed.Secrets, err = syncAfterChange(ctx, env)
-	return removed, err
-}
-
-// removeAdminEntry writes the project file without admins.<name>, only when it then reads without the admin.
-func removeAdminEntry(root, name string) error {
-	path := filepath.Join(root, File)
-	text, err := os.ReadFile(path)
-	if err != nil {
-		return err
-	}
-	file, err := yamledit.Parse(text)
-	if err != nil {
-		return fmt.Errorf("%s: %w", path, err)
-	}
-	file.Docs()[0].Get("admins", name).Remove()
-	out, err := file.Bytes()
-	if err != nil {
-		return fmt.Errorf("%s: %w", path, err)
-	}
-	after, err := parseSettings(root, out)
-	if err != nil {
-		return err
-	}
-	if _, left := after.Admins[name]; left {
-		return fmt.Errorf("%s: cannot remove admin %s from the file as it is written; nobody was removed", path, name)
-	}
-	return os.WriteFile(path, out, 0o644)
-}
-
-// anotherAdminHoldsAnAgeKey says whether an admin other than name holds an age key.
-func anotherAdminHoldsAnAgeKey(owners keyOwners, name string) bool {
-	for h := range owners.key {
-		if !h.cluster && h.name != name {
-			return true
-		}
-	}
-	return false
-}
-
-// setIn sets the value at the path of mappings under the mapping, making the mappings it lacks.
-func setIn(file *yaml.Node, path []string, value string) error {
-	at := file
-	for _, key := range path[:len(path)-1] {
-		next, err := yamledit.EnsureMap(at, key)
-		if err != nil {
-			return err
-		}
-		at = next
-	}
-	last := path[len(path)-1]
-	node := yamledit.Get(at, last)
-	if node == nil {
-		node = &yaml.Node{}
-		at.Style = 0
-		at.Content = append(at.Content, &yaml.Node{Kind: yaml.ScalarNode, Value: last}, node)
-	}
-	node.SetString(value)
-	return nil
-}
-
-// editProject changes the project file of the project at root, keeping its comments.
-func editProject(root string, change func(file *yaml.Node) error) error {
-	path := filepath.Join(root, File)
-	return yamledit.Edit(path, func(docs []*yaml.Node) (bool, error) {
-		err := changeSettings(docs[0], change)
-		if errors.Is(err, errNotMapping) {
-			return false, fmt.Errorf("%s %w", path, err)
-		}
-		if err != nil {
-			return false, fmt.Errorf("%s: %w", File, err)
-		}
-		return true, nil
-	})
-}
-
-var errNotMapping = errors.New("is not a mapping")
-
-// changeSettings makes change to the mapping of the project file's document.
-func changeSettings(doc *yaml.Node, change func(file *yaml.Node) error) error {
-	if len(doc.Content) == 0 {
-		doc.Content = []*yaml.Node{{Kind: yaml.MappingNode}}
-	}
-	if doc.Content[0].Kind != yaml.MappingNode {
-		return errNotMapping
-	}
-	return change(doc.Content[0])
+	return problems
 }

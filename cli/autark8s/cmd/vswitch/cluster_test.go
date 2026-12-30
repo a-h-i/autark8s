@@ -9,17 +9,17 @@ import (
 	"path/filepath"
 	"testing"
 
-	"github.com/a-h-i/autark8s/cli/internal/project"
+	"github.com/a-h-i/autark8s/cli/internal/model"
 	"github.com/a-h-i/autark8s/cli/internal/topology"
 )
 
 // changeOf is a change to the vSwitch of the project at root.
-func changeOf(root, vswitch string, bound bool, change project.SwitchChange) project.SwitchChange {
+func changeOf(root, vswitch string, bound bool, change model.ClusterChange) model.ClusterChange {
 	change.VSwitch, change.Path, change.Bound = vswitch, topology.VSwitchFile(root, vswitch), bound
 	return change
 }
 
-func wantReport(t *testing.T, root string, change project.SwitchChange, want string) {
+func wantReport(t *testing.T, root string, change model.ClusterChange, want string) {
 	t.Helper()
 	var out bytes.Buffer
 	reportChange(&out, root, change)
@@ -30,9 +30,9 @@ func wantReport(t *testing.T, root string, change project.SwitchChange, want str
 
 func TestEachChangeSaysWhatComesNext(t *testing.T) {
 	root := filepath.FromSlash("/p")
-	listedAndAdded := project.SwitchChange{Added: []string{"staging", "sandbox"}, Listed: []string{"observability"}}
-	removed := project.SwitchChange{Removed: []string{"observability"}}
-	wantReport(t, root, changeOf(root, "ingress", true, project.SwitchChange{Added: []string{"staging"}, Listed: []string{"production"}}),
+	listedAndAdded := model.ClusterChange{Added: []string{"staging", "sandbox"}, Listed: []string{"observability"}}
+	removed := model.ClusterChange{Removed: []string{"observability"}}
+	wantReport(t, root, changeOf(root, "ingress", true, model.ClusterChange{Added: []string{"staging"}, Listed: []string{"production"}}),
 		"ingress lists production already\n"+
 			"changed topology/vswitches/ingress.yaml\n"+
 			"next: `autark8s hetzner vswitch sync ingress`\n")
@@ -50,18 +50,18 @@ func TestEachChangeSaysWhatComesNext(t *testing.T) {
 
 func TestAChangeThatWritesNothingGivesNoNextStep(t *testing.T) {
 	root := filepath.FromSlash("/p")
-	wantReport(t, root, changeOf(root, "ingress", true, project.SwitchChange{Listed: []string{"production", "ci"}}),
+	wantReport(t, root, changeOf(root, "ingress", true, model.ClusterChange{Listed: []string{"production", "ci"}}),
 		"ingress lists production, ci already\nnothing changed\n")
-	wantReport(t, root, changeOf(root, "ingress", true, project.SwitchChange{Unlisted: []string{"observability"}}),
+	wantReport(t, root, changeOf(root, "ingress", true, model.ClusterChange{Unlisted: []string{"observability"}}),
 		"ingress does not list observability\nnothing changed\n")
 }
 
 func TestARemovalNamesThePublicAddressesThatWereAssigned(t *testing.T) {
 	root := filepath.FromSlash("/p")
-	wantReport(t, root, changeOf(root, "ingress", true, project.SwitchChange{
+	wantReport(t, root, changeOf(root, "ingress", true, model.ClusterChange{
 		Removed:  []string{"production", "ci", "gone"},
 		Unlisted: []string{"observability"},
-		Released: []project.Released{
+		Released: []model.Released{
 			{Cluster: "production", Blocks: []string{"192.0.2.3/32", "198.51.100.2/31"}},
 			{Cluster: "gone", Blocks: []string{"192.0.2.4/32"}, NoFile: true},
 		},
@@ -71,9 +71,9 @@ func TestARemovalNamesThePublicAddressesThatWereAssigned(t *testing.T) {
 			"production had the public addresses 192.0.2.3/32, 198.51.100.2/31: run `autark8s cluster sync production --files-only` to take them out of its files\n"+
 			"gone had the public addresses 192.0.2.4/32\n"+
 			"next: `autark8s hetzner vswitch sync ingress`\n")
-	wantReport(t, root, changeOf(root, "ingress", true, project.SwitchChange{
+	wantReport(t, root, changeOf(root, "ingress", true, model.ClusterChange{
 		Removed: []string{"production", "staging"},
-		Released: []project.Released{
+		Released: []model.Released{
 			{Cluster: "production", Blocks: []string{"192.0.2.3/32"}},
 			{Cluster: "staging", Blocks: []string{"192.0.2.5/32"}},
 		},
