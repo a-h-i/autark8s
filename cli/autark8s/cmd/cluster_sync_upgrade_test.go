@@ -362,9 +362,14 @@ func TestAFailedDryRunNamesANodeTheFileDoesNotListAndTheNextSyncUpgrades(t *test
 	p.plans(t, machineChange(cp3, false, "delete"))
 	p.topology(t, "v1.37.4", cp1, cp2, wk1)
 	p.cluster().replay(t, "dry", "skipped-minor")
+	p.cluster().notReady(t, "small-cp-3")
 	out, err := p.sync(t, noTerminal(), "--apply")
 	if err == nil || err.Error() != stopDryRun {
 		t.Errorf("got %v", err)
+	}
+	// One way on for one node: the line on the node the file does not have, not the runbook's.
+	if strings.Contains(out, "gone-for-good") {
+		t.Errorf("got:\n%s", out)
 	}
 	contains(t, out, "small-cp-3 is not in the cluster's file, but Kubernetes still lists it. If it is gone for good, run `kubectl delete node small-cp-3`, then sync again\n")
 

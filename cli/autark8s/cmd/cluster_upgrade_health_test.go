@@ -27,7 +27,8 @@ import (
 const (
 	etcdLine     = "etcd is not healthy on small-cp-2 (10.32.1.12)\n"
 	workerLine   = "small-worker-1 (10.32.1.11) is not Ready\n"
-	workerGone   = workerLine + "if the host of small-worker-1 is gone for good, never to come back, the way on is https://autark8s.org/docs/latest/runbooks/remove-a-host-that-is-gone-for-good/\n"
+	goneLine     = "if the host of a node that is not Ready is gone for good, never to come back, the way on is https://autark8s.org/docs/latest/runbooks/remove-a-host-that-is-gone-for-good/\n"
+	workerGone   = workerLine + goneLine
 	halfwayLine  = "an upgrade can stop halfway while this lasts\n"
 	nodesUnread  = "could not read whether the nodes of small are Ready: "
 	etcdUnread   = "could not read whether etcd is healthy on small-cp-3 (10.32.1.13): "
@@ -290,7 +291,11 @@ func TestAFailedDryRunIsFollowedByWhatTheCheckFinds(t *testing.T) {
 		for name, c := range map[string]struct {
 			notReady []string
 			lines    string
-		}{"a fault": {[]string{"small-worker-1"}, workerGone}, "nothing to find": {nil, ""}} {
+		}{
+			"a fault":         {[]string{"small-worker-1"}, workerGone},
+			"two faults":      {[]string{"small-cp-2", "small-worker-1"}, "small-cp-2 (10.32.1.12) is not Ready\n" + workerGone},
+			"nothing to find": {nil, ""},
+		} {
 			t.Run(name+" "+how, func(t *testing.T) {
 				p := newUpgradeProject(t)
 				p.replay(t, "dry", "skipped-minor")

@@ -1,7 +1,7 @@
-component: Added
+component: Changed
 kind: cli
 body: |-
-  When an upgrade fails or is stopped and a node is not Ready, the command links the runbook for a host that is gone for good.
+  When the upgrade of `autark8s cluster upgrade`, or of a `cluster sync` that upgrades, fails or runs past its limit and a node is not Ready, the command links the runbook for a host that is gone for good.
 custom:
   Title: |-
-    A stopped upgrade names the way on for a host gone for good.
+    A failed upgrade names the way on for a host gone for good.

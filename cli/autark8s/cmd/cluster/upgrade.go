@@ -194,7 +194,7 @@ func (u upgrading) say(s upgrade.State) {
 func (u upgrading) sayStopped(s upgrade.State) {
 	u.say(s)
 	docs := release.DocsURL(buildinfo.Parse(u.cmd.Root().Version).Tag())
-	for _, line := range s.Gone(docs) {
+	if line := s.Gone(docs); line != "" {
 		fmt.Fprintln(u.cmd.ErrOrStderr(), line)
 	}
 }
