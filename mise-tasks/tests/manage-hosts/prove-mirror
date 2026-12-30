@@ -4,6 +4,10 @@
 #MISE sources=[
 #MISE   "scripts/traced",
 #MISE   "tests/scripts/fixtures/prove-mirror-uefi/**",
+#MISE   "cli/internal/prove/mirror.sh",
+#MISE   "images/alma-test-host/Containerfile*",
+#MISE   "scripts/test-slice",
+#MISE   "tests/scripts/test_host.bash",
 #MISE ]
 #MISE outputs=[".cache/test-notes/manage-hosts-prove-mirror"]
 #MISE output="summary"
@@ -26,7 +30,10 @@ stale=6dea27dc6c78f0e1a2b3c4d5e6f708196dea27dc6c78f0e1a2b3c4d5e6f70819
 u1=nvme-QEMU_NVMe_Ctrl_VMSYS0001
 u2=nvme-QEMU_NVMe_Ctrl_VMNEW00001
 
+load ../../../tests/scripts/test_host
+
 setup() {
+  repo=$PWD home=$HOME
   recorded=$PWD/tests/scripts/fixtures/prove-mirror-uefi
   fx=$BATS_TEST_TMPDIR/repo
   bin=$BATS_TEST_TMPDIR/bin
@@ -728,4 +735,81 @@ STUB
   if grep -Eq 'mdadm +(--add|--fail|--remove|--create|--assemble|--stop|--zero|-[afrCAS]( |$))|of=|wipefs|sgdisk|grub2-install|mkfs|rm |tee|cryptsetup (open|luks)|pvcreate|vgchange' "$SSH_LOG"; then
     echo "unexpected match in $SSH_LOG"; return 1
   fi
+}
+
+# prove_in_a_container <driver>: runs the driver in a container with the script at /mirror.sh, the project at /project and
+# the test's fakes in $BATS_TEST_TMPDIR/stubs at /stubs. "${script[@]}" runs the proof, with TMPDIR empty before it.
+prove_in_a_container() {
+  local stubs=$BATS_TEST_TMPDIR/stubs driver=$BATS_TEST_TMPDIR/driver
+  cp "$(command -v yq)" "$stubs/yq"
+  cat >"$driver" <<'DRIVER'
+set -euo pipefail
+export PATH=/stubs:$PATH TMPDIR=/tmp/work SSH_OPTIONS=
+mkdir "$TMPDIR"
+cd /project
+script=(bash /mirror.sh mirror-a)
+DRIVER
+  printf '%s\n' "$1" >>"$driver"
+  chmod +x "$stubs"/*
+  HOME=$home test_host_image || return
+  local slice=()
+  [ -z "$(HOME=$home "$repo/scripts/test-slice" --container podman)" ] \
+    || slice=(--cgroup-parent "${AUTARK8S_TEST_SLICE-autark8s_tests.slice}")
+  # shellcheck disable=SC2154 # test_host.bash sets it
+  HOME=$home run podman run --rm --network=none --timeout 120 "${slice[@]}" -v "$repo/cli/internal/prove/mirror.sh:/mirror.sh:ro,z" \
+    -v "$fx:/project:ro,z" -v "$stubs:/stubs:ro,z" -v "$driver:/driver:ro,z" "$image" bash /driver
+}
+
+@test "stopped with TERM while it waits for a host, it leaves no process and no folder" {
+  needs_podman
+  mkdir "$BATS_TEST_TMPDIR/stubs"
+  # Each fake says its own id and its parent's once it runs: ssh is the script's child, and the timer the watcher's.
+  cat >"$BATS_TEST_TMPDIR/stubs/ssh" <<'STUB'
+#!/bin/sh
+echo "ssh $$ $PPID" >/ready
+exec /usr/bin/sleep 60
+STUB
+  cat >"$BATS_TEST_TMPDIR/stubs/sleep" <<'STUB'
+#!/bin/sh
+echo "timer $$ $PPID" >/ready
+exec /usr/bin/sleep "$@"
+STUB
+  prove_in_a_container '
+mkfifo /ready
+exec 9<>/ready
+"${script[@]}" &
+for _ in 1 2; do
+  read -r -t 30 name pid parent <&9
+  declare "$name=$pid" "${name}_parent=$parent"
+done
+kill -TERM "$ssh_parent"
+status=0
+wait "$!" || status=$?
+echo "status $status"
+for p in "ssh $ssh" "watcher $timer_parent" "timer $timer"; do
+  [ ! -e "/proc/${p#* }" ] || echo "left: ${p% *}"
+done
+find "$TMPDIR" -mindepth 1'
+  [ "$status" -eq 0 ] && [ "$output" = "status 143" ] || {
+    echo "$output"; return 1
+  }
+}
+
+@test "stopped with TERM as it makes its folder, it leaves no folder" {
+  needs_podman
+  mkdir "$BATS_TEST_TMPDIR/stubs"
+  # TERM reaches the script before it has read the folder's name.
+  cat >"$BATS_TEST_TMPDIR/stubs/mktemp" <<'STUB'
+#!/bin/sh
+/usr/bin/mktemp "$@"
+kill -TERM $PPID
+STUB
+  prove_in_a_container '
+status=0
+"${script[@]}" || status=$?
+echo "status $status"
+find "$TMPDIR" -mindepth 1'
+  [ "$status" -eq 0 ] && [ "$output" = "status 143" ] || {
+    echo "$output"; return 1
+  }
 }
