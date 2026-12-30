@@ -109,8 +109,6 @@ func (e edit) kept(root string) bool {
 	switch {
 	case e.Place == crlf:
 		return bytes.Count(raw, []byte("\n")) == bytes.Count(raw, []byte("\r\n"))
-	case e.Place == noLastNewline:
-		return !bytes.HasSuffix(raw, []byte("\n"))
 	case e.Variation && e.Place == atEnd:
 		return bytes.Contains(raw, []byte(e.Text))
 	}
@@ -124,6 +122,14 @@ func (e edit) kept(root string) bool {
 		}
 	}
 	return true
+}
+
+// endedWrongly says whether an update that found a file without a last newline left more than one, or added one and changed nothing else.
+func endedWrongly(before, after []byte) bool {
+	if bytes.HasSuffix(before, []byte("\n")) {
+		return false
+	}
+	return bytes.HasSuffix(after, []byte("\n\n")) || string(after) == string(before)+"\n"
 }
 
 // splitLines splits text after each newline.

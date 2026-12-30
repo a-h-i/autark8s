@@ -193,6 +193,43 @@ func (w *way) travel(m *machine, folder string, r route, steps map[string][]stri
 	return nil
 }
 
+// unended are the files the adopter left without a last newline.
+func unended(edits []edit) []string {
+	var out []string
+	for _, e := range edits {
+		if e.Place == noLastNewline {
+			out = append(out, e.File)
+		}
+	}
+	return out
+}
+
+// update runs the leg's update, and fails it for a last newline it had no reason to add.
+func (w *way) update(l leg, edits []edit) ([]string, string, error) {
+	before := map[string][]byte{}
+	for _, file := range unended(edits) {
+		raw, err := os.ReadFile(filepath.Join(w.root, file))
+		if err != nil {
+			return nil, "", err
+		}
+		before[file] = raw
+	}
+	conflicts, out, err := l.goThere()
+	if err != nil {
+		return conflicts, out, err
+	}
+	for file, was := range before {
+		is, err := os.ReadFile(filepath.Join(w.root, file))
+		if err != nil {
+			return conflicts, out, err
+		}
+		if endedWrongly(was, is) {
+			return conflicts, out, fmt.Errorf("%s: a last newline was added to a file that was not otherwise rewritten, or more than one", file)
+		}
+	}
+	return conflicts, out, nil
+}
+
 // stoppedAtTag reads the autark8s version currently pinned in mise.toml.
 func stoppedAtTag(root string) (string, error) {
 	raw, err := os.ReadFile(filepath.Join(root, "mise.toml"))
@@ -229,7 +266,7 @@ func (w *way) arrive(m *machine, folder string, r route, steps map[string][]stri
 	root, tag, fresh := w.root, l.tag, l.fresh
 	started := time.Now()
 	var lastOut string
-	conflicts, lastOut, err = l.goThere()
+	conflicts, lastOut, err = w.update(l, edits)
 	if err != nil {
 		return nil, nil, fmt.Errorf("the update to %s failed: %w", tag, err)
 	}
@@ -260,7 +297,7 @@ func (w *way) arrive(m *machine, folder string, r route, steps map[string][]stri
 				return nil, nil, err
 			}
 			started = time.Now()
-			more, out2, err := l.goThere()
+			more, out2, err := w.update(l, edits)
 			if err != nil {
 				return nil, nil, fmt.Errorf("the second update to %s failed: %w", tag, err)
 			}
@@ -312,7 +349,7 @@ func (w *way) arrive(m *machine, folder string, r route, steps map[string][]stri
 		cmd.Dir, cmd.Env = root, m.env
 		return cmd.Output()
 	}
-	updated, made := side{Root: root, Release: tag, Open: open}, side{Root: fresh.root, Release: fresh.release, Open: open}
+	updated, made := side{Root: root, Release: tag, Open: open, Ended: unended(edits)}, side{Root: fresh.root, Release: fresh.release, Open: open}
 	for _, s := range []*side{&updated, &made} {
 		if s.Digests, err = (unreleased{r}).digestsOf(s.Release); err != nil {
 			return nil, nil, err

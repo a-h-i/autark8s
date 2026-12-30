@@ -32,6 +32,8 @@ type side struct {
 	Digests digests
 	// Open decrypts a secret file and returns its content.
 	Open func(root, file string) ([]byte, error)
+	// Ended are files whose one last newline does not count.
+	Ended []string
 }
 
 // digests are those of a version's artifacts.
@@ -189,6 +191,9 @@ func (s side) read(file string) ([]string, error) {
 	raw, err := os.ReadFile(path)
 	if err != nil {
 		return nil, err
+	}
+	if slices.Contains(s.Ended, file) {
+		raw = bytes.TrimSuffix(raw, []byte("\n"))
 	}
 	secret := strings.Contains(filepath.Base(file), ".sops.") && filepath.Base(file) != ".sops.yaml"
 	var out []string

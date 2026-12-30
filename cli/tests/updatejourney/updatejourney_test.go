@@ -477,7 +477,11 @@ func TestAFaultyUpdateFailsWithAVariationOn(t *testing.T) {
 			func(s string) string { return strings.Replace(s, "'2'", "\"2\"", 1) }},
 	} {
 		c.variation.File, c.variation.Variation, c.variation.Kind = file, true, name
-		for fault, want := range map[string]string{"": "", "refused": "not a kustomization", "corrupted": "differs from a new one", "form lost": "lost an edit"} {
+		lost := "lost an edit"
+		if c.variation.Place == noLastNewline {
+			lost = "a last newline was added"
+		}
+		for fault, want := range map[string]string{"": "", "refused": "not a kustomization", "corrupted": "differs from a new one", "form lost": lost} {
 			files := map[string]string{file: plain, "mise.toml": "[tools.autark8s]\nversion = \"" + tag + "\"\n"}
 			updated, fresh := repository(t, tag, files).Root, repository(t, tag, files).Root
 			m := journeyMachine()
@@ -524,7 +528,6 @@ func TestAKeptVariationIsStillInTheFile(t *testing.T) {
 		after string
 	}{
 		{edit{Place: crlf}, "a: \"one\"\r\nb: 2\n"},
-		{edit{Place: noLastNewline}, was},
 		{edit{Place: removed}, was},
 		{edit{Place: atEnd, Text: "---\nc: 3\nd: 4\n"}, was + "---\nd: 4\nc: 3\n"},
 		{edit{Place: instead, Anchor: "a: \"one\"\n", Text: "a: 'one'\n"}, was},
@@ -540,6 +543,24 @@ func TestAKeptVariationIsStillInTheFile(t *testing.T) {
 		writeAll(t, root, map[string]string{"x.yaml": c.after})
 		if c.variation.kept(root) {
 			t.Errorf("place %d: gone and kept: %q", c.variation.Place, c.after)
+		}
+	}
+}
+
+func TestALastNewlineIsAllowedOnlyInARewrittenFile(t *testing.T) {
+	t.Parallel()
+	const was = "a\nb"
+	for after, wrong := range map[string]bool{was: false, "a\nb\n": true, "a\nc\n": false, "a\nc": false, "a\nc\n\n": true} {
+		if got := endedWrongly([]byte(was), []byte(after)); got != wrong {
+			t.Errorf("%q: %t", after, got)
+		}
+	}
+	for after, differs := range map[string]bool{"a\nc\n": false, "a\nc\n\n": true, "a\nd\n": true} {
+		updated := repository(t, "v1.0.0", map[string]string{"x.tf": after})
+		updated.Ended = []string{"x.tf"}
+		got, err := compare(updated, repository(t, "v1.0.0", map[string]string{"x.tf": "a\nc"}))
+		if err != nil || (len(got) > 0) != differs {
+			t.Errorf("%q: differences %q, %v", after, got, err)
 		}
 	}
 }
