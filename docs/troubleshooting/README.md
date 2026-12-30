@@ -6,7 +6,7 @@ Every command is read only unless the page says otherwise.
 
 ## Hosts
 
-Run these commands as root on the host they name. `<host>` is the host's name, `<ip>` its main IPv4 address and `<uplink>` its physical NIC.
+Run `autark8s`, `curl` against mirrors, and `ssh root@<ip>` commands from your workstation; run bare shell commands as root on the host they name. `<host>` is the host's name, `<ip>` its main IPv4 address and `<uplink>` its physical NIC.
 
 | Page                                               | When                                                                                                                                |
 | -------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------- |
