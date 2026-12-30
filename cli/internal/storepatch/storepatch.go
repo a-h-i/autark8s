@@ -32,6 +32,8 @@ type Patch struct {
 	File    string
 	Release string
 
+	// named says that the patch names the release itself: Kustomize refuses it where there is none.
+	named bool
 	merge map[string]any
 	ops   []Operation
 }
@@ -100,11 +102,12 @@ func Read(root, cluster, derived string) ([]Patch, error) {
 	return ofKeptStores(out), nil
 }
 
-// ofKeptStores are the patches without those of a store that one of them deletes: it keeps no telemetry.
+// ofKeptStores are the patches without those of a store that one of them deletes: it keeps no telemetry. A patch with a target may
+// match no store, so it deletes none for sure.
 func ofKeptStores(patches []Patch) []Patch {
 	var deleted []string
 	for _, p := range patches {
-		if p.merge["$patch"] == "delete" {
+		if p.named && p.merge["$patch"] == "delete" {
 			deleted = append(deleted, p.Release)
 		}
 	}
@@ -113,9 +116,9 @@ func ofKeptStores(patches []Patch) []Patch {
 
 // listedPatch is a patch as a kustomization lists it.
 type listedPatch struct {
-	Path   string `yaml:"path"`
-	Patch  string `yaml:"patch"`
-	Target target `yaml:"target"`
+	Path   string  `yaml:"path"`
+	Patch  string  `yaml:"patch"`
+	Target *target `yaml:"target"`
 }
 
 type target struct {
@@ -132,8 +135,11 @@ func (p listedPatch) ofStores(file string, text []byte) []Patch {
 		if err := decoder.Decode(&doc); err != nil {
 			return out
 		}
-		patch := Patch{File: file}
-		of := p.Target
+		patch := Patch{File: file, named: p.Target == nil}
+		var of target
+		if p.Target != nil {
+			of = *p.Target
+		}
 		if doc.Decode(&patch.ops) != nil {
 			var named struct {
 				Kind     string

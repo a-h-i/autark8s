@@ -216,6 +216,8 @@ func TestAPatchThatTakesThePeriodsAwayIsRefused(t *testing.T) {
 		"no list":                      {"", "kind: HelmRelease\nmetadata: { name: loki }\nspec: { valuesFrom: null }\n", true},
 		"an operation that removes it": {", target: { name: loki }", "[{ op: remove, path: /spec/valuesFrom/0 }]", true},
 		"a list with the periods":      {"", "kind: HelmRelease\nmetadata: { name: loki }\nspec: { valuesFrom: [{ kind: ConfigMap, name: loki-retention }, { kind: Secret, name: mine }] }\n", false},
+		"a deletion that may miss":     {", target: { kind: HelmRelease, name: loki, labelSelector: remove=yes }", "$patch: delete\n", true},
+		"one by its label alone":       {", target: { labelSelector: remove=yes }", "kind: HelmRelease\nmetadata: { name: loki }\n$patch: delete\n", true},
 		"a store that is deleted":      {"", "kind: HelmRelease\nmetadata: { name: loki }\n$patch: delete\n", false},
 		"an operation that adds one":   {", target: { name: loki }", "[{ op: add, path: /spec/valuesFrom/-, value: { kind: Secret, name: mine } }]", false},
 	} {
