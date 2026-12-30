@@ -6,10 +6,12 @@ package ansible
 
 import (
 	"bytes"
+	"errors"
 	"os"
 	"path/filepath"
 	"reflect"
 	"strings"
+	"syscall"
 	"testing"
 
 	"gopkg.in/yaml.v3"
@@ -107,12 +109,16 @@ func TestInventoryIsUnsafeAsAWhole(t *testing.T) {
 func TestAFaultInAnAdminsKeyIsRefusedWithoutTheKey(t *testing.T) {
 	root := t.TempDir()
 	write(t, filepath.Join(root, "topology/hosts/a.yaml"), "name: a\n"+hostFields, 0600)
-	for _, key := range []string{"''", "' '", "[private-marker]", "{private-marker: x}", "17"} {
+	for _, key := range []string{"''", "' '", "[]", "[private-marker]", "{private-marker: x}", "17"} {
 		write(t, filepath.Join(root, "autark8s.yaml"), "admins: {ada: {ssh_key: ssh-ed25519 AAAA}, grace: {ssh_key: "+key+"}}\n", 0600)
 		raw, err := inventory(model.Open(root), []string{"a"})
 		if err == nil || !strings.Contains(err.Error(), "/admins/grace/ssh_key") || strings.Contains(err.Error(), "private-marker") || raw != nil {
 			t.Errorf("ssh_key %s: got %v", key, err)
 		}
+	}
+	write(t, filepath.Join(root, "autark8s.yaml"), "admins: {\"grace\\nand more\": {ssh_key: []}}\n", 0600)
+	if _, err := inventory(model.Open(root), []string{"a"}); err == nil || !strings.Contains(err.Error(), "/admins") || strings.Contains(err.Error(), "and more") {
+		t.Errorf("an admin's name of two lines: got %v", err)
 	}
 }
 
@@ -228,6 +234,36 @@ func TestAPIPeersInHostNameByteOrder(t *testing.T) {
 		}
 		if !reflect.DeepEqual(got, want) {
 			t.Errorf("%s peers = %v, want %v", name, got, want)
+		}
+	}
+}
+
+func TestInventoryRefusesATopologyFolderItCannotList(t *testing.T) {
+	for name, spoil := range map[string]func(dir string) error{
+		"a file in its place":        func(dir string) error { return os.WriteFile(dir, nil, 0o600) },
+		"a folder named like a file": func(dir string) error { return os.MkdirAll(filepath.Join(dir, "zzz.yaml"), 0o700) },
+		"a pipe": func(dir string) error {
+			return errors.Join(os.Mkdir(dir, 0o700), syscall.Mkfifo(filepath.Join(dir, "zzz.yaml"), 0o600))
+		},
+		"a link to nothing": func(dir string) error {
+			return errors.Join(os.Mkdir(dir, 0o700), os.Symlink("gone", filepath.Join(dir, "zzz.yaml")))
+		},
+	} {
+		for _, kind := range []string{"clusters", "vswitches", "hosts"} {
+			root := t.TempDir()
+			write(t, filepath.Join(root, "autark8s.yaml"), "admins: {}\n", 0600)
+			dir := filepath.Join(root, "topology", kind)
+			if kind != "hosts" {
+				write(t, filepath.Join(root, "topology/hosts/a.yaml"), "name: a\n"+hostFields, 0600)
+			} else if err := os.Mkdir(filepath.Join(root, "topology"), 0o700); err != nil {
+				t.Fatal(err)
+			}
+			if err := spoil(dir); err != nil {
+				t.Fatal(err)
+			}
+			if raw, err := inventory(model.Open(root), []string{"a"}); err == nil || raw != nil || !strings.Contains(err.Error(), "topology/"+kind) {
+				t.Errorf("%s, %s: got %v", kind, name, err)
+			}
 		}
 	}
 }

@@ -10,6 +10,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"os"
 	"slices"
 	"strings"
 
@@ -117,7 +118,7 @@ func playCommand(v playVerb) *cobra.Command {
 				hosts = strings.Fields(answer)
 			}
 			p := model.Open(root)
-			if err := checkHosts(p, hosts); err != nil {
+			if err := checkHosts(root, hosts); err != nil {
 				return err
 			}
 			env, err := tool.For(root)
@@ -134,17 +135,13 @@ func playCommand(v playVerb) *cobra.Command {
 	return cmd
 }
 
-// checkHosts refuses a wrong name and a host without a file; it judges no file.
-func checkHosts(p *model.Project, hosts []string) error {
-	have, err := p.Hosts()
-	if err != nil {
-		return err
-	}
+// checkHosts refuses a wrong name and a host without a file; it reads no file.
+func checkHosts(root string, hosts []string) error {
 	for _, name := range hosts {
 		if err := topology.CheckName(topology.HostKind, name); err != nil {
 			return err
 		}
-		if !slices.Contains(have, name) {
+		if _, err := os.Stat(topology.HostFile(root, name)); err != nil {
 			return topology.NoHostFile(name)
 		}
 	}

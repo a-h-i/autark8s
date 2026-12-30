@@ -62,13 +62,14 @@ func replaceDriveCommand() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			// Each play makes its own; this one refuses a fault before the host is asked anything.
-			if _, err := ansible.Inventory(env, p, args); err != nil {
+			// A fault is refused before the host is asked anything.
+			inventory, err := ansible.Inventory(env, p, args)
+			if err != nil {
 				return err
 			}
 			report.Elsewhere(cmd.ErrOrStderr(), p)
 			session := interact.New(cmd)
-			replacement := driveReplacement{env: env, host: host, out: cmd.OutOrStdout(), errOut: cmd.ErrOrStderr()}
+			replacement := driveReplacement{env: env, host: host, inventory: inventory, out: cmd.OutOrStdout(), errOut: cmd.ErrOrStderr()}
 			if cmd.Flags().Changed("old") {
 				return replacement.takeOut(cmd.Context(), session, old)
 			}
@@ -91,8 +92,10 @@ func replaceDriveCommand() *cobra.Command {
 
 // driveReplacement runs the steps that replace a drive of one host.
 type driveReplacement struct {
-	env         tool.Env
-	host        topology.Host
+	env  tool.Env
+	host topology.Host
+	// inventory is for the first play, which leaves it nil: each one after makes its own.
+	inventory   []byte
 	out, errOut io.Writer
 }
 
@@ -160,7 +163,7 @@ func (d shownDrive) serial() string {
 }
 
 // takeOut shows what taking old out does, does it on the person's yes, and says which drive to have swapped.
-func (r driveReplacement) takeOut(ctx context.Context, session *interact.Session, old string) error {
+func (r *driveReplacement) takeOut(ctx context.Context, session *interact.Session, old string) error {
 	proof, err := prove.MirrorStays(ctx, r.env, r.host, old)
 	if errors.Is(err, prove.ErrNoAnswer) {
 		return fmt.Errorf("%s does not answer: one of its drives may not answer any more. Nothing was changed, and nothing could be checked, "+
@@ -191,7 +194,7 @@ func (r driveReplacement) takeOut(ctx context.Context, session *interact.Session
 }
 
 // fill shows what filling the new drive does, does it on the person's yes, and stays until the system is copied.
-func (r driveReplacement) fill(ctx context.Context, session *interact.Session, fresh string) error {
+func (r *driveReplacement) fill(ctx context.Context, session *interact.Session, fresh string) error {
 	vars := map[string]any{"replace_drive_new": fresh}
 	plan, err := r.play(ctx, true, vars)
 	if err != nil {
@@ -229,7 +232,7 @@ func (r driveReplacement) fill(ctx context.Context, session *interact.Session, f
 }
 
 // proveGood asks whether the drive that is copied from can start the host.
-func (r driveReplacement) proveGood(ctx context.Context, fill driveFill) (prove.Stays, error) {
+func (r *driveReplacement) proveGood(ctx context.Context, fill driveFill) (prove.Stays, error) {
 	other := fill.Drives[0]
 	if other == fill.Good.ID {
 		other = fill.Drives[1]
@@ -246,7 +249,7 @@ func (r driveReplacement) proveGood(ctx context.Context, fill driveFill) (prove.
 }
 
 // waitForComparison waits until the host has compared its two drives after a crash: before that the proof can't be asked.
-func (r driveReplacement) waitForComparison(ctx context.Context, plan drivePlan, vars map[string]any, proof *prove.Stays) (drivePlan, error) {
+func (r *driveReplacement) waitForComparison(ctx context.Context, plan drivePlan, vars map[string]any, proof *prove.Stays) (drivePlan, error) {
 	if plan.Comparing == "" {
 		return plan, nil
 	}
@@ -273,7 +276,7 @@ func (r driveReplacement) waitForComparison(ctx context.Context, plan drivePlan,
 }
 
 // fillRounds runs the playbook until no copy holds up a step. Each round reads the host again and goes on where it is.
-func (r driveReplacement) fillRounds(ctx context.Context, shown driveFill, proof prove.Stays, vars map[string]any) (drivePlan, error) {
+func (r *driveReplacement) fillRounds(ctx context.Context, shown driveFill, proof prove.Stays, vars map[string]any) (drivePlan, error) {
 	vars["replace_drive_proof"], vars["replace_drive_shown"] = proof, shown
 	plan, err := r.play(ctx, false, vars)
 	said := ""
@@ -296,7 +299,7 @@ func (r driveReplacement) fillRounds(ctx context.Context, shown driveFill, proof
 }
 
 // sayWhatToSwap asks the proof once more, and only then names the drive to have swapped.
-func (r driveReplacement) sayWhatToSwap(ctx context.Context, done driveTakeOut) error {
+func (r *driveReplacement) sayWhatToSwap(ctx context.Context, done driveTakeOut) error {
 	var said bytes.Buffer
 	if err := prove.Mirror(ctx, r.env, r.host, done.Old.ID, &said, &said); err != nil {
 		if ctx.Err() != nil {
@@ -316,7 +319,7 @@ func (r driveReplacement) sayWhatToSwap(ctx context.Context, done driveTakeOut) 
 }
 
 // play runs the playbook, prints what it decided, and returns it.
-func (r driveReplacement) play(ctx context.Context, check bool, vars map[string]any) (drivePlan, error) {
+func (r *driveReplacement) play(ctx context.Context, check bool, vars map[string]any) (drivePlan, error) {
 	plan, err := r.playTo(ctx, check, vars, r.out, r.errOut)
 	if check && plan.Lines != nil {
 		fmt.Fprintln(r.out, strings.Join(plan.Lines, "\n"))
@@ -325,7 +328,7 @@ func (r driveReplacement) play(ctx context.Context, check bool, vars map[string]
 }
 
 // playQuietly runs the playbook, and prints its output only when it fails.
-func (r driveReplacement) playQuietly(ctx context.Context, check bool, vars map[string]any) (drivePlan, error) {
+func (r *driveReplacement) playQuietly(ctx context.Context, check bool, vars map[string]any) (drivePlan, error) {
 	var said bytes.Buffer
 	plan, err := r.playTo(ctx, check, vars, &said, &said)
 	if err != nil && ctx.Err() == nil {
@@ -334,7 +337,7 @@ func (r driveReplacement) playQuietly(ctx context.Context, check bool, vars map[
 	return plan, err
 }
 
-func (r driveReplacement) playTo(ctx context.Context, check bool, vars map[string]any, out, errOut io.Writer) (drivePlan, error) {
+func (r *driveReplacement) playTo(ctx context.Context, check bool, vars map[string]any, out, errOut io.Writer) (drivePlan, error) {
 	folder, err := os.MkdirTemp("", "autark8s-replace-drive.")
 	if err != nil {
 		return drivePlan{}, err
@@ -350,9 +353,12 @@ func (r driveReplacement) playTo(ctx context.Context, check bool, vars map[strin
 		return drivePlan{}, err
 	}
 	hosts := []string{r.host.Name}
-	inventory, err := ansible.Inventory(r.env, model.Open(r.env.Root()), hosts)
-	if err != nil {
-		return drivePlan{}, err
+	inventory := r.inventory
+	r.inventory = nil
+	if inventory == nil {
+		if inventory, err = ansible.Inventory(r.env, model.Open(r.env.Root()), hosts); err != nil {
+			return drivePlan{}, err
+		}
 	}
 	run := ansible.Play{Playbook: "replace_drive", Hosts: hosts, Inventory: inventory, Check: check, Args: []string{"-e", string(extra)}}
 	env := r.env

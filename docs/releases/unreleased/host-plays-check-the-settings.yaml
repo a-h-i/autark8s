@@ -11,6 +11,8 @@ body: |-
 
   A fault anywhere else in `autark8s.yaml` gives one warning line. A project that still has `observability.base_remote_url` goes on as before.
 
+  Every command that lists the clusters, hosts or vSwitches now stops when it can't read their folder under `topology/`, or when an entry there named `*.yaml` is not a file. The host commands did this already; others left such an entry out, or all of them.
+
   `host replace-drive` finds such a fault before it asks the host anything. Before, it first proved the mirror over SSH.
 custom:
   Title: |-

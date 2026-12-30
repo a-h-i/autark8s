@@ -230,29 +230,37 @@ func clusterOf(path string, root *yamledit.Node) (Cluster, error) {
 	return c, nil
 }
 
-// Clusters returns the names of the clusters the topology of the project at root has, sorted.
-func Clusters(root string) ([]string, error) { return fileNames(root, ClusterFile("", "*")) }
+// Clusters returns the names of the clusters the topology of the project at root has a file for, sorted.
+func Clusters(root string) ([]string, error) { return fileNames(root, ClusterFile("", "")) }
 
-// Hosts returns the names of the hosts the topology of the project at root has, sorted; a folder that can't be read is an error.
-func Hosts(root string) ([]string, error) {
-	if _, err := os.ReadDir(HostsDir(root)); err != nil && !errors.Is(err, os.ErrNotExist) {
-		return nil, err
-	}
-	return fileNames(root, HostFile("", "*"))
-}
+// Hosts returns the names of the hosts the topology of the project at root has a file for, sorted.
+func Hosts(root string) ([]string, error) { return fileNames(root, HostFile("", "")) }
 
 // VSwitchNames returns the names of the vSwitches the topology of the project at root has a file for, sorted.
-func VSwitchNames(root string) ([]string, error) { return fileNames(root, VSwitchFile("", "*")) }
+func VSwitchNames(root string) ([]string, error) { return fileNames(root, VSwitchFile("", "")) }
 
-// fileNames returns the names, without .yaml, of the files in the project at root that the pattern matches, sorted.
-func fileNames(root, pattern string) ([]string, error) {
-	files, err := fs.Glob(os.DirFS(root), pattern)
-	if err != nil {
+// fileNames returns the names, without .yaml, of the topology files beside the one at rel in the project at root, sorted. A folder that
+// is not there has none; one that can't be read is an error, and so is an entry that is neither a regular file nor a link to one.
+func fileNames(root, rel string) ([]string, error) {
+	folder := filepath.Dir(rel)
+	entries, err := os.ReadDir(filepath.Join(root, folder))
+	if err != nil && !errors.Is(err, os.ErrNotExist) {
 		return nil, err
 	}
-	names := make([]string, 0, len(files))
-	for _, file := range files {
-		names = append(names, strings.TrimSuffix(filepath.Base(file), ".yaml"))
+	var names []string
+	for _, entry := range entries {
+		name, ok := strings.CutSuffix(entry.Name(), ".yaml")
+		if !ok {
+			continue
+		}
+		info, err := os.Stat(filepath.Join(root, folder, entry.Name()))
+		if err != nil {
+			return nil, err
+		}
+		if !info.Mode().IsRegular() {
+			return nil, fmt.Errorf("%s: expected a regular file", filepath.ToSlash(filepath.Join(folder, entry.Name())))
+		}
+		names = append(names, name)
 	}
 	sort.Strings(names)
 	return names, nil
@@ -357,17 +365,17 @@ func OtherVSwitchIDs(read Reader, root, name string) ([]VSwitch, error) {
 
 // eachVSwitch decodes each vSwitch file but that of name.
 func eachVSwitch(read Reader, root, name string, decode func(*yamledit.Node, *VSwitch) error) ([]VSwitch, error) {
-	files, err := fs.Glob(os.DirFS(root), VSwitchFile("", "*"))
+	names, err := VSwitchNames(root)
 	if err != nil {
 		return nil, err
 	}
-	switches := make([]VSwitch, 0, len(files))
-	for _, f := range files {
-		path := filepath.Join(root, f)
-		if path == VSwitchFile(root, name) {
+	switches := make([]VSwitch, 0, len(names))
+	for _, n := range names {
+		if n == name {
 			continue
 		}
-		raw, err := readNamed(read, root, VSwitchKind, strings.TrimSuffix(filepath.Base(f), ".yaml"))
+		path := VSwitchFile(root, n)
+		raw, err := readNamed(read, root, VSwitchKind, n)
 		if err != nil {
 			return nil, err
 		}
