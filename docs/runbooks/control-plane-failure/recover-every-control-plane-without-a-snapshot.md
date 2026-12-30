@@ -1,14 +1,14 @@
 # Recovering every control plane without a snapshot
 
 - **The goal:** a cluster that lost every control plane, and has no snapshot, has them again: the API answers, every node is `Ready` and Flux applies the project's layers.
-- **Triggered by:** the VM and volumes of every control plane of the cluster are gone, and no snapshot exists. Their hosts answer, or are gone for good and [out of the project](remove-a-host-that-is-gone-for-good.md). Not sure? [A control plane has failed](../troubleshooting/control-plane-failed.md).
+- **Triggered by:** the VM and volumes of every control plane of the cluster are gone, and no snapshot exists. Their hosts answer, or are gone for good and [out of the project](../remove-a-host-that-is-gone-for-good.md). Not sure? [A control plane has failed](../../troubleshooting/control-plane-failed.md).
 - **Don't:** bootstrap before you have looked for a snapshot kept elsewhere. After `bootstrap` the old state does not come back, and with a snapshot the case is the page for a control plane with one.
 - **You lose:** everything that existed only in etcd: each volume's binding (the data stays on the worker's disk), the Secrets made in the cluster, and the certificates cert-manager issued with their Secrets. What the project holds comes back through Flux.
 - **Time:** about 15 minutes on a small cluster.
 
 If `talos/<cluster>/secrets.sops.yaml`, the cluster's Talos secrets bundle, or every age key that decrypts it is lost for good, the cluster cannot be recovered.
 
-**If a result is not what a step says, stop there.** Change nothing more, and keep every VM and disk: a worker's disk holds its volumes' data. If you are still in step 1, go back to [a control plane has failed](../troubleshooting/control-plane-failed.md) and answer its questions again. If they lead you back here, or from step 2 on where the step itself names no way on, there are no steps for your case yet: leave everything as it is.
+**If a result is not what a step says, stop there.** Change nothing more, and keep every VM and disk: a worker's disk holds its volumes' data. If you are still in step 1, go back to [a control plane has failed](../../troubleshooting/control-plane-failed.md) and answer its questions again. If they lead you back here, or from step 2 on where the step itself names no way on, there are no steps for your case yet: leave everything as it is.
 
 `<cluster>` is the cluster, `<cp>` its control plane, or the first by name if it had several, `<ip>` that one's address, `<worker>` a worker and `<worker-ip>` its address. An address is `10.32.<id>.<ip_last_octet>`, from `topology/clusters/<cluster>.yaml`. If a host's name doesn't resolve, use the `address` in its own file, `topology/hosts/<host>.yaml`.
 
@@ -49,7 +49,7 @@ export TALOSCONFIG="$(autark8s cluster talosconfig <cluster>)"
 
 If `kubernetes_version` is not what the last sync applied, the plan also updates each `talos_machine` in place and replaces each node's `terraform_data.config_iso`; that is expected.
 
-**After [removing a host that is gone for good](remove-a-host-that-is-gone-for-good.md)** this fits the plan too: a VM and disks created for a worker you moved, the network and Talos ISO created on a host new to the cluster, a change of the API's DNS records, and the `talos_machine` of a worker you dropped destroyed.
+**After [removing a host that is gone for good](../remove-a-host-that-is-gone-for-good.md)** this fits the plan too: a VM and disks created for a worker you moved, the network and Talos ISO created on a host new to the cluster, a change of the API's DNS records, and the `talos_machine` of a worker you dropped destroyed.
 
 The apply takes two to five minutes. **If it fails, stop.** If you come from [recreating a cluster](recreate-a-cluster.md), what that page says of a Kubernetes upgrade holds, and not the rest of this paragraph. Before it asks, sync says that it could not read the Kubernetes version of any node of the cluster: that is expected here. It checks nothing, and makes the control planes on the file's version: if a Kubernetes upgrade was not finished, `kubernetes_version` must be the version it was going to, since a kubelet must not be newer than an API server; finish the upgrade once the cluster is back.
 
@@ -93,7 +93,7 @@ talosctl -n <ip> etcd members
 ```
 
 - Expected: `ok`, and every control plane a member with `LEARNER` `false`. Repeat for up to five minutes.
-- **Still no answer after five minutes:** stop here. Don't bootstrap again, on this or another control plane, or run `cluster sync`. To see whether the way to the API is at fault, use only the checks under [Healthy](../troubleshooting/api-unreachable.md#healthy): they change nothing. Leave the rest of that page: there are no steps for this yet.
+- **Still no answer after five minutes:** stop here. Don't bootstrap again, on this or another control plane, or run `cluster sync`. To see whether the way to the API is at fault, use only the checks under [Healthy](../../troubleshooting/api-unreachable.md#healthy): they change nothing. Leave the rest of that page: there are no steps for this yet.
 
 ## 4. Bring the workers back
 
@@ -123,7 +123,7 @@ The command shows what it would do and asks. Expected, in this order: it install
 autark8s cluster bootstrap <cluster>
 ```
 
-**If it stopped halfway,** fix what its error names, then run this command again: it leaves alone what Flux manages already. [The bootstrap](create-a-cluster.md#4-the-bootstrap) has the usual causes. Never run step 3's `talosctl bootstrap` again.
+**If it stopped halfway,** fix what its error names, then run this command again: it leaves alone what Flux manages already. [The bootstrap](../create-a-cluster.md#4-the-bootstrap) has the usual causes. Never run step 3's `talosctl bootstrap` again.
 
 Inspect the cluster. Expected within thirty minutes: every node is `Ready` and every Kustomization is `True`. What else you find is yours to judge:
 
@@ -148,4 +148,4 @@ The cluster is recovered. What it lost, listed under "You lose", is yours to dea
 
 ## Where to go next
 
-- [What can't be recovered](../../design/secrets.md#6-what-cant-be-recovered): the passphrases and keys with no second copy.
+- [What can't be recovered](../../../design/secrets.md#6-what-cant-be-recovered): the passphrases and keys with no second copy.

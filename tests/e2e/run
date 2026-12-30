@@ -79,7 +79,7 @@
 #     replace   no plan replaces talos_cluster, a tainted one included
 #   lost3     runs cluster on a copy with three control planes on three hosts (tests/e2e/three.sh), destroys the VM and volumes of the first control
 #             plane by name, and makes it again with one sync, by the commands of
-#             docs/runbooks/replace-a-control-plane-while-etcd-has-quorum.md, with no restore, and judges:
+#             docs/runbooks/control-plane-failure/replace-a-control-plane-while-etcd-has-quorum.md, with no restore, and judges:
 #     quorum     before the loss, the page's quorum check goes on for two control planes, one of them etcd's leader
 #     loss       after the loss the two that are left pass the same check, the host lists nothing of the lost one, it answers no etcd status,
 #                the API answers, `cluster kubeconfig` reaches it and the node is not Ready
@@ -99,7 +99,7 @@
 #     alone      with that one recovered and leading alone, step 1 of the page says not to start them, and both are still off
 #             It also judges, with no break of its own, that the recovery pages' commands name both stopped VMs, and that their logs give the reason the page names.
 #   survivor  runs cluster on the same three control planes, loses two of them for good, the first by name among them, restores etcd on the one that is
-#             left and makes the lost ones again, by the commands of docs/runbooks/restore-etcd-after-quorum-is-lost.md, and judges:
+#             left and makes the lost ones again, by the commands of docs/runbooks/control-plane-failure/restore-etcd-after-quorum-is-lost.md, and judges:
 #     snapshot   the one that is left gives a snapshot without a leader, with a hash, a revision and a key count, and nothing in the cluster changes
 #     gone       the page's gate goes on only when no VM and no disk of the lost ones is left
 #     recover    etcd has one member and is healthy, and the API answers with a new kubeconfig
@@ -117,7 +117,7 @@
 #     dead       sync makes a plan once no dead host is in the project
 #     dropped    the dropped control planes are in neither the topology nor the cluster
 #   restore   runs cluster, then destroys the etcd data of the small cluster's only control plane and restores it from a snapshot by the
-#             commands of docs/runbooks/restore-etcd-after-quorum-is-lost.md, and judges:
+#             commands of docs/runbooks/control-plane-failure/restore-etcd-after-quorum-is-lost.md, and judges:
 #     down       after the wipe etcd waits without data and the API does not answer
 #     bootstrap  with etcd down, sync's dry run neither creates nor replaces talos_cluster, which would bootstrap a new etcd; it prints what the plan does
 #     recover    the API answers again after the recovery, and etcd has one member
@@ -130,7 +130,7 @@
 #     sync       a sync after the restore changes nothing
 #             The snapshot holds the cluster's Secrets: it stays in the run's runtime folder and goes with it, unless --keep.
 #   lost      runs cluster, then destroys the VM and the volumes of the small cluster's only control plane, makes it again on the same host
-#             from the project and recovers it from an etcd snapshot, by the commands of docs/runbooks/recover-every-control-plane-with-a-snapshot.md, and judges:
+#             from the project and recovers it from an etcd snapshot, by the commands of docs/runbooks/control-plane-failure/recover-every-control-plane-with-a-snapshot.md, and judges:
 #     down       step 1 of the page names the control plane while it runs, is shut off or has only its disk left, and nothing of it once it is gone; then the API does not answer
 #     bootstrap  sync's dry run makes the VM and its volumes again and neither creates nor replaces talos_cluster; after its apply etcd waits
 #     recover    the API answers after the recovery, and every control plane is a voting etcd member
@@ -146,7 +146,7 @@
 #             With --three the cluster has three control planes and loses all of them: the first is recovered, the others join it, and it judges too:
 #     join       etcd has a voting member on each control plane, and each answers and names one leader
 #   rebuild   runs cluster, then destroys the VM and the volumes of the small cluster's only control plane and, with no snapshot, makes the
-#             cluster usable again from the project, by the commands of docs/runbooks/recover-every-control-plane-without-a-snapshot.md, and judges:
+#             cluster usable again from the project, by the commands of docs/runbooks/control-plane-failure/recover-every-control-plane-without-a-snapshot.md, and judges:
 #     down       step 1 of the page names the control plane while it runs, is shut off or has only its disk left, and nothing of it once it is gone; then the API does not answer
 #     bootstrap  sync's dry run makes the VM again and neither creates nor replaces talos_cluster; after its apply etcd waits
 #     etcd       the API answers after `talosctl bootstrap`, and every control plane is a voting etcd member
@@ -159,7 +159,7 @@
 #     sync       a sync after the rebuild changes nothing
 #             --three is as for lost, with join.
 #             With --one-left the second control plane by name is left, with an etcd that has no data or one whose file is broken, and
-#             docs/runbooks/recreate-a-cluster.md, which wipes it, comes first. It judges too:
+#             docs/runbooks/control-plane-failure/recreate-a-cluster.md, which wipes it, comes first. It judges too:
 #     left       the page goes on for that etcd, saves the broken one's file, and after its wipe etcd waits
 #   deadhost  runs cluster on a copy with three control planes, one of them and the worker on small-host, cuts that server's power for good, and
 #             brings the cluster back on the other hosts by the commands of docs/runbooks/remove-a-host-that-is-gone-for-good.md, and judges:
@@ -174,7 +174,7 @@
 #     settled    a sync after that changes nothing
 #     object     a ConfigMap made just before the loss is there
 #   deadhost-snapshot  the same for a cluster whose only control plane and one of two workers are on the dead host, with a snapshot: that worker is
-#             dropped, and docs/runbooks/recover-every-control-plane-with-a-snapshot.md follows. It judges the above but object, and as lost does:
+#             dropped, and docs/runbooks/control-plane-failure/recover-every-control-plane-with-a-snapshot.md follows. It judges the above but object, and as lost does:
 #     dropped    the dropped worker is no node of the cluster
 #     object, marker, secret, claim  what the snapshot held is back, and what came after it is gone
 #   deadhost-no-snapshot  the same for a cluster whose only control plane is on the dead host, with no snapshot: docs/runbooks/
