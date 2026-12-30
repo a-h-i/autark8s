@@ -200,7 +200,7 @@ func (v *VSwitch) remember(path string) ([]byte, error) {
 	return raw, nil
 }
 
-// RemoveClusters takes each listed cluster out, with its addresses; it opens no other topology file.
+// RemoveClusters takes each listed cluster out, with its addresses, without judging what it takes out; it opens no other topology file.
 func (v *VSwitch) RemoveClusters(clusters ...string) (ClusterChange, error) {
 	for _, c := range clusters {
 		if err := topology.CheckName(topology.ClusterKind, c); err != nil {
@@ -217,12 +217,9 @@ func (v *VSwitch) RemoveClusters(clusters ...string) (ClusterChange, error) {
 			change.Unlisted = append(change.Unlisted, c)
 		}
 	}
-	// Before the part's check, so that a bad address is refused without being printed.
+	// Before the removal, so that a bad address is refused without being printed.
 	released, err := v.released(change.Removed)
 	if err != nil {
-		return ClusterChange{}, err
-	}
-	if err := v.checkClusters(); err != nil {
 		return ClusterChange{}, err
 	}
 	change.Released = released
@@ -230,7 +227,26 @@ func (v *VSwitch) RemoveClusters(clusters ...string) (ClusterChange, error) {
 		v.root.Get("clusters", c).Remove()
 		v.changed = true
 	}
+	if err := v.checkWhatStays(); err != nil {
+		return ClusterChange{}, err
+	}
 	return change, nil
+}
+
+// checkWhatStays refuses a fault in the clusters that a removal leaves.
+func (v *VSwitch) checkWhatStays() error {
+	if !v.changed {
+		return v.checkClusters()
+	}
+	// On the nodes, whose lines are those of the file as it was read.
+	if err := topology.CheckNodes(v.root.Get("clusters")); err != nil {
+		return fmt.Errorf("%s: %w", v.rel, err)
+	}
+	text, err := v.yaml.Bytes()
+	if err != nil {
+		return fmt.Errorf("%s: %w", v.rel, err)
+	}
+	return topology.CheckParts(v.rel, text, "clusters")
 }
 
 // Check is what Save refuses, without writing.
@@ -298,19 +314,19 @@ func (v *VSwitch) released(clusters []string) ([]Released, error) {
 // noFile reports whether a lookup's error says that the file is not there.
 func noFile(err error) bool { return errors.Is(err, fs.ErrNotExist) }
 
-// addressBlocks returns the entry's addresses as written, and false when one is not one the schema takes.
+// addressBlocks returns the entry's addresses as written, and false when one is not one the schema takes; an entry with no list of them has none.
 func addressBlocks(entry *yamledit.Node) ([]string, bool) {
-	var written struct {
-		Addresses []struct{ IP, Prefix any }
+	var written map[string]any
+	if entry.Decode(&written) != nil {
+		return nil, true
 	}
-	if err := entry.Decode(&written); err != nil {
-		return nil, false
-	}
+	list, _ := written["addresses"].([]any)
 	var blocks []string
-	for _, a := range written.Addresses {
-		text, isText := a.IP.(string)
+	for _, item := range list {
+		a, _ := item.(map[string]any)
+		text, isText := a["ip"].(string)
 		ip, err := netip.ParseAddr(text)
-		prefix, isWhole := wholeNumber(a.Prefix)
+		prefix, isWhole := wholeNumber(a["prefix"])
 		if !isText || err != nil || !ip.Is4() || !isWhole || prefix < 0 || prefix > 32 {
 			return nil, false
 		}

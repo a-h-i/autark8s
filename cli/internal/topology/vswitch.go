@@ -69,6 +69,11 @@ func CheckNoIndirection(raw []byte, parts ...string) error {
 			nodes = append(nodes, root.Get(part))
 		}
 	}
+	return CheckNodes(nodes...)
+}
+
+// CheckNodes is CheckNoIndirection for values of a vSwitch file that is read already.
+func CheckNodes(nodes ...*yamledit.Node) error {
 	for _, node := range nodes {
 		if line := node.Indirect(); line > 0 {
 			return &RuleError{fmt.Sprintf("invalid vSwitch YAML at line %d: nulls, aliases and merges are unsafe for clusters or provider fields", line)}

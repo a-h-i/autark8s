@@ -359,6 +359,47 @@ func TestAFaultInTheClustersRefusesAndWritesNothing(t *testing.T) {
 	}
 }
 
+func TestARemovalDoesNotJudgeWhatItRemoves(t *testing.T) {
+	const start = "name: ingress\nclusters:\n  ci: &plain {addresses: []}\n  production: "
+	for name, entry := range map[string]string{
+		"an unknown key":               "{addresses: [], note: x}",
+		"an unknown key in an address": "{addresses: [{ip: 192.0.2.3, prefix: 32, note: x}]}",
+		"no addresses":                 "{}",
+		"addresses that are no list":   "{addresses: none}",
+		"an entry that is no map":      "5",
+		"a null":                       "",
+		"an alias of an entry":         "*plain",
+	} {
+		root := switchProject(t, map[string]string{"ingress": start + entry + "\n"})
+		if _, err := remove(root, "ingress", "production"); err != nil {
+			t.Errorf("%s: %v", name, err)
+			continue
+		}
+		if got := listed(t, root, "ingress"); !reflect.DeepEqual(got, map[string]string{"ci": ""}) {
+			t.Errorf("%s: the file lists %q", name, got)
+		}
+	}
+}
+
+func TestARemovalRefusesAFaultInAnEntryThatStays(t *testing.T) {
+	const prefix = "topology/vswitches/ingress.yaml"
+	for name, c := range map[string]struct{ raw, want string }{
+		"an unknown key": {"name: ingress\nclusters:\n  ci: {addresses: [], note: x}\n  production: {addresses: []}\n",
+			prefix + ":\n  - at '/clusters/ci': additional properties 'note' not allowed"},
+		"an alias of the removed entry": {"name: ingress\nclusters:\n  production: &a {addresses: []}\n  ci: *a\n",
+			prefix + ": invalid vSwitch YAML at line 4: nulls, aliases and merges are unsafe for clusters or provider fields"},
+	} {
+		root := switchProject(t, map[string]string{"ingress": c.raw})
+		_, err := remove(root, "ingress", "production")
+		if err == nil || err.Error() != c.want {
+			t.Errorf("%s: %v, want %q", name, err, c.want)
+		}
+		if got := switchText(t, root, "ingress"); got != c.raw {
+			t.Errorf("%s: rewrote the file:\n%s", name, got)
+		}
+	}
+}
+
 func TestAFaultOutsideTheClustersWarnsAndDoesNotStop(t *testing.T) {
 	const end = ": run `autark8s check`"
 	const start = "warning: this command does not use what is wrong in topology/vswitches/ingress.yaml"

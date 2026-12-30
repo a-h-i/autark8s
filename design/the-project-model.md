@@ -102,7 +102,7 @@ A cluster, a host and a vSwitch are each a file under `topology/`, and the file 
 The two commands take the vSwitch from the facade, `cli/internal/model`, change it in memory and save it. `hetzner vswitch sync` saves through a writer of its own (`cli/internal/project/switch_refresh.go`), and only it binds a `provider_id`. Both replace the file only while it is the one that was read, and `model` also refuses when a cluster file or another vSwitch file it decided from has changed.
 
 - **The file is written anew** by the YAML layer, `cli/internal/yamledit`, which promises nothing about spacing, blank lines or comments.
-- **The rules are `topology`'s.** A fault in `clusters`, such as an alias, a null or what the schema refuses, stops the change before it is made and the save after it. So does a field at the top of the file that the schema does not know, at the save.
+- **The rules are `topology`'s.** A fault in `clusters`, such as an alias, a null or what the schema refuses, stops the change and the save. `remove` judges only the entries it leaves, so it takes out a faulty one, but still refuses an address it would have to print that is not one. So does a field at the top of the file that the schema does not know, at the save.
 - **A fault nothing used only warns,** in one line on stderr before the write: in the vSwitch's `vlan`, `provider_id` or `subnets`, and for `add` in the other vSwitch files and the named cluster files. The line points at `autark8s check`, and names the fault itself where `check` does not list it.
 - **Neither command asks whether an address is inside a subnet.** The OpenTofu module does ([rule A3](../docs/project/topology.md)).
 
