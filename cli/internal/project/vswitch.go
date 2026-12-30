@@ -7,7 +7,6 @@ import (
 	"bytes"
 	_ "embed"
 	"fmt"
-	"slices"
 	"text/template"
 
 	"github.com/a-h-i/autark8s/cli/internal/topology"
@@ -30,7 +29,7 @@ func ValidVLAN(vlan int) bool { return vlan >= minVLAN && vlan <= maxVLAN }
 // VSwitch is what a vSwitch's starter topology file is written from.
 type VSwitch struct {
 	ID       int
-	Subnets  []Subnet
+	Subnets  []topology.Subnet
 	Name     string
 	VLAN     int // 0 takes the lowest VLAN no vSwitch has.
 	Clusters []string
@@ -44,40 +43,7 @@ func (v VSwitch) validate() error {
 	case v.VLAN != 0 && !ValidVLAN(v.VLAN):
 		return fmt.Errorf("vlan %d: must be %d to %d", v.VLAN, minVLAN, maxVLAN)
 	}
-	return checkNewClusters(v.Clusters)
-}
-
-// checkNewClusters refuses, name by name, one that is no cluster's or is named twice.
-func checkNewClusters(clusters []string) error {
-	for i, c := range clusters {
-		if err := topology.CheckName(topology.ClusterKind, c); err != nil {
-			return err
-		}
-		if slices.Contains(clusters[:i], c) {
-			return fmt.Errorf("cluster %s is named twice", c)
-		}
-	}
-	return nil
-}
-
-// checkClustersExist refuses the first cluster the project has no file for.
-func checkClustersExist(root string, clusters []string) error {
-	for _, c := range clusters {
-		if _, err := topology.ReadCluster(root, c); err != nil {
-			return err
-		}
-	}
-	return nil
-}
-
-// checkNotOn refuses the first of the clusters that the vSwitch lists.
-func checkNotOn(other topology.VSwitch, clusters []string) error {
-	for _, c := range clusters {
-		if len(topology.SwitchesListing([]topology.VSwitch{other}, c)) > 0 {
-			return fmt.Errorf("cluster %s is on vSwitch %s already", c, other.Name)
-		}
-	}
-	return nil
+	return topology.CheckNewClusters(v.Clusters)
 }
 
 // AddVSwitch writes the vSwitch's starter topology file into the project at root: its VLAN and the
@@ -86,7 +52,7 @@ func AddVSwitch(root string, v VSwitch) (string, error) {
 	if err := v.validate(); err != nil {
 		return "", err
 	}
-	if err := checkClustersExist(root, v.Clusters); err != nil {
+	if err := topology.CheckClustersExist(root, v.Clusters); err != nil {
 		return "", err
 	}
 	others, err := topology.VSwitches(root)
@@ -102,7 +68,7 @@ func AddVSwitch(root string, v VSwitch) (string, error) {
 			return "", fmt.Errorf("provider_id %d already belongs to %s", v.ID, other.Name)
 		}
 		vlans[other.VLAN] = other.Name
-		if err := checkNotOn(other, v.Clusters); err != nil {
+		if err := topology.CheckNotOn(other, v.Clusters); err != nil {
 			return "", err
 		}
 	}

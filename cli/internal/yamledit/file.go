@@ -200,6 +200,35 @@ func (n *Node) Decode(v any) error {
 	return quiet(n.raw.Load(v, options))
 }
 
+// Text is the value as text, and false when it is not a string.
+func (n *Node) Text() (string, bool) {
+	if !n.Exists() {
+		return "", false
+	}
+	v := deref(n.raw)
+	return v.Value, v.Kind == yaml.ScalarNode && v.ShortTag() == "!!str"
+}
+
+// Indirect is the line of the first null, alias or merge at or inside this value, or 0.
+func (n *Node) Indirect() int {
+	if !n.Exists() {
+		return 0
+	}
+	return indirect(n.raw)
+}
+
+func indirect(n *yaml.Node) int {
+	if n.Kind == yaml.AliasNode || n.Tag == "!!merge" || n.Kind == yaml.ScalarNode && isNull(n) {
+		return n.Line
+	}
+	for _, child := range n.Content {
+		if line := indirect(child); line > 0 {
+			return line
+		}
+	}
+	return 0
+}
+
 // Set puts value at the path of keys, or here without one, adding the maps it lacks; float64(1) is written as 1.
 func (n *Node) Set(value any, keys ...string) {
 	if at := n.make(keys, true); at != nil {

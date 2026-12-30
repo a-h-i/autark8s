@@ -13,14 +13,16 @@ import (
 	"syscall"
 )
 
-type switchFile struct {
+// HeldFile is a file read to be replaced, only while it is still the one that was read.
+type HeldFile struct {
 	Path     string
 	file     *os.File
 	original []byte
 	dir      string
 }
 
-func openDeclaration(path string) (*switchFile, error) {
+// HoldFile reads the regular file at path, which has no other name, and holds it.
+func HoldFile(path string) (*HeldFile, error) {
 	f, err := os.OpenFile(path, os.O_RDONLY|syscall.O_NOFOLLOW|syscall.O_NONBLOCK, 0)
 	if err != nil {
 		return nil, err
@@ -35,18 +37,18 @@ func openDeclaration(path string) (*switchFile, error) {
 		f.Close()
 		return nil, err
 	}
-	return &switchFile{Path: path, file: f, original: raw}, nil
+	return &HeldFile{Path: path, file: f, original: raw}, nil
 }
 
-func (f *switchFile) Close() {
+func (f *HeldFile) Close() {
 	f.file.Close()
 	if f.dir != "" {
 		os.Remove(f.dir)
 	}
 }
 
-func (f *switchFile) check(path string) error {
-	current, err := openDeclaration(path)
+func (f *HeldFile) check(path string) error {
+	current, err := HoldFile(path)
 	if err != nil {
 		return err
 	}
@@ -65,7 +67,7 @@ func (f *switchFile) check(path string) error {
 	return nil
 }
 
-func (f *switchFile) Prepare() error {
+func (f *HeldFile) Prepare() error {
 	if err := f.check(f.Path); err != nil {
 		return err
 	}
@@ -86,7 +88,7 @@ func (f *switchFile) Prepare() error {
 	return os.Remove(link)
 }
 
-func (f *switchFile) replace(data []byte) error {
+func (f *HeldFile) replace(data []byte) error {
 	if f.dir == "" {
 		return errors.New("declaration was not prepared")
 	}
@@ -114,7 +116,7 @@ func (f *switchFile) replace(data []byte) error {
 	return f.finishClaim(old, staged, data != nil)
 }
 
-func (f *switchFile) finishClaim(old, staged string, save bool) error {
+func (f *HeldFile) finishClaim(old, staged string, save bool) error {
 	restore := func(cause error) error {
 		if err := os.Link(old, f.Path); err != nil {
 			return fmt.Errorf("%w, recover %s manually: %w", cause, old, err)
@@ -138,4 +140,18 @@ func (f *switchFile) finishClaim(old, staged string, save bool) error {
 	return nil
 }
 
-func (f *switchFile) Remove() error { return f.replace(nil) }
+func (f *HeldFile) Remove() error { return f.replace(nil) }
+
+// Content is the file as it was read.
+func (f *HeldFile) Content() []byte { return f.original }
+
+// Write replaces the file with data, unless it changed since it was read.
+func (f *HeldFile) Write(data []byte) error {
+	if err := f.Prepare(); err != nil {
+		return err
+	}
+	return f.replace(data)
+}
+
+// Unchanged refuses a file that changed since it was read.
+func (f *HeldFile) Unchanged() error { return f.check(f.Path) }

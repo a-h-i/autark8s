@@ -22,8 +22,8 @@ func TestInvalidYAMLNamesTheParsersLineAndNoValue(t *testing.T) {
 	for raw, want := range map[string]string{
 		"name: a\nprivate-marker: x: y\n":               "invalid YAML near line 2",
 		"name: a\nprivate-marker: 1\nprivate-marker: 2": "invalid YAML near line 3",
-		"name: a\nb: *private-marker\n":                 "invalid YAML",
-		"name: a\n'line 7: private-marker': *line\n":    "invalid YAML",
+		"name: a\nb: *private-marker\n":                 "invalid YAML near line 2",
+		"name: a\n'line 7: private-marker': *line\n":    "invalid YAML near line 2",
 	} {
 		_, err := Validate("topology/hosts/a.yaml", []byte(raw))
 		if want = "topology/hosts/a.yaml: " + want; err == nil || err.Error() != want {
@@ -78,9 +78,10 @@ func TestAFileHoldsOneYAMLDocument(t *testing.T) {
 		if _, err := Validate(path, []byte("---\n"+doc)); err != nil {
 			t.Errorf("one document after a ---: %v", err)
 		}
-		for _, second := range []string{doc, "private-marker: [", ""} {
+		broken := map[string]string{"topology/vswitches/sw.yaml": "6", "autark8s.yaml": "4"}[path]
+		for second, said := range map[string]string{doc: "expected one YAML document", "": "expected one YAML document", "private-marker: [": "invalid YAML near line " + broken} {
 			_, err := Validate(path, []byte(doc+"---\n"+second))
-			if want := path + ": expected one YAML document"; err == nil || err.Error() != want {
+			if want := path + ": " + said; err == nil || err.Error() != want {
 				t.Errorf("second document %q: got %v, want %q", second, err, want)
 			}
 		}

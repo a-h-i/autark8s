@@ -8,7 +8,6 @@ import (
 	"bytes"
 	"errors"
 	"fmt"
-	"io"
 	"maps"
 	"path/filepath"
 	"regexp"
@@ -18,9 +17,9 @@ import (
 
 	"github.com/santhosh-tekuri/jsonschema/v6"
 	"github.com/santhosh-tekuri/jsonschema/v6/kind"
-	"gopkg.in/yaml.v3"
 
 	"github.com/a-h-i/autark8s/cli/internal/check/home"
+	"github.com/a-h-i/autark8s/cli/internal/yamledit"
 )
 
 var schemas = map[string]func() (*jsonschema.Schema, error){
@@ -32,6 +31,14 @@ var schemas = map[string]func() (*jsonschema.Schema, error){
 
 // schema gives the shipped schema, or only its rules for the named fields.
 func schema(name string, fields ...string) func() (*jsonschema.Schema, error) {
+	if len(fields) == 0 {
+		return compile(name, nil)
+	}
+	return compile(name, func(doc map[string]any) { narrow(doc, fields) })
+}
+
+// compile gives the shipped schema, as change leaves it when there is one.
+func compile(name string, change func(map[string]any)) func() (*jsonschema.Schema, error) {
 	return sync.OnceValues(func() (*jsonschema.Schema, error) {
 		path := "share/schemas/" + name + ".schema.json"
 		raw, err := home.FS.ReadFile(path)
@@ -42,8 +49,8 @@ func schema(name string, fields ...string) func() (*jsonschema.Schema, error) {
 		if err != nil {
 			return nil, err
 		}
-		if len(fields) > 0 {
-			narrow(doc.(map[string]any), fields)
+		if change != nil {
+			change(doc.(map[string]any))
 		}
 		c := jsonschema.NewCompiler()
 		c.UseLoader(jsonschema.SchemeURLLoader{})
@@ -109,13 +116,15 @@ func validate(path string, raw []byte, schema func() (*jsonschema.Schema, error)
 		return nil, fmt.Errorf("%s: %w", path, err)
 	}
 	var value any
-	decoder := yaml.NewDecoder(bytes.NewReader(raw))
-	err = decoder.Decode(&value)
+	file, err := yamledit.Parse(raw)
+	if err == nil {
+		err = file.Docs()[0].Decode(&value)
+	}
 	wrongName := checkWritten(path, value, raw)
-	if err != nil && err != io.EOF {
+	if err != nil {
 		return nil, errors.Join(wrongName, fmt.Errorf("%s: invalid YAML%s", path, NearLine(err)))
 	}
-	if decoder.Decode(new(yaml.Node)) != io.EOF {
+	if len(file.Docs()) > 1 {
 		return nil, errors.Join(wrongName, fmt.Errorf("%s: expected one YAML document", path))
 	}
 	if err := s.Validate(value); err != nil {
@@ -169,7 +178,7 @@ func NameAlone(err error) error {
 	return err
 }
 
-var parserLine = regexp.MustCompile(`^yaml: (?:unmarshal errors:\n  )?line (\d+): `)
+var parserLine = regexp.MustCompile(`^yaml: (?:unmarshal errors:\n  |cannot read )?line (\d+)(?:: |$)`)
 
 // NearLine returns " near line N" with the line a YAML error starts with, or nothing. The rest of the error can quote the file.
 func NearLine(err error) string {

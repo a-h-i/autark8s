@@ -19,6 +19,8 @@ import (
 	"strings"
 
 	"gopkg.in/yaml.v3"
+
+	"github.com/a-h-i/autark8s/cli/internal/yamledit"
 )
 
 // ClusterFile is the path of the cluster's topology file in the project at root.
@@ -152,8 +154,13 @@ func (c Cluster) FirstControlPlane() (Node, error) {
 
 // ReadCluster reads the topology file of the cluster in the project at root.
 func ReadCluster(root, cluster string) (Cluster, error) {
+	return ReadClusterFrom(os.ReadFile, root, cluster)
+}
+
+// ReadClusterFrom is ReadCluster with the file's content taken from read.
+func ReadClusterFrom(read Reader, root, cluster string) (Cluster, error) {
 	path := ClusterFile(root, cluster)
-	raw, err := ReadNamed(root, ClusterKind, cluster)
+	raw, err := readNamed(read, root, ClusterKind, cluster)
 	if errors.Is(err, os.ErrNotExist) {
 		return Cluster{}, fmt.Errorf("the project has no cluster %s (%s)", cluster, path)
 	} else if err != nil {
@@ -191,6 +198,9 @@ func ParseCluster(path string, raw []byte) (Cluster, error) {
 	if err := yaml.Unmarshal(raw, &file); err != nil {
 		return Cluster{}, fmt.Errorf("%s: %w", path, err)
 	}
+	if err := checkEveryDocument(path, raw); err != nil {
+		return Cluster{}, err
+	}
 	c := Cluster{Name: file.Name, ID: file.ID, APIHostname: file.APIHostname, KubernetesVersion: file.Kubernetes, Hosts: file.Hosts, DNS: file.DNS, Pools: make([]string, 0, len(file.NodePools)), path: path}
 	if file.Telemetry.Kind != 0 {
 		c.telemetry = &file.Telemetry
@@ -213,6 +223,14 @@ func ParseCluster(path string, raw []byte) (Cluster, error) {
 	sort.Slice(c.Nodes, func(i, j int) bool { return c.Nodes[i].Name < c.Nodes[j].Name })
 	sort.Strings(c.Pools)
 	return c, nil
+}
+
+// checkEveryDocument refuses a broken document after the one that is decoded: CheckFile passes it, whatever its name says.
+func checkEveryDocument(path string, raw []byte) error {
+	if _, err := yamledit.Parse(raw); err != nil {
+		return fmt.Errorf("%s: invalid YAML%s", path, NearLine(err))
+	}
+	return nil
 }
 
 // Clusters returns the names of the clusters the topology of the project at root has, sorted.
@@ -331,6 +349,9 @@ func ReadHost(root, host string) (Host, error) {
 	if err := yaml.Unmarshal(raw, &file); err != nil {
 		return Host{}, fmt.Errorf("%s: %w", HostFile(root, host), err)
 	}
+	if err := checkEveryDocument(HostFile(root, host), raw); err != nil {
+		return Host{}, err
+	}
 	h := Host{Address: file.Address, CPUs: file.CPUs, Storage: file.Storage, DriveTypes: make(map[string]string, len(file.Hardware.Drives))}
 	if h.Storage != nil {
 		h.VolumeGroups = slices.Sorted(maps.Keys(h.Storage.VolumeGroups))
@@ -388,7 +409,10 @@ func SwitchesListing(switches []VSwitch, cluster string) []string {
 }
 
 // VSwitches reads the vSwitch files of the project at root, sorted by file name.
-func VSwitches(root string) ([]VSwitch, error) {
+func VSwitches(root string) ([]VSwitch, error) { return OtherVSwitches(os.ReadFile, root, "") }
+
+// OtherVSwitches is VSwitches with each file's content taken from read, and without the vSwitch of that name, whose file it does not read.
+func OtherVSwitches(read Reader, root, name string) ([]VSwitch, error) {
 	files, err := fs.Glob(os.DirFS(root), VSwitchFile("", "*"))
 	if err != nil {
 		return nil, err
@@ -396,6 +420,9 @@ func VSwitches(root string) ([]VSwitch, error) {
 	switches := make([]VSwitch, 0, len(files))
 	for _, f := range files {
 		path := filepath.Join(root, f)
+		if path == VSwitchFile(root, name) {
+			continue
+		}
 		var file struct {
 			ProviderID int    `yaml:"provider_id"`
 			Name       string `yaml:"name"`
@@ -404,11 +431,15 @@ func VSwitches(root string) ([]VSwitch, error) {
 				Addresses []AddressBlock `yaml:"addresses"`
 			} `yaml:"clusters"`
 		}
-		raw, err := ReadNamed(root, VSwitchKind, strings.TrimSuffix(filepath.Base(f), ".yaml"))
+		raw, err := readNamed(read, root, VSwitchKind, strings.TrimSuffix(filepath.Base(f), ".yaml"))
 		if err != nil {
 			return nil, err
 		}
-		if err := yaml.Unmarshal(raw, &file); err != nil {
+		document, err := yamledit.Parse(raw)
+		if err == nil {
+			err = document.Docs()[0].Decode(&file)
+		}
+		if err != nil {
 			return nil, fmt.Errorf("%s: %w", path, err)
 		}
 		v := VSwitch{Path: path, ProviderID: file.ProviderID, Name: file.Name, VLAN: file.VLAN, Clusters: make(map[string]bool, len(file.Clusters)), Blocks: make(map[string][]AddressBlock, len(file.Clusters))}
