@@ -8,9 +8,12 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"os"
+	"os/signal"
 	"path/filepath"
 	"slices"
 	"strings"
+	"syscall"
 	"time"
 
 	"github.com/spf13/cobra"
@@ -47,15 +50,16 @@ func syncCommand() *cobra.Command {
 			"The DNS is what `dns` in `autark8s.yaml` and in the cluster's topology file state: the cluster's infra zone `<cluster>.<dns.infra.zone>` with its delegation and the record of `api_hostname`, the app zones in its `dns.app_zones`, and the grants of its `dns.writers`. " +
 			"Each provider's driver, `autark8s-dns-<driver>`, makes them with the credentials of `dns.providers.<name>.credentials`, decrypted into memory. " +
 			"It writes a TXT marker beside each record it makes, marks an existing unmarked record whose values match what the cluster wants, and changes or deletes only the records its markers say are the cluster's. It never deletes a zone, and it refuses an OpenTofu plan that deletes a DNS resource it didn't make; apply that by hand with `autark8s cluster tofu <cluster> -- apply`. " +
-			"Where a driver lacks a capability, the dry run says what it does in its place. The DNS is made before the files are written and the plan applied.\n\n" +
+			"Where a driver lacks a capability, the dry run says what it does in its place. The DNS is made after an upgrade, and before the files are written and the plan applied.\n\n" +
 			"A `dns.tf` in the cluster's OpenTofu root cannot be used alongside `dns.infra.provider`: `cluster sync` refuses before decrypting credentials, changing DNS, writing files, or running OpenTofu, and names the `v0.2` migration runbook and the manual `state rm` step. Without `dns.infra.provider`, a cluster's own `dns.tf` and its OpenTofu state stay untouched.\n\n" +
-			"In a terminal it asks before it changes anything; elsewhere it changes nothing without `--apply`. " +
-			"It writes the files, then applies the plan it showed; the files stay written when the apply fails. Commit and push them, and Flux applies them.\n\n" +
+			"In a terminal it asks before it changes anything; elsewhere it changes nothing without `--apply`. Where it would upgrade, though, `talosctl`'s dry run comes before the question: with or without `--apply`, and whatever you answer, it pulls the new images onto every node and applies each control plane's machine config again. " +
+			"It upgrades Kubernetes where it must, then writes the files and applies the plan it showed; the files stay written when the apply fails. Commit and push them, and Flux applies them.\n\n" +
 			"When the last data disk goes, TopoLVM goes with it. The dry run names that, and lists the TopoLVM volumes the cluster still holds when it can read them. " +
 			"It names it too when trust-manager comes or goes.\n\n" +
-			"When OpenTofu's plan makes a node, added or made again, or changes a node's machine config beyond the Kubernetes version, sync reads from each node's machine config which version it names, and holds Kubernetes's version skew policy; a new cluster, and any other plan, asks no node. " +
-			"It refuses a made node whose kubelet would be a minor newer than an API server, or more than three minors older, a made control plane that would be a minor older than a running kubelet or whose API server would be more than one minor from another, and a changed machine config of a node on another minor than `kubernetes_version`: nothing of the plan is applied, and `autark8s cluster upgrade <cluster>` upgrades in order. " +
-			"Within a minor it refuses nothing, and says before it asks which nodes the plan also moves to the file's version. A node that does not answer within 20 seconds is named and not checked; with none answering, sync says so and refuses nothing.\n\n" +
+			"Sync also upgrades Kubernetes. On every run of a cluster that exists it reads from each node's machine config which version it names, a node the plan makes aside. Where only the upgrade keeps the cluster from `kubernetes_version`, because the plan gives no node the version or changes a node's config while one is a minor behind, sync upgrades first, as `autark8s cluster upgrade <cluster>` does, with `talosctl`'s dry run, checks and listing, and then applies the plan it showed. " +
+			"It asks one question for both, and `--apply` does both without asking. A plan with nothing to apply upgrades too. When the upgrade fails or is interrupted, nothing of the plan is applied, and sync says how to carry on: with `autark8s cluster upgrade <cluster>`, then another sync. " +
+			"It starts no upgrade beside a lost node or without etcd's quorum, never goes back a version and skips no minor. " +
+			"Where it does not upgrade, it refuses a plan that breaks Kubernetes's version skew policy and says the way on; within a minor it refuses nothing, and says which nodes the plan also moves to the file's version. A node that does not answer within 20 seconds is named and not checked; with none answering, sync says so, and neither refuses nor upgrades.\n\n" +
 			"A data disk or a node you remove from the topology loses its volumes when the plan is applied. Before it asks, the command lists each volume the plan deletes or replaces.\n\n" +
 			"`--check` and `--files-only` run no OpenTofu and need no cluster, so the `repo` role can use them. They leave `kubernetes-ca.crt` as it is, and make no DNS. " +
 			"Both ask the DNS providers' drivers, without their credentials, so the drivers must be installed; `--check` refuses DNS that needs a capability a driver lacks. " +
@@ -216,7 +220,7 @@ type sync struct {
 }
 
 func (s sync) run() error {
-	ctx, out, errOut := s.cmd.Context(), s.cmd.OutOrStdout(), s.cmd.ErrOrStderr()
+	ctx, out := s.cmd.Context(), s.cmd.OutOrStdout()
 	for _, c := range s.files.Changes {
 		fmt.Fprintf(out, "would %s %s\n", c.Action, c.Path)
 	}
@@ -278,11 +282,24 @@ func (s sync) run() error {
 	if err != nil {
 		return s.withoutPlan(err)
 	}
-	if err := s.holdSkew(ctx, private, plan.Machines()); err != nil {
+	cluster, err := topology.ReadCluster(s.env.Root(), s.cluster)
+	if err != nil {
+		return err
+	}
+	planned := plannedNodes(plan.Machines())
+	skew, err := s.holdSkew(ctx, private, cluster, plan.Machines().NewCluster, planned)
+	if err != nil {
 		return err
 	}
 	s.nameDeleted(plan.DeletedVolumes())
-	if !vmChanges && len(s.files.Changes) == 0 && dnsPlan.Empty() {
+	changes := vmChanges || len(s.files.Changes) > 0 || !dnsPlan.Empty()
+	apply := func() error {
+		return s.apply(ctx, root, planFile, vmChanges, dnsPlan)
+	}
+	if skew.Upgrades() {
+		return s.upgradeFirst(ctx, private, cluster, skew, nothing, changes, apply)
+	}
+	if !changes {
 		fmt.Fprintf(out, "%s matches its topology: %s\n", s.cluster, nothing)
 		return nil
 	}
@@ -294,7 +311,12 @@ func (s sync) run() error {
 	if !yes {
 		return nil
 	}
+	return apply()
+}
 
+// apply makes the plan's changes: the DNS, the files, then OpenTofu's.
+func (s sync) apply(ctx context.Context, root tofu.Root, planFile string, vmChanges bool, dnsPlan dns.Plan) error {
+	out, errOut := s.cmd.OutOrStdout(), s.cmd.ErrOrStderr()
 	if err := dnsPlan.Apply(ctx, out); err != nil {
 		return err
 	}
@@ -307,10 +329,88 @@ func (s sync) run() error {
 	if !vmChanges {
 		return nil
 	}
-	if root, err = root.WithCertificate(ctx); err != nil {
+	root, err := root.WithCertificate(ctx)
+	if err != nil {
 		return err
 	}
 	return root.Apply(ctx, planFile, out, errOut)
+}
+
+// upgradeFirst upgrades the cluster's Kubernetes, as cluster upgrade does but with sync's one question, and then makes the
+// plan's changes; a plan with no change is the upgrade alone.
+func (s sync) upgradeFirst(ctx context.Context, private string, cluster topology.Cluster, skew upgrade.Skew, nothing string, changes bool, apply func() error) error {
+	out := s.cmd.OutOrStdout()
+	// A reader of the output that is gone must not end the command before talosctl does.
+	broken := make(chan os.Signal, 1)
+	signal.Notify(broken, syscall.SIGPIPE)
+	defer signal.Stop(broken)
+
+	u, err := newUpgrading(s.cmd, s.env, cluster, private)
+	if err != nil {
+		return err
+	}
+	version := u.run.Version
+	first, then, question := "", "", fmt.Sprintf("upgrade %s to Kubernetes %s?", s.cluster, version)
+	// none ends what is said of a run that stops, where the plan has changes to leave.
+	none := ""
+	if changes {
+		first, then, none = " first", ", and then make this plan's changes", ", and none of the plan's changes are made"
+		question = fmt.Sprintf("upgrade %s to Kubernetes %s and then make these changes?", s.cluster, version)
+	}
+	u.kept = "no version changed" + none
+	// The upgrade command visits every node whatever the machine configs name, so it is the way on after any stop.
+	wayOn := fmt.Sprintf("`autark8s cluster upgrade %s`, then `autark8s cluster sync %s`", s.cluster, s.cluster)
+	u.again = "Run " + wayOn
+	if changes {
+		u.again = "none of the plan's changes are made. " + u.again
+	}
+
+	fmt.Fprintf(out, "would upgrade %s from Kubernetes %s to %s%s, one component and one node at a time%s\n", s.cluster, skew.From(), skew.File, first, then)
+	found, err := u.preview(ctx)
+	if err != nil {
+		if ctx.Err() == nil {
+			s.nameUnfiled(found, cluster)
+		}
+		return err
+	}
+	yes, err := interact.New(s.cmd).Confirm(question, fmt.Sprintf("%s: %s still runs Kubernetes %s", nothing, s.cluster, skew.From()))
+	if err != nil || !yes {
+		return err
+	}
+	if err := u.apply(ctx); err != nil {
+		return err
+	}
+	behind := u.verify(ctx)
+	switch {
+	case ctx.Err() != nil:
+		return fmt.Errorf("%w: %s is upgraded to Kubernetes %s%s", ctx.Err(), s.cluster, version, none)
+	case behind:
+		return fmt.Errorf("%s is not on Kubernetes %s on every node%s: run %s", s.cluster, version, none, wayOn)
+	}
+	if !changes {
+		fmt.Fprintf(out, "upgraded %s to Kubernetes %s\n", s.cluster, version)
+		return nil
+	}
+	fmt.Fprintf(out, "upgraded %s to Kubernetes %s: now the plan's changes\n", s.cluster, version)
+	if err := apply(); err != nil {
+		fmt.Fprintf(s.cmd.ErrOrStderr(), "%s runs Kubernetes %s, but this plan was not applied in full: run `autark8s cluster sync %s` again, which shows a new one\n", s.cluster, version, s.cluster)
+		return err
+	}
+	return nil
+}
+
+// plannedNodes is what the plan does to the nodes, as the version skew policy reads it.
+func plannedNodes(m tofu.Machines) upgrade.Planned {
+	return upgrade.Planned{Made: m.Made, Added: m.Added, Changed: m.Changed, Lost: m.Lost}
+}
+
+// nameUnfiled names each node that Kubernetes lists and the cluster's file does not, which an upgrade waits for.
+func (s sync) nameUnfiled(found upgrade.State, cluster topology.Cluster) {
+	for _, n := range found.Nodes {
+		if !slices.ContainsFunc(cluster.Nodes, func(f topology.Node) bool { return f.Name == n.Name }) {
+			fmt.Fprintf(s.cmd.ErrOrStderr(), "%s is not in the cluster's file, but Kubernetes still lists it. If it is gone for good, run `kubectl delete node %s`, then sync again\n", n.Name, n.Name)
+		}
+	}
 }
 
 // plan makes OpenTofu's plan in private, says whether it has changes and reads them. It refuses a plan that deletes DNS.
@@ -334,31 +434,29 @@ func (s sync) plan(ctx context.Context, root tofu.Root, private string) (bool, t
 	return true, plan, nil
 }
 
-// holdSkew refuses a plan the version skew policy does not allow; it asks the nodes only for a made or changed one.
-func (s sync) holdSkew(ctx context.Context, private string, machines tofu.Machines) error {
-	if len(machines.Made) == 0 && len(machines.Changed) == 0 {
-		return nil
-	}
-	cluster, err := topology.ReadCluster(s.env.Root(), s.cluster)
-	if err != nil {
-		return err
+// holdSkew reads the versions a cluster that exists runs, names what the plan does to them, and refuses a plan the version
+// skew policy does not allow and no upgrade would.
+func (s sync) holdSkew(ctx context.Context, private string, cluster topology.Cluster, newCluster bool, planned upgrade.Planned) (upgrade.Skew, error) {
+	none := upgrade.Skew{}
+	if newCluster || cluster.KubernetesVersion == "" && len(planned.Made) == 0 && len(planned.Changed) == 0 {
+		return none, nil
 	}
 	certificate, err := access.Mint(ctx, s.env, s.cluster, access.AdminRole, 1)
 	if err != nil {
-		return err
+		return none, err
 	}
 	talosconfig, err := certificate.Talosconfig(s.env.Root(), s.cluster, private)
 	if err != nil {
-		return err
+		return none, err
 	}
-	skew := upgrade.ReadSkew(ctx, s.env, talosconfig, cluster, machines.Made, machines.Changed)
+	skew := upgrade.ReadSkew(ctx, s.env, talosconfig, cluster, planned)
 	if ctx.Err() != nil {
-		return ctx.Err()
+		return none, ctx.Err()
 	}
 	for _, line := range skew.Lines() {
 		fmt.Fprintln(s.cmd.ErrOrStderr(), line)
 	}
-	return skew.Refusal()
+	return skew, skew.Refusal()
 }
 
 // planDNS lists what the cluster's DNS providers hold and what would change; a cluster with no DNS has an empty plan.

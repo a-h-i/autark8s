@@ -337,20 +337,7 @@ func RemoveAdmin(ctx context.Context, env tool.Env, name string) (AdminRemoved, 
 	if admin.AgeKey != "" && !anotherAdminHoldsAnAgeKey(ageOwners(have), name) {
 		return AdminRemoved{}, fmt.Errorf("%s is the only admin with an age key: nobody could decrypt the project's secrets after", name)
 	}
-	err = editProject(root, func(file *yaml.Node) error {
-		admins, err := yamledit.EnsureMap(file, "admins")
-		if err != nil {
-			return err
-		}
-		for i := 0; i+1 < len(admins.Content); i += 2 {
-			if admins.Content[i].Value == name {
-				admins.Content = append(admins.Content[:i], admins.Content[i+2:]...)
-				break
-			}
-		}
-		return nil
-	})
-	if err != nil {
+	if err := removeAdminEntry(root, name); err != nil {
 		return AdminRemoved{}, err
 	}
 	removed := AdminRemoved{Removed: true, HadAgeKey: admin.AgeKey != ""}
@@ -359,6 +346,32 @@ func RemoveAdmin(ctx context.Context, env tool.Env, name string) (AdminRemoved, 
 	}
 	removed.Secrets, err = syncAfterChange(ctx, env)
 	return removed, err
+}
+
+// removeAdminEntry writes the project file without admins.<name>, only when it then reads without the admin.
+func removeAdminEntry(root, name string) error {
+	path := filepath.Join(root, File)
+	text, err := os.ReadFile(path)
+	if err != nil {
+		return err
+	}
+	file, err := yamledit.Parse(text)
+	if err != nil {
+		return fmt.Errorf("%s: %w", path, err)
+	}
+	file.Docs()[0].Get("admins", name).Remove()
+	out, err := file.Bytes()
+	if err != nil {
+		return fmt.Errorf("%s: %w", path, err)
+	}
+	after, err := parseSettings(root, out)
+	if err != nil {
+		return err
+	}
+	if _, left := after.Admins[name]; left {
+		return fmt.Errorf("%s: cannot remove admin %s from the file as it is written; nobody was removed", path, name)
+	}
+	return os.WriteFile(path, out, 0o644)
 }
 
 // anotherAdminHoldsAnAgeKey says whether an admin other than name holds an age key.

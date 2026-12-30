@@ -55,11 +55,10 @@ autark8s host configure <host> -- --diff     # a dry run that shows what each fi
 - **Telemetry:** Alloy follows from `observability.ingest` of [`autark8s.yaml`](settings.md#observabilityingest), the project's [ingest](../concepts/the-observability-ingest.md).
   - **With an ingest,** Alloy runs and sends there, with `alloy_ingest_password` of the project's `ansible/inventory/group_vars/hosts.sops.yaml`. Without that password `host install` and `host configure` make it, after the dry run and your yes, where the ingest is a cluster of the project. For an ingest outside it they stop before the dry run and say how to put it in ([Observability](../capabilities/observability.md#the-hosts)). The other host commands run without it.
   - **With none,** Alloy is installed and its service is off, and no password is needed. An Alloy that ran is stopped and disabled, which the dry run shows. Its configuration, the password on the host and its access to the audit log stay from before; nothing uses them while Alloy is off.
-  - **The hosts' old address,** `alloy_ingest_url_unencrypted` in `hosts.sops.yaml`, has no effect.
   - **An inventory of your own** (`ANSIBLE_INVENTORY`) gives the address as `alloy_ingest_url`, and the password. Without the address, Alloy is off.
 - **The host OS is AlmaLinux 10:** the roles use `dnf`, NetworkManager and `grubby`.
 
-> **Updating to v0.3.0:** `autark8s update` takes `alloy_ingest_url_unencrypted` out of `ansible/inventory/group_vars/hosts.sops.yaml` with the age key of one of the file's recipients; without that key it stops and says how to do it by hand, and `--continue` goes on ([When `update` stops](../runbooks/update-a-project.md#when-update-stops)).
+> **Updating to v0.3.0:** `alloy_ingest_url_unencrypted` in `ansible/inventory/group_vars/hosts.sops.yaml` has no effect. `autark8s update` takes it out with the age key of one of the file's recipients. It stops without that key (saying how to do it by hand), on any other `sops` failure (showing `sops`' own message), or when any other git-tracked non-Markdown file names `alloy_ingest_url_unencrypted` outside a `#` or `;` comment line. `--continue` goes on once you fix what it names ([When `update` stops](../runbooks/update-a-project.md#when-update-stops)).
 
 ## `host install`
 

@@ -4,7 +4,7 @@ Status: approved by Ahmed, 2026-12-29, with the order of scenario 1 changed the 
 
 **Outcome:** an operator with one control plane left, whose etcd is empty or can't start, and no snapshot that works, gets a working cluster again from the project. The workers and their disks stay.
 
-**It delivers:** steps on `docs/runbooks/recreate-a-cluster.md`: check, accept the loss, wipe etcd's data on that control plane, then go on at "Make the VMs again" of the page for recovering without a snapshot. No command is added, and no VM is destroyed. The page for recovering without a snapshot also gets a small note: with the optional OpenBao, apps wait until it is restored.
+**It delivers:** steps on `docs/runbooks/control-plane-failure/recreate-a-cluster.md`: check, accept the loss, wipe etcd's data on that control plane, then go on at "Make the VMs again" of the page for recovering without a snapshot. No command is added, and no VM is destroyed. The page for recovering without a snapshot also gets a small note: with the optional OpenBao, apps wait until it is restored.
 
 ## Scenarios
 

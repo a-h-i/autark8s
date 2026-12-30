@@ -1,8 +1,8 @@
 # Recovering every control plane with a snapshot
 
 - **The goal:** a cluster that lost every control plane has them again, with the state of its last snapshot: the API answers, every node is `Ready` and every Kustomization is `True`.
-- **Triggered by:** the VM and volumes of every control plane of the cluster are gone, and a snapshot exists. Not sure? [A control plane has failed](../troubleshooting/control-plane-failed.md).
-- **Don't:** run this recovery while a host does not answer, or while a control plane or its disk still exists. Change nothing then, because that disk may hold newer state than the snapshot: [a control plane has failed](../troubleshooting/control-plane-failed.md) says which page comes next. A host that is gone for good is [taken out of the project first](remove-a-host-that-is-gone-for-good.md).
+- **Triggered by:** the VM and volumes of every control plane of the cluster are gone, and a snapshot exists. Not sure? [A control plane has failed](../../troubleshooting/control-plane-failed.md).
+- **Don't:** run this recovery while a host does not answer, or while a control plane or its disk still exists. Change nothing then, because that disk may hold newer state than the snapshot: [a control plane has failed](../../troubleshooting/control-plane-failed.md) says which page comes next. A host that is gone for good is [taken out of the project first](../remove-a-host-that-is-gone-for-good.md).
 - **You lose:** every change made since the snapshot, such as an app update or a rotated Secret. A snapshot restores no volume's contents: what a disk lost comes from each app's own backup.
 - **Time:** about 10 minutes on a small cluster, on the same host.
 
@@ -10,11 +10,11 @@
 
 Run every command from the project's root, in one shell.
 
-**If a result is not what a step says, stop there.** Change nothing more, and keep every VM, disk and snapshot. Stay logged in: a logout can delete a snapshot in the runtime folder. If you are still in step 1, go back to [a control plane has failed](../troubleshooting/control-plane-failed.md) and answer its questions again. If they lead you back here, or from step 2 on, there are no steps for your case yet: leave everything as it is.
+**If a result is not what a step says, stop there.** Change nothing more, and keep every VM, disk and snapshot. Stay logged in: a logout can delete a snapshot in the runtime folder. If you are still in step 1, go back to [a control plane has failed](../../troubleshooting/control-plane-failed.md) and answer its questions again. If they lead you back here, or from step 2 on, there are no steps for your case yet: leave everything as it is.
 
 ## 1. Before
 
-- The cluster's Talos secrets decrypt: `talos/<cluster>/secrets.sops.yaml` with an admin's age key ([secrets.md](../../design/secrets.md#6-what-cant-be-recovered)). Without them this case ends here.
+- The cluster's Talos secrets decrypt: `talos/<cluster>/secrets.sops.yaml` with an admin's age key ([secrets.md](../../../design/secrets.md#6-what-cant-be-recovered)). Without them this case ends here.
 - Each host a control plane comes back on is one of the cluster's `hosts`, is configured, and has room for it beside what it runs (for a move to another host, step 2 checks).
 - Every host in the `hosts` of `topology/clusters/<cluster>.yaml` answers, and none holds a VM or a volume of a control plane of `<cluster>`. Run both commands on each host and read each output in full.
 - **If a command fails, a host does not answer, or you see one,** change nothing: a control plane that is left, or only its disk, may hold newer state than the snapshot.
@@ -35,7 +35,7 @@ export TALOSCONFIG="$(autark8s cluster talosconfig <cluster>)"
 
 - Expected: no error, which shows that the Talos secrets decrypt. **If it prints an error, run nothing below.**
 
-Then look at the snapshot, taken as [taking an etcd snapshot](../procedures/take-an-etcd-snapshot.md) says:
+Then look at the snapshot, taken as [taking an etcd snapshot](../../procedures/take-an-etcd-snapshot.md) says:
 
 ```sh
 snapshot=
@@ -58,7 +58,7 @@ fi
 
 **On the same hosts** nothing changes in the project: go to step 3.
 
-**After [removing a host that is gone for good](remove-a-host-that-is-gone-for-good.md)** the project and the hosts are ready: go to step 3. There this fits the plan too: a VM and disks created for a worker you moved, the network and Talos ISO created on a host new to the cluster, a change of the API's DNS records, and the `talos_machine` of a worker you dropped destroyed.
+**After [removing a host that is gone for good](../remove-a-host-that-is-gone-for-good.md)** the project and the hosts are ready: go to step 3. There this fits the plan too: a VM and disks created for a worker you moved, the network and Talos ISO created on a host new to the cluster, a change of the API's DNS records, and the `talos_machine` of a worker you dropped destroyed.
 
 **On another host while the old one still answers** has been run once by hand, with a cluster's only control plane.
 
@@ -76,7 +76,7 @@ Both checks must pass. **If one fails, stop** and fix the topology: nothing belo
 autark8s check --only topology-schema --only host-capacity
 ```
 
-**`host configure` can erase drives.** It shows the storage plan first, then what each role would change, and asks. **Answer `yes` only when the storage plan erases, resizes and creates nothing on `<new-host>` and the roles change only the API proxy, which the API name will point at.** Anything else, above all a drive: answer `no` and stop. [Reading the plan](../troubleshooting/host-storage.md#reading-the-plan) says what its lines mean. Use only that section, and don't run the command again to apply the plan: there are no steps for this yet.
+**`host configure` can erase drives.** It shows the storage plan first, then what each role would change, and asks. **Answer `yes` only when the storage plan erases, resizes and creates nothing on `<new-host>` and the roles change only the API proxy, which the API name will point at.** Anything else, above all a drive: answer `no` and stop. [Reading the plan](../../troubleshooting/host-storage.md#reading-the-plan) says what its lines mean. Use only that section, and don't run the command again to apply the plan: there are no steps for this yet.
 
 ```sh
 autark8s host configure <new-host>
@@ -126,7 +126,7 @@ talosctl -n <ip> get machinestatus
 
 ## 4. Recover
 
-In this shell, follow all seven steps of [starting etcd from a snapshot](../procedures/start-etcd-from-a-snapshot.md), then come back for step 5.
+In this shell, follow all seven steps of [starting etcd from a snapshot](../../procedures/start-etcd-from-a-snapshot.md), then come back for step 5.
 
 ## 5. Check
 
@@ -136,7 +136,7 @@ flux reconcile kustomization apps
 
 Expected: it ends with an applied revision.
 
-`cluster sync` ends with `<cluster> matches its topology: nothing changed`, and has nothing to apply: the state needed no help. **If it asks a question, answer `no`. If it shows a change, or the apply before it failed, stop:** keep the snapshot.
+`cluster sync` ends with `<cluster> matches its topology: nothing changed`, and has nothing to apply: the state needed no help. **If it asks a question, answer `no`. If it shows a change, or the apply before it failed, stop:** keep the snapshot. Where the nodes run an older version than `kubernetes_version`, this sync offers the [Kubernetes upgrade](../../procedures/upgrade-kubernetes.md).
 
 ```sh
 autark8s cluster sync <cluster>

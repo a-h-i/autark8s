@@ -1,7 +1,7 @@
 # Replacing a control plane while etcd has quorum
 
 - **The goal:** a cluster with three control planes that lost one control plane's VM has three again, with no restore.
-- **Triggered by:** a control plane's VM and its volumes are gone, the other two control planes run and the API answers, and its host can run the replacement. Not sure? [A control plane has failed](../troubleshooting/control-plane-failed.md).
+- **Triggered by:** a control plane's VM and its volumes are gone, the other two control planes run and the API answers, and its host can run the replacement. Not sure? [A control plane has failed](../../troubleshooting/control-plane-failed.md).
 - **Don't:** follow the restore page for lost quorum: it wipes a control plane's etcd data, and here that data is good. Follow this page from step 1 instead.
 - **You lose:** nothing. Etcd keeps quorum on the two control planes that run, and one `cluster sync` makes the lost one again with the same name and address.
 - **Time:** about 5 minutes on a small cluster.
@@ -10,7 +10,7 @@ This page was run with the VM and its volumes destroyed, and the replacement on 
 
 You remove no etcd member, delete no node and leave the topology as it is.
 
-**Stop means:** change nothing more, keep every disk, and leave running the control planes that run. If you are still in step 1, go back to [a control plane has failed](../troubleshooting/control-plane-failed.md) and answer its questions again. If they lead you back here, or from step 2 on, there are no steps for your case yet: leave everything as it is. **If a result is not what a step says, stop.**
+**Stop means:** change nothing more, keep every disk, and leave running the control planes that run. If you are still in step 1, go back to [a control plane has failed](../../troubleshooting/control-plane-failed.md) and answer its questions again. If they lead you back here, or from step 2 on, there are no steps for your case yet: leave everything as it is. **If a result is not what a step says, stop.**
 
 `<cluster>` is the cluster, `<dead>` the lost control plane, `<host>` its host, `<dead ip>` its address and `<ip>` and `<other ip>` those of the two that run. An address is `10.32.<id>.<ip_last_octet>`, and `<pool>` is `<dead>`'s `storage_pool`, all from `topology/clusters/<cluster>.yaml`. If the host's name doesn't resolve, use the `address` in its own file, `topology/hosts/<host>.yaml`.
 
@@ -110,7 +110,7 @@ Items 1 and 2 hold within 5 minutes of the apply's end. Until then, run a comman
    autark8s cluster sync <cluster>
    ```
 
-   - Expected: `<cluster> matches its topology: nothing changed`. If it asks to make changes instead, answer no and **stop**.
+   - Expected: `<cluster> matches its topology: nothing changed`. If it asks to make changes instead, answer no and **stop**. Where the nodes run an older version than `kubernetes_version`, this sync offers the [Kubernetes upgrade](../../procedures/upgrade-kubernetes.md).
 
 Last, inspect the cluster's health: deployments, pods and the rest, across the cluster. A pod on the new control plane can take a few minutes more to start.
 

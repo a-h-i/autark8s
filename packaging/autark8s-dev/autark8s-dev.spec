@@ -14,7 +14,7 @@
 }
 
 Name:           autark8s-dev
-Version:        0.3.0
+Version:        0.3.1
 Release:        1%{?dist}
 Summary:        Runs an autark8s project on a workstation, with local VMs as its hosts
 # The package's own code is MPL-2.0; the rest is what its modules, vendored, and Go's library are under.
@@ -141,6 +141,13 @@ fi
 %ghost %dir /run/%{name}
 
 %changelog
+* Wed Dec 30 2026 autark8s maintainers <maintainers@autark8s.org> - 0.3.1-1
+- Nothing to do on upgrade: no command you have now needs a change.
+- New: server ssh <name-or-id> logs in to a running server as root with your own ssh, so you copy no address. What follows -- runs on the server, and the command exits with its status. Tab completes the server's name. The first login trusts the server's key; after that, another key is refused unless your own known_hosts holds it.
+- Fixed:
+  - server logs no longer shows a guest's colour codes as text, such as [0;32m. Half of a code that the guest's kernel cut in two can still show.
+  - service logs takes -n for --namespace, as other commands do.
+
 * Tue Dec 29 2026 autark8s maintainers <maintainers@autark8s.org> - 0.3.0-1
 - Changed: read this before you upgrade, and check your scripts:
   - At a terminal, namespace rm, server rm, service rm, repo rm and zone rm now say what is lost and ask. A script started from a terminal is asked too, also with --json. Give these five --yes to skip the question; any answer but y or yes removes nothing and exits 1.

@@ -1,0 +1,7 @@
+component: Fixed
+kind: cli
+body: |-
+  `autark8s admin remove` of the only admin in `autark8s.yaml`, under an `admins:` key with a comment on its line, left a file that no command could read. It now writes `admins: {}` and drops that comment. An admin that a `<<` merge gives is now refused, where the command reported a removal that did not happen.
+custom:
+  Title: |-
+    `autark8s admin remove` of the last admin leaves a project file that reads.
