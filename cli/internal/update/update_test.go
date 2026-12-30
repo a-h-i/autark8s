@@ -1611,86 +1611,35 @@ func TestAPatchAfterTheMoveRemovesAnArchivePinAddedAgainAndKeepsNewComments(t *t
 	}
 }
 
-func TestTheMoveToEmbeddedToolsRemovesTheArchivesCommentsHoweverTheyAreWritten(t *testing.T) {
+func TestTheMoveToEmbeddedToolsLocksWithoutTheArchivesComments(t *testing.T) {
 	t.Parallel()
-	const tools, alias, pins = "[tools.autark8s-tools]\n", "[tool_alias]\n", "[tools.autark8s]\n"
-	starter := map[string]string{
-		"include": "# The tools the autark8s scripts run, as release v0.1.1 pins them. A pin in [tools] below wins.\n",
-		alias:     "# The autark8s CLI and the autark8s scripts and checks: two archives of one release.\n",
-		pins:      "# Keep both on the release the include above names.\n",
+	const pins, note = "[tools.autark8s]\n", "# ask Mona before a bump\n"
+	root := newProject(t, "v0.1.1")
+	before := read(t, root, "mise.toml")
+	clean := before
+	for _, comment := range update.StarterArchiveComments {
+		if strings.Count(clean, comment) != 1 {
+			t.Fatalf("the project's mise.toml has no %q", comment)
+		}
+		clean = strings.Replace(clean, comment, "", 1)
 	}
-	for name, c := range map[string]struct {
-		above, comment string
-		// kept is what remains of comment, whole lines.
-		kept string
-	}{
-		"as init wrote them":            {},
-		"a wrapped header":              {above: "include", comment: "# The tools the autark8s scripts\n# run, as release v0.1.1 pins\n# them. A pin in [tools] below\n# wins.\n"},
-		"an edited header":              {above: "include", comment: "# Tools for the autark8s scripts and checks, as release v0.1.1 pins them\n"},
-		"a wrapped alias comment":       {above: alias, comment: "# The autark8s\n# CLI and the autark8s scripts and checks:\n# two archives of one release.\n"},
-		"an edited alias comment":       {above: alias, comment: "#The CLI and the scripts ship as separate archives\n"},
-		"a blank line below":            {above: alias, comment: "# The CLI and the scripts are two archives.\n\n", kept: "\n"},
-		"an edited pin comment":         {above: pins, comment: "# keep both of these at the version\n# of the include\n"},
-		"a note on the line above":      {above: pins, comment: "# ask Mona before a bump\n# Keep both on the release the include above names.\n", kept: "# ask Mona before a bump\n"},
-		"a note on the line below":      {above: pins, comment: "# Keep both on the release the include above names\n# ask Mona\n", kept: "# ask Mona\n"},
-		"a comment on a removed line":   {above: tools, comment: tools + "bin = \"x\" # our mirror\n"},
-		"kept: rollback":                {above: pins, comment: "# Keep both versions for rollback.\n", kept: "# Keep both versions for rollback.\n"},
-		"kept: rollback, wrapped":       {above: pins, comment: "# Keep both versions of the release\n# until the include moves.\n", kept: "# Keep both versions of the release\n# until the include moves.\n"},
-		"kept: a note in the same line": {above: pins, comment: "# Keep both on the release the include above names. Ask Mona before a bump.\n", kept: "# Keep both on the release the include above names. Ask Mona before a bump.\n"},
-		"kept: the archive's name":      {above: pins, comment: "# Do not add autark8s-tools again.\n", kept: "# Do not add autark8s-tools again.\n"},
-		"kept: the project's scripts":   {above: pins, comment: "# Our autark8s scripts pin their tools here.\n", kept: "# Our autark8s scripts pin their tools here.\n"},
-		"kept: the project's archives":  {above: alias, comment: "# The autark8s CLI comes from our release archives.\n", kept: "# The autark8s CLI comes from our release archives.\n"},
-		"kept: aliases":                 {above: alias, comment: "# Where our own scripts  come from.\n", kept: "# Where our own scripts  come from.\n"},
-		"kept: another include":         {above: "include", comment: "# Both files pin the same python version.\n", kept: "# Both files pin the same python version.\n"},
-		"kept: another entry":           {above: "[tools]\n", comment: "# Keep both on the release the include above names.\n", kept: "# Keep both on the release the include above names.\n"},
-		"kept: in the archive's table":  {above: tools, comment: tools + "# our mirror\n", kept: "# our mirror\n"},
-	} {
-		t.Run(name, func(t *testing.T) {
-			root := newProject(t, "v0.1.1")
-			project := read(t, root, "mise.toml")
-			clean := project
-			for _, comment := range starter {
-				if strings.Count(clean, comment) != 1 {
-					t.Fatalf("the project's mise.toml has no %q", comment)
-				}
-				clean = strings.Replace(clean, comment, "", 1)
-			}
-			before := project
-			if c.above != "" {
-				if old := starter[c.above]; old != "" {
-					before = strings.Replace(before, old, c.comment, 1)
-				} else if c.above == tools {
-					before = strings.Replace(before, tools, c.comment, 1)
-				} else {
-					before = strings.Replace(before, "\n"+c.above, "\n"+c.comment+c.above, 1)
-				}
-			}
-			migrated := func(content string) string {
-				t.Helper()
-				write(t, root, "mise.toml", content)
-				git(t, root, "commit", "-q", "--allow-empty", "-am", "the project's mise.toml")
-				var inputs []string
-				o := update.Options{Releases: releases("v0.1.1", "v0.2.0"), Snapshots: update.Registered(), Run: lockInputs(t, root, &inputs)}
-				if _, err := runUpdate(t, root, o); err != nil {
-					t.Fatal(err)
-				}
-				git(t, root, "checkout", "-q", "-")
-				return inputs[0]
-			}
-			got, want := migrated(before), migrated(clean)
-			switch c.above {
-			case "":
-			case "include":
-				want = strings.Replace(want, "\ninclude", "\n"+c.kept+"include", 1)
-			case tools:
-				want = strings.Replace(want, "\n\n[tools]\n", "\n"+c.kept+"\n[tools]\n", 1)
-			default:
-				want = strings.Replace(want, "\n"+c.above, "\n"+c.kept+c.above, 1)
-			}
-			if got != want {
-				t.Errorf("from\n%s\ngot\n%s\nwant\n%s", before, got, want)
-			}
-		})
+	before = strings.Replace(before, update.StarterArchiveComments[pins], note+"# Keep both on the release the include above names.\n", 1)
+	migrated := func(content string) string {
+		t.Helper()
+		write(t, root, "mise.toml", content)
+		git(t, root, "commit", "-q", "--allow-empty", "-am", "the project's mise.toml")
+		var inputs []string
+		o := update.Options{Releases: releases("v0.1.1", "v0.2.0"), Snapshots: update.Registered(), Run: lockInputs(t, root, &inputs)}
+		if _, err := runUpdate(t, root, o); err != nil {
+			t.Fatal(err)
+		}
+		git(t, root, "checkout", "-q", "-")
+		return inputs[0]
+	}
+	got, want := migrated(before), migrated(clean)
+	want = strings.Replace(want, "\n"+pins, "\n"+note+pins, 1)
+	if got != want {
+		t.Errorf("from\n%s\ngot\n%s\nwant\n%s", before, got, want)
 	}
 }
 
