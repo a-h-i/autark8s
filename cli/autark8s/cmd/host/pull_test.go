@@ -182,14 +182,17 @@ func TestPullRefusesBeforeItAsksTheServer(t *testing.T) {
 }
 
 func TestPullRefusesAFileWithoutOneHardwareBlock(t *testing.T) {
-	for name, change := range map[string][]string{
-		"none": {"hardware:", "machine:"},
-		"two":  {"storage:", "hardware: { memory_mib: 1 }\nstorage:"},
+	for name, c := range map[string]struct {
+		change []string
+		want   string
+	}{
+		"none": {[]string{"hardware:", "machine:"}, "topology/hosts/host-1.yaml: no hardware block"},
+		"two":  {[]string{"storage:", "hardware: { memory_mib: 1 }\nstorage:"}, "topology/hosts/host-1.yaml: invalid YAML near line 18"},
 	} {
-		root, file := pullProject(t, change...)
+		root, file := pullProject(t, c.change...)
 		before := readFile(t, file)
-		if _, err := runHost(t, "--project", root, "host", "pull", "host-1"); err == nil || !strings.Contains(err.Error(), "topology/hosts/host-1.yaml") {
-			t.Errorf("%s: got %v", name, err)
+		if _, err := runHost(t, "--project", root, "host", "pull", "host-1"); err == nil || err.Error() != c.want {
+			t.Errorf("%s: got %v, want %s", name, err, c.want)
 		}
 		if readFile(t, file) != before {
 			t.Errorf("%s: the file changed", name)
