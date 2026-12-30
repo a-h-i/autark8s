@@ -112,6 +112,22 @@ observability:
 - **After an edit,** run `autark8s cluster sync <cluster>` for any one cluster, commit and push. It writes the periods for every cluster of the project that runs LGTM.
 - **A shorter period deletes data.** The command names each period that becomes shorter. Once Flux has applied it, what is older is deleted for good.
 - **A patch of your own** of Mimir's, Loki's or Tempo's `HelmRelease` that sets a period wins over what is stated. One that sets `spec.valuesFrom` has to keep the platform's entry, the ConfigMap `<store>-retention`, first in its list: sync refuses it otherwise.
+- **A limit of one tenant, or a log rule of your own,** stays in a patch. Write it as a merge patch, which leaves the periods as stated: the `HelmRelease` has no entry for a tenant that a JSON patch could change. A list of Loki's rules replaces the platform's, so it needs the audit log's rule too:
+
+  ```yaml
+  apiVersion: helm.toolkit.fluxcd.io/v2
+  kind: HelmRelease
+  metadata: { name: loki, namespace: lgtm }
+  spec:
+    values:
+      loki:
+        runtimeConfig: { overrides: { ci: { ingestion_rate_mb: 20 } } }
+        limits_config:
+          retention_stream:
+            - { selector: '{log_type="audit"}', priority: 1, period: 1y }
+            - { selector: '{app="debug"}', priority: 2, period: 48h }
+  ```
+
 - **In a project where no cluster runs LGTM** it has no effect, and `autark8s check` says so.
 - `autark8s observability set` and `unset` leave it as it is.
 

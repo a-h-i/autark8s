@@ -8,7 +8,6 @@ package update
 
 import (
 	"context"
-	"encoding/json"
 	"fmt"
 	"maps"
 	"os"
@@ -28,8 +27,9 @@ import (
 )
 
 // KeepRetention keeps the periods in force in every LGTM of the project: it states those the platform had for one cluster by name in
-// that cluster's topology file, and derives the periods. A person's own patches stay, and each period one sets is named with the key
-// that states it. It writes nothing while TenantLists is stopped, whose folder it derives into. It stops before it changes anything while a patch would no longer build, or another period would come into force.
+// that cluster's topology file, and derives the periods. A person's own patches stay, and each period one sets is named. It writes
+// nothing while TenantLists is stopped, whose folder it derives into. It stops before it changes anything at a patch that would no longer
+// build, or that takes away a period of the platform's.
 type KeepRetention struct{}
 
 // retentionHeader names observability.retention in the header of autark8s.yaml.
@@ -137,47 +137,9 @@ type lgtmStack struct {
 	// reached says a stated period reaches it.
 	reached bool
 	patches []storepatch.Patch
-	broken  []brokenPatch
-	tenants []string // those with an Alertmanager config
-	before  kept     // in force until now
-	own     kept     // that the patches still set
-}
-
-// brokenPatch are the operations of a patch at one place of a store's HelmRelease that find no path any more.
-type brokenPatch struct {
-	file, store string
-	place       place
-	ops         []storepatch.Operation
-	// was is the HelmRelease until now, with the patch.
-	was map[string]any
-}
-
-// place is what of a store's HelmRelease the platform had periods in: the period or the rules of every tenant, or one tenant's map.
-// It is empty for any other.
-type place struct{ path, tenant string }
-
-// overridesOf is where a store's HelmRelease has the maps of its tenants, as a JSON pointer.
-var overridesOf = map[string]string{"mimir": "/spec/values/runtimeConfig/overrides/", "loki": "/spec/values/loki/runtimeConfig/overrides/"}
-
-// defaultsOf are the periods and the rules of every tenant that a store's HelmRelease had, as JSON pointers.
-var defaultsOf = map[string][]string{
-	"mimir": {"/spec/values/mimir/structuredConfig/limits/compactor_blocks_retention_period"},
-	"loki":  {"/spec/values/loki/limits_config/retention_period", "/spec/values/loki/limits_config/retention_stream"},
-	"tempo": {"/spec/values/tempo/retention"},
-}
-
-func placeOf(store, pointer string) place {
-	for _, path := range defaultsOf[store] {
-		if pointer == path || strings.HasPrefix(pointer, path+"/") {
-			return place{path: path}
-		}
-	}
-	overrides := overridesOf[store]
-	if below, ok := strings.CutPrefix(pointer, overrides); ok && overrides != "" {
-		tenant, _, _ := strings.Cut(below, "/")
-		return place{overrides + tenant, storepatch.Steps("/" + tenant)[0]}
-	}
-	return place{}
+	broken  map[string][]storepatch.Operation // those that find no path any more, by the patch's file
+	before  kept                              // in force until now
+	own     kept                              // that the patches still set
 }
 
 // v02Values are the periods in the HelmReleases of the stores until v0.3.0, with what else entail.PlatformValues has.
@@ -253,16 +215,9 @@ func readStacks(root string) ([]lgtmStack, error) {
 	var out []lgtmStack
 	for _, cluster := range all {
 		folder := entail.LGTMFolder(cluster)
-		s := lgtmStack{cluster: cluster, reached: slices.Contains(reached, cluster), before: kept{}, own: kept{}}
+		s := lgtmStack{cluster: cluster, reached: slices.Contains(reached, cluster), broken: map[string][]storepatch.Operation{}, before: kept{}, own: kept{}}
 		if s.patches, err = storepatch.Read(root, cluster, path.Join(folder, entail.Folder)); err != nil {
 			return nil, err
-		}
-		configs, err := filepath.Glob(filepath.Join(root, folder, entail.OwnConfigs, "*.yaml"))
-		if err != nil {
-			return nil, err
-		}
-		for _, c := range configs {
-			s.tenants = append(s.tenants, strings.TrimSuffix(filepath.Base(c), ".yaml"))
 		}
 		s.lay()
 		out = append(out, s)
@@ -283,30 +238,12 @@ func (s *lgtmStack) lay() {
 			is, failed = p.Apply(is)
 			for _, op := range failed {
 				if !slices.ContainsFunc(failedBefore, func(o storepatch.Operation) bool { return o.Op == op.Op && o.Path == op.Path }) {
-					s.breaks(p, op, was)
+					s.broken[p.File] = append(s.broken[p.File], op)
 				}
 			}
 		}
 		s.before = periodsIn(store, was).over(s.before)
 		s.own = periodsIn(store, is).over(s.own)
-	}
-}
-
-// breaks notes an operation of the patch that finds no path any more, with the others at its place.
-func (s *lgtmStack) breaks(p storepatch.Patch, op storepatch.Operation, was map[string]any) {
-	places := []place{placeOf(p.Release, op.Path)}
-	if from := placeOf(p.Release, op.From); op.Op == "move" && from != (place{}) && from != places[0] {
-		places = append(places, from)
-	}
-	for _, at := range places {
-		i := slices.IndexFunc(s.broken, func(b brokenPatch) bool {
-			return at != (place{}) && b.file == p.File && b.store == p.Release && b.place == at
-		})
-		if i < 0 {
-			s.broken = append(s.broken, brokenPatch{file: p.File, store: p.Release, place: at})
-			i = len(s.broken) - 1
-		}
-		s.broken[i].ops, s.broken[i].was = append(s.broken[i].ops, op), was
 	}
 }
 
@@ -330,30 +267,6 @@ func (s lgtmStack) after(stated entail.Periods) kept {
 	return s.own.over(below)
 }
 
-// storeOf is the store of each signal.
-var storeOf = map[string]string{"metrics": "mimir", "logs": "loki", "audit": "loki", "traces": "tempo"}
-
-// patchesOf are the files of the patches that set or take away a period of the signal.
-func (s lgtmStack) patchesOf(signal string) []string {
-	store := storeOf[signal]
-	was := periodsIn(store, v02Values())
-	var files []string
-	for _, p := range s.patches {
-		if p.Release != store || slices.Contains(files, p.File) {
-			continue
-		}
-		patched, _ := p.Apply(v02Values())
-		is := periodsIn(store, patched)
-		for _, tenant := range slices.Collect(maps.Keys(is.over(was))) {
-			if is[tenant][signal] != was[tenant][signal] {
-				files = append(files, p.File)
-				break
-			}
-		}
-	}
-	return files
-}
-
 // retentionKeeper works out what keeps the periods of every LGTM.
 type retentionKeeper struct {
 	root     string
@@ -372,8 +285,8 @@ func (k *retentionKeeper) unsettled(file, why string, args ...any) {
 // settle works out the periods to state, and notes what stands in the way.
 func (k *retentionKeeper) settle() {
 	for _, s := range k.stacks {
-		for _, b := range s.broken {
-			k.unsettled(b.file, "%s", k.whyBroken(s, b))
+		for _, file := range slices.Sorted(maps.Keys(s.broken)) {
+			k.unsettled(file, "%s", whyBroken(s.broken[file]))
 		}
 	}
 	if len(k.stop.Files) > 0 {
@@ -381,9 +294,7 @@ func (k *retentionKeeper) settle() {
 	}
 	k.add = map[string]topology.Retention{}
 	for _, s := range k.stacks {
-		if s.reached {
-			k.addFrom(s)
-		}
+		k.addFrom(s)
 	}
 	stated := k.withAdded()
 	for _, s := range k.stacks {
@@ -394,8 +305,11 @@ func (k *retentionKeeper) settle() {
 		for _, r := range entail.Refused(s.patches, reach) {
 			k.unsettled(r.File, "it %s", r.Why)
 		}
-		k.compare(s, s.after(stated))
+		k.nameTakenAway(s, s.after(stated))
 		k.namePatches(s)
+	}
+	if len(k.says) > 0 {
+		k.says = append(k.says, "The patches named here win while they are there. "+whereStated)
 	}
 }
 
@@ -419,6 +333,11 @@ func (k *retentionKeeper) addFrom(s lgtmStack) {
 			if k.stated.Tenants[cluster][signal] != "" || samePeriod(period, after.of(cluster, signal)) {
 				continue
 			}
+			if !s.reached {
+				k.unsettled(path.Join("kubernetes", s.cluster, "apps/kustomization.yaml"), "it runs LGTM without a kustomization of its own in %s/, so no stated period reaches it, and the %s of %s would no longer be kept for %s. Make that folder, with ../../../autark8s/apps/lgtm under its `resources`, and list the folder here",
+					entail.LGTMFolder(s.cluster), signal, cluster, period)
+				continue
+			}
 			if d, err := topology.Period(period); err == nil {
 				if k.add[cluster] == nil {
 					k.add[cluster] = topology.Retention{}
@@ -429,198 +348,67 @@ func (k *retentionKeeper) addFrom(s lgtmStack) {
 	}
 }
 
-// compare notes each period that would change in the LGTM, but for those the person states.
-func (k *retentionKeeper) compare(s lgtmStack, after kept) {
-	known := slices.Concat([]string{"", topology.HostsTenant}, k.clusters, s.tenants)
-	tenants := slices.AppendSeq(slices.Clone(known), maps.Keys(s.before))
-	slices.Sort(tenants)
-	for _, tenant := range slices.Compact(tenants) {
-		for _, signal := range topology.SignalNames() {
-			was, is := s.before.of(tenant, signal), after.of(tenant, signal)
-			// Who states a period for the clusters may not know that the platform had one for a tenant that is none of them.
-			named := k.key(tenant, signal) == "" && s.before[tenant][signal] != ""
-			stated := k.stated.Tenants[tenant][signal] != "" || tenant != topology.HostsTenant && !named && k.stated.Clusters[signal] != ""
-			if stated || samePeriod(was, is) || tenant == topology.HostsTenant && signal == "traces" {
-				continue
-			}
-			if tenant != "" && s.before[tenant][signal] == "" && after[tenant][signal] == "" {
-				continue // As every tenant's, which is noted once.
-			}
-			// A tenant that only the platform's old values name may not be there, and loses nothing by a longer period.
-			if slices.Contains(known, tenant) || shorter(is, was) {
-				k.noteChange(s, tenant, signal, was, is)
-			}
+// whereStated says where a project states its periods.
+const whereStated = "How long telemetry is kept is stated in the project now: for one cluster under telemetry.retention in topology/clusters/<name>.yaml, for every cluster under observability.retention.clusters and for the hosts under observability.retention.hosts in " + projectFile
+
+// retentionPage shows how a patch sets what is no period.
+const retentionPage = "https://autark8s.org/docs/latest/project/settings/#observabilityretention"
+
+// whyBroken says what to do about operations that find no path any more. Which period or key keeps what one set is the person's to say.
+func whyBroken(ops []storepatch.Operation) string {
+	var periods, others []string
+	for _, op := range ops {
+		if name := fmt.Sprintf("`%s %s`", op.Op, op.Path); isOfPeriod(op) {
+			periods = append(periods, name)
+		} else {
+			others = append(others, name)
 		}
 	}
-}
-
-func (k *retentionKeeper) noteChange(s lgtmStack, tenant, signal, was, is string) {
-	files := s.patchesOf(signal)
-	outside := tenant != "" && k.key(tenant, signal) == ""
-	switch {
-	case outside && shorter(is, was):
-		where := "In the patch"
-		if s.own[""][signal] == "" {
-			files, where = []string{projectFile}, fmt.Sprintf("In a patch of the HelmRelease %s, in %s/kustomization.yaml", storeOf[signal], entail.LGTMFolder(s.cluster))
-		}
-		for _, file := range files {
-			k.unsettled(file, "with it %s would keep the %s of %s %s from this version on, not %s, and delete what is older: the platform no longer has a period for %s, which is no cluster of this project. %s, set %s to %s, or to a shorter period if that data may go",
-				s.cluster, signal, tenant, inWords(is), inWords(was), tenant, where, overrideOf(tenant, signal), was)
-		}
-	case outside:
-		k.says = append(k.says, fmt.Sprintf("%s is no cluster of this project, and the platform no longer has periods for it: %s keeps its %s %s, not %s. A patch of your own can set another",
-			tenant, s.cluster, signal, inWords(is), inWords(was)))
-	case !s.reached:
-		k.unsettled(path.Join("kubernetes", s.cluster, "apps/kustomization.yaml"), "it runs LGTM without a kustomization of its own in %s/, so no stated period reaches it, and the %s of %s would be kept %s, not %s. Make that folder, with ../../../autark8s/apps/lgtm under its `resources`, and list the folder here",
-			entail.LGTMFolder(s.cluster), signal, tenant, inWords(is), inWords(was))
-	default:
-		for _, file := range files {
-			k.unsettled(file, "with it %s keeps the %s of %s %s, and from this version on %s, as the platform's period now lies under the patch. %s",
-				s.cluster, signal, inName(tenant), inWords(was), inWords(is), k.stateIt(tenant, signal, was))
-		}
+	why := "LGTM would not build with it, as the platform's HelmRelease no longer has the periods"
+	if len(periods) > 0 {
+		why += fmt.Sprintf(". No path any more for %s. %s. Take that out of the patch, and state the periods you want there", strings.Join(periods, " and "), whereStated)
 	}
-}
-
-// stateIt says how to state the period.
-func (k *retentionKeeper) stateIt(tenant, signal, period string) string {
-	if _, err := topology.Period(period); err != nil {
-		return fmt.Sprintf("State one as %s, such as 100y for what is never to go", k.key(tenant, signal))
-	}
-	return fmt.Sprintf("State %s as %s", period, k.key(tenant, signal))
-}
-
-// key is the setting that states the tenant's period, empty for a tenant that is none of the project's.
-func (k *retentionKeeper) key(tenant, signal string) string {
-	switch {
-	case tenant == "":
-		return "observability.retention.clusters." + signal + " in " + projectFile
-	case tenant == topology.HostsTenant:
-		return "observability.retention.hosts." + signal + " in " + projectFile
-	case slices.Contains(k.clusters, tenant):
-		return "telemetry.retention." + signal + " in topology/clusters/" + tenant + ".yaml"
-	}
-	return ""
-}
-
-// whyBroken says what to do about operations that find no path any more: to state what they set where that is periods alone, and else to
-// write them so that they build again.
-func (k *retentionKeeper) whyBroken(s lgtmStack, b brokenPatch) string {
-	var names []string
-	for _, op := range b.ops {
-		names = append(names, fmt.Sprintf("`%s %s`", op.Op, op.Path))
-	}
-	why := "its operation " + names[0] + " finds"
-	if len(names) > 1 {
-		why = "its operations " + strings.Join(names, " and ") + " find"
-	}
-	why += " no such path any more, as the platform's HelmRelease no longer has the periods, and LGTM would not build. "
-	if !slices.ContainsFunc(b.ops, func(op storepatch.Operation) bool { return op.Op != "test" }) {
-		return why + "Take it out"
-	}
-	path := b.place.path
-	if path == "" {
-		path = b.ops[0].Path
-	}
-	value := storepatch.At(b.was, storepatch.Steps(path)...)
-	signals, alone := b.periods(value)
-	stated := alone && !slices.ContainsFunc(signals, func(signal string) bool { return k.key(b.place.tenant, signal) == "" })
-	switch {
-	case !stated && value != nil:
-		return why + fmt.Sprintf("Write in place of it one operation that sets all that was there with your patch: `{ op: add, path: %s, value: %s }`", path, inFlow(value))
-	case !stated:
-		return why + "Take it out"
-	}
-	why += "Take it out"
-	for _, signal := range signals {
-		why += ". " + k.stateIt(b.place.tenant, signal, s.before.of(b.place.tenant, signal))
-	}
-	if b.place.tenant == "ci" {
-		why += ". Without that, this update states the 14 days the platform had for ci"
+	if len(others) > 0 {
+		why += fmt.Sprintf(". No path any more for %s. %s shows how a patch sets that", strings.Join(others, " and "), retentionPage)
 	}
 	return why
 }
 
-// periods are the signals whose periods are at the place of the patch, whose value is now the one given, and whether it holds nothing
-// else.
-func (b brokenPatch) periods(value any) (signals []string, alone bool) {
-	if b.place == (place{}) {
-		return nil, false
-	}
-	of := map[string]bool{}
-	for _, release := range []map[string]any{v02Values(), b.was} {
-		for signal := range periodsIn(b.store, release)[b.place.tenant] {
-			of[signal] = true
-		}
-	}
-	alone = true
-	if own, isMap := value.(map[string]any); isMap {
-		for key, inner := range own {
-			alone = alone && (key == periodKey[b.store] || key == rulesKey && isPeriod(auditIn(inner)))
-		}
-	} else if value != nil {
-		alone = isPeriod(auditIn(value))
-	}
-	switch {
-	case b.place.tenant != "" || b.store != "loki":
-	case strings.HasSuffix(b.place.path, rulesKey):
-		delete(of, "logs")
-	default:
-		delete(of, "audit")
-	}
-	return slices.Sorted(maps.Keys(of)), alone
+// isOfPeriod says whether an operation that finds no path any more is about a period. All that the HelmReleases lost are periods, so
+// one that takes something away is.
+func isOfPeriod(op storepatch.Operation) bool {
+	keys := []string{"compactor_blocks_retention_period", "retention_period", "period", "retention"}
+	return op.Op == "remove" || op.Op == "move" || slices.Contains(keys, path.Base(op.Path))
 }
 
-// periodKey is the key of a tenant's period in the map of its limits.
-var periodKey = map[string]string{"mimir": "compactor_blocks_retention_period", "loki": "retention_period"}
-
-const rulesKey = "retention_stream"
-
-// isPeriod says whether a value is a period, and not a list of rules.
-func isPeriod(value any) bool {
-	_, isList := value.([]any)
-	return !isList
-}
-
-// inFlow is the value as YAML in one line.
-func inFlow(value any) string {
-	var out strings.Builder
-	encoder := json.NewEncoder(&out)
-	encoder.SetEscapeHTML(false)
-	if err := encoder.Encode(value); err != nil {
-		return fmt.Sprint(value)
-	}
-	return strings.TrimSpace(out.String())
-}
-
-// namePatches names each period that a patch of the person's own goes on setting, with the key that states it.
-func (k *retentionKeeper) namePatches(s lgtmStack) {
-	for _, signal := range topology.SignalNames() {
-		for _, file := range s.patchesOf(signal) {
-			for _, tenant := range slices.Sorted(maps.Keys(s.own)) {
-				period, set := s.own[tenant][signal]
-				if !set || !s.sets(file, tenant, signal) {
-					continue
+// nameTakenAway notes each patch that takes away a period of the platform's, which now holds from below the patch.
+func (k *retentionKeeper) nameTakenAway(s lgtmStack, after kept) {
+	for _, p := range s.patches {
+		patched, _ := p.Apply(v02Values())
+		is := periodsIn(p.Release, patched)
+		for tenant, own := range periodsIn(p.Release, v02Values()) {
+			for signal := range own {
+				gone := is[tenant][signal] == "" && s.before[tenant][signal] == ""
+				stated := k.stated.Tenants[tenant][signal] != "" || tenant != topology.HostsTenant && k.stated.Clusters[signal] != ""
+				if gone && !stated && !samePeriod(s.before.of(tenant, signal), after.of(tenant, signal)) {
+					k.unsettled(p.File, "it takes away the platform's period for the %s of %s, which would hold again from this version on. %s. State the period you want there, or take that out of the patch", signal, inName(tenant), whereStated)
 				}
-				line := fmt.Sprintf("left %s as it is: it sets how long %s keeps the %s of %s, %s", file, s.cluster, signal, inName(tenant), inWords(period))
-				if key := k.key(tenant, signal); key != "" {
-					line += ". A project states that as " + key + " now, and the patch wins while it is there"
-				}
-				k.says = append(k.says, line)
 			}
 		}
 	}
 }
 
-// sets says whether a patch in the file sets the tenant's period.
-func (s lgtmStack) sets(file, tenant, signal string) bool {
-	return slices.ContainsFunc(s.patches, func(p storepatch.Patch) bool {
-		if p.File != file {
-			return false
-		}
+// namePatches names each period that a patch of the person's own goes on setting.
+func (k *retentionKeeper) namePatches(s lgtmStack) {
+	for _, p := range s.patches {
 		patched, _ := p.Apply(entail.PlatformValues())
-		_, set := periodsIn(p.Release, patched)[tenant][signal]
-		return set
-	})
+		sets := periodsIn(p.Release, patched)
+		for _, tenant := range slices.Sorted(maps.Keys(sets)) {
+			for _, signal := range slices.Sorted(maps.Keys(sets[tenant])) {
+				k.says = append(k.says, fmt.Sprintf("left %s as it is: it sets how long %s keeps the %s of %s, %s", p.File, s.cluster, signal, inName(tenant), inWords(sets[tenant][signal])))
+			}
+		}
+	}
 }
 
 // addTopology is each topology file with the periods to state in it, by its path in the project.
@@ -643,21 +431,6 @@ func (k *retentionKeeper) addTopology() map[string][]byte {
 		files[file] = raw
 	}
 	return files
-}
-
-// overrideOf is where a store's HelmRelease has a tenant's period, below spec.values.
-func overrideOf(tenant, signal string) string {
-	if signal == "metrics" {
-		return "runtimeConfig.overrides." + tenant + ".compactor_blocks_retention_period"
-	}
-	return "loki.runtimeConfig.overrides." + tenant + ".retention_period"
-}
-
-// shorter says whether a is a shorter period than b; none and zero are for ever.
-func shorter(a, b string) bool {
-	x, xOK := lengthOf(a)
-	y, yOK := lengthOf(b)
-	return xOK && yOK && x != 0 && (y == 0 || x < y)
 }
 
 // samePeriod says whether two periods last as long; no period and zero are both for ever.
