@@ -20,13 +20,15 @@ Read on 2026-12-29 in the platform's files and upstream's source. Nothing was ru
 
 - **Today's periods are in the platform's files:** Mimir 30 days with `ci` at 14 days and `hosts` at a year (`kubernetes/apps/lgtm/mimir/helmrelease.yaml:271-280`); Loki 30 days, a year for `{log_type="audit"}` in every tenant, `ci` at 14 days and `hosts` at a year (`loki/helmrelease.yaml:121-137`); Tempo 14 days and no tenant named (`tempo/helmrelease.yaml:64`). No test pins a value.
 - **Loki applies the period in force to every stored chunk,** so a shorter period deletes logs already there (`pkg/compactor/retention/expiration.go`, `Expired`, at v3.7.0). Its retention page says a change is "not retroactive"; the source says otherwise. A period of zero keeps forever.
-- **Loki's stream rules:** a tenant with rules of its own does not read the default rules, and a rule's period is 24 hours or more ([research](../../research/loki.md#retention), not read again).
+- **Loki's stream rules:** a tenant with rules of its own does not read the default rules ([research](../../research/loki.md#retention), not read again).
 - **Tempo takes a tenant's period when it is not zero,** and with a default of zero it marks every finished block for deletion (`tempodb/retention.go`, `retainTenant`, at v3.1.1). So Tempo has no value for forever.
 - **Tempo's override for a tenant replaces the defaults for it,** the span metrics' processors among them ([research](../../research/tempo.md#retention-and-per-tenant-overrides), not read again).
 - **Mimir:** a period of zero keeps forever, and the overrides are read again without a restart ([research](../../research/mimir.md#per-tenant-retention), not read again).
 - **Loki copies the default stream rules to a tenant, and a tenant's own list replaces them** (`pkg/validation/limits.go`, at v3.7.0, read by the design's reviewer).
 - **What restarts,** from the reviewer's render of the pinned charts with the platform's values: a tenant's override in Tempo changes the config checksum of its pod; a changed default does so in Loki, and in Mimir on 15 pod templates; a tenant's override in Mimir or Loki changes the runtime ConfigMap only.
-- **Tempo's default period is a Go duration,** which has no `d`; a tenant's is a Prometheus duration and takes it (`tempodb/config.go`, `modules/overrides/config.go`, read by the reviewer).
+- **Mimir and Loki read a period as a Prometheus duration:** `CompactorBlocksRetentionPeriod model.Duration` (Mimir 3.2.7, `pkg/util/validation/limits.go:293`) and `RetentionPeriod model.Duration` (Loki v3.7.0, `pkg/validation/limits.go:215`). Read by the lead on 2026-12-30, as are the next two.
+- **Tempo reads a tenant's period as a Prometheus duration, and its default as a Go one** (v3.1.1). A tenant's `block_retention` is a `model.Duration` (`modules/overrides/config.go:202`) and takes `2d`. The store's default is a `time.Duration` (`tempodb/config.go:131`), which has no `d`, `w` or `y`. The chart's `tempo.retention`, our `336h`, sets that default.
+- **Loki refuses a stream rule's period under 24 hours at startup:** "retention period must be >= 24h" (v3.7.0, `pkg/validation/limits.go:604-606`). The audit rule is such a rule.
 
 ## The periods through a ResourceSet
 
