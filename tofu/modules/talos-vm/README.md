@@ -24,7 +24,7 @@ One libvirt VM for a Talos node, with its disks and its config ISO.
 - **Clean shutdown on update:** a change to the domain stops the guest first, and the provider forces it off after 30 s, so `update.shutdown` waits up to 300 s.
 - **CPU pinning:** each vCPU's pin, the emulator threads and the I/O thread follow the topology. Emulator and I/O threads always go to the shared cores, so an exclusive VM's cores run nothing but its vCPUs.
 - **Other devices:** the guest agent channel, a serial console and a virtio RNG. No memory balloon: libvirt adds one unless its model is `none`, and it would let the host take memory from a running node.
-- **Clean shutdown on destroy:** replacing or destroying the VM first shuts the guest down through ACPI, and waits up to 300 s (`destroy.shutdown`). Talos then unmounts its volumes, so writes not yet flushed aren't lost. Without it, a replace powers the VM off hard.
+- **Clean shutdown on destroy:** replacing or destroying the VM first shuts the guest down through ACPI, and waits up to 300 s (`destroy.shutdown`). Talos then unmounts its volumes, so writes not yet flushed aren't lost. Without it, a replace powers the VM off hard. A guest that doesn't shut down in that time fails the run, which is why the VM is not replaced along with its system disk.
 - **Restarts:** provider 0.9.9 restarts a running VM for any "in-place" domain change. Read every domain change in a plan as a restart.
 
 ## Provider quirks
@@ -121,6 +121,7 @@ A host that crashes during its own copy, or a volume deleted while a sync applie
   - The volume `<vm>-config.iso` stays in the storage pool, attached as `sdb`.
   - It holds the node's whole machine config, secrets included. Root and `qemu` on the host can read it.
   - The node's system disk holds the same config.
+- **A machine config of about 128 KiB or more** can't be written from a Linux workstation: it reaches the step in an environment variable, and the sync fails with `argument list too long`.
 - **A volume file deleted with `rm`:** the plan fails until `virsh pool-refresh <iso_pool>` (`images` from `topology`) on the host. The volume is then gone as after `virsh vol-delete --pool <iso_pool> <vm>-config.iso`.
 - **A volume on the host that is not in the state:** each sync fails and says that the volume exists. Delete it on the host with `virsh vol-delete --pool <iso_pool> <vm>-config.iso`.
 - **A config that keeps the sync from reaching the node:** a corrected one does not reach the running node either. Its ISO is right, so a reset or a new disk is enough.
