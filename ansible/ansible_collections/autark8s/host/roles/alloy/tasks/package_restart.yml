@@ -10,4 +10,6 @@
     path: /etc/sysconfig/alloy
     regexp: "^RESTART_ON_UPGRADE="
     line: RESTART_ON_UPGRADE=false
+  # The file holds the ingest password, which a diff would show.
+  diff: false
   when: alloy_package_settings.stat.exists
