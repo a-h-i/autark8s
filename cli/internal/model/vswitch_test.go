@@ -371,16 +371,18 @@ func TestAClusterFileThatDoesNotParseRefusesAdd(t *testing.T) {
 	}
 }
 
-// A name is read, not edited, so the keys an edit refuses don't stop it.
-func TestAnAnchoredOrOddKeyLeavesTheClustersNameReadable(t *testing.T) {
-	for name, text := range map[string]string{
-		"an anchored key": "&field " + cluster("staging"),
-		"a numeric key":   cluster("staging") + "1: x\n",
-	} {
+// A name is read only from a map whose keys an edit would take.
+func TestAnAnchoredNameKeyRefusesAdd(t *testing.T) {
+	for _, value := range []string{"staging", "!!binary c3RhZ2luZw=="} {
 		root := switchProject(t, map[string]string{"ingress": ingressFile})
-		writeFile(t, root, "topology/clusters/staging.yaml", text)
-		if _, err := add(root, "ingress", "staging"); err != nil {
-			t.Errorf("%s: %v", name, err)
+		writeFile(t, root, "topology/clusters/staging.yaml", "&field "+strings.Replace(cluster("staging"), "staging", value, 1))
+		_, err := add(root, "ingress", "staging")
+		want := "topology/clusters/staging.yaml: a key has an anchor, is not a string or is given twice, so its name can't be read: correct that key"
+		if err == nil || err.Error() != want {
+			t.Errorf("%s: %v, want %q", value, err, want)
+		}
+		if got := switchText(t, root, "ingress"); got != ingressFile {
+			t.Errorf("%s: rewrote the file:\n%s", value, got)
 		}
 	}
 }

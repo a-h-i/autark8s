@@ -92,13 +92,11 @@ func CheckFile(kind Kind, name string, raw []byte) error {
 	path := filepath.ToSlash(kind.file("", name))
 	node := root.Get("name")
 	said, isText := node.Text()
-	if !node.Exists() {
-		// Get gives nothing from a map with a key that an edit would not take.
-		said, isText = document.Name.(string)
-	}
 	switch {
 	case document.Name == nil:
 		return &NameError{fmt.Sprintf("%s: it has no name, and the file is %s.yaml: add name: %s", path, name, name)}
+	case !node.Exists():
+		return &NameError{fmt.Sprintf("%s: a key has an anchor, is not a string or is given twice, so its name can't be read: correct that key", path)}
 	case !isText:
 		return &NameError{fmt.Sprintf("%s: name is not a string, but the file is %s.yaml: correct the one that is wrong", path, name)}
 	case said != name:
