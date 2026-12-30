@@ -35,7 +35,7 @@ type Node struct {
 func Parse(text []byte) (*File, error) {
 	loader, err := yaml.NewLoader(bytes.NewReader(text), options)
 	if err != nil {
-		return nil, err
+		return nil, quiet(err)
 	}
 	f := &File{}
 	for {
@@ -43,7 +43,7 @@ func Parse(text []byte) (*File, error) {
 		if err := loader.Load(&doc); errors.Is(err, io.EOF) {
 			break
 		} else if err != nil {
-			return nil, err
+			return nil, quiet(err)
 		}
 		f.docs = append(f.docs, &doc)
 	}
@@ -62,7 +62,7 @@ func (f *File) data() ([]any, error) {
 	all := make([]any, len(f.docs))
 	for i, doc := range f.docs {
 		if err := doc.Load(&all[i], options); err != nil {
-			return nil, err
+			return nil, quiet(err)
 		}
 	}
 	return all, nil
@@ -85,17 +85,17 @@ func (f *File) Bytes() ([]byte, error) {
 	var out bytes.Buffer
 	dumper, err := yaml.NewDumper(&out, options)
 	if err != nil {
-		return nil, err
+		return nil, quiet(err)
 	}
 	for _, doc := range f.docs {
 		out := clone(doc, map[*yaml.Node]*yaml.Node{})
 		uncomment(out)
 		if err := dumper.Dump(out); err != nil {
-			return nil, err
+			return nil, quiet(err)
 		}
 	}
 	if err := dumper.Close(); err != nil {
-		return nil, err
+		return nil, quiet(err)
 	}
 	if err := f.readsBack(out.Bytes()); err != nil {
 		return nil, err
@@ -187,7 +187,7 @@ func (n *Node) Decode(v any) error {
 	if n == nil {
 		return nil
 	}
-	return n.raw.Load(v, options)
+	return quiet(n.raw.Load(v, options))
 }
 
 // Set puts value at the path of keys, or in place of this value without one, adding the maps the path lacks.
@@ -302,7 +302,7 @@ func (f *File) node(value any) *yaml.Node {
 	}
 	var v yaml.Node
 	if err := v.Dump(value, options); err != nil {
-		f.fail(err)
+		f.fail(quiet(err))
 		return nil
 	}
 	return &v
@@ -387,3 +387,23 @@ func deref(n *yaml.Node) *yaml.Node {
 }
 
 func isNull(n *yaml.Node) bool { return n.Kind == yaml.ScalarNode && n.ShortTag() == "!!null" }
+
+// quiet is the library's error without its text, which can quote the file; errors.As still reaches it.
+func quiet(err error) error {
+	if err == nil {
+		return nil
+	}
+	return quietError{err}
+}
+
+type quietError struct{ err error }
+
+func (e quietError) Unwrap() error { return e.err }
+
+func (e quietError) Error() string {
+	var load *yaml.LoadError
+	if errors.As(e.err, &load) && load.Mark.Line > 0 {
+		return fmt.Sprintf("yaml: cannot read line %d", load.Mark.Line)
+	}
+	return "yaml: cannot read a value"
+}

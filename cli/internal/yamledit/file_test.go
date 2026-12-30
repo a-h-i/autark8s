@@ -254,3 +254,18 @@ func TestParseAndDecodeReturnTheLibrarysErrors(t *testing.T) {
 		t.Errorf("got %v", err)
 	}
 }
+
+func TestAnErrorNamesTheLineAndNoValueOfTheFile(t *testing.T) {
+	const value = "hunter2"
+	var into struct{ A int }
+	errs := map[string]error{"decode": parse(t, "a: "+value+"\n").Docs()[0].Decode(&into)}
+	for _, text := range []string{"a: !!int " + value + "\n", "a: *" + value + "\n", "a: !!binary " + value + "!\n"} {
+		_, errs[text] = Parse([]byte(text))
+	}
+	for name, err := range errs {
+		var load *yaml.LoadError
+		if err == nil || strings.Contains(err.Error(), value) || name != "a: !!int hunter2\n" && !strings.Contains(err.Error(), "line 1") || !errors.As(err, &load) {
+			t.Errorf("%q: %v", name, err)
+		}
+	}
+}
