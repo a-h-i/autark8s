@@ -254,8 +254,6 @@ lookup() {
 
 @test "Ansible reads a template in a project value as text and runs nothing" {
   mkdir "$BATS_TEST_TMPDIR/ran"
-  printf 'observability:\n  ingest: { cluster: mon }\nadmins:\n  "%s": { ssh_key: "%s" }\ndns:\n  infra:\n    zone: "%s"\n  default:\n    host: { primary: "%s", secondary: 192.0.2.9 }\n' \
-    "$(lookup admin_name)" "$(lookup ssh_key)" "$(lookup zone)" "$(lookup resolver)" >"$fx/autark8s.yaml"
   provider_id=$(lookup provider_id) yq -i '.provider_id = strenv(provider_id)' "$fx/topology/hosts/a.yaml"
   capture_inventory "$BATS_FILE_TMPDIR/autark8s" "$fx" >hosts.yaml
   cat >show.yaml <<'PLAY'
@@ -266,7 +264,7 @@ lookup() {
     referenced: "{{ provider_id }}"
   tasks:
     - ansible.builtin.debug:
-        msg: "{{ [admin_ssh_keys, alloy_ingest_url, resolvers_servers, provider_id, referenced] }}"
+        msg: "{{ [provider_id, referenced] }}"
 PLAY
   run env ANSIBLE_INVENTORY_ENABLED=yaml ansible-playbook -i hosts.yaml show.yaml
   [ "$status" -eq 0 ]
@@ -274,22 +272,39 @@ PLAY
     echo "evaluated: $(ls "$BATS_TEST_TMPDIR/ran")"
     false
   }
-  for kind in admin_name ssh_key zone resolver provider_id; do
-    [[ "$output" == *"ran/$kind"* ]]
-  done
+  [[ "$output" == *"ran/provider_id"* ]]
+}
+
+@test "generated inventory fails for a template in a setting, and runs nothing" {
+  mkdir "$BATS_TEST_TMPDIR/ran"
+  while IFS='|' read -r field text; do
+    printf "$text" "$(lookup value)" >"$fx/autark8s.yaml"
+    run generated_inventory
+    [ "$status" -ne 0 ]
+    [[ "$output" == *"$field"* ]] || {
+      echo "$field: $output"
+      false
+    }
+  done <<'SETTINGS'
+admins|admins: { "%s": {} }\n
+ssh_key|admins: { ada: { ssh_key: "%s" } }\n
+dns.infra.zone|observability: { ingest: { cluster: mon } }\ndns: { infra: { zone: "%s" } }\n
+primary|dns: { default: { host: { primary: "%s", secondary: 192.0.2.9 } } }\n
+SETTINGS
+  [ -z "$(ls "$BATS_TEST_TMPDIR/ran")" ]
 }
 
 @test "Ansible reads each string of a generated inventory as the string the files hold" {
   # Each of these is another type to a YAML 1.1 reader that does not see the quotes.
   yq -i '.hardware.uplink.mac = "52:54:00:12:34:56"' "$fx/topology/hosts/a.yaml"
-  printf 'admins:\n  yes: { ssh_key: key }\ndns:\n  default:\n    host: { primary: "001", secondary: "null" }\n' >"$fx/autark8s.yaml"
+  printf 'admins:\n  yes: { ssh_key: ssh-ed25519 AAAA }\ndns:\n  default:\n    host: { primary: 192.0.2.8, secondary: "::1" }\n' >"$fx/autark8s.yaml"
   yq -i '.provider_id = "1:30"' "$fx/topology/hosts/a.yaml"
   yq -i '.hardware.drives = [{"id": "12345", "model": "m", "type": "nvme", "capacity_gib": 1}]' "$fx/topology/hosts/a.yaml"
   capture_inventory "$BATS_FILE_TMPDIR/autark8s" "$fx" >hosts.yaml
   run --separate-stderr env ANSIBLE_INVENTORY_ENABLED=yaml ansible-inventory -i hosts.yaml --host a
   [ "$status" -eq 0 ]
   [ "$(jq -c '[.uplink_mac, .provider_id, .hardware_drives, .resolvers_servers, .admin_ssh_keys, .trust_roots_pem]' <<<"$output")" = \
-    '["52:54:00:12:34:56","1:30",["12345"],["001","null"],["key yes"],""]' ]
+    '["52:54:00:12:34:56","1:30",["12345"],["192.0.2.8","::1"],["ssh-ed25519 AAAA yes"],""]' ]
 }
 
 @test "a host doesn't get a cluster that lists a host whose name contains its own" {
