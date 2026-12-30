@@ -13,6 +13,7 @@ import (
 var openBao = Component{
 	Name:     "infra:openbao",
 	Summary:  "OpenBao: a secret store on Raft, unsealed through KMIP, with daily snapshots and its alerts",
+	Reads:    []string{"node_pools"},
 	Requires: requireDataDisks,
 	Needs:    []string{"infra:external-secrets"},
 	Starters: []Starter{{From: "openbao", To: "controllers/openbao"}},
@@ -32,13 +33,9 @@ var openBao = Component{
 	},
 }
 
-func requireDataDisks(root, cluster string) error {
-	c, err := topology.ReadCluster(root, cluster)
-	if err != nil {
-		return err
-	}
+func requireDataDisks(c topology.Cluster) error {
 	if !c.HasDataDisks {
-		return fmt.Errorf("no node of %s has a data disk: give one `data_disks` in topology/clusters/%s.yaml first", cluster, cluster)
+		return fmt.Errorf("no node of %s has a data disk: give one `data_disks` in topology/clusters/%s.yaml first", c.Name, c.Name)
 	}
 	return nil
 }

@@ -24,6 +24,7 @@ import (
 	"github.com/a-h-i/autark8s/cli/internal/entail"
 	"github.com/a-h-i/autark8s/cli/internal/kustomization"
 	"github.com/a-h-i/autark8s/cli/internal/project"
+	"github.com/a-h-i/autark8s/cli/internal/textfile"
 	"github.com/a-h-i/autark8s/cli/internal/tool"
 	"github.com/a-h-i/autark8s/cli/internal/topology"
 	"github.com/a-h-i/autark8s/cli/internal/yamledit"
@@ -396,7 +397,7 @@ func (m *tenantMove) settleConfigs(listed []string, tenants entail.TenantSet) er
 		return nil
 	}
 	for _, t := range tenants.Own {
-		raw, err := os.ReadFile(filepath.Join(m.env.Root, configs, t+".yaml"))
+		raw, err := textfile.Read(filepath.Join(m.env.Root, configs, t+".yaml"))
 		if err != nil {
 			return err
 		}

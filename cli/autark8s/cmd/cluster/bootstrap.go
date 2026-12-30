@@ -16,6 +16,7 @@ import (
 	"github.com/a-h-i/autark8s/cli/internal/release"
 	"github.com/a-h-i/autark8s/cli/internal/runtimedir"
 	"github.com/a-h-i/autark8s/cli/internal/tool"
+	"github.com/a-h-i/autark8s/cli/internal/topology"
 )
 
 func bootstrapCommand() *cobra.Command {
@@ -48,11 +49,11 @@ func bootstrapCommand() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			env, err := open(cmd, cluster)
+			env, stated, err := take(cmd, cluster, reaching...)
 			if err != nil {
 				return err
 			}
-			return bootstrapCluster(cmd, env, cluster, phases)
+			return bootstrapCluster(cmd, env, stated, phases)
 		},
 	}
 	interact.AddApply(cmd)
@@ -61,26 +62,27 @@ func bootstrapCommand() *cobra.Command {
 	return cmd
 }
 
-func bootstrapCluster(cmd *cobra.Command, env tool.Env, cluster string, phases []bootstrap.Phase) error {
+func bootstrapCluster(cmd *cobra.Command, env tool.Env, c topology.Cluster, phases []bootstrap.Phase) error {
+	cluster := c.Name
 	ctx, out, errOut := cmd.Context(), cmd.OutOrStdout(), cmd.ErrOrStderr()
 	work, remove, err := runtimedir.Private(ctx, env, cluster)
 	if err != nil {
 		return err
 	}
 	defer remove()
-	b, err := bootstrap.Build(ctx, env, release.GitHub{}, cluster, phases, work)
+	b, err := bootstrap.Build(ctx, env, release.GitHub{}, c, phases, work)
 	if err != nil {
 		return err
 	}
-	kubeconfig, err := access.Kubeconfig(ctx, env, cluster, work, proxyWait(errOut))
+	kubeconfig, err := access.Kubeconfig(ctx, env, c, work, proxyWait(errOut))
 	if err != nil {
 		return err
 	}
-	c, err := bootstrap.Connect(ctx, env, kubeconfig, errOut)
+	api, err := bootstrap.Connect(ctx, env, kubeconfig, errOut)
 	if err != nil {
 		return err
 	}
-	plan, err := b.Plan(ctx, c)
+	plan, err := b.Plan(ctx, api)
 	if err != nil {
 		return err
 	}
@@ -99,5 +101,5 @@ func bootstrapCluster(cmd *cobra.Command, env tool.Env, cluster string, phases [
 	if err != nil || !yes {
 		return err
 	}
-	return b.Install(ctx, c, plan, out)
+	return b.Install(ctx, api, plan, out)
 }

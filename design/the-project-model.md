@@ -27,6 +27,10 @@ A project holds three kinds of thing. Put in logical terms, the files you write 
   - **A new derived file follows this.** A file whose reader fixes its place, as sops does for `.sops.yaml`, stays where that reader looks.
   - **Still beside your files:** `repo-vars.yaml` in `kubernetes/settings/`, a cluster's `cluster-vars.yaml` and `lb-pools.yaml`, the `adi-bridge-tsig.sops.yaml` files, and the trusted roots' lines in `components:` of your kustomizations. Each moves with the next change to its part, as a step of `autark8s update`.
 - **A release reaches your files as a merge, one release at a time.** `autark8s update` changes only what each release needs. A file you may have edited is merged three ways, never written again whole, so your edits stay and a conflict stops for you to settle. Releases are taken in turn, because each one's snapshot is written against the files of the release before it. The target release's CLI does the work, so every snapshot up to the target is there.
+- **A file that autark8s rewrites comes out with LF line ends.** CRLF is read as LF first, so a change works the same on both, and `autark8s update` names each file it converted in one line. The other commands write LF too, and don't print that line yet. A file that is only read, or that a merge leaves as it is, keeps its line ends.
+
+  Known limits of `update`: it finds the files with CRLF through git, so it converts a provider lock that git ignores, or a file that also has a lone CR, without the line. `--abort` can't bring back an ignored file. With git's `core.autocrlf=true` it can leave a converted file with LF, which git takes as unchanged.
+
 - **Whoever has the file bumps the version.** A project with Forgejo:
 
   | What                                                 | Where                                        | Who bumps it                       |
@@ -47,6 +51,7 @@ A cluster, a host and a vSwitch are each a file under `topology/`, and the file 
 
 - **The grammar** is lower-case letters, digits and dashes, starting with a letter. The three schemas hold the same pattern, as does the project schema for the keys of `clusters`, and tests run names through both.
 - **A `name` is what YAML resolves it to,** and it must be a string: an alias is followed, and a bare `true` or `null` is no string, so the starters quote those.
+- **A scalar value of these files has no tag but a plain type's,** such as `!!str`. One such as `!!binary` is refused with its line, because its text in the file is not what it stands for, and a command could match on the one and change the other. A custom tag on a list or a mapping is not examined.
 - **A file's `name` is its file name.** A file that says another, or none, is refused where a command takes a fact from it, also by `host pull` and `host remove`. Either name may be the wrong one, so a person corrects it.
 - **A bad name is refused before the file is read,** and before any host, cluster or provider is asked.
 - **The name is checked apart from the file's shape.** `host pull` and `host remove` work on a host file with a misspelt `region`, and still refuse a wrong name.
@@ -118,6 +123,18 @@ Every command that reads or changes a vSwitch file takes it from the facade, `cl
 - **Neither command asks whether an address is inside a subnet.** The refresh in `sync` asks when it changes the subnets, and the OpenTofu module always does ([rule A3](../docs/project/topology.md)).
 
 `status`, `sync` and `delete` judge the parts they use, and warn about the others: `status` uses the `provider_id`, `delete` also `clusters`, and `sync` also `vlan` and `subnets`. The refresh in `sync` repairs, so a field at the top of the file that the schema does not know does not stop it.
+
+## How a cluster's commands read and write its files
+
+`cluster signal`, `component add`, `patch add`, `upgrade`, `bootstrap`, `kubeconfig` and `talosconfig` take the cluster from the facade (`cli/internal/model/cluster.go`). It is the topology file with the cluster's folders under `kubernetes/` and `talos/`.
+
+- **A fault in a field the command uses stops it,** in the words of the `topology-schema` check. A fault in another field gives the warning line.
+- **A field at the top of the topology file that the schema does not know stops every command that saves,** `component add` included, since it could be any field, misspelt.
+- **`cluster signal` and `component add <cluster> app:lgtm` read the ingest from `autark8s.yaml`,** and refuse a field at its top that the schema does not know, as [the settings commands](#how-the-settings-are-changed) do. Those that write also refuse a fault in `certificates`, `dns`, `repo` and `trust`, which a cluster's derived files are made from.
+- **Some use the whole topology file:** `signal add` and `remove`, and `component add <cluster> app:lgtm`, which also write what `cluster sync` derives from it, and `patch add`. A misspelt `data_disks` would otherwise read as no data disk, and take the cluster's storage classes out.
+- **Every text is made before the first write,** so a file that can't take its change leaves nothing behind. The save also refuses when a file it read has changed since. A write that the disk refuses can still stop halfway, and the command names what it wrote.
+- **A linked file is written through its link,** and each file keeps its mode.
+- **The topology file and the Flux entry are written anew** by `cli/internal/yamledit`, like the vSwitch file.
 
 ## The shell completes a project's names
 

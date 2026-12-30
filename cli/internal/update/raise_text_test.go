@@ -38,7 +38,7 @@ var (
 // NewStarters returns the two files the update raises as a new project of the release gets them.
 func NewStarters(t *testing.T, tag string) map[string]string {
 	t.Helper()
-	requirements, err := project.Requirements()
+	requirements, err := project.Requirements(project.Platform{})
 	if err != nil {
 		t.Fatal(err)
 	}

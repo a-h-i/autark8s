@@ -15,7 +15,10 @@ import (
 )
 
 func TestResolveGivesTheServerNumberAHostFileRecords(t *testing.T) {
-	const invalid = "atlas: provider_id must be a positive decimal server number"
+	const (
+		invalid = "atlas: provider_id must be a positive decimal server number"
+		tagged  = "topology/hosts/atlas.yaml: line 4: a value has a tag such as !!binary: write it as plain text"
+	)
 	for _, tc := range []struct {
 		name, region, id string
 		want             int
@@ -34,8 +37,8 @@ func TestResolveGivesTheServerNumberAHostFileRecords(t *testing.T) {
 		{"explicit string", "fsn1.hetzner", "provider_id: !!str 101", 101, ""},
 		{"not an octal, read as a float", "fsn1.hetzner", "provider_id: 0109", 0, invalid},
 		{"explicit float", "fsn1.hetzner", "provider_id: !!float 101", 0, invalid},
-		{"binary", "fsn1.hetzner", "provider_id: !!binary MTAx", 0, invalid},
-		{"custom tag", "fsn1.hetzner", "provider_id: !custom 101", 0, invalid},
+		{"binary", "fsn1.hetzner", "provider_id: !!binary MTAx", 0, tagged},
+		{"custom tag", "fsn1.hetzner", "provider_id: !custom 101", 0, tagged},
 		{"another provider's text", "home.lan", "provider_id: server", 0, ""},
 	} {
 		h, err := resolve("atlas", []byte("name: atlas\nregion: "+tc.region+"\naddress: 198.51.100.10\n"+tc.id+"\n"))

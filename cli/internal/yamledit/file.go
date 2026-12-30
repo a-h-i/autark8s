@@ -35,9 +35,9 @@ type Node struct {
 	shared bool       // parent is read from more than one place
 }
 
-// Parse reads every document of text. A text without one is one empty document.
+// Parse reads every document of text, with each line break as LF. A text without one is one empty document.
 func Parse(text []byte) (*File, error) {
-	loader, err := yaml.NewLoader(bytes.NewReader(text), options())
+	loader, err := yaml.NewLoader(bytes.NewReader(WithLF(text)), options())
 	if err != nil {
 		return nil, quiet(err)
 	}
@@ -70,6 +70,12 @@ func (f *File) data() ([]any, error) {
 		}
 	}
 	return all, nil
+}
+
+// Marshal is value as the text of one document.
+func Marshal(value any) ([]byte, error) {
+	text, err := yaml.Dump(value, options())
+	return text, quiet(err)
 }
 
 // Docs is the value of each document.
@@ -228,6 +234,31 @@ func indirect(n *yaml.Node) int {
 	}
 	for _, child := range n.Content {
 		if line := indirect(child); line > 0 {
+			return line
+		}
+	}
+	return 0
+}
+
+// plainTags are the tags of the scalars that are read as they are written.
+var plainTags = []string{"!!str", "!!int", "!!float", "!!bool", "!!null"}
+
+// OtherTag is the line of the first scalar written with a tag that is none of a plain scalar's, such as !!binary, or 0.
+func (f *File) OtherTag() int {
+	for _, doc := range f.docs {
+		if line := otherTag(doc); line > 0 {
+			return line
+		}
+	}
+	return 0
+}
+
+func otherTag(n *yaml.Node) int {
+	if n.Kind == yaml.ScalarNode && n.Style&yaml.TaggedStyle != 0 && !slices.Contains(plainTags, n.ShortTag()) {
+		return n.Line
+	}
+	for _, child := range n.Content {
+		if line := otherTag(child); line > 0 {
 			return line
 		}
 	}

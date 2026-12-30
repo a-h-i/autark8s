@@ -69,9 +69,9 @@ func Completion() ([]byte, error) {
 	return starter.ReadFile("starter/mise/conf.d/autark8s-completion.toml")
 }
 
-// Requirements returns a new project's ansible/requirements.yml, for an unnamed release of the platform.
-func Requirements() ([]byte, error) {
-	return starterFile{source: "ansible/requirements.yml.tmpl", template: true}.render(Platform{})
+// Requirements returns a new project's ansible/requirements.yml, for the platform.
+func Requirements(platform Platform) ([]byte, error) {
+	return starterFile{source: "ansible/requirements.yml.tmpl", template: true}.render(platform)
 }
 
 func (f starterFile) render(platform Platform) ([]byte, error) {

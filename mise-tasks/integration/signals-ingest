@@ -12,6 +12,7 @@
 #MISE   "adi/drivers/rfc2136/**",
 #MISE   "adi/drivers/route53/**",
 #MISE   "kubernetes/**",
+#MISE   "fixture-projects/forgejo/kubernetes/**",
 #MISE   "fixture-projects/forgejo/topology/hosts/ryzen-8700.yaml",
 #MISE   "tests/scripts/fixtures/lgtm-v0.2/**",
 #MISE   ".sops.yaml",

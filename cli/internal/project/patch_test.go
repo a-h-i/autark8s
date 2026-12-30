@@ -9,7 +9,19 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/a-h-i/autark8s/cli/internal/topology"
 )
+
+// patchOf is the patch's file for the cluster ci.
+func patchOf(t *testing.T, root string, p Patch) (FileText, error) {
+	t.Helper()
+	c, err := topology.ReadCluster(root, "ci")
+	if err != nil {
+		t.Fatal(err)
+	}
+	return p.File(root, c)
+}
 
 // patchProject is a project whose cluster ci has the pools cp (control plane, ci-cp-1) and runners (worker, ci-r-1).
 func patchProject(t *testing.T) string {
@@ -19,9 +31,9 @@ func patchProject(t *testing.T) string {
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	cluster := "name: ci\nid: 5\nnode_pools:\n" +
-		"  cp:\n    role: controlplane\n    nodes:\n      ci-cp-1: { host: h, ip_last_octet: 10 }\n" +
-		"  runners:\n    role: worker\n    nodes:\n      ci-r-1: { host: h, ip_last_octet: 11 }\n"
+	cluster := "name: ci\nid: 5\nkubernetes_version: v1.37.4\napi_hostname: api.ci.example.com\nhosts: [h]\nrequirements: { data: internal }\ntalos_version: v1.15.0\nextensions: []\nnode_pools:\n" +
+		"  cp:\n    role: controlplane\n    nodes:\n      ci-cp-1: { host: h, ip_last_octet: 10, vcpu: 1, cpu_pool: shared, cpu_shares: 1024, memory_mib: 1024, storage_pool: vms, system_disk_gib: 10 }\n" +
+		"  runners:\n    role: worker\n    nodes:\n      ci-r-1: { host: h, ip_last_octet: 11, vcpu: 1, cpu_pool: shared, cpu_shares: 1024, memory_mib: 1024, storage_pool: vms, system_disk_gib: 10 }\n"
 	if err := os.WriteFile(filepath.Join(dir, "ci.yaml"), []byte(cluster), 0o644); err != nil {
 		t.Fatal(err)
 	}
@@ -37,25 +49,21 @@ func TestAPatchGoesInTheFolderOfTheNodesItIsFor(t *testing.T) {
 		"pools/runners/disk.yaml": {Name: "disk", Pool: "runners"},
 		"nodes/ci-r-1.yaml":       {Node: "ci-r-1"},
 	} {
-		p.Cluster = "ci"
-		path, err := p.Write(root)
+		file, err := patchOf(t, root, p)
 		if err != nil {
 			t.Fatalf("%+v: %v", p, err)
 		}
-		if rel, _ := filepath.Rel(filepath.Join(root, "talos", "ci", "patches"), path); rel != want {
+		if rel, _ := filepath.Rel(filepath.Join(root, "talos", "ci", "patches"), file.Path); rel != want {
 			t.Errorf("%+v went to %s, want %s", p, rel, want)
 		}
-		raw, err := os.ReadFile(path)
-		if err != nil {
-			t.Fatal(err)
-		}
+		raw := file.Text
 		if !strings.HasPrefix(string(raw), "# A Talos config patch for ") || !strings.Contains(string(raw), "https://autark8s.org/docs/latest/project/talos/") || !strings.HasSuffix(string(raw), "\nmachine: {}\n") {
 			t.Errorf("%s:\n%s", want, raw)
 		}
 	}
 }
 
-func TestAPatchForWhatTheTopologyLacksIsRefusedAndWritesNothing(t *testing.T) {
+func TestAPatchForWhatTheTopologyLacksIsRefused(t *testing.T) {
 	root := patchProject(t)
 	for p, want := range map[Patch]string{
 		{Name: "x", Pool: "gpu"}:                "ci has no node pool gpu (pools: cp, runners)",
@@ -66,32 +74,18 @@ func TestAPatchForWhatTheTopologyLacksIsRefusedAndWritesNothing(t *testing.T) {
 		{Name: "x", Node: "ci-r-1"}:             "a patch for one node is named after it",
 		{Name: "x", Role: "worker", Pool: "cp"}: "give --role or --pool, not both",
 	} {
-		p.Cluster = "ci"
-		if _, err := p.Write(root); err == nil || !strings.Contains(err.Error(), want) {
+		if _, err := patchOf(t, root, p); err == nil || !strings.Contains(err.Error(), want) {
 			t.Errorf("%+v: %v, want %q", p, err, want)
 		}
 	}
-	if _, err := os.Stat(filepath.Join(root, "talos")); !os.IsNotExist(err) {
-		t.Errorf("a refused patch wrote talos/: %v", err)
-	}
-	if _, err := (Patch{Cluster: "nope", Name: "x"}).Write(root); err == nil {
-		t.Error("a patch for a cluster with no topology file was written")
-	}
 }
 
-func TestAPatchThatExistsIsLeftAsItIs(t *testing.T) {
+func TestAPatchThatExistsIsRefused(t *testing.T) {
 	root := patchProject(t)
-	path, err := Patch{Cluster: "ci", Name: "sysctls"}.Write(root)
-	if err != nil {
+	if err := writeNew(filepath.Join(root, "talos/ci/patches/all/sysctls.yaml"), []byte("mine\n")); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(path, []byte("mine\n"), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := (Patch{Cluster: "ci", Name: "sysctls"}).Write(root); err == nil || !strings.Contains(err.Error(), "exists: edit it") {
+	if _, err := patchOf(t, root, Patch{Name: "sysctls"}); err == nil || !strings.Contains(err.Error(), "exists: edit it") {
 		t.Errorf("got %v", err)
-	}
-	if raw, _ := os.ReadFile(path); string(raw) != "mine\n" {
-		t.Errorf("the patch was replaced: %s", raw)
 	}
 }

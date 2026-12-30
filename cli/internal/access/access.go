@@ -19,13 +19,12 @@ import (
 	"strings"
 	"time"
 
-	"github.com/siderolabs/crypto/x509"
-	"gopkg.in/yaml.v3"
-
 	"github.com/a-h-i/autark8s/cli/internal/atomicfile"
 	"github.com/a-h-i/autark8s/cli/internal/runtimedir"
 	"github.com/a-h-i/autark8s/cli/internal/tool"
 	"github.com/a-h-i/autark8s/cli/internal/topology"
+	"github.com/a-h-i/autark8s/cli/internal/yamledit"
+	"github.com/siderolabs/crypto/x509"
 )
 
 // AdminRole is the Talos role that may do everything.
@@ -102,12 +101,8 @@ func (c Certificate) JSON() (string, error) {
 
 // Talosconfig writes a talosconfig with the certificate in dir, for the cluster's API name and its first control plane, and
 // returns its path.
-func (c Certificate) Talosconfig(root, cluster, dir string) (string, error) {
-	t, err := topology.ReadCluster(root, cluster)
-	if err != nil {
-		return "", err
-	}
-	node, err := t.FirstControlPlane()
+func (c Certificate) Talosconfig(cluster topology.Cluster, dir string) (string, error) {
+	node, err := cluster.FirstControlPlane()
 	if err != nil {
 		return "", err
 	}
@@ -119,10 +114,10 @@ func (c Certificate) Talosconfig(root, cluster, dir string) (string, error) {
 		Key       string   `yaml:"key"`
 	}
 	encode := base64.StdEncoding.EncodeToString
-	out, err := yaml.Marshal(struct {
+	out, err := yamledit.Marshal(struct {
 		Context  string                    `yaml:"context"`
 		Contexts map[string]clusterContext `yaml:"contexts"`
-	}{cluster, map[string]clusterContext{cluster: {[]string{t.APIHostname}, []string{t.Address(node)}, encode(c.CA), encode(c.Cert), encode(c.Key)}}})
+	}{cluster.Name, map[string]clusterContext{cluster.Name: {[]string{cluster.APIHostname}, []string{cluster.Address(node)}, encode(c.CA), encode(c.Cert), encode(c.Key)}}})
 	if err != nil {
 		return "", err
 	}
@@ -155,17 +150,17 @@ func (w Wait) try(ctx context.Context, ask func(context.Context) error) error {
 }
 
 // Kubeconfig fetches an admin kubeconfig from the cluster into dir, and returns its path.
-func Kubeconfig(ctx context.Context, env tool.Env, cluster, dir string, wait Wait) (string, error) {
-	certificate, err := Mint(ctx, env, cluster, AdminRole, 1)
+func Kubeconfig(ctx context.Context, env tool.Env, cluster topology.Cluster, dir string, wait Wait) (string, error) {
+	certificate, err := Mint(ctx, env, cluster.Name, AdminRole, 1)
 	if err != nil {
 		return "", err
 	}
-	work, remove, err := runtimedir.Private(ctx, env, cluster)
+	work, remove, err := runtimedir.Private(ctx, env, cluster.Name)
 	if err != nil {
 		return "", err
 	}
 	defer remove()
-	talosconfig, err := certificate.Talosconfig(env.Root(), cluster, work)
+	talosconfig, err := certificate.Talosconfig(cluster, work)
 	if err != nil {
 		return "", err
 	}
@@ -183,10 +178,10 @@ func Kubeconfig(ctx context.Context, env tool.Env, cluster, dir string, wait Wai
 			return "", ctx.Err()
 		}
 		if try >= wait.Tries {
-			return "", fmt.Errorf("no kubeconfig for %s from the API proxy, asked %d times: %w", cluster, try, err)
+			return "", fmt.Errorf("no kubeconfig for %s from the API proxy, asked %d times: %w", cluster.Name, try, err)
 		}
 		if try == 1 {
-			fmt.Fprintf(wait.Log, "waiting for the API proxy of %s: %v\n", cluster, err)
+			fmt.Fprintf(wait.Log, "waiting for the API proxy of %s: %v\n", cluster.Name, err)
 		}
 		select {
 		case <-ctx.Done():

@@ -10,7 +10,8 @@ name: check
 # Each night on main and when started by hand (gh workflow run check.yaml --ref <branch>), it runs
 # every test, check, lint and the update journey with no stored result, and checks each cached task's list of files,
 # with strace. When the release workflow calls it with `uncached`, it runs the tests and the journey
-# alone, with no stored result.
+# alone, with no stored result. Every test of the CLI runs under Go's race detector at night and when started
+# by hand, in a job of its own.
 on:
   push:
     branches: [main, "release/**"]
@@ -87,8 +88,9 @@ jobs:
           # Each task is traced at night, and by a start by hand: a release only runs the tests.
           TRACED: ${{ env.UNCACHED == 'true' && !inputs.uncached && '1' || '' }}
           TESTS_ONLY: ${{ inputs.uncached }}
-          # publish-deb-test.yaml and publish-rpm-test.yaml run these, on a change to what they test.
-          MISE_TASK_SKIP: ${{ env.UNCACHED != 'true' && 'tests:release-platform:publish-deb,tests:release-platform:publish-rpm,tests:release-platform:verify-rpm-repo' || '' }}
+          # publish-deb-test.yaml and publish-rpm-test.yaml run the tests of publishing, on a change to what they test,
+          # and the cli-race job runs unit:cli-race, at night.
+          MISE_TASK_SKIP: unit:cli-race${{ env.UNCACHED != 'true' && ',tests:release-platform:publish-deb,tests:release-platform:publish-rpm,tests:release-platform:verify-rpm-repo' || '' }}
         run: |
           set -o pipefail
           scripts/check-part "$PART" 2>&1 | tee "$RUNNER_TEMP/run.log"
@@ -184,3 +186,46 @@ jobs:
         run: scripts/check-stored "$RUNNER_TEMP/run.log"
       - uses: ./.github/actions/save-dependencies
         if: always() && env.UNCACHED != 'true'
+  cli-race:
+    # The night's run and one started by hand: a pull request, a push and a release do not wait for it.
+    if: ${{ !inputs.uncached && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') }}
+    runs-on: ubuntu-latest
+    env:
+      KUBECONFORM_CACHE: /tmp/kubeconform
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          # Tags, each at depth 1: a unit test of the CLI asks whether a release is tagged.
+          fetch-tags: true
+      - uses: jdx/mise-action@409a78585f16b1cb5a75497118d8054c35839b01 # v5.6.2
+        with:
+          version: 2026.12.18
+          cache: false
+          install_args: --locked
+      # For the traced run.
+      - name: strace
+        run: command -v strace || { sudo apt-get update && sudo apt-get install -y --no-install-recommends strace; }
+      # As in the check job, for the traced run.
+      - name: strace may read a process that protects its memory
+        run: sudo setcap cap_sys_ptrace,cap_dac_read_search+ep "$(readlink -f "$(command -v strace)")"
+      - name: Tests of the CLI, under the race detector
+        env:
+          MISE_TASK_CACHE: "off"
+          TRACED: "1"
+        run: mise run unit:cli-race
+      - name: Data races in the job summary
+        if: failure()
+        run: |
+          [[ ! -e .cache/coverage/cli-race.races.md ]] ||
+            tr '\r' '\n' <.cache/coverage/cli-race.races.md | sed 's/^/    /' >>"$GITHUB_STEP_SUMMARY"
+      # scripts/scheduled-run-issue puts it in the night's issue.
+      - name: Store the data races for the issue
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: issue-report-cli-race
+          path: .cache/coverage/cli-race.races.md
+          include-hidden-files: true
+          if-no-files-found: ignore
+          overwrite: true

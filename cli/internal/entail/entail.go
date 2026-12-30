@@ -173,12 +173,8 @@ func ForIngest(root, cluster string, dns []DNSProvider, ingest project.Ingest) (
 	return forCluster(root, cluster, c, dns, ingest)
 }
 
-// ForTopology is For as if the cluster's topology file held raw.
-func ForTopology(root, cluster string, raw []byte, dns []DNSProvider) (Plan, error) {
-	ingest, err := project.ReadIngest(root)
-	if err != nil {
-		return Plan{root: root}, err
-	}
+// ForTopology is ForIngest as if the cluster's topology file held raw.
+func ForTopology(root, cluster string, raw []byte, dns []DNSProvider, ingest project.Ingest) (Plan, error) {
 	c, err := topology.ParseCluster(topology.ClusterFile(root, cluster), raw)
 	if err != nil {
 		return Plan{root: root}, err

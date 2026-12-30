@@ -79,6 +79,11 @@ func ReadIngest(root string) (Ingest, error) {
 	if err != nil {
 		return Ingest{}, err
 	}
+	return StatedIngest(root, settings)
+}
+
+// StatedIngest is ReadIngest for the settings, the value of the project file.
+func StatedIngest(root string, settings *yamledit.Node) (Ingest, error) {
 	ingest, err := ParseIngest(settings)
 	if err != nil {
 		return Ingest{}, fmt.Errorf("%s: %w", File, err)

@@ -66,6 +66,22 @@ func gitFiles(root, command string, args ...string) ([]string, error) {
 	return files, nil
 }
 
+// filesWithCRLF lists the tracked files that have CRLF in the working tree.
+func filesWithCRLF(root string) ([]string, error) {
+	listed, err := gitFiles(root, "ls-files", "--eol")
+	if err != nil {
+		return nil, err
+	}
+	var files []string
+	for _, entry := range listed {
+		ends, file, _ := strings.Cut(entry, "\t")
+		if strings.Contains(ends, " w/crlf ") || strings.Contains(ends, " w/mixed ") {
+			files = append(files, file)
+		}
+	}
+	return files, nil
+}
+
 // trackedChanges lists the tracked files with uncommitted changes.
 func trackedChanges(root string) ([]string, error) {
 	out, err := git(root, "status", "--porcelain", "--untracked-files=no")

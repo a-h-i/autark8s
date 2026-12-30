@@ -587,10 +587,10 @@ func TestAFailedUpgradeListsWhatIsDoneBeforeTheCheckStarts(t *testing.T) {
 func TestAClusterWithOneControlPlaneIsCheckedTheSameWay(t *testing.T) {
 	p := newUpgradeProject(t)
 	node := func(name, octet string) string {
-		return "      " + name + ": { host: a, storage_pool: vms, ip_last_octet: " + octet + " }\n"
+		return "      " + name + ": { host: a, storage_pool: vms, vcpu: 1, cpu_pool: shared, cpu_shares: 1024, memory_mib: 1024, system_disk_gib: 10, ip_last_octet: " + octet + " }\n"
 	}
 	writeFile(t, filepath.Join(p.root, "topology/clusters/small.yaml"),
-		"name: small\nid: 1\napi_hostname: api.small.example.com\nkubernetes_version: v1.37.4\nnode_pools:\n"+
+		"name: small\nid: 1\napi_hostname: api.small.example.com\nkubernetes_version: v1.37.4\nhosts: [a]\nrequirements: { data: internal }\ntalos_version: v1.15.0\nextensions: []\nnode_pools:\n"+
 			"  controlplane:\n    role: controlplane\n    nodes:\n"+node("small-cp-1", "10")+
 			"  workers:\n    role: worker\n    nodes:\n"+node("small-worker-1", "11"))
 	p.unhealthyEtcd(t, "10.32.1.10")

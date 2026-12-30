@@ -10,6 +10,7 @@ import (
 	"github.com/a-h-i/autark8s/cli/autark8s/cmd/completion"
 	"github.com/a-h-i/autark8s/cli/autark8s/cmd/flags"
 	"github.com/a-h-i/autark8s/cli/autark8s/cmd/report"
+	"github.com/a-h-i/autark8s/cli/internal/model"
 	"github.com/a-h-i/autark8s/cli/internal/project"
 )
 
@@ -23,7 +24,7 @@ func patchCommand() *cobra.Command {
 }
 
 func patchAddCommand() *cobra.Command {
-	var p project.Patch
+	var patch project.Patch
 	cmd := &cobra.Command{
 		Use:   "add <cluster> [<name>]",
 		Short: "Add a Talos config patch, for every node, a role, a node pool or one node",
@@ -40,21 +41,24 @@ func patchAddCommand() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			p.Cluster = args[0]
 			if len(args) > 1 {
-				p.Name = args[1]
+				patch.Name = args[1]
 			}
-			path, err := p.Write(root)
+			c, err := model.Open(root).WholeCluster(args[0])
 			if err != nil {
 				return err
 			}
-			report.Created(cmd.OutOrStdout(), root, path)
-			return nil
+			if err := c.AddPatch(patch); err != nil {
+				return err
+			}
+			saved, err := c.Save()
+			report.Created(cmd.OutOrStdout(), root, saved.Created...)
+			return err
 		},
 	}
-	cmd.Flags().StringVar(&p.Role, "role", "", "for every node of the role: controlplane or worker")
-	cmd.Flags().StringVar(&p.Pool, "pool", "", "for every node of the node pool")
-	cmd.Flags().StringVar(&p.Node, "node", "", "for the one VM of that name")
+	cmd.Flags().StringVar(&patch.Role, "role", "", "for every node of the role: controlplane or worker")
+	cmd.Flags().StringVar(&patch.Pool, "pool", "", "for every node of the node pool")
+	cmd.Flags().StringVar(&patch.Node, "node", "", "for the one VM of that name")
 	cmd.MarkFlagsMutuallyExclusive("role", "pool", "node")
 	_ = cmd.RegisterFlagCompletionFunc("role", completion.Words(project.PatchRoles...))
 	_ = cmd.RegisterFlagCompletionFunc("pool", completion.Pool)

@@ -151,19 +151,15 @@ func (o Options) continueState(st *state) error {
 			return err
 		}
 	} else {
+		written, err := restoreRequirements(o.env(st, p.Version))
+		st.Pending.Changed = unionOf(st.Pending.Changed, written)
+		if err != nil {
+			return o.failed(st, p.Version, err, nil)
+		}
 		if stopped, err := o.continueSteps(st, p.Version); err != nil {
 			return o.failed(st, p.Version, err, stopped)
 		} else if len(stopped) > 0 {
 			return o.stop(st, p.Version, stopped)
-		}
-		if o.raises(st, p.Version) {
-			err := nextStep()
-			if err == nil {
-				_, err = raiseVersions{st}.Apply(o.env(st, p.Version))
-			}
-			if err != nil {
-				return o.failed(st, p.Version, err, nil)
-			}
 		}
 		if err := commitAll(o.Root, commitMessage(p.Version), st.Pending.Changed); err != nil {
 			return o.failed(st, p.Version, err, nil)
@@ -192,9 +188,14 @@ func refuseUnstaged(root string, changed []string) error {
 	return fmt.Errorf("these tracked files have unstaged changes that no step of the update reported as its own; in %s, stage each with `git add <file>` to commit it with the update, or set it aside with `git stash push -- <file>`, then run --continue again:\n  %s", root, strings.Join(others, "\n  "))
 }
 
-// continueSteps runs the steps of the stopped version that wait for the person's answer. It returns the files still not settled.
-func (o Options) continueSteps(st *state, v string) ([]Unsettled, error) {
-	var stopped []Unsettled
+// continueSteps runs the steps of the stopped version that wait for the person's answer, and raises the versions once every file is settled.
+// It returns the files still not settled.
+func (o Options) continueSteps(st *state, v string) (stopped []Unsettled, err error) {
+	hadCRLF, err := filesWithCRLF(o.Root)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { o.sayLF(hadCRLF, st.Pending.Changed) }()
 	for _, step := range o.Snapshots.For(v).Steps {
 		c, ok := step.(Continuer)
 		if !ok {
@@ -212,7 +213,14 @@ func (o Options) continueSteps(st *state, v string) ([]Unsettled, error) {
 			return stopped, err
 		}
 	}
-	return stopped, nil
+	if len(stopped) > 0 || !o.raises(st, v) {
+		return stopped, nil
+	}
+	if err := nextStep(); err != nil {
+		return nil, err
+	}
+	_, err = raiseVersions{st}.Apply(o.env(st, v))
+	return nil, err
 }
 
 // Abort checks out where the update started, removes the files its steps added and the branch; the target's CLI does it.
