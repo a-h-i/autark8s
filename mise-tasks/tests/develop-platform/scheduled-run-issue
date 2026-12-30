@@ -23,6 +23,12 @@ setup() {
   echo '[]' >"$GH/issues.json"
   cat >bin/gh <<'STUB'
 #!/usr/bin/env bash
+if [[ "$1 $2" == 'run download' ]]; then
+  [[ $* == *'--pattern issue-report-*'* && ! -e $GH/no-download ]] || exit 1
+  while [[ $1 != --dir ]]; do shift; done
+  mkdir -p "$2/issue-report-x" && cp "$GH/report" "$2/issue-report-x/report.md"
+  exit
+fi
 method=GET path='' fields='{}'
 shift
 while (($#)); do
@@ -37,6 +43,8 @@ done
 change() { jq --argjson f "$fields" "$@" "$GH/issues.json" >"$GH/next" && mv "$GH/next" "$GH/issues.json"; }
 number=${path#issues/} number=${number%%/*}
 case "$method $path" in
+'GET actions/runs/5/artifacts?per_page=100')
+  if [[ -e $GH/report ]]; then echo '{"artifacts": [{"name": "coverage"}, {"name": "issue-report-x"}]}'; else echo '{"artifacts": [{"name": "coverage"}]}'; fi ;;
 'GET actions/runs/5') cat "$GH/run.json" ;;
 'GET actions/runs/5/jobs?per_page=100') cat "$GH/jobs.json" ;;
 'GET issues?state=open&creator=github-actions%5Bbot%5D&per_page=100')
@@ -102,4 +110,26 @@ issues() { jq -r '.[] | "\(.number) \(.state) \(.title) +\(.comments | length)"'
   echo '[{"number": 1, "state": "open", "user": {"login": "someone"}, "title": "The scheduled run of check does not pass", "comments": []}]' >"$GH/issues.json"
   ended check success
   [ "$(issues)" = '1 open The scheduled run of check does not pass +0' ]
+}
+
+@test "a run's issue report is in the opened issue and in each comment, as text that mentions nobody" {
+  printf 'Data races in: example.com/r\n\nWARNING: DATA RACE by @someone\n' >"$GH/report"
+  ended check failure
+  ended check failure
+  expected=$'~~~~~~text\nData races in: example.com/r\n\nWARNING: DATA RACE by @someone\n~~~~~~'
+  [[ $(jq -r '.[0].body' "$GH/issues.json") == *"$expected"* ]]
+  [[ $(jq -r '.[0].comments[0]' "$GH/issues.json") == *"$expected"* ]]
+}
+
+@test "a long report is cut, so that GitHub takes the issue" {
+  head -c 100000 /dev/zero | tr '\0' x >"$GH/report"
+  ended check failure
+  [ "$(jq -r '.[0].body | length' "$GH/issues.json")" -lt 60000 ]
+}
+
+@test "a report that cannot be downloaded still opens the issue" {
+  echo lost >"$GH/report"
+  touch "$GH/no-download"
+  ended check failure
+  [[ $(jq -r '.[0].body' "$GH/issues.json") == *"could not be downloaded"* ]]
 }
