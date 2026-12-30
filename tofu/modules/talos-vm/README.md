@@ -98,7 +98,7 @@ The next change of the config repairs it, and so does:
 autark8s cluster tofu <cluster> -- apply -replace='module.host["<host>"].module.vm["<vm>"].terraform_data.config_iso'
 ```
 
-A host that crashes during its own copy, or a volume deleted while a sync applies, is repaired by the next sync.
+A host that crashes during its own copy, or a volume deleted while a sync applies, is repaired by the next sync. Neither case has been run.
 
 ## Tests
 
