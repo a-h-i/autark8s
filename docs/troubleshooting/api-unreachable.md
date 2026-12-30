@@ -50,11 +50,15 @@ When the proxies are healthy and every server is down because the control plane'
 
 ## Reaching a control plane past the proxy
 
-When no proxy passes connections on, a host still reaches the control planes it runs at their way-out addresses, and Talos admits the host there. From your workstation, with a kubeconfig you fetched earlier (an admin kubeconfig lasts 12 hours) or the sign-in one:
+When no proxy passes connections on, a host still reaches the control planes it runs at their way-out addresses, and Talos admits the host there. From your workstation, with a kubeconfig you fetched earlier (an admin kubeconfig lasts 12 hours), or after running `eval "$(autark8s cluster kubeconfig <cluster> --oidc)"` where `talos/oidc.yaml` configures sign-in:
 
 ```sh
-eval "$(autark8s cluster kubeconfig <cluster> --oidc)"
 ssh -N -L 6443:10.33.<id>.<ip_last_octet>:6443 root@<host>
+```
+
+In a second terminal, with that same `KUBECONFIG`:
+
+```sh
 kubectl --server https://127.0.0.1:6443 --tls-server-name <api_hostname> get nodes
 ```
 
