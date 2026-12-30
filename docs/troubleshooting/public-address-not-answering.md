@@ -10,7 +10,7 @@ kubectl -n kube-system get lease | grep l2announce
 kubectl -n envoy-gateway-system get pods -o wide
 kubectl -n envoy-gateway-system get svc -o jsonpath='{range .items[*]}{.metadata.name} {.spec.externalTrafficPolicy} {.status.loadBalancer.ingress[*].ip}{"\n"}{end}'
 talosctl -n <holder ip> get routingrules
-talosctl -n <holder ip> get routes | grep -E ' (main|2[1-5][0-9]) '
+talosctl -n <holder ip> get routes | grep -E ' (main|2([1-4][0-9]|5[0-2])) '
 autark8s cluster prove public-reply observability app.observability.infra.example.com
 ```
 
