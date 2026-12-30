@@ -112,6 +112,15 @@ jobs:
             echo
             scripts/check-coverage --summary
           } >>"$GITHUB_STEP_SUMMARY"
+      # Only the areas whose tests ran in this job: a replayed pass has no times. In the log too, which the API serves.
+      - name: Time of the Go tests that ran
+        if: ${{ !cancelled() }}
+        run: |
+          for times in .cache/coverage/*.times.md; do
+            [[ -e $times ]] || continue
+            echo
+            cat "$times"
+          done | tee -a "$GITHUB_STEP_SUMMARY"
       - name: Store the coverage files
         if: ${{ !cancelled() && !inputs.uncached }}
         # A store that GitHub refuses costs a comparison, not the check.

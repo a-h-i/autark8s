@@ -28,12 +28,12 @@ func inventory(root string, selected []string) ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
-	for _, name := range []string{"all", "hosts"} {
+	for _, name := range project.AnsibleGroups {
 		if hosts[name] != nil {
 			return nil, fmt.Errorf("topology/hosts/%s.yaml: host %q conflicts with an Ansible group and can change target selection; rename the host and update its references", name, name)
 		}
 	}
-	if hosts["localhost"] != nil {
+	if hosts[project.AnsibleWorkstation] != nil {
 		return nil, errors.New("topology/hosts/localhost.yaml: host \"localhost\" is Ansible's name for the workstation, whose own tasks would run on this host; rename the host and update its references")
 	}
 	for _, name := range selected {

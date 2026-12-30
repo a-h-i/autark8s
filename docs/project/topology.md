@@ -5,6 +5,7 @@ A project's `topology/` folder declares what each physical host offers (`hosts/`
 - **How changes take effect:** edit the files under `topology/`, then run `autark8s check` to validate schema and capacity rules, `autark8s host configure <host>` for host-side bridges and storage, and `autark8s cluster sync <cluster>` to regenerate derived Kubernetes files (cluster settings, load-balancer pools, TopoLVM storage classes) and apply OpenTofu VM changes.
 - **Every field is required** unless its table says optional, and a file's `name` must match its filename.
 - **The name of a host, a cluster or a vSwitch** is lower-case letters, digits and dashes, starting with a letter. A command refuses a file with another name, or with a `name` that is not its filename.
+- **Some names can't be given to a new one.** `autark8s host add` refuses `all`, `hosts` and `localhost`, which Ansible takes for something else. `autark8s cluster add` refuses `hosts`, the user all hosts send their telemetry with; `autark8s`, the folder of the platform's files; and `true`, `false`, `null`, `yes`, `no`, `on`, `off`, `y` and `n`, which the platform's files can't hold.
 - **Examples:** [examples/reference/topology/](../../examples/reference/topology/) shows four hosts, one vSwitch, and three clusters (`observability`, `ci`, and `production`) using documentation IP addresses—replace them with your own.
 
 ## `hosts/<name>.yaml`: one per host

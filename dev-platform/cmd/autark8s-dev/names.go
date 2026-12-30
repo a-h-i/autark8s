@@ -35,7 +35,7 @@ func resourceArguments(kind, verb string) int {
 	switch kind + " " + verb {
 	case "vswitch attach", "vswitch detach":
 		return 2
-	case "vswitch show", "vswitch rm", "server show", "server start", "server stop", "server reset", "server rm", "server console":
+	case "vswitch show", "vswitch rm", "server show", "server start", "server stop", "server reset", "server rm", "server logs", "server ssh":
 		return 1
 	default:
 		return 0

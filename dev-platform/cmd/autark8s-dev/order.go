@@ -125,9 +125,9 @@ func orderServer(ctx context.Context, client *protocol.EngineClient, spec protoc
 		}
 		fmt.Fprintf(progress, "Waiting for SSH on %s, up to 4 minutes...\n", s.Address)
 		if err := waitSSH(ctx, net.JoinHostPort(s.Address.String(), "22")); err != nil {
-			return fmt.Errorf("SSH did not answer on %s. Server %s remains. See autark8s-dev server console %s. For an image without SSH, use --no-wait", s.Address, s.ID, s.ID)
+			return fmt.Errorf("SSH did not answer on %s. Server %s remains. See autark8s-dev server logs %s. For an image without SSH, use --no-wait", s.Address, s.ID, s.ID)
 		}
-		_, err := fmt.Fprintf(w, "ssh root@%s\n", s.Address)
+		_, err := fmt.Fprintln(w, sshCommand(s))
 		return err
 	}, nil
 }

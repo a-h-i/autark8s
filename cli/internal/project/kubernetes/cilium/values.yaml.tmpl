@@ -5,5 +5,5 @@
 # The cluster's name and ID, as in topology/clusters/{{ .Cluster }}.yaml. Do not change them here:
 # Cilium identifies the cluster by them, and the cilium-cluster check holds them equal to the topology.
 cluster:
-  name: {{ .Cluster }}
+  name: {{ text .Cluster }}
   id: {{ .ID }}

@@ -33,3 +33,10 @@ Production code outside `project` that decodes `autark8s.yaml` itself. Iteration
 Inside `project`, the ingest (`project/ingest.go:92`) and the certificates (`project/certificates.go:88`) open the file again beside `ReadSettings`. They join it when their section moves.
 
 These stay: `update`'s readers of old layouts, `check.d/trust-roots.sh`, and the module.
+
+## Faults found and not fixed
+
+Found while writing the scenarios of iteration 2, at `c4763043`. Neither is part of an iteration, and each needs a fix of its own.
+
+- **A backslash breaks the OpenTofu starters.** `--modules` and `--state-s3-endpoint` go as they are into quoted HCL text (`project/tofu/main.tf.tmpl:21`, `:29`, `project/tofu/versions.tf.tmpl:11`), and their checks let a backslash through (`project/tofu.go:53`, `project/state.go:46`). `cluster add` succeeds, and `autark8s check --only tofu-fmt` then fails with `Invalid escape sequence`.
+- **An admin called `123`.** `autark8s admin add 123 --age <key>` leaves an `autark8s.yaml` that fails `topology-schema`, because the key is written without quotes (`project/admin.go:389`, `yamledit/yamledit.go:144`).
