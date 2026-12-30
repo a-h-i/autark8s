@@ -298,7 +298,7 @@ def test_the_reading_for_a_new_drive_says_who_uses_what(fake):
     assert (disk["sector"], disk["guid"], disk["holders"]) == (512, "vda-table", [])
     assert {key: disk["partitions"][1][key] for key in ("start", "guid", "holders")} == {
         "start": 8388608,
-        "guid": "vda-2",
+        "guid": "0a-2",
         "holders": [],
     }
     assert reading["mappings"]["dm-2"] == {
@@ -312,9 +312,9 @@ def test_the_reading_for_a_new_drive_says_who_uses_what(fake):
     assert reading["mdadm_conf"] == [f"0000000{number}{'0' * 24}" for number in (4, 2, 3)]
     assert reading["lvm"] == {
         "volumes": [
-            {"device": "dm-0", "uuid": "aa1", "group": "system", "group_uuid": system},
-            {"device": "dm-2", "uuid": "aa2", "group": "vms", "group_uuid": vms},
-            {"device": "", "uuid": "aa9", "group": "vms", "group_uuid": vms},
+            {"device": "dm-0", "uuid": "aa1", "group": "system", "group_uuid": system, "empty": False},
+            {"device": "dm-2", "uuid": "aa2", "group": "vms", "group_uuid": vms, "empty": False},
+            {"device": "", "uuid": "aa9", "group": "vms", "group_uuid": vms, "empty": False},
         ],
         "devices_file": ["aa2"],
     }

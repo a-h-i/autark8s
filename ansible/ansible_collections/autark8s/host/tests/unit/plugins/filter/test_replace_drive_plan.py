@@ -345,7 +345,7 @@ def with_new_drive(reading, parts=()):
 def test_a_drive_the_host_file_does_not_name_is_listed_as_a_possible_replacement():
     lines = advice(with_new_drive(recorded("bios-gone")))
     assert "  virtio-VMNEW0001: vde, serial VMNEW0001, 14 GiB" in lines
-    assert any("go on at step 4 of" in line for line in lines)
+    assert f"  {LOOK} --new virtio-VMNEW0001" in lines
 
 
 def test_a_copy_onto_the_replacement_says_how_far_it_is_and_what_to_edit():

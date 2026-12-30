@@ -1587,7 +1587,7 @@ Describe, install and run the project's hosts
 * [autark8s host pull](#autark8s-host-pull)	 - Replace a host file's hardware block with what its server has
 * [autark8s host reboot](#autark8s-host-reboot)	 - Reboot hosts one after another, unlocking each
 * [autark8s host remove](#autark8s-host-remove)	 - Take a host that is gone for good out of the project
-* [autark8s host replace-drive](#autark8s-host-replace-drive)	 - Take a failed drive of a mirrored system out of use
+* [autark8s host replace-drive](#autark8s-host-replace-drive)	 - Replace a failed drive of a mirrored system
 * [autark8s host unlock](#autark8s-host-unlock)	 - Unlock the encrypted root of rebooted hosts
 * [autark8s host update](#autark8s-host-update)	 - Update every package of hosts
 * [autark8s host wipe](#autark8s-host-wipe)	 - Erase every drive of hosts and power them off, without asking
@@ -1984,7 +1984,7 @@ autark8s host remove <host> [flags]
 
 ## autark8s host replace-drive
 
-Take a failed drive of a mirrored system out of use
+Replace a failed drive of a mirrored system
 
 **Synopsis**
 
@@ -1992,7 +1992,9 @@ For a host whose `storage.system.on` names an array of two drives. With no flag 
 
 `--old <drive id>` takes that drive out of every array, so that it can be swapped. The drive may already be gone from the server. First it shows which drive goes, which one stays and what would be done; in a terminal it then asks, outside one it changes the host only with `--apply`. It refuses unless the other drive has a whole copy of every array and can start the host. At the end it prints the serial of the drive to have swapped, and of the one that must stay.
 
-The command never picks a drive. Given again after an interruption, it goes on where it was. The new drive is then filled as https://autark8s.org/docs/latest/procedures/replace-a-mirrored-drive/ says, from step 3 on.
+`--new <drive id>` fills the drive that was put in: it erases it, whatever is on it, and copies everything from the drive that stayed. First it shows both drives and what would be erased, and asks in the same way. It refuses a drive that the server uses. It then waits for the copies and prints how far they are. Ctrl-C is safe: the copy goes on without it.
+
+The command never picks a drive. Given again after an interruption, it goes on where it was, and erases nothing that was copied.
 
 ```text
 autark8s host replace-drive <host> [flags]
@@ -2004,6 +2006,7 @@ autark8s host replace-drive <host> [flags]
   autark8s host replace-drive host-1
   autark8s host replace-drive host-1 --old ata-EXAMPLE_HDD_6TB_S0000002
   autark8s host replace-drive host-1 --old ata-EXAMPLE_HDD_6TB_S0000002 --apply
+  autark8s host replace-drive host-1 --new ata-EXAMPLE_HDD_6TB_S0000003 --apply
 ```
 
 **Options**
@@ -2011,6 +2014,7 @@ autark8s host replace-drive <host> [flags]
 ```text
       --apply        make the change without asking; outside a terminal the change is made only with it
   -h, --help         help for replace-drive
+      --new string   the drive to erase and fill, by its name in /dev/disk/by-id on the host
       --old string   the drive to take out, by its id in the host file
 ```
 

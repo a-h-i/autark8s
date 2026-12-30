@@ -3,12 +3,12 @@
 # License, v. 2.0. If a copy of the MPL was not distributed with this
 # file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-"""Reads a mirrored host's drives and arrays, and takes one drive's members out of their arrays."""
+"""Reads a mirrored host's drives and arrays, takes one drive out of them, and fills a new one."""
 
 DOCUMENTATION = r"""
 ---
 module: replace_drive
-short_description: Read a mirrored host's drives and arrays, and take one drive out of them
+short_description: Read a mirrored host's drives and arrays, take one drive out of them, and fill a new one
 description:
   - Reads the kernel's and udev's own records only, never a drive, so a drive that no longer answers can't hold it up.
   - With O(take_out) it takes the lock, reads again, compares with what was shown, and only then changes an array.
@@ -26,10 +26,20 @@ options:
     default: 60
   fill:
     description:
-      - Erases a drive and gives it the good drive's partition table, with GUIDs of its own.
+      - Erases a drive, gives it the good drive's partition table with GUIDs of its own, the boot loader, and its place in each array.
       - C(good) and C(new) are the two drives as in O(take_out), and C(declared) is what the C(why_not) rules ask of the host file.
+      - C(again) says that an earlier call of the same run has written the boot loader already.
       - Before each change it takes everything it knows of the host again, and stops when the drive may not be written.
+      - It returns while an array is copied. The same call again goes on.
     type: dict
+  look_at:
+    description:
+      - Reads also what only filling a drive needs. C(new) is its id, and C(drives) are the ids of the system's two.
+    type: dict
+  patience:
+    description: Seconds that one call waits for a copy before it returns.
+    type: int
+    default: 20
   root:
     description: The folder that holds the host's C(sys), C(proc), C(dev), C(etc) and C(run).
     type: path
@@ -58,10 +68,15 @@ done:
   type: list
   elements: str
   returned: when O(take_out) or O(fill) is given
+waiting:
+  description: The array whose copy or comparison has to end before O(fill) goes on, or nothing.
+  type: str
+  returned: when O(fill) is given
 """
 
 import contextlib
 import fcntl
+import hashlib
 import json
 import os
 import re
@@ -70,13 +85,15 @@ import subprocess
 import tempfile
 import time
 
-from ansible_collections.autark8s.host.plugins.module_utils import drive_steps, new_drive
+from ansible_collections.autark8s.host.plugins.module_utils import boot_loader, drive_steps, new_drive
 
 # The kernel shows at most one page of a list, less its closing byte.
 LIST_LIMIT = 4095
 # Every word the kernel has for what an array is doing.
 ACTIONS = ("idle", "resync", "recover", "check", "repair", "reshape", "frozen")
 IDENTITY = ("name", "size", "diskseq", "serial")
+# Between two copies md is idle for a moment.
+IDLE_LIMIT = 10
 TOOLS = ("dmsetup", "pvs", "vgchange", "mdadm", "wipefs", "sfdisk", "sgdisk")
 
 
@@ -197,6 +214,59 @@ class Host:
                 self.problems.append(f"pvs: it leaves out the group of {mapping['name']}, which runs here")
         return reading
 
+    def read_boot(self, reading, good, new):
+        """Adds to a reading what its two drives have of a boot loader."""
+        good_disk, disk = new_drive.disk_of(reading, good), new_drive.disk_of(reading, new)
+        kinds = boot_loader.loaders(reading["firmware"], good_disk)
+        reading["boot"] = {
+            "grub": {"good": self._grub(good_disk), "new": self._grub(disk)} if "grub" in kinds else None,
+            "entries": self._entries() if "entry" in kinds else None,
+        }
+        entries = reading["boot"]["entries"]
+        if entries and not self.problems:
+            self._loader_file(reading, good_disk, entries)
+        return reading
+
+    def _grub(self, disk):
+        """Returns what the boot code of a drive looks for, and what its BIOS boot partition holds."""
+        places = [part for part in disk["partitions"] if part["type"] == boot_loader.BIOS_BOOT]
+        if len(places) != 1:
+            self.problems.append(f"the boot loader of {disk['name']}: it has {len(places)} BIOS boot partitions")
+            return None
+        try:
+            with open(self.path("dev", disk["name"]), "rb") as file:
+                code = file.read(512)
+            with open(self.path("dev", places[0]["name"]), "rb") as file:
+                first = file.read(512)
+                # The first sector of a core image says how many follow it, and where they are on its own drive.
+                sectors = int.from_bytes(first[508:510], "little")
+                core = file.read(sectors * 512)
+        except OSError as error:
+            self.problems.append(f"the boot loader of {disk['name']}: {error.strerror}")
+            return None
+        return {
+            "code": b"GRUB" in code[:440],
+            "points_to": int.from_bytes(code[92:100], "little"),
+            "start": places[0]["start"],
+            "sectors": sectors,
+            "whole": len(first) == 512 and len(core) == sectors * 512,
+            "sum": hashlib.sha256(core).hexdigest(),
+        }
+
+    def _entries(self):
+        rc, out, err = self.run(["efibootmgr"])
+        entries = boot_loader.parse_entries(out) if rc == 0 else None
+        if entries is None:
+            self.problems.append(f"efibootmgr: {err.strip() or 'it names no boot order'}")
+        return entries
+
+    def _loader_file(self, reading, good_disk, entries):
+        """The loader that the good drive's entry names has to be on the EFI partition."""
+        for part in good_disk["partitions"]:
+            entry, _why = boot_loader.installed(entries, part["guid"])
+            if entry and not os.path.isfile(self.path("boot/efi", *entry["loader"].strip("\\").split("\\"))):
+                self.problems.append(f"the loader {entry['loader']}: it is not on the EFI partition")
+
     def _signatures(self, name):
         """Returns the kinds of content that wipefs finds on a device."""
         rc, out, err = self.run(["wipefs", "--json", self.path("dev", name)])
@@ -236,7 +306,7 @@ class Host:
 
     def _volumes(self):
         """Returns each LVM volume of every drive, also of those LVM was told to pass over."""
-        columns = ("pv_name", "pv_uuid", "vg_name", "vg_uuid")
+        columns = ("pv_name", "pv_uuid", "vg_name", "vg_uuid", "lv_count")
         rc, out, err = self.run(["pvs", "--devicesfile", "", "--reportformat", "json", "-o", ",".join(columns)])
         try:
             rows = [[row[column] for column in columns] for row in json.loads(out)["report"][0]["pv"]]
@@ -252,8 +322,9 @@ class Host:
                 "uuid": volume.replace("-", ""),
                 "group": group,
                 "group_uuid": group_uuid,
+                "empty": count == "0",
             }
-            for device, volume, group, group_uuid in rows
+            for device, volume, group, group_uuid, count in rows
         ]
 
     def _devices_file(self):
@@ -513,7 +584,7 @@ def _so_far(done, nothing="Nothing was taken out"):
     return f"Done before that: {', '.join(done)}" if done else nothing
 
 
-def may_write(host, fill):
+def may_write(host, fill, boot=False):
     """Returns the host as it is now, or stops unless the shown drive is still there and may be written."""
     good, new = fill["good"], fill["new"]
     reading = host.read_for_new(new["id"])
@@ -521,24 +592,90 @@ def may_write(host, fill):
         for shown in (good, new):
             link = reading["links"].get(shown["id"])
             same_drive(shown, link, reading["disks"].get(link))
+        if boot:
+            host.read_boot(reading, good["id"], new["id"])
     reasons = new_drive.why_not(reading, fill["declared"], good["id"], new["id"])
     if reasons:
         raise Stop("; ".join(reasons))
     return reading
 
 
-def fill_drive(host, fill):
-    """Erases the drive from the top down and writes its table, under the lock, and returns what was done."""
+def fill_drive(host, fill, patience):
+    """Does under the lock what is next on the new drive, until it is done or a copy takes longer. Returns what was done and that array."""
     done = []
     with locked(host):
         try:
+            reading = may_write(host, fill)
+            compared = drive_steps.comparing(reading, reading["disks"][fill["good"]["disk"]["name"]])
+            if compared:
+                time.sleep(patience)
+                return done, compared[0]
             erase(host, fill, done)
             write_table(host, fill, done)
             # The new partitions can start where older content still is.
             erase(host, fill, done)
+            return done, join(host, fill, done, patience)
         except Stop as stop:
             raise Stop(f"{stop}. {_so_far(done, 'Nothing was written')}") from stop
-    return done
+
+
+def join(host, fill, done, patience):
+    """Makes the drive a part of the system, one change after the other. Returns the array it still waits for, or None."""
+    before, grub_tried = None, bool(fill.get("again"))
+    deadline = time.monotonic() + patience
+    while True:
+        step = drive_steps.next_join(
+            may_write(host, fill, boot=True), fill["good"]["id"], fill["new"]["id"], grub_tried
+        )
+        if step is None:
+            return None
+        if step["does"] == "stop":
+            raise Stop(step["why"])
+        if step["does"] == "wait":
+            if not watch(host, step["array"], deadline):
+                return step["array"]
+            continue
+        if step == before:
+            raise Stop(f"the step had no effect: {step['does']} {step.get('array', '')}".strip())
+        change(host, join_command(host, fill, step))
+        grub_tried = grub_tried or step["does"] == "write the boot loader"
+        done.append(" ".join(str(step[key]) for key in ("does", "member", "array", "number") if key in step))
+        before = step
+
+
+def join_command(host, fill, step):
+    """Returns the command of a step. Each names the new drive, or a number of the firmware's list."""
+    disk = host.path("dev", fill["new"]["disk"]["name"])
+    return {
+        "write the boot loader": lambda: ["grub2-install", "--target=i386-pc", disk],
+        "add": lambda: ["mdadm", host.path("dev", step["array"]), "--add", host.path("dev", step["member"])],
+        "make the boot entry": lambda: [
+            *("efibootmgr", "-q", "--create-only", "--disk", disk, "--part", str(step["number"])),
+            *("--label", step["label"], "--loader", step["loader"]),
+        ],
+        "activate the boot entry": lambda: ["efibootmgr", "-q", "-a", "-b", step["number"]],
+        "put the boot entry in the boot order": lambda: ["efibootmgr", "-q", "-o", ",".join(step["order"])],
+        "delete the dead boot entry": lambda: ["efibootmgr", "-q", "-B", "-b", step["number"]],
+    }[step["does"]]()
+
+
+def watch(host, name, deadline):
+    """Waits until an array has ended its copy, and says whether it has. Stops when md does nothing for it any more."""
+    idle = 0
+    while True:
+        array = host.read()["arrays"].get(name)
+        if host.problems or array is None:
+            raise Stop(f"can't read {'; '.join(host.problems) or name}")
+        if all(member["state"] == "in_sync" for member in array["members"].values()) and array["action"] != "resync":
+            return True
+        if any("faulty" in member["state"] or member["gone"] for member in array["members"].values()):
+            return True
+        idle = idle + 1 if array["action"] in ("idle", "frozen") else 0
+        if idle > IDLE_LIMIT:
+            raise Stop(f"the server gave up copying {name}: the kernel's log says why (dmesg)")
+        if time.monotonic() > deadline:
+            return False
+        time.sleep(1)
 
 
 def erase(host, fill, done):
@@ -632,6 +769,19 @@ def change(host, command, data=None):
     return out
 
 
+def look(host, look_at):
+    """Returns the reading that the plan needs: all of it only when a new drive is named."""
+    if look_at is None:
+        return host.read()
+    new = look_at["new"]
+    reading = host.read_for_new(new)
+    good = None if reading["problems"] else drive_steps.good_drive(reading, look_at["drives"], new)
+    disk = new_drive.disk_of(reading, new)
+    if good and disk and new_drive.has_table(new_drive.disk_of(reading, good), disk, new):
+        host.read_boot(reading, good, new)
+    return reading
+
+
 def main():
     from ansible.module_utils.basic import AnsibleModule
 
@@ -640,6 +790,8 @@ def main():
             "take_out": {"type": "dict"},
             "wait": {"type": "int", "default": 60},
             "fill": {"type": "dict"},
+            "look_at": {"type": "dict"},
+            "patience": {"type": "int", "default": 20},
             "root": {"type": "path", "default": "/"},
         },
         mutually_exclusive=[("take_out", "fill")],
@@ -659,11 +811,11 @@ def main():
     fill = module.params["fill"]
     if fill is not None and not module.check_mode:
         try:
-            result["done"] = fill_drive(host, fill)
+            result["done"], result["waiting"] = fill_drive(host, fill, module.params["patience"])
         except Stop as stop:
             module.fail_json(msg=f"{stop}.")
         result["changed"] = bool(result["done"])
-    module.exit_json(reading=host.read(), **result)
+    module.exit_json(reading=look(host, module.params["look_at"]), **result)
 
 
 if __name__ == "__main__":

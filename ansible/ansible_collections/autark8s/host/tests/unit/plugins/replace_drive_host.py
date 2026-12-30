@@ -4,13 +4,17 @@
 
 """A mirrored host as files: the parts of /sys, /proc, /dev and /etc that the replace_drive module reads, and a stand-in mdadm that changes them.
 
-`replace_drive_host.py <folder>` makes the host in that folder, and its tools in <folder>/bin.
+`replace_drive_host.py <folder>` makes the host in that folder, and its tools in <folder>/bin. `replace_drive_host.py <folder> new`
+makes the one with a used drive to be filled.
 """
 
 import json
 import os
+import pickle
+import re
 import shutil
 import stat
+import subprocess
 import sys
 
 GOOD, OLD, NEW = "virtio-VMSYS0001", "virtio-VMSYS0002", "virtio-VMNEW0001"
@@ -72,6 +76,13 @@ root=$(dirname "$(dirname "$(readlink -f "$0")")")
 n=$(($(cat "$root/readings" 2>/dev/null || echo 0) + 1))
 echo "$n" >"$root/readings"
 [ ! -e "$root/before-$n" ] || (cd "$root" && sh "$root/before-$n")
+# A copy ends after as many readings as <folder>/copying/<array>-<member> says.
+for copy in "$root"/copying/*; do
+  [ -e "$copy" ] || continue
+  left=$(($(cat "$copy") - 1)) name=${copy##*/}
+  echo "$left" >"$copy"
+  [ "$left" -gt 0 ] || { md=$root/sys/block/${name%-*}/md; echo in_sync >"$md/dev-${name#*-}/state"; echo idle >"$md/sync_action"; rm "$copy"; }
+done
 cat "$root/udev-db"
 """
 
@@ -115,6 +126,7 @@ class FakeHost:
             os.makedirs(os.path.join(self.root, folder), exist_ok=True)
         self.drive("vda", GOOD, 9)
         self.drive("vdb", OLD, 10)
+        self.grub("vda")
         for array, (number, holder) in ARRAYS.items():
             self.udev[array] = {"MD_UUID": f"0000000{number}:00000000:00000000:00000000"}
             self.array(array, [f"vda{number}", f"vdb{number}"], holder)
@@ -147,8 +159,8 @@ class FakeHost:
         self._tools()
 
     def volumes(self, *rows):
-        columns = ("pv_name", "pv_uuid", "vg_name", "vg_uuid")
-        report = {"report": [{"pv": [dict(zip(columns, row, strict=True)) for row in rows]}], "log": []}
+        columns = ("pv_name", "pv_uuid", "vg_name", "vg_uuid", "lv_count")
+        report = {"report": [{"pv": [dict(zip(columns, (*row, "1"), strict=True)) for row in rows]}], "log": []}
         write(self.root, "pvs-out", json.dumps(report))
 
     def drive(self, name, link, diskseq, parts=(1, 2, 3, 4), serial=None):
@@ -170,9 +182,24 @@ class FakeHost:
             os.makedirs(os.path.join(self.root, base, f"{name}{number}/holders"))
             member = {"ID_FS_TYPE": "linux_raid_member", "ID_FS_UUID": member_uuid(number), "ID_PART_ENTRY_TYPE": RAID}
             self.udev[f"{name}{number}"] = {"ID_PART_ENTRY_TYPE": BIOS_BOOT} if number == 1 else member
-            self.udev[f"{name}{number}"]["ID_PART_ENTRY_UUID"] = f"{name.upper()}-{number}"
+            self.udev[f"{name}{number}"]["ID_PART_ENTRY_UUID"] = f"0{name[-1].upper()}-{number}"
+            write(self.root, f"dev/{name}{number}", "")
             os.symlink(f"../../{name}{number}", os.path.join(self.root, "dev/disk/by-id", f"{link}-part{number}"))
         self._udevadm()
+
+    def grub(self, name, core=b"core of the good drive"):
+        """Writes on a drive what grub2-install does: boot code that names the start of partition 1, and the core image there."""
+        with open(os.path.join(self.root, f"sys/block/{name}/{name}1/start"), encoding="utf-8") as file:
+            start = int(file.read())
+        code = bytearray(512)
+        code[92:100] = start.to_bytes(8, "little")
+        code[200:204] = b"GRUB"
+        with open(os.path.join(self.root, f"dev/{name}"), "r+b") as file:
+            file.write(code)
+        first = bytearray(512)
+        first[508:510] = (1).to_bytes(2, "little")
+        with open(os.path.join(self.root, f"dev/{name}1"), "wb") as file:
+            file.write(bytes(first) + core.ljust(512, b"\0"))
 
     def array(self, name, members, holder=None):
         md = f"sys/block/{name}/md"
@@ -259,6 +286,258 @@ class FakeHost:
             os.chmod(path, os.stat(path).st_mode | stat.S_IXUSR)
 
 
+OWN = [("/dev/dm-0", "aa-1", "system", group_uuid("system")), ("/dev/dm-2", "aa-2", "vms", group_uuid("vms"))]
+THEIRS = "f" * 32
+LOADER = "\\EFI\\almalinux\\shimx64.efi"
+
+
+class ServerInUse:
+    """The host with S2 gone and a used drive in its place, and tools that change its files as the real ones change a server."""
+
+    def __init__(self, root):
+        self.fake = FakeHost(root)
+        self.root = str(root)
+        self.writes, self.before, self.signatures, self.fails = [], {}, {}, {}
+        self.nested, self.verified = [], "No problems found."
+        self.entries, self.order, self.written_at = {}, [], []
+        self.fake.pull("vdb")
+        for array, part in (("md125", "vdb4"), ("md126", "vdb2"), ("md127", "vdb3")):
+            self.fake.without_member(array, part)
+        self.fake.drive("vdc", NEW, 11, parts=(1, 2, 5))
+        for number in (1, 2, 5):
+            self.fake.udev[f"vdc{number}"] = {"ID_PART_ENTRY_UUID": f"theirs-{number}", "ID_PART_ENTRY_TYPE": "x"}
+        os.truncate(self.path("dev/vdc"), 14 * 2**30)
+
+    def path(self, name):
+        return os.path.join(self.root, name)
+
+    def text(self, name):
+        with open(self.path(name), encoding="utf-8") as file:
+            return file.read().strip()
+
+    def use(self):
+        """Another customer's system: an array on vdc2 with a volume group vms that runs, and file systems on the other partitions."""
+        self.fake.udev["md9"] = {"MD_UUID": "99999999:00000000:00000000:00000000"}
+        self.fake.array("md9", ["vdc2"], "dm-9")
+        self.map("dm-9", "vms-theirs", THEIRS)
+        self.fake.volumes(*OWN, ("/dev/md9", "bb-1", "vms", THEIRS))
+        self.signatures = {"vdc1": ["ext4"], "vdc2": ["linux_raid_member"], "vdc5": ["xfs"], "vdc": ["gpt", "PMBR"]}
+        write(self.root, "dev/md9", "")
+        self.fake._udevadm()
+
+    def map(self, name, mapping, group):
+        write(self.root, f"sys/block/{name}/dm/name", mapping)
+        write(self.root, f"sys/block/{name}/dm/uuid", f"LVM-{group}{name:0>32}")
+        os.makedirs(self.path(f"sys/block/{name}/holders"))
+        with open(self.path("dmsetup-out"), "a", encoding="utf-8") as file:
+            file.write(f"{name} 0\n")
+
+    def run(self, argv, data=None):
+        tool, target = argv[0], os.path.basename(argv[-1])
+        if argv == ["efibootmgr"]:
+            return 0, self.listing(), ""
+        if tool in ("dmsetup", "pvs", "udevadm"):
+            if argv[:2] == ["udevadm", "settle"]:
+                return 0, "", ""
+            done = subprocess.run([self.path(f"bin/{tool}")], capture_output=True, text=True, check=False)
+            return done.returncode, done.stdout, done.stderr
+        if argv[:2] == ["wipefs", "--json"]:
+            rows = ", ".join(f'{{"type": "{kind}"}}' for kind in self.signatures.get(target, []))
+            return 0, f'{{"signatures": [{rows}]}}' if rows else "", ""
+        if argv[:2] == ["sgdisk", "--verify"]:
+            return 0, self.verified, ""
+        if argv[:2] == ["sfdisk", "--dump"]:
+            return 0, self.dump(target), ""
+        self.write(tool, argv, target, data)
+        return self.fails.get(tool, (0, "", ""))
+
+    def write(self, tool, argv, target, data):
+        """Records the drive that a write reaches, and changes the files as the tool would."""
+        if tool == "vgchange":
+            assert argv[1:3] == ["-an", "--devices"] and argv[5] == f"vg_uuid={THEIRS}"
+            target = os.path.basename(argv[3])
+        self.written_at.append(self.readings)
+        if tool == "efibootmgr":
+            self.writes.append(" ".join(argv).replace(self.root, ""))
+            self.firmware(argv)
+            return
+        self.writes.append(f"{tool} {target} -> {self.drive_of(target)}")
+        if tool in self.fails:
+            return
+        if tool == "vgchange":
+            shutil.rmtree(self.path("sys/block/dm-9"))
+            os.unlink(self.path("sys/block/md9/holders/dm-9"))
+        elif tool == "grub2-install":
+            assert argv[1] == "--target=i386-pc"
+            self.fake.grub("vdc", self.core)
+        elif tool == "mdadm" and argv[2] == "--add":
+            array = os.path.basename(argv[1])
+            self.fake.member(array, target, "spare")
+            write(self.root, f"sys/block/{array}/md/sync_action", "recover")
+            write(self.root, f"sys/block/{array}/md/sync_completed", "25 / 100")
+            if self.slow:
+                write(self.root, f"copying/{array}-{target}", str(self.slow))
+        elif argv[:2] == ["mdadm", "--stop"]:
+            shutil.rmtree(self.path(f"sys/block/{target}"))
+            self.fake.volumes(*OWN)
+        elif argv[:2] == ["wipefs", "-a"]:
+            if target not in self.nested:
+                self.signatures[target] = []
+            if target == "vdc":
+                self.partitions([])
+        elif tool == "sfdisk":
+            self.partitions(re.findall(r"(\d+) : start=(\d+), size=(\d+), type=(\S+), uuid=(\S+)", data))
+            self.fake.udev["vdc"]["ID_PART_TABLE_UUID"] = re.search(r"label-id: (\S+)", data)[1]
+            with open(self.path("dev/vdc"), "r+b") as file:
+                file.seek(14 * 2**30 - 512)
+                file.write(b"EFI PART")
+            self.signatures.update(self.brought_back)
+        else:
+            raise AssertionError(argv)
+        self.fake._udevadm()
+
+    brought_back = {}
+    core = b"core of the good drive"
+    # How many readings of the host a copy lasts; 0 leaves it to tick.
+    slow = 0
+    # Whether the copies that run have ended when a wait looks again.
+    copies = True
+    readings = 0
+
+    def tick(self, _seconds):
+        """A second passes: each copy that runs ends, unless copies is off."""
+        for array in ("md124", "md125", "md126", "md127"):
+            folder = self.path(f"sys/block/{array}/md")
+            if self.copies and os.path.isdir(folder):
+                write(self.root, f"sys/block/{array}/md/sync_action", "idle")
+                for entry in os.listdir(folder):
+                    if entry.startswith("dev-vdc"):
+                        write(self.root, f"sys/block/{array}/md/{entry}/state", "in_sync")
+
+    def listing(self):
+        rows = [
+            f"Boot{number}{'*' if active else ' '} {label}\tHD(1,GPT,{part},0x800,0x80000)/{loader}"
+            for number, (active, label, part, loader) in self.entries.items()
+        ]
+        return "\n".join(["BootCurrent: 0002", f"BootOrder: {','.join(self.order)}", *rows, ""])
+
+    def firmware(self, argv):
+        if "--create-only" in argv:
+            part = f"{os.path.basename(argv[argv.index('--disk') + 1])}{argv[argv.index('--part') + 1]}"
+            label, loader = argv[argv.index("--label") + 1], argv[argv.index("--loader") + 1]
+            self.entries["000B"] = (True, label, self.fake.udev[part]["ID_PART_ENTRY_UUID"].lower(), loader)
+        elif "-a" in argv:
+            self.entries[argv[-1]] = (True, *self.entries[argv[-1]][1:])
+        elif "-o" in argv:
+            self.order = argv[-1].split(",")
+        elif "-B" in argv:
+            del self.entries[argv[-1]]
+            self.order = [number for number in self.order if number != argv[-1]]
+        else:
+            raise AssertionError(argv)
+
+    def uefi(self):
+        """Makes it a UEFI host: partition 1 of each drive is a part of the array under /boot/efi, and there is no GRUB in a partition."""
+        os.makedirs(self.path("sys/firmware/efi"))
+        self.kind = RAID
+        self.fake.udev["vda1"] |= {"ID_PART_ENTRY_TYPE": RAID}
+        self.fake.udev["md124"] = {"MD_UUID": "00000001:00000000:00000000:00000000"}
+        self.fake.array("md124", ["vda1"])
+        write(self.root, "dev/md124", "")
+        write(self.root, "boot/efi/EFI/almalinux/shimx64.efi", "x")
+        self.fake.mounts("/ /dev/dm-1", "/boot /dev/md126", "/boot/efi /dev/md124")
+        self.entries = {
+            "0002": (True, "AlmaLinux", "0a-1", LOADER),
+            "0003": (True, "AlmaLinux", "0b-1", LOADER),
+            "0004": (True, "UEFI OS", "0a-1", "\\EFI\\BOOT\\BOOTX64.EFI"),
+        }
+        self.order = ["0003", "0002", "0004", "0007"]
+        self.fake._udevadm()
+
+    kind = BIOS_BOOT
+
+    def drive_of(self, device):
+        """Follows a device down to the drive it is on, through its array."""
+        members = self.path(f"sys/block/{device}/md")
+        if os.path.isdir(members):
+            parts = [entry[4:] for entry in os.listdir(members) if entry.startswith("dev-")]
+            return ",".join(sorted({self.drive_of(part) for part in parts}))
+        return next(
+            d
+            for d in os.listdir(self.path("sys/block"))
+            if device == d or os.path.isdir(self.path(f"sys/block/{d}/{device}"))
+        )
+
+    def partitions(self, rows):
+        for entry in os.listdir(self.path("sys/block/vdc")):
+            if entry.startswith("vdc"):
+                shutil.rmtree(self.path(f"sys/block/vdc/{entry}"))
+                self.fake.udev.pop(entry, None)
+        for number, start, size, kind, guid in rows:
+            base = f"sys/block/vdc/vdc{number}"
+            for file, text in {"partition": number, "start": start, "size": size}.items():
+                write(self.root, f"{base}/{file}", text)
+            os.makedirs(self.path(f"{base}/holders"))
+            if not os.path.exists(self.path(f"dev/vdc{number}")):
+                write(self.root, f"dev/vdc{number}", "")
+            self.fake.udev[f"vdc{number}"] = {"ID_PART_ENTRY_UUID": guid.strip(), "ID_PART_ENTRY_TYPE": kind.lower()}
+
+    def dump(self, name):
+        lines = [
+            "label: gpt",
+            f"label-id: {name.upper()}-TABLE",
+            f"device: /dev/{name}",
+            "unit: sectors",
+            "first-lba: 2048",
+            "",
+        ]
+        for number in (1, 2, 3, 4):
+            start, size = (self.text(f"sys/block/{name}/{name}{number}/{file}") for file in ("start", "size"))
+            kind = self.kind if number == 1 else RAID
+            lines.append(f"/dev/{name}{number} : start={start}, size={size}, type={kind.upper()}, uuid=0A-{number}")
+        return "\n".join(lines) + "\n"
+
+    def save(self):
+        """Keeps the server in its folder, for the next tool that is called there."""
+        with open(self.path("server"), "wb") as file:
+            pickle.dump(self, file)
+
+    def install_tools(self):
+        """Puts the tools that write into <folder>/bin: each is this file, run on the kept server."""
+        for tool in ("vgchange", "sfdisk", "sgdisk", "grub2-install", "wipefs", "efibootmgr", "mdadm"):
+            path = self.path(f"bin/{tool}")
+            write(
+                self.root,
+                f"bin/{tool}",
+                f'#!/bin/sh\nexec python3 -I {os.path.realpath(__file__)} {self.root} run {tool} "$@"',
+            )
+            os.chmod(path, 0o755)
+
+
+def run_tool(root, argv):
+    with open(os.path.join(root, "server"), "rb") as file:
+        server = pickle.load(file)
+    before = len(server.writes)
+    rc, out, err = server.run(argv, sys.stdin.read() if argv[0] == "sfdisk" and argv[1] != "--dump" else None)
+    if server.writes[before:]:
+        with open(server.path("calls"), "a", encoding="utf-8") as file:
+            file.writelines(f"{line}\n" for line in server.writes[before:])
+    server.save()
+    sys.stdout.write(out)
+    sys.stderr.write(err)
+    return rc
+
+
 if __name__ == "__main__":
+    if sys.argv[2:3] == ["run"]:
+        sys.exit(run_tool(sys.argv[1], sys.argv[3:]))
+    if sys.argv[2:3] == ["new"]:
+        # <folder> new: S2 is gone, and vdc is a used drive. The copies end by themselves.
+        used = ServerInUse(sys.argv[1])
+        used.use()
+        used.slow = 12
+        used.install_tools()
+        used.save()
+        sys.exit()
     FakeHost(sys.argv[1])
     print(json.dumps({"good": GOOD, "old": OLD}))

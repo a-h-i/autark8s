@@ -2,160 +2,32 @@
 # License, v. 2.0. If a copy of the MPL was not distributed with this
 # file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-"""The replace_drive module erasing a drive and giving it a table, against a host made of files. vda is the good drive, vdc the new one."""
+"""The replace_drive module filling a drive, against a host made of files. vda is the good drive, vdc the new one."""
 
 import copy
 import fcntl
 import os
-import re
 import shutil
-import subprocess
+from unittest import mock
 
 import pytest
 from ansible_collections.autark8s.host.plugins.module_utils import drive_steps, new_drive
 from ansible_collections.autark8s.host.plugins.modules import replace_drive
 from ansible_collections.autark8s.host.tests.unit.plugins.replace_drive_host import (
-    BIOS_BOOT,
     GOOD,
+    LOADER,
     NEW,
     OLD,
-    RAID,
-    FakeHost,
-    group_uuid,
+    THEIRS,
+    ServerInUse,
     write,
 )
 
 DECLARED = {"drives": [GOOD, OLD], "others": {}, "groups": ["vms"]}
-OWN = [("/dev/dm-0", "aa-1", "system", group_uuid("system")), ("/dev/dm-2", "aa-2", "vms", group_uuid("vms"))]
-THEIRS = "f" * 32
 
 
-class Server:
-    """The host with S2 gone and a used drive in its place, and tools that change its files as the real ones change a server."""
-
-    def __init__(self, root):
-        self.fake = FakeHost(root)
-        self.root = str(root)
-        self.writes, self.before, self.signatures, self.fails = [], {}, {}, {}
-        self.nested, self.verified = [], "No problems found."
-        self.fake.pull("vdb")
-        for array, part in (("md125", "vdb4"), ("md126", "vdb2"), ("md127", "vdb3")):
-            self.fake.without_member(array, part)
-        self.fake.drive("vdc", NEW, 11, parts=(1, 2, 5))
-        for number in (1, 2, 5):
-            self.fake.udev[f"vdc{number}"] = {"ID_PART_ENTRY_UUID": f"theirs-{number}", "ID_PART_ENTRY_TYPE": "x"}
-        os.truncate(self.path("dev/vdc"), 14 * 2**30)
-
-    def path(self, name):
-        return os.path.join(self.root, name)
-
-    def use(self):
-        """Another customer's system: an array on vdc2 with a volume group vms that runs, and file systems on the other partitions."""
-        self.fake.udev["md9"] = {"MD_UUID": "99999999:00000000:00000000:00000000"}
-        self.fake.array("md9", ["vdc2"], "dm-9")
-        self.map("dm-9", "vms-theirs", THEIRS)
-        self.fake.volumes(*OWN, ("/dev/md9", "bb-1", "vms", THEIRS))
-        self.signatures = {"vdc1": ["ext4"], "vdc2": ["linux_raid_member"], "vdc5": ["xfs"], "vdc": ["gpt", "PMBR"]}
-        write(self.root, "dev/md9", "")
-        self.fake._udevadm()
-
-    def map(self, name, mapping, group):
-        write(self.root, f"sys/block/{name}/dm/name", mapping)
-        write(self.root, f"sys/block/{name}/dm/uuid", f"LVM-{group}{name:0>32}")
-        os.makedirs(self.path(f"sys/block/{name}/holders"))
-        with open(self.path("dmsetup-out"), "a", encoding="utf-8") as file:
-            file.write(f"{name} 0\n")
-
-    def run(self, argv, data=None):
-        tool, target = argv[0], os.path.basename(argv[-1])
-        if tool in ("dmsetup", "pvs", "udevadm"):
-            if argv[:2] == ["udevadm", "settle"]:
-                return 0, "", ""
-            done = subprocess.run([self.path(f"bin/{tool}")], capture_output=True, text=True, check=False)
-            return done.returncode, done.stdout, done.stderr
-        if argv[:2] == ["wipefs", "--json"]:
-            rows = ", ".join(f'{{"type": "{kind}"}}' for kind in self.signatures.get(target, []))
-            return 0, f'{{"signatures": [{rows}]}}' if rows else "", ""
-        if argv[:2] == ["sgdisk", "--verify"]:
-            return 0, self.verified, ""
-        if argv[:2] == ["sfdisk", "--dump"]:
-            return 0, self.dump(target), ""
-        self.write(tool, argv, target, data)
-        return self.fails.get(tool, (0, "", ""))
-
-    def write(self, tool, argv, target, data):
-        """Records the drive that a write reaches, and changes the files as the tool would."""
-        if tool == "vgchange":
-            assert argv[1:3] == ["-an", "--devices"] and argv[5] == f"vg_uuid={THEIRS}"
-            target = os.path.basename(argv[3])
-        self.writes.append(f"{tool} {target} -> {self.drive_of(target)}")
-        if tool in self.fails:
-            return
-        if tool == "vgchange":
-            shutil.rmtree(self.path("sys/block/dm-9"))
-            os.unlink(self.path("sys/block/md9/holders/dm-9"))
-        elif argv[:2] == ["mdadm", "--stop"]:
-            shutil.rmtree(self.path(f"sys/block/{target}"))
-            self.fake.volumes(*OWN)
-        elif argv[:2] == ["wipefs", "-a"]:
-            if target not in self.nested:
-                self.signatures[target] = []
-            if target == "vdc":
-                self.partitions([])
-        elif tool == "sfdisk":
-            self.partitions(re.findall(r"(\d+) : start=(\d+), size=(\d+), type=(\S+), uuid=(\S+)", data))
-            self.fake.udev["vdc"]["ID_PART_TABLE_UUID"] = re.search(r"label-id: (\S+)", data)[1]
-            with open(self.path("dev/vdc"), "r+b") as file:
-                file.seek(14 * 2**30 - 512)
-                file.write(b"EFI PART")
-            self.signatures.update(self.brought_back)
-        else:
-            raise AssertionError(argv)
-        self.fake._udevadm()
-
-    brought_back = {}
-
-    def drive_of(self, device):
-        """Follows a device down to the drive it is on, through its array."""
-        members = self.path(f"sys/block/{device}/md")
-        if os.path.isdir(members):
-            parts = [entry[4:] for entry in os.listdir(members) if entry.startswith("dev-")]
-            return ",".join(sorted({self.drive_of(part) for part in parts}))
-        return next(
-            d
-            for d in os.listdir(self.path("sys/block"))
-            if device == d or os.path.isdir(self.path(f"sys/block/{d}/{device}"))
-        )
-
-    def partitions(self, rows):
-        for entry in os.listdir(self.path("sys/block/vdc")):
-            if entry.startswith("vdc"):
-                shutil.rmtree(self.path(f"sys/block/vdc/{entry}"))
-                self.fake.udev.pop(entry, None)
-        for number, start, size, kind, guid in rows:
-            base = f"sys/block/vdc/vdc{number}"
-            for file, text in {"partition": number, "start": start, "size": size}.items():
-                write(self.root, f"{base}/{file}", text)
-            os.makedirs(self.path(f"{base}/holders"))
-            self.fake.udev[f"vdc{number}"] = {"ID_PART_ENTRY_UUID": guid.strip(), "ID_PART_ENTRY_TYPE": kind.lower()}
-
-    def dump(self, name):
-        lines = [
-            "label: gpt",
-            f"label-id: {name.upper()}-TABLE",
-            f"device: /dev/{name}",
-            "unit: sectors",
-            "first-lba: 2048",
-            "",
-        ]
-        for number in (1, 2, 3, 4):
-            start, size = (
-                open(self.path(f"sys/block/{name}/{name}{number}/{file}"), encoding="utf-8").read().strip()
-                for file in ("start", "size")
-            )
-            kind = BIOS_BOOT if number == 1 else RAID
-            lines.append(f"/dev/{name}{number} : start={start}, size={size}, type={kind.upper()}, uuid=0A-{number}")
-        return "\n".join(lines) + "\n"
+class Server(ServerInUse):
+    """The stand-in server, with the module run on it."""
 
     def shown(self):
         reading = replace_drive.Host(self.root, self.run).read_for_new(NEW)
@@ -166,18 +38,21 @@ class Server:
     def contents(self):
         return drive_steps.contents(replace_drive.Host(self.root, self.run).read_for_new(NEW), GOOD, NEW)
 
-    def fill(self, shown):
-        """Runs the module; before its reading number n, self.before[n] changes the host."""
+    def fill(self, shown, again=False):
+        """Runs the module; before its reading number n, self.before[n] changes the host. Returns what was done."""
         host = replace_drive.Host(self.root, self.run)
-        readings, read = [], host.read_for_new
+        read, self.readings, self.waiting = host.read_for_new, 0, None
 
         def read_for_new(new):
-            readings.append(new)
-            self.before.get(len(readings), lambda: None)()
+            self.readings += 1
+            self.before.get(self.readings, lambda: None)()
             return read(new)
 
         host.read_for_new = read_for_new
-        return replace_drive.fill_drive(host, copy.deepcopy(shown))
+        with mock.patch.object(replace_drive.time, "sleep", self.tick):
+            patience = 30 if self.copies else 0.05
+            done, self.waiting = replace_drive.fill_drive(host, copy.deepcopy(shown) | {"again": again}, patience)
+        return done
 
     def stopped(self, shown):
         with pytest.raises(replace_drive.Stop) as stop:
@@ -203,6 +78,9 @@ ERASED = [
     "wipefs vdc -> vdc",
 ]
 TABLE = "sfdisk vdc -> vdc"
+GRUB = "grub2-install vdc -> vdc"
+MEMBERS = ["mdadm vdc2 -> vdc", "mdadm vdc3 -> vdc", "mdadm vdc4 -> vdc"]
+ALL = [*ERASED, TABLE, GRUB, *MEMBERS]
 
 
 def test_scenario_6_a_used_drive_is_erased_from_the_top_and_gets_the_good_drives_partitions(server):
@@ -214,8 +92,8 @@ def test_scenario_6_a_used_drive_is_erased_from_the_top_and_gets_the_good_drives
         f"volume group vms ({THEIRS})",
     ]
     done = server.fill(server.shown())
-    assert server.writes == [*ERASED, TABLE]
-    assert done[-1] == "write the partition table of vdc"
+    assert server.writes == ALL
+    assert (done[6], done[-1], server.waiting) == ("write the partition table of vdc", "add vdc4 md125", None)
     disks = replace_drive.Host(server.root, server.run).read_for_new(NEW)["disks"]
     assert new_drive.has_table(disks["vda"], disks["vdc"], NEW)
 
@@ -226,35 +104,37 @@ def test_scenario_9_given_again_it_does_nothing(server):
     assert (server.fill(server.shown()), server.writes, server.contents()) == ([], [], [])
 
 
-@pytest.mark.parametrize("cut", range(1, len(ERASED) + 1))
+@pytest.mark.parametrize("cut", range(1, len(ALL)))
 def test_scenario_9_cut_off_after_any_write_the_same_command_goes_on(server, cut):
-    def power_cut():
+    def power_cut(*_):
         raise KeyboardInterrupt
 
-    server.before[cut + 1] = power_cut
+    write_one = server.write
+    server.write = lambda *args: power_cut() if len(server.writes) == cut else write_one(*args)
     with pytest.raises(KeyboardInterrupt):
         server.fill(server.shown())
-    assert server.writes == ERASED[:cut]
-    server.before.clear()
+    assert server.writes == ALL[:cut]
+    server.write = write_one
     server.fill(server.shown())
-    assert server.writes == [*ERASED, TABLE]
+    assert server.writes == ALL
 
 
 @pytest.mark.parametrize("state", ["spare", "in_sync"])
 def test_scenario_9_what_was_copied_is_never_erased(server, state):
     server.fill(server.shown())
     server.writes.clear()
-    server.fake.member("md126", "vdc2", state)
-    server.signatures.update(vdc2=["linux_raid_member"], vdc3=["ext4"])
+    write(server.root, "sys/block/md126/md/dev-vdc2/state", state)
+    server.fake.without_member("md127", "vdc3")
+    server.signatures.update(vdc2=["linux_raid_member"], vdc3=["ext4"], vdc4=["linux_raid_member"])
     assert server.contents() == ["partition vdc3, 2.0 GiB: ext4"]
     server.fill(server.shown())
-    assert server.writes == ["wipefs vdc3 -> vdc"]
+    assert server.writes == ["wipefs vdc3 -> vdc", "mdadm vdc3 -> vdc"]
 
 
 def test_what_the_new_partitions_bring_back_is_cleared_but_for_the_bios_boot_partition(server):
     server.brought_back = {"vdc1": ["ext4"], "vdc3": ["LVM2_member"]}
     server.fill(server.shown())
-    assert server.writes == [*ERASED, TABLE, "wipefs vdc3 -> vdc"]
+    assert server.writes == [*ERASED, TABLE, "wipefs vdc3 -> vdc", GRUB, *MEMBERS]
 
 
 # Scenario 7: between the yes and any write, the drive comes into use or its name moves.
@@ -282,15 +162,25 @@ CHANGES = {
 }
 
 
+@pytest.fixture(name="written_at", scope="module")
+def reading_before_each_write(tmp_path_factory):
+    """The number of the last reading before each write of a run that nothing disturbs."""
+    server = Server(tmp_path_factory.mktemp("clean"))
+    server.use()
+    with mock.patch.dict(os.environ, PATH=f"{server.root}/bin{os.pathsep}{os.environ['PATH']}"):
+        server.fill(server.shown())
+    assert server.writes == ALL
+    return server.written_at
+
+
 @pytest.mark.parametrize("change", CHANGES)
-@pytest.mark.parametrize("reading", range(1, len(ERASED) + 4))
-def test_scenario_7_and_8_a_change_before_any_write_stops_it_there(server, change, reading):
+@pytest.mark.parametrize("count", range(len(ALL)))
+def test_scenario_7_and_8_a_change_before_any_write_stops_it_there(server, written_at, change, count):
     happens, words = CHANGES[change]
     shown = server.shown()
-    server.before[reading] = lambda: happens(server)
+    server.before[written_at[count]] = lambda: happens(server)
     assert words in server.stopped(shown)
-    # Each write follows its own reading; before the table there are two more.
-    assert server.writes == ERASED[: reading - 1]
+    assert server.writes == ALL[:count]
 
 
 def test_scenario_9_two_runs_at_once(server):
@@ -308,7 +198,9 @@ def test_a_partition_with_a_table_of_its_own_inside_stops_it(server):
     assert server.writes == ERASED[:3]
 
 
-@pytest.mark.parametrize("tool, count", [("vgchange", 1), ("mdadm", 2), ("wipefs", 3), ("sfdisk", 7)])
+@pytest.mark.parametrize(
+    "tool, count", [("vgchange", 1), ("mdadm", 2), ("wipefs", 3), ("sfdisk", 7), ("grub2-install", 8)]
+)
 def test_scenario_8_a_tool_that_fails_stops_it(server, tool, count):
     server.fails[tool] = (1, "", "Device or resource busy")
     assert "failed: Device or resource busy" in server.stopped(server.shown())
@@ -330,12 +222,13 @@ def test_a_table_whose_second_copy_is_lost_is_written_again_but_never_under_a_me
     with open(server.path("dev/vdc"), "r+b") as file:
         file.seek(14 * 2**30 - 512)
         file.write(b"\0" * 8)
-    server.fill(server.shown())
-    assert server.writes == [TABLE]
-    server.fake.member("md126", "vdc2", "spare")
     server.verified = "Problem: the CRC is invalid"
     assert "its partitions are in use already" in server.stopped(server.shown())
-    assert server.writes == [TABLE]
+    for array, part in (("md125", "vdc4"), ("md126", "vdc2"), ("md127", "vdc3")):
+        server.fake.without_member(array, part)
+    server.verified = "No problems found."
+    server.fill(server.shown())
+    assert server.writes == [TABLE, *MEMBERS]
 
 
 def test_a_host_without_a_tool_names_the_command_that_brings_it(server, monkeypatch):
@@ -343,3 +236,151 @@ def test_a_host_without_a_tool_names_the_command_that_brings_it(server, monkeypa
     reading = replace_drive.Host(server.root, server.run).read_for_new(NEW)
     said = new_drive.why_not(reading, DECLARED, GOOD, NEW)
     assert said == ["can't read the drives without sgdisk: autark8s host configure installs it"]
+
+
+# The boot loaders and the arrays.
+
+
+def test_scenario_5_the_boot_arrays_are_copied_before_the_root_and_the_root_before_the_rest(server):
+    server.copies = False
+    assert server.fill(server.shown())[-1] == "add vdc2 md126"
+    assert server.waiting == "md126"
+    assert server.fill(server.shown(), again=True) == []
+    write(server.root, "sys/block/md126/md/dev-vdc2/state", "in_sync")
+    write(server.root, "sys/block/md126/md/sync_action", "idle")
+    assert server.fill(server.shown(), again=True) == ["add vdc3 md127"]
+    assert server.waiting == "md127"
+    write(server.root, "sys/block/md127/md/dev-vdc3/state", "in_sync")
+    write(server.root, "sys/block/md127/md/sync_action", "idle")
+    assert server.fill(server.shown(), again=True) == ["add vdc4 md125"]
+    assert server.waiting is None
+
+
+def test_a_core_image_that_stays_different_is_written_once_in_a_run_and_holds_up_nothing(server):
+    server.core = b"another one"
+    server.fill(server.shown())
+    assert server.writes == ALL
+    server.fill(server.shown(), again=True)
+    assert server.writes == ALL
+    server.fill(server.shown())
+    assert server.writes == [*ALL, GRUB]
+
+
+@pytest.mark.parametrize(
+    "place, number", [("sys/block/md126/md/dev-vda2/state", "2"), ("sys/block/md127/md/dev-vda3/state", "3")]
+)
+def test_a_good_drive_that_fails_during_the_copy_ends_the_run(server, place, number):
+    server.copies = False
+    server.fill(server.shown())
+    write(server.root, place, "faulty")
+    said = server.stopped(server.shown())
+    assert (
+        "the copy can't be finished. Install the host again" in said
+        and f"no whole copy of md12{int(number) + 4}" in said
+    )
+
+
+def test_a_new_drive_that_fails_during_the_copy_is_named_with_the_way_out(server):
+    server.copies = False
+    server.fill(server.shown())
+    write(server.root, "sys/block/md126/md/dev-vdc2/state", "faulty")
+    assert f"{NEW} failed while md126 was copied to it" in server.stopped(server.shown())
+    assert server.writes == ALL[:-2]
+
+
+def test_a_copy_that_the_server_gave_up_ends_the_wait(server):
+    shown = server.shown()
+
+    def gave_up(_seconds):
+        write(server.root, "sys/block/md126/md/sync_action", "idle")
+
+    server.tick = gave_up
+    assert "the server gave up copying md126" in server.stopped(shown)
+
+
+def test_scenario_9_after_a_crash_nothing_is_written_before_the_drives_are_compared(server):
+    server.copies = False
+    write(server.root, "sys/block/md127/md/sync_action", "resync")
+    assert (server.fill(server.shown()), server.waiting, server.writes) == ([], "md127", [])
+
+
+@pytest.fixture(name="uefi")
+def a_uefi_server(server):
+    server.uefi()
+    return server
+
+
+MAKE = f"efibootmgr -q --create-only --disk /dev/vdc --part 1 --label AlmaLinux --loader {LOADER}"
+ORDER = "efibootmgr -q -o 0003,0002,000B,0004,0007"
+DEAD = "efibootmgr -q -B -b 0003"
+
+
+def test_scenario_5_on_uefi_the_new_drive_gets_an_entry_and_the_dead_one_goes(uefi):
+    uefi.fill(uefi.shown())
+    boot = ["mdadm vdc1 -> vdc", "mdadm vdc2 -> vdc"]
+    assert uefi.writes == [*ERASED, TABLE, *boot, MAKE, ORDER, DEAD, *MEMBERS[1:]]
+    assert uefi.order == ["0002", "000B", "0004", "0007"]
+    uefi.writes.clear()
+    assert (uefi.fill(uefi.shown()), uefi.writes) == ([], [])
+
+
+@pytest.mark.parametrize("cut, left", [(1, [ORDER, DEAD]), (2, [DEAD]), (3, [])])
+def test_scenario_9_cut_off_between_the_changes_of_the_boot_entries(uefi, cut, left):
+    change = uefi.firmware
+
+    def cut_off(argv):
+        change(argv)
+        if sum(line.startswith("efibootmgr") for line in uefi.writes) == cut:
+            raise KeyboardInterrupt
+
+    uefi.firmware = cut_off
+    with pytest.raises(KeyboardInterrupt):
+        uefi.fill(uefi.shown())
+    uefi.firmware = change
+    uefi.writes.clear()
+    uefi.fill(uefi.shown())
+    assert [line for line in uefi.writes if line.startswith("efibootmgr")] == left
+
+
+def test_an_entry_that_is_not_active_is_made_active(uefi):
+    uefi.fill(uefi.shown())
+    uefi.writes.clear()
+    uefi.entries["000B"] = (False, *uefi.entries["000B"][1:])
+    uefi.fill(uefi.shown())
+    assert uefi.writes == ["efibootmgr -q -a -b 000B"]
+
+
+def test_of_two_dead_entries_none_is_deleted(uefi):
+    uefi.entries["0009"] = (True, "AlmaLinux", "dead-9", LOADER)
+    uefi.fill(uefi.shown())
+    assert DEAD not in uefi.writes and {"0003", "0009"} <= set(uefi.entries)
+
+
+def test_an_entry_whose_partition_may_still_be_there_is_not_deleted(uefi):
+    uefi.fake.drive("vdd", "virtio-VMOTHER", 12, parts=(1,))
+    del uefi.fake.udev["vdd1"]["ID_PART_ENTRY_UUID"]
+    uefi.fake._udevadm()
+    uefi.fill(uefi.shown())
+    assert DEAD not in uefi.writes
+
+
+@pytest.mark.parametrize(
+    "change, words",
+    [
+        (lambda s: s.entries.pop("0002"), "no boot entry of the good drive names a loader"),
+        (lambda s: s.entries.update({"0007": (True, "x", "0a-1", "\\EFI\\other\\a.efi")}), "name two loaders"),
+        (lambda s: os.unlink(s.path("boot/efi/EFI/almalinux/shimx64.efi")), "it is not on the EFI partition"),
+        (lambda s: s.order.clear(), "it names no boot order"),
+    ],
+)
+def test_without_one_loader_on_the_good_drive_no_entry_is_written(uefi, change, words):
+    shown = uefi.shown()
+    change(uefi)
+    assert words in uefi_stop(uefi, shown)
+
+
+def uefi_stop(server, shown):
+    with pytest.raises(replace_drive.Stop) as stop:
+        server.fill(shown)
+    assert not any(line.startswith("efibootmgr") for line in server.writes)
+    return str(stop.value)
