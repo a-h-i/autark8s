@@ -210,13 +210,9 @@ func nameTrustRoots(cmd *cobra.Command, cluster string, action entail.Action) {
 	}
 }
 
-// write makes the changes to the files and names each.
+// write makes the changes to the files and names each it made.
 func write(cmd *cobra.Command, env tool.Env, files entail.Plan) error {
-	if err := files.Write(cmd.Context(), env); err != nil {
-		return err
-	}
-	report.Plan(cmd.OutOrStdout(), files)
-	return nil
+	return report.Save(cmd.Context(), cmd.OutOrStdout(), env, files)
 }
 
 // sync is one run of cluster sync.

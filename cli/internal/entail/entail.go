@@ -87,7 +87,7 @@ type Plan struct {
 	// files are the texts the plan reads and changes, but for the secrets.
 	files     *model.Files
 	ingest    project.Ingest
-	tsig      tsig
+	tsig      []tsig
 	periods   Periods
 	passwords passwords
 	// changed is the topology of the plan's cluster, as it will be.
@@ -296,7 +296,9 @@ func (p *Plan) planCluster(c topology.Cluster, dns []DNSProvider) error {
 	if err := p.compareRepo(); err != nil {
 		return err
 	}
-	p.Changes = append(p.Changes, p.tsig.changes()...)
+	for _, t := range p.tsig {
+		p.Changes = append(p.Changes, t.changes()...)
+	}
 	for _, file := range slices.Sorted(maps.Keys(p.lists)) {
 		if err := p.addEntries(file, p.lists[file]...); err != nil {
 			return err
@@ -440,26 +442,67 @@ func (p Plan) Paths() []string {
 	return paths
 }
 
-// Check is what Write refuses before it writes: a file that changed since the plan read it, and two that are one.
-func (p Plan) Check() error {
-	if p.files == nil {
-		return nil
+// Join is the changes of the plans for one project as one plan, which makes each once. What the plans say to a person stays with them.
+func Join(first Plan, others ...Plan) (Plan, error) {
+	all := newPlan(first.root)
+	for _, p := range append([]Plan{first}, others...) {
+		if p.files != nil {
+			if err := all.files.Join(p.files); err != nil {
+				return Plan{}, err
+			}
+		}
+		for _, c := range p.Changes {
+			if !slices.Contains(all.Paths(), c.Path) {
+				all.Changes = append(all.Changes, c)
+			}
+		}
+		all.tsig = append(all.tsig, p.tsig...)
+		all.passwords.join(p.passwords)
 	}
-	return p.files.Check()
+	return all, nil
 }
 
-// Write makes the plan's changes once Check has passed: the secrets, as WriteSecrets does, and then the files.
-func (p Plan) Write(ctx context.Context, env tool.Env) error {
-	if err := p.Check(); err != nil {
-		return err
-	}
-	if err := p.WriteSecrets(ctx, env); err != nil {
-		return err
-	}
+// Check is what Save refuses before it writes: a file that changed since the plan read it, and two to change that are one. The
+// others are files that the caller changes along with the plan.
+func (p Plan) Check(others ...string) error {
 	if p.files == nil {
 		return nil
 	}
-	_, err := p.files.Save()
+	if err := p.files.Check(); err != nil {
+		return err
+	}
+	for _, rel := range p.Paths() {
+		others = append(others, filepath.Join(p.root, rel))
+	}
+	one, other, err := model.OneFile(others...)
+	if err == nil && one != "" {
+		err = fmt.Errorf("%s and %s are the same file, and each needs its own change: make them two files", one, other)
+	}
+	return err
+}
+
+// Save makes the plan's changes once Check has passed: the secrets, as WriteSecrets does, and then the files. With an error, the
+// changes are those it made before that.
+func (p Plan) Save(ctx context.Context, env tool.Env) ([]Change, error) {
+	if err := p.Check(); err != nil {
+		return nil, err
+	}
+	if err := p.WriteSecrets(ctx, env); err != nil {
+		return nil, err
+	}
+	if p.files == nil {
+		return nil, nil
+	}
+	saved, err := p.files.Save()
+	written := slices.Concat(saved.Created, saved.Changed, saved.Removed)
+	return slices.DeleteFunc(slices.Clone(p.Changes), func(c Change) bool {
+		return !c.secret && !slices.Contains(written, filepath.Join(p.root, c.Path))
+	}), err
+}
+
+// Write is Save for a caller that undoes a write that fails.
+func (p Plan) Write(ctx context.Context, env tool.Env) error {
+	_, err := p.Save(ctx, env)
 	return err
 }
 
@@ -479,7 +522,11 @@ func (p Plan) WriteSecrets(ctx context.Context, env tool.Env) error {
 		}
 		defer unlock()
 	}
-	for _, stage := range []func(context.Context, tool.Env) ([]secrets.Staged, error){p.tsig.stage, p.passwords.stage} {
+	stages := []func(context.Context, tool.Env) ([]secrets.Staged, error){}
+	for _, t := range p.tsig {
+		stages = append(stages, t.stage)
+	}
+	for _, stage := range append(stages, p.passwords.stage) {
 		more, err := stage(ctx, env)
 		staged = append(staged, more...)
 		if err != nil {

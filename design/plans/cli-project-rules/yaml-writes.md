@@ -145,6 +145,8 @@ Pull request 7 is a stack of three:
 - **`Resolve`:** `dns` and `entail` read from it, with `cluster sync`, `cluster signal`, `component add` of LGTM and `observability`.
 - **`cluster add` on the facade.**
 
+Known limit: four commands and `update` write derived files after other changes of theirs, so a derived file that can't be made stops them with those changes made. `cluster add` undoes its files then, and takes the order of the others in pull request 7. `repo set` saves the settings first, and `host add` the host file: pull request 8 takes both, with `host configure`, which writes only the hosts' password and its list. `update` saves topology and tenant files as it goes, and pull request 9 takes it.
+
 Known limit: the secrets of a plan are written together, just before its other files. When `component add` of LGTM can't write them, it writes the rest and names the command that makes them.
 
 3, 4 and 5 can be built side by side. [The list of 72 functions](yaml-writes-findings.md) says which pull request moves each.

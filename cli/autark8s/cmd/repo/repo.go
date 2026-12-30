@@ -73,9 +73,5 @@ func write(cmd *cobra.Command, session *interact.Session, p *model.Project, root
 	if err != nil {
 		return err
 	}
-	if err := files.Write(cmd.Context(), env); err != nil {
-		return err
-	}
-	report.Plan(cmd.OutOrStdout(), files)
-	return nil
+	return report.Save(cmd.Context(), cmd.OutOrStdout(), env, files)
 }

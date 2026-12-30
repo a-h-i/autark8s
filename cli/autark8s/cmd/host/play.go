@@ -246,10 +246,9 @@ func writePassword(ctx context.Context, w io.Writer, env tool.Env, password enta
 	if len(password.Changes) == 0 {
 		return nil
 	}
-	if err := password.Write(ctx, env); err != nil {
+	if err := report.Save(ctx, w, env, password); err != nil {
 		return err
 	}
-	report.Plan(w, password)
 	if len(password.Changes) > 1 {
 		fmt.Fprintln(w, "commit and push these files: Flux gives the ingest its list of users")
 	} else {

@@ -6,6 +6,7 @@
 package report
 
 import (
+	"context"
 	"fmt"
 	"io"
 	"path/filepath"
@@ -13,6 +14,7 @@ import (
 	"github.com/a-h-i/autark8s/cli/internal/entail"
 	"github.com/a-h-i/autark8s/cli/internal/model"
 	"github.com/a-h-i/autark8s/cli/internal/project"
+	"github.com/a-h-i/autark8s/cli/internal/tool"
 )
 
 // Path is path relative to the project's root, with forward slashes; path itself when it is not under root.
@@ -56,6 +58,13 @@ func Saved(w io.Writer, root string, s model.Saved) {
 
 // Plan prints a line for each file the plan wrote or removed.
 func Plan(w io.Writer, p entail.Plan) { Changes(w, p.Changes) }
+
+// Save makes the plan's changes, and prints a line for each one it made, also when a later one fails.
+func Save(ctx context.Context, w io.Writer, env tool.Env, p entail.Plan) error {
+	made, err := p.Save(ctx, env)
+	Changes(w, made)
+	return err
+}
 
 // Changes prints a line for each change that was made.
 func Changes(w io.Writer, changes []entail.Change) {

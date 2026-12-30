@@ -553,7 +553,7 @@ func (p *Plan) planDNS(controllers, configs string, dns []DNSProvider, selectedA
 		if err != nil {
 			return b, err
 		}
-		p.tsig = tsig
+		p.tsig = append(p.tsig, tsig)
 	}
 	if len(b.providers) > 0 {
 		if b.hasACMESolvers {

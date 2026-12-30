@@ -72,6 +72,30 @@ func (f *Files) plan(path string, text []byte) {
 
 func same(a, b []byte) bool { return (a == nil) == (b == nil) && bytes.Equal(a, b) }
 
+// Join takes in what other holds. It refuses a file that changed between the two reads, and one that the two change differently.
+func (f *Files) Join(other *Files) error {
+	for _, path := range slices.Sorted(maps.Keys(other.held)) {
+		theirs := other.held[path]
+		ours, both := f.held[path]
+		switch {
+		case !both:
+			f.held[path] = &heldText{theirs.was, theirs.now}
+		case !same(ours.was, theirs.was):
+			return fmt.Errorf("%s changed during operation", path)
+		case same(ours.now, ours.was):
+			ours.now = theirs.now
+		case !same(theirs.now, theirs.was) && !same(ours.now, theirs.now):
+			return fmt.Errorf("%s would get two different texts", path)
+		}
+	}
+	for _, path := range other.order {
+		if !slices.Contains(f.order, path) {
+			f.order = append(f.order, path)
+		}
+	}
+	return nil
+}
+
 // changes are the paths of what a Save would do.
 func (f *Files) changes() (s Saved) {
 	for _, path := range f.order {

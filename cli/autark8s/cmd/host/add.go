@@ -99,10 +99,9 @@ func addCommand() *cobra.Command {
 				return err
 			}
 			report.Created(cmd.OutOrStdout(), root, path)
-			if err := made.Write(cmd.Context(), env); err != nil {
+			if err := report.Save(cmd.Context(), cmd.OutOrStdout(), env, made); err != nil {
 				return err
 			}
-			report.Plan(cmd.OutOrStdout(), made)
 			for _, line := range report.Passwords(made.Passwords) {
 				fmt.Fprintln(cmd.OutOrStdout(), line)
 			}

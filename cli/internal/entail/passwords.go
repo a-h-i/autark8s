@@ -96,6 +96,19 @@ type passwords struct {
 	hostsByHand bool
 }
 
+// join takes in the passwords another plan makes, and its list unless there is one already.
+func (w *passwords) join(other passwords) {
+	for _, m := range other.missing {
+		if !slices.Contains(w.missing, m) {
+			w.missing = append(w.missing, m)
+		}
+	}
+	if w.list == "" {
+		w.list, w.known = other.list, other.known
+	}
+	w.hostsByHand = w.hostsByHand || other.hostsByHand
+}
+
 // lacksPassword says whether the writer's file is missing or holds no password, without decrypting it: sops leaves an empty value
 // as it is.
 func lacksPassword(root string, w writer) (bool, error) {
