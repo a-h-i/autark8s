@@ -82,7 +82,7 @@ The boot is held in the initramfs until step 5. Up to there the initramfs keeps 
    ```
 
 3. **Unlock it:** `autark8s host unlock <host>`. The root opens, and the host stays in the initramfs.
-4. **Put the new card's MAC in the network profile.** The card is the one that has `<ip>` now. Replace `<ip>` in all four places inside the script before running it. The new profile is written beside the old one and takes its place only when it is complete, so the step can be run again after a stop at any point:
+4. **Put the new card's MAC in the network profile.** The card is the one that has `<ip>` now. Replace `<ip>` in all five places in the command below (including `ssh root@<ip>`) before running it. The new profile is written beside the old one and takes its place only when it is complete, so the step can be run again after a stop at any point:
 
    ```sh
    ssh root@<ip> 'stop() { echo "STOP: $1"; exit 1; }
