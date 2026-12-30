@@ -6,6 +6,7 @@ package update
 
 import (
 	"bytes"
+	"os"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -25,9 +26,26 @@ var StarterArchiveComments = map[string]string{
 	"[tools.autark8s]\n": "# Keep both on the release the include above names.\n",
 }
 
-func includedPins(t *testing.T, doc string) string {
+// includedPins gives includePins the text an update to tag gives it: mise.toml once its pins are rewritten.
+func includedPins(t *testing.T, doc, tag string) string {
 	t.Helper()
-	out, err := includePins([]byte(doc))
+	dir := t.TempDir()
+	path := filepath.Join(dir, miseFile)
+	if err := os.WriteFile(path, []byte(doc), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	pins := &pinSet{root: dir, files: map[string][]byte{}}
+	if err := pins.scanMise(); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := pins.apply(tag, nil); err != nil {
+		t.Fatal(err)
+	}
+	pinned, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	out, err := includePins(pinned)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -36,7 +54,10 @@ func includedPins(t *testing.T, doc string) string {
 
 func includeOf(t *testing.T, text string) []string {
 	t.Helper()
-	var config struct{ Include []string }
+	var config struct {
+		Include []string
+		Tools   map[string]any
+	}
 	if err := toml.Unmarshal([]byte(text), &config); err != nil {
 		t.Fatalf("%v in\n%s", err, text)
 	}
@@ -86,7 +107,7 @@ func TestThePinsFileIsIncludedWhateverTheProjectWrote(t *testing.T) {
 		"no final newline": {tail: "\n[tools.mine]\nversion = \"1\"", include: []string{project.PinsPath}, kept: []string{"[tools.mine]\nversion = \"1\""}},
 	} {
 		t.Run(name, func(t *testing.T) {
-			got := includedPins(t, c.head+"[tools.autark8s]\nversion = \"v0.2.0\"\n"+c.tail)
+			got := includedPins(t, c.head+"[tools.autark8s]\nversion = \"v0.2.0\"\n"+c.tail, "v0.2.1")
 			if include := includeOf(t, got); !slices.Equal(include, c.include) {
 				t.Errorf("include %v, want %v", include, c.include)
 			}
@@ -116,7 +137,7 @@ func TestTheArchiveLeavesAListHoweverItIsWritten(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			const key = "\n[settings]\nminimum_release_age_excludes = "
-			got := includedPins(t, "[tools.autark8s]\nversion = \"v0.2.0\"\n"+key+c.list+"\n")
+			got := includedPins(t, "[tools.autark8s]\nversion = \"v0.2.0\"\n"+key+c.list+"\n", "v0.2.1")
 			includeOf(t, got)
 			if !strings.HasSuffix(got, key+c.want+"\n") {
 				t.Errorf("want the list %s in\n%s", c.want, got)
@@ -173,7 +194,7 @@ func TestTheArchivesCommentsGoHoweverTheyAreWritten(t *testing.T) {
 					before = strings.Replace(before, "\n"+c.above, "\n"+c.comment+c.above, 1)
 				}
 			}
-			got, want := includedPins(t, before), includedPins(t, clean)
+			got, want := includedPins(t, before, "v0.2.0"), includedPins(t, clean, "v0.2.0")
 			switch c.above {
 			case "":
 			case "include":
