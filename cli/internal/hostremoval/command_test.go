@@ -15,6 +15,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"reflect"
 	"slices"
 	"strings"
 	"sync"
@@ -27,6 +28,7 @@ import (
 	"github.com/a-h-i/autark8s/cli/internal/tool"
 	"github.com/a-h-i/autark8s/cli/internal/tool/tooltest"
 	"github.com/a-h-i/autark8s/cli/internal/topology"
+	"github.com/a-h-i/autark8s/cli/internal/yamledit"
 )
 
 // removalProject is a project with the hosts atlas, borealis and castor, and the clusters ci and obs with VMs on atlas,
@@ -122,11 +124,11 @@ func newRemovalProject(t *testing.T) *removalProject {
 
 func build(t *testing.T, p *removalProject) {
 	t.Helper()
-	both := "vms: { on: a }, data: { on: b }"
+	both := "vms: { on: a, encrypted: true }, data: { on: b, encrypted: true }"
 	p.write(t, "autark8s.yaml", "{}\n")
 	p.write(t, "topology/hosts/atlas.yaml", removalHostFile("atlas", "203.0.113.11", 65536, both))
 	p.write(t, "topology/hosts/borealis.yaml", removalHostFile("borealis", "203.0.113.12", 65536, both))
-	p.write(t, "topology/hosts/castor.yaml", removalHostFile("castor", "203.0.113.13", 16384, "vms: { on: a }"))
+	p.write(t, "topology/hosts/castor.yaml", removalHostFile("castor", "203.0.113.13", 16384, "vms: { on: a, encrypted: true }"))
 	for _, h := range []string{"atlas", "borealis", "castor"} {
 		p.write(t, "ansible/inventory/host_vars/"+h+".sops.yaml", "luks_passphrase: ENC[x]\n")
 	}
@@ -440,7 +442,7 @@ func TestHostRemoveRefusesAndChangesNothing(t *testing.T) {
 			append([]string{"--move", "ci/cp-1=castor"}, rest...), noRoom("castor: memory would be over by 1240 MiB")},
 		"no memory, beside another host file that claims the destination's name": {func(t *testing.T, p *removalProject) {
 			p.replace(t, "topology/hosts/castor.yaml", "memory_mib: 16384", "memory_mib: 9000")
-			p.write(t, "topology/hosts/spare.yaml", removalHostFile("castor", "203.0.113.14", 65536, "vms: { on: a }"))
+			p.write(t, "topology/hosts/spare.yaml", removalHostFile("castor", "203.0.113.14", 65536, "vms: { on: a, encrypted: true }"))
 		},
 			append([]string{"--move", "ci/cp-1=castor"}, rest...), noRoom("castor: memory would be over by 1240 MiB")},
 		"no memory beside a VM that was moved by hand": {func(t *testing.T, p *removalProject) {
@@ -482,7 +484,7 @@ func TestHostRemoveRefusesAndChangesNothing(t *testing.T) {
 func TestHostRemoveMovesAVMToAPoolWhoseCapacityIsNotGiven(t *testing.T) {
 	t.Parallel()
 	p := newRemovalProject(t)
-	p.replace(t, "topology/hosts/castor.yaml", "  drives: [{ id: a, type: nvme, capacity_gib: 500 }, { id: b, type: ssd, capacity_gib: 300 }]\n", "")
+	p.replace(t, "topology/hosts/castor.yaml", "  drives: [{ id: a, type: nvme, capacity_gib: 500, model: A }, { id: b, type: ssd, capacity_gib: 300, model: B }]\n", "")
 	p.mustRemove(t, strings.NewReader(""), "--apply", "--move", "ci/cp-1=castor", "--destroy", "ci/worker-1", "--destroy", "obs/worker-1")
 	p.wantNodes(t, "ci", []string{"borealis", "castor"}, map[string]string{"cp-1": "castor", "worker-2": "borealis"})
 }
@@ -559,6 +561,59 @@ func TestHostRemoveDropsAClustersLastControlPlaneAndSaysSo(t *testing.T) {
 		t.Errorf("the output does not say it once, of ci:\n%s", out)
 	}
 	p.wantNodes(t, "ci", []string{"borealis"}, map[string]string{"worker-1": "borealis", "worker-2": "borealis"})
+}
+
+// A field that the removal does not use keeps its value, a misspelt one too.
+func TestHostRemoveKeepsTheRestOfAClustersFile(t *testing.T) {
+	t.Parallel()
+	p := newRemovalProject(t)
+	const rest = "telemetry: { signals: [metrics, logs] }\n# Kept until the next upgrade.\nmax_podz: 200\n"
+	p.write(t, "topology/clusters/ci.yaml", ciFile+rest)
+	want := dataOf(t, ciFile+rest)
+	want["hosts"] = []any{"borealis"}
+	pools := want["node_pools"].(map[string]any)
+	delete(pools, "services")
+	pools["controlplane"].(map[string]any)["nodes"].(map[string]any)["cp-1"].(map[string]any)["host"] = "borealis"
+	p.mustRemove(t, strings.NewReader(""), append([]string{"--apply"}, everyChoice...)...)
+	now := p.files(t)["topology/clusters/ci.yaml"]
+	if got := dataOf(t, now); !reflect.DeepEqual(got, want) {
+		t.Errorf("got  %v\nwant %v", got, want)
+	}
+	for _, comment := range []string{"# The CI cluster.", "# Every host the cluster may run VMs on.", "# Kept until the next upgrade."} {
+		if !strings.Contains(now, comment) {
+			t.Errorf("the comment %q is gone:\n%s", comment, now)
+		}
+	}
+}
+
+func dataOf(t *testing.T, text string) map[string]any {
+	t.Helper()
+	file, err := yamledit.Parse([]byte(text))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var data map[string]any
+	if err := file.Docs()[0].Decode(&data); err != nil {
+		t.Fatal(err)
+	}
+	return data
+}
+
+// The last host of a cluster whose VMs are all dropped leaves an empty cluster, which a second run and another removal pass.
+func TestHostRemoveOfAClustersOnlyHostLeavesItEmpty(t *testing.T) {
+	t.Parallel()
+	p := newRemovalProject(t)
+	p.replace(t, "topology/clusters/ci.yaml", "hosts: [atlas, borealis]", "hosts: [atlas]")
+	p.replace(t, "topology/clusters/ci.yaml", ciFile[strings.Index(ciFile, "  runners:"):], "")
+	args := []string{"--apply", "--destroy", "ci/cp-1", "--destroy", "ci/worker-1", "--destroy", "obs/worker-1"}
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	if err := p.remove(ctx, strings.NewReader(""), &cutAfter{n: 2, cancel: cancel}, args...); err == nil {
+		t.Fatal("the run was not cut")
+	}
+	p.mustRemove(t, strings.NewReader(""), args...)
+	p.wantRemoved(t)
+	p.wantNodes(t, "ci", nil, nil)
 }
 
 // cutAfter cancels a run once it has said it did n steps.
