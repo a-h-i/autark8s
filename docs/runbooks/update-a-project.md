@@ -135,8 +135,8 @@ git add kubernetes/ talos/ tofu/
 git commit -m "chore: sync <cluster>"
 ```
 
-- **Merge only after a sync that applied its plan,** or that said the cluster `matches its topology`. A sync you answered no to ends without an error too, and applied nothing. An applied sync may leave nothing to commit.
-- **Until the merge, nobody syncs that cluster from `main`:** that undoes the sync. To give the update up after it, do exactly that.
+- **Merge only after a sync that applied its plan,** or that said the cluster `matches its topology`. A sync you answered no to ends without an error too, and applied none of the plan. An applied sync may leave nothing to commit.
+- **Until the merge, nobody syncs that cluster from `main`:** that takes the settings off the nodes again. To give the update up after it, do exactly that.
 
 | What                               | Moves when                                                                                                   |
 | ---------------------------------- | ------------------------------------------------------------------------------------------------------------ |

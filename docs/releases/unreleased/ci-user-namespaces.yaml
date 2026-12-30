@@ -14,4 +14,4 @@ custom:
   Title: |-
     The CI runners and BuildKit run in a user namespace, and their cluster is synced before the merge.
   Action: |-
-    for each cluster that runs the CI runners or BuildKit, run `mise install` and `autark8s cluster sync <cluster>` on the update branch, answer yes to its plan, commit what it wrote, and only then merge. That sync runs a Kubernetes upgrade that is still open first. Until the merge nobody syncs that cluster from `main`: that takes the settings off the nodes again, which is also what to do if you give the update up.
+    for each cluster that runs the CI runners or BuildKit, run `mise install` and `autark8s cluster sync <cluster>` on the update branch, answer yes to its plan, commit what it wrote, and only then merge. A Kubernetes upgrade that is still open goes with that sync: to keep the two apart, finish it before. Until the merge nobody syncs that cluster from `main`: that takes the settings off the nodes again, which is also what to do if you give the update up.
