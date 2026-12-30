@@ -9,6 +9,7 @@ package update
 import (
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"slices"
@@ -117,7 +118,7 @@ func (r raiseVersions) raise(env Env, rel string, find func([]byte) ([]finding, 
 	} else if err != nil {
 		return false, err
 	}
-	leave := func(what, why string) { fmt.Fprintf(env.Out, "left %s in %s as it is: %s\n", what, rel, why) }
+	leave := func(what, why string) { sayLeft(env.Out, rel, what, why) }
 	if !info.Mode().IsRegular() {
 		leave("the versions", "it is not a regular file")
 		return false, nil
@@ -126,27 +127,8 @@ func (r raiseVersions) raise(env Env, rel string, find func([]byte) ([]finding, 
 	if err != nil {
 		return false, err
 	}
-	found, err := find(doc)
-	if err != nil {
-		leave("the versions", err.Error())
-		return false, nil
-	}
-	var edits []textEdit
-	var behind []string
-	for _, f := range found {
-		if f.why != "" {
-			leave(f.what, f.why)
-			continue
-		}
-		edits = append(edits, f.edits...)
-		behind = append(behind, f.what+" to "+f.raised)
-	}
-	if len(edits) == 0 {
-		return false, nil
-	}
-	edited := withEdits(doc, edits)
-	if _, err := find(edited); err != nil {
-		leave("the versions", "update can't change it and keep it readable; raise "+strings.Join(behind, ", ")+" yourself")
+	edited, behind := raiseText(env.Out, rel, doc, find)
+	if edited == nil {
 		return false, nil
 	}
 	tracked, err := gitFiles(env.Root, "ls-files", "--cached", "--", rel)
@@ -171,6 +153,38 @@ func (r raiseVersions) raise(env Env, rel string, find func([]byte) ([]finding, 
 		return false, err
 	}
 	return true, nil
+}
+
+// sayLeft says what of the file at rel stays as it is, and why.
+func sayLeft(out io.Writer, rel, what, why string) {
+	fmt.Fprintf(out, "left %s in %s as it is: %s\n", what, rel, why)
+}
+
+// raiseText returns doc, the text of the file at rel, with what is behind raised, and names what it raised; it says what it leaves, and returns nil when nothing is to be written.
+func raiseText(out io.Writer, rel string, doc []byte, find func([]byte) ([]finding, error)) (edited []byte, behind []string) {
+	found, err := find(doc)
+	if err != nil {
+		sayLeft(out, rel, "the versions", err.Error())
+		return nil, nil
+	}
+	var edits []textEdit
+	for _, f := range found {
+		if f.why != "" {
+			sayLeft(out, rel, f.what, f.why)
+			continue
+		}
+		edits = append(edits, f.edits...)
+		behind = append(behind, f.what+" to "+f.raised)
+	}
+	if len(edits) == 0 {
+		return nil, nil
+	}
+	edited = withEdits(doc, edits)
+	if _, err := find(edited); err != nil {
+		sayLeft(out, rel, "the versions", "update can't change it and keep it readable; raise "+strings.Join(behind, ", ")+" yourself")
+		return nil, nil
+	}
+	return edited, behind
 }
 
 // starterPins returns the files to raise, with the wanted versions out of the starters the CLI embeds. The install

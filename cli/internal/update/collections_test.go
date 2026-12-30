@@ -53,6 +53,29 @@ func fromGitHub(t *testing.T, names ...string) string {
 	return out
 }
 
+func TestTheUpdateMovesTheCollectionsAndThenTheInstallTask(t *testing.T) {
+	t.Parallel()
+	five := []string{"ansible.posix", "community.general", "community.crypto", "community.libvirt", "community.sops"}
+	entries := ""
+	for _, name := range five {
+		entries += "  - name: " + name + "\n    version: 0.0.1\n"
+	}
+	root := versionsProject(t, map[string]string{requirementsFile: listAt("v0.2.0", entries)})
+	want := fromGitHub(t, append(five, filtering)...)
+
+	for _, tag := range []string{"v0.2.1", "v0.2.2"} {
+		res := raiseTo(t, root, "v0.2.0", "v0.2.1", tag)
+
+		assertFiles(t, root, map[string]string{requirementsFile: listAt(tag, want)})
+		if got := leftLines(res.out); got != nil {
+			t.Errorf("%s left: %v", tag, got)
+		}
+		if got := read(t, root, "mise.toml"); !strings.Contains(got, "\nrun = \""+listInstall+"\"\n") {
+			t.Errorf("%s: the task does not run %q:\n%s", tag, listInstall, got)
+		}
+	}
+}
+
 func TestAProjectsCollectionsMoveFromGalaxyToGitHub(t *testing.T) {
 	t.Parallel()
 	five := []string{"ansible.posix", "community.general", "community.crypto", "community.libvirt", "community.sops"}
@@ -204,26 +227,23 @@ func TestAProjectsCollectionsMoveFromGalaxyToGitHub(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			list := func(tag, entries string) string {
-				return strings.Replace(listAt(tag, entries), "collections:", "collections:"+tc.anchor, 1)
-			}
-			root := newProject(t, "v0.2.0")
-			mise := read(t, root, "mise.toml")
+			list := strings.Replace(listAt("v0.2.0", tc.entries), "collections:", "collections:"+tc.anchor, 1)
+			want := strings.Replace(listAt("v0.2.0", tc.want), "collections:", "collections:"+tc.anchor, 1)
+			mise := legacyText(t, "legacy-mise.toml.tmpl")
+			wantMise := replaceOnce(t, mise, galaxyInstall, tc.install)
 			if tc.install != listInstall {
-				mise = replaceOnce(t, mise, galaxyInstall, tc.install)
+				mise = wantMise
 			}
-			commitFiles(t, root, map[string]string{requirementsFile: list("v0.2.0", tc.entries), "mise.toml": mise})
+			texts := map[string]string{requirementsFile: list, "mise.toml": mise}
 
-			for _, tag := range []string{"v0.2.1", "v0.2.2"} {
-				res := raiseTo(t, root, "v0.2.0", "v0.2.1", tag)
+			for _, run := range []string{"first", "second"} {
+				raised, left := raiseTexts(t, texts)
 
-				assertFiles(t, root, map[string]string{requirementsFile: list(tag, tc.want)})
-				if got, want := strings.Join(leftLines(res.out), "\n"), strings.Join(tc.left, "\n"); got != want {
-					t.Errorf("%s left:\n%s\nwant:\n%s", tag, got, want)
+				assertTexts(t, raised, map[string]string{requirementsFile: want, "mise.toml": wantMise})
+				if got, want := strings.Join(left, "\n"), strings.Join(tc.left, "\n"); got != want {
+					t.Errorf("%s run left:\n%s\nwant:\n%s", run, got, want)
 				}
-				if got := read(t, root, "mise.toml"); !strings.Contains(got, "\nrun = \""+tc.install+"\"\n") {
-					t.Errorf("%s: the task does not run %q:\n%s", tag, tc.install, got)
-				}
+				texts = raised
 			}
 		})
 	}

@@ -5,7 +5,9 @@
 package update_test
 
 import (
+	"bytes"
 	"errors"
+	"maps"
 	"os"
 	"os/exec"
 	"os/signal"
@@ -14,6 +16,7 @@ import (
 	"strings"
 	"syscall"
 	"testing"
+	"text/template"
 
 	"github.com/a-h-i/autark8s/cli/internal/component"
 	"github.com/a-h-i/autark8s/cli/internal/project"
@@ -76,6 +79,43 @@ func raiseTo(t *testing.T, root string, tags ...string) outcome {
 	return res
 }
 
+// legacyText is the file a project of v0.2.0 has, from its template in testdata.
+func legacyText(t *testing.T, file string) string {
+	t.Helper()
+	tmpl, err := template.New(file).Delims("[[", "]]").ParseFiles(filepath.Join("testdata", file))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var out bytes.Buffer
+	data := map[string]string{"Release": "v0.2.0", "Repository": release.Repository, "Folder": "", "Collection": release.CollectionURL("v0.2.0")}
+	if err := tmpl.Execute(&out, data); err != nil {
+		t.Fatal(err)
+	}
+	return out.String()
+}
+
+// raiseTexts raises the files, over the mise.toml and requirements of a v0.2.0 project, and returns them and the lines that say what was left.
+func raiseTexts(t *testing.T, files map[string]string) (map[string]string, []string) {
+	t.Helper()
+	texts := map[string]string{"mise.toml": legacyText(t, "legacy-mise.toml.tmpl"), requirementsFile: legacyText(t, "legacy-requirements.yml.tmpl")}
+	maps.Copy(texts, files)
+	var out bytes.Buffer
+	raised, err := update.RaiseTexts(&out, t.TempDir(), texts)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return raised, leftLines(out.String())
+}
+
+func assertTexts(t *testing.T, got, want map[string]string) {
+	t.Helper()
+	for file, content := range want {
+		if got[file] != content {
+			t.Errorf("%s:\n%s\nwant:\n%s", file, got[file], content)
+		}
+	}
+}
+
 func assertFiles(t *testing.T, root string, want map[string]string) {
 	t.Helper()
 	for file, content := range want {
@@ -132,14 +172,12 @@ func TestTheSameOrANewerVersionIsNeverChanged(t *testing.T) {
 	files[yqPatch] = yqImage.ReplaceAllString(files[yqPatch], "mikefarah/yq:999.0.0@"+noDigest)
 	sameTag := strings.Split(yqImage.FindString(newStarters(t, "v0.2.0")[yqPatch]), "@")[0] + "@" + noDigest
 	files["kubernetes/b/apps/lgtm/alertmanager-patch.yaml"] = yqImage.ReplaceAllString(newStarters(t, "v0.2.0")[yqPatch], sameTag)
-	root := versionsProject(t, files)
 
-	res := raiseTo(t, root, "v0.2.0", "v0.2.1")
+	raised, left := raiseTexts(t, files)
 
-	files[requirementsFile] = strings.Replace(files[requirementsFile], "v0.2.0/autark8s-host-0.2.0", "v0.2.1/autark8s-host-0.2.1", 1)
-	assertFiles(t, root, files)
-	if got := leftLines(res.out); got != nil {
-		t.Errorf("left: %v", got)
+	assertTexts(t, raised, files)
+	if left != nil {
+		t.Errorf("left: %v", left)
 	}
 }
 
@@ -155,12 +193,10 @@ func TestWhatIsTheAdoptersOwnIsKeptAndNamed(t *testing.T) {
 		requirementsFile: requirements,
 		yqPatch:          yqImage.ReplaceAllString(newStarters(t, "v0.2.0")[yqPatch], "registry.example.com/mikefarah/yq:0.0.1"),
 	}
-	root := versionsProject(t, files)
 
-	res := raiseTo(t, root, "v0.2.0", "v0.2.1")
+	raised, left := raiseTexts(t, files)
 
-	files[requirementsFile] = strings.Replace(requirements, "v0.2.0/autark8s-host-0.2.0", "v0.2.1/autark8s-host-0.2.1", 1)
-	assertFiles(t, root, files)
+	assertTexts(t, raised, files)
 	want := []string{
 		"left ansible.posix in ansible/requirements.yml as it is: its version is not one exact version",
 		"left community.general in ansible/requirements.yml as it is: it comes from another source",
@@ -169,7 +205,7 @@ func TestWhatIsTheAdoptersOwnIsKeptAndNamed(t *testing.T) {
 		taskLeft(allSix, ""),
 		"left the image of render-configs in " + yqPatch + " as it is: \"registry.example.com/mikefarah/yq:0.0.1\" is not mikefarah/yq",
 	}
-	if got := strings.Join(leftLines(res.out), "\n"); got != strings.Join(want, "\n") {
+	if got := strings.Join(left, "\n"); got != strings.Join(want, "\n") {
 		t.Errorf("left:\n%s\nwant:\n%s", got, strings.Join(want, "\n"))
 	}
 }
@@ -203,17 +239,16 @@ func TestAContainerTheAdopterAddedKeepsItsVersion(t *testing.T) {
 		patch = replaceOnce(t, patch, "      initContainers:\n", "      initContainers:\n"+container)
 		return replaceOnce(t, patch, "\n    alertmanager:\n", workload+"\n    alertmanager:\n") + other
 	}
-	root := versionsProject(t, map[string]string{
+
+	raised, left := raiseTexts(t, map[string]string{
 		yqPatch: added(yq),
 	})
 
-	res := raiseTo(t, root, "v0.2.0", "v0.2.1")
-
-	assertFiles(t, root, map[string]string{
+	assertTexts(t, raised, map[string]string{
 		yqPatch: added(fresh[yqPatch]),
 	})
-	if got := leftLines(res.out); got != nil {
-		t.Errorf("left: %v", got)
+	if left != nil {
+		t.Errorf("left: %v", left)
 	}
 }
 
@@ -514,18 +549,16 @@ func TestAVersionWrittenAsAnAliasIsKeptAndNamed(t *testing.T) {
 	patch := yqImage.ReplaceAllString(newStarters(t, "v0.2.0")[yqPatch], "*yq")
 	patch = replaceOnce(t, patch, "\n    alertmanager:\n", "\n    alertmanager:\n      x-image: &yq mikefarah/yq:0.0.1\n")
 	files := map[string]string{requirementsFile: requirements, yqPatch: patch}
-	root := versionsProject(t, files)
 
-	res := raiseTo(t, root, "v0.2.0", "v0.2.1")
+	raised, left := raiseTexts(t, files)
 
-	files[requirementsFile] = strings.Replace(requirements, "v0.2.0/autark8s-host-0.2.0", "v0.2.1/autark8s-host-0.2.1", 1)
-	assertFiles(t, root, files)
+	assertTexts(t, raised, files)
 	want := []string{
 		"left community.crypto in ansible/requirements.yml as it is: it is not written as a plain value",
 		taskLeft(allSix, ""),
 		"left the image of render-configs in " + yqPatch + " as it is: it is not written as a plain value",
 	}
-	if got := strings.Join(leftLines(res.out), "\n"); got != strings.Join(want, "\n") {
+	if got := strings.Join(left, "\n"); got != strings.Join(want, "\n") {
 		t.Errorf("left:\n%s\nwant:\n%s", got, strings.Join(want, "\n"))
 	}
 }
