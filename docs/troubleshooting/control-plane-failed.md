@@ -1,8 +1,8 @@
 # A control plane has failed
 
-For a cluster whose API doesn't answer, or with a control plane that is down.
+For a cluster whose API doesn't answer, or with a control plane that is down. There is time to run these read-only checks: nothing gets worse while you look.
 
-**Until you are on that page,** don't reset, wipe, reboot or bootstrap a control plane, even where a node's log asks for `talosctl bootstrap`. Answer no when `autark8s cluster sync` asks, and stay logged in: a logout or a reboot can delete a snapshot in the runtime folder.
+**Until these questions send you to a runbook,** don't reset, wipe, reboot or bootstrap a control plane, even where a node's log asks for `talosctl bootstrap`. Answer no when `autark8s cluster sync` asks, and stay logged in: a logout or a reboot can delete a snapshot in the runtime folder.
 
 ```mermaid
 flowchart TB
@@ -25,6 +25,7 @@ flowchart TB
   q2a -->|gone| replace
   q2a -->|"shut off"| stopped
   q2a -->|"its host is<br>gone for good"| dead
+  q2a -->|"runs, or anything else"| help
   q1 -->|"no leader,<br>no answer,<br>or none runs"| q2c
   q2c -->|"one runs and<br>says no leader"| restore
   q2c -->|"shut off"| stopped
@@ -53,6 +54,7 @@ etcd holds the cluster's state. In the project's root:
 export TALOSCONFIG="$(autark8s cluster talosconfig <cluster>)"
 ```
 
+- **Expected:** no error.
 - **An error that names `secrets.sops.yaml` or your age key:** [the secrets can't be read](#the-secrets-cant-be-read).
 - **Any other error** (such as a wrong cluster name or runtime folder): fix what it names and run again.
 
@@ -95,11 +97,11 @@ It may be your network. Don't accept a changed SSH host key without knowing why 
 - **A recovery has begun since it went down, or may have:** keep it off, and don't unlock its disks: there are no steps for this yet. Its VMs start with it: they can bring the old cluster back beside the new one, and writes are lost.
 - **Otherwise get it back:** [a host doesn't come back](host-boot-and-unlock.md). Then begin again at question 1.
 
-**Don't** take it out of `hosts` by hand, start another runbook, or wipe a control plane that still runs. `cluster sync` fails while a listed host doesn't answer; `autark8s check` still passes, since it only reads files.
+**Don't** take it out of `hosts` by hand, start another runbook, or wipe a control plane that still runs: leave the host in `hosts` and follow the line above that fits. `cluster sync` fails while a listed host doesn't answer; `autark8s check` still passes, since it only reads files.
 
 ### Several are lost
 
-**Don't restart, reset or wipe a control plane that still runs,** nor bootstrap another beside it: it may hold the newest state.
+**Don't restart, reset or wipe a control plane that still runs,** nor bootstrap another beside it: leave it running, because it may hold the newest state.
 
 - **One runs and says `no leader`:** [restore etcd after quorum is lost](../runbooks/control-plane-failure/restore-etcd-after-quorum-is-lost.md). It saves that state first, then makes the others again. You lose only writes that this one had not received. About 15 minutes on a small cluster.
 - **All of them are gone:** go to question 3. If one of them was on a host that is gone for good, [remove that host](../runbooks/remove-a-host-that-is-gone-for-good.md) first.

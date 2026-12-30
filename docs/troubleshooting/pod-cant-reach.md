@@ -35,14 +35,13 @@ A drop shows as two lines for the same packet:
 ```
 
 - **`EGRESS DENIED`:** the caller's policies have no allow for this destination and port. The fix is on the caller: its egress policy, or its `toFQDNs` list.
-- **Flux's own pods are denied the API server, on a cluster `autark8s cluster bootstrap` did not bootstrap:** the namespace `flux-system` lacks the label `autark8s.org/api-server-access`. The bootstrap sets it, and nothing in `kubernetes/` does, so a cluster that already ran Flux needs it once: `kubectl label namespace flux-system autark8s.org/api-server-access=true`.
 - **`INGRESS DENIED`:** the caller may send, but the target admits nothing from it. The fix is on the target: its ingress policy.
 - **`policy-verdict:none`** means no rule matched, so default deny dropped it. An allowed packet shows `L3-Only` or `L3-L4` with `ALLOWED`.
 - **A destination of `world`** is an address outside the cluster. The DNS query before it (`--protocol dns`) names the host the pod asked for, which is the name to allow.
 
 ## Nothing dropped, still failing
 
-- **A `FORWARDED` SYN and no reply:** something outside Cilium drops it. Talos's firewall guards a node's own ports (kubelet, Hubble, Geneve) and Hubble doesn't see it: check the port is in `tofu/modules/talos-config/patches/common.yaml.tftpl` for the right source range.
+- **A `FORWARDED` SYN and no reply:** something outside Cilium drops it. Talos's firewall guards a node's own ports (kubelet, Hubble, Geneve) and Hubble doesn't see it: check the base node ports in `tofu/modules/talos-config/patches/common.yaml.tftpl` and Geneve (UDP 6081) in `talos/<cluster>/patches/all/geneve-nodes.yaml` for the right source range.
 - **A `FORWARDED` SYN answered by a RST:** the path is open, and nothing listens on that port. Check the container's port and that the pod is ready.
 - **No flow at all:** the pod didn't send. Look at its own logs and its DNS queries.
 
@@ -57,6 +56,7 @@ A drop shows as two lines for the same packet:
 
 None of these has been seen; move one up to "Causes seen" when it is.
 
+- **Flux's own pods are denied the API server, on a cluster `autark8s cluster bootstrap` did not bootstrap:** the namespace `flux-system` lacks the label `autark8s.org/api-server-access`. The bootstrap sets it, and nothing in `kubernetes/` does, so a cluster that already ran Flux needs it once (this changes the cluster): `kubectl label namespace flux-system autark8s.org/api-server-access=true`.
 - **An egress rule on the Service's port.** Cilium checks egress after the Service is translated to a pod, so the rule needs the container's port, not the Service's. Shown by: `EGRESS DENIED` with the pod's port.
 - **An egress port given by name.** Cilium resolves a name across every pod in the cluster, so a name two charts use for different ports matches the wrong one; give egress ports as numbers.
 - **A route's backend without the backend label.** The proxies may only reach pods labelled `autark8s.org/gateway-backend: "true"`. Shown by: `EGRESS DENIED` from a proxy in `envoy-gateway-system` to the backend's pod.
