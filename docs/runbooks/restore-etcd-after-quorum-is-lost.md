@@ -138,7 +138,8 @@ Don't run `autark8s cluster bootstrap`, or `talosctl bootstrap` without a snapsh
      talosctl -n <ip> bootstrap --recover-from="$folder/etcd-<running>.snapshot"
    ```
 
-   - Expected: the hash, revision and key count of step 1.
+   - Expected: the hash, revision and key count of step 1, and no error.
+   - **If it prints an error,** even after the hash, stop here, and don't wipe again: etcd has not taken the snapshot, which is still untried. Keep the node and every copy of the snapshot.
 
 2. **Check etcd,** and again for a minute or two:
 
