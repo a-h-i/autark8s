@@ -1,5 +1,5 @@
 #!/usr/bin/env -S scripts/traced bash
-#MISE description="Go integration tests of cluster signals and the ingest"
+#MISE description="Go integration tests of cluster signals and the ingest, under the race detector"
 #MISE sources=[
 #MISE   "scripts/traced",
 #MISE   "scripts/go-coverage",
@@ -27,6 +27,6 @@
 # file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 set -euo pipefail
-scripts/go-coverage signals-ingest cli --only tests/ingest
+scripts/go-coverage signals-ingest cli --race --only tests/ingest
 mkdir -p .cache/integration
 echo passed >.cache/integration/signals-ingest
