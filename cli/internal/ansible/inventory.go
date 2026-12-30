@@ -19,6 +19,7 @@ import (
 	"github.com/a-h-i/autark8s/cli/internal/project"
 	"github.com/a-h-i/autark8s/cli/internal/topology"
 	"github.com/a-h-i/autark8s/cli/internal/trustroots"
+	"github.com/a-h-i/autark8s/cli/internal/yamledit"
 )
 
 type object = map[string]any
@@ -151,10 +152,9 @@ func quoted(value string) *yaml.Node {
 // groupVars are the variables all hosts share, the resolvers of a host that names none, and the address hosts send telemetry to.
 func groupVars(root string) (vars object, defaults []any, ingest string, err error) {
 	var settings struct {
-		Admins        yaml.Node
-		Trust         struct{ Roots any }
-		Observability yaml.Node
-		DNS           struct {
+		Admins yaml.Node
+		Trust  struct{ Roots any }
+		DNS    struct {
 			Default struct {
 				Host *struct{ Primary, Secondary string }
 			}
@@ -177,7 +177,11 @@ func groupVars(root string) (vars object, defaults []any, ingest string, err err
 		return nil, nil, "", err
 	}
 	vars = object{"admin_ssh_keys": keys, "trust_roots_pem": bundle}
-	ingest, err = project.HostIngestAddress(&settings.Observability, settings.DNS.Infra.Zone)
+	file, err := yamledit.Parse(raw)
+	if err != nil {
+		return nil, nil, "", fmt.Errorf("%s: invalid inventory settings%s", project.File, topology.NearLine(err))
+	}
+	ingest, err = project.HostIngestAddress(file.Docs()[0], settings.DNS.Infra.Zone)
 	if err != nil {
 		return nil, nil, "", err
 	}

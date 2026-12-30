@@ -11,7 +11,7 @@ import (
 	"slices"
 	"strings"
 
-	"gopkg.in/yaml.v3"
+	"github.com/a-h-i/autark8s/cli/internal/yamledit"
 )
 
 // DNS is the project's DNS: its providers, its infra domain and its app zones.
@@ -25,21 +25,7 @@ type DNS struct {
 	// Zones are the app zones, by name.
 	Zones map[string]DNSZone `yaml:"zones"`
 
-	hasACMEEmail bool
-}
-
-// UnmarshalYAML records a leftover acme_email key (including empty or null) without failing ReadSettings callers.
-func (d *DNS) UnmarshalYAML(node *yaml.Node) error {
-	if node.Kind == yaml.MappingNode {
-		for i := 0; i+1 < len(node.Content); i += 2 {
-			if node.Content[i].Value == "acme_email" {
-				d.hasACMEEmail = true
-				break
-			}
-		}
-	}
-	type plain DNS
-	return node.Decode((*plain)(d))
+	hasACMEEmail bool // a leftover acme_email key, also one with no value
 }
 
 // DNSProvider is one account at a DNS provider.
@@ -69,11 +55,30 @@ var (
 
 // ReadDNS reads dns of the project file and checks that every name it uses is stated. A project with no DNS gives an empty one.
 func ReadDNS(root string) (DNS, error) {
-	s, err := ReadSettings(root)
+	settings, err := openSettings(root)
 	if err != nil {
 		return DNS{}, err
 	}
-	d := s.DNS
+	return ParseDNS(settings)
+}
+
+// ParseDNS is ReadDNS for the settings, the value of the project file.
+func ParseDNS(settings *yamledit.Node) (DNS, error) {
+	var file struct {
+		DNS DNS `yaml:"dns"`
+	}
+	var keys struct {
+		DNS map[string]any `yaml:"dns"`
+	}
+	err := settings.Decode(&file)
+	if err == nil {
+		err = settings.Decode(&keys)
+	}
+	if err != nil {
+		return DNS{}, fmt.Errorf("%s: %w", File, err)
+	}
+	d := file.DNS
+	_, d.hasACMEEmail = keys.DNS["acme_email"]
 	if err := d.check(); err != nil {
 		return DNS{}, fmt.Errorf("%s: %w", File, err)
 	}

@@ -2,7 +2,7 @@
 
 Status: approved 2026-12-30 (the maintainer decided the shape; two design reviews)
 
-Iteration 7 of [the plan](design.md#the-iterations), for [#1834](https://github.com/a-h-i/autark8s/issues/1834). It also carries iterations 4 to 6. What the maintainer decided, in his words, is in [decisions.md](decisions.md#the-yaml-layer-and-the-facade). Of it, [the base layer](#1-the-base-layer-cliinternalyamledit) is built, with `admin remove` on it, and the facade is started: `VSwitch` with `vswitch cluster add` and `remove`, the warning line, and `Cluster` with its commands but for `RemoveHost` and `Resolve`. The rest is not.
+Iteration 7 of [the plan](design.md#the-iterations), for [#1834](https://github.com/a-h-i/autark8s/issues/1834). It also carries iterations 4 to 6. What the maintainer decided, in his words, is in [decisions.md](decisions.md#the-yaml-layer-and-the-facade). Of it, [the base layer](#1-the-base-layer-cliinternalyamledit) is built, with `admin remove` on it, and the facade is started: `VSwitch` with `vswitch cluster add` and `remove`, the warning line, `Settings` with `admin`, `repo`, `observability` and `secret`, and `Cluster` with its commands but for `RemoveHost` and `Resolve`. The rest is not.
 
 ```mermaid
 flowchart TB
@@ -59,7 +59,7 @@ The facade has no rule of its own. It calls `topology`, and `project` for what a
 
 - **Reading:** opening a file checks its name, and that it is one YAML document. A method checks the parts it reads. `Resolve` checks each whole file it follows, and refuses a listed host with no file, or an ID used twice. A command that needs one whole file, such as `cluster patch add`, opens it with `p.WholeCluster`.
 - **A rule across files runs in the change that needs it.** `AddClusters` refuses a cluster the project lacks or one on another vSwitch. `RemoveClusters` opens no other file, as today.
-- **A change refuses a fault in the part as it was read,** before the change. A removal does not judge what it removes: `RemoveClusters` judges the clusters it leaves. Only `SetIngest` and `UnsetIngest` don't judge the old cluster name, which they replace, [as today](../../the-project-model.md#where-autark8syaml-names-a-cluster).
+- **A change refuses a fault in the part as it was read,** before the change. A removal does not judge what it removes: `RemoveClusters` judges the clusters it leaves. `SetIngest` and `UnsetIngest` don't judge the old cluster name, and `SetRepo` the old URL, which they replace. A bad name under `clusters` stops no change ([the project model](../../the-project-model.md#where-autark8syaml-names-a-cluster)).
 - **`Save` runs every rule that involves a changed part** on the text it is about to write, not only the schema of that part. New subnets are checked against the addresses of the unchanged clusters.
 - **An unknown field at the top of a file refuses every `Save`,** since it could be any part, misspelt. At the top of `autark8s.yaml` it also refuses every read of a setting. Only [the repairs the decision names](decisions.md#a-command-is-refused-for-what-it-uses-and-warned-about-the-rest) go past it. In `autark8s.yaml` they are `admin remove`, `repo set` and `observability unset`; under `topology/`, `host pull`, `host remove` and the refresh in `hetzner vswitch sync`. In `admin remove`, `SaveWithSecrets` saves the removal, and then refuses the secrets step before it writes `.sops.yaml`, naming the field. That is the one refusal after a first write.
 - **A fault inside another known part warns and does not stop.** `p.Elsewhere()` gives the warning line, for what the command already opened and no more, and a command prints it on stderr after its reads and before its first write.
@@ -101,7 +101,7 @@ files := entail.For(used, zones.Bridge())
 
 It stays under the facade and shrinks.
 
-- **It gives up** every edit of `autark8s.yaml`, the vSwitch files and the host files: `editProject`, `Declaration`, `switch_clusters.go`, `switch_keeps.go`, and the readers that each open the settings again.
+- **It gives up** every edit of `autark8s.yaml`, the vSwitch files and the host files: `Declaration`, `switch_clusters.go`, `switch_keeps.go`, and the readers that each open the settings again.
 - **It keeps** what a component or a Talos patch changes, as texts for the facade to write. It also keeps what each settings section means, the starters, `.sops.yaml` and the re-encryption, the passphrases, and reading hardware over SSH.
 - **Why under:** `entail`, `dns`, `hetzner`, `ansible`, `hostremoval` and `bootstrap` import `project` today. They move to the facade one at a time, and nothing in `project` has to import what is above it.
 - **The alternative** is that `project` becomes the facade: no new package, and the better name. It would put the simple front in the same package as 5,000 lines of SSH, `sops` and templates.
@@ -111,17 +111,17 @@ It stays under the facade and shrinks.
 
 Each row is one pull request, with its release note where an adopter sees a refusal. The numbers of the last column are those of [the plan](design.md#the-iterations).
 
-| PR  | Brings                                                                                                                                                                                              | After | Settles                                  |
-| --- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----- | ---------------------------------------- |
-| 1   | The base layer, with `admin remove`                                                                                                                                                                 |       | #1938                                    |
-| 2   | Built: the facade, with `VSwitch`, `vswitch cluster add` and `remove`, and the warning line                                                                                                         | 1     | The rules on a vSwitch's clusters        |
-| 3   | The rest of `VSwitch`: `vswitch add`, `hetzner vswitch status`, `sync` and `delete`. Only the vSwitch's own file: how `sync` reads clusters and hosts, and its guard on them, wait for 6            | 2     | 4.3, 4.6 for vSwitches, 5 (conflicts)    |
-| 4   | `Settings`: `admin`, `repo`, `observability`, `secret`. It also changes the two callers outside `project` that pass a v3 node: `ansible/inventory.go` and `update/observability_ingest.go`          | 2     | 4.4 with #1511, 6 inside `project`       |
-| 5   | Built: `Cluster` and `WholeCluster`, with `cluster signal`, `component`, `patch`, `upgrade`, `bootstrap`, `kubeconfig` and `talosconfig`                                                            | 2     | 4.1, 5 (the signal plan)                 |
-| 6   | `Host`, and `RemoveHost` of `Cluster`: `host add`, `pull`, `remove`, `unlock`, `passphrase`, `prove`, `replace-drive`, and `hetzner host`, with the clusters and hosts `hetzner vswitch sync` reads | 3, 5  | 4.2, 5 (`host remove`, Hetzner decoding) |
-| 7   | `Resolve`: `cluster sync` and `cluster add`, with `dns` and `entail`                                                                                                                                | 4, 6  | 4.5, 4.6 for cluster IDs                 |
-| 8   | The whole project: the host plays with their inventory, `check` and Tab                                                                                                                             | 7     | 5 (missing host file), 6                 |
-| 9   | What no command holds: `update`'s steps, `kustomization`, `genflows`, the test tools. The old functions of `yamledit` go                                                                            | 8     | The last `gopkg.in/yaml.v3`              |
+| PR  | Brings                                                                                                                                                                                                                                                 | After | Settles                                  |
+| --- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ----- | ---------------------------------------- |
+| 1   | The base layer, with `admin remove`                                                                                                                                                                                                                    |       | #1938                                    |
+| 2   | Built: the facade, with `VSwitch`, `vswitch cluster add` and `remove`, and the warning line                                                                                                                                                            | 1     | The rules on a vSwitch's clusters        |
+| 3   | The rest of `VSwitch`: `vswitch add`, `hetzner vswitch status`, `sync` and `delete`. Only the vSwitch's own file: how `sync` reads clusters and hosts, and its guard on them, wait for 6                                                               | 2     | 4.3, 4.6 for vSwitches, 5 (conflicts)    |
+| 4   | Built: `Settings`, with `admin`, `repo`, `observability` and `secret`. `cluster sync`, `cluster add` and the other readers of `autark8s.yaml` still pass an unknown field, `cluster signal` and `component add` of LGTM included: they move in 7 and 8 | 2     | 4.4 for its commands                     |
+| 5   | Built: `Cluster` and `WholeCluster`, with `cluster signal`, `component`, `patch`, `upgrade`, `bootstrap`, `kubeconfig` and `talosconfig`                                                                                                               | 2     | 4.1, 5 (the signal plan)                 |
+| 6   | `Host`, and `RemoveHost` of `Cluster`: `host add`, `pull`, `remove`, `unlock`, `passphrase`, `prove`, `replace-drive`, and `hetzner host`, with the clusters and hosts `hetzner vswitch sync` reads                                                    | 3, 5  | 4.2, 5 (`host remove`, Hetzner decoding) |
+| 7   | `Resolve`: `cluster sync` and `cluster add`, with `dns` and `entail`                                                                                                                                                                                   | 4, 6  | 4.4 with #1511, 4.5, 4.6 for cluster IDs |
+| 8   | The whole project: the host plays with their inventory, `check` and Tab                                                                                                                                                                                | 7     | 5 (missing host file), 6                 |
+| 9   | What no command holds: `update`'s steps, `kustomization`, `genflows`, the test tools. The old functions of `yamledit` go                                                                                                                               | 8     | The last `gopkg.in/yaml.v3`              |
 
 Pull request 3 also moves the provider's checks of a vSwitch file, no merge key and an integer as an integer, into `topology`: until then `vswitch cluster add` and `remove` pass such a fault without a word.
 
@@ -143,7 +143,7 @@ Pull request 7 also settles two faults of the derived files, which `main` has to
 
 **Watch:**
 
-- v4 refuses a type whose `UnmarshalYAML` takes a v3 node. The four hooks, three in `project` and one in `secrets`, move in 4 with their readers.
+- v4 loses the error an `UnmarshalYAML` hook returns: decode to plain data, and check that.
 - An error of the library can quote a value, and in v4 its words differ. A message takes only its line, as `topology.NearLine` does.
 - `component` and `kustomization` are imported by `project`, so they can't import the facade. `component` is given the cluster it asks about.
 

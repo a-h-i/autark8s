@@ -7,6 +7,7 @@
 package update
 
 import (
+	"bytes"
 	"errors"
 	"fmt"
 	"os"
@@ -96,15 +97,24 @@ func (s ObservabilityIngest) Apply(env Env) ([]string, error) {
 	if clusters, err = withTopology(env, clusters); err != nil {
 		return nil, err
 	}
-	docs, err := yamledit.Read(file)
+	text, err := os.ReadFile(file)
 	if err != nil {
 		return nil, err
+	}
+	docs, err := yamledit.Decode(text)
+	if err != nil {
+		return nil, fmt.Errorf("%s: %w", projectFile, err)
 	}
 	var section *yaml.Node
 	if len(docs) > 0 && len(docs[0].Content) > 0 {
 		section = yamledit.Deref(yamledit.Get(docs[0].Content[0], "observability"))
 	}
-	ingest, err := project.ParseIngest(section)
+	held, err := yamledit.Parse(text)
+	if err != nil {
+		return nil, fmt.Errorf("%s: %w", projectFile, err)
+	}
+	settings := held.Docs()[0]
+	ingest, err := project.ParseIngest(settings)
 	if err != nil {
 		return nil, &Stop{Files: []Unsettled{{File: projectFile, Why: err.Error()}}}
 	}
@@ -120,8 +130,16 @@ func (s ObservabilityIngest) Apply(env Env) ([]string, error) {
 	}
 	var changed []string
 	if stated != ingest.Stated() || yamledit.Key(section, "base_remote_url") != nil {
+		ingest.StateIn(settings)
+		out, err := held.Bytes()
+		if err != nil {
+			return nil, fmt.Errorf("%s: %w", projectFile, err)
+		}
+		if now, err := os.ReadFile(file); err != nil || !bytes.Equal(now, text) {
+			return nil, errors.Join(fmt.Errorf("%s changed while this ran, and is kept as it is now: run this again", projectFile), err)
+		}
 		changed = append(changed, projectFile)
-		if err := project.SetIngest(env.Root, ingest); err != nil {
+		if err := os.WriteFile(file, out, 0o644); err != nil {
 			return changed, err
 		}
 	}

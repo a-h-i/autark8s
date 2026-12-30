@@ -14,9 +14,8 @@ import (
 	"slices"
 	"strings"
 
-	"gopkg.in/yaml.v3"
-
 	"github.com/a-h-i/autark8s/cli/internal/tool"
+	"github.com/a-h-i/autark8s/cli/internal/yamledit"
 )
 
 // Drift is a secrets file whose recipients are not those its rule in .sops.yaml names.
@@ -137,7 +136,7 @@ func fileRecipients(path string) ([]string, error) {
 			} `yaml:"age"`
 		} `yaml:"sops"`
 	}
-	if err := yaml.Unmarshal(raw, &file); err != nil {
+	if err := decode(raw, &file); err != nil {
 		return nil, err
 	}
 	if file.SOPS == nil {
@@ -164,11 +163,11 @@ func readRules(path string) ([]rule, error) {
 	}
 	var file struct {
 		Rules []struct {
-			Path string   `yaml:"path_regex"`
-			Age  ageField `yaml:"age"`
+			Path string `yaml:"path_regex"`
+			Age  any    `yaml:"age"` // a list, or one text with commas between them
 		} `yaml:"creation_rules"`
 	}
-	if err := yaml.Unmarshal(raw, &file); err != nil {
+	if err := decode(raw, &file); err != nil {
 		return nil, fmt.Errorf("%s: %w", path, err)
 	}
 	var rules []rule
@@ -177,22 +176,43 @@ func readRules(path string) ([]rule, error) {
 		if err != nil {
 			return nil, fmt.Errorf("%s: %w", path, err)
 		}
-		rules = append(rules, rule{re, r.Age})
+		recipients, err := ageRecipients(r.Age)
+		if err != nil {
+			return nil, fmt.Errorf("%s: the rule for %s: %w", path, r.Path, err)
+		}
+		rules = append(rules, rule{re, recipients})
 	}
 	return rules, nil
 }
 
-// ageField is a rule's age recipients: a list, or one text with commas between them.
-type ageField []string
+// ageRecipients reads a rule's age recipients: a list, or one text with commas between them.
+func ageRecipients(field any) ([]string, error) {
+	var keys []string
+	switch v := field.(type) {
+	case nil:
+	case string:
+		for _, k := range strings.Split(v, ",") {
+			keys = append(keys, strings.TrimSpace(k))
+		}
+	case []any:
+		for _, item := range v {
+			k, ok := item.(string)
+			if !ok {
+				return nil, errors.New("an age recipient is not text")
+			}
+			keys = append(keys, k)
+		}
+	default:
+		return nil, errors.New("age is no list of recipients")
+	}
+	return keys, nil
+}
 
-// UnmarshalYAML reads either form.
-func (a *ageField) UnmarshalYAML(node *yaml.Node) error {
-	var text string
-	if node.Decode(&text) != nil {
-		return node.Decode((*[]string)(a))
+// decode reads the first document of raw into v.
+func decode(raw []byte, v any) error {
+	file, err := yamledit.Parse(raw)
+	if err != nil {
+		return err
 	}
-	for _, k := range strings.Split(text, ",") {
-		*a = append(*a, strings.TrimSpace(k))
-	}
-	return nil
+	return file.Docs()[0].Decode(v)
 }

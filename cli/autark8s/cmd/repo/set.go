@@ -13,6 +13,7 @@ import (
 	"github.com/a-h-i/autark8s/cli/autark8s/cmd/interact"
 	"github.com/a-h-i/autark8s/cli/internal/entail"
 	"github.com/a-h-i/autark8s/cli/internal/gitrepo"
+	"github.com/a-h-i/autark8s/cli/internal/model"
 	"github.com/a-h-i/autark8s/cli/internal/project"
 	"github.com/a-h-i/autark8s/cli/internal/release"
 	"github.com/a-h-i/autark8s/cli/internal/tool"
@@ -65,11 +66,16 @@ func setCommand() *cobra.Command {
 
 func set(cmd *cobra.Command, session *interact.Session, env tool.Env, u gitrepo.URL) error {
 	root := env.Root()
-	settings, err := project.ReadSettings(root)
+	p := model.Open(root)
+	settings, err := p.Settings()
 	if err != nil {
 		return err
 	}
-	r := project.Repo{URL: u, KnownHosts: settings.Repo.KnownHosts}
+	was, err := settings.ReplacedRepo()
+	if err != nil {
+		return err
+	}
+	r := project.Repo{URL: u, KnownHosts: was.KnownHosts}
 	out := cmd.OutOrStdout()
 	var change gitrepo.Change
 	if u.SSH {
@@ -84,7 +90,7 @@ func set(cmd *cobra.Command, session *interact.Session, env tool.Env, u gitrepo.
 		showKeys(cmd, "host keys of "+u.KnownHostsName()+", "+source(u)+":", keys)
 		showKeys(cmd, "keys this takes out of repo.known_hosts:", change.Removed)
 	}
-	if settings.Repo.URL == u.String() && !change.Changed() {
+	if was.URL == u.String() && !change.Changed() {
 		files, err := entail.ForRepo(root)
 		if err != nil {
 			return err
@@ -95,5 +101,5 @@ func set(cmd *cobra.Command, session *interact.Session, env tool.Env, u gitrepo.
 		}
 	}
 	fmt.Fprintf(out, "would set repo.url to %s\n", u)
-	return write(cmd, session, root, r)
+	return write(cmd, session, p, root, settings, r)
 }

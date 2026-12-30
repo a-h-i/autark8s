@@ -86,6 +86,17 @@ A cluster, a host and a vSwitch are each a file under `topology/`, and the file 
   - **Rejected:** planning them first, which needs a temporary copy of the project, or a change to every function that reads it.
 - **The settings are replaced only if they are still the text the command planned from.** It compares once, so an edit saved after that is not noticed, and a failure later in the run can still undo it.
 
+## How the settings are changed
+
+`admin`, `repo`, `observability` and `secret sync` take `autark8s.yaml` from the facade, `cli/internal/model`, as `Settings`. They change it in memory and save it. `admin add --age` and `admin remove` save with the secrets: the file, then `.sops.yaml` and the re-encryption.
+
+- **A command is refused for a fault in the sections it uses,** before its first write. The keys are `admins` and `clusters`, since every secret is encrypted to both.
+- **A field at the top of the file that the schema does not know refuses these commands.** It could be any section, misspelt: with `admns:` for `admins:`, `admin add` would lock the other admins out, and with `clustrs:` for `clusters:`, `secret sync` would drop the clusters' rules from `.sops.yaml`.
+- **Three repairs go past such a field:** `admin remove`, `repo set` and `observability unset`. `admin remove` saves the removal and then refuses to touch `.sops.yaml` or a secret, naming the field. That is its one refusal after a write: access is taken out of the file first, and `secret sync` finishes once the field is corrected.
+- **A fault in a section the command does not use only warns,** in one line on stderr.
+- **A repair does not judge what it replaces or takes out:** `admin remove` the admin, `repo set` the old URL.
+- **The file is written anew** by the YAML layer, so its spacing and comments may change, and only while it is the text that was read.
+
 ## Clusters on a vSwitch
 
 `vswitch cluster add` and `remove` edit `clusters` in one vSwitch file, in place of a hand edit. They reach no server and no provider. Both write at once, with no `--apply`, since only a file changes.
