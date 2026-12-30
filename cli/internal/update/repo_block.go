@@ -120,7 +120,12 @@ func (RepoBlock) Apply(env Env) ([]string, error) {
 	}
 	rendered := clusterSyncHeader + projectFile + ". Don't edit.\napiVersion: v1\nkind: ConfigMap\nmetadata:\n  name: repo-vars\n  namespace: flux-system\n" +
 		"data:\n  REPO_URL: " + derived + "\n  REPO_SYNC_URL: " + url + "\n"
-	return append(changed, repoVarsFile), os.WriteFile(filepath.Join(env.Root, repoVarsFile), []byte(rendered), 0o644)
+	changed = append(changed, repoVarsFile)
+	if err := os.WriteFile(filepath.Join(env.Root, repoVarsFile), []byte(rendered), 0o644); err != nil {
+		return changed, err
+	}
+	fmt.Fprintf(env.Out, "wrote %s anew from repo.url in %s: what was added by hand is not kept; the earlier text is in git only if it was committed\n", repoVarsFile, projectFile)
+	return changed, nil
 }
 
 // writeAutomation writes the image automation's settings and lists the file in the settings' kustomization.

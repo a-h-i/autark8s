@@ -19,6 +19,8 @@ import (
 	"github.com/a-h-i/autark8s/cli/autark8s/cmd/completion"
 	"github.com/a-h-i/autark8s/cli/autark8s/cmd/interact"
 	"github.com/a-h-i/autark8s/cli/internal/access"
+	"github.com/a-h-i/autark8s/cli/internal/buildinfo"
+	"github.com/a-h-i/autark8s/cli/internal/release"
 	"github.com/a-h-i/autark8s/cli/internal/runtimedir"
 	"github.com/a-h-i/autark8s/cli/internal/tool"
 	"github.com/a-h-i/autark8s/cli/internal/topology"
@@ -129,7 +131,7 @@ func (u upgrading) preview(ctx context.Context) (upgrade.State, error) {
 	if err != nil {
 		stopped := u.stopped("the dry run", shown, err, u.kept)
 		found := u.run.Check(ctx, u.cluster, u.dir)
-		u.say(found)
+		u.sayStopped(found)
 		return found, stopped
 	}
 	found := u.run.Check(ctx, u.cluster, u.dir)
@@ -155,7 +157,7 @@ func (u upgrading) apply(ctx context.Context) error {
 	stopped := u.stopped("the upgrade", done, err, "")
 	u.listDone(done)
 	after := u.run.Check(ctx, u.cluster, u.dir)
-	u.say(after)
+	u.sayStopped(after)
 	u.carryOn(done, after.Fault())
 	return stopped
 }
@@ -177,6 +179,15 @@ func (u upgrading) verify(ctx context.Context) bool {
 // say prints what the check found.
 func (u upgrading) say(s upgrade.State) {
 	for _, line := range s.Lines() {
+		fmt.Fprintln(u.cmd.ErrOrStderr(), line)
+	}
+}
+
+// sayStopped prints what the check found after a run of talosctl that did not end well.
+func (u upgrading) sayStopped(s upgrade.State) {
+	u.say(s)
+	docs := release.DocsURL(buildinfo.Parse(u.cmd.Root().Version).Tag())
+	if line := s.Gone(docs); line != "" {
 		fmt.Fprintln(u.cmd.ErrOrStderr(), line)
 	}
 }
