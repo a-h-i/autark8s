@@ -2,7 +2,7 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-// Package tooltest stands in for the mise of the machine a test runs on.
+// Package tooltest stands in for the mise of the machine a test runs on, and spares tests a tool's slow repeats.
 package tooltest
 
 import (
@@ -13,12 +13,12 @@ import (
 	"testing"
 )
 
-// Main runs a package's tests with the stand-in mise first on PATH, and exits; a package's TestMain calls it.
+// Main runs a package's tests with the stand-ins first on PATH, and exits; a package's TestMain calls it.
 func Main(m *testing.M) { os.Exit(Run(m)) }
 
 // Run is Main for a TestMain with something of its own to clean up: it returns the exit code.
 func Run(m *testing.M) int {
-	remove, err := mise()
+	remove, err := standIns()
 	if err != nil {
 		fmt.Fprintln(os.Stderr, err)
 		return 1
@@ -27,9 +27,23 @@ func Run(m *testing.M) int {
 	return m.Run()
 }
 
-// mise puts first on the process's PATH a mise whose `env` gives the caller's PATH, trusting any mise.toml; its other
-// commands are the real mise's. remove takes it away.
-func mise() (remove func(), err error) {
+// talosctl is a script around the real talosctl, which takes half a second of CPU for new secrets: it keeps those it made
+// for a Talos version, and later calls get the same ones. Calls that start before the first one ends make their own.
+const talosctl = `#!/bin/sh
+case "$*" in
+"gen secrets --talos-version "*" -o -") made='%[2]s'/secrets-$4 ;;
+*) exec '%[1]s' "$@" ;;
+esac
+if [ ! -e "$made" ]; then
+	'%[1]s' "$@" >"$made.$$" || exit
+	mv "$made.$$" "$made"
+fi
+exec cat "$made"
+`
+
+// standIns puts two scripts first on the process's PATH: talosctl, where there is one, and a mise whose `env` gives the
+// caller's PATH, trusting any mise.toml, and whose other commands are the real mise's. remove takes them away.
+func standIns() (remove func(), err error) {
 	real, err := exec.LookPath("mise")
 	if err != nil {
 		real = "false"
@@ -40,9 +54,15 @@ func mise() (remove func(), err error) {
 	}
 	script := "#!/bin/sh\ncase \" $* \" in\n*\" env --json \"*) printf '{\"PATH\":\"%s\"}' \"$PATH\" ;;\n*) exec '" + real + "' \"$@\" ;;\nesac\n"
 	path := os.Getenv("PATH")
-	if err := os.WriteFile(filepath.Join(bin, "mise"), []byte(script), 0o755); err != nil {
-		os.RemoveAll(bin)
-		return nil, err
+	scripts := map[string]string{"mise": script}
+	if real, err := exec.LookPath("talosctl"); err == nil {
+		scripts["talosctl"] = fmt.Sprintf(talosctl, real, bin)
+	}
+	for name, script := range scripts {
+		if err := os.WriteFile(filepath.Join(bin, name), []byte(script), 0o755); err != nil {
+			os.RemoveAll(bin)
+			return nil, err
+		}
 	}
 	if err := os.Setenv("PATH", bin+string(os.PathListSeparator)+path); err != nil {
 		os.RemoveAll(bin)
