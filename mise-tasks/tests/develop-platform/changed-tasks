@@ -1,0 +1,48 @@
+#!/usr/bin/env -S scripts/traced bats
+#MISE description="Tests for scripts/changed-tasks"
+#MISE sources=["scripts/traced", "scripts/changed-tasks"]
+#MISE outputs=[".cache/test-notes/develop-platform-changed-tasks"]
+#MISE output="summary"
+#MISE cache={enabled=true, command_inputs=["scripts/test-capabilities"]}
+# shellcheck shell=bats
+# This Source Code Form is subject to the terms of the Mozilla Public
+# License, v. 2.0. If a copy of the MPL was not distributed with this
+# file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+# Tests for scripts/changed-tasks, in a git repository of the test's own.
+
+bats_require_minimum_version 1.5.0
+
+setup() {
+  repo=$(cd "$BATS_TEST_DIRNAME/../../.." && pwd -P)
+  co=$BATS_TEST_TMPDIR/checkout
+  mkdir -p "$co/scripts" "$co/mise-tasks/tests/a" "$co/mise-tasks/unit"
+  cp "$repo/scripts/changed-tasks" "$co/scripts/"
+  cd "$co" || return
+  export GIT_AUTHOR_NAME=t GIT_AUTHOR_EMAIL=t@example.com GIT_COMMITTER_NAME=t GIT_COMMITTER_EMAIL=t@example.com
+  for name in tests/a/kept tests/a/changed tests/a/removed unit/kept; do
+    echo one >"mise-tasks/$name"
+  done
+  git init -q -b work
+  save
+}
+
+save() { git add -A && git commit -qm change; }
+
+@test "new and changed tasks are named, kept and removed ones are not" {
+  echo two >mise-tasks/tests/a/changed
+  echo one >mise-tasks/unit/new
+  rm mise-tasks/tests/a/removed
+  save
+  [ "$(scripts/changed-tasks HEAD^)" = "tests:a:changed unit:new" ]
+}
+
+@test "a change to other files names no task" {
+  echo two >README.md
+  save
+  [ -z "$(scripts/changed-tasks HEAD^)" ]
+}
+
+@test "a commit git does not know fails" {
+  run ! scripts/changed-tasks nowhere
+}
