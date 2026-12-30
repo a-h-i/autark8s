@@ -101,7 +101,6 @@ The release workflow first checks that the tag's commit was tested, with [script
 - **Every push run on the tag's commit succeeded,** whatever the workflow, except the `adi-live-*` workflows: ADI has versions of its own.
 - **`check` ran on that commit.** It has no path filter, so every push to the branch starts one, on the last commit pushed.
 - **For `host-vm` and `install-vm`, the newest run at or before the tag's commit succeeded.** Their path filters skip most commits, so the run that counts is often on an earlier commit.
-
 - **The newest run of `macos` on the tag's commit succeeded.** Any branch's run of that commit counts, since it proves the same: the daily run on `main`, or one started by hand. The job runs on no push, so a release branch gets its run by hand: [cutting the branch](#what-starts-on-the-branch) starts it, and after moving the branch up, a cherry-pick or a reset:
 
   ```sh

@@ -5,7 +5,9 @@
 package entail
 
 import (
+	"os"
 	"path"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -109,6 +111,22 @@ func TestATenantsConfigThatChangesReachesTheIngestWithAnyClustersSync(t *testing
 	p, err := For(root, "t", nil)
 	if err != nil || !slices.Equal(p.Paths(), []string{lgtm + "generated/alertmanager/partner.yaml"}) {
 		t.Errorf("%v, changes %v", err, changes(p))
+	}
+}
+
+func TestATenantThatLeavesTakesItsDerivedConfigAlong(t *testing.T) {
+	root := receiver(t)
+	own := lgtm + "alertmanager/partner.yaml"
+	write(t, root, own, "route: { receiver: a }\n")
+	sync(t, root)
+	if err := os.Remove(filepath.Join(root, own)); err != nil {
+		t.Fatal(err)
+	}
+	if p := sync(t, root); !slices.Equal(p.Tenants.Leaving, []string{"partner"}) {
+		t.Errorf("leaving %v", p.Tenants.Leaving)
+	}
+	if got := tenantsOf(t, root); !slices.Equal(got, []string{"hosts", "t"}) {
+		t.Errorf("the tenants are %v", got)
 	}
 }
 

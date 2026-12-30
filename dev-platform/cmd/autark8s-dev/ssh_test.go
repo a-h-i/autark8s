@@ -180,6 +180,34 @@ func TestServerSSHSaysHowToForgetAKeyWhateverSSHSuggests(t *testing.T) {
 	}
 }
 
+func TestServerSSHTellsARefusedKeyFromOtherFailures(t *testing.T) {
+	dir := t.TempDir()
+	own := filepath.Join(dir, "known_hosts")
+	if err := os.WriteFile(own, []byte("key\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	loginEngine(t, webServer(dir, "198.51.100.21", protocol.VMRunning), dev)
+	const refused = "Host key verification failed.\n"
+	forget := "autark8s-dev: if you expect the new key, as after a reinstall, forget the old one with: rm " + shellQuote(own) + "\n"
+	for _, c := range []struct {
+		name, script string
+		status       int
+		ends         string
+	}{
+		{"refused after a long debug log", `printf '%05000d\n' 0 >&2; echo 'Host key verification failed.' >&2; exit 255`, 255, "0\n" + refused + forget},
+		{"a remote git refused a key of its own", `echo 'Host key verification failed.' >&2; exit 128`, 128, refused},
+		{"ssh was killed", `kill -KILL $$`, 1, "autark8s-dev: signal: killed\n"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			fakeSSH(t, c.script)
+			status, out, stderr := cli("server", "ssh", "web")
+			if status != c.status || out != "" || !strings.HasSuffix(stderr, c.ends) {
+				t.Fatalf("exit %d, output %q, error %q", status, out, stderr)
+			}
+		})
+	}
+}
+
 // loginServer is an SSH server that lets anyone in, shows the host key it is given, and answers who logged in to run what.
 type loginServer struct {
 	listener net.Listener
