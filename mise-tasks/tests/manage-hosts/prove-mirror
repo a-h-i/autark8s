@@ -801,7 +801,7 @@ find "$TMPDIR" -mindepth 1'
   # TERM reaches the script before it has read the folder's name.
   cat >"$BATS_TEST_TMPDIR/stubs/mktemp" <<'STUB'
 #!/bin/sh
-/usr/bin/mktemp "$@"
+/usr/bin/mktemp "$@" || exit 1
 kill -TERM $PPID
 STUB
   prove_in_a_container '
