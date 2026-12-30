@@ -18,13 +18,14 @@ import (
 	"slices"
 	"strings"
 
-	"gopkg.in/yaml.v3"
-
 	"github.com/a-h-i/autark8s/cli/internal/kustomization"
+	"github.com/a-h-i/autark8s/cli/internal/model"
 	"github.com/a-h-i/autark8s/cli/internal/project"
+	"github.com/a-h-i/autark8s/cli/internal/secrets"
 	"github.com/a-h-i/autark8s/cli/internal/tool"
 	"github.com/a-h-i/autark8s/cli/internal/topology"
 	"github.com/a-h-i/autark8s/cli/internal/trustroots"
+	"github.com/a-h-i/autark8s/cli/internal/yamledit"
 )
 
 const (
@@ -52,9 +53,6 @@ type Change struct {
 	Path   string
 	Action Action
 
-	content []byte
-	// edit changes the file in place, when the file is not rewritten whole.
-	edit func(file string) error
 	// secret says the change is to a TSIG file, a credential or the ingest's list, which sops writes.
 	secret bool
 }
@@ -84,10 +82,12 @@ type Plan struct {
 	// Resent are the credentials the plan sends to an address the shared settings do not have yet.
 	Resent Resent
 
-	root      string
-	cluster   string
+	root    string
+	cluster string
+	// files are the texts the plan reads and changes, but for the secrets.
+	files     *model.Files
 	ingest    project.Ingest
-	tsig      tsig
+	tsig      []tsig
 	periods   Periods
 	passwords passwords
 	// changed is the topology of the plan's cluster, as it will be.
@@ -98,10 +98,21 @@ type Plan struct {
 	lists map[string][]kustomization.Entry
 }
 
+// newPlan is an empty plan for the project at root.
+func newPlan(root string) Plan { return Plan{root: root, files: model.NewFiles()} }
+
+// text is the file at rel as the plan leaves it.
+func (p *Plan) text(rel string) ([]byte, error) { return p.files.Text(filepath.Join(p.root, rel)) }
+
 // CheckRepoVars fails when the project's repo-vars.yaml holds a key that writing it from the repo block would lose.
 func CheckRepoVars(root string) error {
-	raw, err := os.ReadFile(filepath.Join(root, RepoVars))
-	if os.IsNotExist(err) {
+	p := newPlan(root)
+	return p.checkRepoVars()
+}
+
+func (p *Plan) checkRepoVars() error {
+	raw, err := p.text(RepoVars)
+	if errors.Is(err, os.ErrNotExist) {
 		return nil
 	} else if err != nil {
 		return err
@@ -109,7 +120,7 @@ func CheckRepoVars(root string) error {
 	var m struct {
 		Data map[string]any `yaml:"data"`
 	}
-	if err := yaml.Unmarshal(raw, &m); err != nil {
+	if err := decode(raw, &m); err != nil {
 		return fmt.Errorf("%s: %w", RepoVars, err)
 	}
 	delete(m.Data, "REPO_URL")
@@ -126,12 +137,12 @@ const RepoVars = "kubernetes/settings/repo-vars.yaml"
 
 // ForRepo compares the settings file of the project's repository with the project file. It changes nothing.
 func ForRepo(root string) (Plan, error) {
-	p := Plan{root: root}
+	p := newPlan(root)
 	return p, p.compareRepo()
 }
 
 func (p *Plan) compareRepo() error {
-	if err := CheckRepoVars(p.root); err != nil {
+	if err := p.checkRepoVars(); err != nil {
 		return err
 	}
 	repo, err := project.ReadRepo(p.root)
@@ -170,21 +181,19 @@ func ForIngest(root, cluster string, dns []DNSProvider, ingest project.Ingest) (
 	if err != nil {
 		return Plan{root: root}, err
 	}
-	return forCluster(root, cluster, c, dns, ingest)
+	p := newPlan(root)
+	p.cluster, p.ingest = cluster, ingest
+	return p, p.planCluster(c, dns)
 }
 
-// ForTopology is ForIngest as if the cluster's topology file held raw.
-func ForTopology(root, cluster string, raw []byte, dns []DNSProvider, ingest project.Ingest) (Plan, error) {
-	c, err := topology.ParseCluster(topology.ClusterFile(root, cluster), raw)
+// ForCluster is ForIngest for the cluster as it was read and changed; the plan's changes join those that c.Save writes.
+func ForCluster(root string, c *model.Cluster, dns []DNSProvider, ingest project.Ingest) (Plan, error) {
+	stated, err := topology.ParseCluster(topology.ClusterFile(root, c.Name()), c.Topology())
 	if err != nil {
 		return Plan{root: root}, err
 	}
-	return forCluster(root, cluster, c, dns, ingest)
-}
-
-func forCluster(root, cluster string, c topology.Cluster, dns []DNSProvider, ingest project.Ingest) (Plan, error) {
-	p := Plan{root: root, cluster: cluster, ingest: ingest}
-	return p, p.planCluster(c, dns)
+	p := Plan{root: root, files: c.Files(), cluster: stated.Name, ingest: ingest}
+	return p, p.planCluster(stated, dns)
 }
 
 // planCluster plans every file of the plan's cluster, whose topology is c, and the tenants of the project's ingest.
@@ -263,11 +272,11 @@ func (p *Plan) planCluster(c topology.Cluster, dns []DNSProvider) error {
 		return err
 	}
 	if len(disks) == 0 {
-		if p.RemovesTopoLVM, err = lists(filepath.Join(root, kustomizationFile), "resources", topolvm); err != nil {
+		if p.RemovesTopoLVM, err = p.listed(kustomizationFile, "resources", topolvm); err != nil {
 			return err
 		}
 	}
-	if p.TrustRoots, err = trustRootsAction(filepath.Join(root, kustomizationFile), roots != nil); err != nil {
+	if p.TrustRoots, err = p.trustRootsAction(kustomizationFile, roots != nil); err != nil {
 		return err
 	}
 	for _, f := range files {
@@ -287,9 +296,13 @@ func (p *Plan) planCluster(c topology.Cluster, dns []DNSProvider) error {
 	if err := p.compareRepo(); err != nil {
 		return err
 	}
-	p.Changes = append(p.Changes, p.tsig.changes()...)
+	for _, t := range p.tsig {
+		p.Changes = append(p.Changes, t.changes()...)
+	}
 	for _, file := range slices.Sorted(maps.Keys(p.lists)) {
-		p.edit(file, addEntries(p.lists[file]...))
+		if err := p.addEntries(file, p.lists[file]...); err != nil {
+			return err
+		}
 	}
 	for _, layer := range []string{"apps", "controllers"} {
 		if err := p.compareCallers(folder, layer, roots != nil); err != nil {
@@ -307,25 +320,36 @@ func exists(path string) bool {
 	return err == nil
 }
 
-// edit adds an edit of the file at rel to the plan, after any edit of it the plan already has.
-func (p *Plan) edit(rel string, edit func(file string) error) {
-	i := slices.IndexFunc(p.Changes, func(c Change) bool { return c.Path == rel && c.edit != nil })
-	if i < 0 {
-		p.Changes = append(p.Changes, Change{Path: rel, Action: Update, edit: edit})
-		return
+// edit plans a change of the text of the file at rel, after those the plan already has.
+func (p *Plan) edit(rel string, change func(path string, raw []byte) ([]byte, error)) error {
+	path := filepath.Join(p.root, rel)
+	raw, err := p.files.Text(path)
+	if err != nil {
+		return err
 	}
-	first := p.Changes[i].edit
-	p.Changes[i].edit = func(file string) error {
-		if err := first(file); err != nil {
-			return err
-		}
-		return edit(file)
+	text, err := change(path, raw)
+	if err != nil || bytes.Equal(text, raw) {
+		return err
 	}
+	p.files.Put(path, text)
+	if !slices.ContainsFunc(p.Changes, func(c Change) bool { return c.Path == rel }) {
+		p.Changes = append(p.Changes, Change{Path: rel, Action: Update})
+	}
+	return nil
+}
+
+func (p *Plan) addEntries(rel string, entries ...kustomization.Entry) error {
+	return p.edit(rel, func(path string, raw []byte) ([]byte, error) { return kustomization.AddText(path, raw, entries) })
+}
+
+func (p *Plan) removeEntry(rel string, e kustomization.Entry) error {
+	return p.edit(rel, func(path string, raw []byte) ([]byte, error) { return kustomization.RemoveText(path, raw, e) })
 }
 
 // ForSettings compares the shared settings that hold the ingest's address, for a project with no cluster.
 func ForSettings(root string, ingest project.Ingest) (Plan, error) {
-	p := Plan{root: root, ingest: ingest}
+	p := newPlan(root)
+	p.ingest = ingest
 	d, err := project.ReadDNS(root)
 	if err != nil {
 		return p, err
@@ -339,12 +363,11 @@ func ForSettings(root string, ingest project.Ingest) (Plan, error) {
 
 // compareList notes whether own lists the generated kustomization, and refuses what both would list.
 func (p *Plan) compareList(own string) error {
-	path := filepath.Join(p.root, own)
-	if _, err := os.Stat(path); errors.Is(err, os.ErrNotExist) {
+	if _, err := p.text(own); errors.Is(err, os.ErrNotExist) {
 		return fmt.Errorf("no %s: `autark8s cluster add` makes a cluster's Kubernetes folder", own)
 	}
 	for _, e := range [][2]string{{"resources", "../../autark8s/controllers/topolvm"}, {"resources", "topolvm/" + classesFile}, {"patches", "topolvm/" + nodesFile}} {
-		listed, err := lists(path, e[0], e[1])
+		listed, err := p.listed(own, e[0], e[1])
 		if err != nil {
 			return err
 		}
@@ -352,7 +375,7 @@ func (p *Plan) compareList(own string) error {
 			return fmt.Errorf("%s lists %s under %s, which comes from the topology: remove it there, as controllers/%s lists it", own, e[1], e[0], Folder)
 		}
 	}
-	listed, err := lists(path, "resources", Folder)
+	listed, err := p.listed(own, "resources", Folder)
 	if err == nil && !listed {
 		p.lists[own] = append(p.lists[own], generatedEntry)
 	}
@@ -365,24 +388,48 @@ func lists(file, list, entry string) (bool, error) {
 	if errors.Is(err, os.ErrNotExist) {
 		return false, nil
 	}
-	return slices.ContainsFunc(values, func(v string) bool { return path.Clean(v) == entry }), err
+	return holds(values, entry), err
+}
+
+func holds(values []string, entry string) bool {
+	return slices.ContainsFunc(values, func(v string) bool { return path.Clean(v) == entry })
+}
+
+// listed is lists for the kustomization at rel as the plan leaves it.
+func (p *Plan) listed(rel, list, entry string) (bool, error) {
+	raw, err := p.text(rel)
+	if errors.Is(err, os.ErrNotExist) {
+		return false, nil
+	} else if err != nil {
+		return false, err
+	}
+	values, err := kustomization.ValuesText(filepath.Join(p.root, rel), raw, list)
+	return holds(values, entry), err
 }
 
 // compare adds a change when the file at rel is not content; nil content is no file.
 func (p *Plan) compare(rel string, content []byte) error {
-	have, err := os.ReadFile(filepath.Join(p.root, rel))
+	path := filepath.Join(p.root, rel)
+	have, err := p.files.Text(path)
 	missing := errors.Is(err, os.ErrNotExist)
 	if err != nil && !missing {
 		return err
 	}
+	var action Action
 	switch {
-	case content == nil && !missing:
-		p.Changes = append(p.Changes, Change{Path: rel, Action: Remove})
-	case content != nil && missing:
-		p.Changes = append(p.Changes, Change{Path: rel, Action: Create, content: content})
-	case content != nil && !bytes.Equal(have, content):
-		p.Changes = append(p.Changes, Change{Path: rel, Action: Update, content: content})
+	case content == nil && missing, content != nil && !missing && bytes.Equal(have, content):
+		return nil
+	case content == nil:
+		action = Remove
+		p.files.Remove(path)
+	case missing:
+		action = Create
+		p.files.Put(path, content)
+	default:
+		action = Update
+		p.files.Put(path, content)
 	}
+	p.Changes = append(p.Changes, Change{Path: rel, Action: action})
 	return nil
 }
 
@@ -395,61 +442,132 @@ func (p Plan) Paths() []string {
 	return paths
 }
 
-// Write makes the plan's changes; a secret is encrypted with the project's keys in env, and changing a file of them that exists
-// needs an age key.
-func (p Plan) Write(ctx context.Context, env tool.Env) error {
-	if err := p.tsig.write(ctx, env); err != nil {
-		return err
-	}
-	if err := p.passwords.write(ctx, env); err != nil {
-		return err
-	}
-	for _, c := range p.Changes {
-		if c.secret {
-			continue
-		}
-		file := filepath.Join(p.root, c.Path)
-		var err error
-		switch {
-		case c.edit != nil:
-			err = c.edit(file)
-		case c.Action == Remove:
-			err = os.Remove(file)
-		default:
-			if err = os.MkdirAll(filepath.Dir(file), 0o755); err == nil {
-				err = os.WriteFile(file, c.content, 0o644)
+// Join is the changes of the plans for one project as one plan, which makes each once. What the plans say to a person stays with them.
+func Join(first Plan, others ...Plan) (Plan, error) {
+	all := newPlan(first.root)
+	for _, p := range append([]Plan{first}, others...) {
+		if p.files != nil {
+			if err := all.files.Join(p.files); err != nil {
+				return Plan{}, err
 			}
 		}
+		for _, c := range p.Changes {
+			if !slices.Contains(all.Paths(), c.Path) {
+				all.Changes = append(all.Changes, c)
+			}
+		}
+		all.tsig = append(all.tsig, p.tsig...)
+		all.passwords.join(p.passwords)
+	}
+	return all, nil
+}
+
+// Check is what Save refuses before it writes: a file that changed since the plan read it, and two to change that are one, the
+// cluster's own among them. The others are files that the caller changes along with the plan.
+func (p Plan) Check(others ...string) error {
+	if p.files == nil {
+		return nil
+	}
+	if err := p.files.Check(); err != nil {
+		return err
+	}
+	for _, rel := range p.Paths() {
+		others = append(others, filepath.Join(p.root, rel))
+	}
+	planned := p.files.Changes()
+	others = slices.Concat(others, planned.Created, planned.Changed, planned.Removed)
+	slices.Sort(others)
+	one, other, err := model.OneFile(slices.Compact(others)...)
+	if err == nil && one != "" {
+		err = fmt.Errorf("%s and %s are the same file, and each needs its own change: make them two files", one, other)
+	}
+	return err
+}
+
+// Save makes the plan's changes once Check has passed: the secrets, as WriteSecrets does, and then the files. With an error, the
+// changes are those it made before that.
+func (p Plan) Save(ctx context.Context, env tool.Env) ([]Change, error) {
+	if err := p.Check(); err != nil {
+		return nil, err
+	}
+	if err := p.WriteSecrets(ctx, env); err != nil {
+		return nil, err
+	}
+	if p.files == nil {
+		return nil, nil
+	}
+	saved, err := p.files.Save()
+	written := slices.Concat(saved.Created, saved.Changed, saved.Removed)
+	return slices.DeleteFunc(slices.Clone(p.Changes), func(c Change) bool {
+		return !c.secret && !slices.Contains(written, filepath.Join(p.root, c.Path))
+	}), err
+}
+
+// Write is Save for a caller that undoes a write that fails.
+func (p Plan) Write(ctx context.Context, env tool.Env) error {
+	_, err := p.Save(ctx, env)
+	return err
+}
+
+// WriteSecrets makes the plan's changes of secrets, all or none. A secret is encrypted with the project's keys in env, and changing
+// a file of them that exists needs an age key.
+func (p Plan) WriteSecrets(ctx context.Context, env tool.Env) error {
+	var staged []secrets.Staged
+	defer func() {
+		for _, s := range staged {
+			s.Discard()
+		}
+	}()
+	if p.passwords.makes() {
+		unlock, err := lock(ctx, env.Root())
+		if err != nil {
+			return err
+		}
+		defer unlock()
+	}
+	stages := []func(context.Context, tool.Env) ([]secrets.Staged, error){}
+	for _, t := range p.tsig {
+		stages = append(stages, t.stage)
+	}
+	for _, stage := range append(stages, p.passwords.stage) {
+		more, err := stage(ctx, env)
+		staged = append(staged, more...)
 		if err != nil {
 			return err
 		}
 	}
-	return nil
+	return secrets.Commit(staged...)
 }
 
-// addEntries is an edit that adds entries to a kustomization.
-func addEntries(entries ...kustomization.Entry) func(string) error {
-	return func(file string) error {
-		_, err := kustomization.Add(file, entries)
-		return err
-	}
+// Secrets are the changes WriteSecrets makes.
+func (p Plan) Secrets() []Change {
+	return slices.DeleteFunc(slices.Clone(p.Changes), func(c Change) bool { return !c.secret })
 }
 
 // render writes the generated file's header and its documents.
 func render(source string, docs []any) ([]byte, error) {
 	var out bytes.Buffer
 	fmt.Fprintf(&out, "# Generated by autark8s cluster sync from %s. Don't edit.\n", source)
-	if len(docs) == 0 {
-		return out.Bytes(), nil
-	}
-	enc := yaml.NewEncoder(&out)
-	enc.SetIndent(2)
-	for _, d := range docs {
-		if err := enc.Encode(d); err != nil {
+	for i, d := range docs {
+		if i > 0 {
+			out.WriteString("---\n")
+		}
+		text, err := yamledit.Marshal(d)
+		if err != nil {
 			return nil, err
 		}
+		out.Write(text)
 	}
-	return out.Bytes(), enc.Close()
+	return out.Bytes(), nil
+}
+
+// decode reads the first document of raw into v, and leaves v alone when there is none.
+func decode(raw []byte, v any) error {
+	file, err := yamledit.Parse(raw)
+	if err != nil {
+		return err
+	}
+	return file.Docs()[0].Decode(v)
 }
 
 // WithCA adds the cluster's Kubernetes CA certificate, at file relative to the project's root, when the file differs from ca.

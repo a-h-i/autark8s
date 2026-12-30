@@ -15,8 +15,6 @@ import (
 	"slices"
 	"strings"
 
-	"gopkg.in/yaml.v3"
-
 	"github.com/a-h-i/autark8s/cli/internal/kustomization"
 	"github.com/a-h-i/autark8s/cli/internal/project"
 	"github.com/a-h-i/autark8s/cli/internal/topology"
@@ -171,7 +169,7 @@ func (p *Plan) planAlloy(controllers string, c topology.Cluster, ingest project.
 		}
 	}
 	own := path.Join(controllers, "kustomization.yaml")
-	listed, err := lists(filepath.Join(p.root, own), credentialEntry.List, CredentialFile)
+	listed, err := p.listed(own, credentialEntry.List, CredentialFile)
 	switch {
 	case err != nil:
 		return parts, err
@@ -181,7 +179,7 @@ func (p *Plan) planAlloy(controllers string, c topology.Cluster, ingest project.
 		if theirs, err := p.runsOwnAgent(controllers); err != nil || theirs {
 			return parts, err
 		}
-		p.edit(own, func(file string) error { return kustomization.Remove(file, credentialEntry) })
+		return parts, p.removeEntry(own, credentialEntry)
 	}
 	return parts, nil
 }
@@ -209,7 +207,7 @@ func (p *Plan) noteRemoval(controllers string) error {
 	if p.Alloy.Removed, err = runsDerived(p.root, controllers); err != nil || !p.Alloy.Removed {
 		return err
 	}
-	p.Alloy.RemovedHostRules, err = lists(filepath.Join(p.root, controllers, Folder, "kustomization.yaml"), "components", platformAlloy+"/write/local")
+	p.Alloy.RemovedHostRules, err = p.listed(path.Join(controllers, Folder, "kustomization.yaml"), "components", platformAlloy+"/write/local")
 	return err
 }
 
@@ -415,7 +413,7 @@ func refuseNoIngest(root string) error {
 // compareIngest compares the settings that hold the ingest's address, which move to the generated folder from where
 // v0.2 kept them.
 func (p *Plan) compareIngest(url string) error {
-	had, err := writtenAddress(p.root)
+	had, err := p.writtenAddress()
 	if err != nil {
 		return err
 	}
@@ -445,25 +443,18 @@ func (p *Plan) compareIngest(url string) error {
 		}
 	}
 	file := settingsFolder + "/kustomization.yaml"
-	entries, err := kustomization.Values(filepath.Join(p.root, file), "resources")
-	if errors.Is(err, os.ErrNotExist) {
+	if _, err := p.text(file); errors.Is(err, os.ErrNotExist) {
 		return nil
-	} else if err != nil {
-		return err
 	}
-	for i, e := range entries {
-		entries[i] = path.Clean(e)
-	}
-	if slices.Contains(entries, ingestVarsFile) || !slices.Contains(entries, Folder) {
-		p.edit(file, func(file string) error { return kustomization.Replace(file, "resources", ingestVarsFile, Folder) })
-	}
-	return nil
+	return p.edit(file, func(path string, raw []byte) ([]byte, error) {
+		return kustomization.ReplaceText(path, raw, "resources", ingestVarsFile, Folder)
+	})
 }
 
 // writtenAddress is the ingest's address as the shared settings have it, or empty.
-func writtenAddress(root string) (string, error) {
+func (p *Plan) writtenAddress() (string, error) {
 	for _, file := range []string{settingsGenerated + "/" + ingestVarsFile, settingsFolder + "/" + ingestVarsFile} {
-		raw, err := os.ReadFile(filepath.Join(root, file))
+		raw, err := p.text(file)
 		if errors.Is(err, os.ErrNotExist) {
 			continue
 		} else if err != nil {
@@ -472,7 +463,7 @@ func writtenAddress(root string) (string, error) {
 		var vars struct {
 			Data map[string]string `yaml:"data"`
 		}
-		if err := yaml.Unmarshal(raw, &vars); err != nil {
+		if err := decode(raw, &vars); err != nil {
 			return "", fmt.Errorf("%s: %w", file, err)
 		}
 		return vars.Data["OBSERVABILITY_REMOTE_URL"], nil
@@ -585,14 +576,35 @@ func additions(folder string) ([]string, error) {
 	return out, nil
 }
 
+// named is what is read of an object to tell which one it is.
+type named struct {
+	Kind     string `yaml:"kind"`
+	Metadata target `yaml:"metadata"`
+}
+
+// objects are the documents of raw that can be read as objects.
+func objects(raw []byte) []named {
+	file, err := yamledit.Parse(raw)
+	if err != nil {
+		return nil
+	}
+	var out []named
+	for _, doc := range file.Docs() {
+		var o named
+		if doc.Decode(&o) == nil {
+			out = append(out, o)
+		}
+	}
+	return out
+}
+
 // patched is the kind and name of the object that a patch without a target names itself.
 func patched(patch string) string {
-	docs, err := yamledit.Decode([]byte(patch))
-	if err != nil || len(docs) == 0 || len(docs[0].Content) == 0 {
+	all := objects([]byte(patch))
+	if len(all) == 0 {
 		return ""
 	}
-	object := docs[0].Content[0]
-	return strings.TrimSpace(yamledit.Scalar(object, "kind") + " " + yamledit.Scalar(yamledit.Get(object, "metadata"), "name"))
+	return strings.TrimSpace(all[0].Kind + " " + all[0].Metadata.Name)
 }
 
 // maxDepth is how many folders deep an entry is followed: a kustomization that takes itself in ends there.
@@ -634,17 +646,8 @@ func aimsAtAlloy(folder, entry string, depth int) bool {
 
 // inAlloy says whether a document of raw is an object in Alloy's namespace, or the namespace itself.
 func inAlloy(raw []byte) bool {
-	docs, err := yamledit.Decode(raw)
-	if err != nil {
-		return false
-	}
-	return slices.ContainsFunc(docs, func(d *yaml.Node) bool {
-		if len(d.Content) == 0 {
-			return false
-		}
-		metadata := yamledit.Get(d.Content[0], "metadata")
-		return yamledit.Scalar(metadata, "namespace") == alloyNamespace ||
-			yamledit.Scalar(d.Content[0], "kind") == "Namespace" && yamledit.Scalar(metadata, "name") == alloyNamespace
+	return slices.ContainsFunc(objects(raw), func(o named) bool {
+		return o.Metadata.inAlloy() || o.Kind == "Namespace" && o.Metadata.Name == alloyNamespace
 	})
 }
 
@@ -655,7 +658,7 @@ func readOverlay(folder string) (overlay, error) {
 	if err != nil {
 		return k, err
 	}
-	if err := yaml.Unmarshal(raw, &k); err != nil {
+	if err := decode(raw, &k); err != nil {
 		return k, fmt.Errorf("%s: %w", file, err)
 	}
 	return k, nil

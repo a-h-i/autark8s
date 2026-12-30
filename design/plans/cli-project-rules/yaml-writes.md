@@ -29,6 +29,7 @@ It reads YAML, holds it, changes it and writes it, on `go.yaml.in/yaml/v4`, with
 
 - `Parse(text) (*File, error)`, `File.Docs()`, `File.Bytes()`
 - On a node: `Get(keys...)`, `Items()`, `Decode(v)`, `Set(value, keys...)`, `Append(value, keys...)`, `Remove()`
+- `Marshal(value)`, and `Quoted`, a string that is always written in quotes
 
 It promises nothing about spacing, blank lines or comments, and checks nothing about them. Its first caller is `admin remove`, which also settles [#1938](https://github.com/a-h-i/autark8s/issues/1938).
 
@@ -49,7 +50,7 @@ A command opens the project, takes a thing from it, changes it in memory and sav
 
 `Settings`, `Cluster`, `Host` and `VSwitch` each have `Save()`. With nothing changed it writes nothing. `Settings` also has `SaveWithSecrets()`: it saves, and then brings the secrets in line, or skips that in a project with no age key. `admin add` and `admin remove` use it. The rule stays in `project`.
 
-`Cluster` stands for the whole cluster: its topology file, and its folders under `kubernetes/` and `talos/`. `AddComponent(name)` takes any component, and `AddPatch(patch)` one for every node, a role, a pool or a node. The work stays in `project`, `component` and `kustomization`, which give the facade texts and write nothing. `Save` prepares every text before it writes the first, so a file that can't take its change leaves nothing behind. A second change before one `Save` starts from the text the first one prepared. Today `component add` writes the layers and may then refuse the Flux entry. A write that the disk refuses can still stop halfway.
+`Cluster` stands for the whole cluster: its topology file, and its folders under `kubernetes/` and `talos/`. `AddComponent(name)` takes any component, and `AddPatch(patch)` one for every node, a role, a pool or a node. The work stays in `project`, `component` and `kustomization`, which give the facade texts and write nothing. `Save` prepares every text before it writes the first, so a file that can't take its change leaves nothing behind. A second change before one `Save` starts from the text the first one prepared. A write that the disk refuses can still stop halfway.
 
 `Resolved` also gives the names and signals of the other clusters when the cluster is the ingest. It sees changes to `Settings` and to the cluster that are not saved yet, which `observability set` and `cluster signal add` plan with.
 
@@ -138,10 +139,15 @@ Known limit: `host remove` does not see a destination's host file, or a cluster 
 
 Known limit: the refusal of a tag is for a scalar value, such as `!!binary` on a signal's name. A custom tag on a list or a mapping, such as `signals: !own [logs]`, is not examined.
 
-Pull request 7 also settles two faults of the derived files, which `main` has too:
+Pull request 7 is a stack of three:
 
-- `cluster signal` writes the topology file and the generated kustomization before it finds that a kustomization of yours can't take its entry, as with `resources: bad`. Every text is to be made before the first write.
-- `entail` writes or removes a derived file without checking that it still is as it was read.
+- **Derived files, built:** `entail` makes every text of a plan in memory, on the cluster's changes that are not saved yet, and writes none when a file it read has changed. `model.Files` holds the texts for both `Cluster` and `entail`. `entail` no longer uses `gopkg.in/yaml.v3`. `yamledit` writes double quotes where a text needs quotes, as the generated files have had them, so no project's generated files change.
+- **`Resolve`:** `dns` and `entail` read from it, with `cluster sync`, `cluster signal`, `component add` of LGTM and `observability`.
+- **`cluster add` on the facade.**
+
+Known limit: `repo set`, `host add`, `host configure` and `update` write derived files after other changes of theirs, so a derived file that can't be made stops them with those changes made. `repo set` saves the settings first, and `host add` the host file: pull request 8 takes both, with `host configure`, which writes only the hosts' password and its list. `update` saves topology and tenant files as it goes, and pull request 9 takes it. `cluster add` writes the cluster's files and `autark8s.yaml` first too, plans the derived files after that, and puts the project back when it fails. It moves to the facade in the third part of pull request 7.
+
+Known limit: the secrets of a plan are written together, just before its other files. When `component add` of LGTM can't write them, it writes the rest and names the command that makes them.
 
 3, 4 and 5 can be built side by side. [The list of 72 functions](yaml-writes-findings.md) says which pull request moves each.
 

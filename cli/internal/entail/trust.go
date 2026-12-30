@@ -8,7 +8,6 @@ import (
 	"errors"
 	"os"
 	"path"
-	"path/filepath"
 
 	"github.com/a-h-i/autark8s/cli/internal/kustomization"
 )
@@ -45,22 +44,21 @@ func rootsConfigMap(roots []byte) any {
 func (p *Plan) compareCallers(folder, layer string, roots bool) error {
 	file := path.Join(folder, layer, "kustomization.yaml")
 	e := callers(layer)
-	listed, err := kustomization.Has(filepath.Join(p.root, file), []kustomization.Entry{e})
+	_, err := p.text(file)
 	switch {
 	case errors.Is(err, os.ErrNotExist):
+		return nil
 	case err != nil:
 		return err
-	case roots && !listed:
-		p.edit(file, addEntries(e))
-	case !roots && listed:
-		p.edit(file, func(file string) error { return kustomization.Remove(file, e) })
+	case roots:
+		return p.addEntries(file, e)
 	}
-	return nil
+	return p.removeEntry(file, e)
 }
 
 // trustRootsAction is Create when the generated kustomization at file gains the trusted roots' part, Remove when it loses it.
-func trustRootsAction(file string, roots bool) (Action, error) {
-	had, err := lists(file, "resources", trustRoots)
+func (p *Plan) trustRootsAction(file string, roots bool) (Action, error) {
+	had, err := p.listed(file, "resources", trustRoots)
 	switch {
 	case err != nil:
 		return "", err

@@ -146,7 +146,7 @@ The `host` and `hetzner host` commands take a host from the facade (`cli/interna
 - **A field at the top of the topology file that the schema does not know stops every command that saves,** `component add` included, since it could be any field, misspelt.
 - **`cluster signal` and `component add <cluster> app:lgtm` read the ingest from `autark8s.yaml`,** and refuse a field at its top that the schema does not know, as [the settings commands](#how-the-settings-are-changed) do. Those that write also refuse a fault in `certificates`, `dns`, `repo` and `trust`, which a cluster's derived files are made from.
 - **Some use the whole topology file:** `signal add` and `remove`, and `component add <cluster> app:lgtm`, which also write what `cluster sync` derives from it, and `patch add`. A misspelt `data_disks` would otherwise read as no data disk, and take the cluster's storage classes out.
-- **Every text is made before the first write,** so a file that can't take its change leaves nothing behind. The save also refuses when a file it read has changed since. A write that the disk refuses can still stop halfway, and the command names what it wrote.
+- **Every text is made before the first write,** what `cluster sync` derives included, so a file that can't take its change leaves nothing behind. The save also refuses when a file it read has changed since. A write that the disk refuses can still stop halfway, and the command names what it wrote.
 - **A linked file is written through its link,** and each file keeps its mode.
 - **The topology file and the Flux entry are written anew** by `cli/internal/yamledit`, like the vSwitch file.
 

@@ -5,15 +5,11 @@
 package model
 
 import (
-	"bytes"
-	"errors"
 	"fmt"
 	"maps"
-	"os"
 	"path/filepath"
 	"slices"
 
-	"github.com/a-h-i/autark8s/cli/internal/atomicfile"
 	"github.com/a-h-i/autark8s/cli/internal/component"
 	"github.com/a-h-i/autark8s/cli/internal/project"
 	"github.com/a-h-i/autark8s/cli/internal/topology"
@@ -24,24 +20,19 @@ import (
 type Cluster struct {
 	project *Project
 	name    string
-	path    string               // of the topology file
-	rel     string               // the same, relative to the project
-	read    map[string]*heldText // the files that were read, by path
-	changed []string             // the paths of those to be replaced
-	created []project.FileText
+	path    string // of the topology file
+	rel     string // the same, relative to the project
+	files   *Files
 	parts   map[string]bool // the top-level fields of the topology file that were changed
 }
-
-// heldText is a file's text as it was read, and as it is to be.
-type heldText struct{ was, now []byte }
 
 // Cluster reads the cluster's topology file, and refuses a wrong name and what is not one YAML document.
 func (p *Project) Cluster(name string) (*Cluster, error) {
 	c := &Cluster{
 		project: p, name: name, path: topology.ClusterFile(p.root, name),
-		rel: filepath.ToSlash(topology.ClusterFile("", name)), read: map[string]*heldText{}, parts: map[string]bool{},
+		rel: filepath.ToSlash(topology.ClusterFile("", name)), files: NewFiles(), parts: map[string]bool{},
 	}
-	raw, err := topology.ReadClusterText(c.text, p.root, name)
+	raw, err := topology.ReadClusterText(c.files.Text, p.root, name)
 	if err != nil {
 		return nil, err
 	}
@@ -70,40 +61,14 @@ func (c *Cluster) Read(fields ...string) (topology.Cluster, error) {
 	return topology.ClusterParts(c.rel, c.Topology(), fields...)
 }
 
+// Name is the name of the cluster.
+func (c *Cluster) Name() string { return c.name }
+
 // Topology is the text of the topology file, with the changes that are not saved yet.
-func (c *Cluster) Topology() []byte { return c.read[c.path].now }
+func (c *Cluster) Topology() []byte { return c.files.held[c.path].now }
 
-// text gives the file at path, which is read once, with the changes that are not saved yet.
-func (c *Cluster) text(path string) ([]byte, error) {
-	if held, ok := c.read[path]; ok {
-		return held.now, nil
-	}
-	raw, err := os.ReadFile(path)
-	if err != nil {
-		return nil, err
-	}
-	c.read[path] = &heldText{raw, raw}
-	return raw, nil
-}
-
-// change plans the text of a file that was read.
-func (c *Cluster) change(path string, text []byte) {
-	held := c.read[path]
-	if bytes.Equal(held.now, text) {
-		return
-	}
-	held.now = text
-	if !slices.Contains(c.changed, path) {
-		c.changed = append(c.changed, path)
-	}
-}
-
-// create plans a new file, once.
-func (c *Cluster) create(file project.FileText) {
-	if !slices.ContainsFunc(c.created, func(f project.FileText) bool { return f.Path == file.Path }) {
-		c.created = append(c.created, file)
-	}
-}
+// Files are the files of the cluster that were read, with the changes that Save writes; what follows from them is planned there too.
+func (c *Cluster) Files() *Files { return c.files }
 
 // SignalChange is what adding signals to a cluster's list, or removing them, did.
 type SignalChange struct {
@@ -174,7 +139,7 @@ func (c *Cluster) edit(change func(root *yamledit.Node), parts ...string) error 
 	if err != nil {
 		return fmt.Errorf("%s: %w", c.rel, err)
 	}
-	c.change(c.path, text)
+	c.files.Put(c.path, text)
 	for _, part := range parts {
 		c.parts[part] = true
 	}
@@ -285,7 +250,8 @@ func (c *Cluster) RemoveHost(host string, moves map[string]string) error {
 
 // onlyPlaced says that taking hosts out is all that was changed: a repair, which an unknown field does not stop.
 func (c *Cluster) onlyPlaced() bool {
-	return len(c.created) == 0 && slices.Equal(c.changed, []string{c.path}) && (c.parts["hosts"] || c.parts["node_pools"]) && !c.parts["telemetry"]
+	planned := c.files.Changes()
+	return len(planned.Created)+len(planned.Removed) == 0 && slices.Equal(planned.Changed, []string{c.path}) && (c.parts["hosts"] || c.parts["node_pools"]) && !c.parts["telemetry"]
 }
 
 // AddComponent adds a component of the platform, and says what a person does next. A cluster that has it stays as it is.
@@ -295,15 +261,15 @@ func (c *Cluster) AddComponent(name string) (component.Guidance, error) {
 	if err != nil {
 		return component.Guidance{}, err
 	}
-	files, err := project.AddComponent(c.text, c.project.root, stated, name)
+	files, err := project.AddComponent(c.files.Text, c.project.root, stated, name)
 	if err != nil {
 		return component.Guidance{}, err
 	}
 	for _, file := range files.Starters {
-		c.create(file)
+		c.files.Put(file.Path, file.Text)
 	}
 	for _, file := range files.Lists {
-		c.change(file.Path, file.Text)
+		c.files.Put(file.Path, file.Text)
 	}
 	return files.Guidance, nil
 }
@@ -318,37 +284,20 @@ func (c *Cluster) AddPatch(patch project.Patch) error {
 	if err != nil {
 		return err
 	}
-	c.create(file)
+	c.files.Put(file.Path, file.Text)
 	return nil
 }
 
-// Saved is the paths of the files a Save wrote.
-type Saved struct{ Created, Changed []string }
-
-// Save writes the new files and then the changed ones, once it has checked them all; with nothing changed it writes nothing.
-// With an error, Saved is what it wrote before that.
+// Save writes what is planned, as Files.Save does, once Check has passed.
 func (c *Cluster) Save() (Saved, error) {
-	var saved Saved
 	if err := c.Check(); err != nil {
-		return saved, err
+		return Saved{}, err
 	}
-	for _, file := range c.created {
-		if err := project.WriteNew(file.Path, file.Text); err != nil {
-			return saved, err
-		}
-		saved.Created = append(saved.Created, file.Path)
-	}
-	for _, path := range c.changed {
-		if err := replace(path, c.read[path].now); err != nil {
-			return saved, err
-		}
-		saved.Changed = append(saved.Changed, path)
-	}
-	return saved, nil
+	return c.files.Save()
 }
 
-// Check is what Save refuses, without writing: an unknown field of the topology file, a changed one that breaks a rule, two
-// files to change that are one, and a file that changed since it was read.
+// Check is what Save refuses, without writing: an unknown field of the topology file, a changed one that breaks a rule, and what
+// Files.Check refuses.
 func (c *Cluster) Check() error {
 	if !c.onlyPlaced() {
 		if err := topology.CheckKnownClusterFields(c.rel, c.Topology()); err != nil {
@@ -363,55 +312,5 @@ func (c *Cluster) Check() error {
 			return err
 		}
 	}
-	for _, file := range c.created {
-		if _, err := os.Lstat(file.Path); err == nil {
-			return fmt.Errorf("%s: %w", file.Path, project.ErrExists)
-		}
-	}
-	one, other, err := OneFile(c.changed...)
-	if err != nil {
-		return err
-	}
-	if one != "" {
-		return fmt.Errorf("%s and %s are the same file, and each needs its own change: make them two files", one, other)
-	}
-	for path, held := range c.read {
-		now, err := os.ReadFile(path)
-		if err != nil || !bytes.Equal(now, held.was) {
-			return errors.Join(fmt.Errorf("%s changed during operation", path), err)
-		}
-	}
-	return nil
-}
-
-// OneFile gives the first two of the paths that lead to one file through links, or nothing. A path without a file is passed over.
-func OneFile(paths ...string) (one, other string, err error) {
-	leads := map[string]string{}
-	for _, path := range paths {
-		target, err := filepath.EvalSymlinks(path)
-		if errors.Is(err, os.ErrNotExist) {
-			continue
-		}
-		if err != nil {
-			return "", "", err
-		}
-		if first, twice := leads[target]; twice {
-			return first, path, nil
-		}
-		leads[target] = path
-	}
-	return "", "", nil
-}
-
-// replace writes text to the file at path, or the one it links to, whole and with the mode it has.
-func replace(path string, text []byte) error {
-	target, err := filepath.EvalSymlinks(path)
-	if err != nil {
-		return err
-	}
-	info, err := os.Stat(target)
-	if err != nil {
-		return err
-	}
-	return atomicfile.Write(target, text, info.Mode().Perm())
+	return c.files.Check()
 }

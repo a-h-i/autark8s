@@ -64,7 +64,7 @@ func TestRepoSetWritesOnlyOnceAgreedTo(t *testing.T) {
 		t.Fatalf("%v\n%s", err, out)
 	}
 	contains(t, out, "changed autark8s.yaml", "created kubernetes/settings/repo-vars.yaml")
-	contains(t, projectFile(t, root), "repo:\n  url: "+forge+"\n  known_hosts:\n    - '"+forgeKey+"'\n", "# dns.default.host: ")
+	contains(t, projectFile(t, root), "repo:\n  url: "+forge+"\n  known_hosts:\n    - \""+forgeKey+"\"\n", "# dns.default.host: ")
 	vars, err := os.ReadFile(filepath.Join(root, "kubernetes/settings/repo-vars.yaml"))
 	if err != nil {
 		t.Fatal(err)

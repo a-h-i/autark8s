@@ -20,6 +20,7 @@ import (
 
 	"gopkg.in/yaml.v3"
 
+	"github.com/a-h-i/autark8s/cli/internal/model"
 	"github.com/a-h-i/autark8s/cli/internal/project"
 	"github.com/a-h-i/autark8s/cli/internal/secrets"
 	"github.com/a-h-i/autark8s/cli/internal/tool"
@@ -546,7 +547,11 @@ func TestTheIngestsOwnPlanListsEveryWriterBeforeItRunsLGTM(t *testing.T) {
 	seal(t, env, credentialOf("app"), credentialText("app", "one"))
 	seal(t, env, project.HostsSecrets, "alloy_ingest_password: two\n")
 
-	p, err := ForReceiver(context.Background(), env, project.Ingest{Cluster: "t"}, nil)
+	c, err := model.Open(root).Cluster("t")
+	if err != nil {
+		t.Fatal(err)
+	}
+	p, err := ForReceiver(context.Background(), env, c, project.Ingest{Cluster: "t"}, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

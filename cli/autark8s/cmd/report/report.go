@@ -6,6 +6,7 @@
 package report
 
 import (
+	"context"
 	"fmt"
 	"io"
 	"path/filepath"
@@ -13,6 +14,7 @@ import (
 	"github.com/a-h-i/autark8s/cli/internal/entail"
 	"github.com/a-h-i/autark8s/cli/internal/model"
 	"github.com/a-h-i/autark8s/cli/internal/project"
+	"github.com/a-h-i/autark8s/cli/internal/tool"
 )
 
 // Path is path relative to the project's root, with forward slashes; path itself when it is not under root.
@@ -45,10 +47,29 @@ func Changed(w io.Writer, root string, paths ...string) {
 	}
 }
 
+// Saved prints a line for each file that was written or removed.
+func Saved(w io.Writer, root string, s model.Saved) {
+	Created(w, root, s.Created...)
+	Changed(w, root, s.Changed...)
+	for _, path := range s.Removed {
+		fmt.Fprintf(w, "removed %s\n", Path(root, path))
+	}
+}
+
 // Plan prints a line for each file the plan wrote or removed.
-func Plan(w io.Writer, p entail.Plan) {
+func Plan(w io.Writer, p entail.Plan) { Changes(w, p.Changes) }
+
+// Save makes the plan's changes, and prints a line for each one it made, also when a later one fails.
+func Save(ctx context.Context, w io.Writer, env tool.Env, p entail.Plan) error {
+	made, err := p.Save(ctx, env)
+	Changes(w, made)
+	return err
+}
+
+// Changes prints a line for each change that was made.
+func Changes(w io.Writer, changes []entail.Change) {
 	done := map[entail.Action]string{entail.Create: "created", entail.Update: "changed", entail.Remove: "removed"}
-	for _, c := range p.Changes {
+	for _, c := range changes {
 		fmt.Fprintf(w, "%s %s\n", done[c.Action], c.Path)
 	}
 }

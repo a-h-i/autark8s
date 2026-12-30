@@ -5,6 +5,7 @@
 package cluster
 
 import (
+	"errors"
 	"fmt"
 	"slices"
 	"strings"
@@ -65,41 +66,43 @@ func componentAddCommand() *cobra.Command {
 			if err != nil {
 				return err
 			}
+			added := c.Files().Dirty()
 			if lgtm {
-				if env, files, err = planReceiver(cmd, root, args[0], ingest); err != nil {
+				if env, files, err = planReceiver(cmd, root, c, args[0], ingest); err != nil {
 					return err
 				}
 			}
 			if err := c.Check(); err != nil {
 				return err
 			}
-			warn(cmd, p)
-			nameRetention(cmd, files)
-			saved, err := c.Save()
-			report.Created(cmd.OutOrStdout(), root, saved.Created...)
-			report.Changed(cmd.OutOrStdout(), root, saved.Changed...)
-			if err != nil {
+			if err := files.Check(); err != nil {
 				return err
 			}
+			warn(cmd, p)
+			nameRetention(cmd, files)
+			out := cmd.OutOrStdout()
 			var notes []string
 			var unwritten error
 			if lgtm {
-				if err := files.Write(cmd.Context(), env); err != nil {
-					unwritten = fmt.Errorf("%s is not made, the users the ingest accepts, nor the files that follow from LGTM: `autark8s cluster sync %s` makes them: %w", files.Passwords.List, args[0], err)
+				if err := files.WriteSecrets(cmd.Context(), env); err != nil {
+					unwritten = fmt.Errorf("%s is not made, the users the ingest accepts: `autark8s cluster sync %s` makes it: %w", files.Passwords.List, args[0], err)
 				} else {
 					guidance.Secrets = slices.DeleteFunc(guidance.Secrets, func(s component.Secret) bool { return s.File == files.Passwords.List })
-					report.Plan(cmd.OutOrStdout(), files)
+					report.Changes(out, files.Secrets())
 					notes = append(listNotes(files.Passwords), slackNote(files.Tenants)...)
 				}
-				if len(saved.Changed)+len(saved.Created) == 0 && len(files.Changes) > 0 {
-					return unwritten
+			}
+			saved, err := c.Save()
+			report.Saved(out, root, saved)
+			if err != nil {
+				return errors.Join(err, unwritten)
+			}
+			if !added {
+				if saved.Empty() && len(files.Changes) == 0 {
+					fmt.Fprintf(out, "%s already has %s\n", args[0], args[1])
 				}
+				return unwritten
 			}
-			if len(saved.Changed)+len(saved.Created) == 0 {
-				fmt.Fprintf(cmd.OutOrStdout(), "%s already has %s\n", args[0], args[1])
-				return nil
-			}
-			out := cmd.OutOrStdout()
 			for _, line := range notes {
 				fmt.Fprintln(out, line)
 			}
@@ -121,16 +124,16 @@ func componentAddCommand() *cobra.Command {
 }
 
 // planReceiver plans what follows from LGTM on the ingest's cluster. It is empty for another cluster, which can't have LGTM.
-func planReceiver(cmd *cobra.Command, root, cluster string, ingest project.Ingest) (tool.Env, entail.Plan, error) {
+func planReceiver(cmd *cobra.Command, root string, c *model.Cluster, cluster string, ingest project.Ingest) (tool.Env, entail.Plan, error) {
 	env, err := tool.For(root)
 	if err != nil || ingest.Cluster != cluster {
 		return env, entail.Plan{}, err
 	}
-	c, err := dns.Read(cmd.Context(), env, cluster)
+	d, err := dns.Read(cmd.Context(), env, cluster)
 	if err != nil {
 		return env, entail.Plan{}, err
 	}
-	files, err := entail.ForReceiver(cmd.Context(), env, ingest, c.Bridge())
+	files, err := entail.ForReceiver(cmd.Context(), env, c, ingest, d.Bridge())
 	return env, files, err
 }
 

@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 
@@ -87,10 +88,9 @@ func unsetCommand() *cobra.Command {
 	return cmd
 }
 
-// clusterPlan is a cluster on Flux, with its DNS providers and the files the new ingest entails for it.
+// clusterPlan is a cluster on Flux, with the files the new ingest entails for it.
 type clusterPlan struct {
 	name  string
-	dns   []entail.DNSProvider
 	files entail.Plan
 }
 
@@ -135,8 +135,11 @@ func change(cmd *cobra.Command, to project.Ingest) error {
 			said[line] = true
 		}
 	}
-	paths := changed(clusters, shared, writers)
-	if from == to && len(paths) == 0 {
+	files, err := entail.Join(shared, append([]entail.Plan{writers}, plans(clusters)...)...)
+	if err != nil {
+		return err
+	}
+	if from == to && len(files.Changes) == 0 {
 		fmt.Fprintf(out, "%s states %s already, and every cluster's files follow it\n", project.File, describe(to, is))
 		return left(cmd, root, to, clusters)
 	}
@@ -144,8 +147,8 @@ func change(cmd *cobra.Command, to project.Ingest) error {
 	if from != to {
 		fmt.Fprintf(out, "would change %s\n", project.File)
 	}
-	for _, line := range paths {
-		fmt.Fprintln(out, "would "+line)
+	for _, c := range files.Changes {
+		fmt.Fprintf(out, "would %s %s\n", c.Action, c.Path)
 	}
 	resent := shared.Resent
 	if to.Stated() && was != is {
@@ -169,29 +172,21 @@ func change(cmd *cobra.Command, to project.Ingest) error {
 	if err != nil || !yes {
 		return err
 	}
+	var changesToo []string
+	if from != to {
+		changesToo = append(changesToo, filepath.Join(root, project.File))
+	}
+	if err := files.Check(changesToo...); err != nil {
+		return err
+	}
 	if from != to {
 		if err := settings.Save(); err != nil {
 			return err
 		}
 		fmt.Fprintf(out, "changed %s\n", project.File)
 	}
-	if err := shared.Write(cmd.Context(), env); err != nil {
+	if err := report.Save(cmd.Context(), out, env, files); err != nil {
 		return err
-	}
-	report.Plan(out, shared)
-	if err := writers.Write(cmd.Context(), env); err != nil {
-		return err
-	}
-	report.Plan(out, writers)
-	for _, c := range clusters {
-		files, err := entail.For(root, c.name, c.dns)
-		if err != nil {
-			return err
-		}
-		if err := files.Write(cmd.Context(), env); err != nil {
-			return err
-		}
-		report.Plan(out, files)
 	}
 	fmt.Fprintln(out, "commit and push these files: Flux applies them")
 	return left(cmd, root, to, clusters)
@@ -220,7 +215,7 @@ func plan(cmd *cobra.Command, env tool.Env, to project.Ingest) ([]clusterPlan, e
 			}
 			continue
 		}
-		clusters = append(clusters, clusterPlan{e.Cluster, c.Bridge(), files})
+		clusters = append(clusters, clusterPlan{e.Cluster, files})
 	}
 	if len(stops) > 0 {
 		return nil, entail.Plan{}, errors.New(strings.Join(stops, "\n") + "\nnothing changed")
@@ -229,17 +224,12 @@ func plan(cmd *cobra.Command, env tool.Env, to project.Ingest) ([]clusterPlan, e
 	return clusters, shared, err
 }
 
-// changed lists each change once: every cluster's plan has the shared settings, and its own credential as writers has it.
-func changed(clusters []clusterPlan, shared, writers entail.Plan) []string {
-	var lines []string
-	for _, p := range append([]clusterPlan{{files: shared}, {files: writers}}, clusters...) {
-		for _, c := range p.files.Changes {
-			if line := string(c.Action) + " " + c.Path; !slices.Contains(lines, line) {
-				lines = append(lines, line)
-			}
-		}
+func plans(clusters []clusterPlan) []entail.Plan {
+	var out []entail.Plan
+	for _, c := range clusters {
+		out = append(out, c.files)
 	}
-	return lines
+	return out
 }
 
 // describe is the ingest for a person: its address and its cluster.

@@ -243,7 +243,7 @@ func TestAddingAClusterThatYAMLReadsAsNoStringQuotesIt(t *testing.T) {
 	if _, err := add(root, "storage", "true", "null"); err != nil {
 		t.Fatal(err)
 	}
-	for _, want := range []string{`'true':`, `'null':`} {
+	for _, want := range []string{`"true":`, `"null":`} {
 		if got := switchText(t, root, "storage"); !strings.Contains(got, want) {
 			t.Errorf("no %s in the file:\n%s", want, got)
 		}

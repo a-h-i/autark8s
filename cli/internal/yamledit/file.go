@@ -18,7 +18,7 @@ import (
 
 // options are how every text is loaded and dumped; applying them writes to them, so each use takes its own.
 func options() yaml.Option {
-	return yaml.Options(yaml.WithV4Defaults(), yaml.WithCompactSeqIndent(false), yaml.WithLineWidth(-1))
+	return yaml.Options(yaml.WithV4Defaults(), yaml.WithCompactSeqIndent(false), yaml.WithLineWidth(-1), yaml.WithQuotePreference(yaml.QuoteDouble))
 }
 
 // File is the documents of a YAML text, held to be read and changed.
@@ -76,6 +76,14 @@ func (f *File) data() ([]any, error) {
 func Marshal(value any) ([]byte, error) {
 	text, err := yaml.Dump(value, options())
 	return text, quiet(err)
+}
+
+// Quoted is a string that is always written in quotes.
+type Quoted string
+
+// MarshalYAML gives the string as a node in double quotes.
+func (q Quoted) MarshalYAML() (any, error) {
+	return &yaml.Node{Kind: yaml.ScalarNode, Style: yaml.DoubleQuotedStyle, Value: string(q)}, nil
 }
 
 // Docs is the value of each document.

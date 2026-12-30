@@ -16,8 +16,6 @@ import (
 	"strings"
 	"time"
 
-	"gopkg.in/yaml.v3"
-
 	"github.com/a-h-i/autark8s/cli/internal/kustomization"
 	"github.com/a-h-i/autark8s/cli/internal/project"
 	"github.com/a-h-i/autark8s/cli/internal/storepatch"
@@ -192,8 +190,8 @@ func renderRetention(stated Periods) ([]byte, error) {
 
 // derivedPeriods are the periods in force by the derived folder of the cluster's LGTM, and whether they can be read: the platform's
 // where there is no such file or it is no patch.
-func derivedPeriods(root, cluster string) (periods Periods, readable bool, err error) {
-	raw, err := os.ReadFile(filepath.Join(root, LGTMFolder(cluster), Folder, RetentionPatch))
+func (p *Plan) derivedPeriods(cluster string) (periods Periods, readable bool, err error) {
+	raw, err := p.text(path.Join(LGTMFolder(cluster), Folder, RetentionPatch))
 	if errors.Is(err, os.ErrNotExist) {
 		return Periods{}.InForce(), true, nil
 	} else if err != nil {
@@ -204,7 +202,7 @@ func derivedPeriods(root, cluster string) (periods Periods, readable bool, err e
 			Values Periods `yaml:"defaultValues"`
 		} `yaml:"spec"`
 	}
-	if yaml.Unmarshal(raw, &patch) != nil {
+	if decode(raw, &patch) != nil {
 		return Periods{}.InForce(), false, nil
 	}
 	return patch.Spec.Values.InForce(), true, nil
@@ -279,7 +277,8 @@ func (p *Plan) planRetention(c topology.Cluster) error {
 // ForRetention brings the periods in the derived folder of every LGTM of the project in line with what is stated, and changes
 // nothing yet. It does not look at a person's patches.
 func ForRetention(root string, ingest project.Ingest) (Plan, error) {
-	p := Plan{root: root, ingest: ingest}
+	p := newPlan(root)
+	p.ingest = ingest
 	var err error
 	if p.periods, err = ReadPeriods(root, topology.Cluster{}); err != nil {
 		return p, err
@@ -376,7 +375,7 @@ func RetentionNotes(root string) (Retention, error) {
 
 // noteShorter notes each period that the plan makes shorter in the cluster's LGTM.
 func (p *Plan) noteShorter(stack string, c topology.Cluster) error {
-	before, readable, err := derivedPeriods(p.root, stack)
+	before, readable, err := p.derivedPeriods(stack)
 	if err != nil {
 		return err
 	}
