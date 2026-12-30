@@ -75,6 +75,14 @@ talosctl -n <ip> reset --graceful=false --reboot --system-labels-to-wipe=EPHEMER
 
 - Expected: the command ends after about a minute. The node reboots, and keeps its config.
 
+Repeat, for a few minutes at most:
+
+```sh
+talosctl -n <ip> get machinestatus
+```
+
+- Expected: `STAGE` `running`; `READY` stays `false`.
+
 ## 4. Start again from the project
 
 In this shell, go on at [Make the VMs again](recover-every-control-plane-without-a-snapshot.md#2-make-the-vms-again) and follow that page to its end. Its `<cp>` is `<running>`. If no other control plane was lost, `cluster sync` changes nothing there.
