@@ -70,7 +70,8 @@ built() {
 }
 
 # ingest_state: all that the ingest's cluster applies, as JSON. Its tenants come apart: each one's Alertmanager config, Grafana's list,
-# and Grafana's data sources by uid, wherever they are provisioned. How Grafana prunes them is left out.
+# and Grafana's data sources by uid, wherever they are provisioned. How Grafana prunes them is left out, and so are the stated periods,
+# which retention-update-acceptance compares.
 ingest_state() {
   local all
   all=$(built) || return 1
@@ -81,7 +82,8 @@ ingest_state() {
         grafana_tenants: ($grafana.spec.values.env.OBSERVABILITY_CLUSTER_TENANTS | split("|") | sort),
         data_sources: ([$grafana.spec.values.datasources[].datasources[]] | sort_by(.uid)),
         others: (map(select(is("ConfigMap"; "alertmanager-configs") | not)
-          | if is("HelmRelease"; "grafana") then del(.spec.values.datasources, .spec.values.env.OBSERVABILITY_CLUSTER_TENANTS) else . end)
+          | if is("HelmRelease"; "grafana") then del(.spec.values.datasources, .spec.values.env.OBSERVABILITY_CLUSTER_TENANTS)
+              elif .kind == "ResourceSetInputProvider" then del(.spec) else . end)
           | sort_by([.kind, .metadata.namespace, .metadata.name]))
       }' || return 1
   configs <<<"$all"
