@@ -72,7 +72,7 @@ What the values say:
 - **The platform names no cluster:** the `ci` override goes. `hosts` is a tenant like any other, whose default is a year.
 - **A tenant gets an audit rule of its own only when its audit period differs from `clusters`'.** With the same period it reads the default rule, and so does a person's patch of that rule.
 - **A period that becomes shorter is named by sync** before anything is written: the tenant, the signal, the old and the new period, and that data older than the new one is deleted for good once the change reaches the cluster. A cluster whose topology file is gone falls to `clusters`' periods, and is named the same way.
-- **An ingest outside the project:** nothing is derived. The commands warn that the stated retention has no effect here and refuse nothing, as a project may apply it elsewhere itself.
+- **An ingest outside the project** changes nothing about this: the periods are derived for every cluster of the project that runs LGTM, whatever `observability.ingest` says. In a project where no cluster runs LGTM nothing is derived. The commands then warn that the stated retention has no effect here and refuse nothing, as a project may apply it elsewhere itself.
 
 **For a project of today,** in the v0.3.0 update:
 
@@ -80,11 +80,12 @@ What the values say:
 - A person's own patch of a period is named, with the key that now states it. It is left in place.
 - The periods are derived in the same step, for every cluster that runs LGTM, so the hosts' year is never missing between the release and the first sync.
 
-- **Shown by:** on the `full` stage, a HelmRelease waits for its ConfigMap and then upgrades, a changed period reaches the store without waiting for the interval, and each store reports the stated periods for the default, for `hosts` and for a cluster with its own, traces among them, with no pod restarted by hand. Sync names a shorter period before it writes. The reference project and the fixtures state nothing and keep today's periods.
+- **Shown by:** on the `full` stage, a HelmRelease waits for its ConfigMap and then upgrades, a changed period reaches the store without waiting for the interval, and each store reports the stated periods for the default, for `hosts` and for a cluster with its own, traces among them, with no pod restarted by hand. Sync names a shorter period before it writes. The reference project and the fixtures keep today's periods in force for every tenant; their cluster `ci` states its 14 days.
 - **Watch:**
   - **Loki:** a tenant with an audit rule of its own no longer reads the default rules. When one is needed and a person patched the default rules, sync and the update name the patch and stop. A rule's period is a day or more ([findings](findings.md#retention-in-the-three-stores)).
   - **Tempo:** a tenant's override does not merge with the defaults, so the template repeats the platform's defaults for it. A person's own patch of those defaults would not reach a cluster that states `traces`: sync names it. This path has no call site or test in the repo today.
   - **A ResourceSet with no input deletes what it made** ([research](../../research/flux-operator.md)). Here that is three ConfigMaps, never a store, and the platform's input is always there.
+  - **The platform keeps the overrides maps of Mimir and Loki, empty,** in the HelmReleases' values, so that a person's JSON patch that adds a tenant there still has its path.
   - **A patch that sets a HelmRelease's `valuesFrom` replaces the list,** and the store would lose its periods. No starter or runbook does that today.
   - **The `helm-values-refs` check wants every such ConfigMap in the Kustomize build,** where a rendered one is not.
   - **The ConfigMaps carry Flux's watch label,** or a changed period waits for the HelmRelease's next interval.
