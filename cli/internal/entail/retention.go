@@ -85,7 +85,7 @@ type Retention struct {
 	Passed map[string][]string
 }
 
-// Shorter is a period that becomes shorter.
+// Shorter is a period that becomes shorter. An empty tenant is every one without a period of its own.
 type Shorter struct {
 	Tenant, Signal string
 	From, To       time.Duration
@@ -396,20 +396,33 @@ func (p *Plan) noteShorter(stack string, c topology.Cluster) error {
 	}
 	tenants = append(tenants, c.Name)
 	tenants = slices.AppendSeq(tenants, maps.Keys(before.Tenants))
-	after, shortens := p.periods.InForce(), false
+	after := p.periods.InForce()
+	var shorter []Shorter
 	for _, tenant := range sorted(tenants) {
 		for _, signal := range topology.SignalNames() {
 			from, to := length(before.Of(tenant, signal)), length(after.Of(tenant, signal))
 			if to >= from || tenant == topology.HostsTenant && signal == "traces" {
 				continue
 			}
-			shortens = true
-			if s := (Shorter{tenant, signal, from, to}); !slices.Contains(p.Retention.Shorter, s) {
-				p.Retention.Shorter = append(p.Retention.Shorter, s)
-			}
+			shorter = append(shorter, Shorter{tenant, signal, from, to})
 		}
 	}
-	if shortens {
+	// A writer of another project may have no Alertmanager config here, and so no name.
+	for _, signal := range topology.SignalNames() {
+		from, to := length(before.Clusters[signal]), length(after.Clusters[signal])
+		shown := slices.ContainsFunc(shorter, func(s Shorter) bool {
+			return s.Tenant != topology.HostsTenant && s.Signal == signal && s.From == from && s.To == to
+		})
+		if to < from && !shown {
+			shorter = append(shorter, Shorter{"", signal, from, to})
+		}
+	}
+	for _, s := range shorter {
+		if !slices.Contains(p.Retention.Shorter, s) {
+			p.Retention.Shorter = append(p.Retention.Shorter, s)
+		}
+	}
+	if len(shorter) > 0 {
 		p.Retention.Stacks = append(p.Retention.Stacks, stack)
 	}
 	return nil

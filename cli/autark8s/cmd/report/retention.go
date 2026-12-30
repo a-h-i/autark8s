@@ -19,7 +19,11 @@ import (
 func Retention(r entail.Retention) []string {
 	var lines []string
 	for _, s := range r.Shorter {
-		lines = append(lines, fmt.Sprintf("%s of %s: from %s to %s", s.Signal, s.Tenant, period(s.From), period(s.To)))
+		tenant := s.Tenant
+		if tenant == "" {
+			tenant = "every tenant without a period of its own"
+		}
+		lines = append(lines, fmt.Sprintf("%s of %s: from %s to %s", s.Signal, tenant, period(s.From), period(s.To)))
 	}
 	if len(r.Shorter) > 0 {
 		lines = append(lines, fmt.Sprintf("data older than that is deleted for good once the change reaches %s", strings.Join(r.Stacks, " and ")))

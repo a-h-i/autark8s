@@ -153,6 +153,23 @@ func TestShorterPeriodsAreNamedOnceByTenantAndSignal(t *testing.T) {
 	}
 }
 
+// A writer of another project may have no Alertmanager config here, and so no name.
+func TestAShorterDefaultIsNamedWhenNoTenantShowsIt(t *testing.T) {
+	const day = 24 * time.Hour
+	root := withLGTM(t, "{ logs: 90d }", "")
+	sync(t, root)
+	restate(t, root, "{ logs: 90d }", "{ clusters: { logs: 7d, traces: 7d } }")
+	p := planOfReceiver(t, root)
+	// The cluster itself shows the default for traces.
+	if want := []Shorter{{"t", "traces", 14 * day, 7 * day}, {"", "logs", 30 * day, 7 * day}}; !slices.Equal(p.Retention.Shorter, want) || !slices.Equal(p.Retention.Stacks, []string{"t"}) {
+		t.Errorf("shorter are %v in %v, want %v", p.Retention.Shorter, p.Retention.Stacks, want)
+	}
+	writePlan(t, root, p)
+	if again := planOfReceiver(t, root).Retention.Shorter; len(again) > 0 {
+		t.Errorf("a second sync names %v", again)
+	}
+}
+
 func TestAPatchOfWhatTempoHoldsEveryTenantToIsNamedWhereItDoesNotReach(t *testing.T) {
 	const mine = lgtmOfT + "mine.yaml"
 	for name, c := range map[string]struct {
