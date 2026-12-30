@@ -10,12 +10,14 @@ flowchart TB
   work["hetzner, dns, entail, ansible, hostremoval, bootstrap"]
   model["model: the facade<br/>Project, Settings, Cluster, Host, VSwitch"]
   project["project<br/>settings' meaning, starters, secrets, SSH"]
+  parts["component, kustomization<br/>the catalogue, lists of manifests"]
   topology["topology<br/>paths, names, checked reads, the rules"]
   yamledit["yamledit<br/>read, hold, change, write YAML"]
   cmd --> work & model
   work --> model
   model --> project & topology & yamledit
-  project --> topology & yamledit
+  project --> parts & topology & yamledit
+  parts --> topology & yamledit
   topology --> yamledit
 ```
 
@@ -38,12 +40,14 @@ A command opens the project, takes a thing from it, changes it in memory and sav
 | ---------- | ----------------------------------------- | --------------------------------------------------------------- | ------------------------------------------------------------------------- |
 | `Project`  | `model.Open(root)`                        | The names of its clusters, hosts and vSwitches, and `Elsewhere` | `AddCluster`, `AddHost`, `AddVSwitch`, `SyncSecrets`                      |
 | `Settings` | `p.Settings()`                            | Admins, repo, DNS, ingest, certificates, state                  | `AddAdmin`, `RemoveAdmin`, `SetRepo`, `SetIngest`, `UnsetIngest`          |
-| `Cluster`  | `p.Cluster(name)`, `p.WholeCluster(name)` | What `topology.Cluster` holds                                   | `AddSignals`, `RemoveSignals`, `RemoveHost`                               |
+| `Cluster`  | `p.Cluster(name)`, `p.WholeCluster(name)` | What `topology.Cluster` holds                                   | `AddSignals`, `RemoveSignals`, `RemoveHost`, `AddComponent`, `AddPatch`   |
 | `Resolved` | `c.Resolve()`                             | The cluster with its hosts, its vSwitch and the settings used   | None: `cluster sync` and what it calls read from it                       |
 | `Host`     | `p.Host(name)`                            | What `topology.Host` holds                                      | `SetHardware`, `Delete`                                                   |
 | `VSwitch`  | `p.VSwitch(name)`                         | ID, VLAN, subnets, clusters and their addresses                 | `AddClusters`, `RemoveClusters`, `SetNetwork`, `SetID`, `Check`, `Delete` |
 
 `Settings`, `Cluster`, `Host` and `VSwitch` each have `Save()`. With nothing changed it writes nothing. `Settings` also has `SaveWithSecrets()`: it saves, and then brings the secrets in line, or skips that in a project with no age key. `admin add` and `admin remove` use it. The rule stays in `project`.
+
+`Cluster` stands for the whole cluster: its topology file, and its folders under `kubernetes/` and `talos/`. `AddComponent(name)` takes any component, and `AddPatch(patch)` one for every node, a role, a pool or a node. The work stays in `project`, `component` and `kustomization`, which give the facade texts and write nothing. `Save` prepares every text before it writes the first, so a file that can't take its change leaves nothing behind. Today `component add` writes the layers and may then refuse the Flux entry. A write that the disk refuses can still stop halfway.
 
 `Resolved` also gives the names and signals of the other clusters when the cluster is the ingest. It sees changes to `Settings` that are not saved yet, which `observability set` plans with.
 
@@ -96,7 +100,7 @@ files := entail.For(used, zones.Bridge())
 It stays under the facade and shrinks.
 
 - **It gives up** every edit of `autark8s.yaml`, the vSwitch files and the host files: `editProject`, `Declaration`, `switch_clusters.go`, `switch_keeps.go`, and the readers that each open the settings again.
-- **It keeps** `AddComponent` and `AddPatch`, which change files under `kubernetes/` and `talos/` and are given the cluster. It also keeps what each settings section means, the starters, `.sops.yaml` and the re-encryption, the passphrases, and reading hardware over SSH.
+- **It keeps** what a component or a Talos patch changes, as texts for the facade to write. It also keeps what each settings section means, the starters, `.sops.yaml` and the re-encryption, the passphrases, and reading hardware over SSH.
 - **Why under:** `entail`, `dns`, `hetzner`, `ansible`, `hostremoval` and `bootstrap` import `project` today. They move to the facade one at a time, and nothing in `project` has to import what is above it.
 - **The alternative** is that `project` becomes the facade: no new package, and the better name. It would put the simple front in the same package as 5,000 lines of SSH, `sops` and templates.
 - **What keeps commands on the facade:** each pull request deletes the old exported function with its last caller.
@@ -128,7 +132,7 @@ Each row is one pull request, with its release note where an adopter sees a refu
 
 - v4 refuses a type whose `UnmarshalYAML` takes a v3 node. The four hooks, three in `project` and one in `secrets`, move in 4 with their readers.
 - An error of the library can quote a value, and in v4 its words differ. A message takes only its line, as `topology.NearLine` does.
-- `component` is imported by `project`, so it is given the cluster it asks about, and does not import the facade.
+- `component` and `kustomization` are imported by `project`, so they can't import the facade. `component` is given the cluster it asks about.
 
 ## Calls made without the maintainer
 
