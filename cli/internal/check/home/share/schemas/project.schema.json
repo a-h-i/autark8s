@@ -26,6 +26,34 @@
               "pattern": "^https://[A-Za-z0-9.-]+(/[A-Za-z0-9._~-]+)*$"
             }
           }
+        },
+        "retention": {
+          "description": "How long the LGTM of the project's clusters keeps each signal. One without a period has the platform's",
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "clusters": {
+              "description": "Every tenant but the hosts. A cluster's own periods are telemetry.retention in its topology file",
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "metrics": { "$ref": "#/$defs/period" },
+                "logs": { "$ref": "#/$defs/period" },
+                "traces": { "$ref": "#/$defs/period" },
+                "audit": { "$ref": "#/$defs/period" }
+              }
+            },
+            "hosts": {
+              "description": "The hosts together, which have no traces",
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "metrics": { "$ref": "#/$defs/period" },
+                "logs": { "$ref": "#/$defs/period" },
+                "audit": { "$ref": "#/$defs/period" }
+              }
+            }
+          }
         }
       }
     },
@@ -201,6 +229,12 @@
     }
   },
   "$defs": {
+    "period": {
+      "description": "A Prometheus duration of 24h or more, such as 30d, 48h or 1y. No store keeps for ever",
+      "type": "string",
+      "minLength": 1,
+      "pattern": "^([0-9]+y)?([0-9]+w)?([0-9]+d)?([0-9]+h)?([0-9]+m)?([0-9]+s)?([0-9]+ms)?$"
+    },
     "zoneName": {
       "type": "string",
       "maxLength": 253,

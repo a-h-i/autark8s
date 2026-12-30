@@ -1,0 +1,22 @@
+# How long Mimir, Loki and Tempo keep each signal, as Prometheus durations: the platform's defaults.
+# `autark8s cluster sync` patches in what the project states.
+apiVersion: fluxcd.controlplane.io/v1
+kind: ResourceSetInputProvider
+metadata:
+  name: retention
+  namespace: lgtm
+spec:
+  type: Static
+  defaultValues:
+    # Every tenant without a period of its own. Tempo reads its default as a Go duration, which has no days.
+    clusters:
+      metrics: 30d
+      logs: 720h
+      traces: 336h
+      audit: 8760h
+    tenants:
+      # A year, for capacity and drive wear trends and the daily SMART reports.
+      hosts:
+        metrics: 8760h
+        logs: 8760h
+        audit: 8760h

@@ -1821,6 +1821,63 @@ overlay_cm() {
   [[ "$output" == *"UNKNOWN_VAR"* ]]
 }
 
+# values_from_rset <ConfigMap> <provider in the build> <template line>: a project whose cluster ci has a HelmRelease with values from
+# ConfigMap <ConfigMap>, and a ResourceSet that renders obs/rendered from the provider `periods`.
+values_from_rset() {
+  project
+  mkdir -p "$fx/kubernetes/ci/apps"
+  cat >"$fx/kubernetes/ci/apps/kustomization.yaml" <<<'{ apiVersion: kustomize.config.k8s.io/v1beta1, kind: Kustomization, resources: [all.yaml] }'
+  cat >"$fx/kubernetes/ci/apps/all.yaml" <<YAML
+apiVersion: helm.toolkit.fluxcd.io/v2
+kind: HelmRelease
+metadata: { name: x, namespace: obs }
+spec: { valuesFrom: [{ kind: ConfigMap, name: $1 }] }
+---
+apiVersion: fluxcd.controlplane.io/v1
+kind: ResourceSetInputProvider
+metadata: { name: $2, namespace: obs }
+spec: { type: Static, defaultValues: { logs: 30d } }
+---
+apiVersion: fluxcd.controlplane.io/v1
+kind: ResourceSet
+metadata: { name: set, namespace: obs }
+spec:
+  inputsFrom: [{ kind: ResourceSetInputProvider, name: periods }]
+  resourcesTemplate: |
+    apiVersion: v1
+    kind: ConfigMap
+    metadata: { name: rendered, namespace: obs }
+    data: { logs: "$3" }
+YAML
+}
+
+@test "helm-values-refs takes a ConfigMap that a ResourceSet of the build renders" {
+  values_from_rset rendered periods '<< inputs.logs >>'
+  run autark8s_check --root "$fx" --only helm-values-refs
+  [ "$status" -eq 0 ]
+}
+
+@test "helm-values-refs fails on a ConfigMap that no ResourceSet renders" {
+  values_from_rset other periods '<< inputs.logs >>'
+  run autark8s_check --root "$fx" --only helm-values-refs
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"kubernetes/ci/apps: HelmRelease values ConfigMap obs/other is not in the build output"* ]]
+}
+
+@test "helm-values-refs does not take a ConfigMap whose ResourceSet has its inputs from elsewhere" {
+  values_from_rset rendered periods-of-another '<< inputs.logs >>'
+  run autark8s_check --root "$fx" --only helm-values-refs
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"HelmRelease values ConfigMap obs/rendered is not in the build output"* ]]
+}
+
+@test "helm-values-refs fails on a ResourceSet that does not render" {
+  values_from_rset rendered periods '<< inputs.gone.logs >>'
+  run autark8s_check --root "$fx" --only helm-values-refs
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"kubernetes/ci/apps: flux-operator build rset failed for the ResourceSet obs/set"* ]]
+}
+
 @test "checks that share a cluster's builds each report a folder that does not build, and the faults of one that does" {
   overlay_cm "'\${UNKNOWN_VAR}'"
   mkdir -p "$fx/kubernetes/ci/configs"

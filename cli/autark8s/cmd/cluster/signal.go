@@ -143,6 +143,7 @@ func changeSignals(cmd *cobra.Command, cluster string, add, remove []string) err
 		return errors.New("telemetry.signals decides nothing here: " + strings.Join(report.Alloy(cluster, files.Alloy), "\n"))
 	}
 
+	nameRetention(cmd, files)
 	if len(sentAlready) > 0 {
 		fmt.Fprintf(out, "%s lists %s already\n", cluster, strings.Join(sentAlready, ", "))
 	}

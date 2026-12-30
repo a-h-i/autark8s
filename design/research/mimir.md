@@ -31,6 +31,7 @@ Vendor facts about Grafana Mimir 3.2.4 and its `mimir-distributed` chart 6.2.2, 
 - **The compactor enforces retention.** It deletes blocks whose samples are older than the period. Retention is off by default: nothing is deleted. V: https://grafana.com/docs/mimir/v3.2.x/references/architecture/components/compactor/
 - **Global:** `limits.compactor_blocks_retention_period` (flag `-compactor.blocks-retention-period`), default `0s`, which disables it. V: https://grafana.com/docs/mimir/v3.2.x/configure/configuration-parameters/
 - **Per tenant:** set `compactor_blocks_retention_period` under `overrides.<tenant>` in the runtime configuration. `0` keeps a tenant's data forever. V: https://grafana.com/docs/mimir/v3.2.x/configure/configure-metrics-storage-retention/
+- **What is in force for a tenant:** `GET /api/v1/user_limits` with its `X-Scope-OrgID` gives `compactor_blocks_retention_period_seconds`, the default included. The compactor answers it too. Ran with 3.2.7 on 2026-12-30.
 - **No per-series retention,** and no Prometheus delete-series API. V: same page
 
 ## Multi-tenancy
