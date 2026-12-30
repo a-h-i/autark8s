@@ -13,6 +13,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -113,18 +114,23 @@ func journey(repo string, seed uint64, keep bool) (err error) {
 	toNext := func(root string) func() ([]string, string, error) {
 		return func() ([]string, string, error) { return updateToNext(m, root, next.cli, r) }
 	}
+	abortNext := func(root string) func() (string, error) {
+		return func() (string, error) { return abortUpdateToNext(m, root, next.cli, r) }
+	}
 	ways := []*way{
 		{name: "by way of " + r.Latest, root: old.root, midCLI: latest.cli, legs: []leg{
-			{r.Latest, latest, r.Oldest, false, between(steps, r.Oldest, r.Latest), func() ([]string, string, error) { return updateToRelease(m, old.root, old.cli, r.Latest) }},
-			{r.Next, next, r.Latest, false, between(steps, r.Latest, r.Next), toNext(old.root)},
+			{r.Latest, latest, r.Oldest, false, between(steps, r.Oldest, r.Latest), func() ([]string, string, error) { return updateToRelease(m, old.root, old.cli, r.Latest) },
+				func() (string, error) { return m.inProject(old.root, old.cli, "autark8s", "update", "--abort") }},
+			{r.Next, next, r.Latest, false, between(steps, r.Latest, r.Next), toNext(old.root), abortNext(old.root)},
 		}},
 		{name: "in one update", root: direct, midCLI: latest.cli, legs: []leg{
-			{r.Next, next, r.Oldest, true, between(steps, r.Oldest, r.Next), toNext(direct)},
+			{r.Next, next, r.Oldest, true, between(steps, r.Oldest, r.Next), toNext(direct), abortNext(direct)},
 		}},
 	}
 	var wait sync.WaitGroup
 	for _, w := range ways {
-		wait.Go(func() { w.err = w.travel(m, folder, r, steps, edits) })
+		w.edits = slices.Clone(edits)
+		wait.Go(func() { w.err = w.travel(m, folder, r, steps) })
 	}
 	wait.Wait()
 	var wrong []error
@@ -148,26 +154,40 @@ type leg struct {
 	expectV02Stop bool
 	scripts       []string
 	goThere       func() ([]string, string, error)
+	// abort gives up the leg's update where it stopped.
+	abort func() (string, error)
 }
 
 // way is how the project at root gets to this source, and what was found on it.
 type way struct {
 	name, root, midCLI string
 	legs               []leg
+	// edits are the adopter's, without a variation the way gave up.
+	edits []edit
 	// differences are those at the end of each leg that was finished.
 	differences [][]string
 	err         error
 }
 
 // travel goes through the legs, and fails when none met a conflict or the last arrival differs from a new project.
-func (w *way) travel(m *machine, folder string, r route, steps map[string][]string, edits []edit) error {
+func (w *way) travel(m *machine, folder string, r route, steps map[string][]string) error {
+	var varied []string
+	for _, e := range w.edits {
+		if e.Variation {
+			varied = append(varied, e.File)
+		}
+	}
 	met := 0
 	for _, l := range w.legs {
-		differences, conflicts, err := w.arrive(m, folder, r, steps, l, edits)
+		differences, conflicts, err := w.arrive(m, folder, r, steps, l)
 		if err != nil {
 			return err
 		}
-		w.differences = append(w.differences, differences)
+		held, other := apart(differences, varied)
+		if len(other) > 0 {
+			report(l.tag+", "+w.name+", in files written another way", other)
+		}
+		w.differences = append(w.differences, held)
 		met += len(conflicts)
 	}
 	if met == 0 {
@@ -177,6 +197,21 @@ func (w *way) travel(m *machine, folder string, r route, steps map[string][]stri
 		return fmt.Errorf("an updated project differs from a new one in %d places, listed above: add an update step under %s, or its manual step's script", len(last), r.Next)
 	}
 	return nil
+}
+
+const repoVars = "kubernetes/settings/repo-vars.yaml"
+
+// apart splits the differences into those the run holds the update to, and those in the files written another way.
+func apart(differences, varied []string) (held, other []string) {
+	for _, d := range differences {
+		file, _, _ := strings.Cut(d, ": ")
+		if slices.Contains(varied, file) {
+			other = append(other, d)
+		} else {
+			held = append(held, d)
+		}
+	}
+	return held, other
 }
 
 // stoppedAtTag reads the autark8s version currently pinned in mise.toml.
@@ -211,11 +246,11 @@ func manualStep(m *machine, root, cli, script string, r route) (string, error) {
 }
 
 // arrive updates the project through the leg, and returns its differences from the new project and the files that had a conflict.
-func (w *way) arrive(m *machine, folder string, r route, steps map[string][]string, l leg, edits []edit) (differences, conflicts []string, err error) {
+func (w *way) arrive(m *machine, folder string, r route, steps map[string][]string, l leg) (differences, conflicts []string, err error) {
 	root, tag, fresh := w.root, l.tag, l.fresh
 	started := time.Now()
 	var lastOut string
-	conflicts, lastOut, err = l.goThere()
+	conflicts, lastOut, err = w.attempt(m, l)
 	if err != nil {
 		return nil, nil, fmt.Errorf("the update to %s failed: %w", tag, err)
 	}
@@ -246,13 +281,14 @@ func (w *way) arrive(m *machine, folder string, r route, steps map[string][]stri
 				return nil, nil, err
 			}
 			started = time.Now()
-			more, out2, err := l.goThere()
+			more, out2, err := w.attempt(m, l)
 			if err != nil {
 				return nil, nil, fmt.Errorf("the second update to %s failed: %w", tag, err)
 			}
 			if strings.Contains(out2, entail.LegacyDNSRunbook) {
 				return nil, nil, fmt.Errorf("second update to %s unexpectedly hit v0.2 stop:\n%s", tag, out2)
 			}
+			lastOut += out2
 			at2, err := stoppedAtTag(root)
 			if err != nil {
 				return nil, nil, err
@@ -284,8 +320,10 @@ func (w *way) arrive(m *machine, folder string, r route, steps map[string][]stri
 	if err := m.commit(root, "The manual steps to "+tag); err != nil {
 		return nil, nil, err
 	}
-	for _, e := range edits {
-		if !e.kept(root) {
+	for _, e := range w.edits {
+		// Only the notice that repo-vars.yaml was written anew excuses a loss.
+		rewritten := e.File == repoVars && strings.Contains(lastOut, "wrote "+repoVars+" anew ")
+		if !e.kept(root) && !rewritten {
 			return nil, nil, fmt.Errorf("the update to %s lost an edit of the adopter's: %s", tag, e)
 		}
 	}

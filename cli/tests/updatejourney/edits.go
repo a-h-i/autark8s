@@ -7,6 +7,7 @@
 package main
 
 import (
+	"bytes"
 	"fmt"
 	"io/fs"
 	"math/rand/v2"
@@ -26,6 +27,8 @@ type edit struct {
 	Anchor string
 	Place  place
 	Text   string
+	// Variation is a change in how a file is written, which an update may refuse.
+	Variation bool
 }
 
 // place is where Text goes.
@@ -39,6 +42,10 @@ const (
 	afterItem
 	instead
 	atEnd
+	// crlf, noLastNewline and removed change how the whole file is, and have no Text.
+	crlf
+	noLastNewline
+	removed
 )
 
 func (e edit) String() string {
@@ -57,12 +64,20 @@ func (e edit) apply(root string) error {
 		}
 		return os.WriteFile(path, []byte(e.Text), 0o644)
 	}
+	if e.Place == removed {
+		return os.Remove(path)
+	}
 	raw, err := os.ReadFile(path)
 	if err != nil {
 		return fmt.Errorf("%s: %w", e, err)
 	}
-	if e.Place == atEnd {
+	switch e.Place {
+	case atEnd:
 		return os.WriteFile(path, append(raw, e.Text...), 0o644)
+	case crlf:
+		return os.WriteFile(path, bytes.ReplaceAll(raw, []byte("\n"), []byte("\r\n")), 0o644)
+	case noLastNewline:
+		return os.WriteFile(path, bytes.TrimRight(raw, "\n"), 0o644)
 	}
 	lines := splitLines(string(raw))
 	at := slices.Index(lines, e.Anchor)
@@ -84,6 +99,9 @@ func (e edit) apply(root string) error {
 
 // kept says whether the project at root still holds the edit.
 func (e edit) kept(root string) bool {
+	if e.Place == removed {
+		return true
+	}
 	raw, err := os.ReadFile(filepath.Join(root, e.File))
 	if err != nil {
 		return false
@@ -351,6 +369,9 @@ func pick(seed uint64, projects []string) ([]edit, error) {
 	for range 1 + r.IntN(3) {
 		out = append(out, edit{Kind: "a file of their own", File: filepath.Join("own", word(), word()+".md"), Text: "# Notes\n\n" + word() + "\n"})
 	}
+	varied, err := variations(r, word, files, out)
+	try(err)
+	out = append(out, varied...)
 	return out, failed
 }
 

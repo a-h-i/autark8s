@@ -4,6 +4,7 @@
 package main
 
 import (
+	"errors"
 	"github.com/a-h-i/autark8s/cli/internal/release"
 	"net"
 	"net/http"
@@ -187,6 +188,10 @@ func starter(t *testing.T, added string) string {
 		"rules.yaml": rules, "derived.yaml": "# Generated. Don't edit.\nresources:\n  - x\n", "AGENTS.md": "# A\n\n## B\n\ntext\n",
 		"app/kustomization.yaml": "# The app.\nkind: Kustomization\nresources:\n  - a.yaml\n", "own.toml": "# Tasks.\n# Two lines.\n[tasks.a]\nrun = \"a\"\n",
 	})
+	// Files that the versions do not ship alike.
+	for _, name := range []string{"kubernetes/app/a.yaml", "kubernetes/app/b.yaml", "settings.yaml", "notes.txt", "other.txt"} {
+		writeAll(t, root, map[string]string{name: "name: \"a\"\nversion: v" + added + "\n"})
+	}
 	return root
 }
 
@@ -211,7 +216,11 @@ func TestASeedPicksTheSameEditsAndThoseMeetARelease(t *testing.T) {
 	if first[0].Anchor != "      - alert: Two\n" || first[0].Place != afterItem {
 		t.Errorf("no edit is beside the added alert: %v", first[0])
 	}
+	ways := map[string]bool{}
 	for _, e := range first {
+		if e.Variation {
+			ways[e.Kind] = true
+		}
 		if e.File == "derived.yaml" {
 			t.Errorf("an adopter edits a derived file: %s", e)
 		}
@@ -223,6 +232,9 @@ func TestASeedPicksTheSameEditsAndThoseMeetARelease(t *testing.T) {
 				t.Errorf("%s is not in the project", e)
 			}
 		}
+	}
+	if len(ways) != 5 {
+		t.Errorf("variations %v", ways)
 	}
 	if err := os.WriteFile(filepath.Join(projects[0], first[0].File), []byte("rules: []\n"), 0o644); err != nil {
 		t.Fatal(err)
@@ -441,5 +453,102 @@ func TestAPinOfTheLatestReleaseIsPutBackUnlessThePinChangedMeanwhile(t *testing.
 	}
 	if got, _ := os.ReadFile(file); !strings.Contains(string(got), "tools.other") {
 		t.Errorf("the change to a file with no unreleased pin is lost:\n%s", got)
+	}
+}
+
+// journeyMachine runs git as the journey does.
+func journeyMachine() *machine {
+	return &machine{env: append(os.Environ(), "GIT_AUTHOR_NAME=Ada", "GIT_AUTHOR_EMAIL=ada@example.com", "GIT_COMMITTER_NAME=Ada", "GIT_COMMITTER_EMAIL=ada@example.com")}
+}
+
+func TestAVariationIsUndone(t *testing.T) {
+	t.Parallel()
+	const was = "a: \"one\"\nb: 2\n"
+	for _, e := range []edit{
+		{Place: crlf}, {Place: noLastNewline}, {Place: removed},
+		{Place: atEnd, Text: "---\nc: 3\n"}, {Place: instead, Anchor: "a: \"one\"\n", Text: "a: 'one'\n"},
+	} {
+		e.File = "x.yaml"
+		m, root := journeyMachine(), repository(t, "v1.0.0", map[string]string{e.File: was}).Root
+		if err := m.commit(root, "before"); err != nil {
+			t.Fatal(err)
+		}
+		if err := e.apply(root); err != nil {
+			t.Fatal(err)
+		}
+		if got, err := os.ReadFile(filepath.Join(root, e.File)); err == nil && string(got) == was {
+			t.Errorf("place %d changes nothing", e.Place)
+		}
+		if err := m.commit(root, "varied"); err != nil {
+			t.Fatal(err)
+		}
+		if err := e.undo(m, root); err != nil {
+			t.Fatal(err)
+		}
+		if got, err := os.ReadFile(filepath.Join(root, e.File)); err != nil || string(got) != was {
+			t.Errorf("place %d: %q, %v", e.Place, got, err)
+		}
+	}
+}
+
+func TestARefusedUpdateLeavesTheProjectAsItWasAndNamesTheFile(t *testing.T) {
+	t.Parallel()
+	for name, c := range map[string]struct {
+		says           string
+		leaves, aborts bool
+		want           string
+	}{
+		"refused":                       {says: "x.yaml is not a kustomization"},
+		"stopped, and the abort undoes": {says: "x.yaml is not a kustomization", leaves: true, aborts: true},
+		"a change is left":              {says: "x.yaml is not a kustomization", leaves: true, want: "not as it was"},
+		"no file of a variation named":  {says: "y.yaml is wrong", want: "y.yaml is wrong"},
+	} {
+		m, root := journeyMachine(), repository(t, "v1.0.0", map[string]string{"x.yaml": "a: 1\n"}).Root
+		if err := m.commit(root, "before"); err != nil {
+			t.Fatal(err)
+		}
+		variation := edit{Place: crlf, File: "x.yaml", Variation: true}
+		if err := variation.apply(root); err != nil {
+			t.Fatal(err)
+		}
+		if err := m.commit(root, "varied"); err != nil {
+			t.Fatal(err)
+		}
+		w := &way{root: root, edits: []edit{variation}}
+		calls, state := 0, filepath.Join(root, ".git", "autark8s-update")
+		_, _, err := w.attempt(m, leg{
+			goThere: func() ([]string, string, error) {
+				if calls++; calls > 1 {
+					return nil, "", nil
+				}
+				if c.leaves {
+					writeAll(t, root, map[string]string{"half.yaml": "a: 1\n"})
+					if c.aborts {
+						writeAll(t, state, map[string]string{"state": ""})
+					}
+				}
+				return nil, "", errors.New(c.says)
+			},
+			abort: func() (string, error) {
+				return "", errors.Join(os.Remove(filepath.Join(root, "half.yaml")), os.RemoveAll(state))
+			},
+		})
+		if c.want != "" {
+			if err == nil || !strings.Contains(err.Error(), c.want) {
+				t.Errorf("%s: error %v", name, err)
+			}
+			continue
+		}
+		if got, _ := os.ReadFile(filepath.Join(root, "x.yaml")); err != nil || calls != 2 || string(got) != "a: 1\n" || len(w.edits) != 0 {
+			t.Errorf("%s: %d calls, %q, edits %v, %v", name, calls, got, w.edits, err)
+		}
+	}
+}
+
+func TestOnlyDifferencesInAFileWrittenAnotherWayAreSetApart(t *testing.T) {
+	t.Parallel()
+	held, other := apart([]string{"x.yaml: only new: a", "xx.yaml: only new: a", "y.yaml: executable"}, []string{"x.yaml"})
+	if !slices.Equal(held, []string{"xx.yaml: only new: a", "y.yaml: executable"}) || !slices.Equal(other, []string{"x.yaml: only new: a"}) {
+		t.Errorf("held %q, set apart %q", held, other)
 	}
 }

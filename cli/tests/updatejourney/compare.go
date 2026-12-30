@@ -43,7 +43,7 @@ var random = []struct {
 	name    string
 }{
 	{regexp.MustCompile(`(?s)-----BEGIN CERTIFICATE-----.*?-----END CERTIFICATE-----`), "<certificate>"},
-	{regexp.MustCompile(`(?m)^exclude-newer = "[^"]*"$`), `exclude-newer = "<time>"`},
+	{regexp.MustCompile(`(?m)^exclude-newer = "[^"]*"`), `exclude-newer = "<time>"`},
 	{regexp.MustCompile(`(path = "\.mise/locks/[^"]*", digest = )"sha256:[0-9a-f]{64}"`), `$1"<digest>"`},
 }
 
@@ -108,8 +108,8 @@ func tracked(root string) ([]string, error) {
 
 var (
 	modulePin   = regexp.MustCompile(regexp.QuoteMeta(release.ModuleArtifact) + `[^"\s]*[?&]digest=([^"&\s]+)`)
-	platformURL = regexp.MustCompile(`(?m)^\s*url: ` + regexp.QuoteMeta(release.PlatformArtifact) + `$`)
-	digestValue = regexp.MustCompile(`(?m)^\s*digest: (\S+)$`)
+	platformURL = regexp.MustCompile(`(?m)^\s*url: ` + regexp.QuoteMeta(release.PlatformArtifact) + `\r?$`)
+	digestValue = regexp.MustCompile(`(?m)^\s*digest: (\S+)\r?$`)
 )
 
 // wrongDigests returns a line for each pin of the platform or its modules that is not on the digest of the project's version.
