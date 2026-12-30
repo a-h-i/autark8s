@@ -11,7 +11,7 @@ import (
 	"slices"
 	"strings"
 
-	"gopkg.in/yaml.v3"
+	"go.yaml.in/yaml/v4"
 
 	"github.com/a-h-i/autark8s/cli/internal/entail"
 	"github.com/a-h-i/autark8s/cli/internal/yamledit"
@@ -58,7 +58,7 @@ func written(n *yaml.Node) string {
 	if n.Kind == yaml.ScalarNode {
 		return n.Value
 	}
-	raw, err := yaml.Marshal(n)
+	raw, err := yamledit.Encode([]*yaml.Node{n})
 	if err != nil {
 		return "what can't be read"
 	}

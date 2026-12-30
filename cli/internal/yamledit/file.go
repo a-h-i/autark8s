@@ -100,23 +100,32 @@ func (f *File) Bytes() ([]byte, error) {
 	if f.err != nil {
 		return nil, f.err
 	}
+	text, err := dump(f.docs)
+	if err != nil {
+		return nil, err
+	}
+	if err := f.readsBack(text); err != nil {
+		return nil, err
+	}
+	return text, nil
+}
+
+// dump is the text of the documents, whose nodes it leaves as they are.
+func dump(docs []*yaml.Node) ([]byte, error) {
 	var out bytes.Buffer
 	dumper, err := yaml.NewDumper(&out, options())
 	if err != nil {
 		return nil, quiet(err)
 	}
-	for _, doc := range f.docs {
-		out := clone(doc, map[*yaml.Node]*yaml.Node{})
-		uncomment(out)
-		if err := dumper.Dump(out); err != nil {
+	for _, doc := range docs {
+		copied := clone(doc, map[*yaml.Node]*yaml.Node{})
+		uncomment(copied)
+		if err := dumper.Dump(copied); err != nil {
 			return nil, quiet(err)
 		}
 	}
 	if err := dumper.Close(); err != nil {
 		return nil, quiet(err)
-	}
-	if err := f.readsBack(out.Bytes()); err != nil {
-		return nil, err
 	}
 	return out.Bytes(), nil
 }

@@ -10,7 +10,6 @@ import (
 	"bytes"
 	"errors"
 	"fmt"
-	"io"
 	"io/fs"
 	"os"
 	"path"
@@ -18,7 +17,7 @@ import (
 	"slices"
 	"strings"
 
-	"gopkg.in/yaml.v3"
+	"go.yaml.in/yaml/v4"
 
 	"github.com/a-h-i/autark8s/cli/internal/entail"
 	"github.com/a-h-i/autark8s/cli/internal/kustomization"
@@ -323,8 +322,11 @@ func readExistingSolvers(file, rel, configsRel, cluster string) ([]entail.DNS01S
 	if !strings.HasPrefix(string(raw), clusterSyncHeader) {
 		return nil, fmt.Errorf("%s is not as autark8s wrote it: restore it from git, or remove %s from %s first and then run `autark8s cluster sync %s --files-only`", rel, selfSignedEntry, configsRel, cluster)
 	}
-	dec := yaml.NewDecoder(bytes.NewReader(raw))
-	for {
+	parsed, err := yamledit.Parse(raw)
+	if err != nil {
+		return nil, fmt.Errorf("%s: %w", rel, err)
+	}
+	for _, d := range parsed.Docs() {
 		var doc struct {
 			Kind string `yaml:"kind"`
 			Spec struct {
@@ -333,13 +335,12 @@ func readExistingSolvers(file, rel, configsRel, cluster string) ([]entail.DNS01S
 				} `yaml:"acme"`
 			} `yaml:"spec"`
 		}
-		if err := dec.Decode(&doc); errors.Is(err, io.EOF) {
-			return nil, nil
-		} else if err != nil {
+		if err := d.Decode(&doc); err != nil {
 			return nil, fmt.Errorf("%s: %w", rel, err)
 		}
 		if doc.Kind == "ClusterIssuer" && doc.Spec.ACME != nil && len(doc.Spec.ACME.Solvers) > 0 {
 			return doc.Spec.ACME.Solvers, nil
 		}
 	}
+	return nil, nil
 }

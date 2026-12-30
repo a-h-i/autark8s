@@ -1,0 +1,7 @@
+component: Changed
+kind: cli
+body: |-
+  When `autark8s update` meets a project file that is not valid YAML, or that has a key twice in one map where that is refused, it now says `yaml: cannot read line 6`, with the file's name. Before, it also said what was wrong, as in `mapping key "a" already defined`. What an update refuses is the same.
+custom:
+  Title: |-
+    `autark8s update` names the line it cannot read, and no longer what is wrong on it.

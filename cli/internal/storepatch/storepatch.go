@@ -18,9 +18,8 @@ import (
 	"strconv"
 	"strings"
 
-	"gopkg.in/yaml.v3"
-
 	"github.com/a-h-i/autark8s/cli/internal/kustomization"
+	"github.com/a-h-i/autark8s/cli/internal/yamledit"
 )
 
 // Releases are the HelmReleases of the stores that keep telemetry.
@@ -71,7 +70,8 @@ func Read(root, cluster, derived string) ([]Patch, error) {
 		} else if err != nil {
 			return nil, err
 		}
-		if yaml.Unmarshal(raw, &k) != nil {
+		docs, err := yamledit.Decode(raw)
+		if err != nil || len(docs) == 0 || docs[0].Decode(&k) != nil {
 			continue
 		}
 		var listed []listedPatch
@@ -115,12 +115,12 @@ type target struct {
 
 // ofStores are the patches of the stores' HelmReleases in the text of the patch.
 func (p listedPatch) ofStores(file string, text []byte) []Patch {
+	docs, err := yamledit.Decode(text)
+	if err != nil {
+		return nil
+	}
 	var out []Patch
-	for decoder := yaml.NewDecoder(strings.NewReader(string(text))); ; {
-		var doc yaml.Node
-		if err := decoder.Decode(&doc); err != nil {
-			return out
-		}
+	for _, doc := range docs {
 		patch := Patch{File: file}
 		of := p.Target
 		if doc.Decode(&patch.ops) != nil {
@@ -142,6 +142,7 @@ func (p listedPatch) ofStores(file string, text []byte) []Patch {
 			}
 		}
 	}
+	return out
 }
 
 // selects says whether a field of a patch's target takes the value in: it is an anchored pattern, and empty for any.

@@ -164,6 +164,33 @@ func FuzzRoundTrip(f *testing.F) {
 	})
 }
 
+// FuzzNodes holds that Decode takes every text Parse does, and that Encode writes such a text as Bytes does and refuses it when Bytes does.
+func FuzzNodes(f *testing.F) {
+	for _, seed := range seeds {
+		f.Add([]byte(seed))
+	}
+	f.Fuzz(func(t *testing.T, text []byte) {
+		docs, err := Decode(text)
+		quotesNothing(t, err)
+		file, refused := Parse(text)
+		if refused != nil {
+			return
+		}
+		if err != nil {
+			t.Fatalf("Decode refuses what Parse takes: %v", err)
+		}
+		if len(docs) == 0 {
+			return
+		}
+		out, err := Encode(docs)
+		quotesNothing(t, err)
+		want, wantErr := file.Bytes()
+		if (err == nil) != (wantErr == nil) || err == nil && !bytes.Equal(out, want) {
+			t.Fatalf("Encode wrote %q (%v), and Bytes %q (%v)", out, err, want, wantErr)
+		}
+	})
+}
+
 // step is one move down a document: a key of a map, or else an item of a list.
 type step struct {
 	key  string

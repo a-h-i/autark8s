@@ -7,7 +7,6 @@
 package update
 
 import (
-	"bytes"
 	"fmt"
 	"maps"
 	"os"
@@ -16,7 +15,7 @@ import (
 	"slices"
 	"strings"
 
-	"gopkg.in/yaml.v3"
+	"go.yaml.in/yaml/v4"
 
 	"github.com/a-h-i/autark8s/cli/internal/kustomization"
 	"github.com/a-h-i/autark8s/cli/internal/yamledit"
@@ -58,7 +57,7 @@ func httpsURL(url string) string {
 
 // Apply moves the keys and returns the files it wrote, or nothing when there is nothing to move.
 func (RepoBlock) Apply(env Env) ([]string, error) {
-	raw, err := os.ReadFile(filepath.Join(env.Root, repoVarsFile))
+	settings, err := yamledit.Read(filepath.Join(env.Root, repoVarsFile))
 	if os.IsNotExist(err) {
 		return nil, nil
 	} else if err != nil {
@@ -67,7 +66,7 @@ func (RepoBlock) Apply(env Env) ([]string, error) {
 	var vars struct {
 		Data map[string]string `yaml:"data"`
 	}
-	if err := yaml.Unmarshal(raw, &vars); err != nil {
+	if err := settings[0].Decode(&vars); err != nil {
 		return nil, fmt.Errorf("%s: %w", repoVarsFile, err)
 	}
 	docs, err := yamledit.Read(filepath.Join(env.Root, projectFile))
@@ -130,11 +129,7 @@ func (RepoBlock) Apply(env Env) ([]string, error) {
 
 // writeAutomation writes the image automation's settings and lists the file in the settings' kustomization.
 func writeAutomation(root string, vars map[string]string) ([]string, error) {
-	var out bytes.Buffer
-	out.WriteString("# The image automation's own settings (infra:image-automation); every cluster that runs it reads them.\n")
-	enc := yaml.NewEncoder(&out)
-	enc.SetIndent(2)
-	if err := enc.Encode(struct {
+	text, err := yamledit.Marshal(struct {
 		APIVersion string `yaml:"apiVersion"`
 		Kind       string `yaml:"kind"`
 		Metadata   struct {
@@ -145,10 +140,11 @@ func writeAutomation(root string, vars map[string]string) ([]string, error) {
 	}{"v1", "ConfigMap", struct {
 		Name      string `yaml:"name"`
 		Namespace string `yaml:"namespace"`
-	}{"image-automation-vars", "flux-system"}, vars}); err != nil {
+	}{"image-automation-vars", "flux-system"}, vars})
+	if err != nil {
 		return nil, err
 	}
-	changed, err := AddFile{Path: imageAutomationFile, Content: out.String()}.Apply(Env{Root: root})
+	changed, err := AddFile{Path: imageAutomationFile, Content: "# The image automation's own settings (infra:image-automation); every cluster that runs it reads them.\n" + string(text)}.Apply(Env{Root: root})
 	if err != nil {
 		return changed, err
 	}
@@ -171,22 +167,23 @@ func addRepo(root, url string) error {
 		if len(docs[0].Content) == 0 {
 			docs[0].Content = []*yaml.Node{{Kind: yaml.MappingNode}}
 		}
-		repo, err := yamledit.EnsureMap(docs[0].Content[0], "repo")
-		if err != nil {
-			return false, fmt.Errorf("%s: %w", projectFile, err)
+		settings := docs[0].Content[0]
+		if settings.Kind != yaml.MappingNode {
+			return false, fmt.Errorf("%s: cannot add repo: not inside a mapping", projectFile)
 		}
-		repo.Content = append(repo.Content, &yaml.Node{Kind: yaml.ScalarNode, Value: "url"}, &yaml.Node{Kind: yaml.ScalarNode, Value: url})
+		repo := &yaml.Node{Kind: yaml.MappingNode, Content: []*yaml.Node{{Kind: yaml.ScalarNode, Value: "url"}, {Kind: yaml.ScalarNode, Value: url}}}
+		settings.Content = append(settings.Content, &yaml.Node{Kind: yaml.ScalarNode, Value: "repo"}, repo)
 		return true, nil
 	})
 }
 
 // holds says whether the ConfigMap in file has every one of vars.
 func holds(file string, vars map[string]string) bool {
-	raw, err := os.ReadFile(file)
+	docs, err := yamledit.Read(file)
 	var m struct {
 		Data map[string]string `yaml:"data"`
 	}
-	if err != nil || yaml.Unmarshal(raw, &m) != nil {
+	if err != nil || docs[0].Decode(&m) != nil {
 		return false
 	}
 	for key, value := range vars {
