@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"maps"
+	"os"
 	"regexp"
 	"slices"
 	"sync"
@@ -86,11 +87,12 @@ func ReadCertificates(root string) (Certificates, error) {
 	if err != nil {
 		return Certificates{}, err
 	}
-	return ParseCertificates(root, settings)
+	return ParseCertificates(os.ReadFile, root, settings)
 }
 
-// ParseCertificates is ReadCertificates for the settings, the value of the project file of the project at root.
-func ParseCertificates(root string, settings *yamledit.Node) (Certificates, error) {
+// ParseCertificates is ReadCertificates for the settings, the value of the project file of the project at root, with the content of
+// the files they name taken from read.
+func ParseCertificates(read trustroots.Reader, root string, settings *yamledit.Node) (Certificates, error) {
 	section := settings.Get("certificates")
 	if !section.Exists() {
 		return Certificates{}, nil
@@ -110,7 +112,7 @@ func ParseCertificates(root string, settings *yamledit.Node) (Certificates, erro
 		if !ok {
 			continue
 		}
-		pemBytes, err := trustroots.Bundle(root, "certificates.issuers."+name+".acme.ca_roots", list)
+		pemBytes, err := trustroots.Bundle(read, root, "certificates.issuers."+name+".acme.ca_roots", list)
 		if err != nil {
 			return Certificates{}, err
 		}

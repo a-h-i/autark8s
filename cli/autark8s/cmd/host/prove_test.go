@@ -45,3 +45,12 @@ func TestReplaceDriveDoesNotWarnOfAFaultItsPlayRefuses(t *testing.T) {
 		t.Errorf("%v\n%s", err, out)
 	}
 }
+
+func TestReplaceDriveRefusesAFaultOfItsPlayBeforeItAsksTheHost(t *testing.T) {
+	root, _ := pullProject(t)
+	write(t, root+"/topology/hosts/host-2.yaml", "name: host-2\n", 0o644)
+	_, err := runHost(t, "--project", root, "host", "replace-drive", "host-1", "--old", "ata-A", "--apply")
+	if err == nil || !strings.HasPrefix(err.Error(), "inventory: topology/hosts/host-2.yaml:") {
+		t.Errorf("%v", err)
+	}
+}

@@ -754,17 +754,15 @@ STUB
   fi
 }
 
-# prove_in_a_container <driver>: runs the driver in a container with the script at /mirror.sh, the project at /project and
+# prove_in_a_container <driver>: runs the driver in a container with the script at /mirror.sh and
 # the test's fakes in $BATS_TEST_TMPDIR/stubs at /stubs. "${script[@]}" runs the proof, with TMPDIR empty before it.
 prove_in_a_container() {
   local stubs=$BATS_TEST_TMPDIR/stubs driver=$BATS_TEST_TMPDIR/driver
-  cp "$(command -v yq)" "$stubs/yq"
   cat >"$driver" <<'DRIVER'
 set -euo pipefail
 export PATH=/stubs:$PATH TMPDIR=/tmp/work SSH_OPTIONS=
 mkdir "$TMPDIR"
-cd /project
-script=(bash /mirror.sh mirror-a)
+script=(bash /mirror.sh mirror-a "" "" 192.0.2.7 system 2 ata-EXAMPLE_HDD_6TB_S0000001 ata-EXAMPLE_HDD_6TB_S0000002 vms)
 DRIVER
   printf '%s\n' "$1" >>"$driver"
   chmod +x "$stubs"/*
@@ -774,7 +772,7 @@ DRIVER
     || slice=(--cgroup-parent "${AUTARK8S_TEST_SLICE-autark8s_tests.slice}")
   # shellcheck disable=SC2154 # test_host.bash sets it
   HOME=$home run podman run --rm --network=none --timeout 120 "${slice[@]}" -v "$repo/cli/internal/prove/mirror.sh:/mirror.sh:ro,z" \
-    -v "$fx:/project:ro,z" -v "$stubs:/stubs:ro,z" -v "$driver:/driver:ro,z" "$image" bash /driver
+    -v "$stubs:/stubs:ro,z" -v "$driver:/driver:ro,z" "$image" bash /driver
 }
 
 @test "stopped with TERM while it waits for a host, it leaves no process and no folder" {

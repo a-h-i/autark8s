@@ -22,10 +22,12 @@ import (
 	"github.com/a-h-i/autark8s/cli/autark8s/cmd/completion"
 	"github.com/a-h-i/autark8s/cli/autark8s/cmd/flags"
 	"github.com/a-h-i/autark8s/cli/autark8s/cmd/interact"
+	"github.com/a-h-i/autark8s/cli/autark8s/cmd/report"
 	"github.com/a-h-i/autark8s/cli/internal/ansible"
 	"github.com/a-h-i/autark8s/cli/internal/model"
 	"github.com/a-h-i/autark8s/cli/internal/prove"
 	"github.com/a-h-i/autark8s/cli/internal/tool"
+	"github.com/a-h-i/autark8s/cli/internal/topology"
 )
 
 // unreachable is what ansible-playbook exits with when the host does not answer.
@@ -55,11 +57,19 @@ func replaceDriveCommand() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			if err := checkDrives(model.Open(env.Root()), args[0]); err != nil {
+			p := model.Open(env.Root())
+			host, err := readDrives(p, args[0])
+			if err != nil {
 				return err
 			}
+			// A fault is refused before the host is asked anything.
+			inventory, err := ansible.Inventory(env, p, args)
+			if err != nil {
+				return err
+			}
+			report.Elsewhere(cmd.ErrOrStderr(), p)
 			session := interact.New(cmd)
-			replacement := driveReplacement{env: env, host: args[0], out: cmd.OutOrStdout(), errOut: cmd.ErrOrStderr()}
+			replacement := driveReplacement{env: env, host: host, inventory: inventory, out: cmd.OutOrStdout(), errOut: cmd.ErrOrStderr()}
 			if cmd.Flags().Changed("old") {
 				return replacement.takeOut(cmd.Context(), session, old)
 			}
@@ -82,8 +92,10 @@ func replaceDriveCommand() *cobra.Command {
 
 // driveReplacement runs the steps that replace a drive of one host.
 type driveReplacement struct {
-	env         tool.Env
-	host        string
+	env  tool.Env
+	host topology.Host
+	// inventory is for the first play, which leaves it nil: each one after makes its own.
+	inventory   []byte
 	out, errOut io.Writer
 }
 
@@ -151,11 +163,11 @@ func (d shownDrive) serial() string {
 }
 
 // takeOut shows what taking old out does, does it on the person's yes, and says which drive to have swapped.
-func (r driveReplacement) takeOut(ctx context.Context, session *interact.Session, old string) error {
+func (r *driveReplacement) takeOut(ctx context.Context, session *interact.Session, old string) error {
 	proof, err := prove.MirrorStays(ctx, r.env, r.host, old)
 	if errors.Is(err, prove.ErrNoAnswer) {
 		return fmt.Errorf("%s does not answer: one of its drives may not answer any more. Nothing was changed, and nothing could be checked, "+
-			"not even that %s is the failed drive. Look at its serial again, switch the server off, have that drive taken out and kept, and give the same command again", r.host, old)
+			"not even that %s is the failed drive. Look at its serial again, switch the server off, have that drive taken out and kept, and give the same command again", r.host.Name, old)
 	}
 	if err != nil {
 		return err
@@ -169,7 +181,7 @@ func (r driveReplacement) takeOut(ctx context.Context, session *interact.Session
 		return errors.New("the playbook did not say what it would do")
 	}
 	if len(plan.TakeOut.Steps) > 0 {
-		yes, err := session.Confirm(fmt.Sprintf("take %s out of use on %s?", old, r.host), "nothing changed")
+		yes, err := session.Confirm(fmt.Sprintf("take %s out of use on %s?", old, r.host.Name), "nothing changed")
 		if err != nil || !yes {
 			return err
 		}
@@ -182,7 +194,7 @@ func (r driveReplacement) takeOut(ctx context.Context, session *interact.Session
 }
 
 // fill shows what filling the new drive does, does it on the person's yes, and stays until the system is copied.
-func (r driveReplacement) fill(ctx context.Context, session *interact.Session, fresh string) error {
+func (r *driveReplacement) fill(ctx context.Context, session *interact.Session, fresh string) error {
 	vars := map[string]any{"replace_drive_new": fresh}
 	plan, err := r.play(ctx, true, vars)
 	if err != nil {
@@ -198,7 +210,7 @@ func (r driveReplacement) fill(ctx context.Context, session *interact.Session, f
 		}
 	}
 	if len(plan.Steps) > 0 {
-		yes, err := session.Confirm(plan.Fill.question(r.host), "nothing changed")
+		yes, err := session.Confirm(plan.Fill.question(r.host.Name), "nothing changed")
 		if err != nil || !yes {
 			return err
 		}
@@ -209,7 +221,7 @@ func (r driveReplacement) fill(ctx context.Context, session *interact.Session, f
 			return err
 		}
 		if len(plan.Left) > 0 {
-			return fmt.Errorf("%s changed at the end of the run, and this is left to do: %s. Don't reboot it, and give the same command again", r.host, strings.Join(plan.Left, ", "))
+			return fmt.Errorf("%s changed at the end of the run, and this is left to do: %s. Don't reboot it, and give the same command again", r.host.Name, strings.Join(plan.Left, ", "))
 		}
 	}
 	fmt.Fprintln(r.out, "\n"+strings.Join(plan.End, "\n"))
@@ -220,7 +232,7 @@ func (r driveReplacement) fill(ctx context.Context, session *interact.Session, f
 }
 
 // proveGood asks whether the drive that is copied from can start the host.
-func (r driveReplacement) proveGood(ctx context.Context, fill driveFill) (prove.Stays, error) {
+func (r *driveReplacement) proveGood(ctx context.Context, fill driveFill) (prove.Stays, error) {
 	other := fill.Drives[0]
 	if other == fill.Good.ID {
 		other = fill.Drives[1]
@@ -229,7 +241,7 @@ func (r driveReplacement) proveGood(ctx context.Context, fill driveFill) (prove.
 	if err != nil || proof.Passed {
 		return proof, err
 	}
-	refused := fmt.Errorf("refused, and nothing was changed:\nnothing shows that %s can start from %s: %s", r.host, fill.Good.ID, proof.Said)
+	refused := fmt.Errorf("refused, and nothing was changed:\nnothing shows that %s can start from %s: %s", r.host.Name, fill.Good.ID, proof.Said)
 	if proof.Boot {
 		return proof, fmt.Errorf("%w. Put the boot loader on that drive, as %s#the-boot-loader-on-the-drive-that-stays says, and give the same command again", refused, replaceDriveByHand)
 	}
@@ -237,7 +249,7 @@ func (r driveReplacement) proveGood(ctx context.Context, fill driveFill) (prove.
 }
 
 // waitForComparison waits until the host has compared its two drives after a crash: before that the proof can't be asked.
-func (r driveReplacement) waitForComparison(ctx context.Context, plan drivePlan, vars map[string]any, proof *prove.Stays) (drivePlan, error) {
+func (r *driveReplacement) waitForComparison(ctx context.Context, plan drivePlan, vars map[string]any, proof *prove.Stays) (drivePlan, error) {
 	if plan.Comparing == "" {
 		return plan, nil
 	}
@@ -264,7 +276,7 @@ func (r driveReplacement) waitForComparison(ctx context.Context, plan drivePlan,
 }
 
 // fillRounds runs the playbook until no copy holds up a step. Each round reads the host again and goes on where it is.
-func (r driveReplacement) fillRounds(ctx context.Context, shown driveFill, proof prove.Stays, vars map[string]any) (drivePlan, error) {
+func (r *driveReplacement) fillRounds(ctx context.Context, shown driveFill, proof prove.Stays, vars map[string]any) (drivePlan, error) {
 	vars["replace_drive_proof"], vars["replace_drive_shown"] = proof, shown
 	plan, err := r.play(ctx, false, vars)
 	said := ""
@@ -281,33 +293,33 @@ func (r driveReplacement) fillRounds(ctx context.Context, shown driveFill, proof
 	}
 	var exit *exec.ExitError
 	if ctx.Err() != nil || errors.As(err, &exit) && exit.ExitCode() == unreachable {
-		fmt.Fprintf(r.errOut, "\nThe run was cut off. Once %s answers, give the same command again: it goes on where it was, and erases nothing that was copied.\n", r.host)
+		fmt.Fprintf(r.errOut, "\nThe run was cut off. Once %s answers, give the same command again: it goes on where it was, and erases nothing that was copied.\n", r.host.Name)
 	}
 	return plan, err
 }
 
 // sayWhatToSwap asks the proof once more, and only then names the drive to have swapped.
-func (r driveReplacement) sayWhatToSwap(ctx context.Context, done driveTakeOut) error {
+func (r *driveReplacement) sayWhatToSwap(ctx context.Context, done driveTakeOut) error {
 	var said bytes.Buffer
 	if err := prove.Mirror(ctx, r.env, r.host, done.Old.ID, &said, &said); err != nil {
 		if ctx.Err() != nil {
 			return ctx.Err()
 		}
-		return fmt.Errorf("do not have a drive swapped: nothing shows that %s can start from %s alone: %s", r.host, done.Good.ID, strings.TrimSpace(said.String()))
+		return fmt.Errorf("do not have a drive swapped: nothing shows that %s can start from %s alone: %s", r.host.Name, done.Good.ID, strings.TrimSpace(said.String()))
 	}
-	fmt.Fprintf(r.out, "\n%s is out of use, and %s can start without it.\n", done.Old.ID, r.host)
+	fmt.Fprintf(r.out, "\n%s is out of use, and %s can start without it.\n", done.Old.ID, r.host.Name)
 	if done.Old.Disk == nil {
 		fmt.Fprintf(r.out, "Have swapped:  %s, which is already gone from the server\n", done.Old.serial())
 	} else {
 		fmt.Fprintf(r.out, "Have swapped:  serial %s\n", done.Old.serial())
 	}
 	fmt.Fprintf(r.out, "Has to stay:   serial %s\n", done.Good.serial())
-	fmt.Fprintf(r.out, "Once it is swapped, this names the new drive: autark8s host replace-drive %s\n", r.host)
+	fmt.Fprintf(r.out, "Once it is swapped, this names the new drive: autark8s host replace-drive %s\n", r.host.Name)
 	return nil
 }
 
 // play runs the playbook, prints what it decided, and returns it.
-func (r driveReplacement) play(ctx context.Context, check bool, vars map[string]any) (drivePlan, error) {
+func (r *driveReplacement) play(ctx context.Context, check bool, vars map[string]any) (drivePlan, error) {
 	plan, err := r.playTo(ctx, check, vars, r.out, r.errOut)
 	if check && plan.Lines != nil {
 		fmt.Fprintln(r.out, strings.Join(plan.Lines, "\n"))
@@ -316,7 +328,7 @@ func (r driveReplacement) play(ctx context.Context, check bool, vars map[string]
 }
 
 // playQuietly runs the playbook, and prints its output only when it fails.
-func (r driveReplacement) playQuietly(ctx context.Context, check bool, vars map[string]any) (drivePlan, error) {
+func (r *driveReplacement) playQuietly(ctx context.Context, check bool, vars map[string]any) (drivePlan, error) {
 	var said bytes.Buffer
 	plan, err := r.playTo(ctx, check, vars, &said, &said)
 	if err != nil && ctx.Err() == nil {
@@ -325,14 +337,14 @@ func (r driveReplacement) playQuietly(ctx context.Context, check bool, vars map[
 	return plan, err
 }
 
-func (r driveReplacement) playTo(ctx context.Context, check bool, vars map[string]any, out, errOut io.Writer) (drivePlan, error) {
+func (r *driveReplacement) playTo(ctx context.Context, check bool, vars map[string]any, out, errOut io.Writer) (drivePlan, error) {
 	folder, err := os.MkdirTemp("", "autark8s-replace-drive.")
 	if err != nil {
 		return drivePlan{}, err
 	}
 	defer os.RemoveAll(folder)
-	report := filepath.Join(folder, "report.json")
-	given := map[string]any{"replace_drive_report": report}
+	reportFile := filepath.Join(folder, "report.json")
+	given := map[string]any{"replace_drive_report": reportFile}
 	for name, value := range vars {
 		given[name] = value
 	}
@@ -340,14 +352,22 @@ func (r driveReplacement) playTo(ctx context.Context, check bool, vars map[strin
 	if err != nil {
 		return drivePlan{}, err
 	}
-	run := ansible.Play{Playbook: "replace_drive", Hosts: []string{r.host}, Check: check, Args: []string{"-e", string(extra)}}
+	hosts := []string{r.host.Name}
+	inventory := r.inventory
+	r.inventory = nil
+	if inventory == nil {
+		if inventory, err = ansible.Inventory(r.env, model.Open(r.env.Root()), hosts); err != nil {
+			return drivePlan{}, err
+		}
+	}
+	run := ansible.Play{Playbook: "replace_drive", Hosts: hosts, Inventory: inventory, Check: check, Args: []string{"-e", string(extra)}}
 	env := r.env
 	if env.Get("ANSIBLE_SSH_EXTRA_ARGS") == "" {
 		// A host that loses its power in the middle of a task closes no connection.
 		env = env.With("ANSIBLE_SSH_EXTRA_ARGS", "-o ServerAliveInterval=10 -o ServerAliveCountMax=4")
 	}
 	played := ansible.Run(ctx, env, run, out, errOut)
-	raw, err := os.ReadFile(report)
+	raw, err := os.ReadFile(reportFile)
 	if played != nil && os.IsNotExist(err) {
 		return drivePlan{}, played
 	}

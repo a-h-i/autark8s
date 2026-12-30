@@ -84,7 +84,15 @@ func addCommand() *cobra.Command {
 				}
 				host.CPUs = project.CPUsUpTo(cpus)
 			}
-			made, password, err := entail.ForHosts(cmd.Context(), env)
+			settings, err := p.Settings()
+			if err != nil {
+				return err
+			}
+			ingest, address, err := settings.HostIngest()
+			if err != nil {
+				return err
+			}
+			made, password, err := entail.ForHosts(cmd.Context(), env, ingest, address)
 			if err != nil {
 				return err
 			}

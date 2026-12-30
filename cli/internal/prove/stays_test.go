@@ -15,6 +15,7 @@ import (
 	"testing"
 
 	"github.com/a-h-i/autark8s/cli/internal/tool"
+	"github.com/a-h-i/autark8s/cli/internal/topology"
 )
 
 const (
@@ -28,7 +29,7 @@ func staysOn(t *testing.T, edits ...string) (Stays, string) {
 	return askedOn(t, MirrorStays, edits...)
 }
 
-func askedOn(t *testing.T, ask func(context.Context, tool.Env, string, string) (Stays, error), edits ...string) (Stays, string) {
+func askedOn(t *testing.T, ask func(context.Context, tool.Env, topology.Host, string) (Stays, error), edits ...string) (Stays, string) {
 	t.Helper()
 	raw, err := os.ReadFile("../../../tests/scripts/fixtures/prove-mirror-uefi/whole.txt")
 	if err != nil {
@@ -44,14 +45,13 @@ func askedOn(t *testing.T, ask func(context.Context, tool.Env, string, string) (
 	}
 	root := t.TempDir()
 	write(t, filepath.Join(root, "autark8s.yaml"), "", 0o644)
-	write(t, filepath.Join(root, "topology", "hosts", "m.yaml"), "name: m\naddress: 192.0.2.7\nstorage:\n  arrays: { system: { raid: 1, drives: ["+stays+", "+goes+"] } }\n  system: { on: system }\n  volume_groups: { vms: { on: system } }\n", 0o644)
 	write(t, filepath.Join(root, "answer"), answer, 0o644)
 	log := stub(t, "ssh", `echo "$*" >"$log"; cat `+filepath.Join(root, "answer"))
 	env, err := tool.For(root)
 	if err != nil {
 		t.Fatal(err)
 	}
-	got, err := ask(t.Context(), env, "m", goes)
+	got, err := ask(t.Context(), env, mirrored("192.0.2.7", stays, goes), goes)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -154,14 +154,13 @@ func TestTheDriveThatStaysIsRefusedForItsOwnFaults(t *testing.T) {
 func TestAHostThatNeverEndsItsAnswerIsNoVerdict(t *testing.T) {
 	root := t.TempDir()
 	write(t, filepath.Join(root, "autark8s.yaml"), "", 0o644)
-	write(t, filepath.Join(root, "topology", "hosts", "m.yaml"), "name: m\naddress: 192.0.2.7\nstorage:\n  arrays: { system: { raid: 1, drives: ["+stays+", "+goes+"] } }\n  system: { on: system }\n", 0o644)
 	stub(t, "ssh", "exec sleep 60")
 	t.Setenv("MIRROR_LIMIT", "1")
 	env, err := tool.For(root)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got, err := MirrorStays(t.Context(), env, "m", goes); !errors.Is(err, ErrNoAnswer) || got != (Stays{}) {
+	if got, err := MirrorStays(t.Context(), env, mirrored("192.0.2.7", stays, goes), goes); !errors.Is(err, ErrNoAnswer) || got != (Stays{}) {
 		t.Errorf("got %+v, %v", got, err)
 	}
 }

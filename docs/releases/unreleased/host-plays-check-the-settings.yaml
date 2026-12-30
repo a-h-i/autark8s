@@ -1,0 +1,21 @@
+component: Changed
+kind: host
+body: |-
+  The commands that run a playbook on a host, `autark8s host install`, `configure`, `update`, `reboot`, `wipe` and `replace-drive`, now check the settings they use, as they did the files under `topology/`. They stop before Ansible runs, and before a password or a passphrase is made. With an inventory of your own in `ANSIBLE_INVENTORY` they check none of this.
+
+  They now also refuse:
+
+  - a section at the top of `autark8s.yaml` that autark8s does not know, and a fault in `admins`, `trust`, `dns` or `observability`. `host add` refuses the same, but for `admins` and `trust`
+  - an `id` that two clusters have
+  - a VLAN that two vSwitches have, also when neither has a cluster
+
+  A fault anywhere else in `autark8s.yaml` gives one warning line. A project that still has `observability.base_remote_url` goes on as before.
+
+  Every command that lists the clusters, hosts or vSwitches now stops when it can't read their folder under `topology/`, or when an entry there named `*.yaml` is not a file. The host commands did this already; others left such an entry out, or all of them.
+
+  `host replace-drive` finds such a fault before it asks the host anything. Before, it first proved the mirror over SSH.
+custom:
+  Title: |-
+    The host commands refuse a fault in the settings they use.
+  Action: |-
+    Run `autark8s check` and correct the files it names. Its `cluster-files` check names an `id` used twice.

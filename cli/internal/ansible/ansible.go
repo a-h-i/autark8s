@@ -23,6 +23,8 @@ type Play struct {
 	Playbook string
 	// Hosts are the hosts the run is limited to, each named by its file in topology/hosts/.
 	Hosts []string
+	// Inventory is what Inventory gave for the hosts.
+	Inventory []byte
 	// Check makes the run a dry run.
 	Check bool
 	// Yes answers the warnings of the collection a project has pinned, which can be older than this command.
@@ -33,7 +35,7 @@ type Play struct {
 	BeforeRun func() error
 }
 
-// Run prepares inventory and runs the playbook from the caller's folder.
+// Run lays out the inventory and runs the playbook from the caller's folder.
 func Run(ctx context.Context, env tool.Env, p Play, stdout, stderr io.Writer) (err error) {
 	root := env.Root()
 	source := env.Get("ANSIBLE_INVENTORY")
@@ -42,11 +44,6 @@ func Run(ctx context.Context, env tool.Env, p Play, stdout, stderr io.Writer) (e
 		plugin = "yaml"
 		if enabled := env.Get("ANSIBLE_INVENTORY_ENABLED"); enabled != "" && !yamlEnabled(enabled) {
 			return errors.New("generated inventory requires the yaml plugin: add yaml to ANSIBLE_INVENTORY_ENABLED or unset it")
-		}
-		var raw []byte
-		raw, err = inventory(root, p.Hosts)
-		if err != nil {
-			return fmt.Errorf("inventory: %w", err)
 		}
 		var folder string
 		folder, err = os.MkdirTemp("", "autark8s-inventory.")
@@ -62,7 +59,7 @@ func Run(ctx context.Context, env tool.Env, p Play, stdout, stderr io.Writer) (e
 		if err != nil {
 			return err
 		}
-		if err := os.WriteFile(filepath.Join(source, "hosts.yaml"), raw, 0600); err != nil {
+		if err := os.WriteFile(filepath.Join(source, "hosts.yaml"), p.Inventory, 0600); err != nil {
 			return err
 		}
 		if err := linkVars(root, source); err != nil {

@@ -289,7 +289,7 @@ func left(cmd *cobra.Command, root string, to project.Ingest, clusters []cluster
 		}
 		next = append(next, "configure the hosts, which go on sending until then: "+configure)
 	} else {
-		password, _, err := project.MissingHostsPassword(root)
+		password, err := project.MissingHostsPassword(root)
 		if err != nil {
 			return err
 		}

@@ -76,7 +76,7 @@ flowchart LR
 ```
 
 - Hetzner, the inventory and `trustroots` no longer decode a project file. They are given what `topology` or `project` read.
-- `host prove mirror` still reads the host's storage in shell, after Go has checked the host's name and identity.
+- `host prove mirror` gives its script the host's address and drives.
 
 ## The owners
 
