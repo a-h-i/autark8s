@@ -7,6 +7,7 @@ package update_test
 import (
 	"bytes"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -432,5 +433,47 @@ func TestTheUpdateSaysWhatToDoWithEachOperationThatNoLongerBuilds(t *testing.T) 
 				}
 			}
 		})
+	}
+}
+
+// A default stated on the way is as much a loss for a tenant the platform kept by name as one in a patch.
+func TestAShorterDefaultStatedOnTheWayStopsForADepartedTenant(t *testing.T) {
+	t.Parallel()
+	const metrics = "compactor_blocks_retention_period"
+	root := jsonPatch(t, "mimir", "[{ op: replace, path: /spec/values/mimir/structuredConfig/limits/"+metrics+", value: 7d }]")
+	for _, cluster := range []string{"ci", "observability"} {
+		if err := os.Remove(filepath.Join(root, "topology/clusters", cluster+".yaml")); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, stops := keepsRetention(t, root, update.KeepRetention.Apply); len(stops) != 1 || !strings.Contains(stops[0].Why, "State 7d as observability.retention.clusters.metrics") {
+		t.Fatalf("stops on %+v", stops)
+	}
+	write(t, root, mine, "[]\n")
+	edited(t, root, "autark8s.yaml", "ingest: {", "retention: { clusters: { metrics: 7d } }, ingest: {")
+	before := filesOf(t, root)
+	_, stops := keepsRetention(t, root, update.KeepRetention.Continue)
+	if len(stops) != 2 {
+		t.Fatalf("stops on %+v", stops)
+	}
+	for i, c := range []struct{ tenant, was string }{{"ci", "14d"}, {"observability", "30d"}} {
+		for _, want := range []string{"metrics of " + c.tenant + " for 7d", "not for " + c.was, "HelmRelease mimir, in " + listsOwn, "runtimeConfig.overrides." + c.tenant + "." + metrics + " to " + c.was} {
+			if stops[i].File != "autark8s.yaml" || !strings.Contains(stops[i].Why, want) {
+				t.Errorf("stops on %+v, without %q", stops[i], want)
+			}
+		}
+	}
+	for file, text := range filesOf(t, root) {
+		if before[file] != text {
+			t.Errorf("changes %s", file)
+		}
+	}
+	keep := "{ op: add, path: /spec/values/runtimeConfig/overrides/%s, value: { " + metrics + ": %s } }"
+	write(t, root, mine, "- "+fmt.Sprintf(keep, "ci", "14d")+"\n- "+fmt.Sprintf(keep, "observability", "30d")+"\n")
+	if _, stops := keepsRetention(t, root, update.KeepRetention.Continue); stops != nil {
+		t.Errorf("still stops on %+v", stops)
+	}
+	if got := read(t, root, listsFolder+"generated/retention-patch.yaml"); !strings.Contains(got, "metrics: 7d") {
+		t.Errorf("derives\n%s", got)
 	}
 }

@@ -437,7 +437,9 @@ func (k *retentionKeeper) compare(s lgtmStack, after kept) {
 	for _, tenant := range slices.Compact(tenants) {
 		for _, signal := range topology.SignalNames() {
 			was, is := s.before.of(tenant, signal), after.of(tenant, signal)
-			stated := k.stated.Tenants[tenant][signal] != "" || tenant != topology.HostsTenant && k.stated.Clusters[signal] != ""
+			// Who states a period for the clusters may not know that the platform had one for a tenant that is none of them.
+			named := k.key(tenant, signal) == "" && s.before[tenant][signal] != ""
+			stated := k.stated.Tenants[tenant][signal] != "" || tenant != topology.HostsTenant && !named && k.stated.Clusters[signal] != ""
 			if stated || samePeriod(was, is) || tenant == topology.HostsTenant && signal == "traces" {
 				continue
 			}
@@ -457,9 +459,13 @@ func (k *retentionKeeper) noteChange(s lgtmStack, tenant, signal, was, is string
 	outside := tenant != "" && k.key(tenant, signal) == ""
 	switch {
 	case outside && shorter(is, was):
+		where := "In the patch"
+		if s.own[""][signal] == "" {
+			files, where = []string{projectFile}, fmt.Sprintf("In a patch of the HelmRelease %s, in %s/kustomization.yaml", storeOf[signal], entail.LGTMFolder(s.cluster))
+		}
 		for _, file := range files {
-			k.unsettled(file, "with it %s would keep the %s of %s %s from this version on, not %s, and delete what is older: the platform no longer has a period for %s, which is no cluster of this project. In the patch, set %s to %s, or to a shorter period if that data may go",
-				s.cluster, signal, tenant, inWords(is), inWords(was), tenant, overrideOf(tenant, signal), was)
+			k.unsettled(file, "with it %s would keep the %s of %s %s from this version on, not %s, and delete what is older: the platform no longer has a period for %s, which is no cluster of this project. %s, set %s to %s, or to a shorter period if that data may go",
+				s.cluster, signal, tenant, inWords(is), inWords(was), tenant, where, overrideOf(tenant, signal), was)
 		}
 	case outside:
 		k.says = append(k.says, fmt.Sprintf("%s is no cluster of this project, and the platform no longer has periods for it: %s keeps its %s %s, not %s. A patch of your own can set another",
