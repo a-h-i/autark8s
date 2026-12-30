@@ -75,6 +75,7 @@ func badFiles(t *testing.T) []struct{ path, text, problem string } {
 		{"trust/folder", "", "trust/folder: trust.roots names it, but there is no such file"},
 		{"trust/key.pem", root + keyBlock, "trust/key.pem: block 2 is PRIVATE KEY, not a CERTIFICATE"},
 		{"trust/not-base64.pem", "-----BEGIN CERTIFICATE-----\nnot*base64!\n-----END CERTIFICATE-----\n", "trust/not-base64.pem: block 1 is not base64"},
+		{"trust/cut-short.pem", "-----BEGIN CERTIFICATE-----\nAAA\n-----END CERTIFICATE-----\n", "trust/cut-short.pem: block 1 is not base64"},
 		{"trust/not-x509.pem", "-----BEGIN CERTIFICATE-----\nAAAA+/8=\n-----END CERTIFICATE-----\n", "trust/not-x509.pem: block 1 is not an X.509 certificate"},
 		{"trust/none.pem", "subject=the root\n", "trust/none.pem: holds no PEM block"},
 		{"trust/broken.pem", "  -----BEGIN CERTIFICATE-----\n" + root, "trust/broken.pem: line 1 is a BEGIN line that is not whole"},
@@ -113,6 +114,19 @@ func TestABadFileIsRefusedWithItsName(t *testing.T) {
 				t.Errorf("the key's text is in the error: %v", err)
 			}
 		})
+	}
+}
+
+func TestASymlinkToAFolderWhoseNameStartsWithTheProjectsIsRefused(t *testing.T) {
+	root := newProject(t, "trust:\n  roots: [link.pem]\n")
+	beside := root + "-other"
+	t.Cleanup(func() { os.RemoveAll(beside) })
+	write(t, beside, "root.pem", trustrootstest.Certificate(t, "root"))
+	if err := os.Symlink(filepath.Join(beside, "root.pem"), filepath.Join(root, "link.pem")); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := Read(root); err == nil || !strings.HasPrefix(err.Error(), "link.pem: resolves to ") || got != nil {
+		t.Errorf("got %q, %v", got, err)
 	}
 }
 

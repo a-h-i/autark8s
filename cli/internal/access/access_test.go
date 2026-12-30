@@ -281,6 +281,17 @@ func TestTheKubeconfigFetchGivesUpWithWhatTheAPISaid(t *testing.T) {
 	}
 }
 
+func TestAKubeconfigFetchThatHangsEndsAtItsLimit(t *testing.T) {
+	tooltest.RuntimeDir(t)
+	root, _ := fakeTalos(t, "0")
+	stub(t, "talosctl", "exec sleep 20")
+	env := envOf(t, root)
+	_, err := Kubeconfig(context.Background(), env, "t", clusterFolder(t, env), Once(100*time.Millisecond))
+	if err == nil || !strings.HasSuffix(err.Error(), "asked 1 times: talosctl did not answer in time") {
+		t.Errorf("got %v", err)
+	}
+}
+
 func TestTheKubeconfigRequestNamesTheControlPlaneThatTakesIt(t *testing.T) {
 	tooltest.RuntimeDir(t)
 	root, count := fakeTalos(t, "0")
