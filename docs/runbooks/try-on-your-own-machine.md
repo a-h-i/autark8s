@@ -61,7 +61,7 @@ These commands need your public SSH key, `~/.ssh/id_ed25519.pub`. If you don't h
 autark8s-dev namespace ls
 ```
 
-- Expected: no `try`. If it lists one from your own earlier run of this page, go to [If you stop halfway](#if-you-stop-halfway). If it lists any other, stop and leave it alone: the commands below would use it, and the cleanup would delete what is in it.
+- Expected: no `try`. If it lists one from your own earlier run of this page, go to [If you stop halfway](#if-you-stop-halfway) (if no server exists yet, finish the remaining step 2 commands—running `autark8s-dev namespace up try` first if `try` is listed as `creating`—or remove `try` and start step 2 again). If it lists any other, stop and leave it alone: the commands below would use it, and the cleanup would delete what is in it.
 
 This makes the Git repository and the bucket, then the server, from an ordinary Debian image as a rented one would:
 

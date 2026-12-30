@@ -110,7 +110,7 @@ Items 1 and 2 hold within 5 minutes of the apply's end. Until then, run a comman
    autark8s cluster sync <cluster>
    ```
 
-   - Expected: `<cluster> matches its topology: nothing changed`. If it asks to make changes instead, answer no and **stop**.
+   - Expected: `<cluster> matches its topology: nothing changed`. If it asks to make changes instead, answer no and **stop**. Where the nodes run an older version than `kubernetes_version`, this sync offers the [Kubernetes upgrade](../../procedures/upgrade-kubernetes.md).
 
 Last, inspect the cluster's health: deployments, pods and the rest, across the cluster. A pod on the new control plane can take a few minutes more to start.
 

@@ -90,7 +90,7 @@ It shows the storage plan, then what else would change, and asks. **It can erase
 
 ## 4. Bring each cluster back
 
-With a [Kubernetes upgrade](../procedures/upgrade-kubernetes.md) still to be run or stopped halfway, a VM the cluster's next sync creates joins on the file's version, and across a minor the sync can [refuse](../../design/kubernetes-upgrades.md#what-sync-holds) the plan. If a control plane still runs, set `kubernetes_version` back to what the last sync applied and commit it before its next sync; if the sync refuses, set the version it says to set. Once the cluster is whole, set it forward again and run the upgrade. With no control plane left, leave `kubernetes_version` at the version the upgrade was going to: a kubelet must not be newer than an API server. This was not run.
+With a [Kubernetes upgrade](../procedures/upgrade-kubernetes.md) still to be run or stopped halfway, a VM the cluster's next sync creates joins on the file's version, and across a minor the sync can [refuse](../../design/kubernetes-upgrades.md#what-sync-does-with-a-version) the plan. If a control plane still runs, set `kubernetes_version` back to what the last sync applied and commit it before its next sync; if the sync refuses, set the version it says to set. Once the cluster is whole, set it forward again and sync, which upgrades. With no control plane left, leave `kubernetes_version` at the version the upgrade was going to: a kubelet must not be newer than an API server. This was not run.
 
 What is left of the cluster's control planes, not counting one you moved?
 
