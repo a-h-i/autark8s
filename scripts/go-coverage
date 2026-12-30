@@ -3,8 +3,8 @@
 # License, v. 2.0. If a copy of the MPL was not distributed with this
 # file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-# Usage: scripts/go-coverage <area> <module folder> [--without <package folder> | --only <package folder>]
-# --without leaves out one package's tests, a suite with a task of its own. --only runs that package's tests alone, with
+# Usage: scripts/go-coverage <area> <module folder> [--race] [--without <package folder> | --only <package folder>]
+# --race runs the tests under Go's race detector, which needs a C compiler, with no coverage and no minimum. --without leaves out one package's tests, a suite with a task of its own. --only runs that package's tests alone, with
 # no coverage and no minimum.
 #
 # Runs the Go module's tests, writes its line coverage to .cache/coverage/<area>.lcov and holds it to the area's
@@ -13,10 +13,21 @@
 # Writes how long the packages and the slowest tests took to .cache/coverage/<area>.times.md, passed or failed.
 # Prints a line for each package; when it fails, also the output of each failed test and, last, their names.
 set -euo pipefail
-(($# == 2)) || (($# == 4)) && [[ ${3:---only} == --@(only|without) ]] || {
-  echo "usage: scripts/go-coverage <area> <module folder> [--without <package folder> | --only <package folder>]" >&2; exit 2
+usage() {
+  echo "usage: scripts/go-coverage <area> <module folder> [--race] [--without <package folder> | --only <package folder>]" >&2
+  exit 2
 }
-area=$1 dir=$2 mode=${3:-} suite=${4:-}
+(($# >= 2)) || usage
+area=$1 dir=$2 race=()
+shift 2
+if [[ ${1:-} == --race ]]; then
+  race=(-race)
+  shift
+  # The detector sleeps a second as each process ends, and tests start their test binary as a fake tool many times.
+  export GORACE=atexit_sleep_ms=0
+fi
+(($# == 0)) || { (($# == 2)) && [[ $1 == --@(only|without) ]]; } || usage
+mode=${1:-} suite=${2:-}
 scripts=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
 # For the go runs that tests start too: go's `git status`, to stamp a binary, reads the whole checkout.
 export GOFLAGS=-buildvcs=false
@@ -75,13 +86,15 @@ if [[ $mode == --only ]]; then
   run=("./$suite")
 else
   packages=$(cd "$dir" && go list ./...)
-  measured=$(grep -Ev "^$module/tests(/|\$)" <<<"$packages" | paste -sd, -)
   mapfile -t run < <(grep -Fxv -- "$module/$suite" <<<"$packages")
-  cover=(-coverpkg="$measured" -coverprofile="$work/profile")
+  if ((${#race[@]} == 0)); then
+    measured=$(grep -Ev "^$module/tests(/|\$)" <<<"$packages" | paste -sd, -)
+    cover=(-coverpkg="$measured" -coverprofile="$work/profile")
+  fi
 fi
 # -count=1: mise decides when the tests run, and a pass of go's own cache would hide from the trace what they read.
 status=0
-(cd "$dir" && go test -json -timeout 40m -count=1 ${cover[@]+"${cover[@]}"} "${run[@]}") \
+(cd "$dir" && go test ${race[@]+"${race[@]}"} -json -timeout 40m -count=1 ${cover[@]+"${cover[@]}"} "${run[@]}") \
   | tee "$work/events" | jq --unbuffered -r '
     select(.Test == null and (.Action == "pass" or .Action == "fail"))
     | "\(if .Action == "pass" then "ok  " else "FAIL" end) \(.Package) \(.Elapsed)s"' || status=$?
@@ -90,7 +103,7 @@ if ((status)); then
   jq -rn "$failures" "$work/events"
   exit 1
 fi
-[[ $mode != --only ]] || exit 0
+[[ $mode != --only ]] && ((${#race[@]} == 0)) || exit 0
 
 # A profile line is `<file>:<line>.<column>,<line>.<column> <statements> <count>`, once for each test binary.
 awk -v module="$module" -v dir="$dir" '

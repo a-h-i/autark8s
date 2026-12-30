@@ -111,6 +111,33 @@ suite() {
   [[ $output == *"ok   example.com/m/tests/s"* ]]
 }
 
+# race: a package whose one test passes, and has two goroutines that write one variable.
+race() {
+  mkdir -p m/r
+  printf 'package r\n\nimport (\n\t"sync"\n\t"testing"\n)\n\nfunc TestRacy(t *testing.T) {\n\tvar n int\n\tvar wait sync.WaitGroup\n\twait.Add(2)\n\tfor range 2 {\n\t\tgo func() { defer wait.Done(); n++ }()\n\t}\n\twait.Wait()\n}\n' >m/r/r_test.go
+}
+
+@test "--race fails on a data race, with its report" {
+  module
+  race
+  run scripts/go-coverage s m --race
+  [ "$status" -eq 1 ]
+  [[ $output == *"WARNING: DATA RACE"* && $output == *"Failed:"*"example.com/m/r TestRacy"* ]]
+}
+
+@test "--race passes with no coverage and no minimum for its area, and leaves out a suite or runs it alone" {
+  module
+  suite
+  run scripts/go-coverage s m --race --without tests/s
+  [ "$status" -eq 0 ]
+  [[ $output == *"ok   example.com/m/a "* && $output != *"coverage:"* ]]
+  [ ! -e .cache/coverage/s.lcov ]
+  race
+  run scripts/go-coverage s m --race --only tests/s
+  [ "$status" -eq 1 ]
+  [[ $output == *"the suite ran"* && $output != *"DATA RACE"* ]]
+}
+
 @test "a failing test fails the run and leaves no coverage file, an earlier one neither" {
   module
   mkdir -p .cache/coverage
