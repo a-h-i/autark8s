@@ -119,21 +119,20 @@ func TestAnEmptiedMapOrListUnderACommentedKeyReadsBack(t *testing.T) {
 	}
 }
 
-const shared = `base: &base
-  k: v
-  deep: {d: 1}
-second: &second {k: other, s: 2}
-alias: *base
-merged:
-  <<: *base
-  own: 1
-both:
-  <<: [*base, *second]
-nested:
-  <<: {<<: *second}
-list: &list [*base]
-again: *list
-`
+const shared = "base: &base\n" +
+	"  k: v\n" +
+	"  deep: {d: 1}\n" +
+	"second: &second {k: other, s: 2}\n" +
+	"alias: *base\n" +
+	"merged:\n" +
+	"  <<: *base\n" +
+	"  own: 1\n" +
+	"both:\n" +
+	"  <<: [*base, *second]\n" +
+	"nested:\n" +
+	"  <<: {<<: *second}\n" +
+	"list: &list [*base]\n" +
+	"again: *list\n"
 
 func TestGetSeesThroughAliasesAndMergesWhatDecodeSees(t *testing.T) {
 	doc := parse(t, shared).Docs()[0]
