@@ -47,7 +47,7 @@ func TestAKustomizationThatCannotTakeItsEntryIsRefusedWithThePlan(t *testing.T) 
 		root := rootsProject(t)
 		withRoots(t, root, "trust/root.pem")
 		write(t, root, file, text)
-		if _, err := For(root, "t", nil); err == nil || !strings.Contains(err.Error(), file) {
+		if _, err := forCluster(root, "t", nil); err == nil || !strings.Contains(err.Error(), file) {
 			t.Errorf("%s: got %v", file, err)
 		}
 	}
@@ -73,7 +73,7 @@ func TestAPlanWritesNothingOverAFileThatChangedSinceItWasRead(t *testing.T) {
 			sync(t, root)
 			setNodes(t, root, "w1: { host: h1, storage_pool: fast, data_disks: { data: {} } }")
 			withRoots(t, root, "trust/root.pem")
-			p, err := For(root, "t", nil)
+			p, err := forCluster(root, "t", nil)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -98,7 +98,7 @@ func TestTwoFilesToChangeThatAreOneRefuseThePlan(t *testing.T) {
 		t.Fatal(err)
 	}
 	withRoots(t, root, "trust/root.pem")
-	p, err := For(root, "t", nil)
+	p, err := forCluster(root, "t", nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -118,7 +118,7 @@ func TestTheReferenceProjectsFilesAreNotRewrittenForTheirForm(t *testing.T) {
 		t.Fatalf("clusters %v, %v", clusters, err)
 	}
 	for _, cluster := range clusters {
-		p, err := For(root, cluster, nil)
+		p, err := forCluster(root, cluster, nil)
 		if err != nil {
 			t.Fatal(err)
 		}

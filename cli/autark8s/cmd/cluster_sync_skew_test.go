@@ -15,6 +15,7 @@ import (
 
 	"github.com/a-h-i/autark8s/cli/autark8s/cmd/interact"
 	"github.com/a-h-i/autark8s/cli/internal/release"
+	"github.com/a-h-i/autark8s/cli/internal/topology/topologytest"
 	"github.com/a-h-i/autark8s/cli/internal/upgrade"
 )
 
@@ -106,8 +107,8 @@ func (p skewProject) topology(t *testing.T, version string, names ...string) {
 			workers += line
 		}
 	}
-	p.write(t, "topology/clusters/ci.yaml", "name: ci\nid: 1\napi_hostname: api.ci.infra.example.com\nkubernetes_version: "+version+
-		"\nnode_pools:\n  controlplane:\n    role: controlplane\n    nodes:\n"+cps+"  workers:\n    role: worker\n    nodes:\n"+workers)
+	p.write(t, "topology/clusters/ci.yaml", topologytest.Cluster(t, "name: ci\nid: 1\napi_hostname: api.ci.infra.example.com\nkubernetes_version: "+version+
+		"\nnode_pools:\n  controlplane:\n    role: controlplane\n    nodes:\n"+cps+"  workers:\n    role: worker\n    nodes:\n"+workers))
 	if _, err := p.sync(t, noTerminal(), "--files-only"); err != nil {
 		t.Fatal(err)
 	}

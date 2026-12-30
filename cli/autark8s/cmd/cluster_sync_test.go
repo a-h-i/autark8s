@@ -8,6 +8,7 @@ import (
 	"context"
 	"errors"
 	"io"
+	"maps"
 	"os"
 	"path/filepath"
 	"slices"
@@ -16,12 +17,13 @@ import (
 
 	"github.com/a-h-i/autark8s/cli/autark8s/cmd/interact"
 	"github.com/a-h-i/autark8s/cli/internal/tool/tooltest"
+	"github.com/a-h-i/autark8s/cli/internal/topology/topologytest"
 )
 
 const (
 	syncedFolder  = "kubernetes/ci/controllers/generated/"
 	noDisk        = "cp-1: { host: h6, storage_pool: vms, ip_last_octet: 10 }"
-	oneDisk       = "cp-1: { host: h6, storage_pool: vms, ip_last_octet: 10, data_disks: { data: { size_gib: 10, storage_pool: vms } } }"
+	oneDisk       = "cp-1: { host: h6, storage_pool: vms, ip_last_octet: 10, data_disks: { data: { gib: 10, storage_pool: vms } } }"
 	volumesOfOne  = `{"items":[{"metadata":{"name":"pvc-1"},"spec":{"nodeName":"cp-1"}}]}`
 	filesOnlyHint = "`autark8s cluster sync ci --files-only` writes them without OpenTofu"
 	dryRunMessage = "dry run: nothing changed; pass --apply to make the change"
@@ -66,7 +68,7 @@ exit "$(cat `+p.answers+`/$name 2>/dev/null || echo 0)"
 	if err != nil {
 		t.Fatal(err)
 	}
-	p.write(t, "topology/hosts/h6.yaml", "address: 203.0.113.6\n"+string(host))
+	p.write(t, "topology/hosts/h6.yaml", string(host))
 	p.write(t, "kubernetes/ci/controllers/kustomization.yaml", "kind: Kustomization\nresources:\n  - ours\n")
 	p.write(t, "talos/ci/secrets.sops.yaml", "{}\n")
 	p.write(t, "talos/ci/kubernetes-ca.crt", "x")
@@ -106,7 +108,7 @@ func (p syncProject) stubbed(t *testing.T, name string) string {
 
 func (p syncProject) setNode(t *testing.T, node string) {
 	t.Helper()
-	p.write(t, "topology/clusters/ci.yaml", "name: ci\nid: 7\napi_hostname: api.ci.infra.example.com\ntelemetry: { signals: [] }\nnode_pools:\n  controlplane:\n    role: controlplane\n    nodes:\n      "+node+"\n")
+	p.write(t, "topology/clusters/ci.yaml", topologytest.Cluster(t, "name: ci\nid: 7\napi_hostname: api.ci.infra.example.com\ntelemetry: { signals: [] }\nnode_pools:\n  controlplane:\n    role: controlplane\n    nodes:\n      "+node+"\n"))
 }
 
 // sync runs cluster sync ci with args and fails the test when the run left anything in its private folder.
@@ -380,8 +382,6 @@ func TestSyncNamesEachVolumeThePlanDeletesBeforeItApplies(t *testing.T) {
 		deletesTitle      = "this deletes volumes of ci:\n"
 		replacesTitle     = "this replaces volumes of ci:\n"
 	)
-	// A replaced system disk makes its node again, so sync asks the others, and none here answers.
-	remade := map[string]bool{"created before it deletes": true, "a replaced control plane": true}
 	for name, c := range map[string]struct {
 		changes []string
 		says    string
@@ -412,10 +412,8 @@ func TestSyncNamesEachVolumeThePlanDeletesBeforeItApplies(t *testing.T) {
 			p := newSyncProject(t, noDisk)
 			p.answer(t, "plan", "2")
 			p.answer(t, "plan.json", `{"format_version":"1.2","resource_changes":[`+strings.Join(c.changes, ",")+`]}`)
-			shows := manualDNS + "THE PLAN\n"
-			if remade[name] {
-				shows += "could not read the Kubernetes version of any node of ci: this plan is not checked against it.\n"
-			}
+			// Sync asks the nodes for their version, and none here answers.
+			shows := manualDNS + "THE PLAN\ncould not read the Kubernetes version of any node of ci: this plan is not checked against it.\n"
 			out, err := p.sync(t, noTerminal())
 			if err != nil || out != shows+c.says+dryRunMessage+"\n" {
 				t.Errorf("the dry run: %v:\n%s", err, out)
@@ -600,5 +598,42 @@ func TestSyncThatCannotReadTheCAFailsBeforeAnyPlanAndNamesTheBundle(t *testing.T
 	out, err = p.sync(t, noTerminal())
 	if err == nil || !strings.Contains(out+err.Error(), "talos/ci/secrets.sops.yaml") || len(p.allCalls(t)) != 0 {
 		t.Errorf("no bundle: %v, %s, ran %v", err, out, p.allCalls(t))
+	}
+}
+
+func TestSyncRefusesAFaultInWhatTheClusterRefersToBeforeItDoesAnything(t *testing.T) {
+	for name, c := range map[string]struct{ file, was, is, says string }{
+		"a VM on an unlisted host": {"topology/clusters/ci.yaml", "hosts: [h6]", "hosts: [h5]", "topology/clusters/ci.yaml: a VM is on a host that hosts does not list: cp-1 on h6"},
+		"no Kubernetes version":    {"topology/clusters/ci.yaml", "kubernetes_version:", "# kubernetes_version:", "topology/clusters/ci.yaml:\n  - at '': missing property 'kubernetes_version'"},
+		"a field nothing reads":    {"topology/hosts/h6.yaml", "reserve_mib: 0", "reserve_mib: none", "topology/hosts/h6.yaml:\n  - at '/reserve_mib'"},
+		"an unknown setting":       {"autark8s.yaml", "repo:", "repos: {}\nrepo:", "autark8s.yaml:\n  - at '': additional properties 'repos' not allowed"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			p := newSyncProject(t, noDisk)
+			text := p.read(t, c.file)
+			if !strings.Contains(text, c.was) {
+				t.Fatalf("%s does not hold %q:\n%s", c.file, c.was, text)
+			}
+			p.write(t, c.file, strings.Replace(text, c.was, c.is, 1))
+			before := projectTree(t, p.root)
+			for _, args := range [][]string{{"--check"}, {"--files-only"}, {"--apply"}} {
+				_, err := p.sync(t, noTerminal(), args...)
+				if err == nil || !strings.Contains(err.Error(), c.says) || len(p.allCalls(t)) > 0 {
+					t.Errorf("%v: %v, ran %v; want %q and no tool", args, err, p.allCalls(t), c.says)
+				}
+			}
+			if !maps.Equal(before, projectTree(t, p.root)) {
+				t.Error("a refused sync changed the project")
+			}
+		})
+	}
+}
+
+func TestSyncWarnsOnceOfAFaultItDoesNotUse(t *testing.T) {
+	p := newSyncProject(t, noDisk)
+	p.write(t, "topology/vswitches/storage.yaml", "name: storage\nvlan: none\nclusters: {}\n")
+	out, err := p.sync(t, noTerminal(), "--files-only")
+	if err != nil || strings.Count(out, "warning: ") != 1 || !strings.Contains(out, "topology/vswitches/storage.yaml") {
+		t.Errorf("%v:\n%s", err, out)
 	}
 }

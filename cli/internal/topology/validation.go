@@ -95,7 +95,12 @@ func Validate(path string, raw []byte) (map[string]any, error) {
 	if !SchemaFile(path) {
 		return nil, fmt.Errorf("%s: no schema", path)
 	}
-	doc, err := validate(path, raw, schemas[filepath.Dir(path)])
+	return validateWhole(path, raw, schemas[filepath.Dir(path)])
+}
+
+// validateWhole is validate with the rules on the whole file that no schema can hold.
+func validateWhole(path string, raw []byte, schema func() (*jsonschema.Schema, error)) (map[string]any, error) {
+	doc, err := validate(path, raw, schema)
 	var refused *NameError
 	if err != nil && (doc == nil || !errors.As(err, &refused)) {
 		return nil, err

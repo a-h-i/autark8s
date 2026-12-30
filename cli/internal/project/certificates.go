@@ -8,13 +8,9 @@ import (
 	"encoding/json"
 	"fmt"
 	"maps"
-	"os"
-	"path/filepath"
 	"regexp"
 	"slices"
 	"sync"
-
-	"gopkg.in/yaml.v3"
 
 	"github.com/a-h-i/autark8s/cli/internal/check/home"
 	"github.com/a-h-i/autark8s/cli/internal/trustroots"
@@ -86,22 +82,26 @@ var loadCertificatePatterns = sync.OnceValues(func() (certificatePatterns, error
 
 // ReadCertificates reads and validates certificates from autark8s.yaml. An omitted section returns an empty value.
 func ReadCertificates(root string) (Certificates, error) {
-	raw, err := os.ReadFile(filepath.Join(root, File))
+	settings, err := openSettings(root)
 	if err != nil {
 		return Certificates{}, err
 	}
-	docs, err := yamledit.Decode(raw)
-	if err != nil {
-		return Certificates{}, fmt.Errorf("%s: %w", filepath.Join(root, File), err)
-	}
-	if len(docs) == 0 || len(docs[0].Content) == 0 {
+	return ParseCertificates(root, settings)
+}
+
+// ParseCertificates is ReadCertificates for the settings, the value of the project file of the project at root.
+func ParseCertificates(root string, settings *yamledit.Node) (Certificates, error) {
+	section := settings.Get("certificates")
+	if !section.Exists() {
 		return Certificates{}, nil
 	}
-	certsNode := yamledit.Get(docs[0].Content[0], "certificates")
-	if certsNode == nil {
-		return Certificates{}, nil
+	var stated any
+	err := section.Decode(&stated)
+	var certs Certificates
+	var caRoots map[string]any
+	if err == nil {
+		certs, caRoots, err = parseCertificates(stated)
 	}
-	certs, caRoots, err := parseCertificates(certsNode)
 	if err != nil {
 		return Certificates{}, fmt.Errorf("%s: %w", File, err)
 	}
@@ -119,31 +119,29 @@ func ReadCertificates(root string) (Certificates, error) {
 	return certs, nil
 }
 
-func parseCertificates(node *yaml.Node) (Certificates, map[string]any, error) {
-	node = yamledit.Deref(node)
-	if node == nil || node.Kind != yaml.MappingNode {
+// parseCertificates gives the issuers of the section, and the ca_roots of each that states them.
+func parseCertificates(stated any) (Certificates, map[string]any, error) {
+	section, ok := stated.(map[string]any)
+	if !ok {
 		return Certificates{}, nil, fmt.Errorf("certificates: must be a mapping")
 	}
-	var issuersNode *yaml.Node
-	for i := 0; i+1 < len(node.Content); i += 2 {
-		key := node.Content[i].Value
+	for _, key := range slices.Sorted(maps.Keys(section)) {
 		if key != "issuers" {
 			return Certificates{}, nil, fmt.Errorf("certificates.%s: unknown setting", key)
 		}
-		issuersNode = yamledit.Deref(node.Content[i+1])
 	}
-	if issuersNode == nil || issuersNode.Kind != yaml.MappingNode || len(issuersNode.Content) == 0 {
+	entries, _ := section["issuers"].(map[string]any)
+	if len(entries) == 0 {
 		return Certificates{}, nil, fmt.Errorf("certificates.issuers: must be a non-empty mapping")
 	}
 	patterns, err := loadCertificatePatterns()
 	if err != nil {
 		return Certificates{}, nil, err
 	}
-	issuers := make(map[string]CertificateIssuer, len(issuersNode.Content)/2)
+	issuers := make(map[string]CertificateIssuer, len(entries))
 	caRoots := map[string]any{}
-	for i := 0; i+1 < len(issuersNode.Content); i += 2 {
-		name := issuersNode.Content[i].Value
-		issuer, roots, err := parseCertificateIssuer(name, issuersNode.Content[i+1], patterns)
+	for _, name := range slices.Sorted(maps.Keys(entries)) {
+		issuer, roots, err := parseCertificateIssuer(name, entries[name], patterns)
 		if err != nil {
 			return Certificates{}, nil, err
 		}
@@ -155,7 +153,7 @@ func parseCertificates(node *yaml.Node) (Certificates, map[string]any, error) {
 	return Certificates{Issuers: issuers}, caRoots, nil
 }
 
-func parseCertificateIssuer(name string, node *yaml.Node, patterns certificatePatterns) (CertificateIssuer, any, error) {
+func parseCertificateIssuer(name string, stated any, patterns certificatePatterns) (CertificateIssuer, any, error) {
 	prefix := "certificates.issuers." + name
 	if !dnsLabel.MatchString(name) {
 		return CertificateIssuer{}, nil, fmt.Errorf("%s: an issuer name is lower-case letters, digits and dashes (1-63 characters)", prefix)
@@ -163,72 +161,57 @@ func parseCertificateIssuer(name string, node *yaml.Node, patterns certificatePa
 	if name == ReservedIssuer {
 		return CertificateIssuer{}, nil, fmt.Errorf("%s: %q is reserved for the self-signed issuer", prefix, ReservedIssuer)
 	}
-	node = yamledit.Deref(node)
-	if node == nil || node.Kind != yaml.MappingNode || len(node.Content) == 0 {
+	mechanisms, _ := stated.(map[string]any)
+	switch len(mechanisms) {
+	case 0:
 		return CertificateIssuer{}, nil, fmt.Errorf("%s: must declare one mechanism (acme)", prefix)
-	}
-	if len(node.Content) != 2 {
+	case 1:
+	default:
 		return CertificateIssuer{}, nil, fmt.Errorf("%s: must declare exactly one mechanism (acme)", prefix)
 	}
-	mech := node.Content[0].Value
-	if mech != "acme" {
-		return CertificateIssuer{}, nil, fmt.Errorf("%s.%s: unknown issuer mechanism (expected acme)", prefix, mech)
+	fields, ok := mechanisms["acme"]
+	if !ok {
+		return CertificateIssuer{}, nil, fmt.Errorf("%s.%s: unknown issuer mechanism (expected acme)", prefix, slices.Collect(maps.Keys(mechanisms))[0])
 	}
-	acme, roots, err := parseACMEIssuer(prefix+".acme", node.Content[1], patterns)
+	acme, roots, err := parseACMEIssuer(prefix+".acme", fields, patterns)
 	if err != nil {
 		return CertificateIssuer{}, nil, err
 	}
 	return CertificateIssuer{ACME: acme}, roots, nil
 }
 
-func parseACMEIssuer(prefix string, node *yaml.Node, patterns certificatePatterns) (*ACMEIssuer, any, error) {
-	node = yamledit.Deref(node)
-	if node == nil || node.Kind != yaml.MappingNode {
+func parseACMEIssuer(prefix string, stated any, patterns certificatePatterns) (*ACMEIssuer, any, error) {
+	fields, ok := stated.(map[string]any)
+	if !ok {
 		return nil, nil, fmt.Errorf("%s: must be a mapping", prefix)
 	}
-	fields := map[string]*yaml.Node{}
-	for i := 0; i+1 < len(node.Content); i += 2 {
-		key := node.Content[i].Value
+	for _, key := range slices.Sorted(maps.Keys(fields)) {
 		if key != "server" && key != "email" && key != "challenge" && key != "ca_roots" {
 			return nil, nil, fmt.Errorf("%s.%s: unknown setting", prefix, key)
 		}
-		fields[key] = node.Content[i+1]
 	}
-	server, ok := stringScalar(fields["server"])
+	server, ok := fields["server"].(string)
 	if !ok || !patterns.server.MatchString(server) {
 		return nil, nil, fmt.Errorf("%s.server: must be an https:// URL without userinfo, query, fragment, quotes, whitespace or $", prefix)
 	}
 	var email string
-	if node, present := fields["email"]; present {
-		var ok bool
-		email, ok = stringScalar(node)
+	if value, present := fields["email"]; present {
+		email, ok = value.(string)
 		if !ok || !patterns.email.MatchString(email) {
 			return nil, nil, fmt.Errorf("%s.email: must be an email address without quotes, whitespace or $", prefix)
 		}
 	}
-	challenge, ok := stringScalar(fields["challenge"])
-	if !ok || challenge != "dns01" {
+	if fields["challenge"] != "dns01" {
 		return nil, nil, fmt.Errorf("%s.challenge: must be dns01", prefix)
 	}
 	var caRoots any
-	if node, present := fields["ca_roots"]; present {
-		node = yamledit.Deref(node)
-		if node == nil || node.Kind != yaml.SequenceNode || len(node.Content) == 0 {
+	if value, present := fields["ca_roots"]; present {
+		if list, _ := value.([]any); len(list) == 0 {
 			return nil, nil, fmt.Errorf("%s.ca_roots must be a list of paths", prefix)
 		}
-		if err := node.Decode(&caRoots); err != nil {
-			return nil, nil, fmt.Errorf("%s.ca_roots: %w", prefix, err)
-		}
+		caRoots = value
 	}
-	return &ACMEIssuer{Server: server, Email: email, Challenge: challenge}, caRoots, nil
-}
-
-func stringScalar(node *yaml.Node) (string, bool) {
-	node = yamledit.Deref(node)
-	if node == nil || node.Kind != yaml.ScalarNode || node.Tag != "!!str" {
-		return "", false
-	}
-	return node.Value, true
+	return &ACMEIssuer{Server: server, Email: email, Challenge: "dns01"}, caRoots, nil
 }
 
 // Names returns the declared issuer names in sorted order.

@@ -10,6 +10,7 @@ import (
 	"os"
 	"path/filepath"
 
+	"github.com/a-h-i/autark8s/cli/internal/model"
 	"github.com/a-h-i/autark8s/cli/internal/project"
 	"github.com/a-h-i/autark8s/cli/internal/topology"
 )
@@ -26,17 +27,10 @@ type domain struct {
 	certs                   project.Certificates
 }
 
-// readDomain reads dns.infra.zone and certificates.issuers.letsencrypt-dns01.acme.email, and refuses a project that
-// states no zone, has invalid certificates, or whose dns-vars.yaml still sets what they state.
-func readDomain(root string, c topology.Cluster) (domain, error) {
-	d, err := project.ReadDNS(root)
-	if err != nil {
-		return domain{}, err
-	}
-	certs, err := project.ReadCertificates(root)
-	if err != nil {
-		return domain{}, err
-	}
+// readDomain takes dns.infra.zone and certificates.issuers.letsencrypt-dns01.acme.email from the settings, and refuses a
+// project that states no zone, or whose dns-vars.yaml still sets what they state.
+func readDomain(root string, c topology.Cluster, settings model.UsedSettings) (domain, error) {
+	d, certs := settings.DNS, settings.Certificates
 	handSet, err := readDNSVars(root)
 	if err != nil {
 		return domain{}, err

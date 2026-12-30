@@ -17,8 +17,6 @@ import (
 	"slices"
 	"strings"
 	"unicode/utf8"
-
-	"gopkg.in/yaml.v3"
 )
 
 const settingsFile = "autark8s.yaml"
@@ -28,23 +26,6 @@ var (
 	wholeEnd   = regexp.MustCompile(`^-----END ([^-]+)-----$`)
 	base64Body = regexp.MustCompile(`^[A-Za-z0-9+/]+(=|==)?$`)
 )
-
-// Read gives the certificates of every file trust.roots lists in the project at root, in order, as PEM; nil when omitted.
-func Read(root string) ([]byte, error) {
-	raw, err := os.ReadFile(filepath.Join(root, settingsFile))
-	if err != nil {
-		return nil, err
-	}
-	var doc struct {
-		Trust struct {
-			Roots any `yaml:"roots"`
-		} `yaml:"trust"`
-	}
-	if err := yaml.Unmarshal(raw, &doc); err != nil {
-		return nil, fmt.Errorf("%s: %w", filepath.Join(root, settingsFile), err)
-	}
-	return Bundle(root, "trust.roots", doc.Trust.Roots)
-}
 
 // Bundle reads and X.509-validates the PEM files in list for field, relative to root; nil when list is nil.
 func Bundle(root, field string, list any) ([]byte, error) {

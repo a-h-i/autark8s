@@ -91,6 +91,7 @@ func unsetCommand() *cobra.Command {
 // clusterPlan is a cluster on Flux, with the files the new ingest entails for it.
 type clusterPlan struct {
 	name  string
+	used  *model.Resolved
 	files entail.Plan
 }
 
@@ -116,12 +117,20 @@ func change(cmd *cobra.Command, to project.Ingest) error {
 		return err
 	}
 	from, was, is := ingest.From, ingest.Was, ingest.Is
-	report.Elsewhere(cmd.ErrOrStderr(), p)
-	clusters, shared, err := plan(cmd, env, to)
+	clusters, err := plan(cmd, env, p)
 	if err != nil {
 		return err
 	}
-	writers, err := entail.ForWriters(cmd.Context(), env, to)
+	report.Elsewhere(cmd.ErrOrStderr(), p)
+	shared, err := entail.ForSettings(root, to, is)
+	if err != nil {
+		return err
+	}
+	var all []topology.Cluster
+	if len(clusters) > 0 {
+		all = clusters[0].used.Clusters
+	}
+	writers, err := entail.ForWriters(cmd.Context(), env, to, all)
 	if err != nil {
 		return err
 	}
@@ -192,11 +201,19 @@ func change(cmd *cobra.Command, to project.Ingest) error {
 	return left(cmd, root, to, clusters)
 }
 
-// plan is what the ingest changes in every cluster on Flux and in the shared settings. It reports every cluster that stops it.
-func plan(cmd *cobra.Command, env tool.Env, to project.Ingest) ([]clusterPlan, entail.Plan, error) {
+func resolve(p *model.Project, cluster string) (*model.Resolved, error) {
+	c, err := p.Cluster(cluster)
+	if err != nil {
+		return nil, err
+	}
+	return c.Resolve()
+}
+
+// plan is what the changed ingest changes in every cluster on Flux. It reports every cluster that stops it.
+func plan(cmd *cobra.Command, env tool.Env, p *model.Project) ([]clusterPlan, error) {
 	entries, err := topology.EntryFiles(env.Root())
 	if err != nil {
-		return nil, entail.Plan{}, err
+		return nil, err
 	}
 	var clusters []clusterPlan
 	var stops []string
@@ -204,24 +221,32 @@ func plan(cmd *cobra.Command, env tool.Env, to project.Ingest) ([]clusterPlan, e
 		if _, err := os.Stat(topology.ClusterFile(env.Root(), e.Cluster)); errors.Is(err, os.ErrNotExist) {
 			continue
 		}
-		var files entail.Plan
-		c, err := dns.Read(cmd.Context(), env, e.Cluster)
-		if err == nil {
-			files, err = entail.ForIngest(env.Root(), e.Cluster, c.Bridge(), to)
-		}
+		c, err := planCluster(cmd, env, p, e.Cluster)
 		if err != nil {
 			if !slices.Contains(stops, err.Error()) {
 				stops = append(stops, err.Error())
 			}
 			continue
 		}
-		clusters = append(clusters, clusterPlan{e.Cluster, files})
+		clusters = append(clusters, c)
 	}
 	if len(stops) > 0 {
-		return nil, entail.Plan{}, errors.New(strings.Join(stops, "\n") + "\nnothing changed")
+		return nil, errors.New(strings.Join(stops, "\n") + "\nnothing changed")
 	}
-	shared, err := entail.ForSettings(env.Root(), to)
-	return clusters, shared, err
+	return clusters, nil
+}
+
+func planCluster(cmd *cobra.Command, env tool.Env, p *model.Project, cluster string) (clusterPlan, error) {
+	used, err := resolve(p, cluster)
+	if err != nil {
+		return clusterPlan{}, err
+	}
+	d, err := dns.For(cmd.Context(), env, used)
+	if err != nil {
+		return clusterPlan{}, err
+	}
+	files, err := entail.For(used, d.Bridge())
+	return clusterPlan{cluster, used, files}, err
 }
 
 func plans(clusters []clusterPlan) []entail.Plan {

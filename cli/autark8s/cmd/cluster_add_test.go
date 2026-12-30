@@ -19,6 +19,7 @@ import (
 	"github.com/a-h-i/autark8s/cli/autark8s/cmd/interact"
 	"github.com/a-h-i/autark8s/cli/internal/project"
 	"github.com/a-h-i/autark8s/cli/internal/release"
+	"github.com/a-h-i/autark8s/cli/internal/topology/topologytest"
 )
 
 // projectTree lists every file and folder under root, with each file's content.
@@ -47,7 +48,7 @@ func TestClusterAddThatCannotRenderWritesNothingAndCanBeRunAgain(t *testing.T) {
 	root := clusterProject(t)
 	two := filepath.Join(root, "topology", "vswitches")
 	for _, name := range []string{"one", "two"} {
-		writeFile(t, filepath.Join(two, name+".yaml"), "name: "+name+"\nclusters:\n  ci: {}\n")
+		writeFile(t, filepath.Join(two, name+".yaml"), "name: "+name+"\nclusters:\n  ci: { addresses: [] }\n")
 	}
 	args := append([]string{"--project", root}, clusterArgs("ci", "--modules", "../m", "--tag", "v0.0.1")...)
 	before := projectTree(t, root)
@@ -178,7 +179,7 @@ func clusterProject(t *testing.T) string {
 	if _, err := run(t, "--project", root, "host", "add", "host-1", "--address", "198.51.100.10", "--region", "fsn1.hetzner", "--cpus", "4", "--memory-mib", "65536"); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(root, "topology", "hosts", "host-1.yaml"), []byte("name: host-1\naddress: 198.51.100.10\nstorage:\n  volume_groups:\n    vms: { on: a }\n"), 0o644); err != nil {
+	if err := os.WriteFile(filepath.Join(root, "topology", "hosts", "host-1.yaml"), []byte(topologytest.Host(t, "name: host-1\naddress: 198.51.100.10\nstorage:\n  volume_groups:\n    vms: { on: a }\n")), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	return root

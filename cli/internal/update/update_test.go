@@ -26,6 +26,7 @@ import (
 	"github.com/a-h-i/autark8s/cli/autark8s/cmd"
 	"github.com/a-h-i/autark8s/cli/internal/buildinfo"
 	"github.com/a-h-i/autark8s/cli/internal/release"
+	"github.com/a-h-i/autark8s/cli/internal/topology/topologytest"
 	"github.com/a-h-i/autark8s/cli/internal/update"
 )
 
@@ -195,7 +196,7 @@ func buildProject(t *testing.T, root, tools string, clusters ...string) {
 	if err := os.MkdirAll(filepath.Dir(host), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(host, []byte("name: host-1\naddress: 198.51.100.10\nstorage:\n  volume_groups:\n    vms: { on: a }\n"), 0o644); err != nil {
+	if err := os.WriteFile(host, []byte(topologytest.Host(t, "name: host-1\naddress: 198.51.100.10\nstorage:\n  volume_groups:\n    vms: { on: a }\n")), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	for _, tool := range []string{"sops", "talosctl"} {

@@ -20,6 +20,7 @@ import (
 
 	"github.com/a-h-i/autark8s/cli/autark8s/cmd/interact"
 	"github.com/a-h-i/autark8s/cli/internal/release"
+	"github.com/a-h-i/autark8s/cli/internal/topology/topologytest"
 	"github.com/a-h-i/autark8s/cli/internal/update"
 )
 
@@ -151,7 +152,7 @@ func TestEveryCommandNamesFilesRelativeToTheProjectRoot(t *testing.T) {
 		t.Fatal(err)
 	}
 	host := filepath.Join(root, "topology", "hosts", "host-1.yaml")
-	if err := os.WriteFile(host, []byte("name: host-1\nstorage:\n  volume_groups:\n    vms: { on: a }\n"), 0o644); err != nil {
+	if err := os.WriteFile(host, []byte(topologytest.Host(t, "name: host-1\nstorage:\n  volume_groups:\n    vms: { on: a }\n")), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	for _, args := range [][]string{

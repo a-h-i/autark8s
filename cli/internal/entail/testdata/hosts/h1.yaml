@@ -1,7 +1,12 @@
 name: h1
+region: test
+address: 203.0.113.1
+libvirt_uri: qemu+ssh://root@203.0.113.1/system
+reserve_mib: 0
+cpus: { exclusive: [], shared: [0, 1] }
 storage:
   arrays: { mirror: { raid: 1, drives: [hdd-a, hdd-b] } }
-  system: { on: nvme-a, encrypted: true }
+  system: { on: nvme-a, boot_gib: 1, root_gib: 50, encrypted: true, fs: xfs }
   volume_groups:
     vms: { on: nvme-a, encrypted: true }
     fast: { on: nvme-b, encrypted: false }
@@ -9,12 +14,13 @@ storage:
     spin: { on: ssd-a, encrypted: false }
 hardware:
   {
+    memory_mib: 65536,
     drives:
       [
-        { id: hdd-a, type: hdd },
-        { id: hdd-b, type: hdd },
-        { id: nvme-a, type: nvme },
-        { id: nvme-b, type: nvme },
-        { id: ssd-a, type: ssd },
+        { id: hdd-a, capacity_gib: 100, type: hdd, model: test },
+        { id: hdd-b, capacity_gib: 100, type: hdd, model: test },
+        { id: nvme-a, capacity_gib: 100, type: nvme, model: test },
+        { id: nvme-b, capacity_gib: 100, type: nvme, model: test },
+        { id: ssd-a, capacity_gib: 100, type: ssd, model: test },
       ],
   }

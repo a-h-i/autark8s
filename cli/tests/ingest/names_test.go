@@ -41,12 +41,24 @@ func TestSignalListShowsAWrongNameAsABrokenRow(t *testing.T) {
 func TestObservabilitySetListsAWrongNameBesideTheOtherReasons(t *testing.T) {
 	p := newIngestProject(t, []string{"ci", "mon"})
 	p.replaceFile(t, "topology/clusters/ci.yaml", "name: ci", "name: other")
-	writeFile(t, p.path(p.own("mon")), "apiVersion: kustomize.config.k8s.io/v1beta1\nkind: Kustomization\nresources:\n  - ../../autark8s/controllers/topolvm\n")
+	p.replaceFile(t, "topology/clusters/mon.yaml", "name: mon", "name: mon\nmax_pods: 0")
 	p.unchanged(t, func() {
 		_, err := p.says(t, noTerminal(), "observability", "set", "--url", ingestOutside, "--apply")
 		const wrong = "topology/clusters/ci.yaml: name is other, but the file is ci.yaml: correct the one that is wrong\n"
-		if err == nil || !strings.HasPrefix(err.Error(), wrong) || !strings.Contains(err.Error(), "kubernetes/mon/controllers/kustomization.yaml lists ../../autark8s/controllers/topolvm") || !strings.HasSuffix(err.Error(), "\nnothing changed") {
+		if err == nil || !strings.HasPrefix(err.Error(), wrong) || !strings.Contains(err.Error(), "topology/clusters/mon.yaml:\n  - at '/max_pods'") || !strings.HasSuffix(err.Error(), "\nnothing changed") {
 			t.Errorf("got %v", err)
+		}
+	})
+}
+
+func TestAddLGTMRefusesAWrongNameInAnyClusterBeforeItsFirstWrite(t *testing.T) {
+	p := newIngestProject(t, []string{"ci", "mon"})
+	p.hasIngest(t, map[string]any{"cluster": "mon"})
+	p.replaceFile(t, "topology/clusters/ci.yaml", "name: ci", "name: other")
+	p.unchanged(t, func() {
+		_, err := p.says(t, noTerminal(), "cluster", "component", "add", "mon", "app:lgtm")
+		if want := "topology/clusters/ci.yaml: name is other, but the file is ci.yaml: correct the one that is wrong"; err == nil || err.Error() != want {
+			t.Errorf("got %v, want %s", err, want)
 		}
 	})
 }

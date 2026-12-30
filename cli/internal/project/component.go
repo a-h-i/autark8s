@@ -47,8 +47,9 @@ type ComponentFiles struct {
 }
 
 // AddComponent plans adding a component of the platform to the cluster c of the project at root, whose folder under
-// kubernetes/ must be there, and writes nothing. It takes each file it changes from read.
-func AddComponent(read topology.Reader, root string, c topology.Cluster, name string) (ComponentFiles, error) {
+// kubernetes/ must be there, and writes nothing. It takes each file it changes from read, and asks for the ingest when the component
+// needs it.
+func AddComponent(read topology.Reader, root string, c topology.Cluster, ingest func() (Ingest, error), name string) (ComponentFiles, error) {
 	if fact, ok := component.Removed(name); ok {
 		return ComponentFiles{}, fmt.Errorf("%s is not offered: %s", name, instead(fact, c.Name))
 	}
@@ -66,10 +67,11 @@ func AddComponent(read topology.Reader, root string, c topology.Cluster, name st
 		return ComponentFiles{}, err
 	}
 	if name == "app:lgtm" {
-		if err := topology.CheckFiles(root, topology.ClusterKind); err != nil {
+		stated, err := ingest()
+		if err != nil {
 			return ComponentFiles{}, err
 		}
-		if err := checkIngestCluster(root, c.Name); err != nil {
+		if err := checkIngestCluster(stated, c.Name); err != nil {
 			return ComponentFiles{}, err
 		}
 	}
@@ -148,11 +150,7 @@ func instead(fact component.Fact, cluster string) string {
 }
 
 // checkIngestCluster refuses a cluster that is not the project's ingest: LGTM's listener and certificate take the ingest's name.
-func checkIngestCluster(root, cluster string) error {
-	ingest, err := ReadIngest(root)
-	if err != nil {
-		return err
-	}
+func checkIngestCluster(ingest Ingest, cluster string) error {
 	if ingest.Cluster != cluster {
 		return fmt.Errorf("%s is not the cluster of observability.ingest in %s, whose name LGTM's listener and certificate take: run `autark8s observability set --cluster %s` first", cluster, File, cluster)
 	}

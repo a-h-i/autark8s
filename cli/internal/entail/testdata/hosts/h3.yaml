@@ -1,2 +1,7 @@
 name: h3
-hardware: {}
+region: test
+address: 203.0.113.3
+libvirt_uri: qemu+ssh://root@203.0.113.3/system
+reserve_mib: 0
+cpus: { exclusive: [], shared: [0, 1] }
+hardware: { memory_mib: 65536 }

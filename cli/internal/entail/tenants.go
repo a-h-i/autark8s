@@ -81,22 +81,28 @@ type TenantSet struct {
 	Derived []string
 }
 
-// ReadTenants reads who the tenants of the ingest's cluster are. changed, when it has a name, stands in for that cluster's topology file.
-func ReadTenants(root, ingest string, changed topology.Cluster) (TenantSet, error) {
+// ReadTenants reads who the tenants of the ingest's cluster are.
+func ReadTenants(root, ingest string) (TenantSet, error) {
+	p := newPlan(root)
+	p.ingest.Cluster = ingest
+	return p.tenants()
+}
+
+// tenants are those of the plan's ingest.
+func (p *Plan) tenants() (TenantSet, error) {
+	root, ingest := p.root, p.ingest.Cluster
 	clusters := []string{ingest}
 	entries, err := topology.EntryFiles(root)
 	if err != nil {
 		return TenantSet{}, err
 	}
 	for _, e := range entries {
-		c := changed
-		if e.Cluster != changed.Name {
-			if !exists(topology.ClusterFile(root, e.Cluster)) {
-				continue
-			}
-			if c, err = topology.ReadCluster(root, e.Cluster); err != nil {
-				return TenantSet{}, err
-			}
+		c, there, err := p.stated(e.Cluster)
+		if err != nil {
+			return TenantSet{}, err
+		}
+		if !there {
+			continue
 		}
 		signals, err := c.Signals()
 		if err != nil {
@@ -149,7 +155,7 @@ func configsIn(root, folder string) ([]string, error) {
 func ForTenants(root string, ingest project.Ingest, without []string) (Plan, error) {
 	p := newPlan(root)
 	p.ingest = ingest
-	tenants, err := ReadTenants(root, ingest.Cluster, topology.Cluster{})
+	tenants, err := p.tenants()
 	if err != nil {
 		return p, err
 	}
@@ -158,7 +164,7 @@ func ForTenants(root string, ingest project.Ingest, without []string) (Plan, err
 		return p, err
 	}
 	tenants.Own = slices.DeleteFunc(tenants.Own, func(t string) bool { return slices.Contains(without, t) })
-	if p.periods, err = ReadPeriods(root, topology.Cluster{}); err != nil {
+	if p.periods, err = ReadPeriods(root); err != nil {
 		return p, err
 	}
 	return p, p.deriveTenants(tenants, keys)
@@ -172,9 +178,8 @@ func receives(root string, ingest project.Ingest, about bool) (bool, error) {
 	return project.RunsLGTM(root, ingest.Cluster)
 }
 
-// planTenants brings the derived folder of the ingest's LGTM in line with the whole project. changed is the cluster whose topology
-// the plan is for, as it will be.
-func (p *Plan) planTenants(changed topology.Cluster) error {
+// planTenants brings the derived folder of the ingest's LGTM in line with the whole project.
+func (p *Plan) planTenants() error {
 	lgtm, err := receives(p.root, p.ingest, p.passwords.receives)
 	if err != nil || !lgtm {
 		return err
@@ -189,7 +194,7 @@ func (p *Plan) planTenants(changed topology.Cluster) error {
 			return err
 		}
 	}
-	tenants, err := ReadTenants(p.root, p.ingest.Cluster, changed)
+	tenants, err := p.tenants()
 	if err != nil {
 		return err
 	}

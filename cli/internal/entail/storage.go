@@ -46,12 +46,12 @@ func (d disk) storageType() string {
 
 // clusterDisks returns every data disk of the cluster, by node and key. A node's best disk is its first by drive type,
 // then by key.
-func clusterDisks(root string, c topology.Cluster) ([]disk, error) {
+func clusterDisks(c topology.Cluster, hosts map[string]topology.Host) ([]disk, error) {
 	var disks []disk
 	for _, n := range c.Nodes {
 		first := len(disks)
 		for _, d := range n.DataDisks {
-			s, err := diskStorage(root, n, d)
+			s, err := diskStorage(hosts[n.Host], n, d)
 			if err != nil {
 				return nil, err
 			}
@@ -77,16 +77,12 @@ func rank(drive string) int {
 }
 
 // diskStorage finds the storage of the host's volume group the disk is in; the pool images is on the system's.
-func diskStorage(root string, n topology.Node, d topology.DataDisk) (disk, error) {
+func diskStorage(host topology.Host, n topology.Node, d topology.DataDisk) (disk, error) {
 	out := disk{node: n.Name, key: d.Key, raid: "none"}
 	refuse := func(format string, args ...any) (disk, error) {
 		return disk{}, fmt.Errorf("%s: data disk %s in pool %s: %s", n.Name, d.Key, d.Pool, fmt.Sprintf(format, args...))
 	}
 	file := filepath.ToSlash(topology.HostFile("", n.Host))
-	host, err := topology.ReadHost(root, n.Host)
-	if err != nil {
-		return refuse("%v", err)
-	}
 	if host.Storage == nil {
 		return refuse("host %s has no storage block; add one to %s", n.Host, file)
 	}

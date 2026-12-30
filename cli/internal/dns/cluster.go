@@ -11,6 +11,7 @@ import (
 	"slices"
 
 	"github.com/a-h-i/autark8s/cli/internal/entail"
+	"github.com/a-h-i/autark8s/cli/internal/model"
 	"github.com/a-h-i/autark8s/cli/internal/project"
 	"github.com/a-h-i/autark8s/cli/internal/tofu"
 	"github.com/a-h-i/autark8s/cli/internal/tool"
@@ -24,31 +25,29 @@ type Cluster struct {
 	drivers map[string]*Driver
 }
 
-// Read reads the project's DNS and the cluster's topology, opens the drivers they name and works out what the cluster
-// wants. It reads no credentials, and refuses what no driver's capability or fallback can make.
-func Read(ctx context.Context, env tool.Env, cluster string) (Cluster, error) {
-	root := env.Root()
-	d, err := project.ReadDNS(root)
-	if err != nil {
-		return Cluster{}, err
-	}
-	c, err := topology.ReadCluster(root, cluster)
-	if err != nil {
-		return Cluster{}, err
-	}
+// For opens the drivers that the project's DNS and the cluster name, and works out what the cluster wants. It reads no
+// credentials, and refuses what no driver's capability or fallback can make.
+func For(ctx context.Context, env tool.Env, used *model.Resolved) (Cluster, error) {
+	d, c := used.Settings.DNS, used.Cluster
 	if d.Infra.Provider != "" {
-		if rel, ok := tofu.DNSFileRel(root, cluster); ok {
+		if rel, ok := tofu.DNSFileRel(env.Root(), c.Name); ok {
 			return Cluster{}, fmt.Errorf("%s cannot be used alongside dns.infra.provider: autark8s no longer takes clusters off dns.tf; "+
 				"projects migrating before v0.3 must move the cluster on the last v0.2 release following %s; "+
 				"on v0.3, remove its resources from OpenTofu state with `autark8s cluster tofu %s -- state rm <address>` and delete %s, "+
-				"or unset dns.infra.provider to keep %s", rel, entail.LegacyDNSRunbook, cluster, rel, rel)
+				"or unset dns.infra.provider to keep %s", rel, entail.LegacyDNSRunbook, c.Name, rel, rel)
 		}
 	}
 	drivers, err := openAll(ctx, env, d, c)
 	if err != nil {
 		return Cluster{}, err
 	}
-	addresses := func(host string) (string, error) { return topology.ReadHostAddress(root, host) }
+	addresses := func(host string) (string, error) {
+		address := used.Hosts[host].Address
+		if err := topology.CheckIPv4(address); err != nil {
+			return "", fmt.Errorf("%s: %w", topology.HostFile("", host), err)
+		}
+		return address, nil
+	}
 	w, err := wantDNS(d, c, addresses, func(p, capability string) bool { return drivers[p] != nil && drivers[p].Has(capability) })
 	if err != nil {
 		return Cluster{}, err

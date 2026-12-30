@@ -45,7 +45,7 @@ func addComponent(root, cluster, name string) (addition, error) {
 	if err != nil {
 		return addition{}, err
 	}
-	files, err := AddComponent(os.ReadFile, root, c, name)
+	files, err := AddComponent(os.ReadFile, root, c, func() (Ingest, error) { return ReadIngest(root) }, name)
 	if err != nil {
 		return addition{}, err
 	}

@@ -17,7 +17,7 @@ import (
 	"github.com/a-h-i/autark8s/cli/internal/trustroots/trustrootstest"
 )
 
-const node = `cp: { host: h3, role: controlplane }`
+const node = `cp: { host: h3 }`
 
 var twoProviders = []DNSProvider{
 	{Name: "main", Driver: "rfc2136", Version: "0.1.0", Settings: map[string]any{"server": "192.0.2.53"}, Zones: []string{"infra.example.com", "apps.example.com"}, Names: []string{"t.infra.example.com", "apps.example.com"}},
@@ -50,7 +50,7 @@ func dnsProject(t *testing.T, writers ...string) string {
 
 func syncDNS(t *testing.T, root string, providers []DNSProvider) Plan {
 	t.Helper()
-	p, err := For(root, "t", providers)
+	p, err := forCluster(root, "t", providers)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -147,14 +147,14 @@ func TestTwoDNSProvidersBuildABridgeAnExternalDNSEachAndASolverEach(t *testing.T
 			t.Errorf("the issuer lacks %s: %s", want, solvers)
 		}
 	}
-	if again, _ := For(root, "t", twoProviders); len(again.Changes) != 0 {
+	if again, _ := forCluster(root, "t", twoProviders); len(again.Changes) != 0 {
 		t.Errorf("a second sync changes %v", changes(again))
 	}
 }
 
 func setIssuers(t *testing.T, root string, issuers string) {
 	t.Helper()
-	write(t, root, "topology/clusters/t.yaml", "name: t\nid: 7\nnode_pools:\n  workers:\n    role: worker\n    nodes:\n      "+node+"\ntelemetry: { signals: [metrics, logs, audit] }\n"+issuers)
+	setCluster(t, root, "telemetry: { signals: [metrics, logs, audit] }\n"+issuers, node)
 }
 
 func TestMultipleAndCustomACMEIssuersRenderInNameOrderAndRemoveLegacyPatch(t *testing.T) {
@@ -490,7 +490,7 @@ func TestAProviderTheClusterNoLongerWritesToLosesItsExternalDNS(t *testing.T) {
 	if out := build(t, root, "kubernetes/t/controllers"); !strings.Contains(out, "kind: Namespace\n") || !strings.Contains(out, "  name: external-dns\n") || strings.Contains(out, "HelmRelease") {
 		t.Errorf("with its Secrets still listed, the cluster keeps the namespace external-dns and no external-dns:\n%s", out)
 	}
-	if again, _ := For(root, "t", nil); len(again.Changes) != 0 {
+	if again, _ := forCluster(root, "t", nil); len(again.Changes) != 0 {
 		t.Errorf("a second sync changes %v", changes(again))
 	}
 }
@@ -501,7 +501,7 @@ func TestDNSRefusesAWriterFileTheClusterListsThatIsGone(t *testing.T) {
 	if err := os.Remove(filepath.Join(root, "kubernetes/t/controllers/dns-aws.sops.yaml")); err != nil {
 		t.Fatal(err)
 	}
-	_, err := For(root, "t", twoProviders)
+	_, err := forCluster(root, "t", twoProviders)
 	if err == nil || !strings.Contains(err.Error(), "kubernetes/t/controllers/kustomization.yaml lists dns-aws.sops.yaml, which doesn't exist") {
 		t.Fatalf("got %v", err)
 	}
@@ -540,7 +540,7 @@ func TestDNSRefusesRetiredV01EntriesWithoutWriterOrACMEIssuers(t *testing.T) {
 			write(t, root, ownFile, "kind: Kustomization\nresources: []\n")
 			write(t, root, "kubernetes/t/configs/kustomization.yaml", "kind: Kustomization\nresources: []\n")
 			write(t, root, tc.file, "kind: Kustomization\n"+tc.line)
-			_, err := For(root, "t", nil)
+			_, err := forCluster(root, "t", nil)
 			if err == nil {
 				t.Fatalf("%s: expected refusal for retired v0.1 entry %s", name, tc.entry)
 			}
@@ -564,7 +564,7 @@ func TestDNSRefusesRetiredV01EntriesWithoutWriterOrACMEIssuers(t *testing.T) {
 func TestDNSRefusesThePlatformsADIBridgeInTheClustersOwnList(t *testing.T) {
 	root := dnsProject(t, "main")
 	write(t, root, ownFile, "kind: Kustomization\nresources:\n  - ../../autark8s/controllers/adi-bridge\n")
-	_, err := For(root, "t", twoProviders)
+	_, err := forCluster(root, "t", twoProviders)
 	if err == nil {
 		t.Fatal("expected refusal for hand-listed adi-bridge")
 	}
@@ -579,7 +579,7 @@ func TestDNSRefusesADriverBuiltWithNoRelease(t *testing.T) {
 	for _, version := range []string{"dev", ""} {
 		unreleased := []DNSProvider{twoProviders[0]}
 		unreleased[0].Version = version
-		_, err := For(root, "t", unreleased)
+		_, err := forCluster(root, "t", unreleased)
 		if want := fmt.Sprintf("the rfc2136 driver reports the version %q, whose image no cluster can pull", version); err == nil || !strings.Contains(err.Error(), want) {
 			t.Errorf("got %v, want %s", err, want)
 		}
@@ -589,7 +589,7 @@ func TestDNSRefusesADriverBuiltWithNoRelease(t *testing.T) {
 func TestDNSLeavesTheClustersOtherComponentsAlone(t *testing.T) {
 	root := dnsProject(t, "main")
 	write(t, root, ownFile, "kind: Kustomization\ncomponents:\n  - ../../autark8s/controllers/openbao/ours\n")
-	if _, err := For(root, "t", twoProviders); err != nil {
+	if _, err := forCluster(root, "t", twoProviders); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -599,7 +599,7 @@ func TestDNSNamesTheConfigsFolderAClusterLacks(t *testing.T) {
 	if err := os.RemoveAll(filepath.Join(root, "kubernetes/t/configs")); err != nil {
 		t.Fatal(err)
 	}
-	_, err := For(root, "t", twoProviders)
+	_, err := forCluster(root, "t", twoProviders)
 	if err == nil || !strings.Contains(err.Error(), "no kubernetes/t/configs/kustomization.yaml: `autark8s cluster add` makes a cluster's Kubernetes folder") {
 		t.Fatalf("got %v", err)
 	}
@@ -609,7 +609,7 @@ func TestDNSRefusesADriverThePlatformDoesntPublishWithoutItsImage(t *testing.T) 
 	root := dnsProject(t, "main")
 	acme := []DNSProvider{twoProviders[0]}
 	acme[0].Driver = "acme"
-	_, err := For(root, "t", acme)
+	_, err := forCluster(root, "t", acme)
 	if err == nil || !strings.Contains(err.Error(), "dns.providers.main.image is missing: the platform publishes no image of the acme driver") {
 		t.Fatalf("got %v", err)
 	}
@@ -790,7 +790,7 @@ func TestSelectedACMEIssuerWaitsWithoutDNSProviderAndStillRendersSelfSigned(t *t
 func TestUnknownCertificateIssuerIsRefused(t *testing.T) {
 	root := newProject(t, node)
 	setIssuers(t, root, "certificates: { issuers: [unknown-ca] }\n")
-	_, err := For(root, "t", nil)
+	_, err := forCluster(root, "t", nil)
 	if err == nil || !strings.Contains(err.Error(), "topology/clusters/t.yaml") || !strings.Contains(err.Error(), "unknown-ca") {
 		t.Fatalf("got %v, want refusal naming topology/clusters/t.yaml and unknown-ca", err)
 	}
@@ -800,7 +800,7 @@ func TestDNSRefusesLegacyLetsEncryptWhenWriterExistsAndClusterOptsOut(t *testing
 	root := dnsProject(t, "main")
 	setIssuers(t, root, "certificates: { issuers: [] }\n")
 	write(t, root, "kubernetes/t/configs/kustomization.yaml", "kind: Kustomization\nresources:\n  - ../../autark8s/configs/letsencrypt-dns01\n")
-	_, err := For(root, "t", twoProviders[:1])
+	_, err := forCluster(root, "t", twoProviders[:1])
 	if err == nil {
 		t.Fatal("expected legacy letsencrypt-dns01 refusal")
 	}

@@ -185,15 +185,22 @@ func TestNodesHaveTheirAddressRoleAndDisks(t *testing.T) {
 
 func TestAddressBlocksAreInFileOrderAndFromOneVSwitch(t *testing.T) {
 	root := t.TempDir()
-	if got, err := AddressBlocks(root, "a"); err != nil || len(got) != 0 {
+	blocks := func() ([]AddressBlock, error) {
+		switches, err := VSwitches(root)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return AddressBlocks(switches, "a")
+	}
+	if got, err := blocks(); err != nil || len(got) != 0 {
 		t.Errorf("no vSwitch: %v, %v", got, err)
 	}
 	write(t, VSwitchFile(root, "one"), "name: one\nclusters:\n  a: { addresses: [{ ip: 198.51.100.4, prefix: 31 }, { ip: 198.51.100.2, prefix: 32 }] }\n")
-	if got, err := AddressBlocks(root, "a"); err != nil || !slices.Equal(got, []AddressBlock{{"198.51.100.4", 31}, {"198.51.100.2", 32}}) {
+	if got, err := blocks(); err != nil || !slices.Equal(got, []AddressBlock{{"198.51.100.4", 31}, {"198.51.100.2", 32}}) {
 		t.Errorf("got %v, %v", got, err)
 	}
 	write(t, VSwitchFile(root, "two"), "name: two\nclusters:\n  a: {}\n")
-	if _, err := AddressBlocks(root, "a"); err == nil || !strings.Contains(err.Error(), "more than one vSwitch file: one, two") {
+	if _, err := blocks(); err == nil || !strings.Contains(err.Error(), "more than one vSwitch file: one, two") {
 		t.Errorf("got %v", err)
 	}
 }

@@ -10,6 +10,8 @@ import (
 	"strings"
 	"testing"
 
+	"go.yaml.in/yaml/v4"
+
 	"github.com/a-h-i/autark8s/cli/internal/trustroots/trustrootstest"
 )
 
@@ -22,6 +24,19 @@ func write(t *testing.T, root, rel, text string) {
 	if err := os.WriteFile(path, []byte(text), 0o644); err != nil {
 		t.Fatal(err)
 	}
+}
+
+// read is the Bundle of trust.roots in the project's autark8s.yaml.
+func read(root string) ([]byte, error) {
+	raw, err := os.ReadFile(filepath.Join(root, "autark8s.yaml"))
+	if err != nil {
+		return nil, err
+	}
+	var file struct{ Trust struct{ Roots any } }
+	if err := yaml.Unmarshal(raw, &file); err != nil {
+		return nil, err
+	}
+	return Bundle(root, "trust.roots", file.Trust.Roots)
 }
 
 // newProject is a project whose autark8s.yaml has the trust block, else none.
@@ -37,7 +52,7 @@ func TestTwoFilesGiveTheirCertificatesInOrder(t *testing.T) {
 	root := newProject(t, "trust:\n  roots: [trust/b.pem, trust/ac.pem, trust/b.pem]\n")
 	write(t, root, "trust/b.pem", "Subject: b\r\n"+strings.ReplaceAll(b, "\n", "\r\n"))
 	write(t, root, "trust/ac.pem", a+"between\n"+c)
-	got, err := Read(root)
+	got, err := read(root)
 	if err != nil || string(got) != b+a+c {
 		t.Errorf("got %v\n%s", err, got)
 	}
@@ -45,7 +60,7 @@ func TestTwoFilesGiveTheirCertificatesInOrder(t *testing.T) {
 
 func TestNoTrustKeyGivesNone(t *testing.T) {
 	for name, trust := range map[string]string{"no trust key": "", "no roots key": "trust: {}\n"} {
-		got, err := Read(newProject(t, trust))
+		got, err := read(newProject(t, trust))
 		if err != nil || got != nil {
 			t.Errorf("%s: %q, %v", name, got, err)
 		}
@@ -54,7 +69,7 @@ func TestNoTrustKeyGivesNone(t *testing.T) {
 
 func TestRootsThatAreNotAListOfPathsAreRefused(t *testing.T) {
 	for _, roots := range []string{"[]", "trust/a.pem", "[1]", "[\"\"]", "{ a: b }"} {
-		_, err := Read(newProject(t, "trust:\n  roots: "+roots+"\n"))
+		_, err := read(newProject(t, "trust:\n  roots: "+roots+"\n"))
 		if err == nil || err.Error() != "autark8s.yaml: trust.roots must be a list of paths" {
 			t.Errorf("%s: %v", roots, err)
 		}
@@ -106,7 +121,7 @@ func TestABadFileIsRefusedWithItsName(t *testing.T) {
 					write(t, root, f.path, f.text)
 				}
 			}
-			got, err := Read(root)
+			got, err := read(root)
 			if err == nil || !strings.HasPrefix(err.Error(), f.problem) || strings.Contains(err.Error(), "\n") || got != nil {
 				t.Errorf("got %v, want %s", err, f.problem)
 			}
@@ -125,7 +140,7 @@ func TestASymlinkToAFolderWhoseNameStartsWithTheProjectsIsRefused(t *testing.T) 
 	if err := os.Symlink(filepath.Join(beside, "root.pem"), filepath.Join(root, "link.pem")); err != nil {
 		t.Fatal(err)
 	}
-	if got, err := Read(root); err == nil || !strings.HasPrefix(err.Error(), "link.pem: resolves to ") || got != nil {
+	if got, err := read(root); err == nil || !strings.HasPrefix(err.Error(), "link.pem: resolves to ") || got != nil {
 		t.Errorf("got %q, %v", got, err)
 	}
 }
@@ -137,7 +152,7 @@ func TestASymlinkInsideTheProjectIsRead(t *testing.T) {
 	if err := os.Symlink("trust/root.pem", filepath.Join(root, "link.pem")); err != nil {
 		t.Fatal(err)
 	}
-	if got, err := Read(root); err != nil || string(got) != cert {
+	if got, err := read(root); err != nil || string(got) != cert {
 		t.Errorf("got %v\n%s", err, got)
 	}
 }
@@ -145,7 +160,7 @@ func TestASymlinkInsideTheProjectIsRead(t *testing.T) {
 func TestEveryBadFileIsNamed(t *testing.T) {
 	root := newProject(t, "trust:\n  roots: [a.pem, b.pem]\n")
 	write(t, root, "a.pem", "nothing\n")
-	_, err := Read(root)
+	_, err := read(root)
 	if err == nil || err.Error() != "a.pem: holds no PEM block\nb.pem: trust.roots names it, but there is no such file" {
 		t.Errorf("got %v", err)
 	}
@@ -158,7 +173,7 @@ func TestInventoryPreservesPEMLinesWhileSyncChecksX509(t *testing.T) {
 	if err != nil || got != "-----BEGIN CERTIFICATE-----\nAAAA\n+/8=\n-----END CERTIFICATE-----\n" {
 		t.Errorf("inventory: %q, %v", got, err)
 	}
-	if _, err := Read(root); err == nil || !strings.Contains(err.Error(), "X.509") {
+	if _, err := read(root); err == nil || !strings.Contains(err.Error(), "X.509") {
 		t.Error("sync accepted invalid X.509")
 	}
 }
@@ -167,7 +182,7 @@ func TestReadFollowsYAMLAliases(t *testing.T) {
 	cert := trustrootstest.Certificate(t, "aliased")
 	root := newProject(t, "x-roots: &roots [trust/root.pem]\ntrust:\n  roots: *roots\n")
 	write(t, root, "trust/root.pem", cert)
-	got, err := Read(root)
+	got, err := read(root)
 	if err != nil || string(got) != cert {
 		t.Errorf("got %q, %v", got, err)
 	}

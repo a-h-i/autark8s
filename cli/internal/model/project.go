@@ -18,6 +18,8 @@ type Project struct {
 	root   string
 	faulty []string // the files that have a fault nothing used, each with what `check` would not say
 	hosts  []*Host  // the opened ones
+	// settings is the project file once it is opened, so that all of a command sees its changes.
+	settings *Settings
 }
 
 // Open is the project at root.
@@ -38,6 +40,11 @@ func (p *Project) Elsewhere() string {
 		return ""
 	}
 	return "warning: this command does not use what is wrong in " + strings.Join(p.faulty, ", ") + ": run `autark8s check`"
+}
+
+// judged takes back what unused recorded of the file at rel, once a command uses all of it.
+func (p *Project) judged(rel string) {
+	p.faulty = slices.DeleteFunc(p.faulty, func(file string) bool { return file == rel || strings.HasPrefix(file, rel+" (") })
 }
 
 // unused records a fault in the file at rel, relative to the project, that does not stop the command.

@@ -52,13 +52,13 @@ A command opens the project, takes a thing from it, changes it in memory and sav
 
 `Cluster` stands for the whole cluster: its topology file, and its folders under `kubernetes/` and `talos/`. `AddComponent(name)` takes any component, and `AddPatch(patch)` one for every node, a role, a pool or a node. The work stays in `project`, `component` and `kustomization`, which give the facade texts and write nothing. `Save` prepares every text before it writes the first, so a file that can't take its change leaves nothing behind. A second change before one `Save` starts from the text the first one prepared. A write that the disk refuses can still stop halfway.
 
-`Resolved` also gives the names and signals of the other clusters when the cluster is the ingest. It sees changes to `Settings` and to the cluster that are not saved yet, which `observability set` and `cluster signal add` plan with.
+`Resolved` also gives the names, IDs and telemetry of the other clusters. It sees changes to `Settings` and to the cluster that are not saved yet, which `observability set` and `cluster signal add` plan with.
 
 ### Where the rules run
 
 The facade has no rule of its own. It calls `topology`, and `project` for what a setting means, such as the last admin with an age key. The vSwitch's rules outside the schema are in `topology`: `CheckSubnets` and the refusal of aliases and nulls. `CheckAddresses` runs when the subnets change, so `vswitch cluster add` and `remove` don't run it.
 
-- **Reading:** opening a file checks its name, and that it is one YAML document. A method checks the parts it reads. `Resolve` checks each whole file it follows, and refuses a listed host with no file, or an ID used twice. A command that needs one whole file, such as `cluster patch add`, opens it with `p.WholeCluster`.
+- **Reading:** opening a file checks its name, and that it is one YAML document. A method checks the parts it reads. `Resolve` checks each file it follows against its schema, and by the other rules for the parts it uses, and refuses a listed host with no file, or an ID used twice. A command that needs one whole file, such as `cluster patch add`, opens it with `p.WholeCluster`.
 - **A rule across files runs in the change that needs it.** `AddClusters` refuses a cluster the project lacks or one on another vSwitch. `RemoveClusters` opens no other file, as today.
 - **A change refuses a fault in the part as it was read,** before the change. A removal does not judge what it removes: `RemoveClusters` judges the clusters it leaves. `SetIngest` and `UnsetIngest` don't judge the old cluster name, and `SetRepo` the old URL, which they replace. A bad name under `clusters` stops no change ([the project model](../../the-project-model.md#where-autark8syaml-names-a-cluster)).
 - **`Cluster.RemoveHost` judges the hosts and VMs of the whole cluster,** before the change and after it, not only the host's: a VM with a misspelt field could be one on it. A fault in another field warns.
@@ -142,7 +142,7 @@ Known limit: the refusal of a tag is for a scalar value, such as `!!binary` on a
 Pull request 7 is a stack of three:
 
 - **Derived files, built:** `entail` makes every text of a plan in memory, on the cluster's changes that are not saved yet, and writes none when a file it read has changed. `model.Files` holds the texts for both `Cluster` and `entail`. `entail` no longer uses `gopkg.in/yaml.v3`. `yamledit` writes double quotes where a text needs quotes, as the generated files have had them, so no project's generated files change.
-- **`Resolve`:** `dns` and `entail` read from it, with `cluster sync`, `cluster signal`, `component add` of LGTM and `observability`.
+- **`Resolve`, built:** `dns` and `entail` read from it, with `cluster sync`, `cluster signal`, `component add` of LGTM and `observability` ([the project model](../../the-project-model.md#how-a-clusters-commands-read-and-write-its-files)). It takes a cluster with no host and no VM, which the schema refuses, as `cluster sync` did. `cluster add` resolves the new cluster after it wrote its files, and undoes them when that refuses.
 - **`cluster add` on the facade.**
 
 Known limit: `repo set`, `host add`, `host configure` and `update` write derived files after other changes of theirs, so a derived file that can't be made stops them with those changes made. `repo set` saves the settings first, and `host add` the host file: pull request 8 takes both, with `host configure`, which writes only the hosts' password and its list. `update` saves topology and tenant files as it goes, and pull request 9 takes it. `cluster add` writes the cluster's files and `autark8s.yaml` first too, plans the derived files after that, and puts the project back when it fails. It moves to the facade in the third part of pull request 7.

@@ -51,7 +51,7 @@ func TestAConfigWhoseNameCantBeATenantIsRefused(t *testing.T) {
 	for _, name := range []string{"a b", "a|b", "a$b"} {
 		root := receiver(t)
 		write(t, root, lgtm+"alertmanager/"+name+".yaml", "route: { receiver: a }\n")
-		if _, err := For(root, "t", nil); err == nil || !strings.Contains(err.Error(), "alertmanager/"+name+".yaml") {
+		if _, err := forCluster(root, "t", nil); err == nil || !strings.Contains(err.Error(), "alertmanager/"+name+".yaml") {
 			t.Errorf("%s: %v", name, err)
 		}
 	}
@@ -108,7 +108,7 @@ func TestATenantsConfigThatChangesReachesTheIngestWithAnyClustersSync(t *testing
 	write(t, root, own, "route: { receiver: a }\n")
 	sync(t, root)
 	write(t, root, own, "route: { receiver: b }\n")
-	p, err := For(root, "t", nil)
+	p, err := forCluster(root, "t", nil)
 	if err != nil || !slices.Equal(p.Paths(), []string{lgtm + "generated/alertmanager/partner.yaml"}) {
 		t.Errorf("%v, changes %v", err, changes(p))
 	}
@@ -134,7 +134,7 @@ func TestAKustomizationThatStillMakesTheConfigsIsRefused(t *testing.T) {
 	root := receiver(t)
 	own := lgtm + "kustomization.yaml"
 	write(t, root, own, read(t, root, own)+"configMapGenerator:\n  - { name: "+ConfigsMap+", namespace: lgtm }\n")
-	if _, err := For(root, "t", nil); err == nil || !strings.Contains(err.Error(), own) || !strings.Contains(err.Error(), "autark8s update") {
+	if _, err := forCluster(root, "t", nil); err == nil || !strings.Contains(err.Error(), own) || !strings.Contains(err.Error(), "autark8s update") {
 		t.Error(err)
 	}
 }

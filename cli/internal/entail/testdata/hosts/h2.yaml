@@ -1,6 +1,20 @@
 name: h2
+region: test
+address: 203.0.113.2
+libvirt_uri: qemu+ssh://root@203.0.113.2/system
+reserve_mib: 0
+cpus: { exclusive: [], shared: [0, 1] }
 storage:
   arrays: { mixed: { raid: 1, drives: [hdd-a, ssd-a] } }
-  system: { on: nvme-a, encrypted: true }
+  system: { on: nvme-a, boot_gib: 1, root_gib: 50, encrypted: true, fs: xfs }
   volume_groups: { bulk: { on: mixed, encrypted: true } }
-hardware: { drives: [{ id: hdd-a, type: hdd }, { id: ssd-a, type: ssd }, { id: nvme-a, type: nvme }] }
+hardware:
+  {
+    memory_mib: 65536,
+    drives:
+      [
+        { id: hdd-a, capacity_gib: 100, type: hdd, model: test },
+        { id: ssd-a, capacity_gib: 100, type: ssd, model: test },
+        { id: nvme-a, capacity_gib: 100, type: nvme, model: test },
+      ],
+  }

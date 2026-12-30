@@ -291,12 +291,8 @@ type AddressBlock struct {
 	Prefix int    `yaml:"prefix"`
 }
 
-// AddressBlocks returns the cluster's address blocks in its vSwitch file, in file order; none when it is on no vSwitch.
-func AddressBlocks(root, cluster string) ([]AddressBlock, error) {
-	switches, err := VSwitches(root)
-	if err != nil {
-		return nil, err
-	}
+// AddressBlocks returns the cluster's address blocks in the one of the vSwitches it is on, in file order; none when it is on none.
+func AddressBlocks(switches []VSwitch, cluster string) ([]AddressBlock, error) {
 	var on []string
 	var blocks []AddressBlock
 	for _, v := range switches {
@@ -331,20 +327,35 @@ func OtherVSwitches(read Reader, root, name string) ([]VSwitch, error) {
 			ProviderID int    `yaml:"provider_id"`
 			Name       string `yaml:"name"`
 			VLAN       int    `yaml:"vlan"`
-			Clusters   map[string]struct {
-				Addresses []AddressBlock `yaml:"addresses"`
-			} `yaml:"clusters"`
 		}
 		if err := document.Decode(&file); err != nil {
 			return err
 		}
 		v.ProviderID, v.Name, v.VLAN = file.ProviderID, file.Name, file.VLAN
-		v.Clusters, v.Blocks = make(map[string]bool, len(file.Clusters)), make(map[string][]AddressBlock, len(file.Clusters))
-		for c, on := range file.Clusters {
-			v.Clusters[c], v.Blocks[c] = true, on.Addresses
-		}
-		return nil
+		return v.takeClusters(document)
 	})
+}
+
+// VSwitchClusters is VSwitches with only the name, the clusters and their address blocks of each, so no other field is judged.
+func VSwitchClusters(read Reader, root string) ([]VSwitch, error) {
+	return eachVSwitch(read, root, "", func(document *yamledit.Node, v *VSwitch) error {
+		v.Name = strings.TrimSuffix(filepath.Base(v.Path), ".yaml")
+		return v.takeClusters(document)
+	})
+}
+
+func (v *VSwitch) takeClusters(document *yamledit.Node) error {
+	var clusters map[string]struct {
+		Addresses []AddressBlock `yaml:"addresses"`
+	}
+	if err := document.Get("clusters").Decode(&clusters); err != nil {
+		return err
+	}
+	v.Clusters, v.Blocks = make(map[string]bool, len(clusters)), make(map[string][]AddressBlock, len(clusters))
+	for c, on := range clusters {
+		v.Clusters[c], v.Blocks[c] = true, on.Addresses
+	}
+	return nil
 }
 
 // OtherVSwitchIDs is OtherVSwitches with only the name and provider_id of each, so no other field is judged.

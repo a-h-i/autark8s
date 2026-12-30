@@ -132,7 +132,7 @@ func TestAnLGTMThatIsNoLongerTheIngestKeepsItsTenants(t *testing.T) {
 
 func planOfReceiver(t *testing.T, root string) Plan {
 	t.Helper()
-	p, err := For(root, "t", nil)
+	p, err := forCluster(root, "t", nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -227,7 +227,7 @@ func TestAPatchThatTakesThePeriodsAwayIsRefused(t *testing.T) {
 			root := withLGTM(t, "", "")
 			write(t, root, mine, c.patch)
 			write(t, root, lgtmOfT+"kustomization.yaml", "kind: Kustomization\nresources: [../../../autark8s/apps/lgtm]\npatches: [{ path: mine.yaml"+c.target+" }]\n")
-			_, err := For(root, "t", nil)
+			_, err := forCluster(root, "t", nil)
 			if refused := err != nil && strings.Contains(err.Error(), mine+" takes the ConfigMap loki-retention out"); refused != c.refused || err != nil && !refused {
 				t.Errorf("refused %v: %v", refused, err)
 			}
@@ -243,7 +243,7 @@ func TestLokisRulesInAPatchStandBesideAuditPeriodsAsLongAsTheClusters(t *testing
 		root := withLGTM(t, "", project)
 		write(t, root, lgtmOfT+"mine.yaml", "kind: HelmRelease\nmetadata: { name: loki }\nspec: { values: { loki: { limits_config: { retention_stream: [{ selector: '{app=\"x\"}', priority: 2, period: 48h }] } } } }\n")
 		write(t, root, lgtmOfT+"kustomization.yaml", "kind: Kustomization\nresources: [../../../autark8s/apps/lgtm]\npatches: [{ path: mine.yaml }]\n")
-		_, err := For(root, "t", nil)
+		_, err := forCluster(root, "t", nil)
 		if (err != nil) != (len(want) > 0) {
 			t.Errorf("%s: %v", project, err)
 			continue

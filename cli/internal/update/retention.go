@@ -59,7 +59,7 @@ func (KeepRetention) Apply(env Env) ([]string, error) {
 	if k.clusters, err = topology.Clusters(env.Root); err != nil {
 		return nil, err
 	}
-	if k.stated, err = entail.ReadPeriods(env.Root, topology.Cluster{}); err != nil {
+	if k.stated, err = entail.ReadPeriods(env.Root); err != nil {
 		return nil, err
 	}
 	k.settle()

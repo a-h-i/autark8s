@@ -17,6 +17,7 @@ import (
 	"time"
 
 	"github.com/a-h-i/autark8s/cli/internal/kustomization"
+	"github.com/a-h-i/autark8s/cli/internal/model"
 	"github.com/a-h-i/autark8s/cli/internal/project"
 	"github.com/a-h-i/autark8s/cli/internal/storepatch"
 	"github.com/a-h-i/autark8s/cli/internal/topology"
@@ -89,34 +90,40 @@ type Shorter struct {
 	From, To       time.Duration
 }
 
-// ReadPeriods reads the periods the project states. changed, when it has a name, stands in for that cluster's topology file.
-func ReadPeriods(root string, changed topology.Cluster) (Periods, error) {
-	p := Periods{Tenants: map[string]topology.Retention{}}
+// ReadPeriods reads the periods the project states.
+func ReadPeriods(root string) (Periods, error) {
 	clusters, hosts, err := project.ReadRetention(root)
 	if err != nil {
-		return p, err
-	}
-	p.Clusters = clusters
-	if len(hosts) > 0 {
-		p.Tenants[topology.HostsTenant] = hosts
+		return Periods{}, err
 	}
 	names, err := topology.Clusters(root)
 	if err != nil {
-		return p, err
+		return Periods{}, err
 	}
+	var all []topology.Cluster
 	for _, name := range names {
-		c := changed
-		if name != changed.Name {
-			if c, err = topology.ReadCluster(root, name); err != nil {
-				return p, err
-			}
+		c, err := topology.ReadCluster(root, name)
+		if err != nil {
+			return Periods{}, err
 		}
+		all = append(all, c)
+	}
+	return periodsOf(clusters, hosts, all)
+}
+
+// periodsOf are the periods stated for all clusters together, for the hosts, and by each cluster for itself.
+func periodsOf(clusters, hosts topology.Retention, all []topology.Cluster) (Periods, error) {
+	p := Periods{Clusters: clusters, Tenants: map[string]topology.Retention{}}
+	if len(hosts) > 0 {
+		p.Tenants[topology.HostsTenant] = hosts
+	}
+	for _, c := range all {
 		own, err := c.Retention()
 		if err != nil {
 			return p, err
 		}
 		if len(own) > 0 {
-			p.Tenants[name] = own
+			p.Tenants[c.Name] = own
 		}
 	}
 	return p, nil
@@ -231,9 +238,10 @@ func LGTMStacks(root string) (all, derived []string, err error) {
 }
 
 // planRetention works out the periods every LGTM of the project gets, and brings the derived folder of each in line but for the
-// ingest's, which planTenants writes. c is the plan's cluster, as it will be.
-func (p *Plan) planRetention(c topology.Cluster) error {
-	stated, err := ReadPeriods(p.root, c)
+// ingest's, which planTenants writes.
+func (p *Plan) planRetention(used *model.Resolved) error {
+	c := used.Cluster
+	stated, err := periodsOf(used.Settings.ClusterRetention, used.Settings.HostRetention, used.Clusters)
 	if err != nil {
 		return err
 	}
@@ -280,7 +288,7 @@ func ForRetention(root string, ingest project.Ingest) (Plan, error) {
 	p := newPlan(root)
 	p.ingest = ingest
 	var err error
-	if p.periods, err = ReadPeriods(root, topology.Cluster{}); err != nil {
+	if p.periods, err = ReadPeriods(root); err != nil {
 		return p, err
 	}
 	_, stacks, err := LGTMStacks(root)
@@ -294,7 +302,7 @@ func ForRetention(root string, ingest project.Ingest) (Plan, error) {
 			}
 			continue
 		}
-		tenants, err := ReadTenants(root, stack, topology.Cluster{})
+		tenants, err := ReadTenants(root, stack)
 		if err != nil {
 			return p, err
 		}
@@ -341,7 +349,7 @@ func unsent(c topology.Cluster, own topology.Retention) (map[string][]string, er
 
 // RetentionNotes is what to say of the periods the project states, as its files are.
 func RetentionNotes(root string) (Retention, error) {
-	stated, err := ReadPeriods(root, topology.Cluster{})
+	stated, err := ReadPeriods(root)
 	if err != nil {
 		return Retention{}, err
 	}
