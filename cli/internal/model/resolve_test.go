@@ -143,6 +143,8 @@ func TestResolveRefusesAFaultInAnyFileItFollows(t *testing.T) {
 		"a field of the host it does not read":    {hostAFile, "reserve_mib: 0", "reserve_mib: none", hostAFile + ":\n  - at '/reserve_mib'"},
 		"an unknown field of the host":            {hostAFile, "reserve_mib: 0", "reserve_mib: 0\nreserve: 0", "additional properties 'reserve' not allowed"},
 		"a subnet of its vSwitch":                 {ciSwitch, "mask: 29", "mask: wide", ciSwitch + ":\n  - at '/subnets/0/mask'"},
+		"a VLAN of its vSwitch in another form":   {ciSwitch, "vlan: 4000", "vlan: 4e3", ciSwitch + ": "},
+		"a subnet that is not a network":          {ciSwitch, `ip: "198.51.100.0", mask: 29`, `ip: "198.51.100.3", mask: 29`, ciSwitch + ": "},
 		"the clusters of a vSwitch it may be on":  {otherSwitch, "prod: { addresses: [] }", "prod: {}", otherSwitch + ":\n  - at '/clusters/prod'"},
 		"the cluster on two vSwitches":            {otherSwitch, "prod: { addresses: [] }", "ci: { addresses: [] }", "more than one vSwitch file"},
 		"a value with a tag in another cluster":   {prodFile, "api_hostname: k8s.prod.infra.example.com", "api_hostname: !!binary aGk=", prodFile + ": line "},

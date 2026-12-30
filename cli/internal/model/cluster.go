@@ -261,7 +261,14 @@ func (c *Cluster) AddComponent(name string) (component.Guidance, error) {
 	if err != nil {
 		return component.Guidance{}, err
 	}
-	files, err := project.AddComponent(c.files.Text, c.project.root, stated, name)
+	ingest := func() (project.Ingest, error) {
+		settings, err := c.project.Settings()
+		if err != nil {
+			return project.Ingest{}, err
+		}
+		return settings.Ingest()
+	}
+	files, err := project.AddComponent(c.files.Text, c.project.root, stated, ingest, name)
 	if err != nil {
 		return component.Guidance{}, err
 	}

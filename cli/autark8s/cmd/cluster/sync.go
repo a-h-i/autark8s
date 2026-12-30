@@ -19,6 +19,7 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/a-h-i/autark8s/cli/autark8s/cmd/completion"
+	"github.com/a-h-i/autark8s/cli/autark8s/cmd/flags"
 	"github.com/a-h-i/autark8s/cli/autark8s/cmd/interact"
 	"github.com/a-h-i/autark8s/cli/autark8s/cmd/report"
 	"github.com/a-h-i/autark8s/cli/internal/access"
@@ -74,12 +75,16 @@ func syncCommand() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			env, err := open(cmd, cluster)
+			root, err := flags.ProjectRoot(cmd)
 			if err != nil {
 				return err
 			}
-			p := model.Open(env.Root())
+			p := model.Open(root)
 			used, err := resolve(p, cluster)
+			if err != nil {
+				return err
+			}
+			env, err := tool.For(root)
 			if err != nil {
 				return err
 			}

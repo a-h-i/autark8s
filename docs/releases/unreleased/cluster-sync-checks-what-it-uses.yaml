@@ -1,22 +1,24 @@
 component: Changed
 kind: cli
 body: |-
-  `autark8s cluster sync`, also with `--check` and `--files-only`, now checks every file it makes a cluster's files from, and stops before it changes anything or runs a tool. `cluster signal add` and `remove`, `component add <cluster> app:lgtm`, and `observability set` and `unset` check the same, the last two for every cluster on Flux. `cluster add` checks it for the new cluster, and takes its files out again when it stops.
+  `autark8s cluster sync`, also with `--check` and `--files-only`, now checks what it uses of every file it makes a cluster's files from, and stops before it changes anything. `cluster signal add` and `remove`, `component add <cluster> app:lgtm`, and `observability set` and `unset` check the same, the last two for every cluster on Flux. `cluster add` checks it for the new cluster, and takes its files out again when it stops.
 
   They refuse:
 
-  - a fault anywhere in the cluster's own file, in the file of a host it lists, or in that of the vSwitch it is on
+  - a fault in the cluster's own file, in the file of a host it lists, or in that of the vSwitch it is on. A host's `provider_id` with a value that only autark8s's own rules refuse, such as `1e3`, gives a warning line, since these commands do not use it
   - a wrong `name`, or a fault in `id` or `telemetry`, in any cluster's file, and a fault in `clusters` in any vSwitch file
-  - a section at the top of `autark8s.yaml` that autark8s does not know, and a fault in `observability`, `dns`, `certificates`, `repo` or `trust`
+  - a section at the top of `autark8s.yaml` that autark8s does not know, and a fault in `observability`, `dns`, `certificates`, `repo` or `trust`. `observability unset` goes past an unknown section with one warning line
   - a VM on a host that the cluster does not list in `hosts`, a listed host without a file, and an `id` that another cluster has. `autark8s check` passed these three before, and its `cluster-files` check now names them for a cluster on Flux
 
   A fault anywhere else in `autark8s.yaml` or in another cluster's or vSwitch's file gives one warning line. A cluster with `hosts: []` and `node_pools: {}` still syncs, although `autark8s check` refuses it.
+
+  `cluster sync` makes these checks before it runs any tool. With DNS stated, the commands also run each DNS provider's driver on your machine to ask what it can do. That uses no credentials and changes nothing at the provider.
 
   They also stop when `autark8s.yaml` or a file under `topology/` that they read changed before they write.
 
   Before, `cluster sync` passed over most of these. A misspelt `data_disks` read as no data disk, and took the cluster's storage classes out.
 
-  `observability set` and `unset` list the faults in these files first. What stops a cluster for another reason, such as an entry in its `kustomization.yaml`, may show only once these are corrected.
+  `observability set` and `unset` list the faults in these files first. What stops a cluster for another reason, such as an entry in its `kustomization.yaml`, may show only once these are corrected. In a project with no cluster, a fault in `dns` no longer stops `observability unset`.
 custom:
   Title: |-
     `cluster sync` refuses a fault in any file it uses.

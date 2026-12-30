@@ -604,6 +604,7 @@ func TestSyncThatCannotReadTheCAFailsBeforeAnyPlanAndNamesTheBundle(t *testing.T
 func TestSyncRefusesAFaultInWhatTheClusterRefersToBeforeItDoesAnything(t *testing.T) {
 	for name, c := range map[string]struct{ file, was, is, says string }{
 		"a VM on an unlisted host": {"topology/clusters/ci.yaml", "hosts: [h6]", "hosts: [h5]", "topology/clusters/ci.yaml: a VM is on a host that hosts does not list: cp-1 on h6"},
+		"no Kubernetes version":    {"topology/clusters/ci.yaml", "kubernetes_version:", "# kubernetes_version:", "topology/clusters/ci.yaml:\n  - at '': missing property 'kubernetes_version'"},
 		"a field nothing reads":    {"topology/hosts/h6.yaml", "reserve_mib: 0", "reserve_mib: none", "topology/hosts/h6.yaml:\n  - at '/reserve_mib'"},
 		"an unknown setting":       {"autark8s.yaml", "repo:", "repos: {}\nrepo:", "autark8s.yaml:\n  - at '': additional properties 'repos' not allowed"},
 	} {

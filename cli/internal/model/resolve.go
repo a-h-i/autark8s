@@ -46,8 +46,8 @@ func (r *Resolved) Root() string { return r.root }
 // Files are those of the cluster, as Cluster.Files has them; every topology file that was read is held there too.
 func (r *Resolved) Files() *Files { return r.files }
 
-// Resolve follows what the cluster refers to. It refuses a fault anywhere in the cluster's own file, the files of its hosts and that
-// of its vSwitch, and in the settings it gives; a listed host without a file; a VM on a host that is not listed; and an ID that
+// Resolve follows what the cluster refers to. It refuses what the schemas refuse in the cluster's own file, the files of its hosts and
+// that of its vSwitch, a fault in what it gives of them, and one in the settings; a listed host without a file; a VM on a host that is not listed; and an ID that
 // another cluster has. Of every other cluster it judges the name, the ID and the telemetry, and of every other vSwitch the clusters.
 func (c *Cluster) Resolve() (*Resolved, error) {
 	settings, err := c.project.Settings()
@@ -136,7 +136,7 @@ func (c *Cluster) withOthers(own topology.Cluster) ([]topology.Cluster, error) {
 	return all, nil
 }
 
-// host is the host of that name, once its whole file is judged.
+// host is the host of that name, once its file is judged against its schema.
 func (c *Cluster) host(name string) (topology.Host, error) {
 	h, err := c.project.Host(name)
 	if err != nil {
@@ -175,11 +175,11 @@ func (c *Cluster) addressBlocks() ([]topology.AddressBlock, error) {
 			return nil, err
 		}
 		_, fault := topology.Validate(rel, raw)
-		if fault != nil && v.Clusters[c.name] {
-			return nil, fault
-		}
 		if fault == nil {
 			fault = topology.CheckParts(rel, raw, "provider_id", "vlan", "subnets", "clusters")
+		}
+		if fault != nil && v.Clusters[c.name] {
+			return nil, fault
 		}
 		c.project.unused(rel, fault)
 	}

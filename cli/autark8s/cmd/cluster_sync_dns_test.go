@@ -255,6 +255,27 @@ func TestSyncCheckRefusesWhatTheDriverCantMakeWithoutDecrypting(t *testing.T) {
 	}
 }
 
+func TestSyncMakesNoDNSFromAFaultyVSwitch(t *testing.T) {
+	const file = "topology/vswitches/main.yaml"
+	for name, c := range map[string]struct{ vlan, subnet string }{
+		"a VLAN in another form":         {"4e3", "192.0.2.0"},
+		"a subnet that is not a network": {"4000", "192.0.2.3"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			p, fake := newDNSProject(t)
+			dnstest.Capabilities(t, "fake", "zones")
+			p.write(t, file, "name: main\nvlan: "+c.vlan+"\nsubnets:\n  - { ip: \""+c.subnet+"\", mask: 29, gateway: \"192.0.2.1\" }\nclusters:\n  ci: { addresses: [{ ip: \"192.0.2.4\", prefix: 32 }] }\n")
+			out, err := p.sync(t, noTerminal(), "--apply")
+			if err == nil || !strings.HasPrefix(err.Error(), file+": ") || len(p.allCalls(t)) > 0 {
+				t.Errorf("got %v, ran %v, want a refusal that names %s and no tool\n%s", err, p.allCalls(t), file, out)
+			}
+			if fake.Read(t).Zones["ci.infra.example.com"] != nil {
+				t.Error("the refused sync made a zone")
+			}
+		})
+	}
+}
+
 func TestSyncRendersTheBridgeForAProviderWithItsWriterFile(t *testing.T) {
 	p, _ := newDNSProject(t)
 	dnstest.Capabilities(t, "fake", "zones")

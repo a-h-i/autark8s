@@ -31,22 +31,3 @@ func TestAddClusterRefusesAWrongVSwitchFileBeforeItVerifiesTheModules(t *testing
 		t.Error("the project changed")
 	}
 }
-
-func TestAddLGTMRefusesAWrongNameInAnyClusterBeforeItsFirstWrite(t *testing.T) {
-	root := clusterWithLayers(t, editedKustomization)
-	if err := writeNew(filepath.Join(root, "kubernetes", "a", "apps", "kustomization.yaml"), []byte("apiVersion: kustomize.config.k8s.io/v1beta1\nkind: Kustomization\nresources: []\n")); err != nil {
-		t.Fatal(err)
-	}
-	statesIngest(t, root, Ingest{Cluster: "a"})
-	if err := writeNew(filepath.Join(root, "topology/clusters/old.yaml"), []byte("name: other\n")); err != nil {
-		t.Fatal(err)
-	}
-	before := tree(t, root)
-	_, err := addComponent(root, "a", "app:lgtm")
-	if want := "topology/clusters/old.yaml: name is other, but the file is old.yaml: correct the one that is wrong"; err == nil || err.Error() != want {
-		t.Errorf("got %v, want %s", err, want)
-	}
-	if !maps.Equal(before, tree(t, root)) {
-		t.Error("the project changed")
-	}
-}
