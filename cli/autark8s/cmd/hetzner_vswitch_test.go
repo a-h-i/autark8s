@@ -99,6 +99,12 @@ func TestSwitchDeleteWarnsOfAFaultItDoesNotUse(t *testing.T) {
 	keyReport(t, f.invoke(true, false, nil, deleteBlue), "warning: .*blue.yaml", "cancel")
 }
 
+func TestSwitchStatusWarnsOfAFaultInTheClusters(t *testing.T) {
+	f := newSwitchRobot(t)
+	writeFile(t, switchFile, boundBlue+"clusters: [ci]\n")
+	keyReport(t, f.invoke(true, false, nil, statusBlue), "warning: .*blue.yaml", "42")
+}
+
 func TestSwitchRefreshRepairsAFileWithAnUnknownField(t *testing.T) {
 	f := newSwitchRobot(t)
 	f.network(42, 4013, "", switchSubnet(0))

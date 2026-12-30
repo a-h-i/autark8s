@@ -29,3 +29,17 @@ func TestAVSwitchClusterCommandWarnsBeforeItSavesAndReports(t *testing.T) {
 		t.Errorf("the file still lists ci: %v\n%s", err, left)
 	}
 }
+
+func TestVSwitchAddWarnsOfWhatItReadsAndDoesNotUse(t *testing.T) {
+	root := t.TempDir()
+	writeFile(t, filepath.Join(root, "autark8s.yaml"), "{}\n")
+	writeFile(t, filepath.Join(root, "topology", "clusters", "ci.yaml"), "name: ci\n")
+	writeFile(t, filepath.Join(root, "topology", "vswitches", "ingress.yaml"), "name: ingress\nvlan: 4000\nsubnet: typo\nclusters: {}\n")
+
+	out, err := run(t, "--project", root, "vswitch", "add", "storage", "--cluster", "ci")
+
+	warning, _, _ := strings.Cut(out, "\n")
+	if err != nil || !strings.HasPrefix(warning, "warning: ") || !strings.Contains(warning, "topology/clusters/ci.yaml") || !strings.Contains(warning, "topology/vswitches/ingress.yaml") {
+		t.Errorf("%v, printed:\n%s", err, out)
+	}
+}
