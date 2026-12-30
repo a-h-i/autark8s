@@ -17,6 +17,8 @@ spec:
       labels:
         app: buildkitd
     spec:
+      # Root in a build step is an ordinary user on the node.
+      hostUsers: false
       containers:
         - name: buildkitd
           image: moby/buildkit:v0.35.2

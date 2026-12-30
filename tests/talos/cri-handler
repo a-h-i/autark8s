@@ -1,0 +1,24 @@
+#!/usr/bin/env bash
+# This Source Code Form is subject to the terms of the Mozilla Public
+# License, v. 2.0. If a copy of the MPL was not distributed with this
+# file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+# Compares the containerd handler user-namespaces of a rendered machine config with Talos's default one, runc, which it repeats with writable cgroups.
+# Usage: tests/talos/cri-handler <machine config> <Talos's /etc/cri/conf.d/00-base.part>. Prints each difference and exits 1 when there is one.
+set -euo pipefail
+config=$1 base=$2
+
+# handler <name>: the runtime of that name in the TOML on stdin, as sorted JSON.
+handler() {
+  yq -p toml -o json | jq -eS --arg name "$1" '.plugins["io.containerd.cri.v1.runtime"].containerd.runtimes[$name]' \
+    || {
+      echo "no containerd handler $1" >&2
+      return 1
+    }
+}
+
+default=$(handler runc <"$base")
+ours=$(yq 'select(.kind == "CRICustomizationConfig" and .name == "user-namespaces") | .content' "$config" | handler user-namespaces)
+# containerd gives runc its type; another handler has to name it.
+wanted=$(jq -S '{runtime_type: "io.containerd.runc.v2"} + . + {cgroup_writable: true}' <<<"$default")
+diff -u --label "Talos's default handler, with writable cgroups" --label "the handler user-namespaces" <(echo "$wanted") <(echo "$ours")

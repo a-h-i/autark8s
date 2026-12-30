@@ -57,6 +57,7 @@ var arcRunners = Component{
 	Changes: []Change{
 		{File: "kubernetes/%s/apps/arc-runners/scale-set-patch.yaml", What: "githubConfigUrl: your organisation or repository"},
 		{File: "kubernetes/%s/apps/arc-runners/{lite,heavy}/kustomization.yaml", What: "how many runners, and their memory and CPU, for your nodes"},
+		{File: "topology/clusters/%s.yaml", What: "user_namespaces: true on the node pool the runners use"},
 	},
 }
 
@@ -69,6 +70,7 @@ var buildkit = Component{
 	}},
 	Changes: []Change{
 		{File: "kubernetes/%s/apps/buildkit/kustomization.yaml", What: "the cache's volume size and the memory limit, for your node"},
+		{File: "topology/clusters/%s.yaml", What: "user_namespaces: true on a worker pool, if none has it: https://autark8s.org/docs/latest/capabilities/ci-runners/#user-namespaces"},
 	},
 }
 

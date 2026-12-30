@@ -1,0 +1,83 @@
+#!/usr/bin/env -S scripts/traced bats
+#MISE description="Whether a change of Talos's default containerd handler is seen"
+#MISE sources=[
+#MISE   "scripts/traced",
+#MISE   "tests/talos/cri-handler",
+#MISE   "mise.lock",
+#MISE ]
+#MISE outputs=[".cache/test-notes/manage-clusters-cri-handler"]
+#MISE output="summary"
+#MISE cache={enabled=true, command_inputs=["scripts/test-capabilities"]}
+# shellcheck shell=bats
+# This Source Code Form is subject to the terms of the Mozilla Public
+# License, v. 2.0. If a copy of the MPL was not distributed with this
+# file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+# Tests for tests/talos/cri-handler, on Talos's file as v1.15.0 has it and on changed copies.
+
+setup() {
+  repo=$(cd "$BATS_TEST_DIRNAME/../../.." && pwd -P)
+  cat >"$BATS_TEST_TMPDIR/base.part" <<'TOML'
+version = 4
+
+[plugins."io.containerd.cri.v1.runtime"]
+  enable_cdi = true
+
+[plugins."io.containerd.cri.v1.runtime".containerd.runtimes.runc]
+  base_runtime_spec = "/etc/cri/conf.d/base-spec.json"
+
+[plugins."io.containerd.cri.v1.runtime".containerd.runtimes.runc.options]
+  ShimCgroup = "/podruntime/shim"
+TOML
+  cat >"$BATS_TEST_TMPDIR/config.yaml" <<'YAML'
+version: v1alpha1
+machine: {type: worker}
+---
+apiVersion: v1alpha1
+kind: CRICustomizationConfig
+name: user-namespaces
+content: |
+  [plugins."io.containerd.cri.v1.runtime".containerd.runtimes.user-namespaces]
+    runtime_type = "io.containerd.runc.v2"
+    base_runtime_spec = "/etc/cri/conf.d/base-spec.json"
+    cgroup_writable = true
+
+  [plugins."io.containerd.cri.v1.runtime".containerd.runtimes.user-namespaces.options]
+    ShimCgroup = "/podruntime/shim"
+YAML
+}
+
+compare() {
+  "$repo/tests/talos/cri-handler" "$BATS_TEST_TMPDIR/config.yaml" "$BATS_TEST_TMPDIR/base.part"
+}
+
+@test "the default handler with writable cgroups passes" {
+  compare
+}
+
+@test "an option Talos changes or adds is named" {
+  sed -i 's#/podruntime/shim#/podruntime/other#' "$BATS_TEST_TMPDIR/base.part"
+  run ! compare
+  [[ $output == *'-    "ShimCgroup": "/podruntime/other"'* ]]
+  echo '  SystemdCgroup = true' >>"$BATS_TEST_TMPDIR/base.part"
+  run ! compare
+  [[ $output == *'-    "SystemdCgroup": true'* ]]
+}
+
+@test "a setting Talos takes away is named" {
+  sed -i '/base_runtime_spec/d' "$BATS_TEST_TMPDIR/base.part"
+  run ! compare
+  [[ $output == *'+  "base_runtime_spec"'* ]]
+}
+
+@test "a handler without writable cgroups is named" {
+  sed -i '/cgroup_writable/d' "$BATS_TEST_TMPDIR/config.yaml"
+  run ! compare
+  [[ $output == *'-  "cgroup_writable": true'* ]]
+}
+
+@test "a file without the handler fails and says which is missing" {
+  sed -i 's/runtimes.runc/runtimes.other/' "$BATS_TEST_TMPDIR/base.part"
+  run ! compare
+  [[ $output == *'no containerd handler runc'* ]]
+}

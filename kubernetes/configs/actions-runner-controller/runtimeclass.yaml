@@ -1,0 +1,6 @@
+# The runner pods' containerd handler, which the Talos config of a cluster with a `runners` pool brings.
+apiVersion: node.k8s.io/v1
+kind: RuntimeClass
+metadata:
+  name: user-namespaces
+handler: user-namespaces
