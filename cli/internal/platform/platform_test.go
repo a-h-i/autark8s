@@ -219,3 +219,17 @@ func TestComposePutsTheNamedFolderBesideTheProjectsFiles(t *testing.T) {
 		}
 	}
 }
+
+func TestDirRefusesAnEntryFileItCannotReadWhole(t *testing.T) {
+	f := newFixture(t, mirror, "v1.2.3", []string{"^good$"}, nil)
+	pinned := fmt.Sprintf("kind: OCIRepository\nspec:\n  url: %s\n  ref: {digest: sha256:%s}\n", mirror, sum)
+	for name, text := range map[string]string{
+		"a key twice":              "metadata:\n  labels: {a: x,\n    a: y}\n" + pinned,
+		"a broken second document": pinned + "---\n[\n",
+	} {
+		t.Run(name, func(t *testing.T) {
+			f.entry(t, text)
+			f.refused(t, "p.autark8s.yaml: yaml: cannot read line")
+		})
+	}
+}
