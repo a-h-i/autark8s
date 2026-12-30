@@ -197,7 +197,7 @@ The forms that work with both:
 
 The CLI, the dev platform and ADI are tested with `go test`, a task for each area: `mise run unit:<area>`, with line coverage.
 
-- **A test goes through the package's interface** where that reaches the behaviour at the cost of a unit test, so it survives a refactor. A unit test may call an unexported function directly when the only way to it through the interface is a whole run, as [include_pins_test.go](../../cli/internal/update/include_pins_test.go) does: `includePins` is reached only by running a whole update.
+- **A unit test may test a package's internals directly,** helpers included, to verify their behaviour. A test of what a command or step does goes through the package's interface, so it survives a refactor.
 - **A call that a test replaces goes through a package variable of function type, or an interface,** as `goos` and `volumes` do in [runtimedir.go](../../cli/internal/runtimedir/runtimedir.go). The test sets it and puts it back in a cleanup. Its replacement must have the same signature, so a change to the contract breaks the test's build.
 - **A helper or a fake that a second package needs moves to a `<package>test` package** ([§3](#3-fakes-and-shared-helpers)). It is not written again.
 - **A branch on the operating system is tested for each one,** by passing the system in. A pull request runs the tests on Linux only; the `macos` job runs only the CLI's tests in `cli/autark8s/` and `cli/internal/`, daily on `main` and by hand.
