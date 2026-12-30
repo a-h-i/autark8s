@@ -37,12 +37,11 @@ All are published.
 
 ## Iteration 3b: quorum lost
 
-| Item                                                                                                                                                                                                                                                        | Kind     |
-| ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------- |
-| Several control planes lost, one left whose etcd has no data or can't start, and a snapshot nobody has tried: the restore page has the steps, and `lost --three --one-left broken` is their stage. It passed on 2026-12-30; its break `left` is not run yet | prove    |
-| The same with a lost one's host gone for good: the pages stop this reader                                                                                                                                                                                   | none now |
-| Whether a survivor that lagged misses the last writes                                                                                                                                                                                                       | discover |
-| Deferred: a damaged snapshot retried; a survivor that restarted                                                                                                                                                                                             | none now |
+| Item                                                                                                                                      | Kind     |
+| ----------------------------------------------------------------------------------------------------------------------------------------- | -------- |
+| One control plane left whose etcd has no data or can't start, a snapshot, and a lost one's host gone for good: the pages stop this reader | none now |
+| Whether a survivor that lagged misses the last writes                                                                                     | discover |
+| Deferred: a damaged snapshot retried; a survivor that restarted                                                                           | none now |
 
 ## Iteration 4: proven as written
 

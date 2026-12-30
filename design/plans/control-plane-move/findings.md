@@ -93,11 +93,12 @@ All of several are gone: `lost --three` and `rebuild --three`, [the stages' page
 - **The worker does not come back by itself** without a snapshot: two minutes after the control planes registered it was not listed, and it was within a minute of its kubelet's restart.
 - **Hubble Relay stops being ready for some seconds after the Cilium restart:** the restart ends its connection and it tries again after a fixed 30 seconds. `lost` waits that out before it judges the pods. With one control plane no run has failed on it; that it can happen there is a guess.
 
-One control plane is left, its etcd can't start, and there is a snapshot: `lost --three --one-left broken`, [the stage's page](../../../docs/contributing/dev-platform-tests.md#the-lost-stage), a full clean run on 2026-12-30 at 9cba7712, in 51 minutes.
+One control plane is left, its etcd can't start, and there is a snapshot: `lost --three --one-left broken`, [the stage's page](../../../docs/contributing/dev-platform-tests.md#the-lost-stage), a full clean run on 2026-12-30 at 9cba7712, in 51 minutes, and its break `left` in 42.
 
 - **A snapshot restores an etcd that was really broken,** not only a healthy one that was wiped: the wipe clears the broken file.
 - **The sync after the recovery makes the lost ones as it does beside a survivor:** 8 to add, 1 to change, 2 to destroy, in 29 seconds, and `talos_cluster` is left alone.
 - **`talosctl bootstrap --recover-from=""` starts an empty etcd,** read in the source of 1.15.0: an empty path counts as no snapshot. The page builds the path from the cluster's own folder, so it is never empty.
+- **The page stops before the wipe where etcd isn't broken:** three minutes after the others were gone, `service etcd` said `Running` with `HEALTH` `Fail`, and the run ended there with nothing wiped.
 - **A run in a terminal fails at the first sync:** `cluster sync` asks its question there, and a step can't read the answer. The first try, in tmux, ended so after 43 minutes.
 - **Not run:** the same with an etcd that has no data, a snapshot that etcd refuses, a lost one's host that is gone for good.
 
