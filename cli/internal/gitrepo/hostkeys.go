@@ -229,7 +229,10 @@ func Update(u URL, lines []string, keys []Key) (Change, error) {
 		if err != nil {
 			return c, fmt.Errorf("known_hosts line %d: %w", i+1, err)
 		}
-		names, rest, _ := strings.Cut(strings.TrimSpace(line), " ")
+		names, rest := strings.TrimSpace(line), ""
+		if end := strings.IndexAny(names, " \t"); end >= 0 {
+			names, rest = names[:end], names[end:]
+		}
 		if len(held) == 0 || strings.HasPrefix(names, "@") || strings.ContainsAny(names, "*?!") {
 			c.Lines = append(c.Lines, line)
 			continue
@@ -242,7 +245,7 @@ func Update(u URL, lines []string, keys []Key) (Change, error) {
 		c.Removed = append(c.Removed, held[0])
 		others := slices.DeleteFunc(strings.Split(names, ","), func(n string) bool { return knownhosts.Normalize(n) == u.KnownHostsName() })
 		if !strings.HasPrefix(names, "|") && len(others) > 0 {
-			c.Lines = append(c.Lines, strings.Join(others, ",")+" "+rest)
+			c.Lines = append(c.Lines, strings.Join(others, ",")+rest)
 		}
 	}
 	for _, k := range keys {
