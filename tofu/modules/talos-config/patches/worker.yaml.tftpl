@@ -22,6 +22,8 @@ apiVersion: v1alpha1
 kind: SysctlConfig
 params:
   user.max_user_namespaces: "11255"
+%{ endif ~}
+%{ if runners ~}
 ---
 # The handler of the RuntimeClass user-namespaces: Talos's default one, runc, with writable cgroups.
 apiVersion: v1alpha1

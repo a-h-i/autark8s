@@ -64,8 +64,8 @@ The example copies the chart's Docker-in-Docker pod into its own `template`, wit
 
 The runner pods and BuildKit run with `hostUsers: false`, so every user ID in the pod is another, unprivileged one on the node. What makes that work:
 
-- **The nodes allow it.** Talos sets `user.max_user_namespaces` to 0. The machine config of every worker raises it when the cluster has a pool called `runners` (`tofu/modules/talos-config/patches/worker.yaml.tftpl`), since BuildKit runs on another pool. Other clusters keep Talos's default.
-- **`dind` can write its cgroup.** Kubernetes gives an unprivileged container a read-only one, and `dockerd` makes a cgroup per job container. The same machine config adds a containerd handler, `user-namespaces`, which is Talos's default one with writable cgroups. The RuntimeClass of that name is in `kubernetes/configs/actions-runner-controller/`. BuildKit doesn't need it.
+- **The nodes allow it.** Talos sets `user.max_user_namespaces` to 0. In a cluster with a pool called `runners`, the machine config of every worker raises it (`tofu/modules/talos-config/patches/worker.yaml.tftpl`), as BuildKit can run on any of them. Other clusters keep Talos's default.
+- **`dind` can write its cgroup.** Kubernetes gives an unprivileged container a read-only one, and `dockerd` makes a cgroup per job container. The machine config of the workers in the pool `runners` adds a containerd handler, `user-namespaces`, which is Talos's default one with writable cgroups. The RuntimeClass of that name is in `kubernetes/configs/actions-runner-controller/`. BuildKit doesn't need it.
 - **`dind` isn't `privileged`.** It has all capabilities, `procMount: Unmasked` and no seccomp profile. All of them count only inside the pod's user namespace.
 - **One init container is `privileged`, and only runs `true`.** containerd makes a pod's `/sys` writable when one of its containers is privileged, and `docker run --privileged` in a job needs that; `docker/setup-buildx-action` starts such a container. It is in the user namespace too, and ends before the runner starts. It is the last init container, so a cluster's patches by position keep their meaning.
 
@@ -78,7 +78,9 @@ The runner pods and BuildKit run with `hostUsers: false`, so every user ID in th
 **Choices:**
 
 - **No setting turns it off:** the way back is a patch on the capability page.
-- **Every worker of a cluster with a `runners` pool gets the settings.** Rejected: every worker of every cluster, which turns off one of Talos's hardening defaults where nothing is gained.
+- **The settings go by pool, in the module.** Only the runner pods use the handler, so no other node carries it. Runners moved to another pool need it there, as a patch of the cluster's own.
+  - Rejected: patch files in the project (`talos/<cluster>/patches/pools/`). Every project would hold a copy of the handler that goes stale when Talos changes its default.
+  - Rejected: every worker of every cluster, which turns off one of Talos's hardening defaults where nothing is gained.
 - **Only the release note says to sync first.** Rejected: a Job in `infra-configs` that ends only on a synced node, so that Flux holds the apps until then. Every CI cluster would carry it for one update.
 - **No promise for kind or QEMU.** kind works in a job; `docker/setup-qemu-action` can't, as Talos's kernel has no `binfmt_misc` ([talos.md](research/talos.md#user-namespaces)).
 

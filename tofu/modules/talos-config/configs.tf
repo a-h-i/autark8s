@@ -9,7 +9,7 @@ locals {
   # Talos config documents; see patches/*.yaml.tftpl.
   cert_sans = [var.cluster.api_host]
 
-  # The CI runners and BuildKit run in user namespaces, and may run on any worker.
+  # Every worker allows user namespaces, as BuildKit can run on any of them. Only the runner pods use the handler.
   user_namespaces = contains([for vm in var.vms : vm.pool], "runners")
 
   extra_all = [
@@ -62,6 +62,7 @@ data "talos_machine_configuration" "this" {
       oidc            = var.oidc
       pod_cidr        = var.cluster.pod_cidr
       user_namespaces = local.user_namespaces
+      runners         = each.value.pool == "runners"
     })],
     local.extra_all,
     local.extra_role[each.value.role],

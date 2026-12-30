@@ -907,7 +907,7 @@ run "runners_pool" {
     }
   }
 
-  # Every worker lets pods have user namespaces and has the handler, whatever its pool; the control plane has neither.
+  # Every worker lets pods have user namespaces, and only the runners' pool has the handler; the control plane has neither.
   assert {
     condition = {
       for name, c in output.machine_configs : name => [
@@ -917,8 +917,8 @@ run "runners_pool" {
       } == {
       "t-cp-1"       = [false, false]
       "t-runners-1"  = [true, true]
-      "t-services-1" = [true, true]
+      "t-services-1" = [true, false]
     }
-    error_message = "With a pool called runners, every worker and no control plane must set user.max_user_namespaces and carry the handler user-namespaces."
+    error_message = "With a pool called runners, every worker must set user.max_user_namespaces, only the pool's own must carry the handler user-namespaces, and no control plane either."
   }
 }
