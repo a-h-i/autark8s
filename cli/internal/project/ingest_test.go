@@ -10,7 +10,7 @@ import (
 	"strings"
 	"testing"
 
-	"gopkg.in/yaml.v3"
+	"github.com/a-h-i/autark8s/cli/internal/yamledit"
 )
 
 func ingestFile(t *testing.T, root, rel, text string) {
@@ -75,7 +75,7 @@ func TestAMalformedIngestIsNeverNoIngest(t *testing.T) {
 		"observability: { ingest: { url: 'https://x.example.com:8443' } }\n":  "ingest.url",
 		"observability: { ingest: { url: 'https://x.example.com/a$b' } }\n":   "ingest.url",
 		"observability: { ingest: { url: 'https://x.example.com/a b' } }\n":   "ingest.url",
-		"observability: { ingest: { cluster: a }, ingest: { cluster: b } }\n": "observability",
+		"observability: { ingest: { cluster: a }, ingest: { cluster: b } }\n": File,
 		"observability: { ingest: { cluster: a } }\nobservability: {}\n":      File,
 		"observability: { ingest: { cluster: mon } } # no zone, no address\n": "dns.infra.zone",
 	} {
@@ -126,58 +126,6 @@ func TestAProjectThatHasNotMovedIsRefused(t *testing.T) {
 	}
 }
 
-func TestSettingTheIngestStatesAllOfItAndKeepsComments(t *testing.T) {
-	const before = "# mine: the file\nadmins: {} # mine: beside\n# mine: the repository\nrepo:\n  url: ssh://git@example.com/o/p\n"
-	root := t.TempDir()
-	ingestFile(t, root, File, before)
-	read := func() string {
-		raw, err := os.ReadFile(filepath.Join(root, File))
-		if err != nil {
-			t.Fatal(err)
-		}
-		return string(raw)
-	}
-	for _, c := range []struct {
-		ingest Ingest
-		want   string
-	}{
-		{Ingest{"mon", "https://o11y.example.net"}, before + "observability:\n  ingest:\n    cluster: mon\n    url: https://o11y.example.net\n"},
-		{Ingest{Cluster: "ci"}, before + "observability:\n  ingest:\n    cluster: ci\n"},
-		{Ingest{URL: "https://o11y.example.net"}, before + "observability:\n  ingest:\n    url: https://o11y.example.net\n"},
-		{Ingest{}, before},
-		{Ingest{}, before},
-	} {
-		if err := SetIngest(root, c.ingest); err != nil {
-			t.Fatal(err)
-		}
-		if got := read(); got != c.want {
-			t.Errorf("%+v gives:\n%s\nwant:\n%s", c.ingest, got, c.want)
-		}
-	}
-	ingestFile(t, root, File, "observability:\n  # mine: why\n  ingest: { cluster: mon } # mine: which\nadmins: {}\n")
-	if err := SetIngest(root, Ingest{}); err != nil {
-		t.Fatal(err)
-	}
-	if got := read(); !strings.Contains(got, "# mine: why") || strings.Contains(got, "ingest:") {
-		t.Errorf("a comment above the key is lost, or the key is not:\n%s", got)
-	}
-}
-
-func TestAnIngestThatReadsAsAnotherTypeIsWrittenAsText(t *testing.T) {
-	for _, before := range []string{"", "observability: { ingest: { cluster: mon } }\n", "observability: { ingest: { cluster: 'mon' } }\n"} {
-		for _, name := range []string{"true", "null"} {
-			root := t.TempDir()
-			ingestFile(t, root, File, ingestZone+before)
-			if err := SetIngest(root, Ingest{Cluster: name}); err != nil {
-				t.Fatal(err)
-			}
-			if got, err := ReadIngest(root); err != nil || got.Cluster != name {
-				t.Errorf("%s after %q reads as %+v, %v", name, before, got, err)
-			}
-		}
-	}
-}
-
 const (
 	notAName  = " is not a cluster's name: lower-case letters, digits and dashes, starting with a letter"
 	notAHost  = " can't be the ingest: its default address starts with the cluster's name, and a part of a host name has at most 63 characters and ends in a letter or a digit"
@@ -222,25 +170,22 @@ func TestABadNameInTheFileIsRefusedWithTheWayOut(t *testing.T) {
 	}
 }
 
-func TestAnEmptyClusterOfTheIngestIsForAPersonToCorrect(t *testing.T) {
-	root := t.TempDir()
-	ingestFile(t, root, File, ingestZone+"observability: { ingest: { cluster: '' } }\n")
-	_, err := ReadReplacedIngest(root)
-	if want := "autark8s.yaml: observability.ingest.cluster: must be a string that is not empty; correct it by hand"; err == nil || err.Error() != want {
-		t.Errorf("got %v, want %s", err, want)
+func TestAnIngestIsStatedWithOnlyWhatItHasAndTakenOutWhole(t *testing.T) {
+	file, err := yamledit.Parse([]byte("admins: {}\nobservability: { base_remote_url: https://old.example.com }\n"))
+	if err != nil {
+		t.Fatal(err)
 	}
-}
-
-func TestAnIngestThatCannotBeOneIsNotWritten(t *testing.T) {
-	const before = ingestZone + "observability: { ingest: { cluster: mon } } # mine\n"
-	root := t.TempDir()
-	ingestFile(t, root, File, before)
-	err := SetIngest(root, Ingest{Cluster: "mon-"})
-	if want := `"mon-"` + notAHost; err == nil || err.Error() != want {
-		t.Errorf("got %v, want %s", err, want)
+	settings := file.Docs()[0]
+	for _, ingest := range []Ingest{{"mon", "https://o11y.example.net"}, {Cluster: "null"}, {URL: "https://o11y.example.net"}, {}, {}} {
+		ingest.StateIn(settings)
+		got, err := ParseIngest(settings)
+		if _, old := oldAddress(settings); err != nil || got != ingest || old {
+			t.Errorf("%+v reads as %+v, base_remote_url %v, %v", ingest, got, old, err)
+		}
 	}
-	if got, err := os.ReadFile(filepath.Join(root, File)); err != nil || string(got) != before {
-		t.Errorf("the file changed: %v\n%s", err, got)
+	var left map[string]any
+	if err := settings.Decode(&left); err != nil || len(left) != 1 {
+		t.Errorf("left %v, %v", left, err)
 	}
 }
 
@@ -259,23 +204,22 @@ func TestAlloyIsFoundUnderEachNameKustomizeReads(t *testing.T) {
 
 func TestHostsSendToTheStatedIngestAlone(t *testing.T) {
 	for text, want := range map[string]string{
-		"":                                       "",
-		"ingest: { cluster: mon }":               "https://mon.infra.example.com",
-		"ingest: { url: https://x.example.com }": "https://x.example.com",
-		"base_remote_url: https://old.example.com/a": "https://old.example.com/a",
-		"ingest: {}": "refused",
-		"base_remote_url: http://old.example.com":                  "refused",
+		"":                             "",
+		"{ ingest: { cluster: mon } }": "https://mon.infra.example.com",
+		"{ ingest: { url: https://x.example.com } }":     "https://x.example.com",
+		"{ base_remote_url: https://old.example.com/a }": "https://old.example.com/a",
+		"{ ingest: {} }": "refused",
+		"{ base_remote_url: http://old.example.com }":              "refused",
 		"{ base_remote_url: https://a.b, ingest: { cluster: c } }": "refused",
 	} {
-		var doc yaml.Node
-		if err := yaml.Unmarshal([]byte(text), &doc); err != nil {
+		if text != "" {
+			text = "observability: " + text
+		}
+		file, err := yamledit.Parse([]byte(text))
+		if err != nil {
 			t.Fatal(err)
 		}
-		section := &yaml.Node{}
-		if len(doc.Content) > 0 {
-			section = doc.Content[0]
-		}
-		got, err := HostIngestAddress(section, "infra.example.com")
+		got, err := HostIngestAddress(file.Docs()[0], "infra.example.com")
 		if (err != nil) != (want == "refused") || err == nil && got != want {
 			t.Errorf("%q gives %q, %v; want %s", text, got, err, want)
 		}

@@ -192,10 +192,11 @@ dev-platform/
 │   ├── description.go           a server's description: its rules, and the CPU models it can name
 │   ├── servers.go               each server request: the record, the server's files, its uplink, its VM
 │   ├── vswitches.go             each vSwitch request, and attaching and detaching servers
-│   ├── kind.go                  what a kind of service says of itself, and how the engine starts one that does
+│   ├── kind.go                  the service interface and dispatch for every kind, and how the engine starts the ones that describe themselves
 │   ├── git.go                   the Git service: Soft Serve's container, its keys, and its sync with the record over SSH
 │   ├── acme.go                  the ACME service: step-ca's container, its CA and configuration, and the certificates the engine gets from it
 │   ├── acmeclient.go            the engine's ACME client, which proves a name with DNS-01
+│   ├── httpsclient.go           the one HTTPS client for a namespace's services: fixed address, trusted root, no proxy or redirect
 │   ├── rfc2136.go               the signed DNS updates: a challenge's record, and the names of the services
 │   ├── records.go               signed zone transfers and changes to individual IPv4 addresses
 │   ├── s3.go                    the S3 service: RustFS's container, its names, key pair and certificate, and the bucket requests
@@ -716,7 +717,7 @@ A failure answers as the network daemon's do, with the same codes, and with a `s
 
 ### The CLI
 
-`autark8s-dev <command> --help`, or `autark8s-dev help <command>`, says what a command does and takes, and `autark8s-dev --version` prints the package's version. The flags come after the command's name, in any place among its arguments.
+`autark8s-dev <command> --help`, or `autark8s-dev help <command>`, says what a command does and takes, and `autark8s-dev --version` prints the package's version (an unstamped source build prints `autark8s-dev devel (not a release)`). The flags come after the command's name, in any place among its arguments.
 
 The package sets up Tab completion for bash, zsh and fish: commands, flags, fixed values and the names the engine holds. A shell that was already open has it after a new one is started.
 
@@ -743,6 +744,8 @@ autark8s-dev server create --image ~/images/debian-13-genericcloud-amd64.qcow2
 - **Cache.** Downloads are stored by content under `$XDG_CACHE_HOME/autark8s-dev/images` (normally `~/.cache/autark8s-dev/images`). Old versions stay there for concurrent orders. You can empty this directory when no order is in progress.
 
 ```sh
+autark8s-dev --version
+autark8s-dev help [<command>]
 autark8s-dev status [--namespace <name>]
 autark8s-dev namespace create <name> [--gateway <address/prefix> ...] [--json]
 autark8s-dev namespace ls [--json]

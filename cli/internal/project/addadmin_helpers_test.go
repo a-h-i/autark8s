@@ -5,26 +5,38 @@
 package project
 
 import (
-	"context"
+	"os"
+	"path/filepath"
 	"testing"
 
-	"github.com/a-h-i/autark8s/cli/internal/tool/tooltest"
-	"gopkg.in/yaml.v3"
+	"github.com/a-h-i/autark8s/cli/internal/yamledit"
 )
 
 // setValue sets the value at the path of mappings in the project file, making the mappings it lacks.
 func setValue(root string, path []string, value string) error {
-	return editProject(root, func(file *yaml.Node) error { return setIn(file, path, value) })
+	name := filepath.Join(root, File)
+	raw, err := os.ReadFile(name)
+	if err != nil {
+		return err
+	}
+	file, err := yamledit.Parse(raw)
+	if err != nil {
+		return err
+	}
+	file.Docs()[0].Set(value, path...)
+	text, err := file.Bytes()
+	if err != nil {
+		return err
+	}
+	return os.WriteFile(name, text, 0o644)
 }
 
-// addSSH gives the admin an SSH key alone and says whether the project file changed.
-func addSSH(t *testing.T, root, name, key string) (bool, error) {
-	added, err := AddAdmin(context.Background(), tooltest.Env(t, root), name, AdminKeys{SSH: key})
-	return added.SSHChanged, err
-}
-
-// addAge gives the admin an age key alone.
-func addAge(t *testing.T, root, name, recipient string) (bool, SecretsSync, error) {
-	added, err := AddAdmin(context.Background(), tooltest.Env(t, root), name, AdminKeys{Age: recipient})
-	return added.AgeChanged, added.Secrets, err
+// readKeys reads the keys of the project file.
+func readKeys(t *testing.T, root string) Keys {
+	t.Helper()
+	settings, err := ReadSettings(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return settings.Keys
 }

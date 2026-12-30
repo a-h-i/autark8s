@@ -557,3 +557,36 @@ func TestAdminAddAsksAgainForAKeyItRefusesAndOutsideATerminalTheFlagFailsTheSame
 		t.Errorf("--age with a bad key: %v %q", err, flagOut)
 	}
 }
+
+func TestAMisspelledSectionStopsWhatWouldLockSomeoneOutOfTheSecrets(t *testing.T) {
+	const ada, bob = "age1ql3z7hjy54pw3hyww5ayyfg7zqgvc7w3j2elw8zmrj2kg5sfn9aqmcac8p", "age1lggyhqrw2nlhcxprm67z43rta597azn8gknawjehu9d9dl0jq3yqqvfafg"
+	for name, c := range map[string]struct {
+		text, says string
+		args       []string
+	}{
+		"admns before admin add":     {"admns: {ada: {age_key: " + ada + "}}\n", "admns", []string{"admin", "add", "bob", "--age", bob}},
+		"clustrs before secret sync": {"admins: {ada: {age_key: " + ada + "}}\nclustrs: {ci: {age_key: " + bob + "}}\n", "clustrs", []string{"secret", "sync"}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			root := t.TempDir()
+			if _, err := run(t, "init", root); err != nil {
+				t.Fatal(err)
+			}
+			const config = "# as it was\n"
+			files := map[string]string{"autark8s.yaml": c.text, ".sops.yaml": config}
+			for name, text := range files {
+				if err := os.WriteFile(filepath.Join(root, name), []byte(text), 0o644); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if out, err := run(t, append([]string{"--project", root}, c.args...)...); err == nil || !strings.Contains(err.Error(), c.says) {
+				t.Errorf("%q, %v; want a refusal that names %s", out, err, c.says)
+			}
+			for name, text := range files {
+				if raw, err := os.ReadFile(filepath.Join(root, name)); err != nil || string(raw) != text {
+					t.Errorf("%s changed: %v\n%s", name, err, raw)
+				}
+			}
+		})
+	}
+}

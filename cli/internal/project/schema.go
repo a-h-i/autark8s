@@ -5,6 +5,7 @@
 package project
 
 import (
+	"errors"
 	"fmt"
 
 	"gopkg.in/yaml.v3"
@@ -63,4 +64,48 @@ func proposedSettings(raw []byte, name, recipient string, state *S3State) ([]byt
 		return nil, err
 	}
 	return text, checkSchema(File, judged)
+}
+
+// setStateDefault sets the project's default state backend in the project file.
+func setStateDefault(file *yaml.Node, s S3State) error {
+	for _, kv := range [][2]string{{"bucket", s.Bucket}, {"endpoint", s.Endpoint}, {"region", s.Region}} {
+		if err := setIn(file, []string{"state", "default", "s3", kv[0]}, kv[1]); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// setIn sets the value at the path of mappings under the mapping, making the mappings it lacks.
+func setIn(file *yaml.Node, path []string, value string) error {
+	at := file
+	for _, key := range path[:len(path)-1] {
+		next, err := yamledit.EnsureMap(at, key)
+		if err != nil {
+			return err
+		}
+		at = next
+	}
+	last := path[len(path)-1]
+	node := yamledit.Get(at, last)
+	if node == nil {
+		node = &yaml.Node{}
+		at.Style = 0
+		at.Content = append(at.Content, &yaml.Node{Kind: yaml.ScalarNode, Value: last}, node)
+	}
+	node.SetString(value)
+	return nil
+}
+
+var errNotMapping = errors.New("is not a mapping")
+
+// changeSettings makes change to the mapping of the project file's document.
+func changeSettings(doc *yaml.Node, change func(file *yaml.Node) error) error {
+	if len(doc.Content) == 0 {
+		doc.Content = []*yaml.Node{{Kind: yaml.MappingNode}}
+	}
+	if doc.Content[0].Kind != yaml.MappingNode {
+		return errNotMapping
+	}
+	return change(doc.Content[0])
 }

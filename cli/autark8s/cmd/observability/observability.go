@@ -20,6 +20,7 @@ import (
 	"github.com/a-h-i/autark8s/cli/autark8s/cmd/report"
 	"github.com/a-h-i/autark8s/cli/internal/dns"
 	"github.com/a-h-i/autark8s/cli/internal/entail"
+	"github.com/a-h-i/autark8s/cli/internal/model"
 	"github.com/a-h-i/autark8s/cli/internal/project"
 	"github.com/a-h-i/autark8s/cli/internal/tool"
 	"github.com/a-h-i/autark8s/cli/internal/topology"
@@ -100,19 +101,22 @@ func change(cmd *cobra.Command, to project.Ingest) error {
 		return err
 	}
 	root, out := env.Root(), cmd.OutOrStdout()
-	from, err := project.ReadReplacedIngest(root)
+	p := model.Open(root)
+	settings, err := p.Settings()
 	if err != nil {
 		return err
 	}
-	settings, err := project.ReadDNS(root)
+	var ingest model.IngestChange
+	if to.Stated() {
+		ingest, err = settings.SetIngest(to)
+	} else {
+		ingest, err = settings.UnsetIngest()
+	}
 	if err != nil {
 		return err
 	}
-	was, _ := from.Address(settings.Infra.Zone) // no address without the zone, which the change may be the way out of
-	is, err := to.Address(settings.Infra.Zone)
-	if err != nil {
-		return err
-	}
+	from, was, is := ingest.From, ingest.Was, ingest.Is
+	report.Elsewhere(cmd.ErrOrStderr(), p)
 	clusters, shared, err := plan(cmd, env, to)
 	if err != nil {
 		return err
@@ -156,7 +160,7 @@ func change(cmd *cobra.Command, to project.Ingest) error {
 		return err
 	}
 	if from != to {
-		if err := project.SetIngest(root, to); err != nil {
+		if err := settings.Save(); err != nil {
 			return err
 		}
 		fmt.Fprintf(out, "changed %s\n", project.File)

@@ -20,10 +20,10 @@ import (
 
 	"gopkg.in/yaml.v3"
 
-	"github.com/a-h-i/autark8s/cli/internal/gitrepo"
 	"github.com/a-h-i/autark8s/cli/internal/tool"
 	"github.com/a-h-i/autark8s/cli/internal/tool/tooltest"
 	"github.com/a-h-i/autark8s/cli/internal/topology"
+	"github.com/a-h-i/autark8s/cli/internal/yamledit"
 )
 
 // clusterProject is a project with host-1 and the admin ada, whose age key is a throwaway one; it skips without the
@@ -42,7 +42,10 @@ func clusterProject(t *testing.T) string {
 	if err := os.Remove(filepath.Join(root, "mise.toml")); err != nil {
 		t.Fatal(err)
 	}
-	if _, _, err := addAge(t, root, "ada", testAge("ada")); err != nil {
+	if err := setValue(root, []string{"admins", "ada", "age_key"}, testAge("ada")); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := RenderSOPS(root, readKeys(t, root)); err != nil {
 		t.Fatal(err)
 	}
 	if err := setValue(root, []string{"repo", "url"}, "ssh://git@github.com/example-org/example-project"); err != nil {
@@ -174,7 +177,7 @@ func TestAddClusterWritesEveryPartAndItsSecretsEncryptedToTheAdmins(t *testing.T
 	if ageRecipient(recipient) != nil || !added.StateDefault || settings.State.Default == nil || *settings.State.Default.S3 != *bucketA {
 		t.Errorf("project file: cluster key %q, state %+v (set: %v)", recipient, settings.State, added.StateDefault)
 	}
-	if current, err := SOPSIsCurrent(root); err != nil || !current {
+	if current, err := SOPSIsCurrent(root, settings.Keys); err != nil || !current {
 		t.Errorf(".sops.yaml is not current: %v", err)
 	}
 	if config, _ := os.ReadFile(filepath.Join(root, SOPSFile)); !strings.Contains(string(config), recipient) {
@@ -232,7 +235,7 @@ func TestAddClusterRefusesAClusterWithAnyPartAndWritesNothing(t *testing.T) {
 			_ = setValue(root, []string{"dns", "infra", "zone"}, "other.example.org")
 		}, "not below the cluster's infra zone ci.other.example.org"},
 		"no infra zone": {func(root string) {
-			_ = SetIngest(root, Ingest{URL: "https://ingest.example.com/acme"})
+			_ = setValue(root, []string{"observability", "ingest", "url"}, "https://ingest.example.com/acme")
 			_ = setValue(root, []string{"dns", "infra", "zone"}, "")
 		}, "states no dns.infra.zone"},
 	} {
@@ -390,38 +393,6 @@ func TestAddClusterRefusesLeftoverACMEEmailAndInvalidCertificates(t *testing.T) 
 	}
 }
 
-func TestUnrelatedCommandsIgnoreMalformedCertificates(t *testing.T) {
-	root := t.TempDir()
-	if cmd := exec.Command("git", "init", "-q", root); cmd.Run() != nil {
-		t.Fatal("git init failed")
-	}
-	const badCerts = "certificates:\n  issuers:\n    selfsigned:\n      acme:\n        server: http://bad\n"
-	content := badCerts + "repo:\n  url: ssh://git@github.com/o/old\n"
-	if err := os.WriteFile(filepath.Join(root, File), []byte(content), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := AddAdmin(context.Background(), tooltest.Env(t, root), "ada", AdminKeys{Age: testAge("ada")}); err != nil {
-		t.Fatalf("AddAdmin failed: %v", err)
-	}
-	u, err := gitrepo.ParseURL("ssh://git@github.com/o/new")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := SetRepo(root, Repo{URL: u}); err != nil {
-		t.Fatalf("SetRepo failed: %v", err)
-	}
-	if _, err := RenderSOPS(root); err != nil {
-		t.Fatalf("RenderSOPS failed: %v", err)
-	}
-	got, err := os.ReadFile(filepath.Join(root, File))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !strings.Contains(string(got), badCerts) {
-		t.Errorf("certificates section was altered:\n%s", got)
-	}
-}
-
 func TestAddClusterSeedsCertificateIssuersFromProject(t *testing.T) {
 	t.Run("declared ACME issuers sorted", func(t *testing.T) {
 		root := clusterProject(t)
@@ -452,17 +423,7 @@ func TestAddClusterSeedsCertificateIssuersFromProject(t *testing.T) {
 	})
 	t.Run("omitted when project declares none", func(t *testing.T) {
 		root := clusterProject(t)
-		if err := editProject(root, func(doc *yaml.Node) error {
-			for i := 0; i+1 < len(doc.Content); i += 2 {
-				if doc.Content[i].Value == "certificates" {
-					doc.Content = append(doc.Content[:i], doc.Content[i+2:]...)
-					break
-				}
-			}
-			return nil
-		}); err != nil {
-			t.Fatal(err)
-		}
+		writeTestFile(t, filepath.Join(root, File), withoutCertificates(t, root))
 		if _, err := addCluster(t, root, newCluster("ci", bucketA)); err != nil {
 			t.Fatal(err)
 		}
@@ -474,4 +435,23 @@ func TestAddClusterSeedsCertificateIssuersFromProject(t *testing.T) {
 			t.Errorf("topology/clusters/ci.yaml unexpectedly set certificates:\n%s", raw)
 		}
 	})
+}
+
+// withoutCertificates is the project file's text without its certificates.
+func withoutCertificates(t *testing.T, root string) string {
+	t.Helper()
+	raw, err := os.ReadFile(filepath.Join(root, File))
+	if err != nil {
+		t.Fatal(err)
+	}
+	file, err := yamledit.Parse(raw)
+	if err != nil {
+		t.Fatal(err)
+	}
+	file.Docs()[0].Get("certificates").Remove()
+	text, err := file.Bytes()
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(text)
 }

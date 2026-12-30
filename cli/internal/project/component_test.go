@@ -657,8 +657,13 @@ func TestAddComponentRefusesTheSelfSignedIssuerAndChangesNothing(t *testing.T) {
 
 func statesIngest(t *testing.T, root string, ingest Ingest) {
 	t.Helper()
-	if err := SetIngest(root, ingest); err != nil {
-		t.Fatal(err)
+	for key, value := range map[string]string{"cluster": ingest.Cluster, "url": ingest.URL} {
+		if value == "" {
+			continue
+		}
+		if err := setValue(root, []string{"observability", "ingest", key}, value); err != nil {
+			t.Fatal(err)
+		}
 	}
 }
 

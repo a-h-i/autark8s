@@ -14,6 +14,7 @@ import (
 	"github.com/a-h-i/autark8s/cli/autark8s/cmd/report"
 	"github.com/a-h-i/autark8s/cli/internal/entail"
 	"github.com/a-h-i/autark8s/cli/internal/gitrepo"
+	"github.com/a-h-i/autark8s/cli/internal/model"
 	"github.com/a-h-i/autark8s/cli/internal/project"
 	"github.com/a-h-i/autark8s/cli/internal/tool"
 )
@@ -48,15 +49,19 @@ func showKeys(cmd *cobra.Command, title string, keys []gitrepo.Key) {
 }
 
 // write makes repo of the project file r, with the settings file rendered from it, once the person agrees.
-func write(cmd *cobra.Command, session *interact.Session, root string, r project.Repo) error {
+func write(cmd *cobra.Command, session *interact.Session, p *model.Project, root string, settings *model.Settings, r project.Repo) error {
 	if err := entail.CheckRepoVars(root); err != nil {
 		return err
 	}
+	if err := settings.SetRepo(r); err != nil {
+		return err
+	}
+	report.Elsewhere(cmd.ErrOrStderr(), p)
 	yes, err := session.Confirm("write this to "+project.File+"?", "nothing changed")
 	if err != nil || !yes {
 		return err
 	}
-	if err := project.SetRepo(root, r); err != nil {
+	if err := settings.Save(); err != nil {
 		return err
 	}
 	fmt.Fprintf(cmd.OutOrStdout(), "changed %s\n", project.File)

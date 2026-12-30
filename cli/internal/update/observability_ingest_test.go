@@ -14,6 +14,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/a-h-i/autark8s/cli/internal/project"
 	"github.com/a-h-i/autark8s/cli/internal/update"
 )
 
@@ -355,17 +356,17 @@ func TestTheAddressOfTodayIsKeptWhereverTheProjectHasIt(t *testing.T) {
 	for name, c := range map[string]struct {
 		settings, dnsVars string
 		cluster           alloyCluster
-		want              string
+		want              project.Ingest
 	}{
-		"the domain in autark8s.yaml":                   {v023Settings, "", remote, "    url: https://observability.infra.example.com\n"},
-		"the domain in v0.1's settings":                 {noZone, "infra.example.net", remote, "    url: https://observability.infra.example.net\n"},
-		"v0.1's settings and a local writer":            {noZone, "infra.example.net", local, "    cluster: ci\n    url: https://observability.infra.example.net\n"},
-		"no domain at all":                              {noZone, "", local, "    cluster: ci\n    url: https://observability.infra.example.com\n"},
-		"the old key, with a comment":                   {v023Settings + "observability:\n  # mine\n  base_remote_url: https://t.example.net/acme\n", "", remote, "    url: https://t.example.net/acme\n"},
-		"the old key, with a comment beside it":         {v023Settings + "observability:\n  base_remote_url: https://t.example.net/acme # mine\n", "", remote, "    url: https://t.example.net/acme # mine\n"},
-		"a comment beside the local cluster's own name": {v023Settings + "observability:\n  base_remote_url: https://ci.infra.example.com # mine\n", "", local, "    cluster: ci # mine\n"},
-		"the old key, left empty":                       {v023Settings + "observability:\n  base_remote_url:\n", "", remote, "    url: https://observability.infra.example.com\n"},
-		"the old key is the local cluster's own name":   {v023Settings + "observability: { base_remote_url: https://ci.infra.example.com }\n", "", local, "    cluster: ci\n"},
+		"the domain in autark8s.yaml":                   {v023Settings, "", remote, project.Ingest{URL: "https://observability.infra.example.com"}},
+		"the domain in v0.1's settings":                 {noZone, "infra.example.net", remote, project.Ingest{URL: "https://observability.infra.example.net"}},
+		"v0.1's settings and a local writer":            {noZone, "infra.example.net", local, project.Ingest{Cluster: "ci", URL: "https://observability.infra.example.net"}},
+		"no domain at all":                              {noZone, "", local, project.Ingest{Cluster: "ci", URL: "https://observability.infra.example.com"}},
+		"the old key, with a comment":                   {v023Settings + "observability:\n  # mine\n  base_remote_url: https://t.example.net/acme\n", "", remote, project.Ingest{URL: "https://t.example.net/acme"}},
+		"the old key, with a comment beside it":         {v023Settings + "observability:\n  base_remote_url: https://t.example.net/acme # mine\n", "", remote, project.Ingest{URL: "https://t.example.net/acme"}},
+		"a comment beside the local cluster's own name": {v023Settings + "observability:\n  base_remote_url: https://ci.infra.example.com # mine\n", "", local, project.Ingest{Cluster: "ci"}},
+		"the old key, left empty":                       {v023Settings + "observability:\n  base_remote_url:\n", "", remote, project.Ingest{URL: "https://observability.infra.example.com"}},
+		"the old key is the local cluster's own name":   {v023Settings + "observability: { base_remote_url: https://ci.infra.example.com }\n", "", local, project.Ingest{Cluster: "ci"}},
 	} {
 		root := v023Project(t, c.settings, map[string]alloyCluster{"ci": c.cluster})
 		if c.dnsVars != "" {
@@ -375,9 +376,9 @@ func TestTheAddressOfTodayIsKeptWhereverTheProjectHasIt(t *testing.T) {
 			t.Errorf("%s: %v", name, err)
 			continue
 		}
-		got := read(t, root, "autark8s.yaml")
-		if _, ingest, _ := strings.Cut(got, "  ingest:\n"); ingest != c.want || strings.Contains(got, "base_remote_url") || strings.Contains(c.settings, "# mine") != strings.Contains(got, "# mine") {
-			t.Errorf("%s:\n%s\nwant the ingest\n%s", name, got, c.want)
+		got, err := project.ReadIngest(root)
+		if text := read(t, root, "autark8s.yaml"); err != nil || got != c.want || strings.Contains(text, "base_remote_url") {
+			t.Errorf("%s: the ingest is %+v, %v; want %+v in\n%s", name, got, err, c.want, text)
 		}
 	}
 }

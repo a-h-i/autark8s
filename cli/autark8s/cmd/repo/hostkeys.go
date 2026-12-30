@@ -13,6 +13,7 @@ import (
 	"github.com/a-h-i/autark8s/cli/autark8s/cmd/flags"
 	"github.com/a-h-i/autark8s/cli/autark8s/cmd/interact"
 	"github.com/a-h-i/autark8s/cli/internal/gitrepo"
+	"github.com/a-h-i/autark8s/cli/internal/model"
 	"github.com/a-h-i/autark8s/cli/internal/project"
 	"github.com/a-h-i/autark8s/cli/internal/release"
 	"github.com/a-h-i/autark8s/cli/internal/tool"
@@ -45,7 +46,12 @@ func hostKeysCommand() *cobra.Command {
 }
 
 func hostKeys(cmd *cobra.Command, root string, check bool) error {
-	r, err := project.ReadRepo(root)
+	p := model.Open(root)
+	settings, err := p.Settings()
+	if err != nil {
+		return err
+	}
+	r, err := settings.Repo()
 	if err != nil {
 		return err
 	}
@@ -83,5 +89,5 @@ func hostKeys(cmd *cobra.Command, root string, check bool) error {
 		return fmt.Errorf("the host keys of %s differ: `autark8s repo host-keys` renews them", name)
 	}
 	r.KnownHosts = change.Lines
-	return write(cmd, interact.New(cmd), root, r)
+	return write(cmd, interact.New(cmd), p, root, settings, r)
 }
