@@ -17,6 +17,7 @@ import (
 	"gopkg.in/yaml.v3"
 
 	"github.com/a-h-i/autark8s/cli/internal/access"
+	"github.com/a-h-i/autark8s/cli/internal/printable"
 	"github.com/a-h-i/autark8s/cli/internal/tool"
 )
 
@@ -137,10 +138,10 @@ func kubeNodes(raw []byte) ([]KubeNode, error) {
 		if item.Metadata.Name == "" {
 			return nil, errNotNodes
 		}
-		node := KubeNode{Name: item.Metadata.Name, Kubelet: item.Status.NodeInfo.KubeletVersion}
+		node := KubeNode{Name: printable.Text(item.Metadata.Name), Kubelet: printable.Text(item.Status.NodeInfo.KubeletVersion)}
 		for _, a := range item.Status.Addresses {
 			if a.Type == "InternalIP" {
-				node.Addresses = append(node.Addresses, a.Address)
+				node.Addresses = append(node.Addresses, printable.Text(a.Address))
 			}
 		}
 		for _, c := range item.Status.Conditions {
