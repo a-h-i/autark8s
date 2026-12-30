@@ -138,60 +138,50 @@ func (v *VSwitch) checkCanAdd(clusters []string) error {
 	if err := topology.CheckNewClusters(clusters); err != nil {
 		return err
 	}
-	if err := topology.CheckClustersExist(v.project.root, clusters); err != nil {
-		return err
-	}
 	for _, c := range clusters {
-		path := topology.ClusterFile(v.project.root, c)
-		raw, err := v.remember(path)
-		if err != nil {
-			return err
-		}
-		rel := filepath.ToSlash(topology.ClusterFile("", c))
-		_, fault := topology.Validate(rel, raw)
-		v.project.unused(rel, fault)
-	}
-	return v.checkOtherVSwitches(clusters)
-}
-
-func (v *VSwitch) checkOtherVSwitches(clusters []string) error {
-	names, err := topology.VSwitchNames(v.project.root)
-	if err != nil {
-		return err
-	}
-	others := map[string][]byte{}
-	for _, name := range names {
-		if name == v.name {
-			continue
-		}
-		if others[name], err = v.remember(topology.VSwitchFile(v.project.root, name)); err != nil {
+		if _, err := topology.ReadClusterFrom(v.remember, v.project.root, c); err != nil {
 			return err
 		}
 	}
-	switches, err := topology.OtherVSwitches(v.project.root, v.name)
+	others, err := topology.OtherVSwitches(v.remember, v.project.root, v.name)
 	if err != nil {
 		return err
 	}
-	for _, other := range switches {
+	for _, other := range others {
 		if err := topology.CheckNotOn(other, clusters); err != nil {
 			return err
 		}
 	}
-	for _, name := range names {
-		if raw, ok := others[name]; ok {
-			rel := filepath.ToSlash(topology.VSwitchFile("", name))
-			fault := topology.CheckParts(rel, raw, topology.VSwitchParts...)
-			if fault == nil {
-				fault = topology.CheckKnownFields(rel, raw)
-			}
-			v.project.unused(rel, fault)
-		}
-	}
+	v.warnOfClusters(clusters)
+	v.warnOfVSwitches(others)
 	return nil
 }
 
-// remember reads the file at path, which the change depends on.
+func (v *VSwitch) warnOfClusters(clusters []string) {
+	for _, c := range clusters {
+		rel := filepath.ToSlash(topology.ClusterFile("", c))
+		_, fault := topology.Validate(rel, v.read[topology.ClusterFile(v.project.root, c)])
+		v.project.unused(rel, fault)
+	}
+}
+
+func (v *VSwitch) warnOfVSwitches(others []topology.VSwitch) {
+	for _, other := range others {
+		rel := filepath.ToSlash(topology.VSwitchFile("", other.Name))
+		raw := v.read[other.Path]
+		fault := topology.CheckParts(rel, raw, topology.VSwitchParts...)
+		if fault == nil {
+			fault = topology.CheckKnownFields(rel, raw)
+		}
+		v.project.unused(rel, fault)
+	}
+}
+
+// remember reads the file at path, which the change depends on, once.
 func (v *VSwitch) remember(path string) ([]byte, error) {
+	if raw, ok := v.read[path]; ok {
+		return raw, nil
+	}
 	raw, err := os.ReadFile(path)
 	if err != nil {
 		return nil, err

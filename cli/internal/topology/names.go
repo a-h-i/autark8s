@@ -89,8 +89,13 @@ func CheckFile(kind Kind, name string, raw []byte) error {
 	if root.Decode(&document) != nil {
 		return nil
 	}
-	said, isText := root.Get("name").Text()
 	path := filepath.ToSlash(kind.file("", name))
+	node := root.Get("name")
+	said, isText := node.Text()
+	if !node.Exists() {
+		// Get gives nothing from a map with a key that an edit would not take.
+		said, isText = document.Name.(string)
+	}
 	switch {
 	case document.Name == nil:
 		return &NameError{fmt.Sprintf("%s: it has no name, and the file is %s.yaml: add name: %s", path, name, name)}
@@ -112,10 +117,17 @@ func Printable(value string) string {
 
 // ReadNamed reads the file of the kind that is looked up by name, and refuses a wrong name. A bad one is refused before the file is opened.
 func ReadNamed(root string, kind Kind, name string) ([]byte, error) {
+	return readNamed(os.ReadFile, root, kind, name)
+}
+
+// Reader gives the content of the file at path.
+type Reader func(path string) ([]byte, error)
+
+func readNamed(read Reader, root string, kind Kind, name string) ([]byte, error) {
 	if err := CheckName(kind, name); err != nil {
 		return nil, err
 	}
-	raw, err := os.ReadFile(kind.file(root, name))
+	raw, err := read(kind.file(root, name))
 	if err != nil {
 		return nil, err
 	}

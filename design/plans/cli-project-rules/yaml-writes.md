@@ -123,6 +123,8 @@ Each row is one pull request, with its release note where an adopter sees a refu
 | 8   | The whole project: the host plays with their inventory, `check` and Tab                                                                                                                                                                                                                                           | 7     | 5 (missing host file), 6                 |
 | 9   | What no command holds: `update`'s steps, `kustomization`, `genflows`, the test tools. The old functions of `yamledit` go                                                                                                                                                                                          | 8     | The last `gopkg.in/yaml.v3`              |
 
+Pull request 3 also moves the provider's checks of a vSwitch file, no merge key and an integer as an integer, into `topology`: until then `vswitch cluster add` and `remove` pass such a fault without a word.
+
 3, 4 and 5 can be built side by side. [The list of 72 functions](yaml-writes-findings.md) says which pull request moves each.
 
 - **#1903 added YAML code that moves too:** `update/yaml_nodes.go` and `update/tenant_lists.go` in 9, with `kustomization`, whose nodes they share; its changes to `project/component.go` in 5, and to `entail` in 7. The facade gets no type for its tenant lists under `kubernetes/<ingest>/apps/lgtm/generated/`: they are derived files, which `entail` writes and no command changes.

@@ -359,6 +359,77 @@ func TestAFaultInTheClustersRefusesAndWritesNothing(t *testing.T) {
 	}
 }
 
+func TestAClusterFileThatDoesNotParseRefusesAdd(t *testing.T) {
+	root := switchProject(t, map[string]string{"ingress": ingressFile})
+	writeFile(t, root, "topology/clusters/staging.yaml", "name: wrong\n---\nbad: [\n")
+	_, err := add(root, "ingress", "staging")
+	if err == nil || !strings.Contains(err.Error(), "staging.yaml: invalid YAML near line ") {
+		t.Error(err)
+	}
+	if got := switchText(t, root, "ingress"); got != ingressFile {
+		t.Errorf("rewrote the file:\n%s", got)
+	}
+}
+
+// A name is read, not edited, so the keys an edit refuses don't stop it.
+func TestAnAnchoredOrOddKeyLeavesTheClustersNameReadable(t *testing.T) {
+	for name, text := range map[string]string{
+		"an anchored key": "&field " + cluster("staging"),
+		"a numeric key":   cluster("staging") + "1: x\n",
+	} {
+		root := switchProject(t, map[string]string{"ingress": ingressFile})
+		writeFile(t, root, "topology/clusters/staging.yaml", text)
+		if _, err := add(root, "ingress", "staging"); err != nil {
+			t.Errorf("%s: %v", name, err)
+		}
+	}
+}
+
+func TestASecondChangeKeepsTheFirstReadAsTheBaseline(t *testing.T) {
+	root := switchProject(t, map[string]string{"ingress": ingressFile})
+	v, err := Open(root).VSwitch("ingress")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer v.Close()
+	if _, err := v.AddClusters("staging"); err != nil {
+		t.Fatal(err)
+	}
+	writeFile(t, root, "topology/clusters/staging.yaml", cluster("staging")+"# edited\n")
+	if _, err := v.AddClusters("staging"); err != nil {
+		t.Fatal(err)
+	}
+	if err := v.Save(); err == nil || err.Error() != topology.ClusterFile(root, "staging")+" changed during operation" {
+		t.Error(err)
+	}
+}
+
+// kept is what a vSwitch file holds beside its clusters.
+func kept(t *testing.T, text string) map[string]any {
+	t.Helper()
+	var file map[string]any
+	if err := yaml.Unmarshal([]byte(text), &file); err != nil {
+		t.Fatal(err)
+	}
+	delete(file, "clusters")
+	return file
+}
+
+func TestAChangeKeepsWhatIsNotAClusters(t *testing.T) {
+	root := switchProject(t, map[string]string{"ingress": ingressFile})
+	for _, edit := range []func() (ClusterChange, error){
+		func() (ClusterChange, error) { return add(root, "ingress", "staging") },
+		func() (ClusterChange, error) { return remove(root, "ingress", "production") },
+	} {
+		if _, err := edit(); err != nil {
+			t.Fatal(err)
+		}
+		if got, want := kept(t, switchText(t, root, "ingress")), kept(t, ingressFile); !reflect.DeepEqual(got, want) {
+			t.Errorf("kept %v, want %v", got, want)
+		}
+	}
+}
+
 func TestARemovalDoesNotJudgeWhatItRemoves(t *testing.T) {
 	const start = "name: ingress\nclusters:\n  ci: &plain {addresses: []}\n  production: "
 	for name, entry := range map[string]string{
