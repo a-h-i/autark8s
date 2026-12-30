@@ -76,6 +76,8 @@ scripts/release-gate <tag>
 git push origin <tag>
 ```
 
+To release without `macos` when GitHub has no macOS runner, start the release by hand with `without_macos=true` ([The gate](release-flow.md#3-the-gate)).
+
 A tag pushed too early is fixed by re-running its `release` run once the CI is green (`gh run rerun <id>`).
 
 For a major or minor release, work through the issue `vX.Y checklist` on the first candidate: run each line, tick it, and write the result under it. A line that fails gets a fix on `main` and another candidate. The release is tagged only when every line is ticked.
@@ -157,7 +159,7 @@ The branch can be reset to a commit of `main` when `main` has everything on it a
    ```
 
 3. **Close the open pull requests into the branch.**
-4. **Prepare the notes on `main`** (section 2), then reset the branch in place of the push of section 3, and start the VM workflows, which [a reset can leave out](release-flow.md#what-starts-on-the-branch). `<old-commit>` is the branch's head you checked (the top commit from step 1): the push is refused if the branch has moved since.
+4. **Prepare the notes on `main`** (section 2), then reset the branch in place of the push of section 3, and start the VM workflows, which [a reset can leave out](release-flow.md#what-starts-on-the-branch), and `macos`, which no push starts. `<old-commit>` is the branch's head you checked (the top commit from step 1): the push is refused if the branch has moved since.
 
    ```sh
    git push --force-with-lease=release/vX.Y:<old-commit> origin <commit>:refs/heads/release/vX.Y
