@@ -7,7 +7,7 @@
 # cluster stage it makes a volume through TopoLVM and removes it, and judges what LVM did on the node.
 
 e2e_volumes_names() {
-  V_WORKER=small-worker-1 V_WORKER_IP=10.32.1.11 V_DISK=data V_CLAIM=e2e-volume V_VALUE=e2e-volume-value
+  V_WORKER=small-worker-1 V_OTHER=small-cp-1 V_WORKER_IP=10.32.1.11 V_DISK=data V_CLAIM=e2e-volume V_VALUE=e2e-volume-value
 }
 
 e2e_volumes_project() {
@@ -99,6 +99,44 @@ YAML
   [[ $(wc -w <<<"$lvs") == 1 ]] || e2e_fail create "the volume group $V_DISK must hold one logical volume; it holds: ${lvs:-none}"
 }
 
+# What the API server answers topolvm-node's own token, on a dry run: e2e_volumes_as_node <kubectl arguments>.
+e2e_volumes_as_node() {
+  kubectl --kubeconfig "$E2E_WORK/topolvm-node.kubeconfig" --request-timeout=30s "$@" --dry-run=server 2>&1
+}
+
+# With the token of its pod on the worker, topolvm-node may write the worker's Node and volumes, and no other node's.
+e2e_judge_volumes_scope() {
+  local config=$E2E_WORK/topolvm-node.kubeconfig pod node out
+  if e2e_broken volumes:scope; then
+    kubectl --request-timeout=30s delete validatingadmissionpolicybinding topolvm-node-own-volumes
+    sleep 5
+  fi
+  pod=$(kubectl --request-timeout=30s -n topolvm-system get pods -l app.kubernetes.io/component=node --field-selector "spec.nodeName=$V_WORKER" -o json \
+    | jq -er '.items | select(length == 1) | .[0].metadata.name') || e2e_fail scope "topolvm-node has no pod on $V_WORKER"
+  (
+    umask 077
+    kubectl config view --raw --flatten --minify -o json >"$config"
+    TOKEN=$(kubectl --request-timeout=30s -n topolvm-system create token topolvm-node --bound-object-kind Pod --bound-object-name "$pod") \
+      yq -i -o json '.users[].user = {"token": strenv(TOKEN)}' "$config"
+  )
+  for node in "$V_WORKER" "$V_OTHER"; do
+    out=$(e2e_volumes_as_node annotate node "$node" e2e=scope) && out=accepted
+    e2e_volumes_scoped "$node" "a Node" "may change only the Node its pod runs on" "$out"
+    out=$(e2e_volumes_as_node create -f - <<<"{\"apiVersion\": \"topolvm.io/v1\", \"kind\": \"LogicalVolume\", \"metadata\": {\"name\": \"e2e-scope\"}, \"spec\": {\"name\": \"e2e-scope\", \"nodeName\": \"$node\", \"size\": \"1Gi\"}}") && out=accepted
+    e2e_volumes_scoped "$node" "a LogicalVolume" "may change only the LogicalVolumes of the node its pod runs on" "$out"
+  done
+  e2e_say "scope: topolvm-node on $V_WORKER writes that node's objects, and is refused $V_OTHER's"
+}
+
+# e2e_volumes_scoped <node> <what> <refusal> <answer>: the answer is a yes for the worker, and the policy's refusal for the other node.
+e2e_volumes_scoped() {
+  if [[ $1 == "$V_WORKER" ]]; then
+    [[ $4 == accepted ]] || e2e_fail scope "topolvm-node on $V_WORKER was refused $2 of its own node: $4"
+  else
+    [[ $4 == *"$3"* ]] || e2e_fail scope "topolvm-node on $V_WORKER was not refused $2 of $1 by the policy: $4"
+  fi
+}
+
 # The claim's volume and its logical volume go with the claim.
 e2e_judge_volumes_remove() {
   local volume lvs
@@ -144,7 +182,7 @@ e2e_volumes_stage() {
   local step
   export TALOSCONFIG
   TALOSCONFIG=$(e2e_adopter autark8s cluster talosconfig small)
-  for step in ready create remove archive log; do
+  for step in ready create scope remove archive log; do
     e2e_step "volumes-$step" "$E2E_WORK/volumes-$step.log" "e2e_judge_volumes_$step"
   done
   e2e_say "volumes: every step passed"
