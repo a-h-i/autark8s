@@ -24,10 +24,10 @@ type File struct {
 	err  error
 }
 
-// Node is a value in a File, live while it is in it: after a change replaced it, take its path again.
+// Node is a place in a File, live while its value is in it: after a change replaced it, take its path again.
 type Node struct {
 	file   *File
-	raw    *yaml.Node // as it stands in parent, an alias included
+	raw    *yaml.Node // as it stands in parent, an alias included; nil for an absent value
 	parent *yaml.Node // nil for a document's value
 	shared bool       // parent is read from more than one place
 }
@@ -149,30 +149,35 @@ func uncomment(n *yaml.Node) {
 	}
 }
 
-// Get is the value at the path of keys, through aliases and merges, or nil.
+// Get is the value at the path of keys, through aliases and merges; a map it can't read is the File's error.
 func (n *Node) Get(keys ...string) *Node {
 	for _, key := range keys {
-		if n == nil {
-			return nil
+		absent := &Node{file: n.file}
+		if !n.Exists() || deref(n.raw).Kind != yaml.MappingNode {
+			return absent
 		}
 		m := deref(n.raw)
-		if m.Kind != yaml.MappingNode || !plain(m) {
-			return nil
+		if !plain(m) {
+			n.file.fail(errNotPlain(m))
+			return absent
 		}
 		if i := index(m, key); i >= 0 {
 			n = &Node{n.file, m.Content[i+1], m, n.inside()}
 		} else if v := merged(m, key); v != nil {
 			n = &Node{n.file, v, m, true}
 		} else {
-			return nil
+			return absent
 		}
 	}
 	return n
 }
 
-// Items is the items of a list, or nil.
+// Exists says there is a value here.
+func (n *Node) Exists() bool { return n.raw != nil }
+
+// Items is the items of a list, or none.
 func (n *Node) Items() []*Node {
-	if n == nil || deref(n.raw).Kind != yaml.SequenceNode {
+	if !n.Exists() || deref(n.raw).Kind != yaml.SequenceNode {
 		return nil
 	}
 	list := deref(n.raw)
@@ -183,9 +188,9 @@ func (n *Node) Items() []*Node {
 	return items
 }
 
-// Decode reads the value into v, and leaves v alone for a nil Node.
+// Decode reads the value into v, and leaves v alone when there is none.
 func (n *Node) Decode(v any) error {
-	if n == nil {
+	if !n.Exists() {
 		return nil
 	}
 	return quiet(n.raw.Load(v, options))
@@ -243,7 +248,7 @@ func (n *Node) Append(value any, keys ...string) {
 // Remove takes the value, with its key, out of the map or list that holds it.
 func (n *Node) Remove() {
 	switch {
-	case n == nil || !n.live():
+	case !n.Exists() || !n.live():
 		return
 	case n.parent == nil:
 		n.file.fail(errors.New("cannot remove a document"))
@@ -270,6 +275,10 @@ func (n *Node) Remove() {
 	}
 }
 
+func errNotPlain(m *yaml.Node) error {
+	return fmt.Errorf("line %d: cannot use a map unless its keys are plain strings, each once", m.Line)
+}
+
 var errShared = errors.New("cannot change a value that an alias or a merge also reads")
 
 func (f *File) fail(err error) {
@@ -280,14 +289,14 @@ func (f *File) fail(err error) {
 
 // make is the value at the path of keys, adding what is missing; override lets the last key be added over a merged one.
 func (n *Node) make(keys []string, override bool) *Node {
-	if n == nil || !n.live() {
+	if !n.live() {
 		return nil
 	}
 	at := n
 	for depth, key := range keys {
 		m := deref(at.raw)
 		if m.Kind == yaml.MappingNode && !plain(m) {
-			at.file.fail(fmt.Errorf("line %d: cannot change a map unless its keys are plain strings, each once", m.Line))
+			at.file.fail(errNotPlain(m))
 			return nil
 		}
 		if i := index(m, key); i >= 0 {
@@ -347,7 +356,7 @@ func (n *Node) live() bool {
 	if n.file.some(func(c *yaml.Node) bool { return c == n.raw }) {
 		return true
 	}
-	n.file.fail(errors.New("cannot change a value that is no longer in the file"))
+	n.file.fail(errors.New("cannot change a value that is not in the file"))
 	return false
 }
 

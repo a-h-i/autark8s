@@ -102,7 +102,7 @@ func TestAnEmptiedMapOrListUnderACommentedKeyReadsBack(t *testing.T) {
 		doc := f.Docs()[0]
 		doc.Get("m", "k").Remove()
 		for _, item := range doc.Get("l").Items() {
-			if item.Get("m") != nil {
+			if item.Get("m").Exists() {
 				item.Get("m", "k").Remove()
 			} else {
 				item.Remove()
@@ -152,10 +152,10 @@ func TestGetSeesThroughAliasesAndMergesWhatDecodeSees(t *testing.T) {
 			t.Errorf("%v: got %v (%v), want %v", path, got, err, expect)
 		}
 	}
-	if doc.Get("merged", "<<") != nil {
+	if doc.Get("merged", "<<").Exists() {
 		t.Error("a merge key is not a key")
 	}
-	if items := doc.Get("again").Items(); len(items) != 1 || items[0].Get("k") == nil {
+	if items := doc.Get("again").Items(); len(items) != 1 || !items[0].Get("k").Exists() {
 		t.Error("an aliased list")
 	}
 }
@@ -217,15 +217,32 @@ func TestBytesReturnsTheFirstError(t *testing.T) {
 	}
 }
 
-func TestANilNodeIsSafeToCall(t *testing.T) {
-	var n *Node
+func TestAnAbsentNodeReadsAsNothingAndRefusesASetOrAppend(t *testing.T) {
+	const text = "a: {x: 1}\nl: [p]\n"
+	f := parse(t, text)
+	doc := f.Docs()[0]
 	v := "untouched"
-	if n.Get("a", "b") != nil || n.Items() != nil || n.Decode(&v) != nil || v != "untouched" {
-		t.Error("a nil node answered")
+	for _, n := range []*Node{doc.Get("b"), doc.Get("b", "c"), doc.Get("a", "x", "y"), doc.Get("l", "k")} {
+		if n.Exists() || len(n.Items()) != 0 || n.Get("k").Exists() || n.Decode(&v) != nil || v != "untouched" {
+			t.Error("an absent node answered")
+		}
+		n.Remove()
 	}
-	n.Set(1, "a")
-	n.Append(1, "a")
-	n.Remove()
+	if got := written(t, f); !reflect.DeepEqual(read(t, got), read(t, text)) {
+		t.Errorf("reads and removes changed it: %q", got)
+	}
+	for name, change := range map[string]func(*Node){
+		"set":          func(n *Node) { n.Set(1) },
+		"set a path":   func(n *Node) { n.Set(1, "k") },
+		"append":       func(n *Node) { n.Append(1) },
+		"append under": func(n *Node) { n.Append(1, "k") },
+	} {
+		f := parse(t, text)
+		change(f.Docs()[0].Get("b"))
+		if out, err := f.Bytes(); err == nil {
+			t.Errorf("%s: wrote\n%s", name, out)
+		}
+	}
 }
 
 func TestAnEmptyTextIsOneEmptyDocument(t *testing.T) {
@@ -289,8 +306,12 @@ func TestAMapWithKeysThatAreNotPlainStringsIsNeitherReadNorChanged(t *testing.T)
 				t.Errorf("%s on %q: wrote\n%s", name, text, out)
 			}
 		}
-		if got := parse(t, text).Docs()[0].Get("a"); got != nil {
+		f := parse(t, text)
+		if f.Docs()[0].Get("a").Exists() {
 			t.Errorf("%q: Get found a value", text)
+		}
+		if _, err := f.Bytes(); err == nil || !strings.Contains(err.Error(), "line ") {
+			t.Errorf("%q: after only a Get: %v", text, err)
 		}
 	}
 }
