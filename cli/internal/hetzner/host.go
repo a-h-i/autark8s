@@ -13,37 +13,18 @@ import (
 	"os"
 	"strconv"
 	"strings"
-	"unicode"
 	"unicode/utf8"
 
 	"github.com/a-h-i/autark8s/cli/internal/openssh"
+	"github.com/a-h-i/autark8s/cli/internal/printable"
 	"github.com/a-h-i/autark8s/cli/internal/tool"
 	"github.com/a-h-i/autark8s/cli/internal/topology"
 )
 
-// printable is text with what a terminal would act on replaced.
-func printable(text string) string {
-	return strings.Map(func(r rune) rune {
-		if unicode.IsPrint(r) {
-			return r
-		}
-		return '?'
-	}, text)
-}
-
-// printableLines is printable text that keeps its line breaks.
-func printableLines(text string) string {
-	lines := strings.Split(text, "\n")
-	for i := range lines {
-		lines[i] = printable(lines[i])
-	}
-	return strings.Join(lines, "\n")
-}
-
 // shown is s with its text made printable.
 func shown(s server) server {
 	for _, text := range []*string{&s.Name, &s.Product, &s.DC, &s.Status, &s.Paid} {
-		*text = printable(*text)
+		*text = printable.Text(*text)
 	}
 	return s
 }
@@ -115,7 +96,7 @@ func List(ctx context.Context, root string, out io.Writer) error {
 	rows, problems := compare(files, servers)
 	robotWidth, hostWidth := 20, 18
 	for i := range rows {
-		rows[i].server, rows[i].host = shown(rows[i].server), printable(rows[i].host)
+		rows[i].server, rows[i].host = shown(rows[i].server), printable.Text(rows[i].host)
 		robotWidth = max(robotWidth, utf8.RuneCountInString(rows[i].server.Name))
 		hostWidth = max(hostWidth, utf8.RuneCountInString(rows[i].host))
 	}
