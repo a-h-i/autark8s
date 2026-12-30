@@ -40,9 +40,7 @@ patches:
 - { path: broken.yaml, target: { name: loki } }
 patchesStrategicMerge:
 - two.yaml
-- |-
-  kind: HelmRelease
-  metadata: { name: mimir }
+- "kind: HelmRelease\nmetadata: { name: mimir }\n"
 patchesJson6902:
 - { path: json.yaml, target: { group: helm.toolkit.fluxcd.io, version: v2, kind: HelmRelease, name: tempo } }
 `)
