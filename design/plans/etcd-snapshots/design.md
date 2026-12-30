@@ -19,7 +19,7 @@ What is wanted and why is in [outline.md](outline.md), and what was decided in [
 - **One new package owns a snapshot file:** its name, compression, age and checksum. `take` and `decrypt` are thin commands over it.
 - **`take`** runs `talosctl` through the hosts' API proxy, or on a node that is named, into a temporary file only its owner can read. It then compares the SHA-256, compresses, encrypts and renames.
 - **`cluster sync`** derives the job's files from `etcd.backups`, through `Resolve`, as it does the other generated files.
-- **The schedule** is `talos-backup` in a namespace of its own. It needs `kubernetesTalosAPIAccess` in the control planes' machine config, only while a schedule is set.
+- **The schedule** is `talos-backup` in a namespace of its own. The module renders a `KubeTalosAPIAccessConfig` on the control planes, with the role `os:etcd:backup` and that namespace, only while a schedule is set.
 
 ## The iterations
 
@@ -42,7 +42,9 @@ Each is one pull request. Iterations 1 to 3 update their own runbooks and releas
 
 ## A spike before iteration 3
 
-**Can the job's pod reach the Talos API?** The nodes' firewall opens port 50000 to the node network and the way-out address, and not to pods (the rule `apid` in `tofu/modules/talos-config/patches/controlplane.yaml.tftpl`), so it may need a new rule. Every pod that the network policies let through could then try the port, still behind mutual TLS.
+**Does the job's pod reach the Talos API?** The role says what the pod may do, not whether it gets there. By the source it does, from a worker: Cilium sends pod traffic to another node from the pod's own node's address, which the control planes' `apid` firewall rule allows. The spike runs it once on the dev platform, and finds the egress policy the namespace needs.
+
+**Watch:** the job stays off the control planes. From there a pod keeps its own address on the way to its own node, which the rule does not allow.
 
 ## Settled when the hold ends
 

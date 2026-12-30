@@ -18,9 +18,10 @@ Read on 2026-12-30 in the source of the versions named, unless a line says it wa
 - **The object is** `<S3_PREFIX>/<cluster>-<RFC 3339 time>.snap.zst.age`.
 - **It checks only the snapshot's size,** not its pages or its SHA-256.
 - **It writes the plaintext, the compressed and the encrypted file to its working folder,** and has no retention.
-- **It needs `kubernetesTalosAPIAccess`** in the control planes' machine config, with the role `os:etcd:backup` and the namespaces allowed to use it. The platform's modules set it nowhere today.
+- **It needs access to the Talos API from a pod.** In Talos 1.15 that is the document [`KubeTalosAPIAccessConfig`](https://github.com/siderolabs/talos/blob/v1.15.0/pkg/machinery/config/types/k8s/talos_api_access.go), for control planes only, with `allowedRoles` and `allowedKubernetesNamespaces`. The `machine.features.kubernetesTalosAPIAccess` that its README shows is deprecated, and Talos refuses a config with both. The platform sets neither today.
+- **The way there:** Talos makes a Service whose endpoints are the control planes, on port 50000. The nodes' `apid` rule allows the node network and not the pods' (`tofu/modules/talos-config/patches/controlplane.yaml.tftpl`), and Cilium's `enable-remote-node-masquerade` gives pod traffic to another node its own node's address ([cni.md](../../networking/cni.md)). Not run.
 
-Not checked: whether its pod reaches the Talos API through the platform's network policies and the nodes' firewall, and whether the age version it is built with takes post-quantum recipients.
+Not checked: whether Talos 1.14 knows the document, and whether the age version it is built with takes post-quantum recipients.
 
 ## What a snapshot holds
 
