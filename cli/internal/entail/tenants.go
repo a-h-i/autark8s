@@ -20,6 +20,7 @@ import (
 	"github.com/a-h-i/autark8s/cli/internal/kustomization"
 	"github.com/a-h-i/autark8s/cli/internal/project"
 	"github.com/a-h-i/autark8s/cli/internal/topology"
+	"github.com/a-h-i/autark8s/cli/internal/yamledit"
 )
 
 const (
@@ -332,7 +333,7 @@ func derivedFiles(root, ingest string, tenants TenantSet, slack map[string]bool,
 	return append(configs, derivedFile{GrafanaPatch, grafana}, derivedFile{RetentionPatch, retention}, derivedFile{"kustomization.yaml", list}), nil
 }
 
-// tenantConfigs are the tenants' Alertmanager configs: a tenant's own as it is, or one that sends to Slack when its key is filled
+// tenantConfigs are the tenants' Alertmanager configs: a tenant's own with LF line ends, or one that sends to Slack when its key is filled
 // and nowhere otherwise.
 func tenantConfigs(root, ingest string, tenants TenantSet, slack map[string]bool) ([]derivedFile, error) {
 	var out []derivedFile
@@ -341,6 +342,7 @@ func tenantConfigs(root, ingest string, tenants TenantSet, slack map[string]bool
 		var err error
 		if slices.Contains(tenants.Own, tenant) {
 			content, err = os.ReadFile(filepath.Join(root, LGTMFolder(ingest), configFile(tenant)))
+			content = yamledit.WithLF(content)
 		} else {
 			content, err = derivedConfig(tenant, tenant == ingest, slack[tenant])
 		}

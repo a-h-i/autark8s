@@ -20,6 +20,7 @@ import (
 
 	"github.com/a-h-i/autark8s/cli/internal/kustomization"
 	"github.com/a-h-i/autark8s/cli/internal/project"
+	"github.com/a-h-i/autark8s/cli/internal/textfile"
 	"github.com/a-h-i/autark8s/cli/internal/topology"
 	"github.com/a-h-i/autark8s/cli/internal/yamledit"
 )
@@ -480,7 +481,7 @@ func (c alloyOf) follow(env Env, ingest project.Ingest) ([]string, error) {
 
 // stateSignals adds the cluster's signals at the end of its topology file, and changes nothing else in it. One that states them keeps its own.
 func stateSignals(file string, signals []string) error {
-	raw, err := os.ReadFile(file)
+	raw, err := textfile.Read(file)
 	if err != nil {
 		return err
 	}

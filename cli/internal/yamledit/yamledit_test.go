@@ -233,3 +233,50 @@ func TestEndOfMappingRefusesAValueThatGoesOnToTheNextLineAndEndsAtOneThatDoesNot
 		}
 	}
 }
+
+func TestACRLFFileKeepsItsCommentsWithNoLineAdded(t *testing.T) {
+	const text = "# one\n#\n# two\n\n# three\na: 1 # beside\n# four\n# five\nb: |\n  x\n  y\n"
+	crlf := strings.ReplaceAll(text, "\n", "\r\n")
+
+	path := filepath.Join(t.TempDir(), "a.yaml")
+	if err := os.WriteFile(path, []byte(crlf), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := Edit(path, func([]*yaml.Node) (bool, error) { return true, nil }); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := os.ReadFile(path); err != nil || string(got) != text {
+		t.Errorf("Edit: %q, %v", got, err)
+	}
+
+	file, err := Parse([]byte(crlf))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, err := file.Bytes(); err != nil || string(got) != text {
+		t.Errorf("Bytes: %q, %v", got, err)
+	}
+}
+
+func TestEveryLineBreakOfYAMLStaysOne(t *testing.T) {
+	for text, want := range map[string]string{
+		"q: \"a\r\r\n  b\"":        "a\nb",
+		"q: |\n  a\r\r\n  b\n":     "a\n\nb\n",
+		"q: \"a\\r\\r\\n  b\"\r\n": "a\r\r\n  b",
+	} {
+		docs, err := Decode([]byte(text))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := Scalar(docs[0].Content[0], "q"); got != want {
+			t.Errorf("Decode of %q: %q, want %q", text, got, want)
+		}
+		file, err := Parse([]byte(text))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got, _ := file.Docs()[0].Get("q").Text(); got != want {
+			t.Errorf("Parse of %q: %q, want %q", text, got, want)
+		}
+	}
+}

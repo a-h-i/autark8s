@@ -11,6 +11,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"unicode/utf8"
 
 	"gopkg.in/yaml.v3"
 )
@@ -65,9 +66,9 @@ func Read(path string) ([]*yaml.Node, error) {
 	return docs, nil
 }
 
-// Decode decodes every document of raw.
+// Decode decodes every document of raw, with each line break as LF.
 func Decode(raw []byte) ([]*yaml.Node, error) {
-	dec := yaml.NewDecoder(bytes.NewReader(raw))
+	dec := yaml.NewDecoder(bytes.NewReader(WithLF(raw)))
 	var docs []*yaml.Node
 	for {
 		var doc yaml.Node
@@ -78,6 +79,15 @@ func Decode(raw []byte) ([]*yaml.Node, error) {
 		}
 		docs = append(docs, &doc)
 	}
+}
+
+// WithLF is text with each of YAML's line breaks, CRLF, CR and LF, as one LF. UTF-16, where these bytes can be half a character, stays as it is.
+func WithLF(text []byte) []byte {
+	if !utf8.Valid(text) {
+		return text
+	}
+	text = bytes.ReplaceAll(text, []byte("\r\n"), []byte("\n"))
+	return bytes.ReplaceAll(text, []byte("\r"), []byte("\n"))
 }
 
 // Deref returns the target of an alias node, or node itself otherwise.

@@ -17,6 +17,7 @@ import (
 
 	"gopkg.in/yaml.v3"
 
+	"github.com/a-h-i/autark8s/cli/internal/textfile"
 	"github.com/a-h-i/autark8s/cli/internal/topology"
 	"github.com/a-h-i/autark8s/cli/internal/yamledit"
 )
@@ -34,7 +35,7 @@ func (ClusterResolvers) Apply(env Env) ([]string, error) {
 	var changed []string
 	for _, rel := range files {
 		f := filepath.Join(env.Root, rel)
-		doc, err := os.ReadFile(f)
+		doc, err := textfile.Read(f)
 		if err != nil {
 			return changed, err
 		}
