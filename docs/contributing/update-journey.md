@@ -97,4 +97,5 @@ A note that asks the adopter to change a file of the project gets a script in `t
 - A project that is not on github.com, or that uses a mirror.
 - How a released CLI hands the update in one go over to the newer CLI: the journey starts it with your checkout's.
 - What `update` does when a file other than `ansible/requirements.yml` is gone.
+- Whether `update` meant to write a CRLF file: one it only converts to LF, and names, passes.
 - A project of a version between the oldest and the latest. The tests in `cli/internal/update/` cover each version's steps.

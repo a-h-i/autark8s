@@ -477,10 +477,14 @@ func TestAFaultyUpdateFailsWithAVariationOn(t *testing.T) {
 		"no last newline": {edit{Place: noLastNewline}, func(s string) string { return s + "\n\n" }, replace(`"2"`, `"3"`)},
 		"a second document": {edit{Place: atEnd, Text: "---\nkind: ConfigMap\nmetadata:\n  name: own\n"},
 			replace("  name: own", "    name: own"), replace("---\nkind: ConfigMap\nmetadata:\n  name: own\n", "")},
-		"other quotes": {edit{Place: instead, Anchor: "  b: \"2\"\n", Text: "  b: '2'\n"}, replace("'2'", `"2"`), replace("'2'", "'3'")},
+		"other quotes": {edit{Place: instead, Anchor: "  b: \"2\"\n", Text: "  b: '2'\n", Value: `.data.b = "2"`}, replace("'2'", `"2"`), replace("'2'", "'3'")},
 	} {
 		c.variation.File, c.variation.Variation, c.variation.Kind = file, true, name
-		for fault, want := range map[string]string{"": "", "rewritten": "", "refused": "not a kustomization", "corrupted": "differs from a new one", "gone": "differs from a new one"} {
+		lost := "lost an edit"
+		if name == "no last newline" {
+			lost = "differs from a new one"
+		}
+		for fault, want := range map[string]string{"": "", "rewritten": "", "refused": "not a kustomization", "corrupted": "differs from a new one", "gone": lost} {
 			files := map[string]string{file: plain, "mise.toml": "[tools.autark8s]\nversion = \"" + tag + "\"\n"}
 			updated, fresh := repository(t, tag, files).Root, repository(t, tag, files).Root
 			m := journeyMachine()
@@ -516,6 +520,63 @@ func TestAFaultyUpdateFailsWithAVariationOn(t *testing.T) {
 			if want == "" && err != nil || want != "" && (err == nil || !strings.Contains(err.Error(), want)) {
 				t.Errorf("%s, %s: error %v", name, fault, err)
 			}
+		}
+	}
+}
+
+func TestAnArrivalThatLosesVariedContentFailsEvenWhenALaterLegPutsItBack(t *testing.T) {
+	t.Parallel()
+	const first, tag, plain = "v0.2.0", "v0.2.1", "apiVersion: v1\nkind: ConfigMap\nmetadata:\n  name: a\ndata:\n  b: \"2\"\n"
+	const file, own = "kubernetes/a.yaml", "---\nkind: ConfigMap\nmetadata:\n  name: own\n"
+	second := edit{Kind: "a second document", File: file, Place: atEnd, Text: own, Variation: true}
+	quotes := edit{Kind: "other quotes", File: file, Place: instead, Anchor: "  b: \"2\"\n", Text: "  b: '2'\n", Value: `.data.b = "2"`, Variation: true}
+	for name, c := range map[string]struct {
+		variation edit
+		old, new  string
+		lost      bool
+	}{
+		"the document removed":    {second, own, "", true},
+		"the document changed":    {second, "name: own", "name: other", true},
+		"the value changed":       {quotes, "'2'", "'3'", true},
+		"the key moved":           {quotes, "  b: '2'", "b: '2'", true},
+		"the document reindented": {second, "  name: own", "    name: own", false},
+		"quoted as before":        {quotes, "'2'", `"2"`, false},
+		"a difference of its own": {second, "name: a\n", "name: z\n", false},
+	} {
+		files := map[string]string{file: plain, "mise.toml": "[tools.autark8s]\nversion = \"" + tag + "\"\n"}
+		updated, fresh := repository(t, tag, files).Root, repository(t, tag, files).Root
+		m := journeyMachine()
+		for _, root := range []string{updated, fresh} {
+			if err := c.variation.apply(root); err != nil {
+				t.Fatal(err)
+			}
+			if err := m.commit(root, "the adopter's"); err != nil {
+				t.Fatal(err)
+			}
+		}
+		cli := t.TempDir()
+		writeAll(t, cli, map[string]string{"mise": "#!/bin/sh\necho /bin/false\n"})
+		var was []byte
+		// The first leg writes another content, and the second puts back what was there.
+		goThere := func(last bool) func() ([]string, string, error) {
+			return func() ([]string, string, error) {
+				path := filepath.Join(updated, file)
+				if last {
+					return []string{"a conflict elsewhere"}, "", os.WriteFile(path, was, 0o644)
+				}
+				raw, err := os.ReadFile(path)
+				if err != nil {
+					return nil, "", err
+				}
+				was = raw
+				return nil, "", os.WriteFile(path, []byte(strings.Replace(string(raw), c.old, c.new, 1)), 0o644)
+			}
+		}
+		to := project{root: fresh, cli: cli, release: tag}
+		w := &way{name: "by way of " + first, root: updated, legs: []leg{{tag: first, fresh: to, goThere: goThere(false)}, {tag: tag, fresh: to, goThere: goThere(true)}}}
+		err := w.travel(m, t.TempDir(), route{Unreleased: []string{first, tag}, Next: tag}, nil, []edit{c.variation})
+		if !c.lost && err != nil || c.lost && (err == nil || !strings.Contains(err.Error(), "the update to "+first+" lost an edit")) {
+			t.Errorf("%s: error %v", name, err)
 		}
 	}
 }

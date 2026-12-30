@@ -32,16 +32,16 @@ const (
 	wroteLF   = " with LF line ends: it had CRLF"
 )
 
-// requoted is the line with its value quoted another way, and whether it has such a value.
-func requoted(path, line string) (string, bool) {
+// requoted is the line with its value quoted another way, what is before the value, the value, and whether it has such a value.
+func requoted(path, line string) (text, prefix, value string, ok bool) {
 	yaml := filepath.Ext(path) != ".toml"
 	if m := doubleQuoted.FindStringSubmatch(line); m != nil {
-		return m[1] + "'" + m[2] + "'\n", true
+		return m[1] + "'" + m[2] + "'\n", m[1], m[2], true
 	}
 	if m := plainWord.FindStringSubmatch(line); yaml && m != nil && !notString.MatchString(m[2]) {
-		return m[1] + `"` + m[2] + "\"\n", true
+		return m[1] + `"` + m[2] + "\"\n", m[1], m[2], true
 	}
-	return "", false
+	return "", "", "", false
 }
 
 // variations picks one change of each way, each in a file of its own that the releases do not all ship alike.
@@ -79,8 +79,12 @@ func variations(r *rand.Rand, word func() string, files []shared, edits []edit) 
 			}
 			for _, i := range r.Perm(len(f.versions[0])) {
 				line := f.versions[0][i]
-				if text, ok := requoted(f.path, line); ok && f.common[line] && !inBlock(f.versions[0], i) && !changed(edits, f.path, line) {
-					return edit{Anchor: line, Place: instead, Text: text}, true
+				text, prefix, value, ok := requoted(f.path, line)
+				if !ok || !f.common[line] || inBlock(f.versions[0], i) || changed(edits, f.path, line) {
+					continue
+				}
+				if data, found := valueLine(f.path, f.versions[0], i, prefix, value); found {
+					return edit{Anchor: line, Place: instead, Text: text, Value: data}, true
 				}
 			}
 			return edit{}, false
