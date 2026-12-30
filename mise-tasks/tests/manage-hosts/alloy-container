@@ -55,6 +55,14 @@ alloy_role() {
   }
 }
 
+# alloy_role_keeps_the_password: alloy_role with --diff -vvv, and stops where its output has the password.
+alloy_role_keeps_the_password() {
+  alloy_role --diff -vvv "$@" || return
+  [[ "$output" != *sentinel* ]] || {
+    echo "$output"; return 1
+  }
+}
+
 # state: what the host's Alloy has and is: its files, its access to the audit log, its version and its process.
 state() {
   inside sh -c 'sha256sum /etc/alloy/* && grep -v "^RESTART_ON_UPGRADE=" /etc/sysconfig/alloy && cat /etc/audit/auditd.conf &&
@@ -62,13 +70,14 @@ state() {
     systemctl show -P MainPID alloy && systemctl is-active alloy && systemctl is-enabled alloy'
 }
 
-@test "the package's restart is turned off without a restart of Alloy or another change, and a second run changes nothing" {
-  alloy_role
+@test "the package's restart is turned off without a restart of Alloy or another change, and a second run changes nothing, and no --diff output has the password" {
+  alloy_role_keeps_the_password
   # A host of v0.2 has the package's own setting.
   inside sed -i 's/^RESTART_ON_UPGRADE=.*/RESTART_ON_UPGRADE=true/' /etc/sysconfig/alloy
   before=$(state)
   [[ "$before" == *$'\nactive\nenabled' ]]
-  alloy_role
+  alloy_role_keeps_the_password --check
+  alloy_role_keeps_the_password
   [[ "$output" == *"changed=1 "* ]] || {
     echo "$output"; return 1
   }
