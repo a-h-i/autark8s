@@ -23,7 +23,7 @@ Run your GitHub Actions jobs on your own cluster instead of on GitHub's hosted r
 
 - a GitHub organisation or repository, and the right to register a GitHub App on it (step 2);
 - a Docker Hub account, for a read-only access token (step 3);
-- a node pool named `runners` and a services node (sizes in step 1). The name matters: with it, `autark8s cluster sync` prepares the nodes for [user namespaces](#user-namespaces).
+- a node pool named `runners`, with [`user_namespaces: true`](#user-namespaces), and a services node (sizes in step 1).
 
 ## How it works
 
@@ -51,6 +51,8 @@ Each app gets a folder of starter files under `kubernetes/<cluster>/apps/`. They
 | `zot/registries-patch.yaml`                   | The registries the cache serves                                                      |
 | `zot/helmrelease-patch.yaml`                  | The cache's volume size                                                              |
 | `buildkit/kustomization.yaml`                 | The cache's volume size and the memory request and limit                             |
+
+In `topology/clusters/<cluster>.yaml`, set `user_namespaces: true` on the `runners` pool, and run `autark8s cluster sync <cluster>`. Without it no runner and no BuildKit starts ([User namespaces](#user-namespaces)).
 
 ### Runner sets
 
@@ -100,18 +102,24 @@ Commit and push. Once the cluster's `apps` layer is Ready, the two runner sets s
 
 Every user ID in a runner pod or in BuildKit is another, unprivileged one on the node. `container:` jobs, service containers, `docker compose`, `docker/setup-buildx-action`, image builds and `docker run --privileged` work in it.
 
-`autark8s cluster sync` brings the nodes the two Talos settings this needs, in a cluster with a pool named `runners`:
+The nodes need two Talos settings for this. The pool the runners use asks for them, in `topology/clusters/<cluster>.yaml`:
 
-- `user.max_user_namespaces`, on every worker, as BuildKit can run on any of them;
-- the containerd handler `user-namespaces`, on the workers of the pool `runners`.
-
-**Runners you moved to another pool,** in a cluster that also has a pool `runners`, need the handler there too. Add a patch for that pool:
-
-```sh
-autark8s cluster patch add <cluster> user-namespaces --pool <pool>
+```yaml
+node_pools:
+  runners:
+    role: worker
+    taints: [{ key: autark8s.org/pool, value: runners, effect: NoSchedule }]
+    user_namespaces: true
+    nodes:
+      # as they are
 ```
 
-Put the `CRICustomizationConfig` document from the end of [the module's worker patch](../../tofu/modules/talos-config/patches/worker.yaml.tftpl) in the file it names, and run `autark8s cluster sync <cluster>`. The document repeats Talos's default handler, so compare it with the module's again at each update.
+`autark8s cluster sync <cluster>` then brings, with no reboot:
+
+- the containerd handler `user-namespaces`, to the workers of that pool;
+- `user.max_user_namespaces`, to every worker of the cluster, as BuildKit can run on any of them.
+
+**Runners on another pool,** or on more than one: set the field on each pool they use. The pool's name doesn't matter to it. **A cluster with BuildKit and no runners** takes it on any worker pool.
 
 **An image with a user or a file whose ID is above 65535 fails,** as each pod has 65536 IDs. A build step that gives a file such an ID says `Invalid argument`. A pull says `failed to Lchown`, with a hint about `/etc/subuid` that doesn't apply here. Rebuild the image with lower IDs, or take what runs it, the runner set or BuildKit, out of the user namespace, as below.
 
@@ -147,5 +155,3 @@ The other sets stay as they are. For BuildKit, add this under `patches` in `buil
       path: /spec/template/spec/hostUsers
       value: true
 ```
-
-A cluster with no pool named `runners` needs the first patch on each runner set and, if it runs BuildKit, the second.

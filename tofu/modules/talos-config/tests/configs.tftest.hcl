@@ -41,7 +41,7 @@ variables {
       vcpu_pins    = ["2", "3"], emulator_cpuset = "4,5,6,7"
       storage_pool = "p1", system_disk_gib = 20, data_disks = {}
       labels       = {}, taints = []
-      pool         = "controlplane", max_pods = null
+      pool         = "controlplane", max_pods = null, user_namespaces = false
     }
     "t-w-1" = {
       name         = "t-w-1", host = "h2", role = "worker", ip = "10.99.0.21", mac = "52:54:00:99:00:21", out_mac = "52:54:00:98:00:21", out_ip = "10.98.0.21"
@@ -50,7 +50,7 @@ variables {
       storage_pool = "p1", system_disk_gib = 20, data_disks = { data = { gib = 20, storage_pool = "p1" } }
       labels       = {}
       taints       = [{ key = "dedicated", value = "workers", effect = "NoSchedule" }]
-      pool         = "workers", max_pods = 200
+      pool         = "runners", max_pods = 200, user_namespaces = false
     }
   }
 }
@@ -79,7 +79,7 @@ run "render" {
     error_message = "Empty trust_roots must render no TrustedRootsConfig."
   }
 
-  # Without a pool called runners, no node gets the user namespace settings.
+  # Without user_namespaces on a pool, no node gets the user namespace settings, though t-w-1's pool is called runners.
   assert {
     condition = alltrue([
       for c in values(output.machine_configs) : !anytrue([
@@ -87,7 +87,7 @@ run "render" {
         can(d.params["user.max_user_namespaces"]) || try(d.kind == "CRICustomizationConfig" && d.name == "user-namespaces", false)
       ])
     ])
-    error_message = "A cluster with no pool called runners must set no user.max_user_namespaces and carry no handler user-namespaces."
+    error_message = "Without user_namespaces on a pool, no node must set user.max_user_namespaces or carry the handler user-namespaces, whatever its pool is called."
   }
 
   # Without public routes, no node gets a routing rule.
@@ -391,7 +391,7 @@ run "render" {
       for d in [for d in split("\n---\n", output.machine_configs["t-cp-1"]) : yamldecode(d)] :
       try(d.kind, "") == "KubeNodeConfig" && try(d.labels.pool-patch, "") == "yes"
     ])
-    error_message = "The pools/workers/ patch must apply to the workers pool and nothing else."
+    error_message = "The pools/runners/ patch must apply to the runners pool and nothing else."
   }
 
   # 13. The audit policy: control planes only; Talos rejects it elsewhere.
@@ -871,8 +871,8 @@ run "two_controlplanes" {
   }
 }
 
-# A control plane, a worker of the runners pool and one of another pool.
-run "runners_pool" {
+# A control plane, a worker of a pool with user_namespaces and one of a pool without.
+run "user_namespaces" {
   command = plan
 
   variables {
@@ -880,7 +880,7 @@ run "runners_pool" {
     vms = {
       for name, vm in {
         "t-cp-1"       = { host = "h1", role = "controlplane", octet = 10, pool = "controlplane" }
-        "t-runners-1"  = { host = "h1", role = "worker", octet = 21, pool = "runners" }
+        "t-jobs-1"     = { host = "h1", role = "worker", octet = 21, pool = "jobs" }
         "t-services-1" = { host = "h2", role = "worker", octet = 22, pool = "services" }
         } : name => {
         name               = name
@@ -903,11 +903,12 @@ run "runners_pool" {
         taints             = []
         pool               = vm.pool
         max_pods           = null
+        user_namespaces    = vm.pool == "jobs"
       }
     }
   }
 
-  # Every worker lets pods have user namespaces, and only the runners' pool has the handler; the control plane has neither.
+  # Every worker lets pods have user namespaces, and only the pool with user_namespaces has the handler; the control plane has neither.
   assert {
     condition = {
       for name, c in output.machine_configs : name => [
@@ -916,9 +917,9 @@ run "runners_pool" {
       ]
       } == {
       "t-cp-1"       = [false, false]
-      "t-runners-1"  = [true, true]
+      "t-jobs-1"     = [true, true]
       "t-services-1" = [true, false]
     }
-    error_message = "With a pool called runners, every worker must set user.max_user_namespaces, only the pool's own must carry the handler user-namespaces, and no control plane either."
+    error_message = "With user_namespaces on one pool, every worker must set user.max_user_namespaces, only that pool's workers must carry the handler user-namespaces, and the control plane neither."
   }
 }

@@ -127,11 +127,11 @@ What happens to the branch is yours: merge it, squash it, open a pull request, o
 
 A cluster's sync also runs a [Kubernetes upgrade](../procedures/upgrade-kubernetes.md) that is still open. To keep the two apart, sync while every node runs the file's `kubernetes_version`.
 
-**Read the notes before you merge.** Where one says to sync a cluster before the merge, do it on the update branch, with its tools (`mise install`), and commit what sync wrote:
+**Read the notes before you merge.** Where one says to sync a cluster before the merge, do it on the update branch, with its tools (`mise install`). Make the edits it asks for first, and commit them with what sync wrote:
 
 ```sh
 autark8s cluster sync <cluster>
-git add kubernetes/ talos/ tofu/
+git add kubernetes/ talos/ tofu/ topology/
 git commit -m "chore: sync <cluster>"
 ```
 

@@ -57,6 +57,7 @@ var arcRunners = Component{
 	Changes: []Change{
 		{File: "kubernetes/%s/apps/arc-runners/scale-set-patch.yaml", What: "githubConfigUrl: your organisation or repository"},
 		{File: "kubernetes/%s/apps/arc-runners/{lite,heavy}/kustomization.yaml", What: "how many runners, and their memory and CPU, for your nodes"},
+		{File: "topology/clusters/%s.yaml", What: "user_namespaces: true on the node pool the runners use"},
 	},
 }
 
