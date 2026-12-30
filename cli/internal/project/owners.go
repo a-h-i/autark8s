@@ -47,14 +47,14 @@ type keyOwners struct {
 	key map[holder]string
 }
 
-// ageOwners indexes the admins' and the clusters' age recipients in the settings.
-func ageOwners(s Settings) keyOwners {
+// ageOwners indexes the admins' and the clusters' age recipients.
+func ageOwners(k Keys) keyOwners {
 	o := keyOwners{kind: "age key", held: map[string][]holder{}, key: map[holder]string{}}
-	for _, name := range slices.Sorted(maps.Keys(s.Clusters)) {
-		o.add(clusterHolder(name), s.Clusters[name].AgeKey)
+	for _, name := range slices.Sorted(maps.Keys(k.Clusters)) {
+		o.add(clusterHolder(name), k.Clusters[name].AgeKey)
 	}
-	for _, name := range slices.Sorted(maps.Keys(s.Admins)) {
-		o.add(adminHolder(name), s.Admins[name].AgeKey)
+	for _, name := range slices.Sorted(maps.Keys(k.Admins)) {
+		o.add(adminHolder(name), k.Admins[name].AgeKey)
 	}
 	return o
 }
@@ -68,10 +68,10 @@ func sshIdentity(key string) string {
 }
 
 // sshOwners indexes stored SSH keys by their decoded identity.
-func sshOwners(s Settings) keyOwners {
+func sshOwners(k Keys) keyOwners {
 	o := keyOwners{kind: "SSH key", held: map[string][]holder{}, key: map[holder]string{}}
-	for _, name := range slices.Sorted(maps.Keys(s.Admins)) {
-		o.add(adminHolder(name), sshIdentity(s.Admins[name].SSHKey))
+	for _, name := range slices.Sorted(maps.Keys(k.Admins)) {
+		o.add(adminHolder(name), sshIdentity(k.Admins[name].SSHKey))
 	}
 	return o
 }

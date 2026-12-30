@@ -1,0 +1,15 @@
+component: Changed
+kind: cli
+body: |-
+  The `admin`, `repo`, `observability` and `secret sync` commands now hold the sections of `autark8s.yaml` they use to the rules of `autark8s check`, before they write anything. A key of an admin or a cluster that `check` refuses, or a field it does not know under `admins`, `clusters`, `repo`, `observability` or `dns`, stops the commands that use that section. A fault in a section they don't use, which could stop them before, is now one warning line on stderr. A bad cluster name under `clusters` still stops only `check`.
+
+  - `admin remove` does not judge the admin it removes, only the ones that stay.
+  - `repo set` replaces a URL that is not valid.
+  - `autark8s.yaml` with a second YAML document is refused.
+  - A change writes the file anew, so its spacing, comments and quotes may change, also when `autark8s update` states the ingest. An admin named like a number, such as `123`, is now written as text, which `check` accepts.
+  - A file that someone else changes while a command runs is kept, and the command says to run it again.
+custom:
+  Title: |-
+    Commands on `autark8s.yaml` refuse a fault in what they use, and warn about the rest.
+  Action: |-
+    Run `autark8s check --only topology-schema`, and correct what it lists in `autark8s.yaml`.

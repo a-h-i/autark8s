@@ -5,6 +5,7 @@
 package project
 
 import (
+	"cmp"
 	"context"
 	"fmt"
 	"os"
@@ -14,11 +15,10 @@ import (
 	"slices"
 	"strings"
 
-	"gopkg.in/yaml.v3"
-
 	"github.com/a-h-i/autark8s/cli/internal/secrets"
 	"github.com/a-h-i/autark8s/cli/internal/tool"
 	"github.com/a-h-i/autark8s/cli/internal/topology"
+	"github.com/a-h-i/autark8s/cli/internal/yamledit"
 )
 
 // NewSecret is a secrets file to make: its keys at the top of the file, or, with Secret, in a Kubernetes Secret's stringData.
@@ -65,11 +65,7 @@ func (s NewSecret) Write(ctx context.Context, env tool.Env) (string, error) {
 		}
 		seen[k] = true
 	}
-	document, err := s.document()
-	if err != nil {
-		return "", err
-	}
-	plain, err := yaml.Marshal(document)
+	plain, err := s.document()
 	if err != nil {
 		return "", err
 	}
@@ -89,7 +85,7 @@ func (s NewSecret) Write(ctx context.Context, env tool.Env) (string, error) {
 // checkEncrypted refuses a file in which SOPS left a generated value readable.
 func (s NewSecret) checkEncrypted(rel string, encrypted []byte) error {
 	var doc map[string]any
-	if err := yaml.Unmarshal(encrypted, &doc); err != nil {
+	if err := secrets.OneDocument(rel, encrypted, &doc); err != nil {
 		return fmt.Errorf("%s: sops did not write YAML", rel)
 	}
 	if s.Secret != "" {
@@ -126,27 +122,32 @@ func (s NewSecret) checkPlace(root, rel string) error {
 	return nil
 }
 
-// document is the file's content: each key of Keys with an empty value, then each of Generate with a random one.
-func (s NewSecret) document() (*yaml.Node, error) {
-	keys := skeleton(s.Keys)
+// document is the file's text: each key of Keys with an empty value, then each of Generate with a random one.
+func (s NewSecret) document() ([]byte, error) {
+	file, err := yamledit.Parse(nil)
+	if err != nil {
+		return nil, err
+	}
+	doc := file.Docs()[0]
+	var values []string // the path of the keys
+	if s.Secret != "" {
+		namespace, name, _ := strings.Cut(s.Secret, "/")
+		doc.Set("v1", "apiVersion")
+		doc.Set("Secret", "kind")
+		doc.Set(name, "metadata", "name")
+		doc.Set(namespace, "metadata", "namespace")
+		doc.Set(cmp.Or(s.Type, "Opaque"), "type")
+		values = []string{"stringData"}
+	}
+	for _, k := range s.Keys {
+		doc.Set("", append(values, k)...)
+	}
 	for _, k := range s.Generate {
 		value, err := secrets.Password()
 		if err != nil {
 			return nil, err
 		}
-		keys.Content = append(keys.Content, mapping(k, value).Content...)
+		doc.Set(value, append(values, k)...)
 	}
-	if s.Secret == "" {
-		return keys, nil
-	}
-	namespace, name, _ := strings.Cut(s.Secret, "/")
-	typ := s.Type
-	if typ == "" {
-		typ = "Opaque"
-	}
-	doc := mapping("apiVersion", "v1", "kind", "Secret", "metadata")
-	doc.Content = append(doc.Content, mapping("name", name, "namespace", namespace))
-	doc.Content = append(doc.Content, mapping("type", typ, "stringData").Content...)
-	doc.Content = append(doc.Content, keys)
-	return doc, nil
+	return file.Bytes()
 }

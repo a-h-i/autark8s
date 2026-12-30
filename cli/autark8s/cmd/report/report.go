@@ -11,6 +11,7 @@ import (
 	"path/filepath"
 
 	"github.com/a-h-i/autark8s/cli/internal/entail"
+	"github.com/a-h-i/autark8s/cli/internal/model"
 	"github.com/a-h-i/autark8s/cli/internal/project"
 )
 
@@ -21,6 +22,13 @@ func Path(root, path string) string {
 		return filepath.ToSlash(path)
 	}
 	return filepath.ToSlash(rel)
+}
+
+// Elsewhere prints the warning line about the faults the command does not use, if there is one.
+func Elsewhere(w io.Writer, p *model.Project) {
+	if warning := p.Elsewhere(); warning != "" {
+		fmt.Fprintln(w, warning)
+	}
 }
 
 // Created prints a "created" line for each path.

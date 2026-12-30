@@ -46,15 +46,11 @@ func (r recipient) Comment() string {
 	return r.Name
 }
 
-// sopsConfig returns the SOPS configuration the project file of the project at root gives: a rule
-// per cluster that has an age key, and one for what only admins read.
-func sopsConfig(root string) ([]byte, error) {
-	have, err := ReadSettings(root)
-	if err != nil {
-		return nil, err
-	}
+// sopsConfig returns the SOPS configuration the keys give: a rule per cluster that has an age key, and one for what
+// only admins read.
+func sopsConfig(keys Keys) ([]byte, error) {
 	var admins, clusters []recipient
-	for name, a := range have.Admins {
+	for name, a := range keys.Admins {
 		if a.AgeKey != "" {
 			admins = append(admins, recipient{name, a.AgeKey})
 		}
@@ -62,7 +58,7 @@ func sopsConfig(root string) ([]byte, error) {
 	if len(admins) == 0 {
 		return nil, fmt.Errorf("no admin has an age key in %s: add one with `autark8s admin add --age`", File)
 	}
-	for name, c := range have.Clusters {
+	for name, c := range keys.Clusters {
 		if c.AgeKey != "" {
 			clusters = append(clusters, recipient{name, c.AgeKey})
 		}
@@ -70,13 +66,13 @@ func sopsConfig(root string) ([]byte, error) {
 	sort.Slice(admins, func(i, j int) bool { return admins[i].Name < admins[j].Name })
 	sort.Slice(clusters, func(i, j int) bool { return clusters[i].Name < clusters[j].Name })
 	var out bytes.Buffer
-	err = template.Must(template.New(SOPSFile).Parse(sopsTemplate)).Execute(&out, struct{ Admins, Clusters []recipient }{admins, clusters})
+	err := template.Must(template.New(SOPSFile).Parse(sopsTemplate)).Execute(&out, struct{ Admins, Clusters []recipient }{admins, clusters})
 	return out.Bytes(), err
 }
 
-// RenderSOPS writes the SOPS configuration of the project at root from its project file, and says whether it changed.
-func RenderSOPS(root string) (bool, error) {
-	want, err := sopsConfig(root)
+// RenderSOPS writes the SOPS configuration of the project at root from the keys in its project file, and says whether it changed.
+func RenderSOPS(root string, keys Keys) (bool, error) {
+	want, err := sopsConfig(keys)
 	if err != nil {
 		return false, err
 	}
@@ -104,35 +100,22 @@ func (s SecretsSync) Nothing() bool {
 	return !s.ConfigChanged && len(s.ReEncrypted) == 0 && len(s.Failed) == 0
 }
 
-// SyncSecrets writes the SOPS configuration of the project from its project file, and re-encrypts every secret
+// SyncSecrets writes the SOPS configuration of the project from the keys in its project file, and re-encrypts every secret
 // whose recipients are not its rule's. It finishes what an interrupted run left.
-func SyncSecrets(ctx context.Context, env tool.Env) (SecretsSync, error) {
+func SyncSecrets(ctx context.Context, env tool.Env, keys Keys) (SecretsSync, error) {
 	var s SecretsSync
 	var err error
-	if s.ConfigChanged, err = RenderSOPS(env.Root()); err != nil {
+	if s.ConfigChanged, err = RenderSOPS(env.Root(), keys); err != nil {
 		return s, err
 	}
 	s.ReEncrypted, s.Failed, err = secrets.ReEncrypt(ctx, env)
 	return s, err
 }
 
-// syncAfterChange is SyncSecrets after the project file changed, which its error says.
-func syncAfterChange(ctx context.Context, env tool.Env) (SecretsSync, error) {
-	s, err := SyncSecrets(ctx, env)
-	if err != nil {
-		are, next := "are not", "then run"
-		if ctx.Err() != nil {
-			are, next = "may not be", "run"
-		}
-		err = fmt.Errorf("%s changed, but the secrets %s in line with it: %w; %s `autark8s secret sync`", File, are, err, next)
-	}
-	return s, err
-}
-
-// CheckSecrets returns what keeps the secrets of the project from what its project file says, one line per
+// CheckSecrets returns what keeps the secrets of the project from what the keys in its project file say, one line per
 // problem, with its fix: a SOPS configuration that is not current, or a secret whose recipients are not its rule's.
-func CheckSecrets(ctx context.Context, env tool.Env) ([]string, error) {
-	current, err := SOPSIsCurrent(env.Root())
+func CheckSecrets(ctx context.Context, env tool.Env, keys Keys) ([]string, error) {
+	current, err := SOPSIsCurrent(env.Root(), keys)
 	if err != nil {
 		return nil, err
 	}
@@ -158,9 +141,9 @@ func CheckSecrets(ctx context.Context, env tool.Env) ([]string, error) {
 	return problems, nil
 }
 
-// SOPSIsCurrent says whether the SOPS configuration of the project at root is what its project file gives.
-func SOPSIsCurrent(root string) (bool, error) {
-	want, err := sopsConfig(root)
+// SOPSIsCurrent says whether the SOPS configuration of the project at root is what the keys in its project file give.
+func SOPSIsCurrent(root string, keys Keys) (bool, error) {
+	want, err := sopsConfig(keys)
 	if err != nil {
 		return false, err
 	}
