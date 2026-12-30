@@ -7,6 +7,7 @@
 package update
 
 import (
+	"bytes"
 	"errors"
 	"fmt"
 	"os"
@@ -129,12 +130,16 @@ func (s ObservabilityIngest) Apply(env Env) ([]string, error) {
 	}
 	var changed []string
 	if stated != ingest.Stated() || yamledit.Key(section, "base_remote_url") != nil {
-		changed = append(changed, projectFile)
 		ingest.StateIn(settings)
-		if text, err = held.Bytes(); err != nil {
-			return changed, fmt.Errorf("%s: %w", projectFile, err)
+		out, err := held.Bytes()
+		if err != nil {
+			return nil, fmt.Errorf("%s: %w", projectFile, err)
 		}
-		if err := os.WriteFile(file, text, 0o644); err != nil {
+		if now, err := os.ReadFile(file); err != nil || !bytes.Equal(now, text) {
+			return nil, errors.Join(fmt.Errorf("%s changed while this ran, and is kept as it is now: run this again", projectFile), err)
+		}
+		changed = append(changed, projectFile)
+		if err := os.WriteFile(file, out, 0o644); err != nil {
 			return changed, err
 		}
 	}

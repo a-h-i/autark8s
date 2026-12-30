@@ -56,6 +56,17 @@ func ParseKeys(settings *yamledit.Node) (Keys, error) {
 	return keys, nil
 }
 
+// ParseAdminKeys is ParseKeys for the admins alone, whatever the settings have under clusters.
+func ParseAdminKeys(settings *yamledit.Node) (Keys, error) {
+	var file struct {
+		Admins map[string]AdminEntry `yaml:"admins"`
+	}
+	if err := settings.Decode(&file); err != nil {
+		return Keys{}, fmt.Errorf("%s: %w", File, err)
+	}
+	return Keys{Admins: file.Admins}, nil
+}
+
 // Settings is what a command reads from the project file.
 type Settings struct {
 	Keys  `yaml:",inline"`

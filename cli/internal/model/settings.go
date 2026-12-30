@@ -33,7 +33,7 @@ type Settings struct {
 // AdminRemoved is what removing an admin did.
 type AdminRemoved struct {
 	Removed   bool     // false when the project had no such admin
-	HadAgeKey bool     // the admin could decrypt the secrets
+	HadAgeKey bool     // the admin could decrypt the secrets, or it can't be told
 	Left      []string // the admins that stay, by name
 }
 
@@ -86,16 +86,21 @@ func (s *Settings) Keys() (project.Keys, error) {
 	return project.ParseKeys(s.root)
 }
 
-// KeyProblems lists what is wrong with the admins' SSH keys, and with the admins' and the clusters' age keys.
+// KeyProblems lists what is wrong with the admins' SSH keys, and with the admins' and the clusters' age keys. Without a
+// problem in a key, it refuses any other fault in their sections.
 func (s *Settings) KeyProblems(ssh, age bool) ([]string, error) {
 	if err := topology.CheckKnownSettings(s.raw); err != nil {
 		return nil, err
 	}
-	keys, err := project.ParseKeys(s.root)
+	parse, used := project.ParseAdminKeys, []string{"admins"}
+	if age {
+		parse, used = project.ParseKeys, append(used, "clusters")
+	}
+	keys, err := parse(s.root)
 	if err != nil {
 		return nil, err
 	}
-	s.project.unused(project.File, topology.CheckOtherSettings(s.raw, "admins", "clusters"))
+	s.project.unused(project.File, topology.CheckOtherSettings(s.raw, used...))
 	var problems []string
 	if ssh {
 		problems = append(problems, keys.SSHProblems()...)
@@ -103,19 +108,22 @@ func (s *Settings) KeyProblems(ssh, age bool) ([]string, error) {
 	if age {
 		problems = append(problems, keys.AgeProblems()...)
 	}
-	return problems, nil
+	if len(problems) > 0 {
+		return problems, nil
+	}
+	return nil, topology.CheckSettings(s.raw, used...)
 }
 
 // AddAdmin gives the admin those of the keys it lacks, and returns them.
 func (s *Settings) AddAdmin(name string, given project.AdminKeys) (project.AdminKeys, error) {
-	used := []string{"admins"}
+	parse, used := project.ParseAdminKeys, []string{"admins"}
 	if given.Age != "" {
-		used = append(used, "clusters")
+		parse, used = project.ParseKeys, append(used, "clusters")
 	}
 	if err := s.uses(used...); err != nil {
 		return project.AdminKeys{}, err
 	}
-	keys, err := project.ParseKeys(s.root)
+	keys, err := parse(s.root)
 	if err != nil {
 		return project.AdminKeys{}, err
 	}
@@ -142,31 +150,30 @@ func (s *Settings) RemoveAdmin(name string) (AdminRemoved, error) {
 	if err := s.root.Decode(&file); err != nil {
 		return AdminRemoved{}, fmt.Errorf("%s: %w", project.File, err)
 	}
-	entry, there := file.Admins[name]
+	hadAgeKey, err := project.CheckRemoval(s.root, name)
+	if err != nil {
+		return AdminRemoved{}, err
+	}
+	_, there := file.Admins[name]
 	if there {
 		s.root.Get("admins", name).Remove()
 		s.changed = append(s.changed, "admins")
 		delete(file.Admins, name)
 	}
-	fields, _ := entry.(map[string]any)
-	hadAgeKey := fields["age_key"] != nil && fields["age_key"] != ""
 	if _, err := s.text("admins"); err != nil {
 		return AdminRemoved{}, err
 	}
-	keys, err := project.ParseKeys(s.root)
+	keys, err := project.ParseAdminKeys(s.root)
 	if err != nil {
 		return AdminRemoved{}, err
 	}
 	used := []string{"admins"}
-	switch {
-	case keys.AnAdminDecrypts():
+	if keys.AnAdminDecrypts() {
 		// The secrets are encrypted to the clusters' keys too.
 		used = append(used, "clusters")
 		if err := topology.CheckSettings(s.raw, "clusters"); err != nil {
 			return AdminRemoved{}, err
 		}
-	case hadAgeKey:
-		return AdminRemoved{}, fmt.Errorf("%s is the only admin with an age key: nobody could decrypt the project's secrets after", name)
 	}
 	s.repairs(used...)
 	return AdminRemoved{Removed: there, HadAgeKey: hadAgeKey, Left: slices.Sorted(maps.Keys(file.Admins))}, nil
@@ -292,8 +299,8 @@ func (s *Settings) Save() error {
 	if err != nil {
 		return err
 	}
-	if now, err := os.ReadFile(s.path); err != nil || !bytes.Equal(now, s.raw) {
-		return errors.Join(fmt.Errorf("%s changed while this ran, and is kept as it is now: run this again", project.File), err)
+	if err := s.checkUnchanged(); err != nil {
+		return err
 	}
 	if err := os.WriteFile(s.path, text, 0o644); err != nil {
 		return err
@@ -302,10 +309,18 @@ func (s *Settings) Save() error {
 	return nil
 }
 
+// checkUnchanged refuses a file that is no longer the text it was read or saved as.
+func (s *Settings) checkUnchanged() error {
+	if now, err := os.ReadFile(s.path); err != nil || !bytes.Equal(now, s.raw) {
+		return errors.Join(fmt.Errorf("%s changed while this ran, and is kept as it is now: run this again", project.File), err)
+	}
+	return nil
+}
+
 // SaveWithSecrets is Save, and then brings the secrets in line with the keys, unless no admin has an age key: such a project
 // has no secrets. saved says the file was written, also when the secrets then fail.
 func (s *Settings) SaveWithSecrets(ctx context.Context, env tool.Env) (synced project.SecretsSync, saved bool, err error) {
-	held, err := project.ParseKeys(s.root)
+	held, err := project.ParseAdminKeys(s.root)
 	if err != nil {
 		return synced, false, err
 	}
@@ -317,6 +332,9 @@ func (s *Settings) SaveWithSecrets(ctx context.Context, env tool.Env) (synced pr
 		return synced, saved, nil
 	}
 	keys, err := s.Keys()
+	if err == nil {
+		err = s.checkUnchanged()
+	}
 	if err == nil {
 		synced, err = project.SyncSecrets(ctx, env, keys)
 	}

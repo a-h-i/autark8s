@@ -17,6 +17,7 @@ import (
 
 	"github.com/a-h-i/autark8s/cli/internal/homepath"
 	"github.com/a-h-i/autark8s/cli/internal/topology"
+	"github.com/a-h-i/autark8s/cli/internal/yamledit"
 )
 
 // sshKeyTypes are the kinds of SSH public key an admin may have.
@@ -154,6 +155,44 @@ func (k Keys) AnAdminDecrypts() bool {
 		}
 	}
 	return false
+}
+
+// CheckRemoval refuses to take the admin out of the settings when no other admin holds an age key, unless the admin
+// surely holds none. It says whether the admin may hold one. Nothing else in an entry counts.
+func CheckRemoval(settings *yamledit.Node, name string) (mayDecrypt bool, err error) {
+	var file struct {
+		Admins map[string]any `yaml:"admins"`
+	}
+	if err := settings.Decode(&file); err != nil {
+		return false, fmt.Errorf("%s: %w", File, err)
+	}
+	key, readable := entryAgeKey(file.Admins[name])
+	if readable && (key == nil || key == "") {
+		return false, nil
+	}
+	for other, entry := range file.Admins {
+		held, _ := entryAgeKey(entry)
+		if text, _ := held.(string); other != name && text != "" {
+			return true, nil
+		}
+	}
+	if !readable {
+		return true, fmt.Errorf("can't tell whether %s has an age key, and no other admin has one: correct admins.%s in %s first", name, name, File)
+	}
+	return true, fmt.Errorf("%s is the only admin with an age key: nobody could decrypt the project's secrets after", name)
+}
+
+// entryAgeKey is age_key of an admin's entry, and false when the entry is no mapping.
+func entryAgeKey(entry any) (key any, readable bool) {
+	switch fields := entry.(type) {
+	case nil:
+		return nil, true
+	case map[string]any:
+		return fields["age_key"], true
+	case map[any]any: // a mapping with a key that is not text
+		return fields["age_key"], true
+	}
+	return nil, false
 }
 
 // AdminSSHKey holds a validated project key and its owner.

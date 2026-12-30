@@ -198,24 +198,49 @@ func TestRemovingAnAdminBesideAnUnknownFieldSavesAndRefusesTheSecrets(t *testing
 }
 
 func TestAFaultInASectionTheChangeDoesNotUseIsAWarning(t *testing.T) {
-	root := settingsProject(t, "dns: {infra: {zone: 7}}\n")
-	p, s := openSettings(t, root)
-	if _, err := s.AddAdmin("ada", project.AdminKeys{SSH: sshKey(1)}); err != nil {
-		t.Fatal(err)
+	for _, text := range []string{"dns: {infra: {zone: 7}}\n", "clusters: []\n"} {
+		root := settingsProject(t, text)
+		p, s := openSettings(t, root)
+		_, err := s.AddAdmin("ada", project.AdminKeys{SSH: sshKey(1)})
+		if err := errors.Join(err, s.Save()); err != nil {
+			t.Errorf("%s: %v", text, err)
+			continue
+		}
+		holds(t, root, text+"admins: {ada: {ssh_key: "+sshKey(1)+"}}\n")
+		if !strings.Contains(p.Elsewhere(), project.File) {
+			t.Errorf("%s: the warning is %q", text, p.Elsewhere())
+		}
 	}
-	if !strings.Contains(p.Elsewhere(), project.File) {
-		t.Errorf("the warning is %q", p.Elsewhere())
+}
+
+func TestTheKeysHaveNoFaultOnlyWhenTheirSectionsPass(t *testing.T) {
+	for text, says := range map[string]string{
+		"admins: {bob: {age_keys: x}}\n":  "/admins/bob",
+		"clusters: {ci: {age_keys: x}}\n": "/clusters/ci",
+	} {
+		_, s := openSettings(t, settingsProject(t, text))
+		_, err := s.KeyProblems(true, true)
+		refused(t, err, says)
+	}
+	p, s := openSettings(t, settingsProject(t, "clusters: []\n"))
+	if problems, err := s.KeyProblems(true, false); err != nil || len(problems) != 0 || p.Elsewhere() == "" {
+		t.Errorf("the SSH keys beside bad clusters: %v, %v, warning %q", problems, err, p.Elsewhere())
 	}
 }
 
 func TestAFaultInWhatTheSecretsNeedRefusesBeforeTheWrite(t *testing.T) {
 	ada, bob := recipient(t), recipient(t)
 	for name, c := range map[string]struct{ text, says string }{
-		"a cluster":               {"admins: {ada: {age_key: " + ada + "}, bob: {age_key: " + bob + "}}\nclusters: {ci: {age_keys: x}}\n", "age_keys"},
-		"a cluster of a bad name": {"admins: {ada: {age_key: " + ada + "}, bob: {age_key: " + bob + "}}\nclusters: {Mon_1: {age_key: x}}\n", "age_key"},
-		"an admin that stays":     {"admins: {ada: {age_key: " + ada + ", mail: x}, bob: {age_key: " + bob + "}}\n", "mail"},
-		"an anchored admins":      {"&a admins: {ada: {age_key: " + ada + "}, bob: {age_key: " + bob + "}}\n", project.File},
-		"the last who decrypts":   {"admins: {ada: {ssh_key: " + sshKey(1) + "}, bob: {age_key: " + bob + "}}\n", "only admin with an age key"},
+		"a cluster":                        {"admins: {ada: {age_key: " + ada + "}, bob: {age_key: " + bob + "}}\nclusters: {ci: {age_keys: x}}\n", "age_keys"},
+		"a cluster of a bad name":          {"admins: {ada: {age_key: " + ada + "}, bob: {age_key: " + bob + "}}\nclusters: {Mon_1: {age_key: x}}\n", "age_key"},
+		"an admin that stays":              {"admins: {ada: {age_key: " + ada + ", mail: x}, bob: {age_key: " + bob + "}}\n", "mail"},
+		"an anchored admins":               {"&a admins: {ada: {age_key: " + ada + "}, bob: {age_key: " + bob + "}}\n", project.File},
+		"the last who decrypts":            {"admins: {ada: {ssh_key: " + sshKey(1) + "}, bob: {age_key: " + bob + "}}\n", "only admin with an age key"},
+		"the last, with a numeric key":     {"admins: {bob: {1: x, age_key: " + bob + "}}\n", "only admin with an age key"},
+		"the last, with a key not text":    {"admins: {bob: {age_key: [" + bob + "]}}\n", "only admin with an age key"},
+		"the last, beside a key not text":  {"admins: {ada: {age_key: 7}, bob: {age_key: " + bob + "}}\n", "only admin with an age key"},
+		"the last, beside a cluster's key": {"admins: {bob: {age_key: " + bob + "}}\nclusters: {ci: {age_key: " + ada + "}}\n", "only admin with an age key"},
+		"no readable entry, and no other":  {"admins: {bob: [" + bob + "]}\n", "can't tell"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			root := settingsProject(t, c.text)
@@ -245,19 +270,65 @@ func TestABadNameUnderClustersStopsNoChangeOfTheKeys(t *testing.T) {
 }
 
 func TestRemovingAnAdminDoesNotJudgeTheAdmin(t *testing.T) {
-	for name, bob := range map[string]string{"a bad key": "{ssh_key: nonsense, mail: x}", "nothing": "", "a list": "[1]"} {
+	ada := recipient(t)
+	for name, c := range map[string]struct {
+		bob       string
+		hadAgeKey bool // also where it can't be told
+	}{
+		"a bad SSH key":              {"{ssh_key: nonsense, mail: x}", false},
+		"nothing":                    {"", false},
+		"a list":                     {"[1]", true},
+		"a numeric key and age key":  {"{1: x, age_key: " + recipient(t) + "}", true},
+		"a numeric key alone":        {"{1: x}", false},
+		"an age key that is no text": {"{age_key: 7}", true},
+	} {
 		t.Run(name, func(t *testing.T) {
-			root := settingsProject(t, "admins:\n  ada: {ssh_key: "+sshKey(1)+"}\n  bob: "+bob+"\n")
+			root := settingsProject(t, "admins:\n  ada: {age_key: "+ada+"}\n  bob: "+c.bob+"\n")
 			_, s := openSettings(t, root)
 			removed, err := s.RemoveAdmin("bob")
 			if err := errors.Join(err, s.Save()); err != nil {
 				t.Fatal(err)
 			}
-			if want := (AdminRemoved{Removed: true, Left: []string{"ada"}}); !reflect.DeepEqual(removed, want) {
+			if want := (AdminRemoved{Removed: true, HadAgeKey: c.hadAgeKey, Left: []string{"ada"}}); !reflect.DeepEqual(removed, want) {
 				t.Errorf("%+v, want %+v", removed, want)
 			}
-			holds(t, root, "admins: {ada: {ssh_key: "+sshKey(1)+"}}\n")
+			holds(t, root, "admins: {ada: {age_key: "+ada+"}}\n")
 		})
+	}
+}
+
+func TestASharedAgeKeyIsTakenOutUnderOneNameAndKeptUnderTheLast(t *testing.T) {
+	key := recipient(t)
+	root := settingsProject(t, "admins: {ada: {age_key: "+key+"}, eve: {age_key: "+key+"}}\nclusters: {ci: {age_key: "+recipient(t)+"}}\n")
+	_, s := openSettings(t, root)
+	removed, err := s.RemoveAdmin("ada")
+	if err != nil || !removed.HadAgeKey {
+		t.Fatalf("%+v, %v", removed, err)
+	}
+	if _, saved, err := s.SaveWithSecrets(context.Background(), tooltest.Env(t, root)); err != nil || !saved {
+		t.Fatalf("saved %v, %v", saved, err)
+	}
+	settings, config := textOf(t, root, project.File), textOf(t, root, project.SOPSFile)
+	if !strings.Contains(config, key) {
+		t.Errorf("eve can't decrypt with\n%s", config)
+	}
+	_, s = openSettings(t, root)
+	_, err = s.RemoveAdmin("eve")
+	refused(t, err, "only admin with an age key")
+	if textOf(t, root, project.File) != settings || textOf(t, root, project.SOPSFile) != config {
+		t.Error("the refused removal changed a file")
+	}
+}
+
+func TestNeitherKeyIsWrittenWhenOneIsRefused(t *testing.T) {
+	ada := recipient(t)
+	text := "admins: {ada: {age_key: " + ada + "}}\n"
+	root := settingsProject(t, text)
+	_, s := openSettings(t, root)
+	_, err := s.AddAdmin("eve", project.AdminKeys{SSH: sshKey(2), Age: ada})
+	refused(t, err, "ada's")
+	if err := s.Save(); err != nil || textOf(t, root, project.File) != text {
+		t.Errorf("%v, and the file is\n%s", err, textOf(t, root, project.File))
 	}
 }
 
@@ -353,6 +424,19 @@ func TestAFileThatChangedSinceItWasReadIsKept(t *testing.T) {
 	if textOf(t, root, project.File) != now {
 		t.Error("the file was overwritten")
 	}
+}
+
+func TestTheSecretsAreNotSyncedToKeysThatChangedSinceTheyWereRead(t *testing.T) {
+	ada, bob := recipient(t), recipient(t)
+	root := settingsProject(t, "admins: {ada: {age_key: "+ada+"}, bob: {age_key: "+bob+"}}\n")
+	_, s := openSettings(t, root)
+	if added, err := s.AddAdmin("ada", project.AdminKeys{Age: ada}); err != nil || added != (project.AdminKeys{}) {
+		t.Fatalf("added %+v, %v", added, err)
+	}
+	writeFile(t, root, project.File, "admins: {ada: {age_key: "+ada+"}}\n")
+	_, _, err := s.SaveWithSecrets(context.Background(), tooltest.Env(t, root))
+	refused(t, err, "run this again")
+	noSOPS(t, root)
 }
 
 func TestSettingsThatAreNotOneYAMLDocumentAreRefused(t *testing.T) {
