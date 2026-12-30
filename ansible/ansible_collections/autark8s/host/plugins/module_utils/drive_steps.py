@@ -15,14 +15,10 @@ def next_erase(reading, good, new):
     good_disk, disk = new_drive.disk_of(reading, good), new_drive.disk_of(reading, new)
     aside = new_drive.set_aside(reading, good_disk, disk, new)
     stack = new_drive.stack_of(reading, disk, aside)
-    for volume in reading["lvm"]["volumes"]:
-        group = volume["group_uuid"]
-        if volume["device"] in stack and group and _runs(reading, stack, group):
-            devices = [v["device"] for v in reading["lvm"]["volumes"] if v["group_uuid"] == group and v["device"]]
-            return {"does": "stop the group", "device": volume["group"], "uuid": group, "on": devices}
     for name in stack:
-        if name in reading["arrays"]:
-            return {"does": "stop the array", "device": name}
+        for kind, nodes in (("array", reading["arrays"]), ("volume", reading["mappings"])):
+            if name in nodes and not nodes[name]["holders"]:
+                return {"does": f"stop the {kind}", "device": name}
     ours = new_drive.has_table(good_disk, disk, new)
     for part in disk["partitions"]:
         # The BIOS boot partition of the new table is GRUB's to fill.
@@ -54,15 +50,9 @@ def contents(reading, good, new):
         array = reading["arrays"].get(name)
         if array:
             missing = (array["slots"] or len(array["members"])) - len(array["members"])
-            lines.append(
-                f"array {name} ({array['uuid']})" + (f", without {missing} of its drives" if missing > 0 else "")
-            )
-    groups = {
-        v["group_uuid"]: v["group"] for v in reading["lvm"]["volumes"] if v["device"] in stack and v["group_uuid"]
-    }
-    for group, name in groups.items():
-        missing = sum(v["group_uuid"] == group and not v["device"] for v in reading["lvm"]["volumes"])
-        lines.append(f"volume group {name} ({group})" + (f", without {missing} of its volumes" if missing else ""))
+            lines.append(f"array {name}" + (f", without {missing} of its drives" if missing > 0 else ""))
+        elif name in reading["mappings"]:
+            lines.append(f"volume {reading['mappings'][name]['name']}")
     return lines
 
 
@@ -203,8 +193,3 @@ def _whole(array, parts):
 
 def _in_sync(state):
     return "in_sync" in state.split(",")
-
-
-def _runs(reading, stack, group):
-    ident = "LVM-" + group.replace("-", "")
-    return any(name in stack and mapping["uuid"].startswith(ident) for name, mapping in reading["mappings"].items())

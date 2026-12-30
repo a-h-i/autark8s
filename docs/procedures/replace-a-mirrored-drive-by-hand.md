@@ -1,6 +1,6 @@
 # Replacing a mirrored drive by hand
 
-The steps of [replacing a drive of a mirrored host](replace-a-mirrored-drive.md) one by one, for a host or a drive that `autark8s host replace-drive` refuses: a mirror of three drives, a drive that is also in a data mirror, a host that Hetzner's `installimage` installed with UEFI, or a used drive that it can't tell from the host's own. Use the command everywhere else: these steps check less.
+The steps of [replacing a drive of a mirrored host](replace-a-mirrored-drive.md) one by one, for a host or a drive that `autark8s host replace-drive` refuses: a mirror of three drives, a drive that is also in a data mirror or a host that Hetzner's `installimage` installed with UEFI. Use the command everywhere else: these steps check less.
 
 - **Needs:** the host running on its good drive and reachable over SSH, its host file in `topology/hosts/`, and either of these:
   - the drive failed and is still in the host;

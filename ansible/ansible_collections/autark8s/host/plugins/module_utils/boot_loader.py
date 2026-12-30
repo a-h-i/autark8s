@@ -70,16 +70,11 @@ def next_entry(entries, partitions, good_part, new_part):
     if good is None:
         return {"does": "stop", "why": why}
     mine = [e for e in entries["entries"] if e["part"] == new_part and _same_loader(e, good)]
-    ready = [e for e in mine if e["active"] and e["number"] in entries["order"]]
     if not mine:
         return {"does": "make the boot entry", "label": good["label"], "loader": good["loader"]}
-    if not ready:
-        entry = next((e for e in mine if e["active"]), mine[0])
-        if not entry["active"]:
-            return {"does": "activate the boot entry", "number": entry["number"]}
-        place = entries["order"].index(good["number"]) + 1
-        order = [*entries["order"][:place], entry["number"], *entries["order"][place:]]
-        return {"does": "put the boot entry in the boot order", "order": order}
+    if not any(e["active"] and e["number"] in entries["order"] for e in mine):
+        # It is made again whole.
+        return {"does": "delete the half-made boot entry", "number": mine[0]["number"]}
     dead = dead_entries(entries, partitions, good_part)
     if len(dead) == 1 and all(partitions):
         return {"does": "delete the dead boot entry", "number": dead[0]["number"]}

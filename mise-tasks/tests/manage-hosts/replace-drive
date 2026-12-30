@@ -263,7 +263,7 @@ filled() {
   [ "$status" -eq 0 ] || {
     echo "$output"; return 1
   }
-  says "Copied from: $s1" "Filled:      $s3" "partition vdc1, 2.0 GiB: ext4" "volume group vms" "Don't reboot m" "dry run: nothing changed"
+  says "Copied from: $s1" "Filled:      $s3" "partition vdc1, 2.0 GiB: ext4" "volume vms-theirs" "Don't reboot m" "dry run: nothing changed"
   untouched
 }
 
@@ -319,11 +319,11 @@ filled() {
 
 @test "scenario 8 and 9: an answer that is missing in the middle of --new stops it there, and it says what was done and not that nothing changed" {
   new_drive
-  echo ': >proc/swaps' >"$host/after-vgchange"
+  echo ': >proc/swaps' >"$host/after-dmsetup"
   replace --new "$s3" --apply
   [ "$status" -ne 0 ]
-  says "proc/swaps" "Done before that: stop the group vms"
-  [ "$(cat "$host/calls")" = "vgchange md9 -> vdc" ]
+  says "proc/swaps" "Done before that: stop the volume dm-9"
+  [ "$(cat "$host/calls")" = "dmsetup dm-9 -> vdc" ]
   [[ $output != *"othing was changed"* ]]
 }
 

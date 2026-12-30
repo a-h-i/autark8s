@@ -111,12 +111,8 @@ type driveFill struct {
 	New  shownDrive `json:"new"`
 	// Erases is false when what is left only adds to the drive, or waits.
 	Erases bool `json:"erases"`
-	// Declared is what the host file says of drives and volume groups.
-	Declared struct {
-		Drives []string          `json:"drives"`
-		Others map[string]string `json:"others"`
-		Groups []string          `json:"groups"`
-	} `json:"declared"`
+	// Drives are the two that the host file has for the system.
+	Drives []string `json:"drives"`
 }
 
 func (f driveFill) question(host string) string {
@@ -224,9 +220,9 @@ func (r driveReplacement) fill(ctx context.Context, session *interact.Session, f
 
 // proveGood asks whether the drive that is copied from can start the host.
 func (r driveReplacement) proveGood(ctx context.Context, fill driveFill) (prove.Stays, error) {
-	other := fill.Declared.Drives[0]
+	other := fill.Drives[0]
 	if other == fill.Good.ID {
-		other = fill.Declared.Drives[1]
+		other = fill.Drives[1]
 	}
 	proof, err := prove.MirrorFills(ctx, r.env, r.host, other)
 	if err != nil || proof.Passed {

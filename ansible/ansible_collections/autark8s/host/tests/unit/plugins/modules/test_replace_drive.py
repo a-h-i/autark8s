@@ -12,7 +12,7 @@ import subprocess
 import pytest
 from ansible_collections.autark8s.host.plugins.filter.replace_drive_plan import replace_drive_plan
 from ansible_collections.autark8s.host.plugins.modules import replace_drive
-from ansible_collections.autark8s.host.tests.unit.plugins.replace_drive_host import GOOD, NEW, OLD, FakeHost, group_uuid
+from ansible_collections.autark8s.host.tests.unit.plugins.replace_drive_host import GOOD, NEW, OLD, FakeHost
 
 DECLARED = {
     "host": "vm-1",
@@ -281,15 +281,23 @@ def test_a_list_as_long_as_the_kernel_shows_counts_its_whole_lines_only(fake):
     assert member["unreadable"] == 8 * 512 * (len(lines.splitlines()) - 1)
 
 
+def test_a_name_that_goes_while_the_names_are_read_is_a_drive_that_was_pulled(fake, monkeypatch):
+    read = os.readlink
+
+    def pulled(path):
+        if os.path.basename(path).startswith(OLD):
+            os.unlink(path)
+        return read(path)
+
+    monkeypatch.setattr(os, "readlink", pulled)
+    reading = host(fake).read()
+    assert (reading["problems"], reading["links"]) == ([], {GOOD: "vda"})
+
+
 # What only a drive to be filled needs.
 
 
 def test_the_reading_for_a_new_drive_says_who_uses_what(fake):
-    system, vms = group_uuid("system"), group_uuid("vms")
-    fake.volumes(
-        ("/dev/dm-0", "aa-1", "system", system), ("/dev/dm-2", "aa-2", "vms", vms), ("[unknown]", "aa-9", "vms", vms)
-    )
-    fake.set("etc/lvm/devices/system.devices", "VERSION=1.1.8\nIDTYPE=crypt_uuid DEVNAME=/dev/dm-2 PVID=aa2")
     fake.set("proc/swaps", "Filename Type Size Used Priority\n/dev/dm-3 partition 8 0 -2\n/swapfile file 8 0 -3")
     fake.mounts("/ /dev/dm-1", "/mnt /dev/vda1", "/mnt /dev/dm-3")
     reading = host(fake).read_for_new(OLD)
@@ -304,24 +312,10 @@ def test_the_reading_for_a_new_drive_says_who_uses_what(fake):
     assert reading["mappings"]["dm-2"] == {
         "name": "luks-vms",
         "holders": ["dm-3"],
-        "uuid": "CRYPT-LUKS2-dm-2",
         "open": 1,
     }
     assert reading["mounted"] == [["dm-1", "/"], ["vda1", "/mnt"], ["dm-3", "/mnt"]]
     assert reading["swaps"] == ["dm-3"]
-    assert reading["mdadm_conf"] == [f"0000000{number}{'0' * 24}" for number in (4, 2, 3)]
-    assert reading["lvm"] == {
-        "volumes": [
-            {"device": "dm-0", "uuid": "aa1", "group": "system", "group_uuid": system, "empty": False},
-            {"device": "dm-2", "uuid": "aa2", "group": "vms", "group_uuid": vms, "empty": False},
-            {"device": "", "uuid": "aa9", "group": "vms", "group_uuid": vms, "empty": False},
-        ],
-        "devices_file": ["aa2"],
-    }
-
-
-def test_a_host_without_a_devices_file_says_so(fake):
-    assert host(fake).read_for_new(OLD)["lvm"]["devices_file"] is None
 
 
 # Each question a new drive adds: what "none" looks like, and what is no answer.
@@ -334,26 +328,17 @@ def test_scenario_8_none_is_an_answer(fake):
     reading = host(fake).read_for_new(OLD)
     assert (reading["problems"], reading["swaps"]) == ([], [])
     assert reading["disks"]["vda"]["partitions"][0]["holders"] == []
-    # Without a mapping there is no open count to ask for, and no group that LVM would have to list.
+    # Without a mapping there is no open count to ask for.
     for name in ("dm-0", "dm-1", "dm-2", "dm-3"):
         shutil.rmtree(f"{fake.root}/sys/block/{name}")
     fake.set("dmsetup-out", "")
-    fake.volumes()
     reading = host(fake).read_for_new(OLD)
-    assert (reading["problems"], reading["lvm"]["volumes"]) == ([], [])
+    assert reading["problems"] == []
 
 
 @pytest.mark.parametrize(
     "file, text, words",
     [
-        # LVM ends well and prints a list, which has every group that runs here.
-        ("pvs-fails", "x", "pvs: WARNING: device error"),
-        ("pvs-out", "", "pvs: it is not a list"),
-        ("pvs-out", '{"report": [{}]}', "pvs: it is not a list"),
-        ("pvs-out", '{"report": [{"pv": []}]}', "pvs: it leaves out the group of system-root, which runs here"),
-        # The devices file names a volume, or isn't there.
-        ("etc/lvm/devices/system.devices", "", "system.devices: it is empty"),
-        ("etc/lvm/devices/system.devices", "VERSION=1.1.8", "system.devices: it names no volume"),
         # dmsetup has a line for each mapping of the kernel's.
         ("dmsetup-out", "", "how often dm-0 is open"),
         ("dmsetup-out", "dm-0 1\ndm-1 1\ndm-2 1", "how often dm-3 is open"),
@@ -363,10 +348,6 @@ def test_scenario_8_none_is_an_answer(fake):
         ("proc/swaps", "/dev/dm-3 partition", "proc/swaps: it is not a list of swaps"),
         ("proc/swaps", SWAPS + "\n/dev/dm-3 partition 8", "proc/swaps: it has a row that is not a swap"),
         ("proc/swaps", SWAPS + "\ndm-3", "proc/swaps: it has a row that is not a swap"),
-        # A mirrored host names its arrays.
-        ("etc/mdadm.conf", "", "mdadm.conf: it is empty"),
-        ("etc/mdadm.conf", "MAILADDR root", "mdadm.conf: it names no array"),
-        ("sys/block/dm-2/dm/uuid", "", "dm/uuid: it is empty"),
         ("sys/block/vda/queue/logical_block_size", "", "logical_block_size: it is empty"),
         ("sys/block/vda/vda2/start", "x", "'x' is not a number"),
     ],
@@ -382,13 +363,6 @@ def test_scenario_8_a_missing_folder_of_holders_is_no_answer(fake, folder):
     assert any(f"{folder}: No such file" in problem for problem in host(fake).read_for_new(OLD)["problems"])
 
 
-@pytest.mark.parametrize("file", ["proc/swaps", "etc/mdadm.conf"])
-def test_scenario_8_a_missing_file_is_no_answer(fake, file):
-    os.unlink(f"{fake.root}/{file}")
-    assert any(f"{file}: No such file" in problem for problem in host(fake).read_for_new(OLD)["problems"])
-
-
-def test_taking_a_drive_out_never_asks_lvm(fake):
-    fake.set("pvs-fails", "x")
-    fake.set("dmsetup-out", "")
-    assert host(fake).read()["problems"] == []
+def test_scenario_8_a_missing_list_of_swaps_is_no_answer(fake):
+    os.unlink(f"{fake.root}/proc/swaps")
+    assert any("proc/swaps: No such file" in problem for problem in host(fake).read_for_new(OLD)["problems"])

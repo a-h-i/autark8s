@@ -30,11 +30,6 @@ def member_uuid(number):
     return f"0000000{number}-0000-0000-0000-000000000000"
 
 
-def group_uuid(name):
-    """Returns the UUID of a volume's or a group's volume group."""
-    return f"{name.split('-', maxsplit=1)[0]:0>32}"
-
-
 MDADM = r"""#!/usr/bin/env python3
 # Takes a member out as mdadm does. It records each call, with the drive behind the member at that moment.
 import json, os, shutil, sys
@@ -89,15 +84,10 @@ cat "$root/udev-db"
 
 DMSETUP = r"""#!/bin/sh
 # dmsetup info -c: the kernel name of each mapping, and how often it is open.
-cat "$(dirname "$0")/../dmsetup-out"
-"""
-
-PVS = r"""#!/bin/sh
 root=$(dirname "$0")/..
-cat "$root/pvs-out"
-[ ! -e "$root/pvs-fails" ] || { echo "WARNING: device error" >&2; exit 5; }
+[ "$1" = info ] || exec python3 -I "$(cat "$root/tools-by")" "$root" run dmsetup "$@"
+cat "$root/dmsetup-out"
 """
-
 
 # wipefs --json lists <folder>/signatures/<device>, a kind on each line, and prints nothing for a device without one.
 WIPEFS = r"""#!/bin/sh
@@ -121,8 +111,6 @@ class FakeHost:
     def __init__(self, root):
         self.root = str(root)
         self.udev = {}
-        # The devices of which udev has nothing but their names.
-        self.unseen = []
         write(self.root, "proc/self/mountinfo", "")
         for folder in ("etc", "run", "sys/firmware", "dev/disk/by-id", "bin"):
             os.makedirs(os.path.join(self.root, folder), exist_ok=True)
@@ -139,11 +127,6 @@ class FakeHost:
             ("dm-3", "vms-known", None),
         ):
             write(self.root, f"sys/block/{name}/dm/name", mapping)
-            write(
-                self.root,
-                f"sys/block/{name}/dm/uuid",
-                f"CRYPT-LUKS2-{name}" if "luks" in mapping else f"LVM-{group_uuid(mapping)}{name:0>32}",
-            )
             self._holders(name, holder)
             write(self.root, f"dev/{name}", "")
         write(self.root, "dev/md126", "")
@@ -151,19 +134,7 @@ class FakeHost:
         self.mounts("/ /dev/dm-1", "/boot /dev/md126", "/proc proc")
         write(self.root, "dmsetup-out", "dm-0 1\ndm-1 1\ndm-2 1\ndm-3 0")
         write(self.root, "proc/swaps", "Filename Type Size Used Priority")
-        conf = [
-            f"ARRAY /dev/md/{number} UUID=0000000{number}:00000000:00000000:00000000" for number, _ in ARRAYS.values()
-        ]
-        write(self.root, "etc/mdadm.conf", "\n".join(["MAILADDR root", *conf]))
-        self.volumes(
-            ("/dev/dm-0", "aa-1", "system", group_uuid("system")), ("/dev/dm-2", "aa-2", "vms", group_uuid("vms"))
-        )
         self._tools()
-
-    def volumes(self, *rows):
-        columns = ("pv_name", "pv_uuid", "vg_name", "vg_uuid", "lv_count")
-        report = {"report": [{"pv": [dict(zip(columns, (*row, "1"), strict=True)) for row in rows]}], "log": []}
-        write(self.root, "pvs-out", json.dumps(report))
 
     def drive(self, name, link, diskseq, parts=(1, 2, 3, 4), serial=None):
         """Adds a drive of 14 GiB with those partitions."""
@@ -268,19 +239,17 @@ class FakeHost:
         records = []
         for name, known in self.udev.items():
             lines = [f"P: /devices/{name}", f"N: {name}", f"E: DEVNAME=/dev/{name}", "E: SUBSYSTEM=block"]
-            lines += [] if name in self.unseen else ["E: USEC_INITIALIZED=1"]
             records.append("\n".join(lines + [f"E: {key}={value}" for key, value in known.items()]))
         write(self.root, "udev-db", "\n\n".join(records))
 
     def _tools(self):
-        for name in ("vgchange", "sfdisk", "sgdisk"):
+        for name in ("sfdisk", "sgdisk"):
             write(self.root, f"bin/{name}", f'#!/bin/sh\necho "{name} $*" >>"$(dirname "$0")/../calls"\nexit 1')
             os.chmod(os.path.join(self.root, "bin", name), 0o755)
         for name, text in {
             "mdadm": MDADM,
             "udevadm": UDEVADM,
             "dmsetup": DMSETUP,
-            "pvs": PVS,
             "wipefs": WIPEFS,
         }.items():
             path = os.path.join(self.root, "bin", name)
@@ -289,8 +258,6 @@ class FakeHost:
             os.chmod(path, os.stat(path).st_mode | stat.S_IXUSR)
 
 
-OWN = [("/dev/dm-0", "aa-1", "system", group_uuid("system")), ("/dev/dm-2", "aa-2", "vms", group_uuid("vms"))]
-THEIRS = "f" * 32
 LOADER = "\\EFI\\almalinux\\shimx64.efi"
 
 
@@ -322,15 +289,13 @@ class ServerInUse:
         """Another customer's system: an array on vdc2 with a volume group vms that runs, and file systems on the other partitions."""
         self.fake.udev["md9"] = {"MD_UUID": "99999999:00000000:00000000:00000000"}
         self.fake.array("md9", ["vdc2"], "dm-9")
-        self.map("dm-9", "vms-theirs", THEIRS)
-        self.fake.volumes(*OWN, ("/dev/md9", "bb-1", "vms", THEIRS))
+        self.map("dm-9", "vms-theirs")
         self.signatures = {"vdc1": ["ext4"], "vdc2": ["linux_raid_member"], "vdc5": ["xfs"], "vdc": ["gpt", "PMBR"]}
         write(self.root, "dev/md9", "")
         self.fake._udevadm()
 
-    def map(self, name, mapping, group):
+    def map(self, name, mapping):
         write(self.root, f"sys/block/{name}/dm/name", mapping)
-        write(self.root, f"sys/block/{name}/dm/uuid", f"LVM-{group}{name:0>32}")
         os.makedirs(self.path(f"sys/block/{name}/holders"))
         with open(self.path("dmsetup-out"), "a", encoding="utf-8") as file:
             file.write(f"{name} 0\n")
@@ -339,16 +304,13 @@ class ServerInUse:
         tool, target = argv[0], os.path.basename(argv[-1])
         if argv == ["efibootmgr"]:
             return 0, self.listing(), ""
-        if tool in ("dmsetup", "pvs", "udevadm"):
+        if tool == "udevadm" or argv[:2] == ["dmsetup", "info"]:
             if argv[:2] == ["udevadm", "settle"]:
                 return 0, "", ""
-            done = subprocess.run([self.path(f"bin/{tool}")], capture_output=True, text=True, check=False)
+            done = subprocess.run([self.path(f"bin/{tool}"), *argv[1:]], capture_output=True, text=True, check=False)
             return done.returncode, done.stdout, done.stderr
         if argv[:2] == ["wipefs", "--json"]:
-            rows = [
-                {"type": kind, "uuid": self.member_of if kind == "linux_raid_member" else None}
-                for kind in self.signatures.get(target, [])
-            ]
+            rows = [{"type": kind} for kind in self.signatures.get(target, [])]
             return 0, json.dumps({"signatures": rows}) if rows else "", ""
         if argv[:2] == ["sgdisk", "--verify"]:
             return 0, self.verified, ""
@@ -359,9 +321,6 @@ class ServerInUse:
 
     def write(self, tool, argv, target, data):
         """Records the drive that a write reaches, and changes the files as the tool would."""
-        if tool == "vgchange":
-            assert argv[1:3] == ["-an", "--devices"] and argv[5] == f"vg_uuid={THEIRS}"
-            target = os.path.basename(argv[3])
         self.written_at.append(self.readings)
         if tool == "efibootmgr":
             self.writes.append(" ".join(argv).replace(self.root, ""))
@@ -370,9 +329,9 @@ class ServerInUse:
         self.writes.append(f"{tool} {target} -> {self.drive_of(target)}")
         if tool in self.fails:
             return
-        if tool == "vgchange":
-            shutil.rmtree(self.path("sys/block/dm-9"))
-            os.unlink(self.path("sys/block/md9/holders/dm-9"))
+        if argv[:2] == ["dmsetup", "remove"]:
+            shutil.rmtree(self.path(f"sys/block/{target}"))
+            os.unlink(self.path(f"sys/block/md9/holders/{target}"))
         elif tool == "grub2-install":
             assert argv[1] == "--target=i386-pc"
             self.fake.grub("vdc", self.core)
@@ -385,7 +344,6 @@ class ServerInUse:
                 write(self.root, f"copying/{array}-{target}", str(self.slow))
         elif argv[:2] == ["mdadm", "--stop"]:
             shutil.rmtree(self.path(f"sys/block/{target}"))
-            self.fake.volumes(*OWN)
         elif argv[:2] == ["wipefs", "-a"]:
             if target not in self.nested:
                 self.signatures[target] = []
@@ -403,8 +361,6 @@ class ServerInUse:
         self.fake._udevadm()
 
     brought_back = {}
-    # The array that wipefs reads on a member.
-    member_of = "99999999-0000-0000-0000-000000000000"
     core = b"core of the good drive"
     # How many readings of the host a copy lasts; 0 leaves it to tick.
     slow = 0
@@ -430,14 +386,11 @@ class ServerInUse:
         return "\n".join(["BootCurrent: 0002", f"BootOrder: {','.join(self.order)}", *rows, ""])
 
     def firmware(self, argv):
-        if "--create-only" in argv:
+        if "--create" in argv:
             part = f"{os.path.basename(argv[argv.index('--disk') + 1])}{argv[argv.index('--part') + 1]}"
             label, loader = argv[argv.index("--label") + 1], argv[argv.index("--loader") + 1]
             self.entries["000B"] = (True, label, self.fake.udev[part]["ID_PART_ENTRY_UUID"].lower(), loader)
-        elif "-a" in argv:
-            self.entries[argv[-1]] = (True, *self.entries[argv[-1]][1:])
-        elif "-o" in argv:
-            self.order = argv[-1].split(",")
+            self.order.insert(0, "000B")
         elif "-B" in argv:
             del self.entries[argv[-1]]
             self.order = [number for number in self.order if number != argv[-1]]
@@ -470,11 +423,17 @@ class ServerInUse:
         if os.path.isdir(members):
             parts = [entry[4:] for entry in os.listdir(members) if entry.startswith("dev-")]
             return ",".join(sorted({self.drive_of(part) for part in parts}))
+        if device.startswith("dm-"):
+            below = [name for name in os.listdir(self.path("sys/block")) if device in self.holders(name)]
+            return ",".join(sorted({self.drive_of(name) for name in below}))
         return next(
             d
             for d in os.listdir(self.path("sys/block"))
             if device == d or os.path.isdir(self.path(f"sys/block/{d}/{device}"))
         )
+
+    def holders(self, device):
+        return os.listdir(self.path(f"sys/block/{device}/holders"))
 
     def partitions(self, rows):
         for entry in os.listdir(self.path("sys/block/vdc")):
@@ -512,7 +471,8 @@ class ServerInUse:
 
     def install_tools(self):
         """Puts the tools that write into <folder>/bin: each is this file, run on the kept server."""
-        for tool in ("vgchange", "sfdisk", "sgdisk", "grub2-install", "wipefs", "efibootmgr", "mdadm"):
+        write(self.root, "tools-by", os.path.realpath(__file__))
+        for tool in ("sfdisk", "sgdisk", "grub2-install", "wipefs", "efibootmgr", "mdadm"):
             path = self.path(f"bin/{tool}")
             write(
                 self.root,

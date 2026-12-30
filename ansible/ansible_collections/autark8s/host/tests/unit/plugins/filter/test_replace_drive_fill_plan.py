@@ -69,7 +69,7 @@ def test_scenario_1_it_shows_both_drives_what_is_erased_and_each_step(server):
     assert lines[1] == f"Filled:      {NEW}: vdc, QEMU disk, serial VMNEW0001, 14 GiB"
     erased = lines[lines.index(f"This is on {NEW}, and will be erased:") + 1 :]
     assert erased[0] == "  partition vdc1, 2.0 GiB: ext4"
-    assert f"  volume group vms ({'f' * 32})" in erased
+    assert "  volume vms-theirs" in erased
     assert plan["steps"] == [
         f"erase what is on {NEW}",
         "give it the partitions of the good drive",
@@ -80,15 +80,7 @@ def test_scenario_1_it_shows_both_drives_what_is_erased_and_each_step(server):
     ]
     assert lines[-1] == "Don't reboot m before the command says that you may."
     assert (plan["fill"]["good"]["id"], plan["fill"]["new"]["id"]) == (GOOD, NEW)
-    assert plan["fill"]["declared"] == {
-        "drives": [GOOD, OLD],
-        "others": {
-            "virtio-DATA1": "the array mirror",
-            "virtio-DATA2": "the array mirror",
-            "virtio-DATA3": "the volume group scratch",
-        },
-        "groups": ["vms", "scratch"],
-    }
+    assert plan["fill"]["drives"] == [GOOD, OLD]
 
 
 def test_scenario_5_and_9_with_all_copied_nothing_is_left_and_it_says_what_to_edit(server):
@@ -147,7 +139,7 @@ def test_scenario_6_a_group_of_the_host_that_is_not_started_is_named(server):
     server.storage = STORAGE | {"volume_groups": {"vms": {"on": "system"}}}
     shutil.rmtree(server.path("sys/block/dm-3"))
     os.unlink(server.path("sys/block/dm-2/holders/dm-3"))
-    assert any("The volume group vms is not started" in line for line in server.filled()["end"])
+    assert any("The volume group vms has no active volume" in line for line in server.filled()["end"])
 
 
 @pytest.mark.parametrize("name", [GOOD, "wwn-0x1"])
@@ -157,10 +149,10 @@ def test_scenario_7_the_drive_with_the_system_is_refused_under_any_name(server, 
     assert server.refused(name) == f"{name} holds the system. Name the new drive"
 
 
-def test_scenario_7_a_drive_that_is_not_there_or_that_another_array_has_is_refused(server):
+def test_a_drive_that_is_not_there_is_refused_and_one_that_the_host_file_has_for_something_else_is_not(server):
     assert server.refused("virtio-NONE") == "virtio-NONE is not a drive of the server"
     server.fake.drive("vdd", "virtio-DATA1", 12, parts=())
-    assert server.refused("virtio-DATA1") == "virtio-DATA1 is in use: the host file has it for the array mirror"
+    assert server.plan("virtio-DATA1")["refusals"] == []
 
 
 def test_scenario_8_what_can_not_be_read_is_named(server):

@@ -18,13 +18,11 @@ from ansible_collections.autark8s.host.tests.unit.plugins.replace_drive_host imp
     LOADER,
     NEW,
     OLD,
-    OWN,
-    THEIRS,
     ServerInUse,
     write,
 )
 
-DECLARED = {"drives": [GOOD, OLD], "others": {}, "groups": ["vms"]}
+DRIVES = [GOOD, OLD]
 
 
 class Server(ServerInUse):
@@ -32,9 +30,9 @@ class Server(ServerInUse):
 
     def shown(self):
         reading = replace_drive.Host(self.root, self.run).read_for_new(NEW)
-        assert new_drive.why_not(reading, DECLARED, GOOD, NEW) == []
+        assert new_drive.why_not(reading, DRIVES, GOOD, NEW) == []
         drives = {drive: {"id": drive, "disk": reading["disks"][reading["links"][drive]]} for drive in (GOOD, NEW)}
-        return {"good": drives[GOOD], "new": drives[NEW], "declared": DECLARED, "erases": True}
+        return {"good": drives[GOOD], "new": drives[NEW], "drives": DRIVES, "erases": True}
 
     def contents(self):
         return drive_steps.contents(replace_drive.Host(self.root, self.run).read_for_new(NEW), GOOD, NEW)
@@ -71,7 +69,7 @@ def one_drive_and_a_used_one(tmp_path, monkeypatch):
 
 
 ERASED = [
-    "vgchange md9 -> vdc",
+    "dmsetup dm-9 -> vdc",
     "mdadm md9 -> vdc",
     "wipefs vdc1 -> vdc",
     "wipefs vdc2 -> vdc",
@@ -89,8 +87,8 @@ def test_scenario_6_a_used_drive_is_erased_from_the_top_and_gets_the_good_drives
         "partition vdc1, 2.0 GiB: ext4",
         "partition vdc2, 2.0 GiB: linux_raid_member",
         "partition vdc5, 2.0 GiB: xfs",
-        f"array md9 (99999999{'0' * 24}), without 1 of its drives",
-        f"volume group vms ({THEIRS})",
+        "array md9, without 1 of its drives",
+        "volume vms-theirs",
     ]
     done = server.fill(server.shown())
     assert server.writes == ALL
@@ -175,7 +173,7 @@ CHANGES = {
     "its name moved": (moved, "is no longer the drive that was shown"),
     "another drive in its place": (swapped, "is no longer the drive that was shown"),
     "no answer": (lambda s: write(s.root, "proc/self/mountinfo", ""), "can't read"),
-    "LVM fails": (lambda s: write(s.root, "pvs-fails", "x"), "can't read pvs"),
+    "dmsetup fails": (lambda s: write(s.root, "dmsetup-out", ""), "can't read dmsetup"),
 }
 
 
@@ -200,6 +198,16 @@ def test_scenario_7_and_8_a_change_before_any_write_stops_it_there(server, writt
     assert server.writes == ALL[:count]
 
 
+@pytest.mark.parametrize(
+    "answer", [(1, "", "device error"), (0, "{}", ""), (0, '{"signatures": [{"type": null}]}', "")]
+)
+def test_scenario_8_what_is_on_the_drive_can_not_be_read(server, answer):
+    shown, run = server.shown(), server.run
+    server.run = lambda argv, **more: answer if argv[:2] == ["wipefs", "--json"] else run(argv, **more)
+    assert "can't read wipefs vdc" in server.stopped(shown)
+    assert server.writes == []
+
+
 def test_scenario_9_two_runs_at_once(server):
     shown = server.shown()
     with open(server.path("run/autark8s-replace-drive.lock"), "w", encoding="utf-8") as lock:
@@ -216,7 +224,7 @@ def test_a_partition_with_a_table_of_its_own_inside_stops_it(server):
 
 
 @pytest.mark.parametrize(
-    "tool, count", [("vgchange", 1), ("mdadm", 2), ("wipefs", 3), ("sfdisk", 7), ("grub2-install", 8)]
+    "tool, count", [("dmsetup", 1), ("mdadm", 2), ("wipefs", 3), ("sfdisk", 7), ("grub2-install", 8)]
 )
 def test_scenario_8_a_tool_that_fails_stops_it(server, tool, count):
     server.fails[tool] = (1, "", "Device or resource busy")
@@ -251,7 +259,7 @@ def test_a_table_whose_second_copy_is_lost_is_written_again_but_never_under_a_me
 def test_a_host_without_a_tool_names_the_command_that_brings_it(server, monkeypatch):
     monkeypatch.setattr(shutil, "which", lambda tool: None if tool == "sgdisk" else tool)
     reading = replace_drive.Host(server.root, server.run).read_for_new(NEW)
-    said = new_drive.why_not(reading, DECLARED, GOOD, NEW)
+    said = new_drive.why_not(reading, DRIVES, GOOD, NEW)
     assert said == ["can't read the drives without sgdisk: autark8s host configure installs it"]
 
 
@@ -410,44 +418,30 @@ def a_uefi_server(server):
     return server
 
 
-MAKE = f"efibootmgr -q --create-only --disk /dev/vdc --part 1 --label AlmaLinux --loader {LOADER}"
-ORDER = "efibootmgr -q -o 0003,0002,000B,0004,0007"
+MAKE = f"efibootmgr -q --create --disk /dev/vdc --part 1 --label AlmaLinux --loader {LOADER}"
+HALF = "efibootmgr -q -B -b 000B"
 DEAD = "efibootmgr -q -B -b 0003"
 
 
 def test_scenario_5_on_uefi_the_new_drive_gets_an_entry_and_the_dead_one_goes(uefi):
     uefi.fill(uefi.shown())
     boot = ["mdadm vdc1 -> vdc", "mdadm vdc2 -> vdc"]
-    assert uefi.writes == [*ERASED, TABLE, *boot, MAKE, ORDER, DEAD, *MEMBERS[1:]]
-    assert uefi.order == ["0002", "000B", "0004", "0007"]
+    assert uefi.writes == [*ERASED, TABLE, *boot, MAKE, DEAD, *MEMBERS[1:]]
+    assert uefi.order == ["000B", "0002", "0004", "0007"]
     uefi.writes.clear()
     assert (uefi.fill(uefi.shown()), uefi.writes) == ([], [])
 
 
-@pytest.mark.parametrize("cut, left", [(1, [ORDER, DEAD]), (2, [DEAD]), (3, [])])
-def test_scenario_9_cut_off_between_the_changes_of_the_boot_entries(uefi, cut, left):
-    change = uefi.firmware
-
-    def cut_off(argv):
-        change(argv)
-        if sum(line.startswith("efibootmgr") for line in uefi.writes) == cut:
-            raise KeyboardInterrupt
-
-    uefi.firmware = cut_off
-    with pytest.raises(KeyboardInterrupt):
-        uefi.fill(uefi.shown())
-    uefi.firmware = change
-    uefi.writes.clear()
-    uefi.fill(uefi.shown())
-    assert [line for line in uefi.writes if line.startswith("efibootmgr")] == left
-
-
-def test_an_entry_that_is_not_active_is_made_active(uefi):
+@pytest.mark.parametrize("half", [{"active": False}, {"in_order": False}])
+def test_scenario_9_a_boot_entry_that_was_cut_off_half_made_is_made_again(uefi, half):
     uefi.fill(uefi.shown())
     uefi.writes.clear()
-    uefi.entries["000B"] = (False, *uefi.entries["000B"][1:])
+    uefi.entries["000B"] = (half.get("active", True), *uefi.entries["000B"][1:])
+    if not half.get("in_order", True):
+        uefi.order.remove("000B")
     uefi.fill(uefi.shown())
-    assert uefi.writes == ["efibootmgr -q -a -b 000B"]
+    assert uefi.writes == [HALF, MAKE]
+    assert (uefi.entries["000B"][0], uefi.order[0]) == (True, "000B")
 
 
 def test_of_two_dead_entries_none_is_deleted(uefi):
@@ -490,54 +484,7 @@ def uefi_stop(server, shown):
     return str(stop.value)
 
 
-# Scenario 7 and 8: whose array it is has to be told.
-
-
-def reading_of(server):
-    return replace_drive.Host(server.root, server.run).read_for_new(NEW)
-
-
-def why_not(server):
-    return new_drive.why_not(reading_of(server), DECLARED, GOOD, NEW)
-
-
-def test_scenario_7_a_stopped_member_that_does_not_say_its_array_is_refused(server):
-    shown = server.shown()
-    shutil.rmtree(server.path("sys/block/md9"))
-    shutil.rmtree(server.path("sys/block/dm-9"))
-    server.fake.volumes(*OWN)
-    server.fake.udev["vdc2"]["ID_FS_TYPE"] = "linux_raid_member"
-    server.fake._udevadm()
-    assert why_not(server) == []
-    server.member_of = None
-    assert f"can't read which array vdc2 on {NEW} belongs to" in why_not(server)[0]
-    assert "can't read which array vdc2" in server.stopped(shown)
-    assert server.writes == []
-
-
-def test_scenario_8_a_drive_that_udev_says_nothing_of_is_refused_with_the_way_on(server):
-    for device in ("vdc2", "vda3"):
-        server.fake.unseen = [device]
-        server.fake._udevadm()
-        assert f"which array {device} belongs to: udev does not say" in why_not(server)[0]
-        assert f"udevadm trigger --settle /dev/{device}" in why_not(server)[0]
-
-
-def test_scenario_8_a_member_on_another_drive_that_does_not_say_its_array_is_refused(server):
-    del server.fake.udev["vda3"]["ID_FS_UUID"]
-    server.fake._udevadm()
-    assert "which array vda3 belongs to: udev does not say" in why_not(server)[0]
-
-
-def test_an_array_that_mdadm_conf_names_without_its_uuid_is_refused(server):
-    conf = server.text("etc/mdadm.conf")
-    write(server.root, "etc/mdadm.conf", conf + "\nARRAY /dev/md/x\n  UUID=99999999:00000000:00000000:00000000")
-    assert "is named in /etc/mdadm.conf" in why_not(server)[0]
-    write(server.root, "etc/mdadm.conf", conf + "\nARRAY /dev/md/x devices=/dev/vdc2")
-    assert "or one without its UUID" in why_not(server)[0]
-
-
-@pytest.mark.parametrize("tool", ["pvs", "wipefs"])
+@pytest.mark.parametrize("tool", ["dmsetup", "wipefs"])
 def test_scenario_7_a_drive_swapped_after_it_was_read_is_not_written(server, written_at, tool):
     shown, run = server.shown(), server.run
 

@@ -254,8 +254,7 @@ class _Plan:
             if declared["on"] == self.storage["system"]["on"]
         ]
         for group in groups:
-            # LVM doubles a hyphen of a name, and sets one between the group and the volume.
-            if any(name.startswith(group.replace("-", "--") + "-") for name in names):
+            if _active(group, names):
                 return group
         return groups[0] if len(groups) == 1 else ""
 
@@ -452,11 +451,11 @@ class _FillPlan(_Plan):
             return self._result([], self._no_source())
         parts = self._parts(good)
         self.arrays = {n: array for n, array in self.arrays.items() if any(m in parts for m in array["members"])}
-        fill = {"good": self._shown(good), "new": self._shown(self.new), "declared": self._declared()}
+        fill = {"good": self._shown(good), "new": self._shown(self.new), "drives": self.drives}
         refusals = (
             self._other(fill)
             or self._odd_arrays()
-            or new_drive.why_not(self.reading, fill["declared"], good, self.new)
+            or new_drive.why_not(self.reading, self.drives, good, self.new)
             or self._unproven(good)
         )
         if refusals:
@@ -480,17 +479,6 @@ class _FillPlan(_Plan):
             "end": self._end(good),
             "lost": lost,
         }
-
-    def _declared(self):
-        """Returns what the host file says of drives and volume groups, for why_not."""
-        arrays = self.storage.get("arrays") or {}
-        groups = self.storage.get("volume_groups") or {}
-        others = {drive: f"the array {name}" for name, array in arrays.items() for drive in array["drives"]}
-        others |= {
-            group["on"]: f"the volume group {name}" for name, group in groups.items() if group["on"] not in arrays
-        }
-        others = {drive: use for drive, use in others.items() if drive not in self.drives}
-        return {"drives": self.drives, "others": others, "groups": list(groups)}
 
     def _no_source(self):
         """Says why there is nothing to copy from."""
@@ -594,7 +582,7 @@ class _FillPlan(_Plan):
             ]
         for group in self._not_started():
             lines.append(
-                f"The volume group {group} is not started: {BY_HAND}#3-the-provider-replaces-the-drive says how to start it."
+                f"The volume group {group} has no active volume. If one is missing, {BY_HAND}#3-the-provider-replaces-the-drive says how to start it."
             )
         lines.append("Then:")
         if self.new not in self.drives:
@@ -607,15 +595,14 @@ class _FillPlan(_Plan):
         ]
 
     def _not_started(self):
-        """Returns the host file's volume groups of which nothing runs from a drive of the host file."""
-        found = []
-        for group in self.storage.get("volume_groups") or {}:
-            volumes = [volume for volume in self.reading["lvm"]["volumes"] if volume["group"] == group]
-            running = [mapping["uuid"][4:36] for mapping in self.reading["mappings"].values()]
-            if any(v["empty"] for v in volumes) or any(v["group_uuid"].replace("-", "") in running for v in volumes):
-                continue
-            found.append(group)
-        return found
+        """Returns the host file's volume groups of which no volume is active."""
+        names = [mapping["name"] for mapping in self.reading["mappings"].values()]
+        return [group for group in self.storage.get("volume_groups") or {} if not _active(group, names)]
+
+
+def _active(group, names):
+    """Says whether one of these mappings is a volume of the group: LVM doubles a hyphen of a name, and sets one between the two."""
+    return any(name.startswith(group.replace("-", "--") + "-") for name in names)
 
 
 class FilterModule:

@@ -1,4 +1,4 @@
-Status: approved 2026-12-29
+Status: approved 2026-12-29, with scenarios 6 and 7 changed on 2026-12-30: what a drive held before is no reason to refuse it
 
 # `host replace-drive`, step one: scenarios
 
@@ -60,7 +60,8 @@ In the examples, drive `S1` works, `S2` has failed and `S3` is the new one. In t
 - **Given** the provider put in an `S3` that still has another customer's system. That system has a volume group called `vms`, as mine has, and after the swap the server started theirs in place of mine
 - **When** I run `--new S3 --apply`
 - **Then** everything on `S3` is erased, and it is filled as an empty drive is
-- **And** nothing in my own `vms` has changed. It tells me that mine is not started, and how to start it
+- **And** nothing in my own `vms` has changed. It tells me that mine has no active volume, and how to start it
+- **And** the same holds for a drive that this server used for something else, when nothing on it is in use now
 
 **7. ★ I name the wrong drive to fill**
 
@@ -68,15 +69,13 @@ In the examples, drive `S1` works, `S2` has failed and `S3` is the new one. In t
 - **When** I run `--new --apply` with a drive that isn't the replacement
 - **Then** it is refused, and every byte on that drive and on `S1` is as it was
 
-  | I name                                                              | It tells me to                                         |
-  | ------------------------------------------------------------------- | ------------------------------------------------------ |
-  | `S1`, by any of its names                                           | name the new drive: this one holds the system          |
-  | a data drive, or one with something mounted                         | look at what uses it, which it names                   |
-  | `S2`, still in use                                                  | run `--old S2` first                                   |
-  | another drive while `S3` is being filled                            | go on with `S3`                                        |
-  | a drive that shares a volume group with another drive in the server | look at both, which it names                           |
-  | a drive whose `vms` is the only `vms` it can find: it may be mine   | start my own first, or erase this one by the procedure |
-  | a drive that is too small                                           | ask for one at least as big                            |
+  | I name                                                  | It tells me to                                |
+  | ------------------------------------------------------- | --------------------------------------------- |
+  | `S1`, by any of its names                               | name the new drive: this one holds the system |
+  | a drive with something mounted, swapped to or held open | look at what uses it, which it names          |
+  | `S2`, still in use                                      | run `--old S2` first                          |
+  | another drive while `S3` is being filled                | go on with `S3`                               |
+  | a drive that is too small                               | ask for one at least as big                   |
 
 - **And** if the drive comes into use, or its name moves to another drive, between the check and the erase, nothing is erased
 
@@ -120,7 +119,8 @@ What the command says, and what is left. It builds no rescue for any of these.
 - **A mirror of three drives, a drive that is also in a data mirror, and `installimage` on UEFI:** refused, with the manual procedure named.
 - **The provider pulls `S1` in place of `S2`.** The server can then start from `S2` with old data, and nothing on it shows that. Scenario 2 names the drive that must stay, and scenario 5 the one it copies from. When that is `S2`, switch off and have `S1` put back.
 - **A power cut in the seconds while `/boot` is copied.** The server may need someone to pick `S1` in the boot menu. `S1` is unharmed.
-- **Which drive is the bad one when both look whole,** and data on a used drive that no tool recognises. The command shows what it can, and I decide.
+- **Which drive is the bad one when both look whole.** The command shows what it can, and I decide.
+- **What the drive I name held before.** I say that it is the new one, so it is. The command lists what it finds there before I say yes, and judges none of it: not an array or a volume group of this server that is stopped, nor one that also has a part on another drive.
 - **What an app lost.** The command names the part of the server, not the files.
 
 ## How each is proven

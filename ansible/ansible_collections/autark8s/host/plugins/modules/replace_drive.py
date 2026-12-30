@@ -27,7 +27,7 @@ options:
   fill:
     description:
       - Erases a drive, gives it the good drive's partition table with GUIDs of its own, the boot loader, and its place in each array.
-      - C(good) and C(new) are the two drives as in O(take_out), and C(declared) is what the C(why_not) rules ask of the host file.
+      - C(good) and C(new) are the two drives as in O(take_out), and C(drives) are the ids that the host file has for the system.
       - C(again) says that an earlier call of the same run has written the boot loader already.
       - Before each change it takes everything it knows of the host again, and stops when the drive may not be written.
       - It returns while an array is copied. The same call again goes on.
@@ -95,7 +95,7 @@ RAID_MEMBER = "linux_raid_member"
 IDENTITY = ("name", "size", "diskseq", "serial")
 # Between two copies md is idle for a moment.
 IDLE_LIMIT = 10
-TOOLS = ("dmsetup", "pvs", "vgchange", "mdadm", "wipefs", "sfdisk", "sgdisk")
+TOOLS = ("dmsetup", "mdadm", "wipefs", "sfdisk", "sgdisk")
 
 
 def _plain(uuid):
@@ -186,7 +186,7 @@ class Host:
         }
 
     def read_for_new(self, new):
-        """Returns the reading with what only filling the drive new needs. LVM looks at every drive for it."""
+        """Returns the reading with what only filling the drive new needs."""
         reading = self.read()
         missing = [tool for tool in TOOLS if shutil.which(tool) is None]
         if missing:
@@ -194,18 +194,8 @@ class Host:
             return reading
         udev = self.udev
         for name, disk in reading["disks"].items():
-            for device in (name, *(part["name"] for part in disk["partitions"])):
-                seen = udev.get(device, {})
-                unnamed = seen.get("ID_FS_TYPE") == RAID_MEMBER and not seen.get("ID_FS_UUID")
-                # On the new drive wipefs is asked too, and why_not judges its answer.
-                if "USEC_INITIALIZED" not in seen or (unnamed and name != reading["links"].get(new)):
-                    self.problems.append(
-                        f"which array {device} belongs to: udev does not say. "
-                        f"On the server, run udevadm trigger --settle /dev/{device}, then give the same command again"
-                    )
-            table = udev.get(name, {})
             disk["sector"] = self.number("sys/block", name, "queue/logical_block_size")
-            disk["guid"] = table.get("ID_PART_TABLE_UUID", "").lower()
+            disk["guid"] = udev.get(name, {}).get("ID_PART_TABLE_UUID", "").lower()
             disk["holders"] = self.names("sys/block", name, "holders")
             for part in disk["partitions"]:
                 part["start"] = self.number("sys/block", name, part["name"], "start")
@@ -213,29 +203,14 @@ class Host:
                 part["holders"] = self.names("sys/block", name, part["name"], "holders")
         opened = self._open_counts() if reading["mappings"] else {}
         for name, mapping in reading["mappings"].items():
-            mapping["uuid"] = self.text("sys/block", name, "dm/uuid") or ""
             mapping["open"] = opened.get(name)
             if mapping["open"] is None:
                 self.problems.append(f"dmsetup info: it does not say how often {name} is open")
         disk = reading["disks"].get(reading["links"].get(new))
         if disk:
             names = [disk["name"], *(part["name"] for part in disk["partitions"])]
-            found = {name: self._signatures(name) for name in names}
-            disk["signatures"] = {
-                name: list(dict.fromkeys(row["type"] for row in rows)) for name, rows in found.items()
-            }
-            disk["member_of"] = {
-                name: [_plain(row.get("uuid")) for row in rows if row["type"] == RAID_MEMBER]
-                for name, rows in found.items()
-            }
+            disk["signatures"] = {name: self._signatures(name) for name in names}
         reading["swaps"] = self._swaps()
-        reading["mdadm_conf"] = self._mdadm_conf()
-        reading["lvm"] = {"volumes": self._volumes(), "devices_file": self._devices_file()}
-        listed = [volume["group_uuid"].replace("-", "") for volume in reading["lvm"]["volumes"]]
-        for name, mapping in reading["mappings"].items():
-            # The kernel's id of an LVM mapping is LVM-, the UUID of its group and its own.
-            if mapping["uuid"].startswith("LVM-") and mapping["uuid"][4:36] not in listed:
-                self.problems.append(f"pvs: it leaves out the group of {mapping['name']}, which runs here")
         return reading
 
     def read_boot(self, reading, good, new):
@@ -292,18 +267,18 @@ class Host:
                 self.problems.append(f"the loader {entry['loader']}: it is not on the EFI partition")
 
     def _signatures(self, name):
-        """Returns what wipefs finds on a device: a row for each, with its type and uuid."""
+        """Returns the kinds of signature that wipefs finds on a device."""
         rc, out, err = self.run(["wipefs", "--json", self.path("dev", name)])
         try:
             # It prints nothing at all for a device without a signature.
             found = json.loads(out)["signatures"] if out.strip() else []
-            whole = all(row["type"] for row in found)
+            kinds = list(dict.fromkeys(row["type"] for row in found))
         except (ValueError, KeyError, TypeError):
-            whole = False
-        if rc != 0 or not whole:
+            kinds = [""]
+        if rc != 0 or not all(kinds):
             self.problems.append(f"wipefs {name}: {err.strip() or 'it is not a list of signatures'}")
             return []
-        return found
+        return kinds
 
     def _open_counts(self):
         command = ["dmsetup", "info", "-c", "--noheadings", "--separator", " ", "-o", "blkdevname,open"]
@@ -323,48 +298,6 @@ class Host:
         if any(len(row) != 5 for row in rows):
             self.problems.append(f"{self.path('proc/swaps')}: it has a row that is not a swap")
         return [self._kernel_name(row[0]) for row in rows if row and row[0].startswith("/dev/")]
-
-    def _mdadm_conf(self):
-        """Returns the UUIDs of the arrays the host names as its own."""
-        # A line that starts with a space goes on with the one before it.
-        text = re.sub(r"\n[ \t]+", " ", self.text("etc/mdadm.conf") or "")
-        lines = re.findall(r"(?im)^ARRAY\b.*", text)
-        found = [re.search(r"(?i)\bUUID=([0-9a-f:]+)", line) for line in lines]
-        if not all(found) or not found:
-            self.problems.append(f"{self.path('etc/mdadm.conf')}: it names no array, or one without its UUID")
-        return [_plain(uuid[1]) for uuid in found if uuid]
-
-    def _volumes(self):
-        """Returns each LVM volume of every drive, also of those LVM was told to pass over."""
-        columns = ("pv_name", "pv_uuid", "vg_name", "vg_uuid", "lv_count")
-        rc, out, err = self.run(["pvs", "--devicesfile", "", "--reportformat", "json", "-o", ",".join(columns)])
-        try:
-            rows = [[row[column] for column in columns] for row in json.loads(out)["report"][0]["pv"]]
-        except (ValueError, KeyError, IndexError, TypeError):
-            rows = None
-        if rc != 0 or rows is None:
-            self.problems.append(f"pvs: {err.strip() or 'it is not a list of volumes'}")
-            return []
-        return [
-            {
-                # LVM lists a volume that it can't find as [unknown].
-                "device": self._kernel_name(device) if device.startswith("/dev/") else "",
-                "uuid": volume.replace("-", ""),
-                "group": group,
-                "group_uuid": group_uuid,
-                "empty": count == "0",
-            }
-            for device, volume, group, group_uuid, count in rows
-        ]
-
-    def _devices_file(self):
-        """Returns the ids of the volumes in LVM's devices file, or None on a host without one."""
-        if not os.path.exists(self.path("etc/lvm/devices/system.devices")):
-            return None
-        found = re.findall(r"\bPVID=(\w+)", self.text("etc/lvm/devices/system.devices") or "")
-        if not found:
-            self.problems.append(f"{self.path('etc/lvm/devices/system.devices')}: it names no volume")
-        return found
 
     def _kernel_name(self, device):
         return os.path.basename(os.path.realpath(self.path(device[1:])))
@@ -398,6 +331,9 @@ class Host:
         for name in self.names(folder):
             try:
                 target = os.path.basename(os.readlink(self.path(folder, name)))
+            except FileNotFoundError:
+                # udev took the name away since the folder was read: that drive was pulled.
+                continue
             except OSError as error:
                 self.problems.append(f"{self.path(folder, name)}: {error.strerror}")
                 continue
@@ -618,7 +554,7 @@ def may_write(host, fill, boot=False):
     if not reading["problems"]:
         if new["id"] not in reading["links"]:
             raise Stop(f"{new['id']} is gone from the server. {drive_steps.way_out(new['id'])}")
-    reasons, whole = new_drive.why_not(reading, fill["declared"], good["id"], new["id"]), not reading["problems"]
+    reasons, whole = new_drive.why_not(reading, fill["drives"], good["id"], new["id"]), not reading["problems"]
     if boot and not reasons:
         reasons = [f"can't read {problem}" for problem in host.read_boot(reading, good["id"], new["id"])["problems"]]
     # Last, since the tools that were asked before it can take long.
@@ -681,11 +617,10 @@ def join_command(host, fill, step):
         "write the boot loader": lambda: ["grub2-install", "--target=i386-pc", disk],
         "add": lambda: ["mdadm", host.path("dev", step["array"]), "--add", host.path("dev", step["member"])],
         "make the boot entry": lambda: [
-            *("efibootmgr", "-q", "--create-only", "--disk", disk, "--part", str(step["number"])),
+            *("efibootmgr", "-q", "--create", "--disk", disk, "--part", str(step["number"])),
             *("--label", step["label"], "--loader", step["loader"]),
         ],
-        "activate the boot entry": lambda: ["efibootmgr", "-q", "-a", "-b", step["number"]],
-        "put the boot entry in the boot order": lambda: ["efibootmgr", "-q", "-o", ",".join(step["order"])],
+        "delete the half-made boot entry": lambda: ["efibootmgr", "-q", "-B", "-b", step["number"]],
         "delete the dead boot entry": lambda: ["efibootmgr", "-q", "-B", "-b", step["number"]],
     }[step["does"]]()
 
@@ -726,9 +661,8 @@ def erase(host, fill, done):
                 f"A partition with a partition table of its own inside is erased by hand: {new_drive.BY_HAND}#4-find-the-new-drive"
             )
         device = host.path("dev", step["device"])
-        if step["does"] == "stop the group":
-            volumes = ",".join(host.path("dev", name) for name in step["on"])
-            command = ["vgchange", "-an", "--devices", volumes, "--select", f"vg_uuid={step['uuid']}"]
+        if step["does"] == "stop the volume":
+            command = ["dmsetup", "remove", device]
         elif step["does"] == "stop the array":
             command = ["mdadm", "--stop", device]
         else:
