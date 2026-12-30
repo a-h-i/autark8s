@@ -30,8 +30,8 @@ import (
 	"github.com/a-h-i/autark8s/cli/internal/tool/tooltest"
 )
 
-const topologyFile = "name: t\nid: 7\napi_hostname: api.t.example\nnode_pools:\n  controlplane:\n    role: controlplane\n    nodes:\n" +
-	"      t-cp-2: { ip_last_octet: 11 }\n      t-cp-1: { ip_last_octet: 10 }\n"
+const topologyFile = "name: t\nid: 7\nkubernetes_version: v1.37.4\napi_hostname: api.t.example\nhosts: [h]\nrequirements: { data: internal }\ntalos_version: v1.15.0\nextensions: []\nnode_pools:\n  controlplane:\n    role: controlplane\n    nodes:\n" +
+	"      t-cp-2: { host: h, ip_last_octet: 11, vcpu: 1, cpu_pool: shared, cpu_shares: 1024, memory_mib: 1024, storage_pool: vms, system_disk_gib: 10 }\n      t-cp-1: { host: h, ip_last_octet: 10, vcpu: 1, cpu_pool: shared, cpu_shares: 1024, memory_mib: 1024, storage_pool: vms, system_disk_gib: 10 }\n"
 
 func write(t *testing.T, path, text string, mode os.FileMode) {
 	t.Helper()

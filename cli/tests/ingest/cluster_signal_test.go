@@ -162,7 +162,7 @@ func TestASignalChangeGivesTheWarningsOfASync(t *testing.T) {
 			}
 		})
 	}
-	disks(map[string]any{"data": map[string]any{"size_gib": 20}})
+	disks(map[string]any{"data": map[string]any{"gib": 20}})
 	p.must(t, "cluster", "sync", "ci", "--files-only")
 	disks(nil)
 	p.unchanged(t, func() {
