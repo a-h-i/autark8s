@@ -37,7 +37,7 @@ type Node struct {
 
 // Parse reads every document of text, with each line break as LF. A text without one is one empty document.
 func Parse(text []byte) (*File, error) {
-	loader, err := yaml.NewLoader(bytes.NewReader(withLF(text)), options())
+	loader, err := yaml.NewLoader(bytes.NewReader(WithLF(text)), options())
 	if err != nil {
 		return nil, quiet(err)
 	}

@@ -19,8 +19,8 @@ import (
 
 	"github.com/a-h-i/autark8s/cli/internal/kustomization"
 	"github.com/a-h-i/autark8s/cli/internal/project"
-	"github.com/a-h-i/autark8s/cli/internal/textfile"
 	"github.com/a-h-i/autark8s/cli/internal/topology"
+	"github.com/a-h-i/autark8s/cli/internal/yamledit"
 )
 
 const (
@@ -341,7 +341,8 @@ func tenantConfigs(root, ingest string, tenants TenantSet, slack map[string]bool
 		var content []byte
 		var err error
 		if slices.Contains(tenants.Own, tenant) {
-			content, err = textfile.Read(filepath.Join(root, LGTMFolder(ingest), configFile(tenant)))
+			content, err = os.ReadFile(filepath.Join(root, LGTMFolder(ingest), configFile(tenant)))
+			content = yamledit.WithLF(content)
 		} else {
 			content, err = derivedConfig(tenant, tenant == ingest, slack[tenant])
 		}

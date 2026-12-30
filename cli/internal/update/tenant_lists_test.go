@@ -421,16 +421,20 @@ func TestAnIngestThatIsNoClusterOfTheProjectKeepsItsFiles(t *testing.T) {
 
 func TestATenantsOwnConfigWithCRLFIsGeneratedWithLFAndStaysAsItIs(t *testing.T) {
 	t.Parallel()
-	root := listsProject(t)
-	const own = "# own\r\nroute: { receiver: none }\r\nreceivers: [{ name: none }]\r\n"
-	write(t, root, listsFolder+"alertmanager/ci.yaml", own)
-	if _, stops := movesLists(t, root); stops != nil {
-		t.Fatalf("stops on %v", stops)
-	}
-	if got := read(t, root, listsFolder+"alertmanager/ci.yaml"); got != own {
-		t.Errorf("the tenant's own config is %q", got)
-	}
-	if got, want := read(t, root, listsFolder+"generated/alertmanager/ci.yaml"), strings.ReplaceAll(own, "\r\n", "\n"); got != want {
-		t.Errorf("the generated config is %q, want %q", got, want)
+	for own, want := range map[string]string{
+		"# own\r\nroute: { receiver: none }\r\nreceivers: [{ name: none }]\r\n":          "# own\nroute: { receiver: none }\nreceivers: [{ name: none }]\n",
+		"route:\r\n  receiver: \"a\r\r\n    b\"\r\nreceivers: [{ name: \"a\\nb\" }]\r\n": "route:\n  receiver: \"a\n\n    b\"\nreceivers: [{ name: \"a\\nb\" }]\n",
+	} {
+		root := listsProject(t)
+		write(t, root, listsFolder+"alertmanager/ci.yaml", own)
+		if _, stops := movesLists(t, root); stops != nil {
+			t.Fatalf("stops on %v", stops)
+		}
+		if got := read(t, root, listsFolder+"alertmanager/ci.yaml"); got != own {
+			t.Errorf("the tenant's own config is %q, want %q", got, own)
+		}
+		if got := read(t, root, listsFolder+"generated/alertmanager/ci.yaml"); got != want {
+			t.Errorf("the generated config is %q, want %q", got, want)
+		}
 	}
 }

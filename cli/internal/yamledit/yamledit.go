@@ -68,7 +68,7 @@ func Read(path string) ([]*yaml.Node, error) {
 
 // Decode decodes every document of raw, with each line break as LF.
 func Decode(raw []byte) ([]*yaml.Node, error) {
-	dec := yaml.NewDecoder(bytes.NewReader(withLF(raw)))
+	dec := yaml.NewDecoder(bytes.NewReader(WithLF(raw)))
 	var docs []*yaml.Node
 	for {
 		var doc yaml.Node
@@ -81,8 +81,8 @@ func Decode(raw []byte) ([]*yaml.Node, error) {
 	}
 }
 
-// withLF is text with each of YAML's line breaks, CRLF, CR and LF, as one LF. UTF-16, where these bytes can be half a character, stays as it is.
-func withLF(text []byte) []byte {
+// WithLF is text with each of YAML's line breaks, CRLF, CR and LF, as one LF. UTF-16, where these bytes can be half a character, stays as it is.
+func WithLF(text []byte) []byte {
 	if !utf8.Valid(text) {
 		return text
 	}
