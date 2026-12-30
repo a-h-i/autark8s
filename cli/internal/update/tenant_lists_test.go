@@ -140,6 +140,26 @@ func TestTheUpdateStopsBeforeItLosesWhatAPersonWrote(t *testing.T) {
 				edited(t, root, listsOwn, "    files:\n", "    literals: [a=b]\n    files:\n")
 			}, listsOwn, "literals",
 		},
+		"a generator in another namespace": {
+			func(t *testing.T, root string) {
+				edited(t, root, listsOwn, "    namespace: lgtm\n", "    namespace: ours\n")
+			}, listsOwn, "namespace ours",
+		},
+		"a name with a hash": {
+			func(t *testing.T, root string) {
+				edited(t, root, listsOwn, "    options:\n", "    options:\n      disableNameSuffixHash: false\n")
+			}, listsOwn, "disableNameSuffixHash: false",
+		},
+		"an anchor in the generator": {
+			func(t *testing.T, root string) {
+				edited(t, root, listsOwn, "    files:\n", "    files: &configs\n")
+			}, listsOwn, "&configs",
+		},
+		"an anchor on the list of generators": {
+			func(t *testing.T, root string) {
+				edited(t, root, listsOwn, "configMapGenerator:\n", "configMapGenerator: &made\n")
+			}, listsOwn, "&made",
+		},
 		"a config that is not there": {
 			func(t *testing.T, root string) {
 				if err := os.Remove(filepath.Join(root, listsFolder, "alertmanager/ci.yaml")); err != nil {
@@ -171,6 +191,16 @@ func TestTheUpdateStopsBeforeItLosesWhatAPersonWrote(t *testing.T) {
 			func(t *testing.T, root string) {
 				edited(t, root, listsGrafana, "      mimir-rules.yaml:\n", "      mimir-rules.yaml:\n        deleteDatasources: [{ name: Old, orgId: 1 }]\n")
 			}, listsGrafana, "deleteDatasources",
+		},
+		"a list of data sources that prunes nothing": {
+			func(t *testing.T, root string) {
+				edited(t, root, listsGrafana, "      mimir-rules.yaml:\n", "      mimir-rules.yaml:\n        prune: false\n")
+			}, listsGrafana, "prune: false",
+		},
+		"an anchor on a list of data sources": {
+			func(t *testing.T, root string) {
+				edited(t, root, listsGrafana, "      mimir-rules.yaml:\n", "      mimir-rules.yaml: &rules\n")
+			}, listsGrafana, "&rules",
 		},
 		"an anchor in a list": {
 			func(t *testing.T, root string) {
@@ -321,18 +351,39 @@ func TestTheHostsInGrafanasListAreToldToGo(t *testing.T) {
 	}
 }
 
-func TestAPatchThatAlsoAnnotatesStays(t *testing.T) {
+func TestAPatchThatSaysMoreStays(t *testing.T) {
+	t.Parallel()
+	for name, c := range map[string]struct{ old, text, stays string }{
+		"an annotation":            {"  namespace: lgtm\n", "  namespace: lgtm\n  annotations: { example.org/owner: ops }\n", "example.org/owner: ops"},
+		"a setting of the release": {"spec:\n", "spec:\n  interval: 1h\n", "interval: 1h"},
+		"a patch before it":        {"apiVersion: helm.toolkit.fluxcd.io/v2\n", "kind: ConfigMap\nmetadata: { name: mine }\n---\napiVersion: helm.toolkit.fluxcd.io/v2\n", "name: mine"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			root := listsProject(t)
+			edited(t, root, listsGrafana, c.old, c.text)
+			if _, stops := movesLists(t, root); stops != nil {
+				t.Fatalf("stops on %v", stops)
+			}
+			if left := read(t, root, listsGrafana); !strings.Contains(left, c.stays) {
+				t.Errorf("%s is gone:\n%s", c.stays, left)
+			}
+			if own := read(t, root, listsOwn); !strings.Contains(own, "path: grafana-patch.yaml") {
+				t.Errorf("the patch is no longer listed:\n%s", own)
+			}
+		})
+	}
+}
+
+func TestTheOptionsOfAnotherGeneratorStay(t *testing.T) {
 	t.Parallel()
 	root := listsProject(t)
-	edited(t, root, listsGrafana, "  namespace: lgtm\n", "  namespace: lgtm\n  annotations: { example.org/owner: ops }\n")
+	write(t, root, listsOwn, read(t, root, listsOwn)+"secretGenerator: [{ name: ours, literals: [a=b] }]\n")
 	if _, stops := movesLists(t, root); stops != nil {
 		t.Fatalf("stops on %v", stops)
 	}
-	if left := read(t, root, listsGrafana); !strings.Contains(left, "example.org/owner: ops") {
-		t.Errorf("the annotation is gone:\n%s", left)
-	}
-	if own := read(t, root, listsOwn); !strings.Contains(own, "path: grafana-patch.yaml") {
-		t.Errorf("the patch is no longer listed:\n%s", own)
+	if own := read(t, root, listsOwn); !strings.Contains(own, "generatorOptions:\n  disableNameSuffixHash: true\n") {
+		t.Errorf("the secret's name gets a hash:\n%s", own)
 	}
 }
 
