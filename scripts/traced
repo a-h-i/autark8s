@@ -26,6 +26,9 @@ A bats command runs its tests one at a time: mise alone decides how many tasks r
 build:cli finds that CLI on PATH; any other finds no autark8s there. A dependency that left no output fails the task,
 unless MISE_TASK_SKIP names it: mise then stores no result.
 
+A command that still runs after an hour, or after TRACED_LIMIT seconds, is stopped and fails the task, which prints the
+processes that were running.
+
 The command's TMPDIR is a folder of this run, removed when the command ends, also by a signal. A run that was killed
 leaves it, and the next task that uses the same runs folder removes it. That folder lies under TMPDIR, or under /tmp
 when TMPDIR is too long.
@@ -544,14 +547,60 @@ def interruptible():
         INTERRUPTIBLE.clear()
 
 
+def processes_below(root_pid):
+    """The process and all it started, parents first, each as (pid, depth, line of ps)."""
+    listing = subprocess.run(
+        ["ps", "-axww", "-o", "pid=,ppid=,etime=,stat=,wchan=,command="],
+        capture_output=True,
+        text=True,
+        errors="replace",
+    ).stdout
+    lines, children = {}, collections.defaultdict(list)
+    for line in listing.splitlines():
+        pid, parent, rest = line.split(None, 2)
+        lines[int(pid)] = rest
+        children[int(parent)].append(int(pid))
+    found, left = [], [(root_pid, 0)]
+    while left:
+        pid, depth = left.pop()
+        if pid in lines:
+            found.append((pid, depth, lines[pid]))
+        left.extend((child, depth + 1) for child in reversed(children[pid]))
+    return found
+
+
+def stop_overdue(process, limit):
+    """Prints what a command that ran over its limit still runs, and stops all of it."""
+    running = processes_below(process.pid)
+    print(f"traced: stopped after {limit:g} seconds, with these processes running:", file=sys.stderr)
+    for pid, depth, line in running:
+        print(f"  {'  ' * depth}{pid} {line[:200]}", file=sys.stderr)
+    sys.stderr.flush()
+    for number, wait in ((signal.SIGTERM, 10), (signal.SIGKILL, None)):
+        for pid, _, _ in running:
+            with contextlib.suppress(ProcessLookupError):
+                os.kill(pid, number)
+        with contextlib.suppress(subprocess.TimeoutExpired):
+            process.wait(wait)
+
+
 def run_command(command, env):
     """Runs a command to its end, and stops this process after it when a signal came meanwhile."""
+    limit = float(os.environ.get("TRACED_LIMIT") or 3600)
+    overdue = False
     RUNNING.append(command)
-    done = subprocess.run(command, env=env)
+    process = subprocess.Popen(command, env=env)
+    try:
+        process.wait(limit)
+    except subprocess.TimeoutExpired:
+        overdue = True
+        stop_overdue(process, limit)
     RUNNING.clear()
     if SIGNALS:
         sys.exit(128 + SIGNALS[0])
-    return exit_status(done)
+    if overdue:
+        sys.exit(124)
+    return exit_status(process)
 
 
 def task_environment(root, depends, masks, work):

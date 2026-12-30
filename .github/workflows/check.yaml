@@ -38,6 +38,8 @@ jobs:
       matrix:
         part: [hosts, others, units, journey]
     runs-on: ubuntu-latest
+    # A task stops itself after an hour (scripts/traced).
+    timeout-minutes: 90
     env:
       PART: ${{ matrix.part }}
       UNCACHED: ${{ inputs.uncached || github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' }}
@@ -154,6 +156,7 @@ jobs:
         if: always() && env.UNCACHED != 'true'
   signals-ingest:
     runs-on: ubuntu-latest
+    timeout-minutes: 90
     env:
       UNCACHED: ${{ inputs.uncached || github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' }}
       # A folder of its own, as each part of the check job has.
@@ -206,6 +209,7 @@ jobs:
     # The night's run and one started by hand: a pull request, a push and a release do not wait for it.
     if: ${{ !inputs.uncached && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') }}
     runs-on: ubuntu-latest
+    timeout-minutes: 90
     env:
       KUBECONFORM_CACHE: /tmp/kubeconform
     steps:
