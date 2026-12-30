@@ -289,14 +289,17 @@ at() { printf '%s\n' "${@:2}" | jq -s . >"at.$1"; }
   [[ "$output" == *"usage:"* ]]
 }
 
-@test "rebuild takes --one-left and its break with --three alone" {
+@test "rebuild takes --one-left and its break with --three alone, and lost takes it for a broken etcd" {
   require_cluster_tools
+  run env STUB_NO_CLUSTER=1 "$repo/tests/e2e/run" lost --three --one-left broken --break left
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"lost stage needs DNS, registry and OIDC users"* ]]
   for left in empty broken; do
     run env STUB_NO_CLUSTER=1 "$repo/tests/e2e/run" rebuild --three --one-left "$left" --break left
     [ "$status" -eq 1 ]
     [[ "$output" == *"rebuild stage needs DNS, registry and OIDC users"* ]]
   done
-  for args in "rebuild --one-left empty" "lost --three --one-left empty" "rebuild --three --break left" "rebuild --three --one-left" "rebuild --three --one-left gone" \
+  for args in "rebuild --one-left empty" "lost --one-left broken" "lost --three --one-left empty" "lost --three --break left" "lost --three --dead moved --one-left broken" "rebuild --three --break left" "rebuild --three --one-left" "rebuild --three --one-left gone" \
     "rebuild --three --one-left empty --dead moved" "rebuild --three --dead moved --one-left empty"; do
     # shellcheck disable=SC2086 # The words are the arguments.
     run "$repo/tests/e2e/run" $args
@@ -372,25 +375,60 @@ EVENTS                [Waiting]: Error running Containerd(etcd), going to restar
   run ! e2e_etcd_cannot_start ''
 }
 
-@test "with one control plane left, rebuild stops at a plan that touches it" {
+@test "with one control plane left, lost and rebuild stop at a plan that touches it" {
   source "$repo/tests/e2e/lib.sh"
-  for part in cluster survivor rebuild; do
+  for part in cluster survivor lost rebuild; do
     # shellcheck source=/dev/null
     source "$repo/tests/e2e/$part.sh"
   done
-  E2E_WORK=$BATS_TEST_TMPDIR E2E_BREAK='' E2E_THREE=true E2E_ONE_LEFT=empty E2E_STAGE=rebuild
+  E2E_WORK=$BATS_TEST_TMPDIR E2E_BREAK='' E2E_THREE=true E2E_ONE_LEFT=broken
   # shellcheck disable=SC2329 # the stage calls it
   e2e_runbook() { cat said; }
-  e2e_rebuild_names
   { echo 'Note: Objects have changed outside of OpenTofu' && cat "$repo/tests/scripts/fixtures/survivor/plan"; } >whole
-  cp whole said
-  run e2e_rebuild_sync_dry
-  [ "$status" -eq 0 ]
   local line='module.host["small-host-2"].module.vm["small-cp-2"].libvirt_domain.this must be replaced'
-  { echo "  # $line" && cat whole; } >said
-  run e2e_rebuild_sync_dry
+  for E2E_STAGE in lost rebuild; do
+    "e2e_${E2E_STAGE}_names"
+    cp whole said
+    run "e2e_${E2E_STAGE}_sync_dry"
+    [ "$status" -eq 0 ]
+    { echo "  # $line" && cat whole; } >said
+    run "e2e_${E2E_STAGE}_sync_dry"
+    [ "$status" -eq 1 ]
+    [[ "$output" == *"FAIL bootstrap: the page answers no to this plan: unexpected: $line;"* ]]
+  done
+}
+
+@test "with one control plane left, lost recovers it before it makes the others, and never wipes an etcd that runs" {
+  source "$repo/tests/e2e/lib.sh"
+  for part in cluster survivor lost rebuild; do
+    # shellcheck source=/dev/null
+    source "$repo/tests/e2e/$part.sh"
+  done
+  E2E_WORK=$BATS_TEST_TMPDIR E2E_BREAK=lost:left E2E_THREE=true E2E_ONE_LEFT=broken E2E_STAGE=lost
+  # shellcheck disable=SC2329 # the stage calls these
+  e2e_adopter() { printf 'STATE   Running\nHEALTH  OK\n'; }
+  # shellcheck disable=SC2329
+  e2e_wait() { "${@:2}"; }
+  # shellcheck disable=SC2329
+  e2e_runbook() { echo "$1" >>ran; }
+  e2e_lost_names
+  : >ran
+  run e2e_rebuild_left
   [ "$status" -eq 1 ]
-  [[ "$output" == *"FAIL bootstrap: the page answers no to this plan: unexpected: $line;"* ]]
+  [[ "$output" == "FAIL left: the page sends the reader back before the wipe: "* ]]
+  [ ! -s ran ]
+  # shellcheck disable=SC2329
+  e2e_step() {
+    [[ $1 != lost-sync-dry ]] || echo >"$2"
+    echo "$1" >>steps
+  }
+  e2e_lost_names
+  E2E_BREAK='' KUBECONFIG=$BATS_TEST_TMPDIR/none
+  : >ran
+  run e2e_survivor_recover
+  rg -F 'talosctl -n 10.32.1.12 bootstrap --recover-from="$folder/etcd.snapshot"' ran
+  e2e_lost_stage
+  [ "$(rg -x 'lost-(left|restore|sync-apply|recover|join)' steps | paste -sd' ')" = "lost-left lost-restore lost-sync-apply lost-recover lost-join" ]
 }
 
 @test "a control plane that does not join fails join, and etcd in cluster-3-cp" {

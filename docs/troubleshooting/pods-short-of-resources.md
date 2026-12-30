@@ -8,12 +8,12 @@ The Cluster capacity dashboard (`dashboards/clusters/capacity.json`), with `clus
 
 - **CPU and Memory:** requested stays under allocatable, with room for the next rollout's surge pods.
 - **Nodes:** no node's requests are near its allocatable (orange at 75%, red at 90%), and memory used max stays under allocatable.
-- **Workloads:** memory used stays under memory requested (red over 100%), and under the memory limit where one is set.
+- **Workloads:** `Memory used of requested` is orange under 25% and red over 100%; compare `Memory used max` against the separate `Memory limit` column where one is set.
 
 In the cluster:
 
 ```sh
-kubectl describe nodes | grep -E '^Name:|Pressure|Allocated resources|^  (cpu|memory)[: ]'
+kubectl describe nodes | grep -E '^Name:|Capacity:|Allocatable:|Pressure|Allocated resources|^  (cpu|memory)[: ]'
 kubectl top nodes
 kubectl get pods -A --field-selector=status.phase=Pending
 kubectl get events -A --field-selector=reason=Evicted
@@ -29,7 +29,7 @@ For one pod: `kubectl -n <namespace> describe pod <pod>`. Its events say why the
 
 ## Causes seen
 
-- **A control plane's pods outgrew its allocatable memory:** a small control-plane node has a few GiB of memory, of which pods may use only what is left after the system's reservations. When its pods use more, its kubelet keeps evicting the lowest-priority ones, on `allocatableMemory.available`. Alloy is among them, so the node's own metrics go missing while it is out. `kubectl describe node <node>` shows `MemoryPressure` `True`, and `kubectl top node <node>` its memory over its allocatable.
+- **A control plane's pods outgrew its allocatable memory:** a small control-plane node has a few GiB of memory, of which pods may use only what is left after the system's reservations. When its pods use more, its kubelet evicts non-critical pods first, on `allocatableMemory.available`. Alloy runs at `system-node-critical` priority and is evicted last, so missing metrics mean Alloy itself was OOM-killed or eviction ran past lower-priority pods. `kubectl describe node <node>` shows `MemoryPressure` `True`, and `kubectl top node <node>` its memory over its allocatable.
 
 ## Likely causes
 

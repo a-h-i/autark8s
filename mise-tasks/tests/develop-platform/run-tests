@@ -16,7 +16,7 @@
 # file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 # Tests for scripts/run-tests, which `mise run test` runs: in a small project of its own with a real mise, two
-# script test tasks and a unit test task.
+# script test tasks, a unit test task and an integration test task.
 
 setup() {
   command -v mise >/dev/null || skip "mise is not installed"
@@ -25,7 +25,7 @@ setup() {
   export AUTARK8S_TEST_SLICE=
   cd -P "$BATS_TEST_TMPDIR" || return
   export MISE_TRUSTED_CONFIG_PATHS=$PWD MISE_OFFLINE=true MISE_AUTO_INSTALL=false MISE_NO_HOOKS=1
-  mkdir -p scripts mise-tasks/tests/a mise-tasks/unit
+  mkdir -p scripts mise-tasks/tests/a mise-tasks/unit mise-tasks/integration
   cp "$repo/scripts/run-tests" "$repo/scripts/check-test-modes" "$repo/scripts/test-slice" scripts/
   : >mise.toml
   local name
@@ -35,12 +35,14 @@ setup() {
   done
   printf '#!/bin/sh\necho unit ran\n' >mise-tasks/unit/third
   chmod +x mise-tasks/unit/third
+  printf '#!/bin/sh\necho integration ran\n' >mise-tasks/integration/fourth
+  chmod +x mise-tasks/integration/fourth
 }
 
-@test "without a file, every script and unit test task runs" {
+@test "without a file, every script, unit and integration test task runs" {
   run scripts/run-tests
   [ "$status" -eq 0 ]
-  [[ $output == *"first ran"* && $output == *"second ran"* && $output == *"unit ran"* ]]
+  [[ $output == *"first ran"* && $output == *"second ran"* && $output == *"unit ran"* && $output == *"integration ran"* ]]
 }
 
 @test "the run is put into the tests' slice before any test starts" {

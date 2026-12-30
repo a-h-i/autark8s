@@ -114,11 +114,11 @@ e2e_rebuild_cannot_start() {
   e2e_etcd_cannot_start "$(e2e_adopter timeout 20 talosctl -n "$B_CP_IP" service etcd 2>&1)"
 }
 
-# docs/runbooks/control-plane-failure/recreate-a-cluster.md up to its wipe, on a control plane whose etcd the run emptied or broke.
+# docs/runbooks/control-plane-failure/recreate-a-cluster.md up to its wipe, on a control plane whose etcd the run emptied or broke. In lost it is the restore page, which saves the file the same way.
 e2e_rebuild_left() {
   local wipe="talosctl -n $B_CP_IP reset --graceful=false --reboot --system-labels-to-wipe=EPHEMERAL" goes_on=e2e_rebuild_cannot_start file
   [[ $E2E_ONE_LEFT == broken ]] || goes_on="e2e_etcd_waits $B_CP_IP"
-  if ! e2e_broken rebuild:left; then
+  if ! e2e_broken "$E2E_STAGE:left"; then
     if [[ $E2E_ONE_LEFT == broken ]]; then e2e_rebuild_spoil; else e2e_adopter bash -c "$wipe"; fi
   fi
   # shellcheck disable=SC2086 # The words are a command and its argument.

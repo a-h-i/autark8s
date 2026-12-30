@@ -61,8 +61,8 @@ description = "Install the checkout's dependencies, or restore them from mise's 
 depends = ["ansible-deps", "diagrams-deps"]
 
 # What CI runs, and what the git pre-push hook runs on the tip of each pushed ref
-# (scripts/pre-push), by this name. The two run in parallel: the script tests work on
+# (scripts/pre-push), by this name. They run in parallel: the script tests work on
 # fixtures, never on the real tree.
 [pre-push]
-description = "Run the static checks, the script tests and the unit tests in parallel"
-run = ["scripts/test-slice $PPID", { tasks = ["check-tasks", "tests:**", "unit:*"] }]
+description = "Run the static checks and the script, unit and integration tests in parallel"
+run = ["scripts/test-slice $PPID", { tasks = ["check-tasks", "tests:**", "unit:*", "integration:*"] }]

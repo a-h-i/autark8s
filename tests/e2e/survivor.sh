@@ -235,11 +235,11 @@ e2e_survivor_api() {
   done
 }
 
-# Step 4 of the page, up to the API's answer, with a kubeconfig made after the recovery.
+# Step 4 of the page, with a kubeconfig made after the recovery.
 e2e_survivor_recover() {
   local start
   rm -f "$KUBECONFIG"
-  if ! e2e_broken survivor:recover; then
+  if ! e2e_broken "$E2E_STAGE:recover"; then
     e2e_runbook 'folder="$(autark8s cluster runtime-folder small)" &&
   talosctl -n '"$S_IP"' bootstrap --recover-from="$folder/'"$Q_SNAPSHOT"'"'
   fi

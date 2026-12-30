@@ -160,6 +160,19 @@ func TestUpdateChangesOnlyTheHostsLines(t *testing.T) {
 	}
 }
 
+func TestUpdateTakesOutTheOldKeyOfALineWithATabAfterTheNames(t *testing.T) {
+	old, now := newKey(t, 1), newKey(t, 2)
+	u := parse(t, "ssh://git@git.example.com/o/p")
+	c, err := Update(u, []string{
+		"git.example.com\t" + old.text(),
+		"mirror.example.com,git.example.com\t" + old.text(),
+	}, []Key{now})
+	want := []string{"mirror.example.com\t" + old.text(), "git.example.com " + now.text()}
+	if err != nil || !slices.Equal(c.Lines, want) {
+		t.Errorf("%v\n%s", err, strings.Join(c.Lines, "\n"))
+	}
+}
+
 func TestFetchKeysAsksGitHubsAPIAndAnyOtherHostItself(t *testing.T) {
 	a, b := newKey(t, 1), newKey(t, 2)
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
