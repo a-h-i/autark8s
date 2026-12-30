@@ -107,6 +107,8 @@ replace_new() {
   [[ $(replace_outside) == "$before" ]] || vm_die "a look with host replace-drive --new changed the good drive"
 
   vm_say "replace-drive, scenario 9: $new is filled, and the power is cut while the root is copied"
+  # Killing QEMU loses what a drive was never told to flush, also what was written long before.
+  vm_ssh 'for d in $(lsblk -dnro NAME); do sync "/dev/$d"; done'
   replace_run refused "The run was cut off" --new "$new" --apply &
   run=$!
   until vm_ssh "m=\$(lsblk -nsro NAME,TYPE \"\$(findmnt -no SOURCE /)\" | awk '\$2 == \"raid1\" { print \$1; exit }'); grep -q recover /sys/block/\$m/md/sync_action" 2>/dev/null; do
