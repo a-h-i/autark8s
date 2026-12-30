@@ -50,11 +50,22 @@ func (i Ingest) Address(zone string) (string, error) {
 	return "https://" + i.Cluster + "." + zone, nil
 }
 
-// Check refuses a cluster that is no cluster's name and a URL that is no ingest's.
+// Check refuses a cluster that can't be the ingest and a URL that is no ingest's.
 func (i Ingest) Check() error {
-	if i.Cluster != "" && !dnsLabel.MatchString(i.Cluster) {
-		return fmt.Errorf("observability.ingest.cluster: %q is not a cluster's name", i.Cluster)
+	if err := i.checkCluster(); err != nil {
+		return err
 	}
+	return i.checkURL()
+}
+
+func (i Ingest) checkCluster() error {
+	if i.Cluster == "" {
+		return nil
+	}
+	return topology.CheckIngestName(i.Cluster)
+}
+
+func (i Ingest) checkURL() error {
 	if i.URL != "" && !ingestURL.MatchString(i.URL) {
 		return fmt.Errorf("observability.ingest.url %s", ingestRule)
 	}
@@ -64,11 +75,20 @@ func (i Ingest) Check() error {
 // ReadIngest reads the project's ingest. It refuses a value it does not understand, and a project that has not moved to
 // observability.ingest.
 func ReadIngest(root string) (Ingest, error) {
+	return readIngest(root, ParseIngest)
+}
+
+// ReadReplacedIngest is ReadIngest for a command that states the ingest anew: the cluster's name it replaces is not judged.
+func ReadReplacedIngest(root string) (Ingest, error) {
+	return readIngest(root, parseReplacedIngest)
+}
+
+func readIngest(root string, parse func(*yaml.Node) (Ingest, error)) (Ingest, error) {
 	section, err := readObservability(root)
 	if err != nil {
 		return Ingest{}, err
 	}
-	ingest, err := ParseIngest(section)
+	ingest, err := parse(section)
 	if err != nil {
 		return Ingest{}, fmt.Errorf("%s: %w", File, err)
 	}
@@ -105,6 +125,18 @@ func readObservability(root string) (*yaml.Node, error) {
 
 // ParseIngest reads ingest of the observability section, nil for none. No malformed value is read as no ingest.
 func ParseIngest(section *yaml.Node) (Ingest, error) {
+	ingest, err := parseReplacedIngest(section)
+	if err != nil {
+		return ingest, err
+	}
+	if err := ingest.checkCluster(); err != nil {
+		return ingest, fmt.Errorf("observability.ingest.cluster: %w%s", err, topology.IngestWayOut)
+	}
+	return ingest, nil
+}
+
+// parseReplacedIngest is ParseIngest that leaves the cluster's name unjudged.
+func parseReplacedIngest(section *yaml.Node) (Ingest, error) {
 	section = yamledit.Deref(section)
 	if section == nil || section.Kind == 0 {
 		return Ingest{}, nil
@@ -132,11 +164,14 @@ func ParseIngest(section *yaml.Node) (Ingest, error) {
 		}
 		value, ok := stringScalar(node.Content[i+1])
 		if !ok || value == "" {
+			if key == "cluster" {
+				return Ingest{}, fmt.Errorf("observability.ingest.cluster: %s", topology.EmptyIngestCluster)
+			}
 			return Ingest{}, fmt.Errorf("observability.ingest.%s: must be a string that is not empty", key)
 		}
 		*field = value
 	}
-	return ingest, ingest.Check()
+	return ingest, ingest.checkURL()
 }
 
 // checkMoved refuses a project that still has what observability.ingest replaces, naming each and the ways to move.
@@ -193,6 +228,9 @@ func RunsLGTM(root, cluster string) (bool, error) {
 // SetIngest states the ingest in the project file, or takes the key out for the zero value, keeping the file's comments. It takes
 // out base_remote_url, which the ingest replaces.
 func SetIngest(root string, ingest Ingest) error {
+	if err := ingest.Check(); err != nil {
+		return err
+	}
 	return editProject(root, func(file *yaml.Node) error {
 		if !ingest.Stated() {
 			removeIngest(file, "base_remote_url", "ingest")

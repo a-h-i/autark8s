@@ -22,7 +22,7 @@ var kubernetesTemplates = kubernetesSet("kubernetes/*.tmpl")
 var ciliumTemplates = kubernetesSet("kubernetes/cilium/*.tmpl")
 
 func kubernetesSet(pattern string) *template.Template {
-	return template.Must(template.New("").Funcs(template.FuncMap{"text": yamlText}).ParseFS(kubernetesStarter, pattern))
+	return template.Must(template.New("").Funcs(template.FuncMap{"text": YAMLText}).ParseFS(kubernetesStarter, pattern))
 }
 
 var (

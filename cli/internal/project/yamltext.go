@@ -10,8 +10,8 @@ import (
 	"gopkg.in/yaml.v3"
 )
 
-// yamlText is s written as a YAML string: bare where it reads back as s, on a line and between brackets, else quoted.
-func yamlText(s string) string {
+// YAMLText is s written as a YAML string: bare where it reads back as s, on a line and between brackets, else quoted.
+func YAMLText(s string) string {
 	bare, err := yaml.Marshal(s)
 	var listed []any
 	if err == nil && string(bare) == s+"\n" && yaml.Unmarshal([]byte("["+s+"]"), &listed) == nil && len(listed) == 1 && listed[0] == any(s) {
