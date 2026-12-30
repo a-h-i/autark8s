@@ -42,7 +42,9 @@ telemetry:
 
 - **Every key is optional.** A signal that is not stated keeps the period above, which is today's. A cluster's signal that is not stated takes the project's.
 - **A cluster's `telemetry` may hold `retention` without `signals`.** Its signals are then not stated, as with no `telemetry` at all.
-- **A period is whole days, `1d` or more.** Nothing states forever.
+- **A period is a Prometheus duration of `24h` or more:** `48h`, `2d`, `4w` and `1y` are all valid. The CLI reads it with `github.com/prometheus/common/model.ParseDuration`, a new dependency. Nothing states forever.
+- **It is derived as it was written,** in the same unit. The one exception is `clusters.traces`: it sets Tempo's own default, a Go duration, and is written in hours when its unit is one Go does not read (`2w` becomes `336h`). A cluster's own period for traces stays as written.
+- **Two periods are compared as durations.** `48h` in place of `2d` is no change: no message, and no audit rule of its own.
 - **Audit is a period of its own.** A shorter period for logs never shortens it.
 - **The hosts are one tenant** and have no traces. No host has a period of its own.
 - **Retention does not depend on the signals.** A cluster may state a period for a signal it does not send. At most `autark8s check` and sync note it, and neither fails.
@@ -90,8 +92,8 @@ What the values say:
   - **The `helm-values-refs` check wants every such ConfigMap in the Kustomize build,** where a rendered one is not.
   - **The ConfigMaps carry Flux's watch label,** or a changed period waits for the HelmRelease's next interval.
   - The checks can render the ConfigMaps offline as the pools' check does, and have to compare the values with what is stated: a schema sees only a ConfigMap.
-  - **Zero is refused,** by the schema and the commands: it means forever in Mimir and Loki, and in Tempo it deletes every finished block.
-  - **Restarts:** a changed default restarts the store's pods, and so does any tenant's period in Tempo; a tenant's period in Mimir and Loki does not. The derived defaults are spelled as the platform spells them (`30d`, `720h`, `336h`), so a project that states nothing restarts nothing. Tempo's default takes hours, not days.
+  - **Less than `24h` is refused,** by `autark8s check` and the commands. A schema can hold the form of a duration, not this floor. Loki does not start with a shorter audit rule. Zero means forever in Mimir and Loki, and in Tempo it deletes every finished block.
+  - **Restarts:** a changed default restarts the store's pods, and so does any tenant's period in Tempo; a tenant's period in Mimir and Loki does not. The derived defaults are spelled as the platform spells them (`30d`, `720h`, `336h`), so a project that states nothing restarts nothing. A default written in another unit is another text, and restarts them too.
   - **A cluster's `telemetry` allows only `signals` today, and requires it:** the schema, the reader, the signal editor and the v0.2.4 update step all assume it. The editor's check that nothing else changed leaves all of `telemetry` out.
   - A cluster named `hosts` is refused by `cluster add` alone, and would share the hosts' tenant.
   - Nothing on the `full` stage is old enough to be deleted. That a shorter period deletes is read in the stores' source, not seen.

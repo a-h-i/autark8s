@@ -42,6 +42,8 @@ No command and no flag is new. What the design leaves open here is under [Choice
 | 3 days of traces and 7 of logs for `dev`, beside the 60 above | `dev`, with 60 days of metrics. Tempo still makes metrics from its traces                    |
 | 3 days of traces for `dev`, which sends metrics only          | `dev`. At most a note says that it sends no traces                                           |
 | `retention` and no `signals` for `dev`                        | `dev`, which runs no Alloy. Adding a signal by command, or taking it out, leaves the periods |
+| `48h` of logs for `dev`                                       | `dev`, for 48 hours. The derived data says `48h`, as I wrote it                              |
+| `2w` of traces for the clusters                               | every cluster. Tempo's default is `336h`, as it reads no weeks there                         |
 
 - **When** I change a period and do not sync
 - **Then** `autark8s check` fails and says which sync to run
@@ -59,10 +61,10 @@ No command and no flag is new. What the design leaves open here is under [Choice
 
 **4. A period that can't be is refused**
 
-- **When** I state `0d`, `1.5d`, `36h`, a signal that does not exist, or traces for the hosts
+- **When** I state `0`, `12h`, `1.5d`, a signal that does not exist, or traces for the hosts
 - **Then** `autark8s check` and sync refuse it and name the file and the key, and sync changes no file
 
-The other inputs are the builder's own tests, a period in the file of a single host among them.
+A period is a Prometheus duration of 24 hours or more. `1.5d` is none. The other inputs are the builder's own tests, a period in the file of a single host among them.
 
 **★ 5. A period that becomes shorter is named before anything is written**
 
@@ -77,6 +79,7 @@ The other inputs are the builder's own tests, a period in the file of a single h
 | 30 days, the default | 7 days for the clusters                                            | `prod` and the others, but not `dev` |
 | 90 days of its own   | its files are removed from the project, and I sync another cluster | `prod`, 90 to 30 days                |
 | 30 days, the default | 90 days for `prod`                                                 | nothing                              |
+| `2d` of its own      | `48h` for `prod`                                                   | nothing: they are equal              |
 
 **★ 6. LGTM on a cluster that is not the ingest keeps its periods**
 
@@ -109,18 +112,17 @@ The other inputs are the builder's own tests, a period in the file of a single h
 
 ## Choices open
 
-The scenarios assume the recommendation of each. They hold with either answer to the first, which has no recommendation here.
+The scenarios assume the recommendation of each.
 
-1. **How a period is written.** Either (a) `<n>d` only, or (b) any Prometheus duration (`d`, `w`, `h`, `y`, read with `github.com/prometheus/common/model.ParseDuration`) that is a whole number of days, one day or more.
-2. **Where the notes appear.** A signal the cluster does not send, and retention without effect: in sync and in `autark8s check`, which does not fail for them. The alternative, sync only, is quieter for a period stated early on purpose.
-3. **`autark8s check` does not name a shorter period** while the change is not committed: it has no "before". It fails only because the derived files are behind, and the sync it points to names the shorter period. The alternative is to compare with the last commit, which would make a check depend on git's history.
-4. **A run without a prompt names the shorter period first, then writes.** That is `--files-only`, `cluster add` and `--apply`. The files still have to be committed and pushed before anything is deleted. The alternative, to refuse without a flag, protects more and stops every script that syncs.
-5. **`observability set` and `unset` keep `retention`.** Today `set` states the whole ingest, and `unset` takes it out. The alternative, to drop retention with the ingest, would shorten periods in a stack that still runs.
-6. **A cluster named `hosts` is refused by check and sync when it states a period.** `cluster add` refuses the name already, but a file by hand passes, and its period would be the hosts'. The alternative is to refuse such a cluster always, which is cleaner and could stop a project that works today.
-7. **The update gives `ci` its 14 days wherever a cluster of the project runs LGTM,** not only when the ingest is a cluster of the project, as the design has it. An old stack beside an outside ingest has the platform's `ci` period too. The alternative keeps that data longer, 30 days in place of 14, and deletes nothing.
-8. **For a signal of `ci` that a person's own patch covers, the update writes no 14 days.** The file would state a period that is not in force. The alternative, to write it always, is simpler, and removing the patch later would then delete data down to 14 days.
-9. **A patch that replaces a period the platform no longer has in its files.** A JSON patch with `replace` on the tenant `hosts` or `ci`, or on the first audit rule, builds today and does not build afterwards, for want of its path. The empty maps don't help it. Recommended: the update stops, names the patch and the key that now states it, and goes on with `--continue`. The alternative, to only name it, leaves a project whose LGTM does not build.
-10. **Sync does not say when a person's patch hides a stated period,** but for scenario 7. Its message about a shorter period speaks of what is stated, so with a patch in place it may name a deletion that does not happen. The alternative is to look for such patches at every sync, as the update does once.
+1. **Where the notes appear.** A signal the cluster does not send, and retention without effect: in sync and in `autark8s check`, which does not fail for them. The alternative, sync only, is quieter for a period stated early on purpose.
+2. **`autark8s check` does not name a shorter period** while the change is not committed: it has no "before". It fails only because the derived files are behind, and the sync it points to names the shorter period. The alternative is to compare with the last commit, which would make a check depend on git's history.
+3. **A run without a prompt names the shorter period first, then writes.** That is `--files-only`, `cluster add` and `--apply`. The files still have to be committed and pushed before anything is deleted. The alternative, to refuse without a flag, protects more and stops every script that syncs.
+4. **`observability set` and `unset` keep `retention`.** Today `set` states the whole ingest, and `unset` takes it out. The alternative, to drop retention with the ingest, would shorten periods in a stack that still runs.
+5. **A cluster named `hosts` is refused by check and sync when it states a period.** `cluster add` refuses the name already, but a file by hand passes, and its period would be the hosts'. The alternative is to refuse such a cluster always, which is cleaner and could stop a project that works today.
+6. **The update gives `ci` its 14 days wherever a cluster of the project runs LGTM,** not only when the ingest is a cluster of the project, as the design has it. An old stack beside an outside ingest has the platform's `ci` period too. The alternative keeps that data longer, 30 days in place of 14, and deletes nothing.
+7. **For a signal of `ci` that a person's own patch covers, the update writes no 14 days.** The file would state a period that is not in force. The alternative, to write it always, is simpler, and removing the patch later would then delete data down to 14 days.
+8. **A patch that replaces a period the platform no longer has in its files.** A JSON patch with `replace` on the tenant `hosts` or `ci`, or on the first audit rule, builds today and does not build afterwards, for want of its path. The empty maps don't help it. Recommended: the update stops, names the patch and the key that now states it, and goes on with `--continue`. The alternative, to only name it, leaves a project whose LGTM does not build.
+9. **Sync does not say when a person's patch hides a stated period,** but for scenario 7. Its message about a shorter period speaks of what is stated, so with a patch in place it may name a deletion that does not happen. The alternative is to look for such patches at every sync, as the update does once.
 
 ### Approved tests that this iteration makes wrong
 
@@ -152,7 +154,7 @@ With the pinned `kustomize`, `flux-operator` and `yq`, at `68680770`. The input 
 | 4 to 6   | Not run: the keys do not exist. Three of today's tenant tests ran on the helpers these need: a cluster added, one that goes, and an ingest that moves away from LGTM. They pass                                                                                                    |
 | 7        | A JSON patch that adds `prod` builds with the empty maps, in Mimir and in Loki; for Mimir it fails without them. For Mimir, laid over the rendered values it wins. Patches of the three default periods build. The patches of the audit rules and of Tempo's defaults were not run |
 | 8        | One test of `tenants-update-acceptance` ran on a v0.2 project with LGTM, and passes. It is the shape needed                                                                                                                                                                        |
-| Choice 9 | `replace` on the hosts' period in Mimir and in Loki, and on the first audit rule, builds today and fails with the empty maps                                                                                                                                                       |
+| Choice 8 | `replace` on the hosts' period in Mimir and in Loki, and on the first audit rule, builds today and fails with the empty maps                                                                                                                                                       |
 
 **What does not exist yet, and comes with the acceptance tests:**
 
