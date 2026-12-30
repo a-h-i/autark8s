@@ -7,14 +7,30 @@ What proves that `autark8s update` gives a project the files a new one gets, how
 `mise run update-journey` does what an adopter does, on files only:
 
 1. The released CLI of the oldest supported version makes a project. [tests/update-journey/oldest-supported](../../tests/update-journey/oldest-supported) names that version.
-2. An adopter's files and edits are added. The kinds are in `cli/tests/updatejourney/edits.go`, and a seed picks which, where and with what words. One alert always goes where a release adds its own, so a merge conflicts.
+2. An adopter's files and edits are added. The kinds are in `cli/tests/updatejourney/edits.go`, and a seed picks which, where and with what words. One alert always goes where a release adds its own, so a merge conflicts. Some files that the releases rewrite are also written another way ([below](#files-written-another-way)).
 3. A copy of the project goes each way an adopter may take to your checkout, which stands for the version in progress:
    - **By way of the latest release:** one update to that release, then one to your checkout.
    - **In one update:** from the oldest version to your checkout, as adopters do once it is released.
 4. After each update its conflicts are resolved, and the manual steps of each version it passed are run. When an update in one go ends cleanly at an intermediate release (such as the `v0.2` stop before `v0.3.0`), `arrive` verifies the expected stop message and absent `.git/autark8s-update/`, runs the manual steps up to that intermediate release using the latest released CLI (`latest.cli`), commits them, and runs `update` again to reach the checkout.
 5. The project is then compared with a new one of the version it arrived at that has the same edits. A difference at your checkout fails the run on either way, and so does an edit that is lost at any arrival. The report on the latest release blocks nothing: a released version is frozen.
 
-- **It runs in CI** as a step of the job `check`. `mise run check`, `mise run test` and the pre-push hook leave it out, since the first run on a machine downloads gigabytes. Each night on `main`, and before a release is published, it runs with no stored result.
+### Files written another way
+
+The seed picks a file for each of these, among those that are not the same in every version's new project:
+
+| Variation         | Where it can go                                                    |
+| ----------------- | ------------------------------------------------------------------ |
+| No last newline   | Any of them                                                        |
+| A second document | A YAML file under `kubernetes/` that is not a `kustomization.yaml` |
+| Other quotes      | A YAML or TOML file with a value to quote another way              |
+| CRLF line ends    | A file the releases do not all ship alike, outside `tofu/`         |
+| A missing file    | `ansible/requirements.yml`, when the adopter wrote nothing in it   |
+
+The new project gets the same changes, and the two are compared as for any other file. A file the update did not rewrite is as the variation wrote it. In one it rewrote, the data and comments count, not the spacing, blank lines, line ends or quoting. A refusal or a stop of the update fails the journey, which names the files written another way.
+
+The missing file and the CRLF line ends are made only before a leg your checkout runs, since a released CLI lacks the fix for them: that update says it wrote the missing file anew, and names each CRLF file it rewrote, which has LF then.
+
+- **It runs in CI** as the part `journey` of `check`. `mise run check`, `mise run test` and the pre-push hook leave it out, since the first run on a machine downloads gigabytes. Each night on `main`, and before a release is published, it runs with no stored result.
 - **A pass is replayed** while nothing it reads has changed, in seconds and without a new seed ([section 2](#2-when-a-pass-is-replayed)).
 - **It keeps its tools and providers** in `autark8s-update-journey` in your cache folder: about 5 GB, most of them mise's. A run takes about two minutes once they are there.
 - **It is kept from DNS providers, buckets and clusters in two ways.** The scripts run only commands that stay on the files. As a second guard, the commands get a proxy that passes only the hosts in `cli/tests/updatejourney/machine.go`, and a request for another host fails the run by name. A program that ignores the proxy settings would get past it. The tasks `releases` and `clis` do not use it: they ask GitHub alone.
@@ -80,4 +96,6 @@ A note that asks the adopter to change a file of the project gets a script in `t
 - What a step does on a cluster, a host or at a provider.
 - A project that is not on github.com, or that uses a mirror.
 - How a released CLI hands the update in one go over to the newer CLI: the journey starts it with your checkout's.
+- What `update` does when a file other than `ansible/requirements.yml` is gone.
+- Whether `update` meant to write a CRLF file: one it only converts to LF, and names, passes.
 - A project of a version between the oldest and the latest. The tests in `cli/internal/update/` cover each version's steps.

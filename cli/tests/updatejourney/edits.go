@@ -7,7 +7,10 @@
 package main
 
 import (
+	"bytes"
+	"errors"
 	"fmt"
+	"io"
 	"io/fs"
 	"math/rand/v2"
 	"os"
@@ -15,6 +18,10 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+
+	"github.com/pelletier/go-toml/v2"
+
+	"gopkg.in/yaml.v3"
 )
 
 // edit is one change of the adopter's, made the same way in a project of any version.
@@ -26,6 +33,10 @@ type edit struct {
 	Anchor string
 	Place  place
 	Text   string
+	// Variation is a change in how a file is written, which an update may refuse.
+	Variation bool
+	// Value is the data line of the scalar a variation quotes another way.
+	Value string
 }
 
 // place is where Text goes.
@@ -39,6 +50,10 @@ const (
 	afterItem
 	instead
 	atEnd
+	// crlf, noLastNewline and removed change how the whole file is, and have no Text.
+	crlf
+	noLastNewline
+	removed
 )
 
 func (e edit) String() string {
@@ -57,12 +72,20 @@ func (e edit) apply(root string) error {
 		}
 		return os.WriteFile(path, []byte(e.Text), 0o644)
 	}
+	if e.Place == removed {
+		return os.Remove(path)
+	}
 	raw, err := os.ReadFile(path)
 	if err != nil {
 		return fmt.Errorf("%s: %w", e, err)
 	}
-	if e.Place == atEnd {
+	switch e.Place {
+	case atEnd:
 		return os.WriteFile(path, append(raw, e.Text...), 0o644)
+	case crlf:
+		return os.WriteFile(path, bytes.ReplaceAll(raw, []byte("\n"), []byte("\r\n")), 0o644)
+	case noLastNewline:
+		return os.WriteFile(path, bytes.TrimRight(raw, "\n"), 0o644)
 	}
 	lines := splitLines(string(raw))
 	at := slices.Index(lines, e.Anchor)
@@ -82,11 +105,14 @@ func (e edit) apply(root string) error {
 	return os.WriteFile(path, []byte(strings.Join(slices.Concat(lines[:from], splitLines(e.Text), lines[to:]), "")), 0o644)
 }
 
-// kept says whether the project at root still holds the edit.
+// kept says whether the project at root still holds the edit; of a variation it checks only the data that was written another way.
 func (e edit) kept(root string) bool {
 	raw, err := os.ReadFile(filepath.Join(root, e.File))
 	if err != nil {
 		return false
+	}
+	if e.Variation {
+		return e.holds(string(raw))
 	}
 	lines := map[string]bool{}
 	for _, l := range splitLines(string(raw)) {
@@ -98,6 +124,80 @@ func (e edit) kept(root string) bool {
 		}
 	}
 	return true
+}
+
+// holds says whether text, the varied file, still has as data the document or the value the variation wrote another way.
+func (e edit) holds(text string) bool {
+	var want []string
+	switch e.Place {
+	case atEnd:
+		own, err := documents(e.File, e.Text)
+		if err != nil || len(own) != 1 {
+			return false
+		}
+		want = own[0]
+	case instead:
+		want = []string{e.Value}
+	default:
+		return true
+	}
+	docs, err := documents(e.File, text)
+	return err == nil && slices.ContainsFunc(docs, func(doc []string) bool {
+		if e.Place == atEnd {
+			return slices.Equal(doc, want)
+		}
+		return slices.Contains(doc, want[0])
+	})
+}
+
+// listItem is the name flatten gives an item of a list, which moves when items come and go.
+var listItem = regexp.MustCompile(`\[[^\]"]*\]`)
+
+// documents returns the data of each document of a YAML or TOML file, a line for each value, without which item of a list has it.
+func documents(path, text string) ([][]string, error) {
+	var docs []any
+	if filepath.Ext(path) == ".toml" {
+		var doc map[string]any
+		if err := toml.Unmarshal([]byte(text), &doc); err != nil {
+			return nil, err
+		}
+		docs = []any{doc}
+	} else {
+		for dec := yaml.NewDecoder(strings.NewReader(text)); ; {
+			var doc any
+			if err := dec.Decode(&doc); errors.Is(err, io.EOF) {
+				break
+			} else if err != nil {
+				return nil, err
+			}
+			docs = append(docs, doc)
+		}
+	}
+	out := make([][]string, len(docs))
+	for i, doc := range docs {
+		for _, line := range flatten("", doc) {
+			out[i] = append(out[i], listItem.ReplaceAllString(line, "[]"))
+		}
+		slices.Sort(out[i])
+	}
+	return out, nil
+}
+
+// valueLine is the data line of value, the scalar that line i of the file gives behind prefix.
+func valueLine(path string, lines []string, i int, prefix, value string) (string, bool) {
+	const mark = "autark8s-journey-mark"
+	marked := slices.Clone(lines)
+	marked[i] = prefix + "'" + mark + "'\n"
+	docs, err := documents(path, strings.Join(marked, ""))
+	if err != nil {
+		return "", false
+	}
+	for _, line := range slices.Concat(docs...) {
+		if before, ok := strings.CutSuffix(line, fmt.Sprintf("%q", mark)); ok {
+			return before + fmt.Sprintf("%q", value), true
+		}
+	}
+	return "", false
 }
 
 // splitLines splits text after each newline.
@@ -351,6 +451,9 @@ func pick(seed uint64, projects []string) ([]edit, error) {
 	for range 1 + r.IntN(3) {
 		out = append(out, edit{Kind: "a file of their own", File: filepath.Join("own", word(), word()+".md"), Text: "# Notes\n\n" + word() + "\n"})
 	}
+	varied, err := variations(r, word, files, out)
+	try(err)
+	out = append(out, varied...)
 	return out, failed
 }
 

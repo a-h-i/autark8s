@@ -4,6 +4,8 @@
 package main
 
 import (
+	"errors"
+	"fmt"
 	"github.com/a-h-i/autark8s/cli/internal/release"
 	"net"
 	"net/http"
@@ -187,6 +189,10 @@ func starter(t *testing.T, added string) string {
 		"rules.yaml": rules, "derived.yaml": "# Generated. Don't edit.\nresources:\n  - x\n", "AGENTS.md": "# A\n\n## B\n\ntext\n",
 		"app/kustomization.yaml": "# The app.\nkind: Kustomization\nresources:\n  - a.yaml\n", "own.toml": "# Tasks.\n# Two lines.\n[tasks.a]\nrun = \"a\"\n",
 	})
+	// Files that the versions do not ship alike.
+	for _, name := range []string{"kubernetes/app/a.yaml", "kubernetes/app/b.yaml", "settings.yaml", "notes.txt", "other.txt"} {
+		writeAll(t, root, map[string]string{name: "name: \"a\"\nversion: v" + added + "\n"})
+	}
 	return root
 }
 
@@ -211,7 +217,11 @@ func TestASeedPicksTheSameEditsAndThoseMeetARelease(t *testing.T) {
 	if first[0].Anchor != "      - alert: Two\n" || first[0].Place != afterItem {
 		t.Errorf("no edit is beside the added alert: %v", first[0])
 	}
+	ways := map[string]bool{}
 	for _, e := range first {
+		if e.Variation {
+			ways[e.Kind] = true
+		}
 		if e.File == "derived.yaml" {
 			t.Errorf("an adopter edits a derived file: %s", e)
 		}
@@ -223,6 +233,9 @@ func TestASeedPicksTheSameEditsAndThoseMeetARelease(t *testing.T) {
 				t.Errorf("%s is not in the project", e)
 			}
 		}
+	}
+	if len(ways) != 4 {
+		t.Errorf("variations %v", ways)
 	}
 	if err := os.WriteFile(filepath.Join(projects[0], first[0].File), []byte("rules: []\n"), 0o644); err != nil {
 		t.Fatal(err)
@@ -441,5 +454,278 @@ func TestAPinOfTheLatestReleaseIsPutBackUnlessThePinChangedMeanwhile(t *testing.
 	}
 	if got, _ := os.ReadFile(file); !strings.Contains(string(got), "tools.other") {
 		t.Errorf("the change to a file with no unreleased pin is lost:\n%s", got)
+	}
+}
+
+// journeyMachine runs git as the journey does.
+func journeyMachine() *machine {
+	return &machine{env: append(os.Environ(), "GIT_AUTHOR_NAME=Ada", "GIT_AUTHOR_EMAIL=ada@example.com", "GIT_COMMITTER_NAME=Ada", "GIT_COMMITTER_EMAIL=ada@example.com")}
+}
+
+func TestAFaultyUpdateFailsWithAVariationOn(t *testing.T) {
+	t.Parallel()
+	const tag, plain = "v0.2.1", "apiVersion: v1\nkind: ConfigMap\nmetadata:\n  name: a\ndata:\n  b: \"2\"\n"
+	const file = "kubernetes/a.yaml"
+	replace := func(old, new string) func(string) string {
+		return func(s string) string { return strings.Replace(s, old, new, 1) }
+	}
+	for name, c := range map[string]struct {
+		variation edit
+		// rewritten writes the same data another way; gone takes what was there out of the data.
+		rewritten, gone func(string) string
+	}{
+		"no last newline": {edit{Place: noLastNewline}, func(s string) string { return s + "\n\n" }, replace(`"2"`, `"3"`)},
+		"a second document": {edit{Place: atEnd, Text: "---\nkind: ConfigMap\nmetadata:\n  name: own\n"},
+			replace("  name: own", "    name: own"), replace("---\nkind: ConfigMap\nmetadata:\n  name: own\n", "")},
+		"other quotes": {edit{Place: instead, Anchor: "  b: \"2\"\n", Text: "  b: '2'\n", Value: `.data.b = "2"`}, replace("'2'", `"2"`), replace("'2'", "'3'")},
+	} {
+		c.variation.File, c.variation.Variation, c.variation.Kind = file, true, name
+		lost := "lost an edit"
+		if name == "no last newline" {
+			lost = "differs from a new one"
+		}
+		for fault, want := range map[string]string{"": "", "rewritten": "", "refused": "not a kustomization", "corrupted": "differs from a new one", "gone": lost} {
+			files := map[string]string{file: plain, "mise.toml": "[tools.autark8s]\nversion = \"" + tag + "\"\n"}
+			updated, fresh := repository(t, tag, files).Root, repository(t, tag, files).Root
+			m := journeyMachine()
+			for _, root := range []string{updated, fresh} {
+				if err := c.variation.apply(root); err != nil {
+					t.Fatal(err)
+				}
+				if err := m.commit(root, "the adopter's"); err != nil {
+					t.Fatal(err)
+				}
+			}
+			// The fresh project's mise finds a sops that nothing here runs.
+			cli := t.TempDir()
+			writeAll(t, cli, map[string]string{"mise": "#!/bin/sh\necho /bin/false\n"})
+			w := &way{name: "in one update", root: updated, legs: []leg{{tag: tag, fresh: project{root: fresh, cli: cli, release: tag}, goThere: func() ([]string, string, error) {
+				raw, err := os.ReadFile(filepath.Join(updated, file))
+				if err != nil {
+					return nil, "", err
+				}
+				switch fault {
+				case "refused":
+					return nil, "", errors.New(file + " is not a kustomization")
+				case "corrupted":
+					raw = []byte(strings.Replace(string(raw), "name: a\n", "name: b\n", 1))
+				case "rewritten":
+					raw = []byte(c.rewritten(string(raw)))
+				case "gone":
+					raw = []byte(c.gone(string(raw)))
+				}
+				return []string{"a conflict elsewhere"}, "", os.WriteFile(filepath.Join(updated, file), raw, 0o644)
+			}}}}
+			err := w.travel(m, t.TempDir(), route{Unreleased: []string{tag}, Next: tag}, nil, []edit{c.variation})
+			if want == "" && err != nil || want != "" && (err == nil || !strings.Contains(err.Error(), want)) {
+				t.Errorf("%s, %s: error %v", name, fault, err)
+			}
+		}
+	}
+}
+
+func TestAnArrivalThatLosesVariedContentFailsEvenWhenALaterLegPutsItBack(t *testing.T) {
+	t.Parallel()
+	const first, tag, plain = "v0.2.0", "v0.2.1", "apiVersion: v1\nkind: ConfigMap\nmetadata:\n  name: a\ndata:\n  b: \"2\"\n"
+	const file, own = "kubernetes/a.yaml", "---\nkind: ConfigMap\nmetadata:\n  name: own\n"
+	second := edit{Kind: "a second document", File: file, Place: atEnd, Text: own, Variation: true}
+	quotes := edit{Kind: "other quotes", File: file, Place: instead, Anchor: "  b: \"2\"\n", Text: "  b: '2'\n", Value: `.data.b = "2"`, Variation: true}
+	for name, c := range map[string]struct {
+		variation edit
+		old, new  string
+		lost      bool
+	}{
+		"the document removed":    {second, own, "", true},
+		"the document changed":    {second, "name: own", "name: other", true},
+		"the value changed":       {quotes, "'2'", "'3'", true},
+		"the key moved":           {quotes, "  b: '2'", "b: '2'", true},
+		"the document reindented": {second, "  name: own", "    name: own", false},
+		"quoted as before":        {quotes, "'2'", `"2"`, false},
+		"a difference of its own": {second, "name: a\n", "name: z\n", false},
+	} {
+		files := map[string]string{file: plain, "mise.toml": "[tools.autark8s]\nversion = \"" + tag + "\"\n"}
+		updated, fresh := repository(t, tag, files).Root, repository(t, tag, files).Root
+		m := journeyMachine()
+		for _, root := range []string{updated, fresh} {
+			if err := c.variation.apply(root); err != nil {
+				t.Fatal(err)
+			}
+			if err := m.commit(root, "the adopter's"); err != nil {
+				t.Fatal(err)
+			}
+		}
+		cli := t.TempDir()
+		writeAll(t, cli, map[string]string{"mise": "#!/bin/sh\necho /bin/false\n"})
+		var was []byte
+		// The first leg writes another content, and the second puts back what was there.
+		goThere := func(last bool) func() ([]string, string, error) {
+			return func() ([]string, string, error) {
+				path := filepath.Join(updated, file)
+				if last {
+					return []string{"a conflict elsewhere"}, "", os.WriteFile(path, was, 0o644)
+				}
+				raw, err := os.ReadFile(path)
+				if err != nil {
+					return nil, "", err
+				}
+				was = raw
+				return nil, "", os.WriteFile(path, []byte(strings.Replace(string(raw), c.old, c.new, 1)), 0o644)
+			}
+		}
+		to := project{root: fresh, cli: cli, release: tag}
+		w := &way{name: "by way of " + first, root: updated, legs: []leg{{tag: first, fresh: to, goThere: goThere(false)}, {tag: tag, fresh: to, goThere: goThere(true)}}}
+		err := w.travel(m, t.TempDir(), route{Unreleased: []string{first, tag}, Next: tag}, nil, []edit{c.variation})
+		if !c.lost && err != nil || c.lost && (err == nil || !strings.Contains(err.Error(), "the update to "+first+" lost an edit")) {
+			t.Errorf("%s: error %v", name, err)
+		}
+	}
+}
+
+func TestWhatWasSaidBeforeAConflictIsKept(t *testing.T) {
+	t.Parallel()
+	root := repository(t, "v1.0.0", map[string]string{"x.txt": "<<<<<<< ours\na\n||||||| base\n=======\nb\n>>>>>>> theirs\n"}).Root
+	_, out, err := settle(journeyMachine(), root,
+		func() (string, error) { return "wrote it anew\n", errors.New("a conflict") },
+		func() (string, error) { return "committed\n", nil })
+	if err != nil || out != "wrote it anew\ncommitted\n" {
+		t.Errorf("%q, %v", out, err)
+	}
+}
+
+func TestAFileWithCRLFThatThisSourcesUpdateRewritesGetsLFAndIsNamed(t *testing.T) {
+	t.Parallel()
+	const tag, was = "v0.2.1", "# mine\nb: \"2\"\n"
+	const file = "kubernetes/a.yaml"
+	windows := edit{Kind: "CRLF line ends", File: file, Place: crlf, Variation: true}
+	said := "wrote " + file + wroteLF + "\n"
+	for name, c := range map[string]struct {
+		writes, says, want string
+		released           bool
+	}{
+		"not rewritten":            {},
+		"written with LF and said": {writes: "# mine\nb: '2'\n", says: said},
+		"CRLF kept":                {writes: "# mine\r\nb: '2'\r\n", says: said, want: "left CRLF"},
+		"not said":                 {writes: was, want: "did not say once"},
+		"said twice":               {writes: was, says: said + said, want: "did not say once"},
+		"a changed value":          {writes: "# mine\nb: \"3\"\n", says: said, want: "differs from a new one"},
+		"a lost comment":           {writes: "b: \"2\"\n", says: said, want: "differs from a new one"},
+		"a released CLI gets LF":   {writes: was, released: true},
+	} {
+		files := map[string]string{file: was, "mise.toml": "[tools.autark8s]\nversion = \"" + tag + "\"\n"}
+		updated, fresh := repository(t, tag, files).Root, repository(t, tag, files).Root
+		m := journeyMachine()
+		for _, root := range []string{updated, fresh} {
+			if err := m.commit(root, "the adopter's"); err != nil {
+				t.Fatal(err)
+			}
+		}
+		cli := t.TempDir()
+		writeAll(t, cli, map[string]string{"mise": "#!/bin/sh\necho /bin/false\n"})
+		w := &way{name: "in one update", root: updated, legs: []leg{{tag: tag, fresh: project{root: fresh, cli: cli, release: tag}, ownCLI: !c.released, goThere: func() ([]string, string, error) {
+			raw, err := os.ReadFile(filepath.Join(updated, file))
+			if err != nil {
+				return nil, "", err
+			}
+			if has := strings.Contains(string(raw), "\r\n"); has == c.released {
+				return nil, "", fmt.Errorf("the file has CRLF: %t", has)
+			}
+			if c.writes != "" {
+				writeAll(t, updated, map[string]string{file: c.writes})
+			}
+			return []string{"a conflict elsewhere"}, c.says, nil
+		}}}}
+		err := w.travel(m, t.TempDir(), route{Unreleased: []string{tag}, Next: tag}, nil, []edit{windows})
+		if c.want == "" && err != nil || c.want != "" && (err == nil || !strings.Contains(err.Error(), c.want)) {
+			t.Errorf("%s: error %v", name, err)
+		}
+	}
+}
+
+func TestAMissingFileIsWrittenAgainByThisSourcesUpdate(t *testing.T) {
+	t.Parallel()
+	const tag, was = "v0.2.1", "collections:\n  - name: a\n"
+	missing := edit{Kind: "a missing file", File: restored, Place: removed, Variation: true}
+	said := restored + wroteAnew
+	for name, c := range map[string]struct {
+		writes, says, want string
+		released           bool
+	}{
+		"written and said":              {writes: was, says: said},
+		"written otherwise":             {writes: "collections: []\n", says: said, want: "differs from a new one"},
+		"not said":                      {writes: was, want: "did not say"},
+		"not written":                   {says: said, want: "lost an edit"},
+		"a released CLI keeps the file": {writes: was, released: true},
+	} {
+		files := map[string]string{restored: was, "mise.toml": "[tools.autark8s]\nversion = \"" + tag + "\"\n"}
+		updated, fresh := repository(t, tag, files).Root, repository(t, tag, files).Root
+		m := journeyMachine()
+		for _, root := range []string{updated, fresh} {
+			if err := m.commit(root, "the adopter's"); err != nil {
+				t.Fatal(err)
+			}
+		}
+		cli := t.TempDir()
+		writeAll(t, cli, map[string]string{"mise": "#!/bin/sh\necho /bin/false\n"})
+		w := &way{name: "in one update", root: updated, legs: []leg{{tag: tag, fresh: project{root: fresh, cli: cli, release: tag}, ownCLI: !c.released, goThere: func() ([]string, string, error) {
+			_, err := os.Stat(filepath.Join(updated, restored))
+			if gone := os.IsNotExist(err); gone == c.released {
+				return nil, "", fmt.Errorf("the file is gone: %t", gone)
+			}
+			if c.writes != "" {
+				writeAll(t, updated, map[string]string{restored: c.writes})
+			}
+			return []string{"a conflict elsewhere"}, c.says, nil
+		}}}}
+		err := w.travel(m, t.TempDir(), route{Unreleased: []string{tag}, Next: tag}, nil, []edit{missing})
+		if c.want == "" && err != nil || c.want != "" && (err == nil || !strings.Contains(err.Error(), c.want)) {
+			t.Errorf("%s: error %v", name, err)
+		}
+	}
+}
+
+func TestTheLastNewlineOfARewrittenFileDoesNotCount(t *testing.T) {
+	t.Parallel()
+	for after, differs := range map[string]bool{"a\nc\n": false, "a\nc\n\n": true, "a\nd\n": true} {
+		updated := repository(t, "v1.0.0", map[string]string{"x.tf": after})
+		updated.Ended = []string{"x.tf"}
+		got, err := compare(updated, repository(t, "v1.0.0", map[string]string{"x.tf": "a\nc"}))
+		if err != nil || (len(got) > 0) != differs {
+			t.Errorf("%q: differences %q, %v", after, got, err)
+		}
+	}
+}
+
+func TestAFileOnlyTheUpdatedProjectHasIsParsed(t *testing.T) {
+	t.Parallel()
+	_, err := compare(repository(t, "v1.0.0", map[string]string{"x.yaml": "broken: [\n"}), repository(t, "v1.0.0", map[string]string{"y.txt": ""}))
+	if err == nil || !strings.Contains(err.Error(), "x.yaml") {
+		t.Errorf("error %v", err)
+	}
+}
+
+func TestALineEndingNeitherHidesADifferenceNorIsLost(t *testing.T) {
+	t.Parallel()
+	lines := func(day string) map[string]string {
+		return map[string]string{"x.txt": "exclude-newer = \"" + day + "\" # ours\n"}
+	}
+	got, err := compare(repository(t, "v1.0.0", lines("2026-01-01")), repository(t, "v1.0.0", lines("2026-02-02")))
+	if err != nil || len(got) == 0 {
+		t.Errorf("a time on a line that says more is no difference: %q, %v", got, err)
+	}
+	root := t.TempDir()
+	const was = "version = \"v0.2.1\"\r\n"
+	writeAll(t, root, map[string]string{"mise.toml": was})
+	pinned, err := pinLatest(root, route{Latest: "v0.2.0", Unreleased: []string{"v0.2.1"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if raw, _ := os.ReadFile(filepath.Join(root, "mise.toml")); string(raw) != "version = \"v0.2.0\"\r\n" {
+		t.Errorf("pinned %q", raw)
+	}
+	if err := pinned.restore(); err != nil {
+		t.Fatal(err)
+	}
+	if raw, _ := os.ReadFile(filepath.Join(root, "mise.toml")); string(raw) != was {
+		t.Errorf("put back as %q", raw)
 	}
 }

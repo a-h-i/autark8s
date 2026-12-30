@@ -26,6 +26,7 @@ import (
 
 const switchFile = "topology/vswitches/blue.yaml"
 const boundBlue = "name: blue\nprovider_id: 42\nvlan: 4012\n"
+const statusBlue = "hetzner vswitch status blue"
 const emptyBlue = boundBlue + "clusters: {}\n"
 const ciBlue = boundBlue + "clusters: {ci: {addresses: []}}\n"
 
@@ -292,6 +293,9 @@ func TestHetznerVSwitchRefusal(t *testing.T) {
 		{"missing local", applyBlue, "", "", "missing|not found|no such|declare"},
 		{"no VLAN", applyBlue, "name: blue\nclusters: {}\n", "[]", "vlan"},
 		{"no adoption", applyBlue, "name: blue\nvlan: 4012\nclusters: {}\n", "", "exist|bind|provider_id|import"},
+		{"VLAN of another name", applyBlue, "name: blue\nvlan: 4012\nclusters: {}\n", "[" + strings.ReplaceAll(active, "blue", "other") + "]", "Robot ID 42 already exists with this name or VLAN"},
+		{"status of a bad ID", statusBlue, "name: blue\nprovider_id: bad\nclusters: {}\n", "", "at '/provider_id': expected integer"},
+		{"status of a file with another name", statusBlue, "name: red\nclusters: {}\n", "", "name is red, but the file is blue.yaml"},
 		{"malformed inventory", applyBlue, "name: blue\nvlan: 4012\nclusters: {}\n", "[{", "invalid Robot response for /vswitch"},
 		{"incomplete inventory", applyBlue, "name: blue\nvlan: 4012\nclusters: {}\n", "[{}]", "invalid or duplicate Robot vSwitch identity"},
 		{"unbound delete", cancelBlue, "name: blue\nvlan: 4012\nclusters: {}\n", "", "bound|provider_id|binding"},

@@ -1,0 +1,15 @@
+#!/usr/bin/env bash
+# This Source Code Form is subject to the terms of the Mozilla Public
+# License, v. 2.0. If a copy of the MPL was not distributed with this
+# file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+# Prints the names of the file tasks that HEAD adds or changes since <commit>, on one line, for TRACED_TASKS.
+# Usage: scripts/changed-tasks <commit>
+set -euo pipefail
+cd -- "$(dirname -- "$0")/.."
+[[ $# -eq 1 ]] || {
+  echo "usage: scripts/changed-tasks <commit>" >&2
+  exit 2
+}
+files=$(git diff --name-only --diff-filter=d "$1" HEAD -- mise-tasks)
+sed -e 's|^mise-tasks/||' -e 's|/|:|g' <<<"$files" | paste -sd' ' -

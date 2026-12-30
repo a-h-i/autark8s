@@ -31,6 +31,10 @@ func TestWhatIsSaidOfRetention(t *testing.T) {
 			entail.Retention{Unapplied: true, Unsent: map[string][]string{"dev": {"logs"}}},
 			[]string{"retention: no cluster of this project runs LGTM: the periods it states have no effect here"},
 		},
+		"a derived file that can't be read": {
+			entail.Retention{Unread: []string{"kubernetes/mon/apps/lgtm/generated/retention-patch.yaml"}},
+			[]string{"retention: kubernetes/mon/apps/lgtm/generated/retention-patch.yaml can't be read, so a period in it that becomes shorter is not named here: compare it in git before you push"},
+		},
 		"signals not sent": {
 			entail.Retention{Unsent: map[string][]string{"dev": {"logs", "traces"}}},
 			[]string{"retention: dev states a period for logs and traces and does not send that: the period holds for what is stored"},

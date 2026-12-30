@@ -1,0 +1,37 @@
+#!/usr/bin/env bash
+# This Source Code Form is subject to the terms of the Mozilla Public
+# License, v. 2.0. If a copy of the MPL was not distributed with this
+# file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+# Runs one part of the checks and tests, each a job of its own in check.yaml. Usage: scripts/check-part <part>
+#   hosts   the script tests of hosts and of the development platform
+#   others  the script tests in every other folder
+#   units   the static checks and the unit tests; with TESTS_ONLY=true the unit tests alone
+# The integration tests and the update journey are not among them.
+set -euo pipefail
+cd -- "$(dirname -- "$0")/.."
+
+hosts=(manage-hosts develop-platform)
+tasks=()
+case ${1:-} in
+  hosts)
+    for name in "${hosts[@]}"; do
+      tasks+=(::: "tests:$name:**")
+    done
+    ;;
+  others)
+    for folder in mise-tasks/tests/*/; do
+      name=$(basename -- "$folder")
+      [[ " ${hosts[*]} " == *" $name "* ]] || tasks+=(::: "tests:$name:**")
+    done
+    ;;
+  units)
+    [[ ${TESTS_ONLY:-} == true ]] || tasks+=(::: check)
+    tasks+=(::: 'unit:*')
+    ;;
+  *)
+    echo "usage: scripts/check-part hosts|others|units" >&2
+    exit 2
+    ;;
+esac
+exec mise run --continue-on-error "${tasks[@]:1}"

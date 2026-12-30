@@ -6,8 +6,9 @@
 """The interpreter of a cached file task: `traced [--source-files] <command...> <task file>`, in the task's shebang.
 With --source-files, TRACED_SOURCE_FILES names a file that lists what mise keys the task on.
 
-Runs the command, and leaves what mise needs to replay its pass. With TRACED=1, as the nightly run sets, it runs the
-command under strace and fails the task when it used a file of the repository that its `sources` don't hold:
+Runs the command, and leaves what mise needs to replay its pass. With TRACED=1, as the nightly run sets, or the task's
+name in TRACED_TASKS, where a pull request names the tasks it adds or changes, it runs the command under strace and
+fails the task when it used a file of the repository that its `sources` don't hold:
 - a file it opened must be one mise keys on;
 - a path it looked for and did not find must match a source, so that mise runs the task when it appears;
 - a folder it listed must have `<folder>/**` on the list, or `**` on it or an ancestor (the root: `*`, `**` or
@@ -664,7 +665,10 @@ def run_checked(root, task, task_file, info, command, work, source_files):
         env = task_environment(root, depends, masks, work)
         if source_files:
             env["TRACED_SOURCE_FILES"] = list_source_files(root, task, os.path.join(masks, "source-files"))
-        tracing = os.environ.get("TRACED") or os.environ.get("TRACED_WRITE")
+        named = task in os.environ.get("TRACED_TASKS", "").split()
+        tracing = named or os.environ.get("TRACED") or os.environ.get("TRACED_WRITE")
+        if named:
+            env["TRACED"] = "1"
         # For what can't be traced, such as a test that runs in a container.
         if not (info.get("cache") or {}).get("enabled"):
             if tracing:

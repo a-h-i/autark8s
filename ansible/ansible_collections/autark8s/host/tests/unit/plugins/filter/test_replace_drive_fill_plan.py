@@ -97,6 +97,16 @@ def test_scenario_5_and_9_with_all_copied_nothing_is_left_and_it_says_what_to_ed
     ]
 
 
+def test_with_the_good_drive_second_in_the_host_file_the_other_one_is_replaced(server):
+    server.storage = STORAGE | {"arrays": {"system": {"drives": [OLD, GOOD]}}}
+    assert f"  in topology/hosts/m.yaml, put {NEW} in the place of {OLD}" in server.filled()["end"]
+
+
+def test_a_host_whose_system_is_on_one_drive_is_refused(server):
+    server.storage = STORAGE | {"system": {"on": GOOD}}
+    assert server.refused() == "the system of m is not on an array: this command is for a mirrored system"
+
+
 def test_scenario_9_with_the_new_drive_in_the_host_file_already_it_goes_on(server):
     server.storage = STORAGE | {"arrays": {"system": {"drives": [GOOD, NEW]}}}
     assert server.plan()["fill"]["good"]["id"] == GOOD
@@ -189,6 +199,12 @@ def test_scenario_9_after_a_crash_it_says_that_the_comparison_ends_first(server)
     assert "First the server ends comparing its two drives after a crash: md127 (/) waits for its turn" in plan["lines"]
 
 
+def test_an_array_that_nobody_writes_to_is_not_said_to_be_compared(server):
+    write(server.root, "sys/block/md125/md/array_state", "read-auto")
+    write(server.root, "sys/block/md125/md/resync_start", "0")
+    assert server.plan()["comparing"] == ""
+
+
 def test_scenario_10_what_can_not_be_read_on_the_good_drive_is_listed_and_counted_as_lost(server):
     write(server.root, "sys/block/md125/md/dev-vda4/bad_blocks", "60000 8\n70000 16")
     plan = server.plan()
@@ -212,6 +228,13 @@ def test_dead_boot_entries_that_were_left_are_named(server):
     plan = server.filled()
     assert plan["steps"] == []
     assert "were left: 0003, 0009" in plan["end"][0]
+
+
+def test_with_all_copied_a_boot_entry_that_went_is_still_to_be_made(server):
+    server.uefi()
+    assert server.filled()["steps"] == []
+    del server.entries["000B"]
+    assert server.plan()["steps"] == ["put it in the firmware's boot order"]
 
 
 def test_the_look_names_the_drive_that_is_being_filled(server):

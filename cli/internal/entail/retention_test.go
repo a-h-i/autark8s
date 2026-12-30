@@ -121,6 +121,10 @@ func TestWhatIsStatedIsAllThatIsDerived(t *testing.T) {
 			if got := derivedValues(t, root); !maps.Equal(got.Clusters, c.want.Clusters) || !maps.EqualFunc(got.Tenants, c.want.Tenants, func(a, b topology.Retention) bool { return maps.Equal(a, b) }) {
 				t.Errorf("derives %v, want %v", got, c.want)
 			}
+			var own struct{ Components []string }
+			if err := yaml.Unmarshal([]byte(read(t, root, lgtmOfT+"kustomization.yaml")), &own); err != nil || !slices.Equal(own.Components, []string{"generated"}) {
+				t.Errorf("the kustomization of LGTM lists the components %v, %v", own.Components, err)
+			}
 			if again := changes(sync(t, root)); len(again) > 0 {
 				t.Errorf("a second sync changes %v", again)
 			}
@@ -230,15 +234,16 @@ func TestAPatchThatTakesThePeriodsAwayIsRefused(t *testing.T) {
 		target, patch string
 		refused       bool
 	}{
-		"a list of its own":            {"", "kind: HelmRelease\nmetadata: { name: loki }\nspec: { valuesFrom: [{ kind: Secret, name: mine }] }\n", true},
-		"no list":                      {"", "kind: HelmRelease\nmetadata: { name: loki }\nspec: { valuesFrom: null }\n", true},
-		"an operation that removes it": {", target: { name: loki }", "[{ op: remove, path: /spec/valuesFrom/0 }]", true},
-		"a list with the periods":      {"", "kind: HelmRelease\nmetadata: { name: loki }\nspec: { valuesFrom: [{ kind: ConfigMap, name: loki-retention }, { kind: Secret, name: mine }] }\n", false},
-		"a deletion that may miss":     {", target: { kind: HelmRelease, name: loki, labelSelector: remove=yes }", "$patch: delete\n", true},
-		"one by its label alone":       {", target: { labelSelector: remove=yes }", "kind: HelmRelease\nmetadata: { name: loki }\n$patch: delete\n", true},
-		"a store that is deleted":      {"", "kind: HelmRelease\nmetadata: { name: loki, namespace: lgtm }\n$patch: delete\n", false},
-		"one without its namespace":    {"", "kind: HelmRelease\nmetadata: { name: loki }\n$patch: delete\n", true},
-		"an operation that adds one":   {", target: { name: loki }", "[{ op: add, path: /spec/valuesFrom/-, value: { kind: Secret, name: mine } }]", false},
+		"a list of its own":                    {"", "kind: HelmRelease\nmetadata: { name: loki }\nspec: { valuesFrom: [{ kind: Secret, name: mine }] }\n", true},
+		"no list":                              {"", "kind: HelmRelease\nmetadata: { name: loki }\nspec: { valuesFrom: null }\n", true},
+		"an operation that removes it":         {", target: { name: loki }", "[{ op: remove, path: /spec/valuesFrom/0 }]", true},
+		"a list with the periods":              {"", "kind: HelmRelease\nmetadata: { name: loki }\nspec: { valuesFrom: [{ kind: ConfigMap, name: loki-retention }, { kind: Secret, name: mine }] }\n", false},
+		"one that a second document puts back": {"", "kind: HelmRelease\nmetadata: { name: loki }\nspec: { valuesFrom: null }\n---\nkind: HelmRelease\nmetadata: { name: loki }\nspec: { valuesFrom: [{ kind: ConfigMap, name: loki-retention }] }\n", false},
+		"a deletion that may miss":             {", target: { kind: HelmRelease, name: loki, labelSelector: remove=yes }", "$patch: delete\n", true},
+		"one by its label alone":               {", target: { labelSelector: remove=yes }", "kind: HelmRelease\nmetadata: { name: loki }\n$patch: delete\n", true},
+		"a store that is deleted":              {"", "kind: HelmRelease\nmetadata: { name: loki, namespace: lgtm }\n$patch: delete\n", false},
+		"one without its namespace":            {"", "kind: HelmRelease\nmetadata: { name: loki }\n$patch: delete\n", true},
+		"an operation that adds one":           {", target: { name: loki }", "[{ op: add, path: /spec/valuesFrom/-, value: { kind: Secret, name: mine } }]", false},
 	} {
 		t.Run(name, func(t *testing.T) {
 			root := withLGTM(t, "", "")
@@ -249,6 +254,27 @@ func TestAPatchThatTakesThePeriodsAwayIsRefused(t *testing.T) {
 				t.Errorf("refused %v: %v", refused, err)
 			}
 		})
+	}
+}
+
+func TestLokisRulesInAPatchStandBesideAuditPeriodsAsLongAsTheClusters(t *testing.T) {
+	for project, want := range map[string][]string{
+		"{ hosts: { audit: 1y } }": nil,
+		"{ hosts: { audit: 2y } }": {lgtmOfT + "mine.yaml changes Loki's default retention rules", "would not hold for hosts", "State the clusters' period for it as observability.retention.hosts.audit in autark8s.yaml"},
+	} {
+		root := withLGTM(t, "", project)
+		write(t, root, lgtmOfT+"mine.yaml", "kind: HelmRelease\nmetadata: { name: loki }\nspec: { values: { loki: { limits_config: { retention_stream: [{ selector: '{app=\"x\"}', priority: 2, period: 48h }] } } } }\n")
+		write(t, root, lgtmOfT+"kustomization.yaml", "kind: Kustomization\nresources: [../../../autark8s/apps/lgtm]\npatches: [{ path: mine.yaml }]\n")
+		_, err := For(root, "t", nil)
+		if (err != nil) != (len(want) > 0) {
+			t.Errorf("%s: %v", project, err)
+			continue
+		}
+		for _, part := range want {
+			if !strings.Contains(err.Error(), part) {
+				t.Errorf("%s: refused with %q, without %q", project, err, part)
+			}
+		}
 	}
 }
 

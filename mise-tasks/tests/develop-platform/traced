@@ -417,6 +417,18 @@ tools_without() {
   [[ $output == *"opened: data/two"* ]]
 }
 
+@test "a task named in TRACED_TASKS is traced and told so, any other is not" {
+  echo two >data/two
+  task '"data/one"' 'echo "traced=${TRACED:-no}"; cat data/one data/two'
+  TRACED='' TRACED_TASKS='tests:a:other tests:a:one-more' one
+  [ "$status" -eq 0 ]
+  [[ $output == *"traced=no"* ]]
+  TRACED='' TRACED_TASKS='tests:a:other tests:a:one' run mise run -f tests:a:one
+  [ "$status" -ne 0 ]
+  [[ $output == *"traced=1"* ]]
+  [[ $output == *"opened: data/two"* ]]
+}
+
 @test "a pass from a machine without something a test skips for is not replayed where it is there" {
   task '"data/one"' 'cat data/one'
   local bin
