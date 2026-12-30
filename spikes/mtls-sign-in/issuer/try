@@ -1,0 +1,26 @@
+#!/usr/bin/env bash
+# Usage: try <pki folder> <work folder>: enrols, renews, attacks and shuts out writers against the issuer and the ingest.
+set -uo pipefail
+cd "$(dirname "$0")"; pki=$1 w=$2/$(date +%s); mkdir -p "$w"
+export CA_URL=https://ca.example:18443 CA_ROOT=$pki/writers.crt CURL="--connect-to ca.example:18443:127.0.0.1:18443"
+show() { openssl x509 -in "$w/$1/tls.crt" -noout -subject -serial -enddate -ext subjectAltName | tr -s '\n ' ' '; echo; }
+push() {
+  rm -f "${w:?}/body"
+  curl -s -m 5 --cacert "$pki/server.crt" --connect-to ingest.example:18443:127.0.0.1:18443 --cert "$w/$1/tls.crt" --key "$w/$1/tls.key" \
+    -H 'X-Scope-OrgID: forged' -X POST https://ingest.example:18443/tempo/v1/traces -w '\n%{http_code} ' -o "$w/body" | tr -d '\n'
+  jq -c '"the backend sees tenant "+.headers["X-Scope-Orgid"][0]' "$w/body" 2>/dev/null || echo "refused in the handshake"
+}
+enrol() { ./writer enrol "$w/$1" "$2" "${3:-720h}" 2>&1 | rg -v '^curl|Could not open|^$|routines' ; }
+{ t=$(./token host3 hosts --not-after 5s); sleep 66; enrol late hosts <<<"$t"; } > "$w/late.txt" 2>&1 &
+{ ./token host2 hosts | enrol host2 hosts 20s; push host2; sleep 22; push host2; ./writer renew "$w/host2" 2>&1; } > "$w/ended" 2>&1 &
+echo "== host1 enrols as hosts"; t=$(./token host1 hosts); enrol host1 hosts <<<"$t"; show host1; push host1
+echo "== the same token again"; enrol again hosts <<<"$t"
+echo "== a token for alpha, a request for beta"; ./token alloy alpha | enrol evil beta
+echo "== a token with two tenants"; ./token alloy alpha --san beta | enrol evil2 alpha,DNS:beta
+echo "== a longer life than allowed"; ./token alloy alpha | enrol long alpha 9000h
+echo "== cluster alpha enrols"; ./token alloy alpha | enrol alpha alpha; show alpha; push alpha
+echo "== host1 renews"; ./writer renew "$w/host1"; show host1; push host1
+wait
+echo "== a token that ended 60 s ago"; cat "$w/late.txt"
+echo "== a 20-second certificate of host2: in its life, after its end, and renewed after its end"; cat "$w/ended"
+echo "$w"

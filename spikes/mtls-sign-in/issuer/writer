@@ -1,0 +1,25 @@
+#!/usr/bin/env bash
+# Usage: writer enrol <folder> <tenant> <lifetime> < token | writer renew <folder>
+# What runs on the writer: it makes its key, trades the one-time token for a certificate, and renews with the certificate itself.
+# Needs openssl, curl and python3. CA_URL is the issuer, CA_ROOT its root certificate, CURL any further curl flags.
+set -euo pipefail
+do=$1 folder=$2
+call() { # <path> <curl flags>
+  local path=$1; shift
+  # shellcheck disable=SC2086
+  curl -sS --fail-with-body -m 10 --cacert "$CA_ROOT" ${CURL:-} "$@" "$CA_URL$path"
+}
+save() { # the leaf and its issuer, in one rename
+  python3 -Ic 'import json,sys; a=json.loads(sys.stdin.read() or "{}"); "certChain" in a or sys.exit("refused: "+a.get("message","no answer")); print("".join(a["certChain"]), end="")' > "$folder/new.crt"
+  openssl x509 -in "$folder/new.crt" -noout
+  mv "$folder/new.crt" "$folder/tls.crt"
+}
+case $do in
+  enrol)
+    mkdir -p "$folder"; umask 077
+    openssl genpkey -algorithm EC -pkeyopt ec_paramgen_curve:P-256 -out "$folder/tls.key"
+    csr=$(openssl req -new -key "$folder/tls.key" -subj / -addext "subjectAltName=DNS:$3")
+    CSR=$csr NOT_AFTER=$4 python3 -Ic 'import json,os,sys; print(json.dumps({"csr":os.environ["CSR"]+"\n","ott":sys.stdin.read().strip(),"notAfter":os.environ["NOT_AFTER"]}))' |
+      call /1.0/sign -H 'Content-Type: application/json' -d @- | save ;;
+  renew) call /1.0/renew --cert "$folder/tls.crt" --key "$folder/tls.key" -X POST | save ;;
+esac

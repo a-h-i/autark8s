@@ -1,0 +1,70 @@
+# Loki and Mimir as single processes with tenants, enough to count what arrives per tenant.
+apiVersion: v1
+kind: ConfigMap
+metadata: { name: stores, namespace: lgtm }
+data:
+  loki.yaml: |
+    auth_enabled: true
+    server: { http_listen_port: 3100 }
+    common:
+      path_prefix: /tmp/loki
+      replication_factor: 1
+      ring: { kvstore: { store: inmemory }, instance_addr: 127.0.0.1 }
+      storage: { filesystem: { chunks_directory: /tmp/loki/chunks, rules_directory: /tmp/loki/rules } }
+    schema_config:
+      configs: [{ from: "2024-01-01", store: tsdb, object_store: filesystem, schema: v13, index: { prefix: index_, period: 24h } }]
+    ruler: { enable_api: true }
+    limits_config: { ingestion_rate_mb: 100, ingestion_burst_size_mb: 200, max_entries_limit_per_query: 1000000, allow_structured_metadata: true }
+    analytics: { reporting_enabled: false }
+  mimir.yaml: |
+    target: all
+    multitenancy_enabled: true
+    server: { http_listen_port: 8080 }
+    common: { storage: { backend: filesystem } }
+    blocks_storage: { filesystem: { dir: /tmp/mimir/blocks }, tsdb: { dir: /tmp/mimir/tsdb }, bucket_store: { sync_dir: /tmp/mimir/sync } }
+    ruler_storage: { filesystem: { dir: /tmp/mimir/rules } }
+    alertmanager_storage: { filesystem: { dir: /tmp/mimir/am } }
+    compactor: { data_dir: /tmp/mimir/compactor, sharding_ring: { kvstore: { store: memberlist } } }
+    ingester: { ring: { replication_factor: 1 } }
+    store_gateway: { sharding_ring: { replication_factor: 1 } }
+    usage_stats: { enabled: false }
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata: { name: loki, namespace: lgtm }
+spec:
+  selector: { matchLabels: { app: loki } }
+  template:
+    metadata: { labels: { app: loki } }
+    spec:
+      volumes: [{ name: config, configMap: { name: stores } }]
+      containers:
+        - name: loki
+          image: docker.io/grafana/loki:3.7.11
+          args: [-config.file=/config/loki.yaml]
+          volumeMounts: [{ name: config, mountPath: /config }]
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata: { name: mimir, namespace: lgtm }
+spec:
+  selector: { matchLabels: { app: mimir } }
+  template:
+    metadata: { labels: { app: mimir } }
+    spec:
+      volumes: [{ name: config, configMap: { name: stores } }]
+      containers:
+        - name: mimir
+          image: docker.io/grafana/mimir:3.2.7
+          args: [-config.file=/config/mimir.yaml]
+          volumeMounts: [{ name: config, mountPath: /config }]
+---
+apiVersion: v1
+kind: Service
+metadata: { name: loki, namespace: lgtm }
+spec: { type: NodePort, selector: { app: loki }, ports: [{ port: 3100, nodePort: 30900 }] }
+---
+apiVersion: v1
+kind: Service
+metadata: { name: mimir, namespace: lgtm }
+spec: { selector: { app: mimir }, ports: [{ port: 8080 }] }

@@ -1,0 +1,30 @@
+#!/usr/bin/env bash
+# Usage: try-bad-days <pki folder> <work folder of a run of try>: the issuer down, one host shut out in three ways, the issuer lost and rebuilt.
+set -uo pipefail
+cd "$(dirname "$0")"; pki=$1 w=$2; k() { kubectl -n "$1" "${@:2}" >/dev/null 2>&1; }
+export CA_URL=https://ca.example:18443 CA_ROOT=$pki/writers.crt CURL="--connect-to ca.example:18443:127.0.0.1:18443"
+push() { printf '%s: %s; ' "$1" "$(curl -s -m 5 --cacert "$pki/server.crt" --connect-to ingest.example:18443:127.0.0.1:18443 --cert "$w/$1/tls.crt" --key "$w/$1/tls.key" -X POST https://ingest.example:18443/tempo/v1/traces -w '%{http_code}' -o /dev/null)"; }
+all() { echo "  writes: $(push host1) $(push host4) $(push alpha)"; }
+renew() { ./writer renew "$w/$1" 2>&1 | tail -1 | sed "s/^/  $1 renews: /"; [[ ${PIPESTATUS[0]} == 0 ]] && echo "  $1 renewed"; }
+ready() { kubectl -n writers-ca rollout status deploy/step-ca --timeout 60s >/dev/null; until curl -s -m 2 --cacert "$CA_ROOT" $CURL $CA_URL/health >/dev/null; do sleep 1; done; }
+patch() { kubectl -n lgtm patch "$1" "$2" --type merge -p "$3" >/dev/null; sleep 3; }
+rule=$(kubectl -n lgtm get securitypolicy ingest-cert -o json | jq -c '{spec:{authorization:.spec.authorization}}')
+./token host4 hosts | ./writer enrol "$w/host4" hosts 720h
+echo "== all is well"; all
+echo "== the issuer is down"; k writers-ca scale deploy/step-ca --replicas 0; sleep 3; all; renew host4; k writers-ca scale deploy/step-ca --replicas 1; ready; echo "  back:"; renew host4
+echo "== a deny rule for host1 at the ingest"
+patch securitypolicy ingest-cert "$(jq -c '.spec.authorization.rules |= [{name:"lost-host",action:"Deny",cel:"connection.subject_peer_certificate == '"'CN=host1'"'"}] + .' <<<"$rule")"; all
+patch securitypolicy ingest-cert "$rule"
+echo "== host1 revoked at the issuer"
+serial=$(openssl x509 -in "$w/host1/tls.crt" -noout -serial | cut -d= -f2)
+dec=$(python3 -Ic "print(int('$serial',16))")
+kubectl -n writers-ca exec -i deploy/step-ca -- sh -c "step ca revoke $dec --token \$(step ca token $dec --revoke --key /ca/enrol.jwk --issuer operator --ca-url https://ca.example:9000 --root /ca/root.crt 2>/dev/null) --ca-url https://ca.example:9000 --root /ca/root.crt" 2>&1 | tail -1
+renew host1; all
+echo "== the issuer's revocation list at the ingest"
+curl -s --cacert "$CA_ROOT" $CURL $CA_URL/1.0/crl | openssl crl -inform DER -out "$w/ca.crl"; openssl crl -in "$w/ca.crl" -noout -lastupdate -nextupdate | sed 's/^/  /'
+k lgtm create configmap writers-crl --from-file=ca.crl="$w/ca.crl"
+patch clienttrafficpolicy ingest-paths '{"spec":{"tls":{"clientValidation":{"crl":{"refs":[{"group":"","kind":"ConfigMap","name":"writers-crl"}],"onlyVerifyLeafCertificate":true}}}}}'; all
+patch clienttrafficpolicy ingest-paths '{"spec":{"tls":{"clientValidation":{"crl":null}}}}'; k lgtm delete configmap writers-crl
+echo "== the issuer lost with its database, made again from the same keys"
+k writers-ca delete deploy/step-ca pvc/db secret/step-ca --wait; ./setup "$pki" >/dev/null 2>&1; k writers-ca apply -f step-ca.yaml; ready
+all; renew host4; renew alpha; echo "  revoked before the loss:"; renew host1; all

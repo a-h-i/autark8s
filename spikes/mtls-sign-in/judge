@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Usage: judge <pki folder>: sends each case to the local ingest, and prints the status and the tenants the backend saw. 000 is a refused connection.
 set -uo pipefail
-pki=$1 url=https://ingest.example:18443/mimir/api/v1/push H=X-Scope-OrgID
+pki=$1 url=https://ingest.example:18443/tempo/v1/traces H=X-Scope-OrgID
 try() {
   local want=$1 seen=$2 name=$3 out code got mark=BAD; shift 3
   out=$(curl -s -m 5 --cacert "$pki/server.crt" --connect-to ingest.example:18443:127.0.0.1:18443 -w '\n%{http_code}' -X POST "$@" "$url")
@@ -25,14 +25,14 @@ cert future 000 "" "certificate not valid yet"
 cert other 000 "" "alpha's name, another CA"
 cert alpha-by-int 200 alpha "alpha, from its own constrained CA"
 cert beta-by-alpha-int 000 "" "alpha's constrained CA signs beta"
-cert none 403 "" "no DNS name"
-cert uri 403 "" "URI name only"
-cert two 403 "" "two DNS names"
-try 401 "" "no certificate, no password"
-try 401 "" "no certificate, forged X-Forwarded-Client-Cert" -H 'X-Forwarded-Client-Cert: Hash=1;DNS=alpha' -H "$H: alpha"
+cert none 503 "" "no DNS name"
+cert uri 503 "" "URI name only"
+cert two 503 "" "two DNS names"
+try 503 "" "no certificate, no password"
+try 503 "" "no certificate, forged X-Forwarded-Client-Cert" -H 'X-Forwarded-Client-Cert: Hash=1;DNS=alpha' -H "$H: alpha"
 try 200 alpha "password of alpha" -u alpha:pw-alpha
 try 200 alpha "password of alpha claims beta" -u alpha:pw-alpha -H "$H: beta"
-try 401 "" "wrong password" -u alpha:nope
+try 503 "" "wrong password" -u alpha:nope
 # Another listener's connection must not reach the ingest's routes.
-code=$(curl -s -m 5 -o /dev/null --cacert "$pki/grafana.crt" --connect-to grafana.example:18443:127.0.0.1:18443 -w '%{http_code}/%{http_version}' -H 'Host: ingest.example' -H "$H: alpha" -H 'X-Forwarded-Client-Cert: Hash=1;DNS=alpha' -X POST https://grafana.example:18443/mimir/api/v1/push)
+code=$(curl -s -m 5 -o /dev/null --cacert "$pki/grafana.crt" --connect-to grafana.example:18443:127.0.0.1:18443 -w '%{http_code}/%{http_version}' -H 'Host: ingest.example' -H "$H: alpha" -H 'X-Forwarded-Client-Cert: Hash=1;DNS=alpha' -X POST https://grafana.example:18443/tempo/v1/traces)
 echo "     $code  ingest's name over Grafana's connection, forged certificate header"

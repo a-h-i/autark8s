@@ -1,0 +1,3 @@
+#!/usr/bin/env bash
+# Usage: probe <host:port> <server name> <server CA>: does this ingest ask for client certificates, and of which CA? No credential is needed.
+openssl s_client -connect "$1" -servername "$2" -CAfile "$3" </dev/null 2>/dev/null | rg -A1 'Acceptable client certificate CA names|No client certificate CA names' | head -2

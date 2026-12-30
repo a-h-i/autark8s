@@ -1,0 +1,22 @@
+#!/usr/bin/env bash
+# Usage: setup <pki folder>: makes the issuer's intermediate, its provisioner key and configuration, and puts them in the cluster as the Secret step-ca.
+set -euo pipefail
+cd "$1"
+step() { podman run --rm -i --network none docker.io/smallstep/step-ca:0.30.2 step "$@"; }
+if [[ ! -f issuer.crt ]]; then
+  openssl ecparam -name prime256v1 -genkey -noout | openssl pkcs8 -topk8 -nocrypt -out issuer.key
+  openssl x509 -req -in <(openssl req -new -key issuer.key -subj /CN=issuer) -CA writers.crt -CAkey writers.key -days 30 -out issuer.crt \
+    -extfile <(printf 'basicConstraints=critical,CA:TRUE,pathlen:0\nkeyUsage=critical,keyCertSign,cRLSign\nsubjectKeyIdentifier=hash\nauthorityKeyIdentifier=keyid\n') 2>/dev/null
+  podman run --rm --network none --user 0 docker.io/smallstep/step-ca:0.30.2 sh -c 'step crypto jwk create /tmp/pub /tmp/key --no-password --insecure >/dev/null 2>&1; cat /tmp/pub /tmp/key' | jq -s . > jwk.json
+  jq '.[1]' jwk.json > enrol.jwk
+fi
+# One name for the tenant, the writer's own name in the subject, and client authentication only.
+template='{{ if ne (len .SANs) 1 }}{{ fail "a writer has one tenant" }}{{ end }}{"subject":{"commonName":{{ toJson .Token.sub }}},"sans":{{ toJson .SANs }},"keyUsage":["digitalSignature"],"extKeyUsage":["clientAuth"]}'
+jq -n --slurpfile k jwk.json --arg t "$template" '{
+  root: "/ca/root.crt", crt: "/ca/issuer.crt", key: "/ca/issuer.key", address: ":9000", dnsNames: ["ca.example"], logger: {format: "json"},
+  db: {type: "badgerv2", dataSource: "/db/db"},
+  crl: {enabled: true, generateOnRevoke: true},
+  authority: {provisioners: [{type: "JWK", name: "operator", key: $k[0][0],
+    claims: {minTLSCertDuration: "20s", defaultTLSCertDuration: "720h", maxTLSCertDuration: "2160h", allowRenewalAfterExpiry: true},
+    options: {x509: {template: $t}}}]}}' > ca.json
+kubectl -n writers-ca create secret generic step-ca --from-file=ca.json --from-file=root.crt=writers.crt --from-file=issuer.crt --from-file=issuer.key --from-file=enrol.jwk --dry-run=client -o yaml | kubectl apply -f - 

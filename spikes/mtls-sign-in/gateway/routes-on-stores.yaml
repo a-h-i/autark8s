@@ -1,0 +1,98 @@
+# The platform's paths, on the password route and on the certificate route.
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata: { name: ingest, namespace: lgtm }
+spec:
+  parentRefs:
+    [{ name: lgtm-listeners, kind: ListenerSet, group: gateway.networking.k8s.io, sectionName: https-observability }]
+  rules:
+    - matches:
+        - path: { type: PathPrefix, value: /loki/api/v1/push }
+      backendRefs: [{ name: loki, port: 3100 }]
+    - matches:
+        - path: { type: PathPrefix, value: /loki/api/v1/rules }
+      backendRefs: [{ name: loki, port: 3100 }]
+    - matches:
+        - path: { type: PathPrefix, value: /mimir/api/v1/push }
+      filters:
+        - type: URLRewrite
+          urlRewrite: { path: { type: ReplacePrefixMatch, replacePrefixMatch: /api/v1/push } }
+      backendRefs: [{ name: mimir, port: 8080 }]
+    - matches:
+        - path: { type: PathPrefix, value: /mimir/prometheus/config/v1/rules }
+      filters:
+        - type: URLRewrite
+          urlRewrite: { path: { type: ReplacePrefixMatch, replacePrefixMatch: /prometheus/config/v1/rules } }
+      backendRefs: [{ name: mimir, port: 8080 }]
+    - matches:
+        - path: { type: PathPrefix, value: /tempo/v1/traces }
+      filters:
+        - type: URLRewrite
+          urlRewrite: { path: { type: ReplacePrefixMatch, replacePrefixMatch: /v1/traces } }
+      backendRefs: [{ name: echo, port: 80 }]
+---
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata: { name: ingest-cert, namespace: lgtm }
+spec:
+  parentRefs:
+    [{ name: lgtm-listeners, kind: ListenerSet, group: gateway.networking.k8s.io, sectionName: https-observability }]
+  rules:
+    - matches:
+        - path: { type: PathPrefix, value: /loki/api/v1/push }
+          headers: [{ name: X-Forwarded-Client-Cert, type: RegularExpression, value: ".+" }]
+      filters:
+        - type: RequestHeaderModifier
+          requestHeaderModifier: { set: [{ name: X-Scope-OrgID, value: "%DOWNSTREAM_PEER_DNS_SAN%" }] }
+      backendRefs: [{ name: loki, port: 3100 }]
+    - matches:
+        - path: { type: PathPrefix, value: /loki/api/v1/rules }
+          headers: [{ name: X-Forwarded-Client-Cert, type: RegularExpression, value: ".+" }]
+      filters:
+        - type: RequestHeaderModifier
+          requestHeaderModifier: { set: [{ name: X-Scope-OrgID, value: "%DOWNSTREAM_PEER_DNS_SAN%" }] }
+      backendRefs: [{ name: loki, port: 3100 }]
+    - matches:
+        - path: { type: PathPrefix, value: /mimir/api/v1/push }
+          headers: [{ name: X-Forwarded-Client-Cert, type: RegularExpression, value: ".+" }]
+      filters:
+        - type: RequestHeaderModifier
+          requestHeaderModifier: { set: [{ name: X-Scope-OrgID, value: "%DOWNSTREAM_PEER_DNS_SAN%" }] }
+        - type: URLRewrite
+          urlRewrite: { path: { type: ReplacePrefixMatch, replacePrefixMatch: /api/v1/push } }
+      backendRefs: [{ name: mimir, port: 8080 }]
+    - matches:
+        - path: { type: PathPrefix, value: /mimir/prometheus/config/v1/rules }
+          headers: [{ name: X-Forwarded-Client-Cert, type: RegularExpression, value: ".+" }]
+      filters:
+        - type: RequestHeaderModifier
+          requestHeaderModifier: { set: [{ name: X-Scope-OrgID, value: "%DOWNSTREAM_PEER_DNS_SAN%" }] }
+        - type: URLRewrite
+          urlRewrite: { path: { type: ReplacePrefixMatch, replacePrefixMatch: /prometheus/config/v1/rules } }
+      backendRefs: [{ name: mimir, port: 8080 }]
+    - matches:
+        - path: { type: PathPrefix, value: /tempo/v1/traces }
+          headers: [{ name: X-Forwarded-Client-Cert, type: RegularExpression, value: ".+" }]
+      filters:
+        - type: RequestHeaderModifier
+          requestHeaderModifier: { set: [{ name: X-Scope-OrgID, value: "%DOWNSTREAM_PEER_DNS_SAN%" }] }
+        - type: URLRewrite
+          urlRewrite: { path: { type: ReplacePrefixMatch, replacePrefixMatch: /v1/traces } }
+      backendRefs: [{ name: echo, port: 80 }]
+---
+# A refusal answers 503, which every writer retries; a 401 or 403 makes Alloy drop what it holds.
+apiVersion: gateway.envoyproxy.io/v1alpha1
+kind: BackendTrafficPolicy
+metadata: { name: ingest-retry-refused, namespace: lgtm }
+spec:
+  targetRefs:
+    - { group: gateway.networking.k8s.io, kind: HTTPRoute, name: ingest }
+    - { group: gateway.networking.k8s.io, kind: HTTPRoute, name: ingest-cert }
+  responseOverride:
+    - match: { statusCodes: [{ type: Value, value: 401 }, { type: Value, value: 403 }] }
+      response:
+        {
+          statusCode: 503,
+          contentType: text/plain,
+          body: { type: Inline, inline: "The ingest does not take this writer." },
+        }

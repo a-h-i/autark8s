@@ -1,0 +1,151 @@
+# The pinned Alloy with a certificate from cert-manager, on every path the platform uses. The certificate is renewed every few minutes.
+apiVersion: v1
+kind: Namespace
+metadata: { name: alloy }
+---
+apiVersion: cert-manager.io/v1
+kind: ClusterIssuer
+metadata: { name: writers }
+spec: { ca: { secretName: writers-ca } }
+---
+apiVersion: cert-manager.io/v1
+kind: Certificate
+metadata: { name: ingest-client, namespace: alloy }
+spec:
+  secretName: ingest-client
+  commonName: alloy
+  dnsNames: [alpha]
+  usages: [client auth, digital signature]
+  privateKey: { algorithm: ECDSA, size: 256, rotationPolicy: Always }
+  duration: 1h
+  renewBefore: 58m
+  issuerRef: { kind: ClusterIssuer, name: writers }
+---
+apiVersion: v1
+kind: ConfigMap
+metadata: { name: alloy, namespace: alloy }
+data:
+  config.alloy: |
+    logging { level = "info" }
+    prometheus.exporter.self "a" { }
+    prometheus.scrape "a" {
+      targets         = prometheus.exporter.self.a.targets
+      scrape_interval = "15s"
+      forward_to      = [prometheus.remote_write.default.receiver]
+    }
+    prometheus.remote_write "default" {
+      endpoint {
+        url = "https://ingest.example/mimir/api/v1/push"
+        tls_config {
+          ca_file   = "/server/ca.crt"
+          cert_file = "/client/tls.crt"
+          key_file  = "/client/tls.key"
+        }
+      }
+    }
+    loki.source.kubernetes "self" {
+      targets    = [{ "__meta_kubernetes_namespace" = "alloy", "__meta_kubernetes_pod_name" = sys.env("POD"), "__meta_kubernetes_pod_container_name" = "alloy", "__meta_kubernetes_pod_uid" = "x", "namespace" = "alloy", "pod" = sys.env("POD"), "container" = "alloy" }]
+      forward_to = [loki.write.default.receiver]
+    }
+    loki.write "default" {
+      endpoint {
+        url = "https://ingest.example/loki/api/v1/push"
+        tls_config {
+          ca_file   = "/server/ca.crt"
+          cert_file = "/client/tls.crt"
+          key_file  = "/client/tls.key"
+        }
+      }
+      external_labels = { source = "cluster" }
+    }
+    otelcol.receiver.otlp "default" {
+      http { endpoint = "0.0.0.0:4318" }
+      output { traces = [otelcol.exporter.otlphttp.default.input] }
+    }
+    otelcol.exporter.otlphttp "default" {
+      client {
+        endpoint = "https://ingest.example/tempo"
+        tls {
+          ca_file         = "/server/ca.crt"
+          cert_file       = "/client/tls.crt"
+          key_file        = "/client/tls.key"
+          reload_interval = "1m"
+        }
+      }
+    }
+    mimir.rules.kubernetes "default" {
+      address       = "https://ingest.example/mimir"
+      sync_interval = "30s"
+      tls_config {
+        ca_file   = "/server/ca.crt"
+        cert_file = "/client/tls.crt"
+        key_file  = "/client/tls.key"
+      }
+      rule_selector {
+        match_expression {
+          key      = "autark8s.org/ruler"
+          operator = "DoesNotExist"
+        }
+      }
+    }
+    loki.rules.kubernetes "default" {
+      address       = "https://ingest.example"
+      sync_interval = "30s"
+      tls_config {
+        ca_file   = "/server/ca.crt"
+        cert_file = "/client/tls.crt"
+        key_file  = "/client/tls.key"
+      }
+      rule_selector { match_labels = { "autark8s.org/ruler" = "loki" } }
+    }
+---
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata: { name: for-mimir, namespace: alloy }
+spec: { groups: [{ name: m, rules: [{ record: "spike:up", expr: vector(1) }] }] }
+---
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata: { name: for-loki, namespace: alloy, labels: { autark8s.org/ruler: loki } }
+spec: { groups: [{ name: l, rules: [{ alert: Spike, expr: 'sum(count_over_time({source="cluster"}[1m])) > 1e9' }] }] }
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata: { name: alloy, namespace: alloy }
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata: { name: alloy }
+rules:
+  - { apiGroups: [""], resources: [pods, pods/log, namespaces], verbs: [get, list, watch] }
+  - { apiGroups: [monitoring.coreos.com], resources: [prometheusrules], verbs: [get, list, watch] }
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata: { name: alloy }
+roleRef: { apiGroup: rbac.authorization.k8s.io, kind: ClusterRole, name: alloy }
+subjects: [{ kind: ServiceAccount, name: alloy, namespace: alloy }]
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata: { name: alloy, namespace: alloy }
+spec:
+  selector: { matchLabels: { app: alloy } }
+  template:
+    metadata: { labels: { app: alloy } }
+    spec:
+      serviceAccountName: alloy
+      hostAliases: [{ ip: INGEST_IP, hostnames: [ingest.example] }]
+      containers:
+        - name: alloy
+          image: docker.io/grafana/alloy:v1.23.0
+          args: [run, /etc/alloy/config.alloy, --storage.path=/tmp/alloy, "--server.http.listen-addr=0.0.0.0:12345"]
+          env: [{ name: POD, valueFrom: { fieldRef: { fieldPath: metadata.name } } }]
+          volumeMounts:
+            - { name: config, mountPath: /etc/alloy }
+            - { name: client, mountPath: /client, readOnly: true }
+            - { name: server, mountPath: /server, readOnly: true }
+      volumes:
+        - { name: config, configMap: { name: alloy } }
+        - { name: client, secret: { secretName: ingest-client } }
+        - { name: server, configMap: { name: server-ca } }

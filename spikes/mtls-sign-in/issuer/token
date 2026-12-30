@@ -1,0 +1,6 @@
+#!/usr/bin/env bash
+# Usage: token <writer> <tenant> [step flags]: prints a one-time token for one writer's first certificate. The operator's access to the ingest's cluster is what allows it.
+set -euo pipefail
+writer=$1 tenant=$2; shift 2
+kubectl -n writers-ca exec -i deploy/step-ca -- step ca token "$writer" --san "$tenant" --key /ca/enrol.jwk --issuer operator \
+  --ca-url https://ca.example:9000 --root /ca/root.crt "$@" 2>/dev/null

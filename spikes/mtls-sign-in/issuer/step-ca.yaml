@@ -1,0 +1,57 @@
+# step-ca in the ingest's cluster, reached over the shared Gateway with TLS passed through, so that it sees a writer's certificate at renewal.
+apiVersion: v1
+kind: Namespace
+metadata: { name: writers-ca, labels: { autark8s.org/gateway-attach: "true" } }
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata: { name: db, namespace: writers-ca }
+spec: { accessModes: [ReadWriteOnce], resources: { requests: { storage: 1Gi } } }
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata: { name: step-ca, namespace: writers-ca }
+spec:
+  strategy: { type: Recreate }
+  selector: { matchLabels: { app: step-ca } }
+  template:
+    metadata: { labels: { app: step-ca } }
+    spec:
+      securityContext: { runAsUser: 1000, runAsGroup: 1000, fsGroup: 1000 }
+      hostAliases: [{ ip: 127.0.0.1, hostnames: [ca.example] }]
+      containers:
+        - name: step-ca
+          image: docker.io/smallstep/step-ca:0.30.2
+          command: [/usr/local/bin/step-ca, /ca/ca.json]
+          volumeMounts: [{ name: ca, mountPath: /ca, readOnly: true }, { name: db, mountPath: /db }]
+      volumes:
+        - { name: ca, secret: { secretName: step-ca } }
+        - { name: db, persistentVolumeClaim: { claimName: db } }
+---
+apiVersion: v1
+kind: Service
+metadata: { name: step-ca, namespace: writers-ca }
+spec: { selector: { app: step-ca }, ports: [{ port: 443, targetPort: 9000 }] }
+---
+apiVersion: gateway.networking.k8s.io/v1
+kind: ListenerSet
+metadata: { name: writers-ca, namespace: writers-ca }
+spec:
+  parentRef: { group: gateway.networking.k8s.io, kind: Gateway, name: public, namespace: gateway }
+  listeners:
+    - {
+        name: tls-ca,
+        protocol: TLS,
+        port: 443,
+        hostname: ca.example,
+        tls: { mode: Passthrough },
+        allowedRoutes: { namespaces: { from: Same } },
+      }
+---
+apiVersion: gateway.networking.k8s.io/v1
+kind: TLSRoute
+metadata: { name: step-ca, namespace: writers-ca }
+spec:
+  parentRefs: [{ name: writers-ca, kind: ListenerSet, group: gateway.networking.k8s.io, sectionName: tls-ca }]
+  hostnames: [ca.example]
+  rules: [{ backendRefs: [{ name: step-ca, port: 443 }] }]
