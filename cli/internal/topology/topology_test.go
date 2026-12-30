@@ -108,7 +108,7 @@ func TestAHostGivesItsAddressAndTheCPUPools(t *testing.T) {
 func TestVSwitchesGiveVLANAndClusters(t *testing.T) {
 	root := t.TempDir()
 	write(t, VSwitchFile(root, "ingress"), "name: ingress\nvlan: 4000\nclusters:\n  a: {}\n  b: {}\n")
-	got, err := VSwitches(root)
+	got, err := OtherVSwitches(os.ReadFile, root, "")
 	if err != nil || len(got) != 1 || got[0].Name != "ingress" || got[0].VLAN != 4000 || !got[0].Clusters["a"] || !got[0].Clusters["b"] {
 		t.Errorf("%+v, %v", got, err)
 	}
@@ -181,7 +181,7 @@ func TestNodesHaveTheirAddressRoleAndDisks(t *testing.T) {
 func TestAddressBlocksAreInFileOrderAndFromOneVSwitch(t *testing.T) {
 	root := t.TempDir()
 	blocks := func() ([]AddressBlock, error) {
-		switches, err := VSwitches(root)
+		switches, err := OtherVSwitches(os.ReadFile, root, "")
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -240,7 +240,7 @@ func TestAProjectPathIsNotReadAsAPattern(t *testing.T) {
 	if entries, err := EntryFiles(root); err != nil || !slices.Equal(entries, []Entry{{Cluster: "ours", Path: "kubernetes/ours/ours.autark8s.yaml"}}) {
 		t.Errorf("entry files %v, %v", entries, err)
 	}
-	if switches, err := VSwitches(root); err != nil || len(switches) != 1 || switches[0].Path != VSwitchFile(root, "ours") {
+	if switches, err := OtherVSwitches(os.ReadFile, root, ""); err != nil || len(switches) != 1 || switches[0].Path != VSwitchFile(root, "ours") {
 		t.Errorf("vSwitches %v, %v", switches, err)
 	}
 }

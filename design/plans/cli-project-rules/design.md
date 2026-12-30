@@ -43,7 +43,6 @@ flowchart LR
 
 - **Only two callers check a file:** `check` ([topology_schema.go:33](https://github.com/a-h-i/autark8s/blob/b255d1f3/cli/internal/check/topology_schema.go#L33)) and the inventory ([inventory.go:99](https://github.com/a-h-i/autark8s/blob/b255d1f3/cli/internal/ansible/inventory.go#L99)), which checks topology files only. The Hetzner commands check a host's name, region, address and `provider_id`.
 - **The common read loses what it does not know.** A role spelt `wroker` reads as a worker, and a missing number as 0 ([topology.go:177](https://github.com/a-h-i/autark8s/blob/b255d1f3/cli/internal/topology/topology.go#L177)).
-- **A cluster that lists a host with no file passes** `cluster sync --files-only` and the checks `topology-schema`, `host-capacity`, `requirement-data` and `cluster-files`. This was run on a copy of the reference project.
 - **One check calls the CLI:** `cluster-files` runs `cluster sync --check` for each cluster ([cluster-files.sh:13](https://github.com/a-h-i/autark8s/blob/b255d1f3/cli/internal/check/home/check.d/cluster-files.sh#L13)).
 
 ## Who reads it after the plan
@@ -203,32 +202,7 @@ changed topology/hosts/epyc-7502.yaml
 +   memory_mib: 257654
 ```
 
-`check` shows a problem once. When `topology-schema` reports it in the same run, `cluster-files` says only that it could not compare. Today both print it, each in its own words:
-
-```console
-$ autark8s check --only topology-schema --only cluster-files
-FAIL cluster-files
-FAIL topology-schema
-cluster-files:
-  ci: not compared, because its topology is refused: see topology-schema
-topology-schema:
-  topology/clusters/ci.yaml:
-    - at '': additional properties 'api_hostnam' not allowed
-    - at '': missing property 'api_hostname'
-```
-
-When `topology-schema` does not report it, `cluster-files` gives the cause itself, once for all the clusters it stops. That is so when only `cluster-files` runs, and for a file Git ignores, which `topology-schema` never looks at:
-
-```console
-$ autark8s check
-FAIL cluster-files
-cluster-files:
-  ci, observability, production: not compared, because a file they use is refused:
-  topology/vswitches/old.yaml:
-    - at '': missing property 'clusters'
-```
-
-So `cluster-files` leaves out a cause only when that very finding is in the other check's result, not because the other check exists. It also drops the warning lines, which would come once per cluster.
+`check` can show a problem twice: `topology-schema` names it, and `cluster-files` gives the refusal of each cluster it stops. That `cluster-files` says a refusal once is cut: it saves the reader a few lines, and would need the runner to compare what two checks found.
 
 ## What stays separate on purpose
 
@@ -258,7 +232,7 @@ Each is proven with the built CLI on a throwaway copy of the reference project, 
 2. **Starters write valid files** is built: [the project model](../../the-project-model.md#files-the-commands-start).
 3. **Cluster names in `autark8s.yaml`** is built: [the project model](../../the-project-model.md#where-autark8syaml-names-a-cluster).
 4. **Checked reads,** one rule per pull request. Each brings its refusal in every command that uses the rule, its line in `check`, and its row of [the repairs](#repairs-land-with-the-refusal):
-   1. **The shape of a cluster file.** It also brings the warning line, `cluster-files` saying a refusal once, and `host remove` reading the hosts and VMs of every cluster before it runs `tofu`.
+   1. **The shape of a cluster file.** It also brings the warning line, and `host remove` reading the hosts and VMs of every cluster before it runs `tofu`.
    2. **The shape of a host file.**
    3. **The shape of a vSwitch file,** with the narrow read for the refresh. Its two cases: a bad subnet in the vSwitch `ci` is on refuses `cluster sync ci`, and one in a vSwitch that does not name `ci` only warns.
    4. **The settings sections a command uses.** This closes [#1511](https://github.com/a-h-i/autark8s/issues/1511).
@@ -299,4 +273,3 @@ The first six and the twelfth answer the independent review of this plan. The la
 
 - The names of the types and functions, and how the three parts are split into files.
 - Whether checking and projecting parse the bytes once or twice.
-- How the runner of `check` learns which findings stopped `cluster-files`, so that it can compare them with those of `topology-schema`.

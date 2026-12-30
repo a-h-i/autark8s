@@ -31,6 +31,9 @@ func (p *Project) Hosts() ([]string, error) { return topology.Hosts(p.root) }
 // Clusters is the names of the project's clusters, sorted.
 func (p *Project) Clusters() ([]string, error) { return topology.Clusters(p.root) }
 
+// VSwitches is the names of the project's vSwitches, sorted.
+func (p *Project) VSwitches() ([]string, error) { return topology.VSwitchNames(p.root) }
+
 // Elsewhere is the warning line about the faults in what was read and not used, or empty; a command asks once it has read all it uses.
 func (p *Project) Elsewhere() string {
 	for _, h := range p.hosts {

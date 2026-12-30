@@ -53,6 +53,8 @@ func wantOffers(t *testing.T, what string, cmd *cobra.Command, complete cobra.Co
 func TestTheAdminsOfTheProject(t *testing.T) {
 	cmd := inProject(t, map[string]string{"autark8s.yaml": "admins: {bob@example.org: {}, Ada: {}}\n"})
 	wantOffers(t, "admins", cmd, Names(Admin), nil, []string{"Ada", "bob@example.org"})
+	unknown := inProject(t, map[string]string{"autark8s.yaml": "admins: {bob: {}}\nregoin: x\n"})
+	wantOffers(t, "an unknown section, which admin remove goes past", unknown, Names(Admin), nil, []string{"bob"})
 	broken := inProject(t, map[string]string{"autark8s.yaml": "admins: [\n"})
 	wantOffers(t, "a broken project file", broken, Names(Admin), nil, nil)
 }

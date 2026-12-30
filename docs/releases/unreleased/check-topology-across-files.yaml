@@ -1,0 +1,19 @@
+component: Changed
+kind: cli
+body: |-
+  The `topology-schema` check of `autark8s check` now also compares the files under `topology/` with each other. It fails for:
+
+  - an `id` that two clusters have
+  - a host that a cluster lists and that has no file under `topology/hosts/`
+  - a VM on a host that its cluster does not list
+  - a cluster on two vSwitches
+  - a VLAN that two vSwitches have
+
+  The host and cluster commands refuse these already, so a project could pass this check and then be refused by a command. A project that passed `topology-schema` before can now fail it. A file with a fault of its own is not compared until that is corrected.
+
+  Tab after `autark8s admin remove` offers the admins of an `autark8s.yaml` with a fault in another section too.
+custom:
+  Title: |-
+    `autark8s check` names faults between your topology files.
+  Action: |-
+    Run `autark8s check --only topology-schema` and correct the files it names, before your CI does.

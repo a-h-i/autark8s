@@ -9,7 +9,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"maps"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -32,10 +31,10 @@ import (
 type Kind func(root string) ([]string, error)
 
 // Cluster is the kind of a cluster's name.
-var Cluster Kind = topology.Clusters
+var Cluster Kind = func(root string) ([]string, error) { return model.Open(root).Clusters() }
 
 // Host is the kind of a host's name.
-var Host Kind = topology.Hosts
+var Host Kind = func(root string) ([]string, error) { return model.Open(root).Hosts() }
 
 // Component is the kind of a component's name, each with its summary.
 var Component Kind = components
@@ -236,15 +235,23 @@ func freeClusters(root string) ([]string, error) {
 	if err := plainSwitches(root); err != nil {
 		return nil, err
 	}
-	switches, err := topology.VSwitches(root)
+	p := model.Open(root)
+	switches, err := p.VSwitches()
 	if err != nil {
 		return nil, err
 	}
-	clusters, err := topology.Clusters(root)
+	free, err := p.Clusters()
 	if err != nil {
 		return nil, err
 	}
-	return slices.DeleteFunc(clusters, func(c string) bool { return len(topology.SwitchesListing(switches, c)) > 0 }), nil
+	for _, name := range switches {
+		on, err := clustersOn(root, name)
+		if err != nil {
+			return nil, err
+		}
+		free = slices.DeleteFunc(free, func(c string) bool { return slices.Contains(on, c) })
+	}
+	return free, nil
 }
 
 // clustersOn lists the clusters the vSwitch's file lists, sorted.
@@ -276,7 +283,7 @@ func readable(v *model.VSwitch) error {
 
 // plainSwitches fails unless every vSwitch file is plain.
 func plainSwitches(root string) error {
-	names, err := topology.VSwitchNames(root)
+	names, err := model.Open(root).VSwitches()
 	if err != nil {
 		return err
 	}
@@ -293,17 +300,17 @@ func admins(root string) ([]string, error) {
 	if err := plain(filepath.Join(root, project.File)); err != nil {
 		return nil, err
 	}
-	settings, err := project.ReadSettings(root)
+	settings, err := model.Open(root).Settings()
 	if err != nil {
 		return nil, err
 	}
-	return slices.Sorted(maps.Keys(settings.Admins)), nil
+	return settings.Admins()
 }
 
 // switches is the kind of a vSwitch whose file is valid and that check does not refuse.
 func switches(check func(root, name string, v *model.VSwitch) error) Kind {
 	return func(root string) ([]string, error) {
-		names, err := topology.VSwitchNames(root)
+		names, err := model.Open(root).VSwitches()
 		if err != nil {
 			return nil, err
 		}
@@ -332,12 +339,16 @@ func plain(paths ...string) error {
 	return nil
 }
 
-// readCluster reads the cluster's topology file when it is plain.
+// readCluster reads the cluster's topology file when it is plain. A fault in it is not judged: Tab offers names of a file half written.
 func readCluster(root, cluster string) (topology.Cluster, error) {
 	if err := plain(topology.ClusterFile(root, cluster)); err != nil {
 		return topology.Cluster{}, err
 	}
-	return topology.ReadCluster(root, cluster)
+	c, err := model.Open(root).Cluster(cluster)
+	if err != nil {
+		return topology.Cluster{}, err
+	}
+	return topology.ParseCluster(topology.ClusterFile("", cluster), c.Topology())
 }
 
 // checkDeletable is hetzner.CheckDeletable, which reads every vSwitch file, when all of them are plain.
@@ -362,7 +373,7 @@ func components(string) ([]string, error) {
 
 // vmsOn lists the VMs that the cluster files of the project at root put on the host.
 func vmsOn(root, host string) ([]string, error) {
-	clusters, err := topology.Clusters(root)
+	clusters, err := model.Open(root).Clusters()
 	if err != nil {
 		return nil, err
 	}

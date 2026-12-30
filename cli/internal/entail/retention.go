@@ -349,7 +349,30 @@ func unsent(c topology.Cluster, own topology.Retention) (map[string][]string, er
 
 // RetentionNotes is what to say of the periods the project states, as its files are.
 func RetentionNotes(root string) (Retention, error) {
-	stated, err := ReadPeriods(root)
+	p := model.Open(root)
+	settings, err := p.Settings()
+	if err != nil {
+		return Retention{}, err
+	}
+	forClusters, forHosts, err := settings.Retention()
+	if err != nil {
+		return Retention{}, err
+	}
+	names, err := p.Clusters()
+	if err != nil {
+		return Retention{}, err
+	}
+	clusters := map[string]topology.Cluster{}
+	for _, name := range names {
+		c, err := p.Cluster(name)
+		if err != nil {
+			return Retention{}, err
+		}
+		if clusters[name], err = c.Read("telemetry"); err != nil {
+			return Retention{}, err
+		}
+	}
+	stated, err := periodsOf(forClusters, forHosts, slices.Collect(maps.Values(clusters)))
 	if err != nil {
 		return Retention{}, err
 	}
@@ -368,11 +391,7 @@ func RetentionNotes(root string) (Retention, error) {
 		} else if byHand {
 			continue
 		}
-		c, err := topology.ReadCluster(root, name)
-		if err != nil {
-			return Retention{}, err
-		}
-		of, err := unsent(c, own)
+		of, err := unsent(clusters[name], own)
 		if err != nil {
 			return Retention{}, err
 		}

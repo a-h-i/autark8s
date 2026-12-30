@@ -23,14 +23,13 @@ Built: every entry takes the rule from `topology` ([the project model](../../the
 
 ## Settings readers left to move
 
-Production code outside `project` that decodes `autark8s.yaml` itself. Iteration 6 is finished when this table is empty.
+Production code that takes a setting past the facade. Iteration 6 is finished when this table is empty.
 
-| Reader                        | Reads                                        |
-| ----------------------------- | -------------------------------------------- |
-| `trustroots/trustroots.go:33` | `trust.roots`                                |
-| `ansible/inventory.go:164`    | The settings the hosts' group variables take |
-
-Inside `project`, `ReadIngest`, `ReadRepo` and `ReadCertificates` open the file again beside `ReadSettings`, for the commands that are not on the facade yet.
+| Reader                                                   | Read by                                                    |
+| -------------------------------------------------------- | ---------------------------------------------------------- |
+| `project.ReadRepo`                                       | `bootstrap/build.go`, for `cluster bootstrap`              |
+| `project.ReadSettings`, `ReadIngest`, `ReadCertificates` | `update`'s steps, and `ReadSettings` in `project/admin.go` |
+| `project.ReadRetention`, through `entail.ReadPeriods`    | `update`'s steps                                           |
 
 These stay: `update`'s readers of old layouts, `check.d/trust-roots.sh`, and the module.
 

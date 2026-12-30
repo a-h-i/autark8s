@@ -130,6 +130,20 @@ func (s *Settings) KeyProblems(ssh, age bool) ([]string, error) {
 	return nil, topology.CheckSettings(s.raw, used...)
 }
 
+// Admins are the admins' names, sorted. Nothing of the file is judged, so that an admin can be named for a repair.
+func (s *Settings) Admins() ([]string, error) {
+	keys, err := project.ParseAdminKeys(s.root)
+	return slices.Sorted(maps.Keys(keys.Admins)), err
+}
+
+// Retention is how long the telemetry of the clusters and of the hosts is kept.
+func (s *Settings) Retention() (clusters, hosts topology.Retention, err error) {
+	if err := s.uses("observability"); err != nil {
+		return nil, nil, err
+	}
+	return project.ParseRetention(s.root)
+}
+
 // AddAdmin gives the admin those of the keys it lacks, and returns them.
 func (s *Settings) AddAdmin(name string, given project.AdminKeys) (project.AdminKeys, error) {
 	parse, used := project.ParseAdminKeys, []string{"admins"}

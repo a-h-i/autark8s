@@ -18,4 +18,4 @@ custom:
   Title: |-
     The host commands refuse a fault in the settings they use.
   Action: |-
-    Run `autark8s check` and correct the files it names. Its `cluster-files` check names an `id` used twice.
+    Run `autark8s check` and correct the files it names.
