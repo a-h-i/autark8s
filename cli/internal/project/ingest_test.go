@@ -165,7 +165,7 @@ func TestSettingTheIngestStatesAllOfItAndKeepsComments(t *testing.T) {
 
 func TestAnIngestThatReadsAsAnotherTypeIsWrittenAsText(t *testing.T) {
 	for _, before := range []string{"", "observability: { ingest: { cluster: mon } }\n", "observability: { ingest: { cluster: 'mon' } }\n"} {
-		for _, name := range []string{"true", "null", "7", "1e3"} {
+		for _, name := range []string{"true", "null"} {
 			root := t.TempDir()
 			ingestFile(t, root, File, ingestZone+before)
 			if err := SetIngest(root, Ingest{Cluster: name}); err != nil {
@@ -175,6 +175,72 @@ func TestAnIngestThatReadsAsAnotherTypeIsWrittenAsText(t *testing.T) {
 				t.Errorf("%s after %q reads as %+v, %v", name, before, got, err)
 			}
 		}
+	}
+}
+
+const (
+	notAName  = " is not a cluster's name: lower-case letters, digits and dashes, starting with a letter"
+	notAHost  = " can't be the ingest: its default address starts with the cluster's name, and a part of a host name has at most 63 characters and ends in a letter or a digit"
+	otherName = "; name another with `autark8s observability set --cluster <name> [--url <url>]`, or, if no cluster needs Alloy or LGTM, drop the ingest with `autark8s observability unset`"
+)
+
+func TestTheIngestTakesOnlyANameAClusterCanHave(t *testing.T) {
+	long := strings.Repeat("a", 64)
+	for name, c := range map[string]struct {
+		ingest Ingest
+		want   string
+	}{
+		"a digit first":    {Ingest{Cluster: "1ci"}, `"1ci"` + notAName},
+		"a capital":        {Ingest{Cluster: "Mon_1"}, `"Mon_1"` + notAName},
+		"a dash last":      {Ingest{Cluster: "mon-"}, `"mon-"` + notAHost},
+		"64 letters":       {Ingest{Cluster: long}, `"` + long + `"` + notAHost},
+		"a url beside it":  {Ingest{"mon-", "https://o11y.example.net"}, `"mon-"` + notAHost},
+		"a good name":      {Ingest{Cluster: "mon"}, ""},
+		"63 letters":       {Ingest{Cluster: long[1:]}, ""},
+		"an outside url":   {Ingest{URL: "https://o11y.example.net"}, ""},
+		"a bad url beside": {Ingest{"mon", "http://o11y.example.net"}, "observability.ingest.url " + ingestRule},
+	} {
+		got := ""
+		if err := c.ingest.Check(); err != nil {
+			got = err.Error()
+		}
+		if got != c.want {
+			t.Errorf("%s: got %q, want %q", name, got, c.want)
+		}
+	}
+}
+
+func TestABadNameInTheFileIsRefusedWithTheWayOut(t *testing.T) {
+	for name, rule := range map[string]string{"1ci": notAName, "mon-": notAHost} {
+		root := t.TempDir()
+		ingestFile(t, root, File, ingestZone+"observability: { ingest: { cluster: "+name+" } }\n")
+		_, err := ReadIngest(root)
+		want := `autark8s.yaml: observability.ingest.cluster: "` + name + `"` + rule + otherName
+		if err == nil || err.Error() != want {
+			t.Errorf("%s: got %v, want %s", name, err, want)
+		}
+	}
+}
+
+func TestAnEmptyClusterOfTheIngestIsForAPersonToCorrect(t *testing.T) {
+	root := t.TempDir()
+	ingestFile(t, root, File, ingestZone+"observability: { ingest: { cluster: '' } }\n")
+	_, err := ReadReplacedIngest(root)
+	if want := "autark8s.yaml: observability.ingest.cluster: must be a string that is not empty; correct it by hand"; err == nil || err.Error() != want {
+		t.Errorf("got %v, want %s", err, want)
+	}
+}
+
+func TestAnIngestThatCannotBeOneIsNotWritten(t *testing.T) {
+	const before = ingestZone + "observability: { ingest: { cluster: mon } } # mine\n"
+	root := t.TempDir()
+	ingestFile(t, root, File, before)
+	err := SetIngest(root, Ingest{Cluster: "mon-"})
+	if want := `"mon-"` + notAHost; err == nil || err.Error() != want {
+		t.Errorf("got %v, want %s", err, want)
+	}
+	if got, err := os.ReadFile(filepath.Join(root, File)); err != nil || string(got) != before {
+		t.Errorf("the file changed: %v\n%s", err, got)
 	}
 }
 

@@ -96,6 +96,31 @@ func pseudoTerminal(t *testing.T) (*os.File, *os.File) {
 	return master, terminal
 }
 
+func TestARemovalIsAskedAboutOnlyAtATerminal(t *testing.T) {
+	_, terminal := pseudoTerminal(t)
+	file, err := os.Create(filepath.Join(t.TempDir(), "file"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer file.Close()
+	stdin := os.Stdin
+	t.Cleanup(func() { os.Stdin = stdin })
+	for _, tc := range []struct {
+		name          string
+		stdin, stderr *os.File
+		asks          bool
+	}{
+		{"both", terminal, terminal, true},
+		{"stdin is a file", file, terminal, false},
+		{"stderr is a file", terminal, file, false},
+	} {
+		os.Stdin = tc.stdin
+		if input := terminalInput(tc.stderr); (input != nil) != tc.asks {
+			t.Errorf("%s: input %v", tc.name, input)
+		}
+	}
+}
+
 func TestInterruptRemoval(t *testing.T) {
 	if os.Getenv("AUTARK8S_TEST_REMOVE") == "1" {
 		os.Args = []string{"autark8s-dev", "server", "rm", "srv-abcd"}

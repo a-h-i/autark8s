@@ -94,7 +94,7 @@ flowchart LR
 
 ## Names
 
-Built: [the project model](../../the-project-model.md#names-of-clusters-hosts-and-vswitches). The settings' cluster names are iteration 3.
+Built: [the project model](../../the-project-model.md#names-of-clusters-hosts-and-vswitches).
 
 ### A cluster that runs under a refused name
 
@@ -134,7 +134,6 @@ Each pull request that makes a shared read stricter brings the narrower read for
 
 | Lands with             | Still works                                                                                 | Still refused                                                                                                                       |
 | ---------------------- | ------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------- |
-| 3: names in settings   | `observability set` and `unset` on a file that holds `1ci`                                  | `set` to a new bad name; `unset` while a cluster still runs Alloy or LGTM                                                           |
 | 4: the cluster's shape | `host remove` when a cluster has a misspelt field it does not need                          | `host remove` when a cluster's hosts or VMs can't be read                                                                           |
 | 4: the host's shape    | `host pull` and `host remove` on a host with a misspelt `region`                            | `host pull` without a usable address                                                                                                |
 | 4: the vSwitch's shape | The refresh in `hetzner vswitch sync` while another vSwitch has a bad subnet                | The same refresh when a subnet of its own has no address or no mask: it needs both to keep the order, which sets the routing tables |
@@ -142,7 +141,7 @@ Each pull request that makes a shared read stricter brings the narrower read for
 | 4: references          | `host remove` while another cluster lists a host with no file                               | `host remove` for a host with no file                                                                                               |
 | 4: conflicts           | The refresh in `hetzner vswitch sync` while two clusters share an ID                        | The same refresh when its own ID or VLAN is another vSwitch's                                                                       |
 
-`observability set` and `unset` both read the old ingest first ([observability.go:103](https://github.com/a-h-i/autark8s/blob/b255d1f3/cli/autark8s/cmd/observability/observability.go#L103)). So the narrower read takes the old value as it stands, only to show it. The new value, the DNS settings and the plan of every cluster are checked in full. This is only for the ingest `set` replaces: an unknown section still blocks `set`, and not `unset`.
+An unknown section of `autark8s.yaml` still blocks `observability set`, and not `unset`.
 
 ## A finding
 
@@ -256,15 +255,14 @@ Each is proven with the built CLI on a throwaway copy of the reference project, 
 | --- | -------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------- |
 | 1   | One name and identity rule       | Built                                                                                                                                                                                                    | Nothing                |
 | 2   | Starters write valid files       | Built                                                                                                                                                                                                    | 1                      |
-| 3   | Cluster names in `autark8s.yaml` | `observability set --cluster 1ci` is refused instead of advising a `cluster add` that fails. An old setting gets a message with the way out, and `check` refuses it                                      | 1                      |
+| 3   | Cluster names in `autark8s.yaml` | Built                                                                                                                                                                                                    | 1                      |
 | 4   | Checked reads                    | The refusals above, and the warning line on stderr. `check` also lists references and conflicts, so it can fail where it passed. A project with such a problem stops syncing, and a release note says so | 1, 3                   |
 | 5   | Merges that keep behaviour       | Nothing                                                                                                                                                                                                  | 1, and 4 for its reads |
 | 6   | Settings readers                 | Nothing                                                                                                                                                                                                  | 4                      |
 
 1. **One name and identity rule** is built.
 2. **Starters write valid files** is built: [the project model](../../the-project-model.md#files-the-commands-start).
-3. **Cluster names in `autark8s.yaml`.** The ingest's cluster and the keys of `clusters` follow the rule of iteration 1. Naming a cluster that does not exist yet still works.
-   - **Watch:** a cluster called `1ci` may exist and run: only `check` and the host plays refuse its file today. No message says that it can't.
+3. **Cluster names in `autark8s.yaml`** is built: [the project model](../../the-project-model.md#where-autark8syaml-names-a-cluster).
 4. **Checked reads,** one rule per pull request. Each brings its refusal in every command that uses the rule, its line in `check`, and its row of [the repairs](#repairs-land-with-the-refusal):
    1. **The shape of a cluster file.** It also brings the warning line, `cluster-files` saying a refusal once, and `host remove` reading the hosts and VMs of every cluster before it runs `tofu`.
    2. **The shape of a host file.**
@@ -298,7 +296,7 @@ The first six and the twelfth answer the independent review of this plan. The la
 8. **A host play keeps using the whole project,** because the inventory it builds holds every host, cluster and vSwitch, and the settings ([inventory.go:26](https://github.com/a-h-i/autark8s/blob/b255d1f3/cli/internal/ansible/inventory.go#L26)). A smaller inventory would be a change of its own.
 9. **Tab and `check` print no warning line.** Tab offers nothing it can't read, and `check` lists the findings themselves.
 10. **The grammar of a name stays as it is.** The topology schemas allow a name that ends in a dash or is longer than 63 characters, and a cluster may have one. The ingest's cluster must also be a DNS label, as today, because it becomes a host name.
-11. **An old refused name in `autark8s.yaml` is corrected by a person, not by `update`.** The message gives the key, the rule and the way out: `autark8s observability set --cluster <name>` or `observability unset` for the ingest, a hand edit for `clusters.<name>`. This holds only because iteration 3 lets both commands past the old name.
+11. **Built:** an old refused name in `autark8s.yaml` is corrected by a person, not by `update`.
 12. **A command that takes a fact from every file of a folder refuses a wrong name in any of them.** The cost is that one such file stops every `cluster add`, and every `cluster sync` when it is a vSwitch. The alternative, to take the ID or the VLAN and leave the name, is what the maintainer's decision on files that say another name rules out.
 13. **Built:** what Tab does with a wrong name.
 14. **Built:** what `check` prints for a wrong name.
