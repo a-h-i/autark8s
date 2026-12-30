@@ -39,8 +39,14 @@ A change to the dev platform's own code is proven on a source build ([live-proof
 A build with `--local` ([Build and check a unit](../../packaging/README.md#build-and-check-a-unit)) goes over the published package with the same version, and `dnf upgrade` leaves it there. On a shared machine, tell the other sessions when you install one, and put the published package back when the trial is over:
 
 ```sh
-sudo dnf remove autark8s-dev
-sudo dnf install autark8s-dev
+sudo dnf --refresh downgrade autark8s-dev
 ```
 
-The removal takes every user's root out of the system trust store ([Remove it](../../dev-platform/README.md#remove-it)), so remove your namespaces first.
+A package tried before its release, such as CI's build of the release's pull request, has the published version itself. Once that is published, put it in place with:
+
+```sh
+sudo dnf --refresh reinstall autark8s-dev
+```
+
+- **Every user's root stays in the system trust store,** and servers and services run on. `dnf remove` would take the roots out ([Remove it](../../dev-platform/README.md#remove-it)).
+- **Both restart the network daemon and each user's engine,** as an upgrade does.
