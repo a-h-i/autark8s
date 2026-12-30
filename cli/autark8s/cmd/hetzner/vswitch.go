@@ -40,14 +40,14 @@ func switchCommand() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			return hetzner.SwitchStatus(cmd.Context(), root, args[0], cmd.OutOrStdout())
+			return hetzner.SwitchStatus(cmd.Context(), root, args[0], cmd.OutOrStdout(), cmd.ErrOrStderr())
 		},
 	})
 	var sync, cancel bool
 	reconcile := &cobra.Command{
 		Use:               "sync <name>",
 		Short:             "Preview creation, local refresh and exact membership",
-		Long:              "Apply saves confirmed Robot fields, then queues additions before removals without waiting for readiness. All extra servers are removed, even unmanaged ones. An empty cluster map disconnects everyone. Check status after applying.",
+		Long:              "Apply saves confirmed Robot fields, writing the file anew so its spacing, comments and order may change, then queues additions before removals without waiting for readiness. All extra servers are removed, even unmanaged ones. An empty cluster map disconnects everyone. Check status after applying.",
 		Example:           "  autark8s hetzner vswitch sync blue\n  autark8s hetzner vswitch sync blue --apply",
 		Args:              cobra.ExactArgs(1),
 		ValidArgsFunction: completion.Names(completion.SyncableSwitch),
@@ -56,7 +56,7 @@ func switchCommand() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			return hetzner.SyncSwitch(cmd.Context(), root, args[0], cmd.OutOrStdout(), sync)
+			return hetzner.SyncSwitch(cmd.Context(), root, args[0], cmd.OutOrStdout(), cmd.ErrOrStderr(), sync)
 		},
 	}
 	reconcile.Flags().BoolVar(&sync, "apply", false, "apply the displayed changes without prompting")
@@ -72,7 +72,7 @@ func switchCommand() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			return hetzner.DeleteSwitch(cmd.Context(), root, args[0], cmd.OutOrStdout(), cancel)
+			return hetzner.DeleteSwitch(cmd.Context(), root, args[0], cmd.OutOrStdout(), cmd.ErrOrStderr(), cancel)
 		},
 	}
 	remove.Flags().BoolVar(&cancel, "apply", false, "cancel immediately and remove the unchanged declaration after confirmation")
