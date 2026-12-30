@@ -4,7 +4,7 @@ Status: draft
 
 ## 1. What changes for an adopter
 
-Today a cluster that spans hosts, or takes a public address, needs a Hetzner vSwitch. After this, its machines only need to reach each other over IP.
+Today a cluster that spans hosts, or takes a public address, needs a Hetzner vSwitch. After this, its machines only need to reach each other over IP. Clusters with bare metal are always on a mesh here, never on a vSwitch.
 
 | Shape                                  | Today         | After                       |
 | -------------------------------------- | ------------- | --------------------------- |
@@ -115,8 +115,10 @@ flowchart LR
   pool --> svc2
 ```
 
-- **Services share the IPs by port:** the Gateway on 443, git over SSH on 22.
+- **Services share the IPs by port:** the Gateway on 443, git over SSH on 22. Cilium allows it only between Services with the same `externalTrafficPolicy`, and under `Local` only when they select the same pods. So these Services use `Cluster`.
+- **The price of `Cluster`: a pod sees a node's address, not the client's.** Direct server return keeps the client's address on a vSwitch, and can't here, because the reply would leave by another machine. A Gateway that must see its clients uses `Local`, with a proxy on every worker that receives an IP, and shares its IPs with no other Service.
 - **A Service that lists its own IPs keeps them,** in Cilium's annotation `lbipam.cilium.io/ips`. Two Services that want the same port both do this.
+- **The policy marks the lists it writes,** so that it can write them again when the cluster's IPs change, and leaves a user's own list alone. It acts only when a Service is written, so something has to write existing Services again after a change ([question 5](questions.md)). The Gateway's own Service needs no policy: autark8s sets its list where it configures the Gateway.
 - **On a vSwitch** a labelled Service gets one free address, as today.
 
 ## 5. What the topology says
@@ -159,35 +161,14 @@ node_pools:
 
 All parts move together, one wave at a time. A wave takes every part one step further, and no part starts the next wave before all have finished this one. So a choice in one part meets the other two while it is still cheap to change.
 
-```mermaid
-flowchart TB
-  subgraph w0 ["Wave 0: the test"]
-    t0["All parts at once<br>throwaway code"]
-  end
-  subgraph w1 ["Wave 1: it works"]
-    m1["Mesh 1"]
-    a1["Addresses 1"]
-    b1["Bare metal 1"]
-  end
-  subgraph w2 ["Wave 2: it survives"]
-    m2["Mesh 2"]
-    a2["Addresses 2"]
-    b2["Bare metal 2"]
-  end
-  subgraph w3 ["Wave 3: others can run it"]
-    m3["Mesh 3"]
-    a3["Addresses 3"]
-    b3["Bare metal 3"]
-  end
-  w0 --> w1 --> w2 --> w3
-```
-
 | Wave                 | Mesh                                         | Public addresses                                     | Bare metal                                                |
 | -------------------- | -------------------------------------------- | ---------------------------------------------------- | --------------------------------------------------------- |
 | 0. The test          | Cilium works over it; its cost is measured   | An IP reaches a Service on both kinds of machine     | A Talos machine is in the same cluster                    |
 | 1. It works          | A cluster on two hosts, made by the commands | One IP on one machine of each kind reaches a Service | One worker joins, installed by hand                       |
 | 2. It survives       | A machine joins and leaves, a node moves     | IPs on several machines; a worker or a machine dies  | A control plane; a machine is upgraded, lost and replaced |
 | 3. Others can run it | Keys are replaced, faults are visible, docs  | Every way a provider delivers an IP, docs            | Installed by a command, encrypted, monitored, docs        |
+
+**Wave 1 ends in one proof that all parts share:** the mesh first, then a bare-metal worker in it, then one Gateway that answers on an IP of each kind of machine.
 
 **A wave is finished when every shape still works,** in one run on the dev platform:
 

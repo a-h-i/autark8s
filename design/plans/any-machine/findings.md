@@ -16,11 +16,13 @@ Read on 2026-12-29 and 2026-12-30. Nothing here has been run.
 - **An announcement policy selects nodes and Services, not addresses; a pool selects Services, not nodes.** [l2announcement_types.go](https://github.com/cilium/cilium/blob/v1.20.6/pkg/k8s/apis/cilium.io/v2alpha1/l2announcement_types.go), [lbipam_types.go](https://github.com/cilium/cilium/blob/v1.20.6/pkg/k8s/apis/cilium.io/v2/lbipam_types.go)
 - **A Service stays reachable where it isn't announced.** The docs say so as a warning about the interface selector. [l2-announcements.rst](https://github.com/cilium/cilium/blob/v1.20.6/Documentation/network/l2-announcements.rst)
 - **A Service gets one IPv4 address by itself, and several when it lists them** in `lbipam.cilium.io/ips`. Services with the same sharing key share addresses when their ports differ; across namespaces both must allow it. [lb-ipam.rst](https://github.com/cilium/cilium/blob/v1.20.6/Documentation/network/lb-ipam.rst), [lbipam.go](https://github.com/cilium/cilium/blob/v1.20.6/operator/pkg/lbipam/lbipam.go#L1003-L1030)
+- **Services share an address only with the same `externalTrafficPolicy`,** and under `Local` only with the same, non-empty selector. [service_store.go](https://github.com/cilium/cilium/blob/v1.20.6/operator/pkg/lbipam/service_store.go#L88-L140) Envoy Gateway makes its Service `Local` unless told otherwise (`kubernetes/controllers/envoy-gateway/crds.yaml`).
+- **NodePorts answer on the addresses `nodePort.addresses` names;** left out, on one address of each device, preferably a private one. [values.yaml](https://github.com/cilium/cilium/blob/v1.20.6/install/kubernetes/cilium/values.yaml#L2610-L2620)
 
 ## Kubernetes and Linux
 
-- **`MutatingAdmissionPolicy` is on by default from Kubernetes 1.36.** [kube_features.go](https://github.com/kubernetes/kubernetes/blob/v1.37.0/pkg/features/kube_features.go)
-- **A route with several next hops can skip one whose neighbour doesn't answer,** with `net.ipv4.fib_multipath_use_neigh`, off by default. It sees a dead VM, not a broken service in it. [ip-sysctl.rst](https://github.com/torvalds/linux/blob/v7.0/Documentation/networking/ip-sysctl.rst)
+- **`MutatingAdmissionPolicy` is on by default from Kubernetes 1.36.** It acts on a write, and never on a Service that already exists. [kube_features.go](https://github.com/kubernetes/kubernetes/blob/v1.37.0/pkg/features/kube_features.go)
+- **A route with several next hops can skip one whose neighbour is known to be gone,** with `net.ipv4.fib_multipath_use_neigh`, off by default. A neighbour the kernel has no entry for counts as reachable, so a dead VM can still be chosen. It never sees a broken service in a live VM. [fib_semantics.c](https://github.com/torvalds/linux/blob/v7.0/net/ipv4/fib_semantics.c#L2138-L2163)
 
 ## Providers
 

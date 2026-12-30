@@ -8,13 +8,13 @@
 
 ## What it touches
 
-| Where            | What changes                                                                                                                                     |
-| ---------------- | ------------------------------------------------------------------------------------------------------------------------------------------------ |
-| The topology     | A host file says it runs Talos; a node on it has no sizes. Commands for hypervisors refuse such a machine and say why                            |
-| Talos's config   | The mesh, the machine's own network, its disks. It has no way-out network: its default route is its own                                          |
-| Talos's firewall | The machine is on the internet with no host before it: WireGuard is open, and on a control plane 6443 and 50000                                  |
-| Cilium's values  | They name the VMs' network cards today, `enp+`; a machine has others, and its node address is on WireGuard                                       |
-| The API name     | A bare-metal control plane answers for itself, with its own A record. The hosts' API proxies count it among the control planes they fall back on |
+| Where            | What changes                                                                                                                                                                                                                                                                        |
+| ---------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| The topology     | A host file says it runs Talos; a node on it has no sizes. Commands for hypervisors refuse such a machine and say why                                                                                                                                                               |
+| Talos's config   | The mesh, the machine's own network, its disks. It has no way-out network: its default route is its own                                                                                                                                                                             |
+| Talos's firewall | The machine is on the internet with no host before it: WireGuard is open, and on a control plane 6443 and 50000                                                                                                                                                                     |
+| Cilium's values  | They name the VMs' network cards today, `enp+`; a machine has others, and its node address is on WireGuard. NodePorts answer on node addresses only (`nodePort.addresses`): Cilium takes a NodePort's traffic before Talos's firewall sees it, and here a card has a public address |
+| The API name     | A bare-metal control plane answers for itself, with its own A record. The hosts' API proxies count it among the control planes they fall back on                                                                                                                                    |
 
 ## Iterations
 

@@ -37,6 +37,7 @@
 ### Today's label, and no names
 
 - **Decided (the maintainer, 2026-12-30):** a Service asks with `autark8s.org/public-address: "true"`, as today, and gets all of its cluster's IPs. One that lists IPs in `lbipam.cilium.io/ips` keeps those.
+- **To be confirmed (the maintainer):** these Services use `externalTrafficPolicy: Cluster`, so that they can share IPs, and pods don't see the client's address.
 - **Why:** existing clusters and manifests stay as they are, and a chart's `LoadBalancer` Service takes no public port by accident.
 - **Rejected:** Services that autark8s generates for each machine, because users write their own. Named sets of IPs, because Cilium's annotation already covers two Services on one port. No label at all, because it changes what runs today.
 
