@@ -11,15 +11,16 @@ Iteration 10 of [the plan](../design.md#10-retention-stated-in-the-project). Wha
 
 ## What each command does
 
-No command and no flag is new. What the design leaves open here is under [Choices open](#choices-open).
+No command and no flag is new. What the design left open here is under [Choices made](#choices-made).
 
-| Command                                                                                           | The periods of every cluster that runs LGTM        | Writes              |
-| ------------------------------------------------------------------------------------------------- | -------------------------------------------------- | ------------------- |
-| `cluster sync` of any cluster, `cluster signal add` and `remove`, `observability set` and `unset` | brought in line with what is stated                | as today, on a yes  |
-| `cluster sync --files-only`, `cluster add`                                                        | the same                                           | as today, at once   |
-| `cluster component add <ingest> app:lgtm`                                                         | made                                               | as today, at once   |
-| `cluster sync --check`, `autark8s check`                                                          | compared; fails and names each file that is behind | nothing             |
-| `autark8s update` to v0.3.0                                                                       | made, with the 14 days of a cluster `ci`           | as each update step |
+| Command                                                                                           | The periods of every cluster that runs LGTM                                   | Writes              |
+| ------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------- | ------------------- |
+| `cluster sync` of any cluster, `cluster signal add` and `remove`, `observability set` and `unset` | brought in line with what is stated                                           | as today, on a yes  |
+| `cluster sync --files-only`, `cluster add`                                                        | the same                                                                      | as today, at once   |
+| `cluster component add <ingest> app:lgtm`                                                         | made                                                                          | as today, at once   |
+| `cluster component add <cluster> app:arc-runners`                                                 | the cluster's topology file gets its periods, and the rest is brought in line | as today, at once   |
+| `cluster sync --check`, `autark8s check`                                                          | compared; fails and names each file that is behind                            | nothing             |
+| `autark8s update` to v0.3.0                                                                       | made, with the 14 days of a cluster `ci`                                      | as each update step |
 
 ## Scenarios
 
@@ -66,14 +67,14 @@ No command and no flag is new. What the design leaves open here is under [Choice
 
 A period is a Prometheus duration of 24 hours or more. `1.5d` is none. The other inputs are the builder's own tests, a period in the file of a single host among them.
 
-**★ 5. A period that becomes shorter is named before anything is written**
+**★ 5. A period that becomes shorter gets an info line**
 
 - **Given** `prod`, and `dev` with a period of logs of its own
 - **When** I make the change in the table, and sync
-- **Then** before it writes or asks, the command names each tenant the change shortens, the signal, the old and the new period, and says that older data is deleted for good once the change reaches the cluster
-- **And** when I say no, no file is different
+- **Then** an info line comes before the command's usual output. It names each tenant the change shortens, the signal, the old and the new period, and says that older data is deleted for good once the change reaches the cluster
+- **And** the command goes on as for any other change: `cluster sync` asks what it asks today, and a run without a prompt writes
 
-| In force for `prod`  | The change                                                         | Named                                |
+| In force for `prod`  | The change                                                         | The info line names                  |
 | -------------------- | ------------------------------------------------------------------ | ------------------------------------ |
 | 30 days, the default | 7 days for `prod`                                                  | `prod`, 30 to 7 days                 |
 | 30 days, the default | 7 days for the clusters                                            | `prod` and the others, but not `dev` |
@@ -110,23 +111,48 @@ A period is a Prometheus duration of 24 hours or more. `1.5d` is none. The other
 - **And** `ci` states 14 days of metrics and logs in its topology file, also when its Alloy is kept by hand, and the rest of that file is as I wrote it
 - **And** my patch is left in place, and named with the key that now states it
 
-## Choices open
+**9. The CI runners' starter gives its cluster shorter periods and no traces**
 
-The scenarios assume the recommendation of each.
+- **Given** the cluster `build`, which can take the CI runners
+- **When** I run `autark8s cluster component add build app:arc-runners`
+- **Then** its topology file is as the table says, the rest of the file is as I wrote it, and the command says what it changed there
+- **And** its files follow in the same run, so a sync afterwards changes nothing. A period this shortens gets the info line of scenario 5
 
-1. **Where the notes appear.** A signal the cluster does not send, and retention without effect: in sync and in `autark8s check`, which does not fail for them. The alternative, sync only, is quieter for a period stated early on purpose.
-2. **`autark8s check` does not name a shorter period** while the change is not committed: it has no "before". It fails only because the derived files are behind, and the sync it points to names the shorter period. The alternative is to compare with the last commit, which would make a check depend on git's history.
-3. **A run without a prompt names the shorter period first, then writes.** That is `--files-only`, `cluster add` and `--apply`. The files still have to be committed and pushed before anything is deleted. The alternative, to refuse without a flag, protects more and stops every script that syncs.
-4. **`observability set` and `unset` keep `retention`.** Today `set` states the whole ingest, and `unset` takes it out. The alternative, to drop retention with the ingest, would shorten periods in a stack that still runs.
-5. **A cluster named `hosts` is refused by check and sync when it states a period.** `cluster add` refuses the name already, but a file by hand passes, and its period would be the hosts'. The alternative is to refuse such a cluster always, which is cleaner and could stop a project that works today.
-6. **The update gives `ci` its 14 days wherever a cluster of the project runs LGTM,** not only when the ingest is a cluster of the project, as the design has it. An old stack beside an outside ingest has the platform's `ci` period too. The alternative keeps that data longer, 30 days in place of 14, and deletes nothing.
-7. **For a signal of `ci` that a person's own patch covers, the update writes no 14 days.** The file would state a period that is not in force. The alternative, to write it always, is simpler, and removing the patch later would then delete data down to 14 days.
-8. **A patch that replaces a period the platform no longer has in its files.** A JSON patch with `replace` on the tenant `hosts` or `ci`, or on the first audit rule, builds today and does not build afterwards, for want of its path. The empty maps don't help it. Recommended: the update stops, names the patch and the key that now states it, and goes on with `--continue`. The alternative, to only name it, leaves a project whose LGTM does not build.
-9. **Sync does not say when a person's patch hides a stated period,** but for scenario 7. Its message about a shorter period speaks of what is stated, so with a patch in place it may name a deletion that does not happen. The alternative is to look for such patches at every sync, as the update does once.
+| The file has under `telemetry`                                | Afterwards                                                     |
+| ------------------------------------------------------------- | -------------------------------------------------------------- |
+| `signals: [metrics, logs, audit]`, as `cluster add` writes it | the same signals, and 14 days of metrics and of logs           |
+| `signals: [metrics, logs, traces]`                            | `signals: [metrics, logs]`, and 14 days of metrics and of logs |
+| 60 days of logs                                               | still 60 days of logs, and 14 days of metrics                  |
+
+- **When** I add traces or change a period later, and run the same command again
+- **Then** nothing changes, as the cluster has the component already
+- **When** I take the component out of the cluster
+- **Then** `telemetry` stays as it is
+
+## Choices made
+
+The maintainer approved these on 2026-12-30.
+
+1. **The notes appear in sync and in `autark8s check`,** which does not fail for them: a signal the cluster does not send, and retention without effect.
+   - Not taken: sync only, which is quieter for a period stated early on purpose.
+2. **`autark8s check` does not name a shorter period** while the change is not committed: it has no "before". It fails only because the derived files are behind, and the sync it points to prints the info line.
+   - Not taken: to compare with the last commit, which would make a check depend on git's history.
+3. **`observability set` and `unset` keep `retention`,** though `set` states the whole ingest and `unset` takes it out.
+   - Not taken: to drop retention with the ingest, which would shorten periods in a stack that still runs.
+4. **A cluster named `hosts` is refused by check and sync when it states a period.** `cluster add` refuses the name already, but a file by hand passes, and its period would be the hosts'.
+   - Not taken: to refuse such a cluster always, which could stop a project that works today.
+5. **The update gives `ci` its 14 days wherever a cluster of the project runs LGTM.** An old stack beside an outside ingest has the platform's `ci` period too.
+   - Not taken: only when the ingest is a cluster of the project, which would keep that data 30 days.
+6. **For a signal of `ci` that a person's own patch covers, the update writes no 14 days.** The file would state a period that is not in force.
+   - Not taken: to write it always. Removing the patch later would then delete data down to 14 days.
+7. **The update stops on a patch that would no longer build,** names it and the key that now states the period, and goes on with `--continue`. That is a JSON patch with `replace` on the tenant `hosts` or `ci`, or on the first audit rule: the platform no longer has that path, and the empty maps don't help.
+   - Not taken: to only name it, which leaves a project whose LGTM does not build.
+8. **Sync does not say when a person's patch hides a stated period,** but for scenario 7. Its info line speaks of what is stated, so with a patch in place it may name a deletion that does not happen.
+   - Not taken: to look for such patches at every sync, as the update does once.
 
 ### Approved tests that this iteration makes wrong
 
-Your yes changes these too. They were found by reading, not by a run. The specification agent changes them together with the new acceptance tests, not the builder.
+The approval covers these too. They were found by reading, not by a run. The specification agent changes them together with the new acceptance tests, not the builder.
 
 - **`tenants-update-acceptance`** compares all that the ingest's cluster applies before and after the update, but for the tenants. Its project has a cluster `ci` and LGTM, so the 14 days of `ci` appear there. The comparison leaves the periods out, and scenario 8 compares those in force.
 - **`ingest-update-acceptance`, "a cluster with no Alloy entries gets nothing written, and still runs no Alloy",** holds that the topology file of `ci` gains only its certificates in v0.3.0. It also gains its 14 days.
@@ -154,7 +180,8 @@ With the pinned `kustomize`, `flux-operator` and `yq`, at `68680770`. The input 
 | 4 to 6   | Not run: the keys do not exist. Three of today's tenant tests ran on the helpers these need: a cluster added, one that goes, and an ingest that moves away from LGTM. They pass                                                                                                    |
 | 7        | A JSON patch that adds `prod` builds with the empty maps, in Mimir and in Loki; for Mimir it fails without them. For Mimir, laid over the rendered values it wins. Patches of the three default periods build. The patches of the audit rules and of Tempo's defaults were not run |
 | 8        | One test of `tenants-update-acceptance` ran on a v0.2 project with LGTM, and passes. It is the shape needed                                                                                                                                                                        |
-| Choice 8 | `replace` on the hosts' period in Mimir and in Loki, and on the first audit rule, builds today and fails with the empty maps                                                                                                                                                       |
+| 9        | Not run. The tests of today add LGTM through the same command, and change the signals of a cluster through `cluster signal`                                                                                                                                                        |
+| Choice 7 | `replace` on the hosts' period in Mimir and in Loki, and on the first audit rule, builds today and fails with the empty maps                                                                                                                                                       |
 
 **What does not exist yet, and comes with the acceptance tests:**
 
@@ -167,7 +194,7 @@ All run on files. They read the periods in force, not the names of the derived f
 
 | Scenarios | File                                                           | Level                                                                                        |
 | --------- | -------------------------------------------------------------- | -------------------------------------------------------------------------------------------- |
-| 1 to 7    | `cli/autark8s/cmd/retention_acceptance_test.go`                | Go, through the CLI: its output and files, and the offline render where a period is in force |
+| 1 to 7, 9 | `cli/autark8s/cmd/retention_acceptance_test.go`                | Go, through the CLI: its output and files, and the offline render where a period is in force |
 | 8         | `mise-tasks/tests/manage-projects/retention-update-acceptance` | bats, with the updater and the v0.2 project with LGTM, then the render                       |
 
 **The fixture and the reference project.** `fixture-projects/forgejo` states the 14 days of `ci` in the builder's change, and a case of scenario 1 holds that today's periods are in force there. `examples/reference` is on v0.2.5, whose CLI does not know the key, so it gets the 14 days from its own `autark8s update` in the pull request the release opens. No test here can show that earlier.
@@ -192,7 +219,8 @@ Each is looked at on the dev platform's `full` stage (`tests/e2e/run full`), in 
 ## Shown at acceptance
 
 1. A project that states a default, a cluster's own periods and an audit period: each command, its output, and the periods in force.
-2. The message for a shorter period, and for a cluster that is gone.
+2. The info line for a shorter period, and for a cluster that is gone.
 3. The `full` stage's result, with what each store reports.
 4. A v0.2 project before and after the update: the periods in force for every tenant, side by side.
-5. The tenant runbook without its patches of three stores, and the release note.
+5. A cluster that gets the CI runners: the command's output, and its topology file before and after.
+6. The tenant runbook without its patches of three stores, and the release note.

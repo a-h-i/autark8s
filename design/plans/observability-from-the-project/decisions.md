@@ -71,9 +71,20 @@ The decisions behind [a cluster's Alloy](../../observability/observability.md#wh
 ### A period is any Prometheus duration, and none is forever
 
 - **Decided (maintainer, 2026-12-30):** a period is any Prometheus duration (`48h`, `2d`, `4w`, `1y`), and is written to the stores in the unit the person used. Only Tempo's default is turned into hours, when its unit is one Tempo does not read there. Two periods are compared as durations, so `48h` and `2d` are equal. The platform's defaults stay spelled as they are.
-- **Decided (lead, 2026-12-30), to be confirmed by the maintainer:** a period is at least `24h`, for every signal and tenant. Zero is refused with the rest.
+- **Decided (lead, 2026-12-30; approved by the maintainer the same day):** a period is at least `24h`, for every signal and tenant. Zero is refused with the rest.
 - **Why:** Mimir and Loki read Prometheus durations, and so does Tempo for a tenant, so the unit is up to the operator. Loki refuses an audit rule under 24 hours, and one floor is simpler than one for each store. The stores disagree on zero: forever in Mimir and Loki, and in Tempo a default of zero deletes every finished block. Tempo and Loki's audit rule have no value for forever.
 - **Rejected:** whole days only, or `<n>d` only. The maintainer turned it down: it was offered as a limit the stores do not have. `0` for forever, written as a hundred years where a store has no such value. The maintainer first asked for it and dropped it after the design's review.
+
+### A shorter period is an info line
+
+- **Decided (maintainer, 2026-12-30):** a command that shortens a period says so in an info line, and then does what it does for any other change. It never refuses for that, and asks nothing of its own.
+- **Why:** cutting retention, and the data with it, is a valid thing to want.
+- **Rejected:** refusing without a flag, which would stop every script that syncs.
+
+### The CI runners' starter states its periods
+
+- **Decided (maintainer, 2026-12-30):** adding `app:arc-runners` to a cluster writes 14 days of metrics and logs into its topology file, where the file states none, and takes `traces` out of its signals. The platform still names no cluster, and the update still goes by the name `ci` for projects of today.
+- **Why:** a new project that takes the CI starter gets the periods the platform gave a cluster `ci`, stated where a person sees and changes them.
 
 ### Traces can be overridden for a cluster
 

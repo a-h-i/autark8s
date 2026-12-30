@@ -73,16 +73,22 @@ What the values say:
 
 - **The platform names no cluster:** the `ci` override goes. `hosts` is a tenant like any other, whose default is a year.
 - **A tenant gets an audit rule of its own only when its audit period differs from `clusters`'.** With the same period it reads the default rule, and so does a person's patch of that rule.
-- **A period that becomes shorter is named by sync** before anything is written: the tenant, the signal, the old and the new period, and that data older than the new one is deleted for good once the change reaches the cluster. A cluster whose topology file is gone falls to `clusters`' periods, and is named the same way.
+- **A period that becomes shorter gets an info line,** printed before the command's usual output: the tenant, the signal, the old and the new period, and that data older than the new one is deleted for good once the change reaches the cluster. It never refuses, and asks nothing of its own. A cluster whose topology file is gone falls to `clusters`' periods, and gets the same line.
 - **An ingest outside the project** changes nothing about this: the periods are derived for every cluster of the project that runs LGTM, whatever `observability.ingest` says. In a project where no cluster runs LGTM nothing is derived. The commands then warn that the stated retention has no effect here and refuse nothing, as a project may apply it elsewhere itself.
+
+**For a cluster that gets the CI runners,** by `autark8s cluster component add <cluster> app:arc-runners`:
+
+- **Its topology file gets `retention: { metrics: 14d, logs: 14d }`,** each only when the file does not state that signal, and `traces` leaves its `signals`. A file that states no `signals` still states none. The output says both.
+- **The files that follow are derived in the same run,** its Alloy and the periods, as after `cluster signal remove` and a sync.
+- **It happens once,** when the component is added. Adding it again, or taking it out, changes nothing in `telemetry`.
 
 **For a project of today,** in the v0.3.0 update:
 
-- A cluster named `ci` gets `retention: { metrics: 14d, logs: 14d }` in its topology file when the project has an ingest of its own, which is what the platform gave it ([#1905](https://github.com/a-h-i/autark8s/issues/1905)). That holds for a cluster whose Alloy is kept by hand too.
+- A cluster named `ci` gets `retention: { metrics: 14d, logs: 14d }` in its topology file wherever a cluster of the project runs LGTM, which is what the platform gave it ([#1905](https://github.com/a-h-i/autark8s/issues/1905)). That holds for a cluster whose Alloy is kept by hand too.
 - A person's own patch of a period is named, with the key that now states it. It is left in place.
 - The periods are derived in the same step, for every cluster that runs LGTM, so the hosts' year is never missing between the release and the first sync.
 
-- **Shown by:** on the `full` stage, a HelmRelease waits for its ConfigMap and then upgrades, a changed period reaches the store without waiting for the interval, and each store reports the stated periods for the default, for `hosts` and for a cluster with its own, traces among them, with no pod restarted by hand. Sync names a shorter period before it writes. The reference project and the fixtures keep today's periods in force for every tenant; their cluster `ci` states its 14 days.
+- **Shown by:** on the `full` stage, a HelmRelease waits for its ConfigMap and then upgrades, a changed period reaches the store without waiting for the interval, and each store reports the stated periods for the default, for `hosts` and for a cluster with its own, traces among them, with no pod restarted by hand. Sync prints the info line for a shorter period. On files, a cluster that gets `app:arc-runners` states its 14 days and sends no traces. The reference project and the fixtures keep today's periods in force for every tenant; their cluster `ci` states its 14 days.
 - **Watch:**
   - **Loki:** a tenant with an audit rule of its own no longer reads the default rules. When one is needed and a person patched the default rules, sync and the update name the patch and stop. A rule's period is a day or more ([findings](findings.md#retention-in-the-three-stores)).
   - **Tempo:** a tenant's override does not merge with the defaults, so the template repeats the platform's defaults for it. A person's own patch of those defaults would not reach a cluster that states `traces`: sync names it. This path has no call site or test in the repo today.
@@ -95,6 +101,7 @@ What the values say:
   - **Less than `24h` is refused,** by `autark8s check` and the commands. A schema can hold the form of a duration, not this floor. Loki does not start with a shorter audit rule. Zero means forever in Mimir and Loki, and in Tempo it deletes every finished block.
   - **Restarts:** a changed default restarts the store's pods, and so does any tenant's period in Tempo; a tenant's period in Mimir and Loki does not. The derived defaults are spelled as the platform spells them (`30d`, `720h`, `336h`), so a project that states nothing restarts nothing. A default written in another unit is another text, and restarts them too.
   - **A cluster's `telemetry` allows only `signals` today, and requires it:** the schema, the reader, the signal editor and the v0.2.4 update step all assume it. The editor's check that nothing else changed leaves all of `telemetry` out.
+  - **`cluster component add` edits no topology file today,** and derives files for `app:lgtm` only. The signal editor changes a file in place, and needs the same for `retention`. A cluster's own traces filter can keep `traces` from leaving, as in `cluster signal remove`: the command then stops before it writes anything.
   - A cluster named `hosts` is refused by `cluster add` alone, and would share the hosts' tenant.
   - Nothing on the `full` stage is old enough to be deleted. That a shorter period deletes is read in the stores' source, not seen.
 
