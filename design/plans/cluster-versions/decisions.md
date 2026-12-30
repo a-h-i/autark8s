@@ -43,6 +43,13 @@
 - **Why:** adopters know it, and [the procedure](../../../docs/procedures/upgrade-talos.md) tells them to apply one node at a time.
 - **Rejected:** a refusal in sync of a plan that changes a running node's Talos image, a rule by case of the kind taken out of sync. And `ignore_changes = [image]` now, by itself (recommended by the line lead and the tech lead): it makes a plain sync harmless, but today's procedure stops working, and it would have to be rewritten to `talosctl upgrade` by hand before the command's checks exist.
 
+### Sync learns of an unfinished upgrade from the cluster, never from a marker
+
+- **Decided (maintainer, 2026-12-30):** `cluster sync` keeps no marker of an upgrade it started. Where it cannot tell today that an upgrade is unfinished (a stop at the last kubelet or at the manifests leaves every machine config on the file's version), it will ask the cluster: the versions the kubelets report, and what else of an upgrade can be read from it. That is built with the Talos upgrade, which needs the same. Until then the message after a stop names `autark8s cluster upgrade`, then `autark8s cluster sync`.
+- **Why:** a tool's state comes apart from what is real, which is the trouble with OpenTofu's. What the cluster answers is always true.
+- **Its cost until then:** a job that ignores a failed sync and syncs again with `--apply` applies the plan and exits 0 with a kubelet behind.
+- **Rejected:** a comment in the cluster's file as the marker (the maintainer's cheaper form): a job on a fresh checkout does not see it, sync would start writing a tracked file, and `cluster upgrade` would have to write and clear it too. A ConfigMap in the cluster: it can't be read with the API server down, and an upgrade run by hand or an etcd restore leaves it wrong. Two operators syncing the same cluster is not a case to build against.
+
 ### The order after iteration 3
 
 - **Decided (maintainer, 2026-12-29):** 9 and 10 (sync's guards), 12 (sync runs the upgrade), 13 (sync rebuilds a lost node on the version the cluster runs), 7 (minor upgrades), then Talos upgrades, then 5 (the view of versions) and 8 (the supported-versions warning). 11 (draining) is taken into the design for Talos. 6 (the etcd snapshot) comes later.
