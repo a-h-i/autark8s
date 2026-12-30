@@ -228,11 +228,14 @@ func ForWriters(ctx context.Context, env tool.Env, ingest project.Ingest, cluste
 	return p, p.bringIn(ctx, env, writers)
 }
 
-// ForHosts plans the hosts' missing password and their line in the ingest's list. It is empty when they have one, or send
-// nowhere. For an ingest outside the project, byHand says how to make the password.
-func ForHosts(ctx context.Context, env tool.Env) (p Plan, byHand string, err error) {
+// ForHosts plans the missing password of hosts that send to address, and their line in the ingest's list. It is empty when they have
+// one, or the address is. For an ingest outside the project, byHand says how to make the password.
+func ForHosts(ctx context.Context, env tool.Env, ingest project.Ingest, address string) (p Plan, byHand string, err error) {
 	p = newPlan(env.Root())
-	byHand, ingest, err := project.MissingHostsPassword(p.root)
+	if address == "" {
+		return p, "", nil
+	}
+	byHand, err = project.MissingHostsPassword(p.root)
 	if err != nil || byHand == "" || ingest.Cluster == "" {
 		return p, byHand, err
 	}

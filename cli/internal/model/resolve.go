@@ -57,7 +57,7 @@ func (c *Cluster) Resolve() (*Resolved, error) {
 		return nil, err
 	}
 	r := &Resolved{root: c.project.root, files: c.files, Hosts: map[string]topology.Host{}}
-	if r.Settings, err = settings.forClusters(); err != nil {
+	if r.Settings, err = settings.forClusters(c.files.Text); err != nil {
 		return nil, err
 	}
 	if len(settings.changed) == 0 {
@@ -85,19 +85,19 @@ func (c *Cluster) Resolve() (*Resolved, error) {
 	return r, err
 }
 
-// forClusters is what the settings state for the project's clusters.
-func (s *Settings) forClusters() (used UsedSettings, err error) {
+// forClusters is what the settings state for the project's clusters, with the content of the files they name taken from read.
+func (s *Settings) forClusters(read topology.Reader) (used UsedSettings, err error) {
 	var roots any
 	if err := s.root.Get("trust", "roots").Decode(&roots); err != nil {
 		return used, err
 	}
-	if used.TrustRoots, err = trustroots.Bundle(s.project.root, "trust.roots", roots); err != nil {
+	if used.TrustRoots, err = trustroots.Bundle(read, s.project.root, "trust.roots", roots); err != nil {
 		return used, err
 	}
 	if used.DNS, err = project.ParseDNS(s.root); err != nil {
 		return used, err
 	}
-	if used.Certificates, err = project.ParseCertificates(s.project.root, s.root); err != nil {
+	if used.Certificates, err = project.ParseCertificates(read, s.project.root, s.root); err != nil {
 		return used, err
 	}
 	if used.Ingest, err = s.Ingest("certificates", "dns", "repo", "trust"); err != nil {

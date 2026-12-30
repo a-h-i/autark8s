@@ -276,17 +276,23 @@ type AddressBlock struct {
 
 // AddressBlocks returns the cluster's address blocks in the one of the vSwitches it is on, in file order; none when it is on none.
 func AddressBlocks(switches []VSwitch, cluster string) ([]AddressBlock, error) {
-	var on []string
-	var blocks []AddressBlock
+	if err := checkOneVSwitch(switches, cluster); err != nil {
+		return nil, err
+	}
 	for _, v := range switches {
 		if v.Clusters[cluster] {
-			on, blocks = append(on, v.Name), v.Blocks[cluster]
+			return v.Blocks[cluster], nil
 		}
 	}
-	if len(on) > 1 {
-		return nil, fmt.Errorf("cluster %s is in more than one vSwitch file: %s", cluster, strings.Join(on, ", "))
+	return nil, nil
+}
+
+// checkOneVSwitch refuses a cluster that more than one of the vSwitches lists.
+func checkOneVSwitch(switches []VSwitch, cluster string) error {
+	if on := SwitchesListing(switches, cluster); len(on) > 1 {
+		return fmt.Errorf("cluster %s is in more than one vSwitch file: %s", cluster, strings.Join(on, ", "))
 	}
-	return blocks, nil
+	return nil
 }
 
 // SwitchesListing returns the names of the vSwitches among switches that list the cluster, in their order.

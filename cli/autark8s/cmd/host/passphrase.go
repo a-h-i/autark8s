@@ -11,6 +11,7 @@ import (
 
 	"github.com/a-h-i/autark8s/cli/autark8s/cmd/completion"
 	"github.com/a-h-i/autark8s/cli/autark8s/cmd/flags"
+	"github.com/a-h-i/autark8s/cli/internal/model"
 	"github.com/a-h-i/autark8s/cli/internal/project"
 	"github.com/a-h-i/autark8s/cli/internal/tool"
 )
@@ -30,7 +31,7 @@ func passphraseCommand() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			if err := checkHosts(root, args); err != nil {
+			if err := checkHosts(model.Open(root), args); err != nil {
 				return err
 			}
 			env, err := tool.For(root)

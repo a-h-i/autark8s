@@ -27,18 +27,21 @@ var (
 	base64Body = regexp.MustCompile(`^[A-Za-z0-9+/]+(=|==)?$`)
 )
 
-// Bundle reads and X.509-validates the PEM files in list for field, relative to root; nil when list is nil.
-func Bundle(root, field string, list any) ([]byte, error) {
-	return bundle(root, field, list, true)
+// Reader gives the content of the file at path.
+type Reader = func(path string) ([]byte, error)
+
+// Bundle takes the PEM files in list for field, relative to root, from read and X.509-validates them; nil when list is nil.
+func Bundle(read Reader, root, field string, list any) ([]byte, error) {
+	return bundle(read, root, field, list, true)
 }
 
 // Inventory preserves certificate body lines and checks PEM syntax only.
-func Inventory(root string, roots any) (string, error) {
-	raw, err := bundle(root, "trust.roots", roots, false)
+func Inventory(read Reader, root string, roots any) (string, error) {
+	raw, err := bundle(read, root, "trust.roots", roots, false)
 	return string(raw), err
 }
 
-func bundle(root, field string, roots any, verifyX509 bool) ([]byte, error) {
+func bundle(read Reader, root, field string, roots any, verifyX509 bool) ([]byte, error) {
 	if roots == nil {
 		return nil, nil
 	}
@@ -53,7 +56,7 @@ func bundle(root, field string, roots any, verifyX509 bool) ([]byte, error) {
 	var out []byte
 	var problems []string
 	for _, p := range paths {
-		bodies, fileProblems := readFile(root, resolvedRoot, field, p)
+		bodies, fileProblems := readFile(read, root, resolvedRoot, field, p)
 		problems = append(problems, fileProblems...)
 		for i, body := range bodies {
 			if !verifyX509 {
@@ -98,7 +101,7 @@ func listed(field string, roots any) ([]string, error) {
 }
 
 // readFile gives the cleaned body of each certificate in the file at p, or the file's problems.
-func readFile(root, resolvedRoot, field, p string) ([]string, []string) {
+func readFile(read Reader, root, resolvedRoot, field, p string) ([]string, []string) {
 	if filepath.IsAbs(p) || slices.Contains(strings.Split(p, "/"), "..") {
 		return nil, []string{p + " leaves the project: name it from the project's root, with no .. part"}
 	}
@@ -113,7 +116,7 @@ func readFile(root, resolvedRoot, field, p string) ([]string, []string) {
 	if !strings.HasPrefix(resolved, resolvedRoot+string(filepath.Separator)) {
 		return nil, []string{fmt.Sprintf("%s: resolves to %s, outside the project", p, resolved)}
 	}
-	raw, err := os.ReadFile(resolved)
+	raw, err := read(resolved)
 	if err != nil {
 		return nil, []string{p + ": " + err.Error()}
 	}

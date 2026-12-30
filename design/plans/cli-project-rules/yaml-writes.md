@@ -129,10 +129,6 @@ Known limit: a cluster, host or vSwitch file with a key at its top level that is
 
 Known limit: `vswitch add` does not see a vSwitch or cluster file edited between its read and its write, as in [#1899](https://github.com/a-h-i/autark8s/issues/1899).
 
-Known limit: `host replace-drive` checks the `address` and `storage` it uses, and then its play refuses a fault anywhere under `topology/`, so it prints no warning line. Pull request 8 moves the plays.
-
-Known limit: `host prove mirror` checks `address` and `storage`, and then `mirror.sh` reads the file again. In pull request 8 the script takes the values the CLI held instead.
-
 Known limit: where two files that one change would write link to the same file, `Save` refuses and names both. `host remove` refuses the same of every cluster file and the files it deletes.
 
 Known limit: `host remove` does not see a destination's host file, or a cluster file it does not change, edited by hand between its check and its changes. The maintainer accepted such edits during a command as a limit.
@@ -146,6 +142,14 @@ Pull request 7 was a stack of three:
 - **`cluster add`, built:** `p.AddCluster` plans the cluster in memory and resolves it before an artifact is verified or a secret is made, and `Save` writes all of it or nothing. `Settings` has `SetClusterKey`, `DefaultState` and `SetDefaultState` for it. `project` no longer uses `gopkg.in/yaml.v3`.
 
 Known limit: four commands and `update` write derived files after other changes of theirs, so a derived file that can't be made stops them with those changes made. `cluster add` undoes its files then, and stays that way ([decisions.md](decisions.md#the-derived-files-are-planned-after-the-secrets-and-the-writes)). `repo set` saves the settings first, and `host add` the host file: pull request 8 takes both, with `host configure`, which writes only the hosts' password and its list. `update` saves topology and tenant files as it goes, and pull request 9 takes it.
+
+Pull request 8 is a stack of three:
+
+- **The host plays, built:** the inventory comes from `Project.Topology` and `Settings.ForHosts`, and `topology.CheckAcross` holds the rules between files. `mirror.sh` takes the host's drives from the CLI. The files `trust.roots` and an issuer's `ca_roots` name are read once with the cluster's other files, and guarded with them.
+- **The writes:** `repo set`, `repo host-keys`, `host add`, `host configure` and `host install` check every text before the first write.
+- **`check` and Tab.**
+
+Known limit: each play of a host command reads the project again, so the real run can use other files than the dry run showed.
 
 Known limit: the secrets of a plan are written together, just before its other files. When `component add` of LGTM can't write them, it writes the rest and names the command that makes them.
 

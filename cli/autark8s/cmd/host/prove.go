@@ -12,6 +12,7 @@ import (
 	"github.com/a-h-i/autark8s/cli/autark8s/cmd/report"
 	"github.com/a-h-i/autark8s/cli/internal/model"
 	"github.com/a-h-i/autark8s/cli/internal/prove"
+	"github.com/a-h-i/autark8s/cli/internal/topology"
 )
 
 func proveCommand() *cobra.Command {
@@ -47,23 +48,23 @@ func proveMirrorCommand() *cobra.Command {
 				return err
 			}
 			p := model.Open(env.Root())
-			if err := checkDrives(p, args[0]); err != nil {
+			host, err := readDrives(p, args[0])
+			if err != nil {
 				return err
 			}
 			report.Elsewhere(cmd.ErrOrStderr(), p)
-			return prove.Mirror(cmd.Context(), env, args[0], degraded, cmd.OutOrStdout(), cmd.ErrOrStderr())
+			return prove.Mirror(cmd.Context(), env, host, degraded, cmd.OutOrStdout(), cmd.ErrOrStderr())
 		},
 	}
 	cmd.Flags().StringVar(&degraded, "degraded", "", "the system drive, by its id in the host file, that was taken out")
 	return cmd
 }
 
-// checkDrives refuses a fault in what the commands on a host's mirror use of its file.
-func checkDrives(p *model.Project, name string) error {
+// readDrives is what the commands on a host's mirror use of its file.
+func readDrives(p *model.Project, name string) (topology.Host, error) {
 	host, err := p.Host(name)
 	if err != nil {
-		return err
+		return topology.Host{}, err
 	}
-	_, err = host.Read("address", "storage")
-	return err
+	return host.Read("address", "storage")
 }

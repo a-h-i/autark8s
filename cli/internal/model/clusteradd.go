@@ -56,14 +56,15 @@ func (p *Project) AddCluster(spec project.NewCluster, verify project.ArtifactVer
 	if err := spec.Topology.CheckNewCluster(p.root, keys); err != nil {
 		return nil, err
 	}
-	used, err := settings.forClusters()
+	name := spec.Topology.Name
+	n := &NewCluster{cluster: p.newCluster(name)}
+	used, err := settings.forClusters(n.cluster.files.Text)
 	if err != nil {
 		return nil, err
 	}
 	if _, err := used.Ingest.Address(used.DNS.Infra.Zone); err != nil {
 		return nil, err
 	}
-	name := spec.Topology.Name
 	if err := used.DNS.CheckInfraName(name, spec.Topology.APIHostname); err != nil {
 		return nil, err
 	}
@@ -73,7 +74,6 @@ func (p *Project) AddCluster(spec project.NewCluster, verify project.ArtifactVer
 		return nil, fmt.Errorf("%s is not what %s says: run `autark8s secret sync` first", project.SOPSFile, project.File)
 	}
 	spec.Topology.Issuers = used.Certificates.Names()
-	n := &NewCluster{cluster: p.newCluster(name)}
 	// The cluster's age key is made with its secrets, which nothing is refused after.
 	if err := settings.SetClusterKey(name, project.StandInAgeKey); err != nil {
 		return nil, err

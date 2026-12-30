@@ -17,6 +17,7 @@ import (
 	"github.com/a-h-i/autark8s/cli/internal/project"
 	"github.com/a-h-i/autark8s/cli/internal/tool"
 	"github.com/a-h-i/autark8s/cli/internal/topology"
+	"github.com/a-h-i/autark8s/cli/internal/trustroots"
 	"github.com/a-h-i/autark8s/cli/internal/yamledit"
 )
 
@@ -276,6 +277,81 @@ func (s *Settings) Ingest(others ...string) (project.Ingest, error) {
 		return project.Ingest{}, err
 	}
 	return ingest, s.uses(append(others, "observability")...)
+}
+
+// HostIngest is where the project's hosts send their telemetry: the ingest, and the address, which is empty when they send nowhere. It
+// also judges the other sections the command uses.
+func (s *Settings) HostIngest(others ...string) (ingest project.Ingest, address string, err error) {
+	if err := s.known(); err != nil {
+		return ingest, "", err
+	}
+	dns, err := project.ParseDNS(s.root)
+	if err != nil {
+		return ingest, "", err
+	}
+	if address, err = project.HostIngestAddress(s.root, dns.Infra.Zone); err != nil {
+		return ingest, "", err
+	}
+	if ingest, err = project.ParseIngest(s.root); err != nil {
+		return ingest, "", err
+	}
+	used := append(others, "dns")
+	if address != "" && !ingest.Stated() {
+		// The schema does not know the address of a project that has not moved to the ingest.
+		s.project.unused(project.File, topology.CheckOtherSettings(s.raw, append(used, "observability")...))
+		return ingest, address, topology.CheckSettings(s.raw, used...)
+	}
+	return ingest, address, s.uses(append(used, "observability")...)
+}
+
+// HostSettings is what the project file states for its hosts.
+type HostSettings struct {
+	// SSHKeys are the admins' keys, each with the admin's name behind it, in the order of the file.
+	SSHKeys []string
+	// TrustRoots are the certificates trust.roots lists, as PEM with the lines of their files.
+	TrustRoots string
+	// Resolvers are the project's own for hosts; nil when it states none.
+	Resolvers []string
+	// Ingest and IngestAddress are as HostIngest gives them.
+	Ingest        project.Ingest
+	IngestAddress string
+}
+
+// ForHosts is what the settings state for the project's hosts.
+func (s *Settings) ForHosts() (used HostSettings, err error) {
+	if err := s.known(); err != nil {
+		return used, err
+	}
+	var roots any
+	if err := s.root.Get("trust", "roots").Decode(&roots); err != nil {
+		return used, fmt.Errorf("%s: trust.roots: %w", project.File, err)
+	}
+	if used.TrustRoots, err = trustroots.Inventory(os.ReadFile, s.project.root, roots); err != nil {
+		return used, err
+	}
+	if used.Ingest, used.IngestAddress, err = s.HostIngest("admins", "trust"); err != nil {
+		return used, err
+	}
+	keys, err := project.ParseAdminKeys(s.root)
+	if err != nil {
+		return used, err
+	}
+	for _, name := range s.root.Get("admins").Keys() {
+		if key := keys.Admins[name].SSHKey; key != "" {
+			used.SSHKeys = append(used.SSHKeys, key+" "+name)
+		}
+	}
+	var resolvers *struct {
+		Primary   string `yaml:"primary"`
+		Secondary string `yaml:"secondary"`
+	}
+	if err := s.root.Get("dns", "default", "host").Decode(&resolvers); err != nil {
+		return used, fmt.Errorf("%s: dns.default.host: %w", project.File, err)
+	}
+	if resolvers != nil {
+		used.Resolvers = []string{resolvers.Primary, resolvers.Secondary}
+	}
+	return used, nil
 }
 
 // SetIngest states the ingest. The name of the cluster it replaces is not judged.

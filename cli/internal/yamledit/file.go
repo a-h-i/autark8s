@@ -211,6 +211,21 @@ func (n *Node) Items() []*Node {
 	return items
 }
 
+// Keys are the keys of a map in the order it has them, without those a merge gives, or none.
+func (n *Node) Keys() []string {
+	if !n.Exists() || deref(n.raw).Kind != yaml.MappingNode {
+		return nil
+	}
+	var keys []string
+	m := deref(n.raw)
+	for i := 0; i+1 < len(m.Content); i += 2 {
+		if !isMerge(m.Content[i]) {
+			keys = append(keys, deref(m.Content[i]).Value)
+		}
+	}
+	return keys
+}
+
 // Decode reads the value into v, and leaves v alone when there is none.
 func (n *Node) Decode(v any) error {
 	if !n.Exists() {

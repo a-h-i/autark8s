@@ -351,6 +351,23 @@ func TestRebootForwardsPlaybookSourceAndLimit(t *testing.T) {
 	}
 }
 
+func TestAPlayWarnsOnceOfAFaultInTheSettingsItDoesNotUse(t *testing.T) {
+	root, _ := hostProject(t, "a")
+	settings := filepath.Join(root, "autark8s.yaml")
+	raw, err := os.ReadFile(settings)
+	if err != nil {
+		t.Fatal(err)
+	}
+	writeFile(t, settings, string(raw)+"\nclusters: {blue: {age_key: 17}}\n")
+	out, err := runIn(t, interact.AsTerminal(strings.NewReader("y\n")), "--project", root, "host", "configure", "a")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := "warning: this command does not use what is wrong in autark8s.yaml: run `autark8s check`\n"; strings.Count(out, want) != 1 {
+		t.Errorf("got %s", out)
+	}
+}
+
 func TestInstallRebuildsInventoryBeforeRotation(t *testing.T) {
 	for _, change := range []string{"192.0.2.2", "invalid"} {
 		t.Run(change, func(t *testing.T) {

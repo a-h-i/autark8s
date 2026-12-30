@@ -476,10 +476,23 @@ func TestAClusterNamedHostsKeepsItsLineAndTheHostsAreLeftToAPerson(t *testing.T)
 	}
 }
 
+func forHosts(t *testing.T, env tool.Env) (Plan, string, error) {
+	t.Helper()
+	settings, err := model.Open(env.Root()).Settings()
+	if err != nil {
+		t.Fatal(err)
+	}
+	ingest, address, err := settings.HostIngest()
+	if err != nil {
+		t.Fatal(err)
+	}
+	return ForHosts(t.Context(), env, ingest, address)
+}
+
 func TestTheHostsMissingPasswordIsMadeWithAListThatIsWhole(t *testing.T) {
 	_, env := ingestProject(t)
 	seal(t, env, credentialOf("app"), credentialText("app", "one"))
-	p, byHand, err := ForHosts(context.Background(), env)
+	p, byHand, err := forHosts(t, env)
 	if err != nil || byHand != "" || !slices.Equal(p.Passwords.Made, []string{"hosts"}) {
 		t.Fatalf("made %v, by hand %q, %v", p.Passwords.Made, byHand, err)
 	}
@@ -487,7 +500,7 @@ func TestTheHostsMissingPasswordIsMadeWithAListThatIsWhole(t *testing.T) {
 	if got, want := decrypted(t, env, ingestList)[".htpasswd"], line("app", "one")+line("hosts", hostsPasswordOf(t, env)); got != want {
 		t.Fatalf("list %q, want %q", got, want)
 	}
-	again, byHand, err := ForHosts(context.Background(), env)
+	again, byHand, err := forHosts(t, env)
 	if err != nil || byHand != "" || len(again.Changes) != 0 {
 		t.Fatalf("with a password: %v, %q, %v", changes(again), byHand, err)
 	}
@@ -496,12 +509,12 @@ func TestTheHostsMissingPasswordIsMadeWithAListThatIsWhole(t *testing.T) {
 func TestTheHostsPasswordIsNotMadeForAnIngestOutsideTheProjectOrForNone(t *testing.T) {
 	root, env := ingestProject(t)
 	state(t, root, "{ url: https://x.example.com }")
-	p, byHand, err := ForHosts(context.Background(), env)
+	p, byHand, err := forHosts(t, env)
 	if err != nil || len(p.Changes) != 0 || !strings.Contains(byHand, "autark8s secret new "+project.HostsSecrets) {
 		t.Fatalf("outside: %v, %q, %v", changes(p), byHand, err)
 	}
 	state(t, root, "")
-	p, byHand, err = ForHosts(context.Background(), env)
+	p, byHand, err = forHosts(t, env)
 	if err != nil || len(p.Changes) != 0 || byHand != "" {
 		t.Fatalf("no ingest: %v, %q, %v", changes(p), byHand, err)
 	}

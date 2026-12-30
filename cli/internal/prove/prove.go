@@ -13,10 +13,12 @@ import (
 	"fmt"
 	"io"
 	"os/exec"
+	"strconv"
 	"strings"
 
 	"github.com/a-h-i/autark8s/cli/internal/openssh"
 	"github.com/a-h-i/autark8s/cli/internal/tool"
+	"github.com/a-h-i/autark8s/cli/internal/topology"
 )
 
 //go:embed mirror.sh
@@ -26,9 +28,26 @@ var mirrorScript string
 var publicReplyScript string
 
 // Mirror proves that host keeps its system on its mirror; degraded, when not empty, is the system drive that was taken out.
-func Mirror(ctx context.Context, env tool.Env, host, degraded string, out, errOut io.Writer) error {
-	env = env.In(env.Root()).With("SSH_OPTIONS", strings.Join(openssh.Options(), " "))
-	return run(env.Bash(ctx, mirrorScript, host, degraded), out, errOut)
+func Mirror(ctx context.Context, env tool.Env, host topology.Host, degraded string, out, errOut io.Writer) error {
+	return run(mirrorProof(ctx, env, host, degraded, ""), out, errOut)
+}
+
+// mirrorProof is the script on what the host's file states of its mirror.
+func mirrorProof(ctx context.Context, env tool.Env, host topology.Host, degraded, mode string) tool.Cmd {
+	var storage topology.Storage
+	if host.Storage != nil {
+		storage = *host.Storage
+	}
+	array := storage.System.On
+	drives := storage.Arrays[array].Drives
+	args := []string{host.Name, degraded, mode, host.Address, array, strconv.Itoa(len(drives))}
+	args = append(args, drives...)
+	for _, group := range host.VolumeGroups {
+		if storage.VolumeGroups[group].On == array {
+			args = append(args, group)
+		}
+	}
+	return env.With("SSH_OPTIONS", strings.Join(openssh.Options(), " ")).Bash(ctx, mirrorScript, args...)
 }
 
 // Stays judges the drive of host's mirror that stays when goes is taken out, while goes may still be in it.
@@ -44,19 +63,18 @@ type Stays struct {
 var ErrNoAnswer = errors.New("no answer in time")
 
 // MirrorStays asks the proof about the drive that stays when goes is taken out.
-func MirrorStays(ctx context.Context, env tool.Env, host, goes string) (Stays, error) {
+func MirrorStays(ctx context.Context, env tool.Env, host topology.Host, goes string) (Stays, error) {
 	return judge(ctx, env, host, goes, "stays")
 }
 
 // MirrorFills asks the proof about the drive that filled is copied from. What only filled holds is passed over.
-func MirrorFills(ctx context.Context, env tool.Env, host, filled string) (Stays, error) {
+func MirrorFills(ctx context.Context, env tool.Env, host topology.Host, filled string) (Stays, error) {
 	return judge(ctx, env, host, filled, "fill")
 }
 
-func judge(ctx context.Context, env tool.Env, host, goes, mode string) (Stays, error) {
-	env = env.In(env.Root()).With("SSH_OPTIONS", strings.Join(openssh.Options(), " "))
+func judge(ctx context.Context, env tool.Env, host topology.Host, goes, mode string) (Stays, error) {
 	var out bytes.Buffer
-	err := run(env.Bash(ctx, mirrorScript, host, goes, mode), &out, &out)
+	err := run(mirrorProof(ctx, env, host, goes, mode), &out, &out)
 	var exit *exec.ExitError
 	if err != nil && !errors.As(err, &exit) || ctx.Err() != nil {
 		return Stays{}, errors.Join(err, ctx.Err())

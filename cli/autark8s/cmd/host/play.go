@@ -10,7 +10,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"os"
 	"slices"
 	"strings"
 
@@ -22,6 +21,7 @@ import (
 	"github.com/a-h-i/autark8s/cli/autark8s/cmd/report"
 	"github.com/a-h-i/autark8s/cli/internal/ansible"
 	"github.com/a-h-i/autark8s/cli/internal/entail"
+	"github.com/a-h-i/autark8s/cli/internal/model"
 	"github.com/a-h-i/autark8s/cli/internal/project"
 	"github.com/a-h-i/autark8s/cli/internal/tool"
 	"github.com/a-h-i/autark8s/cli/internal/topology"
@@ -116,14 +116,15 @@ func playCommand(v playVerb) *cobra.Command {
 				}
 				hosts = strings.Fields(answer)
 			}
-			if err := checkHosts(root, hosts); err != nil {
+			p := model.Open(root)
+			if err := checkHosts(p, hosts); err != nil {
 				return err
 			}
 			env, err := tool.For(root)
 			if err != nil {
 				return err
 			}
-			return runPlay(cmd, session, v, env, hosts, extra)
+			return runPlay(cmd, session, v, env, p, hosts, extra)
 		},
 	}
 	interact.AddApply(cmd)
@@ -133,44 +134,61 @@ func playCommand(v playVerb) *cobra.Command {
 	return cmd
 }
 
-func checkHosts(root string, hosts []string) error {
-	for _, h := range hosts {
-		if err := topology.CheckName(topology.HostKind, h); err != nil {
+// checkHosts refuses a wrong name and a host without a file; it judges no file.
+func checkHosts(p *model.Project, hosts []string) error {
+	have, err := p.Hosts()
+	if err != nil {
+		return err
+	}
+	for _, name := range hosts {
+		if err := topology.CheckName(topology.HostKind, name); err != nil {
 			return err
 		}
-		if _, err := os.Stat(topology.HostFile(root, h)); err != nil {
-			return topology.NoHostFile(h)
+		if !slices.Contains(have, name) {
+			return topology.NoHostFile(name)
 		}
 	}
 	return nil
 }
 
 // runPlay shows the dry run and makes the change on the person's yes, or on --apply.
-func runPlay(cmd *cobra.Command, session *interact.Session, v playVerb, env tool.Env, hosts, extra []string) error {
+func runPlay(cmd *cobra.Command, session *interact.Session, v playVerb, env tool.Env, p *model.Project, hosts, extra []string) error {
 	root := env.Root()
 	out := cmd.OutOrStdout()
+	inventory, err := ansible.Inventory(env, p, hosts)
+	if err != nil {
+		return err
+	}
 	// An inventory of the person's own gives the address and the password itself.
 	var password entail.Plan
 	if v.needsPassword && env.Get("ANSIBLE_INVENTORY") == "" {
+		settings, err := p.Settings()
+		if err != nil {
+			return err
+		}
+		ingest, address, err := settings.HostIngest()
+		if err != nil {
+			return err
+		}
 		var byHand string
-		var err error
-		if password, byHand, err = entail.ForHosts(cmd.Context(), env); err != nil {
+		if password, byHand, err = entail.ForHosts(cmd.Context(), env, ingest, address); err != nil {
 			return err
 		}
 		if byHand != "" {
 			return fmt.Errorf("%s states an ingest, and the hosts have no password for it: %s", project.File, byHand)
 		}
 	}
+	report.Elsewhere(cmd.ErrOrStderr(), p)
 	for _, line := range report.Passwords(password.Passwords) {
 		fmt.Fprintln(out, line)
 	}
 	makesPassword := len(password.Changes) > 0
 	play := func(check bool, args []string) error {
-		p := ansible.Play{Playbook: v.playbook, Hosts: hosts, Check: check, Args: args}
+		run := ansible.Play{Playbook: v.playbook, Hosts: hosts, Inventory: inventory, Check: check, Args: args}
 		var written []string
-		p.Yes = v.install && !check
+		run.Yes = v.install && !check
 		if !check && (v.install || makesPassword) {
-			p.BeforeRun = func() error {
+			run.BeforeRun = func() error {
 				if err := writePassword(cmd.Context(), out, env, password); err != nil || !v.install {
 					return err
 				}
@@ -179,7 +197,7 @@ func runPlay(cmd *cobra.Command, session *interact.Session, v playVerb, env tool
 				return err
 			}
 		}
-		if err := ansible.Run(cmd.Context(), env, p, out, cmd.ErrOrStderr()); err != nil {
+		if err := ansible.Run(cmd.Context(), env, run, out, cmd.ErrOrStderr()); err != nil {
 			return err
 		}
 		for _, path := range written {
@@ -215,6 +233,10 @@ func runPlay(cmd *cobra.Command, session *interact.Session, v playVerb, env tool
 	}
 	yes, err := session.Confirm(v.name+" "+strings.Join(hosts, ", ")+"?", "nothing changed")
 	if err != nil || !yes {
+		return err
+	}
+	// The project may have changed since the dry run.
+	if inventory, err = ansible.Inventory(env, model.Open(root), hosts); err != nil {
 		return err
 	}
 	return play(false, extra)

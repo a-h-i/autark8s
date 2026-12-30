@@ -3,7 +3,9 @@
 # License, v. 2.0. If a copy of the MPL was not distributed with this
 # file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-# mirror.sh <host> [<degraded drive id> [stays|fill]]: run by `autark8s host prove mirror`, in the project's root.
+# mirror.sh <host> <degraded drive id, or empty> <stays, fill or empty> <address> <system array>
+#   <number of its drives> <drive id>... <volume group on it>...: run by `autark8s host prove mirror`,
+# with what the host file states.
 #
 # Proves that a mirrored host (`storage.system.on` names an array) keeps its
 # system on the mirror. Reads the host over one SSH connection and prints
@@ -63,22 +65,21 @@ fail() {
 }
 
 host=$1
-degraded=${2:-}
-stays=${3:-}
+degraded=$2
+stays=$3
 limit=${MIRROR_LIMIT:-180}
-file=topology/hosts/$host.yaml
-on=$(yq '.storage.system.on // ""' "$file")
-mapfile -t drives < <(ON=$on yq '.storage.arrays[strenv(ON)].drives[]' "$file" 2>/dev/null || true)
+address=$4
+on=$5
+drives=("${@:7:$6}")
+vgs=("${@:7+$6}")
 ((${#drives[@]} > 0)) || die "$host's system is not on an array: autark8s host prove mirror is for a mirrored host"
 if [[ -n $degraded ]]; then
   [[ " ${drives[*]} " == *" $degraded "* ]] \
     || die "$degraded is not a drive of $host's system array $on: ${drives[*]}"
 fi
-mapfile -t vgs < <(ON=$on yq '(.storage.volume_groups // {}) | to_entries | .[] | select(.value.on == strenv(ON)) | .key' "$file")
 for word in "${drives[@]}" "${vgs[@]}"; do
   [[ $word =~ ^[A-Za-z0-9._:-]+$ ]] || die "$host's host file has a name autark8s will not send to a host: $word"
 done
-address=$(yq -e '.address' "$file")
 [[ $address =~ ^([0-9]{1,3}\.){3}[0-9]{1,3}$ ]] || die "$host's address is not an IPv4 address: $address"
 
 # What is read on the host: sysfs for the arrays and what sits on what, findmnt

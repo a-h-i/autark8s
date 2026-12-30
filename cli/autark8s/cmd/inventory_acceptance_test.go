@@ -444,13 +444,6 @@ func TestInventoryAcceptanceSchemaCheck(t *testing.T) {
 				}
 			}
 			out, err = f.run(t, "configure", "ab")
-			if c.path == "autark8s.yaml" {
-				if err != nil {
-					t.Fatal(err)
-				}
-				f.check(t, "autark8s.host.host --limit ab --check", "yaml")
-				return
-			}
 			if err == nil || !strings.Contains(out+err.Error(), c.path) {
 				t.Error("inventory missing matching input path")
 				return

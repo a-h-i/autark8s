@@ -16,6 +16,7 @@ import (
 
 	"github.com/a-h-i/autark8s/cli/internal/tool"
 	"github.com/a-h-i/autark8s/cli/internal/tool/tooltest"
+	"github.com/a-h-i/autark8s/cli/internal/topology"
 )
 
 func TestMain(m *testing.M) { tooltest.Main(m) }
@@ -28,6 +29,15 @@ func write(t *testing.T, path, text string, mode os.FileMode) {
 	if err := os.WriteFile(path, []byte(text), mode); err != nil {
 		t.Fatal(err)
 	}
+}
+
+// mirrored is the host m, whose system and volume group vms are on an array of the drives.
+func mirrored(address string, drives ...string) topology.Host {
+	return topology.Host{Name: "m", Address: address, VolumeGroups: []string{"data", "vms"}, Storage: &topology.Storage{
+		Arrays:       map[string]topology.Array{"system": {Drives: drives}},
+		System:       topology.Volume{On: "system"},
+		VolumeGroups: map[string]topology.Volume{"data": {On: "ata-C"}, "vms": {On: "system"}},
+	}}
 }
 
 // stub puts first on PATH a command name that runs script, and returns the file it may log to.
@@ -52,7 +62,6 @@ func exitCode(err error) int {
 func TestMirrorReachesTheHostWithConnectionSharingOffAndFailsWithItsOwnExitCode(t *testing.T) {
 	root := t.TempDir()
 	write(t, filepath.Join(root, "autark8s.yaml"), "", 0o644)
-	write(t, filepath.Join(root, "topology", "hosts", "m.yaml"), "name: m\naddress: 192.0.2.7\nstorage: { arrays: { system: { raid: 1, drives: [ata-A, ata-B] } }, system: { on: system } }\n", 0o644)
 	log := stub(t, "ssh", `echo "$*" >"$log"; echo refused >&2; exit 255`)
 	env, err := tool.For(root)
 	if err != nil {
@@ -60,7 +69,7 @@ func TestMirrorReachesTheHostWithConnectionSharingOffAndFailsWithItsOwnExitCode(
 	}
 	var out, errOut bytes.Buffer
 
-	err = Mirror(context.Background(), env, "m", "", &out, &errOut)
+	err = Mirror(context.Background(), env, mirrored("192.0.2.7", "ata-A", "ata-B"), "", &out, &errOut)
 
 	if exitCode(err) != 1 {
 		t.Errorf("err %v, want a bare exit 1", err)
@@ -75,11 +84,10 @@ func TestMirrorReachesTheHostWithConnectionSharingOffAndFailsWithItsOwnExitCode(
 }
 
 func TestMirrorRefusesAHostWhoseAddressIsNotIPv4BeforeAnySSH(t *testing.T) {
-	for _, address := range []string{"example.com", "'192.0.2.7;id'", "192.0.2.7.example.com"} {
+	for _, address := range []string{"example.com", "192.0.2.7;id", "192.0.2.7.example.com"} {
 		t.Run(address, func(t *testing.T) {
 			root := t.TempDir()
 			write(t, filepath.Join(root, "autark8s.yaml"), "", 0o644)
-			write(t, filepath.Join(root, "topology", "hosts", "m.yaml"), "name: m\naddress: "+address+"\nstorage: { arrays: { system: { raid: 1, drives: [ata-A, ata-B] } }, system: { on: system } }\n", 0o644)
 			log := stub(t, "ssh", `echo "$*" >"$log"; echo end`)
 			env, err := tool.For(root)
 			if err != nil {
@@ -87,7 +95,7 @@ func TestMirrorRefusesAHostWhoseAddressIsNotIPv4BeforeAnySSH(t *testing.T) {
 			}
 			var out, errOut bytes.Buffer
 
-			err = Mirror(context.Background(), env, "m", "", &out, &errOut)
+			err = Mirror(context.Background(), env, mirrored(address, "ata-A", "ata-B"), "", &out, &errOut)
 
 			if err == nil || !strings.Contains(out.String()+errOut.String(), "not an IPv4 address") {
 				t.Errorf("err %v, out %q, err output %q, want a refusal that names the address", err, out.String(), errOut.String())

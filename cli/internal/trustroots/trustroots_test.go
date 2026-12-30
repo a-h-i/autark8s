@@ -36,7 +36,7 @@ func read(root string) ([]byte, error) {
 	if err := yaml.Unmarshal(raw, &file); err != nil {
 		return nil, err
 	}
-	return Bundle(root, "trust.roots", file.Trust.Roots)
+	return Bundle(os.ReadFile, root, "trust.roots", file.Trust.Roots)
 }
 
 // newProject is a project whose autark8s.yaml has the trust block, else none.
@@ -169,7 +169,7 @@ func TestEveryBadFileIsNamed(t *testing.T) {
 func TestInventoryPreservesPEMLinesWhileSyncChecksX509(t *testing.T) {
 	root := newProject(t, "trust: {roots: [test.pem]}")
 	write(t, root, "test.pem", "comment\r\n-----BEGIN CERTIFICATE-----\r\n A AA A\r\n\t\n+/8=\n-----END CERTIFICATE-----\n")
-	got, err := Inventory(root, []any{"test.pem", "test.pem"})
+	got, err := Inventory(os.ReadFile, root, []any{"test.pem", "test.pem"})
 	if err != nil || got != "-----BEGIN CERTIFICATE-----\nAAAA\n+/8=\n-----END CERTIFICATE-----\n" {
 		t.Errorf("inventory: %q, %v", got, err)
 	}
@@ -191,19 +191,19 @@ func TestReadFollowsYAMLAliases(t *testing.T) {
 func TestBundleNamesTheFieldInMissingAndListErrors(t *testing.T) {
 	const field = "certificates.issuers.corp.acme.ca_roots"
 	root := t.TempDir()
-	_, err := Bundle(root, field, []any{"trust/gone.pem"})
+	_, err := Bundle(os.ReadFile, root, field, []any{"trust/gone.pem"})
 	wantMissing := "trust/gone.pem: " + field + " names it, but there is no such file"
 	if err == nil || err.Error() != wantMissing {
 		t.Errorf("missing: got %v, want %q", err, wantMissing)
 	}
-	_, err = Bundle(root, field, []any{1})
+	_, err = Bundle(os.ReadFile, root, field, []any{1})
 	wantList := "autark8s.yaml: " + field + " must be a list of paths"
 	if err == nil || err.Error() != wantList {
 		t.Errorf("bad list: got %v, want %q", err, wantList)
 	}
 	cert := trustrootstest.Certificate(t, "dup")
 	write(t, root, "trust/dup.pem", cert)
-	got, err := Bundle(root, field, []any{"trust/dup.pem", "trust/dup.pem"})
+	got, err := Bundle(os.ReadFile, root, field, []any{"trust/dup.pem", "trust/dup.pem"})
 	if err != nil || string(got) != cert {
 		t.Errorf("dup: got %q, %v", got, err)
 	}
