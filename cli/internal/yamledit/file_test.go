@@ -1,0 +1,249 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+package yamledit
+
+import (
+	"errors"
+	"reflect"
+	"strings"
+	"testing"
+
+	"go.yaml.in/yaml/v4"
+)
+
+func parse(t *testing.T, text string) *File {
+	t.Helper()
+	f, err := Parse([]byte(text))
+	if err != nil {
+		t.Fatalf("parse %q: %v", text, err)
+	}
+	return f
+}
+
+// read is the data of every document of the text.
+func read(t *testing.T, text string) []any {
+	t.Helper()
+	var all []any
+	for _, doc := range parse(t, text).Docs() {
+		var v any
+		if err := doc.Decode(&v); err != nil {
+			t.Fatal(err)
+		}
+		all = append(all, v)
+	}
+	return all
+}
+
+func written(t *testing.T, f *File) string {
+	t.Helper()
+	out, err := f.Bytes()
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(out)
+}
+
+func TestBytesWritesEveryDocumentWithListsIndentedAndLongLinesWhole(t *testing.T) {
+	long := strings.Repeat("word ", 40) + "end"
+	text := "# head\na:\n  - " + long + "\n---\nb: 2 # two\n"
+	if got := written(t, parse(t, text)); got != text {
+		t.Errorf("got:\n%s\nwant:\n%s", got, text)
+	}
+}
+
+func TestAChangeChangesWhatWasAskedAndNothingElse(t *testing.T) {
+	const text = "a: {x: 1, y: 2}\nl:\n  - p\n  - q\nn:\nkeep: true\n"
+	for _, c := range []struct {
+		name, want string
+		change     func(doc *Node)
+	}{
+		{"set over a value", "a: {x: \"1\", y: 2}\nl: [p, q]\nn:\nkeep: true\n", func(d *Node) { d.Set("1", "a", "x") }},
+		{"set in missing and null maps", "a: {x: 1, y: 2}\nl: [p, q]\nn: {m: {k: v}}\nnew: {m: [1]}\nkeep: true\n", func(d *Node) {
+			d.Set("v", "n", "m", "k")
+			d.Set([]int{1}, "new", "m")
+		}},
+		{"set a node", "a: 3\nl: [p, q]\nn:\nkeep: true\n", func(d *Node) { d.Get("a").Set(3) }},
+		{"append", "a: {x: 1, y: 2}\nl: [p, q, r]\nn: [s]\nmore: {l: [t]}\nkeep: true\n", func(d *Node) {
+			d.Append("r", "l")
+			d.Append("s", "n")
+			d.Append("t", "more", "l")
+		}},
+		{"remove a key and an item", "a: {y: 2}\nl: [q]\nn:\nkeep: true\n", func(d *Node) {
+			d.Get("a", "x").Remove()
+			d.Get("l").Items()[0].Remove()
+		}},
+	} {
+		f := parse(t, text)
+		c.change(f.Docs()[0])
+		if got, want := read(t, written(t, f)), read(t, c.want); !reflect.DeepEqual(got, want) {
+			t.Errorf("%s: got %v, want %v", c.name, got, want)
+		}
+	}
+}
+
+func TestAnEmptiedMapOrListUnderACommentedKeyReadsBack(t *testing.T) {
+	for _, text := range []string{
+		"m: # who\n  k: v\n",
+		"l: # which\n  # first\n  - a # one\n",
+		"# head\nm:\n  # who\n  k: v\n  # foot\nz: 1\n",
+		"l:\n  - m: # who\n      k: v\n",
+		"m: # who\n  {}\n",
+	} {
+		f := parse(t, text)
+		doc := f.Docs()[0]
+		doc.Get("m", "k").Remove()
+		for _, item := range doc.Get("l").Items() {
+			if item.Get("m") != nil {
+				item.Get("m", "k").Remove()
+			} else {
+				item.Remove()
+			}
+		}
+		out := written(t, f)
+		var want any
+		if err := doc.Decode(&want); err != nil {
+			t.Fatal(err)
+		}
+		if got := read(t, out); !reflect.DeepEqual(got, []any{want}) {
+			t.Errorf("%q: wrote %q, which reads %v, not %v", text, out, got, want)
+		}
+	}
+}
+
+const shared = `base: &base
+  k: v
+  deep: {d: 1}
+second: &second {k: other, s: 2}
+alias: *base
+merged:
+  <<: *base
+  own: 1
+both:
+  <<: [*base, *second]
+nested:
+  <<: {<<: *second}
+list: &list [*base]
+again: *list
+`
+
+func TestGetSeesThroughAliasesAndMergesWhatDecodeSees(t *testing.T) {
+	doc := parse(t, shared).Docs()[0]
+	var want map[string]any
+	if err := doc.Decode(&want); err != nil {
+		t.Fatal(err)
+	}
+	for _, path := range [][]string{
+		{"alias", "k"}, {"merged", "k"}, {"merged", "own"}, {"merged", "deep", "d"}, {"both", "k"}, {"both", "s"}, {"nested", "k"},
+	} {
+		var expect any = want
+		for _, key := range path {
+			expect = expect.(map[string]any)[key]
+		}
+		var got any
+		if err := doc.Get(path...).Decode(&got); err != nil || !reflect.DeepEqual(got, expect) {
+			t.Errorf("%v: got %v (%v), want %v", path, got, err, expect)
+		}
+	}
+	if doc.Get("merged", "<<") != nil {
+		t.Error("a merge key is not a key")
+	}
+	if items := doc.Get("again").Items(); len(items) != 1 || items[0].Get("k") == nil {
+		t.Error("an aliased list")
+	}
+}
+
+func TestAChangeThatWouldAlterAnotherValueIsRefused(t *testing.T) {
+	for name, change := range map[string]func(doc *Node){
+		"set through an alias":         func(d *Node) { d.Set("x", "alias", "k") },
+		"set through a merge":          func(d *Node) { d.Set("x", "merged", "deep", "d") },
+		"set a merged node":            func(d *Node) { d.Get("merged", "k").Set("x") },
+		"set in an anchored map":       func(d *Node) { d.Set("x", "base", "k") },
+		"set an anchored map":          func(d *Node) { d.Set("x", "base") },
+		"append through an alias":      func(d *Node) { d.Append("x", "again") },
+		"append over a merged list":    func(d *Node) { d.Append("x", "merged", "k") },
+		"remove through an alias":      func(d *Node) { d.Get("alias", "k").Remove() },
+		"remove a merged key":          func(d *Node) { d.Get("merged", "k").Remove() },
+		"remove an anchored value":     func(d *Node) { d.Get("base").Remove() },
+		"remove what a merge restores": func(d *Node) { d.Get("over", "k").Remove() },
+		"remove a document":            func(d *Node) { d.Remove() },
+		"set under a scalar":           func(d *Node) { d.Set("x", "merged", "own", "k") },
+		"append to a map":              func(d *Node) { d.Append("x", "nested") },
+	} {
+		f := parse(t, shared+"over: {<<: *second, k: mine}\n")
+		change(f.Docs()[0])
+		if out, err := f.Bytes(); err == nil {
+			t.Errorf("%s: wrote\n%s", name, out)
+		}
+	}
+}
+
+func TestAChangeBesideWhatIsSharedIsMade(t *testing.T) {
+	f := parse(t, "base: &base {k: v}\nalias: *base\nmerged: {<<: *base}\n")
+	doc := f.Docs()[0]
+	doc.Set("mine", "merged", "k")
+	doc.Get("alias").Remove()
+	want := read(t, "base: {k: v}\nmerged: {k: mine}\n")
+	if got := read(t, written(t, f)); !reflect.DeepEqual(got, want) {
+		t.Errorf("got %v", got)
+	}
+}
+
+func TestBytesRefusesAResultThatDoesNotReadBackAsTheSameData(t *testing.T) {
+	for _, text := range []string{"m: {v: &x 1}\nc: *x\n", "z: &x 0\nm: {v: &x 1}\nc: *x\n"} {
+		f := parse(t, text)
+		f.Docs()[0].Get("m").Remove()
+		if out, err := f.Bytes(); err == nil {
+			t.Errorf("%q: wrote\n%s", text, out)
+		}
+	}
+}
+
+func TestBytesReturnsTheFirstError(t *testing.T) {
+	f := parse(t, "a: 1\n")
+	doc := f.Docs()[0]
+	doc.Set("x", "a", "first")
+	doc.Set("x", "a", "second")
+	if _, err := f.Bytes(); err == nil || !strings.Contains(err.Error(), "first") {
+		t.Errorf("got %v", err)
+	}
+}
+
+func TestANilNodeIsSafeToCall(t *testing.T) {
+	var n *Node
+	v := "untouched"
+	if n.Get("a", "b") != nil || n.Items() != nil || n.Decode(&v) != nil || v != "untouched" {
+		t.Error("a nil node answered")
+	}
+	n.Set(1, "a")
+	n.Append(1, "a")
+	n.Remove()
+}
+
+func TestAnEmptyTextIsOneEmptyDocument(t *testing.T) {
+	for _, text := range []string{"", "# only a comment\n"} {
+		f := parse(t, text)
+		if len(f.Docs()) != 1 {
+			t.Fatalf("%d documents", len(f.Docs()))
+		}
+		f.Docs()[0].Set("v", "k")
+		if got := written(t, f); got != "k: v\n" {
+			t.Errorf("%q: got %q", text, got)
+		}
+	}
+}
+
+func TestParseAndDecodeReturnTheLibrarysErrors(t *testing.T) {
+	for _, text := range []string{"a: [b\n", "a: 1\na: 2\n", "a: &x [*x]\n", "a: {<<: 1}\n"} {
+		if _, err := Parse([]byte(text)); err == nil {
+			t.Errorf("%q: accepted", text)
+		}
+	}
+	var into struct{ A int }
+	err := parse(t, "a: text\n").Docs()[0].Decode(&into)
+	var load *yaml.LoadErrors
+	if !errors.As(err, &load) || len(load.Errors) != 1 {
+		t.Errorf("got %v", err)
+	}
+}
