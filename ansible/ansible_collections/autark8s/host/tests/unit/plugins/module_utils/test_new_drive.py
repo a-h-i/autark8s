@@ -168,6 +168,13 @@ def test_what_holds_it(host, holder, words):
     refused(host, words)
 
 
+def test_what_holds_the_whole_drive(host):
+    host["disks"]["sdc"]["holders"] = ["dm-9"]
+    host["mappings"]["dm-9"] = mapping("theirs")
+    host["mounted"].append(["dm-9", "/mnt"])
+    refused(host, "dm-9 is mounted at /mnt")
+
+
 def test_no_answer_is_never_nothing_there(host):
     host["problems"] = ["/proc/self/mountinfo: it is empty"]
     refused(host, "can't read /proc/self/mountinfo: it is empty")
@@ -205,6 +212,11 @@ def test_scenario_9_what_an_earlier_run_joined_is_set_aside(begun):
     good, new = begun["disks"]["sda"], begun["disks"]["sdc"]
     assert why(begun) == []
     assert new_drive.set_aside(begun, good, new, S3) == ["sdc2"]
+
+
+def test_a_partition_in_the_array_of_another_is_not_what_an_earlier_run_joined(begun):
+    begun["arrays"]["md2"]["members"]["sdc2"] = begun["arrays"]["md1"]["members"].pop("sdc2")
+    refused(begun, f"Run --old {S3} first")
 
 
 @pytest.mark.parametrize("key, value", [("guid", "x"), ("start", 1), ("size", 1), ("type", "x"), ("number", 9)])

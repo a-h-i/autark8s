@@ -111,6 +111,18 @@ def test_an_array_of_the_system_that_went_inactive_since_it_was_shown_stops_befo
     assert server.writes == []
 
 
+def test_the_new_table_may_start_as_early_as_the_good_drives(server):
+    given, write_one = [], server.write
+
+    def write(tool, argv, target, data):
+        given.append(data)
+        write_one(tool, argv, target, data)
+
+    server.write = write
+    server.fill(server.shown())
+    assert "first-lba: 2048" in next(data for data in given if data).splitlines()
+
+
 def test_scenario_9_given_again_it_does_nothing(server):
     server.fill(server.shown())
     server.writes.clear()
@@ -467,6 +479,12 @@ def test_scenario_9_a_boot_entry_that_was_cut_off_half_made_is_made_again(uefi, 
     uefi.fill(uefi.shown())
     assert uefi.writes == [HALF, MAKE]
     assert (uefi.entries["000B"][0], uefi.order[0]) == (True, "000B")
+
+
+def test_the_entry_of_another_system_is_no_dead_one(uefi):
+    uefi.entries["0009"] = (True, "Other", "dead-9", "\\EFI\\other\\shimx64.efi")
+    uefi.fill(uefi.shown())
+    assert DEAD in uefi.writes and "0009" in uefi.entries
 
 
 def test_of_two_dead_entries_none_is_deleted(uefi):

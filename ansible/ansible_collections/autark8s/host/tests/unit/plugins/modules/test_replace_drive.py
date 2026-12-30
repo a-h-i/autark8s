@@ -251,6 +251,13 @@ def test_an_answer_that_makes_no_sense_is_a_problem(fake, path, text, problem):
     assert problem in host(fake).read()["problems"][0]
 
 
+def test_a_mount_named_by_its_volume_is_known_by_its_kernel_name(fake):
+    os.makedirs(f"{fake.root}/dev/mapper")
+    os.symlink("../dm-1", f"{fake.root}/dev/mapper/system-root")
+    fake.mounts("/ /dev/mapper/system-root", "/boot /dev/md126")
+    assert host(fake).read()["mounts"] == {"/": "dm-1", "/boot": "md126"}
+
+
 def test_a_mount_table_without_the_root_is_a_problem(fake):
     fake.mounts("/boot /dev/md126")
     assert "it names no root" in host(fake).read()["problems"][0]

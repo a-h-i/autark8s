@@ -68,6 +68,31 @@ func TestANetworkKeepsTheOrderOfTheSubnetsItHasAndBindsTheID(t *testing.T) {
 	}
 }
 
+func TestAGatewayChangedAloneIsWritten(t *testing.T) {
+	root := switchProject(t, map[string]string{"blue": "name: blue\nvlan: 4000\nsubnets:\n  - { ip: 192.0.2.0, mask: 29, gateway: 192.0.2.1 }\nclusters: {}\n"})
+	v := taken(t, root, "blue")
+	change, err := v.SetNetwork(4000, []topology.Subnet{subnet("192.0.2.0", "192.0.2.6")})
+	if err != nil || !change.Changed() {
+		t.Fatalf("%+v, %v", change, err)
+	}
+	if err := v.Save(); err != nil {
+		t.Fatal(err)
+	}
+	want := []any{map[string]any{"ip": "192.0.2.0", "mask": 29, "gateway": "192.0.2.6"}}
+	if got := data(t, root, "blue")["subnets"]; !reflect.DeepEqual(got, want) {
+		t.Errorf("%v", got)
+	}
+}
+
+func TestAnIPv6SubnetTakesNoRoutingTable(t *testing.T) {
+	root := switchProject(t, map[string]string{"blue": "name: blue\nvlan: 4000\nsubnets:\n" +
+		"  - { ip: \"2001:db8::\", mask: 64, gateway: \"2001:db8::1\" }\n  - { ip: 192.0.2.0, mask: 29, gateway: 192.0.2.1 }\nclusters: {}\n"})
+	change, err := taken(t, root, "blue").SetNetwork(4000, []topology.Subnet{subnet("192.0.2.0", "192.0.2.1")})
+	if err != nil || !change.Changed() || len(change.Moved) != 0 {
+		t.Errorf("%+v, %v", change, err)
+	}
+}
+
 func TestAnEmptiedListOfSubnetsBesideACommentReadsBack(t *testing.T) {
 	root := switchProject(t, map[string]string{"blue": "name: blue\nvlan: 4000\nsubnets: # routes\n  - { ip: 192.0.2.0, mask: 29, gateway: 192.0.2.1 }\nclusters: {}\n"})
 	v := taken(t, root, "blue")
@@ -227,6 +252,14 @@ func TestConflictsAreThoseOfOtherVSwitches(t *testing.T) {
 		if c.want == "" && err != nil || c.want != "" && (err == nil || err.Error() != c.want) {
 			t.Errorf("%d %d: %v", c.id, c.vlan, err)
 		}
+	}
+}
+
+func TestAListedClusterThatIsOnAnotherVSwitchConflicts(t *testing.T) {
+	root := switchProject(t, map[string]string{"ingress": ingressFile, "storage": storageFile + "  ci: { addresses: [] }\n"})
+	err := taken(t, root, "ingress").CheckConflicts(42, 4000)
+	if err == nil || err.Error() != "cluster ci already belongs to storage" {
+		t.Errorf("%v", err)
 	}
 }
 

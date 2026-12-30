@@ -411,6 +411,16 @@ INV
   filled 11
 }
 
+@test "scenario 7 and 9: a drive that is swapped while a crash is waited for is not erased" {
+  new_drive
+  echo resync >"$host/sys/block/md127/md/sync_action"
+  echo 'echo idle >sys/block/md127/md/sync_action; echo 44 >sys/block/vdc/diskseq' >"$host/before-3"
+  replace --new "$s3" --apply
+  [ "$status" -ne 0 ]
+  says "The server still compares its two drives" "$s3 is no longer the drive that was shown"
+  untouched
+}
+
 @test "scenario 10: with places that can't be read the rest is copied, and it ends with an error that says how much is lost" {
   new_drive
   printf '60000 8\n70000 16\n' >"$host/sys/block/md125/md/dev-vda4/bad_blocks"
