@@ -43,7 +43,7 @@ ssh root@<ip> 'grep -h "^Message=" /run/systemd/ask-password/ask.*; ls /dev/mapp
 - **A mirrored host with a drive gone asks for nothing for about two minutes:** the drive went missing without its members being removed from the arrays first, and the initramfs waits for them before it starts the root's array degraded. `autark8s host unlock` waits up to four minutes for the prompt.
 - **A mirrored host assembles arrays other than the root's and `/boot`'s in the initramfs, or asks for their volumes:** the command line has no `rd.md.uuid`. `autark8s host configure <host> --apply` sets it, beside `rd.luks.uuid`.
 - **`autark8s host unlock` says the host asked for no passphrase:** nothing was sent. The host is already unlocked, still rebooting, or not reachable. Or it stayed in the initramfs for four minutes and never asked (not seen live): check it as in [In the initramfs](#in-the-initramfs).
-- **`autark8s host unlock` says the host asked again, or is still asking:** the passphrase in `ansible/inventory/host_vars/<host>.sops.yaml` doesn't open the volume named in the message. Every real `autark8s host install` replaces the passphrase, so a host installed from another checkout, or whose install's file was never committed, may want the one before it. The error prints how to read it from an earlier commit of the file, run from the project's root: `git log --oneline -- <file>`, then `git show <commit>:./<file> | sops decrypt …`.
+- **`autark8s host unlock` says the host asked again, or is still asking:** the passphrase in `ansible/inventory/host_vars/<host>.sops.yaml` doesn't open the volume named in the message. Every real `autark8s host install` replaces the passphrase, so a host installed from another checkout, or whose install's file was never committed, may want the one before it. The error prints how to read it from an earlier commit of the file, run from the project's root: `git log --oneline -- <file>`, then `git show <commit>:./<file> | sops decrypt --input-type yaml --output-type yaml --extract '["luks_passphrase"]' /dev/stdin`.
 - **SSH refuses the host key:** after an install by hand, or a restored `known_hosts`, the address still has the old key. `ssh-keygen -F <ip>` lists what your `known_hosts` holds for it.
 - **The host doesn't boot at all after a run that wrote the system drive's partition table:** GRUB's first stage sits in the same sector as the table. [Write it again from a rescue system](#write-the-boot-loader-from-a-rescue-system). To compare before a reboot: `dd if=/dev/disk/by-id/<system drive> bs=440 count=1 status=none | sha256sum` before and after the run. On a mirrored system, do it for every drive of the mirror: the storage role adds a partition per volume group to each.
 - **The initramfs never answers, and the host's hardware changed since its last boot:** no card has the host's address in the initramfs. The command line names a card that isn't there.
@@ -52,7 +52,7 @@ ssh root@<ip> 'grep -h "^Message=" /run/systemd/ask-password/ask.*; ls /dev/mapp
 
 ## A command line with the card's old name
 
-A host that `autark8s host configure` hasn't run on since an earlier release set it up has `ip=<address>::<gateway>:<netmask>::<name>:none` on its command line, and no `BOOTIF=`. These steps need the GRUB menu at a console, or a rescue system. With neither, put the hardware back as it was.
+A host whose kernel command line has `ip=<address>::<gateway>:<netmask>::<name>:none` and no `BOOTIF=` names the uplink by its old name. These steps need the GRUB menu at a console, or a rescue system. With neither, put the hardware back as it was.
 
 1. **Boot without the name.** One connected card then gets the host's address, so leave only the uplink connected. Take out `<name>` and leave the colons around it: `ip=<address>::<gateway>:<netmask>:::none`.
    - At a console: press `e` on the entry in the GRUB menu, change the line that starts with `linux`, and press Ctrl+X. It counts for this boot only.
@@ -82,7 +82,7 @@ The boot is held in the initramfs until step 5. Up to there the initramfs keeps 
    ```
 
 3. **Unlock it:** `autark8s host unlock <host>`. The root opens, and the host stays in the initramfs.
-4. **Put the new card's MAC in the network profile.** The card is the one that has `<ip>` now. The new profile is written beside the old one and takes its place only when it is complete, so the step can be run again after a stop at any point:
+4. **Put the new card's MAC in the network profile.** The card is the one that has `<ip>` now. Replace `<ip>` in all four places inside the script before running it. The new profile is written beside the old one and takes its place only when it is complete, so the step can be run again after a stop at any point:
 
    ```sh
    ssh root@<ip> 'stop() { echo "STOP: $1"; exit 1; }
