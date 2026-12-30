@@ -37,7 +37,7 @@ func plainCluster() Cluster {
 
 func plainVSwitch() VSwitch {
 	mask := 29
-	return VSwitch{Name: "one", VLAN: 4000, Clusters: []string{"ci"}, Subnets: []Subnet{{IP: "192.0.2.0", Mask: &mask, Gateway: "192.0.2.1"}}}
+	return VSwitch{Name: "one", VLAN: 4000, Clusters: []string{"ci"}, Subnets: []topology.Subnet{{IP: "192.0.2.0", Mask: &mask, Gateway: "192.0.2.1"}}}
 }
 
 func plainFolder() KubernetesFolder {

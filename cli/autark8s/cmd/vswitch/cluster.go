@@ -14,7 +14,7 @@ import (
 	"github.com/a-h-i/autark8s/cli/autark8s/cmd/completion"
 	"github.com/a-h-i/autark8s/cli/autark8s/cmd/flags"
 	"github.com/a-h-i/autark8s/cli/autark8s/cmd/report"
-	"github.com/a-h-i/autark8s/cli/internal/project"
+	"github.com/a-h-i/autark8s/cli/internal/model"
 )
 
 func clusterCommand() *cobra.Command {
@@ -32,11 +32,11 @@ func clusterAddCommand() *cobra.Command {
 		Short: "Put clusters on a vSwitch",
 		Long: "Adds each cluster under `clusters` in `topology/vswitches/<vswitch>.yaml`, with no public addresses, which you add by hand. It changes no server and nothing at a provider. " +
 			"A cluster already on the vSwitch is named and left, with its addresses. One the project does not have, or one on another vSwitch, is refused.\n\n" +
-			"The comments and the order of the file stay; its spacing may change. A file that is not UTF-8, or whose layout can't be kept that way, is refused and left as it is: edit it by hand.",
+			"The file is written anew: its spacing, comments and order may change.",
 		Example:           "  autark8s vswitch cluster add ingress staging",
 		Args:              cobra.MinimumNArgs(2),
 		ValidArgsFunction: completion.AddToSwitch,
-		RunE:              changeClusters(project.AddSwitchClusters),
+		RunE:              changeClusters((*model.VSwitch).AddClusters),
 	}
 }
 
@@ -46,23 +46,35 @@ func clusterRemoveCommand() *cobra.Command {
 		Short: "Take clusters off a vSwitch",
 		Long: "Takes each cluster out of `clusters` in `topology/vswitches/<vswitch>.yaml`, with the public addresses it had there, and names those. The vSwitch's subnets stay. It changes no server and nothing at a provider. " +
 			"A cluster the vSwitch does not list is named and left.\n\n" +
-			"A comment beside a removed cluster's entry, directly above it or inside it goes with the entry. The other comments and the order of the file stay; its spacing may change. A file that is not UTF-8, or whose layout can't be kept that way, is refused and left as it is: edit it by hand.",
+			"The file is written anew: its spacing, comments and order may change.",
 		Example:           "  autark8s vswitch cluster remove ingress staging",
 		Args:              cobra.MinimumNArgs(2),
 		ValidArgsFunction: completion.RemoveFromSwitch,
-		RunE:              changeClusters(project.RemoveSwitchClusters),
+		RunE:              changeClusters((*model.VSwitch).RemoveClusters),
 	}
 }
 
-// changeClusters runs change on the vSwitch and the clusters that are the command's arguments, and reports it.
-func changeClusters(change func(root, vswitch string, clusters []string) (project.SwitchChange, error)) func(*cobra.Command, []string) error {
+// changeClusters runs change on the vSwitch and the clusters that are the command's arguments, saves it and reports.
+func changeClusters(change func(*model.VSwitch, ...string) (model.ClusterChange, error)) func(*cobra.Command, []string) error {
 	return func(cmd *cobra.Command, args []string) error {
 		root, err := flags.ProjectRoot(cmd)
 		if err != nil {
 			return err
 		}
-		done, err := change(root, args[0], args[1:])
+		p := model.Open(root)
+		v, err := p.VSwitch(args[0])
 		if err != nil {
+			return err
+		}
+		defer v.Close()
+		done, err := change(v, args[1:]...)
+		if err != nil {
+			return err
+		}
+		if warning := p.Elsewhere(); warning != "" {
+			fmt.Fprintln(cmd.ErrOrStderr(), warning)
+		}
+		if err := v.Save(); err != nil {
 			return err
 		}
 		reportChange(cmd.OutOrStdout(), root, done)
@@ -71,7 +83,7 @@ func changeClusters(change func(root, vswitch string, clusters []string) (projec
 }
 
 // reportChange prints what adding or removing a vSwitch's clusters did, and what comes next.
-func reportChange(out io.Writer, root string, change project.SwitchChange) {
+func reportChange(out io.Writer, root string, change model.ClusterChange) {
 	if len(change.Listed) > 0 {
 		fmt.Fprintf(out, "%s lists %s already\n", change.VSwitch, strings.Join(change.Listed, ", "))
 	}

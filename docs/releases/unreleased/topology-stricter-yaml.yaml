@@ -1,0 +1,9 @@
+component: Changed
+kind: cli
+body: |-
+  Under `topology/`, a cluster, host or vSwitch file is now refused when a second YAML document in it is not valid YAML, or when a key at its top level has an anchor, as in `&n name: ci`, or is not text, as in `1: x`. Some commands read such a file before. This reaches the commands that read these files, not only the `vswitch` ones: among them `cluster sync`, `cluster upgrade`, `host pull`, `host remove`, `autark8s check` and the host playbooks. A valid second document and an anchor on a value are treated as before.
+custom:
+  Title: |-
+    A topology file with a broken second document or an anchored key is now refused.
+  Action: |-
+    Remove the second document, or the anchor on the key. Remove or correct a key that is not text.

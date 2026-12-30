@@ -227,7 +227,7 @@ func testUnit(t *testing.T, name string) string {
 	if exec.Command("systemctl", "--user", "show-environment").Run() != nil {
 		t.Skip("no systemd user session")
 	}
-	u := fmt.Sprintf("autark8s-dev-test-%s-%d.service", name, os.Getpid())
+	u := fmt.Sprintf("autark8s-dev-test-%s-%d.service", name, time.Now().UnixNano())
 	t.Cleanup(func() {
 		_ = systemctl(context.Background(), "stop", u)
 		_ = systemctl(context.Background(), "reset-failed", u)
@@ -247,6 +247,20 @@ func TestAwaitAnswersWhatAUnitThatEndsSaidInItsLastRunAlone(t *testing.T) {
 		if !errors.As(err, &failure) || failure.Message != want {
 			t.Fatalf("got %v, want %s", err, want)
 		}
+	}
+}
+
+func TestAServersUnitMarksItsJournalLinesWithItsName(t *testing.T) {
+	ctx, u := context.Background(), testUnit(t, "marks")
+	if err := runUnit(ctx, u, nil, []string{"/bin/sh", "-c", "echo the cause >&2; exit 1"}); err != nil {
+		t.Fatal(err)
+	}
+	var out []byte
+	for deadline := time.Now().Add(5 * time.Second); len(out) == 0 && time.Now().Before(deadline); time.Sleep(awaitPoll) {
+		out, _ = exec.Command("journalctl", "--user", "--quiet", "--no-pager", "--output=cat", "SYSLOG_IDENTIFIER="+u).Output()
+	}
+	if string(out) != "the cause\n" {
+		t.Fatalf("the lines marked %s: %q", u, out)
 	}
 }
 
