@@ -16,6 +16,7 @@ import (
 	"gopkg.in/yaml.v3"
 
 	"github.com/a-h-i/autark8s/cli/internal/secrets"
+	"github.com/a-h-i/autark8s/cli/internal/tool/tooltest"
 )
 
 // stubSOPS puts first on PATH a sops that writes a stand-in for an encrypted file and records its arguments; it
@@ -80,7 +81,7 @@ func encryptedVars(t *testing.T, root, host, recipient string) map[string]any {
 
 func TestHostPassphraseWritesAnEncryptedPassphraseAndKeepsIt(t *testing.T) {
 	root, recipient := sopsProject(t)
-	got, err := HostPassphrase(context.Background(), envOf(t, root), "host-1")
+	got, err := HostPassphrase(context.Background(), tooltest.Env(t, root), "host-1")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -91,7 +92,7 @@ func TestHostPassphraseWritesAnEncryptedPassphraseAndKeepsIt(t *testing.T) {
 		t.Fatal("no luks_passphrase")
 	}
 	before, _ := os.ReadFile(got.Path)
-	again, err := HostPassphrase(context.Background(), envOf(t, root), "host-1")
+	again, err := HostPassphrase(context.Background(), tooltest.Env(t, root), "host-1")
 	if err != nil || again.Status != PassphraseKept {
 		t.Fatalf("second run: %v, %s", err, again.Status)
 	}
@@ -103,14 +104,14 @@ func TestHostPassphraseWritesAnEncryptedPassphraseAndKeepsIt(t *testing.T) {
 func TestHostPassphraseAddsOneBesideTheHostsOtherSecrets(t *testing.T) {
 	root, recipient := sopsProject(t)
 	rel := HostVarsSecrets("host-1")
-	encrypted, err := secrets.Encrypt(context.Background(), envOf(t, root), rel, []byte("other: x\n"))
+	encrypted, err := secrets.Encrypt(context.Background(), tooltest.Env(t, root), rel, []byte("other: x\n"))
 	if err != nil {
 		t.Fatal(err)
 	}
 	if err := writeNew(filepath.Join(root, rel), encrypted); err != nil {
 		t.Fatal(err)
 	}
-	got, err := HostPassphrase(context.Background(), envOf(t, root), "host-1")
+	got, err := HostPassphrase(context.Background(), tooltest.Env(t, root), "host-1")
 	if err != nil || got.Status != PassphraseAdded {
 		t.Fatalf("%v, %s", err, got.Status)
 	}
@@ -125,13 +126,13 @@ func TestHostPassphraseAddsOneBesideTheHostsOtherSecrets(t *testing.T) {
 func TestHostPassphraseNeverPutsThePassphraseOnACommandLine(t *testing.T) {
 	args := stubSOPS(t)
 	root := t.TempDir()
-	if _, err := HostPassphrase(context.Background(), envOf(t, root), "host-1"); err != nil {
+	if _, err := HostPassphrase(context.Background(), tooltest.Env(t, root), "host-1"); err != nil {
 		t.Fatal(err)
 	}
 	if err := os.WriteFile(filepath.Join(root, HostVarsSecrets("host-2")), []byte("other: ENC[x]\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if got, err := HostPassphrase(context.Background(), envOf(t, root), "host-2"); err != nil || got.Status != PassphraseAdded {
+	if got, err := HostPassphrase(context.Background(), tooltest.Env(t, root), "host-2"); err != nil || got.Status != PassphraseAdded {
 		t.Fatalf("%v, %s", err, got.Status)
 	}
 	recorded, err := os.ReadFile(args)
@@ -150,7 +151,7 @@ func TestAddHostWritesNoHostFileWhenThePassphraseCantBeEncrypted(t *testing.T) {
 	}
 	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
 	root := t.TempDir()
-	_, _, err := AddHost(context.Background(), envOf(t, root), Host{Name: "host-1", Region: "fsn1.hetzner", Address: "198.51.100.10", CPUs: CPUsUpTo(4), Hardware: Hardware{MemoryMiB: 65536}})
+	_, _, err := AddHost(context.Background(), tooltest.Env(t, root), Host{Name: "host-1", Region: "fsn1.hetzner", Address: "198.51.100.10", CPUs: CPUsUpTo(4), Hardware: Hardware{MemoryMiB: 65536}})
 	if err == nil || !strings.Contains(err.Error(), "admin add") {
 		t.Fatalf("got %v", err)
 	}
@@ -191,39 +192,39 @@ func TestPlanNewPassphraseSaysWhatItWouldDoAndWritesNothing(t *testing.T) {
 func TestNewPassphraseReplacesTheHostsPassphraseAndKeepsItsOtherSecrets(t *testing.T) {
 	root, recipient := sopsProject(t)
 	rel := HostVarsSecrets("host-1")
-	encrypted, err := secrets.Encrypt(context.Background(), envOf(t, root), rel, []byte("luks_passphrase: old\nother: x\n"))
+	encrypted, err := secrets.Encrypt(context.Background(), tooltest.Env(t, root), rel, []byte("luks_passphrase: old\nother: x\n"))
 	if err != nil {
 		t.Fatal(err)
 	}
 	if err := writeNew(filepath.Join(root, rel), encrypted); err != nil {
 		t.Fatal(err)
 	}
-	got, err := NewPassphrase(context.Background(), envOf(t, root), "host-1")
+	got, err := NewPassphrase(context.Background(), tooltest.Env(t, root), "host-1")
 	if err != nil || got.Status != PassphraseReplaced {
 		t.Fatalf("%v, %s", err, got.Status)
 	}
 	encryptedVars(t, root, "host-1", recipient)
-	if other, err := secrets.Value(context.Background(), envOf(t, root), rel, "other"); err != nil || string(other) != "x" {
+	if other, err := secrets.Value(context.Background(), tooltest.Env(t, root), rel, "other"); err != nil || string(other) != "x" {
 		t.Errorf("the other secret is %q, want x: %v", other, err)
 	}
-	first, err := ReadPassphrase(context.Background(), envOf(t, root), "host-1")
+	first, err := ReadPassphrase(context.Background(), tooltest.Env(t, root), "host-1")
 	if err != nil {
 		t.Fatal(err)
 	}
 	if !regexp.MustCompile(`^[0-9a-f]{128}$`).Match(first) {
 		t.Fatalf("the passphrase was not replaced by a new one")
 	}
-	if _, err := NewPassphrase(context.Background(), envOf(t, root), "host-1"); err != nil {
+	if _, err := NewPassphrase(context.Background(), tooltest.Env(t, root), "host-1"); err != nil {
 		t.Fatal(err)
 	}
-	if second, err := ReadPassphrase(context.Background(), envOf(t, root), "host-1"); err != nil || string(second) == string(first) {
+	if second, err := ReadPassphrase(context.Background(), tooltest.Env(t, root), "host-1"); err != nil || string(second) == string(first) {
 		t.Errorf("a second run kept the passphrase: %v", err)
 	}
 }
 
 func TestNewPassphraseMakesOneForAHostWithNone(t *testing.T) {
 	root, recipient := sopsProject(t)
-	got, err := NewPassphrase(context.Background(), envOf(t, root), "host-1")
+	got, err := NewPassphrase(context.Background(), tooltest.Env(t, root), "host-1")
 	if err != nil || got.Status != PassphraseCreated {
 		t.Fatalf("%v, %s", err, got.Status)
 	}
@@ -233,7 +234,7 @@ func TestNewPassphraseMakesOneForAHostWithNone(t *testing.T) {
 }
 
 func TestReadPassphraseNamesTheFileAHostWithoutOneLacks(t *testing.T) {
-	_, err := ReadPassphrase(context.Background(), envOf(t, t.TempDir()), "host-1")
+	_, err := ReadPassphrase(context.Background(), tooltest.Env(t, t.TempDir()), "host-1")
 	if want := "no passphrase for host-1: ansible/inventory/host_vars/host-1.sops.yaml"; err == nil || err.Error() != want {
 		t.Errorf("got %v, want %s", err, want)
 	}

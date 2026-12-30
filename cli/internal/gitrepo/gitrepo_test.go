@@ -23,7 +23,7 @@ import (
 
 	"github.com/a-h-i/autark8s/cli/internal/release"
 	"github.com/a-h-i/autark8s/cli/internal/release/releasetest"
-	"github.com/a-h-i/autark8s/cli/internal/tool"
+	"github.com/a-h-i/autark8s/cli/internal/tool/tooltest"
 )
 
 func parse(t *testing.T, text string) URL {
@@ -168,7 +168,7 @@ func TestFetchKeysAsksGitHubsAPIAndAnyOtherHostItself(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
-	env, github := envOf(t, t.TempDir()), release.GitHub{API: server.URL}
+	env, github := tooltest.Env(t, t.TempDir()), release.GitHub{API: server.URL}
 
 	keys, err := FetchKeys(context.Background(), env, github, parse(t, "ssh://git@github.com/o/p"))
 	if err != nil || len(keys) != 2 || !has(keys, a) || !has(keys, b) {
@@ -191,7 +191,7 @@ func TestFetchKeysAsksGitHubsAPIAndAnyOtherHostItself(t *testing.T) {
 
 func TestFetchKeysStopsWhenItsContextIsCancelledWhileGitHubStalls(t *testing.T) {
 	ctx, github := releasetest.StalledGitHub(t)
-	_, err := FetchKeys(ctx, envOf(t, t.TempDir()), github, parse(t, "ssh://git@github.com/o/p"))
+	_, err := FetchKeys(ctx, tooltest.Env(t, t.TempDir()), github, parse(t, "ssh://git@github.com/o/p"))
 	if !errors.Is(err, context.Canceled) {
 		t.Errorf("want the cancelled context's error, got %v", err)
 	}
@@ -207,7 +207,7 @@ func TestRemoteTakesOriginElseTheBranchsUpstream(t *testing.T) {
 			t.Fatalf("git %v: %v\n%s", args, err, out)
 		}
 	}
-	remote := func() (NamedRemote, error) { return Remote(context.Background(), envOf(t, root)) }
+	remote := func() (NamedRemote, error) { return Remote(context.Background(), tooltest.Env(t, root)) }
 	git("init", "-q", "-b", "main")
 	if r, err := remote(); err == nil {
 		t.Errorf("a checkout without a remote has %v", r)
@@ -246,14 +246,4 @@ func TestRemoteTakesOriginElseTheBranchsUpstream(t *testing.T) {
 			t.Errorf("%s: %v", says, err)
 		}
 	}
-}
-
-// envOf is the environment of the project at root.
-func envOf(t *testing.T, root string) tool.Env {
-	t.Helper()
-	env, err := tool.For(root)
-	if err != nil {
-		t.Fatal(err)
-	}
-	return env
 }

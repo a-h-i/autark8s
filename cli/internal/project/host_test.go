@@ -11,12 +11,14 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/a-h-i/autark8s/cli/internal/tool/tooltest"
 )
 
 func TestAddHostWritesTheStarter(t *testing.T) {
 	stubSOPS(t)
 	root := t.TempDir()
-	path, _, err := AddHost(context.Background(), envOf(t, root), Host{Name: "host-1", Region: "fsn1.hetzner", Address: "198.51.100.10", CPUs: CPUsUpTo(4), Hardware: Hardware{MemoryMiB: 65536}})
+	path, _, err := AddHost(context.Background(), tooltest.Env(t, root), Host{Name: "host-1", Region: "fsn1.hetzner", Address: "198.51.100.10", CPUs: CPUsUpTo(4), Hardware: Hardware{MemoryMiB: 65536}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -45,14 +47,14 @@ func TestAddHostKeepsAnExistingFile(t *testing.T) {
 	stubSOPS(t)
 	root := t.TempDir()
 	h := Host{Name: "host-1", Region: "fsn1.hetzner", Address: "198.51.100.10", CPUs: CPUsUpTo(4), Hardware: Hardware{MemoryMiB: 65536}}
-	path, _, err := AddHost(context.Background(), envOf(t, root), h)
+	path, _, err := AddHost(context.Background(), tooltest.Env(t, root), h)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if err := os.WriteFile(path, []byte("edited\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if _, _, err := AddHost(context.Background(), envOf(t, root), h); !errors.Is(err, ErrExists) {
+	if _, _, err := AddHost(context.Background(), tooltest.Env(t, root), h); !errors.Is(err, ErrExists) {
 		t.Fatalf("got %v, want ErrExists", err)
 	}
 	if got, _ := os.ReadFile(path); string(got) != "edited\n" {
@@ -85,7 +87,7 @@ func TestAddHostRefusesWhatTheSchemaWould(t *testing.T) {
 		root := t.TempDir()
 		h := good
 		c.change(&h)
-		if _, _, err := AddHost(context.Background(), envOf(t, root), h); err == nil || !strings.Contains(err.Error(), c.want) {
+		if _, _, err := AddHost(context.Background(), tooltest.Env(t, root), h); err == nil || !strings.Contains(err.Error(), c.want) {
 			t.Errorf("%s: err = %v, want one naming %q", name, err, c.want)
 		}
 		if entries, _ := os.ReadDir(root); len(entries) != 0 {

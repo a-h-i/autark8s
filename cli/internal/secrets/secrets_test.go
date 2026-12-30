@@ -6,7 +6,7 @@ package secrets
 
 import (
 	"context"
-	"github.com/a-h-i/autark8s/cli/internal/tool"
+	"github.com/a-h-i/autark8s/cli/internal/tool/tooltest"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -89,7 +89,7 @@ func recipients(t *testing.T, path string) []string {
 func TestEncryptEncryptsToTheRecipientsOfTheMatchingRuleAndNoValueIsLeftPlain(t *testing.T) {
 	identity, recipient := newKey(t)
 	root := project(t, identity, recipient)
-	out, err := Encrypt(context.Background(), envOf(t, root), "secrets/a.sops.yaml", []byte("key: "+sentinel+"\n"))
+	out, err := Encrypt(context.Background(), tooltest.Env(t, root), "secrets/a.sops.yaml", []byte("key: "+sentinel+"\n"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -101,7 +101,7 @@ func TestEncryptEncryptsToTheRecipientsOfTheMatchingRuleAndNoValueIsLeftPlain(t 
 	if got := recipients(t, path); !slices.Equal(got, []string{recipient}) {
 		t.Fatalf("recipients %v, want %s", got, recipient)
 	}
-	if _, err := Encrypt(context.Background(), envOf(t, root), "elsewhere/a.sops.yaml", []byte("key: x\n")); err == nil || strings.Contains(err.Error(), sentinel) {
+	if _, err := Encrypt(context.Background(), tooltest.Env(t, root), "elsewhere/a.sops.yaml", []byte("key: x\n")); err == nil || strings.Contains(err.Error(), sentinel) {
 		t.Fatalf("a path no rule matches was encrypted: %v", err)
 	}
 }
@@ -113,7 +113,7 @@ func TestReEncryptMovesEveryFileItCanDecryptToTheNewRecipientsAndNamesTheRest(t 
 	root := project(t, identity, recipient)
 	for rel, to := range map[string]string{"secrets/mine.sops.yaml": recipient, "secrets/lost.sops.yaml": nobody} {
 		write(t, filepath.Join(root, sopsConfig), "creation_rules:\n  - path_regex: secrets/.*\\.sops\\.yaml$\n    age: "+to+"\n")
-		out, err := Encrypt(context.Background(), envOf(t, root), rel, []byte("key: "+sentinel+"\n"))
+		out, err := Encrypt(context.Background(), tooltest.Env(t, root), rel, []byte("key: "+sentinel+"\n"))
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -124,7 +124,7 @@ func TestReEncryptMovesEveryFileItCanDecryptToTheNewRecipientsAndNamesTheRest(t 
 	write(t, filepath.Join(root, ".gitignore"), "ignored/\n")
 	write(t, filepath.Join(root, "ignored", "x.sops.yaml"), "not: a secrets file\n")
 
-	done, failed, err := ReEncrypt(context.Background(), envOf(t, root))
+	done, failed, err := ReEncrypt(context.Background(), tooltest.Env(t, root))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -175,7 +175,7 @@ func TestReEncryptLeavesARemovedRecipientUnableToDecrypt(t *testing.T) {
 	root := project(t, identity, recipient, removed)
 	rel := "secrets/a.sops.yaml"
 	path := filepath.Join(root, rel)
-	out, err := Encrypt(context.Background(), envOf(t, root), rel, []byte("key: "+sentinel+"\n"))
+	out, err := Encrypt(context.Background(), tooltest.Env(t, root), rel, []byte("key: "+sentinel+"\n"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -186,7 +186,7 @@ func TestReEncryptLeavesARemovedRecipientUnableToDecrypt(t *testing.T) {
 	}
 	write(t, filepath.Join(root, sopsConfig), "creation_rules:\n  - path_regex: secrets/.*\\.sops\\.yaml$\n    age: "+recipient+"\n")
 
-	done, failed, err := ReEncrypt(context.Background(), envOf(t, root))
+	done, failed, err := ReEncrypt(context.Background(), tooltest.Env(t, root))
 	if err != nil || len(failed) > 0 || !slices.Equal(done, []string{rel}) {
 		t.Fatalf("done %v, failed %v, %v", done, failed, err)
 	}
@@ -207,7 +207,7 @@ func TestReEncryptLeavesARemovedRecipientUnableToDecrypt(t *testing.T) {
 // encryptAt writes an encrypted file at rel in the project at root, by the rule that matches it.
 func encryptAt(t *testing.T, root, rel string) string {
 	t.Helper()
-	out, err := Encrypt(context.Background(), envOf(t, root), rel, []byte("key: "+sentinel+"\n"))
+	out, err := Encrypt(context.Background(), tooltest.Env(t, root), rel, []byte("key: "+sentinel+"\n"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -224,7 +224,7 @@ func TestReEncryptSwapsARecipientForAnotherAndThenHasNothingLeftToDo(t *testing.
 	path := encryptAt(t, root, "secrets/a.sops.yaml")
 	key := value(t, path, "key")
 	write(t, filepath.Join(root, sopsConfig), "creation_rules:\n  - path_regex: secrets/.*\\.sops\\.yaml$\n    age:\n      - "+recipient+"\n      - "+added+"\n")
-	if done, failed, err := ReEncrypt(context.Background(), envOf(t, root)); err != nil || len(failed) > 0 || len(done) != 1 {
+	if done, failed, err := ReEncrypt(context.Background(), tooltest.Env(t, root)); err != nil || len(failed) > 0 || len(done) != 1 {
 		t.Fatalf("done %v, failed %v, %v", done, failed, err)
 	}
 	if value(t, path, "key") == key {
@@ -234,7 +234,7 @@ func TestReEncryptSwapsARecipientForAnotherAndThenHasNothingLeftToDo(t *testing.
 		t.Error("want the new recipient and the one who stays to decrypt the file, and the removed one not to")
 	}
 	before, _ := os.ReadFile(path)
-	if done, failed, err := ReEncrypt(context.Background(), envOf(t, root)); err != nil || len(done)+len(failed) > 0 {
+	if done, failed, err := ReEncrypt(context.Background(), tooltest.Env(t, root)); err != nil || len(done)+len(failed) > 0 {
 		t.Errorf("a second run: done %v, failed %v, %v", done, failed, err)
 	}
 	if after, _ := os.ReadFile(path); string(after) != string(before) {
@@ -257,7 +257,7 @@ func TestDriftsNamesWhatIsWrongWithEachFileWithoutAKey(t *testing.T) {
 	}
 	write(t, filepath.Join(root, "elsewhere", "x.sops.yaml"), string(raw))
 
-	drifts, err := Drifts(context.Background(), envOf(t, root))
+	drifts, err := Drifts(context.Background(), tooltest.Env(t, root))
 	if err != nil || len(drifts) != 3 {
 		t.Fatalf("drifts %+v, %v", drifts, err)
 	}
@@ -293,13 +293,13 @@ func TestDeployKeyIsAnEd25519KeyWhosePublicHalfMatchesItsPrivateHalf(t *testing.
 func TestSetAddsAKeyBesideTheOthersAndLeavesItEncrypted(t *testing.T) {
 	identity, recipient := newKey(t)
 	root := project(t, identity, recipient)
-	out, err := Encrypt(context.Background(), envOf(t, root), "secrets/a.sops.yaml", []byte("other: x\n"))
+	out, err := Encrypt(context.Background(), tooltest.Env(t, root), "secrets/a.sops.yaml", []byte("other: x\n"))
 	if err != nil {
 		t.Fatal(err)
 	}
 	path := filepath.Join(root, "secrets", "a.sops.yaml")
 	write(t, path, string(out))
-	if err := Set(context.Background(), envOf(t, root), "secrets/a.sops.yaml", sentinel, "added"); err != nil {
+	if err := Set(context.Background(), tooltest.Env(t, root), "secrets/a.sops.yaml", sentinel, "added"); err != nil {
 		t.Fatal(err)
 	}
 	raw, err := os.ReadFile(path)
@@ -319,14 +319,4 @@ func TestSetAddsAKeyBesideTheOthersAndLeavesItEncrypted(t *testing.T) {
 	if _, ok := doc["other"]; !ok {
 		t.Fatalf("the other key is gone from %s", raw)
 	}
-}
-
-// envOf is the environment of the project at root.
-func envOf(t *testing.T, root string) tool.Env {
-	t.Helper()
-	env, err := tool.For(root)
-	if err != nil {
-		t.Fatal(err)
-	}
-	return env
 }

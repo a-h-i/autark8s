@@ -8,7 +8,7 @@ import (
 	"context"
 	"testing"
 
-	"github.com/a-h-i/autark8s/cli/internal/tool"
+	"github.com/a-h-i/autark8s/cli/internal/tool/tooltest"
 	"gopkg.in/yaml.v3"
 )
 
@@ -19,22 +19,12 @@ func setValue(root string, path []string, value string) error {
 
 // addSSH gives the admin an SSH key alone and says whether the project file changed.
 func addSSH(t *testing.T, root, name, key string) (bool, error) {
-	added, err := AddAdmin(context.Background(), envOf(t, root), name, AdminKeys{SSH: key})
+	added, err := AddAdmin(context.Background(), tooltest.Env(t, root), name, AdminKeys{SSH: key})
 	return added.SSHChanged, err
 }
 
 // addAge gives the admin an age key alone.
 func addAge(t *testing.T, root, name, recipient string) (bool, SecretsSync, error) {
-	added, err := AddAdmin(context.Background(), envOf(t, root), name, AdminKeys{Age: recipient})
+	added, err := AddAdmin(context.Background(), tooltest.Env(t, root), name, AdminKeys{Age: recipient})
 	return added.AgeChanged, added.Secrets, err
-}
-
-// envOf is the environment of the project at root.
-func envOf(t *testing.T, root string) tool.Env {
-	t.Helper()
-	env, err := tool.For(root)
-	if err != nil {
-		t.Fatal(err)
-	}
-	return env
 }

@@ -11,6 +11,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/a-h-i/autark8s/cli/internal/tool/tooltest"
 )
 
 func TestTheProposedSettingsAreJudgedByWhatTheyAdd(t *testing.T) {
@@ -76,7 +78,7 @@ func TestAddClusterDoesNotReplaceSettingsItDidNotPlanFrom(t *testing.T) {
 	edited := want[settings] + "# saved meanwhile\n"
 	c := newCluster("ci", bucketA)
 	c.Kubernetes.Digest = ""
-	_, err := AddCluster(context.Background(), envOf(t, root), c, editingVerifier{settings, edited}, entailsNothing)
+	_, err := AddCluster(context.Background(), tooltest.Env(t, root), c, editingVerifier{settings, edited}, entailsNothing)
 	if refusal := "autark8s.yaml changed while this ran, and is kept as it is now: run this again"; err == nil || err.Error() != refusal {
 		t.Errorf("got %v, want %s", err, refusal)
 	}

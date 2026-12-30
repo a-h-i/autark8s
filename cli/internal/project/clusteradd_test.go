@@ -22,6 +22,7 @@ import (
 
 	"github.com/a-h-i/autark8s/cli/internal/gitrepo"
 	"github.com/a-h-i/autark8s/cli/internal/tool"
+	"github.com/a-h-i/autark8s/cli/internal/tool/tooltest"
 	"github.com/a-h-i/autark8s/cli/internal/topology"
 )
 
@@ -106,7 +107,7 @@ func entailsNothing() (Entailed, error) { return stubEntailed{write: func() erro
 
 func addCluster(t *testing.T, root string, c NewCluster) (ClusterAdded, error) {
 	t.Helper()
-	return AddCluster(context.Background(), envOf(t, root), c, noVerifier{}, entailsNothing)
+	return AddCluster(context.Background(), tooltest.Env(t, root), c, noVerifier{}, entailsNothing)
 }
 
 // sopsRecipientsOf returns the age recipients the encrypted file is encrypted to, failing when it is not encrypted.
@@ -309,7 +310,7 @@ func TestAddClusterThatFailsToWriteWhatItEntailsPutsBackEveryFileThatChanged(t *
 	}
 	before := tree(t, root)
 	broken := errors.New("broken halfway")
-	_, err := AddCluster(context.Background(), envOf(t, root), newCluster("ci", bucketA), noVerifier{}, func() (Entailed, error) {
+	_, err := AddCluster(context.Background(), tooltest.Env(t, root), newCluster("ci", bucketA), noVerifier{}, func() (Entailed, error) {
 		return stubEntailed{[]string{changed, removed, created}, func() error {
 			return errors.Join(os.WriteFile(filepath.Join(root, changed), []byte("changed\n"), 0o644),
 				os.Remove(filepath.Join(root, removed)), writeNew(filepath.Join(root, created), []byte("new\n")), broken)
@@ -331,7 +332,7 @@ func TestAddClusterThatCannotUndoNamesWhatIsLeft(t *testing.T) {
 	talos := filepath.Join(root, "talos")
 	t.Cleanup(func() { _ = os.Chmod(talos, 0o755) })
 	broken := errors.New("broken")
-	added, err := AddCluster(context.Background(), envOf(t, root), newCluster("ci", bucketA), noVerifier{}, func() (Entailed, error) {
+	added, err := AddCluster(context.Background(), tooltest.Env(t, root), newCluster("ci", bucketA), noVerifier{}, func() (Entailed, error) {
 		if err := os.Chmod(talos, 0o555); err != nil {
 			return nil, err
 		}
@@ -399,7 +400,7 @@ func TestUnrelatedCommandsIgnoreMalformedCertificates(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(root, File), []byte(content), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := AddAdmin(context.Background(), envOf(t, root), "ada", AdminKeys{Age: testAge("ada")}); err != nil {
+	if _, err := AddAdmin(context.Background(), tooltest.Env(t, root), "ada", AdminKeys{Age: testAge("ada")}); err != nil {
 		t.Fatalf("AddAdmin failed: %v", err)
 	}
 	u, err := gitrepo.ParseURL("ssh://git@github.com/o/new")

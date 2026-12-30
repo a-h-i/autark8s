@@ -12,6 +12,8 @@ import (
 	"testing"
 
 	"filippo.io/age"
+
+	"github.com/a-h-i/autark8s/cli/internal/tool/tooltest"
 )
 
 var (
@@ -98,7 +100,7 @@ func TestAChangeToAnAgeKeyRewritesTheSOPSConfig(t *testing.T) {
 	if _, change, err := setClusterAgeKey(t, root, "a", testAge("c")); err != nil || !change.ConfigChanged {
 		t.Errorf("a cluster: change %v, %v", change, err)
 	}
-	if removed, err := RemoveAdmin(context.Background(), envOf(t, root), "grace"); err != nil || !removed.HadAgeKey || !removed.Secrets.ConfigChanged {
+	if removed, err := RemoveAdmin(context.Background(), tooltest.Env(t, root), "grace"); err != nil || !removed.HadAgeKey || !removed.Secrets.ConfigChanged {
 		t.Errorf("removing an admin: %+v, %v", removed, err)
 	}
 	if strings.Contains(readSOPS(t, root), testAge("g")) {
@@ -188,20 +190,20 @@ func TestRemoveAdminTakesTheWholeEntryButNotTheLastWhoCanDecrypt(t *testing.T) {
 	if _, err := addSSH(t, root, "ops", testKey("ssh-ed25519", 9)); err != nil {
 		t.Fatal(err)
 	}
-	if removed, err := RemoveAdmin(context.Background(), envOf(t, root), "ops"); err != nil || removed.HadAgeKey {
+	if removed, err := RemoveAdmin(context.Background(), tooltest.Env(t, root), "ops"); err != nil || removed.HadAgeKey {
 		t.Errorf("an admin with only an SSH key: had an age key %v, %v", removed.HadAgeKey, err)
 	}
-	if removed, err := RemoveAdmin(context.Background(), envOf(t, root), "grace"); err != nil || !removed.HadAgeKey {
+	if removed, err := RemoveAdmin(context.Background(), tooltest.Env(t, root), "grace"); err != nil || !removed.HadAgeKey {
 		t.Fatalf("had an age key %v, %v", removed.HadAgeKey, err)
 	}
 	have, _ := ReadSettings(root)
 	if _, left := have.Admins["grace"]; left || len(have.Admins) != 1 || have.Admins["ada"].SSHKey == "" {
 		t.Errorf("admins left: %+v", have.Admins)
 	}
-	if _, err := RemoveAdmin(context.Background(), envOf(t, root), "ada"); err == nil {
+	if _, err := RemoveAdmin(context.Background(), tooltest.Env(t, root), "ada"); err == nil {
 		t.Error("removed the last admin who can decrypt")
 	}
-	if _, err := RemoveAdmin(context.Background(), envOf(t, root), "nobody"); err == nil {
+	if _, err := RemoveAdmin(context.Background(), tooltest.Env(t, root), "nobody"); err == nil {
 		t.Error("removed an admin who is not there")
 	}
 }
