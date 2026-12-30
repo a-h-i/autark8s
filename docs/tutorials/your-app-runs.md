@@ -13,11 +13,14 @@ eval "$(autark8s cluster kubeconfig demo)"
 A database needs a disk that stays when its program restarts or is replaced. In `topology/clusters/demo.yaml`, add `data_disks` at the end of `demo-worker-1`:
 
 ```yaml
-demo-worker-1:
-  # what is there stays as it is
-  ip_last_octet: 11
-  data_disks:
-    data: { gib: 10 }
+node_pools:
+  workers:
+    nodes:
+      demo-worker-1:
+        # leave the lines before this one as they are
+        ip_last_octet: 11
+        data_disks:
+          data: { gib: 10 }
 ```
 
 The cluster also needs something that knows how to run Postgres. That is a program called CloudNativePG, one of the parts autark8s can add:
@@ -172,7 +175,7 @@ kubectl -n wiki port-forward deployment/wiki 3000:3000
 
 Reload the browser. Your page is still there, and **Administration** shows version 3.14.0.
 
-Two things now live in two places. What runs is in Git: undo the commit and push, and the cluster follows. What you write in the wiki is in the database, and nothing backs that up yet, so keep nothing there that you would miss.
+What the cluster runs is now in Git. What you write in the wiki is not: it is in the database, and nothing backs that up yet. Keep nothing there that you would miss.
 
 ## Where to go next
 
