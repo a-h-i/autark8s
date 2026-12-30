@@ -42,8 +42,10 @@ telemetry:
 
 - **Every key is optional.** A signal that is not stated keeps the period above, which is today's. A cluster's signal that is not stated takes the project's.
 - **A cluster's `telemetry` may hold `retention` without `signals`.** Its signals are then not stated, as with no `telemetry` at all.
-- **A period is whole days, `1d` or more.** Nothing states forever.
-- **Audit is a period of its own.** A shorter period for logs never shortens it.
+- **A period is a Prometheus duration of `24h` or more:** `48h`, `2d`, `4w` and `1y` are all valid. The CLI reads it with `github.com/prometheus/common/model.ParseDuration`, a new dependency. Nothing states forever.
+- **It is derived as it was written,** in the same unit. The one exception is `clusters.traces`: it sets Tempo's own default, a Go duration, and is written in hours when its unit is one Go does not read (`4w` becomes `672h`). A cluster's own period for traces stays as written.
+- **Two periods are compared as durations.** `48h` in place of `2d` is no change: no message, and no audit rule of its own.
+- **Audit is a signal of its own, with its own period.** It is read from Loki, as logs are, and the period for logs never applies to it.
 - **The hosts are one tenant** and have no traces. No host has a period of its own.
 - **Retention does not depend on the signals.** A cluster may state a period for a signal it does not send. At most `autark8s check` and sync note it, and neither fails.
 - **A writer from another project** keeps what `clusters` states.
@@ -71,26 +73,27 @@ What the values say:
 
 - **The platform names no cluster:** the `ci` override goes. `hosts` is a tenant like any other, whose default is a year.
 - **A tenant gets an audit rule of its own only when its audit period differs from `clusters`'.** With the same period it reads the default rule, and so does a person's patch of that rule.
-- **A period that becomes shorter is named by sync** before anything is written: the tenant, the signal, the old and the new period, and that data older than the new one is deleted for good once the change reaches the cluster. A cluster whose topology file is gone falls to `clusters`' periods, and is named the same way.
-- **An ingest outside the project:** nothing is derived. The commands warn that the stated retention has no effect here and refuse nothing, as a project may apply it elsewhere itself.
+- **A period that becomes shorter gets an info line,** printed before the command's usual output: the tenant, the signal, the old and the new period, and that data older than the new one is deleted for good once the change reaches the cluster. It never refuses, and asks nothing of its own. A cluster whose topology file is gone falls to `clusters`' periods, and gets the same line.
+- **An ingest outside the project** changes nothing about this: the periods are derived for every cluster of the project that runs LGTM, whatever `observability.ingest` says. In a project where no cluster runs LGTM nothing is derived. The commands then warn that the stated retention has no effect here and refuse nothing, as a project may apply it elsewhere itself.
 
 **For a project of today,** in the v0.3.0 update:
 
-- A cluster named `ci` gets `retention: { metrics: 14d, logs: 14d }` in its topology file when the project has an ingest of its own, which is what the platform gave it ([#1905](https://github.com/a-h-i/autark8s/issues/1905)). That holds for a cluster whose Alloy is kept by hand too.
+- A cluster named `ci` gets `retention: { metrics: 14d, logs: 14d }` in its topology file wherever a cluster of the project runs LGTM, which is what the platform gave it ([#1905](https://github.com/a-h-i/autark8s/issues/1905)). That holds for a cluster whose Alloy is kept by hand too.
 - A person's own patch of a period is named, with the key that now states it. It is left in place.
 - The periods are derived in the same step, for every cluster that runs LGTM, so the hosts' year is never missing between the release and the first sync.
 
-- **Shown by:** on the `full` stage, a HelmRelease waits for its ConfigMap and then upgrades, a changed period reaches the store without waiting for the interval, and each store reports the stated periods for the default, for `hosts` and for a cluster with its own, traces among them, with no pod restarted by hand. Sync names a shorter period before it writes. The reference project and the fixtures state nothing and keep today's periods.
+- **Shown by:** on the `full` stage, a HelmRelease waits for its ConfigMap and then upgrades, a changed period reaches the store without waiting for the interval, and each store reports the stated periods for the default, for `hosts` and for a cluster with its own, traces among them, with no pod restarted by hand. Sync prints the info line for a shorter period. The reference project and the fixtures keep today's periods in force for every tenant; their cluster `ci` states its 14 days.
 - **Watch:**
   - **Loki:** a tenant with an audit rule of its own no longer reads the default rules. When one is needed and a person patched the default rules, sync and the update name the patch and stop. A rule's period is a day or more ([findings](findings.md#retention-in-the-three-stores)).
   - **Tempo:** a tenant's override does not merge with the defaults, so the template repeats the platform's defaults for it. A person's own patch of those defaults would not reach a cluster that states `traces`: sync names it. This path has no call site or test in the repo today.
   - **A ResourceSet with no input deletes what it made** ([research](../../research/flux-operator.md)). Here that is three ConfigMaps, never a store, and the platform's input is always there.
+  - **The platform keeps the overrides maps of Mimir and Loki, empty,** in the HelmReleases' values, so that a person's JSON patch that adds a tenant there still has its path.
   - **A patch that sets a HelmRelease's `valuesFrom` replaces the list,** and the store would lose its periods. No starter or runbook does that today.
   - **The `helm-values-refs` check wants every such ConfigMap in the Kustomize build,** where a rendered one is not.
   - **The ConfigMaps carry Flux's watch label,** or a changed period waits for the HelmRelease's next interval.
   - The checks can render the ConfigMaps offline as the pools' check does, and have to compare the values with what is stated: a schema sees only a ConfigMap.
-  - **Zero is refused,** by the schema and the commands: it means forever in Mimir and Loki, and in Tempo it deletes every finished block.
-  - **Restarts:** a changed default restarts the store's pods, and so does any tenant's period in Tempo; a tenant's period in Mimir and Loki does not. The derived defaults are spelled as the platform spells them (`30d`, `720h`, `336h`), so a project that states nothing restarts nothing. Tempo's default takes hours, not days.
+  - **Less than `24h` is refused,** by `autark8s check` and the commands. A schema can hold the form of a duration, not this floor. Loki does not start with a shorter audit rule. Zero means forever in Mimir and Loki, and in Tempo it deletes every finished block.
+  - **Restarts:** a changed default restarts the store's pods, and so does any tenant's period in Tempo; a tenant's period in Mimir and Loki does not. The derived defaults are spelled as the platform spells them (`30d`, `720h`, `336h`), so a project that states nothing restarts nothing. A default written in another unit is another text, and restarts them too.
   - **A cluster's `telemetry` allows only `signals` today, and requires it:** the schema, the reader, the signal editor and the v0.2.4 update step all assume it. The editor's check that nothing else changed leaves all of `telemetry` out.
   - A cluster named `hosts` is refused by `cluster add` alone, and would share the hosts' tenant.
   - Nothing on the `full` stage is old enough to be deleted. That a shorter period deletes is read in the stores' source, not seen.

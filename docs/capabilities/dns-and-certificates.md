@@ -10,7 +10,7 @@ Serve a cluster's apps over HTTPS at names in your own DNS zone, with no record 
 
 **Use it when** a cluster serves anything that people or other systems reach by name. Most clusters do, and [Observability](observability.md) needs it on the cluster that holds the stack.
 
-**Skip it when** a cluster serves nothing outside itself. Such a cluster takes the self-signed issuer and has no writer file (steps 1 and 3).
+**Skip it when** a cluster serves nothing outside itself. Such a cluster takes the self-signed issuer and has no writer file (step 1, then step 4).
 
 **You need:**
 
@@ -22,7 +22,7 @@ Serve a cluster's apps over HTTPS at names in your own DNS zone, with no record 
 
 - **One Gateway by default:** autark8s gives a cluster one shared Gateway, so its apps are reached, named and given certificates the same way. It is Envoy Gateway's, on addresses from the cluster's load-balancer pool, which come from its vSwitch file ([Topology](../project/topology.md#vswitchesnameyaml-one-per-vswitch)).
 - **external-dns** writes the records of the cluster's HTTPRoutes into your DNS zone, through the provider's driver.
-- **cert-manager's** `ClusterIssuer`s (the issuers each cluster selects under [`certificates.issuers`](../project/topology.md#certificatesissuers-which-issuers-a-cluster-runs) in `topology/clusters/<cluster>.yaml`, `letsencrypt-dns01` by default) prove each name to the ACME server with a TXT record in the same zone, through the same driver, so no name has to be reachable first.
+- **cert-manager's** `ClusterIssuer`s (the issuers each cluster selects under [`certificates.issuers`](../project/topology.md#certificatesissuers-which-issuers-a-cluster-runs) in `topology/clusters/<cluster>.yaml`) prove each name to the ACME server with a TXT record in the same zone, through the same driver, so no name has to be reachable first. `autark8s cluster add` seeds that list from `autark8s.yaml` (which starts with `letsencrypt-dns01`); a cluster whose file has no `certificates` runs no `ClusterIssuer`.
 - **An app** brings its own `ListenerSet` and certificate, in a namespace with the label `autark8s.org/gateway-attach: "true"` ([Adding an app](../runbooks/add-an-app.md)).
 - **Your own gateways:** the shared Gateway is a default, not the only way in. A cluster can run gateways, ingress controllers and traffic policies of your own beside it, or leave `infra:envoy-gateway` out. The apps autark8s ships attach to the shared Gateway, so a cluster without it reaches them another way.
 

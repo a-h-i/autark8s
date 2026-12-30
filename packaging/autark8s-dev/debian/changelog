@@ -1,3 +1,18 @@
+autark8s-dev (0.3.1-1) trixie; urgency=medium
+
+  * Nothing to do on upgrade: no command you have now needs a change.
+  * New: server ssh <name-or-id> logs in to a running server as root with your
+    own ssh, so you copy no address. What follows -- runs on the server, and
+    the command exits with its status. Tab completes the server's name. The
+    first login trusts the server's key; after that, another key is refused
+    unless your own known_hosts holds it.
+  * Fixed:
+    - server logs no longer shows a guest's colour codes as text, such as
+      [0;32m. Half of a code that the guest's kernel cut in two can still show.
+    - service logs takes -n for --namespace, as other commands do.
+
+ -- autark8s maintainers <maintainers@autark8s.org>  Wed, 30 Dec 2026 12:00:00 +0000
+
 autark8s-dev (0.3.0-1) trixie; urgency=medium
 
   * Changed: read this before you upgrade, and check your scripts:

@@ -191,6 +191,8 @@ OpenTofu may first say that something of the lost ones `has been deleted`: that 
 - `talos_cluster.this` is neither created nor replaced.
 - Nothing is destroyed or replaced but `terraform_data.config_iso` of the lost ones.
 
+Expected too: `terraform_data.vms` updated in place.
+
 **After [removing a host that is gone for good](../remove-a-host-that-is-gone-for-good.md)** this fits too: a VM and disks created for a worker you moved, the network and Talos ISO created on a host new to the cluster, a change of the API's DNS records, and the `talos_machine` of a worker you dropped destroyed. A control plane you dropped gets no VM and no disk, and its `talos_machine` is destroyed.
 
 If you dropped a control plane, or `kubernetes_version` is not what the last sync applied, the plan also updates each `talos_machine` in place and replaces each node's `terraform_data.config_iso`; that is expected: its config ISO is written again, and no VM restarts.
@@ -222,9 +224,9 @@ kubectl delete node <dropped>
    kubectl -n flux-system get kustomizations
    ```
 
-   - Expected: each control plane is a member with `LEARNER` `false`, and answers with the same ID under `LEADER` and nothing under `ERRORS`. Every node is `Ready` and every Kustomization `True`. An app whose volume was on a dead host stays down, or starts empty, until you restore it, and its Kustomization may stay `False`.
+   - Expected: each control plane is a member with `LEARNER` `false`, and answers with the same ID under `LEADER` and nothing under `ERRORS`. Every node is `Ready` and every Kustomization `True`. An app whose volume was on a dead host stays down, or starts empty, until you restore it, and its Kustomization may stay `False`. In the first minutes a Kustomization can still show `True` from before the loss, so look again before you call it done.
 
-2. **Check that a new pod starts on each worker,** with only step 6 of [starting etcd from a snapshot](../../procedures/start-etcd-from-a-snapshot.md), unless you just followed its steps 3 to 7.
+2. **Check that a new pod starts on each worker.** If you just followed steps 3 to 7 of [starting etcd from a snapshot](../../procedures/start-etcd-from-a-snapshot.md), go to item 3. Otherwise, in this shell, do only step 6 of that page, then come back to item 3.
 
 3. **Compare the cluster with the project.** If it asks, answer no.
 

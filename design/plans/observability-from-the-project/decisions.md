@@ -68,11 +68,24 @@ The decisions behind [a cluster's Alloy](../../observability/observability.md#wh
 - **Why:** a period was a patch on up to three stores, written by hand. After v0.3 the change would break projects and wait for v0.4.
 - **Rejected:** a period for a single host: the hosts are one tenant. A required key: a project that states nothing should not change.
 
-### Periods are whole days, and none is forever
+### A period is any Prometheus duration, and none is forever
 
-- **Decided (maintainer, 2026-12-29):** a period is whole days, one or more. Zero is refused.
-- **Why:** the stores disagree on zero: forever in Mimir and Loki, and in Tempo a default of zero deletes every finished block. Tempo and Loki's audit rule have no value for forever.
-- **Rejected:** `0` for forever, written as a hundred years where a store has no such value. The maintainer first asked for it and dropped it after the design's review.
+- **Decided (maintainer, 2026-12-30):** a period is any Prometheus duration (`48h`, `2d`, `4w`, `1y`), and is written to the stores in the unit the person used. Only Tempo's default is turned into hours, when its unit is one Tempo does not read there. Two periods are compared as durations, so `48h` and `2d` are equal. The platform's defaults stay spelled as they are.
+- **Decided (lead, 2026-12-30; approved by the maintainer the same day):** a period is at least `24h`, for every signal and tenant. Zero is refused with the rest.
+- **Why:** Mimir and Loki read Prometheus durations, and so does Tempo for a tenant, so the unit is up to the operator. Loki refuses an audit rule under 24 hours, and one floor is simpler than one for each store. The stores disagree on zero: forever in Mimir and Loki, and in Tempo a default of zero deletes every finished block. Tempo and Loki's audit rule have no value for forever.
+- **Rejected:** whole days only, or `<n>d` only. The maintainer turned it down: it was offered as a limit the stores do not have. `0` for forever, written as a hundred years where a store has no such value. The maintainer first asked for it and dropped it after the design's review.
+
+### A shorter period is an info line
+
+- **Decided (maintainer, 2026-12-30):** a command that shortens a period says so in an info line, and then does what it does for any other change. It never refuses for that, and asks nothing of its own.
+- **Why:** cutting retention, and the data with it, is a valid thing to want.
+- **Rejected:** refusing without a flag, which would stop every script that syncs.
+
+### A starter never changes a cluster's telemetry
+
+- **Decided (maintainer, 2026-12-30):** adding a component, `app:arc-runners` included, changes nothing in a cluster's `telemetry`.
+- **Why:** no `cluster component add` edits a topology file, and the periods and signals of a CI cluster are the operator's judgement.
+- **Rejected:** the runners' starter writing 14 days of metrics and logs, and taking `traces` out of the signals.
 
 ### Traces can be overridden for a cluster
 

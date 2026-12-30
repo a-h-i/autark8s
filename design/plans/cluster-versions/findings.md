@@ -209,3 +209,25 @@ Run by hand on the dev platform's VMs on 2026-12-29: three control planes and a 
 - **A config change beside the lost node** is refused, and a sync without it makes the node again, names the nodes left behind, and the node joins etcd with no hand step.
 - **Lost again and taken out of the file,** the sync's dry run fails and names `kubectl delete node`. After that command the next sync upgrades and applies.
 - **The dead etcd member stays** until `talosctl etcd remove-member`; the upgrade ran with it listed.
+
+## A lost node made on the version the cluster runs, by hand
+
+A spike on 2026-12-30 for iteration 13, on the dev platform's VMs with the CLI of `main` at `74eb498d` unchanged: three control planes and a worker on v1.36.8, the file on v1.37.4. The file was set back and forward by hand; no sync that edits it was written. Raw output is in `work/reports/iteration-13-spike/` of the main checkout.
+
+- **The order works end to end:** file back, a sync that makes the lost node, file forward, the upgrade, a last sync. Run with a lost worker, and with a lost control plane and worker beside a sysctl patch for every node. The lost control plane's etcd member was replaced with no step by hand.
+- **The last plan is not the config ISOs alone.** It updates every `talos_machine` in place and replaces every config ISO. Each machine config differs only in the `image:` lines of the Kubernetes components, from the running version to the file's, and each ISO only in its config's hash. The plan's JSON shows that, so a version-only plan can be told from any other. Applying it restarted nothing.
+- **`Ready` right after the apply is the lost node's.** Kubernetes showed the destroyed node `Ready` for 36 s after the apply ended, then `Unknown`, then a new `bootID` not ready, then `Ready`. The Node's name and UID stay; `bootID`, `machineID` and `systemUUID` change. A new `bootID` and then `Ready` is the test. The apply does not wait for it.
+- **`tofu apply` of a saved plan reads the cluster's file again.** A file made invalid after the plan failed the apply halfway, with the worker's config ISO already overwritten. A changed version alone did not fail it, and the planned version was applied.
+- **A sync killed with the file set back loses the bump without a word:** the next sync says `nothing changed` and exits 0. Only `git status` shows it, and only when the bump was committed.
+- **A killed CLI does not stop `tofu`:** after `SIGKILL` of the CLI alone, `tofu` ran on and applied the whole plan. After `SIGKILL` of the process group in an apply, a volume the state does not hold stayed on the host, and the next apply failed on it until `virsh vol-delete` by hand. That happens today, with no edit.
+- **A plain text replace of the version line** changes nothing, silently, for a quoted value or key, an anchor or a value on the next line, and edits the wrong line after a commented-out copy. Replacing at the position the YAML parser gives worked for all shapes tried but an alias and a block scalar.
+- **Sync prints a plan while it makes it.** `tofu show` of a saved plan prints the same list of changes.
+- **Not run:** a sync that edits the file itself, Ctrl-C, two control planes lost, a control plane lost between two API servers' upgrades, a patch that needs a reboot, another command started while the file is set back, and the two other ways to give OpenTofu the version.
+
+## What deleting a lost node's Node object touches
+
+Read in the source on 2026-12-30 for iteration 13. Nothing here was run.
+
+- **TopoLVM deletes storage claims when a Node object is deleted.** `topolvm-node` puts the finalizer `topolvm.io/node` on its Node, and on the Node's deletion the controller deletes the claims selected to that node, also where the data disk outlived the VM ([research](../../research/topolvm.md#a-node-that-is-deleted)). The clean-up runs in one controller pod; if that pod ran on the lost node, the deletion waits for it to be scheduled elsewhere.
+- **An upgrade can't start when the file's first control plane is the lost one.** The `talosconfig` that `cluster upgrade` and `cluster sync` give `talosctl` names the cluster's first control plane (`cli/internal/access/access.go`, `Talosconfig`), and `talosctl upgrade-k8s` takes its kubeconfig from that node. Every spike lost the third control plane.
+- **Not verified:** that only nodes with a data disk carry the finalizer.
