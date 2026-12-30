@@ -1,12 +1,12 @@
 # Recreating a cluster
 
 - **The goal:** a cluster whose state is lost runs again from the project, and its workers keep their disks.
-- **Triggered by:** a control plane still runs, its etcd, the cluster's state store, has no data or can't start, any others are gone, and no snapshot works. Not sure? [A control plane has failed](../troubleshooting/control-plane-failed.md).
+- **Triggered by:** a control plane still runs, its etcd, the cluster's state store, has no data or can't start, any others are gone, and no snapshot works. Not sure? [A control plane has failed](../../troubleshooting/control-plane-failed.md).
 - **Don't** wipe that control plane while its state may still be somewhere: in a snapshot, or on another control plane's disk. Step 1 looks for it.
 - **You lose** for good what only etcd held: the Secrets made in the cluster, the certificates issued in it, and each volume's link to its data. The data stays on the workers' disks.
 - **Time:** about 15 minutes on a small cluster.
 
-**If you don't see what a step says, stop there.** Change nothing, and keep every VM, disk and snapshot. Stay logged in: a logout can delete a snapshot in the runtime folder. If you are still in step 1, go back to [a control plane has failed](../troubleshooting/control-plane-failed.md) and answer its questions again. If they lead you back here, or from step 2 on, there are no steps for your case yet: leave everything as it is.
+**If you don't see what a step says, stop there.** Change nothing, and keep every VM, disk and snapshot. Stay logged in: a logout can delete a snapshot in the runtime folder. If you are still in step 1, go back to [a control plane has failed](../../troubleshooting/control-plane-failed.md) and answer its questions again. If they lead you back here, or from step 2 on, there are no steps for your case yet: leave everything as it is.
 
 `<running>` is the control plane that still runs and `<ip>` its address, `10.32.<id>.<ip_last_octet>`, both from `topology/clusters/<cluster>.yaml`. Run every command from the project's root, in one shell.
 
@@ -29,7 +29,7 @@ Nothing in the cluster changes in this step.
    talosctl -n <ip> get etcdmembershipstatus
    ```
 
-   - Expected: [etcd has no data](../troubleshooting/control-plane-failed.md#etcd-has-no-data), or it [can't start](../troubleshooting/control-plane-failed.md#etcd-cant-start) for a cause in its data. After a snapshot that etcd refused, `failed to recover etcd from the snapshot` can stand under `ERROR`.
+   - Expected: [etcd has no data](../../troubleshooting/control-plane-failed.md#etcd-has-no-data), or it [can't start](../../troubleshooting/control-plane-failed.md#etcd-cant-start) for a cause in its data. After a snapshot that etcd refused, `failed to recover etcd from the snapshot` can stand under `ERROR`.
 
 3. **Every other control plane is gone.** Run both on each of the cluster's `hosts`:
 
@@ -87,4 +87,4 @@ talosctl -n <ip> get machinestatus
 
 In this shell, go on at [Make the VMs again](recover-every-control-plane-without-a-snapshot.md#2-make-the-vms-again) and follow that page to its end. Its `<cp>` is `<running>`. If no VM was lost, skip the sync there and go on at the checks below it.
 
-If a Kubernetes upgrade was not finished, sync can refuse: set `kubernetes_version` to the version the refusal says to set, commit it and sync again. Once the cluster is back, set it forward, commit it and follow [upgrading Kubernetes](../procedures/upgrade-kubernetes.md).
+If a Kubernetes upgrade was not finished, sync can refuse: set `kubernetes_version` to the version the refusal says to set, commit it and sync again. Once the cluster is back, set it forward, commit it and follow [upgrading Kubernetes](../../procedures/upgrade-kubernetes.md).

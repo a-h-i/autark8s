@@ -1,12 +1,12 @@
 # Restoring etcd after quorum is lost
 
 - **The goal:** the control plane that still runs has a working etcd again, and the lost ones are made new beside it.
-- **Triggered by:** a control plane still runs, but its etcd, the cluster's state store, says `no leader` because the others are gone, or has lost its data. Not sure? [A control plane has failed](../troubleshooting/control-plane-failed.md).
+- **Triggered by:** a control plane still runs, but its etcd, the cluster's state store, says `no leader` because the others are gone, or has lost its data. Not sure? [A control plane has failed](../../troubleshooting/control-plane-failed.md).
 - **Don't** restart or wipe that control plane before its state is saved: it may be the newest there is. Follow the steps in order instead.
 - **You lose:** with `no leader`, only writes that this control plane had not received. With an older snapshot, every change made after it.
 - **Time:** about 15 minutes on a small cluster.
 
-**If you don't see what a step says, stop there.** Change nothing, and keep every VM, disk and snapshot. Stay logged in: a logout can delete a snapshot in the runtime folder. If you are still in step 1, go back to [a control plane has failed](../troubleshooting/control-plane-failed.md) and answer its questions again. If they lead you back here, or from step 2 on, there are no steps for your case yet: leave everything as it is.
+**If you don't see what a step says, stop there.** Change nothing, and keep every VM, disk and snapshot. Stay logged in: a logout can delete a snapshot in the runtime folder. If you are still in step 1, go back to [a control plane has failed](../../troubleshooting/control-plane-failed.md) and answer its questions again. If they lead you back here, or from step 2 on, there are no steps for your case yet: leave everything as it is.
 
 `<running>` is the control plane that still runs and `<ip>` its address, `10.32.<id>.<ip_last_octet>`, both from `topology/clusters/<cluster>.yaml`. Run every command from the project's root, in one shell.
 
@@ -51,8 +51,8 @@ For an etcd that says `no leader`.
    ```
 
    - Expected: every host answers, and no control plane but `<running>` has a VM or a volume. If a host's name doesn't resolve, use the `address` in `topology/hosts/<host>.yaml`.
-   - **A VM is `shut off`:** [start it](../troubleshooting/control-plane-vm-stopped.md) instead. You may lose nothing.
-   - **Anything else is left, or a host doesn't answer:** stop. That disk may hold newer state. Only a host that is gone for good is [taken out of the project first](remove-a-host-that-is-gone-for-good.md).
+   - **A VM is `shut off`:** [start it](../../troubleshooting/control-plane-vm-stopped.md) instead. You may lose nothing.
+   - **Anything else is left, or a host doesn't answer:** stop. That disk may hold newer state. Only a host that is gone for good is [taken out of the project first](../remove-a-host-that-is-gone-for-good.md).
 
 **It is the only control plane**
 
@@ -67,8 +67,8 @@ Its etcd has failed or has no data, and you have a snapshot of it. A move's `etc
    talosctl -n <ip> get etcdmembershipstatus
    ```
 
-   - Expected: [etcd has no data](../troubleshooting/control-plane-failed.md#etcd-has-no-data), or it [can't start](../troubleshooting/control-plane-failed.md#etcd-cant-start) for a cause in its data.
-   - **If it says `Running` with `HEALTH` `OK`,** etcd is fine: see [a cluster's API doesn't answer](../troubleshooting/api-unreachable.md).
+   - Expected: [etcd has no data](../../troubleshooting/control-plane-failed.md#etcd-has-no-data), or it [can't start](../../troubleshooting/control-plane-failed.md#etcd-cant-start) for a cause in its data.
+   - **If it says `Running` with `HEALTH` `OK`,** etcd is fine: see [a cluster's API doesn't answer](../../troubleshooting/api-unreachable.md).
 
 2. **Find the snapshot:**
 
@@ -167,7 +167,7 @@ Don't run `autark8s cluster bootstrap`, or `talosctl bootstrap` without a snapsh
    ```
 
    - Expected: `ok`.
-   - **Still no answer after five minutes:** stop here. Don't wipe again, recover again or run `cluster sync`. To see whether the way to the API is at fault, use only the checks under [Healthy](../troubleshooting/api-unreachable.md#healthy): they change nothing. Leave the rest of that page: there are no steps for this yet.
+   - **Still no answer after five minutes:** stop here. Don't wipe again, recover again or run `cluster sync`. To see whether the way to the API is at fault, use only the checks under [Healthy](../../troubleshooting/api-unreachable.md#healthy): they change nothing. Leave the rest of that page: there are no steps for this yet.
 
 4. **Make the lost control planes again.** `cluster sync` shows a plan and asks:
 
@@ -182,7 +182,7 @@ Don't run `autark8s cluster bootstrap`, or `talosctl bootstrap` without a snapsh
    - `talos_cluster.this` is neither created nor replaced.
    - Nothing is destroyed or replaced but `terraform_data.config_iso` of the lost ones.
 
-   **After [removing a host that is gone for good](remove-a-host-that-is-gone-for-good.md)** this fits too: a VM and disks created for a worker you moved, the network and Talos ISO created on a host new to the cluster, a change of the API's DNS records, and the `talos_machine` of a worker you dropped destroyed. A control plane you dropped gets no VM and no disk, and its `talos_machine` is destroyed.
+   **After [removing a host that is gone for good](../remove-a-host-that-is-gone-for-good.md)** this fits too: a VM and disks created for a worker you moved, the network and Talos ISO created on a host new to the cluster, a change of the API's DNS records, and the `talos_machine` of a worker you dropped destroyed. A control plane you dropped gets no VM and no disk, and its `talos_machine` is destroyed.
 
    If you dropped a control plane, or `kubernetes_version` is not what the last sync applied, the plan also updates each `talos_machine` in place and replaces each node's `terraform_data.config_iso`; that is expected: its config ISO is written again, and no VM restarts.
 
@@ -198,7 +198,7 @@ Don't run `autark8s cluster bootstrap`, or `talosctl bootstrap` without a snapsh
 
    - Expected: no line that creates or replaces `talos_cluster`: that would start an empty etcd. Other changes can wait until after step 5.
 
-2. **In this shell, follow all of [starting etcd from a snapshot](../procedures/start-etcd-from-a-snapshot.md),** then come back.
+2. **In this shell, follow all of [starting etcd from a snapshot](../../procedures/start-etcd-from-a-snapshot.md),** then come back.
 
 3. **Reconcile the apps:**
 
@@ -229,7 +229,7 @@ kubectl delete node <dropped>
 
    - Expected: each control plane is a member with `LEARNER` `false`, and answers with the same ID under `LEADER` and nothing under `ERRORS`. Every node is `Ready` and every Kustomization `True`. An app whose volume was on a dead host stays down, or starts empty, until you restore it, and its Kustomization may stay `False`.
 
-2. **Check that a new pod starts on each worker,** with only step 6 of [starting etcd from a snapshot](../procedures/start-etcd-from-a-snapshot.md), unless you followed all of it in step 4.
+2. **Check that a new pod starts on each worker,** with only step 6 of [starting etcd from a snapshot](../../procedures/start-etcd-from-a-snapshot.md), unless you followed all of it in step 4.
 
 3. **Compare the cluster with the project.** If it asks, answer no.
 
@@ -237,6 +237,6 @@ kubectl delete node <dropped>
    autark8s cluster sync <cluster>
    ```
 
-   - Expected: `<cluster> matches its topology: nothing changed`, or only the other changes you saw in step 4. Where the nodes run an older version than `kubernetes_version`, this sync offers the [Kubernetes upgrade](../procedures/upgrade-kubernetes.md).
+   - Expected: `<cluster> matches its topology: nothing changed`, or only the other changes you saw in step 4. Where the nodes run an older version than `kubernetes_version`, this sync offers the [Kubernetes upgrade](../../procedures/upgrade-kubernetes.md).
 
 **The restore is done.** Inspect your apps, make again what was lost, and only now delete the snapshot and its copies.

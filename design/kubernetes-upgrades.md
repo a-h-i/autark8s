@@ -148,7 +148,7 @@ A sync judges its whole plan, after it shows it and before it asks. It never spl
 
 - **Each node's machine config,** with `talosctl get machineconfig`, every node at once, asked once, 20 seconds each. It answers with the Kubernetes API down. A node the plan makes is not asked.
 - **A node that does not answer is named and not checked:** those that answer decide.
-- **With no node answering, sync never refuses and never upgrades.** It says that it could not check the plan. A refusal would leave no way to make the control planes of a cluster that is down again. [Recovering them](../docs/runbooks/recover-every-control-plane-with-a-snapshot.md) runs through `cluster sync`.
+- **With no node answering, sync never refuses and never upgrades.** It says that it could not check the plan. A refusal would leave no way to make the control planes of a cluster that is down again. [Recovering them](../docs/runbooks/control-plane-failure/recover-every-control-plane-with-a-snapshot.md) runs through `cluster sync`.
 - **No message holds what `talosctl` said,** and a machine config holds the cluster's secrets.
 
 ### What it does not hold

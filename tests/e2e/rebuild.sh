@@ -4,10 +4,10 @@
 # file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 # Sourced by tests/e2e/run after the cluster stage passes. It destroys the VM and the volumes of the small cluster's only control plane, or with --three of all three,
-# and makes the cluster usable again from the project alone, with the commands of docs/runbooks/recover-every-control-plane-without-a-snapshot.md,
+# and makes the cluster usable again from the project alone, with the commands of docs/runbooks/control-plane-failure/recover-every-control-plane-without-a-snapshot.md,
 # in the run's copy. Each runbook command runs as the adopter (e2e_runbook) and is printed first, so a step's log shows the commands
 # in the order the page gives them. What the cluster held only in etcd is read afterwards, not assumed.
-# With --one-left the second control plane by name is left with an empty or a broken etcd, and the commands of docs/runbooks/recreate-a-cluster.md come first.
+# With --one-left the second control plane by name is left with an empty or a broken etcd, and the commands of docs/runbooks/control-plane-failure/recreate-a-cluster.md come first.
 
 # shellcheck disable=SC2034
 e2e_rebuild_names() {
@@ -114,7 +114,7 @@ e2e_rebuild_cannot_start() {
   e2e_etcd_cannot_start "$(e2e_adopter timeout 20 talosctl -n "$B_CP_IP" service etcd 2>&1)"
 }
 
-# docs/runbooks/recreate-a-cluster.md up to its wipe, on a control plane whose etcd the run emptied or broke.
+# docs/runbooks/control-plane-failure/recreate-a-cluster.md up to its wipe, on a control plane whose etcd the run emptied or broke.
 e2e_rebuild_left() {
   local wipe="talosctl -n $B_CP_IP reset --graceful=false --reboot --system-labels-to-wipe=EPHEMERAL" goes_on=e2e_rebuild_cannot_start file
   [[ $E2E_ONE_LEFT == broken ]] || goes_on="e2e_etcd_waits $B_CP_IP"

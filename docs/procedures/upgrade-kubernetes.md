@@ -70,7 +70,7 @@ If an upgrade stopped halfway and can't go on because a node's VM is lost, and e
 
 1. Set `kubernetes_version` back to what the refusal names, or to what the last sync applied, and commit it.
 2. Make the node again. Its plan then changes no machine config, and the node joins on the version in the file.
-   - For a control plane, follow [replacing a control plane](../runbooks/replace-a-control-plane-while-etcd-has-quorum.md).
+   - For a control plane, follow [replacing a control plane](../runbooks/control-plane-failure/replace-a-control-plane-while-etcd-has-quorum.md).
    - For a worker, run `autark8s cluster sync <cluster>`, and answer `y` only when the plan creates nothing but that worker's VM, disks and config ISO.
    - If the sync refuses, set `kubernetes_version` to the version the refusal says to set, commit it, and sync again. If `kubernetes_version` is not what the last sync applied, the plan also updates each `talos_machine` in place and replaces each node's `terraform_data.config_iso`; that is expected.
 3. Set `kubernetes_version` forward again, commit it, and sync.
