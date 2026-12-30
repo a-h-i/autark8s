@@ -17,7 +17,7 @@ import (
 
 	"github.com/a-h-i/autark8s/cli/internal/release"
 	"github.com/a-h-i/autark8s/cli/internal/release/releasetest"
-	"github.com/a-h-i/autark8s/cli/internal/tool"
+	"github.com/a-h-i/autark8s/cli/internal/tool/tooltest"
 )
 
 const (
@@ -99,7 +99,7 @@ func (f *fixture) pulled() string { return filepath.Join(f.cache, "autark8s", "k
 
 func (f *fixture) dir(t *testing.T) (string, error) {
 	t.Helper()
-	return Dir(context.Background(), envOf(t, f.root), f.github, "p")
+	return Dir(context.Background(), tooltest.Env(t, f.root), f.github, "p")
 }
 
 // refused checks that the release was neither pulled nor kept, for a reason that holds want.
@@ -160,7 +160,7 @@ func TestDirRefusesAReleaseItCannotVerify(t *testing.T) {
 func TestDirStopsWhenItsContextIsCancelledWhileGitHubStalls(t *testing.T) {
 	f := newFixture(t, ghcr, "v1.2.3", []string{"^good$"}, nil)
 	ctx, github := releasetest.StalledGitHub(t)
-	if _, err := Dir(ctx, envOf(t, f.root), github, "p"); !errors.Is(err, context.Canceled) {
+	if _, err := Dir(ctx, tooltest.Env(t, f.root), github, "p"); !errors.Is(err, context.Canceled) {
 		t.Errorf("want the cancelled context's error, got %v", err)
 	}
 	if pulls := lines(t, f.log+"/pulls"); pulls != nil {
@@ -210,7 +210,7 @@ func TestComposePutsTheNamedFolderBesideTheProjectsFiles(t *testing.T) {
 	f.refused(t, "has no cluster/")
 	write(t, filepath.Join(folder, "cluster", "kustomization.yaml"), "platform\n", 0o644)
 	tree := t.TempDir()
-	if err := Compose(context.Background(), envOf(t, f.root), f.github, "p", tree); err != nil {
+	if err := Compose(context.Background(), tooltest.Env(t, f.root), f.github, "p", tree); err != nil {
 		t.Fatal(err)
 	}
 	for _, rel := range []string{"p/p.autark8s.yaml", "autark8s/cluster/kustomization.yaml"} {
@@ -218,14 +218,4 @@ func TestComposePutsTheNamedFolderBesideTheProjectsFiles(t *testing.T) {
 			t.Error(err)
 		}
 	}
-}
-
-// envOf is the environment of the project at root.
-func envOf(t *testing.T, root string) tool.Env {
-	t.Helper()
-	env, err := tool.For(root)
-	if err != nil {
-		t.Fatal(err)
-	}
-	return env
 }

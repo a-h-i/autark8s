@@ -152,12 +152,23 @@
         "labels": { "$ref": "#/$defs/strings" },
         "taints": { "type": "array", "items": { "$ref": "#/$defs/taint" } },
         "max_pods": { "$ref": "#/$defs/max_pods" },
+        "user_namespaces": {
+          "description": "Prepares the pool's workers for pods that run in a user namespace, such as the CI runners. The cluster's other workers get the kernel setting BuildKit needs",
+          "type": "boolean"
+        },
         "nodes": {
           "type": "object",
           "minProperties": 1,
           "propertyNames": { "$ref": "#/$defs/name" },
           "additionalProperties": { "$ref": "#/$defs/vm" }
         }
+      },
+      "if": {
+        "required": ["role"],
+        "properties": { "role": { "const": "controlplane" } }
+      },
+      "then": {
+        "properties": { "user_namespaces": { "const": false } }
       }
     },
     "vm": {
@@ -242,6 +253,7 @@
         "runners": {
           "role": "worker",
           "taints": [{ "key": "autark8s.org/pool", "value": "runners", "effect": "NoSchedule" }],
+          "user_namespaces": true,
           "nodes": {
             "ci-runners": {
               "host": "xeon-w2145",

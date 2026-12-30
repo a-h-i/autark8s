@@ -7,6 +7,7 @@
 #MISE   "scripts/lib/check-task.sh",
 #MISE   "cli/internal/check/home/lib/lib.sh",
 #MISE   "tests/talos/**",
+#MISE   "images/talos-test-node/Containerfile",
 #MISE   "tofu/**",
 #MISE   "fixture-projects/**",
 #MISE   "scripts/lib/**",

@@ -22,7 +22,7 @@ import (
 
 	"github.com/a-h-i/autark8s/cli/internal/platform"
 	"github.com/a-h-i/autark8s/cli/internal/release"
-	"github.com/a-h-i/autark8s/cli/internal/tool"
+	"github.com/a-h-i/autark8s/cli/internal/tool/tooltest"
 )
 
 const (
@@ -134,7 +134,7 @@ func (c testCluster) run(t *testing.T, phases ...Phase) (string, error) {
 
 func (c testCluster) runContext(ctx context.Context, t *testing.T, phases ...Phase) (string, error) {
 	t.Helper()
-	env := envOf(t, c.root)
+	env := tooltest.Env(t, c.root)
 	b, err := Build(ctx, env, release.GitHub{}, "ci", phases, t.TempDir())
 	if err != nil {
 		return "", err
@@ -449,16 +449,6 @@ func TestACancelDuringTheLastApplyIsAnErrorOnlyWhenWorkIsLeft(t *testing.T) {
 			t.Errorf("%v: error %v\n%s", phases, err, out)
 		}
 	}
-}
-
-// envOf is the environment of the project at root.
-func envOf(t *testing.T, root string) tool.Env {
-	t.Helper()
-	env, err := tool.For(root)
-	if err != nil {
-		t.Fatal(err)
-	}
-	return env
 }
 
 func TestTheSettingsAreFoundInAProjectWhosePathIsAPattern(t *testing.T) {

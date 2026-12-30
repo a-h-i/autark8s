@@ -20,7 +20,6 @@ import (
 
 	"github.com/a-h-i/autark8s/cli/autark8s/cmd/interact"
 	"github.com/a-h-i/autark8s/cli/internal/release"
-	"github.com/a-h-i/autark8s/cli/internal/tool"
 	"github.com/a-h-i/autark8s/cli/internal/update"
 )
 
@@ -285,16 +284,6 @@ func TestAPathWithATildeNamesTheHomeFolderWhetherPromptedOrGivenOnAFlag(t *testi
 	if !strings.Contains(string(raw), key) {
 		t.Errorf("the key behind the prompted ~/... was not written:\n%s\n%s", raw, out.String())
 	}
-}
-
-// envOf is the environment of the project at root.
-func envOf(t *testing.T, root string) tool.Env {
-	t.Helper()
-	env, err := tool.For(root)
-	if err != nil {
-		t.Fatal(err)
-	}
-	return env
 }
 
 func TestInitNextStepsNameCertificatesIssuers(t *testing.T) {

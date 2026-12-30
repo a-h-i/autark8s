@@ -13,6 +13,8 @@ import (
 	"testing"
 
 	"gopkg.in/yaml.v3"
+
+	"github.com/a-h-i/autark8s/cli/internal/tool/tooltest"
 )
 
 // secretProject is a project with the cluster ci whose .sops.yaml encrypts under kubernetes/ci/ and tofu/ to an age key made here.
@@ -54,7 +56,7 @@ func readYAML(t *testing.T, path string) map[string]any {
 
 func TestANewKubernetesSecretHasEmptyValuesReadableMetadataAndSOPSsIntegrityCheck(t *testing.T) {
 	root := secretProject(t)
-	file, err := NewSecret{Rel: "kubernetes/ci/apps/my-app/db.sops.yaml", Keys: []string{"user", "password"}, Secret: "my-app/db"}.Write(context.Background(), envOf(t, root))
+	file, err := NewSecret{Rel: "kubernetes/ci/apps/my-app/db.sops.yaml", Keys: []string{"user", "password"}, Secret: "my-app/db"}.Write(context.Background(), tooltest.Env(t, root))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -74,7 +76,7 @@ func TestANewKubernetesSecretHasEmptyValuesReadableMetadataAndSOPSsIntegrityChec
 	}
 
 	// No message below holds a value or the file's text.
-	file, err = NewSecret{Rel: "kubernetes/ci/apps/my-app/admin.sops.yaml", Keys: []string{"username"}, Generate: []string{"password"}, Secret: "my-app/admin"}.Write(context.Background(), envOf(t, root))
+	file, err = NewSecret{Rel: "kubernetes/ci/apps/my-app/admin.sops.yaml", Keys: []string{"username"}, Generate: []string{"password"}, Secret: "my-app/admin"}.Write(context.Background(), tooltest.Env(t, root))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -112,7 +114,7 @@ func TestANewSecretsContentHasAValueOfItsOwnForEachGeneratedKeyAndNoneForTheOthe
 
 func TestANewSecretsTypeIsSetAndOutsideKubernetesTheKeysSitAtTheTop(t *testing.T) {
 	root := secretProject(t)
-	env := envOf(t, root)
+	env := tooltest.Env(t, root)
 	file, err := NewSecret{Rel: "kubernetes/ci/apps/my-app/pull.sops.yaml", Keys: []string{".dockerconfigjson"}, Secret: "my-app/pull", Type: "kubernetes.io/dockerconfigjson"}.Write(context.Background(), env)
 	if err != nil {
 		t.Fatal(err)
@@ -152,7 +154,7 @@ func TestANewSecretIsRefusedAndNothingWrittenWhere(t *testing.T) {
 		"a generated key SOPS would leave readable": {NewSecret{Rel: "tofu/x.sops.yaml", Keys: []string{"a"}, Generate: []string{"password_unencrypted"}}, "tofu/x.sops.yaml: SOPS would leave password_unencrypted in plain text"},
 	} {
 		t.Run(name, func(t *testing.T) {
-			if _, err := c.s.Write(context.Background(), envOf(t, root)); err == nil || !strings.Contains(err.Error(), c.says) {
+			if _, err := c.s.Write(context.Background(), tooltest.Env(t, root)); err == nil || !strings.Contains(err.Error(), c.says) {
 				t.Errorf("%v", err)
 			}
 			if _, err := os.Stat(filepath.Join(root, "tofu", "x.sops.yaml")); err == nil {
@@ -175,7 +177,7 @@ func TestANewSecretIsRefusedAndNothingWrittenWhere(t *testing.T) {
 func TestASopsFailureThatIsNoMissingRuleIsNotBlamedOnTheRules(t *testing.T) {
 	root := secretProject(t)
 	writeTestFile(t, filepath.Join(root, SOPSFile), "creation_rules:\n  - path_regex: tofu/.*\\.sops\\.ya?ml$\n    age: not-an-age-recipient\n")
-	_, err := NewSecret{Rel: "tofu/x.sops.yaml", Keys: []string{"a"}}.Write(context.Background(), envOf(t, root))
+	_, err := NewSecret{Rel: "tofu/x.sops.yaml", Keys: []string{"a"}}.Write(context.Background(), tooltest.Env(t, root))
 	if err == nil || strings.Contains(err.Error(), "no rule in") {
 		t.Errorf("%v", err)
 	}

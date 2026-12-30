@@ -5,8 +5,8 @@
 #
 # containerMode is unset: the pod below is the chart's dind layout, copied
 # because dind mode can't be changed. The changes: pinned images, the runners
-# pool, dockerd's MTU, a TopoLVM volume of its own for Docker's data and the
-# workspace, and Docker Compose in the runner. The containers set no memory of their own: they share the pod's,
+# pool, a user namespace, dockerd's MTU, a TopoLVM volume of its own for Docker's
+# data and the workspace, and Docker Compose in the runner. The containers set no memory of their own: they share the pod's,
 # so a job's memory can sit in either the runner or dind.
 apiVersion: helm.toolkit.fluxcd.io/v2
 kind: HelmRelease
@@ -25,6 +25,10 @@ spec:
       namespace: arc-systems
     template:
       spec:
+        # Root in the pod, a job's containers included, is an ordinary user on the node.
+        hostUsers: false
+        # Writable cgroups for dockerd.
+        runtimeClassName: user-namespaces
         nodeSelector:
           autark8s.org/pool: runners
         tolerations:
@@ -60,8 +64,7 @@ spec:
             restartPolicy: Always
             # dockerd takes the pod's MTU, for its default bridge and for every
             # network a job creates; 1500 would drop packets on the overlay.
-            # A privileged container shares the node's cgroup namespace, so job
-            # containers go under the pod's cgroup, inside its memory limit.
+            # Job containers go under the pod's cgroup, inside its memory limit, also where a cluster's patch gives dind the node's cgroup namespace.
             # No ${}: Flux's postBuild substitution would replace it.
             command: [sh, -c]
             args:
@@ -70,8 +73,13 @@ spec:
             env:
               - name: DOCKER_GROUP_GID
                 value: "123"
+            # What dockerd needs of `privileged`, inside the pod's user namespace.
             securityContext:
-              privileged: true
+              capabilities:
+                add: [ALL]
+              procMount: Unmasked
+              seccompProfile:
+                type: Unconfined
             startupProbe:
               exec:
                 command: [docker, info]
@@ -89,6 +97,12 @@ spec:
                 mountPath: /var/run
               - name: dind-externals
                 mountPath: /home/runner/externals
+          # A privileged container makes containerd mount the pod's /sys writable, which `docker run --privileged` in a job needs. Last: clusters patch by position.
+          - name: writable-sys
+            image: docker:29.10.2-dind@sha256:2e5afaf0dca61bfd7da2939d4d446772b9fdcd2f9da0d18a4613d4a454dfb30c
+            command: ["true"]
+            securityContext:
+              privileged: true
         containers:
           - name: runner
             image: ghcr.io/actions/actions-runner:2.339.1

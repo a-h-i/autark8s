@@ -43,14 +43,6 @@ func write(t *testing.T, path, text string, mode os.FileMode) {
 	}
 }
 
-// stub puts first on PATH a tool with the script as its body.
-func stub(t *testing.T, name, script string) {
-	t.Helper()
-	dir := t.TempDir()
-	write(t, filepath.Join(dir, name), "#!/bin/sh\n"+script+"\n", 0o755)
-	t.Setenv("PATH", dir+string(os.PathListSeparator)+os.Getenv("PATH"))
-}
-
 // cluster is a project with the cluster t, whose Talos secrets are made here and encrypted to an age key made here.
 func cluster(t *testing.T) string {
 	t.Helper()
@@ -69,11 +61,11 @@ func cluster(t *testing.T) string {
 	t.Setenv("SOPS_AGE_KEY_FILE", keys)
 	write(t, filepath.Join(root, ".sops.yaml"), "creation_rules:\n  - age: "+recipient+"\n", 0o644)
 	write(t, filepath.Join(root, "topology", "clusters", "t.yaml"), topologyFile, 0o644)
-	bundle, err := secrets.TalosSecrets(context.Background(), envOf(t, root), "v1.14")
+	bundle, err := secrets.TalosSecrets(context.Background(), tooltest.Env(t, root), "v1.14")
 	if err != nil {
 		t.Fatal(err)
 	}
-	encrypted, err := secrets.Encrypt(context.Background(), envOf(t, root), "talos/t/secrets.sops.yaml", bundle)
+	encrypted, err := secrets.Encrypt(context.Background(), tooltest.Env(t, root), "talos/t/secrets.sops.yaml", bundle)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -107,7 +99,7 @@ func TestTheCertificateHasItsRoleAndLifetimeAndChainsToTheClustersCA(t *testing.
 	tooltest.RuntimeDir(t)
 	root := cluster(t)
 	started := time.Now()
-	c, err := Mint(context.Background(), envOf(t, root), "t", "os:reader,os:operator", 1)
+	c, err := Mint(context.Background(), tooltest.Env(t, root), "t", "os:reader,os:operator", 1)
 	ended := time.Now()
 	if err != nil {
 		t.Fatal(err)
@@ -136,7 +128,7 @@ func TestTheCertificateHasItsRoleAndLifetimeAndChainsToTheClustersCA(t *testing.
 	if _, err := cert.Verify(x509.VerifyOptions{Roots: roots, KeyUsages: []x509.ExtKeyUsage{x509.ExtKeyUsageClientAuth}}); err != nil {
 		t.Errorf("does not chain to the CA: %v", err)
 	}
-	if left := entries(t, clusterFolder(t, envOf(t, root))); len(left) != 0 {
+	if left := entries(t, clusterFolder(t, tooltest.Env(t, root))); len(left) != 0 {
 		t.Errorf("left in the runtime folder: %v", left)
 	}
 
@@ -158,7 +150,7 @@ func TestTheCertificateHasItsRoleAndLifetimeAndChainsToTheClustersCA(t *testing.
 
 func TestARoleTalosDoesNotKnowIsRefused(t *testing.T) {
 	for _, role := range []string{"os:amdin", "", "os:reader,", "os:reader,os:amdin"} {
-		if _, err := Mint(context.Background(), envOf(t, t.TempDir()), "t", role, 1); err == nil || !strings.Contains(err.Error(), "unknown Talos role") {
+		if _, err := Mint(context.Background(), tooltest.Env(t, t.TempDir()), "t", role, 1); err == nil || !strings.Contains(err.Error(), "unknown Talos role") {
 			t.Errorf("%q: got %v", role, err)
 		}
 	}
@@ -172,9 +164,9 @@ func TestTheCertificateIsSignedByACAOfEitherKindTalosMakes(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			root := t.TempDir()
 			write(t, filepath.Join(root, "talos", "t", "secrets.sops.yaml"), "", 0o644)
-			stub(t, "sops", `case "$*" in `+tooltest.TalosCA(t, kind)+` esac`)
+			tooltest.Stub(t, "sops", `case "$*" in `+tooltest.TalosCA(t, kind)+` esac`)
 			for _, hours := range []int{1, 2} {
-				c, err := Mint(context.Background(), envOf(t, root), "t", AdminRole, hours)
+				c, err := Mint(context.Background(), tooltest.Env(t, root), "t", AdminRole, hours)
 				if err != nil {
 					t.Fatal(err)
 				}
@@ -225,7 +217,7 @@ func TestTheTalosconfigIsForTheFirstControlPlaneThroughTheAPIName(t *testing.T) 
 
 func TestAClusterWithoutTalosSecretsIsNamed(t *testing.T) {
 	tooltest.RuntimeDir(t)
-	if _, err := Mint(context.Background(), envOf(t, t.TempDir()), "t", AdminRole, 1); err == nil || !strings.Contains(err.Error(), "no Talos secrets for t: talos/t/secrets.sops.yaml") {
+	if _, err := Mint(context.Background(), tooltest.Env(t, t.TempDir()), "t", AdminRole, 1); err == nil || !strings.Contains(err.Error(), "no Talos secrets for t: talos/t/secrets.sops.yaml") {
 		t.Errorf("got %v", err)
 	}
 }
@@ -237,8 +229,8 @@ func fakeTalos(t *testing.T, fails string) (root, count string) {
 	root, count = t.TempDir(), filepath.Join(t.TempDir(), "count")
 	write(t, filepath.Join(root, "topology", "clusters", "t.yaml"), topologyFile, 0o644)
 	write(t, filepath.Join(root, "talos", "t", "secrets.sops.yaml"), "", 0o644)
-	stub(t, "sops", `case "$*" in `+tooltest.TalosCA(t)+` esac`)
-	stub(t, "talosctl", `echo x >>`+count+`
+	tooltest.Stub(t, "sops", `case "$*" in `+tooltest.TalosCA(t)+` esac`)
+	tooltest.Stub(t, "talosctl", `echo x >>`+count+`
 echo "$*" >`+count+`.args
 [ "$(wc -l <`+count+`)" -gt `+fails+` ] || { echo "rpc error: proxy refused" >&2; exit 1; }
 for last; do :; done
@@ -249,7 +241,7 @@ echo fetched >"$last"`)
 func TestTheKubeconfigIsFetchedAgainUntilTheAPIAnswers(t *testing.T) {
 	tooltest.RuntimeDir(t)
 	root, count := fakeTalos(t, "3")
-	env := envOf(t, root)
+	env := tooltest.Env(t, root)
 	dir := clusterFolder(t, env)
 	var log bytes.Buffer
 	path, err := Kubeconfig(context.Background(), env, "t", dir, Wait{Tries: 60, Log: &log})
@@ -269,7 +261,7 @@ func TestTheKubeconfigIsFetchedAgainUntilTheAPIAnswers(t *testing.T) {
 func TestTheKubeconfigFetchGivesUpWithWhatTheAPISaid(t *testing.T) {
 	tooltest.RuntimeDir(t)
 	root, count := fakeTalos(t, "1000")
-	env := envOf(t, root)
+	env := tooltest.Env(t, root)
 	dir := clusterFolder(t, env)
 	_, err := Kubeconfig(context.Background(), env, "t", dir, Wait{Tries: 3, Log: &bytes.Buffer{}})
 	if err == nil || !strings.Contains(err.Error(), "no kubeconfig for t from the API proxy") || !strings.Contains(err.Error(), "rpc error: proxy refused") {
@@ -281,10 +273,21 @@ func TestTheKubeconfigFetchGivesUpWithWhatTheAPISaid(t *testing.T) {
 	}
 }
 
+func TestAKubeconfigFetchThatHangsEndsAtItsLimit(t *testing.T) {
+	tooltest.RuntimeDir(t)
+	root, _ := fakeTalos(t, "0")
+	tooltest.Stub(t, "talosctl", "exec sleep 20")
+	env := tooltest.Env(t, root)
+	_, err := Kubeconfig(context.Background(), env, "t", clusterFolder(t, env), Once(100*time.Millisecond))
+	if err == nil || !strings.HasSuffix(err.Error(), "asked 1 times: talosctl did not answer in time") {
+		t.Errorf("got %v", err)
+	}
+}
+
 func TestTheKubeconfigRequestNamesTheControlPlaneThatTakesIt(t *testing.T) {
 	tooltest.RuntimeDir(t)
 	root, count := fakeTalos(t, "0")
-	env := envOf(t, root)
+	env := tooltest.Env(t, root)
 	if _, err := Kubeconfig(context.Background(), env, "t", clusterFolder(t, env), Wait{Tries: 1, Log: &bytes.Buffer{}}); err != nil {
 		t.Fatal(err)
 	}
@@ -371,24 +374,14 @@ func TestTheOIDCKubeconfigNamesWhatIsMissing(t *testing.T) {
 	}
 }
 
-// envOf is the environment of the project at root.
-func envOf(t *testing.T, root string) tool.Env {
-	t.Helper()
-	env, err := tool.For(root)
-	if err != nil {
-		t.Fatal(err)
-	}
-	return env
-}
-
 func TestTheKubernetesCAIsTheBundlesCertificateByteForByte(t *testing.T) {
 	root := t.TempDir()
 	write(t, filepath.Join(root, "talos", "t", "secrets.sops.yaml"), "{}\n", 0o644)
 	pem := "-----BEGIN CERTIFICATE-----\nMIIB\n-----END CERTIFICATE-----\n"
 	encoded := base64.StdEncoding.EncodeToString([]byte(pem))
 	for _, printed := range []string{encoded, encoded + "\n"} {
-		stub(t, "sops", "printf '%s' '"+printed+"'")
-		ca, err := KubernetesCA(context.Background(), envOf(t, root), "t")
+		tooltest.Stub(t, "sops", "printf '%s' '"+printed+"'")
+		ca, err := KubernetesCA(context.Background(), tooltest.Env(t, root), "t")
 		if err != nil || string(ca) != pem {
 			t.Errorf("sops printed %q: %q, %v", printed, ca, err)
 		}

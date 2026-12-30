@@ -11,6 +11,7 @@ import (
 	"testing"
 
 	"github.com/a-h-i/autark8s/cli/internal/release"
+	"github.com/a-h-i/autark8s/cli/internal/tool/tooltest"
 	"github.com/a-h-i/autark8s/cli/internal/topology"
 )
 
@@ -42,7 +43,7 @@ func TestAddClusterRefusesAWrongVSwitchFileBeforeItVerifiesTheModules(t *testing
 	before := tree(t, root)
 	c := newCluster("ci", bucketA)
 	c.Tofu.Modules = release.ModuleArtifact + "?tag=v0.1.0"
-	_, err := AddCluster(context.Background(), envOf(t, root), c, noVerifier{}, entailsNothing)
+	_, err := AddCluster(context.Background(), tooltest.Env(t, root), c, noVerifier{}, entailsNothing)
 	if want := "topology/vswitches/old.yaml: name is other, but the file is old.yaml: correct the one that is wrong"; err == nil || err.Error() != want {
 		t.Errorf("got %v, want %s", err, want)
 	}

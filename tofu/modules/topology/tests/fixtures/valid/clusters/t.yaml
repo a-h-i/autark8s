@@ -24,6 +24,7 @@ node_pools:
   worker:
     role: worker
     max_pods: 200
+    user_namespaces: true
     labels: { tier: back }
     taints: [{ key: dedicated, value: workers, effect: NoSchedule }]
     nodes:

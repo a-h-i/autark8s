@@ -11,7 +11,29 @@ import (
 	"os/exec"
 	"path/filepath"
 	"testing"
+
+	"github.com/a-h-i/autark8s/cli/internal/tool"
 )
+
+// Env is the environment of the project at root.
+func Env(t *testing.T, root string) tool.Env {
+	t.Helper()
+	env, err := tool.For(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return env
+}
+
+// Stub puts first on PATH a tool called name with the shell script as its body.
+func Stub(t *testing.T, name, script string) {
+	t.Helper()
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, name), []byte("#!/bin/sh\n"+script+"\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", dir+string(os.PathListSeparator)+os.Getenv("PATH"))
+}
 
 // Main runs a package's tests with the stand-ins first on PATH, and exits; a package's TestMain calls it.
 func Main(m *testing.M) { os.Exit(Run(m)) }

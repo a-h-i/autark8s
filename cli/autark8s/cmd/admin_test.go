@@ -19,6 +19,7 @@ import (
 	"github.com/a-h-i/autark8s/cli/autark8s/cmd/interact"
 	"github.com/a-h-i/autark8s/cli/internal/release"
 	"github.com/a-h-i/autark8s/cli/internal/secrets"
+	"github.com/a-h-i/autark8s/cli/internal/tool/tooltest"
 )
 
 func TestAdminCheckSSHFailsOnAWrongKeyAndPassesOnceItIsGone(t *testing.T) {
@@ -149,7 +150,7 @@ func TestAChangeOfTheRecipientsReEncryptsEverySecretAndNamesTheOnesItCannot(t *t
 		t.Fatal(err)
 	}
 	secret := filepath.Join(root, "talos", "x.sops.yaml")
-	encrypted, err := secrets.Encrypt(context.Background(), envOf(t, root), "talos/x.sops.yaml", []byte("key: value\n"))
+	encrypted, err := secrets.Encrypt(context.Background(), tooltest.Env(t, root), "talos/x.sops.yaml", []byte("key: value\n"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -238,7 +239,7 @@ func TestAnAdminsNameWithADotOrAnAtSignLeavesSOPSWorking(t *testing.T) {
 			t.Fatalf("admin add %s: %v:\n%s", name, err, out)
 		}
 	}
-	if _, err := secrets.Encrypt(context.Background(), envOf(t, root), "talos/x.sops.yaml", []byte("key: value\n")); err != nil {
+	if _, err := secrets.Encrypt(context.Background(), tooltest.Env(t, root), "talos/x.sops.yaml", []byte("key: value\n")); err != nil {
 		t.Error(err)
 	}
 }
@@ -272,7 +273,7 @@ func TestAdminRemoveRunAgainFinishesWhatAnInterruptedRunLeft(t *testing.T) {
 				}
 			}
 			secret := filepath.Join(root, "talos", "x.sops.yaml")
-			encrypted, err := secrets.Encrypt(context.Background(), envOf(t, root), "talos/x.sops.yaml", []byte("key: value\n"))
+			encrypted, err := secrets.Encrypt(context.Background(), tooltest.Env(t, root), "talos/x.sops.yaml", []byte("key: value\n"))
 			if err != nil {
 				t.Fatal(err)
 			}

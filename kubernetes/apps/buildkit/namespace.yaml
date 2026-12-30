@@ -1,4 +1,4 @@
-# buildkitd runs privileged.
+# buildkitd runs privileged, in a user namespace.
 apiVersion: v1
 kind: Namespace
 metadata:

@@ -19,6 +19,8 @@ import (
 
 	"filippo.io/age"
 	"golang.org/x/crypto/ssh"
+
+	"github.com/a-h-i/autark8s/cli/internal/tool/tooltest"
 )
 
 // testKey is a made-up public key of the kind, well formed; fill tells two apart.
@@ -378,7 +380,7 @@ func TestAdminSSHKeysNamesTheLineOfBrokenSettings(t *testing.T) {
 func TestRemoveAdminUnderACommentedKeyLeavesAFileThatReads(t *testing.T) {
 	root := t.TempDir()
 	writeProjectFile(t, root, File, "admins: # who\n  ada:\n    ssh_key: "+testKey("ssh-ed25519", 1)+"\n")
-	if removed, err := RemoveAdmin(context.Background(), envOf(t, root), "ada"); err != nil || !removed.Removed {
+	if removed, err := RemoveAdmin(context.Background(), tooltest.Env(t, root), "ada"); err != nil || !removed.Removed {
 		t.Fatalf("removed %v, %v", removed.Removed, err)
 	}
 	if have, err := ReadSettings(root); err != nil || len(have.Admins) != 0 {
@@ -390,7 +392,7 @@ func TestRemoveAdminWritesNothingForAnAdminAMergeGives(t *testing.T) {
 	root := t.TempDir()
 	text := "x-team: &team\n  ada:\n    ssh_key: " + testKey("ssh-ed25519", 1) + "\nadmins:\n  <<: *team\n"
 	writeProjectFile(t, root, File, text)
-	if removed, err := RemoveAdmin(context.Background(), envOf(t, root), "ada"); err == nil || removed.Removed {
+	if removed, err := RemoveAdmin(context.Background(), tooltest.Env(t, root), "ada"); err == nil || removed.Removed {
 		t.Errorf("removed %v, %v", removed.Removed, err)
 	}
 	if after, _ := os.ReadFile(filepath.Join(root, File)); string(after) != text {

@@ -45,6 +45,8 @@ node_pools:
   runners:
     role: worker
     taints: [{ key: autark8s.org/pool, value: runners, effect: NoSchedule }]
+    # The runners' pods run in a user namespace.
+    user_namespaces: true
     nodes:
       ci-runners:
         {

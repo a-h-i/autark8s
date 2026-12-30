@@ -33,6 +33,8 @@ case ${SSH_MODE:-ok} in
 	ok) printf 'Please enter passphrase for disk root (luks-1): '; read -rs line; printf '%s' "$line" > "$SENT"; echo ;;
 	again) printf 'Please enter passphrase for disk root: '; read -rs line; printf '%s' "$line" > "$SENT"
 		printf '\nPlease enter passphrase for disk root: '; read -rs line ;;
+	broken) printf 'Please enter passphrase for disk root: '; read -rs line; exit 3 ;;
+	stuck) printf 'Please enter passphrase for disk root: '; read -rs line; exec sleep 20 ;;
 	none | silent) echo "nothing to answer" ;;
 	late) if [[ -e $SENT.asked ]]; then
 		printf 'Please enter passphrase for disk root (luks-1): '; read -rs line; printf '%s' "$line" > "$SENT"; echo
@@ -106,6 +108,21 @@ func TestHostFailsWhenThePassphraseIsNotAccepted(t *testing.T) {
 	stubs(t, "again", "gone")
 	if out, err := unlock(t); err == nil || !strings.Contains(out, "not accepted") {
 		t.Errorf("got %v", err)
+	}
+}
+
+func TestHostFailsWhenTheConnectionDoesNotEndWellAfterThePassphrase(t *testing.T) {
+	for mode, says := range map[string]string{
+		"broken": "ssh to 192.0.2.7 ended with exit code 3 after the passphrase",
+		"stuck":  "192.0.2.7 did not finish within 1s of the passphrase",
+	} {
+		t.Run(mode, func(t *testing.T) {
+			stubs(t, mode, "gone")
+			u := Unlocker{Env: os.Environ(), Err: &bytes.Buffer{}, PromptWait: 5 * time.Second, Quiet: 10 * time.Millisecond, AfterWait: time.Second}
+			if err := u.Host(context.Background(), "192.0.2.7", []byte(passphrase)); err == nil || err.Error() != says {
+				t.Errorf("got %v, want %s", err, says)
+			}
+		})
 	}
 }
 

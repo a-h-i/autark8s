@@ -161,17 +161,36 @@ A cluster file has no network settings: they come from the cluster's `id`, its `
 
 A pool holds what its nodes share. Each node also gets three labels: `autark8s.org/pool`, the pool's name; `topology.kubernetes.io/zone`, its host's name; and `topology.kubernetes.io/region`, its host's region ([labelling convention](../../design/labelling-convention.md)).
 
-| Field          | Meaning                                                                                                                                                                         |
-| -------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `role`         | `controlplane` or `worker`, for every node in the pool.                                                                                                                         |
-| `labels`       | Optional. Kubernetes labels for every node in the pool.                                                                                                                         |
-| `taints`       | Optional. A list of `{key, value, effect}`, where `effect` is `NoSchedule`, `PreferNoSchedule` or `NoExecute`.                                                                  |
-| `max_pods`     | Optional. Overrides the cluster's `max_pods` for this pool.                                                                                                                     |
-| `nodes.<name>` | One entry per VM, described below. The topology-schema check and generated inventory reject repeated VM names across pools in one cluster. Different clusters can reuse a name. |
+| Field             | Meaning                                                                                                                                                                         |
+| ----------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `role`            | `controlplane` or `worker`, for every node in the pool.                                                                                                                         |
+| `labels`          | Optional. Kubernetes labels for every node in the pool.                                                                                                                         |
+| `taints`          | Optional. A list of `{key, value, effect}`, where `effect` is `NoSchedule`, `PreferNoSchedule` or `NoExecute`.                                                                  |
+| `max_pods`        | Optional. Overrides the cluster's `max_pods` for this pool.                                                                                                                     |
+| `user_namespaces` | Optional, `true` or `false`, for a worker pool. `true` prepares its nodes for pods that run in a user namespace, as the CI runners do (below).                                  |
+| `nodes.<name>`    | One entry per VM, described below. The topology-schema check and generated inventory reject repeated VM names across pools in one cluster. Different clusters can reuse a name. |
 
 **How many control planes:** run three, each on its own host, for a cluster whose API must survive the loss of a host. A move, or a lost member, then never costs etcd its quorum: a lost member is replaced, with no restore. With one, losing it stops the cluster's API, and its state is only as good as the last snapshot ([a control plane has failed](../troubleshooting/control-plane-failed.md)). Two is worse than one: losing either stops etcd.
 
 A change to `taints` does not reach a node that is already running: Kubernetes lets a node set its taints only when it registers. After the apply, set the new taint on each node with `kubectl taint node <node> <key>=<value>:<effect>` and remove the old one with `kubectl taint node <node> <old key>-`. A node that is rebuilt registers with the new taints.
+
+**`user_namespaces`:** in a pod with a user namespace, root is an ordinary user on the node. Talos allows none by default. The platform's [CI runners and BuildKit](../capabilities/ci-runners.md#user-namespaces) run in one, so a CI cluster sets the field on the pool of its runners:
+
+```yaml
+node_pools:
+  runners:
+    role: worker
+    taints: [{ key: autark8s.org/pool, value: runners, effect: NoSchedule }]
+    user_namespaces: true
+    nodes:
+      ci-runners:
+        # ...
+```
+
+- **The pool's nodes** get the containerd handler of the RuntimeClass `user-namespaces`, which the runner pods use.
+- **Every worker of the cluster** gets the kernel setting `user.max_user_namespaces`, which is all that BuildKit needs, on any of them.
+- **Control planes** get neither, and `autark8s check` refuses `true` on their pool.
+- **A change** reaches the running nodes at the next `autark8s cluster sync <cluster>`, with no reboot.
 
 ### `node_pools.<pool>.nodes.<name>`
 
