@@ -16,6 +16,7 @@
 #MISE   "examples/reference/**",
 #MISE   "fixture-projects/forgejo/**",
 #MISE   "kubernetes/**",
+#MISE   "tests/scripts/fixtures/prove-mirror-uefi/**",
 #MISE   "tests/scripts/fixtures/lgtm-v0.2/**",
 #MISE   "web-docs/components.yaml",
 #MISE   "web-docs/flows/**",
