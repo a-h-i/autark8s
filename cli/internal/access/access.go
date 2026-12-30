@@ -24,7 +24,6 @@ import (
 
 	"github.com/a-h-i/autark8s/cli/internal/atomicfile"
 	"github.com/a-h-i/autark8s/cli/internal/runtimedir"
-	"github.com/a-h-i/autark8s/cli/internal/secrets"
 	"github.com/a-h-i/autark8s/cli/internal/tool"
 	"github.com/a-h-i/autark8s/cli/internal/topology"
 )
@@ -65,22 +64,16 @@ func Mint(ctx context.Context, env tool.Env, cluster, role string, hours int) (C
 	if err != nil {
 		return Certificate{}, err
 	}
-	bundle := filepath.ToSlash(filepath.Join(topology.TalosDir("", cluster), "secrets.sops.yaml"))
+	bundle := bundleFile(cluster)
 	if _, err := os.Stat(filepath.Join(env.Root(), bundle)); errors.Is(err, os.ErrNotExist) {
 		return Certificate{}, fmt.Errorf("no Talos secrets for %s: %s", cluster, bundle)
 	}
 	var pair x509.PEMEncodedCertificateAndKey
-	for _, half := range []struct {
-		name string
-		pem  *[]byte
-	}{{"crt", &pair.Crt}, {"key", &pair.Key}} {
-		encoded, err := secrets.Value(ctx, env, bundle, "certs", "os", half.name)
-		if err != nil {
-			return Certificate{}, err
-		}
-		if *half.pem, err = base64.StdEncoding.DecodeString(strings.TrimSpace(string(encoded))); err != nil {
-			return Certificate{}, fmt.Errorf("certs.os.%s in %s is not base64", half.name, bundle)
-		}
+	if pair.Crt, err = bundlePEM(ctx, env, bundle, "certs", "os", "crt"); err != nil {
+		return Certificate{}, err
+	}
+	if pair.Key, err = bundlePEM(ctx, env, bundle, "certs", "os", "key"); err != nil {
+		return Certificate{}, err
 	}
 	ca, err := x509.NewCertificateAuthorityFromCertificateAndKey(&pair)
 	if err != nil {

@@ -123,6 +123,14 @@ func TestFluxLinesRefusesAKeyTypeFluxCannotRead(t *testing.T) {
 	}
 }
 
+func TestUpdateReplacesTheKeyOfAHashedLine(t *testing.T) {
+	old, now := newKey(t, 1), newKey(t, 2)
+	c, err := Update(parse(t, "ssh://git@git.example.com/o/p"), []string{knownhosts.HashHostname("git.example.com") + " " + old.text()}, []Key{now})
+	if want := []string{"git.example.com " + now.text()}; err != nil || !slices.Equal(c.Lines, want) {
+		t.Errorf("%v\n%s", err, strings.Join(c.Lines, "\n"))
+	}
+}
+
 func TestUpdateChangesOnlyTheHostsLines(t *testing.T) {
 	old, kept, added := newKey(t, 1), newKey(t, 2), newKey(t, 3)
 	u := parse(t, "ssh://git@git.example.com/o/p")
@@ -182,6 +190,12 @@ func TestFetchKeysAsksGitHubsAPIAndAnyOtherHostItself(t *testing.T) {
 		t.Errorf("another host's: %v, %v", keys, err)
 	}
 	if raw, _ := os.ReadFile(calls); string(raw) != "-T 10 -p 2222 -- git.example.com\n" {
+		t.Errorf("ssh-keyscan ran with %s", raw)
+	}
+	if _, err := FetchKeys(context.Background(), env, github, parse(t, "ssh://git@[2001:db8::1]:2222/o/p")); err != nil {
+		t.Errorf("a host with an IPv6 address: %v", err)
+	}
+	if raw, _ := os.ReadFile(calls); string(raw) != "-T 10 -p 2222 -- 2001:db8::1\n" {
 		t.Errorf("ssh-keyscan ran with %s", raw)
 	}
 	if keys, err := FetchKeys(context.Background(), env, github, parse(t, "ssh://git@silent.example.com/o/p")); err == nil {
