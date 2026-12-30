@@ -24,7 +24,7 @@ One libvirt VM for a Talos node, with its disks and its config ISO.
 - **Clean shutdown on update:** a change to the domain stops the guest first, and the provider forces it off after 30 s, so `update.shutdown` waits up to 300 s.
 - **CPU pinning:** each vCPU's pin, the emulator threads and the I/O thread follow the topology. Emulator and I/O threads always go to the shared cores, so an exclusive VM's cores run nothing but its vCPUs.
 - **Other devices:** the guest agent channel, a serial console and a virtio RNG. No memory balloon: libvirt adds one unless its model is `none`, and it would let the host take memory from a running node.
-- **Clean shutdown on destroy:** replacing or destroying the VM first shuts the guest down through ACPI, and waits up to 300 s (`destroy.shutdown`). Talos then unmounts its volumes, so writes not yet flushed aren't lost. Without it, a replace powers the VM off hard. A guest that doesn't shut down in that time fails the run, which is why the VM is not replaced along with its system disk.
+- **Clean shutdown on destroy:** replacing or destroying the VM first shuts the guest down through ACPI, and waits up to 300 s (`destroy.shutdown`). Talos then unmounts its volumes, so writes not yet flushed aren't lost. Without it, a replace powers the VM off hard. A guest that doesn't shut down in that time, likely for one that lost its disk, fails the run, so the VM is not replaced along with its system disk.
 - **Restarts:** provider 0.9.9 restarts a running VM for any "in-place" domain change. Read every domain change in a plan as a restart.
 
 ## Provider quirks
