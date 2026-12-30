@@ -43,7 +43,7 @@ telemetry:
 - **Every key is optional.** A signal that is not stated keeps the period above, which is today's. A cluster's signal that is not stated takes the project's.
 - **A cluster's `telemetry` may hold `retention` without `signals`.** Its signals are then not stated, as with no `telemetry` at all.
 - **A period is a Prometheus duration of `24h` or more:** `48h`, `2d`, `4w` and `1y` are all valid. The CLI reads it with `github.com/prometheus/common/model.ParseDuration`, a new dependency. Nothing states forever.
-- **It is derived as it was written,** in the same unit. The one exception is `clusters.traces`: it sets Tempo's own default, a Go duration, and is written in hours when its unit is one Go does not read (`2w` becomes `336h`). A cluster's own period for traces stays as written.
+- **It is derived as it was written,** in the same unit. The one exception is `clusters.traces`: it sets Tempo's own default, a Go duration, and is written in hours when its unit is one Go does not read (`4w` becomes `672h`). A cluster's own period for traces stays as written.
 - **Two periods are compared as durations.** `48h` in place of `2d` is no change: no message, and no audit rule of its own.
 - **Audit is a period of its own.** A shorter period for logs never shortens it.
 - **The hosts are one tenant** and have no traces. No host has a period of its own.

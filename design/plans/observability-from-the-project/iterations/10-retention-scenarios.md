@@ -43,7 +43,7 @@ No command and no flag is new. What the design leaves open here is under [Choice
 | 3 days of traces for `dev`, which sends metrics only          | `dev`. At most a note says that it sends no traces                                           |
 | `retention` and no `signals` for `dev`                        | `dev`, which runs no Alloy. Adding a signal by command, or taking it out, leaves the periods |
 | `48h` of logs for `dev`                                       | `dev`, for 48 hours. The derived data says `48h`, as I wrote it                              |
-| `2w` of traces for the clusters                               | every cluster. Tempo's default is `336h`, as it reads no weeks there                         |
+| `4w` of traces for the clusters                               | every cluster. Tempo's default is `672h`, as it reads no weeks there                         |
 
 - **When** I change a period and do not sync
 - **Then** `autark8s check` fails and says which sync to run
