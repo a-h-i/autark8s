@@ -378,6 +378,22 @@ func TestAFailedDryRunNamesANodeTheFileDoesNotListAndTheNextSyncUpgrades(t *test
 	p.upgrades(t)
 }
 
+func TestAFailedDryRunAdvisesToDeleteOnlyTheNodeTheFileDoesNotList(t *testing.T) {
+	p := behindAMinor(t)
+	p.plans(t, machineChange(cp3, false, "delete"))
+	p.topology(t, "v1.37.4", cp1, cp2, wk1)
+	p.cluster().replay(t, "dry", "skipped-minor")
+	p.cluster().notReady(t, wk1, cp3)
+	out, err := p.sync(t, noTerminal(), "--apply")
+	if err == nil || err.Error() != stopDryRun {
+		t.Errorf("got %v", err)
+	}
+	contains(t, out, workerLine)
+	if got := strings.Count(out, "kubectl delete node "); got != 1 || !strings.Contains(out, "`kubectl delete node small-cp-3`") {
+		t.Errorf("%d nodes to delete in:\n%s", got, out)
+	}
+}
+
 // without3 is the recorded list of nodes without small-cp-3.
 func without3(t *testing.T) string {
 	t.Helper()

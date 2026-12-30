@@ -30,7 +30,7 @@ The new project gets the same changes, and the two are compared as for any other
 
 The missing file and the CRLF line ends are made only before a leg your checkout runs, since a released CLI lacks the fix for them: that update says it wrote the missing file anew, and names each CRLF file it rewrote, which has LF then.
 
-- **It runs in CI** as a step of the job `check`. `mise run check`, `mise run test` and the pre-push hook leave it out, since the first run on a machine downloads gigabytes. Each night on `main`, and before a release is published, it runs with no stored result.
+- **It runs in CI** as the part `journey` of `check`. `mise run check`, `mise run test` and the pre-push hook leave it out, since the first run on a machine downloads gigabytes. Each night on `main`, and before a release is published, it runs with no stored result.
 - **A pass is replayed** while nothing it reads has changed, in seconds and without a new seed ([section 2](#2-when-a-pass-is-replayed)).
 - **It keeps its tools and providers** in `autark8s-update-journey` in your cache folder: about 5 GB, most of them mise's. A run takes about two minutes once they are there.
 - **It is kept from DNS providers, buckets and clusters in two ways.** The scripts run only commands that stay on the files. As a second guard, the commands get a proxy that passes only the hosts in `cli/tests/updatejourney/machine.go`, and a request for another host fails the run by name. A program that ignores the proxy settings would get past it. The tasks `releases` and `clis` do not use it: they ask GitHub alone.
