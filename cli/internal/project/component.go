@@ -6,9 +6,10 @@ package project
 import (
 	"errors"
 	"fmt"
+	"maps"
 	"os"
 	"path/filepath"
-	"sort"
+	"slices"
 	"strings"
 
 	"github.com/a-h-i/autark8s/cli/internal/component"
@@ -29,104 +30,108 @@ func Components() []string {
 	return out
 }
 
-// Added is what adding a component did.
-type Added struct {
-	// Changed are the files it added entries to; empty when the cluster already had the component.
-	Changed []string
-	// Created are the starter files it wrote, which the cluster owns from then on.
-	Created []string
+// FileText is a file and what it is to hold.
+type FileText struct {
+	Path string
+	Text []byte
+}
+
+// ComponentFiles is what adding a component gives a cluster's files.
+type ComponentFiles struct {
+	// Starters are new files, which the cluster owns from then on.
+	Starters []FileText
+	// Lists are the files that list the component; one that lists it already has the text it had.
+	Lists []FileText
 	// Guidance is what a person does next; its paths are relative to the project.
 	component.Guidance
 }
 
-// AddComponent adds a component of the platform to a cluster's layers in the project at root. The cluster
-// needs its topology file and its folder under kubernetes/. A cluster that already has it is left as it is.
-func AddComponent(root, cluster, name string) (Added, error) {
+// AddComponent plans adding a component of the platform to the cluster c of the project at root, whose folder under
+// kubernetes/ must be there, and writes nothing. It takes each file it changes from read.
+func AddComponent(read topology.Reader, root string, c topology.Cluster, name string) (ComponentFiles, error) {
 	if fact, ok := component.Removed(name); ok {
-		return Added{}, fmt.Errorf("%s is not offered: %s", name, instead(fact, cluster))
+		return ComponentFiles{}, fmt.Errorf("%s is not offered: %s", name, instead(fact, c.Name))
 	}
-	c, ok := component.Find(name)
+	added, ok := component.Find(name)
 	if !ok {
-		return Added{}, fmt.Errorf("no component %q; there are:\n  %s", name, strings.Join(Components(), "\n  "))
+		return ComponentFiles{}, fmt.Errorf("no component %q; there are:\n  %s", name, strings.Join(Components(), "\n  "))
 	}
-	if _, err := topology.ReadCluster(root, cluster); err != nil {
-		return Added{}, err
-	}
-	dir := topology.KubernetesDir(root, cluster)
+	dir := topology.KubernetesDir(root, c.Name)
 	if _, err := os.Stat(dir); errors.Is(err, os.ErrNotExist) {
-		return Added{}, fmt.Errorf("the project has no kubernetes folder for cluster %s (%s)", cluster, dir)
+		return ComponentFiles{}, fmt.Errorf("the project has no kubernetes folder for cluster %s (%s)", c.Name, dir)
 	} else if err != nil {
-		return Added{}, err
+		return ComponentFiles{}, err
 	}
-	if err := checkFits(root, cluster, c); err != nil {
-		return Added{}, err
+	if err := checkFits(read, dir, c, added); err != nil {
+		return ComponentFiles{}, err
 	}
 	if name == "app:lgtm" {
 		if err := topology.CheckFiles(root, topology.ClusterKind); err != nil {
-			return Added{}, err
+			return ComponentFiles{}, err
 		}
-		if err := checkIngestCluster(root, cluster); err != nil {
-			return Added{}, err
-		}
-	}
-	layers := make([]string, 0, len(c.Entries))
-	for layer := range c.Entries {
-		layers = append(layers, layer)
-	}
-	sort.Strings(layers)
-	// Every layer is checked before the first write, so one that can't take its entries leaves nothing behind.
-	for _, layer := range layers {
-		if err := kustomization.CheckAdd(filepath.Join(dir, layer, "kustomization.yaml"), c.Entries[layer]); err != nil {
-			return Added{}, err
+		if err := checkIngestCluster(root, c.Name); err != nil {
+			return ComponentFiles{}, err
 		}
 	}
-	about := component.Project{Cluster: cluster}
-	var added Added
-	for _, starter := range c.Starters {
-		folder := filepath.Join(dir, filepath.FromSlash(starter.To))
-		if _, err := os.Stat(folder); err == nil {
-			continue
-		} else if !errors.Is(err, os.ErrNotExist) {
-			return added, err
-		}
-		files, err := starter.Files(about)
+	about := component.Project{Cluster: c.Name}
+	files := ComponentFiles{Guidance: added.Guidance(about)}
+	var err error
+	if files.Lists, err = listComponent(read, root, c.Name, added); err != nil {
+		return ComponentFiles{}, err
+	}
+	for _, starter := range added.Starters {
+		more, err := filesOfStarter(filepath.Join(dir, filepath.FromSlash(starter.To)), starter, about)
 		if err != nil {
-			return added, err
+			return ComponentFiles{}, err
 		}
-		paths := make([]string, 0, len(files))
-		for path := range files {
-			paths = append(paths, path)
-		}
-		sort.Strings(paths)
-		for _, path := range paths {
-			if err := writeNew(filepath.Join(folder, path), files[path]); err != nil {
-				return added, err
-			}
-			added.Created = append(added.Created, filepath.Join(folder, path))
-		}
+		files.Starters = append(files.Starters, more...)
 	}
-	for _, layer := range layers {
-		path := filepath.Join(dir, layer, "kustomization.yaml")
-		n, err := kustomization.Add(path, c.Entries[layer])
+	return files, nil
+}
+
+// listComponent gives the text of each file that lists the component, with its entries added.
+func listComponent(read topology.Reader, root, cluster string, c component.Component) ([]FileText, error) {
+	var lists []FileText
+	for _, layer := range slices.Sorted(maps.Keys(c.Entries)) {
+		path := filepath.Join(topology.KubernetesDir(root, cluster), layer, "kustomization.yaml")
+		raw, err := read(path)
 		if err != nil {
-			return added, err
+			return nil, err
 		}
-		if n > 0 {
-			added.Changed = append(added.Changed, path)
-		}
-	}
-	if len(c.Flux) > 0 {
-		entry := topology.EntryFile(root, cluster)
-		n, err := addFluxComponents(entry, c.Flux)
+		text, err := kustomization.AddText(path, raw, c.Entries[layer])
 		if err != nil {
-			return added, err
+			return nil, err
 		}
-		if n > 0 {
-			added.Changed = append(added.Changed, entry)
-		}
+		lists = append(lists, FileText{path, text})
 	}
-	added.Guidance = c.Guidance(about)
-	return added, nil
+	if len(c.Flux) == 0 {
+		return lists, nil
+	}
+	entry := topology.EntryFile(root, cluster)
+	raw, err := read(entry)
+	if err != nil {
+		return nil, err
+	}
+	text, err := addFluxComponents(entry, raw, c.Flux)
+	return append(lists, FileText{entry, text}), err
+}
+
+// filesOfStarter are the starter's files in folder, by path; none when the folder is there.
+func filesOfStarter(folder string, starter component.Starter, about component.Project) ([]FileText, error) {
+	if _, err := os.Stat(folder); err == nil {
+		return nil, nil
+	} else if !errors.Is(err, os.ErrNotExist) {
+		return nil, err
+	}
+	texts, err := starter.Files(about)
+	if err != nil {
+		return nil, err
+	}
+	files := make([]FileText, 0, len(texts))
+	for _, path := range slices.Sorted(maps.Keys(texts)) {
+		files = append(files, FileText{filepath.Join(folder, path), texts[path]})
+	}
+	return files, nil
 }
 
 // instead says how a project gets what a component that left the catalogue gave the cluster.
@@ -155,36 +160,40 @@ func checkIngestCluster(root, cluster string) error {
 }
 
 // checkFits refuses a cluster that cannot take the component: it fails Requires, or lacks a component the new one needs.
-func checkFits(root, cluster string, c component.Component) error {
+func checkFits(read topology.Reader, dir string, cluster topology.Cluster, c component.Component) error {
 	if c.Requires != nil {
-		if err := c.Requires(root, cluster); err != nil {
+		if err := c.Requires(cluster); err != nil {
 			return err
 		}
 	}
-	dir := topology.KubernetesDir(root, cluster)
 	for _, name := range c.Needs {
 		o, ok := component.Find(name)
 		if !ok {
 			return fmt.Errorf("component %s names %s, which does not exist", c.Name, name)
 		}
-		has, err := hasComponent(dir, o)
+		has, err := hasComponent(read, dir, o)
 		if err != nil {
 			return err
 		}
 		if !has {
-			return fmt.Errorf("%s needs %s: add it to %s first", c.Name, name, cluster)
+			return fmt.Errorf("%s needs %s: add it to %s first", c.Name, name, cluster.Name)
 		}
 	}
 	return nil
 }
 
 // hasComponent says whether the cluster in dir has every entry of the component.
-func hasComponent(dir string, c component.Component) (bool, error) {
+func hasComponent(read topology.Reader, dir string, c component.Component) (bool, error) {
 	for layer, entries := range c.Entries {
 		if c.Mark != "" && layer != c.Mark {
 			continue
 		}
-		has, err := kustomization.Has(filepath.Join(dir, layer, "kustomization.yaml"), entries)
+		path := filepath.Join(dir, layer, "kustomization.yaml")
+		raw, err := read(path)
+		if err != nil {
+			return false, err
+		}
+		has, err := kustomization.HasText(path, raw, entries)
 		if err != nil || !has {
 			return false, err
 		}

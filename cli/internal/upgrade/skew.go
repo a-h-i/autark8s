@@ -5,21 +5,18 @@
 package upgrade
 
 import (
-	"bytes"
 	"context"
 	"errors"
 	"fmt"
-	"io"
 	"slices"
 	"strconv"
 	"strings"
 	"sync"
 
-	"golang.org/x/mod/semver"
-	"gopkg.in/yaml.v3"
-
 	"github.com/a-h-i/autark8s/cli/internal/tool"
 	"github.com/a-h-i/autark8s/cli/internal/topology"
+	"github.com/a-h-i/autark8s/cli/internal/yamledit"
+	"golang.org/x/mod/semver"
 )
 
 // maxKubeletSkew is how many minors a kubelet may be older than an API server.
@@ -154,20 +151,21 @@ func (s Skew) skips() bool {
 // running reads the Kubernetes images' tags in what `talosctl get` printed, and whether it found each the node has.
 func running(raw []byte, controlPlane bool) (Running, bool) {
 	var resource struct{ Spec string }
-	if yaml.Unmarshal(raw, &resource) != nil {
+	printed, err := yamledit.Parse(raw)
+	if err != nil || printed.Docs()[0].Decode(&resource) != nil {
+		return Running{}, false
+	}
+	config, err := yamledit.Parse([]byte(resource.Spec))
+	if err != nil {
 		return Running{}, false
 	}
 	tags := map[string]string{}
-	for documents := yaml.NewDecoder(bytes.NewReader([]byte(resource.Spec))); ; {
+	for _, part := range config.Docs() {
 		var document struct {
 			Kind  string
 			Image any
 		}
-		err := documents.Decode(&document)
-		if errors.Is(err, io.EOF) {
-			break
-		}
-		if err != nil {
+		if part.Decode(&document) != nil {
 			return Running{}, false
 		}
 		if image, ok := document.Image.(string); ok {

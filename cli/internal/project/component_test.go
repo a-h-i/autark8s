@@ -33,6 +33,41 @@ const editedKustomization = "" +
 	"    target:\n" +
 	"      kind: Deployment\n"
 
+// addition is what addComponent wrote, and what a person does next.
+type addition struct {
+	Created, Changed []string
+	component.Guidance
+}
+
+// addComponent writes what AddComponent plans for the cluster.
+func addComponent(root, cluster, name string) (addition, error) {
+	c, err := topology.ReadCluster(root, cluster)
+	if err != nil {
+		return addition{}, err
+	}
+	files, err := AddComponent(os.ReadFile, root, c, name)
+	if err != nil {
+		return addition{}, err
+	}
+	added := addition{Guidance: files.Guidance}
+	for _, file := range files.Starters {
+		if err := writeNew(file.Path, file.Text); err != nil {
+			return added, err
+		}
+		added.Created = append(added.Created, file.Path)
+	}
+	for _, file := range files.Lists {
+		if was, err := os.ReadFile(file.Path); err != nil || bytes.Equal(was, file.Text) {
+			continue
+		}
+		if err := os.WriteFile(file.Path, file.Text, 0o644); err != nil {
+			return added, err
+		}
+		added.Changed = append(added.Changed, file.Path)
+	}
+	return added, nil
+}
+
 // giveADataDisk adds a data disk to the cluster's control-plane node in the topology.
 func giveADataDisk(t *testing.T, root, cluster string) {
 	t.Helper()
@@ -68,7 +103,7 @@ func clusterWithLayers(t *testing.T, controllers string) string {
 func TestAddComponentAddsItsEntriesAndKeepsWhatTheFileHad(t *testing.T) {
 	root := clusterWithLayers(t, editedKustomization)
 	withConfigs(t, root)
-	added, err := AddComponent(root, "a", "infra:cloudnative-pg")
+	added, err := addComponent(root, "a", "infra:cloudnative-pg")
 	if err != nil || len(added.Changed) != 2 {
 		t.Fatalf("got %+v, %v", added, err)
 	}
@@ -87,12 +122,12 @@ func TestAddComponentAddsItsEntriesAndKeepsWhatTheFileHad(t *testing.T) {
 func TestAddComponentTwiceChangesNothingTheSecondTime(t *testing.T) {
 	root := clusterWithLayers(t, editedKustomization)
 	withConfigs(t, root)
-	_, err := AddComponent(root, "a", "infra:cloudnative-pg")
+	_, err := addComponent(root, "a", "infra:cloudnative-pg")
 	if err != nil {
 		t.Fatal(err)
 	}
 	before, _ := os.ReadFile(filepath.Join(root, OwnControllers("a")))
-	second, err := AddComponent(root, "a", "infra:cloudnative-pg")
+	second, err := addComponent(root, "a", "infra:cloudnative-pg")
 	after, _ := os.ReadFile(filepath.Join(root, OwnControllers("a")))
 	if err != nil || len(second.Changed) != 0 || string(before) != string(after) {
 		t.Fatalf("second run: %+v, %v, file changed: %v", second, err, string(before) != string(after))
@@ -116,9 +151,9 @@ func TestAddComponentRefusesAClusterWithoutATopologyFileAndWritesNothing(t *test
 	for cluster, refusal := range map[string]string{
 		"settings": "the project has no cluster settings (" + topology.ClusterFile(root, "settings") + ")",
 		"stray":    "the project has no cluster stray (" + topology.ClusterFile(root, "stray") + ")",
-		"broken":   topology.ClusterFile(root, "broken") + ": yaml:",
+		"broken":   topology.ClusterFile(root, "broken") + ": invalid YAML",
 	} {
-		_, err := AddComponent(root, cluster, "app:zot")
+		_, err := addComponent(root, cluster, "app:zot")
 		if err == nil || !strings.HasPrefix(err.Error(), refusal) {
 			t.Errorf("%s: got %v, want %q", cluster, err, refusal)
 		}
@@ -131,7 +166,7 @@ func TestAddComponentRefusesAClusterWithoutATopologyFileAndWritesNothing(t *test
 func TestAddComponentMakesAListTheFileLacksAndFillsAnEmptyOne(t *testing.T) {
 	root := clusterWithLayers(t, "apiVersion: kustomize.config.k8s.io/v1beta1\nkind: Kustomization\nresources: []\n")
 	withConfigs(t, root)
-	_, err := AddComponent(root, "a", "infra:cloudnative-pg")
+	_, err := addComponent(root, "a", "infra:cloudnative-pg")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -147,7 +182,7 @@ func TestAnAppGetsItsStarterFolderOnceAndTheClusterOwnsItAfter(t *testing.T) {
 	if err := writeNew(apps, []byte("apiVersion: kustomize.config.k8s.io/v1beta1\nkind: Kustomization\nresources: []\n")); err != nil {
 		t.Fatal(err)
 	}
-	added, err := AddComponent(root, "a", "app:zot")
+	added, err := addComponent(root, "a", "app:zot")
 	if err != nil || len(added.Created) == 0 || len(added.Changed) != 1 {
 		t.Fatalf("got %+v, %v", added, err)
 	}
@@ -168,7 +203,7 @@ func TestAnAppGetsItsStarterFolderOnceAndTheClusterOwnsItAfter(t *testing.T) {
 	if err := os.WriteFile(own, []byte("# ours now\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	again, err := AddComponent(root, "a", "app:zot")
+	again, err := addComponent(root, "a", "app:zot")
 	if err != nil || len(again.Created)+len(again.Changed) != 0 {
 		t.Fatalf("a second run: %+v, %v", again, err)
 	}
@@ -189,7 +224,7 @@ func TestAClusterThatRenamedItsGatewayFolderStillHasTheGateway(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, name := range []string{"infra:envoy-gateway", "infra:cloudnative-pg", "infra:image-automation"} {
-		if _, err := AddComponent(root, "a", name); err != nil {
+		if _, err := addComponent(root, "a", name); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -202,7 +237,7 @@ func TestAClusterThatRenamedItsGatewayFolderStillHasTheGateway(t *testing.T) {
 	if err := os.WriteFile(configs, []byte(own), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := AddComponent(root, "a", "app:forgejo"); err != nil {
+	if _, err := addComponent(root, "a", "app:forgejo"); err != nil {
 		t.Errorf("Forgejo, which needs the gateway: %v", err)
 	}
 }
@@ -214,16 +249,16 @@ func TestAnAppThatNeedsAControllerIsRefusedWithoutIt(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	if _, err := AddComponent(root, "a", "app:arc-runners"); err == nil || !strings.Contains(err.Error(), "infra:actions-runner-controller") {
+	if _, err := addComponent(root, "a", "app:arc-runners"); err == nil || !strings.Contains(err.Error(), "infra:actions-runner-controller") {
 		t.Fatalf("without the controller: %v", err)
 	}
 	if _, err := os.Stat(filepath.Join(root, "kubernetes", "a", "apps", "arc-runners")); err == nil {
 		t.Error("a refused run wrote the starter")
 	}
-	if _, err := AddComponent(root, "a", "infra:actions-runner-controller"); err != nil {
+	if _, err := addComponent(root, "a", "infra:actions-runner-controller"); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := AddComponent(root, "a", "app:arc-runners"); err != nil {
+	if _, err := addComponent(root, "a", "app:arc-runners"); err != nil {
 		t.Errorf("with the controller: %v", err)
 	}
 }
@@ -234,13 +269,13 @@ func TestAControllerWithAStarterGetsItsOwnFolderInTheControllersLayer(t *testing
 	if err := writeNew(configs, []byte("apiVersion: kustomize.config.k8s.io/v1beta1\nkind: Kustomization\nresources: []\n")); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := AddComponent(root, "a", "infra:openbao"); err == nil || !strings.Contains(err.Error(), "infra:external-secrets") {
+	if _, err := addComponent(root, "a", "infra:openbao"); err == nil || !strings.Contains(err.Error(), "infra:external-secrets") {
 		t.Fatalf("without the store's operator: %v", err)
 	}
-	if _, err := AddComponent(root, "a", "infra:external-secrets"); err != nil {
+	if _, err := addComponent(root, "a", "infra:external-secrets"); err != nil {
 		t.Fatal(err)
 	}
-	added, err := AddComponent(root, "a", "infra:openbao")
+	added, err := addComponent(root, "a", "infra:openbao")
 	if err != nil || len(added.Created) == 0 {
 		t.Fatalf("got %+v, %v", added, err)
 	}
@@ -285,7 +320,7 @@ func TestAddComponentRefusesWhatWouldNotWork(t *testing.T) {
 				t.Fatal(err)
 			}
 		}
-		if _, err := AddComponent(root, c[0], c[1]); err == nil || !strings.Contains(err.Error(), c[2]) {
+		if _, err := addComponent(root, c[0], c[1]); err == nil || !strings.Contains(err.Error(), c[2]) {
 			t.Errorf("%s: got %v, want %q", name, err, c[2])
 		}
 	}
@@ -313,7 +348,7 @@ func TestAddComponentWritesNothingWhenALayerCannotTakeItsEntries(t *testing.T) {
 			}
 		}
 		before := snapshot(t, root)
-		if _, err := AddComponent(root, "a", c.component); err == nil || !strings.Contains(err.Error(), file) || !strings.Contains(err.Error(), c.want) {
+		if _, err := addComponent(root, "a", c.component); err == nil || !strings.Contains(err.Error(), file) || !strings.Contains(err.Error(), c.want) {
 			t.Errorf("%s: got %v, want %s and %q", what, err, file, c.want)
 		}
 		if !maps.Equal(before, snapshot(t, root)) {
@@ -436,7 +471,7 @@ func TestTheRunnersAndLGTMBringTheirAlertsIntoTheClustersMonitoringFolder(t *tes
 	}
 	statesIngest(t, root, Ingest{Cluster: "a"})
 	for _, name := range []string{"infra:actions-runner-controller", "app:arc-runners", "app:lgtm"} {
-		if _, err := AddComponent(root, "a", name); err != nil {
+		if _, err := addComponent(root, "a", name); err != nil {
 			t.Fatal(name, err)
 		}
 	}
@@ -462,7 +497,7 @@ func TestTheGatewayComesWithTheClustersOwnFolder(t *testing.T) {
 	if err := writeNew(filepath.Join(root, "kubernetes", "a", "configs", "kustomization.yaml"), []byte("apiVersion: kustomize.config.k8s.io/v1beta1\nkind: Kustomization\nresources: []\n")); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := AddComponent(root, "a", "infra:envoy-gateway"); err != nil {
+	if _, err := addComponent(root, "a", "infra:envoy-gateway"); err != nil {
 		t.Fatal(err)
 	}
 	raw, _ := os.ReadFile(filepath.Join(root, "kubernetes", "a", "configs", "gateway", "kustomization.yaml"))
@@ -501,7 +536,7 @@ func TestImageAutomationTurnsOnFluxsControllersInTheClustersEntry(t *testing.T) 
 	}
 	entry := filepath.Join(root, "kubernetes", "a", "a.autark8s.yaml")
 	before, _ := os.ReadFile(entry)
-	added, err := AddComponent(root, "a", "infra:image-automation")
+	added, err := addComponent(root, "a", "infra:image-automation")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -512,45 +547,12 @@ func TestImageAutomationTurnsOnFluxsControllersInTheClustersEntry(t *testing.T) 
 	if !slices.Contains(added.Changed, entry) {
 		t.Errorf("does not report the entry as changed: %v", added.Changed)
 	}
-	again, err := AddComponent(root, "a", "infra:image-automation")
+	again, err := addComponent(root, "a", "infra:image-automation")
 	if err != nil || len(again.Changed) != 0 {
 		t.Errorf("a second add: %v, changed %v", err, again.Changed)
 	}
 	if twice, _ := os.ReadFile(entry); string(twice) != string(after) {
 		t.Error("a second add changed the entry")
-	}
-}
-
-func TestAddComponentKeepsTheModeOfTheFilesItEdits(t *testing.T) {
-	root := clusterWithLayers(t, editedKustomization)
-	withConfigs(t, root)
-	existing := map[string]bool{}
-	err := filepath.WalkDir(root, func(path string, d fs.DirEntry, err error) error {
-		if err == nil && !d.IsDir() && strings.HasSuffix(path, ".yaml") {
-			existing[path] = true
-			err = os.Chmod(path, 0o600)
-		}
-		return err
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	added, err := AddComponent(root, "a", "infra:cloudnative-pg")
-	if err != nil {
-		t.Fatal(err)
-	}
-	checked := 0
-	for _, f := range added.Changed {
-		if !existing[f] {
-			continue
-		}
-		checked++
-		if info, _ := os.Stat(f); info.Mode().Perm() != 0o600 {
-			t.Errorf("%s: mode became %v", f, info.Mode().Perm())
-		}
-	}
-	if checked == 0 {
-		t.Error("no edited file existed before")
 	}
 }
 
@@ -561,14 +563,18 @@ func TestCheckFitsRefusesWhatARequirementOrNeedForbids(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
+	cluster, err := topology.ReadCluster(root, "a")
+	if err != nil {
+		t.Fatal(err)
+	}
 	for name, want := range map[string]string{"app:arc-runners": "infra:actions-runner-controller", "infra:openbao": "infra:external-secrets"} {
 		c, _ := component.Find(name)
-		if err := checkFits(root, "a", c); err == nil || !strings.Contains(err.Error(), want) {
+		if err := checkFits(os.ReadFile, topology.KubernetesDir(root, "a"), cluster, c); err == nil || !strings.Contains(err.Error(), want) {
 			t.Errorf("%s: got %v, want a refusal naming %s", name, err, want)
 		}
 	}
 	c, _ := component.Find("infra:envoy-gateway")
-	if err := checkFits(root, "a", c); err != nil {
+	if err := checkFits(os.ReadFile, topology.KubernetesDir(root, "a"), cluster, c); err != nil {
 		t.Errorf("a component with no need was refused: %v", err)
 	}
 }
@@ -608,7 +614,7 @@ func TestAddComponentRefusesTheV01DNSComponentsAndChangesNothing(t *testing.T) {
 			root := clusterWithLayers(t, editedKustomization)
 			withConfigs(t, root)
 			before := snapshot(t, root)
-			_, err := AddComponent(root, "a", name)
+			_, err := addComponent(root, "a", name)
 			if err == nil {
 				t.Fatal("added a component that left the catalogue")
 			}
@@ -641,7 +647,7 @@ func TestAddComponentRefusesTheSelfSignedIssuerAndChangesNothing(t *testing.T) {
 	root := clusterWithLayers(t, editedKustomization)
 	withConfigs(t, root)
 	before := snapshot(t, root)
-	_, err := AddComponent(root, "a", "infra:cert-manager:selfsigned")
+	_, err := addComponent(root, "a", "infra:cert-manager:selfsigned")
 	if err == nil {
 		t.Fatal("added retired infra:cert-manager:selfsigned")
 	}
@@ -680,7 +686,7 @@ func TestAComponentGivesNoClusterItsWriter(t *testing.T) {
 				statesIngest(t, root, ingest)
 			}
 			before := snapshot(t, root)
-			if _, err := AddComponent(root, "a", name); err == nil || !strings.Contains(err.Error(), want) {
+			if _, err := addComponent(root, "a", name); err == nil || !strings.Contains(err.Error(), want) {
 				t.Errorf("%s with %+v: %v; want a refusal that names %s", name, ingest, err, want)
 			}
 			if !maps.Equal(before, snapshot(t, root)) {

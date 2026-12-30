@@ -215,6 +215,18 @@ func (s *Settings) SetRepo(to project.Repo) error {
 	return nil
 }
 
+// Ingest is where the project's telemetry goes. It also judges the other sections the command uses.
+func (s *Settings) Ingest(others ...string) (project.Ingest, error) {
+	if err := topology.CheckKnownSettings(s.raw); err != nil {
+		return project.Ingest{}, err
+	}
+	ingest, err := project.StatedIngest(s.project.root, s.root)
+	if err != nil {
+		return project.Ingest{}, err
+	}
+	return ingest, s.uses(append(others, "observability")...)
+}
+
 // SetIngest states the ingest. The name of the cluster it replaces is not judged.
 func (s *Settings) SetIngest(to project.Ingest) (IngestChange, error) {
 	if err := to.Check(); err != nil {

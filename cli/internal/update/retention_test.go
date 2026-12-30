@@ -9,9 +9,12 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"reflect"
 	"regexp"
 	"strings"
 	"testing"
+
+	"gopkg.in/yaml.v3"
 
 	"github.com/a-h-i/autark8s/cli/internal/update"
 )
@@ -61,6 +64,16 @@ func keepsRetention(t *testing.T, root string, run func(update.KeepRetention, up
 	return out.String(), nil
 }
 
+// sameData says whether two texts of YAML state the same.
+func sameData(t *testing.T, a, b string) bool {
+	t.Helper()
+	var x, y any
+	if err := errors.Join(yaml.Unmarshal([]byte(a), &x), yaml.Unmarshal([]byte(b), &y)); err != nil {
+		t.Fatal(err)
+	}
+	return reflect.DeepEqual(x, y)
+}
+
 const ciStates = "name: ci\ntelemetry: { retention: { logs: 14d, metrics: 14d }, signals: [metrics] }\n"
 
 func TestTheUpdateStatesThe14DaysOfCi(t *testing.T) {
@@ -98,7 +111,7 @@ func TestTheUpdateStatesThe14DaysOfCi(t *testing.T) {
 			if stops != nil {
 				t.Fatalf("stops on %v", stops)
 			}
-			if got := read(t, root, ciFile); got != c.ci {
+			if got := read(t, root, ciFile); !sameData(t, got, c.ci) {
 				t.Errorf("ci is\n%swant\n%s", got, c.ci)
 			}
 			for _, want := range c.says {
@@ -129,7 +142,7 @@ func TestTheUpdateStatesAPeriodThePlatformHadForAnotherCluster(t *testing.T) {
 	if _, stops := keepsRetention(t, root, update.KeepRetention.Apply); stops != nil {
 		t.Fatalf("stops on %v", stops)
 	}
-	if got := read(t, root, "topology/clusters/observability.yaml"); !strings.Contains(got, "retention: { metrics: 30d }") {
+	if got := read(t, root, "topology/clusters/observability.yaml"); !sameData(t, got, "name: observability\ntelemetry: { retention: { metrics: 30d }, signals: [metrics] }\n") {
 		t.Errorf("observability is\n%s", got)
 	}
 	if got := read(t, root, "topology/clusters/obs.yaml"); strings.Contains(got, "retention") {
@@ -202,7 +215,7 @@ func TestTheUpdateStopsAtAPatchOfThePlatformsPeriods(t *testing.T) {
 			if _, stops := keepsRetention(t, root, update.KeepRetention.Continue); stops != nil {
 				t.Errorf("still stops on %v", stops)
 			}
-			if got := read(t, root, ciFile); got != ciStates {
+			if got := read(t, root, ciFile); !sameData(t, got, ciStates) {
 				t.Errorf("ci is\n%s", got)
 			}
 		})
@@ -256,7 +269,7 @@ func TestTheUpdateGoesOnOnceThePeriodIsStated(t *testing.T) {
 	if _, stops := keepsRetention(t, root, update.KeepRetention.Continue); stops != nil {
 		t.Fatalf("still stops on %v", stops)
 	}
-	if got := read(t, root, ciFile); got != ciStates {
+	if got := read(t, root, ciFile); !sameData(t, got, ciStates) {
 		t.Errorf("ci is\n%s", got)
 	}
 	if got := read(t, root, listsFolder+"generated/retention-patch.yaml"); !strings.Contains(got, "metrics: 60d") || !strings.Contains(got, "metrics: 14d") {
@@ -287,7 +300,7 @@ func TestThePeriodsOfAStackBesideAnOutsideIngest(t *testing.T) {
 	if _, stops := keepsRetention(t, root, update.KeepRetention.Apply); stops != nil {
 		t.Fatalf("stops on %v", stops)
 	}
-	if got := read(t, root, ciFile); got != ciStates {
+	if got := read(t, root, ciFile); !sameData(t, got, ciStates) {
 		t.Errorf("ci is\n%s", got)
 	}
 	if got := read(t, root, listsFolder+"generated/retention-patch.yaml"); !strings.Contains(got, "logs: 14d") {
@@ -319,10 +332,21 @@ func TestAProjectWithoutLGTMOrWithoutCiStatesNothing(t *testing.T) {
 
 func TestATopologyFileTheUpdateCantAddToIsNamed(t *testing.T) {
 	t.Parallel()
-	root := retentionProject(t, "")
-	write(t, root, ciFile, "{ name: ci }\n")
-	_, stops := keepsRetention(t, root, update.KeepRetention.Apply)
-	if len(stops) != 1 || stops[0].File != ciFile || !strings.Contains(stops[0].Why, "{ logs: 14d, metrics: 14d }") {
-		t.Errorf("stops on %v", stops)
+	for text, want := range map[string]string{
+		"name: ci\nnode_pool: {}\n":                  "'node_pool' not allowed",
+		"name: ci\ntelemetry: { signals: [oops] }\n": "/telemetry/signals/0",
+		"name: ci\n---\nname: ci\n":                  "YAML document",
+	} {
+		root := retentionProject(t, "")
+		write(t, root, ciFile, text)
+		_, stops := keepsRetention(t, root, update.KeepRetention.Apply)
+		if len(stops) != 1 || stops[0].File != ciFile || !strings.Contains(stops[0].Why, want) || !strings.Contains(stops[0].Why, "{ logs: 14d, metrics: 14d }") {
+			t.Errorf("%q: stops on %v", text, stops)
+		} else if strings.Contains(stops[0].Why, ciFile) {
+			t.Errorf("%q: names the file twice: %s", text, stops[0].Why)
+		}
+		if got := read(t, root, ciFile); got != text {
+			t.Errorf("%q becomes\n%s", text, got)
+		}
 	}
 }

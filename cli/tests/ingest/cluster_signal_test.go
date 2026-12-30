@@ -102,6 +102,41 @@ func TestSignalListShowsWhatEachClusterSendsAndWhyNot(t *testing.T) {
 	})
 }
 
+func TestAMisspeltSectionOfTheSettingsRefusesWhatReadsTheIngest(t *testing.T) {
+	p := newSendingProject(t)
+	p.edit(t, "autark8s.yaml", func(file map[string]any) { file["certficates"] = map[string]any{} })
+	want := "autark8s.yaml:\n  - at '': additional properties 'certficates' not allowed"
+	for _, args := range [][]string{
+		{"signal", "add", "ci", "traces", "--apply"},
+		{"signal", "remove", "ci", "logs", "--apply"},
+		{"signal", "list"},
+		{"component", "add", "ci", "app:lgtm"},
+	} {
+		p.unchanged(t, func() {
+			if out, err := p.says(t, noTerminal(), append([]string{"cluster"}, args...)...); err == nil || err.Error() != want {
+				t.Errorf("%v: got %v, want %s\n%s", args, err, want, out)
+			}
+		})
+	}
+}
+
+// A fault in a section the signals' files are made from refuses the change; one in another section is warned of.
+func TestASignalChangeJudgesTheSectionsItsFilesAreMadeFrom(t *testing.T) {
+	project := newSendingProject(t)
+	add := []string{"cluster", "signal", "add", "ci", "traces", "--apply"}
+	p := project.copied(t)
+	p.edit(t, "autark8s.yaml", func(file map[string]any) { file["trust"] = map[string]any{"rots": []any{}} })
+	p.unchanged(t, func() {
+		if out, err := p.says(t, noTerminal(), add...); err == nil || !strings.Contains(err.Error(), "'rots' not allowed") {
+			t.Errorf("a misspelt trust.roots: %v\n%s", err, out)
+		}
+	})
+	p = project.copied(t)
+	p.edit(t, "autark8s.yaml", func(file map[string]any) { file["state"] = map[string]any{"defalt": map[string]any{}} })
+	saysAll(t, p.must(t, add...), "warning: this command does not use what is wrong in autark8s.yaml")
+	p.lists(t, "ci", "metrics", "logs", "audit", "traces")
+}
+
 func TestSignalListSaysOnceThatNoIngestMeansNothingIsSent(t *testing.T) {
 	p := newIngestProject(t, []string{"ci", "empty", "missing"})
 	p.listByHand(t, "empty", []any{})
@@ -222,4 +257,21 @@ func TestASignalChangeGoesToTheFileALinkedTopologyFilePointsTo(t *testing.T) {
 		t.Errorf("the topology file links to %q, %v", to, err)
 	}
 	p.lists(t, "ci", "metrics", "logs")
+}
+
+func TestASignalChangeRefusesAMisspeltDataDiskAndPlansNoRemoval(t *testing.T) {
+	p := newIngestProject(t, []string{"ci"})
+	p.edit(t, topology("ci"), func(c map[string]any) {
+		pool := c["node_pools"].(map[string]any)["controlplane"].(map[string]any)
+		node := pool["nodes"].(map[string]any)["ci-cp-1"].(map[string]any)
+		node["data_disk"] = map[string]any{"data": map[string]any{"gib": 10}}
+	})
+	const refusal = "topology/clusters/ci.yaml:\n  - at '/node_pools/controlplane/nodes/ci-cp-1': additional properties 'data_disk' not allowed"
+	for _, args := range [][]string{{"add", "ci", "traces"}, {"remove", "ci", "logs"}} {
+		p.unchanged(t, func() {
+			if out, err := p.says(t, neverAsked{t}, append([]string{"cluster", "signal"}, args...)...); err == nil || out != refusal {
+				t.Errorf("%s: %v, printed:\n%s\nwant:\n%s", args[0], err, out, refusal)
+			}
+		})
+	}
 }

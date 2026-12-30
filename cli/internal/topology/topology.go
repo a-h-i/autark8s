@@ -109,8 +109,8 @@ type Cluster struct {
 	DNS               ClusterDNS
 
 	path         string
-	telemetry    *yaml.Node
-	certificates *yaml.Node
+	telemetry    *yamledit.Node
+	certificates *yamledit.Node
 }
 
 // ClusterDNS is the DNS a cluster's file states beside its resolvers.
@@ -159,14 +159,20 @@ func ReadCluster(root, cluster string) (Cluster, error) {
 
 // ReadClusterFrom is ReadCluster with the file's content taken from read.
 func ReadClusterFrom(read Reader, root, cluster string) (Cluster, error) {
-	path := ClusterFile(root, cluster)
-	raw, err := readNamed(read, root, ClusterKind, cluster)
-	if errors.Is(err, os.ErrNotExist) {
-		return Cluster{}, fmt.Errorf("the project has no cluster %s (%s)", cluster, path)
-	} else if err != nil {
+	raw, err := ReadClusterText(read, root, cluster)
+	if err != nil {
 		return Cluster{}, err
 	}
-	return ParseCluster(path, raw)
+	return ParseCluster(ClusterFile(root, cluster), raw)
+}
+
+// ReadClusterText takes the text of the cluster's topology file from read, and refuses a wrong name.
+func ReadClusterText(read Reader, root, cluster string) ([]byte, error) {
+	raw, err := readNamed(read, root, ClusterKind, cluster)
+	if errors.Is(err, os.ErrNotExist) {
+		return nil, fmt.Errorf("the project has no cluster %s (%s)", cluster, ClusterFile(root, cluster))
+	}
+	return raw, err
 }
 
 // ParseCluster reads a cluster's topology file from raw, the content of the file at path, and refuses a wrong name.
@@ -174,16 +180,23 @@ func ParseCluster(path string, raw []byte) (Cluster, error) {
 	if err := CheckFile(ClusterKind, strings.TrimSuffix(filepath.Base(path), ".yaml"), raw); err != nil {
 		return Cluster{}, err
 	}
+	document, err := yamledit.Parse(raw)
+	if err != nil {
+		return Cluster{}, fmt.Errorf("%s: invalid YAML%s", path, NearLine(err))
+	}
+	return clusterOf(path, document.Docs()[0])
+}
+
+// clusterOf reads the content of the cluster's topology file at path.
+func clusterOf(path string, root *yamledit.Node) (Cluster, error) {
 	var file struct {
-		Name         string     `yaml:"name"`
-		ID           int        `yaml:"id"`
-		APIHostname  string     `yaml:"api_hostname"`
-		Kubernetes   string     `yaml:"kubernetes_version"`
-		Hosts        []string   `yaml:"hosts"`
-		DNS          ClusterDNS `yaml:"dns"`
-		Telemetry    yaml.Node  `yaml:"telemetry"`
-		Certificates yaml.Node  `yaml:"certificates"`
-		NodePools    map[string]struct {
+		Name        string     `yaml:"name"`
+		ID          int        `yaml:"id"`
+		APIHostname string     `yaml:"api_hostname"`
+		Kubernetes  string     `yaml:"kubernetes_version"`
+		Hosts       []string   `yaml:"hosts"`
+		DNS         ClusterDNS `yaml:"dns"`
+		NodePools   map[string]struct {
 			Role  string `yaml:"role"`
 			Nodes map[string]struct {
 				Host        string `yaml:"host"`
@@ -195,18 +208,15 @@ func ParseCluster(path string, raw []byte) (Cluster, error) {
 			} `yaml:"nodes"`
 		} `yaml:"node_pools"`
 	}
-	if err := yaml.Unmarshal(raw, &file); err != nil {
+	if err := root.Decode(&file); err != nil {
 		return Cluster{}, fmt.Errorf("%s: %w", path, err)
 	}
-	if err := checkEveryDocument(path, raw); err != nil {
-		return Cluster{}, err
-	}
 	c := Cluster{Name: file.Name, ID: file.ID, APIHostname: file.APIHostname, KubernetesVersion: file.Kubernetes, Hosts: file.Hosts, DNS: file.DNS, Pools: make([]string, 0, len(file.NodePools)), path: path}
-	if file.Telemetry.Kind != 0 {
-		c.telemetry = &file.Telemetry
+	if telemetry := root.Get("telemetry"); telemetry.Exists() {
+		c.telemetry = telemetry
 	}
-	if file.Certificates.Kind != 0 {
-		c.certificates = &file.Certificates
+	if certificates := root.Get("certificates"); certificates.Exists() {
+		c.certificates = certificates
 	}
 	for pool, p := range file.NodePools {
 		c.Pools = append(c.Pools, pool)

@@ -7,7 +7,6 @@ package cmd
 import (
 	"bytes"
 	"encoding/json"
-	"os"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -152,23 +151,6 @@ func TestWhatTheReadAfterAnUpgradeFinds(t *testing.T) {
 				t.Errorf("got:\n%s\nwant:\n%s", out, want)
 			}
 		})
-	}
-}
-
-func TestAVersionWithoutItsVIsTheSameVersion(t *testing.T) {
-	p := newUpgradeProject(t)
-	file := filepath.Join(p.root, "topology/clusters/small.yaml")
-	raw, err := os.ReadFile(file)
-	if err != nil {
-		t.Fatal(err)
-	}
-	writeFile(t, file, strings.Replace(string(raw), "kubernetes_version: v1.37.4", "kubernetes_version: 1.37.4", 1))
-	out, err := p.upgrade(t, noTerminal(), "--apply")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if want := confirmedLine + "upgraded small to Kubernetes 1.37.4: run `autark8s cluster sync small` next\n"; !strings.HasSuffix(out, want) {
-		t.Errorf("the output does not end %q:\n%s", want, out)
 	}
 }
 

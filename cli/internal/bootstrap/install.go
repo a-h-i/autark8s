@@ -14,10 +14,9 @@ import (
 	"strings"
 	"time"
 
-	"gopkg.in/yaml.v3"
-
 	"github.com/a-h-i/autark8s/cli/internal/secrets"
 	"github.com/a-h-i/autark8s/cli/internal/tool"
+	"github.com/a-h-i/autark8s/cli/internal/yamledit"
 )
 
 const (
@@ -184,7 +183,7 @@ func (b *Bootstrap) applyPolicies(ctx context.Context, c Cluster, install bool) 
 
 func (b *Bootstrap) installFlux(ctx context.Context, c Cluster, installOperator bool) error {
 	// Under default deny, the label is the operator's only way to the API server until Flux's own policies exist.
-	ns, err := yaml.Marshal(map[string]any{"apiVersion": "v1", "kind": "Namespace", "metadata": map[string]any{
+	ns, err := yamledit.Marshal(map[string]any{"apiVersion": "v1", "kind": "Namespace", "metadata": map[string]any{
 		"name": namespace, "labels": map[string]string{"autark8s.org/api-server-access": "true"}}})
 	if err != nil {
 		return err
@@ -220,7 +219,7 @@ func (c Cluster) applySecret(ctx context.Context, name string, values map[string
 	for key, value := range values {
 		data[key] = base64.StdEncoding.EncodeToString(value)
 	}
-	secret, err := yaml.Marshal(map[string]any{"apiVersion": "v1", "kind": "Secret", "type": "Opaque",
+	secret, err := yamledit.Marshal(map[string]any{"apiVersion": "v1", "kind": "Secret", "type": "Opaque",
 		"metadata": map[string]string{"name": name, "namespace": namespace}, "data": data})
 	if err != nil {
 		return err

@@ -6,12 +6,9 @@ package topology
 
 import (
 	"fmt"
+	"maps"
 	"regexp"
 	"slices"
-
-	"gopkg.in/yaml.v3"
-
-	"github.com/a-h-i/autark8s/cli/internal/yamledit"
 )
 
 var issuerNamePattern = regexp.MustCompile(`^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$`)
@@ -28,40 +25,34 @@ func (c Cluster) CertificateIssuers() ([]string, error) {
 	refuse := func(what string) ([]string, error) {
 		return nil, fmt.Errorf("%s: %s", c.path, what)
 	}
-	node := yamledit.Deref(c.certificates)
-	if node == nil || node.Kind != yaml.MappingNode {
+	var stated map[string]any
+	if err := c.certificates.Decode(&stated); err != nil || stated == nil {
 		return refuse("certificates must be a mapping with a list of issuers, as {issuers: [letsencrypt-dns01]}")
 	}
-	var list *yaml.Node
-	for i := 0; i+1 < len(node.Content); i += 2 {
-		key := node.Content[i].Value
-		if key == "default_issuer" {
-			n := yamledit.Deref(node.Content[i+1])
-			if n == nil || n.Tag != "!!str" || !issuerNamePattern.MatchString(n.Value) {
-				return refuse("certificates.default_issuer must be a lower-case DNS-1123 label (1-63 characters)")
-			}
-			continue
-		}
-		if key != "issuers" {
+	for _, key := range slices.Sorted(maps.Keys(stated)) {
+		if key != "issuers" && key != "default_issuer" {
 			return refuse(fmt.Sprintf("certificates.%s: unknown setting (expected issuers or default_issuer)", key))
 		}
-		list = yamledit.Deref(node.Content[i+1])
 	}
-	if list == nil || list.Kind != yaml.SequenceNode {
+	if issuer, ok := stated["default_issuer"]; ok && !isIssuerName(issuer) {
+		return refuse("certificates.default_issuer must be a lower-case DNS-1123 label (1-63 characters)")
+	}
+	list, isList := stated["issuers"].([]any)
+	if !isList {
 		return refuse("certificates.issuers must be a list of issuer names")
 	}
-	seen := make(map[string]bool, len(list.Content))
-	out := make([]string, 0, len(list.Content))
-	for _, n := range list.Content {
-		n = yamledit.Deref(n)
-		if n == nil || n.Kind != yaml.ScalarNode || n.Tag != "!!str" || !issuerNamePattern.MatchString(n.Value) {
-			return refuse(fmt.Sprintf("certificates.issuers: %q must be a lower-case DNS-1123 label (1-63 characters)", nodeValue(n)))
+	seen := make(map[string]bool, len(list))
+	out := make([]string, 0, len(list))
+	for _, item := range list {
+		if !isIssuerName(item) {
+			return refuse(fmt.Sprintf("certificates.issuers: %q must be a lower-case DNS-1123 label (1-63 characters)", fmt.Sprint(item)))
 		}
-		if seen[n.Value] {
-			return refuse(fmt.Sprintf("certificates.issuers lists %s twice", n.Value))
+		name := item.(string)
+		if seen[name] {
+			return refuse(fmt.Sprintf("certificates.issuers lists %s twice", name))
 		}
-		seen[n.Value] = true
-		out = append(out, n.Value)
+		seen[name] = true
+		out = append(out, name)
 	}
 	slices.Sort(out)
 	return out, nil
@@ -74,8 +65,8 @@ func (c Cluster) ClusterIssuer() (string, error) {
 		return "", err
 	}
 	if c.certificates != nil {
-		if n := yamledit.Get(yamledit.Deref(c.certificates), "default_issuer"); n != nil {
-			return yamledit.Deref(n).Value, nil
+		if issuer, ok := c.certificates.Get("default_issuer").Text(); ok {
+			return issuer, nil
 		}
 	}
 	if len(names) == 1 {
@@ -84,9 +75,7 @@ func (c Cluster) ClusterIssuer() (string, error) {
 	return "", nil
 }
 
-func nodeValue(n *yaml.Node) string {
-	if n == nil {
-		return ""
-	}
-	return n.Value
+func isIssuerName(value any) bool {
+	name, isText := value.(string)
+	return isText && issuerNamePattern.MatchString(name)
 }

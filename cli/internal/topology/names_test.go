@@ -96,6 +96,32 @@ func TestListingAFolderGoesOnPastAWrongName(t *testing.T) {
 	}
 }
 
+func TestAValueWithATagThatIsNoPlainTypeIsRefused(t *testing.T) {
+	const reads = ": a value has a tag such as !!binary: write it as plain text"
+	for name, tc := range map[string]struct {
+		kind      Kind
+		raw, want string
+	}{
+		"a signal":        {ClusterKind, "name: ci\ntelemetry:\n  signals: [metrics, !!binary bG9ncw==]\n", "topology/clusters/ci.yaml: line 3" + reads},
+		"a custom tag":    {ClusterKind, "name: ci\ntelemetry: {signals: [!own logs]}\n", "topology/clusters/ci.yaml: line 2" + reads},
+		"an issuer":       {ClusterKind, "name: ci\ncertificates: {issuers: [!!binary c2VsZnNpZ25lZA==]}\n", "topology/clusters/ci.yaml: line 2" + reads},
+		"a key":           {ClusterKind, "name: ci\ndns: {writers: {!!binary YQ==: b}}\n", "topology/clusters/ci.yaml: line 2" + reads},
+		"a host's":        {HostKind, "name: ci\nregion: !!binary YQ==\n", "topology/hosts/ci.yaml: line 2" + reads},
+		"a vSwitch's":     {VSwitchKind, "name: ci\nprovider_id: !own 4000\n", "topology/vswitches/ci.yaml: line 2" + reads},
+		"a name":          {ClusterKind, "name: !!binary Y2k=\n", "topology/clusters/ci.yaml: name is not a string, but the file is ci.yaml: correct the one that is wrong"},
+		"plain types":     {HostKind, "name: !!str ci\nid: !!int 7\nprovider_id: !!str 101\n", ""},
+		"a merge, a null": {ClusterKind, "name: ci\na: &a {b: 1}\nc: {<<: *a, d: }\n", ""},
+	} {
+		got := ""
+		if err := CheckFile(tc.kind, "ci", []byte(tc.raw)); err != nil {
+			got = err.Error()
+		}
+		if got != tc.want {
+			t.Errorf("%s: got %q, want %q", name, got, tc.want)
+		}
+	}
+}
+
 func TestANameIsWhatTheYAMLResolvesTo(t *testing.T) {
 	for name, tc := range map[string]struct{ cluster, raw, want string }{
 		"a binary tag": {"blue", "name: !!binary blue\n", "name is not a string, but the file is blue.yaml: correct the one that is wrong"},

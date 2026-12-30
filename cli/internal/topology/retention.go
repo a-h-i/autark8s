@@ -13,7 +13,6 @@ import (
 	"time"
 
 	"github.com/prometheus/common/model"
-	"gopkg.in/yaml.v3"
 )
 
 // HostsTenant is the tenant of the hosts together.
@@ -140,52 +139,4 @@ func checkRetention(path string, doc map[string]any) error {
 		return fmt.Errorf("%s: %w", path, err)
 	}
 	return nil
-}
-
-// AddRetention returns raw, the content of a cluster's topology file, with the periods added to telemetry.retention. Every other
-// line is as it was. It refuses a layout it can't edit that way, and a signal with a period already.
-func AddRetention(raw []byte, periods Retention) ([]byte, error) {
-	out := raw
-	want := Retention{}
-	for _, signal := range signals {
-		period, stated := periods[signal]
-		if !stated {
-			continue
-		}
-		want[signal] = period
-		next, err := withPeriod(out, signal, period)
-		if err != nil || !onlyTelemetryDiffers(raw, next, "retention") {
-			return nil, errRetentionLayout
-		}
-		out = next
-	}
-	var file struct {
-		Telemetry struct{ Retention Retention }
-	}
-	if err := yaml.Unmarshal(out, &file); err != nil {
-		return nil, errRetentionLayout
-	}
-	for signal, period := range want {
-		if file.Telemetry.Retention[signal] != period {
-			return nil, errRetentionLayout
-		}
-	}
-	return out, nil
-}
-
-var errRetentionLayout = errors.New("can't add to telemetry.retention in the way the file is laid out")
-
-func withPeriod(raw []byte, signal, period string) ([]byte, error) {
-	t, err := readTelemetryText(raw)
-	if err != nil {
-		return nil, err
-	}
-	switch retention := t.value("retention"); {
-	case t.telemetry == nil:
-		return t.withTelemetry("retention: { " + signal + ": " + period + " }"), nil
-	case retention == nil:
-		return t.withEntry(t.telemetry, "retention: { "+signal+": "+period+" }")
-	default:
-		return t.withEntry(retention, signal+": "+period)
-	}
 }

@@ -95,35 +95,3 @@ func TestValidateRefusesAPeriodTheSchemaLetsThrough(t *testing.T) {
 		}
 	}
 }
-
-func TestAddRetentionChangesOnlyThePeriods(t *testing.T) {
-	for name, c := range map[string]struct {
-		before string
-		add    Retention
-		after  string
-	}{
-		"to a file without telemetry": {"id: 1 # mine\n", Retention{"logs": "14d", "metrics": "14d"}, "id: 1 # mine\ntelemetry:\n  retention: { logs: 14d, metrics: 14d }\n"},
-		"beside the signals":          {"telemetry:\n  # sent\n  signals: [logs] # l\n# hosts\nid: 1\n", Retention{"logs": "14d"}, "telemetry:\n  # sent\n  signals: [logs] # l\n  retention: { logs: 14d }\n# hosts\nid: 1\n"},
-		"in one line":                 {"telemetry: { signals: [logs] }\n", Retention{"logs": "14d"}, "telemetry: { retention: { logs: 14d }, signals: [logs] }\n"},
-		"to periods one a line":       {"telemetry:\n  retention:\n    logs: 7d # l\nid: 1\n", Retention{"metrics": "14d"}, "telemetry:\n  retention:\n    logs: 7d # l\n    metrics: 14d\nid: 1\n"},
-		"nothing":                     {"id: 1\n", nil, "id: 1\n"},
-	} {
-		got, err := AddRetention([]byte(c.before), c.add)
-		if err != nil || string(got) != c.after {
-			t.Errorf("%s: %v\n%s\nwant:\n%s", name, err, got, c.after)
-		}
-	}
-}
-
-func TestAddRetentionRefusesALayoutItWouldBreak(t *testing.T) {
-	for name, before := range map[string]string{
-		"a file in braces":        "{ name: ci }\n",
-		"two documents":           "name: ci\n---\nname: mon\n",
-		"telemetry from an alias": "x: &t { signals: [logs] }\ntelemetry: *t\n",
-		"a period there already":  "telemetry: { retention: { logs: 7d } }\n",
-	} {
-		if got, err := AddRetention([]byte(before), Retention{"logs": "14d"}); err == nil {
-			t.Errorf("%s:\n%s", name, got)
-		}
-	}
-}
