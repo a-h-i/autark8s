@@ -238,9 +238,10 @@ const unitStopLimit = 5 * time.Second
 // runUnit runs a command as a transient user unit with properties beside its own. Stopping the unit
 // kills it at once: the guest is shut down through QMP, so a stop is always a power cut. The unit cannot set up
 // io_uring, so QEMU runs its event loop on epoll: on io_uring, QEMU 11.1 can miss a wakeup and stall a boot.
+// Its name is also its lines' identifier: the journal can lack the unit of a line whose process has ended.
 func runUnit(ctx context.Context, unit string, properties, command []string) error {
 	return transient(ctx, unit, "A server of the autark8s dev platform", append([]string{
-		"--property=Type=exec", "--property=NoNewPrivileges=yes",
+		"--property=Type=exec", "--property=NoNewPrivileges=yes", "--property=SyslogIdentifier=" + unit,
 		"--property=SystemCallFilter=~io_uring_setup", "--property=SystemCallErrorNumber=ENOSYS",
 		"--property=KillSignal=SIGKILL", fmt.Sprintf("--property=TimeoutStopSec=%dms", unitStopLimit.Milliseconds())}, properties...), command)
 }

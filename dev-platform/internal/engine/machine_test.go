@@ -250,6 +250,20 @@ func TestAwaitAnswersWhatAUnitThatEndsSaidInItsLastRunAlone(t *testing.T) {
 	}
 }
 
+func TestAServersUnitMarksItsJournalLinesWithItsName(t *testing.T) {
+	ctx, u := context.Background(), testUnit(t, "marks")
+	if err := runUnit(ctx, u, nil, []string{"/bin/sh", "-c", "echo the cause >&2; exit 1"}); err != nil {
+		t.Fatal(err)
+	}
+	var out []byte
+	for deadline := time.Now().Add(5 * time.Second); len(out) == 0 && time.Now().Before(deadline); time.Sleep(awaitPoll) {
+		out, _ = exec.Command("journalctl", "--user", "--quiet", "--no-pager", "--output=cat", "SYSLOG_IDENTIFIER="+u).Output()
+	}
+	if string(out) != "the cause\n" {
+		t.Fatalf("the lines marked %s: %q", u, out)
+	}
+}
+
 func TestAwaitLeavesNoUnitWhoseQEMUNeverAnswered(t *testing.T) {
 	limit := awaitLimit
 	t.Cleanup(func() { awaitLimit = limit })

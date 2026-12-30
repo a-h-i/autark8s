@@ -54,7 +54,7 @@ func (l *commandLine) serverLogs(_ string, flags *pflag.FlagSet) request {
 		}
 		if server.VM == protocol.VMFailed {
 			fmt.Fprintf(l.stdout, "Server %s failed. Its journal follows.\n", server.ID)
-			if err := printJournal(ctx, l.stdout, server.Unit, false); err != nil {
+			if err := printServerJournal(ctx, l.stdout, server.Unit); err != nil {
 				if ctx.Err() != nil {
 					return nil, err
 				}
@@ -109,6 +109,21 @@ func printJournal(ctx context.Context, out io.Writer, unit string, follow bool) 
 		return fmt.Errorf("the engine gave no unit for the journal")
 	}
 	return printLog(exec.CommandContext(ctx, "journalctl", "--user", "--user-unit="+unit, "--no-pager", "-n", "100"), out, follow)
+}
+
+// serverFields are those --user-unit matches, and the identifier, which a line keeps when its process ended before the journal read it.
+var serverFields = []string{"_SYSTEMD_USER_UNIT", "USER_UNIT", "COREDUMP_USER_UNIT", "OBJECT_SYSTEMD_USER_UNIT", "SYSLOG_IDENTIFIER"}
+
+// printServerJournal reads one server's unit from the caller's user journal.
+func printServerJournal(ctx context.Context, out io.Writer, unit string) error {
+	if unit == "" {
+		return fmt.Errorf("the engine gave no unit for the journal")
+	}
+	args := []string{"--user", "--no-pager", "-n", "100"}
+	for _, field := range serverFields {
+		args = append(args, field+"="+unit, "+")
+	}
+	return printLog(exec.CommandContext(ctx, "journalctl", args[:len(args)-1]...), out, false)
 }
 
 func logRune(ch rune) rune {
