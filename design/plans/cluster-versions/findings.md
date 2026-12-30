@@ -223,3 +223,11 @@ A spike on 2026-12-30 for iteration 13, on the dev platform's VMs with the CLI o
 - **A plain text replace of the version line** changes nothing, silently, for a quoted value or key, an anchor or a value on the next line, and edits the wrong line after a commented-out copy. Replacing at the position the YAML parser gives worked for all shapes tried but an alias and a block scalar.
 - **Sync prints a plan while it makes it.** `tofu show` of a saved plan prints the same list of changes.
 - **Not run:** a sync that edits the file itself, Ctrl-C, two control planes lost, a control plane lost between two API servers' upgrades, a patch that needs a reboot, another command started while the file is set back, and the two other ways to give OpenTofu the version.
+
+## What deleting a lost node's Node object touches
+
+Read in the source on 2026-12-30 for iteration 13. Nothing here was run.
+
+- **TopoLVM deletes storage claims when a Node object is deleted.** `topolvm-node` puts the finalizer `topolvm.io/node` on its Node, and on the Node's deletion the controller deletes the claims selected to that node, also where the data disk outlived the VM ([research](../../research/topolvm.md#a-node-that-is-deleted)). The clean-up runs in one controller pod; if that pod ran on the lost node, the deletion waits for it to be scheduled elsewhere.
+- **An upgrade can't start when the file's first control plane is the lost one.** The `talosconfig` that `cluster upgrade` and `cluster sync` give `talosctl` names the cluster's first control plane (`cli/internal/access/access.go`, `Talosconfig`), and `talosctl upgrade-k8s` takes its kubeconfig from that node. Every spike lost the third control plane.
+- **Not verified:** that only nodes with a data disk carry the finalizer.

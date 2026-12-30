@@ -34,7 +34,7 @@ After iteration 3 they are built in this order: 4, 9, 10, 12, 13, 7, then [Talos
 10. **A guard from upstream's version skew policy** in `cluster sync` is built ([how and why](../../kubernetes-upgrades.md#what-sync-does-with-a-version)).
 11. **An upgrade that attempts to drain each node first,** for those who want it ([decision](decisions.md#syncs-guards-follow-upstreams-version-skew-policy)).
 12. **`cluster sync` runs the upgrade first** is built ([how and why](../../kubernetes-upgrades.md#what-sync-does-with-a-version)).
-13. **`cluster sync` brings a lost node back before the upgrade** where the policy forbids making it on the file's version: on the version the cluster runs, in the same sync. How sync gives OpenTofu that version has to be found out first. Its [scenarios](iterations/13-sync-rebuilds-a-lost-node-scenarios.md) are an early draft.
+13. **An upgrade starts when the file's first control plane is the lost one.** `cluster upgrade` and `cluster sync` give `talosctl` a control plane that answers ([finding](findings.md#what-deleting-a-lost-nodes-node-object-touches)). The fault is read in the source and has to be shown on VMs first.
 
 **Not checked yet:** a recovery of a control plane with `ignore_changes` in place, a control plane replaced between the bump and the upgrade, a node reinstalled from its ISO, and a large cluster.
 

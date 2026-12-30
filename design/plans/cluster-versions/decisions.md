@@ -25,8 +25,9 @@
 - **After the review (line lead, 2026-12-29):** a made control plane is refused while a running kubelet is a minor newer than the file, and a made node's refusal that names an upgrade also says the way on for a lost node.
 - **Why not the old guard's rules:** refusing a config change within a minor blocked a recovery, such as taking a lost control plane out of the file, for a rule upstream does not have.
 - **Sync runs the upgrade** where only that keeps the cluster from its file, and is built ([how and why](../../kubernetes-upgrades.md#what-sync-does-with-a-version)).
-  - **For iteration 13 (maintainer, 2026-12-29):** a lost node that the policy forbids making on the file's version is made on the version the cluster runs: sync applies the whole plan with that version, then upgrades, then carries the file's version. The plan is still not split. Until then such a plan stays refused, with the way on of two syncs. To try first for the how: sync edits `kubernetes_version` in the cluster's file for the first step and puts it back.
-    - **Rejected:** taking the node out of Kubernetes, upgrading, adding it back and upgrading again. Too complicated.
+  - **A lost node while the file is a minor ahead (maintainer, 2026-12-30):** such a plan stays refused, with the way on of two syncs that the refusal names: set `kubernetes_version` back, sync, set it forward, sync. A spike ran that way end to end ([findings](findings.md#a-lost-node-made-on-the-version-the-cluster-runs-by-hand)). Iteration 13 is only the fix that lets an upgrade start when the file's first control plane is the lost one.
+    - **Rejected:** one sync that makes the lost node on the version the cluster runs. Handing OpenTofu another version than the file states means editing the cluster's file, which loses the bump without a word after a killed sync, or a file of sync's own, which is state that can go stale.
+    - **Rejected:** one sync that deletes the lost node's Node object, upgrades the rest and then makes the node. TopoLVM deletes the storage claims of a node whose Node object is deleted ([findings](findings.md#what-deleting-a-lost-nodes-node-object-touches)), so it could cover only nodes without a data disk: a lost control plane. Too little for what it adds. It is in [not doing](../../not-doing.md).
 
 ### The platform's own components declare the Kubernetes versions they support
 
@@ -52,7 +53,7 @@
 
 ### The order after iteration 3
 
-- **Decided (maintainer, 2026-12-29):** 9 and 10 (sync's guards), 12 (sync runs the upgrade), 13 (sync rebuilds a lost node on the version the cluster runs), 7 (minor upgrades), then Talos upgrades, then 5 (the view of versions) and 8 (the supported-versions warning). 11 (draining) is taken into the design for Talos. 6 (the etcd snapshot) comes later.
+- **Decided (maintainer, 2026-12-29):** 9 and 10 (sync's guards), 12 (sync runs the upgrade), 13 (an upgrade starts with the first control plane lost), 7 (minor upgrades), then Talos upgrades, then 5 (the view of versions) and 8 (the supported-versions warning). 11 (draining) is taken into the design for Talos. 6 (the etcd snapshot) comes later.
 - **Why:** v0.3 is to be more polished and mature. The command is proven only on patch upgrades, which is its largest gap, and v1.36 to v1.37 can be proven now. A Talos upgrade needs a drain, a snapshot and a wait for each node too, so those are designed once for both.
 - **The discovery for Talos starts now,** beside the iterations, as spikes that commit nothing. It answers whether `autark8s` can upgrade a cluster's Talos with one command, as safely as `cluster upgrade` does for Kubernetes, and what that needs. The live runs of 9, 10 and 7 go first on the machine they share; if a spike would hold up 10, 10 wins.
 - **v0.3 waits for Talos upgrades (maintainer, 2026-12-29).** It holds 12, 13, 7 and the Talos upgrade command. 5, 8 and the etcd snapshot (6) can come after it.
