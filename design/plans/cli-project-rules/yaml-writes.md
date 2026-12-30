@@ -127,6 +127,13 @@ Pull request 3 also moves the provider's checks of a vSwitch file, no merge key 
 
 Known limit: `main` accepts an anchored `name` key in a cluster, host or vSwitch file, or another key there that is anchored or not a string; the facade's YAML layer reads no name from such a map, so the file is refused.
 
+Known limit: where two kustomizations that one component changes link to the same file, the second write drops the first's entry.
+
+Pull request 7 also settles two faults of the derived files, which `main` has too:
+
+- `cluster signal` writes the topology file and the generated kustomization before it finds that a kustomization of yours can't take its entry, as with `resources: bad`. Every text is to be made before the first write.
+- `entail` writes or removes a derived file without checking that it still is as it was read.
+
 3, 4 and 5 can be built side by side. [The list of 72 functions](yaml-writes-findings.md) says which pull request moves each.
 
 - **#1903 added YAML code that moves too:** `update/yaml_nodes.go` and `update/tenant_lists.go` in 9, with `kustomization`, whose nodes they share; its changes to `project/component.go` in 5, and to `entail` in 7. The facade gets no type for its tenant lists under `kubernetes/<ingest>/apps/lgtm/generated/`: they are derived files, which `entail` writes and no command changes.

@@ -483,7 +483,7 @@ func TestUpgradeWaitsForTalosctlWhenTheReaderOfItsOutputIsGone(t *testing.T) {
 func TestUpgradeRefusesAFileWithoutAKubernetesVersionOrItsV(t *testing.T) {
 	for line, want := range map[string]string{
 		"":                             "topology/clusters/small.yaml:\n  - at '': missing property 'kubernetes_version'",
-		"kubernetes_version: 1.37.4\n": "topology/clusters/small.yaml:\n  - at '/kubernetes_version': failed pattern validation",
+		"kubernetes_version: 1.37.4\n": "topology/clusters/small.yaml:\n  - at '/kubernetes_version': must be a version that starts with v, for example kubernetes_version: v1.37.4",
 	} {
 		p := newUpgradeProject(t)
 		file := filepath.Join(p.root, "topology/clusters/small.yaml")

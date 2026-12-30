@@ -137,6 +137,26 @@ func TestSignalsAnAliasReadsAreNotChanged(t *testing.T) {
 	}
 }
 
+func TestASignalThatIsNoPlainTextRefusesTheCluster(t *testing.T) {
+	root := clusterProject(t, "telemetry: { signals: [metrics, !!binary bG9ncw==, audit] }\n")
+	_, err := Open(root).Cluster("ci")
+	if err == nil || !strings.Contains(err.Error(), ciFile+": line ") {
+		t.Errorf("got %v, want a refusal with the line", err)
+	}
+}
+
+func TestASaveWithNothingToWriteRefusesAChangedTopologyFile(t *testing.T) {
+	root := clusterProject(t, "telemetry: { signals: [logs] }\n")
+	c := openCluster(t, root)
+	if _, err := c.AddSignals("logs"); err != nil {
+		t.Fatal(err)
+	}
+	writeFile(t, root, ciFile, cluster("ci"))
+	if _, err := c.Save(); err == nil || !strings.HasPrefix(err.Error(), filepath.Join(root, ciFile)+" changed during operation") {
+		t.Errorf("got %v", err)
+	}
+}
+
 func TestAnUnknownFieldRefusesTheSaveOfTheTopologyFile(t *testing.T) {
 	root := clusterProject(t, "telemetri: {}\n")
 	before := files(t, root)

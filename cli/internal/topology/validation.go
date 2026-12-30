@@ -205,6 +205,12 @@ func field(s string) string {
 	return "<key>"
 }
 
+// versionExamples are what to write for each version of a cluster's topology file, by its path.
+var versionExamples = map[string]string{
+	"/kubernetes_version": "kubernetes_version: v1.37.4",
+	"/talos_version":      "talos_version: v1.15.0",
+}
+
 func diagnostics(e *jsonschema.ValidationError, lines *[]string) {
 	path := ""
 	for _, part := range e.InstanceLocation {
@@ -226,6 +232,12 @@ func diagnostics(e *jsonschema.ValidationError, lines *[]string) {
 		add("invalid " + k.Want + " format")
 	case *kind.InvalidJsonValue:
 		add("invalid JSON value")
+	case *kind.Pattern:
+		if example, ok := versionExamples[path]; ok {
+			add("must be a version that starts with v, for example " + example)
+		} else {
+			add("failed pattern validation")
+		}
 	case *kind.Type:
 		add("expected " + strings.Join(k.Want, " or "))
 	case *kind.Enum:

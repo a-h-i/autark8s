@@ -9,7 +9,7 @@ import "testing"
 func TestParseHostIdentityKeepsTheProviderIDAsWritten(t *testing.T) {
 	for id, want := range map[string]struct{ tag, value string }{
 		`"0101"`: {"!!str", "0101"}, "0101": {"!!int", "0101"}, "0109": {"!!float", "0109"},
-		"!!binary MTAx": {"!!binary", "MTAx"}, "!custom 101": {"!custom", "101"}, `""`: {"!!str", ""},
+		"!!str 101": {"!!str", "101"}, `""`: {"!!str", ""},
 	} {
 		h, err := ParseHostIdentity("a", []byte("name: a\nregion: fsn1.hetzner\naddress: 192.0.2.1\nprovider_id: "+id+"\n"))
 		if err != nil || h.Name != "a" || h.Region != "fsn1.hetzner" || h.Address != "192.0.2.1" || h.ProviderID.Tag != want.tag || h.ProviderID.Value != want.value {
@@ -25,6 +25,7 @@ func TestParseHostIdentityRefusesAnInvalidIdentity(t *testing.T) {
 		"address":          {"name: a\nregion: r\naddress: nowhere\n", path + ":\n  - at '/address': invalid ipv4 format"},
 		"name":             {"name: A\nregion: r\naddress: 192.0.2.1\n", path + ": name is A, but the file is a.yaml: correct the one that is wrong"},
 		"null provider ID": {"name: a\nregion: r\naddress: 192.0.2.1\nprovider_id:\n", path + ":\n  - at '/provider_id': expected integer or string"},
+		"binary ID":        {"name: a\nregion: r\naddress: 192.0.2.1\nprovider_id: !!binary MTAx\n", path + ": line 4: a value has a tag such as !!binary: write it as plain text"},
 		"another's name":   {"name: b\nregion: r\naddress: 192.0.2.1\n", path + ": name is b, but the file is a.yaml: correct the one that is wrong"},
 		"not YAML":         {"name: [", path + ": invalid YAML near line 2"},
 		"empty":            {"", path + ":\n  - at '': expected object"},

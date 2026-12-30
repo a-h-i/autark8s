@@ -233,9 +233,6 @@ func (c *Cluster) Save() (Saved, error) {
 // Check is what Save refuses, without writing: an unknown field of the topology file, a changed one that breaks a rule, and a
 // file that changed since it was read.
 func (c *Cluster) Check() error {
-	if len(c.changed)+len(c.created) == 0 {
-		return nil
-	}
 	if err := topology.CheckKnownClusterFields(c.rel, c.Topology()); err != nil {
 		return err
 	}
