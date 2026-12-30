@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"io"
 	"reflect"
+	"slices"
 
 	"go.yaml.in/yaml/v4"
 )
@@ -23,7 +24,7 @@ type File struct {
 	err  error
 }
 
-// Node is a value in a File, good until a change replaces or removes it. A nil Node is one that is not there.
+// Node is a value in a File, live while it is in it: after a change replaced it, take its path again.
 type Node struct {
 	file   *File
 	raw    *yaml.Node // as it stands in parent, an alias included
@@ -155,7 +156,7 @@ func (n *Node) Get(keys ...string) *Node {
 			return nil
 		}
 		m := deref(n.raw)
-		if m.Kind != yaml.MappingNode {
+		if m.Kind != yaml.MappingNode || !plain(m) {
 			return nil
 		}
 		if i := index(m, key); i >= 0 {
@@ -190,13 +191,29 @@ func (n *Node) Decode(v any) error {
 	return quiet(n.raw.Load(v, options))
 }
 
-// Set puts value at the path of keys, or in place of this value without one, adding the maps the path lacks.
+// Set puts value at the path of keys, or here without one, adding the maps it lacks; float64(1) is written as 1.
 func (n *Node) Set(value any, keys ...string) {
 	if at := n.make(keys, true); at != nil {
 		if at.fixed() {
 			at.file.fail(errShared)
 		} else if v := at.file.node(value); v != nil {
-			*at.raw = *v
+			at.replace(v)
+		}
+	}
+}
+
+// replace puts v where this value stands, and leaves the handle on v.
+func (n *Node) replace(v *yaml.Node) {
+	holders := []*yaml.Node{n.parent}
+	if n.parent == nil {
+		holders = n.file.docs
+	}
+	for _, p := range holders {
+		for i, c := range p.Content {
+			if c == n.raw {
+				p.Content[i], n.raw = v, v
+				return
+			}
 		}
 	}
 }
@@ -226,7 +243,7 @@ func (n *Node) Append(value any, keys ...string) {
 // Remove takes the value, with its key, out of the map or list that holds it.
 func (n *Node) Remove() {
 	switch {
-	case n == nil:
+	case n == nil || !n.live():
 		return
 	case n.parent == nil:
 		n.file.fail(errors.New("cannot remove a document"))
@@ -247,7 +264,7 @@ func (n *Node) Remove() {
 		key := p.Content[i-1].Value
 		p.Content = append(p.Content[:i-1], p.Content[i+1:]...)
 		if merged(p, key) != nil {
-			n.file.fail(fmt.Errorf("%s is also given by a merge, so it cannot be removed", key))
+			n.file.fail(fmt.Errorf("line %d: cannot remove a key that a merge also gives", p.Line))
 		}
 		return
 	}
@@ -263,12 +280,16 @@ func (f *File) fail(err error) {
 
 // make is the value at the path of keys, adding what is missing; override lets the last key be added over a merged one.
 func (n *Node) make(keys []string, override bool) *Node {
-	if n == nil {
+	if n == nil || !n.live() {
 		return nil
 	}
 	at := n
 	for depth, key := range keys {
 		m := deref(at.raw)
+		if m.Kind == yaml.MappingNode && !plain(m) {
+			at.file.fail(fmt.Errorf("line %d: cannot change a map unless its keys are plain strings, each once", m.Line))
+			return nil
+		}
 		if i := index(m, key); i >= 0 {
 			at = &Node{at.file, m.Content[i+1], m, at.inside()}
 			continue
@@ -284,7 +305,7 @@ func (n *Node) make(keys []string, override bool) *Node {
 		case isNull(m):
 			*m = yaml.Node{Kind: yaml.MappingNode}
 		case m.Kind != yaml.MappingNode:
-			at.file.fail(fmt.Errorf("line %d: cannot set %s in what is not a map", m.Line, key))
+			at.file.fail(fmt.Errorf("line %d: cannot set a key in what is not a map", m.Line))
 			return nil
 		}
 		k, v := &yaml.Node{}, &yaml.Node{Kind: yaml.ScalarNode, Tag: "!!null"}
@@ -318,24 +339,57 @@ func (n *Node) fixed() bool { return n.shared || n.file.aliased(n.raw) }
 
 // aliased says some alias reads target.
 func (f *File) aliased(target *yaml.Node) bool {
-	var in func(*yaml.Node) bool
-	in = func(n *yaml.Node) bool {
-		if n.Kind == yaml.AliasNode {
-			return n.Alias == target
-		}
-		for _, c := range n.Content {
-			if in(c) {
-				return true
-			}
-		}
-		return false
+	return f.some(func(n *yaml.Node) bool { return n.Kind == yaml.AliasNode && n.Alias == target })
+}
+
+// live says this value is still in the File, and records the error of a change when it is not.
+func (n *Node) live() bool {
+	if n.file.some(func(c *yaml.Node) bool { return c == n.raw }) {
+		return true
 	}
-	for _, doc := range f.docs {
-		if in(doc) {
-			return true
-		}
-	}
+	n.file.fail(errors.New("cannot change a value that is no longer in the file"))
 	return false
+}
+
+// some says match accepts a node of some document.
+func (f *File) some(match func(*yaml.Node) bool) bool {
+	var in func(*yaml.Node) bool
+	in = func(n *yaml.Node) bool { return match(n) || slices.ContainsFunc(n.Content, in) }
+	return slices.ContainsFunc(f.docs, in)
+}
+
+// plain says the keys of m, and of each map it merges, are strings written as such, none twice.
+func plain(m *yaml.Node) bool {
+	seen := map[string]bool{}
+	for i := 0; i+1 < len(m.Content); i += 2 {
+		k := m.Content[i]
+		switch {
+		case k.Kind == yaml.ScalarNode && isMerge(k):
+			for _, source := range sources(m.Content[i+1]) {
+				if !plain(source) {
+					return false
+				}
+			}
+		case k.Kind != yaml.ScalarNode || k.ShortTag() != "!!str" || k.Anchor != "" || seen[k.Value]:
+			return false
+		default:
+			seen[k.Value] = true
+		}
+	}
+	return true
+}
+
+// sources are the maps that the value of a << names.
+func sources(v *yaml.Node) []*yaml.Node {
+	named := []*yaml.Node{v}
+	if v.Kind == yaml.SequenceNode {
+		named = v.Content
+	}
+	maps := make([]*yaml.Node, len(named))
+	for i, n := range named {
+		maps[i] = deref(n)
+	}
+	return maps
 }
 
 // index is where the key itself stands in the map m, or -1.
@@ -360,12 +414,7 @@ func merged(m *yaml.Node, key string) *yaml.Node {
 		if !isMerge(m.Content[i]) {
 			continue
 		}
-		sources := []*yaml.Node{m.Content[i+1]}
-		if sources[0].Kind == yaml.SequenceNode {
-			sources = sources[0].Content
-		}
-		for _, source := range sources {
-			source = deref(source)
+		for _, source := range sources(m.Content[i+1]) {
 			if at := index(source, key); at >= 0 {
 				return source.Content[at+1]
 			}

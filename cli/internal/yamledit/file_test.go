@@ -210,9 +210,9 @@ func TestBytesRefusesAResultThatDoesNotReadBackAsTheSameData(t *testing.T) {
 func TestBytesReturnsTheFirstError(t *testing.T) {
 	f := parse(t, "a: 1\n")
 	doc := f.Docs()[0]
-	doc.Set("x", "a", "first")
-	doc.Set("x", "a", "second")
-	if _, err := f.Bytes(); err == nil || !strings.Contains(err.Error(), "first") {
+	doc.Set("x", "a", "b")
+	doc.Remove()
+	if _, err := f.Bytes(); err == nil || !strings.Contains(err.Error(), "what is not a map") {
 		t.Errorf("got %v", err)
 	}
 }
@@ -266,6 +266,98 @@ func TestAnErrorNamesTheLineAndNoValueOfTheFile(t *testing.T) {
 		var load *yaml.LoadError
 		if err == nil || strings.Contains(err.Error(), value) || name != "a: !!int hunter2\n" && !strings.Contains(err.Error(), "line 1") || !errors.As(err, &load) {
 			t.Errorf("%q: %v", name, err)
+		}
+	}
+}
+
+func TestAMapWithKeysThatAreNotPlainStringsIsNeitherReadNorChanged(t *testing.T) {
+	for _, text := range []string{
+		"{!!binary YQ==: b}\n",
+		"{&k a: b, *k : c}\n",
+		"{&k a: b}\n",
+		"{1: b, a: c}\n",
+		"<<: {!!binary YQ==: b}\nz: 1\n",
+		"<<: [{!!binary YQ==: x}, {a: y}]\n",
+	} {
+		for name, change := range map[string]func(*Node){
+			"set":    func(d *Node) { d.Set(2, "a") },
+			"append": func(d *Node) { d.Append(2, "new") },
+		} {
+			f := parse(t, text)
+			change(f.Docs()[0])
+			if out, err := f.Bytes(); err == nil {
+				t.Errorf("%s on %q: wrote\n%s", name, text, out)
+			}
+		}
+		if got := parse(t, text).Docs()[0].Get("a"); got != nil {
+			t.Errorf("%q: Get found a value", text)
+		}
+	}
+}
+
+func TestAChangeOnAValueNoLongerInTheFileIsRefused(t *testing.T) {
+	for name, change := range map[string]func(d *Node){
+		"remove after the path was set": func(d *Node) {
+			n := d.Get("a")
+			d.Set(2, "a")
+			n.Remove()
+		},
+		"set after a remove": func(d *Node) {
+			n := d.Get("a")
+			n.Remove()
+			n.Set(2)
+		},
+		"set under a replaced map": func(d *Node) {
+			n := d.Get("m", "x")
+			d.Set(map[string]int{"x": 1}, "m")
+			n.Set(9)
+		},
+		"append to a removed list": func(d *Node) {
+			n := d.Get("l")
+			n.Remove()
+			n.Append("q")
+		},
+		"remove twice": func(d *Node) {
+			n := d.Get("l").Items()[0]
+			n.Remove()
+			n.Remove()
+		},
+	} {
+		f := parse(t, "a: 1\nm: {x: 1}\nl: [p]\n")
+		change(f.Docs()[0])
+		if out, err := f.Bytes(); err == nil {
+			t.Errorf("%s: wrote\n%s", name, out)
+		}
+	}
+}
+
+func TestAHandleStaysWhileItsValueIsInTheFile(t *testing.T) {
+	f := parse(t, "a: 1\nm: {x: 1}\n")
+	doc := f.Docs()[0]
+	a, m := doc.Get("a"), doc.Get("m")
+	a.Set(2)
+	a.Set(3)
+	m.Set(2, "y")
+	m.Get("x").Remove()
+	doc.Set(true, "z")
+	m.Set(4, "w")
+	a.Remove()
+	want := read(t, "m: {y: 2, w: 4}\nz: true\n")
+	if got := read(t, written(t, f)); !reflect.DeepEqual(got, want) {
+		t.Errorf("got %v", got)
+	}
+}
+
+func TestAnErrorOfAChangeNamesNoKey(t *testing.T) {
+	for name, change := range map[string]func(d *Node){
+		"under a scalar":   func(d *Node) { d.Set(1, "s", "hunter2") },
+		"a merge gives it": func(d *Node) { d.Get("over", "hunter2").Remove() },
+	} {
+		f := parse(t, "s: 1\nover: {<<: {hunter2: 1}, hunter2: 2}\n")
+		change(f.Docs()[0])
+		_, err := f.Bytes()
+		if err == nil || strings.Contains(err.Error(), "hunter2") || !strings.Contains(err.Error(), "line ") {
+			t.Errorf("%s: %v", name, err)
 		}
 	}
 }
