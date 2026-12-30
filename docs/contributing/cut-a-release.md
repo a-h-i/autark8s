@@ -76,7 +76,7 @@ scripts/release-gate <tag>
 git push origin <tag>
 ```
 
-To release without `macos` when GitHub has no macOS runner, start the release by hand with `without_macos=true` ([The gate](release-flow.md#3-the-gate)).
+To release without `macos` when GitHub has no macOS runner, start the release by hand with `publish=true` and `without_macos=true` ([The gate](release-flow.md#3-the-gate)).
 
 A tag pushed too early is fixed by re-running its `release` run once the CI is green (`gh run rerun <id>`).
 
