@@ -139,6 +139,18 @@ func TestRemovingAHostRefusesAFaultInThePlacesOfTheVMs(t *testing.T) {
 	}
 }
 
+func TestRemovingAHostRefusesToLeaveNoVM(t *testing.T) {
+	root := spreadProject(t, "hosts: [a, b]", "hosts: [a]", "host: b}", "host: a}")
+	before := textOf(t, root, ciFile)
+	c := openCluster(t, root)
+	if err := c.RemoveHost("a", nil); err == nil || !strings.HasPrefix(err.Error(), ciFile) || !strings.Contains(err.Error(), "/node_pools") {
+		t.Errorf("got %v", err)
+	}
+	if textOf(t, root, ciFile) != before {
+		t.Error("the file changed")
+	}
+}
+
 // The provider's ID of a vSwitch that was just made is saved whatever happened to these files; the next step is refused.
 func TestAChangedClusterOrHostFileRefusesTheCheckAndNotTheSave(t *testing.T) {
 	for _, rel := range []string{"topology/clusters/ci.yaml", "topology/hosts/a.yaml"} {

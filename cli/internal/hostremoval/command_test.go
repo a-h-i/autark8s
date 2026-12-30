@@ -616,21 +616,30 @@ func dataOf(t *testing.T, text string) map[string]any {
 	return data
 }
 
-// The last host of a cluster whose VMs are all dropped leaves an empty cluster, which a second run and another removal pass.
-func TestHostRemoveOfAClustersOnlyHostLeavesItEmpty(t *testing.T) {
+func TestHostRemoveRefusesToLeaveAClusterWithNoVM(t *testing.T) {
 	t.Parallel()
-	p := newRemovalProject(t)
-	p.replace(t, "topology/clusters/ci.yaml", "hosts: [atlas, borealis]", "hosts: [atlas]")
-	p.replace(t, "topology/clusters/ci.yaml", ciFile[strings.Index(ciFile, "  runners:"):], "")
-	args := []string{"--apply", "--destroy", "ci/cp-1", "--destroy", "ci/worker-1", "--destroy", "obs/worker-1"}
-	ctx, cancel := context.WithCancel(context.Background())
-	defer cancel()
-	if err := p.remove(ctx, strings.NewReader(""), &cutAfter{n: 2, cancel: cancel}, args...); err == nil {
-		t.Fatal("the run was not cut")
+	const wayOut = ", and autark8s has no command to remove a cluster yet (https://github.com/a-h-i/autark8s/issues/932): move a VM of it to another host first, as with --move ci/cp-1=<host>"
+	for name, c := range map[string]struct{ hosts, want string }{
+		"nor a host":          {"[atlas]", "ci would be left with no host and no VM" + wayOut},
+		"beside another host": {"[atlas, borealis]", "ci would be left with no VM" + wayOut},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			p := newRemovalProject(t)
+			p.replace(t, "topology/clusters/ci.yaml", "hosts: [atlas, borealis]", "hosts: "+c.hosts)
+			p.replace(t, "topology/clusters/ci.yaml", ciFile[strings.Index(ciFile, "  runners:"):], "")
+			drop := []string{"--destroy", "ci/worker-1", "--destroy", "obs/worker-1"}
+			for _, apply := range [][]string{nil, {"--apply"}} {
+				args := slices.Concat(apply, drop, []string{"--destroy", "ci/cp-1"})
+				if out, err := p.changesNothing(t, strings.NewReader(""), args...); err == nil || err.Error() != c.want || out != "" {
+					t.Errorf("%v: got  %v\nwant %s\n%s", apply, err, c.want, out)
+				}
+			}
+			p.mustRemove(t, strings.NewReader(""), slices.Concat([]string{"--apply"}, drop, []string{"--move", "ci/cp-1=borealis"})...)
+			p.wantRemoved(t)
+			p.wantNodes(t, "ci", []string{"borealis"}, map[string]string{"cp-1": "borealis"})
+		})
 	}
-	p.mustRemove(t, strings.NewReader(""), args...)
-	p.wantRemoved(t)
-	p.wantNodes(t, "ci", nil, nil)
 }
 
 // cutAfter cancels a run once it has said it did n steps.

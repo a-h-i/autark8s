@@ -38,7 +38,8 @@ func removeCommand() *cobra.Command {
 			"A moved VM starts with new, empty disks: every disk on the host is lost.\n\n" +
 			"It shows the moves, the drops and the lost disks, and asks whether the server is off for good. Without a terminal it changes nothing unless given `--apply`.\n\n" +
 			"It refuses a host that has VMs and still answers over SSH, and a move to a host that is not in the project, has no room for the VM, or has a VM of the same name. " +
-			"Dropping a cluster's last control plane is allowed: `cluster sync` then fails until its file has one again.\n\n" +
+			"It also refuses to leave a cluster with no host or no VM: move one of its VMs to another host. " +
+			"Dropping a cluster's last control plane while it keeps another VM is allowed: `cluster sync` then fails until its file has a control plane again.\n\n" +
 			"A run that was cut short is finished by the same command. It builds nothing: docs/runbooks/remove-a-host-that-is-gone-for-good.md has the steps that bring each cluster it changed back. It reads the state of every cluster of the project first, so it needs your age key, and stops at one it can't read.",
 		Example: "  autark8s host remove epyc-7502\n" +
 			"  autark8s host remove xeon-e3-1275v6 --move ci/ci-cp-1=xeon-w2145 --destroy ci/ci-services",

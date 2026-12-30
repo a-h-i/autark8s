@@ -51,6 +51,7 @@ The command asks where each VM of the host goes. Type the name of a host with ro
 - **Move a control plane, don't drop it.** With two left of three, losing either one stops the cluster: that is worse than having one. You would also have to remove the dropped one's etcd member by hand. Where you can, choose a host without another control plane of that cluster.
 - **No room, etcd has lost quorum, one control plane still runs, and every lost one was on a dead host?** Then you can drop all of them, never only some. The cluster runs on the one that is left, with no spare: losing that one stops it.
 - **A worker you have no room for** can be dropped.
+- **Is every VM of a cluster on this host?** Then at least one must move: the command refuses to leave a cluster without a VM.
 
 Then it shows what moves, what is dropped and which disks are lost. **Answer yes only when that is right and the server is off for good.**
 

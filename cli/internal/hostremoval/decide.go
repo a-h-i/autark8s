@@ -331,6 +331,9 @@ func (c Cluster) change(host string, choices []Choice) (Change, error) {
 	if !change.EditsFile {
 		return change, nil
 	}
+	if len(change.Drops) == len(c.Topology.Nodes) {
+		return change, c.leftEmpty(host, change.Drops[0])
+	}
 	moves := map[string]string{}
 	for _, m := range change.Moves {
 		moves[m.Name] = m.To
@@ -339,6 +342,16 @@ func (c Cluster) change(host string, choices []Choice) (Change, error) {
 		return change, err
 	}
 	return change, c.held.Check()
+}
+
+// leftEmpty is the refusal to take the cluster's last VM out with the host; vm is one that could move instead.
+func (c Cluster) leftEmpty(host string, vm VM) error {
+	without := "no VM"
+	if !slices.ContainsFunc(c.Topology.Hosts, func(h string) bool { return h != host }) {
+		without = "no host and no VM"
+	}
+	return fmt.Errorf("%s would be left with %s, and autark8s has no command to remove a cluster yet (https://github.com/a-h-i/autark8s/issues/932): "+
+		"move a VM of it to another host first, as with --move %s=<host>", c.Name, without, vm)
 }
 
 func (c Change) makes(choice Choice) bool {

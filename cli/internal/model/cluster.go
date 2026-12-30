@@ -222,35 +222,10 @@ func (c *Cluster) retention() (topology.Retention, error) {
 }
 
 // Placed is the cluster's hosts and its VMs, each with its host; it refuses a fault in them.
-func (c *Cluster) Placed() (topology.Cluster, error) {
-	fields, err := c.placedFields()
-	if err != nil {
-		return topology.Cluster{}, err
-	}
-	return c.Read(fields...)
-}
-
-// placedFields is what Placed judges. This is the one place that passes the empty cluster a removal of its last host leaves,
-// which `autark8s check` refuses.
-func (c *Cluster) placedFields() ([]string, error) {
-	file, err := yamledit.Parse(c.Topology())
-	if err != nil {
-		return nil, fmt.Errorf("%s: %w", c.rel, err)
-	}
-	root := file.Docs()[0]
-	var pools map[string]any
-	var hosts []any
-	switch {
-	case root.Get("node_pools").Decode(&pools) != nil || pools == nil || len(pools) > 0:
-		return []string{"hosts", "node_pools"}, nil
-	case root.Get("hosts").Decode(&hosts) != nil || hosts == nil || len(hosts) > 0:
-		return []string{"hosts"}, nil
-	}
-	return nil, nil
-}
+func (c *Cluster) Placed() (topology.Cluster, error) { return c.Read("hosts", "node_pools") }
 
 // RemoveHost takes the host out of the cluster: each of its VMs that moves names gets the host given there, which joins the
-// cluster's hosts, and each other one is dropped, with a node pool that is left without VMs.
+// cluster's hosts, and each other one is dropped, with a node pool that is left without VMs. A cluster left without any is refused.
 func (c *Cluster) RemoveHost(host string, moves map[string]string) error {
 	if _, err := c.Placed(); err != nil {
 		return err
