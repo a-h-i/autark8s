@@ -10,6 +10,8 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/a-h-i/autark8s/cli/autark8s/cmd/flags"
+	"github.com/a-h-i/autark8s/cli/autark8s/cmd/report"
+	"github.com/a-h-i/autark8s/cli/internal/model"
 	"github.com/a-h-i/autark8s/cli/internal/project"
 )
 
@@ -30,23 +32,18 @@ func checkCommand() *cobra.Command {
 			if !ssh && !age {
 				ssh, age = true, true
 			}
-			var problems []string
-			if ssh {
-				found, err := project.CheckAdminSSHKeys(root)
-				if err != nil {
-					return err
-				}
-				problems = append(problems, found...)
+			p := model.Open(root)
+			settings, err := p.Settings()
+			if err != nil {
+				return err
 			}
-			if age {
-				found, err := project.CheckAgeKeys(root)
-				if err != nil {
-					return err
-				}
-				problems = append(problems, found...)
+			problems, err := settings.KeyProblems(ssh, age)
+			if err != nil {
+				return err
 			}
-			for _, p := range problems {
-				fmt.Fprintln(cmd.OutOrStdout(), p)
+			report.Elsewhere(cmd.ErrOrStderr(), p)
+			for _, problem := range problems {
+				fmt.Fprintln(cmd.OutOrStdout(), problem)
 			}
 			if len(problems) > 0 {
 				return fmt.Errorf("%d keys in %s are wrong", len(problems), project.File)

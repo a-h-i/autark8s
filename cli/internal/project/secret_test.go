@@ -95,7 +95,7 @@ func TestANewSecretsContentHasAValueOfItsOwnForEachGeneratedKeyAndNoneForTheOthe
 		t.Fatal(err)
 	}
 	var content map[string]any
-	if err := document.Decode(&content); err != nil {
+	if err := yaml.Unmarshal(document, &content); err != nil {
 		t.Fatal("the content does not decode")
 	}
 	// No message here holds a value.

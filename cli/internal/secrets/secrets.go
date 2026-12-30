@@ -12,7 +12,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"os"
 	"os/exec"
 	"path"
@@ -20,9 +19,8 @@ import (
 	"slices"
 	"strings"
 
-	"gopkg.in/yaml.v3"
-
 	"github.com/a-h-i/autark8s/cli/internal/tool"
+	"github.com/a-h-i/autark8s/cli/internal/yamledit"
 )
 
 // sopsConfig is the project's SOPS configuration, relative to its root.
@@ -133,7 +131,12 @@ func stage(rel, target string, content, was []byte, perm os.FileMode) (Staged, e
 // StageNew makes ready the document, encrypted by the project's rule for rel, as a file that doesn't exist yet. fields are its
 // values; it refuses one that the rule leaves in clear.
 func StageNew(ctx context.Context, env tool.Env, rel string, document any, fields ...Field) (Staged, error) {
-	plain, err := yaml.Marshal(document)
+	file, err := yamledit.Parse(nil)
+	if err != nil {
+		return Staged{}, err
+	}
+	file.Docs()[0].Set(document)
+	plain, err := file.Bytes()
 	if err != nil {
 		return Staged{}, err
 	}
@@ -243,14 +246,15 @@ func CheckEncrypted(rel string, raw []byte, fields ...Field) error {
 // OneDocument reads raw, the YAML file at rel, into v, and refuses a file of more than one document: sops sets a value in the first
 // alone.
 func OneDocument(rel string, raw []byte, v any) error {
-	documents := yaml.NewDecoder(bytes.NewReader(raw))
-	if err := documents.Decode(v); err != nil && !errors.Is(err, io.EOF) {
-		// The parser's error quotes its input, which can be the secret.
+	file, err := yamledit.Parse(raw)
+	if err != nil {
 		return fmt.Errorf("%s is not the YAML it should be", rel)
 	}
-	var more any
-	if err := documents.Decode(&more); !errors.Is(err, io.EOF) {
+	if len(file.Docs()) > 1 {
 		return fmt.Errorf("%s holds more than one YAML document: give each a file of its own", rel)
+	}
+	if err := file.Docs()[0].Decode(v); err != nil {
+		return fmt.Errorf("%s is not the YAML it should be", rel)
 	}
 	return nil
 }
