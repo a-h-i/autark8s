@@ -37,8 +37,11 @@ if ((artifacts)); then
   work=$(mktemp -d) && trap 'rm -rf -- "$work"' EXIT
   if gh run download "$id" --repo "$repo" --pattern 'issue-report-*' --dir "$work/reports" >&2; then
     find "$work/reports" -type f -print0 | LC_ALL=C sort -z | xargs -0 cat >"$work/all"
-    # GitHub refuses a body over 65536 characters. Fenced, so that a name after @ in it notifies nobody.
-    report=$'~~~~~~text\n'"$(head -c 55000 "$work/all")"$'\n~~~~~~'
+    # Every line indented as code, which no text ends, so that a name after @ in it notifies nobody. A carriage
+    # return ends a line in Markdown too.
+    tr '\r' '\n' <"$work/all" | sed 's/^/    /' >"$work/code"
+    # GitHub refuses a body over 65536 characters.
+    report=$(head -c 55000 "$work/code")
   else
     report="The run's report could not be downloaded: see its artifacts."
   fi

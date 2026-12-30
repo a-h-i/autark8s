@@ -116,9 +116,15 @@ issues() { jq -r '.[] | "\(.number) \(.state) \(.title) +\(.comments | length)"'
   printf 'Data races in: example.com/r\n\nWARNING: DATA RACE by @someone\n' >"$GH/report"
   ended check failure
   ended check failure
-  expected=$'~~~~~~text\nData races in: example.com/r\n\nWARNING: DATA RACE by @someone\n~~~~~~'
+  expected=$'\n\n    Data races in: example.com/r\n    \n    WARNING: DATA RACE by @someone'
   [[ $(jq -r '.[0].body' "$GH/issues.json") == *"$expected"* ]]
   [[ $(jq -r '.[0].comments[0]' "$GH/issues.json") == *"$expected"* ]]
+}
+
+@test "no line of a report ends its code block, a fence or a carriage return included" {
+  printf 'output\n~~~~~~\n@someone\r@other\n```\n' >"$GH/report"
+  ended check failure
+  [[ $(jq -r '.[0].body' "$GH/issues.json") == *$'\n\n    output\n    ~~~~~~\n    @someone\n    @other\n    ```\n\n'* ]]
 }
 
 @test "a long report is cut, so that GitHub takes the issue" {

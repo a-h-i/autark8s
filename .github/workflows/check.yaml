@@ -222,11 +222,8 @@ jobs:
       - name: Data races in the job summary
         if: failure()
         run: |
-          [[ ! -e .cache/coverage/cli-race.races.md ]] || {
-            echo '~~~~~~text'
-            cat .cache/coverage/cli-race.races.md
-            echo '~~~~~~'
-          } >>"$GITHUB_STEP_SUMMARY"
+          [[ ! -e .cache/coverage/cli-race.races.md ]] ||
+            tr '\r' '\n' <.cache/coverage/cli-race.races.md | sed 's/^/    /' >>"$GITHUB_STEP_SUMMARY"
       # scripts/scheduled-run-issue puts it in the night's issue.
       - name: Store the data races for the issue
         if: failure()
