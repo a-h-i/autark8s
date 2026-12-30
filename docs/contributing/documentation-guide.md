@@ -13,23 +13,24 @@ A page for both audiences is written for the people who use autark8s.
 
 Each section answers one kind of question. Put a page where its reader's question is.
 
-| Section         | Folder                                | A page is                                                                                                                                                     | Example                |
-| --------------- | ------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------- |
-| Get started     | `docs/index.md`, `docs/quickstart.md` | The platform overview and the one path from an empty folder to a first cluster                                                                                | Quickstart             |
-| Project         | `docs/project/`                       | One part of a project repository and how an adopter configures and manages it                                                                                 | `topology/`            |
-| Capabilities    | `docs/capabilities/`                  | One thing a cluster can do, switched on with one or more components through `autark8s cluster component add`, with what it needs from you and how to check it | CI runners             |
-| Runbooks        | `docs/runbooks/`                      | A goal, and the path to it, written from a real run                                                                                                           | Create a cluster       |
-| Procedures      | `docs/procedures/`                    | One step that several runbooks share                                                                                                                          | Install a host         |
-| Troubleshooting | `docs/troubleshooting/`               | One symptom, and how to find its cause                                                                                                                        | The API is unreachable |
-| Concepts        | `docs/concepts/`                      | A term the other pages use, from outside autark8s or one of its own basic words, explained briefly, with how to tell which applies to your servers            | Consoles               |
-| CLI             | `docs/cli/`                           | A command, the tools that come with it, or a tool's settings; `autark8s` is generated from its help                                                           | `autark8s`             |
-| Playbooks       | `docs/reference/playbooks/`           | One host playbook, generated from it and its roles by `scripts/playbook-docs`: what it does and where it can stop                                             | `install`              |
-| Architecture    | `design/`                             | How a part works and why                                                                                                                                      | Secrets                |
+| Section         | Folder                                                   | A page is                                                                                                                                                     | Example                |
+| --------------- | -------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------- |
+| Get started     | `docs/index.md`, `docs/quickstart.md`, `docs/tutorials/` | The platform overview, the one path from an empty folder to a first cluster, and the tutorials that go on from there                                          | Quickstart             |
+| Project         | `docs/project/`                                          | One part of a project repository and how an adopter configures and manages it                                                                                 | `topology/`            |
+| Capabilities    | `docs/capabilities/`                                     | One thing a cluster can do, switched on with one or more components through `autark8s cluster component add`, with what it needs from you and how to check it | CI runners             |
+| Runbooks        | `docs/runbooks/`                                         | A goal, and the path to it, written from a real run                                                                                                           | Create a cluster       |
+| Procedures      | `docs/procedures/`                                       | One step that several runbooks share                                                                                                                          | Install a host         |
+| Troubleshooting | `docs/troubleshooting/`                                  | One symptom, and how to find its cause                                                                                                                        | The API is unreachable |
+| Concepts        | `docs/concepts/`                                         | A term the other pages use, from outside autark8s or one of its own basic words, explained briefly, with how to tell which applies to your servers            | Consoles               |
+| CLI             | `docs/cli/`                                              | A command, the tools that come with it, or a tool's settings; `autark8s` is generated from its help                                                           | `autark8s`             |
+| Playbooks       | `docs/reference/playbooks/`                              | One host playbook, generated from it and its roles by `scripts/playbook-docs`: what it does and where it can stop                                             | `install`              |
+| Architecture    | `design/`                                                | How a part works and why                                                                                                                                      | Secrets                |
 
-**The quickstart is a scenario to try, not documentation.** It takes a newcomer from an empty folder to a running cluster on one server, by the shortest path that works:
+**The quickstart and the tutorials are scenarios to try, not documentation.** The quickstart takes a newcomer from an empty folder to a running cluster on one server, by the shortest path that works. Each tutorial starts where the page before it ended, and adds one thing the reader can see. For all of them:
 
-- It explains a term only when a step needs it and as far as the step needs it, and never says anything untrue to be short.
+- A page explains a term only when a step needs it and as far as the step needs it, and never says anything untrue to be short.
 - A step holds its own commands. It never sends the reader to another page to finish it.
+- A file the reader writes is shown whole, and explained right after.
 - Links wait for "Where to go next" at the end, so that nothing leads off the path. Options, alternatives and the reasons for a design live on the pages they belong to.
 
 Three tests settle most pages:
