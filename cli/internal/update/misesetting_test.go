@@ -10,13 +10,17 @@ import (
 	"github.com/a-h-i/autark8s/cli/internal/update"
 )
 
-func TestASettingJoinsSettingsThatHaveNoHeader(t *testing.T) {
+func TestASettingJoinsTheSettingsInTheirForm(t *testing.T) {
 	t.Parallel()
 	step := update.MiseSetting{Key: "added", Value: `["a"]`, Comment: "# why"}
 	for name, tc := range map[string]struct{ before, after string }{
 		"dotted keys": {
 			"min_version = \"1\"\nsettings.jobs = 4 # ours\n\n[env]\nA = \"b\"\n",
 			"min_version = \"1\"\nsettings.jobs = 4 # ours\n# why\nsettings.added = [\"a\"]\n\n[env]\nA = \"b\"\n",
+		},
+		"a header, before a table of its own": {
+			"[settings]\njobs = 4\n\n[settings.python]\nuv = true\n",
+			"[settings]\njobs = 4\n# why\nadded = [\"a\"]\n\n[settings.python]\nuv = true\n",
 		},
 		"an inline table": {
 			"settings = { jobs = 4 } # ours\n",
