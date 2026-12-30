@@ -95,7 +95,8 @@ func changeSignals(cmd *cobra.Command, cluster string, apply func(*model.Cluster
 	if err != nil {
 		return err
 	}
-	c, err := model.Open(root).WholeCluster(cluster)
+	p := model.Open(root)
+	c, err := p.WholeCluster(cluster)
 	if err != nil {
 		return err
 	}
@@ -103,7 +104,7 @@ func changeSignals(cmd *cobra.Command, cluster string, apply func(*model.Cluster
 	if err != nil {
 		return err
 	}
-	ingest, err := project.ReadIngest(root)
+	ingest, err := entailingIngest(p)
 	if err != nil {
 		return err
 	}
@@ -116,7 +117,7 @@ func changeSignals(cmd *cobra.Command, cluster string, apply func(*model.Cluster
 	if err != nil {
 		return err
 	}
-	files, err := entail.ForTopology(root, cluster, c.Topology(), d.Bridge())
+	files, err := entail.ForTopology(root, cluster, c.Topology(), d.Bridge(), ingest)
 	if err != nil {
 		return err
 	}
@@ -127,6 +128,7 @@ func changeSignals(cmd *cobra.Command, cluster string, apply func(*model.Cluster
 		return errors.New("telemetry.signals decides nothing here: " + strings.Join(report.Alloy(cluster, files.Alloy), "\n"))
 	}
 
+	warn(cmd, p)
 	if len(change.NoChange) > 0 {
 		fmt.Fprintf(out, unchanged, cluster, strings.Join(change.NoChange, ", "))
 	}
@@ -161,6 +163,15 @@ func changeSignals(cmd *cobra.Command, cluster string, apply func(*model.Cluster
 	return nil
 }
 
+// entailingIngest is the project's ingest, once every section that a cluster's derived files are made from is judged.
+func entailingIngest(p *model.Project) (project.Ingest, error) {
+	settings, err := p.Settings()
+	if err != nil {
+		return project.Ingest{}, err
+	}
+	return settings.Ingest("certificates", "dns", "repo", "trust")
+}
+
 // listed is the signals for a person.
 func listed(signals []string) string {
 	if len(signals) == 0 {
@@ -183,7 +194,12 @@ func listSignals(cmd *cobra.Command, args []string) error {
 	if err != nil {
 		return err
 	}
-	ingest, err := project.ReadIngest(root)
+	p := model.Open(root)
+	settings, err := p.Settings()
+	if err != nil {
+		return err
+	}
+	ingest, err := settings.Ingest()
 	if err != nil {
 		return err
 	}
@@ -195,7 +211,6 @@ func listSignals(cmd *cobra.Command, args []string) error {
 	}
 	var lines []string
 	var broken []error
-	p := model.Open(root)
 	for _, name := range clusters {
 		c, err := readSignals(p, name)
 		var refused *topology.NameError

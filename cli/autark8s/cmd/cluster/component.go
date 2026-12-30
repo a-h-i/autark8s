@@ -55,12 +55,18 @@ func componentAddCommand() *cobra.Command {
 			if err != nil {
 				return err
 			}
+			var ingest project.Ingest
+			if lgtm {
+				if ingest, err = entailingIngest(p); err != nil {
+					return err
+				}
+			}
 			guidance, err := c.AddComponent(args[1])
 			if err != nil {
 				return err
 			}
 			if lgtm {
-				if env, files, err = planReceiver(cmd, root, args[0]); err != nil {
+				if env, files, err = planReceiver(cmd, root, args[0], ingest); err != nil {
 					return err
 				}
 			}
@@ -114,12 +120,8 @@ func componentAddCommand() *cobra.Command {
 }
 
 // planReceiver plans what follows from LGTM on the ingest's cluster. It is empty for another cluster, which can't have LGTM.
-func planReceiver(cmd *cobra.Command, root, cluster string) (tool.Env, entail.Plan, error) {
+func planReceiver(cmd *cobra.Command, root, cluster string, ingest project.Ingest) (tool.Env, entail.Plan, error) {
 	env, err := tool.For(root)
-	if err != nil {
-		return env, entail.Plan{}, err
-	}
-	ingest, err := project.ReadIngest(root)
 	if err != nil || ingest.Cluster != cluster {
 		return env, entail.Plan{}, err
 	}

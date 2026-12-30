@@ -7,6 +7,8 @@ body: |-
   - `kubeconfig`, `talosconfig`, `bootstrap`, `upgrade`, `signal list` and `component add` of another component refuse a fault in the settings they use, and give one warning line for a fault elsewhere in the file. `component add` also refuses a setting at the top of the file that autark8s does not know, such as `telemetri`. `upgrade` refuses a `kubernetes_version` without its `v`, such as `1.37.4`, which it accepted before: write `kubernetes_version: v1.37.4`.
   - All of them refuse a file with more than one YAML document.
 
+  `cluster signal` and `component add <cluster> app:lgtm` also refuse a section of `autark8s.yaml` that autark8s does not know, such as `certficates`. `signal add`, `signal remove` and `component add <cluster> app:lgtm` refuse a fault in its `observability`, `certificates`, `dns`, `repo` and `trust` too, since the files they write are made from these.
+
   Every command that reads a cluster, host or vSwitch file refuses a value with a YAML tag such as `!!binary`, and names its line.
 
   `signal add` and `signal remove` write the topology file anew: its settings stay as they are, and its comments and layout may change. `component add` does the same to the cluster's Flux entry when a component adds to it, and leaves nothing written when that file can't take the change.
@@ -14,4 +16,4 @@ custom:
   Title: |-
     The cluster commands refuse a faulty topology file.
   Action: |-
-    Run `autark8s check` and correct the cluster files it names.
+    Run `autark8s check` and correct the cluster files and the `autark8s.yaml` it names.

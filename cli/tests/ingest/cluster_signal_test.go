@@ -102,6 +102,41 @@ func TestSignalListShowsWhatEachClusterSendsAndWhyNot(t *testing.T) {
 	})
 }
 
+func TestAMisspeltSectionOfTheSettingsRefusesWhatReadsTheIngest(t *testing.T) {
+	p := newSendingProject(t)
+	p.edit(t, "autark8s.yaml", func(file map[string]any) { file["certficates"] = map[string]any{} })
+	want := "autark8s.yaml:\n  - at '': additional properties 'certficates' not allowed"
+	for _, args := range [][]string{
+		{"signal", "add", "ci", "traces", "--apply"},
+		{"signal", "remove", "ci", "logs", "--apply"},
+		{"signal", "list"},
+		{"component", "add", "ci", "app:lgtm"},
+	} {
+		p.unchanged(t, func() {
+			if out, err := p.says(t, noTerminal(), append([]string{"cluster"}, args...)...); err == nil || err.Error() != want {
+				t.Errorf("%v: got %v, want %s\n%s", args, err, want, out)
+			}
+		})
+	}
+}
+
+// A fault in a section the signals' files are made from refuses the change; one in another section is warned of.
+func TestASignalChangeJudgesTheSectionsItsFilesAreMadeFrom(t *testing.T) {
+	project := newSendingProject(t)
+	add := []string{"cluster", "signal", "add", "ci", "traces", "--apply"}
+	p := project.copied(t)
+	p.edit(t, "autark8s.yaml", func(file map[string]any) { file["trust"] = map[string]any{"rots": []any{}} })
+	p.unchanged(t, func() {
+		if out, err := p.says(t, noTerminal(), add...); err == nil || !strings.Contains(err.Error(), "'rots' not allowed") {
+			t.Errorf("a misspelt trust.roots: %v\n%s", err, out)
+		}
+	})
+	p = project.copied(t)
+	p.edit(t, "autark8s.yaml", func(file map[string]any) { file["state"] = map[string]any{"defalt": map[string]any{}} })
+	saysAll(t, p.must(t, add...), "warning: this command does not use what is wrong in autark8s.yaml")
+	p.lists(t, "ci", "metrics", "logs", "audit", "traces")
+}
+
 func TestSignalListSaysOnceThatNoIngestMeansNothingIsSent(t *testing.T) {
 	p := newIngestProject(t, []string{"ci", "empty", "missing"})
 	p.listByHand(t, "empty", []any{})
