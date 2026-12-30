@@ -208,8 +208,8 @@ func derivedPeriods(root, cluster string) (Periods, error) {
 	return patch.Spec.Values.InForce(), nil
 }
 
-// lgtmStacks are the clusters of the project that run LGTM, and those of them with the folder the periods are derived into.
-func lgtmStacks(root string) (all, derived []string, err error) {
+// LGTMStacks are the clusters of the project that run LGTM, and those of them with the folder the periods are derived into.
+func LGTMStacks(root string) (all, derived []string, err error) {
 	entries, err := topology.EntryFiles(root)
 	if err != nil {
 		return nil, nil, err
@@ -238,7 +238,7 @@ func (p *Plan) planRetention(c topology.Cluster) error {
 		return err
 	}
 	p.periods = stated
-	all, stacks, err := lgtmStacks(p.root)
+	all, stacks, err := LGTMStacks(p.root)
 	if err != nil {
 		return err
 	}
@@ -268,6 +268,49 @@ func (p *Plan) planRetention(c topology.Cluster) error {
 	return nil
 }
 
+// ForRetention brings the periods in the derived folder of every LGTM of the project in line with what is stated, and changes
+// nothing yet. It does not look at a person's patches.
+func ForRetention(root string, ingest project.Ingest) (Plan, error) {
+	p := Plan{root: root, ingest: ingest}
+	var err error
+	if p.periods, err = ReadPeriods(root, topology.Cluster{}); err != nil {
+		return p, err
+	}
+	_, stacks, err := LGTMStacks(root)
+	if err != nil {
+		return p, err
+	}
+	for _, stack := range stacks {
+		if stack != ingest.Cluster {
+			if err := p.deriveStack(stack); err != nil {
+				return p, err
+			}
+			continue
+		}
+		tenants, err := ReadTenants(root, stack, topology.Cluster{})
+		if err != nil {
+			return p, err
+		}
+		keys, err := SlackKeys(root, stack)
+		if err != nil {
+			return p, err
+		}
+		if err := p.deriveTenants(tenants, keys); err != nil {
+			return p, err
+		}
+		if err := p.listFolder(ownKustomization(root, stack)); err != nil {
+			return p, err
+		}
+	}
+	return p, nil
+}
+
+// ownKustomization is the person's kustomization of the cluster's LGTM, relative to the project's root.
+func ownKustomization(root, cluster string) string {
+	folder := LGTMFolder(cluster)
+	return path.Join(folder, filepath.Base(kustomization.File(filepath.Join(root, folder))))
+}
+
 // notesOn says where stated periods have no effect, by the clusters that run LGTM and those of them with a derived folder.
 func notesOn(stated Periods, all, derived []string) Retention {
 	if !stated.states() {
@@ -295,7 +338,7 @@ func RetentionNotes(root string) (Retention, error) {
 	if err != nil {
 		return Retention{}, err
 	}
-	all, derived, err := lgtmStacks(root)
+	all, derived, err := LGTMStacks(root)
 	if err != nil {
 		return Retention{}, err
 	}
@@ -364,8 +407,7 @@ func (p *Plan) noteShorter(stack string, c topology.Cluster) error {
 // deriveStack brings the derived folder of an LGTM that is not the ingest's in line with the periods. What the folder has of tenants
 // stays, as its stores still hold their data.
 func (p *Plan) deriveStack(stack string) error {
-	folder := LGTMFolder(stack)
-	generated := path.Join(folder, Folder)
+	generated := path.Join(LGTMFolder(stack), Folder)
 	tenants, err := configsIn(p.root, path.Join(generated, OwnConfigs))
 	if err != nil {
 		return err
@@ -391,7 +433,7 @@ func (p *Plan) deriveStack(stack string) error {
 			return err
 		}
 	}
-	return p.listFolder(path.Join(folder, filepath.Base(kustomization.File(filepath.Join(p.root, folder)))))
+	return p.listFolder(ownKustomization(p.root, stack))
 }
 
 // checkStorePatches refuses a person's patch of Loki's default rules that a stated period would switch off for a tenant, and notes

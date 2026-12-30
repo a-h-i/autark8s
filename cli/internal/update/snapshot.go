@@ -71,7 +71,7 @@ type Snapshots map[string]Snapshot
 const signatureCheckRelease = "v0.1.0"
 
 var registered = Snapshots{
-	"v0.3.0":              {PreCheck: checkLegacyDNS, Steps: []Step{acmeCARootsHeader, ClusterCertificateIssuers{}, hostsIngestHeader, HostsAddress{}, generatedSecretsRule, TenantLists{}}},
+	"v0.3.0":              {PreCheck: checkLegacyDNS, Steps: []Step{acmeCARootsHeader, ClusterCertificateIssuers{}, hostsIngestHeader, HostsAddress{}, generatedSecretsRule, TenantLists{}, retentionHeader, KeepRetention{}}},
 	"v0.2.4":              {Steps: []Step{observabilityHeader, ObservabilityIngest{}, ClusterIssuers{}}},
 	"v0.2.3":              {Steps: []Step{certificateIssuersHeader, CertificateIssuers{}}},
 	"v0.2.1":              {RaisesVersions: true, Steps: slices.Concat(hostAlertLinks, leftBehind, []Step{runtimeFolderRule, BuildDirDescription{}})},

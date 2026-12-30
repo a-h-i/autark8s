@@ -177,8 +177,7 @@ func (p *Plan) planTenants(changed topology.Cluster) error {
 	if err != nil || !lgtm {
 		return err
 	}
-	folder := LGTMFolder(p.ingest.Cluster)
-	own := path.Join(folder, filepath.Base(kustomization.File(filepath.Join(p.root, folder))))
+	own := ownKustomization(p.root, p.ingest.Cluster)
 	there := exists(filepath.Join(p.root, own))
 	if !there && !p.passwords.receives {
 		return nil

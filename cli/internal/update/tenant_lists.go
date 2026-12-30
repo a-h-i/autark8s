@@ -70,16 +70,7 @@ func (TenantLists) Apply(env Env) ([]string, error) {
 	if err != nil || ingest.Cluster == "" {
 		return nil, err
 	}
-	m := tenantMove{env: env, ingest: ingest, folder: entail.LGTMFolder(ingest.Cluster)}
-	listed, err := m.read()
-	if err != nil {
-		return nil, err
-	}
-	if listed {
-		err = m.settle()
-	} else {
-		err = m.checkFolders(false)
-	}
+	m, listed, err := planTenantMove(env, ingest)
 	if err != nil {
 		return nil, err
 	}
@@ -90,6 +81,18 @@ func (TenantLists) Apply(env Env) ([]string, error) {
 		return nil, &m.stop
 	}
 	return m.write()
+}
+
+// planTenantMove works out the move of the lists, and says whether there are any.
+func planTenantMove(env Env, ingest project.Ingest) (m tenantMove, listed bool, err error) {
+	m = tenantMove{env: env, ingest: ingest, folder: entail.LGTMFolder(ingest.Cluster)}
+	if listed, err = m.read(); err != nil {
+		return m, false, err
+	}
+	if listed {
+		return m, true, m.settle()
+	}
+	return m, false, m.checkFolders(false)
 }
 
 // tenantMove is what the step read of the ingest's LGTM, and what it will do.
