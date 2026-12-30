@@ -1,0 +1,51 @@
+#!/usr/bin/env bash
+# Usage: setup, on a throwaway host as root, with a one-time token on standard input: enrols the host, renews by a timer, and runs the packaged Alloy with the certificate.
+# Expects /root/writer, /root/writers-ca.crt and /root/server.crt, and the ingest and the issuer reachable at 10.0.2.2:18443.
+set -euo pipefail
+token=$(cat)
+grep -q ca.example /etc/hosts || echo '10.0.2.2 ca.example ingest.example' >> /etc/hosts
+printf '[grafana]\nname=grafana\nbaseurl=https://rpm.grafana.com\ngpgcheck=1\nrepo_gpgcheck=1\ngpgkey=https://rpm.grafana.com/gpg.key\n' > /etc/yum.repos.d/grafana.repo
+dnf -yq install alloy-1.22.1 >/dev/null 2>&1
+install -m 0755 /root/writer /usr/local/bin/ingest-certificate
+# The folder's group passes to every new file, so Alloy reads the key and nobody else does.
+install -d -o root -g alloy -m 2750 /etc/autark8s-ingest
+install -m 0644 /root/writers-ca.crt /root/server.crt /etc/autark8s-ingest/
+printf 'CA_URL=https://ca.example:18443\nCA_ROOT=/etc/autark8s-ingest/writers-ca.crt\n' > /etc/autark8s-ingest/env
+( set -a; . /etc/autark8s-ingest/env; ingest-certificate enrol /etc/autark8s-ingest hosts 720h <<<"$token" )
+cat > /etc/systemd/system/ingest-certificate.service <<'U'
+[Unit]
+Description=Renew this host's certificate for the ingest
+Wants=network-online.target
+After=network-online.target
+[Service]
+Type=oneshot
+UMask=0027
+EnvironmentFile=/etc/autark8s-ingest/env
+ExecStart=/usr/local/bin/ingest-certificate renew /etc/autark8s-ingest
+U
+cat > /etc/systemd/system/ingest-certificate.timer <<'U'
+[Timer]
+OnBootSec=20s
+OnUnitActiveSec=20s
+AccuracySec=1s
+[Install]
+WantedBy=timers.target
+U
+cat > /etc/alloy/config.alloy <<'A'
+loki.source.journal "journal" {
+  labels     = { job = "journal" }
+  forward_to = [loki.write.default.receiver]
+}
+loki.write "default" {
+  endpoint {
+    url = "https://ingest.example:18443/loki/api/v1/push"
+    tls_config {
+      ca_file   = "/etc/autark8s-ingest/server.crt"
+      cert_file = "/etc/autark8s-ingest/tls.crt"
+      key_file  = "/etc/autark8s-ingest/tls.key"
+    }
+  }
+  external_labels = { host = constants.hostname }
+}
+A
+systemctl daemon-reload; systemctl enable -q --now ingest-certificate.timer alloy

@@ -1,0 +1,46 @@
+# The token design, with the tenant written by the gateway: the token's issuer goes to a header, the route is chosen again by it, and that route sets the tenant.
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata: { name: ingest-token, namespace: lgtm }
+spec:
+  parentRefs:
+    [{ name: lgtm-listeners, kind: ListenerSet, group: gateway.networking.k8s.io, sectionName: https-observability }]
+  rules:
+    - matches:
+        [
+          {
+            path: { type: PathPrefix, value: /tempo/v1/traces },
+            headers:
+              [
+                { name: X-Ingest-Issuer, value: "https://kubernetes.default.svc.cluster.local" },
+                { name: Authorization, type: RegularExpression, value: "Bearer .+" },
+              ],
+          },
+        ]
+      filters:
+        [{ type: RequestHeaderModifier, requestHeaderModifier: { set: [{ name: X-Scope-OrgID, value: alpha }] } }]
+      backendRefs: [{ name: echo, port: 80 }]
+    - matches:
+        [
+          {
+            path: { type: PathPrefix, value: /tempo/v1/traces },
+            headers: [{ name: Authorization, type: RegularExpression, value: "Bearer .+" }],
+          },
+        ]
+      filters:
+        [{ type: RequestHeaderModifier, requestHeaderModifier: { set: [{ name: X-Scope-OrgID, value: nobody }] } }]
+      backendRefs: [{ name: echo, port: 80 }]
+---
+apiVersion: gateway.envoyproxy.io/v1alpha1
+kind: SecurityPolicy
+metadata: { name: ingest-token, namespace: lgtm }
+spec:
+  targetRefs: [{ group: gateway.networking.k8s.io, kind: HTTPRoute, name: ingest-token }]
+  jwt:
+    providers:
+      - name: alpha
+        issuer: https://kubernetes.default.svc.cluster.local
+        audiences: ["https://ingest.example"]
+        recomputeRoute: true
+        claimToHeaders: [{ claim: iss, header: X-Ingest-Issuer }]
+        localJWKS: { type: Inline, inline: "KEYS OF THE CLUSTER" }

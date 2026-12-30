@@ -16,7 +16,7 @@ jq -n --slurpfile k jwk.json --arg t "$template" '{
   root: "/ca/root.crt", crt: "/ca/issuer.crt", key: "/ca/issuer.key", address: ":9000", dnsNames: ["ca.example"], logger: {format: "json"},
   db: {type: "badgerv2", dataSource: "/db/db"},
   crl: {enabled: true, generateOnRevoke: true},
-  authority: {provisioners: [{type: "JWK", name: "operator", key: $k[0][0],
+  authority: {disableIssuedAtCheck: true, provisioners: [{type: "JWK", name: "operator", key: $k[0][0],
     claims: {minTLSCertDuration: "20s", defaultTLSCertDuration: "720h", maxTLSCertDuration: "2160h", allowRenewalAfterExpiry: true},
     options: {x509: {template: $t}}}]}}' > ca.json
 kubectl -n writers-ca create secret generic step-ca --from-file=ca.json --from-file=root.crt=writers.crt --from-file=issuer.crt --from-file=issuer.key --from-file=enrol.jwk --dry-run=client -o yaml | kubectl apply -f - 

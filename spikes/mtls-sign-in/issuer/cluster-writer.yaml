@@ -1,0 +1,78 @@
+# A writer cluster: a job trades the one-time token for the first certificate, renews it from then on, and keeps it in the Secret Alloy mounts.
+# INGEST_IP and TOKEN are filled in when it is applied; the token would be an encrypted file of the project, worthless once used.
+apiVersion: v1
+kind: Namespace
+metadata: { name: alloy }
+---
+apiVersion: v1
+kind: Secret
+metadata: { name: ingest-enrol, namespace: alloy }
+stringData: { token: "TOKEN" }
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata: { name: ingest-certificate, namespace: alloy }
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata: { name: ingest-certificate, namespace: alloy }
+rules:
+  - { apiGroups: [""], resources: [secrets], verbs: [create] }
+  - { apiGroups: [""], resources: [secrets], resourceNames: [ingest-client], verbs: [get, patch] }
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata: { name: ingest-certificate, namespace: alloy }
+roleRef: { apiGroup: rbac.authorization.k8s.io, kind: Role, name: ingest-certificate }
+subjects: [{ kind: ServiceAccount, name: ingest-certificate, namespace: alloy }]
+---
+apiVersion: v1
+kind: ConfigMap
+metadata: { name: ingest-certificate, namespace: alloy }
+data:
+  run: |
+    set -eu
+    ca="--ca-url https://ca.example:30443 --root /server/writers.crt"
+    sa=/var/run/secrets/kubernetes.io/serviceaccount
+    api=https://kubernetes.default.svc/api/v1/namespaces/alloy/secrets
+    call() { curl -sS --fail -m 20 --cacert $sa/ca.crt -H "Authorization: Bearer $(cat $sa/token)" "$@"; }
+    cd /tmp
+    if [ -s /client/tls.crt ]; then
+      cp /client/tls.crt /client/tls.key . && chmod 600 tls.key
+      step ca renew --force $ca tls.crt tls.key
+    else
+      step ca certificate alloy tls.crt tls.key --kty EC --token "$(cat /enrol/token)" --force $ca
+    fi
+    body="{\"apiVersion\":\"v1\",\"kind\":\"Secret\",\"metadata\":{\"name\":\"ingest-client\"},\"type\":\"kubernetes.io/tls\",\"data\":{\"tls.crt\":\"$(base64 -w0 < tls.crt)\",\"tls.key\":\"$(base64 -w0 < tls.key)\"}}"
+    call -X PATCH -H 'Content-Type: application/merge-patch+json' -d "$body" $api/ingest-client >/dev/null 2>&1 ||
+      call -X POST -H 'Content-Type: application/json' -d "$body" $api >/dev/null
+    step certificate inspect tls.crt --format json | jq -r '"in place: "+.serial_number+" until "+.validity.end' 2>/dev/null || echo "in place"
+---
+apiVersion: batch/v1
+kind: CronJob
+metadata: { name: ingest-certificate, namespace: alloy }
+spec:
+  schedule: "* * * * *"
+  concurrencyPolicy: Forbid
+  jobTemplate:
+    spec:
+      backoffLimit: 2
+      template:
+        spec:
+          serviceAccountName: ingest-certificate
+          restartPolicy: Never
+          hostAliases: [{ ip: INGEST_IP, hostnames: [ca.example] }]
+          containers:
+            - name: certificate
+              image: docker.io/smallstep/step-ca:0.30.2
+              command: [sh, /run-it/run]
+              volumeMounts:
+                - { name: run, mountPath: /run-it }
+                - { name: enrol, mountPath: /enrol }
+                - { name: client, mountPath: /client }
+                - { name: server, mountPath: /server }
+          volumes:
+            - { name: run, configMap: { name: ingest-certificate } }
+            - { name: enrol, secret: { secretName: ingest-enrol, optional: true } }
+            - { name: client, secret: { secretName: ingest-client, optional: true } }
+            - { name: server, configMap: { name: server-ca } }

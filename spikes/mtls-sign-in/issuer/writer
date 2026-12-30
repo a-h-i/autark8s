@@ -16,8 +16,8 @@ save() { # the leaf and its issuer, in one rename
 }
 case $do in
   enrol)
-    mkdir -p "$folder"; umask 077
-    openssl genpkey -algorithm EC -pkeyopt ec_paramgen_curve:P-256 -out "$folder/tls.key"
+    mkdir -p "$folder"; umask 027
+    openssl genpkey -algorithm EC -pkeyopt ec_paramgen_curve:P-256 -out "$folder/tls.key"; chmod 640 "$folder/tls.key"
     csr=$(openssl req -new -key "$folder/tls.key" -subj / -addext "subjectAltName=DNS:$3")
     CSR=$csr NOT_AFTER=$4 python3 -Ic 'import json,os,sys; print(json.dumps({"csr":os.environ["CSR"]+"\n","ott":sys.stdin.read().strip(),"notAfter":os.environ["NOT_AFTER"]}))' |
       call /1.0/sign -H 'Content-Type: application/json' -d @- | save ;;

@@ -1,0 +1,27 @@
+#!/usr/bin/env bash
+# Usage: more-gateway <pki folder> <work folder>: 40 more tenants with nothing changed at the ingest, and a connection that outlives its certificate.
+set -uo pipefail
+pki=$1 w=$2/more-$(date +%s); mkdir -p "$w"
+python3 -I - "$pki" "$w" <<'P'
+import concurrent.futures as f, http.client, json, socket, ssl, subprocess, sys, time
+pki, w = sys.argv[1:]
+def leaf(name, tenant, seconds=86400):
+    end = time.strftime("%Y%m%d%H%M%SZ", time.gmtime(time.time() + seconds)); start = time.strftime("%Y%m%d%H%M%SZ", time.gmtime(time.time() - 60))
+    open(f"{w}/{name}.ext", "w").write(f"subjectAltName=DNS:{tenant}\nextendedKeyUsage=clientAuth\n")
+    subprocess.run(["openssl", "req", "-new", "-newkey", "ec", "-pkeyopt", "ec_paramgen_curve:prime256v1", "-nodes", "-keyout", f"{w}/{name}.key", "-subj", f"/CN={name}", "-out", f"{w}/{name}.csr"], check=True, capture_output=True)
+    subprocess.run(["openssl", "x509", "-req", "-in", f"{w}/{name}.csr", "-CA", f"{pki}/writers.crt", "-CAkey", f"{pki}/writers.key", "-not_before", start, "-not_after", end, "-extfile", f"{w}/{name}.ext", "-out", f"{w}/{name}.crt"], check=True, capture_output=True)
+def connect(name):
+    c = ssl.create_default_context(cafile=f"{pki}/server.crt"); c.load_cert_chain(f"{w}/{name}.crt", f"{w}/{name}.key")
+    h = http.client.HTTPSConnection("ingest.example", 18443, timeout=5, context=c)
+    h._create_connection = lambda a, *r, **k: socket.create_connection(("127.0.0.1", 18443), 5)
+    return h
+def push(h):
+    h.request("POST", "/tempo/v1/traces", headers={"X-Scope-OrgID": "forged"}); r = h.getresponse(); b = r.read()
+    return r.status, json.loads(b)["headers"].get("X-Scope-Orgid") if r.status == 200 else b[:60]
+def tenant(i):
+    leaf(f"t{i}", f"tenant-{i}"); return push(connect(f"t{i}")) == (200, [f"tenant-{i}"])
+with f.ThreadPoolExecutor(8) as p: print("tenants that passed as themselves:", sum(p.map(tenant, range(40))), "of 40")
+leaf("brief", "alpha", 15); h = connect("brief"); print("open connection, certificate good:", push(h)); time.sleep(20); print("same connection, 5 s after the certificate's end:", push(h))
+try: print("new connection:", push(connect("brief")))
+except OSError as e: print("new connection:", e)
+P

@@ -1,0 +1,152 @@
+# The proven form: the listener writes the tenant from the certificate before anything else runs, with the documented field, and the policy checks it again.
+---
+apiVersion: gateway.envoyproxy.io/v1alpha1
+kind: ClientTrafficPolicy
+metadata:
+  name: ingest-paths
+  namespace: lgtm
+spec:
+  headers:
+    earlyRequestHeaders:
+      mutations:
+        - write:
+            action: Set
+            header:
+              name: X-Scope-OrgID
+              value: "%DOWNSTREAM_PEER_DNS_SAN%"
+    xForwardedClientCert:
+      certDetailsToAdd:
+        - DNS
+      mode: SanitizeSet
+  path:
+    escapedSlashesAction: KeepUnchanged
+  targetRefs:
+    - group: gateway.networking.k8s.io
+      kind: ListenerSet
+      name: lgtm-listeners
+      sectionName: https-observability
+  tls:
+    clientValidation:
+      caCertificateRefs:
+        - group: ""
+          kind: ConfigMap
+          name: writers-ca
+      mode: VerifyIfGiven
+---
+apiVersion: gateway.envoyproxy.io/v1alpha1
+kind: SecurityPolicy
+metadata:
+  name: ingest-cert
+  namespace: lgtm
+spec:
+  authorization:
+    defaultAction: Deny
+    rules:
+      - action: Allow
+        cel: connection.mtls && request.headers['x-forwarded-client-cert'].matches('^Hash=[^;,]+;DNS=[a-z0-9-]+$') && request.headers['x-scope-orgid'] == connection.dns_san_peer_certificate
+        name: one-dns-name
+  targetRefs:
+    - group: gateway.networking.k8s.io
+      kind: HTTPRoute
+      name: ingest-cert
+---
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  name: ingest-cert
+  namespace: lgtm
+spec:
+  parentRefs:
+    - group: gateway.networking.k8s.io
+      kind: ListenerSet
+      name: lgtm-listeners
+      sectionName: https-observability
+  rules:
+    - backendRefs:
+        - group: ""
+          kind: Service
+          name: loki
+          port: 3100
+          weight: 1
+      matches:
+        - headers:
+            - name: X-Forwarded-Client-Cert
+              type: RegularExpression
+              value: .+
+          path:
+            type: PathPrefix
+            value: /loki/api/v1/push
+    - backendRefs:
+        - group: ""
+          kind: Service
+          name: loki
+          port: 3100
+          weight: 1
+      matches:
+        - headers:
+            - name: X-Forwarded-Client-Cert
+              type: RegularExpression
+              value: .+
+          path:
+            type: PathPrefix
+            value: /loki/api/v1/rules
+    - backendRefs:
+        - group: ""
+          kind: Service
+          name: mimir
+          port: 8080
+          weight: 1
+      filters:
+        - type: URLRewrite
+          urlRewrite:
+            path:
+              replacePrefixMatch: /api/v1/push
+              type: ReplacePrefixMatch
+      matches:
+        - headers:
+            - name: X-Forwarded-Client-Cert
+              type: RegularExpression
+              value: .+
+          path:
+            type: PathPrefix
+            value: /mimir/api/v1/push
+    - backendRefs:
+        - group: ""
+          kind: Service
+          name: mimir
+          port: 8080
+          weight: 1
+      filters:
+        - type: URLRewrite
+          urlRewrite:
+            path:
+              replacePrefixMatch: /prometheus/config/v1/rules
+              type: ReplacePrefixMatch
+      matches:
+        - headers:
+            - name: X-Forwarded-Client-Cert
+              type: RegularExpression
+              value: .+
+          path:
+            type: PathPrefix
+            value: /mimir/prometheus/config/v1/rules
+    - backendRefs:
+        - group: ""
+          kind: Service
+          name: echo
+          port: 80
+          weight: 1
+      filters:
+        - type: URLRewrite
+          urlRewrite:
+            path:
+              replacePrefixMatch: /v1/traces
+              type: ReplacePrefixMatch
+      matches:
+        - headers:
+            - name: X-Forwarded-Client-Cert
+              type: RegularExpression
+              value: .+
+          path:
+            type: PathPrefix
+            value: /tempo/v1/traces
