@@ -258,6 +258,22 @@ func TestTheUpdateStopsAtAPatchThePeriodsCantStandBeside(t *testing.T) {
 	}
 }
 
+func TestTheUpdateGoesOnBesideAStoreThatThePersonDeletes(t *testing.T) {
+	t.Parallel()
+	for _, store := range []string{"mimir", "loki", "tempo"} {
+		t.Run(store, func(t *testing.T) {
+			t.Parallel()
+			root := retentionProject(t, "kind: HelmRelease\nmetadata: { name: "+store+" }\n$patch: delete\n")
+			if _, stops := keepsRetention(t, root, update.KeepRetention.Apply); stops != nil {
+				t.Fatalf("stops on %+v", stops)
+			}
+			if got := read(t, root, ciFile); !sameData(t, got, ciStates) {
+				t.Errorf("ci is\n%s", got)
+			}
+		})
+	}
+}
+
 func TestTheUpdateGoesOnOnceThePeriodIsStated(t *testing.T) {
 	t.Parallel()
 	root := jsonPatch(t, "mimir", "[{ op: replace, path: /spec/values/mimir/structuredConfig/limits/compactor_blocks_retention_period, value: 60d }]")

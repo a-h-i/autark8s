@@ -45,8 +45,8 @@ type Operation struct {
 }
 
 // Read reads the person's patches of the stores in the kustomizations of the cluster's apps, but for that in the folder derived, which
-// is relative to the project's root. They are in the order Kustomize applies them. What can't be read is no patch: the kustomize
-// check reports it.
+// is relative to the project's root. They are in the order Kustomize applies them. A store that a patch deletes has
+// none. What can't be read is no patch: the kustomize check reports it.
 func Read(root, cluster, derived string) ([]Patch, error) {
 	folders, err := kustomization.Folders(filepath.Join(root, "kubernetes", cluster, "apps"))
 	if err != nil {
@@ -97,7 +97,18 @@ func Read(root, cluster, derived string) ([]Patch, error) {
 			out = append(out, p.ofStores(filepath.ToSlash(rel), text)...)
 		}
 	}
-	return out, nil
+	return ofKeptStores(out), nil
+}
+
+// ofKeptStores are the patches without those of a store that one of them deletes: it keeps no telemetry.
+func ofKeptStores(patches []Patch) []Patch {
+	var deleted []string
+	for _, p := range patches {
+		if p.merge["$patch"] == "delete" {
+			deleted = append(deleted, p.Release)
+		}
+	}
+	return slices.DeleteFunc(patches, func(p Patch) bool { return slices.Contains(deleted, p.Release) })
 }
 
 // listedPatch is a patch as a kustomization lists it.
