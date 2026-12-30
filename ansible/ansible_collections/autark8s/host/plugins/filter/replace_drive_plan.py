@@ -39,7 +39,7 @@ class _Plan:
         self.arrays = {}
 
     def run(self):
-        refusals = self._scope() or self._unread() or self._one_drive()
+        refusals = self._scope() or self._unread() or self._inactive() or self._one_drive()
         if refusals:
             return self._result([], refusals)
         self.arrays = {name: array for name, array in self.reading["arrays"].items() if self._is_system(array)}
@@ -92,6 +92,14 @@ class _Plan:
 
     def _unread(self):
         return [f"can't read {problem}" for problem in self.reading["problems"]]
+
+    def _inactive(self):
+        """Refuses an array of the system that the kernel has not started: it says nothing of its copies."""
+        return [
+            f"{name} is not running: it is inactive"
+            for name, array in self.reading["arrays"].items()
+            if array["state"] == "inactive" and self._is_system(array)
+        ]
 
     def _one_drive(self):
         """Refuses a host file whose two ids are names of one drive."""
@@ -442,7 +450,9 @@ class _FillPlan(_Plan):
 
     def run(self):
         failed = drive_steps.failed(self.reading, self.new)
-        refusals = self._scope() or ([failed] if failed else []) or self._unread() or self._one_drive()
+        refusals = (
+            self._scope() or ([failed] if failed else []) or self._unread() or self._inactive() or self._one_drive()
+        )
         if refusals:
             return self._result([], refusals)
         self.arrays = {name: array for name, array in self.reading["arrays"].items() if self._is_system(array)}
