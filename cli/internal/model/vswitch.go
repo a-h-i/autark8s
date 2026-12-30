@@ -375,6 +375,20 @@ func (v *VSwitch) SetID(id int) error {
 	return nil
 }
 
+// CheckBinding is Check for a vSwitch the provider has yet to make, with what Save would refuse once its ID is set.
+func (v *VSwitch) CheckBinding() error {
+	if err := v.SetID(1); err != nil {
+		return err
+	}
+	_, err := v.text()
+	v.root.Get("provider_id").Remove()
+	delete(v.changed, "provider_id")
+	if err != nil {
+		return err
+	}
+	return v.Check()
+}
+
 // Check is what Save and Delete refuse, without writing the file.
 func (v *VSwitch) Check() error {
 	if v.saved {

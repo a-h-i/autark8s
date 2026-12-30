@@ -379,7 +379,11 @@ func SyncSwitch(ctx context.Context, root, name string, out, warnings io.Writer,
 	if err := files.check(); err != nil {
 		return err
 	}
-	if err := v.Check(); err != nil {
+	ready := v.Check
+	if create {
+		ready = v.CheckBinding
+	}
+	if err := ready(); err != nil {
 		return err
 	}
 	if create {

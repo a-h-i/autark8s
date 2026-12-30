@@ -68,6 +68,17 @@ func TestSwitchConcurrentCreateEdit(t *testing.T) {
 	}
 }
 
+func TestSwitchFileThatCannotBeSavedCreatesNothing(t *testing.T) {
+	f := newSwitchRobot(t)
+	f.catalog = "[]"
+	const file = "name: blue\nvlan: 4012\nclusters: {}\nextra: .nan\n"
+	writeFile(t, switchFile, file)
+	keyReport(t, f.invoke(false, false, nil, applyBlue), "reads back")
+	if got := blueContent(t); got != file {
+		t.Fatal(got)
+	}
+}
+
 func TestSwitchUnsafeInput(t *testing.T) {
 	for _, raw := range []string{"clusters: {<<: {}}", "clusters: {}\n---\nclusters: {}", "clusters: {}\nclusters: {}", "clusters: {ci: {addresses: null}}", "clusters: {}\nsubnets: [null]"} {
 		t.Run(raw, func(t *testing.T) {
