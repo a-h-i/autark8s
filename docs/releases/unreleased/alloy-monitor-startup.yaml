@@ -1,0 +1,6 @@
+component: Fixed
+kind: cluster
+custom:
+  Title: Alloy gives the Kubernetes API longer to come back after a restart.
+body: >-
+  Alloy allows 15 minutes for initial ServiceMonitor and PodMonitor discovery, giving a worker that boots before its control plane time to start scraping. If discovery still fails, the cluster's `AlloyComponentUnhealthy` alert links to the procedure for restarting the affected node's Alloy pod.

@@ -52,8 +52,21 @@ func (l *commandLine) serverLogs(_ string, flags *pflag.FlagSet) request {
 		if err != nil {
 			return nil, err
 		}
+		failure := ""
 		if server.VM == protocol.VMFailed {
-			fmt.Fprintf(l.stdout, "Server %s failed. Its journal follows.\n", server.ID)
+			failure = "failed"
+		}
+		if server.VM == protocol.VMStopped {
+			failed, err := lastRunFailed(ctx, server.Unit)
+			if err != nil {
+				fmt.Fprintf(l.stderr, "autark8s-dev: %v\n", err)
+			}
+			if failed {
+				failure = "is stopped, and its last run failed"
+			}
+		}
+		if failure != "" {
+			fmt.Fprintf(l.stdout, "Server %s %s. Its journal follows.\n", server.ID, failure)
 			if err := printJournal(ctx, l.stdout, server.Unit, false); err != nil {
 				if ctx.Err() != nil {
 					return nil, err
@@ -103,12 +116,38 @@ func (t *lineTracker) Write(p []byte) (int, error) {
 	return t.out.Write(p)
 }
 
+// unitFields are those --user-unit matches, and the identifier, which a line keeps when its process ended before the journal read it.
+var unitFields = []string{"_SYSTEMD_USER_UNIT", "USER_UNIT", "COREDUMP_USER_UNIT", "OBJECT_SYSTEMD_USER_UNIT", "SYSLOG_IDENTIFIER"}
+
 // printJournal reads one unit from the caller's user journal.
 func printJournal(ctx context.Context, out io.Writer, unit string, follow bool) error {
 	if unit == "" {
 		return fmt.Errorf("the engine gave no unit for the journal")
 	}
-	return printLog(exec.CommandContext(ctx, "journalctl", "--user", "--user-unit="+unit, "--no-pager", "-n", "100"), out, follow)
+	args := []string{"--user", "--no-pager", "-n", "100"}
+	for _, field := range unitFields {
+		args = append(args, field+"="+unit, "+")
+	}
+	return printLog(exec.CommandContext(ctx, "journalctl", args[:len(args)-1]...), out, follow)
+}
+
+// The IDs of systemd's messages about a unit, from its sd-messages.h.
+const (
+	unitStarting = "7d4958e842da4a758f6c1cdc7b36dcc5"
+	unitStopping = "de5b426a63be47a7b6ac3eaac82e2f6f"
+	unitFailed   = "d9b373ed55a64feb8242e02dbe79a49c"
+)
+
+// lastRunFailed says whether a unit's last run failed by itself: systemd also says that a unit failed after it stopped one by cutting its power.
+func lastRunFailed(ctx context.Context, unit string) (bool, error) {
+	var events strings.Builder
+	cmd := exec.CommandContext(ctx, "journalctl", "--user", "--quiet", "--no-pager", "--output=cat", "--output-fields=MESSAGE_ID", "-n", "2",
+		"USER_UNIT="+unit, "MESSAGE_ID="+unitStarting, "MESSAGE_ID="+unitStopping, "MESSAGE_ID="+unitFailed)
+	if err := printLog(cmd, &events, false); err != nil {
+		return false, err
+	}
+	last := strings.Fields(events.String())
+	return len(last) > 0 && last[len(last)-1] == unitFailed && last[0] != unitStopping, nil
 }
 
 func logRune(ch rune) rune {

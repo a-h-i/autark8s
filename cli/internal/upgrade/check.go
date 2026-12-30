@@ -37,6 +37,8 @@ type ListedNode struct {
 	Name, Address string
 	Ready         bool
 	Kubelet       string
+	// Unfiled is a node the cluster's file does not have.
+	Unfiled bool
 }
 
 // Check reads whether etcd is healthy on every control plane and every node is Ready, all at once. The state is empty when
@@ -90,6 +92,7 @@ func inFileOrder(cluster topology.Cluster, listed []KubeNode) []ListedNode {
 		} else if len(n.Addresses) > 0 {
 			node.Address = n.Addresses[0]
 		}
+		node.Unfiled = !slices.ContainsFunc(cluster.Nodes, func(f topology.Node) bool { return f.Name == node.Name })
 		nodes = append(nodes, node)
 	}
 	return nodes
@@ -146,6 +149,15 @@ func (s State) Lines() []string {
 		}
 	}
 	return lines
+}
+
+// Gone says where the way on is if a node that is not Ready is on a host gone for good, or "" where the cluster's file has
+// no such node; docs is the website's documentation.
+func (s State) Gone(docs string) string {
+	if !slices.ContainsFunc(s.Nodes, func(n ListedNode) bool { return !n.Ready && !n.Unfiled }) {
+		return ""
+	}
+	return "if the host of a node that is not Ready is gone for good, never to come back, the way on is " + docs + "/runbooks/remove-a-host-that-is-gone-for-good/"
 }
 
 // Named is a node's name with its address, or the name alone where it has none.

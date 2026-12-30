@@ -149,7 +149,7 @@ On Tab, a command that takes a name of something in the project offers the names
 
 - **A test presses Tab on every flag that takes a value** (`TestTabOnAFlagsValueOffersNoFileNames` in `cli/autark8s/cmd/`) and fails when the shell would offer file names, unless the test names the flag as an exception with its reason: a path, free text, or the two below. Numbers and yes-or-no flags are left out by their type.
 - **Not completed: `host prove mirror --degraded` and `cluster add --storage-pool`,** although the project's files know both. `--degraded` is typed once after a drive fails, and `--storage-pool` has a default, `vms`. Someone who misses it while replacing a drive would change this, `--degraded` first.
-- **The command keeps its `Args`,** `Use`, question and refusal. Cobra gives the completion the arguments typed so far, so nothing declares a count a second time.
+- **The command keeps its `Args`,** `Use`, question and refusal. Cobra gives the completion the arguments typed so far, without the flags, so a flag may stand anywhere among the names and nothing declares a count a second time.
 - **Tab reads no linked file,** and no other that is not a regular one: reading a link to a pipe or a terminal would block the shell, and a repository can carry one. It offers nothing that would take reading it. What the commands read is unchanged.
 - **Tab only reads the project's files.** It finds the project as the command does, `--project` or upwards, never from `AUTARK8S_PROJECT`. It runs no tool, asks and decrypts nothing, uses no network and makes no runtime folder.
 - **Outside a project,** or when the names can't be listed, it offers nothing and prints no error. Where a command takes one name, the shell offers file names after it.
@@ -181,6 +181,7 @@ On Tab, a command that takes a name of something in the project offers the names
 - **With shims nothing is loaded:** `mise completion <shell> --tool autark8s --install` does it once.
 - **bash needs bash-completion.** Accepted: leaving bash out would leave those who have it with nothing.
 - **Not tried:** macOS.
+- **Rejected:** `.mise/conf.d/autark8s.toml` as the file's name. It shares its name with the tools' file, and reads as the place for any later setting.
 - **Rejected:** an enter hook in the tools' file. It runs a script of ours in the adopter's shell, and leaving the project does not undo it.
 - **Rejected:** mise's `packslip:` backend. It needs signed release manifests and another backend for the CLI in every project.
 - **Rejected:** adding the file once and leaving it to the adopter. A later fix would have to merge with their edits.

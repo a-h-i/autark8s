@@ -16,8 +16,8 @@ import (
 	"github.com/pelletier/go-toml/v2/unstable"
 )
 
-// MiseSetting writes Key = Value, with the Comment line above it, at the end of mise.toml's [settings], or in a
-// new [settings] at the end of the file. A project whose mise.toml has the key keeps it as it is.
+// MiseSetting writes Key = Value, with the Comment line above it, into mise.toml's settings in the form they have: [settings],
+// dotted keys or an inline table, else a new [settings] at the end. A project whose mise.toml has the key keeps it as it is.
 type MiseSetting struct {
 	// Key is the setting's name, Value its TOML text and Comment its comment line, with the #.
 	Key, Value, Comment string
@@ -30,26 +30,52 @@ func (m MiseSetting) Apply(env Env) ([]string, error) {
 	if err != nil {
 		return nil, err
 	}
-	at, found, err := m.place(doc)
+	at, found, form, err := m.place(doc)
 	if err != nil {
 		return nil, fmt.Errorf("%s: %w", miseFile, err)
 	}
 	if found {
 		return nil, nil
 	}
-	lines := m.Comment + "\n" + m.Key + " = " + m.Value
+	line := m.Key + " = " + m.Value
 	var out []byte
-	if at < 0 {
-		out = append(bytes.TrimRight(doc, "\n"), "\n\n[settings]\n"+lines+"\n"...)
-	} else {
-		out = slices.Concat(doc[:at], []byte("\n"+lines), doc[at:])
+	switch {
+	case form == inlineSettings:
+		open := at + bytes.IndexByte(doc[at:], '{') + 1
+		rest := bytes.TrimLeft(doc[open:], " \t")
+		switch rest[0] {
+		case '}':
+			line = " " + line + " "
+		case '\n', '\r':
+			line = " " + line + ","
+		default:
+			line = " " + line + ", "
+		}
+		start := bytes.LastIndexByte(doc[:at], '\n') + 1
+		out = slices.Concat(doc[:start], []byte(m.Comment+"\n"), doc[start:open], []byte(line), rest)
+	case at < 0:
+		out = append(bytes.TrimRight(doc, "\n"), "\n\n[settings]\n"+m.Comment+"\n"+line+"\n"...)
+	default:
+		if form == dottedSettings {
+			line = "settings." + line
+		}
+		out = slices.Concat(doc[:at], []byte("\n"+m.Comment+"\n"+line), doc[at:])
 	}
 	return []string{miseFile}, os.WriteFile(path, out, 0o644)
 }
 
-// place returns where the setting goes: the end of the line of [settings]'s last key, or of its header when it
-// has none; -1 when the file has no [settings]. found says the key is there already.
-func (m MiseSetting) place(doc []byte) (at int, found bool, err error) {
+// settingsForm is how mise.toml writes its settings, where a new key has to follow it.
+type settingsForm int
+
+const (
+	headerSettings settingsForm = iota
+	dottedSettings
+	inlineSettings
+)
+
+// place returns where the setting goes: the end of the line of the last settings key, or of the [settings] header
+// when it has none; for an inline table the offset of its key; -1 when there are no settings. found says the key is there already.
+func (m MiseSetting) place(doc []byte) (at int, found bool, form settingsForm, err error) {
 	var p unstable.Parser
 	p.Reset(doc)
 	at = -1
@@ -67,14 +93,29 @@ func (m MiseSetting) place(doc []byte) (at int, found bool, err error) {
 		case unstable.KeyValue:
 			key := slices.Concat(table, keyPath(e))
 			if slices.Equal(key, []string{"settings", m.Key}) {
-				return 0, true, nil
+				return 0, true, form, nil
 			}
-			if len(key) > 1 && key[0] == "settings" && slices.Equal(table, []string{"settings"}) {
+			if slices.Equal(key, []string{"settings"}) && e.Value().Kind == unstable.InlineTable {
+				for it := e.Value().Children(); it.Next(); {
+					if slices.Equal(keyPath(it.Node()), []string{m.Key}) {
+						return 0, true, form, nil
+					}
+				}
+				for it := e.Key(); it.Next(); {
+					at = int(it.Node().Raw.Offset + it.Node().Raw.Length)
+				}
+				form = inlineSettings
+				continue
+			}
+			if len(key) > 1 && key[0] == "settings" && (len(table) == 0 || slices.Equal(table, []string{"settings"})) {
 				at = lineEnd(doc, int(e.Raw.Offset+e.Raw.Length))
+				if len(table) == 0 {
+					form = dottedSettings
+				}
 			}
 		}
 	}
-	return at, false, p.Error()
+	return at, false, form, p.Error()
 }
 
 // lineEnd returns the offset of the newline that ends the line holding offset, or the end of doc.

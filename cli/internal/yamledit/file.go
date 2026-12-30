@@ -16,8 +16,10 @@ import (
 	"go.yaml.in/yaml/v4"
 )
 
-// options are how every text is loaded and dumped.
-var options = yaml.Options(yaml.WithV4Defaults(), yaml.WithCompactSeqIndent(false), yaml.WithLineWidth(-1))
+// options are how every text is loaded and dumped; applying them writes to them, so each use takes its own.
+func options() yaml.Option {
+	return yaml.Options(yaml.WithV4Defaults(), yaml.WithCompactSeqIndent(false), yaml.WithLineWidth(-1))
+}
 
 // File is the documents of a YAML text, held to be read and changed.
 type File struct {
@@ -35,7 +37,7 @@ type Node struct {
 
 // Parse reads every document of text. A text without one is one empty document.
 func Parse(text []byte) (*File, error) {
-	loader, err := yaml.NewLoader(bytes.NewReader(text), options)
+	loader, err := yaml.NewLoader(bytes.NewReader(text), options())
 	if err != nil {
 		return nil, quiet(err)
 	}
@@ -63,7 +65,7 @@ func Parse(text []byte) (*File, error) {
 func (f *File) data() ([]any, error) {
 	all := make([]any, len(f.docs))
 	for i, doc := range f.docs {
-		if err := doc.Load(&all[i], options); err != nil {
+		if err := doc.Load(&all[i], options()); err != nil {
 			return nil, quiet(err)
 		}
 	}
@@ -85,7 +87,7 @@ func (f *File) Bytes() ([]byte, error) {
 		return nil, f.err
 	}
 	var out bytes.Buffer
-	dumper, err := yaml.NewDumper(&out, options)
+	dumper, err := yaml.NewDumper(&out, options())
 	if err != nil {
 		return nil, quiet(err)
 	}
@@ -200,7 +202,7 @@ func (n *Node) Decode(v any) error {
 	if !n.Exists() {
 		return nil
 	}
-	return quiet(n.raw.Load(v, options))
+	return quiet(n.raw.Load(v, options()))
 }
 
 // Text is the value as text, and false when it is not a string.
@@ -367,7 +369,7 @@ func (f *File) node(value any) *yaml.Node {
 		return nil
 	}
 	var v yaml.Node
-	if err := v.Dump(value, options); err != nil {
+	if err := v.Dump(value, options()); err != nil {
 		f.fail(quiet(err))
 		return nil
 	}

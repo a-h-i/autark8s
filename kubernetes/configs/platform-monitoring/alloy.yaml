@@ -44,6 +44,7 @@ spec:
           annotations:
             summary: Part of Alloy's pipeline is unhealthy, so some signal may be missing.
             description: "Alloy on {{ $labels.node }} has {{ $value }} unhealthy component(s)."
+            runbook_url: https://autark8s.org/docs/latest/procedures/restore-alloy-monitor-scraping/
         - alert: AlloyRuleSyncFailing
           # The periodic resync rewrites every rule, so only failures that keep coming leave rules stale.
           expr: sum by (component_id) (increase(mimir_rules_events_failed_total[15m]) or increase(loki_rules_events_failed_total[15m])) > 0

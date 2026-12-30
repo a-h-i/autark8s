@@ -227,7 +227,7 @@ func testUnit(t *testing.T, name string) string {
 	if exec.Command("systemctl", "--user", "show-environment").Run() != nil {
 		t.Skip("no systemd user session")
 	}
-	u := fmt.Sprintf("autark8s-dev-test-%s-%d.service", name, os.Getpid())
+	u := fmt.Sprintf("autark8s-dev-test-%s-%d.service", name, time.Now().UnixNano())
 	t.Cleanup(func() {
 		_ = systemctl(context.Background(), "stop", u)
 		_ = systemctl(context.Background(), "reset-failed", u)
@@ -242,11 +242,53 @@ func TestAwaitAnswersWhatAUnitThatEndsSaidInItsLastRunAlone(t *testing.T) {
 			t.Fatal(err)
 		}
 		err := Systemd{}.Await(ctx, u, filepath.Join(t.TempDir(), "none.qmp"))
-		want := fmt.Sprintf("QEMU ended as %s started: %s (journalctl --user -u %s says more)", u, said, u)
+		want := fmt.Sprintf("QEMU ended as %s started: %s (%s says more)", u, said, journalCommand(u))
 		var failure *protocol.Error
 		if !errors.As(err, &failure) || failure.Message != want {
 			t.Fatalf("got %v, want %s", err, want)
 		}
+	}
+}
+
+func TestTheCommandAFailedStartNamesShowsEveryLineOfTheUnit(t *testing.T) {
+	ctx, u := context.Background(), testUnit(t, "names")
+	if err := runUnit(ctx, u, nil, []string{"/bin/sh", "-c", "systemd-cat --identifier=own sh -c 'echo said under its own name; sleep 0.3'; exit 1"}); err != nil {
+		t.Fatal(err)
+	}
+	err := Systemd{}.Await(ctx, u, filepath.Join(t.TempDir(), "none.qmp"))
+	_, command, _ := strings.Cut(fmt.Sprint(err), "(")
+	command, _, named := strings.Cut(command, " says more)")
+	if !named {
+		t.Fatalf("no command in %v", err)
+	}
+	// A line written from outside the unit, as the journal keeps one whose process ended before it was read.
+	line := exec.Command("systemd-cat", "--identifier="+u)
+	line.Stdin = strings.NewReader("the lost cause\n")
+	if out, err := line.CombinedOutput(); err != nil {
+		t.Fatalf("systemd-cat: %v: %s", err, out)
+	}
+	var out []byte
+	for deadline := time.Now().Add(5 * time.Second); !strings.Contains(string(out), "the lost cause") && time.Now().Before(deadline); time.Sleep(awaitPoll) {
+		out, _ = exec.Command("sh", "-c", command+" --no-pager").CombinedOutput()
+	}
+	for _, want := range []string{"the lost cause", "said under its own name", "Failed with result"} {
+		if !strings.Contains(string(out), want) {
+			t.Errorf("%s lacks %q: %s", command, want, out)
+		}
+	}
+}
+
+func TestAServersUnitMarksItsJournalLinesWithItsName(t *testing.T) {
+	ctx, u := context.Background(), testUnit(t, "marks")
+	if err := runUnit(ctx, u, nil, []string{"/bin/sh", "-c", "echo the cause >&2; exit 1"}); err != nil {
+		t.Fatal(err)
+	}
+	var out []byte
+	for deadline := time.Now().Add(5 * time.Second); len(out) == 0 && time.Now().Before(deadline); time.Sleep(awaitPoll) {
+		out, _ = exec.Command("journalctl", "--user", "--quiet", "--no-pager", "--output=cat", "SYSLOG_IDENTIFIER="+u).Output()
+	}
+	if string(out) != "the cause\n" {
+		t.Fatalf("the lines marked %s: %q", u, out)
 	}
 }
 
