@@ -89,6 +89,7 @@ The proof reads structure. It doesn't show that the firmware will start the good
 **It is refused while something on it is in use:** mounted, swapped to or held open. The kernel's stack in sysfs, from the drive and its partitions upwards, shows what is on it. Mounts come from `/proc/self/mountinfo`, swaps from `/proc/swaps`, and the open count of each mapping from `dmsetup`. A holder of a kind that the command doesn't know counts as in use.
 
 - **The run without `--apply` lists what will be erased:** each partition with its size and signatures, and each array and volume that runs on it. This is information. It adds that content without a signature can't be shown.
+- **A program that has the bare drive or a partition open without a mount isn't seen,** and the drive is erased. Shown in a VM. The platform's VMs are on LVM volumes, which are seen. A look through `/proc` could refuse a good drive that a monitoring tool holds open.
 - **Running isn't in use.** Arrays and volume groups can come up from a used drive by themselves. Those are stopped, and erased.
 - **What an earlier run did is set aside.** On a drive with the computed table, a partition that is in the same array as its partner on the good drive is this command's work, copied or not. That partition and everything on its array are never erased.
 - **LVM is never asked.** It would look at every drive, also a failing one. `dmsetup remove` stops a volume from what sysfs shows, the topmost first. Shown in a VM.
