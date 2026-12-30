@@ -23,7 +23,7 @@ type File struct {
 	err  error
 }
 
-// Node is a value in a File. A nil Node is one that is not there, and every method takes it.
+// Node is a value in a File, good until a change replaces or removes it. A nil Node is one that is not there.
 type Node struct {
 	file   *File
 	raw    *yaml.Node // as it stands in parent, an alias included
@@ -88,8 +88,9 @@ func (f *File) Bytes() ([]byte, error) {
 		return nil, err
 	}
 	for _, doc := range f.docs {
-		uncomment(doc)
-		if err := dumper.Dump(doc); err != nil {
+		out := clone(doc, map[*yaml.Node]*yaml.Node{})
+		uncomment(out)
+		if err := dumper.Dump(out); err != nil {
 			return nil, err
 		}
 	}
@@ -120,6 +121,20 @@ func (f *File) readsBack(text []byte) error {
 		return errors.New("the changed YAML reads back as other data")
 	}
 	return nil
+}
+
+// clone copies n for the dumper, which rewrites the nodes it is given.
+func clone(n *yaml.Node, copies map[*yaml.Node]*yaml.Node) *yaml.Node {
+	c := *n
+	copies[n] = &c
+	c.Content = make([]*yaml.Node, len(n.Content))
+	for i, child := range n.Content {
+		c.Content[i] = clone(child, copies)
+	}
+	if target, ok := copies[n.Alias]; ok {
+		c.Alias = target
+	}
+	return &c
 }
 
 // uncomment drops a key's line comment before an empty map or list, which the dumper would put between the two.
@@ -258,13 +273,9 @@ func (n *Node) make(keys []string, override bool) *Node {
 			at = &Node{at.file, m.Content[i+1], m, at.inside()}
 			continue
 		}
-		if v := merged(m, key); v != nil {
-			if override && depth == len(keys)-1 {
-				// The key of its own takes the place of the merged one.
-			} else {
-				at = &Node{at.file, v, m, true}
-				continue
-			}
+		if v := merged(m, key); v != nil && !(override && depth == len(keys)-1) {
+			at = &Node{at.file, v, m, true}
+			continue
 		}
 		switch {
 		case at.inside():
@@ -285,6 +296,10 @@ func (n *Node) make(keys []string, override bool) *Node {
 }
 
 func (f *File) node(value any) *yaml.Node {
+	if _, ok := value.(*Node); ok {
+		f.fail(errors.New("a Node is not a value: decode it first"))
+		return nil
+	}
 	var v yaml.Node
 	if err := v.Dump(value, options); err != nil {
 		f.fail(err)

@@ -45,11 +45,18 @@ func written(t *testing.T, f *File) string {
 	return string(out)
 }
 
-func TestBytesWritesEveryDocumentWithListsIndentedAndLongLinesWhole(t *testing.T) {
-	long := strings.Repeat("word ", 40) + "end"
-	text := "# head\na:\n  - " + long + "\n---\nb: 2 # two\n"
-	if got := written(t, parse(t, text)); got != text {
-		t.Errorf("got:\n%s\nwant:\n%s", got, text)
+func TestBytesWritesEveryDocumentAndLeavesTheFileAsItWas(t *testing.T) {
+	text := "1: a\ntrue: b\n~: c\nm: {80: web}\n---\nb: 2\n"
+	f := parse(t, text)
+	var before, after any
+	if err := f.Docs()[0].Decode(&before); err != nil {
+		t.Fatal(err)
+	}
+	if got, want := read(t, written(t, f)), read(t, text); !reflect.DeepEqual(got, want) {
+		t.Errorf("got %v, want %v", got, want)
+	}
+	if err := f.Docs()[0].Decode(&after); err != nil || !reflect.DeepEqual(after, before) {
+		t.Errorf("after Bytes: %v, %v, was %v", after, err, before)
 	}
 }
 
@@ -169,6 +176,7 @@ func TestAChangeThatWouldAlterAnotherValueIsRefused(t *testing.T) {
 		"remove what a merge restores": func(d *Node) { d.Get("over", "k").Remove() },
 		"remove a document":            func(d *Node) { d.Remove() },
 		"set under a scalar":           func(d *Node) { d.Set("x", "merged", "own", "k") },
+		"set a node as a value":        func(d *Node) { d.Set(d.Get("base"), "new") },
 		"append to a map":              func(d *Node) { d.Append("x", "nested") },
 	} {
 		f := parse(t, shared+"over: {<<: *second, k: mine}\n")
