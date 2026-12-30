@@ -1,5 +1,16 @@
 # Decisions
 
+## The order
+
+### The plan waits for the CLI's facade
+
+- **Decided (maintainer, 2026-12-30):** the general plan is written now, and nothing is specified or built until [#1834](https://github.com/a-h-i/autark8s/issues/1834) is complete.
+- **Why:** the facade changes how every command reads, checks and writes a project's files. Commands built before it would be rewritten.
+
+### A walk of the runbooks closes the work
+
+- **Decided (maintainer, 2026-12-30):** the last iteration walks the runbooks, checks that they are consistent, and reworks or adds commands where that makes them more convenient for an adopter.
+
 ## The commands
 
 ### `take` and `decrypt` are in the first version

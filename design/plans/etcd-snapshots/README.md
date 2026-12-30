@@ -6,8 +6,11 @@ A plan, not a description of the repo: it holds what is not built yet.
 
 **Tracked by:** [#1029](https://github.com/a-h-i/autark8s/issues/1029).
 
-| File                         | Holds                                                      |
-| ---------------------------- | ---------------------------------------------------------- |
-| [outline.md](outline.md)     | What is wanted and why                                     |
-| [decisions.md](decisions.md) | What was decided, why, and what was rejected               |
-| [findings.md](findings.md)   | What `talosctl`, `talos-backup` and Talos do, with sources |
+**On hold** until the CLI's YAML layer and facade are complete ([#1834](https://github.com/a-h-i/autark8s/issues/1834)).
+
+| File                         | Holds                                                                    |
+| ---------------------------- | ------------------------------------------------------------------------ |
+| [outline.md](outline.md)     | What is wanted and why                                                   |
+| [design.md](design.md)       | The general plan: the parts, the iterations, what is still to be settled |
+| [decisions.md](decisions.md) | What was decided, why, and what was rejected                             |
+| [findings.md](findings.md)   | What `talosctl`, `talos-backup` and Talos do, with sources               |
