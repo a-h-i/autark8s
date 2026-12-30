@@ -6,4 +6,4 @@ custom:
   Title: |-
     A topology file with a broken second document or an anchored key is now refused.
   Action: |-
-    Remove what follows the first document, or the anchor on the key.
+    Remove the second document, or the anchor on the key. Remove or correct a key that is not text.
