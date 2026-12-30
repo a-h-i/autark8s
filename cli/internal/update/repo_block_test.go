@@ -44,7 +44,10 @@ func v010Repo(t *testing.T, data ...string) string {
 func TestTheUpdateMovesTheRepositoryIntoTheProjectFile(t *testing.T) {
 	t.Parallel()
 	root := v010Repo(t, "REPO_URL: https://github.com/o/p", "REPO_SYNC_URL: ssh://git@github.com/o/p")
-	toV020(t, root)
+	out := toV020(t, root)
+	if want := "wrote " + repoVarsPath + " anew from repo.url in autark8s.yaml: what was added by hand is not kept; the earlier text is in git only if it was committed\n"; !strings.Contains(out, want) {
+		t.Errorf("no %q in:\n%s", want, out)
+	}
 	settings := read(t, root, "autark8s.yaml")
 	for _, want := range []string{"\nrepo:\n  url: ssh://git@github.com/o/p\n", "\n# repo.url: ", "\n# repo.known_hosts: "} {
 		if strings.Count(settings, want) != 1 {
