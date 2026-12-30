@@ -7,6 +7,7 @@ package kustomization
 import (
 	"errors"
 	"fmt"
+	"maps"
 	"os"
 	"path"
 	"path/filepath"
@@ -70,21 +71,28 @@ func Add(path string, edits []Entry) (int, error) {
 		if err != nil {
 			return false, err
 		}
-		for _, e := range edits {
-			list, err := listOf(root, path, e)
-			if err != nil {
-				return false, err
-			}
-			if hasEntry(list, e) {
-				continue
-			}
-			list.Style = 0
-			list.Content = append(list.Content, newEntry(e))
-			added++
-		}
-		return added > 0, nil
+		added, err = AddTo(root, path, edits)
+		return added > 0, err
 	})
 	return added, err
+}
+
+// AddTo is Add for the kustomization root, read from the file at path.
+func AddTo(root *yaml.Node, path string, edits []Entry) (int, error) {
+	added := 0
+	for _, e := range edits {
+		list, err := listOf(root, path, e)
+		if err != nil {
+			return added, err
+		}
+		if hasEntry(list, e) {
+			continue
+		}
+		list.Style = 0
+		list.Content = append(list.Content, newEntry(e))
+		added++
+	}
+	return added, nil
 }
 
 // Remove takes the entries out of their lists, in one write: each with its comment, and a list's key once the list is empty.
@@ -94,14 +102,19 @@ func Remove(file string, entries ...Entry) error {
 		if err != nil {
 			return false, err
 		}
-		changed := false
-		for _, e := range entries {
-			if removeEntry(root, e) {
-				changed = true
-			}
-		}
-		return changed, nil
+		return RemoveFrom(root, entries...), nil
 	})
+}
+
+// RemoveFrom is Remove for the kustomization root, and says whether it took anything out.
+func RemoveFrom(root *yaml.Node, entries ...Entry) bool {
+	changed := false
+	for _, e := range entries {
+		if removeEntry(root, e) {
+			changed = true
+		}
+	}
+	return changed
 }
 
 func removeEntry(root *yaml.Node, e Entry) bool {
@@ -199,6 +212,13 @@ func Reaches(folder, part string, skip ...string) (bool, error) {
 func ReachesInto(folder, part string, skip ...string) (bool, error) {
 	is := func(entry string) bool { return strings.Contains("/"+entry+"/", "/autark8s/"+part+"/") }
 	return reaches(folder, is, skip, map[string]bool{})
+}
+
+// Folders are folder and every folder of the project's own that its kustomization takes in, sorted.
+func Folders(folder string) ([]string, error) {
+	seen := map[string]bool{}
+	_, err := reaches(folder, func(string) bool { return false }, nil, seen)
+	return slices.Sorted(maps.Keys(seen)), err
 }
 
 func reaches(folder string, is func(entry string) bool, skip []string, seen map[string]bool) (bool, error) {

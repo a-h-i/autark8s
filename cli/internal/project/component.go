@@ -61,10 +61,6 @@ func AddComponent(root, cluster, name string) (Added, error) {
 	if err := checkFits(root, cluster, c); err != nil {
 		return Added{}, err
 	}
-	clusters, err := topology.Clusters(root)
-	if err != nil {
-		return Added{}, err
-	}
 	if name == "app:lgtm" {
 		if err := topology.CheckFiles(root, topology.ClusterKind); err != nil {
 			return Added{}, err
@@ -84,7 +80,7 @@ func AddComponent(root, cluster, name string) (Added, error) {
 			return Added{}, err
 		}
 	}
-	about := component.Project{Cluster: cluster, Clusters: clusters}
+	about := component.Project{Cluster: cluster}
 	var added Added
 	for _, starter := range c.Starters {
 		folder := filepath.Join(dir, filepath.FromSlash(starter.To))

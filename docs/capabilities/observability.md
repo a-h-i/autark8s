@@ -6,7 +6,7 @@ See every cluster's and every host's metrics, logs and traces in one Grafana, wi
 
 - [Mimir](https://grafana.com/oss/mimir/), [Loki](https://grafana.com/oss/loki/) and [Tempo](https://grafana.com/oss/tempo/). They store the metrics, logs and traces, in an object store.
 - [Grafana](https://grafana.com/oss/grafana/). It shows them, with the platform's dashboards.
-- [Alertmanager](https://prometheus.io/docs/alerting/latest/alertmanager/). It sends the alerts, to Slack by default.
+- [Alertmanager](https://prometheus.io/docs/alerting/latest/alertmanager/). It sends the alerts where you say, with Slack built in.
 - [Alloy](https://grafana.com/docs/alloy/latest/). It collects on every cluster and every host, and sends to the stack.
 
 **Optional:** [Radar](https://radarhq.io), a web view of a cluster: what is broken, why, and what changed. It reads the stack's metrics, so it runs on the cluster that holds the stack.
@@ -20,12 +20,12 @@ See every cluster's and every host's metrics, logs and traces in one Grafana, wi
 - [DNS and certificates](dns-and-certificates.md), with the shared Gateway, and volumes, from a [data disk](../project/topology.md) on a node of the cluster that holds the stack (step 1);
 - an S3-compatible object store, with three buckets (step 2);
 - an OpenID Connect provider, for signing in to Grafana, and Radar if you add it (step 3);
-- somewhere to send the alerts, a Slack workspace by default, and a dead man's switch service that notices when they stop (step 4).
+- a dead man's switch service that notices when the alerts stop, and, to be sent them, somewhere they can go: Slack is built in and optional (step 4).
 
 ## How it works
 
 - **The ingest** is the one address everything sends to. The project states it in `observability.ingest` of `autark8s.yaml` ([Project settings](../project/settings.md#observabilityingest)), and each cluster's Alloy follows from it. The observability cluster's listener and certificate take its host, which has to be a name the cluster writes ([DNS and certificates](dns-and-certificates.md)).
-- **Tenants:** each cluster is a tenant, named after it, and the hosts share the tenant `hosts`. A tenant has its own alerts, sent to its own receiver: a Slack channel by default.
+- **Tenants:** each cluster is a tenant, named after it, and the hosts share the tenant `hosts`. A tenant has its own alerts, sent to its own receiver once you give it one, such as a Slack channel.
 - **A tenant may hold 150,000 series,** Mimir's default. Past it, Mimir drops the tenant's new series and the writer sees no error. `MimirTenantNearSeriesLimit` warns at 80% for 15 minutes. A cluster whose pods come and go, such as CI runners, makes new series with each pod. To raise one tenant's limit, add a patch of Mimir's `HelmRelease` to `patches` in the observability cluster's `apps/lgtm/kustomization.yaml`:
 
   ```yaml
@@ -57,7 +57,7 @@ autark8s observability set --cluster <cluster>
 autark8s cluster component add <cluster> app:lgtm
 ```
 
-`observability set` gives the cluster an Alloy that writes to the stores beside it, and gives each other cluster one that sends here, with a password it makes (step 6).
+`observability set` gives each other cluster an Alloy that sends here, with a password it makes (step 6). This cluster gets its own Alloy, which writes to the stores beside it, with `app:lgtm`.
 
 Radar is optional. To add it:
 
@@ -65,7 +65,9 @@ Radar is optional. To add it:
 autark8s cluster component add <cluster> app:radar
 ```
 
-`app:lgtm` writes the stack's folder, `kubernetes/<cluster>/apps/lgtm/`, with a tenant for each cluster the project has at that moment and one for the hosts. It prints every file to add and every value to change; the steps below go through them. [Adding an observability tenant](../runbooks/add-an-observability-tenant.md) covers a cluster that comes later.
+`app:lgtm` writes the stack's folder, `kubernetes/<cluster>/apps/lgtm/`, and the cluster's own Alloy, which waits for the stack. It prints every file to add and every value to change; the steps below go through them.
+
+The tenants are derived in `apps/lgtm/generated/`: the cluster itself, each cluster that sends signals, and the hosts, each with an Alertmanager config and its place in Grafana. Every command that writes a cluster's files keeps that folder in line, so a cluster that comes later needs no edit here. [Adding an observability tenant](../runbooks/add-an-observability-tenant.md) has the rest of its setup, a writer from another project, and what to do when a tenant goes.
 
 Every Secret below is made the same way: `autark8s secret new --k8s-secret <namespace>/<name> <file> <key>...` writes the file with empty values, and the `sops edit` command it prints fills them in.
 
@@ -86,7 +88,7 @@ By default, Grafana and Radar sign people in only through your OpenID Connect pr
 2. In `kubernetes/settings/operator-oidc-vars.yaml`, set the issuer and its host, the client IDs, and the provider's three endpoints for Grafana. The issuer, the claims and the prefix must equal `talos/oidc.yaml` ([Talos](../project/talos.md#oidcyaml-sign-in-to-the-api-servers)); the `operator-oidc-vars` check holds them equal.
 3. Write each client's secret, with the key `client-secret`: the Secret `lgtm/grafana-oidc` in `apps/lgtm/grafana-oidc.sops.yaml`, and for Radar `radar/radar-oidc` in `apps/radar/radar-oidc.sops.yaml`.
 
-Flux's variables don't reach a patch of Grafana's values: its `HelmRelease` opts out of substitution, because Grafana expands the `${...}` in its provisioning files itself. A `${GRAFANA_OIDC_CLIENT_ID}` written in `grafana-patch.yaml` stays as it is, and sign-in then fails on an empty client ID. Write the value out in the patch, or set it as an environment variable in the ConfigMap `grafana-settings`, which is substituted.
+Flux's variables don't reach a patch of Grafana's values: its `HelmRelease` opts out of substitution, because Grafana expands the `${...}` in its provisioning files itself. A `${GRAFANA_OIDC_CLIENT_ID}` written in a patch of your own stays as it is, and sign-in then fails on an empty client ID. Write the value out in the patch, or set it as an environment variable in the ConfigMap `grafana-settings`, which is substituted.
 
 The group `admin` is Admin in Grafana and `developer` is Viewer; no one else signs in. In the clusters the same two groups are cluster-admin and read-only, and Radar acts as the person ([design/sign-in-and-roles.md](../../design/sign-in-and-roles.md)).
 
@@ -94,8 +96,17 @@ To turn on Grafana's own admin login, for example before the provider works or w
 
 ## 4. Alert delivery
 
-- **Where alerts go:** each tenant's routing is a starter file, `apps/lgtm/alertmanager/<tenant>.yaml`, yours to change. It sends to Slack by default; Alertmanager's other receivers, such as email, PagerDuty or a webhook, can take its place there, with the receiver's host in `alertmanager-egress.yaml`.
-- **Slack:** each tenant posts to its own incoming webhook. The Secret `lgtm/alertmanager-slack`, in `alertmanager-slack.sops.yaml`, has one key per tenant, with the webhook's URL.
+- **With no destination, alerts show in Grafana and are sent nowhere.** That is how each tenant starts.
+- **Slack:** each tenant posts to its own incoming webhook. The Secret `lgtm/alertmanager-slack` has one key per tenant, with the webhook's URL. Make the file with the tenants you want to hear from, fill it in, and sync:
+
+  ```sh
+  autark8s secret new --k8s-secret lgtm/alertmanager-slack kubernetes/<cluster>/apps/lgtm/alertmanager-slack.sops.yaml <tenant>...
+  autark8s cluster sync <cluster>
+  ```
+
+  Sync lists the file and sends a tenant's alerts there once its key has a value. It names a key that is empty and one that is no tenant's.
+
+- **Anything else:** a file `apps/lgtm/alertmanager/<tenant>.yaml` is that tenant's own config, and takes the place of the derived one. Alertmanager's other receivers, such as email, PagerDuty or a webhook, go there, with the receiver's host in `alertmanager-egress.yaml`. Copy `generated/alertmanager/<tenant>.yaml` to start from, and sync after a change. The ingest cluster's own config must keep the route of `Watchdog`.
 - **The dead man's switch:** the Watchdog alert pings a URL at a service that notifies you when the pings stop, so a silent Alertmanager is noticed. The Secret `lgtm/alertmanager-dead-mans-switch` has the key `url`. Write that URL's host into `alertmanager-egress.yaml`, which lets Alertmanager reach it.
 
 ## 5. The ingest's users
@@ -106,7 +117,7 @@ The ingest accepts one user per tenant, with the password that tenant's Alloy se
 - **Changing it needs an admin's key.** A command without one that made a password says so, and `autark8s cluster sync <cluster>` of the ingest's cluster brings in every writer.
 - **The list follows the writer's file.** To change a password, put a random one there with `sops edit`, such as `openssl rand -hex 32` prints, and sync the ingest's cluster. Never one you thought up: the list holds a fast, unsalted hash, which gives such a password away to whoever reads the list.
 - **A line a person added stays,** such as one for a writer from another project. Make it with `htpasswd -s -n <tenant>`, which asks for the password, a random one too, and prints the line.
-- **A cluster that is gone keeps its line,** and its password is accepted until you take the line out.
+- **A cluster that is gone keeps its line,** and its password is accepted until you take the line out ([Remove a tenant](../runbooks/add-an-observability-tenant.md#remove-a-tenant)).
 
 ## 6. What sends to the ingest
 
@@ -119,7 +130,7 @@ autark8s cluster sync <cluster>
 ```
 
 - **The user** is the cluster's name, which the ingest takes as its tenant, and the password is random. A password that is there is kept.
-- **A credential with another user** is left alone, and so is that user's line in the list. The sync says so. When another writer has the same user, a command that would replace the line stops, changes nothing and names both files: give each its own user.
+- **A credential with another user** is left alone, and so is that user's line in the list. Its alerts are the tenant's of that user. When that is no tenant yet, neither a cluster that sends signals nor `hosts`, it needs a config of its own, `apps/lgtm/alertmanager/<user>.yaml`, and the sync says so. When another writer has the same user, a command that would replace the line stops, changes nothing and names both files: give each its own user.
 - **For an ingest outside the project** the password comes from whoever runs it, and the cluster runs no Alloy until you put it in. Make the file, fill it in with the `sops edit` command it prints, and sync:
 
   ```sh
@@ -130,7 +141,7 @@ autark8s cluster sync <cluster>
 - **`autark8s check` fails** on a cluster that sends to the project's own ingest and has no password.
 - **No cluster is named `hosts`:** it is the user of all hosts.
 - **What it sends** is what its topology file lists in [`telemetry.signals`](../project/topology.md#telemetrysignals-what-a-cluster-sends). `autark8s cluster add` writes `metrics`, `logs` and `audit`; add `traces` for a cluster whose apps send them, with `autark8s cluster signal add <cluster> traces`. `autark8s cluster signal remove` takes a signal out, and `autark8s cluster signal list` shows what each cluster sends, or why it sends nothing.
-- **Without its last signal** a cluster runs no Alloy, and its alert rules are no longer synced. On the ingest's own cluster that goes for the hosts' alert rules too.
+- **Without its last signal** a cluster runs no Alloy, its alert rules are no longer synced, and it is no tenant any more. On the ingest's own cluster that goes for the hosts' alert rules too.
 - **An addition of the cluster's own,** such as a `metrics-drop.alloy`, goes in its `controllers/kustomization.yaml` and applies over what sync writes. Take it out before you take the cluster's Alloy away, and a `traces-drop.alloy` before you remove `traces`: the commands stop and name it. They see a traces filter in a file of the cluster's own; `autark8s check` finds the rest, such as one in a patch.
 - **A cluster with a writer of its own** lists the platform's Alloy itself, `../../autark8s/controllers/alloy` and its components, in `controllers/kustomization.yaml`. Sync then writes none for it, and says so.
 

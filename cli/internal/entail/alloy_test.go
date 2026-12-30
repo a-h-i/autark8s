@@ -34,6 +34,23 @@ func withIngest(t *testing.T, ingest string) string {
 	return root
 }
 
+// runsLGTM gives the cluster t the platform's LGTM.
+func runsLGTM(t *testing.T, root string) {
+	t.Helper()
+	write(t, root, "kubernetes/t/apps/kustomization.yaml", "kind: Kustomization\nresources: [lgtm]\n")
+	write(t, root, "kubernetes/t/apps/lgtm/kustomization.yaml", "kind: Kustomization\nresources: [../../../autark8s/apps/lgtm]\n")
+}
+
+// sendingOut is a project whose cluster t sends to an ingest outside it, with its credential.
+func sendingOut(t *testing.T) string {
+	t.Helper()
+	root := withIngest(t, "{ url: https://x.example.com }")
+	write(t, root, credentialPath, credential)
+	return root
+}
+
+const credential = "kind: Secret\nmetadata: { name: alloy-ingest, namespace: alloy }\nstringData: { username: \"ENC[t]\", password: \"ENC[p]\" }\n"
+
 func state(t *testing.T, root, ingest string) {
 	t.Helper()
 	section := ""
@@ -76,28 +93,33 @@ func TestAClustersAlloyFollowsTheIngest(t *testing.T) {
 	for name, c := range map[string]struct {
 		ingest, signals string
 		credential      bool
+		lgtm            bool
 		want            []string
 		says            Alloy
 	}{
-		"no ingest":                          {"", "", true, nil, Alloy{}},
-		"the ingest's own cluster":           {"{ cluster: t }", "", false, local, Alloy{}},
-		"the ingest's own, with an address":  {"{ cluster: t, url: https://x.example.com }", "", true, local, Alloy{}},
-		"another, with its credential":       {"{ url: https://x.example.com }", "", true, remote, Alloy{}},
-		"another, without":                   {"{ url: https://x.example.com }", "", false, nil, Alloy{Lacks: credentialPath}},
-		"the ingest's cluster is not there":  {"{ cluster: later }", "", true, remote, Alloy{NoCluster: "later"}},
-		"two signals":                        {"{ cluster: t }", "[logs, metrics]", false, []string{"alloy", "alloy/signals/metrics", "alloy/signals/logs", "alloy/write/local"}, Alloy{}},
-		"traces too":                         {"{ url: https://x.example.com }", "[metrics, logs, audit, traces]", true, slices.Insert(slices.Clone(remote), 4, "alloy/signals/traces"), Alloy{}},
-		"no signal":                          {"{ url: https://x.example.com }", "[]", true, nil, Alloy{}},
-		"no signal, the ingest's own":        {"{ cluster: t }", "[]", false, nil, Alloy{}},
-		"no signal and no credential either": {"{ url: https://x.example.com }", "[]", false, nil, Alloy{}},
+		"no ingest":                          {"", "", true, false, nil, Alloy{}},
+		"the ingest's own cluster":           {"{ cluster: t }", "", false, true, local, Alloy{}},
+		"the ingest's own, before LGTM":      {"{ cluster: t }", "", false, false, nil, Alloy{NoLGTM: true}},
+		"the ingest's own, with an address":  {"{ cluster: t, url: https://x.example.com }", "", true, true, local, Alloy{}},
+		"another, with its credential":       {"{ url: https://x.example.com }", "", true, false, remote, Alloy{}},
+		"another, without":                   {"{ url: https://x.example.com }", "", false, false, nil, Alloy{Lacks: credentialPath}},
+		"the ingest's cluster is not there":  {"{ cluster: later }", "", true, false, remote, Alloy{NoCluster: "later"}},
+		"two signals":                        {"{ cluster: t }", "[logs, metrics]", false, true, []string{"alloy", "alloy/signals/metrics", "alloy/signals/logs", "alloy/write/local"}, Alloy{}},
+		"traces too":                         {"{ url: https://x.example.com }", "[metrics, logs, audit, traces]", true, false, slices.Insert(slices.Clone(remote), 4, "alloy/signals/traces"), Alloy{}},
+		"no signal":                          {"{ url: https://x.example.com }", "[]", true, false, nil, Alloy{}},
+		"no signal, the ingest's own":        {"{ cluster: t }", "[]", false, false, nil, Alloy{}},
+		"no signal and no credential either": {"{ url: https://x.example.com }", "[]", false, false, nil, Alloy{}},
 	} {
 		t.Run(name, func(t *testing.T) {
 			root := withIngest(t, c.ingest)
 			if c.signals != "" {
 				sends(t, root, c.signals)
 			}
+			if c.lgtm {
+				runsLGTM(t, root)
+			}
 			if c.credential {
-				write(t, root, credentialPath, "kind: Secret\nmetadata: { name: alloy-ingest, namespace: alloy }\nstringData: { username: \"ENC[t]\", password: \"ENC[p]\" }\n")
+				write(t, root, credentialPath, credential)
 			}
 			if p := sync(t, root); p.Alloy != c.says {
 				t.Errorf("says %+v, want %+v", p.Alloy, c.says)
@@ -219,17 +241,24 @@ func TestAClustersOwnAdditionsKeepItsAlloy(t *testing.T) {
 		"a folder that takes itself in":           {"resources:\n  - drop\n", map[string]string{"kustomization.yaml": "resources: [../drop]\n"}, ""},
 	} {
 		t.Run(name, func(t *testing.T) {
-			root := withIngest(t, "{ cluster: t }")
+			root := sendingOut(t)
 			write(t, root, ownFile, "kind: Kustomization\n"+c.own)
 			for f, text := range c.files {
 				write(t, root, filterFolder+f, text)
 			}
 			sync(t, root)
 			for why, lose := range map[string]func(){
-				"no ingest":     func() { state(t, root, "") },
-				"no credential": func() { state(t, root, "{ url: https://x.example.com }") },
-				"no signal":     func() { state(t, root, "{ cluster: t }"); sends(t, root, "[]") },
+				"no ingest": func() { state(t, root, "") },
+				"no credential": func() {
+					if err := os.Remove(filepath.Join(root, credentialPath)); err != nil {
+						t.Fatal(err)
+					}
+				},
+				"no LGTM":   func() { state(t, root, "{ cluster: t }") },
+				"no signal": func() { sends(t, root, "[]") },
 			} {
+				state(t, root, "{ url: https://x.example.com }")
+				write(t, root, credentialPath, credential)
 				lose()
 				_, err := For(root, "t", nil)
 				if c.names == "" {
@@ -270,7 +299,7 @@ func TestAClustersOwnTracesFilterKeepsItsTraces(t *testing.T) {
 		"a component that is not there":    {inDrop, nil, ""},
 	} {
 		t.Run(name, func(t *testing.T) {
-			root := withIngest(t, "{ cluster: t }")
+			root := sendingOut(t)
 			write(t, root, ownFile, "kind: Kustomization\n"+c.own)
 			for f, text := range c.files {
 				write(t, root, filterFolder+f, text)
@@ -333,7 +362,7 @@ func TestTheIngestStaysWhileAnyClusterAddsToAlloy(t *testing.T) {
 
 func TestAnObjectForAlloyInAnotherLayerIsAnAddition(t *testing.T) {
 	for _, layer := range []string{"configs", "apps"} {
-		root := withIngest(t, "{ cluster: t }")
+		root := sendingOut(t)
 		sync(t, root)
 		folder := "kubernetes/t/" + layer + "/"
 		write(t, root, folder+"kustomization.yaml", "kind: Kustomization\nresources: [policy.yaml]\n")
@@ -373,10 +402,9 @@ func TestAPlatformPartInTheClustersOwnFileGetsNoSecondOne(t *testing.T) {
 			t.Errorf("%s: says %+v, generated:\n%s", part, p.Alloy, read(t, root, generatedFile))
 		}
 
-		derived := withIngest(t, "{ cluster: t }")
+		derived := sendingOut(t)
 		sync(t, derived)
 		write(t, derived, ownFile, own)
-		write(t, derived, "kubernetes/t/controllers/alloy/alloy-ingest.sops.yaml", "kind: Secret\n")
 		if _, err := For(derived, "t", nil); err == nil || !strings.Contains(err.Error(), part) || !strings.Contains(err.Error(), "cluster t") {
 			t.Errorf("%s beside a derived Alloy: %v", part, err)
 		}

@@ -1,4 +1,4 @@
-# Tenant observability's alerts, to its Slack channel. Watchdog always fires;
+# Tenant obs's alerts, to its Slack channel. Watchdog always fires;
 # the dead man's switch notifies when it stops arriving.
 route:
   receiver: slack
@@ -15,9 +15,9 @@ route:
 receivers:
   - name: slack
     slack_configs:
-      - api_url_file: /etc/mimir/alertmanager-slack/observability
+      - api_url_file: /etc/mimir/alertmanager-slack/obs
         send_resolved: true
-        title: '[observability] {{ template "slack.default.title" . }}'
+        title: '[obs] {{ template "slack.default.title" . }}'
         text: |-
           {{ range .Alerts -}}
           {{ with .Annotations.summary }}*{{ . }}*{{ "\n" }}{{ end -}}

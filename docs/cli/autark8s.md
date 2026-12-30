@@ -396,6 +396,8 @@ Adds the component's entries to the cluster's `kustomization.yaml` files under `
 
 Secrets are not written: the command says which files to add and which values to change. The exception is the list of users that the ingest accepts, which comes with `app:lgtm`: it has every cluster and the hosts that have a password already.
 
+With `app:lgtm` the command also writes the files that follow from it, as `autark8s cluster sync <cluster> --files-only` does: the cluster's own Alloy, and what the ingest knows of its tenants, in `apps/lgtm/generated/`.
+
 Components:
 
 - `app:arc-runners`: GitHub Actions runner scale sets, a lite and a heavy one

@@ -95,8 +95,7 @@ Where the ingest is a cluster of the project, both sides of a password are files
 - **`cluster sync --check` fails on a cluster without a password,** and can't see a list that is behind, because it runs without a key.
 - **No command prints a password** or its hash.
 - **An ingest outside the project keeps its passwords by hand:** they are issued there, and the project has no file of the receiver.
-- **A cluster whose password is made is pointed at the runbook** while the ingest has no Alertmanager config for it: such a tenant's alerts are lost with no word.
-- **A cluster that is gone keeps its line** until a person takes it out.
+- **A cluster that is gone keeps its line** until a person takes it out: no file says that the line isn't a writer's from another project.
 - **Rejected: one command that makes every password,** one more thing to run. **Rejected: every password derived from one project secret,** whose rotation would rotate every tenant.
 - **Rotation has no command.** It has an order of its own between writer and ingest, and a cluster's Alloy reads its password when it starts.
 
@@ -118,6 +117,25 @@ Where the ingest is a cluster of the project, both sides of a password are files
 - **A cluster can drop more of its own.** The metrics and traces components each ship a file of drop rules that drops nothing: `metrics-drop.alloy` for per-pod series, `traces-drop.alloy` for spans. A cluster replaces either with its own file, in a component listed after the signal's.
   - The example: `ci` keeps only a few series of its runner pods, since each runs one job and goes (`examples/reference/kubernetes/ci/controllers/alloy-metrics-drop/`).
 
+### The ingest's tenants
+
+The ingest's cluster has to know its tenants: Mimir takes an Alertmanager config per tenant, and Grafana a list of them and a data source for each. `autark8s cluster sync` and every other command that writes a cluster's files derive all of it into `apps/lgtm/generated/` of the ingest's cluster, a Kustomize component that the cluster's own kustomization lists.
+
+- **The tenants are** the ingest's cluster, each cluster that states signals, the hosts, and each name with a config of its own in `apps/lgtm/alertmanager/`. The last is how a writer from another project becomes one.
+- **Any cluster's sync brings the whole folder in line,** so two branches can only conflict in derived files, which a sync settles.
+- **A person's config wins,** and is copied as it is, so a tenant has one config and never a merge of two.
+- **A tenant without a destination gets a config that sends nowhere.** Without any config Mimir tries to store its fallback config for the tenant, which our read-only config storage refuses. The tenant then has no Alertmanager, and every notification of its rules fails, which `MimirAlertsNotDelivered` reports as if something were broken.
+- **A new tenant's config takes a minute or two to load** after Flux applies it. An alert sent before that is refused and sent again at the next evaluation, and `MimirAlertsNotDelivered` names the tenant for 30 minutes.
+- **A Slack key counts once it has a value.** The config names the key's file, and one that names a missing file is not rendered at all. sops leaves an empty value in clear, so the command sees it without a key.
+- **It is a component,** so the person's own patches apply after it and win.
+- **The derived data sources are pruned:** Grafana deletes one when its tenant goes.
+- **A tenant that goes is named, and nothing stored is deleted.** Its rules stay in Mimir and Loki until a person deletes them.
+- **A project that still makes the configs' ConfigMap itself is refused,** before a command writes a second one of that name.
+- **Rejected: the lists as starter files,** written once. Each new writer needed four edits, and one that was forgotten lost its alerts with no word.
+- **Rejected: a sync that adds what is missing to the person's files.** It never corrects a list, and it edits files a person owns.
+- **Rejected: a config that sends nowhere for a cluster that is gone,** until a person removes it. Something would have to remember a cluster the project no longer has.
+- **Rejected: the ingest is whichever cluster runs LGTM.** A writer may come before LGTM, and an ingest outside the project has no such cluster.
+
 ### What decides a cluster's Alloy
 
 One fact of the project, `observability.ingest`, says where telemetry goes. The cluster's `telemetry.signals` say what it sends. `autark8s cluster sync` derives the rest into `controllers/generated/`, as it does for storage and DNS:
@@ -125,13 +143,15 @@ One fact of the project, `observability.ingest`, says where telemetry goes. The 
 | The cluster                                              | What is derived                                              |
 | -------------------------------------------------------- | ------------------------------------------------------------ |
 | is in a project with no ingest, or states no signals     | no Alloy                                                     |
-| is the ingest's                                          | Alloy, its signals and the local writer                      |
+| is the ingest's, and runs LGTM                           | Alloy, its signals and the local writer                      |
+| is the ingest's, before it runs LGTM                     | no Alloy, and the command names `component add`              |
 | is another, and the ingest is a cluster of the project   | Alloy, its signals, the remote writer and its password       |
 | is another, the ingest is outside, and it has its file   | Alloy, its signals and the remote writer                     |
 | is another, the ingest is outside, without that file     | no Alloy, and the command names the file                     |
 | lists the platform's Alloy itself, in a project with one | nothing: it is the way out for a cluster with its own writer |
 
 - **Why derived, not picked:** Alloy without a writer crash-loops and holds its Flux layer back. A person who picks the writer by hand can write such a cluster; a derived one always has somewhere to send.
+- **The ingest's own Alloy waits for LGTM,** as it has nowhere to write before. Adding LGTM gives it in the same run.
 - **No ingest means no Alloy,** not an Alloy that collects and sends nothing, which would cost memory on every node for nothing anyone can look at.
 - **A missing credential for an ingest outside the project means no Alloy** for the same reason: a pod without its Secret never starts, and the layer never becomes Ready.
 - **The credential's entry is in the cluster's own kustomization,** since `generated/` can't list a file outside its folder. Sync adds the entry and takes it out; the file stays.

@@ -130,6 +130,14 @@ func nameEffects(cmd *cobra.Command, cluster string, files entail.Plan) {
 		fmt.Fprintln(cmd.OutOrStdout(), "  "+volumesWarning)
 	}
 	nameTrustRoots(cmd, cluster, files.TrustRoots)
+	nameTenants(cmd, files)
+}
+
+// nameTenants says which tenants leave the ingest, and what its Slack file leaves to do.
+func nameTenants(cmd *cobra.Command, files entail.Plan) {
+	for _, line := range report.Tenants(files.Tenants) {
+		fmt.Fprintln(cmd.OutOrStdout(), "tenants: "+line)
+	}
 }
 
 // nameUnwritten names each DNS provider that lacks its writer file, and any opted-in ACME issuer waiting on a cluster with no DNS provider.
@@ -214,6 +222,7 @@ func (s sync) run() error {
 	}
 	nameUnwritten(s.cmd, s.cluster, s.files)
 	nameAlloy(s.cmd, s.cluster, s.files)
+	nameTenants(s.cmd, s.files)
 	// This run needs an admin's key, so a list it does not open is worth a line.
 	if p := s.files.Passwords; len(p.Made) == 0 && len(p.Unopened) > 0 && (p.NoList || slices.Contains(p.Unopened, p.List)) {
 		fmt.Fprintln(out, "alloy: "+report.NotCompared(p))

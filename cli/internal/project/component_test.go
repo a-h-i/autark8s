@@ -177,55 +177,6 @@ func TestAnAppGetsItsStarterFolderOnceAndTheClusterOwnsItAfter(t *testing.T) {
 	}
 }
 
-func TestLGTMGetsATenantPerClusterOfTheProjectAndOneForTheHosts(t *testing.T) {
-	root := clusterWithLayers(t, editedKustomization)
-	if err := writeNew(filepath.Join(root, "kubernetes", "a", "apps", "kustomization.yaml"), []byte("apiVersion: kustomize.config.k8s.io/v1beta1\nkind: Kustomization\nresources: []\n")); err != nil {
-		t.Fatal(err)
-	}
-	statesIngest(t, root, Ingest{Cluster: "a"})
-	added, err := AddComponent(root, "a", "app:lgtm")
-	if err != nil {
-		t.Fatal(err)
-	}
-	slack := false
-	for _, s := range added.Secrets {
-		slack = slack || (s.Name == "lgtm/alertmanager-slack" && s.Keys == "a b hosts")
-	}
-	if !slack {
-		t.Errorf("the Slack secret's keys are not the tenants: %+v", added.Secrets)
-	}
-	lgtm := filepath.Join(root, "kubernetes", "a", "apps", "lgtm")
-	read := func(name string) string {
-		raw, err := os.ReadFile(filepath.Join(lgtm, name))
-		if err != nil {
-			t.Fatal(err)
-		}
-		return string(raw)
-	}
-	if list := read("kustomization.yaml"); !strings.Contains(list, "      - alertmanager/a.yaml\n      - alertmanager/b.yaml\n      - alertmanager/hosts.yaml\n") {
-		t.Errorf("the Alertmanager files listed:\n%s", list)
-	}
-	// The cluster that runs LGTM watches the others' silence; they do not.
-	if own, other := read("alertmanager/a.yaml"), read("alertmanager/b.yaml"); !strings.Contains(own, "dead-mans-switch") || strings.Contains(other, "dead-mans-switch") {
-		t.Error("the dead man's switch is not on the LGTM cluster's tenant alone")
-	}
-	if b := read("alertmanager/b.yaml"); !strings.Contains(b, "/etc/mimir/alertmanager-slack/b\n") || !strings.Contains(b, "title: '[b] {{ template") {
-		t.Errorf("tenant b's file:\n%s", b)
-	}
-	grafana := read("grafana-patch.yaml")
-	for _, want := range []string{"OBSERVABILITY_CLUSTER_TENANTS: a|b\n", "uid: alertmanager-hosts\n", "uid: mimir-rules-b\n"} {
-		if !strings.Contains(grafana, want) {
-			t.Errorf("no %q in Grafana's patch", want)
-		}
-	}
-	if strings.Contains(grafana, "mimir-rules-hosts") || strings.Contains(grafana+read("kustomization.yaml"), "forgejo") {
-		t.Error("a rules data source for the hosts, or an example cluster's name")
-	}
-	if _, err := os.Stat(filepath.Join(lgtm, "alertmanager", "TENANT.yaml")); err == nil {
-		t.Error("the template itself was written")
-	}
-}
-
 func TestAClusterThatRenamedItsGatewayFolderStillHasTheGateway(t *testing.T) {
 	root := clusterWithLayers(t, editedKustomization)
 	for _, layer := range []string{"configs", "apps"} {

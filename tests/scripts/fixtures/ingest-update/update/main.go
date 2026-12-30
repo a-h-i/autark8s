@@ -3,7 +3,7 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 // Command update runs this source's `autark8s update` on a project of v0.2.3, to the newest version it has steps for, as if that
-// version were released. It asks nothing of the network. Usage: update <project>
+// version were released. It asks nothing of the network. Usage: update <project> [--continue]
 package main
 
 import (
@@ -69,7 +69,11 @@ func main() {
 	}
 	slices.SortFunc(known, compare)
 	to := known[len(known)-1]
-	err := update.Run(update.Options{
+	run := update.Run
+	if slices.Contains(os.Args[2:], "--continue") {
+		run = update.Continue
+	}
+	err := run(update.Options{
 		Root: os.Args[1], To: to, Build: buildinfo.Parse(to), Out: os.Stdout,
 		Releases: known, Digests: known, Verify: known, Snapshots: update.Registered(),
 		Confirm: func(string) (bool, error) { return false, nil },

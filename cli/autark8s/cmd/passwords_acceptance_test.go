@@ -224,8 +224,7 @@ func (p ingestProject) agree(t *testing.T, asks string, args ...string) (all, be
 	return all, before
 }
 
-// Scenario 1: a new cluster gets its password, and the ingest accepts it. A tenant without an Alertmanager config is pointed at
-// the runbook.
+// Scenario 1: a new cluster gets its password, and the ingest accepts it.
 func TestPasswordsAcceptanceANewClusterIsAccepted(t *testing.T) {
 	project := newPasswordProject(t, "mon", "ci")
 	project.hasReceiver(t, map[string]string{strangersUser: strangersPassword})
@@ -235,36 +234,26 @@ func TestPasswordsAcceptanceANewClusterIsAccepted(t *testing.T) {
 			p.must(t, "secret", "new", "--k8s-secret", "alloy/alloy-ingest", p.credential("ci"), "username", "password")
 		},
 	} {
-		for config, hasConfig := range map[string]bool{"an Alertmanager config": true, "no Alertmanager config": false} {
-			t.Run(state+", "+config, func(t *testing.T) {
-				p := project.copied(t)
-				given(p)
-				if !hasConfig {
-					if err := os.Remove(p.path("kubernetes/mon/apps/lgtm/alertmanager/ci.yaml")); err != nil {
-						t.Fatal(err)
-					}
-				}
-				if out, err := p.says(t, noTerminal(), "cluster", "sync", "ci", "--check"); err == nil || !strings.Contains(out, p.credential("ci")) {
-					t.Errorf("--check does not fail on a writer without a password and name its file: %v\n%s", err, out)
-				}
+		t.Run(state, func(t *testing.T) {
+			p := project.copied(t)
+			given(p)
+			if out, err := p.says(t, noTerminal(), "cluster", "sync", "ci", "--check"); err == nil || !strings.Contains(out, p.credential("ci")) {
+				t.Errorf("--check does not fail on a writer without a password and name its file: %v\n%s", err, out)
+			}
 
-				out, before := p.agree(t, question, "cluster", "sync", "ci")
-				wouldWrite(t, before, p.credential("ci"), ingestList)
-				password := p.passwordOf(t, "ci")
-				isMade(t, "ci", password, out)
-				if user := p.userOf(t, "ci"); user != "ci" {
-					t.Errorf("the credential of ci has the user %q", user)
-				}
-				p.runs(t, "ci", remoteAlloy)
-				p.accepts(t, map[string]string{strangersUser: strangersPassword, "ci": password})
-				if named := strings.Contains(out, tenantRunbook); named == hasConfig {
-					t.Errorf("names the tenant runbook: %v, with an Alertmanager config for ci: %v\n%s", named, hasConfig, out)
-				}
+			out, before := p.agree(t, question, "cluster", "sync", "ci")
+			wouldWrite(t, before, p.credential("ci"), ingestList)
+			password := p.passwordOf(t, "ci")
+			isMade(t, "ci", password, out)
+			if user := p.userOf(t, "ci"); user != "ci" {
+				t.Errorf("the credential of ci has the user %q", user)
+			}
+			p.runs(t, "ci", remoteAlloy)
+			p.accepts(t, map[string]string{strangersUser: strangersPassword, "ci": password})
 
-				p.must(t, "cluster", "sync", "ci", "--check")
-				p.unchanged(t, func() { p.must(t, "cluster", "sync", "ci", "--apply") })
-			})
-		}
+			p.must(t, "cluster", "sync", "ci", "--check")
+			p.unchanged(t, func() { p.must(t, "cluster", "sync", "ci", "--apply") })
+		})
 	}
 }
 
