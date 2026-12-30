@@ -5,8 +5,6 @@
 package host
 
 import (
-	"io"
-
 	"github.com/spf13/cobra"
 
 	"github.com/a-h-i/autark8s/cli/autark8s/cmd/completion"
@@ -48,9 +46,11 @@ func proveMirrorCommand() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			if err := checkDrives(env.Root(), args[0], cmd.ErrOrStderr()); err != nil {
+			p := model.Open(env.Root())
+			if err := checkDrives(p, args[0]); err != nil {
 				return err
 			}
+			report.Elsewhere(cmd.ErrOrStderr(), p)
 			return prove.Mirror(cmd.Context(), env, args[0], degraded, cmd.OutOrStdout(), cmd.ErrOrStderr())
 		},
 	}
@@ -58,16 +58,12 @@ func proveMirrorCommand() *cobra.Command {
 	return cmd
 }
 
-// checkDrives refuses a fault in what the commands on a host's mirror use of its file, and warns about the rest.
-func checkDrives(root, name string, warnings io.Writer) error {
-	p := model.Open(root)
+// checkDrives refuses a fault in what the commands on a host's mirror use of its file.
+func checkDrives(p *model.Project, name string) error {
 	host, err := p.Host(name)
 	if err != nil {
 		return err
 	}
-	if _, err := host.Read("address", "storage"); err != nil {
-		return err
-	}
-	report.Elsewhere(warnings, p)
-	return nil
+	_, err = host.Read("address", "storage")
+	return err
 }

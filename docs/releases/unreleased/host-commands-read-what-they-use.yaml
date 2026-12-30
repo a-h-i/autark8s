@@ -1,0 +1,20 @@
+component: Changed
+kind: cli
+body: |-
+  A command that takes a host now refuses only a fault in the settings of `topology/hosts/<host>.yaml` it uses, in the words of `autark8s check`. For a fault elsewhere in the host files it read, it prints one warning line and goes on:
+
+  - `host unlock` uses `address`. It no longer stops at a fault such as `exclusive: 6` in `cpus`.
+  - `host prove mirror` uses `address` and `storage`, and now refuses a fault in them before it connects.
+  - `host pull` uses `address` and `cpus`, and refuses a fault in them, or a file without `cpus`, before it connects. Before, it wrote the `hardware` block first and then reported the missing `cpus`.
+  - `hetzner host list`, `status`, `name`, `rescue` and `reset`, and `host add --hetzner`, use `region`, `address` and `provider_id`, as before. The warning line is new.
+
+  `host unlock`, `host prove mirror` and `host pull` now refuse a host file with more than one YAML document. `host passphrase` still asks only that the host file exists, and does not look at what is in it.
+
+  `host pull` compares what the `hardware` block states: one that differs from the server only in comments, order of the settings or layout is left as it is. When the hardware did change, it writes the whole file anew: the settings and comments outside the block stay, and blank lines, line breaks and quotes may change. It now also replaces a block written in braces, or an empty one. It still refuses a file without a `hardware` block. It stops without writing when the file was edited while it ran.
+
+  Commands that go through all host files, such as `hetzner host list`, now stop when the folder `topology/hosts` can't be read, instead of taking it as empty.
+custom:
+  Title: |-
+    The host commands judge only what they use in a host file, and `host pull` writes the file anew.
+  Action: |-
+    Run `autark8s check` and correct the host files it names. Remove a second YAML document from a host file.

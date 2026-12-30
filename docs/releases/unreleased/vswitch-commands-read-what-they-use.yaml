@@ -7,6 +7,8 @@ body: |-
 
   `sync --apply` and `delete --apply` stop before their next change at Robot when the vSwitch file, or another vSwitch file they compared it with, was edited while they ran.
 
+  `sync` also reads the files of the vSwitch's clusters and their hosts. It refuses a fault in the `hosts` of a cluster and in the `region`, `address` or `provider_id` of a host, as before, now in the words of `autark8s check`. A fault elsewhere in those files gives the warning line.
+
   A `vlan` or `provider_id` written as another kind of number, such as `1e3` or `4000.0`, or given by a merge key, now prints a warning on the commands that do not use it. The words of the refusals for a bad vSwitch file have changed.
 custom:
   Title: |-

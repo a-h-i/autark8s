@@ -1866,7 +1866,7 @@ Replace a host file's hardware block with what its server has
 
 **Synopsis**
 
-Reads the memory, CPUs, uplink (its MAC, prefix and gateway) and drives of the server at the host file's `address` over SSH as `root`, with your `ssh` and its settings, and changes nothing on the server. It replaces the `hardware` block of `topology/hosts/<name>.yaml`, comments in it included, and keeps every other line, and prints each line it took out (`-`) and put in (`+`). It writes nothing when the block already matches.
+Reads the memory, CPUs, uplink (its MAC, prefix and gateway) and drives of the server at the host file's `address` over SSH as `root`, with your `ssh` and its settings, and changes nothing on the server. It replaces the `hardware` block of `topology/hosts/<name>.yaml`, comments in it included, and prints each line it took out (`-`) and put in (`+`). The rest of the file keeps its values and comments; its blank lines, line breaks and quotes may change. It writes nothing when the block already states what the server has.
 
 It never edits the `storage` block: when a drive it names has gone or changed, edit it yourself. Nor does it edit `cpus`: it compares the server's CPUs with `cpus.exclusive` and `cpus.shared`, names the CPUs a pool holds that the server lacks and the server's CPUs that no pool holds, and then exits non-zero.
 
@@ -1944,7 +1944,7 @@ Take a host that is gone for good out of the project
 
 For a server that is off and never starts again with its disks, or a retired host whose VMs have all moved off. It changes the project only, and nothing on the server:
 
-- in each `topology/clusters/<cluster>.yaml` that names the host, it takes the host out of `hosts`, gives each of its VMs the host you choose, or drops the VM, and adds that host to `hosts` when it is not there. A node pool left without nodes goes too. The file's comments stay; its blank lines and line breaks inside `{ }` do not
+- in each `topology/clusters/<cluster>.yaml` that names the host, it takes the host out of `hosts`, gives each of its VMs the host you choose, or drops the VM, and adds that host to `hosts` when it is not there. A node pool left without nodes goes too. The rest of the file keeps its values and comments; its blank lines, line breaks and quotes may change
 - it removes the host's VMs, disks and network from every cluster's OpenTofu state that holds them, also when the cluster's file no longer names the host
 - it deletes `topology/hosts/<host>.yaml` and `ansible/inventory/host_vars/<host>.sops.yaml`, without decrypting it
 
