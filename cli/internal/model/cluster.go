@@ -212,10 +212,7 @@ type Saved struct{ Created, Changed []string }
 // With an error, Saved is what it wrote before that.
 func (c *Cluster) Save() (Saved, error) {
 	var saved Saved
-	if len(c.changed)+len(c.created) == 0 {
-		return saved, nil
-	}
-	if err := c.check(); err != nil {
+	if err := c.Check(); err != nil {
 		return saved, err
 	}
 	for _, file := range c.created {
@@ -233,13 +230,17 @@ func (c *Cluster) Save() (Saved, error) {
 	return saved, nil
 }
 
-// check refuses a changed topology file that breaks a rule, and a file that changed since it was read.
-func (c *Cluster) check() error {
+// Check is what Save refuses, without writing: an unknown field of the topology file, a changed one that breaks a rule, and a
+// file that changed since it was read.
+func (c *Cluster) Check() error {
+	if len(c.changed)+len(c.created) == 0 {
+		return nil
+	}
+	if err := topology.CheckKnownClusterFields(c.rel, c.Topology()); err != nil {
+		return err
+	}
 	if slices.Contains(c.changed, c.path) {
 		if _, err := c.signals(); err != nil {
-			return err
-		}
-		if err := topology.CheckKnownClusterFields(c.rel, c.Topology()); err != nil {
 			return err
 		}
 	}

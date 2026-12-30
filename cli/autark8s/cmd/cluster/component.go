@@ -64,6 +64,9 @@ func componentAddCommand() *cobra.Command {
 					return err
 				}
 			}
+			if err := c.Check(); err != nil {
+				return err
+			}
 			warn(cmd, p)
 			saved, err := c.Save()
 			report.Created(cmd.OutOrStdout(), root, saved.Created...)

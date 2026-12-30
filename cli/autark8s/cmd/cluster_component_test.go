@@ -211,3 +211,16 @@ func TestAPatchIsRefusedForAnyFaultInTheTopologyFile(t *testing.T) {
 		t.Error("a refused patch changed the project")
 	}
 }
+
+func TestAComponentIsRefusedForAnUnknownFieldOfTheTopologyFile(t *testing.T) {
+	root := componentProject(t)
+	writeFile(t, filepath.Join(root, "topology/clusters/ci.yaml"), ciTopology+"telemetri: {}\n")
+	before := projectTree(t, root)
+	const refusal = "topology/clusters/ci.yaml:\n  - at '': additional properties 'telemetri' not allowed"
+	if out, err := run(t, "--project", root, "cluster", "component", "add", "ci", "infra:cloudnative-pg"); err == nil || err.Error() != refusal || out != "" {
+		t.Errorf("got %v, want %s; printed:\n%s", err, refusal, out)
+	}
+	if !maps.Equal(before, projectTree(t, root)) {
+		t.Error("a refused component changed the project")
+	}
+}
