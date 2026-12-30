@@ -1,7 +1,7 @@
 component: Fixed
 kind: cli
 body: |-
-  `autark8s repo host-keys` and `autark8s repo set` left the old key in `repo.known_hosts` of `autark8s.yaml` when a tab, not a space, stood between the host's name and its key, and still listed that key as one the host no longer has. Flux went on trusting it. The line is now taken out. If you renewed a key and have such a line, run `autark8s repo host-keys` again.
+  `autark8s repo host-keys` and `autark8s repo set` left a host's old key in `repo.known_hosts` of `autark8s.yaml` when a tab, not a space, stood between the host's name and the key, and still listed that key as one the host no longer has. Flux went on trusting it. The host's name is now taken off such a line, and the line goes when it names no other host. If you renewed a key and have such a line, run `autark8s repo host-keys` again, then `autark8s cluster bootstrap <cluster> --only flux` for each cluster that runs already.
 custom:
   Title: |-
-    `autark8s repo host-keys` takes out an old key that is written after a tab.
+    `autark8s repo host-keys` no longer leaves a host's old key that is written after a tab.
