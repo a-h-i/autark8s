@@ -100,10 +100,7 @@ Commit and push. Once the cluster's `apps` layer is Ready, the two runner sets s
 
 Every user ID in a runner pod or in BuildKit is another, unprivileged one on the node. `container:` jobs, service containers, `docker compose`, `docker/setup-buildx-action`, image builds and `docker run --privileged` work in it.
 
-**An image with a user or a file whose ID is above 65535 fails,** as each pod has 65536 IDs. A build step that gives a file such an ID says `Invalid argument`. A pull says `failed to Lchown`, with a hint about `/etc/subuid` that doesn't apply here. Two ways out:
-
-- Rebuild the image with lower IDs.
-- Give each pod more: set `userNamespaces.idsPerPod` in [the kubelet's configuration](https://kubernetes.io/docs/concepts/workloads/pods/user-namespaces/), a multiple of 65536, in a Talos patch of yours for the cluster's workers.
+**An image with a user or a file whose ID is above 65535 fails,** as each pod has 65536 IDs. A build step that gives a file such an ID says `Invalid argument`. A pull says `failed to Lchown`, with a hint about `/etc/subuid` that doesn't apply here. Rebuild the image with lower IDs, or take what runs it, the runner set or BuildKit, out of the user namespace, as below.
 
 **A job that can't run in a user namespace** needs its runner set back in the node's. Add this to the set's own `kustomization.yaml`, under `patches`:
 
@@ -138,4 +135,4 @@ The other sets stay as they are. For BuildKit, add this under `patches` in `buil
       value: true
 ```
 
-A cluster with no pool named `runners` needs both patches, on every set.
+A cluster with no pool named `runners` needs the first patch on each runner set and, if it runs BuildKit, the second.

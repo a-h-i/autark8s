@@ -117,7 +117,8 @@ Checked 2026-12-29 with Talos v1.15.0, containerd v2.3.9 and Kubernetes v1.37.4 
 - **`SysctlConfig` and `CRICustomizationConfig` apply without a reboot.** A change of the second restarts containerd by itself. Running pods, and the containers of a Docker daemon inside one, go on. V (tried)
 - **The default handler** is in the image at `/etc/cri/conf.d/00-base.part`. It is the same in v1.14.4 and v1.15.0. V (code): Talos `hack/cri-plugin.part`
 - **containerd makes a pod's `/sys` writable when any container of the pod is privileged,** init containers included. V (code): containerd `internal/cri/server/podsandbox/sandbox_run.go`, Kubernetes `HasPrivilegedContainer`
-- **`procMount: Unmasked` needs `hostUsers: false`,** and `hostPID` and `hostIPC` are refused with it. V (code): Kubernetes `pkg/apis/core/validation/validation.go`
+- **`procMount: Unmasked` needs `hostUsers: false`,** and `hostPID`, `hostIPC`, `hostNetwork` and `volumeDevices` are refused with it (`hostNetwork` unless the alpha gate `UserNamespacesHostNetworkSupport` is on). V (code): Kubernetes `pkg/apis/core/validation/validation.go`
+- **Changing the kubelet's `userNamespaces.idsPerPod` on a node that has pods in user namespaces stops the kubelet from starting:** it reads their saved ranges, and refuses one of another length. V (code): Kubernetes `pkg/kubelet/userns/userns_manager.go`, `record`
 - **On by default from Kubernetes v1.33,** user namespaces and `procMount` both. V (code): Kubernetes `pkg/features/kube_features.go`
 - **The kernel has no `binfmt_misc`.** `docker/setup-qemu-action` in a pod fails with `cannot mount binfmt_misc filesystem ... no such device`, in a user namespace or not. V (tried)
 

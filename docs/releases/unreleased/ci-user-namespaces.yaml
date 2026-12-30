@@ -8,9 +8,9 @@ body: |-
   - **A cluster with no pool named `runners`** gets no settings from a sync. If it runs the runners or BuildKit, add the patches that take them out of the user namespace ([CI runners](https://github.com/a-h-i/autark8s/blob/main/docs/capabilities/ci-runners.md#user-namespaces)) on the update branch, before the merge.
   - **An image with a user or a file whose ID is above 65535 no longer runs in a job.** The same page has the ways out.
   - **Not promised, but tried:** a kind cluster in a job works. `docker/setup-qemu-action` fails on a Talos node, as it did before.
-  - **Your own patches by position keep their meaning.** Three kinds need a change, and `autark8s check` does not find them. Take out one that sets `dind`'s `securityContext` or `privileged`. Copy the new init container `writable-sys` into one that replaces the whole list of init containers. Take `hostPID` and `hostIPC` out of the pod: Kubernetes refuses them in a user namespace.
+  - **Your own patches by position keep their meaning.** Three kinds need a change, and `autark8s check` does not find them. Take out one that sets `dind`'s `securityContext` or `privileged`. Copy the new init container `writable-sys` into one that replaces the whole list of init containers. Take `hostPID`, `hostIPC`, `hostNetwork` and `volumeDevices` out of the pod: Kubernetes refuses them in a user namespace.
 custom:
   Title: |-
     The CI runners and BuildKit run in a user namespace, and their cluster is synced before the merge.
   Action: |-
-    for each cluster that runs the CI runners or BuildKit, finish a Kubernetes upgrade that is open. Then, on the update branch, run `mise install`, `autark8s cluster sync <cluster>` and commit what it wrote, and only then merge. Until the merge nobody syncs that cluster from `main`: that takes the settings off the nodes again, which is also what to do if you give the update up.
+    for each cluster that runs the CI runners or BuildKit, finish a Kubernetes upgrade that is open. Then, on the update branch, run `mise install` and `autark8s cluster sync <cluster>`, answer yes to its plan, commit what it wrote, and only then merge. Until the merge nobody syncs that cluster from `main`: that takes the settings off the nodes again, which is also what to do if you give the update up.

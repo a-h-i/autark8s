@@ -125,6 +125,8 @@ give up: mise exec autark8s@v0.2.0 -- autark8s update --abort
 
 What happens to the branch is yours: merge it, squash it, open a pull request, or leave it. `update` pushes nothing.
 
+**Before any sync, finish an open [Kubernetes upgrade](../procedures/upgrade-kubernetes.md):** every node runs the file's `kubernetes_version`.
+
 **Read the notes before you merge.** Where one says to sync a cluster before the merge, do it on the update branch, with its tools (`mise install`), and commit what sync wrote:
 
 ```sh
@@ -133,9 +135,8 @@ git add kubernetes/ talos/ tofu/
 git commit -m "chore: sync <cluster>"
 ```
 
-With nothing to commit, go on. Until the merge, nobody syncs that cluster from `main`: that undoes the sync. To give the update up after it, do exactly that.
-
-Run a cluster's sync with no [Kubernetes upgrade](../procedures/upgrade-kubernetes.md) open: every node runs the file's `kubernetes_version`.
+- **Merge only after a sync that applied its plan,** or that said the cluster `matches its topology`. A sync you answered no to ends without an error too, and changed nothing. An applied sync may leave nothing to commit.
+- **Until the merge, nobody syncs that cluster from `main`:** that undoes the sync. To give the update up after it, do exactly that.
 
 | What                               | Moves when                                                                                                   |
 | ---------------------------------- | ------------------------------------------------------------------------------------------------------------ |

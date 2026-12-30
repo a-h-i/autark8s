@@ -83,10 +83,11 @@ run "render" {
   assert {
     condition = alltrue([
       for c in values(output.machine_configs) : !anytrue([
-        for d in [for d in split("\n---\n", c) : yamldecode(d)] : contains(["SysctlConfig", "CRICustomizationConfig"], try(d.kind, ""))
+        for d in [for d in split("\n---\n", c) : yamldecode(d)] :
+        can(d.params["user.max_user_namespaces"]) || try(d.kind == "CRICustomizationConfig" && d.name == "user-namespaces", false)
       ])
     ])
-    error_message = "A cluster with no pool called runners must render no SysctlConfig and no CRICustomizationConfig."
+    error_message = "A cluster with no pool called runners must set no user.max_user_namespaces and carry no handler user-namespaces."
   }
 
   # Without public routes, no node gets a routing rule.
@@ -910,23 +911,14 @@ run "runners_pool" {
   assert {
     condition = {
       for name, c in output.machine_configs : name => [
-        for d in [for d in split("\n---\n", c) : yamldecode(d)] : try(d.name, d.kind)
-        if contains(["SysctlConfig", "CRICustomizationConfig"], try(d.kind, ""))
+        anytrue([for d in split("\n---\n", c) : try(tonumber(yamldecode(d).params["user.max_user_namespaces"]) > 0, false)]),
+        anytrue([for d in split("\n---\n", c) : try(yamldecode(d).kind == "CRICustomizationConfig" && yamldecode(d).name == "user-namespaces", false)]),
       ]
       } == {
-      "t-cp-1"       = []
-      "t-runners-1"  = ["SysctlConfig", "user-namespaces"]
-      "t-services-1" = ["SysctlConfig", "user-namespaces"]
+      "t-cp-1"       = [false, false]
+      "t-runners-1"  = [true, true]
+      "t-services-1" = [true, true]
     }
-    error_message = "With a pool called runners, every worker and no control plane must carry the SysctlConfig and the CRICustomizationConfig user-namespaces."
-  }
-  assert {
-    condition = alltrue([
-      for name in ["t-runners-1", "t-services-1"] : anytrue([
-        for d in [for d in split("\n---\n", output.machine_configs[name]) : yamldecode(d)] :
-        try(tonumber(d.params["user.max_user_namespaces"]) > 0, false)
-      ])
-    ])
-    error_message = "The workers must allow user namespaces."
+    error_message = "With a pool called runners, every worker and no control plane must set user.max_user_namespaces and carry the handler user-namespaces."
   }
 }
