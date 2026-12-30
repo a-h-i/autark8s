@@ -130,3 +130,17 @@ Checked 2026-12-17 and 2026-12-18. Tried with Talos v1.14.7 and Kubernetes v1.37
 - **A trusted roots document adds to the node's roots** (118 certificates became 119). Started with the document, the first API server reached the issuer with no error and no restart.
 - **`talosctl patch mc --mode no-reboot` with the document applies on a running node,** and containerd takes the root without a restart: within 30 seconds an image pull completed its TLS handshake.
 - **A running API server does not read a root added to its node,** and Talos does not replace the pod when the roots change. `talosctl -n <node> restart --namespace cri kube-system/kube-apiserver-<node name>` replaces the pod; naming the container, `…:kube-apiserver:<container id>`, restarts only the container, which also reads the root. The new API server logs that it uses the host's roots and the issuer serves it the discovery document.
+
+## Recovering etcd (dev platform, December 2026)
+
+Observed in runs of the recovery stages ([dev-platform-tests.md](../../docs/contributing/dev-platform-tests.md)) unless a bullet says otherwise. The runs before 2026-12-25 were on Talos 1.14, the later ones on 1.15.0.
+
+- **`talosctl bootstrap --recover-from=""` starts an empty etcd:** an empty path counts as no snapshot. V (code): `talosctl` v1.15.0
+- **An etcd whose file is broken says `Waiting`,** with `going to restart forever`, and tries again every few seconds. No run has seen `Failed`. V: observed
+- **An etcd that refused a snapshot looks like one without data:** `joining`, with the refusal under `ERROR`. Wiping etcd's data clears it, as it clears a broken file. V: observed
+- **Without quorum, `service etcd` goes on saying healthy for a while.** `etcd status`, which then names no leader, is the check to trust. V: observed
+- **`etcd snapshot` hangs on a member that restarted without quorum:** stopped after 70 seconds, three times. A copy of its `db` file could be recovered from with `--recover-skip-hash-check`. V: observed
+- **A replaced control plane needs no step by hand while etcd has quorum:** Talos removes the old member of the same hostname, and the new one joins as a learner before it votes. V: observed
+- **A worker does not register with a new, empty cluster by itself.** Restarting its kubelet does it, without a reset, because the cluster's CAs are the same. V: observed
+- **With a dead host's address in the API's name,** `kubectl` waits 10 seconds for each such address on every call. `talosctl` doesn't. V: observed
+- **Clusters made from one secrets bundle share a cluster ID,** so the public discovery service lists the nodes of one as members of the other. V: observed
