@@ -208,6 +208,17 @@ def test_scenario_8_what_is_on_the_drive_can_not_be_read(server, answer):
     assert server.writes == []
 
 
+def test_udev_ends_its_work_before_the_first_reading_and_a_failure_stops_it(server):
+    shown, run, asked = server.shown(), server.run, []
+    server.run = lambda argv, **more: asked.append(argv) or run(argv, **more)
+    server.fill(shown)
+    assert asked[0] == ["udevadm", "settle"]
+    server.writes.clear()
+    server.run = lambda argv, **more: (1, "", "timed out") if argv == ["udevadm", "settle"] else run(argv, **more)
+    assert "udevadm settle failed: timed out. Nothing was written in this round" in server.stopped(shown)
+    assert server.writes == []
+
+
 def test_scenario_9_two_runs_at_once(server):
     shown = server.shown()
     with open(server.path("run/autark8s-replace-drive.lock"), "w", encoding="utf-8") as lock:
@@ -494,8 +505,30 @@ def test_scenario_7_a_drive_swapped_after_it_was_read_is_not_written(server, wri
         return run(argv, **more)
 
     server.run = run_and_swap
-    assert "is no longer the drive that was shown" in server.stopped(shown)
+    said = server.stopped(shown)
+    assert "is no longer the drive that was shown" in said and said.endswith("Nothing was written in this round")
     assert server.writes == []
+
+
+def test_scenario_7_a_name_that_moves_to_another_drive_and_back_erases_neither(server, written_at):
+    shown, run, link = server.shown(), server.run, server.path(f"dev/disk/by-id/{NEW}")
+    server.fake.drive("vdd", "virtio-VMOTHER", 12, parts=(1,))
+    server.signatures["vdd1"] = ["ext4"]
+
+    def point_to(name):
+        os.unlink(link)
+        os.symlink(f"../../{name}", link)
+
+    def run_and_move_back(argv, **more):
+        # The names were read by now.
+        if argv[0] == "dmsetup" and os.readlink(link).endswith("vdd"):
+            point_to("vdc")
+        return run(argv, **more)
+
+    server.before[written_at[0]] = lambda: point_to("vdd")
+    server.run = run_and_move_back
+    assert "is no longer the drive that was shown" in server.stopped(shown)
+    assert (os.path.basename(os.readlink(link)), server.writes) == ("vdc", [])
 
 
 def test_scenario_8_each_reading_asks_for_the_mounts_once_and_refuses_a_list_without_the_root(server):

@@ -386,6 +386,8 @@ INV
   [ "$status" -ne 0 ] && says "writes only for autark8s host replace-drive"
   play -e "{\"replace_drive_new\": \"$s3\"}" -e "$proof"
   [ "$status" -ne 0 ] && says "writes only for autark8s host replace-drive"
+  play -e "{\"replace_drive_new\": \"$s3\"}" -e '{"replace_drive_shown": {}}' -e "$proof"
+  [ "$status" -ne 0 ] && says "writes only for autark8s host replace-drive"
   play -e "{\"replace_drive_new\": \"$s3\"}" -e "$shown"
   [ "$status" -ne 0 ]
   untouched

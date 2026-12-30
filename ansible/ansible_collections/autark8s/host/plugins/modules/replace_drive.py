@@ -361,7 +361,6 @@ class Host:
             )
         return {
             "name": name,
-            "array_uuid": _array_of(known),
             "size": self._bytes("sys/block", name, "size"),
             "diskseq": self.number("sys/block", name, "diskseq"),
             "serial": known.get("ID_SERIAL_SHORT") or known.get("ID_SERIAL") or "",
@@ -557,9 +556,11 @@ def may_write(host, fill, boot=False):
     reasons, whole = new_drive.why_not(reading, fill["drives"], good["id"], new["id"]), not reading["problems"]
     if boot and not reasons:
         reasons = [f"can't read {problem}" for problem in host.read_boot(reading, good["id"], new["id"])["problems"]]
-    # Last, since the tools that were asked before it can take long.
+    # The steps take their devices from the reading. The second look is last, since the tools that were asked in between can take long.
     links = host._links()
     for shown in (good, new) if whole else ():
+        link = reading["links"].get(shown["id"])
+        same_drive(shown, link, reading["disks"].get(link))
         link = links.get(shown["id"])
         same_drive(shown, link, host._disk(link, host.udev) if link else None)
     if reasons:
@@ -572,6 +573,8 @@ def fill_drive(host, fill, patience):
     done = []
     with locked(host):
         try:
+            # A drive that was just put in gets its names from udev.
+            settle(host)
             reading = may_write(host, fill)
             compared = drive_steps.comparing(reading, reading["disks"][fill["good"]["disk"]["name"]])
             if compared:
@@ -583,7 +586,7 @@ def fill_drive(host, fill, patience):
             erase(host, fill, done)
             return done, join(host, fill, done, patience)
         except Stop as stop:
-            raise Stop(f"{stop}. {_so_far(done, 'Nothing was written')}") from stop
+            raise Stop(f"{stop}. {_so_far(done, 'Nothing was written in this round')}") from stop
 
 
 def join(host, fill, done, patience):
@@ -732,10 +735,15 @@ def change(host, command, data=None):
     rc, out, err = host.run(command, data=data)
     if rc != 0:
         raise Stop(f"{' '.join(command[:2])} {command[-1]} failed: {err.strip() or out.strip() or rc}")
+    settle(host)
+    return out
+
+
+def settle(host):
+    """Waits until udev has seen every change of the host's devices."""
     rc, _out, err = host.run(["udevadm", "settle"])
     if rc != 0:
         raise Stop(f"udevadm settle failed: {err.strip() or rc}")
-    return out
 
 
 def look(host, look_at):

@@ -68,7 +68,7 @@
     - name: Refuse to write what nobody was shown, or without the proof
       ansible.builtin.assert:
         that:
-          - replace_drive_shown | default(none) is not none
+          - replace_drive_shown | default({}, true) | length > 0
           - (replace_drive_proof | default({}, true)).passed | default(false) is true
         fail_msg: "This playbook writes only for autark8s host replace-drive, which shows the drives, proves the good one and asks. Nothing was changed."
         quiet: true

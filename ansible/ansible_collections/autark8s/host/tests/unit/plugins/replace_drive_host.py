@@ -66,6 +66,7 @@ for flag, entry, part in out:
 """
 
 UDEVADM = r"""#!/bin/sh
+[ "$1" != settle ] || exit 0
 # Every reading of the host asks udev first. Before reading number <n> it runs <folder>/before-<n>, which can change the host.
 root=$(dirname "$(dirname "$(readlink -f "$0")")")
 n=$(($(cat "$root/readings" 2>/dev/null || echo 0) + 1))

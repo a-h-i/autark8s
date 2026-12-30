@@ -70,6 +70,16 @@ def test_a_drive_that_is_there_leaves_every_array_and_no_other_drive_is_written(
     assert plan(fake)["steps"] == []
 
 
+def test_scenario_8_looking_and_taking_out_never_wait_for_udev(fake):
+    # It could wait for the drive that no longer answers.
+    server, asked = host(fake), []
+    run = server.run
+    server.run = lambda argv, **more: asked.append(argv) or run(argv, **more)
+    server.read_for_new(OLD)
+    replace_drive.take_drive_out(server, plan(fake), 5)
+    assert asked and ["udevadm", "settle"] not in asked
+
+
 def test_the_members_of_a_drive_that_is_gone_are_forgotten(fake):
     fake.pull("vdb")
     assert take_out(fake, plan(fake)) == ["vdb4 is out of md125", "vdb2 is out of md126", "vdb3 is out of md127"]
