@@ -10,10 +10,10 @@ Functions of the shipped CLI (`cli/autark8s` and `cli/internal`) at `0d2985d2` t
 
 | Iteration | Functions                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
 | --------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| 7.3 (2)   | `project/switch_refresh.go`: `Refresh`, `Save`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                       |
+| 7.2 (2)   | `project/switch_refresh.go`: `Refresh`, `Save`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                       |
 | 7.4 (2)   | `update/observability_ingest.go`: `stateSignals`; `update/cluster_certificate_issuers.go`: `stateCertificateIssuers`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 |
 | 7.5 (1)   | `project/entry.go`: `addFluxComponents`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              |
-| 7.6 (1)   | `project/admin.go`: `editProject`, with five callers: `AddAdmin` and `RemoveAdmin`, which leave it in 7.2, and `SetRepo`, `SetIngest`, `writeCluster`                                                                                                                                                                                                                                                                                                                                                                                                                                                                |
+| 7.6 (1)   | `project/admin.go`: `editProject`, with five callers: `RemoveAdmin`, which leaves it in 7.1, `AddAdmin`, which leaves it in 7.3, and `SetRepo`, `SetIngest`, `writeCluster`                                                                                                                                                                                                                                                                                                                                                                                                                                          |
 | 7.8 (1)   | `hostremoval/edit.go`: `edit`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        |
 | 7.9 (5)   | `topology/signals_edit.go`: `EditSignals`, `onlySignalsDiffer`; `project/hostpull.go`: `replaceHardware`, `sameOutsideHardware`, `hardwareOf`                                                                                                                                                                                                                                                                                                                                                                                                                                                                        |
 | 7.10 (10) | `update/`: `CertificateIssuers.Apply` (`certificate_issuers.go`), `updateClusterIssuer` (`cluster_certificate_issuers.go`), `generateFolder` (`generated_folder.go`), `GitHubHostKeys.Apply` (`left_behind.go`), `addRepo` and `removeVars` (`repo_block.go`), `StateDefault.Apply` (`state_default.go`); `kustomization/kustomization.go`: `Add`, `Remove`, `Replace`, which `cluster component add` leaves in 7.5 and the plan of `cluster sync` in 7.7                                                                                                                                                            |
@@ -179,31 +179,52 @@ No iteration changes how a file is saved. Whoever does, answers:
 
 ## What the libraries can keep
 
-| Library                        | Blank lines | Spacing in flow style | An emptied commented key                         | Source                                                                                                                 |
-| ------------------------------ | ----------- | --------------------- | ------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------- |
-| `gopkg.in/yaml.v3` 3.0.1, ours | Lost        | Lost                  | Broken                                           | Installed source, `yaml.go`, the comment on `Node`: "will not have its original textual representation preserved"; run |
-| `go.yaml.in/yaml/v3` 3.0.6     | Lost        | Lost                  | Broken                                           | Run                                                                                                                    |
-| `go.yaml.in/yaml/v4` 4.0.0     | Lost        | Lost                  | Broken                                           | Its README: "does not promise byte-for-byte formatting preservation"; run                                              |
-| `goccy/go-yaml` 1.19.2         | Kept        | Lost                  | Reads back: `[]` goes on the next line, indented | Run on its syntax tree. Its README calls the tree reversible, which did not hold for spacing                           |
+Measured on 2026-12-29: each text read and written with no edit. The corpus is the [reviewer's](#the-spike-of-the-layer), and "ours" is the 1,428 YAML files of this repository. Versions are the newest the Go proxy gives, and `yaml.v3` 3.0.1 is the one `cli/go.mod` pins.
 
-For all four, one text was read and written back with no edit, and none came back the same.
+| Library                                        | Corpus: read | Identical | Ours: read | Identical |
+| ---------------------------------------------- | ------------ | --------- | ---------- | --------- |
+| `gopkg.in/yaml.v3` 3.0.1, ours                 | 2,187        | 47        | 1,428      | 916       |
+| `go.yaml.in/yaml/v3` 3.0.6                     | 2,187        | 47        | 1,428      | 916       |
+| `go.yaml.in/yaml/v4` 4.0.0                     | 2,187        | 47        | 1,428      | 817       |
+| `goccy/go-yaml` 1.19.2, its tree               | 944          | 52        | 1,428      | 1,120     |
+| `goccy/go-yaml` 1.19.2, its tokens joined      | 944          | 361       | 1,428      | 265       |
+| `quietpelican42/yamlsplice`, commit `73d6f2ef` | 2,180        | 2,180     | 1,428      | 1,428     |
+| `gitlab.com/phpboyscout/go/yamldoc` 0.10.3     | 987          | 987       | 1,428      | 1,428     |
 
-`yaml.v3` gives each node the line and column it **starts** at, and no end. A text edit has to find the end itself: by indent for a block, and by reading to the closing bracket or quote otherwise.
+- **The first four re-encode.** The source of `yaml.v3` says so, in the comment on `Node`: "will not have its original textual representation preserved". The README of v4: "does not promise byte-for-byte formatting preservation".
+- **`yaml.v3` and v4 know where a node ends,** and keep it inside. v3 gives a node's first line and column only. In v4 the end marks are in `internal/libyaml`, and its `Node` has none.
+- **`yamlsplice`** cuts text at each edit, on `yaml.v3`, and checks the result by its values, as #1913 did. Of 6,450 edits on the corpus 4,162 came out as wanted. Most of the others lose or move a comment, partly because its comment rules are not ours. It has three commits and no release.
+- **`yamldoc`** has a parser of its own and the promise wanted here. On our files 61,752 of 61,987 edits came out as wanted, 182 were refused and 53 changed the blank lines. Its rules are nearly ours: a comment directly above an entry or beside it goes, one after a blank line stays. An emptied map is written on the line below its key.
+  - **It refuses what `yaml.v3` takes,** 1,200 of the corpus's layouts, nearly all for `clusters: {` closed by a `}` at the column of `clusters`. Its page on limits says that this is not valid YAML, and that is right for 1.2.
+  - **Its state** (GitLab, 2026-12-29): begun on 2026-07-19, no star or fork, one person and his bots as contributors, 35,808 lines of Go without tests, MIT.
+- **Not compared further:** `vmware-labs/go-yaml-edit`, archived, needs a fork of `yaml.v3`. `palantir/pkg/yamlpatch` works on the nodes of `yaml.v3`. Two found by a web search, `malcolmston/yaml` and `elioetibr/golang-yaml-advanced`, were not run.
+- **The model comes from elsewhere in Go:** `hclwrite`, of the HCL module in `cli/go.mod`, keeps comments and line breaks that are not changed, and lets nodes be read, made and put in, like a DOM (its `doc.go`).
 
-## The trials of text edits
+## The spike of the layer
 
-A throwaway editor of 455 lines, with `set`, `remove` and `add`, a read-back of every result, and no dependency beyond `yaml.v3`. It was run on each entry of each single-document file of `examples/reference` whose kind the CLI edits: the settings, the topology files and the kustomizations, 50 files.
+Throwaway code on `yaml.v3`: 475 lines that read, 672 that edit. It is not in the repository.
 
-| Edit   | Made | Refused |
-| ------ | ---- | ------- |
-| Remove | 1073 | 52      |
-| Set    | 798  | 6       |
-| Add    | 354  | 17      |
+**The texts:** the 2,188 layouts of #1913's reviewer, his 480 and 96 later ones, every `.yaml` and `.yml` file of this repository, and the 402 cases of [yaml-test-suite](https://github.com/yaml/yaml-test-suite). In the corpus one layout is not YAML for `yaml.v3`.
 
-- **No edit changed more than one line that was there.** A removal leaves out the lines of its entry, and changes one more only when it empties the list.
-- **The refusals:** most are the first key of a map inside a list, such as `path` of a patch. No command removes one. The rest are text over several lines, and adding to such a map or to an empty list inside brackets.
-- **By hand** it was tried on an emptied commented key, comments that stand apart, Windows line ends, a missing last line end, and lists in brackets on one line and over several. The last entry of one over several lines was refused.
-- **A second trial,** by the reviewer, written apart and narrower on purpose, on the same 50 files: it made 765 of 804 changes of a value, and 653 of 1125 removals. It skipped the others, such as the only entry of a list and lists in brackets. Every result had the intended values and order. It did not compare comments.
-- **Not tried:** files of several documents, which it refuses and a Flux entry is one of; anchors and aliases beyond refusing them, tabs, and adopters' own files. The figures are from our own layout, which is kinder than theirs may be.
+**The edits:** in the reviewer's sets, `staging` added, `ci` removed, and `ci` and `prod` removed. In the other files each entry removed, each scalar set, and an entry added to each map and list.
 
-The small fix was tried too: the comment of an emptied key moved to its value in `yamledit.Encode`. An emptied list and an emptied map then read back. The CLI's tests passed with it, but for two: one of `host remove` that expects the message of its own read-back, and one of the dashboards, which the copy did not hold.
+**An edit is right when** the values are those of the old text with the edit made on them, all removed text was there before and all old text is there after an addition, the blank lines and line ends are the same, and at most one line that stays has changed. In the reviewer's sets each marked comment also has to stay with its owner or go with it.
+
+| Texts           | Edits  | Right  | Refused: alias | Refused: other | Not right |
+| --------------- | ------ | ------ | -------------- | -------------- | --------- |
+| Corpus          | 6,450  | 6,440  | 8              | 2, UTF-16      | 0         |
+| Later sets      | 1,472  | 1,472  | 0              | 0              | 0         |
+| This repository | 61,987 | 61,854 | 124            | 0              | 9         |
+| yaml-test-suite | 1,298  | 1,177  | 49             | 39             | 33        |
+
+- **The nine in this repository are right after all.** The last entry of a map in a lock file goes and its key gets `{}`, with a blank line between the two, so two places change. The judge allows one.
+- **Of the 33 in the test suite** 24 change a value or are no YAML: keys without `:`, keys over two lines, a line of tabs. Nine lose blank lines or spacing that the judge counts, inside a value that went or in `[      ]`. Two of the refusals are panics, on empty keys.
+- **#1913 at `452f569e`,** on the reviewer's three sets: 7,346 of 7,922 right, 344 refused. Of the other 232, 32 leave text of a removed `|2` value behind as a comment, 124 leave a line of spaces, and 76 leave a comment beside an entry that is not its own.
+- **Random reading:** 612,946 texts, made by changing those files at random, that `yaml.v3` reads. 612,347 came back identical and 599 were refused. None came back different.
+- **Random editing:** five edits in a row on one file in memory, on files with either line end and with or without one at the end. 80,255 rows, all of them, came out with the wanted values, and with the same text as when the file was read again after each edit. 944 single edits in them were refused because a block text ends the file without a line end, and 220 for an alias.
+- **What random editing found:** a new `|` text above a comment that is indented and stays takes the comment in as text. So the layer writes such text in quotes. An earlier run without that had 11 such results.
+- **Not tried:** adopters' own files, setting comments, and the check in `Bytes`.
+
+## The small fix that was tried
+
+The comment of an emptied key moved to its value in `yamledit.Encode`. An emptied list and an emptied map then read back. The CLI's tests passed with it, but for two: one of `host remove` that expects the message of its own read-back, and one of the dashboards, which the copy did not hold. It is a candidate for [the backport](questions.md#4-does-v02-get-the-fix-of-admin-remove-in-a-patch).

@@ -1,270 +1,334 @@
-# One YAML module for the CLI
+# One YAML layer for the CLI
 
-Status: approved 2026-12-29
+Status: draft
 
-Iteration 7 of [the plan](design.md#the-iterations), for [#1834](https://github.com/a-h-i/autark8s/issues/1834). What the code does today, and what was tried, is in [yaml-writes-findings.md](yaml-writes-findings.md). What the maintainer decided is in [questions.md](questions.md). Paths are below `cli/internal/`.
+Iteration 7 of [the plan](design.md#the-iterations), for [#1834](https://github.com/a-h-i/autark8s/issues/1834). What the code does today and what was measured is in [yaml-writes-findings.md](yaml-writes-findings.md). What the maintainer decided, and the two open questions, are in [questions.md](questions.md). Paths are below `cli/internal/`.
 
 In short:
 
-- **`yamledit` becomes the one owner** of encoding, editing and reading YAML in the CLI. Today 72 functions outside it do one of these.
-- **7.1 is planned in detail:** edits by position in the text, with `vswitch cluster add` and `remove` on them.
-- **7.2 to 7.14 are outlines, in order.** The writers with a known fault move first, and `admin remove` is the first of them.
-- **Three known faults are fixed on the way,** each where its writer moves. The one of `cluster component add` is about order, not YAML. That the undo of `cluster add` can erase an edit saved meanwhile is [an accepted limit](#an-accepted-limit-the-undo-of-cluster-add).
+- **`yamledit` becomes a layer that only reads YAML, holds it in memory and writes it.** It knows nothing of autark8s. `topology` keeps validation and the rules, and `project` keeps which change a command makes.
+- **One promise:** what was not changed is written back byte for byte, and what was changed is written in one style.
+- **How:** the file is held as the pieces of its own text, and the nodes own pieces. Writing joins the pieces. Nothing is searched for or cut by position at an edit.
+- **A spike proves it:** 2,186 of the reviewer's 2,187 readable layouts come back byte for byte, and the last is UTF-16, which is refused.
+- **7.1 is the layer with `admin remove`,** the smallest caller and the one with a fault people can meet today. The other callers follow in the decided order.
 
-## What the maintainer decided
+## Why it is designed again
 
-Asked on 2026-12-29 whether the four faults found until then get issues and small fixes now, he said:
+7.1 was built in [#1913](https://github.com/a-h-i/autark8s/pull/1913), as the plan before this one had it: edits by position in the text. The maintainer turned that design down on 2026-12-30:
 
-> One unified yaml module, which already exists. It becomes the owner. For encoding, editing and reading
+> Look first we implement a layer that is just about reading, representing in memory / code / interfaces and writing yaml. That's all it does. WE don't need any special cases? We don't need any concern of what is valid for autark8s. This only cares about yaml. autark8s schema validation is owned by topology.
 
-**How the lead reads it:**
+What the code of #1913 shows:
 
-- No separate small fixes ahead of the module.
-- The package the CLI already has becomes the one owner. Every writer and reader moves onto it.
-- A fault is fixed in the iteration that moves its writer.
+- **The interface was one caller's.** `Apply` took one change of many keys, `Put` refused a key that is there, `CheckText` existed for the order of one command's errors, and each error told an adopter what to write by hand.
+- **Nothing held the file.** Each edit found its place in the text again, forwards and backwards, and two checks then guarded the result. Two reviews each found layouts it got wrong. One is still in its last commit: text of an `obsolete: |2` value stays behind as a comment.
+- **The size was not the fault.** Most of its 1,017 lines know YAML, and the layer needs about as many ([size](#size-and-depth)). What changes is where they are: behind a small interface, used by every caller.
 
-7.1 is built, and a comment directly above a removed cluster or signal goes with it. The fix of `admin remove` is backported to v0.2 if possible ([his answers](questions.md#decided)).
-
-## The module today, and what moves
-
-`yamledit` has one file and imports nothing of the CLI, so any package can use it. It holds:
-
-- **Reading:** `Read` and `Decode` give the node tree of every document.
-- **Editing through nodes:** `Edit` and `Encode` write the whole file again, which is what loses blank lines and spacing. `EnsureMap` and `EnsureSeq` add what is missing.
-- **Looking things up in a tree:** `Get`, `Key`, `Scalar`, `Deref`.
-- **Places in the text:** `LineStart` and `EndOfMapping`.
-
-**Outside it,** counted from the code of `main` at `0d2985d2` ([each file and function](yaml-writes-findings.md#every-place-outside-the-module)):
-
-| What they do                                                | Functions |
-| ----------------------------------------------------------- | --------- |
-| Change nodes, then encode the whole file                    | 16        |
-| Edit the text by position                                   | 10        |
-| Encode a whole value or file                                | 13        |
-| Decode bytes                                                | 36        |
-| **Different functions,** as three are in two of these lines | **72**    |
-
-That snapshot is from before #1842 (`d5d3b9a2`), so its two commands are not counted. 7.1 moves them. One reader came later too ([the list](yaml-writes-findings.md#every-place-outside-the-module)).
-
-### What reading means here
-
-- **Bytes in, a tree or a typed value out.** The caller opens the file, or hands over bytes it already has.
-- **One set of decoder settings.** It is one already: no reader changes the library's defaults. An unknown field is refused by the schemas in `topology`, not by a decoder.
-- **What differs today is the second document.** Of the 36, 28 read the first and ignore the rest, 4 refuse a second, and 4 read on. So the module has a read for each, and its name says which. A reader that moves keeps the one it has. Refusing more is iteration 4's, which [decides it for a project's files](design.md).
-- **An error gives the line, and the library's own words apart from it.** Those can quote the file, and some files are secrets. Each caller keeps its message.
-
-### Where the module stops
-
-- **It judges no project rule.** `topology` keeps the checked reads, the schemas, the rules and the findings. `project` keeps the settings and every change to a project.
-- **It saves no file for them.** A command keeps how it saves today.
-- **Eight functions that decode a node, not bytes, stay.** Four are the hooks the library calls itself, `UnmarshalYAML`.
-- **Starters stay templates.** Their comments are the point of them. Iteration 2 makes each string in them valid YAML, and the function that writes one string goes into the module.
-- **Secrets files are encrypted by `sops`.** The module only turns values into YAML and back.
-- **Out:** `RenameText` and the three-way merge of `update`, which work on any text and may write conflict markers. Shell, OpenTofu and the other Go modules can't import it. `cli/genflows` and `cli/tests/updatejourney` are not in the shipped CLI.
-
-**Done when** no shipped code outside `yamledit` calls the library to encode or to decode bytes, or cuts YAML by position.
-
-## Why edits by position
-
-| Option                                              | A person's file after an edit                                                                       | Costs                                                                                                                                             |
-| --------------------------------------------------- | --------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------- |
-| **A. The encoder of today,** its faults fixed       | Reads back. Still loses blank lines and spacing                                                     | Little                                                                                                                                            |
-| **B. Node edits with one shared rule for comments** | Reformatted: the encoder alone changes the reference project's `ci.yaml` by +4 and -36 of its lines | Little new code. Prettier writes the file differently, so the churn can come back at each edit                                                    |
-| **C. Text edits by position** (chosen)              | Only the asked lines change                                                                         | More code than B, and some layouts are refused. A trial for every kind of file took 455 lines and left cases out. How much 7.1 needs is not known |
-| **D. Another library**                              | `goccy/go-yaml` keeps blank lines, and still changes spacing and flow style                         | A second YAML parser that can read a file differently from the first, or a move of every reader                                                   |
-
-- **What is not known:** how often an adopter's file would be refused. Two trials on the reference project show only that it can be done ([the trials](yaml-writes-findings.md#the-trials-of-text-edits)).
-- **What would change this:** 7.1 shows that real files are refused often, or that the text code grows past what it replaces. Then the maintainer is asked again before 7.2.
-
-## 7.1 The module, with the clusters of a vSwitch
-
-#1842 brought the two commands, and is on `main` as `d5d3b9a2`. 7.1 needs none of iterations 1 to 6, and none of them needs it. The name check of #1835 reads the same opened bytes, whichever is first.
-
-### What an adopter sees
-
-- **`vswitch cluster add`** puts the new cluster after the others, and every other byte of the file stays: blank lines, spacing, quotes, line ends.
-- **`vswitch cluster remove`** takes out the entry and [the comments it owns](#which-comments-go). Every other byte stays, blank lines too.
-- **Removing the last cluster** leaves an empty map, `{}`, with whatever stood beside `clusters:`: its comment, or its anchor, as in `clusters: &group {}`.
-- **Adding the first one** starts a block. Where the map around it is in braces, as in `{ name: ingress, clusters: {} }`, a block is not legal, and the entry goes inside the braces.
-- **A layout it can't keep** is refused, and the file is as it was. The message gives the file, the line, the reason, and what to write or take out by hand. These two commands change nothing else, so that is the whole job.
-- **A cluster that is already there, or already gone,** writes nothing. The layout and the schema are not looked at then.
-
-**It takes every layout #1842 takes, but for this one.** A file that is not UTF-8 is refused by both.
-
-| Refused by 7.1, taken by #1842                                                              | Why                                                                                                                                                                                                                                       |
-| ------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| A cluster to remove whose entry has an explicit mapping key, `? ci`, in block or flow style | The parser gives the place of the key, and not of the `?`. Finding it takes a search of its own. We think it is rare, and have not checked adopters' files. Adding a cluster is not refused for such a key, nor is removing another entry |
-
-`hetzner vswitch sync` still reformats the same file when it saves. It stays on the encoder until [7.3](#73-the-save-of-hetzner-vswitch-sync). Moving it brings in the list of subnets, the provider's ID and the checks before Robot, and none of that is needed to see whether the module holds.
-
-### Which comments go
-
-7.1 follows what #1842 built. [Its scenario 4](https://github.com/a-h-i/autark8s/blob/804d9e48/design/plans/vswitch-cluster/iterations/1-add-and-remove-scenarios.md) says that only a comment beside or directly above a removed entry goes. **To make that clear:** a comment inside the entry goes too, because what it speaks of is gone.
-
-| The comment is                                                                                              | It                                                                                                                 |
-| ----------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------ |
-| Beside the entry, or directly above it                                                                      | Goes                                                                                                               |
-| Inside the entry, above something the entry holds                                                           | Goes                                                                                                               |
-| Below the last thing the entry holds, also when indented like it, with a blank line or no entry after it    | Stays                                                                                                              |
-| Between two entries, with no blank line before the next one                                                 | Belongs to the next one: goes when that is removed, also together with the first, and stays when only the first is |
-| Above the entry with a blank line between                                                                   | Stays, with its blank line                                                                                         |
-| On the map: beside `clusters:`, or after the closing brace, as in `clusters: {ci: {addresses: []}} # group` | Stays                                                                                                              |
-
-- **Several clusters at once:** which comment belongs to which entry is decided on the text as it was, for all of them together. The order they are named in changes nothing.
-- **Blank lines are never joined.** That would put a comment that stands apart directly above an entry, and the next removal would take it.
-- **What remains:** a comment that stays below a removed entry can come to stand directly above the next one, when there was no blank line. A later command takes it with that one. #1842 does the same.
-
-### The interface
-
-A sketch: the names are the builder's. This is the removal; `add` differs in its checks and has no addresses to report.
+## The interface
 
 ```go
-d, err := ReadSwitch(root, name) // opens the file with the guard; everything is decided from these bytes
-if err != nil {
-    return change, err
-}
-defer d.Close()
+// Parse reads a YAML text with any number of documents.
+func Parse(text []byte) (*File, error)
 
-// The names are checked, and with nothing to remove the command ends here.
-// Mixed line ends are refused.
-// The addresses to report are read from the original, and refused when one can't be printed.
+// Docs returns the root of each document. An empty file has one, with nothing written in it.
+func (f *File) Docs() []*Node
 
-// Apply reads and writes no file: the text with the edits made, or an error and no text.
-out, err := yamledit.Apply(d.original, yamledit.Remove("clusters", "ci"))
-if err != nil {
-    return change, err
-}
-if _, err := topology.Validate(rel, out); err != nil {
-    return change, err
-}
-if err := d.Prepare(); err != nil {
-    return change, err
-}
-return change, d.replace(out) // the bytes that were validated
+// Bytes returns the text: what was not changed as it was read, and what was changed in the layer's style.
+func (f *File) Bytes() ([]byte, error)
+
+// Get returns the value under the keys, or nil. Every method takes a nil Node as a value that is not there.
+func (n *Node) Get(keys ...string) *Node
+
+// Kind says whether the value is a map, a list, a scalar, an alias or not there.
+func (n *Node) Kind() Kind
+
+// Key returns the key the value is under, or nothing for an item of a list.
+func (n *Node) Key() string
+
+// Items returns the values a map or a list holds, in order.
+func (n *Node) Items() []*Node
+
+// Decode puts the value into v, as yaml.v3 does.
+func (n *Node) Decode(v any) error
+
+// Set puts the value under the keys, or in the place of n without keys, and makes the maps that are missing.
+func (n *Node) Set(value any, keys ...string) error
+
+// Append puts the value at the end of the list under the keys, and makes the list when it is missing.
+func (n *Node) Append(value any, keys ...string) error
+
+// Remove takes n out of its map or list, with its key and its comments. A value that is not there is no error.
+func (n *Node) Remove() error
+
+// Comment returns the comments n owns, without their marks.
+func (n *Node) Comment() string
+
+// SetComment puts the text above n, in the place of the comments that are there.
+func (n *Node) SetComment(text string) error
 ```
 
-- **A command says which entry, by its path of keys, and what it becomes.** It never sees a node or a line number.
-- **`Apply` has two edits:** entries put into a map, and entries taken out of one. Lists, single values, several documents and a choice about comments come with the first command that needs them.
-- **`project` keeps the whole guarded protocol,** in the order of the sketch. The guard in `project/switch_file.go` stays as it is, for the save and for the removal after a cancellation: one regular file, the same file and bytes, claimed by a rename, never installed over another. `yamledit` gets no save of its own until a second kind of file is moved.
-- **`Prepare` is part of it.** Without it `replace` refuses with `declaration was not prepared`.
-- **These two commands never call `d.write`.** It encodes the nodes that were read, which don't hold the edit.
-- **What is refused first stays as in #1842.** For `add`, the whole request before anything counts as listed already. For `remove`, the names, then the line ends, then the addresses. So the line ends are looked at before `Apply` as well. A cluster named twice counts once in `remove`.
+| Part                     | What it hides                                                                                                           |
+| ------------------------ | ----------------------------------------------------------------------------------------------------------------------- |
+| `Parse`                  | Where each node ends: quotes, text over several lines, block text and its indicators, anchors, tags, `?` keys, brackets |
+| `Bytes`                  | That there are pieces, and the last check of the result                                                                 |
+| `Set`, `Append`          | Indent, commas, brackets or lines, quotes, line ends, the last line of the file, turning `{}` into a block              |
+| `Remove`                 | Which comments go, which comma goes, the line that is left empty, and what an emptied map looks like                    |
+| `Get`, `Items`, `Decode` | The library, and which text a value has                                                                                 |
+| `Comment`, `SetComment`  | Which comments belong to a node                                                                                         |
 
-### Two checks on every edit
+- **A node stays good after a change.** A caller can walk the items and remove some.
+- **It reads and writes no file.** The guard of a vSwitch file, links and modes stay with the callers.
+- **An error is about YAML,** with the line: `line 4: resources is not a list`. The caller adds the file and what to do.
+- **Each method comes with its first caller.** 7.1 has `Parse`, `Docs`, `Bytes`, `Get` and `Remove`.
 
-One check can't do it: comparing values does not see a lost comment, and comparing bytes does not see that a value now means something else.
+### Three callers
 
-1. **It means what was asked.** The intended result is worked out from the old text's values, apart from the search for the place. The new text is read again and compared with it, to the end of the file: keys in order, each value with its type.
-2. **It touched only what it said.** The edit names the byte ranges it replaces. All bytes outside them are the same before and after, and no range holds a comment or a key that is to stay.
+`vswitch cluster add` and `remove`, in `project`:
 
-**Refused before any byte is cut,** for these two commands. A later command may need another list, `cluster signal` for one:
+```go
+for _, c := range added {
+    if err := root.Set(map[string]any{"addresses": []any{}}, "clusters", c); err != nil {
+        return err
+    }
+}
+```
 
-- **Line ends** other than LF throughout or CRLF throughout, as #1842 does.
-- **Text that is not UTF-8.** A byte order mark of UTF-8 is kept.
-- **A key that is there twice,** where it makes the entry unclear or would still be in the new text. A removed entry may hold one in a key the schema does not know, such as `obsolete: {x: 1, x: 2}`: `remove` is how that is repaired. Two `addresses` in one entry are refused when the file is read, as today.
-- **A second document.** `ReadSwitch` refuses it, and an alias or a merge anywhere in the file, so `Apply` needs no rule for aliases here. An anchor is then used by nobody: it goes with its entry, and stays on a map that stays.
+```go
+for _, c := range removed {
+    if err := root.Get("clusters", c).Remove(); err != nil {
+        return err
+    }
+}
+text, err := file.Bytes() // then topology.Validate, Prepare and replace, as today
+```
 
-**Places are byte offsets.** The parser counts a column in characters, so a column is turned into an offset on its own line. Otherwise an `é` before the entry moves the cut.
+`admin remove`. With `admins: # on call` and one admin it leaves `admins: {} # on call`. The caller doesn't know that this case exists:
 
-### What it takes out
+```go
+if err := root.Get("admins", name).Remove(); err != nil {
+    return AdminRemoved{}, err
+}
+text, err := file.Bytes()
+```
 
-About 230 of the 457 lines #1842 adds in two files:
+A step of `update` that adds an entry to a list, when the list may be missing, in brackets or level with its key:
 
-- **`switch_clusters.go`:** the cut of lines and the search for an entry's lines, the removal and the insertion on nodes, and the restyling of an emptied map.
-- **`switch_keeps.go`:** all of it. The two checks say the same for any file, and the check of line ends moves into `yamledit`.
+```go
+if err := root.Append(entry, "components"); err != nil {
+    return fmt.Errorf("%s: %w", path, err)
+}
+text, err := file.Bytes()
+```
 
-The encoder of `hetzner vswitch sync` stays (`Declaration.encode`, behind `Save` and `write`), and so do its node edits. Until sync is moved, one file has two ways of being edited.
+They ran in the spike, but for making a missing list. None says anything of commas, brackets, indent or comments.
 
-### How it is proven
+## How the round trip is exact
 
-- **A table of `Apply`:** a text, the edits, the exact text after.
-  - The first, a middle, the last and the only entry; two removed at once; an edit that changes nothing.
-  - Entries in braces on one line and over several, and the first cluster added inside `{ name: ingress, clusters: {} }`.
-  - Every row of [the table of comments](#which-comments-go). The case of #1842 with a comment between two removed clusters, named in both orders.
-  - An anchor on the map and one on the removed entry; a removed entry with a key it should not have and that holds a key twice, `obsolete: {x: 1, x: 2}`.
-  - Text beyond ASCII before the entry, a byte order mark, Windows line ends, no last line end, a text of several lines after the map.
-- **A row for each refusal,** with its message: mixed line ends, a lone CR, a Unicode line break, UTF-16, an explicit key on the removed entry in block and in flow style, a key twice in what stays, a second document.
-- **A table for each of the two checks,** given wrong results on purpose: a lost comment, swapped keys, a text that became a number, a second document that should not be there.
-- **The guard's tests stay as they are:** `TestSwitchGuard`, `TestSwitchClaimCollision` and `TestSwitchChangedClaim`.
-- **#1842's tests of the two commands stay:** nothing to do, the order of the checks, the addresses.
-  - Some call helpers that go away, such as `removeClusters`. Their cases and assertions move to the table of `Apply`.
-  - Where an expected text changes, it is because a blank line, an indent or a line end now stays.
-  - The message for a refused layout changes on purpose: it now has the line and what to write. A layout #1842 refuses only for the encoder's sake may be taken.
-- **No new stubs, tracked fixtures or live runs.** `Proven live: no`: it is text in, text out and one local file.
+```text
+text ──► yaml.v3 ──► values, and where each one starts
+  │                        │
+  └──► one pass over the text, led by those places
+                           │
+                           ▼
+     pieces:  "clusters" ":" " " "# group" "\n" "  " "ci" ":" " " "{" "}" "\n"
+     nodes:   each owns its first to its last piece
+                           │
+     Remove unlinks pieces, Set and Append link new ones in
+                           │
+                           ▼
+     Bytes joins them
+```
+
+- **Every byte is in one piece, once.** So a file nobody changed is the same bytes by construction, not by a check.
+- **`yaml.v3` stays the only parser.** It says what the text means and where each value starts. Our pass finds where each one ends, going forwards only. It has to arrive at each start `yaml.v3` gives, or `Parse` fails there and then. So the two can't disagree unnoticed, and no edit works from a wrong place.
+- **Ownership is settled by the pieces.** A comment, a comma and a blank line are pieces of their own, so taking an entry out can't take what stands between it and its comma.
+- **What is added goes through the same reader.** Its text is made, parsed and linked in.
+- **`Bytes` reads its result once and compares the values** with those in memory. A difference is an error, so a fault in the layer never reaches a file. It is one check for every kind of change, and no caller sees it.
+
+### What the spike shows
+
+Throwaway code, about 1,150 lines, not committed. [The findings](yaml-writes-findings.md#the-spike-of-the-layer) have the method, every row and the limits.
+
+| Read, then written with no change        | Files | `yaml.v3` reads | The layer reads | Identical |
+| ---------------------------------------- | ----- | --------------- | --------------- | --------- |
+| The reviewer's corpus                    | 2,188 | 2,187           | 2,186           | 2,186     |
+| Its two later sets                       | 576   | 576             | 576             | 576       |
+| Every YAML file of this repository       | 1,428 | 1,428           | 1,428           | 1,428     |
+| The YAML project's own test suite        | 402   | 265             | 261             | 261       |
+| Files changed at random that still parse |       | 612,946         | 612,347         | 612,347   |
+
+| Edits, judged on values, lines and comments | Edits  | Right  | Refused | Wrong |
+| ------------------------------------------- | ------ | ------ | ------- | ----- |
+| The corpus and its later sets               | 7,922  | 7,912  | 10      | 0     |
+| #1913 on the same                           | 7,922  | 7,346  | 344     | 232   |
+| Each entry of this repository's files       | 61,987 | 61,863 | 124     | 0     |
+
+- **Five random edits in a row on one file in memory,** 80,255 times: each time the values were the wanted ones, and the text was the same as when the file is read again after each edit.
+- **The refusals** are eight edits that would break an alias, and UTF-16, in the corpus. In our files all 124 are aliases.
+- **Of the 232 wrong ones of #1913,** 32 leave a removed value's text in the file. The rest give a comment to a neighbour or leave a line of spaces.
+- **On the test suite it is not finished:** 24 of 1,298 edits come out wrong and two panic, on keys with no `:`, keys over two lines, empty keys and a line of tabs. In 7.1 each is right or an error.
+- **The judge is ours too.** It takes its values from `yaml.v3` and its comment rules from the decisions, not from the spike's code.
+
+## What the layer decides once
+
+The maintainer asked whether special cases are needed. **For autark8s, none.** YAML leaves four things open, and the layer has one rule for each. They hold for every file and every caller.
+
+**1. Which comments belong to an entry,** and go with it:
+
+| The comment is                                                          | It belongs to                                                                                       |
+| ----------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------- |
+| On the lines directly above an entry, with no blank line between        | That entry ([decided](questions.md#2-does-the-comment-directly-above-a-removed-cluster-go-with-it)) |
+| Beside it, on the line it ends on                                       | The last entry that ends there                                                                      |
+| Inside it                                                               | What it stands in                                                                                   |
+| Anywhere else: after a blank line, below the last entry, beside the key | The map or list, and it stays                                                                       |
+
+**2. How an added entry is written.** It goes after the last one, at its column. In brackets it goes inside them, with a comma. Its value is on one line when the value before it is, and a block otherwise. The indent is two, strings are quoted when YAML needs it, and text of several lines is in quotes: a `|` block could take in a comment that stays below it. A value that is replaced keeps its quotes, and one that is the same already changes nothing.
+
+**3. What an emptied map or list looks like:** `{}` or `[]` behind its key, before the comment there. An empty one that is given an entry becomes a block, unless it stands inside brackets or holds a comment or a line of its own.
+
+**4. What an alias protects.** A change to a value that an alias elsewhere reads is an error. Otherwise the other place changes too, or loses its anchor.
+
+Blank lines are never added, joined or removed, except inside a value that goes.
+
+### What disappears from #1913
+
+These were products of cutting text at each edit:
+
+- Its refusals of mixed line ends, a lone carriage return, a Unicode line break, a `?` key, a second document and a key that is there twice elsewhere. All of these are edited now.
+- The search for a comma, for braces and for the end of an entry, and the sorting and joining of cuts.
+- The three checks on each edit.
+- Deciding ownership for all removed keys together. The nodes keep their pieces, so the order of calls changes nothing.
+- Looking at the line ends before the addresses, and `CheckText`.
+
+### What it can't represent
+
+Each is an error with its line, and the file is as it was:
+
+| Input                                                                                               | Error from |
+| --------------------------------------------------------------------------------------------------- | ---------- |
+| Not UTF-8, UTF-16 too                                                                               | `Parse`    |
+| Not YAML for `yaml.v3`                                                                              | `Parse`    |
+| Four texts of the test suite, such as `[?x]`, where `yaml.v3` gives another start than the text has | `Parse`    |
+| A change to what an alias elsewhere reads                                                           | The change |
+| An entry below a `\|` or `>` text that ends the file without a line end: the text would gain one    | The change |
+| A second key in `[a: b]`, a pair without braces                                                     | The change |
+| `Set` below something that is no map, `Append` to something that is no list                         | The change |
+
+## Where the layer stops
+
+- **`topology`** keeps the checked reads, the schemas, the rules and the findings. The layer refuses no unknown field.
+- **`project`** and the other callers keep which change is made, in which order, and what is said to the adopter.
+- **How a file is saved stays as it is** ([what a stricter save has to answer](yaml-writes-findings.md#what-a-stricter-save-has-to-answer)).
+- **Starters stay templates.** `sops` goes on writing secrets files.
+- **Out:** `RenameText` and the three-way merge of `update`, which work on any text and may write conflict markers. Shell, OpenTofu and the other Go modules can't import it.
+
+**Done when** no shipped code outside `yamledit` calls the library to encode or to decode bytes, or cuts YAML by position ([the 72 functions](yaml-writes-findings.md#every-place-outside-the-module)).
+
+## Size and depth
+
+**About 1,000 to 1,200 lines,** tests aside. The spike has 475 lines that read and 672 that edit, without the comment methods and the last check, and with parts written twice. This is an estimate, not a limit.
+
+- **It is no smaller than #1913.** Reading YAML's layouts takes this much, whoever does it.
+- **It is deep:** 13 functions and three types stand before it, and [none tells a caller about layout](#the-interface). #1913 had as much behind an interface that served two commands and let layout through, as refusals and advice.
+- **Callers lose code.** The functions that 7.1 to 7.11 move are in about 1,700 lines, with the rules of each command among them.
+- **Errors are defined away:** a missing key, an emptied map, a comma, a file with Windows line ends and a list that is not there are no cases for a caller.
+- **It is general because that is simpler.** `Remove` has no idea of clusters, so nothing in it changes when a command does.
+
+### The alternatives
+
+| Option                                                      | For                                                                                       | Against                                                                                                                                                                                                                                                                             |
+| ----------------------------------------------------------- | ----------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **Pieces of the text, led by `yaml.v3`** (chosen)           | Exact by construction. One parser. No new dependency                                      | About 1,000 lines that are ours to keep                                                                                                                                                                                                                                             |
+| **The library `yamldoc`** 0.10.3, behind the same interface | Makes the same promise, with nearly the same comment rules. We estimate 150 lines of ours | A second parser, stricter than the one that validates: it refuses 1,200 of the corpus's 2,187 layouts, nearly all for a closing brace at its key's column. 35,800 lines by one author, five months old, before 1.0. [Measured](yaml-writes-findings.md#what-the-libraries-can-keep) |
+| **A parser of our own**                                     | Knows every end itself                                                                    | YAML's whole grammar, and a second opinion on what a file means                                                                                                                                                                                                                     |
+| **The encoder of today, or a cut at each edit**             |                                                                                           | Turned down by the maintainer: the first changes lines nobody touched, the second is #1913                                                                                                                                                                                          |
+
+**What would change the choice:** `yamldoc` reads what `yaml.v3` reads, reaches 1.0 and has a second maintainer. Or the pass that finds the ends keeps growing after 7.4. The interface hides the choice, so changing it later touches no caller. It is [question 1](questions.md#open).
+
+## 7.1 The layer, with `admin remove`
+
+- **Outcome:** `admin remove` never leaves a file that can't be read, and changes only the lines of the admin it removes.
+- **Holds:** `Parse`, `Docs`, `Bytes`, `Get` and `Remove`, with all of the reading, and `RemoveAdmin` on them. `AddAdmin`, `SetRepo`, `SetIngest` and `writeCluster` stay on `editProject`.
+- **Fixes:** with `admins: # on call` and one admin with only an SSH key, the command says `removed admins.ann` and the next one can't read the file.
+- **Must not change:** the order of the checks, and the secrets brought in line after it. No schema check is added, so it still works on a file with another fault. Other documents of the file stay.
+- **New for an adopter:** the comment directly above the admin goes, as today, and one that stands apart now stays. An alias that reads the removed admin is an error before anything is written.
+- **Shown by:** the command on a copy of the reference project, with the difference it makes.
+- **Watch:** the check for an alias looks at the whole document, also at an anchor name used twice.
+- **Afterwards:** [the backport to v0.2](questions.md#4-does-v02-get-the-fix-of-admin-remove-in-a-patch), by hand, if it qualifies.
+
+**Its proof is the layer's promise,** as tests that stay:
+
+- **Unchanged is identical:** for each file of a corpus kept with the tests, made from the reviewer's generators, and each YAML file of `examples/reference`. A Go fuzz test asks the same of any text `yaml.v3` reads: identical, or an error from `Parse`.
+- **A removal** of each entry of each of those files: the values are the old ones without it, the comments that are not its own stay, and no other line changes. The same with several in a row on one file.
+- **A table of texts** with the exact text after, for each rule above and each row of what it can't represent.
+
+`Proven live: no`: it is text in, text out and one local file.
 
 ## The iterations after 7.1
 
-Outlines: the scenarios of each are written when it is next. Each keeps behaviour, but for the fault it fixes and the layout of the file: lines nobody asked to change now stay. A layout the module can't keep is refused, with the place and what to do by hand.
+Outlines: the scenarios of each are written when it is next. Each keeps behaviour, but for the fault it fixes and the lines nobody asked to change, which now stay.
 
-**The rule for every iteration:** no caller gets a new refusal after its first write. A refusal halfway leaves a command half done, and `update` may then take the step for finished.
+**The rule for every iteration:** no caller gets a new refusal after its first write. `Bytes` is called for every file before the first is written. Until a caller can do that, it keeps the way it writes today. For `update` the unit is the step.
 
-- **A shared function moves caller by caller.** `kustomization.Add`, `Remove` and `Replace` keep the way they write files today for every caller whose whole plan is not prepared first. The new edit, from text to text, stands beside them until the last caller has moved.
-- **For `update` the unit is the step:** before its first write it prepares, for all clusters, every edit that can newly refuse. What else the step writes keeps today's path and behaviour until its own iteration.
+| #    | What moves                                                                               | Fault it fixes                             | Adds to the layer                         | Functions |
+| ---- | ---------------------------------------------------------------------------------------- | ------------------------------------------ | ----------------------------------------- | --------- |
+| 7.1  | `admin remove`                                                                           | The file no longer parses                  | Reading, `Remove`                         | see 7.6   |
+| 7.2  | The vSwitch file: the save of `hetzner vswitch sync`, `vswitch cluster add` and `remove` | The same, for `subnets`                    | `Set`, `Append`, `Items`, `Decode`        | 2         |
+| 7.3  | `admin add`                                                                              | An admin called `123` fails the schema     |                                           | see 7.6   |
+| 7.4  | Two steps of `update` that add a block at the end of a cluster file                      | A text at the end of the file is shortened | `SetComment`                              | 2         |
+| 7.5  | `cluster component add`                                                                  | It refuses after it has written            |                                           | 1         |
+| 7.6  | The other edits of `autark8s.yaml`                                                       | None known                                 | Putting an item before another, `Comment` | 1         |
+| 7.7  | The kustomizations `cluster sync` plans                                                  | None known                                 |                                           | see 7.10  |
+| 7.8  | `host remove`                                                                            | None known                                 |                                           | 1         |
+| 7.9  | `cluster signal` and `host pull`                                                         | None known                                 |                                           | 5         |
+| 7.10 | The steps of `update` that use the encoder                                               | A half-done step is taken for done         |                                           | 10        |
+| 7.11 | The steps of `update` that cut text                                                      | None known                                 |                                           | 5         |
+| 7.12 | Encoding whole files                                                                     | None known                                 | Encoding a value                          | 13        |
+| 7.13 | Reading the project's own files                                                          | None known                                 | Reading one document                      | 18        |
+| 7.14 | Reading everything else                                                                  | None known                                 |                                           | 14        |
 
-| #    | What moves                                                          | Fault it fixes                             | Functions |
-| ---- | ------------------------------------------------------------------- | ------------------------------------------ | --------- |
-| 7.2  | `admin add` and `admin remove`                                      | The file no longer parses                  | see 7.6   |
-| 7.3  | The save of `hetzner vswitch sync`                                  | The same, for `subnets`                    | 2         |
-| 7.4  | Two steps of `update` that add a block at the end of a cluster file | A text at the end of the file is shortened | 2         |
-| 7.5  | `cluster component add`                                             | It refuses after it has written            | 1         |
-| 7.6  | The other edits of `autark8s.yaml`                                  | None known                                 | 1         |
-| 7.7  | The kustomizations `cluster sync` plans                             | None known                                 | see 7.10  |
-| 7.8  | `host remove`                                                       | None known                                 | 1         |
-| 7.9  | `cluster signal` and `host pull`                                    | None known                                 | 5         |
-| 7.10 | The steps of `update` that use the encoder                          | A half-done step is taken for done         | 10        |
-| 7.11 | The steps of `update` that cut text                                 | None known                                 | 5         |
-| 7.12 | Encoding whole files                                                | None known                                 | 13        |
-| 7.13 | Reading the project's own files                                     | None known                                 | 18        |
-| 7.14 | Reading everything else                                             | None known                                 | 14        |
+After 7.8, no everyday command reformats a file. 7.12 to 7.14 change nothing an adopter sees.
 
-7.2 to 7.5 come first because they hold the faults of the list. The one in 7.10 waits: it takes a project from before v0.2.0 with a `resources` that is not a list, which kustomize refuses to build. After 7.8, no everyday command reformats a file. An adopter still sees some of the rest: a refused layout, the comment that goes [with a removed signal](questions.md#3-does-the-comment-directly-above-a-removed-signal-go-too), and the repair in 7.10. 7.12 to 7.14 change nothing an adopter sees.
+### 7.2 The vSwitch file
 
-### 7.2 `admin add` and `admin remove`
+- **Moves:** the document of `Declaration` in one change, because its three commands share it. The node edits, the encoder in `switch_refresh.go`, the cut of lines in `switch_clusters.go` and all of `switch_keeps.go` go.
+- **Fixes:** with `subnets: # routes` and none left at Robot, the save writes `[]` on a line of its own, and the next read fails.
+- **Must not change:** the guard, the checks before Robot is called, what is saved after a cancellation, the order of the checks of `cluster add` and `remove`, and the schema check of the bytes that are written.
+- **`sync` changes the document after Robot answered.** So the edits it may make are tried on the opened file before the first change at Robot.
+- **The tests of #1842 stay.** Where an expected text changes, a blank line, an indent or a line end now stays.
 
-- **Moves:** the edits of `admins` in `autark8s.yaml`. The other callers of `editProject` stay on it until 7.6.
-- **Fixes:** with `admins: # on call` and one admin who has no age key, `admin remove` says `removed admins.ann`, and the next command can't read the file. The encoder writes `{}` at the start of the next line. It becomes `admins: {} # on call`.
-- **Adds to the module:** setting one value, and a rule for aliases, which this file may hold and a vSwitch file may not. An alias that has nothing to do with the edit is no reason to refuse. One that points at an anchor inside the edited range is: taking the anchor out breaks the file, and changing it changes another value. The edit itself checks this.
-- **Other documents of the file stay as they are.** The encoder keeps them today, and only the first is edited.
-- **Its tests, among others:** a valid second document, an alias that has nothing to do with the edit, and one that depends on it.
-- **Must not change:** the order of the checks and the secrets brought in line after it. No schema check is added, so `admin remove` still works on a file with another fault.
-- **Afterwards:** [the backport to v0.2](questions.md#4-does-v02-get-the-fix-of-admin-remove-in-a-patch), if it is possible.
+### 7.3 `admin add`
 
-### 7.3 The save of `hetzner vswitch sync`
-
-- **Moves:** the VLAN, the provider's ID and the list of subnets. From then on a vSwitch file is edited in one way.
-- **Fixes:** the same fault with `subnets: # routes`, when Robot has no subnet left.
-- **Adds to the module:** edits of a list that keep the comments of the entries that stay.
-- **Must not change:** the guard, the checks before Robot is called, and what is saved after a cancellation. A layout that would be refused is found before the first change at Robot.
+- **Fixes:** `admin add 123` writes the key without quotes, and the file then fails `topology-schema` ([findings.md](findings.md#faults-found-and-not-fixed)). The layer writes every key as a string.
+- **Must not change:** the order of the checks and the secrets brought in line after it.
 
 ### 7.4 Two steps of `update`
 
-- **Moves:** `stateSignals` and `stateCertificateIssuers`. Each adds a block at the end of a cluster file. The second has another branch, which puts `default_issuer` into a `certificates` block that is there, through the encoder. It moves too. `updateClusterIssuer` edits another file, and waits for 7.10.
-- **Fixes:** both cut every line end at the end of the file first. A text there written with `|+` loses its own. In a file with Windows line ends, the block uses them too.
+- **Moves:** `stateSignals` and `stateCertificateIssuers`, with the branch that puts `default_issuer` into a block that is there. `updateClusterIssuer` edits another file, and waits for 7.10.
+- **Fixes:** both cut every line end at the end of the file first, so a text there written with `|+` loses its own.
 - **Must not change:** which clusters get which block. A refusal may not skip the step: `--continue` runs again only the steps with a `Continue`, and the one for the certificates has none. So it refuses with a plain error.
-- **Refuses before the first write:** neither step can today. The one for the signals writes `autark8s.yaml` and the shared settings first, and both go cluster by cluster. This iteration makes the new text of every cluster file ahead of all that.
-- **Stays:** what else the two steps write keeps today's path and behaviour until its own iteration: the generated files, the lists of the kustomizations, the settings, and the ConfigMap `updateClusterIssuer` edits. `kustomization.Add`, `Remove` and `Replace` stay for them until 7.10.
+- **Before the first write:** the step for the signals writes `autark8s.yaml` and the shared settings first, and both go cluster by cluster. The new text of every cluster file is made ahead of all that.
 - **When:** `stateCertificateIssuers` runs in the update to v0.3.0, which has no tag yet. Built before that release, half of this fault never reaches anyone.
 
 ### 7.5 `cluster component add`
 
-- **Moves:** what this command adds to kustomizations and to the Flux entry (`addFluxComponents`). A Flux entry holds several documents, and the edit is in one that is not always the first.
-- **Fixes, but not by moving alone:** when the Flux entry has a `spec.components` that is not a list, the command refuses after `configs/kustomization.yaml` is changed. The layers are checked before the first write, the Flux entry is not. So this iteration also makes the new text of every layer and of the entry before it writes the first starter. An edit from text to text makes that easy, but the order is the command's.
-- **Must not change:** `kustomization.Add` for its other callers, the plan of `cluster sync` and three steps of `update`. They keep it as it is.
+- **Moves:** what it adds to kustomizations and to the Flux entry (`addFluxComponents`), which holds several documents.
+- **Fixes, but not by moving alone:** with a `spec.components` that is not a list, the command refuses after `configs/kustomization.yaml` is changed. The new text of every layer and of the entry is made before the first starter is written.
+- **Must not change:** `kustomization.Add` for its other callers.
 
 ### 7.6 The other edits of `autark8s.yaml`
 
 - **Moves:** `repo set`, `observability set` and `unset`, and the settings `cluster add` writes. Then `editProject` goes.
-- **Must not change:** the sorted order of `repo.known_hosts` with the comments of its lines, and where `observability unset` leaves a comment.
-- **Refuses before the first write:** `cluster add` edits the settings after it wrote other files. Its new text is made ahead of them, by iteration 2's preparation or here.
+- **Must not change:** the sorted order of `repo.known_hosts` with the comments of its lines, and that `observability unset` leaves the comment above what it takes out. It reads the comment and puts it back, because that is its choice and not the layer's.
+- **Before the first write:** the text `cluster add` writes is made ahead of its other files, by iteration 2's preparation or here.
 - **Stays:** the undo of `cluster add`, with [its accepted limit](#an-accepted-limit-the-undo-of-cluster-add).
 
 ### 7.7 The kustomizations `cluster sync` plans
 
-- **Moves:** the entries that plan adds, takes out and replaces, also for the other commands that use it, such as `cluster signal` and `observability set`.
-- **Must not change:** which entries `cluster sync` takes out, and that the comment directly above goes with one.
-- **Refuses before the first write:** the plan holds these edits as functions that run after the passwords are written. It holds the new texts instead, made while it plans.
-- **`cluster add` keeps the old functions.** It writes starters and settings before `cluster sync`'s plan is made, so a refusal there comes too late, and iteration 2 [gives it no planned view of the project](decisions.md#the-derived-files-are-planned-after-the-secrets-and-the-writes).
-- **Stays:** the three functions, for the steps of `update`.
+- **Moves:** the entries that plan adds, takes out and replaces, also for `cluster signal`, `observability set` and the others that use it.
+- **Must not change:** which entries `cluster sync` takes out.
+- **Before the first write:** the plan holds these edits as functions that run after the passwords are written. It holds the new texts instead.
+- **`cluster add` keeps the old functions.** It writes before that plan is made, and iteration 2 [gives it no planned view of the project](decisions.md#the-derived-files-are-planned-after-the-secrets-and-the-writes).
 
 ### 7.8 `host remove`
 
@@ -273,23 +337,23 @@ Outlines: the scenarios of each are written when it is next. Each keeps behaviou
 
 ### 7.9 `cluster signal` and `host pull`
 
-Two changes that don't need each other, and each can land alone.
+Two changes that don't need each other.
 
-- **Moves:** two editors that keep the other lines already, with the comparisons each has of its own. The two checks of 7.1 replace those.
-- **Must not change:** what `cluster signal` takes today: an anchored entry nobody uses, U+2028, a lone CR, and a file the schema refuses.
+- **Moves:** two editors that keep the other lines already, with the comparisons each has of its own.
+- **Must not change:** what `cluster signal` takes today: an anchored entry nobody uses, U+2028, a lone CR, and a file the schema refuses. The layer takes all four.
 - **Changes on purpose:** the comment directly above a removed signal goes with it, [as he decided](questions.md#3-does-the-comment-directly-above-a-removed-signal-go-too).
 
 ### 7.10 The steps of `update` that use the encoder
 
-- **Moves:** seven functions, and the last callers of `kustomization.Add`, `Remove` and `Replace`. Then those three go, and so do `Edit` and `Encode` on nodes. `RepoBlock` can land alone.
-- **Fixes, but not by moving alone:** `RepoBlock` creates a file and then adds it to a list. When the list is refused, a second run finds the file and says all is well. The step has to be prepared whole before its first write.
+- **Moves:** seven functions, and the last callers of `kustomization.Add`, `Remove` and `Replace`. Then those three go, and so do `Edit`, `Encode` and the other functions on library nodes. `RepoBlock` can land alone.
+- **Fixes, but not by moving alone:** `RepoBlock` creates a file and then adds it to a list. When the list is refused, a second run finds the file and says all is well. The step is prepared whole before its first write.
 - **Its test:** a list is refused, the person corrects it, and a second run leaves exactly one entry for the automation.
-- **Must not change:** what a step writes into a project of its old release. Today's schemas say nothing about those files.
+- **Must not change:** what a step writes into a project of its old release.
 
 ### 7.11 The steps of `update` that cut text
 
 - **Moves:** the pins, the raised versions, the resolvers, a renamed setting and the signature check.
-- **Must not change:** the versions they write, and what they leave alone and say so. Only finding the place of a YAML value moves. The TOML and OpenTofu files, the choice of a version and the cutting of any text stay where they are.
+- **Must not change:** the versions they write, and what they leave alone and say so. The TOML and OpenTofu files and the choice of a version stay where they are.
 
 ### 7.12 Encoding whole files
 
@@ -299,11 +363,23 @@ Two changes that don't need each other, and each can land alone.
 ### 7.13 and 7.14 Reading
 
 - **7.13 moves** `topology`, `project`, `secrets`, `trustroots`, the inventory's settings and Hetzner's decoder. **7.14 moves** the derived files, bootstrap, the platform's source, the health answer and the steps of `update`.
-- **Must not change:** which files are taken, what an empty file means, and the messages. Four readers refuse a second document and go on doing so.
-- **Reading on stays lazy.** `readSource` and `readExistingSolvers` stop at the first match. Reading the whole file first would refuse one with a fault after it. `checkYAML` and `etcdHealthy` read to the end.
-- **Empty input is each reader's own case:** `OneDocument` takes it, `decodeOne` refuses it.
-- **The parser's own text goes into no new message.** `kubernetesCA` does that today ([#1900](https://github.com/a-h-i/autark8s/issues/1900)).
+- **Must not change:** which files are taken, what an empty file means, and the messages. Of the 36 readers, 28 read the first document and ignore the rest, 4 refuse a second, and 4 read on. Each keeps what it does.
+- **Reading on stays lazy.** `readSource` and `readExistingSolvers` stop at the first match, and would otherwise refuse a file with a fault after it.
+- **The parser's own text goes into no new message.** It can quote a secret, as `kubernetesCA` does today ([#1900](https://github.com/a-h-i/autark8s/issues/1900)).
 - **Iterations 5 and 6 take some of these readers away.** A reader that is gone needs no move.
+
+## What becomes of #1913
+
+We propose to close it without merging once this plan is approved. None of its code in `yamledit` is kept.
+
+**Its cases are,** as rows of the layer's table with the exact text after:
+
+- **7.1:** the comments an entry owns, removals in a block and in brackets, anchors, a byte order mark, line ends, blank lines inside braces, a comma on a line of its own, a brace inside a comment, and an entry to the end of its value. Its refusals for a layout turn into rows that succeed, but for UTF-16.
+- **7.2:** entries put after the others, the first entry of a block and of `{ name: ingress, clusters: {} }`, a trailing comma, and an entry beside a `?` key.
+- **The reviewer's generators** become the corpus.
+- **Dropped:** the tests of its checks, its cuts, `CheckText` and its messages.
+
+**Outside `yamledit`,** the help of the two commands, the release note and the page about the project model are written again with 7.2. Its text is a start.
 
 ## Outside this plan
 
@@ -313,26 +389,24 @@ When `cluster add` fails after it wrote the settings, its undo puts `autark8s.ya
 
 > I am fine with accepting that gap, people usually won't be editing autark8s.yaml at the same time they are running cluster add.
 
-- **Why it is acceptable:** it takes a `cluster add` that fails, and an edit saved in the same short window.
 - **What stays with iteration 2:** the settings are compared before they are written, and the undo leaves them alone when the command never wrote them ([the project model](../../the-project-model.md#files-the-commands-start)).
 - **What would reopen it:** someone loses an edit this way, or `cluster add` gets a slow step after it took the copy for the undo.
 
-### Also left as it is
+### Iterations 2 to 6 don't wait
 
-**How a file is saved stays as it is.** An edit made at the same moment as another command can be lost today, and the module doesn't change that. What a stricter save has to answer is [in the findings](yaml-writes-findings.md#what-a-stricter-save-has-to-answer).
-
-**Iterations 2 to 6 don't wait.** Iteration 2 prepares what `cluster add` writes with the encoder of today, behind a function from text to text. 7.6 then changes only how the text is made.
+Iteration 2 prepares what `cluster add` writes with the encoder of today, behind a function from text to text. 7.6 then changes only how the text is made.
 
 ## Calls made without the maintainer
 
-1. **7.2 to 7.14 are outlines** (the lead, 2026-12-29). Their scenarios are written against the code as it is then.
-2. **`hetzner vswitch sync` stays on the encoder in 7.1,** so one file has two ways of writing until 7.3.
-3. **7.1 may refuse one layout #1842 takes** ([the table](#what-an-adopter-sees)). We know of nobody who needs it, and have not asked.
-4. **It is iteration 7, though it may be built before the others.** Numbering again would break the references to 2 to 6.
-5. **Starters stay templates,** and `sops` goes on writing secrets files. "Encoding" is read as turning values into YAML.
-6. **The half-done step of `RepoBlock` is repaired in 7.10.** It is no YAML fault, but the step moves there anyway.
-7. **Reading is listed last.** None of the known faults is in a reader. It needs none of the writers, so it can come earlier.
+1. **7.1 moves `admin remove`, not `vswitch cluster`.** It needs less of the layer, and by the code its fault is in v0.2.5. The two vSwitch commands reformat a file and are in no release yet.
+2. **The save of `sync` and the two cluster commands move together** in 7.2, because they share one document in memory.
+3. **`admin add` is an iteration of its own,** for its fault with a name like `123`.
+4. **`Bytes` checks its result and can fail.** Without the check a fault in the layer would be saved. It costs one more read of a small file.
+5. **A comment beside several entries belongs to the last of them.** #1842 and #1913 kept it.
+6. **The package keeps the name `yamledit`.** Renaming it touches every caller and hides nothing more.
+7. **7.2 to 7.14 are outlines,** and reading is listed last: none of the known faults is in a reader.
+8. **The half-done step of `RepoBlock` is repaired in 7.10.** It is no YAML fault, but the step moves there anyway.
 
 ## Left to the builder
 
-The names, and whether edits are values or calls on an opened text.
+The names, how the pieces are kept, and how the rows of the corpus are stored.
