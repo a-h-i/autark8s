@@ -7,9 +7,11 @@ package main
 import (
 	"bytes"
 	"context"
+	"fmt"
 	"io"
 	"net/netip"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -193,12 +195,44 @@ func TestFailedServerShowsTheUnitFailureBeforeTheOldConsole(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(dir, "console.log"), []byte("previous boot"), 0600); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(dir, "journalctl"), []byte("#!/bin/sh\ntest \"$2\" = --user-unit=failed-vm.service && echo 'cannot open drive'\n"), 0700); err != nil {
+	if err := os.WriteFile(filepath.Join(dir, "journalctl"), []byte("#!/bin/sh\ncase \"$*\" in *SYSLOG_IDENTIFIER=failed-vm.service*) echo 'cannot open drive' ;; esac\n"), 0700); err != nil {
 		t.Fatal(err)
 	}
 	t.Setenv("PATH", dir+":"+os.Getenv("PATH"))
 	status, out, stderr := cli("server", "logs", "srv-7f3a")
 	if status != 0 || stderr != "" || out != "Server srv-7f3a failed. Its journal follows.\ncannot open drive\nSerial console (may include earlier boots)\nprevious boot" {
+		t.Fatalf("exit %d, output %q, error %q", status, out, stderr)
+	}
+}
+
+func TestFailedServerShowsAJournalLineThatLostItsUnitAndNoOtherServers(t *testing.T) {
+	if exec.Command("systemctl", "--user", "show-environment").Run() != nil {
+		t.Skip("no systemd user session")
+	}
+	run := time.Now().UnixNano()
+	unit := fmt.Sprintf("autark8s-dev-test-lost-%d.service", run)
+	other := fmt.Sprintf("autark8s-dev-test-other-%d.service", run)
+	// Lines written from outside the unit, as the journal keeps one whose process ended before it was read.
+	for _, line := range []struct{ identifier, message string }{{other, "the other server's cause"}, {unit, "cannot open drive"}} {
+		cmd := exec.Command("systemd-cat", "--identifier="+line.identifier)
+		cmd.Stdin = strings.NewReader(line.message + "\n")
+		if out, err := cmd.CombinedOutput(); err != nil {
+			t.Fatalf("systemd-cat: %v: %s", err, out)
+		}
+	}
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, protocol.ConsoleFile), []byte("previous boot"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	fakeEngine(t, answer(protocol.Server{ID: "srv-7f3a", Files: dir, VM: protocol.VMFailed, Unit: unit}))
+	var status int
+	var out, stderr string
+	for deadline := time.Now().Add(5 * time.Second); time.Now().Before(deadline); time.Sleep(50 * time.Millisecond) {
+		if status, out, stderr = cli("server", "logs", "srv-7f3a"); strings.Contains(out, "cannot open drive") {
+			break
+		}
+	}
+	if status != 0 || stderr != "" || !strings.Contains(out, "cannot open drive\n") || strings.Contains(out, "the other server's cause") {
 		t.Fatalf("exit %d, output %q, error %q", status, out, stderr)
 	}
 }
