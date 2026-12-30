@@ -39,7 +39,7 @@ func Retention(r entail.Retention) []string {
 		}
 	}
 	for _, file := range slices.Sorted(maps.Keys(r.Passed)) {
-		lines = append(lines, fmt.Sprintf("%s changes Tempo's defaults, which do not reach %s: a cluster with a period of its own for traces does not read them. Repeat them in your patch, under tempo.per_tenant_overrides.<cluster>", file, strings.Join(r.Passed[file], " and ")))
+		lines = append(lines, fmt.Sprintf("%s changes Tempo's defaults, or its tenant `*`, which do not reach %s: a cluster with a period of its own for traces reads neither. Repeat them in your patch, under tempo.per_tenant_overrides.<cluster>", file, strings.Join(r.Passed[file], " and ")))
 	}
 	for i := range lines {
 		lines[i] = "retention: " + lines[i]

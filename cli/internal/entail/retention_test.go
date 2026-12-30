@@ -153,6 +153,28 @@ func TestShorterPeriodsAreNamedOnceByTenantAndSignal(t *testing.T) {
 	}
 }
 
+func TestAPatchOfWhatTempoHoldsEveryTenantToIsNamedWhereItDoesNotReach(t *testing.T) {
+	const mine = lgtmOfT + "mine.yaml"
+	for name, c := range map[string]struct {
+		own, values string
+		want        map[string][]string
+	}{
+		"the defaults":                    {"{ traces: 3d }", "overrides: { defaults: { ingestion: { max_traces_per_user: 5 } } }", map[string][]string{mine: {"t"}}},
+		"the tenant *":                    {"{ traces: 3d }", "per_tenant_overrides: { '*': { ingestion: { max_traces_per_user: 5 } } }", map[string][]string{mine: {"t"}}},
+		"another tenant":                  {"{ traces: 3d }", "per_tenant_overrides: { x: { ingestion: { max_traces_per_user: 5 } } }", nil},
+		"the tenant *, and no own period": {"", "per_tenant_overrides: { '*': { ingestion: { max_traces_per_user: 5 } } }", nil},
+	} {
+		t.Run(name, func(t *testing.T) {
+			root := withLGTM(t, c.own, "")
+			write(t, root, mine, "kind: HelmRelease\nmetadata: { name: tempo }\nspec: { values: { tempo: { "+c.values+" } } }\n")
+			write(t, root, lgtmOfT+"kustomization.yaml", "kind: Kustomization\nresources: [../../../autark8s/apps/lgtm]\npatches: [{ path: mine.yaml }]\n")
+			if got := planOfReceiver(t, root).Retention.Passed; !reflect.DeepEqual(got, c.want) {
+				t.Errorf("names %v, want %v", got, c.want)
+			}
+		})
+	}
+}
+
 func TestADerivedFileThatCantBeReadIsNamed(t *testing.T) {
 	root := withLGTM(t, "", "")
 	sync(t, root)

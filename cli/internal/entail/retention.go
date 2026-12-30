@@ -81,7 +81,7 @@ type Retention struct {
 	Unreached []string
 	// Unsent are the signals each cluster has a period for and does not send.
 	Unsent map[string][]string
-	// Passed are the patches of Tempo's defaults, each with the clusters it does not reach.
+	// Passed are the patches of Tempo's defaults or its tenant "*", each with the clusters it does not reach.
 	Passed map[string][]string
 }
 
@@ -447,8 +447,8 @@ func (p *Plan) deriveStack(stack string) error {
 	return p.listFolder(ownKustomization(p.root, stack))
 }
 
-// checkStorePatches refuses what Refused has for the cluster's LGTM, and notes a patch of Tempo's defaults that does not reach a
-// cluster. periods are those that reach the LGTM.
+// checkStorePatches refuses what Refused has for the cluster's LGTM, and notes a patch of what Tempo holds every tenant to
+// that does not reach a cluster. periods are those that reach the LGTM.
 func (p *Plan) checkStorePatches(stack string, periods Periods) error {
 	patches, err := storepatch.Read(p.root, stack, path.Join(LGTMFolder(stack), Folder))
 	if err != nil {
@@ -465,7 +465,9 @@ func (p *Plan) checkStorePatches(stack string, periods Periods) error {
 	}
 	slices.Sort(traces)
 	for _, patch := range patches {
-		if patch.Release == "tempo" && len(traces) > 0 && sets(patch, "tempo", "overrides", "defaults") {
+		// Tempo reads the tenant's entry, or else that of the tenant "*", or else the defaults.
+		everyones := sets(patch, "tempo", "overrides", "defaults") || sets(patch, "tempo", "per_tenant_overrides", "*")
+		if patch.Release == "tempo" && len(traces) > 0 && everyones {
 			if p.Retention.Passed == nil {
 				p.Retention.Passed = map[string][]string{}
 			}
