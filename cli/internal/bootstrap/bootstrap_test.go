@@ -23,6 +23,7 @@ import (
 	"github.com/a-h-i/autark8s/cli/internal/platform"
 	"github.com/a-h-i/autark8s/cli/internal/release"
 	"github.com/a-h-i/autark8s/cli/internal/tool/tooltest"
+	"github.com/a-h-i/autark8s/cli/internal/topology"
 )
 
 const (
@@ -135,7 +136,11 @@ func (c testCluster) run(t *testing.T, phases ...Phase) (string, error) {
 func (c testCluster) runContext(ctx context.Context, t *testing.T, phases ...Phase) (string, error) {
 	t.Helper()
 	env := tooltest.Env(t, c.root)
-	b, err := Build(ctx, env, release.GitHub{}, "ci", phases, t.TempDir())
+	ci, err := topology.ReadCluster(env.Root(), "ci")
+	if err != nil {
+		return "", err
+	}
+	b, err := Build(ctx, env, release.GitHub{}, ci, phases, t.TempDir())
 	if err != nil {
 		return "", err
 	}

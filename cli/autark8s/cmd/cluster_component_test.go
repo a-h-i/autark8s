@@ -174,3 +174,40 @@ func TestTheTalosconfigOfTheNamedClusterIsPrinted(t *testing.T) {
 		t.Errorf("the talosconfig is for %+v", config)
 	}
 }
+
+func TestAClusterCommandRefusesAFaultInWhatItUsesAndWarnsOfAnother(t *testing.T) {
+	root := componentProject(t)
+	writeFile(t, filepath.Join(root, "talos/oidc.yaml"), "issuer_url: https://issuer.example.com\nclient_id: clusters\n")
+	writeFile(t, filepath.Join(root, "talos/ci/kubernetes-ca.crt"), "the CA\n")
+	writeFile(t, filepath.Join(root, "topology/clusters/ci.yaml"), strings.Replace(ciTopology, "ip_last_octet: 10", "ip_last_octet: 1", 1))
+	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+	const warning = "warning: this command does not use what is wrong in topology/clusters/ci.yaml: run `autark8s check`\n"
+	for _, args := range [][]string{{"kubeconfig", "ci", "--oidc"}, {"component", "add", "ci", "infra:cloudnative-pg"}} {
+		if out, err := run(t, append([]string{"--project", root, "cluster"}, args...)...); err != nil || !strings.HasPrefix(out, warning) {
+			t.Errorf("%s: %v, printed:\n%s", args[0], err, out)
+		}
+	}
+	const refusal = "topology/clusters/ci.yaml:\n  - at '/node_pools/controlplane/nodes/ci-1/ip_last_octet': minimum: got 1, want 10"
+	before := projectTree(t, root)
+	for _, args := range [][]string{{"kubeconfig", "ci"}, {"talosconfig", "ci"}, {"upgrade", "ci"}, {"bootstrap", "ci"}, {"patch", "add", "ci", "sysctls"}, {"component", "add", "ci", "infra:openbao"}} {
+		if _, err := run(t, append([]string{"--project", root, "cluster"}, args...)...); err == nil || err.Error() != refusal {
+			t.Errorf("%s: got %v, want %s", args[0], err, refusal)
+		}
+	}
+	if !maps.Equal(before, projectTree(t, root)) {
+		t.Error("a refused command changed the project")
+	}
+}
+
+func TestAPatchIsRefusedForAnyFaultInTheTopologyFile(t *testing.T) {
+	root := componentProject(t)
+	writeFile(t, filepath.Join(root, "topology/clusters/ci.yaml"), ciTopology+"max_pods: 0\n")
+	before := projectTree(t, root)
+	const refusal = "topology/clusters/ci.yaml:\n  - at '/max_pods': minimum: got 0, want 1"
+	if _, err := run(t, "--project", root, "cluster", "patch", "add", "ci", "sysctls"); err == nil || err.Error() != refusal {
+		t.Errorf("got %v, want %s", err, refusal)
+	}
+	if !maps.Equal(before, projectTree(t, root)) {
+		t.Error("a refused patch changed the project")
+	}
+}

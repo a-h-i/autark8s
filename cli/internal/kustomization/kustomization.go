@@ -36,22 +36,25 @@ type Target struct {
 	Kind, Name, Namespace string
 }
 
-// CheckAdd refuses a file that Add can't add the entries to, and writes nothing.
-func CheckAdd(path string, entries []Entry) error {
-	docs, err := yamledit.Read(path)
+// AddText is Add for raw, the content of the file at path: it returns the new content, or raw when no entry is missing.
+func AddText(path string, raw []byte, entries []Entry) ([]byte, error) {
+	docs, root, err := parse(path, raw)
 	if err != nil {
-		return err
+		return nil, err
+	}
+	if added, err := AddTo(root, path, entries); err != nil || added == 0 {
+		return raw, err
+	}
+	return yamledit.Encode(docs)
+}
+
+func parse(path string, raw []byte) ([]*yaml.Node, *yaml.Node, error) {
+	docs, err := yamledit.Decode(raw)
+	if err != nil {
+		return nil, nil, fmt.Errorf("%s: %w", path, err)
 	}
 	root, err := kustomizationRoot(path, docs)
-	if err != nil {
-		return err
-	}
-	for _, e := range entries {
-		if _, err := listOf(root, path, e); err != nil {
-			return err
-		}
-	}
-	return nil
+	return docs, root, err
 }
 
 // listOf is the list the entry goes in, made when the file lacks it.
@@ -289,11 +292,16 @@ func kustomizationRoot(path string, docs []*yaml.Node) (*yaml.Node, error) {
 
 // Has says whether the file holds every one of the entries.
 func Has(path string, entries []Entry) (bool, error) {
-	docs, err := yamledit.Read(path)
+	raw, err := os.ReadFile(path)
 	if err != nil {
 		return false, err
 	}
-	root, err := kustomizationRoot(path, docs)
+	return HasText(path, raw, entries)
+}
+
+// HasText is Has for raw, the content of the file at path.
+func HasText(path string, raw []byte, entries []Entry) (bool, error) {
+	_, root, err := parse(path, raw)
 	if err != nil {
 		return false, err
 	}

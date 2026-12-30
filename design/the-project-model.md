@@ -106,6 +106,16 @@ The two commands take the vSwitch from the facade, `cli/internal/model`, change 
 - **A fault nothing used only warns,** in one line on stderr before the write: in the vSwitch's `vlan`, `provider_id` or `subnets`, and for `add` in the other vSwitch files and the named cluster files. The line points at `autark8s check`, and names the fault itself where `check` does not list it.
 - **Neither command asks whether an address is inside a subnet.** The OpenTofu module does ([rule A3](../docs/project/topology.md)).
 
+## How a cluster's commands read and write its files
+
+`cluster signal`, `component add`, `patch add`, `upgrade`, `bootstrap`, `kubeconfig` and `talosconfig` take the cluster from the facade (`cli/internal/model/cluster.go`). It is the topology file with the cluster's folders under `kubernetes/` and `talos/`.
+
+- **A fault in a field the command uses stops it,** in the words of the `topology-schema` check. A fault in another field gives the warning line.
+- **Some use the whole topology file:** `signal add` and `remove`, and `component add <cluster> app:lgtm`, which also write what `cluster sync` derives from it, and `patch add`. A misspelt `data_disks` would otherwise read as no data disk, and take the cluster's storage classes out.
+- **Every text is made before the first write,** so a file that can't take its change leaves nothing behind. The save also refuses when a file it read has changed since. A write that the disk refuses can still stop halfway, and the command names what it wrote.
+- **A linked file is written through its link,** and each file keeps its mode.
+- **The topology file and the Flux entry are written anew** by `cli/internal/yamledit`, like the vSwitch file.
+
 ## The shell completes a project's names
 
 On Tab, a command that takes a name of something in the project offers the names its files hold, and `cluster component add` the components too. The `hetzner vswitch`, `vswitch cluster` and `cluster signal` commands offer only what fits them. A flag that takes such a name, or one of a fixed set of words, offers them for its value. In an activated shell, mise loads the completion itself; `autark8s completion <shell>` prints the script for anyone else.

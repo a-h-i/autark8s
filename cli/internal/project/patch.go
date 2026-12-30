@@ -7,6 +7,7 @@ package project
 import (
 	"errors"
 	"fmt"
+	"os"
 	"path/filepath"
 	"regexp"
 	"slices"
@@ -18,7 +19,7 @@ import (
 
 // Patch is a new Talos config patch of a cluster: for every node, a role's nodes (Role), a pool's (Pool), or one VM (Node).
 type Patch struct {
-	Cluster, Name    string
+	Name             string
 	Role, Pool, Node string
 }
 
@@ -30,26 +31,19 @@ var TalosDocs = release.DocsURL("") + "/project/talos/"
 
 var patchName = regexp.MustCompile(`^[a-z0-9][a-z0-9-]*$`)
 
-// Write writes the patch, which changes nothing until it is edited, and returns its path. A patch that exists is left.
-func (p Patch) Write(root string) (string, error) {
-	c, err := topology.ReadCluster(root, p.Cluster)
-	if err != nil {
-		return "", err
-	}
+// File is the patch's file for the cluster of the project at root, which changes nothing until it is edited. It refuses a patch
+// that exists.
+func (p Patch) File(root string, c topology.Cluster) (FileText, error) {
 	rel, who, err := p.place(c)
 	if err != nil {
-		return "", err
+		return FileText{}, err
 	}
-	path := filepath.Join(topology.TalosDir(root, p.Cluster), "patches", rel)
+	path := filepath.Join(topology.TalosDir(root, c.Name), "patches", rel)
+	if _, err := os.Lstat(path); err == nil {
+		return FileText{}, fmt.Errorf("%s exists: edit it", path)
+	}
 	// A comment alone is not a patch Talos can apply: an empty machine block changes nothing and is one.
-	content := fmt.Sprintf("# A Talos config patch for %s of %s: %s says how patches apply.\nmachine: {}\n", who, p.Cluster, TalosDocs)
-	if err := writeNew(path, []byte(content)); err != nil {
-		if errors.Is(err, ErrExists) {
-			return "", fmt.Errorf("%s exists: edit it", path)
-		}
-		return "", err
-	}
-	return path, nil
+	return FileText{path, fmt.Appendf(nil, "# A Talos config patch for %s of %s: %s says how patches apply.\nmachine: {}\n", who, c.Name, TalosDocs)}, nil
 }
 
 // place is the patch's path in the cluster's patches folder, and the nodes it applies to; it refuses any invalid mix of

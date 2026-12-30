@@ -445,7 +445,7 @@ func (s sync) holdSkew(ctx context.Context, private string, cluster topology.Clu
 	if err != nil {
 		return none, err
 	}
-	talosconfig, err := certificate.Talosconfig(s.env.Root(), s.cluster, private)
+	talosconfig, err := certificate.Talosconfig(cluster, private)
 	if err != nil {
 		return none, err
 	}
@@ -551,7 +551,11 @@ func (s sync) nameVolumes(ctx context.Context, private string) {
 
 // volumes are the cluster's TopoLVM volumes, each with its node.
 func (s sync) volumes(ctx context.Context, private string) ([]string, error) {
-	kubeconfig, err := access.Kubeconfig(ctx, s.env, s.cluster, private, access.Once(answerLimit))
+	cluster, err := topology.ReadCluster(s.env.Root(), s.cluster)
+	if err != nil {
+		return nil, err
+	}
+	kubeconfig, err := access.Kubeconfig(ctx, s.env, cluster, private, access.Once(answerLimit))
 	if err != nil {
 		return nil, err
 	}

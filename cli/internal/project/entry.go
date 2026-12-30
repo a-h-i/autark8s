@@ -7,36 +7,41 @@ import (
 	"fmt"
 	"slices"
 
-	"gopkg.in/yaml.v3"
-
+	"github.com/a-h-i/autark8s/cli/internal/topology"
 	"github.com/a-h-i/autark8s/cli/internal/yamledit"
 )
 
-// addFluxComponents lists the components the cluster's entry lacks in its Kustomization, and says how many it added.
-func addFluxComponents(path string, components []string) (int, error) {
-	added := 0
-	err := yamledit.Edit(path, func(docs []*yaml.Node) (bool, error) {
-		var spec *yaml.Node
-		for _, doc := range docs {
-			if len(doc.Content) == 1 && yamledit.Scalar(doc.Content[0], "kind") == "Kustomization" {
-				spec = yamledit.Get(doc.Content[0], "spec")
-			}
+// addFluxComponents lists the components that raw, the content of the cluster's entry file at path, lacks in its Kustomization.
+// It returns raw when none is missing.
+func addFluxComponents(path string, raw []byte, components []string) ([]byte, error) {
+	file, err := yamledit.Parse(raw)
+	if err != nil {
+		return nil, fmt.Errorf("%s: invalid YAML%s", path, topology.NearLine(err))
+	}
+	var spec *yamledit.Node
+	for _, doc := range file.Docs() {
+		if kind, _ := doc.Get("kind").Text(); kind == "Kustomization" {
+			spec = doc.Get("spec")
 		}
-		if spec == nil || spec.Kind != yaml.MappingNode {
-			return false, fmt.Errorf("%s has no Kustomization with a spec", path)
-		}
-		list, err := yamledit.EnsureSeq(spec, "components")
-		if err != nil {
-			return false, fmt.Errorf("%s: spec.%w", path, err)
-		}
-		for _, c := range components {
-			if !slices.ContainsFunc(list.Content, func(item *yaml.Node) bool { return item.Value == c }) {
-				list.Style = 0
-				list.Content = append(list.Content, &yaml.Node{Kind: yaml.ScalarNode, Value: c})
-				added++
-			}
-		}
-		return added > 0, nil
-	})
-	return added, err
+	}
+	if spec == nil || !spec.Exists() {
+		return nil, fmt.Errorf("%s has no Kustomization with a spec", path)
+	}
+	var listed []string
+	for _, item := range spec.Get("components").Items() {
+		name, _ := item.Text()
+		listed = append(listed, name)
+	}
+	missing := slices.DeleteFunc(slices.Clone(components), func(c string) bool { return slices.Contains(listed, c) })
+	if len(missing) == 0 {
+		return raw, nil
+	}
+	for _, c := range missing {
+		spec.Append(c, "components")
+	}
+	text, err := file.Bytes()
+	if err != nil {
+		return nil, fmt.Errorf("%s: spec.components: %w", path, err)
+	}
+	return text, nil
 }

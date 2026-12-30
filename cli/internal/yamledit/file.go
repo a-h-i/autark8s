@@ -70,6 +70,12 @@ func (f *File) data() ([]any, error) {
 	return all, nil
 }
 
+// Marshal is value as the text of one document.
+func Marshal(value any) ([]byte, error) {
+	text, err := yaml.Dump(value, options)
+	return text, quiet(err)
+}
+
 // Docs is the value of each document.
 func (f *File) Docs() []*Node {
 	docs := make([]*Node, len(f.docs))

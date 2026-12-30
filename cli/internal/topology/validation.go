@@ -88,22 +88,30 @@ func Validate(path string, raw []byte) (map[string]any, error) {
 		return nil, err
 	}
 	if filepath.Dir(path) == "topology/clusters" {
-		pools := doc["node_pools"].(map[string]any)
-		owners := map[string]string{}
-		for _, pool := range slices.Sorted(maps.Keys(pools)) {
-			nodes := pools[pool].(map[string]any)["nodes"].(map[string]any)
-			for _, name := range slices.Sorted(maps.Keys(nodes)) {
-				if first, ok := owners[name]; ok {
-					return nil, errors.Join(err, fmt.Errorf("%s: duplicate node %s in node_pools %s and %s", path, name, first, pool))
-				}
-				owners[name] = pool
-			}
+		if twice := checkNodesOnce(path, doc); twice != nil {
+			return nil, errors.Join(err, twice)
 		}
 	}
 	if err != nil {
 		return nil, err
 	}
 	return doc, nil
+}
+
+// checkNodesOnce refuses a node that two node pools of a cluster have; doc passed the schema.
+func checkNodesOnce(path string, doc map[string]any) error {
+	pools, _ := doc["node_pools"].(map[string]any)
+	owners := map[string]string{}
+	for _, pool := range slices.Sorted(maps.Keys(pools)) {
+		nodes := pools[pool].(map[string]any)["nodes"].(map[string]any)
+		for _, name := range slices.Sorted(maps.Keys(nodes)) {
+			if first, ok := owners[name]; ok {
+				return fmt.Errorf("%s: duplicate node %s in node_pools %s and %s", path, name, first, pool)
+			}
+			owners[name] = pool
+		}
+	}
+	return nil
 }
 
 // kinds are the topology folders whose files carry a name.

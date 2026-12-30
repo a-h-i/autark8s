@@ -5,12 +5,8 @@
 package cluster
 
 import (
-	"bytes"
 	"errors"
 	"fmt"
-	"os"
-	"path/filepath"
-	"slices"
 	"strings"
 
 	"github.com/spf13/cobra"
@@ -19,10 +15,11 @@ import (
 	"github.com/a-h-i/autark8s/cli/autark8s/cmd/flags"
 	"github.com/a-h-i/autark8s/cli/autark8s/cmd/interact"
 	"github.com/a-h-i/autark8s/cli/autark8s/cmd/report"
-	"github.com/a-h-i/autark8s/cli/internal/atomicfile"
 	"github.com/a-h-i/autark8s/cli/internal/dns"
 	"github.com/a-h-i/autark8s/cli/internal/entail"
+	"github.com/a-h-i/autark8s/cli/internal/model"
 	"github.com/a-h-i/autark8s/cli/internal/project"
+	"github.com/a-h-i/autark8s/cli/internal/tool"
 	"github.com/a-h-i/autark8s/cli/internal/topology"
 )
 
@@ -44,7 +41,7 @@ func signalAddCommand() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "add <cluster> <signal>...",
 		Short: "Send more signals from a cluster",
-		Long: "Adds the signals to `telemetry.signals` in the cluster's topology file, after those it lists, and writes the cluster's files that follow, as `autark8s cluster sync <cluster> --files-only` does. The rest of the topology file stays as it is. " + signalNames + "\n\n" +
+		Long: "Adds the signals to `telemetry.signals` in the cluster's topology file, after those it lists, and writes the cluster's files that follow, as `autark8s cluster sync <cluster> --files-only` does. The other settings of the topology file stay as they are; its comments and layout may change. " + signalNames + "\n\n" +
 			"A signal the cluster sends already is named and left. The cluster runs Alloy once the project states an ingest. Its credential is made as the sync makes it; for an ingest outside the project the command names the file you make. " +
 			"It refuses a cluster whose own kustomization lists Alloy, since the list decides nothing there.\n\n" +
 			"In a terminal it asks before it writes; elsewhere it writes nothing without `--apply`. Commit and push the files, and Flux applies them.",
@@ -52,7 +49,7 @@ func signalAddCommand() *cobra.Command {
 		Args:              cobra.MinimumNArgs(2),
 		ValidArgsFunction: completion.AddSignals,
 		RunE: func(cmd *cobra.Command, args []string) error {
-			return changeSignals(cmd, args[0], args[1:], nil)
+			return changeSignals(cmd, args[0], func(c *model.Cluster) (model.SignalChange, error) { return c.AddSignals(args[1:]...) }, "%s lists %s already\n")
 		},
 	}
 	interact.AddApply(cmd)
@@ -63,7 +60,7 @@ func signalRemoveCommand() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "remove <cluster> <signal>...",
 		Short: "Stop sending signals from a cluster",
-		Long: "Takes the signals out of `telemetry.signals` in the cluster's topology file, and writes the cluster's files that follow, as `autark8s cluster sync <cluster> --files-only` does. The rest of the topology file stays as it is, but a comment on a removed signal's own line goes with it. " + signalNames + "\n\n" +
+		Long: "Takes the signals out of `telemetry.signals` in the cluster's topology file, and writes the cluster's files that follow, as `autark8s cluster sync <cluster> --files-only` does. The other settings of the topology file stay as they are; its comments and layout may change. " + signalNames + "\n\n" +
 			"A signal the cluster does not send is named and left. Without its last signal the cluster runs no Alloy, and its alert rules are no longer synced; the list stays as `[]`, and the credential file stays in the project. " +
 			"The command stops before it changes a file when an addition of the cluster's own needs what would go: anything of its own for Alloy with the last signal, or a filter in a `traces-drop.alloy` file of its own with `traces`. `autark8s check` finds a filter it does not see, such as one in a patch. " +
 			"It refuses a cluster whose own kustomization lists Alloy, since the list decides nothing there.\n\n" +
@@ -72,7 +69,7 @@ func signalRemoveCommand() *cobra.Command {
 		Args:              cobra.MinimumNArgs(2),
 		ValidArgsFunction: completion.RemoveSignals,
 		RunE: func(cmd *cobra.Command, args []string) error {
-			return changeSignals(cmd, args[0], nil, args[1:])
+			return changeSignals(cmd, args[0], func(c *model.Cluster) (model.SignalChange, error) { return c.RemoveSignals(args[1:]...) }, "%s does not list %s\n")
 		},
 	}
 	interact.AddApply(cmd)
@@ -91,48 +88,35 @@ func signalListCommand() *cobra.Command {
 	}
 }
 
-// changeSignals adds signals to the cluster's list or removes them from it, and brings the cluster's files in line.
-func changeSignals(cmd *cobra.Command, cluster string, add, remove []string) error {
-	if err := topology.CheckSignals(slices.Concat(add, remove)); err != nil {
-		return err
-	}
-	env, err := open(cmd, cluster)
+// changeSignals applies the change to the cluster's list of signals, and brings the cluster's files in line. The format unchanged
+// says that the cluster's list has, or has not, the names that change nothing.
+func changeSignals(cmd *cobra.Command, cluster string, apply func(*model.Cluster) (model.SignalChange, error), unchanged string) error {
+	root, err := flags.ProjectRoot(cmd)
 	if err != nil {
 		return err
 	}
-	root, out := env.Root(), cmd.OutOrStdout()
+	c, err := model.Open(root).WholeCluster(cluster)
+	if err != nil {
+		return err
+	}
+	change, err := apply(c)
+	if err != nil {
+		return err
+	}
 	ingest, err := project.ReadIngest(root)
 	if err != nil {
 		return err
 	}
-	file := topology.ClusterFile(root, cluster)
-	info, err := os.Stat(file)
+	env, err := tool.For(root)
 	if err != nil {
 		return err
 	}
-	raw, err := os.ReadFile(file)
-	if err != nil {
-		return err
-	}
-	from, err := topology.ParseCluster(file, raw)
-	if err != nil {
-		return err
-	}
-	was, err := from.Signals()
-	if err != nil {
-		return err
-	}
-	add, sentAlready := split(add, func(s string) bool { return !slices.Contains(was, s) })
-	remove, notSent := split(remove, func(s string) bool { return slices.Contains(was, s) })
-	edited, err := topology.EditSignals(raw, add, remove)
-	if err != nil {
-		return fmt.Errorf("%s: %w", report.Path(root, file), err)
-	}
+	out := cmd.OutOrStdout()
 	d, err := dns.Read(cmd.Context(), env, cluster)
 	if err != nil {
 		return err
 	}
-	files, err := entail.ForTopology(root, cluster, edited, d.Bridge())
+	files, err := entail.ForTopology(root, cluster, c.Topology(), d.Bridge())
 	if err != nil {
 		return err
 	}
@@ -143,23 +127,12 @@ func changeSignals(cmd *cobra.Command, cluster string, add, remove []string) err
 		return errors.New("telemetry.signals decides nothing here: " + strings.Join(report.Alloy(cluster, files.Alloy), "\n"))
 	}
 
-	if len(sentAlready) > 0 {
-		fmt.Fprintf(out, "%s lists %s already\n", cluster, strings.Join(sentAlready, ", "))
+	if len(change.NoChange) > 0 {
+		fmt.Fprintf(out, unchanged, cluster, strings.Join(change.NoChange, ", "))
 	}
-	if len(notSent) > 0 {
-		fmt.Fprintf(out, "%s does not list %s\n", cluster, strings.Join(notSent, ", "))
-	}
-	listChanges := !bytes.Equal(raw, edited)
+	listChanges := len(change.Changed) > 0
 	if listChanges {
-		to, err := topology.ParseCluster(file, edited)
-		if err != nil {
-			return err
-		}
-		is, err := to.Signals()
-		if err != nil {
-			return err
-		}
-		fmt.Fprintf(out, "%s lists %s; it would list %s\nwould change %s\n", cluster, listed(was), listed(is), report.Path(root, file))
+		fmt.Fprintf(out, "%s lists %s; it would list %s\nwould change %s\n", cluster, listed(change.Was), listed(change.Is), topology.ClusterFile("", cluster))
 	}
 	for _, c := range files.Changes {
 		fmt.Fprintf(out, "would %s %s\n", c.Action, c.Path)
@@ -176,15 +149,10 @@ func changeSignals(cmd *cobra.Command, cluster string, add, remove []string) err
 	if err != nil || !yes {
 		return err
 	}
-	if listChanges {
-		target, err := filepath.EvalSymlinks(file)
-		if err != nil {
-			return err
-		}
-		if err := atomicfile.Write(target, edited, info.Mode().Perm()); err != nil {
-			return err
-		}
-		report.Changed(out, root, file)
+	saved, err := c.Save()
+	report.Changed(out, root, saved.Changed...)
+	if err != nil {
+		return err
 	}
 	if err := write(cmd, env, files); err != nil {
 		return err
@@ -193,26 +161,21 @@ func changeSignals(cmd *cobra.Command, cluster string, add, remove []string) err
 	return nil
 }
 
-// split is the names that change the list, each once, and the others.
-func split(names []string, changes func(string) bool) (changing, others []string) {
-	for _, n := range names {
-		switch {
-		case slices.Contains(changing, n) || slices.Contains(others, n):
-		case changes(n):
-			changing = append(changing, n)
-		default:
-			others = append(others, n)
-		}
-	}
-	return changing, others
-}
-
 // listed is the signals for a person.
 func listed(signals []string) string {
 	if len(signals) == 0 {
 		return "none"
 	}
 	return strings.Join(signals, ", ")
+}
+
+// readSignals is what the cluster's topology file states of its signals.
+func readSignals(p *model.Project, name string) (topology.Cluster, error) {
+	c, err := p.Cluster(name)
+	if err != nil {
+		return topology.Cluster{}, err
+	}
+	return c.Read("telemetry")
 }
 
 func listSignals(cmd *cobra.Command, args []string) error {
@@ -232,8 +195,9 @@ func listSignals(cmd *cobra.Command, args []string) error {
 	}
 	var lines []string
 	var broken []error
+	p := model.Open(root)
 	for _, name := range clusters {
-		c, err := topology.ReadCluster(root, name)
+		c, err := readSignals(p, name)
 		var refused *topology.NameError
 		if len(args) == 0 && errors.As(err, &refused) {
 			lines, broken = append(lines, topology.Printable(name)+": broken"), append(broken, refused)
@@ -268,6 +232,7 @@ func listSignals(cmd *cobra.Command, args []string) error {
 	if !ingest.Stated() {
 		lines = append(lines, "nothing is sent: "+noIngest)
 	}
+	warn(cmd, p)
 	for _, line := range lines {
 		fmt.Fprintln(cmd.OutOrStdout(), line)
 	}

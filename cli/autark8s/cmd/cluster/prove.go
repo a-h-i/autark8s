@@ -11,6 +11,7 @@ import (
 	"github.com/a-h-i/autark8s/cli/internal/access"
 	"github.com/a-h-i/autark8s/cli/internal/prove"
 	"github.com/a-h-i/autark8s/cli/internal/runtimedir"
+	"github.com/a-h-i/autark8s/cli/internal/topology"
 )
 
 func proveCommand() *cobra.Command {
@@ -34,12 +35,16 @@ func provePublicReplyCommand() *cobra.Command {
 		Args:              cobra.ExactArgs(2),
 		ValidArgsFunction: completion.Names(completion.Cluster),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			cluster, hostname := args[0], args[1]
-			env, err := open(cmd, cluster)
+			name, hostname := args[0], args[1]
+			env, err := open(cmd, name)
 			if err != nil {
 				return err
 			}
-			dir, remove, err := runtimedir.Private(cmd.Context(), env, cluster)
+			cluster, err := topology.ReadCluster(env.Root(), name)
+			if err != nil {
+				return err
+			}
+			dir, remove, err := runtimedir.Private(cmd.Context(), env, name)
 			if err != nil {
 				return err
 			}
@@ -48,11 +53,11 @@ func provePublicReplyCommand() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			certificate, err := access.Mint(cmd.Context(), env, cluster, access.AdminRole, 1)
+			certificate, err := access.Mint(cmd.Context(), env, name, access.AdminRole, 1)
 			if err != nil {
 				return err
 			}
-			talosconfig, err := certificate.Talosconfig(env.Root(), cluster, dir)
+			talosconfig, err := certificate.Talosconfig(cluster, dir)
 			if err != nil {
 				return err
 			}

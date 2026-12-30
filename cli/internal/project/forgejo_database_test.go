@@ -18,7 +18,7 @@ import (
 )
 
 // projectWithForgejo adds app:forgejo to cluster a and returns the project and what was added.
-func projectWithForgejo(t *testing.T) (string, Added) {
+func projectWithForgejo(t *testing.T) (string, addition) {
 	t.Helper()
 	root := clusterWithLayers(t, editedKustomization)
 	for _, layer := range []string{"configs", "apps"} {
@@ -31,11 +31,11 @@ func projectWithForgejo(t *testing.T) (string, Added) {
 		t.Fatal(err)
 	}
 	for _, name := range []string{"infra:envoy-gateway", "infra:cloudnative-pg", "infra:image-automation"} {
-		if _, err := AddComponent(root, "a", name); err != nil {
+		if _, err := addComponent(root, "a", name); err != nil {
 			t.Fatal(err)
 		}
 	}
-	added, err := AddComponent(root, "a", "app:forgejo")
+	added, err := addComponent(root, "a", "app:forgejo")
 	if err != nil {
 		t.Fatal(err)
 	}

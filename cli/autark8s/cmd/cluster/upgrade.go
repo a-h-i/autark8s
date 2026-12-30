@@ -53,16 +53,9 @@ func upgradeCommand() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			env, err := open(cmd, name)
+			env, c, err := take(cmd, name, append([]string{"kubernetes_version"}, reaching...)...)
 			if err != nil {
 				return err
-			}
-			c, err := topology.ReadCluster(env.Root(), name)
-			if err != nil {
-				return err
-			}
-			if c.KubernetesVersion == "" {
-				return fmt.Errorf("%s states no kubernetes_version", topology.ClusterFile("", name))
 			}
 			dir, remove, err := runtimedir.Private(cmd.Context(), env, name)
 			if err != nil {
@@ -101,7 +94,7 @@ func newUpgrading(cmd *cobra.Command, env tool.Env, c topology.Cluster, dir stri
 	if err != nil {
 		return upgrading{}, err
 	}
-	talosconfig, err := certificate.Talosconfig(env.Root(), c.Name, dir)
+	talosconfig, err := certificate.Talosconfig(c, dir)
 	if err != nil {
 		return upgrading{}, err
 	}

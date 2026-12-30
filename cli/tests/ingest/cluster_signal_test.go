@@ -223,3 +223,20 @@ func TestASignalChangeGoesToTheFileALinkedTopologyFilePointsTo(t *testing.T) {
 	}
 	p.lists(t, "ci", "metrics", "logs")
 }
+
+func TestASignalChangeRefusesAMisspeltDataDiskAndPlansNoRemoval(t *testing.T) {
+	p := newIngestProject(t, []string{"ci"})
+	p.edit(t, topology("ci"), func(c map[string]any) {
+		pool := c["node_pools"].(map[string]any)["controlplane"].(map[string]any)
+		node := pool["nodes"].(map[string]any)["ci-cp-1"].(map[string]any)
+		node["data_disk"] = map[string]any{"data": map[string]any{"gib": 10}}
+	})
+	const refusal = "topology/clusters/ci.yaml:\n  - at '/node_pools/controlplane/nodes/ci-cp-1': additional properties 'data_disk' not allowed"
+	for _, args := range [][]string{{"add", "ci", "traces"}, {"remove", "ci", "logs"}} {
+		p.unchanged(t, func() {
+			if out, err := p.says(t, neverAsked{t}, append([]string{"cluster", "signal"}, args...)...); err == nil || out != refusal {
+				t.Errorf("%s: %v, printed:\n%s\nwant:\n%s", args[0], err, out, refusal)
+			}
+		})
+	}
+}

@@ -480,20 +480,24 @@ func TestUpgradeWaitsForTalosctlWhenTheReaderOfItsOutputIsGone(t *testing.T) {
 	}
 }
 
-func TestUpgradeRefusesAClusterWithNoKubernetesVersion(t *testing.T) {
-	p := newUpgradeProject(t)
-	file := filepath.Join(p.root, "topology/clusters/small.yaml")
-	raw, err := os.ReadFile(file)
-	if err != nil {
-		t.Fatal(err)
-	}
-	writeFile(t, file, strings.Replace(string(raw), "kubernetes_version: v1.37.4\n", "", 1))
-	_, err = p.upgrade(t, noTerminal())
-	if err == nil || !strings.Contains(err.Error(), "states no kubernetes_version") {
-		t.Errorf("got %v", err)
-	}
-	if got := p.calls(t); got != nil {
-		t.Errorf("talosctl ran %q", got)
+func TestUpgradeRefusesAFileWithoutAKubernetesVersionOrItsV(t *testing.T) {
+	for line, want := range map[string]string{
+		"":                             "topology/clusters/small.yaml:\n  - at '': missing property 'kubernetes_version'",
+		"kubernetes_version: 1.37.4\n": "topology/clusters/small.yaml:\n  - at '/kubernetes_version': failed pattern validation",
+	} {
+		p := newUpgradeProject(t)
+		file := filepath.Join(p.root, "topology/clusters/small.yaml")
+		raw, err := os.ReadFile(file)
+		if err != nil {
+			t.Fatal(err)
+		}
+		writeFile(t, file, strings.Replace(string(raw), "kubernetes_version: v1.37.4\n", line, 1))
+		if _, err = p.upgrade(t, noTerminal()); err == nil || err.Error() != want {
+			t.Errorf("got %v, want %s", err, want)
+		}
+		if got := p.calls(t); got != nil {
+			t.Errorf("talosctl ran %q", got)
+		}
 	}
 }
 

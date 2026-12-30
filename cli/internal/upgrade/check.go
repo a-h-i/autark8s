@@ -56,7 +56,7 @@ func (r Run) Check(ctx context.Context, cluster topology.Cluster, dir string) St
 	listed := make(chan struct{})
 	go func() {
 		defer close(listed)
-		nodes, err = Nodes(ctx, r.Env, cluster.Name, dir)
+		nodes, err = Nodes(ctx, r.Env, cluster, dir)
 	}()
 	etcd := EtcdHealth(ctx, r.Env, r.Talosconfig, addresses)
 	<-listed

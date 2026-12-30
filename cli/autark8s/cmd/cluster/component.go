@@ -17,6 +17,7 @@ import (
 	"github.com/a-h-i/autark8s/cli/internal/component"
 	"github.com/a-h-i/autark8s/cli/internal/dns"
 	"github.com/a-h-i/autark8s/cli/internal/entail"
+	"github.com/a-h-i/autark8s/cli/internal/model"
 	"github.com/a-h-i/autark8s/cli/internal/project"
 	"github.com/a-h-i/autark8s/cli/internal/tool"
 )
@@ -43,16 +44,30 @@ func componentAddCommand() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			env, files, err := tool.Env{}, entail.Plan{}, error(nil)
+			env, files := tool.Env{}, entail.Plan{}
 			lgtm := args[1] == "app:lgtm"
+			p := model.Open(root)
+			read := p.Cluster
+			if lgtm {
+				read = p.WholeCluster
+			}
+			c, err := read(args[0])
+			if err != nil {
+				return err
+			}
+			guidance, err := c.AddComponent(args[1])
+			if err != nil {
+				return err
+			}
 			if lgtm {
 				if env, files, err = planReceiver(cmd, root, args[0]); err != nil {
 					return err
 				}
 			}
-			added, err := project.AddComponent(root, args[0], args[1])
-			report.Created(cmd.OutOrStdout(), root, added.Created...)
-			report.Changed(cmd.OutOrStdout(), root, added.Changed...)
+			warn(cmd, p)
+			saved, err := c.Save()
+			report.Created(cmd.OutOrStdout(), root, saved.Created...)
+			report.Changed(cmd.OutOrStdout(), root, saved.Changed...)
 			if err != nil {
 				return err
 			}
@@ -62,15 +77,15 @@ func componentAddCommand() *cobra.Command {
 				if err := files.Write(cmd.Context(), env); err != nil {
 					unwritten = fmt.Errorf("%s is not made, the users the ingest accepts, nor the files that follow from LGTM: `autark8s cluster sync %s` makes them: %w", files.Passwords.List, args[0], err)
 				} else {
-					added.Secrets = slices.DeleteFunc(added.Secrets, func(s component.Secret) bool { return s.File == files.Passwords.List })
+					guidance.Secrets = slices.DeleteFunc(guidance.Secrets, func(s component.Secret) bool { return s.File == files.Passwords.List })
 					report.Plan(cmd.OutOrStdout(), files)
 					notes = append(listNotes(files.Passwords), slackNote(files.Tenants)...)
 				}
-				if len(added.Changed)+len(added.Created) == 0 && len(files.Changes) > 0 {
+				if len(saved.Changed)+len(saved.Created) == 0 && len(files.Changes) > 0 {
 					return unwritten
 				}
 			}
-			if len(added.Changed)+len(added.Created) == 0 {
+			if len(saved.Changed)+len(saved.Created) == 0 {
 				fmt.Fprintf(cmd.OutOrStdout(), "%s already has %s\n", args[0], args[1])
 				return nil
 			}
@@ -78,16 +93,16 @@ func componentAddCommand() *cobra.Command {
 			for _, line := range notes {
 				fmt.Fprintln(out, line)
 			}
-			if len(added.Secrets)+len(added.Changes) > 0 {
+			if len(guidance.Secrets)+len(guidance.Changes) > 0 {
 				fmt.Fprintf(out, "before %s applies it:\n", args[0])
 			}
-			for _, s := range added.Secrets {
+			for _, s := range guidance.Secrets {
 				fmt.Fprintf(out, "  add     %s: the Secret %s, with %s\n", s.File, s.Name, s.Keys)
 			}
-			for _, ch := range added.Changes {
+			for _, ch := range guidance.Changes {
 				fmt.Fprintf(out, "  change  %s: %s\n", ch.File, ch.What)
 			}
-			if len(added.Secrets) > 0 {
+			if len(guidance.Secrets) > 0 {
 				fmt.Fprintln(out, "a secret's file, with empty values to fill in: autark8s secret new <file> <key>... --k8s-secret <namespace>/<name>")
 			}
 			return unwritten
