@@ -12,6 +12,7 @@ import (
 	"github.com/a-h-i/autark8s/cli/autark8s/cmd/flags"
 	"github.com/a-h-i/autark8s/cli/autark8s/cmd/interact"
 	"github.com/a-h-i/autark8s/cli/autark8s/cmd/report"
+	"github.com/a-h-i/autark8s/cli/internal/model"
 	"github.com/a-h-i/autark8s/cli/internal/project"
 )
 
@@ -44,7 +45,22 @@ func addCommand() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			added, err := project.AddAdmin(cmd.Context(), env, name, keys)
+			p := model.Open(env.Root())
+			settings, err := p.Settings()
+			if err != nil {
+				return err
+			}
+			added, err := settings.AddAdmin(name, keys)
+			if err != nil {
+				return err
+			}
+			report.Elsewhere(cmd.ErrOrStderr(), p)
+			var synced project.SecretsSync
+			if keys.Age != "" {
+				synced, _, err = settings.SaveWithSecrets(cmd.Context(), env)
+			} else {
+				err = settings.Save()
+			}
 			if err != nil {
 				return err
 			}
@@ -52,7 +68,7 @@ func addCommand() *cobra.Command {
 			for _, key := range []struct {
 				given, changed bool
 				field          string
-			}{{keys.SSH != "", added.SSHChanged, "ssh_key"}, {keys.Age != "", added.AgeChanged, "age_key"}} {
+			}{{keys.SSH != "", added.SSH != "", "ssh_key"}, {keys.Age != "", added.Age != "", "age_key"}} {
 				switch {
 				case !key.given:
 				case key.changed:
@@ -62,7 +78,7 @@ func addCommand() *cobra.Command {
 				}
 			}
 			if keys.Age != "" {
-				return report.Secrets(out, added.Secrets)
+				return report.Secrets(out, synced)
 			}
 			return nil
 		},

@@ -11,6 +11,7 @@ import (
 
 	"github.com/a-h-i/autark8s/cli/autark8s/cmd/flags"
 	"github.com/a-h-i/autark8s/cli/autark8s/cmd/report"
+	"github.com/a-h-i/autark8s/cli/internal/model"
 	"github.com/a-h-i/autark8s/cli/internal/project"
 )
 
@@ -27,8 +28,18 @@ func syncCommand() *cobra.Command {
 			if err != nil {
 				return err
 			}
+			p := model.Open(env.Root())
+			settings, err := p.Settings()
+			if err != nil {
+				return err
+			}
+			keys, err := settings.Keys()
+			if err != nil {
+				return err
+			}
+			report.Elsewhere(cmd.ErrOrStderr(), p)
 			if !check {
-				synced, err := project.SyncSecrets(cmd.Context(), env)
+				synced, err := project.SyncSecrets(cmd.Context(), env, keys)
 				if err != nil && cmd.Context().Err() != nil {
 					return fmt.Errorf("%w; run the command again to finish", err)
 				}
@@ -37,7 +48,7 @@ func syncCommand() *cobra.Command {
 				}
 				return report.Secrets(cmd.OutOrStdout(), synced)
 			}
-			problems, err := project.CheckSecrets(cmd.Context(), env)
+			problems, err := project.CheckSecrets(cmd.Context(), env, keys)
 			if err != nil {
 				return err
 			}

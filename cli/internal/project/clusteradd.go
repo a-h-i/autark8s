@@ -122,7 +122,11 @@ func AddCluster(ctx context.Context, env tool.Env, c NewCluster, verify Artifact
 	if err != nil {
 		return ClusterAdded{}, err
 	}
-	created, err := writeCluster(ctx, env, name, append(plain, made.files...), settingsChange{planned, text}, entail)
+	after, err := parseSettings(root, text)
+	if err != nil {
+		return ClusterAdded{}, err
+	}
+	created, err := writeCluster(ctx, env, name, append(plain, made.files...), settingsChange{planned, text, after.Keys}, entail)
 	if err != nil {
 		return ClusterAdded{}, err
 	}
@@ -165,7 +169,7 @@ func checkNewCluster(root, name, apiHostname string, settings Settings) error {
 	if _, err := ReadRepo(root); err != nil {
 		return err
 	}
-	current, err := SOPSIsCurrent(root)
+	current, err := SOPSIsCurrent(root, settings.Keys)
 	if err != nil {
 		return err
 	}
@@ -374,8 +378,11 @@ func kubernetesCA(bundle []byte) ([]byte, error) {
 	return ca, nil
 }
 
-// settingsChange is the project file's text a command planned from, and the text it replaces it with.
-type settingsChange struct{ planned, text []byte }
+// settingsChange is the project file's text a command planned from, the text it replaces it with, and the keys in that.
+type settingsChange struct {
+	planned, text []byte
+	keys          Keys
+}
 
 // replace puts the new text in the project file at root, only over the text the command planned from, and returns
 // what puts that and .sops.yaml back.
@@ -422,7 +429,7 @@ func writeCluster(ctx context.Context, env tool.Env, name string, files []file, 
 	if beforeSettings, err = settings.replace(root); err != nil {
 		return nil, err
 	}
-	if _, err = RenderSOPS(root); err != nil {
+	if _, err = RenderSOPS(root, settings.keys); err != nil {
 		return nil, err
 	}
 	entailed, err := entail()
