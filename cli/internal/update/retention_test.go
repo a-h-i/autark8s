@@ -168,7 +168,7 @@ func TestTheUpdateStopsBeforeAPeriodChanges(t *testing.T) {
 		"replace of the traces":     {json("tempo", "[{ op: replace, path: /spec/values/tempo/retention, value: 60d }]"), []string{"observability.retention.clusters.traces"}},
 		"metrics kept for ever":     {merge("mimir", "{ mimir: { structuredConfig: { limits: { "+metrics+": } } } }"), []string{"for ever", "from this version on for 30d", "such as 100y", "observability.retention.clusters.metrics"}},
 		"the hosts as every tenant": {merge("loki", "{ loki: { runtimeConfig: { overrides: { hosts: } } } }"), []string{"logs of hosts for 720h", "for 8760h", "State 720h as observability.retention.hosts.logs"}},
-		"no audit rule":             {merge("loki", "{ loki: { limits_config: { retention_stream: } } }"), []string{"audit", "observability.retention.clusters.audit"}},
+		"no audit rule":             {merge("loki", "{ loki: { limits_config: { retention_stream: } } }"), []string{"State 720h as observability.retention.clusters.audit"}},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
@@ -356,5 +356,81 @@ func TestATopologyFileTheUpdateCantAddToIsNamed(t *testing.T) {
 	_, stops := keepsRetention(t, root, update.KeepRetention.Apply)
 	if len(stops) != 1 || stops[0].File != ciFile || !strings.Contains(stops[0].Why, "{ logs: 14d, metrics: 14d }") {
 		t.Errorf("stops on %v", stops)
+	}
+}
+
+// What the operations of a JSON patch set is stated where it is periods alone, and written anew where it is more.
+func TestTheUpdateSaysWhatToDoWithEachOperationThatNoLongerBuilds(t *testing.T) {
+	t.Parallel()
+	const (
+		metrics = "compactor_blocks_retention_period"
+		ofCi    = "/spec/values/runtimeConfig/overrides/ci"
+		rules   = "/spec/values/loki/limits_config/retention_stream"
+		instead = "Write in place of it one operation"
+	)
+	for name, c := range map[string]struct {
+		store, ops    string
+		ciIsGone      bool
+		says, without []string
+	}{
+		"a period and a limit of one tenant": {
+			"mimir", "[{ op: replace, path: " + ofCi + "/" + metrics + ", value: 20d }, { op: add, path: " + ofCi + "/ingestion_rate, value: 5 }]", false,
+			[]string{"its operations `replace " + ofCi + "/" + metrics + "` and `add " + ofCi + "/ingestion_rate` find", "path: " + ofCi + ", value: {\"" + metrics + "\":\"20d\",\"ingestion_rate\":5} }`"},
+			[]string{"State "},
+		},
+		"the whole map of a tenant, with its period alone": {
+			"mimir", "[{ op: replace, path: " + ofCi + ", value: { " + metrics + ": 20d } }]", false,
+			[]string{"State 20d as telemetry.retention.metrics in " + ciFile}, []string{instead},
+		},
+		"a tenant's map taken out": {
+			"mimir", "[{ op: remove, path: " + ofCi + " }]", false,
+			[]string{"State 30d as telemetry.retention.metrics in " + ciFile, "14 days"}, []string{instead},
+		},
+		"a period of a tenant that is no cluster": {
+			"mimir", "[{ op: replace, path: " + ofCi + "/" + metrics + ", value: 20d }]", true,
+			[]string{"path: " + ofCi + ", value: {\"" + metrics + "\":\"20d\"} }`"}, []string{"State "},
+		},
+		"the audit rule taken out": {
+			"loki", "[{ op: remove, path: " + rules + " }, { op: replace, path: /spec/values/loki/limits_config/retention_period, value: 60d }]", false,
+			[]string{"State 60d as observability.retention.clusters.audit"}, []string{"100y"},
+		},
+		"another rule before the platform's": {
+			"loki", "[{ op: add, path: " + rules + "/0, value: { selector: '{app=\"debug\"}', priority: 2, period: 48h } }, { op: replace, path: " + rules + "/1/period, value: 2y }]", false,
+			[]string{instead, `{"period":"2y","priority":1,"selector":"{log_type=\"audit\"}"}`, `{app=\"debug\"}`}, []string{"State "},
+		},
+		"a check of a period": {
+			"tempo", "[{ op: test, path: /spec/values/tempo/retention, value: 336h }]", false,
+			[]string{"Take it out"}, []string{"State ", instead},
+		},
+		"a period moved to another tenant": {
+			"mimir", "[{ op: move, from: " + ofCi + ", path: /spec/values/runtimeConfig/overrides/obs }]", false,
+			[]string{"State 14d as telemetry.retention.metrics in topology/clusters/obs.yaml", "State 30d as telemetry.retention.metrics in " + ciFile}, []string{instead},
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			root := jsonPatch(t, c.store, c.ops)
+			if c.ciIsGone {
+				if err := os.Remove(filepath.Join(root, ciFile)); err != nil {
+					t.Fatal(err)
+				}
+			}
+			_, stops := keepsRetention(t, root, update.KeepRetention.Apply)
+			var all []string
+			for _, s := range stops {
+				all = append(all, s.Why)
+			}
+			why := strings.Join(all, "\n")
+			for _, want := range c.says {
+				if !strings.Contains(why, want) {
+					t.Errorf("stops with %q, without %q", why, want)
+				}
+			}
+			for _, wrong := range c.without {
+				if strings.Contains(why, wrong) {
+					t.Errorf("stops with %q, which has %q", why, wrong)
+				}
+			}
+		})
 	}
 }

@@ -218,7 +218,7 @@ var errNoPath = errors.New("no such path")
 
 // apply changes object as the operation says.
 func (o Operation) apply(object any) (any, error) {
-	at := pointer(o.Path)
+	at := Steps(o.Path)
 	switch o.Op {
 	case "add":
 		return put(object, at, copied(o.Value), true)
@@ -232,14 +232,14 @@ func (o Operation) apply(object any) (any, error) {
 		}
 		return object, nil
 	case "copy", "move":
-		value, ok := find(object, pointer(o.From))
+		value, ok := find(object, Steps(o.From))
 		if !ok {
 			return nil, errNoPath
 		}
 		value = copied(value)
 		if o.Op == "move" {
 			var err error
-			if object, err = take(object, pointer(o.From)); err != nil {
+			if object, err = take(object, Steps(o.From)); err != nil {
 				return nil, err
 			}
 		}
@@ -248,8 +248,8 @@ func (o Operation) apply(object any) (any, error) {
 	return nil, fmt.Errorf("%q is no operation", o.Op)
 }
 
-// pointer is the path of a JSON pointer.
-func pointer(text string) []string {
+// Steps are the keys of a JSON pointer.
+func Steps(text string) []string {
 	if text == "" {
 		return nil
 	}
