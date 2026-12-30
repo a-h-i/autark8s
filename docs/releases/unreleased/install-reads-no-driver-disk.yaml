@@ -1,4 +1,4 @@
-component: Security
+component: Fixed
 kind: host
 body: |-
   The installer that `autark8s host install` and `autark8s host wipe` start no longer looks for driver updates on a drive of the server labelled `OEMDRV`. It did so before the kickstart erased anything, so an install read what an earlier owner of the server had left there. A driver disk on a drive of the server, `inst.dd=` with a disk or a file included, is no longer read; one fetched over the network with `inst.dd=http…` still is.
