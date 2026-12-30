@@ -15,10 +15,11 @@ import (
 	"strings"
 	"sync"
 
-	"github.com/a-h-i/autark8s/cli/internal/check/home"
-	"github.com/a-h-i/autark8s/cli/internal/yamledit"
 	"github.com/santhosh-tekuri/jsonschema/v6"
 	"github.com/santhosh-tekuri/jsonschema/v6/kind"
+
+	"github.com/a-h-i/autark8s/cli/internal/check/home"
+	"github.com/a-h-i/autark8s/cli/internal/yamledit"
 )
 
 var schemas = map[string]func() (*jsonschema.Schema, error){
