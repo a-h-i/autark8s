@@ -522,7 +522,12 @@ F_LATE=late
 
 # e2e_full_grafana <jar> <path>: Grafana's answer to the signed-in user.
 e2e_full_grafana() {
-  e2e_full_browser "$1" -f "https://$(e2e_full_grafana_host)$2"
+  local grafana
+  grafana=https://$(e2e_full_grafana_host)
+  e2e_full_browser "$1" -f "$grafana$2" && return
+  # After ten minutes Grafana takes a session only once the browser has renewed it.
+  e2e_full_browser "$1" -f -o /dev/null -X POST "$grafana/api/user/auth-tokens/rotate" || return 1
+  e2e_full_browser "$1" -f "$grafana$2"
 }
 
 # e2e_full_late_sources <jar> <count>: Grafana has that many data sources of the second writer's own.
