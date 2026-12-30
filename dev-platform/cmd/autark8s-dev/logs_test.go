@@ -195,7 +195,7 @@ func TestFailedServerShowsTheUnitFailureBeforeTheOldConsole(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(dir, "console.log"), []byte("previous boot"), 0600); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(dir, "journalctl"), []byte("#!/bin/sh\ncase \"$* \" in *' _SYSTEMD_USER_UNIT=failed-vm.service + '*' + SYSLOG_IDENTIFIER=failed-vm.service '*) echo 'cannot open drive' ;; esac\n"), 0700); err != nil {
+	if err := os.WriteFile(filepath.Join(dir, "journalctl"), []byte("#!/bin/sh\ncase \"$*\" in *SYSLOG_IDENTIFIER=failed-vm.service*) echo 'cannot open drive' ;; esac\n"), 0700); err != nil {
 		t.Fatal(err)
 	}
 	t.Setenv("PATH", dir+":"+os.Getenv("PATH"))
@@ -209,8 +209,9 @@ func TestFailedServerShowsAJournalLineThatLostItsUnitAndNoOtherServers(t *testin
 	if exec.Command("systemctl", "--user", "show-environment").Run() != nil {
 		t.Skip("no systemd user session")
 	}
-	unit := fmt.Sprintf("autark8s-dev-test-lost-%d.service", os.Getpid())
-	other := fmt.Sprintf("autark8s-dev-test-other-%d.service", os.Getpid())
+	run := time.Now().UnixNano()
+	unit := fmt.Sprintf("autark8s-dev-test-lost-%d.service", run)
+	other := fmt.Sprintf("autark8s-dev-test-other-%d.service", run)
 	// Lines written from outside the unit, as the journal keeps one whose process ended before it was read.
 	for _, line := range []struct{ identifier, message string }{{other, "the other server's cause"}, {unit, "cannot open drive"}} {
 		cmd := exec.Command("systemd-cat", "--identifier="+line.identifier)

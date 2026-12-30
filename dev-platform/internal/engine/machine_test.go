@@ -227,7 +227,7 @@ func testUnit(t *testing.T, name string) string {
 	if exec.Command("systemctl", "--user", "show-environment").Run() != nil {
 		t.Skip("no systemd user session")
 	}
-	u := fmt.Sprintf("autark8s-dev-test-%s-%d.service", name, os.Getpid())
+	u := fmt.Sprintf("autark8s-dev-test-%s-%d.service", name, time.Now().UnixNano())
 	t.Cleanup(func() {
 		_ = systemctl(context.Background(), "stop", u)
 		_ = systemctl(context.Background(), "reset-failed", u)
