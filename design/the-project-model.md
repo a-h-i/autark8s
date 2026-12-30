@@ -161,9 +161,12 @@ On Tab, a command that takes a name of something in the project offers the names
 - **A test presses Tab on every flag that takes a value** (`TestTabOnAFlagsValueOffersNoFileNames` in `cli/autark8s/cmd/flag_completion_test.go`) and fails when the shell would offer file names, unless the test names the flag as an exception with its reason: a path, free text, or the five below. Numbers and yes-or-no flags are left out by their type.
 - **Not completed (decided or external):**
   - `update --to`: only the network knows the releases.
-  - `host prove mirror --degraded`: typed once after a drive fails, although the project's files know it. Someone who misses it while replacing a drive would change this first.
-  - `host replace-drive --old` and `host replace-drive --new`: a person names the drive, and the command never offers one.
+  - `host prove mirror --degraded`: typed once after a drive fails, although the project's files know it.
+  - `host replace-drive --old` and `host replace-drive --new`: a person names the drive, and the command never picks one ([why](mirrored-drives/replace-drive.md#a-person-names-the-drive)). The host file knows the id for `--old`; only the host knows the id for `--new`.
   - `cluster add --storage-pool`: it has a default, `vms`, although the project's files know it.
+
+  Someone who misses `--degraded` or `--storage-pool` while replacing a drive would change this, `--degraded` first.
+
 - **The command keeps its `Args`,** `Use`, question and refusal. Cobra gives the completion the arguments typed so far, without the flags, so a flag may stand anywhere among the names and nothing declares a count a second time.
 - **Tab reads no linked file,** and no other that is not a regular one: reading a link to a pipe or a terminal would block the shell, and a repository can carry one. It offers nothing that would take reading it. What the commands read is unchanged.
 - **Tab only reads the project's files.** It finds the project as the command does, `--project` or upwards, never from `AUTARK8S_PROJECT`. It runs no tool, asks and decrypts nothing, uses no network and makes no runtime folder.
