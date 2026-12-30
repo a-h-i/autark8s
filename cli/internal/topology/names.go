@@ -145,17 +145,3 @@ func RefusedName(root string, kind Kind, name string) error {
 	}
 	return nil
 }
-
-// CheckFiles refuses the project at root when a file of the kind has a wrong name; a file that can't be read passes.
-func CheckFiles(root string, kind Kind) error {
-	names, err := fileNames(root, kind.file("", ""))
-	if err != nil {
-		return err
-	}
-	for _, name := range names {
-		if err := RefusedName(root, kind, name); err != nil {
-			return err
-		}
-	}
-	return nil
-}

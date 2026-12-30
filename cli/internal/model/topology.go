@@ -6,6 +6,7 @@ package model
 
 import (
 	"errors"
+	"os"
 	"path/filepath"
 
 	"github.com/a-h-i/autark8s/cli/internal/topology"
@@ -57,9 +58,45 @@ func (p *Project) Topology() (*Topology, error) {
 	return t, errors.Join(topology.CheckAcross(hosts, t.Clusters, t.VSwitches)...)
 }
 
+// Faults gives every fault in the settings and topology files at the paths rels, relative to the project, and every one between those
+// that have none of their own.
+func (p *Project) Faults(rels []string) []error {
+	var faults []error
+	var clusters []topology.Cluster
+	var switches []topology.VSwitch
+	for _, rel := range rels {
+		raw, err := os.ReadFile(filepath.Join(p.root, rel))
+		if err == nil {
+			_, err = topology.Validate(rel, raw)
+		}
+		if err == nil {
+			switch filepath.ToSlash(filepath.Dir(rel)) {
+			case "topology/clusters":
+				var c topology.Cluster
+				if c, err = topology.ParseCluster(rel, raw); err == nil {
+					clusters = append(clusters, c)
+				}
+			case "topology/vswitches":
+				var v topology.VSwitch
+				if v, err = topology.ParseVSwitch(rel, raw); err == nil {
+					switches = append(switches, v)
+				}
+			}
+		}
+		if err != nil {
+			faults = append(faults, err)
+		}
+	}
+	hosts, err := p.Hosts()
+	if err != nil {
+		return append(faults, err)
+	}
+	return append(faults, topology.CheckAcross(hosts, clusters, switches)...)
+}
+
 // wholeVSwitches is what every vSwitch file states, each judged against its schema.
 func (p *Project) wholeVSwitches() ([]topology.VSwitch, error) {
-	names, err := topology.VSwitchNames(p.root)
+	names, err := p.VSwitches()
 	if err != nil {
 		return nil, err
 	}

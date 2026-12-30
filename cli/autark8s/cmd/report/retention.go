@@ -12,7 +12,6 @@ import (
 	"time"
 
 	"github.com/a-h-i/autark8s/cli/internal/entail"
-	"github.com/a-h-i/autark8s/cli/internal/project"
 )
 
 // Retention says which periods become shorter, and where a stated one has no effect, one line each.
@@ -66,9 +65,6 @@ func period(d time.Duration) string {
 // RetentionNotes says where the periods the project at root states have no effect; none when they can't be read, which the checks
 // report.
 func RetentionNotes(root string) []string {
-	if _, err := project.ReadSettings(root); err != nil {
-		return nil
-	}
 	notes, err := entail.RetentionNotes(root)
 	if err != nil {
 		return nil

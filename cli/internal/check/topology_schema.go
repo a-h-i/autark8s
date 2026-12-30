@@ -14,6 +14,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/a-h-i/autark8s/cli/internal/model"
 	"github.com/a-h-i/autark8s/cli/internal/tool"
 	"github.com/a-h-i/autark8s/cli/internal/topology"
 )
@@ -23,23 +24,11 @@ func topologySchema(ctx context.Context, env tool.Env) error {
 	if err != nil {
 		return err
 	}
-	var problems []string
-	for _, path := range paths {
-		if err := ctx.Err(); err != nil {
-			return err
-		}
-		raw, err := os.ReadFile(filepath.Join(env.Root(), path))
-		if err == nil {
-			_, err = topology.Validate(path, raw)
-		}
-		if err != nil {
-			problems = append(problems, err.Error())
-		}
+	faults := model.Open(env.Root()).Faults(paths)
+	if err := ctx.Err(); err != nil {
+		return err
 	}
-	if len(problems) > 0 {
-		return errors.New(strings.Join(problems, "\n"))
-	}
-	return nil
+	return errors.Join(faults...)
 }
 
 func schemaFiles(ctx context.Context, env tool.Env) ([]string, error) {

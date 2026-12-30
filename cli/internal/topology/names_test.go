@@ -5,6 +5,7 @@
 package topology
 
 import (
+	"os"
 	"slices"
 	"testing"
 )
@@ -41,24 +42,13 @@ func TestALookupRefusesAFileThatSaysAnotherName(t *testing.T) {
 
 func TestAQuestionAboutEveryFileRefusesAWrongName(t *testing.T) {
 	for name, tc := range map[string]struct{ file, raw, want string }{
-		"a bad name":   {"Ci", "name: Ci\nid: 2\n", `"Ci" is not a cluster's name: ` + grammar},
-		"another name": {"prod", "name: other\nid: 2\n", "topology/clusters/prod.yaml: name is other, but the file is prod.yaml: correct the one that is wrong"},
-	} {
-		root := t.TempDir()
-		write(t, ClusterFile(root, "ci"), "name: ci\nid: 1\n")
-		write(t, ClusterFile(root, tc.file), tc.raw)
-		if err := CheckFiles(root, ClusterKind); err == nil || err.Error() != tc.want {
-			t.Errorf("%s: got %v, want %s", name, err, tc.want)
-		}
-	}
-	for name, tc := range map[string]struct{ file, raw, want string }{
 		"a bad name":   {"Old", "name: Old\n", `"Old" is not a vSwitch's name: ` + grammar},
 		"another name": {"old", "name: other\n", "topology/vswitches/old.yaml: name is other, but the file is old.yaml: correct the one that is wrong"},
 	} {
 		root := t.TempDir()
 		write(t, VSwitchFile(root, "blue"), "name: blue\n")
 		write(t, VSwitchFile(root, tc.file), tc.raw)
-		if _, err := VSwitches(root); err == nil || err.Error() != tc.want {
+		if _, err := OtherVSwitches(os.ReadFile, root, ""); err == nil || err.Error() != tc.want {
 			t.Errorf("%s: got %v, want %s", name, err, tc.want)
 		}
 	}

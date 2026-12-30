@@ -314,28 +314,42 @@ func SwitchesListing(switches []VSwitch, cluster string) []string {
 	return names
 }
 
-// VSwitches reads the vSwitch files of the project at root, sorted by file name.
-func VSwitches(root string) ([]VSwitch, error) { return OtherVSwitches(os.ReadFile, root, "") }
-
-// OtherVSwitches is VSwitches with each file's content taken from read, and without the vSwitch of that name, whose file it does not read.
+// OtherVSwitches reads the vSwitch files of the project at root, sorted by file name, each one's content taken from read, without the
+// vSwitch of that name, whose file it does not read.
 func OtherVSwitches(read Reader, root, name string) ([]VSwitch, error) {
-	return eachVSwitch(read, root, name, func(document *yamledit.Node, v *VSwitch) error {
-		var file struct {
-			ProviderID int    `yaml:"provider_id"`
-			Name       string `yaml:"name"`
-			VLAN       int    `yaml:"vlan"`
-		}
-		if err := document.Decode(&file); err != nil {
-			return err
-		}
-		v.ProviderID, v.Name, v.VLAN = file.ProviderID, file.Name, file.VLAN
-		return v.takeClusters(document)
-	})
+	return eachVSwitch(read, root, name, (*VSwitch).take)
 }
 
-// VSwitchClusters is VSwitches with only the name, the clusters and their address blocks of each, so no other field is judged.
+// ParseVSwitch reads a vSwitch's topology file from raw, the content of the file at path.
+func ParseVSwitch(path string, raw []byte) (VSwitch, error) {
+	v := VSwitch{Path: path}
+	document, err := yamledit.Parse(raw)
+	if err == nil {
+		err = v.take(document.Docs()[0])
+	}
+	if err != nil {
+		return VSwitch{}, fmt.Errorf("%s: %w", path, err)
+	}
+	return v, nil
+}
+
+// take reads all of the vSwitch but its path from the document.
+func (v *VSwitch) take(document *yamledit.Node) error {
+	var file struct {
+		ProviderID int    `yaml:"provider_id"`
+		Name       string `yaml:"name"`
+		VLAN       int    `yaml:"vlan"`
+	}
+	if err := document.Decode(&file); err != nil {
+		return err
+	}
+	v.ProviderID, v.Name, v.VLAN = file.ProviderID, file.Name, file.VLAN
+	return v.takeClusters(document)
+}
+
+// VSwitchClusters is OtherVSwitches with none left out and only the name, the clusters and their address blocks of each, so no other field is judged.
 func VSwitchClusters(read Reader, root string) ([]VSwitch, error) {
-	return eachVSwitch(read, root, "", func(document *yamledit.Node, v *VSwitch) error {
+	return eachVSwitch(read, root, "", func(v *VSwitch, document *yamledit.Node) error {
 		v.Name = strings.TrimSuffix(filepath.Base(v.Path), ".yaml")
 		return v.takeClusters(document)
 	})
@@ -357,14 +371,14 @@ func (v *VSwitch) takeClusters(document *yamledit.Node) error {
 
 // OtherVSwitchIDs is OtherVSwitches with only the name and provider_id of each, so no other field is judged.
 func OtherVSwitchIDs(read Reader, root, name string) ([]VSwitch, error) {
-	return eachVSwitch(read, root, name, func(document *yamledit.Node, v *VSwitch) error {
+	return eachVSwitch(read, root, name, func(v *VSwitch, document *yamledit.Node) error {
 		v.Name = strings.TrimSuffix(filepath.Base(v.Path), ".yaml")
 		return document.Get("provider_id").Decode(&v.ProviderID)
 	})
 }
 
 // eachVSwitch decodes each vSwitch file but that of name.
-func eachVSwitch(read Reader, root, name string, decode func(*yamledit.Node, *VSwitch) error) ([]VSwitch, error) {
+func eachVSwitch(read Reader, root, name string, take func(*VSwitch, *yamledit.Node) error) ([]VSwitch, error) {
 	names, err := VSwitchNames(root)
 	if err != nil {
 		return nil, err
@@ -382,7 +396,7 @@ func eachVSwitch(read Reader, root, name string, decode func(*yamledit.Node, *VS
 		v := VSwitch{Path: path}
 		document, err := yamledit.Parse(raw)
 		if err == nil {
-			err = decode(document.Docs()[0], &v)
+			err = take(&v, document.Docs()[0])
 		}
 		if err != nil {
 			return nil, fmt.Errorf("%s: %w", path, err)

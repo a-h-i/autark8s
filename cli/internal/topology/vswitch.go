@@ -284,16 +284,6 @@ func CheckNewClusters(clusters []string) error {
 	return nil
 }
 
-// CheckClustersExist refuses the first cluster the project at root has no file for.
-func CheckClustersExist(root string, clusters []string) error {
-	for _, c := range clusters {
-		if _, err := ReadCluster(root, c); err != nil {
-			return err
-		}
-	}
-	return nil
-}
-
 // CheckNotOn refuses the first of the clusters that the vSwitch lists.
 func CheckNotOn(other VSwitch, clusters []string) error {
 	for _, c := range clusters {
