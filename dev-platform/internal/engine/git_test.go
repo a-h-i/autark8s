@@ -718,3 +718,19 @@ func TestStoppingAFailedGitServiceClearsItsFailure(t *testing.T) {
 		t.Errorf("stopped: %+v, %v", s, err)
 	}
 }
+
+func TestAGitKeyRemovedWhileItsServiceRestartsNoLongerReads(t *testing.T) {
+	w := newWorld(t)
+	w.mustCreate("dev", "198.51.100.1/24")
+	w.startGit("dev")
+	w.mustRepo("dev", "app")
+	key := newPublicKey(t)
+	w.mustGitKey("dev", "me", key, protocol.GitWrite)
+	w.containers.restarting(devGitUnit, devGit, true)
+	if _, err := w.client.RemoveGitKey(ctxTests, "dev", "me"); err != nil {
+		t.Fatal(err)
+	}
+	if w.containers.git.canRead(devGit, key, "app") {
+		t.Error("a key removed while systemd restarts the service still reads")
+	}
+}
