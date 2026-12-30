@@ -6,13 +6,16 @@ package yamledit
 
 import (
 	"bytes"
+	"crypto/sha256"
 	"errors"
+	"fmt"
 	"io"
 	"maps"
 	"math"
 	"reflect"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -384,5 +387,269 @@ func FuzzChange(f *testing.F) {
 		if _, err := Parse(out); err != nil {
 			t.Fatalf("wrote %q, which Parse refuses: %v", out, err)
 		}
+	})
+}
+
+// draw builds plain data from fuzz bytes; used up, they read as zeros.
+type draw struct{ bytes []byte }
+
+func (d *draw) next(n int) int {
+	if len(d.bytes) == 0 {
+		return 0
+	}
+	b := d.bytes[0]
+	d.bytes = d.bytes[1:]
+	return int(b) % n
+}
+
+// word starts and ends in a letter, so no ": " or " #" can form in or around it.
+func (d *draw) word() string {
+	inner := []rune("az09_./-:#@+=é")
+	w := []rune{'s'}
+	for range d.next(5) {
+		w = append(w, inner[d.next(len(inner))])
+	}
+	return string(append(w, 'z'))
+}
+
+// data is a string, integer, boolean or null, or above the depth limit a map or list of these.
+func (d *draw) data(depth int) any {
+	kinds := 6
+	if depth >= 3 {
+		kinds = 4
+	}
+	switch d.next(kinds) {
+	case 0:
+		s := d.word()
+		for range d.next(3) {
+			s += " " + d.word()
+		}
+		return s
+	case 1:
+		return (d.next(256) - 128) * (1 + d.next(256)*d.next(256)*d.next(256))
+	case 2:
+		return d.next(2) == 1
+	case 3:
+		return nil
+	case 4:
+		return d.object(depth, d.next(4))
+	default:
+		return d.list(depth, d.next(4))
+	}
+}
+
+// object is a map of size entries, its keys each once.
+func (d *draw) object(depth, size int) map[string]any {
+	m := map[string]any{}
+	for i := range size {
+		key := "k" + strconv.Itoa(i)
+		if d.next(2) == 1 {
+			key += d.word()
+		}
+		m[key] = d.data(depth + 1)
+	}
+	return m
+}
+
+func (d *draw) list(depth, size int) []any {
+	l := []any{}
+	for range size {
+		l = append(l, d.data(depth+1))
+	}
+	return l
+}
+
+// document is a block map or list with something in it, as every collection inside it is.
+func (d *draw) document() any {
+	var fill func(any) any
+	fill = func(v any) any {
+		switch v := v.(type) {
+		case map[string]any:
+			if len(v) == 0 {
+				return "sz"
+			}
+			for k := range v {
+				v[k] = fill(v[k])
+			}
+		case []any:
+			if len(v) == 0 {
+				return "sz"
+			}
+			for i := range v {
+				v[i] = fill(v[i])
+			}
+		}
+		return v
+	}
+	if d.next(2) == 1 {
+		return fill(d.list(0, 1+d.next(3)))
+	}
+	return fill(d.object(0, 1+d.next(3)))
+}
+
+// render writes v as block YAML; under a key, a list is indented by listIndent.
+func render(v any, listIndent string) string {
+	var lines []string
+	switch v := v.(type) {
+	case map[string]any:
+		for _, key := range slices.Sorted(maps.Keys(v)) {
+			indent := "  "
+			if _, ok := v[key].([]any); ok {
+				indent = listIndent
+			}
+			switch v[key].(type) {
+			case []any, map[string]any:
+				lines = append(lines, key+":")
+				for _, line := range strings.Split(strings.TrimSuffix(render(v[key], listIndent), "\n"), "\n") {
+					lines = append(lines, indent+line)
+				}
+			default:
+				lines = append(lines, key+": "+strings.TrimSuffix(render(v[key], listIndent), "\n"))
+			}
+		}
+	case []any:
+		for _, item := range v {
+			for i, line := range strings.Split(strings.TrimSuffix(render(item, listIndent), "\n"), "\n") {
+				lead := "  "
+				if i == 0 {
+					lead = "- "
+				}
+				lines = append(lines, lead+line)
+			}
+		}
+	case nil:
+		lines = []string{"null"}
+	default:
+		lines = []string{fmt.Sprint(v)}
+	}
+	return strings.Join(lines, "\n") + "\n"
+}
+
+// target is a place a change may be made: a path that exists, and a key to add under it or none.
+type target struct {
+	path []step
+	add  string
+}
+
+// targets are the places in data where op has the right kind of value.
+func targets(data any, op int, path []step) []target {
+	var all []target
+	here := slices.Clone(path)
+	switch v := data.(type) {
+	case map[string]any:
+		if op != 2 {
+			all = append(all, target{here, "new"})
+		}
+		for _, key := range slices.Sorted(maps.Keys(v)) {
+			all = append(all, targets(v[key], op, append(here, step{key: key}))...)
+		}
+	case []any:
+		for i := range v {
+			all = append(all, targets(v[i], op, append(slices.Clone(here), step{item: i, list: true}))...)
+		}
+	case nil:
+		if op != 2 {
+			all = append(all, target{here, "new"})
+		}
+	}
+	_, isList := data.([]any)
+	if op == 0 || op == 1 && (isList || data == nil) || op == 2 && len(here) > 0 {
+		all = append(all, target{path: here})
+	}
+	return all
+}
+
+// FuzzPlain holds that plain block YAML is parsed, written and changed as asked, and never refused.
+func FuzzPlain(f *testing.F) {
+	for i := range 200 {
+		sum := sha256.Sum256([]byte{byte(i)})
+		f.Add(sum[:], uint8(i), uint16(i*7))
+	}
+	f.Fuzz(func(t *testing.T, shape []byte, op uint8, pick uint16) {
+		d := &draw{shape}
+		listIndent := []string{"", "  "}[d.next(2)]
+		var docs []any
+		var text []string
+		for range 1 + d.next(2) {
+			docs = append(docs, d.document())
+			text = append(text, render(docs[len(docs)-1], listIndent))
+		}
+		source := []byte(strings.Join(text, "---\n"))
+		if got, err := documents(source); err != nil || !reflect.DeepEqual(got, docs) {
+			t.Fatalf("the test rendered %q, which holds %#v (%v), not %#v", source, got, err, docs)
+		}
+		file, err := Parse(source)
+		if err != nil {
+			t.Fatalf("Parse refused %q: %v", source, err)
+		}
+		write := func(what string, want []any) {
+			out, err := file.Bytes()
+			if err != nil {
+				t.Fatalf("%s on %q refused: %v", what, source, err)
+			}
+			if got, err := documents(out); err != nil || !reflect.DeepEqual(got, want) {
+				t.Fatalf("%s on %q wrote %q, which holds %#v (%v), not %#v", what, source, out, got, err, want)
+			}
+		}
+		write("Bytes", docs)
+
+		kind := int(op % 3)
+		which := d.next(len(docs))
+		all := targets(docs[which], kind, nil)
+		if len(all) == 0 {
+			return
+		}
+		at := all[int(pick)%len(all)]
+		full := at.path
+		var keys []string
+		if at.add != "" {
+			full, keys = append(slices.Clone(at.path), step{key: at.add}), []string{at.add}
+		}
+		// Some of the path's last keys go to the change itself, the others to Get.
+		split := len(at.path)
+		if kind != 2 {
+			for split > 0 && !at.path[split-1].list && d.next(2) == 1 {
+				split--
+				keys = slices.Insert(keys, 0, at.path[split].key)
+			}
+		}
+		node := file.Docs()[which]
+		for _, s := range at.path[:split] {
+			if !s.list {
+				node = node.Get(s.key)
+			} else if items := node.Items(); s.item < len(items) {
+				node = items[s.item]
+			} else {
+				t.Fatalf("%q: no item %d at %v", source, s.item, at.path)
+			}
+		}
+
+		value := d.data(1)
+		var want any
+		var possible bool
+		var what string
+		switch kind {
+		case 0:
+			what = "Set"
+			node.Set(value, keys...)
+			want, possible = changed(docs[which], full, func(any) (any, bool) { return value, true })
+		case 1:
+			what = "Append"
+			node.Append(value, keys...)
+			want, possible = changed(docs[which], full, func(old any) (any, bool) {
+				list, ok := old.([]any)
+				return append(slices.Clone(list), value), ok || old == nil
+			})
+		default:
+			what = "Remove"
+			node.Remove()
+			want, possible = removed(docs[which], full)
+		}
+		if !possible {
+			t.Fatalf("the test picked a change with no meaning: %s at %v on %q", what, full, source)
+		}
+		after := slices.Clone(docs)
+		after[which] = want
+		write(fmt.Sprintf("%s %#v at %v %q", what, value, at.path, keys), after)
 	})
 }
