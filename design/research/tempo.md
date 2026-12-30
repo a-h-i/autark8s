@@ -41,6 +41,8 @@ Vendor facts about Grafana Tempo 3.1.1 and its Helm charts, gathered on 2026-11-
 - **What is in force:** `GET /status/runtime_config` lists the tenants with an override as YAML, and `/status/config` has the default under `backend_worker.compaction`. `/status/overrides/<tenant>` shows one tenant as HTML. Ran with 3.1.2 on 2026-12-30.
 - **`compaction.compaction_disabled`** turns compaction and retention off for one tenant. V: same page
 - **A tenant's override block isn't merged with `defaults`** field by field: most fields must be set in full in the tenant's block. V: same page
+  - **That includes the defaults built into Tempo.** A tenant whose block sets only `block_retention` has a `rate_limit_bytes` of 0, and every push is refused with `RATE_LIMITED ... (local: 0 bytes/s)`. Ran with 3.1.2 on 2026-12-30.
+  - The others with a default that isn't 0 and no fallback are `burst_size_bytes`, `max_traces_per_user`, `max_bytes_per_trace`, `max_bytes_per_tag_values_query` and `generate_native_histograms`. V (code): https://github.com/grafana/tempo/blob/v3.1.2/modules/overrides/config.go#L389-L423 and the getters in https://github.com/grafana/tempo/blob/v3.1.2/modules/overrides/runtime_config_overrides.go
 
 ## Multi-tenancy
 

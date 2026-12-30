@@ -33,9 +33,14 @@ spec:
       <<- if $limits >>
         <<- $_ := set $loki $tenant $limits >>
       <<- end >>
-      <</* A tenant with an override does not read tempo.overrides.defaults, so its processors are repeated. */>>
+      <</* Tempo reads none of its defaults for a tenant with an override, and refuses every trace at a rate of 0, so they are repeated. */>>
       <<- with get $own "traces" >>
-        <<- $_ := set $tempo $tenant (dict "compaction" (dict "block_retention" .) "metrics_generator" (dict "processors" (list "service-graphs" "span-metrics"))) >>
+        <<- $_ := set $tempo $tenant (dict
+              "compaction" (dict "block_retention" .)
+              "ingestion" (dict "rate_limit_bytes" 30000000 "burst_size_bytes" 30000000 "max_traces_per_user" 10000)
+              "global" (dict "max_bytes_per_trace" 5000000)
+              "read" (dict "max_bytes_per_tag_values_query" 1000000)
+              "metrics_generator" (dict "processors" (list "service-graphs" "span-metrics") "generate_native_histograms" "classic")) >>
       <<- end >>
     <<- end >>
     <<- $stores := dict

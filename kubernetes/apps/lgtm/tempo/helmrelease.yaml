@@ -77,7 +77,7 @@ spec:
       metricsGenerator:
         enabled: true
         remoteWriteUrl: http://mimir-gateway.lgtm.svc.cluster.local/api/v1/push
-      # ../retention repeats the processors for a tenant with a period of its own.
+      # ../retention repeats these and Tempo's own defaults for a tenant with a period of its own.
       overrides:
         defaults:
           metrics_generator:

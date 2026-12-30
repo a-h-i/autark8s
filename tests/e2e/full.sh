@@ -719,6 +719,18 @@ e2e_full_deployed() {
     | jq -er --arg which "$2Deployed" 'any(.status.conditions[]; .type == "Ready" and .status == "True") as $ready | select($ready) | .status.history[0][$which] | fromdate'
 }
 
+# e2e_full_tempo_limits <tenant>: whether Tempo holds a tenant with a period of its own to its defaults. Left out is what Tempo reads from the
+# defaults for such a tenant too.
+e2e_full_tempo_limits() {
+  local answer
+  answer=$(e2e_full_ask tempo "$1" /status/runtime_config) || return 1
+  yq -o=json 'select(.defaults)' <<<"$answer" | jq -e --arg tenant "$1" '
+    (.defaults | del(.ingestion["rate_strategy", "retry_info_enabled"], .read.max_condition_groups_per_tag_query,
+      .metrics_generator["native_histogram_bucket_factor", "native_histogram_max_bucket_number", "native_histogram_min_reset_duration"])) as $want
+    | (.overrides[$tenant] | del(.compaction)) as $got
+    | if $got == $want then true else {got: $got, want: $want} | error(tojson) end'
+}
+
 # e2e_full_upgraded <seconds>: every store was upgraded after that time, and its pods are ready.
 e2e_full_upgraded() {
   local store
@@ -797,7 +809,8 @@ $F_TENANT: metrics 1080 logs 48 audit 9600 traces 72"
   e2e_full_periods
   kubectl --request-timeout=30s -n lgtm get pods -o json | jq -r --argjson old "$pods" '"new pods, by Flux alone:", (.items[] | select(.metadata.uid | IN($old[]) | not) | "  " + .metadata.name)'
 
-  # The cluster has a period of its own for traces, so Tempo no longer reads its default processors for it.
+  e2e_full_tempo_limits "$F_TENANT" || e2e_fail retention "Tempo does not hold $F_TENANT to its default limits"
+  # The cluster has a period of its own for traces, so Tempo no longer reads its defaults for it.
   kubectl --request-timeout=60s -n default delete pod e2e-trace --ignore-not-found
   since=$(date +%s)
   trace=$(openssl rand -hex 16)
