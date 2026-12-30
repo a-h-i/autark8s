@@ -42,19 +42,6 @@ func TestALookupRefusesAFileThatSaysAnotherName(t *testing.T) {
 	}
 }
 
-// A wrong name is told alone, before anything else in the file.
-func TestParseHostIdentityTellsAWrongNameAlone(t *testing.T) {
-	for name, want := range map[string]string{
-		"name: Atlas\n": "topology/hosts/atlas.yaml: name is Atlas, but the file is atlas.yaml: correct the one that is wrong",
-		"":              "topology/hosts/atlas.yaml: it has no name, and the file is atlas.yaml: add name: atlas",
-	} {
-		raw := name + "regoin: fsn1.hetzner\naddress: 192.0.2.1\n"
-		if _, err := ParseHostIdentity("atlas", []byte(raw)); err == nil || err.Error() != want {
-			t.Errorf("%q: got %v, want %s", name, err, want)
-		}
-	}
-}
-
 func TestAQuestionAboutEveryFileRefusesAWrongName(t *testing.T) {
 	for name, tc := range map[string]struct{ file, raw, want string }{
 		"a bad name":   {"Ci", "name: Ci\nid: 2\n", `"Ci" is not a cluster's name: ` + grammar},

@@ -26,7 +26,7 @@ func listCommand() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			return hetzner.List(cmd.Context(), root, cmd.OutOrStdout())
+			return hetzner.List(cmd.Context(), root, cmd.OutOrStdout(), cmd.ErrOrStderr())
 		},
 	}
 	return list

@@ -83,7 +83,7 @@ func newRobotReads(t *testing.T) *robotReads {
 	f.host("host-1", "198.51.100.10", 0)
 	f.host("host-2", "198.51.100.11", 0)
 	f.host("host-3", "203.0.113.13", 404)
-	writeFile(t, "topology/hosts/local.yaml", "name: local\nregion: home.local\naddress: 192.0.2.99\n")
+	writeFile(t, "topology/hosts/local.yaml", "name: local\nregion: home.local\naddress: 192.0.2.99\n"+hostRest)
 	stubTool(t, "sops", `#!/bin/sh
 case "$*" in
  *accounts/hetzner-robot.sops.yaml*) ;;
@@ -113,8 +113,11 @@ esac
 	return f
 }
 
+// hostRest is what a host file needs beside its identity.
+const hostRest = "libvirt_uri: qemu:///system\nreserve_mib: 1\ncpus: { exclusive: [], shared: [0] }\nhardware: { memory_mib: 1 }\n"
+
 func (f *robotReads) host(name, ip string, id int) {
-	body := "name: " + name + "\nregion: fsn1.hetzner\naddress: " + ip + "\n"
+	body := "name: " + name + "\nregion: fsn1.hetzner\naddress: " + ip + "\n" + hostRest
 	if id != 0 {
 		body += fmt.Sprintf("provider_id: %d\n", id)
 	}

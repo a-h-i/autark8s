@@ -11,6 +11,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/a-h-i/autark8s/cli/internal/model"
 	"github.com/a-h-i/autark8s/cli/internal/tofu"
 	"github.com/a-h-i/autark8s/cli/internal/topology"
 )
@@ -62,27 +63,25 @@ type Seen struct {
 	// Hosts are the project's, the one to remove included.
 	Hosts    []string
 	Clusters []Cluster
-	// Root is the project's folder, where a destination's file is looked up.
-	Root string
+	// Project is where a destination's file is looked up.
+	Project *model.Project
 
-	// destinations are the destinations' files as their names were checked; Look makes it.
-	destinations map[string][]byte
+	host *model.Host
 }
 
-// lookUp refuses a destination with a wrong name, and keeps the file it checked. One the project has no file for passes.
+// lookUp refuses a destination with a wrong name, or with a fault in what gives its room. One the project has no file for passes.
 func (s Seen) lookUp(host string) error {
 	if err := topology.CheckName(topology.HostKind, host); err != nil {
 		return err
 	}
-	if _, known := s.destinations[host]; known || !slices.Contains(s.Hosts, host) {
+	if !slices.Contains(s.Hosts, host) {
 		return nil
 	}
-	raw, err := checkFile(func(kind topology.Kind, name string) ([]byte, error) {
-		return topology.ReadNamed(s.Root, kind, name)
-	}, topology.HostKind, host)
-	if err == nil && raw != nil && s.destinations != nil {
-		s.destinations[host] = raw
+	held, err := s.Project.Host(host)
+	if err != nil {
+		return err
 	}
+	_, err = held.Read("hardware", "storage", "cpus", "reserve_mib")
 	return err
 }
 
@@ -93,7 +92,7 @@ type Cluster struct {
 	// State is what its state holds on the host.
 	State tofu.HostState
 
-	file []byte
+	held *model.Cluster
 	root tofu.Root
 }
 
@@ -228,8 +227,10 @@ type Plan struct {
 	// Done are the choices an earlier run made, or that name a VM its cluster doesn't have.
 	Done []Choice
 
-	// read are the files whose names were checked.
-	read checkedFiles
+	host *model.Host
+	// clusters are all of the project's, as the plan leaves them.
+	clusters map[string]*model.Cluster
+	project  *model.Project
 }
 
 // Change is what the removal does to one cluster.
@@ -248,7 +249,7 @@ type Change struct {
 	// EditsFile is whether the cluster's file still names the host; when it doesn't, only the state changes.
 	EditsFile bool
 
-	file []byte
+	held *model.Cluster
 	root tofu.Root
 }
 
@@ -258,7 +259,7 @@ type Move struct {
 	Pools []string
 }
 
-// Decide plans the removal from what was seen and a choice for each VM, or refuses it.
+// Decide plans the removal from what was seen and a choice for each VM, or refuses it. A Seen is planned with once: its clusters hold the change.
 func (s Seen) Decide(choices []Choice) (Plan, error) {
 	left, err := s.Undecided(choices)
 	if err != nil {
@@ -267,8 +268,9 @@ func (s Seen) Decide(choices []Choice) (Plan, error) {
 	if len(left) > 0 {
 		return Plan{}, fmt.Errorf("no decision for %s", join(left))
 	}
-	p := Plan{Host: s.Host, read: s.checkedFiles()}
+	p := Plan{Host: s.Host, host: s.host, clusters: map[string]*model.Cluster{}, project: s.Project}
 	for _, c := range s.Clusters {
+		p.clusters[c.Name] = c.held
 		if !c.names(s.Host) && c.State.Objects == 0 {
 			continue
 		}
@@ -286,17 +288,8 @@ func (s Seen) Decide(choices []Choice) (Plan, error) {
 	return p, nil
 }
 
-// checkedFiles are the clusters' and destinations' files as they were checked.
-func (s Seen) checkedFiles() checkedFiles {
-	files := checkedFiles{clusters: map[string][]byte{}, destinations: s.destinations}
-	for _, c := range s.Clusters {
-		files.clusters[c.Name] = c.file
-	}
-	return files
-}
-
 func (c Cluster) change(host string, choices []Choice) (Change, error) {
-	change := Change{Cluster: c.Name, Forgotten: c.State.Objects, EditsFile: c.names(host), root: c.root}
+	change := Change{Cluster: c.Name, Forgotten: c.State.Objects, EditsFile: c.names(host), held: c.held, root: c.root}
 	var controlPlanes, droppedControlPlanes int
 	for _, n := range c.Topology.Nodes {
 		if n.ControlPlane {
@@ -338,9 +331,14 @@ func (c Cluster) change(host string, choices []Choice) (Change, error) {
 	if !change.EditsFile {
 		return change, nil
 	}
-	var err error
-	change.file, err = edit(c, host, change)
-	return change, err
+	moves := map[string]string{}
+	for _, m := range change.Moves {
+		moves[m.Name] = m.To
+	}
+	if err := c.held.RemoveHost(host, moves); err != nil {
+		return change, err
+	}
+	return change, c.held.Check()
 }
 
 func (c Change) makes(choice Choice) bool {

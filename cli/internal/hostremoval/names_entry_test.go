@@ -11,6 +11,7 @@ import (
 	"testing"
 
 	"github.com/a-h-i/autark8s/cli/internal/hostremoval"
+	"github.com/a-h-i/autark8s/cli/internal/model"
 	"github.com/a-h-i/autark8s/cli/internal/tool"
 )
 
@@ -43,7 +44,7 @@ func TestLookRefusesAWrongNameBeforeItReadsAState(t *testing.T) {
 			"topology/clusters/obs.yaml" + another + "obs.yaml: correct the one that is wrong"},
 	} {
 		p := projectOf(t, c.files)
-		if _, err := hostremoval.Look(context.Background(), tool.Plain(p.root), "atlas"); err == nil || err.Error() != c.want {
+		if _, err := hostremoval.Look(context.Background(), tool.Plain(p.root), model.Open(p.root), "atlas"); err == nil || err.Error() != c.want {
 			t.Errorf("%s: got %v, want %s", name, err, c.want)
 		}
 	}
@@ -79,7 +80,7 @@ func TestHostRemoveRefusesAWrongNameInItsFlagsBeforeItReadsAState(t *testing.T) 
 // A misspelt region does not stop a repair.
 func TestLookTakesAHostWithAMisspeltRegion(t *testing.T) {
 	p := projectOf(t, map[string]string{"topology/hosts/atlas.yaml": "name: atlas\nregoin: fsn1.hetzner\naddress: 192.0.2.1\n"})
-	if _, err := hostremoval.Look(context.Background(), tool.Plain(p.root), "atlas"); err != nil {
+	if _, err := hostremoval.Look(context.Background(), tool.Plain(p.root), model.Open(p.root), "atlas"); err != nil {
 		t.Error(err)
 	}
 }

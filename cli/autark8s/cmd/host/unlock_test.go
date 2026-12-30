@@ -113,7 +113,7 @@ func TestUnlockRefusesAHostWithoutAFileOrAPassphraseBeforeConnecting(t *testing.
 func TestUnlockRefusesAnAddressThatIsNotIPv4BeforeConnecting(t *testing.T) {
 	root, sshLog := unlockProject(t)
 	write(t, filepath.Join(root, "topology/hosts/host-a.yaml"), "name: host-a\naddress: host-a.example.com\n", 0o644)
-	if _, err := runHost(t, "--project", root, "host", "unlock", "host-a"); err == nil || !strings.Contains(err.Error(), "is not an IPv4 address") {
+	if _, err := runHost(t, "--project", root, "host", "unlock", "host-a"); err == nil || err.Error() != "topology/hosts/host-a.yaml:\n  - at '/address': invalid ipv4 format" {
 		t.Errorf("got %v", err)
 	}
 	if _, err := os.Stat(sshLog); err == nil {

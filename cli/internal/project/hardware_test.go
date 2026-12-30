@@ -5,14 +5,10 @@
 package project
 
 import (
-	"context"
 	_ "embed"
-	"os"
 	"reflect"
 	"strings"
 	"testing"
-
-	"github.com/a-h-i/autark8s/cli/internal/tool/tooltest"
 )
 
 // A dedicated server: four cores of two threads, one NVMe drive, two HDDs and a RAID device on them.
@@ -171,17 +167,12 @@ func TestParseHardwareRefusesOutputItCannotRead(t *testing.T) {
 //go:embed testdata/host-hardware-dedicated.yaml
 var dedicatedHardwareBlock string
 
-func TestAddHostWritesTheHardwareItWasGiven(t *testing.T) {
-	stubSOPS(t)
+func TestHostTextHoldsTheHardwareItWasGiven(t *testing.T) {
 	hw, cpus, err := parseHardware(dedicatedServer, "198.51.100.10")
 	if err != nil {
 		t.Fatal(err)
 	}
-	path, _, err := AddHost(context.Background(), tooltest.Env(t, t.TempDir()), Host{Name: "host-1", Region: "fsn1.hetzner", Address: "198.51.100.10", CPUs: cpus, Hardware: hw})
-	if err != nil {
-		t.Fatal(err)
-	}
-	got, err := os.ReadFile(path)
+	got, err := HostText(Host{Name: "host-1", Region: "fsn1.hetzner", Address: "198.51.100.10", CPUs: cpus, Hardware: hw})
 	if err != nil {
 		t.Fatal(err)
 	}

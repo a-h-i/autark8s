@@ -39,12 +39,12 @@ func rescueCommand() *cobra.Command {
 				return err
 			}
 			if last {
-				return hetzner.LastRescue(cmd.Context(), root, cmd.OutOrStdout(), args[0])
+				return hetzner.LastRescue(cmd.Context(), root, cmd.OutOrStdout(), cmd.ErrOrStderr(), args[0])
 			}
 			if off {
-				return hetzner.CancelRescue(cmd.Context(), root, cmd.OutOrStdout(), args[0], apply)
+				return hetzner.CancelRescue(cmd.Context(), root, cmd.OutOrStdout(), cmd.ErrOrStderr(), args[0], apply)
 			}
-			return hetzner.Rescue(cmd.Context(), root, cmd.OutOrStdout(), args[0], hetzner.RescueOptions{Apply: apply, Reset: reset})
+			return hetzner.Rescue(cmd.Context(), root, cmd.OutOrStdout(), cmd.ErrOrStderr(), args[0], hetzner.RescueOptions{Apply: apply, Reset: reset})
 		},
 	}
 	cmd.Flags().BoolVar(&apply, "apply", false, "apply the previewed action")

@@ -119,9 +119,13 @@ func TestAToolThatHadTheTerminalGivesItsExitCode(t *testing.T) {
 	}
 }
 
+// mirroredHost is the file of the host m, whose system is on two drives.
+const mirroredHost = "name: m\naddress: 192.0.2.7\nregion: west\nlibvirt_uri: qemu:///system\nreserve_mib: 0\ncpus: {exclusive: [], shared: [0]}\nhardware: {memory_mib: 1}\n" +
+	"storage: { arrays: { system: { raid: 1, drives: [ata-A, ata-B] } }, system: { on: system, boot_gib: 1, root_gib: 20, encrypted: true, fs: xfs }, volume_groups: { vms: { on: system, encrypted: true } } }\n"
+
 func TestAProofThatFailsGivesItsExitCodeAndAutark8sAddsNothing(t *testing.T) {
 	root := project(t)
-	write(t, filepath.Join(root, "topology", "hosts", "m.yaml"), "name: m\naddress: 192.0.2.7\nstorage: { arrays: { system: { drives: [ata-A, ata-B] } }, system: { on: system } }\n", 0o644)
+	write(t, filepath.Join(root, "topology", "hosts", "m.yaml"), mirroredHost, 0o644)
 	code, stderr := run(t, root, map[string]string{"ssh": "echo refused >&2; exit 255"}, "host", "prove", "mirror", "m")
 	if code != 1 || stderr != "" {
 		t.Errorf("exit %d, stderr %q", code, stderr)

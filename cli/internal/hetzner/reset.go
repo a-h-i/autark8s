@@ -16,8 +16,8 @@ import (
 )
 
 // Reset checks the next boot before an optional standalone hardware reset.
-func Reset(ctx context.Context, root string, out io.Writer, target string, apply bool) error {
-	r, s, name, err := resolveRescue(ctx, root, target)
+func Reset(ctx context.Context, root string, out, warnings io.Writer, target string, apply bool) error {
+	r, s, name, err := resolveRescue(ctx, root, target, warnings)
 	if err != nil {
 		return err
 	}

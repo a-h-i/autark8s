@@ -16,75 +16,132 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/a-h-i/autark8s/cli/internal/model"
 	"github.com/a-h-i/autark8s/cli/internal/openssh"
 	"github.com/a-h-i/autark8s/cli/internal/tofu"
 	"github.com/a-h-i/autark8s/cli/internal/tool"
 	"github.com/a-h-i/autark8s/cli/internal/topology"
 )
 
-// Look refuses a wrong name the choices or the folder hold, then reads the project's topology, the host's part of every cluster's state, and whether the host answers. It changes no file of the project, and fails when any of them can't be read.
-func Look(ctx context.Context, env tool.Env, host string, choices ...Choice) (Seen, error) {
-	hosts, err := topology.Hosts(env.Root())
+// Look refuses a wrong name the choices or the folder hold, then a fault in what the removal uses of the project's topology, before
+// it reads the host's part of every cluster's state, and whether the host answers. It changes no file of the project, and fails when any of them can't be read.
+func Look(ctx context.Context, env tool.Env, project *model.Project, host string, choices ...Choice) (Seen, error) {
+	hosts, err := project.Hosts()
 	if err != nil {
 		return Seen{}, err
 	}
-	seen := Seen{Host: host, Hosts: hosts, Root: env.Root()}
+	seen := Seen{Host: host, Hosts: hosts, Project: project}
 	if err := topology.CheckName(topology.HostKind, host); err != nil {
 		return Seen{}, err
 	}
 	if !slices.Contains(hosts, host) {
 		return Seen{}, topology.NoHostFile(host)
 	}
-	names, err := topology.Clusters(env.Root())
+	names, err := project.Clusters()
 	if err != nil {
 		return Seen{}, err
 	}
-	checked, err := checkNames(host, names, choices, func(kind topology.Kind, name string) ([]byte, error) {
-		return topology.ReadNamed(env.Root(), kind, name)
-	})
-	if err != nil {
+	if err := checkNames(names, choices); err != nil {
 		return Seen{}, err
 	}
-	seen.destinations = checked.destinations
-	for _, name := range names {
-		c, err := lookAt(ctx, env, name, host, checked.clusters[name])
-		if err != nil {
+	if err := seen.open(names, choices); err != nil {
+		return Seen{}, err
+	}
+	for i := range seen.Clusters {
+		c := &seen.Clusters[i]
+		if err := c.readState(ctx, env, host); err != nil {
 			return Seen{}, fmt.Errorf("%s: %w\nif %s was never built, move %s out of that folder, run the command again, and put it back without %s in it",
-				name, err, name, topology.ClusterFile("", name), host)
+				c.Name, err, c.Name, topology.ClusterFile("", c.Name), host)
 		}
-		seen.Clusters = append(seen.Clusters, c)
 	}
 	if len(seen.VMs()) == 0 {
 		return seen, nil
 	}
-	if seen.Address, err = topology.ReadHostAddress(env.Root(), host); err != nil {
+	if err := seen.readAddress(); err != nil {
 		return Seen{}, err
 	}
 	seen.Answers, err = Answers(ctx, env, seen.Address)
 	return seen, err
 }
 
-// lookAt reads one cluster; raw is its file as its name was checked, or nil when it could not be read then.
-func lookAt(ctx context.Context, env tool.Env, name, host string, raw []byte) (Cluster, error) {
-	path := topology.ClusterFile(env.Root(), name)
-	var err error
-	if raw == nil {
-		if raw, err = os.ReadFile(path); err != nil {
-			return Cluster{}, err
+// checkNames refuses a name in the folder or the choices that no file can have, before any file is opened.
+func checkNames(clusters []string, choices []Choice) error {
+	named := slices.Clone(clusters)
+	for _, c := range choices {
+		named = append(named, c.Cluster)
+	}
+	for _, name := range named {
+		if err := topology.CheckName(topology.ClusterKind, name); err != nil {
+			return err
 		}
 	}
-	c := Cluster{Name: name, file: raw}
-	if c.Topology, err = topology.ParseCluster(path, raw); err != nil {
-		return c, err
+	for _, c := range choices {
+		if c.To == "" {
+			continue
+		}
+		if err := topology.CheckName(topology.HostKind, c.To); err != nil {
+			return err
+		}
 	}
-	if c.root, err = tofu.OpenCluster(ctx, env, name); err != nil {
-		return c, err
+	return nil
+}
+
+// open reads the host, the clusters and the destinations, refusing every wrong name before a fault in their content.
+func (s *Seen) open(clusters []string, choices []Choice) error {
+	host, err := s.Project.Host(s.Host)
+	if err != nil {
+		return err
+	}
+	s.host = host
+	for _, name := range clusters {
+		held, err := s.Project.Cluster(name)
+		if err != nil {
+			return err
+		}
+		s.Clusters = append(s.Clusters, Cluster{Name: name, held: held})
+	}
+	var destinations []string
+	for _, c := range choices {
+		if c.To == s.Host || !slices.Contains(s.Hosts, c.To) {
+			continue
+		}
+		if _, err := s.Project.Host(c.To); err != nil {
+			return err
+		}
+		destinations = append(destinations, c.To)
+	}
+	for i := range s.Clusters {
+		if s.Clusters[i].Topology, err = s.Clusters[i].held.Placed(); err != nil {
+			return err
+		}
+	}
+	for _, name := range destinations {
+		if err := s.lookUp(name); err != nil {
+			return err
+		}
+	}
+	if len(s.VMs()) > 0 {
+		return s.readAddress()
+	}
+	return nil
+}
+
+func (s *Seen) readAddress() error {
+	stated, err := s.host.Read("address")
+	s.Address = stated.Address
+	return err
+}
+
+func (c *Cluster) readState(ctx context.Context, env tool.Env, host string) error {
+	var err error
+	if c.root, err = tofu.OpenCluster(ctx, env, c.Name); err != nil {
+		return err
 	}
 	if err := initialise(ctx, env.Root(), c.root); err != nil {
-		return c, err
+		return err
 	}
 	c.State, err = c.root.OnHost(ctx, host)
-	return c, err
+	return err
 }
 
 // initialise runs tofu init, which reading the state needs, and puts the provider lock file back as it was.

@@ -14,6 +14,7 @@ import (
 
 	"github.com/a-h-i/autark8s/cli/autark8s/cmd/interact"
 	"github.com/a-h-i/autark8s/cli/internal/hostremoval"
+	"github.com/a-h-i/autark8s/cli/internal/model"
 	"github.com/a-h-i/autark8s/cli/internal/topology"
 )
 
@@ -21,8 +22,8 @@ import (
 func TestAWrongDestinationTypedAtThePromptIsAskedAgain(t *testing.T) {
 	root := t.TempDir()
 	write(t, filepath.Join(root, "topology/hosts/castor.yaml"), "name: other\n", 0o644)
-	write(t, filepath.Join(root, "topology/hosts/borealis.yaml"), "name: borealis\n", 0o644)
-	seen := hostremoval.Seen{Root: root, Host: "atlas", Hosts: []string{"atlas", "borealis", "castor"}, Clusters: []hostremoval.Cluster{
+	write(t, filepath.Join(root, "topology/hosts/borealis.yaml"), "name: borealis\nreserve_mib: 1\ncpus: { exclusive: [], shared: [0] }\nhardware: { memory_mib: 2 }\n", 0o644)
+	seen := hostremoval.Seen{Project: model.Open(root), Host: "atlas", Hosts: []string{"atlas", "borealis", "castor"}, Clusters: []hostremoval.Cluster{
 		{Name: "ci", Topology: topology.Cluster{Nodes: []topology.Node{{Name: "cp-1", Host: "atlas"}}}},
 	}}
 	var said bytes.Buffer

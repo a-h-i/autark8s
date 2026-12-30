@@ -17,13 +17,23 @@ import (
 type Project struct {
 	root   string
 	faulty []string // the files that have a fault nothing used, each with what `check` would not say
+	hosts  []*Host  // the opened ones
 }
 
 // Open is the project at root.
 func Open(root string) *Project { return &Project{root: root} }
 
-// Elsewhere is the warning line about the faults in what was read and not used, or empty.
+// Hosts is the names of the project's hosts, sorted.
+func (p *Project) Hosts() ([]string, error) { return topology.Hosts(p.root) }
+
+// Clusters is the names of the project's clusters, sorted.
+func (p *Project) Clusters() ([]string, error) { return topology.Clusters(p.root) }
+
+// Elsewhere is the warning line about the faults in what was read and not used, or empty; a command asks once it has read all it uses.
 func (p *Project) Elsewhere() string {
+	for _, h := range p.hosts {
+		p.unused(h.rel, topology.CheckOtherHostParts(h.rel, h.was, h.used...))
+	}
 	if len(p.faulty) == 0 {
 		return ""
 	}

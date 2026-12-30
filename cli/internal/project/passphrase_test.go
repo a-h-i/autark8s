@@ -144,24 +144,6 @@ func TestHostPassphraseNeverPutsThePassphraseOnACommandLine(t *testing.T) {
 	}
 }
 
-func TestAddHostWritesNoHostFileWhenThePassphraseCantBeEncrypted(t *testing.T) {
-	bin := t.TempDir()
-	if err := os.WriteFile(filepath.Join(bin, "sops"), []byte("#!/bin/sh\necho 'no matching creation rules found' >&2\nexit 1\n"), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
-	root := t.TempDir()
-	_, _, err := AddHost(context.Background(), tooltest.Env(t, root), Host{Name: "host-1", Region: "fsn1.hetzner", Address: "198.51.100.10", CPUs: CPUsUpTo(4), Hardware: Hardware{MemoryMiB: 65536}})
-	if err == nil || !strings.Contains(err.Error(), "admin add") {
-		t.Fatalf("got %v", err)
-	}
-	for _, rel := range []string{"topology/hosts/host-1.yaml", HostVarsSecrets("host-1")} {
-		if _, err := os.Stat(filepath.Join(root, rel)); err == nil {
-			t.Errorf("%s was written", rel)
-		}
-	}
-}
-
 func TestPlanNewPassphraseSaysWhatItWouldDoAndWritesNothing(t *testing.T) {
 	args := stubSOPS(t)
 	root := t.TempDir()

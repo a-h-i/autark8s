@@ -14,6 +14,7 @@ import (
 	"github.com/a-h-i/autark8s/cli/autark8s/cmd/report"
 	"github.com/a-h-i/autark8s/cli/internal/entail"
 	"github.com/a-h-i/autark8s/cli/internal/hetzner"
+	"github.com/a-h-i/autark8s/cli/internal/model"
 	"github.com/a-h-i/autark8s/cli/internal/project"
 )
 
@@ -62,12 +63,13 @@ func addCommand() *cobra.Command {
 				return err
 			}
 			host.Name = name
+			p := model.Open(root)
 			read := project.ReadHardware
 			if robot {
 				if err := host.CheckNewHost(root); err != nil {
 					return err
 				}
-				if err := hetzner.Identify(cmd.Context(), root, &host); err != nil {
+				if err := hetzner.Identify(cmd.Context(), root, p, &host); err != nil {
 					return err
 				}
 				read = project.ReadTrustedHardware
@@ -86,7 +88,12 @@ func addCommand() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			path, passphrase, err := project.AddHost(cmd.Context(), env, host)
+			added, err := p.AddHost(host)
+			if err != nil {
+				return err
+			}
+			report.Elsewhere(cmd.ErrOrStderr(), p)
+			path, passphrase, err := added.Save(cmd.Context(), env)
 			report.Passphrase(cmd.OutOrStdout(), root, passphrase)
 			if err != nil {
 				return err

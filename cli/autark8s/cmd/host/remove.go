@@ -15,7 +15,9 @@ import (
 	"github.com/a-h-i/autark8s/cli/autark8s/cmd/completion"
 	"github.com/a-h-i/autark8s/cli/autark8s/cmd/flags"
 	"github.com/a-h-i/autark8s/cli/autark8s/cmd/interact"
+	"github.com/a-h-i/autark8s/cli/autark8s/cmd/report"
 	"github.com/a-h-i/autark8s/cli/internal/hostremoval"
+	"github.com/a-h-i/autark8s/cli/internal/model"
 	"github.com/a-h-i/autark8s/cli/internal/tool"
 	"github.com/a-h-i/autark8s/cli/internal/topology"
 )
@@ -86,7 +88,8 @@ func parseChoices(moves, destroys []string) ([]hostremoval.Choice, error) {
 
 func removeHost(cmd *cobra.Command, env tool.Env, host string, choices []hostremoval.Choice) error {
 	ctx, out, session := cmd.Context(), cmd.OutOrStdout(), interact.New(cmd)
-	seen, err := hostremoval.Look(ctx, env, host, choices...)
+	p := model.Open(env.Root())
+	seen, err := hostremoval.Look(ctx, env, p, host, choices...)
 	if err != nil {
 		return err
 	}
@@ -100,6 +103,7 @@ func removeHost(cmd *cobra.Command, env tool.Env, host string, choices []hostrem
 	if err := plan.CheckRoom(ctx, env); err != nil {
 		return err
 	}
+	report.Elsewhere(cmd.ErrOrStderr(), p)
 	hasVMs := len(seen.VMs()) > 0
 	show(out, plan, seen, hasVMs)
 	question := "take " + host + " out of the project?"

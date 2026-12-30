@@ -15,6 +15,7 @@ import (
 	"testing"
 
 	"github.com/a-h-i/autark8s/cli/internal/hostremoval"
+	"github.com/a-h-i/autark8s/cli/internal/model"
 	"github.com/a-h-i/autark8s/cli/internal/tool"
 	"github.com/a-h-i/autark8s/cli/internal/topology"
 )
@@ -48,7 +49,7 @@ func TestLookLeavesTheProvidersLockFileAsItWas(t *testing.T) {
 	env := stubbedTofu(t, p)
 	p.write(t, "tofu/clusters/ci/.terraform.lock.hcl", "old\n")
 	before := p.files(t)
-	if _, err := hostremoval.Look(context.Background(), env, "atlas"); err != nil {
+	if _, err := hostremoval.Look(context.Background(), env, model.Open(p.root), "atlas"); err != nil {
 		t.Fatal(err)
 	}
 	if after := p.files(t); len(after) != len(before) || after["tofu/clusters/ci/.terraform.lock.hcl"] != "old\n" {
@@ -60,7 +61,7 @@ func TestADiskThatOnlyTheStateHoldsIsLostToo(t *testing.T) {
 	t.Parallel()
 	p := newRemovalProject(t)
 	dropObsByHand(t, p)
-	seen, err := hostremoval.Look(context.Background(), stubbedTofu(t, p), "atlas")
+	seen, err := hostremoval.Look(context.Background(), stubbedTofu(t, p), model.Open(p.root), "atlas")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -103,7 +104,7 @@ func TestAPlanDoesWhatWasChosenAndNothingElse(t *testing.T) {
 		t.Run(fmt.Sprintf("%q", to), func(t *testing.T) {
 			p := newRemovalProject(t)
 			env := stubbedTofu(t, p)
-			seen, err := hostremoval.Look(context.Background(), env, "atlas")
+			seen, err := hostremoval.Look(context.Background(), env, model.Open(p.root), "atlas")
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -192,7 +193,7 @@ func TestLookRefusesAHostWithoutAFileAndANameThatIsAPath(t *testing.T) {
 		"atlas":          "no host file for atlas: topology/hosts/atlas.yaml",
 		"../hosts/atlas": `"../hosts/atlas" is not a host's name: lower-case letters, digits and dashes, starting with a letter`,
 	} {
-		if _, err := hostremoval.Look(context.Background(), tool.Plain(p.root), host); err == nil || err.Error() != want {
+		if _, err := hostremoval.Look(context.Background(), tool.Plain(p.root), model.Open(p.root), host); err == nil || err.Error() != want {
 			t.Errorf("got %v, want %s", err, want)
 		}
 	}

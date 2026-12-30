@@ -5,12 +5,15 @@
 package host
 
 import (
+	"io"
+
 	"github.com/spf13/cobra"
 
 	"github.com/a-h-i/autark8s/cli/autark8s/cmd/completion"
 	"github.com/a-h-i/autark8s/cli/autark8s/cmd/flags"
+	"github.com/a-h-i/autark8s/cli/autark8s/cmd/report"
+	"github.com/a-h-i/autark8s/cli/internal/model"
 	"github.com/a-h-i/autark8s/cli/internal/prove"
-	"github.com/a-h-i/autark8s/cli/internal/topology"
 )
 
 func proveCommand() *cobra.Command {
@@ -45,10 +48,7 @@ func proveMirrorCommand() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			if err := checkHosts(env.Root(), args); err != nil {
-				return err
-			}
-			if err := topology.RefusedName(env.Root(), topology.HostKind, args[0]); err != nil {
+			if err := checkDrives(env.Root(), args[0], cmd.ErrOrStderr()); err != nil {
 				return err
 			}
 			return prove.Mirror(cmd.Context(), env, args[0], degraded, cmd.OutOrStdout(), cmd.ErrOrStderr())
@@ -56,4 +56,18 @@ func proveMirrorCommand() *cobra.Command {
 	}
 	cmd.Flags().StringVar(&degraded, "degraded", "", "the system drive, by its id in the host file, that was taken out")
 	return cmd
+}
+
+// checkDrives refuses a fault in what the commands on a host's mirror use of its file, and warns about the rest.
+func checkDrives(root, name string, warnings io.Writer) error {
+	p := model.Open(root)
+	host, err := p.Host(name)
+	if err != nil {
+		return err
+	}
+	if _, err := host.Read("address", "storage"); err != nil {
+		return err
+	}
+	report.Elsewhere(warnings, p)
+	return nil
 }

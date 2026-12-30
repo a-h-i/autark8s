@@ -29,6 +29,7 @@ type Cluster struct {
 	read    map[string]*heldText // the files that were read, by path
 	changed []string             // the paths of those to be replaced
 	created []project.FileText
+	parts   map[string]bool // the top-level fields of the topology file that were changed
 }
 
 // heldText is a file's text as it was read, and as it is to be.
@@ -38,7 +39,7 @@ type heldText struct{ was, now []byte }
 func (p *Project) Cluster(name string) (*Cluster, error) {
 	c := &Cluster{
 		project: p, name: name, path: topology.ClusterFile(p.root, name),
-		rel: filepath.ToSlash(topology.ClusterFile("", name)), read: map[string]*heldText{},
+		rel: filepath.ToSlash(topology.ClusterFile("", name)), read: map[string]*heldText{}, parts: map[string]bool{},
 	}
 	raw, err := topology.ReadClusterText(c.text, p.root, name)
 	if err != nil {
@@ -153,7 +154,7 @@ func (c *Cluster) changeSignals(names []string, listed bool, edit func(root *yam
 			for _, name := range done.Changed {
 				edit(root, name)
 			}
-		})
+		}, "telemetry")
 		if err != nil {
 			return done, err
 		}
@@ -162,8 +163,8 @@ func (c *Cluster) changeSignals(names []string, listed bool, edit func(root *yam
 	return done, err
 }
 
-// edit plans a change of the topology file's content.
-func (c *Cluster) edit(change func(root *yamledit.Node)) error {
+// edit plans a change of the named top-level fields of the topology file.
+func (c *Cluster) edit(change func(root *yamledit.Node), parts ...string) error {
 	file, err := yamledit.Parse(c.Topology())
 	if err != nil {
 		return fmt.Errorf("%s: %w", c.rel, err)
@@ -174,6 +175,9 @@ func (c *Cluster) edit(change func(root *yamledit.Node)) error {
 		return fmt.Errorf("%s: %w", c.rel, err)
 	}
 	c.change(c.path, text)
+	for _, part := range parts {
+		c.parts[part] = true
+	}
 	return nil
 }
 
@@ -201,7 +205,7 @@ func (c *Cluster) AddRetention(periods topology.Retention) error {
 		for _, signal := range signals {
 			root.Set(periods[signal], "telemetry", "retention", signal)
 		}
-	})
+	}, "telemetry")
 	if err != nil {
 		return err
 	}
@@ -215,6 +219,98 @@ func (c *Cluster) retention() (topology.Retention, error) {
 		return nil, err
 	}
 	return stated.Retention()
+}
+
+// Placed is the cluster's hosts and its VMs, each with its host; it refuses a fault in them.
+func (c *Cluster) Placed() (topology.Cluster, error) {
+	fields, err := c.placedFields()
+	if err != nil {
+		return topology.Cluster{}, err
+	}
+	return c.Read(fields...)
+}
+
+// placedFields is what Placed judges. This is the one place that passes the empty cluster a removal of its last host leaves,
+// which `autark8s check` refuses.
+func (c *Cluster) placedFields() ([]string, error) {
+	file, err := yamledit.Parse(c.Topology())
+	if err != nil {
+		return nil, fmt.Errorf("%s: %w", c.rel, err)
+	}
+	root := file.Docs()[0]
+	var pools map[string]any
+	var hosts []any
+	switch {
+	case root.Get("node_pools").Decode(&pools) != nil || pools == nil || len(pools) > 0:
+		return []string{"hosts", "node_pools"}, nil
+	case root.Get("hosts").Decode(&hosts) != nil || hosts == nil || len(hosts) > 0:
+		return []string{"hosts"}, nil
+	}
+	return nil, nil
+}
+
+// RemoveHost takes the host out of the cluster: each of its VMs that moves names gets the host given there, which joins the
+// cluster's hosts, and each other one is dropped, with a node pool that is left without VMs.
+func (c *Cluster) RemoveHost(host string, moves map[string]string) error {
+	if _, err := c.Placed(); err != nil {
+		return err
+	}
+	err := c.edit(func(root *yamledit.Node) {
+		var pools map[string]struct {
+			Nodes map[string]struct {
+				Host string `yaml:"host"`
+			} `yaml:"nodes"`
+		}
+		if root.Get("node_pools").Decode(&pools) != nil {
+			return
+		}
+		var used []string
+		for _, pool := range slices.Sorted(maps.Keys(pools)) {
+			left := len(pools[pool].Nodes)
+			for _, name := range slices.Sorted(maps.Keys(pools[pool].Nodes)) {
+				node, on := root.Get("node_pools", pool, "nodes", name), pools[pool].Nodes[name].Host
+				if on == host {
+					on = moves[name]
+				}
+				switch {
+				case on == "":
+					node.Remove()
+					left--
+					continue
+				case on != pools[pool].Nodes[name].Host:
+					node.Set(on, "host")
+				}
+				used = append(used, on)
+			}
+			if left == 0 {
+				root.Get("node_pools", pool).Remove()
+			}
+		}
+		var listed []string
+		for _, item := range root.Get("hosts").Items() {
+			if name, _ := item.Text(); name != host {
+				listed = append(listed, name)
+				continue
+			}
+			item.Remove()
+		}
+		for _, name := range used {
+			if !slices.Contains(listed, name) {
+				root.Append(name, "hosts")
+				listed = append(listed, name)
+			}
+		}
+	}, "hosts", "node_pools")
+	if err != nil {
+		return fmt.Errorf("%s can't be edited: take %s out of it by hand, then run the command again; nothing was changed", c.rel, host)
+	}
+	_, err = c.Placed()
+	return err
+}
+
+// onlyPlaced says that taking hosts out is all that was changed: a repair, which an unknown field does not stop.
+func (c *Cluster) onlyPlaced() bool {
+	return len(c.created) == 0 && slices.Equal(c.changed, []string{c.path}) && (c.parts["hosts"] || c.parts["node_pools"]) && !c.parts["telemetry"]
 }
 
 // AddComponent adds a component of the platform, and says what a person does next. A cluster that has it stays as it is.
@@ -279,10 +375,12 @@ func (c *Cluster) Save() (Saved, error) {
 // Check is what Save refuses, without writing: an unknown field of the topology file, a changed one that breaks a rule, two
 // files to change that are one, and a file that changed since it was read.
 func (c *Cluster) Check() error {
-	if err := topology.CheckKnownClusterFields(c.rel, c.Topology()); err != nil {
-		return err
+	if !c.onlyPlaced() {
+		if err := topology.CheckKnownClusterFields(c.rel, c.Topology()); err != nil {
+			return err
+		}
 	}
-	if slices.Contains(c.changed, c.path) {
+	if c.parts["telemetry"] {
 		if _, err := c.signals(); err != nil {
 			return err
 		}

@@ -24,7 +24,7 @@ func nameCommand() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			return hetzner.Name(cmd.Context(), root, cmd.OutOrStdout(), apply)
+			return hetzner.Name(cmd.Context(), root, cmd.OutOrStdout(), cmd.ErrOrStderr(), apply)
 		},
 	}
 	cmd.Flags().BoolVar(&apply, "apply", false, "rename mismatched servers in Robot")

@@ -5,7 +5,6 @@
 package hetzner
 
 import (
-	"bytes"
 	"context"
 	"errors"
 	"fmt"
@@ -13,95 +12,33 @@ import (
 	"maps"
 	"net/http"
 	"net/url"
-	"os"
 	"slices"
 	"strconv"
 	"strings"
 
-	"gopkg.in/yaml.v3"
-
 	"github.com/a-h-i/autark8s/cli/internal/model"
-	"github.com/a-h-i/autark8s/cli/internal/topology"
 )
 
-type switchInputs map[string][]byte
-
-func (files switchInputs) load(path string) ([]byte, error) {
-	data, err := os.ReadFile(path)
-	if err == nil {
-		files[path] = data
-	}
-	return data, err
-}
-
-func decodeOne(path string, data []byte, target any) error {
-	dec := yaml.NewDecoder(bytes.NewReader(data))
-	if err := dec.Decode(target); err != nil || dec.Decode(new(yaml.Node)) != io.EOF {
-		return fmt.Errorf("%s: invalid topology YAML", path)
-	}
-	return nil
-}
-
-func (files switchInputs) check() error {
-	for path, raw := range files {
-		current, err := os.ReadFile(path)
-		if err != nil || !bytes.Equal(raw, current) {
-			return fmt.Errorf("%s changed, preview again", path)
-		}
-	}
-	return nil
-}
-
-func (files switchInputs) desired(root string, clusters []string, servers []server) (map[int]string, error) {
-	hosts := map[string]bool{}
-	for _, c := range clusters {
-		var cluster struct {
-			Hosts []yaml.Node
-		}
-		path := topology.ClusterFile(root, c)
-		raw, err := files.load(path)
-		if err != nil {
-			return nil, err
-		}
-		if err := topology.CheckFile(topology.ClusterKind, c, raw); err != nil {
-			return nil, err
-		}
-		if err := decodeOne(path, raw, &cluster); err != nil {
-			return nil, err
-		}
-		if len(cluster.Hosts) == 0 {
-			return nil, fmt.Errorf("cluster %s: empty hosts", c)
-		}
-		seen := map[string]bool{}
-		for _, h := range cluster.Hosts {
-			if h.Tag != "!!str" || topology.CheckName(topology.HostKind, h.Value) != nil || seen[h.Value] {
-				return nil, fmt.Errorf("cluster %s: invalid or duplicate host %q", c, h.Value)
-			}
-			seen[h.Value] = true
-			hosts[h.Value] = true
-		}
+// desired gives the project host of each Robot server that belongs on the vSwitch, by the server's number.
+func desired(v *model.VSwitch, servers []server) (map[int]string, error) {
+	hosts, err := v.Hosts(identityFields...)
+	if err != nil {
+		return nil, err
 	}
 	wanted := claims{}
-	for _, name := range slices.Sorted(maps.Keys(hosts)) {
-		raw, err := files.load(topology.HostFile(root, name))
-		if err != nil {
-			return nil, err
-		}
-		h, err := resolve(name, raw)
-		if err != nil {
-			return nil, err
-		}
-		if h.Number == 0 {
-			return nil, fmt.Errorf("%s requires a provider_id", name)
+	for _, stated := range hosts {
+		h := identity(stated)
+		if h.ServerNumber == 0 {
+			return nil, fmt.Errorf("%s requires a provider_id", h.Name)
 		}
 		s, err := h.match(servers)
 		if err != nil {
 			return nil, err
 		}
 		if s.Number == 0 || s.Cancelled == nil || *s.Cancelled {
-			return nil, fmt.Errorf("%s: no active Robot server %d at %s", name, h.Number, h.Address)
+			return nil, fmt.Errorf("%s: no active Robot server %d at %s", h.Name, h.ServerNumber, h.Address)
 		}
-		if err := wanted.add(name, s.Number); err != nil {
+		if err := wanted.add(h.Name, s.Number); err != nil {
 			return nil, err
 		}
 	}
@@ -334,8 +271,7 @@ func SyncSwitch(ctx context.Context, root, name string, out, warnings io.Writer,
 			return err
 		}
 	}
-	files := switchInputs{}
-	wanted, err := files.desired(root, d.clusters, servers)
+	wanted, err := desired(v, servers)
 	if err != nil {
 		return err
 	}
@@ -376,9 +312,6 @@ func SyncSwitch(ctx context.Context, root, name string, out, warnings io.Writer,
 	if !apply {
 		return nil
 	}
-	if err := files.check(); err != nil {
-		return err
-	}
 	ready := v.Check
 	if create {
 		ready = v.CheckBinding
@@ -408,7 +341,7 @@ func SyncSwitch(ctx context.Context, root, name string, out, warnings io.Writer,
 	if len(diff.add)+len(diff.remove) == 0 {
 		return nil
 	}
-	if err := errors.Join(v.Check(), files.check()); err != nil {
+	if err := v.Check(); err != nil {
 		return err
 	}
 	err = r.submit(ctx, out, n.ID, diff)

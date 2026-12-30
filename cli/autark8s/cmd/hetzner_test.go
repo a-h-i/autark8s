@@ -224,7 +224,7 @@ func TestRobotLateConflict(t *testing.T) {
 				ip = "198.51.100.10"
 				value = "101"
 			}
-			writeFile(t, "topology/hosts/zeta.yaml", fmt.Sprintf("name: %s\nregion: fsn1.hetzner\naddress: %s\nprovider_id: %s\n", name, ip, value))
+			writeFile(t, "topology/hosts/zeta.yaml", fmt.Sprintf("name: %s\nregion: fsn1.hetzner\naddress: %s\nprovider_id: %s\n"+hostRest, name, ip, value))
 			out, err := f.apply()
 			if id == `"202"` {
 				if err != nil {

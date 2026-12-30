@@ -12,7 +12,6 @@ import (
 	"os"
 	"path/filepath"
 
-	"github.com/a-h-i/autark8s/cli/internal/atomicfile"
 	"github.com/a-h-i/autark8s/cli/internal/project"
 	"github.com/a-h-i/autark8s/cli/internal/topology"
 )
@@ -26,6 +25,9 @@ func (p Plan) Files() []string {
 // Run makes the plan in the project at root and prints each step once it is done. A cluster's state goes before its file,
 // so that no file is without the host while its state still holds it.
 func (p Plan) Run(ctx context.Context, root string, out io.Writer) error {
+	if err := p.check(); err != nil {
+		return err
+	}
 	for _, step := range p.steps(root) {
 		err := ctx.Err()
 		said := ""
@@ -42,6 +44,19 @@ func (p Plan) Run(ctx context.Context, root string, out io.Writer) error {
 	return nil
 }
 
+// check refuses, before the first step, a file that changed since it was read.
+func (p Plan) check() error {
+	for _, c := range p.Clusters {
+		if !c.EditsFile {
+			continue
+		}
+		if err := c.held.Check(); err != nil {
+			return err
+		}
+	}
+	return p.host.Check()
+}
+
 // steps do one change each, and say what it was.
 func (p Plan) steps(root string) []func(context.Context) (string, error) {
 	var steps []func(context.Context) (string, error)
@@ -53,27 +68,23 @@ func (p Plan) steps(root string) []func(context.Context) (string, error) {
 		}
 		if c.EditsFile {
 			steps = append(steps, func(context.Context) (string, error) {
-				rel := topology.ClusterFile("", c.Cluster)
-				return "changed " + rel, replace(filepath.Join(root, rel), c.file)
+				_, err := c.held.Save()
+				return "changed " + topology.ClusterFile("", c.Cluster), err
 			})
 		}
 	}
-	for _, rel := range p.Files() {
-		steps = append(steps, func(context.Context) (string, error) {
-			err := os.Remove(filepath.Join(root, rel))
-			if errors.Is(err, os.ErrNotExist) {
-				return "", nil
-			}
-			return "deleted " + rel, err
-		})
-	}
-	return steps
+	secrets, file := p.Files()[0], p.Files()[1]
+	return append(steps, func(context.Context) (string, error) {
+		return deleted(secrets, os.Remove(filepath.Join(root, secrets)))
+	}, func(context.Context) (string, error) {
+		return deleted(file, p.host.Delete())
+	})
 }
 
-func replace(path string, content []byte) error {
-	info, err := os.Stat(path)
-	if err != nil {
-		return err
+// deleted says that the file is gone, or nothing when it was gone already.
+func deleted(rel string, err error) (string, error) {
+	if errors.Is(err, os.ErrNotExist) {
+		return "", nil
 	}
-	return atomicfile.Write(path, content, info.Mode().Perm())
+	return "deleted " + rel, err
 }

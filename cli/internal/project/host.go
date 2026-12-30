@@ -6,7 +6,6 @@ package project
 
 import (
 	"bytes"
-	"context"
 	_ "embed"
 	"errors"
 	"fmt"
@@ -17,7 +16,6 @@ import (
 	"strconv"
 	"text/template"
 
-	"github.com/a-h-i/autark8s/cli/internal/tool"
 	"github.com/a-h-i/autark8s/cli/internal/topology"
 )
 
@@ -119,29 +117,16 @@ func (hw Hardware) validate() error {
 	return nil
 }
 
-// AddHost writes the host's starter file into the project, and never overwrites one. It gives the host its
-// LUKS passphrase first, so a host file is never left without one.
-func AddHost(ctx context.Context, env tool.Env, h Host) (string, Passphrase, error) {
-	root := env.Root()
-	path := topology.HostFile(root, h.Name)
-	if err := h.CheckNewHost(root); err != nil {
-		return path, Passphrase{}, err
-	}
+// HostText is the text of the host's starter file, refused when it breaks a rule.
+func HostText(h Host) ([]byte, error) {
 	if err := h.validateStarter(); err != nil {
-		return "", Passphrase{}, err
+		return nil, err
 	}
 	var out bytes.Buffer
 	if err := hostTemplate.Execute(&out, h); err != nil {
-		return "", Passphrase{}, err
+		return nil, err
 	}
-	if err := checkSchema(topology.HostFile("", h.Name), out.Bytes()); err != nil {
-		return "", Passphrase{}, err
-	}
-	passphrase, err := HostPassphrase(ctx, env, h.Name)
-	if err != nil {
-		return path, passphrase, err
-	}
-	return path, passphrase, writeNew(path, out.Bytes())
+	return out.Bytes(), checkSchema(topology.HostFile("", h.Name), out.Bytes())
 }
 
 // writeNew writes a file that must not exist yet, creating its folder: to a temporary file beside it, then linked into place, so a file that appears meanwhile is never replaced.

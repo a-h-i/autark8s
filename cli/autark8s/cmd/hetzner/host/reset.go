@@ -26,7 +26,7 @@ func resetCommand() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			return hetzner.Reset(cmd.Context(), root, cmd.OutOrStdout(), args[0], apply)
+			return hetzner.Reset(cmd.Context(), root, cmd.OutOrStdout(), cmd.ErrOrStderr(), args[0], apply)
 		},
 	}
 	cmd.Flags().BoolVar(&apply, "apply", false, "request a hardware reset after checking boot settings")

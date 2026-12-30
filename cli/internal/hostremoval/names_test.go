@@ -5,15 +5,23 @@
 package hostremoval
 
 import (
+	"context"
+	"errors"
 	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
+	"github.com/a-h-i/autark8s/cli/internal/model"
+	"github.com/a-h-i/autark8s/cli/internal/tool"
 	"github.com/a-h-i/autark8s/cli/internal/topology"
 )
 
+// roomy is what a destination's file says of the room it has.
+const roomy = "reserve_mib: 1\ncpus: { exclusive: [], shared: [0] }\nhardware: { memory_mib: 2 }\n"
+
 // The order in which the names a removal knows are refused.
-func TestCheckNamesRefusesTheFirstWrongNameInOrder(t *testing.T) {
+func TestLookRefusesTheFirstWrongNameInOrder(t *testing.T) {
 	move := func(cluster, to string) Choice { return Choice{VM{cluster, "cp-1"}, to} }
 	drop := func(cluster string) Choice { return Choice{VM: VM{cluster, "cp-1"}} }
 	for name, c := range map[string]struct {
@@ -39,21 +47,26 @@ func TestCheckNamesRefusesTheFirstWrongNameInOrder(t *testing.T) {
 		"a host file that is no part of the run":  {"atlas", []string{"ci"}, []Choice{move("ci", "borealis")}, []string{"castor"}, ""},
 	} {
 		t.Run(name, func(t *testing.T) {
-			read := func(kind topology.Kind, file string) ([]byte, error) {
-				if err := topology.CheckName(kind, file); err != nil {
-					t.Errorf("opened %s", file)
-				}
-				raw := "name: " + file + "\n"
+			root := t.TempDir()
+			write := func(path, name, text string) {
 				for _, a := range c.another {
-					if a == file {
-						raw = "name: other\n"
+					if a == name {
+						text = strings.Replace(text, "name: "+name, "name: other", 1)
 					}
 				}
-				return []byte(raw), topology.CheckFile(kind, file, []byte(raw))
+				if err := errors.Join(os.MkdirAll(filepath.Dir(path), 0o755), os.WriteFile(path, []byte(text), 0o644)); err != nil {
+					t.Fatal(err)
+				}
 			}
-			_, err := checkNames(c.host, c.clusters, c.choices, read)
+			for _, host := range []string{"atlas", "Atlas", "borealis", "castor", "Castor"} {
+				write(topology.HostFile(root, host), host, "name: "+host+"\naddress: 192.0.2.1\n"+roomy)
+			}
+			for _, cluster := range c.clusters {
+				write(topology.ClusterFile(root, cluster), cluster, "name: "+cluster+"\nhosts: wrong\n")
+			}
+			_, err := Look(context.Background(), tool.Plain(root), model.Open(root), c.host, c.choices...)
 			if c.want == "" {
-				if err != nil {
+				if refused := new(topology.NameError); errors.As(err, &refused) {
 					t.Errorf("refused: %v", err)
 				}
 				return
@@ -68,15 +81,5 @@ func TestCheckNamesRefusesTheFirstWrongNameInOrder(t *testing.T) {
 				t.Errorf("got %v, want %s", err, want)
 			}
 		})
-	}
-}
-
-func TestCheckNamesOpensNoFileForABadName(t *testing.T) {
-	read := func(topology.Kind, string) ([]byte, error) {
-		t.Error("a file was opened")
-		return nil, os.ErrNotExist
-	}
-	if _, err := checkNames("atlas", []string{"ci"}, []Choice{{VM{"ci", "cp-1"}, "Castor"}}, read); err == nil {
-		t.Error("accepted")
 	}
 }

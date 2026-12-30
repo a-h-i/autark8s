@@ -40,17 +40,16 @@ func (p Plan) CheckRoom(ctx context.Context, env tool.Env) error {
 // copyTopology writes under dir what the room is worked out from: the destinations' host files and the cluster files, as the plan leaves them.
 func (p Plan) copyTopology(dir string) error {
 	files := map[string][]byte{}
-	for name, raw := range p.read.clusters {
-		files[topology.ClusterFile("", name)] = raw
+	for name, held := range p.clusters {
+		files[topology.ClusterFile("", name)] = held.Topology()
 	}
 	for _, c := range p.Clusters {
-		if c.EditsFile {
-			files[topology.ClusterFile("", c.Cluster)] = c.file
-		}
 		for _, m := range c.Moves {
-			if raw, checked := p.read.destinations[m.To]; checked {
-				files[topology.HostFile("", m.To)] = raw
+			destination, err := p.project.Host(m.To)
+			if err != nil {
+				return err
 			}
+			files[topology.HostFile("", m.To)] = destination.Topology()
 		}
 	}
 	for path, content := range files {

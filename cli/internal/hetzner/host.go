@@ -10,15 +10,14 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"os"
 	"strconv"
 	"strings"
 	"unicode/utf8"
 
+	"github.com/a-h-i/autark8s/cli/internal/model"
 	"github.com/a-h-i/autark8s/cli/internal/openssh"
 	"github.com/a-h-i/autark8s/cli/internal/printable"
 	"github.com/a-h-i/autark8s/cli/internal/tool"
-	"github.com/a-h-i/autark8s/cli/internal/topology"
 )
 
 // shown is s with its text made printable.
@@ -84,11 +83,13 @@ func compare(files []hostFile, servers []server) ([]listRow, []error) {
 }
 
 // List compares project hosts with Robot, including cancelled servers; a broken host is a row, not an error.
-func List(ctx context.Context, root string, out io.Writer) error {
-	files, err := hostFiles(root)
+func List(ctx context.Context, root string, out, warnings io.Writer) error {
+	p := model.Open(root)
+	files, err := hostFiles(p)
 	if err != nil {
 		return err
 	}
+	warn(warnings, p)
 	_, servers, err := inventory(ctx, root)
 	if err != nil {
 		return err
@@ -128,17 +129,13 @@ func List(ctx context.Context, root string, out io.Writer) error {
 }
 
 // Status shows the Robot server of one project host.
-func Status(ctx context.Context, root, name string, noSSH bool, out io.Writer) error {
-	if err := topology.CheckName(topology.HostKind, name); err != nil {
-		return err
-	}
-	h, err := readIdentity(root, name)
-	if os.IsNotExist(err) {
-		return topology.NoHostFile(name)
-	}
+func Status(ctx context.Context, root, name string, noSSH bool, out, warnings io.Writer) error {
+	p := model.Open(root)
+	h, err := readIdentity(p, name)
 	if err != nil {
 		return err
 	}
+	warn(warnings, p)
 	r, servers, err := inventory(ctx, root)
 	if err != nil {
 		return err

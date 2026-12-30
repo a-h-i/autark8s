@@ -54,7 +54,7 @@ func replaceDriveCommand() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			if err := checkHosts(env.Root(), args); err != nil {
+			if err := checkDrives(env.Root(), args[0], cmd.ErrOrStderr()); err != nil {
 				return err
 			}
 			session := interact.New(cmd)
