@@ -6,6 +6,7 @@ package project
 
 import (
 	"context"
+	"github.com/a-h-i/autark8s/cli/internal/tool/tooltest"
 	"github.com/a-h-i/autark8s/cli/internal/topology"
 	"testing"
 )
@@ -64,6 +65,6 @@ func setClusterAgeKey(t *testing.T, root, cluster, recipient string) (bool, Secr
 	if err := setValue(root, []string{"clusters", cluster, "age_key"}, recipient); err != nil {
 		return false, SecretsSync{}, err
 	}
-	synced, err := syncAfterChange(context.Background(), envOf(t, root))
+	synced, err := syncAfterChange(context.Background(), tooltest.Env(t, root))
 	return true, synced, err
 }

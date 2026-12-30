@@ -15,6 +15,7 @@ import (
 	"testing"
 
 	"github.com/a-h-i/autark8s/cli/internal/tool"
+	"github.com/a-h-i/autark8s/cli/internal/tool/tooltest"
 )
 
 func write(t *testing.T, path, text string, mode os.FileMode) {
@@ -25,23 +26,6 @@ func write(t *testing.T, path, text string, mode os.FileMode) {
 	if err := os.WriteFile(path, []byte(text), mode); err != nil {
 		t.Fatal(err)
 	}
-}
-
-// stub puts first on PATH a tool with the script as its body.
-func stub(t *testing.T, name, script string) {
-	t.Helper()
-	dir := t.TempDir()
-	write(t, filepath.Join(dir, name), "#!/bin/sh\n"+script+"\n", 0o755)
-	t.Setenv("PATH", dir+string(os.PathListSeparator)+os.Getenv("PATH"))
-}
-
-func envOf(t *testing.T) tool.Env {
-	t.Helper()
-	env, err := tool.For(t.TempDir())
-	if err != nil {
-		t.Fatal(err)
-	}
-	return env
 }
 
 func mode(t *testing.T, path string) os.FileMode {
@@ -70,27 +54,27 @@ func TestOnLinuxTheFolderIsTheOwnersAloneAndOnTmpfs(t *testing.T) {
 	on(t, "linux")
 	run := t.TempDir()
 	t.Setenv("XDG_RUNTIME_DIR", run)
-	stub(t, "findmnt", "echo tmpfs")
-	dir, err := Cluster(context.Background(), envOf(t), "t")
+	tooltest.Stub(t, "findmnt", "echo tmpfs")
+	dir, err := Cluster(context.Background(), tooltest.Env(t, t.TempDir()), "t")
 	if err != nil || !isClusterFolder(dir, run, "t") {
 		t.Errorf("%s, %v", dir, err)
 	}
 
 	disk := t.TempDir()
 	t.Setenv("XDG_RUNTIME_DIR", disk)
-	stub(t, "findmnt", "echo ext4")
-	if _, err := Cluster(context.Background(), envOf(t), "t"); err == nil || !strings.Contains(err.Error(), "is not on tmpfs") {
+	tooltest.Stub(t, "findmnt", "echo ext4")
+	if _, err := Cluster(context.Background(), tooltest.Env(t, t.TempDir()), "t"); err == nil || !strings.Contains(err.Error(), "is not on tmpfs") {
 		t.Errorf("on a disk: %v", err)
 	}
 	if left, _ := os.ReadDir(disk); len(left) != 0 {
 		t.Errorf("wrote on a disk: %v", left)
 	}
 	t.Setenv("PATH", t.TempDir())
-	if _, err := Cluster(context.Background(), envOf(t), "t"); err == nil || !strings.Contains(err.Error(), "no findmnt") {
+	if _, err := Cluster(context.Background(), tooltest.Env(t, t.TempDir()), "t"); err == nil || !strings.Contains(err.Error(), "no findmnt") {
 		t.Errorf("without findmnt: %v", err)
 	}
 	t.Setenv("XDG_RUNTIME_DIR", "")
-	if _, err := Cluster(context.Background(), envOf(t), "t"); err == nil || !strings.Contains(err.Error(), "XDG_RUNTIME_DIR is not set") {
+	if _, err := Cluster(context.Background(), tooltest.Env(t, t.TempDir()), "t"); err == nil || !strings.Contains(err.Error(), "XDG_RUNTIME_DIR is not set") {
 		t.Errorf("unset: %v", err)
 	}
 }
@@ -117,9 +101,9 @@ func fakeMacOS(t *testing.T, ramFolders ...string) macOS {
 	for _, f := range ramFolders {
 		cases += "\n  \"" + f + "\") dev=/dev/disk9s1 ;;"
 	}
-	stub(t, "df", "dev=/dev/disk1s1\ncase \"$3\" in\n  "+cases+"\nesac\necho Filesystem; echo \"$dev 1 1 1 1% $3\"")
-	stub(t, "hdiutil", "echo 'image-path      : ram://131072'; echo /dev/disk9")
-	stub(t, "diskutil", "echo \"$*\" >>"+m.log+"\ncase $1 in\n  image) echo '/dev/disk9   '; touch "+m.attached+" ;;\n  erasevolume) mkdir -p "+filepath.Join(m.volumes, "$3")+" ;;\nesac")
+	tooltest.Stub(t, "df", "dev=/dev/disk1s1\ncase \"$3\" in\n  "+cases+"\nesac\necho Filesystem; echo \"$dev 1 1 1 1% $3\"")
+	tooltest.Stub(t, "hdiutil", "echo 'image-path      : ram://131072'; echo /dev/disk9")
+	tooltest.Stub(t, "diskutil", "echo \"$*\" >>"+m.log+"\ncase $1 in\n  image) echo '/dev/disk9   '; touch "+m.attached+" ;;\n  erasevolume) mkdir -p "+filepath.Join(m.volumes, "$3")+" ;;\nesac")
 	return m
 }
 
@@ -139,7 +123,7 @@ func TestOnMacOSARAMDiskInXDGRuntimeDirIsUsed(t *testing.T) {
 	run := t.TempDir()
 	m := fakeMacOS(t, run)
 	t.Setenv("XDG_RUNTIME_DIR", run)
-	dir, err := Cluster(context.Background(), envOf(t), "t")
+	dir, err := Cluster(context.Background(), tooltest.Env(t, t.TempDir()), "t")
 	if err != nil || !isClusterFolder(dir, run, "t") || m.calls(t) != "" {
 		t.Errorf("%s, %v, diskutil: %s", dir, err, m.calls(t))
 	}
@@ -151,7 +135,7 @@ func TestOnMacOSTheCLIMakesTheRAMDiskItsOwnersAloneAndSaysSo(t *testing.T) {
 	var notice bytes.Buffer
 	notices = &notice
 	disk := filepath.Join(m.volumes, RAMDiskName)
-	dir, err := Cluster(context.Background(), envOf(t), "t")
+	dir, err := Cluster(context.Background(), tooltest.Env(t, t.TempDir()), "t")
 	if err != nil || !isClusterFolder(dir, disk, "t") || mode(t, disk) != 0o700 {
 		t.Fatalf("%s, %v", dir, err)
 	}
@@ -166,12 +150,12 @@ func TestOnMacOSTheCLIMakesTheRAMDiskItsOwnersAloneAndSaysSo(t *testing.T) {
 func TestOnMacOSTheNextCommandUsesTheRAMDiskQuietly(t *testing.T) {
 	m := fakeMacOS(t)
 	t.Setenv("XDG_RUNTIME_DIR", "")
-	if _, err := Cluster(context.Background(), envOf(t), "t"); err != nil {
+	if _, err := Cluster(context.Background(), tooltest.Env(t, t.TempDir()), "t"); err != nil {
 		t.Fatal(err)
 	}
 	var notice bytes.Buffer
 	notices = &notice
-	if _, err := Cluster(context.Background(), envOf(t), "u"); err != nil || notice.Len() != 0 || strings.Count(m.calls(t), "attach") != 1 {
+	if _, err := Cluster(context.Background(), tooltest.Env(t, t.TempDir()), "u"); err != nil || notice.Len() != 0 || strings.Count(m.calls(t), "attach") != 1 {
 		t.Errorf("%v, %q, diskutil: %s", err, notice.String(), m.calls(t))
 	}
 }
@@ -179,7 +163,7 @@ func TestOnMacOSTheNextCommandUsesTheRAMDiskQuietly(t *testing.T) {
 func TestOnMacOSTwoCommandsAtOnceMakeOneRAMDisk(t *testing.T) {
 	m := fakeMacOS(t)
 	t.Setenv("XDG_RUNTIME_DIR", "")
-	env := envOf(t)
+	env := tooltest.Env(t, t.TempDir())
 	errs := make(chan error, 2)
 	for _, c := range []string{"t", "u"} {
 		go func() {
@@ -201,8 +185,8 @@ func TestOnMacOSADiskWhoseFolderIsNotWhereItShouldBeIsEjected(t *testing.T) {
 	m := fakeMacOS(t)
 	t.Setenv("XDG_RUNTIME_DIR", "")
 	// macOS names a second volume of the same name "autark8s-runtime 1".
-	stub(t, "diskutil", "echo \"$*\" >>"+m.log+"\ncase $1 in\n  image) echo /dev/disk9; touch "+m.attached+" ;;\n  erasevolume) mkdir -p '"+filepath.Join(m.volumes, RAMDiskName+" 1")+"' ;;\nesac")
-	if _, err := Cluster(context.Background(), envOf(t), "t"); err == nil || !strings.HasSuffix(m.calls(t), "eject /dev/disk9\n") {
+	tooltest.Stub(t, "diskutil", "echo \"$*\" >>"+m.log+"\ncase $1 in\n  image) echo /dev/disk9; touch "+m.attached+" ;;\n  erasevolume) mkdir -p '"+filepath.Join(m.volumes, RAMDiskName+" 1")+"' ;;\nesac")
+	if _, err := Cluster(context.Background(), tooltest.Env(t, t.TempDir()), "t"); err == nil || !strings.HasSuffix(m.calls(t), "eject /dev/disk9\n") {
 		t.Errorf("%v, diskutil: %s", err, m.calls(t))
 	}
 }
@@ -213,7 +197,7 @@ func TestOnMacOSAFolderInPlaceOfTheRAMDiskIsRefused(t *testing.T) {
 	if err := os.Mkdir(filepath.Join(m.volumes, RAMDiskName), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := Cluster(context.Background(), envOf(t), "t"); err == nil || !strings.Contains(err.Error(), "is not a RAM disk") || m.calls(t) != "" {
+	if _, err := Cluster(context.Background(), tooltest.Env(t, t.TempDir()), "t"); err == nil || !strings.Contains(err.Error(), "is not a RAM disk") || m.calls(t) != "" {
 		t.Errorf("%v, diskutil: %s", err, m.calls(t))
 	}
 }
@@ -221,14 +205,14 @@ func TestOnMacOSAFolderInPlaceOfTheRAMDiskIsRefused(t *testing.T) {
 func TestOnMacOSAFailedEraseEjectsTheDisk(t *testing.T) {
 	m := fakeMacOS(t)
 	t.Setenv("XDG_RUNTIME_DIR", "")
-	stub(t, "diskutil", "echo \"$*\" >>"+m.log+"\ncase $1 in\n  image) echo /dev/disk9 ;;\n  erasevolume) echo no >&2; exit 1 ;;\nesac")
-	if _, err := Cluster(context.Background(), envOf(t), "t"); err == nil || !strings.HasSuffix(m.calls(t), "eject /dev/disk9\n") {
+	tooltest.Stub(t, "diskutil", "echo \"$*\" >>"+m.log+"\ncase $1 in\n  image) echo /dev/disk9 ;;\n  erasevolume) echo no >&2; exit 1 ;;\nesac")
+	if _, err := Cluster(context.Background(), tooltest.Env(t, t.TempDir()), "t"); err == nil || !strings.HasSuffix(m.calls(t), "eject /dev/disk9\n") {
 		t.Errorf("%v, diskutil: %s", err, m.calls(t))
 	}
 }
 
 func TestOnlyADiskAttachedFromRAMIsARAMDisk(t *testing.T) {
-	stub(t, "hdiutil", `cat <<'INFO'
+	tooltest.Stub(t, "hdiutil", `cat <<'INFO'
 framework : 1
 ================================================
 image-path      : /Users/a/file.dmg
@@ -239,8 +223,8 @@ image-path      : ram://131072
 /dev/disk5          /Volumes/ram
 INFO`)
 	for device, want := range map[string]bool{"/dev/disk5": true, "/dev/disk5s1": true, "/dev/disk4s1": false, "/dev/disk1s1": false, "tmpfs": false} {
-		stub(t, "df", "echo Filesystem; echo '"+device+" 1 1 1 1% /x'")
-		if got := onRAMDisk(context.Background(), envOf(t), "/x"); got != want {
+		tooltest.Stub(t, "df", "echo Filesystem; echo '"+device+" 1 1 1 1% /x'")
+		if got := onRAMDisk(context.Background(), tooltest.Env(t, t.TempDir()), "/x"); got != want {
 			t.Errorf("%s: %v", device, got)
 		}
 	}
@@ -250,24 +234,24 @@ func TestWhereNamesTheFolderAndMakesNothing(t *testing.T) {
 	on(t, "linux")
 	run := t.TempDir()
 	t.Setenv("XDG_RUNTIME_DIR", run)
-	stub(t, "findmnt", "echo tmpfs")
-	if dir, toMake, err := Where(context.Background(), envOf(t)); dir != run || toMake || err != nil {
+	tooltest.Stub(t, "findmnt", "echo tmpfs")
+	if dir, toMake, err := Where(context.Background(), tooltest.Env(t, t.TempDir())); dir != run || toMake || err != nil {
 		t.Errorf("linux: %s, %v, %v", dir, toMake, err)
 	}
 	t.Setenv("XDG_RUNTIME_DIR", "")
-	if _, _, err := Where(context.Background(), envOf(t)); err == nil || !strings.Contains(err.Error(), "XDG_RUNTIME_DIR is not set") {
+	if _, _, err := Where(context.Background(), tooltest.Env(t, t.TempDir())); err == nil || !strings.Contains(err.Error(), "XDG_RUNTIME_DIR is not set") {
 		t.Errorf("unset: %v", err)
 	}
 
 	m := fakeMacOS(t)
 	disk := filepath.Join(m.volumes, RAMDiskName)
-	if dir, toMake, err := Where(context.Background(), envOf(t)); dir != disk || !toMake || err != nil || m.calls(t) != "" {
+	if dir, toMake, err := Where(context.Background(), tooltest.Env(t, t.TempDir())); dir != disk || !toMake || err != nil || m.calls(t) != "" {
 		t.Errorf("macOS before: %s, %v, %v, diskutil: %s", dir, toMake, err, m.calls(t))
 	}
-	if _, err := Cluster(context.Background(), envOf(t), "t"); err != nil {
+	if _, err := Cluster(context.Background(), tooltest.Env(t, t.TempDir()), "t"); err != nil {
 		t.Fatal(err)
 	}
-	if dir, toMake, err := Where(context.Background(), envOf(t)); dir != disk || toMake || err != nil {
+	if dir, toMake, err := Where(context.Background(), tooltest.Env(t, t.TempDir())); dir != disk || toMake || err != nil {
 		t.Errorf("macOS after: %s, %v, %v", dir, toMake, err)
 	}
 }

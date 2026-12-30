@@ -11,7 +11,6 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/a-h-i/autark8s/cli/internal/tool"
 	"github.com/a-h-i/autark8s/cli/internal/tool/tooltest"
 	"github.com/a-h-i/autark8s/cli/internal/topology"
 )
@@ -53,7 +52,7 @@ func variables(r Root) map[string]string {
 
 func TestStateAndPlansAreEncryptedWithTheRootsPassphrase(t *testing.T) {
 	root, _ := newProject(t)
-	r, err := Open(context.Background(), envOf(t, root), "clusters/c")
+	r, err := Open(context.Background(), tooltest.Env(t, root), "clusters/c")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -73,7 +72,7 @@ func TestStateAndPlansAreEncryptedWithTheRootsPassphrase(t *testing.T) {
 func TestTheBucketsCredentialsComeFromTheRoot(t *testing.T) {
 	root, _ := newProject(t)
 	write(t, filepath.Join(root, "tofu", "clusters", "c", "backend.sops.yaml"), "access_key_id: ENC[x]\n", 0o644)
-	r, err := Open(context.Background(), envOf(t, root), "clusters/c")
+	r, err := Open(context.Background(), tooltest.Env(t, root), "clusters/c")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -88,7 +87,7 @@ func TestARootOfNoClusterGetsItsEncryptionAndNothingOfACluster(t *testing.T) {
 	write(t, filepath.Join(root, "tofu", "modules", "ours", "state.sops.yaml"), "passphrase: ENC[x]\n", 0o644)
 	t.Setenv("XDG_RUNTIME_DIR", "")
 	for _, name := range []string{"dns", "modules/ours", "clusters/gone"} {
-		r, err := Open(context.Background(), envOf(t, root), name)
+		r, err := Open(context.Background(), tooltest.Env(t, root), name)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -119,7 +118,7 @@ func answerWith(t *testing.T, passphrase string) {
 func TestAPassphraseCantChangeTheEncryptionsSettings(t *testing.T) {
 	root, _ := newProject(t)
 	answerWith(t, `a"b\c${d}%{e}`)
-	r, err := Open(context.Background(), envOf(t, root), "dns")
+	r, err := Open(context.Background(), tooltest.Env(t, root), "dns")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -132,7 +131,7 @@ func TestAPassphraseWithAControlCharacterIsRefusedAndNotRepeated(t *testing.T) {
 	root, _ := newProject(t)
 	for _, control := range []string{"\n", "\t", "\r", "\x01", "\x7f"} {
 		answerWith(t, "made-up"+control+"words")
-		_, err := Open(context.Background(), envOf(t, root), "dns")
+		_, err := Open(context.Background(), tooltest.Env(t, root), "dns")
 		if err == nil || !strings.Contains(err.Error(), "tofu/dns/state.sops.yaml holds a control character") || strings.Contains(err.Error(), "made-up") {
 			t.Errorf("%q: got %v", control, err)
 		}
@@ -161,7 +160,7 @@ func TestOpenRefusesWhatIsNoRootOfTheProject(t *testing.T) {
 		"nowhere":                          "no root module: tofu/nowhere",
 		"modules/bare":                     "`autark8s secret new tofu/modules/bare/state.sops.yaml passphrase`",
 	} {
-		if _, err := Open(context.Background(), envOf(t, root), name); err == nil || !strings.Contains(err.Error(), says) {
+		if _, err := Open(context.Background(), tooltest.Env(t, root), name); err == nil || !strings.Contains(err.Error(), says) {
 			t.Errorf("%q: got %v, want %q", name, err, says)
 		}
 	}
@@ -170,7 +169,7 @@ func TestOpenRefusesWhatIsNoRootOfTheProject(t *testing.T) {
 func TestOpenNamesTheFileItCantDecrypt(t *testing.T) {
 	root, broken := newProject(t)
 	write(t, broken, "", 0o644)
-	if _, err := Open(context.Background(), envOf(t, root), "clusters/c"); err == nil || !strings.Contains(err.Error(), "tofu/clusters/c/state.sops.yaml") {
+	if _, err := Open(context.Background(), tooltest.Env(t, root), "clusters/c"); err == nil || !strings.Contains(err.Error(), "tofu/clusters/c/state.sops.yaml") {
 		t.Errorf("got %v", err)
 	}
 }
@@ -181,14 +180,4 @@ func TestOnlyCommandsThatReadTheConfigurationNeedACertificate(t *testing.T) {
 			t.Errorf("%s: want %v", command, want)
 		}
 	}
-}
-
-// envOf is the environment of the project at root.
-func envOf(t *testing.T, root string) tool.Env {
-	t.Helper()
-	env, err := tool.For(root)
-	if err != nil {
-		t.Fatal(err)
-	}
-	return env
 }
