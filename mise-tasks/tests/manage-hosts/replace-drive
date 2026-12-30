@@ -340,5 +340,5 @@ filled() {
   echo 'replace_drive_read_limit: 2' >>ansible/inventory/host_vars/m.yml
   replace --new "$s3" --apply
   [ "$status" -ne 0 ]
-  says "One of the drives may not answer any more" "start again: autark8s host replace-drive m"
+  says "second(s). One of the drives may not answer any more" "start again: autark8s host replace-drive m"
 }

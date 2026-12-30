@@ -16,7 +16,7 @@
       storage: "{{ storage | default({}) }}"
       hardware_drives: "{{ hardware_drives | default([]) }}"
     replace_drive_silent: >-
-      {{ '\n' }}One of the drives may not answer any more: the kernel's log names it (dmesg). Switch {{ inventory_hostname }} off, have that drive
+      One of the drives may not answer any more: the kernel's log names it (dmesg). Switch {{ inventory_hostname }} off, have that drive
       taken out and kept, and start again: autark8s host replace-drive {{ inventory_hostname }}
     replace_drive_look_at:
       new: "{{ replace_drive_new | default('') }}"
@@ -41,7 +41,7 @@
       rescue:
         - name: Say what to do about a drive that does not answer
           ansible.builtin.fail:
-            msg: "{{ ansible_failed_result.msg }}{{ replace_drive_silent if ansible_failed_result.timedout is defined else '' }}"
+            msg: "{{ ansible_failed_result.msg }}{{ ' ' ~ replace_drive_silent if ansible_failed_result.timedout is defined else '' }}"
 
     - name: Decide what is to be done
       ansible.builtin.set_fact:
@@ -102,7 +102,7 @@
       rescue:
         - name: Say what to do about a drive that does not answer
           ansible.builtin.fail:
-            msg: "{{ ansible_failed_result.msg }}{{ replace_drive_silent if ansible_failed_result.timedout is defined else '' }}"
+            msg: "{{ ansible_failed_result.msg }}{{ ' ' ~ replace_drive_silent if ansible_failed_result.timedout is defined else '' }}"
 
     - name: Keep what is left for the person who runs this
       ansible.builtin.copy:
