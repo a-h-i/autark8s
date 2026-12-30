@@ -215,7 +215,7 @@ def test_a_good_drive_that_cannot_start_the_server_is_refused_with_the_step(whol
     assert said.startswith(
         f"vm-1 would not come up again after the swap, for which it is switched off: {NO_LOADER['said']}. Put the boot loader on {S1}"
     )
-    assert "replace-a-mirrored-drive/#the-boot-loader-on-the-drive-that-stays" in said
+    assert "replace-a-mirrored-drive-by-hand/#the-boot-loader-on-the-drive-that-stays" in said
 
 
 @pytest.mark.parametrize(

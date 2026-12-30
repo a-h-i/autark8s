@@ -12,6 +12,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"time"
@@ -26,7 +27,10 @@ import (
 	"github.com/a-h-i/autark8s/cli/internal/tool"
 )
 
-const replaceDriveProcedure = "https://autark8s.org/docs/latest/procedures/replace-a-mirrored-drive/"
+// unreachable is what ansible-playbook exits with when the host does not answer.
+const unreachable = 4
+
+const replaceDriveByHand = "https://autark8s.org/docs/latest/procedures/replace-a-mirrored-drive-by-hand/"
 
 func replaceDriveCommand() *cobra.Command {
 	var old, fresh string
@@ -214,7 +218,7 @@ func (r driveReplacement) proveGood(ctx context.Context, fill driveFill) (prove.
 	}
 	refused := fmt.Errorf("refused, and nothing was changed:\nnothing shows that %s can start from %s: %s", r.host, fill.Good.ID, proof.Said)
 	if proof.Boot {
-		return proof, fmt.Errorf("%w. Put the boot loader on that drive, as %s#the-boot-loader-on-the-drive-that-stays says, and give the same command again", refused, replaceDriveProcedure)
+		return proof, fmt.Errorf("%w. Put the boot loader on that drive, as %s#the-boot-loader-on-the-drive-that-stays says, and give the same command again", refused, replaceDriveByHand)
 	}
 	return proof, refused
 }
@@ -261,6 +265,10 @@ func (r driveReplacement) fillRounds(ctx context.Context, shown driveFill, proof
 	}
 	if err == nil && plan.Fill == nil {
 		err = errors.New("the playbook did not say what is left")
+	}
+	var exit *exec.ExitError
+	if ctx.Err() != nil || errors.As(err, &exit) && exit.ExitCode() == unreachable {
+		fmt.Fprintf(r.errOut, "\nThe run was cut off. Once %s answers, give the same command again: it goes on where it was, and erases nothing that was copied.\n", r.host)
 	}
 	return plan, err
 }
@@ -320,7 +328,12 @@ func (r driveReplacement) playTo(ctx context.Context, check bool, vars map[strin
 		return drivePlan{}, err
 	}
 	run := ansible.Play{Playbook: "replace_drive", Hosts: []string{r.host}, Check: check, Args: []string{"-e", string(extra)}}
-	played := ansible.Run(ctx, r.env, run, out, errOut)
+	env := r.env
+	if env.Get("ANSIBLE_SSH_EXTRA_ARGS") == "" {
+		// A host that loses its power in the middle of a task closes no connection.
+		env = env.With("ANSIBLE_SSH_EXTRA_ARGS", "-o ServerAliveInterval=10 -o ServerAliveCountMax=4")
+	}
+	played := ansible.Run(ctx, env, run, out, errOut)
 	raw, err := os.ReadFile(report)
 	if played != nil && os.IsNotExist(err) {
 		return drivePlan{}, played

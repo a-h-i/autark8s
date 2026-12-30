@@ -688,7 +688,7 @@ def erase(host, fill, done):
         if step == before:
             raise Stop(
                 f"{step['device']} is as it was after the step: {step['does']}. "
-                "A partition with a partition table of its own inside is erased by step 4 of the procedure"
+                f"A partition with a partition table of its own inside is erased by hand: {new_drive.BY_HAND}#4-find-the-new-drive"
             )
         device = host.path("dev", step["device"])
         if step["does"] == "stop the group":

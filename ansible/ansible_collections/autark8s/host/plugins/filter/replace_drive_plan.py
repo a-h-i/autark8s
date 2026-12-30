@@ -5,8 +5,8 @@
 """Decides how a drive of a mirrored system is replaced: a reading of the host and its host file in, what to say, the steps or the refusals out."""
 
 from ansible_collections.autark8s.host.plugins.module_utils import boot_loader, drive_steps, new_drive
+from ansible_collections.autark8s.host.plugins.module_utils.new_drive import BY_HAND
 
-PROCEDURE = "https://autark8s.org/docs/latest/procedures/replace-a-mirrored-drive/"
 DEGRADED = "https://autark8s.org/docs/latest/troubleshooting/host-storage/#an-array-is-degraded"
 RUNNING = ("clean", "active", "active-idle", "write-pending", "read-auto")
 IDENTITY = ("name", "size", "diskseq", "serial")
@@ -65,7 +65,7 @@ class _Plan:
 
     def _scope(self):
         """Refuses a host or a drive this command is not made for."""
-        by_hand = f"Follow {PROCEDURE} by hand"
+        by_hand = f"Follow {BY_HAND} by hand"
         name = (self.storage.get("system") or {}).get("on")
         arrays = self.storage.get("arrays") or {}
         self.drives = (arrays.get(name) or {}).get("drives") or []
@@ -223,7 +223,7 @@ class _Plan:
         if self.proof and self.proof["boot"]:
             return [
                 f"{self.host} would not come up again after the swap, for which it is switched off: {said}. "
-                f"Put the boot loader on {good}, as {PROCEDURE}#the-boot-loader-on-the-drive-that-stays says, and give the same command again"
+                f"Put the boot loader on {good}, as {BY_HAND}#the-boot-loader-on-the-drive-that-stays says, and give the same command again"
             ]
         return [f"nothing shows that {self.host} can run on {good} alone: {said}"]
 
@@ -330,7 +330,7 @@ class _Plan:
         copying = [name for name, array in self.arrays.items() if array["action"] == "recover"]
         stranger = self._stranger()
         if not self.arrays:
-            return [f"Neither drive has a part of an array. {PROCEDURE} has the way on."]
+            return [f"Neither drive has a part of an array. {BY_HAND} has the way on."]
         if not stranger and self._compared():
             return [
                 f"After a crash the server compares its two drives: {self._compared()}. Until that has ended, no drive can be taken out. Then look again:",
@@ -564,7 +564,7 @@ class _FillPlan(_Plan):
         if boot.get("grub") and not boot_loader.same_grub(boot["grub"]):
             notes.append(
                 f"The boot loader on {self.new} is not the one of {good}, so the server may not start from it: "
-                f"write it as {PROCEDURE}#8-put-the-boot-loader-on-the-new-drive says."
+                f"write it as {BY_HAND}#8-put-the-boot-loader-on-the-new-drive says."
             )
         if boot.get("entries"):
             guids = [part["guid"] for part in self._disk(good)["partitions"]]
@@ -573,7 +573,7 @@ class _FillPlan(_Plan):
             if dead:
                 notes.append(
                     f"These boot entries may be of drives that are gone, and were left: {', '.join(sorted(dead))}. "
-                    f"{PROCEDURE}#8-put-the-boot-loader-on-the-new-drive says how to delete one."
+                    f"{BY_HAND}#8-put-the-boot-loader-on-the-new-drive says how to delete one."
                 )
         lines = notes or [f"{self.host} can start from either drive, and may be rebooted."]
         if self._copying():
@@ -583,7 +583,7 @@ class _FillPlan(_Plan):
             ]
         for group in self._not_started():
             lines.append(
-                f"The volume group {group} is not started: {PROCEDURE}#3-the-provider-replaces-the-drive says how to start it."
+                f"The volume group {group} is not started: {BY_HAND}#3-the-provider-replaces-the-drive says how to start it."
             )
         lines.append("Then:")
         if self.new not in self.drives:

@@ -194,7 +194,7 @@ def test_scenario_9_two_runs_at_once(server):
 def test_a_partition_with_a_table_of_its_own_inside_stops_it(server):
     server.nested = ["vdc1"]
     said = server.stopped(server.shown())
-    assert "vdc1 is as it was after the step: erase" in said and "step 4 of the procedure" in said
+    assert "vdc1 is as it was after the step: erase" in said and "is erased by hand: https://" in said
     assert server.writes == ERASED[:3]
 
 

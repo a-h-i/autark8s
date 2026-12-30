@@ -71,7 +71,7 @@ Nothing in CI reaches a real host or cluster: a change to what one runs is trust
   - adding a kept volume group's PV to the LVM devices file when it is missing there;
   - the boot order with an unencrypted volume group.
 - **An interrupted `pvmove`.** Only a stub has run the step that finishes one. In a VM, LVM finishes a move whose data is all copied as soon as the role activates the volume groups, so the step needs a move still copying when the role reads the drives.
-- **A drive replacement.** No test runs [replace-a-mirrored-drive.md](../procedures/replace-a-mirrored-drive.md). By hand it ran on a real BIOS host with HDDs, and in VMs on BIOS with virtio drives and on UEFI with NVMe. No run covers a new drive of another size, the failed drive put back, a drive with read errors, or SATA on UEFI.
+- **A drive replacement.** The host VM test takes a drive out with `host replace-drive`, cuts the power while the root is copied back, and starts the host from each drive, on BIOS and on UEFI. It fills the drive that was taken out, not one with a new id. No test runs [the steps by hand](../procedures/replace-a-mirrored-drive-by-hand.md), a host that `installimage` installed, a used drive with a volume group of its own, places that can't be read or a drive that never answers: those ran by hand in VMs. No run covers a real drive that answers slowly, or SATA on UEFI.
 - **A mirrored host in other states.** No test or run covers:
   - a UEFI host on real firmware after its install;
   - a volume group's array with a drive absent at boot. It waits 90 seconds in `crypttab`, past mdadm's 30-second last resort; one VM run showed this, and no test does. The install VM test boots a mirrored system from each of its drives alone;

@@ -6,6 +6,7 @@
 
 import uuid
 
+BY_HAND = "https://autark8s.org/docs/latest/procedures/replace-a-mirrored-drive-by-hand/"
 NAMESPACE = uuid.UUID("0f0dfd35-3d0c-5a53-9d6b-5f0f0c1f7a11")
 
 
@@ -174,7 +175,7 @@ def _groups(reading, declared, stack, ours, new):
         if name in declared["groups"] and not own:
             return [
                 f"{new} has a volume group {name} ({group}), and this server's own {name} is seen on no drive of the host file: this one may be it. "
-                "Start the server's own first, or erase this drive by the procedure"
+                f"Start the server's own first, or erase this drive by hand: {BY_HAND}#4-find-the-new-drive"
             ]
     return []
 

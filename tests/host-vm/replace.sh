@@ -7,8 +7,10 @@
 #   vm_with_ssh <command...>  runs one command with an ssh first on PATH that reaches the VM, for those that call ssh themselves
 #   replace_old <tree>   scenarios 1 to 3 of `autark8s host replace-drive`: a look changes nothing, a good drive without its boot
 #                        loader is refused until the procedure's step put it back, and the old drive is taken out, once while it
-#                        is there and once after it was pulled from the running host. Leaves both drives whole, so that
-#                        vm_boot_alone (vm.sh) then shows that the repaired boot loader starts the host.
+#                        is there and once after it was pulled from the running host. Leaves the old drive out of every array.
+#   replace_new <tree>   scenarios 5, 6 and 9, after replace_old: that drive, with what was on it, is erased and filled with --new.
+#                        The power is cut while the root is copied, and the same command ends it. Leaves both drives whole, so
+#                        that vm_boot_alone (vm.sh) then shows that the repaired and the new boot loader start the host.
 
 vm_with_ssh() {
   local options bin=$HOST_VM_STATE/bin
@@ -90,5 +92,38 @@ replace_old() {
   replace_run passes "Have swapped:  $old, which is already gone from the server" --old "$old" --apply
   [[ $(vm_arrays) == "${replace_arrays//0 system/1 system}" ]] || vm_die "not every array forgot its member: $(vm_ssh cat /proc/mdstat)"
   vm_ssh 'echo 1 >/sys/bus/pci/rescan'
-  replace_fill_again
+}
+
+# replace_outside: the good drive outside its arrays: its partition table, and what comes before its second partition.
+replace_outside() {
+  vm_ssh "sfdisk --dump $replace_good; dd if=$replace_good bs=1M count=1 status=none | sha256sum"
+}
+
+replace_new() {
+  local tree=$1 before run new=${replace_old_drive##*/}
+  before=$(replace_outside)
+  vm_say "replace-drive, scenario 1: what --new would erase"
+  replace_run passes "dry run: nothing changed" --new "$new"
+  [[ $(replace_outside) == "$before" ]] || vm_die "a look with host replace-drive --new changed the good drive"
+
+  vm_say "replace-drive, scenario 9: $new is filled, and the power is cut while the root is copied"
+  replace_run refused "The run was cut off" --new "$new" --apply &
+  run=$!
+  until vm_ssh "m=\$(lsblk -nsro NAME,TYPE \"\$(findmnt -no SOURCE /)\" | awk '\$2 == \"raid1\" { print \$1; exit }'); grep -q recover /sys/block/\$m/md/sync_action" 2>/dev/null; do
+    kill -0 "$run" 2>/dev/null || vm_die "host replace-drive --new ended before the root was copied"
+    sleep 1
+  done
+  kill -KILL "$(<"$HOST_VM_STATE/qemu.pid")"
+  wait "$run"
+  vm_launch
+  vm_unlock "$tree"
+  vm_booted
+
+  vm_say "replace-drive, scenarios 5 and 6: the same command goes on to the end"
+  replace_run passes "$HOST_VM_NAME can start from either drive, and may be rebooted." --new "$new" --apply
+  vm_ssh 'for m in /dev/md[0-9]*; do mdadm --wait "$m" || true; done'
+  [[ $(vm_arrays) == "$replace_arrays" ]] || vm_die "the arrays are not whole after --new: $(vm_ssh cat /proc/mdstat)"
+  replace_run passes "nothing is left to do" --new "$new" --apply
+  [[ $(replace_outside) == "$before" ]] || vm_die "host replace-drive --new changed the good drive outside its arrays"
+  vm_with_ssh tree_host "$tree" prove mirror "$HOST_VM_NAME" >&2 || vm_die "the mirror is not whole after host replace-drive --new"
 }

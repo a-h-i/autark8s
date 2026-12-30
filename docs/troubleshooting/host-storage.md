@@ -26,14 +26,22 @@ ssh root@<ip> 'cat /etc/crypttab; ls -l /etc/luks/; grubby --info=ALL | grep -c 
 
 ## An array is degraded
 
-`/proc/mdstat` shows `[U_]` or `[_U]`, or the alert `ArrayDegraded` fires: an array runs on one drive. The host goes on, and a second failure loses what the array holds. Find out first whether the drive failed or the array only lost its member:
+`/proc/mdstat` shows `[U_]` or `[_U]`, or the alert `ArrayDegraded` fires: an array runs on one drive. The host goes on, and a second failure loses what the array holds. Find out first whether the drive failed or the array only lost its member.
+
+On a host whose system is on two mirrored drives, this shows both drives, what each one lacks and the next command, and changes nothing:
+
+```sh
+autark8s host replace-drive <host>
+```
+
+On any host:
 
 ```sh
 ssh root@<ip> 'cat /proc/mdstat; lsblk -o NAME,SERIAL,TYPE,MOUNTPOINTS; journalctl -k | grep -i -e md/raid -e "I/O error"; ls -l /dev/disk/by-id/ | grep -e "-part"'
 ```
 
 - **`recovery = <n>%`, or `resync=DELAYED`:** the member is back, and the array copies to it or waits for its turn. Let it run.
-- **The drive failed:** it is gone from `lsblk`, a member shows `(F)`, the kernel logged errors on it, or every array lacks its member on that drive. Replace it. On a system array, that is [replace-a-mirrored-drive.md](../procedures/replace-a-mirrored-drive.md).
+- **The drive failed:** it is gone from `lsblk`, a member shows `(F)`, the kernel logged errors on it, or every array lacks its member on that drive. Replace it. On a system array, `autark8s host replace-drive` does that, by [replacing a drive of a mirrored host](../procedures/replace-a-mirrored-drive.md).
 - **The array only lost its member:** other arrays still use the same drive, and the kernel logged no error on it. Add the member back, as below.
 
 **Adding a member back.** On the system's arrays, the missing member is the partition with the same number as the one that is left, on the other drive: 1 for `esp` (UEFI), 2 for `boot`, 3 for `root`.
@@ -89,7 +97,7 @@ The plan refuses before any change, and names the command and the device. On a r
 - **Two devices are the same by their ID, "one is a copy":** a drive that was cloned with `dd` or a cloning dock, or a partition table copied without new GUIDs, is attached beside the original. The refusal names both, with their drives, and the action that would change one. The plan doesn't choose between them.
   1. Find the one the host uses: `lsblk -o NAME,SERIAL,TYPE,MOUNTPOINTS` shows what is open on each.
   2. Shut the host down and take the other drive out, or, if nothing on it is needed, wipe it.
-  3. If both have to stay, as after an interrupted drive replacement, follow step 5 of [replace-a-mirrored-drive.md](../procedures/replace-a-mirrored-drive.md#5-copy-the-partition-table-from-the-good-drive).
+  3. If both have to stay, as after an interrupted drive replacement, follow step 5 of [replacing a mirrored drive by hand](../procedures/replace-a-mirrored-drive-by-hand.md#5-copy-the-partition-table-from-the-good-drive).
   4. Run again.
 
   With nothing to change on either, the run goes on, and `notes` names both. Only a full copy of the system drive is refused then too, as `/etc/fstab` names two file systems. Take the copy out before the host's next boot: the boot opens volumes by the same IDs, and may open the copy's.
