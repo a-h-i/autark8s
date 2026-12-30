@@ -24,13 +24,12 @@ var (
 	notString = regexp.MustCompile(`(?i)^(true|false|null|yes|no|on|off|y|n)$`)
 )
 
-// waiting are the variations that are off: CRLF line ends wait for pull request 2033.
-var waiting = map[string]bool{"CRLF line ends": true}
-
 // restored is the one file an update writes again when it is gone, and says it did with its name and wroteAnew.
+// A file with CRLF line ends that it rewrites gets LF, and it says so with the file's name and wroteLF.
 const (
 	restored  = "ansible/requirements.yml"
 	wroteAnew = " was missing: wrote it anew from the starter"
+	wroteLF   = " with LF line ends: it had CRLF"
 )
 
 // requoted is the line with its value quoted another way, and whether it has such a value.
@@ -94,9 +93,6 @@ func variations(r *rand.Rand, word func() string, files []shared, edits []edit) 
 		out, used[restored] = append(out, edit{Kind: "a missing file", File: restored, Place: removed, Variation: true}), true
 	}
 	for _, way := range ways {
-		if waiting[way.kind] {
-			continue
-		}
 		found := false
 		for _, i := range r.Perm(len(rewritten)) {
 			f := rewritten[i]

@@ -6,6 +6,7 @@
 package main
 
 import (
+	"bytes"
 	"errors"
 	"flag"
 	"fmt"
@@ -13,6 +14,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -97,8 +99,8 @@ func journey(repo string, seed uint64, keep bool) (err error) {
 	}
 	for _, p := range []project{old, latest, next} {
 		for _, e := range edits {
-			// A file is removed before each leg that can write it again, and only from the project on its way.
-			if e.Place == removed {
+			// A missing file and CRLF line ends are made before a leg of this source, and only in the project on its way.
+			if e.Place == removed || e.Place == crlf {
 				continue
 			}
 			if err := e.apply(p.root); err != nil {
@@ -210,21 +212,59 @@ func unended(edits []edit) []string {
 	return out
 }
 
-// remove takes the files the adopter is missing out of the project, before a leg that writes them again.
-func (w *way) remove(m *machine, l leg, edits []edit) (gone []string, err error) {
+// vary takes out the missing files and writes the CRLF ones, before a leg of this source.
+func (w *way) vary(m *machine, l leg, edits []edit) (gone, windows []string, err error) {
 	for _, e := range edits {
-		if e.Place != removed || !l.ownCLI {
+		if !l.ownCLI || e.Place != removed && e.Place != crlf {
 			continue
 		}
 		if err := e.apply(w.root); err != nil {
-			return nil, err
+			return nil, nil, err
 		}
-		gone = append(gone, e.File)
+		if e.Place == removed {
+			gone = append(gone, e.File)
+		} else {
+			windows = append(windows, e.File)
+		}
 	}
-	if len(gone) == 0 {
-		return nil, nil
+	if len(gone)+len(windows) == 0 {
+		return nil, nil, nil
 	}
-	return gone, m.commit(w.root, "Without "+strings.Join(gone, ", "))
+	return gone, windows, m.commit(w.root, "Written another way: "+strings.Join(slices.Concat(gone, windows), ", "))
+}
+
+// inLF runs the update, and checks that each file with CRLF line ends that it rewrote has LF and is named once.
+func inLF(root string, files []string, update func() ([]string, string, error)) func() ([]string, string, error) {
+	return func() ([]string, string, error) {
+		before := map[string][]byte{}
+		for _, file := range files {
+			raw, err := os.ReadFile(filepath.Join(root, file))
+			if err != nil {
+				return nil, "", err
+			}
+			before[file] = raw
+		}
+		conflicts, out, err := update()
+		if err != nil {
+			return conflicts, out, err
+		}
+		for _, file := range files {
+			after, err := os.ReadFile(filepath.Join(root, file))
+			if err != nil {
+				return conflicts, out, err
+			}
+			if !bytes.Contains(before[file], []byte("\r\n")) || bytes.Equal(after, before[file]) {
+				continue
+			}
+			if bytes.Contains(after, []byte("\r\n")) {
+				return conflicts, out, fmt.Errorf("it rewrote %s and left CRLF line ends", file)
+			}
+			if strings.Count(out, "wrote "+file+wroteLF+"\n") != 1 {
+				return conflicts, out, fmt.Errorf("it did not say once that it wrote %s with LF:\n%s", file, out)
+			}
+		}
+		return conflicts, out, nil
+	}
 }
 
 // stoppedAtTag reads the autark8s version currently pinned in mise.toml.
@@ -263,10 +303,11 @@ func (w *way) arrive(m *machine, folder string, r route, steps map[string][]stri
 	root, tag, fresh := w.root, l.tag, l.fresh
 	started := time.Now()
 	var lastOut string
-	gone, err := w.remove(m, l, edits)
+	gone, windows, err := w.vary(m, l, edits)
 	if err != nil {
 		return nil, nil, err
 	}
+	l.goThere = inLF(root, windows, l.goThere)
 	conflicts, lastOut, err = l.goThere()
 	if err != nil {
 		return nil, nil, fmt.Errorf("the update to %s failed: %w", tag, err)
@@ -355,7 +396,7 @@ func (w *way) arrive(m *machine, folder string, r route, steps map[string][]stri
 		cmd.Dir, cmd.Env = root, m.env
 		return cmd.Output()
 	}
-	updated, made := side{Root: root, Release: tag, Open: open, Ended: unended(edits)}, side{Root: fresh.root, Release: fresh.release, Open: open}
+	updated, made := side{Root: root, Release: tag, Open: open, Ended: unended(edits), CRLF: windows}, side{Root: fresh.root, Release: fresh.release, Open: open}
 	for _, s := range []*side{&updated, &made} {
 		if s.Digests, err = (unreleased{r}).digestsOf(s.Release); err != nil {
 			return nil, nil, err

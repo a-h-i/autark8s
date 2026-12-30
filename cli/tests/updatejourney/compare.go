@@ -32,6 +32,8 @@ type side struct {
 	Digests digests
 	// Open decrypts a secret file and returns its content.
 	Open func(root, file string) ([]byte, error)
+	// CRLF are files whose CRLF line ends count as LF.
+	CRLF []string
 	// Ended are files whose one last newline does not count.
 	Ended []string
 }
@@ -191,6 +193,9 @@ func (s side) read(file string) ([]string, error) {
 	raw, err := os.ReadFile(path)
 	if err != nil {
 		return nil, err
+	}
+	if slices.Contains(s.CRLF, file) {
+		raw = bytes.ReplaceAll(raw, []byte("\r\n"), []byte("\n"))
 	}
 	if slices.Contains(s.Ended, file) {
 		raw = bytes.TrimSuffix(raw, []byte("\n"))

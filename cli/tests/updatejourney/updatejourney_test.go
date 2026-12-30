@@ -234,7 +234,7 @@ func TestASeedPicksTheSameEditsAndThoseMeetARelease(t *testing.T) {
 			}
 		}
 	}
-	if len(ways) != 3 {
+	if len(ways) != 4 {
 		t.Errorf("variations %v", ways)
 	}
 	if err := os.WriteFile(filepath.Join(projects[0], first[0].File), []byte("rules: []\n"), 0o644); err != nil {
@@ -528,6 +528,55 @@ func TestWhatWasSaidBeforeAConflictIsKept(t *testing.T) {
 		func() (string, error) { return "committed\n", nil })
 	if err != nil || out != "wrote it anew\ncommitted\n" {
 		t.Errorf("%q, %v", out, err)
+	}
+}
+
+func TestAFileWithCRLFThatThisSourcesUpdateRewritesGetsLFAndIsNamed(t *testing.T) {
+	t.Parallel()
+	const tag, was = "v0.2.1", "# mine\nb: \"2\"\n"
+	const file = "kubernetes/a.yaml"
+	windows := edit{Kind: "CRLF line ends", File: file, Place: crlf, Variation: true}
+	said := "wrote " + file + wroteLF + "\n"
+	for name, c := range map[string]struct {
+		writes, says, want string
+		released           bool
+	}{
+		"not rewritten":            {},
+		"written with LF and said": {writes: "# mine\nb: '2'\n", says: said},
+		"CRLF kept":                {writes: "# mine\r\nb: '2'\r\n", says: said, want: "left CRLF"},
+		"not said":                 {writes: was, want: "did not say once"},
+		"said twice":               {writes: was, says: said + said, want: "did not say once"},
+		"a changed value":          {writes: "# mine\nb: \"3\"\n", says: said, want: "differs from a new one"},
+		"a lost comment":           {writes: "b: \"2\"\n", says: said, want: "differs from a new one"},
+		"a released CLI gets LF":   {writes: was, released: true},
+	} {
+		files := map[string]string{file: was, "mise.toml": "[tools.autark8s]\nversion = \"" + tag + "\"\n"}
+		updated, fresh := repository(t, tag, files).Root, repository(t, tag, files).Root
+		m := journeyMachine()
+		for _, root := range []string{updated, fresh} {
+			if err := m.commit(root, "the adopter's"); err != nil {
+				t.Fatal(err)
+			}
+		}
+		cli := t.TempDir()
+		writeAll(t, cli, map[string]string{"mise": "#!/bin/sh\necho /bin/false\n"})
+		w := &way{name: "in one update", root: updated, legs: []leg{{tag: tag, fresh: project{root: fresh, cli: cli, release: tag}, ownCLI: !c.released, goThere: func() ([]string, string, error) {
+			raw, err := os.ReadFile(filepath.Join(updated, file))
+			if err != nil {
+				return nil, "", err
+			}
+			if has := strings.Contains(string(raw), "\r\n"); has == c.released {
+				return nil, "", fmt.Errorf("the file has CRLF: %t", has)
+			}
+			if c.writes != "" {
+				writeAll(t, updated, map[string]string{file: c.writes})
+			}
+			return []string{"a conflict elsewhere"}, c.says, nil
+		}}}}
+		err := w.travel(m, t.TempDir(), route{Unreleased: []string{tag}, Next: tag}, nil, []edit{windows})
+		if c.want == "" && err != nil || c.want != "" && (err == nil || !strings.Contains(err.Error(), c.want)) {
+			t.Errorf("%s: error %v", name, err)
+		}
 	}
 }
 
