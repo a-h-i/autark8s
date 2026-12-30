@@ -36,11 +36,12 @@ setup() {
   cp -R "$repo/mise-tasks/check-fixture" "$repo/mise-tasks/check-platform" "$repo/mise-tasks/lint" mise-tasks/
   cp "$repo/scripts/run-tests" scripts/
   # `pre-push` takes every file task under tests/, and mise fails on a pattern that matches none.
-  # `pre-push` names both folders' tasks.
-  mkdir -p mise-tasks/tests/a mise-tasks/unit
+  # `pre-push` names all three folders' tasks.
+  mkdir -p mise-tasks/tests/a mise-tasks/unit mise-tasks/integration
   printf '#!/bin/sh\ntrue\n' >mise-tasks/tests/a/none
   printf '#!/bin/sh\ntrue\n' >mise-tasks/unit/none
-  chmod +x mise-tasks/tests/a/none mise-tasks/unit/none
+  printf '#!/bin/sh\ntrue\n' >mise-tasks/integration/none
+  chmod +x mise-tasks/tests/a/none mise-tasks/unit/none mise-tasks/integration/none
   printf '\n[env]\n_.path = ["{{config_root}}/mise/bin"]\n' >>mise.toml
   touch ansible/requirements.yml scripts/diagrams/package{,-lock}.json
   cat >mise/bin/ansible-galaxy <<'STUB'

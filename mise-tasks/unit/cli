@@ -34,4 +34,4 @@
 # file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 set -euo pipefail
-scripts/go-coverage cli cli
+scripts/go-coverage cli cli --without tests/ingest

@@ -77,6 +77,40 @@ expected() {
   diff <(expected) "$lcov"
 }
 
+# suite: a package under tests/ whose one test fails.
+suite() {
+  mkdir -p m/tests/s
+  printf 'package s\n\nimport "testing"\n\nfunc TestSuite(t *testing.T) { t.Fatal("the suite ran") }\n' >m/tests/s/s_test.go
+}
+
+@test "--without leaves a suite's tests unrun" {
+  module
+  suite
+  run scripts/go-coverage m m --without tests/s
+  [ "$status" -eq 0 ]
+  diff <(expected) "$lcov"
+}
+
+@test "--only runs the suite's tests alone, with their times and failures and no coverage" {
+  module
+  suite
+  printf 'package a\n\nimport "testing"\n\nfunc TestFails(t *testing.T) { t.Fatal("not the suite") }\n' >m/a/fail_test.go
+  run scripts/go-coverage s m --only tests/s
+  [ "$status" -eq 1 ]
+  [[ $output == *"the suite ran"* && $output != *"not the suite"* ]]
+  [[ $(cat .cache/coverage/s.times.md) == "| s | Test | Seconds |"* ]]
+  [ ! -e .cache/coverage/s.lcov ]
+}
+
+@test "--only passes without a minimum for its area" {
+  module
+  suite
+  sed -i.bak 's/t.Fatal("the suite ran")/t.Log()/' m/tests/s/s_test.go
+  run scripts/go-coverage s m --only tests/s
+  [ "$status" -eq 0 ]
+  [[ $output == *"ok   example.com/m/tests/s"* ]]
+}
+
 @test "a failing test fails the run and leaves no coverage file, an earlier one neither" {
   module
   mkdir -p .cache/coverage
