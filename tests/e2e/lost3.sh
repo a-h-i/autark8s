@@ -5,7 +5,7 @@
 
 # Sourced by tests/e2e/run after the cluster stage passes on the copy tests/e2e/three.sh made, with the first three hosts. It destroys the VM and
 # the volumes of small-cp-1, the first control plane by name, on small-host and makes it again with one sync, by the commands of
-# docs/runbooks/replace-a-control-plane-while-etcd-has-quorum.md, in the run's copy. The fault is made with virsh and is not a runbook step. Each
+# docs/runbooks/control-plane-failure/replace-a-control-plane-while-etcd-has-quorum.md, in the run's copy. The fault is made with virsh and is not a runbook step. Each
 # runbook command runs as the adopter (e2e_runbook) and is printed first. The judgements of move.sh and move3.sh that hold for this run are theirs.
 
 e2e_lost3_names() {

@@ -36,12 +36,12 @@ func remoteSending(signals ...string) []string {
 	return out
 }
 
-// newSendingProject makes a project whose ingest is its cluster mon, and whose cluster ci sends metrics, logs and audit to it.
+// newSendingProject makes a project whose ingest is its cluster mon, without LGTM yet, and whose cluster ci sends metrics, logs and audit to it.
 func newSendingProject(t *testing.T) ingestProject {
 	t.Helper()
 	p := newIngestProject(t, []string{"mon", "ci"}, "ci")
 	p.must(t, "observability", "set", "--cluster", "mon", "--apply")
-	p.runs(t, "mon", localAlloy)
+	p.runs(t, "mon", noAlloy)
 	p.runs(t, "ci", remoteAlloy)
 	return p
 }
@@ -216,6 +216,12 @@ func TestClusterSignalAcceptanceTakeTheLastSignalOut(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			p := project.copied(t)
+			if c.cluster == "mon" {
+				p.hasLGTM(t, "mon")
+				p.hasSlack(t, "mon", map[string]string{"ci": "throwaway", "hosts": "throwaway", "mon": "throwaway"})
+				p.must(t, "cluster", "sync", "mon", "--files-only")
+				p.runs(t, "mon", localAlloy)
+			}
 			sending := projectTree(t, p.path("kubernetes"))
 			remove := append([]string{"cluster", "signal", "remove", c.cluster}, signals...)
 			p.unchanged(t, func() {

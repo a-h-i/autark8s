@@ -35,7 +35,7 @@ Don't restart or wipe a control plane that still runs: it may hold the newest st
 
    - **One is `shut off`:** [start it](../troubleshooting/control-plane-vm-stopped.md) before anything else. That page asks every control plane at its end, and one on a dead host doesn't answer: come back once all the others name the same leader. etcd then has quorum and nothing is wiped, so go to step 2. If they name none, go on only with a control plane that ran all the time.
 
-2. **One still runs:** save its state now, with the credentials and the first two points for lost control planes in [step 1 of this page](restore-etcd-after-quorum-is-lost.md#1-check-that-a-wipe-is-right), then come back. If it has restarted since the others were lost, or there is no snapshot, stop: there are no steps for this yet. Leave the project as it is, and keep every VM, disk and dead server.
+2. **One still runs:** save its state now, with the credentials and the first two points for lost control planes in [step 1 of this page](control-plane-failure/restore-etcd-after-quorum-is-lost.md#1-check-that-a-wipe-is-right), then come back. If it has restarted since the others were lost, or there is no snapshot, stop: there are no steps for this yet. Leave the project as it is, and keep every VM, disk and dead server.
 3. **None is left:** look for a snapshot now, `etcd.snapshot` in the folder this prints, or a copy someone kept.
 
    ```sh
@@ -90,17 +90,17 @@ It shows the storage plan, then what else would change, and asks. **It can erase
 
 ## 4. Bring each cluster back
 
-With a [Kubernetes upgrade](../procedures/upgrade-kubernetes.md) still to be run or stopped halfway, a VM the cluster's next sync creates joins on the file's version, and across a minor the sync can [refuse](../../design/kubernetes-upgrades.md#what-sync-holds) the plan. If a control plane still runs, set `kubernetes_version` back to what the last sync applied and commit it before its next sync; if the sync refuses, set the version it says to set. Once the cluster is whole, set it forward again and run the upgrade. With no control plane left, leave `kubernetes_version` at the version the upgrade was going to: a kubelet must not be newer than an API server. This was not run.
+With a [Kubernetes upgrade](../procedures/upgrade-kubernetes.md) still to be run or stopped halfway, a VM the cluster's next sync creates joins on the file's version, and across a minor the sync can [refuse](../../design/kubernetes-upgrades.md#what-sync-does-with-a-version) the plan. If a control plane still runs, set `kubernetes_version` back to what the last sync applied and commit it before its next sync; if the sync refuses, set the version it says to set. Once the cluster is whole, set it forward again and sync, which upgrades. With no control plane left, leave `kubernetes_version` at the version the upgrade was going to: a kubelet must not be newer than an API server. This was not run.
 
 What is left of the cluster's control planes, not counting one you moved?
 
-| Left                                                           | Go to                                                                                                                                                                                   |
-| -------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Most still run, or it lost none: etcd has quorum               | [Sync it](#sync-it), below                                                                                                                                                              |
-| None, one was on a dead host, and you have a snapshot          | [Recover every control plane with a snapshot](recover-every-control-plane-with-a-snapshot.md), then the next cluster                                                                    |
-| None, one was on a dead host, and there is no snapshot         | [Recover every control plane without a snapshot](recover-every-control-plane-without-a-snapshot.md), then the next cluster                                                              |
-| Some still run, but not most, and one was on a dead host       | [Restore etcd after quorum is lost](restore-etcd-after-quorum-is-lost.md#1-check-that-a-wipe-is-right), from point 3 for lost control planes: its state is saved. Then the next cluster |
-| None or not most, and none of the lost ones was on a dead host | There are no steps for it yet: keep every VM, disk and snapshot, and don't sync it                                                                                                      |
+| Left                                                           | Go to                                                                                                                                                                                                         |
+| -------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Most still run, or it lost none: etcd has quorum               | [Sync it](#sync-it), below                                                                                                                                                                                    |
+| None, one was on a dead host, and you have a snapshot          | [Recover every control plane with a snapshot](control-plane-failure/recover-every-control-plane-with-a-snapshot.md), then the next cluster                                                                    |
+| None, one was on a dead host, and there is no snapshot         | [Recover every control plane without a snapshot](control-plane-failure/recover-every-control-plane-without-a-snapshot.md), then the next cluster                                                              |
+| Some still run, but not most, and one was on a dead host       | [Restore etcd after quorum is lost](control-plane-failure/restore-etcd-after-quorum-is-lost.md#1-check-that-a-wipe-is-right), from point 3 for lost control planes: its state is saved. Then the next cluster |
+| None or not most, and none of the lost ones was on a dead host | There are no steps for it yet: keep every VM, disk and snapshot, and don't sync it                                                                                                                            |
 
 When every cluster is back, go to step 6.
 

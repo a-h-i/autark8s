@@ -1,0 +1,38 @@
+# The host is S3_ENDPOINT of the ConfigMap object-storage, beside this file: change both together.
+# The three rules share one egress, written once under the first (&store) and reused (*store).
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata:
+  name: egress-to-object-storage
+  namespace: lgtm
+specs:
+  - description: Allow Mimir's components that read or write blocks egress to the object store, in any bucket.
+    endpointSelector:
+      matchLabels:
+        app.kubernetes.io/name: mimir
+        app.kubernetes.io/instance: mimir
+      matchExpressions:
+        - key: app.kubernetes.io/component
+          operator: In
+          values: [ingester, store-gateway, compactor, querier, ruler, alertmanager]
+    egress: &store
+      - toFQDNs:
+          - matchName: s3.region-1.example.com
+          - matchPattern: "*.s3.region-1.example.com"
+        toPorts:
+          - ports:
+              - port: "443"
+                protocol: TCP
+  - description: Allow Loki egress to the object store, in any bucket.
+    endpointSelector:
+      matchLabels:
+        app.kubernetes.io/name: loki
+        app.kubernetes.io/instance: loki
+        app.kubernetes.io/component: single-binary
+    egress: *store
+  - description: Allow Tempo egress to the object store, in any bucket.
+    endpointSelector:
+      matchLabels:
+        app.kubernetes.io/name: tempo
+        app.kubernetes.io/instance: tempo
+    egress: *store

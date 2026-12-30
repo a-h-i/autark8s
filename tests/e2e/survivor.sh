@@ -5,7 +5,7 @@
 
 # Sourced by tests/e2e/run after the cluster stage passes on the copy tests/e2e/three.sh made, with the first three hosts. It loses two of three
 # control planes, the first by name among them, restores the one that is left and makes the lost ones again with one sync, by the commands of
-# docs/runbooks/restore-etcd-after-quorum-is-lost.md, in the run's copy. On the way it holds the page's gate and its rule for the sync's plan to
+# docs/runbooks/control-plane-failure/restore-etcd-after-quorum-is-lost.md, in the run's copy. On the way it holds the page's gate and its rule for the sync's plan to
 # what must stop the reader: a VM that is shut off, a disk without its VM, a host that doesn't answer, and plans no reader may apply.
 # The faults are made with virsh and are no steps of the page. Each command of the page runs as the adopter (e2e_runbook) and is printed first.
 # The snapshot holds the cluster's Secrets: it stays in the adopter's runtime folder, which goes with the run unless --keep.

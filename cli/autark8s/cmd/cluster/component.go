@@ -15,6 +15,7 @@ import (
 	"github.com/a-h-i/autark8s/cli/autark8s/cmd/flags"
 	"github.com/a-h-i/autark8s/cli/autark8s/cmd/report"
 	"github.com/a-h-i/autark8s/cli/internal/component"
+	"github.com/a-h-i/autark8s/cli/internal/dns"
 	"github.com/a-h-i/autark8s/cli/internal/entail"
 	"github.com/a-h-i/autark8s/cli/internal/project"
 	"github.com/a-h-i/autark8s/cli/internal/tool"
@@ -33,7 +34,7 @@ func componentAddCommand() *cobra.Command {
 	return &cobra.Command{
 		Use:               "add <cluster> <component>",
 		Short:             "Add an optional part of the platform to a cluster",
-		Long:              "Adds the component's entries to the cluster's `kustomization.yaml` files under `kubernetes/<cluster>/`, keeping what is there. An app also gets a folder of starter files under `kubernetes/<cluster>/apps/`, which the cluster owns from then on. A cluster that already has the component is left as it is.\n\nSecrets are not written: the command says which files to add and which values to change. The exception is the list of users that the ingest accepts, which comes with `app:lgtm`: it has every cluster and the hosts that have a password already.\n\nComponents:\n\n" + componentList(),
+		Long:              "Adds the component's entries to the cluster's `kustomization.yaml` files under `kubernetes/<cluster>/`, keeping what is there. An app also gets a folder of starter files under `kubernetes/<cluster>/apps/`, which the cluster owns from then on. A cluster that already has the component is left as it is.\n\nSecrets are not written: the command says which files to add and which values to change. The exception is the list of users that the ingest accepts, which comes with `app:lgtm`: it has every cluster and the hosts that have a password already.\n\nWith `app:lgtm` the command also writes the files that follow from it, as `autark8s cluster sync <cluster> --files-only` does: the cluster's own Alloy, and what the ingest knows of its tenants, in `apps/lgtm/generated/`.\n\nComponents:\n\n" + componentList(),
 		Example:           "  autark8s cluster component add production infra:envoy-gateway\n  autark8s cluster component add production app:zot",
 		Args:              cobra.ExactArgs(2),
 		ValidArgsFunction: completion.Names(completion.Cluster, completion.Component),
@@ -42,13 +43,10 @@ func componentAddCommand() *cobra.Command {
 			if err != nil {
 				return err
 			}
+			env, files, err := tool.Env{}, entail.Plan{}, error(nil)
 			lgtm := args[1] == "app:lgtm"
-			env, list, err := tool.Env{}, entail.Plan{}, error(nil)
 			if lgtm {
-				if env, err = tool.For(root); err != nil {
-					return err
-				}
-				if list, err = entail.ForReceiver(cmd.Context(), env); err != nil {
+				if env, files, err = planReceiver(cmd, root, args[0]); err != nil {
 					return err
 				}
 			}
@@ -59,17 +57,17 @@ func componentAddCommand() *cobra.Command {
 				return err
 			}
 			var notes []string
-			var unlisted error
+			var unwritten error
 			if lgtm {
-				if err := list.Write(cmd.Context(), env); err != nil {
-					unlisted = fmt.Errorf("%s is not made, the users the ingest accepts: `autark8s cluster sync %s` makes it: %w", list.Passwords.List, args[0], err)
+				if err := files.Write(cmd.Context(), env); err != nil {
+					unwritten = fmt.Errorf("%s is not made, the users the ingest accepts, nor the files that follow from LGTM: `autark8s cluster sync %s` makes them: %w", files.Passwords.List, args[0], err)
 				} else {
-					added.Secrets = slices.DeleteFunc(added.Secrets, func(s component.Secret) bool { return s.File == list.Passwords.List })
-					report.Plan(cmd.OutOrStdout(), list)
-					notes = listNotes(list.Passwords)
+					added.Secrets = slices.DeleteFunc(added.Secrets, func(s component.Secret) bool { return s.File == files.Passwords.List })
+					report.Plan(cmd.OutOrStdout(), files)
+					notes = append(listNotes(files.Passwords), slackNote(files.Tenants)...)
 				}
-				if len(added.Changed)+len(added.Created) == 0 && len(list.Changes) > 0 {
-					return unlisted
+				if len(added.Changed)+len(added.Created) == 0 && len(files.Changes) > 0 {
+					return unwritten
 				}
 			}
 			if len(added.Changed)+len(added.Created) == 0 {
@@ -92,9 +90,35 @@ func componentAddCommand() *cobra.Command {
 			if len(added.Secrets) > 0 {
 				fmt.Fprintln(out, "a secret's file, with empty values to fill in: autark8s secret new <file> <key>... --k8s-secret <namespace>/<name>")
 			}
-			return unlisted
+			return unwritten
 		},
 	}
+}
+
+// planReceiver plans what follows from LGTM on the ingest's cluster. It is empty for another cluster, which can't have LGTM.
+func planReceiver(cmd *cobra.Command, root, cluster string) (tool.Env, entail.Plan, error) {
+	env, err := tool.For(root)
+	if err != nil {
+		return env, entail.Plan{}, err
+	}
+	ingest, err := project.ReadIngest(root)
+	if err != nil || ingest.Cluster != cluster {
+		return env, entail.Plan{}, err
+	}
+	c, err := dns.Read(cmd.Context(), env, cluster)
+	if err != nil {
+		return env, entail.Plan{}, err
+	}
+	files, err := entail.ForReceiver(cmd.Context(), env, ingest, c.Bridge())
+	return env, files, err
+}
+
+// slackNote says how the tenants' alerts get to Slack, for a project without the file of its webhooks.
+func slackNote(t entail.Tenants) []string {
+	if len(t.Known) == 0 {
+		return nil
+	}
+	return []string{fmt.Sprintf("no tenant's alerts are sent anywhere yet. To send them to Slack, make the file of the webhooks with `autark8s secret new --k8s-secret lgtm/alertmanager-slack %s %s`, fill it in with `sops edit`, and run `autark8s cluster sync %s`", t.Slack, strings.Join(t.Known, " "), t.Ingest)}
 }
 
 // listNotes say what is left of the ingest's list, for a command that was to make it.

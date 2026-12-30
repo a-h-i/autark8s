@@ -159,7 +159,10 @@ Expected: a `db-postgres-r1` backup, `completed`. Wait for it.
 
 ## 6. Point the app at it
 
-First remove what did the damage: a migration that runs as the app starts would run again. Then, in `apps/forgejo/kustomization.yaml`, replace step 2's patch with this one, and commit and push:
+First remove what did the damage: a migration that runs as the app starts would run again.
+
+- **If your app mirrors `examples/reference`** (where `apps/forgejo/kustomization.yaml` already points `additionalConfigFromEnvs[0]` at `forgejo-db`), keep that existing `forgejo-db` reference, replace step 2's suspend patch with just the `HOST` operation from the patch below, and update the `PushSecret`'s `selector.secret.name` in `database-credentials.yaml` to `db-postgres-r1-app`.
+- **Otherwise,** in `apps/forgejo/kustomization.yaml`, replace step 2's patch with this one:
 
 ```yaml
 patches:
@@ -168,6 +171,8 @@ patches:
       - { op: add, path: /spec/values/gitea/config/database/HOST, value: db-postgres-r1-rw:5432 }
       - { op: replace, path: /spec/values/gitea/additionalConfigFromEnvs/0/valueFrom/secretKeyRef/name, value: db-postgres-r1-app }
 ```
+
+Then commit and push.
 
 ```sh
 kubectl -n forgejo get deployment forgejo

@@ -221,7 +221,7 @@ func TestTheCommandsThatWriteAClustersFilesMakeItsPassword(t *testing.T) {
 		out := p.must(t, ingestClusterArgs("ci")...)
 		password := p.passwordOf(t, "ci")
 		isMade(t, "ci", password, out)
-		names(t, out, `(?m)^created `+regexp.QuoteMeta(p.credential("ci"))+`$`, `(?m)^changed `+regexp.QuoteMeta(ingestList)+`$`, tenantRunbook)
+		names(t, out, `(?m)^created `+regexp.QuoteMeta(p.credential("ci"))+`$`, `(?m)^changed `+regexp.QuoteMeta(ingestList)+`$`)
 		p.accepts(t, map[string]string{strangersUser: strangersPassword, "ci": password})
 		p.runs(t, "ci", remoteAlloy)
 	})
@@ -799,6 +799,33 @@ func TestAHostRunNamesTheIngestsListOnlyWhenItWritesIt(t *testing.T) {
 			out := p.must(t, "host", "configure", "host-1", "--apply")
 			if !strings.Contains(out, "commit and push") || strings.Contains(out, "Flux gives the ingest its list of users") != lgtm {
 				t.Errorf("says:\n%s", out)
+			}
+		})
+	}
+}
+
+func TestACredentialWithAnotherUserSaysWhereItsAlertsGo(t *testing.T) {
+	p := newPasswordProject(t, "mon", "ci")
+	p.hasReceiver(t, map[string]string{strangersUser: strangersPassword})
+	p.hasCredential(t, "ci", "farm", ciByHand)
+	out := p.must(t, "cluster", "sync", "ci", "--files-only")
+	if !strings.Contains(out, "kubernetes/mon/apps/lgtm/alertmanager/farm.yaml") {
+		t.Errorf("does not say where the tenant farm needs a config:\n%s", out)
+	}
+}
+
+func TestACredentialWithTheUserOfATenantNeedsNoConfig(t *testing.T) {
+	project := newPasswordProject(t, "mon", "ci", "prod")
+	for _, user := range []string{"prod", "hosts"} {
+		t.Run(user, func(t *testing.T) {
+			p := project.copied(t)
+			p.hostsHavePassword(t, ciByHand)
+			p.hasCredential(t, "prod", "prod", ciByHand)
+			p.hasReceiver(t, map[string]string{"prod": ciByHand, "hosts": ciByHand})
+			p.hasCredential(t, "ci", user, ciByHand)
+			out := p.must(t, "cluster", "sync", "ci", "--files-only")
+			if !strings.Contains(out, "those of the tenant "+user) || strings.Contains(out, "alertmanager/"+user+".yaml, or") {
+				t.Errorf("says of the tenant %s:\n%s", user, out)
 			}
 		})
 	}

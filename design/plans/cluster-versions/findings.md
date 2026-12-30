@@ -194,3 +194,18 @@ Run on the dev platform's VMs at `866ad8a9`, Talos v1.15.0, three control planes
 - **Sync removes neither the Node object nor the etcd member** of a control plane taken out of the file.
 - **For a sync that runs the upgrade as a step:** it meets the same failure for a dead node that Kubernetes lists. Making a node again needs no upgrade first; dropping one needs its Node object gone first.
 - **Not run:** the upgrade to the end from the earlier state with the Node deleted, the removal case in the earlier state beyond previews, a dead worker, two dead control planes, and a control plane moved to another host.
+
+## A plan saved before an upgrade, applied after it
+
+Run on the dev platform's VMs on 2026-12-29: three control planes and a worker, Talos v1.15.0, `cluster tofu -- plan -out`, `cluster upgrade --apply`, `cluster tofu -- apply` of the saved plan. Raw output is in `work/reports/iteration-12/` of the iteration's worktree.
+
+- **A bump with a machine config change, v1.36.8 to v1.37.3:** the apply completes. The change reaches every node, and no component or kubelet restarts.
+- **A patch bump alone, v1.37.3 to v1.37.4:** the apply completes, and replaces each config ISO. Component versions and start times, kubelet processes and boot IDs are unchanged, and the next plan says `No changes`.
+
+## Lost nodes under a sync that upgrades
+
+Run by hand on the dev platform's VMs on 2026-12-29: three control planes and a worker, v1.36.8 with the file on v1.37.4, the upgrade stopped with every API server, controller manager and scheduler on v1.37.4 and three kubelets on v1.36.8. `small-cp-3`'s VM and disk were destroyed. Raw output is in `work/reports/iteration-12/lost/` of the iteration's worktree.
+
+- **A config change beside the lost node** is refused, and a sync without it makes the node again, names the nodes left behind, and the node joins etcd with no hand step.
+- **Lost again and taken out of the file,** the sync's dry run fails and names `kubectl delete node`. After that command the next sync upgrades and applies.
+- **The dead etcd member stays** until `talosctl etcd remove-member`; the upgrade ran with it listed.

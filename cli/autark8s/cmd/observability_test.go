@@ -44,6 +44,8 @@ func TestObservabilitySetShowsBothAddressesAndWhatIsLeft(t *testing.T) {
 	p.states(t, map[string]any{"cluster": "later"})
 
 	p.must(t, "observability", "set", "--cluster", "ci", "--apply")
+	p.runs(t, "ci", noAlloy)
+	p.must(t, "cluster", "component", "add", "ci", "app:lgtm")
 	p.runs(t, "ci", localAlloy)
 	p.must(t, "observability", "set", "--cluster", "later", "--apply")
 

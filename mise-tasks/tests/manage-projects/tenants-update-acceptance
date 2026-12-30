@@ -1,0 +1,306 @@
+#!/usr/bin/env -S scripts/traced bats
+#MISE description="Acceptance tests for the update of a project that lists its ingest's tenants by hand"
+#MISE sources=[
+#MISE   "scripts/traced",
+#MISE   "adi/**",
+#MISE   "cli/**",
+#MISE   "go.work",
+#MISE   "kubernetes/**",
+#MISE   "scripts/lib/lib.sh",
+#MISE   "tests/scripts/fixtures/ingest-update/**",
+#MISE   "tests/scripts/fixtures/lgtm-v0.2/**",
+#MISE   "!@gitignore",
+#MISE ]
+#MISE outputs=[".cache/test-notes/manage-projects-tenants-update-acceptance"]
+#MISE output="summary"
+#MISE cache={enabled=true, command_inputs=["scripts/test-capabilities"]}
+# shellcheck shell=bats
+# This Source Code Form is subject to the terms of the Mozilla Public
+# License, v. 2.0. If a copy of the MPL was not distributed with this
+# file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+# The acceptance tests of scenarios 10 and 11 of the ingest's tenants: the update moves the lists a v0.2 project keeps by hand, and
+# stops before it loses a tenant. The other scenarios are in cli/autark8s/cmd/tenants_acceptance_test.go.
+# Whoever builds the iteration does not change this file.
+
+setup_file() {
+  local repo fixture overlay
+  repo=$(cd "$BATS_TEST_DIRNAME/../../.." && pwd -P)
+  fixture=$repo/tests/scripts/fixtures/ingest-update
+  overlay=$BATS_FILE_TMPDIR/overlay.json
+  jq -n --arg at "$repo/cli/tests/ingestupdate/main.go" --arg is "$fixture/update/main.go" '{Replace: {($at): $is}}' >"$overlay"
+  cd "$repo/cli" || return
+  go build -trimpath -buildvcs=false -o "$BATS_FILE_TMPDIR/bin/autark8s" ./autark8s
+  go build -trimpath -buildvcs=false -overlay "$overlay" -o "$BATS_FILE_TMPDIR/bin/update-project" ./tests/ingestupdate
+}
+
+# The project's ingest is its cluster observability, which runs LGTM. Its tenants are that cluster, obs, ci and the hosts.
+setup() {
+  repo=$(cd "$BATS_TEST_DIRNAME/../../.." && pwd -P)
+  unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_PREFIX
+  PATH=$BATS_FILE_TMPDIR/bin:$PATH
+  export AUTARK8S_PLATFORM=$repo/kubernetes GIT_CONFIG_GLOBAL=/dev/null
+  export KUBECONFORM_CACHE=${KUBECONFORM_CACHE:-$repo/.cache/kubeconform}
+  project=$(cd "$BATS_TEST_TMPDIR" && pwd -P)/project
+  cp -R "$repo/tests/scripts/fixtures/ingest-update/project" "$project"
+  cd "$project" || return
+  # shellcheck source=../../../scripts/lib/lib.sh
+  source "$repo/scripts/lib/lib.sh"
+  lgtm=kubernetes/observability/apps/lgtm
+  own=$lgtm/kustomization.yaml
+  grafana=$lgtm/grafana-patch.yaml
+  slack=$lgtm/alertmanager-slack.sops.yaml
+  before=$BATS_TEST_TMPDIR/before
+  after=$BATS_TEST_TMPDIR/after
+
+  cp -R "$repo/tests/scripts/fixtures/lgtm-v0.2/observability" "$lgtm"
+  yq -i '.resources = ["lgtm"]' kubernetes/observability/apps/kustomization.yaml
+  yq -i '(.components[] | select(. == "*/alloy/write/remote")) |= sub("remote$", "local") | del(.resources[] | select(. == "alloy/alloy-ingest.sops.yaml"))' \
+    kubernetes/observability/controllers/kustomization.yaml
+  rm -r kubernetes/observability/controllers/alloy
+}
+
+# built: what the apps of the ingest's cluster build.
+built() {
+  local tree
+  tree=$(mktemp -d "$BATS_TEST_TMPDIR/tree.XXXXXX")
+  REPO_ROOT=$project compose_cluster "$tree" || return 1
+  kustomize build "$tree/kubernetes/observability/apps" || return 1
+  rm -r -- "${tree:?}"
+}
+
+# ingest_state: all that the ingest's cluster applies, as JSON. Its tenants come apart: each one's Alertmanager config, Grafana's list,
+# and Grafana's data sources by uid, wherever they are provisioned. How Grafana prunes them is left out.
+ingest_state() {
+  local all
+  all=$(built) || return 1
+  yq -N -o=json -I=0 '.' <<<"$all" | jq -s -S '
+    def is($kind; $name): .kind == $kind and .metadata.name == $name;
+    (map(select(is("HelmRelease"; "grafana")))[0]) as $grafana
+    | {
+        grafana_tenants: ($grafana.spec.values.env.OBSERVABILITY_CLUSTER_TENANTS | split("|") | sort),
+        data_sources: ([$grafana.spec.values.datasources[].datasources[]] | sort_by(.uid)),
+        others: (map(select(is("ConfigMap"; "alertmanager-configs") | not)
+          | if is("HelmRelease"; "grafana") then del(.spec.values.datasources, .spec.values.env.OBSERVABILITY_CLUSTER_TENANTS) else . end)
+          | sort_by([.kind, .metadata.namespace, .metadata.name]))
+      }' || return 1
+  configs <<<"$all"
+}
+
+# configs: each tenant's Alertmanager config in the build on stdin, a line of JSON each, without its comments.
+configs() {
+  yq -N -o=json -I=0 'select(.kind == "ConfigMap" and .metadata.name == "alertmanager-configs") | .data
+    | to_entries | .[] | {"tenant": (.key | sub("\.yaml$", "")), "config": (.value | from_yaml)}' | jq -c -S . | sort
+}
+
+# config_of <tenant>: the tenant's config, as JSON.
+config_of() { built | configs | jq -c --arg tenant "$1" 'select(.tenant == $tenant) | .config'; }
+
+committed() {
+  git init -q
+  git config user.name ada
+  git config user.email ada@example.com
+  git add -A
+  git commit -qm "A v0.2 project"
+}
+
+updates() {
+  run update-project "$project" "$@"
+  [ "$status" -eq 0 ] || {
+    echo "$output"; return 1
+  }
+}
+
+says() {
+  grep -Eq -- "$1" <<<"$output" || {
+    echo "nothing says $1 in: $output"; return 1
+  }
+}
+
+# keeps_no_list: the files a person keeps no longer list the tenants. One that has nothing else may be gone.
+keeps_no_list() {
+  run grep -rnE 'alertmanager-configs|alertmanager/|OBSERVABILITY_CLUSTER_TENANTS|alertmanagers\.yaml|mimir-rules\.yaml' \
+    --include=kustomization.yaml --include=grafana-patch.yaml --exclude-dir=generated "$lgtm"
+  [ "$status" -eq 1 ] || {
+    echo "a person's file still lists the tenants: $output"; return 1
+  }
+}
+
+# own_configs: the tenants with a config of their own, on one line.
+own_configs() {
+  local file
+  for file in "$lgtm"/alertmanager/*.yaml; do
+    [ ! -e "$file" ] || basename "$file" .yaml
+  done | LC_ALL=C sort | paste -sd ' '
+}
+
+# is_settled: the project passes its checks, and no sync has anything left to write.
+is_settled() {
+  syncs_change_nothing
+  # tofu-validate fetches the modules and the providers.
+  run autark8s check --skip tofu-validate
+  [ "$status" -eq 0 ] || {
+    echo "$output"; return 1
+  }
+}
+
+syncs_change_nothing() {
+  # Without mise.toml the CLI runs its tools from PATH, not the project's pins.
+  git rm -q mise.toml
+  git commit -qm "Take the tools from PATH"
+  local cluster
+  for cluster in observability obs ci; do
+    run autark8s cluster sync "$cluster" --files-only
+    [ "$status" -eq 0 ] || {
+      echo "$output"; return 1
+    }
+  done
+  run git status --porcelain
+  [ -z "$output" ] || {
+    echo "a sync changed: $output"; return 1
+  }
+}
+
+# sends_nowhere <tenant>: the tenant has a config, and it names no way to send.
+sends_nowhere() {
+  local config
+  config=$(config_of "$1")
+  jq -e '(.receivers | length > 0) and ([.receivers[] | keys[]] | unique == ["name"])' <<<"$config" || {
+    echo "$1 has the config: $config"; return 1
+  }
+}
+
+@test "the lists move, and every tenant keeps its config and its place in Grafana" {
+  yq -i '.route.repeat_interval = "12h"' "$lgtm/alertmanager/ci.yaml"
+  yq -i '.spec.values."grafana.ini".users.default_theme = "light" | .spec.values."grafana.ini" head_comment = "mine: a setting of my own"
+    | .spec.values.env.MY_OWN = "value" | .spec.values.datasources."mine.yaml" = {"apiVersion": 1, "datasources": [{"name": "Mine", "uid": "mine", "type": "postgres", "url": "db.example.com"}]}' "$grafana"
+  printf 'apiVersion: v1\nkind: ConfigMap\nmetadata: { name: mine, namespace: lgtm }\n' >"$lgtm/mine.yaml"
+  yq -i '.resources += ["mine.yaml"] | (.resources[] | select(. == "mine.yaml")) line_comment = "mine: a file of my own"
+    | .configMapGenerator += [{"name": "mine-too", "namespace": "lgtm", "literals": ["a=b"]}]' "$own"
+  cp "$lgtm/alertmanager/ci.yaml" "$BATS_TEST_TMPDIR/ci.yaml"
+  committed
+  ingest_state >"$before"
+
+  updates
+  ingest_state >"$after"
+  diff "$before" "$after"
+  keeps_no_list
+  [ "$(own_configs)" = ci ]
+  diff "$BATS_TEST_TMPDIR/ci.yaml" "$lgtm/alertmanager/ci.yaml"
+  grep -q '# mine: a setting of my own' "$grafana"
+  grep -q '# mine: a file of my own' "$own"
+  is_settled
+}
+
+@test "a config nobody changed stays where its tenant would not be derived" {
+  # A writer of another project, as the runbook of v0.2 adds one, and a cluster that sends nothing.
+  sed 's/\bci\b/partner/g' "$lgtm/alertmanager/ci.yaml" >"$lgtm/alertmanager/partner.yaml"
+  yq -i '.configMapGenerator[0].files += ["alertmanager/partner.yaml"]' "$own"
+  yq -i '.spec.values.env.OBSERVABILITY_CLUSTER_TENANTS += "|partner"' "$grafana"
+  local list source
+  for list in alertmanagers.yaml mimir-rules.yaml; do
+    source=$(list=$list yq '.spec.values.datasources[strenv(list)].datasources[] | select(.uid == "*-ci")' "$grafana" | sed 's/\bci\b/partner/g')
+    list=$list source=$source yq -i '.spec.values.datasources[strenv(list)].datasources += [env(source)]' "$grafana"
+  done
+  yq -i '.stringData.partner = .stringData.ci' "$slack"
+  yq -i 'del(.resources[] | select(. == "*/controllers/alloy" or . == "alloy/alloy-ingest.sops.yaml")) | del(.components)' kubernetes/obs/controllers/kustomization.yaml
+  committed
+  ingest_state >"$before"
+  [ "$(jq -s -c '.[0].data_sources | map(select(.uid | test("partner")).uid)' "$before")" = '["alertmanager-partner","mimir-rules-partner"]' ]
+
+  updates
+  ingest_state >"$after"
+  diff "$before" "$after"
+  keeps_no_list
+  [ "$(own_configs)" = "obs partner" ]
+  is_settled
+}
+
+@test "a project that gets its Slack webhooks from elsewhere keeps the configs that send there" {
+  rm "$slack"
+  yq -i 'del(.resources[] | select(. == "alertmanager-slack.sops.yaml"))' "$own"
+  committed
+  ingest_state >"$before"
+
+  updates
+  says 'alertmanager/ci\.yaml|\bci\b.*[Ss]lack|[Ss]lack.*\bci\b'
+  ingest_state >"$after"
+  diff "$before" "$after"
+  run own_configs
+  [ "$output" = "ci hosts obs observability" ] || {
+    echo "the tenants with a config of their own: $output"; return 1
+  }
+  is_settled
+}
+
+@test "a tenant whose Slack key is empty or missing sends nowhere, and is named" {
+  yq -i '.stringData.hosts = "" | del(.stringData.obs)' "$slack"
+  committed
+  ci=$(config_of ci)
+
+  updates
+  says '\bhosts\b.*[Ss]lack|[Ss]lack.*\bhosts\b'
+  says '\bobs\b.*[Ss]lack|[Ss]lack.*\bobs\b'
+  sends_nowhere hosts
+  sends_nowhere obs
+  [ "$(config_of ci)" = "$ci" ]
+  [ -z "$(own_configs)" ]
+  # The check sops-encrypted refuses the empty value itself.
+  syncs_change_nothing
+}
+
+# stops_on <file> <pattern>: the update stops, names the file and what is in it, and leaves the lists. The person then settles it with
+# the function settle, and --continue goes on.
+stops_on() {
+  committed
+  cp -R "$lgtm" "$BATS_TEST_TMPDIR/lists"
+  run update-project "$project"
+  [ "$status" -ne 0 ] || {
+    echo "the update does not stop: $output"; return 1
+  }
+  says "stopped at v0\.3\.0"
+  says "$1.*$2|$2.*$1"
+  diff -r "$BATS_TEST_TMPDIR/lists/alertmanager" "$lgtm/alertmanager"
+  diff "$BATS_TEST_TMPDIR/lists/kustomization.yaml" "$own"
+  diff "$BATS_TEST_TMPDIR/lists/grafana-patch.yaml" "$grafana"
+
+  settle
+  ingest_state >"$before"
+  updates --continue
+  ingest_state >"$after"
+  diff "$before" "$after"
+  keeps_no_list
+  is_settled
+}
+
+@test "a tenant in Grafana's list alone stops the update" {
+  yq -i '.spec.values.env.OBSERVABILITY_CLUSTER_TENANTS += "|ghost"' "$grafana"
+  settle() { yq -i '.spec.values.env.OBSERVABILITY_CLUSTER_TENANTS |= sub("\|ghost$", "")' "$grafana"; }
+  stops_on 'grafana-patch\.yaml' '\bghost\b'
+}
+
+@test "a data source of one's own in a derived list stops the update" {
+  yq -i '.spec.values.datasources."mimir-rules.yaml".datasources += [{"name": "Sales", "uid": "sales", "type": "postgres", "url": "db.example.com"}]' "$grafana"
+  settle() {
+    yq -i '.spec.values.datasources."mine.yaml" = {"apiVersion": 1, "datasources": [.spec.values.datasources."mimir-rules.yaml".datasources[-1]]}
+      | del(.spec.values.datasources."mimir-rules.yaml".datasources[-1])' "$grafana"
+  }
+  stops_on 'grafana-patch\.yaml' '(\bSales\b|\bsales\b)'
+}
+
+@test "a derived data source that a person changed stops the update" {
+  yq -i '(.spec.values.datasources."mimir-rules.yaml".datasources[] | select(.uid == "mimir-rules-ci")).jsonData.timeInterval = "15s"' "$grafana"
+  settle() { yq -i '(.spec.values.datasources."mimir-rules.yaml".datasources[] | select(.uid == "mimir-rules-ci")).jsonData.timeInterval = "60s"' "$grafana"; }
+  stops_on 'grafana-patch\.yaml' '(Mimir rules \(ci\)|mimir-rules-ci)'
+}
+
+@test "a list the update can't read stops it" {
+  yq -i '.configMapGenerator[0].files = ["alertmanager/hosts.yaml", "alertmanager/obs.yaml", "alertmanager/observability.yaml", "ci.yaml=configs-of-mine/ci.yaml"]' "$own"
+  mkdir "$lgtm/configs-of-mine"
+  mv "$lgtm/alertmanager/ci.yaml" "$lgtm/configs-of-mine/ci.yaml"
+  settle() {
+    mv "$lgtm/configs-of-mine/ci.yaml" "$lgtm/alertmanager/ci.yaml"
+    yq -i '.configMapGenerator[0].files[-1] = "alertmanager/ci.yaml"' "$own"
+  }
+  stops_on 'lgtm/kustomization\.yaml' '(alertmanager-configs|configs-of-mine)'
+}
