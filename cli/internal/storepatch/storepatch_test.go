@@ -29,20 +29,18 @@ func TestReadFindsEachPatchOfAStore(t *testing.T) {
 	root := t.TempDir()
 	write(t, root, "kubernetes/mon/apps/kustomization.yaml", `resources: [lgtm, ../../autark8s/apps/zot]
 patches:
-  - target: { kind: HelmRelease, name: loki|tempo }
-    patch: |
-      - { op: add, path: /spec/values/a, value: 1 }
+- { target: { kind: HelmRelease, name: loki|tempo }, patch: "[{ op: add, path: /spec/values/a, value: 1 }]" }
 `)
 	write(t, root, "kubernetes/mon/apps/lgtm/kustomization.yaml", `components: [generated]
 patches:
-  - { path: mimir.yaml }
-  - { path: gone.yaml }
-  - { path: other.yaml }
-  - { path: elsewhere.yaml }
-  - { path: broken.yaml, target: { name: loki } }
+- { path: mimir.yaml }
+- { path: gone.yaml }
+- { path: other.yaml }
+- { path: elsewhere.yaml }
+- { path: broken.yaml, target: { name: loki } }
 patchesStrategicMerge: [two.yaml]
 patchesJson6902:
-  - { path: json.yaml, target: { group: helm.toolkit.fluxcd.io, version: v2, kind: HelmRelease, name: tempo } }
+- { path: json.yaml, target: { group: helm.toolkit.fluxcd.io, version: v2, kind: HelmRelease, name: tempo } }
 `)
 	write(t, root, "kubernetes/mon/apps/lgtm/generated/kustomization.yaml", "patches: [{ path: derived.yaml }]\n")
 	release := func(name, more string) string { return "kind: HelmRelease\nmetadata: { name: " + name + more + " }\n" }
