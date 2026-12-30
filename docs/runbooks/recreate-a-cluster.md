@@ -85,6 +85,6 @@ talosctl -n <ip> get machinestatus
 
 ## 4. Start again from the project
 
-In this shell, go on at [Make the VMs again](recover-every-control-plane-without-a-snapshot.md#2-make-the-vms-again) and follow that page to its end. Its `<cp>` is `<running>`. If no other control plane was lost, `cluster sync` changes nothing there.
+In this shell, go on at [Make the VMs again](recover-every-control-plane-without-a-snapshot.md#2-make-the-vms-again) and follow that page to its end. Its `<cp>` is `<running>`. If no VM was lost, skip the sync there and go on at the checks below it.
 
 If a Kubernetes upgrade was not finished, sync can refuse: set `kubernetes_version` to the version the refusal says to set, commit it and sync again. Once the cluster is back, set it forward, commit it and follow [upgrading Kubernetes](../procedures/upgrade-kubernetes.md).
