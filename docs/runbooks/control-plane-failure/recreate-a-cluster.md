@@ -44,11 +44,12 @@ Nothing in the cluster changes in this step.
    - Expected: every host answers, and no control plane but `<running>` has a VM or a volume. If a host's name doesn't resolve, use the `address` in `topology/hosts/<host>.yaml`.
 
 4. **No snapshot is left to try.** You looked in the folder that `autark8s cluster runtime-folder <cluster>` prints and wherever you or another admin keep copies, and etcd refused each one you found: the recovery command printed no error, but etcd then didn't run.
+   - **If nobody has tried any,** [restore etcd](restore-etcd-after-quorum-is-lost.md) from it instead: you lose less.
    - **If the command printed an error,** etcd has not taken that snapshot. It is untried: keep it, and stop.
 
 ## 2. Save etcd's file
 
-Only if etcd can't start: its file may be the only copy of the state. Otherwise go to step 3.
+Only if etcd can't start: its file may be the only copy of the state. Otherwise, or if you saved it before you tried a snapshot, go to step 3.
 
 ```sh
 folder="$(autark8s cluster runtime-folder <cluster>)" &&
@@ -64,7 +65,7 @@ Copy it to a private place of your own, never the repository: it holds every Sec
 
 **This can't be undone, and you take this way once.** Go on only if all of this is true:
 
-- Every check in step 1 passed, and if etcd can't start, you have the copy of step 2.
+- Every check in step 1 passed, and if etcd can't start, or couldn't before you tried a snapshot, you have the copy of step 2.
 - You accept losing for good what only etcd held, as "You lose" says. If you can't, or don't know, stop.
 
 `EPHEMERAL` is Talos's writable state partition, which holds etcd's data.

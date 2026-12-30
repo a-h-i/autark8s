@@ -30,7 +30,7 @@ flowchart TB
   q2c -->|"one runs and<br>says no leader"| restore
   q2c -->|"shut off"| stopped
   q2c -->|"its host is<br>gone for good"| dead
-  q2c -->|"one runs, etcd has no data<br>or can't start, no snapshot"| again
+  q2c -->|"one runs, and etcd has<br>no data or can't start"| q3a
   q2c -->|"all are gone"| q3b
   q2c -->|"anything else"| help
   q2b -->|"shut off"| stopped
@@ -105,7 +105,7 @@ It may be your network. Don't accept a changed SSH host key without knowing why 
 
 - **One runs and says `no leader`:** [restore etcd after quorum is lost](../runbooks/control-plane-failure/restore-etcd-after-quorum-is-lost.md). It saves that state first, then makes the others again. You lose only writes that this one had not received. About 15 minutes on a small cluster.
 - **All of them are gone:** go to question 3. If one of them was on a host that is gone for good, [remove that host](../runbooks/remove-a-host-that-is-gone-for-good.md) first.
-- **One runs, and its [etcd has no data](#etcd-has-no-data) or [can't start](#etcd-cant-start):** if the others are gone and question 3 finds no snapshot, [recreate the cluster](../runbooks/control-plane-failure/recreate-a-cluster.md). You lose what only etcd held. About 15 minutes on a small cluster.
+- **One runs, and its [etcd has no data](#etcd-has-no-data) or [can't start](#etcd-cant-start):** if the others are gone, go to question 3.
 - **Anything else,** such as one that runs and gives another answer or none: [there are no steps for it yet](#no-steps-for-your-case-yet). Keep every snapshot, VM and disk that is left.
 
 ## 3. Do you have a snapshot?
@@ -119,10 +119,10 @@ folder="$(autark8s cluster runtime-folder <cluster>)" &&
 
 Look for `etcd.snapshot`, then where you or another admin keep copies. A move's `etcd-before-move.snapshot` isn't tested: if it is all you have, keep it, and [there are no steps for it yet](#no-steps-for-your-case-yet).
 
-| Its VM   | A snapshot: you lose what changed after it                                                                                                                           | None anywhere                                                                                                                                                                                                                                                             |
-| -------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| **Runs** | [Restore etcd after quorum is lost](../runbooks/control-plane-failure/restore-etcd-after-quorum-is-lost.md). About 5 minutes on a small cluster                      | [Recreate the cluster](../runbooks/control-plane-failure/recreate-a-cluster.md), which saves etcd's file first. You lose what only etcd held: Secrets made in the cluster, and each volume's link to its data. About 15 minutes on a small cluster                        |
-| **Gone** | [Recover every control plane with a snapshot](../runbooks/control-plane-failure/recover-every-control-plane-with-a-snapshot.md). About 10 minutes on a small cluster | [Recover every control plane without a snapshot](../runbooks/control-plane-failure/recover-every-control-plane-without-a-snapshot.md). You lose what only etcd held: Secrets made in the cluster, and each volume's link to its data. About 15 minutes on a small cluster |
+| Its VM   | A snapshot: you lose what changed after it                                                                                                                             | None anywhere                                                                                                                                                                                                                                                             |
+| -------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **Runs** | [Restore etcd after quorum is lost](../runbooks/control-plane-failure/restore-etcd-after-quorum-is-lost.md). About 5 minutes on a small cluster, 15 if others are lost | [Recreate the cluster](../runbooks/control-plane-failure/recreate-a-cluster.md), which saves etcd's file first. You lose what only etcd held: Secrets made in the cluster, and each volume's link to its data. About 15 minutes on a small cluster                        |
+| **Gone** | [Recover every control plane with a snapshot](../runbooks/control-plane-failure/recover-every-control-plane-with-a-snapshot.md). About 10 minutes on a small cluster   | [Recover every control plane without a snapshot](../runbooks/control-plane-failure/recover-every-control-plane-without-a-snapshot.md). You lose what only etcd held: Secrets made in the cluster, and each volume's link to its data. About 15 minutes on a small cluster |
 
 ### etcd has no data
 

@@ -15,7 +15,7 @@ All are published.
 | `troubleshooting/control-plane-vm-stopped.md`                                      | `quorum`                                                                                                    | what an operator answers in step 1, and an old VM that comes back after a recovery                                                                       |
 | `runbooks/move-a-control-plane.md`                                                 | `move`, `move3`                                                                                             | what the old VM does if a sync starts it again                                                                                                           |
 | `runbooks/control-plane-failure/replace-a-control-plane-while-etcd-has-quorum.md`  | `lost3`                                                                                                     | another host than the lost one's: the page stops the reader                                                                                              |
-| `runbooks/control-plane-failure/restore-etcd-after-quorum-is-lost.md`              | `restore`, `survivor`, also `--dead`                                                                        | an etcd that is broken rather than wiped                                                                                                                 |
+| `runbooks/control-plane-failure/restore-etcd-after-quorum-is-lost.md`              | `restore`, `survivor`, also `--dead`, `lost --three --one-left broken`                                      | an etcd that has no data or can't start beside a host that is gone for good                                                                              |
 | `runbooks/control-plane-failure/recover-every-control-plane-with-a-snapshot.md`    | `lost`, also `--three` and `--dead`, `deadhost-snapshot`                                                    | another host while the old one lives was run once by hand                                                                                                |
 | `runbooks/control-plane-failure/recover-every-control-plane-without-a-snapshot.md` | `rebuild`, also `--three` and `--dead`, `deadhost-no-snapshot`                                              | another host while the old one lives                                                                                                                     |
 | `runbooks/control-plane-failure/recreate-a-cluster.md`                             | `rebuild --three --one-left`                                                                                | an etcd that says `Failed`; a second sync that changes nothing after a broken etcd; a cluster's only control plane; TopoLVM volumes; OpenBao coming back |
@@ -37,11 +37,11 @@ All are published.
 
 ## Iteration 3b: quorum lost
 
-| Item                                                                                                                                                                                                                       | Kind     |
-| -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------- |
-| Several control planes lost, one left whose etcd has no data or can't start, and a snapshot nobody has tried: the restore page covers a snapshot only for a cluster with one control plane, so the entry page has no steps | write    |
-| Whether a survivor that lagged misses the last writes                                                                                                                                                                      | discover |
-| Deferred: a damaged snapshot retried; a survivor that restarted                                                                                                                                                            | none now |
+| Item                                                                                                                                      | Kind     |
+| ----------------------------------------------------------------------------------------------------------------------------------------- | -------- |
+| One control plane left whose etcd has no data or can't start, a snapshot, and a lost one's host gone for good: the pages stop this reader | none now |
+| Whether a survivor that lagged misses the last writes                                                                                     | discover |
+| Deferred: a damaged snapshot retried; a survivor that restarted                                                                           | none now |
 
 ## Iteration 4: proven as written
 
@@ -50,7 +50,6 @@ All are published.
 | A-M5, [#956](https://github.com/a-h-i/autark8s/issues/956): the CA keys and etcd's data an old host still holds                                                                                               | write    |
 | A-X2, X3: the stages wait for the API themselves, where the pages have the reader repeat the command                                                                                                          | prove    |
 | [#1088](https://github.com/a-h-i/autark8s/issues/1088): the restart check of `restore`, `lost` and `rebuild` adds up all counts, so one pod's restart can hide another's; the stricter one is only in `move3` | prove    |
-| A-E3: the restore from a snapshot was run on a healthy etcd that was wiped, never on a broken one. `rebuild --three --one-left broken` runs the wipe on one, without a snapshot                               | prove    |
 | A-L1: a recovery on another host, once by hand: no wait for the DNS record's TTL, and the old host's proxy never configured                                                                                   | prove    |
 | A-L2: a volume claim that is bound again was shown for a hand-made `hostPath` volume, not TopoLVM                                                                                                             | prove    |
 | A-B4: "the worker does not join by itself" is printed, not judged                                                                                                                                             | prove    |
