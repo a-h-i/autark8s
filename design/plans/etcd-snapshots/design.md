@@ -37,7 +37,7 @@ Each is one pull request. Iterations 1 to 3 update their own runbooks and releas
 4. **Walk the runbooks as an adopter.**
    - **Shown by:** someone who built none of it takes, finds, decrypts and restores a snapshot on the dev platform from the published pages alone, for each runbook that uses one.
    - **The walk** checks that the pages agree with each other, and notes every step that is copied by hand, looked up elsewhere or easy to get wrong.
-   - **The commands are then reworked or added to** where the walk shows a need. Candidates: listing the bucket's snapshots, `decrypt` fetching the latest one, and a wrapper over `talosctl bootstrap --recover-from`.
+   - **The commands are then reworked or added to** where the walk shows a need. Candidates: listing the bucket's snapshots, `decrypt` fetching the latest one, and a wrapper over `talosctl bootstrap --recover-from`, which has [reasons already](findings.md#talosctl-bootstrap---recover-from).
    - **Before v0.3 is tagged,** while names and flags can still change without breaking an adopter. A large rework is a pull request of its own.
 
 ## How the job reaches the Talos API
