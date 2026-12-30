@@ -298,16 +298,15 @@ func TestVersionsStayWhenTheLockCannotBeRead(t *testing.T) {
 	}
 }
 
-func TestALockWithWindowsLineEndingsLosesTheProvidersToo(t *testing.T) {
+func TestACRLFLockLosesTheProvidersAndComesOutLF(t *testing.T) {
 	t.Parallel()
 	root := t.TempDir()
 	_, lock := rootWithProviders(t, root)
-	windows := func(s string) string { return strings.ReplaceAll(s, "\n", "\r\n") }
-	write(t, root, rootA+".terraform.lock.hcl", windows(lock))
+	write(t, root, rootA+".terraform.lock.hcl", toCRLF(lock))
 	if _, err := (update.UnusedProviders{}).Apply(update.Env{Root: root}); err != nil {
 		t.Fatal(err)
 	}
-	if got, want := read(t, root, rootA+".terraform.lock.hcl"), windows(read(t, leftBehindData, "after.lock.hcl")); got != want {
+	if got, want := read(t, root, rootA+".terraform.lock.hcl"), read(t, leftBehindData, "after.lock.hcl"); got != want {
 		t.Errorf("the lock:\n%q\nwant:\n%q", got, want)
 	}
 }

@@ -20,6 +20,7 @@ import (
 	"github.com/pelletier/go-toml/v2/unstable"
 
 	"github.com/a-h-i/autark8s/cli/internal/project"
+	"github.com/a-h-i/autark8s/cli/internal/textfile"
 )
 
 var includePath = []string{"include"}
@@ -43,7 +44,7 @@ func useEmbeddedTools(env Env, owned []string) ([]string, error) {
 	}
 	changed := []string{project.PinsPath, project.CompletionPath}
 	path := filepath.Join(env.Root, miseFile)
-	doc, err := os.ReadFile(path)
+	doc, err := textfile.Read(path)
 	if err != nil {
 		return changed, err
 	}

@@ -17,6 +17,7 @@ import (
 
 	"github.com/a-h-i/autark8s/cli/internal/gitrepo"
 	"github.com/a-h-i/autark8s/cli/internal/release"
+	"github.com/a-h-i/autark8s/cli/internal/textfile"
 	"github.com/a-h-i/autark8s/cli/internal/tofu"
 	"github.com/a-h-i/autark8s/cli/internal/yamledit"
 )
@@ -67,7 +68,7 @@ type AddComment struct{ Path, After, Comment string }
 // Apply adds the comment and returns the file when it did.
 func (c AddComment) Apply(env Env) ([]string, error) {
 	file := filepath.Join(env.Root, filepath.FromSlash(c.Path))
-	raw, err := os.ReadFile(file)
+	raw, err := textfile.Read(file)
 	if os.IsNotExist(err) {
 		return nil, nil
 	} else if err != nil {
@@ -97,7 +98,7 @@ func (GitHubHostKeys) Apply(env Env) ([]string, error) {
 		return nil, nil
 	}
 	lines := slices.Sorted(slices.Values(gitrepo.GitHubLines()))
-	raw, err := os.ReadFile(file)
+	raw, err := textfile.Read(file)
 	if err != nil {
 		return nil, err
 	}

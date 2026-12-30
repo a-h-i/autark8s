@@ -11,6 +11,8 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+
+	"github.com/a-h-i/autark8s/cli/internal/textfile"
 )
 
 // RenameText replaces each Old with its New in the files at Path, a pattern as filepath.Glob takes it, which a project may
@@ -29,7 +31,7 @@ func (r RenameText) Apply(env Env) ([]string, error) {
 	var changed []string
 	for _, rel := range paths {
 		path := filepath.Join(env.Root, rel)
-		doc, err := os.ReadFile(path)
+		doc, err := textfile.Read(path)
 		if err != nil {
 			return changed, err
 		}

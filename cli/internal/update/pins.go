@@ -18,6 +18,7 @@ import (
 	"strings"
 
 	"github.com/a-h-i/autark8s/cli/internal/release"
+	"github.com/a-h-i/autark8s/cli/internal/textfile"
 )
 
 // pin is one place a file names the platform's release. The release the pin names is in release, or the
@@ -67,7 +68,7 @@ func (s *pinSet) read(rel string) ([]byte, error) {
 	if b, ok := s.files[rel]; ok {
 		return b, nil
 	}
-	b, err := os.ReadFile(filepath.Join(s.root, filepath.FromSlash(rel)))
+	b, err := textfile.Read(filepath.Join(s.root, filepath.FromSlash(rel)))
 	if err != nil {
 		return nil, err
 	}
