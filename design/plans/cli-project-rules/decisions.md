@@ -1,6 +1,6 @@
 # One owner for each rule about a project: decisions
 
-All were decided by the maintainer on 2026-12-28: the owners, the refusing rule and the order from an independent read-only review of `cli/` at `4b585e42`, and the names and the messages from the open questions of this plan.
+Each entry has its date. Those of 2026-12-28 came from two places: the owners, the refusing rule and the order from an independent read-only review of `cli/` at `4b585e42`, and the names and the messages from the open questions of this plan.
 
 ## Owners
 
@@ -81,3 +81,43 @@ Built, with their reasons: [the project model](../../the-project-model.md#names-
 
 - **Decided (the maintainer, 2026-12-28):** the lead merges the pull requests of these iterations, after an independent review with no open finding and with the required checks green. The lead then shows the maintainer the outcome and architecture diagrams, not code.
 - **Why:** this is the maintainer's approval in advance, which [AGENTS.md](../../../AGENTS.md#what-agents-merge) asks for on a fix or a feature. It covers these six iterations only.
+
+## The YAML layer and the facade
+
+For [iteration 7](yaml-writes.md). The maintainer's words, as the lead passed them on.
+
+### One base layer on v4 of the library, a facade on top, then every command
+
+- **Decided (the maintainer, 2026-12-30):**
+
+  > We use v4. we use it in strategy 3 https://github.com/yaml/go-yaml/blob/main/docs/v3-to-v4-migration.md feature adoption. [...] I want this base layer. The next layer is a facade pattern on top of topology + yaml + project. Then I would like to see all the commands adopted.
+
+  > Just yaml editing with one set of rules in one owner. Okay? These in memory representations can then by maniputaled by the commands. For example the command to add and remove clusters from a vswitch can use the facade's vswitch type to add and remove from it. Which writes the files and does the topology checks without overcomplicating or turning it into spaghetti, ok ?
+
+- **It replaces** the call that every edit of a stated file is in `project`: the edits move to the facade. It carries out his decision of 2026-12-29: "One unified yaml module, which already exists. It becomes the owner. For encoding, editing and reading".
+- **Kept:** `topology` owns validity and the rules, and no command refuses something new after its first write.
+
+### Formatting and comments are not promised
+
+- **Decided (the maintainer, 2026-12-30):**
+
+  > Look guys, keeping formatting byte for byte identical is not a hill worth dying on at all
+
+  > Don't worry too much about formatting, comments, etc.
+
+- **Dropped with it:** "yes, no untouched line changes, unknown layouts refused", every rule and check that existed for it, and the rules on which comment a removed entry owns, beyond what the library does. A first edit may reformat a file, and a comment may move or go.
+
+### No backport to v0.2
+
+- **Decided (the maintainer, 2026-12-30):** "Drop the v0.2 backport." It was the fix of `admin remove`.
+
+### The comparison of libraries is closed
+
+- **Decided (the maintainer, 2026-12-30):** "ok stop the spikes. We use v4."
+
+### The undo of `cluster add` may take back someone else's edit
+
+When `cluster add` fails after it wrote the settings, its undo puts `autark8s.yaml` back as it was. An edit someone saved in between goes with it ([#1899](https://github.com/a-h-i/autark8s/issues/1899), closed).
+
+- **Decided (the maintainer, 2026-12-29):** "I am fine with accepting that gap, people usually won't be editing autark8s.yaml at the same time they are running cluster add."
+- **What would reopen it:** someone loses an edit this way, or `cluster add` gets a slow step after it took the copy for the undo.
