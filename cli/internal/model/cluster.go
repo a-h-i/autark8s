@@ -250,7 +250,7 @@ func (c *Cluster) RemoveHost(host string, moves map[string]string) error {
 
 // onlyPlaced says that taking hosts out is all that was changed: a repair, which an unknown field does not stop.
 func (c *Cluster) onlyPlaced() bool {
-	planned := c.files.changes()
+	planned := c.files.Changes()
 	return len(planned.Created)+len(planned.Removed) == 0 && slices.Equal(planned.Changed, []string{c.path}) && (c.parts["hosts"] || c.parts["node_pools"]) && !c.parts["telemetry"]
 }
 

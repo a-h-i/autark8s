@@ -96,8 +96,8 @@ func (f *Files) Join(other *Files) error {
 	return nil
 }
 
-// changes are the paths of what a Save would do.
-func (f *Files) changes() (s Saved) {
+// Changes are the paths of what a Save would do.
+func (f *Files) Changes() (s Saved) {
 	for _, path := range f.order {
 		switch held := f.held[path]; {
 		case same(held.was, held.now):
@@ -113,7 +113,7 @@ func (f *Files) changes() (s Saved) {
 }
 
 // Dirty says there is a change to save.
-func (f *Files) Dirty() bool { return !f.changes().Empty() }
+func (f *Files) Dirty() bool { return !f.Changes().Empty() }
 
 // Saved is the paths of the files a Save wrote or removed.
 type Saved struct{ Created, Changed, Removed []string }
@@ -124,7 +124,7 @@ func (s Saved) Empty() bool { return len(s.Created)+len(s.Changed)+len(s.Removed
 // Check is what Save refuses, without writing: a file to create that is there, two to change that are one, and a file that
 // changed since it was read.
 func (f *Files) Check() error {
-	planned := f.changes()
+	planned := f.Changes()
 	for _, path := range planned.Created {
 		if _, err := os.Lstat(path); err == nil {
 			return fmt.Errorf("%s: %w", path, project.ErrExists)
@@ -156,7 +156,7 @@ func (f *Files) Save() (Saved, error) {
 	if err := f.Check(); err != nil {
 		return saved, err
 	}
-	planned := f.changes()
+	planned := f.Changes()
 	each := func(paths []string, done *[]string, do func(path string, text []byte) error) error {
 		for _, path := range paths {
 			held := f.held[path]

@@ -462,8 +462,8 @@ func Join(first Plan, others ...Plan) (Plan, error) {
 	return all, nil
 }
 
-// Check is what Save refuses before it writes: a file that changed since the plan read it, and two to change that are one. The
-// others are files that the caller changes along with the plan.
+// Check is what Save refuses before it writes: a file that changed since the plan read it, and two to change that are one, the
+// cluster's own among them. The others are files that the caller changes along with the plan.
 func (p Plan) Check(others ...string) error {
 	if p.files == nil {
 		return nil
@@ -474,7 +474,10 @@ func (p Plan) Check(others ...string) error {
 	for _, rel := range p.Paths() {
 		others = append(others, filepath.Join(p.root, rel))
 	}
-	one, other, err := model.OneFile(others...)
+	planned := p.files.Changes()
+	others = slices.Concat(others, planned.Created, planned.Changed, planned.Removed)
+	slices.Sort(others)
+	one, other, err := model.OneFile(slices.Compact(others)...)
 	if err == nil && one != "" {
 		err = fmt.Errorf("%s and %s are the same file, and each needs its own change: make them two files", one, other)
 	}

@@ -96,3 +96,33 @@ func TestAWriteTheDiskRefusesNamesWhatWasWritten(t *testing.T) {
 		})
 	}
 }
+
+// refusesOneFile runs the command, which must refuse the two files that are one and change nothing.
+func (p ingestProject) refusesOneFile(t *testing.T, one, other string, args ...string) {
+	t.Helper()
+	p.unchanged(t, func() {
+		out, err := p.says(t, nil, args...)
+		if err == nil || !strings.Contains(err.Error(), "are the same file") || !strings.Contains(err.Error(), one) || !strings.Contains(err.Error(), other) {
+			t.Errorf("got %v, want a refusal that names %s and %s\n%s", err, one, other, out)
+		}
+	})
+}
+
+func TestSignalAddRefusesAGeneratedFileThatIsACredentialBeforeItsFirstChange(t *testing.T) {
+	const vars = "kubernetes/ci/cluster-vars.yaml"
+	p := newPasswordProject(t, "mon", "ci")
+	p.hasIngest(t, map[string]any{"cluster": "mon"})
+	credential := p.credential("ci")
+	p.must(t, "secret", "new", "--k8s-secret", "alloy/alloy-ingest", credential, "username", "password")
+	p.linked(t, credential, vars, p.text(t, credential))
+	p.refusesOneFile(t, credential, vars, "cluster", "signal", "add", "ci", "traces", "--apply")
+}
+
+func TestComponentAddRefusesAGeneratedFileThatIsTheIngestsListBeforeItsFirstChange(t *testing.T) {
+	const vars = "kubernetes/mon/cluster-vars.yaml"
+	p := newPasswordProject(t, "mon", "ci")
+	p.hasReceiver(t, nil)
+	p.hasCredential(t, "ci", "ci", "a-password")
+	p.linked(t, ingestList, vars, p.text(t, ingestList))
+	p.refusesOneFile(t, ingestList, vars, "cluster", "component", "add", "mon", "app:lgtm")
+}

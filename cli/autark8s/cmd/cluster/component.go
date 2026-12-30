@@ -75,6 +75,9 @@ func componentAddCommand() *cobra.Command {
 			if err := c.Check(); err != nil {
 				return err
 			}
+			if err := files.Check(); err != nil {
+				return err
+			}
 			warn(cmd, p)
 			nameRetention(cmd, files)
 			out := cmd.OutOrStdout()

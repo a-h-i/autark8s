@@ -36,8 +36,8 @@ func TestFilesThatJoinKeepTheOneChangeOfAFileAndRefuseTwo(t *testing.T) {
 		if err := f.Join(reading(t, path, c.theirs...)); err != nil {
 			t.Errorf("%s: %v", name, err)
 		}
-		if text, err := f.Text(path); err != nil || string(text) != "is" || len(f.changes().Changed) != 1 {
-			t.Errorf("%s: %q, %v, changes %+v", name, text, err, f.changes())
+		if text, err := f.Text(path); err != nil || string(text) != "is" || len(f.Changes().Changed) != 1 {
+			t.Errorf("%s: %q, %v, changes %+v", name, text, err, f.Changes())
 		}
 	}
 	if err := reading(t, path, "one").Join(reading(t, path, "two")); err == nil || !strings.Contains(err.Error(), path+" would get two different texts") {
