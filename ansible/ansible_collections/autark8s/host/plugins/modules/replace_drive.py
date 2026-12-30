@@ -635,7 +635,8 @@ def watch(host, name, deadline):
         array = host.read()["arrays"].get(name)
         if host.problems or array is None:
             raise Stop(f"can't read {'; '.join(host.problems) or name}")
-        if all(member["state"] == "in_sync" for member in array["members"].values()) and array["action"] != "resync":
+        whole = all("in_sync" in member["state"].split(",") for member in array["members"].values())
+        if whole and array["action"] != "resync":
             return True
         if any("faulty" in member["state"] or member["gone"] for member in array["members"].values()):
             return True

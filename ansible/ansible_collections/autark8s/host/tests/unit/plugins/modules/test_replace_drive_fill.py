@@ -346,6 +346,21 @@ def test_a_copy_that_the_server_gave_up_ends_the_wait(server):
     assert "the server gave up copying md126" in server.stopped(shown)
 
 
+@pytest.mark.parametrize("state", ["in_sync,write_error,want_replacement", "in_sync,want_replacement"])
+def test_a_copy_that_ended_on_a_drive_with_a_write_error_is_whole(server, state):
+    shown = server.shown()
+
+    def ended(_seconds):
+        for array, part in (("md126", "vdc2"), ("md127", "vdc3")):
+            if os.path.isdir(server.path(f"sys/block/{array}/md/dev-{part}")):
+                write(server.root, f"sys/block/{array}/md/dev-{part}/state", state)
+                write(server.root, f"sys/block/{array}/md/sync_action", "idle")
+
+    server.tick = ended
+    server.fill(shown)
+    assert (server.writes, server.waiting) == (ALL, None)
+
+
 def test_when_both_drives_failed_the_good_one_is_named(server):
     server.copies = False
     server.fill(server.shown())
