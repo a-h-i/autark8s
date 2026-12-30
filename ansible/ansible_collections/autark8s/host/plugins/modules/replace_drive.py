@@ -453,6 +453,10 @@ def check(reading, take_out, step):
     for shown in (take_out["good"], take_out["old"]):
         link = reading["links"].get(shown["id"])
         same_drive(shown, link, reading["disks"].get(link))
+    disks = [reading["disks"].get(reading["links"].get(shown["id"])) for shown in (take_out["good"], take_out["old"])]
+    inactive = new_drive.not_started(reading, [disk for disk in disks if disk])
+    if inactive:
+        raise Stop("; ".join(inactive))
     array = reading["arrays"].get(step["array"], {})
     if array.get("action") == "resync" or array.get("resync_start", "none") != "none":
         raise Stop(f"{step['array']} compares its two drives after a crash")

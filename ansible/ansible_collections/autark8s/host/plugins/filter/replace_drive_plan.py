@@ -28,6 +28,7 @@ def replace_drive_plan(reading, declared, old=None, proof=None, shown=None, new=
 
 class _Plan:
     roles = ("good", "old")
+    new = None
 
     def __init__(self, reading, declared, old, proof, shown):
         self.reading = reading
@@ -94,12 +95,10 @@ class _Plan:
         return [f"can't read {problem}" for problem in self.reading["problems"]]
 
     def _inactive(self):
-        """Refuses an array of the system that the kernel has not started: it says nothing of its copies."""
-        return [
-            f"{name} is not running: it is inactive"
-            for name, array in self.reading["arrays"].items()
-            if array["state"] == "inactive" and self._is_system(array)
-        ]
+        """Refuses an array of the system that is not started. One that the new drive brought along is erased with it."""
+        disks = [self._disk(drive) for drive in self.drives]
+        brought = self._disk(self.new) if self.new else None
+        return new_drive.not_started(self.reading, [disk for disk in disks if disk and disk != brought])
 
     def _one_drive(self):
         """Refuses a host file whose two ids are names of one drive."""

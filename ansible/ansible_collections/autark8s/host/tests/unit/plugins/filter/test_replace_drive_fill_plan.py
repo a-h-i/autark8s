@@ -89,6 +89,12 @@ def test_scenario_6_an_array_of_the_used_drive_that_never_started_is_shown_and_r
     assert plan["refusals"] == [] and "  array md9" in plan["lines"]
 
 
+def test_scenario_9_that_array_refuses_nothing_with_the_new_drive_in_the_host_file_already(server):
+    server.storage = STORAGE | {"arrays": {"system": {"drives": [GOOD, NEW]}}}
+    server.fake.not_started("md9")
+    assert server.plan()["refusals"] == []
+
+
 def test_an_array_of_the_system_that_is_not_started_is_refused_by_its_name(server):
     server.fake.not_started("md125")
     assert server.refused() == "md125 is not running: it is inactive"

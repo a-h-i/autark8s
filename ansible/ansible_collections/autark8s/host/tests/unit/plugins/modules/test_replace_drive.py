@@ -127,6 +127,13 @@ def test_the_good_drive_losing_its_copy_stops_the_run(fake, state):
     assert fake.calls() == []
 
 
+def test_another_array_that_went_inactive_stops_the_run(fake):
+    shown = plan(fake)
+    fake.not_started("md127")
+    assert stopped(fake, shown) == "md127 is not running: it is inactive. Nothing was taken out"
+    assert fake.calls() == []
+
+
 def test_a_whole_member_that_is_not_the_good_drives_stops_the_run(fake):
     shown = plan(fake)
     shown["steps"][0].update(good_member="vdb4", member="vda4")

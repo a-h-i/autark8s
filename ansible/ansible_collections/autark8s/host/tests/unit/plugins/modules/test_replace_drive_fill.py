@@ -105,6 +105,12 @@ def test_scenario_6_a_used_drive_whose_array_never_started_is_erased_too(server)
     assert server.writes == ALL[1:]
 
 
+def test_an_array_of_the_system_that_went_inactive_since_it_was_shown_stops_before_any_write(server):
+    server.before[2] = lambda: server.fake.not_started("md125")
+    assert "md125 is not running: it is inactive" in server.stopped(server.shown())
+    assert server.writes == []
+
+
 def test_scenario_9_given_again_it_does_nothing(server):
     server.fill(server.shown())
     server.writes.clear()

@@ -30,11 +30,22 @@ def why_not(reading, drives, good, new):
             f"On the server, run udevadm trigger --settle /dev/{good_disk['name']}*, then give the same command again"
         ]
     return (
-        _elsewhere(reading, drives, good_disk, disk)
+        not_started(reading, [good_disk])
+        or _elsewhere(reading, drives, good_disk, disk)
         or _still_a_member(reading, good_disk, disk, new)
         or _too_small(good_disk, disk, new)
         or _in_use(reading, disk, new, set_aside(reading, good_disk, disk, new))
     )
+
+
+def not_started(reading, disks):
+    """Refuses while the kernel has not started an array on these drives: it says nothing of that array's copies."""
+    parts = [part for disk in disks for part in _parts(disk)]
+    return [
+        f"{name} is not running: it is inactive"
+        for name, array in reading["arrays"].items()
+        if array["state"] == "inactive" and any(member in parts for member in array["members"])
+    ]
 
 
 def table(good_disk, new):
