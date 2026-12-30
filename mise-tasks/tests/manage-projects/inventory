@@ -278,7 +278,7 @@ PLAY
 @test "generated inventory fails for a template in a setting, and runs nothing" {
   mkdir "$BATS_TEST_TMPDIR/ran"
   while IFS='|' read -r field text; do
-    printf "$text" "$(lookup value)" >"$fx/autark8s.yaml"
+    echo "${text/VALUE/"$(lookup value)"}" >"$fx/autark8s.yaml"
     run generated_inventory
     [ "$status" -ne 0 ]
     [[ "$output" == *"$field"* ]] || {
@@ -286,10 +286,10 @@ PLAY
       false
     }
   done <<'SETTINGS'
-admins|admins: { "%s": {} }\n
-ssh_key|admins: { ada: { ssh_key: "%s" } }\n
-dns.infra.zone|observability: { ingest: { cluster: mon } }\ndns: { infra: { zone: "%s" } }\n
-primary|dns: { default: { host: { primary: "%s", secondary: 192.0.2.9 } } }\n
+admins|admins: { "VALUE": {} }
+ssh_key|admins: { ada: { ssh_key: "VALUE" } }
+dns.infra.zone|{ observability: { ingest: { cluster: mon } }, dns: { infra: { zone: "VALUE" } } }
+primary|dns: { default: { host: { primary: "VALUE", secondary: 192.0.2.9 } } }
 SETTINGS
   [ -z "$(ls "$BATS_TEST_TMPDIR/ran")" ]
 }
