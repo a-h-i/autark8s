@@ -84,7 +84,9 @@ observability:
 | `{ url: <url> }`                  | `<url>`, outside the project                                                                      |
 
 - **Without the key the project has no ingest,** and no cluster and no host runs Alloy. A host follows at its next `autark8s host configure`.
+- **`cluster`** is [a cluster's name](topology.md): lower-case letters, digits and dashes, starting with a letter. It is also a part of the address, so it has at most 63 characters and doesn't end in a dash.
 - **The named cluster need not exist yet.** The others send to an address that is not up, and keep trying.
+- **`autark8s observability set` states the whole ingest.** To keep an explicit ingest URL, pass it again with `--url <url>`.
 - **`url`** is `https://<host>` or `https://<host>/<path>`, with no port, query or trailing slash.
 - **What each cluster runs of Alloy** follows from this key, from the cluster's [`telemetry.signals`](topology.md#telemetrysignals-what-a-cluster-sends) and from its credential ([Observability](../capabilities/observability.md#6-what-sends-to-the-ingest)). After an edit by hand, run `autark8s cluster sync <cluster>` for each cluster: the `cluster-files` check names those that are behind.
 - **`autark8s observability unset`** takes the key out, and the clusters' Alloy with it. A host goes on sending until its next `autark8s host configure`.
@@ -120,4 +122,4 @@ Optional. Default OpenTofu remote state backend used by `autark8s cluster add` w
 
 ## `admins` and `clusters`
 
-Managed by `autark8s admin add` and `autark8s cluster add`. They record each admin's SSH and age public keys and each cluster's age public key; `autark8s secret sync` regenerates `.sops.yaml` from them ([Secrets](../concepts/secrets.md)).
+Managed by `autark8s admin add` and `autark8s cluster add`. They record each admin's SSH and age public keys and each cluster's age public key; `autark8s secret sync` regenerates `.sops.yaml` from them ([Secrets](../concepts/secrets.md)). Each key under `clusters` is a cluster's name: lower-case letters, digits and dashes, starting with a letter.
