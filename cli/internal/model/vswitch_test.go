@@ -312,6 +312,7 @@ func TestAnAddressTheSchemaRefusesIsNotPrinted(t *testing.T) {
 		{address: `{ ip: "192.0.2.3\nnext: x", prefix: 32 }`},
 		{address: `{ ip: "192.0.2.3", prefix: 33 }`},
 		{address: `{ ip: "192.0.2.3", prefix: 32.5 }`},
+		{address: `{ ip: "fe80::1%\e[2J", prefix: 32 }`},
 		{address: `{ ip: "0.0.0.0", prefix: 0 }`, taken: true},
 	} {
 		raw := withProduction(c.address)
