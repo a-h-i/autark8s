@@ -32,8 +32,8 @@ type Patch struct {
 	File    string
 	Release string
 
-	// named says that the patch names the release itself: Kustomize refuses it where there is none.
-	named bool
+	// sure says that the patch is of the platform's release: it names it, where LGTM is built. Kustomize refuses it where there is none.
+	sure  bool
 	merge map[string]any
 	ops   []Operation
 }
@@ -56,6 +56,7 @@ func Read(root, cluster, derived string) ([]Patch, error) {
 	}
 	// A folder that takes another in patches what the other built.
 	slices.SortStableFunc(folders, func(a, b string) int { return strings.Count(b, "/") - strings.Count(a, "/") })
+	lgtm := filepath.Dir(filepath.Join(root, derived)) + string(filepath.Separator)
 	var out []Patch
 	for _, folder := range folders {
 		if folder == filepath.Join(root, derived) {
@@ -96,18 +97,21 @@ func Read(root, cluster, derived string) ([]Patch, error) {
 			if err != nil {
 				return nil, err
 			}
-			out = append(out, p.ofStores(filepath.ToSlash(rel), text)...)
+			for _, patch := range p.ofStores(filepath.ToSlash(rel), text) {
+				patch.sure = p.Target == nil && strings.HasPrefix(lgtm, folder+string(filepath.Separator))
+				out = append(out, patch)
+			}
 		}
 	}
 	return ofKeptStores(out), nil
 }
 
 // ofKeptStores are the patches without those of a store that one of them deletes: it keeps no telemetry. A patch with a target may
-// match no store, so it deletes none for sure.
+// match no store, and one in a folder beside LGTM's is of another release.
 func ofKeptStores(patches []Patch) []Patch {
 	var deleted []string
 	for _, p := range patches {
-		if p.named && p.merge["$patch"] == "delete" {
+		if p.sure && p.merge["$patch"] == "delete" {
 			deleted = append(deleted, p.Release)
 		}
 	}
@@ -135,7 +139,7 @@ func (p listedPatch) ofStores(file string, text []byte) []Patch {
 		if err := decoder.Decode(&doc); err != nil {
 			return out
 		}
-		patch := Patch{File: file, named: p.Target == nil}
+		patch := Patch{File: file}
 		var of target
 		if p.Target != nil {
 			of = *p.Target

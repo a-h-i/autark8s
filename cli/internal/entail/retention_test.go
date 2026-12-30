@@ -25,6 +25,24 @@ const (
 	clusterFile = "topology/clusters/t.yaml"
 )
 
+// A folder beside LGTM's deletes a release of its own, not the platform's.
+func TestADeletionInAFolderBesideLGTMLeavesTheStoreToBeChecked(t *testing.T) {
+	const release = "kind: HelmRelease\nmetadata: { name: loki }\n"
+	root := withLGTM(t, "", "")
+	write(t, root, "kubernetes/t/apps/kustomization.yaml", "kind: Kustomization\nresources: [lgtm, other]\n")
+	write(t, root, "kubernetes/t/apps/other/kustomization.yaml", "kind: Kustomization\nresources: [loki.yaml]\npatches: [{ path: gone.yaml }]\n")
+	write(t, root, "kubernetes/t/apps/other/gone.yaml", release+"$patch: delete\n")
+	write(t, root, lgtmOfT+"mine.yaml", release+"spec: { valuesFrom: null }\n")
+	write(t, root, lgtmOfT+"kustomization.yaml", "kind: Kustomization\nresources: [../../../autark8s/apps/lgtm]\npatches: [{ path: mine.yaml }]\n")
+	if _, err := For(root, "t", nil); err == nil || !strings.Contains(err.Error(), lgtmOfT+"mine.yaml takes the ConfigMap loki-retention out") {
+		t.Errorf("refused with %v", err)
+	}
+	write(t, root, lgtmOfT+"mine.yaml", release+"$patch: delete\n")
+	if _, err := For(root, "t", nil); err != nil {
+		t.Errorf("the store deleted where it is built: %v", err)
+	}
+}
+
 // withLGTM is a project whose cluster t runs LGTM and sends logs to an ingest outside the project. The cluster and the project state
 // the retention, in braces, each unless empty.
 func withLGTM(t *testing.T, own, project string) string {
