@@ -945,6 +945,20 @@ stopped() {
   done
 }
 
+@test "a command over its limit is stopped with all it started, names it, and stores no pass" {
+  task '"data/one"' 'cat data/one; bash -c "trap : TERM; echo \$\$ >\"$PIDS\"; while :; do sleep 0.1; done"; echo went-on'
+  export PIDS=$BATS_TEST_TMPDIR/pids
+  for traced in 1 ''; do
+    TRACED=$traced TRACED_LIMIT=2 one
+    [ "$status" -ne 0 ]
+    [[ $output == *"stopped after 2 seconds"*"trap : TERM"* ]]
+    [[ $output != *went-on* && $output != *"once more"* ]]
+    run ! kill -0 "$(cat "$PIDS")"
+  done
+  TRACED_LIMIT=2 one
+  ran
+}
+
 @test "a stopped run fails, also when its command then ends well, stores no pass and removes what it left" {
   leaves "trap 'exit 0' INT TERM
 touch '$BATS_TEST_TMPDIR/up'
