@@ -131,12 +131,15 @@ func TestServiceLogs(t *testing.T) {
 			}
 			t.Setenv("PATH", dir)
 			requests := fakeEngine(t, answer(protocol.Service{Unit: "example.service", State: state}))
-			status, out, stderr := cli("service", "logs", "dns", "--namespace", "dev", "-f")
-			if status != 0 || stderr != "" || out != "-f --user --user-unit=example.service --no-pager -n 100\nfailed\n" {
-				t.Fatalf("exit %d, output %q, error %q", status, out, stderr)
-			}
-			if len(*requests) != 1 || (*requests)[0].path != "/v1/namespaces/dev/services/dns" {
-				t.Fatalf("requests %v", *requests)
+			for _, flag := range []string{"--namespace", "-n"} {
+				*requests = nil
+				status, out, stderr := cli("service", "logs", "dns", flag, "dev", "-f")
+				if status != 0 || stderr != "" || out != "-f --user --user-unit=example.service --no-pager -n 100\nfailed\n" {
+					t.Fatalf("%s: exit %d, output %q, error %q", flag, status, out, stderr)
+				}
+				if len(*requests) != 1 || (*requests)[0].path != "/v1/namespaces/dev/services/dns" {
+					t.Fatalf("%s: requests %v", flag, *requests)
+				}
 			}
 		})
 	}

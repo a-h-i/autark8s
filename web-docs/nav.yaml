@@ -193,7 +193,6 @@ sections:
           - glob: design/requirements/*.md
 exclude:
   - docs/contributing/**
-  - docs/runbooks/recreate-a-cluster.md
   - docs/runbooks/recreate-a-host.md
   - docs/procedures/restore-openbao.md
   - docs/releases/**

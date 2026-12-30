@@ -7,6 +7,7 @@
 # and makes the cluster usable again from the project alone, with the commands of docs/runbooks/recover-every-control-plane-without-a-snapshot.md,
 # in the run's copy. Each runbook command runs as the adopter (e2e_runbook) and is printed first, so a step's log shows the commands
 # in the order the page gives them. What the cluster held only in etcd is read afterwards, not assumed.
+# With --one-left the second control plane by name is left with an empty or a broken etcd, and the commands of docs/runbooks/recreate-a-cluster.md come first.
 
 # shellcheck disable=SC2034
 e2e_rebuild_names() {
@@ -14,6 +15,10 @@ e2e_rebuild_names() {
   B_CLUSTER=small B_CP_IP=10.32.1.10 B_WORKER_IP=10.32.1.11
   B_CLAIM=e2e-rebuild-claim B_FILE_VALUE=e2e-rebuild-file B_SECRET=e2e-rebuild-secret B_SECRET_VALUE=e2e-rebuild-value
   B_CERT=e2e-rebuild-cert B_ISSUER=e2e-rebuild-issuer
+  B_LOST=("${E2E_CPS[@]}") B_LOST_HOSTS=("${E2E_CP_HOSTS[@]}")
+  if [[ -n ${E2E_ONE_LEFT:-} ]]; then
+    B_CP_IP=10.32.1.12 B_LOST=(small-cp-1 small-cp-3) B_LOST_HOSTS=(small-host small-host-3)
+  fi
 }
 
 # What the cluster holds only in etcd, and a volume claim whose data is on the worker's disk.
@@ -78,13 +83,64 @@ YAML
 }
 
 e2e_rebuild_destroy() {
+  local -a E2E_CPS=("${B_LOST[@]}") E2E_CP_HOSTS=("${B_LOST_HOSTS[@]}")
   e2e_lose_cps
   rm -f "$TALOSCONFIG"
   e2e_runbook 'export TALOSCONFIG="$(autark8s cluster talosconfig '"$B_CLUSTER"')"'
   [[ -s $TALOSCONFIG ]] || e2e_fail down "cluster talosconfig did not make the talosconfig the run uses"
 }
 
+# The start of etcd's file is overwritten on the disk of the control plane that is left, and etcd can't open it.
+e2e_rebuild_spoil() {
+  e2e_select_host small-host-2
+  e2e_host_ssh 'set -e
+virsh destroy small-cp-2
+disk=$(virsh vol-path small-cp-2-system --pool vms)
+start=$(sfdisk -d "$disk" | sed -n "s/.*start= *\([0-9]*\),.*name=\"EPHEMERAL\".*/\1/p")
+mount -o "loop,offset=$((start * 512))" "$disk" /mnt
+dd if=/dev/zero of=/mnt/lib/etcd/member/snap/db bs=4096 count=64 conv=notrunc
+umount /mnt
+virsh start small-cp-2'
+}
+
+# e2e_etcd_cannot_start <service etcd>: "etcd can't start" of docs/troubleshooting/control-plane-failed.md.
+e2e_etcd_cannot_start() {
+  local state
+  state=$(awk '$1 == "STATE" { print $2 }' <<<"$1")
+  [[ $state == Failed || ($state == Waiting && $1 == *'going to restart forever'*) ]]
+}
+
+e2e_rebuild_cannot_start() {
+  e2e_etcd_cannot_start "$(e2e_adopter timeout 20 talosctl -n "$B_CP_IP" service etcd 2>&1)"
+}
+
+# docs/runbooks/recreate-a-cluster.md up to its wipe, on a control plane whose etcd the run emptied or broke.
+e2e_rebuild_left() {
+  local wipe="talosctl -n $B_CP_IP reset --graceful=false --reboot --system-labels-to-wipe=EPHEMERAL" goes_on=e2e_rebuild_cannot_start file
+  [[ $E2E_ONE_LEFT == broken ]] || goes_on="e2e_etcd_waits $B_CP_IP"
+  if ! e2e_broken rebuild:left; then
+    if [[ $E2E_ONE_LEFT == broken ]]; then e2e_rebuild_spoil; else e2e_adopter bash -c "$wipe"; fi
+  fi
+  # shellcheck disable=SC2086 # The words are a command and its argument.
+  e2e_wait 180 $goes_on || e2e_fail left "the page sends the reader back before the wipe: etcd is not $E2E_ONE_LEFT: $(e2e_etcd_shown "$B_CP_IP")"
+  e2e_runbook "talosctl -n $B_CP_IP service etcd" || true
+  e2e_runbook "talosctl -n $B_CP_IP get etcdmembershipstatus" || true
+  if [[ $E2E_ONE_LEFT == broken ]]; then
+    sleep 60
+    e2e_wait 30 e2e_rebuild_cannot_start || e2e_fail left "etcd can start after all, a minute later"
+    e2e_runbook "talosctl -n $B_CP_IP logs etcd" | tail -n 5
+    e2e_runbook 'folder="$(autark8s cluster runtime-folder small)" &&
+  talosctl -n '"$B_CP_IP"' cp /var/lib/etcd/member/snap/db "$folder" &&
+  ls -l "$folder/db"'
+    file=$(e2e_adopter autark8s cluster runtime-folder small)/db
+    [[ -s $file ]] || e2e_fail left "etcd's file was not saved"
+  fi
+  e2e_runbook "$wipe"
+  e2e_wait 300 e2e_etcd_waits "$B_CP_IP" || e2e_fail left "etcd must wait without data after the wipe: $(e2e_etcd_shown "$B_CP_IP")"
+}
+
 e2e_rebuild_sync_dry() {
+  local -a E2E_CPS=("${B_LOST[@]}") E2E_CP_HOSTS=("${B_LOST_HOSTS[@]}")
   e2e_lost_cps_plan "$E2E_WORK/sync-rebuild.log"
 }
 
@@ -203,6 +259,7 @@ e2e_rebuild_stage() {
   TALOSCONFIG=$(e2e_adopter autark8s cluster talosconfig "$B_CLUSTER")
   e2e_step rebuild-before "$E2E_WORK/rebuild-before.log" e2e_rebuild_before
   e2e_step rebuild-destroy "$E2E_WORK/rebuild-destroy.log" e2e_rebuild_destroy
+  [[ -z ${E2E_ONE_LEFT:-} ]] || e2e_step rebuild-left "$E2E_WORK/rebuild-left.log" e2e_rebuild_left
   e2e_step rebuild-sync-dry "$E2E_WORK/rebuild-sync-dry.log" e2e_rebuild_sync_dry
   cat "$E2E_WORK/rebuild-sync-dry.log" >&2
   e2e_step rebuild-sync-apply "$E2E_WORK/rebuild-sync-apply.log" e2e_rebuild_sync_apply

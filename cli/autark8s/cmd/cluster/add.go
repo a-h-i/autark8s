@@ -161,6 +161,7 @@ func printAdded(cmd *cobra.Command, root string, c project.NewCluster, added pro
 	fmt.Fprintf(out, "  add this public key to the project's Git repository as a read-only deploy key named flux-%s:\n    %s\n", name, added.DeployKey)
 	fmt.Fprintf(out, "  once its hosts are installed, configure them, which makes the cluster's bridge: autark8s host configure %s\n", strings.Join(c.Topology.Hosts, " "))
 	lines := append(report.Alloy(name, files.Alloy), report.Passwords(files.Passwords)...)
+	lines = append(lines, report.Tenants(files.Tenants)...)
 	if line := report.Resent(files.Resent); line != "" {
 		lines = append(lines, line)
 	}

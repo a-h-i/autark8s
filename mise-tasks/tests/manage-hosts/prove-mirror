@@ -637,6 +637,7 @@ STUB
 }
 
 # on_the_host: the stub ssh runs what it is sent, on drives made of files, and answers with what that says of the core images.
+# The arguments of each command that would read a drive are in $DISKS/asked.
 on_the_host() {
   local d
   export DISKS=$BATS_TEST_TMPDIR/disks
@@ -649,11 +650,14 @@ on_the_host() {
   ln -s ../../sda "$DISKS/dev/disk/by-id/$h1"
   ln -s ../../sdb "$DISKS/dev/disk/by-id/$h2"
   mkdir "$bin/host"
-  printf '#!/bin/sh\nfor d; do :; done\necho "${d##*/}4 21686148-6449-6e6f-744e-656564454649"\n' >"$bin/host/lsblk"
-  for d in findmnt pvs udevadm systemctl; do printf '#!/bin/sh\n' >"$bin/host/$d"; done
+  printf '#!/bin/sh\necho "lsblk $*" >>"$DISKS/asked"\nfor d; do :; done\necho "${d##*/}4 21686148-6449-6e6f-744e-656564454649"\n' >"$bin/host/lsblk"
+  for d in findmnt udevadm systemctl; do printf '#!/bin/sh\n' >"$bin/host/$d"; done
+  printf '#!/bin/sh\necho "pvs $*" >>"$DISKS/asked"\n' >"$bin/host/pvs"
+  printf '#!/bin/sh\necho "od $*" >>"$DISKS/asked"\nexec %s "$@"\n' "$(command -v od)" >"$bin/host/od"
   # What a failing read hands on: SHORT names the read of a core image that ends early, counted from 1.
   cat >"$bin/host/dd" <<STUB
 #!/bin/bash
+echo "dd \$*" >>"\$DISKS/asked"
 if [[ " \$* " == *" skip=1 "* ]]; then
   n=\$((\$(cat "\$DISKS/reads" 2>/dev/null || echo 0) + 1)); echo "\$n" >"\$DISKS/reads"
   [[ \$n != "\${SHORT:-}" ]] || set -- "\${@/count=*/count=8}"
@@ -697,6 +701,21 @@ STUB
       echo "$output"; return 1
     }
   done
+}
+
+@test "--degraded reads nothing of the drive that was named, and LVM looks only at what sits on the other" {
+  on_the_host
+  local block=$DISKS/sys/class/block drive
+  mkdir -p "$block/sda/sda5" "$block/sda5/holders/md127" "$block/sdb/sdb5" "$block/sdb5/holders/md127" "$block/sdb/sdb6" "$block/sdb6/holders/md9"
+  without_drive "$h2" sdb
+  run autark8s host prove mirror mirror-a --degraded "$h2"
+  [ "$status" -eq 0 ] || {
+    echo "$output"; return 1
+  }
+  for drive in dd od lsblk; do grep -q "^$drive .*/dev/sda" "$DISKS/asked"; done
+  if grep -e /dev/sdb -e "$h2" "$DISKS/asked"; then return 1; fi
+  grep -q '^pvs --devices /dev/md127 ' "$DISKS/asked"
+  if grep '^pvs' "$DISKS/asked" | grep -v '^pvs --devices /dev/md127 '; then return 1; fi
 }
 
 @test "sends one ssh, unshared, with read commands only" {

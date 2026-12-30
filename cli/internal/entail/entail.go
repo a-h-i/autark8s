@@ -77,6 +77,8 @@ type Plan struct {
 	Alloy Alloy
 	// Passwords is what to say of the passwords of the ingest's writers.
 	Passwords Passwords
+	// Tenants is what to say of the ingest's tenants.
+	Tenants Tenants
 	// Resent are the credentials the plan sends to an address the shared settings do not have yet.
 	Resent Resent
 
@@ -85,6 +87,8 @@ type Plan struct {
 	ingest    project.Ingest
 	tsig      tsig
 	passwords passwords
+	// changed is the topology of the plan's cluster, as it will be.
+	changed topology.Cluster
 	// sends is the cluster, when it sends to the project's own ingest with a password.
 	sends []writer
 	// lists are the entries each of the cluster's own kustomizations lacks, by file.
@@ -180,61 +184,68 @@ func ForTopology(root, cluster string, raw []byte, dns []DNSProvider) (Plan, err
 }
 
 func forCluster(root, cluster string, c topology.Cluster, dns []DNSProvider, ingest project.Ingest) (Plan, error) {
-	p := Plan{root: root, cluster: cluster, ingest: ingest, lists: map[string][]kustomization.Entry{}}
+	p := Plan{root: root, cluster: cluster, ingest: ingest}
+	return p, p.planCluster(c, dns)
+}
+
+// planCluster plans every file of the plan's cluster, whose topology is c, and the tenants of the project's ingest.
+func (p *Plan) planCluster(c topology.Cluster, dns []DNSProvider) error {
+	root, cluster, ingest := p.root, p.cluster, p.ingest
+	p.lists, p.changed = map[string][]kustomization.Entry{}, c
 	folder := filepath.ToSlash(topology.KubernetesDir("", cluster))
 	controllers := path.Join(folder, "controllers")
 	own := path.Join(controllers, "kustomization.yaml")
 	if err := p.compareList(own); err != nil {
-		return p, err
+		return err
 	}
 	configs := path.Join(folder, "configs")
 	ownConfigs := path.Join(configs, "kustomization.yaml")
 	d, err := readDomain(root, c)
 	if err != nil {
-		return p, err
+		return err
 	}
 	if err := p.refuseLegacyDNS(cluster, own, ownConfigs); err != nil {
-		return p, err
+		return err
 	}
 	if err := p.refuseSelfSignedComponent(cluster, ownConfigs); err != nil {
-		return p, err
+		return err
 	}
 	selectedACME, selfSigned, err := selectIssuers(cluster, c, d.certs)
 	if err != nil {
-		return p, err
+		return err
 	}
 	bridge, err := p.planDNS(controllers, configs, dns, selectedACME, selfSigned)
 	if err != nil {
-		return p, err
+		return err
 	}
 
 	if !ingest.Stated() {
 		if err := refuseNoIngest(root); err != nil {
-			return p, err
+			return err
 		}
 	}
 	url, err := ingest.Address(d.zone)
 	if err != nil {
-		return p, err
+		return err
 	}
 	alloy, err := p.planAlloy(controllers, c, ingest)
 	if err != nil {
-		return p, err
+		return err
 	}
 	blocks, err := topology.AddressBlocks(root, cluster)
 	if err != nil {
-		return p, err
+		return err
 	}
 	disks, err := clusterDisks(root, c)
 	if err != nil {
-		return p, err
+		return err
 	}
 	if err := refuseConflicts(disks); err != nil {
-		return p, err
+		return err
 	}
 	roots, err := trustroots.Read(root)
 	if err != nil {
-		return p, err
+		return err
 	}
 
 	source := "topology/clusters/" + cluster + ".yaml"
@@ -250,32 +261,32 @@ func forCluster(root, cluster string, c topology.Cluster, dns []DNSProvider, ing
 	}
 	files = append(files, dnsFiles(generated, path.Join(configs, Folder), bridge)...)
 	if err := p.removeInstances(generated, bridge.providers); err != nil {
-		return p, err
+		return err
 	}
 	if len(disks) == 0 {
 		if p.RemovesTopoLVM, err = lists(filepath.Join(root, kustomizationFile), "resources", topolvm); err != nil {
-			return p, err
+			return err
 		}
 	}
 	if p.TrustRoots, err = trustRootsAction(filepath.Join(root, kustomizationFile), roots != nil); err != nil {
-		return p, err
+		return err
 	}
 	for _, f := range files {
 		var content []byte
 		if !f.absent {
 			if content, err = render(f.source, f.docs); err != nil {
-				return p, fmt.Errorf("%s: %w", f.path, err)
+				return fmt.Errorf("%s: %w", f.path, err)
 			}
 		}
 		if err := p.compare(f.path, content); err != nil {
-			return p, err
+			return err
 		}
 	}
 	if err := p.compareIngest(url); err != nil {
-		return p, err
+		return err
 	}
 	if err := p.compareRepo(); err != nil {
-		return p, err
+		return err
 	}
 	p.Changes = append(p.Changes, p.tsig.changes()...)
 	for _, file := range slices.Sorted(maps.Keys(p.lists)) {
@@ -283,10 +294,10 @@ func forCluster(root, cluster string, c topology.Cluster, dns []DNSProvider, ing
 	}
 	for _, layer := range []string{"apps", "controllers"} {
 		if err := p.compareCallers(folder, layer, roots != nil); err != nil {
-			return p, err
+			return err
 		}
 	}
-	return p, nil
+	return p.planTenants(c)
 }
 
 func exists(path string) bool {

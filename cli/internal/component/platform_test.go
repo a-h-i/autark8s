@@ -59,7 +59,7 @@ func platformPaths(t *testing.T, c component.Component) []string {
 		paths = append(paths, path.Join("cluster", f))
 	}
 	for _, s := range c.Starters {
-		files, err := s.Files(component.Project{Cluster: cluster, Clusters: []string{cluster}})
+		files, err := s.Files(component.Project{Cluster: cluster})
 		if err != nil {
 			t.Fatalf("%s: %v", c.Name, err)
 		}

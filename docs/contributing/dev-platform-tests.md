@@ -86,21 +86,24 @@ It judges what `cluster` judges, with three control planes and the worker Ready,
 
 ### The `upgrade` stage
 
-`tests/e2e/run upgrade` builds the three control planes of `cluster-3-cp` at Kubernetes v1.37.3, sets v1.37.4 in the copy and judges [`autark8s cluster upgrade`](../procedures/upgrade-kubernetes.md) ([upgrade.sh](../../tests/e2e/upgrade.sh)). Use it for a change to the command, to what `cluster sync` does with `kubernetes_version` or holds of the version skew policy, or to the pinned `talosctl`. It needs what `cluster-3-cp` needs. Allow about an hour: the cluster stage takes about 30 minutes.
+`tests/e2e/run upgrade` builds the three control planes of `cluster-3-cp` at Kubernetes v1.36.8, takes them to v1.37.3 with `cluster sync` and a patch of every node, then to v1.37.4 with [`autark8s cluster upgrade`](../procedures/upgrade-kubernetes.md) ([upgrade.sh](../../tests/e2e/upgrade.sh)). Use it for a change to either command, to what `cluster sync` does with `kubernetes_version` or holds of the version skew policy, or to the pinned `talosctl`. It needs what `cluster-3-cp` needs. Allow about an hour: the cluster stage takes about 30 minutes.
 
 The judgements run in the order of the table. Each step's output is in its log.
 
-| `--break`   | What passes                                                                                                       | What the break changes                   |
-| ----------- | ----------------------------------------------------------------------------------------------------------------- | ---------------------------------------- |
-| `sync`      | A sync with the new version succeeds, every node runs the old one and no component restarts.                      | Restarts the worker's kubelet.           |
-| `skew`      | A dry run with a patch of every node names the four nodes it moves, one with the file on v1.36.8 is refused.      | Leaves the patch out.                    |
-| `dryrun`    | Without `--apply`, the command shows each component's change on each node, names `--apply`, and every node stays. | Passes `--apply`.                        |
-| `interrupt` | Interrupted after the first API server, it fails, lists what it finished on each node and leaves no `talosctl`.   | Doesn't interrupt.                       |
-| `resume`    | The next run succeeds, confirms the nodes, names `cluster sync`, and everything runs v1.37.4.                     | Skips the second run.                    |
-| `again`     | A run with nothing left to do shows no `update` line and restarts nothing.                                        | Sets the old version in the copy's file. |
-| `settled`   | A sync then says `small matches its topology: nothing changed`.                                                   | Changes the worker's vCPUs in the copy.  |
+| `--break`   | What passes                                                                                                                              | What the break changes                   |
+| ----------- | ---------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------- |
+| `preview`   | A sync without `--apply` shows the plan and the dry run, no component restarts and no node has the patch.                                | Passes `--apply`.                        |
+| `cutoff`    | A sync interrupted after the first API server fails, lists what it finished, applies no patch and leaves no `talosctl`.                  | Doesn't interrupt.                       |
+| `carried`   | The next sync upgrades the rest and applies the patch: everything runs v1.37.3 and every node has it.                                    | Skips the second sync.                   |
+| `sync`      | With v1.37.4 in the file, a sync without `--apply` shows the upgrade it would run, and no component restarts.                            | Restarts the worker's kubelet.           |
+| `skew`      | A dry run with a patch of every node names the four nodes it moves, one with the file on v1.36.8 is refused.                             | Leaves the patch out.                    |
+| `dryrun`    | Without `--apply`, the command shows each component's change on each node, names `--apply`, and every node stays.                        | Passes `--apply`.                        |
+| `interrupt` | Interrupted after the first API server, it fails, lists what it finished on each node and leaves no `talosctl`.                          | Doesn't interrupt.                       |
+| `resume`    | The next run succeeds, confirms the nodes, names `cluster sync`, and everything runs v1.37.4.                                            | Skips the second run.                    |
+| `again`     | A run with nothing left to do shows no `update` line and restarts nothing.                                                               | Sets the old version in the copy's file. |
+| `settled`   | A sync writes the version to the config ISOs and restarts no component, and the next says `small matches its topology: nothing changed`. | Changes the worker's vCPUs in the copy.  |
 
-It doesn't show a kubelet that does not come back, which the CLI's tests stand in for, a minor upgrade, a single control plane, or the plan of a sync that follows the upgrade in the page's order. Of what `cluster sync` holds it shows the line within a minor and the refusal of a changed machine config across one, both as dry runs: not the sync of a yes or a no, a node added or made again, or a node that does not answer. No live stage shows that a machine config change after an upgrade keeps the new version.
+It doesn't show a kubelet that does not come back, a lost node, or etcd without quorum, which the CLI's tests stand in for, a single control plane, a sync with a yes typed at a terminal, or a node added or made again.
 
 ### The `move` stage
 
@@ -308,6 +311,8 @@ The stage runs each runbook command as the adopter and prints it first. Before t
 
 **With `--three`** the cluster has three control planes on three hosts, as `lost3` has, and loses all of them. The first by name is bootstrapped, and the others join it. It needs 34 GiB. The same judgements hold for every control plane, and one is added, with its own break: `join` passes when etcd has a voting member on each control plane, and each answers and names one leader; the break pauses the third control plane's VM.
 
+**With `--three --one-left empty` or `broken`** two of the three are lost, `small-cp-1` and `small-cp-3`. The run empties the etcd of `small-cp-2`, or overwrites the start of its file on the VM's disk. The commands of [recreating a cluster](../runbooks/recreate-a-cluster.md) come first: they save the file of a broken etcd and wipe that control plane, and the stage goes on at the runbook's sync, which makes the lost ones again. The one that is left is bootstrapped. The judgements of `--three` hold, and one is added: `left` passes when the page's commands show an etcd that has no data or can't start, the file is saved where there is one, and etcd waits after the wipe. Its break leaves etcd as it was. Only `broken` shows that the page's wipe does something: with `empty`, etcd waits before it too. No run shows an etcd that says `Failed`.
+
 ### The `deadhost` stages
 
 Three stages cut a server's power for good and bring its cluster back on the hosts that are left, by the commands of [the page](../runbooks/remove-a-host-that-is-gone-for-good.md) and, where the only control plane was on it, of the recovery page it leads to. Each runs `cluster` first and needs what `cluster` needs.
@@ -390,7 +395,7 @@ It makes one server of 32 GiB, the quickstart's size, so it needs 34 GiB of avai
 
 ### The `full` stage
 
-`tests/e2e/run full` brings up a cluster with everything a real project has, and is the stage to add a judgement to when it needs more than `cluster` gives. Use it for a change to certificates, the shared Gateway, the observability stack, or what a cluster's or a host's Alloy sends. Allow about 40 minutes.
+`tests/e2e/run full` brings up a cluster with everything a real project has, and is the stage to add a judgement to when it needs more than `cluster` gives. Use it for a change to certificates, the shared Gateway, the observability stack, or what a cluster's or a host's Alloy sends. Allow about 65 minutes.
 
 It takes the project of `init` and adds to it, before the bootstrap:
 
@@ -400,15 +405,16 @@ It takes the project of `init` and adds to it, before the bootstrap:
 
 After the cluster stage's steps and judgements it follows [Observability](../capabilities/observability.md): three buckets in the namespace's S3 service, the cluster as the project's ingest, `app:lgtm`, its Secrets, sign-in through the namespace's OIDC service, and alerts to a receiver in the cluster. The commands make the hosts' password and the ingest's list of users. The cluster sends all four signals.
 
-| `--break`       | What passes                                                                                                                                                                                    | What the break changes                                  |
-| --------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------- |
-| `certificates`  | `adi-bridge` runs, the issuer is the namespace's ACME service by DNS-01 and is Ready, and the ingest's and Grafana's names have the cluster's address and a certificate below the user's root. | Stops the ACME service before the certificates' orders. |
-| `ingest`        | The stack is Ready with every pod of it, and the ingest refuses a wrong password and keeps a line written with the hosts' own.                                                                 | Writes with another password.                           |
-| `cluster-sends` | Something new of the cluster's metrics, logs and audit log arrives, and a pod's trace.                                                                                                         | Takes Alloy off the nodes.                              |
-| `alerts`        | An alert of the cluster's, one of Loki's ruler and one of the hosts' reach their tenant's receiver, and `Watchdog` the dead man's switch.                                                      | Takes away Alertmanager's egress.                       |
-| `sign-in`       | A user of the group `admin` signs in to Grafana and sees the cluster's metrics, logs and trace. A user of neither group doesn't get in.                                                        | Signs in the user of neither group.                     |
-| `host-sends`    | Nothing of the host is there until `host configure` runs with the ingest stated; then its metrics and log lines arrive.                                                                        | Stops the host's Alloy.                                 |
-| `host-stops`    | After `observability unset` and `host configure` nothing new of the host arrives, and the cluster's metrics still do.                                                                          | Starts the host's Alloy again.                          |
+| `--break`       | What passes                                                                                                                                                                                                           | What the break changes                                  |
+| --------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------- |
+| `certificates`  | `adi-bridge` runs, the issuer is the namespace's ACME service by DNS-01 and is Ready, and the ingest's and Grafana's names have the cluster's address and a certificate below the user's root.                        | Stops the ACME service before the certificates' orders. |
+| `ingest`        | The stack is Ready with every pod of it, and the ingest refuses a wrong password and keeps a line written with the hosts' own.                                                                                        | Writes with another password.                           |
+| `cluster-sends` | Something new of the cluster's metrics, logs and audit log arrives, and a pod's trace.                                                                                                                                | Takes Alloy off the nodes.                              |
+| `alerts`        | An alert of the cluster's, one of Loki's ruler and one of the hosts' reach their tenant's receiver, and `Watchdog` the dead man's switch.                                                                             | Takes away Alertmanager's egress.                       |
+| `sign-in`       | A user of the group `admin` signs in to Grafana and sees the cluster's metrics, logs and trace. A user of neither group doesn't get in.                                                                               | Signs in the user of neither group.                     |
+| `tenants`       | A cluster added later is in Grafana with nothing edited at the ingest. Its alert fails nothing without a webhook, and arrives with one. Taken out of the project it leaves Grafana, and the rule it left is reported. | Leaves the derived files out of the push.               |
+| `host-sends`    | Nothing of the host is there until `host configure` runs with the ingest stated; then its metrics and log lines arrive.                                                                                               | Stops the host's Alloy.                                 |
+| `host-stops`    | After `observability unset` and `host configure` nothing new of the host arrives, and the cluster's metrics still do.                                                                                                 | Starts the host's Alloy again.                          |
 
 - **It needs** 34 GiB of available memory and 80 GiB of free disk, and what else `cluster` needs. It makes one server of 32 GiB, with a control plane of 6 GiB and a worker of 16 GiB.
 - **To add a judgement:** a function in [full.sh](../../tests/e2e/full.sh), its step in `e2e_full_stage`, and its `--break` in [run](../../tests/e2e/run). Write it against a cluster kept with `--keep`. `host-stops` stays last, as it leaves the host's Alloy off.
@@ -420,7 +426,7 @@ After the cluster stage's steps and judgements it follows [Observability](../cap
   - the trusted roots for Grafana's sign-in.
 - **It doesn't show:**
   - dashboards: Grafana syncs them from a Git host over HTTPS, and the namespace's Git service is SSH only;
-  - a cluster that sends to another cluster's ingest: this one writes to the stores beside it;
+  - a second cluster's own Alloy: the step `tenants` adds the cluster to the project and never builds it, and writes with its password itself;
   - Radar and OpenBao, which a project adds by choice.
 
 ## 3. A session older than its group

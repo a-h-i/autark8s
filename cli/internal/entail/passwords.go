@@ -44,12 +44,14 @@ type Passwords struct {
 	Unopened []string
 	// ByHand are the clusters whose user is not their name; nothing of theirs is made or changed.
 	ByHand []ByHand
-	// Silent are the clusters whose password is made, and whose alerts the ingest has no Alertmanager config for.
-	Silent []string
 }
 
 // ByHand is a cluster and the user its credential has.
-type ByHand struct{ Cluster, User string }
+type ByHand struct {
+	Cluster, User string
+	// IsTenant says the user is a tenant of the ingest on its own account, which has a config.
+	IsTenant bool
+}
 
 // Resent are the credentials that a new address of the ingest will be sent; the zero value is none.
 type Resent struct {
@@ -121,9 +123,9 @@ func parseSecret(rel string, raw []byte) (secretFile, error) {
 	return s, secrets.OneDocument(rel, raw, &s)
 }
 
-// value is the key's value as the file has it.
+// value is the key's value as the file has it; Kubernetes takes stringData over data, empty or not.
 func (s secretFile) value(key string) string {
-	if v := s.StringData[key]; v != "" {
+	if v, there := s.StringData[key]; there {
 		return v
 	}
 	return s.Data[key]
@@ -224,19 +226,19 @@ func ForHosts(ctx context.Context, env tool.Env) (p Plan, byHand string, err err
 	return p, "", p.bringIn(ctx, env, nil)
 }
 
-// ForReceiver plans the ingest's list for an ingest that has LGTM or is about to get it, from the passwords the writers have.
-func ForReceiver(ctx context.Context, env tool.Env) (Plan, error) {
-	p := Plan{root: env.Root()}
+// ForReceiver plans the files of the ingest's own cluster as if it ran LGTM, with the ingest's list from the passwords the writers
+// have.
+func ForReceiver(ctx context.Context, env tool.Env, ingest project.Ingest, dns []DNSProvider) (Plan, error) {
+	p := Plan{root: env.Root(), cluster: ingest.Cluster, ingest: ingest}
 	p.passwords.receives = true
-	var err error
-	if p.ingest, err = project.ReadIngest(p.root); err != nil {
-		return p, err
-	}
-	writers, err := p.writers()
+	c, err := topology.ReadCluster(p.root, ingest.Cluster)
 	if err != nil {
 		return p, err
 	}
-	return p, p.bringIn(ctx, env, writers)
+	if err := p.planCluster(c, dns); err != nil {
+		return p, err
+	}
+	return p, p.WithIngestList(ctx, env)
 }
 
 // writers are all that send to the project's own ingest with a password: every cluster whose Alloy is derived, and the hosts.
@@ -294,8 +296,7 @@ func (p *Plan) bringIn(ctx context.Context, env tool.Env, bring []writer) error 
 	if err := p.leaveHostsLine(); err != nil {
 		return err
 	}
-	apps := path.Join("kubernetes", p.ingest.Cluster, "apps", "lgtm")
-	list := path.Join(apps, "ingest-htpasswd.sops.yaml")
+	list := path.Join(LGTMFolder(p.ingest.Cluster), "ingest-htpasswd.sops.yaml")
 	there := exists(filepath.Join(p.root, list))
 	if !there {
 		lgtm, err := project.RunsLGTM(p.root, p.ingest.Cluster)
@@ -311,11 +312,6 @@ func (p *Plan) bringIn(ctx context.Context, env tool.Env, bring []writer) error 
 		}
 	}
 	p.Passwords.List = list
-	for _, w := range p.passwords.missing {
-		if !w.isHosts() && !exists(filepath.Join(p.root, apps, "alertmanager", w.user+".yaml")) {
-			p.Passwords.Silent = append(p.Passwords.Silent, w.user)
-		}
-	}
 	return p.planList(ctx, env, list, there, bring)
 }
 
@@ -366,7 +362,11 @@ func (p *Plan) planList(ctx context.Context, env tool.Env, list string, there bo
 		case err != nil:
 			return err
 		case user != w.user:
-			p.keptByHand(w.user, user)
+			tenants, err := ReadTenants(p.root, p.ingest.Cluster, p.changed)
+			if err != nil {
+				return err
+			}
+			p.keptByHand(ByHand{w.user, user, slices.Contains(tenants.All, user)})
 		default:
 			known[w.user] = password
 		}
@@ -466,8 +466,8 @@ func sendsSomewhere(root, cluster string) (bool, error) {
 }
 
 // keptByHand notes, once, a cluster whose credential has another user.
-func (p *Plan) keptByHand(cluster, user string) {
-	if note := (ByHand{cluster, user}); !slices.Contains(p.Passwords.ByHand, note) {
+func (p *Plan) keptByHand(note ByHand) {
+	if !slices.Contains(p.Passwords.ByHand, note) {
 		p.Passwords.ByHand = append(p.Passwords.ByHand, note)
 	}
 }
@@ -520,7 +520,7 @@ func (p *Plan) leaveHostsLine() error {
 		return err
 	}
 	p.passwords.hostsByHand = true
-	p.keptByHand(project.HostsUser, project.HostsUser)
+	p.keptByHand(ByHand{project.HostsUser, project.HostsUser, true})
 	p.Passwords.Made = slices.DeleteFunc(p.Passwords.Made, func(user string) bool { return user == project.HostsUser })
 	return nil
 }

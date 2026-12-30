@@ -1,0 +1,10 @@
+apiVersion: helm.toolkit.fluxcd.io/v2
+kind: HelmRelease
+metadata:
+  name: tempo
+  namespace: lgtm
+spec:
+  values:
+    # The WAL's volume: over a day of traces at production's rate, if the object store is down.
+    persistence:
+      size: 20Gi

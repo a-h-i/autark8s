@@ -17,7 +17,7 @@ You need Fedora, AlmaLinux 10, Debian 13 or Ubuntu 26.04 on `x86_64`, with more 
 
 ```sh
 sudo dnf config-manager addrepo --from-repofile=https://rpm.autark8s.org/fedora/autark8s.repo
-sudo dnf install autark8s-dev bind-utils jq
+sudo dnf install autark8s-dev
 sudo gpasswd -a "$USER" autark8s-dev
 ```
 
@@ -29,7 +29,7 @@ curl -fsSL https://deb.autark8s.org/autark8s.asc | sudo tee /etc/apt/keyrings/au
 . /etc/os-release
 echo "deb [signed-by=/etc/apt/keyrings/autark8s.asc] https://deb.autark8s.org/$ID $VERSION_CODENAME main" | sudo tee /etc/apt/sources.list.d/autark8s.list
 sudo apt update
-sudo apt install autark8s-dev bind9-dnsutils jq
+sudo apt install autark8s-dev
 sudo gpasswd -a "$USER" autark8s-dev
 sudo gpasswd -a "$USER" kvm
 ```
@@ -38,7 +38,7 @@ sudo gpasswd -a "$USER" kvm
 
 ```sh
 sudo dnf config-manager --add-repo https://rpm.autark8s.org/almalinux/autark8s.repo
-sudo dnf install autark8s-dev bind-utils jq
+sudo dnf install autark8s-dev
 sudo gpasswd -a "$USER" autark8s-dev
 sudo systemctl enable --now systemd-resolved
 sudo ln -sf ../run/systemd/resolve/stub-resolv.conf /etc/resolv.conf
@@ -61,40 +61,34 @@ These commands need your public SSH key, `~/.ssh/id_ed25519.pub`. If you don't h
 autark8s-dev namespace ls
 ```
 
-- Expected: no `try`. If it lists one from your own earlier run of this page, go to [If you stop halfway](#if-you-stop-halfway). If it lists any other, stop and leave it alone: the commands below would use it, and the cleanup would delete what is in it.
+- Expected: no `try`. If it lists one from your own earlier run of this page, go to [If you stop halfway](#if-you-stop-halfway) (if no server exists yet, finish the remaining step 2 commands—running `autark8s-dev namespace up try` first if `try` is listed as `creating`—or remove `try` and start step 2 again). If it lists any other, stop and leave it alone: the commands below would use it, and the cleanup would delete what is in it.
+
+This makes the Git repository and the bucket, then the server, from an ordinary Debian image as a rented one would:
 
 ```sh
 autark8s-dev namespace create try --gateway 198.51.100.17/28
-autark8s-dev service start git --namespace try
-autark8s-dev service start s3 --namespace try
-autark8s-dev repo add my-infra --namespace try
-autark8s-dev git-key add me --namespace try --key ~/.ssh/id_ed25519.pub --access write
-autark8s-dev bucket add state --namespace try
+autark8s-dev service start git -n try
+autark8s-dev service start s3 -n try
+autark8s-dev repo add my-infra -n try
+autark8s-dev git-key add me -n try --key ~/.ssh/id_ed25519.pub --access write
+autark8s-dev bucket add state -n try
+autark8s-dev server create -n try --name host-1 --offer cluster --address 198.51.100.21 \
+  --image https://cloud.debian.org/images/cloud/trixie/latest/debian-13-genericcloud-amd64.qcow2
 ```
 
-The server starts from an ordinary Debian image, as a rented one would:
-
-```sh
-curl -fLO https://cloud.debian.org/images/cloud/trixie/latest/debian-13-genericcloud-amd64.qcow2
-echo '{"cpu": "Intel Core i7-6700", "memory_gib": 32, "drives": [{"type": "ssd", "capacity_gib": 120}]}' > server.json
-autark8s-dev server create --namespace try --name host-1 --description server.json \
-  --image debian-13-genericcloud-amd64.qcow2 --address 198.51.100.21 --ssh-key ~/.ssh/id_ed25519.pub
-```
+- Expected: once SSH answers, it prints `ssh root@198.51.100.21`.
 
 ## 3. Follow the quickstart
 
 Follow [the quickstart](../quickstart.md) with the values below. Your domain is `try.u<your user id>.autark8s.internal`. `autark8s-dev namespace ls` prints it, under `SUFFIX`.
 
-| The quickstart asks for             | Use                                                                               |
-| ----------------------------------- | --------------------------------------------------------------------------------- |
-| Your domain                         | the one above                                                                     |
-| The repository's SSH URL            | `ssh://git@198.51.100.17:2222/my-infra.git`                                       |
-| The server's IPv4 address           | `198.51.100.21`                                                                   |
-| The bucket and its region           | `state` and `us-east-1`                                                           |
-| The bucket's endpoint               | `https://s3.<your domain>:9000`                                                   |
-| The bucket's access and secret keys | `Access key` and `Secret key` from `autark8s-dev service show s3 --namespace try` |
+| The quickstart asks for   | Use                                         |
+| ------------------------- | ------------------------------------------- |
+| Your domain               | the one above                               |
+| The repository's SSH URL  | `ssh://git@198.51.100.17:2222/my-infra.git` |
+| The server's IPv4 address | `198.51.100.21`                             |
 
-Three steps differ:
+Four steps differ. Run their commands in your project's folder.
 
 - **In step 1,** when you edit `autark8s.yaml`, also have it use the dev platform's DNS:
 
@@ -106,32 +100,48 @@ Three steps differ:
       cluster: { primary: 198.51.100.17, secondary: 198.51.100.17 }
   ```
 
-- **In step 3.1,** this adds the deploy key, which `cluster add` prints:
+- **In step 3.1,** run this in place of its command. It also adds the deploy key to your repository, which the output of `cluster add` asks you to do:
 
   ```sh
-  echo '<the deploy key>' > deploy-key.pub
-  autark8s-dev git-key add flux-demo --namespace try --key deploy-key.pub --access read
-  rm deploy-key.pub
+  domain="try.u$(id -u).autark8s.internal"
+  autark8s cluster add demo --host host-1 --api-hostname "k8s.demo.$domain" \
+    --state-s3-bucket state --state-s3-endpoint "https://s3.$domain:9000" --state-s3-region us-east-1
+  autark8s-dev git-key add flux-demo -n try --access read \
+    --key <(sops decrypt --extract '["flux_deploy_key_pub_unencrypted"]' talos/demo/bootstrap.sops.yaml)
   ```
 
-- **In step 3.5,** this adds the DNS record:
+  Expected: it ends with a table of keys that lists `flux-demo` with `read`.
+
+- **In place of step 3.2,** this writes the bucket's access key, encrypted:
 
   ```sh
-  autark8s-dev service show dns --namespace try --json | jq -r '
-    "server \(.address | sub(":"; " "))",
-    "key \(.key.algorithm):\(.key.name) \(.key.secret)",
-    "update add k8s.demo.\(.zones[0]). 300 A 198.51.100.21",
-    "send"' | nsupdate
+  (
+    settings="$(autark8s-dev service env s3 -n try)" && eval "$settings" &&
+    printf '"%s"' "$AWS_ACCESS_KEY_ID" |
+      sops set --value-stdin tofu/clusters/demo/backend.sops.yaml '["access_key_id"]' &&
+    printf '"%s"' "$AWS_SECRET_ACCESS_KEY" |
+      sops set --value-stdin tofu/clusters/demo/backend.sops.yaml '["secret_access_key"]'
+  )
+  ```
+
+  Expected: it prints nothing.
+
+- **In place of adding the DNS record at your provider,** run this:
+
+  ```sh
+  autark8s-dev record add k8s.demo 198.51.100.21 -n try
   ```
 
 ### If you stop halfway
 
-The server stops when you restart, or when you log out unless lingering is on (`loginctl enable-linger "$USER"`). `autark8s-dev server ls --namespace try` shows its ID, and this starts it again:
+The server stops when you restart, or when you log out unless lingering is on (`loginctl enable-linger "$USER"`). This starts it again, with the namespace's network and services:
 
 ```sh
-autark8s-dev namespace up try
-autark8s-dev server start <id>
+autark8s-dev server start host-1 -n try
+autark8s-dev status -n try
 ```
+
+- Expected: `host-1` and every service are `running`. For one that is not, `status` says what to run.
 
 Once the quickstart has installed it, also run `autark8s host unlock host-1`.
 

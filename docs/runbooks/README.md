@@ -26,5 +26,6 @@ Don't choose from this list: start at [a control plane has failed](../troublesho
 | [restore-etcd-after-quorum-is-lost.md](restore-etcd-after-quorum-is-lost.md)                           | A control plane that still runs has a working etcd again, and the lost ones are made new beside it |
 | [recover-every-control-plane-with-a-snapshot.md](recover-every-control-plane-with-a-snapshot.md)       | A cluster that lost every control plane has them again, with its last snapshot's state             |
 | [recover-every-control-plane-without-a-snapshot.md](recover-every-control-plane-without-a-snapshot.md) | A cluster that lost every control plane, and has no snapshot, is usable again from the project     |
+| [recreate-a-cluster.md](recreate-a-cluster.md)                                                         | A cluster whose state is lost runs again from the project, and its workers keep their disks        |
 
-> **Disaster-recovery runbooks:** Runbooks for recreating a host, recreating a cluster, and restoring OpenBao exist in the `autark8s` repository as drafts and are withheld from the published docs until each procedure has been verified on a live run.
+> **Disaster-recovery runbooks:** Runbooks for recreating a host and restoring OpenBao exist in the `autark8s` repository as drafts and are withheld from the published docs until each procedure has been verified on a live run.
