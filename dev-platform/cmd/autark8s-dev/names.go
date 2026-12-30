@@ -31,15 +31,12 @@ func validID(kind, id string) bool {
 	return switchID.MatchString(id)
 }
 
+// resourceArguments is how many servers and vSwitches a command names; a sample server of offers is neither.
 func resourceArguments(kind, verb string) int {
-	switch kind + " " + verb {
-	case "vswitch attach", "vswitch detach":
-		return 2
-	case "vswitch show", "vswitch rm", "server show", "server start", "server stop", "server reset", "server rm", "server logs", "server ssh":
-		return 1
-	default:
+	if kind != "server" && kind != "vswitch" || verb == "offers" {
 		return 0
 	}
+	return len(argumentNames[kind+" "+verb])
 }
 
 func addNameFlags(group *cobra.Command) {

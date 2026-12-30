@@ -5,6 +5,8 @@
 package entail
 
 import (
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 )
@@ -16,6 +18,8 @@ func TestAClusterThatAddsToItsAlloyIsSyncedAgain(t *testing.T) {
 		write(t, root, filterFolder+"kustomization.yaml", metricsFilter)
 		if hasCredential {
 			write(t, root, credentialPath, "kind: Secret\n")
+		} else {
+			runsLGTM(t, root)
 		}
 		sync(t, root)
 		if len(alloyOf(t, root)) == 0 {
@@ -33,8 +37,16 @@ func TestTheRefusalToTakeAlloyAwaySaysWhatTheClusterLacks(t *testing.T) {
 		want string
 	}{
 		"its credential": {
-			func(t *testing.T, root string) { state(t, root, "{ url: https://x.example.com }") },
+			func(t *testing.T, root string) {
+				if err := os.Remove(filepath.Join(root, credentialPath)); err != nil {
+					t.Fatal(err)
+				}
+			},
 			"the cluster t adds to Alloy, and it would run none without its credential, " + credentialPath + ": take drop out of " + ownFile + " first",
+		},
+		"LGTM, as the ingest": {
+			func(t *testing.T, root string) { state(t, root, "{ cluster: t }") },
+			"the cluster t adds to Alloy, and it would run none until it runs LGTM, which `autark8s cluster component add t app:lgtm` adds: take drop out of " + ownFile + " first",
 		},
 		"the statement of its signals": {
 			func(t *testing.T, root string) {
@@ -50,7 +62,7 @@ func TestTheRefusalToTakeAlloyAwaySaysWhatTheClusterLacks(t *testing.T) {
 		},
 	} {
 		t.Run(name, func(t *testing.T) {
-			root := withIngest(t, "{ cluster: t }")
+			root := sendingOut(t)
 			write(t, root, ownFile, "kind: Kustomization\ncomponents:\n  - drop\n")
 			write(t, root, filterFolder+"kustomization.yaml", metricsFilter)
 			sync(t, root)

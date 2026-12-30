@@ -7,7 +7,7 @@
 #        tests/e2e/run host [--keep] [--break install|configure|trust|vms]
 #        tests/e2e/run cluster [--keep] [--break nodes|flux|commit|oidc|bundle]
 #        tests/e2e/run cluster-3-cp [--keep] [--break etcd]
-#        tests/e2e/run upgrade [--keep] [--break sync|skew|dryrun|interrupt|resume|again|settled]
+#        tests/e2e/run upgrade [--keep] [--break preview|cutoff|carried|sync|skew|dryrun|interrupt|resume|again|settled]
 #        tests/e2e/run move [--keep] [--break etcd|nodes|flux|api|disk|gone|settled|replace]
 #        tests/e2e/run move3 [--keep] [--break quorum|etcd|nodes|pods|flux|api|disk|gone|settled|replace|newhost]
 #        tests/e2e/run lost3 [--keep] [--break loss|quorum|plan|nodes|pods|flux|settled|cilium]
@@ -15,14 +15,14 @@
 #        tests/e2e/run survivor [--dead moved|dropped|mixed] [--keep] [--break snapshot|gone|recover|object|secret|claim|gap|plan|etcd|pod|settled|dead|dropped]
 #        tests/e2e/run restore [--keep] [--break down|bootstrap|recover|kubelet|nodes|pods|flux|object|marker|secret|mint|nosnapshot|sync]
 #        tests/e2e/run lost [--three [--dead moved]] [--keep] [--break down|bootstrap|recover|kubelet|nodes|pods|scheduling|flux|object|marker|secret|claim|mint|nosnapshot|sync|join|dead]
-#        tests/e2e/run rebuild [--three [--dead moved]] [--keep] [--break down|bootstrap|etcd|worker|nodes|flux|pods|lost|data|sync|join|dead]
+#        tests/e2e/run rebuild [--three [--dead moved|--one-left empty|broken]] [--keep] [--break down|bootstrap|etcd|worker|nodes|flux|pods|lost|data|sync|join|dead|left]
 #        tests/e2e/run deadhost [--keep] [--break off|remove|plan|etcd|nodes|dns|flux|pods|settled|object]
 #        tests/e2e/run deadhost-snapshot [--keep] [--break off|remove|plan|dropped|etcd|nodes|dns|flux|pods|settled|object|marker|secret|claim]
 #        tests/e2e/run deadhost-no-snapshot [--keep] [--break off|remove|plan|etcd|nodes|dns|flux|pods|settled|lost|data]
 #        tests/e2e/run volumes [--keep] [--break ready|create|remove|archive|log]
 #        tests/e2e/run worker|worker-shared [--keep]
 #        tests/e2e/run init [--keep] [--break host-quiet|quiet|waits|host-sends|runs|fewer|none|host-stops]
-#        tests/e2e/run full [--keep] [--break certificates|ingest|cluster-sends|alerts|sign-in|host-sends|host-stops]
+#        tests/e2e/run full [--keep] [--break certificates|ingest|cluster-sends|alerts|sign-in|tenants|host-sends|host-stops]
 #
 # Runs an adopter's commands on a small project against the dev platform's services, in a namespace of its own:
 #   services  makes the namespace and starts its S3, Git and OIDC services (its CA is the user's, which the system trusts),
@@ -45,8 +45,12 @@
 #     bundle   a pod reaches S3 with autark8s-trust-roots and rejects its certificate without the bundle
 #   cluster-3-cp  is cluster on a copy with three control planes on three hosts (tests/e2e/three.sh), and also judges:
 #     etcd     etcd has a voting member on each control plane, and the three answer, naming one leader without an error
-#   upgrade   runs cluster on the same three control planes at Kubernetes v1.37.3, then sets v1.37.4 in the copy (tests/e2e/upgrade.sh), and judges:
-#     sync       a sync with the new version leaves every node on the old one, with no component restarted
+#   upgrade   runs cluster on the same three control planes at Kubernetes v1.36.8, sets v1.37.3 and a patch of every node in the copy
+#             (tests/e2e/upgrade.sh), and judges:
+#     preview    a sync without --apply shows the plan and the dry run, and changes no version and no node
+#     cutoff     a sync interrupted after the first API server fails, lists what is done, applies nothing of the plan and leaves no talosctl
+#     carried    the next sync finishes the upgrade and applies the patch
+#     sync       with v1.37.4 in the copy, a sync without --apply shows the upgrade it would run and restarts no component
 #     skew       a dry run with a patch of every node names the nodes it would move, and one with the file a minor behind is refused
 #     dryrun     cluster upgrade without --apply shows each component's change on each node, and every node stays
 #     interrupt  an upgrade interrupted after the first API server fails, lists what is done, and leaves no talosctl
@@ -79,7 +83,7 @@
 #     replace   no plan replaces talos_cluster, a tainted one included
 #   lost3     runs cluster on a copy with three control planes on three hosts (tests/e2e/three.sh), destroys the VM and volumes of the first control
 #             plane by name, and makes it again with one sync, by the commands of
-#             docs/runbooks/replace-a-control-plane-while-etcd-has-quorum.md, with no restore, and judges:
+#             docs/runbooks/control-plane-failure/replace-a-control-plane-while-etcd-has-quorum.md, with no restore, and judges:
 #     quorum     before the loss, the page's quorum check goes on for two control planes, one of them etcd's leader
 #     loss       after the loss the two that are left pass the same check, the host lists nothing of the lost one, it answers no etcd status,
 #                the API answers, `cluster kubeconfig` reaches it and the node is not Ready
@@ -99,7 +103,7 @@
 #     alone      with that one recovered and leading alone, step 1 of the page says not to start them, and both are still off
 #             It also judges, with no break of its own, that the recovery pages' commands name both stopped VMs, and that their logs give the reason the page names.
 #   survivor  runs cluster on the same three control planes, loses two of them for good, the first by name among them, restores etcd on the one that is
-#             left and makes the lost ones again, by the commands of docs/runbooks/restore-etcd-after-quorum-is-lost.md, and judges:
+#             left and makes the lost ones again, by the commands of docs/runbooks/control-plane-failure/restore-etcd-after-quorum-is-lost.md, and judges:
 #     snapshot   the one that is left gives a snapshot without a leader, with a hash, a revision and a key count, and nothing in the cluster changes
 #     gone       the page's gate goes on only when no VM and no disk of the lost ones is left
 #     recover    etcd has one member and is healthy, and the API answers with a new kubeconfig
@@ -117,7 +121,7 @@
 #     dead       sync makes a plan once no dead host is in the project
 #     dropped    the dropped control planes are in neither the topology nor the cluster
 #   restore   runs cluster, then destroys the etcd data of the small cluster's only control plane and restores it from a snapshot by the
-#             commands of docs/runbooks/restore-etcd-after-quorum-is-lost.md, and judges:
+#             commands of docs/runbooks/control-plane-failure/restore-etcd-after-quorum-is-lost.md, and judges:
 #     down       after the wipe etcd waits without data and the API does not answer
 #     bootstrap  with etcd down, sync's dry run neither creates nor replaces talos_cluster, which would bootstrap a new etcd; it prints what the plan does
 #     recover    the API answers again after the recovery, and etcd has one member
@@ -130,7 +134,7 @@
 #     sync       a sync after the restore changes nothing
 #             The snapshot holds the cluster's Secrets: it stays in the run's runtime folder and goes with it, unless --keep.
 #   lost      runs cluster, then destroys the VM and the volumes of the small cluster's only control plane, makes it again on the same host
-#             from the project and recovers it from an etcd snapshot, by the commands of docs/runbooks/recover-every-control-plane-with-a-snapshot.md, and judges:
+#             from the project and recovers it from an etcd snapshot, by the commands of docs/runbooks/control-plane-failure/recover-every-control-plane-with-a-snapshot.md, and judges:
 #     down       step 1 of the page names the control plane while it runs, is shut off or has only its disk left, and nothing of it once it is gone; then the API does not answer
 #     bootstrap  sync's dry run makes the VM and its volumes again and neither creates nor replaces talos_cluster; after its apply etcd waits
 #     recover    the API answers after the recovery, and every control plane is a voting etcd member
@@ -146,7 +150,7 @@
 #             With --three the cluster has three control planes and loses all of them: the first is recovered, the others join it, and it judges too:
 #     join       etcd has a voting member on each control plane, and each answers and names one leader
 #   rebuild   runs cluster, then destroys the VM and the volumes of the small cluster's only control plane and, with no snapshot, makes the
-#             cluster usable again from the project, by the commands of docs/runbooks/recover-every-control-plane-without-a-snapshot.md, and judges:
+#             cluster usable again from the project, by the commands of docs/runbooks/control-plane-failure/recover-every-control-plane-without-a-snapshot.md, and judges:
 #     down       step 1 of the page names the control plane while it runs, is shut off or has only its disk left, and nothing of it once it is gone; then the API does not answer
 #     bootstrap  sync's dry run makes the VM again and neither creates nor replaces talos_cluster; after its apply etcd waits
 #     etcd       the API answers after `talosctl bootstrap`, and every control plane is a voting etcd member
@@ -158,6 +162,9 @@
 #     data       the claim's file is still on the worker's disk
 #     sync       a sync after the rebuild changes nothing
 #             --three is as for lost, with join.
+#             With --one-left the second control plane by name is left, with an etcd that has no data or one whose file is broken, and
+#             docs/runbooks/control-plane-failure/recreate-a-cluster.md, which wipes it, comes first. It judges too:
+#     left       the page goes on for that etcd, saves the broken one's file, and after its wipe etcd waits
 #   deadhost  runs cluster on a copy with three control planes, one of them and the worker on small-host, cuts that server's power for good, and
 #             brings the cluster back on the other hosts by the commands of docs/runbooks/remove-a-host-that-is-gone-for-good.md, and judges:
 #     off        the server is off and doesn't answer, and a sync fails while it is listed
@@ -171,7 +178,7 @@
 #     settled    a sync after that changes nothing
 #     object     a ConfigMap made just before the loss is there
 #   deadhost-snapshot  the same for a cluster whose only control plane and one of two workers are on the dead host, with a snapshot: that worker is
-#             dropped, and docs/runbooks/recover-every-control-plane-with-a-snapshot.md follows. It judges the above but object, and as lost does:
+#             dropped, and docs/runbooks/control-plane-failure/recover-every-control-plane-with-a-snapshot.md follows. It judges the above but object, and as lost does:
 #     dropped    the dropped worker is no node of the cluster
 #     object, marker, secret, claim  what the snapshot held is back, and what came after it is gone
 #   deadhost-no-snapshot  the same for a cluster whose only control plane is on the dead host, with no snapshot: docs/runbooks/
@@ -246,7 +253,7 @@ usage="usage: tests/e2e/run services [--keep] [--break trust|state|repository|is
        tests/e2e/run host [--keep] [--break install|configure|trust|vms]
        tests/e2e/run cluster [--keep] [--break nodes|flux|commit|oidc|bundle]
        tests/e2e/run cluster-3-cp [--keep] [--break etcd]
-       tests/e2e/run upgrade [--keep] [--break sync|skew|dryrun|interrupt|resume|again|settled]
+       tests/e2e/run upgrade [--keep] [--break preview|cutoff|carried|sync|skew|dryrun|interrupt|resume|again|settled]
        tests/e2e/run move [--keep] [--break etcd|nodes|flux|api|disk|gone|settled|replace]
        tests/e2e/run move3 [--keep] [--break quorum|etcd|nodes|pods|flux|api|disk|gone|settled|replace|newhost]
        tests/e2e/run lost3 [--keep] [--break loss|quorum|plan|nodes|pods|flux|settled|cilium]
@@ -254,14 +261,14 @@ usage="usage: tests/e2e/run services [--keep] [--break trust|state|repository|is
        tests/e2e/run survivor [--dead moved|dropped|mixed] [--keep] [--break snapshot|gone|recover|object|secret|claim|gap|plan|etcd|pod|settled|dead|dropped]
        tests/e2e/run restore [--keep] [--break down|bootstrap|recover|kubelet|nodes|pods|flux|object|marker|secret|mint|nosnapshot|sync]
        tests/e2e/run lost [--three [--dead moved]] [--keep] [--break down|bootstrap|recover|kubelet|nodes|pods|scheduling|flux|object|marker|secret|claim|mint|nosnapshot|sync|join|dead]
-       tests/e2e/run rebuild [--three [--dead moved]] [--keep] [--break down|bootstrap|etcd|worker|nodes|flux|pods|lost|data|sync|join|dead]
+       tests/e2e/run rebuild [--three [--dead moved|--one-left empty|broken]] [--keep] [--break down|bootstrap|etcd|worker|nodes|flux|pods|lost|data|sync|join|dead|left]
        tests/e2e/run deadhost [--keep] [--break off|remove|plan|etcd|nodes|dns|flux|pods|settled|object]
        tests/e2e/run deadhost-snapshot [--keep] [--break off|remove|plan|dropped|etcd|nodes|dns|flux|pods|settled|object|marker|secret|claim]
        tests/e2e/run deadhost-no-snapshot [--keep] [--break off|remove|plan|etcd|nodes|dns|flux|pods|settled|lost|data]
        tests/e2e/run volumes [--keep] [--break ready|create|remove|archive|log]
        tests/e2e/run worker|worker-shared [--keep]
        tests/e2e/run init [--keep] [--break host-quiet|quiet|waits|host-sends|runs|fewer|none|host-stops]
-       tests/e2e/run full [--keep] [--break certificates|ingest|cluster-sends|alerts|sign-in|host-sends|host-stops]"
+       tests/e2e/run full [--keep] [--break certificates|ingest|cluster-sends|alerts|sign-in|tenants|host-sends|host-stops]"
 E2E_STAGE=${1:-}
 case $E2E_STAGE in
   services) breaks='trust|state|repository|issuer' range=private ;;
@@ -272,7 +279,7 @@ case $E2E_STAGE in
     E2E_HOSTS=(small-host small-host-2 small-host-3) E2E_HOST_MEMORY_MIB=${caller_memory:-34816} E2E_HOST_DISK_GIB=${caller_disk:-48}
     ;;
   upgrade)
-    breaks='sync|skew|dryrun|interrupt|resume|again|settled' range=documentation
+    breaks='preview|cutoff|carried|sync|skew|dryrun|interrupt|resume|again|settled' range=documentation
     E2E_HOSTS=(small-host small-host-2 small-host-3) E2E_HOST_MEMORY_MIB=${caller_memory:-34816} E2E_HOST_DISK_GIB=${caller_disk:-48}
     ;;
   move) breaks='etcd|nodes|flux|api|disk|gone|settled|replace' range=documentation ;;
@@ -328,13 +335,13 @@ case $E2E_STAGE in
     E2E_HOSTS=(small-host) E2E_HOST_MEMORY_MIB=${caller_memory:-34816} E2E_HOST_DISK_GIB=${caller_disk:-48}
     ;;
   full)
-    breaks='certificates|ingest|cluster-sends|alerts|sign-in|host-sends|host-stops' range=documentation
+    breaks='certificates|ingest|cluster-sends|alerts|sign-in|tenants|host-sends|host-stops' range=documentation
     E2E_HOSTS=(small-host) E2E_HOST_MEMORY_MIB=${caller_memory:-34816} E2E_HOST_DISK_GIB=${caller_disk:-80}
     ;;
   *) e2e_die "$usage" ;;
 esac
 shift
-keep=false E2E_THREE=false E2E_DEAD='' E2E_BREAK='' E2E_ON_KEEP='' E2E_STEP_PID=''
+keep=false E2E_THREE=false E2E_ONE_LEFT='' E2E_DEAD='' E2E_BREAK='' E2E_ON_KEEP='' E2E_STEP_PID=''
 while [[ $# -gt 0 ]]; do
   case $1 in
     --keep)
@@ -347,7 +354,13 @@ while [[ $# -gt 0 ]]; do
       E2E_HOSTS=(small-host small-host-2 small-host-3) E2E_HOST_MEMORY_MIB=${caller_memory:-34816} E2E_HOST_DISK_GIB=${caller_disk:-48}
       shift
       ;;
+    --one-left)
+      [[ $E2E_STAGE:$E2E_THREE:$E2E_DEAD == rebuild:true: && ${2:-} =~ ^(empty|broken)$ ]] || e2e_die "$usage"
+      E2E_ONE_LEFT=$2 breaks+='|left'
+      shift 2
+      ;;
     --dead)
+      [[ -z $E2E_ONE_LEFT ]] || e2e_die "$usage"
       case $E2E_STAGE:$E2E_THREE:${2:-} in
         survivor:false:moved)
           breaks='snapshot|recover|object|secret|claim|gap|plan|pod|settled|dead|etcd'

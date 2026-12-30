@@ -1,6 +1,6 @@
 # Grafana: OpenID Connect sign-in only, SQLite on a TopoLVM volume, and Mimir's and
 # Loki's data sources scoped to the clusters' tenants or to the hosts' tenant;
-# Tempo's holds the clusters' only. The cluster's overlay sets the cluster tenants
+# Tempo's holds the clusters' only. `autark8s cluster sync` derives the cluster tenants
 # (OBSERVABILITY_CLUSTER_TENANTS). The sign-in's settings are in the ConfigMap
 # grafana-settings and the client secret is the Secret grafana-oidc, key client-secret.
 apiVersion: helm.toolkit.fluxcd.io/v2
@@ -66,7 +66,7 @@ spec:
           name: grafana-oidc
           key: client-secret
     env:
-      OBSERVABILITY_CLUSTER_TENANTS: set-by-the-cluster-overlay
+      OBSERVABILITY_CLUSTER_TENANTS: derived-by-cluster-sync
     grafana.ini:
       analytics:
         reporting_enabled: false

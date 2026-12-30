@@ -50,7 +50,7 @@ func TestRemovalByNameNeedsAnExplicitNamespace(t *testing.T) {
 		}
 		answer(protocol.ServerList{Servers: []protocol.Server{web}})(w, r)
 	})
-	for _, args := range [][]string{{"web-1"}, {"", "-n", "dev"}, {"srv-7f3a", "-n", "other"}} {
+	for _, args := range [][]string{{"web-1"}, {"web-1", "-n", ""}, {"", "-n", "dev"}, {"srv-7f3a", "-n", "other"}} {
 		status, _, stderr := cli(append([]string{"server", "rm"}, args...)...)
 		if status == 0 || !strings.Contains(stderr, "namespace") {
 			t.Errorf("%v: %d %q", args, status, stderr)
@@ -60,6 +60,14 @@ func TestRemovalByNameNeedsAnExplicitNamespace(t *testing.T) {
 		if r.method != "GET" {
 			t.Fatalf("unsafe request %+v", r)
 		}
+	}
+}
+
+func TestASwitchIDOutsideTheGivenNamespaceIsNotRemoved(t *testing.T) {
+	requests := fakeEngine(t, answer(private))
+	status, _, stderr := cli("vswitch", "rm", "vsw-91c2", "-n", "other")
+	if status != 1 || !strings.Contains(stderr, "vsw-91c2 is in namespace dev, outside namespace other") || len(*requests) != 1 || (*requests)[0].method != "GET" {
+		t.Fatalf("exit %d: %s %+v", status, stderr, *requests)
 	}
 }
 
@@ -205,5 +213,23 @@ func TestSwitchRemovalByName(t *testing.T) {
 	status, _, stderr := cli("vswitch", "rm", "private", "-n", "dev")
 	if status != 0 || len(*requests) != 2 || (*requests)[1].method != "DELETE" || (*requests)[1].path != "/v1/vswitches/vsw-91c2" {
 		t.Fatalf("exit %d: %s %+v", status, stderr, *requests)
+	}
+}
+
+func TestAServerCommandTakesAName(t *testing.T) {
+	t.Setenv("AUTARK8S_DEV_NAMESPACE", "")
+	requests := fakeEngine(t, func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/v1/servers" {
+			answer(protocol.ServerList{Servers: []protocol.Server{web}})(w, r)
+			return
+		}
+		answer(web)(w, r)
+	})
+	for _, verb := range []string{"start", "stop", "reset"} {
+		*requests = nil
+		status, _, stderr := cli("server", verb, "web-1", "-n", "dev")
+		if status != 0 || len(*requests) != 2 || (*requests)[1].path != "/v1/servers/srv-7f3a/"+verb {
+			t.Errorf("%s: exit %d: %s %+v", verb, status, stderr, *requests)
+		}
 	}
 }

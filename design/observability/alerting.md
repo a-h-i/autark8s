@@ -30,7 +30,7 @@ Alert fatigue is real: people who are notified too often stop reading, and then 
 | Every rule's expression parses                                                                                                                              | The `alert-rules` check, with the stores' own linters |
 | Every tenant's Alertmanager config loads                                                                                                                    | The `alertmanager-config` check                       |
 
-- **The two repeat intervals** are set in each tenant's Alertmanager config, and its message shows all three annotations.
+- **The two repeat intervals** are set in each tenant's Alertmanager config, and its message shows all three annotations. One that a person wrote sets its own.
 - **A `warning` that resolves and comes back does notify again** within the day: the daily limit covers only an alert that keeps firing. A rule's `for:` is what keeps a flapping condition quiet.
 
 ## 2. Where alerts are defined
@@ -112,7 +112,7 @@ Rules are evaluated by Mimir's ruler in the observability cluster, not where the
 ## 4. Routing
 
 - **Each tenant has its own Alertmanager config and its own webhook,** so alerts can go to a different channel per cluster and for the hosts.
-- **Each config is a file in the observability cluster's folder,** one per tenant, which Mimir's Alertmanager loads. Each reads its webhook from a Secret, keyed by tenant. Pointing a tenant at another channel is a new webhook in its Secret.
+- **Each config is a file in the observability cluster's folder,** one per tenant, which Mimir's Alertmanager loads. It is derived ([observability.md](observability.md#the-ingests-tenants)), unless the person wrote one. The derived one sends to Slack once the tenant's key in a Secret has a webhook, and nowhere before. Pointing a tenant at another channel is a new webhook in its Secret.
   - Mimir's Alertmanager config API is off: it would return a tenant's config with its secrets rendered in, and nothing writes through it.
   - `/multitenant_alertmanager/configs`, which lists every tenant's config with no tenant needed, is refused by `mimir-gateway`, and only Mimir's and Loki's rulers and the gateway reach `mimir-alertmanager`'s HTTP port.
 - **A dead man's switch watches the observability cluster itself.** `Watchdog` always fires, and that cluster's own tenant sends it every minute to a check-in service outside, through a webhook whose URL is a secret. The service notifies when the pings stop.

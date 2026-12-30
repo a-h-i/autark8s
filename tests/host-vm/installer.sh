@@ -23,7 +23,8 @@
 #                               install_lose_member didn't take out
 #   install_lose_member         run in the background beside install_host: once the installer has mounted the new /boot, takes the
 #                               first drive's member out of its array, as an array that starts without it leaves it.
-#                               The first, as GRUB and the firmware start from that drive. Fails when it could not, and else
+#                               The first, as GRUB and the firmware start from that drive. A member the installer lost
+#                               by itself (#766) serves too, with a warning. Fails when it could not, and else
 #                               leaves $HOST_VM_STATE/member-lost, the words the install must use for that member
 #   install_guest               starts a VM on the installed host, through libvirt
 #   install_check               tests/host-vm/check-install, on the VM, with the passphrase the tree's SOPS file holds
@@ -229,13 +230,21 @@ install_repaired() {
 }
 
 install_lose_member() {
-  local state=$HOST_VM_STATE member n
+  local state=$HOST_VM_STATE member array n
   until standin_ssh findmnt /mnt/sysroot/boot >/dev/null 2>&1; do
     [[ -d $state && ! -e $state/install.ended ]] || return 1
     sleep 5
   done
   member=$(standin_ssh readlink -e "/dev/disk/by-id/$(vm_drive_id "${HOST_VM_SYSTEM_SERIALS[0]}")-part2") || return 1
-  standin_ssh "mdadm /dev/md/boot --fail $member" >"$state/member-lost.log" 2>&1 || return 1
+  if ! standin_ssh "mdadm /dev/md/boot --fail $member" >"$state/member-lost.log" 2>&1; then
+    # The installer can lose the member by itself (#766): that loss serves the scenario as well.
+    array=$(standin_ssh mdadm --detail /dev/md/boot 2>>"$state/member-lost.log") || return 1
+    echo "$array" >>"$state/member-lost.log"
+    [[ $array != *"$member"* ]] || return 1
+    echo "the array of /boot had lost $member," >"$state/member-lost"
+    echo "::warning title=The install lost a member of a mirror::$member had left /boot's array before the test took it out ($state/member-lost.log, #766)" >&2
+    return 0
+  fi
   # A failed member stays busy until its last write has ended.
   for ((n = 0; n < 30; n++)); do
     if standin_ssh "mdadm /dev/md/boot --remove $member && cat /proc/mdstat" >>"$state/member-lost.log" 2>&1; then

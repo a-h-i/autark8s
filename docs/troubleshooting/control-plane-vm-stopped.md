@@ -92,7 +92,7 @@ talosctl -n <ip> etcd members
 - **The VM you started waits for `talosctl bootstrap`, or its etcd still has no data, as the first line of [step 1](#1-has-a-recovery-begun-since-it-stopped) says:** stop here, even if the others name a leader. Don't bootstrap it, with or without a snapshot. Leave the VM as it is, and keep its disk and every snapshot: there are no steps for this yet.
 - **Different nonzero IDs under `LEADER`:** go to [an old VM came back](#an-old-vm-came-back).
 - **Still `no leader`:** go to [several are lost](control-plane-failed.md#several-are-lost), which leads to the page that saves the state you have.
-- **One is still missing:** start no VM again, also not one that has stopped again. Look at its VM's state with the command of [question 2](control-plane-failed.md#2-is-its-vm-still-there), and do nothing else from there. If the VM is gone and all the others name the same leader, go to [replace a control plane while etcd has quorum](../runbooks/replace-a-control-plane-while-etcd-has-quorum.md). Anything else: stop here, and keep every VM, disk and snapshot. There are no steps for this yet.
+- **One is still missing:** start no VM again, also not one that has stopped again. Look at its VM's state with the command of [question 2](control-plane-failed.md#2-is-its-vm-still-there), and do nothing else from there. If the VM is gone and all the others name the same leader, go to [replace a control plane while etcd has quorum](../runbooks/control-plane-failure/replace-a-control-plane-while-etcd-has-quorum.md). Anything else: stop here, and keep every VM, disk and snapshot. There are no steps for this yet.
 
 ## An old VM came back
 

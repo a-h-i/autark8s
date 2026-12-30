@@ -100,7 +100,7 @@ func change(cmd *cobra.Command, to project.Ingest) error {
 		return err
 	}
 	root, out := env.Root(), cmd.OutOrStdout()
-	from, err := project.ReadIngest(root)
+	from, err := project.ReadReplacedIngest(root)
 	if err != nil {
 		return err
 	}
@@ -144,6 +144,12 @@ func change(cmd *cobra.Command, to project.Ingest) error {
 	}
 	for _, line := range report.Passwords(writers.Passwords) {
 		fmt.Fprintln(out, line)
+	}
+	// Every cluster's plan has all of the ingest's tenants.
+	if len(clusters) > 0 {
+		for _, line := range report.Tenants(clusters[0].files.Tenants) {
+			fmt.Fprintln(out, line)
+		}
 	}
 	yes, err := interact.New(cmd).Confirm("make these changes?", "nothing changed")
 	if err != nil || !yes {
@@ -224,6 +230,7 @@ func changed(clusters []clusterPlan, shared, writers entail.Plan) []string {
 
 // describe is the ingest for a person: its address and its cluster.
 func describe(i project.Ingest, address string) string {
+	name := topology.Printable(i.Cluster)
 	switch {
 	case !i.Stated():
 		return "nowhere"
@@ -231,9 +238,9 @@ func describe(i project.Ingest, address string) string {
 		return address + ", outside the project"
 	}
 	if address == "" {
-		return "the cluster " + i.Cluster
+		return "the cluster " + name
 	}
-	return address + ", the cluster " + i.Cluster
+	return topology.Printable(address) + ", the cluster " + name
 }
 
 // left says what the ingest leaves for a person.
@@ -271,7 +278,7 @@ func left(cmd *cobra.Command, root string, to project.Ingest, clusters []cluster
 			if err != nil {
 				return err
 			}
-			c.files.Alloy.NoCluster = ""
+			c.files.Alloy.NoCluster, c.files.Alloy.NoLGTM = "", false
 			next = append(next, report.Alloy(c.name, c.files.Alloy)...)
 			switch {
 			case lgtm && c.name != to.Cluster:

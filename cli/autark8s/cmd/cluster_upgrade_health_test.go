@@ -17,6 +17,7 @@ import (
 	"syscall"
 	"testing"
 	"time"
+	"unicode"
 
 	"github.com/a-h-i/autark8s/cli/autark8s/cmd/interact"
 	"github.com/a-h-i/autark8s/cli/internal/release"
@@ -593,5 +594,57 @@ func TestAClusterWithOneControlPlaneIsCheckedTheSameWay(t *testing.T) {
 	want := said(t, "dry-run") + "etcd is not healthy on small-cp-1 (10.32.1.10)\n" + nodesUnread + "kubectl failed\n" + halfwayLine + questionLine + unchanged + "\n"
 	if out != want {
 		t.Errorf("got:\n%s\nwant:\n%s", out, want)
+	}
+}
+
+func TestWhatANodeOrTalosctlSaysReachesNoTerminalControl(t *testing.T) {
+	p := newUpgradeProject(t)
+	var list map[string]any
+	if err := json.Unmarshal([]byte(testdata(t, "kubectl-get-nodes.json")), &list); err != nil {
+		t.Fatal(err)
+	}
+	for _, item := range list["items"].([]any) {
+		node := item.(map[string]any)
+		if node["metadata"].(map[string]any)["name"] != "small-worker-1" {
+			continue
+		}
+		node["metadata"].(map[string]any)["name"] = "worker\x07"
+		status := node["status"].(map[string]any)
+		status["addresses"] = []any{map[string]any{"type": "InternalIP", "address": "10.9.9.9\x1b]52;c;aGk=\x07\u009b\u202e\n"}}
+		status["nodeInfo"].(map[string]any)["kubeletVersion"] = "v1.37.3\x1b[2K\r"
+		for _, c := range status["conditions"].([]any) {
+			if condition := c.(map[string]any); condition["type"] == "Ready" {
+				condition["status"] = "False"
+			}
+		}
+	}
+	hostile, err := json.Marshal(list)
+	if err != nil {
+		t.Fatal(err)
+	}
+	p.nodes(t, string(hostile))
+	for which, name := range map[string]string{"dry": "dry-run", "upgrade": "upgrade"} {
+		run := recording(t, name)
+		p.script(t, which, p.output(t, which+".out", run.Stdout+"\tkept\x1b[1A\x9b\n", 1)+p.output(t, which+".err", "partial\x1b[2J", 2))
+	}
+
+	out, err := p.upgrade(t, noTerminal(), "--apply")
+	if err == nil {
+		t.Fatal("a kubelet behind did not fail the command")
+	}
+	for _, r := range out {
+		if r != '\n' && r != '\t' && !unicode.IsPrint(r) {
+			t.Errorf("the output holds %q", r)
+		}
+	}
+	for _, want := range []string{
+		"worker? (10.9.9.9?]52;c;aGk=????) is not Ready\n",
+		"worker? (10.9.9.9?]52;c;aGk=????) runs Kubernetes v1.37.3?[2K?\n",
+		"\tkept?[1A\ufffd\n",
+		"partial?[2J",
+	} {
+		if !strings.Contains(out, want) {
+			t.Errorf("the output lacks %q", want)
+		}
 	}
 }

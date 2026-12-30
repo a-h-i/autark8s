@@ -44,16 +44,13 @@ type Component struct {
 // ClusterToken stands for the cluster's name in Secret.File and Change.File.
 const ClusterToken = "%s"
 
-// TenantsToken stands for the tenants in Secret.Keys.
-const TenantsToken = "%tenants"
-
 // Secret is an encrypted file of a Kubernetes Secret that a component expects and does not write.
 type Secret struct {
 	// File is its path in the project, as kubernetes/%s/apps/zot/zot-sync-credentials.sops.yaml.
 	File string
 	// Name is the Secret's namespace and name, as zot/zot-sync-credentials.
 	Name string
-	// Keys are the keys it holds, separated by spaces; TenantsToken stands for the tenants.
+	// Keys are the keys it holds, separated by spaces.
 	Keys string
 }
 
@@ -65,7 +62,7 @@ type Change struct {
 	What string
 }
 
-// Guidance is what a person does after a component is added, with the cluster and tenants filled in.
+// Guidance is what a person does after a component is added, with the cluster filled in.
 type Guidance struct {
 	// Secrets are the encrypted files to add, with their paths in the project.
 	Secrets []Secret
@@ -78,7 +75,6 @@ func (c Component) Guidance(p Project) Guidance {
 	var g Guidance
 	for _, s := range c.Secrets {
 		s.File = strings.ReplaceAll(s.File, ClusterToken, p.Cluster)
-		s.Keys = strings.ReplaceAll(s.Keys, TenantsToken, strings.Join(p.Tenants(), " "))
 		g.Secrets = append(g.Secrets, s)
 	}
 	for _, ch := range c.Changes {
@@ -98,15 +94,6 @@ func StarterFile(name string) ([]byte, error) { return starters.ReadFile("starte
 type Project struct {
 	// Cluster is the cluster the component is added to.
 	Cluster string
-	// Clusters are the project's clusters, by name.
-	Clusters []string
-}
-
-// Tenants are the observability tenants: each cluster, and the hosts.
-func (p Project) Tenants() []string {
-	tenants := append([]string{"hosts"}, p.Clusters...)
-	sort.Strings(tenants)
-	return tenants
 }
 
 // Starter is one folder of files a cluster gets and then owns.
@@ -118,8 +105,7 @@ type Starter struct {
 }
 
 // Files returns the starter's files for the project, by path inside its folder. A
-// file named *.tmpl is a template, with [[ ]] around its actions; one with TENANT in its name is
-// written once per tenant.
+// file named *.tmpl is a template, with [[ ]] around its actions.
 func (c Starter) Files(p Project) (map[string][]byte, error) {
 	files := map[string][]byte{}
 	root := "starters/" + c.From
@@ -136,33 +122,15 @@ func (c Starter) Files(p Project) (map[string][]byte, error) {
 			files[name] = raw
 			return nil
 		}
-		tmpl, err := template.New(path).Delims("[[", "]]").Funcs(template.FuncMap{"join": strings.Join}).Parse(string(raw))
+		tmpl, err := template.New(path).Delims("[[", "]]").Parse(string(raw))
 		if err != nil {
 			return err
 		}
-		render := func(to string, data any) error {
-			var out bytes.Buffer
-			if err := tmpl.Execute(&out, data); err != nil {
-				return err
-			}
-			files[to] = out.Bytes()
-			return nil
+		var out bytes.Buffer
+		if err := tmpl.Execute(&out, p); err != nil {
+			return err
 		}
-		if !strings.Contains(name, "TENANT") {
-			return render(name, struct {
-				Project
-				Tenants []string
-			}{p, p.Tenants()})
-		}
-		for _, tenant := range p.Tenants() {
-			data := struct {
-				Tenant string
-				Self   bool
-			}{tenant, tenant == p.Cluster}
-			if err := render(strings.ReplaceAll(name, "TENANT", tenant), data); err != nil {
-				return err
-			}
-		}
+		files[name] = out.Bytes()
 		return nil
 	})
 	return files, err

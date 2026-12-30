@@ -4,7 +4,7 @@
 # file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 # Sourced by tests/e2e/run after the cluster stage passes. It destroys the small cluster's only control plane, or with --three all three, VMs and volumes,
-# and brings them back on the same hosts from an etcd snapshot, with the commands of docs/runbooks/recover-every-control-plane-with-a-snapshot.md,
+# and brings them back on the same hosts from an etcd snapshot, with the commands of docs/runbooks/control-plane-failure/recover-every-control-plane-with-a-snapshot.md,
 # in the run's copy. The second server cannot hold a control plane of the first one's size beside the worker. Each runbook command
 # runs as the adopter (e2e_runbook) and is printed first, so a step's log shows the commands in the order the page gives them.
 # The snapshot holds the cluster's Secrets: it stays in the adopter's runtime folder, which goes with the run unless --keep.

@@ -20,7 +20,7 @@ Applies each node's machine config, upgrades Talos, and bootstraps etcd and Kube
   - upgrades the node when `installer_image` changes, draining it first with a 1-hour admin kubeconfig signed from the cluster's secrets (the ephemeral `talos_cluster_kubeconfig`);
   - doesn't treat the node's Kubernetes version as drift (`ignore_kubernetes_upgrade_drift`).
 - **`talos_cluster`:** bootstraps etcd on the first control plane, once, and waits until the cluster is healthy. Its health check requires the etcd members to be exactly the control-plane nodes.
-  - ignores changes of `kubernetes_version`, so a sync doesn't upgrade Kubernetes; `autark8s cluster upgrade` does ([upgrading Kubernetes](../../../docs/procedures/upgrade-kubernetes.md)).
+  - ignores changes of `kubernetes_version`, so an apply doesn't upgrade Kubernetes; `talosctl` does, run by `autark8s cluster sync` or `autark8s cluster upgrade` ([upgrading Kubernetes](../../../docs/procedures/upgrade-kubernetes.md)).
 
 ## Tests
 

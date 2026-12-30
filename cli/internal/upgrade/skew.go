@@ -25,11 +25,15 @@ import (
 // maxKubeletSkew is how many minors a kubelet may be older than an API server.
 const maxKubeletSkew = 3
 
-// Skew is what a sync read before a plan that gives a node the file's Kubernetes version.
+// Skew is what a sync read of the versions its cluster runs, beside what its plan does to the nodes.
 type Skew struct {
 	Cluster, File string
 	// Made are the nodes the plan installs anew, Changed those it gives another machine config.
 	Made, Changed []string
+	// Lost are the nodes whose VM is gone that the plan makes or starts again.
+	Lost []string
+	// NoQuorum is whether etcd is healthy on half of the control planes or fewer; it is read only where an upgrade is due.
+	NoQuorum bool
 	// MadeControlPlanes are the control planes among Made.
 	MadeControlPlanes []string
 	// Nodes are those that answered, and Silent those that did not, both in the order of the cluster's file.
@@ -52,8 +56,13 @@ func (r Running) versions() []string {
 	return slices.DeleteFunc([]string{r.Kubelet, r.APIServer, r.ControllerManager, r.Scheduler}, func(v string) bool { return v == "" })
 }
 
-// ReadSkew asks every node of the cluster that the plan does not make, all at once and one time each, for its machine config.
-func ReadSkew(ctx context.Context, env tool.Env, talosconfig string, cluster topology.Cluster, made, changed []string) Skew {
+// Planned is what a plan does to the cluster's nodes, by name.
+type Planned struct{ Made, Added, Changed, Lost []string }
+
+// ReadSkew asks every node of the cluster that the plan does not make, all at once and one time each, for its machine config,
+// and etcd for its health where an upgrade is due.
+func ReadSkew(ctx context.Context, env tool.Env, talosconfig string, cluster topology.Cluster, plan Planned) Skew {
+	made, changed := plan.Made, plan.Changed
 	var asked []topology.Node
 	var madeControlPlanes []string
 	for _, n := range cluster.Nodes {
@@ -78,7 +87,7 @@ func ReadSkew(ctx context.Context, env tool.Env, talosconfig string, cluster top
 		})
 	}
 	wait.Wait()
-	s := Skew{Cluster: cluster.Name, File: withV(cluster.KubernetesVersion), Made: made, Changed: changed, MadeControlPlanes: madeControlPlanes}
+	s := Skew{Cluster: cluster.Name, File: withV(cluster.KubernetesVersion), Made: made, Changed: changed, Lost: plan.Lost, MadeControlPlanes: madeControlPlanes}
 	for i, n := range asked {
 		if answered[i] {
 			s.Nodes = append(s.Nodes, answers[i])
@@ -86,7 +95,60 @@ func ReadSkew(ctx context.Context, env tool.Env, talosconfig string, cluster top
 			s.Silent = append(s.Silent, Silent{n.Name, cluster.Address(n)})
 		}
 	}
+	if s.due() && len(s.Lost) == 0 {
+		s.NoQuorum = !quorum(ctx, env, talosconfig, cluster, plan.Added)
+	}
 	return s
+}
+
+// quorum says whether etcd is healthy on more than half of the control planes not added; one alone has none to lose.
+func quorum(ctx context.Context, env tool.Env, talosconfig string, cluster topology.Cluster, added []string) bool {
+	var addresses []string
+	for _, n := range cluster.Nodes {
+		if n.ControlPlane && !slices.Contains(added, n.Name) {
+			addresses = append(addresses, cluster.Address(n))
+		}
+	}
+	if len(addresses) < 2 {
+		return true
+	}
+	healthy := 0
+	for _, etcd := range EtcdHealth(ctx, env, talosconfig, addresses) {
+		if etcd.Healthy {
+			healthy++
+		}
+	}
+	return 2*healthy > len(addresses)
+}
+
+// Upgrades says whether the upgrade is to run before the plan is applied.
+func (s Skew) Upgrades() bool { return s.due() && len(s.Lost) == 0 && !s.NoQuorum }
+
+// From are the versions the answering nodes run beside the file's, as a sentence names them.
+func (s Skew) From() string { return list(versions(s.Nodes, s.File)) }
+
+// due says whether only the upgrade keeps the answering nodes, and what the plan gives them, from the file's version.
+func (s Skew) due() bool {
+	if len(s.Nodes) == 0 || s.newer() || s.skips() {
+		return false
+	}
+	all := versions(s.Nodes, "")
+	if len(s.Made) == 0 && len(s.Changed) == 0 {
+		return all[0] != s.File
+	}
+	// Within a minor the policy lets a made or changed node have the file's version at once.
+	return semver.MajorMinor(all[0]) != semver.MajorMinor(s.File)
+}
+
+// newer says whether a node runs a newer version than the file's, which no sync goes back from.
+func (s Skew) newer() bool {
+	all := versions(s.Nodes, "")
+	return len(all) > 0 && semver.Compare(all[len(all)-1], s.File) > 0
+}
+
+// skips says whether the file is two minors or more ahead of what an upgrade would start from.
+func (s Skew) skips() bool {
+	return len(s.Nodes) > 0 && !s.newer() && minor(s.File)-minor(s.upgradesFrom()) > 1
 }
 
 // running reads the Kubernetes images' tags in what `talosctl get` printed, and whether it found each the node has.
@@ -130,7 +192,8 @@ func tag(image string) string {
 	return ""
 }
 
-// Lines name each node that was not checked, and the nodes that a plan which is not refused moves to the file's version.
+// Lines name each node that was not checked, and of a plan that is neither refused nor held for the upgrade, the nodes it
+// moves to the file's version and those it leaves behind.
 func (s Skew) Lines() []string {
 	if len(s.Nodes) == 0 {
 		return []string{fmt.Sprintf("could not read the Kubernetes version of any node of %s: this plan is not checked against it.", s.Cluster)}
@@ -139,7 +202,10 @@ func (s Skew) Lines() []string {
 	for _, n := range s.Silent {
 		lines = append(lines, fmt.Sprintf("could not read the Kubernetes version of %s: not checked.", Named(n.Name, n.Address)))
 	}
-	if moved := s.moved(); len(moved) > 0 && s.Refusal() == nil {
+	if s.Upgrades() || s.Refusal() != nil {
+		return lines
+	}
+	if moved := s.moved(); len(moved) > 0 {
 		together := ""
 		if slices.ContainsFunc(moved, func(n Running) bool { return n.APIServer != "" }) {
 			together = ", all at once: the API may not answer for a few seconds"
@@ -147,18 +213,69 @@ func (s Skew) Lines() []string {
 		lines = append(lines, fmt.Sprintf("this plan also moves %s from Kubernetes %s to %s%s. `autark8s cluster upgrade %s` does it in order.",
 			list(names(moved)), list(versions(moved, s.File)), s.File, together, s.Cluster))
 	}
+	switch left := s.left(); {
+	case s.due() && s.NoQuorum:
+		lines = append(lines, fmt.Sprintf("etcd of %s has no quorum, so this sync does not upgrade: run `autark8s cluster upgrade %s` once etcd is recovered", s.Cluster, s.Cluster))
+	case len(left) > 0:
+		lines = append(lines, fmt.Sprintf("this plan does not bring %s to Kubernetes %s: run `autark8s cluster upgrade %s` after it", list(names(left)), s.File, s.Cluster))
+	}
 	return lines
 }
 
-// Refusal is why the version skew policy does not allow the plan, or nil. With no node answering it is nil.
+// left are the answering nodes the plan does not bring to the file's version, where `cluster upgrade` can.
+func (s Skew) left() []Running {
+	if slices.ContainsFunc(versions(s.Nodes, ""), func(v string) bool { return semver.Compare(semver.MajorMinor(v), semver.MajorMinor(s.File)) > 0 }) {
+		return nil
+	}
+	var left []Running
+	for _, n := range s.Nodes {
+		if !slices.Contains(s.Changed, n.Name) && slices.ContainsFunc(n.versions(), func(v string) bool { return v != s.File }) {
+			left = append(left, n)
+		}
+	}
+	return left
+}
+
+// Refusal is why the plan can't be applied as it is and no upgrade runs first, or nil. With no node answering it is nil.
 func (s Skew) Refusal() error {
+	if len(s.Nodes) == 0 || s.Upgrades() {
+		return nil
+	}
 	var refusals []error
 	for _, refusal := range []string{s.refuseChange(), s.refuseNewerKubelet(), s.refuseOlderKubelet(), s.refuseOlderServer(), s.refuseAPIServerSkew()} {
 		if refusal != "" {
 			refusals = append(refusals, errors.New(refusal))
 		}
 	}
+	if len(refusals) == 0 && s.skips() {
+		way, _ := s.wayOn("", "")
+		return fmt.Errorf("%s runs Kubernetes %s and its file says %s. %s", s.Cluster, list(versions(s.Nodes, "")), s.File, way)
+	}
 	return errors.Join(refusals...)
+}
+
+// blocked is why no upgrade runs where one is due, or "", and what the way on then ends in.
+func (s Skew) blocked() (without, once string) {
+	switch {
+	case !s.due():
+		return "", ""
+	case len(s.Lost) > 0:
+		return list(s.Lost), ""
+	case s.NoQuorum:
+		return "an etcd quorum", " once etcd is recovered"
+	}
+	return "", ""
+}
+
+// servers are the API servers' versions, each once and the oldest first.
+func (s Skew) servers() []string {
+	var servers []string
+	for _, n := range s.Nodes {
+		if n.APIServer != "" {
+			servers = append(servers, n.APIServer)
+		}
+	}
+	return sorted(servers)
 }
 
 // refuseChange refuses a changed machine config of a node on another minor than the file's.
@@ -176,6 +293,9 @@ func (s Skew) refuseChange() string {
 		then = fmt.Sprintf(", run `autark8s cluster upgrade %s`, then sync again.", s.Cluster)
 	}
 	way, _ := s.wayOn(fmt.Sprintf("Run `autark8s cluster upgrade %s` first, which upgrades in order, then sync again.", s.Cluster), then)
+	if without, once := s.blocked(); without != "" {
+		way = fmt.Sprintf("No upgrade runs without %s: take the change of the machine configs out, sync, then put it back and sync again%s.", without, once)
+	}
 	return fmt.Sprintf("%s runs Kubernetes %s and its file says %s, another minor. This plan would give %s %s at once and in no order. %s",
 		s.Cluster, list(runs), s.File, list(names(moved)), s.File, way)
 }
@@ -235,15 +355,11 @@ func (s Skew) joinRefusal(joining []string, nodes []Running, version func(Runnin
 		verb = "runs"
 	}
 	way, upgrades := s.wayOn(ahead, ", then sync again.")
-	if upgrades {
+	if without, once := s.blocked(); without != "" {
+		way = fmt.Sprintf("No upgrade runs without %s: set kubernetes_version back to %s, sync, then set it forward and sync again%s.", without, s.servers()[0], once)
+	} else if upgrades {
 		// A lost node does not answer, so no upgrade runs until it is made again.
-		var servers []string
-		for _, n := range s.Nodes {
-			if n.APIServer != "" {
-				servers = append(servers, n.APIServer)
-			}
-		}
-		way += fmt.Sprintf(" If a node the plan makes was lost, set kubernetes_version back to %s, sync, then set it forward and upgrade.", sorted(servers)[0])
+		way += fmt.Sprintf(" If a node the plan makes was lost, set kubernetes_version back to %s, sync, then set it forward and upgrade.", s.servers()[0])
 	}
 	return fmt.Sprintf("%s would join on Kubernetes %s while %s %s %s of %s. %s %s",
 		list(joining), s.File, list(names(nodes)), verb, component, list(sorted(found)), rule, way)

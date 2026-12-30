@@ -200,7 +200,7 @@ The CLI, the dev platform and ADI are tested with `go test`, a task for each are
 - **A test goes through the package's interface,** never its internals, so it survives a refactor.
 - **A call that a test replaces goes through a package variable of function type, or an interface,** as `goos` and `volumes` do in [runtimedir.go](../../cli/internal/runtimedir/runtimedir.go). The test sets it and puts it back in a cleanup. Its replacement must have the same signature, so a change to the contract breaks the test's build.
 - **A helper or a fake that a second package needs moves to a `<package>test` package** ([§3](#3-fakes-and-shared-helpers)). It is not written again.
-- **A branch on the operating system is tested for each one,** by passing the system in. A pull request runs the tests on Linux only; the `macos` job runs the CLI's alone, after the merge.
+- **A branch on the operating system is tested for each one,** by passing the system in. A pull request runs the tests on Linux only; the `macos` job runs the CLI's alone, daily on `main` and by hand.
 - **A test that changes the environment, the working folder or a package variable can't run in parallel.** Passing the value in as an argument keeps it parallel. Neither is the rule: take the argument where the function already has a place for it, and the variable where an argument would split a function only for its test.
 
 ## 6. Python unit tests

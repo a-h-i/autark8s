@@ -25,7 +25,7 @@ import (
 // serviceLogs reads a service's journal without keeping an engine request open while following.
 func (l *commandLine) serviceLogs(_ string, flags *pflag.FlagSet) request {
 	follow := followFlag(flags)
-	namespace := flags.String("namespace", "", "the namespace the service is in")
+	namespace := flags.StringP("namespace", "n", "", "the namespace the service is in")
 	return func(ctx context.Context, client *protocol.EngineClient, names []string) (reply, error) {
 		if len(names) != 1 {
 			return nil, errUsage

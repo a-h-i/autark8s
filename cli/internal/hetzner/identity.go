@@ -14,6 +14,7 @@ import (
 
 	"gopkg.in/yaml.v3"
 
+	"github.com/a-h-i/autark8s/cli/internal/printable"
 	"github.com/a-h-i/autark8s/cli/internal/topology"
 )
 
@@ -73,7 +74,7 @@ func hostFiles(root string) ([]hostFile, error) {
 		name := strings.TrimSuffix(entry.Name(), ".yaml")
 		h, err := readIdentity(root, name)
 		if err != nil {
-			err = errors.New(printableLines(err.Error()))
+			err = errors.New(printable.Lines(err.Error()))
 		}
 		files = append(files, hostFile{name, h, err})
 	}

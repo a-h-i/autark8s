@@ -5,6 +5,7 @@
 package cmd
 
 import (
+	"maps"
 	"os"
 	"path/filepath"
 	"slices"
@@ -43,6 +44,8 @@ func TestObservabilitySetShowsBothAddressesAndWhatIsLeft(t *testing.T) {
 	p.states(t, map[string]any{"cluster": "later"})
 
 	p.must(t, "observability", "set", "--cluster", "ci", "--apply")
+	p.runs(t, "ci", noAlloy)
+	p.must(t, "cluster", "component", "add", "ci", "app:lgtm")
 	p.runs(t, "ci", localAlloy)
 	p.must(t, "observability", "set", "--cluster", "later", "--apply")
 
@@ -240,5 +243,66 @@ func TestObservabilityUnsetSaysNothingOfHostsWhereThereAreNone(t *testing.T) {
 	}
 	if out := p.must(t, "observability", "unset", "--apply"); strings.Contains(out, "left for you") || strings.Contains(out, "host configure") {
 		t.Errorf("leaves something to do in a project with no hosts:\n%s", out)
+	}
+}
+
+// The file alone is enough: with no cluster, the two commands read nothing else.
+func TestObservabilityGetsPastABadNameOfTheOldIngest(t *testing.T) {
+	const (
+		zone    = "dns: { infra: { zone: infra.example.com } }\n"
+		grammar = "\" is not a cluster's name: lower-case letters, digits and dashes, starting with a letter"
+		badURL  = "autark8s.yaml: observability.ingest.url must be https://<host>[/<path>], with no port, query or trailing slash"
+		sends   = "the project sends its telemetry to: https://Mon_1.infra.example.com, the cluster Mon_1\n"
+	)
+	project := func(t *testing.T, observability string) string {
+		t.Helper()
+		root := t.TempDir()
+		if err := os.WriteFile(filepath.Join(root, "autark8s.yaml"), []byte(zone+"observability: "+observability+"\n"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		return root
+	}
+	for name, c := range map[string]struct {
+		observability string
+		args          []string
+		first         string // the first three lines of what it shows
+		refused       string // the whole error
+	}{
+		"unset": {"{ ingest: { cluster: Mon_1 } }", []string{"unset"},
+			sends + "it would send it to:                 nowhere\nwould change autark8s.yaml\n", ""},
+		"set an address": {"{ ingest: { cluster: Mon_1 } }", []string{"set", "--url", "https://x.example.com"},
+			sends + "it would send it to:                 https://x.example.com, outside the project\nwould change autark8s.yaml\n", ""},
+		"an old name that could act on a terminal": {`{ ingest: { cluster: "a\u001b[2J" } }`, []string{"unset"},
+			"the project sends its telemetry to: \"https://a\\x1b[2J.infra.example.com\", the cluster \"a\\x1b[2J\"\nit would send it to:                 nowhere\nwould change autark8s.yaml\n", ""},
+		"a new bad name": {"{ ingest: { cluster: Mon_1 } }", []string{"set", "--cluster", "2ci"}, "", "\"2ci" + grammar},
+		"base_remote_url beside it": {"{ base_remote_url: https://x.example.com, ingest: { cluster: 1ci } }", []string{"unset"}, "",
+			"this project has not moved to observability.ingest:\n  autark8s.yaml has observability.base_remote_url"},
+		"a bad url in the file": {"{ ingest: { cluster: 1ci, url: http://x.example.com } }", []string{"unset"}, "", badURL},
+	} {
+		t.Run(name, func(t *testing.T) {
+			root := project(t, c.observability)
+			before := projectTree(t, root)
+			out, err := run(t, append([]string{"--project", root, "observability"}, c.args...)...)
+			said := ""
+			if err != nil {
+				said = err.Error()
+			}
+			shown := strings.SplitAfterN(out, "\n", 4)
+			switch {
+			case c.refused == "":
+				if got := strings.Join(shown[:min(3, len(shown))], ""); got != c.first {
+					t.Errorf("shows %q, %v; want %q", out, err, c.first)
+				}
+			case name == "base_remote_url beside it":
+				if !strings.HasPrefix(said, c.refused) {
+					t.Errorf("got %q, want it to start %q", said, c.refused)
+				}
+			case said != c.refused:
+				t.Errorf("got %q, want %q", said, c.refused)
+			}
+			if !maps.Equal(before, projectTree(t, root)) {
+				t.Error("changed the project without --apply")
+			}
+		})
 	}
 }

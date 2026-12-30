@@ -7,7 +7,7 @@ What is wanted is in [the outline](outline.md); why each choice was made is in [
 ## How versions work today
 
 - **One version of each per cluster:** `talos_version` and `kubernetes_version` in `topology/clusters/<cluster>.yaml`.
-- **Kubernetes is upgraded by `autark8s cluster upgrade`** ([how and why](../../kubernetes-upgrades.md)). It checks that every node is `Ready` and etcd healthy, and refuses nothing. `cluster sync` [holds the version skew policy](../../kubernetes-upgrades.md#what-sync-holds) for the nodes it gives the file's version.
+- **Kubernetes is upgraded by `autark8s cluster upgrade`** ([how and why](../../kubernetes-upgrades.md)). It checks that every node is `Ready` and etcd healthy, and refuses nothing. `cluster sync` [runs the same upgrade where only that keeps the cluster from its file, and holds the version skew policy](../../kubernetes-upgrades.md#what-sync-does-with-a-version).
 - **A Talos bump upgrades every node in one apply;** one node at a time only with `-target`, by hand ([Upgrading Talos](../../../docs/procedures/upgrade-talos.md)).
 - **Upstream's upgrade refuses a skipped minor and a Kubernetes version the nodes' Talos does not support.** Nothing checks the versions a platform release supports.
 - **No command shows each node's version.**
@@ -31,9 +31,9 @@ After iteration 3 they are built in this order: 4, 9, 10, 12, 13, 7, then [Talos
 7. **Minor upgrades,** proven live from v1.36 to v1.37. A spike ran it on containers and VMs with nothing changed ([findings](findings.md#a-minor-upgrade-from-v136-to-v137)).
 8. **The CLI knows the Kubernetes versions it supports,** and warns, never refuses, when a cluster is outside them or behind. The platform's own components declare theirs as semver ranges ([decision](decisions.md#the-platforms-own-components-declare-the-kubernetes-versions-they-support)).
 9. **The guard of the gap leaves `cluster sync`** is built.
-10. **A guard from upstream's version skew policy** in `cluster sync` is built ([how and why](../../kubernetes-upgrades.md#what-sync-holds)).
+10. **A guard from upstream's version skew policy** in `cluster sync` is built ([how and why](../../kubernetes-upgrades.md#what-sync-does-with-a-version)).
 11. **An upgrade that attempts to drain each node first,** for those who want it ([decision](decisions.md#syncs-guards-follow-upstreams-version-skew-policy)).
-12. **`cluster sync` runs the upgrade as a step** where iteration 10 refuses, as part of its plan and with no question of its own ([decision](decisions.md#what-the-guard-from-the-policy-holds-in-cluster-sync)). It is built right after 10. Its [scenarios](iterations/12-sync-runs-the-upgrade-scenarios.md) are a draft.
+12. **`cluster sync` runs the upgrade first** is built ([how and why](../../kubernetes-upgrades.md#what-sync-does-with-a-version)).
 13. **`cluster sync` brings a lost node back before the upgrade** where the policy forbids making it on the file's version: on the version the cluster runs, in the same sync. How sync gives OpenTofu that version has to be found out first. Its [scenarios](iterations/13-sync-rebuilds-a-lost-node-scenarios.md) are an early draft.
 
 **Not checked yet:** a recovery of a control plane with `ignore_changes` in place, a control plane replaced between the bump and the upgrade, a node reinstalled from its ISO, and a large cluster.

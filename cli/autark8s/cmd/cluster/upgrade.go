@@ -20,6 +20,7 @@ import (
 	"github.com/a-h-i/autark8s/cli/autark8s/cmd/interact"
 	"github.com/a-h-i/autark8s/cli/internal/access"
 	"github.com/a-h-i/autark8s/cli/internal/runtimedir"
+	"github.com/a-h-i/autark8s/cli/internal/tool"
 	"github.com/a-h-i/autark8s/cli/internal/topology"
 	"github.com/a-h-i/autark8s/cli/internal/upgrade"
 )
@@ -68,17 +69,12 @@ func upgradeCommand() *cobra.Command {
 				return err
 			}
 			defer remove()
-			certificate, err := access.Mint(cmd.Context(), env, name, access.AdminRole, upgradeHours)
+			u, err := newUpgrading(cmd, env, c, dir)
 			if err != nil {
 				return err
 			}
-			talosconfig, err := certificate.Talosconfig(env.Root(), name, dir)
-			if err != nil {
-				return err
-			}
-			u := upgrading{cmd: cmd, cluster: c, dir: dir, run: upgrade.Run{
-				Env: env, Talosconfig: talosconfig, Version: c.KubernetesVersion, Out: cmd.OutOrStdout(), ErrOut: cmd.ErrOrStderr(),
-			}}
+			u.kept = "no version changed"
+			u.again = fmt.Sprintf("run `autark8s cluster upgrade %s` again", name)
 			return u.do(cmd.Context())
 		},
 	}
@@ -86,67 +82,103 @@ func upgradeCommand() *cobra.Command {
 	return cmd
 }
 
-// upgrading is one run of cluster upgrade.
+// upgrading is one run of talosctl's upgrade, of cluster upgrade or of a sync that upgrades first.
 type upgrading struct {
 	cmd     *cobra.Command
 	cluster topology.Cluster
 	run     upgrade.Run
 	// dir is the run's private folder.
 	dir string
+	// kept says what a dry run that ends the run leaves.
+	kept string
+	// again begins the line on carrying on.
+	again string
+}
+
+// newUpgrading is a run to the version of the cluster's file, with a certificate that outlasts it written into dir.
+func newUpgrading(cmd *cobra.Command, env tool.Env, c topology.Cluster, dir string) (upgrading, error) {
+	certificate, err := access.Mint(cmd.Context(), env, c.Name, access.AdminRole, upgradeHours)
+	if err != nil {
+		return upgrading{}, err
+	}
+	talosconfig, err := certificate.Talosconfig(env.Root(), c.Name, dir)
+	if err != nil {
+		return upgrading{}, err
+	}
+	return upgrading{cmd: cmd, cluster: c, dir: dir, run: upgrade.Run{
+		Env: env, Talosconfig: talosconfig, Version: c.KubernetesVersion, Out: cmd.OutOrStdout(), ErrOut: cmd.ErrOrStderr(),
+	}}, nil
 }
 
 func (u upgrading) do(ctx context.Context) error {
 	name, version := u.cluster.Name, u.run.Version
-	shown, err := u.run.Do(ctx, true)
-	if err != nil {
-		stopped := u.stopped("the dry run", shown, err, "no version changed")
-		u.say(u.run.Check(ctx, u.cluster, u.dir))
-		return stopped
-	}
-	found := u.run.Check(ctx, u.cluster, u.dir)
-	if ctx.Err() != nil {
-		return fmt.Errorf("%w; no version changed", ctx.Err())
-	}
-	u.say(found)
-	if !shown.Followed() {
-		return fmt.Errorf("autark8s can't follow this talosctl's steps: its dry run of %s showed none it knows, so nothing is upgraded. It follows the talosctl the platform pins", name)
-	}
-	if found.Fault() {
-		fmt.Fprintln(u.cmd.ErrOrStderr(), "an upgrade can stop halfway while this lasts")
+	if _, err := u.preview(ctx); err != nil {
+		return err
 	}
 	yes, err := interact.New(u.cmd).Confirm(fmt.Sprintf("upgrade %s to Kubernetes %s?", name, version), name+"'s Kubernetes version is unchanged")
 	if err != nil || !yes {
 		return err
 	}
-	done, err := u.run.Do(ctx, false)
-	if err != nil {
-		stopped := u.stopped("the upgrade", done, err, "")
-		u.listDone(done)
-		after := u.run.Check(ctx, u.cluster, u.dir)
-		u.say(after)
-		u.carryOn(done, after.Fault())
-		return stopped
-	}
-	if err := u.verify(ctx); err != nil {
+	if err := u.apply(ctx); err != nil {
 		return err
+	}
+	if u.verify(ctx) {
+		return fmt.Errorf("%s is not on Kubernetes %s on every node: run `autark8s cluster upgrade %s` again", name, version, name)
 	}
 	fmt.Fprintf(u.cmd.OutOrStdout(), "upgraded %s to Kubernetes %s: run `autark8s cluster sync %s` next\n", name, version, name)
 	return nil
 }
 
-// verify checks the cluster after an upgrade, and fails where a kubelet is on another version.
-func (u upgrading) verify(ctx context.Context) error {
+// preview shows talosctl's dry run and checks etcd and the nodes; it fails where the upgrade can't be offered. It returns what
+// the check read.
+func (u upgrading) preview(ctx context.Context) (upgrade.State, error) {
+	shown, err := u.run.Do(ctx, true)
+	if err != nil {
+		stopped := u.stopped("the dry run", shown, err, u.kept)
+		found := u.run.Check(ctx, u.cluster, u.dir)
+		u.say(found)
+		return found, stopped
+	}
+	found := u.run.Check(ctx, u.cluster, u.dir)
+	if ctx.Err() != nil {
+		return found, fmt.Errorf("%w; %s", ctx.Err(), u.kept)
+	}
+	u.say(found)
+	if !shown.Followed() {
+		return found, fmt.Errorf("autark8s can't follow this talosctl's steps: its dry run of %s showed none it knows, so nothing is upgraded. It follows the talosctl the platform pins", u.cluster.Name)
+	}
+	if found.Fault() {
+		fmt.Fprintln(u.cmd.ErrOrStderr(), "an upgrade can stop halfway while this lasts")
+	}
+	return found, nil
+}
+
+// apply runs the upgrade, and where it stops lists what is done, checks again and says how to carry on.
+func (u upgrading) apply(ctx context.Context) error {
+	done, err := u.run.Do(ctx, false)
+	if err == nil {
+		return nil
+	}
+	stopped := u.stopped("the upgrade", done, err, "")
+	u.listDone(done)
+	after := u.run.Check(ctx, u.cluster, u.dir)
+	u.say(after)
+	u.carryOn(done, after.Fault())
+	return stopped
+}
+
+// verify checks the cluster after an upgrade, and says whether a kubelet is on another version.
+func (u upgrading) verify(ctx context.Context) bool {
 	after := u.run.Check(ctx, u.cluster, u.dir)
 	after.Wanted = u.run.Version
 	u.say(after)
 	if after.Behind() {
-		name := u.cluster.Name
-		return fmt.Errorf("%s is not on Kubernetes %s on every node: run `autark8s cluster upgrade %s` again", name, u.run.Version, name)
+		return true
 	}
 	if line := after.Confirmation(); line != "" {
 		fmt.Fprintln(u.cmd.OutOrStdout(), line)
 	}
-	return nil
+	return false
 }
 
 // say prints what the check found.
@@ -228,12 +260,12 @@ func (u upgrading) listDone(p upgrade.Progress) {
 func (u upgrading) carryOn(p upgrade.Progress, fault bool) {
 	out := u.cmd.ErrOrStderr()
 	if fault {
-		fmt.Fprintf(out, "run `autark8s cluster upgrade %s` again once that is fixed: it carries on from there\n", u.cluster.Name)
+		fmt.Fprintf(out, "%s once that is fixed: it carries on from there\n", u.again)
 		return
 	}
 	healthy := "the cluster is healthy"
 	if step := p.Step(); step.Node != "" {
 		healthy = u.node(step.Node) + " is healthy"
 	}
-	fmt.Fprintf(out, "run `autark8s cluster upgrade %s` again: it carries on from there once %s\n", u.cluster.Name, healthy)
+	fmt.Fprintf(out, "%s: it carries on from there once %s\n", u.again, healthy)
 }

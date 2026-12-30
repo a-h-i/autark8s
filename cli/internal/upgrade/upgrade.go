@@ -17,6 +17,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/a-h-i/autark8s/cli/internal/printable"
 	"github.com/a-h-i/autark8s/cli/internal/tool"
 )
 
@@ -102,7 +103,7 @@ func samePlace(a, b io.Writer) bool {
 	return errX == nil && errY == nil && os.SameFile(of, other)
 }
 
-// lines passes a stream on as it comes, and reads each whole line of it.
+// lines passes a stream on a whole line at a time, printable, and reads each line.
 type lines struct {
 	mu   *sync.Mutex
 	to   io.Writer
@@ -114,26 +115,31 @@ type lines struct {
 func (l *lines) Write(p []byte) (int, error) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
-	_, _ = l.to.Write(p)
 	l.rest = append(l.rest, p...)
 	for {
 		line, rest, found := bytes.Cut(l.rest, []byte("\n"))
 		if !found {
 			return len(p), nil
 		}
-		l.read(string(line))
+		l.pass(line, "\n")
 		l.rest = rest
 	}
 }
 
-// end reads the line a stream ended in without a newline.
+// end passes on the line a stream ended in without a newline.
 func (l *lines) end() {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	if len(l.rest) > 0 {
-		l.read(string(l.rest))
+		l.pass(l.rest, "")
 		l.rest = nil
 	}
+}
+
+func (l *lines) pass(line []byte, newline string) {
+	text := printable.Tabbed(string(line))
+	_, _ = io.WriteString(l.to, text+newline)
+	l.read(text)
 }
 
 // Lasting is d as a message says it.

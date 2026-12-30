@@ -9,7 +9,7 @@ import (
 )
 
 func TestGuidanceNamesEveryFileFromTheProjectRootAndLeavesNoPlaceholder(t *testing.T) {
-	about := Project{Cluster: "ci", Clusters: []string{"ci", "prod"}}
+	about := Project{Cluster: "ci"}
 	for _, c := range List() {
 		g := c.Guidance(about)
 		var texts []string
@@ -30,23 +30,5 @@ func TestGuidanceNamesEveryFileFromTheProjectRootAndLeavesNoPlaceholder(t *testi
 				t.Errorf("%s: %q still has a placeholder", c.Name, text)
 			}
 		}
-	}
-}
-
-func TestGuidanceFillsInTheClusterAndTheTenants(t *testing.T) {
-	c, _ := Find("app:lgtm")
-	g := c.Guidance(Project{Cluster: "ci", Clusters: []string{"ci", "prod"}})
-	found := false
-	for _, s := range g.Secrets {
-		if s.Name != "lgtm/alertmanager-slack" {
-			continue
-		}
-		found = true
-		if s.Keys != "ci hosts prod" {
-			t.Errorf("the Slack secret's keys are %q, not the tenants", s.Keys)
-		}
-	}
-	if !found {
-		t.Errorf("no secret lgtm/alertmanager-slack in %+v", g.Secrets)
 	}
 }
