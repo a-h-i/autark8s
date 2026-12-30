@@ -18,21 +18,15 @@ What proves that `autark8s update` gives a project the files a new one gets, how
 
 The seed picks a file for each of these, among those that are not the same in every version's new project:
 
-| Variation         | Where it can go                                                                                                                      |
-| ----------------- | ------------------------------------------------------------------------------------------------------------------------------------ |
-| CRLF line ends    | Any of them but `tofu/`, where a manual step's script matches lines as they are                                                      |
-| No last newline   | Any of them                                                                                                                          |
-| A second document | A YAML file under `kubernetes/` that is not a `kustomization.yaml`                                                                   |
-| Other quotes      | A YAML or TOML file with a value to quote another way                                                                                |
-| A missing file    | A file a project runs without: not under `kubernetes/`, `tofu/` or `topology/`, and not `.gitignore`, `mise.toml` or `autark8s.yaml` |
+| Variation         | Where it can go                                                    |
+| ----------------- | ------------------------------------------------------------------ |
+| No last newline   | Any of them                                                        |
+| A second document | A YAML file under `kubernetes/` that is not a `kustomization.yaml` |
+| Other quotes      | A YAML or TOML file with a value to quote another way              |
 
-A file written another way is not held to the new project's, so its differences are printed and fail nothing. The update must instead:
+The new project gets the same changes, and the two are compared as for any other file. The file must also keep the way it was written. A refusal or a stop of the update fails the journey, which names the files written another way.
 
-- **finish,** with every YAML and TOML file parsing and the adopter's edits kept, unless it says it wrote `kubernetes/settings/repo-vars.yaml` anew;
-- **or refuse,** naming the file, with the project as it was;
-- **or stop,** naming the file, and leave the project as it was after `update --abort`.
-
-After a refusal or a stop, the journey writes that file as before and updates again.
+Two more are in `variations.go` and switched off, until the maintainer decides about what `update` does with them: CRLF line ends and a missing file.
 
 - **It runs in CI** as a step of the job `check`. `mise run check`, `mise run test` and the pre-push hook leave it out, since the first run on a machine downloads gigabytes. Each night on `main`, and before a release is published, it runs with no stored result.
 - **A pass is replayed** while nothing it reads has changed, in seconds and without a new seed ([section 2](#2-when-a-pass-is-replayed)).
@@ -100,5 +94,5 @@ A note that asks the adopter to change a file of the project gets a script in `t
 - What a step does on a cluster, a host or at a provider.
 - A project that is not on github.com, or that uses a mirror.
 - How a released CLI hands the update in one go over to the newer CLI: the journey starts it with your checkout's.
-- Whether a file written another way ends up as a new project's does.
+- What `update` does with a file with CRLF line ends, or a file that is gone: both variations are off.
 - A project of a version between the oldest and the latest. The tests in `cli/internal/update/` cover each version's steps.

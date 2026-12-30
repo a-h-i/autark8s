@@ -233,7 +233,7 @@ func TestASeedPicksTheSameEditsAndThoseMeetARelease(t *testing.T) {
 			}
 		}
 	}
-	if len(ways) != 5 {
+	if len(ways) != 3 {
 		t.Errorf("variations %v", ways)
 	}
 	if err := os.WriteFile(filepath.Join(projects[0], first[0].File), []byte("rules: []\n"), 0o644); err != nil {
@@ -461,94 +461,120 @@ func journeyMachine() *machine {
 	return &machine{env: append(os.Environ(), "GIT_AUTHOR_NAME=Ada", "GIT_AUTHOR_EMAIL=ada@example.com", "GIT_COMMITTER_NAME=Ada", "GIT_COMMITTER_EMAIL=ada@example.com")}
 }
 
-func TestAVariationIsUndone(t *testing.T) {
+func TestAFaultyUpdateFailsWithAVariationOn(t *testing.T) {
+	t.Parallel()
+	const tag, plain = "v0.2.1", "apiVersion: v1\nkind: ConfigMap\nmetadata:\n  name: a\ndata:\n  b: \"2\"\n"
+	const file = "kubernetes/a.yaml"
+	for name, c := range map[string]struct {
+		variation edit
+		// lost is the file with the variation's form gone and every value as before.
+		lost func(string) string
+	}{
+		"no last newline": {edit{Place: noLastNewline}, func(s string) string { return s + "\n" }},
+		"a second document": {edit{Place: atEnd, Text: "---\nkind: ConfigMap\nmetadata:\n  name: own\n"},
+			func(s string) string { return strings.Replace(s, "  name: own", "    name: own", 1) }},
+		"other quotes": {edit{Place: instead, Anchor: "  b: \"2\"\n", Text: "  b: '2'\n"},
+			func(s string) string { return strings.Replace(s, "'2'", "\"2\"", 1) }},
+	} {
+		c.variation.File, c.variation.Variation, c.variation.Kind = file, true, name
+		for fault, want := range map[string]string{"": "", "refused": "not a kustomization", "corrupted": "differs from a new one", "form lost": "lost an edit"} {
+			files := map[string]string{file: plain, "mise.toml": "[tools.autark8s]\nversion = \"" + tag + "\"\n"}
+			updated, fresh := repository(t, tag, files).Root, repository(t, tag, files).Root
+			m := journeyMachine()
+			for _, root := range []string{updated, fresh} {
+				if err := c.variation.apply(root); err != nil {
+					t.Fatal(err)
+				}
+				if err := m.commit(root, "the adopter's"); err != nil {
+					t.Fatal(err)
+				}
+			}
+			// The fresh project's mise finds a sops that nothing here runs.
+			cli := t.TempDir()
+			writeAll(t, cli, map[string]string{"mise": "#!/bin/sh\necho /bin/false\n"})
+			w := &way{name: "in one update", root: updated, legs: []leg{{tag: tag, fresh: project{root: fresh, cli: cli, release: tag}, goThere: func() ([]string, string, error) {
+				raw, err := os.ReadFile(filepath.Join(updated, file))
+				if err != nil {
+					return nil, "", err
+				}
+				switch fault {
+				case "refused":
+					return nil, "", errors.New(file + " is not a kustomization")
+				case "corrupted":
+					raw = []byte(strings.Replace(string(raw), "name: a\n", "name: b\n", 1))
+				case "form lost":
+					raw = []byte(c.lost(string(raw)))
+				}
+				return []string{"a conflict elsewhere"}, "", os.WriteFile(filepath.Join(updated, file), raw, 0o644)
+			}}}}
+			err := w.travel(m, t.TempDir(), route{Unreleased: []string{tag}, Next: tag}, nil, []edit{c.variation})
+			if want == "" && err != nil || want != "" && (err == nil || !strings.Contains(err.Error(), want)) {
+				t.Errorf("%s, %s: error %v", name, fault, err)
+			}
+		}
+	}
+}
+
+func TestAKeptVariationIsStillInTheFile(t *testing.T) {
 	t.Parallel()
 	const was = "a: \"one\"\nb: 2\n"
-	for _, e := range []edit{
-		{Place: crlf}, {Place: noLastNewline}, {Place: removed},
-		{Place: atEnd, Text: "---\nc: 3\n"}, {Place: instead, Anchor: "a: \"one\"\n", Text: "a: 'one'\n"},
-	} {
-		e.File = "x.yaml"
-		m, root := journeyMachine(), repository(t, "v1.0.0", map[string]string{e.File: was}).Root
-		if err := m.commit(root, "before"); err != nil {
-			t.Fatal(err)
-		}
-		if err := e.apply(root); err != nil {
-			t.Fatal(err)
-		}
-		if got, err := os.ReadFile(filepath.Join(root, e.File)); err == nil && string(got) == was {
-			t.Errorf("place %d changes nothing", e.Place)
-		}
-		if err := m.commit(root, "varied"); err != nil {
-			t.Fatal(err)
-		}
-		if err := e.undo(m, root); err != nil {
-			t.Fatal(err)
-		}
-		if got, err := os.ReadFile(filepath.Join(root, e.File)); err != nil || string(got) != was {
-			t.Errorf("place %d: %q, %v", e.Place, got, err)
-		}
-	}
-}
-
-func TestARefusedUpdateLeavesTheProjectAsItWasAndNamesTheFile(t *testing.T) {
-	t.Parallel()
-	for name, c := range map[string]struct {
-		says           string
-		leaves, aborts bool
-		want           string
+	for _, c := range []struct {
+		variation edit
+		// after is the file with the variation gone.
+		after string
 	}{
-		"refused":                       {says: "x.yaml is not a kustomization"},
-		"stopped, and the abort undoes": {says: "x.yaml is not a kustomization", leaves: true, aborts: true},
-		"a change is left":              {says: "x.yaml is not a kustomization", leaves: true, want: "not as it was"},
-		"no file of a variation named":  {says: "y.yaml is wrong", want: "y.yaml is wrong"},
+		{edit{Place: crlf}, "a: \"one\"\r\nb: 2\n"},
+		{edit{Place: noLastNewline}, was},
+		{edit{Place: removed}, was},
+		{edit{Place: atEnd, Text: "---\nc: 3\nd: 4\n"}, was + "---\nd: 4\nc: 3\n"},
+		{edit{Place: instead, Anchor: "a: \"one\"\n", Text: "a: 'one'\n"}, was},
 	} {
-		m, root := journeyMachine(), repository(t, "v1.0.0", map[string]string{"x.yaml": "a: 1\n"}).Root
-		if err := m.commit(root, "before"); err != nil {
+		c.variation.File, c.variation.Variation = "x.yaml", true
+		root := repository(t, "v1.0.0", map[string]string{"x.yaml": was}).Root
+		if err := c.variation.apply(root); err != nil {
 			t.Fatal(err)
 		}
-		variation := edit{Place: crlf, File: "x.yaml", Variation: true}
-		if err := variation.apply(root); err != nil {
-			t.Fatal(err)
+		if !c.variation.kept(root) {
+			t.Errorf("place %d: made and not kept", c.variation.Place)
 		}
-		if err := m.commit(root, "varied"); err != nil {
-			t.Fatal(err)
-		}
-		w := &way{root: root, edits: []edit{variation}}
-		calls, state := 0, filepath.Join(root, ".git", "autark8s-update")
-		_, _, err := w.attempt(m, leg{
-			goThere: func() ([]string, string, error) {
-				if calls++; calls > 1 {
-					return nil, "", nil
-				}
-				if c.leaves {
-					writeAll(t, root, map[string]string{"half.yaml": "a: 1\n"})
-					if c.aborts {
-						writeAll(t, state, map[string]string{"state": ""})
-					}
-				}
-				return nil, "", errors.New(c.says)
-			},
-			abort: func() (string, error) {
-				return "", errors.Join(os.Remove(filepath.Join(root, "half.yaml")), os.RemoveAll(state))
-			},
-		})
-		if c.want != "" {
-			if err == nil || !strings.Contains(err.Error(), c.want) {
-				t.Errorf("%s: error %v", name, err)
-			}
-			continue
-		}
-		if got, _ := os.ReadFile(filepath.Join(root, "x.yaml")); err != nil || calls != 2 || string(got) != "a: 1\n" || len(w.edits) != 0 {
-			t.Errorf("%s: %d calls, %q, edits %v, %v", name, calls, got, w.edits, err)
+		writeAll(t, root, map[string]string{"x.yaml": c.after})
+		if c.variation.kept(root) {
+			t.Errorf("place %d: gone and kept: %q", c.variation.Place, c.after)
 		}
 	}
 }
 
-func TestOnlyDifferencesInAFileWrittenAnotherWayAreSetApart(t *testing.T) {
+func TestAFileOnlyTheUpdatedProjectHasIsParsed(t *testing.T) {
 	t.Parallel()
-	held, other := apart([]string{"x.yaml: only new: a", "xx.yaml: only new: a", "y.yaml: executable"}, []string{"x.yaml"})
-	if !slices.Equal(held, []string{"xx.yaml: only new: a", "y.yaml: executable"}) || !slices.Equal(other, []string{"x.yaml: only new: a"}) {
-		t.Errorf("held %q, set apart %q", held, other)
+	_, err := compare(repository(t, "v1.0.0", map[string]string{"x.yaml": "broken: [\n"}), repository(t, "v1.0.0", map[string]string{"y.txt": ""}))
+	if err == nil || !strings.Contains(err.Error(), "x.yaml") {
+		t.Errorf("error %v", err)
+	}
+}
+
+func TestALineEndingNeitherHidesADifferenceNorIsLost(t *testing.T) {
+	t.Parallel()
+	lines := func(day string) map[string]string {
+		return map[string]string{"x.txt": "exclude-newer = \"" + day + "\" # ours\n"}
+	}
+	got, err := compare(repository(t, "v1.0.0", lines("2026-01-01")), repository(t, "v1.0.0", lines("2026-02-02")))
+	if err != nil || len(got) == 0 {
+		t.Errorf("a time on a line that says more is no difference: %q, %v", got, err)
+	}
+	root := t.TempDir()
+	const was = "version = \"v0.2.1\"\r\n"
+	writeAll(t, root, map[string]string{"mise.toml": was})
+	pinned, err := pinLatest(root, route{Latest: "v0.2.0", Unreleased: []string{"v0.2.1"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if raw, _ := os.ReadFile(filepath.Join(root, "mise.toml")); string(raw) != "version = \"v0.2.0\"\r\n" {
+		t.Errorf("pinned %q", raw)
+	}
+	if err := pinned.restore(); err != nil {
+		t.Fatal(err)
+	}
+	if raw, _ := os.ReadFile(filepath.Join(root, "mise.toml")); string(raw) != was {
+		t.Errorf("put back as %q", raw)
 	}
 }

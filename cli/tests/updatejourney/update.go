@@ -107,10 +107,11 @@ func (u unreleased) CLI(version string, _ func(string) error) error {
 
 func (u unreleased) Tools(string) error { return nil }
 
-// nextOptions are those of this source's update to the version in progress; what it says goes to out.
-func nextOptions(m *machine, root, cli string, r route, out *bytes.Buffer) update.Options {
-	return update.Options{
-		Root: root, To: r.Next, Build: buildinfo.Parse(r.Next), Out: out,
+// updateToNext runs this source's update to the version in progress.
+func updateToNext(m *machine, root, cli string, r route) ([]string, string, error) {
+	var out bytes.Buffer
+	opts := update.Options{
+		Root: root, To: r.Next, Build: buildinfo.Parse(r.Next), Out: &out,
 		Releases: unreleased{r}, Digests: unreleased{r}, Verify: unreleased{r}, Snapshots: update.Registered(),
 		Confirm: func(string) (bool, error) { return false, nil },
 		Handoff: func(string, []string, string, ...string) error {
@@ -126,12 +127,6 @@ func nextOptions(m *machine, root, cli string, r route, out *bytes.Buffer) updat
 			return errors.Join(err, pinned.restore())
 		},
 	}
-}
-
-// updateToNext runs this source's update to the version in progress.
-func updateToNext(m *machine, root, cli string, r route) ([]string, string, error) {
-	var out bytes.Buffer
-	opts := nextOptions(m, root, cli, r, &out)
 	call := func(do func(update.Options) error) func() (string, error) {
 		return func() (string, error) {
 			out.Reset()
@@ -140,13 +135,6 @@ func updateToNext(m *machine, root, cli string, r route) ([]string, string, erro
 		}
 	}
 	return settle(m, root, call(update.Run), call(update.Continue))
-}
-
-// abortUpdateToNext gives up this source's update.
-func abortUpdateToNext(m *machine, root, cli string, r route) (string, error) {
-	var out bytes.Buffer
-	err := update.Abort(nextOptions(m, root, cli, r, &out))
-	return out.String(), err
 }
 
 // pin is a project's mise.toml with the latest release in place of an unreleased one.
@@ -186,8 +174,8 @@ func pinLatest(root string, r route) (pin, error) {
 	for _, tag := range r.Unreleased {
 		names = append(names, regexp.QuoteMeta(tag))
 	}
-	unreleased := regexp.MustCompile(`(?m)^version = "(` + strings.Join(names, "|") + `)"`)
+	unreleased := regexp.MustCompile(`(?m)^version = "(` + strings.Join(names, "|") + `)"(\r?)$`)
 	latest := []byte(`version = "` + r.Latest + `"`)
-	now := unreleased.ReplaceAll(was, latest)
-	return pin{path, was, now, latest, unreleased.Find(was)}, os.WriteFile(path, now, 0o644)
+	now := unreleased.ReplaceAll(was, append(slices.Clip(latest), "${2}"...))
+	return pin{path, was, now, latest, bytes.TrimSuffix(unreleased.Find(was), []byte("\r"))}, os.WriteFile(path, now, 0o644)
 }

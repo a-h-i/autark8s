@@ -43,7 +43,7 @@ var random = []struct {
 	name    string
 }{
 	{regexp.MustCompile(`(?s)-----BEGIN CERTIFICATE-----.*?-----END CERTIFICATE-----`), "<certificate>"},
-	{regexp.MustCompile(`(?m)^exclude-newer = "[^"]*"`), `exclude-newer = "<time>"`},
+	{regexp.MustCompile(`(?m)^exclude-newer = "[^"]*"(\r?)$`), `exclude-newer = "<time>"$1`},
 	{regexp.MustCompile(`(path = "\.mise/locks/[^"]*", digest = )"sha256:[0-9a-f]{64}"`), `$1"<digest>"`},
 }
 
@@ -67,6 +67,9 @@ func compare(updated, fresh side) ([]string, error) {
 	}
 	for _, f := range a {
 		if !slices.Contains(b, f) {
+			if _, err := updated.read(f); err != nil {
+				return nil, err
+			}
 			out = append(out, f+": only the updated project has it")
 		}
 	}
