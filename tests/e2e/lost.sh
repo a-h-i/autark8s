@@ -19,6 +19,7 @@ e2e_lost_names() {
   if [[ -n ${E2E_ONE_LEFT:-} ]]; then
     e2e_rebuild_names
     L_CP_IP=$B_CP_IP L_LOST=("${B_LOST[@]}") L_LOST_HOSTS=("${B_LOST_HOSTS[@]}")
+    S_RUNNING=small-cp-2 S_IP=$B_CP_IP Q_SNAPSHOT=etcd.snapshot
   fi
   L_TOPOLOGY=topology/clusters/small.yaml
   L_BEFORE=e2e-lost-before L_AFTER=e2e-lost-after L_SECRET=e2e-lost-secret L_SECRET_VALUE=e2e-lost-value
@@ -152,9 +153,9 @@ e2e_lost_sync_apply() {
   e2e_runbook "talosctl -n $L_CP_IP get etcdmembershipstatus" || true
 }
 
-# e2e_lost_recover [<part>]: the procedure, or with --one-left its steps before the sync (e2e_recover_start) or after it (e2e_recover_rest).
+# e2e_lost_recover <part>: the whole procedure (e2e_recover_etcd), or its steps after the API answers (e2e_recover_rest).
 e2e_lost_recover() {
-  "${1:-e2e_recover_etcd}" "$E2E_STAGE" "$L_CLUSTER" "$L_CP_IP" "${E2E_CPS[*]}" "$L_WORKER_IP"
+  "$1" "$E2E_STAGE" "$L_CLUSTER" "$L_CP_IP" "${E2E_CPS[*]}" "$L_WORKER_IP"
 }
 
 e2e_judge_lost_nodes() {
@@ -225,7 +226,7 @@ kubectl get pvc -A" | tee "$E2E_WORK/sync-after.log"
 }
 
 e2e_lost_stage() {
-  local step recover=()
+  local step recover=e2e_recover_etcd
   e2e_lost_names
   export TALOSCONFIG
   TALOSCONFIG=$(e2e_adopter autark8s cluster talosconfig "$L_CLUSTER")
@@ -233,13 +234,13 @@ e2e_lost_stage() {
   e2e_step lost-destroy "$E2E_WORK/lost-destroy.log" e2e_lost_destroy
   if [[ -n ${E2E_ONE_LEFT:-} ]]; then
     e2e_step lost-left "$E2E_WORK/lost-left.log" e2e_rebuild_left
-    e2e_step lost-recover "$E2E_WORK/lost-recover.log" e2e_lost_recover e2e_recover_start
-    recover=(e2e_recover_rest)
+    e2e_step lost-restore "$E2E_WORK/lost-restore.log" e2e_survivor_recover
+    recover=e2e_recover_rest
   fi
   e2e_step lost-sync-dry "$E2E_WORK/lost-sync-dry.log" e2e_lost_sync_dry
   cat "$E2E_WORK/lost-sync-dry.log" >&2
   e2e_step lost-sync-apply "$E2E_WORK/lost-sync-apply.log" e2e_lost_sync_apply
-  e2e_step "lost-recover${recover:+-rest}" "$E2E_WORK/lost-recover${recover:+-rest}.log" e2e_lost_recover "${recover[@]}"
+  e2e_step lost-recover "$E2E_WORK/lost-recover.log" e2e_lost_recover "$recover"
   [[ $E2E_THREE != true ]] || e2e_step lost-join "$E2E_WORK/lost-join.log" e2e_judge_etcd join
   for step in nodes pods scheduling flux state secret claim sync; do
     e2e_step "lost-$step" "$E2E_WORK/lost-$step.log" "e2e_judge_lost_$step"

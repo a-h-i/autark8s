@@ -20,7 +20,7 @@ export TALOSCONFIG="$(autark8s cluster talosconfig <cluster>)"
 
 - Expected: no error.
 
-Then follow your case. You need the same one again in step 4.
+Then follow your case. Each sets `snapshot` to the file that step 4 restores.
 
 <!-- tabs -->
 
@@ -32,7 +32,8 @@ You restore the state it still holds, saved first.
 
    ```sh
    folder="$(autark8s cluster runtime-folder <cluster>)" &&
-     talosctl -n <ip> etcd snapshot "$folder/etcd-<running>.snapshot"
+     snapshot="$folder/etcd-<running>.snapshot" &&
+     talosctl -n <ip> etcd snapshot "$snapshot"
    ```
 
    - Expected: `etcd snapshot saved`, with a hash, a revision and a key count.
@@ -70,6 +71,8 @@ You restore your snapshot. A move's `etcd-before-move.snapshot` isn't one to use
    - **On `STOP: no runtime folder`,** don't wipe and copy nothing: fix the error printed above it, then run the block again.
    - **On `STOP: no snapshot`,** copy one kept elsewhere to `"$snapshot"` with `cp`, and check again. If there is none, don't wipe here, since the disk may hold the only copy: [recreate the cluster](recreate-a-cluster.md), which saves it first.
 
+3. **If etcd can't start, save its file** with only [step 2 of recreating a cluster](recreate-a-cluster.md#2-save-etcds-file): the wipe deletes it. Then come back.
+
 <!-- /tabs -->
 
 ### Check that every other control plane is gone
@@ -95,7 +98,7 @@ ssh root@<host> 'pools=$(virsh pool-list --all --name) || exit 1; for p in $pool
 **This can't be undone.** Go on only if all of this is true:
 
 - Every check in step 1 passed.
-- The snapshot command finished without an error, and any copy is complete. Nothing here checks that: a file cut short is listed too.
+- The snapshot command finished without an error, and any copy is complete, that of a file etcd can't start from too. Nothing here checks that: a file cut short is listed too.
 - You accept what is lost: the changes made after the snapshot, and with `no leader` also writes that `<running>` never received. If you can't, or don't know, stop.
 
 `EPHEMERAL` is Talos's writable state partition, which holds etcd's data.
@@ -125,23 +128,27 @@ talosctl -n <ip> get machinestatus
 
 ## 4. Start etcd from the snapshot
 
-Don't run `autark8s cluster bootstrap`, or `talosctl bootstrap` without a snapshot: both start an empty cluster. Follow the same case as in step 1 instead: the other one restores another file.
+Don't run `autark8s cluster bootstrap`, or `talosctl bootstrap` without a snapshot: both start an empty cluster.
 
-<!-- tabs -->
-
-**etcd says no leader**
-
-1. **Recover:**
+1. **If no control plane was lost, look at the plan, and answer no when it asks.** Otherwise go to item 2.
 
    ```sh
-   folder="$(autark8s cluster runtime-folder <cluster>)" &&
-     talosctl -n <ip> bootstrap --recover-from="$folder/etcd-<running>.snapshot"
+   autark8s cluster sync <cluster>
    ```
 
-   - Expected: the hash, revision and key count of step 1, and no error.
-   - **If it prints an error,** even after the hash, stop here, and don't wipe again: etcd has not taken the snapshot, which is still untried. Keep the node and every copy of the snapshot.
+   - Expected: no line that creates or replaces `talos_cluster`: that would start an empty etcd. Other changes can wait until after step 6.
 
-2. **Check etcd,** and again for a minute or two:
+2. **Recover:**
+
+   ```sh
+   talosctl -n <ip> bootstrap --recover-from="${snapshot:?set it to the file of step 1}"
+   ```
+
+   - Expected: the file of step 1, with its hash, revision and key count, and no error.
+   - **If it says `set it to the file of step 1`,** nothing ran: this is a new shell. Set `TALOSCONFIG` as in step 1, and `snapshot=` to the full path of the file you saved or found there. Then run it again.
+   - **If it prints another error,** even after the hash, stop here, and don't wipe again: etcd has not taken the snapshot, which is still untried. Keep the node and every copy of the snapshot.
+
+3. **Check etcd,** and again for a minute or two:
 
    ```sh
    talosctl -n <ip> service etcd
@@ -156,7 +163,7 @@ Don't run `autark8s cluster bootstrap`, or `talosctl bootstrap` without a snapsh
 
    - Expected: one member, `<running>`.
 
-3. **Get new credentials, then ask the API** for up to five minutes. After you removed a dead host, each `kubectl` command can hang for 10 seconds per dead host until step 5 is done:
+4. **Get new credentials, then ask the API** for up to five minutes. After you removed a dead host, each `kubectl` command can hang for 10 seconds per dead host until step 5 is done:
 
    ```sh
    eval "$(autark8s cluster kubeconfig <cluster>)"
@@ -168,29 +175,6 @@ Don't run `autark8s cluster bootstrap`, or `talosctl bootstrap` without a snapsh
 
    - Expected: `ok`.
    - **Still no answer after five minutes:** stop here. Don't wipe again, recover again or run `cluster sync`. To see whether the way to the API is at fault, use only the checks under [Healthy](../../troubleshooting/api-unreachable.md#healthy): they change nothing. Leave the rest of that page: there are no steps for this yet.
-
-**etcd has no data or can't start**
-
-1. **If no control plane was lost, look at the plan, and answer no when it asks:**
-
-   ```sh
-   autark8s cluster sync <cluster>
-   ```
-
-   - Expected: no line that creates or replaces `talos_cluster`: that would start an empty etcd. Other changes can wait until after step 6.
-
-2. **In this shell, follow all 7 steps of [starting etcd from a snapshot](../../procedures/start-etcd-from-a-snapshot.md),** then come back to item 3 below.
-   - **If other control planes were lost,** stop after its step 2 and do step 5 here first, which sends you back.
-
-3. **Reconcile the apps:**
-
-   ```sh
-   flux reconcile kustomization apps
-   ```
-
-   - Expected: an applied revision.
-
-<!-- /tabs -->
 
 ## 5. Make the lost control planes again
 
@@ -213,9 +197,15 @@ If you dropped a control plane, or `kubernetes_version` is not what the last syn
 
 If a Kubernetes upgrade was not finished, sync can refuse this plan, since it asks the control plane that runs: set `kubernetes_version` to the version the refusal says to set for a lost node, commit it, sync again, and once the cluster is back set it forward and sync, which finishes the upgrade.
 
-**If etcd had no data or couldn't start,** go back to step 3 of [starting etcd from a snapshot](../../procedures/start-etcd-from-a-snapshot.md), follow it to its end, then do item 3 of step 4 here.
-
 ## 6. Check that the cluster is back
+
+**If etcd had no data or couldn't start,** the snapshot is older than what the nodes last saw. First follow steps 3 to 7 of [starting etcd from a snapshot](../../procedures/start-etcd-from-a-snapshot.md) in this shell, then reconcile the apps:
+
+```sh
+flux reconcile kustomization apps
+```
+
+- Expected: an applied revision.
 
 If you dropped control planes or workers with a dead host, first delete the node of each:
 
@@ -234,7 +224,7 @@ kubectl delete node <dropped>
 
    - Expected: each control plane is a member with `LEARNER` `false`, and answers with the same ID under `LEADER` and nothing under `ERRORS`. Every node is `Ready` and every Kustomization `True`. An app whose volume was on a dead host stays down, or starts empty, until you restore it, and its Kustomization may stay `False`.
 
-2. **Check that a new pod starts on each worker,** with only step 6 of [starting etcd from a snapshot](../../procedures/start-etcd-from-a-snapshot.md), unless you followed all 7 steps in step 4.
+2. **Check that a new pod starts on each worker,** with only step 6 of [starting etcd from a snapshot](../../procedures/start-etcd-from-a-snapshot.md), unless you just followed its steps 3 to 7.
 
 3. **Compare the cluster with the project.** If it asks, answer no.
 

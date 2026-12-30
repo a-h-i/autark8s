@@ -422,8 +422,14 @@ EVENTS                [Waiting]: Error running Containerd(etcd), going to restar
     [[ $1 != lost-sync-dry ]] || echo >"$2"
     echo "$1" >>steps
   }
+  e2e_lost_names
+  # A shell without snapshot never reaches talosctl, which starts an empty etcd when --recover-from is empty.
+  E2E_BREAK='' KUBECONFIG=$BATS_TEST_TMPDIR/none
+  : >ran
+  run e2e_survivor_recover
+  rg -F -A2 'snapshot="$folder/etcd.snapshot"' ran | rg -F 'talosctl -n 10.32.1.12 bootstrap --recover-from="${snapshot:?'
   e2e_lost_stage
-  [ "$(rg -x 'lost-(left|recover|sync-apply|recover-rest|join)' steps | paste -sd' ')" = "lost-left lost-recover lost-sync-apply lost-recover-rest lost-join" ]
+  [ "$(rg -x 'lost-(left|restore|sync-apply|recover|join)' steps | paste -sd' ')" = "lost-left lost-restore lost-sync-apply lost-recover lost-join" ]
 }
 
 @test "a control plane that does not join fails join, and etcd in cluster-3-cp" {

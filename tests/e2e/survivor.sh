@@ -235,13 +235,14 @@ e2e_survivor_api() {
   done
 }
 
-# Step 4 of the page, up to the API's answer, with a kubeconfig made after the recovery.
+# Step 4 of the page, with a kubeconfig made after the recovery.
 e2e_survivor_recover() {
   local start
   rm -f "$KUBECONFIG"
-  if ! e2e_broken survivor:recover; then
+  if ! e2e_broken "$E2E_STAGE:recover"; then
     e2e_runbook 'folder="$(autark8s cluster runtime-folder small)" &&
-  talosctl -n '"$S_IP"' bootstrap --recover-from="$folder/'"$Q_SNAPSHOT"'"'
+  snapshot="$folder/'"$Q_SNAPSHOT"'" &&
+  talosctl -n '"$S_IP"' bootstrap --recover-from="${snapshot:?set it to the file of step 1}"'
   fi
   e2e_wait 180 e2e_survivor_etcd_healthy || e2e_fail recover "etcd is not Running and healthy within 3 minutes ($(e2e_etcd_shown "$S_IP"))"
   e2e_runbook "talosctl -n $S_IP service etcd"

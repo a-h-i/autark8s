@@ -49,7 +49,7 @@ Nothing in the cluster changes in this step.
 
 ## 2. Save etcd's file
 
-Only if etcd can't start: its file may be the only copy of the state. Otherwise go to step 3.
+Only if etcd can't start: its file may be the only copy of the state. Otherwise, or if you saved it before you tried a snapshot, go to step 3.
 
 ```sh
 folder="$(autark8s cluster runtime-folder <cluster>)" &&
@@ -65,7 +65,7 @@ Copy it to a private place of your own, never the repository: it holds every Sec
 
 **This can't be undone, and you take this way once.** Go on only if all of this is true:
 
-- Every check in step 1 passed, and if etcd can't start, you have the copy of step 2.
+- Every check in step 1 passed, and if etcd can't start, or couldn't before you tried a snapshot, you have the copy of step 2.
 - You accept losing for good what only etcd held, as "You lose" says. If you can't, or don't know, stop.
 
 `EPHEMERAL` is Talos's writable state partition, which holds etcd's data.

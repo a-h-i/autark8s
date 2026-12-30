@@ -114,7 +114,7 @@ e2e_rebuild_cannot_start() {
   e2e_etcd_cannot_start "$(e2e_adopter timeout 20 talosctl -n "$B_CP_IP" service etcd 2>&1)"
 }
 
-# docs/runbooks/control-plane-failure/recreate-a-cluster.md up to its wipe, on a control plane whose etcd the run emptied or broke. In lost it is the restore page, which saves no file.
+# docs/runbooks/control-plane-failure/recreate-a-cluster.md up to its wipe, on a control plane whose etcd the run emptied or broke. In lost it is the restore page, which saves the file the same way.
 e2e_rebuild_left() {
   local wipe="talosctl -n $B_CP_IP reset --graceful=false --reboot --system-labels-to-wipe=EPHEMERAL" goes_on=e2e_rebuild_cannot_start file
   [[ $E2E_ONE_LEFT == broken ]] || goes_on="e2e_etcd_waits $B_CP_IP"
@@ -129,8 +129,6 @@ e2e_rebuild_left() {
     sleep 60
     e2e_wait 30 e2e_rebuild_cannot_start || e2e_fail left "etcd can start after all, a minute later"
     e2e_runbook "talosctl -n $B_CP_IP logs etcd" | tail -n 5
-  fi
-  if [[ $E2E_ONE_LEFT == broken && $E2E_STAGE == rebuild ]]; then
     e2e_runbook 'folder="$(autark8s cluster runtime-folder small)" &&
   talosctl -n '"$B_CP_IP"' cp /var/lib/etcd/member/snap/db "$folder" &&
   ls -l "$folder/db"'
