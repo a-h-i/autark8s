@@ -1,0 +1,43 @@
+#!/usr/bin/env bash
+# Usage: make-certs <folder>: makes the throwaway CAs and writer certificates the cases use. Nothing here is ever committed.
+set -euo pipefail
+mkdir -p "$1"; cd "$1"
+key() { openssl ecparam -name prime256v1 -genkey -noout | openssl pkcs8 -topk8 -nocrypt -out "$1.key"; }
+# ca <name> <issuer or self> <extension lines>
+ca() {
+  local ext="basicConstraints=critical,CA:TRUE
+keyUsage=critical,keyCertSign,cRLSign
+subjectKeyIdentifier=hash
+${3:-}"
+  key "$1"
+  if [[ $2 == self ]]; then openssl req -x509 -new -key "$1.key" -subj "/CN=$1" -days 30 -out "$1.crt" -config <(printf '[req]\ndistinguished_name=d\nx509_extensions=e\n[d]\n[e]\n%s\n' "$ext")
+  else openssl x509 -req -in <(openssl req -new -key "$1.key" -subj "/CN=$1") -CA "$2.crt" -CAkey "$2.key" -days 30 -out "$1.crt" -extfile <(printf '%s\nauthorityKeyIdentifier=keyid\n' "$ext") 2>/dev/null; fi
+}
+# leaf <file> <issuer> <common name> <subject alternative names or -> [openssl date options]
+leaf() {
+  local file=$1 issuer=$2 cn=$3 san=$4; shift 4
+  key "$file"
+  openssl x509 -req -in <(openssl req -new -key "$file.key" -subj "/CN=$cn") -CA "$issuer.crt" -CAkey "$issuer.key" "${@:--days 7}" -out "$file.crt" \
+    -extfile <(printf 'keyUsage=critical,digitalSignature\nextendedKeyUsage=clientAuth\nauthorityKeyIdentifier=keyid\n'; [[ $san == - ]] || printf 'subjectAltName=%s\n' "$san") 2>/dev/null
+  cat "$file.crt" $([[ $issuer == *-int ]] && echo "$issuer.crt") > "$file.pem"
+}
+ca writers self
+ca stranger self
+ca alpha-int writers 'nameConstraints=critical,permitted;DNS:alpha'
+leaf alpha writers alloy DNS:alpha -days 7
+leaf beta writers alloy DNS:beta -days 7
+leaf host1 writers host1 DNS:hosts -days 7
+leaf host2 writers host2 DNS:hosts -days 7
+leaf expired writers alloy DNS:alpha -not_before 20260101000000Z -not_after 20260102000000Z
+leaf future writers alloy DNS:alpha -not_before 20280101000000Z -not_after 20290102000000Z
+leaf other stranger alloy DNS:alpha -days 7
+leaf two writers alloy DNS:alpha,DNS:beta -days 7
+leaf none writers alpha - -days 7
+leaf uri writers alloy URI:autark8s:alpha -days 7
+leaf alpha-by-int alpha-int alloy DNS:alpha -days 7
+leaf beta-by-alpha-int alpha-int alloy DNS:beta -days 7
+for name in server grafana; do
+  key $name
+  host=${name/server/ingest}.example
+  openssl req -x509 -new -key $name.key -subj "/CN=$name" -addext "subjectAltName=DNS:$host" -days 30 -out $name.crt
+done

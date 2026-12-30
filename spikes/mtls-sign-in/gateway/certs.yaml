@@ -1,0 +1,48 @@
+# The certificate route beside the password route. The gateway writes X-Forwarded-Client-Cert itself, so the route can match on it,
+# and writes the tenant from the certificate's DNS name over whatever the writer sent.
+apiVersion: gateway.envoyproxy.io/v1alpha1
+kind: ClientTrafficPolicy
+metadata: { name: ingest-paths, namespace: lgtm }
+spec:
+  targetRefs:
+    [{ group: gateway.networking.k8s.io, kind: ListenerSet, name: lgtm-listeners, sectionName: https-observability }]
+  path: { escapedSlashesAction: KeepUnchanged }
+  tls:
+    clientValidation:
+      mode: VerifyIfGiven
+      caCertificateRefs: [{ group: "", kind: ConfigMap, name: writers-ca }]
+  headers:
+    xForwardedClientCert: { mode: SanitizeSet, certDetailsToAdd: [DNS] }
+---
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata: { name: ingest-cert, namespace: lgtm }
+spec:
+  parentRefs:
+    [{ name: lgtm-listeners, kind: ListenerSet, group: gateway.networking.k8s.io, sectionName: https-observability }]
+  rules:
+    - matches:
+        - path: { type: PathPrefix, value: /mimir/api/v1/push }
+          headers: [{ name: X-Forwarded-Client-Cert, type: RegularExpression, value: ".+" }]
+        - path: { type: PathPrefix, value: /loki/api/v1/push }
+          headers: [{ name: X-Forwarded-Client-Cert, type: RegularExpression, value: ".+" }]
+      filters:
+        - type: RequestHeaderModifier
+          requestHeaderModifier: { set: [{ name: X-Scope-OrgID, value: "%DOWNSTREAM_PEER_DNS_SAN%" }] }
+      backendRefs: [{ name: echo, port: 80 }]
+---
+apiVersion: gateway.envoyproxy.io/v1alpha1
+kind: SecurityPolicy
+metadata: { name: ingest-cert, namespace: lgtm }
+spec:
+  targetRefs: [{ group: gateway.networking.k8s.io, kind: HTTPRoute, name: ingest-cert }]
+  authorization:
+    defaultAction: Deny
+    rules:
+      [
+        {
+          name: one-dns-name,
+          action: Allow,
+          cel: "connection.mtls && request.headers['x-forwarded-client-cert'].matches('^Hash=[^;,]+;DNS=[a-z0-9-]+$')",
+        },
+      ]

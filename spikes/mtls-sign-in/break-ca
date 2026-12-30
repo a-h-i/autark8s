@@ -1,0 +1,31 @@
+#!/usr/bin/env bash
+# Usage: break-ca <pki folder>: gives the ingest a broken CA bundle in several ways, and shows who still gets in, before and after a restart of the proxy.
+set -uo pipefail
+pki=$1
+probe() {
+  local c=(curl -s -m 4 -o /dev/null -w '%{http_code}' -X POST) a p g
+  a=$("${c[@]}" --cacert "$pki/server.crt" --connect-to ingest.example:18443:127.0.0.1:18443 --cert "$pki/${1:-alpha}.pem" --key "$pki/${1:-alpha}.key" https://ingest.example:18443/mimir/api/v1/push)
+  p=$("${c[@]}" --cacert "$pki/server.crt" --connect-to ingest.example:18443:127.0.0.1:18443 -u alpha:pw-alpha https://ingest.example:18443/mimir/api/v1/push)
+  g=$("${c[@]}" --cacert "$pki/grafana.crt" --connect-to grafana.example:18443:127.0.0.1:18443 https://grafana.example:18443/)
+  echo "certificate $a  password $p  grafana $g"
+}
+restart() {
+  kubectl -n envoy-gateway-system delete pod -l app.kubernetes.io/name=envoy --force --grace-period=0 >/dev/null 2>&1
+  for _ in {1..25}; do sleep 1; [[ $(curl -s -m 1 -k -o /dev/null -w '%{http_code}' --connect-to grafana.example:18443:127.0.0.1:18443 https://grafana.example:18443/) == 200 ]] && return; done
+}
+bundle() { kubectl -n lgtm create configmap writers-ca "$@" --dry-run=client -o yaml | kubectl replace -f - >/dev/null 2>&1 || kubectl -n lgtm create configmap writers-ca "$@" >/dev/null; }
+case_() {
+  local name=$1; shift; "$@"; sleep 4
+  echo "== $name"; echo "  before restart: $(probe)"; restart; echo "  after restart:  $(probe)"
+  kubectl -n lgtm get clienttrafficpolicy ingest-paths -o json | jq -r '.status.ancestors[0].conditions[]|"  policy: \(.type)=\(.status) \(.message)"' | cut -c1-220
+}
+garbage=$'-----BEGIN CERTIFICATE-----\nbm90IGEgY2VydGlmaWNhdGU=\n-----END CERTIFICATE-----'
+case_ "a good bundle" bundle --from-file=ca.crt="$pki/writers.crt"
+case_ "text that is no PEM" bundle --from-literal=ca.crt="not a certificate"
+case_ "PEM around garbage" bundle --from-literal=ca.crt="$garbage"
+case_ "a good CA, then garbage" bundle --from-literal=ca.crt="$(cat "$pki/writers.crt")"$'\n'"$garbage"
+case_ "an empty bundle" bundle --from-literal=ca.crt=""
+case_ "no key ca.crt" bundle --from-literal=other=x
+case_ "the ConfigMap is gone" kubectl -n lgtm delete configmap writers-ca --wait
+case_ "an ended CA beside the good one" bundle --from-literal=ca.crt="$(cat "$pki/writers.crt" "$pki/ended-ca.crt")"
+case_ "good again" bundle --from-file=ca.crt="$pki/writers.crt"

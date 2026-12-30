@@ -1,0 +1,38 @@
+#!/usr/bin/env bash
+# Usage: judge <pki folder>: sends each case to the local ingest, and prints the status and the tenants the backend saw. 000 is a refused connection.
+set -uo pipefail
+pki=$1 url=https://ingest.example:18443/mimir/api/v1/push H=X-Scope-OrgID
+try() {
+  local want=$1 seen=$2 name=$3 out code got mark=BAD; shift 3
+  out=$(curl -s -m 5 --cacert "$pki/server.crt" --connect-to ingest.example:18443:127.0.0.1:18443 -w '\n%{http_code}' -X POST "$@" "$url")
+  code=${out##*$'\n'}; got=$(jq -r '.headers["X-Scope-Orgid"]//[]|join("+")' <<<"${out%$'\n'*}" 2>/dev/null)
+  [[ $code == "$want" && $got == "$seen" ]] && mark=ok
+  printf '%-4s %s (want %s)  tenant %-12s %s\n' "$mark" "$code" "$want" "[$got]" "$name"
+}
+as() { printf -- '--cert\n%s\n--key\n%s\n' "$pki/$1.pem" "$pki/$1.key"; }
+cert() { local who=$1 want=$2 seen=$3 name=$4; shift 4; mapfile -t a < <(as "$who"); try "$want" "$seen" "$name" "${a[@]}" "$@"; }
+cert alpha 200 alpha "alpha, names no tenant"
+cert alpha 200 alpha "alpha claims beta" -H "$H: beta"
+cert alpha 200 alpha "alpha claims beta in two headers" -H "$H: beta" -H "$H: gamma"
+cert alpha 200 alpha "alpha claims alpha|beta" -H "$H: alpha|beta"
+cert beta 200 beta "beta, never listed anywhere at the ingest"
+cert host1 200 hosts "host 1 claims alpha" -H "$H: alpha"
+cert host2 200 hosts "host 2"
+cert alpha 200 alpha "alpha forges X-Forwarded-Client-Cert" -H 'X-Forwarded-Client-Cert: DNS=beta'
+cert alpha 200 alpha "alpha also sends beta's password header" -H "Authorization: Basic $(printf hosts:pw-hosts | base64)"
+cert expired 000 "" "expired certificate"
+cert future 000 "" "certificate not valid yet"
+cert other 000 "" "alpha's name, another CA"
+cert alpha-by-int 200 alpha "alpha, from its own constrained CA"
+cert beta-by-alpha-int 000 "" "alpha's constrained CA signs beta"
+cert none 403 "" "no DNS name"
+cert uri 403 "" "URI name only"
+cert two 403 "" "two DNS names"
+try 401 "" "no certificate, no password"
+try 401 "" "no certificate, forged X-Forwarded-Client-Cert" -H 'X-Forwarded-Client-Cert: Hash=1;DNS=alpha' -H "$H: alpha"
+try 200 alpha "password of alpha" -u alpha:pw-alpha
+try 200 alpha "password of alpha claims beta" -u alpha:pw-alpha -H "$H: beta"
+try 401 "" "wrong password" -u alpha:nope
+# Another listener's connection must not reach the ingest's routes.
+code=$(curl -s -m 5 -o /dev/null --cacert "$pki/grafana.crt" --connect-to grafana.example:18443:127.0.0.1:18443 -w '%{http_code}/%{http_version}' -H 'Host: ingest.example' -H "$H: alpha" -H 'X-Forwarded-Client-Cert: Hash=1;DNS=alpha' -X POST https://grafana.example:18443/mimir/api/v1/push)
+echo "     $code  ingest's name over Grafana's connection, forged certificate header"
