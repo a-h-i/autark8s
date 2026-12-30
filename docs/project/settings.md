@@ -91,6 +91,30 @@ observability:
 - **What each cluster runs of Alloy** follows from this key, from the cluster's [`telemetry.signals`](topology.md#telemetrysignals-what-a-cluster-sends) and from its credential ([Observability](../capabilities/observability.md#6-what-sends-to-the-ingest)). After an edit by hand, run `autark8s cluster sync <cluster>` for each cluster: the `cluster-files` check names those that are behind.
 - **`autark8s observability unset`** takes the key out, and the clusters' Alloy with it. A host goes on sending until its next `autark8s host configure`.
 
+## `observability.retention`
+
+Optional. How long LGTM keeps each signal, for every cluster of the project and for its hosts:
+
+```yaml
+observability:
+  retention:
+    clusters: { metrics: 60d, logs: 30d, traces: 7d, audit: 2y }
+    hosts: { metrics: 1y, logs: 90d, audit: 1y }
+```
+
+| Not stated | `metrics` | `logs`  | `traces`       | `audit` |
+| ---------- | --------- | ------- | -------------- | ------- |
+| `clusters` | 30 days   | 30 days | 14 days        | 1 year  |
+| `hosts`    | 1 year    | 1 year  | they have none | 1 year  |
+
+- **A cluster's own periods** are [`telemetry.retention`](topology.md#telemetryretention-how-long-a-clusters-signals-are-kept) in its topology file, and win over `clusters`. A writer from another project has those of `clusters`.
+- **A period** is a Prometheus duration of `24h` or more, such as `48h`, `30d`, `4w` or `1y`. There is none for forever: state a long one.
+- **After an edit,** run `autark8s cluster sync <cluster>` for any one cluster, commit and push. It writes the periods for every cluster of the project that runs LGTM.
+- **A shorter period deletes data.** The command names each period that becomes shorter. Once Flux has applied it, what is older is deleted for good.
+- **A patch of your own** of Mimir's, Loki's or Tempo's `HelmRelease` that sets a period wins over what is stated.
+- **In a project where no cluster runs LGTM** it has no effect, and `autark8s check` says so.
+- `autark8s observability set` and `unset` leave it as it is.
+
 ## `trust.roots`
 
 Optional. Private CA roots as a list of PEM files relative to the project root:

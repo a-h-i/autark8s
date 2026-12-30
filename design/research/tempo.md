@@ -36,6 +36,9 @@ Vendor facts about Grafana Tempo 3.1.1 and its Helm charts, gathered on 2026-11-
 - **Global:** `block_retention` in the compaction block, default `336h` (14 days). `compacted_block_retention` (default `1h`) keeps blocks already compacted elsewhere. V: https://grafana.com/docs/tempo/v3.1.x/configuration/
 - **The retention job** runs every `backend_scheduler.provider.retention.interval`, default `1h`. V: same page
 - **Per tenant:** `compaction.block_retention` under the tenant in the runtime overrides file (`overrides.per_tenant_override_config`), which Tempo reloads without a restart. `0` falls back to the global value. V: same page
+- **No value keeps forever:** a tenant's `0` gives it the default, and a default of `0` marks every finished block for deletion. V (code): https://github.com/grafana/tempo/blob/v3.1.1/tempodb/retention.go (`retainTenant`)
+- **The two periods are of different types:** a tenant's `block_retention` is a Prometheus duration, which takes `2d`; the default is a Go one, which has no `d`, `w` or `y`. V (code): https://github.com/grafana/tempo/blob/v3.1.1/modules/overrides/config.go#L202 and https://github.com/grafana/tempo/blob/v3.1.1/tempodb/config.go#L131
+- **What is in force:** `GET /status/runtime_config` lists the tenants with an override as YAML, and `/status/config` has the default under `backend_worker.compaction`. `/status/overrides/<tenant>` shows one tenant as HTML. Ran with 3.1.2 on 2026-12-30.
 - **`compaction.compaction_disabled`** turns compaction and retention off for one tenant. V: same page
 - **A tenant's override block isn't merged with `defaults`** field by field: most fields must be set in full in the tenant's block. V: same page
 

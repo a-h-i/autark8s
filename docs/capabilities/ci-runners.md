@@ -50,6 +50,8 @@ Each app gets a folder of starter files under `kubernetes/<cluster>/apps/`. They
 | `zot/helmrelease-patch.yaml`                  | The cache's volume size                                                              |
 | `buildkit/kustomization.yaml`                 | The cache's volume size and the memory request and limit                             |
 
+**Its telemetry** is kept as long as any other cluster's. Runners write many logs that nobody reads after a few weeks, so you may state [shorter periods](../project/topology.md#telemetryretention-how-long-a-clusters-signals-are-kept) for this cluster, such as `retention: { metrics: 14d, logs: 14d }`.
+
 ### Runner sets
 
 Each set is a folder under `kubernetes/<cluster>/apps/arc-runners/`, listed under `resources` in that folder's `kustomization.yaml`. In the set's own `kustomization.yaml`:

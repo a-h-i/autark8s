@@ -8,6 +8,6 @@ custom:
   Title: |-
     An ingest cluster that is not called `observability` shows its own data in Grafana and delivers its own alerts.
   Action: |-
-    nothing, if your ingest cluster is called `observability`, unless you patched Mimir's default `compactor_blocks_retention_period`: it now holds for that tenant too, so to keep 30 days there, state it under `runtimeConfig.overrides` before you update.
+    nothing, if your ingest cluster is called `observability`, even if you patched Mimir's default `compactor_blocks_retention_period`: `autark8s update` then states the 30 days of that cluster as `telemetry.retention.metrics` in its topology file.
 
     If your ingest cluster has another name, what it wrote and its rules stay in the tenant `observability`. The rules go on firing there until you delete them: with the header `X-Scope-OrgID: observability`, `GET` lists them by rule namespace at `/prometheus/config/v1/rules` on the Service `lgtm/mimir-gateway` and at `/loki/api/v1/rules` on the Service `lgtm/loki`, and `DELETE` on the same path with `/<rule namespace>` after it, its slashes written as `%2F`, deletes one. Limits and retention you set for the tenant `observability` are not carried over to the new one.

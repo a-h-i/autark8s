@@ -236,16 +236,44 @@ Beside Alloy on a host are the pieces that give it something to send. Ansible in
 
 ## 10. Retention
 
-Per tenant and per signal, enforced by each store's compactor.
+How long telemetry is kept is a fact of the project, per tenant and per signal: `observability.retention` in `autark8s.yaml` for the clusters and for the hosts, `telemetry.retention` in a topology file for one cluster ([settings](../../docs/project/settings.md#observabilityretention)). Each store's compactor enforces it. What a project does not state is the platform's:
 
-|                          | Logs    | Metrics | Traces    | Audit stream |
-| ------------------------ | ------- | ------- | --------- | ------------ |
-| A tenant with no setting | 30 days | 30 days | 14 days   | 1 year       |
-| `ci`                     | 14 days | 14 days | none sent | 1 year       |
-| `hosts`                  | 1 year  | 1 year  | none sent | 1 year       |
+|               | Metrics | Logs    | Traces  | Audit stream |
+| ------------- | ------- | ------- | ------- | ------------ |
+| Every cluster | 30 days | 30 days | 14 days | 1 year       |
+| `hosts`       | 1 year  | 1 year  | none    | 1 year       |
 
-- **Audit streams are for investigations after the fact,** so each keeps a year whatever its tenant keeps.
-- **A new tenant needs no setting** unless it should differ.
+- **Audit is a signal of its own.** It is for investigations after the fact, so the period for logs never applies to it.
+- **Choice: the platform names no cluster.** A CI cluster's shorter periods are in its topology file like any other's.
+- **Choice: a period does not depend on what the cluster sends.** One that stops sending would otherwise fall to the default, and lose what it stored. Sync and `autark8s check` say so at most.
+- **Rule: a period is a Prometheus duration of `24h` or more,** which `autark8s check` and every command that derives files hold. Loki does not start with a shorter rule for the audit stream. None means forever: zero does in Mimir and Loki, but in Tempo it deletes every finished block.
+- **Choice: a period that becomes shorter gets a line, not a refusal.** The command names the tenant, the signal and both periods, and says that older data goes for good once the change reaches the cluster. To cut data is a valid thing to want, and a refusal would stop every script that syncs. Loki, too, applies a shorter period to what it already has.
+
+### From the project to the stores
+
+```mermaid
+flowchart LR
+  stated["autark8s.yaml and<br>the topology files"] -- sync --> patch["generated/<br>retention-patch.yaml"]
+  patch --> input["the platform's input,<br>with every default"]
+  input --> set["ResourceSet"]
+  set --> maps["a ConfigMap<br>for each store"]
+  maps -- valuesFrom --> release["the store's HelmRelease,<br>whose own values win"]
+```
+
+- **Sync writes data only:** the periods the project states, as a patch of one input the platform ships, `kubernetes/apps/lgtm/retention/`. It does so for every cluster of the project that runs LGTM, whatever the ingest is, since an LGTM that was the ingest once still holds data.
+- **Choice: the platform's input holds every default,** the hosts' year among them. A stack that sync has written nothing for keeps the same periods. Were a default in the CLI alone, a stack whose derived folder is behind would delete the hosts' data after 30 days.
+- **A ResourceSet renders a values ConfigMap for each store,** so the platform owns the shape of the values, not a file in the project.
+  - **Not taken: derived patches of the three HelmReleases.** The CLI would hold each store's shape, and they would compete with a person's own patch.
+- **A HelmRelease waits for its ConfigMap.** The reference is not optional: a chart's own periods are a day for Tempo and forever for the others.
+- **The ConfigMaps carry Flux's watch label,** so a store is upgraded as soon as a period changes, not at the HelmRelease's next interval.
+- **A person's own patch of a HelmRelease wins,** since Flux lays a release's own values over those it reads from a ConfigMap. The platform keeps the maps of overrides there, empty, so that a JSON patch that adds a tenant still has its path. A patch that sets `valuesFrom` replaces the list, and takes the periods away.
+
+### What the template has to know of each store
+
+- **Loki:** a tenant with a stream rule of its own does not read the default ones. So a tenant gets an audit rule only when its period differs from the clusters'. Sync stops when that would switch off a person's own default rules for a tenant, and names their patch.
+- **Tempo:** a tenant's override replaces the defaults for it, so the template repeats the processors that make metrics from traces. A person's own patch of those defaults does not reach a cluster that states `traces`, and sync says so.
+- **Tempo reads its default as a Go duration,** which has no days, and a tenant's as a Prometheus one. Sync writes the clusters' period for traces in hours when it has to. Every other period stays as it was written.
+- **What restarts:** a changed default restarts that store's pods, and so does any tenant's period in Tempo. A tenant's period in Mimir or Loki restarts nothing. Another spelling of the same default is another text, and restarts them too.
 
 ## 11. What a lost host costs
 

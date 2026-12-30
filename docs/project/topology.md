@@ -77,6 +77,7 @@ Optional. The host's storage pools derive from it.
 | `dns.app_zones`        | Optional. The app zones of `dns.zones` in `autark8s.yaml` the cluster writes to: [DNS](dns.md).                                                                                                                                    |
 | `dns.writers`          | Optional. The writer identity, by provider, that `cluster sync` grants the cluster's zones to: [DNS](dns.md).                                                                                                                      |
 | `telemetry.signals`    | Optional. What the cluster sends to the ingest, [described below](#telemetrysignals-what-a-cluster-sends).                                                                                                                         |
+| `telemetry.retention`  | Optional. How long the cluster's signals are kept, [described below](#telemetryretention-how-long-a-clusters-signals-are-kept).                                                                                                    |
 | `certificates.issuers` | Optional. Which `ClusterIssuer`s the cluster runs, [described below](#certificatesissuers-which-issuers-a-cluster-runs).                                                                                                           |
 | `max_pods`             | Optional. The kubelet's `maxPods` for every node; a pool's `max_pods` overrides it. Without either, the kubelet's default (110) applies.                                                                                           |
 | `node_pools.<pool>`    | One entry per node pool, described below.                                                                                                                                                                                          |
@@ -110,6 +111,20 @@ autark8s cluster signal list
 - **`signals: []`** does the same, and says that you mean it: no command names the cluster as one that states none. It is what is left when you remove the last signal.
 - **In a project with no ingest** the list changes nothing.
 - **After an edit by hand,** run `autark8s cluster sync <cluster>`. It does the same.
+
+### `telemetry.retention`: how long a cluster's signals are kept
+
+The periods of the cluster that differ from the project's, for any of the four signals:
+
+```yaml
+telemetry:
+  signals: [metrics, logs, audit, traces]
+  retention: { logs: 14d, traces: 3d }
+```
+
+- **A signal without a period** has that of [`observability.retention.clusters`](settings.md#observabilityretention) in `autark8s.yaml`, or else the platform's. That section says what a period may be, and how a change reaches the stores.
+- **It does not depend on `signals`:** the period holds for what is stored, also once the cluster stops sending. `telemetry` may hold `retention` alone.
+- **A cluster named `hosts` can't state one:** its tenant would be the hosts'.
 
 ### `certificates.issuers`: which issuers a cluster runs
 
