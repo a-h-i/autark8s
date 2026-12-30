@@ -168,7 +168,10 @@ def swapped(server):
 
 CHANGES = {
     "mounted": (lambda s: s.fake.mounts("/ /dev/dm-1", "/mnt /dev/vdc"), "is in use: vdc is mounted at /mnt"),
-    "swapped to": (lambda s: write(s.root, "proc/swaps", "Filename Type\n/dev/vdc partition"), "swaps to vdc"),
+    "swapped to": (
+        lambda s: write(s.root, "proc/swaps", "Filename Type Size Used Priority\n/dev/vdc partition 8 0 -2"),
+        "swaps to vdc",
+    ),
     "its name moved": (moved, "is no longer the drive that was shown"),
     "another drive in its place": (swapped, "is no longer the drive that was shown"),
     "no answer": (lambda s: write(s.root, "proc/self/mountinfo", ""), "can't read"),
@@ -532,6 +535,20 @@ def test_an_array_that_mdadm_conf_names_without_its_uuid_is_refused(server):
     assert "is named in /etc/mdadm.conf" in why_not(server)[0]
     write(server.root, "etc/mdadm.conf", conf + "\nARRAY /dev/md/x devices=/dev/vdc2")
     assert "or one without its UUID" in why_not(server)[0]
+
+
+@pytest.mark.parametrize("tool", ["pvs", "wipefs"])
+def test_scenario_7_a_drive_swapped_after_it_was_read_is_not_written(server, written_at, tool):
+    shown, run = server.shown(), server.run
+
+    def run_and_swap(argv, **more):
+        if argv[0] == tool and server.readings == written_at[0]:
+            swapped(server)
+        return run(argv, **more)
+
+    server.run = run_and_swap
+    assert "is no longer the drive that was shown" in server.stopped(shown)
+    assert server.writes == []
 
 
 def test_scenario_8_each_reading_asks_for_the_mounts_once_and_refuses_a_list_without_the_root(server):

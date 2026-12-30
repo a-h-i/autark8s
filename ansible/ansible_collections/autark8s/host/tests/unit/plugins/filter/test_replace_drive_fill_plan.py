@@ -128,6 +128,7 @@ def test_scenario_9_cut_off_in_the_last_copy_the_system_needs_it_still_waits(ser
     write(server.root, f"sys/block/{array}/md/sync_action", "recover")
     plan = server.plan()
     assert plan["steps"] == [f"wait until {array} ({what}) is whole on both drives"]
+    assert plan["left"] == plan["steps"]
     assert plan["fill"]["erases"] is False
     assert not any("nothing is left to do" in line for line in plan["lines"])
 
@@ -206,7 +207,9 @@ def test_scenario_10_what_can_not_be_read_on_the_good_drive_is_listed_and_counte
 def test_a_boot_loader_that_differs_is_said_and_the_server_is_not_called_ready(server):
     server.core = b"another"
     plan = server.filled()
-    assert plan["steps"] == ["write the boot loader"]
+    assert (plan["steps"], plan["left"]) == (["write the boot loader"], [])
+    write(server.root, "sys/block/md127/md/dev-vdc3/state", "spare")
+    assert server.plan()["left"] == ["wait until md127 (/) is whole on both drives"]
     assert "is not the one of" in plan["end"][0] and MAY_REBOOT not in plan["end"]
 
 

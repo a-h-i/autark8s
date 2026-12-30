@@ -10,7 +10,7 @@ Run every command from the repo root. The apps run on meanwhile, except while th
 
 - **Until the copies end there is one drive with the data.** If that one fails too, the data is lost.
 - **A command that was cut off is given again.** It goes on where it was, and erases nothing that was copied.
-- **When a command refuses,** nothing was changed, and it says what to do first. Do that, and nothing else, to either drive.
+- **When a command refuses or stops,** it says what to do first. Do that, and nothing else, to either drive. It says "nothing was changed" only where that is so.
 
 ## 1. Find the failed drive
 

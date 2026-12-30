@@ -146,22 +146,23 @@ Name it, and define the checks and the changes the next steps use. `<new id>` is
 
 ```sh
 NEW=/dev/disk/by-id/<new id>
-new_drive() { # sets NK, and refuses a $NEW that isn't a whole drive other than the good one
+new_drive() { # sets NK, and refuses a $NEW that isn't a whole drive other than the good one, or can't take its place
   [ -n "$GOOD" ] && [ -n "$GK" ] && [ -n "$NEW" ] && declare -F members >/dev/null ||
     { echo "STOP: a name is empty: run the naming lines of step 2 and step 4"; return 1; }
   NK=$(basename "$(readlink -f "$NEW")")
   { [ -b "/dev/$NK" ] && [ -e "/sys/block/$NK" ] && [ "$NK" != "$GK" ]; } ||
     { echo "STOP: $NEW is missing, isn't a whole drive, or is the good drive"; return 1; }
+  [ "$(blockdev --getsize64 "/dev/$NK")" -ge "$(blockdev --getsize64 "/dev/$GK")" ] &&
+    [ "$(blockdev --getss "/dev/$NK")" = "$(blockdev --getss "/dev/$GK")" ] ||
+    { echo "STOP: $NEW is smaller than the good drive, or has sectors of another size"; return 1; }
 }
 new_safe() { # refuses a drive with a member in an array
   new_drive || return 1
   [ -z "$(members "$NK")" ] || { echo "STOP: $NEW holds a member of an array"; return 1; }
 }
-new_ok() { # refuses a drive that isn't blank, or is too small
+new_ok() { # refuses a drive that isn't blank
   new_safe || return 1
-  [ "$(lsblk -n "/dev/$NK" | wc -l)" = 1 ] &&
-    [ "$(blockdev --getsize64 "/dev/$NK")" -ge "$(blockdev --getsize64 "/dev/$GK")" ] ||
-    { echo "STOP: $NEW holds partitions, or is smaller than the good drive"; return 1; }
+  [ "$(lsblk -n "/dev/$NK" | wc -l)" = 1 ] || { echo "STOP: $NEW holds partitions"; return 1; }
 }
 table_of() { # prints "<number> <start> <size> <GUID>" of each partition in a drive's table, in sectors of 512 bytes
   local f
@@ -272,8 +273,9 @@ new_add() { # adds the new drive's partition to each array that has the good dri
 new_ok && echo ok
 ```
 
-- It prints `ok`: `$NEW` is a whole drive other than the good one, holds no member of an array and no partition, and is as big as the good drive.
+- It prints `ok`: `$NEW` is a whole drive other than the good one, holds no member of an array and no partition, is as big as the good drive, and has sectors of the same size.
 - A `STOP:` line says which part failed. Never go on with `$NEW` set to the good drive: the next step overwrites `$NEW`.
+- **"is smaller than the good drive, or has sectors of another size":** it can't take the place of the failed drive. Wipe nothing on it, and ask the provider for another.
 - **A used drive.** Be sure first that `$NEW` is the replacement:
   - **The only `STOP:` is "holds partitions":** `new_safe && wipefs -a "$NEW"` removes its partition table, and `new_ok && echo ok` should then print `ok`. `new_safe` runs first, so `wipefs` never runs on the good drive, a partition, or a drive with a member in a running array.
   - **"holds a member of an array":** the kernel assembled its old arrays. `cat /proc/mdstat` shows them, with no member on the good drive (`$GK`). `new_clear` stops them and wipes the drive's partitions; then wipe as above. It stops no array that has a member on another drive. Step 5 lists its `STOP:` lines.

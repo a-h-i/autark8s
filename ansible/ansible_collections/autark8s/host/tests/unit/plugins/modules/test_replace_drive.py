@@ -361,6 +361,8 @@ def test_scenario_8_none_is_an_answer(fake):
         # The list of swaps has its heading.
         ("proc/swaps", "", "proc/swaps: it is empty"),
         ("proc/swaps", "/dev/dm-3 partition", "proc/swaps: it is not a list of swaps"),
+        ("proc/swaps", SWAPS + "\n/dev/dm-3 partition 8", "proc/swaps: it has a row that is not a swap"),
+        ("proc/swaps", SWAPS + "\ndm-3", "proc/swaps: it has a row that is not a swap"),
         # A mirrored host names its arrays.
         ("etc/mdadm.conf", "", "mdadm.conf: it is empty"),
         ("etc/mdadm.conf", "MAILADDR root", "mdadm.conf: it names no array"),

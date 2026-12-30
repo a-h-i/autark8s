@@ -26,7 +26,7 @@ flowchart LR
 - **Each flag does one thing,** and the two aren't given together.
 - **The same command again finishes an interrupted run.** Nothing is remembered between runs: each reads the host and starts at the first thing not done. With nothing left to do it says so, writes nothing, and succeeds unless [data is known to be lost](#places-that-cant-be-read).
 - **`--old` and `--new` change nothing by themselves.** They show each drive by id, model, serial and size, and each step: `--old` which drive goes and which one must stay, `--new` which one it copies from and which one it fills. Then they ask in a terminal, or take `--apply`, like every host command. **That is the consent, also to erase a used drive.**
-- **The drive that was shown is the drive that is written.** Its serial, size and the kernel's `diskseq` are kept for the run and compared inside each locked write, which then works on that device and not on the link again. Any other disk stops the run.
+- **The drive that was shown is the drive that is written.** Its serial, size and the kernel's `diskseq` are kept for the run and compared inside each locked write, which then works on that device and not on the link again. Any other disk stops the run. That is compared last, after the slow tools. What is left is a drive swapped for another between that and the moment the writing tool opens it.
 - **A read that is empty, fails, takes too long or can't be understood is a refusal,** never "nothing there". Only a list that is empty on a healthy host, such as that of [unreadable places](#places-that-cant-be-read), may be empty, when its read is known to have succeeded.
 - **A tool the host lacks is a refusal** that names `host configure`, which brings it.
 - **It is a playbook,** `autark8s.host.replace_drive`, for one host at a time.
@@ -140,7 +140,7 @@ Each has a state it must leave, which is read back. A run starts at the first on
 - **The loader's path is read from the good drive's own boot entry,** and the file must be there. The generic `\EFI\BOOT` doesn't count. No such entry, or two that differ, is a refusal, already at `--old`.
 - **A dead entry is deleted only when it is the only one,** loads the same path, and step 5 is reached. Otherwise the run names them and leaves them.
 
-**At the end** it says how far the volume groups are. What stays undone is named too, with the procedure's step, since the full proof will fail on it: a core image that differs, or a dead entry that was left. **It leaves the full proof to the operator:** put the new id in the old one's place in the array's `drives`, run `host pull`, and `host prove mirror` once the copies end. Before the edit it can't pass.
+**At the end** the host is read once more. With a step left, the run says which, and to give the same command again, and not that the host may be rebooted. Otherwise it says how far the volume groups are. What stays undone is named too, with the procedure's step, since the full proof will fail on it: a core image that differs, or a dead entry that was left. **It leaves the full proof to the operator:** put the new id in the old one's place in the array's `drives`, run `host pull`, and `host prove mirror` once the copies end. Before the edit it can't pass.
 
 ### Places that can't be read
 
@@ -153,7 +153,7 @@ md copies past a place that the good drive can't read, notes it in the `bad_bloc
 
 ## The proof
 
-`host prove mirror` stays the one judge of whether a drive can start the host. The CLI asks it before and after `--old`, and before `--new`. The play refuses to write when it isn't told that the proof passed. It needs five changes:
+`host prove mirror` stays the one judge of whether a drive can start the host. The CLI asks it before and after `--old`, and before `--new`. The play refuses to write when it isn't told that the proof passed, and what the person was shown. It needs five changes:
 
 - **A judgement of the good drive alone,** for this command: members on the old or the new drive, and a copy onto the new one, are passed over. `--degraded` refuses each of them, so it can't be asked before the first member goes, nor on a rerun of `--new`. It is what `--old` ends with, and asks on UEFI for the loader's file too, so that a loader lost since the first proof still stops the swap.
 - **It passes over a volume group on the drive named with `--new`,** and nowhere else. A used drive's group can have started in place of the host's own, and would fail the proof that has to pass before that group is erased. An array on that drive alone is passed over too, which matters once the host file names the new drive. `--old` still fails on such an array: there it would be the last copy. Shown in a VM.

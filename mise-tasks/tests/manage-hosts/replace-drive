@@ -317,14 +317,83 @@ filled() {
   refused "nothing shows that m can start from $s1" "Put the boot loader on that drive"
 }
 
-@test "scenario 8: an answer that is missing in the middle of --new stops it, and what was done is said" {
+@test "scenario 8 and 9: an answer that is missing in the middle of --new stops it there, and it says what was done and not that nothing changed" {
   new_drive
-  # Each reading for a new drive asks udev twice: the look, the real run and then the readings under the lock.
-  echo ': >proc/swaps' >"$host/before-11"
+  echo ': >proc/swaps' >"$host/after-vgchange"
   replace --new "$s3" --apply
   [ "$status" -ne 0 ]
   says "proc/swaps" "Done before that: stop the group vms"
-  [ "$(wc -l <"$host/calls")" -lt 6 ]
+  [ "$(cat "$host/calls")" = "vgchange md9 -> vdc" ]
+  [[ $output != *"othing was changed"* ]]
+}
+
+@test "scenario 9: a later round that is refused does not say that nothing was changed" {
+  new_drive
+  echo ': >proc/swaps' >"$host/after-mdadm-add"
+  replace --new "$s3" --apply
+  [ "$status" -ne 0 ]
+  says "proc/swaps"
+  filled 9
+  [[ $output != *"othing was changed"* ]]
+}
+
+@test "scenario 9: a comparison that starts after the yes is waited for, and the boot loader is still written" {
+  new_drive
+  # The look and the real run read the server first; the writer's own reading is the third.
+  echo 'echo resync >sys/block/md127/md/sync_action' >"$host/before-3"
+  echo 'echo idle >sys/block/md127/md/sync_action' >"$host/before-5"
+  replace --new "$s3" --apply
+  [ "$status" -eq 0 ] || {
+    echo "$output"; return 1
+  }
+  filled 11
+  grep -q grub2-install "$host/calls"
+  says "may be rebooted"
+}
+
+@test "scenario 5 and 9: what changes before the last reading is said to be left, and not that the server may be rebooted" {
+  new_drive
+  replace --new "$s3" --apply
+  [ "$status" -eq 0 ]
+  last=$(<"$host/readings")
+  new_drive
+  echo 'echo spare >sys/block/md127/md/dev-vdc3/state' >"$host/before-$last"
+  replace --new "$s3" --apply
+  [ "$status" -ne 0 ]
+  says "this is left to do: wait until md127 (/) is whole on both drives" "give the same command again"
+  [[ $output != *"may be rebooted"* ]]
+}
+
+@test "the playbook by itself writes nothing without what was shown and the proof" {
+  new_drive
+  python3 - "$s1" "$s2" "$host" >"$BATS_TEST_TMPDIR/inventory.yml" <<'INV'
+import json, sys
+good, old, root = sys.argv[1:]
+print(json.dumps({"all": {"hosts": {"m": {
+    "ansible_connection": "local", "ansible_python_interpreter": sys.executable, "replace_drive_root": root, "hardware_drives": [good, old],
+    "storage": {"system": {"on": "system"}, "arrays": {"system": {"drives": [good, old]}}, "volume_groups": {"vms": {"on": "system"}}}}}}}))
+INV
+  play() {
+    run ansible-playbook autark8s.host.replace_drive -i "$BATS_TEST_TMPDIR/inventory.yml" --limit m -e "{\"replace_drive_report\": \"$BATS_TEST_TMPDIR/report\"}" "$@"
+  }
+  play -e "{\"replace_drive_new\": \"$s3\"}" --check
+  [ "$status" -eq 0 ] || {
+    echo "$output"; return 1
+  }
+  shown=$(jq -c '{replace_drive_shown: .fill}' "$BATS_TEST_TMPDIR/report")
+  proof='{"replace_drive_proof": {"passed": true, "boot": false, "said": ""}}'
+  play -e "{\"replace_drive_new\": \"$s3\"}"
+  [ "$status" -ne 0 ] && says "writes only for autark8s host replace-drive"
+  play -e "{\"replace_drive_new\": \"$s3\"}" -e "$proof"
+  [ "$status" -ne 0 ] && says "writes only for autark8s host replace-drive"
+  play -e "{\"replace_drive_new\": \"$s3\"}" -e "$shown"
+  [ "$status" -ne 0 ]
+  untouched
+  play -e "{\"replace_drive_new\": \"$s3\"}" -e "$shown" -e "$proof"
+  [ "$status" -eq 0 ] || {
+    echo "$output"; return 1
+  }
+  [ -s "$host/calls" ]
 }
 
 @test "scenario 9: a crash is waited for before anything is written" {

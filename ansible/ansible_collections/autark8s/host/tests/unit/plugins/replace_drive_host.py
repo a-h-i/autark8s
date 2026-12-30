@@ -530,6 +530,11 @@ def run_tool(root, argv):
     if server.writes[before:]:
         with open(server.path("calls"), "a", encoding="utf-8") as file:
             file.writelines(f"{line}\n" for line in server.writes[before:])
+        # What <folder>/after-<tool> has happens once, when that tool has written.
+        after = server.path(f"after-{argv[0]}" + ("-add" if "--add" in argv else ""))
+        if os.path.exists(after):
+            subprocess.run(["sh", after], cwd=root, check=True)
+            os.unlink(after)
     server.save()
     sys.stdout.write(out)
     sys.stderr.write(err)

@@ -93,13 +93,17 @@ type drivePlan struct {
 	TakeOut  *driveTakeOut `json:"take_out"`
 	Fill     *driveFill    `json:"fill"`
 	// The rest is set with Fill.
-	Steps     []string `json:"steps"`
+	Steps []string `json:"steps"`
+	// Left is Steps without a boot loader that stays different, which End tells of.
+	Left      []string `json:"left"`
 	Comparing string   `json:"comparing"`
 	Copying   []string `json:"copying"`
 	End       []string `json:"end"`
 	Lost      []string `json:"lost"`
 	// Waiting names the array whose copy has to end before the next step.
 	Waiting string `json:"waiting"`
+	// Again is true once a round of this run has written the boot loader.
+	Again bool `json:"again"`
 }
 
 type driveFill struct {
@@ -207,6 +211,9 @@ func (r driveReplacement) fill(ctx context.Context, session *interact.Session, f
 		if plan, err = r.fillRounds(ctx, *plan.Fill, proof, vars); err != nil {
 			return err
 		}
+		if len(plan.Left) > 0 {
+			return fmt.Errorf("%s changed at the end of the run, and this is left to do: %s. Don't reboot it, and give the same command again", r.host, strings.Join(plan.Left, ", "))
+		}
 	}
 	fmt.Fprintln(r.out, "\n"+strings.Join(plan.End, "\n"))
 	if len(plan.Lost) > 0 {
@@ -263,9 +270,9 @@ func (r driveReplacement) waitForComparison(ctx context.Context, plan drivePlan,
 func (r driveReplacement) fillRounds(ctx context.Context, shown driveFill, proof prove.Stays, vars map[string]any) (drivePlan, error) {
 	vars["replace_drive_proof"], vars["replace_drive_shown"] = proof, shown
 	plan, err := r.play(ctx, false, vars)
-	vars["replace_drive_again"] = true
 	said := ""
 	for err == nil && plan.Waiting != "" {
+		vars["replace_drive_again"] = plan.Again
 		if now := strings.Join(append(plan.Copying, plan.Comparing), ", "); now != said {
 			said = now
 			fmt.Fprintf(r.out, "Being copied: %s\n", strings.TrimSuffix(now, ", "))
@@ -355,7 +362,11 @@ func (r driveReplacement) playTo(ctx context.Context, check bool, vars map[strin
 		return drivePlan{}, errors.Join(played, err)
 	}
 	if len(plan.Refusals) > 0 {
-		return plan, fmt.Errorf("refused, and nothing was changed:\n%s", strings.Join(plan.Refusals, "\n"))
+		said := "refused, and nothing was changed"
+		if !check {
+			said = "stopped"
+		}
+		return plan, fmt.Errorf("%s:\n%s", said, strings.Join(plan.Refusals, "\n"))
 	}
 	return plan, played
 }

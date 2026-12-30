@@ -10,6 +10,7 @@ from ansible_collections.autark8s.host.plugins.module_utils.new_drive import BY_
 DEGRADED = "https://autark8s.org/docs/latest/troubleshooting/host-storage/#an-array-is-degraded"
 RUNNING = ("clean", "active", "active-idle", "write-pending", "read-auto")
 IDENTITY = ("name", "size", "diskseq", "serial")
+WRITE_LOADER = "write the boot loader"
 SYSTEM_MOUNTS = ("/", "/boot", "/boot/efi")
 
 
@@ -472,6 +473,8 @@ class _FillPlan(_Plan):
         return plan | {
             "fill": fill,
             "steps": steps,
+            # A boot loader that stays different is said in end.
+            "left": [step for step in steps if step != WRITE_LOADER],
             "comparing": self._compared() if drive_steps.comparing(self.reading, good_disk) else "",
             "copying": self._copying(),
             "end": self._end(good),
@@ -518,12 +521,12 @@ class _FillPlan(_Plan):
         boot = self.reading.get("boot") or {}
         kinds = boot_loader.loaders(self.reading["firmware"], good_disk)
         if "grub" in kinds and not (boot and boot_loader.same_grub(boot["grub"])):
-            steps.append("write the boot loader")
+            steps.append(WRITE_LOADER)
         steps += [f"copy {self._title(name)}" for name, row in self.rows.items() if row["state"] is None]
         if "entry" in kinds and self._entry_left(boot, good_disk, disk):
             steps.append("put it in the firmware's boot order")
-        if not steps:
-            left = drive_steps.next_join(self.reading, good, self.new, False)
+        if steps in ([], [WRITE_LOADER]):
+            left = drive_steps.next_join(self.reading, good, self.new, True)
             if left and left["does"] == "wait":
                 steps.append(f"wait until {self._title(left['array'])} is whole on both drives")
         return steps

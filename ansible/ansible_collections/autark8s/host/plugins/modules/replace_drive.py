@@ -319,7 +319,10 @@ class Host:
         lines = (self.text("proc/swaps") or "").splitlines()
         if not lines or not lines[0].startswith("Filename"):
             self.problems.append(f"{self.path('proc/swaps')}: it is not a list of swaps")
-        return [self._kernel_name(line.split()[0]) for line in lines[1:] if line.startswith("/dev/")]
+        rows = [line.split() for line in lines[1:]]
+        if any(len(row) != 5 for row in rows):
+            self.problems.append(f"{self.path('proc/swaps')}: it has a row that is not a swap")
+        return [self._kernel_name(row[0]) for row in rows if row and row[0].startswith("/dev/")]
 
     def _mdadm_conf(self):
         """Returns the UUIDs of the arrays the host names as its own."""
@@ -615,12 +618,14 @@ def may_write(host, fill, boot=False):
     if not reading["problems"]:
         if new["id"] not in reading["links"]:
             raise Stop(f"{new['id']} is gone from the server. {drive_steps.way_out(new['id'])}")
-        for shown in (good, new):
-            link = reading["links"].get(shown["id"])
-            same_drive(shown, link, reading["disks"].get(link))
-        if boot:
-            host.read_boot(reading, good["id"], new["id"])
-    reasons = new_drive.why_not(reading, fill["declared"], good["id"], new["id"])
+    reasons, whole = new_drive.why_not(reading, fill["declared"], good["id"], new["id"]), not reading["problems"]
+    if boot and not reasons:
+        reasons = [f"can't read {problem}" for problem in host.read_boot(reading, good["id"], new["id"])["problems"]]
+    # Last, since the tools that were asked before it can take long.
+    links = host._links()
+    for shown in (good, new) if whole else ():
+        link = links.get(shown["id"])
+        same_drive(shown, link, host._disk(link, host.udev) if link else None)
     if reasons:
         raise Stop("; ".join(reasons))
     return reading

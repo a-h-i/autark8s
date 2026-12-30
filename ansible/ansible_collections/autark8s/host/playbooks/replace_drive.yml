@@ -1,7 +1,8 @@
 ---
 # Looks at the mirrored system of one host: --limit <host>. With replace_drive_old it takes that drive out of its arrays, and with
 # replace_drive_new it fills that drive from the good one; while a copy runs it ends, its report names the array in waiting, and the
-# next run goes on. replace_drive_again says that a run before this one has written the boot loader.
+# next run goes on. replace_drive_again says that a run before this one has written the boot loader, and the report says it on.
+# A run that writes needs replace_drive_shown, the plan that a person said yes to, and replace_drive_proof.
 # `autark8s host replace-drive` runs it. replace_drive_report is a file on the workstation that gets what the filter
 # replace_drive_plan returned; replace_drive_proof is what `host prove mirror` said of the drive that stays.
 # replace_drive_root is for tests: a folder that stands for the host.
@@ -61,8 +62,19 @@
     - name: Refuse before any change
       ansible.builtin.assert:
         that: replace_drive_plan.refusals | length == 0
-        fail_msg: "{{ replace_drive_plan.refusals | join('\n') }}\nNothing was changed."
+        fail_msg: "{{ replace_drive_plan.refusals | join('\n') }}{{ '' if replace_drive_shown is defined else '\nNothing was changed.' }}"
         quiet: true
+
+    - name: Refuse to write what nobody was shown, or without the proof
+      ansible.builtin.assert:
+        that:
+          - replace_drive_shown | default(none) is not none
+          - (replace_drive_proof | default({}, true)).passed | default(false) is true
+        fail_msg: "This playbook writes only for autark8s host replace-drive, which shows the drives, proves the good one and asks. Nothing was changed."
+        quiet: true
+      when:
+        - replace_drive_plan.fill is not none or replace_drive_plan.take_out is not none
+        - not ansible_check_mode
 
     - name: Take the drive out of its arrays
       autark8s.host.replace_drive:
@@ -106,12 +118,13 @@
 
     - name: Keep what is left for the person who runs this
       ansible.builtin.copy:
-        content: "{{ replace_drive_left | combine({'waiting': replace_drive_filled.waiting}) | to_json }}"
+        content: "{{ replace_drive_left | combine({'waiting': replace_drive_filled.waiting, 'again': replace_drive_loader_tried}) | to_json }}"
         dest: "{{ replace_drive_report }}"
         mode: "0600"
       delegate_to: localhost
       changed_when: false
       vars:
+        replace_drive_loader_tried: "{{ replace_drive_again | default(false) or 'write the boot loader' in replace_drive_filled.done }}"
         replace_drive_left: >-
           {{ replace_drive_filled.reading | autark8s.host.replace_drive_plan(replace_drive_declared, none,
           replace_drive_proof, replace_drive_shown, replace_drive_new) }}
