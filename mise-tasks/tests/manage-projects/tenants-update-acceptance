@@ -20,7 +20,7 @@
 # file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 # The acceptance tests of scenarios 10 and 11 of the ingest's tenants: the update moves the lists a v0.2 project keeps by hand, and
-# stops before it loses a tenant. The other scenarios are in cli/autark8s/cmd/tenants_acceptance_test.go.
+# stops before it loses a tenant. The other scenarios are in cli/tests/ingest/tenants_acceptance_test.go.
 # Whoever builds the iteration does not change this file.
 
 setup_file() {
