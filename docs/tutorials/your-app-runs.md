@@ -31,7 +31,7 @@ The cluster also needs something that knows how to run Postgres. That is a progr
 autark8s cluster component add demo infra:cloudnative-pg
 ```
 
-Now change the machine. The command shows a long plan and asks first. The one thing it destroys is a small image with the worker's settings, which it makes again. The worker restarts to get its disk:
+Now change the machine. The command shows a long plan and asks first. The plan counts one thing to destroy: the task that writes the worker's settings, which then runs again. The worker keeps the disk it has, and restarts to get the new one:
 
 ```sh
 autark8s cluster sync demo
@@ -162,7 +162,7 @@ Then choose **Create the homepage**, **Using the Visual Editor**, write somethin
 
 ## 5. Change it with a push
 
-The wiki runs version 3.13.0, and 3.14.0 is out. The wiki itself doesn't know: the network policy keeps it from the internet, where it would look. In `kubernetes/demo/apps/wiki.yaml`, change the end of the `image` line to `3.14.0`. Then push from a second terminal, connected to the cluster like the first:
+The wiki runs version 3.13.0, and 3.14.0 is out. In `kubernetes/demo/apps/wiki.yaml`, change the end of the `image` line to `3.14.0`. Then push from a second terminal, connected to the cluster like the first:
 
 ```sh
 git add -A && git commit -m "Upgrade the wiki" && git push

@@ -30,8 +30,8 @@ Each section answers one kind of question. Put a page where its reader's questio
 
 - A page explains a term only when a step needs it and as far as the step needs it, and never says anything untrue to be short.
 - A step holds its own commands. It never sends the reader to another page to finish it.
-- A file the reader writes is shown whole, and explained right after.
-- Links wait for "Where to go next" at the end, so that nothing leads off the path. Options, alternatives and the reasons for a design live on the pages they belong to.
+- A new file is shown whole, and explained where the reader needs it.
+- Further reading waits for "Where to go next" at the end, so that nothing leads off the path. Options, alternatives and the reasons for a design live on the pages they belong to.
 
 Three tests settle most pages:
 

@@ -9,6 +9,7 @@ sections:
       - page: docs/quickstart.md
         route: quickstart
       - docs/tutorials/your-app-runs.md
+      - glob: docs/tutorials/*.md
   - label: Project
     route: project
     index: docs/project/README.md
