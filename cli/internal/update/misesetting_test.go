@@ -22,7 +22,11 @@ func TestASettingJoinsSettingsThatHaveNoHeader(t *testing.T) {
 			"settings = { jobs = 4 } # ours\n",
 			"# why\nsettings = { added = [\"a\"], jobs = 4 } # ours\n",
 		},
-		"an empty inline table":            {"settings = {}\n", "# why\nsettings = { added = [\"a\"] }\n"},
+		"an empty inline table": {"settings = {}\n", "# why\nsettings = { added = [\"a\"] }\n"},
+		"an inline table over several lines": {
+			"settings = {\n  jobs = 4,\n}\n",
+			"# why\nsettings = { added = [\"a\"],\n  jobs = 4,\n}\n",
+		},
 		"an inline table with the setting": {"settings = { added = [] }\n", "settings = { added = [] }\n"},
 	} {
 		root := t.TempDir()

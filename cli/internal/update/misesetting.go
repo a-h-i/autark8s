@@ -43,9 +43,12 @@ func (m MiseSetting) Apply(env Env) ([]string, error) {
 	case form == inlineSettings:
 		open := at + bytes.IndexByte(doc[at:], '{') + 1
 		rest := bytes.TrimLeft(doc[open:], " \t")
-		if rest[0] == '}' {
+		switch rest[0] {
+		case '}':
 			line = " " + line + " "
-		} else {
+		case '\n', '\r':
+			line = " " + line + ","
+		default:
 			line = " " + line + ", "
 		}
 		start := bytes.LastIndexByte(doc[:at], '\n') + 1
