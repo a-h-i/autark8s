@@ -272,6 +272,23 @@ func TestDriftsNamesWhatIsWrongWithEachFileWithoutAKey(t *testing.T) {
 	}
 }
 
+func TestDriftsSeesAYMLFileAndPassesOverADeletedOne(t *testing.T) {
+	_, recipient := newKey(t)
+	root := project(t, "", recipient)
+	gone := encryptAt(t, root, "secrets/gone.sops.yaml")
+	if out, err := exec.Command("git", "-C", root, "add", ".").CombinedOutput(); err != nil {
+		t.Fatalf("git add: %v: %s", err, out)
+	}
+	if err := os.Remove(gone); err != nil {
+		t.Fatal(err)
+	}
+	write(t, filepath.Join(root, "secrets", "plain.sops.yml"), "key: x\n")
+	drifts, err := Drifts(context.Background(), envOf(t, root))
+	if err != nil || len(drifts) != 1 || drifts[0].Path != "secrets/plain.sops.yml" {
+		t.Errorf("drifts %+v, %v", drifts, err)
+	}
+}
+
 func TestDeployKeyIsAnEd25519KeyWhosePublicHalfMatchesItsPrivateHalf(t *testing.T) {
 	private, public, err := DeployKey("flux-demo")
 	if err != nil {
@@ -318,6 +335,37 @@ func TestSetAddsAKeyBesideTheOthersAndLeavesItEncrypted(t *testing.T) {
 	}
 	if _, ok := doc["other"]; !ok {
 		t.Fatalf("the other key is gone from %s", raw)
+	}
+}
+
+func TestSetThroughALinkWritesTheFileItLeadsToAndKeepsItsMode(t *testing.T) {
+	identity, recipient := newKey(t)
+	root := project(t, identity, recipient)
+	path := encryptAt(t, root, "secrets/a.sops.yaml")
+	if err := os.Chmod(path, 0o640); err != nil {
+		t.Fatal(err)
+	}
+	link := filepath.Join(root, "secrets", "link.sops.yaml")
+	if err := os.Symlink("a.sops.yaml", link); err != nil {
+		t.Fatal(err)
+	}
+	if err := Set(context.Background(), envOf(t, root), "secrets/link.sops.yaml", "x", "added"); err != nil {
+		t.Fatal(err)
+	}
+	if info, err := os.Lstat(link); err != nil || info.Mode()&os.ModeSymlink == 0 {
+		t.Errorf("the link is replaced: %v, %v", info, err)
+	}
+	value(t, path, "added")
+	if info, err := os.Stat(path); err != nil || info.Mode().Perm() != 0o640 {
+		t.Errorf("%v, %v", info, err)
+	}
+}
+
+func TestAFileThatDoesNotReadIsRefusedWithoutItsText(t *testing.T) {
+	var into map[string]int
+	err := OneDocument("a.sops.yaml", []byte("key: "+sentinel+"\n"), &into)
+	if err == nil || err.Error() != "a.sops.yaml is not the YAML it should be" {
+		t.Error("not refused, or with more than the file's name")
 	}
 }
 
