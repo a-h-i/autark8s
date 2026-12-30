@@ -6,7 +6,9 @@ package ingest
 
 import (
 	"maps"
+	"os/exec"
 	"reflect"
+	"strings"
 	"testing"
 )
 
@@ -34,4 +36,36 @@ func TestAClusterWithItsOwnTracePeriodKeepsTemposLimits(t *testing.T) {
 	if want := laidOver(decoded(t, []byte(tempoBuiltIn))[0], platforms); !reflect.DeepEqual(limits, want) {
 		t.Errorf("Tempo holds dev to %v, want its defaults %v", limits, want)
 	}
+}
+
+func TestEveryCommandThatDerivesThePeriodsNamesAShorterOne(t *testing.T) {
+	project := newRetentionProject(t, "mon", "dev")
+	project.retains(t, "clusters", map[string]any{"logs": "7d"})
+	for name, args := range map[string][]string{
+		"observability set":     {"observability", "set", "--cluster", "mon", "--apply"},
+		"cluster add":           ingestClusterArgs("prod"),
+		"cluster component add": {"cluster", "component", "add", "mon", "app:lgtm"},
+		"cluster signal add":    {"cluster", "signal", "add", "dev", "traces", "--apply"},
+		"cluster signal remove": {"cluster", "signal", "remove", "dev", "audit", "--apply"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			p := project.copied(t)
+			out := p.must(t, args...)
+			saysAll(t, out, "retention: logs of dev: from 30 days to 7 days\n", "retention: data older than that is deleted for good once the change reaches mon\n")
+			if n := strings.Count(out, "logs of dev: "); n != 1 {
+				t.Errorf("names the period of dev %d times:\n%s", n, out)
+			}
+			p.inForce(t).keep(t, []string{"mon", "dev"}, map[string]kept{"clusters": {"logs": "7d"}})
+		})
+	}
+}
+
+func TestCheckSaysThatAPeriodWithoutLGTMHasNoEffect(t *testing.T) {
+	p := newIngestProject(t, []string{"mon", "ci"})
+	p.retains(t, "clusters", map[string]any{"logs": "7d"})
+	out, err := exec.Command(p.cli, "--project", p.root, "check", "--only", "cluster-files").CombinedOutput()
+	if err != nil {
+		t.Errorf("autark8s check: %v", err)
+	}
+	saysAll(t, string(out), "retention: no cluster of this project runs LGTM: the periods it states have no effect here\n")
 }

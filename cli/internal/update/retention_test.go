@@ -103,6 +103,14 @@ func TestTheUpdateStatesThe14DaysOfCi(t *testing.T) {
 			storePatch("loki", "{ loki: { runtimeConfig: { overrides: { hosts: { retention_period: 90d } } } } }"), ciStates,
 			[]string{mine, "logs of hosts, for 90d", "observability.retention.hosts in autark8s.yaml"},
 		},
+		"the traces of a tenant in a patch": {
+			storePatch("tempo", "{ tempo: { per_tenant_overrides: { obs: { compaction: { block_retention: 90d } } } } }"), ciStates,
+			[]string{mine, "traces of obs, for 90d"},
+		},
+		"the audit rule of a tenant in a patch": {
+			storePatch("loki", `{ loki: { runtimeConfig: { overrides: { obs: { retention_stream: [{ selector: '{log_type="audit"}', priority: 1, period: 2y }] } } } } }`), ciStates,
+			[]string{mine, "audit of obs, for 2y"},
+		},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
@@ -274,6 +282,74 @@ func TestTheUpdateGoesOnOnceThePeriodIsStated(t *testing.T) {
 	}
 	if got := read(t, root, listsFolder+"generated/retention-patch.yaml"); !strings.Contains(got, "metrics: 60d") || !strings.Contains(got, "metrics: 14d") {
 		t.Errorf("derives\n%s", got)
+	}
+}
+
+func TestTheUpdateKeepsWhatThePersonStated(t *testing.T) {
+	t.Parallel()
+	const ofCi = "name: ci\ntelemetry: { retention: { logs: 7d }, signals: [metrics] }\n"
+	for name, c := range map[string]struct{ patch, ci, project, want string }{
+		"a period of ci": {"", ofCi, "", "name: ci\ntelemetry: { retention: { logs: 7d, metrics: 14d }, signals: [metrics] }\n"},
+		"the clusters' period, beside the patch that took the platform's away": {
+			storePatch("mimir", "{ mimir: { structuredConfig: { limits: { compactor_blocks_retention_period: } } } }"),
+			"name: ci\ntelemetry: { signals: [metrics] }\n", "retention: { clusters: { metrics: 60d } }, ", ciStates,
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			root := retentionProject(t, c.patch)
+			write(t, root, ciFile, c.ci)
+			edited(t, root, "autark8s.yaml", "ingest: {", c.project+"ingest: {")
+			if _, stops := keepsRetention(t, root, update.KeepRetention.Continue); stops != nil {
+				t.Fatalf("stops on %v", stops)
+			}
+			if got := read(t, root, ciFile); !sameData(t, got, c.want) {
+				t.Errorf("ci is\n%swant\n%s", got, c.want)
+			}
+		})
+	}
+}
+
+func TestAnLGTMNoStatedPeriodReachesStopsTheUpdate(t *testing.T) {
+	t.Parallel()
+	const apps = "kubernetes/observability/apps/kustomization.yaml"
+	root := retentionProject(t, "")
+	if err := os.RemoveAll(filepath.Join(root, listsFolder)); err != nil {
+		t.Fatal(err)
+	}
+	write(t, root, "autark8s.yaml", "observability: { ingest: { url: https://x.example.com } }\n")
+	write(t, root, apps, "kind: Kustomization\nresources: [../../autark8s/apps/lgtm]\n")
+	before := filesOf(t, root)
+	_, stops := keepsRetention(t, root, update.KeepRetention.Apply)
+	var whys []string
+	for _, s := range stops {
+		if s.File != apps {
+			t.Errorf("stops on %s", s.File)
+		}
+		whys = append(whys, s.Why)
+	}
+	for _, signal := range []string{"metrics", "logs"} {
+		if want := "no stated period reaches it, and the " + signal + " of ci would no longer be kept for "; strings.Count(strings.Join(whys, "\n"), want) != 1 {
+			t.Errorf("stops with %q, want %q once", whys, want)
+		}
+	}
+	if after := filesOf(t, root); !reflect.DeepEqual(after, before) {
+		t.Errorf("the files are %v, were %v", after, before)
+	}
+}
+
+func TestTheUpdateListsThePeriodsWhereNoTenantWasListed(t *testing.T) {
+	t.Parallel()
+	root := retentionProject(t, "")
+	if err := os.RemoveAll(filepath.Join(root, listsFolder, "generated")); err != nil {
+		t.Fatal(err)
+	}
+	write(t, root, listsOwn, "kind: Kustomization\nresources: [../../../autark8s/apps/lgtm]\n")
+	if _, stops := keepsRetention(t, root, update.KeepRetention.Apply); stops != nil {
+		t.Fatalf("stops on %v", stops)
+	}
+	if got := read(t, root, listsOwn); !sameData(t, got, "kind: Kustomization\nresources: [../../../autark8s/apps/lgtm]\ncomponents: [generated]\n") {
+		t.Errorf("the kustomization is\n%s", got)
 	}
 }
 

@@ -228,6 +228,33 @@ func TestTheKeysHaveNoFaultOnlyWhenTheirSectionsPass(t *testing.T) {
 	}
 }
 
+func TestAFaultInWhatAChangeOrAReadUsesIsRefused(t *testing.T) {
+	addsAgeKey := func(s *Settings) error {
+		_, err := s.AddAdmin("eve", project.AdminKeys{Age: recipient(t)})
+		return err
+	}
+	repo := func(s *Settings) error { _, err := s.Repo(); return err }
+	for name, c := range map[string]struct {
+		text string
+		use  func(*Settings) error
+		says string
+	}{
+		"a cluster, when an age key is added":  {"clusters: {ci: {age_keys: x}}\n", addsAgeKey, "age_keys"},
+		"a misspelt repo, not a missing one":   {"rpo: {url: ssh://git@git.example.com/o/p}\n", repo, "rpo"},
+		"the repository":                       {"repo: {url: ssh://git@git.example.com/o/p, known_host: [x]}\n", repo, "known_host"},
+		"the DNS that gives the ingest a name": {"dns: {infra: {zone: infra.example.com, providr: x}}\n", func(s *Settings) error { _, err := s.SetIngest(project.Ingest{Cluster: "mon"}); return err }, "providr"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			root := settingsProject(t, c.text)
+			_, s := openSettings(t, root)
+			refused(t, c.use(s), "additional properties '"+c.says+"' not allowed")
+			if err := s.Save(); err != nil || textOf(t, root, project.File) != c.text {
+				t.Errorf("a save after the refusal: %v, and the file is\n%s", err, textOf(t, root, project.File))
+			}
+		})
+	}
+}
+
 func TestAFaultInWhatTheSecretsNeedRefusesBeforeTheWrite(t *testing.T) {
 	ada, bob := recipient(t), recipient(t)
 	for name, c := range map[string]struct{ text, says string }{
