@@ -9,12 +9,17 @@ package update
 
 import (
 	"embed"
+	"errors"
+	"fmt"
 	"io"
 	"io/fs"
+	"os"
 	"path"
+	"path/filepath"
 	"slices"
 	"strings"
 
+	"github.com/a-h-i/autark8s/cli/internal/project"
 	"github.com/a-h-i/autark8s/cli/internal/release"
 )
 
@@ -344,13 +349,19 @@ type pinStep struct {
 	embeddedTools bool
 }
 
-// Apply edits each pin through the keys of its file, then locks the tools, even when no pin moved.
+// Apply writes a missing requirements file, edits each pin through the keys of its file, then locks the tools, even when no pin moved.
 func (s pinStep) Apply(env Env) ([]string, error) {
+	changed, err := restoreRequirements(env)
+	if err != nil {
+		return changed, err
+	}
+	s.st.Pending.Changed = unionOf(s.st.Pending.Changed, changed)
 	pins, err := readPins(env.Root)
 	if err != nil {
-		return nil, err
+		return changed, err
 	}
-	changed, err := pins.apply(env.Version, env.Digests)
+	moved, err := pins.apply(env.Version, env.Digests)
+	changed = unionOf(changed, moved)
 	if err != nil {
 		return changed, err
 	}
@@ -365,6 +376,29 @@ func (s pinStep) Apply(env Env) ([]string, error) {
 	}
 	locked, err := lockProject(env, s.st)
 	return append(changed, locked...), err
+}
+
+// restoreRequirements writes a missing requirements file from the starter, unless its path has a link or git ignores it.
+func restoreRequirements(env Env) ([]string, error) {
+	_, err := os.Lstat(filepath.Join(env.Root, filepath.FromSlash(ansibleFile)))
+	if !errors.Is(err, fs.ErrNotExist) {
+		return nil, err
+	}
+	if _, err := readLockFile(env.Root, ansibleFile); err != nil {
+		return nil, err
+	}
+	if err := checkOutput(env.Root, ansibleFile, false, nil); err != nil {
+		return nil, err
+	}
+	content, err := project.Requirements(project.Platform{Release: env.Version})
+	if err != nil {
+		return nil, err
+	}
+	written, err := AddFile{Path: ansibleFile, Content: string(content)}.Apply(env)
+	if len(written) > 0 && err == nil {
+		fmt.Fprintf(env.Out, "%s was missing: wrote it anew from the starter\n", ansibleFile)
+	}
+	return written, err
 }
 
 // lockFile is the file mise lock writes.

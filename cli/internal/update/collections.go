@@ -53,7 +53,7 @@ type collection struct{ name, url, commit, version, comment string }
 
 // starterCollections returns the collections the starter takes from their repositories, in its order.
 func starterCollections() ([]collection, error) {
-	doc, err := project.Requirements()
+	doc, err := project.Requirements(project.Platform{})
 	if err != nil {
 		return nil, err
 	}

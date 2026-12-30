@@ -12,7 +12,8 @@
 // checks any required legacy archive and each version's Kubernetes artifact and modules through the Verifier (Sigstore runs cosign) and the digest of each mirror a
 // cluster pins against it, after checking that each module source by digest names the pinned release's; pinStep writes only verified digests. It makes the branch
 // deps/autark8s (freeBranch) and takes each version in turn: pinStep moves every pin through the keys of its file
-// (mise.toml, ansible/requirements.yml, each cluster's main.tf and OCIRepository), then Snapshots.For gives the version's
+// (mise.toml, ansible/requirements.yml, which it writes from the starter when missing, each cluster's main.tf and
+// OCIRepository), then Snapshots.For gives the version's
 // Snapshot, an ordered list of further Step values, a release candidate's being its release's; Pseudo, the snapshot of a version with none of its own, has none.
 // A registered one has steps such as AddFile for a file the project lacks, SignatureCheck for a block missing from the clusters' OCIRepository,
 // ModuleDigest for the modules on ghcr.io by tag and MiseSetting for a key missing from mise.toml's [settings].
