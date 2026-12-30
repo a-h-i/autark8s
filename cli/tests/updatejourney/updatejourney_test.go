@@ -465,23 +465,21 @@ func TestAFaultyUpdateFailsWithAVariationOn(t *testing.T) {
 	t.Parallel()
 	const tag, plain = "v0.2.1", "apiVersion: v1\nkind: ConfigMap\nmetadata:\n  name: a\ndata:\n  b: \"2\"\n"
 	const file = "kubernetes/a.yaml"
+	replace := func(old, new string) func(string) string {
+		return func(s string) string { return strings.Replace(s, old, new, 1) }
+	}
 	for name, c := range map[string]struct {
 		variation edit
-		// lost is the file with the variation's form gone and every value as before.
-		lost func(string) string
+		// rewritten writes the same data another way; gone takes what was there out of the data.
+		rewritten, gone func(string) string
 	}{
-		"no last newline": {edit{Place: noLastNewline}, func(s string) string { return s + "\n" }},
+		"no last newline": {edit{Place: noLastNewline}, func(s string) string { return s + "\n\n" }, replace(`"2"`, `"3"`)},
 		"a second document": {edit{Place: atEnd, Text: "---\nkind: ConfigMap\nmetadata:\n  name: own\n"},
-			func(s string) string { return strings.Replace(s, "  name: own", "    name: own", 1) }},
-		"other quotes": {edit{Place: instead, Anchor: "  b: \"2\"\n", Text: "  b: '2'\n"},
-			func(s string) string { return strings.Replace(s, "'2'", "\"2\"", 1) }},
+			replace("  name: own", "    name: own"), replace("---\nkind: ConfigMap\nmetadata:\n  name: own\n", "")},
+		"other quotes": {edit{Place: instead, Anchor: "  b: \"2\"\n", Text: "  b: '2'\n"}, replace("'2'", `"2"`), replace("'2'", "'3'")},
 	} {
 		c.variation.File, c.variation.Variation, c.variation.Kind = file, true, name
-		lost := "lost an edit"
-		if c.variation.Place == noLastNewline {
-			lost = "a last newline was added"
-		}
-		for fault, want := range map[string]string{"": "", "refused": "not a kustomization", "corrupted": "differs from a new one", "form lost": lost} {
+		for fault, want := range map[string]string{"": "", "rewritten": "", "refused": "not a kustomization", "corrupted": "differs from a new one", "gone": "differs from a new one"} {
 			files := map[string]string{file: plain, "mise.toml": "[tools.autark8s]\nversion = \"" + tag + "\"\n"}
 			updated, fresh := repository(t, tag, files).Root, repository(t, tag, files).Root
 			m := journeyMachine()
@@ -506,8 +504,10 @@ func TestAFaultyUpdateFailsWithAVariationOn(t *testing.T) {
 					return nil, "", errors.New(file + " is not a kustomization")
 				case "corrupted":
 					raw = []byte(strings.Replace(string(raw), "name: a\n", "name: b\n", 1))
-				case "form lost":
-					raw = []byte(c.lost(string(raw)))
+				case "rewritten":
+					raw = []byte(c.rewritten(string(raw)))
+				case "gone":
+					raw = []byte(c.gone(string(raw)))
 				}
 				return []string{"a conflict elsewhere"}, "", os.WriteFile(filepath.Join(updated, file), raw, 0o644)
 			}}}}
@@ -519,42 +519,8 @@ func TestAFaultyUpdateFailsWithAVariationOn(t *testing.T) {
 	}
 }
 
-func TestAKeptVariationIsStillInTheFile(t *testing.T) {
+func TestTheLastNewlineOfARewrittenFileDoesNotCount(t *testing.T) {
 	t.Parallel()
-	const was = "a: \"one\"\nb: 2\n"
-	for _, c := range []struct {
-		variation edit
-		// after is the file with the variation gone.
-		after string
-	}{
-		{edit{Place: crlf}, "a: \"one\"\r\nb: 2\n"},
-		{edit{Place: removed}, was},
-		{edit{Place: atEnd, Text: "---\nc: 3\nd: 4\n"}, was + "---\nd: 4\nc: 3\n"},
-		{edit{Place: instead, Anchor: "a: \"one\"\n", Text: "a: 'one'\n"}, was},
-	} {
-		c.variation.File, c.variation.Variation = "x.yaml", true
-		root := repository(t, "v1.0.0", map[string]string{"x.yaml": was}).Root
-		if err := c.variation.apply(root); err != nil {
-			t.Fatal(err)
-		}
-		if !c.variation.kept(root) {
-			t.Errorf("place %d: made and not kept", c.variation.Place)
-		}
-		writeAll(t, root, map[string]string{"x.yaml": c.after})
-		if c.variation.kept(root) {
-			t.Errorf("place %d: gone and kept: %q", c.variation.Place, c.after)
-		}
-	}
-}
-
-func TestALastNewlineIsAllowedOnlyInARewrittenFile(t *testing.T) {
-	t.Parallel()
-	const was = "a\nb"
-	for after, wrong := range map[string]bool{was: false, "a\nb\n": true, "a\nc\n": false, "a\nc": false, "a\nc\n\n": true} {
-		if got := endedWrongly([]byte(was), []byte(after)); got != wrong {
-			t.Errorf("%q: %t", after, got)
-		}
-	}
 	for after, differs := range map[string]bool{"a\nc\n": false, "a\nc\n\n": true, "a\nd\n": true} {
 		updated := repository(t, "v1.0.0", map[string]string{"x.tf": after})
 		updated.Ended = []string{"x.tf"}

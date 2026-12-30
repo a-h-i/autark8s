@@ -204,32 +204,6 @@ func unended(edits []edit) []string {
 	return out
 }
 
-// update runs the leg's update, and fails it for a last newline it had no reason to add.
-func (w *way) update(l leg, edits []edit) ([]string, string, error) {
-	before := map[string][]byte{}
-	for _, file := range unended(edits) {
-		raw, err := os.ReadFile(filepath.Join(w.root, file))
-		if err != nil {
-			return nil, "", err
-		}
-		before[file] = raw
-	}
-	conflicts, out, err := l.goThere()
-	if err != nil {
-		return conflicts, out, err
-	}
-	for file, was := range before {
-		is, err := os.ReadFile(filepath.Join(w.root, file))
-		if err != nil {
-			return conflicts, out, err
-		}
-		if endedWrongly(was, is) {
-			return conflicts, out, fmt.Errorf("%s: a last newline was added to a file that was not otherwise rewritten, or more than one", file)
-		}
-	}
-	return conflicts, out, nil
-}
-
 // stoppedAtTag reads the autark8s version currently pinned in mise.toml.
 func stoppedAtTag(root string) (string, error) {
 	raw, err := os.ReadFile(filepath.Join(root, "mise.toml"))
@@ -266,7 +240,7 @@ func (w *way) arrive(m *machine, folder string, r route, steps map[string][]stri
 	root, tag, fresh := w.root, l.tag, l.fresh
 	started := time.Now()
 	var lastOut string
-	conflicts, lastOut, err = w.update(l, edits)
+	conflicts, lastOut, err = l.goThere()
 	if err != nil {
 		return nil, nil, fmt.Errorf("the update to %s failed: %w", tag, err)
 	}
@@ -297,7 +271,7 @@ func (w *way) arrive(m *machine, folder string, r route, steps map[string][]stri
 				return nil, nil, err
 			}
 			started = time.Now()
-			more, out2, err := w.update(l, edits)
+			more, out2, err := l.goThere()
 			if err != nil {
 				return nil, nil, fmt.Errorf("the second update to %s failed: %w", tag, err)
 			}

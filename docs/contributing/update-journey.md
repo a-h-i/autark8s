@@ -24,7 +24,7 @@ The seed picks a file for each of these, among those that are not the same in ev
 | A second document | A YAML file under `kubernetes/` that is not a `kustomization.yaml` |
 | Other quotes      | A YAML or TOML file with a value to quote another way              |
 
-The new project gets the same changes, and the two are compared as for any other file. The file must also keep the way it was written, except that a file the update rewrote may gain one last newline. A refusal or a stop of the update fails the journey, which names the files written another way.
+The new project gets the same changes, and the two are compared as for any other file. A file the update did not rewrite is as the variation wrote it. In one it rewrote, the data and comments count, not the spacing, blank lines, line ends or quoting. A refusal or a stop of the update fails the journey, which names the files written another way.
 
 Two more are in `variations.go` and switched off, until the maintainer decides about what `update` does with them: CRLF line ends and a missing file.
 

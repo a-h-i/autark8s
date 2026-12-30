@@ -26,7 +26,7 @@ var (
 	notString = regexp.MustCompile(`(?i)^(true|false|null|yes|no|on|off|y|n)$`)
 )
 
-// waiting are the variations that are off until the maintainer decides about the faults of update they find.
+// waiting are the variations that are off: CRLF line ends and a missing file wait for pull requests 2033 and 2031.
 var waiting = map[string]bool{"CRLF line ends": true, "a missing file": true}
 
 // requoted is the line with its value quoted another way, and whether it has such a value.

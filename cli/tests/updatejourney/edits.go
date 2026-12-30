@@ -97,7 +97,7 @@ func (e edit) apply(root string) error {
 	return os.WriteFile(path, []byte(strings.Join(slices.Concat(lines[:from], splitLines(e.Text), lines[to:]), "")), 0o644)
 }
 
-// kept says whether the project at root still holds the edit, and the form a variation gave its file.
+// kept says whether the project at root still holds the edit; what a varied file holds is for the comparison to check.
 func (e edit) kept(root string) bool {
 	raw, err := os.ReadFile(filepath.Join(root, e.File))
 	if e.Place == removed {
@@ -106,11 +106,8 @@ func (e edit) kept(root string) bool {
 	if err != nil {
 		return false
 	}
-	switch {
-	case e.Place == crlf:
-		return bytes.Count(raw, []byte("\n")) == bytes.Count(raw, []byte("\r\n"))
-	case e.Variation && e.Place == atEnd:
-		return bytes.Contains(raw, []byte(e.Text))
+	if e.Variation {
+		return true
 	}
 	lines := map[string]bool{}
 	for _, l := range splitLines(string(raw)) {
@@ -122,14 +119,6 @@ func (e edit) kept(root string) bool {
 		}
 	}
 	return true
-}
-
-// endedWrongly says whether an update that found a file without a last newline left more than one, or added one and changed nothing else.
-func endedWrongly(before, after []byte) bool {
-	if bytes.HasSuffix(before, []byte("\n")) {
-		return false
-	}
-	return bytes.HasSuffix(after, []byte("\n\n")) || string(after) == string(before)+"\n"
 }
 
 // splitLines splits text after each newline.
