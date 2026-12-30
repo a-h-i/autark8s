@@ -123,10 +123,10 @@ eval "$(autark8s cluster kubeconfig <cluster>)"
 export TALOSCONFIG="$(autark8s cluster talosconfig <cluster>)"
 ```
 
-If you dropped a worker and `kubectl get nodes` still lists it, delete its node:
+If you dropped a worker or a control plane and `kubectl get nodes` still lists it, delete its node. Never for a node that will come back. TopoLVM then deletes the node's storage claims; their volumes were on the dead host and are lost already.
 
 ```sh
-kubectl delete node <worker>
+kubectl delete node <dropped>
 ```
 
 ```sh

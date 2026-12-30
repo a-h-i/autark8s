@@ -136,7 +136,7 @@ func (u upgrading) preview(ctx context.Context) (upgrade.State, error) {
 	if err != nil {
 		stopped := u.stopped("the dry run", shown, err, u.kept)
 		found := u.run.Check(ctx, u.cluster, u.dir)
-		u.say(found)
+		u.sayStopped(found)
 		return found, stopped
 	}
 	found := u.run.Check(ctx, u.cluster, u.dir)
@@ -162,7 +162,7 @@ func (u upgrading) apply(ctx context.Context) error {
 	stopped := u.stopped("the upgrade", done, err, "")
 	u.listDone(done)
 	after := u.run.Check(ctx, u.cluster, u.dir)
-	u.say(after)
+	u.sayStopped(after)
 	u.carryOn(done, after.Fault())
 	return stopped
 }
@@ -184,6 +184,14 @@ func (u upgrading) verify(ctx context.Context) bool {
 // say prints what the check found.
 func (u upgrading) say(s upgrade.State) {
 	for _, line := range s.Lines() {
+		fmt.Fprintln(u.cmd.ErrOrStderr(), line)
+	}
+}
+
+// sayStopped prints what the check found after a run of talosctl that did not end well.
+func (u upgrading) sayStopped(s upgrade.State) {
+	u.say(s)
+	for _, line := range s.Gone() {
 		fmt.Fprintln(u.cmd.ErrOrStderr(), line)
 	}
 }

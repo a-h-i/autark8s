@@ -148,6 +148,18 @@ func (s State) Lines() []string {
 	return lines
 }
 
+// Gone says, for each node that is not Ready, what lets an upgrade go on if its host is gone for good.
+func (s State) Gone() []string {
+	var lines []string
+	for _, n := range s.Nodes {
+		if !n.Ready {
+			lines = append(lines, fmt.Sprintf("if the host of %s is gone for good, `kubectl delete node %s` lets an upgrade pass it by, and TopoLVM then deletes that node's storage claims. "+
+				"Never for a node that will come back; one that can be made again is made first", n.Name, n.Name))
+		}
+	}
+	return lines
+}
+
 // Named is a node's name with its address, or the name alone where it has none.
 func Named(name, address string) string {
 	if address == "" {
