@@ -241,8 +241,7 @@ e2e_survivor_recover() {
   rm -f "$KUBECONFIG"
   if ! e2e_broken "$E2E_STAGE:recover"; then
     e2e_runbook 'folder="$(autark8s cluster runtime-folder small)" &&
-  snapshot="$folder/'"$Q_SNAPSHOT"'" &&
-  talosctl -n '"$S_IP"' bootstrap --recover-from="${snapshot:?set it to the file of step 1}"'
+  talosctl -n '"$S_IP"' bootstrap --recover-from="$folder/'"$Q_SNAPSHOT"'"'
   fi
   e2e_wait 180 e2e_survivor_etcd_healthy || e2e_fail recover "etcd is not Running and healthy within 3 minutes ($(e2e_etcd_shown "$S_IP"))"
   e2e_runbook "talosctl -n $S_IP service etcd"

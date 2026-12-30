@@ -97,7 +97,7 @@ One control plane is left, its etcd can't start, and there is a snapshot: `lost 
 
 - **A snapshot restores an etcd that was really broken,** not only a healthy one that was wiped: the wipe clears the broken file.
 - **The sync after the recovery makes the lost ones as it does beside a survivor:** 8 to add, 1 to change, 2 to destroy, in 29 seconds, and `talos_cluster` is left alone.
-- **`talosctl bootstrap --recover-from=""` starts an empty etcd,** read in the source of 1.15.0: an empty path counts as no snapshot. The page's command refuses an empty one.
+- **`talosctl bootstrap --recover-from=""` starts an empty etcd,** read in the source of 1.15.0: an empty path counts as no snapshot. The page builds the path from the cluster's own folder, so it is never empty.
 - **A run in a terminal fails at the first sync:** `cluster sync` asks its question there, and a step can't read the answer. The first try, in tmux, ended so after 43 minutes.
 - **Not run:** the same with an etcd that has no data, a snapshot that etcd refuses, a lost one's host that is gone for good.
 

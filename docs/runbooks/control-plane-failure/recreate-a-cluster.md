@@ -44,7 +44,7 @@ Nothing in the cluster changes in this step.
    - Expected: every host answers, and no control plane but `<running>` has a VM or a volume. If a host's name doesn't resolve, use the `address` in `topology/hosts/<host>.yaml`.
 
 4. **No snapshot is left to try.** You looked in the folder that `autark8s cluster runtime-folder <cluster>` prints and wherever you or another admin keep copies, and etcd refused each one you found: the recovery command printed no error, but etcd then didn't run.
-   - **If nobody has tried one,** [restore etcd](restore-etcd-after-quorum-is-lost.md) from it instead: you lose less.
+   - **If nobody has tried any,** [restore etcd](restore-etcd-after-quorum-is-lost.md) from it instead: you lose less.
    - **If the command printed an error,** etcd has not taken that snapshot. It is untried: keep it, and stop.
 
 ## 2. Save etcd's file
