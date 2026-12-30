@@ -1,6 +1,6 @@
 # Your app runs
 
-The [quickstart](../quickstart.md) left you with a cluster that follows your Git repository. Now you give it something worth running: [Wiki.js](https://js.wiki), a wiki, with a Postgres database of its own. At the end you open it in your browser, write a page, and upgrade the wiki with a push.
+The quickstart left you with a cluster that follows your Git repository. Now you give it something worth running: Wiki.js, a wiki, with a Postgres database of its own. At the end you open it in your browser, write a page, and upgrade the wiki with a push.
 
 You write two files. Run everything in your project's folder. In a new terminal, connect to the cluster first:
 
