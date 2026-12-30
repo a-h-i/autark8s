@@ -950,7 +950,7 @@ packaging/build-unit --local "$ID" "$VERSION_CODENAME" autark8s-dev
 sudo apt install --allow-downgrades ./packaging/autark8s-dev/build/local/"$ID$VERSION_CODENAME"/deb/autark8s-dev_*.deb
 ```
 
-`dnf upgrade` or `apt upgrade` replaces it once a version or release higher than the checkout's is published. `sudo dnf install autark8s-dev-<version>`, or `sudo apt install --allow-downgrades autark8s-dev=<version>`, puts a published one back.
+`dnf upgrade` or `apt upgrade` replaces it once a version or release higher than the checkout's is published. `sudo dnf --refresh downgrade autark8s-dev`, or `sudo apt install --allow-downgrades autark8s-dev=<version>-<release>`, puts a published one back.
 
 ## Prove it on a workstation
 

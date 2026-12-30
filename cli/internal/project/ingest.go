@@ -114,6 +114,23 @@ func ReadIngestAddress(root string) (Ingest, string, error) {
 	return ingest, url, err
 }
 
+// ReadRetention reads how long the project states its telemetry is kept: observability.retention of autark8s.yaml, for its clusters
+// and for its hosts. It refuses a value it does not understand.
+func ReadRetention(root string) (clusters, hosts topology.Retention, err error) {
+	settings, err := openSettings(root)
+	if err != nil {
+		return nil, nil, err
+	}
+	section, _, err := observability(settings)
+	if err == nil {
+		clusters, hosts, err = topology.ProjectRetention(section)
+	}
+	if err != nil {
+		return nil, nil, fmt.Errorf("%s: %w", File, err)
+	}
+	return clusters, hosts, nil
+}
+
 // observability is the section of the settings, and whether they have one.
 func observability(settings *yamledit.Node) (section any, stated bool, err error) {
 	var file map[string]any

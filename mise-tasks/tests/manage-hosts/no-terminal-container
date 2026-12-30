@@ -5,6 +5,8 @@
 #MISE   "scripts/traced",
 #MISE   "ansible/ansible_collections/ansible",
 #MISE   "ansible/ansible_collections/autark8s/host/**",
+#MISE   "ansible/ansible_collections/autark8s/__synthetic__",
+#MISE   "ansible/ansible_collections/community",
 #MISE   "images/alma-test-host/Containerfile*",
 #MISE   "scripts/test-slice",
 #MISE   "tests/scripts/test_host.bash",

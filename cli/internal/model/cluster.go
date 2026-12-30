@@ -8,6 +8,7 @@ import (
 	"bytes"
 	"errors"
 	"fmt"
+	"maps"
 	"os"
 	"path/filepath"
 	"slices"
@@ -138,29 +139,42 @@ func (c *Cluster) changeSignals(names []string, listed bool, edit func(root *yam
 	if done.Was, err = c.signals(); err != nil {
 		return done, err
 	}
-	file, err := yamledit.Parse(c.Topology())
-	if err != nil {
-		return done, fmt.Errorf("%s: %w", c.rel, err)
-	}
 	for _, name := range names {
 		switch {
 		case slices.Contains(done.Changed, name) || slices.Contains(done.NoChange, name):
 		case slices.Contains(done.Was, name) == listed:
-			edit(file.Docs()[0], name)
 			done.Changed = append(done.Changed, name)
 		default:
 			done.NoChange = append(done.NoChange, name)
 		}
 	}
 	if len(done.Changed) > 0 {
-		text, err := file.Bytes()
+		err := c.edit(func(root *yamledit.Node) {
+			for _, name := range done.Changed {
+				edit(root, name)
+			}
+		})
 		if err != nil {
-			return done, fmt.Errorf("%s: %w", c.rel, err)
+			return done, err
 		}
-		c.change(c.path, text)
 	}
 	done.Is, err = c.signals()
 	return done, err
+}
+
+// edit plans a change of the topology file's content.
+func (c *Cluster) edit(change func(root *yamledit.Node)) error {
+	file, err := yamledit.Parse(c.Topology())
+	if err != nil {
+		return fmt.Errorf("%s: %w", c.rel, err)
+	}
+	change(file.Docs()[0])
+	text, err := file.Bytes()
+	if err != nil {
+		return fmt.Errorf("%s: %w", c.rel, err)
+	}
+	c.change(c.path, text)
+	return nil
 }
 
 func (c *Cluster) signals() ([]string, error) {
@@ -169,6 +183,38 @@ func (c *Cluster) signals() ([]string, error) {
 		return nil, err
 	}
 	return stated.Signals()
+}
+
+// AddRetention states how long each of the signals is kept, and refuses one that has a period already.
+func (c *Cluster) AddRetention(periods topology.Retention) error {
+	stated, err := c.retention()
+	if err != nil {
+		return err
+	}
+	signals := slices.Sorted(maps.Keys(periods))
+	for _, signal := range signals {
+		if period, has := stated[signal]; has {
+			return fmt.Errorf("%s: telemetry.retention.%s is %s already", c.rel, signal, period)
+		}
+	}
+	err = c.edit(func(root *yamledit.Node) {
+		for _, signal := range signals {
+			root.Set(periods[signal], "telemetry", "retention", signal)
+		}
+	})
+	if err != nil {
+		return err
+	}
+	_, err = c.retention()
+	return err
+}
+
+func (c *Cluster) retention() (topology.Retention, error) {
+	stated, err := c.Read("telemetry")
+	if err != nil {
+		return nil, err
+	}
+	return stated.Retention()
 }
 
 // AddComponent adds a component of the platform, and says what a person does next. A cluster that has it stays as it is.
@@ -238,6 +284,9 @@ func (c *Cluster) Check() error {
 	}
 	if slices.Contains(c.changed, c.path) {
 		if _, err := c.signals(); err != nil {
+			return err
+		}
+		if _, err := c.retention(); err != nil {
 			return err
 		}
 	}

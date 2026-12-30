@@ -38,14 +38,14 @@ It uses v4 as [strategy 3 of the migration guide](https://github.com/yaml/go-yam
 
 A command opens the project, takes a thing from it, changes it in memory and saves it. For these files it never sees YAML, a path or a check. The name is that of the page on these files, [the project model](../../the-project-model.md); `project` is taken.
 
-| Type       | Taken with                                | Reads                                                           | Changes                                                                   |
-| ---------- | ----------------------------------------- | --------------------------------------------------------------- | ------------------------------------------------------------------------- |
-| `Project`  | `model.Open(root)`                        | The names of its clusters, hosts and vSwitches, and `Elsewhere` | `AddCluster`, `AddHost`, `AddVSwitch`, `SyncSecrets`                      |
-| `Settings` | `p.Settings()`                            | Admins, repo, DNS, ingest, certificates, state                  | `AddAdmin`, `RemoveAdmin`, `SetRepo`, `SetIngest`, `UnsetIngest`          |
-| `Cluster`  | `p.Cluster(name)`, `p.WholeCluster(name)` | What `topology.Cluster` holds                                   | `AddSignals`, `RemoveSignals`, `RemoveHost`, `AddComponent`, `AddPatch`   |
-| `Resolved` | `c.Resolve()`                             | The cluster with its hosts, its vSwitch and the settings used   | None: `cluster sync` and what it calls read from it                       |
-| `Host`     | `p.Host(name)`                            | What `topology.Host` holds                                      | `SetHardware`, `Delete`                                                   |
-| `VSwitch`  | `p.VSwitch(name)`                         | ID, VLAN, subnets, clusters and their addresses                 | `AddClusters`, `RemoveClusters`, `SetNetwork`, `SetID`, `Check`, `Delete` |
+| Type       | Taken with                                | Reads                                                           | Changes                                                                                 |
+| ---------- | ----------------------------------------- | --------------------------------------------------------------- | --------------------------------------------------------------------------------------- |
+| `Project`  | `model.Open(root)`                        | The names of its clusters, hosts and vSwitches, and `Elsewhere` | `AddCluster`, `AddHost`, `AddVSwitch`, `SyncSecrets`                                    |
+| `Settings` | `p.Settings()`                            | Admins, repo, DNS, ingest, certificates, state                  | `AddAdmin`, `RemoveAdmin`, `SetRepo`, `SetIngest`, `UnsetIngest`                        |
+| `Cluster`  | `p.Cluster(name)`, `p.WholeCluster(name)` | What `topology.Cluster` holds                                   | `AddSignals`, `RemoveSignals`, `AddRetention`, `RemoveHost`, `AddComponent`, `AddPatch` |
+| `Resolved` | `c.Resolve()`                             | The cluster with its hosts, its vSwitch and the settings used   | None: `cluster sync` and what it calls read from it                                     |
+| `Host`     | `p.Host(name)`                            | What `topology.Host` holds                                      | `SetHardware`, `Delete`                                                                 |
+| `VSwitch`  | `p.VSwitch(name)`                         | ID, VLAN, subnets, clusters and their addresses                 | `AddClusters`, `RemoveClusters`, `SetNetwork`, `SetID`, `Check`, `Delete`               |
 
 `Settings`, `Cluster`, `Host` and `VSwitch` each have `Save()`. With nothing changed it writes nothing. `Settings` also has `SaveWithSecrets()`: it saves, and then brings the secrets in line, or skips that in a project with no age key. `admin add` and `admin remove` use it. The rule stays in `project`.
 
@@ -137,6 +137,7 @@ Pull request 7 also settles two faults of the derived files, which `main` has to
 3, 4 and 5 can be built side by side. [The list of 72 functions](yaml-writes-findings.md) says which pull request moves each.
 
 - **#1903 added YAML code that moves too:** `update/yaml_nodes.go` and `update/tenant_lists.go` in 9, with `kustomization`, whose nodes they share; its changes to `project/component.go` in 5, and to `entail` in 7. The facade gets no type for its tenant lists under `kubernetes/<ingest>/apps/lgtm/generated/`: they are derived files, which `entail` writes and no command changes.
+- **The update step that states a cluster's periods is on the facade already:** `update/retention.go` calls `AddRetention`. An unknown field at the top of that topology file stops the update, which names the field and the periods to state. What the step reads under `kubernetes/` moves in 9.
 - **Iterations 4 to 6 are no longer work of their own.** A refusal of iteration 4 needs a place where every command reads, and the facade is that place. Built first, each would change the readers that the adoption then deletes. What a command prints, the repairs and the decisions stay as [design.md](design.md) has them.
 - **A command gets a checked read** from `p.WholeCluster(name)`, or from `p.Cluster(name)` for the parts it reads. So the scenarios of 4.1 ([#1943](https://github.com/a-h-i/autark8s/pull/1943)) hold for pull request 5: what is printed and refused stays, and their interface section gives way to this page.
 - **The last import of `gopkg.in/yaml.v3`** in `cli/` goes with pull request 9, and with it the line in `cli/go.mod`. Until then `yamledit` has both sets of functions. `adi/bridge`, `scripts/diagrams` and `scripts/playbook-docs` are modules of their own, and are not part of this.

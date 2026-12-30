@@ -16,6 +16,7 @@ import (
 	"gopkg.in/yaml.v3"
 
 	"github.com/a-h-i/autark8s/cli/internal/project"
+	"github.com/a-h-i/autark8s/cli/internal/topology"
 )
 
 const (
@@ -260,6 +261,80 @@ func TestASaveKeepsTheModeOfTheFilesItChanges(t *testing.T) {
 	for _, path := range saved.Changed {
 		if info, err := os.Stat(path); err != nil || info.Mode().Perm() != 0o600 {
 			t.Errorf("%s: %v, %v", path, info.Mode(), err)
+		}
+	}
+}
+
+func TestPeriodsAreAddedBesideWhatTelemetryStates(t *testing.T) {
+	for name, c := range map[string]struct {
+		states string
+		add    topology.Retention
+		want   map[string]any
+	}{
+		"no telemetry":        {"", topology.Retention{"logs": "14d", "metrics": "14d"}, map[string]any{"retention": map[string]any{"logs": "14d", "metrics": "14d"}}},
+		"beside the signals":  {"telemetry: { signals: [logs] }\n", topology.Retention{"logs": "14d"}, map[string]any{"signals": []any{"logs"}, "retention": map[string]any{"logs": "14d"}}},
+		"to another period":   {"telemetry:\n  retention:\n    logs: 7d # l\n", topology.Retention{"metrics": "14d"}, map[string]any{"retention": map[string]any{"logs": "7d", "metrics": "14d"}}},
+		"nothing to be added": {"telemetry: { signals: [logs] }\n", nil, map[string]any{"signals": []any{"logs"}}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			root := clusterProject(t, c.states)
+			want := fileData(t, root, ciFile)
+			want["telemetry"] = c.want
+			before := files(t, root)
+			ci := openCluster(t, root)
+			if err := ci.AddRetention(c.add); err != nil {
+				t.Fatal(err)
+			}
+			if !maps.Equal(before, files(t, root)) {
+				t.Fatal("a period was written before it was saved")
+			}
+			if _, err := ci.Save(); err != nil {
+				t.Fatal(err)
+			}
+			if got := fileData(t, root, ciFile); !reflect.DeepEqual(got, want) {
+				t.Errorf("the file holds %v, want %v", got, want)
+			}
+		})
+	}
+}
+
+func TestPeriodsThatCannotBeAddedAreRefused(t *testing.T) {
+	for name, c := range map[string]struct {
+		states string
+		add    topology.Retention
+		want   string
+	}{
+		"a period there already":   {"telemetry: { retention: { logs: 7d } }\n", topology.Retention{"logs": "14d"}, "telemetry.retention.logs is 7d already"},
+		"a period too short":       {"", topology.Retention{"logs": "23h"}, "telemetry.retention.logs: "},
+		"a period there too short": {"telemetry: { retention: { logs: 23h } }\n", topology.Retention{"metrics": "14d"}, "telemetry.retention.logs: "},
+		"telemetry from an alias":  {"certificates: &t { retention: { logs: 7d } }\ntelemetry: *t\n", topology.Retention{"metrics": "14d"}, "cannot change a value that an alias or a merge also reads"},
+	} {
+		root := clusterProject(t, c.states)
+		if err := openCluster(t, root).AddRetention(c.add); err == nil || !strings.HasPrefix(err.Error(), ciFile+": ") || !strings.Contains(err.Error(), c.want) {
+			t.Errorf("%s: got %v, want %s", name, err, c.want)
+		}
+	}
+}
+
+func TestSignalsChangeBesideThePeriods(t *testing.T) {
+	kept := map[string]any{"logs": "7d"}
+	for states, c := range map[string]struct {
+		change func(*Cluster) (SignalChange, error)
+		want   []any
+	}{
+		"telemetry: { retention: { logs: 7d } }\n":                  {func(c *Cluster) (SignalChange, error) { return c.AddSignals("metrics", "logs") }, []any{"metrics", "logs"}},
+		"telemetry: { signals: [logs], retention: { logs: 7d } }\n": {func(c *Cluster) (SignalChange, error) { return c.RemoveSignals("logs") }, []any{}},
+	} {
+		root := clusterProject(t, states)
+		ci := openCluster(t, root)
+		if _, err := c.change(ci); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := ci.Save(); err != nil {
+			t.Fatal(err)
+		}
+		if got, want := fileData(t, root, ciFile)["telemetry"], map[string]any{"signals": c.want, "retention": kept}; !reflect.DeepEqual(got, want) {
+			t.Errorf("%s gives %v, want %v", states, got, want)
 		}
 	}
 }

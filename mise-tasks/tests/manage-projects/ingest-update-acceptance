@@ -103,7 +103,7 @@ has_comments() {
 comments() { grep -rnoh '# mine: .*' autark8s.yaml topology kubernetes | sed 's/^[0-9]*://' | sort; }
 
 # manifests: every object each cluster and the shared settings build, one a line, sorted. The release pin and the separately checked issuer key are left out,
-# and so are the ingest's tenants, which tenants-update-acceptance compares.
+# and so are the ingest's tenants, which tenants-update-acceptance compares, and their periods, which retention-update-acceptance compares.
 manifests() {
   local tree folder
   tree=$(mktemp -d "$BATS_TEST_TMPDIR/tree.XXXXXX")
@@ -115,6 +115,7 @@ manifests() {
       | select(.kind == "HelmRelease" and .metadata.name == "grafana") |= del(.spec.values.datasources, .spec.values.env.OBSERVABILITY_CLUSTER_TENANTS)
       | select(.kind == "ConfigMap" and .metadata.name == "alertmanager-configs") |= del(.data)
       | select(.kind == "ConfigMap" and .metadata.name == "cluster-vars") |= del(.data.CLUSTER_ISSUER)
+      | select(.kind == "ResourceSetInputProvider" and .metadata.labels."autark8s.org/resourceset" != "lb-pools") |= del(.spec)
       | sort_keys(..)' "$tree/built.yaml" | LC_ALL=C sort
   done
   rm -r -- "$tree"
@@ -229,7 +230,7 @@ signals() { yq -o=json -I=0 '.telemetry.signals | select(. != null) |= sort' "to
   update_states '{"cluster":"observability"}'
 }
 
-@test "a cluster with no Alloy entries gets nothing written, and still runs no Alloy" {
+@test "a cluster with no Alloy entries gets no signals written, and still runs no Alloy" {
   has_local_writer observability
   has_no_alloy ci
   stated[ci]=null
@@ -239,11 +240,12 @@ signals() { yq -o=json -I=0 '.telemetry.signals | select(. != null) |= sort' "to
   v024=$(git log --grep='^chore(deps): update autark8s to v0\.2\.4$' --format=%H -n 1)
   [ -n "$v024" ]
   git diff --exit-code "$(git rev-list --max-parents=0 HEAD)" "$v024" -- topology/clusters/ci.yaml
-  # After v0.3.0, ci.yaml is byte-for-byte v0.2.4 plus only the added certificates block.
-  diff <(
-    git show "$v024:topology/clusters/ci.yaml"
-    printf '%s\n' '# Certificate issuers this cluster runs: names from certificates.issuers in autark8s.yaml, and/or selfsigned.' 'certificates:' '  issuers: [letsencrypt-dns01]'
-  ) topology/clusters/ci.yaml
+  # After v0.3.0, ci.yaml has every line of v0.2.4, and gains the certificates and the periods the platform gave a cluster ci.
+  git show "$v024:topology/clusters/ci.yaml" >"$BATS_TEST_TMPDIR/ci.yaml"
+  run diff "$BATS_TEST_TMPDIR/ci.yaml" topology/clusters/ci.yaml
+  ! grep '^<' <<<"$output" || false
+  diff <(yq -o=json '. + {"certificates": {"issuers": ["letsencrypt-dns01"]}, "telemetry": {"retention": {"metrics": "14d", "logs": "14d"}}} | sort_keys(..)' "$BATS_TEST_TMPDIR/ci.yaml") \
+    <(yq -o=json 'sort_keys(..)' topology/clusters/ci.yaml)
 }
 
 @test "a cluster's own metrics filter stays in its own kustomization" {

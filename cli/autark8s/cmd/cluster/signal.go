@@ -129,6 +129,7 @@ func changeSignals(cmd *cobra.Command, cluster string, apply func(*model.Cluster
 	}
 
 	warn(cmd, p)
+	nameRetention(cmd, files)
 	if len(change.NoChange) > 0 {
 		fmt.Fprintf(out, unchanged, cluster, strings.Join(change.NoChange, ", "))
 	}

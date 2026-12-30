@@ -89,8 +89,11 @@ state() {
   }
 }
 
-# off: stops Alloy and keeps it from starting at boot, as a person does by hand.
-off() { inside systemctl disable --now alloy; }
+# off: stops Alloy and keeps it from starting at boot, as a person does by hand. One whose ingest does not answer can outlast its stop timeout: its unit is then failed.
+off() {
+  inside systemctl disable --now alloy
+  if inside systemctl is-failed --quiet alloy; then inside systemctl reset-failed alloy; fi
+}
 
 # alloy_state: whether the host's Alloy runs, and whether it starts at boot.
 alloy_state() { inside sh -c 'echo "$(systemctl is-active alloy) $(systemctl is-enabled alloy)"'; }

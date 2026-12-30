@@ -79,6 +79,8 @@ type Plan struct {
 	Passwords Passwords
 	// Tenants is what to say of the ingest's tenants.
 	Tenants Tenants
+	// Retention is what to say of how long telemetry is kept.
+	Retention Retention
 	// Resent are the credentials the plan sends to an address the shared settings do not have yet.
 	Resent Resent
 
@@ -86,6 +88,7 @@ type Plan struct {
 	cluster   string
 	ingest    project.Ingest
 	tsig      tsig
+	periods   Periods
 	passwords passwords
 	// changed is the topology of the plan's cluster, as it will be.
 	changed topology.Cluster
@@ -292,6 +295,9 @@ func (p *Plan) planCluster(c topology.Cluster, dns []DNSProvider) error {
 		if err := p.compareCallers(folder, layer, roots != nil); err != nil {
 			return err
 		}
+	}
+	if err := p.planRetention(c); err != nil {
+		return err
 	}
 	return p.planTenants(c)
 }

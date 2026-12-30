@@ -45,6 +45,8 @@ for cluster in "${clusters[@]}"; do
 done
 resolvers=$resolvers yq -i '.dns.resolvers = env(resolvers)' topology/clusters/ci.yaml
 yq -i '.certificates.issuers = ["selfsigned"]' topology/clusters/ci.yaml
+# The platform kept a cluster of this name for 14 days in an older project.
+yq -i '.telemetry.retention = {"logs": "14d", "metrics": "14d"}' topology/clusters/ci.yaml
 autark8s vswitch add ingress --cluster obs --cluster edge
 address_vswitch topology/vswitches/ingress.yaml
 state_dns

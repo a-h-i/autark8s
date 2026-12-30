@@ -38,7 +38,7 @@ Vendor facts about Grafana Loki v3.7.9 and its community Helm chart: deployment 
 - **The compactor:**
   - Applies retention. Run it as a singleton.
   - Retention needs a 24h index period.
-  - Retention changes aren't retroactive: "they are not applied to logs that have already been ingested".
+  - Its docs say retention changes aren't retroactive: "they are not applied to logs that have already been ingested". The source says otherwise: the period in force applies to every stored chunk, so a shorter one deletes logs already there. V (code): https://github.com/grafana/loki/blob/v3.7.0/pkg/compactor/retention/expiration.go (`Expired`)
   - It removes chunk references from the index first, then a sweeper deletes the chunks after `retention_delete_delay` (default 2h).
   - Marker files for pending deletes are on local disk under the working directory by default; keep them on a persistent volume, or set `deletion_marker_object_store_prefix` to keep them in the bucket.
   - V: same page
@@ -49,7 +49,7 @@ Vendor facts about Grafana Loki v3.7.9 and its community Helm chart: deployment 
   - V: same page, and https://grafana.com/docs/loki/v3.7.x/configure/
 - **Retention periods,** in `limits_config`:
   - `retention_period`: for all streams. Default `0s`, which keeps logs forever.
-  - `retention_stream`: a list of `selector` (label matchers only), `priority` and `period`. Each `period` must be at least 24h.
+  - `retention_stream`: a list of `selector` (label matchers only), `priority` and `period`. Each `period` must be at least 24h: Loki does not start with a shorter one. V (code): https://github.com/grafana/loki/blob/v3.7.0/pkg/validation/limits.go#L604-L606
   - V: https://grafana.com/docs/loki/v3.7.x/operations/storage/retention/
 - **Per tenant:** set `retention_period` and `retention_stream` per tenant under `overrides` in the runtime configuration file. V: same page
   - The runtime config is `runtime_config.file`, reloaded every `runtime_config.period` (default 10s). `limits_config.per_tenant_override_config` is the deprecated name for it. V: https://grafana.com/docs/loki/v3.7.x/configure/
@@ -61,6 +61,7 @@ Vendor facts about Grafana Loki v3.7.9 and its community Helm chart: deployment 
   5. Otherwise `0s`: kept forever.
   - Equal priorities pick the shorter period.
   - V: https://grafana.com/docs/loki/v3.7.x/operations/storage/retention/
+- **What is in force for a tenant:** `GET /loki/api/v1/drilldown-limits` with its `X-Scope-OrgID` gives `limits.retention_period` and `limits.retention_stream` as JSON, defaults included. Ran with 3.7.11 on 2026-12-30.
 - **Object store lifecycle rules** are index-unaware. Never apply one to the whole bucket: only to per-tenant chunk prefixes, and longer than retention plus the delete delay. V: same page
 - **Log deletion API:**
   - Needs `retention_enabled` and `delete_request_store`. `deletion_mode` defaults to `filter-and-delete`, globally and per tenant.

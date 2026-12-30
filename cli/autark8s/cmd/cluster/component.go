@@ -74,6 +74,7 @@ func componentAddCommand() *cobra.Command {
 				return err
 			}
 			warn(cmd, p)
+			nameRetention(cmd, files)
 			saved, err := c.Save()
 			report.Created(cmd.OutOrStdout(), root, saved.Created...)
 			report.Changed(cmd.OutOrStdout(), root, saved.Changed...)

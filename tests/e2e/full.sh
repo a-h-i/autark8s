@@ -318,11 +318,11 @@ e2e_full_newer() {
   ((newest > $1))
 }
 
-# e2e_full_send_trace <trace>: a pod sends one span to the Alloy of its node, as an app does.
+# e2e_full_send_trace <trace> [service]: a pod sends one span of the service, e2e by default, to the Alloy of its node, as an app does.
 e2e_full_send_trace() {
   local now span
   now=$(date +%s)
-  span=$(jq -nc --arg trace "$1" --arg now "$now" '{resourceSpans: [{resource: {attributes: [{key: "service.name", value: {stringValue: "e2e"}}]},
+  span=$(jq -nc --arg trace "$1" --arg service "${2:-e2e}" --arg now "$now" '{resourceSpans: [{resource: {attributes: [{key: "service.name", value: {stringValue: $service}}]},
     scopeSpans: [{spans: [{traceId: $trace, spanId: $trace[:16], name: "e2e-span", kind: 1, startTimeUnixNano: ($now + "000000000"), endTimeUnixNano: ($now + "500000000")}]}]}]}')
   kubectl --request-timeout=30s -n default apply -f - <<YAML
 apiVersion: v1
@@ -522,7 +522,12 @@ F_LATE=late
 
 # e2e_full_grafana <jar> <path>: Grafana's answer to the signed-in user.
 e2e_full_grafana() {
-  e2e_full_browser "$1" -f "https://$(e2e_full_grafana_host)$2"
+  local grafana
+  grafana=https://$(e2e_full_grafana_host)
+  e2e_full_browser "$1" -f "$grafana$2" && return
+  # After ten minutes Grafana takes a session only once the browser has renewed it.
+  e2e_full_browser "$1" -f -o /dev/null -X POST "$grafana/api/user/auth-tokens/rotate" || return 1
+  e2e_full_browser "$1" -f "$grafana$2"
 }
 
 # e2e_full_late_sources <jar> <count>: Grafana has that many data sources of the second writer's own.
@@ -656,6 +661,165 @@ e2e_judge_full_host_sends() {
   e2e_wait "$limit" e2e_full_newer "$since" loki hosts "$F_HOST_LOGS" || e2e_fail host-sends "no log line of the host arrives"
 }
 
+# e2e_full_hours: the duration on stdin in hours, in the units of any of the stores.
+e2e_full_hours() {
+  jq -Rer '[scan("([0-9]+)(ms|[ywdhms])") | (.[0] | tonumber) * {y: 31536000, w: 604800, d: 86400, h: 3600, m: 60, s: 1, ms: 0}[.[1]]] | if length > 0 then add / 3600 else error("no duration") end'
+}
+
+# e2e_full_kept <metrics|logs|audit|traces> <tenant>: how many hours the signal's store says it keeps the tenant's.
+e2e_full_kept() {
+  local answer
+  case $1 in
+    metrics)
+      answer=$(e2e_forwarded lgtm svc/mimir-compactor 8080 /api/v1/user_limits -H "X-Scope-OrgID: $2") || return 1
+      answer=$(jq -er '"\(.compactor_blocks_retention_period_seconds)s"' <<<"$answer")
+      ;;
+    logs | audit)
+      answer=$(e2e_full_ask loki "$2" /loki/api/v1/drilldown-limits) || return 1
+      answer=$(jq -er --arg signal "$1" '.limits | if $signal == "logs" then .retention_period
+        else .retention_stream | map(select(.selector == "{log_type=\"audit\"}")) | max_by(.priority).period end' <<<"$answer")
+      ;;
+    traces)
+      # Tempo lists the tenants with a period of their own apart from the default.
+      answer=$(e2e_full_ask tempo "$2" /status/runtime_config) || return 1
+      answer=$(TENANT=$2 yq '.overrides[strenv(TENANT)].compaction.block_retention // ""' <<<"$answer") || return 1
+      if [[ -z $answer ]]; then
+        answer=$(e2e_full_ask tempo "$2" /status/config) || return 1
+        answer=$(yq -e '.backend_worker.compaction.block_retention' <<<"$answer") || return 1
+      fi
+      ;;
+  esac
+  e2e_full_hours <<<"$answer"
+}
+
+# A tenant that states nothing and has sent nothing.
+F_UNSTATED=e2e-unstated
+
+# e2e_full_periods: a line for each tenant, with the hours each store keeps its signals. Hosts have no traces.
+e2e_full_periods() {
+  local tenant signal hours line
+  for tenant in "$F_UNSTATED" hosts "$F_TENANT"; do
+    line=$tenant:
+    for signal in metrics logs audit traces; do
+      [[ $tenant/$signal != hosts/traces ]] || continue
+      hours=$(e2e_full_kept "$signal" "$tenant") || return 1
+      line+=" $signal $hours"
+    done
+    echo "$line"
+  done
+}
+
+e2e_full_periods_are() {
+  [[ $(e2e_full_periods) == "$1" ]]
+}
+
+# e2e_full_deployed <release> <last|first>: when Flux began to deploy the release, in seconds; nothing while it is not Ready.
+e2e_full_deployed() {
+  kubectl --request-timeout=30s -n lgtm get helmrelease "$1" -o json \
+    | jq -er --arg which "$2Deployed" 'any(.status.conditions[]; .type == "Ready" and .status == "True") as $ready | select($ready) | .status.history[0][$which] | fromdate'
+}
+
+# e2e_full_tempo_limits <tenant>: whether Tempo holds a tenant with a period of its own to its defaults. Left out is what Tempo reads from the
+# defaults for such a tenant too.
+e2e_full_tempo_limits() {
+  local answer
+  answer=$(e2e_full_ask tempo "$1" /status/runtime_config) || return 1
+  yq -o=json 'select(.defaults)' <<<"$answer" | jq -e --arg tenant "$1" '
+    (.defaults | del(.ingestion["rate_strategy", "retry_info_enabled"], .read.max_condition_groups_per_tag_query,
+      .metrics_generator["native_histogram_bucket_factor", "native_histogram_max_bucket_number", "native_histogram_min_reset_duration"])) as $want
+    | (.overrides[$tenant] | del(.compaction)) as $got
+    | if $got == $want then true else {got: $got, want: $want} | error(tojson) end'
+}
+
+# e2e_full_upgraded <seconds>: every store was upgraded after that time, and its pods are ready.
+e2e_full_upgraded() {
+  local store
+  for store in mimir loki tempo; do
+    (($(e2e_full_deployed "$store" last || echo 0) >= $1)) || return 1
+  done
+  e2e_full_workloads_ready
+}
+
+# e2e_full_map_changed <store>: when the store's ConfigMap of periods last changed, in seconds.
+e2e_full_map_changed() {
+  kubectl --request-timeout=30s -n lgtm get configmap "$1-retention" --show-managed-fields -o json | jq -er '[.metadata.managedFields[].time | fromdate] | max'
+}
+
+# e2e_full_unwatched: takes Flux's watch label off the ConfigMaps of the periods, by a patch of the project's.
+e2e_full_unwatched() {
+  local p=$E2E_PROJECT template
+  template=$(yq '.spec.resourcesTemplate' "$E2E_ROOT/kubernetes/apps/lgtm/retention/resourceset.yaml" | rg -v '^ *reconcile\.fluxcd\.io/watch:')
+  TEMPLATE=$template yq -n '{"apiVersion": "fluxcd.controlplane.io/v1", "kind": "ResourceSet", "metadata": {"name": "retention", "namespace": "lgtm"}, "spec": {"resourcesTemplate": strenv(TEMPLATE)}}' >"$p/$F_LGTM/unwatched.yaml"
+  yq -i '.patches += [{"path": "unwatched.yaml"}]' "$p/$F_LGTM/kustomization.yaml"
+  e2e_full_late_pushed "Take the watch label off"
+  e2e_wait 300 e2e_full_no_label || e2e_fail retention "the watch label can't be taken off"
+}
+
+e2e_full_no_label() {
+  local maps
+  maps=$(kubectl --request-timeout=30s -n lgtm get configmaps mimir-retention loki-retention tempo-retention -o json) || return 1
+  jq -e 'all(.items[]; .metadata.labels["reconcile.fluxcd.io/watch"] == null)' <<<"$maps"
+}
+
+# Retention: each store keeps today's periods with nothing stated, and those the project states soon after Flux has them.
+e2e_judge_full_retention() {
+  local p=$E2E_PROJECT store made since trace pods changed followed limit=600
+  local before="$F_UNSTATED: metrics 720 logs 720 audit 8760 traces 336
+hosts: metrics 8760 logs 8760 audit 8760
+$F_TENANT: metrics 720 logs 720 audit 8760 traces 336"
+  local after="$F_UNSTATED: metrics 960 logs 840 audit 17520 traces 672
+hosts: metrics 8760 logs 2400 audit 8760
+$F_TENANT: metrics 1080 logs 48 audit 9600 traces 72"
+  for store in mimir loki tempo; do
+    made=$(kubectl --request-timeout=30s -n lgtm get configmap "$store-retention" -o json | jq -er '.metadata.creationTimestamp | fromdate') || e2e_fail retention "$store has no ConfigMap of periods"
+    since=$(e2e_full_deployed "$store" first) || e2e_fail retention "Flux does not say when it installed $store"
+    ((made <= since)) || e2e_fail retention "$store was installed $((made - since)) s before its periods were there"
+  done
+  e2e_full_periods
+  e2e_wait 60 e2e_full_periods_are "$before" || e2e_fail retention "with nothing stated the periods are not today's"
+  echo "nothing stated: today's periods, there before each store was installed"
+
+  if e2e_broken full:retention; then
+    limit=120
+    e2e_full_unwatched
+  fi
+  yq -i '.observability.retention = {"clusters": {"metrics": "40d", "logs": "5w", "audit": "2y", "traces": "4w"}, "hosts": {"logs": "100d"}}' "$p/autark8s.yaml"
+  yq -i '.telemetry.retention = {"metrics": "45d", "logs": "48h", "audit": "400d", "traces": "3d"}' "$p/topology/clusters/small.yaml"
+  e2e_adopter autark8s cluster sync small --files-only
+  # The cluster of the step tenants left its OpenTofu folder, which other checks refuse.
+  e2e_adopter autark8s check --only topology-schema --only cluster-files --only kustomize --only helm-values-refs --only substitution || e2e_fail retention "the project with its periods fails its checks"
+  pods=$(kubectl --request-timeout=30s -n lgtm get pods -o json | jq -c '[.items[].metadata.uid]')
+  since=$(date +%s)
+  e2e_full_late_pushed "State the periods"
+  e2e_wait "$limit" e2e_full_upgraded "$since" || {
+    kubectl --request-timeout=30s -n lgtm get helmreleases,configmaps || true
+    e2e_fail retention "Flux did not upgrade the stores within $limit s of the new periods"
+  }
+  # At their interval of 30 minutes the three would not all follow their ConfigMap this closely.
+  for store in mimir loki tempo; do
+    changed=$(e2e_full_map_changed "$store") || e2e_fail retention "$store's ConfigMap does not say when it changed"
+    followed=$(($(e2e_full_deployed "$store" last) - changed)) || e2e_fail retention "Flux does not say when it upgraded $store"
+    echo "$store: its upgrade began $followed s after its ConfigMap changed"
+    ((changed >= since && followed >= 0 && followed <= 120)) || e2e_fail retention "$store did not follow its ConfigMap at once"
+  done
+  if ! e2e_wait 300 e2e_full_periods_are "$after"; then
+    e2e_full_periods || true
+    e2e_fail retention "the stores do not keep what the project states"
+  fi
+  e2e_full_periods
+  kubectl --request-timeout=30s -n lgtm get pods -o json | jq -r --argjson old "$pods" '"new pods, by Flux alone:", (.items[] | select(.metadata.uid | IN($old[]) | not) | "  " + .metadata.name)'
+
+  e2e_full_tempo_limits "$F_TENANT" || e2e_fail retention "Tempo does not hold $F_TENANT to its default limits"
+  # The cluster has a period of its own for traces, so Tempo no longer reads its defaults for it.
+  kubectl --request-timeout=60s -n default delete pod e2e-trace --ignore-not-found
+  since=$(date +%s)
+  trace=$(openssl rand -hex 16)
+  e2e_full_send_trace "$trace" e2e-retention
+  e2e_wait 180 e2e_full_has_trace "$trace" || e2e_fail retention "a trace sent after the change does not arrive"
+  e2e_wait 300 e2e_full_newer "$since" mimir "$F_TENANT" 'traces_spanmetrics_calls_total{service="e2e-retention"}' || e2e_fail retention "Tempo makes no metrics from the cluster's traces"
+  echo "a trace after the change: arrives, with its span metrics"
+}
+
 # Host-stops: after observability unset and host configure nothing new of the host arrives, and the cluster's metrics still do.
 # unset is refused while the project lists LGTM, so it is taken out first; nothing is pushed, so the stack stays to be asked, and the project is put back.
 e2e_judge_full_host_stops() {
@@ -706,7 +870,7 @@ e2e_full_stage() {
   e2e_step vms "$E2E_WORK/vms.log" e2e_judge_vms
   e2e_cluster_stage
   e2e_step observability "$E2E_WORK/observability.log" e2e_full_observability
-  for step in certificates ingest cluster-sends alerts sign-in tenants host-sends host-stops; do
+  for step in certificates ingest cluster-sends alerts sign-in tenants host-sends retention host-stops; do
     e2e_step "$step" "$E2E_WORK/$step.log" "e2e_judge_full_${step//-/_}"
   done
   e2e_say "full: every step passed"

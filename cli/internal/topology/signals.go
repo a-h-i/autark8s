@@ -17,7 +17,9 @@ var signals = []string{"metrics", "logs", "audit", "traces"}
 func SignalNames() []string { return slices.Clone(signals) }
 
 // StatesSignals says whether the cluster's topology file has telemetry.signals, an empty list included.
-func (c Cluster) StatesSignals() bool { return c.telemetry != nil }
+func (c Cluster) StatesSignals() bool {
+	return c.telemetry != nil && c.telemetry.Get("signals").Exists()
+}
 
 // Signals are what the cluster sends to the project's ingest: telemetry.signals of its topology file, and none without it. It
 // refuses a value it does not understand.
@@ -32,9 +34,15 @@ func (c Cluster) Signals() ([]string, error) {
 	if err := c.telemetry.Decode(&stated); err != nil {
 		stated = nil
 	}
+	if _, both := stated["retention"]; both {
+		delete(stated, "retention")
+		if len(stated) == 0 {
+			return nil, nil
+		}
+	}
 	list, isList := stated["signals"].([]any)
 	if !isList || len(stated) != 1 {
-		return refuse("telemetry must be a mapping with a list of signals, as {signals: [metrics, logs]}")
+		return refuse("telemetry must be a mapping with a list of signals, retention or both, as {signals: [metrics, logs]}")
 	}
 	sent := map[string]bool{}
 	for _, item := range list {

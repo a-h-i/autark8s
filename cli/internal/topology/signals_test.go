@@ -13,9 +13,11 @@ import (
 func TestAClustersSignals(t *testing.T) {
 	for text, want := range map[string][]string{
 		"": {},
-		"telemetry: { signals: [logs, metrics] }":                {"metrics", "logs"},
-		"telemetry: { signals: [traces, audit, metrics, logs] }": {"metrics", "logs", "audit", "traces"},
-		"telemetry: { signals: [] }":                             {},
+		"telemetry: { signals: [logs, metrics] }":                 {"metrics", "logs"},
+		"telemetry: { signals: [traces, audit, metrics, logs] }":  {"metrics", "logs", "audit", "traces"},
+		"telemetry: { signals: [] }":                              {},
+		"telemetry: { retention: { logs: 7d } }":                  {},
+		"telemetry: { signals: [logs], retention: { logs: 7d } }": {"logs"},
 	} {
 		c, err := ParseCluster("ci.yaml", []byte("name: ci\n"+text))
 		if err != nil {
@@ -29,14 +31,15 @@ func TestAClustersSignals(t *testing.T) {
 
 func TestAMalformedListOfSignalsIsRefused(t *testing.T) {
 	for text, want := range map[string]string{
-		"telemetry:":                                     "telemetry",
-		"telemetry: {}":                                  "telemetry",
-		"telemetry: { signals: }":                        "telemetry",
-		"telemetry: { signals: metrics }":                "telemetry",
-		"telemetry: { signal: [metrics] }":               "telemetry",
-		"telemetry: { signals: [metrics], traces: yes }": "telemetry",
-		"telemetry: { signals: [metrics, profiles] }":    `"profiles"`,
-		"telemetry: { signals: [metrics, metrics] }":     "twice",
+		"telemetry:":                                          "telemetry",
+		"telemetry: {}":                                       "telemetry",
+		"telemetry: { signals: }":                             "telemetry",
+		"telemetry: { signals: metrics }":                     "telemetry",
+		"telemetry: { signal: [metrics] }":                    "telemetry",
+		"telemetry: { signals: [metrics], traces: yes }":      "telemetry",
+		"telemetry: { retention: { logs: 7d }, traces: yes }": "telemetry",
+		"telemetry: { signals: [metrics, profiles] }":         `"profiles"`,
+		"telemetry: { signals: [metrics, metrics] }":          "twice",
 	} {
 		c, err := ParseCluster("topology/clusters/ci.yaml", []byte("name: ci\n"+text))
 		if err != nil {

@@ -1,0 +1,14 @@
+component: Breaking
+kind: cluster
+body: |-
+  How long LGTM keeps each signal is stated in the project, not in patches of Mimir, Loki and Tempo: `observability.retention` in `autark8s.yaml` for the clusters and for the hosts, and `telemetry.retention` in a cluster's topology file for that cluster alone. `autark8s cluster sync` derives the periods for every cluster of the project that runs LGTM.
+
+  - **A project that states nothing keeps today's periods:** 30 days of metrics and logs, 14 days of traces and a year of the audit log, and a year of everything for the hosts.
+  - **The platform no longer has periods for a cluster named `ci`.** `autark8s update` states its 14 days of metrics and logs in its topology file. It writes that file anew: its settings stay as they are, and its comments and layout may change. It stops at a setting at the top of that file that autark8s does not know, and names it.
+  - **A shorter period is named by the command that brings it.** Older data is deleted for good once Flux applies it.
+  - **A patch of your own that sets a period stays, and wins.** `autark8s update` names each.
+custom:
+  Title: |-
+    How long telemetry is kept is stated in `autark8s.yaml` and the topology files.
+  Action: |-
+    nothing, if `autark8s update` goes through. It stops, before it changes a period, at a patch of yours of Mimir, Loki or Tempo that would no longer build or that takes away a period of the platform's, and at one that sets `spec.valuesFrom` of a store. Take a period out of the patch and state the one you want: for one cluster under `telemetry.retention` in `topology/clusters/<name>.yaml`, for every cluster under `observability.retention.clusters` and for the hosts under `observability.retention.hosts` in `autark8s.yaml`. For anything else, such as a limit, the stop links the page that shows how a patch sets it now. Then run `autark8s update --continue`. If a cluster named `ci` or `observability` that is not of this project writes to your LGTM, it has the period for every cluster from now on: 30 days of metrics and logs, or what your project or your patch sets.
