@@ -138,6 +138,38 @@ race() {
   [[ $output == *"the suite ran"* && $output != *"DATA RACE"* ]]
 }
 
+# flood: a package whose test fails 200 times over, each time with a long output.
+flood() {
+  mkdir -p m/z
+  printf 'package z\n\nimport (\n\t"fmt"\n\t"strings"\n\t"testing"\n)\n\nfunc TestFlood(t *testing.T) {\n\tfor i := range 200 {\n\t\tt.Run(fmt.Sprint(i), func(t *testing.T) { t.Fatal(strings.Repeat("noise ", 500)) })\n\t}\n}\n' >m/z/z_test.go
+}
+
+@test "--race writes each racing package and the detector's report to a file, however much else fails" {
+  module
+  race
+  flood
+  mkdir -p m/q
+  sed 's/package r/package q/' m/r/r_test.go >m/q/q_test.go
+  run scripts/go-coverage s m --race
+  [ "$status" -eq 1 ]
+  [[ $output == *"Data races in: example.com/m/q, example.com/m/r"* ]]
+  report=$(cat .cache/coverage/s.races.md)
+  [[ $report == "Data races in: example.com/m/q, example.com/m/r"* ]]
+  [[ $report == *"== example.com/m/q"*"WARNING: DATA RACE"*"q_test.go"* ]]
+  [[ $report == *"== example.com/m/r"*"WARNING: DATA RACE"*"r_test.go"* ]]
+  [[ $report != *noise* ]]
+  ((${#report} <= 45000))
+}
+
+@test "--race without a race leaves no report, an earlier one neither" {
+  module
+  mkdir -p .cache/coverage
+  echo "an earlier race" >.cache/coverage/s.races.md
+  run scripts/go-coverage s m --race
+  [ "$status" -eq 0 ]
+  [ ! -e .cache/coverage/s.races.md ]
+}
+
 @test "a failing test fails the run and leaves no coverage file, an earlier one neither" {
   module
   mkdir -p .cache/coverage

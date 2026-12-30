@@ -4,7 +4,8 @@
 # file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 # Usage: scripts/go-coverage <area> <module folder> [--race] [--without <package folder> | --only <package folder>]
-# --race runs the tests under Go's race detector, which needs a C compiler, with no coverage and no minimum. --without leaves out one package's tests, a suite with a task of its own. --only runs that package's tests alone, with
+# --race runs the tests under Go's race detector, which needs a C compiler, with no coverage and no minimum, and writes
+# each racing package and the detector's reports to .cache/coverage/<area>.races.md. --without leaves out one package's tests, a suite with a task of its own. --only runs that package's tests alone, with
 # no coverage and no minimum.
 #
 # Runs the Go module's tests, writes its line coverage to .cache/coverage/<area>.lcov and holds it to the area's
@@ -75,10 +76,30 @@ times='
     (map(select(.Test and (.Test | contains("/") | not))) | sort_by(-.Elapsed) | .[:10] | rows)
 '
 
+# A jq program: the packages with a data race, then the detector's reports, each package's first before any other's
+# second, in at most about 40,000 characters.
+# shellcheck disable=SC2016
+races='
+  reduce (inputs | select(.Action == "output" and .Package)) as $event ({}; .[$event.Package] += [$event.Output])
+  | [ to_entries | sort_by(.key)[] | .key as $package
+      | [.value | add | split("==================\n")[] | select(startswith("WARNING: DATA RACE"))] as $reports
+      | $reports | to_entries[] | {$package, nth: .key, of: ($reports | length), report: .value} ]
+  | select(length > 0)
+  | (map(.package) | unique) as $packages
+  | ([8000, 36000 / ($packages | length) | floor] | min) as $most
+  | sort_by(.nth)
+  | map("\n== \(.package) (report \(.nth + 1) of \(.of))\n\(.report | .[:$most])") as $blocks
+  | reduce $blocks[] as $block ({shown: [], size: 0};
+      if .size + ($block | length) <= 40000 then .shown += [$block] | .size += ($block | length) else . end)
+  | "Data races in: \($packages | join(", "))", .shown[],
+    (($blocks | length) - (.shown | length) | select(. > 0) | "\n\(.) more reports left out")
+'
+
 work=$(mktemp -d) && trap 'rm -rf -- "$work"' EXIT
 lcov=.cache/coverage/$area.lcov
 times_file=.cache/coverage/$area.times.md
-rm -f -- "$lcov" "$times_file"
+races_file=.cache/coverage/$area.races.md
+rm -f -- "$lcov" "$times_file" "$races_file"
 mkdir -p .cache/coverage
 module=$(cd "$dir" && go list -m)
 # A suite's run lists no packages: go list reads every package's test files.
@@ -101,6 +122,14 @@ status=0
 jq -rn --arg area "$area" --arg module "$module" "$times" "$work/events" >"$times_file"
 if ((status)); then
   jq -rn "$failures" "$work/events"
+  if ((${#race[@]})); then
+    jq -rn "$races" "$work/events" >"$work/races"
+    if [[ -s $work/races ]]; then
+      cp "$work/races" "$races_file"
+      # Last, where a cut output keeps it.
+      head -n 1 "$races_file"
+    fi
+  fi
   exit 1
 fi
 [[ $mode != --only ]] && ((${#race[@]} == 0)) || exit 0
