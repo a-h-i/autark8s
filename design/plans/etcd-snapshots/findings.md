@@ -46,4 +46,3 @@ Not run: several control planes, and a restore from this snapshot.
 
 - **Secrets are ciphertext.** Talos 1.15.0 encrypts the resource `secrets` in etcd ([`apiserver.go`](https://github.com/siderolabs/talos/blob/v1.15.0/internal/app/machined/pkg/controllers/k8s/internal/k8stemplates/apiserver.go)) with the key in `talos/<cluster>/secrets.sops.yaml`, which `tofu/modules/talos-config/secrets.tf` passes on. In a snapshot of the cluster above, a Secret's value was not found, as text or base64.
 - **Every other object is readable,** ConfigMaps and custom resources included. A ConfigMap's value was found in the same snapshot.
-- **`docs/procedures/take-an-etcd-snapshot.md` and `docs/runbooks/control-plane-failure/recreate-a-cluster.md`** say only that a snapshot holds every Secret. They should add that the Secrets are encrypted, and that a restore needs the key.

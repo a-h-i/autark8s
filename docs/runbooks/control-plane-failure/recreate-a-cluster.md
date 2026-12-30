@@ -59,7 +59,7 @@ folder="$(autark8s cluster runtime-folder <cluster>)" &&
 
 - Expected: `db`, and its size is not 0.
 
-Copy it to a private place of your own, never the repository: it holds every Secret of the cluster.
+Copy it to a private place of your own, never the repository: its Secrets are encrypted, but everything else in it can be read.
 
 ## 3. Wipe etcd's data
 

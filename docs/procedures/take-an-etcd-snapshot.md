@@ -3,7 +3,7 @@
 Saves etcd's whole state, which is the cluster's, in one file. Nothing takes one for you.
 
 - **Needs:** a healthy cluster. If etcd doesn't run, don't take one over the one you have: see [a control plane has failed](../troubleshooting/control-plane-failed.md).
-- **Leaves:** `etcd.snapshot` in the cluster's runtime folder, which `autark8s cluster runtime-folder <cluster>` prints, in place of an earlier one. It holds every Secret of the cluster.
+- **Leaves:** `etcd.snapshot` in the cluster's runtime folder, which `autark8s cluster runtime-folder <cluster>` prints, in place of an earlier one. Keep it private: its Secrets are encrypted, with a key in `talos/<cluster>/secrets.sops.yaml` that a restore needs, but everything else in it can be read.
 
 Take one before anything that can lose etcd's data, such as a reboot or an upgrade of a control plane, and after a change you can't make again. `<ip>` is a control plane's address.
 
