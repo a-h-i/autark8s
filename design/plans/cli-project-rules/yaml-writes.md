@@ -125,6 +125,8 @@ Each row is one pull request, with its release note where an adopter sees a refu
 
 Known limit: `main` accepts an anchored `name` key in a cluster, host or vSwitch file, or another key there that is anchored or not a string; the facade's YAML layer reads no name from such a map, so the file is refused.
 
+Known limit: `vswitch add` does not see a vSwitch or cluster file edited between its read and its write, as in [#1899](https://github.com/a-h-i/autark8s/issues/1899).
+
 3, 4 and 5 can be built side by side. [The list of 72 functions](yaml-writes-findings.md) says which pull request moves each.
 
 - **#1903 added YAML code that moves too:** `update/yaml_nodes.go` and `update/tenant_lists.go` in 9, with `kustomization`, whose nodes they share; its changes to `project/component.go` in 5, and to `entail` in 7. The facade gets no type for its tenant lists under `kubernetes/<ingest>/apps/lgtm/generated/`: they are derived files, which `entail` writes and no command changes.

@@ -99,7 +99,7 @@ A cluster, a host and a vSwitch are each a file under `topology/`, and the file 
 
 ### How the vSwitch file is written
 
-Every command that reads or changes a vSwitch file takes it from the facade, `cli/internal/model`, changes it in memory and saves it. Only `hetzner vswitch sync` sets the network and binds a `provider_id`. The file is replaced or deleted only while it is the one that was read, and `cluster add` also refuses when a cluster file or another vSwitch file it decided from has changed.
+Every command that reads or changes a vSwitch file takes it from the facade, `cli/internal/model`, changes it in memory and saves it. Only `hetzner vswitch sync` sets the network and binds a `provider_id`. The file is replaced or deleted only while it is the one that was read, and `cluster add`, `sync` and `delete` also refuse when a file they decided from has changed. `sync` leaves the cluster and host files to a guard of its own.
 
 - **The file is written anew** by the YAML layer, `cli/internal/yamledit`, which promises nothing about spacing, blank lines or comments.
 - **The rules are `topology`'s.** A fault in `clusters`, such as an alias, a null or what the schema refuses, stops the change and the save. `remove` judges only the entries it leaves, so it takes out a faulty one, but still refuses an address it would have to print that is not one. So does a field at the top of the file that the schema does not know, at the save.

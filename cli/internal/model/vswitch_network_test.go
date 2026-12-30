@@ -229,3 +229,45 @@ func TestConflictsAreThoseOfOtherVSwitches(t *testing.T) {
 		}
 	}
 }
+
+func TestAnEditAfterASaveIsRefused(t *testing.T) {
+	root := switchProject(t, map[string]string{"blue": "name: blue\nvlan: 4000\nclusters: {}\n"})
+	v := taken(t, root, "blue")
+	if err := errors.Join(v.SetID(42), v.Save(), v.Check()); err != nil {
+		t.Fatal(err)
+	}
+	writeFile(t, root, "topology/vswitches/blue.yaml", "name: blue\nvlan: 4000\nprovider_id: 42\nclusters: {ci: {addresses: []}}\n")
+	if err := v.Check(); err == nil || !strings.Contains(err.Error(), "blue.yaml changed") {
+		t.Error(err)
+	}
+}
+
+func TestAnotherVSwitchEditedSinceTheConflictCheckIsRefused(t *testing.T) {
+	root := switchProject(t, map[string]string{"ingress": ingressFile, "storage": storageFile})
+	v := taken(t, root, "ingress")
+	if err := errors.Join(v.CheckConflicts(42, 4000), v.Check()); err != nil {
+		t.Fatal(err)
+	}
+	writeFile(t, root, "topology/vswitches/storage.yaml", storageFile+"provider_id: 42\n")
+	if err := v.Check(); err == nil || !strings.Contains(err.Error(), "storage.yaml changed") {
+		t.Error(err)
+	}
+	// A new check takes the file as it is now.
+	if err := v.CheckConflicts(43, 4000); err != nil {
+		t.Fatal(err)
+	}
+	if err := v.Check(); err != nil {
+		t.Error(err)
+	}
+}
+
+func TestAnIDConflictCheckNeedsOnlyTheOtherIDs(t *testing.T) {
+	for other, readable := range map[string]bool{"provider_id: 43\nvlan: bad\n": true, "provider_id: bad\n": false} {
+		root := switchProject(t, map[string]string{"blue": "name: blue\nclusters: {}\n", "green": "name: green\nclusters: {}\n" + other})
+		v := taken(t, root, "blue")
+		err := v.CheckConflicts(42, 0)
+		if (err == nil) != readable || readable && !strings.Contains(v.project.Elsewhere(), "green.yaml") {
+			t.Errorf("%q: %v, warning %q", other, err, v.project.Elsewhere())
+		}
+	}
+}

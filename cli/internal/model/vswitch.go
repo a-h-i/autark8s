@@ -298,15 +298,20 @@ func (v *VSwitch) WarnUnused(parts ...string) {
 	v.project.unused(v.rel, topology.CheckKnownFields(v.rel, v.file.Content()))
 }
 
-// CheckConflicts refuses the ID, the VLAN or a listed cluster that another vSwitch has; 0 is no ID and no VLAN.
+// CheckConflicts refuses the ID, the VLAN or a listed cluster that another vSwitch has, 0 being none; what it read is guarded.
 func (v *VSwitch) CheckConflicts(id, vlan int) error {
-	read := reads{}
-	others, err := topology.OtherVSwitches(read.file, v.project.root, v.name)
+	read, clusters := reads{}, slices.Sorted(maps.Keys(v.listed()))
+	load := topology.OtherVSwitches
+	if vlan == 0 && len(clusters) == 0 {
+		load = topology.OtherVSwitchIDs
+	}
+	others, err := load(read.file, v.project.root, v.name)
 	if err != nil {
 		return err
 	}
 	v.project.warnOfVSwitches(read, others)
-	return topology.CheckConflicts(others, id, vlan, slices.Sorted(maps.Keys(v.listed())))
+	maps.Copy(v.read, read)
+	return topology.CheckConflicts(others, id, vlan, clusters)
 }
 
 // MovedTable is a subnet whose routing table changes.
@@ -416,6 +421,7 @@ func (v *VSwitch) Save() error {
 	if err := v.file.Write(text); err != nil {
 		return err
 	}
+	v.read[v.Path()] = text
 	v.saved, v.changed = true, map[string]bool{}
 	return nil
 }
