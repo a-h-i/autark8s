@@ -5,6 +5,7 @@
 package host
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -159,6 +160,10 @@ func TestPullRefusesBeforeItAsksTheServer(t *testing.T) {
 			"topology/hosts/host-1.yaml: name is Host-1, but the file is host-1.yaml: correct the one that is wrong"},
 		"no name, told alone": {[]string{"name: host-1\n", "", "region:", "regoin:"}, "host-1",
 			"topology/hosts/host-1.yaml: it has no name, and the file is host-1.yaml: add name: host-1"},
+		"an address that is not IPv4": {[]string{"address: 198.51.100.10", "address: host-1.example.com"}, "host-1",
+			"topology/hosts/host-1.yaml:\n  - at '/address': invalid ipv4 format"},
+		"no pools of CPUs": {[]string{"cpus: { exclusive: [6, 7], shared: [0, 1, 2, 3, 4, 5] }\n", ""}, "host-1",
+			"topology/hosts/host-1.yaml:\n  - at '': missing property 'cpus'"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			root, file := pullProject(t, c.change...)
@@ -189,5 +194,36 @@ func TestPullRefusesAFileWithoutOneHardwareBlock(t *testing.T) {
 		if readFile(t, file) != before {
 			t.Errorf("%s: the file changed", name)
 		}
+	}
+}
+
+// The block is compared by what it states, so one that a person laid out or commented on stays.
+func TestPullLeavesABlockThatStatesWhatTheServerHas(t *testing.T) {
+	root, file := pullProject(t, readBetween(t, "hardware:", "storage:"), `hardware: # Read by hand.
+  uplink: { gateway: 198.51.100.1, prefix: 26, mac: '00:00:5e:00:53:54' }
+  memory_mib: 64081
+
+  drives:
+    - { id: ata-EXAMPLE_HDD_2TB_S0000001, capacity_gib: 1863, type: hdd, model: "EXAMPLE HDD 2TB" }
+    - { id: ata-EXAMPLE_HDD_2TB_S0000002, capacity_gib: 1863, type: hdd, model: "EXAMPLE HDD 2TB B" }
+    - { id: nvme-EXAMPLE_NVME_512GB_S0000001, capacity_gib: 476, type: nvme, model: "EXAMPLE NVME 512GB" }
+`)
+	before := readFile(t, file)
+	out, err := runHost(t, "--project", root, "host", "pull", "host-1")
+	if want := "the hardware block of topology/hosts/host-1.yaml matches the server\n"; err != nil || !strings.HasSuffix(out, want) || strings.Contains(out, "changed") {
+		t.Errorf("%v\n%s", err, out)
+	}
+	if now := readFile(t, file); now != before {
+		t.Errorf("the file changed:\n%s", now)
+	}
+}
+
+const hostFileWarning = "warning: this command does not use what is wrong in topology/hosts/%s.yaml: run `autark8s check`\n"
+
+func TestPullWarnsOfAFaultItDoesNotUse(t *testing.T) {
+	root, _ := pullProject(t, "region:", "regoin:")
+	out, err := runHost(t, "--project", root, "host", "pull", "host-1")
+	if err != nil || strings.Count(out, "warning:") != 1 || !strings.Contains(out, fmt.Sprintf(hostFileWarning, "host-1")) {
+		t.Errorf("%v\n%s", err, out)
 	}
 }

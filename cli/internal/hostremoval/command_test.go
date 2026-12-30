@@ -586,6 +586,23 @@ func TestHostRemoveKeepsTheRestOfAClustersFile(t *testing.T) {
 	}
 }
 
+// It names each file once, whatever the number of its faults.
+func TestHostRemoveGoesPastAFaultItDoesNotUseAndWarns(t *testing.T) {
+	t.Parallel()
+	p := newRemovalProject(t)
+	p.replace(t, "topology/clusters/ci.yaml", "id: 2", "id: 2\nnots: ours")
+	p.replace(t, "topology/hosts/atlas.yaml", "region:", "regoin:")
+	p.replace(t, "topology/hosts/borealis.yaml", "libvirt_uri:", "libvirt:")
+	out := p.mustRemove(t, strings.NewReader(""), append([]string{"--apply"}, everyChoice...)...)
+	want := "warning: this command does not use what is wrong in topology/clusters/ci.yaml, topology/hosts/atlas.yaml, topology/hosts/borealis.yaml: run `autark8s check`\n"
+	if strings.Count(out, "warning:") != 1 || !strings.Contains(out, want) {
+		t.Errorf("no single line %q in:\n%s", want, out)
+	}
+	if hosts, _ := p.nodes(t, "ci"); !slices.Equal(hosts, []string{"borealis"}) {
+		t.Errorf("ci has the hosts %v", hosts)
+	}
+}
+
 func dataOf(t *testing.T, text string) map[string]any {
 	t.Helper()
 	file, err := yamledit.Parse([]byte(text))

@@ -6,6 +6,7 @@ package host
 
 import (
 	"bytes"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -156,5 +157,13 @@ func TestUnlockNeedsNoPasswordForTheIngest(t *testing.T) {
 	out, err := runHost(t, "--project", root, "host", "unlock", "host-a")
 	if err != nil || !strings.Contains(out, "192.0.2.7: passphrase accepted\n") {
 		t.Fatalf("%v\n%s", err, out)
+	}
+}
+
+func TestUnlockWarnsOfAFaultItDoesNotUse(t *testing.T) {
+	root, _ := unlockProject(t)
+	out, err := runHost(t, "--project", root, "host", "unlock", "host-a")
+	if err != nil || strings.Count(out, "warning:") != 1 || !strings.Contains(out, fmt.Sprintf(hostFileWarning, "host-a")) {
+		t.Errorf("%v\n%s", err, out)
 	}
 }

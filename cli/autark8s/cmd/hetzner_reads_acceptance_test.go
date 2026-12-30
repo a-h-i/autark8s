@@ -213,6 +213,16 @@ func TestHetznerReadsListGoesOnPastABrokenHost(t *testing.T) {
 		"host-1: provider_id and Robot address disagree", `topology/hosts/host-2\.yaml:\n  - at '': missing property 'address'`)
 }
 
+func TestHetznerReadsWarnOfAFaultTheyDoNotUse(t *testing.T) {
+	f := newRobotReads(t)
+	writeFile(t, "topology/hosts/host-2.yaml", "name: host-2\nregion: fsn1.hetzner\naddress: 198.51.100.11\n"+strings.Replace(hostRest, "cpus:", "cpu:", 1))
+	const warning = "warning: this command does not use what is wrong in topology/hosts/host-2.yaml: run `autark8s check`\n"
+	out, err := f.query([]string{"198.51.100.10", "203.0.113.11", "203.0.113.14"}, "list")
+	if err != nil || strings.Count(out, "warning:") != 1 || !strings.Contains(out, warning) {
+		t.Errorf("%v\n%s", err, out)
+	}
+}
+
 func TestHetznerReadsNoServers(t *testing.T) {
 	f := newRobotReads(t)
 	f.noServers = true
