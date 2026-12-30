@@ -97,9 +97,7 @@ address: 192.0.2.1
 libvirt_uri: qemu+ssh://root@192.0.2.1/system
 reserve_mib: 1024
 cpus: { exclusive: [], shared: [0] }
-hardware:
-  memory_mib: 2048
-`
+` + "hardware:\n  memory_mib: 2048\n"
 
 func openHost(t *testing.T, text string) (*Project, *Host, string) {
 	t.Helper()

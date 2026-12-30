@@ -17,12 +17,9 @@ const nodeSizes = "vcpu: 1, cpu_pool: shared, cpu_shares: 1024, memory_mib: 1024
 // spreadProject is a project whose cluster ci has VMs on a and b, in a file changed by the pairs of old and new text.
 func spreadProject(t *testing.T, oldnew ...string) string {
 	t.Helper()
-	text := strings.Split(cluster("ci"), "hosts:")[0] + `hosts: [a, b]
-# Where the VMs are.
-node_pools:
-  control: {role: controlplane, nodes: {cp-1: {ip_last_octet: 10, ` + nodeSizes + `, host: a}, cp-2: {ip_last_octet: 11, ` + nodeSizes + `, host: b}}}
-  spare: {role: worker, nodes: {spare-1: {ip_last_octet: 12, ` + nodeSizes + `, host: a}}}
-`
+	text := strings.Split(cluster("ci"), "hosts:")[0] + "hosts: [a, b]\n# Where the VMs are.\nnode_pools:\n" +
+		"  control: {role: controlplane, nodes: {cp-1: {ip_last_octet: 10, " + nodeSizes + ", host: a}, cp-2: {ip_last_octet: 11, " + nodeSizes + ", host: b}}}\n" +
+		"  spare: {role: worker, nodes: {spare-1: {ip_last_octet: 12, " + nodeSizes + ", host: a}}}\n"
 	for i := 0; i < len(oldnew); i += 2 {
 		if !strings.Contains(text, oldnew[i]) {
 			t.Fatalf("the cluster file does not hold %q", oldnew[i])

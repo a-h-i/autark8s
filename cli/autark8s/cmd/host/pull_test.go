@@ -199,15 +199,14 @@ func TestPullRefusesAFileWithoutOneHardwareBlock(t *testing.T) {
 
 // The block is compared by what it states, so one that a person laid out or commented on stays.
 func TestPullLeavesABlockThatStatesWhatTheServerHas(t *testing.T) {
-	root, file := pullProject(t, readBetween(t, "hardware:", "storage:"), `hardware: # Read by hand.
-  uplink: { gateway: 198.51.100.1, prefix: 26, mac: '00:00:5e:00:53:54' }
-  memory_mib: 64081
-
-  drives:
-    - { id: ata-EXAMPLE_HDD_2TB_S0000001, capacity_gib: 1863, type: hdd, model: "EXAMPLE HDD 2TB" }
-    - { id: ata-EXAMPLE_HDD_2TB_S0000002, capacity_gib: 1863, type: hdd, model: "EXAMPLE HDD 2TB B" }
-    - { id: nvme-EXAMPLE_NVME_512GB_S0000001, capacity_gib: 476, type: nvme, model: "EXAMPLE NVME 512GB" }
-`)
+	root, file := pullProject(t, readBetween(t, "hardware:", "storage:"), "hardware: # Read by hand.\n"+
+		"  uplink: { gateway: 198.51.100.1, prefix: 26, mac: '00:00:5e:00:53:54' }\n"+
+		"  memory_mib: 64081\n"+
+		"\n"+
+		"  drives:\n"+
+		"    - { id: ata-EXAMPLE_HDD_2TB_S0000001, capacity_gib: 1863, type: hdd, model: \"EXAMPLE HDD 2TB\" }\n"+
+		"    - { id: ata-EXAMPLE_HDD_2TB_S0000002, capacity_gib: 1863, type: hdd, model: \"EXAMPLE HDD 2TB B\" }\n"+
+		"    - { id: nvme-EXAMPLE_NVME_512GB_S0000001, capacity_gib: 476, type: nvme, model: \"EXAMPLE NVME 512GB\" }\n")
 	before := readFile(t, file)
 	out, err := runHost(t, "--project", root, "host", "pull", "host-1")
 	if want := "the hardware block of topology/hosts/host-1.yaml matches the server\n"; err != nil || !strings.HasSuffix(out, want) || strings.Contains(out, "changed") {
