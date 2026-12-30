@@ -10,8 +10,8 @@ name: check
 # Each night on main and when started by hand (gh workflow run check.yaml --ref <branch>), it runs
 # every test, check, lint and the update journey with no stored result, and checks each cached task's list of files,
 # with strace. When the release workflow calls it with `uncached`, it runs the tests and the journey
-# alone, with no stored result. Every test of the CLI runs under Go's race detector at night and when started
-# by hand, in a job of its own.
+# alone, with no stored result. A pull request traces the tasks whose file it adds or changes. Every test of the CLI
+# runs under Go's race detector at night and when started by hand, in a job of its own.
 on:
   push:
     branches: [main, "release/**"]
@@ -53,8 +53,15 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-          # Tags, each at depth 1: a unit test of the CLI asks whether a release is tagged.
+          # A pull request's merge commit and its first parent, the base branch's tip.
+          fetch-depth: 2
+          # Tags: a unit test of the CLI asks whether a release is tagged.
           fetch-tags: true
+      # A read that a task's sources don't list then fails the pull request that adds it. The checkout is its merge commit.
+      - name: The tasks this pull request adds or changes, to trace
+        id: changed
+        if: github.event_name == 'pull_request'
+        run: echo "tasks=$(scripts/changed-tasks HEAD^1)" | tee -a "$GITHUB_OUTPUT"
       # Installs the tools in mise.toml from mise.lock. --locked fails the job
       # when a tool has no lock entry.
       - uses: jdx/mise-action@409a78585f16b1cb5a75497118d8054c35839b01 # v5.6.2
@@ -62,17 +69,17 @@ jobs:
           version: 2026.12.18
           cache: false
           install_args: --locked
-      # For the traced run at night, and for the tests of scripts/traced itself.
+      # For the traced run at night, a pull request's traced tasks, and the tests of scripts/traced itself.
       - name: strace
         run: command -v strace || { sudo apt-get update && sudo apt-get install -y --no-install-recommends strace; }
       # gpg-agent forbids others its memory: without the first, strace shows an address in place of each path it opens.
       # Without the second, it can't name the open folders of a container's process that has another user.
       - name: strace may read a process that protects its memory
-        if: env.UNCACHED == 'true' && !inputs.uncached
+        if: (env.UNCACHED == 'true' && !inputs.uncached) || steps.changed.outputs.tasks != ''
         run: sudo setcap cap_sys_ptrace,cap_dac_read_search+ep "$(readlink -f "$(command -v strace)")"
       # Under strace newuidmap has no privilege; once podman has a user namespace, it is not called again.
       - name: podman makes its user namespace before strace watches it
-        if: env.UNCACHED == 'true' && !inputs.uncached
+        if: (env.UNCACHED == 'true' && !inputs.uncached) || steps.changed.outputs.tasks != ''
         run: podman unshare true
       - name: Every test file is a task
         run: scripts/check-test-modes
@@ -87,6 +94,7 @@ jobs:
           MISE_TASK_CACHE: ${{ env.UNCACHED == 'true' && 'off' || 'read-write' }}
           # Each task is traced at night, and by a start by hand: a release only runs the tests.
           TRACED: ${{ env.UNCACHED == 'true' && !inputs.uncached && '1' || '' }}
+          TRACED_TASKS: ${{ steps.changed.outputs.tasks }}
           TESTS_ONLY: ${{ inputs.uncached }}
           # publish-deb-test.yaml and publish-rpm-test.yaml run the tests of publishing, on a change to what they test,
           # and the cli-race job runs unit:cli-race, at night.
@@ -101,6 +109,7 @@ jobs:
           GITHUB_TOKEN: ${{ github.token }}
           MISE_TASK_CACHE: ${{ env.UNCACHED == 'true' && 'off' || 'read-write' }}
           TRACED: ${{ env.UNCACHED == 'true' && !inputs.uncached && '1' || '' }}
+          TRACED_TASKS: ${{ steps.changed.outputs.tasks }}
         run: |
           set -o pipefail
           scripts/update-journey 2>&1 | tee "$RUNNER_TEMP/run.log"
@@ -155,12 +164,18 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          fetch-depth: 2
+      # As in the check job.
+      - name: The tasks this pull request adds or changes, to trace
+        id: changed
+        if: github.event_name == 'pull_request'
+        run: echo "tasks=$(scripts/changed-tasks HEAD^1)" | tee -a "$GITHUB_OUTPUT"
       - uses: jdx/mise-action@409a78585f16b1cb5a75497118d8054c35839b01 # v5.6.2
         with:
           version: 2026.12.18
           cache: false
           install_args: --locked
-      # For the traced run at night.
+      # For the traced run at night, and a pull request's traced tasks.
       - name: strace
         run: command -v strace || { sudo apt-get update && sudo apt-get install -y --no-install-recommends strace; }
       - uses: ./.github/actions/cache-dependencies
@@ -169,6 +184,7 @@ jobs:
         env:
           MISE_TASK_CACHE: ${{ env.UNCACHED == 'true' && 'off' || 'read-write' }}
           TRACED: ${{ env.UNCACHED == 'true' && !inputs.uncached && '1' || '' }}
+          TRACED_TASKS: ${{ steps.changed.outputs.tasks }}
         run: |
           set -o pipefail
           mise run integration:signals-ingest 2>&1 | tee "$RUNNER_TEMP/run.log"
