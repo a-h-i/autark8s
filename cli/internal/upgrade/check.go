@@ -148,13 +148,12 @@ func (s State) Lines() []string {
 	return lines
 }
 
-// Gone says, for each node that is not Ready, what lets an upgrade go on if its host is gone for good.
-func (s State) Gone() []string {
+// Gone says, for each node that is not Ready, where the way on is if its host is gone for good; docs is the website's documentation.
+func (s State) Gone(docs string) []string {
 	var lines []string
 	for _, n := range s.Nodes {
 		if !n.Ready {
-			lines = append(lines, fmt.Sprintf("if the host of %s is gone for good, `kubectl delete node %s` lets an upgrade pass it by, and TopoLVM then deletes that node's storage claims. "+
-				"Never for a node that will come back; one that can be made again is made first", n.Name, n.Name))
+			lines = append(lines, fmt.Sprintf("if the host of %s is gone for good, never to come back, the way on is %s/runbooks/remove-a-host-that-is-gone-for-good/", n.Name, docs))
 		}
 	}
 	return lines

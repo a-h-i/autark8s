@@ -25,10 +25,9 @@ import (
 )
 
 const (
-	etcdLine   = "etcd is not healthy on small-cp-2 (10.32.1.12)\n"
-	workerLine = "small-worker-1 (10.32.1.11) is not Ready\n"
-	workerGone = workerLine + "if the host of small-worker-1 is gone for good, `kubectl delete node small-worker-1` lets an upgrade pass it by, and TopoLVM then deletes that node's storage claims. " +
-		"Never for a node that will come back; one that can be made again is made first\n"
+	etcdLine     = "etcd is not healthy on small-cp-2 (10.32.1.12)\n"
+	workerLine   = "small-worker-1 (10.32.1.11) is not Ready\n"
+	workerGone   = workerLine + "if the host of small-worker-1 is gone for good, never to come back, the way on is https://autark8s.org/docs/latest/runbooks/remove-a-host-that-is-gone-for-good/\n"
 	halfwayLine  = "an upgrade can stop halfway while this lasts\n"
 	nodesUnread  = "could not read whether the nodes of small are Ready: "
 	etcdUnread   = "could not read whether etcd is healthy on small-cp-3 (10.32.1.13): "
@@ -459,7 +458,7 @@ func TestAnInterruptDuringTheCheckEndsItAtOnceAndSaysNoReadFailed(t *testing.T) 
 
 // upgradeInto runs cluster upgrade small with no terminal, its standard output and error apart.
 func (p upgradeProject) upgradeInto(ctx context.Context, out, errOut io.Writer, args ...string) error {
-	cmd := NewWith("test", func(string) release.Verifier { return fakeVerifier{} })
+	cmd := NewWith("v0.3.1", func(string) release.Verifier { return fakeVerifier{} })
 	cmd.SetOut(out)
 	cmd.SetErr(errOut)
 	cmd.SetIn(noTerminal())
@@ -538,13 +537,15 @@ func TestADryRunStoppedAtTheLimitIsFollowedByWhatTheCheckFinds(t *testing.T) {
 	upgrade.Limit = time.Second
 	p.hang(t, "dry", "dry-run", "", 1)
 	p.notReady(t, "small-worker-1")
-	out, err := p.upgrade(t, noTerminal())
+	var stdout, errOut bytes.Buffer
+	err := p.upgradeInto(t.Context(), &stdout, &errOut)
 	want := "the dry run of small was stopped: the start took more than 1s: talosctl showed no step; no version changed"
 	if err == nil || err.Error() != want {
 		t.Errorf("got %v", err)
 	}
-	if out != workerGone {
-		t.Errorf("got:\n%s", out)
+	// upgradeInto is a release's build, which links its own line of the docs.
+	if want := strings.Replace(workerGone, "/latest/", "/v0.3/", 1); errOut.String() != want || stdout.Len() != 0 {
+		t.Errorf("standard error:\n%s\nstandard output:\n%s", &errOut, &stdout)
 	}
 }
 

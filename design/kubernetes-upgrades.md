@@ -72,7 +72,7 @@ When `talosctl` fails, the command passes on what it said and its own last line 
 The command says in its own words, with the node's name from the cluster's file, that etcd is not healthy on a control plane or that a node is not `Ready`.
 
 - **When:** in either command, after the dry run, whether that passed or failed, after an upgrade that failed or was stopped at the limit, and [after one that succeeded](#after-a-successful-upgrade). Not after an interrupt.
-- **After a run that failed or was stopped at the limit,** a node that is not `Ready` also gets the way on for a host gone for good: `kubectl delete node`, which the CLI never runs itself.
+- **After a run that failed or was stopped at the limit,** a node that is not `Ready` also gets a link to the runbook for a host that is gone for good, on the website's line of the CLI's release.
 - **It reports and never refuses.** Before an upgrade and after a failed one it changes neither the exit code nor what is upgraded: the question follows, and `--apply` goes on. A refusal would refuse what `talosctl` does not.
 - **One check returns what it read, and one place words it.** Every point runs the same check, so a question such as "is a kubelet behind?" is asked of what was read, and the wording can't drift between the points. There is no interface for the wording while text is its only format.
 - **It reads structured output, never text made for people,** and no message of it holds a line of `talosctl`'s or `kubectl`'s. A read that fails is a `could not read` line with a reason of the command's own, and counts as no finding.

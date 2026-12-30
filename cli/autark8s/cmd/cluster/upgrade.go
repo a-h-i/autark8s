@@ -19,6 +19,8 @@ import (
 	"github.com/a-h-i/autark8s/cli/autark8s/cmd/completion"
 	"github.com/a-h-i/autark8s/cli/autark8s/cmd/interact"
 	"github.com/a-h-i/autark8s/cli/internal/access"
+	"github.com/a-h-i/autark8s/cli/internal/buildinfo"
+	"github.com/a-h-i/autark8s/cli/internal/release"
 	"github.com/a-h-i/autark8s/cli/internal/runtimedir"
 	"github.com/a-h-i/autark8s/cli/internal/tool"
 	"github.com/a-h-i/autark8s/cli/internal/topology"
@@ -191,7 +193,8 @@ func (u upgrading) say(s upgrade.State) {
 // sayStopped prints what the check found after a run of talosctl that did not end well.
 func (u upgrading) sayStopped(s upgrade.State) {
 	u.say(s)
-	for _, line := range s.Gone() {
+	docs := release.DocsURL(buildinfo.Parse(u.cmd.Root().Version).Tag())
+	for _, line := range s.Gone(docs) {
 		fmt.Fprintln(u.cmd.ErrOrStderr(), line)
 	}
 }
