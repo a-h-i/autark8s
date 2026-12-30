@@ -6,14 +6,16 @@ A plan, not a description of the repo: it holds what is not built yet.
 
 **Tracked by:** [#1779](https://github.com/a-h-i/autark8s/issues/1779). Iteration 1 settled it for the names of clusters, hosts and vSwitches.
 
-**Where it stands (2026-12-29):** the plan is approved and iterations 1 to 3 are built. Iterations 4 to 6 are not. What iteration 3 built moved to [the project model](../../the-project-model.md#where-autark8syaml-names-a-cluster) and [the project settings](../../../docs/project/settings.md). What iteration 2 built moved to [the project model](../../the-project-model.md#files-the-commands-start). What iteration 1 built moved to [the project model](../../the-project-model.md#names-of-clusters-hosts-and-vswitches) (the rule and who asks it, identity, folder reads and lists, the order of `host remove`, a cluster under a refused name) and [the topology page](../../../docs/project/topology.md) (what a name may be).
+**Where it stands (2026-12-30):** the plan is approved and iterations 1 to 3 are built. Iterations 4 to 6 are not: the draft of iteration 7 builds them as part of moving every command onto a facade. What iteration 3 built moved to [the project model](../../the-project-model.md#where-autark8syaml-names-a-cluster) and [the project settings](../../../docs/project/settings.md). What iteration 2 built moved to [the project model](../../the-project-model.md#files-the-commands-start). What iteration 1 built moved to [the project model](../../the-project-model.md#names-of-clusters-hosts-and-vswitches) (the rule and who asks it, identity, folder reads and lists, the order of `host remove`, a cluster under a refused name) and [the topology page](../../../docs/project/topology.md) (what a name may be).
 
-| File                         | Holds                                                                                      |
-| ---------------------------- | ------------------------------------------------------------------------------------------ |
-| [design.md](design.md)       | The two diagrams, the owners, when a command refuses, what it prints, the order, the calls |
-| [findings.md](findings.md)   | What a plan reads, rules with two owners, settings readers left, faults not fixed          |
-| [decisions.md](decisions.md) | What the maintainer decided, and what was turned down                                      |
+| File                                               | Holds                                                                                      |
+| -------------------------------------------------- | ------------------------------------------------------------------------------------------ |
+| [design.md](design.md)                             | The two diagrams, the owners, when a command refuses, what it prints, the order, the calls |
+| [findings.md](findings.md)                         | What a plan reads, rules with two owners, settings readers left, faults not fixed          |
+| [yaml-writes.md](yaml-writes.md)                   | Iteration 7: the YAML layer, the facade and the order, as a draft                          |
+| [yaml-writes-findings.md](yaml-writes-findings.md) | The functions that move, by pull request                                                   |
+| [decisions.md](decisions.md)                       | What the maintainer decided, and what was turned down                                      |
 
 ## Open questions
 
-Two, about iteration 7, in [questions.md](questions.md), with what the maintainer decided about it on 2026-12-29. Its design is a draft again: [yaml-writes.md](yaml-writes.md), and [yaml-writes-findings.md](yaml-writes-findings.md) is what it rests on. For the other iterations, the maintainer answered six on 2026-12-28 ([decisions.md](decisions.md)), and one on 2026-12-29: `cluster add` refuses `autark8s` and the nine names YAML can misread ([the project model](../../the-project-model.md#names-of-clusters-hosts-and-vswitches)). The lead settled three more, found by writing the scenarios of iteration 1, as calls 13 to 15 of [design.md](design.md#calls-made-without-the-maintainer).
+None. Iteration 7 is a draft for review. For the other iterations, the maintainer answered six on 2026-12-28 ([decisions.md](decisions.md)), and one on 2026-12-29: `cluster add` refuses `autark8s` and the nine names YAML can misread ([the project model](../../the-project-model.md#names-of-clusters-hosts-and-vswitches)). The lead settled three more, found by writing the scenarios of iteration 1, as calls 13 to 15 of [design.md](design.md#calls-made-without-the-maintainer).
