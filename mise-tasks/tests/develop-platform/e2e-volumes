@@ -20,9 +20,9 @@
 
 load ../../../tests/scripts/e2e_run
 
-@test "volumes accepts its five breaks and refuses the cluster and host breaks" {
+@test "volumes accepts its six breaks and refuses the cluster and host breaks" {
   require_cluster_tools
-  for step in ready create remove archive log; do
+  for step in ready create scope remove archive log; do
     run env STUB_NO_CLUSTER=1 "$repo/tests/e2e/run" volumes --break "$step"
     [ "$status" -eq 1 ]
     [[ "$output" == *"volumes stage needs DNS, registry and OIDC users"* ]]

@@ -1,0 +1,7 @@
+component: Changed
+kind: cluster
+body: |-
+  TopoLVM's chart lets the service account `topolvm-node`, whose pod runs on each node with a data disk, write every Node and every LogicalVolume of the cluster. Two admission policies, `topolvm-node-own-node` and `topolvm-node-own-volumes`, now refuse it those of another node, and the spec and owner references of its own Node. Volumes are made, grown and removed as before.
+custom:
+  Title: |-
+    TopoLVM's `topolvm-node` pods can change only their own node's Node object and volumes.
