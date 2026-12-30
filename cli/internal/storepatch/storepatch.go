@@ -32,7 +32,7 @@ type Patch struct {
 	File    string
 	Release string
 
-	// sure says that the patch is of the platform's release: it names it, where LGTM is built. Kustomize refuses it where there is none.
+	// sure says that the patch is of the platform's release: it names it in full, where LGTM is built. Kustomize refuses it where there is none.
 	sure  bool
 	merge map[string]any
 	ops   []Operation
@@ -98,7 +98,7 @@ func Read(root, cluster, derived string) ([]Patch, error) {
 				return nil, err
 			}
 			for _, patch := range p.ofStores(filepath.ToSlash(rel), text) {
-				patch.sure = p.Target == nil && strings.HasPrefix(lgtm, folder+string(filepath.Separator))
+				patch.sure = p.Target == nil && At(patch.merge, "metadata", "namespace") == "lgtm" && strings.HasPrefix(lgtm, folder+string(filepath.Separator))
 				out = append(out, patch)
 			}
 		}
@@ -107,7 +107,7 @@ func Read(root, cluster, derived string) ([]Patch, error) {
 }
 
 // ofKeptStores are the patches without those of a store that one of them deletes: it keeps no telemetry. A patch with a target may
-// match no store, and one in a folder beside LGTM's is of another release.
+// match no store, and one in a folder beside LGTM's, or without a namespace, may be of another release.
 func ofKeptStores(patches []Patch) []Patch {
 	var deleted []string
 	for _, p := range patches {

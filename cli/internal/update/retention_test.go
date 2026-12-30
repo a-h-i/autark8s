@@ -263,7 +263,7 @@ func TestTheUpdateGoesOnBesideAStoreThatThePersonDeletes(t *testing.T) {
 	for _, store := range []string{"mimir", "loki", "tempo"} {
 		t.Run(store, func(t *testing.T) {
 			t.Parallel()
-			root := retentionProject(t, "kind: HelmRelease\nmetadata: { name: "+store+" }\n$patch: delete\n")
+			root := retentionProject(t, "kind: HelmRelease\nmetadata: { name: "+store+", namespace: lgtm }\n$patch: delete\n")
 			if _, stops := keepsRetention(t, root, update.KeepRetention.Apply); stops != nil {
 				t.Fatalf("stops on %+v", stops)
 			}
