@@ -11,14 +11,15 @@ import (
 	"regexp"
 	"strings"
 
+	"github.com/a-h-i/autark8s/cli/internal/model"
 	"github.com/a-h-i/autark8s/cli/internal/project"
 )
 
 var location = regexp.MustCompile(`^[a-z][a-z0-9]*$`)
 
-// Identify fills the Robot metadata of a new host without changing the server.
-func Identify(ctx context.Context, root string, h *project.Host) error {
-	hosts, err := identities(root)
+// Identify fills the Robot metadata of a new host without changing the server; p is the project at root.
+func Identify(ctx context.Context, root string, p *model.Project, h *project.Host) error {
+	hosts, err := identities(p)
 	if err != nil {
 		return err
 	}
@@ -39,7 +40,7 @@ func Identify(ctx context.Context, root string, h *project.Host) error {
 		return fmt.Errorf("no Robot server at %s", h.Address)
 	}
 	for _, existing := range hosts {
-		if existing.onHetzner() && existing.Number == s.Number {
+		if existing.onHetzner() && existing.ServerNumber == s.Number {
 			return fmt.Errorf("%s already has provider_id %d", existing.Name, s.Number)
 		}
 	}
@@ -62,11 +63,13 @@ type rename struct {
 }
 
 // Name previews every change before optionally applying it in filename order.
-func Name(ctx context.Context, root string, out io.Writer, apply bool) error {
-	hosts, err := identities(root)
+func Name(ctx context.Context, root string, out, warnings io.Writer, apply bool) error {
+	p := model.Open(root)
+	hosts, err := identities(p)
 	if err != nil {
 		return err
 	}
+	warn(warnings, p)
 	r, servers, err := inventory(ctx, root)
 	if err != nil {
 		return err

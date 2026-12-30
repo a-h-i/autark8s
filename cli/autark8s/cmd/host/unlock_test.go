@@ -6,6 +6,7 @@ package host
 
 import (
 	"bytes"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -113,7 +114,7 @@ func TestUnlockRefusesAHostWithoutAFileOrAPassphraseBeforeConnecting(t *testing.
 func TestUnlockRefusesAnAddressThatIsNotIPv4BeforeConnecting(t *testing.T) {
 	root, sshLog := unlockProject(t)
 	write(t, filepath.Join(root, "topology/hosts/host-a.yaml"), "name: host-a\naddress: host-a.example.com\n", 0o644)
-	if _, err := runHost(t, "--project", root, "host", "unlock", "host-a"); err == nil || !strings.Contains(err.Error(), "is not an IPv4 address") {
+	if _, err := runHost(t, "--project", root, "host", "unlock", "host-a"); err == nil || err.Error() != "topology/hosts/host-a.yaml:\n  - at '/address': invalid ipv4 format" {
 		t.Errorf("got %v", err)
 	}
 	if _, err := os.Stat(sshLog); err == nil {
@@ -156,5 +157,13 @@ func TestUnlockNeedsNoPasswordForTheIngest(t *testing.T) {
 	out, err := runHost(t, "--project", root, "host", "unlock", "host-a")
 	if err != nil || !strings.Contains(out, "192.0.2.7: passphrase accepted\n") {
 		t.Fatalf("%v\n%s", err, out)
+	}
+}
+
+func TestUnlockWarnsOfAFaultItDoesNotUse(t *testing.T) {
+	root, _ := unlockProject(t)
+	out, err := runHost(t, "--project", root, "host", "unlock", "host-a")
+	if err != nil || strings.Count(out, "warning:") != 1 || !strings.Contains(out, fmt.Sprintf(hostFileWarning, "host-a")) {
+		t.Errorf("%v\n%s", err, out)
 	}
 }

@@ -14,11 +14,10 @@ import (
 	"os"
 	"path/filepath"
 
-	"gopkg.in/yaml.v3"
-
 	"github.com/a-h-i/autark8s/cli/internal/secrets"
 	"github.com/a-h-i/autark8s/cli/internal/tool"
 	"github.com/a-h-i/autark8s/cli/internal/topology"
+	"github.com/a-h-i/autark8s/cli/internal/yamledit"
 )
 
 // passphraseKey is the host variable that holds a host's LUKS passphrase.
@@ -91,7 +90,7 @@ func writePassphrase(ctx context.Context, env tool.Env, host string, replace boo
 		return done, err
 	}
 	if planned.Status == PassphraseCreated {
-		plain, err := yaml.Marshal(map[string]string{passphraseKey: passphrase})
+		plain, err := yamledit.Marshal(map[string]string{passphraseKey: passphrase})
 		if err != nil {
 			return done, err
 		}
@@ -124,9 +123,9 @@ func planPassphrase(root, host string, replace bool) (Passphrase, string, error)
 	if err != nil {
 		return p, rel, err
 	}
-	var vars map[string]any
-	if err := yaml.Unmarshal(raw, &vars); err != nil {
-		return p, rel, fmt.Errorf("%s: %w", rel, err)
+	vars, err := secretKeys(raw)
+	if err != nil {
+		return p, rel, fmt.Errorf("%s: invalid YAML%s", rel, topology.NearLine(err))
 	}
 	switch _, ok := vars[passphraseKey]; {
 	case !ok:
@@ -137,6 +136,16 @@ func planPassphrase(root, host string, replace bool) (Passphrase, string, error)
 		p.Status = PassphraseKept
 	}
 	return p, rel, nil
+}
+
+// secretKeys is the content of an encrypted file, whose values stay encrypted.
+func secretKeys(raw []byte) (map[string]any, error) {
+	file, err := yamledit.Parse(raw)
+	if err != nil {
+		return nil, err
+	}
+	var keys map[string]any
+	return keys, file.Docs()[0].Decode(&keys)
 }
 
 func noPassphrase(err error) error {

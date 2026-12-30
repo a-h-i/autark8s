@@ -28,8 +28,8 @@ type lastActivation struct {
 }
 
 // LastRescue reports Robot's historical activation for the selected server.
-func LastRescue(ctx context.Context, root string, out io.Writer, target string) error {
-	r, s, _, err := resolveRescue(ctx, root, target)
+func LastRescue(ctx context.Context, root string, out, warnings io.Writer, target string) error {
+	r, s, _, err := resolveRescue(ctx, root, target, warnings)
 	if err != nil {
 		return err
 	}

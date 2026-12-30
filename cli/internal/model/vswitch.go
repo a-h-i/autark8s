@@ -49,6 +49,7 @@ type VSwitch struct {
 	yaml    *yamledit.File
 	root    *yamledit.Node
 	read    reads           // the other files a change was decided from
+	placed  reads           // the cluster and host files that say which servers belong on it
 	changed map[string]bool // the parts to be written
 	saved   bool            // the file is no longer the one that was read
 }
@@ -65,7 +66,7 @@ func (p *Project) VSwitch(name string) (*VSwitch, error) {
 	if err != nil {
 		return nil, err
 	}
-	v := &VSwitch{project: p, name: name, rel: filepath.ToSlash(topology.VSwitchFile("", name)), file: file, read: reads{}, changed: map[string]bool{}}
+	v := &VSwitch{project: p, name: name, rel: filepath.ToSlash(topology.VSwitchFile("", name)), file: file, read: reads{}, placed: reads{}, changed: map[string]bool{}}
 	if err := v.parse(); err != nil {
 		file.Close()
 		return nil, err
@@ -275,6 +276,44 @@ func (v *VSwitch) Clusters() ([]string, error) {
 	return slices.Sorted(maps.Keys(blocks)), err
 }
 
+// Hosts is the hosts of the vSwitch's clusters, sorted by name, each with the named fields of its file. Check refuses
+// once a file read here changed, and Save does not: nothing it writes comes from them.
+func (v *VSwitch) Hosts(fields ...string) ([]topology.Host, error) {
+	clusters, err := v.Clusters()
+	if err != nil {
+		return nil, err
+	}
+	listed := map[string]bool{}
+	for _, name := range clusters {
+		c, err := v.project.Cluster(name)
+		if err != nil {
+			return nil, err
+		}
+		v.placed[c.path] = c.Topology()
+		stated, err := c.Read("hosts")
+		if err != nil {
+			return nil, err
+		}
+		for _, host := range stated.Hosts {
+			listed[host] = true
+		}
+	}
+	var hosts []topology.Host
+	for _, name := range slices.Sorted(maps.Keys(listed)) {
+		h, err := v.project.Host(name)
+		if err != nil {
+			return nil, err
+		}
+		v.placed[h.path] = h.was
+		stated, err := h.Read(fields...)
+		if err != nil {
+			return nil, err
+		}
+		hosts = append(hosts, stated)
+	}
+	return hosts, nil
+}
+
 // blocks is the address blocks of each cluster on the vSwitch.
 func (v *VSwitch) blocks() (map[string][]topology.AddressBlock, error) {
 	var clusters map[string]struct {
@@ -394,8 +433,11 @@ func (v *VSwitch) CheckBinding() error {
 	return v.Check()
 }
 
-// Check is what Save and Delete refuse, without writing the file.
+// Check is what Save and Delete refuse, without writing the file, and a change of what Hosts read.
 func (v *VSwitch) Check() error {
+	if err := v.placed.unchanged(); err != nil {
+		return err
+	}
 	if v.saved {
 		return v.read.unchanged()
 	}

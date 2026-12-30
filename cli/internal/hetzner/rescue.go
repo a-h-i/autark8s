@@ -18,6 +18,7 @@ import (
 
 	"golang.org/x/crypto/ssh"
 
+	"github.com/a-h-i/autark8s/cli/internal/model"
 	"github.com/a-h-i/autark8s/cli/internal/project"
 	"github.com/a-h-i/autark8s/cli/internal/topology"
 )
@@ -99,16 +100,18 @@ func (r robot) rescueKeys(ctx context.Context, admins []project.AdminSSHKey) ([]
 	return keys, nil
 }
 
-func resolveRescue(ctx context.Context, root, target string) (robot, server, string, error) {
+func resolveRescue(ctx context.Context, root, target string, warnings io.Writer) (robot, server, string, error) {
 	if topology.CheckIPv4(target) != nil {
 		if err := topology.CheckName(topology.HostKind, target); err != nil {
 			return robot{}, server{}, "", err
 		}
 	}
-	hosts, err := identities(root)
+	p := model.Open(root)
+	hosts, err := identities(p)
 	if err != nil {
 		return robot{}, server{}, "", err
 	}
+	warn(warnings, p)
 	r, servers, err := inventory(ctx, root)
 	if err != nil {
 		return robot{}, server{}, "", err
@@ -126,12 +129,12 @@ type RescueOptions struct {
 }
 
 // Rescue previews or enables Linux rescue at one server's next boot.
-func Rescue(ctx context.Context, root string, out io.Writer, target string, opts RescueOptions) error {
+func Rescue(ctx context.Context, root string, out, warnings io.Writer, target string, opts RescueOptions) error {
 	admins, err := project.AdminSSHKeys(root)
 	if err != nil {
 		return err
 	}
-	r, s, name, err := resolveRescue(ctx, root, target)
+	r, s, name, err := resolveRescue(ctx, root, target, warnings)
 	if err != nil {
 		return err
 	}
@@ -151,8 +154,8 @@ func Rescue(ctx context.Context, root string, out io.Writer, target string, opts
 }
 
 // CancelRescue previews or cancels one server's pending rescue.
-func CancelRescue(ctx context.Context, root string, out io.Writer, target string, apply bool) error {
-	r, s, name, err := resolveRescue(ctx, root, target)
+func CancelRescue(ctx context.Context, root string, out, warnings io.Writer, target string, apply bool) error {
+	r, s, name, err := resolveRescue(ctx, root, target, warnings)
 	if err != nil {
 		return err
 	}

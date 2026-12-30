@@ -27,7 +27,7 @@ func statusCommand() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			return hetzner.Status(cmd.Context(), root, args[0], noSSH, cmd.OutOrStdout())
+			return hetzner.Status(cmd.Context(), root, args[0], noSSH, cmd.OutOrStdout(), cmd.ErrOrStderr())
 		},
 	}
 	status.Flags().BoolVar(&noSSH, "no-ssh", false, "read Robot only, leaving the current system unchecked")

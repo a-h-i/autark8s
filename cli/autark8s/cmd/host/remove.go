@@ -15,7 +15,9 @@ import (
 	"github.com/a-h-i/autark8s/cli/autark8s/cmd/completion"
 	"github.com/a-h-i/autark8s/cli/autark8s/cmd/flags"
 	"github.com/a-h-i/autark8s/cli/autark8s/cmd/interact"
+	"github.com/a-h-i/autark8s/cli/autark8s/cmd/report"
 	"github.com/a-h-i/autark8s/cli/internal/hostremoval"
+	"github.com/a-h-i/autark8s/cli/internal/model"
 	"github.com/a-h-i/autark8s/cli/internal/tool"
 	"github.com/a-h-i/autark8s/cli/internal/topology"
 )
@@ -29,14 +31,15 @@ func removeCommand() *cobra.Command {
 		Use:   "remove <host>",
 		Short: "Take a host that is gone for good out of the project",
 		Long: "For a server that is off and never starts again with its disks, or a retired host whose VMs have all moved off. It changes the project only, and nothing on the server:\n\n" +
-			"- in each `topology/clusters/<cluster>.yaml` that names the host, it takes the host out of `hosts`, gives each of its VMs the host you choose, or drops the VM, and adds that host to `hosts` when it is not there. A node pool left without nodes goes too. The file's comments stay; its blank lines and line breaks inside `{ }` do not\n" +
+			"- in each `topology/clusters/<cluster>.yaml` that names the host, it takes the host out of `hosts`, gives each of its VMs the host you choose, or drops the VM, and adds that host to `hosts` when it is not there. A node pool left without nodes goes too. The rest of the file keeps its values and comments; its blank lines, line breaks and quotes may change\n" +
 			"- it removes the host's VMs, disks and network from every cluster's OpenTofu state that holds them, also when the cluster's file no longer names the host\n" +
 			"- it deletes `topology/hosts/<host>.yaml` and `ansible/inventory/host_vars/<host>.sops.yaml`, without decrypting it\n\n" +
 			"Every VM on the host needs a decision: `--move <cluster>/<vm>=<host>`, or `--destroy <cluster>/<vm>`. In a terminal it asks for each VM you did not name; elsewhere it lists them and changes nothing. " +
 			"A moved VM starts with new, empty disks: every disk on the host is lost.\n\n" +
 			"It shows the moves, the drops and the lost disks, and asks whether the server is off for good. Without a terminal it changes nothing unless given `--apply`.\n\n" +
 			"It refuses a host that has VMs and still answers over SSH, and a move to a host that is not in the project, has no room for the VM, or has a VM of the same name. " +
-			"Dropping a cluster's last control plane is allowed: `cluster sync` then fails until its file has one again.\n\n" +
+			"It also refuses to leave a cluster with no host or no VM: move one of its VMs to another host. " +
+			"Dropping a cluster's last control plane while it keeps another VM is allowed: `cluster sync` then fails until its file has a control plane again.\n\n" +
 			"A run that was cut short is finished by the same command. It builds nothing: docs/runbooks/remove-a-host-that-is-gone-for-good.md has the steps that bring each cluster it changed back. It reads the state of every cluster of the project first, so it needs your age key, and stops at one it can't read.",
 		Example: "  autark8s host remove epyc-7502\n" +
 			"  autark8s host remove xeon-e3-1275v6 --move ci/ci-cp-1=xeon-w2145 --destroy ci/ci-services",
@@ -86,7 +89,8 @@ func parseChoices(moves, destroys []string) ([]hostremoval.Choice, error) {
 
 func removeHost(cmd *cobra.Command, env tool.Env, host string, choices []hostremoval.Choice) error {
 	ctx, out, session := cmd.Context(), cmd.OutOrStdout(), interact.New(cmd)
-	seen, err := hostremoval.Look(ctx, env, host, choices...)
+	p := model.Open(env.Root())
+	seen, err := hostremoval.Look(ctx, env, p, host, choices...)
 	if err != nil {
 		return err
 	}
@@ -100,6 +104,7 @@ func removeHost(cmd *cobra.Command, env tool.Env, host string, choices []hostrem
 	if err := plan.CheckRoom(ctx, env); err != nil {
 		return err
 	}
+	report.Elsewhere(cmd.ErrOrStderr(), p)
 	hasVMs := len(seen.VMs()) > 0
 	show(out, plan, seen, hasVMs)
 	question := "take " + host + " out of the project?"

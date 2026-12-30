@@ -23,6 +23,7 @@ import (
 	"github.com/a-h-i/autark8s/cli/autark8s/cmd/flags"
 	"github.com/a-h-i/autark8s/cli/autark8s/cmd/interact"
 	"github.com/a-h-i/autark8s/cli/internal/ansible"
+	"github.com/a-h-i/autark8s/cli/internal/model"
 	"github.com/a-h-i/autark8s/cli/internal/prove"
 	"github.com/a-h-i/autark8s/cli/internal/tool"
 )
@@ -54,7 +55,7 @@ func replaceDriveCommand() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			if err := checkHosts(env.Root(), args); err != nil {
+			if err := checkDrives(model.Open(env.Root()), args[0]); err != nil {
 				return err
 			}
 			session := interact.New(cmd)

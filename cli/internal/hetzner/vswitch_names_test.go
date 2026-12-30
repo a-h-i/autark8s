@@ -8,6 +8,8 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+
+	"github.com/a-h-i/autark8s/cli/internal/model"
 )
 
 func TestASwitchSyncTellsAClustersWrongNameBeforeItsHosts(t *testing.T) {
@@ -24,7 +26,12 @@ func TestASwitchSyncTellsAClustersWrongNameBeforeItsHosts(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	_, err := switchInputs{}.desired(root, []string{"ci"}, nil)
+	v, err := model.Open(root).VSwitch("blue")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer v.Close()
+	_, err = desired(v, nil)
 	if want := "topology/clusters/ci.yaml: name is other, but the file is ci.yaml: correct the one that is wrong"; err == nil || err.Error() != want {
 		t.Errorf("got %v, want %s", err, want)
 	}

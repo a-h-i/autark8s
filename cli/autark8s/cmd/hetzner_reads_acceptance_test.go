@@ -83,7 +83,7 @@ func newRobotReads(t *testing.T) *robotReads {
 	f.host("host-1", "198.51.100.10", 0)
 	f.host("host-2", "198.51.100.11", 0)
 	f.host("host-3", "203.0.113.13", 404)
-	writeFile(t, "topology/hosts/local.yaml", "name: local\nregion: home.local\naddress: 192.0.2.99\n")
+	writeFile(t, "topology/hosts/local.yaml", "name: local\nregion: home.local\naddress: 192.0.2.99\n"+hostRest)
 	stubTool(t, "sops", `#!/bin/sh
 case "$*" in
  *accounts/hetzner-robot.sops.yaml*) ;;
@@ -113,8 +113,11 @@ esac
 	return f
 }
 
+// hostRest is what a host file needs beside its identity.
+const hostRest = "libvirt_uri: qemu:///system\nreserve_mib: 1\ncpus: { exclusive: [], shared: [0] }\nhardware: { memory_mib: 1 }\n"
+
 func (f *robotReads) host(name, ip string, id int) {
-	body := "name: " + name + "\nregion: fsn1.hetzner\naddress: " + ip + "\n"
+	body := "name: " + name + "\nregion: fsn1.hetzner\naddress: " + ip + "\n" + hostRest
 	if id != 0 {
 		body += fmt.Sprintf("provider_id: %d\n", id)
 	}
@@ -208,6 +211,16 @@ func TestHetznerReadsListGoesOnPastABrokenHost(t *testing.T) {
 	}
 	keyReport(t, out, `(?m)^known +203\.0\.113\.13 .*host-3`, `(?m)^broken +198\.51\.100\.10 .*host-1`, `(?m)^broken +- .*host-2`,
 		"host-1: provider_id and Robot address disagree", `topology/hosts/host-2\.yaml:\n  - at '': missing property 'address'`)
+}
+
+func TestHetznerReadsWarnOfAFaultTheyDoNotUse(t *testing.T) {
+	f := newRobotReads(t)
+	writeFile(t, "topology/hosts/host-2.yaml", "name: host-2\nregion: fsn1.hetzner\naddress: 198.51.100.11\n"+strings.Replace(hostRest, "cpus:", "cpu:", 1))
+	const warning = "warning: this command does not use what is wrong in topology/hosts/host-2.yaml: run `autark8s check`\n"
+	out, err := f.query([]string{"198.51.100.10", "203.0.113.11", "203.0.113.14"}, "list")
+	if err != nil || strings.Count(out, "warning:") != 1 || !strings.Contains(out, warning) {
+		t.Errorf("%v\n%s", err, out)
+	}
 }
 
 func TestHetznerReadsNoServers(t *testing.T) {

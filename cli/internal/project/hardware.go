@@ -29,26 +29,26 @@ var hardwareScript string
 
 // Hardware is a host file's hardware block.
 type Hardware struct {
-	MemoryMiB int
-	Uplink    Uplink
-	Drives    []Drive
+	MemoryMiB int     `yaml:"memory_mib"`
+	Uplink    Uplink  `yaml:"uplink,omitempty"`
+	Drives    []Drive `yaml:"drives,omitempty"`
 }
 
 // Uplink is a host file's hardware.uplink: the network card that carries the default route.
 type Uplink struct {
-	MAC string
+	MAC string `yaml:"mac"`
 	// Prefix is the length of the prefix the card holds the host's address with, or 0 when the card doesn't hold it.
-	Prefix int
+	Prefix int `yaml:"prefix,omitempty"`
 	// Gateway is the default route's IPv4 gateway, or empty when the route has none.
-	Gateway string
+	Gateway string `yaml:"gateway,omitempty"`
 }
 
 // Drive is one entry of a host file's hardware.drives.
 type Drive struct {
-	ID          string
-	CapacityGiB int
-	Type        string
-	Model       string
+	ID          string `yaml:"id"`
+	CapacityGiB int    `yaml:"capacity_gib"`
+	Type        string `yaml:"type"`
+	Model       string `yaml:"model"`
 }
 
 // ReadHardware reads the hardware of the server at address over SSH as root, with the system's ssh,
@@ -179,6 +179,9 @@ func uplink(route, links, addresses, address string) (Uplink, error) {
 		}
 	}
 	for _, nic := range nics {
+		if nic.Ifname == routes[0].Dev && nic.Address == "" {
+			return Uplink{}, nil // A host file names no uplink without a MAC.
+		}
 		if nic.Ifname == routes[0].Dev {
 			up.MAC = nic.Address
 			return up, nil

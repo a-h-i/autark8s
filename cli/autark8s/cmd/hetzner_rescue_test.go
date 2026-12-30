@@ -177,7 +177,7 @@ func TestRescueInvalidRecords(t *testing.T) {
 			case "missing IP":
 				f.servers[0].ip = ""
 			case "non-Hetzner":
-				writeFile(t, "topology/hosts/node.yaml", "name: node\nregion: home.local\naddress: "+rescueIP+"\n")
+				writeFile(t, "topology/hosts/node.yaml", "name: node\nregion: home.local\naddress: "+rescueIP+"\n"+hostRest)
 			}
 			f.invoke(false, rescueIP, "--off", "--apply")
 			f.expect()

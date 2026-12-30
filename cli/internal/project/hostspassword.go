@@ -10,8 +10,6 @@ import (
 	"os"
 	"path/filepath"
 
-	"gopkg.in/yaml.v3"
-
 	"github.com/a-h-i/autark8s/cli/internal/topology"
 )
 
@@ -60,8 +58,8 @@ func MissingHostsPassword(root string) (string, Ingest, error) {
 // LacksHostsPassword says whether raw, the file at HostsSecrets, holds no password for the hosts, without decrypting it: sops leaves
 // an empty value as it is, and encrypts any other.
 func LacksHostsPassword(raw []byte) (bool, error) {
-	var secrets map[string]any
-	if err := yaml.Unmarshal(raw, &secrets); err != nil {
+	secrets, err := secretKeys(raw)
+	if err != nil {
 		return false, fmt.Errorf("%s: not a mapping of secrets", HostsSecrets)
 	}
 	value := secrets[HostsPasswordKey]

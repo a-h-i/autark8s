@@ -115,14 +115,28 @@ A cluster, a host and a vSwitch are each a file under `topology/`, and the file 
 
 ### How the vSwitch file is written
 
-Every command that reads or changes a vSwitch file takes it from the facade, `cli/internal/model`, changes it in memory and saves it. Only `hetzner vswitch sync` sets the network and binds a `provider_id`. The file is replaced or deleted only while it is the one that was read, and `cluster add`, `sync` and `delete` also refuse when a file they decided from has changed. `sync` leaves the cluster and host files to a guard of its own.
+Every command that reads or changes a vSwitch file takes it from the facade, `cli/internal/model`, changes it in memory and saves it. Only `hetzner vswitch sync` sets the network and binds a `provider_id`. The file is replaced or deleted only while it is the one that was read, and `cluster add`, `sync` and `delete` also refuse when a file they decided from has changed. For the cluster and host files that `sync` reads, the guard is on its next step at Robot and not on the save: a vSwitch that Robot has just made gets its ID saved in any case.
 
 - **The file is written anew** by the YAML layer, `cli/internal/yamledit`, which promises nothing about spacing, blank lines or comments.
 - **The rules are `topology`'s.** A fault in `clusters`, such as an alias, a null or what the schema refuses, stops the change and the save. `remove` judges only the entries it leaves, so it takes out a faulty one, but still refuses an address it would have to print that is not one. So does a field at the top of the file that the schema does not know, at the save.
 - **A fault nothing used only warns,** in one line on stderr before the write: in the vSwitch's `vlan`, `provider_id` or `subnets`, and for `add` in the other vSwitch files and the named cluster files. The line points at `autark8s check`, and names the fault itself where `check` does not list it.
 - **Neither command asks whether an address is inside a subnet.** The refresh in `sync` asks when it changes the subnets, and the OpenTofu module always does ([rule A3](../docs/project/topology.md)).
 
-`status`, `sync` and `delete` judge the parts they use, and warn about the others: `status` uses the `provider_id`, `delete` also `clusters`, and `sync` also `vlan` and `subnets`. The refresh in `sync` repairs, so a field at the top of the file that the schema does not know does not stop it.
+`status`, `sync` and `delete` judge the parts they use, and warn about the others: `status` uses the `provider_id`, `delete` also `clusters`, and `sync` also `vlan` and `subnets`, the `hosts` of the vSwitch's clusters, and the `region`, `address` and `provider_id` of those hosts. The refresh in `sync` repairs, so a field at the top of the file that the schema does not know does not stop it.
+
+## How a host's commands read and write its file
+
+The `host` and `hetzner host` commands take a host from the facade (`cli/internal/model/host.go`), except the plays `install` and `configure`, which read the whole topology through the inventory, and `host capacity`. The file is read once, and those bytes serve the checks, the warning line and the guard at the write.
+
+- **Each command refuses a fault in the fields it uses,** in the words of the `topology-schema` check, and warns about the rest. `unlock` uses `address`. `prove mirror` and `replace-drive` use `address` and `storage`. `pull` uses `address` and `cpus`. `hetzner host` and `host add --hetzner` use `region`, `address` and `provider_id`.
+- **`replace-drive` prints no warning line.** The play it runs refuses a fault anywhere under `topology/`.
+- **`passphrase` asks only that the host file exists.** It uses no fact from it.
+- **`pull` and `remove` are repairs,** so a field at the top of the file that the schema does not know does not stop them.
+- **`pull` compares data.** A `hardware` block that states what the server has is left as it is, however it is laid out. It does not judge the block it replaces, but does judge the new one. A file without the block is refused: `pull` updates hardware and does not add it.
+- **`remove` judges `hosts` and `node_pools` of every cluster,** also of one that does not list the host: a VM with a misspelt field could be on it. Of a destination it judges `hardware`, `storage`, `cpus` and `reserve_mib`, which say whether there is room. It reads all of this before OpenTofu runs for the first time, and checks before its first change that no file it would change was edited meanwhile.
+- **`remove` refuses two files that are one through a link,** of all cluster files and the two it deletes, before OpenTofu runs. A change of the one would be a change of the other.
+- **`remove` refuses to leave a cluster with no VM,** and so also with no host, before it changes a state or a file. The cluster schema refuses such a file, and there is no command that removes a cluster ([#932](https://github.com/a-h-i/autark8s/issues/932)). Its cost: a dead host with every VM of a cluster stays in the project until one of them can move.
+- **A host's file is deleted last,** so that a removal cut short can be finished by the same command.
 
 ## How a cluster's commands read and write its files
 

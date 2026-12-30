@@ -15,9 +15,10 @@ import (
 	"github.com/a-h-i/autark8s/cli/autark8s/cmd/completion"
 	"github.com/a-h-i/autark8s/cli/autark8s/cmd/flags"
 	"github.com/a-h-i/autark8s/cli/autark8s/cmd/interact"
+	"github.com/a-h-i/autark8s/cli/autark8s/cmd/report"
+	"github.com/a-h-i/autark8s/cli/internal/model"
 	"github.com/a-h-i/autark8s/cli/internal/project"
 	"github.com/a-h-i/autark8s/cli/internal/tool"
-	"github.com/a-h-i/autark8s/cli/internal/topology"
 	"github.com/a-h-i/autark8s/cli/internal/unlock"
 )
 
@@ -50,18 +51,25 @@ func unlockCommand() *cobra.Command {
 				}
 				hosts = strings.Fields(answer)
 			}
-			if err := checkHosts(root, hosts); err != nil {
-				return err
-			}
-			addresses := map[string]string{}
-			for _, h := range hosts {
-				if addresses[h], err = topology.ReadHostAddress(root, h); err != nil {
+			p := model.Open(root)
+			opened := make([]*model.Host, len(hosts))
+			for i, h := range hosts {
+				if opened[i], err = p.Host(h); err != nil {
 					return err
 				}
+			}
+			addresses := map[string]string{}
+			for i, h := range hosts {
+				stated, err := opened[i].Read("address")
+				if err != nil {
+					return err
+				}
+				addresses[h] = stated.Address
 				if err := project.CheckPassphraseFile(root, h); err != nil {
 					return err
 				}
 			}
+			report.Elsewhere(cmd.ErrOrStderr(), p)
 			u := unlockWaits
 			env, err := tool.For(root)
 			if err != nil {

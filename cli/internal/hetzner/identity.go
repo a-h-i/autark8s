@@ -7,52 +7,28 @@ package hetzner
 import (
 	"errors"
 	"fmt"
-	"os"
-	"path/filepath"
-	"strconv"
-	"strings"
 
-	"gopkg.in/yaml.v3"
-
+	"github.com/a-h-i/autark8s/cli/internal/model"
 	"github.com/a-h-i/autark8s/cli/internal/printable"
 	"github.com/a-h-i/autark8s/cli/internal/topology"
 )
 
 // identity is what a host file says about which Robot server the host is.
-type identity struct {
-	Name, Address, Region string
-	Number                int // 0 when the file has none
-}
+type identity topology.Host
 
-func (h identity) onHetzner() bool { return strings.HasSuffix(h.Region, ".hetzner") }
+func (h identity) onHetzner() bool { return topology.Host(h).AtHetzner() }
 
-// resolve gives the identity in the host's file; only a host at Hetzner needs its provider_id to be a server number.
-func resolve(host string, raw []byte) (identity, error) {
-	file, err := topology.ParseHostIdentity(host, raw)
+// readIdentity reads the project host's identity; only a host at Hetzner needs its provider_id to be a server number.
+func readIdentity(p *model.Project, host string) (identity, error) {
+	h, err := p.Host(host)
 	if err != nil {
 		return identity{}, err
 	}
-	h := identity{Name: file.Name, Address: file.Address, Region: file.Region}
-	id := file.ProviderID
-	if id.IsZero() {
-		return h, nil
-	}
-	n, err := strconv.Atoi(id.Value)
-	if id.Kind == yaml.ScalarNode && (id.Tag == "!!int" || id.Tag == "!!str") && err == nil && n > 0 && !strings.HasPrefix(id.Value, "+") {
-		h.Number = n
-	} else if h.onHetzner() {
-		return identity{}, fmt.Errorf("%s: provider_id must be a positive decimal server number", h.Name)
-	}
-	return h, nil
+	stated, err := h.Read(identityFields...)
+	return identity(stated), err
 }
 
-func readIdentity(root, host string) (identity, error) {
-	raw, err := os.ReadFile(topology.HostFile(root, host))
-	if err != nil {
-		return identity{}, err
-	}
-	return resolve(host, raw)
-}
+var identityFields = []string{"region", "address", "provider_id"}
 
 // hostFile is one of the project's host files: its identity, or why it has none.
 type hostFile struct {
@@ -61,18 +37,14 @@ type hostFile struct {
 	err error
 }
 
-func hostFiles(root string) ([]hostFile, error) {
-	entries, err := os.ReadDir(topology.HostsDir(root))
-	if err != nil && !os.IsNotExist(err) {
+func hostFiles(p *model.Project) ([]hostFile, error) {
+	names, err := p.Hosts()
+	if err != nil {
 		return nil, err
 	}
-	var files []hostFile
-	for _, entry := range entries {
-		if filepath.Ext(entry.Name()) != ".yaml" {
-			continue
-		}
-		name := strings.TrimSuffix(entry.Name(), ".yaml")
-		h, err := readIdentity(root, name)
+	files := make([]hostFile, 0, len(names))
+	for _, name := range names {
+		h, err := readIdentity(p, name)
 		if err != nil {
 			err = errors.New(printable.Lines(err.Error()))
 		}
@@ -82,8 +54,8 @@ func hostFiles(root string) ([]hostFile, error) {
 }
 
 // identities refuses the project when one of its host files is refused.
-func identities(root string) ([]identity, error) {
-	files, err := hostFiles(root)
+func identities(p *model.Project) ([]identity, error) {
+	files, err := hostFiles(p)
 	if err != nil {
 		return nil, err
 	}
@@ -101,16 +73,16 @@ var errNoIPv4 = errors.New("has no IPv4 address")
 
 // is says whether s is the host's server. A recorded number must agree with the address; only at Hetzner does it point to a server by itself.
 func (h identity) is(s server) (bool, error) {
-	byAddress, byNumber := h.Address == s.IP, h.Number != 0 && h.Number == s.Number
+	byAddress, byNumber := h.Address == s.IP, h.ServerNumber != 0 && h.ServerNumber == s.Number
 	switch {
-	case byAddress && (byNumber || h.Number == 0):
+	case byAddress && (byNumber || h.ServerNumber == 0):
 		return true, nil
 	case !byAddress && !(byNumber && h.onHetzner()):
 		return false, nil
 	case s.IP == "":
 		return false, fmt.Errorf("Robot server %d for %s %w", s.Number, h.Name, errNoIPv4)
 	}
-	return false, fmt.Errorf("%s: provider_id and Robot address disagree: %d at %s does not match Robot server %d at %s", h.Name, h.Number, h.Address, s.Number, s.IP)
+	return false, fmt.Errorf("%s: provider_id and Robot address disagree: %d at %s does not match Robot server %d at %s", h.Name, h.ServerNumber, h.Address, s.Number, s.IP)
 }
 
 // match finds the host's server, or the zero server when Robot has none; with errNoIPv4 it gives the server too.
@@ -121,7 +93,7 @@ func (h identity) match(servers []server) (server, error) {
 	}
 	var numbered server
 	for _, s := range servers {
-		if h.Number == 0 || h.Number != s.Number || !h.onHetzner() {
+		if h.ServerNumber == 0 || h.ServerNumber != s.Number || !h.onHetzner() {
 			continue
 		}
 		if numbered.Number != 0 {

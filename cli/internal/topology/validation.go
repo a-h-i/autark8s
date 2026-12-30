@@ -73,6 +73,17 @@ func narrow(schema map[string]any, fields []string) {
 	delete(schema, "additionalProperties")
 }
 
+// spare leaves out the rules for the fields in a schema of an object, and still knows them.
+func spare(schema map[string]any, fields []string) {
+	properties := schema["properties"].(map[string]any)
+	for _, name := range fields {
+		properties[name] = true
+	}
+	if required, ok := schema["required"].([]any); ok {
+		schema["required"] = slices.DeleteFunc(required, func(name any) bool { return slices.Contains(fields, name.(string)) })
+	}
+}
+
 // SchemaFile reports whether a project-relative path has a topology or project schema.
 func SchemaFile(path string) bool {
 	dir := filepath.Dir(path)

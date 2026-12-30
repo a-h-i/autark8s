@@ -9,8 +9,9 @@ import (
 
 	"github.com/a-h-i/autark8s/cli/autark8s/cmd/completion"
 	"github.com/a-h-i/autark8s/cli/autark8s/cmd/flags"
+	"github.com/a-h-i/autark8s/cli/autark8s/cmd/report"
+	"github.com/a-h-i/autark8s/cli/internal/model"
 	"github.com/a-h-i/autark8s/cli/internal/prove"
-	"github.com/a-h-i/autark8s/cli/internal/topology"
 )
 
 func proveCommand() *cobra.Command {
@@ -45,15 +46,24 @@ func proveMirrorCommand() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			if err := checkHosts(env.Root(), args); err != nil {
+			p := model.Open(env.Root())
+			if err := checkDrives(p, args[0]); err != nil {
 				return err
 			}
-			if err := topology.RefusedName(env.Root(), topology.HostKind, args[0]); err != nil {
-				return err
-			}
+			report.Elsewhere(cmd.ErrOrStderr(), p)
 			return prove.Mirror(cmd.Context(), env, args[0], degraded, cmd.OutOrStdout(), cmd.ErrOrStderr())
 		},
 	}
 	cmd.Flags().StringVar(&degraded, "degraded", "", "the system drive, by its id in the host file, that was taken out")
 	return cmd
+}
+
+// checkDrives refuses a fault in what the commands on a host's mirror use of its file.
+func checkDrives(p *model.Project, name string) error {
+	host, err := p.Host(name)
+	if err != nil {
+		return err
+	}
+	_, err = host.Read("address", "storage")
+	return err
 }

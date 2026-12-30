@@ -10,15 +10,10 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
-	"maps"
-	"net/netip"
 	"os"
 	"path/filepath"
-	"slices"
 	"sort"
 	"strings"
-
-	"gopkg.in/yaml.v3"
 
 	"github.com/a-h-i/autark8s/cli/internal/yamledit"
 )
@@ -235,19 +230,16 @@ func clusterOf(path string, root *yamledit.Node) (Cluster, error) {
 	return c, nil
 }
 
-// checkEveryDocument refuses a broken document after the one that is decoded: CheckFile passes it, whatever its name says.
-func checkEveryDocument(path string, raw []byte) error {
-	if _, err := yamledit.Parse(raw); err != nil {
-		return fmt.Errorf("%s: invalid YAML%s", path, NearLine(err))
-	}
-	return nil
-}
-
 // Clusters returns the names of the clusters the topology of the project at root has, sorted.
 func Clusters(root string) ([]string, error) { return fileNames(root, ClusterFile("", "*")) }
 
-// Hosts returns the names of the hosts the topology of the project at root has, sorted.
-func Hosts(root string) ([]string, error) { return fileNames(root, HostFile("", "*")) }
+// Hosts returns the names of the hosts the topology of the project at root has, sorted; a folder that can't be read is an error.
+func Hosts(root string) ([]string, error) {
+	if _, err := os.ReadDir(HostsDir(root)); err != nil && !errors.Is(err, os.ErrNotExist) {
+		return nil, err
+	}
+	return fileNames(root, HostFile("", "*"))
+}
 
 // VSwitchNames returns the names of the vSwitches the topology of the project at root has a file for, sorted.
 func VSwitchNames(root string) ([]string, error) { return fileNames(root, VSwitchFile("", "*")) }
@@ -281,95 +273,6 @@ func ClusterIDs(root string) (map[int]string, error) {
 		ids[c.ID] = c.Name
 	}
 	return ids, nil
-}
-
-// Host is what the commands read from a host's topology file.
-type Host struct {
-	Address      string
-	CPUs         CPUs
-	VolumeGroups []string          // sorted
-	Storage      *Storage          // nil when the file has no storage block
-	DriveTypes   map[string]string // nvme, ssd or hdd, by drive id
-}
-
-// CPUs are the CPU numbers of a host's exclusive and shared pools.
-type CPUs struct {
-	Exclusive []int `yaml:"exclusive"`
-	Shared    []int `yaml:"shared"`
-}
-
-// Storage is a host's storage block.
-type Storage struct {
-	Arrays       map[string]Array  `yaml:"arrays"`
-	System       Volume            `yaml:"system"`
-	VolumeGroups map[string]Volume `yaml:"volume_groups"`
-}
-
-// Array is a RAID array over drives, by their ids.
-type Array struct {
-	RAID   string   `yaml:"raid"`
-	Drives []string `yaml:"drives"`
-}
-
-// Volume is the system's storage or a volume group, on a drive or an array.
-type Volume struct {
-	On        string `yaml:"on"`
-	Encrypted bool   `yaml:"encrypted"`
-}
-
-// CheckIPv4 refuses an address that is not an IPv4 address.
-func CheckIPv4(address string) error {
-	if addr, err := netip.ParseAddr(address); err != nil || !addr.Is4() {
-		return fmt.Errorf("address %q is not an IPv4 address", address)
-	}
-	return nil
-}
-
-// ReadHostAddress reads the address of the host in the project at root, and refuses one that is not an IPv4 address.
-func ReadHostAddress(root, host string) (string, error) {
-	h, err := ReadHost(root, host)
-	if err != nil {
-		return "", err
-	}
-	if err := CheckIPv4(h.Address); err != nil {
-		return "", fmt.Errorf("%s: %w", HostFile(root, host), err)
-	}
-	return h.Address, nil
-}
-
-// ReadHost reads the topology file of the host in the project at root.
-func ReadHost(root, host string) (Host, error) {
-	var file struct {
-		Address  string   `yaml:"address"`
-		CPUs     CPUs     `yaml:"cpus"`
-		Storage  *Storage `yaml:"storage"`
-		Hardware struct {
-			Drives []struct {
-				ID   string `yaml:"id"`
-				Type string `yaml:"type"`
-			} `yaml:"drives"`
-		} `yaml:"hardware"`
-	}
-	raw, err := ReadNamed(root, HostKind, host)
-	if errors.Is(err, os.ErrNotExist) {
-		return Host{}, NoHostFile(host)
-	} else if err != nil {
-		return Host{}, err
-	}
-	if err := yaml.Unmarshal(raw, &file); err != nil {
-		return Host{}, fmt.Errorf("%s: %w", HostFile(root, host), err)
-	}
-	if err := checkEveryDocument(HostFile(root, host), raw); err != nil {
-		return Host{}, err
-	}
-	h := Host{Address: file.Address, CPUs: file.CPUs, Storage: file.Storage, DriveTypes: make(map[string]string, len(file.Hardware.Drives))}
-	if h.Storage != nil {
-		h.VolumeGroups = slices.Sorted(maps.Keys(h.Storage.VolumeGroups))
-	}
-	for _, d := range file.Hardware.Drives {
-		h.DriveTypes[d.ID] = d.Type
-	}
-	return h, nil
 }
 
 // VSwitch is what the commands read from a vSwitch's topology file.
