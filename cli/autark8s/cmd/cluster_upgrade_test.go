@@ -73,10 +73,10 @@ case "$*" in *--dry-run*) . `+p.answers+`/dry ;; *) . `+p.answers+`/upgrade ;; e
 `)
 	stubTool(t, "kubectl", "#!/bin/sh\n. "+p.answers+"/nodes\n")
 	node := func(name, host, octet string) string {
-		return "      " + name + ": { host: " + host + ", storage_pool: vms, ip_last_octet: " + octet + " }\n"
+		return "      " + name + ": { host: " + host + ", storage_pool: vms, vcpu: 1, cpu_pool: shared, cpu_shares: 1024, memory_mib: 1024, system_disk_gib: 10, ip_last_octet: " + octet + " }\n"
 	}
 	writeFile(t, filepath.Join(p.root, "topology/clusters/small.yaml"),
-		"name: small\nid: 1\napi_hostname: api.small.example.com\nkubernetes_version: v1.37.4\nnode_pools:\n"+
+		"name: small\nid: 1\napi_hostname: api.small.example.com\nkubernetes_version: v1.37.4\nhosts: [a, b, c]\nrequirements: { data: internal }\ntalos_version: v1.15.0\nextensions: []\nnode_pools:\n"+
 			"  controlplane:\n    role: controlplane\n    nodes:\n"+node("small-cp-1", "a", "10")+node("small-cp-2", "b", "12")+node("small-cp-3", "c", "13")+
 			"  workers:\n    role: worker\n    nodes:\n"+node("small-worker-1", "a", "11"))
 	writeFile(t, filepath.Join(p.root, "talos/small/secrets.sops.yaml"), "{}\n")
@@ -480,15 +480,24 @@ func TestUpgradeWaitsForTalosctlWhenTheReaderOfItsOutputIsGone(t *testing.T) {
 	}
 }
 
-func TestUpgradeRefusesAClusterWithNoKubernetesVersion(t *testing.T) {
-	p := newUpgradeProject(t)
-	writeFile(t, filepath.Join(p.root, "topology/clusters/small.yaml"), "name: small\nid: 1\n")
-	_, err := p.upgrade(t, noTerminal())
-	if err == nil || !strings.Contains(err.Error(), "states no kubernetes_version") {
-		t.Errorf("got %v", err)
-	}
-	if got := p.calls(t); got != nil {
-		t.Errorf("talosctl ran %q", got)
+func TestUpgradeRefusesAFileWithoutAKubernetesVersionOrItsV(t *testing.T) {
+	for line, want := range map[string]string{
+		"":                             "topology/clusters/small.yaml:\n  - at '': missing property 'kubernetes_version'",
+		"kubernetes_version: 1.37.4\n": "topology/clusters/small.yaml:\n  - at '/kubernetes_version': must be a version that starts with v, for example kubernetes_version: v1.37.4",
+	} {
+		p := newUpgradeProject(t)
+		file := filepath.Join(p.root, "topology/clusters/small.yaml")
+		raw, err := os.ReadFile(file)
+		if err != nil {
+			t.Fatal(err)
+		}
+		writeFile(t, file, strings.Replace(string(raw), "kubernetes_version: v1.37.4\n", line, 1))
+		if _, err = p.upgrade(t, noTerminal()); err == nil || err.Error() != want {
+			t.Errorf("got %v, want %s", err, want)
+		}
+		if got := p.calls(t); got != nil {
+			t.Errorf("talosctl ran %q", got)
+		}
 	}
 }
 

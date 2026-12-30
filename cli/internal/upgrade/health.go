@@ -5,20 +5,18 @@
 package upgrade
 
 import (
-	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"sync"
 	"time"
-
-	"gopkg.in/yaml.v3"
 
 	"github.com/a-h-i/autark8s/cli/internal/access"
 	"github.com/a-h-i/autark8s/cli/internal/printable"
 	"github.com/a-h-i/autark8s/cli/internal/tool"
+	"github.com/a-h-i/autark8s/cli/internal/topology"
+	"github.com/a-h-i/autark8s/cli/internal/yamledit"
 )
 
 // AnswerLimit is how long each node has to answer; a test shortens it.
@@ -66,7 +64,7 @@ func EtcdHealth(ctx context.Context, env tool.Env, talosconfig string, addresses
 }
 
 // Nodes lists the cluster's nodes, with a kubeconfig it fetches into dir. No error of it repeats what a tool printed.
-func Nodes(ctx context.Context, env tool.Env, cluster, dir string) ([]KubeNode, error) {
+func Nodes(ctx context.Context, env tool.Env, cluster topology.Cluster, dir string) ([]KubeNode, error) {
 	limited, cancel := context.WithTimeout(ctx, AnswerLimit)
 	defer cancel()
 	kubeconfig, err := access.Kubeconfig(limited, env, cluster, dir, access.Once(AnswerLimit))
@@ -90,27 +88,24 @@ func unread(ctx context.Context, failed string) error {
 
 // etcdHealthy reads the Service resources `talosctl get services` printed. A service that does not run has none.
 func etcdHealthy(raw []byte) (bool, error) {
-	services, healthy := 0, false
-	for documents := yaml.NewDecoder(bytes.NewReader(raw)); ; {
+	file, err := yamledit.Parse(raw)
+	if err != nil {
+		return false, errNotServices
+	}
+	healthy := false
+	for _, document := range file.Docs() {
 		var service struct {
 			Metadata struct{ ID string }
 			Spec     struct{ Running, Healthy, Unknown *bool }
 		}
-		err := documents.Decode(&service)
-		if errors.Is(err, io.EOF) {
-			break
-		}
+		err := document.Decode(&service)
 		spec := service.Spec
 		if err != nil || service.Metadata.ID == "" || spec.Running == nil || spec.Healthy == nil || spec.Unknown == nil {
 			return false, errNotServices
 		}
-		services++
 		if service.Metadata.ID == "etcd" {
 			healthy = *spec.Running && *spec.Healthy && !*spec.Unknown
 		}
-	}
-	if services == 0 {
-		return false, errNotServices
 	}
 	return healthy, nil
 }

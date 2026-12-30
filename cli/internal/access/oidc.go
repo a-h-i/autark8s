@@ -11,16 +11,16 @@ import (
 	"os"
 	"path/filepath"
 
-	"gopkg.in/yaml.v3"
-
 	"github.com/a-h-i/autark8s/cli/internal/atomicfile"
 	"github.com/a-h-i/autark8s/cli/internal/runtimedir"
 	"github.com/a-h-i/autark8s/cli/internal/topology"
+	"github.com/a-h-i/autark8s/cli/internal/yamledit"
 )
 
 // OIDCKubeconfig writes a kubeconfig that signs in through the OpenID Connect provider of talos/oidc.yaml, with kubelogin, to
 // autark8s/<project-name>/<path-hash>/<cluster>/kubeconfig-oidc under configHome, and returns its path. It holds no secret.
-func OIDCKubeconfig(root, cluster, configHome string) (string, error) {
+func OIDCKubeconfig(root string, c topology.Cluster, configHome string) (string, error) {
+	cluster := c.Name
 	caFile := CAFile(cluster)
 	ca, err := os.ReadFile(filepath.Join(root, caFile))
 	if errors.Is(err, os.ErrNotExist) {
@@ -36,23 +36,23 @@ func OIDCKubeconfig(root, cluster, configHome string) (string, error) {
 	if err != nil && !errors.Is(err, os.ErrNotExist) {
 		return "", err
 	}
-	if err := yaml.Unmarshal(raw, &provider); err != nil {
+	file, err := yamledit.Parse(raw)
+	if err == nil {
+		err = file.Docs()[0].Decode(&provider)
+	}
+	if err != nil {
 		return "", fmt.Errorf("talos/oidc.yaml: %w", err)
 	}
 	if provider.Issuer == "" || provider.Client == "" {
 		return "", errors.New("talos/oidc.yaml names no issuer_url and client_id: the clusters accept no OIDC sign-in")
 	}
-	t, err := topology.ReadCluster(root, cluster)
-	if err != nil {
-		return "", err
-	}
 	user := "oidc-" + cluster
 	type object = map[string]any
-	out, err := yaml.Marshal(object{
+	out, err := yamledit.Marshal(object{
 		"apiVersion": "v1",
 		"kind":       "Config",
 		"clusters": []object{{"name": cluster, "cluster": object{
-			"server":                     "https://" + t.APIHostname + ":6443",
+			"server":                     "https://" + c.APIHostname + ":6443",
 			"certificate-authority-data": base64.StdEncoding.EncodeToString(ca),
 		}}},
 		"users": []object{{"name": user, "user": object{"exec": object{

@@ -9,7 +9,11 @@ package update
 
 import (
 	"bytes"
+	"errors"
 	"fmt"
+	"io/fs"
+	"os"
+	"path/filepath"
 	"strings"
 
 	"github.com/a-h-i/autark8s/cli/internal/release"
@@ -64,8 +68,11 @@ func yamlDocuments(doc []byte) ([]*yaml.Node, error) {
 	return docs, nil
 }
 
-// scanAnsible reads the platform's entry under collections in ansible/requirements.yml.
+// scanAnsible reads the platform's entry under collections in ansible/requirements.yml; a missing file has no pin.
 func (s *pinSet) scanAnsible() error {
+	if _, err := os.Lstat(filepath.Join(s.root, filepath.FromSlash(ansibleFile))); errors.Is(err, fs.ErrNotExist) {
+		return nil
+	}
 	doc, err := s.read(ansibleFile)
 	if err != nil {
 		return err

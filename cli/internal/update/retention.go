@@ -20,6 +20,7 @@ import (
 	"github.com/prometheus/common/model"
 
 	"github.com/a-h-i/autark8s/cli/internal/entail"
+	facade "github.com/a-h-i/autark8s/cli/internal/model"
 	"github.com/a-h-i/autark8s/cli/internal/project"
 	"github.com/a-h-i/autark8s/cli/internal/storepatch"
 	"github.com/a-h-i/autark8s/cli/internal/tool"
@@ -74,7 +75,7 @@ func (KeepRetention) Apply(env Env) ([]string, error) {
 	var changed []string
 	for _, file := range slices.Sorted(maps.Keys(files)) {
 		changed = append(changed, file)
-		if err := os.WriteFile(filepath.Join(env.Root, file), files[file], 0o644); err != nil {
+		if _, err := files[file].Save(); err != nil {
 			return changed, err
 		}
 	}
@@ -411,24 +412,29 @@ func (k *retentionKeeper) namePatches(s lgtmStack) {
 	}
 }
 
-// addTopology is each topology file with the periods to state in it, by its path in the project.
-func (k *retentionKeeper) addTopology() map[string][]byte {
-	files := map[string][]byte{}
+// addTopology is each cluster with the periods to state added and not saved, by its topology file's path in the project.
+func (k *retentionKeeper) addTopology() map[string]*facade.Cluster {
+	files := map[string]*facade.Cluster{}
+	p := facade.Open(k.root)
 	for cluster, own := range k.add {
-		file := path.Join("topology/clusters", cluster+".yaml")
-		raw, err := os.ReadFile(filepath.Join(k.root, file))
+		file := filepath.ToSlash(topology.ClusterFile("", cluster))
+		c, err := p.Cluster(cluster)
 		if err == nil {
-			raw, err = topology.AddRetention(raw, own)
+			err = c.AddRetention(own)
+		}
+		if err == nil {
+			err = c.Check()
 		}
 		if err != nil {
 			var lines []string
 			for _, signal := range slices.Sorted(maps.Keys(own)) {
 				lines = append(lines, signal+": "+own[signal])
 			}
-			k.unsettled(file, "%s. State the periods the platform had for %s yourself: telemetry.retention with { %s }", err, cluster, strings.Join(lines, ", "))
+			why := strings.TrimSpace(strings.TrimPrefix(err.Error(), file+":"))
+			k.unsettled(file, "%s. State the periods the platform had for %s yourself: telemetry.retention with { %s }", why, cluster, strings.Join(lines, ", "))
 			continue
 		}
-		files[file] = raw
+		files[file] = c
 	}
 	return files
 }

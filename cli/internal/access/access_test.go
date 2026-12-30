@@ -28,10 +28,11 @@ import (
 	"github.com/a-h-i/autark8s/cli/internal/secrets"
 	"github.com/a-h-i/autark8s/cli/internal/tool"
 	"github.com/a-h-i/autark8s/cli/internal/tool/tooltest"
+	"github.com/a-h-i/autark8s/cli/internal/topology"
 )
 
-const topologyFile = "name: t\nid: 7\napi_hostname: api.t.example\nnode_pools:\n  controlplane:\n    role: controlplane\n    nodes:\n" +
-	"      t-cp-2: { ip_last_octet: 11 }\n      t-cp-1: { ip_last_octet: 10 }\n"
+const topologyFile = "name: t\nid: 7\nkubernetes_version: v1.37.4\napi_hostname: api.t.example\nhosts: [h]\nrequirements: { data: internal }\ntalos_version: v1.15.0\nextensions: []\nnode_pools:\n  controlplane:\n    role: controlplane\n    nodes:\n" +
+	"      t-cp-2: { host: h, ip_last_octet: 11, vcpu: 1, cpu_pool: shared, cpu_shares: 1024, memory_mib: 1024, storage_pool: vms, system_disk_gib: 10 }\n      t-cp-1: { host: h, ip_last_octet: 10, vcpu: 1, cpu_pool: shared, cpu_shares: 1024, memory_mib: 1024, storage_pool: vms, system_disk_gib: 10 }\n"
 
 func write(t *testing.T, path, text string, mode os.FileMode) {
 	t.Helper()
@@ -190,7 +191,7 @@ func TestTheCertificateIsSignedByACAOfEitherKindTalosMakes(t *testing.T) {
 func TestTheTalosconfigIsForTheFirstControlPlaneThroughTheAPIName(t *testing.T) {
 	root, dir := t.TempDir(), t.TempDir()
 	write(t, filepath.Join(root, "topology", "clusters", "t.yaml"), topologyFile, 0o644)
-	path, err := Certificate{CA: []byte("ca"), Cert: []byte("cert"), Key: []byte("key")}.Talosconfig(root, "t", dir)
+	path, err := Certificate{CA: []byte("ca"), Cert: []byte("cert"), Key: []byte("key")}.Talosconfig(clusterT(t, root), dir)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -244,7 +245,7 @@ func TestTheKubeconfigIsFetchedAgainUntilTheAPIAnswers(t *testing.T) {
 	env := tooltest.Env(t, root)
 	dir := clusterFolder(t, env)
 	var log bytes.Buffer
-	path, err := Kubeconfig(context.Background(), env, "t", dir, Wait{Tries: 60, Log: &log})
+	path, err := Kubeconfig(context.Background(), env, clusterT(t, root), dir, Wait{Tries: 60, Log: &log})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -263,7 +264,7 @@ func TestTheKubeconfigFetchGivesUpWithWhatTheAPISaid(t *testing.T) {
 	root, count := fakeTalos(t, "1000")
 	env := tooltest.Env(t, root)
 	dir := clusterFolder(t, env)
-	_, err := Kubeconfig(context.Background(), env, "t", dir, Wait{Tries: 3, Log: &bytes.Buffer{}})
+	_, err := Kubeconfig(context.Background(), env, clusterT(t, root), dir, Wait{Tries: 3, Log: &bytes.Buffer{}})
 	if err == nil || !strings.Contains(err.Error(), "no kubeconfig for t from the API proxy") || !strings.Contains(err.Error(), "rpc error: proxy refused") {
 		t.Errorf("got %v", err)
 	}
@@ -278,7 +279,7 @@ func TestAKubeconfigFetchThatHangsEndsAtItsLimit(t *testing.T) {
 	root, _ := fakeTalos(t, "0")
 	tooltest.Stub(t, "talosctl", "exec sleep 20")
 	env := tooltest.Env(t, root)
-	_, err := Kubeconfig(context.Background(), env, "t", clusterFolder(t, env), Once(100*time.Millisecond))
+	_, err := Kubeconfig(context.Background(), env, clusterT(t, root), clusterFolder(t, env), Once(100*time.Millisecond))
 	if err == nil || !strings.HasSuffix(err.Error(), "asked 1 times: talosctl did not answer in time") {
 		t.Errorf("got %v", err)
 	}
@@ -288,7 +289,7 @@ func TestTheKubeconfigRequestNamesTheControlPlaneThatTakesIt(t *testing.T) {
 	tooltest.RuntimeDir(t)
 	root, count := fakeTalos(t, "0")
 	env := tooltest.Env(t, root)
-	if _, err := Kubeconfig(context.Background(), env, "t", clusterFolder(t, env), Wait{Tries: 1, Log: &bytes.Buffer{}}); err != nil {
+	if _, err := Kubeconfig(context.Background(), env, clusterT(t, root), clusterFolder(t, env), Wait{Tries: 1, Log: &bytes.Buffer{}}); err != nil {
 		t.Fatal(err)
 	}
 	args, _ := os.ReadFile(count + ".args")
@@ -318,7 +319,8 @@ func oidcProject(t *testing.T) string {
 }
 
 func TestTheOIDCKubeconfigSignsInWithKubelogin(t *testing.T) {
-	path, err := OIDCKubeconfig(oidcProject(t), "t", t.TempDir())
+	root := oidcProject(t)
+	path, err := OIDCKubeconfig(root, clusterT(t, root), t.TempDir())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -365,11 +367,11 @@ func TestTheOIDCKubeconfigSignsInWithKubelogin(t *testing.T) {
 func TestTheOIDCKubeconfigNamesWhatIsMissing(t *testing.T) {
 	root := oidcProject(t)
 	write(t, filepath.Join(root, "talos", "oidc.yaml"), "issuer_url: \"\"\nclient_id: \"\"\n", 0o644)
-	if _, err := OIDCKubeconfig(root, "t", t.TempDir()); err == nil || !strings.Contains(err.Error(), "talos/oidc.yaml names no issuer_url and client_id") {
+	if _, err := OIDCKubeconfig(root, clusterT(t, root), t.TempDir()); err == nil || !strings.Contains(err.Error(), "talos/oidc.yaml names no issuer_url and client_id") {
 		t.Errorf("no issuer: %v", err)
 	}
 	os.Remove(filepath.Join(root, "talos", "t", "kubernetes-ca.crt"))
-	if _, err := OIDCKubeconfig(root, "t", t.TempDir()); err == nil || !strings.Contains(err.Error(), "talos/t/kubernetes-ca.crt") {
+	if _, err := OIDCKubeconfig(root, clusterT(t, root), t.TempDir()); err == nil || !strings.Contains(err.Error(), "talos/t/kubernetes-ca.crt") {
 		t.Errorf("no CA: %v", err)
 	}
 }
@@ -386,4 +388,14 @@ func TestTheKubernetesCAIsTheBundlesCertificateByteForByte(t *testing.T) {
 			t.Errorf("sops printed %q: %q, %v", printed, ca, err)
 		}
 	}
+}
+
+// clusterT is the project's cluster t.
+func clusterT(t *testing.T, root string) topology.Cluster {
+	t.Helper()
+	c, err := topology.ReadCluster(root, "t")
+	if err != nil {
+		t.Fatal(err)
+	}
+	return c
 }

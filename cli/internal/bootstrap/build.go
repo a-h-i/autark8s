@@ -16,8 +16,6 @@ import (
 	"slices"
 	"strings"
 
-	"gopkg.in/yaml.v3"
-
 	"github.com/a-h-i/autark8s/cli/internal/gitrepo"
 	"github.com/a-h-i/autark8s/cli/internal/platform"
 	"github.com/a-h-i/autark8s/cli/internal/project"
@@ -65,14 +63,10 @@ type Bootstrap struct {
 }
 
 // Build reads and builds everything the phases need, in the private folder work. It reaches no cluster, and decrypts nothing.
-func Build(ctx context.Context, env tool.Env, github release.GitHub, cluster string, phases []Phase, work string) (*Bootstrap, error) {
-	b := &Bootstrap{env: env, cluster: cluster, phases: phases}
+func Build(ctx context.Context, env tool.Env, github release.GitHub, c topology.Cluster, phases []Phase, work string) (*Bootstrap, error) {
+	cluster := c.Name
+	b := &Bootstrap{env: env, cluster: cluster, phases: phases, nodes: len(c.Nodes)}
 	root := env.Root()
-	topo, err := topology.ReadCluster(root, cluster)
-	if err != nil {
-		return nil, err
-	}
-	b.nodes = len(topo.Nodes)
 	for _, rel := range []string{"kustomization.yaml", "cluster-vars.yaml", "controllers/cilium/values.yaml"} {
 		rel = filepath.Join("kubernetes", cluster, rel)
 		if _, err := os.Stat(filepath.Join(root, rel)); err != nil {
@@ -130,11 +124,11 @@ func (b *Bootstrap) readRepo() error {
 
 func (b *Bootstrap) buildCilium(kubernetes string) error {
 	folder := filepath.Join(kubernetes, "autark8s", "controllers", "cilium")
-	docs, err := yamledit.Read(filepath.Join(folder, "helmrelease.yaml"))
+	docs, err := documents(filepath.Join(folder, "helmrelease.yaml"))
 	if err != nil {
 		return err
 	}
-	if b.ciliumVersion = scalar(docs[0], "spec", "chart", "spec", "version"); b.ciliumVersion == "" {
+	if b.ciliumVersion, _ = docs[0].Get("spec", "chart", "spec", "version").Text(); b.ciliumVersion == "" {
 		return errors.New("the platform's Cilium HelmRelease names no chart version")
 	}
 	b.ciliumValues = []string{filepath.Join(folder, "values.yaml"), filepath.Join(kubernetes, b.cluster, "controllers", "cilium", "values.yaml")}
@@ -161,7 +155,7 @@ func (b *Bootstrap) buildFlux(ctx context.Context, kubernetes string, vars []str
 	if err != nil {
 		return err
 	}
-	kustomization, err := yaml.Marshal(map[string]any{
+	kustomization, err := yamledit.Marshal(map[string]any{
 		"apiVersion": "kustomize.config.k8s.io/v1beta1", "kind": "Kustomization",
 		"resources": []string{"../autark8s/cluster"}, "components": components,
 	})
@@ -175,23 +169,29 @@ func (b *Bootstrap) buildFlux(ctx context.Context, kubernetes string, vars []str
 	if err != nil {
 		return err
 	}
-	docs, err := yamledit.Decode(built)
+	file, err := yamledit.Parse(built)
 	if err != nil {
 		return err
 	}
-	for _, d := range docs {
-		switch scalar(d, "kind") + " " + scalar(d, "metadata", "name") {
+	for _, d := range file.Docs() {
+		kind, _ := d.Get("kind").Text()
+		name, _ := d.Get("metadata", "name").Text()
+		switch kind + " " + name {
 		case "FluxInstance flux":
-			if b.instance, err = yaml.Marshal(d); err != nil {
+			var instance any
+			if err := d.Decode(&instance); err != nil {
 				return err
 			}
-			b.syncRef = scalar(d, "spec", "sync", "ref")
-			if url := scalar(d, "spec", "sync", "url"); url != b.Repo.URL.String() {
+			if b.instance, err = yamledit.Marshal(instance); err != nil {
+				return err
+			}
+			b.syncRef, _ = d.Get("spec", "sync", "ref").Text()
+			if url, _ := d.Get("spec", "sync", "url").Text(); url != b.Repo.URL.String() {
 				return fmt.Errorf("kubernetes/settings/repo-vars.yaml makes Flux sync from %s, and repo.url in %s is %s: run `autark8s cluster sync %s --files-only`, then commit and push", url, project.File, b.Repo.URL, b.cluster)
 			}
 		case "ResourceSet flux-operator":
-			if inputs := yamledit.Get(yamledit.Get(d.Content[0], "spec"), "inputs"); inputs != nil && len(inputs.Content) > 0 {
-				b.operatorVersion = yamledit.Scalar(inputs.Content[0], "version")
+			if inputs := d.Get("spec", "inputs").Items(); len(inputs) > 0 {
+				b.operatorVersion, _ = inputs[0].Get("version").Text()
 			}
 		}
 	}
@@ -226,14 +226,14 @@ func substitutions(root, cluster string) ([]string, error) {
 	var vars []string
 	for _, file := range append([]string{filepath.Join("kubernetes", cluster, "cluster-vars.yaml")}, files...) {
 		file = filepath.Join(root, file)
-		raw, err := os.ReadFile(file)
+		docs, err := documents(file)
 		if err != nil {
 			return nil, err
 		}
 		var m struct {
 			Data map[string]string `yaml:"data"`
 		}
-		if err := yaml.Unmarshal(raw, &m); err != nil {
+		if err := docs[0].Decode(&m); err != nil {
 			return nil, fmt.Errorf("%s: %w", file, err)
 		}
 		for k, v := range m.Data {
@@ -245,36 +245,32 @@ func substitutions(root, cluster string) ([]string, error) {
 
 // fluxComponents are the Components of the platform's cluster/ folder that a cluster's entry file lists.
 func fluxComponents(entry string) ([]string, error) {
-	raw, err := os.ReadFile(entry)
+	docs, err := documents(entry)
 	if err != nil {
 		return nil, err
 	}
-	docs, err := yamledit.Decode(raw)
-	if err != nil {
-		return nil, fmt.Errorf("%s: %w", entry, err)
-	}
 	paths := []string{}
 	for _, d := range docs {
-		if scalar(d, "kind") != "Kustomization" {
+		if kind, _ := d.Get("kind").Text(); kind != "Kustomization" {
 			continue
 		}
-		if list := yamledit.Get(yamledit.Get(d.Content[0], "spec"), "components"); list != nil {
-			for _, c := range list.Content {
-				paths = append(paths, "../autark8s/cluster/"+c.Value)
-			}
+		for _, item := range d.Get("spec", "components").Items() {
+			component, _ := item.Text()
+			paths = append(paths, "../autark8s/cluster/"+component)
 		}
 	}
 	return paths, nil
 }
 
-// scalar is the text at path in a document, or empty.
-func scalar(doc *yaml.Node, path ...string) string {
-	if len(doc.Content) == 0 {
-		return ""
+// documents is the content of each document of the YAML file at path.
+func documents(path string) ([]*yamledit.Node, error) {
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		return nil, err
 	}
-	at := doc.Content[0]
-	for _, key := range path[:len(path)-1] {
-		at = yamledit.Get(at, key)
+	file, err := yamledit.Parse(raw)
+	if err != nil {
+		return nil, fmt.Errorf("%s: %w", path, err)
 	}
-	return yamledit.Scalar(at, path[len(path)-1])
+	return file.Docs(), nil
 }

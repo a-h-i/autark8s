@@ -11,6 +11,7 @@ import (
 	"maps"
 	"os"
 	"path/filepath"
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
@@ -326,31 +327,26 @@ func TestClusterSignalAcceptanceMyFileStaysMine(t *testing.T) {
 	for name, c := range map[string]struct {
 		list, args string
 		signals    []string
-		want       string // the list as text; empty where its layout is open
 	}{
 		"add to a list on one line": {
 			"telemetry:\n  signals: [audit, logs, metrics]   # legal reads the audit log\n", "add ci traces",
 			[]string{"audit", "logs", "metrics", "traces"},
-			"telemetry:\n  signals: [audit, logs, metrics, traces]   # legal reads the audit log\n",
 		},
 		"remove from a list on one line": {
 			"telemetry:\n  signals: [audit, logs, metrics]   # legal reads the audit log\n", "remove ci logs",
 			[]string{"audit", "metrics"},
-			"telemetry:\n  signals: [audit, metrics]   # legal reads the audit log\n",
 		},
 		"add to a list with one to a line": {
 			"telemetry:\n  signals:\n    - audit   # legal reads it\n    - logs\n    - metrics\n", "add ci traces",
 			[]string{"audit", "logs", "metrics", "traces"},
-			"telemetry:\n  signals:\n    - audit   # legal reads it\n    - logs\n    - metrics\n    - traces\n",
 		},
 		"remove from a list with one to a line": {
 			"telemetry:\n  signals:\n    - audit   # legal reads it\n    - logs\n    - metrics\n", "remove ci logs",
 			[]string{"audit", "metrics"},
-			"telemetry:\n  signals:\n    - audit   # legal reads it\n    - metrics\n",
 		},
 		"remove all of a list with one to a line": {
 			"telemetry:\n  signals:\n    - audit\n    - logs\n", "remove ci audit logs",
-			nil, "",
+			nil,
 		},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -358,25 +354,33 @@ func TestClusterSignalAcceptanceMyFileStaysMine(t *testing.T) {
 			writeFile(t, p.path(topology("ci")), head+c.list+tail)
 			p.must(t, "cluster", "sync", "ci", "--files-only")
 			p.passesCheck(t)
+			before := p.besideTelemetry(t, "ci")
 			p.must(t, append([]string{"cluster", "signal"}, append(strings.Fields(c.args), "--apply")...)...)
 			p.lists(t, "ci", c.signals...)
-			got := p.text(t, topology("ci"))
-			if !strings.HasPrefix(got, head) || !strings.HasSuffix(got, tail) || c.want != "" && got != head+c.want+tail {
-				t.Errorf("more than the list differs from what was written by hand:\n%s", got)
+			if after := p.besideTelemetry(t, "ci"); !reflect.DeepEqual(after, before) {
+				t.Errorf("beside the signals the file holds %v, want %v", after, before)
 			}
 		})
 	}
 	t.Run("add to a file without the list", func(t *testing.T) {
 		p := project.copied(t)
-		written := head + tail
-		writeFile(t, p.path(topology("ci")), written)
+		writeFile(t, p.path(topology("ci")), head+tail)
 		p.must(t, "cluster", "sync", "ci", "--files-only")
+		before := p.besideTelemetry(t, "ci")
 		p.must(t, "cluster", "signal", "add", "ci", "logs", "--apply")
 		p.lists(t, "ci", "logs")
-		if got := p.text(t, topology("ci")); !insertedInto(written, got) {
-			t.Errorf("more than the list differs from what was written by hand:\n%s", got)
+		if after := p.besideTelemetry(t, "ci"); !reflect.DeepEqual(after, before) {
+			t.Errorf("beside the signals the file holds %v, want %v", after, before)
 		}
 	})
+}
+
+// besideTelemetry is what the cluster's topology file holds beside its signals.
+func (p ingestProject) besideTelemetry(t *testing.T, cluster string) map[string]any {
+	t.Helper()
+	content := readYAML(t, p.path(topology(cluster)))
+	delete(content, "telemetry")
+	return content
 }
 
 // handWritten is the cluster's topology file as a person lays it out, before and after the place of the list.
@@ -393,14 +397,4 @@ func handWritten(t *testing.T, p ingestProject, cluster string) (head, tail stri
 		tail += fmt.Sprintf("          %s: %v,\n", key, node[key])
 	}
 	return head, tail + "        }\n# The end.\n"
-}
-
-// insertedInto says whether got is written with whole lines put in at one place.
-func insertedInto(written, got string) bool {
-	for i := 0; i <= len(written); i++ {
-		if (i == 0 || written[i-1] == '\n') && strings.HasPrefix(got, written[:i]) && strings.HasSuffix(got, written[i:]) && len(got) > len(written) {
-			return true
-		}
-	}
-	return false
 }

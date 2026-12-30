@@ -34,8 +34,8 @@ new_network() {
   }
   net=10.32.$id
   id=$id yq -i '.id = env(id) |
-    .node_pools.controlplane.nodes.small-cp-2 = {"host": "small-host", "ip_last_octet": 12} |
-    .node_pools.controlplane.nodes.small-cp-3 = {"host": "small-host", "ip_last_octet": 13}' \
+    .node_pools.controlplane.nodes.small-cp-2 = (.node_pools.controlplane.nodes.small-cp-1 * {"ip_last_octet": 12}) |
+    .node_pools.controlplane.nodes.small-cp-3 = (.node_pools.controlplane.nodes.small-cp-1 * {"ip_last_octet": 13})' \
     "$project/topology/clusters/small.yaml"
 }
 

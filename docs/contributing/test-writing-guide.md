@@ -195,7 +195,7 @@ The forms that work with both:
 
 ## 5. Go tests
 
-The CLI, the dev platform and ADI are tested with `go test`, a task for each area: `mise run unit:<area>`, with line coverage.
+The CLI, the dev platform and ADI are tested with `go test`, a task for each area: `mise run unit:<area>`, with line coverage. The CLI's tests also run under Go's race detector each night (`mise run unit:cli-race`), so a test of code that goroutines share calls it from more than one.
 
 - **A unit test may test a package's internals directly,** helpers included, to verify their behaviour. A test of what a command or step does goes through the package's interface, so it survives a refactor.
 - **A call that a test replaces goes through a package variable of function type, or an interface,** as `goos` and `volumes` do in [runtimedir.go](../../cli/internal/runtimedir/runtimedir.go). The test sets it and puts it back in a cleanup. Its replacement must have the same signature, so a change to the contract breaks the test's build.

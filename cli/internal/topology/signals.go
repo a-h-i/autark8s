@@ -8,10 +8,6 @@ import (
 	"fmt"
 	"slices"
 	"strings"
-
-	"gopkg.in/yaml.v3"
-
-	"github.com/a-h-i/autark8s/cli/internal/yamledit"
 )
 
 // signals are what a cluster's Alloy can send, in the order the generated files list them.
@@ -22,7 +18,7 @@ func SignalNames() []string { return slices.Clone(signals) }
 
 // StatesSignals says whether the cluster's topology file has telemetry.signals, an empty list included.
 func (c Cluster) StatesSignals() bool {
-	return yamledit.Key(yamledit.Deref(c.telemetry), "signals") != nil
+	return c.telemetry != nil && c.telemetry.Get("signals").Exists()
 }
 
 // Signals are what the cluster sends to the project's ingest: telemetry.signals of its topology file, and none without it. It
@@ -34,27 +30,40 @@ func (c Cluster) Signals() ([]string, error) {
 	refuse := func(what string) ([]string, error) {
 		return nil, fmt.Errorf("%s: %s; the signals are %s", c.path, what, strings.Join(signals, ", "))
 	}
-	node := yamledit.Deref(c.telemetry)
-	others := len(node.Content) / 2
-	if yamledit.Key(node, "retention") != nil {
-		if others--; others == 0 {
+	var stated map[string]any
+	if err := c.telemetry.Decode(&stated); err != nil {
+		stated = nil
+	}
+	if _, both := stated["retention"]; both {
+		delete(stated, "retention")
+		if len(stated) == 0 {
 			return nil, nil
 		}
 	}
-	list := yamledit.Deref(yamledit.Get(node, "signals"))
-	if list == nil || list.Kind != yaml.SequenceNode || others != 1 {
+	list, isList := stated["signals"].([]any)
+	if !isList || len(stated) != 1 {
 		return refuse("telemetry must be a mapping with a list of signals, retention or both, as {signals: [metrics, logs]}")
 	}
-	stated := map[string]bool{}
-	for _, n := range list.Content {
-		n = yamledit.Deref(n)
-		if n.Kind != yaml.ScalarNode || !slices.Contains(signals, n.Value) {
-			return refuse(fmt.Sprintf("telemetry.signals: %q is no signal", n.Value))
+	sent := map[string]bool{}
+	for _, item := range list {
+		name, _ := item.(string)
+		if !slices.Contains(signals, name) {
+			return refuse(fmt.Sprintf("telemetry.signals: %q is no signal", fmt.Sprint(item)))
 		}
-		if stated[n.Value] {
-			return refuse(fmt.Sprintf("telemetry.signals lists %s twice", n.Value))
+		if sent[name] {
+			return refuse(fmt.Sprintf("telemetry.signals lists %s twice", name))
 		}
-		stated[n.Value] = true
+		sent[name] = true
 	}
-	return slices.DeleteFunc(slices.Clone(signals), func(s string) bool { return !stated[s] }), nil
+	return slices.DeleteFunc(slices.Clone(signals), func(s string) bool { return !sent[s] }), nil
+}
+
+// CheckSignals refuses a name that is no signal.
+func CheckSignals(names []string) error {
+	for _, n := range names {
+		if !slices.Contains(signals, n) {
+			return fmt.Errorf("%q is no signal; the signals are %s", n, strings.Join(signals, ", "))
+		}
+	}
+	return nil
 }

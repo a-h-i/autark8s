@@ -73,7 +73,8 @@ func CheckIngestName(name string) error {
 	return &NameError{fmt.Sprintf("%q can't be the ingest: its default address starts with the cluster's name, and a part of a host name has at most 63 characters and ends in a letter or a digit", name)}
 }
 
-// CheckFile refuses a bad file name, and then a `name` in raw that is not the file's. A file that is no YAML passes.
+// CheckFile refuses a bad file name, then a `name` in raw that is not the file's, and then a value with
+// a tag such as !!binary. A file that is no YAML passes.
 func CheckFile(kind Kind, name string, raw []byte) error {
 	if err := CheckName(kind, name); err != nil {
 		return err
@@ -101,6 +102,9 @@ func CheckFile(kind Kind, name string, raw []byte) error {
 		return &NameError{fmt.Sprintf("%s: name is not a string, but the file is %s.yaml: correct the one that is wrong", path, name)}
 	case said != name:
 		return &NameError{fmt.Sprintf("%s: name is %s, but the file is %s.yaml: correct the one that is wrong", path, Printable(said), name)}
+	}
+	if line := file.OtherTag(); line > 0 {
+		return fmt.Errorf("%s: line %d: a value has a tag such as !!binary: write it as plain text", path, line)
 	}
 	return nil
 }

@@ -19,6 +19,7 @@ import (
 	"github.com/a-h-i/autark8s/cli/autark8s/cmd/interact"
 	"github.com/a-h-i/autark8s/cli/autark8s/cmd/tofu"
 	"github.com/a-h-i/autark8s/cli/internal/access"
+	"github.com/a-h-i/autark8s/cli/internal/model"
 	"github.com/a-h-i/autark8s/cli/internal/runtimedir"
 	"github.com/a-h-i/autark8s/cli/internal/tool"
 	"github.com/a-h-i/autark8s/cli/internal/topology"
@@ -43,6 +44,36 @@ func open(cmd *cobra.Command, cluster string) (tool.Env, error) {
 		return tool.Env{}, err
 	}
 	return tool.For(root)
+}
+
+// reaching are the fields of a topology file that say how to reach the cluster.
+var reaching = []string{"id", "api_hostname", "node_pools"}
+
+// take returns the environment of the command's project, and what the named fields of the cluster's topology file state.
+func take(cmd *cobra.Command, cluster string, fields ...string) (tool.Env, topology.Cluster, error) {
+	root, err := flags.ProjectRoot(cmd)
+	if err != nil {
+		return tool.Env{}, topology.Cluster{}, err
+	}
+	p := model.Open(root)
+	c, err := p.Cluster(cluster)
+	if err != nil {
+		return tool.Env{}, topology.Cluster{}, err
+	}
+	stated, err := c.Read(fields...)
+	if err != nil {
+		return tool.Env{}, topology.Cluster{}, err
+	}
+	warn(cmd, p)
+	env, err := tool.For(root)
+	return env, stated, err
+}
+
+// warn says on stderr what is wrong in the files the command read and does not use.
+func warn(cmd *cobra.Command, p *model.Project) {
+	if warning := p.Elsewhere(); warning != "" {
+		fmt.Fprintln(cmd.ErrOrStderr(), warning)
+	}
 }
 
 // OnFailure is the annotation of the line a command prints on stdout when it fails.
@@ -70,7 +101,7 @@ func talosconfigCommand() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			env, err := open(cmd, cluster)
+			env, stated, err := take(cmd, cluster, reaching...)
 			if err != nil {
 				return err
 			}
@@ -82,7 +113,7 @@ func talosconfigCommand() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			path, err := certificate.Talosconfig(env.Root(), cluster, dir)
+			path, err := certificate.Talosconfig(stated, dir)
 			if err != nil {
 				return err
 			}
@@ -147,7 +178,11 @@ func kubeconfigCommand() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			env, err := open(cmd, cluster)
+			fields := reaching
+			if oidc {
+				fields = []string{"api_hostname"}
+			}
+			env, stated, err := take(cmd, cluster, fields...)
 			if err != nil {
 				return err
 			}
@@ -157,7 +192,7 @@ func kubeconfigCommand() *cobra.Command {
 				if err != nil {
 					return err
 				}
-				path, err = access.OIDCKubeconfig(env.Root(), cluster, home)
+				path, err = access.OIDCKubeconfig(env.Root(), stated, home)
 				if err != nil {
 					return err
 				}
@@ -166,7 +201,7 @@ func kubeconfigCommand() *cobra.Command {
 				if err != nil {
 					return err
 				}
-				path, err = access.Kubeconfig(cmd.Context(), env, cluster, dir, proxyWait(cmd.ErrOrStderr()))
+				path, err = access.Kubeconfig(cmd.Context(), env, stated, dir, proxyWait(cmd.ErrOrStderr()))
 				if err != nil {
 					return err
 				}

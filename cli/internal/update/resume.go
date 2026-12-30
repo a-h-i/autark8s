@@ -151,6 +151,11 @@ func (o Options) continueState(st *state) error {
 			return err
 		}
 	} else {
+		written, err := restoreRequirements(o.env(st, p.Version))
+		st.Pending.Changed = unionOf(st.Pending.Changed, written)
+		if err != nil {
+			return o.failed(st, p.Version, err, nil)
+		}
 		if stopped, err := o.continueSteps(st, p.Version); err != nil {
 			return o.failed(st, p.Version, err, stopped)
 		} else if len(stopped) > 0 {

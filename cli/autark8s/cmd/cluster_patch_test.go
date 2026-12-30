@@ -16,7 +16,7 @@ func TestPatchAddWritesThePatchWhereItsFlagsSay(t *testing.T) {
 		t.Fatal(err)
 	}
 	writeFile(t, filepath.Join(root, "topology", "clusters", "ci.yaml"),
-		"name: ci\nnode_pools:\n  runners:\n    role: worker\n    nodes:\n      ci-1: { host: a, ip_last_octet: 10 }\n")
+		"name: ci\nid: 1\nkubernetes_version: v1.37.4\napi_hostname: api.ci.example.com\nhosts: [a]\nrequirements: { data: internal }\ntalos_version: v1.15.0\nextensions: []\nnode_pools:\n  runners:\n    role: worker\n    nodes:\n      ci-1: { host: a, ip_last_octet: 10, vcpu: 1, cpu_pool: shared, cpu_shares: 1024, memory_mib: 1024, storage_pool: vms, system_disk_gib: 10 }\n")
 	for want, args := range map[string][]string{
 		"all/sysctls.yaml":        {"sysctls"},
 		"worker/kubelet.yaml":     {"kubelet", "--role", "worker"},

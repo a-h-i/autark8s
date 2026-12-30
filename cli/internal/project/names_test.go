@@ -42,7 +42,7 @@ func TestAddLGTMRefusesAWrongNameInAnyClusterBeforeItsFirstWrite(t *testing.T) {
 		t.Fatal(err)
 	}
 	before := tree(t, root)
-	_, err := AddComponent(root, "a", "app:lgtm")
+	_, err := addComponent(root, "a", "app:lgtm")
 	if want := "topology/clusters/old.yaml: name is other, but the file is old.yaml: correct the one that is wrong"; err == nil || err.Error() != want {
 		t.Errorf("got %v, want %s", err, want)
 	}

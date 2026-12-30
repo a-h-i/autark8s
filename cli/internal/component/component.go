@@ -13,6 +13,7 @@ import (
 	"text/template"
 
 	"github.com/a-h-i/autark8s/cli/internal/kustomization"
+	"github.com/a-h-i/autark8s/cli/internal/topology"
 )
 
 // Component is an optional part of the platform a cluster can add.
@@ -21,8 +22,10 @@ type Component struct {
 	Name string
 	// Summary says what it is, in one line.
 	Summary string
+	// Reads are the top-level fields of the cluster's topology file that Requires judges.
+	Reads []string
 	// Requires refuses a cluster the component cannot work on.
-	Requires func(root, cluster string) error
+	Requires func(topology.Cluster) error
 	// Entries are what it adds to the cluster's kustomization.yaml of each layer: controllers, configs or apps.
 	Entries map[string][]kustomization.Entry
 	// Flux are the components of the platform's cluster base that the cluster's entry lists, as
