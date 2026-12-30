@@ -186,19 +186,22 @@ func runPlay(cmd *cobra.Command, session *interact.Session, v playVerb, env tool
 		run.Yes = v.install && !check
 		if !check && (v.install || makesPassword) {
 			run.BeforeRun = func() error {
-				if err := writePassword(cmd.Context(), out, env, password); err != nil || !v.install {
+				if !v.install {
+					return writeSecrets(cmd.Context(), out, env, password)
+				}
+				passphrases, err := entail.ForPassphrases(root, true, hosts...)
+				if err != nil {
 					return err
 				}
-				var err error
-				written, err = newPassphrases(cmd.Context(), out, env, hosts)
-				return err
+				written = passphrases.Paths()
+				return writeSecrets(cmd.Context(), out, env, password, passphrases)
 			}
 		}
 		if err := ansible.Run(cmd.Context(), env, run, out, cmd.ErrOrStderr()); err != nil {
 			return err
 		}
 		for _, path := range written {
-			fmt.Fprintf(out, "commit %s: git's history is the only copy of the passphrase it replaced\n", report.Path(root, path))
+			fmt.Fprintf(out, "commit %s: git's history is the only copy of the passphrase it replaced\n", path)
 		}
 		return nil
 	}
@@ -260,18 +263,21 @@ func asksForNoChange(args []string) bool {
 	})
 }
 
-// writePassword makes the hosts' password and brings it into the ingest's list; an empty plan writes nothing.
-func writePassword(ctx context.Context, w io.Writer, env tool.Env, password entail.Plan) error {
-	if len(password.Changes) == 0 {
-		return nil
-	}
-	if err := report.Save(ctx, w, env, password); err != nil {
+// writeSecrets makes the hosts' password, with its line in the ingest's list, and the secrets of the others, once all are encrypted.
+func writeSecrets(ctx context.Context, w io.Writer, env tool.Env, password entail.Plan, others ...entail.Plan) error {
+	all, err := entail.Join(password, others...)
+	if err != nil {
 		return err
 	}
-	if len(password.Changes) > 1 {
-		fmt.Fprintln(w, "commit and push these files: Flux gives the ingest its list of users")
-	} else {
-		fmt.Fprintln(w, "commit and push this file")
+	if err := report.Save(ctx, w, env, all); err != nil {
+		return err
+	}
+	switch len(password.Changes) {
+	case 0:
+	case 1:
+		fmt.Fprintf(w, "commit and push %s\n", password.Changes[0].Path)
+	default:
+		fmt.Fprintf(w, "commit and push %s: Flux gives the ingest its list of users\n", strings.Join(password.Paths(), " and "))
 	}
 	return nil
 }
@@ -280,7 +286,7 @@ func writePassword(ctx context.Context, w io.Writer, env tool.Env, password enta
 func planPassphrases(w io.Writer, root string, hosts []string) ([]string, error) {
 	var made []string
 	for _, h := range hosts {
-		planned, err := project.PlanNewPassphrase(root, h)
+		planned, err := project.PlanPassphrase(root, h, true)
 		if err != nil {
 			return nil, err
 		}
@@ -296,18 +302,4 @@ func planPassphrases(w io.Writer, root string, hosts []string) ([]string, error)
 		made = append(made, h)
 	}
 	return made, nil
-}
-
-// newPassphrases gives each host a new passphrase and returns the files it wrote.
-func newPassphrases(ctx context.Context, w io.Writer, env tool.Env, hosts []string) ([]string, error) {
-	var written []string
-	for _, h := range hosts {
-		made, err := project.NewPassphrase(ctx, env, h)
-		if err != nil {
-			return written, err
-		}
-		report.Passphrase(w, env.Root(), made)
-		written = append(written, made.Path)
-	}
-	return written, nil
 }

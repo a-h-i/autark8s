@@ -7,6 +7,7 @@ package repo
 
 import (
 	"fmt"
+	"path/filepath"
 
 	"github.com/spf13/cobra"
 
@@ -50,10 +51,18 @@ func showKeys(cmd *cobra.Command, title string, keys []gitrepo.Key) {
 
 // write makes repo of the project file r, with the settings file rendered from it, once the person agrees.
 func write(cmd *cobra.Command, session *interact.Session, p *model.Project, root string, settings *model.Settings, r project.Repo) error {
-	if err := entail.CheckRepoVars(root); err != nil {
+	files, err := entail.ForRepo(root, r)
+	if err != nil {
 		return err
 	}
 	if err := settings.SetRepo(r); err != nil {
+		return err
+	}
+	if err := files.Check(filepath.Join(root, project.File)); err != nil {
+		return err
+	}
+	env, err := tool.For(root)
+	if err != nil {
 		return err
 	}
 	report.Elsewhere(cmd.ErrOrStderr(), p)
@@ -65,13 +74,5 @@ func write(cmd *cobra.Command, session *interact.Session, p *model.Project, root
 		return err
 	}
 	fmt.Fprintf(cmd.OutOrStdout(), "changed %s\n", project.File)
-	files, err := entail.ForRepo(root, r)
-	if err != nil {
-		return err
-	}
-	env, err := tool.For(root)
-	if err != nil {
-		return err
-	}
 	return report.Save(cmd.Context(), cmd.OutOrStdout(), env, files)
 }

@@ -85,7 +85,7 @@ func writeTSIG(t *testing.T, root string, env tool.Env, providers ...string) []s
 	for _, c := range keys.changes() {
 		paths = append(paths, c.Path)
 	}
-	if err := (Plan{tsig: []tsig{keys}}).WriteSecrets(context.Background(), env); err != nil {
+	if _, err := (Plan{tsig: []tsig{keys}}).WriteSecrets(context.Background(), env); err != nil {
 		t.Fatal(err)
 	}
 	return paths
@@ -187,7 +187,7 @@ func TestCopyingAKeyWithoutTheAgeKeySaysWhatToDo(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	err = Plan{tsig: []tsig{keys}}.WriteSecrets(context.Background(), env)
+	_, err = Plan{tsig: []tsig{keys}}.WriteSecrets(context.Background(), env)
 	if err == nil || !strings.Contains(err.Error(), "copy main's TSIG key from "+controllersTSIG+" into "+configsTSIG+": ") || !strings.Contains(err.Error(), "if your age key is missing, run again with it, or delete both files for new keys") {
 		t.Fatalf("got %v", err)
 	}

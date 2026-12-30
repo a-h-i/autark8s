@@ -506,3 +506,49 @@ func TestAHostWhoseFileIsALinkToNothingIsRefusedAlsoWithAnInventoryOfThePersonsO
 		t.Errorf("ran %q", playbookRuns(t, runs))
 	}
 }
+
+func TestHostInstallThatCannotMakeOnePassphraseMakesNoneAndDoesNotRun(t *testing.T) {
+	root, runs := hostProject(t, "a", "b")
+	stubTool(t, "sops", "#!/bin/sh\ncat >/dev/null\ncase \"$*\" in *host_vars/b.sops.yaml*) echo 'no key' >&2; exit 1;; esac\nprintf 'luks_passphrase: ENC[stub]\\n'\n")
+	out, err := runIn(t, noTerminal(), "--project", root, "host", "install", "a", "b", "--apply")
+	if err == nil || !strings.Contains(err.Error(), "encrypt ansible/inventory/host_vars/b.sops.yaml: sops: no key") {
+		t.Fatalf("got %v\n%s", err, out)
+	}
+	if made, _ := filepath.Glob(filepath.Join(root, "ansible", "inventory", "host_vars", "*")); len(made) != 0 {
+		t.Errorf("made %q", made)
+	}
+	if _, err := os.Stat(runs); err == nil {
+		t.Errorf("ran %q", playbookRuns(t, runs))
+	}
+}
+
+func TestHostInstallNamesThePassphrasesItReplacedBeforeTheLastFailed(t *testing.T) {
+	if os.Getuid() == 0 {
+		t.Skip("root writes in a folder that takes no writes")
+	}
+	root, runs := hostProject(t, "a", "b")
+	vars, other := filepath.Join(root, "ansible", "inventory", "host_vars"), t.TempDir()
+	writeFile(t, filepath.Join(vars, "a.sops.yaml"), "luks_passphrase: ENC[old]\n")
+	writeFile(t, filepath.Join(other, "b.sops.yaml"), "luks_passphrase: ENC[old]\n")
+	if err := os.Symlink(filepath.Join(other, "b.sops.yaml"), filepath.Join(vars, "b.sops.yaml")); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { os.Chmod(other, 0o700) })
+	// The folder of b's file takes no more writes once its new text is ready.
+	stubTool(t, "sops", "#!/bin/sh\ncat >/dev/null\nprintf 'luks_passphrase: ENC[new]\\n' >\"$5\"\ncase \"$5\" in *b.sops.yaml) chmod 500 "+other+" ;; esac\n")
+	out, err := runIn(t, noTerminal(), "--project", root, "host", "install", "a", "b", "--apply")
+	if err == nil || !strings.Contains(err.Error(), "b.sops.yaml") {
+		t.Fatalf("got %v\n%s", err, out)
+	}
+	const file = "ansible/inventory/host_vars/a.sops.yaml"
+	if !strings.HasSuffix(out, "replaced the passphrase in "+file+"\n"+
+		"the host still has the passphrase that was replaced: take the committed file back with `git restore "+file+"`\n") {
+		t.Errorf("output %q", out)
+	}
+	if raw, _ := os.ReadFile(filepath.Join(other, "b.sops.yaml")); string(raw) != "luks_passphrase: ENC[old]\n" {
+		t.Errorf("b's file is %q", raw)
+	}
+	if _, err := os.Stat(runs); err == nil {
+		t.Errorf("ran %q", playbookRuns(t, runs))
+	}
+}

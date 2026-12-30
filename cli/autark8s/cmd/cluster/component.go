@@ -83,11 +83,12 @@ func componentAddCommand() *cobra.Command {
 			var notes []string
 			var unwritten error
 			if lgtm {
-				if err := files.WriteSecrets(cmd.Context(), env); err != nil {
+				made, err := files.WriteSecrets(cmd.Context(), env)
+				report.Changes(out, made)
+				if err != nil {
 					unwritten = fmt.Errorf("%s is not made, the users the ingest accepts: `autark8s cluster sync %s` makes it: %w", files.Passwords.List, args[0], err)
 				} else {
 					guidance.Secrets = slices.DeleteFunc(guidance.Secrets, func(s component.Secret) bool { return s.File == files.Passwords.List })
-					report.Changes(out, files.Secrets())
 					notes = append(listNotes(files.Passwords), slackNote(files.Tenants)...)
 				}
 			}

@@ -6,7 +6,6 @@ package model
 
 import (
 	"bytes"
-	"context"
 	"errors"
 	"fmt"
 	"os"
@@ -15,7 +14,6 @@ import (
 	"slices"
 
 	"github.com/a-h-i/autark8s/cli/internal/project"
-	"github.com/a-h-i/autark8s/cli/internal/tool"
 	"github.com/a-h-i/autark8s/cli/internal/topology"
 	"github.com/a-h-i/autark8s/cli/internal/yamledit"
 )
@@ -155,14 +153,8 @@ func (h *Host) Delete() error {
 	return os.Remove(h.path)
 }
 
-// NewHost is a host's starter file, to be saved.
-type NewHost struct {
-	name, path string
-	text       []byte
-}
-
-// AddHost plans the file of a new host.
-func (p *Project) AddHost(spec project.Host) (*NewHost, error) {
+// AddHost plans the starter file of a new host.
+func (p *Project) AddHost(spec project.Host) (*Files, error) {
 	if err := spec.CheckNewHost(p.root); err != nil {
 		return nil, err
 	}
@@ -170,14 +162,7 @@ func (p *Project) AddHost(spec project.Host) (*NewHost, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &NewHost{name: spec.Name, path: topology.HostFile(p.root, spec.Name), text: text}, nil
-}
-
-// Save gives the host its LUKS passphrase, and then writes the file, which must not exist yet: no host file is left without one.
-func (n *NewHost) Save(ctx context.Context, env tool.Env) (string, project.Passphrase, error) {
-	passphrase, err := project.HostPassphrase(ctx, env, n.name)
-	if err != nil {
-		return n.path, passphrase, err
-	}
-	return n.path, passphrase, project.WriteNew(n.path, n.text)
+	files := NewFiles()
+	files.Put(topology.HostFile(p.root, spec.Name), text)
+	return files, nil
 }

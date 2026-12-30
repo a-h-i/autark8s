@@ -1,0 +1,13 @@
+component: Fixed
+kind: host
+body: |-
+  `autark8s host install`, `host configure`, `host add` and `repo set` now work out and check every file before they write the first.
+
+  - `host install` makes the hosts' password and the new passphrase of every host it installs together. If one can't be encrypted, none is written and Ansible does not start. Before, the hosts before it had a new passphrase already.
+  - `host add` writes the host file and the passphrase together, so a refusal leaves neither.
+  - `repo set` and `repo host-keys` refuse a `kubernetes/settings/repo-vars.yaml` that is not valid, or has a key they would lose, before they change `autark8s.yaml`, and in the dry run too. They also refuse one that is `autark8s.yaml` itself by a link: `repo set` replaced the settings with the generated file.
+
+  `host configure` and `host install` now name the files to commit and push when they made the hosts' password. A disk or a folder that refuses a write can still stop a command halfway. The command then names the files it changed before that, and how to take back a passphrase it replaced.
+custom:
+  Title: |-
+    A host's passwords and passphrases, and the repository's settings, are written all together.

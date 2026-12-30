@@ -79,9 +79,25 @@ func encryptedVars(t *testing.T, root, host, recipient string) map[string]any {
 	return vars
 }
 
-func TestHostPassphraseWritesAnEncryptedPassphraseAndKeepsIt(t *testing.T) {
+// makePassphrase plans the host's passphrase and puts it in place, unless it is kept.
+func makePassphrase(t *testing.T, root, host string, replace bool) (Passphrase, error) {
+	t.Helper()
+	p, err := PlanPassphrase(root, host, replace)
+	if err != nil || p.Status == PassphraseKept {
+		return p, err
+	}
+	staged, err := p.Stage(t.Context(), tooltest.Env(t, root))
+	if err != nil {
+		return p, err
+	}
+	defer staged.Discard()
+	_, err = secrets.Commit(staged)
+	return p, err
+}
+
+func TestAPassphraseIsWrittenEncryptedAndKept(t *testing.T) {
 	root, recipient := sopsProject(t)
-	got, err := HostPassphrase(context.Background(), tooltest.Env(t, root), "host-1")
+	got, err := makePassphrase(t, root, "host-1", false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -92,7 +108,7 @@ func TestHostPassphraseWritesAnEncryptedPassphraseAndKeepsIt(t *testing.T) {
 		t.Fatal("no luks_passphrase")
 	}
 	before, _ := os.ReadFile(got.Path)
-	again, err := HostPassphrase(context.Background(), tooltest.Env(t, root), "host-1")
+	again, err := makePassphrase(t, root, "host-1", false)
 	if err != nil || again.Status != PassphraseKept {
 		t.Fatalf("second run: %v, %s", err, again.Status)
 	}
@@ -101,7 +117,7 @@ func TestHostPassphraseWritesAnEncryptedPassphraseAndKeepsIt(t *testing.T) {
 	}
 }
 
-func TestHostPassphraseAddsOneBesideTheHostsOtherSecrets(t *testing.T) {
+func TestAPassphraseIsAddedBesideTheHostsOtherSecrets(t *testing.T) {
 	root, recipient := sopsProject(t)
 	rel := HostVarsSecrets("host-1")
 	encrypted, err := secrets.Encrypt(context.Background(), tooltest.Env(t, root), rel, []byte("other: x\n"))
@@ -111,7 +127,7 @@ func TestHostPassphraseAddsOneBesideTheHostsOtherSecrets(t *testing.T) {
 	if err := writeNew(filepath.Join(root, rel), encrypted); err != nil {
 		t.Fatal(err)
 	}
-	got, err := HostPassphrase(context.Background(), tooltest.Env(t, root), "host-1")
+	got, err := makePassphrase(t, root, "host-1", false)
 	if err != nil || got.Status != PassphraseAdded {
 		t.Fatalf("%v, %s", err, got.Status)
 	}
@@ -123,16 +139,16 @@ func TestHostPassphraseAddsOneBesideTheHostsOtherSecrets(t *testing.T) {
 	}
 }
 
-func TestHostPassphraseNeverPutsThePassphraseOnACommandLine(t *testing.T) {
+func TestAPassphraseIsNeverOnACommandLine(t *testing.T) {
 	args := stubSOPS(t)
 	root := t.TempDir()
-	if _, err := HostPassphrase(context.Background(), tooltest.Env(t, root), "host-1"); err != nil {
+	if _, err := makePassphrase(t, root, "host-1", false); err != nil {
 		t.Fatal(err)
 	}
 	if err := os.WriteFile(filepath.Join(root, HostVarsSecrets("host-2")), []byte("other: ENC[x]\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if got, err := HostPassphrase(context.Background(), tooltest.Env(t, root), "host-2"); err != nil || got.Status != PassphraseAdded {
+	if got, err := makePassphrase(t, root, "host-2", false); err != nil || got.Status != PassphraseAdded {
 		t.Fatalf("%v, %s", err, got.Status)
 	}
 	recorded, err := os.ReadFile(args)
@@ -144,10 +160,10 @@ func TestHostPassphraseNeverPutsThePassphraseOnACommandLine(t *testing.T) {
 	}
 }
 
-func TestPlanNewPassphraseSaysWhatItWouldDoAndWritesNothing(t *testing.T) {
+func TestPlanPassphraseSaysWhatItWouldDoAndWritesNothing(t *testing.T) {
 	args := stubSOPS(t)
 	root := t.TempDir()
-	if got, err := PlanNewPassphrase(root, "host-1"); err != nil || got.Status != PassphraseCreated {
+	if got, err := PlanPassphrase(root, "host-1", true); err != nil || got.Status != PassphraseCreated {
 		t.Fatalf("%v, %s", err, got.Status)
 	}
 	if _, err := os.Stat(filepath.Join(root, HostVarsSecrets("host-1"))); err == nil {
@@ -160,7 +176,7 @@ func TestPlanNewPassphraseSaysWhatItWouldDoAndWritesNothing(t *testing.T) {
 	if err := os.WriteFile(path, []byte("luks_passphrase: ENC[x]\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if got, err := PlanNewPassphrase(root, "host-1"); err != nil || got.Status != PassphraseReplaced {
+	if got, err := PlanPassphrase(root, "host-1", true); err != nil || got.Status != PassphraseReplaced {
 		t.Fatalf("%v, %s", err, got.Status)
 	}
 	if raw, _ := os.ReadFile(path); string(raw) != "luks_passphrase: ENC[x]\n" {
@@ -171,7 +187,7 @@ func TestPlanNewPassphraseSaysWhatItWouldDoAndWritesNothing(t *testing.T) {
 	}
 }
 
-func TestNewPassphraseReplacesTheHostsPassphraseAndKeepsItsOtherSecrets(t *testing.T) {
+func TestANewPassphraseReplacesTheHostsAndKeepsItsOtherSecrets(t *testing.T) {
 	root, recipient := sopsProject(t)
 	rel := HostVarsSecrets("host-1")
 	encrypted, err := secrets.Encrypt(context.Background(), tooltest.Env(t, root), rel, []byte("luks_passphrase: old\nother: x\n"))
@@ -181,7 +197,7 @@ func TestNewPassphraseReplacesTheHostsPassphraseAndKeepsItsOtherSecrets(t *testi
 	if err := writeNew(filepath.Join(root, rel), encrypted); err != nil {
 		t.Fatal(err)
 	}
-	got, err := NewPassphrase(context.Background(), tooltest.Env(t, root), "host-1")
+	got, err := makePassphrase(t, root, "host-1", true)
 	if err != nil || got.Status != PassphraseReplaced {
 		t.Fatalf("%v, %s", err, got.Status)
 	}
@@ -196,7 +212,7 @@ func TestNewPassphraseReplacesTheHostsPassphraseAndKeepsItsOtherSecrets(t *testi
 	if !regexp.MustCompile(`^[0-9a-f]{128}$`).Match(first) {
 		t.Fatalf("the passphrase was not replaced by a new one")
 	}
-	if _, err := NewPassphrase(context.Background(), tooltest.Env(t, root), "host-1"); err != nil {
+	if _, err := makePassphrase(t, root, "host-1", true); err != nil {
 		t.Fatal(err)
 	}
 	if second, err := ReadPassphrase(context.Background(), tooltest.Env(t, root), "host-1"); err != nil || string(second) == string(first) {
@@ -204,9 +220,9 @@ func TestNewPassphraseReplacesTheHostsPassphraseAndKeepsItsOtherSecrets(t *testi
 	}
 }
 
-func TestNewPassphraseMakesOneForAHostWithNone(t *testing.T) {
+func TestANewPassphraseIsMadeForAHostWithNone(t *testing.T) {
 	root, recipient := sopsProject(t)
-	got, err := NewPassphrase(context.Background(), tooltest.Env(t, root), "host-1")
+	got, err := makePassphrase(t, root, "host-1", true)
 	if err != nil || got.Status != PassphraseCreated {
 		t.Fatalf("%v, %s", err, got.Status)
 	}

@@ -5,6 +5,7 @@
 package cmd
 
 import (
+	"maps"
 	"os"
 	"path/filepath"
 	"strings"
@@ -143,5 +144,18 @@ func TestAddHostNamesThePasswordOnlyForAnIngestWithoutOne(t *testing.T) {
 				t.Errorf("names more than the install:\n%s", out)
 			}
 		})
+	}
+}
+
+func TestAddHostWithoutAPassphraseWritesNoHostFile(t *testing.T) {
+	root, _ := hostProject(t)
+	stubTool(t, "sops", "#!/bin/sh\ncat >/dev/null\necho 'no key' >&2\nexit 1\n")
+	before := projectTree(t, root)
+	out, err := run(t, "--project", root, "host", "add", "host-1", "--address", "198.51.100.10", "--region", "west", "--cpus", "4", "--memory-mib", "65536")
+	if err == nil || !strings.Contains(err.Error(), "no key") || !strings.Contains(err.Error(), "admin add") {
+		t.Fatalf("got %v\n%s", err, out)
+	}
+	if after := projectTree(t, root); !maps.Equal(after, before) {
+		t.Errorf("changed the project:\n%s", out)
 	}
 }

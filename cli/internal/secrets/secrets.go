@@ -77,7 +77,8 @@ func SetAll(ctx context.Context, env tool.Env, rel string, fields ...Field) erro
 		return err
 	}
 	defer staged.Discard()
-	return Commit(staged)
+	_, err = Commit(staged)
+	return err
 }
 
 // Staged is an encrypted file made ready beside the one it is to replace.
@@ -93,22 +94,24 @@ func (s Staged) file() string { return filepath.Join(s.folder, filepath.Base(s.t
 func (s Staged) Discard() { os.RemoveAll(s.folder) }
 
 // Commit puts the staged files in place, in their order. It changes none when one of the files they replace is not as it was.
-func Commit(staged ...Staged) error {
+// done is the paths, relative to the project, of those it put in place, also with an error.
+func Commit(staged ...Staged) (done []string, err error) {
 	for _, s := range staged {
 		now, err := os.ReadFile(s.target)
 		if err != nil && !errors.Is(err, os.ErrNotExist) {
-			return err
+			return nil, err
 		}
 		if (err != nil) != (s.was == nil) || !bytes.Equal(now, s.was) {
-			return fmt.Errorf("%s changed while this ran, and is kept as it is now: run this again", s.rel)
+			return nil, fmt.Errorf("%s changed while this ran, and is kept as it is now: run this again", s.rel)
 		}
 	}
 	for _, s := range staged {
 		if err := os.Rename(s.file(), s.target); err != nil {
-			return err
+			return done, err
 		}
+		done = append(done, s.rel)
 	}
-	return nil
+	return done, nil
 }
 
 func stage(rel, target string, content, was []byte, perm os.FileMode) (Staged, error) {

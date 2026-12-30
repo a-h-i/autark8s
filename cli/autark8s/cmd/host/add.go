@@ -101,13 +101,15 @@ func addCommand() *cobra.Command {
 				return err
 			}
 			report.Elsewhere(cmd.ErrOrStderr(), p)
-			path, passphrase, err := added.Save(cmd.Context(), env)
-			report.Passphrase(cmd.OutOrStdout(), root, passphrase)
+			passphrase, err := entail.ForPassphrases(root, false, name)
 			if err != nil {
 				return err
 			}
-			report.Created(cmd.OutOrStdout(), root, path)
-			if err := report.Save(cmd.Context(), cmd.OutOrStdout(), env, made); err != nil {
+			all, err := entail.Join(passphrase, entail.ForFiles(root, added), made)
+			if err != nil {
+				return err
+			}
+			if err := report.Save(cmd.Context(), cmd.OutOrStdout(), env, all); err != nil {
 				return err
 			}
 			for _, line := range report.Passwords(made.Passwords) {
