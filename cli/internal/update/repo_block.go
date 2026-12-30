@@ -124,7 +124,7 @@ func (RepoBlock) Apply(env Env) ([]string, error) {
 	if err := os.WriteFile(filepath.Join(env.Root, repoVarsFile), []byte(rendered), 0o644); err != nil {
 		return changed, err
 	}
-	fmt.Fprintf(env.Out, "wrote %s anew from repo.url in %s; its earlier text is in git\n", repoVarsFile, projectFile)
+	fmt.Fprintf(env.Out, "wrote %s anew from repo.url in %s: what was added by hand is not kept; the earlier text is in git only if it was committed\n", repoVarsFile, projectFile)
 	return changed, nil
 }
 

@@ -1,7 +1,7 @@
 component: Changed
 kind: cli
 body: |-
-  When an update to `v0.2.0` moves your repository's URL into `autark8s.yaml`, it writes `kubernetes/settings/repo-vars.yaml` anew. It now says so: comments, labels or a second document you had there are in git's earlier commit.
+  When an update to `v0.2.0` moves your repository's URL into `autark8s.yaml`, it writes `kubernetes/settings/repo-vars.yaml` anew. It now says so. Comments, labels or a second document you added there are not kept; git has the earlier text only if you had committed it.
 custom:
   Title: |-
     `autark8s update` says when it writes `repo-vars.yaml` anew.
