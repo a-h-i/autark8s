@@ -186,6 +186,8 @@ prometheus.scrape "kube_state_metrics" {
 }
 
 prometheus.operator.servicemonitors "this_node" {
+  informer_sync_timeout = "15m"
+
   // Goes with timeInterval on Grafana's Mimir data source: change both together.
   scrape {
     default_scrape_interval = "60s"
@@ -199,6 +201,8 @@ prometheus.operator.servicemonitors "this_node" {
 }
 
 prometheus.operator.podmonitors "this_node" {
+  informer_sync_timeout = "15m"
+
   // Goes with timeInterval on Grafana's Mimir data source: change both together.
   scrape {
     default_scrape_interval = "60s"
