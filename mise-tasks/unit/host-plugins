@@ -5,6 +5,7 @@
 #MISE   "scripts/check-coverage",
 #MISE   "mise.lock",
 #MISE   "ansible/**",
+#MISE   "tests/scripts/fixtures/replace-drive/**",
 #MISE   "pyproject.toml",
 #MISE   "pyvenv.cfg",
 #MISE   "!@gitignore",

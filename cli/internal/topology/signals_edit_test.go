@@ -30,6 +30,9 @@ func TestEditSignalsChangesOnlyTheList(t *testing.T) {
 		"remove from a list over two lines":      {"telemetry:\n  signals: [logs, audit, # two\n    metrics, traces]\n", "", "audit metrics", "telemetry:\n  signals: [logs, # two\n    traces]\n"},
 		"remove with its comment":                {"telemetry:\n  signals:\n    # keep\n    - logs # l\n    - audit # a\n", "", "audit", "telemetry:\n  signals:\n    # keep\n    - logs # l\n"},
 		"remove the last one a line":             {"telemetry:\n  signals: # what we send\n    - logs\nid: 1\n", "", "logs", "telemetry:\n  signals: [] # what we send\nid: 1\n"},
+		"add beside periods":                     {"telemetry:\n  # kept\n  retention:\n    logs: 7d\nid: 1\n", "metrics logs", "", "telemetry:\n  # kept\n  retention:\n    logs: 7d\n  signals: [metrics, logs]\nid: 1\n"},
+		"add beside periods in one line":         {"telemetry: { retention: { logs: 7d } }\n", "metrics", "", "telemetry: { signals: [metrics], retention: { logs: 7d } }\n"},
+		"remove beside periods":                  {"telemetry:\n  signals: [logs]\n  retention: { logs: 7d }\n", "", "logs", "telemetry:\n  signals: []\n  retention: { logs: 7d }\n"},
 		"one that is not listed":                 {"telemetry:\n  signals: [logs]\n", "", "audit", "telemetry:\n  signals: [logs]\n"},
 		"one of a file without the list":         {"id: 1\n", "", "audit", "id: 1\n"},
 	} {

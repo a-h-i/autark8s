@@ -11,11 +11,13 @@ import (
 	"path/filepath"
 
 	"gopkg.in/yaml.v3"
+
+	"github.com/a-h-i/autark8s/cli/internal/topology"
 )
 
 const (
 	// HostsUser is the user all hosts send their telemetry with, and their tenant.
-	HostsUser = "hosts"
+	HostsUser = topology.HostsTenant
 	// HostsSecrets is the file of the secrets all hosts share, relative to the project's root.
 	HostsSecrets = "ansible/inventory/group_vars/hosts.sops.yaml"
 	// HostsPasswordKey is the key of the hosts' password in HostsSecrets.

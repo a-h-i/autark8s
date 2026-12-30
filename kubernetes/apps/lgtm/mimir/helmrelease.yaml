@@ -107,6 +107,10 @@ spec:
               spec:
                 selector:
                   autark8s.org/gateway-backend: "true"
+  # The periods that ../retention renders. Not optional: without them the chart's own would apply.
+  valuesFrom:
+    - kind: ConfigMap
+      name: mimir-retention
   values:
     global:
       extraEnvFrom:
@@ -268,13 +272,7 @@ spec:
           storage_prefix: ruler
         alertmanager_storage:
           storage_prefix: alertmanager
-        limits:
-          # A tenant without its own override.
-          compactor_blocks_retention_period: 30d
+        # Empty, for a JSON patch to add to.
+        limits: {}
     runtimeConfig:
-      overrides:
-        ci:
-          compactor_blocks_retention_period: 14d
-        # A year of the hosts' metrics, for capacity and drive wear trends, as in Loki.
-        hosts:
-          compactor_blocks_retention_period: 8760h
+      overrides: {}

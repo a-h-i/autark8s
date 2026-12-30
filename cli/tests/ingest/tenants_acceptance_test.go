@@ -117,11 +117,11 @@ type stack struct {
 	secrets []string
 }
 
-// stackOf builds the cluster's LGTM as Flux does, with the platform's files beside the project's.
-func (p ingestProject) stackOf(t *testing.T, cluster string) stack {
+// builtLGTM builds the cluster's LGTM as Flux does, with the platform's files beside those of the project's folder kubernetes/.
+func builtLGTM(t *testing.T, kubernetes, cluster string) []byte {
 	t.Helper()
 	tree := t.TempDir()
-	if err := os.CopyFS(filepath.Join(tree, "kubernetes"), os.DirFS(p.path("kubernetes"))); err != nil {
+	if err := os.CopyFS(filepath.Join(tree, "kubernetes"), os.DirFS(kubernetes)); err != nil {
 		t.Fatal(err)
 	}
 	if err := os.Symlink(os.Getenv("AUTARK8S_PLATFORM"), filepath.Join(tree, "kubernetes/autark8s")); err != nil {
@@ -134,6 +134,13 @@ func (p ingestProject) stackOf(t *testing.T, cluster string) stack {
 	if err != nil {
 		t.Fatalf("the LGTM of %s does not build: %v\n%s", cluster, err, strings.ReplaceAll(problem.String(), tree, "."))
 	}
+	return out
+}
+
+// stackOf is what the cluster applies about its tenants.
+func (p ingestProject) stackOf(t *testing.T, cluster string) stack {
+	t.Helper()
+	out := builtLGTM(t, p.path("kubernetes"), cluster)
 	s := stack{configs: map[string]string{}, alerts: map[string]string{}, rules: map[string]string{}}
 	decoder := yaml.NewDecoder(strings.NewReader(string(out)))
 	for {

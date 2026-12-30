@@ -1,5 +1,5 @@
 # Loki as one process, on the object store the cluster's ConfigMap object-storage names,
-# with retention per tenant and a year for every audit stream.
+# with retention per tenant.
 apiVersion: helm.toolkit.fluxcd.io/v2
 kind: HelmRelease
 metadata:
@@ -39,6 +39,10 @@ spec:
               spec:
                 selector:
                   autark8s.org/gateway-backend: "true"
+  # The periods that ../retention renders. Not optional: without them the chart's own would apply.
+  valuesFrom:
+    - kind: ConfigMap
+      name: loki-retention
   values:
     deploymentMode: Monolithic
     # The rules sidecar.
@@ -121,17 +125,7 @@ spec:
       compactor:
         retention_enabled: true
         delete_request_store: s3
-      limits_config:
-        # A tenant without its own period; every audit stream keeps a year.
-        retention_period: 720h
-        retention_stream:
-          - selector: '{log_type="audit"}'
-            priority: 1
-            period: 8760h
+      # Empty, for a JSON patch to add to.
+      limits_config: {}
       runtimeConfig:
-        overrides:
-          ci:
-            retention_period: 336h
-          # A year of the hosts' logs, the daily SMART reports among them.
-          hosts:
-            retention_period: 8760h
+        overrides: {}

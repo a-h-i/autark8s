@@ -8,12 +8,14 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	"github.com/spf13/cobra"
 
 	"github.com/a-h-i/autark8s/cli/autark8s/cmd/completion"
 	"github.com/a-h-i/autark8s/cli/autark8s/cmd/flags"
+	"github.com/a-h-i/autark8s/cli/autark8s/cmd/report"
 	"github.com/a-h-i/autark8s/cli/internal/check"
 	"github.com/a-h-i/autark8s/cli/internal/project"
 	"github.com/a-h-i/autark8s/cli/internal/release"
@@ -68,6 +70,11 @@ func checkCommand() *cobra.Command {
 				names = append(names, r.Name)
 				if r.Output != "" {
 					fmt.Fprintf(cmd.OutOrStdout(), "%s:\n  %s\n", r.Name, strings.ReplaceAll(r.Output, "\n", "\n  "))
+				}
+			}
+			if slices.ContainsFunc(results, func(r check.Result) bool { return r.Name == "cluster-files" }) {
+				for _, line := range report.RetentionNotes(env.Root()) {
+					fmt.Fprintln(cmd.OutOrStdout(), line)
 				}
 			}
 			if len(failed) > 0 {

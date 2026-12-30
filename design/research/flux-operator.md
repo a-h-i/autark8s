@@ -42,3 +42,9 @@ Flux 2.10.0 ships image-reflector-controller 1.3.0, image-automation-controller 
 
 - **Where it runs:** the operator serves it on port 9080, named `http-web`, through the `flux-operator` ClusterIP Service. V: https://fluxoperator.dev/docs/web-ui/ingress/
 - **Chart value:** `web.enabled` defaults to `true`, so the chart's NetworkPolicy `<fullname>-web` admits port 9080 from every namespace unless it is set to `false`. V (code): the chart's `values.yaml` and `networkpolicy.yaml`, `oci://ghcr.io/controlplaneio-fluxcd/charts/flux-operator` 0.62.1
+
+## Values of a HelmRelease from a ConfigMap (checked on 2026-12-29, helm-controller 1.7.3 of Flux 2.10.2)
+
+- **Values from `valuesFrom` are merged first, and the release's own `spec.values` over them.** Maps merge and lists are replaced. Ran its merge function.
+- **A missing ConfigMap** holds the release back, unless its entry is `optional`: then the chart's own values apply. V (code): the same package.
+- **A change to the ConfigMap reconciles the release at once** when the ConfigMap carries `reconcile.fluxcd.io/watch: Enabled`, and otherwise at the release's interval. V (code): helm-controller's manager.

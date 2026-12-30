@@ -21,7 +21,9 @@ var signals = []string{"metrics", "logs", "audit", "traces"}
 func SignalNames() []string { return slices.Clone(signals) }
 
 // StatesSignals says whether the cluster's topology file has telemetry.signals, an empty list included.
-func (c Cluster) StatesSignals() bool { return c.telemetry != nil }
+func (c Cluster) StatesSignals() bool {
+	return yamledit.Key(yamledit.Deref(c.telemetry), "signals") != nil
+}
 
 // Signals are what the cluster sends to the project's ingest: telemetry.signals of its topology file, and none without it. It
 // refuses a value it does not understand.
@@ -33,9 +35,15 @@ func (c Cluster) Signals() ([]string, error) {
 		return nil, fmt.Errorf("%s: %s; the signals are %s", c.path, what, strings.Join(signals, ", "))
 	}
 	node := yamledit.Deref(c.telemetry)
+	others := len(node.Content) / 2
+	if yamledit.Key(node, "retention") != nil {
+		if others--; others == 0 {
+			return nil, nil
+		}
+	}
 	list := yamledit.Deref(yamledit.Get(node, "signals"))
-	if list == nil || list.Kind != yaml.SequenceNode || len(node.Content) != 2 {
-		return refuse("telemetry must be a mapping with a list of signals, as {signals: [metrics, logs]}")
+	if list == nil || list.Kind != yaml.SequenceNode || others != 1 {
+		return refuse("telemetry must be a mapping with a list of signals, retention or both, as {signals: [metrics, logs]}")
 	}
 	stated := map[string]bool{}
 	for _, n := range list.Content {

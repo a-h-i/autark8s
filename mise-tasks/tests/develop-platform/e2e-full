@@ -29,7 +29,7 @@ stage() {
 
 @test "full accepts its breaks and refuses the cluster and init breaks" {
   require_cluster_tools
-  for step in certificates ingest cluster-sends alerts sign-in tenants host-sends host-stops; do
+  for step in certificates ingest cluster-sends alerts sign-in tenants host-sends retention host-stops; do
     run env STUB_NO_CLUSTER=1 E2E_HOST_MEMORY_MIB=1 E2E_HOST_DISK_GIB=1 "$repo/tests/e2e/run" full --break "$step"
     [ "$status" -eq 1 ]
     [[ "$output" == *"full stage needs DNS, registry and OIDC users"* ]]
@@ -63,6 +63,33 @@ stage() {
       run e2e_full_newer 0 "$store" hosts up
       [ "$status" -ne 0 ]
     done
+  done
+}
+
+@test "full reads a tenant's period as each store words it, and fails on a store that does not answer" {
+  stage
+  e2e_forwarded() {
+    case $2$4 in
+      */api/v1/user_limits) echo "$mimir" ;;
+      */loki/api/v1/drilldown-limits) echo "$loki" ;;
+      */status/runtime_config) echo "$overrides" ;;
+      */status/config) echo "$tempo" ;;
+    esac
+    [[ -z ${down:-} ]]
+  }
+  mimir='{"compactor_blocks_retention_period_seconds":172800,"ingestion_rate":10000}'
+  loki='{"limits":{"retention_period":"2d","retention_stream":[{"period":"1y","priority":1,"selector":"{log_type=\"audit\"}"}]}}'
+  overrides=$'overrides:\n  small:\n    compaction:\n      block_retention: 3d'
+  tempo=$'backend_worker:\n  compaction:\n    block_retention: 336h0m0s'
+  [ "$(e2e_full_kept metrics small)" = 48 ]
+  [ "$(e2e_full_kept logs small)" = 48 ]
+  [ "$(e2e_full_kept audit small)" = 8760 ]
+  [ "$(e2e_full_kept traces small)" = 72 ]
+  [ "$(e2e_full_kept traces late)" = 336 ]
+  down=1
+  for signal in metrics logs audit traces; do
+    run e2e_full_kept "$signal" small
+    [ "$status" -ne 0 ]
   done
 }
 

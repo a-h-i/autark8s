@@ -1,0 +1,199 @@
+#!/usr/bin/env -S scripts/traced bats
+#MISE description="Acceptance tests for the update of a project whose ingest keeps telemetry for today's periods"
+#MISE sources=[
+#MISE   "scripts/traced",
+#MISE   "adi/**",
+#MISE   "cli/**",
+#MISE   "go.work",
+#MISE   "kubernetes/**",
+#MISE   "scripts/lib/lib.sh",
+#MISE   "tests/scripts/fixtures/ingest-update/**",
+#MISE   "tests/scripts/fixtures/lgtm-v0.2/**",
+#MISE   "!@gitignore",
+#MISE ]
+#MISE outputs=[".cache/test-notes/manage-projects-retention-update-acceptance"]
+#MISE output="summary"
+#MISE cache={enabled=true, command_inputs=["scripts/test-capabilities"]}
+# shellcheck shell=bats
+# This Source Code Form is subject to the terms of the Mozilla Public
+# License, v. 2.0. If a copy of the MPL was not distributed with this
+# file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+# The acceptance tests of scenario 8 of design/plans/observability-from-the-project/iterations/10-retention-scenarios.md: the update
+# keeps every period in force. The other scenarios are in cli/tests/ingest/retention_acceptance_test.go.
+# Whoever builds the iteration does not change this file.
+
+setup_file() {
+  local repo fixture overlay
+  repo=$(cd "$BATS_TEST_DIRNAME/../../.." && pwd -P)
+  fixture=$repo/tests/scripts/fixtures/ingest-update
+  overlay=$BATS_FILE_TMPDIR/overlay.json
+  jq -n --arg at "$repo/cli/tests/ingestupdate/main.go" --arg is "$fixture/update/main.go" '{Replace: {($at): $is}}' >"$overlay"
+  cd "$repo/cli" || return
+  go build -trimpath -buildvcs=false -o "$BATS_FILE_TMPDIR/bin/autark8s" ./autark8s
+  go build -trimpath -buildvcs=false -overlay "$overlay" -o "$BATS_FILE_TMPDIR/bin/update-project" ./tests/ingestupdate
+}
+
+# The project's ingest is its cluster observability, which runs LGTM. A patch of a person's own keeps the metrics of obs for 90 days.
+setup() {
+  repo=$(cd "$BATS_TEST_DIRNAME/../../.." && pwd -P)
+  unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_PREFIX
+  PATH=$BATS_FILE_TMPDIR/bin:$PATH
+  export AUTARK8S_PLATFORM=$repo/kubernetes GIT_CONFIG_GLOBAL=/dev/null
+  export KUBECONFORM_CACHE=${KUBECONFORM_CACHE:-$repo/.cache/kubeconform}
+  project=$(cd "$BATS_TEST_TMPDIR" && pwd -P)/project
+  cp -R "$repo/tests/scripts/fixtures/ingest-update/project" "$project"
+  cd "$project" || return
+  # shellcheck source=../../../scripts/lib/lib.sh
+  source "$repo/scripts/lib/lib.sh"
+  lgtm=kubernetes/observability/apps/lgtm
+  ci=topology/clusters/ci.yaml
+
+  cp -R "$repo/tests/scripts/fixtures/lgtm-v0.2/observability" "$lgtm"
+  yq -i '.resources = ["lgtm"]' kubernetes/observability/apps/kustomization.yaml
+  yq -i '(.components[] | select(. == "*/alloy/write/remote")) |= sub("remote$", "local") | del(.resources[] | select(. == "alloy/alloy-ingest.sops.yaml"))' \
+    kubernetes/observability/controllers/kustomization.yaml
+  rm -r kubernetes/observability/controllers/alloy
+
+  cat >"$lgtm/kept-longer.yaml" <<'YAML'
+# Ada wants a quarter of these.
+apiVersion: helm.toolkit.fluxcd.io/v2
+kind: HelmRelease
+metadata: { name: mimir, namespace: lgtm }
+spec: { values: { runtimeConfig: { overrides: { obs: { compactor_blocks_retention_period: 90d } } } } }
+YAML
+  yq -i '.patches += [{"path": "kept-longer.yaml"}]' "$lgtm/kustomization.yaml"
+  yq -i '.hosts line_comment = "mine: beside the hosts"' "$ci"
+}
+
+# updated: the project as v0.2 has it is committed and updated, to the newest version there are steps for.
+updated() {
+  cp "$ci" "$BATS_TEST_TMPDIR/ci.yaml"
+  cp "$lgtm/kept-longer.yaml" "$BATS_TEST_TMPDIR/kept-longer.yaml"
+  git init -q
+  git config user.name ada
+  git config user.email ada@example.com
+  git add -A
+  git commit -qm "A v0.2 project"
+  run update-project "$project"
+  [ "$status" -eq 0 ] || {
+    echo "$output"; return 1
+  }
+}
+
+says() {
+  grep -Eq -- "$1" <<<"$output" || {
+    echo "nothing says $1 in: $output"; return 1
+  }
+}
+
+# stack: every object of the ingest's LGTM as JSON lines, with what the Flux Operator makes of its ResourceSets.
+stack() {
+  local tree built inputs set
+  tree=$(mktemp -d "$BATS_TEST_TMPDIR/tree.XXXXXX")
+  REPO_ROOT=$project compose_cluster "$tree" || return 1
+  built=$(kustomize build "$tree/$lgtm") || return 1
+  rm -r -- "${tree:?}"
+  yq -N -o=json -I=0 '.' <<<"$built"
+  # The stack's own build holds the ResourceSet of the periods and its input.
+  inputs=$BATS_TEST_TMPDIR/inputs.yaml
+  yq 'select(.kind == "ResourceSetInputProvider")' <<<"$built" >"$inputs"
+  for set in $(yq -N 'select(.kind == "ResourceSet") | .metadata.name' <<<"$built"); do
+    set=$set yq 'select(.kind == "ResourceSet" and .metadata.name == strenv(set))' <<<"$built" >"$BATS_TEST_TMPDIR/set.yaml"
+    flux-operator build rset -f "$BATS_TEST_TMPDIR/set.yaml" --inputs-from-provider "$inputs" | yq -N -o=json -I=0 '.' || return 1
+  done
+}
+
+# in_force: how many hours each tenant's signals are kept, a line for each tenant. A release's own values lie over those it reads from
+# ConfigMaps, as Flux lays them. Hosts have no traces.
+in_force() {
+  local objects values
+  objects=$(stack) || return 1
+  # The values in a ConfigMap are YAML in a string.
+  values=$(yq -N -p=json -o=json -I=0 'select(.kind == "ConfigMap") | {"name": .metadata.name, "data": (.data // {} | with_entries(select(.key == "*.yaml") | .value |= from_yaml))}' <<<"$objects") || return 1
+  jq -n -r --slurpfile objects <(cat <<<"$objects") --slurpfile maps <(cat <<<"$values") '
+    def hours: tostring | [scan("([0-9]+)(ms|[ywdhms])")
+      | (.[0] | tonumber) * ({y: 8760, w: 168, d: 24, h: 1, m: (1 / 60), s: (1 / 3600), ms: 0}[.[1]])] | add;
+    def values($name): $objects | map(select(.kind == "HelmRelease" and .metadata.name == $name))[0].spec
+      | reduce (((.valuesFrom // [])[] as $from
+          | $maps | map(select(.name == $from.name))[0].data[$from.valuesKey // "values.yaml"]
+            // error("\($name) takes values from \($from.name), which nothing makes")), .values) as $over ({}; . * $over);
+    def audit: map(select(.selector | contains("log_type=\"audit\""))) | max_by(.priority).period;
+    values("mimir") as $mimir | values("loki").loki as $loki | values("tempo").tempo as $tempo
+    | ("ci", "hosts", "obs", "observability", "partner") as $tenant
+    | ($loki.runtimeConfig.overrides[$tenant] // {}) as $own
+    | {
+        metrics: ($mimir.runtimeConfig.overrides[$tenant].compactor_blocks_retention_period // $mimir.mimir.structuredConfig.limits.compactor_blocks_retention_period),
+        logs: ($own.retention_period // $loki.limits_config.retention_period),
+        audit: ($own.retention_stream // $loki.limits_config.retention_stream | audit),
+        traces: ($tempo.per_tenant_overrides[$tenant].compaction.block_retention // $tempo.retention)
+      }
+    | if $tenant == "hosts" then del(.traces) else . end
+    | "\($tenant): " + (to_entries | map("\(.key) \(.value | hours)") | join(", "))'
+}
+
+# keeps_todays_periods: what v0.2 has in force, with the 90 days of the patch.
+keeps_todays_periods() {
+  diff - <(in_force) <<'PERIODS'
+ci: metrics 336, logs 336, audit 8760, traces 336
+hosts: metrics 8760, logs 8760, audit 8760
+obs: metrics 2160, logs 720, audit 8760, traces 336
+observability: metrics 720, logs 720, audit 8760, traces 336
+partner: metrics 720, logs 720, audit 8760, traces 336
+PERIODS
+}
+
+# ci_states_its_14_days: the topology file of ci has them, and every line it had.
+ci_states_its_14_days() {
+  run yq -o=json -I=0 '.telemetry.retention | sort_keys(.)' "$ci"
+  [ "$output" = '{"logs":"14d","metrics":"14d"}' ] || {
+    echo "ci states the retention $output"; return 1
+  }
+  run diff "$BATS_TEST_TMPDIR/ci.yaml" "$ci"
+  ! grep '^<' <<<"$output" || {
+    echo "a line of ci's topology file is gone"; return 1
+  }
+}
+
+syncs_change_nothing() {
+  # Without mise.toml the CLI runs its tools from PATH, not the project's pins.
+  git rm -q mise.toml
+  git commit -qm "Take the tools from PATH"
+  local cluster
+  for cluster in observability obs ci; do
+    run autark8s cluster sync "$cluster" --files-only
+    [ "$status" -eq 0 ] || {
+      echo "$output"; return 1
+    }
+  done
+  run git status --porcelain
+  [ -z "$output" ] || {
+    echo "a sync changed: $output"; return 1
+  }
+}
+
+@test "every period stays in force, ci states its own, and a patch of one's own is named" {
+  updated
+  said=$output
+  keeps_todays_periods
+  ci_states_its_14_days
+  output=$said
+  says 'kept-longer\.yaml'
+  says 'telemetry\.retention'
+  diff "$BATS_TEST_TMPDIR/kept-longer.yaml" "$lgtm/kept-longer.yaml"
+  syncs_change_nothing
+  # tofu-validate fetches the modules and the providers.
+  run autark8s check --skip tofu-validate
+  [ "$status" -eq 0 ] || {
+    echo "$output"; return 1
+  }
+}
+
+@test "a cluster ci whose Alloy is kept by hand states its 14 days too" {
+  cp "$repo/kubernetes/controllers/alloy/signals/logs/logs.alloy" kubernetes/ci/controllers/logs.alloy
+  yq -i '.configMapGenerator += [{"name": "alloy-node", "namespace": "alloy", "behavior": "merge", "files": ["logs.alloy"]}]' kubernetes/ci/controllers/kustomization.yaml
+  updated
+  says 'left the Alloy of the cluster ci as it is'
+  keeps_todays_periods
+  ci_states_its_14_days
+}
