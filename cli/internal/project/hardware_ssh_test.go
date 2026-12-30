@@ -11,14 +11,14 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/a-h-i/autark8s/cli/internal/tool/tooltest"
 )
 
 func TestReadingHardwareTurnsConnectionSharingOff(t *testing.T) {
 	bin := t.TempDir()
 	log := filepath.Join(bin, "args")
-	if err := os.WriteFile(filepath.Join(bin, "ssh"), []byte("#!/bin/sh\necho \"$*\" >"+log+"\nexit 1\n"), 0o755); err != nil {
-		t.Fatal(err)
-	}
+	tooltest.WriteProgram(t, filepath.Join(bin, "ssh"), "#!/bin/sh\necho \"$*\" >"+log+"\nexit 1\n")
 	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
 	_, _, _ = ReadHardware(context.Background(), "192.0.2.7", io.Discard)
 	args, _ := os.ReadFile(log)

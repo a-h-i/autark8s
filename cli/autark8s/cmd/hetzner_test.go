@@ -12,6 +12,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/a-h-i/autark8s/cli/internal/tool/tooltest"
 )
 
 type robotFailure struct {
@@ -51,9 +53,7 @@ func TestRobotProjectSOPSAndWorkstationSSH(t *testing.T) {
 echo '{"username":"fixture-user","password":"fixture-pass"}'`,
 		"ssh": "exit 1",
 	} {
-		if err := os.WriteFile(filepath.Join(bin, name), []byte("#!/bin/sh\n"+script+"\n"), 0755); err != nil {
-			t.Fatal(err)
-		}
+		tooltest.WriteProgram(t, filepath.Join(bin, name), "#!/bin/sh\n"+script+"\n")
 	}
 	t.Setenv("PROJECT", f.root)
 	t.Setenv("PINNED", bin)

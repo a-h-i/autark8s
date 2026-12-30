@@ -6,7 +6,6 @@ package main
 import (
 	"errors"
 	"fmt"
-	"github.com/a-h-i/autark8s/cli/internal/release"
 	"net"
 	"net/http"
 	"net/http/httptest"
@@ -18,6 +17,9 @@ import (
 	"slices"
 	"strings"
 	"testing"
+
+	"github.com/a-h-i/autark8s/cli/internal/release"
+	"github.com/a-h-i/autark8s/cli/internal/tool/tooltest"
 )
 
 // folderWith is a tests/update-journey folder with the files; one whose content starts with #! is executable.
@@ -35,11 +37,11 @@ func writeAll(t *testing.T, root string, files map[string]string) {
 		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 			t.Fatal(err)
 		}
-		mode := os.FileMode(0o644)
 		if strings.HasPrefix(content, "#!") {
-			mode = 0o755
+			tooltest.WriteProgram(t, path, content)
+			continue
 		}
-		if err := os.WriteFile(path, []byte(content), mode); err != nil {
+		if err := os.WriteFile(path, []byte(content), 0o644); err != nil {
 			t.Fatal(err)
 		}
 	}

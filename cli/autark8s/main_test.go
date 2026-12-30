@@ -57,10 +57,10 @@ func command(t *testing.T, root string, stubs map[string]string, args ...string)
 	tools, runtimeDir := t.TempDir(), t.TempDir()
 
 	for name, script := range tooltest.RuntimeDirStubs {
-		write(t, filepath.Join(tools, "bin", name), script, 0o755)
+		tooltest.WriteProgram(t, filepath.Join(tools, "bin", name), script)
 	}
 	for name, script := range stubs {
-		write(t, filepath.Join(tools, "bin", name), "#!/bin/sh\n"+script+"\n", 0o755)
+		tooltest.WriteProgram(t, filepath.Join(tools, "bin", name), "#!/bin/sh\n"+script+"\n")
 	}
 	cmd = exec.Command(binary, append([]string{"--project", root}, args...)...)
 	cmd.Env = append(os.Environ(), "PATH="+filepath.Join(tools, "bin")+string(os.PathListSeparator)+os.Getenv("PATH"), "XDG_RUNTIME_DIR="+runtimeDir)

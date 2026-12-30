@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/a-h-i/autark8s/cli/internal/project"
+	"github.com/a-h-i/autark8s/cli/internal/tool/tooltest"
 	"github.com/a-h-i/autark8s/cli/internal/update"
 )
 
@@ -167,9 +168,7 @@ func TestAnAbortWhoseGitWasInterruptedIsNotDone(t *testing.T) {
 		t.Fatal(err)
 	}
 	bin, path := t.TempDir(), os.Getenv("PATH")
-	if err := os.WriteFile(filepath.Join(bin, "git"), []byte("#!/bin/sh\ncase \"$*\" in *show-ref*) kill -INT $$ ;; esac\nexec "+real+" \"$@\"\n"), 0o755); err != nil {
-		t.Fatal(err)
-	}
+	tooltest.WriteProgram(t, filepath.Join(bin, "git"), "#!/bin/sh\ncase \"$*\" in *show-ref*) kill -INT $$ ;; esac\nexec "+real+" \"$@\"\n")
 	t.Setenv("PATH", bin+string(os.PathListSeparator)+path)
 	res, err := runWith(t, root, o, update.Abort)
 	if err == nil || !strings.Contains(err.Error(), "signal: interrupt") || strings.Contains(res.out, "update aborted") {
@@ -186,12 +185,7 @@ func TestAnUpdateWhoseCommitAHookRefusesCanBeAbortedOrContinued(t *testing.T) {
 			root := newProject(t, pinned, "a")
 			start := git(t, root, "rev-parse", "HEAD")
 			hook := filepath.Join(root, ".git", "hooks", "pre-commit")
-			if err := os.MkdirAll(filepath.Dir(hook), 0o755); err != nil {
-				t.Fatal(err)
-			}
-			if err := os.WriteFile(hook, []byte("#!/bin/sh\nexit 1\n"), 0o755); err != nil {
-				t.Fatal(err)
-			}
+			tooltest.WriteProgram(t, hook, "#!/bin/sh\nexit 1\n")
 			o := update.Options{Releases: releases(pinned, "v0.0.3"), Snapshots: update.Snapshots{"v0.0.3": {Steps: []update.Step{stepWrites{"added.txt"}}}}}
 			if _, err := runUpdate(t, root, o); err == nil || !strings.Contains(err.Error(), "git commit") {
 				t.Fatalf("error %v, want the commit's", err)
@@ -213,10 +207,7 @@ func TestAChangeStashedAfterAHookRefusedTheCommitComesBackAlone(t *testing.T) {
 	root := newProject(t, pinned, "a")
 	commitFiles(t, root, map[string]string{"notes.txt": "old\n"})
 	hook := filepath.Join(root, ".git", "hooks", "pre-commit")
-	write(t, root, ".git/hooks/pre-commit", "#!/bin/sh\nexit 1\n")
-	if err := os.Chmod(hook, 0o755); err != nil {
-		t.Fatal(err)
-	}
+	tooltest.WriteProgram(t, hook, "#!/bin/sh\nexit 1\n")
 	locks := 0
 	o := update.Options{Releases: releases(pinned, "v0.0.3"), Run: func(dir, name string, args ...string) error {
 		if name == "mise" && slices.Equal(args, []string{"lock"}) {
@@ -543,9 +534,7 @@ func TestSidecarOwnership(t *testing.T) {
 			switch action {
 			case "continue", "abort":
 				hook := filepath.Join(root, ".git/hooks/pre-commit")
-				if err := os.WriteFile(hook, []byte("#!/bin/sh\nexit 1\n"), 0755); err != nil {
-					t.Fatal(err)
-				}
+				tooltest.WriteProgram(t, hook, "#!/bin/sh\nexit 1\n")
 				if _, err := runUpdate(t, root, o); err == nil || !strings.Contains(err.Error(), "git commit") {
 					t.Fatalf("commit error: %v", err)
 				}

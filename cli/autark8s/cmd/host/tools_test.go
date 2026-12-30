@@ -9,6 +9,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/a-h-i/autark8s/cli/internal/tool/tooltest"
 )
 
 // pinned gives the project a mise.toml and puts on PATH a mise that runs script.
@@ -16,16 +18,16 @@ func pinned(t *testing.T, root, script string) {
 	t.Helper()
 	write(t, filepath.Join(root, "mise.toml"), "", 0o644)
 	bin := t.TempDir()
-	write(t, filepath.Join(bin, "mise"), "#!/bin/sh\n"+script+"\n", 0o755)
+	tooltest.WriteProgram(t, filepath.Join(bin, "mise"), "#!/bin/sh\n"+script+"\n")
 	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
 }
 
 func TestUnlockDecryptsWithTheSopsTheProjectPins(t *testing.T) {
 	root, _ := unlockProject(t)
 	tools, typed := t.TempDir(), filepath.Join(t.TempDir(), "typed")
-	write(t, filepath.Join(tools, "sops"), "#!/bin/sh\necho 'the pinned one'\n", 0o755)
+	tooltest.WriteProgram(t, filepath.Join(tools, "sops"), "#!/bin/sh\necho 'the pinned one'\n")
 	ssh := t.TempDir()
-	write(t, filepath.Join(ssh, "ssh"), "#!/usr/bin/env bash\n[[ \"$*\" == *ask-password-agent* ]] || exit 255\nprintf 'Please enter passphrase: '; read -rs line; printf '%s' \"$line\" >"+typed+"; echo\n", 0o755)
+	tooltest.WriteProgram(t, filepath.Join(ssh, "ssh"), "#!/usr/bin/env bash\n[[ \"$*\" == *ask-password-agent* ]] || exit 255\nprintf 'Please enter passphrase: '; read -rs line; printf '%s' \"$line\" >"+typed+"; echo\n")
 	t.Setenv("PATH", ssh+string(os.PathListSeparator)+os.Getenv("PATH"))
 	pinned(t, root, `echo '{"PATH":"`+tools+`:'"$PATH"'"}'`)
 	if out, err := runHost(t, "--project", root, "host", "unlock", "host-a"); err != nil {
@@ -42,7 +44,7 @@ func TestACommandStopsWithMisesErrorAndRunsNoTool(t *testing.T) {
 			root, sshLog := unlockProject(t)
 			ran := filepath.Join(t.TempDir(), "ran")
 			tools := t.TempDir()
-			write(t, filepath.Join(tools, "sops"), "#!/bin/sh\ntouch "+ran+"\necho secret\n", 0o755)
+			tooltest.WriteProgram(t, filepath.Join(tools, "sops"), "#!/bin/sh\ntouch "+ran+"\necho secret\n")
 			t.Setenv("PATH", tools+string(os.PathListSeparator)+os.Getenv("PATH"))
 			pinned(t, root, "echo 'mise.toml is not trusted' >&2; exit 1")
 			_, err := runHost(t, append([]string{"--project", root, "host"}, args...)...)
@@ -64,7 +66,7 @@ func TestInstallWithABadNameReplacesNoPassphrase(t *testing.T) {
 	ran := filepath.Join(t.TempDir(), "ran")
 	tools := t.TempDir()
 	for _, name := range []string{"sops", "ansible-playbook"} {
-		write(t, filepath.Join(tools, name), "#!/bin/sh\ntouch "+ran+"\n", 0o755)
+		tooltest.WriteProgram(t, filepath.Join(tools, name), "#!/bin/sh\ntouch "+ran+"\n")
 	}
 	t.Setenv("PATH", tools+string(os.PathListSeparator)+os.Getenv("PATH"))
 	_, err := runHost(t, "--project", root, "host", "install", "host-a", "1u-server", "--apply")
