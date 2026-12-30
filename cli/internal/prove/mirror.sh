@@ -155,18 +155,28 @@ echo end
 EOF
 remote="ids='${drives[*]}' skip='$degraded'"$'\n'"$remote_body"
 
+work=
+cleanup() {
+  # bash 5.2 can run this in a child signalled before the child has reset its traps.
+  [[ $BASHPID == "$$" ]] || return 0
+  # shellcheck disable=SC2046 # one word a process
+  kill $(jobs -p) 2>/dev/null || true
+  wait
+  rm -rf -- "$work"
+}
+trap cleanup EXIT
+# A trapped TERM is run only once the folder's name is assigned.
+trap 'exit 143' TERM
 work=$(mktemp -d)
-# bash 5.2 can run this in a child signalled before the child has reset its traps.
-trap '[[ $BASHPID != "$$" ]] || rm -rf -- "$work"' EXIT
+trap - TERM
 # The limit is held here: a read that a drive never answers can't be ended on the host.
 # shellcheck disable=SC2086 # the options are words
 ssh $SSH_OPTIONS -o BatchMode=yes -o ConnectTimeout=10 "root@$address" "$remote" >"$work/answer" 2>"$work/err" &
 asked=$!
 (
-  trap 'kill "$nap" 2>/dev/null' TERM
+  trap 'kill $(jobs -p) 2>/dev/null; wait; exit' TERM
   sleep "$limit" &
-  nap=$!
-  wait "$nap" && touch "$work/late" && kill "$asked"
+  wait "$!" && touch "$work/late" && kill "$asked"
 ) >/dev/null 2>&1 &
 watch=$!
 code=0
