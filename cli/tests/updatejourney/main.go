@@ -6,6 +6,7 @@
 package main
 
 import (
+	"bytes"
 	"errors"
 	"flag"
 	"fmt"
@@ -13,6 +14,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -97,6 +99,10 @@ func journey(repo string, seed uint64, keep bool) (err error) {
 	}
 	for _, p := range []project{old, latest, next} {
 		for _, e := range edits {
+			// A missing file and CRLF line ends are made before a leg of this source, and only in the project on its way.
+			if e.Place == removed || e.Place == crlf {
+				continue
+			}
 			if err := e.apply(p.root); err != nil {
 				return err
 			}
@@ -115,11 +121,11 @@ func journey(repo string, seed uint64, keep bool) (err error) {
 	}
 	ways := []*way{
 		{name: "by way of " + r.Latest, root: old.root, midCLI: latest.cli, legs: []leg{
-			{r.Latest, latest, r.Oldest, false, between(steps, r.Oldest, r.Latest), func() ([]string, string, error) { return updateToRelease(m, old.root, old.cli, r.Latest) }},
-			{r.Next, next, r.Latest, false, between(steps, r.Latest, r.Next), toNext(old.root)},
+			{r.Latest, latest, r.Oldest, false, between(steps, r.Oldest, r.Latest), func() ([]string, string, error) { return updateToRelease(m, old.root, old.cli, r.Latest) }, false},
+			{r.Next, next, r.Latest, false, between(steps, r.Latest, r.Next), toNext(old.root), true},
 		}},
 		{name: "in one update", root: direct, midCLI: latest.cli, legs: []leg{
-			{r.Next, next, r.Oldest, true, between(steps, r.Oldest, r.Next), toNext(direct)},
+			{r.Next, next, r.Oldest, true, between(steps, r.Oldest, r.Next), toNext(direct), true},
 		}},
 	}
 	var wait sync.WaitGroup
@@ -134,10 +140,24 @@ func journey(repo string, seed uint64, keep bool) (err error) {
 			report(w.legs[i].tag+", "+w.name, differences)
 		}
 		if w.err != nil {
-			wrong = append(wrong, fmt.Errorf("%s: %w", w.name, w.err))
+			wrong = append(wrong, fmt.Errorf("%s%s: %w", w.name, variedIn(edits), w.err))
 		}
 	}
 	return errors.Join(append(wrong, m.checkHosts())...)
+}
+
+// variedIn names the files written another way, for the report of a failure.
+func variedIn(edits []edit) string {
+	var out []string
+	for _, e := range edits {
+		if e.Variation {
+			out = append(out, e.String())
+		}
+	}
+	if len(out) == 0 {
+		return ""
+	}
+	return ", with files written another way (" + strings.Join(out, "; ") + ")"
 }
 
 // leg is one update of a way: to the version tag, then through its manual steps, to compare with the new project fresh.
@@ -148,6 +168,8 @@ type leg struct {
 	expectV02Stop bool
 	scripts       []string
 	goThere       func() ([]string, string, error)
+	// ownCLI says this source's update runs the leg.
+	ownCLI bool
 }
 
 // way is how the project at root gets to this source, and what was found on it.
@@ -177,6 +199,72 @@ func (w *way) travel(m *machine, folder string, r route, steps map[string][]stri
 		return fmt.Errorf("an updated project differs from a new one in %d places, listed above: add an update step under %s, or its manual step's script", len(last), r.Next)
 	}
 	return nil
+}
+
+// unended are the files the adopter left without a last newline.
+func unended(edits []edit) []string {
+	var out []string
+	for _, e := range edits {
+		if e.Place == noLastNewline {
+			out = append(out, e.File)
+		}
+	}
+	return out
+}
+
+// vary takes out the missing files and writes the CRLF ones, before a leg of this source.
+func (w *way) vary(m *machine, l leg, edits []edit) (gone, windows []string, err error) {
+	for _, e := range edits {
+		if !l.ownCLI || e.Place != removed && e.Place != crlf {
+			continue
+		}
+		if err := e.apply(w.root); err != nil {
+			return nil, nil, err
+		}
+		if e.Place == removed {
+			gone = append(gone, e.File)
+		} else {
+			windows = append(windows, e.File)
+		}
+	}
+	if len(gone)+len(windows) == 0 {
+		return nil, nil, nil
+	}
+	return gone, windows, m.commit(w.root, "Written another way: "+strings.Join(slices.Concat(gone, windows), ", "))
+}
+
+// inLF runs the update, and checks that each file with CRLF line ends that it rewrote has LF and is named once.
+func inLF(root string, files []string, update func() ([]string, string, error)) func() ([]string, string, error) {
+	return func() ([]string, string, error) {
+		before := map[string][]byte{}
+		for _, file := range files {
+			raw, err := os.ReadFile(filepath.Join(root, file))
+			if err != nil {
+				return nil, "", err
+			}
+			before[file] = raw
+		}
+		conflicts, out, err := update()
+		if err != nil {
+			return conflicts, out, err
+		}
+		for _, file := range files {
+			after, err := os.ReadFile(filepath.Join(root, file))
+			if err != nil {
+				return conflicts, out, err
+			}
+			if !bytes.Contains(before[file], []byte("\r\n")) || bytes.Equal(after, before[file]) {
+				continue
+			}
+			if bytes.Contains(after, []byte("\r\n")) {
+				return conflicts, out, fmt.Errorf("it rewrote %s and left CRLF line ends", file)
+			}
+			if strings.Count(out, "wrote "+file+wroteLF+"\n") != 1 {
+				return conflicts, out, fmt.Errorf("it did not say once that it wrote %s with LF:\n%s", file, out)
+			}
+		}
+		return conflicts, out, nil
+	}
 }
 
 // stoppedAtTag reads the autark8s version currently pinned in mise.toml.
@@ -215,9 +303,19 @@ func (w *way) arrive(m *machine, folder string, r route, steps map[string][]stri
 	root, tag, fresh := w.root, l.tag, l.fresh
 	started := time.Now()
 	var lastOut string
+	gone, windows, err := w.vary(m, l, edits)
+	if err != nil {
+		return nil, nil, err
+	}
+	l.goThere = inLF(root, windows, l.goThere)
 	conflicts, lastOut, err = l.goThere()
 	if err != nil {
 		return nil, nil, fmt.Errorf("the update to %s failed: %w", tag, err)
+	}
+	for _, file := range gone {
+		if !strings.Contains(lastOut, file+wroteAnew) {
+			return nil, nil, fmt.Errorf("the update to %s did not say it wrote %s anew:\n%s", tag, file, lastOut)
+		}
 	}
 	scripts := l.scripts
 	if tag == r.Next {
@@ -298,7 +396,7 @@ func (w *way) arrive(m *machine, folder string, r route, steps map[string][]stri
 		cmd.Dir, cmd.Env = root, m.env
 		return cmd.Output()
 	}
-	updated, made := side{Root: root, Release: tag, Open: open}, side{Root: fresh.root, Release: fresh.release, Open: open}
+	updated, made := side{Root: root, Release: tag, Open: open, Ended: unended(edits), CRLF: windows}, side{Root: fresh.root, Release: fresh.release, Open: open}
 	for _, s := range []*side{&updated, &made} {
 		if s.Digests, err = (unreleased{r}).digestsOf(s.Release); err != nil {
 			return nil, nil, err

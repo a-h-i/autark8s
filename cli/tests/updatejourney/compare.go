@@ -32,6 +32,10 @@ type side struct {
 	Digests digests
 	// Open decrypts a secret file and returns its content.
 	Open func(root, file string) ([]byte, error)
+	// CRLF are files whose CRLF line ends count as LF.
+	CRLF []string
+	// Ended are files whose one last newline does not count.
+	Ended []string
 }
 
 // digests are those of a version's artifacts.
@@ -43,7 +47,7 @@ var random = []struct {
 	name    string
 }{
 	{regexp.MustCompile(`(?s)-----BEGIN CERTIFICATE-----.*?-----END CERTIFICATE-----`), "<certificate>"},
-	{regexp.MustCompile(`(?m)^exclude-newer = "[^"]*"$`), `exclude-newer = "<time>"`},
+	{regexp.MustCompile(`(?m)^exclude-newer = "[^"]*"(\r?)$`), `exclude-newer = "<time>"$1`},
 	{regexp.MustCompile(`(path = "\.mise/locks/[^"]*", digest = )"sha256:[0-9a-f]{64}"`), `$1"<digest>"`},
 }
 
@@ -67,6 +71,9 @@ func compare(updated, fresh side) ([]string, error) {
 	}
 	for _, f := range a {
 		if !slices.Contains(b, f) {
+			if _, err := updated.read(f); err != nil {
+				return nil, err
+			}
 			out = append(out, f+": only the updated project has it")
 		}
 	}
@@ -108,8 +115,8 @@ func tracked(root string) ([]string, error) {
 
 var (
 	modulePin   = regexp.MustCompile(regexp.QuoteMeta(release.ModuleArtifact) + `[^"\s]*[?&]digest=([^"&\s]+)`)
-	platformURL = regexp.MustCompile(`(?m)^\s*url: ` + regexp.QuoteMeta(release.PlatformArtifact) + `$`)
-	digestValue = regexp.MustCompile(`(?m)^\s*digest: (\S+)$`)
+	platformURL = regexp.MustCompile(`(?m)^\s*url: ` + regexp.QuoteMeta(release.PlatformArtifact) + `\r?$`)
+	digestValue = regexp.MustCompile(`(?m)^\s*digest: (\S+)\r?$`)
 )
 
 // wrongDigests returns a line for each pin of the platform or its modules that is not on the digest of the project's version.
@@ -186,6 +193,12 @@ func (s side) read(file string) ([]string, error) {
 	raw, err := os.ReadFile(path)
 	if err != nil {
 		return nil, err
+	}
+	if slices.Contains(s.CRLF, file) {
+		raw = bytes.ReplaceAll(raw, []byte("\r\n"), []byte("\n"))
+	}
+	if slices.Contains(s.Ended, file) {
+		raw = bytes.TrimSuffix(raw, []byte("\n"))
 	}
 	secret := strings.Contains(filepath.Base(file), ".sops.") && filepath.Base(file) != ".sops.yaml"
 	var out []string

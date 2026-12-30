@@ -105,12 +105,12 @@ state_dns() {
     arn=arn:aws:iam::123456789012:user/autark8s-$cluster yq -i '.dns.writers.main = strenv(arn)' "topology/clusters/$cluster.yaml"
   done
   awk '
-    /^\[tools\]$/ {
+    /^\[tools\]\r?$/ {
       print "[tools.autark8s-dns-route53]\nversion = \"0.2\"\nversion_prefix = \"adi/drivers/route53/v\""
       print "matching_regex = \"^autark8s-dns-route53-\"\n"
     }
     { print }
-    /^\[tool_alias\]$/ { print "autark8s-dns-route53 = \"github:a-h-i/autark8s\"" }
+    /^\[tool_alias\]\r?$/ { print "autark8s-dns-route53 = \"github:a-h-i/autark8s\"" }
   ' mise.toml >mise.toml.new
   cat mise.toml.new >mise.toml
   rm mise.toml.new
