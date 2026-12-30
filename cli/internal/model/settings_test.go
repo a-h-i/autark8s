@@ -521,3 +521,31 @@ func TestAnIngestThatCannotBeOneIsNotStated(t *testing.T) {
 		}
 	}
 }
+
+func TestAddingAnAdminRefusesAKeyThatIsNotOne(t *testing.T) {
+	const text = "admins: {}\n"
+	age, ssh := recipient(t), sshKey(1)
+	for name, c := range map[string]struct {
+		keys project.AdminKeys
+		says string
+	}{
+		"an age key with a letter added":   {project.AdminKeys{Age: age + "q"}, "not an age recipient"},
+		"an age key cut short":             {project.AdminKeys{Age: age[:len(age)-1]}, "not an age recipient"},
+		"an age key of another prefix":     {project.AdminKeys{Age: "agf1" + age[len("age1"):]}, "not an age recipient"},
+		"an SSH key with a letter added":   {project.AdminKeys{SSH: ssh + "A"}, "not a ssh-ed25519 key"},
+		"an SSH key cut short":             {project.AdminKeys{SSH: ssh[:len(ssh)-4]}, "not a ssh-ed25519 key"},
+		"an SSH key of another prefix":     {project.AdminKeys{SSH: "ssh-ed25518" + ssh[len("ssh-ed25519"):]}, "not a kind"},
+		"a good SSH key and a bad age key": {project.AdminKeys{SSH: ssh, Age: age + "q"}, "not an age recipient"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			root := settingsProject(t, text)
+			_, s := openSettings(t, root)
+			_, err := s.AddAdmin("ada", c.keys)
+			refused(t, err, c.says)
+			if err := s.Save(); err != nil || textOf(t, root, project.File) != text {
+				t.Errorf("%v, and the file is\n%s", err, textOf(t, root, project.File))
+			}
+			noSOPS(t, root)
+		})
+	}
+}
