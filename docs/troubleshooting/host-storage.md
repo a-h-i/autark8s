@@ -178,10 +178,12 @@ ssh root@<ip> 'cat /proc/mdstat; cat /etc/mdadm.conf; systemctl is-active mdmoni
 A storage run sends the passphrase over SSH's input, never as a file. To see it on a run that formats a LUKS volume:
 
 ```sh
-log=$(mktemp) &&
+(
+  log="$(mktemp)" || exit
+  trap 'rm -f "$log"' EXIT
   autark8s host configure <host> --apply -- -vvv > "$log" 2>&1
-grep -c 'AnsiballZ_' "$log"
-rm -f "$log"
+  grep -c 'AnsiballZ_' "$log"
+)
 ```
 
 The count is `0`. A `PUT … AnsiballZ_` line means a module went to the host as a file, with its arguments: tell an admin. When the count is `0` and `no_log` held on the tasks that handle the passphrase, the log holds no secret; `mktemp` keeps the file private while it exists in case verbose output ever leaks one.
