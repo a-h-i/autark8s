@@ -5,7 +5,7 @@
 ## What happens
 
 1. The workstation reads the tree's `.treeinfo` (`install_tree`) and takes the sha256 of the installer's kernel and initramfs from it. A tree it cannot read stops the run, the dry run too.
-2. The workstation makes the installer's SSH host key and the kickstart, the installer's instructions written from the host file, in memory. It packs the kickstart, with the key's private half, into a cpio archive.
+2. The workstation makes the installer's SSH host key and the kickstart, the installer's instructions written from the host file, in memory. It packs the kickstart, with the key's private half, into a cpio archive. The archive also holds a hook that runs after the installer's own and removes the rules by which the installer reads a driver disk from any drive labelled `OEMDRV`: whoever wrote to a drive of the server can set that label. A rule it cannot remove stops the installer, which powers the server off before anything is erased.
 3. One ssh call sends the archive on standard input to a folder in the server's memory (`/run/autark8s-install`) and runs a script there. The script downloads the kernel and the initramfs from the tree, checks them against the workstation's sums, appends the archive to the initramfs, and writes the call that jumps.
 4. The play runs that call, `kexec -f -i`: it loads the installer and jumps into it at once, with no shutdown. The play then waits to see which system answers. The running system stops as if the power had gone, and the installer starts with the server's address.
 5. The installer erases the drives and installs the host — or, for `host wipe`, overwrites every drive and waits for the play to power it off. Nothing was erased before the jump.

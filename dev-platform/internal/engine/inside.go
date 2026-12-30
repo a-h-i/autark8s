@@ -127,13 +127,19 @@ func clearBound(ctx context.Context, unit string) error {
 	return nil
 }
 
-// transient runs a command as a transient unit of the user's session, forgetting a failed unit of that name first.
+// journalCommand is the command that shows a unit of transient's in the journal, also a line whose unit the journal lost.
+func journalCommand(unit string) string {
+	return fmt.Sprintf("journalctl --user _SYSTEMD_USER_UNIT=%[1]s + USER_UNIT=%[1]s + SYSLOG_IDENTIFIER=%[1]s", unit)
+}
+
+// transient runs a command as a transient unit of the user's session, forgetting a failed unit of that name first. Its
+// name is also its lines' identifier: the journal can lack the unit of a line whose process has ended.
 func transient(ctx context.Context, unit, description string, properties, command []string) error {
 	_ = systemctl(ctx, "reset-failed", unit)
-	args := append([]string{"--user", "--quiet", "--unit=" + unit, "--description=" + description}, properties...)
+	args := append([]string{"--user", "--quiet", "--unit=" + unit, "--description=" + description, "--property=SyslogIdentifier=" + unit}, properties...)
 	if out, err := exec.CommandContext(ctx, "systemd-run", append(append(args, "--"), command...)...).CombinedOutput(); err != nil {
-		return fail(protocol.CodeInternal, "systemd-run could not start %s: %v: %s (journalctl --user -u %s says more)",
-			unit, err, strings.TrimSpace(string(out)), unit)
+		return fail(protocol.CodeInternal, "systemd-run could not start %s: %v: %s (%s says more)",
+			unit, err, strings.TrimSpace(string(out)), journalCommand(unit))
 	}
 	return nil
 }

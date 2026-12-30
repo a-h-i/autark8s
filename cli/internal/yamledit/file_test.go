@@ -8,6 +8,7 @@ import (
 	"errors"
 	"reflect"
 	"strings"
+	"sync"
 	"testing"
 
 	"go.yaml.in/yaml/v4"
@@ -398,4 +399,23 @@ func TestAKeyThatIsNotUTF8IsRefused(t *testing.T) {
 			t.Errorf("%s: wrote\n%s", name, out)
 		}
 	}
+}
+
+func TestFilesAreReadAndWrittenFromManyGoroutinesAtOnce(t *testing.T) {
+	t.Parallel()
+	var wait sync.WaitGroup
+	for range 4 {
+		wait.Go(func() {
+			f, err := Parse([]byte("a: 1\n"))
+			if err != nil {
+				t.Error(err)
+				return
+			}
+			f.Docs()[0].Set(2, "a")
+			if _, err := f.Bytes(); err != nil {
+				t.Error(err)
+			}
+		})
+	}
+	wait.Wait()
 }

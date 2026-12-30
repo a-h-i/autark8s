@@ -7,9 +7,11 @@ package main
 import (
 	"bytes"
 	"context"
+	"fmt"
 	"io"
 	"net/netip"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -134,7 +136,8 @@ func TestServiceLogs(t *testing.T) {
 			for _, flag := range []string{"--namespace", "-n"} {
 				*requests = nil
 				status, out, stderr := cli("service", "logs", "dns", flag, "dev", "-f")
-				if status != 0 || stderr != "" || out != "-f --user --user-unit=example.service --no-pager -n 100\nfailed\n" {
+				if status != 0 || stderr != "" || out != "-f --user --no-pager -n 100 _SYSTEMD_USER_UNIT=example.service + USER_UNIT=example.service + COREDUMP_USER_UNIT=example.service"+
+					" + OBJECT_SYSTEMD_USER_UNIT=example.service + SYSLOG_IDENTIFIER=example.service\nfailed\n" {
 					t.Fatalf("%s: exit %d, output %q, error %q", flag, status, out, stderr)
 				}
 				if len(*requests) != 1 || (*requests)[0].path != "/v1/namespaces/dev/services/dns" {
@@ -193,13 +196,146 @@ func TestFailedServerShowsTheUnitFailureBeforeTheOldConsole(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(dir, "console.log"), []byte("previous boot"), 0600); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(dir, "journalctl"), []byte("#!/bin/sh\ntest \"$2\" = --user-unit=failed-vm.service && echo 'cannot open drive'\n"), 0700); err != nil {
+	if err := os.WriteFile(filepath.Join(dir, "journalctl"), []byte("#!/bin/sh\ncase \"$*\" in *SYSLOG_IDENTIFIER=failed-vm.service*) echo 'cannot open drive' ;; esac\n"), 0700); err != nil {
 		t.Fatal(err)
 	}
 	t.Setenv("PATH", dir+":"+os.Getenv("PATH"))
 	status, out, stderr := cli("server", "logs", "srv-7f3a")
 	if status != 0 || stderr != "" || out != "Server srv-7f3a failed. Its journal follows.\ncannot open drive\nSerial console (may include earlier boots)\nprevious boot" {
 		t.Fatalf("exit %d, output %q, error %q", status, out, stderr)
+	}
+}
+
+func TestLogsShowAJournalLineThatLostItsUnitAndNoOthers(t *testing.T) {
+	if exec.Command("systemctl", "--user", "show-environment").Run() != nil {
+		t.Skip("no systemd user session")
+	}
+	run := time.Now().UnixNano()
+	unit := fmt.Sprintf("autark8s-dev-test-lost-%d.service", run)
+	other := fmt.Sprintf("autark8s-dev-test-other-%d.service", run)
+	// Lines written from outside the unit, as the journal keeps one whose process ended before it was read.
+	for _, line := range []struct{ identifier, message string }{{other, "the other's cause"}, {unit, "cannot open drive"}} {
+		cmd := exec.Command("systemd-cat", "--identifier="+line.identifier)
+		cmd.Stdin = strings.NewReader(line.message + "\n")
+		if out, err := cmd.CombinedOutput(); err != nil {
+			t.Fatalf("systemd-cat: %v: %s", err, out)
+		}
+	}
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, protocol.ConsoleFile), []byte("previous boot"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range []struct {
+		name   string
+		answer any
+		args   []string
+	}{
+		{"server", protocol.Server{ID: "srv-7f3a", Files: dir, VM: protocol.VMFailed, Unit: unit}, []string{"server", "logs", "srv-7f3a"}},
+		{"service", protocol.Service{Unit: unit, State: protocol.ServiceFailed}, []string{"service", "logs", "dns", "--namespace", "dev"}},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			fakeEngine(t, answer(c.answer))
+			var status int
+			var out, stderr string
+			for deadline := time.Now().Add(5 * time.Second); time.Now().Before(deadline); time.Sleep(50 * time.Millisecond) {
+				if status, out, stderr = cli(c.args...); strings.Contains(out, "cannot open drive") {
+					break
+				}
+			}
+			if status != 0 || stderr != "" || !strings.Contains(out, "cannot open drive\n") || strings.Contains(out, "the other's cause") {
+				t.Fatalf("exit %d, output %q, error %q", status, out, stderr)
+			}
+		})
+	}
+}
+
+func TestAStoppedServersLogsShowTheJournalWhenItsLastRunFailed(t *testing.T) {
+	const starting, stopping, failed = "7d4958e842da4a758f6c1cdc7b36dcc5", "de5b426a63be47a7b6ac3eaac82e2f6f", "d9b373ed55a64feb8242e02dbe79a49c"
+	const shown = "Server srv-7f3a is stopped, and its last run failed. Its journal follows.\ncannot open drive\nSerial console (may include earlier boots)\n"
+	for _, c := range []struct {
+		name, want string
+		events     []string
+	}{
+		{"failed", shown, []string{starting, failed}},
+		{"failed before it started", shown, []string{failed}},
+		{"power cut", "", []string{stopping, failed}},
+		{"ran after a failure", "", []string{failed, starting}},
+		{"never started", "", nil},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			dir := t.TempDir()
+			fakeEngine(t, answer(protocol.Server{ID: "srv-7f3a", Files: dir, VM: protocol.VMStopped, Unit: "vm.service"}))
+			if err := os.WriteFile(filepath.Join(dir, protocol.ConsoleFile), []byte("boot"), 0600); err != nil {
+				t.Fatal(err)
+			}
+			events := ""
+			for _, id := range c.events {
+				events += id + "\n"
+			}
+			script := "#!/bin/sh\ncase \"$*\" in\n*MESSAGE_ID=*) printf '%s' '" + events + "' ;;\n*SYSLOG_IDENTIFIER=vm.service*) echo 'cannot open drive' ;;\nesac\n"
+			if err := os.WriteFile(filepath.Join(dir, "journalctl"), []byte(script), 0700); err != nil {
+				t.Fatal(err)
+			}
+			t.Setenv("PATH", dir+":"+os.Getenv("PATH"))
+			status, out, stderr := cli("server", "logs", "srv-7f3a")
+			if status != 0 || stderr != "" || out != c.want+"boot" {
+				t.Fatalf("exit %d, output %q, error %q", status, out, stderr)
+			}
+		})
+	}
+}
+
+func TestAStoppedServersLogsTellAFailureFromAStopInTheRealJournal(t *testing.T) {
+	if exec.Command("systemctl", "--user", "show-environment").Run() != nil {
+		t.Skip("no systemd user session")
+	}
+	const fails, runs = "echo cannot open drive >&2; exit 1", "exec sleep 300"
+	for _, c := range []struct {
+		name string
+		runs []string
+		// failures are the runs that systemd says failed, power cuts too.
+		failures int
+		failed   bool
+	}{
+		{"failed", []string{fails}, 1, true},
+		{"power cut", []string{runs}, 1, false},
+		{"ended by itself after a failure", []string{fails, "exit 0"}, 1, false},
+		{"failed after a power cut", []string{runs, fails}, 2, true},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			unit := fmt.Sprintf("autark8s-dev-test-stopped-%d.service", time.Now().UnixNano())
+			systemctl := func(verb string) { _ = exec.Command("systemctl", "--user", verb, "--", unit).Run() }
+			for _, script := range c.runs {
+				if out, err := exec.Command("systemd-run", "--user", "--quiet", "--unit="+unit, "--property=Type=exec", "--property=KillSignal=SIGKILL", "--", "sh", "-c", script).CombinedOutput(); err != nil {
+					t.Fatalf("systemd-run: %v: %s", err, out)
+				}
+				if script != runs {
+					for deadline := time.Now().Add(5 * time.Second); exec.Command("systemctl", "--user", "is-active", "--quiet", "--", unit).Run() == nil && time.Now().Before(deadline); {
+						time.Sleep(20 * time.Millisecond)
+					}
+				}
+				systemctl("stop")
+				systemctl("reset-failed")
+			}
+			said := func() string {
+				out, _ := exec.Command("journalctl", "--user", "--quiet", "--no-pager", "--output=cat", "USER_UNIT="+unit).Output()
+				return string(out)
+			}
+			for deadline := time.Now().Add(5 * time.Second); strings.Count(said(), "Started ") < len(c.runs) || strings.Count(said(), "Failed with result") < c.failures; time.Sleep(20 * time.Millisecond) {
+				if time.Now().After(deadline) {
+					t.Fatalf("the journal holds only %q", said())
+				}
+			}
+			dir := t.TempDir()
+			if err := os.WriteFile(filepath.Join(dir, protocol.ConsoleFile), []byte("boot"), 0600); err != nil {
+				t.Fatal(err)
+			}
+			fakeEngine(t, answer(protocol.Server{ID: "srv-7f3a", Files: dir, VM: protocol.VMStopped, Unit: unit}))
+			status, out, stderr := cli("server", "logs", "srv-7f3a")
+			if status != 0 || stderr != "" || !strings.HasSuffix(out, "boot") || strings.Contains(out, "cannot open drive") != c.failed || !c.failed && out != "boot" {
+				t.Fatalf("exit %d, output %q, error %q", status, out, stderr)
+			}
+		})
 	}
 }
 
