@@ -5,7 +5,7 @@ Status: draft
 Iteration 10 of [the plan](../design.md#10-retention-stated-in-the-project). What was decided about it is in [the decisions](../decisions.md#retention). ★ marks the critical scenarios, to be read one by one: a mistake there deletes data.
 
 - **A tenant** is a cluster, the hosts together, or a writer from another project. The project's ingest is called `mon` below, and runs LGTM.
-- **A period** is how long the stores keep a signal: metrics, logs, traces, and audit, which is the Kubernetes audit log.
+- **A period** is how long the stores keep a signal. The signals are metrics, logs, traces and audit. Audit is a signal of its own and no part of logs; it is read from Loki, as logs are.
 - **In force** means what a store ends up with for a tenant, after the platform's defaults, what the project states and a person's own patches.
 - **Today's periods** are 30 days for metrics and logs, 14 days for traces and a year for audit. The hosts have a year for everything.
 
@@ -52,9 +52,9 @@ No command and no flag is new. What the design leaves open here is under [Choice
 
 - **Given** a project that states nothing about audit
 - **When** I state a period and sync
-- **Then** the audit log is kept as the table says, and all other logs as stated for logs
+- **Then** audit is kept as the table says, and logs as stated for logs
 
-| I state                                                     | The audit log is kept                                                      |
+| I state                                                     | Audit is kept                                                              |
 | ----------------------------------------------------------- | -------------------------------------------------------------------------- |
 | 7 days of logs, for the clusters, the hosts and `dev`       | a year, for every tenant                                                   |
 | 90 days of audit for the clusters, and two years for `prod` | two years for `prod`, 90 days for the other clusters, a year for the hosts |

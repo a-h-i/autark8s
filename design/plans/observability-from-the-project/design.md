@@ -45,7 +45,7 @@ telemetry:
 - **A period is a Prometheus duration of `24h` or more:** `48h`, `2d`, `4w` and `1y` are all valid. The CLI reads it with `github.com/prometheus/common/model.ParseDuration`, a new dependency. Nothing states forever.
 - **It is derived as it was written,** in the same unit. The one exception is `clusters.traces`: it sets Tempo's own default, a Go duration, and is written in hours when its unit is one Go does not read (`4w` becomes `672h`). A cluster's own period for traces stays as written.
 - **Two periods are compared as durations.** `48h` in place of `2d` is no change: no message, and no audit rule of its own.
-- **Audit is a period of its own.** A shorter period for logs never shortens it.
+- **Audit is a signal of its own, with its own period.** It is read from Loki, as logs are, and the period for logs never applies to it.
 - **The hosts are one tenant** and have no traces. No host has a period of its own.
 - **Retention does not depend on the signals.** A cluster may state a period for a signal it does not send. At most `autark8s check` and sync note it, and neither fails.
 - **A writer from another project** keeps what `clusters` states.
