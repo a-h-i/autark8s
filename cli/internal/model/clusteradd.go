@@ -195,13 +195,13 @@ func (n *NewCluster) Save(ctx context.Context, env tool.Env, entail func(used *R
 	if err != nil {
 		return added, err
 	}
-	if err := settings.checkUnchanged(); err != nil {
+	if err := hold(filepath.Join(root, project.SOPSFile)); err != nil {
 		return added, err
 	}
-	if err := hold(settings.path, filepath.Join(root, project.SOPSFile)); err != nil {
-		return added, err
-	}
-	if err := settings.Save(); err != nil {
+	err = settings.save(func() {
+		before = append(before, snapshot{root: root, paths: []string{settings.path}, content: map[string][]byte{settings.path: settings.raw}})
+	})
+	if err != nil {
 		return added, err
 	}
 	files.hold(settings.path, settings.raw)

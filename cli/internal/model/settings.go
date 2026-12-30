@@ -358,7 +358,10 @@ func (s *Settings) text(sections ...string) ([]byte, error) {
 }
 
 // Save writes the changed file, unless it changed since it was read; with nothing changed it writes nothing.
-func (s *Settings) Save() error {
+func (s *Settings) Save() error { return s.save(func() {}) }
+
+// save is Save, and calls begin once nothing is refused any more, just before it writes.
+func (s *Settings) save(begin func()) error {
 	if len(s.changed) == 0 {
 		return nil
 	}
@@ -369,6 +372,7 @@ func (s *Settings) Save() error {
 	if err := s.checkUnchanged(); err != nil {
 		return err
 	}
+	begin()
 	if err := os.WriteFile(s.path, text, 0o644); err != nil {
 		return err
 	}

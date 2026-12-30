@@ -17,6 +17,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"syscall"
 	"testing"
 
 	"filippo.io/age"
@@ -553,6 +554,55 @@ func TestAddClusterDoesNotReplaceSettingsItDidNotPlanFrom(t *testing.T) {
 	}
 }
 
+// whenRead runs then as the file at path is next opened to be read, before the reader gets its text.
+func whenRead(t *testing.T, path string, then func()) {
+	t.Helper()
+	text, err := os.ReadFile(path)
+	aside := path + ".aside"
+	if err := errors.Join(err, syscall.Mkfifo(aside, 0o600), os.Rename(aside, path)); err != nil {
+		t.Error(err)
+		return
+	}
+	go func() {
+		pipe, err := os.OpenFile(path, os.O_WRONLY, 0)
+		if err != nil {
+			t.Error(err)
+			return
+		}
+		if err := errors.Join(os.WriteFile(aside, text, 0o644), os.Rename(aside, path)); err != nil {
+			t.Error(err)
+		}
+		then()
+		if _, err := pipe.Write(text); err != nil {
+			t.Error(err)
+		}
+		_ = pipe.Close()
+	}()
+}
+
+func TestAddClusterKeepsAnEditOfTheSettingsMadeJustBeforeItWritesThem(t *testing.T) {
+	root := addable(t)
+	settings, host := filepath.Join(root, project.File), filepath.Join(root, "topology/hosts/host-1.yaml")
+	want := tree(t, root)
+	edited := want[settings] + "# saved meanwhile\n"
+	planned, err := Open(root).AddCluster(newCluster("ci", bucketA), noVerifier{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Save reads the host before it makes the secrets and again before it writes, and .sops.yaml just before it writes the settings.
+	whenRead(t, host, func() {
+		whenRead(t, host, func() {
+			whenRead(t, filepath.Join(root, project.SOPSFile), func() { writeFile(t, root, project.File, edited) })
+		})
+	})
+	_, err = planned.Save(context.Background(), tooltest.Env(t, root), entailsNothing)
+	refused(t, err, "autark8s.yaml changed while this ran, and is kept as it is now: run this again")
+	want[settings] = edited
+	if got := tree(t, root); !maps.Equal(want, got) {
+		t.Errorf("the project is not the one before plus the edit: %d entries, want %d; the edit is kept: %t", len(got), len(want), got[settings] == edited)
+	}
+}
+
 func TestAddClusterRefusesANameThePlatformsFilesCantHold(t *testing.T) {
 	root := addable(t)
 	const want = "no cluster is named on: YAML can read it as true, false or null, and the platform's files need it to be text"
@@ -609,6 +659,11 @@ func TestAddClusterRefusesAFaultInWhatItUsesBeforeItVerifiesOrMakesASecret(t *te
 		"a fault in the second host": {func(t *testing.T, root string) {
 			writeFile(t, root, "topology/hosts/b.yaml", textOf(t, root, "topology/hosts/b.yaml")+"adress: 192.0.2.1\n")
 		}, "adress"},
+		"a first host without a file": {func(t *testing.T, root string) {
+			if err := os.Remove(filepath.Join(root, "topology/hosts/host-1.yaml")); err != nil {
+				t.Fatal(err)
+			}
+		}, "no host file for host-1"},
 		"a second host without a file": {func(t *testing.T, root string) {
 			if err := os.Remove(filepath.Join(root, "topology/hosts/b.yaml")); err != nil {
 				t.Fatal(err)
