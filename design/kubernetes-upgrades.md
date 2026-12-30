@@ -4,7 +4,7 @@ How a running cluster moves to a newer Kubernetes version, and why. The steps ar
 
 ## Two commands upgrade
 
-- **`autark8s cluster upgrade <cluster>`** runs `talosctl upgrade-k8s`, a dry run first. `talosctl` takes its kubeconfig from whichever control plane answers at the API's name, so no particular one has to be up.
+- **`autark8s cluster upgrade <cluster>`** runs `talosctl upgrade-k8s`, a dry run first. `talosctl` takes its kubeconfig from whichever control plane answers at the API's name, so no particular one has to be up for it to start.
 - **`autark8s cluster sync <cluster>`** runs the same upgrade, the same code, where only the upgrade keeps the cluster from its file ([what sync does](#what-sync-does-with-a-version)). The file is declarative: a sync makes the cluster what the file says. `--apply` upgrades unattended.
 - **Nothing else upgrades:** `talos_cluster` ignores changes of `kubernetes_version`, and `talos_machine` ignores the component images' tags.
   - **Why not the provider's upgrade,** which an OpenTofu apply runs: it has no dry run, and it would be a way to upgrade with none of the checks. Reopen if `ignore_changes` is found to break a control plane's recovery.

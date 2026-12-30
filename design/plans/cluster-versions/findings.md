@@ -236,7 +236,7 @@ Read in the source on 2026-12-30 for iteration 13. Nothing here was run.
 Run on 2026-12-30 on the dev platform's VMs, three control planes and a worker on v1.37.3, the file on v1.37.4, the lost VM undefined or suspended. Raw output is in `work/reports/iteration-13/` of the branch's worktree.
 
 - **The fault:** with the first control plane lost, `cluster upgrade` exits 1 at `talosctl`'s first call, also after `kubectl delete node`. With the third lost and its Node deleted, it exits 0. A `cluster sync` that upgrades does the same.
-- **The cause:** `talosctl upgrade-k8s` takes its kubeconfig from the node it is given, which was the talosconfig's, the first control plane.
+- **The cause:** `talosctl upgrade-k8s` asks the node it is given for its version and then for the kubeconfig, which was the talosconfig's, the first control plane.
 - **The fix:** the node is `127.0.0.1`, so the control plane that takes the connection answers, as `cluster kubeconfig` has it. An upgrade with `--apply` and the sync that then made the lost node again passed.
 - **While Kubernetes lists a lost control plane,** the upgrade still fails on it, whichever it is.
 - **Still the first control plane:** the default node of `cluster talosconfig`, so a `talosctl` command without `--nodes` goes to it, and the node of OpenTofu's `talos_cluster`.

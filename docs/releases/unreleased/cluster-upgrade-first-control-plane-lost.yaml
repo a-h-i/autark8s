@@ -1,7 +1,7 @@
 component: Fixed
 kind: cli
 body: |-
-  With the first control plane by name lost, `talosctl` could not start, also after its Node object was deleted, though the other control planes were healthy. It now starts from any control plane that answers, in `cluster upgrade` and in a `cluster sync` that upgrades.
+  With the first control plane by name lost, the upgrade could not start, also after its Node object was deleted, though the other control planes were healthy. It now starts from any control plane that answers. While Kubernetes still lists a lost node, the upgrade still fails on it.
 custom:
   Title: |-
     `autark8s cluster upgrade` starts with the first control plane lost.
