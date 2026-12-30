@@ -10,6 +10,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
 	"testing"
@@ -77,6 +78,18 @@ func playbookRuns(t *testing.T, runs string) []string {
 }
 
 func noTerminal() io.Reader { return strings.NewReader("") }
+
+const ingestOutside = "https://telemetry.example.net"
+
+// names holds that the output matches each pattern, whatever its words are.
+func names(t *testing.T, out string, patterns ...string) {
+	t.Helper()
+	for _, pattern := range patterns {
+		if !regexp.MustCompile(pattern).MatchString(out) {
+			t.Errorf("nothing matches %q in:\n%s", pattern, out)
+		}
+	}
+}
 
 func TestHostConfigureIsADryRunOfEveryHostWithoutApply(t *testing.T) {
 	root, runs := hostProject(t, "a", "b")
