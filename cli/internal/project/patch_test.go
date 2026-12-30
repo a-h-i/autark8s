@@ -19,9 +19,9 @@ func patchProject(t *testing.T) string {
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	cluster := "name: ci\nid: 5\nnode_pools:\n" +
-		"  cp:\n    role: controlplane\n    nodes:\n      ci-cp-1: { host: h, ip_last_octet: 10 }\n" +
-		"  runners:\n    role: worker\n    nodes:\n      ci-r-1: { host: h, ip_last_octet: 11 }\n"
+	cluster := "name: ci\nid: 5\nkubernetes_version: v1.37.4\napi_hostname: api.ci.example.com\nhosts: [h]\nrequirements: { data: internal }\ntalos_version: v1.15.0\nextensions: []\nnode_pools:\n" +
+		"  cp:\n    role: controlplane\n    nodes:\n      ci-cp-1: { host: h, ip_last_octet: 10, vcpu: 1, cpu_pool: shared, cpu_shares: 1024, memory_mib: 1024, storage_pool: vms, system_disk_gib: 10 }\n" +
+		"  runners:\n    role: worker\n    nodes:\n      ci-r-1: { host: h, ip_last_octet: 11, vcpu: 1, cpu_pool: shared, cpu_shares: 1024, memory_mib: 1024, storage_pool: vms, system_disk_gib: 10 }\n"
 	if err := os.WriteFile(filepath.Join(dir, "ci.yaml"), []byte(cluster), 0o644); err != nil {
 		t.Fatal(err)
 	}

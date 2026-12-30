@@ -11,6 +11,7 @@ import (
 	"maps"
 	"os"
 	"path/filepath"
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
@@ -358,8 +359,12 @@ func TestClusterSignalAcceptanceMyFileStaysMine(t *testing.T) {
 			writeFile(t, p.path(topology("ci")), head+c.list+tail)
 			p.must(t, "cluster", "sync", "ci", "--files-only")
 			p.passesCheck(t)
+			before := p.besideTelemetry(t, "ci")
 			p.must(t, append([]string{"cluster", "signal"}, append(strings.Fields(c.args), "--apply")...)...)
 			p.lists(t, "ci", c.signals...)
+			if after := p.besideTelemetry(t, "ci"); !reflect.DeepEqual(after, before) {
+				t.Errorf("beside the signals the file holds %v, want %v", after, before)
+			}
 			got := p.text(t, topology("ci"))
 			if !strings.HasPrefix(got, head) || !strings.HasSuffix(got, tail) || c.want != "" && got != head+c.want+tail {
 				t.Errorf("more than the list differs from what was written by hand:\n%s", got)
@@ -371,12 +376,24 @@ func TestClusterSignalAcceptanceMyFileStaysMine(t *testing.T) {
 		written := head + tail
 		writeFile(t, p.path(topology("ci")), written)
 		p.must(t, "cluster", "sync", "ci", "--files-only")
+		before := p.besideTelemetry(t, "ci")
 		p.must(t, "cluster", "signal", "add", "ci", "logs", "--apply")
 		p.lists(t, "ci", "logs")
+		if after := p.besideTelemetry(t, "ci"); !reflect.DeepEqual(after, before) {
+			t.Errorf("beside the signals the file holds %v, want %v", after, before)
+		}
 		if got := p.text(t, topology("ci")); !insertedInto(written, got) {
 			t.Errorf("more than the list differs from what was written by hand:\n%s", got)
 		}
 	})
+}
+
+// besideTelemetry is what the cluster's topology file holds beside its signals.
+func (p ingestProject) besideTelemetry(t *testing.T, cluster string) map[string]any {
+	t.Helper()
+	content := readYAML(t, p.path(topology(cluster)))
+	delete(content, "telemetry")
+	return content
 }
 
 // handWritten is the cluster's topology file as a person lays it out, before and after the place of the list.

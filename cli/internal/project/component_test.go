@@ -269,7 +269,9 @@ func TestAControllerWithAStarterGetsItsOwnFolderInTheControllersLayer(t *testing
 func TestAddComponentRefusesWhatWouldNotWork(t *testing.T) {
 	root := clusterWithLayers(t, editedKustomization)
 	path := filepath.Join(root, "kubernetes", "a", "controllers", "kustomization.yaml")
-	if err := writeNew(topology.ClusterFile(root, "c"), []byte("name: c\n")); err != nil {
+	noFolder := goodCluster()
+	noFolder.Name = "c"
+	if _, err := addTopology(root, noFolder); err != nil {
 		t.Fatal(err)
 	}
 	for name, c := range map[string][3]string{
