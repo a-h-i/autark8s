@@ -14,6 +14,8 @@ import (
 	"slices"
 
 	"github.com/pelletier/go-toml/v2/unstable"
+
+	"github.com/a-h-i/autark8s/cli/internal/textfile"
 )
 
 // MiseSetting writes Key = Value, with the Comment line above it, into mise.toml's settings in the form they have: [settings],
@@ -26,7 +28,7 @@ type MiseSetting struct {
 // Apply writes the setting where it is missing and returns mise.toml, or nothing when the file has it.
 func (m MiseSetting) Apply(env Env) ([]string, error) {
 	path := filepath.Join(env.Root, miseFile)
-	doc, err := os.ReadFile(path)
+	doc, err := textfile.Read(path)
 	if err != nil {
 		return nil, err
 	}

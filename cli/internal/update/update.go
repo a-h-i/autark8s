@@ -7,12 +7,14 @@
 package update
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
 	"io"
 	"os"
 	"path"
+	"path/filepath"
 	"slices"
 	"strings"
 
@@ -438,6 +440,11 @@ func (o Options) startedBy() string {
 // apply moves the pins and runs the version's snapshot with the verified digests, and saves what each step changed or could
 // not settle before the next one runs. It returns the files not settled, those of the steps before a failing one included.
 func (o Options) apply(st *state, v string) (stopped []Unsettled, err error) {
+	hadCRLF, err := filesWithCRLF(o.Root)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { o.sayLF(hadCRLF, st.Pending.Changed) }()
 	env := o.env(st, v)
 	for _, step := range append([]Step{pinStep{st: st, embeddedTools: o.Snapshots.embedsTools(v)}}, o.Snapshots.For(v).Steps...) {
 		if err := nextStep(); err != nil {
@@ -467,6 +474,18 @@ func (o Options) apply(st *state, v string) (stopped []Unsettled, err error) {
 		return stopped, err
 	}
 	return stopped, nil
+}
+
+// sayLF names each of the written files that had CRLF and has LF now.
+func (o Options) sayLF(hadCRLF, written []string) {
+	for _, file := range hadCRLF {
+		if !slices.Contains(written, file) {
+			continue
+		}
+		if text, err := os.ReadFile(filepath.Join(o.Root, filepath.FromSlash(file))); err == nil && !bytes.Contains(text, []byte("\r\n")) {
+			fmt.Fprintf(o.Out, "wrote %s with LF line ends: it had CRLF\n", file)
+		}
+	}
 }
 
 // nextStep refuses a step once the update was interrupted.

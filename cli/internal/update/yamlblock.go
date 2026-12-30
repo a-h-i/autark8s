@@ -18,6 +18,7 @@ import (
 	"strings"
 
 	"github.com/a-h-i/autark8s/cli/internal/release"
+	"github.com/a-h-i/autark8s/cli/internal/textfile"
 	"github.com/a-h-i/autark8s/cli/internal/topology"
 	"github.com/a-h-i/autark8s/cli/internal/yamledit"
 )
@@ -48,7 +49,7 @@ func (SignatureCheck) Apply(env Env) ([]string, error) {
 	for _, e := range entries {
 		rel := e.Path
 		f := filepath.Join(env.Root, rel)
-		doc, err := os.ReadFile(f)
+		doc, err := textfile.Read(f)
 		if err != nil {
 			return changed, err
 		}

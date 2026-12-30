@@ -18,6 +18,7 @@ import (
 
 	"gopkg.in/yaml.v3"
 
+	"github.com/a-h-i/autark8s/cli/internal/textfile"
 	"github.com/a-h-i/autark8s/cli/internal/topology"
 	"github.com/a-h-i/autark8s/cli/internal/yamledit"
 )
@@ -172,7 +173,7 @@ func writeFolder(root, cluster string, withTopoLVM bool, storage map[string]stri
 func storageContents(root, controllers string) (map[string]string, error) {
 	contents := map[string]string{}
 	for _, name := range storageFiles {
-		raw, err := os.ReadFile(filepath.Join(root, controllers, "topolvm", name))
+		raw, err := textfile.Read(filepath.Join(root, controllers, "topolvm", name))
 		if os.IsNotExist(err) {
 			return nil, nil
 		} else if err != nil {

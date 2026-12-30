@@ -15,6 +15,7 @@ import (
 	"path/filepath"
 	"strings"
 
+	"github.com/a-h-i/autark8s/cli/internal/textfile"
 	"github.com/a-h-i/autark8s/cli/internal/topology"
 )
 
@@ -76,7 +77,7 @@ func clusterPaths(root, path string) ([]string, error) {
 // applyTo merges the file at rel, and says whether it holds conflict markers and whether it was written.
 func (m Merge) applyTo(env Env, rel string) (conflict, wrote bool, err error) {
 	path := filepath.Join(env.Root, filepath.FromSlash(rel))
-	ours, err := os.ReadFile(path)
+	ours, err := textfile.Read(path)
 	if os.IsNotExist(err) {
 		return false, false, nil
 	} else if err != nil {
