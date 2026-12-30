@@ -4,18 +4,20 @@
 
 """Unit tests of the install's preparation: the key and the archive made in memory, and the one ssh call, with ssh given as a function."""
 
+import os
 import shlex
 import shutil
 import subprocess
 
 import pytest
+from cryptography.hazmat.primitives import serialization
+
 from ansible_collections.autark8s.host.plugins.plugin_utils.install_jump import NOSHARE
 from ansible_collections.autark8s.host.plugins.plugin_utils.install_prepare import (
     PLACEHOLDER,
     check_arguments,
     prepare,
 )
-from cryptography.hazmat.primitives import serialization
 
 SSH = ["ssh", "-o", "BatchMode=yes", "-p", "22", "-l", "root", "192.0.2.10"]
 KICKSTART = f"text\nautopart --passphrase=made-up-passphrase\ncat > /etc/ssh/key << 'KEY'\n{PLACEHOLDER}\nKEY\n"
@@ -45,7 +47,7 @@ class Remote:
         return self.answer
 
 
-HOOK = "var/lib/dracut/hooks/pre-trigger/55-driver-updates-genrules.sh"
+HOOK = "usr/lib/dracut/hooks/pre-trigger/55-driver-updates-genrules.sh"
 
 
 def newc(archive):
@@ -109,12 +111,25 @@ def test_every_call_makes_another_key():
     assert first["key"] != second["key"]
 
 
-def test_the_archive_replaces_the_installers_driver_updates_hook_with_one_that_reads_no_drive():
+@pytest.mark.skipif(shutil.which("bash") is None, reason="bash is not installed")
+def test_the_archive_replaces_the_installers_driver_updates_hook_with_one_that_only_waits_for_udev(tmp_path):
     remote, _ = prepared()
     mode, data = newc(remote.stdin)[HOOK]
     assert mode == 0o100755
-    assert data.startswith(b"#!/usr/bin/bash\n")
-    assert b"driver-updates" not in data and b"OEMDRV" not in data
+    hook = tmp_path / "hook.sh"
+    hook.write_bytes(data)
+    for folder in ("settled", "finished"):
+        (tmp_path / "hooks" / "initqueue" / folder).mkdir(parents=True)
+    path = tmp_path / "bin"
+    path.mkdir()
+    for tool in ("driver-updates", "initqueue", "udevadm"):
+        (path / tool).write_text(f"#!/bin/sh\necho {tool} >>{tmp_path}/ran\n")
+        (path / tool).chmod(0o755)
+    env = {"PATH": f"{path}:{os.environ['PATH']}", "hookdir": str(tmp_path / "hooks")}
+    subprocess.run(["bash", str(hook)], env=env, check=True)
+    written = sorted(str(f.relative_to(tmp_path / "hooks")) for f in (tmp_path / "hooks").rglob("*.sh"))
+    assert written == ["initqueue/finished/wait_for_settle.sh", "initqueue/settled/settle_done.sh"]
+    assert not (tmp_path / "ran").exists()
 
 
 @pytest.mark.skipif(shutil.which("cpio") is None, reason="cpio is not installed")

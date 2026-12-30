@@ -30,7 +30,7 @@ SECRET_LINE = 16
 FILE_MODE = 0o100600
 HOOK_MODE = 0o100755
 # Replaces the installer's hook that reads driver updates from a drive labelled OEMDRV; the lines kept are that hook's last.
-DRIVER_UPDATES_HOOK = "var/lib/dracut/hooks/pre-trigger/55-driver-updates-genrules.sh"
+DRIVER_UPDATES_HOOK = "usr/lib/dracut/hooks/pre-trigger/55-driver-updates-genrules.sh"
 NO_DRIVER_UPDATES = b"""#!/usr/bin/bash
 echo '> /tmp/settle.done' > "$hookdir/initqueue/settled/settle_done.sh"
 echo '[ -f /tmp/settle.done ]' > "$hookdir/initqueue/finished/wait_for_settle.sh"
