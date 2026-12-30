@@ -238,10 +238,9 @@ const unitStopLimit = 5 * time.Second
 // runUnit runs a command as a transient user unit with properties beside its own. Stopping the unit
 // kills it at once: the guest is shut down through QMP, so a stop is always a power cut. The unit cannot set up
 // io_uring, so QEMU runs its event loop on epoll: on io_uring, QEMU 11.1 can miss a wakeup and stall a boot.
-// Its name is also its lines' identifier: the journal can lack the unit of a line whose process has ended.
 func runUnit(ctx context.Context, unit string, properties, command []string) error {
 	return transient(ctx, unit, "A server of the autark8s dev platform", append([]string{
-		"--property=Type=exec", "--property=NoNewPrivileges=yes", "--property=SyslogIdentifier=" + unit,
+		"--property=Type=exec", "--property=NoNewPrivileges=yes",
 		"--property=SystemCallFilter=~io_uring_setup", "--property=SystemCallErrorNumber=ENOSYS",
 		"--property=KillSignal=SIGKILL", fmt.Sprintf("--property=TimeoutStopSec=%dms", unitStopLimit.Milliseconds())}, properties...), command)
 }
@@ -262,7 +261,7 @@ func (s Systemd) Await(ctx context.Context, unit, qmp string) error {
 		}
 		states, err := s.States(waiting, []string{unit})
 		if err == nil && (states[unit] == protocol.VMFailed || states[unit] == protocol.VMStopped) {
-			return fail(protocol.CodeInternal, "QEMU ended as %s started: %s(journalctl --user -u %s says more)", unit, lastWords(ctx, unit), unit)
+			return fail(protocol.CodeInternal, "QEMU ended as %s started: %s(%s says more)", unit, lastWords(ctx, unit), journalCommand(unit))
 		}
 		select {
 		case <-waiting.Done():
@@ -283,7 +282,7 @@ func (s Systemd) giveUp(ctx context.Context, unit string) error {
 	if err := ctx.Err(); err != nil {
 		return fmt.Errorf("the request ended while the engine waited for QEMU to answer in %s, and %s: %w", unit, left, err)
 	}
-	return fail(protocol.CodeInternal, "QEMU did not answer within %s in %s, and %s (journalctl --user -u %s says more)", awaitLimit, unit, left, unit)
+	return fail(protocol.CodeInternal, "QEMU did not answer within %s in %s, and %s (%s says more)", awaitLimit, unit, left, journalCommand(unit))
 }
 
 // journalLimit bounds the wait for the journal to hold what a unit that just ended wrote.

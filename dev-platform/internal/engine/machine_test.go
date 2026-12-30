@@ -242,11 +242,37 @@ func TestAwaitAnswersWhatAUnitThatEndsSaidInItsLastRunAlone(t *testing.T) {
 			t.Fatal(err)
 		}
 		err := Systemd{}.Await(ctx, u, filepath.Join(t.TempDir(), "none.qmp"))
-		want := fmt.Sprintf("QEMU ended as %s started: %s (journalctl --user -u %s says more)", u, said, u)
+		want := fmt.Sprintf("QEMU ended as %s started: %s (%s says more)", u, said, journalCommand(u))
 		var failure *protocol.Error
 		if !errors.As(err, &failure) || failure.Message != want {
 			t.Fatalf("got %v, want %s", err, want)
 		}
+	}
+}
+
+func TestTheCommandAFailedStartNamesShowsALineThatLostItsUnit(t *testing.T) {
+	ctx, u := context.Background(), testUnit(t, "names")
+	if err := runUnit(ctx, u, nil, []string{"/bin/sh", "-c", "exit 1"}); err != nil {
+		t.Fatal(err)
+	}
+	err := Systemd{}.Await(ctx, u, filepath.Join(t.TempDir(), "none.qmp"))
+	_, command, _ := strings.Cut(fmt.Sprint(err), "(")
+	command, _, named := strings.Cut(command, " says more)")
+	if !named {
+		t.Fatalf("no command in %v", err)
+	}
+	// A line written from outside the unit, as the journal keeps one whose process ended before it was read.
+	line := exec.Command("systemd-cat", "--identifier="+u)
+	line.Stdin = strings.NewReader("the lost cause\n")
+	if out, err := line.CombinedOutput(); err != nil {
+		t.Fatalf("systemd-cat: %v: %s", err, out)
+	}
+	var out []byte
+	for deadline := time.Now().Add(5 * time.Second); !strings.Contains(string(out), "the lost cause") && time.Now().Before(deadline); time.Sleep(awaitPoll) {
+		out, _ = exec.Command("sh", "-c", command+" --no-pager").CombinedOutput()
+	}
+	if !strings.Contains(string(out), "the lost cause") || !strings.Contains(string(out), "Failed with result") {
+		t.Fatalf("%s shows %s", command, out)
 	}
 }
 
