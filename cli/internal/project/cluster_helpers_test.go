@@ -5,28 +5,47 @@
 package project
 
 import (
+	"io/fs"
+	"os"
+	"path/filepath"
+	"testing"
+
 	"github.com/a-h-i/autark8s/cli/internal/topology"
 )
 
 // The helpers below write one part of a cluster, without its secrets, for tests that need it on disk.
 
-func writeFiles(files []file) ([]string, error) {
+func writeFiles(files []FileText) ([]string, error) {
 	var paths []string
 	for _, f := range files {
-		if err := writeNew(f.path, f.content); err != nil {
+		if err := writeNew(f.Path, f.Text); err != nil {
 			return paths, err
 		}
-		paths = append(paths, f.path)
+		paths = append(paths, f.Path)
 	}
 	return paths, nil
 }
 
+// addTopology writes the topology file of a cluster whose first host has the volume groups data and vms.
 func addTopology(root string, c Cluster) (string, error) {
-	f, err := c.topologyFile(root)
+	names, err := topology.Clusters(root)
 	if err != nil {
 		return "", err
 	}
-	return f.path, writeNew(f.path, f.content)
+	taken := map[int]string{}
+	for _, name := range names {
+		other, err := topology.ReadCluster(root, name)
+		if err != nil {
+			return "", err
+		}
+		taken[other.ID] = name
+	}
+	text, err := c.Text([]string{"data", "vms"}, taken)
+	if err != nil {
+		return "", err
+	}
+	path := topology.ClusterFile(root, c.Name)
+	return path, writeNew(path, text)
 }
 
 func addTalos(root, cluster string) ([]string, error) {
@@ -56,4 +75,26 @@ func addKubernetes(root string, k KubernetesFolder) ([]string, error) {
 		return nil, err
 	}
 	return writeFiles(files)
+}
+
+// tree lists every file under root but .git, with its content.
+func tree(t *testing.T, root string) map[string]string {
+	t.Helper()
+	files := map[string]string{}
+	err := filepath.WalkDir(root, func(path string, d fs.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		if d.IsDir() {
+			files[path] = "folder"
+			return nil
+		}
+		raw, err := os.ReadFile(path)
+		files[path] = string(raw)
+		return err
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return files
 }

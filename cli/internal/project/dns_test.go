@@ -25,7 +25,7 @@ func readDNSOf(t *testing.T, text string) (DNS, error) {
 	if err := os.WriteFile(filepath.Join(root, File), []byte(text), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	return ReadDNS(root)
+	return dnsIn(root)
 }
 
 func TestReadDNSReadsTheProvidersAndZones(t *testing.T) {

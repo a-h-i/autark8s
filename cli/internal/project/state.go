@@ -72,8 +72,8 @@ type StateSettings struct {
 	Default *StateBackend `yaml:"default"`
 }
 
-// parseState reads the state block of the settings, and refuses the flat block of v0.1.0, which autark8s update moves.
-func parseState(settings *yamledit.Node) (StateSettings, error) {
+// ParseState reads the state block of the settings, and refuses the flat block of v0.1.0, which autark8s update moves.
+func ParseState(settings *yamledit.Node) (StateSettings, error) {
 	var file struct {
 		State any `yaml:"state"`
 	}

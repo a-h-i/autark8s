@@ -60,17 +60,22 @@ func addCommand(build buildinfo.Build, verify func(root string) release.Verifier
 				return err
 			}
 			root := env.Root()
+			p := model.Open(root)
 			if len(args) > 0 {
 				c.Topology.Name = args[0]
 			}
-			settings, err := project.ReadSettings(root)
+			settings, err := p.Settings()
 			if err != nil {
 				return err
 			}
-			if _, _, err := project.ReadIngestAddress(root); err != nil {
+			if _, err := settings.Ingest(); err != nil {
 				return err
 			}
-			if _, err := project.ReadRepo(root); err != nil {
+			if _, err := settings.Repo(); err != nil {
+				return err
+			}
+			state, err := settings.DefaultState()
+			if err != nil {
 				return err
 			}
 			required := []interact.Value{
@@ -78,7 +83,7 @@ func addCommand(build buildinfo.Build, verify func(root string) release.Verifier
 				interact.Flag(cmd, "host", "the hosts the cluster may run VMs on, comma-separated; the first gets the control plane node"),
 				interact.Flag(cmd, "api-hostname", "the DNS name of the cluster's API"),
 			}
-			if settings.State.Default == nil || stateGiven(cmd) {
+			if state == nil || stateGiven(cmd) {
 				for _, f := range stateFlags {
 					required = append(required, interact.Flag(cmd, f.name, f.prompt))
 				}
@@ -96,12 +101,14 @@ func addCommand(build buildinfo.Build, verify func(root string) release.Verifier
 			if err := defaultRelease(build, &c.Kubernetes); err != nil {
 				return err
 			}
+			planned, err := p.AddCluster(c, verify(root))
+			if err != nil {
+				return err
+			}
+			warn(cmd, p)
 			var files entail.Plan
-			added, err := project.AddCluster(cmd.Context(), env, c, verify(root), func() (project.Entailed, error) {
-				used, err := resolve(model.Open(root), c.Topology.Name)
-				if err != nil {
-					return files, err
-				}
+			added, err := planned.Save(cmd.Context(), env, func(used *model.Resolved) (model.Entailed, error) {
+				var err error
 				if files, err = entail.For(used, nil); err != nil {
 					return files, err
 				}
@@ -148,7 +155,7 @@ func stateGiven(cmd *cobra.Command) bool {
 }
 
 // printAdded prints what else was written, then what a person does next.
-func printAdded(cmd *cobra.Command, root string, c project.NewCluster, added project.ClusterAdded, files entail.Plan) error {
+func printAdded(cmd *cobra.Command, root string, c project.NewCluster, added model.ClusterAdded, files entail.Plan) error {
 	out, name := cmd.OutOrStdout(), c.Topology.Name
 	fmt.Fprintf(out, "set clusters.%s.age_key in %s\n", name, project.File)
 	if added.StateDefault {

@@ -576,3 +576,38 @@ func TestAddingAnAdminRefusesAKeyThatIsNotOne(t *testing.T) {
 		})
 	}
 }
+
+func TestTheDefaultStateAndAClusterKeyAreStatedAndSaved(t *testing.T) {
+	root := settingsProject(t, "dns: { infra: { zone: infra.example.com } } # ours\n")
+	_, s := openSettings(t, root)
+	if stated, err := s.DefaultState(); err != nil || stated != nil {
+		t.Fatalf("a project without one states %+v, %v", stated, err)
+	}
+	backend := project.StateBackend{S3: &project.S3State{Bucket: "20261227", Endpoint: "https://s3.example.com", Region: "region-1"}}
+	if err := s.SetDefaultState(backend); err != nil {
+		t.Fatal(err)
+	}
+	key := recipient(t)
+	if err := s.SetClusterKey("ci", key); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Save(); err != nil {
+		t.Fatal(err)
+	}
+	_, saved := openSettings(t, root)
+	if stated, err := saved.DefaultState(); err != nil || stated == nil || *stated.S3 != *backend.S3 {
+		t.Errorf("the default is %+v, %v", stated, err)
+	}
+	if keys, err := saved.Keys(); err != nil || keys.Clusters["ci"].AgeKey != key {
+		t.Errorf("the keys are %+v, %v", keys, err)
+	}
+	if text := textOf(t, root, project.File); !strings.Contains(text, "# ours") {
+		t.Errorf("the comment is gone:\n%s", text)
+	}
+}
+
+func TestADefaultStateOfTheOldFormNamesTheUpdate(t *testing.T) {
+	_, s := openSettings(t, settingsProject(t, "state: { bucket: a }\n"))
+	_, err := s.DefaultState()
+	refused(t, err, "run autark8s update")
+}

@@ -24,6 +24,29 @@ func ingestFile(t *testing.T, root, rel, text string) {
 	}
 }
 
+// ingestAddress is the project's ingest and where its telemetry is sent.
+func ingestAddress(root string) (Ingest, string, error) {
+	ingest, err := ReadIngest(root)
+	if err != nil {
+		return ingest, "", err
+	}
+	d, err := dnsIn(root)
+	if err != nil {
+		return ingest, "", err
+	}
+	url, err := ingest.Address(d.Infra.Zone)
+	return ingest, url, err
+}
+
+// dnsIn is what the project file states of the DNS.
+func dnsIn(root string) (DNS, error) {
+	settings, err := openSettings(root)
+	if err != nil {
+		return DNS{}, err
+	}
+	return ParseDNS(settings)
+}
+
 const ingestZone = "dns: { infra: { zone: infra.example.com } }\n"
 
 func TestTheIngestIsWhatTheProjectStates(t *testing.T) {
@@ -44,7 +67,7 @@ func TestTheIngestIsWhatTheProjectStates(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			root := t.TempDir()
 			ingestFile(t, root, File, c.text)
-			got, url, err := ReadIngestAddress(root)
+			got, url, err := ingestAddress(root)
 			if err != nil || got != c.want || url != c.url {
 				t.Errorf("%+v at %q, %v; want %+v at %q", got, url, err, c.want, c.url)
 			}
@@ -81,7 +104,7 @@ func TestAMalformedIngestIsNeverNoIngest(t *testing.T) {
 	} {
 		root := t.TempDir()
 		ingestFile(t, root, File, text)
-		if got, _, err := ReadIngestAddress(root); err == nil || !strings.Contains(err.Error(), want) {
+		if got, _, err := ingestAddress(root); err == nil || !strings.Contains(err.Error(), want) {
 			t.Errorf("%s gives %+v, %v; want a refusal that names %s", strings.TrimSpace(text), got, err, want)
 		}
 	}

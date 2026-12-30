@@ -53,16 +53,7 @@ var (
 	dnsImage           = regexp.MustCompile(`^[a-z0-9.-]+(:[0-9]+)?(/[a-z0-9._-]+)+$`)
 )
 
-// ReadDNS reads dns of the project file and checks that every name it uses is stated. A project with no DNS gives an empty one.
-func ReadDNS(root string) (DNS, error) {
-	settings, err := openSettings(root)
-	if err != nil {
-		return DNS{}, err
-	}
-	return ParseDNS(settings)
-}
-
-// ParseDNS is ReadDNS for the settings, the value of the project file.
+// ParseDNS is dns of the settings, the value of the project file, and refuses one that uses a name it does not state. A project with no DNS gives an empty one.
 func ParseDNS(settings *yamledit.Node) (DNS, error) {
 	var file struct {
 		DNS DNS `yaml:"dns"`

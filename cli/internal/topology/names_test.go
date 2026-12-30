@@ -21,7 +21,7 @@ func TestALookupRefusesABadNameBeforeItReadsTheFile(t *testing.T) {
 		if _, err := ReadCluster(root, "Ci"); err == nil || err.Error() != `"Ci" is not a cluster's name: `+grammar {
 			t.Errorf("cluster, written %t: %v", written, err)
 		}
-		if _, err := ReadHost(root, "ci_1"); err == nil || err.Error() != `"ci_1" is not a host's name: `+grammar {
+		if _, err := ReadHostText(root, "ci_1"); err == nil || err.Error() != `"ci_1" is not a host's name: `+grammar {
 			t.Errorf("host, written %t: %v", written, err)
 		}
 	}
@@ -34,7 +34,7 @@ func TestALookupRefusesAFileThatSaysAnotherName(t *testing.T) {
 	if _, err := ReadCluster(root, "ci"); err == nil || err.Error() != "topology/clusters/ci.yaml: name is other, but the file is ci.yaml: correct the one that is wrong" {
 		t.Errorf("cluster: %v", err)
 	}
-	if _, err := ReadHost(root, "atlas"); err == nil || err.Error() != "topology/hosts/atlas.yaml: name is other, but the file is atlas.yaml: correct the one that is wrong" {
+	if _, err := ReadHostText(root, "atlas"); err == nil || err.Error() != "topology/hosts/atlas.yaml: name is other, but the file is atlas.yaml: correct the one that is wrong" {
 		t.Errorf("host: %v", err)
 	}
 }
@@ -47,7 +47,7 @@ func TestAQuestionAboutEveryFileRefusesAWrongName(t *testing.T) {
 		root := t.TempDir()
 		write(t, ClusterFile(root, "ci"), "name: ci\nid: 1\n")
 		write(t, ClusterFile(root, tc.file), tc.raw)
-		if _, err := ClusterIDs(root); err == nil || err.Error() != tc.want {
+		if err := CheckFiles(root, ClusterKind); err == nil || err.Error() != tc.want {
 			t.Errorf("%s: got %v, want %s", name, err, tc.want)
 		}
 	}

@@ -2,7 +2,7 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-package project
+package model
 
 import (
 	"bytes"
@@ -13,8 +13,8 @@ import (
 	"syscall"
 )
 
-// kept is what paths of a project held before a write, for putting them back. Its zero value holds nothing.
-type kept struct {
+// snapshot is what paths of a project held before a write, for putting them back. Its zero value holds nothing.
+type snapshot struct {
 	root  string
 	paths []string
 	// content has no entry for a path that did not exist.
@@ -24,15 +24,15 @@ type kept struct {
 }
 
 // keep reads what each path holds now; each is a file, or does not exist.
-func keep(root string, paths []string) (kept, error) {
-	k := kept{root: root, paths: paths, content: map[string][]byte{}, folders: existingFolders(root, paths)}
+func keep(root string, paths []string) (snapshot, error) {
+	k := snapshot{root: root, paths: paths, content: map[string][]byte{}, folders: existingFolders(root, paths)}
 	for _, path := range paths {
 		content, err := os.ReadFile(path)
 		if errors.Is(err, fs.ErrNotExist) {
 			continue
 		}
 		if err != nil {
-			return kept{}, err
+			return snapshot{}, err
 		}
 		k.content[path] = content
 	}
@@ -40,7 +40,7 @@ func keep(root string, paths []string) (kept, error) {
 }
 
 // restore puts every path back, going on past a failure, and returns what it could not undo.
-func (k kept) restore() error {
+func (k snapshot) restore() error {
 	var failed []error
 	for _, path := range k.paths {
 		content, existed := k.content[path]

@@ -30,7 +30,7 @@ Production code outside `project` that decodes `autark8s.yaml` itself. Iteration
 | `trustroots/trustroots.go:33` | `trust.roots`                                |
 | `ansible/inventory.go:164`    | The settings the hosts' group variables take |
 
-Inside `project`, `ReadIngest`, `ReadDNS`, `ReadRepo` and `ReadCertificates` open the file again beside `ReadSettings`, for the commands that are not on the facade yet.
+Inside `project`, `ReadIngest`, `ReadRepo` and `ReadCertificates` open the file again beside `ReadSettings`, for the commands that are not on the facade yet.
 
 These stay: `update`'s readers of old layouts, `check.d/trust-roots.sh`, and the module.
 

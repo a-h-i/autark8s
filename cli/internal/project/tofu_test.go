@@ -144,8 +144,8 @@ func TestAClustersTofuRootWritesAnAbsoluteModulesFolderRelativeToItself(t *testi
 		}
 		var main string
 		for _, f := range files {
-			if filepath.Base(f.path) == "main.tf" {
-				main = string(f.content)
+			if filepath.Base(f.Path) == "main.tf" {
+				main = string(f.Text)
 			}
 		}
 		if want := `"` + c.want + `"`; !strings.Contains(main, want) {

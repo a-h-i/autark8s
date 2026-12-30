@@ -6,16 +6,28 @@ package project
 
 import (
 	"strconv"
+	"strings"
 
-	"gopkg.in/yaml.v3"
+	"github.com/a-h-i/autark8s/cli/internal/yamledit"
 )
 
 // YAMLText is s written as a YAML string: bare where it reads back as s, on a line and between brackets, else quoted.
 func YAMLText(s string) string {
-	bare, err := yaml.Marshal(s)
-	var listed []any
-	if err == nil && string(bare) == s+"\n" && yaml.Unmarshal([]byte("["+s+"]"), &listed) == nil && len(listed) == 1 && listed[0] == any(s) {
+	// YAML 1.1 readers refuse these bare between brackets.
+	older := strings.HasPrefix(s, ":") || strings.Contains(s, "?")
+	bare, err := yamledit.Marshal(s)
+	if !older && err == nil && string(bare) == s+"\n" && readsAs("["+s+"]", s) {
 		return s
 	}
 	return strconv.Quote(s)
+}
+
+// readsAs says whether the YAML text is a list of the one string.
+func readsAs(text, s string) bool {
+	file, err := yamledit.Parse([]byte(text))
+	if err != nil {
+		return false
+	}
+	var listed []any
+	return file.Docs()[0].Decode(&listed) == nil && len(listed) == 1 && listed[0] == any(s)
 }

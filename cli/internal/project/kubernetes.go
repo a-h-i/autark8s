@@ -86,18 +86,18 @@ func (k KubernetesFolder) files(root string) []struct {
 
 // folderFiles are the cluster's folder under kubernetes/: its Flux entry, the platform's release, and the three
 // layers with the parts every cluster runs.
-func (k KubernetesFolder) folderFiles(root string) ([]file, error) {
+func (k KubernetesFolder) folderFiles(root string) ([]FileText, error) {
 	if err := k.validate(); err != nil {
 		return nil, err
 	}
 	dir := topology.KubernetesDir(root, k.Cluster)
-	var files []file
+	var files []FileText
 	for _, f := range k.files(root) {
 		var out bytes.Buffer
 		if err := f.set.ExecuteTemplate(&out, f.name, k); err != nil {
 			return nil, err
 		}
-		files = append(files, file{filepath.Join(dir, filepath.FromSlash(f.path)), out.Bytes()})
+		files = append(files, FileText{filepath.Join(dir, filepath.FromSlash(f.path)), out.Bytes()})
 	}
 	return files, nil
 }

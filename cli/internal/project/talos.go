@@ -12,14 +12,14 @@ import (
 
 // talosFiles are the cluster's talos/<cluster>/patches/ folders, each kept by an empty .gitkeep: one for each
 // place a machine config patch of the cluster can go.
-func talosFiles(root string, c topology.Cluster) []file {
+func talosFiles(root string, c topology.Cluster) []FileText {
 	folders := []string{"all", "controlplane", "worker", "nodes"}
 	for _, pool := range c.Pools {
 		folders = append(folders, filepath.Join("pools", pool))
 	}
-	var files []file
+	var files []FileText
 	for _, folder := range folders {
-		files = append(files, file{filepath.Join(topology.TalosDir(root, c.Name), "patches", folder, ".gitkeep"), nil})
+		files = append(files, FileText{filepath.Join(topology.TalosDir(root, c.Name), "patches", folder, ".gitkeep"), nil})
 	}
 	return files
 }

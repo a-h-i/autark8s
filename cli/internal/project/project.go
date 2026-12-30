@@ -92,7 +92,7 @@ func parseSettings(root string, raw []byte) (Settings, error) {
 	var s Settings
 	err = settings.Decode(&s)
 	if err == nil {
-		s.State, err = parseState(settings)
+		s.State, err = ParseState(settings)
 	}
 	if err != nil {
 		return Settings{}, fmt.Errorf("%s: %w", filepath.Join(root, File), err)

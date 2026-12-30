@@ -67,20 +67,6 @@ func CheckIPv4(address string) error {
 	return nil
 }
 
-// ReadHost reads the topology file of the host in the project at root.
-func ReadHost(root, host string) (Host, error) {
-	raw, err := ReadHostText(root, host)
-	if err != nil {
-		return Host{}, err
-	}
-	path := HostFile(root, host)
-	file, err := yamledit.Parse(raw)
-	if err != nil {
-		return Host{}, fmt.Errorf("%s: invalid YAML%s", path, NearLine(err))
-	}
-	return hostOf(path, file.Docs()[0], "name", "region", "address", "cpus", "storage", "hardware")
-}
-
 // ReadHostText is the text of the host's topology file, refused when its name is wrong or it is missing.
 func ReadHostText(root, host string) ([]byte, error) {
 	raw, err := ReadNamed(root, HostKind, host)
